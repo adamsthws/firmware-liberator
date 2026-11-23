@@ -61,6 +61,23 @@ class PublishedArtifactTests(unittest.TestCase):
         self.assertIn(b"/efuse\0", wrapped)
         self.assertIn(b"/update\0", wrapped)
 
+    def test_each_chips_helper_fits_in_front_of_tasmotas_app(self):
+        # Built for size (archive/bridge/sdkconfig.defaults), so a route can run
+        # it at 0x20000 while Tasmota's app at 0xE0000 is still in place.
+        from tools.espressif import chips, layouts
+        for chip in chips.ALL:
+            with self.subTest(chip.label):
+                self.assertLessEqual(len(chip.bridge_app()), layouts.HELPER_MOST)
+
+    def test_each_chips_helper_writes_and_checks_what_it_writes(self):
+        # The helper's endpoints, in each chip's build (archive/bridge/README.md).
+        from tools.espressif import chips
+        for chip in chips.ALL:
+            app = chip.bridge_app()
+            for words in (b"/write\0", b"/erase\0", b"partition table sha256", b"own image"):
+                with self.subTest(chip.label, words=words):
+                    self.assertIn(words, app)
+
     def test_each_chips_bridge_says_what_a_backup_cannot(self):
         from tools.espressif import chips
         from tools.autoflash.runs import ROOT
@@ -100,22 +117,32 @@ class PublishedArtifactTests(unittest.TestCase):
 
     def test_on_a_table_at_0xc000_an_upload_copies_it_where_tasmota_reads_it_first(self):
         # The BASICR4's: Tasmota, ESPHome and their bootloader read 0x8000. The
-        # copy comes before anything is erased, its first entry written last, so
-        # that 0x8000 holds no table until the copy is whole.
+        # copy comes before anything is erased, written as every table is, its
+        # first entry last, so that 0x8000 holds no table until the copy is
+        # whole; until then a write names the table at 0xC000.
         import re
         from tools.espressif import chips
         from tools.autoflash.runs import ROOT
         source = (ROOT / "archive/bridge/main/main.c").read_text(encoding="utf-8")
+
+        def body(name):
+            return re.search(rf"^static \w+ \*?{name}\(.*?\n\}}\n", source, re.MULTILINE | re.DOTALL)[0]
+
         self.assertNotIn("refuse_on_later_table", source)
-        update = re.search(r"static esp_err_t update_handler\(httpd_req_t \*req\)\n\{.*?\n\}\n", source, re.DOTALL)[0]
+        update = body("update_handler")
         self.assertLess(update.index("copy_later_table()"), update.index("upload(req)"))
-        copy = re.search(r"static esp_err_t copy_later_table\(void\)\n\{.*?\n\}\n", source, re.DOTALL)[0]
-        self.assertLess(copy.index("table + first,"), copy.index("table, CONFIG_PARTITION_TABLE_OFFSET, first"))
+        self.assertIn("put_sectors(TABLE_AT, table,", body("copy_later_table"))
+        self.assertIn("put_sector(at + offset,", body("put_sectors"))
+        put = body("put_sector")
+        self.assertIn("at == TABLE_AT ? sizeof(esp_partition_info_t) : 0", put)
+        self.assertLess(put.index("data + first, at + first"), put.index("data, at, first"))
+        self.assertIn("flash_digest(table_in_use(), SECTOR, found)", body("writable"))
         self.assertIn("CONFIG_SPI_FLASH_DANGEROUS_WRITE_ALLOWED=y",
                       (ROOT / "archive/bridge/sdkconfig.defaults").read_text(encoding="utf-8").splitlines())
         for chip in chips.ALL:
             image = (ROOT / chip.pin("bridge")["file"]).read_bytes()
             self.assertIn(b"Could not copy the partition table to 0x8000. Nothing was erased.", image, chip.label)
+            self.assertIn(b"partition table at 0x%x also at 0x%x", image, chip.label)
             self.assertNotIn(b"only reading it. Nothing was written.", image, chip.label)
 
     def test_every_handler_fits_the_servers_table(self):

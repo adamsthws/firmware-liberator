@@ -19,6 +19,8 @@ import urllib.parse
 import urllib.request
 from typing import Callable
 
+from tools.espressif import helper_protocol
+
 SETUP_HOST = "192.168.4.1"
 # How the installer's page names it: the tool's name from 4.4.4, the S60's
 # before - which a device a run of an older checkout left on it still shows.
@@ -41,7 +43,14 @@ class SetupError(RuntimeError):
 
 
 class UploadCut(SetupError):
-    """An upload to the bridge the network cut off part way."""
+    """An upload to the bridge the network cut off part way, or one it took
+    spoilt: worth sending again."""
+
+
+# What a helper (bridge 5.0.0 on) answers an upload that stopped coming, or
+# came as an image that does not verify; earlier bridges answer 400 to every
+# failure.
+UPLOAD_SEND_AGAIN = (helper_protocol.CUT_OFF, helper_protocol.SPOILT)
 
 
 
@@ -127,6 +136,8 @@ def upload_to_bridge(payload: bytes, *, host: str = SETUP_HOST, timeout: float =
         raise UploadCut(f"the upload to the bridge did not complete: {exc}") from exc
     finally:
         connection.close()
+    if response.status in UPLOAD_SEND_AGAIN:
+        raise UploadCut(f"the bridge did not take the whole image: {body.rstrip('.') or response.status}")
     if response.status != 200 or BRIDGE_SUCCESS not in body:
         # Its words without their full stop: the run adds its own sentence after.
         raise SetupError(f"the bridge refused the image: {body.rstrip('.') or response.status}")

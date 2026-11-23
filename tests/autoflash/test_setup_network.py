@@ -156,6 +156,18 @@ class SetupNetworkTests(unittest.TestCase):
         self.assertEqual([call.args[:2] for call in made.call_args_list], [("192.0.2.50", 80)] * 2)
         self.assertEqual(connection.close.call_count, 2)
 
+    def test_an_upload_the_helper_did_not_take_whole_is_sent_again_and_others_refused(self):
+        connection = mock.MagicMock()
+        for status, raised in ((408, setup_network.UploadCut), (422, setup_network.UploadCut),
+                               (500, setup_network.SetupError), (400, setup_network.SetupError)):
+            with self.subTest(status=status):
+                connection.getresponse.return_value.status = status
+                connection.getresponse.return_value.read.return_value = b"Upload interrupted."
+                with mock.patch.object(setup_network.http.client, "HTTPConnection", return_value=connection), \
+                        self.assertRaises(setup_network.SetupError) as failed:
+                    setup_network.upload_to_bridge(b"\xe9" * 16, host="192.0.2.50")
+                self.assertIs(type(failed.exception), raised)
+
     def test_an_upload_the_bridge_stops_taking_is_given_up(self):
         # The network gone part way: noticed after the stall limit, not left
         # hanging, so the run can try again (through the bridge's own network).

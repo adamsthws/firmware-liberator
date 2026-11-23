@@ -1,0 +1,544 @@
+"""The helper's protocol, this computer's side (tools/espressif/helper_protocol.py),
+against a stand-in helper that keeps the same rules as the real one
+(archive/bridge/main/main.c), and the values the two share: the device's own
+checks are tried on the device itself by tools/espressif/emulator/helper_check.py."""
+
+from __future__ import annotations
+
+import hashlib
+import http.client
+import http.server
+import io
+import re
+import socket
+import threading
+import unittest
+import urllib.error
+import urllib.parse
+from pathlib import Path
+from unittest import mock
+
+from tools.autoflash import plans
+from tools.espressif import chips, flashmap, helper_protocol, layouts
+from tools.espressif.helper_protocol import Helper, HelperError, NoAnswer, Refused, Spoilt
+
+SECTOR = plans.SECTOR
+LAYOUT = layouts.SONOFF_DUAL_OTA
+TABLE_END = plans.TABLE_ADDRESS + SECTOR
+MAIN_C = Path(__file__).resolve().parents[2] / "archive/bridge/main/main.c"
+
+
+class StandIn:
+    """A 4 MiB flash, its table Sonoff's (`layout`'s, where its firmware reads
+    it), the helper running from ota_1, an ESP32-C3's bootloader at 0. As
+    ESP-IDF's server does, a refusal is answered before the body is read, the
+    body read and dropped after.
+
+    `fail`: answers to give instead, first come first served, as (path,
+    status) - a status of 0 drops the connection with no answer, -1 cuts a
+    reply off part way. `drop_next_answer`: a write is done, its answer lost.
+    `spoil_next`: a write's first byte goes wrong on the flash."""
+
+    def __init__(self, layout: layouts.Layout = LAYOUT) -> None:
+        self.flash = bytearray(b"\xff" * 0x400000)
+        self.layout = layout
+        self.flash[layout.sonoff_table_at:layout.sonoff_table_at + len(layout.table)] = layout.table
+        self.own = (layout.ota[1], layout.ota[1] + 0x90000)
+        self.bootloader_at = chips.ESP32C3.bootloader_at
+        self.writes: list[tuple[int, int, bool]] = []
+        self.requests: list[tuple[str, str]] = []
+        self.fail: list[tuple[str, int]] = []
+        self.drop_next_answer = False
+        self.spoil_next = False
+        self.restart_answer = 200
+
+    def table(self) -> str:
+        """The table a write is checked against (table_in_use in main.c): at
+        0x8000 once one is there, its first entry a partition's."""
+        at = plans.TABLE_ADDRESS
+        if self.flash[at:at + len(flashmap.ENTRY_MAGIC)] != flashmap.ENTRY_MAGIC:
+            at = self.layout.sonoff_table_at
+        return hashlib.sha256(self.flash[at:at + SECTOR]).hexdigest()
+
+    def refusal(self, at: int, length: int, whole: bool, table: str) -> str | None:
+        if at % SECTOR or not length or at + length > len(self.flash):
+            return "not whole sectors inside the flash"
+        if at < self.own[1] and self.own[0] < at + length:
+            return "reaches this helper's own image"
+        if at < TABLE_END and not whole:
+            return "below the table, a write must be whole"
+        if at < TABLE_END and not (at == plans.TABLE_ADDRESS
+                                   or (at == self.bootloader_at and at + length <= plans.TABLE_ADDRESS)):
+            return "below the table, a write is the bootloader or the table"
+        if table != self.table():
+            return "the partition table is another"
+        return None
+
+
+def serve(stand_in: StandIn) -> tuple[http.server.HTTPServer, str]:
+    class Handler(http.server.BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def log_message(self, *args) -> None:
+            pass
+
+        def answer(self, code: int, body: bytes) -> None:
+            self.send_response(code)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def drain(self) -> None:
+            self.rfile.read(int(self.headers.get("Content-Length", "0")))
+
+        def cut(self) -> None:
+            self.close_connection = True
+            self.connection.shutdown(socket.SHUT_RDWR)
+
+        def query(self) -> dict[str, str]:
+            return {k: v[0] for k, v in urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).items()}
+
+        def failed(self, path: str) -> bool:
+            """A failure asked of this request, given; True if it was."""
+            stand_in.requests.append((self.command, path))
+            for index, (where, code) in enumerate(stand_in.fail):
+                if where == path:
+                    del stand_in.fail[index]
+                    self.drain()
+                    if code == 0:
+                        self.cut()
+                    elif code == -1:
+                        self.send_response(200)
+                        self.send_header("Content-Length", "100")
+                        self.end_headers()
+                        self.wfile.write(b"x" * 10)
+                        self.cut()
+                    else:
+                        self.answer(code, f"failed as asked: {code}\n".encode())
+                    return True
+            return False
+
+        def do_GET(self) -> None:
+            path, q = urllib.parse.urlparse(self.path).path, self.query()
+            if self.failed(path):
+                return None
+            if path == "/status":
+                return self.answer(200, b"bridge 5.0.0\nhome network: joined 192.0.2.50\n")
+            if path == "/efuse":
+                return self.answer(200, b"E" * 16)
+            if path == "/info":
+                return self.answer(200, f"bridge 5.0.0\nflash size: {len(stand_in.flash)}\n"
+                                        f"running slot: ota_1 at 0x{stand_in.layout.ota[1]:x}, 0x1f0000 bytes\n"
+                                        .encode())
+            if ("at" in q) != ("len" in q):
+                return self.answer(helper_protocol.MALFORMED, b"A range is at= and len=, in bytes.\n")
+            at, length = int(q.get("at", "0"), 0), int(q.get("len", str(len(stand_in.flash))), 0)
+            if at + length > len(stand_in.flash):
+                return self.answer(helper_protocol.OUTSIDE, b"That range is outside the flash.\n")
+            data = bytes(stand_in.flash[at:at + length])
+            if path == "/flash":
+                return self.answer(200, data)
+            return self.answer(200, hashlib.sha256(data).hexdigest().encode() + b"\n")
+
+        def do_POST(self) -> None:
+            path, q = urllib.parse.urlparse(self.path).path, self.query()
+            if self.failed(path):
+                return None
+            if path == "/restart":
+                self.drain()
+                return self.answer(stand_in.restart_answer, b"Restarting.\n")
+            if "at" not in q or "table" not in q or (path == "/write" and "sha256" not in q):
+                self.drain()
+                return self.answer(helper_protocol.MALFORMED, b"A write is at=, sha256= and table=.\n")
+            at, table = int(q["at"], 0), q["table"]
+            if path == "/erase":
+                self.drain()
+                length = int(q["len"], 0)
+                why = stand_in.refusal(at, length, False, table) if at >= TABLE_END else "never below the table"
+                if why:
+                    return self.answer(helper_protocol.UNSAFE, why.encode())
+                stand_in.flash[at:at + length] = b"\xff" * length
+                return self.answer(200, b"erased\n")
+            whole = q.get("whole") == "1"
+            length = int(self.headers.get("Content-Length", "0"))
+            why = stand_in.refusal(at, len(plans.padded(b"\0" * length)), whole, table)
+            if why:
+                self.answer(helper_protocol.UNSAFE, why.encode())   # before the body, as httpd
+                return self.drain()
+            body = self.rfile.read(length)
+            if hashlib.sha256(body).hexdigest() != q["sha256"]:
+                return self.answer(helper_protocol.SPOILT, f"The bytes arrived as {hashlib.sha256(body).hexdigest()}, "
+                                                           f"not {q['sha256']}. Nothing was written.\n".encode())
+            data = plans.padded(body)
+            if stand_in.spoil_next:
+                stand_in.spoil_next = False
+                data = b"\0" + data[1:]
+            stand_in.flash[at:at + len(data)] = data
+            stand_in.writes.append((at, len(body), whole))
+            if stand_in.drop_next_answer:
+                stand_in.drop_next_answer = False
+                return self.cut()
+            return self.answer(200, b"written\n")
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server, f"127.0.0.1:{server.server_address[1]}"
+
+
+def app_plan(image: bytes, identity: bytes | None = None) -> plans.Plan:
+    """An app into ota_0, beside the helper in ota_1, the identity with it
+    where given, then the boot selection: a plan as the ESPHome route makes."""
+    steps, blobs = [plans.Write("app", LAYOUT.ota[0])], {"app": image, "otadata": plans.otadata_selecting(0)}
+    if identity is not None:
+        steps.append(plans.Write("identity", 0x3FF000, whole=True))
+        blobs["identity"] = identity
+    return plans.Plan(name="app", title="an app", table_sha256=LAYOUT.table_sha256, running=None,
+                      steps=[*steps, plans.Write("otadata", LAYOUT.otadata, whole=True)], blobs=blobs,
+                      restart=False).check()
+
+
+def closed_port() -> int:
+    """A port picked here and let go of: nothing answers on it."""
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+class StandInTestCase(unittest.TestCase):
+    def setUp(self) -> None:
+        self.device = StandIn()
+        server, self.host = serve(self.device)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        self.helper = Helper(self.host, timeout=10)
+        self.pauses: list[float] = []
+        patcher = mock.patch.object(helper_protocol.time, "sleep", side_effect=self.pauses.append)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def posts(self, path: str = "/write") -> int:
+        return sum(1 for request in self.device.requests if request == ("POST", path))
+
+
+class HelperProtocolTests(StandInTestCase):
+    def test_it_knows_a_helper_from_an_earlier_bridge(self):
+        self.assertEqual(self.helper.version(), (5, 0, 0))   # its first line's, not the next
+        self.assertTrue(self.helper.writes())
+        with mock.patch.object(self.helper, "_request", return_value=b""):
+            self.assertIsNone(self.helper.version())
+        self.assertEqual(helper_protocol.version_of("bridge 4.4.7"), (4, 4, 7))
+        self.assertLess(helper_protocol.version_of("bridge 4.4.7"), helper_protocol.FIRST_VERSION)
+        self.assertIsNone(helper_protocol.version_of("bridge v5"))
+        with mock.patch.object(self.helper, "version", return_value=None):
+            self.assertFalse(self.helper.writes())
+        with mock.patch.object(self.helper, "version", return_value=(4, 4, 7)):
+            self.assertFalse(self.helper.writes())
+        with mock.patch.object(self.helper, "version", return_value=helper_protocol.FIRST_VERSION):
+            self.assertTrue(self.helper.writes())
+
+    def test_it_reads_where_the_helper_runs(self):
+        self.assertEqual(helper_protocol.slot_address(self.helper.info()), LAYOUT.ota[1])
+        self.assertIsNone(helper_protocol.slot_address({"running slot": "ota_1"}))
+        self.assertIsNone(helper_protocol.slot_address({}))
+        self.assertEqual(helper_protocol.parse_info("bridge 5.0.0\nnot a line\na: b\n"),
+                         {"name": "bridge 5.0.0", "a": "b"})
+        self.assertEqual(helper_protocol.parse_info(""), {})
+
+    def test_ranged_reads_and_hashes(self):
+        table = self.helper.read(plans.TABLE_ADDRESS, SECTOR)
+        self.assertEqual(hashlib.sha256(table).hexdigest(), LAYOUT.table_sha256)
+        self.assertEqual(self.helper.sha256(plans.TABLE_ADDRESS, SECTOR), LAYOUT.table_sha256)
+        with self.assertRaises(Refused):
+            self.helper.read(0x3FF000, 0x2000)
+
+    def test_an_app_goes_in_blocks_then_the_selection_whole(self):
+        image = bytes(range(256)) * 0x1100 + b"end"   # a little over 0x110000 bytes
+        self.helper.run(app_plan(image))
+        self.assertEqual(bytes(self.device.flash[LAYOUT.ota[0]:LAYOUT.ota[0] + len(image)]), image)
+        self.assertEqual(bytes(self.device.flash[LAYOUT.otadata:LAYOUT.otadata + 0x2000]),
+                         plans.otadata_selecting(0))
+        blocks = [write for write in self.device.writes if LAYOUT.ota[0] <= write[0] < LAYOUT.ota[0] + LAYOUT.slot_size]
+        self.assertEqual([length for _, length, _ in blocks[:-1]], [plans.WHOLE_LIMIT] * (len(blocks) - 1))
+        self.assertEqual(self.device.writes[-1], (LAYOUT.otadata, 0x2000, True))   # last, whole
+
+    def test_each_step_in_its_order(self):
+        sector = b"\x01" * SECTOR
+        self.helper.run(app_plan(b"\xe9" * 0x3000, sector))
+        self.assertEqual([at for at, _, _ in self.device.writes], [LAYOUT.ota[0], 0x3FF000, LAYOUT.otadata])
+        self.assertEqual(bytes(self.device.flash[0x3FF000:]), sector)
+
+    def test_progress_and_each_steps_start_are_told(self):
+        steps, progress = [], []
+        plan = app_plan(b"\xe9" * 0x11000)
+        result = self.helper.run(plan, progress=lambda done, of: progress.append((done, of)), before=steps.append)
+        self.assertEqual(steps, plan.steps)
+        self.assertEqual(progress, [(16, 19), (17, 19), (19, 19)])
+        self.assertEqual(result, {"plan": "app", "steps": 2, "sectors": 19})
+
+    def test_an_erase_is_checked_clear(self):
+        self.device.flash[0x100000:0x102000] = b"\0" * 0x2000
+        plan = plans.Plan(name="clear", title="a region", table_sha256=LAYOUT.table_sha256, running=None,
+                          steps=[plans.Erase(0x100000, 0x2000)]).check()
+        self.helper.run(plan)
+        self.assertEqual(bytes(self.device.flash[0x100000:0x102000]), b"\xff" * 0x2000)
+
+    def test_a_copy_is_no_helper_plan(self):
+        plan = plans.Plan(name="copy", title="a copy", table_sha256=LAYOUT.table_sha256, running=None,
+                          steps=[plans.Copy(0x100000, 0x200000, SECTOR)]).check()
+        with self.assertRaisesRegex(plans.PlanError, "copy: the helper copies nothing"):
+            self.helper.run(plan)
+
+    def test_a_write_the_helper_refuses_raises_and_is_not_tried_again(self):
+        plan = plans.Plan(name="over", title="over the helper", table_sha256=LAYOUT.table_sha256, running=None,
+                          steps=[plans.Write("x", LAYOUT.ota[1])], blobs={"x": b"\0" * SECTOR}).check()
+        with self.assertRaisesRegex(Refused, "own image") as refused:
+            self.helper.run(plan)
+        self.assertEqual(self.device.writes, [])
+        self.assertEqual(self.posts(), 1)
+        self.assertEqual(refused.exception.written, 0)
+
+    def test_a_refusal_before_the_body_is_read_arrives_whole(self):
+        # The helper refuses before it reads the body, and ESP-IDF's server
+        # reads and drops it after: a 64 KiB body must not turn the refusal
+        # into a connection reset.
+        with self.assertRaisesRegex(Refused, "own image"):
+            self.helper.write(LAYOUT.ota[1], b"\0" * plans.WHOLE_LIMIT, LAYOUT.table_sha256)
+
+    def test_a_refusal_part_way_says_how_much_was_written(self):
+        image = b"\xe9" * 0x21000
+        plan = app_plan(image)
+        self.device.flash[LAYOUT.ota[0]:LAYOUT.ota[0] + 0x10000] = image[:0x10000]   # its first block there
+        self.device.fail.append(("/write", helper_protocol.UNSAFE))
+        with self.assertRaises(Refused) as refused:
+            self.helper.run(plan)
+        self.assertEqual(refused.exception.written, 16)
+
+    def test_a_plan_for_another_table_writes_nothing(self):
+        plan = plans.bootloader(b"\xe9" * 0x5000, table_sha256="0" * 64, running=None)
+        with self.assertRaisesRegex(Refused, "partition table"):
+            self.helper.run(plan)
+        self.assertEqual(self.device.writes, [])
+
+    def test_a_write_whose_answer_is_lost_is_not_sent_again(self):
+        # Asked again, the device has it: it is not sent a second time.
+        self.device.drop_next_answer = True
+        self.helper.write(0x3FF000, b"\x01" * SECTOR, LAYOUT.table_sha256, whole=True)
+        self.assertEqual(len(self.device.writes), 1)
+        self.assertEqual(bytes(self.device.flash[0x3FF000:0x400000]), b"\x01" * SECTOR)
+        self.assertEqual(self.pauses, [helper_protocol.TRY_AGAIN_AFTER])
+
+    def test_what_is_there_already_is_not_sent(self):
+        self.device.flash[0x100000:0x101000] = b"\x02" * SECTOR
+        said = self.helper.write(0x100000, b"\x02" * SECTOR, LAYOUT.table_sha256)
+        self.assertEqual(said, "already there\n")
+        self.assertEqual(self.posts(), 0)
+
+    def test_the_rest_of_a_last_sector_is_asked_for_cleared(self):
+        # Its sector there, but not cleared past the bytes: sent.
+        self.device.flash[0x100000:0x101000] = b"\x02" * SECTOR
+        self.helper.write(0x100000, b"\x02" * 100, LAYOUT.table_sha256)
+        self.assertEqual(bytes(self.device.flash[0x100000:0x101000]), b"\x02" * 100 + b"\xff" * (SECTOR - 100))
+
+    def test_a_plan_carried_on_sends_only_what_is_not_there_yet(self):
+        image = bytes(range(256)) * 0x300   # 3 blocks
+        plan = app_plan(image)
+        self.device.flash[LAYOUT.ota[0]:LAYOUT.ota[0] + 0x20000] = image[:0x20000]
+        self.helper.run(plan)
+        self.assertEqual([at for at, _, _ in self.device.writes], [LAYOUT.ota[0] + 0x20000, LAYOUT.otadata])
+
+    def test_bytes_spoilt_on_the_way_are_sent_again_afresh_soon(self):
+        # Seen in the fault suite: the spoilt block was sent again as it was,
+        # three times, and the run stopped.
+        sends = []
+
+        def as_sent(data):
+            sends.append(data)
+            return b"\0" + data[1:] if len(sends) == 1 else data
+        helper = Helper(self.host, timeout=10, as_sent=as_sent)
+        helper.run(plans.keep_identity(b"\x01" * SECTOR, LAYOUT))
+        self.assertEqual(len(sends), 2)
+        self.assertEqual(bytes(self.device.flash[0x3FF000:0x400000]), b"\x01" * SECTOR)
+        self.assertEqual(self.pauses, [helper_protocol.SPOILT_AGAIN_AFTER])
+
+    def test_bytes_spoilt_every_time_give_up_as_spoilt(self):
+        helper = Helper(self.host, timeout=10, as_sent=lambda data: b"\0" + data[1:])
+        with self.assertRaises(Spoilt):
+            helper.write(0x100000, b"\x01" * SECTOR, LAYOUT.table_sha256)
+        self.assertEqual(self.posts(), helper_protocol.TRIES)
+        self.assertEqual(self.device.writes, [])
+
+    def test_what_does_not_read_back_as_planned_fails_the_plan_worth_another_go(self):
+        self.device.spoil_next = True
+        with self.assertRaisesRegex(HelperError, "reads back as") as failed:
+            self.helper.run(plans.keep_identity(b"\x01" * SECTOR, LAYOUT))
+        self.assertNotIsInstance(failed.exception, NoAnswer)
+
+    def test_a_table_write_names_the_new_table_after_it(self):
+        table = bytearray(self.device.flash[plans.TABLE_ADDRESS:TABLE_END])
+        table[-1] = 0x00
+        plan = plans.Plan(name="table", title="a table", table_sha256=LAYOUT.table_sha256, running=None,
+                          steps=[plans.Write("table", plans.TABLE_ADDRESS, whole=True),
+                                 plans.Erase(0x100000, SECTOR)],
+                          blobs={"table": bytes(table)}).check()
+        self.helper.run(plan)   # the erase after names the table just written, and is taken
+        self.assertEqual(self.device.table(), hashlib.sha256(table).hexdigest())
+
+    def test_a_write_is_one_to_the_limit_bytes(self):
+        for data in (b"", b"\0" * (plans.WHOLE_LIMIT + 1)):
+            with self.assertRaisesRegex(ValueError, f"a write is 1 to {plans.WHOLE_LIMIT} bytes"):
+                self.helper.write(0x100000, data, LAYOUT.table_sha256)
+        self.helper.write(0x100000, b"\0" * plans.WHOLE_LIMIT, LAYOUT.table_sha256)
+
+    def test_a_helper_not_answering_is_said(self):
+        port = closed_port()
+        with self.assertRaisesRegex(NoAnswer, f"the helper at 127.0.0.1:{port} did not answer: URLError: "):
+            Helper(f"127.0.0.1:{port}", timeout=1).sha256(0, SECTOR)
+
+    def test_a_proxy_set_on_this_computer_is_not_used(self):
+        import os
+        with mock.patch.dict(os.environ, {"http_proxy": "http://127.0.0.1:9", "no_proxy": ""}):
+            self.assertTrue(self.helper.writes())
+
+    def test_each_request_waits_as_long_as_the_helper_is_given(self):
+        with mock.patch.object(helper_protocol._OPENER, "open", side_effect=TimeoutError("slow")) as opened, \
+                self.assertRaises(NoAnswer):
+            Helper(self.host, timeout=7).info()
+        self.assertEqual({call.kwargs["timeout"] for call in opened.call_args_list}, {7})
+
+    def test_what_the_helper_says_is_text_whatever_its_bytes(self):
+        with mock.patch.object(self.helper, "_request", return_value=b"restarting \xff\n") as asked:
+            self.assertEqual(self.helper.restart(), "restarting \ufffd\n")
+        asked.assert_called_once_with("/restart", b"", 1)
+
+
+class AnswersTests(StandInTestCase):
+    """What each answer of the helper's is taken as: its status alone."""
+
+    def test_each_refusal_is_refused_and_not_sent_again(self):
+        for status in (*helper_protocol.REFUSALS, 404):
+            with self.subTest(status=status):
+                self.device.fail.append(("/erase", status))
+                before = self.posts("/erase")
+                with self.assertRaises(Refused):
+                    self.helper.erase(0x100000, SECTOR, LAYOUT.table_sha256)
+                self.assertEqual(self.posts("/erase"), before + 1)
+        self.assertEqual(self.pauses, [])
+
+    def test_the_devices_own_failure_and_a_body_cut_off_are_tried_again(self):
+        for status, kind in ((helper_protocol.FAILED, HelperError), (helper_protocol.UNAVAILABLE, HelperError),
+                             (helper_protocol.CUT_OFF, NoAnswer), (0, NoAnswer), (-1, NoAnswer)):
+            with self.subTest(status=status):
+                self.device.fail.append(("/flash-sha256", status))
+                self.assertEqual(self.helper.sha256(plans.TABLE_ADDRESS, SECTOR), LAYOUT.table_sha256)
+                self.device.fail.extend([("/flash-sha256", status)] * helper_protocol.TRIES)
+                before = len(self.device.requests)
+                with self.assertRaises(kind) as given_up:
+                    self.helper.sha256(plans.TABLE_ADDRESS, SECTOR)
+                self.assertEqual(len(self.device.requests) - before, helper_protocol.TRIES)
+                self.assertEqual(kind is NoAnswer, isinstance(given_up.exception, NoAnswer))
+                self.device.fail.clear()
+        self.assertEqual(set(self.pauses), {helper_protocol.TRY_AGAIN_AFTER})
+
+    def test_a_reply_cut_short_is_no_answer(self):
+        # Seen on a real device: http.client.IncompleteRead, no OSError, went
+        # past the client's own tries.
+        self.device.fail.extend([("/flash", -1)] * helper_protocol.TRIES)
+        with self.assertRaisesRegex(NoAnswer, "IncompleteRead"):
+            self.helper.read(0, SECTOR)
+
+    def test_a_short_read_is_no_answer(self):
+        with mock.patch.object(self.helper, "_request", return_value=b"x"), \
+                self.assertRaisesRegex(NoAnswer, "1 bytes came of 4096"):
+            self.helper.read(0, SECTOR)
+
+    def test_a_refusal_whose_words_are_cut_off_is_still_a_refusal(self):
+        class CutShort(io.RawIOBase):
+            def readable(self):
+                return True
+
+            def readinto(self, buffer):
+                raise http.client.IncompleteRead(b"")
+        refusal = urllib.error.HTTPError("http://x/erase", helper_protocol.UNSAFE, "Conflict", {}, CutShort())
+        with mock.patch.object(helper_protocol._OPENER, "open", side_effect=refusal), \
+                self.assertRaisesRegex(Refused, "HTTP 409"):
+            self.helper.erase(0x100000, SECTOR, LAYOUT.table_sha256)
+
+    def test_a_refusals_words_are_text_whatever_their_bytes(self):
+        refusal = urllib.error.HTTPError("http://x/erase", helper_protocol.UNSAFE, "Conflict", {},
+                                         io.BytesIO(b"no \xff\n"))
+        with mock.patch.object(helper_protocol._OPENER, "open", side_effect=refusal), \
+                self.assertRaisesRegex(Refused, "^no \ufffd$"):
+            self.helper.erase(0x100000, SECTOR, LAYOUT.table_sha256)
+
+    def test_a_restart_is_asked_once(self):
+        # An answer lost may be the helper restarting already.
+        self.device.fail.append(("/restart", 0))
+        with self.assertRaises(NoAnswer):
+            self.helper.restart()
+        self.assertEqual(self.posts("/restart"), 1)
+        self.device.restart_answer = helper_protocol.UNAVAILABLE
+        with self.assertRaises(HelperError):
+            self.helper.restart()
+        self.assertEqual(self.posts("/restart"), 2)
+
+    def test_any_status_is_one_kind_or_another(self):
+        self.assertIsInstance(helper_protocol.classified(418, "x"), Refused)
+        self.assertIsInstance(helper_protocol.classified(499, "x"), Refused)
+        self.assertNotIsInstance(helper_protocol.classified(500, "x"), (Refused, NoAnswer, Spoilt))
+        self.assertNotIsInstance(helper_protocol.classified(399, "x"), (Refused, NoAnswer, Spoilt))
+        self.assertIsInstance(helper_protocol.classified(helper_protocol.SPOILT, "x"), Spoilt)
+        self.assertIsInstance(helper_protocol.classified(helper_protocol.CUT_OFF, "x"), NoAnswer)
+        for status in (409, helper_protocol.SPOILT, helper_protocol.CUT_OFF, 500):
+            self.assertEqual(str(helper_protocol.classified(status, "said")), "said")
+
+
+class SharedWithTheHelperTests(unittest.TestCase):
+    """The values the helper's C and this computer's side must agree on, each
+    written once on either side."""
+
+    source = MAIN_C.read_text(encoding="utf-8")
+
+    def define(self, name: str) -> str:
+        found = re.search(rf"^#define {name} (.+)$", self.source, re.MULTILINE)
+        self.assertIsNotNone(found, name)
+        return found.group(1).strip()
+
+    def test_sizes_and_places(self):
+        self.assertEqual(int(self.define("WRITE_LIMIT"), 0), plans.WHOLE_LIMIT)
+        self.assertEqual(int(self.define("SECTOR"), 0), plans.SECTOR)
+        self.assertEqual(self.define("TABLE_AT"), "CONFIG_PARTITION_TABLE_OFFSET")
+        self.assertEqual(self.define("BOOTLOADER_AT"), "CONFIG_BOOTLOADER_OFFSET_IN_FLASH")
+        sdkconfig = (MAIN_C.parents[1] / "sdkconfig.defaults").read_text(encoding="utf-8")
+        # ESP-IDF's defaults, then: the table at 0x8000, as plans.TABLE_ADDRESS,
+        # and each chip's bootloader where chips.Chip.bootloader_at says
+        # (helper_check.py asks each build's /info).
+        self.assertNotIn("CONFIG_PARTITION_TABLE_OFFSET", sdkconfig)
+        self.assertNotIn("CONFIG_BOOTLOADER_OFFSET_IN_FLASH", sdkconfig)
+        self.assertEqual(plans.TABLE_ADDRESS, 0x8000)
+
+    def test_a_table_read_elsewhere_is_where_the_helper_looks_for_one(self):
+        # LATER_TABLE_OFFSET: where a device's firmware reads its table other
+        # than at 0x8000 (Layout.sonoff_table_at), which the helper takes then.
+        elsewhere = {layout.sonoff_table_at for layout in layouts.ALL} - {plans.TABLE_ADDRESS}
+        self.assertEqual(elsewhere, {int(self.define("LATER_TABLE_OFFSET"), 0)})
+
+    def test_the_answers(self):
+        statuses = {name: int(value.strip('"').split()[0])
+                    for name, value in re.findall(r'^#define STATUS_(\w+) ("\d{3} [^"]+")$', self.source, re.MULTILINE)}
+        self.assertEqual(statuses, {"MALFORMED": helper_protocol.MALFORMED, "UNSAFE": helper_protocol.UNSAFE,
+                                    "OUTSIDE": helper_protocol.OUTSIDE, "CUT_OFF": helper_protocol.CUT_OFF,
+                                    "SPOILT": helper_protocol.SPOILT, "FAILED": helper_protocol.FAILED,
+                                    "UNAVAILABLE": helper_protocol.UNAVAILABLE})
+        self.assertEqual(set(helper_protocol.REFUSALS), {400, 409, 416})
+
+    def test_the_helpers_own_endpoints_answer_by_the_names_alone(self):
+        for name in ("read_range", "flash_sha256_handler", "write_handler", "erase_handler", "restart_handler",
+                     "update_handler", "upload"):
+            with self.subTest(name=name):
+                body = re.search(rf"^static \w+ \*?{name}\(.*?^}}$", self.source, re.MULTILINE | re.DOTALL)
+                self.assertIsNotNone(body, name)
+                self.assertNotRegex(body.group(0), r'"\d{3} ', name)
+
+
+if __name__ == "__main__":
+    unittest.main()

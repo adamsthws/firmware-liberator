@@ -1,0 +1,248 @@
+"""The helper's HTTP protocol, this computer's side: what the installer (the
+bridge, from 5.0.0 the helper: archive/bridge) does once it runs on a device.
+
+The protocol knows addresses, lengths and SHA-256 hashes, nothing of any chip
+or firmware, so a helper for another chip can serve it. This computer plans
+every byte (tools/autoflash/plans.py); the helper writes it, reads it back
+and refuses what is unsafe:
+
+- GET /flash?at=&len= and /flash-sha256?at=&len=: a range read, or hashed on
+  the device; without a range, the whole chip, as before 5.0.0.
+- POST /write?at=&sha256=&table=[&whole=1]: up to plans.WHOLE_LIMIT bytes,
+  checked against `sha256` as they arrive. Sectors already right are left
+  alone, so a write done again rewrites nothing it finished. `whole` keeps the
+  old bytes and puts them back if the new ones do not read back right.
+- POST /erase?at=&len=&table=: a range cleared and checked clear.
+- GET /info, /efuse, /status and POST /restart, as before.
+
+Every write names the partition table it was planned for (`table`, the
+SHA-256 of the table's sector), and the helper refuses it where the device
+has another, where it would reach the helper's own image or past the flash,
+and below the partition table's end unless it is the bootloader or the
+table, whole. What each answer means is its status alone (below).
+"""
+
+from __future__ import annotations
+
+import time
+import urllib.error
+import urllib.request
+from typing import Callable
+
+from tools.autoflash import plans
+from tools.autoflash.errors import NETWORK_ERRORS
+
+# The first helper with the writes, by the version /status and /info begin with.
+FIRST_VERSION = (5, 0, 0)
+# Tries at a request: each is safe to send again, a write rewriting only the
+# sectors not right yet, and asked first whether they are right already.
+TRIES = 3
+TRY_AGAIN_AFTER = 5.0
+# A block spoilt on the way is sent again sooner: the network answered.
+SPOILT_AGAIN_AFTER = 1.0
+
+# The helper's answers, one meaning each (STATUS_* in archive/bridge/main/main.c;
+# a test keeps both alike): refused, and the same again would be too - a
+# request badly formed, one unsafe, a range outside the flash; the body cut
+# off or spoilt on the way, nothing written; the device's own failure (the
+# flash, a read-back, a restart not begun), worth another go.
+MALFORMED, UNSAFE, OUTSIDE = 400, 409, 416
+CUT_OFF, SPOILT = 408, 422
+FAILED, UNAVAILABLE = 500, 503
+REFUSALS = (MALFORMED, UNSAFE, OUTSIDE)
+# The helper is on the device's network, not the internet: no proxy set on
+# this computer may take its requests (as setup_network's).
+_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+class HelperError(OSError):
+    """The helper did not do what it was asked, nothing refused: the device's
+    own failure, or a write that did not read back right. Worth another go."""
+
+
+class NoAnswer(HelperError):
+    """A request, or its answer, lost on the way: the network, a power cut, or
+    the helper saying the body stopped coming (CUT_OFF)."""
+
+
+class Spoilt(HelperError):
+    """The bytes of a write arrived other than they were sent (SPOILT):
+    nothing written, and sent again."""
+
+
+class Refused(ValueError):
+    """The helper refused a request (REFUSALS, or any other 4xx, as an
+    endpoint an earlier bridge does not have): not worth another go as it is.
+    `written`, from Helper.run: the plan's blocks written before it."""
+    written = 0
+
+
+def classified(code: int, said: str) -> Exception:
+    """The error an answer's status is (the table above)."""
+    if code == SPOILT:
+        return Spoilt(said)
+    if code == CUT_OFF:
+        return NoAnswer(said)
+    if 400 <= code < 500:
+        return Refused(said)
+    return HelperError(said)
+
+
+def version_of(first_line: str) -> tuple[int, ...] | None:
+    """The version a bridge's or helper's first line names ("bridge 5.0.0")."""
+    word = first_line.strip().split(" ")[-1]
+    try:
+        return tuple(int(part) for part in word.split("."))
+    except ValueError:
+        return None
+
+
+def parse_info(body: str) -> dict[str, str]:
+    """/info's `name: value` lines, the first (the helper's name) as "name"."""
+    lines = body.splitlines()
+    found = {"name": lines[0].strip()} if lines else {}
+    for line in lines[1:]:
+        name, _, value = line.partition(": ")
+        if value:
+            found[name.strip()] = value.strip()
+    return found
+
+
+def slot_address(info: dict[str, str]) -> int | None:
+    """Where the slot the helper runs from begins, from /info's "running slot"
+    ("ota_1 at 0x210000, 0x1f0000 bytes")."""
+    words = info.get("running slot", "").replace(",", "").split()
+    try:
+        return int(words[words.index("at") + 1], 16)
+    except (ValueError, IndexError):
+        return None
+
+
+class Helper:
+    """The helper at `host`. `as_sent`, for --simulate-bad-image
+    (images.as_sent): each write's bytes as they go, its hash still that of
+    the bytes meant."""
+
+    def __init__(self, host: str, timeout: float = 60.0,
+                 as_sent: Callable[[bytes], bytes] | None = None) -> None:
+        self.host = host
+        self.timeout = timeout
+        self.as_sent = as_sent
+
+    # ------------------------------------------------------------- requests
+    def _request(self, path: str, data: bytes | None = None, tries: int = TRIES) -> bytes:
+        request = urllib.request.Request(f"http://{self.host}{path}", data=data)   # POST with data
+        for attempt in range(1, tries + 1):
+            try:
+                with _OPENER.open(request, timeout=self.timeout) as response:
+                    return response.read()
+            except urllib.error.HTTPError as exc:
+                try:
+                    said = exc.read().decode("utf-8", "replace").strip()
+                except NETWORK_ERRORS:
+                    said = ""
+                error = classified(exc.code, said or f"HTTP {exc.code}")
+                if isinstance(error, (Refused, Spoilt)):
+                    raise error from None   # a spoilt write is sent again afresh, by write()
+            except NETWORK_ERRORS as exc:
+                error = NoAnswer(f"the helper at {self.host} did not answer: {type(exc).__name__}: {exc}")
+            if attempt == tries:
+                raise error
+            time.sleep(TRY_AGAIN_AFTER)
+        raise AssertionError("unreachable")
+
+    def _text(self, path: str, data: bytes | None = None, tries: int = TRIES) -> str:
+        return self._request(path, data, tries).decode("utf-8", "replace")
+
+    def info(self) -> dict[str, str]:
+        return parse_info(self._text("/info"))
+
+    def version(self) -> tuple[int, ...] | None:
+        lines = self._text("/status").splitlines()
+        return version_of(lines[0]) if lines else None
+
+    def writes(self) -> bool:
+        """Whether this is a helper that takes writes (FIRST_VERSION on), not an
+        earlier bridge."""
+        version = self.version()
+        return version is not None and version >= FIRST_VERSION
+
+    def read(self, at: int, length: int) -> bytes:
+        data = self._request(f"/flash?at={at:#x}&len={length:#x}")
+        if len(data) != length:
+            raise NoAnswer(f"0x{at:x}: {len(data)} bytes came of {length}")
+        return data
+
+    def sha256(self, at: int, length: int) -> str:
+        return self._text(f"/flash-sha256?at={at:#x}&len={length:#x}").strip()
+
+    def write(self, at: int, data: bytes, table: str, whole: bool = False) -> str:
+        """`data` written at `at`, unless the device has it there already: asked
+        before each send, so a write carried on, or sent again, sends only what
+        is not there yet. Sent again, as each try is safe, where its bytes were
+        spoilt on the way, its answer lost or the device failed to write it."""
+        if not data or len(data) > plans.WHOLE_LIMIT:
+            raise ValueError(f"a write is 1 to {plans.WHOLE_LIMIT} bytes")
+        digest, there = plans.sha256(data), plans.padded(data)
+        path = f"/write?at={at:#x}&sha256={digest}&table={table}&whole={int(whole)}"
+        for attempt in range(1, TRIES + 1):
+            if self.sha256(at, len(there)) == plans.sha256(there):
+                return "already there\n"
+            try:
+                return self._text(path, self.as_sent(data) if self.as_sent else data, tries=1)
+            except HelperError as exc:
+                if attempt == TRIES:
+                    raise
+                time.sleep(SPOILT_AGAIN_AFTER if isinstance(exc, Spoilt) else TRY_AGAIN_AFTER)
+        raise AssertionError("unreachable")
+
+    def erase(self, at: int, length: int, table: str) -> str:
+        return self._text(f"/erase?at={at:#x}&len={length:#x}&table={table}", b"")
+
+    def restart(self) -> str:
+        """Sent once: an answer lost may be the helper restarting already
+        (NoAnswer), which only what starts next can tell."""
+        return self._text("/restart", b"", tries=1)
+
+    # ----------------------------------------------------------------- plans
+    def run(self, plan: plans.Plan, *, progress: Callable[[int, int], None] | None = None,
+            before: Callable[[object], None] | None = None) -> dict[str, object]:
+        """Carry out `plan`, step by step: each write in blocks of at most
+        plans.WHOLE_LIMIT (a whole one in one), each step's region then hashed
+        on the device and compared with the plan's. `progress(done, of)`
+        counts sectors written; `before(step)` is called as each step begins.
+        A refusal part way says how many were written before it
+        (Refused.written). The plan's restart is left to the caller."""
+        table = plan.table_sha256
+        done, total = 0, plan.blocks()
+        try:
+            for step in plan.steps:
+                if before:
+                    before(step)
+                if isinstance(step, plans.Write):
+                    start, length = plan.span(step)
+                    data = plans.padded(plan.blobs[step.blob][start:start + length])
+                    # A whole write is one block: Plan.check holds it to the limit.
+                    for offset in range(0, len(data), plans.WHOLE_LIMIT):
+                        block = data[offset:offset + plans.WHOLE_LIMIT]
+                        self.write(step.address + offset, block, table, step.whole)
+                        done += len(block) // plans.SECTOR
+                        if progress:
+                            progress(done, total)
+                    expected = plans.sha256(data)
+                    if step.address == plans.TABLE_ADDRESS:
+                        table = plans.sha256(data[:plans.SECTOR])
+                elif isinstance(step, plans.Erase):
+                    self.erase(step.address, step.length, table)
+                    data, expected = b"", plans.erased_sha256(step.length)
+                else:
+                    raise plans.PlanError(f"{plan.name}: the helper copies nothing on the device")
+                length = len(data) or step.length
+                found = self.sha256(step.address, length)
+                if found != expected:
+                    raise HelperError(f"{plan.name}: 0x{step.address:x}+0x{length:x} reads back as {found}, "
+                                      f"not {expected}")
+        except Refused as exc:
+            exc.written = done
+            raise
+        return {"plan": plan.name, "steps": len(plan.steps), "sectors": total}

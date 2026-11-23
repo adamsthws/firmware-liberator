@@ -14,7 +14,7 @@ on that commit, and carries the firmware files the tool installs with
 which `gh release verify vX.Y.Z` and `gh release verify-asset vX.Y.Z FILE`
 check.
 
-## 3.3.1
+## 4.0.0
 
 - A device a readout was cut off from, still on the readout's firmware, is
   looked for again for a short while, as one a conversion left is, before a
@@ -22,6 +22,11 @@ check.
   network ended with "the device already runs Sonoff's own firmware: there is
   nothing to convert", and the runs after took Sonoff's route to a device
   that was not on it.
+- The installer is built for size, about four fifths of the last one, so it
+  downloads sooner.
+- The installer reads your Wi-Fi details from Sonoff's settings without
+  tidying them, as loading them used to, so nothing of Sonoff's is changed
+  before the backup.
 - The README and device record of a Beken device's backup name the Sonoff
   version the device ran, as they say. Before, they named the version of the
   firmware fetched to put back, which is eWeLink's latest offer and newer

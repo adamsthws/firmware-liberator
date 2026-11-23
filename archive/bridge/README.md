@@ -33,7 +33,7 @@ Where stock saved no Wi-Fi it raises its own network at once, as v3 did.
 From 4.4.1 on, a bridge is named by one version: `BRIDGE_VERSION` in
 `main/main.c` and `PROJECT_VER` in `CMakeLists.txt` (a test keeps them equal)
 are the version its file is wrapped with and the one `/status` reports.
-Change both for the next bridge, 4.4.8. The stock updater is told 9.9.9
+Change both for the next bridge, 5.0.1. The stock updater is told 9.9.9
 instead: the sender wraps the app again as that, above any Sonoff release.
 
 Bridge 4.4.3 starts even when Sonoff's slot is no longer bootable - an upload
@@ -129,6 +129,104 @@ takes the table from 0xC000 again. The copy needs
 `CONFIG_SPI_FLASH_DANGEROUS_WRITE_ALLOWED` (`sdkconfig.defaults`), as ESP-IDF
 otherwise aborts on a write near the table. A readout never sends `/update`,
 so it still writes nothing.
+
+Bridge 5.0.0 is **the helper**: on the ESPHome route from Sonoff's firmware it
+writes everything itself, the bootloader (D5), then ESPHome and the Sonoff
+identity (I1), where 4.4.7 took the interim Tasmota (D1) that wrote them. The
+computer works out every byte, as plans (`tools/autoflash/plans.py`); the helper
+writes them, checks them and refuses what is unsafe. The protocol is
+addresses, lengths and SHA-256 hashes, nothing of a chip or a firmware, so a
+helper for another chip can serve it; the computer's side is
+`tools/espressif/helper_protocol.py`, which says the endpoints:
+
+- `GET /flash?at=&len=` and `GET /flash-sha256?at=&len=` read or hash a
+  range (`at`, `len` in bytes, decimal or `0x` hex); without them, the whole
+  chip, as before.
+- `POST /write?at=&sha256=&table=[&whole=1]` writes its body, at most
+  `WRITE_LIMIT` bytes, held in memory, to `at`, the rest of its last sector
+  erased. The body is checked against `sha256` before anything is written
+  (422, and the computer sends it again). Each
+  sector already right is left alone, so a write done again, after a power
+  cut or a lost answer, rewrites only what is not right yet; then all of it is
+  read back. With `whole`, the old bytes are kept first and put back if the
+  new do not read back right.
+- `POST /erase?at=&len=&table=` clears a range, sectors already clear left
+  alone, and checks it clear.
+
+Every write and erase names the partition table it was planned for (`table`,
+the SHA-256 of the 4 KiB sector holding it: at 0x8000, or on a device started
+with its table at 0xC000 there, until a table is at 0x8000 too:
+`table_in_use`), and is refused (409, nothing written) where the device has
+another; where it would reach the helper's own
+image (the slot it runs from, as long as its image); where it is outside the
+flash; and below the end of the partition table (`TABLE_END`) unless it is
+whole and either the bootloader, from where the ROM looks for it
+(`BOOTLOADER_AT`, which `/info` says: 0x1000 on a classic ESP32, 0x0 on the
+ESP32-C3) to no further than the table, or the table, from its own address.
+Nothing is erased there at all. Writing
+there needs `CONFIG_SPI_FLASH_DANGEROUS_WRITE_ALLOWED` (`sdkconfig.defaults`),
+which ESP-IDF otherwise aborts on; the helper's own rules are what guard it.
+A refusal comes before the body is read; ESP-IDF's server reads and drops
+the rest once the handler returns (`httpd_req_delete`), so the computer gets
+the refusal, not a connection reset.
+
+Each answer's status says what the computer can do about it, never its words
+(`STATUS_*` in `main.c`, `helper_protocol.py` alike, a test keeping them so):
+400 a request badly formed, 409 one refused as unsafe, 416 a range outside
+the flash - nothing done, and the same again is refused again; 408 the body
+stopped coming, 422 it came other than its SHA-256 - nothing written, sent
+again; 500 the flash failed or did not read back as written, 503 a restart
+that could not begin - worth another go, as every write is safe to do again.
+`POST /update` answers alike: 408 an upload cut off, 422 an image that does
+not verify, both sent again, the slot it went into part written and the
+helper still the next start; 500 the flash failed.
+
+Before its first write or erase the helper makes itself the next start, as an
+upload has always pinned the bridge, so a power cut part way starts it again,
+never what is half written. It still selects Sonoff's slot as it starts,
+while that is whole, so a device switched off and on twice with nothing
+written between goes back to Sonoff's firmware, as a readout's always does.
+I1's last write is the boot selection, set to ESPHome's slot, and then
+`POST /restart` starts it. A part-written ESPHome is never selected as the
+helper starts: `esp_ota_set_boot_partition` verifies the image whole first
+(its checksum and SHA-256), which `helper_check.py` tries. Where Sonoff's firmware ran from `ota_1` (after an
+update from Sonoff) the helper runs from `ota_0` and ESPHome goes into
+`ota_1`: no copy of the helper is needed on this route.
+
+On a device whose table is at 0xC000 (the BASICR4's), ESPHome's bootloader
+would find no table at 0x8000, so D5's plan copies it there first, as an
+ordinary write of the table (`plans.bootloader`'s `table_copy`): the same
+copy 4.4.7 made before an upload, now planned on the computer like every
+other byte. Any table the helper writes has its first entry written last
+(`put_sector`), as 4.4.7's copy did: until it is, 0x8000 holds no table, so a
+power cut part way leaves the helper, started again by Sonoff's bootloader,
+taking the 0xC000 one again. `/update` still makes the copy first, for the
+interim Tasmota on the way to Tasmota.
+
+The helper also starts where its table has no other app slot (Tasmota's, with
+one app): it then has nothing to fall back to and declines `/update`, but
+reads and writes as anywhere else. `/info` says the table's SHA-256, where
+the bootloader is and where its own image is (`own image`).
+
+The stock Wi-Fi is read, before the backup, from a copy of the NVS partition
+marked read-only: `nvs_flash_init` tidies an NVS as it loads it (a
+half-written entry erased, a page being freed finished), which would change
+the stock settings before they are backed up; on the read-only copy each such
+write fails instead, and an NVS that needs it is not read. Long flash work
+(the whole chip hashed, a block written, a range erased or checked) lets the
+idle task run once a second, which the task watchdog wants, its every sector
+counted, those skipped as already right too (`breathe`).
+
+5.0.0 is built for size (`sdkconfig.defaults`: `-Os`, logs at warnings but its
+own, no IPv6 or enterprise Wi-Fi, no IRAM speed-ups, newlib's small printf),
+about four fifths of 4.4.7, so it fits at 0x20000 in front of
+Tasmota's app at 0xE0000 where a later route needs it there:
+`layouts.HELPER_MOST` holds each chip's build, in `update_firmware.py` and
+`tests/repo/test_published_artifacts.py`. Its Wi-Fi is as 4.4.7's, the radio
+kept awake, and joins a WPA3 network: that costs about 100 KB of the build,
+which still leaves room under `HELPER_MOST`; only its own open network has no
+WPA3. `tools/espressif/emulator/helper_check.py` tries the endpoints and
+every refusal on each chip's published build, in the emulator.
 
 From 4.4.2 every build has the read-only `GET /flash` (the whole chip, with
 its size in `X-Flash-Size`), `GET /flash-sha256` (the SHA-256 of the whole
