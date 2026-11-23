@@ -197,6 +197,75 @@ build; a whole write held a classic ESP32's 26 KB bootloader twice over and
 stopped there. As every conversion has already put that bootloader in place,
 the tool compares its hash first.
 
+On the way from Sonoff's firmware to ESPHome no Tasmota runs: the installer
+(bridge 5.0.0, the helper) writes ESPHome's bootloader itself, whole, read
+back and the old one put back on a mismatch. Seen in the emulator: an S60's
+Sonoff bootloader (ESP-IDF 4.4.2) replaced by ESPHome's and read back equal,
+and the device then starting ESPHome under it. An ESP-IDF 5.3 app may write
+the bootloader and the table only when built with
+`CONFIG_SPI_FLASH_DANGEROUS_WRITE_ALLOWED`; without it ESP-IDF aborts such a
+write. The helper allows them only whole, for the table it was planned for.
+
+### What starts under which bootloader
+
+Seen in the emulator, from images put together by hand (the device's
+bootloader region, its table and published firmware, nothing of Sonoff's
+settings), on an S60, a POW Elite and a TH Elite:
+
+- ESPHome (ESP-IDF 5.5), Tasmota's official Safeboot 16.0.0, the mover and the
+  helper all start under Sonoff's own bootloaders (ESP-IDF 4.4.2 on the S60,
+  4.1.1 on the POW Elite), from either slot, on both layouts. ESPHome's
+  bootloader is there for ESPHome's rollback and for one bootloader on every
+  device, not to start anything.
+- Sonoff's bootloader falls forward to `ota_1` when `ota_0` and the boot
+  selection are both no longer valid, and so does ESPHome's: a power cut while
+  anything is written from 0x10000 to `ota_0`'s end, the helper in `ota_1`,
+  starts the helper again.
+- On Tasmota's layout, with its boot selection and its Safeboot spoilt and the
+  helper in `app0` at 0xE0000, both bootloaders start the helper.
+
+### When ESPHome marks itself valid
+
+Read in ESPHome 2026.10.0's source: an ESP32 build has rollback on by
+default (`enable_ota_rollback` under `esp32: framework: advanced:`), as long
+as it has OTA and `safe_mode`, which OTA brings in; it then sets
+`CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE` and `USE_OTA_ROLLBACK`. With that,
+it does not mark itself valid as it starts (`esp32/hal.cpp`), only once
+`safe_mode` takes the boot as good - `boot_is_good_after`, a minute by
+default, or a clean shutdown first (`boot_is_good_on_shutdown`) - or as an
+OTA update begins (`ota_backend_esp_idf.cpp`); and `safe_mode` marks it only
+where the slot it runs from is the one selected to start
+(`confirm_app_image_`). ESP-IDF's `esp_ota_mark_app_valid_cancel_rollback`
+then writes the selection's state as valid, whatever it was.
+
+The boot selection the helper writes at I1 (`plans.otadata_selecting`) has
+no state (`ESP_OTA_IMG_UNDEFINED`, as ESP-IDF's otatool writes it), which
+ESPHome's bootloader takes as valid: ESPHome's first start is never rolled
+back to the helper, even if it fails within that minute. Written as new
+(`ESP_OTA_IMG_NEW`), a first start that failed would fall back to the
+helper.
+
+### Official Safeboot keeps the radio awake by SetOption127
+
+Read in Tasmota 16.0.0's source (commit `1c2173927cdf`), and its flag seen
+loaded in the emulator, on both chips: official Safeboot reads its settings
+record from NVS (`SettingsLoad`) and honours `SetOption127` (`flag5`,
+`wifi_no_sleep`) as Tasmota does: `WiFiSetSleepMode` in `support_wifi.ino`
+sets no sleep when it is on, at each join (`WifiBegin`). Nothing in a
+Safeboot build removes that, and nothing there turns sleep back on (only
+Bluetooth's drivers do, left out of a Safeboot). Without the flag, a record
+with Tasmota's defaults (`Sleep 50`) keeps modem sleep on for the whole
+upload; a Safeboot with no record at all runs with sleep 0, which also means
+no modem sleep, as `SettingsDefault` is not called there. A Safeboot cannot
+change either at run time: `Sleep`, `SetOption` and `Status` are left out
+(`support_command.ino`, `FIRMWARE_MINIMAL`), and `WifiNoSleep`, which is
+kept, takes effect only at the next join. So a Safeboot that is to take an
+upload awake needs the flag in the record before it starts, as
+`tasmota_settings.awake` sets it. In the emulator, records built on the
+computer with and without the flag made Safeboot answer `WifiNoSleep` ON and
+OFF; that the radio then stays out of modem sleep rests on the source, as the
+emulator does not model power saving.
+
 ### Converting a table at 0xC000
 
 The BASICR4's bootloader and app read its partition table at 0xC000
