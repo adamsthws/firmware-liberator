@@ -1,0 +1,301 @@
+#!/usr/bin/env python3
+"""The helper's own checks, tried on the helper itself: each chip's published
+build (artifacts/firmware.json's bridge) started in the emulator's QEMU, with
+no cloud and no stock firmware, and its endpoints and refusals tried over a
+port QEMU forwards (archive/bridge/README.md says what each should do).
+
+    tools/espressif/emulator/helper_check.py [esp32c3] [esp32]
+
+The device is made up: ESPHome's bootloader, Sonoff's S60 table, the helper
+in ota_1 and an empty ota_0 (so it has no fallback), and saved Wi-Fi for
+QEMU's own open network, so the helper joins it as it would a home network.
+Each chip runs in a container of its own, started again on the same flash
+where a check needs the device switched off and on, and stopped once its
+checks end; the exit status is 0 only if every check passed.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import hashlib
+import socket
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT))
+
+from tools.autoflash import plans  # noqa: E402
+from tools.espressif import chips, flashmap, helper_protocol, layouts, nvs_image  # noqa: E402
+
+IMAGE = "autoflash-emu"
+MAC = "12:34:56:ab:cd:ef"
+# QEMU's own open network, which its emulated Wi-Fi offers (lcgamboa's QEMU).
+QEMU_NETWORK = b"PICSimLabWifi"
+LAYOUT = layouts.SONOFF_DUAL_OTA
+TABLE_END = plans.TABLE_ADDRESS + plans.SECTOR
+STARTS_WITHIN = 120
+QEMU = {
+    "esp32c3": ("qemu-system-riscv32 -machine esp32c3-picsimlab "
+                "-global driver=nvram.esp32c3.efuse,property=drive,value=efuse "
+                "-global driver=esp32c3.gpio,property=gpio_in,value=0x3fffff -net nic,model=esp32c3_wifi"),
+    "esp32": ("qemu-system-xtensa -machine esp32-picsimlab "
+              "-global driver=nvram.esp32.efuse,property=drive,value=efuse "
+              "-global driver=esp32.gpio,property=strap_mode,value=0x12 "
+              "-global driver=esp32.gpio,property=gpio_in,value=0xffffffff "
+              "-global driver=esp32.gpio,property=gpio_in1,value=0xff -net nic,model=esp32_wifi"),
+}
+
+
+def flash_for(chip: chips.Chip) -> bytes:
+    flash = bytearray(b"\xff" * 0x400000)
+    bootloader = chip.file("bootloader").read_bytes()
+    flash[chip.bootloader_at:chip.bootloader_at + len(bootloader)] = bootloader
+    table = (ROOT / LAYOUT.table_file).read_bytes()
+    flash[plans.TABLE_ADDRESS:plans.TABLE_ADDRESS + len(table)] = table
+    wifi = nvs_image.build([
+        nvs_image.Item("nvs.net80211", "sta.ssid", "blob",
+                       struct.pack("<I", len(QEMU_NETWORK)) + QEMU_NETWORK.ljust(32, b"\0")),
+        nvs_image.Item("nvs.net80211", "sta.pswd", "blob", b"\0" * 65)], LAYOUT.otadata - LAYOUT.nvs)
+    flash[LAYOUT.nvs:LAYOUT.nvs + len(wifi)] = wifi
+    selection = plans.otadata_selecting(1)
+    flash[LAYOUT.otadata:LAYOUT.otadata + len(selection)] = selection
+    app = chip.bridge_app()
+    flash[LAYOUT.ota[1]:LAYOUT.ota[1] + len(app)] = app
+    return bytes(flash)
+
+
+def efuse_for(chip: chips.Chip) -> bytes:
+    # The ESP32-C3's bootloader wants revision 3 or later.
+    return flashmap.esp32c3_efuse(MAC, 3) if chip is chips.ESP32C3 else flashmap.esp32_efuse(MAC)
+
+
+def free_port() -> int:
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+class Device:
+    def __init__(self, port: int) -> None:
+        self.base = f"http://127.0.0.1:{port}"
+
+    def ask(self, path: str, data: bytes | None = None) -> tuple[int, bytes]:
+        request = urllib.request.Request(self.base + path, data=data, method="POST" if data is not None else "GET")
+        try:
+            with urllib.request.urlopen(request, timeout=60) as answer:
+                return answer.status, answer.read()
+        except urllib.error.HTTPError as exc:
+            return exc.code, exc.read()
+
+    def write(self, at: int, data: bytes, table: str, whole: bool = False, sha: str | None = None):
+        sha = sha or hashlib.sha256(data).hexdigest()
+        return self.ask(f"/write?at={at:#x}&sha256={sha}&table={table}&whole={int(whole)}", data)
+
+    def cut_off_write(self, at: int, data: bytes, table: str) -> tuple[int, bytes]:
+        """A write whose body stops half way, this side closing its end: the
+        helper's answer, by its status."""
+        host, port = self.base.removeprefix("http://").split(":")
+        sha = hashlib.sha256(data).hexdigest()
+        with socket.create_connection((host, int(port)), timeout=60) as sock:
+            sock.sendall(f"POST /write?at={at:#x}&sha256={sha}&table={table}&whole=0 HTTP/1.1\r\n"
+                         f"Host: {host}\r\nContent-Length: {len(data)}\r\n\r\n".encode() + data[:len(data) // 2])
+            sock.shutdown(socket.SHUT_WR)
+            answer = b""
+            while chunk := sock.recv(4096):
+                answer += chunk
+        status = answer.split(b" ", 2)[1] if answer.startswith(b"HTTP/") else b"0"
+        return int(status), answer.partition(b"\r\n\r\n")[2]
+
+    def info(self) -> dict[str, str]:
+        _, info = self.ask("/info")
+        return dict(line.split(": ", 1) for line in info.decode().splitlines()[1:] if ": " in line)
+
+
+def checks(chip: chips.Chip, device: Device) -> list[tuple[str, bool, str]]:
+    """Each check's name, whether it passed, and what the helper said."""
+    found = []
+
+    def check(name: str, passed: bool, said: bytes = b"") -> None:
+        found.append((name, passed, said.decode("utf-8", "replace").strip()))
+
+    lines = device.info()
+    table = lines.get("partition table sha256", "")
+    check("/info names the table", table == LAYOUT.table_sha256)
+    check("/info says where the bootloader is, as chips.py does",
+          lines.get("bootloader") == f"0x{chip.bootloader_at:x}", lines.get("bootloader", "").encode())
+    check("/info says the flash size", lines.get("flash size") == str(0x400000))
+    code, body = device.ask(f"/flash?at={plans.TABLE_ADDRESS:#x}&len={plans.SECTOR:#x}")
+    check("a ranged read", code == 200 and hashlib.sha256(body).hexdigest() == table)
+    code, body = device.ask(f"/flash-sha256?at={plans.TABLE_ADDRESS:#x}&len={plans.SECTOR:#x}")
+    check("a ranged hash", body.decode().strip() == table, body)
+    check("a read past the flash refused", device.ask("/flash?at=0x3ff000&len=0x2000")[0] == helper_protocol.OUTSIDE)
+    check("a read beyond the flash refused", device.ask("/flash?at=0x800000&len=0x10")[0] == helper_protocol.OUTSIDE)
+    check("a range badly formed refused", device.ask("/flash?at=0x1000")[0] == helper_protocol.MALFORMED)
+    data = bytes(range(256)) * 16 + b"tail"
+    code, said = device.write(LAYOUT.ota[1] + plans.SECTOR, data, table)
+    check("a write over its own image refused", code == helper_protocol.UNSAFE, said)
+    code, said = device.write(LAYOUT.ota[1] + plans.SECTOR, b"\0" * plans.WHOLE_LIMIT, table)
+    check("a refusal before the body is read arrives whole", code == helper_protocol.UNSAFE
+          and said.startswith(b"0x"), said)
+    code, said = device.write(0x100000, data, "0" * 64)
+    check("a write for another table refused", code == helper_protocol.UNSAFE, said)
+    code, said = device.write(0x100000, data, table, sha="1" * 64)
+    check("bytes spoilt on the way refused", code == helper_protocol.SPOILT, said)
+    code, said = device.cut_off_write(0x100000, data, table)
+    check("a write cut off part way said so", code == helper_protocol.CUT_OFF, said)
+    code, said = device.write(0x100000, data, table, sha="x" * 64)
+    check("a write badly formed refused", code == helper_protocol.MALFORMED, said)
+    code, said = device.write(0x7000, data, table)
+    check("below the table, only whole", code == helper_protocol.UNSAFE, said)
+    code, said = device.write(chip.bootloader_at, data, table)
+    check("the bootloader written other than whole refused", code == helper_protocol.UNSAFE, said)
+    code, said = device.write(chip.bootloader_at + plans.SECTOR, data, table, whole=True)
+    check("below the table, only at the bootloader", code == helper_protocol.UNSAFE, said)
+    over_the_table = b"\xff" * (plans.TABLE_ADDRESS + plans.SECTOR - chip.bootloader_at)
+    code, said = device.write(chip.bootloader_at, over_the_table, table, whole=True)
+    check("a bootloader running into the table refused", code == helper_protocol.UNSAFE, said)
+    _, current = device.ask(f"/flash?at={plans.TABLE_ADDRESS:#x}&len={plans.SECTOR:#x}")
+    code, said = device.write(plans.TABLE_ADDRESS, current, table, whole=True)
+    check("the table written whole, the same bytes", code == 200 and b"written: 0 of 1" in said, said)
+    code, said = device.write(plans.TABLE_ADDRESS, current, table)
+    check("the table refused other than whole", code == helper_protocol.UNSAFE, said)
+    _, up_to_the_table = device.ask(f"/flash?at={chip.bootloader_at:#x}&len={plans.TABLE_ADDRESS - chip.bootloader_at:#x}")
+    code, said = device.write(chip.bootloader_at, up_to_the_table, table, whole=True)
+    check("a bootloader right up to the table taken", code == 200 and b"written: 0 of" in said, said)
+    code, said = device.write(0x3FF000, data + data, table)
+    check("a write past the flash refused", code == helper_protocol.UNSAFE, said)
+    code, said = device.write(0x800000, data, table)
+    check("a write beyond the flash refused", code == helper_protocol.UNSAFE, said)
+    code, said = device.write(0x100800, data, table)
+    check("a write off a sector's start refused", code == helper_protocol.UNSAFE, said)
+    code, said = device.write(0x100000, b"\0" * (plans.WHOLE_LIMIT + 1), table)
+    check("a write over the limit refused", code == helper_protocol.MALFORMED, said)
+    own_end = int(lines.get("own image", "0x0 to 0x0").split(" to ")[1], 16)
+    for name, at in (("just before", LAYOUT.ota[1] - plans.SECTOR), ("just after", own_end)):
+        code, said = device.write(at, data[:plans.SECTOR], table)
+        check(f"a write {name} its own image taken", code == 200, said)
+        device.ask(f"/erase?at={at:#x}&len={plans.SECTOR:#x}&table={table}", b"")
+    code, said = device.write(0x100000, data, table)
+    check("a write", code == 200 and b"written: 2 of 2" in said, said)
+    code, said = device.write(0x100000, data, table)
+    check("the same write again rewrites nothing", code == 200 and b"written: 0 of 2" in said, said)
+    padded = plans.padded(data)
+    _, body = device.ask(f"/flash-sha256?at=0x100000&len={len(padded):#x}")
+    check("it reads back, its last sector cleared", body.decode().strip() == hashlib.sha256(padded).hexdigest())
+    code, said = device.ask(f"/erase?at=0x100000&len=0x2000&table={table}", b"")
+    check("an erase", code == 200 and b"erased: 2 of 2" in said, said)
+    _, body = device.ask("/flash-sha256?at=0x100000&len=0x2000")
+    check("it is clear", body.decode().strip() == plans.erased_sha256(0x2000))
+    check("an erase below the table refused",
+          device.ask(f"/erase?at=0x7000&len=0x1000&table={table}", b"")[0] == helper_protocol.UNSAFE)
+    check("an erase of nothing refused",
+          device.ask(f"/erase?at=0x100000&len=0&table={table}", b"")[0] == helper_protocol.UNSAFE)
+    check("an erase not whole sectors refused",
+          device.ask(f"/erase?at=0x100000&len=0x800&table={table}", b"")[0] == helper_protocol.UNSAFE)
+    _, settings = device.ask(f"/flash?at={TABLE_END:#x}&len={plans.SECTOR:#x}")
+    code, said = device.ask(f"/erase?at={TABLE_END:#x}&len={plans.SECTOR:#x}&table={table}", b"")
+    check("an erase from the table's end taken", code == 200, said)
+    device.write(TABLE_END, settings, table)   # the saved Wi-Fi back, which it starts with
+    check("an erase badly formed refused",
+          device.ask(f"/erase?at=0x100000&table={table}", b"")[0] == helper_protocol.MALFORMED)
+    bootloader = chip.file("bootloader").read_bytes()
+    code, said = device.write(chip.bootloader_at, bootloader, table, whole=True)
+    check("the bootloader written whole, the same bytes", code == 200 and b"written: 0 of" in said, said)
+    check("restart refused with this helper the next start",
+          device.ask("/restart", b"")[0] == helper_protocol.UNSAFE)
+    return found
+
+
+def put_app(device: Device, app: bytes, table: str) -> None:
+    """`app` into ota_0, the slot the helper does not run from."""
+    helper = helper_protocol.Helper(device.base.removeprefix("http://"))
+    data = plans.padded(app)
+    for offset in range(0, len(data), plans.WHOLE_LIMIT):
+        helper.write(LAYOUT.ota[0] + offset, data[offset:offset + plans.WHOLE_LIMIT], table)
+
+
+def selection_checks(chip: chips.Chip, work: Path) -> list[tuple[str, bool, str]]:
+    """The helper, starting, makes ota_0 its fallback only once it holds a whole
+    image that verifies: part of an app there (an upload or ESPHome cut off)
+    is never started. The device switched off and on after each."""
+    found = []
+    app = chip.bridge_app()
+    for name, data, fallback in (("part of an app in the peer slot is never selected", app[:len(app) // 2], "none"),
+                                 ("a whole app in the peer slot is selected as it starts", app, "ota_0")):
+        with emulator(chip, work) as device:
+            put_app(device, data, device.info()["partition table sha256"])
+        with emulator(chip, work) as device:
+            said = device.info().get("fallback slot", "")
+            found.append((name, said.split(" ")[0] == fallback, said))
+            if fallback != "none":
+                put_app(device, data, device.info()["partition table sha256"])   # the same again: nothing written
+                device.write(0x100000, b"\1" * plans.SECTOR, device.info()["partition table sha256"])
+                said = device.info().get("fallback slot", "")
+                found.append(("a write makes the helper the next start first", said == "none", said))
+    return found
+
+
+@contextlib.contextmanager
+def emulator(chip: chips.Chip, work: Path):
+    """The device on `work`'s flash, started, until the block ends: as switched
+    on, then off. Its network only reaches this computer by the port forwarded
+    to the helper (restrict=on): the container shares this computer's
+    (--network host)."""
+    port, name = free_port(), f"autoflash-helper-check-{chip.key}-{time.time_ns()}"
+    qemu = (f"/opt/qemu/bin/{QEMU[chip.key]} -net user,restrict=on,hostfwd=tcp:127.0.0.1:{port}-:80 "
+            "-L /opt/qemu/pc-bios -display none -no-reboot -serial file:/work/uart.log -monitor none "
+            "-drive file=/work/flash.bin,if=mtd,format=raw -drive file=/work/efuse.bin,if=none,format=raw,id=efuse")
+    subprocess.run(["docker", "run", "-d", "--rm", "--name", name, "--network", "host", "-v", f"{work}:/work",
+                    "--entrypoint", "/usr/bin/timeout", IMAGE, "600", *qemu.split()],
+                   check=True, capture_output=True)
+    try:
+        device = Device(port)
+        deadline = time.time() + STARTS_WITHIN
+        while True:
+            try:
+                if device.ask("/status")[0] == 200:
+                    break
+            except OSError:
+                pass
+            if time.time() > deadline:
+                raise TimeoutError(f"the helper did not answer within {STARTS_WITHIN} s; see {work}/uart.log")
+            time.sleep(2)
+        yield device
+    finally:
+        subprocess.run(["docker", "stop", name], capture_output=True)
+
+
+def run(chip: chips.Chip, work: Path) -> bool:
+    (work / "flash.bin").write_bytes(flash_for(chip))
+    (work / "efuse.bin").write_bytes(efuse_for(chip))
+    try:
+        with emulator(chip, work) as device:
+            found = checks(chip, device)
+        found += selection_checks(chip, work)
+    except TimeoutError as exc:
+        print(f"{chip.label}: {exc}")
+        return False
+    for check, passed, said in found:
+        print(f"{chip.label}: {'PASS' if passed else 'FAIL'}  {check}" + ("" if passed else f": {said}"))
+    return all(passed for _, passed, _ in found)
+
+
+def main() -> int:
+    wanted = [chips.of(key) for key in sys.argv[1:]] or list(chips.ALL)
+    subprocess.run([str(ROOT / "tools/espressif/emulator/image.sh"), "ensure", IMAGE], check=True)
+    passed = True
+    for chip in wanted:
+        with tempfile.TemporaryDirectory(prefix="helper-check-") as work:
+            passed &= run(chip, Path(work))
+    return 0 if passed else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

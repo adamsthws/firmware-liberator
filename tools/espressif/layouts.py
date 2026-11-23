@@ -27,6 +27,10 @@ TABLE_AT = 0x8000
 # settings from just after the table, its boot selection and PHY data after them.
 MOVER_AT = 0x20000
 TEMPORARY_NVS = TABLE_AT + SECTOR
+# The most the helper (archive/bridge) may be, built for any chip: room to run
+# from MOVER_AT, in front of Tasmota's app at 0xE0000, as the mover does today,
+# where a route needs it there. Every route that runs it now has more room.
+HELPER_MOST = 0xE0000 - MOVER_AT
 TEMPORARY_OTADATA = 0x1D000
 TEMPORARY_PHY = 0x1F000
 

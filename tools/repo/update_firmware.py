@@ -1270,9 +1270,9 @@ def built_bridge(env: str, chip: chips.Chip) -> tuple[bytes, str]:
     in_builder(f"cd /src && pio run -e {env} && chmod -R a+rwX /src", f"{source}:/src")
     app = (source / ".pio/build" / env / "firmware.bin").read_bytes()
     try:
-        validate_native_image(app, 0x1F0000, "the bridge", chip)
+        validate_native_image(app, layouts.HELPER_MOST, "the bridge", chip)
     except ValueError as exc:
-        raise UpdateError(str(exc)) from exc
+        raise UpdateError(f"{exc} (layouts.HELPER_MOST: build it smaller)") from exc
     return app, app_description(app)["version"]
 
 

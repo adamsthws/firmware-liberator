@@ -12,8 +12,8 @@ is rebuilt and named. Earlier files are in `git log --all -- artifacts/`.
 
 | File | Purpose | SHA-256 |
 |---|---|---|
-| `autoflash-bridge-esp32c3-4.4.7.ota` | [The bridge](#the-bridge) for an ESP32-C3, wrapped for the stock updater with the S60's model | `ad17d6de7f451874670352a014e7f5e66721c7e33e62bce2fede925a27dbea88` |
-| `autoflash-bridge-esp32-4.4.7.bin` | The bridge for a classic ESP32, as a plain app the run wraps for each device's model | `6e6ecb8f37799fecf26c33c2100b38d2a704a24f2fc15cdd9c74dbbc82a7be19` |
+| `autoflash-bridge-esp32c3-5.0.0.ota` | [The bridge](#the-bridge) for an ESP32-C3, wrapped for the stock updater with the S60's model | `ad4cecd51a8756080d406485b332375fd972729309ca9e012b8da1b8731232b9` |
+| `autoflash-bridge-esp32-5.0.0.bin` | The bridge for a classic ESP32, as a plain app the run wraps for each device's model | `2bb5158481f9f4473f03c1a358776c83141c7c2dcc447fa1b1f01975fe067a83` |
 | `tasmota32c3-bluetooth.bin` | [The Berry-capable Tasmota](#the-interim-tasmota-and-its-settings-templates) an ESP32-C3 runs for a while on its original partition layout: the exact file the successful migrations used, from Tasmota's moving `install/firmware` branch ([source](../NOTICES.md#tasmota-derived-firmware)) | `a92cfadaff5a3c824f790471ba31464acd2076a24ff1fcad2de28574c5641708` |
 | `tasmota-settings-template-15.6.0.0.bin` | Tasmota's default settings with no Wi-Fi in them, for the bridge to fill in at D1 on an ESP32-C3 | `d63f03cb99540407037f36dc8155ec9b02d24425d3b02c52299713233e98f4a5` |
 | `tasmota-settings-template-esp32-15.6.0.0.bin` | The same for a classic ESP32 | `7c790d6d445756cf7124841136a676741fbad33020706a8dd477e3dc51fbef49` |
@@ -47,20 +47,23 @@ is rebuilt and named. Earlier files are in `git log --all -- artifacts/`.
 The bridge is the one-shot firmware the stock updater installs. It joins the
 home Wi-Fi the stock firmware was on, lets the run back up the whole flash,
 gives Tasmota its settings, and restarts the device into Sonoff's firmware on
-`POST /restart`. It starts even after an upload into Sonoff's slot was cut off
+`POST /restart`. From 5.0.0 it is the helper: on the way to ESPHome it writes
+ESPHome's bootloader, the device's Sonoff identity and ESPHome itself, as the
+run plans them, checking each and refusing a write over itself or for another
+partition table. It starts even after an upload into Sonoff's slot was cut off
 part way, and its status page then says `fallback: none`. Failing to join, it
 raises its own open network, `autoflash-recovery-XXXX` (the last two bytes of
 the device's Wi-Fi MAC), and tries the home one again every three minutes
 while nobody is joined to it. On a device whose partition table is at 0xC000
 (the BASICR4's) it copies that table to 0x8000 before it takes Tasmota, so
 that Tasmota starts. [`../archive/bridge/README.md`](../archive/bridge/README.md) has its
-source and endpoints. 4.4.6 and 4.4.7 have been tested in the emulator, and
+source and endpoints. 4.4.6 to 5.0.0 have been tested in the emulator, and
 bridges up to 4.4.5 on real devices too.
 
 Its code is the same for every device; the wrapper names the model. A bridge
 has one version, in its wrapper, its app description and its status page
-(`bridge 4.4.7`); `tools/espressif/build_vendor_ota.py` refuses any other. The
-next is 4.4.8. The stock updater is told 9.9.9 (`ANNOUNCED_VERSION`), as the
+(`bridge 5.0.0`); `tools/espressif/build_vendor_ota.py` refuses any other. The
+next is 5.0.1. The stock updater is told 9.9.9 (`ANNOUNCED_VERSION`), as the
 S61's images are sent. The stock 1.2.0 updater does not compare versions (a
 device on 1.2.0 took bridge v5 wrapped as `9.9.9`), but a later Sonoff
 firmware might refuse anything older than itself, so the version must stay

@@ -2,8 +2,6 @@
 # saved data. With Wi-Fi NVS on, esp_wifi_init() fails without nvs_flash_init()
 # and the bridge aborts at start-up (it then falls back to stock on its own).
 CONFIG_ESP_WIFI_NVS_ENABLED=n
-# As the published v3 bridge was built (its httpd_req_t layout shows 128).
-CONFIG_HTTPD_MAX_URI_LEN=128
 CONFIG_HTTPD_MAX_REQ_HDR_LEN=1024
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=7168
 # A device whose table is at 0xC000 has none at 0x8000, where the bridge looks:
@@ -13,6 +11,31 @@ CONFIG_ESP_MAIN_TASK_STACK_SIZE=7168
 CONFIG_PARTITION_TABLE_MD5=n
 # On such a device /update first copies the 0xC000 table to 0x8000
 # (copy_later_table), which ESP-IDF otherwise aborts on: it guards the
-# bootloader, the table and the running app. Nothing else in the bridge
-# writes to any of them.
+# bootloader, the table and the running app. POST /write and /erase rewrite
+# the bootloader and the table too: the helper allows them only whole, read
+# back, and the old bytes put back on a mismatch.
 CONFIG_SPI_FLASH_DANGEROUS_WRITE_ALLOWED=y
+# A write's query names the table and its bytes' SHA-256, 64 hex digits each.
+CONFIG_HTTPD_MAX_URI_LEN=256
+# Built for size, so the helper fits in front of Tasmota's app0 (0x20000 to
+# 0xE0000) where a route needs it there: tests/repo/test_published_artifacts.py
+# holds each chip's to HELPER_MOST. Logs at warnings, no IPv6, no enterprise
+# Wi-Fi, no WPA3 for its own open network (a home network's WPA3 is joined),
+# no IRAM speed-ups, newlib's small printf.
+CONFIG_COMPILER_OPTIMIZATION_SIZE=y
+CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_SILENT=y
+CONFIG_LOG_DEFAULT_LEVEL_WARN=y
+CONFIG_BOOTLOADER_LOG_LEVEL_WARN=y
+CONFIG_ESP_ERR_TO_NAME_LOOKUP=n
+CONFIG_NEWLIB_NANO_FORMAT=y
+CONFIG_LWIP_IPV6=n
+CONFIG_ESP_WIFI_SOFTAP_SAE_SUPPORT=n
+CONFIG_ESP_WIFI_ENTERPRISE_SUPPORT=n
+CONFIG_ESP_WIFI_ENABLE_WPA3_OWE_STA=n
+CONFIG_ESP_WIFI_GMAC_SUPPORT=n
+CONFIG_ESP_WIFI_IRAM_OPT=n
+CONFIG_ESP_WIFI_RX_IRAM_OPT=n
+CONFIG_LWIP_IRAM_OPTIMIZATION=n
+# Only this helper's own lines below warnings are kept (app_main raises its
+# tag to info): the run's evidence and the emulator's suites read them.
+CONFIG_LOG_MAXIMUM_LEVEL_INFO=y
