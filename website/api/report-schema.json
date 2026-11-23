@@ -88,7 +88,7 @@
     ],
     [
       "unexpected-layout",
-      "not laid out as this tool expects|partition table|memory could not be read|short read of the device's flash|bytes were read"
+      "not laid out as this tool expects|partition table|memory could not be read|short read of the device's flash|bytes were read|not one of this device's app slots|the installer refused"
     ],
     [
       "not-taken",
@@ -100,7 +100,7 @@
     ],
     [
       "unexpected-firmware",
-      "did not answer as a device this tool converts|Berry|did not say twice alike|did not say which slot|it is not the one this tool installs|metadata just written|redirected .* too many times|official update file for the .* is for "
+      "did not answer as a device this tool converts|Berry|did not say twice alike|did not say which slot|it is not the one this tool installs|metadata just written|redirected .* too many times|official update file for the .* is for |earlier release's, which cannot write"
     ],
     [
       "preparation",

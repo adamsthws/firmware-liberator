@@ -288,6 +288,19 @@ class HelperProtocolTests(StandInTestCase):
         with self.assertRaisesRegex(plans.PlanError, "copy: the helper copies nothing"):
             self.helper.run(plan)
 
+    def test_an_apps_first_sector_cleared_then_written_is_not_held_to_the_clearing(self):
+        # plans.app_steps: the erase's check is written over by the sector
+        # written last; a table after them must not find it changed.
+        table = bytearray(self.device.flash[plans.TABLE_ADDRESS:TABLE_END])
+        table[-1] = 0x00
+        plan = plans.Plan(name="app", title="an app", table_sha256=LAYOUT.table_sha256, running=None,
+                          steps=[plans.Erase(LAYOUT.ota[0], SECTOR), plans.Write("app", LAYOUT.ota[0] + SECTOR),
+                                 plans.Write("head", LAYOUT.ota[0]), plans.Write("table", plans.TABLE_ADDRESS,
+                                                                                whole=True)],
+                          blobs={"app": b"\x11" * SECTOR, "head": b"\xe9" * SECTOR, "table": bytes(table)}).check()
+        self.helper.run(plan)
+        self.assertEqual(self.device.table(), hashlib.sha256(table).hexdigest())
+
     def test_a_write_the_helper_refuses_raises_and_is_not_tried_again(self):
         plan = plans.Plan(name="over", title="over the helper", table_sha256=LAYOUT.table_sha256, running=None,
                           steps=[plans.Write("x", LAYOUT.ota[1])], blobs={"x": b"\0" * SECTOR}).check()

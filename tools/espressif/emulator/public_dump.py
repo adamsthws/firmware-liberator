@@ -84,6 +84,10 @@ DUMPS = {
                          "295cd9b7791d6a088216bfafc03d63bbb4622df5e68d2f26f499ed64161b3625", 3),
     "sonoff-nspanel": Dump("Sonoff-NSPanel.bin",
                            "a047dcdb5fac92d10d956cd09b0100df4aae82ef61b5df9bf71aed7270c89596", 4),
+    # An S60TPG's: its test copy is the one the fault suite and the S60's
+    # check run on, and its flash the donor of the ESP32-C3 updates below.
+    "sonoff-s60": Dump("Sonoff_S60TPG_UK_Plug_ESP32-C3_SM-049_1.2.0.bin",
+                       "a638d7251c20a20ff14cf0eef9be3058bedd26ed80e260d7d0107d6b2599dff4", 0xF0),
 }
 
 
@@ -157,7 +161,7 @@ class Update:
     file: str
     sha256: str
     number: int
-    donor: str         # the key in DUMPS or S60_DUMP of the flash it goes on
+    donor: str         # the key in DUMPS of the flash it goes on
     stock_model: str   # what its firmware calls itself, read from it
     uiid: int = 0      # eWeLink's number for its kind, where it differs from the donor's or its firmware checks it
     settings: str = ""  # Sonoff's user settings (user_usual) for it, where the donor's are not its own
@@ -173,8 +177,6 @@ class Update:
     apikey = Dump.apikey
 
 
-S60_DUMP = Dump("Sonoff_S60TPG_UK_Plug_ESP32-C3_SM-049_1.2.0.bin",
-                "a638d7251c20a20ff14cf0eef9be3058bedd26ed80e260d7d0107d6b2599dff4", 0xF0)
 UPDATES = {
     # Built with the S60 bootloader's ESP-IDF (v4.4.2-dirty), but for a table at
     # 0xC000 (its load_partitions maps sector 0 and adds 0xC000): the S60's
@@ -183,7 +185,7 @@ UPDATES = {
     # MINIR4's, below, is the same.
     "sonoff-basicr4": Update("SONOFF_BASICR4_(FWSW-E32R4-BASICR4-ESP32C3)_ESP32-C3_v1.1.0_user1.bin",
                              "cd4bbf2b08d9918a920d81c3ed2cef6e546673fd2c280106fd6852528866ac4a", 5,
-                             "s60", "SN-ESP32C3-BASICR4-01", 138, table=BASICR4_TABLE, ais_sdk=True),
+                             "sonoff-s60", "SN-ESP32C3-BASICR4-01", 138, table=BASICR4_TABLE, ais_sdk=True),
     "sonoff-minir4": Update("SONOFF_MINIR4_(FWSW-E32R4-MINIR4-ESP32D0WDR2V3)_ESP32_v1.2.0_user1.bin",
                             "c881ddd667bc9d8c6905acf30051a1f2e4270c4be2dcfcfa39a5bfdd137c6ec0", 6,
                             "sonoff-pow-elite", "SN-ESP32D0-MINIR4-01", 138, ais_sdk=True),
@@ -390,7 +392,7 @@ def built(dump: "Dump | Update") -> tuple[bytes, bytes]:
     """The test copy's flash and eFuses, made from the fetched dump: the same
     bytes each time, for the same recipe."""
     if isinstance(dump, Update):
-        flash = with_update(fetched(donor(dump.donor)), dump)
+        flash = with_update(fetched(DUMPS[dump.donor]), dump)
     else:
         flash = anonymised(fetched(dump), dump)
     if len(flash) != FLASH_SIZE:
@@ -399,11 +401,6 @@ def built(dump: "Dump | Update") -> tuple[bytes, bytes]:
     efuse = flashmap.esp32_efuse(dump.mac) if flashmap.chip_of(flash) == "esp32" else flashmap.esp32c3_efuse(
         dump.mac, flashmap.min_chip_revision(flash, flashmap.app_slots(flash)[0]))
     return flash, efuse
-
-
-def donor(key: str) -> Dump:
-    """The public dump of a key in DUMPS, or "s60" for S60_DUMP."""
-    return S60_DUMP if key == "s60" else DUMPS[key]
 
 
 def recipe(key: str, motor: str = "") -> "Dump | Update":

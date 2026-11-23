@@ -31,10 +31,18 @@ class StoppedPartWay(Abort):
     failure = "upload-cut"
 
 
-class CutOff(Abort):
+class Transient(Abort):
+    """A failure that may pass, of a step safe to do again: a RETRY_STEPS step
+    that fails with one is tried again on its kind alone, whatever it says
+    (runner.execute_with_retries) - a write that did not read back right, say,
+    every write of the helper's being safe to send again."""
+
+
+class CutOff(Transient):
     """A transfer to or from the device cut off part way, after the tries a
-    step makes: the run ends saying what most often causes that, and how to
-    go around it (runner.cut_off_hint)."""
+    step makes: tried again, and once its tries are used up the run ends
+    saying what most often causes that, and how to go around it
+    (runner.cut_off_hint)."""
 
 
 class NothingWritten(Abort):
@@ -62,8 +70,9 @@ class GoBack(Exception):
         self.step, self.reason, self.outcome = step, reason, outcome
 
 
-# A failure worth another go: the device or the network not answering.  A refusal
-# - the device's checks, a password, the wrong model - would only say it again.
+# A failure worth another go, by its words, where it is not a Transient: the
+# device or the network not answering.  A refusal - the device's checks, a
+# password, the wrong model - would only say it again.
 TRANSIENT_RE = re.compile(
     r"HTTP -1|timed out|timeout|sent nothing|did not answer|not answering|unreachable|"
     r"could not reach|did not take the connection|cut the connection off|"   # as plainly() says them

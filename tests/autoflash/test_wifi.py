@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest import mock
 
 from tools.autoflash import context, credentials, esphome, output, records, prompts, wifi
-from tools.espressif import inspect_stock_nvs
+from tools.espressif import inspect_stock_nvs, layouts
 from tools.espressif.safeboot import prepare_imprinted_bundle
 
 
@@ -170,6 +170,41 @@ class BackupWifiTests(unittest.TestCase):
         with mock.patch.object(output, "private") as private:
             self.found(joined="Guest")
         self.assertEqual(private.call_args_list, [mock.call("Home-2G", "wifi-name"), mock.call("pw", "wifi-password")])
+
+    def test_the_network_the_installer_joined_proves_them(self):
+        # From Sonoff's firmware to ESPHome no Tasmota runs to read them from:
+        # the installer joined with what the backup holds.
+        from tools.autoflash import setup_network
+        for status, expected in (("bridge 5.0.0\nhome network: joined 192.0.2.50\n", ("Home-2G", "pw")),
+                                 ("bridge 5.0.0\nhome network: not joined\n", None), (None, None),
+                                 ("<html>Tasmota</html>", None)):
+            with self.subTest(status=status), mock.patch.object(setup_network, "page", return_value=status), \
+                    mock.patch.object(wifi, "station_wifi", return_value=("Home-2G", "pw")) as station:
+                self.assertEqual(wifi.wifi_the_installer_joined(self.ctx()), expected)
+                if expected:   # read from the backup in the device's own layout
+                    station.assert_called_once_with(b"\xff" * 0x20000, layouts.SONOFF_DUAL_OTA)
+
+    def test_the_installer_joins_with_the_stations_details_in_the_layouts_settings(self):
+        # As the installer reads them (read_stock_wifi): ESP-IDF's, in the nvs
+        # partition wherever the layout has it - the BASICR4's past its Matter
+        # partitions, its Sonoff settings no frame_params at all.
+        from tools.espressif import nvs_image
+        for layout in (layouts.SONOFF_DUAL_OTA, layouts.SONOFF_TH_ELITE, layouts.SONOFF_BASICR4):
+            flash = bytearray(b"\xff" * 0x400000)
+            nvs = nvs_image.build([
+                nvs_image.Item("nvs.net80211", "sta.ssid", "blob", b"\x07\0\0\0" + b"Home-2G".ljust(32, b"\0")),
+                nvs_image.Item("nvs.net80211", "sta.pswd", "blob", b"a good password".ljust(65, b"\0"))], 0x6000)
+            flash[layout.nvs:layout.nvs + len(nvs)] = nvs
+            with self.subTest(layout=layout.key):
+                self.assertEqual(wifi.station_wifi(bytes(flash), layout), ("Home-2G", "a good password"))
+                self.assertIsNone(wifi.station_wifi(bytes(flash), layouts.SONOFF_BASICR4 if layout.nvs == 0x9000
+                                                    else layouts.SONOFF_DUAL_OTA))   # another layout's place
+        open_network = nvs_image.build([
+            nvs_image.Item("nvs.net80211", "sta.ssid", "blob", b"\x04\0\0\0Open".ljust(36, b"\0")),
+            nvs_image.Item("nvs.net80211", "sta.pswd", "blob", b"\0" * 65)], 0x6000)
+        flash = open_network + b"\xff" * (0x10000 - len(open_network))
+        self.assertEqual(wifi.station_wifi(b"\xff" * 0x9000 + flash, layouts.SONOFF_DUAL_OTA), ("Open", ""))
+        self.assertIsNone(wifi.station_wifi(b"\xff" * 0x400000, layouts.SONOFF_DUAL_OTA))
 
     def test_no_backup_gives_nothing(self):
         with mock.patch.object(records, "find_backup", return_value=None):

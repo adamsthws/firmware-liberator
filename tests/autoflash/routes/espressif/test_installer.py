@@ -754,9 +754,14 @@ class StockBackupTests(unittest.TestCase):
         asked = []
         self.read_from = []
 
-        def read(host, progress=None):
+        self.kept_seen = []
+
+        def read(host, progress=None, kept=None):
             self.read_from.append(host)
+            self.kept_seen.append(kept)
             outcome = next(outcomes)
+            if callable(outcome):
+                outcome = outcome(kept)
             if isinstance(outcome, Exception):
                 raise outcome
             return outcome
@@ -810,8 +815,29 @@ class StockBackupTests(unittest.TestCase):
         self.assertIn("stock_backup", self.inputs)
         with mock.patch.object(dump_stock_flash, "read_dump", return_value=self.dump) as read, \
                 mock.patch.object(output, "progress") as shown, mock.patch.object(output, "progress_clear"):
-            installer.read_for_backup("192.0.2.51")
+            installer.read_for_backup("192.0.2.51", {})
             read.call_args.args[1](0x100000, 0x400000)
+        shown.assert_called_once_with("backing up: 1,024 of 4,096 KiB")
+
+    def test_a_read_cut_off_goes_on_from_where_it_stopped(self):
+        # The ranges read so far are kept over every try, and said.
+        def cut(kept):
+            kept[0] = b"read"
+            return dump_stock_flash.IncompleteDump("the read stopped at 0x40000")
+        self.back_up([cut, self.dump])
+        self.assertIs(self.kept_seen[0], self.kept_seen[1])
+        self.assertEqual(self.kept_seen[1], {0: b"read"})
+        self.assertIn("stock_backup", self.inputs)
+
+    def test_the_read_on_says_so(self):
+        with mock.patch.object(dump_stock_flash, "read_dump", return_value=self.dump) as read, \
+                mock.patch.object(output, "say") as said, mock.patch.object(output, "progress"), \
+                mock.patch.object(output, "progress_clear"):
+            installer.read_for_backup("192.0.2.51", {0: b"x" * dump_stock_flash.RANGE})
+        self.assertIn(f"{installer.BACKUP_RESUMED}, 256 KiB read already.", said.call_args.args[0])
+        progress = read.call_args.args[1]
+        with mock.patch.object(output, "progress") as shown:
+            progress(0x100000, 0x400000)
         shown.assert_called_once_with("backing up: 1,024 of 4,096 KiB")
 
     def test_a_bridge_that_cannot_read_flash_means_no_backup(self):

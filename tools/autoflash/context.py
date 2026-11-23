@@ -162,6 +162,7 @@ class Context:
         self.last_failure = ""  # what the last stage to fail said, for the report
         self.last_failure_class: str | None = None  # its class, where what stopped it said one (errors.Abort)
         self.cut_off = False  # whether that was a transfer to or from the device cut off (runner.cut_off_hint)
+        self.transient = False  # whether it was worth another go by its kind (runner.worth_another_go)
         self.running_step: str | None = None  # the step under way (runner.execute)
         self.redoing_interrupted: set[str] = set()  # steps a run before this one was cut off in, done again
         # How the person stopped the run, for its report (report_data.STOPPED_BY),
@@ -201,7 +202,9 @@ class Context:
 
         From D1 the device runs Tasmota connected to the home network, so the
         details are read from there rather than typed - and they are known to
-        work, which typed ones are not until F2 tries them.  ESPHome gives
+        work, which typed ones are not until F2 tries them.  On the way from
+        Sonoff's firmware to ESPHome no Tasmota runs: they are the backup's,
+        which the installer joined with.  ESPHome gives
         them too (its Wi-Fi action); from an ESPHome or mover
         that does not, they come from the device's Sonoff backup, when this
         computer has one and the device is on that network still.  Asking is the
@@ -225,7 +228,11 @@ class Context:
                 # A run stopped at the question earlier must not report it as typed.
                 self.state.set_input("wifi_typed", False)
         if self._wifi is None and not forced and espressif and not readable:
-            found = wifi.wifi_from_esphome(self) or wifi.wifi_from_backup(self)
+            # From Sonoff's firmware the installer runs, not ESPHome: it joined
+            # with the backup's (runs.device_runs_tasmota says no Tasmota runs).
+            on_installer = runs.run_source(self.state) in ("sonoff", "installer")
+            found = ((wifi.wifi_the_installer_joined(self) if on_installer else wifi.wifi_from_esphome(self))
+                     or wifi.wifi_from_backup(self))
             if found is not None:
                 self.adopt_wifi(*found)
                 self.state.set_input("wifi_typed", False)

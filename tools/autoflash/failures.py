@@ -89,7 +89,8 @@ PATTERNS = [(name, re.compile(pattern, re.IGNORECASE)) for name, pattern in (
                      r"|has not shown the device online again"),
     ("settings-lost", r"lost its settings|did not keep its template"),
     ("unexpected-layout", r"not laid out as this tool expects|partition table|memory could not be read"
-                          r"|short read of the device's flash|bytes were read"),
+                          r"|short read of the device's flash|bytes were read|not one of this device's app slots"
+                          r"|the installer refused"),
     ("not-taken", r"did not take|did not hold|still running from slot|kept running its old firmware"
                   r"|keeps going back to the startup firmware"
                   r"|still answers as the firmware it was to leave|was not seen running"
@@ -105,7 +106,7 @@ PATTERNS = [(name, re.compile(pattern, re.IGNORECASE)) for name, pattern in (
     ("unexpected-firmware", r"did not answer as a device this tool converts|Berry|did not say twice alike"
                             r"|did not say which slot|it is not the one this tool installs"
                             r"|metadata just written|redirected .* too many times"
-                            r"|official update file for the .* is for "),
+                            r"|official update file for the .* is for |earlier release's, which cannot write"),
     ("preparation", r"cannot be used|could not be prepared|cannot be prepared|could not be set up for"),
     ("device-not-found", r"nothing answers at|could not tell which device"),
     ("device-no-answer", r"did not answer within|did not restart within|did not answer\b"),

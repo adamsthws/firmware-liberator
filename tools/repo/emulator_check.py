@@ -14,8 +14,8 @@ for every device the tool converts, so a new one has it by being added.
         claimed while it runs (emulator_instances.chosen), so checks started
         at once on one computer never share one; they need the cores for them
         (cpu_load.EMULATOR_CORES), which it warns of. Nothing here needs a secret or an
-        account: an S60 starts from the published public devices, any other
-        Espressif device from its public dump on the cloud stub, an S61 from
+        account: an Espressif device starts from its public dump on the
+        cloud stub (public_dump.DUMPS, or UPDATES on another's), an S61 from
         upstream's public dump, and a Beken device with no public dump from a
         flash rebuilt from the S61's and its official update file
         (rebuilt_flash). On the firmware each way ends on, the device's
@@ -1038,14 +1038,7 @@ def check_device(kind: kinds.Kind, instances: list[int] | None, motor: str = "")
     numbers = ["--instances", ",".join(map(str, instances))] if instances else []
     if family_of(kind) == "beken":
         return check_beken(kind, numbers)
-    from tools.espressif.emulator import public_dump
-    if motor or kind.key in public_dump.DUMPS or kind.key in public_dump.UPDATES:
-        return check_public_dump(kind, emulator_instances.chosen("espressif", instances, SIDE_BY_SIDE), motor)
-    # The public devices, made from a device's own backup, hold nothing of Sonoff's.
-    devices = str(ROOT / "tools/espressif/emulator/public_devices.py")
-    fetched = (ROOT / "captures/emulation/saved/public-pre-final-esphome").exists() or \
-        subprocess.call([sys.executable, "-I", devices, "fetch"]) == 0
-    return subprocess.call([sys.executable, "-I", devices, *numbers, "test"]) if fetched else 1
+    return check_public_dump(kind, emulator_instances.chosen("espressif", instances, SIDE_BY_SIDE), motor)
 
 
 def main(argv: list[str] | None = None) -> int:

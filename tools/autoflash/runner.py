@@ -55,6 +55,7 @@ def asked_of_the_run(state: RunState) -> tuple[list[str], int]:
 def execute(ctx: Context, step: str) -> int:
     ctx.last_runner = None
     ctx.cut_off = False   # what the step fails with, if it does, is a transfer cut off
+    ctx.transient = False  # or anything else worth another go by its kind (errors.Transient)
     started, waited = time.monotonic(), output.waited()
     joined, cycled = asked_of_the_run(ctx.state)
     # The step under way, for a crash that escapes it to say where it was.
@@ -187,6 +188,7 @@ def _execute(ctx: Context, step: str) -> int:
         ctx.last_failed_step = step
         ctx.crash_site = None
         ctx.cut_off = isinstance(exc, errors.CutOff)
+        ctx.transient = isinstance(exc, errors.Transient)
         output.tell(f"FAILED: {exc}")
         return 1
     except Exception as exc:  # noqa: BLE001 - recorded and explained, not a bare traceback
@@ -202,7 +204,7 @@ def _execute(ctx: Context, step: str) -> int:
         ctx.last_failed_step = step
         # Where in the tool's code, for its report: no surprise from the network.
         ctx.crash_site = None if isinstance(exc, errors.NETWORK_ERRORS) else crash_site(exc)
-        ctx.cut_off = isinstance(exc, errors.NETWORK_ERRORS)
+        ctx.cut_off = ctx.transient = isinstance(exc, errors.NETWORK_ERRORS)
         output.tell(f"FAILED: {message}")
         return 1
     # A step may end its stage otherwise: "skipped" or "already done".
@@ -227,6 +229,19 @@ GO_BACK_LIMIT = 2
 DEVICE_BACK_WAIT = 300.0
 
 
+def worth_another_go(ctx: Context, step: str) -> bool:
+    """Whether the step that just failed may pass on another go: by the kind
+    of error it failed with (errors.Transient, the network's own), else, for
+    the steps whose errors say it only in words, by those (TRANSIENT_RE)."""
+    if getattr(ctx, "transient", False):
+        return True
+    # A step the device is asked about later (ATTEMPTED_EVIDENCE) keeps no
+    # error in its record, so what it failed with is taken from this run.
+    error = str(ctx.state.data.get("steps", {}).get(step, {}).get("error", "")
+                or ctx.last_failure)
+    return bool(errors.TRANSIENT_RE.search(error))
+
+
 def execute_with_retries(ctx: Context, step: str) -> int:
     for attempt in range(1, ATTEMPTS + 1):
         mark = output.mark_before_stage()
@@ -235,11 +250,7 @@ def execute_with_retries(ctx: Context, step: str) -> int:
             ctx.state.capture(f"{step}.attempts", attempt)
         if code != 1 or step not in routes.FAMILY.RETRY_STEPS or attempt == ATTEMPTS:
             return code
-        # A step the device is asked about later (ATTEMPTED_EVIDENCE) keeps no
-        # error in its record, so what it failed with is taken from this run.
-        error = str(ctx.state.data.get("steps", {}).get(step, {}).get("error", "")
-                    or ctx.last_failure)
-        if not errors.TRANSIENT_RE.search(error):
+        if not worth_another_go(ctx, step):
             return code
         output.tell(f"    That may have been the network - trying again in {RETRY_PAUSE:.0f}s "
              f"(attempt {attempt + 1} of {ATTEMPTS}).")
@@ -281,7 +292,7 @@ def set_up_if_erased(ctx: Context, step: str) -> bool:
     asked for Wi-Fi details for a device it could not reach, run after run."""
     # Every route reaches these steps on such a Tasmota: from stock through D1,
     # from ESPHome or back to Sonoff through the mover and the startup firmware.
-    if step not in routes.FAMILY.ERASED_CHECK_STEPS or not ctx.state.input("device_mac"):
+    if step not in routes.FAMILY.ERASED_CHECK_STEPS or on_installer(step) or not ctx.state.input("device_mac"):
         return False
     if ctx.state.input("device_ip") and ctx.device.answers(timeout=3.0):
         return False
@@ -400,6 +411,13 @@ def tell_how_to_carry_on() -> None:
     # (report.ask_for_an_issue).
 
 
+def on_installer(step: str | None) -> bool:
+    """Whether `step`, on this run's route, sends through the installer
+    (OWN_NETWORK_STEPS, by its handler)."""
+    entry = routes.STEP_INDEX.get(step) if step else None
+    return entry is not None and entry[1] in routes.FAMILY.OWN_NETWORK_STEPS
+
+
 def cut_off_hint(ctx: Context) -> list[str]:
     """What to say when the run stops on a transfer to or from the device cut
     off part way, its tries used up: most often the link between router and
@@ -407,7 +425,7 @@ def cut_off_hint(ctx: Context) -> list[str]:
     the installer and this computer has Wi-Fi: the installer's own network."""
     lines = ["Most often the link between your router and the device is at fault,",
              "or a mesh node, extender or powerline adapter between them."]
-    if getattr(ctx, "last_failed_step", None) in routes.FAMILY.OWN_NETWORK_STEPS and hostsys.has_wifi():
+    if on_installer(getattr(ctx, "last_failed_step", None)) and hostsys.has_wifi():
         return [*lines,
                 "To go around them, switch the router off or block the device on it:",
                 f"within a minute the device raises its own network, {names.our_setup_network(ctx)}.",

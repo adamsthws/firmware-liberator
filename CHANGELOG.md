@@ -22,6 +22,26 @@ check.
   network ended with "the device already runs Sonoff's own firmware: there is
   nothing to convert", and the runs after took Sonoff's route to a device
   that was not on it.
+- From Sonoff's firmware to ESPHome, no Tasmota is installed part way any
+  more: the installer (bridge 5.0.0) writes ESPHome's bootloader, the device's
+  Sonoff identity and ESPHome itself, each worked out on your computer and
+  sent in blocks the installer checks by their hash and reads back. The
+  1.8 MB interim Tasmota is no longer uploaded through the installer, and the
+  run has three fewer stages, the identity written with ESPHome. ESPHome goes
+  into the half of memory Sonoff's firmware was in, whichever half that is,
+  and the installer refuses any write that would reach itself, run past the
+  bootloader into the partition table, or that was worked out for another
+  layout. A run carried on after a cut sends only what is not on the device
+  yet, and a write that did not read back right is tried again. On a
+  BASICR4, the partition table is first copied to where ESPHome's bootloader
+  reads it, as the installer copies it for Tasmota.
+- The backup of the Sonoff firmware is read a part at a time, each part
+  checked against the device's own hash of it, and the whole against the
+  device's hash of all its memory, so a read cut off part way goes on from
+  where it stopped rather than from the start.
+- A run to ESPHome begun by an earlier release and left part way - on the
+  interim Tasmota, or on an earlier installer - is not carried on: the run
+  says so, and `--new` starts again from where the device is.
 - The installer is built for size, about four fifths of the last one, so it
   downloads sooner.
 - The installer reads your Wi-Fi details from Sonoff's settings without

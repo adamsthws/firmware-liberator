@@ -44,8 +44,8 @@ READOUT = "readout"
 class Seen:
     """A layout's table as a real device holds it: the SHA-256 of its 4096-byte
     sector, and where that sector was read - the public dump of a device on it
-    (its key in tools/espressif/emulator/public_dump.py, or "s60" for its
-    S60_DUMP), or a real device's readout (READOUT: its manifest's
+    (its key in DUMPS in tools/espressif/emulator/public_dump.py), or a real
+    device's readout (READOUT: its manifest's
     table_sha256). The table a layout pins and publishes is that sector byte for
     byte (update_firmware.py esp32 tables), never one built again from its
     entries: a list of them can lose what it does not say, as one that left out
@@ -194,7 +194,7 @@ SONOFF_DUAL_OTA = Layout(
     "f63f66bbf23b9e291c7eb5dcf24be820190dacf4bf52af515d9664526a4f4daf",
     "cfb1e1c46fa209a6c1eada92123a02847ab8e72f67c0044afbcb1c29ead4c936",
     (0x20000, 0x210000), 0x1F0000, 0x9000, 0x1D000, 0x1F000,
-    seen=Seen("f63f66bbf23b9e291c7eb5dcf24be820190dacf4bf52af515d9664526a4f4daf", "s60"))
+    seen=Seen("f63f66bbf23b9e291c7eb5dcf24be820190dacf4bf52af515d9664526a4f4daf", "sonoff-s60"))
 # As the S60's, but for the unused "reserve" entry it leaves out.
 SONOFF_NSPANEL = Layout(
     "sonoff-nspanel", "artifacts/sonoff-nspanel-partition-table.bin",

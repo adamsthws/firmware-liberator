@@ -21,7 +21,7 @@ class SeenTests(unittest.TestCase):
         from tools.espressif.emulator import public_dump
         for layout in layouts.ALL:
             if layout.seen.source != layouts.READOUT:
-                public_dump.donor(layout.seen.source)  # a public dump's key
+                public_dump.DUMPS[layout.seen.source]  # a public dump's key
 
 
 class TemporaryTableTests(unittest.TestCase):

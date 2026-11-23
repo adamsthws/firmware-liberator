@@ -101,10 +101,10 @@ connect its pins with it on the mains.**
   own, which the tool keeps nowhere else, so keep the backup the run makes.
 - **How it is converted**: as the S60 is ([`docs/what-happens.md`](../../docs/what-happens.md)),
   with the official Tasmota and ESPHome, unchanged, but for its table. Before
-  Tasmota goes on, the installer copies the table to 0x8000, where Tasmota,
-  ESPHome and their bootloader read it, and which Sonoff's bootloader and
-  firmware never read: a power cut at any point leaves it starting Sonoff's
-  firmware or the installer, as on any device. From there it is converted as
+  Tasmota goes on, or ESPHome's bootloader, the installer copies the table to
+  0x8000, where Tasmota, ESPHome and their bootloader read it, and which
+  Sonoff's bootloader and firmware never read: a power cut at any point leaves
+  it starting Sonoff's firmware or the installer, as on any device. From there it is converted as
   any device is, and leaving Tasmota it spends a short time on a temporary
   table, as the TH Elite does
   ([research](../../docs/espressif-research.md#converting-a-table-at-0xc000)).

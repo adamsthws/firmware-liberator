@@ -472,6 +472,17 @@ class CutOffHintTests(unittest.TestCase):
             self.assertIn("autoflash-recovery-CDEF", said)
             self.assertNotIn("Switch the router off and on", said)
 
+    def test_to_esphome_the_helpers_writes_are_on_the_installer_too(self):
+        # From Sonoff's firmware the helper takes D5 and I1, through the
+        # installer; on the hub's route they run on Tasmota, which raises no
+        # network of the installer's.
+        for firmware, on_installer in (("esphome", True), ("tasmota", False)):
+            with self.subTest(firmware=firmware):
+                with mock.patch.object(routes, "STEP_INDEX", {step: (title, handler) for step, title, handler
+                                                              in espressif.steps_for(firmware)}):
+                    for step in ("D5", "I1") if firmware == "esphome" else ("D5",):
+                        self.assertEqual("autoflash-recovery-CDEF" in self.hint(step, True), on_installer, step)
+
     def test_without_wi_fi_or_past_the_installer_it_says_to_restart_the_router(self):
         for step, wifi in (("D1", False), ("D1", None), ("F2", True)):
             said = self.hint(step, wifi)
@@ -545,6 +556,57 @@ class RetryTests(unittest.TestCase):
     def test_the_commit_is_never_tried_again(self):
         code, runs = self.run_with("E3", ["timed out", None])
         self.assertEqual((code, runs), (1, 1))
+
+    def tried(self, step, failures):
+        """How often `step` ran, its handler raising each of `failures` in turn
+        (None: done), through the runner's own execute."""
+        from types import SimpleNamespace
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        outcomes = iter(failures)
+
+        def handler(ctx):
+            failure = next(outcomes)
+            if failure is not None:
+                raise failure
+            return {}
+        handle = mock.Mock(side_effect=handler)
+        state = RunState.open(Path(directory.name))
+        state.set_input("device_kind", "sonoff-s60")   # no step past the start runs on a device of no known kind
+        ctx = SimpleNamespace(state=state, dry_run=False)
+        with mock.patch.dict(routes.STEP_INDEX, {step: ("Title", handle)}), \
+                mock.patch.object(routes, "begin_stage"), mock.patch.object(output, "stage_end"), \
+                mock.patch.object(output, "log_only"), mock.patch.object(output, "tell"), \
+                mock.patch.object(output, "say"), mock.patch.object(output, "event"), \
+                mock.patch.object(runner, "wait_for_device_back"), mock.patch.object(time, "sleep"):
+            code = runner.execute_with_retries(ctx, step)
+        return code, handle.call_count
+
+    def test_a_failure_said_to_be_transient_is_tried_again_whatever_its_words(self):
+        # A write of the helper's that did not read back right says nothing
+        # TRANSIENT_RE knows; it is tried again by its kind.
+        said = "the installer did not take the write: bootloader: 0x0+0x5000 reads back as 00, not 11"
+        self.assertIsNone(errors.TRANSIENT_RE.search(said))
+        self.assertEqual(self.tried("D5", [errors.Transient(said), None]), (0, 2))
+        self.assertEqual(self.tried("D5", [errors.CutOff("the installer stopped part way: gone"), None]), (0, 2))
+        self.assertEqual(self.tried("D5", [errors.Transient(said)] * 3), (1, runner.ATTEMPTS))
+
+    def test_a_step_with_no_record_is_judged_by_what_the_run_last_said(self):
+        from types import SimpleNamespace
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        state = RunState.open(Path(directory.name))
+        for said, again in (("the device timed out", True), ("refused", False), ("", False)):
+            ctx = SimpleNamespace(state=state, last_failure=said)
+            self.assertIs(runner.worth_another_go(ctx, "D5"), again, said)
+        self.assertIs(runner.worth_another_go(SimpleNamespace(state=state, last_failure="", transient=True), "D5"), True)
+
+    def test_a_transient_failure_of_a_step_not_safe_to_repeat_is_not(self):
+        self.assertEqual(self.tried("E3", [errors.Transient("x"), None]), (1, 1))
+
+    def test_an_abort_is_tried_again_by_its_words_alone(self):
+        self.assertEqual(self.tried("D5", [errors.Abort("the installer refused the bootloader"), None]), (1, 1))
+        self.assertEqual(self.tried("D5", [errors.Abort("the device timed out"), None]), (0, 2))
 
     def test_a_step_done_keeps_what_it_found_and_its_tries(self):
         from types import SimpleNamespace
@@ -1276,6 +1338,15 @@ class ErasedTasmotaTests(unittest.TestCase):
              mock.patch.object(output, "progress_clear"):
             result = runner.set_up_if_erased(ctx, step)
         return result, looked, by_hand, configured
+
+    def test_a_step_on_the_installer_is_never_taken_for_tasmota(self):
+        # From Sonoff's firmware to ESPHome, D5 and I1 run on the helper.
+        with mock.patch.object(routes, "STEP_INDEX", {step: (title, handler) for step, title, handler
+                                                      in espressif.steps_for("esphome")}):
+            for step in ("D5", "I1"):
+                result, looked, _, _ = self.run_it(step=step)
+                self.assertFalse(result)
+                looked.assert_not_called()
 
     def test_one_just_starting_up_is_left_alone(self):
         # Seen in the fault suite: D1 had just restarted the device onto the

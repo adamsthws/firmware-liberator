@@ -188,7 +188,10 @@ def command_make(args: argparse.Namespace) -> int:
     fs.STUB_CLOUD, fs.MAC = True, args.device
     jobs, made = [], []
     for (firmware, (step, public)), instance in zip(STARTS.items(), args.instances):
-        source = fs.saved(fs.AFTER_D1[f"sonoff>{firmware}"])
+        # Saved before the step it stops after: past the cloud (AFTER_CLOUD), or
+        # where that is the step itself (D5, to ESPHome), just after C2.
+        save, after = fs.AFTER_CLOUD[f"sonoff>{firmware}"]
+        source = fs.saved(fs.ROUTES[f"sonoff>{firmware}"][0] if after == step else save)
         if not (SAVED / source / "flash.bin").exists():
             print(f"No {source}: run fault_suite.py --device={args.device} --stub-cloud prep first", file=sys.stderr)
             return 1

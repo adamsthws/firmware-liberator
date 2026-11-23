@@ -160,7 +160,7 @@ class BackTests(unittest.TestCase):
         with redirect_stdout(io.StringIO()), self.assertRaises(SystemExit), \
                 mock.patch("sys.stderr", io.StringIO()), mock.patch.dict(os.environ), \
                 mock.patch.object(check, "missing_packages", return_value="a package is missing"):
-            check.main(["sonoff-s60", "--back"])
+            check.main(["sonoff-s61", "--back"])
 
 
 class WaysTests(unittest.TestCase):
@@ -183,7 +183,6 @@ def runs_from():
     """Each device that has something for its check to start from."""
     from tools.espressif.emulator import public_dump
     return {*public_dump.DUMPS, *public_dump.UPDATES,
-            "sonoff-s60",              # the published public devices
             check.REBUILT_FROM,        # upstream's public dump (beken-emu.sh)
             # a flash rebuilt from the S61's and its official file
             *(kind.key for kind in kinds.EVERY if kind.family == "beken")}
@@ -199,7 +198,7 @@ class CoresTests(unittest.TestCase):
                     mock.patch.object(check, "ROOT", Path("/nowhere")):
                 self.assertEqual(check.check_device(kinds.find(key), [3, 4]), 0)
             self.assertEqual("2 emulators at once need 4 cores" in said.getvalue(), short)
-            self.assertEqual(ran.called, key == "sonoff-dualr3")
+            self.assertTrue(ran.called)   # every Espressif device from its public dump, the S60's too
 
 
 class InstancesTests(unittest.TestCase):
@@ -224,11 +223,6 @@ class InstancesTests(unittest.TestCase):
 
     def test_the_suites_run_for_a_check_given_none_choose_their_own(self):
         # They claim them for as long as they run: a claim here would refuse them.
-        with mock.patch.object(check.subprocess, "call", return_value=0) as call, \
-                mock.patch.object(check, "ROOT", Path("/nowhere")):
-            self.assertEqual(check.check_device(kinds.find("sonoff-s60"), None), 0)
-        self.assertEqual([command[-1] for command in (c.args[0] for c in call.call_args_list)], ["fetch", "test"])
-        self.assertFalse([c for c in call.call_args_list if "--instances" in c.args[0]])
         with mock.patch.object(check.subprocess, "run"), mock.patch.object(check.subprocess, "call", return_value=0) as call:
             self.assertEqual(check.check_device(kinds.find("sonoff-s61"), None), 0)
         self.assertEqual(call.call_args.args[0][1:], ["check"])

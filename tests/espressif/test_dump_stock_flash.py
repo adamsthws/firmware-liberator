@@ -2,6 +2,7 @@ import hashlib
 import struct
 import unittest
 import zlib
+from unittest import mock
 
 from tools.espressif import dump_stock_flash
 
@@ -136,9 +137,11 @@ class Bridge:
     """A bridge on this computer: GET /flash streams `image` in chunks, as the
     bridge does, cut off after `cut_after` bytes where set (the connection
     closed with no final chunk); /flash-sha256 answers `on_device`'s hash, or
-    404 as a bridge before 4.4.2 does where it is None."""
+    404 as a bridge before 4.4.2 does where it is None. `declared`: the size
+    its X-Flash-Size says, where not the image's (None: no header)."""
 
-    def __init__(self, image: bytes, on_device=lambda digest: digest, cut_after: int | None = None) -> None:
+    def __init__(self, image: bytes, on_device=lambda digest: digest, cut_after: int | None = None,
+                 declared: object = "image") -> None:
         import http.server
         import threading
         bridge = self
@@ -154,7 +157,9 @@ class Bridge:
                 if self.path == "/flash":
                     self.send_response(200)
                     self.send_header("Transfer-Encoding", "chunked")
-                    self.send_header("X-Flash-Size", str(len(bridge.image)))
+                    size = len(bridge.image) if declared == "image" else declared
+                    if size is not None:
+                        self.send_header("X-Flash-Size", str(size))
                     self.end_headers()
                     sent = 0
                     for at in range(0, len(bridge.image), 0x1000):
@@ -188,8 +193,13 @@ class Bridge:
 
 
 class ReadDumpTests(unittest.TestCase):
-    """The whole flash read from a bridge, and checked byte for byte against
-    the device's own hash of it."""
+    """The whole flash read from a bridge before the helper, and checked byte
+    for byte against the device's own hash of it."""
+
+    def setUp(self):
+        patcher = mock.patch.object(dump_stock_flash.helper_protocol.time, "sleep")
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def read(self, **bridge_args):
         bridge = Bridge(bytes(flash()), **bridge_args)
@@ -205,8 +215,24 @@ class ReadDumpTests(unittest.TestCase):
         self.assertEqual(self.progress[-1], (FLASH_SIZE, FLASH_SIZE))
 
     def test_a_backup_that_differs_from_the_device_is_refused(self):
-        with self.assertRaises(dump_stock_flash.IncompleteDump):
+        with self.assertRaisesRegex(dump_stock_flash.IncompleteDump, r"\) is not what is on the device \(0000"):
             self.read(on_device=lambda digest: "0" * 64)
+
+    def test_a_read_that_is_not_the_size_said_is_refused(self):
+        for declared, said in ((FLASH_SIZE * 2, f"received {FLASH_SIZE:,} of {FLASH_SIZE * 2:,} bytes"),
+                               (None, f"received {FLASH_SIZE:,} of 0 bytes")):
+            with self.subTest(declared=declared), self.assertRaisesRegex(dump_stock_flash.IncompleteDump, said):
+                self.read(declared=declared)
+
+    def test_a_proxy_set_on_this_computer_is_not_used(self):
+        import os
+        with mock.patch.dict(os.environ, {"http_proxy": "http://127.0.0.1:9", "no_proxy": ""}):
+            image, _, _ = self.read()
+        self.assertEqual(image, bytes(flash()))
+
+    def test_the_efuses_are_kept_with_their_hash(self):
+        _, efuse, report = self.read()
+        self.assertEqual(report["efuse_sha256"], hashlib.sha256(efuse).hexdigest())
 
     def test_an_older_bridge_leaves_it_unchecked(self):
         _, _, report = self.read(on_device=None)
@@ -216,7 +242,8 @@ class ReadDumpTests(unittest.TestCase):
         # Seen on a real device at C3: the reply cut short raised
         # http.client.IncompleteRead, which is no OSError, and escaped the
         # backup's own tries.
-        with self.assertRaisesRegex(dump_stock_flash.IncompleteDump, "cut off after 1,048,576 bytes"):
+        with self.assertRaisesRegex(dump_stock_flash.IncompleteDump,
+                                    r"cut off after 1,048,576 bytes \(IncompleteRead: "):
             self.read(cut_after=0x100000)
 
     def test_a_bridge_that_does_not_answer_is_an_incomplete_dump(self):
@@ -248,6 +275,98 @@ class ReadTableTests(unittest.TestCase):
     def test_a_flash_that_stops_short_of_it_is_refused(self):
         with self.assertRaisesRegex(OSError, "stopped short"):
             self.table(bytes(0xC800), at=0xC000)
+
+
+class RangedReadTests(unittest.TestCase):
+    """From the helper (bridge 5.0.0 on), the flash read a range at a time,
+    each range checked against the device's own hash of it: a range that does
+    not come is read again alone, and a read cut off goes on from where it
+    stopped."""
+
+    def setUp(self):
+        from tests.espressif.test_helper_protocol import StandIn, serve
+        from tools.espressif import helper_protocol
+        self.device = StandIn()
+        self.device.flash[:] = flash()
+        server, self.host = serve(self.device)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        patcher = mock.patch.object(helper_protocol.time, "sleep")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.ranges = FLASH_SIZE // dump_stock_flash.RANGE
+
+    def reads(self):
+        return sum(1 for request in self.device.requests if request == ("GET", "/flash"))
+
+    def test_range_by_range_each_checked_on_the_device(self):
+        progress = []
+        image, efuse, report = dump_stock_flash.read_dump(self.host, lambda done, of: progress.append((done, of)))
+        self.assertEqual(image, bytes(flash()))
+        self.assertEqual(efuse, b"E" * 16)
+        self.assertIs(report["matches_device"], True)
+        self.assertEqual(self.reads(), self.ranges)
+        self.assertEqual(progress, [(dump_stock_flash.RANGE * n, FLASH_SIZE) for n in range(1, self.ranges + 1)])
+
+    def test_a_range_kept_from_before_that_is_not_the_devices_now_is_found(self):
+        kept = {0: b"\0" * dump_stock_flash.RANGE}   # read before the device changed
+        with self.assertRaisesRegex(dump_stock_flash.IncompleteDump, "is not what is on the device"):
+            dump_stock_flash.read_dump(self.host, kept=kept)
+
+    def test_a_range_that_does_not_come_is_read_again_alone(self):
+        from tools.espressif import helper_protocol
+        self.device.fail.extend([("/flash", -1)] * helper_protocol.TRIES)
+        image, _, _ = dump_stock_flash.read_dump(self.host)
+        self.assertEqual(image, bytes(flash()))
+        self.assertEqual(self.reads(), self.ranges + helper_protocol.TRIES)
+
+    def test_a_range_that_arrives_other_than_the_device_has_it_is_read_again(self):
+        hashes = iter(["0" * 64])
+        real = dump_stock_flash.helper_protocol.Helper.sha256
+
+        def sha256(helper, at, length):
+            return next(hashes, None) or real(helper, at, length)
+        with mock.patch.object(dump_stock_flash.helper_protocol.Helper, "sha256", sha256):
+            image, _, _ = dump_stock_flash.read_dump(self.host)
+        self.assertEqual(image, bytes(flash()))
+        self.assertEqual(self.reads(), self.ranges + 1)
+        hashes = iter(["0" * 64] * dump_stock_flash.RANGE_TRIES)
+        with mock.patch.object(dump_stock_flash.helper_protocol.Helper, "sha256", sha256), \
+                self.assertRaisesRegex(dump_stock_flash.IncompleteDump,
+                                       "stopped at 0x0: it arrived other than the device has it"):
+            dump_stock_flash.read_dump(self.host)
+
+    def test_a_read_cut_off_goes_on_from_where_it_stopped(self):
+        from tools.espressif import helper_protocol
+        kept = {}
+        real = helper_protocol.Helper.read
+
+        def cut_at_the_third(helper, at, length):
+            if at == 2 * dump_stock_flash.RANGE:
+                raise helper_protocol.NoAnswer("gone")
+            return real(helper, at, length)
+        with mock.patch.object(helper_protocol.Helper, "read", cut_at_the_third), \
+                self.assertRaisesRegex(dump_stock_flash.IncompleteDump, "stopped at 0x80000: gone"):
+            dump_stock_flash.read_dump(self.host, kept=kept)
+        self.assertEqual(sorted(kept), [0, dump_stock_flash.RANGE])
+        before = self.reads()
+        image, _, _ = dump_stock_flash.read_dump(self.host, kept=kept)
+        self.assertEqual(image, bytes(flash()))
+        self.assertEqual(self.reads() - before, self.ranges - 2)
+
+    def test_a_helper_that_does_not_say_its_size_is_an_incomplete_dump(self):
+        from tools.espressif import helper_protocol
+        for info in ({}, {"flash size": "x"}):
+            with self.subTest(info=info), mock.patch.object(helper_protocol.Helper, "info", return_value=info), \
+                    self.assertRaisesRegex(dump_stock_flash.IncompleteDump, "the helper did not say its flash size"):
+                dump_stock_flash.read_dump(self.host)
+
+    def test_the_last_range_may_be_short(self):
+        size = 3 * dump_stock_flash.RANGE + 0x1000
+        del self.device.flash[size:]
+        image, _, report = dump_stock_flash.read_dump(self.host)
+        self.assertEqual(image, bytes(flash())[:size])
+        self.assertIs(report["matches_device"], True)
 
 
 if __name__ == "__main__":
