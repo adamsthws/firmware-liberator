@@ -58,7 +58,9 @@ APP_DESC_MAGIC = 0xABCD5432
 # times a run sends it (once, without N) - one byte in its middle changed, so
 # the device takes it whole but refuses it, its own check of the image failing.
 # D1 asks, for the Berry Tasmota, which the installer checks before switching to
-# it; and a readout, for its reader ("readout"), which Sonoff's updater checks.
+# it; I1, for ESPHome, whose every block the helper checks against its hash as
+# it arrives; and a readout, for its reader ("readout"), which Sonoff's updater
+# checks.
 SPOIL_STEP: str | None = None
 SPOIL_TIMES = 1
 

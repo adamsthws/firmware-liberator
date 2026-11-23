@@ -892,9 +892,27 @@ class ScenarioTests(unittest.TestCase):
             self.assertEqual(fs.stale_starts([{"route": "update>tasmota", "fault": "deviceoff"},
                                                {"route": "update>esphome", "fault": "deviceoff"}]), [])
 
+    def test_a_bootloader_that_never_runs_is_a_brick(self):
+        # Seen after a power cut inside D5's write on a POW Elite: the ROM
+        # loaded garbage and printed nothing more; the suite said NEEDS-JOIN.
+        cut = ("rst:0x1 (POWERON_RESET),boot:0x12 (SPI_FAST_FLASH_BOOT)\nmode:DIO, clock div:2\n"
+               "load:0x3fff0030,len:6148\nho 0 tail 12 room 4\nload:0x88e0fe8d,len:1485146641\n")
+        started = ("rst:0x1 (POWERON_RESET),boot:0x12 (SPI_FAST_FLASH_BOOT)\nload:0x3fff0030,len:6148\n"
+                   "I (754) boot: ESP-IDF v5.5.6 2nd stage bootloader\n")
+        self.assertTrue(fs.bootloader_never_ran(started + cut))
+        self.assertFalse(fs.bootloader_never_ran(cut + started))
+        self.assertFalse(fs.bootloader_never_ran(""))
+        # ESPHome's bootloader prints nothing itself: what it started does.
+        # Seen judged a BRICK, the device running Tasmota.
+        silent = ("rst:0x1 (POWERON),boot:0x8 (SPI_FAST_FLASH_BOOT)\nload:0x3fcd5820,len:0x1568\n"
+                  "entry 0x403cbf1a\n\n00:00:00.262 CMD: Fall back to serial port\n")
+        self.assertFalse(fs.bootloader_never_ran(cut + silent))
+        self.assertTrue(fs.bootloader_never_ran(silent.partition("\n\n")[0] + "\n"))   # nothing after it
+
     def test_the_composite_faults_are_listed(self):
         ids = {sc["id"] for sc in fs.scenarios()}
-        for wanted in ("sonoff>tasmota:C3:ownnet-cut", "sonoff>esphome:D1:lostanswer-once",
+        for wanted in ("sonoff>tasmota:C3:ownnet-cut", "sonoff>tasmota:D1:lostanswer-once",
+                       "sonoff>esphome:C3:ownnet-dropupload", "sonoff>esphome:D5w@50:deviceoff-1",
                        "sonoff>tasmota:D1:seven-advised", "esphome>tasmota:G1:seven-times",
                        "sonoff>tasmota:F4:nohook-run", "esphome>tasmota:F4rs@90:deviceoff-1"):
             self.assertIn(wanted, ids)
@@ -1002,10 +1020,10 @@ class ScenarioTests(unittest.TestCase):
             self.assertIn(f"{route}:{step}@10:blips-3", ids)
             self.assertIn(f"{route}:{step}@10:lossy-phase", ids)
         # Two blips 80% of the step apart: more than a phase's 20 s of retrying
-        # in the longer ones, which PR #5's window, counted from the first
-        # failure, ran out of; E2, G1 and L1 are shorter than that from 2.0.2.
-        apart = {step: 0.8 * fs.ROUTES[route][2][step] for route, step in fs.BLIP_STEPS}
-        self.assertGreaterEqual(sum(gap > 20 for gap in apart.values()), 2, apart)
+        # in R1, which PR #5's window, counted from the first failure, ran out
+        # of; E2, G1 and L1 are shorter than that from 2.0.2. The helper's I1
+        # tries each request on its own, so has no such window.
+        self.assertGreater(0.8 * fs.ROUTES["tasmota>sonoff"][2]["R1"], 20)
 
     def test_how_busy_each_phase_kept_the_device(self):
         import json
@@ -1960,7 +1978,7 @@ class BadImageTests(unittest.TestCase):
 
     def test_tried_at_each_step_whose_image_the_device_checks(self):
         self.assertEqual([sc["id"] for sc in fs.scenarios() if sc["fault"] == "badimage" and not fs.is_readout(sc["route"])],
-                         ["sonoff>tasmota:D1:badimage-once", "sonoff>esphome:D1:badimage-once"])
+                         ["sonoff>tasmota:D1:badimage-once", "sonoff>esphome:I1:badimage-once"])
 
     def test_spoilt_by_the_first_run_then_the_device_converted_by_the_next(self):
         for spoilt in (True, False):
@@ -2588,9 +2606,12 @@ class DeviceRoutesTests(unittest.TestCase):
 
     def test_the_identity_is_kept_on_each_route_that_keeps_it(self):
         _, ids = self.routes_of(kinds.SONOFF_S60)
-        for route in ("sonoff>tasmota", "sonoff>esphome", "esphome>tasmota"):
+        for route in ("sonoff>tasmota", "esphome>tasmota"):
             for fault in ("deviceoff-1", "crash-1", "corrupt-once"):
                 self.assertIn(f"{route}:K1:{fault}", ids)
+        # From Sonoff's firmware to ESPHome, the identity goes with ESPHome, in I1.
+        self.assertIn("sonoff>esphome:I1:corrupt-once", ids)
+        self.assertTrue({f"sonoff>esphome:I1id@{at}:{fault}-{arg}" for at, fault, arg in fs.HELPER_WRITE_FAULTS} <= ids)
 
     def test_back_to_sonoff_with_no_backup(self):
         _, ids = self.routes_of(kinds.SONOFF_S60)
@@ -2610,6 +2631,13 @@ class DeviceRoutesTests(unittest.TestCase):
         routes, _ = self.routes_of(TH)
         self.assertEqual(routes["sonoff>tasmota"][2]["E3"], fs.TEMPORARY_TABLE_LENGTHS["E3"])
         self.assertEqual(fs.routes_for(kinds.SONOFF_S60)["sonoff>tasmota"][2]["E3"], 5)
+
+    def test_esphome_from_the_helper_is_timed_as_it_starts_not_as_from_the_hub(self):
+        # On a TH Elite ESPHome answered 8 s into I2 from the helper; timed at
+        # the hub's 22 s, every fault at 40% of I2 came after it (MISTIMED).
+        routes, _ = self.routes_of(TH)
+        self.assertLessEqual(routes["sonoff>esphome"][2]["I2"] * 0.9, 8)
+        self.assertEqual(routes["tasmota>esphome"][2]["I2"], fs.HUB_I2)
 
     def test_a_starting_device_is_made_with_its_own_kinds_firmware(self):
         # It once was the S60's and the ESP32-C3's whatever the device, so a

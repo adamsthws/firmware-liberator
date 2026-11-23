@@ -57,14 +57,16 @@ class RouteTests(RouteTestCase):
     def test_each_firmware_has_its_own_steps(self):
         esphome = [step for step, _, _ in espressif.steps_for("esphome")]
         tasmota = [step for step, _, _ in espressif.steps_for("tasmota")]
-        self.assertEqual(esphome[-5:], ["D4", "D5", "K1", "I1", "I2"])
+        # From Sonoff's firmware, the helper writes ESPHome: no Tasmota part way.
+        self.assertEqual(esphome[-4:], ["C3", "D5", "I1", "I2"])
         self.assertNotIn("E3", esphome)  # the partition table is left as Sonoff made it
+        self.assertFalse({"D1", "D4"} & set(esphome))
         self.assertEqual(tasmota[-1], "H1")
         self.assertEqual(esphome[:len(espressif.COMMON_STEPS)], tasmota[:len(espressif.COMMON_STEPS)])
 
     def test_d4_is_named_for_what_it_does_on_each_route(self):
         self.addCleanup(routes.apply_target, "tasmota")
-        routes.apply_target("esphome")
+        routes.apply_target("esphome", "midway")
         self.assertEqual(routes.stage_name("D4"), "Making room for ESPHome")
         routes.apply_target("tasmota")
         self.assertEqual(routes.stage_name("D4"), "Preparing memory layout")
@@ -212,11 +214,12 @@ class FromAConvertedDeviceTests(RouteTestCase):
 
 class FromTheInstallerTests(RouteTestCase):
     def test_on_from_the_installer_it_needs_no_ewelink(self):
-        # Left part way from Sonoff's firmware: the backup and D1 need only the
-        # installer; the eWeLink steps, which a device on it cannot answer, are not run.
-        for firmware in espressif.FIRMWARES:
+        # Left part way from Sonoff's firmware: the backup and what follows need
+        # only the installer; the eWeLink steps, which a device on it cannot
+        # answer, are not run. To ESPHome the helper writes the rest.
+        for firmware, then in (("tasmota", "D1"), ("esphome", "D5"), ("sonoff", "D1")):
             steps = [step for step, _, _ in espressif.steps_for(firmware, "installer")]
-            self.assertEqual(steps[:3], ["A5", "C3", "D1"], firmware)
+            self.assertEqual(steps[:3], ["A5", "C3", then], firmware)
             self.assertFalse({"A1", "A2", "C2"} & set(steps), firmware)
 
     def test_an_upload_to_the_installer_is_tried_again(self):

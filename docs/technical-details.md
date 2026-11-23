@@ -124,7 +124,11 @@ plain HTTP:
   tools such as Tasmota's `decode-config.py` reverse, and the password inside
   is plain text;
 - when the temporary startup firmware is uploaded, with the password written
-  into it as plain bytes.
+  into it as plain bytes; on the way to ESPHome from Sonoff's firmware, when
+  ESPHome is sent to the installer instead, its password written in the same
+  way. The installer takes a write only for the partition table it was
+  planned for, never over itself, but answers anyone on your network as it
+  always has.
 
 On a Beken device it crosses once, inside the backup (not with `--no-backup`,
 nor when this computer has the device's backup already): the tool reads the
@@ -470,8 +474,9 @@ single-purpose scripts in `tools/`, each of which runs on its own:
 - **The steps** are the routes, a package per chip family.
   In both, `evidence.py` is what a step cut off left behind and `images.py`
   the firmware a device is given (in `routes/beken/`, Sonoff's included).
-  `routes/espressif/` has `installer.py`, `hub.py`, `tasmota.py`, `mover.py`
-  and `sonoff.py` by where the device is on its way, `source.py` for where a
+  `routes/espressif/` has `installer.py`, `helper.py` (the ESPHome route from
+  Sonoff's firmware, the installer writing everything), `hub.py`, `tasmota.py`,
+  `mover.py` and `sonoff.py` by where the device is on its way, `source.py` for where a
   run left one part way, `bundle.py` for the firmware bundle, and
   `sonoff_firmware.py` for Sonoff's firmware where the device has no backup.
   `routes/beken/` has `stock.py` for the push from Sonoff's firmware through
@@ -490,9 +495,11 @@ The modules call each other's functions by module name
 (`installer.reach_bridge`), never imported bare, so a test patches a function
 on the one module that defines it.
 
-`archive/` keeps, though no longer needed, the research tools, the bridge
-firmware source and the custom Tasmota build that got the early devices
-converted. Their research (the update mechanism, the partition analysis, the
+`archive/` keeps, though no longer needed, the research tools and the custom
+Tasmota build that got the early devices converted. The bridge's source is
+there too, and still built: it is the installer every Espressif run sends,
+which from 5.0.0 writes the ESPHome route itself (`tools/espressif/helper_protocol.py`
+says what it is asked). Their research (the update mechanism, the partition analysis, the
 reviewed migration plan) is in
 **[archive/docs/reference/](../archive/docs/reference/README.md)**:
 [manual-procedure.md](../archive/docs/reference/manual-procedure.md) to do a

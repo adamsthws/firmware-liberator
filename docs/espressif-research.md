@@ -208,10 +208,15 @@ in a slot under Sonoff's bootloader would find no table and restart for ever.
 Custom builds for 0xC000 would work too, but not as the official images, and
 Tasmota's Partition Wizard would write a table nothing reads.
 
-So the bridge (4.4.7) copies the table: before it erases Sonoff's slot for the
-interim Tasmota, it writes the whole sector at 0xC000 to 0x8000, which Sonoff's
-bootloader and app never read, and reads it back
-([the bridge](../archive/bridge/README.md)). From then on the device has the
+So the table is copied: the whole sector at 0xC000 written to 0x8000, which
+Sonoff's bootloader and app never read, and read back. On the way to Tasmota
+the installer (bridge 4.4.7 and later) does it before it erases Sonoff's slot
+for the interim Tasmota; on the way to ESPHome, where no Tasmota is uploaded,
+it is the first write of D5's plan, before ESPHome's bootloader, which reads
+0x8000 (`plans.bootloader`'s `table_copy`). Either way the helper writes the
+table's first entry last ([the bridge](../archive/bridge/README.md)), and a
+write names the table at 0xC000 until one is at 0x8000 too, the same bytes.
+From then on the device has the
 same table in both places, and the conversion is the usual one, by the
 `sonoff-basicr4` layout in [`layouts.py`](../tools/espressif/layouts.py),
 whose `sonoff_table_at` says where Sonoff's firmware reads it. What the flash
@@ -220,8 +225,8 @@ holds at each step, and what a power cut there leaves:
 | Step | 0x8000 | 0xC000 | Starts after a power cut |
 |---|---|---|---|
 | Stock, installer, backup (C2, C3) | blank | the table | Sonoff's firmware: the bridge chooses it as it starts |
-| The copy (D1, before the upload) | blank, then the table; its first entry is written last | the table | Sonoff's firmware; a bridge started again takes 0xC000's, finding no table at 0x8000 until the copy is whole |
-| The interim Tasmota (D1, D4) | the table | the table | the bridge, or the interim Tasmota, as on any device: Sonoff's bootloader reads 0xC000, Tasmota 0x8000 |
+| The copy (to Tasmota: D1, before the upload; to ESPHome: D5, before the bootloader) | blank, then the table; its first entry is written last | the table | the installer or Sonoff's firmware; an installer started again takes 0xC000's, finding no table at 0x8000 until the copy is whole |
+| The interim Tasmota (D1, D4, to Tasmota) | the table | the table | the bridge, or the interim Tasmota, as on any device: Sonoff's bootloader reads 0xC000, Tasmota 0x8000 |
 | ESPHome's bootloader (D5) and on | the table | the table, read by nothing | as on any device |
 | Tasmota's layout (E3) | Tasmota's table | Tasmota's settings: the recovery safeboot wipes them first | as on any device |
 

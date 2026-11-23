@@ -115,8 +115,8 @@ def file_device(ctx: Context, mac: str, account: AccountDevice | None) -> None:
 
 def device_runs_tasmota(state: RunState) -> bool:
     """Whether the device runs a Tasmota at this point of its run: everywhere but
-    on a route from ESPHome before X2, on another firmware's update, and after
-    the device has left Tasmota."""
+    on a route from ESPHome before X2, on another firmware's update, from
+    Sonoff's firmware to ESPHome, and after the device has left Tasmota."""
     source = run_source(state)
     if source == "safeboot":
         # Its safeboot says nothing of the Wi-Fi; from T1 it is a Tasmota's run.
@@ -127,6 +127,8 @@ def device_runs_tasmota(state: RunState) -> bool:
         source = "tasmota"
     if source == "outdated":
         return run_firmware(state) == "tasmota"
+    if source in ("sonoff", "installer") and run_firmware(state) == "esphome":
+        return False  # the installer writes ESPHome itself: no Tasmota part way
     if source not in ("tasmota", "esphome"):
         return True
     if source == "tasmota" and not state.is_done("L1"):

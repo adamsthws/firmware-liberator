@@ -620,7 +620,15 @@ SIMULATED_BACKUP_FAILURES = 0
 BACKUP_RETRY, BACKUP_WITHOUT = 0, 1
 
 
-def read_for_backup(host: str) -> tuple[bytes, bytes, dict[str, Any]]:
+# How a backup read again after one cut off begins, as it goes on from there
+# (the fault suite looks for it).
+BACKUP_RESUMED = "Reading on from where the backup stopped"
+
+
+def read_for_backup(host: str, kept: dict[int, bytes]) -> tuple[bytes, bytes, dict[str, Any]]:
+    """The backup read from the installer at `host`: through the helper range
+    by range, those in `kept` from a read cut off before not read again
+    (dump_stock_flash.read_ranges)."""
     global SIMULATED_BACKUP_FAILURES
     if SIMULATED_BACKUP_FAILURES > 0:
         SIMULATED_BACKUP_FAILURES -= 1
@@ -629,8 +637,10 @@ def read_for_backup(host: str) -> tuple[bytes, bytes, dict[str, Any]]:
     def progress(done: int, total: int) -> None:
         output.progress(f"backing up: {done // 1024:,} of {total // 1024:,} KiB")
 
+    if kept:
+        output.say(f"    {BACKUP_RESUMED}, {len(kept) * dump_stock_flash.RANGE // 1024:,} KiB read already.")
     try:
-        return dump_stock_flash.read_dump(host, progress)
+        return dump_stock_flash.read_dump(host, progress, kept)
     finally:
         output.progress_clear()
 
@@ -669,6 +679,7 @@ def back_up_stock(ctx: Context, host: str) -> str:
     output.say("Backing up the device's Sonoff firmware - about a minute...")
     first = True
     rounds = reads = 0
+    kept: dict[int, bytes] = {}   # the ranges read so far, over every try
     while True:
         problem = ""
         for _ in range(2):
@@ -683,7 +694,7 @@ def back_up_stock(ctx: Context, host: str) -> str:
                 host = reach_bridge(ctx)
             first = False
             try:
-                flash, efuse, report = read_for_backup(host)
+                flash, efuse, report = read_for_backup(host, kept)
                 break
             except urllib.error.HTTPError as exc:
                 if exc.code == 404:

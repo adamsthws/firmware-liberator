@@ -1,5 +1,6 @@
 """Where the Wi-Fi details come from: read off the device - its Tasmota, its
-ESPHome - or from its Sonoff backup, which keeps its meter calibration too.
+ESPHome - or from its Sonoff backup, which keeps its meter calibration too,
+proven by the installer having joined with them.
 """
 
 from __future__ import annotations
@@ -7,10 +8,10 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING
 
-from tools.autoflash import calibration, errors, esphome, kinds, output, records, tasmota_settings
+from tools.autoflash import calibration, errors, esphome, kinds, output, records, setup_network, tasmota_settings
 from tools.autoflash.device import DeviceError
 from tools.autoflash.errors import Abort
-from tools.espressif import chips, inspect_stock_nvs
+from tools.espressif import chips, inspect_stock_nvs, layouts
 from tools.espressif.safeboot.prepare_imprinted_bundle import BundleError, bundle_ssid, recovery_image
 
 if TYPE_CHECKING:
@@ -72,6 +73,50 @@ def wifi_from_esphome(ctx: "Context") -> tuple[str, str] | None:
     output.private(found[0], "wifi-name")
     output.private(found[1], "wifi-password")
     output.say(f"    Read the Wi-Fi details off ESPHome on the device ('{found[0]}') - none to type.")
+    return found
+
+
+def station_wifi(flash: bytes, layout: layouts.Layout) -> tuple[str, str] | None:
+    """The Wi-Fi ESP-IDF saved for the station in a device's settings (the
+    layout's nvs partition; nvs.net80211's sta.ssid and sta.pswd), read from a
+    copy of its flash as the installer reads them to join the home network
+    (read_stock_wifi in archive/bridge/main/main.c): whatever firmware saved
+    them, Sonoff's own settings or the Matter SDK's alike. None where there are
+    none."""
+    names, values = inspect_stock_nvs.parse(flash[layout.nvs:layout.nvs + layout.nvs_size])
+    space = next((index for index, name in names.items() if name == "nvs.net80211"), None)
+    ssid, password = values.get((space, "sta.ssid")), values.get((space, "sta.pswd"))
+    if ssid is None or password is None or len(ssid.data) != 36 or len(password.data) > 65:
+        return None
+    length = int.from_bytes(ssid.data[:4], "little")
+    if not 0 < length <= 32:
+        return None
+    return (ssid.data[4:4 + length].decode("utf-8", "replace"),
+            password.data.split(b"\0", 1)[0].decode("utf-8", "replace"))
+
+
+def wifi_the_installer_joined(ctx: "Context") -> tuple[str, str] | None:
+    """The Wi-Fi in the device's Sonoff backup, where the installer (the
+    helper) says it joined the home network: it joined with the details
+    saved in the device's settings, which the backup holds as they were, so
+    they are known to work. On the way from Sonoff's firmware to ESPHome,
+    where no Tasmota runs to read them from. None otherwise."""
+    host = ctx.state.input("device_ip")
+    status = setup_network.page(host, "/status", timeout=5.0) if host else None
+    if not status or not status.startswith("bridge ") or "\nhome network: joined" not in status:
+        return None
+    mac = ctx.state.input("device_mac")
+    backup = records.find_backup(mac) if mac else None
+    try:
+        layout = layouts.of(kinds.of_run(ctx.state).layout)
+        found = station_wifi((backup.directory / "flash.bin").read_bytes(), layout) if backup else None
+    except (OSError, ValueError, KeyError):
+        return None
+    if found is None:
+        return None
+    output.private(found[0], "wifi-name")
+    output.private(found[1], "wifi-password")
+    output.say(f"    The Wi-Fi details are those the installer joined '{found[0]}' with, from the backup - none to type.")
     return found
 
 

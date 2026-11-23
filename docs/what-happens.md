@@ -52,14 +52,16 @@ and can write to the other. So:
 
 1. Sonoff's firmware is in the first slot. The tool puts a small installer of
    its own in the second, and restarts into it.
-2. The installer puts a full Tasmota into the first slot.
-3. Tasmota copies itself into the second slot and restarts, so the whole first
-   half of memory is free to be rebuilt.
+2. For ESPHome, the installer writes ESPHome into the first slot itself, and
+   restarts into it.
+3. For Tasmota, the installer puts a full Tasmota into the first slot, which
+   copies itself into the second slot and restarts, so the whole first half of
+   memory is free to be rebuilt for official Tasmota.
 
-Every stage runs from somewhere not about to be overwritten, which is why
-there are more steps than seem needed. From there Tasmota
-either rebuilds the memory for official Tasmota, or writes ESPHome into the
-free half.
+(Sonoff's firmware may be in the second slot instead, after an update from
+Sonoff: then each of these is the other way round.) Every stage runs from
+somewhere not about to be overwritten, which is why there are more steps than
+seem needed.
 
 **A Beken device** (one with a BK7238, such as the S61) needs fewer. The
 running firmware saves the new one in a download area, and on the next restart
@@ -91,8 +93,7 @@ device can no longer be reached over Wi-Fi and has to be opened to repair.
 Everything around them makes them brief and certain: the new firmware is in
 place and verified before the table is touched, the replacement table is
 checked byte for byte in memory first, and the device refuses the whole
-operation unless it is running from the far end of memory, well away from
-everything being changed.
+operation unless it is running from where nothing being changed reaches it.
 
 ## How your Wi-Fi carries across
 
@@ -131,8 +132,8 @@ run's record. Side by side, numbered as in the lists below:
 | 5. | Ask the device what it runs: `A2` | Send the firmware, the point of no return: `B2` |
 | 6. | The installer, the point of no return: `C2` | OpenBeken started: `K1`; on the way to ESPHome, the interim firmware: `J1` |
 | 7. | Back up the Sonoff firmware: `C3` | Back up the device's own data: `B4` |
-| 8. | A first Tasmota: `D1`, `D4` | ESPHome fetched: `J2` |
-| 9. | The bootloader `D5`, the Sonoff identity `K1`, the new layout `E1`, `E2`, `E3`; for ESPHome, ESPHome written: `I1` | ESPHome started: `K2` |
+| 8. | For Tasmota, a first Tasmota: `D1`, `D4` | ESPHome fetched: `J2` |
+| 9. | The bootloader `D5`; for Tasmota the Sonoff identity `K1` and the new layout `E1`, `E2`, `E3`, for ESPHome, ESPHome and the identity written: `I1` | ESPHome started: `K2` |
 | 10. | Official Tasmota: `F2`, `F4`, `G1`; for ESPHome, ESPHome started: `I2` | |
 | At the end | Every byte checked: `H1` | |
 
@@ -160,7 +161,7 @@ step in the other family, as `K1` shows.
 
 ### An Espressif device
 
-Steps 4-8, and the start of step 9, are the same whichever firmware you
+Steps 4-7, and the start of step 9, are the same whichever firmware you
 choose.
 
 4. **Download the firmware it needs**, on the first run only, and check every
@@ -180,9 +181,11 @@ choose.
 7. **Back up the Sonoff firmware.** The installer, which has joined your Wi-Fi
    by itself, hands over a copy of the device's whole memory, checked byte for
    byte and kept under its MAC address in `captures/devices/`
-   ([Your Sonoff backup](technical-details.md#your-sonoff-backup)). A device
-   backed up before is not read again; `--no-backup` skips the step.
-8. **Install a first Tasmota through the installer**, and give it your Wi-Fi
+   ([Your Sonoff backup](technical-details.md#your-sonoff-backup)). It is read
+   a part at a time, each part checked against the device's own fingerprint
+   of it, so a read cut off goes on from where it stopped. A device backed up
+   before is not read again; `--no-backup` skips the step.
+8. **For Tasmota, install a first Tasmota through the installer**, and give it your Wi-Fi
    details so it joins too. If the installer could not join, or Tasmota does
    not appear, the tool asks you to join the device's own network, names it,
    does the rest itself, and tells you when to switch back. On a device whose
@@ -193,7 +196,9 @@ choose.
    Sonoff's firmware alike and rolls back an update that fails to start. There
    is only one, so it is fetched and checked whole first, then written in
    under a second and read back; if it does not read back right, the old one
-   is put back.
+   is put back. On a BASICR4, on the way to ESPHome, the layout table is first
+   copied to where ESPHome's bootloader reads it, as the installer copies it
+   for Tasmota.
 
    Then **keep the device's Sonoff identity**: its eWeLink id and key, model
    and kind - a few hundred bytes of Sonoff's settings, never your Wi-Fi. It
@@ -223,17 +228,22 @@ The tool then checks the finished device against the official Tasmota release
 ([At the end](#at-the-end)) and removes the temporary firewall rule, saying
 first why the system will ask for administrator rights again.
 
-For **ESPHome**, step 9 starts the same way, with the bootloader and the
-identity. ESPHome keeps Sonoff's settings, identity and all, but they are lost
-when you later move the device to another firmware; the copy in the last 4 KB
-stays. Then:
+For **ESPHome**, no Tasmota is installed part way: the installer itself
+writes the bootloader, ESPHome and the identity, each worked out on your
+computer and sent to it in checked blocks. Step 9 starts as for Tasmota, with
+the bootloader. Then:
 
-9. **Install ESPHome** into the half of memory Tasmota is not running from:
-   this project's ESPHome for your device, with your Wi-Fi written in, in your
-   computer's memory only. Every block is read back and compared byte for
-   byte. Only then does the device clear the note that says which half to
-   start, and restart into ESPHome; until then it still starts Tasmota. The
-   memory layout is not changed.
+9. **Install ESPHome** into the half of memory Sonoff's firmware was in: this
+   project's ESPHome for your device, with your Wi-Fi written in, in your
+   computer's memory only, and the device's Sonoff identity in the last 4 KB,
+   as for Tasmota. ESPHome keeps Sonoff's settings, identity and all, but
+   they are lost when you later move the device to another firmware; the copy
+   in the last 4 KB stays. The installer checks every block as it arrives
+   and reads it back, and refuses any write that would reach the installer
+   itself. Only once all of it is in place does it set the note that says
+   which half to start, and restart into ESPHome; until then a power cut
+   starts the installer again, and the tool carries on, sending only what is
+   not there yet. The memory layout is not changed.
 10. **Check ESPHome is running** and has joined your Wi-Fi. If it cannot, it
     puts up its own network, named like `esphome-abcdef`, where its page asks
     for your Wi-Fi. On an S60 the tool then gives ESPHome the device's factory

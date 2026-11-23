@@ -350,28 +350,23 @@ badges read `firmware.json` on `main`, and change by themselves.
 python3 tests/run.py
 ```
 
-**The emulator**, from just before the final firmware: nothing before it
-changes, and it was tested by the fault suite when it last did. Two public
-devices ([emulator.md](emulator.md#public-devices)), one after E3 on the way
-to Tasmota and one after D5 on the way to ESPHome, are taken to their final
-firmware (F2 to H1, and I1 and I2), and the devices that makes are then taken
-each to the other (L1 to I2, and X1 to H1): every step that writes, starts,
-checks or runs code on the final firmware, in four or five minutes on two
-emulators, each going on to its second run as soon as its first is done. The
-devices hold nothing of Sonoff's, so no cloud is needed, real or stub, nor an
-account:
+**The emulator**: each device's final firmware installed from Sonoff's, then
+each taken to the other, on two emulators side by side, each way going on to
+its second run as soon as its first is done. Every device starts from its
+public dump on the cloud stub (`public_dump.DUMPS`, or `UPDATES` on another
+device's flash), so no account is needed, and none of Sonoff's firmware is
+kept anywhere but your computer's cache:
 
 ```sh
-python -I tools/espressif/emulator/public_devices.py test
+python -I tools/repo/emulator_check.py sonoff-s60
 ```
 
-All four must convert and pass their end-of-run checks: the relay switches,
-and a meter reads the emulator's load as the fault suites require
-([FAIL-CHECKS](testing.md#the-fault-suites)). That is the S60's check; another device's is
-`python -I tools/repo/emulator_check.py DEVICE`. The `emulator-check` workflow
+All four runs must convert and pass their end-of-run checks: the relay
+switches, and a meter reads the emulator's load as the fault suites require
+([FAIL-CHECKS](testing.md#the-fault-suites)). The `emulator-check` workflow
 runs the same for each device a change could affect, with the unit tests, on
-GitHub's own runners, from the published public devices and emulator image,
-whenever the tool or its firmware changes. No faults are put in the way: they
+GitHub's own runners, with the published emulator image, whenever the tool or
+its firmware changes. No faults are put in the way: they
 test the tool's own recovery, which a new final firmware does not change.
 Where the recovery leans on the firmware's own behaviour - a major release (16
 to 17, say), or release notes touching its Wi-Fi, settings, updates or Berry -

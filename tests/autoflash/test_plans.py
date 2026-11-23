@@ -98,6 +98,54 @@ class PlanTests(unittest.TestCase):
         with self.assertRaisesRegex(plans.PlanError, "one sector"):
             plans.keep_identity(b"\x02" * 10)
 
+    def test_from_sonoffs_firmware_the_identity_goes_with_esphome_before_the_selection(self):
+        # Seen by review: ESPHome written whole before the identity verified,
+        # and the helper, starting again after a power cut, fell back to it:
+        # the identity was never written. The identity first, then ESPHome
+        # complete last (plans.app_steps), then the selection.
+        image = b"\xe9" * 0x3000
+        plan = plans.esphome_beside_helper(image, layouts.SONOFF_DUAL_OTA, 1, b"\x02" * SECTOR)
+        self.assertEqual(plan.steps, [plans.Write("identity", 0x3FF000, whole=True),
+                                      plans.Erase(plans.SONOFF_OTA[0], SECTOR),
+                                      plans.Write("esphome", plans.SONOFF_OTA[0] + SECTOR, SECTOR),
+                                      plans.Write("esphome_head", plans.SONOFF_OTA[0]),
+                                      plans.Write("otadata", plans.SONOFF_OTADATA, whole=True)])
+        self.assertEqual(plan.blobs["esphome_head"] + plan.blobs["esphome"][SECTOR:], image)
+        # The helper guards its own image; nothing checks the slot it runs from.
+        self.assertEqual((plan.running, plan.restart), (None, False))
+        alone = plans.esphome_beside_helper(b"\xe9" * 0x3000, layouts.SONOFF_DUAL_OTA, 0)
+        self.assertEqual([getattr(step, "blob", "erase") for step in alone.steps],
+                         ["erase", "esphome", "esphome_head", "otadata"])
+        with self.assertRaisesRegex(plans.PlanError, "one sector"):
+            plans.esphome_beside_helper(b"\xe9" * 0x3000, layouts.SONOFF_DUAL_OTA, 1, b"\x02" * 10)
+
+    def test_the_bootloader_alone_kept_to_the_slot_it_is_told(self):
+        plan = plans.bootloader(b"\xe9" * 0x5000, address=0x1000)
+        self.assertEqual((plan.name, plan.running, plan.restart), ("bootloader", 1, False))
+        self.assertEqual(plan.steps, [plans.Write("bootloader", 0x1000, whole=True)])
+        self.assertIsNone(plans.bootloader(b"\xe9" * 0x5000, running=None).running)   # the helper's
+
+    def test_a_table_read_elsewhere_is_copied_before_the_bootloader_that_reads_it_here(self):
+        layout = layouts.SONOFF_BASICR4
+        plan = plans.bootloader(b"\xe9" * 0x5000, table_sha256=layout.table_sha256, running=None,
+                                table_copy=layout.table)
+        self.assertEqual(plan.steps, [plans.Write("table", plans.TABLE_ADDRESS, whole=True),
+                                      plans.Write("bootloader", 0, whole=True)])
+        self.assertEqual(plan.blobs["table"], layout.table)
+        self.assertEqual(plan.final_table_sha256(), layout.table_sha256)   # the same table, in both places
+        with self.assertRaisesRegex(plans.PlanError, "not the one the plan is for"):
+            plans.bootloader(b"\xe9" * 0x5000, table_sha256=layout.table_sha256,
+                             table_copy=layouts.SONOFF_DUAL_OTA.table)
+
+    def test_each_plan_named_for_its_report(self):
+        self.assertEqual(plans.keep_identity(b"\x02" * SECTOR).name, "keep_identity")
+        self.assertEqual(plans.keep_identity(b"\x02" * SECTOR).title, "the device's Sonoff identity")
+
+    def test_from_ota_0_esphome_goes_into_ota_1(self):
+        plan = plans.esphome_beside_helper(b"\xe9" + b"\0" * 0x3000, layouts.SONOFF_DUAL_OTA, running=0)
+        self.assertEqual(plan.steps[0].address, plans.SONOFF_OTA[1])
+        self.assertEqual(plan.blobs["otadata"], plans.otadata_selecting(1))
+
     def test_leaving_tasmota_leaves_the_bootloader_as_it_is(self):
         # The full Tasmota has too little memory to hold ESPHome's while it writes
         # it (a classic ESP32: BRY: MEMORY ALLOCATION FAILED). The hub writes it.
@@ -430,6 +478,15 @@ class PlanCheckTests(unittest.TestCase):
         erase, write = plans.Erase(0x20000, 2 * SECTOR), plans.Write("a", 0x21000)
         self.refused(self.plan(erase, write, a=b"\xe9"), f"x: {erase} and {write} overlap")
         self.allowed(self.plan(plans.Erase(0x20000, SECTOR), write, a=b"\xe9"))
+        # An app's first sector, cleared first and written last (plans.app_steps):
+        # that sector alone, and in that order.
+        head = plans.Write("a", 0x20000)
+        self.allowed(self.plan(plans.Erase(0x20000, SECTOR), head, a=b"\xe9"))
+        with self.assertRaisesRegex(plans.PlanError, "a is no app: it is not longer than a sector"):
+            plans.app_steps("a", b"\xe9" * SECTOR, 0x20000)
+        self.assertEqual(plans.app_steps("a", b"\xe9" * (SECTOR + 1), 0x20000)[1], [plans.Write("a_head", 0x20000)])
+        self.refused(self.plan(head, plans.Erase(0x20000, SECTOR), a=b"\xe9"),
+                     f"x: {head} and {plans.Erase(0x20000, SECTOR)} overlap")
 
     def test_a_step_outside_the_flash(self):
         self.allowed(self.plan(plans.Write("a", self.FLASH - SECTOR), a=b"\xe9" * SECTOR))

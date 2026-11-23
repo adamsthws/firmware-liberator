@@ -247,6 +247,21 @@ tools/espressif/emulator/unattended-test.sh --fresh --device=MAC --save=on-tasmo
 tools/espressif/emulator/unattended-test.sh --from=on-tasmota --device=MAC -- --firmware esphome
 ```
 
+The installer's own checks of what it is asked to write - a range read and
+hashed, a write and an erase, each refusal by the status it answers with
+(over itself, for another partition table, below the table unless the
+bootloader or the table whole, past the flash, a request badly formed, bytes
+spoilt or cut off on the way, a refusal before a 64 KiB body is read), where
+`/info` says the bootloader is, and that part of an app in the other slot is
+never chosen to start while a whole one is - are tried on each chip's
+published build, started on its own in the emulator's QEMU with no cloud and
+nothing of Sonoff's, and started again on the same flash where a check needs
+it switched off and on. Its exit status is 0 only when every check passed:
+
+```sh
+.venv/bin/python tools/espressif/emulator/helper_check.py
+```
+
 ### The Beken emulator
 
 ```sh
@@ -424,7 +439,7 @@ Both suites run a batch the same way:
 
 ### The Espressif fault suite
 
-`tools/espressif/emulator/fault_suite.py` has 1,593 scenarios on an S60.
+`tools/espressif/emulator/fault_suite.py` has 1,520 scenarios on an S60.
 
 #### What it covers (Espressif)
 
@@ -458,11 +473,15 @@ a unit test.
 | `diskfull` | the disk filling during the backup (C3): the run must never go on without all of it (FAIL-BAD-BACKUP) |
 | `fallback` | the device falls back to its own setup network and the person joins it unasked: the run must find it there and carry on |
 | `token-login` | at C2, the eWeLink account signed in to again beside the run: each login ends the one before |
-| `badimage-once` | at D1, the Berry Tasmota sent spoilt (`--simulate-bad-image D1`), which the installer refuses: the run stops, and the next sends it whole (NOT-FIRED if it was never sent spoilt) |
+| `badimage-once` | at D1, the Berry Tasmota sent spoilt (`--simulate-bad-image D1`), which the installer refuses: the run stops, and the next sends it whole; at I1, a block of ESPHome sent spoilt, which the helper refuses by its hash and the run sends again at once (NOT-FIRED if it was never sent spoilt) |
 
 A device that loses the home network raises its own at C3 and D1 (the
 installer, after 45 s) and at L1, M1, X1 and I2 (the mover and ESPHome,
-after 1.5 to 2 minutes).
+after 1.5 to 2 minutes). From Sonoff's firmware to ESPHome, D5 and I1 are
+written by the installer (the helper), so they go through its own network
+just as C3 does: `ownnet-cut` and `ownnet-dropupload` at C3 take the run
+there, and cut it off, or this computer back on the home network, as
+ESPHome's writing begins.
 
 The tool's own handling is the same at every step, so it is tried only at
 C2, L1 and X1, the riskiest steps and where each firmware is first written
@@ -500,6 +519,32 @@ again (`READDRESS_NOT_AT`).
   `F4rs`); and that fallback cut off by a second's power cut as the device
   restarts to save the template it was sent, which can leave it without one
   (`nohook-cut`, step `F4tp`).
+
+**The helper's own writes** (steps `D5w`, `I1id` and `I1sel`,
+`HELPER_WRITES`), from Sonoff's firmware to ESPHome: a power cut at 10, 50 and
+90% of the bootloader's write, the identity's (written with ESPHome, in I1),
+and the boot selection's set to ESPHome, and a crash half way, each timed from
+its plan step's own event (`<plan>-<what it writes>`, as `esphome-identity`). The
+device must start the helper again, or ESPHome once selected, and the next run
+carry on. A cut inside the bootloader's few sectors is the one moment no route
+can make safe. In the emulator a classic ESP32's flash writes are slow, so its
+bootloader's write lasts about a second from its event, and a cut 0.5 s in
+(`D5w@50`) lands inside it: a BRICK every time, twice on each of the POW
+Elite, POWCT, TH Elite and Dual R3, the ROM then loading garbage or finding a
+bad checksum, and nothing more starting, as a real device cut there would be.
+At 10% and 90% the cut mostly misses it (MISTIMED) or comes before it. On a real chip the write takes a fraction of that, and on the
+ESP32-C3 in the emulator no cut landed inside it. Every other cut at the
+helper's writes started the helper again or went back to Sonoff's firmware,
+and the run converted the device; most of those at the identity's and the
+selection's writes are MISTIMED, the write over before the fault could land.
+
+**The backup cut off part way** (`C3:outage-120` at 25 and 75%,
+`BACKUP_CUTS`), on both routes from Sonoff's firmware: the router off long
+enough for the helper's tries at a range to run out, and for it to raise its
+own network, which the run reads on through. The backup must go on from the
+range it stopped at; one that came through all the same is NOT-FIRED. Every
+scenario's run is held to it: a backup that stopped part way and was read
+again from its start is FAIL-BACKUP-RESTARTED.
 
 **A device on a temporary table given its own** (step `D5ot`, where the
 layout needs one, such as the TH Elite's): a power cut or crash at 10, 50 and
@@ -576,9 +621,10 @@ the suite reads either.
 - `legacy-v2.0.2`: the same for the last release before the firmware the tool
   installs changed, whose runs, their bundle pinned to the earlier firmware,
   your checkout must finish with its own
-  ([updating-firmware.md](updating-firmware.md)): killed at each step, to
-  Tasmota and to ESPHome, and each kind of device it converted taken on from
-  there.
+  ([updating-firmware.md](updating-firmware.md)): killed at each step to
+  Tasmota, and each kind of device it converted taken on from there. Its runs
+  to ESPHome went through the interim Tasmota, which this checkout's does not
+  carry on: such a run is started again with `--new`.
 - A run in which that release had already installed its own Tasmota (from F2)
   or ESPHome (from I1) finishes and is updated to your checkout's release in
   the same run: FAIL-NOT-LATEST if the device ends on another (its ESPHome
@@ -676,7 +722,16 @@ from the copy's record and its results in a folder of their own
 table, Tasmota to ESPHome goes through the hub, as the tool takes it, with
 `D5ot` added and the device's own step lengths. On any device but the S60,
 the runs of earlier releases and `update>esphome` are left out. The TH Elite
-has 1,621 scenarios.
+has 1,592 scenarios.
+
+**Which slot Sonoff's firmware runs from** shapes the routes. On the S60's
+public dump (`public_dump.DUMPS`, its test copy `12:34:56:e3:2d:f0`) it runs
+from `ota_1`, its boot selection at its second sequence, as after an update
+from Sonoff: the installer goes into `ota_0`, ESPHome into `ota_1`, and the
+interim Tasmota into `ota_1` too, so D4 finds it there with nothing to move,
+and every fault at D4 is MISTIMED there (seen on every one in the suite's
+runs). D4 is tried on a device whose Sonoff firmware runs from `ota_0`, as a
+backup of one fresh from the box does.
 
 #### Running it (Espressif)
 
@@ -730,10 +785,10 @@ if gone), as it would turn the stub down, never come online and fail its
 checks: run `prep` again, and `prep-update` for an `-earlier` device.
 
 **On the real cloud.** `list` marks each scenario `cloud`, `stub` or `any`. A
-real-cloud batch runs only the 75 `cloud` ones, which test eWeLink's own
+real-cloud batch runs only the 71 `cloud` ones, which test eWeLink's own
 behaviour: the send through it at C2 at every length of each fault, sending
 it again at C3fb, a power cut at C3 and D1 that leaves the device back on
-Sonoff's firmware, and a run of an old release killed at C2. The other 180
+Sonoff's firmware, and a run of an old release killed at C2. The other 164
 that need a cloud (`stub`) are readouts, whose send through eWeLink is C2's,
 or have their fault after the device has left Sonoff's firmware, where the
 stub serves as well. The batch says how many it left out, for
@@ -860,7 +915,8 @@ only the number written in `workers` in its results directory take a
 scenario, so raising it starts more, and lowering it stops the last ones once
 their scenario ends.
 
-**Several machines.** Scenarios that need no eWeLink (every step after D1)
+**Several machines.** Scenarios that need no eWeLink (every step after D1, or
+after D5 to ESPHome: `AFTER_CLOUD`)
 run on any machine with Docker, given the repository, the saved devices
 (`captures/emulation/saved/`), its part of the list (`share`, above) and
 `AUTOFLASH_EMU_NO_CLOUD=1`. Only one machine may let its devices reach
@@ -1057,7 +1113,18 @@ moment as Tasmota names its own.
 
 #### What whole runs have shown (Espressif)
 
-The current code passes the whole suite: all 1,520 scenarios on the stub,
+With the installer as the helper (release 4.0.0), on the stub, from the
+S60's public dump: every scenario passed, each that did not pass at first
+passing when run again, but two kinds. Nine power cuts and crashes at the
+helper's writes of under a second (`D5w`, `I1id`, `I1sel`) were MISTIMED
+twice, the write over before the fault could land, as above; and D4's
+faults cannot land on that device at all ([which slot](#what-it-covers-espressif)).
+On the POW Elite, POWCT, TH Elite and Dual R3, the route to ESPHome's
+scenarios at the helper's writes, the backup cut part way, and a power cut,
+an outage and a crash at C3, D5, I1 and I2 passed but for the same MISTIMED
+writes and `D5w@50`'s BRICK (above).
+
+Before the helper, the code passed the whole suite: all 1,520 scenarios on the stub,
 each that did not pass at first passing when run again, and 72 of the 73 cloud
 ones against the real eWeLink. Every cloud scenario that failed or was
 NOT-FIRED on the way had the device stay off eWeLink for its whole turn,

@@ -8,20 +8,39 @@ import json
 from pathlib import Path
 from typing import Callable, TYPE_CHECKING
 
-from tools.autoflash import detect, esphome, kinds, names, plans, prompts, unlock
+from tools.autoflash import detect, esphome, kinds, names, plans, prompts, records, setup_network, unlock
 from tools.autoflash.device import DeviceError
 from tools.autoflash.routes import update
 from tools.autoflash.routes.espressif import installer
 from tools.autoflash.routes.espressif import images
+from tools.espressif import helper_protocol
+from tools.espressif.helper_protocol import Helper
 
 if TYPE_CHECKING:
     from tools.autoflash.context import Context
+
+
+def helper_answering(ctx: Context) -> Helper | None:
+    """The helper (the installer from 5.0.0), where it answers: at the device's
+    address, or on its own network, joined. One that stops answering at the
+    first is looked for at the other; an earlier bridge is none."""
+    for host in (ctx.state.input("device_ip"), setup_network.SETUP_HOST):
+        if host and installer.bridge_answers(host):
+            helper = Helper(host)
+            try:
+                return helper if helper.writes() else None
+            except (helper_protocol.HelperError, helper_protocol.Refused):
+                continue
+    return None
 
 
 def evidence_esphome_installed(ctx: Context) -> tuple[bool | None, str]:
     host = ctx.state.input("device_ip")
     if host and esphome.is_esphome(host):
         return True, "The device is running ESPHome, so the install did finish."
+    if helper_answering(ctx) is not None:
+        return False, ("The device is still running this tool's installer, so it did not switch;\n"
+                       "  it is safe to do this step again.")
     if ctx.device.current_ota() == 1:
         return False, (
             "The device is still running the temporary Tasmota, so it did not switch;\n"
@@ -147,6 +166,19 @@ def evidence_by_what_answers(finished: set[str], not_yet: set[str]):
     return evidence
 
 
+def backup_bootloader_sha256(ctx: "Context", at: int, length: int) -> str | None:
+    """The SHA-256 of the device's Sonoff bootloader, `length` bytes from `at`,
+    in its backup on this computer; None without one."""
+    mac = ctx.state.input("device_mac")
+    backup = records.find_backup(mac) if mac else None
+    if backup is None or backup.family != "espressif":
+        return None
+    try:
+        return plans.sha256((backup.directory / "flash.bin").read_bytes()[at:at + length])
+    except OSError:
+        return None
+
+
 def not_on_its_own_table(ctx: "Context") -> bool:
     """Whether the device, on a Tasmota, is still on the temporary layout it
     left Tasmota through or the interim one a commit stopped part way left
@@ -164,15 +196,23 @@ def not_on_its_own_table(ctx: "Context") -> bool:
 def evidence_bootloader(ctx: "Context") -> tuple[bool | None, str]:
     chip = images.chip_of(kinds.of_run(ctx.state))
     image = images.published_bootloader(chip)
-    actual = ctx.device.sha_region(chip.bootloader_at, len(image))
+    helper = helper_answering(ctx)
+    try:
+        actual = (helper.sha256(chip.bootloader_at, len(image)) if helper is not None
+                  else ctx.device.sha_region(chip.bootloader_at, len(image)))
+    except helper_protocol.HelperError:
+        return None, "The installer did not answer, so it cannot show whether this step finished."
     if actual == images.bootloader_file(chip)[2]:
-        if not_on_its_own_table(ctx):
+        if helper is None and not_on_its_own_table(ctx):
             # D5 writes the device's own table back first (hub.sonoff_layout_back);
             # its bootloader may be ESPHome's from an earlier conversion.
             return False, ("ESPHome's bootloader is in place, but the device is not back on its own\n"
                            "  memory layout yet, so this step has to be done again.")
         return True, "ESPHome's bootloader is in place, so this step did finish."
-    return False, "The device still has its old bootloader, so this step has to be done again."
+    if actual == backup_bootloader_sha256(ctx, chip.bootloader_at, len(image)):
+        return False, "The device still has its old bootloader, so this step has to be done again."
+    return False, ("The device's bootloader is neither ESPHome's nor the one in its Sonoff backup: written\n"
+                   "  part way, or another firmware's. Either way this step has to be done again.")
 
 
 ATTEMPTED_EVIDENCE: dict[str, Callable[["Context"], tuple[bool | None, str]]] = {

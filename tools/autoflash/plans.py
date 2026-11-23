@@ -1,7 +1,10 @@
-"""Plans: what the device is to write, for the plan phase to carry out.
+"""Plans: what the device is to write, for the plan phase or the helper to
+carry out.
 
-The Tasmota route has a hand-written Berry program per phase. Every other
-change of firmware is a few of the same moves - check the device is laid out as
+The helper (tools/espressif/helper_protocol.py) carries out a plan step by
+step over HTTP, on the ESPHome route from Sonoff's firmware. On the routes
+through the interim Tasmota, the Tasmota route has a hand-written Berry
+program per phase, and every other change of firmware is a few of the same moves - check the device is laid out as
 expected, write some bytes and read them back, clear a region, restart - so
 each is a plan, run by one Berry program (tools/espressif/safeboot/repartition/berry/plan.be.tmpl):
 
@@ -22,6 +25,20 @@ each is a plan, run by one Berry program (tools/espressif/safeboot/repartition/b
 Each plan's data travels to the phase server on standard input, never as a
 file: some holds the Wi-Fi password (an imprinted image) or the device's own
 secrets (a Sonoff backup).
+
+Complete last, the rule every plan keeps: what a plan makes the device start
+is made whole only once all it needs is in place. A plan that writes an app
+into a slot first clears the app's first sector (app_steps), so from its
+first write the slot holds no app that verifies; it writes that sector last
+of everything the app needs - its settings, identity, PHY data, its table
+where its firmware reads one elsewhere, its own partitions - and only the
+boot selection after it. A plan that changes the partition table writes the
+table last, for the same reason. ESP-IDF's bootloader and the helper start or
+select only an app that verifies: the helper takes any that does for the
+power cut's fallback as it starts (archive/bridge/main/main.c's app_main), and
+whatever it is - Sonoff's firmware, ESPHome, or on the moves from a converted
+device the firmware it ran - it is then whole, never one missing its
+settings. So the helper needs no list of the apps it may fall back to.
 """
 
 from __future__ import annotations
@@ -47,7 +64,9 @@ SONOFF_OTADATA = 0x1D000
 SONOFF_NVS_END = SONOFF_OTADATA
 OTADATA_SIZE = 0x2000
 TASMOTA_APP0 = 0xE0000
-# Whole writes are held in the device's memory while they are written.
+# Whole writes are held in the device's memory while they are written: by the
+# Berry plan phase, and by the helper, which takes no write larger
+# (WRITE_LIMIT in archive/bridge/main/main.c, kept equal by a test).
 WHOLE_LIMIT = 0x10000
 # A real S60TPG wrote 810 KiB, reading every block back to this computer, in
 # 36 s, and stops answering after 70-90 s busy; a plan keeps well inside that.
@@ -104,12 +123,31 @@ def padded(data: bytes) -> bytes:
     return data + b"\xff" * (-len(data) % SECTOR)
 
 
+def head(blob: str) -> str:
+    """The name of an app's first sector, written apart from the rest of it
+    (app_steps), so its step has an event of its own (helper.phase)."""
+    return f"{blob}_head"
+
+
+def app_steps(blob: str, image: bytes, address: int) -> tuple[list, list, dict[str, bytes]]:
+    """The steps that write the app `image`, called `blob`, at `address`,
+    complete last (the module's rule): (first, last, blobs). `first` clears
+    its first sector, then writes the rest of it; `last` writes that sector,
+    once all the app needs is written between them."""
+    if len(image) <= SECTOR:
+        raise PlanError(f"{blob} is no app: it is not longer than a sector")
+    return ([Erase(address, SECTOR), Write(blob, address + SECTOR, SECTOR)], [Write(head(blob), address)],
+            {blob: image, head(blob): image[:SECTOR]})
+
+
 @dataclass
 class Plan:
     name: str                         # its step's report: plan-<name>-report.json
     title: str                        # what the progress line says it copies
     table_sha256: str                 # the layout the device must have
-    running: int | None               # flash.current_ota() it must report
+    # flash.current_ota() the plan phase checks the device reports; None where
+    # nothing checks it - the helper, which refuses a write over its own image.
+    running: int | None
     steps: list = field(default_factory=list)
     blobs: dict[str, bytes] = field(default_factory=dict)
     restart: bool = True
@@ -152,10 +190,15 @@ class Plan:
                     raise PlanError(f"{self.name}: a copy is not sector-aligned")
             else:
                 raise PlanError(f"{self.name}: unknown step {step!r}")
-        spans = sorted(self.regions(), key=lambda region: region[0])
-        for (_, end, a), (start, _, b) in zip(spans, spans[1:]):
-            if start < end:
-                raise PlanError(f"{self.name}: {a} and {b} overlap")
+        regions = self.regions()
+        for index, (start, end, a) in enumerate(regions):
+            for later_start, later_end, b in regions[index + 1:]:
+                # An app's first sector, cleared first and written last (app_steps):
+                # the same sector, the erase before the write.
+                cleared_first = isinstance(a, Erase) and isinstance(b, Write) and (start, end) == (later_start, later_end)
+                if later_start < end and start < later_end and not cleared_first:
+                    raise PlanError(f"{self.name}: {a} and {b} overlap")
+        spans = sorted(regions, key=lambda region: region[0])
         if spans and (spans[0][0] < 0 or spans[-1][1] > 0x400000):
             raise PlanError(f"{self.name}: a step is outside the 4 MiB flash")
         for step in self.steps:
@@ -278,13 +321,23 @@ class Plan:
 
 
 def bootloader(bootloader_image: bytes, *, table_sha256: str = SONOFF_TABLE_SHA256,
-               running: int | None = 1, address: int = 0) -> Plan:
+               running: int | None = 1, address: int = 0, table_copy: bytes | None = None) -> Plan:
     """ESPHome's bootloader in place of whatever the device has, and nothing else:
-    at `address`, where the device's chip looks for it (chips.Chip.bootloader_at)."""
+    at `address`, where the device's chip looks for it (chips.Chip.bootloader_at).
+    `table_copy`, the device's own table where its firmware reads it elsewhere
+    (Layout.sonoff_table_at, the BASICR4's 0xC000), is written first at
+    TABLE_ADDRESS, where ESPHome's bootloader reads it: Sonoff's bootloader
+    reads only its own place, so a power cut between the two starts the device
+    as before. The bytes are the table's, so the table the plan names holds."""
+    steps, blobs = [Write("bootloader", address, whole=True)], {"bootloader": bootloader_image}
+    if table_copy is not None:
+        if len(table_copy) != SECTOR or sha256(table_copy) != table_sha256:
+            raise PlanError("the table to copy is not the one the plan is for")
+        steps.insert(0, Write("table", TABLE_ADDRESS, whole=True))
+        blobs["table"] = table_copy
     return Plan(
         name="bootloader", title="the bootloader", table_sha256=table_sha256, running=running,
-        steps=[Write("bootloader", address, whole=True)], blobs={"bootloader": bootloader_image},
-        restart=False,
+        steps=steps, blobs=blobs, restart=False,
     ).check()
 
 
@@ -299,11 +352,40 @@ def esphome(image: bytes, layout: Layout = SONOFF_DUAL_OTA) -> Plan:
     ).check()
 
 
+def esphome_beside_helper(image: bytes, layout: Layout, running: int, identity: bytes | None = None) -> Plan:
+    """The Sonoff identity, where there is one to keep (keep_identity's
+    sector); then ESPHome into the slot the helper does not run from -
+    Sonoff's, which the helper's C2 left alone - complete last (app_steps):
+    its first sector cleared, the rest, then that sector; then the boot
+    selection set to ESPHome's slot, written whole. ESPHome verifies only
+    once the identity is beside it, so the helper, which takes any app that
+    verifies for its fallback as it starts, never falls back to an ESPHome
+    without it. Until the selection the device starts the helper: it made
+    itself the next start before its first write, so a power cut part way
+    starts it again. The selection names the slot even for ota_0, where an
+    erased one would start it too, so the helper can say where the device
+    starts next and restart into it. The restart is the caller's (POST
+    /restart)."""
+    slot = 1 - running
+    steps: list = []
+    first, last, blobs = app_steps("esphome", image, layout.ota[slot])
+    if identity is not None:
+        if len(identity) != SECTOR:
+            raise PlanError("the identity is not one sector")
+        steps.append(Write("identity", IDENTITY_AT, whole=True))
+        blobs["identity"] = identity
+    steps += [*first, *last, Write("otadata", layout.otadata, whole=True)]
+    blobs["otadata"] = otadata_selecting(slot)
+    return Plan(name="esphome", title="ESPHome", table_sha256=layout.table_sha256, running=None,
+                steps=steps, blobs=blobs, restart=False).check()
+
+
 def keep_identity(sector: bytes, layout: Layout = SONOFF_DUAL_OTA) -> Plan:
     """The sector that keeps the device's Sonoff identity, at the top of the flash
     (tools/espressif/sonoff_identity.py), written from the hub before the commit
     takes Sonoff's settings: on Sonoff's layout it is the end of ota_1, past the
-    Berry Tasmota running there, or no partition's at all."""
+    Berry Tasmota running there, or no partition's at all. From Sonoff's
+    firmware to ESPHome the helper writes it with ESPHome (esphome_beside_helper)."""
     if len(sector) != SECTOR:
         raise PlanError("the identity is not one sector")
     return Plan(

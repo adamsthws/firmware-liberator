@@ -1456,7 +1456,7 @@ def esp32_tables(pins: dict[str, Any], given: dict[str, Path] | None = None) -> 
         if layout.key in given:
             data, source = given[layout.key].read_bytes(), str(given[layout.key])
         elif seen.source != layouts.READOUT:
-            data, source = public_dump.fetched(public_dump.donor(seen.source)), f"the public dump ({seen.source})"
+            data, source = public_dump.fetched(public_dump.DUMPS[seen.source]), f"the public dump ({seen.source})"
         else:
             data, source = layout.table, f"{layout.table_file}, as published"
         try:
