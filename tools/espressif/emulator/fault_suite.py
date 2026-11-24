@@ -272,6 +272,12 @@ def device_kind(mac):
     return kinds.for_account(record.get("product_model"), None) or kinds.SONOFF_S60
 
 
+def device_copy(mac):
+    """Which other test copy of its kind the device is, by its record
+    (public_dump.COPIES): "" for the kind's first, or any other device."""
+    return str((records.read_device(mac) if mac else {}).get("test_copy") or "")
+
+
 def routes_for(kind):
     """ROUTES as `kind` takes them, each step with its usual length on it."""
     if kind is kinds.SONOFF_S60:
@@ -3768,9 +3774,13 @@ def main():
     # Made again for the device's chip: one made on import counted the S60's (cloud_workers).
     TUNER = Tuner()
     ROUTES = routes_for(DEVICE)
-    if DEVICE is not kinds.SONOFF_S60 and "AUTOFLASH_EMU_SUITE_DIR" not in os.environ:
-        # Its scenarios share the S60's names, not their passes.
-        OUT = OUT.with_name(f"{OUT.name}-{DEVICE.key}")
+    if "AUTOFLASH_EMU_SUITE_DIR" not in os.environ:
+        # Its scenarios share the S60's names, not their passes; and another
+        # test copy's share its kind's first copy's.
+        if DEVICE is not kinds.SONOFF_S60:
+            OUT = OUT.with_name(f"{OUT.name}-{DEVICE.key}")
+        if device_copy(MAC):
+            OUT = OUT.with_name(f"{OUT.name}-{device_copy(MAC)}")
         RESULTS, LOGS = OUT / "results.jsonl", OUT / "logs"
     if args.command == "list" and args.file not in (None, "quick"):
         parser.error("list takes only quick")

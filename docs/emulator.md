@@ -447,6 +447,12 @@ printed:
 tools/espressif/emulator/unattended-test.sh --stub-cloud --fresh --device=12:34:56:e3:2d:01
 ```
 
+`--copy COPY` makes another test copy of a kind, under a MAC of its own
+(`public_dump.COPIES`): `--copy ota0 sonoff-s60` an S60 whose Sonoff
+firmware runs from `ota_0`, where the first copy's runs from `ota_1`
+([testing.md](testing.md#what-it-covers-espressif)); the
+Dual R3's motor copies are among them too ([below](#a-motor)).
+
 [adding-a-device.md](adding-a-device.md) takes a new device through this,
 including one that does not boot;
 [the emulator's README](../tools/espressif/emulator/README.md#what-a-classic-esp32-needed)

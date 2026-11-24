@@ -4,13 +4,15 @@ device no one here owns.
 
     python tools/espressif/emulator/public_dump.py KIND
     python tools/espressif/emulator/public_dump.py --motor [COPY] KIND
-    python tools/espressif/emulator/public_dump.py --remove KIND
+    python tools/espressif/emulator/public_dump.py --copy COPY KIND
+    python tools/espressif/emulator/public_dump.py --remove [--copy COPY] KIND
 
---motor makes, for a kind with a motor mode, a second test copy set up to
-drive a motor (MOTOR_COPIES), beside the first, under a MAC of its own;
---motor COPY another of them: calibrated, its motor's travel timed, its
-outputs reversed and its wall switches hold to run and swapped; one-button,
-each wall switch one push-button.
+--copy makes another test copy of the kind (COPIES), beside the first, under
+a MAC of its own: ota0, an S60 whose Sonoff firmware runs from ota_0; or one
+that drives a motor. --motor makes, for a kind with a motor mode, the copy set
+up to drive a motor (MOTOR_COPIES); --motor COPY another of them: calibrated,
+its motor's travel timed, its outputs reversed and its wall switches hold to
+run and swapped; one-button, each wall switch one push-button.
 
 The dump is fetched from where it is published, checked against its hash and
 filed as a test copy's backup (copy_device.py), under a MAC made up for the kind:
@@ -39,8 +41,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
 
-from tools.autoflash import kinds, records  # noqa: E402
-from tools.espressif import ais_records, build_vendor_ota, flashmap, nvs_image  # noqa: E402
+from tools.autoflash import kinds, plans, records  # noqa: E402
+from tools.espressif import ais_records, build_vendor_ota, dump_stock_flash, flashmap, nvs_image  # noqa: E402
 from tools.espressif.emulator import appimage, copy_device, rewrite_nvs  # noqa: E402
 from tools.espressif.inspect_stock_nvs import parse  # noqa: E402
 
@@ -57,6 +59,7 @@ class Dump:
     file: str
     sha256: str
     number: int
+    runs_from: int | None = None  # the app slot its running firmware is moved to (running_from), if any
 
     @property
     def url(self) -> str:
@@ -224,6 +227,17 @@ MOTOR_COPIES = {"sonoff-dualr3": {
                                       settings='{"init":"true","deviceMode":2,"motorSwMode":1}'),
 }}
 
+# Every test copy of a kind beside its first, each under a MAC of its own, which
+# recipe(key, copy) and --copy COPY make: the motor copies, and "ota0", an S60
+# whose Sonoff firmware runs from ota_0, where the dump's runs from ota_1, so
+# the installer goes into ota_1 and never moves out of Sonoff's slot. The
+# dump's ota_0 holds an earlier release, which verifies and starts; but its
+# settings were written by the later one, in ota_1, so the two swap slots
+# (running_from): the copy differs from the first only in where each app is,
+# the other release kept in the other slot as on an updated device, and C2's
+# update writes the installer over it before the tool reads a backup.
+COPIES = {**MOTOR_COPIES, "sonoff-s60": {"ota0": dataclasses.replace(DUMPS["sonoff-s60"], number=0xF1, runs_from=0)}}
+
 
 def identities(frame: dict, dump: Dump) -> dict[bytes, bytes]:
     """What of the device's own eWeLink identity to replace, and with what. The
@@ -383,9 +397,30 @@ def with_update(donor: bytes, update: Update) -> bytes:
         raise SystemExit(f"{update.file} does not fit the donor's slot")
     flash[first.offset:first.offset + first.size] = app.ljust(first.size, b"\xff")
     flash[second.offset:second.offset + second.size] = b"\xff" * second.size
-    otadata = next(p for p in flashmap.partitions(flash) if p.type == flashmap.TYPE_DATA and p.subtype == 0)
+    otadata = otadata_of(flash)
     flash[otadata.offset:otadata.offset + otadata.size] = b"\xff" * otadata.size
     return bytes(flash)
+
+
+def otadata_of(flash: bytes) -> flashmap.Partition:
+    """The flash's boot selection partition."""
+    return next(p for p in flashmap.partitions(flash) if p.type == flashmap.TYPE_DATA and p.subtype == 0)
+
+
+def running_from(flash: bytes, slot: int) -> bytes:
+    """`flash` with the app its boot selection starts moved into ota_<slot> and
+    selected there, and the app that was there moved into the slot it left.
+    An ESP32 app runs from either slot, mapped through the MMU."""
+    first, second = flashmap.app_slots(flash)
+    otadata = otadata_of(flash)
+    running = dump_stock_flash.selected_ota_slot(flash[otadata.offset:otadata.offset + otadata.size], 2)
+    if running is None or running == slot or first.size != second.size:
+        raise SystemExit(f"the dump does not run from the slot beside ota_{slot}, of the same size")
+    out = bytearray(flash)
+    out[first.offset:first.offset + first.size] = flash[second.offset:second.offset + second.size]
+    out[second.offset:second.offset + second.size] = flash[first.offset:first.offset + first.size]
+    out[otadata.offset:otadata.offset + otadata.size] = plans.otadata_selecting(slot)
+    return bytes(out)
 
 
 def built(dump: "Dump | Update") -> tuple[bytes, bytes]:
@@ -395,6 +430,8 @@ def built(dump: "Dump | Update") -> tuple[bytes, bytes]:
         flash = with_update(fetched(DUMPS[dump.donor]), dump)
     else:
         flash = anonymised(fetched(dump), dump)
+        if dump.runs_from is not None:
+            flash = running_from(flash, dump.runs_from)
     if len(flash) != FLASH_SIZE:
         raise SystemExit(f"{dump.url} is not a whole flash")
     # An emulated C3 is the revision its firmware needs, or its bootloader stops there.
@@ -403,16 +440,16 @@ def built(dump: "Dump | Update") -> tuple[bytes, bytes]:
     return flash, efuse
 
 
-def recipe(key: str, motor: str = "") -> "Dump | Update":
-    """What the kind's test copy is made from: with `motor`, that motor's (MOTOR_COPIES)."""
-    return MOTOR_COPIES[key][motor] if motor else DUMPS.get(key) or UPDATES[key]
+def recipe(key: str, copy: str = "") -> "Dump | Update":
+    """What the kind's test copy is made from: with `copy`, that other copy's (COPIES)."""
+    return COPIES[key][copy] if copy else DUMPS.get(key) or UPDATES[key]
 
 
-def make(key: str, motor: str = "") -> Path:
-    """The kind's test copy - with `motor`, that one that drives a motor - made
+def make(key: str, copy: str = "") -> Path:
+    """The kind's test copy - with `copy`, that other one (COPIES) - made
     again where one made before differs from what this makes now: an earlier
     recipe's, which its firmware may not start on."""
-    dump = recipe(key, motor)
+    dump = recipe(key, copy)
     target = records.DEVICES / records.folder_name(dump.mac)
     flash, efuse = built(dump)
     backup = target / "sonoff-backup"
@@ -435,6 +472,7 @@ def make(key: str, motor: str = "") -> Path:
         "backed_up": time.strftime("%Y-%m-%d"), "ewelink_name": "Emulator test copy",
         "mac": dump.mac, "stock_version": "", "test_copy_of": dump.url,
         "product_model": kinds.find(key).example_product_model if kinds.find(key) else "",
+        **({"test_copy": copy} if copy else {}),   # its fault suite's results apart (fault_suite.device_copy)
     }, indent=2) + "\n", encoding="utf-8")
     for path in backup.iterdir():
         path.chmod(0o400)
@@ -445,9 +483,12 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("kind", choices=sorted({*DUMPS, *UPDATES}))
     parser.add_argument("--remove", action="store_true", help="delete the test copy")
-    parser.add_argument("--motor", nargs="?", const="motor", default="",
+    chosen = parser.add_mutually_exclusive_group()
+    chosen.add_argument("--motor", nargs="?", const="motor", default="",
                         choices=sorted({copy for copies in MOTOR_COPIES.values() for copy in copies}),
                         help="a copy that drives a motor (MOTOR_COPIES)")
+    chosen.add_argument("--copy", default="", choices=sorted({copy for copies in COPIES.values() for copy in copies}),
+                        help="another test copy of the kind (COPIES)")
     args = parser.parse_args(argv)
     try:
         records.take_over_earlier_names()
@@ -455,12 +496,15 @@ def main(argv: list[str] | None = None) -> int:
         sys.exit(str(error))
     if args.motor and args.kind not in MOTOR_COPIES:
         parser.error(f"{args.kind} has no motor mode")
-    mac = recipe(args.kind, args.motor).mac
+    copy = args.motor or args.copy
+    if copy and copy not in COPIES.get(args.kind, {}):
+        parser.error(f"{args.kind} has no test copy {copy}")
+    mac = recipe(args.kind, copy).mac
     if args.remove:
         copy_device.remove(mac)
         print(f"Removed the test copy of {args.kind}.")
         return 0
-    print(f"{make(args.kind, args.motor)}: run it with tools/espressif/emulator/emu.sh --device {mac}")
+    print(f"{make(args.kind, copy)}: run it with tools/espressif/emulator/emu.sh --device {mac}")
     return 0
 
 

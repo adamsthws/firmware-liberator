@@ -10,8 +10,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from tools.autoflash import kinds
-from tools.espressif import ais_records, flashmap, layouts
+from tools.autoflash import kinds, plans
+from tools.espressif import ais_records, dump_stock_flash, flashmap, layouts
 from tools.espressif.emulator import appimage, public_dump
 
 DUMP = public_dump.Dump("d.bin", "0" * 64, 0xAB)
@@ -221,6 +221,70 @@ class OwnSettings(unittest.TestCase):
         macs = {public_dump.recipe("sonoff-dualr3", copy).mac for copy in ("motor", "calibrated")}
         self.assertNotIn(one_button.mac, macs | {public_dump.recipe("sonoff-dualr3").mac})
 
+    def test_each_motor_copy_is_one_of_the_kinds_copies(self):
+        for key, copies in public_dump.MOTOR_COPIES.items():
+            for copy, made in copies.items():
+                self.assertIs(public_dump.recipe(key, copy), made)
+                self.assertIs(public_dump.COPIES[key][copy], made)
+
+
+def two_slots(running: int) -> bytes:
+    """A flash with an S60's table, an app in each slot ("A" in ota_0, "B" in
+    ota_1) and a boot selection starting ota_<running>."""
+    flash = bytearray(b"\xff" * public_dump.FLASH_SIZE)
+    entries = (entry(b"nvs", 1, 2, 0x9000, 0x10000) + entry(b"otadata", 1, 0, 0x1D000, 0x2000)
+               + entry(b"ota_0", 0, 0x10, 0x20000, 0x1F0000) + entry(b"ota_1", 0, 0x11, 0x210000, 0x1F0000))
+    flash[0x8000:0x8000 + len(entries)] = entries
+    flash[0x9000:0x9010] = b"settings".ljust(16, b"\0")
+    flash[0x20000:0x21000] = b"A" * 0x1000
+    flash[0x210000:0x211000] = b"B" * 0x1000
+    flash[0x1D000:0x1F000] = plans.otadata_selecting(running)
+    return bytes(flash)
+
+
+DUMPED = b"dump".ljust(public_dump.FLASH_SIZE, b"\xff")
+
+
+class RunningFrom(unittest.TestCase):
+    """A test copy whose Sonoff firmware runs from the other slot than its dump's."""
+
+    def test_the_running_app_moves_to_the_slot_and_starts_there(self):
+        out = public_dump.running_from(two_slots(1), 0)
+        self.assertEqual(out[0x20000:0x21000], b"B" * 0x1000)
+        self.assertEqual(out[0x210000:0x211000], b"A" * 0x1000)   # the other, kept beside it
+        self.assertEqual(dump_stock_flash.selected_ota_slot(out[0x1D000:0x1F000], 2), 0)
+        self.assertEqual(out[:0x1D000], two_slots(1)[:0x1D000])   # its settings as they were
+
+    def test_one_already_running_from_it_stops_it(self):
+        with self.assertRaisesRegex(SystemExit, "does not run from the slot beside ota_0"):
+            public_dump.running_from(two_slots(0), 0)
+
+    def test_the_s60_has_a_second_copy_running_from_ota_0(self):
+        # The S60's dump runs from ota_1, so no test copy had: the installer
+        # then goes in ota_1 and never moves out of Sonoff's slot.
+        first, ota0 = public_dump.recipe("sonoff-s60"), public_dump.recipe("sonoff-s60", "ota0")
+        self.assertEqual((first.runs_from, ota0.runs_from), (None, 0))
+        self.assertEqual((ota0.file, ota0.sha256), (first.file, first.sha256))
+        self.assertEqual(ota0.mac, "12:34:56:e3:2d:f1")
+        others = [made for key, copies in public_dump.COPIES.items() for copy, made in copies.items()
+                  if (key, copy) != ("sonoff-s60", "ota0")]
+        self.assertNotIn(ota0.mac, [made.mac for made in (*public_dump.DUMPS.values(),
+                                                          *public_dump.UPDATES.values(), *others)])
+
+    def built(self, dump: public_dump.Dump) -> tuple[bytes, mock.Mock]:
+        with mock.patch.object(public_dump, "fetched"), \
+                mock.patch.object(public_dump, "anonymised", return_value=DUMPED), \
+                mock.patch.object(public_dump, "running_from", return_value=b"moved".ljust(public_dump.FLASH_SIZE)) \
+                as moved, mock.patch.object(public_dump.flashmap, "chip_of", return_value="esp32"):
+            return public_dump.built(dump)[0], moved
+
+    def test_only_a_copy_that_asks_is_moved(self):
+        flash, moved = self.built(public_dump.recipe("sonoff-s60", "ota0"))
+        moved.assert_called_once_with(DUMPED, 0)
+        self.assertTrue(flash.startswith(b"moved"))
+        _, moved = self.built(public_dump.recipe("sonoff-s60"))
+        moved.assert_not_called()
+
 
 
 class Make(unittest.TestCase):
@@ -234,10 +298,10 @@ class Make(unittest.TestCase):
         self.addCleanup(patcher.stop)
         self.flash = b"\x11" * public_dump.FLASH_SIZE
 
-    def make(self) -> Path:
+    def make(self, key: str = "sonoff-basicr4", copy: str = "") -> Path:
         with mock.patch.object(public_dump, "built", return_value=(self.flash, b"efuse")), \
                 mock.patch("sys.stderr"):
-            return public_dump.make("sonoff-basicr4")
+            return public_dump.make(key, copy)
 
     def flash_of(self, target: Path) -> bytes:
         return (target / "sonoff-backup" / "flash.bin").read_bytes()
@@ -263,6 +327,31 @@ class Make(unittest.TestCase):
         with self.assertRaises(SystemExit):
             self.make()
         self.assertEqual(self.flash_of(target), b"stock")
+
+    def test_another_copy_of_a_kind_says_which_in_its_record(self):
+        # The fault suite keeps its results apart from the kind's first copy's by it.
+        record = lambda target: json.loads((target / "device.json").read_text(encoding="utf-8"))  # noqa: E731
+        self.assertEqual(record(self.make("sonoff-s60", "ota0"))["test_copy"], "ota0")
+        self.assertNotIn("test_copy", record(self.make("sonoff-s60")))
+
+
+class Main(unittest.TestCase):
+    def main(self, *argv: str) -> mock.Mock:
+        with mock.patch.object(public_dump, "make") as make, \
+                mock.patch.object(public_dump.records, "take_over_earlier_names"), mock.patch("sys.stdout"):
+            public_dump.main(list(argv))
+        return make
+
+    def test_copy_makes_that_copy_of_the_kind(self):
+        self.main("--copy", "ota0", "sonoff-s60").assert_called_once_with("sonoff-s60", "ota0")
+
+    def test_motor_still_makes_the_motor_copies(self):
+        self.main("sonoff-dualr3", "--motor").assert_called_once_with("sonoff-dualr3", "motor")
+        self.main("sonoff-dualr3", "--motor", "calibrated").assert_called_once_with("sonoff-dualr3", "calibrated")
+
+    def test_a_copy_another_kind_has_is_refused(self):
+        with mock.patch("sys.stderr"), self.assertRaises(SystemExit):
+            self.main("--copy", "ota0", "sonoff-dualr3")
 
 
 if __name__ == "__main__":

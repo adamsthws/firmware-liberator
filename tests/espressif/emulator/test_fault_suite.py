@@ -2733,6 +2733,39 @@ class DeviceRoutesTests(unittest.TestCase):
             self.assertIs(fs.device_kind(MAC), TH)
         self.assertIs(fs.device_kind(None), kinds.SONOFF_S60)
 
+    def suite_folder(self, record):
+        """The folder a stub suite keeps its results in, for a device with `record`."""
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(records, "DEVICES", Path(tmp)), \
+                mock.patch.object(fs.sys, "argv", ["fault_suite.py", "--device", MAC, "--stub-cloud", "report"]), \
+                mock.patch.dict(fs.os.environ), mock.patch.object(fs, "report"), \
+                mock.patch.object(fs, "TUNER", fs.TUNER), mock.patch.object(fs, "DEVICE", fs.DEVICE), \
+                mock.patch.object(fs, "ROUTES", fs.ROUTES), mock.patch.object(fs, "MAC", fs.MAC), \
+                mock.patch.object(fs, "OUT", fs.OUT), mock.patch.object(fs, "RESULTS", fs.RESULTS), \
+                mock.patch.object(fs, "LOGS", fs.LOGS), mock.patch.object(fs, "FIRST", fs.FIRST), \
+                mock.patch.object(fs, "STUB_CLOUD", fs.STUB_CLOUD):
+            fs.os.environ.pop("AUTOFLASH_EMU_SUITE_DIR", None)
+            records.device_dir(MAC).mkdir()
+            (records.device_dir(MAC) / records.DEVICE_FILE).write_text(json.dumps(record), encoding="utf-8")
+            fs.main()
+            self.assertEqual((fs.RESULTS.parent, fs.LOGS.parent), (fs.OUT, fs.OUT))
+            return fs.OUT.relative_to(fs.EMU).as_posix()
+
+    def test_another_copy_of_a_kind_keeps_its_results_apart_from_the_first(self):
+        # Both S60 copies' scenarios have the same names: one's passes are not the other's.
+        self.assertEqual(self.suite_folder({"product_model": "S60TPG"}), "suite-stub")
+        self.assertEqual(self.suite_folder({"product_model": "S60TPG", "test_copy": "ota0"}), "suite-stub-ota0")
+        self.assertEqual(self.suite_folder({"product_model": "THR320D"}), "suite-stub-sonoff-th-elite")
+        self.assertEqual(self.suite_folder({"product_model": "DUALR3", "test_copy": "motor"}),
+                         "suite-stub-sonoff-dualr3-motor")
+
+    def test_a_copys_record_says_which_it_is(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(records, "DEVICES", Path(tmp)):
+            self.assertEqual(fs.device_copy(MAC), "")
+            records.device_dir(MAC).mkdir()
+            (records.device_dir(MAC) / records.DEVICE_FILE).write_text('{"test_copy": "ota0"}', encoding="utf-8")
+            self.assertEqual(fs.device_copy(MAC), "ota0")
+        self.assertEqual(fs.device_copy(None), "")
+
     def test_the_start_with_no_backup_is_a_copy_without_it(self):
         with tempfile.TemporaryDirectory() as emu, mock.patch.object(fs, "EMU", Path(emu)), \
                 mock.patch.object(fs, "MAC", MAC):
