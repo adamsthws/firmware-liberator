@@ -2,9 +2,9 @@
 """Public starting devices, and the test of the final firmware run from them.
 
     python -I tools/espressif/emulator/public_devices.py make --device MAC --stock DIR
-        the suite's devices saved after D1 (fault_suite.py --stub-cloud prep, on
+        the suite's devices saved after D5 (fault_suite.py --stub-cloud prep, on
         MAC, a test copy: copy_device.py), carried on to just before the final
-        firmware - after E3 on the way to Tasmota, after D5 on the way to
+        firmware - after S1 on the way to Tasmota, after D5 on the way to
         ESPHome - and made public (sanitise_device.py, DIR the real device's
         Sonoff backup): captures/emulation/saved/public-pre-final-tasmota and
         -esphome. Again only when what runs before the final firmware changes.
@@ -64,7 +64,7 @@ PUBLISHED = {
 LOGS = ROOT / "captures/emulation/public-devices"
 UNATTENDED = ROOT / "tools/espressif/emulator/unattended-test.sh"
 # Where each way stops before its final firmware, and what it is made into.
-STARTS = {"tasmota": ("E3", "public-pre-final-tasmota"), "esphome": ("D5", "public-pre-final-esphome")}
+STARTS = {"tasmota": ("S1", "public-pre-final-tasmota"), "esphome": ("D5", "public-pre-final-esphome")}
 # The test: two ways, one on each emulator, each a final firmware installed,
 # then that device taken to the other. A way goes on as soon as its own first
 # run is done: neither waits for the other.

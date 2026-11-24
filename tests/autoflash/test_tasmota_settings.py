@@ -1,7 +1,4 @@
-import ctypes
-import shutil
 import struct
-import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -10,7 +7,6 @@ from tools.autoflash import tasmota_settings as ts
 from tools.espressif import chips
 
 ROOT = Path(__file__).resolve().parents[2]
-C_SOURCE = ROOT / "archive/bridge/main/tasmota_settings.c"
 
 # Tasmota's defaults start the pool like this (SET_OTAURL, three MQTT prefixes,
 # two SSIDs, two passwords, hostname, ...); the rest of the pool is unused.
@@ -133,7 +129,7 @@ class SettingsRecordTests(unittest.TestCase):
 
 
 class PinnedReleaseTests(unittest.TestCase):
-    """The committed template only fits the firmware it was checked against."""
+    """The committed template only fits the releases it was checked against."""
 
     HOW = (" The Tasmota settings template was checked against the previous pin. "
            "Before updating the constants in tools/autoflash/tasmota_settings.py: compare "
@@ -141,23 +137,13 @@ class PinnedReleaseTests(unittest.TestCase):
            "settings_text_size, CFG_HOLDER and SettingsDelta between the template's "
            "release and the new firmware; then capture a new template with "
            "tools/espressif/capture_tasmota_template.py from a device running that release, test "
-           "it with --verify, and update artifacts/ and SHA256SUMS. Until then D1 gives "
-           "Tasmota its Wi-Fi by hand. See archive/docs/reference/automatic-wifi.md.")
-
-    def test_the_berry_firmware_is_the_one_the_template_was_checked_against(self):
-        from tools.espressif.safeboot.safeboot_migration import PINNED_ARTIFACTS
-        self.assertEqual(PINNED_ARTIFACTS["bluetooth"]["sha256"], ts.BERRY_FIRMWARE_SHA256,
-                         "The Berry Tasmota pin changed." + self.HOW)
-
-    def test_the_interim_tasmota_is_the_one_the_template_came_from(self):
-        from tools.espressif.safeboot.safeboot_migration import INTERIM_TASMOTA_COMMIT
-        self.assertEqual(INTERIM_TASMOTA_COMMIT, ts.TEMPLATE_SOURCE_COMMIT,
-                         "The interim Tasmota pin changed." + self.HOW)
+           "it with --verify, and update artifacts/ and SHA256SUMS. Until then no conversion "
+           "goes to Tasmota from Sonoff's firmware. See archive/docs/reference/automatic-wifi.md.")
 
     def test_the_committed_template_loads_and_is_pinned(self):
-        from tools.espressif.safeboot.safeboot_migration import PINNED_ARTIFACTS
-        template, reason = ts.load_template(ROOT, PINNED_ARTIFACTS["bluetooth"]["sha256"])
-        self.assertIsNotNone(template, reason)
+        for chip in (chips.ESP32C3, chips.ESP32):
+            template, reason = ts.load_template(ROOT, chip)
+            self.assertIsNotNone(template, reason)
         name = ts.template_path(ROOT).name
         self.assertIn(name, (ROOT / "artifacts" / "SHA256SUMS").read_text())
 
@@ -178,85 +164,44 @@ class PinnedReleaseTests(unittest.TestCase):
             self.assertTrue(struct.unpack_from("<I", ts.awake(template), ts.FLAG5)[0] & ts.WIFI_NO_SLEEP)
             self.assertEqual(ts.problems(ts.awake(template), chip.config_version), [])
 
+    def test_a_template_missing_or_of_another_release_is_not_used(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self.assertEqual(ts.load_template(directory), (None, "no Tasmota settings template has been captured yet"))
+            saved = ts.template_path(directory)
+            saved.parent.mkdir()
+            other = bytearray(ts.template_path(ROOT).read_bytes())
+            struct.pack_into("<I", other, 8, 0x0F050000)
+            saved.write_bytes(ts.with_crc(bytes(other)))
+            found, reason = ts.load_template(directory)
+        self.assertIsNone(found)
+        self.assertEqual(reason, f"the saved template is not usable: it is from Tasmota {ts.version_text(0x0F050000)}")
+        self.assertEqual(ts.load_template(ROOT)[1], "")
+
     def test_a_template_with_wifi_in_it_is_not_used(self):
-        from tools.espressif.safeboot.safeboot_migration import PINNED_ARTIFACTS
         template = ts.template_path(ROOT).read_bytes()
         for ssid, password in (("Home", ""), ("Home", "secret")):
             with tempfile.TemporaryDirectory() as directory:
                 saved = ts.template_path(directory)
                 saved.parent.mkdir()
                 saved.write_bytes(ts.fill(template, ssid, password))
-                found, reason = ts.load_template(directory, PINNED_ARTIFACTS["bluetooth"]["sha256"])
+                found, reason = ts.load_template(directory)
             self.assertIsNone(found)
             self.assertIn("still has Wi-Fi details", reason)
 
 
-@unittest.skipUnless(shutil.which("cc"), "needs a C compiler")
-class BridgeCodeMatchesTests(unittest.TestCase):
-    """The bridge's C must produce exactly what the Python produces."""
+class NvsTests(unittest.TestCase):
+    """The NVS the helper writes on the way to Tasmota (helper.tasmota_settings_nvs):
+    the record alone, where Tasmota loads it."""
 
-    @classmethod
-    def setUpClass(cls):
-        cls.directory = tempfile.TemporaryDirectory()
-        library = Path(cls.directory.name) / "libtasmota.so"
-        subprocess.run(["cc", "-shared", "-fPIC", "-O2", "-Wall", "-Wextra", "-Werror",
-                        "-o", str(library), str(C_SOURCE)], check=True)
-        cls.lib = ctypes.CDLL(str(library))
+    def test_the_record_is_where_tasmota_loads_it(self):
+        from tools.espressif import inspect_stock_nvs
+        record = ts.fill(ts.awake(default_record()), "Home-2G", "a secret")
+        image = ts.nvs(record, 0x5000)
+        self.assertEqual(len(image), 0x5000)
+        names, values = inspect_stock_nvs.parse(image)
+        space = next(index for index, name in names.items() if name == ts.NVS_NAMESPACE)
+        self.assertEqual(values[(space, ts.NVS_KEY)].data, record)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.directory.cleanup()
-
-    def c_fill(self, template: bytes, ssid: str, password: str) -> tuple[int, bytes]:
-        class Layout(ctypes.Structure):
-            _fields_ = [("pool", ctypes.c_size_t), ("pool_size", ctypes.c_size_t),
-                        ("ssid", ctypes.c_uint), ("password", ctypes.c_uint), ("crc", ctypes.c_size_t)]
-        layout = Layout(ts.TEXT_POOL, ts.TEXT_POOL_SIZE, ts.SET_STASSID1, ts.SET_STAPWD1, ts.CRC32)
-        buffer = ctypes.create_string_buffer(template, len(template))
-        s, p = ssid.encode(), password.encode()
-        code = self.lib.tasmota_fill(buffer, ctypes.c_size_t(len(template)), ctypes.byref(layout),
-                                     s, ctypes.c_size_t(len(s)), p, ctypes.c_size_t(len(p)))
-        return code, buffer.raw
-
-    def test_same_record_for_short_long_and_unicode_networks(self):
-        template = ts.make_template(default_record())
-        for ssid, password in (("A", ""), ("Home & Garden", "p@ss word"),
-                               ("x" * 32, "y" * 64), ("Café-Wi-Fi", "ünïcode pässword")):
-            code, record = self.c_fill(template, ssid, password)
-            self.assertEqual(code, 0)
-            self.assertEqual(record, ts.fill(template, ssid, password), ssid)
-
-    def test_a_named_template_is_filled_the_same(self):
-        template = ts.named(ts.make_template(default_record()), "autoflash-recovery-CDEF")
-        code, record = self.c_fill(template, "Home & Garden", "p@ss word")
-        self.assertEqual(code, 0)
-        self.assertEqual(record, ts.fill(template, "Home & Garden", "p@ss word"))
-
-    def test_on_its_own_network_the_named_template_is_saved_without_wifi(self):
-        # Joined to no network, the bridge fills in none: the template as sent,
-        # its name kept, its checksum still Tasmota's.
-        template = ts.named(ts.make_template(default_record()), "autoflash-recovery-CDEF")
-        code, record = self.c_fill(template, "", "")
-        self.assertEqual(code, 0)
-        self.assertEqual(record, template)
-        self.assertEqual(ts.text(record, ts.SET_HOSTNAME), "autoflash-recovery-CDEF")
-        self.assertEqual(ts.text(record, ts.SET_STASSID1), "")
-        self.assertEqual(ts.problems(record), [])
-
-    def test_a_damaged_template_is_refused(self):
-        template = bytearray(ts.make_template(default_record()))
-        template[100] ^= 1
-        self.assertEqual(self.c_fill(bytes(template), "Home", "pw")[0], 2)
-
-    def test_no_room_is_refused_and_says_so(self):
-        crowded = ts.make_template(default_record(DEFAULT_TEXTS + [b"x" * 560]))
-        self.assertEqual(self.c_fill(crowded, "A" * 32, "B" * 64)[0], 4)
-
-    def test_the_checksum_agrees(self):
-        data = bytes(range(256)) * 16
-        self.lib.tasmota_crc32.restype = ctypes.c_uint32
-        self.assertEqual(self.lib.tasmota_crc32(data, ctypes.c_size_t(len(data))), ts.crc32(data))
-
-
-if __name__ == "__main__":
-    unittest.main()
+    def test_only_a_whole_record_goes_in(self):
+        with self.assertRaises(ts.SettingsError):
+            ts.nvs(b"short", 0x5000)

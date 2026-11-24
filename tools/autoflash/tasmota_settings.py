@@ -6,8 +6,11 @@ from defaults with no Wi-Fi and raises its setup network.  A record carrying the
 home Wi-Fi therefore lets a freshly installed Tasmota join it straight away.
 
 The record here is a *template*: Tasmota's own defaults with the Wi-Fi fields
-blanked, captured once from a device running the same release.  The bridge fills
-in the Wi-Fi it joined with, so the password never leaves the device.
+blanked, captured once from a device running Tasmota.  On the way from Sonoff's
+firmware this computer fills in the Wi-Fi, the device's name and SetOption127,
+and puts the record in an NVS of its own (`nvs`), which the helper writes where
+Tasmota's layout keeps its settings: official Safeboot joins the Wi-Fi with it
+and takes official Tasmota, which starts on it too.
 
 Layout: tasmota/include/tasmota_types.h and tasmota.h at commit db3ae7e.
 Algorithms: settings.ino (GetCfgCrc32, SettingsUpdateText, SettingsBufferXor).
@@ -18,7 +21,7 @@ from __future__ import annotations
 import struct
 from typing import TYPE_CHECKING
 
-from tools.espressif import chips
+from tools.espressif import chips, nvs_image
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -47,29 +50,17 @@ CRC32 = 0xFFC                    # over everything before it
 SSID_MAX, PASSWORD_MAX = 32, 64
 HOSTNAME_MAX = 32                # TasmotaGlobal.hostname[33]
 
-# A template is only used with the firmware its layout was checked against.
-#
-# It was captured from a converted device running official Tasmota 15.6.0
-# (safeboot_migration.INTERIM_TASMOTA_COMMIT, the release the interim firmware
-# is made from - not the one a converted device ends on, which firmware.json
-# pins), and is installed into the Berry Tasmota D1 uploads (safeboot_migration
-# PINNED_ARTIFACTS["bluetooth"], 15.6.0.1 built from f5b34a2).  At those two
-# commits the record layout, text pool order and size, cfg_holder, CRC and the
-# load path are identical, and no SettingsDelta step lies between 15.6.0 and
-# 15.6.0.1.  Change either pin and these must be checked again: until then D1
-# gives Tasmota its Wi-Fi by hand, and tests/autoflash/test_tasmota_settings.py fails
-# saying so.  See archive/docs/reference/automatic-wifi.md.  The official
-# release needs only CFG_HOLDER (above) to be its own, for it to take the
-# record the recovery Safeboot saves: tools/repo/update_firmware.py checks it.
+# The release the template was captured from: official Tasmota 15.6.0
+# (safeboot_migration.INTERIM_TASMOTA_COMMIT). A later release takes it as long
+# as its cfg_holder is CFG_HOLDER (tools/repo/update_firmware.py checks the
+# pinned release's), and moves the record on to its own layout as it loads it
+# (SettingsDelta). Seen in the emulator, on both chips: official Safeboot
+# 16.0.0 took the Wi-Fi and SetOption127 from a record made from it
+# (docs/espressif-research.md). See archive/docs/reference/automatic-wifi.md.
 TEMPLATE_SOURCE_COMMIT = "db3ae7e0276fdc38b7aeb241a2a8e33d8ffd6892"
 TEMPLATE_VERSION = 0x0F060000
-BERRY_FIRMWARE_SHA256 = "a92cfadaff5a3c824f790471ba31464acd2076a24ff1fcad2de28574c5641708"
-
-
-def layout_query() -> dict[str, str]:
-    """The layout, as the bridge's /tasmota-settings takes it."""
-    return {"pool": str(TEXT_POOL), "pool_size": str(TEXT_POOL_SIZE),
-            "ssid": str(SET_STASSID1), "password": str(SET_STAPWD1), "crc": str(CRC32)}
+# Where Tasmota keeps the record in NVS: SettingsLoad's namespace and key.
+NVS_NAMESPACE, NVS_KEY = "main", "Settings"
 
 
 class SettingsError(ValueError):
@@ -237,11 +228,9 @@ def template_path(root, chip: chips.Chip = chips.ESP32C3) -> "Path":
     return Path(root) / "artifacts" / f"tasmota-settings-template-{family}{version_text(TEMPLATE_VERSION)}.bin"
 
 
-def load_template(root, berry_sha256: str | None, chip: chips.Chip = chips.ESP32C3) -> tuple[bytes | None, str]:
-    """The saved template if it fits the Berry Tasmota D1 installs, else None and why not."""
-    wanted = BERRY_FIRMWARE_SHA256 if chip is chips.ESP32C3 else chip.pin("interim")["sha256"]
-    if berry_sha256 != wanted:
-        return None, "the bundle's Berry Tasmota is not the one the settings template was checked against"
+def load_template(root, chip: chips.Chip = chips.ESP32C3) -> tuple[bytes | None, str]:
+    """The saved template for `chip`, if it is one Tasmota takes, else None and
+    why not."""
     path = template_path(root, chip)
     if not path.exists():
         return None, "no Tasmota settings template has been captured yet"
@@ -254,3 +243,10 @@ def load_template(root, berry_sha256: str | None, chip: chips.Chip = chips.ESP32
     if found:
         return None, "the saved template is not usable: " + "; ".join(found)
     return template, ""
+
+
+def nvs(record: bytes, size: int) -> bytes:
+    """An NVS partition of `size` bytes holding `record` alone, where Tasmota
+    loads its settings from (NVS_NAMESPACE, NVS_KEY)."""
+    _require_size(record)
+    return nvs_image.build([nvs_image.Item(NVS_NAMESPACE, NVS_KEY, "blob", record)], size)

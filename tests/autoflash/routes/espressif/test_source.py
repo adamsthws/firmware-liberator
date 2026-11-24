@@ -163,6 +163,15 @@ class PastTheCommitTests(unittest.TestCase):
         self.assertIsNone(self.state.input("bootloader_kept"))
         self.assertIsNone(self.state.input("startup_unproven"))
 
+    def test_a_converted_tasmota_still_on_the_hubs_startup_firmware_is_past_the_commit(self):
+        # Seen: an earlier release's run stopped in its G1, taken on with
+        # --new, was sent to update its Tasmota, which could not switch to the
+        # startup firmware G1 had begun to write over.
+        self.assertEqual(self.source([(["E3", "F2", "F4", "G1?"], None)], running="tasmota"), "committed")
+        self.assertEqual(self.source([(["E3", "F2", "F4", "G1"], None)], running="tasmota"), "tasmota")
+        # The helper's route puts Tasmota's own safeboot on: nothing to put back.
+        self.assertEqual(self.source([(["S1", "F2", "F4"], None)], running="tasmota"), "tasmota")
+
     def test_otherwise_part_way_as_before(self):
         self.assertEqual(self.source([(["X1", "X2"], None)]), "midway")       # the ESPHome route
         self.assertEqual(self.source([(["E3", "F2", "F4", "G1", "H1"], None)]), "midway")  # finished

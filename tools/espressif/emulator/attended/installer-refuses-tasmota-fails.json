@@ -1,5 +1,5 @@
 {
- "about": "From Sonoff's firmware to Tasmota in a window 80 wide, the installer refusing the Tasmota sent to it (simulated): the run fails, its report then the way to open an issue, the report on the clipboard",
+ "about": "From Sonoff's firmware to Tasmota in a window 80 wide, the installer refusing its own copy of itself sent to it as it moves to where Safeboot does not go (simulated): the run fails, its report then the way to open an issue, the report on the clipboard",
  "covers": [
   "from-sonoff",
   "narrow-window",
@@ -10,7 +10,7 @@
  "minutes": 40,
  "args": [
   "--simulate-bad-image",
-  "D1"
+  "S1"
  ],
  "answers": [
   {

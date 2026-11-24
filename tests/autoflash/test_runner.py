@@ -17,6 +17,13 @@ from tools.autoflash.routes.espressif import bundle, evidence, tasmota
 from tools.autoflash.state import ATTEMPTED, DONE, FAILED, RunState
 
 
+def through_the_hub(test):
+    """The run's route for `test`: Tasmota from ESPHome, through the hub, whose
+    steps (D4, E1 to E3, G1) these tests use; the usual one put back after."""
+    routes.apply_target("tasmota", "esphome")
+    test.addCleanup(routes.apply_target, "tasmota", "sonoff")
+
+
 def s60_run(directory):
     """A run's record in `directory`, its device identified as an S60's, as
     every step past the start needs one identified (runner._execute)."""
@@ -466,25 +473,27 @@ class CutOffHintTests(unittest.TestCase):
             return " ".join(runner.cut_off_hint(ctx))
 
     def test_with_wi_fi_on_the_installer_it_names_the_installers_own_network(self):
-        for step in ("C3", "D1"):
+        for step in ("C3", "S1"):
             said = self.hint(step, True)
             self.assertIn("mesh node, extender or powerline adapter", said)
             self.assertIn("autoflash-recovery-CDEF", said)
             self.assertNotIn("Switch the router off and on", said)
 
-    def test_to_esphome_the_helpers_writes_are_on_the_installer_too(self):
-        # From Sonoff's firmware the helper takes D5 and I1, through the
-        # installer; on the hub's route they run on Tasmota, which raises no
+    def test_the_helpers_writes_are_on_the_installer_too(self):
+        # From Sonoff's firmware the helper takes D5 and I1, or S1, through the
+        # installer; on the hub's route D5 runs on Tasmota, which raises no
         # network of the installer's.
-        for firmware, on_installer in (("esphome", True), ("tasmota", False)):
-            with self.subTest(firmware=firmware):
+        for (firmware, source), steps, on_installer in ((("esphome", "sonoff"), ("D5", "I1"), True),
+                                                        (("tasmota", "sonoff"), ("D5", "S1"), True),
+                                                        (("tasmota", "esphome"), ("D5",), False)):
+            with self.subTest(firmware=firmware, source=source):
                 with mock.patch.object(routes, "STEP_INDEX", {step: (title, handler) for step, title, handler
-                                                              in espressif.steps_for(firmware)}):
-                    for step in ("D5", "I1") if firmware == "esphome" else ("D5",):
+                                                              in espressif.steps_for(firmware, source)}):
+                    for step in steps:
                         self.assertEqual("autoflash-recovery-CDEF" in self.hint(step, True), on_installer, step)
 
     def test_without_wi_fi_or_past_the_installer_it_says_to_restart_the_router(self):
-        for step, wifi in (("D1", False), ("D1", None), ("F2", True)):
+        for step, wifi in (("S1", False), ("S1", None), ("F2", True)):
             said = self.hint(step, wifi)
             self.assertIn("Switch the router off and on", said)
             self.assertIn("main router", said)
@@ -509,6 +518,9 @@ class CutOffHintTests(unittest.TestCase):
 
 class RetryTests(unittest.TestCase):
     """Safe steps that failed for a reason that may pass are run again."""
+
+    def setUp(self):
+        through_the_hub(self)
 
     def run_with(self, step, errors):
         from types import SimpleNamespace
@@ -673,6 +685,9 @@ class RetryTests(unittest.TestCase):
 class StageTimingTests(unittest.TestCase):
     """Every stage's time is kept for the report, however it ends."""
 
+    def setUp(self):
+        through_the_hub(self)
+
     def test_a_stage_keeps_how_long_it_waited_on_the_person_apart_from_its_own_time(self):
         from types import SimpleNamespace
         directory = tempfile.TemporaryDirectory()
@@ -783,6 +798,7 @@ class GoBackTests(unittest.TestCase):
     back to it, unasked, a few times at most."""
 
     def setUp(self):
+        through_the_hub(self)
         from types import SimpleNamespace
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
@@ -849,6 +865,7 @@ class GoBackRestartTests(unittest.TestCase):
     execute, events = GoBackTests.execute, GoBackTests.events
 
     def setUp(self):
+        through_the_hub(self)
         GoBackTests.setUp(self)
         self.state.set_input("device_ip", "192.0.2.77")
         self.state.capture("E1.sent_again", runner.GO_BACK_LIMIT)
@@ -898,6 +915,7 @@ class ScreenTests(unittest.TestCase):
     SIZE = (100, 40)
 
     def setUp(self):
+        through_the_hub(self)
         from types import SimpleNamespace
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
@@ -1108,15 +1126,15 @@ class BringUpToDateTests(unittest.TestCase):
 class DeviceBackTests(unittest.TestCase):
     """Before a step is tried again, a device that is not answering is waited for."""
 
-    def wait(self, answers, d1_done=True, step=None):
+    def wait(self, answers, runs_tasmota=True, step=None):
         from types import SimpleNamespace
         from unittest import mock
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         state = s60_run(Path(directory.name))
         state.set_input("device_ip", "10.0.0.63")
-        if d1_done:
-            state.mark("D1", DONE)
+        if runs_tasmota:
+            state.mark("F2", DONE)   # from Sonoff's, official Tasmota on
         device = mock.Mock(answers=mock.Mock(side_effect=list(answers)))
         clock = iter(range(1000, 100_000, 3))   # not from 0: times are measured from the start
         with mock.patch.object(time, "monotonic", side_effect=lambda: next(clock)), \
@@ -1159,12 +1177,15 @@ class DeviceBackTests(unittest.TestCase):
         self.assertLessEqual(self.looked.call_count, runner.DEVICE_BACK_WAIT / runner.ERASED_LOOK_EVERY)
 
     def test_before_tasmota_nothing_is_waited_for(self):
-        device, _ = self.wait([], d1_done=False)
+        device, _ = self.wait([], runs_tasmota=False)
         device.answers.assert_not_called()
 
 
 class UnexpectedErrorTests(unittest.TestCase):
     """An error nothing anticipated is recorded and explained, not a traceback."""
+
+    def setUp(self):
+        through_the_hub(self)
 
     def run_step(self, step, error):
         from types import SimpleNamespace
@@ -1279,6 +1300,7 @@ class UnexpectedErrorTests(unittest.TestCase):
         # Seen: many runs stopped in A1, and nothing to tell at which question.
         from types import SimpleNamespace
         from tools.autoflash import account
+        routes.apply_target("tasmota", "sonoff")   # a route from Sonoff's firmware, which has A1
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         ctx = SimpleNamespace(state=RunState.open(Path(directory.name)), dry_run=False)

@@ -247,7 +247,7 @@ class PayloadTests(RouteTestCase):
 
     def test_the_signal_is_the_weakest_reading_of_any_step(self):
         ctx = self.ctx(firmware="tasmota", device_kind="sonoff-s60")
-        for key, value in {"D1.signal_dbm": -48, "D4.signal_dbm": -61, "D4.seconds": 30, "E1.signal_dbm": True,
+        for key, value in {"C3.signal_dbm": -48, "S1.signal_dbm": -61, "S1.seconds": 30, "F4.signal_dbm": True,
                            "H1.signal_dbm": "-90"}.items():
             ctx.state.capture(key, value)
         self.assertEqual(self.payload(ctx)["signal"], -61)
@@ -255,22 +255,22 @@ class PayloadTests(RouteTestCase):
     def test_each_stages_time_and_how_long_it_kept_the_device_busy_are_sent(self):
         # The screen's report leaves them out (report.report_fields): only this has them.
         ctx = self.ctx(firmware="tasmota", device_kind="sonoff-s60")
-        for key, value in {"E2.seconds": 36, "E2.device_busy_seconds": 34.2, "E2.attempts": 2,
-                           "G1.seconds": 43}.items():
+        for key, value in {"S1.seconds": 36, "S1.device_busy_seconds": 34.2, "S1.attempts": 2,
+                           "F2.seconds": 43}.items():
             ctx.state.capture(key, value)
         self.assertEqual(self.payload(ctx)["stages"], {
-            "E2": {"seconds": 36, "busy": 34, "tries": 2, "wait": 0, "setup_network": None, "power_cycles": 0},
-            "G1": {"seconds": 43, "busy": 0, "tries": 1, "wait": 0, "setup_network": None, "power_cycles": 0}})
+            "S1": {"seconds": 36, "busy": 34, "tries": 2, "wait": 0, "setup_network": None, "power_cycles": 0},
+            "F2": {"seconds": 43, "busy": 0, "tries": 1, "wait": 0, "setup_network": None, "power_cycles": 0}})
 
     def test_each_stage_says_why_it_needed_the_setup_network_and_how_many_power_cycles(self):
         ctx = self.ctx(firmware="tasmota", device_kind="sonoff-s60")
-        for key, value in {"C3.seconds": 90, f"C3.{join.OWN_NETWORK}": join.NOT_JOINED, "E3.seconds": 50,
-                           "E3.power_cycles": 2, "F4.seconds": 70, f"F4.{join.OWN_NETWORK}": join.SETTINGS_LOST,
-                           "G1.seconds": 43, f"G1.{join.OWN_NETWORK}": "a word it never sends"}.items():
+        for key, value in {"C3.seconds": 90, f"C3.{join.OWN_NETWORK}": join.NOT_JOINED, "S1.seconds": 50,
+                           "S1.power_cycles": 2, "F4.seconds": 70, f"F4.{join.OWN_NETWORK}": join.SETTINGS_LOST,
+                           "H1.seconds": 43, f"H1.{join.OWN_NETWORK}": "a word it never sends"}.items():
             ctx.state.capture(key, value)
         stages = self.payload(ctx)["stages"]
         self.assertEqual({step: (stage["setup_network"], stage["power_cycles"]) for step, stage in stages.items()},
-                         {"C3": ("not joined", 0), "E3": (None, 2), "F4": ("settings lost", 0), "G1": (None, 0)})
+                         {"C3": ("not joined", 0), "S1": (None, 2), "F4": ("settings lost", 0), "H1": (None, 0)})
 
     def test_a_beken_device_set_up_through_its_own_network_says_so(self):
         ctx = self.ctx(run="beken-own", firmware="esphome", device_kind="sonoff-s61")

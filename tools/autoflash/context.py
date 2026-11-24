@@ -200,9 +200,9 @@ class Context:
     def wifi(self, why: list[str] | None = None) -> tuple[str, str]:
         """The Wi-Fi name and password: read from the device where it can be.
 
-        From D1 the device runs Tasmota connected to the home network, so the
-        details are read from there rather than typed - and they are known to
-        work, which typed ones are not until F2 tries them.  On the way from
+        Where the device runs Tasmota (runs.device_runs_tasmota), connected to
+        the home network, the details are read from there rather than typed -
+        and they are known to work, which typed ones are not until tried.  On the way from
         Sonoff's firmware to ESPHome no Tasmota runs: they are the backup's,
         which the installer joined with.  ESPHome gives
         them too (its Wi-Fi action); from an ESPHome or mover
@@ -281,11 +281,26 @@ class Context:
         return self._wifi
 
     def adopt_wifi(self, ssid: str, password: str) -> None:
-        """Use these details, setting the bundle up for them if it is not
-        already: an Espressif device's, as a Beken device's route has none."""
-        if kinds.of_run(self.state).family != "espressif":
+        """Use these details, setting the bundle's startup firmware up for them
+        if it is not already: on an Espressif device's route that runs it (a
+        move through the hub, STARTUP_FIRMWARE_STEPS). Elsewhere - a Beken
+        device's route, or the helper's from Sonoff's firmware - they are only
+        held, and the startup firmware made only if a step asks for it
+        (recovery_bytes)."""
+        if kinds.of_run(self.state).family != "espressif" or not self.runs_startup_firmware():
             self.remember_wifi(ssid, password, None)
             return
+        self.remember_wifi(ssid, password, self.startup_image(ssid, password))
+
+    def runs_startup_firmware(self) -> bool:
+        """Whether this run's route has a step that writes or runs the startup
+        firmware with the Wi-Fi written in."""
+        from tools.autoflash.routes import espressif
+        return bool(espressif.STARTUP_FIRMWARE_STEPS & set(routes.STEP_INDEX))
+
+    def startup_image(self, ssid: str, password: str) -> bytes:
+        """The startup firmware with these details written in, the bundle set
+        up for them first where it is not."""
         try:
             image = recovery_image(self.manifest_path, ssid, password)
         except BundleError:
@@ -300,11 +315,12 @@ class Context:
                                             release=bundle.release_on_the_device(self))
                 except BundleError as exc:
                     raise Abort(f"the startup firmware could not be prepared: {exc}") from exc
-        self.remember_wifi(ssid, password, image)
+        return image
 
     def recovery_bytes(self) -> bytes:
-        self.wifi()
-        assert self._recovery is not None
+        ssid, password = self.wifi()
+        if self._recovery is None:
+            self._recovery = self.startup_image(ssid, password)
         return self._recovery
 
     def ewelink_env(self) -> dict[str, str]:

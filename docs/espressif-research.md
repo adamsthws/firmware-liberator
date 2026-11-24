@@ -245,6 +245,26 @@ back to the helper, even if it fails within that minute. Written as new
 (`ESP_OTA_IMG_NEW`), a first start that failed would fall back to the
 helper.
 
+The tool keeps it without a state, for these reasons, worked out from the
+source above rather than tried:
+
+- Any restart within ESPHome's first minute rolls back, not only a failed
+  start: the bootloader marks a selection that is still pending as aborted
+  at the next start, whatever ended the last. A power cut then, or the
+  person switching the device off and on as a run sometimes asks, would put
+  the helper back, and I2 would have to tell that from a failure and write
+  the selection again.
+- It would protect one start only. The helper, started again, makes ESPHome
+  its fallback as it starts (as it does Sonoff's firmware), and ESP-IDF writes
+  that selection with no state, as the helper is built without rollback; the
+  next start after that is ESPHome's, unprotected.
+- ESPHome already has a way back of its own: after ten starts in a row each
+  ended within a minute, it starts in safe mode, with its update service, so
+  a device whose ESPHome will not stay up can still be sent another.
+- The Tasmota route has no selection to mark: Tasmota's table, written last,
+  starts official Safeboot from its factory slot, and Safeboot selects
+  Tasmota itself once it has taken it.
+
 ### Official Safeboot keeps the radio awake by SetOption127
 
 Read in Tasmota 16.0.0's source (commit `1c2173927cdf`), and its flag seen
@@ -266,6 +286,41 @@ computer with and without the flag made Safeboot answer `WifiNoSleep` ON and
 OFF; that the radio then stays out of modem sleep rests on the source, as the
 emulator does not model power saving.
 
+### Tasmota's layout written by the helper
+
+From release 4.0.0, from Sonoff's firmware to Tasmota, the helper writes
+Tasmota's layout at S1 (`plans.tasmota_beside_helper`), running from `ota_1`;
+where Sonoff's firmware ran from `ota_1` it lands in `ota_0` and moves itself
+first, with `POST /update` of its own app. Its writes, in order:
+
+1. the Sonoff identity, at `0x3FF000`;
+2. one sector of Safeboot, over `ota_0`'s start, so no app is left there;
+3. the rest of Safeboot, from 0x10000, over Sonoff's settings, its boot
+   selection and PHY data, and the rest of `ota_0`;
+4. Tasmota's settings, an NVS built on the computer, at 0x9000;
+5. Tasmota's boot selection, at 0xE000, cleared;
+6. every step hashed again, then Tasmota's table, whole, its first entry last.
+
+Until the table, Sonoff's table stands: with the boot selection spoilt and no
+app in `ota_0`, Sonoff's bootloader and ESPHome's start the helper in
+`ota_1` (seen in the study's images, at 10, 50 and 100% of the write over
+0x10000), and every write is done again as it was. Writing the other slot's
+first sector before the selection is what makes that so: written the other
+way round, a cut between the two leaves the selection spoilt and Sonoff's
+firmware whole in `ota_0`, which the bootloader then starts on settings half
+written over (`tests/autoflash/test_plans.py` models each cut). The table's
+own sector is the moment that cannot be made safe, as on every route that
+writes one.
+
+Seen in the emulator on an S60 copy, the helper moved itself first: a boot
+selection the helper wrote again before a later block (its earlier rule, to
+make itself the next start before every write) landed in Safeboot's bytes at
+0x1D000, already checked, and the device then started nothing. ESP-IDF's
+`esp_ota_get_boot_partition` takes a spoilt selection for the first app slot,
+not for none, so the helper now writes a selection only where the slot it
+names, or that first one, holds an app that verifies (`pin_self`), and the
+computer hashes every step again before the table.
+
 ### Converting a table at 0xC000
 
 The BASICR4's bootloader and app read its partition table at 0xC000
@@ -278,11 +333,10 @@ Custom builds for 0xC000 would work too, but not as the official images, and
 Tasmota's Partition Wizard would write a table nothing reads.
 
 So the table is copied: the whole sector at 0xC000 written to 0x8000, which
-Sonoff's bootloader and app never read, and read back. On the way to Tasmota
-the installer (bridge 4.4.7 and later) does it before it erases Sonoff's slot
-for the interim Tasmota; on the way to ESPHome, where no Tasmota is uploaded,
-it is the first write of D5's plan, before ESPHome's bootloader, which reads
-0x8000 (`plans.bootloader`'s `table_copy`). Either way the helper writes the
+Sonoff's bootloader and app never read, and read back. On either route it is
+the first write of D5's plan, before ESPHome's bootloader, which reads 0x8000
+(`plans.bootloader`'s `table_copy`); bridge 4.4.7 made the copy before it
+erased Sonoff's slot for the interim Tasmota, and `/update` still does. Either way the helper writes the
 table's first entry last ([the bridge](../archive/bridge/README.md)), and a
 write names the table at 0xC000 until one is at 0x8000 too, the same bytes.
 From then on the device has the
@@ -294,15 +348,13 @@ holds at each step, and what a power cut there leaves:
 | Step | 0x8000 | 0xC000 | Starts after a power cut |
 |---|---|---|---|
 | Stock, installer, backup (C2, C3) | blank | the table | Sonoff's firmware: the bridge chooses it as it starts |
-| The copy (to Tasmota: D1, before the upload; to ESPHome: D5, before the bootloader) | blank, then the table; its first entry is written last | the table | the installer or Sonoff's firmware; an installer started again takes 0xC000's, finding no table at 0x8000 until the copy is whole |
-| The interim Tasmota (D1, D4, to Tasmota) | the table | the table | the bridge, or the interim Tasmota, as on any device: Sonoff's bootloader reads 0xC000, Tasmota 0x8000 |
+| The copy (D5, before the bootloader) | blank, then the table; its first entry is written last | the table | the installer or Sonoff's firmware; an installer started again takes 0xC000's, finding no table at 0x8000 until the copy is whole |
 | ESPHome's bootloader (D5) and on | the table | the table, read by nothing | as on any device |
-| Tasmota's layout (E3) | Tasmota's table | Tasmota's settings: the recovery safeboot wipes them first | as on any device |
+| Tasmota's layout (S1) | Tasmota's table, written last | Tasmota's settings, written by S1 | as on any device |
 
-On the way to ESPHome, 0xC000 stays as it was. On the way to Tasmota the
-commit moves everything in front of `ota_0` aside first, the Matter partitions
-too (`Layout.low`), and Tasmota's settings take the range the stale copy was
-in. Going back to Sonoff's firmware writes the table back at 0xC000 from the
+On the way to ESPHome, 0xC000 stays as it was. On the way to Tasmota, S1
+writes Tasmota's settings over the range the stale copy was in, and
+Safeboot over the Matter partitions and Sonoff's settings behind it. Going back to Sonoff's firmware writes the table back at 0xC000 from the
 device's backup, with everything in front of its boot selection
 (`plans.back_to_sonoff`); the copy at 0x8000 stays, read by ESPHome's
 bootloader, which starts Sonoff's firmware as it does on any device. The

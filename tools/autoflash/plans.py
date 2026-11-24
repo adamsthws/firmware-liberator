@@ -2,9 +2,10 @@
 carry out.
 
 The helper (tools/espressif/helper_protocol.py) carries out a plan step by
-step over HTTP, on the ESPHome route from Sonoff's firmware. On the routes
-through the interim Tasmota, the Tasmota route has a hand-written Berry
-program per phase, and every other change of firmware is a few of the same moves - check the device is laid out as
+step over HTTP, on the routes from Sonoff's firmware to ESPHome and to
+Tasmota. On the routes through the interim Tasmota (the moves from a converted
+device), a few phases have a hand-written Berry program each, and every other
+change of firmware is a few of the same moves - check the device is laid out as
 expected, write some bytes and read them back, clear a region, restart - so
 each is a plan, run by one Berry program (tools/espressif/safeboot/repartition/berry/plan.be.tmpl):
 
@@ -38,7 +39,9 @@ select only an app that verifies: the helper takes any that does for the
 power cut's fallback as it starts (archive/bridge/main/main.c's app_main), and
 whatever it is - Sonoff's firmware, ESPHome, or on the moves from a converted
 device the firmware it ran - it is then whole, never one missing its
-settings. So the helper needs no list of the apps it may fall back to.
+settings. So the helper needs no list of the apps it may fall back to; what
+the computer restarts it into is the computer's to check
+(helper.fallback_is_sonoff).
 """
 
 from __future__ import annotations
@@ -75,11 +78,15 @@ BUSY_LIMIT = 55.0
 
 try:
     from tools.espressif.safeboot.safeboot_migration import TARGET_TABLE_SHA256 as TASMOTA_TABLE_SHA256
-    from tools.espressif.safeboot.safeboot_migration import TASMOTA_TABLES
+    from tools.espressif.safeboot.safeboot_migration import (
+        CANONICAL_NVS_OFFSET as TASMOTA_NVS, CANONICAL_NVS_SIZE as TASMOTA_NVS_SIZE,
+        NEW_OTADATA_OFFSET as TASMOTA_OTADATA, SAFEBOOT_OFFSET as TASMOTA_SAFEBOOT, TASMOTA_TABLES)
     from tools.espressif.sonoff_identity import SECTOR_AT as IDENTITY_AT
 except ModuleNotFoundError:  # run as a script from tools/
     from safeboot_migration import TARGET_TABLE_SHA256 as TASMOTA_TABLE_SHA256
-    from safeboot_migration import TASMOTA_TABLES
+    from safeboot_migration import (  # type: ignore[no-redef]
+        CANONICAL_NVS_OFFSET as TASMOTA_NVS, CANONICAL_NVS_SIZE as TASMOTA_NVS_SIZE,
+        NEW_OTADATA_OFFSET as TASMOTA_OTADATA, SAFEBOOT_OFFSET as TASMOTA_SAFEBOOT, TASMOTA_TABLES)
     from sonoff_identity import SECTOR_AT as IDENTITY_AT  # type: ignore[no-redef]
 
 
@@ -380,6 +387,58 @@ def esphome_beside_helper(image: bytes, layout: Layout, running: int, identity: 
                 steps=steps, blobs=blobs, restart=False).check()
 
 
+def tasmota_beside_helper(safeboot: bytes, settings: bytes, table: bytes, layout: Layout,
+                          identity: bytes | None = None) -> Plan:
+    """Tasmota's layout, written over Sonoff's by the helper running from
+    ota_1 (it copies itself there first where it ran from ota_0): the Sonoff
+    identity, where there is one to keep (keep_identity's sector); official
+    Safeboot at TASMOTA_SAFEBOOT, over Sonoff's settings, boot selection and
+    ota_0; Tasmota's settings (an NVS built on this computer, with the Wi-Fi);
+    Tasmota's boot selection cleared, so the device starts Safeboot; and the
+    table, whole and last. The restart is the caller's (POST /restart).
+
+    Sonoff's table stays in place until that last write, and with it the
+    bootloader's view of the device: a power cut anywhere before it finds no
+    app in ota_0 and no boot selection, and starts the helper in ota_1 again
+    (Sonoff's bootloaders and ESPHome's alike, seen in the emulator). For
+    that, Safeboot's sector over ota_0's start goes first, before the write that
+    takes the boot selection: until then the selection starts the helper, and
+    from then on ota_0 holds no app. Every write before the table is done again
+    as it was, sending only what is not right yet. The table is one sector,
+    erased then written with its first entry last (the helper's put_sector):
+    a cut inside those few milliseconds leaves no table the bootloader takes,
+    and nothing starts. That is the one moment of this plan no order of writes
+    makes safe, as the table's write is on every route that changes it."""
+    if sha256(table) != TASMOTA_TABLE_SHA256:
+        raise PlanError("that is not the Tasmota layout this tool converts to")
+    if len(settings) != TASMOTA_NVS_SIZE:
+        raise PlanError("Tasmota's settings are not the size of its NVS")
+    if TASMOTA_SAFEBOOT + len(padded(safeboot)) > TASMOTA_APP0:
+        raise PlanError("Safeboot does not fit in front of Tasmota's app")
+    other = layout.ota[0]
+    start = other - TASMOTA_SAFEBOOT
+    if not 0 < start < len(safeboot) - SECTOR:
+        raise PlanError("Safeboot does not reach past the start of Sonoff's other slot")
+    steps: list = []
+    blobs = {"safeboot": safeboot, "settings": settings, "table": table}
+    if identity is not None:
+        if len(identity) != SECTOR:
+            raise PlanError("the identity is not one sector")
+        steps.append(Write("identity", IDENTITY_AT, whole=True))
+        blobs["identity"] = identity
+    steps += [
+        # No app left in ota_0: the bootloader then starts the helper.
+        Write("safeboot", other, start, SECTOR),
+        Write("safeboot", TASMOTA_SAFEBOOT, 0, start),
+        Write("safeboot", other + SECTOR, start + SECTOR),
+        Write("settings", TASMOTA_NVS),
+        Erase(TASMOTA_OTADATA, OTADATA_SIZE),
+        Write("table", TABLE_ADDRESS, whole=True),
+    ]
+    return Plan(name="tasmota", title="Tasmota's safeboot and layout", table_sha256=layout.table_sha256,
+                running=None, steps=steps, blobs=blobs, restart=False).check()
+
+
 def keep_identity(sector: bytes, layout: Layout = SONOFF_DUAL_OTA) -> Plan:
     """The sector that keeps the device's Sonoff identity, at the top of the flash
     (tools/espressif/sonoff_identity.py), written from the hub before the commit
@@ -511,6 +570,17 @@ def otadata_selecting(slot: int) -> bytes:
     return padded(entry) + b"\xff" * SECTOR
 
 
+# An app's project name, in its description, 80 bytes into the image: Sonoff's
+# firmware's is SONOFF_PROJECT.
+APP_PROJECT_AT, APP_PROJECT_END = 80, 112
+SONOFF_PROJECT = b"esp32_fw"
+
+
+def app_project(image: bytes) -> bytes:
+    """The project name of the app `image` begins with."""
+    return image[APP_PROJECT_AT:APP_PROJECT_END].split(b"\0")[0]
+
+
 def stock_slot(backup: bytes, layout: Layout = SONOFF_DUAL_OTA) -> int:
     """Which of the backup's app slots holds Sonoff's own firmware: the one
     holding it, or, where both do - a device Sonoff's own update has updated
@@ -518,9 +588,8 @@ def stock_slot(backup: bytes, layout: Layout = SONOFF_DUAL_OTA) -> int:
     does - the one its boot selection starts, or with none, the first, as
     the bootloader takes it."""
     from tools.espressif.dump_stock_flash import selected_ota_slot   # it builds on this module
-    # The project name in the app's description, 80 bytes into the image.
     found = [index for index, address in enumerate(layout.ota)
-             if backup[address + 80:address + 112].split(b"\0")[0] == b"esp32_fw"]
+             if app_project(backup[address:address + APP_PROJECT_END]) == SONOFF_PROJECT]
     if len(found) > 1:
         selected = selected_ota_slot(backup[layout.otadata:layout.otadata + OTADATA_SIZE], len(layout.ota))
         found = [0 if selected is None else selected]
@@ -536,20 +605,24 @@ def app_length(image: bytes) -> int:
 
 
 def back_to_sonoff(backup: bytes, running: int, layout: Layout = SONOFF_DUAL_OTA) -> list[Plan]:
-    """The device's own Sonoff firmware and settings, from its backup, beside the
-    Berry Tasmota it runs; then the boot selection set to it, and a restart.
+    """The device's own Sonoff firmware and settings, from its backup, beside
+    the firmware the device runs (the Berry Tasmota, or the helper); then the
+    boot selection set to it, and a restart.
 
-    Sonoff's app is more than one phase may write, so it is split across two;
-    nothing the first writes is used until the second sets the boot selection.
-    The bootloader stays ESPHome's: Sonoff's firmware starts under it, and its
-    table stays at TABLE_ADDRESS. All that sits before its boot selection goes
-    back as the backup has it: its settings, and any partitions in front of
-    them (the BASICR4's); so do its own partitions behind the app slots
-    (Layout.after_slots, the BASICR4's fctry), where Tasmota's filesystem
-    went. Sonoff's firmware built to read its table elsewhere (the BASICR4's,
-    at 0xC000) has it written back there too: Tasmota's settings may have
-    taken that place. A power cut before the boot selection leaves the device
-    starting the Tasmota it ran, on the same table, and this written again.
+    Complete last (the module's rule): the first plan clears the app's first
+    sector, so the slot holds no app that verifies from there on, and writes
+    the first half of the rest; the second writes the rest of it, then all
+    Sonoff's firmware needs beside it as the backup has it - its settings and
+    any partitions in front of them (the BASICR4's), its PHY data, its own
+    partitions behind the app slots (Layout.after_slots, the BASICR4's fctry,
+    where Tasmota's filesystem went) and, where its firmware reads its table
+    elsewhere (the BASICR4's, at 0xC000, which Tasmota's settings may have
+    taken), its table there - and only then the app's first sector, and the
+    boot selection. The app is split across two plans as more than one phase
+    may write. The bootloader stays as it is: Sonoff's firmware starts under
+    Sonoff's or ESPHome's, and a table at TABLE_ADDRESS stays. A power cut anywhere leaves the
+    device starting the firmware it ran, on the same table, or Sonoff's
+    firmware whole, and this written again sending only what is not right yet.
     """
     table = backup[layout.sonoff_table_at:layout.sonoff_table_at + SECTOR]
     if len(backup) != 0x400000 or sha256(table) != layout.table_sha256:
@@ -559,10 +632,9 @@ def back_to_sonoff(backup: bytes, running: int, layout: Layout = SONOFF_DUAL_OTA
         raise PlanError("Sonoff's firmware belongs in the slot the device is running from")
     address = layout.ota[slot]
     app = backup[address:address + app_length(backup[address:address + layout.slot_size])]
+    (clear, body), last, blobs = app_steps("sonoff", app, address)
     half = len(padded(app[:len(app) // 2]))
-    settings = backup[layout.low:layout.otadata]
-    phy = backup[layout.phy:layout.phy + SECTOR]
-    blobs = {"sonoff": app, "settings": settings, "phy": phy}
+    blobs |= {"settings": backup[layout.low:layout.otadata], "phy": backup[layout.phy:layout.phy + SECTOR]}
     elsewhere = []
     if layout.sonoff_table_at != TABLE_ADDRESS:
         blobs["table"] = table
@@ -578,14 +650,15 @@ def back_to_sonoff(backup: bytes, running: int, layout: Layout = SONOFF_DUAL_OTA
         select = Write("otadata", layout.otadata, whole=True)
     first = Plan(
         name="sonoff_app", title="Sonoff's firmware", table_sha256=layout.table_sha256,
-        running=running, steps=[Write("sonoff", address, 0, half)], blobs={"sonoff": app},
-        restart=False,
+        running=running, steps=[clear, Write(body.blob, body.address, body.start, half - body.start)],
+        blobs={"sonoff": app}, restart=False,
     ).check()
     second = Plan(
         name="sonoff_rest", title="Sonoff's firmware and settings", table_sha256=layout.table_sha256,
         running=running,
         steps=[Write("sonoff", address + half, half, len(app) - half),
-               *elsewhere, Write("settings", layout.low), Write("phy", layout.phy, whole=True), *behind, select],
+               Write("settings", layout.low), Write("phy", layout.phy, whole=True), *behind, *elsewhere,
+               *last, select],
         blobs=blobs,
     ).check()
     return [first, second]

@@ -1,5 +1,5 @@
 {
- "about": "From Sonoff's firmware to Tasmota, the installer refusing the Tasmota sent to it once (simulated): the run fails, then What next tries the device again, which carries on from where it stopped and converts it",
+ "about": "From Sonoff's firmware to Tasmota, the installer refusing its own copy of itself sent to it once (simulated): the run fails, then What next tries the device again, which carries on from where it stopped and converts it",
  "covers": [
   "from-sonoff",
   "image-refused",
@@ -9,7 +9,7 @@
  "minutes": 40,
  "args": [
   "--simulate-bad-image",
-  "D1"
+  "S1"
  ],
  "answers": [
   {

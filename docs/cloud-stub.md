@@ -57,11 +57,11 @@ as the app does and sends an `upgrade` command naming a download address on
 your computer. The cloud passes that small message to the device, which
 fetches the file over plain HTTP on the local network.
 
-A conversion from Sonoff's firmware needs eWeLink up to C2, and again at C3 or
-D1 only to send the installer again, when the device has gone back to Sonoff's
-firmware (switched off and on before the installer had done its work). Once D1
-is done and the device runs the interim Tasmota, the rest uses the local
-network alone, the same with `--stub-cloud` as with `--cloud`. A run back to
+A conversion from Sonoff's firmware needs eWeLink up to C2, and again at C3
+only to send the installer again, when the device has gone back to Sonoff's
+firmware (switched off and on before the installer had done its work). Once
+D5 has written to the device, the installer is the next start, and the rest
+uses the local network alone, the same with `--stub-cloud` as with `--cloud`. A run back to
 Sonoff's firmware uses eWeLink again, for the device's firmware where there is
 no backup and to check the relay; so does a readout.
 

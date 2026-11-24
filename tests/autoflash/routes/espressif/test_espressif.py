@@ -12,7 +12,7 @@ from unittest import mock
 from tools.autoflash import cli, errors, esphome, esphome_ota, join, prompts, routes, runner
 from tools.autoflash.state import DONE, RunState
 from tools.autoflash.routes import espressif, update
-from tools.autoflash.routes.espressif import evidence, identity, tasmota
+from tools.autoflash.routes.espressif import evidence, helper, identity, tasmota
 
 
 class RouteTestCase(unittest.TestCase):
@@ -68,7 +68,7 @@ class RouteTests(RouteTestCase):
         self.addCleanup(routes.apply_target, "tasmota")
         routes.apply_target("esphome", "midway")
         self.assertEqual(routes.stage_name("D4"), "Making room for ESPHome")
-        routes.apply_target("tasmota")
+        routes.apply_target("tasmota", "esphome")
         self.assertEqual(routes.stage_name("D4"), "Preparing memory layout")
 
     def test_the_steps_that_only_wait_or_repeat_what_they_did_are_tried_again(self):
@@ -196,8 +196,10 @@ class FromAConvertedDeviceTests(RouteTestCase):
                 self.assertEqual(steps[-1], last[firmware], (running, firmware))
                 self.assertEqual(len(steps), len(set(steps)), (running, firmware))
                 # The bootloader is written on every route, before any firmware goes
-                # in - past the commit, by the run that got there (D5 comes before E3).
-                self.assertTrue("D5" in steps or "L1" in steps or running == "committed",
+                # in - past the commit, by the run that got there (D5 comes before E3);
+                # but back to Sonoff's from the installer, which starts under either.
+                self.assertTrue("D5" in steps or "L1" in steps or running == "committed"
+                                or (running, firmware) == ("installer", "sonoff"),
                                 (running, firmware))
 
     def test_past_the_commit_official_tasmota_goes_on_first(self):
@@ -216,15 +218,27 @@ class FromTheInstallerTests(RouteTestCase):
     def test_on_from_the_installer_it_needs_no_ewelink(self):
         # Left part way from Sonoff's firmware: the backup and what follows need
         # only the installer; the eWeLink steps, which a device on it cannot
-        # answer, are not run. To ESPHome the helper writes the rest.
-        for firmware, then in (("tasmota", "D1"), ("esphome", "D5"), ("sonoff", "D1")):
+        # answer, are not run. The helper writes the rest, the bootloader first.
+        for firmware, then in (("tasmota", ["D5", "S1"]), ("esphome", ["D5", "I1"]), ("sonoff", ["R1"])):
             steps = [step for step, _, _ in espressif.steps_for(firmware, "installer")]
-            self.assertEqual(steps[:3], ["A5", "C3", then], firmware)
+            self.assertEqual(steps[:2 + len(then)], ["A5", "C3", *then], firmware)
             self.assertFalse({"A1", "A2", "C2"} & set(steps), firmware)
 
-    def test_an_upload_to_the_installer_is_tried_again(self):
-        # The installer selects itself before an upload writes its peer slot.
-        self.assertIn("D1", espressif.RETRY_STEPS)
+    def test_back_to_sonoff_from_it_the_helper_does_it(self):
+        _, _, handler = next(entry for entry in espressif.steps_for("sonoff", "installer") if entry[0] == "R1")
+        self.assertIs(handler, helper.step_sonoff_back)
+        self.assertIn(handler, espressif.OWN_NETWORK_STEPS)
+
+    def test_the_helpers_writes_are_tried_again(self):
+        # Each writes only what is not right yet: a write done again is safe.
+        self.assertLessEqual({"D5", "I1", "S1", "R1"}, espressif.RETRY_STEPS)
+
+    def test_from_sonoffs_firmware_to_tasmota_the_helper_writes_its_layout(self):
+        steps = [step for step, _, _ in espressif.steps_for("tasmota", "sonoff")]
+        self.assertEqual(steps, ["A5", "A2", "C2", "C3", "D5", "S1", "F2", "F4", "H1"])
+        self.assertIn(helper.step_tasmota_layout, espressif.OWN_NETWORK_STEPS)
+        self.assertIn("S1", espressif.STAGE_NAMES)
+        self.assertIn("S1", espressif.PLAIN_DESCRIPTION)
 
 
 if __name__ == "__main__":

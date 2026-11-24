@@ -831,9 +831,30 @@ class BegunByAnEarlierVersionTests(unittest.TestCase):
         given = []
         ctx.phase_runner = lambda with_recovery=True: given.append(with_recovery) or runner
         with mock.patch.object(tasmota, "conversion_wifi", return_value=current) as wifi, \
+                mock.patch.object(tasmota, "already_official_safeboot", return_value=False), \
                 mock.patch.object(output, "say"):
             self.assertEqual(tasmota.step_restore(ctx), {"restore": 0})
         return wifi.called, given[0], runner.run.call_args.kwargs["extra_flags"]
+
+    def test_g1_over_official_safeboot_already_does_nothing(self):
+        # Carried on from a run past S1 ("committed"): the helper wrote the
+        # official Safeboot, and no startup firmware was ever on the device.
+        from unittest import mock
+        ctx = self.ctx()
+        ctx.phase_runner = mock.Mock()
+        with mock.patch.object(tasmota, "verify_safeboot", return_value=(True, "")), \
+                mock.patch.object(tasmota, "conversion_wifi") as wifi, mock.patch.object(output, "say"):
+            self.assertEqual(tasmota.step_restore(ctx), {"restore": "already official"})
+        ctx.phase_runner.assert_not_called()
+        wifi.assert_not_called()
+
+    def test_whether_it_is_official_already_is_no_if_the_device_cannot_say(self):
+        from unittest import mock
+        for answer in ((False, "differs"), device.DeviceError("no Berry console"), OSError("timed out")):
+            with self.subTest(answer=answer), mock.patch.object(
+                    tasmota, "verify_safeboot", **({"side_effect": answer} if isinstance(answer, Exception)
+                                                   else {"return_value": answer})):
+                self.assertFalse(tasmota.already_official_safeboot(self.ctx()))
 
     def test_g1_proves_the_startup_firmware_it_writes_over(self):
         self.assertEqual(self.restored(unproven=False), (True, True, ["--i-confirm-normal-app-is-stable"]))
@@ -857,7 +878,8 @@ class BegunByAnEarlierVersionTests(unittest.TestCase):
         ctx.device = mock.Mock()
         runner = mock.Mock(run=mock.Mock(return_value=(0, "")))
         ctx.phase_runner = lambda with_recovery=True: runner
-        with mock.patch.object(tasmota, "conversion_wifi"), mock.patch.object(output, "say"):
+        with mock.patch.object(tasmota, "conversion_wifi"), mock.patch.object(output, "say"), \
+                mock.patch.object(tasmota, "already_official_safeboot", return_value=False):
             tasmota.step_restore(ctx)
         gate = runner.run.call_args.kwargs["confirm"]
         with mock.patch.object(tasmota, "verify_app", side_effect=checks) as asked, \
@@ -1185,7 +1207,7 @@ class OfficialTasmotaSeenTests(unittest.TestCase):
              mock.patch.object(output, "tell") as told:
             how, outcome = tasmota.install_official(object(), Path("tasmota32c3.bin"))
         self.assertEqual((up.call_count, outcome), (2, "rejoined the network"))
-        self.assertIn("Still on the startup firmware", " ".join(str(c.args[0]) for c in told.call_args_list))
+        self.assertIn("Still on the safeboot", " ".join(str(c.args[0]) for c in told.call_args_list))
 
     def test_three_that_do_not_take_stop_with_the_reason(self):
         from unittest import mock
@@ -1405,10 +1427,12 @@ class StepCanonicalWaitTests(unittest.TestCase):
     """F2 asks what now once it has waited five minutes: ten with nothing to
     see would be too long."""
 
-    def wait(self, seen):
+    def wait(self, seen, through=False):
         ctx = types.SimpleNamespace(state=types.SimpleNamespace(data={}, input={"device_kind": "sonoff-s60"}.get),
                                     device=types.SimpleNamespace())
         with mock.patch.object(tasmota, "recovery_firmware_up", side_effect=seen), \
+                mock.patch.object(tasmota.names, "our_setup_network", return_value="autoflash-recovery-CDEF"), \
+                mock.patch.object(tasmota, "safeboot_through_own_network", return_value=through) as self.own, \
                 mock.patch.object(tasmota.runs, "run_source", return_value="sonoff"), \
                 mock.patch.object(tasmota, "startup_settings_report", return_value=None), \
                 mock.patch.object(tasmota, "install_official", return_value=("uploaded", "rejoined")), \
@@ -1422,6 +1446,28 @@ class StepCanonicalWaitTests(unittest.TestCase):
     def test_the_person_is_asked_after_the_first_wait(self):
         self.assertEqual(self.wait([True]), 0)
         self.assertEqual(self.wait([False, True]), 1)
+
+    def test_a_safeboot_on_its_own_network_is_given_the_wifi_there_not_waited_for(self):
+        # Seen by review: S1 took Tasmota's safeboot on its own network for
+        # done, and F2 then waited only on the home Wi-Fi.
+        self.assertEqual(self.wait([False, True], through=True), 0)
+        self.own.assert_called_once()
+
+    def test_the_safeboots_own_network_up_ends_the_wait_at_once(self):
+        ctx = types.SimpleNamespace(finder=types.SimpleNamespace(poll=lambda: None))
+        watch = mock.Mock(up=mock.Mock(return_value="autoflash-recovery-CDEF"))
+        clock = iter(range(0, 1000, 10))
+        with mock.patch.object(time, "sleep"), mock.patch.object(time, "monotonic", lambda: next(clock)), \
+                mock.patch.object(tasmota.join, "on_a_device_network", return_value=False):
+            self.assertFalse(tasmota.recovery_firmware_up(ctx, 0.0, within=300, own_network=watch))
+        watch.up.assert_called_once()
+
+    def test_through_its_own_network_it_is_given_the_wifi_as_tasmotas_page_takes_it(self):
+        with mock.patch.object(tasmota.join, "set_up_through_own_network", return_value=("Home", "pw")) as set_up, \
+                mock.patch.object(tasmota.names, "our_setup_network", return_value="autoflash-recovery-CDEF"):
+            self.assertTrue(tasmota.safeboot_through_own_network(object()))
+        self.assertEqual(set_up.call_args.args[3], ("autoflash-recovery-CDEF",))
+        self.assertIs(set_up.call_args.kwargs["send"], tasmota.setup_network.send_wifi)
 
 
 if __name__ == "__main__":

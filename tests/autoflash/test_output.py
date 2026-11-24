@@ -1632,7 +1632,10 @@ class ReportTests(OutputTestCase):
         self.assertEqual(fields["Model"], "S61STPF")
 
     def test_the_report_shows_retries_but_not_each_stages_time_or_how_long_the_device_was_busy(self):
-        # The report sent carries those (report_data.stages).
+        # The report sent carries those (report_data.stages). On a route
+        # through the hub, which has E2 and G1.
+        routes.apply_target("tasmota", "esphome")
+        self.addCleanup(routes.apply_target, "tasmota", "sonoff")
         ctx = self.ctx()
         for key, value in {"E2.seconds": 36, "E2.device_busy_seconds": 34.2, "E2.attempts": 2,
                            "G1.seconds": 43, "G1.device_busy_seconds": 61, "G1.attempts": 1,
@@ -1690,8 +1693,10 @@ class ReportTests(OutputTestCase):
 
     def test_the_result_names_the_stage_that_failed_not_one_it_sent_back(self):
         # A refused commit sends E1 and E2 back to be done again: the run still
-        # stopped at the commit.
+        # stopped at the commit (on a route through the hub, which has one).
         from tools.autoflash.state import DONE
+        routes.apply_target("tasmota", "esphome")
+        self.addCleanup(routes.apply_target, "tasmota", "sonoff")
         patcher = mock.patch.dict(output._private, {}, clear=True)
         patcher.start()
         self.addCleanup(patcher.stop)

@@ -1,6 +1,7 @@
-"""Official Tasmota on its own layout: the repartition (E1 to E3), the
-official app, its set-up and the checks (F2 to H1), and Tasmota put back
-from its safeboot (T1).
+"""Official Tasmota on its own layout: the repartition (E1 to E3) on a move
+through the hub, the official app, its set-up and the checks (F2 to H1), and
+Tasmota put back from its safeboot (T1). From Sonoff's firmware the helper
+writes the layout instead (helper.step_tasmota_layout, S1).
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ from tools.autoflash import (
     restart,
     runs,
     safety_locks,
+    setup_network,
     unlock,
     wifi,
 )
@@ -320,8 +322,11 @@ def upload_to_startup_firmware(ctx: Context, app: Path) -> str:
     raise AssertionError("unreachable")
 
 
-def recovery_firmware_up(ctx: Context, started: float, *, within: float) -> bool:
-    """Wait up to `within` seconds for the device to answer on its recovery firmware."""
+def recovery_firmware_up(ctx: Context, started: float, *, within: float,
+                         own_network: join.OwnNetworkWatch | None = None) -> bool:
+    """Wait up to `within` seconds for the device to answer on its recovery
+    firmware; False at once where `own_network` is up, or this computer is on
+    a device's network already."""
     window = time.monotonic()
     while True:
         if ctx.finder.poll():
@@ -331,12 +336,30 @@ def recovery_firmware_up(ctx: Context, started: float, *, within: float) -> bool
             except (DeviceError, OSError):
                 version = ""
             if "safeboot" in version.lower() or (not version and device.is_safeboot()):
-                output.say(f"    Recovery firmware is up at {device.host} "
+                output.say(f"    The safeboot is up at {device.host} "
                     f"({version or 'safeboot'}, after {time.monotonic() - started:.0f}s).")
                 return True
         if time.monotonic() - window >= within:
             return False
+        if own_network is not None and (join.on_a_device_network()
+                                        or own_network.up(time.monotonic() - window)):
+            return False
         time.sleep(5)
+
+
+def safeboot_through_own_network(ctx: Context) -> bool:
+    """Tasmota's safeboot, which cannot join the home network and has raised
+    its own under the name S1 gave it (names.our_setup_network), given the
+    Wi-Fi there as its page takes it (join.set_up_through_own_network, as I2
+    does ESPHome): whether it was. Seen by review: S1 took the safeboot on its
+    own network for done, and F2 then waited on the home Wi-Fi alone."""
+    def answers(host: str) -> bool:
+        return device.Device(host).is_safeboot()
+    try:
+        return join.set_up_through_own_network(ctx, "Tasmota's safeboot", answers, (names.our_setup_network(ctx),),
+                                               send=setup_network.send_wifi) is not None
+    except join.BackByItself:
+        return True
 
 
 def official_app(ctx: Context) -> Path:
@@ -355,22 +378,26 @@ def step_canonical(ctx: Context) -> dict[str, Any]:
         version = ctx.device.firmware_version() or ""
         if version and not detect.interim_build(version):
             output.say(f"Official Tasmota is installed already ({version}).")
+            bundle.bundle_of_the_release_running(ctx, version)
             return {"already": version}
     prompts.section("The device has restarted with its new layout", quiet=True, body=[
-        "It is now running a small recovery firmware whose only job is to accept",
-        "the real Tasmota. It joins your Wi-Fi by itself.",
+        "It now runs a safeboot, a small firmware whose only job is to take the",
+        "full Tasmota. It joins your Wi-Fi by itself.",
     ])
     # Answering a ping proves nothing here: the old firmware is still up for a
     # second or two after Restart 99.  Wait for the firmware itself to change.
     output.say("")
-    output.say("Waiting for the device to restart into the recovery firmware.")
+    output.say("Waiting for the device to restart into its safeboot.")
     time.sleep(10)
     started = time.monotonic()
-    while not recovery_firmware_up(ctx, started, within=300):
+    own_network = join.OwnNetworkWatch((names.our_setup_network(ctx),))
+    while not recovery_firmware_up(ctx, started, within=300, own_network=own_network):
+        if safeboot_through_own_network(ctx):
+            continue   # given the Wi-Fi there: looked for on the home network again
         # Five minutes and no sign of it: keep waiting, or look elsewhere.
         output.transient_begin()
         choice = prompts.ask_choice(
-            "The startup firmware has not appeared. What now",
+            "The safeboot has not appeared. What now",
             [
                 "Keep waiting",
                 "It is on a different address - let me type it",
@@ -514,9 +541,9 @@ def install_official(ctx: Context, app: Path) -> tuple[str, str]:
         if outcome != "startup firmware":
             return how, outcome
         if attempt < hub.UPLOAD_ATTEMPTS:
-            output.tell("    Still on the startup firmware: sending official Tasmota again "
+            output.tell("    Still on the safeboot: sending official Tasmota again "
                         f"({attempt + 1} of {hub.UPLOAD_ATTEMPTS}).")
-    raise Abort("official Tasmota did not take: the device came back on its startup firmware "
+    raise Abort("official Tasmota did not take: the device came back on its safeboot "
                 f"after {hub.UPLOAD_ATTEMPTS} uploads")
 
 
@@ -581,7 +608,9 @@ def startup_settings_report(device: device.Device) -> str | None:
     notes = [(line[line.index(prefix):], prefix) for line in lines
              for prefix in STARTUP_LOG_PREFIXES if prefix in line]
     if not notes:
-        output.say("    The recovery firmware's log does not say whether it saved your Wi-Fi.")
+        # Official Safeboot, written by the helper with the settings already
+        # in place (S1), logs nothing of the kind.
+        output.log_only("    The safeboot's log does not say whether it saved your Wi-Fi.")
         return None
     note, prefix = notes[-1]
     if "saved for the next firmware" in note:
@@ -632,8 +661,8 @@ def configure_tasmota(ctx: Context) -> dict[str, Any]:
     """Wi-Fi, settings persistence and the device's template (step_configure)."""
     if ctx.finder.poll():
         route = "joined by itself"
-        output.say("Official Tasmota joined your Wi-Fi by itself, with the details the")
-        output.say("startup firmware saved - no setup network needed.")
+        output.say("Official Tasmota joined your Wi-Fi by itself, with the details in its")
+        output.say("settings - no setup network needed.")
     else:
         setup = prompts.find_ssid(names.setup_networks(ctx), timeout=15)
         if setup:
@@ -883,6 +912,16 @@ def conversion_wifi(ctx: Context) -> bool:
 RESTORE_CHECK_TRIES = 3
 
 
+def already_official_safeboot(ctx: Context) -> bool:
+    """Whether the device's safeboot is the official one already: put on by
+    the helper (S1) in place of a startup firmware, on a run carried on from
+    past it as a commit's ("committed"). False where it cannot say."""
+    try:
+        return verify_safeboot(ctx)[0]
+    except (DeviceError, OSError, ValueError):
+        return False
+
+
 def step_restore(ctx: Context) -> dict[str, Any]:
     """G - replace the private recovery Safeboot with official bytes.
 
@@ -894,6 +933,9 @@ def step_restore(ctx: Context) -> dict[str, Any]:
     below) - the factory partition is unused then, and H1 checks the result.
     So does a run whose commit put on the startup firmware an earlier release
     published, which the bundle cannot hold (conversion_wifi)."""
+    if already_official_safeboot(ctx):
+        output.say("Official Safeboot is on the device already: there is nothing to swap.")
+        return {"restore": "already official"}
     unproven = bool(ctx.state.input("startup_unproven"))
     if not unproven:
         # Before the runner, which would otherwise pin the device's own. A

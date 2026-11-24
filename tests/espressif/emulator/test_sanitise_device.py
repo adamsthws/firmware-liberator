@@ -74,7 +74,7 @@ class FlashTests(unittest.TestCase):
 @unittest.skipUnless(HAS_NVS_GEN, "needs esp-idf-nvs-partition-gen (the emulator's)")
 class SettingsTests(unittest.TestCase):
     def tasmota_nvs(self, ssid: str, password: str = "") -> bytes:
-        template, _ = ts.load_template(sp.ROOT, ts.BERRY_FIRMWARE_SHA256)
+        template, _ = ts.load_template(sp.ROOT)
         record = ts.with_text(ts.with_text(template, ts.SET_STASSID1, ssid), ts.SET_STAPWD1, password)
         return sp.rebuilt_nvs([("main", "namespace", "", ""), ("Settings", "data", "hex2bin", record.hex()),
                                ("frame_params", "namespace", "", ""),

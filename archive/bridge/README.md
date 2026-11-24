@@ -130,9 +130,11 @@ takes the table from 0xC000 again. The copy needs
 otherwise aborts on a write near the table. A readout never sends `/update`,
 so it still writes nothing.
 
-Bridge 5.0.0 is **the helper**: on the ESPHome route from Sonoff's firmware it
-writes everything itself, the bootloader (D5), then ESPHome and the Sonoff
-identity (I1), where 4.4.7 took the interim Tasmota (D1) that wrote them. The
+Bridge 5.0.0 is **the helper**: on both routes from Sonoff's firmware it
+writes everything itself, where 4.4.7 took the interim Tasmota (D1) that
+wrote it: the bootloader (D5), then ESPHome and the Sonoff identity (I1), or
+Tasmota's official Safeboot, its settings, the identity and Tasmota's table
+(S1). The
 computer works out every byte, as plans (`tools/autoflash/plans.py`); the helper
 writes them, checks them and refuses what is unsafe. The protocol is
 addresses, lengths and SHA-256 hashes, nothing of a chip or a firmware, so a
@@ -181,7 +183,8 @@ that could not begin - worth another go, as every write is safe to do again.
 not verify, both sent again, the slot it went into part written and the
 helper still the next start; 500 the flash failed.
 
-Before its first write or erase the helper makes itself the next start, as an
+Before its first write or erase above the partition table the helper makes
+itself the next start, as an
 upload has always pinned the bridge, so a power cut part way starts it again,
 never what is half written. It still selects Sonoff's slot as it starts,
 while that is whole, so a device switched off and on twice with nothing
@@ -193,6 +196,26 @@ helper starts: `esp_ota_set_boot_partition` verifies the image whole first
 update from Sonoff) the helper runs from `ota_0` and ESPHome goes into
 `ota_1`: no copy of the helper is needed on this route.
 
+**Complete last.** As it starts, the helper selects for the power cut's
+fallback whatever app in its other slot verifies - Sonoff's firmware on the
+way from it, ESPHome or Tasmota once phase 3's moves run it beside them -
+and keeps no list of the apps it may fall back to. That is safe because
+every plan the computer works out (`tools/autoflash/plans.py`) makes an app
+whole last: it clears the app's first sector before anything else
+(`plans.app_steps`), so the slot holds no app that verifies, writes the rest
+and everything the app needs - its settings, the Sonoff identity, PHY data,
+the BASICR4's table at 0xC000 and its `fctry` - and only then the first
+sector, then the boot selection. Without it, I1 cut after ESPHome but before
+the identity left an ESPHome the helper fell back to, the identity never
+written; and the way back to Sonoff's firmware, cut after its app, left
+Sonoff's firmware starting on Tasmota's settings, or on a BASICR4 with no
+table where it reads one. A plan that changes the partition table writes the
+table last, for the same reason. What the computer restarts the helper into
+is its own to check: R1 restarts into Sonoff's firmware only where the
+fallback is Sonoff's own app (`esp32_fw`) and, with a backup on the
+computer, nothing of it differs from the backup (`helper.sonoff_by_restart`);
+otherwise it writes it back.
+
 On a device whose table is at 0xC000 (the BASICR4's), ESPHome's bootloader
 would find no table at 0x8000, so D5's plan copies it there first, as an
 ordinary write of the table (`plans.bootloader`'s `table_copy`): the same
@@ -200,8 +223,7 @@ copy 4.4.7 made before an upload, now planned on the computer like every
 other byte. Any table the helper writes has its first entry written last
 (`put_sector`), as 4.4.7's copy did: until it is, 0x8000 holds no table, so a
 power cut part way leaves the helper, started again by Sonoff's bootloader,
-taking the 0xC000 one again. `/update` still makes the copy first, for the
-interim Tasmota on the way to Tasmota.
+taking the 0xC000 one again. `/update` still makes the copy first.
 
 The helper also starts where its table has no other app slot (Tasmota's, with
 one app): it then has nothing to fall back to and declines `/update`, but
@@ -216,6 +238,41 @@ write fails instead, and an NVS that needs it is not read. Long flash work
 (the whole chip hashed, a block written, a range erased or checked) lets the
 idle task run once a second, which the task watchdog wants, its every sector
 counted, those skipped as already right too (`breathe`).
+
+On the way to Tasmota (S1) the helper must run from `ota_1`, as Safeboot
+goes from 0x10000 over `ota_0`. Where Sonoff's firmware ran from `ota_1`
+(after an update from Sonoff), the helper lands in `ota_0`, and the computer
+sends it its own app through `POST /update` first: it writes it into the
+other slot, checks it whole and restarts there. Its plan
+(`plans.tasmota_beside_helper`) then writes the identity; Safeboot's sector
+over `ota_0`'s start first, so `ota_0` holds no app from then on; the rest
+of Safeboot; Tasmota's settings (an NVS built on the computer, with the
+Wi-Fi); clears Tasmota's boot selection; and writes Tasmota's table last.
+Until the table, Sonoff's table is in place and the device starts the
+helper in `ota_1` again after any power cut: its boot selection is gone with
+Safeboot's first bytes and `ota_0` holds no app, and both Sonoff's bootloader
+and ESPHome's then start the next app that verifies. The table's own sector is
+the one moment a cut leaves a device that starts nothing.
+
+So that it does not write a boot selection into Safeboot's bytes, the helper
+makes itself the next start before a write only where something else would
+start: not where the selection already names it, nor where the slot the
+selection names - or, with no selection left, the first app slot - holds no
+app that verifies, as the bootloader then goes on to the helper
+(`pin_self`); and only before a write from the end of the partition table on,
+as the bootloader or a table written leaves whatever starts next as it was.
+For the same reason a slot holding no app that verifies is no fallback, nor
+one holding the helper again, as the slot it moved from does: `/status` then
+says `fallback: none`, and `POST /restart` refuses,
+the helper being what would start (`fallback_slot`, worked out again only
+after a write, as verifying an app reads it whole). And `POST
+/restart` restarts where the partition table is no longer the one the helper
+started on, the new table's to choose what starts (Tasmota's starts
+Safeboot); on the same table it still refuses where the next start would be
+the helper again.
+
+`POST /tasmota-settings` is gone: the computer builds Tasmota's settings and
+writes them as any other bytes.
 
 5.0.0 is built for size (`sdkconfig.defaults`: `-Os`, logs at warnings but its
 own, no IPv6 or enterprise Wi-Fi, no IRAM speed-ups, newlib's small printf),

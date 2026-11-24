@@ -95,16 +95,6 @@ COMMON_STEPS: list[tuple[str, str, Callable[[Context], dict[str, Any]]]] = [
     ("C2", "Stock to recovery bridge", installer.step_bridge),
     ("C3", "Back up the Sonoff firmware", installer.step_backup),
 ]
-# To Tasmota, the interim Tasmota uploaded through the installer: Sonoff's
-# layout is still in place through it.
-BERRY_TASMOTA_STEP = ("D1", "Berry-capable Tasmota via bridge AP", installer.step_berry_tasmota)
-# To ESPHome, the helper writes it all, planned on this computer (helper.py):
-# ESPHome's bootloader, then ESPHome into Sonoff's slot with the identity.
-HELPER_ESPHOME_STEPS: list[tuple[str, str, Callable[[Context], dict[str, Any]]]] = [
-    ("D5", "ESPHome's bootloader, once for every firmware", helper.step_bootloader),
-    ("I1", "ESPHome and the Sonoff identity, every block checked", helper.step_esphome_install),
-    ("I2", "ESPHome started and on the Wi-Fi", mover.step_esphome_check),
-]
 # The hub every route but DIRECT_FROM_TASMOTA passes through: Sonoff's layout,
 # the Berry Tasmota running from slot 1, ESPHome's bootloader in place.
 HUB_STEPS: list[tuple[str, str, Callable[[Context], dict[str, Any]]]] = [
@@ -120,7 +110,7 @@ TASMOTA_FINAL_STEPS: list[tuple[str, str, Callable[[Context], dict[str, Any]]]] 
     ("E1", "Preflight (read-only)", tasmota.step_preflight),
     ("E2", "Stage Safeboot into the spare slot", tasmota.step_stage),
     ("E3", "Commit the new layout", tasmota.step_commit),
-    ("F2", "Canonical boot and official app", tasmota.step_canonical),
+    ("F2", "Official Tasmota, uploaded to its safeboot", tasmota.step_canonical),
     ("F4", "Wi-Fi, SaveData and the device's template", tasmota.step_configure),
     ("G1", "Restore official Safeboot", tasmota.step_restore),
     ("H1", "Verify the four regions", tasmota.step_verify),
@@ -131,6 +121,24 @@ ESPHOME_FINAL_STEPS: list[tuple[str, str, Callable[[Context], dict[str, Any]]]] 
     ("I1", "ESPHome into the other slot, every block checked", mover.step_esphome_install),
     ("I2", "ESPHome started and on the Wi-Fi", mover.step_esphome_check),
 ]
+# From Sonoff's firmware the helper writes it all, planned on this computer
+# (helper.py): ESPHome's bootloader, then ESPHome into Sonoff's slot with the
+# identity; or Tasmota's official Safeboot, its settings and layout with the
+# identity, which then takes official Tasmota (F2) and is set up as any
+# Tasmota the tool installs (F4, H1).
+HELPER_BOOTLOADER_STEP = ("D5", "ESPHome's bootloader, once for every firmware", helper.step_bootloader)
+HELPER_STEPS: dict[str, list[tuple[str, str, Callable[[Context], dict[str, Any]]]]] = {
+    "esphome": [
+        HELPER_BOOTLOADER_STEP,
+        ("I1", "ESPHome and the Sonoff identity, every block checked", helper.step_esphome_install),
+        ("I2", "ESPHome started and on the Wi-Fi", mover.step_esphome_check),
+    ],
+    "tasmota": [
+        HELPER_BOOTLOADER_STEP,
+        ("S1", "Tasmota's safeboot, settings and layout, every block checked", helper.step_tasmota_layout),
+        *(step for step in TASMOTA_FINAL_STEPS if step[0] in ("F2", "F4", "H1")),
+    ],
+}
 SONOFF_FINAL_STEPS: list[tuple[str, str, Callable[[Context], dict[str, Any]]]] = [
     ("R1", "The device's own Sonoff firmware and settings", sonoff.step_sonoff_restore),
     ("R2", "Sonoff's firmware started and on the Wi-Fi", sonoff.step_sonoff_check),
@@ -189,9 +197,7 @@ def steps_for(firmware: str, source: str = "sonoff") -> list[tuple[str, str, Cal
     final = {"tasmota": TASMOTA_FINAL_STEPS, "esphome": ESPHOME_FINAL_STEPS,
              "sonoff": SONOFF_FINAL_STEPS}[firmware]
     if source == "sonoff":
-        if firmware == "esphome":
-            return COMMON_STEPS + HELPER_ESPHOME_STEPS
-        return COMMON_STEPS + [BERRY_TASMOTA_STEP] + HUB_STEPS + final
+        return COMMON_STEPS + HELPER_STEPS[firmware]
     if source == DIRECT_FROM_TASMOTA:
         # The mover takes ESPHome itself: no need to pass through the hub.
         return START_STEPS + [LEAVE_TASMOTA_STEP,
@@ -199,9 +205,14 @@ def steps_for(firmware: str, source: str = "sonoff") -> list[tuple[str, str, Cal
                               ESPHOME_FINAL_STEPS[-1]]
     if source == "installer":
         backup = [step for step in COMMON_STEPS if step[0] == "C3"]
-        if firmware == "esphome":
-            return START_STEPS + backup + HELPER_ESPHOME_STEPS
-        return START_STEPS + backup + [BERRY_TASMOTA_STEP] + HUB_STEPS + final
+        if firmware == "sonoff":
+            # Sonoff's firmware started again, or written back by the helper,
+            # under whichever bootloader the device has: Sonoff's starts it
+            # as ESPHome's does, and is still there only where neither S1 nor
+            # I1 ran, so no D5 (helper.step_bootloader).
+            return START_STEPS + backup + [("R1", SONOFF_FINAL_STEPS[0][1], helper.step_sonoff_back),
+                                           SONOFF_FINAL_STEPS[1]]
+        return START_STEPS + backup + HELPER_STEPS[firmware]
     if source == "committed":
         # Official Tasmota first, from where the run left it; then on from Tasmota.
         rest = [step for step in TASMOTA_FINAL_STEPS if step[0] in ("F2", "F4", "G1", "H1")]
@@ -221,10 +232,11 @@ def steps_for(firmware: str, source: str = "sonoff") -> list[tuple[str, str, Cal
 
 # Steps run again by themselves when they fail for a reason that may pass -
 # the network, mostly.  Each is safe to repeat: it only reads, or writes only
-# what it checks first (D1 the bridge's peer slot, which the bridge selects
-# itself away from before writing, D4 the slot it is in, E2 the spare slot, G1
-# only over the recovery Safeboot), or sets what it sets again.  Not the steps that ask
+# what it checks first (D4 the slot it is in, E2 the spare slot, G1 only over
+# the recovery Safeboot), or sets what it sets again.  Not the steps that ask
 # for anything, nor C2 or E3, which must happen once.
+# S1 writes only what is not right yet, its table whole as the last write, and
+# once the device runs Tasmota's safeboot finds it there and stops.
 # U1 sends ESPHome an update, which it writes to the slot it does not run from;
 # U5 switches Tasmota to its safeboot, which takes app0 again until it holds.
 # I1 too: until the device restarts it runs Tasmota from ota_1, or the helper
@@ -234,21 +246,26 @@ def steps_for(firmware: str, source: str = "sonoff") -> list[tuple[str, str, Cal
 # only waits for ESPHome and gives it the calibration again, as R2 only waits
 # for Sonoff's firmware; T1 finds Tasmota back already, or uploads to Tasmota's
 # safeboot only.
-RETRY_STEPS = {"A2", "D1", "D4", "K1", "E1", "E2", "F4", "G1", "H1", "I1", "I2",
+RETRY_STEPS = {"A2", "D4", "K1", "E1", "E2", "F4", "G1", "H1", "I1", "I2", "S1",
                "L1", "M1", "X1", "X2", "D5", "R1", "R2", "T1", "U1", "U2", "U5", "U6"}
 # A step whose verifier doubts it, recorded done, is done again, unasked.
 STEP_VERIFIERS = {**tasmota.STEP_VERIFIERS, "U1": update.still_updated, "U5": update.still_updated}
+# The steps that write or run the startup firmware (the Recovery Safeboot),
+# built with the Wi-Fi written in: on a move through the hub (X1, and to
+# Tasmota E1 to E3 and G1). From Sonoff's firmware the helper's routes need
+# none, so the Wi-Fi is written into it nowhere there (context.adopt_wifi).
+STARTUP_FIRMWARE_STEPS = {"X1", "E1", "E2", "E3", "G1"}
 # The steps whose transfers go through the installer: it raises its own
 # network once off the home one a while, and the step carried on there goes
 # around the router (installer.reach_bridge). The mover raises one too, but
 # its uploads go to it on the home network only. By their handler, as D5 and
 # I1 are the hub's too, on Tasmota.
-OWN_NETWORK_STEPS = {installer.step_backup, installer.step_berry_tasmota,
-                     helper.step_bootloader, helper.step_esphome_install}
+OWN_NETWORK_STEPS = {installer.step_backup, helper.step_bootloader, helper.step_esphome_install,
+                     helper.step_tasmota_layout, helper.step_sonoff_back}
 # The steps run on a Tasmota given the Wi-Fi: one that has lost its settings
 # instead raises its own network (F4 looks for that itself, F2 starts on the
 # startup firmware). Not where the step runs on the installer, as D5 and I1
-# do from Sonoff's firmware to ESPHome (OWN_NETWORK_STEPS).
+# do from Sonoff's firmware (OWN_NETWORK_STEPS).
 ERASED_CHECK_STEPS = {"D4", "D5", "K1", "E1", "E2", "E3", "I1", "G1", "H1"}
 
 
@@ -259,7 +276,6 @@ STAGE_NAMES = {
     "A2": "Querying Sonoff firmware",
     "C2": "Sending installer firmware",
     "C3": "Backing up Sonoff firmware",
-    "D1": "Installing interim firmware",
     "D4": "Preparing memory layout",
     "K1": "Keeping Sonoff identity",
     "E1": "Verifying memory layout",
@@ -269,6 +285,7 @@ STAGE_NAMES = {
     "F4": "Configuring Tasmota",
     "G1": "Installing Safeboot",
     "H1": "Verifying conversion",
+    "S1": "Installing Tasmota's safeboot",
     "I1": "Installing ESPHome",
     "I2": "Checking ESPHome",
     "L1": "Leaving Tasmota",
@@ -298,7 +315,6 @@ PLAIN_DESCRIPTION = {
     "A2": "asks the device what firmware it is running",
     "C2": "replaces the device's Sonoff firmware with this tool's small installer",
     "C3": "keeps a backup of the device's Sonoff firmware on this computer",
-    "D1": "puts a full Tasmota onto the device through the installer's own Wi-Fi",
     "D4": "moves Tasmota into the other half of the device's memory, out of the way",
     "K1": "keeps the device's Sonoff identity in the last sector of its memory, for going back without a backup",
     "E1": "reads the device's memory layout and checks it, changing nothing",
@@ -308,6 +324,7 @@ PLAIN_DESCRIPTION = {
     "F4": "sets up Wi-Fi, saves settings and applies the device's template",
     "G1": "replaces the temporary startup firmware with the official one",
     "H1": "checks the finished device against the official files",
+    "S1": "writes Tasmota's safeboot, its settings with your Wi-Fi and its memory layout, every block checked",
     "I1": "writes ESPHome into the device, checks every block, and switches to it",
     "I2": "checks the device has started ESPHome and joined your Wi-Fi",
     "L1": "moves the device off Tasmota's memory layout, onto a small firmware that takes the next",

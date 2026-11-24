@@ -1,6 +1,6 @@
-"""From Sonoff's firmware to Tasmota through the installer
+"""From Sonoff's firmware to the installer
 (tools/autoflash/routes/espressif/installer.py): the bridge, the stock
-backup, and Tasmota given its Wi-Fi."""
+backup, and the installer reached on its own network."""
 import collections
 import hashlib
 import tempfile
@@ -10,10 +10,9 @@ from pathlib import Path
 from unittest import mock
 
 from tests.autoflash.test_records import efuse_with_mac
-from tools.autoflash import detect, device, errors, firewall, hostsys, join, names, output, records, prompts
+from tools.autoflash import detect, device, errors, firewall, hostsys, join, output, records, prompts
 from tools.autoflash import safety_locks, setup_network, state
 from tools.autoflash.routes.espressif import installer
-from tools.autoflash.runs import ROOT
 from tools.autoflash.state import DONE, RunState
 from tools.espressif import dump_stock_flash
 
@@ -257,43 +256,6 @@ class BridgeScreenTests(unittest.TestCase):
         screen.feed(terminal.getvalue().replace("\n", "\r\n"))
         return screen.render(colour=False), (Path(directory.name) / "run.log").read_text(encoding="utf-8")
 
-    def advice_screen(self, found):
-        import io
-        import os
-        from types import SimpleNamespace
-        from tools.repo import unattended_run
-
-        class Terminal(io.StringIO):
-            def isatty(self):
-                return True
-        directory = tempfile.TemporaryDirectory()
-        self.addCleanup(directory.cleanup)
-        ctx = SimpleNamespace(state=RunState.open(Path(directory.name)))
-        terminal = Terminal()
-        with mock.patch("sys.stdout", terminal), mock.patch.object(output, "colour_ok", return_value=True), \
-             mock.patch("shutil.get_terminal_size", return_value=os.terminal_size((100, 40))), \
-             mock.patch.object(installer, "_wait_for_tasmota", return_value=found), \
-             mock.patch.object(installer.join, "configure_device_wifi",
-                               side_effect=lambda ctx, network, why: output.tell("-- Join the device's setup network")):
-            output.start(Path(directory.name) / "run.log", verbose=False)
-            output.stage_begin(8, "Installing interim firmware")
-            installer.finish_tasmota_setup(ctx, route="home network", wait=900.0,
-                                           advice=("Tasmota has not appeared on your network", ["Switch it off and on."]))
-            output.stage_end("stopped")   # stopped all the same: what is left shows
-            output.finish()
-        screen = unattended_run.Screen(100, 40)
-        screen.feed(terminal.getvalue().replace("\n", "\r\n"))
-        return screen.render(colour=False)
-
-    def test_the_advice_goes_once_tasmotas_network_appears(self):
-        # It has done its job: the person switched it off and on, as advised.
-        screen = self.advice_screen(("network", "tasmota-ABCDEF-1234"))
-        self.assertNotIn("Tasmota has not appeared", screen)
-        self.assertIn("-- Join the device's setup network", screen)   # what is to do now
-
-    def test_it_stays_while_neither_tasmota_nor_its_network_appears(self):
-        self.assertIn("Tasmota has not appeared", self.advice_screen(None))
-
     def test_the_instructions_and_the_waits_go_once_the_bridge_is_reached(self):
         screen, log = self.screen([installer.BACK_ON_SONOFF, installer.BACK_ON_SONOFF, setup_network.SETUP_HOST])
         self.assertNotIn("Join the installer's Wi-Fi network", screen)
@@ -418,306 +380,18 @@ class TasmotaAtHomeTests(unittest.TestCase):
         self.assertIsNone(self.found("autoflash-recovery-CDEF"))
 
 
-class TasmotaWifiPresetTests(unittest.TestCase):
-    """D1 gives Tasmota the Wi-Fi through the bridge when it safely can."""
-
-    def setUp(self):
-        from types import SimpleNamespace
-        from tools.autoflash import tasmota_settings as ts
-        self.ts = ts
-        self.dir = tempfile.TemporaryDirectory()
-        self.addCleanup(self.dir.cleanup)
-        self.inputs = {"device_kind": "sonoff-s60"}
-        self.ctx = SimpleNamespace(state=SimpleNamespace(set_input=self.inputs.__setitem__,
-                                                         input=self.inputs.get))
-
-    # The bridge's answers (archive/bridge/main/main.c), joined to the home
-    # network and on its own.
-    JOINED = "Tasmota settings saved with the home network.\n"
-    ALONE = "Tasmota settings saved without Wi-Fi details: the bridge has not joined a network.\n"
-
-    def run_preset(self, template, send_error=None, address="192.0.2.51", answer=JOINED):
-        from unittest import mock
-        sent = []
-
-        def send(data, **kwargs):
-            if send_error:
-                raise setup_network.SetupError(send_error)
-            sent.append(data)
-            return answer
-
-        with mock.patch.object(self.ts, "load_template",
-                               return_value=(template, "" if template else "none captured")), \
-             mock.patch.object(setup_network, "send_tasmota_settings", side_effect=send), \
-             mock.patch.object(output, "say") as said:
-            given = installer.give_tasmota_the_wifi(self.ctx, address)
-        self.said = " ".join(call.args[0] for call in said.call_args_list)
-        return given, sent
-
-    def test_with_a_template_the_bridge_gets_it(self):
-        self.assertEqual(self.run_preset(b"T" * 4096), (True, [self.ts.awake(b"T" * 4096)]))
-
-    def test_given_the_wifi_tasmota_is_no_longer_named_alone(self):
-        # An earlier try saved it without the Wi-Fi; this one with it: Tasmota
-        # joins by itself, and raises no network of the installer's name.
-        self.inputs["tasmota_named_alone"] = True
-        self.assertTrue(self.run_preset(b"T" * 4096)[0])
-        self.assertEqual((self.inputs["tasmota_wifi_preset"], self.inputs["tasmota_named_alone"]), (True, False))
-        self.assertTrue(self.inputs.get("tasmota_wifi_preset"))  # outlasts a cut-off upload
-
-    def test_the_tasmota_is_named_as_every_firmware_part_way_through(self):
-        # Until F4's reset gives it Tasmota's own name; and its setup network,
-        # should it raise one, by the same.
-        template = self.ts.template_path(Path(__file__).resolve().parents[4]).read_bytes()
-        self.inputs["device_mac"] = "12:34:56:ab:cd:ef"
-        given, sent = self.run_preset(template)
-        self.assertTrue(given)
-        self.assertEqual(self.ts.text(sent[0], self.ts.SET_HOSTNAME), "autoflash-recovery-CDEF")
-        self.assertEqual(self.ts.problems(sent[0]), [])  # the bridge checks the checksum first
-
-    def test_the_tasmota_keeps_its_wifi_awake(self):
-        # SetOption127 1, for the uploads it takes; named or not, and on the
-        # installer's network too.
-        template = self.ts.template_path(Path(__file__).resolve().parents[4]).read_bytes()
-        for mac, address, answer in ((None, "192.0.2.51", self.JOINED),
-                                     ("12:34:56:ab:cd:ef", "192.0.2.51", self.JOINED),
-                                     ("12:34:56:ab:cd:ef", setup_network.SETUP_HOST, self.ALONE)):
-            self.inputs.clear()
-            self.inputs["device_kind"] = "sonoff-s60"
-            if mac:
-                self.inputs["device_mac"] = mac
-            _, sent = self.run_preset(template, address=address, answer=answer)
-            flags = int.from_bytes(sent[0][self.ts.FLAG5:self.ts.FLAG5 + 4], "little")
-            self.assertTrue(flags & self.ts.WIFI_NO_SLEEP, (mac, address))
-
-    def test_on_the_installers_network_tasmota_is_named_without_the_wifi(self):
-        # 4.4.4 has joined no network there, so it saves the settings with no
-        # Wi-Fi: Tasmota makes its own network named as the installer's was,
-        # not tasmota-ABCDEF-1234 (seen in the fault suite, C3 with the home
-        # Wi-Fi gone).
-        template = self.ts.template_path(Path(__file__).resolve().parents[4]).read_bytes()
-        self.inputs["device_mac"] = "12:34:56:ab:cd:ef"
-        given, sent = self.run_preset(template, address=setup_network.SETUP_HOST, answer=self.ALONE)
-        self.assertFalse(given)
-        self.assertEqual(self.ts.text(sent[0], self.ts.SET_HOSTNAME), "autoflash-recovery-CDEF")
-        self.assertTrue(self.inputs.get("tasmota_named_alone"))
-        self.assertIsNone(self.inputs.get("tasmota_wifi_preset"))
-        self.assertIn("make its own network by that name", self.said)
-
-    def test_an_installer_before_4_4_4_leaves_tasmota_its_own_name_quietly(self):
-        self.inputs["device_mac"] = "12:34:56:ab:cd:ef"
-        template = self.ts.template_path(Path(__file__).resolve().parents[4]).read_bytes()
-        given, _ = self.run_preset(template, send_error="The bridge has not joined a network",
-                                   address=setup_network.SETUP_HOST)
-        self.assertFalse(given)
-        self.assertIsNone(self.inputs.get("tasmota_named_alone"))
-        self.assertEqual(self.said, "")  # the Wi-Fi is given on its network, as it always was
-
-    def test_without_the_mac_nothing_is_sent_on_the_installers_network(self):
-        self.assertEqual(self.run_preset(b"T" * 4096, address=setup_network.SETUP_HOST), (False, []))
-
-    def test_named_alone_tasmotas_network_is_looked_for_once_the_installer_has_gone(self):
-        from types import SimpleNamespace
-        from unittest import mock
-        self.inputs.update(device_mac="12:34:56:ab:cd:ef", tasmota_named_alone=True)
-        ctx = SimpleNamespace(state=self.ctx.state)
-        order = []
-        with mock.patch.object(installer, "installer_gone",
-                               side_effect=lambda **k: order.append("gone")), \
-             mock.patch.object(installer, "tasmota_or_its_network",
-                               side_effect=lambda ctx, **k: order.append(k["networks"])
-                               or ("network", "autoflash-recovery-CDEF")), \
-             mock.patch.object(join, "configure_device_wifi", return_value="192.0.2.52") as by_hand, \
-             mock.patch.object(output, "say"):
-            result = installer.finish_tasmota_setup(ctx, route="bridge network")
-        self.assertEqual(order[0], "gone")
-        self.assertEqual(order[1][0], "autoflash-recovery-CDEF")
-        self.assertEqual(order[1][1:], names.setup_networks(ctx))  # and Tasmota's own, after a reset
-        by_hand.assert_called_once_with(ctx, "autoflash-recovery-CDEF", join.NOT_GIVEN)
-        self.assertEqual(result["device_ip"], "192.0.2.52")
-        self.assertIsNone(result["device_name"])  # the run's name for it is not its own
-
-    def test_the_interim_name_is_not_looked_for_otherwise(self):
-        from types import SimpleNamespace
-        from unittest import mock
-        self.inputs["device_mac"] = "12:34:56:ab:cd:ef"
-        ctx = SimpleNamespace(state=self.ctx.state)
-        with mock.patch.object(installer, "installer_gone") as waited, \
-             mock.patch.object(installer, "tasmota_or_its_network",
-                               return_value=("network", "tasmota-ABCDEF-1234")) as looked, \
-             mock.patch.object(join, "configure_device_wifi", return_value="192.0.2.52"), \
-             mock.patch.object(output, "say"):
-            installer.finish_tasmota_setup(ctx, route="bridge network")
-        waited.assert_not_called()
-        self.assertNotIn("autoflash-recovery-CDEF", looked.call_args.kwargs["networks"])
-
-    def test_tasmota_on_the_installers_network_when_run_again_is_set_up(self):
-        # Cut off after the upload: the network the installer had is Tasmota's
-        # now, by the same name - not waited on as the installer's for ever.
-        from types import SimpleNamespace
-        from unittest import mock
-        self.inputs.update(device_mac="12:34:56:ab:cd:ef", tasmota_named_alone=True)
-        ctx = SimpleNamespace(state=self.ctx.state)
-        # On its setup network Tasmota's page waits on a Wi-Fi scan, longer
-        # than the look allows: only its status answers at once.
-        pages = {(setup_network.SETUP_HOST, "/cm?cmnd=Status%202"):
-                 '{"StatusFWR":{"Version":"15.6.0.1(f5b34a2-bluetooth)"}}'}
-        with mock.patch.object(prompts, "find_ssid",
-                               side_effect=lambda names, **k: "autoflash-recovery-CDEF"
-                               if "autoflash-recovery-CDEF" in names else None), \
-             mock.patch.object(setup_network, "page",
-                               side_effect=lambda host, path="/", **k: pages.get((host, path))), \
-             mock.patch.object(installer, "upload_tasmota") as uploaded, \
-             mock.patch.object(join, "configure_device_wifi", return_value="192.0.2.52") as by_hand, \
-             mock.patch.object(output, "say"):
-            result = installer.step_berry_tasmota(ctx)
-        uploaded.assert_not_called()
-        by_hand.assert_called_once_with(ctx, "autoflash-recovery-CDEF", join.NOT_GIVEN)
-        self.assertEqual((result["device_ip"], result["resumed"]), ("192.0.2.52", True))
-
-    def test_tasmota_already_at_home_when_run_again_is_carried_on_with(self):
-        # Seen in the fault suite (D1, a weak signal): the upload took, but its
-        # answer was lost; Tasmota, given the Wi-Fi, joined by itself, and the
-        # try again waited a quarter of an hour for the installer, gone.
-        from types import SimpleNamespace
-        from unittest import mock
-        self.inputs.update(device_mac="12:34:56:ab:cd:ef", tasmota_wifi_preset=True)
-        ctx = SimpleNamespace(state=self.ctx.state, finder=SimpleNamespace(poll=lambda: "192.0.2.51"),
-                              set_device_ip=lambda ip: self.inputs.__setitem__("device_ip", ip))
-        pages = {"192.0.2.51": "<title>Tasmota</title> Tasmota 15.6.0 by Theo Arends"}
-        with mock.patch.object(prompts, "find_ssid", return_value=None), \
-             mock.patch.object(setup_network, "page", side_effect=lambda host, *a, **k: pages.get(host)), \
-             mock.patch.object(device, "Device", side_effect=OSError), \
-             mock.patch.object(installer, "upload_tasmota") as uploaded, \
-             mock.patch.object(installer, "ask_to_join_bridge") as asked, \
-             mock.patch.object(output, "say"):
-            result = installer.step_berry_tasmota(ctx)
-        uploaded.assert_not_called()
-        asked.assert_not_called()
-        self.assertEqual((result["device_ip"], result["wifi"]), ("192.0.2.51", "preset"))
-
-    def test_tasmota_on_its_own_network_says_why_for_the_report(self):
-        from types import SimpleNamespace
-        ctx = SimpleNamespace(state=self.ctx.state)
-        self.assertEqual(installer.tasmota_why(ctx), join.NOT_GIVEN)   # never given the Wi-Fi
-        self.inputs["tasmota_wifi_preset"] = True
-        self.assertEqual(installer.tasmota_why(ctx), join.NOT_JOINED)   # given it, and did not join
-
+class OwnNetworkJoinedTests(unittest.TestCase):
     def test_the_bridges_own_network_asked_for_is_recorded_as_the_installer_not_joining(self):
         from types import SimpleNamespace
-        from unittest import mock
-        ctx = SimpleNamespace(state=self.ctx.state)
+        inputs = {"device_kind": "sonoff-s60"}
+        ctx = SimpleNamespace(state=SimpleNamespace(set_input=inputs.__setitem__, input=inputs.get))
         with mock.patch.object(installer, "resend_if_back_on_sonoff", return_value=None), \
              mock.patch.object(prompts, "find_ssid", return_value="autoflash-recovery-CDEF"), \
              mock.patch.object(installer, "ask_to_join_bridge"), \
-             mock.patch.object(installer, "wait_for_bridge", return_value=setup_network.SETUP_HOST), \
+             mock.patch.object(installer, "wait_for_bridge", return_value=None), \
              mock.patch.object(output, "mark"):
             self.assertEqual(installer.join_bridge(ctx), setup_network.SETUP_HOST)
-        self.assertEqual(self.inputs[join.OWN_NETWORK], [join.NOT_JOINED])
-
-    def test_the_installer_is_waited_for_until_it_has_restarted(self):
-        from unittest import mock
-        answers = iter([True, True, False])
-        clock = iter(range(5_000, 6_000, 2))
-        with mock.patch.object(installer, "bridge_answers", side_effect=lambda host: next(answers)) as asked, \
-             mock.patch.object(time, "monotonic", side_effect=lambda: next(clock)), \
-             mock.patch.object(time, "sleep"), \
-             mock.patch.object(output, "progress"):
-            installer.installer_gone(timeout=60.0)
-        self.assertEqual(asked.call_count, 3)
-
-    def through_the_bridges_network(self, *, preset, at_home):
-        """D1 sent through the bridge's own network: what follows."""
-        from types import SimpleNamespace
-        from unittest import mock
-        self.inputs.update(tasmota_wifi_preset=preset)
-        ctx = SimpleNamespace(state=self.ctx.state)
-        clock = iter(range(0, 10_000, 5))
-        with mock.patch.object(prompts, "find_ssid", return_value=None), \
-             mock.patch.object(names, "bridge_networks", return_value=("autoflash-recovery-",)), \
-             mock.patch.object(names, "setup_networks", return_value=("tasmota-",)), \
-             mock.patch.object(installer, "reach_bridge", return_value=setup_network.SETUP_HOST), \
-             mock.patch.object(installer, "upload_tasmota") as self.uploaded, \
-             mock.patch.object(installer, "give_tasmota_the_wifi", return_value=False) as self.given, \
-             mock.patch.object(installer, "tasmota_at_home",
-                               return_value="192.0.2.51" if at_home else None), \
-             mock.patch.object(join, "configure_device_wifi", return_value="192.0.2.52") as by_hand, \
-             mock.patch.object(prompts, "section") as shown, \
-             mock.patch.object(time, "monotonic", side_effect=lambda: next(clock)), \
-             mock.patch.object(time, "sleep"), \
-             mock.patch.object(output, "progress"), \
-             mock.patch.object(output, "say"):
-            result = installer.step_berry_tasmota(ctx)
-        return result, by_hand.called, [call.args[0] for call in shown.call_args_list]
-
-    def test_the_installers_network_still_listed_is_not_taken_for_tasmotas(self):
-        # Seen in the fault suite (D1, the home Wi-Fi gone for a while): sent
-        # through the installer's own network, Tasmota joined the home Wi-Fi
-        # with the details it was given, while the installer's network - named
-        # as the run names Tasmota - was still listed for a moment.
-        from types import SimpleNamespace
-        from unittest import mock
-        self.inputs["device_mac"] = "12:34:56:ab:cd:ef"
-        ctx = SimpleNamespace(state=self.ctx.state)
-        clock = iter(range(0, 10_000, 5))
-        with mock.patch.object(prompts, "scan_wifi_ssids",
-                               return_value=["Home", "autoflash-recovery-CDEF"]), \
-             mock.patch.object(installer, "tasmota_at_home", side_effect=[None, "192.0.2.51"]), \
-             mock.patch.object(time, "monotonic", side_effect=lambda: next(clock)), \
-             mock.patch.object(time, "sleep"), \
-             mock.patch.object(output, "progress"):
-            self.assertEqual(installer.tasmota_or_its_network(ctx, timeout=60.0), ("home", "192.0.2.51"))
-
-    def test_tasmota_given_the_wifi_before_a_cut_off_joins_by_itself(self):
-        # Seen in the fault suite: the bridge saved Tasmota's settings, the
-        # upload was cut off, and the next went through the bridge's own
-        # network - Tasmota then joined the home Wi-Fi with them, and the run
-        # waited on a setup network it never raised.
-        result, by_hand, shown = self.through_the_bridges_network(preset=True, at_home=True)
-        self.assertEqual(result["device_ip"], "192.0.2.51")
-        self.assertFalse(by_hand)
-        self.assertIn("Back to your usual Wi-Fi", shown)
-        self.given.assert_not_called()   # the bridge has them already
-        self.uploaded.assert_called_once()
-
-    def test_tasmota_found_at_home_is_not_asked_for_its_setup_network(self):
-        # Without the record - settings saved by an earlier run - it is seen anyway.
-        result, by_hand, _ = self.through_the_bridges_network(preset=False, at_home=True)
-        self.assertEqual(result["device_ip"], "192.0.2.51")
-        self.assertFalse(by_hand)
-
-    def test_tasmota_on_neither_is_set_up_through_its_network(self):
-        result, by_hand, _ = self.through_the_bridges_network(preset=False, at_home=False)
-        self.assertTrue(by_hand)
-        self.assertEqual(result["device_ip"], "192.0.2.52")
-        self.given.assert_called_once()
-        self.uploaded.assert_called_once()
-
-    def test_without_a_template_tasmota_is_set_up_by_hand(self):
-        self.assertEqual(self.run_preset(None), (False, []))
-
-    def test_a_bridge_that_refuses_means_by_hand(self):
-        self.assertEqual(self.run_preset(b"T" * 4096, send_error="older than v5")[0], False)
-
-    def test_a_template_is_not_used_with_other_berry_firmware(self):
-        template, reason = self.ts.load_template(self.dir.name, "0" * 64)
-        self.assertIsNone(template)
-        self.assertIn("Berry Tasmota", reason)
-
-    def test_the_bridge_page_is_not_mistaken_for_tasmota(self):
-        from types import SimpleNamespace
-        from unittest import mock
-        pages = iter(["<title>Autoflash bridge</title>", None, "<title>Tasmota</title> tasmota"])
-        state = SimpleNamespace(set_input=lambda *a: None, input=lambda *a: None)
-        ctx = SimpleNamespace(finder=SimpleNamespace(poll=lambda: "192.0.2.51"),
-                              set_device_ip=lambda ip: None, state=state)
-        clock = iter(range(0, 10_000, 3))
-        with mock.patch.object(setup_network, "page", side_effect=lambda *a, **k: next(pages)), \
-             mock.patch.object(time, "monotonic", side_effect=lambda: next(clock)), \
-             mock.patch.object(time, "sleep"), \
-             mock.patch.object(device, "Device", side_effect=OSError), \
-             mock.patch.object(output, "say"):
-            self.assertEqual(installer.tasmota_on_home_network(ctx), "192.0.2.51")
+        self.assertEqual(inputs[join.OWN_NETWORK], [join.NOT_JOINED])
 
 
 class StockBackupTests(unittest.TestCase):
@@ -933,8 +607,8 @@ class StockBackupTests(unittest.TestCase):
             self.assertEqual(self.stage()[0]["outcome"], outcome, earlier)
 
     def test_a_run_past_the_installer_does_not_look_for_it(self):
-        # A run from before this stage existed, resumed after D1.
-        result, reach, _ = self.stage(done=("D1",))
+        # Resumed once Tasmota's layout is written: no installer to read through.
+        result, reach, _ = self.stage(done=("S1",))
         reach.assert_not_called()
         self.assertEqual(result, {"outcome": "not taken", "stage_outcome": "skipped"})
 
@@ -943,53 +617,6 @@ class StockBackupTests(unittest.TestCase):
         with self.assertRaises(QuitRun):
             self.back_up(self.failing(), answers=("quit",))
         self.assertNotIn("stock_backup", self.inputs)
-
-
-class SpoiltTasmotaTests(unittest.TestCase):
-    """D1 - --simulate-bad-image D1[:N]: Tasmota sent to the installer spoilt,
-    so the installer refuses it as it would one damaged on the way."""
-
-    IMAGE = ROOT / "artifacts" / "tasmota32c3-bluetooth.bin"
-
-    def test_spoilt_as_many_times_as_asked_then_sent_whole(self):
-        from types import SimpleNamespace
-        from tools.autoflash import imprint
-        from tools.autoflash.routes.espressif import images
-        sent = []
-        with tempfile.TemporaryDirectory() as directory, \
-                mock.patch.object(images, "SPOIL_STEP", "D1"), mock.patch.object(images, "SPOIL_TIMES", 2), \
-                mock.patch.object(setup_network, "upload_to_bridge",
-                                  side_effect=lambda payload, **_: sent.append(payload)), \
-                mock.patch.object(output, "say"):
-            ctx = SimpleNamespace(state=RunState.open(Path(directory)))
-            for _ in range(3):
-                installer.upload_tasmota(ctx, self.IMAGE)
-            self.assertEqual(ctx.state.data["captures"]["D1.spoilt"], 2)
-        whole = self.IMAGE.read_bytes()
-        self.assertEqual([payload == whole for payload in sent], [False, False, True])
-        # Whole, but failing the image's own checks, which the installer makes.
-        self.assertEqual(len(sent[0]), len(whole))
-        checked = imprint.parse_esp_image(sent[0])
-        self.assertFalse(checked["checksum_valid"] or checked["sha256_valid"])
-
-    def test_an_upload_cut_off_ends_the_run_naming_the_network_and_one_refused_does_not(self):
-        from types import SimpleNamespace
-        for raised, stop in ((setup_network.UploadCut("the upload to the bridge did not complete: timed out"),
-                              errors.CutOff),
-                             (setup_network.SetupError("the bridge refused the image: too big"), errors.Abort)):
-            with self.subTest(stop=stop.__name__), tempfile.TemporaryDirectory() as directory, \
-                    mock.patch.object(setup_network, "upload_to_bridge", side_effect=raised), \
-                    mock.patch.object(output, "say"), self.assertRaises(errors.Abort) as stopped:
-                installer.upload_tasmota(SimpleNamespace(state=RunState.open(Path(directory))), self.IMAGE)
-            self.assertIs(type(stopped.exception), stop)
-            self.assertEqual(str(stopped.exception), f"{raised}. The device still has the installer; try again")
-
-    def test_unasked_it_is_sent_as_it_is(self):
-        from types import SimpleNamespace
-        with tempfile.TemporaryDirectory() as directory, \
-                mock.patch.object(setup_network, "upload_to_bridge") as uploaded, mock.patch.object(output, "say"):
-            installer.upload_tasmota(SimpleNamespace(state=RunState.open(Path(directory))), self.IMAGE)
-        uploaded.assert_called_once_with(self.IMAGE.read_bytes(), host=setup_network.SETUP_HOST)
 
 
 class StockLayoutTests(unittest.TestCase):

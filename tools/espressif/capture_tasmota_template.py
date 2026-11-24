@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Capture Tasmota's default settings from an already converted device, as a template.
 
-With the template, bridge v5 can give a freshly installed Tasmota the home
-Wi-Fi, so the conversion needs no visit to Tasmota's setup network. The
-template must come from the same Tasmota release, and converted devices run it.
+With the template, the tool builds the settings official Safeboot and Tasmota
+start on, with the home Wi-Fi, so the conversion needs no visit to Tasmota's
+setup network. The template must come from a release whose settings the
+pinned one takes (tasmota_settings.TEMPLATE_VERSION says which).
 
 What happens to the device, in about three minutes:
 
@@ -21,7 +22,7 @@ plugged into it may switch off until step 4.
     python tools/espressif/capture_tasmota_template.py --host 192.168.99.53
 
 With --verify, the saved template itself is tested instead (steps 1, 3 and 4,
-no reset): exactly the file D1 will send, filled with the device's own Wi-Fi.
+no reset): exactly the file a conversion fills, with the device's own Wi-Fi.
 """
 
 from __future__ import annotations
@@ -36,7 +37,7 @@ if __package__ in (None, ""):
 from tools.autoflash import tasmota_settings as ts  # noqa: E402
 from tools.autoflash.device import Device, DeviceError  # noqa: E402
 from tools.autoflash.prompts import QuitRun, ask_yes_no, section  # noqa: E402
-from tools.espressif.safeboot.safeboot_migration import INTERIM_TASMOTA_COMMIT, PINNED_ARTIFACTS  # noqa: E402
+from tools.espressif.safeboot.safeboot_migration import INTERIM_TASMOTA_COMMIT  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -147,7 +148,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     saved = None
     if args.verify:
-        saved, reason = ts.load_template(ROOT, PINNED_ARTIFACTS["bluetooth"]["sha256"])
+        saved, reason = ts.load_template(ROOT)
         if saved is None:
             say(f"STOPPED: {reason}")
             return 1

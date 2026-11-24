@@ -13,7 +13,8 @@ and refuses what is unsafe:
   alone, so a write done again rewrites nothing it finished. `whole` keeps the
   old bytes and puts them back if the new ones do not read back right.
 - POST /erase?at=&len=&table=: a range cleared and checked clear.
-- GET /info, /efuse, /status and POST /restart, as before.
+- GET /info, /efuse, /status and POST /restart, as before; and POST /update, a
+  whole app image into the other slot, as the bridge always took.
 
 Every write names the partition table it was planned for (`table`, the
 SHA-256 of the table's sector), and the helper refuses it where the device
@@ -111,7 +112,17 @@ def parse_info(body: str) -> dict[str, str]:
 def slot_address(info: dict[str, str]) -> int | None:
     """Where the slot the helper runs from begins, from /info's "running slot"
     ("ota_1 at 0x210000, 0x1f0000 bytes")."""
-    words = info.get("running slot", "").replace(",", "").split()
+    return _address(info, "running slot")
+
+
+def fallback_address(info: dict[str, str]) -> int | None:
+    """Where the slot the helper would restart into begins, from /info's
+    "fallback slot" ("ota_0 at 0x20000, 0x1f0000 bytes"); None for "none"."""
+    return _address(info, "fallback slot")
+
+
+def _address(info: dict[str, str], line: str) -> int | None:
+    words = info.get(line, "").replace(",", "").split()
     try:
         return int(words[words.index("at") + 1], 16)
     except (ValueError, IndexError):
@@ -197,6 +208,12 @@ class Helper:
         raise AssertionError("unreachable")
 
     def erase(self, at: int, length: int, table: str) -> str:
+        """`length` bytes from `at` cleared, unless they are clear already:
+        asked first, as a write is, so a plan carried on after its last
+        steps - a new table among them, which the helper would refuse an
+        erase planned for the old one by - sends nothing it finished."""
+        if self.sha256(at, length) == plans.erased_sha256(length):
+            return "already clear\n"
         return self._text(f"/erase?at={at:#x}&len={length:#x}&table={table}", b"")
 
     def restart(self) -> str:
@@ -212,13 +229,27 @@ class Helper:
         on the device and compared with the plan's. `progress(done, of)`
         counts sectors written; `before(step)` is called as each step begins.
         A refusal part way says how many were written before it
-        (Refused.written). The plan's restart is left to the caller."""
+        (Refused.written). The plan's restart is left to the caller.
+
+        A new partition table, written last, is written only once every step
+        before it still reads back as planned, all of them hashed again: the
+        table makes the device start what they wrote, and a step checked
+        earlier may have been written over since (seen in the emulator: a
+        boot selection written over Safeboot's bytes, before the helper wrote
+        none where nothing else would start)."""
         table = plan.table_sha256
         done, total = 0, plan.blocks()
+        checked: list[tuple[int, int, str]] = []
         try:
             for step in plan.steps:
                 if before:
                     before(step)
+                if isinstance(step, plans.Write) and step.address == plans.TABLE_ADDRESS:
+                    for at, length, expected in checked:
+                        found = self.sha256(at, length)
+                        if found != expected:
+                            raise HelperError(f"{plan.name}: 0x{at:x}+0x{length:x} no longer reads back as "
+                                              "planned, so the partition table is not written")
                 if isinstance(step, plans.Write):
                     start, length = plan.span(step)
                     data = plans.padded(plan.blobs[step.blob][start:start + length])
@@ -242,6 +273,11 @@ class Helper:
                 if found != expected:
                     raise HelperError(f"{plan.name}: 0x{step.address:x}+0x{length:x} reads back as {found}, "
                                       f"not {expected}")
+                # An app's first sector, cleared first and written last
+                # (plans.app_steps): what the clearing checked is written over.
+                checked = [entry for entry in checked
+                           if entry[0] + entry[1] <= step.address or step.address + length <= entry[0]]
+                checked.append((step.address, length, expected))
         except Refused as exc:
             exc.written = done
             raise
