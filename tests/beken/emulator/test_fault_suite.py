@@ -1173,6 +1173,61 @@ class FaultAppliedTests(unittest.TestCase):
         self.assertEqual(self.step_result(is_converted=False), "FAIL")
 
 
+class ElsewhereScenarioTests(unittest.TestCase):
+    """A conversion cut off while the interim firmware runs, carried on with
+    this computer's records of the device's runs taken away, as on another
+    computer, and given no firmware: as the Espressif suite's."""
+
+    def test_at_each_step_the_interim_firmware_runs(self):
+        found = [sc["id"] for sc in fault_suite.scenarios() if sc.get("then") == fault_suite.ELSEWHERE]
+        self.assertEqual(found, ["sonoff>esphome:J1:crash-1-then-elsewhere", "sonoff>esphome:B4:crash-1-then-elsewhere",
+                                 "sonoff>esphome:J2:crash-1-then-elsewhere"])
+
+    def run_elsewhere(self, judged=None, converts=True):
+        from unittest import mock
+        import tempfile
+        sc = next(sc for sc in fault_suite.scenarios() if sc.get("then") == fault_suite.ELSEWHERE)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        log = Path(tmp.name) / "tool.log"
+        log.write_text("the first run\n")
+        runs = []
+
+        def tool(target, log_, new=False, firmware=True, **_):
+            runs.append(firmware)
+            if len(runs) > 1:
+                with open(log_, "a", encoding="utf-8") as out:
+                    out.write("a run after\n")
+            return SimpleNamespace(wait=lambda timeout=None: 0)
+        answers = iter([False, True])
+        instance = SimpleNamespace(tool=tool, last_state=lambda: {}, last_log=lambda: "", runs=lambda: [],
+                                   run_texts=list, last_events=list, records=lambda: Path(tmp.name) / "devices",
+                                   answering=lambda: next(answers, True))
+        self.answers = answers
+        with mock.patch.object(fault_suite, "wait_for_step", return_value=True), \
+                mock.patch.object(fault_suite, "inject"), mock.patch.object(fault_suite, "finish"), \
+                mock.patch.object(fault_suite, "recover"), mock.patch.object(fault_suite.time, "sleep"), \
+                mock.patch.object(fault_suite, "converted", side_effect=[False, converts, converts, converts]), \
+                mock.patch.object(fault_suite.fault_verdicts, "as_on_another_computer", return_value=["x/runs"]) \
+                as taken, \
+                mock.patch.object(fault_suite.fault_verdicts, "elsewhere_problem", return_value=judged) as judge:
+            outcome = fault_suite.step_scenario(instance, sc, "esphome", log, notes := {})
+        return outcome, runs, taken, judge, notes
+
+    def test_the_records_go_then_runs_without_the_firmware_judged_from_there(self):
+        outcome, runs, taken, judge, notes = self.run_elsewhere()
+        self.assertEqual(outcome["verdict"], "PASS")
+        self.assertEqual(runs, [True, False])
+        taken.assert_called_once()
+        self.assertEqual(notes["elsewhere"], ["x/runs"])
+        self.assertEqual(judge.call_args.args[:2], ("a run after\n", "esphome"))
+        # Carried on once the interim firmware answered, not before.
+        self.assertIsNone(next(self.answers, None))
+
+    def test_what_the_runs_after_did_wrong_is_the_verdict(self):
+        self.assertEqual(self.run_elsewhere("FAIL-ASKED-FIRMWARE")[0]["verdict"], "FAIL-ASKED-FIRMWARE")
+
+
 class RecoverTests(unittest.TestCase):
     def test_the_device_is_switched_off_and_on_only_where_the_run_said_to(self):
         # As it stopped: advice in a step the run went on from is not for the person now.
@@ -1852,17 +1907,18 @@ class CancelRunsTests(unittest.TestCase):
     def test_after_ctrl_c_twice_a_person_carries_on_starts_afresh_or_switches(self):
         result, made, _ = self.runs("continue")
         self.assertEqual(result, "PASS")
-        self.assertEqual(made[1], ("openbeken", {"new": False}))
+        self.assertEqual(made[1], ("openbeken", {"new": False, "firmware": True}))
         _, made, _ = self.runs("new")
-        self.assertEqual(made[1], ("openbeken", {"new": True}))
+        self.assertEqual(made[1], ("openbeken", {"new": True, "firmware": True}))
         _, made, route = self.runs("switch")
-        self.assertEqual(made[1], ("esphome", {"new": False}))
+        self.assertEqual(made[1], ("esphome", {"new": False, "firmware": True}))
         self.assertEqual(route, "sonoff>esphome")   # converted to the other firmware
 
     def test_a_switch_refused_part_way_is_started_again_with_new_as_the_run_says(self):
         refused = f"The device {fault_suite.SWITCH_REFUSED} ESPHome part way. Start again with --new."
         _, made, route = self.runs("switch", said=(refused,), converts_after=2)
-        self.assertEqual(made[1:], [("esphome", {"new": False}), ("esphome", {"new": True})])
+        self.assertEqual(made[1:], [("esphome", {"new": False, "firmware": True}),
+                                    ("esphome", {"new": True, "firmware": True})])
         self.assertEqual(route, "sonoff>esphome")
 
 

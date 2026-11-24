@@ -124,21 +124,41 @@ def parse_info(body: str) -> dict[str, str]:
 def slot_address(info: dict[str, str]) -> int | None:
     """Where the slot the helper runs from begins, from /info's "running slot"
     ("ota_1 at 0x210000, 0x1f0000 bytes")."""
-    return _address(info, "running slot")
+    return _slot(info)[0]
+
+
+def slot_end(info: dict[str, str]) -> int | None:
+    """Where the slot the helper runs from ends, from /info's "running slot"."""
+    at, size = _slot(info)
+    return None if at is None or size is None else at + size
 
 
 def fallback_address(info: dict[str, str]) -> int | None:
     """Where the slot the helper would restart into begins, from /info's
     "fallback slot" ("ota_0 at 0x20000, 0x1f0000 bytes"); None for "none"."""
-    return _address(info, "fallback slot")
+    return _slot(info, "fallback slot")[0]
 
 
-def _address(info: dict[str, str], line: str) -> int | None:
+def own_image(info: dict[str, str]) -> tuple[int | None, int | None]:
+    """Where the helper's own image begins and ends, from /info's "own image"
+    ("0x210000 to 0x2b8000")."""
+    words = info.get("own image", "").split()
+    try:
+        return int(words[0], 16), int(words[2], 16)
+    except (ValueError, IndexError):
+        return None, None
+
+
+def _slot(info: dict[str, str], line: str = "running slot") -> tuple[int | None, int | None]:
     words = info.get(line, "").replace(",", "").split()
     try:
-        return int(words[words.index("at") + 1], 16)
+        at = int(words[words.index("at") + 1], 16)
     except (ValueError, IndexError):
-        return None
+        return None, None
+    try:
+        return at, int(words[words.index("bytes") - 1], 16)
+    except (ValueError, IndexError):
+        return at, None
 
 
 class Helper:
@@ -179,6 +199,10 @@ class Helper:
 
     def info(self) -> dict[str, str]:
         return parse_info(self._text("/info"))
+
+    def efuse(self) -> bytes:
+        """The chip's eFuses, as the backup keeps them: its MAC among them."""
+        return self._request("/efuse")
 
     def version(self) -> tuple[int, ...] | None:
         lines = self._text("/status").splitlines()

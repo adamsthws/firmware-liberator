@@ -13,12 +13,12 @@ from __future__ import annotations
 import time
 from typing import Any, TYPE_CHECKING
 
-from tools.autoflash import detect, esphome, join, kinds, names, openbeken, output, records, runs
+from tools.autoflash import detect, esphome, join, kinds, names, openbeken, output, records, run_record, runs
 from tools.autoflash.errors import Abort
 from tools.autoflash.routes import arrival
 from tools.autoflash.routes.arrival import NotBack, NotTaken, until_back
 from tools.autoflash.routes.beken import images, onward
-from tools.beken import backup
+from tools.beken import backup, interim_marker, layouts
 
 if TYPE_CHECKING:
     from tools.autoflash.context import Context
@@ -108,8 +108,92 @@ def step_openbeken_check(ctx: Context, wait: float = ARRIVAL_WAIT, *, interim: b
 def step_interim_check(ctx: Context, wait: float = ARRIVAL_WAIT) -> dict[str, Any]:
     """J1 - the interim firmware (OpenBeken, images.INTERIM) started and on
     the home Wi-Fi, as K1 - there only to back the device up, then fetch the
-    firmware chosen - and saying it is the interim firmware (AutoflashInterim)."""
-    return step_openbeken_check(ctx, wait, interim=True)
+    firmware chosen - and saying it is the interim firmware (AutoflashInterim).
+    The run's record on the device, which B2 sent after the marker, is
+    checked, and written again where it is not this run's (keep_record)."""
+    result = step_openbeken_check(ctx, wait, interim=True)
+    keep_record(ctx, ctx.state.input("device_ip"))
+    return result
+
+
+# ------------------------------------------------- the run's record of itself
+# The Beken difference (run_record.py): Sonoff's firmware is gone from the
+# device once B2's image is installed, and B4's backup is the same wherever it
+# is read - the device's own data, Sonoff's firmware beside it from the public
+# dump - so a record here always says Sonoff's firmware is whole, as a backup
+# read now is as full as one ever is. The record goes into the download slot
+# after the interim firmware's marker, sent with it at B2 (record_sectors):
+# the stock updater writes what follows an image and erases nothing past it,
+# so a record left at the slot's end by an earlier run would stay; sent with
+# the image, every install has its own. OpenBeken writes there (POST
+# /api/flash, from the slot's start on) for J1's and B4's.
+
+
+def download_start(kind: kinds.Kind) -> int:
+    """Where the kind's download slot begins, which the stock updater writes
+    B2's file into."""
+    return next(start for name, start, _ in layouts.of(kind.layout).partitions if name == "ota")
+
+
+def record_at(ctx: Context) -> int:
+    """Where the run's record is: after this release's interim firmware's
+    marker (interim_marker.record_offset). An interim of another release, of
+    another size, has its record elsewhere, and is carried on as without one."""
+    image, _ = images.image(ctx, images.INTERIM["esphome"])
+    return download_start(kinds.of_run(ctx.state)) + interim_marker.record_offset(len(image))
+
+
+def this_record(ctx: Context) -> run_record.Record:
+    kind = kinds.of_run(ctx.state)
+    return run_record.of_run(ctx, chip=kind.chip, flash_size=layouts.of(kind.layout).flash_size,
+                             backup_taken=ctx.state.input("backup_outcome") in records.BACKUP_TAKEN)
+
+
+def record_sectors(ctx: Context) -> bytes:
+    """The run's record as B2 sends it after the marker: its first place, the
+    other cleared. Both cleared where there is none to send - the device's MAC
+    not known yet, which tells the record is its - and that is logged: as on
+    an Espressif device, a record never stops the run; J1 writes it once the
+    device is found."""
+    try:
+        return run_record.encode(this_record(ctx), 1) + b"\xff" * run_record.SECTOR
+    except ValueError as exc:
+        output.log_only(f"    The device's record of this run was not sent with it: {exc}")
+        return b"\xff" * run_record.SIZE
+
+
+def keep_record(ctx: Context, host: str | None) -> None:
+    """The run's record on the device brought up to date: written in the
+    place not holding the latest (run_record.next_write) by OpenBeken, checked,
+    where what is there is not this record. Never stops the run: the record
+    is for a computer that carries it on, and a run without one is carried
+    on here."""
+    try:
+        at = record_at(ctx)
+        record = this_record(ctx)
+        write = run_record.to_write(openbeken.read_flash(host, at, run_record.SIZE), record)
+        if write is None:
+            return
+        offset, sector = write
+        openbeken.write_flash(host, at + offset, sector)
+    except (OSError, ValueError, Abort) as exc:
+        output.log_only(f"    The device's record of this run was not written: {exc}")
+        return
+    output.log_only(f"    The device's record of this run written at 0x{at + offset:x}: to {record.firmware}, "
+                    f"backup {'taken' if record.backup_taken else 'not taken'}.")
+
+
+def record_on(ctx: Context, host: str) -> run_record.Record | None:
+    """The run's record on the interim firmware at `host` to carry on
+    (run_record.found_on, run_record.to_carry_on), checked against what the
+    device says of itself. The run's kind is known, from the device's driver
+    (AutoflashKind)."""
+    def facts(_: run_record.Record) -> dict[str, Any]:
+        info = openbeken.info(host) or {}
+        return {"chip": str(info.get("chipset") or "").lower(), "flash_size": None,
+                "mac": str(info.get("mac") or "") or None}
+    return run_record.to_carry_on(ctx, run_record.found_on(
+        lambda: openbeken.read_flash(host, record_at(ctx), run_record.SIZE), facts, (OSError, Abort)))
 
 
 def step_backup(ctx: Context) -> dict[str, Any]:
@@ -125,6 +209,8 @@ def step_backup(ctx: Context) -> dict[str, Any]:
         return {"outcome": "not taken", "stage_outcome": "skipped"}
     outcome = _back_up(ctx, mac)
     ctx.state.set_input("backup_outcome", outcome)
+    if runs.run_source(ctx.state) == "interim" or ctx.state.is_done("J1"):
+        keep_record(ctx, ctx.state.input("device_ip"))
     return {"outcome": outcome, "stage_outcome": records.BACKUP_OUTCOMES[outcome][0]}
 
 

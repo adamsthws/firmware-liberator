@@ -10,7 +10,7 @@ from unittest import mock
 
 from tests.autoflash.routes.espressif.test_identity import IDENTITY, MAC
 from tests.espressif.test_helper_protocol import LAYOUT, StandIn, serve
-from tools.autoflash import esphome, motor, output, plans, prompts, records, setup_network
+from tools.autoflash import esphome, motor, output, plans, prompts, records, run_record, setup_network
 from tools.autoflash.errors import Abort, CutOff, Transient
 from tools.autoflash.routes.espressif import helper, identity, images, installer, mover
 from tools.autoflash.state import RunState
@@ -18,6 +18,7 @@ from tools.espressif import chips, helper_protocol, layouts, sonoff_identity
 
 
 HAS_FALLBACK = installer.has_fallback   # as the helper's /status says, where a test asks
+WRITE_RECORD = helper.write_record   # stood in for but by RecordTests, which try it
 
 
 class HelperTestCase(unittest.TestCase):
@@ -37,6 +38,7 @@ class HelperTestCase(unittest.TestCase):
                       mock.patch.object(identity, "from_backup", return_value=IDENTITY),
                       mock.patch.object(esphome, "is_esphome", return_value=False),
                       mock.patch.object(motor, "drives", return_value=False),
+                      mock.patch.object(helper, "write_record"),
                       mock.patch.object(prompts, "section")):
             patch.start()
             self.addCleanup(patch.stop)
@@ -141,6 +143,17 @@ class HelperRouteTests(HelperTestCase):
             _, kept = helper.identity_sector(self.ctx, mock.Mock(), LAYOUT)
         self.assertEqual(kept, {"identity_kept": False})
         identity.from_backup.assert_not_called()
+
+    def test_an_identity_kept_on_the_device_is_taken_before_sonoffs_settings(self):
+        # A run carried on from another computer, S1 having written Tasmota's
+        # settings over Sonoff's after the identity's sector.
+        self.device.flash[sonoff_identity.SECTOR_AT:] = sonoff_identity.to_sector(IDENTITY)
+        with mock.patch.object(identity, "from_backup", return_value=None), \
+                mock.patch.object(sonoff_identity, "from_nvs") as from_nvs:
+            result, _ = self.install()
+        from_nvs.assert_not_called()
+        self.assertEqual(result["identity_from"], "the sector that keeps it on the device")
+        self.assertEqual(result["identity_sha256"], hashlib.sha256(sonoff_identity.to_sector(IDENTITY)).hexdigest())
 
     def test_an_identity_read_from_sonoffs_settings_through_the_helper(self):
         nvs = bytes(range(256)) * 0x10
@@ -455,6 +468,166 @@ class TasmotaLayoutTests(HelperTestCase):
         home.assert_called_once_with()
 
 
+class RecordTests(HelperTestCase):
+    """The run's record of itself on the device (helper.write_record,
+    record_on): a sector past the helper's image, in its own slot, read back
+    by a computer that carries the run on."""
+
+    def setUp(self):
+        super().setUp()
+        self.ctx.state.set_input("firmware", "esphome")
+        self.at = self.device.own[1] + plans.SECTOR
+
+    def record(self):
+        return run_record.latest(bytes(self.device.flash[self.at:self.at + run_record.SIZE]))
+
+    def test_it_goes_a_sector_past_the_helpers_image_changing_nothing_of_sonoffs(self):
+        WRITE_RECORD(self.ctx, helper_protocol.Helper(self.host))
+        place, sequence, record = self.record()
+        self.assertEqual((place, sequence, record.kind, record.firmware), (0, 1, "sonoff-s60", "esphome"))
+        self.assertEqual((record.chip, record.flash_size, record.table_sha256),
+                         ("esp32c3", 0x400000, LAYOUT.table_sha256))
+        self.assertTrue(record.sonoff_whole)
+        self.assertFalse(record.backup_taken)
+        self.assertEqual(self.device.writes, [(self.at, plans.SECTOR, True)])
+        # Before the backup: Sonoff's firmware is still the next start.
+        self.assertTrue(HAS_FALLBACK(self.host))
+
+    def test_it_says_the_backup_taken_and_sonoffs_firmware_written_over(self):
+        WRITE_RECORD(self.ctx, helper_protocol.Helper(self.host))
+        self.ctx.state.set_input("backup_outcome", "saved")
+        WRITE_RECORD(self.ctx, helper_protocol.Helper(self.host))
+        self.assertEqual(self.record()[:2], (1, 2))
+        self.assertTrue(self.record()[2].backup_taken and self.record()[2].sonoff_whole)
+        self.ctx.state.mark("D5", "attempted")
+        WRITE_RECORD(self.ctx, helper_protocol.Helper(self.host))
+        self.assertEqual(self.record()[:2], (0, 3))
+        self.assertFalse(self.record()[2].sonoff_whole)
+
+    def test_d5_writes_nothing_until_the_record_says_sonoffs_firmware_written_over(self):
+        # Seen by review: D5 went on with its record not written, and a
+        # computer carrying the run on took what was left for a full backup.
+        self.device.fail = [("/write", helper_protocol.UNSAFE)]
+        with mock.patch.object(helper, "write_record", WRITE_RECORD), self.assertRaisesRegex(Transient, "written over"):
+            helper.step_bootloader(self.ctx)
+        self.assertEqual(self.device.writes, [])
+        with mock.patch.object(helper, "write_record", WRITE_RECORD):
+            helper.step_bootloader(self.ctx)
+        self.assertFalse(self.record()[2].sonoff_whole)
+        self.assertEqual(self.device.writes[0], (self.at, plans.SECTOR, True))
+
+    def test_whole_only_where_the_device_says_so_too(self):
+        # A fresh run over an earlier run's record is no longer whole, whatever
+        # this run has done; ESPHome's bootloader alone, a device given its
+        # Sonoff firmware back (R1), is.
+        earlier = run_record.Record(kind="sonoff-s60", firmware="esphome", chip="esp32c3", flash_size=0x400000,
+                                    mac_sha256=run_record.mac_sha256(MAC), run="earlier", begun="2026-11-01",
+                                    sonoff_whole=False)
+        self.device.flash[self.at:self.at + plans.SECTOR] = run_record.encode(earlier, 1)
+        WRITE_RECORD(self.ctx, helper_protocol.Helper(self.host))
+        self.assertFalse(self.record()[2].sonoff_whole)
+        self.assertNotEqual(self.record()[2].run, "earlier")
+        self.device.flash[self.at:self.at + run_record.SIZE] = b"\xff" * run_record.SIZE
+        bootloader = images.published_bootloader(chips.ESP32C3)
+        self.device.flash[:len(bootloader)] = bootloader
+        WRITE_RECORD(self.ctx, helper_protocol.Helper(self.host))
+        self.assertTrue(self.record()[2].sonoff_whole)
+
+    def test_one_saying_it_all_already_is_not_written_again(self):
+        WRITE_RECORD(self.ctx, helper_protocol.Helper(self.host))
+        WRITE_RECORD(self.ctx, helper_protocol.Helper(self.host))
+        self.assertEqual(self.device.writes, [(self.at, plans.SECTOR, True)])
+
+    def test_d5_writes_it_before_the_bootloader(self):
+        with mock.patch.object(helper, "write_record") as written:
+            written.side_effect = lambda ctx, found, **_: self.assertEqual(self.device.writes, [])
+            helper.step_bootloader(self.ctx)
+        written.assert_called_once()
+
+    def test_where_the_helper_moves_it_goes_first(self):
+        # Sonoff's firmware ran from ota_1: the helper copies itself there for
+        # Tasmota, and finds the record where it starts.
+        self.device.running, self.device.own = 0, (LAYOUT.ota[0], LAYOUT.ota[0] + 0x90000)
+        with mock.patch.object(helper.setup_network, "upload_to_bridge") as sent, \
+                mock.patch.object(helper.time, "sleep"), \
+                mock.patch.object(chips.Chip, "bridge_app", return_value=b"\xe9 the helper"), \
+                mock.patch.object(helper, "reach", return_value=helper_protocol.Helper(self.host)), \
+                mock.patch.object(helper, "running_slot", side_effect=[0, 1]), \
+                mock.patch.object(helper, "write_record",
+                                  side_effect=lambda *a, **k: (WRITE_RECORD(*a, **k), sent.assert_not_called())):
+            helper.into_other_slot(self.ctx, helper_protocol.Helper(self.host), LAYOUT, "why")
+        self.device.running, self.device.own = 1, (LAYOUT.ota[1], LAYOUT.ota[1] + 0x90000)
+        self.assertIsNotNone(helper.record_of(self.host))
+
+    def test_where_the_helper_moves_over_sonoffs_app_it_goes_all_the_same(self):
+        # Seen in the emulator (S60, to Tasmota): the slot it moves to holds
+        # Sonoff's app there, which its upload leaves past its own image.
+        self.device.running, self.device.own = 0, (LAYOUT.ota[0], LAYOUT.ota[0] + 0x90000)
+        at = LAYOUT.ota[1] + 0x90000 + plans.SECTOR
+        self.device.flash[at:at + run_record.SIZE] = b"\xe9app" * (run_record.SIZE // 4)
+        WRITE_RECORD(self.ctx, helper_protocol.Helper(self.host), slot=LAYOUT.ota[1])
+        self.assertIsNotNone(run_record.latest(bytes(self.device.flash[at:at + run_record.SIZE])))
+
+    def test_read_back_on_the_device_it_was_written_for(self):
+        WRITE_RECORD(self.ctx, helper_protocol.Helper(self.host))
+        self.assertEqual(helper.record_of(self.host), self.record()[2])
+        self.device.mac = "12:34:56:ab:cd:00"
+        self.assertIsNone(helper.record_of(self.host))
+        output.tell.assert_called_once()
+        self.assertIn("another device's MAC", output.tell.call_args.args[0])
+
+    def test_a_table_written_since_is_the_tasmota_routes_alone(self):
+        from tests.autoflash.test_plans import tasmota_table
+        WRITE_RECORD(self.ctx, helper_protocol.Helper(self.host))
+        self.device.flash[plans.TABLE_ADDRESS:plans.TABLE_ADDRESS + plans.SECTOR] = tasmota_table()
+        self.assertIsNone(helper.record_of(self.host))   # ESPHome's route writes no table
+        self.device.flash[plans.TABLE_ADDRESS:plans.TABLE_ADDRESS + plans.SECTOR] = LAYOUT.table
+        self.ctx.state.set_input("firmware", "tasmota")
+        WRITE_RECORD(self.ctx, helper_protocol.Helper(self.host))
+        self.device.flash[plans.TABLE_ADDRESS:plans.TABLE_ADDRESS + plans.SECTOR] = tasmota_table()
+        self.assertEqual(helper.record_of(self.host).firmware, "tasmota")
+
+    def test_none_there_is_none(self):
+        self.assertIsNone(helper.record_of(self.host))
+        output.tell.assert_not_called()
+
+    def test_one_that_cannot_be_read_is_none_and_logged(self):
+        WRITE_RECORD(self.ctx, helper_protocol.Helper(self.host))
+        self.device.fail = [("/flash", helper_protocol.UNSAFE)]
+        self.assertIsNone(helper.record_of(self.host))
+        self.assertIn("could not be read", output.log_only.call_args.args[0])
+
+    def test_a_later_format_stops_the_run(self):
+        WRITE_RECORD(self.ctx, helper_protocol.Helper(self.host))
+        with mock.patch.object(run_record, "FORMAT", 0), self.assertRaisesRegex(Abort, "format 1"):
+            helper.record_of(self.host)
+
+    def test_one_it_cannot_write_never_stops_the_run(self):
+        self.device.fail = [("/write", helper_protocol.UNSAFE)]
+        WRITE_RECORD(self.ctx, helper_protocol.Helper(self.host))
+        self.assertIsNone(self.record())
+        self.assertIn("was not written", output.log_only.call_args.args[0])
+
+    def test_d5_clears_what_an_earlier_app_left_there_then_writes_it(self):
+        # Seen by review: a stock update that erases only as far as its image
+        # leaves an earlier app's bytes there, and D5 refused for good. In
+        # both of the record's places: the one not written is cleared too.
+        self.device.flash[self.at:self.at + 8] = b"\xe9oldapp!"
+        self.device.flash[self.at + run_record.SECTOR:self.at + run_record.SECTOR + 8] = b"oldapp!!"
+        with mock.patch.object(helper, "write_record", WRITE_RECORD):
+            helper.step_bootloader(self.ctx)
+        self.assertFalse(self.record()[2].sonoff_whole)
+        self.assertEqual(self.device.flash[self.at + run_record.SECTOR:self.at + run_record.SIZE],
+                         b"\xff" * run_record.SECTOR)
+        self.assertTrue(HAS_FALLBACK(self.host))   # nothing pinned: the helper's own tail
+
+    def test_never_over_something_else(self):
+        self.device.flash[self.at:self.at + 4] = b"\xe9abc"
+        WRITE_RECORD(self.ctx, helper_protocol.Helper(self.host))
+        self.assertEqual(self.device.writes, [])
+        self.assertIn("holds something else", output.log_only.call_args.args[0])
+
+
 class OnTasmotaSafebootTests(unittest.TestCase):
     """Whether S1 is done already: the device answers as Tasmota's safeboot,
     on the home network or on its own."""
@@ -586,6 +759,17 @@ class SonoffBackTests(HelperTestCase):
         self.assertEqual(result["from"], "backup")
         flash = (self.backup / "flash.bin").read_bytes()
         self.assertEqual(bytes(self.device.flash[0x1F000:0x20000]), flash[0x1F000:0x20000])
+
+    def test_an_installer_left_restarts_into_sonoffs_own_firmware_only(self):
+        self.as_backed_up()
+        self.assertTrue(helper.restarts_into_sonoff(self.host))
+        self.device.flash[LAYOUT.ota[0] + plans.APP_PROJECT_AT:LAYOUT.ota[0] + plans.APP_PROJECT_END] = \
+            b"esphome".ljust(32, b"\0")
+        self.assertFalse(helper.restarts_into_sonoff(self.host))
+        with mock.patch.object(helper_protocol.Helper, "writes", return_value=False), \
+                mock.patch.object(installer, "has_fallback", return_value=True) as earlier:
+            self.assertTrue(helper.restarts_into_sonoff(self.host))   # an earlier bridge: Sonoff's or none
+        earlier.assert_called_once_with(self.host)
 
     def test_a_fallback_that_is_not_sonoffs_own_is_never_restarted_into(self):
         # ESPHome written whole beside the helper verifies too.

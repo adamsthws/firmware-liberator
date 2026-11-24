@@ -636,6 +636,14 @@ class LogTests(unittest.TestCase):
         self.assertIn(json.dumps({"calibrate_time": 1234, "motorDriverReverse": 0}), said)
         self.assertIn("its Sonoff backup", said)
 
+    def test_a_setup_from_the_devices_record_of_its_run_says_so(self):
+        # Carried on from another computer (run_record.take): no firmware ran it.
+        context = ctx()
+        context.state.set_input("motor_running", motor.FROM_RECORD)
+        self.assertEqual(motor.where_from(context), "the device's record of its run")
+        context.state.set_input("motor_running", "esphome")
+        self.assertEqual(motor.where_from(context), "the esphome it ran")
+
 
 if __name__ == "__main__":
     unittest.main()

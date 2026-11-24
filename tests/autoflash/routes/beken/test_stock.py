@@ -200,8 +200,17 @@ class FromStockTests(unittest.TestCase):
             image, _ = images.image(ctx, "openbeken")
             self.assertEqual(result["firmware"], "openbeken")
             # The same image and the marker after it, by which it knows itself the
-            # interim firmware - all of it in the container, its CRC over all of it.
-            sent_payload = interim_marker.with_marker(image)
+            # interim firmware, then the run's record of itself - all of it in
+            # the container, its CRC over all of it.
+            from tools.autoflash import run_record
+            from tools.autoflash.routes.beken import arrived
+            sent_payload = interim_marker.with_marker(image, arrived.record_sectors(ctx))
+            at = interim_marker.record_offset(len(image))
+            self.assertEqual(len(sent_payload), at + run_record.SIZE)
+            _, sequence, record = run_record.latest(sent_payload[at:])
+            self.assertEqual((sequence, record.kind, record.firmware, record.run, record.backup_taken),
+                             (1, "sonoff-s61", "esphome", ctx.state.data["run_id"], False))
+            self.assertEqual(sent_payload[at + run_record.SECTOR:], b"\xff" * run_record.SECTOR)
             self.assertEqual(sent["firmware"], fota_wrap.wrap(sent_payload, name=S61.wrapper_model,
                                                               version=images.FOTA_VERSION))
             self.assertEqual(sent["firmware"][116:], sent_payload)

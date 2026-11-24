@@ -5,7 +5,7 @@ and found again on its way back to Sonoff's firmware (R1).
 
 from __future__ import annotations
 
-from typing import Any, TYPE_CHECKING
+from typing import Any, Callable, TYPE_CHECKING
 
 from tools.autoflash import hostsys, kinds, output, plans, records, report_data
 from tools.autoflash.errors import Abort
@@ -58,29 +58,36 @@ def from_settings(ctx: Context, layout: Layout) -> Identity | None:
 
 
 def kept_in_sector(ctx: Context) -> Identity | None:
-    """The identity in the sector at the top of the device's flash, found by what
-    the sector says it is, whatever the table: on Tasmota's layout the table's
-    entry for it may have gone with a reflash, which is said. On Sonoff's
-    layout it is the end of ota_1, past any firmware written there: the
-    updates that bring a device back to the hub write only as far as their
-    image, so it is still there when the startup firmware has wiped the
-    settings (its persist-settings.patch), and its checksum shows it whole.
-    A read that fails raises, as from_settings."""
+    """The identity in the sector at the top of the device's flash, read
+    through the Berry Tasmota (in_sector), found by what the sector says it
+    is, whatever the table: on Tasmota's layout the table's entry for it may
+    have gone with a reflash, which is said. A read that fails raises, as
+    from_settings."""
     if SIMULATE_NONE:
         return None
     device = ctx.device
-    header = device.read_region(sonoff_identity.SECTOR_AT, sonoff_identity.HEADER.size)
-    if header[:len(sonoff_identity.MAGIC)] != sonoff_identity.MAGIC:
-        return None
-    length = sonoff_identity.HEADER.unpack(header)[2]
-    sector = header + device.read_region(sonoff_identity.SECTOR_AT + len(header),
-                                         min(length, sonoff_identity.SECTOR_SIZE - len(header)))
-    identity = sonoff_identity.from_sector(sector)
+    identity = in_sector(device.read_region)
     if identity is not None and device.sha_region(plans.TABLE_ADDRESS, plans.SECTOR) == OFFICIAL_TABLE_SHA256:
         output.say("    The device's partition table no longer has the entry for the sector that")
         output.say("    keeps its Sonoff identity (Tasmota written over it whole, say), but the")
         output.say("    sector itself is there.")
     return identity
+
+
+def in_sector(read: Callable[[int, int], bytes]) -> Identity | None:
+    """The identity in the sector at the top of the flash, as `read(at,
+    length)` reads the device - through the Berry Tasmota, or the helper -
+    if the sector holds one whole (its checksum says). On Sonoff's layout it
+    is the end of ota_1, past any firmware written there: the updates that
+    bring a device back to the hub write only as far as their image, so it is
+    still there when the startup firmware has wiped the settings (its
+    persist-settings.patch), or once S1 has written Tasmota's over Sonoff's."""
+    header = read(sonoff_identity.SECTOR_AT, sonoff_identity.HEADER.size)
+    if header[:len(sonoff_identity.MAGIC)] != sonoff_identity.MAGIC:
+        return None
+    length = sonoff_identity.HEADER.unpack(header)[2]
+    return sonoff_identity.from_sector(header + read(sonoff_identity.SECTOR_AT + len(header),
+                                                     min(length, sonoff_identity.SECTOR_SIZE - len(header))))
 
 
 def account_record(ctx: Context, identity: Identity | None = None, mac: str | None = None) -> dict[str, Any] | None:

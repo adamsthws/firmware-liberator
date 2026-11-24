@@ -4,6 +4,7 @@ end-of-run checks, and the readout a readout keeps."""
 import hashlib
 import io
 import json
+import shutil
 import tarfile
 import tempfile
 import time
@@ -801,6 +802,153 @@ class EvidenceTests(unittest.TestCase):
             fault_verdicts.keep_evidence(records, folder)
             self.assertEqual(sorted(path.name for path in (folder / "evidence").rglob("*") if path.is_file()),
                              ["backup.json"])
+
+
+class ElsewhereTests(unittest.TestCase):
+    """A device taken elsewhere: this computer's records of its runs taken
+    away (as_on_another_computer), and the run that carries it on judged
+    (elsewhere_problem)."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.records = self.root / "devices"
+        device = self.records / "12-34-56-ab-cd-ef"
+        (device / "runs" / "1").mkdir(parents=True)
+        (device / "runs" / "1" / "run.log").write_text("a run\n")
+        (device / "sonoff-backup").mkdir()
+        (device / "sonoff-backup" / "flash.bin").write_bytes(b"F" * 64)
+        (device / "sonoff-backup" / "flash.bin").chmod(0o400)
+        (device / "device.json").write_text("{}")
+
+    def test_runs_and_backups_are_kept_then_taken_away(self):
+        kept = self.root / "kept"
+        taken = fault_verdicts.as_on_another_computer(self.records, kept)
+        self.assertEqual(sorted(taken), ["12-34-56-ab-cd-ef/device.json", "12-34-56-ab-cd-ef/runs",
+                                         "12-34-56-ab-cd-ef/sonoff-backup"])
+        self.assertEqual((kept / "12-34-56-ab-cd-ef/sonoff-backup/flash.bin").read_bytes(), b"F" * 64)
+        self.assertEqual((kept / "12-34-56-ab-cd-ef/runs/1/run.log").read_text(), "a run\n")
+        # The device's record too (its eWeLink identity, model, stock version): the
+        # computer carrying on must find its own, not the first one's.
+        self.assertEqual((kept / "12-34-56-ab-cd-ef/device.json").read_text(), "{}")
+        device = self.records / "12-34-56-ab-cd-ef"
+        self.assertEqual(list(device.iterdir()), [])
+
+    def test_each_rule_is_closed_as_it_was_opened(self):
+        # A Windows rule by the name it was added under, a macOS one by its program.
+        from tools.autoflash import hostsys
+        rules = [hostsys.FirewallRule("windows", "192.0.2.50", [8088], {"name": "autoflash-x"}),
+                 hostsys.FirewallRule("macos", "192.0.2.50", [8088], {"program": "/usr/bin/python3.12"})]
+        state = self.records / "12-34-56-ab-cd-ef" / "runs" / "1" / "autoflash-state.json"
+        state.write_text(json.dumps({"inputs": {"firewall_rules": [rule.to_json() for rule in rules]}}),
+                         encoding="utf-8")
+        closed = []
+        fault_verdicts.go_elsewhere(self.records, self.root / "kept", closed.append)
+        self.assertEqual(closed, [["netsh", "advfirewall", "firewall", "delete", "rule", "name=autoflash-x 192.0.2.50"],
+                                  ["/usr/libexec/ApplicationFirewall/socketfilterfw", "--remove",
+                                   "/usr/bin/python3.12"]])
+
+    def test_a_device_with_nothing_but_its_record_has_it_kept(self):
+        device = self.records / "12-34-56-ab-cd-00"
+        device.mkdir()
+        (device / "device.json").write_text('{"model": "x"}')
+        fault_verdicts.as_on_another_computer(self.records, self.root / "kept")
+        self.assertEqual((self.root / "kept/12-34-56-ab-cd-00/device.json").read_text(), '{"model": "x"}')
+
+    def test_a_first_computers_record_left_behind_is_an_error(self):
+        real = shutil.rmtree
+        with mock.patch.object(fault_verdicts.shutil, "rmtree", side_effect=lambda path: None
+                               if Path(path).name == "runs" else real(path)), \
+                self.assertRaisesRegex(OSError, "still there: 12-34-56-ab-cd-ef/runs"):
+            fault_verdicts.as_on_another_computer(self.records, self.root / "kept")
+
+    def test_going_elsewhere_closes_the_rules_left_open_first(self):
+        from tools.autoflash.hostsys import FirewallRule
+        rule = FirewallRule("ufw", "192.0.2.50", [8088], {"name": "autoflash"})
+        state = self.records / "12-34-56-ab-cd-ef" / "runs" / "1" / "autoflash-state.json"
+        state.write_text(json.dumps({"inputs": {"firewall_rules": [rule.to_json()]}}), encoding="utf-8")
+        closed = []
+        taken = fault_verdicts.go_elsewhere(self.records, self.root / "kept", closed.append)
+        self.assertEqual(closed, [["ufw", "delete", "allow", "from", "192.0.2.50", "to", "any", "port", "8088",
+                                   "proto", "tcp"]])
+        self.assertIn("12-34-56-ab-cd-ef/runs", taken)
+        # A computer that cannot close them is said, its records left where they are.
+        state = self.records / "12-34-56-ab-cd-ef" / "runs" / "2" / "autoflash-state.json"
+        state.parent.mkdir(parents=True)
+        state.write_text(json.dumps({"inputs": {"firewall_rules": [rule.to_json()]}}), encoding="utf-8")
+        with self.assertRaisesRegex(OSError, "nothing to close them"):
+            fault_verdicts.go_elsewhere(self.records, self.root / "kept", None)
+        self.assertTrue(state.is_file())
+
+    def test_a_device_with_no_runs_here_has_its_backup_taken_all_the_same(self):
+        # And taken away again: kept beside what an earlier time kept.
+        kept = self.root / "kept"
+        other = self.records / "12-34-56-ab-cd-00" / "sonoff-backup"
+        other.mkdir(parents=True)
+        (other / "flash.bin").write_bytes(b"O")
+        (self.records / "12-34-56-ab-cd-00" / "runs").touch()   # not a folder: passed over
+        (kept / "12-34-56-ab-cd-00" / "sonoff-backup").mkdir(parents=True)
+        taken = fault_verdicts.as_on_another_computer(self.records, kept)
+        self.assertIn("12-34-56-ab-cd-00/sonoff-backup", taken)
+        self.assertIn("12-34-56-ab-cd-ef/sonoff-backup", taken)
+        self.assertEqual((kept / "12-34-56-ab-cd-00/sonoff-backup/flash.bin").read_bytes(), b"O")
+
+    def test_the_firewall_rules_runs_left_open_are_found(self):
+        from tools.autoflash.hostsys import FirewallRule
+        rule = FirewallRule("ufw", "192.0.2.50", [8088, 8089], {"name": "autoflash"})
+        state = self.records / "12-34-56-ab-cd-ef" / "runs" / "1" / "autoflash-state.json"
+        state.write_text(json.dumps({"inputs": {"firewall_rules": [rule.to_json()]}}), encoding="utf-8")
+        (self.records / "12-34-56-ab-cd-ef" / "runs" / "2").mkdir()
+        (self.records / "12-34-56-ab-cd-ef" / "runs" / "2" / "autoflash-state.json").write_text("{", encoding="utf-8")
+        self.assertEqual(fault_verdicts.open_firewall_rules(self.records), [rule])
+
+    def test_a_backup_not_copied_whole_is_never_taken_away(self):
+        real = shutil.copytree
+
+        def spoilt(source, target, *args, **kwargs):
+            real(source, target, *args, **kwargs)
+            for path in Path(target).rglob("flash.bin"):
+                path.chmod(0o600)
+                path.write_bytes(b"spoilt")
+        with mock.patch.object(fault_verdicts.shutil, "copytree", side_effect=spoilt), \
+                self.assertRaisesRegex(OSError, "not copied whole"):
+            fault_verdicts.as_on_another_computer(self.records, self.root / "kept")
+        self.assertTrue((self.records / "12-34-56-ab-cd-ef/sonoff-backup/flash.bin").is_file())
+
+    def judge(self, text, target="esphome", step="I1"):
+        return fault_verdicts.elsewhere_problem(text, target, self.records, step)
+
+    def test_a_whole_backup_is_wanted_where_sonoffs_firmware_was_still_whole(self):
+        from tools.autoflash import run_record
+        said = f"    {fault_verdicts.CARRIED_BY_RECORD}: to ESPHome\nFirmware:   ESPHome    From: x\n"
+        fault_verdicts.as_on_another_computer(self.records, self.root / "kept")
+        (self.records / "12-34-56-ab-cd-ef" / "partial-backup-20261124-120000").mkdir(parents=True)
+        self.assertIsNone(self.judge(said))   # past D5, the record saying it written over
+        self.assertEqual(self.judge(said, step="C3"), "FAIL-NO-BACKUP")
+        self.assertEqual(self.judge(said + f"    {run_record.WHOLE_HERE}\n", step="D5"), "FAIL-NO-BACKUP")
+        (self.records / "12-34-56-ab-cd-ef" / "sonoff-backup").mkdir()
+        self.assertIsNone(self.judge(said, step="C3"))
+        self.assertIsNone(self.judge(said + f"    {run_record.WHOLE_HERE}\n", step="D5"))
+
+    def test_a_run_carried_on_to_its_firmware_with_a_backup_passes(self):
+        said = f"    {fault_verdicts.CARRIED_BY_RECORD}: to ESPHome\nFirmware:   ESPHome    From: x\n"
+        self.assertIsNone(self.judge(said))
+        partial = self.records / "12-34-56-ab-cd-ef" / "partial-backup-20261124-120000"
+        fault_verdicts.as_on_another_computer(self.records, self.root / "kept")
+        self.assertEqual(self.judge(said), "FAIL-NO-BACKUP")
+        partial.mkdir()
+        self.assertIsNone(self.judge(said))
+
+    def test_asked_not_carried_or_on_another_firmware_fails(self):
+        carried = f"{fault_verdicts.CARRIED_BY_RECORD}: to ESPHome\n"
+        self.assertEqual(self.judge(carried + "? Which firmware should the device have"), "FAIL-ASKED-FIRMWARE")
+        self.assertEqual(self.judge("an unattended run needs to be told which firmware"), "FAIL-ASKED-FIRMWARE")
+        self.assertEqual(self.judge("Firmware:   ESPHome\n"), "FAIL-NOT-CARRIED")
+        self.assertEqual(self.judge(carried + "Firmware:   Tasmota\n"), "FAIL-WRONG-FIRMWARE")
+        # As a recording has the report: its colours left out.
+        self.assertEqual(self.judge(carried + "\x1b[1mFirmware:\x1b[0m   \x1b[32mTasmota\x1b[0m   From: x\n"),
+                         "FAIL-WRONG-FIRMWARE")
 
 
 class RecordingTests(unittest.TestCase):

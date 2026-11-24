@@ -12,8 +12,8 @@ is rebuilt and named. Earlier files are in `git log --all -- artifacts/`.
 
 | File | Purpose | SHA-256 |
 |---|---|---|
-| `autoflash-bridge-esp32c3-5.0.0.ota` | [The bridge](#the-bridge) for an ESP32-C3, wrapped for the stock updater with the S60's model | `1b863645fcbad3e3f6f03e8c4fd8a07a7ca1c85c7a8bce862b044a1835f1ab80` |
-| `autoflash-bridge-esp32-5.0.0.bin` | The bridge for a classic ESP32, as a plain app the run wraps for each device's model | `682ae686061d0c8cdc0209bec433c30f3526cd827ccc6bda54d6d40d308aa0ed` |
+| `autoflash-bridge-esp32c3-5.0.0.ota` | [The bridge](#the-bridge) for an ESP32-C3, wrapped for the stock updater with the S60's model | `4b3ed8b56838af79c4b3b34df21a86b634c45dc480ea2edef12507873e66ce88` |
+| `autoflash-bridge-esp32-5.0.0.bin` | The bridge for a classic ESP32, as a plain app the run wraps for each device's model | `98478b7ad4fb42613477479e925436d91cebc1ab10cd110a6324eb3e835f43fb` |
 | `tasmota32c3-bluetooth.bin` | [The Berry-capable Tasmota](#the-interim-tasmota-and-its-settings-templates) an ESP32-C3 runs for a while on its original partition layout: the exact file the successful migrations used, from Tasmota's moving `install/firmware` branch ([source](../NOTICES.md#tasmota-derived-firmware)) | `a92cfadaff5a3c824f790471ba31464acd2076a24ff1fcad2de28574c5641708` |
 | `tasmota-settings-template-15.6.0.0.bin` | Tasmota's default settings with no Wi-Fi in them, which the run fills in on your computer for official Safeboot and Tasmota to start on, on an ESP32-C3 | `d63f03cb99540407037f36dc8155ec9b02d24425d3b02c52299713233e98f4a5` |
 | `tasmota-settings-template-esp32-15.6.0.0.bin` | The same for a classic ESP32 | `7c790d6d445756cf7124841136a676741fbad33020706a8dd477e3dc51fbef49` |

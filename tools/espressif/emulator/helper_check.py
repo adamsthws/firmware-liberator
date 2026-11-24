@@ -238,7 +238,8 @@ def selection_checks(chip: chips.Chip, work: Path) -> list[tuple[str, bool, str]
     image that verifies, and is not the helper again: part of an app there (an
     upload or ESPHome cut off) is never started, nor the copy the helper left
     where it moved from. Then the bootloader and the table, written, leave the
-    fallback as it is; a write above them makes the helper the next start. The
+    fallback as it is, as does one in the helper's own slot past its image (the
+    run's record); a write above them elsewhere makes the helper the next start. The
     mover stands for an app other than the helper. The device switched off and
     on after each."""
     found = []
@@ -259,6 +260,12 @@ def selection_checks(chip: chips.Chip, work: Path) -> list[tuple[str, bool, str]
                 device.write(plans.TABLE_ADDRESS, (ROOT / LAYOUT.table_file).read_bytes(), table, whole=True)
                 said = device.info().get("fallback slot", "")
                 found.append(("the bootloader and the table written leave the fallback",
+                              said.split(" ")[0] == fallback, said))
+                # The run's record, in its own slot past its image (in_own_tail).
+                own_end = helper_protocol.own_image(device.info())[1]
+                device.write(own_end + plans.SECTOR, b"\2" * plans.SECTOR, table)
+                said = device.info().get("fallback slot", "")
+                found.append(("a write in its own slot past its image leaves the fallback",
                               said.split(" ")[0] == fallback, said))
                 device.write(0x100000, b"\1" * plans.SECTOR, table)
                 said = device.info().get("fallback slot", "")

@@ -10,7 +10,9 @@ sends the OpenBeken image, 0xff to the next 4 KB boundary (from the image's
 start, the slot's), and this sector. On the first boot after the install
 the tool's OpenBeken driver (tools/beken/openbeken/drv_autoflash.c)
 finds it, names the device as an interim firmware - autoflash-recovery-CDEF -
-and erases it, so it is used once. A run to OpenBeken sends the image alone.
+and erases it, so it is used once. After the marker go the run's record of
+itself (tools/autoflash/run_record.py, record_offset), which the driver leaves
+as it is. A run to OpenBeken sends the image alone.
 
 The marker names the app its image installs - the size and FNV-1a hash of
 the firmware unpacked, from the image's RBL header, which the bootloader
@@ -66,13 +68,22 @@ def sector(image: bytes) -> bytes:
     return (fields + struct.pack("<I", zlib.crc32(fields) & 0xFFFFFFFF)).ljust(SECTOR, b"\xff")
 
 
-def with_marker(image: bytes) -> bytes:
+def record_offset(image_size: int) -> int:
+    """Where the run's record of itself goes after an image of `image_size`
+    bytes (tools/autoflash/run_record.py): the sectors after its marker."""
+    return offset_after(image_size) + SECTOR
+
+
+def with_marker(image: bytes, record: bytes = b"") -> bytes:
     """`image`, 0xff to the next 4 KB boundary, and the marker sector: what B2
-    sends for the interim firmware.  It must all fit the download slot."""
+    sends for the interim firmware - then `record`, the run's record of
+    itself (run_record.SIZE bytes, its places written whole, so none left
+    from an earlier run is read as this one's).  It must all fit the
+    download slot."""
     at = offset_after(len(image))
-    if at + SECTOR > SLOT_SIZE:
+    if at + SECTOR + len(record) > SLOT_SIZE:
         raise ValueError(f"an image of {len(image):,} bytes leaves no room for the marker in the download slot")
-    return image + b"\xff" * (at - len(image)) + sector(image)
+    return image + b"\xff" * (at - len(image)) + sector(image) + record
 
 
 def read(data: bytes, offset: int) -> Marker | None:

@@ -2,6 +2,7 @@
 (tools/autoflash/routes/source.py): found by address or by a search of the
 network, waited for if it may be restarting, and unlocked if it asks."""
 import contextlib
+import dataclasses
 import shutil
 import tempfile
 import time
@@ -64,6 +65,38 @@ class KindLeftPartWayTests(unittest.TestCase):
     def test_the_mover_is_the_kind_its_last_run_was(self):
         self.run_of("12:34:56:ab:cd:ef", "1", device_kind="sonoff-th-elite")
         self.assertEqual(self.adopted("midway", "the mover"), "sonoff-th-elite")
+
+    def test_the_installers_record_says_its_kind_and_firmware(self):
+        # Begun on another computer: neither the account nor a question.
+        from tests.autoflash.test_run_record import RECORD
+        here = self.root / "here"
+        here.mkdir()
+        from types import SimpleNamespace
+        ctx = SimpleNamespace(state=RunState.open(here), dir=here, set_device_ip=lambda host: None,
+                              device_record=RECORD)
+        with mock.patch.object(runs, "file_device"), mock.patch.object(hostsys, "mac_of", return_value=None), \
+                mock.patch.object(source, "kind_from_account", side_effect=AssertionError("asked the account")):
+            source.adopt_device(ctx, detect.Found("192.0.2.50", "installer", "12:34:56:ab:cd:ef", "the installer"))
+        inputs = ctx.state.data["inputs"]
+        self.assertEqual((inputs["device_kind"], inputs["firmware"], inputs["source"]),
+                         ("sonoff-s60", "esphome", "installer"))
+
+    def test_the_interim_firmwares_record_is_read_where_no_run_here_left_it(self):
+        from tests.autoflash.test_run_record import RECORD
+        from tools.autoflash.routes.beken import arrived
+        s61 = dataclasses.replace(RECORD, kind="sonoff-s61", chip="bk7238", table_sha256=None)
+        with mock.patch.object(arrived, "record_on", return_value=s61) as read:
+            self.assertEqual(self.adopted("interim", "the interim firmware", "sonoff-s61"), "sonoff-s61")
+        read.assert_called_once_with(self.ctx, "192.0.2.50")
+        self.assertEqual((self.ctx.state.input("firmware"), self.ctx.state.input("source")), ("esphome", "interim"))
+
+    def test_the_interim_firmware_left_by_a_run_here_is_that_runs(self):
+        from tools.autoflash.routes.beken import arrived
+        self.run_of("12:34:56:ab:cd:ef", "1", device_kind="sonoff-s61", firmware="esphome", source="sonoff")
+        with mock.patch.object(arrived, "record_on") as read:
+            self.adopted("interim", "the interim firmware", "sonoff-s61")
+        read.assert_not_called()
+        self.assertIsNone(self.ctx.state.input("firmware"))
 
     def test_the_installer_is_the_kind_its_last_run_was(self):
         # Found again by a run with --new, it was taken for an S60 and sent
@@ -241,6 +274,11 @@ class FirmwareSearchCase(unittest.TestCase):
                       mock.patch.object(prompts, "ask_secret", side_effect=AssertionError("asked"))):
             patch.start()
             self.addCleanup(patch.stop)
+        from tools.autoflash.routes.espressif import helper
+        self.record = None   # the run's record on the installer, where a test gives one
+        patch = mock.patch.object(helper, "record_on", side_effect=lambda ctx, host: self.record)
+        self.record_read = patch.start()
+        self.addCleanup(patch.stop)
         # The device's Tasmota wants this password, and none other - until it is
         # cleared on the device (None).
         self.wanted = "s3cret-71"
@@ -256,7 +294,8 @@ class FirmwareSearchCase(unittest.TestCase):
         from types import SimpleNamespace
         done = inputs.pop("done", ())
         state = SimpleNamespace(input=inputs.get, set_input=inputs.__setitem__, is_done=lambda step: step in done)
-        return SimpleNamespace(state=state, web_password=None, esphome_login=None)
+        self.made = SimpleNamespace(state=state, web_password=None, esphome_login=None)
+        return self.made
 
 
 class RestartingDeviceTests(FirmwareSearchCase):
@@ -741,9 +780,9 @@ class InstallerFoundTests(FirmwareSearchCase):
     will not restart, nothing is done."""
 
     def find(self, last, fallback=True, restarts=True):
-        from tools.autoflash.routes.espressif import installer
+        from tools.autoflash.routes.espressif import helper, installer
         with mock.patch.object(detect, "identify", return_value="installer"), \
-                mock.patch.object(installer, "has_fallback", return_value=fallback), \
+                mock.patch.object(helper, "restarts_into_sonoff", return_value=fallback) as self.fallback, \
                 mock.patch.object(installer, "restart_into_sonoff", return_value=restarts) as self.restarted, \
                 mock.patch.object(espressif_source, "past_the_commit", side_effect=lambda ctx, running: running), \
                 mock.patch.object(source, "last_run", return_value=last) as self.asked:
@@ -763,10 +802,55 @@ class InstallerFoundTests(FirmwareSearchCase):
         self.assertEqual(self.find(None, fallback=True), "sonoff")
         self.restarted.assert_called_once()
 
+    def test_whether_it_restarts_into_sonoff_is_asked_as_r1_asks_it(self):
+        # Seen by review: this path took any fallback (has_fallback), where
+        # R1 holds it to Sonoff's own app - ESPHome written beside the helper
+        # would have been restarted into.
+        self.find(None, fallback=True)
+        self.fallback.assert_called_once_with("192.0.2.137")
+
     def test_with_no_run_here_and_no_sonoff_left_it_carries_on(self):
         # An upload into Sonoff's slot cut off: only a conversion makes one.
         self.assertEqual(self.find(None, fallback=False), "installer")
         self.restarted.assert_not_called()
+
+    def test_with_no_run_here_its_record_carries_it_on(self):
+        # Begun on another computer: carried on, never restarted into Sonoff.
+        from tests.autoflash.test_run_record import RECORD
+        self.record = RECORD
+        self.assertEqual(self.find(None, fallback=True), "installer")
+        self.restarted.assert_not_called()
+        self.assertIs(self.made.device_record, RECORD)
+        self.record_read.assert_called_once_with(self.made, "192.0.2.137")
+
+    def test_another_firmware_given_leaves_the_record_out_and_sonoffs_whole_firmware_is_restarted(self):
+        # Seen by review: on another computer --firmware sonoff was refused
+        # for the record, and --new, which the refusal said, found it again.
+        from tests.autoflash.test_run_record import RECORD
+        from tools.autoflash import run_record
+        self.record_read.side_effect = lambda ctx, host: run_record.to_carry_on(ctx, RECORD)
+        made = self.ctx
+
+        def given(**inputs):
+            found = made(**inputs)
+            found.firmware_given = "sonoff"
+            return found
+        with mock.patch.object(self, "ctx", given):
+            self.assertEqual(self.find(None, fallback=True), "sonoff")
+        self.restarted.assert_called_once()
+        self.assertIsNone(self.made.device_record)
+        self.assertIn("left out: --firmware sonoff was given", output.tell.call_args_list[0].args[0])
+
+    def test_a_record_outweighs_a_readout_here(self):
+        # A readout writes none: a record there is a conversion's.
+        from tests.autoflash.test_run_record import RECORD
+        self.record = RECORD
+        self.assertEqual(self.find("readout"), "installer")
+        self.restarted.assert_not_called()
+
+    def test_this_computers_own_conversion_reads_no_record(self):
+        self.assertEqual(self.find("conversion"), "installer")
+        self.record_read.assert_not_called()
 
     def test_one_that_will_not_restart_has_nothing_done(self):
         with self.assertRaisesRegex(errors.Abort, "left by a readout stopped part way, and would not restart: "

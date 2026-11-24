@@ -3,7 +3,9 @@
 OpenBeken answers on port 80: GET /api/info says what it is (its chipset,
 build, name and MAC); POST /api/cmnd runs one of its console commands and
 answers with a JSON envelope; GET /api/flash/<start>-<length>, both in hex,
-reads flash as raw bytes (the S61 build reads the whole 4 MB).  Every
+reads flash as raw bytes (the S61 build reads the whole 4 MB), and POST
+/api/flash/<start> writes whole sectors from the download slot's start on
+(write_flash, which checks them).  Every
 address and command goes to a device that has already answered as OpenBeken.
 """
 
@@ -222,6 +224,31 @@ def read_flash(host: str, start: int, length: int, *, timeout: float = 30.0,
         if address + wanted < start + length:
             time.sleep(FLASH_PAUSE)
     return bytes(out)
+
+
+def write_flash(host: str, start: int, data: bytes, *, timeout: float = 30.0) -> bool:
+    """`data`, whole sectors, written at `start` (from the download slot's
+    start on: OpenBeken refuses below it), each sector erased first, as its
+    POST /api/flash does: unless the device has it there already, read and
+    compared first, so a write done again sends nothing it finished; and read
+    back after, tried again where it does not read back as sent. Whether it
+    was written now. OSError where it would not read back right."""
+    if not data or len(data) % 0x1000 or start % 0x1000:
+        raise ValueError("a flash write is whole sectors")
+    for attempt in range(FLASH_TRIES):
+        if read_flash(host, start, len(data), timeout=timeout) == data:
+            return attempt > 0
+        request = urllib.request.Request(_url(host, f"/api/flash/{start:x}"), data=data, method="POST",
+                                         headers={"Content-Type": "application/octet-stream"})
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as reply:
+                reply.read()
+        except NO_ANSWER:
+            pass   # read back, and tried again
+        time.sleep(FLASH_PAUSE * (attempt + 1))
+    if read_flash(host, start, len(data), timeout=timeout) == data:
+        return True
+    raise OSError(f"0x{start:x} did not read back as written")
 
 
 # How long OpenBeken takes to restart and answer again.

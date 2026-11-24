@@ -3,6 +3,7 @@
 backup, and the installer reached on its own network and given the Wi-Fi."""
 import collections
 import hashlib
+import json
 import tempfile
 import time
 import unittest
@@ -588,6 +589,8 @@ class StockBackupTests(unittest.TestCase):
     REPORT = {"size": 8, "sha256": "0" * 64, "partition_table_md5_valid": True,
               "partitions": [], "otadata_selects": "ota_0"}
     MAC = "58:cf:79:01:02:03"
+    INFO = {"own image": "0x210000 to 0x2a0000", "running slot": "ota_1 at 0x210000, 0x1f0000 bytes"}
+    RECORD_AT = 0x2A1000
 
     def setUp(self):
         from types import SimpleNamespace
@@ -605,6 +608,13 @@ class StockBackupTests(unittest.TestCase):
         unread = mock.patch.object(installer, "require_known_layout")  # its own tests: StockLayoutTests
         self.layout_checked = unread.start()
         self.addCleanup(unread.stop)
+        recorded = mock.patch.object(installer, "keep_record")   # its own tests: RecordKeptTests
+        self.recorded = recorded.start()
+        self.addCleanup(recorded.stop)
+        # Where the helper says its image is: the record a sector past it.
+        info = mock.patch.object(installer.Helper, "info", return_value=dict(self.INFO))
+        info.start()
+        self.addCleanup(info.stop)
         self.dump = (b"F" * 8, efuse_with_mac(self.MAC), dict(self.REPORT))
         self.reached = "192.0.2.51"  # where reach_bridge finds the installer again
 
@@ -755,6 +765,94 @@ class StockBackupTests(unittest.TestCase):
         self.assertEqual(result, {"outcome": "saved", "stage_outcome": "complete"})
         self.assertIn("sonoff-backup", self.inputs["stock_backup"])
         self.layout_checked.assert_called_once_with(self.ctx)   # before D1 writes over Sonoff's firmware
+
+    def test_the_runs_record_goes_on_the_device_before_the_backup_and_after(self):
+        # Before: the backup can fail too. After: it says the backup was taken.
+        self.recorded.side_effect = lambda ctx, host: self.assertEqual(
+            "stock_backup" in self.inputs, bool(self.recorded.call_count - 1))
+        self.stage()
+        self.assertEqual(self.recorded.call_args_list, [mock.call(self.ctx, "192.0.2.51")] * 2)
+
+    def test_with_no_backup_read_d5_writes_the_record(self):
+        self.ctx.args.no_backup = True
+        self.stage()
+        self.recorded.assert_not_called()
+
+    def test_carried_on_past_d5_what_is_still_sonoffs_is_kept_apart(self):
+        # Never a backup to restore from: Sonoff's firmware is no longer whole.
+        from tools.autoflash import run_record
+        from tools.espressif import layouts
+        self.inputs[run_record.CARRIED] = {"sonoff_whole": False}
+        flash = bytes(range(256)) * 0x4000
+        self.dump = (flash, efuse_with_mac(self.MAC), dict(self.REPORT))
+        result, _, _ = self.stage()
+        self.assertEqual(result, {"outcome": "partial", "stage_outcome": "partial"})
+        self.assertIsNone(self.records.find_backup(self.MAC))
+        self.assertNotIn("stock_backup", self.inputs)
+        (kept,) = self.records.device_dir(self.MAC).glob(f"{self.records.PARTIAL}-*")
+        layout = layouts.SONOFF_DUAL_OTA
+        self.assertEqual((kept / f"settings-0x{layout.low:x}.bin").read_bytes(), flash[layout.low:layout.otadata])
+        self.assertEqual((kept / f"phy-0x{layout.phy:x}.bin").read_bytes(), flash[layout.phy:layout.phy + 0x1000])
+        self.assertTrue(json.loads((kept / "report.json").read_text())["partial"])
+        self.assertIn("NOT a backup", (kept / "README.txt").read_text())
+        self.assertNotIn("flash.bin", {path.name for path in kept.iterdir()})
+        self.recorded.assert_called_once()   # before, but no backup taken to say after
+
+    def written_over(self, flash):
+        """The backup of `flash` taken by a run of this computer's own, begun
+        again (--new) with no record of the device's past: no full backup."""
+        self.dump = (flash, efuse_with_mac(self.MAC), dict(self.REPORT))
+        result, _, _ = self.stage()
+        self.assertEqual(result["outcome"], "partial")
+        self.assertIsNone(self.records.find_backup(self.MAC))
+
+    def test_one_the_device_records_written_over_is_never_the_full_backup(self):
+        # Seen by review: a run begun again after D5 saved what was left of
+        # Sonoff's firmware as its original backup.
+        from tools.autoflash import run_record
+        record = run_record.Record(kind="sonoff-s60", firmware="esphome", chip="esp32c3", flash_size=0x400000,
+                                   mac_sha256=run_record.mac_sha256(self.MAC), run="earlier", begun="2026-11-01",
+                                   sonoff_whole=False)
+        flash = bytearray(b"\xff" * 0x400000)
+        flash[self.RECORD_AT:self.RECORD_AT + run_record.SECTOR] = run_record.encode(record, 1)
+        self.written_over(bytes(flash))
+
+    def test_one_given_back_its_sonoff_firmware_is_the_full_backup_esphomes_bootloader_and_all(self):
+        # Seen by review: a device R1 gave back to Sonoff's firmware, its
+        # bootloader left ESPHome's, was only ever backed up in part.
+        from tools.autoflash.routes.espressif import images
+        from tools.espressif import chips
+        flash = bytearray(b"\xff" * 0x400000)
+        bootloader = images.published_bootloader(chips.ESP32C3)
+        flash[chips.ESP32C3.bootloader_at:chips.ESP32C3.bootloader_at + len(bootloader)] = bootloader
+        self.dump = (bytes(flash), efuse_with_mac(self.MAC), dict(self.REPORT))
+        self.assertEqual(self.stage()[0]["outcome"], "saved")
+
+    def test_where_the_record_is_cannot_be_asked_none_is_taken_for_whole(self):
+        with mock.patch.object(installer.Helper, "info", side_effect=installer.HelperError("gone")):
+            self.written_over(b"\xff" * 0x400000)
+
+    def test_once_d5_has_begun_none_is_read(self):
+        # D5 writes over Sonoff's bootloader first: a backup read after is no full one.
+        result, _, read = self.stage(done=("D5",))
+        self.assertEqual(result["outcome"], "not taken")
+        read.assert_not_called()
+
+    def test_one_whose_record_says_whole_is_the_full_backup(self):
+        from tools.autoflash import run_record
+        record = run_record.Record(kind="sonoff-s60", firmware="esphome", chip="esp32c3", flash_size=0x400000,
+                                   mac_sha256=run_record.mac_sha256(self.MAC), run="earlier", begun="2026-11-01")
+        flash = bytearray(b"\xff" * 0x400000)
+        flash[self.RECORD_AT:self.RECORD_AT + run_record.SECTOR] = run_record.encode(record, 1)
+        self.dump = (bytes(flash), efuse_with_mac(self.MAC), dict(self.REPORT))
+        self.assertEqual(self.stage()[0]["outcome"], "saved")
+
+    def test_carried_on_before_d5_it_is_the_devices_backup(self):
+        from tools.autoflash import run_record
+        self.inputs[run_record.CARRIED] = {"sonoff_whole": True}
+        result, _, _ = self.stage()
+        self.assertEqual(result["outcome"], "saved")
+        self.assertIsNotNone(self.records.find_backup(self.MAC))
 
     def test_carrying_on_without_a_backup_skips_the_stage(self):
         self.ctx.state.status = lambda step: "pending"
@@ -1234,6 +1332,38 @@ class RestartBridgeTests(unittest.TestCase):
                     mock.patch.object(installer.arrival, "sonoff_answers", return_value=answers) as asked:
                 self.assertEqual(installer.back_on_sonoff(ctx), answers)
             asked.assert_called_once_with(ctx, "192.0.2.50")
+
+
+class RecordKeptTests(unittest.TestCase):
+    """C3's record of the run on the device (installer.keep_record): only
+    through a helper that writes, on the table the kind's layout has."""
+
+    def keep(self, table, writes=True):
+        from types import SimpleNamespace
+        from tools.autoflash.routes.espressif import helper
+        from tools.espressif import layouts
+        ctx = SimpleNamespace(state=SimpleNamespace(input={"device_kind": "sonoff-s60"}.get))
+        info = {"partition table sha256": layouts.SONOFF_DUAL_OTA.table_sha256 if table else "ab" * 32}
+        with mock.patch.object(installer.Helper, "writes", return_value=writes), \
+                mock.patch.object(installer.Helper, "info", return_value=info), \
+                mock.patch.object(helper, "write_record") as written:
+            installer.keep_record(ctx, "192.0.2.51")
+        return written
+
+    def test_on_the_kinds_table_it_is_written(self):
+        self.assertEqual(self.keep(True).call_args.args[1].host, "192.0.2.51")
+
+    def test_on_another_table_or_an_earlier_installer_it_is_not(self):
+        self.keep(False).assert_not_called()
+        self.keep(True, writes=False).assert_not_called()
+
+    def test_an_installer_not_answering_never_stops_the_run(self):
+        from types import SimpleNamespace
+        ctx = SimpleNamespace(state=SimpleNamespace(input={"device_kind": "sonoff-s60"}.get))
+        with mock.patch.object(installer.Helper, "writes", side_effect=installer.HelperError("gone")), \
+                mock.patch.object(output, "log_only") as logged:
+            installer.keep_record(ctx, "192.0.2.51")
+        self.assertIn("was not written: gone", logged.call_args.args[0])
 
 
 if __name__ == "__main__":

@@ -776,6 +776,135 @@ def keep_runs(runs: Iterable[Path], folder: Path, before: Callable[[Path], int] 
             (folder / kept).write_text(text[before(source):], encoding="utf-8")
 
 
+# What a run says as it carries a conversion on by the device's record of it
+# (run_record.take): run elsewhere, with this computer's records of the
+# device's runs taken away, every run must.
+CARRIED_BY_RECORD = "The device's own record of its run"
+REPORT_FIRMWARE = re.compile(r"\bFirmware:\s+(\S.*?)(?:\s{2,}|$)", re.M)
+# What a run asks, or says unattended, when it has to be told the firmware.
+FIRMWARE_ASKED = re.compile(r"Which firmware should the device have|needs to be told which firmware")
+# Where a backup a run took is kept, whole or of what was still Sonoff's
+# (records.BACKUP, records.PARTIAL).
+BACKUP_FOLDERS = ("sonoff-backup", "partial-backup-*")
+WHOLE_BACKUP = "sonoff-backup"
+# What else of a device the computer that began its run keeps: the device's
+# record (records.DEVICE_FILE, records.EARLIER_FILE before 3.0.0), its
+# eWeLink identity, model and stock version among it.
+DEVICE_FILES = ("device.json", "plug.json")
+# The steps before any of Sonoff's firmware is written over: cut off there, a
+# run carried on elsewhere can take a whole backup.
+BEFORE_SONOFF_WRITTEN = ("C3",)
+
+
+def open_firewall_rules(records: Path) -> list:
+    """The firewall rules the runs under `records` (the tool's devices/
+    folder) recorded as still open (each run's firewall_rules): a run cut
+    off closes them at its next."""
+    from tools.autoflash.hostsys import FirewallRule
+    found = []
+    for path in records.glob("*/runs/*/autoflash-state.json"):
+        try:
+            inputs = json.loads(path.read_text(encoding="utf-8")).get("inputs", {})
+        except (OSError, ValueError):
+            continue
+        found += [FirewallRule.from_json(item) for item in inputs.get("firewall_rules") or []]
+    return found
+
+
+def _first_computers(device: Path) -> list[Path]:
+    """What of `device`'s folder the computer that began its run keeps."""
+    return [*(device / name for name in ("runs", *DEVICE_FILES)),
+            *(path for pattern in BACKUP_FOLDERS for path in device.glob(pattern))]
+
+
+def _same(source: Path, copy: Path) -> bool:
+    return hashlib.sha256(source.read_bytes()).hexdigest() == hashlib.sha256(copy.read_bytes()).hexdigest()
+
+
+def as_on_another_computer(records: Path, kept: Path) -> list[str]:
+    """This computer's records of the devices' runs taken away, as on another
+    computer (`records`, the tool's devices/ folder): each device's runs, its
+    record (DEVICE_FILES) and each backup a run took (BACKUP_FOLDERS), as the
+    computer that began a run keeps them. Each is copied into `kept` first -
+    every file checked against its SHA-256 there - and only then removed: a
+    backup is never lost. What was taken away, as paths under `records`;
+    OSError where any of it is left. Both families' suites take a device
+    "elsewhere" so (go_elsewhere), a readout's and a conversion's alike."""
+    taken = []
+    for device in sorted(path for path in records.glob("*") if path.is_dir()):
+        for path in _first_computers(device):
+            copy = kept / device.name / path.name
+            if path.is_dir():
+                shutil.copytree(path, copy, dirs_exist_ok=True)
+                pairs = [(source, copy / source.relative_to(path)) for source in path.rglob("*") if source.is_file()]
+            elif path.is_file() and path.name in DEVICE_FILES:
+                copy.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(path, copy)
+                pairs = [(path, copy)]
+            else:
+                continue
+            for source, copied in pairs:
+                if not _same(source, copied):
+                    raise OSError(f"{source} was not copied whole: nothing was taken away")
+            taken.append(str(path.relative_to(records)))
+    for name in taken:
+        path = records / name
+        if path.is_dir():
+            shutil.rmtree(path)   # its files read-only, its folders not: removed all the same
+        else:
+            path.unlink()
+    left = [str(path.relative_to(records)) for device in records.glob("*") if device.is_dir()
+            for path in _first_computers(device) if path.is_dir() or (path.name in DEVICE_FILES and path.is_file())]
+    if left:
+        raise OSError(f"the first computer's records are still there: {', '.join(left)}")
+    return taken
+
+
+def go_elsewhere(records: Path, kept: Path, close: Callable[[list[str]], object] | None) -> list[str]:
+    """A device's run taken on as on another computer, by both families'
+    suites alike: the firewall rules the runs here left open (a run cut off
+    keeps its delivery port's) closed as their own computer's next run would,
+    each by its command given to `close` - left open, the run carrying on
+    would be taken for their leftovers (LEFTOVER, seen at sonoff>tasmota:C3);
+    `close` None where the first computer and its rules went with its run.
+    Then the records taken away (as_on_another_computer)."""
+    from tools.autoflash import hostsys
+    rules = open_firewall_rules(records)
+    if rules and close is None:
+        raise OSError("the runs here left firewall rules open, and nothing to close them with")
+    for rule in rules:
+        close(hostsys.firewall_commands(rule.kind, rule.device_ip, rule.ports, rule.detail.get("program"),
+                                        name=hostsys.rule_name(rule))[1])
+    return as_on_another_computer(records, kept)
+
+
+def elsewhere_problem(text: str, target: str, records: Path, step: str | None = None) -> str | None:
+    """What went wrong with a conversion carried on as on another computer
+    (as_on_another_computer), from the runs' output after (`text`: the
+    screens and the runs' own logs, where what is not on screen is) and the
+    tool's records (`records`): asked which firmware (FAIL-ASKED-FIRMWARE),
+    not carried on by the device's record (FAIL-NOT-CARRIED), ending on
+    another firmware than the run began for (FAIL-WRONG-FIRMWARE, `target` by
+    its key), or with no backup taken here (FAIL-NO-BACKUP): a whole one
+    (WHOLE_BACKUP) where Sonoff's firmware was still whole at the cut - cut
+    off at `step` before any of it is written over (BEFORE_SONOFF_WRITTEN),
+    or the device's record saying so (run_record.WHOLE_HERE) - else one
+    of what was still Sonoff's will do. None for none."""
+    from tools.autoflash import routes, run_record   # the routes build on much this module stands apart from
+    clean = re.sub(r"\x1b\[[0-9;]*m", "", text)
+    if FIRMWARE_ASKED.search(clean):
+        return "FAIL-ASKED-FIRMWARE"
+    if CARRIED_BY_RECORD not in clean:
+        return "FAIL-NOT-CARRIED"
+    said = REPORT_FIRMWARE.findall(clean)
+    if said and said[-1].strip() != routes.FIRMWARES[target]:
+        return "FAIL-WRONG-FIRMWARE"
+    whole = step in BEFORE_SONOFF_WRITTEN or run_record.WHOLE_HERE in clean
+    if not any(any(records.glob(f"*/{pattern}")) for pattern in ((WHOLE_BACKUP,) if whole else BACKUP_FOLDERS)):
+        return "FAIL-NO-BACKUP"
+    return None
+
+
 def keep_evidence(records: Path, folder: Path) -> None:
     """A failed scenario's run records whole (`records`, the tool's devices/
     folder) copied into `folder`/evidence: each run's state, outcomes and

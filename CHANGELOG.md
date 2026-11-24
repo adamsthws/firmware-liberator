@@ -62,6 +62,16 @@ check.
   writes it back from its backup first, its firmware made whole only after
   its settings and all it needs, so a power cut part way never starts it
   without them.
+- A conversion stopped part way can be carried on from another computer. While
+  the installer (or, on an S61, the interim firmware) runs, the device keeps a
+  small record of its conversion, with nothing private in it: the kind of
+  device, the firmware it is going to, any options and whether a backup was
+  taken. A computer with no record of the run reads it, checks it is this
+  device's, takes its own backup and finishes the conversion without asking
+  which firmware. Once Sonoff's firmware has begun to be written over, that
+  backup keeps only what is still Sonoff's, apart from any full backup, and
+  the tool says where the full one is. Run with `--new`, or another
+  firmware chosen, the tool leaves the record out and says so.
 - The backup of the Sonoff firmware is read a part at a time, each part
   checked against the device's own hash of it, and the whole against the
   device's hash of all its memory, so a read cut off part way goes on from

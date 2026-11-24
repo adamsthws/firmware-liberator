@@ -13,10 +13,18 @@ FLASH = bytes(range(256)) * 128  # 32 KiB of "flash", from 0x3e0000
 
 class FakeOpenBeken(http.server.ThreadingHTTPServer):
     """OpenBeken's REST as the S61 build answers it: /api/info, /api/cmnd,
-    /api/channels, /api/flash/<hex>-<hex>."""
+    /api/channels, GET /api/flash/<hex>-<hex>, and POST /api/flash/<hex>,
+    which writes whole sectors, each erased first, from the download slot's
+    start on (hal_ota_bk7231.c's http_rest_post_flash)."""
+
+    DOWNLOAD = 0x286000
 
     def __init__(self):
         super().__init__(("127.0.0.1", 0), Handler)
+        self.flash = bytearray(b"\xff" * 0x400000)
+        self.flash[0x3E0000:0x3E0000 + len(FLASH)] = FLASH
+        self.writes: list[tuple[int, int]] = []
+        self.writes_lost = 0   # the first this many writes come to nothing
         self.commands: list[str] = []
         self.unknown = {"NoSuchCommand"}
         self.flash_failures = 0   # the first this many flash reads come back short
@@ -58,7 +66,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._send(200, b'{"1":1,"2":0}')
         elif self.path.startswith("/api/flash/"):
             start, length = (int(part, 16) for part in self.path[len("/api/flash/"):].split("-"))
-            data = FLASH[start - 0x3E0000:start - 0x3E0000 + length]
+            data = bytes(self.server.flash[start:start + length])
             if self.server.flash_failures:
                 self.server.flash_failures -= 1
                 data = data[:10]
@@ -67,7 +75,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._send(404, b"<html>not here</html>", "text/html")
 
     def do_POST(self):
-        body = self.rfile.read(int(self.headers.get("Content-Length", 0))).decode()
+        raw = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        if self.path.startswith("/api/flash/"):
+            start = int(self.path[len("/api/flash/"):], 16)
+            if start < self.server.DOWNLOAD:
+                self._send(200, json.dumps({"error": -1, "msg": "invalid url"}).encode())
+                return
+            self.server.writes.append((start, len(raw)))
+            if self.server.writes_lost:
+                self.server.writes_lost -= 1
+            else:
+                self.server.flash[start:start + len(raw)] = raw.ljust(-(-len(raw) // 0x1000) * 0x1000, b"\xff")
+            self._send(200, json.dumps({"size": len(raw)}).encode())
+            return
+        body = raw.decode()
         if self.path != "/api/cmnd":
             self._send(404, b"{}")
             return
@@ -98,6 +119,27 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
 
 class OpenBekenTests(unittest.TestCase):
+    def test_a_flash_write_is_read_back_and_sent_only_where_needed(self):
+        record = bytes(range(256)) * 16
+        at = FakeOpenBeken.DOWNLOAD + 0x100000
+        self.assertTrue(openbeken.write_flash(self.server.host, at, record))
+        self.assertEqual(bytes(self.server.flash[at:at + 0x1000]), record)
+        self.assertEqual(self.server.writes, [(at, 0x1000)])
+        self.assertFalse(openbeken.write_flash(self.server.host, at, record))   # there already: nothing sent
+        self.assertEqual(len(self.server.writes), 1)
+
+    def test_a_flash_write_lost_is_sent_again(self):
+        self.server.writes_lost = 1
+        at = FakeOpenBeken.DOWNLOAD
+        self.assertTrue(openbeken.write_flash(self.server.host, at, b"\1" * 0x1000))
+        self.assertEqual(len(self.server.writes), 2)
+
+    def test_a_flash_write_that_never_reads_back_raises(self):
+        with self.assertRaisesRegex(OSError, "did not read back as written"):
+            openbeken.write_flash(self.server.host, 0x1000, b"\1" * 0x1000)   # below the slot: refused
+        with self.assertRaisesRegex(ValueError, "whole sectors"):
+            openbeken.write_flash(self.server.host, FakeOpenBeken.DOWNLOAD, b"\1" * 10)
+
     def setUp(self):
         self.server = FakeOpenBeken()
         threading.Thread(target=self.server.serve_forever, daemon=True).start()

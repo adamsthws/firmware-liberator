@@ -4,6 +4,7 @@ import unittest
 import zlib
 from unittest import mock
 
+from tests.autoflash.test_records import efuse_with_mac
 from tools.espressif import dump_stock_flash
 
 FLASH_SIZE = 0x400000
@@ -303,7 +304,7 @@ class RangedReadTests(unittest.TestCase):
         progress = []
         image, efuse, report = dump_stock_flash.read_dump(self.host, lambda done, of: progress.append((done, of)))
         self.assertEqual(image, bytes(flash()))
-        self.assertEqual(efuse, b"E" * 16)
+        self.assertEqual(efuse, efuse_with_mac(self.device.mac))
         self.assertIs(report["matches_device"], True)
         self.assertEqual(self.reads(), self.ranges)
         self.assertEqual(progress, [(dump_stock_flash.RANGE * n, FLASH_SIZE) for n in range(1, self.ranges + 1)])

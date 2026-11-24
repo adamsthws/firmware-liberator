@@ -61,6 +61,32 @@ class DeviceLayoutTests(unittest.TestCase):
             self.assertEqual((first / "flash.bin").stat().st_mode & 0o777, 0o400)
         self.assertIn("58:cf:79:01:02:03", (first / "README.txt").read_text())
 
+    def test_what_is_still_sonoffs_is_kept_apart_and_never_taken_for_a_backup(self):
+        from tools.espressif import layouts
+        mac = "12:34:56:ab:cd:01"
+        flash = bytes(range(256)) * 0x4000
+        first = records.save_partial_backup(flash, efuse_with_mac(mac), {"size": 4}, layouts.SONOFF_DUAL_OTA,
+                                            kind="Sonoff S60")
+        self.assertIsNone(records.find_backup(mac))
+        self.assertEqual(records.backups(), [])
+        self.assertEqual(sorted(path.name for path in first.iterdir()),
+                         ["README.txt", "efuse.bin", "phy-0x1f000.bin", "report.json", "settings-0x9000.bin"])
+        self.assertEqual((first / "settings-0x9000.bin").read_bytes(), flash[0x9000:0x1D000])
+        self.assertIn("12:34:56:ab:cd:01", (first / "README.txt").read_text())
+        self.assertFalse((first / "efuse.bin").stat().st_mode & 0o222, "read-only")
+        # The identity the run kept, once written: the settings may be Safeboot's by then.
+        from tests.autoflash.routes.espressif.test_identity import IDENTITY
+        from tools.espressif import sonoff_identity
+        sector = sonoff_identity.to_sector(IDENTITY)
+        kept = records.save_partial_backup(flash[:0x3FF000] + sector, efuse_with_mac(mac), {},
+                                           layouts.SONOFF_DUAL_OTA)
+        self.assertEqual((kept / "identity-0x3ff000.bin").read_bytes(), sector)
+        self.assertNotIn("identity-0x3ff000.bin", {path.name for path in first.iterdir()})
+        # A full backup taken later is the device's, the partial left beside it.
+        records.save_backup(flash, efuse_with_mac(mac), {}, "1.2.0")
+        self.assertIsNotNone(records.find_backup(mac))
+        self.assertTrue(first.is_dir())
+
     def test_the_note_beside_a_backup_is_true_of_any_espressif_device(self):
         # It once said every device was an S60: an ESP32-C3 in a welded case.
         saved, _ = self.records.save_backup(b"F", efuse_with_mac("58:cf:79:01:02:03"), {}, "1.2.0", kind="Sonoff POW Elite")

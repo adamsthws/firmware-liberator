@@ -126,6 +126,16 @@ slot, and the stock bootloader, having applied the image, erases only the
 slot's first sector (the image's header), so the marker is still there on the
 first boot. A run to OpenBeken sends the image alone.
 
+After the marker go two sectors of the run's record of itself
+([`tools/autoflash/run_record.py`](../../autoflash/run_record.py)): the kind,
+the firmware it goes to and whether a backup was taken, for a computer with no
+record of the run to carry it on. The driver leaves them as they are (they are
+no marker). The tool brings the record up to date at J1 and B4 with OpenBeken's
+`POST /api/flash`, which writes whole sectors from the download slot's start
+on, each checked by reading it back. The stock updater erases nothing past the
+file it writes, so the record goes with the image rather than at the slot's
+end, where an earlier run's would stay.
+
 On every start, after the first-boot import and before Wi-Fi starts, the
 driver looks at each 4 KB boundary of the slot past the first for a valid
 marker: its magic, version and CRC, at the boundary after the image size it

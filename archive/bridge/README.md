@@ -271,6 +271,36 @@ started on, the new table's to choose what starts (Tasmota's starts
 Safeboot); on the same table it still refuses where the next start would be
 the helper again.
 
+**The run's record of itself.** The computer keeps a small record of the run
+on the device - the kind, the firmware it goes to, its options, whether a
+backup was taken (`tools/autoflash/run_record.py`) - so a computer with no
+record of the run can carry it on. It goes in the helper's own slot, two
+sectors a sector past its image (`helper.record_at`): Sonoff's own update
+erases that slot whole as it installs the helper (seen in the emulator, where
+the S60's slot held an earlier Sonoff app of 1.4 MB and nothing of it was left
+past the helper, and in real S60s' backups), so nothing there is Sonoff's or
+an earlier run's; a restore writes nothing there (`plans.back_to_sonoff`
+writes Sonoff's app, settings, `phy` and boot selection only); and no route
+writes there while the helper runs. Not at the slot's end: on `ota_1` that is
+the Sonoff identity's sector (0x3FF000) and, once Tasmota's table is in,
+Tasmota's filesystem; past the image, the record is in what becomes Tasmota's
+app or stays the helper's slot. The sector between is for `POST /update` of
+the helper into its other slot, which erases up to a sector more than the
+image (`esp_ota_begin`): the computer writes the record there first, a sector
+past where the image will end. D5 writes nothing until the record says
+Sonoff's firmware is written over (clearing first, after the backup, what
+an earlier app left in its place), and whether a backup read later is a full
+one is judged by the device - that record, whichever run wrote it
+(`helper.sonoff_whole_by`) - never by the computer's own records alone: a
+device given its Sonoff firmware back whole keeps ESPHome's bootloader, and
+the next Sonoff update erases the record with the helper's slot. The
+computer writes it as any other bytes, and reads it with `GET /flash`,
+finding it from `/info`'s `own image`; the MAC it is checked against comes
+from `GET /efuse`, so `/info` still holds no identity. A write in the
+helper's own slot past its image does not make the helper the next start
+(`in_own_tail`): no other app is there, and the record is first written
+before the backup, when nothing of Sonoff's may change.
+
 `POST /tasmota-settings` is gone: the computer builds Tasmota's settings and
 writes them as any other bytes.
 

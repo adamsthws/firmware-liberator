@@ -17,8 +17,9 @@ import functools
 import time
 from typing import Any, Callable, TYPE_CHECKING
 
-from tools.autoflash import device, esphome, kinds, motor, names, output, plans, prompts, records, setup_network
-from tools.autoflash import tasmota_settings
+from tools.autoflash import device, esphome, kinds, motor, names, output, plans, prompts, records, run_record
+from tools.autoflash import setup_network, tasmota_settings
+from tools.autoflash.state import PENDING
 from tools.autoflash import errors
 from tools.autoflash.errors import Abort
 from tools.autoflash.device import DeviceError
@@ -172,6 +173,141 @@ def replace_earlier_installer(ctx: Context, host: str) -> Helper:
         time.sleep(5)
 
 
+# ------------------------------------------------- the run's record of itself
+# The steps that write over Sonoff's firmware first on every route through the
+# helper: once one has begun, a backup read is no longer a full one.
+WRITES_OVER_SONOFF = ("D5",)
+# What D5 says where the record saying Sonoff's firmware is written over could
+# not be written first: it writes nothing until it is.
+RECORD_FIRST = "the device's record of this run, which says Sonoff's firmware is written over before D5 writes,"
+
+
+def record_at(info: dict[str, str], slot: int | None = None) -> int:
+    """Where the run's record is (run_record.SIZE bytes), from what /info
+    says: in the slot the helper runs from, or the one beginning at `slot`
+    it is moving to, a sector past its image. Sonoff's own update erased
+    that slot whole as it installed the helper, a restore writes nothing
+    there, and no step writes there while the helper runs; past the image,
+    not at the slot's end, which on ota_1 is the Sonoff identity's sector
+    (sonoff_identity.SECTOR_AT) and Tasmota's filesystem. The sector between
+    is for the helper's own upload into a slot, which erases up to a sector
+    more than its image (esp_ota_begin)."""
+    start, end = helper_protocol.own_image(info)
+    if start is None or end is None or helper_protocol.slot_end(info) is None:
+        raise helper_protocol.HelperError("the installer did not say where its image is")
+    at = (start if slot is None else slot) + end - start + plans.SECTOR
+    if slot is None and at + run_record.SIZE > helper_protocol.slot_end(info):
+        raise helper_protocol.HelperError("the installer's slot has no room past its image")
+    return at
+
+
+def facts(info: dict[str, str]) -> tuple[str, int | None, str]:
+    """What the device says of itself that a record is checked against: its
+    chip, its flash's size and its partition table's SHA-256."""
+    size = info.get("flash size", "")
+    return info.get("chip", ""), int(size) if size.isdigit() else None, info.get("partition table sha256", "")
+
+
+def sonoff_whole_by(area: bytes) -> bool:
+    """Whether Sonoff's firmware is still whole on a device, by the run's
+    record it holds (`area`, at record_at): not where one says it was
+    written over, whatever run wrote it. That says it all: D5 writes nothing
+    over Sonoff's firmware until the record says so (RECORD_FIRST), and the
+    record stays in the helper's slot until Sonoff's own update erases that
+    slot whole to install a helper again. So a device without one never had
+    a write of this release's, or was given its Sonoff firmware back whole
+    (R1), and a full backup of it is one to go back to - its bootloader,
+    which a way back leaves ESPHome's, is no measure of it, nor are its
+    settings, which Sonoff's firmware writes to as it runs."""
+    try:
+        found = run_record.latest(area)
+    except run_record.LaterFormat:
+        return False   # a later release's: what it wrote is not this one's to say
+    return found is None or found[2].sonoff_whole
+
+
+def write_record(ctx: Context, helper: Helper, *, slot: int | None = None, required: bool = False) -> None:
+    """The run's record of itself written on the device, where the helper's
+    own record goes (record_at) - in the slot beginning at `slot`, where it is
+    moving to - in the place not holding the latest (run_record.to_write),
+    checked as every write is, and only where it changes. What it says comes
+    from the run - whether the backup was taken, whether a step writing over
+    Sonoff's firmware has begun - and from the device: Sonoff's firmware is
+    whole only where the device says so too (sonoff_whole_by), whichever run
+    wrote there. `required` (D5, before its first write, after the backup):
+    it says Sonoff's firmware is written over, what its place held other than
+    a record or clear flash is cleared first, and a record not written stops
+    the step, tried again (errors.Transient); otherwise it never stops the
+    run - the record is for a computer that carries it on, and a run without
+    one is carried on here. In its own slot it never goes over anything but
+    a record or clear flash before D5."""
+    try:
+        info = helper.info()
+        chip, size, table = facts(info)
+        own = helper.read(record_at(info), run_record.SIZE)
+        area_at = record_at(info, slot)
+        # Where the helper is moving to, what the slot held is given up -
+        # Sonoff's app, seen in the emulator, which the helper's upload erases
+        # only as far as its own image - so written over; in its own slot,
+        # only what is clear or a record.
+        area = own if slot is None else helper.read(area_at, run_record.SIZE)
+        if slot is None and area != b"\xff" * len(area) and run_record.latest(area) is None:
+            if not required:
+                raise ValueError(f"0x{area_at:x} holds something else")
+            # D5, after the backup: what a stock update that erases only as far
+            # as its image left there - an earlier app's bytes - is cleared, in
+            # the helper's own slot past its image, where nothing of Sonoff's
+            # firmware now running is, and needs no pin (main.c's in_own_tail).
+            helper.erase(area_at, run_record.SIZE, table)
+            output.log_only(f"    0x{area_at:x} held something else, cleared for the device's record of this run.")
+            area = own = b"\xff" * run_record.SIZE
+        whole = not required and all(ctx.state.status(step) == PENDING for step in WRITES_OVER_SONOFF) \
+            and sonoff_whole_by(own)
+        record = run_record.of_run(ctx, chip=chip, flash_size=size or 0, table_sha256=table,
+                                   backup_taken=ctx.state.input("backup_outcome") in records.BACKUP_TAKEN,
+                                   sonoff_whole=whole)
+        write = run_record.to_write(area, record)
+        if write is not None:
+            helper.write(area_at + write[0], write[1], table, whole=True)
+    except (helper_protocol.HelperError, helper_protocol.Refused, ValueError) as exc:
+        if required:
+            raise errors.Transient(f"{RECORD_FIRST} was not written: {exc}") from exc
+        output.log_only(f"    The device's record of this run was not written: {exc}")
+        return
+    where = "already there" if write is None else f"written at 0x{area_at + write[0]:x}"
+    output.log_only(f"    The device's record of this run {where}: to {record.firmware}, backup "
+                    f"{'taken' if record.backup_taken else 'not taken'}, Sonoff's firmware "
+                    f"{'whole' if record.sonoff_whole else 'written over'}.")
+
+
+def record_of(host: str) -> run_record.Record | None:
+    """The run's record on the helper at `host`, checked against what the
+    device says of itself (run_record.found_on); None where there is none,
+    or none that is this device's run, which is said."""
+    helper = Helper(host)
+    try:
+        if not helper.writes():
+            return None
+        info = helper.info()
+    except (helper_protocol.HelperError, helper_protocol.Refused) as exc:
+        output.log_only(f"    The device's record of its run could not be read: {exc}")
+        return None
+
+    def said(record: run_record.Record) -> dict[str, Any]:
+        chip, size, table = facts(info)
+        # S1 writes Tasmota's table last, the helper running on until it restarts.
+        return {"chip": chip, "flash_size": size, "mac": records.mac_from_efuse(helper.efuse()), "table": table,
+                "also": (plans.TASMOTA_TABLE_SHA256,) if record.firmware == "tasmota" else ()}
+    return run_record.found_on(lambda: helper.read(record_at(info), run_record.SIZE), said,
+                               (helper_protocol.HelperError, helper_protocol.Refused, ValueError))
+
+
+def record_on(ctx: Context, host: str) -> run_record.Record | None:
+    """The run's record on the helper at `host` to carry on (record_of,
+    run_record.to_carry_on)."""
+    return run_record.to_carry_on(ctx, record_of(host))
+
+
 def running_slot(helper: Helper, layout: Layout) -> int:
     """Which of the layout's app slots the helper runs from."""
     address = helper_protocol.slot_address(helper.info())
@@ -194,6 +330,20 @@ def fallback_is_sonoff(helper: Helper) -> bool:
     plans.stock_slot tells it), not ESPHome or another written beside it."""
     at = helper_protocol.fallback_address(helper.info())
     return at is not None and plans.app_project(helper.read(at, plans.APP_PROJECT_END)) == plans.SONOFF_PROJECT
+
+
+def restarts_into_sonoff(host: str) -> bool:
+    """Whether the installer at `host` would restart into Sonoff's own
+    firmware: a helper's fallback, where it is Sonoff's app
+    (fallback_is_sonoff); an earlier bridge's, which falls back to nothing
+    but Sonoff's, where its status says it has one (installer.has_fallback)."""
+    found = Helper(host)
+    try:
+        if found.writes():
+            return fallback_is_sonoff(found)
+    except (helper_protocol.HelperError, helper_protocol.Refused):
+        pass
+    return installer.has_fallback(host)
 
 
 def sonoff_plans(helper: Helper, layout: Layout, flash: bytes) -> list[plans.Plan] | None:
@@ -279,13 +429,17 @@ def step_bootloader(ctx: Context) -> dict[str, Any]:
     that needs it, and every device ends with the same bootloader. A bootloader
     already ESPHome's is left as it is (no sector differs). On a device whose
     firmware reads its table elsewhere (the BASICR4's), the table is copied
-    first to where ESPHome's bootloader reads it. The way back to Sonoff's
-    firmware has no D5: Sonoff's firmware starts under either bootloader,
-    and one still Sonoff's means neither S1 nor I1 ever ran."""
+    first to where ESPHome's bootloader reads it. Nothing is written until
+    the device's record says Sonoff's firmware is written over (write_record,
+    RECORD_FIRST): a computer that carries the run on then never takes what
+    is left for a full backup. The way back to Sonoff's firmware has no D5:
+    Sonoff's firmware starts under either bootloader, and one still Sonoff's
+    means neither S1 nor I1 ever ran."""
     helper = reach(ctx)
     kind = kinds.of_run(ctx.state)
     chip, layout = images.chip_of(kind), images.layout_of(kind)
     running_slot(helper, layout)   # a helper outside the layout's slots writes nothing
+    write_record(ctx, helper, required=True)   # Sonoff's firmware no longer whole from here
     plan = plans.bootloader(images.published_bootloader(chip), address=chip.bootloader_at,
                             table_sha256=layout.table_sha256, running=None,
                             table_copy=layout.table if layout.sonoff_table_at != plans.TABLE_ADDRESS else None)
@@ -293,13 +447,18 @@ def step_bootloader(ctx: Context) -> dict[str, Any]:
 
 
 def identity_for_helper(ctx: Context, helper: Helper, layout: Layout) -> tuple[sonoff_identity.Identity | None, str]:
-    """The identity to keep: from the backup on this computer, else from
-    Sonoff's settings, read through the helper."""
+    """The identity to keep: from the backup on this computer, else from the
+    sector that keeps it on the device (identity.in_sector) - written by a
+    run carried on here, before Sonoff's settings were written over (S1) -
+    else from Sonoff's settings, read through the helper."""
     found = identity.from_backup(ctx)
     if found is not None:
         return found, "its Sonoff backup on this computer"
     if identity.SIMULATE_NONE:
         return None, "nowhere"
+    found = identity.in_sector(helper.read)
+    if found is not None:
+        return found, "the sector that keeps it on the device"
     return sonoff_identity.from_nvs(helper.read(layout.nvs, layout.nvs_size)), "its own settings"
 
 
@@ -385,6 +544,10 @@ def into_other_slot(ctx: Context, helper: Helper, layout: Layout, why: str) -> H
     next start before the upload began, and this is done again. The event
     "<step>-selfcopy" (its step's, lower-cased) times faults in it."""
     was = running_slot(helper, layout)
+    # The run's record goes first where the helper is going: its upload
+    # erases no more of the slot than it fills (esp_ota_begin), so the record
+    # is there as it starts.
+    write_record(ctx, helper, slot=layout.ota[1 - was])
     output.event("phase", phase=f"{(ctx.running_step or 'helper').lower()}-selfcopy")
     output.say(f"    {why}: the installer moves itself to the other half of the device's memory")
     output.say("    first, and restarts there.")

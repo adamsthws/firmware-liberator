@@ -336,6 +336,15 @@ def settle_route(ctx: Context, defer: bool = False) -> tuple[str | None, str]:
             ctx.state.set_input("device_kind", kinds.SONOFF_S60.key)
         return "tasmota", "sonoff"
     running = source.find_current_firmware(ctx)
+    carried = ctx.state.input("firmware")
+    if carried:
+        # The device's own record of a conversion begun on another computer
+        # (run_record.take): carried on to its firmware, nothing asked.
+        if given and given != carried:
+            raise Abort(f"this device is being converted to {FIRMWARES[carried]}, begun on another computer, and "
+                        f"a conversion cannot switch to {FIRMWARES[given]} part way. Carry on without --firmware, "
+                        "or start again with --new")
+        return carried, running
     motor.note_running(ctx, running)
     if running == "readout":
         # A readout stopped part way left a device of no kind on its readout

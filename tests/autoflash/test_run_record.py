@@ -1,0 +1,347 @@
+"""run_record: a conversion's record of itself, kept on the device, as a
+computer with no record of the run reads it."""
+import dataclasses
+import hashlib
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+
+from tools.autoflash import motor, output, run_record
+from tools.autoflash.errors import Abort
+from tools.autoflash.run_record import PLACES, SECTOR, SIZE, Record
+from tools.autoflash.state import RunState
+
+MAC = "12:34:56:ab:cd:ef"
+RECORD = Record(kind="sonoff-s60", firmware="esphome", chip="esp32c3", flash_size=0x400000,
+                mac_sha256=run_record.mac_sha256(MAC), run="0123456789ab", begun="2026-11-20",
+                table_sha256="ab" * 32)
+CLEAR = b"\xff" * SIZE
+
+
+def area(*sectors: bytes) -> bytes:
+    return b"".join(sectors).ljust(SIZE, b"\xff")
+
+
+class FormatTests(unittest.TestCase):
+
+    def test_a_record_reads_back_as_written(self):
+        sector = run_record.encode(RECORD, 7)
+        self.assertEqual(len(sector), SECTOR)
+        self.assertEqual(run_record.decode(sector), (7, RECORD))
+        self.assertEqual(sector[:8], b"AFRUNREC")
+
+    def test_one_part_written_is_none(self):
+        sector = bytearray(run_record.encode(RECORD, 1))
+        sector[40] ^= 1
+        self.assertIsNone(run_record.decode(bytes(sector)))
+        # Cut off as it was written: the rest of the sector still erased.
+        whole = run_record.encode(RECORD, 1)
+        self.assertIsNone(run_record.decode(whole[:100] + b"\xff" * (SECTOR - 100)))
+        self.assertIsNone(run_record.decode(b"\xff" * SECTOR))
+
+    def test_another_magic_is_none_though_its_hash_is_good(self):
+        sector = bytearray(run_record.encode(RECORD, 1))
+        sector[:8] = b"AFINTERM"
+        end = run_record.HEADER.size + int.from_bytes(sector[10:12], "little")
+        sector[end:end + 32] = hashlib.sha256(bytes(sector[:end])).digest()
+        self.assertIsNone(run_record.decode(bytes(sector)))
+
+    def test_a_later_format_is_said_not_misread(self):
+        sector = bytearray(run_record.encode(RECORD, 1))
+        sector[8] = 2
+        end = len(run_record.HEADER.pack(b"", 0, 0, 0)) + int.from_bytes(sector[10:12], "little")
+        sector[end:end + 32] = hashlib.sha256(bytes(sector[:end])).digest()
+        with self.assertRaises(run_record.LaterFormat):
+            run_record.decode(bytes(sector))
+
+    def test_options_are_only_those_kept(self):
+        # Nothing private gets in by an option: only those named are kept.
+        with self.assertRaises(ValueError):
+            run_record.encode(dataclasses.replace(RECORD, options={"wifi": "Home-2G"}), 1)
+        motor_setup = {"open": 20.0, "close": 21.0, "reversed": False, "switches": 1, "swapped": False}
+        kept = dataclasses.replace(RECORD, options={"motor": motor_setup})
+        self.assertEqual(run_record.decode(run_record.encode(kept, 1))[1].options["motor"], motor_setup)
+
+    def test_the_mac_is_kept_only_as_its_hash_however_written(self):
+        sector = run_record.encode(RECORD, 1)
+        self.assertNotIn(b"ab:cd:ef", sector.lower())
+        for written in ("12:34:56:AB:CD:EF", "12-34-56-ab-cd-ef", "123456abcdef"):
+            self.assertEqual(run_record.mac_sha256(written), RECORD.mac_sha256)
+        with self.assertRaises(ValueError):
+            run_record.mac_sha256("12:34:56")
+
+
+class PlacesTests(unittest.TestCase):
+    """Two places, written in turn: a power cut part way through one leaves
+    the one before."""
+
+    def test_the_first_goes_in_the_first_place(self):
+        self.assertEqual(run_record.next_write(CLEAR, RECORD), (0, run_record.encode(RECORD, 1)))
+        self.assertIsNone(run_record.latest(CLEAR))
+
+    def test_each_after_goes_where_the_latest_is_not(self):
+        first = area(run_record.encode(RECORD, 1))
+        offset, sector = run_record.next_write(first, dataclasses.replace(RECORD, backup_taken=True))
+        self.assertEqual(offset, SECTOR)
+        both = first[:SECTOR] + sector
+        self.assertEqual(run_record.latest(both), (1, 2, dataclasses.replace(RECORD, backup_taken=True)))
+        offset, _ = run_record.next_write(both, RECORD)
+        self.assertEqual(offset, 0)
+
+    def test_a_write_cut_off_leaves_the_one_before(self):
+        first = area(run_record.encode(RECORD, 1))
+        _, sector = run_record.next_write(first, dataclasses.replace(RECORD, sonoff_whole=False))
+        cut = first[:SECTOR] + sector[:200] + b"\xff" * (SECTOR - 200)
+        self.assertEqual(run_record.latest(cut), (0, 1, RECORD))
+        self.assertEqual(PLACES * SECTOR, SIZE)
+
+    def test_a_backup_taken_and_sonoffs_firmware_written_over_stay_so(self):
+        # Carried on from another computer: what the record said is kept.
+        taken = dataclasses.replace(RECORD, backup_taken=True, sonoff_whole=False)
+        _, sector = run_record.next_write(area(run_record.encode(taken, 1)), RECORD)
+        self.assertEqual(run_record.decode(sector)[1], taken)
+
+
+    def test_another_runs_say_nothing_of_this_ones(self):
+        # Seen by review: a fresh run over an earlier run's record took its
+        # backup and Sonoff's firmware written over for its own.
+        earlier = dataclasses.replace(RECORD, run="fedcba987654", backup_taken=True, sonoff_whole=False)
+        _, sector = run_record.next_write(area(run_record.encode(earlier, 1)), RECORD)
+        self.assertEqual(run_record.decode(sector)[1], RECORD)
+        begun_later = dataclasses.replace(RECORD, begun="2026-11-21")
+        self.assertEqual(begun_later.merged(earlier), begun_later)
+        self.assertEqual(RECORD.merged(dataclasses.replace(earlier, run=RECORD.run)).backup_taken, True)
+
+    def test_complete_written_over_one_under_way_and_under_way_again_over_that(self):
+        # As the helper leaves, then where a run is sent back to the helper
+        # (a Beken image its bootloader refused): each says what it is now.
+        complete = dataclasses.replace(RECORD, status=run_record.COMPLETE, backup_taken=True)
+        there = area(run_record.encode(RECORD, 1))
+        at, sector = run_record.to_write(there, complete)
+        self.assertEqual((at, run_record.decode(sector)[1].status), (SECTOR, run_record.COMPLETE))
+        again = area(run_record.encode(RECORD, 1), sector)
+        _, sector = run_record.to_write(again, RECORD)
+        self.assertEqual(run_record.decode(sector)[1], dataclasses.replace(RECORD, backup_taken=True))
+
+    def test_one_already_saying_it_all_is_not_written_again(self):
+        there = area(run_record.encode(RECORD, 1))
+        self.assertIsNone(run_record.to_write(there, RECORD))
+        # Said already, merged: a backup taken by this run stays taken.
+        taken = area(run_record.encode(dataclasses.replace(RECORD, backup_taken=True), 1))
+        self.assertIsNone(run_record.to_write(taken, RECORD))
+        self.assertEqual(run_record.to_write(there, dataclasses.replace(RECORD, backup_taken=True))[0], SECTOR)
+        self.assertEqual(run_record.to_write(CLEAR, RECORD), (0, run_record.encode(RECORD, 1)))
+
+
+class FoundOnTests(unittest.TestCase):
+    """run_record.found_on: a device's record read, checked as its own, by
+    each family's reads alike."""
+
+    def setUp(self):
+        for patch in (mock.patch.object(output, "tell"), mock.patch.object(output, "log_only")):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.said = {"chip": "esp32c3", "flash_size": 0x400000, "mac": MAC, "table": RECORD.table_sha256}
+
+    def found(self, read):
+        return run_record.found_on(read, lambda record: self.said, (OSError,))
+
+    def test_this_devices_is_found_and_anothers_is_said_and_left_out(self):
+        self.assertEqual(self.found(lambda: area(run_record.encode(RECORD, 1))), RECORD)
+        self.said["mac"] = "12:34:56:ab:cd:00"
+        self.assertIsNone(self.found(lambda: area(run_record.encode(RECORD, 1))))
+        self.assertIn("another device's MAC", output.tell.call_args.args[0])
+
+    def test_none_there_or_unread_is_none_the_latter_logged(self):
+        self.assertIsNone(self.found(lambda: CLEAR))
+        output.tell.assert_not_called()
+
+        def unread():
+            raise OSError("gone")
+        self.assertIsNone(self.found(unread))
+        self.assertIn("could not be read: gone", output.log_only.call_args.args[0])
+
+    def test_a_later_format_stops_the_run(self):
+        with mock.patch.object(run_record, "FORMAT", 2):
+            later = area(run_record.encode(RECORD, 1))
+        with self.assertRaisesRegex(Abort, "format 2"):
+            self.found(lambda: later)
+
+    def test_a_complete_one_is_history_never_found_to_carry_on(self):
+        # The helper wrote it complete as it left; a later run's helper, in
+        # the slot it ran from, finds it there - this device's, all alike.
+        complete = dataclasses.replace(RECORD, status=run_record.COMPLETE)
+        self.assertIsNone(self.found(lambda: area(run_record.encode(complete, 1))))
+        output.tell.assert_not_called()
+        self.assertIn("a run that is over", output.log_only.call_args.args[0])
+        # Its facts are never asked: it is no run of this device's to check.
+        self.assertIsNone(run_record.found_on(lambda: area(run_record.encode(complete, 1)),
+                                              mock.Mock(side_effect=AssertionError("asked")), (OSError,)))
+        # The latest is what counts: under way again after it, it is found.
+        self.assertEqual(self.found(lambda: area(run_record.encode(complete, 1), run_record.encode(RECORD, 2))),
+                         RECORD)
+
+
+class CarryOnTests(unittest.TestCase):
+    """run_record.to_carry_on: a record is carried on unless the person asked
+    otherwise - seen by review: on another computer --new or another
+    --firmware was refused for the record, and the run said to use --new."""
+
+    def setUp(self):
+        patch = mock.patch.object(output, "tell")
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def ctx(self, firmware=None, new=False):
+        return SimpleNamespace(firmware_given=firmware, args=SimpleNamespace(new=new))
+
+    def test_carried_on_as_it_says(self):
+        self.assertEqual(run_record.to_carry_on(self.ctx(), RECORD), RECORD)
+        self.assertEqual(run_record.to_carry_on(self.ctx("esphome"), RECORD), RECORD)
+        self.assertIsNone(run_record.to_carry_on(self.ctx(), None))
+        output.tell.assert_not_called()
+
+    def test_a_complete_one_is_never_carried_on(self):
+        complete = dataclasses.replace(RECORD, status=run_record.COMPLETE)
+        for ctx in (self.ctx(), self.ctx("esphome"), self.ctx(new=True)):
+            self.assertIsNone(run_record.to_carry_on(ctx, complete))
+        output.tell.assert_not_called()
+
+    def test_another_firmware_or_a_fresh_run_leaves_it_out_and_says_so(self):
+        self.assertIsNone(run_record.to_carry_on(self.ctx("sonoff"), RECORD))
+        self.assertIn("left out: --firmware sonoff was given", output.tell.call_args.args[0])
+        self.assertIsNone(run_record.to_carry_on(self.ctx(new=True), RECORD))
+        self.assertIn("left out: --new was given", output.tell.call_args.args[0])
+
+
+class MismatchTests(unittest.TestCase):
+    """A record is carried on only on the device it was written for."""
+
+    def check(self, **changed):
+        said = {"chip": "esp32c3", "flash_size": 0x400000, "mac": MAC, "table": RECORD.table_sha256, **changed}
+        return run_record.mismatch(RECORD, **said)
+
+    def test_this_devices_is_carried_on(self):
+        self.assertIsNone(self.check())
+        self.assertIsNone(self.check(flash_size=None, table=None))   # where the device does not say
+
+    def test_anothers_is_not(self):
+        self.assertIn("another device's MAC", self.check(mac="12:34:56:ab:cd:00"))
+        self.assertIn("another device's MAC", self.check(mac=None))
+        self.assertIn("another device's MAC", self.check(mac="not a mac"))
+        self.assertIn("esp32", self.check(chip="esp32"))
+        self.assertEqual(self.check(flash_size=0x800000),
+                         "it was written for 4 MB of flash, and this device has 8 MB")
+        self.assertIn("partition table", self.check(table="cd" * 32))
+
+    def test_a_table_the_run_writes_since_is_its_own(self):
+        self.assertIsNone(self.check(table="cd" * 32, also=("cd" * 32,)))
+
+    def test_a_kind_this_release_does_not_know_is_not(self):
+        record = dataclasses.replace(RECORD, kind="sonoff-s99")
+        self.assertIn("sonoff-s99", run_record.mismatch(record, chip="esp32c3", flash_size=None, mac=MAC))
+        record = dataclasses.replace(RECORD, chip="bk7238")   # its kind is on another chip
+        self.assertIn("bk7238", run_record.mismatch(record, chip="bk7238", flash_size=None, mac=MAC))
+
+
+class RunTests(unittest.TestCase):
+    """What a run records of itself, and what one carried on takes from it."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: __import__("shutil").rmtree(self.tmp))
+        for patch in (mock.patch.object(output, "say"), mock.patch.object(output, "private"),
+                      mock.patch.object(output, "tell"), mock.patch.object(output, "log_only"),
+                      mock.patch.object(motor, "drives", return_value=False)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.state = RunState.open(self.tmp)
+        self.ctx = SimpleNamespace(state=self.state, esphome_firmware=None)
+
+    def test_a_run_records_its_kind_firmware_and_facts(self):
+        self.state.set_input("device_kind", "sonoff-s60")
+        self.state.set_input("device_mac", MAC)
+        self.state.set_input("firmware", "tasmota")
+        record = run_record.of_run(self.ctx, chip="esp32c3", flash_size=0x400000, table_sha256="ab" * 32,
+                                   backup_taken=True)
+        self.assertEqual((record.kind, record.firmware, record.run, record.begun, record.options),
+                         ("sonoff-s60", "tasmota", self.state.data["run_id"], self.state.data["created_utc"][:10], {}))
+        self.assertTrue(record.backup_taken and record.sonoff_whole)
+        self.assertEqual(record.mac_sha256, RECORD.mac_sha256)
+        self.assertFalse(run_record.of_run(self.ctx, chip="esp32c3", flash_size=0x400000).backup_taken)
+        # Under way, or complete as the helper leaves, all else alike.
+        self.assertEqual(record.status, run_record.RUNNING)
+        leaving = run_record.of_run(self.ctx, chip="esp32c3", flash_size=0x400000, table_sha256="ab" * 32,
+                                    backup_taken=True, complete=True)
+        self.assertEqual(leaving, dataclasses.replace(record, status=run_record.COMPLETE))
+
+    def test_options_it_cannot_choose_again_are_kept(self):
+        self.state.set_input("device_kind", "sonoff-dualr3")
+        self.state.set_input("device_mac", MAC)
+        build = self.tmp / "own.bin"
+        build.write_bytes(b"an ESPHome of its own")
+        self.ctx.esphome_firmware = build
+        with mock.patch.object(motor, "drives", return_value=True), \
+                mock.patch.object(motor, "motor_setup", return_value=motor.Setup(20.0, 21.0, False, 1, False)):
+            record = run_record.of_run(self.ctx, chip="esp32", flash_size=0x800000)
+            motor.motor_setup.assert_called_once_with(self.ctx)
+        self.assertEqual(record.options, {"motor": {"open": 20.0, "close": 21.0, "reversed": False, "switches": 1,
+                                                    "swapped": False},
+                                          "esphome_build": hashlib.sha256(b"an ESPHome of its own").hexdigest()})
+
+    def test_a_run_carried_on_keeps_the_record_it_began_with(self):
+        # Written again on the computer that carries it on: still that run's.
+        self.state.set_input("device_kind", "sonoff-s60")
+        self.state.set_input("device_mac", MAC)
+        run_record.take(self.ctx, RECORD, "installer")
+        record = run_record.of_run(self.ctx, chip="esp32c3", flash_size=0x400000)
+        self.assertEqual((record.run, record.begun, record.firmware), (RECORD.run, RECORD.begun, "esphome"))
+        # A backup taken there, and Sonoff's firmware written over, stay said.
+        run_record.take(self.ctx, dataclasses.replace(RECORD, backup_taken=True, sonoff_whole=False), "installer")
+        record = run_record.of_run(self.ctx, chip="esp32c3", flash_size=0x400000)
+        self.assertEqual((record.backup_taken, record.sonoff_whole), (True, False))
+
+    def test_taken_it_sets_the_run_going_where_the_record_says(self):
+        record = dataclasses.replace(RECORD, backup_taken=True, sonoff_whole=False,
+                                     options={"motor": {"open": 20.0}})
+        run_record.take(self.ctx, record, "installer")
+        inputs = self.state.data["inputs"]
+        self.assertEqual((inputs["device_kind"], inputs["firmware"], inputs["source"]),
+                         ("sonoff-s60", "esphome", "installer"))
+        self.assertEqual((inputs["motor_setup"], inputs["motor_running"]), ({"open": 20.0}, motor.FROM_RECORD))
+        self.assertEqual(run_record.carried(self.ctx), {"run": RECORD.run, "begun": RECORD.begun, "tool": RECORD.tool,
+                                                        "backup_taken": True, "sonoff_whole": False})
+        told = [call.args[0] for call in output.tell.call_args_list]
+        self.assertEqual(told, ["    Carrying on its conversion to ESPHome, begun on another computer.",
+                                f"    {run_record.TAKEN_THERE}", f"    {run_record.FROM_HERE}"])
+        self.assertTrue(all(len(line) <= 78 for line in told))
+        logged = [call.args[0] for call in output.log_only.call_args_list]
+        self.assertIn(f"    {run_record.PART_HERE}", logged)
+        self.assertIn("ESPHome, begun 2026-11-20 on another computer", logged[0])
+
+    def test_what_it_says_follows_the_record(self):
+        run_record.take(self.ctx, RECORD, "installer")
+        told = [call.args[0] for call in output.tell.call_args_list]
+        self.assertIn(f"    {run_record.NOT_TAKEN}", told)
+        self.assertNotIn(f"    {run_record.FROM_HERE}", told)
+        self.assertIn(f"    {run_record.WHOLE_HERE}", [call.args[0] for call in output.log_only.call_args_list])
+        self.assertNotIn("motor_setup", self.state.data["inputs"])
+
+    def test_a_build_of_its_own_must_be_given_again(self):
+        own = dataclasses.replace(RECORD, options={"esphome_build": hashlib.sha256(b"mine").hexdigest()})
+        with self.assertRaisesRegex(Abort, "same file"):
+            run_record.take(self.ctx, own, "installer")
+        other = self.tmp / "other.bin"
+        other.write_bytes(b"not mine")
+        self.ctx.esphome_firmware = other
+        with self.assertRaisesRegex(Abort, "same file"):
+            run_record.take(self.ctx, own, "installer")
+        other.write_bytes(b"mine")
+        run_record.take(self.ctx, own, "installer")
+        self.assertEqual(self.state.input("firmware"), "esphome")
+
+
+if __name__ == "__main__":
+    unittest.main()

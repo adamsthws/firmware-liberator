@@ -192,6 +192,37 @@ class ReadoutLeftTests(unittest.TestCase):
         self.assertEqual(back.call_args.args[1], "192.0.2.60")
 
 
+class CarriedOnByRecordTests(unittest.TestCase):
+    """A run begun on another computer, carried on by the device's record of
+    it (run_record.take, in source.find_current_firmware): its firmware is
+    the record's, nothing asked."""
+
+    def settle(self, given=None):
+        from tests.autoflash.test_run_record import RECORD
+        from tools.autoflash import run_record
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        state = RunState.open(Path(tmp.name) / "run")
+        ctx = SimpleNamespace(state=state, replace_own_build=False, firmware_given=given, esphome_firmware=None)
+
+        def found(ctx):
+            with mock.patch.object(routes.source.output, "say"):
+                run_record.take(ctx, RECORD, "installer")
+            return "installer"
+        with mock.patch.object(routes.source, "find_current_firmware", side_effect=found), \
+                mock.patch.object(routes, "ask_firmware", side_effect=AssertionError("asked")):
+            return routes.settle_route(ctx)
+
+    def test_it_goes_on_to_the_records_firmware(self):
+        self.assertEqual(self.settle(), ("esphome", "installer"))
+        self.assertEqual(self.settle("esphome"), ("esphome", "installer"))
+
+    def test_another_firmware_given_is_refused(self):
+        with self.assertRaisesRegex(errors.Abort, "begun on another computer, and a conversion cannot switch to "
+                                                  "Tasmota part way"):
+            self.settle("tasmota")
+
+
 class UnknownKindCarriedOnTests(unittest.TestCase):
     """A run carried on that recorded no kind - begun by a release that took
     an unknown kind for the S60's - is identified now, or stops; only one
