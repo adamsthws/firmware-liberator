@@ -670,5 +670,95 @@ class ArrivedTests(unittest.TestCase):
             self.slept.assert_not_called()
 
 
+class RecordTests(unittest.TestCase):
+    """The run's record on the interim firmware (arrived.keep_record,
+    record_on): after the marker B2 sent, brought up to date by OpenBeken's
+    POST /api/flash, and read back by a computer that carries the run on."""
+
+    def setUp(self):
+        self.server = FakeOpenBeken()
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+        for patch in (mock.patch.object(arrived.output, "tell"), mock.patch.object(arrived.output, "log_only"),
+                      mock.patch.object(openbeken.time, "sleep")):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.ctx = a_context(self.tmp.name, device_ip=self.server.host, firmware="esphome")
+        image, _ = images.image(self.ctx, "openbeken")
+        self.at = 0x286000 + arrived.interim_marker.record_offset(len(image))
+
+    def area(self):
+        from tools.autoflash import run_record
+        return run_record.latest(bytes(self.server.flash[self.at:self.at + run_record.SIZE]))
+
+    def sent_at_b2(self):
+        self.server.flash[self.at:self.at + 0x2000] = arrived.record_sectors(self.ctx)
+
+    def test_as_b2_sent_it_nothing_is_written_again(self):
+        self.sent_at_b2()
+        arrived.keep_record(self.ctx, self.server.host)
+        self.assertEqual(self.server.writes, [])
+        self.assertEqual(self.area()[1:], (1, arrived.this_record(self.ctx)))
+
+    def test_one_not_there_is_written(self):
+        # Its update cut off past the image, the marker and record with it.
+        arrived.keep_record(self.ctx, self.server.host)
+        self.assertEqual(self.server.writes, [(self.at, 0x1000)])
+        self.assertEqual(self.area()[2].kind, "sonoff-s61")
+
+    def test_b4_says_the_backup_taken_in_the_other_place(self):
+        self.sent_at_b2()
+        self.ctx.state.mark("J1", state.DONE)
+        with mock.patch.object(arrived, "_back_up", return_value="saved"):
+            arrived.step_backup(self.ctx)
+        self.assertEqual(self.server.writes, [(self.at + 0x1000, 0x1000)])
+        self.assertEqual(self.area()[:2], (1, 2))
+        self.assertTrue(self.area()[2].backup_taken)
+
+    def test_b4_on_openbeken_for_good_writes_none(self):
+        with mock.patch.object(arrived, "_back_up", return_value="saved"):
+            arrived.step_backup(self.ctx)
+        self.assertEqual(self.server.writes, [])
+
+    def test_j1_brings_it_up_to_date(self):
+        self.server.interim = True
+        with mock.patch.object(arrived, "step_openbeken_check", return_value={"seconds": 1}) as checked:
+            arrived.step_interim_check(self.ctx)
+        checked.assert_called_once_with(self.ctx, arrived.ARRIVAL_WAIT, interim=True)
+        self.assertIsNotNone(self.area())
+
+    def test_read_back_on_the_device_it_was_written_for(self):
+        self.sent_at_b2()
+        self.assertEqual(arrived.record_on(self.ctx, self.server.host), arrived.this_record(self.ctx))
+        self.ctx.state.set_input("device_mac", "12:34:56:ab:cd:00")
+        self.sent_at_b2()
+        self.assertIsNone(arrived.record_on(self.ctx, self.server.host))
+        self.assertIn("another device's MAC", arrived.output.tell.call_args.args[0])
+
+    def test_none_there_is_none(self):
+        self.assertIsNone(arrived.record_on(self.ctx, self.server.host))
+
+    def test_one_it_cannot_write_never_stops_the_run(self):
+        self.server.writes_lost = 99
+        arrived.keep_record(self.ctx, self.server.host)
+        self.assertIn("was not written", arrived.output.log_only.call_args.args[0])
+
+    def test_with_the_devices_mac_not_known_b2_sends_the_marker_without_one(self):
+        # Seen by review: B2 stopped (of_run needs the MAC), where an
+        # Espressif device's run goes on without its record, logged.
+        from tools.autoflash import run_record
+        from tools.autoflash.routes.beken import stock
+        self.ctx.state.set_input("device_mac", None)
+        self.assertEqual(arrived.record_sectors(self.ctx), b"\xff" * run_record.SIZE)
+        self.assertIn("was not sent with it", arrived.output.log_only.call_args.args[0])
+        image, _ = images.image(self.ctx, "openbeken")
+        sent = stock.payload(self.ctx, "openbeken", image)
+        self.assertIsNotNone(arrived.interim_marker.read(sent, arrived.interim_marker.offset_after(len(image))))
+        self.assertEqual(sent[-run_record.SIZE:], b"\xff" * run_record.SIZE)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -308,6 +308,17 @@ READOUT = "readout.tar"
 READOUT_ALL = "sonoff>readout-all"
 # A route's target that is a readout, not a conversion: no conversion's checks after it.
 READOUTS = ("readout", "readout-all")
+# A conversion cut off at each step the interim firmware runs, the tool
+# crashed, then carried on with this computer's records of the device's runs
+# taken away, as on another computer (fault_verdicts.go_elsewhere),
+# and with no firmware given: the device's own record of its run, which B2
+# sent after the marker, says which (run_record.py). As the Espressif suite's
+# ELSEWHERE_STEPS; timed as any crash at 40% of its step.
+ELSEWHERE_STEPS = {"sonoff>esphome": ("J1", "B4", "J2")}
+ELSEWHERE = "elsewhere"
+# How long a run carried on elsewhere waits for the interim firmware to answer
+# first: J1's own wait for it (arrived.ARRIVAL_WAIT).
+ELSEWHERE_WAIT = 180.0
 READOUT_ALL_FAULTS = [("read", "deviceoff", 1), ("read", "crash", 1)]
 
 
@@ -364,6 +375,10 @@ def scenarios(quick: bool = False) -> list[dict]:
                               fault="safemode", arg="ten", at=40))
     found.append(dict(id=sid(OWN_BUILD_ROUTE, "start", "ownbuild", "replaced"), route=OWN_BUILD_ROUTE,
                       step="start", fault="ownbuild", arg="replaced", at=40))
+    for route, steps in ELSEWHERE_STEPS.items():
+        for step in steps:
+            found.append(dict(id=sid(route, step, "crash", 1) + f"-then-{ELSEWHERE}", route=route, step=step,
+                              fault="crash", arg=1, at=40, then=ELSEWHERE))
     return found + readout_scenarios()
 
 
@@ -582,17 +597,18 @@ class Instance:
         self.sh("router", how, timeout=60, check=True)
 
     def tool(self, target: str, log: Path, new: bool = False, more: tuple[str, ...] = (),
-             api: bool = False) -> subprocess.Popen:
+             api: bool = False, firmware: bool = True) -> subprocess.Popen:
         """A run of the tool to `target`, or a readout (target "readout"), on a
         terminal of its own as a person's (tools/repo/unattended_run.py): the
         screen it ends on is printed after it, for FAIL-SCREEN. A readout is
         kept unsent (--no-api), for readout_problems to judge; with `api`, sent
-        to the API beside the emulator, for api_problems to judge."""
+        to the API beside the emulator, for api_problems to judge. One carried
+        on elsewhere (`firmware` false) is not given the firmware."""
         args = ([*([] if api else ["--no-api"]), "computer", "tools/repo/unattended_run.py", "--command",
                  "readout", "--", "--env-file", "captures/tool.env"] + (["--new"] if new else [])
                 if target == "readout" else
                 ["--no-api", "computer", "tools/repo/unattended_run.py", "--", "--env-file", "captures/tool.env",
-                 "--firmware", target] + (["--new"] if new else [])) + list(more)
+                 *(["--firmware", target] if firmware else [])] + (["--new"] if new else [])) + list(more)
         out = open(log, "a", encoding="utf-8")
         # Where the run starts in the scenario's log, as the Espressif suite marks it.
         out.write(f"{fault_verdicts.RUN_MARK}{' '.join(args)}\n")
@@ -1469,6 +1485,19 @@ def step_scenario(instance: Instance, sc: dict, target: str, log: Path, notes: d
         if sc["fault"] == "double":
             cut_as_sent_again(instance, run, sc, notes)
     finish(run, instance)
+    elsewhere = sc.get("then") == ELSEWHERE
+    if elsewhere:
+        # Each run's computer is a container of its own (beken-emu.sh
+        # computer), gone with the run, and any firewall rule with it.
+        notes["elsewhere"] = fault_verdicts.go_elsewhere(instance.records(), log.parent / "first-computer", close=None)
+        elsewhere_from = log.stat().st_size
+        # Carried on from another computer, later: once the interim firmware
+        # answers. Cut off in J1, the device may not have started it yet, and a
+        # run then finds Sonoff's firmware, to be told the firmware as any run
+        # from it is (seen: FAIL-ASKED-FIRMWARE at J1, its run 2 s after the cut).
+        deadline = time.monotonic() + ELSEWHERE_WAIT
+        while not instance.answering() and time.monotonic() < deadline:
+            time.sleep(5)
     # After Ctrl-C twice, the person runs it to the other firmware (switch) or
     # afresh (new), as the Espressif suite's cancel does; else as it was.
     route = route_after(sc["route"], (sc["fault"], sc["arg"]) == ("cancel", "switch"))
@@ -1478,7 +1507,7 @@ def step_scenario(instance: Instance, sc: dict, target: str, log: Path, notes: d
     runs = 1
     while not converted(log) and runs <= RECOVERY_RUNS:
         recover(instance, target, notes)
-        run = instance.tool(target, log, new=afresh)
+        run = instance.tool(target, log, new=afresh, firmware=not elsewhere)
         if second and wait_for_step(instance, sc["step"], run):
             # The second fault, as the tool sends the step again.
             time.sleep(length * sc["at"] / 100)
@@ -1504,6 +1533,12 @@ def step_scenario(instance: Instance, sc: dict, target: str, log: Path, notes: d
     wrong = handling_verdict(sc, notes, ok, runs, instance.run_texts)
     if sc["fault"] == "diskfull" and not backup_whole(instance):
         wrong = "FAIL-BAD-BACKUP"   # never on without the whole backup
+    if elsewhere and not wrong:
+        # Asked, not carried on by its record, another firmware, or no backup.
+        # The screens since, and the runs' own logs: every run here is one since.
+        wrong = fault_verdicts.elsewhere_problem(log.read_bytes()[elsewhere_from:].decode("utf-8", "replace")
+                                                 + "".join(instance.run_texts()), target, instance.records(),
+                                                 sc["step"])
     if wrong:
         return dict(verdict=wrong, runs=runs, route=route)
     return dict(verdict="PASS" if ok else "FAIL", runs=runs, route=route)

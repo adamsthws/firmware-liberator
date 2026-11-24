@@ -25,7 +25,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from tools.espressif import flashmap
+from tools.espressif import flashmap, sonoff_identity
 
 from . import kinds, oslock
 
@@ -248,9 +248,18 @@ BACKUP_OUTCOMES = {
     "not wanted": ("skipped", "Not wanted"),
     "unreadable": ("skipped", "Unreadable"),
     "not taken": ("skipped", "Not taken"),
+    # A run carried on from another computer by the device's record once
+    # Sonoff's firmware was written over: what is still Sonoff's, kept apart
+    # (save_partial_backup).
+    "partial": ("partial", "Partial"),
     # An S61 converted straight to ESPHome: only OpenBeken reads its own data
     # out, and the device keeps it, untouched.
 }
+
+
+# The outcomes that are a whole backup read and checked, which the run's
+# record on the device says (run_record.Record.backup_taken): not a partial one.
+BACKUP_TAKEN = ("saved", "existing")
 
 
 # A Beken device's own data, where it is in its flash: the factory record (MAC,
@@ -388,6 +397,64 @@ def save_backup(flash: bytes, efuse: bytes, report: dict[str, Any],
     staging.rename(directory)
     remember_device(mac, stock_version=version, backed_up=date)
     return directory, True
+
+
+PARTIAL = "partial-backup"
+PARTIAL_README = """\
+What was still Sonoff's on the {kind} with MAC address {mac}, as the tool
+read it on {date}, carrying on a conversion begun on another computer once
+Sonoff's firmware there was no longer whole.
+
+This is NOT a backup to go back to Sonoff's firmware from: its firmware and
+bootloader were already written over. The full backup, if one was taken, is
+on the computer that began the conversion. Going back to Sonoff from here
+uses Sonoff's official firmware with the device's identity, or eWeLink.
+
+  settings-0x{low:x}.bin  Sonoff's settings, from 0x{low:x}: the Wi-Fi, the
+                          eWeLink identity and the meter calibration
+  phy-0x{phy:x}.bin       the radio's calibration
+  identity-0x3ff000.bin   the Sonoff identity the conversion kept, where it
+                          had written it already
+  efuse.bin               the chip's eFuses, its MAC among them
+  report.json             the read, as checked against the device
+
+Keep it private: the settings hold the Wi-Fi password and the device's
+eWeLink keys.
+"""
+
+
+def save_partial_backup(flash: bytes, efuse: bytes, report: dict[str, Any], layout: Any, *,
+                        kind: str = "device", date: str | None = None) -> Path:
+    """Keep what is still Sonoff's of a device whose Sonoff firmware is no
+    longer whole - its settings (from `layout`'s first partition before the
+    app slots to its boot selection), its PHY data, eFuses and the identity
+    the run kept, where it is there yet - apart from its
+    backup (find_backup never sees it), so it can never be taken for one to
+    restore. A new folder each time: every one is kept."""
+    mac = mac_from_efuse(efuse)
+    date = date or time.strftime("%Y-%m-%d")
+    parent = device_dir(mac)
+    parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    staging = Path(tempfile.mkdtemp(prefix=f".{PARTIAL}.", dir=parent))
+    _write_read_only(staging / f"settings-0x{layout.low:x}.bin", flash[layout.low:layout.otadata])
+    _write_read_only(staging / f"phy-0x{layout.phy:x}.bin", flash[layout.phy:layout.phy + 0x1000])
+    # The identity the run kept (I1's or S1's first write): the settings may
+    # be Safeboot's by then, S1 writing it over them.
+    kept = flash[sonoff_identity.SECTOR_AT:sonoff_identity.SECTOR_AT + 0x1000]
+    if sonoff_identity.from_sector(kept) is not None:
+        _write_read_only(staging / f"identity-0x{sonoff_identity.SECTOR_AT:x}.bin", kept)
+    _write_read_only(staging / "efuse.bin", efuse)
+    _write_read_only(staging / "report.json", (json.dumps({**report, "partial": True}, indent=2) + "\n").encode())
+    _write_read_only(staging / "README.txt", PARTIAL_README.format(kind=kind, mac=mac, date=date, low=layout.low,
+                                                                   phy=layout.phy).encode())
+    stamp = time.strftime('%Y%m%d-%H%M%S')
+    directory = parent / f"{PARTIAL}-{stamp}"
+    number = 1
+    while directory.exists():   # two in a second: each kept
+        number += 1
+        directory = parent / f"{PARTIAL}-{stamp}-{number}"
+    staging.rename(directory)
+    return directory
 
 
 BEKEN_README = """\

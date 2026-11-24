@@ -431,9 +431,16 @@ def motor_setup(ctx: Context) -> Setup:
     return running.over(sonoff_setup(backup_settings(ctx))).over(DEFAULT)
 
 
+# What motor_running says where the device's record of a run carried on from
+# another computer gave the motor's setup (run_record.take), not a firmware.
+FROM_RECORD = "record"
+
+
 def where_from(ctx: Context) -> str:
     """Where the run found the device drives a motor, as the log says it."""
     running = ctx.state.input("motor_running")
+    if running == FROM_RECORD:
+        return "the device's record of its run"
     return f"the {running} it ran" if running else "its Sonoff backup"
 
 

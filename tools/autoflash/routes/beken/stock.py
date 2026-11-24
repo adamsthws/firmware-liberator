@@ -12,7 +12,7 @@ from typing import Any, TYPE_CHECKING
 from tools.autoflash import account, detect, firewall, join, kinds, output, prompts, records, runs, testers
 from tools.autoflash.errors import Abort, StoppedPartWay
 from tools.autoflash.routes import arrival
-from tools.autoflash.routes.beken import images
+from tools.autoflash.routes.beken import arrived, images
 from tools.beken import fota_wrap, interim_marker
 from tools.ewelink import ota_push
 from tools.ewelink.get_device_key import CALLS, EwelinkError
@@ -98,9 +98,12 @@ def first_firmware(ctx: Context) -> tuple[str, str]:
 def payload(ctx: Context, firmware: str, image: bytes) -> bytes:
     """What B2 puts in the download slot: the image - and, for the interim
     firmware, the marker after it, by which it knows itself as that
-    (tools/beken/interim_marker.py).  A run to OpenBeken sends the image alone."""
+    (tools/beken/interim_marker.py), then the run's record of itself
+    (arrived.record_sectors).  A run to OpenBeken sends the image alone."""
     image = images.as_sent(ctx, "B2", image)
-    return interim_marker.with_marker(image) if firmware != runs.run_firmware(ctx.state) else image
+    if firmware == runs.run_firmware(ctx.state):
+        return image
+    return interim_marker.with_marker(image, arrived.record_sectors(ctx))
 
 
 def answers_as(ctx: Context) -> str:

@@ -439,7 +439,7 @@ Both suites run a batch the same way:
 
 ### The Espressif fault suite
 
-`tools/espressif/emulator/fault_suite.py` has 1,401 scenarios on an S60.
+`tools/espressif/emulator/fault_suite.py` has 1,408 scenarios on an S60.
 
 #### What it covers (Espressif)
 
@@ -555,6 +555,25 @@ range it stopped at; one that came through all the same is NOT-FIRED. Every
 scenario's run is held to it: a backup that stopped part way and was read
 again from its start is FAIL-BACKUP-RESTARTED.
 
+**A conversion carried on from another computer** (`crash-1-then-elsewhere`,
+at each step the helper runs: `C3`, `D5` and `I1` to ESPHome; `C3`, `D5`,
+`S1self` and `S1` to Tasmota, `ELSEWHERE_STEPS`): the tool killed at 40% of
+the step, then this computer's records of the device's runs, and any backup a
+run took, taken away, as on another computer - each copied beside the
+scenario's log first, into `first-computer/`, every file checked against its
+SHA-256 (`fault_verdicts.as_on_another_computer`, which a readout's
+`sonoff-elsewhere` uses too) - and the tool run again with no firmware given.
+The device's own record of its run (`tools/autoflash/run_record.py`) must
+carry it on: asked which firmware is FAIL-ASKED-FIRMWARE, not carried on by
+the record FAIL-NOT-CARRIED, ending on another firmware than the run began
+for FAIL-WRONG-FIRMWARE, and with no backup taken by the runs after,
+whole or of what was still Sonoff's, FAIL-NO-BACKUP
+(`fault_verdicts.elsewhere_problem`). Past these steps the device runs the
+firmware it went to, which says what it is. `S1self`, the helper moving to
+`ota_1` with its record, is NOT-FIRED on a copy whose helper starts there (the
+`ota0` copy, the classic ESP32s'). Timed as any crash at 40%, by the time
+since the step began.
+
 **A device on a temporary table given its own** (step `D5ot`, where the
 layout needs one, such as the TH Elite's): a power cut or crash at 10, 50 and
 90% of D5 writing its own table back.
@@ -658,8 +677,11 @@ the suite reads either.
 - The computer crashing mid-read, also with the tool then run, the bridge
   still running, before the device is switched off and on: to Sonoff's
   firmware, to a readout, or to Sonoff's firmware without this computer's
-  records of the device's runs, as on another computer. None may be taken for
-  an unfinished conversion (FAIL-TAKEN-FOR-CONVERSION).
+  records of the device's runs, as on another computer
+  (`fault_verdicts.as_on_another_computer`, as a conversion's
+  `crash-1-then-elsewhere`). None may be taken for an unfinished conversion
+  (FAIL-TAKEN-FOR-CONVERSION): a readout writes no record of its run on the
+  device.
 - In the read, each kind of fault a conversion's step has, as the fault
   suites try every kind in a readout too (`READOUT_MORE_FAULTS`): Ctrl-C once,
   twice apart, or twice then carried on or started anew; the window closed;
@@ -735,7 +757,7 @@ from the copy's record and its results in a folder of their own
 table, Tasmota to ESPHome goes through the hub, as the tool takes it, with
 `D5ot` added and the device's own step lengths. On any device but the S60,
 the runs of earlier releases and `update>esphome` are left out. The TH Elite
-has 1,473 scenarios.
+has 1,480 scenarios.
 
 **Which slot Sonoff's firmware runs from** shapes the routes. On the S60's
 public dump (`public_dump.DUMPS`, its test copy `12:34:56:e3:2d:f0`) it runs
@@ -1292,7 +1314,7 @@ emulated ones started from the public S61s dump
 (`beken-emu.sh --instance N device`,
 [its README](../tools/beken/emulator/README.md)), each on a home Wi-Fi of its
 own with the local eWeLink stub, so nothing reaches the internet and every
-scenario can run side by side. It has 583 scenarios.
+scenario can run side by side. It has 586 scenarios.
 
 #### What it covers (Beken)
 
@@ -1331,6 +1353,15 @@ recorder around it. And at B2, the eWeLink account signed in to again beside
 the run (`token-login`); at B4, the backup, the run's files held to 1 MB for a
 minute as a disk filling (`diskfull`): the run must never go on without the
 whole backup, every file as its manifest says (FAIL-BAD-BACKUP).
+
+**A conversion carried on from another computer**, as the Espressif suite's
+(`crash-1-then-elsewhere`, at J1, B4 and J2 to ESPHome, while the interim
+firmware runs: `ELSEWHERE_STEPS`), judged alike: the record B2 sent after the
+interim firmware's marker must carry the run on to ESPHome, nothing asked,
+and B4 take its own backup. The run elsewhere waits for the interim firmware
+to answer first (`ELSEWHERE_WAIT`): cut off in J1, the device may not have
+started it yet, and a run then finds Sonoff's firmware, which it must be told
+the firmware for, as any run from it.
 
 **The bootloader's write.** Each route also has the device switched off 10,
 50 and 90% of the way through its bootloader writing the new firmware in

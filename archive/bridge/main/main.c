@@ -854,6 +854,16 @@ static bool pin_self(void)
     return esp_ota_set_boot_partition(s_running) == ESP_OK;
 }
 
+/* Whether [at, at + length) lies in this helper's own slot, past its image:
+ * no other app is there, so a write there needs no pin_self, and nothing of
+ * Sonoff's changes for it - the run's record of itself goes there
+ * (tools/autoflash/run_record.py) before the backup is read. */
+static bool in_own_tail(uint32_t at, uint32_t length)
+{
+    const uint32_t end = s_running->address + s_running->size;
+    return at >= s_own_end && at <= end && length <= end - at;
+}
+
 /* Whether the sector at `at` holds `want`, or is clear where `want` is NULL. */
 static bool sector_is(uint32_t at, const uint8_t *want)
 {
@@ -932,7 +942,8 @@ static bool reads_back(uint32_t at, const uint8_t *data, uint32_t length)
  * bootloader, a table, the boot selection or the identity: the old bytes are
  * kept first, and put back if it does not read back right.  Only a write from
  * TABLE_END on makes this helper the next start (pin_self): below it, the
- * bootloader or a table, whatever starts next starts on what is written. */
+ * bootloader or a table, whatever starts next starts on what is written; and
+ * not one in its own slot past its image (in_own_tail). */
 static esp_err_t write_handler(httpd_req_t *req)
 {
     char query[200], sha[65], table[65];
@@ -976,7 +987,7 @@ static esp_err_t write_handler(httpd_req_t *req)
         return refuse(req, STATUS_SPOILT, "The bytes arrived as %.64s, not %.64s. Nothing was written.\n", got, sha);
     }
     ESP_LOGI(TAG, "writing 0x%lx+0x%lx", (unsigned long)at, (unsigned long)length);
-    if (at >= TABLE_END && !pin_self()) {
+    if (at >= TABLE_END && !in_own_tail(at, span) && !pin_self()) {
         return refuse(req, STATUS_FAILED, "Could not make this helper the next start. Nothing was written.\n");
     }
 
@@ -1023,7 +1034,7 @@ static esp_err_t erase_handler(httpd_req_t *req)
     if (!writable(at, length, false, table, why, sizeof(why))) {
         return refuse(req, STATUS_UNSAFE, "%s", why);
     }
-    if (!pin_self()) {
+    if (!in_own_tail(at, length) && !pin_self()) {
         return refuse(req, STATUS_FAILED, "Could not make this helper the next start. Nothing was erased.\n");
     }
     int erased = 0;

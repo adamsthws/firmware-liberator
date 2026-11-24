@@ -449,6 +449,16 @@ READOUT_MORE_FAULTS = [("read", "cancel", "continue"), ("read", "cancel", "new")
 # device's runs gone, as on another computer. The bridge is the conversions'
 # installer too, but only the readout's.
 READOUT_THEN = ("sonoff", "readout", "sonoff-elsewhere")
+# A conversion cut off at each step the helper runs, the tool crashed, then
+# carried on with this computer's records of the device's runs taken away, as
+# on another computer, as a readout's sonoff-elsewhere is (Scenario.elsewhere),
+# and with no firmware given: the device's own record of its run says which
+# (run_record.py). Past these steps the device runs the firmware it went to,
+# which says what it is; the record is the helper's. S1self is the helper
+# moving with its record (an ota_1 copy's; NOT-FIRED on the ota0 copy). Timed
+# as any crash at 40% of its step (inject), not by an event of its own.
+ELSEWHERE_STEPS = {"sonoff>esphome": ("C3", "D5", "I1"), "sonoff>tasmota": ("C3", "D5", "S1self", "S1")}
+ELSEWHERE = "elsewhere"
 READOUT = "readout.tar"
 # A readout of every device in the account (cli.py readout --all), the device
 # fresh from Sonoff's firmware among devices the stub lists beside it, none of
@@ -702,8 +712,18 @@ def composite_scenarios():
     for route, step in BLIP_STEPS:
         yield one(route, step, "blips", 3, at=10)
         yield one(route, step, "lossy", "phase", at=10)
+    yield from elsewhere_scenarios()
     yield from readout_scenarios()
     yield from readout_all_scenarios()
+
+
+def elsewhere_scenarios():
+    """A conversion cut off at each of ELSEWHERE_STEPS, carried on elsewhere."""
+    for route, steps in ELSEWHERE_STEPS.items():
+        for step in steps:
+            if step in ROUTES[route][2] or step in STEP_OF:
+                yield dict(id=sid(route, step, "crash", 1) + f"-then-{ELSEWHERE}", route=route, step=step,
+                           fault="crash", arg=1, at=40, then=ELSEWHERE)
 
 
 def readout_scenarios():
@@ -1665,11 +1685,12 @@ class Scenario:
         user = ("-u", f"{os.getuid()}:{os.getgid()}") if as_tool else ()
         return sh("docker", "exec", *user, name(self.n), *args, timeout=timeout)
 
-    def run_tool(self, target, extra=(), source=None, fresh=False, code=None):
+    def run_tool(self, target, extra=(), source=None, fresh=False, code=None, firmware=True):
         """A run to `target`, or a readout (target "readout"): of this
         checkout's tool, or of the one in `code` (legacy_tree) - which stays in
         place for the runs after, until another `code`. A release before 2.0.0
-        had no --firmware: Tasmota only."""
+        had no --firmware: Tasmota only; nor is one carried on elsewhere
+        (`firmware` false) given it."""
         args = [str(REPO / "tools/espressif/emulator/unattended-test.sh"), f"--instance={self.n}",
                 f"--device={MAC}", "--keep"]
         every = self.sc.get("route") == READOUT_ALL
@@ -1691,7 +1712,7 @@ class Scenario:
         if code:
             args.append(f"--code={code}")
         legacy = code is not None and (Path(code) / LEGACY_TOOL).exists()
-        args += ["--", *([] if legacy or target == "readout" else ["--firmware", target]),
+        args += ["--", *([] if legacy or target == "readout" or not firmware else ["--firmware", target]),
                  *(["--all"] if every and target == "readout" else []), *extra]
         env = dict(os.environ)
         # The account's other devices, and the API's ENOUGH, are a readout of
@@ -2237,9 +2258,24 @@ class Scenario:
             return self.finish(results, "NOT-FIRED")
         if fault == "crash":
             time.sleep(arg)
+        if sc.get("then") == ELSEWHERE:
+            self.elsewhere()
+            return self.again(results, self.target, [], firmware=False)
         target = OTHER.get(self.target, self.target) if (fault, arg) == ("cancel", "switch") else self.target
         extra = ["--new"] if (fault, arg) == ("cancel", "new") else []
         return self.again(results, target, extra, delay, first_fault)
+
+    def elsewhere(self):
+        """This computer's records of the device's runs, and any backup a run
+        took, taken away, as on another computer: kept first beside the
+        scenario's log (fault_verdicts.go_elsewhere). The runs after
+        are judged from here (elsewhere_problem)."""
+        taken = fault_verdicts.go_elsewhere(fault_verdicts.records_under(self.state / "work"),
+                                            Path(self.log).parent / "first-computer",
+                                            close=lambda command: self.ex(*command))
+        self.elsewhere_from = Path(self.log).stat().st_size
+        self.notes["elsewhere"] = taken
+        self.say("records of the device's runs taken away, as on another computer")
 
     def go_badimage(self):
         """The step's image sent spoilt by the first run (BAD_IMAGE_STEPS), which
@@ -2628,9 +2664,8 @@ class Scenario:
             # Run again at once, the device not switched off and on: on the bridge still.
             self.say(f"PERSON: ran the tool again ({sc['then']}) before switching the device off and on")
             target, _, where = sc["then"].partition("-")
-            if where == "elsewhere":
-                self.ex("sh", "-c", "rm -rf /state/work/captures/devices/*/runs /state/work/captures/plugs/*/runs", as_tool=True)
-                self.say("records of the device's runs taken away, as on another computer")
+            if where == ELSEWHERE:
+                self.elsewhere()
             results.append((self.run_tool(target), None))
             results[-1] = (results[-1][0], self.readout_result())
             # Its report says where it converted from; any stage of the
@@ -2951,13 +2986,14 @@ class Scenario:
             return fault_verdicts.advised_to_switch(fault_verdicts.last_run_events(events))
         return bool(SWITCH_ADVICE.search(self.last_said()))
 
-    def again(self, results, target, extra, delay=None, first_fault=None, code=None, later=None):
+    def again(self, results, target, extra, delay=None, first_fault=None, code=None, later=None, firmware=True):
         """The tool run again, as a person would - switching the device off and
         on, or joining its own network, where the run says to - until the device
         is converted, or MAX_RUNS runs in all. `code`: the first of them from
         there (run_tool), and the rest after it. `later`: (step, fault, arg,
         delay), a fault in the first of them to reach it too (noted as
-        later_fired)."""
+        later_fired). `firmware`: whether each is given the firmware, as a
+        run carried on elsewhere is not."""
         sc = self.sc
         fault, arg = sc["fault"], sc["arg"]
         first = len(results)
@@ -2994,7 +3030,7 @@ class Scenario:
                 threading.Thread(target=later_inject, daemon=True,
                                  args=(time.time(), 0 if "--new" in extra else self.headers_now(), stop2, step,
                                        later_fault, later_arg, later_delay)).start()
-            results.append((self.run_tool(target, extra, code=code), None))
+            results.append((self.run_tool(target, extra, code=code, firmware=firmware), None))
             results[-1] = (results[-1][0], self.screen_result())
             stop2.set()
             extra, code = [], None
@@ -3143,6 +3179,12 @@ class Scenario:
                 special = "FAIL-RETRIED"  # the phase did not ride it out by itself
             elif problem:
                 special = problem
+            elif sc.get("then") == ELSEWHERE and (elsewhere := fault_verdicts.elsewhere_problem(
+                    # The screens since, and the runs' own logs: every run here is one since.
+                    Path(self.log).read_bytes()[self.elsewhere_from:].decode("utf-8", "replace")
+                    + "".join(text for _, _, text in run_logs(self.state)),
+                    self.target, fault_verdicts.records_under(self.state / "work"), sc["step"])):
+                special = elsewhere   # asked, not carried on by its record, another firmware, or no backup
             elif fault == "diskfull" and not self.backup_whole():
                 special = "FAIL-BAD-BACKUP"  # never on without the whole backup
             elif backup_restarted(ours):

@@ -37,6 +37,16 @@ class InterimMarkerTests(unittest.TestCase):
                 self.assertTrue(interim_marker.valid_at(sent, at))
                 self.assertEqual(interim_marker.find(sent), at)
 
+    def test_the_runs_record_follows_the_marker(self):
+        image = an_image(0x1001)
+        record = b"R" * 0x2000
+        sent = interim_marker.with_marker(image, record)
+        self.assertEqual(interim_marker.record_offset(0x1001), 0x3000)
+        self.assertEqual(sent[0x3000:], record)
+        self.assertEqual(interim_marker.find(sent), 0x2000)
+        with self.assertRaisesRegex(ValueError, "no room"):
+            interim_marker.with_marker(an_image(interim_marker.SLOT_SIZE - 0x2000), record)
+
     def test_the_sector_is_its_fields_their_crc_then_ff(self):
         image = an_image(508736)
         header = rbl.header(image)

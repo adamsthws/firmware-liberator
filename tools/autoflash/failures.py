@@ -62,7 +62,7 @@ PATTERNS = [(name, re.compile(pattern, re.IGNORECASE)) for name, pattern in (
                      r"|has no record of|is not set; pass|address is not known|device id is not known"
                      r"|firmware files changed since|is on this tool's installer from an earlier run"
                      r"|is running Tasmota, not Sonoff's firmware|so the installer has to be sent again"
-                     r"|bootloader is not ESPHome's"),
+                     r"|a record of its run in format|bootloader is not ESPHome's"),
     ("backup", r"backup cannot be written back|backup could not be read|no backup of|found neither with a backup"
                r"|cannot be put back without a backup|--simulate-backup-failure"),
     ("identity", r"identity cannot be kept"),
@@ -76,6 +76,7 @@ PATTERNS = [(name, re.compile(pattern, re.IGNORECASE)) for name, pattern in (
     ("ewelink-refused", r"official update file for the .* was refused|firmware was not sent:"
                         r"|readout firmware was not sent"),
     ("bad-option", r"--replace-own-build|needs to be told which firmware|cannot go to |cannot switch to"
+                   r"|begun with an ESPHome build of its own"
                    r"|not sent from a test run|^not from a test run|eWeLink account given"),
     ("ewelink-account", r"eWeLink account|eWeLink query failed"),
     ("computer-network", r"this computer reaches|this computer's address|are all in use on this computer"

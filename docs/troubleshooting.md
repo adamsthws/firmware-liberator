@@ -209,6 +209,23 @@ the record of its conversion on the computer that began it, else by the
 account: run the tool on that computer, or sign in to the eWeLink account the
 device was added to.
 
+**Carrying on a conversion from another computer**
+
+While the installer (or, on an S61, the interim firmware) runs, the device
+keeps a small record of its conversion: the kind of device, the firmware it is
+going to, any options chosen, and whether a backup was taken. It holds nothing
+private: no Wi-Fi details, no eWeLink account. A computer with no record of the
+run reads it, checks it is this device's (its chip, flash, memory layout and
+hardware address), and carries the conversion on to the same firmware without
+asking. It takes its own backup first. Once Sonoff's firmware has begun to be
+written over, that backup holds only what is still Sonoff's (its settings,
+identity and calibration) and is kept apart, in `partial-backup-*` beside the
+device's records: it cannot put Sonoff's firmware back. The full backup, if
+one was taken, stays on the computer that began the conversion; from the other
+computer, going back to Sonoff uses Sonoff's official firmware and the device's
+identity, or eWeLink. Your Wi-Fi details are given as on any run: from your
+`.env` file, or asked for.
+
 **"No supported device in the eWeLink account ..."**
 
 The device is in a different eWeLink account, or is one the tool does not

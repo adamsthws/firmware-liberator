@@ -40,7 +40,7 @@
     ],
     [
       "unsafe-state",
-      "refusing to start from an unsafe state|another run is converting this device|has no record of|is not set; pass|address is not known|device id is not known|firmware files changed since|is on this tool's installer from an earlier run|is running Tasmota, not Sonoff's firmware|so the installer has to be sent again|bootloader is not ESPHome's"
+      "refusing to start from an unsafe state|another run is converting this device|has no record of|is not set; pass|address is not known|device id is not known|firmware files changed since|is on this tool's installer from an earlier run|is running Tasmota, not Sonoff's firmware|so the installer has to be sent again|a record of its run in format|bootloader is not ESPHome's"
     ],
     [
       "backup",
@@ -68,7 +68,7 @@
     ],
     [
       "bad-option",
-      "--replace-own-build|needs to be told which firmware|cannot go to |cannot switch to|not sent from a test run|^not from a test run|eWeLink account given"
+      "--replace-own-build|needs to be told which firmware|cannot go to |cannot switch to|begun with an ESPHome build of its own|not sent from a test run|^not from a test run|eWeLink account given"
     ],
     [
       "ewelink-account",
@@ -798,7 +798,8 @@
         "failed",
         "not wanted",
         "unreadable",
-        "not taken"
+        "not taken",
+        "partial"
       ]
     },
     "identity": {

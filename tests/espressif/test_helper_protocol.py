@@ -50,8 +50,9 @@ class StandIn:
     fallback_slot and pin_self): `selected`, the slot that starts next, Sonoff's
     in ota_0 as the helper selects it starting; `others`, the slots holding
     firmware other than the helper. A write or erase from the table's end on
-    makes the helper the next start first; one at a slot's start puts an app
-    there, or takes it away; a boot selection written selects."""
+    makes the helper the next start first, but one in its own slot past its
+    image (main.c's in_own_tail); one at a slot's start puts an app there, or
+    takes it away; a boot selection written selects. `mac`: what its eFuses say."""
 
     def __init__(self, layout: layouts.Layout = LAYOUT) -> None:
         self.flash = bytearray(b"\xff" * 0x400000)
@@ -71,6 +72,7 @@ class StandIn:
         self.restart_answer = 200
         self.given = ""        # what /status says of Wi-Fi details given, a line or nothing
         self.wifi: list[bytes] = []   # each POST /wifi body
+        self.mac = "12:34:56:ab:cd:ef"
 
     def table(self) -> str:
         """The table a write is checked against (table_in_use in main.c): at
@@ -97,7 +99,8 @@ class StandIn:
 
     def put(self, at: int, data: bytes) -> None:
         """`data` written (or erased) at `at`, and the boot selection with it."""
-        if at >= TABLE_END:
+        slot = self.layout.ota[self.running]
+        if at >= TABLE_END and not self.own[1] <= at <= at + len(data) <= slot + self.layout.slot_size:
             self.pin()
         self.flash[at:at + len(data)] = data
         for slot, start in enumerate(self.layout.ota):
@@ -174,11 +177,15 @@ def serve(stand_in: StandIn) -> tuple[http.server.HTTPServer, str]:
                 return self.answer(200, b"bridge 5.0.0\nhome network: joined 192.0.2.50\n" + stand_in.given.encode()
                                    + fallback)
             if path == "/efuse":
-                return self.answer(200, b"E" * 16)
+                from tests.autoflash.test_records import efuse_with_mac
+                return self.answer(200, efuse_with_mac(stand_in.mac))
             if path == "/info":
-                return self.answer(200, f"bridge 5.0.0\nflash size: {len(stand_in.flash)}\n"
+                return self.answer(200, f"bridge 5.0.0\nchip: esp32c3\nflash size: {len(stand_in.flash)}\n"
+                                        f"partition table sha256: {stand_in.table()}\n"
+                                        f"own image: 0x{stand_in.own[0]:x} to 0x{stand_in.own[1]:x}\n"
                                         f"running slot: ota_{stand_in.running} at "
-                                        f"0x{stand_in.layout.ota[stand_in.running]:x}, 0x1f0000 bytes\n"
+                                        f"0x{stand_in.layout.ota[stand_in.running]:x}, "
+                                        f"0x{stand_in.layout.slot_size:x} bytes\n"
                                         f"fallback slot: {stand_in.fallback_line()}\n".encode())
             if ("at" in q) != ("len" in q):
                 return self.answer(helper_protocol.MALFORMED, b"A range is at= and len=, in bytes.\n")

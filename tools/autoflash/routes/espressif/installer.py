@@ -28,6 +28,7 @@ from tools.autoflash import (
     plans,
     records,
     prompts,
+    run_record,
     runs,
     safety_locks,
     setup_network,
@@ -555,9 +556,10 @@ def give_installer_wifi(ctx: Context, network: str) -> str | None:
     return None
 
 
-# The steps after the backup: once any has started, the installer it reads
-# through may be gone.
-AFTER_BACKUP = ("S1", "F2", "F4", "H1", "I1", "I2")
+# The steps after the backup: once any has started, Sonoff's firmware is no
+# longer whole (D5 writes over its bootloader first), and the installer it
+# reads through may be gone.
+AFTER_BACKUP = ("D5", "S1", "F2", "F4", "H1", "I1", "I2")
 
 
 def bridge_info(ctx: Context) -> dict[str, str]:
@@ -639,7 +641,7 @@ def step_backup(ctx: Context) -> dict[str, Any]:
     Its stage is "skipped" when no backup could be taken, as the conversion
     does not need one."""
     if any(ctx.state.status(step) in (DONE, ATTEMPTED) for step in AFTER_BACKUP):
-        output.say("    The device is past the installer already, so there is nothing to back up from.")
+        output.say("    Its Sonoff firmware is written over already, so there is no backup to take.")
         outcome = "not taken"
     else:
         skip = backup_not_needed(ctx)
@@ -647,10 +649,36 @@ def step_backup(ctx: Context) -> dict[str, Any]:
             outcome, message = skip
             output.say(f"    {message}")
         else:
-            outcome = back_up_stock(ctx, reach_bridge(ctx))
+            host = reach_bridge(ctx)
+            # The run's record on the device first, as the installer first
+            # answers: the backup can fail too, and a run carried on
+            # elsewhere needs it either way. Where no backup is read, D5
+            # writes it, reaching the installer anyway.
+            keep_record(ctx, host)
+            outcome = back_up_stock(ctx, host)
         require_known_layout(ctx)
     ctx.state.set_input("backup_outcome", outcome)
+    if outcome == "saved":
+        keep_record(ctx, reach_bridge(ctx))
     return {"outcome": outcome, "stage_outcome": records.BACKUP_OUTCOMES[outcome][0]}
+
+
+def keep_record(ctx: Context, host: str) -> None:
+    """The run's record of itself on the device (helper.write_record), where
+    the installer is one that writes and its table is the one the kind's
+    layout has: on another, the run stops after the backup, and there is
+    nothing to carry on."""
+    from tools.autoflash.routes.espressif import helper   # it builds on this module
+    installer = Helper(host)
+    try:
+        if not installer.writes():
+            return
+        table = installer.info().get("partition table sha256")
+    except (HelperError, Refused) as exc:
+        output.log_only(f"    The device's record of this run was not written: {exc}")
+        return
+    if table == layouts.of(kinds.of_run(ctx.state).layout).table_sha256:
+        helper.write_record(ctx, installer)
 
 
 def backup_not_needed(ctx: Context) -> tuple[str, str] | None:
@@ -724,6 +752,27 @@ def backup_failed(problem: str) -> int:
     return choice
 
 
+def sonoff_whole_in(ctx: Context, host: str, flash: bytes) -> bool:
+    """Whether the backup `flash` holds Sonoff's firmware whole, by what the
+    device holds (helper.sonoff_whole_by): the run's record in the helper's
+    slot, read in the backup itself; a record this run carries on from
+    another computer says so too. Where the record's place cannot be asked,
+    it is not taken for whole. Read wherever it may be,
+    as a run carried on by this computer, begun again with --new, has no
+    record of its own of the device's past."""
+    from tools.autoflash.routes.espressif import helper   # it builds on this module
+    carried = run_record.carried(ctx)
+    if carried and not carried["sonoff_whole"]:
+        return False
+    try:
+        at = helper.record_at(Helper(host).info())
+    except (HelperError, Refused) as exc:
+        output.log_only(f"    Where the device's record of its run is could not be read ({exc}): what is kept is "
+                        "not taken for a full backup.")
+        return False
+    return helper.sonoff_whole_by(flash[at:at + run_record.SIZE])
+
+
 def back_up_stock(ctx: Context, host: str) -> str:
     """Keep the device's whole flash, Sonoff firmware and all, before anything writes over it.
 
@@ -781,6 +830,15 @@ def back_up_stock(ctx: Context, host: str) -> str:
         output.say(f"    The network reported {known} for the device; its chip says {mac}, which is used.")
     if hasattr(ctx, "file_under_device"):
         ctx.file_under_device(mac)  # if A1 could not tell its MAC
+    if not sonoff_whole_in(ctx, host, flash):
+        # Written over already (D5 begun), by a run carried on from another
+        # computer, or one here begun again: never a backup to restore from.
+        out = records.save_partial_backup(flash, efuse, report, layouts.of(kinds.of_run(ctx.state).layout),
+                                          kind=kinds.of_run(ctx.state).name)
+        output.say("    What is still Sonoff's - its settings, identity and calibration - is kept,")
+        output.say("    not a backup to go back to Sonoff's firmware from (private: it holds the")
+        output.say(f"    Wi-Fi password), in {runs.display_path(out)}.")
+        return "partial"
     out, _ = records.save_backup(flash, efuse, report, ctx.state.input("stock_version"),
                                kind=kinds.of_run(ctx.state).name)
     ctx.state.set_input("stock_backup", runs.display_path(out))

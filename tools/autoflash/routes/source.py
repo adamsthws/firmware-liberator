@@ -11,7 +11,7 @@ import functools
 import time
 from typing import TYPE_CHECKING
 
-from tools.autoflash import detect, esphome, hostsys, kinds, output, records, prompts, runs, unlock
+from tools.autoflash import detect, esphome, hostsys, kinds, output, records, prompts, run_record, runs, unlock
 from tools.autoflash.device import PASSWORD_HINT
 from tools.autoflash.errors import Abort, NothingWritten
 from tools.autoflash.routes.espressif import source as espressif_source
@@ -258,14 +258,22 @@ def installer_left_by(ctx: Context, host: str, mac: str | None) -> str | None:
     always has Sonoff's firmware to fall back to: only a conversion's upload
     takes it away. So no readout's is ever carried on as a conversion, whatever
     computer ran it."""
-    from tools.autoflash.routes.espressif import installer
+    from tools.autoflash.routes.espressif import helper
     last = last_run(ctx, hostsys.normalise_mac(mac)) if mac else None
     if last == "conversion":
         return None
+    # The device's own record of a conversion this computer has no record of
+    # (run_record.py): one begun on another computer, carried on here. A
+    # readout writes none.
+    ctx.device_record = helper.record_on(ctx, host)
+    if ctx.device_record is not None:
+        return None
     if last == "readout":
         return "a readout stopped part way"
-    if not installer.has_fallback(host):
-        return None   # an upload into Sonoff's slot cut off part way: only a conversion's
+    if not helper.restarts_into_sonoff(host):
+        # An upload into Sonoff's slot cut off part way, or another firmware
+        # written beside the helper: only a conversion's.
+        return None
     return "no run of this computer's"
 
 
@@ -381,7 +389,14 @@ def adopt_device(ctx: Context, found: "detect.Found") -> None:
         mac = hostsys.normalise_mac(mac)
         ctx.state.set_input("device_mac", mac)
         runs.file_device(ctx, mac, None)
-    kind = found.kind
+    record = getattr(ctx, "device_record", None)
+    kind = record.kind if record is not None else found.kind
+    if record is None and found.firmware == "interim" and kind and ctx.state.input("device_mac") \
+            and last_run(ctx, ctx.state.input("device_mac")) != "conversion":
+        # Its kind is its driver's to say; what it was going to, its record's.
+        from tools.autoflash.routes.beken import arrived
+        ctx.state.set_input("device_kind", kind)
+        record = arrived.record_on(ctx, found.host)
     if kind is None and found.firmware == "esphome":
         # Every kind's ESPHome looks the same but for its comment: an S61's
         # run must never take the S60's way.
@@ -404,3 +419,5 @@ def adopt_device(ctx: Context, found: "detect.Found") -> None:
     if kind:
         ctx.state.set_input("device_kind", kind)
     output.say(f"    This run is for {found.describe()}.")
+    if record is not None:
+        run_record.take(ctx, record, found.firmware)

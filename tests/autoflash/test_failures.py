@@ -22,6 +22,7 @@ STOPPING = {"Abort", "NothingWritten", "StoppedPartWay", "DeviceError", "PhaseEr
 # a stop to act on: an Abort (StoppedPartWay where a send stopped part way).
 CAUGHT = {
     ("openbeken.py", "short read of the device's flash"): "arrived._back_up; readout_beken.read_whole_flash",
+    ("openbeken.py", "0x{} did not read back as written"): "arrived.keep_record (OSError)",
     ("readout.py", "not from a test run"): "readout.light_post's callers (OSError, ValueError)",
     ("readout.py", "the website answered"): "readout.send's callers (OSError, ValueError)",
     ("report_upload.py", "nowhere to send reports from here"): "report_upload.sending (OSError), kept to send",
