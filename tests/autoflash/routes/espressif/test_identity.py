@@ -227,10 +227,13 @@ class KeepIdentityTests(Fixture):
         ctx.state.mark("E3", DONE)
         self.assertIn("skipped", self.run_k1(ctx)[0])
 
-    def test_it_comes_first_on_the_way_to_tasmota(self):
-        steps = [step for step, _, _ in espressif.steps_for("tasmota", "sonoff")]
+    def test_it_comes_first_on_the_way_to_tasmota_through_the_hub(self):
+        # From ESPHome, through the hub; from Sonoff's firmware the helper
+        # writes it with Tasmota's layout (S1, helper.step_tasmota_layout).
+        steps = [step for step, _, _ in espressif.steps_for("tasmota", "esphome")]
         self.assertEqual(steps[steps.index("D5") + 1:steps.index("E1")], ["K1"])
         self.assertIn("K1", espressif.RETRY_STEPS)
+        self.assertNotIn("K1", [step for step, _, _ in espressif.steps_for("tasmota", "sonoff")])
 
 
 if __name__ == "__main__":

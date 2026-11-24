@@ -40,7 +40,7 @@
     ],
     [
       "unsafe-state",
-      "refusing to start from an unsafe state|another run is converting this device|has no record of|is not set; pass|address is not known|device id is not known|firmware files changed since|is on this tool's installer from an earlier run|is running Tasmota, not Sonoff's firmware|so the installer has to be sent again"
+      "refusing to start from an unsafe state|another run is converting this device|has no record of|is not set; pass|address is not known|device id is not known|firmware files changed since|is on this tool's installer from an earlier run|is running Tasmota, not Sonoff's firmware|so the installer has to be sent again|bootloader is not ESPHome's"
     ],
     [
       "backup",

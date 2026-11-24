@@ -290,8 +290,8 @@ def set_up_if_erased(ctx: Context, step: str) -> bool:
     its template went with them, F4 sets it up again too.  True when it was:
     the step then goes on with the device back.  Seen in the fault suite: G1
     asked for Wi-Fi details for a device it could not reach, run after run."""
-    # Every route reaches these steps on such a Tasmota: from stock through D1,
-    # from ESPHome or back to Sonoff through the mover and the startup firmware.
+    # Every route reaches these steps on such a Tasmota: from stock once F2 is
+    # done, from ESPHome or back to Sonoff through the mover and the startup firmware.
     if step not in routes.FAMILY.ERASED_CHECK_STEPS or on_installer(step) or not ctx.state.input("device_mac"):
         return False
     if ctx.state.input("device_ip") and ctx.device.answers(timeout=3.0):
@@ -327,7 +327,7 @@ def set_up_if_erased(ctx: Context, step: str) -> bool:
 def wait_for_device_back(ctx: Context, step: str | None = None) -> None:
     """Before a step is tried again, wait for a device running Tasmota to answer:
     after a router restart it is back within a minute or two."""
-    if not ctx.state.input("device_ip") or not ctx.state.is_done("D1"):
+    if not ctx.state.input("device_ip") or not runs.device_runs_tasmota(ctx.state):
         return
     device = ctx.device
     host = ctx.state.input("device_ip")

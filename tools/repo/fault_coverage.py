@@ -26,13 +26,13 @@ NOT_EVERYWHERE: dict[str, tuple[tuple[str, ...], str]] = {
                                          "(readout-stopped-at-question-ctrl-c)"),
     "legacy": (("conversion",), "an earlier release's unfinished run taken up: a readout is never offered back to "
                                 "finish (readout.py)"),
-    "blips": (("conversion", "espressif"), "a Berry phase riding out the network by itself: Berry is Tasmota's, "
-                                           f"and {TASMOTA}; an S60's readout reads through the bridge, which runs "
-                                           "none (readout_espressif)"),
+    "blips": (("conversion", "espressif"), "a Berry phase, or the helper's writes, riding out the network by "
+                                           f"itself: Berry is Tasmota's, and {TASMOTA}; the helper writes nothing "
+                                           "in a readout, which only reads through it (readout_espressif)"),
     "lossy-phase": (("conversion", "espressif"), "as blips"),
     "badimage-restart": (("conversion", "beken"), "the run restarting the device to send a refused image afresh, "
                                                   "past its own sends (runner.GO_BACK_LIMIT): an S60's refused image "
-                                                  "ends its run - the installer's Tasmota at D1 - and a readout's "
+                                                  "ends its run - the helper's copy of itself at S1 - and a readout's "
                                                   "refused reader ends it on either family, the device on Sonoff's "
                                                   "firmware; the next sends it again (badimage-once)"),
     "bootloop-fallback": (("conversion", "espressif"), f"Tasmota's boot-loop module: {TASMOTA}; {FIRST_STAGE}"),
@@ -42,11 +42,8 @@ NOT_EVERYWHERE: dict[str, tuple[tuple[str, ...], str]] = {
     "nohook-cut": (("conversion", "espressif"), f"F4's Berry driver, Tasmota's: {TASMOTA}"),
     "nohook-run": (("conversion", "espressif"), "as nohook-cut"),
     "seven-times": (("conversion", "espressif"), f"seven power cuts erase a Tasmota's settings: {TASMOTA}"),
-    "seven-advised": (("conversion", "espressif"), "as seven-times"),
     "ownnet-cut": (("conversion", "espressif"), INSTALLER),
-    "ownnet-dropsetup": (("conversion", "espressif"), INSTALLER),
     "ownnet-dropupload": (("conversion", "espressif"), INSTALLER),
-    "lostanswer-once": (("conversion", "espressif"), INSTALLER),
     "safemode-ten": (("conversion",), f"ESPHome's safe mode, on a converted device: {FIRST_STAGE}"),
     "ownbuild-replaced": (("conversion",), "a build of its own, an ESPHome builder's, which the tool leaves be "
                                            f"unless told to replace it: {FIRST_STAGE}, whosever the build"),

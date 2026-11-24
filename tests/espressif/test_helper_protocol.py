@@ -5,6 +5,7 @@ checks are tried on the device itself by tools/espressif/emulator/helper_check.p
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import http.client
 import http.server
@@ -28,6 +29,11 @@ TABLE_END = plans.TABLE_ADDRESS + SECTOR
 MAIN_C = Path(__file__).resolve().parents[2] / "archive/bridge/main/main.c"
 
 
+def tasmota_table() -> bytes:
+    from tests.autoflash.test_plans import tasmota_table as made
+    return made()
+
+
 class StandIn:
     """A 4 MiB flash, its table Sonoff's (`layout`'s, where its firmware reads
     it), the helper running from ota_1, an ESP32-C3's bootloader at 0. As
@@ -37,13 +43,25 @@ class StandIn:
     `fail`: answers to give instead, first come first served, as (path,
     status) - a status of 0 drops the connection with no answer, -1 cuts a
     reply off part way. `drop_next_answer`: a write is done, its answer lost.
-    `spoil_next`: a write's first byte goes wrong on the flash."""
+    `spoil_next`: a write's first byte goes wrong on the flash.
+    `drop_next_answer` applies to POST /update too: taken, its answer lost.
+
+    The boot selection as far as /status's "fallback" shows it (main.c's
+    fallback_slot and pin_self): `selected`, the slot that starts next, Sonoff's
+    in ota_0 as the helper selects it starting; `others`, the slots holding
+    firmware other than the helper. A write or erase from the table's end on
+    makes the helper the next start first; one at a slot's start puts an app
+    there, or takes it away; a boot selection written selects."""
 
     def __init__(self, layout: layouts.Layout = LAYOUT) -> None:
         self.flash = bytearray(b"\xff" * 0x400000)
         self.layout = layout
         self.flash[layout.sonoff_table_at:layout.sonoff_table_at + len(layout.table)] = layout.table
+        self.running = 1   # the slot the helper runs from
+        self.selected = 0
+        self.others = {0}
         self.own = (layout.ota[1], layout.ota[1] + 0x90000)
+        self.updates: list[bytes] = []   # each POST /update body: the helper moved to its other slot
         self.bootloader_at = chips.ESP32C3.bootloader_at
         self.writes: list[tuple[int, int, bool]] = []
         self.requests: list[tuple[str, str]] = []
@@ -59,6 +77,33 @@ class StandIn:
         if self.flash[at:at + len(flashmap.ENTRY_MAGIC)] != flashmap.ENTRY_MAGIC:
             at = self.layout.sonoff_table_at
         return hashlib.sha256(self.flash[at:at + SECTOR]).hexdigest()
+
+    def fallback(self) -> int | None:
+        """The slot a power cycle starts, when it is not the helper."""
+        return self.selected if self.selected != self.running and self.selected in self.others else None
+
+    def fallback_line(self) -> str:
+        """The fallback as /info says it (main.c's info_handler)."""
+        slot = self.fallback()
+        if slot is None:
+            return "none"
+        return f"ota_{slot} at 0x{self.layout.ota[slot]:x}, 0x{self.layout.slot_size:x} bytes"
+
+    def pin(self) -> None:
+        if self.fallback() is not None:
+            self.selected = self.running
+
+    def put(self, at: int, data: bytes) -> None:
+        """`data` written (or erased) at `at`, and the boot selection with it."""
+        if at >= TABLE_END:
+            self.pin()
+        self.flash[at:at + len(data)] = data
+        for slot, start in enumerate(self.layout.ota):
+            if at <= start < at + len(data):
+                (self.others.add if data[start - at:start - at + 1] == b"\xe9" else self.others.discard)(slot)
+        for slot in range(len(self.layout.ota)):
+            if at == self.layout.otadata and data == plans.otadata_selecting(slot):
+                self.selected = slot
 
     def refusal(self, at: int, length: int, whole: bool, table: str) -> str | None:
         if at % SECTOR or not length or at + length > len(self.flash):
@@ -123,13 +168,15 @@ def serve(stand_in: StandIn) -> tuple[http.server.HTTPServer, str]:
             if self.failed(path):
                 return None
             if path == "/status":
-                return self.answer(200, b"bridge 5.0.0\nhome network: joined 192.0.2.50\n")
+                fallback = b"" if stand_in.fallback() is not None else b"fallback: none - nothing but this helper would start\n"
+                return self.answer(200, b"bridge 5.0.0\nhome network: joined 192.0.2.50\n" + fallback)
             if path == "/efuse":
                 return self.answer(200, b"E" * 16)
             if path == "/info":
                 return self.answer(200, f"bridge 5.0.0\nflash size: {len(stand_in.flash)}\n"
-                                        f"running slot: ota_1 at 0x{stand_in.layout.ota[1]:x}, 0x1f0000 bytes\n"
-                                        .encode())
+                                        f"running slot: ota_{stand_in.running} at "
+                                        f"0x{stand_in.layout.ota[stand_in.running]:x}, 0x1f0000 bytes\n"
+                                        f"fallback slot: {stand_in.fallback_line()}\n".encode())
             if ("at" in q) != ("len" in q):
                 return self.answer(helper_protocol.MALFORMED, b"A range is at= and len=, in bytes.\n")
             at, length = int(q.get("at", "0"), 0), int(q.get("len", str(len(stand_in.flash))), 0)
@@ -147,6 +194,17 @@ def serve(stand_in: StandIn) -> tuple[http.server.HTTPServer, str]:
             if path == "/restart":
                 self.drain()
                 return self.answer(stand_in.restart_answer, b"Restarting.\n")
+            if path == "/update":
+                stand_in.updates.append(self.rfile.read(int(self.headers.get("Content-Length", "0"))))
+                stand_in.others.discard(1 - stand_in.running)
+                stand_in.running = 1 - stand_in.running
+                stand_in.selected = 1 - stand_in.running   # the slot it left, selected as it starts
+                at = stand_in.layout.ota[stand_in.running]
+                stand_in.own = (at, at + 0x90000)
+                if stand_in.drop_next_answer:
+                    stand_in.drop_next_answer = False
+                    return self.cut()
+                return self.answer(200, b"Upload verified. Rebooting into the new application...\n")
             if "at" not in q or "table" not in q or (path == "/write" and "sha256" not in q):
                 self.drain()
                 return self.answer(helper_protocol.MALFORMED, b"A write is at=, sha256= and table=.\n")
@@ -157,7 +215,7 @@ def serve(stand_in: StandIn) -> tuple[http.server.HTTPServer, str]:
                 why = stand_in.refusal(at, length, False, table) if at >= TABLE_END else "never below the table"
                 if why:
                     return self.answer(helper_protocol.UNSAFE, why.encode())
-                stand_in.flash[at:at + length] = b"\xff" * length
+                stand_in.put(at, b"\xff" * length)
                 return self.answer(200, b"erased\n")
             whole = q.get("whole") == "1"
             length = int(self.headers.get("Content-Length", "0"))
@@ -173,7 +231,7 @@ def serve(stand_in: StandIn) -> tuple[http.server.HTTPServer, str]:
             if stand_in.spoil_next:
                 stand_in.spoil_next = False
                 data = b"\0" + data[1:]
-            stand_in.flash[at:at + len(data)] = data
+            stand_in.put(at, data)
             stand_in.writes.append((at, len(body), whole))
             if stand_in.drop_next_answer:
                 stand_in.drop_next_answer = False
@@ -301,6 +359,30 @@ class HelperProtocolTests(StandInTestCase):
         self.helper.run(plan)
         self.assertEqual(self.device.table(), hashlib.sha256(table).hexdigest())
 
+    def test_a_step_beside_one_written_over_is_still_held_to_its_check(self):
+        # Only what a later step writes over leaves the checks the table waits on.
+        table = bytearray(self.device.flash[plans.TABLE_ADDRESS:TABLE_END])
+        table[-1] = 0x00
+        at = LAYOUT.ota[0]
+        for first, second in ((at, at + SECTOR), (at + SECTOR, at)):
+            with self.subTest(first=hex(first)):
+                plan = plans.Plan(name="beside", title="beside", table_sha256=self.device.table(), running=None,
+                                  steps=[plans.Write("a", first), plans.Write("b", second),
+                                         plans.Write("table", plans.TABLE_ADDRESS, whole=True)],
+                                  blobs={"a": b"\x11" * SECTOR, "b": b"\x22" * SECTOR, "table": bytes(table)}).check()
+
+                def spoil(step, first=first):
+                    if isinstance(step, plans.Write) and step.address == plans.TABLE_ADDRESS:
+                        self.device.flash[first] ^= 0xFF
+                with self.assertRaisesRegex(helper_protocol.HelperError, "no longer reads back as planned"):
+                    self.helper.run(plan, before=spoil)
+
+    def test_it_reads_where_its_fallback_is(self):
+        info = {"fallback slot": "ota_0 at 0x20000, 0x1f0000 bytes"}
+        self.assertEqual(helper_protocol.fallback_address(info), 0x20000)
+        self.assertIsNone(helper_protocol.fallback_address({"fallback slot": "none"}))
+        self.assertEqual(helper_protocol.fallback_address(self.helper.info()), LAYOUT.ota[0])
+
     def test_a_write_the_helper_refuses_raises_and_is_not_tried_again(self):
         plan = plans.Plan(name="over", title="over the helper", table_sha256=LAYOUT.table_sha256, running=None,
                           steps=[plans.Write("x", LAYOUT.ota[1])], blobs={"x": b"\0" * SECTOR}).check()
@@ -386,6 +468,76 @@ class HelperProtocolTests(StandInTestCase):
             self.helper.run(plans.keep_identity(b"\x01" * SECTOR, LAYOUT))
         self.assertNotIsInstance(failed.exception, NoAnswer)
 
+    def test_a_new_table_waits_for_every_step_before_it_to_read_back_again(self):
+        # Seen in the emulator: Safeboot's bytes, checked as written, spoilt by
+        # a boot selection written over them after; the table made the device
+        # start what was no longer there.
+        table = tasmota_table()
+        plan = plans.Plan(name="layout", title="a layout", table_sha256=LAYOUT.table_sha256, running=None,
+                          steps=[plans.Write("app", 0x100000), plans.Write("more", 0x200000),
+                                 plans.Write("table", plans.TABLE_ADDRESS, whole=True)],
+                          blobs={"app": b"\xe9" * 0x2000, "more": b"\1" * 0x1000, "table": table}).check()
+        spoil = self.device.flash
+        real = self.helper.write
+
+        def write(at, data, table_sha256, whole=False):
+            if at == 0x200000:
+                spoil[0x100000] = 0   # the first step's bytes, after its check
+            return real(at, data, table_sha256, whole)
+        with mock.patch.object(self.helper, "write", side_effect=write), \
+                self.assertRaisesRegex(helper_protocol.HelperError, "no longer reads back as planned"):
+            self.helper.run(plan)
+        self.assertNotEqual(bytes(self.device.flash[plans.TABLE_ADDRESS:plans.TABLE_ADDRESS + plans.SECTOR]), table)
+        spoil[0x100000] = 0xE9
+        self.helper.run(plan)   # all of it right again: the table goes on
+        self.assertEqual(bytes(self.device.flash[plans.TABLE_ADDRESS:plans.TABLE_ADDRESS + plans.SECTOR]), table)
+
+    def test_with_no_new_table_each_step_is_hashed_once_after_it(self):
+        plan = plans.Plan(name="writes", title="writes", table_sha256=LAYOUT.table_sha256, running=None,
+                          steps=[plans.Write("a", 0x100000), plans.Write("b", 0x200000), plans.Write("c", 0x300000)],
+                          blobs={"a": b"\1" * 0x1000, "b": b"\2" * 0x1000, "c": b"\3" * 0x1000}).check()
+        self.helper.run(plan)
+        # Each block asked about before it is sent, and each step after.
+        self.assertEqual(sum(1 for request in self.device.requests if request == ("GET", "/flash-sha256")), 6)
+
+    def test_every_plan_carried_on_from_any_step_finishes_alike(self):
+        # Seen in the fault suite (S1tb@50:crash-1): S1 run again once its new
+        # table was written had its erase refused, planned for the old table,
+        # every run after. Each plan the helper carries out, cut after any of
+        # its steps, then carried on whole from the start.
+        from tests.autoflash.test_plans import stock_flash, tasmota_table
+        cases = [
+            plans.bootloader(b"\xe9" * 0x5000, running=None),
+            plans.esphome_beside_helper(b"\xe9" * 0x12000, LAYOUT, 1, b"\x02" * SECTOR),
+            plans.tasmota_beside_helper(bytes([0xE9]) + b"\1" * 0xC7FFF, b"\x5a" * plans.TASMOTA_NVS_SIZE,
+                                        tasmota_table(), LAYOUT, b"\x02" * SECTOR),
+        ]
+        backup = stock_flash(stock_slot=0)[0]
+        with mock.patch.object(plans, "app_length", return_value=0x3000):
+            cases += plans.back_to_sonoff(backup, 1, LAYOUT)
+        for plan in cases:
+            for cut in range(len(plan.steps) + 1):
+                with self.subTest(plan=plan.name, cut=cut):
+                    device = StandIn()
+                    server, host = serve(device)
+                    try:
+                        helper = Helper(host, timeout=10)
+                        part = dataclasses.replace(plan, steps=plan.steps[:cut])
+                        if cut:
+                            helper.run(part)
+                        helper.run(plan)
+                        whole = StandIn()
+                        whole_server, whole_host = serve(whole)
+                        try:
+                            Helper(whole_host, timeout=10).run(plan)
+                        finally:
+                            whole_server.shutdown()
+                            whole_server.server_close()
+                        self.assertEqual(device.flash, whole.flash)
+                    finally:
+                        server.shutdown()
+                        server.server_close()
+
     def test_a_table_write_names_the_new_table_after_it(self):
         table = bytearray(self.device.flash[plans.TABLE_ADDRESS:TABLE_END])
         table[-1] = 0x00
@@ -428,6 +580,7 @@ class AnswersTests(StandInTestCase):
     """What each answer of the helper's is taken as: its status alone."""
 
     def test_each_refusal_is_refused_and_not_sent_again(self):
+        self.device.flash[0x100000] = 0   # not clear: an erase is sent
         for status in (*helper_protocol.REFUSALS, 404):
             with self.subTest(status=status):
                 self.device.fail.append(("/erase", status))
@@ -551,6 +704,8 @@ class SharedWithTheHelperTests(unittest.TestCase):
                 body = re.search(rf"^static \w+ \*?{name}\(.*?^}}$", self.source, re.MULTILINE | re.DOTALL)
                 self.assertIsNotNone(body, name)
                 self.assertNotRegex(body.group(0), r'"\d{3} ', name)
+
+
 
 
 if __name__ == "__main__":

@@ -99,8 +99,8 @@ def wifi_the_installer_joined(ctx: "Context") -> tuple[str, str] | None:
     """The Wi-Fi in the device's Sonoff backup, where the installer (the
     helper) says it joined the home network: it joined with the details
     saved in the device's settings, which the backup holds as they were, so
-    they are known to work. On the way from Sonoff's firmware to ESPHome,
-    where no Tasmota runs to read them from. None otherwise."""
+    they are known to work. On the way from Sonoff's firmware, where no
+    Tasmota runs to read them from. None otherwise."""
     host = ctx.state.input("device_ip")
     status = setup_network.page(host, "/status", timeout=5.0) if host else None
     if not status or not status.startswith("bridge ") or "\nhome network: joined" not in status:

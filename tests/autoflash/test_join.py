@@ -135,14 +135,14 @@ class DeviceFinderTests(unittest.TestCase):
 class BusyDeviceTests(unittest.TestCase):
     """A device still finishing a stopped step is waited for, not misread."""
 
-    def ctx(self, *, d1_done=True, answers=(), pings=True):
+    def ctx(self, *, runs_tasmota=True, answers=(), pings=True):
         from types import SimpleNamespace
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         state = RunState.open(Path(directory.name))
         state.set_input("device_ip", "10.0.0.63")
-        if d1_done:
-            state.mark("D1", DONE)
+        if runs_tasmota:
+            state.mark("F2", DONE)   # from Sonoff's, official Tasmota on
         device = mock.Mock(answers=mock.Mock(side_effect=list(answers)))
         return SimpleNamespace(state=state, device=device, steps=routes.STEPS), pings
 
@@ -180,16 +180,18 @@ class BusyDeviceTests(unittest.TestCase):
         self.wait(ctx, False).assert_not_called()
 
     def test_before_tasmota_nothing_is_checked(self):
-        ctx, pings = self.ctx(d1_done=False)
+        ctx, pings = self.ctx(runs_tasmota=False)
         self.wait(ctx, pings)
         ctx.device.answers.assert_not_called()
 
     def test_with_no_address_a_finished_run_or_esphome_nothing_is_checked(self):
-        for left in ("no address", routes.STEPS[-1][0], "I1"):
+        for left in ("no address", routes.STEPS[-1][0], "esphome"):
             with self.subTest(left=left):
                 ctx, pings = self.ctx(answers=[False])
                 if left == "no address":
                     ctx.state.set_input("device_ip", None)
+                elif left == "esphome":
+                    ctx.state.set_input("firmware", "esphome")   # from Sonoff's: never Tasmota
                 else:
                     ctx.state.mark(left, DONE)
                 self.wait(ctx, pings)
@@ -300,7 +302,7 @@ class BackByItselfTests(SetupNetworkTestCase):
         ctx.finder = mock.Mock(poll=mock.Mock(return_value=None))
         checked = []
 
-        def send(network, ssid, password, back=None):
+        def send(network, ssid, password, back=None, send=None):
             if back():
                 raise join.BackByItself
         with mock.patch.object(prompts, "find_ssid", return_value="esphome-abcdef"), \

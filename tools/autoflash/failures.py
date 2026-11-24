@@ -61,7 +61,8 @@ PATTERNS = [(name, re.compile(pattern, re.IGNORECASE)) for name, pattern in (
     ("unsafe-state", r"refusing to start from an unsafe state|another run is converting this device"
                      r"|has no record of|is not set; pass|address is not known|device id is not known"
                      r"|firmware files changed since|is on this tool's installer from an earlier run"
-                     r"|is running Tasmota, not Sonoff's firmware|so the installer has to be sent again"),
+                     r"|is running Tasmota, not Sonoff's firmware|so the installer has to be sent again"
+                     r"|bootloader is not ESPHome's"),
     ("backup", r"backup cannot be written back|backup could not be read|no backup of|found neither with a backup"
                r"|cannot be put back without a backup|--simulate-backup-failure"),
     ("identity", r"identity cannot be kept"),

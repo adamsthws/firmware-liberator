@@ -57,8 +57,7 @@ APP_DESC_MAGIC = 0xABCD5432
 # (routes/beken/images.py): the step whose image is sent spoilt, the first N
 # times a run sends it (once, without N) - one byte in its middle changed, so
 # the device takes it whole but refuses it, its own check of the image failing.
-# D1 asks, for the Berry Tasmota, which the installer checks before switching to
-# it; I1, for ESPHome, whose every block the helper checks against its hash as
+# I1 asks, for ESPHome, whose every block the helper checks against its hash as
 # it arrives; and a readout, for its reader ("readout"), which Sonoff's updater
 # checks.
 SPOIL_STEP: str | None = None

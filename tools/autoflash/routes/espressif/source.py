@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING
 from tools.autoflash import kinds, output, records, runs
 from tools.autoflash.device import DeviceError
 from tools.autoflash.routes.espressif import evidence
-from tools.autoflash.state import ATTEMPTED, RunState
+from tools.autoflash.state import ATTEMPTED, DONE, RunState
 from tools.autoflash.routes.espressif import images
 
 if TYPE_CHECKING:
@@ -30,8 +30,12 @@ def past_the_commit(ctx: Context, running: str) -> str:
     Tasmota first - never the hub's steps, which need Sonoff's two slots.
     An official Tasmota without the device's template is one too, if a run left
     it so; any other is "untemplated", never "midway": the hub's steps begin
-    by sending ESPHome an update, which no Tasmota takes."""
-    if running not in ("midway", "untemplated"):
+    by sending ESPHome an update, which no Tasmota takes. So is one with its
+    template where that run's commit put the startup firmware on and G1 has
+    not put the official one back (seen: an earlier release's run stopped in
+    its G1, taken on with --new, went to update the Tasmota, which could not
+    switch to the startup firmware it had begun to write over)."""
+    if running not in ("midway", "untemplated", "tasmota"):
         return running
     mac = ctx.state.input("device_mac")
     for directory in reversed(runs.run_directories()):
@@ -46,7 +50,9 @@ def past_the_commit(ctx: Context, running: str) -> str:
                 state = RunState.open(directory)
             except (OSError, ValueError):
                 continue
-        committed = state.is_done("E3") or report.get("status") == "PASS"
+        # S1 begun and the device on a safeboot: the helper wrote Tasmota's
+        # table, which is all that starts one (helper.step_tasmota_layout).
+        committed = state.is_done("E3") or report.get("status") == "PASS" or state.status("S1") in (DONE, ATTEMPTED)
         # Stopped as the commit ran (seen in the fault suite: Ctrl-C a second
         # after the device fetched the new table), with no report: it finished if
         # the device fetched the table and runs the startup firmware now, which
@@ -57,7 +63,8 @@ def past_the_commit(ctx: Context, running: str) -> str:
             # Stopped before it wrote anything - X1 sent to a Tasmota, finding
             # no update service: seen hiding the run before it.
             continue
-        if (committed or finished_alone) and not state.is_done("H1"):
+        startup_on = (state.is_done("E3") or report.get("status") == "PASS") and not state.is_done("G1")
+        if (committed or finished_alone) and not state.is_done("H1") and (running != "tasmota" or startup_on):
             if finished_alone:
                 output.say("    Its last run was stopped as the commit ran, and the device finished it:")
                 output.say("    it fetched the new layout, and runs the startup firmware now.")
@@ -108,6 +115,7 @@ def leaves_tasmota_direct(ctx: Context) -> bool:
 # Tasmota's layout: no route puts it in Sonoff's slots, only G1 into Tasmota's
 # safeboot partition. Its page is all it serves: no commands, no Information.
 OFFICIAL_SAFEBOOT_RE = re.compile(r"\(\s*[a-z0-9]+-safeboot\s*\)", re.IGNORECASE)
+STARTUP_FIRMWARE_RE = re.compile(r"\(\s*safeboot\s*\)", re.IGNORECASE)
 
 
 def tasmota_missing(ctx: Context, running: str) -> str:

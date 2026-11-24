@@ -426,7 +426,7 @@ class SavedDeviceTests(unittest.TestCase):
         self.assertEqual(kind("sonoff>tasmota", "C3fb", "deviceoff", 180), "cloud")
         self.assertEqual(kind("sonoff>tasmota", "C3fb", "outage", 30), "stub")
         self.assertEqual(kind("sonoff>tasmota", "C3", "deviceoff", 1), "cloud")     # sent again through it
-        self.assertEqual(kind("sonoff>esphome", "D1", "crash", 60), "stub")
+        self.assertEqual(kind("sonoff>tasmota", "C3", "crash", 60), "stub")
         self.assertEqual(kind("sonoff>tasmota", "C2", "legacy", "v1.2.0"), "cloud")
         self.assertEqual(kind("sonoff>tasmota", "G1", "legacy", "v1.2.0"), "stub")
         self.assertEqual(kind("tasmota>esphome", "start", "legacy", "v2.0.2"), "stub")
@@ -434,7 +434,7 @@ class SavedDeviceTests(unittest.TestCase):
 
     def test_a_real_cloud_batch_leaves_the_stub_only_scenarios_out(self):
         rows = [{"id": "c", "route": "sonoff>tasmota", "step": "C2", "fault": "crash", "arg": 1},
-                {"id": "s", "route": "sonoff>tasmota", "step": "D1", "fault": "crash", "arg": 60}]
+                {"id": "s", "route": "sonoff>tasmota", "step": "C3", "fault": "crash", "arg": 60}]
         ran, said = [], []
 
         def worker(n, todo, lock, cloud, *rest):
@@ -911,9 +911,11 @@ class ScenarioTests(unittest.TestCase):
 
     def test_the_composite_faults_are_listed(self):
         ids = {sc["id"] for sc in fs.scenarios()}
-        for wanted in ("sonoff>tasmota:C3:ownnet-cut", "sonoff>tasmota:D1:lostanswer-once",
-                       "sonoff>esphome:C3:ownnet-dropupload", "sonoff>esphome:D5w@50:deviceoff-1",
-                       "sonoff>tasmota:D1:seven-advised", "esphome>tasmota:G1:seven-times",
+        for wanted in ("sonoff>tasmota:C3:ownnet-cut",
+                       "sonoff>esphome:C3:ownnet-dropupload",
+                       "sonoff>esphome:D5w@50:deviceoff-1", "sonoff>tasmota:S1sb@50:deviceoff-1",
+                       "sonoff>tasmota:S1tb@10:deviceoff-1", "sonoff>tasmota:S1self@50:crash-1",
+                       "esphome>tasmota:G1:seven-times", "sonoff>tasmota:F4:seven-times",
                        "sonoff>tasmota:F4:nohook-run", "esphome>tasmota:F4rs@90:deviceoff-1"):
             self.assertIn(wanted, ids)
 
@@ -1001,11 +1003,13 @@ class ScenarioTests(unittest.TestCase):
 
     def test_runs_left_by_the_release_before_a_firmware_update_are_carried_on(self):
         # Its bundle pinned to the firmware the tool installed then
-        # (docs/updating-firmware.md): every step from Sonoff, both ways, and
-        # each kind of device it converted.
+        # (docs/updating-firmware.md): every step that release took from
+        # Sonoff, and each kind of device it converted. Its steps past C3 went
+        # through the interim Tasmota, which this checkout does not carry on:
+        # those runs are started again with --new (Scenario.again).
         ids = {sc["id"] for sc in fs.scenarios()}
         for route, steps in fs.LEGACY_STEPS["v2.0.2"].items():
-            self.assertEqual(set(steps), {fs.STEP_OF.get(step, step) for step in fs.ROUTES[route][2]} - {"K1"} | {"C2"})
+            self.assertLessEqual({"C2", "C3", "D1", "E3", "G1", "H1"}, set(steps))
             for step in steps:
                 self.assertIn(f"{route}:{step}:legacy-v2.0.2", ids)
         for route in ("tasmota>esphome", "tasmota>sonoff", "esphome>tasmota", "esphome>sonoff"):
@@ -1171,7 +1175,7 @@ class ScenarioTests(unittest.TestCase):
     def test_each_fault_that_cannot_start_is_noted(self):
         for fault, arg in (("deviceoff", 0), ("crash", "1"), ("cancel", "switch"), ("ctrlc", "once"),
                            ("hangup", "1"), ("sleep", 0), ("pcoff", 0), ("weak", 0), ("lossy", 0),
-                           ("diskfull", "1"), ("token", "login"), ("lostanswer", "once"), ("seven", "times")):
+                           ("diskfull", "1"), ("token", "login"), ("seven", "times")):
             with self.subTest(fault=fault):
                 sc = self.scenario(fault, arg)
                 sc.step_length = 0
@@ -1196,6 +1200,40 @@ class ScenarioTests(unittest.TestCase):
                 mock.patch.object(sc, "last_said", return_value=""), mock.patch.object(fs.Path, "read_text", return_value=""):
             sc.again([(1, "Cancelled")], "esphome", [])
         self.assertEqual(sc.target_final, "esphome")
+
+    def test_an_earlier_releases_run_this_checkout_does_not_carry_on_is_started_again_with_new(self):
+        # Gone through the interim Tasmota (helper.EARLIER_RUN): run again
+        # with --new, as it says, which takes the device on from where it is.
+        from tools.autoflash.routes.espressif.helper import EARLIER_RUN
+        sc = self.scenario("legacy", "v2.0.2")
+        sc.target = "tasmota"
+        logs = iter([f"--- FAILED: {EARLIER_RUN}.", "--- Converted"])
+        with mock.patch.object(sc, "run_tool", return_value=0) as runs, mock.patch.object(sc, "finish"), \
+                mock.patch.object(sc, "screen_result", side_effect=["Stopped at stage", "Converted"]), \
+                mock.patch.object(sc, "last_said", return_value=""), \
+                mock.patch.object(fs.Path, "read_text", side_effect=lambda **_: next(logs)):
+            sc.again([(1, "Stopped at stage")], "tasmota", [])
+        self.assertEqual([call.args[1] for call in runs.call_args_list], [[], ["--new"]])
+        self.assertTrue(sc.notes["earlier_run_new"])
+
+    def test_a_later_fault_waits_for_the_run_that_carries_on(self):
+        # Seen: +G1off and +U5off NOT-FIRED, the run after the earlier
+        # release's one this checkout stops at once (EARLIER_RUN), armed
+        # with the fault, the --new run after it not.
+        from tools.autoflash.routes.espressif.helper import EARLIER_RUN
+        sc = self.scenario("legacy", "v1.2.0+G1off")
+        sc.target = "tasmota"
+        logs = iter([f"--- FAILED: {EARLIER_RUN}.", "--- Converted"])
+        armed = []
+        with mock.patch.object(sc, "run_tool", return_value=0), mock.patch.object(sc, "finish"), \
+                mock.patch.object(sc, "screen_result", side_effect=["Stopped at stage", "Converted"]), \
+                mock.patch.object(sc, "last_said", return_value=""), mock.patch.object(sc, "headers_now", return_value=2), \
+                mock.patch.object(fs.Path, "read_text", side_effect=lambda **_: next(logs)), \
+                mock.patch.object(fs.threading, "Thread", side_effect=lambda **kw: armed.append(kw) or mock.Mock()):
+            sc.again([(1, "Stopped at stage")], "tasmota", [], later=("G1", "deviceoff", 1, 12.0))
+        # The run stopped at once, in the log the earlier release wrote, and
+        # the --new run after, in one of its own: waited for from its first header.
+        self.assertEqual([kw["args"][1] for kw in armed], [2, 0])
 
     def test_the_second_sign_in_goes_where_the_run_does(self):
         for stub_cloud, expected in ((True, True), (False, False)):
@@ -1638,7 +1676,7 @@ class ScenarioTests(unittest.TestCase):
         cut = {"fault": "ownnet", "arg": "cut"}
         self.assertTrue(fs.not_fired(cut, {}, True))
         self.assertFalse(fs.not_fired(cut, {"cut_after_upload": True}, True))
-        self.assertTrue(fs.not_fired({"fault": "seven", "arg": "advised"}, {}, True))
+
 
     def test_a_ctrl_c_the_run_never_logged_never_happened(self):
         for fault, arg in (("ctrlc", "once"), ("ctrlc", "apart"), ("cancel", "switch")):
@@ -1671,6 +1709,27 @@ class ScenarioTests(unittest.TestCase):
         removed.assert_not_called()
         call.assert_not_called()
 
+    def test_the_device_saved_past_the_cloud_starts_the_helper(self):
+        # Saved after D5, it started Sonoff's firmware, and every step after
+        # sent the installer again through the cloud (2026-11-24).
+        import tempfile
+        from tools.autoflash import plans
+        from tools.autoflash.routes.espressif import images
+        layout = images.layout_of(fs.DEVICE)
+        flash = bytearray(b"\xff" * 0x400000)
+        for slot, name in ((0, fs.HELPER_PROJECT), (1, b"esp32_fw")):
+            at = layout.ota[slot] + fs.APP_PROJECT_NAME_AT
+            flash[at:at + len(name) + 1] = name + b"\0"
+        flash[layout.otadata:layout.otadata + 0x2000] = plans.otadata_selecting(1)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "flash.bin"
+            path.write_bytes(bytes(flash))
+            with mock.patch("builtins.print"):
+                fs.helper_started(path)
+            saved = path.read_bytes()
+        self.assertEqual(saved[layout.otadata:layout.otadata + 0x2000], plans.otadata_selecting(0))
+        self.assertEqual(saved[:layout.otadata], bytes(flash[:layout.otadata]))
+
     def test_prep_says_how_to_clear_old_trees_and_images(self):
         # As the Beken suite's prep does: one line, where there is much to clear.
         import inspect
@@ -1698,7 +1757,7 @@ class ScenarioTests(unittest.TestCase):
              mock.patch.object(fs.threading, "Thread"), mock.patch.object(sc, "again") as again:
             sc.go_legacy()
         self.assertEqual(again.call_args.kwargs["later"],
-                         ("G1", "deviceoff", 1, 0.6 * fs.ROUTES["sonoff>tasmota"][2]["G1"]))
+                         ("G1", "deviceoff", 1, 0.6 * fs.ROUTES["esphome>tasmota"][2]["G1"]))
 
     def test_the_cut_in_the_update_after_a_legacy_conversion_is_timed_by_an_updates_u5(self):
         sc = fs.Scenario(24, {"id": "x", "route": "sonoff>tasmota", "step": "F4", "fault": "legacy",
@@ -1978,19 +2037,19 @@ class BadImageTests(unittest.TestCase):
 
     def test_tried_at_each_step_whose_image_the_device_checks(self):
         self.assertEqual([sc["id"] for sc in fs.scenarios() if sc["fault"] == "badimage" and not fs.is_readout(sc["route"])],
-                         ["sonoff>tasmota:D1:badimage-once", "sonoff>esphome:I1:badimage-once"])
+                         ["sonoff>tasmota:S1:badimage-once", "sonoff>esphome:I1:badimage-once"])
 
     def test_spoilt_by_the_first_run_then_the_device_converted_by_the_next(self):
         for spoilt in (True, False):
-            sc = fs.Scenario(24, {"id": "sonoff>tasmota:D1:badimage-once", "route": "sonoff>tasmota", "step": "D1",
+            sc = fs.Scenario(24, {"id": "sonoff>tasmota:S1:badimage-once", "route": "sonoff>tasmota", "step": "S1",
                                   "fault": "badimage", "arg": "once", "at": 40}, "/dev/null")
             with self.subTest(spoilt=spoilt), mock.patch.object(sc, "run_tool", return_value=1) as run, \
                     mock.patch.object(sc, "screen_result", return_value="Stopped at stage"), \
                     mock.patch.object(sc, "spoilt_sent", return_value=spoilt), \
                     mock.patch.object(sc, "again") as again, mock.patch.object(sc, "finish") as finish:
                 sc.go_badimage()
-            self.assertEqual(run.call_args.args, ("tasmota", ["--simulate-bad-image", "D1"]))
-            self.assertEqual(run.call_args.kwargs, {"source": fs.ROUTES["sonoff>tasmota"][0]})
+            self.assertEqual(run.call_args.args, ("tasmota", ["--simulate-bad-image", "S1"]))
+            self.assertEqual(run.call_args.kwargs, {"source": fs.AFTER_CLOUD["sonoff>tasmota"][0]})   # past the cloud
             if spoilt:
                 self.assertEqual(again.call_args.args[1:], ("tasmota", []))   # whole from here on
             else:
@@ -2606,12 +2665,14 @@ class DeviceRoutesTests(unittest.TestCase):
 
     def test_the_identity_is_kept_on_each_route_that_keeps_it(self):
         _, ids = self.routes_of(kinds.SONOFF_S60)
-        for route in ("sonoff>tasmota", "esphome>tasmota"):
-            for fault in ("deviceoff-1", "crash-1", "corrupt-once"):
-                self.assertIn(f"{route}:K1:{fault}", ids)
-        # From Sonoff's firmware to ESPHome, the identity goes with ESPHome, in I1.
-        self.assertIn("sonoff>esphome:I1:corrupt-once", ids)
-        self.assertTrue({f"sonoff>esphome:I1id@{at}:{fault}-{arg}" for at, fault, arg in fs.HELPER_WRITE_FAULTS} <= ids)
+        for fault in ("deviceoff-1", "crash-1", "corrupt-once"):
+            self.assertIn(f"esphome>tasmota:K1:{fault}", ids)
+        # From Sonoff's firmware the identity goes with the firmware's writes,
+        # in I1 or S1.
+        for route, step, identity in (("sonoff>esphome", "I1", "I1id"), ("sonoff>tasmota", "S1", "S1id")):
+            self.assertIn(f"{route}:{step}:corrupt-once", ids)
+            self.assertTrue({f"{route}:{identity}@{at}:{fault}-{arg}" for at, fault, arg in fs.HELPER_WRITE_FAULTS}
+                            <= ids)
 
     def test_back_to_sonoff_with_no_backup(self):
         _, ids = self.routes_of(kinds.SONOFF_S60)
@@ -2629,8 +2690,9 @@ class DeviceRoutesTests(unittest.TestCase):
 
     def test_its_own_lengths_on_a_temporary_table(self):
         routes, _ = self.routes_of(TH)
-        self.assertEqual(routes["sonoff>tasmota"][2]["E3"], fs.TEMPORARY_TABLE_LENGTHS["E3"])
-        self.assertEqual(fs.routes_for(kinds.SONOFF_S60)["sonoff>tasmota"][2]["E3"], 5)
+        self.assertEqual(routes["sonoff>tasmota"][2]["S1"], fs.TEMPORARY_TABLE_LENGTHS["S1"])
+        self.assertEqual(routes["esphome>tasmota"][2]["E3"], fs.TEMPORARY_TABLE_LENGTHS["E3"])
+        self.assertEqual(fs.routes_for(kinds.SONOFF_S60)["esphome>tasmota"][2]["E3"], 5)
 
     def test_esphome_from_the_helper_is_timed_as_it_starts_not_as_from_the_hub(self):
         # On a TH Elite ESPHome answered 8 s into I2 from the helper; timed at

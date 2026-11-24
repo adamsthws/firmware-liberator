@@ -1,6 +1,7 @@
-"""From Sonoff's firmware to the interim Tasmota: the installer (the
-bridge) sent through eWeLink, the backup read through it, and Tasmota
-uploaded through it - steps C2, C3 and D1.
+"""From Sonoff's firmware to the installer: the installer (the bridge, from
+5.0.0 the helper) sent through eWeLink (C2), the backup read through it (C3),
+and the way to it on the home network or its own. What it writes after is
+helper.py's.
 """
 
 from __future__ import annotations
@@ -29,16 +30,14 @@ from tools.autoflash import (
     runs,
     safety_locks,
     setup_network,
-    tasmota_settings,
     testers,
 )
 from tools.autoflash.device import DeviceError
-from tools.autoflash.errors import Abort, CutOff
+from tools.autoflash.errors import Abort
 from tools.autoflash.runs import ROOT
 from tools.autoflash.state import ATTEMPTED, DONE, FAILED
-from tools.espressif.safeboot.safeboot_migration import pinned_artifacts
 from tools.autoflash.routes import arrival
-from tools.autoflash.routes.espressif import identity, images
+from tools.autoflash.routes.espressif import identity
 from tools.ewelink import ota_push
 from tools.ewelink.get_device_key import CALLS, own_time
 
@@ -46,7 +45,7 @@ if TYPE_CHECKING:
     from tools.autoflash.context import Context
 
 # The bridge: joins the home network the stock firmware was on, raising its own
-# only if that fails, gives Tasmota its Wi-Fi at D1, and lets the device's whole
+# only if that fails, writes what this computer plans, and lets the device's whole
 # flash be read first, for the backup - and starts even once an upload into
 # Sonoff's slot was cut off (from 4.4.3), where 4.4.2 would not, leaving a device
 # only a serial cable could recover; named, from 4.4.4, as the tool's.  Named,
@@ -279,7 +278,7 @@ def bridge_answers(host: str) -> bool:
 def has_fallback(host: str) -> bool:
     """Whether the bridge at `host` has Sonoff's firmware to start next: not
     where its status says it has none (an upload into Sonoff's slot cut off part
-    way). Taken to have it where the status cannot be read: a restart asked of
+    way, or the helper moved over it). Taken to have it where the status cannot be read: a restart asked of
     it then is refused or fails, and the person is asked instead."""
     status = setup_network.page(host, "/status", timeout=3.0)
     return status is None or "fallback: none" not in status
@@ -322,12 +321,10 @@ def reach_bridge(ctx: Context, *, tasmota: bool = False) -> str:
     the bridge's own network, else where it joined the home network.  Asks the
     person to join the bridge's network only when it raised one.
 
-    With `tasmota` (D1), Tasmota found instead, installed already - by a run
-    cut off after the upload, or an upload that took though its answer was
-    lost (a weak signal, seen in the fault suite): TASMOTA_HOME once it
-    answers on the home network, its address noted (it joins by itself with
-    the Wi-Fi the installer gave it), or TASMOTA_THERE on its own network -
-    named as the installer was (tasmota_named_alone), by the same name."""
+    With `tasmota`, a Tasmota found instead - the interim one an earlier
+    release installed through the installer, part way to another firmware
+    (helper.EARLIER_RUN): TASMOTA_HOME once it answers on the home network,
+    its address noted, or TASMOTA_THERE on its own network."""
     if bridge_answers(setup_network.SETUP_HOST):
         return setup_network.SETUP_HOST  # joined at C3, or by hand
     if tasmota and setup_network.tasmota_answers():
@@ -361,7 +358,7 @@ def join_bridge(ctx: Context, *, tasmota: bool = False) -> str:
         if not asked:
             join.note_own_network(ctx, join.NOT_JOINED)   # it could not join the home network
             asked_at = output.mark()
-            ask_to_join_bridge(bridge, tasmota=tasmota and bool(ctx.state.input("tasmota_named_alone")))
+            ask_to_join_bridge(bridge)
             asked = True
 
         def gone_back() -> bool:
@@ -420,7 +417,7 @@ def resend_if_back_on_sonoff(ctx: Context) -> str | None:
     return None
 
 
-def ask_to_join_bridge(bridge: str, *, tasmota: bool = False, what: str = "installer") -> None:
+def ask_to_join_bridge(bridge: str, *, what: str = "installer") -> None:
     """Have the person join the network the bridge has made: `what` the bridge
     is to them - the installer, or a readout's reader."""
     if bridge.startswith(names.LEGACY_BRIDGE_PREFIX):
@@ -435,7 +432,6 @@ def ask_to_join_bridge(bridge: str, *, tasmota: bool = False, what: str = "insta
     prompts.section(f"Join the {what}'s Wi-Fi network", [
         f"In {hostsys.wifi_menu_hint()}, join:",
         *joining,
-        *(["Tasmota, if it was sent, shows the same network name."] if tasmota else []),
         "Your internet drops while joined; this carries on by itself.",
         f"Not listed yet? Wait: the {what} may join your Wi-Fi instead.",
         "Until joined, the network goes for up to 20 seconds every three minutes.",
@@ -445,9 +441,18 @@ def ask_to_join_bridge(bridge: str, *, tasmota: bool = False, what: str = "insta
     output.log_only("    A wired connection can stay connected meanwhile.")
 
 
+def back_to_usual_wifi() -> None:
+    """The person told to go back to their usual Wi-Fi from a device's own
+    network, which the device has left or is leaving."""
+    output.event("home")
+    prompts.section("Back to your usual Wi-Fi", [
+        "Rejoin it now if this computer hasn't by itself.",
+    ])
+
+
 # The steps after the backup: once any has started, the installer it reads
 # through may be gone.
-AFTER_BACKUP = ("D1", "D4", "E1", "E2", "E3", "F2", "F4", "G1", "H1")
+AFTER_BACKUP = ("S1", "F2", "F4", "H1", "I1", "I2")
 
 
 def bridge_info(ctx: Context) -> dict[str, str]:
@@ -492,8 +497,8 @@ def require_known_layout(ctx: Context) -> None:
     """Stop before anything is written over Sonoff's firmware when the device's
     partition table is not one this tool has a plan for. A device of a kind known
     only from its firmware may be laid out differently from the one it was
-    tried on; until D1 the installer falls back to Sonoff's firmware on a power
-    cycle, so here that costs nothing."""
+    tried on; until a step writes over it the installer falls back to Sonoff's
+    firmware on a power cycle, so here that costs nothing."""
     mac = ctx.state.input("device_mac")
     backup = records.find_backup(mac) if mac else None
     layout = layouts.of(kinds.of_run(ctx.state).layout)
@@ -525,7 +530,7 @@ def require_known_layout(ctx: Context) -> None:
 
 
 def step_backup(ctx: Context) -> dict[str, Any]:
-    """C3 - the device's Sonoff firmware, kept whole, before D1 writes over it.
+    """C3 - the device's Sonoff firmware, kept whole, before anything writes over it.
     Its stage is "skipped" when no backup could be taken, as the conversion
     does not need one."""
     if any(ctx.state.status(step) in (DONE, ATTEMPTED) for step in AFTER_BACKUP):
@@ -541,58 +546,6 @@ def step_backup(ctx: Context) -> dict[str, Any]:
         require_known_layout(ctx)
     ctx.state.set_input("backup_outcome", outcome)
     return {"outcome": outcome, "stage_outcome": records.BACKUP_OUTCOMES[outcome][0]}
-
-
-def step_berry_tasmota(ctx: Context) -> dict[str, Any]:
-    """D1/D2 - Berry-capable Tasmota through the bridge."""
-    image = images.interim_of(kinds.of_run(ctx.state))
-    output.say("Looking for the device's Wi-Fi network...")
-    bridge = prompts.find_ssid(names.bridge_networks(ctx))
-    setup = None if bridge else prompts.find_ssid(names.setup_networks(ctx))
-    if setup:
-        # Resuming after the upload: Tasmota is already installed and waiting.
-        output.say(f"    Tasmota is already installed and waiting on {setup}.")
-        names.note_setup_network(ctx, setup)
-        ip = join.configure_device_wifi(ctx, setup, tasmota_why(ctx))
-        return {"device_ip": ip, "device_name": setup, "resumed": True}
-
-    address = reach_bridge(ctx, tasmota=True)
-    if address == TASMOTA_HOME:
-        output.say("    Tasmota is already installed, and joined your network by itself.")
-        return {"device_ip": ctx.state.input("device_ip"), "upload_route": "home network", "wifi": "preset",
-                "device_name": ctx.state.input("device_name"), "resumed": True}
-    if address == TASMOTA_THERE:
-        # Run again after the upload: Tasmota is waiting on its own network -
-        # the one the installer had, by the same name, when it was named so.
-        network = names.our_setup_network(ctx) if ctx.state.input("tasmota_named_alone") else None
-        output.say(f"    Tasmota is already installed and waiting on {network or 'its own network'}.")
-        ip = join.configure_device_wifi(ctx, network, tasmota_why(ctx))
-        return {"device_ip": ip, "device_name": ctx.state.input("device_name"), "resumed": True}
-    if address == setup_network.SETUP_HOST:
-        if not ctx.state.input("tasmota_wifi_preset"):
-            give_tasmota_the_wifi(ctx, address)  # its name, and the Wi-Fi if proven
-        upload_tasmota(ctx, image)
-        if ctx.state.input("tasmota_wifi_preset"):
-            # An earlier try, cut off, had the bridge save Tasmota's settings
-            # with your Wi-Fi: Tasmota joins it by itself, with no setup network
-            # of its own, even sent through the bridge's.
-            output.say("    Tasmota will start with your Wi-Fi details, so it joins by itself.")
-            output.event("home")
-            prompts.section("Back to your usual Wi-Fi", [
-                "Rejoin it now if this computer hasn't by itself.",
-            ])
-            return finish_tasmota_setup(ctx, route="bridge network", wait=240.0)
-        return finish_tasmota_setup(ctx, route="bridge network")
-    preset = give_tasmota_the_wifi(ctx, address)
-    upload_tasmota(ctx, image, host=address)
-    if preset:
-        found = tasmota_on_home_network(ctx)
-        if found:
-            return {"device_ip": found, "upload_route": "home network", "wifi": "preset",
-                    "device_name": ctx.state.input("device_name")}
-        return finish_tasmota_setup(ctx, route="home network", wait=900.0,
-                                    advice=("Tasmota has not appeared on your network", quick_power_cycle_hint(ctx)))
-    return finish_tasmota_setup(ctx, route="home network")
 
 
 def backup_not_needed(ctx: Context) -> tuple[str, str] | None:
@@ -667,7 +620,7 @@ def backup_failed(problem: str) -> int:
 
 
 def back_up_stock(ctx: Context, host: str) -> str:
-    """Keep the device's whole flash, Sonoff firmware and all, before D1 writes over it.
+    """Keep the device's whole flash, Sonoff firmware and all, before anything writes over it.
 
     The bridge only reads it.  Taken automatically, under the consent typed at
     C2; if it fails the person decides whether to carry on without one, and an
@@ -827,79 +780,6 @@ def _wait_for_bridge(ctx: Context, network: str, *, timeout: float | None = None
                 "and the installer did not appear on your network")
 
 
-# Tasmota with Wi-Fi details that do not work keeps retrying them and never
-# opens its setup network.  Its quick power-cycle reset is the way out:
-# settings.ino UpdateQuickPowerCycle, 7 boots in a row each under
-# POWER_CYCLE_TIME (8 s), erases its settings and it starts as new.
-def quick_power_cycle_hint(ctx: Context) -> list[str]:
-    return [
-        "It was given the Wi-Fi details the installer had just joined with, so",
-        "this is unusual. If a few more minutes pass and it still has not appeared:",
-        "",
-        "  Switch the device off and on 7 times in a row, leaving it on for only",
-        "  2-3 seconds each time, then leave it on.",
-        "",
-        "That makes Tasmota clear its settings and open its setup network",
-        f"({names.setup_network_hint(ctx)}). This carries on from there by itself.",
-    ]
-
-
-def give_tasmota_the_wifi(ctx: Context, address: str) -> bool:
-    """Have bridge v5 save Tasmota's settings with the Wi-Fi it joined with -
-    and named as every firmware part way through is (autoflash-recovery-CDEF),
-    until F4's reset gives it Tasmota's own name.  True when they have the
-    Wi-Fi: on its own network the bridge has joined none, and 4.4.4 saves them
-    without (tasmota_named_alone) - Tasmota then makes its own network under
-    that name, not its default (tasmota-ABCDEF-1234)."""
-    chip = chips.of(kinds.of_run(ctx.state).chip)
-    template, reason = tasmota_settings.load_template(ROOT, pinned_artifacts(chip)["bluetooth"]["sha256"], chip)
-    alone = address == setup_network.SETUP_HOST
-    if template is None:
-        if not alone:
-            output.say(f"    Tasmota will need its Wi-Fi given by hand: {reason}.")
-        return False
-    if ctx.state.input("device_mac"):
-        template = tasmota_settings.named(template, names.our_setup_network(ctx))
-    elif alone:
-        return False  # nothing to give it: the Wi-Fi is given on its network, as ever
-    # Its Wi-Fi kept awake for the uploads ahead. The ESP32-C3's Berry build
-    # sleeps all the same: its Bluetooth driver puts the Wi-Fi into modem sleep
-    # as it joins and keeps it there (xdrv_79_esp32_ble.ino BLEInit), which no
-    # setting or command undoes. The classic ESP32's display build has no
-    # Bluetooth, and takes it.
-    template = tasmota_settings.awake(template)
-    try:
-        answer = setup_network.send_tasmota_settings(template, host=address,
-                                                     layout=tasmota_settings.layout_query())
-    except setup_network.SetupError as exc:
-        if not alone:  # an installer before 4.4.4 refuses them there: Tasmota's own name
-            output.say(f"    Tasmota will need its Wi-Fi given by hand: {exc}")
-        return False
-    if setup_network.SETTINGS_WITH_WIFI not in answer:
-        ctx.state.set_input("tasmota_named_alone", True)
-        output.say(f"    Tasmota will start as {names.our_setup_network(ctx)}, and make its own network by that name.")
-        return False
-    # Kept for the run: saved in the bridge, they outlast an upload cut off.
-    ctx.state.set_input("tasmota_wifi_preset", True)
-    ctx.state.set_input("tasmota_named_alone", False)
-    output.say("    Tasmota will start with your Wi-Fi details, so it joins by itself.")
-    return True
-
-
-def tasmota_on_home_network(ctx: Context, *, timeout: float = 240.0) -> str | None:
-    """Tasmota's address once it has started and joined, at the device's own MAC."""
-    output.say("Waiting for Tasmota to start and join your network...")
-    started = time.monotonic()
-    while time.monotonic() - started < timeout:
-        address = tasmota_at_home(ctx)
-        if address:
-            return address
-        output.progress(f"waiting for Tasmota on your network... {time.monotonic() - started:.0f}s")
-        time.sleep(3.0)
-    output.progress_clear()
-    return None
-
-
 def tasmota_at_home(ctx: Context) -> str | None:
     """Tasmota's address if it answers on the home network now, at the device's
     own MAC - the bridge's page, there before it, is not Tasmota's."""
@@ -918,103 +798,6 @@ def tasmota_at_home(ctx: Context) -> str | None:
         ctx.state.set_input("device_name", name)
     output.say(f"    Tasmota is on your network at {address}" + (f" as {name}." if name else "."))
     return address
-
-
-def upload_tasmota(ctx: Context, image: Path, host: str = setup_network.SETUP_HOST) -> None:
-    payload = images.as_sent(ctx, "D1", image.read_bytes())
-    output.say(f"    Sending Tasmota ({len(payload):,} bytes) - about a minute...")
-    started = time.monotonic()
-    try:
-        setup_network.upload_to_bridge(payload, host=host)
-    except setup_network.SetupError as exc:
-        stop = CutOff if isinstance(exc, setup_network.UploadCut) else Abort
-        raise stop(f"{exc}. The device still has the installer; try again") from exc
-    output.say(f"    Upload verified in {time.monotonic() - started:.0f}s; the device is restarting into Tasmota.")
-
-
-def tasmota_or_its_network(ctx: Context, *, timeout: float,
-                           networks: tuple[str, ...] | None = None) -> tuple[str, str] | None:
-    """("network", its name) once Tasmota's setup network shows - one of
-    `networks`, setup_networks' without - or ("home", its address) if Tasmota
-    is on the home network instead: with settings the bridge saved earlier, it
-    joins by itself and raises none."""
-    started = time.monotonic()
-    while time.monotonic() - started < timeout:
-        name = prompts.find_ssid(networks or names.setup_networks(ctx), timeout=8.0)
-        if name:
-            output.progress_clear()
-            return "network", name
-        address = tasmota_at_home(ctx)
-        if address:
-            return "home", address
-        output.progress(f"looking for Tasmota's setup network... {time.monotonic() - started:.0f}s")
-        time.sleep(4.0)
-    output.progress_clear()
-    return None
-
-
-def tasmota_why(ctx: Context) -> str:
-    """Why Tasmota, sent by the installer, waits on its own network, for the
-    report: it was never given the Wi-Fi, or did not join with it."""
-    return join.NOT_JOINED if ctx.state.input("tasmota_wifi_preset") else join.NOT_GIVEN
-
-
-def finish_tasmota_setup(ctx: Context, *, route: str, wait: float = 120.0,
-                         advice: tuple[str, list[str]] | None = None) -> dict[str, Any]:
-    """Tasmota found on the home network, or set up through its own.
-
-    `advice`: a section's title and lines, shown while Tasmota or its setup
-    network is waited for - what to do if neither appears - and taken off the
-    screen once one does: it has done its job.  Left if neither does, as it is
-    then still what to do."""
-    output.transient_begin()
-    if advice:
-        prompts.section(*advice)
-    try:
-        found = _wait_for_tasmota(ctx, wait)
-    except BaseException:
-        output.transient_keep()
-        raise
-    if found:
-        output.transient_end()
-    else:
-        output.transient_keep()
-    if found and found[0] == "home":
-        return {"device_ip": found[1], "upload_route": route, "wifi": "preset",
-                "device_name": ctx.state.input("device_name")}
-    network = found[1] if found else None
-    if network and network.startswith(names.TASMOTA_AP_PREFIX):
-        names.note_setup_network(ctx, network)
-        output.say(f"    This device is {network} - the same name shows in your router.")
-    ip = join.configure_device_wifi(ctx, network, tasmota_why(ctx))
-    named = network if network != names.our_setup_network(ctx) else ctx.state.input("device_name")
-    return {"device_ip": ip, "device_name": named, "upload_route": route}
-
-
-def _wait_for_tasmota(ctx: Context, wait: float) -> tuple[str, str] | None:
-    """finish_tasmota_setup's wait: Tasmota on the home network, or its setup
-    network; None if neither appears within `wait` seconds."""
-    output.say("")
-    output.say("Waiting for Tasmota to start and make its setup network...")
-    networks = names.setup_networks(ctx)
-    if ctx.state.input("tasmota_named_alone"):
-        # Named as the installer was, Tasmota's network has the installer's
-        # name: looked for once the installer has gone, so that its network,
-        # still listed for a moment, is not taken for Tasmota's.
-        installer_gone(timeout=60.0)
-        networks = (names.our_setup_network(ctx), *networks)
-    return tasmota_or_its_network(ctx, timeout=wait, networks=networks)
-
-
-def installer_gone(*, timeout: float) -> None:
-    """Wait, up to `timeout`, until the installer no longer answers on its own
-    network: restarting into Tasmota once the upload is verified."""
-    started = time.monotonic()
-    while time.monotonic() - started < timeout and bridge_answers(setup_network.SETUP_HOST):
-        output.progress(f"waiting for the installer to restart into Tasmota... "
-                        f"{time.monotonic() - started:.0f}s")
-        time.sleep(2.0)
-    output.progress_clear()
 
 
 def evidence_bridge_installed(ctx: "Context") -> tuple[bool | None, str]:

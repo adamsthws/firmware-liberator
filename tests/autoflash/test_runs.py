@@ -32,11 +32,15 @@ class FromTasmotasSafebootTests(unittest.TestCase):
         self.assertTrue(runs.device_runs_tasmota(self.state(["T1"])))      # Tasmota back
         self.assertFalse(runs.device_runs_tasmota(self.state(["T1", "L1"])))  # on the mover
 
-    def test_from_sonoffs_firmware_to_esphome_no_tasmota_runs(self):
-        # Seen in the fault suite: I1 asked the installer for Tasmota's Wi-Fi.
-        for source, firmware, runs_tasmota in (("sonoff", "esphome", False), ("installer", "esphome", False),
-                                               ("sonoff", "tasmota", True), ("installer", "sonoff", True)):
-            state = self.state(["C3"])
+    def test_from_sonoffs_firmware_no_tasmota_runs_until_official_tasmota_is_on(self):
+        # Seen in the fault suite: I1 asked the installer for Tasmota's Wi-Fi;
+        # and in the emulator, S1 asked it the same, before Safeboot was written.
+        for source, firmware, done, runs_tasmota in (("sonoff", "esphome", ["C3"], False),
+                                                     ("installer", "esphome", ["C3"], False),
+                                                     ("sonoff", "tasmota", ["C3", "S1"], False),
+                                                     ("installer", "sonoff", ["C3"], False),
+                                                     ("sonoff", "tasmota", ["C3", "S1", "F2"], True)):
+            state = self.state(done)
             state.set_input("source", source)
             state.set_input("firmware", firmware)
             with self.subTest(source=source, firmware=firmware):

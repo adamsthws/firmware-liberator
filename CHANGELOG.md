@@ -35,13 +35,33 @@ check.
   yet, and a write that did not read back right is tried again. On a
   BASICR4, the partition table is first copied to where ESPHome's bootloader
   reads it, as the installer copies it for Tasmota.
+- From Sonoff's firmware to Tasmota, likewise: the installer writes Tasmota's
+  official Safeboot, Tasmota's settings with your Wi-Fi in them and its
+  memory layout, each worked out on your computer and checked block by block,
+  and Safeboot then joins your Wi-Fi and takes official Tasmota. The 1.8 MB
+  interim Tasmota and the temporary startup firmware are gone from this
+  route, and with them six stages: the memory layout is written once, as its
+  last write, where it was written twice, so the moment a power cut would
+  leave a device that has to be opened is one, a few milliseconds long.
+  Where Sonoff's firmware ran from the second half of memory, the installer
+  moves itself there first. A run stopped at any point of it and carried on
+  finishes as one never stopped would.
+- A device left on the installer can go back to Sonoff's firmware: the
+  installer restarts into it where it is there as its backup has it, or
+  writes it back from its backup first, its firmware made whole only after
+  its settings and all it needs, so a power cut part way never starts it
+  without them.
 - The backup of the Sonoff firmware is read a part at a time, each part
   checked against the device's own hash of it, and the whole against the
   device's hash of all its memory, so a read cut off part way goes on from
   where it stopped rather than from the start.
-- A run to ESPHome begun by an earlier release and left part way - on the
-  interim Tasmota, or on an earlier installer - is not carried on: the run
-  says so, and `--new` starts again from where the device is.
+- A run begun by an earlier release and left part way from Sonoff's
+  firmware - on the interim Tasmota, or on an earlier installer - is not
+  carried on: the run says so, and `--new` starts again from where the
+  device is. An earlier installer, which cannot write, is replaced by this
+  release's through its own upload where your computer holds the device's
+  backup; and a device found on an earlier release of official Tasmota is
+  finished with that release's files, then updated.
 - The installer is built for size, about four fifths of the last one, so it
   downloads sooner.
 - The installer reads your Wi-Fi details from Sonoff's settings without

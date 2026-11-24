@@ -49,7 +49,7 @@ def evidence_esphome_installed(ctx: Context) -> tuple[bool | None, str]:
     return None, "The device neither runs ESPHome nor answers as the temporary Tasmota."
 
 
-DESTRUCTIVE_STEPS = {"C2", "E2", "E3", "F2", "G1", "I1", "L1", "M1", "X1", "X2", "D5", "R1", "U1", "U5"}
+DESTRUCTIVE_STEPS = {"C2", "E2", "E3", "F2", "G1", "I1", "L1", "M1", "X1", "X2", "D5", "R1", "S1", "U1", "U5"}
 
 
 def evidence_official_app_installed(ctx: "Context") -> tuple[bool | None, str]:
@@ -225,7 +225,9 @@ ATTEMPTED_EVIDENCE: dict[str, Callable[["Context"], tuple[bool | None, str]]] = 
     "X1": evidence_by_what_answers({"startup", "hub"}, {"esphome", "mover"}),
     "X2": evidence_by_what_answers({"hub"}, {"startup"}),
     "D5": evidence_bootloader,
-    "R1": evidence_by_what_answers({"sonoff"}, {"hub"}),
+    "R1": evidence_by_what_answers({"sonoff"}, {"hub", "installer"}),
+    # Tasmota's safeboot runs only once S1's table is written: until then the helper does.
+    "S1": evidence_by_what_answers({"startup"}, {"installer"}),
     "T1": evidence_by_what_answers({"tasmota"}, {"startup"}),
     "U1": update.evidence_updated,
     "U5": update.evidence_updated,

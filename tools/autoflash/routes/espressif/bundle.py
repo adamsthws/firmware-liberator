@@ -111,6 +111,31 @@ def release_on_the_device(ctx: Context) -> dict[str, Any] | None:
         return None
 
 
+def bundle_of_the_release_running(ctx: Context, version: str) -> None:
+    """Official Tasmota found on the device at F2 already, `version` its own
+    word for it: where that is a release pinned before - a run taken on with
+    --new from one an earlier version left past its F2 - the bundle built
+    again of that release, as release_on_the_device keeps one for a run
+    carried on, so that G1's Safeboot and H1's check are that release's; the
+    device is updated after (runner.bring_up_to_date). Not a bundle of the
+    person's own (--manifest)."""
+    chip = chips.of(kinds.of_run(ctx.state).chip)
+    earlier = next((release for release in chip.pin("tasmota").get("earlier", [])
+                    if version.split("(")[0] == release["version"]), None)
+    if earlier is None or ctx.manifest_path != default_manifest(ctx):
+        return
+    try:
+        if earlier_release(load_manifest(ctx.manifest_path)) == earlier:
+            return
+    except (ValueError, OSError):
+        pass
+    try:
+        build_bundle(output=ctx.manifest_path.parent, release=earlier, chip=chip)
+    except (BundleError, OSError) as exc:
+        raise Abort(f"the files of Tasmota {earlier['version']}, which the device runs, could not be "
+                    f"fetched: {exc}") from exc
+
+
 def bundle_of_this_version(ctx: Context) -> None:
     """A run carried on past A5 has its bundle checked, as A5 checks it, and
     built again if this version cannot use it: one an earlier version made

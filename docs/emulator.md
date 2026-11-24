@@ -355,17 +355,16 @@ your user, with the emulator's sudo password, answering everything as
 
 A device from your Sonoff backup, or kept with `--save`, holds Sonoff's
 settings and a copy of the backup. A **public device** holds nothing of
-Sonoff's or of your device's, so it can go where your backup must not. On the
-way to Tasmota, past D5 a device runs none of Sonoff's code (the installer and
-the interim Tasmota have taken its app slots, and D5 its bootloader), so public
-devices test the firmware a conversion ends on.
+Sonoff's or of your device's, so it can go where your backup must not. Public
+devices test the firmware a conversion ends on, from just before it.
 
-On the way to ESPHome, from release 4.0.0, the installer writes ESPHome over
-Sonoff's firmware only at I1, so a device saved after D5 still holds Sonoff's
-firmware and is not public. The published ESPHome start was made on the
-interim Tasmota of an earlier release's route, which a run no longer carries
-on (it says so, and `--new` takes the device on): `public_devices.py test`
-stops there until a start on the new route is published. A device's check
+From release 4.0.0 the installer writes over Sonoff's firmware only as it
+writes the final firmware's start (I1 to ESPHome, S1 to Tasmota), so a device
+saved after D5 still holds Sonoff's firmware and is not public. The published
+starts were made on the interim Tasmota of an earlier release's routes, which
+a run no longer carries on (it says so, and `--new` takes the device on):
+`public_devices.py test` stops there until starts on the new routes are
+published. A device's check
 (`tools/repo/emulator_check.py`), the S60's among them, starts from the
 device's public dump instead ([updating-firmware.md](updating-firmware.md#5-test)).
 
@@ -392,8 +391,8 @@ eWeLink account and devices on your computer, and writes nothing if it finds
 one. `--explain` says which setting a value came from, never the value.
 
 `tools/espressif/emulator/public_devices.py` makes the two the final-firmware
-test starts from (after E3 on the way to Tasmota, after D5 on the way to
-ESPHome) from the fault suite's devices saved after D1, and runs that test:
+test starts from (after S1 on the way to Tasmota, after D5 on the way to
+ESPHome) from the fault suite's devices saved after D5, and runs that test:
 
 ```sh
 tools/espressif/emulator/fault_suite.py --device=12:34:56:ab:cd:ef --stub-cloud prep   # once, with your backup

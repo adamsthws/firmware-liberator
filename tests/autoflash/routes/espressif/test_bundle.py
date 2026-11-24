@@ -146,6 +146,21 @@ class StartChoiceTests(unittest.TestCase):
                 for name, file in OFFICIAL_TASMOTA["files"].items()}}))
             self.assertIsNone(bundle.release_on_the_device(ctx))
 
+    def test_official_tasmota_found_at_f2_of_a_release_pinned_before_has_its_bundle(self):
+        # Seen in the fault suite (legacy-v1.2.0 at F4): a run 1.2.0 left past
+        # its F2, taken on with --new, found that release on the device and
+        # checked it against the one pinned now at G1, which stopped.
+        from unittest import mock
+        from tools.espressif.safeboot.safeboot_migration import OFFICIAL_TASMOTA
+        earlier = OFFICIAL_TASMOTA["earlier"][0]
+        ctx = self.ctx()
+        for version, built in ((f"{earlier['version']}(release-tasmota32)", earlier),
+                               (f"{OFFICIAL_TASMOTA['version']}(release-tasmota32)", None)):
+            with self.subTest(version=version), mock.patch.object(bundle, "build_bundle") as build, \
+                    mock.patch.object(bundle, "load_manifest", side_effect=OSError("none yet")):
+                bundle.bundle_of_the_release_running(ctx, version)
+            self.assertEqual(build.call_args.kwargs["release"] if build.called else None, built)
+
     def test_a_run_carried_on_keeps_a_bundle_this_version_can_use(self):
         from unittest import mock
         ctx = self.ctx()

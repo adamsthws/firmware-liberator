@@ -12,10 +12,10 @@ is rebuilt and named. Earlier files are in `git log --all -- artifacts/`.
 
 | File | Purpose | SHA-256 |
 |---|---|---|
-| `autoflash-bridge-esp32c3-5.0.0.ota` | [The bridge](#the-bridge) for an ESP32-C3, wrapped for the stock updater with the S60's model | `ad4cecd51a8756080d406485b332375fd972729309ca9e012b8da1b8731232b9` |
-| `autoflash-bridge-esp32-5.0.0.bin` | The bridge for a classic ESP32, as a plain app the run wraps for each device's model | `2bb5158481f9f4473f03c1a358776c83141c7c2dcc447fa1b1f01975fe067a83` |
+| `autoflash-bridge-esp32c3-5.0.0.ota` | [The bridge](#the-bridge) for an ESP32-C3, wrapped for the stock updater with the S60's model | `a07cb23e0277a3f0a99ff3b669a5dd308cd0d061272e33fa1aa8517f0fad7e3a` |
+| `autoflash-bridge-esp32-5.0.0.bin` | The bridge for a classic ESP32, as a plain app the run wraps for each device's model | `a255687192f45b2992d672c88f671f2c74f898d69be735f7b006f19fd98612b3` |
 | `tasmota32c3-bluetooth.bin` | [The Berry-capable Tasmota](#the-interim-tasmota-and-its-settings-templates) an ESP32-C3 runs for a while on its original partition layout: the exact file the successful migrations used, from Tasmota's moving `install/firmware` branch ([source](../NOTICES.md#tasmota-derived-firmware)) | `a92cfadaff5a3c824f790471ba31464acd2076a24ff1fcad2de28574c5641708` |
-| `tasmota-settings-template-15.6.0.0.bin` | Tasmota's default settings with no Wi-Fi in them, for the bridge to fill in at D1 on an ESP32-C3 | `d63f03cb99540407037f36dc8155ec9b02d24425d3b02c52299713233e98f4a5` |
+| `tasmota-settings-template-15.6.0.0.bin` | Tasmota's default settings with no Wi-Fi in them, which the run fills in on your computer for official Safeboot and Tasmota to start on, on an ESP32-C3 | `d63f03cb99540407037f36dc8155ec9b02d24425d3b02c52299713233e98f4a5` |
 | `tasmota-settings-template-esp32-15.6.0.0.bin` | The same for a classic ESP32 | `7c790d6d445756cf7124841136a676741fbad33020706a8dd477e3dc51fbef49` |
 | `autoflash-recovery-safeboot-esp32c3-imprintable.bin` | [The recovery Safeboot](#the-recovery-safeboot) for an ESP32-C3, with no credentials in it; it saves the Wi-Fi for the official Tasmota installed after it | `2fd4a50c58ed5619f788613cf89b894487059683df40b9f86d5b5c68666f1207` |
 | `autoflash-recovery-safeboot-esp32-imprintable.bin` | The same for a classic ESP32 | `b6398e14d9d81155763fc61f5d2464f9e8f4c204e917fd47fff27161181edf4d` |
@@ -46,17 +46,17 @@ is rebuilt and named. Earlier files are in `git log --all -- artifacts/`.
 
 The bridge is the one-shot firmware the stock updater installs. It joins the
 home Wi-Fi the stock firmware was on, lets the run back up the whole flash,
-gives Tasmota its settings, and restarts the device into Sonoff's firmware on
-`POST /restart`. From 5.0.0 it is the helper: on the way to ESPHome it writes
-ESPHome's bootloader, the device's Sonoff identity and ESPHome itself, as the
-run plans them, checking each and refusing a write over itself or for another
-partition table. It starts even after an upload into Sonoff's slot was cut off
-part way, and its status page then says `fallback: none`. Failing to join, it
-raises its own open network, `autoflash-recovery-XXXX` (the last two bytes of
-the device's Wi-Fi MAC), and tries the home one again every three minutes
-while nobody is joined to it. On a device whose partition table is at 0xC000
-(the BASICR4's) it copies that table to 0x8000 before it takes Tasmota, so
-that Tasmota starts. [`../archive/bridge/README.md`](../archive/bridge/README.md) has its
+and restarts the device into Sonoff's firmware on `POST /restart`. From 5.0.0
+it is the helper: it writes ESPHome's bootloader, the device's Sonoff
+identity, and ESPHome itself or Tasmota's official Safeboot with its settings
+and memory layout, as the run plans them, checking each and refusing a write
+over itself or for another partition table. It starts even after an upload
+into Sonoff's slot was cut off part way, and its status page then says
+`fallback: none`. Failing to join, it raises its own open network,
+`autoflash-recovery-XXXX` (the last two bytes of the device's Wi-Fi MAC), and
+tries the home one again every three minutes while nobody is joined to it.
+On a device whose partition table is at 0xC000 (the
+BASICR4's) the run has it copy that table to 0x8000 first. [`../archive/bridge/README.md`](../archive/bridge/README.md) has its
 source and endpoints. 4.4.6 to 5.0.0 have been tested in the emulator, and
 bridges up to 4.4.5 on real devices too.
 
@@ -76,16 +76,20 @@ on an earlier bridge ([old names](../docs/device-names.md#old-names)).
 ## The interim Tasmota and its settings templates
 
 A classic ESP32's interim Tasmota is not kept here: the run downloads it from
-Tasmota's release, as `firmware.json` pins it. Each settings template is its interim Tasmota's defaults, captured from a
-converted device with `tools/espressif/capture_tasmota_template.py` and tested
-on one with `--verify` (the classic ESP32's through `update_firmware.py esp32
-template`). Its Wi-Fi names, passwords, last access point and addresses are
-blank or Tasmota's defaults. It fits only that Tasmota (the ESP32-C3's Berry
-build is 15.6.0.1, the same settings layout as 15.6.0); if that, or the
-Tasmota the interim firmware is made from (15.6.0), changes, capture it again
-(`tools/autoflash/tasmota_settings.py`). The official release a device ends on
-can change without it. The ESP32-C3's next is named
-`tasmota-settings-template-esp32c3-<version>.bin` (`template_path`).
+Tasmota's release, as `firmware.json` pins it. The interim Tasmota runs only on
+a move through the hub, from ESPHome or Tasmota. Each settings template is
+Tasmota 15.6.0's defaults, captured from a converted device with
+`tools/espressif/capture_tasmota_template.py` and tested on one with
+`--verify` (the classic ESP32's through `update_firmware.py esp32 template`).
+Its Wi-Fi names, passwords, last access point and addresses are blank or
+Tasmota's defaults. From Sonoff's firmware the run fills it in with your
+Wi-Fi, the device's name part way and `SetOption127`, and the installer
+writes it where official Safeboot and Tasmota load their settings. The
+official release a device ends on takes it while its `cfg_holder` is the
+template's (`tools/repo/update_firmware.py` checks it); one that changes
+that needs it captured again (`tools/autoflash/tasmota_settings.py`). The
+ESP32-C3's next is named `tasmota-settings-template-esp32c3-<version>.bin`
+(`template_path`).
 
 ## The recovery Safeboot
 

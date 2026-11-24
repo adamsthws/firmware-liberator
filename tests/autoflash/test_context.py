@@ -19,12 +19,16 @@ class WifiFallbackTests(unittest.TestCase):
     def ctx(self, *, found=None, bundle_for=None):
         from types import SimpleNamespace
         ctx = SimpleNamespace(args=SimpleNamespace(wifi=False), manifest_path=Path("unused"),
-                              state=SimpleNamespace(set_input=lambda *_: None, input={"device_kind": "sonoff-s60"}.get,
+                              # A device on Tasmota, which the details are read off.
+                              state=SimpleNamespace(set_input=lambda *_: None,
+                                                    input={"device_kind": "sonoff-s60", "source": "tasmota"}.get,
                                                     is_done=lambda _: False),
                               _wifi=None, _recovery=None, esphome_api_locked=False)
         ctx.remember_wifi = lambda ssid, password, image: context.Context.remember_wifi(
             ctx, ssid, password, image)
         ctx.adopt_wifi = lambda ssid, password: context.Context.adopt_wifi(ctx, ssid, password)
+        ctx.startup_image = lambda ssid, password: context.Context.startup_image(ctx, ssid, password)
+        ctx.runs_startup_firmware = lambda: True   # a move through the hub, which runs it
         self.patches = [
             mock.patch.object(wifi, "read_wifi_from_device", return_value=found),
             mock.patch.object(context, "bundle_ssid", return_value=bundle_for),
@@ -48,6 +52,27 @@ class WifiFallbackTests(unittest.TestCase):
         rebuild.assert_not_called()
         asked.assert_not_called()
         shown.assert_not_called()
+
+    def test_on_the_helpers_route_nothing_is_written_into_the_startup_firmware_unasked(self):
+        # From Sonoff's firmware no step runs it: once said "Writing the Wi-Fi
+        # for ... into the startup firmware" on every run to Tasmota or ESPHome.
+        ctx = self.ctx(found=("Home-2G", "pw"))
+        ctx.runs_startup_firmware = lambda: False
+        with mock.patch.object(context, "recovery_image") as built, mock.patch.object(context, "pin_wifi") as pin:
+            self.assertEqual(context.Context.wifi(ctx), ("Home-2G", "pw"))
+        built.assert_not_called()
+        pin.assert_not_called()
+        ctx.wifi = lambda: ("Home-2G", "pw")
+        with mock.patch.object(context, "recovery_image", return_value=b"image"):
+            self.assertEqual(context.Context.recovery_bytes(ctx), b"image")   # made once asked for
+
+    def test_a_route_runs_the_startup_firmware_where_it_has_a_step_that_does(self):
+        self.addCleanup(context.routes.apply_target, "tasmota", "sonoff")
+        ctx = SimpleNamespace()
+        for (firmware, source), runs_it in ((("tasmota", "sonoff"), False), (("esphome", "sonoff"), False),
+                                         (("tasmota", "esphome"), True), (("sonoff", "tasmota"), True)):
+            context.routes.apply_target(firmware, source)
+            self.assertIs(context.Context.runs_startup_firmware(ctx), runs_it, (firmware, source))
 
     def test_details_read_off_the_device_are_not_reported_as_typed(self):
         # A run stopped at the question, then resumed and read off the device,

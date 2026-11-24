@@ -23,10 +23,11 @@ is made from it.
 | When | Firmware | Name (hostname and own network) | Where the name comes from |
 |---|---|---|---|
 | Before conversion | Sonoff's own | `espressif` (no own network the tool uses) | Sonoff; not changed |
-| C2-D1, or C2-I1 on the way to ESPHome | the installer (bridge 5.0.0, the helper) | `autoflash-recovery-CDEF` | compiled in, from the MAC at boot |
-| D1-E | interim (Berry) Tasmota | `autoflash-recovery-CDEF` | written into its settings by the installer, on the run's behalf |
-| E-F2 | the startup firmware (Safeboot) | `autoflash-recovery-CDEF` | compiled in as a pattern; saved, written out, for what follows |
-| F2-F4 | official Tasmota | `autoflash-recovery-CDEF` | the name the startup firmware saved |
+| C2-S1, or C2-I1 on the way to ESPHome | the installer (bridge 5.0.0, the helper) | `autoflash-recovery-CDEF` | compiled in, from the MAC at boot |
+| S1-F2 | official Safeboot | `autoflash-recovery-CDEF` | in the settings the run builds and the installer writes at S1 |
+| F2-F4 | official Tasmota | `autoflash-recovery-CDEF` | the same settings |
+| X2-E, on a move through the hub | interim (Berry) Tasmota | `autoflash-recovery-CDEF` | the settings the startup firmware saved |
+| E-F2, on such a move | the startup firmware (Safeboot) | `autoflash-recovery-CDEF` | compiled in as a pattern; saved, written out, for what follows |
 | after F4 | official Tasmota, converted | `tasmota-abcdef` | given by F4 as its reset saves |
 | L1-M1 | the mover (ESPHome) | `autoflash-recovery-CDEF` | compiled in, written over ESPHome's name at boot |
 | after M1/I2 | ESPHome, converted | `esphome-abcdef` | compiled in (ESPHome's own MAC suffix) |
@@ -62,10 +63,14 @@ are lost ([Tasmota's own names](#tasmotas-own-names)).
   network. The page title, which the tool recognises the installer by, is in
   `INDEX_HEAD` ("Autoflash bridge"), and the project and log tag are
   `autoflash_bridge`.
-- `POST /tasmota-settings` saves the settings record the run sends for the
-  interim Tasmota, the name already in it. On the home network the installer
-  adds the Wi-Fi it joined with; on its own network it saves the record
-  without Wi-Fi (since 4.4.4), so that Tasmota still starts under the name.
+- Tasmota's settings, which official Safeboot and Tasmota start on, are
+  built on your computer with the name in them, at S1:
+  `tasmota_settings_nvs()` in
+  [`tools/autoflash/routes/espressif/helper.py`](../tools/autoflash/routes/espressif/helper.py)
+  calls `tasmota_settings.named(template, our_setup_network(ctx))`
+  ([`tools/autoflash/tasmota_settings.py`](../tools/autoflash/tasmota_settings.py):
+  `SET_HOSTNAME`, at most `HOSTNAME_MAX` characters), and the installer
+  writes them where Tasmota's layout keeps its settings.
 - A changed installer is a new version: `PROJECT_VER` in
   [`archive/bridge/CMakeLists.txt`](../archive/bridge/CMakeLists.txt) and
   `BRIDGE_VERSION` in `main.c` (a test keeps them equal). Build and publish it
@@ -75,19 +80,14 @@ are lost ([Tasmota's own names](#tasmotas-own-names)).
   wrapper names the S60's model, and a run wraps it again for another) and
   `artifacts/autoflash-bridge-esp32-<version>.bin` on a classic ESP32.
 
-### The interim Tasmota (D1)
+### The interim Tasmota (on a move, X2)
 
 - It is Tasmota's own build, not changed: `artifacts/tasmota32c3-bluetooth.bin`
   on an ESP32-C3, and on a classic ESP32 `tasmota32-display.bin`, fetched
   as [`artifacts/firmware.json`](../artifacts/firmware.json) pins it
   (`interim_build` in [`tools/espressif/chips.py`](../tools/espressif/chips.py)).
-  Its name comes from the settings record D1 sends:
-  `give_tasmota_the_wifi()` in
-  [`tools/autoflash/routes/espressif/installer.py`](../tools/autoflash/routes/espressif/installer.py) calls
-  `tasmota_settings.named(template, our_setup_network(ctx))`
-  ([`tools/autoflash/tasmota_settings.py`](../tools/autoflash/tasmota_settings.py):
-  `SET_HOSTNAME`, at most `HOSTNAME_MAX` characters, with the record's
-  checksum made again, as the installer checks it before saving).
+  It runs only on a move from ESPHome or Tasmota through the hub, uploaded to
+  the startup firmware at X2, and starts on the settings that saved (below).
 - Tasmota names its own network after its hostname
   (`WiFi.softAP(TasmotaGlobal.hostname, ...)`), so one name does both.
 
@@ -115,8 +115,8 @@ are lost ([Tasmota's own names](#tasmotas-own-names)).
 ### Official Tasmota, and F4
 
 - Tasmota's own release (`tasmota32c3.bin`, or `tasmota32.bin` on a classic
-  ESP32), not changed. Before F4 it runs
-  on the startup firmware's saved name.
+  ESP32), not changed. Before F4 it runs on the name in the settings S1
+  wrote, or on a move the startup firmware saved.
 - F4 (`step_configure()`) resets Tasmota's settings to its own defaults
   (`Reset 4`), which would name it Tasmota's way. Just before the reset it
   puts in a Berry driver, `Device.at_next_save()` in

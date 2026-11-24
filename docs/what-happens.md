@@ -132,9 +132,9 @@ run's record. Side by side, numbered as in the lists below:
 | 5. | Ask the device what it runs: `A2` | Send the firmware, the point of no return: `B2` |
 | 6. | The installer, the point of no return: `C2` | OpenBeken started: `K1`; on the way to ESPHome, the interim firmware: `J1` |
 | 7. | Back up the Sonoff firmware: `C3` | Back up the device's own data: `B4` |
-| 8. | For Tasmota, a first Tasmota: `D1`, `D4` | ESPHome fetched: `J2` |
-| 9. | The bootloader `D5`; for Tasmota the Sonoff identity `K1` and the new layout `E1`, `E2`, `E3`, for ESPHome, ESPHome and the identity written: `I1` | ESPHome started: `K2` |
-| 10. | Official Tasmota: `F2`, `F4`, `G1`; for ESPHome, ESPHome started: `I2` | |
+| 8. | The bootloader: `D5` | ESPHome fetched: `J2` |
+| 9. | For Tasmota, its safeboot, settings and layout with the Sonoff identity: `S1`; for ESPHome, ESPHome and the identity: `I1` | ESPHome started: `K2` |
+| 10. | Official Tasmota: `F2`, `F4`; for ESPHome, ESPHome started: `I2` | |
 | At the end | Every byte checked: `H1` | |
 
 An ID names a step within its family, so the same ID need not be the same
@@ -161,8 +161,10 @@ step in the other family, as `K1` shows.
 
 ### An Espressif device
 
-Steps 4-7, and the start of step 9, are the same whichever firmware you
-choose.
+Steps 4-8 are the same whichever firmware you choose. From there on the
+installer writes the rest itself, each byte worked out on your computer and
+sent to it in blocks it checks by their fingerprint and reads back: no
+Tasmota is installed part way.
 
 4. **Download the firmware it needs**, on the first run only, and check every
    file against a known fingerprint.
@@ -185,53 +187,51 @@ choose.
    a part at a time, each part checked against the device's own fingerprint
    of it, so a read cut off goes on from where it stopped. A device backed up
    before is not read again; `--no-backup` skips the step.
-8. **For Tasmota, install a first Tasmota through the installer**, and give it your Wi-Fi
-   details so it joins too. If the installer could not join, or Tasmota does
-   not appear, the tool asks you to join the device's own network, names it,
-   does the rest itself, and tells you when to switch back. On a device whose
-   Sonoff firmware reads its layout table from further in (a BASICR4), the
-   installer first copies the table to where Tasmota reads it, a place
-   Sonoff's firmware never reads, so this costs nothing if the power fails.
-9. **Update the bootloader** to ESPHome's, which starts Tasmota, ESPHome and
+
+   If the installer cannot join your Wi-Fi, it puts up its own open network,
+   named like `autoflash-recovery-abcd`. The tool names it and asks you to
+   join it, does the rest through it, and tells you when to switch back.
+8. **Update the bootloader** to ESPHome's, which starts Tasmota, ESPHome and
    Sonoff's firmware alike and rolls back an update that fails to start. There
    is only one, so it is fetched and checked whole first, then written in
    under a second and read back; if it does not read back right, the old one
-   is put back. On a BASICR4, on the way to ESPHome, the layout table is first
-   copied to where ESPHome's bootloader reads it, as the installer copies it
-   for Tasmota.
-
-   Then **keep the device's Sonoff identity**: its eWeLink id and key, model
-   and kind - a few hundred bytes of Sonoff's settings, never your Wi-Fi. It
-   goes in the last 4 KB of the device's memory, taken from its backup on your
-   computer, or from the device's own settings if there is none. With it the
-   device can go back to Sonoff's firmware later even if your computer no
-   longer has the backup ([Changing firmware later](#changing-firmware-later)).
-
-   Then, for Tasmota, **rebuild the device's memory layout** to match
-   official Tasmota's, except that the filesystem ends 4 KB early, leaving
-   that last 4 KB to the identity. First the tool copies the device's
-   settings, and the note that says which half to start, beyond the rebuild's
-   reach and points the device at the copy, so a power cut leaves it starting
-   the same Tasmota, settings and all. The tool then puts the settings back
-   and tries again by itself, up to three times in all, after a power cut, a
-   read-back that differed, or the device changing since its checks. Only
-   the moments the layout table itself is written - a few milliseconds, twice
-   each time - would leave a device that has to be opened.
-10. **Install official Tasmota**, which joins your Wi-Fi by itself, apply the
-    device's template and settings, and check the result. Only if it does not
-    appear on your network are you asked to join its setup network. On an S60
-    the tool then **calibrates the meter** as Sonoff's firmware did: by the
-    factor the device's board calls for, read from three of its pins, and by
-    its own factory calibration, from its Sonoff backup.
+   is put back. On a device whose Sonoff firmware reads its layout table from
+   further in (a BASICR4), the table is first copied to where ESPHome's
+   bootloader reads it, a place Sonoff's firmware never reads, so this costs
+   nothing if the power fails.
+9. For Tasmota, **write Tasmota's safeboot, its settings and its memory
+   layout**. Tasmota's own safeboot, the small firmware that takes Tasmota,
+   goes over the half of memory Sonoff's firmware was in and over Sonoff's
+   settings, with Tasmota's settings, your Wi-Fi among them, worked out on
+   your computer in its memory only. With them goes the device's **Sonoff
+   identity**: its eWeLink id and key, model and kind - a few hundred bytes
+   of Sonoff's settings, never your Wi-Fi - in the last 4 KB of its memory,
+   taken from its backup on your computer, or from the device's own settings
+   if there is none. With it the device can go back to Sonoff's firmware
+   later even if your computer no longer has the backup
+   ([Changing firmware later](#changing-firmware-later)). The layout - official
+   Tasmota's, except that the filesystem ends 4 KB early, leaving that last
+   4 KB to the identity - is written last, and the device restarts into the
+   safeboot. Where Sonoff's firmware ran from the second half of memory
+   (after an update from Sonoff), the installer moves itself there first. A
+   power cut at any moment before the layout table leaves the device starting
+   the installer again, and the tool carries on, sending only what is not
+   there yet; only the few milliseconds the table itself is written would
+   leave a device that has to be opened.
+10. **Install official Tasmota**: the safeboot joins your Wi-Fi with the
+    settings written at step 9 and takes official Tasmota from your computer,
+    which starts on them too. The tool then applies the device's template and
+    settings, and checks the result. Only if Tasmota does not appear on your
+    network are you asked to join its setup network. On an S60 the tool then
+    **calibrates the meter** as Sonoff's firmware did: by the factor the
+    device's board calls for, read from three of its pins, and by its own
+    factory calibration, from its Sonoff backup.
 
 The tool then checks the finished device against the official Tasmota release
 ([At the end](#at-the-end)) and removes the temporary firewall rule, saying
 first why the system will ask for administrator rights again.
 
-For **ESPHome**, no Tasmota is installed part way: the installer itself
-writes the bootloader, ESPHome and the identity, each worked out on your
-computer and sent to it in checked blocks. Step 9 starts as for Tasmota, with
-the bootloader. Then:
+For **ESPHome**, steps 9 and 10 are:
 
 9. **Install ESPHome** into the half of memory Sonoff's firmware was in: this
    project's ESPHome for your device, with your Wi-Fi written in, in your

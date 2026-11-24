@@ -9,6 +9,8 @@ port QEMU forwards (archive/bridge/README.md says what each should do).
 The device is made up: ESPHome's bootloader, Sonoff's S60 table, the helper
 in ota_1 and an empty ota_0 (so it has no fallback), and saved Wi-Fi for
 QEMU's own open network, so the helper joins it as it would a home network.
+Then, on a device made afresh: what the Tasmota route needs of it (its boot
+selection left alone, a restart onto a new table).
 Each chip runs in a container of its own, started again on the same flash
 where a check needs the device switched off and on, and stopped once its
 checks end; the exit status is 0 only if every check passed.
@@ -223,8 +225,12 @@ def put_app(device: Device, app: bytes, table: str) -> None:
 
 def selection_checks(chip: chips.Chip, work: Path) -> list[tuple[str, bool, str]]:
     """The helper, starting, makes ota_0 its fallback only once it holds a whole
-    image that verifies: part of an app there (an upload or ESPHome cut off)
-    is never started. The device switched off and on after each."""
+    image that verifies, and is not the helper again: part of an app there (an
+    upload or ESPHome cut off) is never started, nor the copy the helper left
+    where it moved from. Then the bootloader and the table, written, leave the
+    fallback as it is; a write above them makes the helper the next start. The
+    mover stands for an app other than the helper. The device switched off and
+    on after each."""
     found = []
     app = chip.bridge_app()
     for name, data, fallback in (("part of an app in the peer slot is never selected", app[:len(app) // 2], "none"),
@@ -272,6 +278,32 @@ def emulator(chip: chips.Chip, work: Path):
         subprocess.run(["docker", "stop", name], capture_output=True)
 
 
+def layout_checks(chip: chips.Chip, work: Path) -> list[tuple[str, bool, str]]:
+    """What the Tasmota route needs of the helper, on a device as it starts:
+    with no boot selection left and no app in the other slot, a write writes
+    no selection (pin_self), as Safeboot's bytes are where Sonoff's was; and
+    /restart, refused while nothing but the helper would start, restarts once
+    another partition table is written (the new table's to choose)."""
+    (work / "flash.bin").write_bytes(flash_for(chip))
+    found = []
+    with emulator(chip, work) as device:
+        table = device.info()["partition table sha256"]
+        spoilt = bytes(range(256)) * 32   # no selection in it
+        device.write(LAYOUT.otadata, spoilt, table)
+        code, said = device.write(0x100000, b"\1" * plans.SECTOR, table)
+        _, now = device.ask(f"/flash?at={LAYOUT.otadata:#x}&len={len(spoilt):#x}")
+        found.append(("with no selection and no other app, a write writes no selection",
+                      code == 200 and now == spoilt, said))
+        code, said = device.ask("/restart", b"")
+        found.append(("restart refused while only the helper would start", code == helper_protocol.UNSAFE, said))
+        other = layouts.SONOFF_TH_ELITE.table
+        code, said = device.write(plans.TABLE_ADDRESS, other, table, whole=True)
+        found.append(("another table written whole", code == 200, said))
+        code, said = device.ask("/restart", b"")
+        found.append(("restart on another table goes ahead", code == 200 and b"new partition table" in said, said))
+    return found
+
+
 def run(chip: chips.Chip, work: Path) -> bool:
     (work / "flash.bin").write_bytes(flash_for(chip))
     (work / "efuse.bin").write_bytes(efuse_for(chip))
@@ -279,6 +311,7 @@ def run(chip: chips.Chip, work: Path) -> bool:
         with emulator(chip, work) as device:
             found = checks(chip, device)
         found += selection_checks(chip, work)
+        found += layout_checks(chip, work)
     except TimeoutError as exc:
         print(f"{chip.label}: {exc}")
         return False

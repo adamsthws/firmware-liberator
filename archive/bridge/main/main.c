@@ -92,7 +92,12 @@
  * too (table_in_use), and every table write puts its first entry last
  * (put_sector): the computer copies the table there itself as it plans, and
  * /update still copies it first.  Built for size (sdkconfig.defaults).
- */
+ * POST /tasmota-settings is gone: the computer builds Tasmota's settings
+ * itself and writes them as any other bytes.  The helper makes itself the
+ * next start only where something else would start (pin_self), as Tasmota's
+ * Safeboot is written over Sonoff's boot selection, and holds no slot without
+ * an app that verifies for a fallback; and it restarts once the partition
+ * table is no longer the one it started on. */
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -115,7 +120,6 @@
 #include "freertos/task.h"
 #include "nvs.h"
 #include "nvs_flash.h"
-#include "tasmota_settings.h"
 #include "esp_flash.h"
 #include "esp_flash_partitions.h"
 #include "esp_image_format.h"
@@ -186,13 +190,13 @@ static const esp_partition_t *s_running;
 static const esp_partition_t *s_peer;
 static volatile bool s_sta_trying;
 static volatile uint32_t s_sta_ip; /* network byte order; 0 until joined */
-static volatile bool s_tasmota_settings_saved;
 /* The bridge's own network, raised only when the home network fails. */
 static wifi_config_t s_ap_config;
 /* The home network, as the stock firmware saved it, for trying it again. */
 static wifi_config_t s_sta_config;
-#define TASMOTA_SETTINGS_SIZE 4096
-static uint8_t s_settings[TASMOTA_SETTINGS_SIZE];
+/* The partition table's SHA-256 as this helper started: once the table is
+ * another, the next start is the new table's to choose (restart_handler). */
+static char s_start_table[65];
 /* Keep the flash buffer out of the HTTP server task's relatively small stack.
  * A large automatic buffer can reset the bridge on handler entry, before the
  * recovery slot is pinned. */
@@ -237,16 +241,43 @@ static void delayed_restart(void *unused)
     esp_restart();
 }
 
-/* The slot the plug starts next, when it is not this bridge: read from otadata
- * each time, not kept from start-up, as an upload pins the bridge before it
- * erases the peer, and one cut off then leaves no fallback until the next. */
+/* The slot the plug starts next, when it is not this bridge: read from otadata,
+ * not kept from start-up, as an upload pins the bridge before it erases the
+ * peer, and one cut off then leaves no fallback until the next.  A slot that
+ * holds no app that verifies is no fallback: the bootloader goes on from it
+ * to the next app, this helper (a spoilt boot selection names the first app
+ * slot, as ESP-IDF takes it); nor is one that holds this helper again, as the
+ * slot it moved from does (POST /update of itself).  Worked out again only
+ * after a write, an erase or an upload (s_fallback_known), as verifying an
+ * image reads it whole. */
+static bool s_fallback_known;
+static const esp_partition_t *s_fallback;
+
+static bool app_verifies(const esp_partition_t *slot)
+{
+    const esp_partition_pos_t position = {.offset = slot->address, .size = slot->size};
+    esp_image_metadata_t image;
+    return esp_image_verify(ESP_IMAGE_VERIFY_SILENT, &position, &image) == ESP_OK;
+}
+
+/* Whether `slot` holds firmware other than this helper that would start: an
+ * app that verifies, named other than this helper's project. */
+static bool other_app_in(const esp_partition_t *slot)
+{
+    esp_app_desc_t app;
+    return esp_ota_get_partition_description(slot, &app) == ESP_OK &&
+           strncmp(app.project_name, esp_app_get_description()->project_name, sizeof(app.project_name)) != 0 &&
+           app_verifies(slot);
+}
+
 static const esp_partition_t *fallback_slot(void)
 {
-    if (s_peer == NULL) {
-        return NULL;  /* no other slot: nothing to fall back to */
+    if (!s_fallback_known) {
+        const esp_partition_t *next = s_peer != NULL ? esp_ota_get_boot_partition() : NULL;
+        s_fallback = next != NULL && next->address != s_running->address && other_app_in(next) ? next : NULL;
+        s_fallback_known = true;
     }
-    const esp_partition_t *next = esp_ota_get_boot_partition();
-    return next != NULL && next->address != s_running->address ? next : NULL;
+    return s_fallback;
 }
 
 static esp_err_t root_handler(httpd_req_t *req)
@@ -623,28 +654,22 @@ static esp_err_t info_handler(httpd_req_t *req)
 /* Plain-text state for the host: which networks the bridge is on. */
 static esp_err_t status_handler(httpd_req_t *req)
 {
-    char body[192];
+    char body[256];
     uint32_t ip = s_sta_ip;
-    const char *fallback = fallback_slot() == NULL ? "fallback: none - an upload was cut off\n" : "";
+    int used;
     if (ip != 0) {
-        snprintf(body, sizeof(body), BRIDGE_NAME "\nhome network: joined " IPSTR "\n%s%s",
-                 IP2STR((esp_ip4_addr_t *)&ip),
-                 s_tasmota_settings_saved ? "tasmota settings: saved\n" : "", fallback);
+        used = snprintf(body, sizeof(body), BRIDGE_NAME "\nhome network: joined " IPSTR "\n",
+                        IP2STR((esp_ip4_addr_t *)&ip));
     } else {
-        snprintf(body, sizeof(body), BRIDGE_NAME "\nhome network: %s\n%s",
-                 s_sta_trying ? "joining" : "not joined", fallback);
+        used = snprintf(body, sizeof(body), BRIDGE_NAME "\nhome network: %s\n",
+                        s_sta_trying ? "joining" : "not joined");
+    }
+    if (fallback_slot() == NULL) {
+        snprintf(body + used, sizeof(body) - used, "fallback: none - nothing but this helper would start\n");
     }
     httpd_resp_set_type(req, "text/plain");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
     return httpd_resp_sendstr(req, body);
-}
-
-static esp_err_t settings_reply(httpd_req_t *req, const char *status, const char *message)
-{
-    memset(s_settings, 0, sizeof(s_settings));
-    httpd_resp_set_status(req, status);
-    httpd_resp_set_type(req, "text/plain");
-    return httpd_resp_sendstr(req, message);
 }
 
 /* A number in the query, decimal or with 0x hex. */
@@ -661,95 +686,6 @@ static bool query_number(const char *query, const char *key, size_t *value)
     }
     *value = number;
     return true;
-}
-
-/* Fill a Tasmota settings template with the network the bridge joined and
- * save it where Tasmota reads it at boot.  The layout comes in the query, so
- * the bridge needs no knowledge of Tasmota's release.  On its own network it
- * has joined none, so no details are proven: the template is saved with no
- * Wi-Fi, for what else it sets (its name), and Tasmota makes its own network
- * as it would without settings - under that name. */
-static esp_err_t tasmota_settings_handler(httpd_req_t *req)
-{
-    char query[96];
-    size_t pool, pool_size, ssid_index, password_index, crc;
-    if (httpd_req_get_url_query_str(req, query, sizeof(query)) != ESP_OK ||
-        !query_number(query, "pool", &pool) || !query_number(query, "pool_size", &pool_size) ||
-        !query_number(query, "ssid", &ssid_index) ||
-        !query_number(query, "password", &password_index) || !query_number(query, "crc", &crc)) {
-        return settings_reply(req, "400 Bad Request", "Missing layout. Nothing was saved.\n");
-    }
-    if (req->content_len != TASMOTA_SETTINGS_SIZE) {
-        return settings_reply(req, "400 Bad Request", "Wrong size. Nothing was saved.\n");
-    }
-    size_t received = 0;
-    int quiet = 0;
-    while (received < TASMOTA_SETTINGS_SIZE) {
-        int got = httpd_req_recv(req, (char *)s_settings + received, TASMOTA_SETTINGS_SIZE - received);
-        if (got == HTTPD_SOCK_ERR_TIMEOUT && ++quiet < UPLOAD_QUIET_TIMEOUTS) {
-            continue;
-        }
-        if (got > 0) {
-            quiet = 0;
-        }
-        if (got <= 0) {
-            return settings_reply(req, "400 Bad Request", "Upload interrupted. Nothing was saved.\n");
-        }
-        received += (size_t)got;
-    }
-
-    /* Read once: the home network can come or go while this runs. */
-    const bool proven = s_sta_ip != 0;
-    wifi_config_t joined = {0};
-    if (proven && esp_wifi_get_config(WIFI_IF_STA, &joined) != ESP_OK) {
-        return settings_reply(req, "500 Internal Server Error", "No Wi-Fi details. Nothing was saved.\n");
-    }
-    const tasmota_layout_t layout = {
-        .pool = pool, .pool_size = pool_size,
-        .ssid = (unsigned)ssid_index, .password = (unsigned)password_index, .crc = crc,
-    };
-    size_t ssid_len = strnlen((const char *)joined.sta.ssid, sizeof(joined.sta.ssid));
-    size_t password_len = strnlen((const char *)joined.sta.password, sizeof(joined.sta.password));
-    int filled = tasmota_fill(s_settings, sizeof(s_settings), &layout,
-                              (const char *)joined.sta.ssid, ssid_len,
-                              (const char *)joined.sta.password, password_len);
-    memset(&joined, 0, sizeof(joined));
-    if (filled != TASMOTA_OK) {
-        static const char *const reasons[] = {
-            "", "The layout does not fit the record.", "The template arrived damaged.",
-            "The template's text settings are not in Tasmota's format.",
-            "The Wi-Fi details do not fit in Tasmota's text settings.",
-        };
-        char message[120];
-        snprintf(message, sizeof(message), "%s Nothing was saved.\n",
-                 filled < 5 ? reasons[filled] : "Unknown error.");
-        return settings_reply(req, "400 Bad Request", message);
-    }
-
-    esp_err_t err = nvs_flash_init();
-    nvs_handle_t handle;
-    if (err == ESP_OK) {
-        err = nvs_open("main", NVS_READWRITE, &handle);
-        if (err == ESP_OK) {
-            err = nvs_set_blob(handle, "Settings", s_settings, sizeof(s_settings));
-            if (err == ESP_OK) {
-                err = nvs_commit(handle);
-            }
-            nvs_close(handle);
-        }
-        nvs_flash_deinit();
-    }
-    if (err != ESP_OK) {
-        char message[120];
-        snprintf(message, sizeof(message), "Could not save Tasmota's settings (%s).\n",
-                 esp_err_to_name(err));
-        return settings_reply(req, "500 Internal Server Error", message);
-    }
-    s_tasmota_settings_saved = true;
-    ESP_LOGI(TAG, "Tasmota settings saved%s", proven ? "" : " without Wi-Fi");
-    return settings_reply(req, "200 OK", proven ? "Tasmota settings saved with the home network.\n"
-                                                : "Tasmota settings saved without Wi-Fi details: the "
-                                                  "bridge has not joined a network.\n");
 }
 
 /* ---- writing: the computer plans each byte; this checks and carries it out ---- */
@@ -824,16 +760,24 @@ static bool writable(uint32_t at, uint32_t length, bool whole, const char *table
     return true;
 }
 
-/* Before the first byte is written, this helper is made the next start, as an
- * upload pins it: a power cut part way then starts it again, never what the
- * write is part way over.  (As it starts, app_main makes the peer slot the
- * next start instead, where that holds an image that verifies.) */
+/* Before a byte is written, this helper is made the next start, as an upload
+ * pins it: a power cut part way then starts it again, never what the write is
+ * part way over.  (As it starts, app_main makes the peer slot the next start
+ * instead, where that holds an image that verifies.)  Only where something
+ * else would start: not where the slot the boot selection names - or, with
+ * no selection left, the first app slot, as ESP-IDF and the bootloader take
+ * it - holds no app that verifies, or this helper again, as the bootloader
+ * then goes on to the next that does, this helper.  Tasmota's route writes Safeboot over Sonoff's boot
+ * selection, the other slot's start first; a selection written again after
+ * that would land in Safeboot's bytes, already written and checked, and
+ * spoil them. */
 static bool pin_self(void)
 {
     const esp_partition_t *next = esp_ota_get_boot_partition();
-    if (next != NULL && next->address == s_running->address) {
+    if (next == NULL || next->address == s_running->address || !other_app_in(next)) {
         return true;
     }
+    s_fallback_known = false;
     return esp_ota_set_boot_partition(s_running) == ESP_OK;
 }
 
@@ -862,6 +806,7 @@ static bool sector_is(uint32_t at, const uint8_t *want)
 static esp_err_t put_sector(uint32_t at, const uint8_t *data)
 {
     const uint32_t first = at == TABLE_AT ? sizeof(esp_partition_info_t) : 0;
+    s_fallback_known = false;  /* what starts next may be another now */
     esp_err_t err = esp_flash_erase_region(NULL, at, SECTOR);
     if (err == ESP_OK && at < TABLE_END) {
         /* The bootloader or table is broken until this write is done: said,
@@ -912,7 +857,9 @@ static bool reads_back(uint32_t at, const uint8_t *data, uint32_t length)
  * checked against `sha256` before anything is written; then each sector not
  * already right is written, and all of it read back.  `whole`, for the
  * bootloader, a table, the boot selection or the identity: the old bytes are
- * kept first, and put back if it does not read back right. */
+ * kept first, and put back if it does not read back right.  Only a write from
+ * TABLE_END on makes this helper the next start (pin_self): below it, the
+ * bootloader or a table, whatever starts next starts on what is written. */
 static esp_err_t write_handler(httpd_req_t *req)
 {
     char query[200], sha[65], table[65];
@@ -956,7 +903,7 @@ static esp_err_t write_handler(httpd_req_t *req)
         return refuse(req, STATUS_SPOILT, "The bytes arrived as %.64s, not %.64s. Nothing was written.\n", got, sha);
     }
     ESP_LOGI(TAG, "writing 0x%lx+0x%lx", (unsigned long)at, (unsigned long)length);
-    if (!pin_self()) {
+    if (at >= TABLE_END && !pin_self()) {
         return refuse(req, STATUS_FAILED, "Could not make this helper the next start. Nothing was written.\n");
     }
 
@@ -1012,6 +959,7 @@ static esp_err_t erase_handler(httpd_req_t *req)
         if (sector_is(at + offset, NULL)) {
             continue;
         }
+        s_fallback_known = false;
         if (esp_flash_erase_region(NULL, at + offset, SECTOR) != ESP_OK || !sector_is(at + offset, NULL)) {
             return refuse(req, STATUS_FAILED, "0x%lx did not erase; erase it again.\n",
                           (unsigned long)(at + offset));
@@ -1068,9 +1016,14 @@ static esp_err_t restart_handler(httpd_req_t *req)
     httpd_resp_set_type(req, "text/plain");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
     /* No upload or write can be under way: httpd runs every handler on its one
-     * task, one request at a time. */
+     * task, one request at a time.  The partitions this helper knows are the
+     * table's it started on; on another table (Tasmota's, written whole) the
+     * next start is that table's to choose, and this helper never in it. */
     const esp_partition_t *next = fallback_slot();
-    if (next == NULL) {
+    char table[65];
+    const bool new_table = s_start_table[0] != 0 && flash_digest(table_in_use(), SECTOR, table) == ESP_OK &&
+                           strcmp(table, s_start_table) != 0;
+    if (next == NULL && !new_table) {
         httpd_resp_set_status(req, STATUS_UNSAFE);
         return httpd_resp_sendstr(req, "The next start would be this bridge again: not restarting.\n");
     }
@@ -1079,7 +1032,11 @@ static esp_err_t restart_handler(httpd_req_t *req)
         return httpd_resp_sendstr(req, "Could not begin the restart: not restarting.\n");
     }
     char body[96];
-    snprintf(body, sizeof(body), "Restarting into %s at 0x%08lx.\n", next->label, (unsigned long)next->address);
+    if (new_table) {
+        snprintf(body, sizeof(body), "Restarting on the new partition table.\n");
+    } else {
+        snprintf(body, sizeof(body), "Restarting into %s at 0x%08lx.\n", next->label, (unsigned long)next->address);
+    }
     ESP_LOGI(TAG, "%s", body);
     return httpd_resp_sendstr(req, body);
 }
@@ -1092,6 +1049,7 @@ static esp_err_t upload(httpd_req_t *req)
     }
 
     /* If power is lost after peer erasure begins, reboot this bridge. */
+    s_fallback_known = false;
     esp_err_t err = esp_ota_set_boot_partition(s_running);
     if (err != ESP_OK) {
         return refuse(req, STATUS_FAILED, "Could not pin the bridge as recovery image. Nothing was erased.\n");
@@ -1367,11 +1325,6 @@ static esp_err_t start_web_server(void)
         .uri = "/status", .method = HTTP_GET, .handler = status_handler, .user_ctx = NULL,
     };
     ESP_ERROR_CHECK(httpd_register_uri_handler(server, &status));
-    const httpd_uri_t tasmota_settings = {
-        .uri = "/tasmota-settings", .method = HTTP_POST,
-        .handler = tasmota_settings_handler, .user_ctx = NULL,
-    };
-    ESP_ERROR_CHECK(httpd_register_uri_handler(server, &tasmota_settings));
 #ifdef BRIDGE_NVS_READOUT
     const httpd_uri_t nvs = {
         .uri = "/nvs", .method = HTTP_GET, .handler = nvs_handler, .user_ctx = NULL,
@@ -1443,6 +1396,9 @@ void app_main(void)
         return;
     }
     own_image();
+    if (flash_digest(table_in_use(), SECTOR, s_start_table) != ESP_OK) {
+        s_start_table[0] = 0;  /* unreadable: no table read later counts as another */
+    }
     s_peer = esp_ota_get_next_update_partition(NULL);
     if (s_peer == NULL || s_peer == s_running || s_peer->type != ESP_PARTITION_TYPE_APP) {
         /* Tasmota's table, say, with one app: nothing to fall back to, and

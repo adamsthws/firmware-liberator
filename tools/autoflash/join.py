@@ -16,6 +16,7 @@ from tools.autoflash import (
     names,
     output,
     prompts,
+    runs,
     setup_network,
 )
 from tools.autoflash.device import DeviceError
@@ -442,8 +443,10 @@ def on_a_device_network() -> bool:
 
 
 def send_through_own_network(network: str, ssid: str, password: str,
-                             back: Callable[[], Any] | None = None) -> None:
-    """ESPHome's (or the mover's) page given the details, up to
+                             back: Callable[[], Any] | None = None,
+                             send: Callable[[str, str], Any] | None = None) -> None:
+    """The device's page given the details - ESPHome's (or the mover's), or
+    with `send` another's (Tasmota's: setup_network.send_wifi) - up to
     SETUP_SEND_ATTEMPTS times, once this computer has joined its network;
     BackByItself if `back` finds the device on the home network first."""
     output.event("join", network=network)
@@ -455,7 +458,7 @@ def send_through_own_network(network: str, ssid: str, password: str,
     for attempt in range(1, SETUP_SEND_ATTEMPTS + 1):
         wait_until_joined(network, back=back)
         try:
-            setup_network.send_esphome_wifi(ssid, password)
+            (send or setup_network.send_esphome_wifi)(ssid, password)
         except setup_network.SetupError as exc:
             if attempt == SETUP_SEND_ATTEMPTS:
                 raise Abort(f"the Wi-Fi details could not be sent to the device: {exc}") from exc
@@ -467,8 +470,10 @@ def send_through_own_network(network: str, ssid: str, password: str,
 
 
 def set_up_through_own_network(ctx: Context, what: str, check: Callable[[str], Any],
-                               networks: tuple[str, ...]) -> tuple[str, str] | None:
-    """A device on ESPHome (or the mover) that cannot join the home network, set
+                               networks: tuple[str, ...],
+                               send: Callable[[str, str], Any] | None = None) -> tuple[str, str] | None:
+    """A device on ESPHome (or the mover), or Tasmota's safeboot (`send`,
+    setup_network.send_wifi: F2), that cannot join the home network, set
     up through its own: it raises one after a while away from the home one,
     whose page takes Wi-Fi details. The details this run has go first - right
     after a router outage, say - and new ones are asked for only if the device
@@ -495,14 +500,14 @@ def set_up_through_own_network(ctx: Context, what: str, check: Callable[[str], A
         return bool(moved and moved != host and check(moved))
 
     try:
-        send_through_own_network(network, ssid, password, back=back)
+        send_through_own_network(network, ssid, password, back=back, send=send)
     except BackByItself:
         forget_own_network(ctx)
         output.tell(f"    {what} is back on your Wi-Fi by itself: its network is not needed.")
         raise
     for round_ in (1, 2):
         if round_ == 2:
-            send_through_own_network(network, ssid, password)
+            send_through_own_network(network, ssid, password, send=send)
         output.event("home")
         prompts.section("Back to your usual Wi-Fi", [
             "Rejoin it now if this computer hasn't by itself.",
@@ -537,9 +542,8 @@ def wait_while_device_busy(ctx: Context) -> None:
     run would go on as if it were.  It is told apart by answering ping.
     """
     host = ctx.state.input("device_ip")
-    if (not host or not ctx.state.is_done("D1") or ctx.state.is_done(ctx.steps[-1][0])
-            or ctx.state.is_done("I1")):
-        return  # not running Tasmota yet, finished, or running ESPHome
+    if not host or not runs.device_runs_tasmota(ctx.state) or ctx.state.is_done(ctx.steps[-1][0]):
+        return  # not running Tasmota, or finished
     device = ctx.device
     if device.answers(timeout=3.0) or not hostsys.ping_ok(host):
         return  # answering, or not on the network at all: the steps say which

@@ -125,8 +125,8 @@ class ResumeTests(unittest.TestCase):
         self.assertEqual(reopened.data["steps"]["E2"]["error"], "stage refused")
 
     def test_migration_phases_resume_independently(self):
-
-        ids = [step for step, _, _ in routes.STEPS]
+        # On a route through the hub, whose commit is three steps.
+        ids = [step for step, _, _ in routes.steps_for("tasmota", "esphome")]
         self.assertEqual(ids[ids.index("E1"):ids.index("E1") + 3], ["E1", "E2", "E3"])
         state = RunState.open(self.root)
         state.mark("E1", DONE)

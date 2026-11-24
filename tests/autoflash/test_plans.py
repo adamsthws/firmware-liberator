@@ -25,6 +25,114 @@ def stock_flash(stock_slot=0, app_size=0x163874):
     return bytes(flash), app_size
 
 
+def tasmota_table():
+    """The table a conversion to Tasmota writes, made from Tasmota's own."""
+    from tests.espressif.safeboot.test_safeboot_migration import partition_sector
+    return safeboot_migration.target_table(partition_sector(safeboot_migration.OFFICIAL_PARTITIONS))
+
+
+class TasmotaBesideHelperTests(unittest.TestCase):
+    """plans.tasmota_beside_helper: Tasmota's layout written over Sonoff's by
+    the helper in ota_1, each write placed so a power cut anywhere but in the
+    table's own sector leaves a device that starts the helper or Safeboot."""
+
+    SAFEBOOT = bytes([0xE9]) + bytes(range(1, 256)) * (0xC8000 // 256)
+    SETTINGS = b"\x5a" * plans.TASMOTA_NVS_SIZE
+
+    def plan(self, layout=layouts.SONOFF_DUAL_OTA, identity=b"\x02" * SECTOR, **changed):
+        given = {"safeboot": self.SAFEBOOT, "settings": self.SETTINGS, "table": tasmota_table(), **changed}
+        return plans.tasmota_beside_helper(given["safeboot"], given["settings"], given["table"], layout, identity)
+
+    def test_the_identity_then_the_other_slot_then_the_rest_and_the_table_last(self):
+        for layout in (layouts.SONOFF_DUAL_OTA, layouts.SONOFF_TH_ELITE, layouts.SONOFF_BASICR4):
+            with self.subTest(layout=layout.key):
+                plan = self.plan(layout)
+                start = layout.ota[0] - plans.TASMOTA_SAFEBOOT
+                self.assertEqual(plan.steps, [
+                    plans.Write("identity", 0x3FF000, whole=True),
+                    plans.Write("safeboot", layout.ota[0], start, SECTOR),
+                    plans.Write("safeboot", plans.TASMOTA_SAFEBOOT, 0, start),
+                    plans.Write("safeboot", layout.ota[0] + SECTOR, start + SECTOR),
+                    plans.Write("settings", plans.TASMOTA_NVS),
+                    plans.Erase(plans.TASMOTA_OTADATA, plans.OTADATA_SIZE),
+                    plans.Write("table", plans.TABLE_ADDRESS, whole=True)])
+                self.assertEqual((plan.table_sha256, plan.final_table_sha256()),
+                                 (layout.table_sha256, plans.TASMOTA_TABLE_SHA256))
+                # The helper guards its own image (in ota_1); nothing checks the slot it runs from.
+                self.assertEqual((plan.running, plan.restart), (None, False))
+                # Safeboot whole, once, where Tasmota's table has it.
+                written = b"".join(plan.blobs["safeboot"][s.start:s.start + plan.span(s)[1]]
+                                   for s in sorted((s for s in plan.steps if getattr(s, "blob", None) == "safeboot"),
+                                                   key=lambda step: step.address))
+                self.assertEqual(written, self.SAFEBOOT)
+
+    def test_named_for_its_events_and_shown_for_what_it_writes(self):
+        # The fault suite times its faults by "tasmota-<what it writes>".
+        plan = self.plan()
+        self.assertEqual((plan.name, plan.title), ("tasmota", "Tasmota's safeboot and layout"))
+
+    def test_safeboot_up_to_tasmotas_app_fits_and_an_other_slot_at_its_start_is_refused(self):
+        import dataclasses
+        exactly = bytes([0xE9]) + b"\1" * (plans.TASMOTA_APP0 - plans.TASMOTA_SAFEBOOT - 1)
+        self.assertEqual(self.plan(safeboot=exactly).span(self.plan(safeboot=exactly).steps[3])[1],
+                         len(exactly) - (layouts.SONOFF_DUAL_OTA.ota[0] - plans.TASMOTA_SAFEBOOT) - SECTOR)
+        at_safeboot = dataclasses.replace(layouts.SONOFF_DUAL_OTA, ota=(plans.TASMOTA_SAFEBOOT, 0x210000))
+        with self.assertRaisesRegex(plans.PlanError, "does not reach past"):
+            self.plan(at_safeboot)
+
+    def test_without_an_identity_none_is_written(self):
+        self.assertNotIn("identity", [getattr(step, "blob", None) for step in self.plan(identity=None).steps])
+        with self.assertRaisesRegex(plans.PlanError, "one sector"):
+            self.plan(identity=b"\x02" * 10)
+
+    def test_what_it_is_not_for_is_refused(self):
+        for changed, why in (({"table": layouts.SONOFF_DUAL_OTA.table}, "not the Tasmota layout"),
+                             ({"settings": self.SETTINGS[:-SECTOR]}, "size of its NVS"),
+                             ({"safeboot": b"\xe9" * 0xD1000}, "does not fit in front"),
+                             ({"safeboot": b"\xe9" * 0x10000}, "does not reach past")):
+            with self.subTest(why=why), self.assertRaisesRegex(plans.PlanError, why):
+                self.plan(**changed)
+
+    def what_starts(self, flash, layout, table):
+        """What the bootloader starts on `flash`, as Sonoff's and ESPHome's do
+        (docs/espressif-research.md): on Tasmota's table with its boot selection
+        clear, the factory app (Safeboot) if it is whole; on Sonoff's, the slot a
+        valid boot selection names, else the first slot holding an app."""
+        at = plans.TABLE_ADDRESS
+        if flash[at:at + SECTOR] == table:
+            whole = flash[plans.TASMOTA_SAFEBOOT:plans.TASMOTA_SAFEBOOT + len(self.SAFEBOOT)] == self.SAFEBOOT
+            clear = flash[plans.TASMOTA_OTADATA:plans.TASMOTA_OTADATA + plans.OTADATA_SIZE] == b"\xff" * 0x2000
+            return "safeboot" if whole and clear else "nothing"
+        if flash[at:at + SECTOR] != layout.table:
+            return "nothing"
+        selection = flash[layout.otadata:layout.otadata + 32]
+        if selection == plans.otadata_selecting(1)[:32]:
+            return "helper"
+        return "sonoff" if flash[layout.ota[0]:layout.ota[0] + 4] == b"\xe9SON" else "helper"
+
+    def test_a_power_cut_anywhere_but_the_table_starts_the_helper_or_safeboot(self):
+        for layout in (layouts.SONOFF_DUAL_OTA, layouts.SONOFF_TH_ELITE, layouts.SONOFF_BASICR4):
+            plan = self.plan(layout)
+            table = plan.blobs["table"]
+            flash = bytearray(b"\xff" * 0x400000)
+            flash[plans.TABLE_ADDRESS:plans.TABLE_ADDRESS + SECTOR] = layout.table
+            flash[layout.ota[0]:layout.ota[0] + SECTOR] = b"\xe9SON" + b"\0" * (SECTOR - 4)   # Sonoff's app
+            flash[layout.otadata:layout.otadata + 2 * SECTOR] = plans.otadata_selecting(1)   # the helper, pinned
+            cuts = []
+            for step in plan.steps:
+                if isinstance(step, plans.Write):
+                    start, length = plan.span(step)
+                    data = plans.padded(plan.blobs[step.blob][start:start + length])
+                else:
+                    data = b"\xff" * step.length
+                for offset in range(0, len(data), SECTOR):
+                    flash[step.address + offset:step.address + offset + SECTOR] = data[offset:offset + SECTOR]
+                    cuts.append((step.address + offset, self.what_starts(flash, layout, table)))
+            with self.subTest(layout=layout.key):
+                self.assertEqual({starts for _, starts in cuts[:-1]}, {"helper"})
+                self.assertEqual(cuts[-1], (plans.TABLE_ADDRESS, "safeboot"))
+
+
 class PlanTests(unittest.TestCase):
     def test_every_plan_stays_inside_the_time_a_device_may_be_busy(self):
         image = images.published_image()
@@ -292,8 +400,8 @@ class BackToSonoffTests(unittest.TestCase):
         self.assertFalse(first.restart)
         self.assertTrue(second.restart)
         writes = [s for s in first.steps + second.steps if isinstance(s, plans.Write)]
-        self.assertEqual(writes[0].address, plans.SONOFF_OTA[0])
-        self.assertEqual(writes[1].address, plans.SONOFF_OTA[0] + writes[0].length)
+        self.assertEqual(writes[0].address, plans.SONOFF_OTA[0] + SECTOR)
+        self.assertEqual(writes[1].address, plans.SONOFF_OTA[0] + SECTOR + writes[0].length)
         # ota_0 is chosen by clearing the boot selection, as the last step.
         self.assertEqual(second.steps[-1], plans.Erase(plans.SONOFF_OTADATA, plans.OTADATA_SIZE))
         for plan in (first, second):
@@ -342,13 +450,15 @@ class BackToSonoffTests(unittest.TestCase):
         for layout in (layouts.SONOFF_DUAL_OTA, layouts.SONOFF_NSPANEL, layouts.SONOFF_TH_ELITE):
             self.assertEqual(layout.after_slots, (), layout.key)
         first, second = self.plans_for(stock_slot=0, running=1)
-        half = first.steps[0].length
-        self.assertEqual(first.steps, [plans.Write("sonoff", plans.SONOFF_OTA[0], 0, half)])
+        half = SECTOR + first.steps[1].length
+        self.assertEqual(first.steps, [plans.Erase(plans.SONOFF_OTA[0], SECTOR),
+                                       plans.Write("sonoff", plans.SONOFF_OTA[0] + SECTOR, SECTOR, half - SECTOR)])
         self.assertEqual(second.steps, [
             plans.Write("sonoff", plans.SONOFF_OTA[0] + half, half, 0x163874 - half),
             plans.Write("settings", 0x9000), plans.Write("phy", 0x1F000, whole=True),
+            plans.Write("sonoff_head", plans.SONOFF_OTA[0]),
             plans.Erase(plans.SONOFF_OTADATA, plans.OTADATA_SIZE)])
-        self.assertEqual(set(second.blobs), {"sonoff", "settings", "phy"})
+        self.assertEqual(set(second.blobs), {"sonoff", "sonoff_head", "settings", "phy"})
 
     def test_a_backup_of_something_else_is_refused(self):
         flash, _ = stock_flash()
@@ -358,6 +468,71 @@ class BackToSonoffTests(unittest.TestCase):
         broken[0x8000] ^= 1
         with self.assertRaisesRegex(plans.PlanError, "not a backup"):
             plans.back_to_sonoff(bytes(broken), running=1)
+
+
+class CompleteLastTests(unittest.TestCase):
+    """The rule every plan that writes an app keeps (plans.py): the app
+    verifies only once all it needs is in place. Seen by review: the way back
+    to Sonoff's firmware made its app whole before its settings, PHY data,
+    a BASICR4's table at 0xC000 and its fctry, and the helper, starting again
+    after a power cut there, fell back to it: Sonoff's firmware started on
+    Tasmota's settings, or on a BASICR4 with no table where it reads one."""
+
+    def backup(self, layout, slot=0):
+        flash = bytearray(b"\xff" * 0x400000)
+        flash[layout.sonoff_table_at:layout.sonoff_table_at + SECTOR] = layout.table
+        flash[layout.low:layout.otadata] = bytes(range(256)) * ((layout.otadata - layout.low) // 256)
+        flash[layout.phy:layout.phy + SECTOR] = b"\x07" * SECTOR
+        for _, offset, size in layout.after_slots:
+            flash[offset:offset + size] = b"\x3c" * size
+        at = layout.ota[slot]
+        flash[at:at + 0x3000] = b"\xe9" + bytes(range(1, 256)) + b"\x11" * (0x3000 - 256)
+        flash[at + 80:at + 112] = b"esp32_fw".ljust(32, b"\0")
+        return bytes(flash)
+
+    def test_cut_after_any_sector_the_app_verifies_only_with_all_it_needs(self):
+        # On every layout, Sonoff's firmware in ota_0 beside the helper in
+        # ota_1, and in ota_1 beside the helper in ota_0 (an S60 Sonoff's own
+        # update had updated).
+        for layout in (layouts.SONOFF_DUAL_OTA, layouts.SONOFF_NSPANEL, layouts.SONOFF_TH_ELITE,
+                       layouts.SONOFF_BASICR4):
+            for slot in (0, 1):
+                with self.subTest(layout=layout.key, slot=slot):
+                    self.cut_everywhere(layout, slot)
+
+    def cut_everywhere(self, layout, slot):
+        from unittest import mock
+        backup = self.backup(layout, slot)
+        app_at, running = layout.ota[slot], 1 - slot
+        needs = [(layout.low, layout.otadata), (layout.phy, layout.phy + SECTOR),
+                 *((offset, offset + size) for _, offset, size in layout.after_slots),
+                 (layout.sonoff_table_at, layout.sonoff_table_at + SECTOR)]
+        with mock.patch.object(plans, "app_length", return_value=0x3000):
+            written = plans.back_to_sonoff(backup, running=running, layout=layout)
+        # What a cut part way left: Tasmota's settings and filesystem, an app
+        # that was not Sonoff's, no table where its firmware reads one; the
+        # helper as it is, in the slot it runs from.
+        flash = bytearray(b"\x5a" * 0x400000)
+        flash[plans.TABLE_ADDRESS:plans.TABLE_ADDRESS + SECTOR] = layout.table   # D5's, or Sonoff's own
+        helper_at = layout.ota[running]
+        flash[helper_at:helper_at + layout.slot_size] = b"\x48" * layout.slot_size
+        seen = []
+        for plan in written:
+            for step in plan.steps:
+                self.assertFalse(isinstance(step, plans.Write) and step.address < helper_at + layout.slot_size
+                                 and helper_at < step.address + plan.span(step)[1], "over the helper")
+                if isinstance(step, plans.Write):
+                    start, length = plan.span(step)
+                    data = plans.padded(plan.blobs[step.blob][start:start + length])
+                else:
+                    data = b"\xff" * step.length
+                for offset in range(0, len(data), SECTOR):
+                    flash[step.address + offset:step.address + offset + SECTOR] = data[offset:offset + SECTOR]
+                    # The app verifies only once it is all there, as ESP-IDF's do.
+                    if flash[app_at:app_at + 0x3000] == backup[app_at:app_at + 0x3000]:
+                        seen.append(all(flash[a:b] == backup[a:b] for a, b in needs))
+        self.assertTrue(seen)
+        self.assertTrue(all(seen), "the app was whole before all it needs")
 
 
 class BasicR4BackToSonoffTests(unittest.TestCase):
@@ -380,7 +555,7 @@ class BasicR4BackToSonoffTests(unittest.TestCase):
         backup = self.backup()
         with mock.patch.object(plans, "app_length", return_value=0x163090):
             first, second = plans.back_to_sonoff(backup, running=1, layout=self.LAYOUT)
-        self.assertEqual(first.steps[0].address, self.LAYOUT.ota[0])
+        self.assertEqual(first.steps[0], plans.Erase(self.LAYOUT.ota[0], SECTOR))
         self.assertIn(plans.Write("table", 0xC000, whole=True), second.steps)
         self.assertEqual(second.blobs["table"], self.LAYOUT.table)
         self.assertIn(plans.Write("settings", 0xD000), second.steps)
@@ -406,8 +581,11 @@ class BasicR4BackToSonoffTests(unittest.TestCase):
                     start, length = plan.span(step)
                     flash[step.address:step.address + length] = plan.blobs[step.blob][start:start + length]
         self.assertEqual(flash[0x3F0000:0x3F6000], backup[0x3F0000:0x3F6000])
-        # Before the boot selection, so a power cut leaves Tasmota starting.
-        self.assertEqual(second.steps[-2], plans.Write("fctry", 0x3F0000))
+        # Before the app's first sector and the boot selection, so a power cut
+        # leaves Tasmota or the helper starting.
+        self.assertEqual(second.steps[-4:-1], [plans.Write("fctry", 0x3F0000),
+                                               plans.Write("table", 0xC000, whole=True),
+                                               plans.Write("sonoff_head", self.LAYOUT.ota[0])])
         self.assertLessEqual(second.busy_estimate(), plans.BUSY_LIMIT)
 
     def test_a_backup_with_no_table_at_0xc000_is_refused(self):

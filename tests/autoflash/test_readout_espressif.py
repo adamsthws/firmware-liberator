@@ -381,5 +381,6 @@ class FirmwareOfTests(unittest.TestCase):
         said.assert_any_call("    The read did not come through: the device did not answer in time. Try again later")
 
 
+
 if __name__ == "__main__":
     unittest.main()
