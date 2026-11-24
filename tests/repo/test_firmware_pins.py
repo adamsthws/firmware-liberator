@@ -257,6 +257,18 @@ class DocumentedTests(unittest.TestCase):
                         if line.startswith(f"| `{Path(pin['file']).name}` |")), "")
             self.assertIn(f"`{pin['sha256']}`", row, pin["file"])
 
+    def test_each_files_row_says_its_sha256(self):
+        # Seen: the ESP32 bridge's row left with the hash of the build before.
+        import hashlib
+        import re
+        readme = (ROOT / "artifacts/README.md").read_text(encoding="utf-8")
+        rows = re.findall(r"^\| `([^`/]+)` \|.*?`([0-9a-f]{64})` \|$", readme, re.MULTILINE)
+        self.assertTrue(rows)
+        for name, sha256 in rows:
+            path = ROOT / "artifacts" / name
+            self.assertTrue(path.is_file(), f"{name}'s row names no file in artifacts/")
+            self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), sha256, name)
+
     def test_third_party_notices_name_each_file_and_its_build(self):
         notices = (ROOT / "NOTICES.md").read_text(encoding="utf-8")
         for pin in S60_ESPHOME.values():

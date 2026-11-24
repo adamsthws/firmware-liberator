@@ -1501,10 +1501,63 @@ def command_chip(args: argparse.Namespace) -> int:
         else:
             parts[part](pins)
         save_pins(pins)
-    left_to_do(["artifacts/README.md: each file's row (name, SHA-256)",
+    readme, missing = with_rows(ARTIFACTS_README.read_text(encoding="utf-8"), pins.get("espressif", {}),
+                                lambda name: (ARTIFACTS_README.parent / name).is_file())
+    readme = with_pinned_hashes(readme, pins.get("espressif", {}))
+    ARTIFACTS_README.write_text(readme, encoding="utf-8")
+    left_to_do([*(f"artifacts/README.md: {name}'s row (name, SHA-256), a file it has none for yet"
+                  for name in missing),
                 "NOTICES.md: the files' names and sources",
                 "python3 tests/run.py, then a conversion in the emulator"])
     return 0
+
+
+def file_pins(sections: dict[str, Any]) -> list[dict[str, Any]]:
+    """Each pin of firmware.json's sections (by owner, then key) that names a
+    file and its SHA-256: a source's hash alone is none."""
+    return [pin for section in sections.values() for pin in section.values()
+            if isinstance(pin, dict) and {"file", "sha256"} <= pin.keys()]
+
+
+def with_pinned_hashes(readme: str, sections: dict[str, Any]) -> str:
+    """artifacts/README.md with each pinned file's row giving its pinned
+    SHA-256: a row a build before left behind (a file built again under its
+    own name, its version never released) said right again."""
+    for pin in file_pins(sections):
+        name = re.escape(Path(pin["file"]).name)
+        readme = re.sub(rf"^(\| `{name}` \|.*`)[0-9a-f]{{64}}(` \|)$",
+                        lambda row, sha256=pin["sha256"]: row.group(1) + sha256 + row.group(2), readme,
+                        flags=re.MULTILINE)
+    return readme
+
+
+# A row of artifacts/README.md: the file's name, and its SHA-256 last.
+README_ROW = re.compile(r"^\| `([^`/]+)` \|.*`([0-9a-f]{64})` \|$", re.MULTILINE)
+# A file name's version, as builds of one part differ in it.
+NAME_VERSION = re.compile(r"\d+(?:\.\d+)+(?:-\d+)?")
+
+
+def with_rows(readme: str, sections: dict[str, Any], present: Callable[[str], bool]) -> tuple[str, list[str]]:
+    """artifacts/README.md with each pinned file (file_pins) given its row: one
+    it has already (its hash made right by with_pinned_hashes), or the row of
+    an earlier build of the same part - the same name but for its version,
+    naming a file no longer there (`present` says) - made to say the new file
+    (with_row). From the pins and the README alone, never what a command
+    changed: a part that failed after the pins of those before it were saved
+    leaves no change to follow, and their rows wrong. The names of those with
+    no row to make so, to be written by hand."""
+    missing = []
+    for pin in file_pins(sections):
+        name = Path(pin["file"]).name
+        if f"| `{name}` |" in readme:
+            continue
+        earlier = [(row, sha256) for row, sha256 in README_ROW.findall(readme)
+                   if not present(row) and NAME_VERSION.sub("*", row) == NAME_VERSION.sub("*", name)]
+        if len(earlier) == 1:
+            readme = with_row(readme, {"file": earlier[0][0], "sha256": earlier[0][1]}, pin)
+        else:
+            missing.append(name)
+    return readme, missing
 
 
 def esphome_command(kind: kinds.Kind) -> Callable[[argparse.Namespace], int] | None:
