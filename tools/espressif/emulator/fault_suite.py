@@ -195,7 +195,12 @@ SAID = {# Matched whatever its capitals: a release before 3.0.0 began it "Sendin
         "switch_now": "No answer from the device: switch it off and on - it is safe now",
         # The helper takes the writes, said as each route's begin (helper.py).
         "writing_esphome": "of the device's memory its Sonoff firmware was in",
-        "writing_tasmota": "the small firmware that takes Tasmota, goes in"}
+        "writing_tasmota": "the small firmware that takes Tasmota, goes in",
+        # The installer given the Wi-Fi on its own network, once this computer
+        # has joined it as asked, and found on the home network after
+        # (installer.give_installer_wifi).
+        "giving_wifi": "Giving the installer the details for '",
+        "given_joined": "The installer joined '"}
 
 # Each direction: the saved device it starts from, its target, and the steps that
 # write to or wait on the device, with how long each usually takes (emulator).
@@ -374,8 +379,9 @@ HELPER_WRITES = {"sonoff>esphome": ("D5w", "I1id", "I1sel"),
                  "sonoff>tasmota": ("D5w", "S1self", "S1id", "S1sb", "S1nvs", "S1tb")}
 # The own-network faults: the helper's writes through its own network, joined
 # unasked, then the run cut off as they begin or this computer back on the
-# home network (cut, dropupload).
-OWNNET = ("cut", "dropupload")
+# home network (cut, dropupload); and the installer given the Wi-Fi there by
+# the run once asked to join it, the home network back (given).
+OWNNET = ("cut", "dropupload", "given")
 HELPER_WRITE_FAULTS = ((10, "deviceoff", 1), (50, "deviceoff", 1), (90, "deviceoff", 1), (50, "crash", 1))
 # The backup cut off part way, early and late in C3: the router off long
 # enough for the helper's tries at a range to run out and for it to raise its
@@ -585,7 +591,10 @@ def composite_scenarios():
     ownnet-cut, ownnet-dropupload (at C3, OWNNET): the home network gone,
         so the helper's writes go through the installer's own network, joined
         unasked; then the run cut off as they begin, or this computer back on
-        the home network during them.
+        the home network during them. ownnet-given: the home network gone
+        until the run asks for the installer's own network to be joined; there
+        the run gives the installer the Wi-Fi, which it must join, and the run
+        carry on over it (NOT-FIRED if it did not).
     seven-times (F4, G1): the device switched off and on 7 times, which
         erases a Tasmota's settings.
     nohook-run (F4): Tasmota will not take F4's name and template at the save.
@@ -1558,7 +1567,7 @@ def sh(*args, timeout=None):
 # The note each fault leaves once it has happened, for those that wait for a
 # moment in the run that may never come.
 FIRED_NOTE = {("ownnet", "cut"): "cut_after_upload", ("ownnet", "dropupload"): "dropped_off",
-              ("seven", "times"): "seven_times",
+              ("ownnet", "given"): "installer_given_wifi", ("seven", "times"): "seven_times",
               ("ownbuild", "replaced"): "own"}
 
 
@@ -1961,6 +1970,19 @@ class Scenario:
                             "login(os.environ[\"EWELINK_EMAIL\"], os.environ[\"EWELINK_PASSWORD\"], \"+44\", \"eu\"); "
                             "print(\"logged in again\")'", timeout=60)
             self.notes["token"] = (out.stdout + out.stderr).strip()[-200:]
+        elif fault == "ownnet" and arg == "given":
+            # The home network gone until the run, on the installer's own
+            # network (joined as it asked), gives the installer the Wi-Fi;
+            # back then, so the installer joins with what it is given.
+            threading.Thread(target=self.when_said, daemon=True,
+                             args=(since, SAID["given_joined"],
+                                   lambda: self.notes.__setitem__("installer_given_wifi", True))).start()
+            self.router("off")
+            self.say("FAULT: the home network gone until the installer is given the Wi-Fi on its own")
+            giving = self.when_said(since, SAID["giving_wifi"], lambda: None, limit=900)
+            self.router("on")
+            if not giving:
+                self.notes["no_own_network"] = True
         elif fault == "ownnet":
             # The helper's writes through the installer's own network (the
             # fallback, below); and, on it, when the run gets that far: the run

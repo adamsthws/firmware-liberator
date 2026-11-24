@@ -71,8 +71,8 @@
       "bridge": {
         "file": "artifacts/autoflash-bridge-esp32c3-5.0.0.ota",
         "version": "5.0.0",
-        "size": 685364,
-        "sha256": "a07cb23e0277a3f0a99ff3b669a5dd308cd0d061272e33fa1aa8517f0fad7e3a"
+        "size": 688484,
+        "sha256": "1b863645fcbad3e3f6f03e8c4fd8a07a7ca1c85c7a8bce862b044a1835f1ab80"
       },
       "recovery": {
         "file": "artifacts/autoflash-recovery-safeboot-esp32c3-imprintable.bin",
@@ -139,8 +139,8 @@
       "bridge": {
         "file": "artifacts/autoflash-bridge-esp32-5.0.0.bin",
         "version": "5.0.0",
-        "size": 654096,
-        "sha256": "a255687192f45b2992d672c88f671f2c74f898d69be735f7b006f19fd98612b3"
+        "size": 657024,
+        "sha256": "682ae686061d0c8cdc0209bec433c30f3526cd827ccc6bda54d6d40d308aa0ed"
       },
       "recovery": {
         "file": "artifacts/autoflash-recovery-safeboot-esp32-imprintable.bin",

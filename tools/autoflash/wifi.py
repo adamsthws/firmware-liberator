@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 from tools.autoflash import calibration, errors, esphome, kinds, output, records, setup_network, tasmota_settings
 from tools.autoflash.device import DeviceError
 from tools.autoflash.errors import Abort
-from tools.espressif import chips, inspect_stock_nvs, layouts
+from tools.espressif import chips, helper_protocol, inspect_stock_nvs, layouts
 from tools.espressif.safeboot.prepare_imprinted_bundle import BundleError, bundle_ssid, recovery_image
 
 if TYPE_CHECKING:
@@ -100,10 +100,14 @@ def wifi_the_installer_joined(ctx: "Context") -> tuple[str, str] | None:
     helper) says it joined the home network: it joined with the details
     saved in the device's settings, which the backup holds as they were, so
     they are known to work. On the way from Sonoff's firmware, where no
-    Tasmota runs to read them from. None otherwise."""
+    Tasmota runs to read them from. None otherwise, and where it joined with
+    details given to it (installer.give_installer_wifi), which the backup's
+    are not and only this run held."""
     host = ctx.state.input("device_ip")
     status = setup_network.page(host, "/status", timeout=5.0) if host else None
     if not status or not status.startswith("bridge ") or "\nhome network: joined" not in status:
+        return None
+    if f"\n{helper_protocol.GIVEN}{helper_protocol.GIVEN_JOINED}\n" in status:
         return None
     mac = ctx.state.input("device_mac")
     backup = records.find_backup(mac) if mac else None

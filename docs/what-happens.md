@@ -190,7 +190,17 @@ Tasmota is installed part way.
 
    If the installer cannot join your Wi-Fi, it puts up its own open network,
    named like `autoflash-recovery-abcd`. The tool names it and asks you to
-   join it, does the rest through it, and tells you when to switch back.
+   join it, then gives the installer your Wi-Fi there - the details it holds,
+   or those you type when it asks - and tells you when to switch back. The
+   installer tries them and, if they join, carries on over your Wi-Fi; if
+   not, the tool says why (no network of that name, or a password refused)
+   and asks again, or carries on through the installer's network. A network
+   that keeps devices apart, as a guest network does, lets it join but not
+   be found: the installer then takes the details back and puts up its own
+   network again, and the tool says so. You can
+   type them on the installer's own page too, at `http://192.168.4.1`. The
+   installer keeps them in its memory only, and the password is never shown
+   or written to the run's log.
 8. **Update the bootloader** to ESPHome's, which starts Tasmota, ESPHome and
    Sonoff's firmware alike and rolls back an update that fails to start. There
    is only one, so it is fetched and checked whole first, then written in

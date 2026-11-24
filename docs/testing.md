@@ -439,7 +439,7 @@ Both suites run a batch the same way:
 
 ### The Espressif fault suite
 
-`tools/espressif/emulator/fault_suite.py` has 1,399 scenarios on an S60.
+`tools/espressif/emulator/fault_suite.py` has 1,401 scenarios on an S60.
 
 #### What it covers (Espressif)
 
@@ -481,7 +481,13 @@ after 1.5 to 2 minutes). From Sonoff's firmware, D5 and I1 or S1 are
 written by the installer (the helper), so they go through its own network
 just as C3 does: `ownnet-cut` and `ownnet-dropupload` at C3 take the run
 there, the network joined unasked, and cut it off, or this computer back on
-the home network, as the firmware's writing begins.
+the home network, as the firmware's writing begins. `ownnet-given` keeps the
+home network off until the run, asked to join the installer's own network,
+gives the installer the Wi-Fi there (`installer.give_installer_wifi`): the
+installer must join with what it is given and the run carry on over it
+(NOT-FIRED if it never did). Where the home network stays off longer, as in
+the 120 and 180 s outages, the installer does not join with what it is
+given, says why, and the run carries on through its own network.
 
 The tool's own handling is the same at every step, so it is tried only at
 C2, L1 and X1, the riskiest steps and where each firmware is first written
@@ -505,7 +511,8 @@ again (`READDRESS_NOT_AT`).
 
 **Faults that take two things at once** (`composite_scenarios()`):
 
-- The installer's own network, above (`ownnet-cut`, `ownnet-dropupload`).
+- The installer's own network, above (`ownnet-cut`, `ownnet-dropupload`,
+  `ownnet-given`).
 - The device switched off and on 7 times, which erases a Tasmota's settings,
   at F4 and, through the hub, at G1 (`seven-times`).
 - F4's Berry driver refused, so that F4 falls back to two restarts
@@ -728,7 +735,7 @@ from the copy's record and its results in a folder of their own
 table, Tasmota to ESPHome goes through the hub, as the tool takes it, with
 `D5ot` added and the device's own step lengths. On any device but the S60,
 the runs of earlier releases and `update>esphome` are left out. The TH Elite
-has 1,471 scenarios.
+has 1,473 scenarios.
 
 **Which slot Sonoff's firmware runs from** shapes the routes. On the S60's
 public dump (`public_dump.DUMPS`, its test copy `12:34:56:e3:2d:f0`) it runs
@@ -793,7 +800,7 @@ checks: run `prep` again, and `prep-update` for an `-earlier` device.
 real-cloud batch runs only the 70 `cloud` ones, which test eWeLink's own
 behaviour: the send through it at C2 at every length of each fault, sending
 it again at C3fb, a power cut at C3 that leaves the device back on
-Sonoff's firmware, and a run of an old release killed at C2. The other 137
+Sonoff's firmware, and a run of an old release killed at C2. The other 139
 that need a cloud (`stub`) are readouts, whose send through eWeLink is C2's,
 or have their fault after the device has left Sonoff's firmware, where the
 stub serves as well. The batch says how many it left out, for

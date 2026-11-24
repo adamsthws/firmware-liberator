@@ -97,8 +97,12 @@
  * next start only where something else would start (pin_self), as Tasmota's
  * Safeboot is written over Sonoff's boot selection, and holds no slot without
  * an app that verifies for a fallback; and it restarts once the partition
- * table is no longer the one it started on. */
+ * table is no longer the one it started on.  POST /wifi takes Wi-Fi
+ * details typed on its page or sent by the computer, kept in memory and tried
+ * at once on its own network's radio, which /status then reports on.
+ */
 
+#include <ctype.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -148,6 +152,20 @@
 #define HOME_RETRY_FOR_MS 20000
 /* How long to try the home network before keeping to the bridge's own. */
 #define STA_WINDOW_MS 45000
+/* Wi-Fi details given (POST /wifi): tried this long after the answer has had
+ * this long to go, the bridge's own network down meanwhile. */
+#define GIVEN_AFTER_MS 1500
+#define GIVEN_TRY_MS HOME_RETRY_FOR_MS
+/* Details given that joined are kept only once something reaches the helper
+ * there - the computer that gave them, finding it on that network: without,
+ * they are taken back this long after they joined, the details before kept
+ * and the helper's own network raised.  A guest network, say, joins but keeps
+ * devices apart, and nothing would find it there.  Longer than the computer
+ * looks for it (installer.GIVEN_WAIT). */
+#define GIVEN_UNHEARD_MS 90000
+/* A POST /wifi body: ssid= and password=, form-encoded as a page's form sends
+ * them, each character at most three ("%XX"). */
+#define GIVEN_BODY_MOST 320
 /* The one version: the wrapper the updater is given and the app description
  * (PROJECT_VER in ../CMakeLists.txt) carry the same; a test keeps them equal. */
 #define BRIDGE_VERSION "5.0.0"
@@ -175,8 +193,9 @@
  *       leaves the slot it went into part written, this helper the next
  *       start - and worth sending again;
  *   500 the flash failed or did not read back as written, 503 a restart that
- *       could not be begun: worth another go, every write being safe to do
- *       again. */
+ *       could not be begun, or Wi-Fi details given while others are tried:
+ *       worth another go, every write being safe to do again;
+ *   202 Wi-Fi details taken, tried once the answer has gone. */
 #define STATUS_MALFORMED "400 Bad Request"
 #define STATUS_UNSAFE "409 Conflict"
 #define STATUS_OUTSIDE "416 Range Not Satisfiable"
@@ -184,6 +203,8 @@
 #define STATUS_SPOILT "422 Unprocessable Content"
 #define STATUS_FAILED "500 Internal Server Error"
 #define STATUS_UNAVAILABLE "503 Service Unavailable"
+/* Wi-Fi details taken (POST /wifi), to be tried once this answer has gone. */
+#define STATUS_TRYING "202 Accepted"
 
 static const char *TAG = "autoflash_bridge";
 static const esp_partition_t *s_running;
@@ -192,8 +213,26 @@ static volatile bool s_sta_trying;
 static volatile uint32_t s_sta_ip; /* network byte order; 0 until joined */
 /* The bridge's own network, raised only when the home network fails. */
 static wifi_config_t s_ap_config;
-/* The home network, as the stock firmware saved it, for trying it again. */
+/* The home network, as the stock firmware saved it, or as given (POST /wifi)
+ * once they joined, for trying it again; none at all where s_have_home is
+ * false.  Kept in memory alone: nothing here writes Wi-Fi details to flash. */
 static wifi_config_t s_sta_config;
+static volatile bool s_have_home;
+/* Details given and not yet tried (s_try_given), handed from the server's task
+ * to station_watch's under s_given_lock; and what the last try came to. */
+static wifi_config_t s_given_config;
+static volatile bool s_try_given;
+static portMUX_TYPE s_given_lock = portMUX_INITIALIZER_UNLOCKED;
+static volatile uint8_t s_sta_reason;  /* the station's last disconnect reason */
+typedef enum { GIVEN_NONE, GIVEN_TRYING, GIVEN_JOINED, GIVEN_NOT_FOUND, GIVEN_REFUSED, GIVEN_NO_ADDRESS,
+               GIVEN_FAILED, GIVEN_UNHEARD } given_t;
+static volatile given_t s_given;
+/* Details given that joined and nothing has reached the helper through yet
+ * (GIVEN_UNHEARD_MS), and the home network's before them, to go back to. */
+static volatile bool s_given_unheard;
+static volatile bool s_heard;
+static wifi_config_t s_before_config;
+static bool s_had_home;
 /* The partition table's SHA-256 as this helper started: once the table is
  * another, the next start is the new table's to choose (restart_handler). */
 static char s_start_table[65];
@@ -213,7 +252,7 @@ static uint8_t s_read[SECTOR];
 static uint32_t s_own_start, s_own_end;
 
 static const char INDEX_HEAD[] =
-    "<!doctype html><meta name=viewport content='width=device-width'>"
+    "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'>"
     "<title>Autoflash bridge</title>"
     "<style>body{font:16px system-ui;max-width:42rem;margin:3rem auto;padding:0 1rem}"
     "button{padding:.7rem 1rem}code{background:#eee;padding:.1rem .3rem}</style>"
@@ -223,8 +262,14 @@ static const char INDEX_FALLBACK[] =
 static const char INDEX_NO_FALLBACK[] =
     "<p>The stock slot no longer holds firmware that can start: an upload into it "
     "was cut off. This bridge starts again after a power cycle; upload an image to carry on.</p>";
+/* Wi-Fi details typed here go to POST /wifi, as the computer sends them. */
+static const char INDEX_WIFI[] =
+    "<h2>Your Wi-Fi</h2><form method=post action=/wifi>"
+    "<p><input name=ssid placeholder=Name maxlength=32 required> "
+    "<input name=password type=password placeholder=Password maxlength=64> "
+    "<button>Join it</button></form><p>";
 static const char INDEX_FORM[] =
-    "<p>Choose a native " CONFIG_IDF_TARGET " application image no larger than 0x1f0000 "
+    "<h2>Firmware</h2><p>Choose a native " CONFIG_IDF_TARGET " application image no larger than 0x1f0000 "
     "bytes. The peer slot is erased only after you press Upload.</p>"
     "<input id=f type=file accept='.bin,application/octet-stream'> "
     "<button id=u>Upload</button><pre id=o></pre>"
@@ -280,12 +325,35 @@ static const esp_partition_t *fallback_slot(void)
     return s_fallback;
 }
 
+/* What the last Wi-Fi details given came to (POST /wifi), as /status and the
+ * page say it after "wifi given: "; NULL where none were given.  The computer
+ * goes by these words (helper_protocol.GIVEN_*; a test keeps them alike). */
+static const char *given_text(void)
+{
+    switch (s_given) {
+    case GIVEN_TRYING: return "trying";
+    case GIVEN_JOINED: return "joined";
+    case GIVEN_NOT_FOUND: return "not joined: no network of that name";
+    case GIVEN_REFUSED: return "not joined: refused, the password may be wrong";
+    case GIVEN_NO_ADDRESS: return "not joined: the network gave no address";
+    case GIVEN_FAILED: return "not joined";
+    case GIVEN_UNHEARD: return "not joined: it joined, but nothing reached it there, as on a guest network";
+    default: return NULL;
+    }
+}
+
 static esp_err_t root_handler(httpd_req_t *req)
 {
     httpd_resp_set_type(req, "text/html");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
-    const char *parts[] = {INDEX_HEAD, fallback_slot() != NULL ? INDEX_FALLBACK : INDEX_NO_FALLBACK, INDEX_FORM};
+    const char *given = given_text();
+    const char *parts[] = {INDEX_HEAD, fallback_slot() != NULL ? INDEX_FALLBACK : INDEX_NO_FALLBACK, INDEX_WIFI,
+                           given != NULL ? "The last details given: " : "", given != NULL ? given : "",
+                           INDEX_FORM};
     for (size_t i = 0; i < sizeof(parts) / sizeof(parts[0]); i++) {
+        if (parts[i][0] == 0) {
+            continue; /* a chunk of nothing ends the answer (httpd_resp_send_chunk) */
+        }
         esp_err_t err = httpd_resp_send_chunk(req, parts[i], HTTPD_RESP_USE_STRLEN);
         if (err != ESP_OK) {
             return err;
@@ -651,7 +719,8 @@ static esp_err_t info_handler(httpd_req_t *req)
     return httpd_resp_send(req, s_upload_buffer, used < sizeof(s_upload_buffer) ? used : sizeof(s_upload_buffer));
 }
 
-/* Plain-text state for the host: which networks the bridge is on. */
+/* Plain-text state for the host: which networks the bridge is on, and what
+ * the last Wi-Fi details given came to.  No Wi-Fi name or password. */
 static esp_err_t status_handler(httpd_req_t *req)
 {
     char body[256];
@@ -663,6 +732,10 @@ static esp_err_t status_handler(httpd_req_t *req)
     } else {
         used = snprintf(body, sizeof(body), BRIDGE_NAME "\nhome network: %s\n",
                         s_sta_trying ? "joining" : "not joined");
+    }
+    const char *given = given_text();
+    if (given != NULL) {
+        used += snprintf(body + used, sizeof(body) - used, "wifi given: %s\n", given);
     }
     if (fallback_slot() == NULL) {
         snprintf(body + used, sizeof(body) - used, "fallback: none - nothing but this helper would start\n");
@@ -1158,7 +1231,14 @@ static void on_wifi_event(void *arg, esp_event_base_t base, int32_t id, void *da
     if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START && s_sta_trying) {
         esp_wifi_connect();
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
+        /* A leave of the helper's own (WIFI_REASON_ASSOC_LEAVE), Wi-Fi stopped
+         * to change networks: its event may come once the next network is
+         * being tried (home_network), and says nothing of that try. */
+        const uint8_t reason = ((wifi_event_sta_disconnected_t *)data)->reason;
         s_sta_ip = 0;
+        if (reason != WIFI_REASON_ASSOC_LEAVE) {
+            s_sta_reason = reason;
+        }
         if (s_sta_trying) {
             esp_wifi_connect();
         }
@@ -1203,40 +1283,121 @@ static void own_network(void)
     ESP_LOGI(TAG, "AP ready: %s", s_ap_config.ap.ssid);
 }
 
-static void home_network(void)
+static void home_network(wifi_config_t *details)
 {
     esp_wifi_stop();
+    s_sta_ip = 0;
+    s_sta_reason = 0;
     s_sta_trying = true;  /* STA_START, as Wi-Fi starts, connects (on_wifi_event) */
     esp_wifi_set_mode(WIFI_MODE_STA);
-    esp_wifi_set_config(WIFI_IF_STA, &s_sta_config);
+    esp_wifi_set_config(WIFI_IF_STA, details);
     start_station();
+}
+
+/* Whether the home network gives an address within `ms`. */
+static bool joined_within(uint32_t ms)
+{
+    for (uint32_t waited = 0; s_sta_ip == 0 && waited < ms; waited += 500) {
+        vTaskDelay(pdMS_TO_TICKS(500));
+    }
+    return s_sta_ip != 0;
+}
+
+/* Wait `ms` on the bridge's own network, or less if Wi-Fi details are given. */
+static void own_network_for(uint32_t ms)
+{
+    for (uint32_t waited = 0; !s_try_given && waited < ms; waited += 500) {
+        vTaskDelay(pdMS_TO_TICKS(500));
+    }
+}
+
+/* The Wi-Fi details given (POST /wifi) tried, once its answer has gone: kept
+ * for the home network if they join, the details before kept otherwise, and
+ * what came of it said by s_given.  True when joined. */
+static bool try_given(void)
+{
+    vTaskDelay(pdMS_TO_TICKS(GIVEN_AFTER_MS));
+    static wifi_config_t details;
+    taskENTER_CRITICAL(&s_given_lock);
+    details = s_given_config;
+    memset(&s_given_config, 0, sizeof(s_given_config));
+    s_try_given = false;
+    taskEXIT_CRITICAL(&s_given_lock);
+    ESP_LOGI(TAG, "trying the Wi-Fi details given");
+    home_network(&details);
+    if (joined_within(GIVEN_TRY_MS)) {
+        s_before_config = s_sta_config;
+        s_had_home = s_have_home;
+        s_heard = false;
+        s_given_unheard = true;
+        s_sta_config = details;
+        s_have_home = true;
+        s_given = GIVEN_JOINED;
+        memset(&details, 0, sizeof(details));
+        ESP_LOGI(TAG, "joined with the Wi-Fi details given");
+        return true;
+    }
+    memset(&details, 0, sizeof(details));
+    const uint8_t reason = s_sta_reason;
+    s_given = reason == WIFI_REASON_NO_AP_FOUND || reason == WIFI_REASON_NO_AP_FOUND_W_COMPATIBLE_SECURITY ||
+              reason == WIFI_REASON_NO_AP_FOUND_IN_AUTHMODE_THRESHOLD || reason == WIFI_REASON_NO_AP_FOUND_IN_RSSI_THRESHOLD
+                  ? GIVEN_NOT_FOUND
+              : reason == WIFI_REASON_AUTH_FAIL || reason == WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT ||
+                reason == WIFI_REASON_HANDSHAKE_TIMEOUT || reason == WIFI_REASON_AUTH_EXPIRE ||
+                reason == WIFI_REASON_MIC_FAILURE
+                  ? GIVEN_REFUSED
+              : reason == 0 ? GIVEN_NO_ADDRESS : GIVEN_FAILED;
+    ESP_LOGW(TAG, "the Wi-Fi details given did not join (reason %u); the bridge's own again", reason);
+    own_network();
+    return false;
 }
 
 static void station_watch(void *unused)
 {
     (void)unused;
     for (;;) {
-        TickType_t without = 0;
-        while (without < pdMS_TO_TICKS(STA_WINDOW_MS)) {
-            vTaskDelay(pdMS_TO_TICKS(1000));
-            without = s_sta_ip != 0 ? 0 : without + pdMS_TO_TICKS(1000);
+        if (s_have_home) {
+            TickType_t without = 0, unheard = 0;
+            while (!s_try_given && without < pdMS_TO_TICKS(STA_WINDOW_MS) &&
+                   !(s_given_unheard && unheard >= pdMS_TO_TICKS(GIVEN_UNHEARD_MS))) {
+                vTaskDelay(pdMS_TO_TICKS(1000));
+                without = s_sta_ip != 0 ? 0 : without + pdMS_TO_TICKS(1000);
+                s_given_unheard = s_given_unheard && !s_heard;
+                unheard += pdMS_TO_TICKS(1000);
+            }
+            if (s_try_given) {
+                if (!try_given() && s_have_home) {
+                    home_network(&s_sta_config);  /* the details before: as at start-up */
+                }
+                continue;
+            }
+            if (s_given_unheard) {
+                s_given_unheard = false;
+                s_sta_config = s_before_config;
+                s_have_home = s_had_home;
+                memset(&s_before_config, 0, sizeof(s_before_config));
+                s_given = GIVEN_UNHEARD;
+                ESP_LOGW(TAG, "nothing reached the bridge with the Wi-Fi details given; the bridge's own again");
+            } else {
+                ESP_LOGW(TAG, "no address on the home network; raising the bridge's own");
+            }
+            own_network();
         }
-        ESP_LOGW(TAG, "no address on the home network; raising the bridge's own");
-        own_network();
         for (;;) {
-            vTaskDelay(pdMS_TO_TICKS(HOME_RETRY_EVERY_MS));
+            own_network_for(HOME_RETRY_EVERY_MS);
+            if (s_try_given) {
+                if (try_given()) {
+                    break;
+                }
+                continue;
+            }
             wifi_sta_list_t joined = {0};
-            if (esp_wifi_ap_get_sta_list(&joined) == ESP_OK && joined.num > 0) {
-                continue;  /* someone is using the bridge's own network */
+            if (!s_have_home || (esp_wifi_ap_get_sta_list(&joined) == ESP_OK && joined.num > 0)) {
+                continue;  /* nothing to try, or someone is using the bridge's own network */
             }
             ESP_LOGI(TAG, "nobody on the bridge's own network; trying the home network again");
-            home_network();
-            TickType_t waited = 0;
-            while (s_sta_ip == 0 && waited < pdMS_TO_TICKS(HOME_RETRY_FOR_MS)) {
-                vTaskDelay(pdMS_TO_TICKS(500));
-                waited += pdMS_TO_TICKS(500);
-            }
-            if (s_sta_ip != 0) {
+            home_network(&s_sta_config);
+            if (joined_within(HOME_RETRY_FOR_MS)) {
                 ESP_LOGI(TAG, "back on the home network; the bridge's own is down");
                 break;  /* watch it again, as at start-up */
             }
@@ -1244,6 +1405,90 @@ static void station_watch(void *unused)
             own_network();
         }
     }
+}
+
+/* One form-encoded value (a page's form sends them so) decoded in place:
+ * "+" a space, "%XX" a byte.  False for a "%" not followed by two hex digits. */
+static bool form_decode(char *text)
+{
+    char *out = text;
+    for (const char *in = text; *in; in++) {
+        if (*in == '+') {
+            *out++ = ' ';
+        } else if (*in == '%') {
+            if (!isxdigit((unsigned char)in[1]) || !isxdigit((unsigned char)in[2])) {
+                return false;
+            }
+            const char digits[3] = {in[1], in[2], 0};
+            const long byte = strtol(digits, NULL, 16);
+            if (byte == 0) {
+                return false;
+            }
+            *out++ = (char)byte;
+            in += 2;
+        } else {
+            *out++ = *in;
+        }
+    }
+    *out = 0;
+    return true;
+}
+
+/* POST /wifi, form-encoded ssid= and password=, from the helper's page or the
+ * computer: Wi-Fi details to join, tried at once (station_watch) once this
+ * answer has gone, the bridge's own network down while they are.  Kept in
+ * memory alone, and only once they join: a restart forgets them, and the
+ * computer sends them again.  What came of it is on /status ("wifi given").
+ * Neither the name nor the password is logged or sent back. */
+static esp_err_t wifi_handler(httpd_req_t *req)
+{
+    static char body[GIVEN_BODY_MOST + 1];
+    static char ssid[3 * 32 + 1], password[3 * 64 + 1];
+    if (req->content_len <= 0 || req->content_len > GIVEN_BODY_MOST) {
+        return refuse(req, STATUS_MALFORMED, "Wi-Fi details are ssid= and password=, form-encoded.\n");
+    }
+    size_t received = 0;
+    while (received < req->content_len) {
+        int got = httpd_req_recv(req, body + received, req->content_len - received);
+        if (got <= 0) {
+            return refuse(req, STATUS_CUT_OFF, "The details were cut off. Nothing was tried.\n");
+        }
+        received += (size_t)got;
+    }
+    body[received] = 0;
+    password[0] = 0;
+    const bool well_formed = httpd_query_key_value(body, "ssid", ssid, sizeof(ssid)) == ESP_OK &&
+                             httpd_query_key_value(body, "password", password, sizeof(password)) != ESP_ERR_HTTPD_RESULT_TRUNC &&
+                             form_decode(ssid) && form_decode(password);
+    const size_t ssid_len = strlen(ssid), password_len = strlen(password);
+    memset(body, 0, sizeof(body));
+    if (!well_formed || ssid_len == 0 || ssid_len > 32 || (password_len > 0 && password_len < 8) || password_len > 64) {
+        memset(password, 0, sizeof(password));
+        return refuse(req, STATUS_MALFORMED, "A Wi-Fi name is 1 to 32 bytes, a password none or 8 to 64. "
+                      "Nothing was tried.\n");
+    }
+    bool taken = false;
+    taskENTER_CRITICAL(&s_given_lock);
+    if (!s_try_given && s_given != GIVEN_TRYING) {
+        memset(&s_given_config, 0, sizeof(s_given_config));
+        memcpy(s_given_config.sta.ssid, ssid, ssid_len);
+        memcpy(s_given_config.sta.password, password, password_len);
+        s_given_config.sta.pmf_cfg.capable = true;
+        s_given_config.sta.pmf_cfg.required = false;
+        s_given = GIVEN_TRYING;
+        s_try_given = taken = true;
+    }
+    taskEXIT_CRITICAL(&s_given_lock);
+    memset(password, 0, sizeof(password));
+    if (!taken) {
+        return refuse(req, STATUS_UNAVAILABLE, "Details given earlier are being tried. Nothing was tried.\n");
+    }
+    char reply[200];
+    snprintf(reply, sizeof(reply), "Trying them for %d s; the bridge's own network goes meanwhile. Joined, it "
+             "stays on that network; if not, it comes back here, and /status says why.\n", GIVEN_TRY_MS / 1000);
+    httpd_resp_set_status(req, STATUS_TRYING);
+    httpd_resp_set_type(req, "text/plain");
+    return httpd_resp_sendstr(req, reply);
 }
 
 static esp_err_t start_access_point(void)
@@ -1261,12 +1506,14 @@ static esp_err_t start_access_point(void)
     char name[24];
     snprintf(name, sizeof(name), BRIDGE_NAME_FORMAT, mac[4], mac[5]);
 
-    wifi_config_t station = {0};
-    bool have_station = read_stock_wifi(&station);
-    esp_netif_t *sta_netif = have_station ? esp_netif_create_default_wifi_sta() : NULL;
-    if (sta_netif != NULL) {
-        esp_netif_set_hostname(sta_netif, name);
+    /* The station too, without the stock Wi-Fi: details may be given later. */
+    esp_netif_t *sta_netif = esp_netif_create_default_wifi_sta();
+    if (sta_netif == NULL) {
+        return ESP_FAIL;
     }
+    esp_netif_set_hostname(sta_netif, name);
+    wifi_config_t station = {0};
+    s_have_home = read_stock_wifi(&station);
 
     wifi_init_config_t init = WIFI_INIT_CONFIG_DEFAULT();
     ESP_ERROR_CHECK(esp_wifi_init(&init));
@@ -1281,7 +1528,7 @@ static esp_err_t start_access_point(void)
     config->ap.max_connection = 2;
     config->ap.authmode = WIFI_AUTH_OPEN;
 
-    if (sta_netif != NULL) {
+    if (s_have_home) {
         station.sta.pmf_cfg.capable = true;
         station.sta.pmf_cfg.required = false;
         s_sta_trying = true;
@@ -1293,12 +1540,24 @@ static esp_err_t start_access_point(void)
         ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_AP, config));
     }
     memset(&station, 0, sizeof(station));
-    ESP_ERROR_CHECK(sta_netif != NULL ? start_station() : esp_wifi_start());
-    if (sta_netif != NULL) {
+    ESP_ERROR_CHECK(s_have_home ? start_station() : esp_wifi_start());
+    if (s_have_home) {
         ESP_LOGI(TAG, "joining the home network; own network only if that fails");
-        xTaskCreate(station_watch, "sta_watch", 2048, NULL, 5, NULL);
     } else {
         ESP_LOGI(TAG, "AP ready: %s", config->ap.ssid);
+    }
+    xTaskCreate(station_watch, "sta_watch", 3072, NULL, 5, NULL);
+    return ESP_OK;
+}
+
+/* Each connection made to the helper: one while it is on a home network
+ * (never both at once) reached it there, which keeps the details given. */
+static esp_err_t on_connection(httpd_handle_t server, int socket)
+{
+    (void)server;
+    (void)socket;
+    if (s_sta_ip != 0) {
+        s_heard = true;
     }
     return ESP_OK;
 }
@@ -1306,6 +1565,7 @@ static esp_err_t start_access_point(void)
 static esp_err_t start_web_server(void)
 {
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
+    config.open_fn = on_connection;
     config.stack_size = 8192;
     config.recv_wait_timeout = 20;
     config.send_wait_timeout = 20;
@@ -1325,6 +1585,10 @@ static esp_err_t start_web_server(void)
         .uri = "/status", .method = HTTP_GET, .handler = status_handler, .user_ctx = NULL,
     };
     ESP_ERROR_CHECK(httpd_register_uri_handler(server, &status));
+    const httpd_uri_t wifi = {
+        .uri = "/wifi", .method = HTTP_POST, .handler = wifi_handler, .user_ctx = NULL,
+    };
+    ESP_ERROR_CHECK(httpd_register_uri_handler(server, &wifi));
 #ifdef BRIDGE_NVS_READOUT
     const httpd_uri_t nvs = {
         .uri = "/nvs", .method = HTTP_GET, .handler = nvs_handler, .user_ctx = NULL,

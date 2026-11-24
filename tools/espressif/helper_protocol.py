@@ -13,6 +13,10 @@ and refuses what is unsafe:
   alone, so a write done again rewrites nothing it finished. `whole` keeps the
   old bytes and puts them back if the new ones do not read back right.
 - POST /erase?at=&len=&table=: a range cleared and checked clear.
+- POST /wifi: Wi-Fi details (ssid=, password=, form-encoded, as the helper's
+  own page sends them), tried at once on the radio its own network is on, and
+  kept in memory only if they join; /status then says what came of them
+  (GIVEN).
 - GET /info, /efuse, /status and POST /restart, as before; and POST /update, a
   whole app image into the other slot, as the bridge always took.
 
@@ -27,6 +31,7 @@ from __future__ import annotations
 
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from typing import Callable
 
@@ -50,7 +55,14 @@ SPOILT_AGAIN_AFTER = 1.0
 MALFORMED, UNSAFE, OUTSIDE = 400, 409, 416
 CUT_OFF, SPOILT = 408, 422
 FAILED, UNAVAILABLE = 500, 503
+# Wi-Fi details taken (POST /wifi), tried once the answer has gone.
+TRYING = 202
 REFUSALS = (MALFORMED, UNSAFE, OUTSIDE)
+# What /status says the last Wi-Fi details given (POST /wifi) came to, after
+# GIVEN: being tried, joined, or not joined and why (given_text in main.c; a
+# test keeps both alike).
+GIVEN = "wifi given: "
+GIVEN_TRYING, GIVEN_JOINED, GIVEN_NOT_JOINED = "trying", "joined", "not joined"
 # The helper is on the device's network, not the internet: no proxy set on
 # this computer may take its requests (as setup_network's).
 _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -171,6 +183,21 @@ class Helper:
     def version(self) -> tuple[int, ...] | None:
         lines = self._text("/status").splitlines()
         return version_of(lines[0]) if lines else None
+
+    def given(self) -> str | None:
+        """What the last Wi-Fi details given came to (GIVEN_*, a reason after
+        GIVEN_NOT_JOINED), from /status; None where none were given."""
+        for line in self._text("/status").splitlines():
+            if line.startswith(GIVEN):
+                return line[len(GIVEN):].strip()
+        return None
+
+    def give_wifi(self, ssid: str, password: str) -> str:
+        """Wi-Fi details for the helper to join, sent once: it answers before it
+        tries them, its own network going meanwhile, and only given() says
+        what came of them. Refused for details no network can have."""
+        body = urllib.parse.urlencode({"ssid": ssid, "password": password}).encode("ascii")
+        return self._text("/wifi", body, tries=1)
 
     def writes(self) -> bool:
         """Whether this is a helper that takes writes (FIRST_VERSION on), not an

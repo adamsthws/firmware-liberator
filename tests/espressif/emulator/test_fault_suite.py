@@ -911,8 +911,8 @@ class ScenarioTests(unittest.TestCase):
 
     def test_the_composite_faults_are_listed(self):
         ids = {sc["id"] for sc in fs.scenarios()}
-        for wanted in ("sonoff>tasmota:C3:ownnet-cut",
-                       "sonoff>esphome:C3:ownnet-dropupload",
+        for wanted in ("sonoff>tasmota:C3:ownnet-cut", "sonoff>tasmota:C3:ownnet-given",
+                       "sonoff>esphome:C3:ownnet-dropupload", "sonoff>esphome:C3:ownnet-given",
                        "sonoff>esphome:D5w@50:deviceoff-1", "sonoff>tasmota:S1sb@50:deviceoff-1",
                        "sonoff>tasmota:S1tb@10:deviceoff-1", "sonoff>tasmota:S1self@50:crash-1",
                        "esphome>tasmota:G1:seven-times", "sonoff>tasmota:F4:seven-times",
@@ -1676,7 +1676,9 @@ class ScenarioTests(unittest.TestCase):
         cut = {"fault": "ownnet", "arg": "cut"}
         self.assertTrue(fs.not_fired(cut, {}, True))
         self.assertFalse(fs.not_fired(cut, {"cut_after_upload": True}, True))
-
+        given = {"fault": "ownnet", "arg": "given"}
+        self.assertTrue(fs.not_fired(given, {}, True))   # the installer never joined with what it was given
+        self.assertFalse(fs.not_fired(given, {"installer_given_wifi": True}, True))
 
     def test_a_ctrl_c_the_run_never_logged_never_happened(self):
         for fault, arg in (("ctrlc", "once"), ("ctrlc", "apart"), ("cancel", "switch")):

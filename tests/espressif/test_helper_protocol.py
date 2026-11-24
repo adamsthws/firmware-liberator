@@ -69,6 +69,8 @@ class StandIn:
         self.drop_next_answer = False
         self.spoil_next = False
         self.restart_answer = 200
+        self.given = ""        # what /status says of Wi-Fi details given, a line or nothing
+        self.wifi: list[bytes] = []   # each POST /wifi body
 
     def table(self) -> str:
         """The table a write is checked against (table_in_use in main.c): at
@@ -169,7 +171,8 @@ def serve(stand_in: StandIn) -> tuple[http.server.HTTPServer, str]:
                 return None
             if path == "/status":
                 fallback = b"" if stand_in.fallback() is not None else b"fallback: none - nothing but this helper would start\n"
-                return self.answer(200, b"bridge 5.0.0\nhome network: joined 192.0.2.50\n" + fallback)
+                return self.answer(200, b"bridge 5.0.0\nhome network: joined 192.0.2.50\n" + stand_in.given.encode()
+                                   + fallback)
             if path == "/efuse":
                 return self.answer(200, b"E" * 16)
             if path == "/info":
@@ -205,6 +208,12 @@ def serve(stand_in: StandIn) -> tuple[http.server.HTTPServer, str]:
                     stand_in.drop_next_answer = False
                     return self.cut()
                 return self.answer(200, b"Upload verified. Rebooting into the new application...\n")
+            if path == "/wifi":
+                stand_in.wifi.append(self.rfile.read(int(self.headers.get("Content-Length", "0"))))
+                details = urllib.parse.parse_qs(stand_in.wifi[-1].decode(), keep_blank_values=True)
+                if not 1 <= len(details.get("ssid", [""])[0].encode()) <= 32:
+                    return self.answer(helper_protocol.MALFORMED, b"A Wi-Fi name is 1 to 32 bytes.\n")
+                return self.answer(helper_protocol.TRYING, b"Trying them for 20 s.\n")
             if "at" not in q or "table" not in q or (path == "/write" and "sha256" not in q):
                 self.drain()
                 return self.answer(helper_protocol.MALFORMED, b"A write is at=, sha256= and table=.\n")
@@ -658,6 +667,38 @@ class AnswersTests(StandInTestCase):
             self.assertEqual(str(helper_protocol.classified(status, "said")), "said")
 
 
+class GivenWifiTests(StandInTestCase):
+    """Wi-Fi details for the helper to join (POST /wifi), and what came of
+    them (/status)."""
+
+    def test_the_details_go_form_encoded_as_its_page_sends_them_once(self):
+        self.assertIn("Trying", self.helper.give_wifi("Home 2G & co", "a pass=word"))
+        self.assertEqual(urllib.parse.parse_qs(self.device.wifi[0].decode()),
+                         {"ssid": ["Home 2G & co"], "password": ["a pass=word"]})
+        self.device.fail.append(("/wifi", 0))   # an answer lost: its network may be going already
+        with self.assertRaises(helper_protocol.NoAnswer):
+            self.helper.give_wifi("Home-2G", "a password")
+        self.assertEqual(self.posts("/wifi"), 2)   # not sent again by itself
+
+    def test_an_open_network_goes_with_no_password(self):
+        self.helper.give_wifi("Home-2G", "")
+        self.assertEqual(urllib.parse.parse_qs(self.device.wifi[0].decode(), keep_blank_values=True),
+                         {"ssid": ["Home-2G"], "password": [""]})
+
+    def test_details_no_network_can_have_are_refused(self):
+        with self.assertRaises(helper_protocol.Refused):
+            self.helper.give_wifi("x" * 33, "a password")
+
+    def test_what_came_of_them_is_read_from_its_status(self):
+        self.assertIsNone(self.helper.given())
+        for line, said in (("wifi given: trying\n", helper_protocol.GIVEN_TRYING),
+                           ("wifi given: joined\n", helper_protocol.GIVEN_JOINED),
+                           ("wifi given: not joined: no network of that name\n",
+                            "not joined: no network of that name")):
+            self.device.given = line
+            self.assertEqual(self.helper.given(), said)
+
+
 class SharedWithTheHelperTests(unittest.TestCase):
     """The values the helper's C and this computer's side must agree on, each
     written once on either side."""
@@ -694,18 +735,37 @@ class SharedWithTheHelperTests(unittest.TestCase):
         self.assertEqual(statuses, {"MALFORMED": helper_protocol.MALFORMED, "UNSAFE": helper_protocol.UNSAFE,
                                     "OUTSIDE": helper_protocol.OUTSIDE, "CUT_OFF": helper_protocol.CUT_OFF,
                                     "SPOILT": helper_protocol.SPOILT, "FAILED": helper_protocol.FAILED,
-                                    "UNAVAILABLE": helper_protocol.UNAVAILABLE})
+                                    "UNAVAILABLE": helper_protocol.UNAVAILABLE, "TRYING": helper_protocol.TRYING})
         self.assertEqual(set(helper_protocol.REFUSALS), {400, 409, 416})
 
     def test_the_helpers_own_endpoints_answer_by_the_names_alone(self):
         for name in ("read_range", "flash_sha256_handler", "write_handler", "erase_handler", "restart_handler",
-                     "update_handler", "upload"):
+                     "wifi_handler", "update_handler", "upload"):
             with self.subTest(name=name):
                 body = re.search(rf"^static \w+ \*?{name}\(.*?^}}$", self.source, re.MULTILINE | re.DOTALL)
                 self.assertIsNotNone(body, name)
                 self.assertNotRegex(body.group(0), r'"\d{3} ', name)
 
 
+    def test_details_that_joined_are_kept_while_the_computer_looks_for_the_helper(self):
+        # Taken back only once the computer has stopped looking for it there.
+        from tools.autoflash.routes.espressif import installer
+        self.assertGreater(int(self.define("GIVEN_UNHEARD_MS")) / 1000, installer.GIVEN_WAIT)
+
+    def test_a_leave_of_its_own_says_nothing_of_a_try(self):
+        # Stopping Wi-Fi to change networks, its event late, is no reason a try did not join.
+        handler = re.search(r"^static void on_wifi_event\(.*?^}$", self.source, re.MULTILINE | re.DOTALL).group(0)
+        self.assertRegex(handler, r"if \(reason != WIFI_REASON_ASSOC_LEAVE\) \{\s+s_sta_reason = reason;")
+
+    def test_what_details_given_came_to(self):
+        # given_text's words, after the status line's own, are what the computer reads.
+        body = re.search(r"^static const char \*given_text\(void\)\n\{(.*?)^\}$", self.source,
+                         re.MULTILINE | re.DOTALL).group(1)
+        said = re.findall(r'return "([^"]+)";', body)
+        self.assertEqual(said[:2], [helper_protocol.GIVEN_TRYING, helper_protocol.GIVEN_JOINED])
+        self.assertTrue(all(word.startswith(helper_protocol.GIVEN_NOT_JOINED) for word in said[2:]), said)
+        self.assertIn(f'"{helper_protocol.GIVEN}%s\\n"', self.source)
+        self.assertRegex(self.source, r'\.uri = "/wifi", \.method = HTTP_POST')
 
 
 if __name__ == "__main__":

@@ -44,6 +44,7 @@ NOT_EVERYWHERE: dict[str, tuple[tuple[str, ...], str]] = {
     "seven-times": (("conversion", "espressif"), f"seven power cuts erase a Tasmota's settings: {TASMOTA}"),
     "ownnet-cut": (("conversion", "espressif"), INSTALLER),
     "ownnet-dropupload": (("conversion", "espressif"), INSTALLER),
+    "ownnet-given": (("espressif",), INSTALLER),
     "safemode-ten": (("conversion",), f"ESPHome's safe mode, on a converted device: {FIRST_STAGE}"),
     "ownbuild-replaced": (("conversion",), "a build of its own, an ESPHome builder's, which the tool leaves be "
                                            f"unless told to replace it: {FIRST_STAGE}, whosever the build"),
@@ -61,6 +62,9 @@ NOT_IN: dict[str, dict[Cell, str]] = {
 # off; finding it cannot be moves it to NOT_EVERYWHERE, with why.
 NOT_YET: dict[str, tuple[Cell, ...]] = {
     "legacy": (("conversion", "beken"),),
+    # A readout reaches the reader on its own network as a conversion does
+    # (readout_espressif.find_bridge), and gives it the Wi-Fi there alike.
+    "ownnet-given": (("readout", "espressif"),),
 }
 
 

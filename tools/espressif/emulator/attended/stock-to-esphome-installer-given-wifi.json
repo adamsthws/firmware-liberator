@@ -1,0 +1,71 @@
+{
+ "about": "From Sonoff's firmware to ESPHome, the router off as the backup begins, so the installer raises its own network; the person joins it as asked, the router back on, and types the Wi-Fi details when asked (--wifi): the installer joins with them and the run carries on over the home Wi-Fi",
+ "covers": [
+  "from-sonoff",
+  "wifi-typed"
+ ],
+ "start": "fresh",
+ "minutes": 60,
+ "args": [
+  "--wifi"
+ ],
+ "answers": [
+  {
+   "when": "Press any key",
+   "type": "x",
+   "shows": [
+    "^ *-- You'll need:$",
+    "^ *- Keep the device powered and this computer on \\(don't interrupt it\\)\\.$"
+   ]
+  },
+  {
+   "when": "Which firmware should the device have",
+   "type": "2\r",
+   "never": [
+    "^ *-- You'll need:$"
+   ]
+  },
+  {
+   "when": "Stage +\\d+ - Backing up Sonoff firmware",
+   "router": "off",
+   "anywhere": true,
+   "after": 3
+  },
+  {
+   "when": "\\(open - no password\\)",
+   "router": "on",
+   "anywhere": true
+  },
+  {
+   "when": "\\(open - no password\\)",
+   "wifi": "join",
+   "anywhere": true,
+   "after": 5
+  },
+  {
+   "when": "Type your Wi-Fi's name and password now",
+   "type": "y\r"
+  },
+  {
+   "when": "Wi-Fi network name",
+   "type": "PICSimLabWifi\r"
+  },
+  {
+   "when": "Wi-Fi password",
+   "type": "\r"
+  },
+  {
+   "when": "Same password again",
+   "type": "\r"
+  },
+  {
+   "when": "Back to your usual Wi-Fi",
+   "wifi": "home",
+   "anywhere": true
+  }
+ ],
+ "expect": {
+  "exit": 0,
+  "result": "Converted"
+ }
+}

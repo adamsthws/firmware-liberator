@@ -46,6 +46,17 @@ check.
   Where Sonoff's firmware ran from the second half of memory, the installer
   moves itself there first. A run stopped at any point of it and carried on
   finishes as one never stopped would.
+- When the installer cannot join your Wi-Fi, the tool asks you to join the
+  installer's own network, as before, and now gives it your Wi-Fi there: the
+  details it holds, or those you type when it asks. The installer joins with
+  them and the run carries on over your Wi-Fi, or the tool says why they did
+  not join (no network of that name, or a password refused) and asks again,
+  or carries on through the installer's network. Joined where your computer
+  cannot reach it, as on a guest network, the installer takes the details
+  back and raises its own network again, and the tool says so. WPA3 networks are joined too. You can type them on the
+  installer's own page too. A readout's reader is given them the same way.
+  The installer keeps them in its memory only, and the password never goes
+  into the run's log or its report.
 - A device left on the installer can go back to Sonoff's firmware: the
   installer restarts into it where it is there as its backup has it, or
   writes it back from its backup first, its firmware made whole only after

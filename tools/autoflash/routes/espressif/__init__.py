@@ -257,7 +257,8 @@ STEP_VERIFIERS = {**tasmota.STEP_VERIFIERS, "U1": update.still_updated, "U5": up
 STARTUP_FIRMWARE_STEPS = {"X1", "E1", "E2", "E3", "G1"}
 # The steps whose transfers go through the installer: it raises its own
 # network once off the home one a while, and the step carried on there goes
-# around the router (installer.reach_bridge). The mover raises one too, but
+# around the router (installer.reach_bridge), or gives the installer the
+# Wi-Fi to join (installer.give_installer_wifi). The mover raises one too, but
 # its uploads go to it on the home network only. By their handler, as D5 and
 # I1 are the hub's too, on Tasmota.
 OWN_NETWORK_STEPS = {installer.step_backup, helper.step_bootloader, helper.step_esphome_install,

@@ -274,6 +274,33 @@ the helper again.
 `POST /tasmota-settings` is gone: the computer builds Tasmota's settings and
 writes them as any other bytes.
 
+**Wi-Fi given on its own network.** `POST /wifi` takes a network's name and
+password, form-encoded (`ssid=`, `password=`), as the form on the helper's
+page sends them and as the computer does once it has joined the helper's own
+network (`installer.give_installer_wifi`). The helper answers 202 at once,
+then, after `GIVEN_AFTER_MS`, takes its own network down and tries them for
+`GIVEN_TRY_MS`. Joined, it stays on that network, and keeps the details for
+trying the home network again once something reaches it there - the
+computer, finding it; nothing does within `GIVEN_UNHEARD_MS` (a guest
+network, say, joins but keeps devices apart), or they did not join, it
+raises its own network again and keeps the details it had. `/status` says
+what came of them on a line `wifi given: ` (`trying`, `joined`, or `not
+joined` with why: no network of that name, refused as the password may be
+wrong, no address given, nothing reached it there), and the page says the
+same, declaring UTF-8 so that a name typed on it comes as the computer would
+send it. A leave of its own (`WIFI_REASON_ASSOC_LEAVE`, Wi-Fi stopped to
+change networks) is no reason a try did not join: its event can come late. The details are kept in memory only, never in flash
+(before the backup nothing of Sonoff's may change), so a restart forgets
+them and the computer gives them again; neither the name nor the password is
+logged or sent back. It tries them on one radio, its own network down
+meanwhile, as 4.4.1 found the two together unreliable; so the computer learns
+what came of them by finding the helper on the home network, or back on its
+own and reading `/status` there. The helper still raises its own network
+after `STA_WINDOW_MS` without an address on the home network, and tries the
+home network again every `HOME_RETRY_EVERY_MS` while nobody is joined to it:
+the tool joins it within that time and goes on through it or gives it the
+Wi-Fi, so neither needs changing.
+
 5.0.0 is built for size (`sdkconfig.defaults`: `-Os`, logs at warnings but its
 own, no IPv6 or enterprise Wi-Fi, no IRAM speed-ups, newlib's small printf),
 about four fifths of 4.4.7, so it fits at 0x20000 in front of
