@@ -125,6 +125,75 @@ class IncludedFilesTests(unittest.TestCase):
             self.build_with(self.CONFIG, {})
 
 
+class ChipRowsTests(unittest.TestCase):
+    """A chip's parts published (update_firmware.py esp32c3 bridge, ...): each
+    changed file's row in artifacts/README.md made to say it, as the other
+    commands' are, where it once was left to be written by hand (seen: the
+    ESP32 bridge's row left with the hash of a build before)."""
+
+    OLD = {"file": "artifacts/autoflash-bridge-esp32-5.0.0.bin", "sha256": "a" * 64, "size": 1}
+    NEW = {"file": "artifacts/autoflash-bridge-esp32-5.0.0.bin", "sha256": "b" * 64, "size": 2}
+    ROW = f"| `autoflash-bridge-esp32-5.0.0.bin` | The bridge | `{'a' * 64}` |\n"
+
+    def test_only_a_pin_of_a_file_has_a_row(self):
+        # A pin of a source's hash alone, no file, is none (seen: KeyError in the real firmware.json).
+        bare = {"file": "artifacts/x.bin", "sha256": "c" * 64}
+        sections = {"esp32": {"bridge": self.NEW, "note": "x", "source": {"sha256": "d" * 64}, "x": bare}}
+        self.assertEqual(uf.file_pins(sections), [self.NEW, bare])
+
+    def test_an_earlier_builds_row_says_the_new_file_and_one_with_none_is_said(self):
+        renamed = dict(self.NEW, file="artifacts/autoflash-bridge-esp32-5.0.1.bin")
+        readme, missing = uf.with_rows("# Files\n" + self.ROW, {"esp32": {"bridge": renamed}}, lambda name: False)
+        self.assertEqual(readme, "# Files\n" + self.ROW.replace("5.0.0", "5.0.1").replace("a" * 64, "b" * 64))
+        self.assertEqual(missing, [])
+        # One with its row already passed over, the rest still looked at.
+        has_row = {"file": "artifacts/other.bin", "sha256": "c" * 64}
+        readme, _ = uf.with_rows("| `other.bin` | x | `" + "c" * 64 + "` |\n" + self.ROW,
+                                 {"esp32": {"other": has_row, "bridge": renamed}}, lambda name: False)
+        self.assertIn("autoflash-bridge-esp32-5.0.1.bin", readme)
+        # Not another part's row, nor one whose file is still there (kept for runs begun before).
+        other = {"esp32c3": {"bridge": dict(renamed, file="artifacts/autoflash-bridge-esp32c3-5.0.1.ota")}}
+        self.assertEqual(uf.with_rows("# Files\n" + self.ROW, other, lambda name: False),
+                         ("# Files\n" + self.ROW, ["autoflash-bridge-esp32c3-5.0.1.ota"]))
+        self.assertEqual(uf.with_rows("# Files\n" + self.ROW, {"esp32": {"bridge": renamed}}, lambda name: True),
+                         ("# Files\n" + self.ROW, ["autoflash-bridge-esp32-5.0.1.bin"]))
+
+    def test_rows_follow_the_pins_not_what_this_command_changed(self):
+        # A part failing after the one before it saved its pins: run again, nothing
+        # changes, and that one's row was left saying the file before.
+        renamed = dict(self.NEW, file="artifacts/autoflash-bridge-esp32-5.0.1.bin")
+        with tempfile.TemporaryDirectory() as tmp:
+            readme = Path(tmp) / "README.md"
+            readme.write_text(self.ROW, encoding="utf-8")
+            pins = {"espressif": {"esp32": {"bridge": dict(renamed)}}}
+            with mock.patch.object(uf, "ARTIFACTS_README", readme), mock.patch.object(uf, "load_pins", return_value=pins), \
+                    mock.patch.object(uf, "save_pins"), mock.patch.dict(uf.ESP32_PARTS, {"bridge": lambda found: None}), \
+                    mock.patch.object(uf, "left_to_do"):
+                uf.command_chip(argparse.Namespace(command="esp32", parts=["bridge"], table_from=[]))
+            self.assertEqual(readme.read_text(encoding="utf-8"),
+                             self.ROW.replace("5.0.0", "5.0.1").replace("a" * 64, "b" * 64))
+
+    def test_a_row_left_behind_by_a_build_before_is_made_right(self):
+        # The same file built again: no change of pin to follow, the row wrong all the same.
+        self.assertEqual(uf.with_pinned_hashes(self.ROW + "| `other.bin` | x | `" + "c" * 64 + "` |\n",
+                                               {"esp32": {"bridge": self.NEW, "note": "x"}}),
+                         self.ROW.replace("a" * 64, "b" * 64) + "| `other.bin` | x | `" + "c" * 64 + "` |\n")
+
+    def test_a_chips_command_writes_the_rows(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            readme = Path(tmp) / "README.md"
+            readme.write_text(self.ROW, encoding="utf-8")
+            pins = {"espressif": {"esp32": {"bridge": dict(self.OLD)}}}
+
+            def bridge(found):
+                found["espressif"]["esp32"]["bridge"] = dict(self.NEW)
+            with mock.patch.object(uf, "ARTIFACTS_README", readme), mock.patch.object(uf, "load_pins", return_value=pins), \
+                    mock.patch.object(uf, "save_pins"), mock.patch.dict(uf.ESP32_PARTS, {"bridge": bridge}), \
+                    mock.patch.object(uf, "left_to_do"):
+                uf.command_chip(argparse.Namespace(command="esp32", parts=["bridge"], table_from=[]))
+            self.assertIn("b" * 64, readme.read_text(encoding="utf-8"))
+
+
 class ESPHomeRebuildTests(unittest.TestCase):
     """An ESPHome build again on the release pinned, in a made-up checkout: one no
     release has published keeps its version, and every device's config, built or
