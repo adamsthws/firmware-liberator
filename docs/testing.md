@@ -745,6 +745,31 @@ Tasmota the installer moves itself into `ota_1` first (`S1self`). The classic
 ESP32s' test copies run Sonoff's firmware from `ota_0`, as a device fresh from
 the box does, so there the installer starts in `ota_1` and does not move.
 
+A second S60 copy, `12:34:56:e3:2d:f1` (`public_dump.COPIES`, made with
+`public_dump.py --copy ota0 sonoff-s60`), runs Sonoff's firmware from `ota_0`:
+the dump's two apps swap slots and `ota_0` is selected, so the installer goes
+into `ota_1` and never moves (its `S1self` scenarios are NOT-FIRED). The dump's
+`ota_0` holds an earlier release of Sonoff's firmware (built October 2023,
+reporting 1.1.1), which verifies and, selected, starts on the later
+release's settings and comes online on the stub. The copy runs the later
+release all the same, as the first copy does, so the two differ only in the
+slot; each keeps the other release in its other slot, as an updated device
+does, and the update at C2 writes the installer over it.
+
+Run the suite on either copy by its MAC. Its results are kept apart, in a
+folder named for the copy (`suite-stub-ota0`, from `test_copy` in its
+`device.json`), and its saved starting devices too (their names end in its
+MAC's last four digits, `-2df1`, once the first copy has its own):
+
+```sh
+python3 tools/espressif/emulator/public_dump.py --copy ota0 sonoff-s60
+tools/espressif/emulator/fault_suite.py --device=12:34:56:e3:2d:f1 --stub-cloud prep
+tools/espressif/emulator/fault_suite.py --device=12:34:56:e3:2d:f1 --stub-cloud batch all.txt
+tools/espressif/emulator/fault_suite.py --device=12:34:56:e3:2d:f1 --stub-cloud report
+```
+
+`--device=12:34:56:e3:2d:f0` runs the first copy, into `suite-stub`.
+
 #### Running it (Espressif)
 
 ```sh
