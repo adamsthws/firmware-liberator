@@ -9,8 +9,9 @@ port QEMU forwards (archive/bridge/README.md says what each should do).
 The device is made up: ESPHome's bootloader, Sonoff's S60 table, the helper
 in ota_1 and an empty ota_0 (so it has no fallback), and saved Wi-Fi for
 QEMU's own open network, so the helper joins it as it would a home network.
-Then, on a device made afresh: what the Tasmota route needs of it (its boot
-selection left alone, a restart onto a new table).
+Then, each on a device made afresh: what the Tasmota route needs of it (its
+boot selection left alone, a restart onto a new table), and Wi-Fi details
+given to it (POST /wifi), which take about four minutes.
 Each chip runs in a container of its own, started again on the same flash
 where a check needs the device switched off and on, and stopped once its
 checks end; the exit status is 0 only if every check passed.
@@ -20,6 +21,7 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import re
 import socket
 import struct
 import subprocess
@@ -27,6 +29,7 @@ import sys
 import tempfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -43,6 +46,11 @@ QEMU_NETWORK = b"PICSimLabWifi"
 LAYOUT = layouts.SONOFF_DUAL_OTA
 TABLE_END = plans.TABLE_ADDRESS + plans.SECTOR
 STARTS_WITHIN = 120
+# How long a request to the helper may take (Device.ask).
+ASK_WITHIN = 60
+# How long a group of checks keeps its emulator, past the helper starting:
+# a container left running out lives no longer than this (emulator()).
+CHECKS_WITHIN = 600
 QEMU = {
     "esp32c3": ("qemu-system-riscv32 -machine esp32c3-picsimlab "
                 "-global driver=nvram.esp32c3.efuse,property=drive,value=efuse "
@@ -91,7 +99,7 @@ class Device:
     def ask(self, path: str, data: bytes | None = None) -> tuple[int, bytes]:
         request = urllib.request.Request(self.base + path, data=data, method="POST" if data is not None else "GET")
         try:
-            with urllib.request.urlopen(request, timeout=60) as answer:
+            with urllib.request.urlopen(request, timeout=ASK_WITHIN) as answer:
                 return answer.status, answer.read()
         except urllib.error.HTTPError as exc:
             return exc.code, exc.read()
@@ -105,7 +113,7 @@ class Device:
         helper's answer, by its status."""
         host, port = self.base.removeprefix("http://").split(":")
         sha = hashlib.sha256(data).hexdigest()
-        with socket.create_connection((host, int(port)), timeout=60) as sock:
+        with socket.create_connection((host, int(port)), timeout=ASK_WITHIN) as sock:
             sock.sendall(f"POST /write?at={at:#x}&sha256={sha}&table={table}&whole=0 HTTP/1.1\r\n"
                          f"Host: {host}\r\nContent-Length: {len(data)}\r\n\r\n".encode() + data[:len(data) // 2])
             sock.shutdown(socket.SHUT_WR)
@@ -127,6 +135,8 @@ def checks(chip: chips.Chip, device: Device) -> list[tuple[str, bool, str]]:
     def check(name: str, passed: bool, said: bytes = b"") -> None:
         found.append((name, passed, said.decode("utf-8", "replace").strip()))
 
+    code, page = device.ask("/")
+    check("its page says it is UTF-8, as its form sends a Wi-Fi name", code == 200 and b"<meta charset=utf-8>" in page)
     lines = device.info()
     table = lines.get("partition table sha256", "")
     check("/info names the table", table == LAYOUT.table_sha256)
@@ -232,34 +242,43 @@ def selection_checks(chip: chips.Chip, work: Path) -> list[tuple[str, bool, str]
     mover stands for an app other than the helper. The device switched off and
     on after each."""
     found = []
-    app = chip.bridge_app()
+    app, helper = chip.file("mover").read_bytes(), chip.bridge_app()
     for name, data, fallback in (("part of an app in the peer slot is never selected", app[:len(app) // 2], "none"),
+                                 ("the helper again in the peer slot is no fallback", helper, "none"),
                                  ("a whole app in the peer slot is selected as it starts", app, "ota_0")):
+        (work / "flash.bin").write_bytes(flash_for(chip))
         with emulator(chip, work) as device:
             put_app(device, data, device.info()["partition table sha256"])
         with emulator(chip, work) as device:
             said = device.info().get("fallback slot", "")
             found.append((name, said.split(" ")[0] == fallback, said))
             if fallback != "none":
-                put_app(device, data, device.info()["partition table sha256"])   # the same again: nothing written
-                device.write(0x100000, b"\1" * plans.SECTOR, device.info()["partition table sha256"])
+                table = device.info()["partition table sha256"]
+                put_app(device, data, table)   # the same again: nothing written
+                device.write(chip.bootloader_at, chip.file("bootloader").read_bytes(), table, whole=True)
+                device.write(plans.TABLE_ADDRESS, (ROOT / LAYOUT.table_file).read_bytes(), table, whole=True)
+                said = device.info().get("fallback slot", "")
+                found.append(("the bootloader and the table written leave the fallback",
+                              said.split(" ")[0] == fallback, said))
+                device.write(0x100000, b"\1" * plans.SECTOR, table)
                 said = device.info().get("fallback slot", "")
                 found.append(("a write makes the helper the next start first", said == "none", said))
     return found
 
 
 @contextlib.contextmanager
-def emulator(chip: chips.Chip, work: Path):
+def emulator(chip: chips.Chip, work: Path, within: float = CHECKS_WITHIN):
     """The device on `work`'s flash, started, until the block ends: as switched
-    on, then off. Its network only reaches this computer by the port forwarded
-    to the helper (restrict=on): the container shares this computer's
-    (--network host)."""
+    on, then off. Its container goes once it has started and run `within` s
+    more, the checks' own time, should this end without stopping it. Its
+    network only reaches this computer by the port forwarded to the helper
+    (restrict=on): the container shares this computer's (--network host)."""
     port, name = free_port(), f"autoflash-helper-check-{chip.key}-{time.time_ns()}"
     qemu = (f"/opt/qemu/bin/{QEMU[chip.key]} -net user,restrict=on,hostfwd=tcp:127.0.0.1:{port}-:80 "
             "-L /opt/qemu/pc-bios -display none -no-reboot -serial file:/work/uart.log -monitor none "
             "-drive file=/work/flash.bin,if=mtd,format=raw -drive file=/work/efuse.bin,if=none,format=raw,id=efuse")
     subprocess.run(["docker", "run", "-d", "--rm", "--name", name, "--network", "host", "-v", f"{work}:/work",
-                    "--entrypoint", "/usr/bin/timeout", IMAGE, "600", *qemu.split()],
+                    "--entrypoint", "/usr/bin/timeout", IMAGE, str(int(STARTS_WITHIN + within)), *qemu.split()],
                    check=True, capture_output=True)
     try:
         device = Device(port)
@@ -304,6 +323,92 @@ def layout_checks(chip: chips.Chip, work: Path) -> list[tuple[str, bool, str]]:
     return found
 
 
+# Wi-Fi details no network has (POST /wifi), and how long the helper may take
+# to be back on the home network once they have not joined: their try, and its
+# own network raised until it tries the home one again (HOME_RETRY_EVERY_MS).
+NO_SUCH_NETWORK = {"ssid": "autoflash-no-such-network", "password": "a made-up password"}
+BACK_WITHIN = 300
+# How long details given that joined are kept with nothing reaching the helper.
+UNHEARD = int(re.search(r"^#define GIVEN_UNHEARD_MS (\d+)$", (ROOT / "archive/bridge/main/main.c").read_text(
+    encoding="utf-8"), re.MULTILINE).group(1)) / 1000
+
+
+# How long wifi_checks keeps its emulator: two waits for the helper to be
+# back, the details kept unheard and the look after, and each request.
+WIFI_ASKS = 7
+WIFI_WITHIN = 2 * BACK_WITHIN + UNHEARD + 15 + WIFI_ASKS * ASK_WITHIN
+
+
+def logged(log: bytes, secret: str) -> bool:
+    """Whether `secret` is in `log` as given or as a form sent it (POST
+    /wifi's form encoding, or quoted in a URL)."""
+    return any(form.encode() in log for form in
+               {secret, urllib.parse.quote_plus(secret), urllib.parse.quote(secret)})
+
+
+def raised_after(log: bytes, said: bytes, line: bytes = b"AP ready") -> bool:
+    """Whether `line` is in `log` after the first `said`: the helper's own
+    network raised once something happened, not as it first started."""
+    at = log.find(said)
+    return at >= 0 and line in log[at + len(said):]
+
+
+# The helper's line as details given do not join (main.c's try_given).
+NOT_JOINED = b"the Wi-Fi details given did not join"
+
+
+def status_when(device: Device, wanted: bytes, within: float) -> bytes:
+    """/status once it says `wanted`, or the last it said within `within` s:
+    the helper is away while it tries Wi-Fi details, or on its own network."""
+    deadline, said = time.time() + within, b""
+    while time.time() < deadline:
+        try:
+            code, said = device.ask("/status")
+            if code == 200 and wanted in said:
+                return said
+        except OSError:
+            pass
+        time.sleep(3)
+    return said
+
+
+def wifi_checks(chip: chips.Chip, work: Path) -> list[tuple[str, bool, str]]:
+    """Wi-Fi details given (POST /wifi): refused where no network can have
+    them; tried, and none joined, said on /status, the helper back on the home
+    network with its own details after; then the home network's own, joined;
+    then given again and nothing reaching it there (GIVEN_UNHEARD_MS), taken
+    back and its own network raised. The password never in its log."""
+    (work / "flash.bin").write_bytes(flash_for(chip))
+    found = []
+    with emulator(chip, work, WIFI_WITHIN) as device:
+        code, said = device.ask("/wifi", b"ssid=" + b"x" * 33 + b"&password=")
+        found.append(("Wi-Fi details no network can have refused", code == helper_protocol.MALFORMED, said))
+        code, said = device.ask("/wifi", urllib.parse.urlencode(NO_SUCH_NETWORK).encode())
+        found.append(("Wi-Fi details taken, to be tried", code == helper_protocol.TRYING, said))
+        said = status_when(device, b"wifi given: not joined", BACK_WITHIN)
+        found.append(("details that did not join said why, the helper back with its own",
+                      b"wifi given: not joined: no network of that name" in said, said))
+        given = urllib.parse.urlencode({"ssid": QEMU_NETWORK.decode(), "password": ""}).encode()
+        code, said = device.ask("/wifi", given)
+        found.append(("the home network's details taken", code == helper_protocol.TRYING, said))
+        said = status_when(device, b"wifi given: joined", BACK_WITHIN)
+        found.append(("and joined", b"home network: joined" in said and b"wifi given: joined" in said, said))
+        code, said = device.ask("/wifi", given)
+        found.append(("given again", code == helper_protocol.TRYING, said))
+        time.sleep(UNHEARD + 15)   # nothing asked of it meanwhile
+        # Its own network up again, where it stays: the emulator's own station
+        # joins it once it is on the air (lcgamboa/qemu #15), and this computer
+        # does not reach it there. Its log says so.
+        log = (work / "uart.log").read_bytes()
+        taken_back = log.rfind(b"nothing reached the bridge with the Wi-Fi details given")
+        found.append(("joined where nothing reached it, taken back, its own network raised",
+                      taken_back > 0 and b"AP ready" in log[taken_back:], ""))
+    log = (work / "uart.log").read_bytes()
+    found.append(("its own network raised once they did not join", raised_after(log, NOT_JOINED), ""))
+    found.append(("the password given never logged", not logged(log, NO_SUCH_NETWORK["password"]), ""))
+    return found
+
+
 def run(chip: chips.Chip, work: Path) -> bool:
     (work / "flash.bin").write_bytes(flash_for(chip))
     (work / "efuse.bin").write_bytes(efuse_for(chip))
@@ -312,6 +417,7 @@ def run(chip: chips.Chip, work: Path) -> bool:
             found = checks(chip, device)
         found += selection_checks(chip, work)
         found += layout_checks(chip, work)
+        found += wifi_checks(chip, work)
     except TimeoutError as exc:
         print(f"{chip.label}: {exc}")
         return False

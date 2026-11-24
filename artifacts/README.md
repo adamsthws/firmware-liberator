@@ -12,8 +12,8 @@ is rebuilt and named. Earlier files are in `git log --all -- artifacts/`.
 
 | File | Purpose | SHA-256 |
 |---|---|---|
-| `autoflash-bridge-esp32c3-5.0.0.ota` | [The bridge](#the-bridge) for an ESP32-C3, wrapped for the stock updater with the S60's model | `a07cb23e0277a3f0a99ff3b669a5dd308cd0d061272e33fa1aa8517f0fad7e3a` |
-| `autoflash-bridge-esp32-5.0.0.bin` | The bridge for a classic ESP32, as a plain app the run wraps for each device's model | `a255687192f45b2992d672c88f671f2c74f898d69be735f7b006f19fd98612b3` |
+| `autoflash-bridge-esp32c3-5.0.0.ota` | [The bridge](#the-bridge) for an ESP32-C3, wrapped for the stock updater with the S60's model | `1b863645fcbad3e3f6f03e8c4fd8a07a7ca1c85c7a8bce862b044a1835f1ab80` |
+| `autoflash-bridge-esp32-5.0.0.bin` | The bridge for a classic ESP32, as a plain app the run wraps for each device's model | `682ae686061d0c8cdc0209bec433c30f3526cd827ccc6bda54d6d40d308aa0ed` |
 | `tasmota32c3-bluetooth.bin` | [The Berry-capable Tasmota](#the-interim-tasmota-and-its-settings-templates) an ESP32-C3 runs for a while on its original partition layout: the exact file the successful migrations used, from Tasmota's moving `install/firmware` branch ([source](../NOTICES.md#tasmota-derived-firmware)) | `a92cfadaff5a3c824f790471ba31464acd2076a24ff1fcad2de28574c5641708` |
 | `tasmota-settings-template-15.6.0.0.bin` | Tasmota's default settings with no Wi-Fi in them, which the run fills in on your computer for official Safeboot and Tasmota to start on, on an ESP32-C3 | `d63f03cb99540407037f36dc8155ec9b02d24425d3b02c52299713233e98f4a5` |
 | `tasmota-settings-template-esp32-15.6.0.0.bin` | The same for a classic ESP32 | `7c790d6d445756cf7124841136a676741fbad33020706a8dd477e3dc51fbef49` |
@@ -54,8 +54,9 @@ over itself or for another partition table. It starts even after an upload
 into Sonoff's slot was cut off part way, and its status page then says
 `fallback: none`. Failing to join, it raises its own open network,
 `autoflash-recovery-XXXX` (the last two bytes of the device's Wi-Fi MAC), and
-tries the home one again every three minutes while nobody is joined to it.
-On a device whose partition table is at 0xC000 (the
+tries the home one again every three minutes while nobody is joined to it;
+there it takes your Wi-Fi's name and password, typed on its page or sent by
+the run, and joins that. On a device whose partition table is at 0xC000 (the
 BASICR4's) the run has it copy that table to 0x8000 first. [`../archive/bridge/README.md`](../archive/bridge/README.md) has its
 source and endpoints. 4.4.6 to 5.0.0 have been tested in the emulator, and
 bridges up to 4.4.5 on real devices too.

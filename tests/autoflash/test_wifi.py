@@ -177,7 +177,11 @@ class BackupWifiTests(unittest.TestCase):
         from tools.autoflash import setup_network
         for status, expected in (("bridge 5.0.0\nhome network: joined 192.0.2.50\n", ("Home-2G", "pw")),
                                  ("bridge 5.0.0\nhome network: not joined\n", None), (None, None),
-                                 ("<html>Tasmota</html>", None)):
+                                 ("<html>Tasmota</html>", None),
+                                 # Joined with details given to it, which the backup's are not.
+                                 ("bridge 5.0.0\nhome network: joined 192.0.2.50\nwifi given: joined\n", None),
+                                 ("bridge 5.0.0\nhome network: joined 192.0.2.50\n"
+                                  "wifi given: not joined: no network of that name\n", ("Home-2G", "pw"))):
             with self.subTest(status=status), mock.patch.object(setup_network, "page", return_value=status), \
                     mock.patch.object(wifi, "station_wifi", return_value=("Home-2G", "pw")) as station:
                 self.assertEqual(wifi.wifi_the_installer_joined(self.ctx()), expected)

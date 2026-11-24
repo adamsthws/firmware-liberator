@@ -17,7 +17,7 @@ chmod 600 .env
 | `EWELINK_EMAIL` | the eWeLink account the device is in: its email, or the phone number it was made with, with its country code (`+44 7700 900123`) |
 | `EWELINK_PASSWORD` | its password |
 | `AUTOFLASH_SUDO_PASSWORD` | Linux and macOS: your computer's password, only if sudo asks for one (for the temporary firewall rule) |
-| `AUTOFLASH_WIFI_SSID`, `AUTOFLASH_WIFI_PASSWORD` | only for a device on an ESPHome that cannot say its Wi-Fi password (one of this project's first builds, or one whose API encryption key is not given as `AUTOFLASH_ESPHOME_API_KEY`) and no Sonoff backup of it on your computer: its network, and the password (none for an open network) |
+| `AUTOFLASH_WIFI_SSID`, `AUTOFLASH_WIFI_PASSWORD` | for a device on an ESPHome that cannot say its Wi-Fi password (one of this project's first builds, or one whose API encryption key is not given as `AUTOFLASH_ESPHOME_API_KEY`) and no Sonoff backup of it on your computer; and for an installer that could not join your Wi-Fi, given them on its own network: your network, and the password (none for an open network). Without them, an unattended run carries on through the installer's network |
 | `AUTOFLASH_TASMOTA_PASSWORD` | a device on Tasmota with a web password: that password. Without it, the run stops when it finds the device |
 | `AUTOFLASH_ESPHOME_OTA_PASSWORD` | a device on ESPHome with an update password (`password:` under `ota:` in its YAML config): that password. Without it, the run stops before the go-ahead to leave ESPHome |
 | `AUTOFLASH_ESPHOME_WEB_USER`, `AUTOFLASH_ESPHOME_WEB_PASSWORD` | a device on ESPHome with a web login (`username:` and `password:` under `web_server:` `auth:` in its YAML config): both. Without them, the run stops when it finds the device |

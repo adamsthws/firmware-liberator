@@ -1,6 +1,6 @@
 """From Sonoff's firmware to the installer
 (tools/autoflash/routes/espressif/installer.py): the bridge, the stock
-backup, and the installer reached on its own network."""
+backup, and the installer reached on its own network and given the Wi-Fi."""
 import collections
 import hashlib
 import tempfile
@@ -78,6 +78,7 @@ class BackOnSonoffTests(unittest.TestCase):
                                **({"side_effect": running} if isinstance(running, list) else {"return_value": running})), \
              mock.patch.object(installer, "step_bridge", side_effect=send) as bridge, \
              mock.patch.object(installer, "wait_for_bridge", side_effect=list(waits)) as wait, \
+             mock.patch.object(installer, "give_installer_wifi", return_value=None), \
              mock.patch.object(prompts, "find_ssid", return_value=None), \
              mock.patch.object(hostsys, "copy_to_clipboard", return_value=False), \
              mock.patch.object(prompts, "section"), mock.patch.object(output, "tell"), \
@@ -241,6 +242,7 @@ class BridgeScreenTests(unittest.TestCase):
              mock.patch.object(installer, "bridge_on_home_network", return_value=None), \
              mock.patch.object(installer, "resend_if_back_on_sonoff", side_effect=resend or (lambda ctx: None)), \
              mock.patch.object(prompts, "find_ssid", return_value="autoflash-recovery-ABCD"), \
+             mock.patch.object(installer, "give_installer_wifi", return_value=None), \
              mock.patch.object(installer, "wait_for_bridge",
                                side_effect=waits if callable(waits) else list(waits)):
             output.start(Path(directory.name) / "run.log", verbose=False)
@@ -381,7 +383,10 @@ class TasmotaAtHomeTests(unittest.TestCase):
 
 
 class OwnNetworkJoinedTests(unittest.TestCase):
-    def test_the_bridges_own_network_asked_for_is_recorded_as_the_installer_not_joining(self):
+    """The installer's own network joined: recorded for the report, and the
+    installer given the Wi-Fi there (give_installer_wifi)."""
+
+    def join(self, given):
         from types import SimpleNamespace
         inputs = {"device_kind": "sonoff-s60"}
         ctx = SimpleNamespace(state=SimpleNamespace(set_input=inputs.__setitem__, input=inputs.get))
@@ -389,9 +394,192 @@ class OwnNetworkJoinedTests(unittest.TestCase):
              mock.patch.object(prompts, "find_ssid", return_value="autoflash-recovery-CDEF"), \
              mock.patch.object(installer, "ask_to_join_bridge"), \
              mock.patch.object(installer, "wait_for_bridge", return_value=None), \
+             mock.patch.object(installer, "give_installer_wifi", return_value=given) as gave, \
              mock.patch.object(output, "mark"):
-            self.assertEqual(installer.join_bridge(ctx), setup_network.SETUP_HOST)
+            found = installer.join_bridge(ctx)
+        gave.assert_called_once_with(ctx, "autoflash-recovery-CDEF")
+        return found, inputs
+
+    def test_the_bridges_own_network_asked_for_is_recorded_as_the_installer_not_joining(self):
+        found, inputs = self.join(None)
+        self.assertEqual(found, setup_network.SETUP_HOST)   # carried on through it
         self.assertEqual(inputs[join.OWN_NETWORK], [join.NOT_JOINED])
+
+    def test_given_the_wifi_there_it_is_found_on_the_home_network(self):
+        self.assertEqual(self.join("192.0.2.52")[0], "192.0.2.52")
+
+
+class GiveInstallerWifiTests(unittest.TestCase):
+    """On its own network, the installer is given the home Wi-Fi to join
+    (POST /wifi): the details this run holds, or those given in advance, or
+    typed; it is then found on the home network, or back on its own, where it
+    says why it did not join."""
+
+    class Helper:
+        def __init__(self, outcomes, given=("not joined: no network of that name",), writes=True):
+            self.outcomes, self.answers, self.writes_ = list(outcomes), list(given), writes
+            self.sent = []
+
+        def __call__(self, host):
+            self.host = host
+            return self
+
+        def writes(self):
+            return self.writes_
+
+        def give_wifi(self, ssid, password):
+            self.sent.append((ssid, password))
+            outcome = self.outcomes.pop(0)
+            if isinstance(outcome, Exception):
+                raise outcome
+            return "Trying them for 20 s"
+
+        def given(self):
+            return self.answers.pop(0)
+
+    def give(self, helper, *, held=None, env=None, home=(None,), back=(None,), typed=(), unattended=True):
+        from types import SimpleNamespace
+        remembered = []
+        ctx = SimpleNamespace(held_wifi=lambda: held, remember_wifi=lambda *a: remembered.append(a))
+        home, back, typed = iter(home), iter(back), iter(typed)
+        with mock.patch.object(installer, "Helper", helper), \
+             mock.patch.object(installer.credentials, "get", side_effect=lambda key: (env or {}).get(key)), \
+             mock.patch.object(prompts, "UNATTENDED", unattended), \
+             mock.patch.object(installer, "ask_wifi_to_give", side_effect=lambda: next(typed, None)) as asked, \
+             mock.patch.object(installer, "bridge_on_home_network", side_effect=lambda *a, **k: next(home)), \
+             mock.patch.object(installer, "ask_to_join_bridge") as rejoin, \
+             mock.patch.object(installer, "wait_for_bridge", side_effect=lambda *a, **k: next(back)), \
+             mock.patch.object(installer, "back_to_usual_wifi") as went_home, \
+             mock.patch.object(output, "tell") as told, mock.patch.object(output, "say") as said, \
+             mock.patch.object(output, "private"), mock.patch.object(output, "event"):
+            found = installer.give_installer_wifi(ctx, "autoflash-recovery-CDEF")
+        self.told = [str(call.args[0]) for call in told.call_args_list + said.call_args_list]
+        return found, remembered, asked.call_count, rejoin.call_count, went_home.call_count
+
+    def test_the_details_held_are_given_and_the_installer_found_at_home(self):
+        helper = self.Helper([None])
+        found, remembered, asked, rejoined, went_home = self.give(helper, held=("Home-2G", "a secret"),
+                                                                   home=("192.0.2.52",))
+        self.assertEqual(found, "192.0.2.52")
+        self.assertEqual(helper.sent, [("Home-2G", "a secret")])
+        self.assertEqual((remembered, asked, rejoined, went_home), ([], 0, 0, 1))
+        self.assertFalse(any("a secret" in line for line in self.told))   # never shown
+
+    def test_those_given_in_advance_are_kept_for_the_run_once_they_join(self):
+        helper = self.Helper([None])
+        found, remembered, *_ = self.give(helper, env={"AUTOFLASH_WIFI_SSID": "Given-2G"}, home=("192.0.2.52",))
+        self.assertEqual(found, "192.0.2.52")
+        self.assertEqual(helper.sent, [("Given-2G", "")])   # no password given: an open network
+        self.assertEqual(remembered, [("Given-2G", "", None)])
+
+    def test_the_details_are_kept_out_of_the_log_and_given_to_the_installer_on_its_network(self):
+        helper = self.Helper([None])
+        with mock.patch.object(output, "private") as private, \
+                mock.patch.object(installer, "bridge_on_home_network", return_value="192.0.2.52") as home:
+            from types import SimpleNamespace
+            ctx = SimpleNamespace(held_wifi=lambda: ("Home-2G", "a secret"), remember_wifi=lambda *a: None)
+            with mock.patch.object(installer, "Helper", helper), mock.patch.object(installer, "back_to_usual_wifi"), \
+                    mock.patch.object(output, "tell"), mock.patch.object(output, "say"), mock.patch.object(output, "event"):
+                installer.give_installer_wifi(ctx, "autoflash-recovery-CDEF")
+        private.assert_any_call("Home-2G", "wifi-name")
+        private.assert_any_call("a secret", "wifi-password")
+        self.assertEqual(helper.host, installer.setup_network.SETUP_HOST)
+        home.assert_called_once_with(ctx, timeout=installer.GIVEN_WAIT)
+
+    def test_with_someone_there_it_gives_up_after_its_rounds(self):
+        helper = self.Helper([None] * 5, given=["not joined: no network of that name"] * 5)
+        typed = [("Home-2G", f"try {n}") for n in range(5)]
+        found, _, asked, rejoined, _ = self.give(helper, held=("Home-2G", "old"), home=(None,) * 5,
+                                                 back=(None,) * 5, typed=typed, unattended=False)
+        self.assertIsNone(found)
+        self.assertEqual(len(helper.sent), installer.GIVE_ROUNDS)
+        self.assertEqual((asked, rejoined), (installer.GIVE_ROUNDS - 1, installer.GIVE_ROUNDS))
+
+    def test_with_none_held_or_given_someone_there_is_asked(self):
+        from types import SimpleNamespace
+        ctx = SimpleNamespace(held_wifi=lambda: None)
+        with mock.patch.object(installer.credentials, "get", return_value=None), \
+                mock.patch.object(prompts, "UNATTENDED", False), \
+                mock.patch.object(installer, "ask_wifi_to_give", return_value=("Home-2G", "typed")) as asked:
+            self.assertEqual(installer.wifi_to_give(ctx), ("Home-2G", "typed"))
+        asked.assert_called_once_with()
+        given = {"AUTOFLASH_WIFI_SSID": "Given-2G", "AUTOFLASH_WIFI_PASSWORD": "given"}
+        with mock.patch.object(installer.credentials, "get", side_effect=given.get):
+            self.assertEqual(installer.wifi_to_give(ctx), ("Given-2G", "given"))
+
+    def test_details_to_be_typed_are_asked_for_over_those_given_in_advance(self):
+        # --wifi, as Context.wifi takes it: the attended suite types them so.
+        from types import SimpleNamespace
+        ctx = SimpleNamespace(held_wifi=lambda: None, args=SimpleNamespace(wifi=True))
+        given = {"AUTOFLASH_WIFI_SSID": "Given-2G", "AUTOFLASH_WIFI_PASSWORD": "given"}
+        with mock.patch.object(installer.credentials, "get", side_effect=given.get), \
+                mock.patch.object(prompts, "UNATTENDED", False), \
+                mock.patch.object(installer, "ask_wifi_to_give", return_value=("Home-2G", "typed")):
+            self.assertEqual(installer.wifi_to_give(ctx), ("Home-2G", "typed"))
+
+    def test_unattended_with_none_to_give_it_carries_on_through_its_network(self):
+        helper = self.Helper([])
+        self.assertEqual(self.give(helper)[0], None)
+        self.assertEqual(helper.sent, [])
+
+    def test_an_installer_before_the_helper_is_given_nothing(self):
+        helper = self.Helper([], writes=False)
+        self.assertIsNone(self.give(helper, held=("Home-2G", "a secret"))[0])
+        self.assertEqual(helper.sent, [])
+
+    def test_not_joined_it_is_joined_again_and_says_why(self):
+        helper = self.Helper([None])
+        found, _, asked, rejoined, _ = self.give(helper, held=("Home-2G", "a secret"))
+        self.assertIsNone(found)
+        self.assertEqual((asked, rejoined), (0, 1))   # unattended: nobody to type others
+        self.assertIn("    The installer is not on 'Home-2G': no network of that name.", self.told)
+        self.assertIn("    Carrying on through the installer's own network.", self.told)
+
+    def test_joined_where_nothing_reaches_it_it_says_so(self):
+        # A guest network, say (issue #20): joined, but this computer never
+        # found it there; the installer takes the details back and raises
+        # its own network again.
+        helper = self.Helper([None], given=("not joined: it joined, but nothing reached it there, as on a guest "
+                                            "network",))
+        found, *_ = self.give(helper, held=("Home-2G", "a secret"))
+        self.assertIsNone(found)
+        self.assertIn("    The installer is not on 'Home-2G': it joined, but nothing reached it there, as on a "
+                      "guest network.", self.told)
+
+    def test_joined_late_it_is_found_as_this_computer_waits_to_join_its_network(self):
+        found, *_ = self.give(self.Helper([None]), held=("Home-2G", "a secret"), back=("192.0.2.53",))
+        self.assertEqual(found, "192.0.2.53")
+
+    def test_with_someone_there_others_are_asked_for_until_they_join(self):
+        helper = self.Helper([None, None])
+        found, remembered, asked, rejoined, _ = self.give(helper, held=("Home-2G", "old"), home=(None, "192.0.2.52"),
+                                                          typed=(("Home-2G", "new"),), unattended=False)
+        self.assertEqual(found, "192.0.2.52")
+        self.assertEqual(helper.sent, [("Home-2G", "old"), ("Home-2G", "new")])
+        self.assertEqual((asked, rejoined), (1, 1))
+        self.assertEqual(remembered, [])   # this run held details already, which it keeps
+
+    def test_details_refused_are_asked_for_again(self):
+        from tools.espressif.helper_protocol import Refused
+        helper = self.Helper([Refused("A Wi-Fi name is 1 to 32 bytes"), None])
+        found, _, asked, _, _ = self.give(helper, held=("x" * 40, ""), home=("192.0.2.52",),
+                                          typed=(("Home-2G", "a secret"),), unattended=False)
+        self.assertEqual(found, "192.0.2.52")
+        self.assertEqual(asked, 1)
+        self.assertIn("    The installer is not on '" + "x" * 40 + "': it refused them (A Wi-Fi name is 1 to 32 bytes).",
+                      self.told)
+
+    def test_declined_it_carries_on_through_its_network(self):
+        helper = self.Helper([None])
+        found, *_ = self.give(helper, held=("Home-2G", "a secret"), typed=(None,), unattended=False)
+        self.assertIsNone(found)
+        self.assertEqual(len(helper.sent), 1)
+
+    def test_an_installer_that_does_not_take_them_is_not_asked_again(self):
+        from tools.espressif.helper_protocol import NoAnswer
+        helper = self.Helper([NoAnswer("timed out")])
+        self.assertIsNone(self.give(helper, held=("Home-2G", "a secret"), unattended=False)[0])
+        self.assertEqual(len(helper.sent), 1)
 
 
 class StockBackupTests(unittest.TestCase):

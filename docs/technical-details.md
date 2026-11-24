@@ -89,7 +89,9 @@ the tool then takes the same details from the device's Sonoff backup, proven
 by the installer having joined with them. To Tasmota, it writes them into
 Tasmota's settings, which the installer saves where official Safeboot and
 Tasmota read them, so both join by themselves; to ESPHome, into ESPHome.
-On a move through the hub, the
+If the installer cannot join, the tool gives it the details on the
+installer's own network, those it holds or those you type, and uses them
+once the installer has joined with them. On a move through the hub, the
 temporary startup firmware has to join by itself, so the tool reads the
 details from the Tasmota then running, which is connected with them, checks
 the name against the network it reports being on, and writes them into the
@@ -103,6 +105,7 @@ Apart from the Sonoff backup ([below](#your-sonoff-backup)), your Wi-Fi
 password is never written to disk, only held in memory for the run, and
 never written to the run's log or report. Tasmota's settings, ESPHome and the
 temporary startup firmware are built with it in memory, never as a file.
+The installer keeps details given to it in its memory only.
 
 No other secret is kept outside the backup either
 ([the LAN key](#how-your-ewelink-account-is-handled) included): the update
@@ -131,7 +134,9 @@ plain HTTP:
   ESPHome) with the password in them as plain bytes, or on a move the
   temporary startup firmware is uploaded with it written in. The installer
   takes a write only for the partition table it was planned for, never over
-  itself, but answers anyone on your network as it always has.
+  itself, but answers anyone on your network as it always has;
+- when the installer, unable to join, is given the details on its own open
+  network, as its own page would send them.
 
 On a Beken device it crosses once, inside the backup (not with `--no-backup`,
 nor when this computer has the device's backup already): the tool reads the

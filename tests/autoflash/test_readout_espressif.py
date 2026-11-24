@@ -382,5 +382,35 @@ class FirmwareOfTests(unittest.TestCase):
 
 
 
+class FindBridgeTests(unittest.TestCase):
+    """The reader on its own network, this computer asked to join it: given the
+    Wi-Fi there, as a conversion's installer is (installer.give_installer_wifi)."""
+
+    def find(self, given):
+        from types import SimpleNamespace
+        from tools.autoflash import names, output
+        from tools.autoflash.routes.espressif import installer
+        ctx = SimpleNamespace(state=None)
+        with mock.patch.object(installer, "bridge_on_home_network", return_value=None), \
+                mock.patch.object(installer, "bridge_answers", return_value=False), \
+                mock.patch.object(installer, "back_on_sonoff", return_value=False), \
+                mock.patch.object(prompts, "find_ssid", return_value="autoflash-recovery-CDEF"), \
+                mock.patch.object(names, "bridge_networks", return_value=()), \
+                mock.patch.object(installer, "ask_to_join_bridge") as asked, \
+                mock.patch.object(installer, "wait_for_bridge", return_value=None), \
+                mock.patch.object(installer, "give_installer_wifi", return_value=given) as gave, \
+                mock.patch.object(output, "say"):
+            found = readout_espressif.find_bridge(ctx, sent=True)
+        asked.assert_called_once_with("autoflash-recovery-CDEF", what="reader")
+        gave.assert_called_once_with(ctx, "autoflash-recovery-CDEF")
+        return found
+
+    def test_given_the_wifi_there_it_is_read_over_the_home_network(self):
+        self.assertEqual(self.find("192.0.2.52"), "192.0.2.52")
+
+    def test_else_it_is_read_through_its_own(self):
+        from tools.autoflash import setup_network
+        self.assertEqual(self.find(None), setup_network.SETUP_HOST)
+
 if __name__ == "__main__":
     unittest.main()

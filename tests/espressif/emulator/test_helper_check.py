@@ -48,5 +48,48 @@ class FlashTests(unittest.TestCase):
         self.assertTrue(any(part.startswith("user,restrict=on,hostfwd=tcp:127.0.0.1:") for part in started))
 
 
+class TimingTests(unittest.TestCase):
+
+    def test_details_taken_back_are_looked_for_once_the_helper_keeps_them_no_longer(self):
+        from tools.autoflash.routes.espressif import installer
+        self.assertGreater(helper_check.UNHEARD, installer.GIVEN_WAIT)
+
+    def test_the_wifi_checks_emulator_outlasts_their_waits(self):
+        # Seen: the waits alone came to about 825 s, past a fixed 600.
+        waits = 2 * helper_check.BACK_WITHIN + helper_check.UNHEARD + 15
+        self.assertGreater(helper_check.WIFI_WITHIN, waits + 4 * helper_check.ASK_WITHIN)
+        with mock.patch.object(helper_check.subprocess, "run") as ran, \
+                mock.patch.object(helper_check, "Device") as device:
+            device.return_value.ask.return_value = (200, b"")
+            with helper_check.emulator(chips.ESP32C3, Path("/nowhere"), helper_check.WIFI_WITHIN):
+                pass
+        started = ran.call_args_list[0].args[0]
+        lasts = started[started.index(helper_check.IMAGE) + 1]
+        self.assertEqual(int(lasts), int(helper_check.STARTS_WITHIN + helper_check.WIFI_WITHIN))
+
+
+class LogTests(unittest.TestCase):
+
+    def test_a_password_is_looked_for_as_sent_too(self):
+        secret = "a made-up password"
+        self.assertFalse(helper_check.logged(b"I (1) nothing of it\n", secret))
+        for form in (b"a made-up password", b"a+made-up+password", b"a%20made-up%20password"):
+            self.assertTrue(helper_check.logged(b"I (1) got " + form + b"\n", secret), form)
+
+    def test_its_own_network_counts_only_once_the_details_did_not_join(self):
+        start = b"I (1) AP ready: autoflash-recovery-cdef\n"
+        self.assertFalse(helper_check.raised_after(start, helper_check.NOT_JOINED))
+        self.assertFalse(helper_check.raised_after(start + helper_check.NOT_JOINED, helper_check.NOT_JOINED))
+        self.assertTrue(helper_check.raised_after(start + helper_check.NOT_JOINED + b" (reason 201)\n" + start,
+                                                  helper_check.NOT_JOINED))
+        # From the first time they did not join; at the log's very start too.
+        self.assertTrue(helper_check.raised_after(helper_check.NOT_JOINED + b"\n" + start + helper_check.NOT_JOINED,
+                                                  helper_check.NOT_JOINED))
+
+    def test_the_not_joined_line_is_the_helpers(self):
+        main = (helper_check.ROOT / "archive/bridge/main/main.c").read_text(encoding="utf-8")
+        self.assertIn(f'"{helper_check.NOT_JOINED.decode()} (reason %u)', main)
+
+
 if __name__ == "__main__":
     unittest.main()
