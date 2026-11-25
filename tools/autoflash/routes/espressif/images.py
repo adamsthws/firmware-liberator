@@ -20,7 +20,8 @@ import struct
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from tools.autoflash import imprint, kinds, output
+from tools.autoflash import imprint, kinds, motor, output
+from tools.autoflash.errors import Abort
 from tools.autoflash.runs import ROOT
 from tools.espressif import chips, layouts
 
@@ -221,3 +222,15 @@ def image_for(ssid: str, password: str, own: Path | None = None, kind: kinds.Kin
     if imprint.has_placeholders(image):
         return imprint.imprint(image, ssid, password)
     return image  # built with its own Wi-Fi
+
+
+def esphome_image(ctx: Context, ssid: str, password: str, own: bool = True) -> bytes:
+    """The ESPHome the run installs, this Wi-Fi written in: the person's own
+    (--esphome), unless not `own`, as for an update; else the one this
+    project publishes for the device - the motor's, where it drives one
+    (motor.drives)."""
+    try:
+        return image_for(ssid, password, own=ctx.esphome_firmware if own else None,
+                                kind=kinds.of_run(ctx.state), motor=motor.drives(ctx))
+    except (ImageError, imprint.ImprintError, OSError) as exc:
+        raise Abort(f"the ESPHome image cannot be used: {exc}") from exc

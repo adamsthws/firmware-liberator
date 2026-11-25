@@ -1,25 +1,51 @@
-"""The firmware bundle: the pinned official files and the startup firmware
-built from them, checked before a run starts and built again when this
-version cannot use the one there.
+"""The firmware bundle: the pinned official Tasmota files, checked before a
+run starts and built again when this version cannot use the one there. The
+routes from Sonoff's firmware need these alone (OFFICIAL,
+tools/espressif/tasmota_release.py); a route through the hub registers the
+bundle that adds its interim Tasmota and startup firmware (hub.FULL, in
+KINDS), and the run's A5 says which its route takes (KIND_INPUT), so that every
+bundle built again later is of the same kind.
 """
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, TYPE_CHECKING
+from typing import Any, Callable, TYPE_CHECKING
 
 from tools.autoflash import hostsys, kinds, output, prompts, records, safety_locks
 from tools.espressif import chips
 from tools.autoflash.errors import Abort
 from tools.autoflash.runs import ROOT
-from tools.espressif.safeboot.prepare_imprinted_bundle import BundleError, build_bundle, validate_bundle
-from tools.espressif.safeboot.safeboot_migration import earlier_release, load_manifest
+from tools.espressif.tasmota_release import BundleError, build_official, earlier_release, load_manifest
+from tools.espressif.tasmota_release import validate_official
 
 if TYPE_CHECKING:
     from tools.autoflash.context import Context
 
 
 DEFAULT_MANIFEST = Path("captures/safeboot-recovery-migration/manifest.json")
+
+
+@dataclass(frozen=True)
+class Kind:
+    """A kind of bundle: how one is built in a folder (output, release, chip)
+    and checked (manifest path, current_only), its manifest returned."""
+    build: Callable[[Path, dict[str, Any] | None, chips.Chip], Any]
+    validate: Callable[[Path, bool], dict[str, Any]]
+
+
+OFFICIAL = Kind(build=lambda output, release, chip: build_official(output=output, chip=chip, release=release),
+                validate=lambda path, current_only: validate_official(path, current_only=current_only))
+# Each kind by its name; the hub adds its own.
+KINDS: dict[str, Kind] = {"official": OFFICIAL}
+# The run's input naming the kind its route takes, set at A5.
+KIND_INPUT = "bundle_kind"
+
+
+def kind_of(ctx: Context) -> Kind:
+    """The kind of bundle the run's route takes (KIND_INPUT): official, unless said."""
+    return KINDS[ctx.state.input(KIND_INPUT) or "official"]
 
 
 def manifest_of(chip: chips.Chip) -> Path:
@@ -32,10 +58,12 @@ def default_manifest(ctx: Context) -> Path:
     return manifest_of(chips.of(kinds.of_run(ctx.state).chip))
 
 
-def step_check(ctx: Context) -> dict[str, Any]:
-    """A5 - offline preconditions, building the bundle if there is none.  Touches no device."""
+def step_check(ctx: Context, kind: str = "official") -> dict[str, Any]:
+    """A5 - offline preconditions, building the bundle of `kind` (KINDS) if
+    there is none.  Touches no device."""
+    ctx.state.set_input(KIND_INPUT, kind)
     try:
-        manifest = validate_bundle(ctx.manifest_path, current_only=True)
+        manifest = kind_of(ctx).validate(ctx.manifest_path, True)
     except ValueError as exc:
         if ctx.manifest_path != default_manifest(ctx):
             raise Abort(f"the bundle at {ctx.manifest_path} cannot be used: {exc}") from exc
@@ -75,13 +103,13 @@ def make_bundle(ctx: Context, problem: str | None) -> dict[str, Any]:
         "read off the device and written into an in-memory copy of the small",
         "temporary firmware, which has to rejoin your Wi-Fi by itself.",
     ])
+    kind = kind_of(ctx)
     try:
-        build_bundle(output=ctx.manifest_path.parent, release=release_on_the_device(ctx),
-                     chip=chips.of(kinds.of_run(ctx.state).chip))
+        kind.build(ctx.manifest_path.parent, release_on_the_device(ctx), chips.of(kinds.of_run(ctx.state).chip))
     except BundleError as exc:
-        raise Abort(f"the startup firmware could not be prepared: {exc}") from exc
+        raise Abort(f"the firmware bundle could not be prepared: {exc}") from exc
     output.say("Bundle ready.")
-    return validate_bundle(ctx.manifest_path)
+    return kind.validate(ctx.manifest_path, False)
 
 
 def make_bundle_of_this_release(ctx: Context) -> bool:
@@ -90,7 +118,7 @@ def make_bundle_of_this_release(ctx: Context) -> bool:
     (tasmota.prepare_update).  False, the bundle as it was, when it cannot
     be: the conversion is done whatever this finds."""
     try:
-        build_bundle(output=ctx.manifest_path.parent, release=None, chip=chips.of(kinds.of_run(ctx.state).chip))
+        kind_of(ctx).build(ctx.manifest_path.parent, None, chips.of(kinds.of_run(ctx.state).chip))
     except (BundleError, OSError) as exc:
         output.say(f"This release's Tasmota could not be fetched, so the device is left on its own: {exc}")
         return False
@@ -130,7 +158,7 @@ def bundle_of_the_release_running(ctx: Context, version: str) -> None:
     except (ValueError, OSError):
         pass
     try:
-        build_bundle(output=ctx.manifest_path.parent, release=earlier, chip=chip)
+        kind_of(ctx).build(ctx.manifest_path.parent, earlier, chip)
     except (BundleError, OSError) as exc:
         raise Abort(f"the files of Tasmota {earlier['version']}, which the device runs, could not be "
                     f"fetched: {exc}") from exc
@@ -151,6 +179,6 @@ def bundle_of_this_version(ctx: Context) -> None:
     if not ctx.state.is_done("A5") or ctx.manifest_path != default_manifest(ctx):
         return
     try:
-        validate_bundle(ctx.manifest_path, current_only=not ctx.state.is_done("F2"))
+        kind_of(ctx).validate(ctx.manifest_path, not ctx.state.is_done("F2"))
     except (ValueError, OSError) as exc:
         make_bundle(ctx, problem=str(exc))

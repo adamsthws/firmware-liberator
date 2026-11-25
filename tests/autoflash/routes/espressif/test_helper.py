@@ -12,7 +12,7 @@ from tests.autoflash.routes.espressif.test_identity import IDENTITY, MAC
 from tests.espressif.test_helper_protocol import LAYOUT, StandIn, serve
 from tools.autoflash import esphome, motor, output, plans, prompts, records, run_record, setup_network
 from tools.autoflash.errors import Abort, CutOff, Transient
-from tools.autoflash.routes.espressif import helper, identity, images, installer, mover
+from tools.autoflash.routes.espressif import helper, identity, images, installer
 from tools.autoflash.state import RunState
 from tools.espressif import chips, helper_protocol, layouts, sonoff_identity
 
@@ -91,7 +91,7 @@ class HelperRouteTests(HelperTestCase):
                                                    (layout.ota[0], 0x1000, False), (layout.otadata, 0x2000, True)])
 
     def install(self, image=b"\xe9" * 0x2000, restart=None):
-        with mock.patch.object(mover, "esphome_image", return_value=image), \
+        with mock.patch.object(images, "esphome_image", return_value=image), \
                 mock.patch.object(helper_protocol.Helper, "restart", **(restart or {})) as restarted:
             result = helper.step_esphome_install(self.ctx)
         return result, restarted

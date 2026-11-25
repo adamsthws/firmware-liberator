@@ -1,12 +1,11 @@
-"""ESPHome, and the way to and from it: ESPHome written from the hub (I1,
-I2), Tasmota left for the mover (L1, M1), the startup firmware sent to an
+"""ESPHome, and the way to and from it: ESPHome written from the hub (I1;
+the device on it, I2, is arrived.py's), Tasmota left for the mover (L1, M1), the startup firmware sent to an
 ESPHome to bring the device back to the hub (X1, X2), and an earlier release
 of ESPHome updated (U1, U2).
 """
 
 from __future__ import annotations
 
-import time
 from typing import Any, TYPE_CHECKING
 
 from tools.autoflash import (
@@ -24,13 +23,11 @@ from tools.autoflash import (
     prompts,
     runs,
     unlock,
-    wifi,
 )
 from tools.autoflash.device import DeviceError
 from tools.autoflash.errors import Abort, NothingWritten
 from tools.autoflash.routes import update
-from tools.autoflash.routes.arrival import NotBack, until_back
-from tools.autoflash.routes.espressif import hub, identity
+from tools.autoflash.routes.espressif import arrived, hub, identity
 from tools.espressif import nvs_image, sonoff_identity
 from tools.espressif.safeboot.prepare_imprinted_bundle import BundleError, startup_image
 from tools.autoflash.routes.espressif import images
@@ -38,18 +35,6 @@ from tools.autoflash.routes.espressif import images
 if TYPE_CHECKING:
     from tools.autoflash.context import Context
     from tools.espressif.layouts import Layout
-
-
-def esphome_image(ctx: Context, ssid: str, password: str, own: bool = True) -> bytes:
-    """The ESPHome the run installs, this Wi-Fi written in: the person's own
-    (--esphome), unless not `own`, as for an update; else the one this
-    project publishes for the device - the motor's, where it drives one
-    (motor.drives)."""
-    try:
-        return images.image_for(ssid, password, own=ctx.esphome_firmware if own else None,
-                                kind=kinds.of_run(ctx.state), motor=motor.drives(ctx))
-    except (images.ImageError, imprint.ImprintError, OSError) as exc:
-        raise Abort(f"the ESPHome image cannot be used: {exc}") from exc
 
 
 def step_esphome_install(ctx: Context) -> dict[str, Any]:
@@ -70,7 +55,7 @@ def step_esphome_install(ctx: Context) -> dict[str, Any]:
     signal = join.note_signal(ctx, join.device_signal(ctx.device), [
         "Once ESPHome is written, it has to join",
         "your Wi-Fi on its own, and a weak signal makes that less certain."])
-    image = esphome_image(ctx, ssid, password)
+    image = images.esphome_image(ctx, ssid, password)
     name = (ctx.esphome_firmware.name if ctx.esphome_firmware
             else images.image_file(kinds.of_run(ctx.state), motor.drives(ctx)).name)
     prompts.section("Installing ESPHome", quiet=True, body=[
@@ -206,11 +191,11 @@ def step_esphome_from_mover(ctx: Context) -> dict[str, Any]:
         output.say("The device already runs ESPHome.")
         return {"already": True}
     ssid, password = ctx.wifi()
-    image = esphome_image(ctx, ssid, password)
+    image = images.esphome_image(ctx, ssid, password)
     if wait_for_mover(ctx, "the mover"):
         # Given new Wi-Fi details on its own network: ESPHome gets those too.
         ssid, password = ctx.wifi()
-        image = esphome_image(ctx, ssid, password)
+        image = images.esphome_image(ctx, ssid, password)
     seconds = handover.send_as_esphome_update(ctx, image, "ESPHome")
     output.say(f"    ESPHome sent in {seconds}s; the device restarts into it.")
     return {"seconds": seconds, "size": len(image)}
@@ -226,7 +211,7 @@ def step_esphome_update(ctx: Context) -> dict[str, Any]:
     ssid, password = ctx.wifi(why=[
         "ESPHome can't give its Wi-Fi password, and the update needs it.",
     ])
-    image = esphome_image(ctx, ssid, password, own=False)
+    image = images.esphome_image(ctx, ssid, password, own=False)
     seconds = handover.send_as_esphome_update(ctx, image, f"ESPHome {new}")
     output.say(f"    ESPHome {new} sent in {seconds}s; the device restarts into it.")
     return {"seconds": seconds, "size": len(image)}
@@ -236,8 +221,8 @@ def step_esphome_updated(ctx: Context) -> dict[str, Any]:
     """U2 - the update started, joined the Wi-Fi and kept; then given the
     device's factory calibration, as I2 does, which its first builds did
     not take."""
-    result = update.wait_for_update(ctx, confirm=ESPHOME_CONFIRMS_AFTER)
-    result["meter"] = calibrate_esphome_meter(ctx)
+    result = update.wait_for_update(ctx, confirm=arrived.ESPHOME_CONFIRMS_AFTER)
+    result["meter"] = arrived.calibrate_esphome_meter(ctx)
     return result
 
 
@@ -311,134 +296,3 @@ def step_berry_from_startup(ctx: Context) -> dict[str, Any]:
     join.wait_for(ctx, berry, "Tasmota to start and join your Wi-Fi")
     output.say("    Tasmota is running and on your Wi-Fi.")
     return {"upload": how}
-
-
-# ESPHome installed as an update (to the mover) confirms itself only after a
-# minute running (safe_mode's boot_is_good_after); restarted before then, the
-# bootloader takes the device back to what it ran before.
-ESPHOME_CONFIRMS_AFTER = 70.0
-
-
-def step_esphome_check(ctx: Context, wait: float = 180.0) -> dict[str, Any]:
-    """I2 - ESPHome started from what was written, and joined the home Wi-Fi;
-    then given the device's factory calibration, where its backup has it."""
-    result = wait_for_esphome(ctx, wait)
-    result["meter"] = calibrate_esphome_meter(ctx)
-    result.update(esphome_motor(ctx))
-    return result
-
-
-def esphome_motor(ctx: Context) -> dict[str, Any]:
-    """A device that drives a motor seen to run the motor's build (its cover),
-    and the person told what is left to do; nothing for one in relay mode.
-    The person's own build (--esphome) is theirs to have made safe."""
-    if not motor.drives(ctx):
-        return {}
-    motor.log_sonoff_motor(ctx)
-    if ctx.esphome_firmware:
-        output.tell("    The device drives a motor, and runs your own ESPHome: make sure it never has both "
-                    "outputs on together.")
-        return {"motor": "own build"}
-    if not motor.esphome_motor(ctx.state.input("device_ip")):
-        raise Abort("the device did not take ESPHome's build for its motor, and could have both its outputs on: "
-                    "run the tool again before the motor is used")
-    return motor.set_up_esphome(ctx)
-
-
-def calibrate_esphome_meter(ctx: Context) -> dict[str, Any]:
-    """The device's factory calibration, from its Sonoff backup, given to
-    ESPHome, which uses it when Sonoff's NVS has none: on a device converted
-    through Tasmota.  ESPHome reads the board's factor itself."""
-    if not kinds.of_run(ctx.state).calibrated_as_s60:
-        return {"skipped": "this device's ESPHome takes no factory calibration"}
-    coefficients = wifi.backup_calibration(ctx)
-    if coefficients is None:
-        return {"skipped": "no factory calibration in a backup of the device"}
-    host = ctx.state.input("device_ip")
-    try:
-        given = esphome.api_give_calibration(host, coefficients, key=ctx.esphome_key)
-    except esphome.ApiLocked:
-        given = False
-    if not given:
-        output.say("    ESPHome did not take the device's factory calibration from its backup")
-        output.say("    (one older than 1.4.0, or whose API key is not known): the report says so.")
-        return {"skipped": "ESPHome did not take it"}
-    # Its sensor says what it made of it once the action has run.
-    state = None
-    for _ in range(10):
-        state = esphome.calibration_state(host)
-        if state and not state.startswith("missing"):
-            break
-        time.sleep(0.5)
-    if state and state.startswith("from backup"):
-        output.say("Gave ESPHome the device's factory calibration, from its Sonoff backup")
-    return {"calibration": state}
-
-
-def wait_for_esphome(ctx: Context, wait: float) -> dict[str, Any]:
-    """ESPHome started from what was written, and joined the home Wi-Fi
-    (step_esphome_check).
-
-    ESPHome sent to the mover as an update (from Tasmota) is not confirmed
-    until it has run a minute: a power cut before then takes the device back to
-    the mover, which is then sent ESPHome again.  So it is waited out, and the
-    device is only done once ESPHome is there for good.
-    """
-    host = ctx.state.input("device_ip")
-    if not host:
-        raise Abort("the device's address is not known")
-    as_update = ctx.state.is_done("M1")  # through the mover, not written from the hub (I1)
-
-    def look(_restarted: bool) -> dict[str, Any]:
-        output.say("Waiting for the device to start ESPHome and join your Wi-Fi...")
-        started = time.monotonic()
-        first_seen = None
-        resent = 0
-        own_network = join.OwnNetworkWatch(names.esphome_networks(ctx))
-        while time.monotonic() - started < wait + ESPHOME_CONFIRMS_AFTER * as_update:
-            host = ctx.state.input("device_ip")
-            if esphome.is_esphome(host):
-                if first_seen is None:
-                    first_seen = time.monotonic()
-                    output.say(f"    ESPHome answered at {host} after {first_seen - started:.0f}s.")
-                    if as_update:
-                        output.say("    Waiting a minute while it confirms itself, so a power cut now")
-                        output.say("    cannot take it back...")
-                if not as_update or time.monotonic() - first_seen >= ESPHOME_CONFIRMS_AFTER:
-                    return {"seconds": round(first_seen - started, 1), "resent": resent}
-            elif as_update and esphome_ota.probe(host) is not None:
-                # Back on the mover: ESPHome restarted before it had confirmed itself.
-                first_seen = None
-                resent += 1
-                if resent > 2:
-                    raise Abort("the device keeps going back to the startup firmware instead of starting "
-                                "ESPHome: switch it off and on, then try again")
-                output.say("    The device went back to the mover: ESPHome restarted before it had")
-                output.say("    confirmed itself. Sending ESPHome again...")
-                step_esphome_from_mover(ctx)
-                started = time.monotonic()
-                continue
-            else:
-                moved = ctx.finder.poll()
-                if moved and moved != host:
-                    continue
-            elapsed = time.monotonic() - started
-            if join.on_a_device_network() or own_network.up(elapsed):
-                break  # its own network up, or this computer joined it already: on through that
-            output.progress(f"waiting for ESPHome... {elapsed:.0f}s")
-            time.sleep(3)
-        output.progress_clear()
-        try:
-            if join.set_up_through_own_network(ctx, "ESPHome", esphome.is_esphome, names.esphome_networks(ctx)):
-                return {"seconds": round(time.monotonic() - started, 1), "resent": resent,
-                        "set_up_through": "its own network"}
-        except join.BackByItself:
-            return {"seconds": round(time.monotonic() - started, 1), "resent": resent}
-        raise NotBack
-
-    # Not back: the person asked to switch it off and on, as the Beken route's K2 does.
-    return until_back(ctx, look, "ESPHome", (
-        "ESPHome was written and checked, but has not answered on your Wi-Fi within "
-        "three minutes - most likely it cannot join it, and its own network "
-        f"({names.esphome_network_hint(ctx)}) is not to be seen either. Switch the device off and "
-        "on, and try again"))

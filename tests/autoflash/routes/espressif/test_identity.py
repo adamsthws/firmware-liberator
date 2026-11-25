@@ -10,11 +10,10 @@ from tests.autoflash.test_device import FakeDevice
 from tests.autoflash.test_plans import stock_flash
 from tests.espressif.test_identity_check import efuse
 from tests.espressif.test_sonoff_identity import sonoff_nvs
-from tools.autoflash import kinds, output, plans, records, report_data
+from tools.autoflash import kinds, output, records, report_data
 from tools.autoflash.device import DeviceError
-from tools.autoflash.routes import espressif
-from tools.autoflash.routes.espressif import hub, identity, images
-from tools.autoflash.state import DONE, RunState
+from tools.autoflash.routes.espressif import identity, images
+from tools.autoflash.state import RunState
 from tools.espressif import sonoff_identity
 from tools.espressif.inspect_stock_nvs import parse
 from tools.espressif.safeboot.safeboot_migration import OFFICIAL_TABLE_SHA256, TARGET_TABLE_SHA256
@@ -165,75 +164,6 @@ class CheckBackupTests(Fixture):
         ctx = self.signed_in([{"deviceid": "1000000001", "params": {"staMac": "12:34:56:ab:cd:01"}}])
         identity.check_backup(ctx, *self.backup())
         self.assertIsNone(ctx.state.input(report_data.IDENTITY_CHECK))
-
-
-class KeepIdentityTests(Fixture):
-    """K1: from the backup on this computer, else the device's own settings."""
-
-    def run_k1(self, ctx):
-        order = []
-        with mock.patch.object(hub, "sonoff_layout_back", side_effect=lambda ctx: order.append("layout back")), \
-                mock.patch.object(hub, "run_plan", side_effect=lambda *_: order.append("kept") or
-                                  {"plan": "keep_identity"}) as run:
-            result = identity.step_keep_identity(ctx)
-        self.order = order
-        return result, (run.call_args.args[1] if run.called else None)
-
-    def test_from_the_backup(self):
-        self.back_up()
-        result, plan = self.run_k1(self.ctx(b"\xff" * 0x400000))
-        self.assertEqual(result["from"], "its Sonoff backup on this computer")
-        self.assertIs(result["kept"], True)
-        # Written from the hub on Sonoff's layout, put back first.
-        self.assertEqual(self.order, ["layout back", "kept"])
-        self.assertEqual(plan.steps, [plans.Write("identity", sonoff_identity.SECTOR_AT, whole=True)])
-        self.assertEqual(sonoff_identity.from_sector(plan.blobs["identity"]), IDENTITY)
-
-    def test_a_device_on_sonoffs_ais_sdk_keeps_none_but_its_backup(self):
-        # Its identity is in records of its own, not frame_params: nothing kept
-        # here, said, and Sonoff's layout put back all the same.
-        self.back_up()
-        with mock.patch.object(kinds, "ALL", kinds.EVERY):
-            result, plan = self.run_k1(self.ctx(b"\xff" * 0x400000, device_kind="sonoff-basicr4"))
-        self.assertEqual((result["kept"], plan, self.order), (False, None, ["layout back"]))
-        self.assertIn("records of its own", output.say.call_args.args[0])
-
-    def test_from_the_devices_own_settings_with_no_backup(self):
-        flash, _ = stock_flash()
-        flash = bytearray(flash)
-        flash[0x9000:0x19000] = sonoff_nvs()
-        ctx = self.ctx(flash)
-        result, plan = self.run_k1(ctx)
-        self.assertEqual(result["from"], "its own settings")
-        # Every page of its settings partition looked at, as long as Sonoff's table says it is.
-        from tools.espressif import flashmap
-        nvs = flashmap.nvs(bytes(flash))
-        self.assertEqual([address for address, length in ctx.device.reads if length == 4],
-                         list(range(nvs.offset, nvs.offset + nvs.size, 0x1000)))
-        self.assertEqual(sonoff_identity.from_sector(plan.blobs["identity"]), IDENTITY)
-
-    def test_with_neither_nothing_is_written(self):
-        result, plan = self.run_k1(self.ctx(b"\xff" * 0x400000))
-        self.assertEqual((result, plan), ({"kept": False}, None))
-
-    def test_a_device_that_does_not_answer_is_not_taken_for_one_that_holds_none(self):
-        ctx = self.ctx(b"\xff" * 0x400000)
-        with mock.patch.object(ctx.device, "read_nvs", side_effect=DeviceError("timed out")), \
-                self.assertRaises(DeviceError):
-            self.run_k1(ctx)
-
-    def test_a_run_past_its_commit_leaves_it_out(self):
-        ctx = self.ctx(b"\xff" * 0x400000)
-        ctx.state.mark("E3", DONE)
-        self.assertIn("skipped", self.run_k1(ctx)[0])
-
-    def test_it_comes_first_on_the_way_to_tasmota_through_the_hub(self):
-        # From ESPHome, through the hub; from Sonoff's firmware the helper
-        # writes it with Tasmota's layout (S1, helper.step_tasmota_layout).
-        steps = [step for step, _, _ in espressif.steps_for("tasmota", "esphome")]
-        self.assertEqual(steps[steps.index("D5") + 1:steps.index("E1")], ["K1"])
-        self.assertIn("K1", espressif.RETRY_STEPS)
-        self.assertNotIn("K1", [step for step, _, _ in espressif.steps_for("tasmota", "sonoff")])
 
 
 if __name__ == "__main__":

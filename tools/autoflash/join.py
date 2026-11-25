@@ -21,7 +21,8 @@ from tools.autoflash import (
 )
 from tools.autoflash.device import DeviceError
 from tools.autoflash.errors import Abort
-from tools.espressif.safeboot.prepare_imprinted_bundle import ask_credentials, ask_password, bundle_ssid
+from tools.autoflash.prompts import ask_credentials, ask_password
+from tools.espressif.safeboot.prepare_imprinted_bundle import bundle_ssid
 
 if TYPE_CHECKING:
     from tools.autoflash.context import Context

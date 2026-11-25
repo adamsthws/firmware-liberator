@@ -20,87 +20,54 @@ server applies is run here too before the manifest is reported as good.
 from __future__ import annotations
 
 import argparse
-import datetime as dt
 import json
 import os
-import ssl
-import sys
-import tempfile
-import time
 from pathlib import Path
 from typing import Any
 
 try:
     from tools.autoflash.imprint import ImprintError, imprint, imprinted_ssid
-    from tools.autoflash import output
-    from tools.autoflash.prompts import QuitRun, ask_secret, ask_text, warn
-    from tools.espressif.safeboot.prepare_safeboot_migration import artifact_record, obtain
-    from tools.ewelink.get_device_key import INSPECTED
+    from tools.autoflash.prompts import QuitRun, ask_credentials, ask_password, ask_secret  # noqa: F401 - its users'
+    from tools.espressif.tasmota_release import (BundleError, artifact_record, obtain, official_files,
+                                                 official_manifest, private_write)
     from tools.espressif.safeboot.safeboot_migration import (
-        APP0_OFFSET,
-        APP0_SIZE,
         IMPRINTED_MODE,
-        OFFICIAL_URLS,
         PUBLISHED_BLUETOOTH_FILE,
         RECOVERY_ARTIFACT,
-        SAFEBOOT_OFFSET,
-        SAFEBOOT_SIZE,
-        TABLE_OFFSET,
-        TABLE_SIZE,
-        TARGET_PARTITIONS,
         artifact_bytes,
         is_imprinted_manifest,
         load_manifest,
         manifest_chip,
-        official_release,
         earlier_recovery_files,
         published_recovery_file,
         published_recovery_sha256,
-        release_urls,
         provide_in_memory,
-        parse_partition_sector,
-        require_exact_partitions,
         require_pinned_artifacts,
         require_recovery_manifest,
         sha256_bytes,
-        target_table as target_table_of,
         validate_native_image,
         verify_manifest_files,
     )
 except ModuleNotFoundError:  # running from inside tools/
     from autoflash.imprint import ImprintError, imprint, imprinted_ssid
-    from autoflash import output
-    from autoflash.prompts import QuitRun, ask_secret, ask_text, warn
-    from prepare_safeboot_migration import artifact_record, obtain
-    from get_device_key import INSPECTED
+    from autoflash.prompts import QuitRun, ask_credentials, ask_password, ask_secret  # type: ignore[no-redef]  # noqa: F401
+    from tasmota_release import (BundleError, artifact_record, obtain, official_files,  # type: ignore[no-redef]
+                                 official_manifest, private_write)
     from safeboot_migration import (
-        APP0_OFFSET,
-        APP0_SIZE,
         IMPRINTED_MODE,
-        OFFICIAL_URLS,
         PUBLISHED_BLUETOOTH_FILE,
         RECOVERY_ARTIFACT,
-        SAFEBOOT_OFFSET,
-        SAFEBOOT_SIZE,
-        TABLE_OFFSET,
-        TABLE_SIZE,
-        TARGET_PARTITIONS,
         artifact_bytes,
         is_imprinted_manifest,
         load_manifest,
         manifest_chip,
-        official_release,
         earlier_recovery_files,
         published_recovery_file,
         published_recovery_sha256,
-        release_urls,
         provide_in_memory,
-        parse_partition_sector,
-        require_exact_partitions,
         require_pinned_artifacts,
         require_recovery_manifest,
         sha256_bytes,
-        target_table as target_table_of,
         validate_native_image,
         verify_manifest_files,
     )
@@ -119,37 +86,6 @@ RECOVERY_FILE = "tasmota32c3-safeboot-recovery.bin"
 
 def recovery_file(chip: chips.Chip) -> str:
     return f"{chip.tasmota_prefix}-safeboot-recovery.bin"
-
-
-def private_write(path: Path, data: bytes) -> None:
-    descriptor, temporary_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
-    temporary = Path(temporary_name)
-    try:
-        with os.fdopen(descriptor, "wb") as stream:
-            if hasattr(os, "fchmod"):  # absent on Windows before Python 3.13
-                os.fchmod(stream.fileno(), 0o600)
-            stream.write(data)
-            stream.flush()
-            os.fsync(stream.fileno())
-        # On Windows a virus scanner or indexer opening the file just written
-        # makes replacing it fail for a moment: wait that out.
-        for attempt in range(50):
-            try:
-                os.replace(temporary, path)
-                break
-            except PermissionError:
-                if sys.platform != "win32" or attempt == 49:
-                    raise
-                time.sleep(0.1)
-    finally:
-        try:
-            temporary.unlink()
-        except FileNotFoundError:
-            pass
-
-
-class BundleError(ValueError):
-    pass
 
 
 def build_bundle(
@@ -195,10 +131,6 @@ def build_bundle(
     manifest_path.unlink(missing_ok=True)
 
     bluetooth_path = output / chip.interim_name
-    factory_path = output / f"{chip.tasmota_prefix}.factory.bin"
-    safeboot_path = output / f"{chip.tasmota_prefix}-safeboot.bin"
-    app_path = output / f"{chip.tasmota_prefix}.bin"
-    urls = release_urls(release or chip.pin("tasmota")) if release or chip is not chips.ESP32C3 else OFFICIAL_URLS
     try:
         # The ESP32-C3's is published here, its source a moving branch; the
         # other chips', a file of the official release, is fetched from it.
@@ -212,68 +144,28 @@ def build_bundle(
             bluetooth = obtain(None, interim_source, bluetooth_path)
             if sha256_bytes(bluetooth) != interim["sha256"]:
                 raise BundleError(f"{interim_source} is not the file pinned")
-        factory_bytes = obtain(factory, urls["factory"], factory_path)
-        safeboot_bytes = obtain(safeboot, urls["safeboot"], safeboot_path)
-        app_bytes = obtain(app, urls["app"], app_path)
     except OSError as exc:
-        if isinstance(getattr(exc, "reason", None), ssl.SSLCertVerificationError):
-            raise BundleError("could not download the official release files: "
-                              + INSPECTED.format(what="GitHub's")) from exc
-        raise BundleError(f"could not download the official release files: {exc}") from exc
-
+        raise BundleError(f"could not download the interim Tasmota: {exc}") from exc
+    official, images, target_report = official_files(output, chip, release, factory, safeboot, app)
     try:
-        bluetooth_report = validate_native_image(bluetooth, 0x1F0000, "Bluetooth", chip)
-        safeboot_report = validate_native_image(safeboot_bytes, SAFEBOOT_SIZE, "Safeboot", chip)
-        app_report = validate_native_image(app_bytes, APP0_SIZE, "normal Tasmota", chip)
+        images = {"bluetooth": validate_native_image(bluetooth, 0x1F0000, "Bluetooth", chip), **images}
     except ValueError as exc:
         raise BundleError(str(exc)) from exc
-
-    if factory_bytes[SAFEBOOT_OFFSET : SAFEBOOT_OFFSET + len(safeboot_bytes)] != safeboot_bytes:
-        raise BundleError("standalone Safeboot differs from the factory image payload")
-    if factory_bytes[APP0_OFFSET : APP0_OFFSET + len(app_bytes)] != app_bytes:
-        raise BundleError("standalone Tasmota differs from the factory image payload")
-    if len(factory_bytes) != APP0_OFFSET + len(app_bytes):
-        raise BundleError("factory image has unexpected bytes before/after app0")
-
-    # Tasmota's own table, with the entry for the sector that keeps the
-    # device's Sonoff identity (safeboot_migration.target_table).
-    try:
-        target_table = target_table_of(factory_bytes[TABLE_OFFSET : TABLE_OFFSET + TABLE_SIZE])
-    except ValueError as exc:
-        raise BundleError(f"the factory image's partition table: {exc}") from exc
-    target_report = parse_partition_sector(target_table)
-    require_exact_partitions(target_report, TARGET_PARTITIONS)
-    target_table_path = output / "target-partition-table.bin"
-    target_table_path.write_bytes(target_table)
 
     # An image from before the password was kept only in memory.
     (output / recovery_file(chip)).unlink(missing_ok=True)
 
-    artifacts: dict[str, Any] = {
-        "bluetooth": artifact_record(bluetooth_path.name, bluetooth, interim_source),
-        "factory": artifact_record(factory_path.name, factory_bytes, str(factory.resolve()) if factory else urls["factory"]),
-        "safeboot": artifact_record(safeboot_path.name, safeboot_bytes, str(safeboot.resolve()) if safeboot else urls["safeboot"]),
-        "app": artifact_record(app_path.name, app_bytes, str(app.resolve()) if app else urls["app"]),
-        "target_table": artifact_record(target_table_path.name, target_table, str(factory_path)),
-    }
+    artifacts: dict[str, Any] = {"bluetooth": artifact_record(bluetooth_path.name, bluetooth, interim_source),
+                                 **official}
+    # The official bundle's manifest (tasmota_release), with the hub's own added.
     manifest = {
-        "schema": 1,
-        "created_utc": dt.datetime.now(dt.timezone.utc).isoformat(),
-        "chip": chip.key,
-        "official_release": official_release(release, chip),
+        **official_manifest(chip, release, artifacts, images, target_report),
         "migration_mode": IMPRINTED_MODE,
         "imprinted_safeboot": {
             "artifact": RECOVERY_ARTIFACT,
             "published_sha256": published_recovery_sha256(chip),
             "ssid": None,  # set by pin_wifi; not secret, the password is never recorded
         },
-        "target_table": target_report,
-        "images": {
-            "bluetooth": bluetooth_report,
-            "safeboot": safeboot_report,
-            "app": app_report,
-        },
-        "artifacts": artifacts,
     }
     private_write(
         manifest_path,
@@ -441,23 +333,8 @@ def forget_stored_password(manifest_path: Path) -> bool:
     return True
 
 
-def ask_credentials() -> tuple[str, str]:
-    """The network name and password, the password typed twice and never stored."""
-    ssid = ask_text("Wi-Fi network name (2.4 GHz, exactly as it appears)", private="wifi-name")
-    return ssid, ask_password()
 
 
-def ask_password(ssid: str | None = None) -> str:
-    """A Wi-Fi password, typed twice and never stored.  Two that differ are
-    taken off the screen before it is asked again, only why left, as a wrong
-    answer to any question is: they piled up under each other."""
-    mark = output.mark()
-    while True:
-        password = ask_secret(f"Wi-Fi password for '{ssid}': " if ssid else "Wi-Fi password: ")
-        if ask_secret("Same password again: ") == password:
-            return password
-        output.rewind(mark)
-        warn(["The two passwords did not match - try again."])
 
 
 def _credentials(args: argparse.Namespace) -> tuple[str, str]:

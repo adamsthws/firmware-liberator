@@ -21,6 +21,18 @@ SECTOR = 0x1000
 # the mover and ESPHome's bootloader, all built by ESP-IDF's default - and by
 # Sonoff's own firmware but the BASICR4's (Layout.sonoff_table_at).
 TABLE_AT = 0x8000
+# Tasmota's layout, which every conversion to Tasmota writes (its table built
+# and checked by tools/espressif/safeboot/safeboot_migration.py): the SHA-256
+# of the table a conversion writes, the Sonoff identity's sector its own
+# partition; of Tasmota's own, which devices converted before the identity was
+# kept have; and where its settings, boot selection, safeboot and app are.
+TASMOTA_TABLE_SHA256 = "32993d6fc6af861fff9686c15f4b53144e20ae3493a123f36f96ef1f0e79e93f"
+TASMOTA_OFFICIAL_TABLE_SHA256 = "619e5a9b645198b25d04949997221f587776965dfd13cbceddf9862c53e655c1"
+TASMOTA_TABLES = (TASMOTA_TABLE_SHA256, TASMOTA_OFFICIAL_TABLE_SHA256)
+TASMOTA_NVS, TASMOTA_NVS_SIZE = 0x9000, 0x5000
+TASMOTA_OTADATA = 0xE000
+TASMOTA_SAFEBOOT = 0x10000
+TASMOTA_APP0 = 0xE0000
 # Where a device leaving Tasmota takes the mover: in front of Tasmota's app, over
 # its safeboot, which is all that has room. A layout whose ota_0 is not here
 # leaves through a temporary table with it here (Layout.temporary_table), its
@@ -30,7 +42,7 @@ TEMPORARY_NVS = TABLE_AT + SECTOR
 # The most the helper (archive/bridge) may be, built for any chip: room to run
 # from MOVER_AT, in front of Tasmota's app at 0xE0000, as the mover does today,
 # where a route needs it there. Every route that runs it now has more room.
-HELPER_MOST = 0xE0000 - MOVER_AT
+HELPER_MOST = TASMOTA_APP0 - MOVER_AT
 TEMPORARY_OTADATA = 0x1D000
 TEMPORARY_PHY = 0x1F000
 

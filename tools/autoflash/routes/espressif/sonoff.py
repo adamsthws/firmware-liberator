@@ -1,5 +1,7 @@
-"""Back to Sonoff's own firmware, from the device's backup - or, with none on
-this computer, from Sonoff's official firmware and the device's identity (R1, R2).
+"""Back to Sonoff's own firmware through the hub, from the device's backup -
+or, with none on this computer, from Sonoff's official firmware and the
+device's identity (R1). From the installer the helper writes it back
+(helper.step_sonoff_back); either way R2 is arrived.py's.
 """
 
 from __future__ import annotations
@@ -8,7 +10,6 @@ from typing import Any, TYPE_CHECKING
 
 from tools.autoflash import kinds, output, plans, records, runs
 from tools.autoflash.errors import Abort, NothingWritten
-from tools.autoflash.routes import arrival
 from tools.autoflash.routes.espressif import hub, identity, sonoff_firmware
 from tools.espressif import sonoff_identity
 from tools.autoflash.routes.espressif import images
@@ -126,7 +127,3 @@ def out_of_sonoffs_slot(ctx: Context, backup: bytes, kind: kinds.Kind) -> int:
     return moved
 
 
-def step_sonoff_check(ctx: Context, wait: float = arrival.SONOFF_WAIT) -> dict[str, Any]:
-    """R2 - Sonoff's firmware started, on the Wi-Fi it had and back in eWeLink,
-    as the Beken route's K3 finds it (arrival.back_on_sonoff)."""
-    return arrival.back_on_sonoff(ctx, wait=wait)

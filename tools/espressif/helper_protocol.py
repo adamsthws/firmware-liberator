@@ -13,6 +13,9 @@ and refuses what is unsafe:
   alone, so a write done again rewrites nothing it finished. `whole` keeps the
   old bytes and puts them back if the new ones do not read back right.
 - POST /erase?at=&len=&table=: a range cleared and checked clear.
+- A plan's copy of bytes already on the device (plans.Copy) is a range
+  read, checked against the device's hash of it, then written as any write
+  (Helper.copy): the helper needs no endpoint of its own for it.
 - POST /wifi: Wi-Fi details (ssid=, password=, form-encoded, as the helper's
   own page sends them), tried at once on the radio its own network is on, and
   kept in memory only if they join; /status then says what came of them
@@ -267,6 +270,22 @@ class Helper:
             return "already clear\n"
         return self._text(f"/erase?at={at:#x}&len={length:#x}&table={table}", b"")
 
+    def copy(self, step: plans.Copy, table: str) -> bytes:
+        """A plan's Copy carried out by this computer, not the helper: the
+        bytes read from where they are, checked against the device's own hash
+        of them, then written where they go as any write is (write: asked
+        first, read back). A copy carried on rewrites only what is not right
+        yet; the plan never writes where a copy reads from (Plan.check), so
+        what it reads is the same each time. The bytes - the device's
+        settings, say - are held in memory only, as every write's are."""
+        data = b"".join(self.read(at, min(plans.WHOLE_LIMIT, step.source + step.length - at))
+                        for at in range(step.source, step.source + step.length, plans.WHOLE_LIMIT))
+        if self.sha256(step.source, step.length) != plans.sha256(data):
+            raise NoAnswer(f"0x{step.source:x}+0x{step.length:x} did not read as the device hashes it")
+        for offset in range(0, len(data), plans.WHOLE_LIMIT):
+            self.write(step.address + offset, data[offset:offset + plans.WHOLE_LIMIT], table)
+        return data
+
     def restart(self) -> str:
         """Sent once: an answer lost may be the helper restarting already
         (NoAnswer), which only what starts next can tell."""
@@ -318,7 +337,8 @@ class Helper:
                     self.erase(step.address, step.length, table)
                     data, expected = b"", plans.erased_sha256(step.length)
                 else:
-                    raise plans.PlanError(f"{plan.name}: the helper copies nothing on the device")
+                    data = self.copy(step, table)
+                    expected = plans.sha256(data)
                 length = len(data) or step.length
                 found = self.sha256(step.address, length)
                 if found != expected:

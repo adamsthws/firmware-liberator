@@ -53,20 +53,24 @@ import struct
 from dataclasses import dataclass, field
 
 try:
-    from tools.espressif.layouts import MOVER_AT, SONOFF_DUAL_OTA, TEMPORARY_OTADATA, Layout
+    from tools.espressif.layouts import (
+        MOVER_AT, SONOFF_DUAL_OTA, TASMOTA_APP0, TASMOTA_NVS, TASMOTA_NVS_SIZE, TASMOTA_OTADATA, TASMOTA_SAFEBOOT,
+        TASMOTA_TABLE_SHA256, TASMOTA_TABLES, TEMPORARY_OTADATA, Layout)
+    from tools.espressif.sonoff_identity import SECTOR_AT as IDENTITY_AT
 except ModuleNotFoundError:  # run as a script from tools/
-    from layouts import MOVER_AT, SONOFF_DUAL_OTA, TEMPORARY_OTADATA, Layout  # type: ignore[no-redef]
+    from layouts import (  # type: ignore[no-redef]
+        MOVER_AT, SONOFF_DUAL_OTA, TASMOTA_APP0, TASMOTA_NVS, TASMOTA_NVS_SIZE, TASMOTA_OTADATA, TASMOTA_SAFEBOOT,
+        TASMOTA_TABLE_SHA256, TASMOTA_TABLES, TEMPORARY_OTADATA, Layout)
+    from sonoff_identity import SECTOR_AT as IDENTITY_AT  # type: ignore[no-redef]
 
 SECTOR = 0x1000
-# The layouts: Sonoff's, which the ESPHome route keeps, and Tasmota's.
+# The layouts: Sonoff's, which the ESPHome route keeps, and Tasmota's (layouts.TASMOTA_*).
 SONOFF_TABLE_SHA256 = "f63f66bbf23b9e291c7eb5dcf24be820190dacf4bf52af515d9664526a4f4daf"
-TASMOTA_TABLE_SHA256 = None  # set below from safeboot_migration, the one place it is pinned
 TABLE_ADDRESS = 0x8000
 SONOFF_OTA = (0x20000, 0x210000)
 SONOFF_OTADATA = 0x1D000
 SONOFF_NVS_END = SONOFF_OTADATA
 OTADATA_SIZE = 0x2000
-TASMOTA_APP0 = 0xE0000
 # Whole writes are held in the device's memory while they are written: by the
 # Berry plan phase, and by the helper, which takes no write larger
 # (WRITE_LIMIT in archive/bridge/main/main.c, kept equal by a test).
@@ -75,20 +79,6 @@ WHOLE_LIMIT = 0x10000
 # 36 s, and stops answering after 70-90 s busy; a plan keeps well inside that.
 SECONDS_PER_BYTE = 36 / 810_000
 BUSY_LIMIT = 55.0
-
-try:
-    from tools.espressif.safeboot.safeboot_migration import TARGET_TABLE_SHA256 as TASMOTA_TABLE_SHA256
-    from tools.espressif.safeboot.safeboot_migration import (
-        CANONICAL_NVS_OFFSET as TASMOTA_NVS, CANONICAL_NVS_SIZE as TASMOTA_NVS_SIZE,
-        NEW_OTADATA_OFFSET as TASMOTA_OTADATA, SAFEBOOT_OFFSET as TASMOTA_SAFEBOOT, TASMOTA_TABLES)
-    from tools.espressif.sonoff_identity import SECTOR_AT as IDENTITY_AT
-except ModuleNotFoundError:  # run as a script from tools/
-    from safeboot_migration import TARGET_TABLE_SHA256 as TASMOTA_TABLE_SHA256
-    from safeboot_migration import (  # type: ignore[no-redef]
-        CANONICAL_NVS_OFFSET as TASMOTA_NVS, CANONICAL_NVS_SIZE as TASMOTA_NVS_SIZE,
-        NEW_OTADATA_OFFSET as TASMOTA_OTADATA, SAFEBOOT_OFFSET as TASMOTA_SAFEBOOT, TASMOTA_TABLES)
-    from sonoff_identity import SECTOR_AT as IDENTITY_AT  # type: ignore[no-redef]
-
 
 class PlanError(ValueError):
     pass

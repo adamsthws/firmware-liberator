@@ -5,7 +5,7 @@ import unittest
 from unittest import mock
 
 from tools.autoflash import calibration, device, errors, esphome, output, runner, unlock, wifi
-from tools.autoflash.routes.espressif import mover, tasmota
+from tools.autoflash.routes.espressif import arrived, tasmota
 from tools.espressif import inspect_stock_nvs
 
 # Made up, in calib_coefficient0's form: set 1 scaling current, voltage and
@@ -237,7 +237,7 @@ class StepTests(unittest.TestCase):
              mock.patch.object(esphome, "api_give_calibration", return_value=True) as give, \
              mock.patch.object(esphome, "calibration_state", return_value="from backup, factor 1.02"), \
              mock.patch.object(output, "say") as said:
-            outcome = mover.calibrate_esphome_meter(self.ctx())
+            outcome = arrived.calibrate_esphome_meter(self.ctx())
         give.assert_called_once_with("192.0.2.51", numbers, key=None)
         self.assertEqual(outcome, {"calibration": "from backup, factor 1.02"})
         self.assertIn("from its Sonoff backup", said.call_args.args[0])
@@ -245,7 +245,7 @@ class StepTests(unittest.TestCase):
     def test_without_a_backup_esphome_is_not_asked(self):
         with mock.patch.object(wifi, "backup_calibration", return_value=None), \
              mock.patch.object(esphome, "api_give_calibration") as give:
-            outcome = mover.calibrate_esphome_meter(self.ctx())
+            outcome = arrived.calibrate_esphome_meter(self.ctx())
         give.assert_not_called()
         self.assertIn("skipped", outcome)
 
@@ -253,7 +253,7 @@ class StepTests(unittest.TestCase):
         with mock.patch.object(wifi, "backup_calibration", return_value=calibration.parse(FACTORY)), \
              mock.patch.object(esphome, "api_give_calibration", return_value=False), \
              mock.patch.object(output, "tell"):
-            outcome = mover.calibrate_esphome_meter(self.ctx())
+            outcome = arrived.calibrate_esphome_meter(self.ctx())
         self.assertEqual(outcome, {"skipped": "ESPHome did not take it"})
 
 
