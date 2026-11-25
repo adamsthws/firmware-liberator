@@ -1179,7 +1179,10 @@ class FallbackScreenTests(OutputTestCase):
             _wifi = None
             esphome_api_locked = False
             manifest_path = Path("m.json")
-            state = mock.Mock(input=mock.Mock(side_effect=lambda key, *_: "sonoff-s60" if key == "device_kind" else mock.DEFAULT))
+            # A Tasmota's run, its Wi-Fi to be read off it.
+            state = mock.Mock(input=mock.Mock(side_effect=lambda key, *_: {"device_kind": "sonoff-s60",
+                                                                           "source": "tasmota"}.get(key, mock.DEFAULT)),
+                              is_done=lambda step: False)
 
             @property
             def device(self):
@@ -1191,8 +1194,7 @@ class FallbackScreenTests(OutputTestCase):
         secrets = iter(["password-one", "password-oops", "password-one", "password-one"])
 
         def body():
-            with mock.patch.object(context, "bundle_ssid", return_value=None), \
-                 mock.patch("builtins.input", return_value="Home-2G"), \
+            with mock.patch("builtins.input", return_value="Home-2G"), \
                  mock.patch.object(prompts, "_read_secret", side_effect=lambda q, r: next(secrets)):
                 self.assertEqual(context.Context.wifi(Ctx()), ("Home-2G", "password-one"))
         screen, log = self.run_with(io.StringIO(), False, body)
@@ -1632,20 +1634,19 @@ class ReportTests(OutputTestCase):
         self.assertEqual(fields["Model"], "S61STPF")
 
     def test_the_report_shows_retries_but_not_each_stages_time_or_how_long_the_device_was_busy(self):
-        # The report sent carries those (report_data.stages). On a route
-        # through the hub, which has E2 and G1.
+        # The report sent carries those (report_data.stages).
         routes.apply_target("tasmota", "esphome")
         self.addCleanup(routes.apply_target, "tasmota", "sonoff")
         ctx = self.ctx()
-        for key, value in {"E2.seconds": 36, "E2.device_busy_seconds": 34.2, "E2.attempts": 2,
-                           "G1.seconds": 43, "G1.device_busy_seconds": 61, "G1.attempts": 1,
-                           "E1.signal_dbm": -61}.items():
+        for key, value in {"S1.seconds": 36, "S1.device_busy_seconds": 34.2, "S1.attempts": 2,
+                           "F2.seconds": 43, "F2.device_busy_seconds": 61, "F2.attempts": 1,
+                           "X3.signal_dbm": -61}.items():
             ctx.state.capture(key, value)
         fields = dict(report.report_fields(ctx))
         number = {step: n for n, (step, _, _) in enumerate(routes.STEPS, 1)}
         self.assertNotIn("Stage times", fields)
         self.assertNotIn("Busy", fields)
-        self.assertEqual(fields["Retries"], f"{number['E2']} (1 retry)")
+        self.assertEqual(fields["Retries"], f"{number['S1']} (1 retry)")
         self.assertEqual(fields["Signal"], "-61 dBm")
 
     def test_on_the_way_to_esphome_the_signal_is_from_its_install(self):
@@ -1655,7 +1656,7 @@ class ReportTests(OutputTestCase):
 
     def test_from_tasmota_to_esphome_the_signal_is_from_leaving_tasmota(self):
         ctx = self.ctx(firmware="esphome", source="tasmota")
-        ctx.state.capture("L1.signal_dbm", -63)
+        ctx.state.capture("L2.signal_dbm", -63)
         self.assertEqual(dict(report.report_fields(ctx))["Signal"], "-63 dBm")
 
     def test_with_several_readings_the_report_gives_the_lowest(self):
@@ -1692,8 +1693,8 @@ class ReportTests(OutputTestCase):
         self.assertEqual(report.run_result(ctx, "converted"), "converted")
 
     def test_the_result_names_the_stage_that_failed_not_one_it_sent_back(self):
-        # A refused commit sends E1 and E2 back to be done again: the run still
-        # stopped at the commit (on a route through the hub, which has one).
+        # A step that sends an earlier one back to be done again: the run
+        # still stopped at that step.
         from tools.autoflash.state import DONE
         routes.apply_target("tasmota", "esphome")
         self.addCleanup(routes.apply_target, "tasmota", "sonoff")
@@ -1702,16 +1703,16 @@ class ReportTests(OutputTestCase):
         self.addCleanup(patcher.stop)
         ctx = self.ctx()
         for step, _, _ in routes.STEPS:
-            if step == "E3":
+            if step == "S1":
                 break
             ctx.state.mark(step, DONE)
-        for step in ("E1", "E2", "E3"):
+        for step in ("D5", "S1"):
             ctx.state.mark(step, "failed")
-        ctx.last_failure, ctx.last_failed_step = "commit refused", "E3"
-        number = [step for step, _, _ in routes.STEPS].index("E3") + 1
+        ctx.last_failure, ctx.last_failed_step = "layout refused", "S1"
+        number = [step for step, _, _ in routes.STEPS].index("S1") + 1
         self.assertEqual(report.run_result(ctx, "failed"),
                          f"stopped at stage {number} of {len(routes.STEPS)} "
-                         f"({routes.stage_name('E3')}): commit refused")
+                         f"({routes.stage_name('S1')}): layout refused")
 
     def test_a_run_stopped_before_its_firmware_is_chosen_gives_no_total(self):
         # Until A3 the route is only the shared start: its length is no total.

@@ -12,7 +12,7 @@ from unittest import mock
 from tools.autoflash import cli, errors, esphome, esphome_ota, join, prompts, routes, runner
 from tools.autoflash.state import DONE, RunState
 from tools.autoflash.routes import espressif, update
-from tools.autoflash.routes.espressif import bundle, evidence, helper, hub, identity, tasmota
+from tools.autoflash.routes.espressif import bundle, helper, identity
 
 
 class RouteTestCase(unittest.TestCase):
@@ -64,41 +64,35 @@ class RouteTests(RouteTestCase):
         self.assertEqual(tasmota[-1], "H1")
         self.assertEqual(esphome[:len(espressif.COMMON_STEPS)], tasmota[:len(espressif.COMMON_STEPS)])
 
-    def test_a5_checks_the_bundle_its_route_takes(self):
-        # The routes from Sonoff's firmware and the installer need official
-        # Tasmota's files alone; one through the hub, the hub's bundle too.
-        a5 = {(firmware, source): dict((step, handler) for step, _, handler in espressif.steps_for(firmware, source))["A5"]
-              for firmware in ("esphome", "tasmota", "sonoff") for source in ("sonoff", "installer", "tasmota", "esphome")
-              if firmware != source}
-        for route, handler in a5.items():
-            through = espressif.through_the_hub(espressif.steps_for(*route))
-            self.assertIs(handler, hub.step_check_bundle if through else bundle.step_check, route)
-        self.assertIs(a5[("esphome", "sonoff")], bundle.step_check)
-        self.assertIs(a5[("sonoff", "installer")], bundle.step_check)
-        self.assertIs(a5[("esphome", "tasmota")], hub.step_check_bundle)
+    def test_a5_checks_official_tasmotas_bundle_on_every_route(self):
+        # Every route through the helper needs official Tasmota's files alone.
+        for source in espressif.SOURCES:
+            for firmware in espressif.FIRMWARES:
+                try:
+                    steps = dict((step, handler) for step, _, handler in espressif.steps_for(firmware, source))
+                except ValueError:
+                    continue
+                if steps:
+                    self.assertIs(steps["A5"], bundle.step_check, (source, firmware))
 
-    def test_a_run_carried_on_checks_the_bundle_of_its_routes_kind(self):
-        for firmware, source, kind in (("esphome", "sonoff", "official"), ("esphome", "tasmota", "full")):
-            ctx = self.ctx()
-            with mock.patch.object(routes, "steps_of", return_value=espressif.steps_for(firmware, source)), \
-                    mock.patch.object(bundle, "bundle_of_this_version") as checked:
-                espressif.resume_check(ctx)
-            checked.assert_called_once_with(ctx)
-            self.assertEqual(ctx.state.input(bundle.KIND_INPUT), kind)
-            self.assertIs(bundle.kind_of(ctx), bundle.KINDS[kind])
+    def test_a_run_carried_on_checks_its_bundle(self):
+        ctx = self.ctx()
+        with mock.patch.object(bundle, "bundle_of_this_version") as checked:
+            espressif.resume_check(ctx)
+        checked.assert_called_once_with(ctx)
+        self.assertIs(bundle.kind_of(ctx), bundle.KINDS["official"])
 
-    def test_d4_is_named_for_what_it_does_on_each_route(self):
+    def test_the_installer_is_sent_from_a_converted_device_as_from_sonoffs_firmware(self):
         self.addCleanup(routes.apply_target, "tasmota")
-        routes.apply_target("esphome", "midway")
-        self.assertEqual(routes.stage_name("D4"), "Making room for ESPHome")
-        routes.apply_target("tasmota", "esphome")
-        self.assertEqual(routes.stage_name("D4"), "Preparing memory layout")
+        for source, step in (("esphome", "X3"), ("tasmota", "L2")):
+            routes.apply_target("sonoff", source)
+            self.assertEqual(routes.stage_name(step), routes.STAGE_NAMES.get("C2") or espressif.STAGE_NAMES["C2"])
 
     def test_the_steps_that_only_wait_or_repeat_what_they_did_are_tried_again(self):
         # I2 waits for ESPHome and gives it the calibration again; T1 finds
         # Tasmota back already, or uploads to Tasmota's safeboot only.
         self.assertLessEqual({"I2", "T1"}, espressif.RETRY_STEPS)
-        self.assertFalse({"C2", "E3"} & espressif.RETRY_STEPS)   # these happen once
+        self.assertNotIn("C2", espressif.RETRY_STEPS)   # it happens once
 
     def test_an_install_cut_short_by_the_network_is_tried_again(self):
         self.assertIn("I1", espressif.RETRY_STEPS)
@@ -128,12 +122,18 @@ class RouteTests(RouteTestCase):
         ctx.state.mark("I2", DONE)
         self.assertTrue(cli.run_is_complete(Path(self.tmp.name) / "run"))
 
-    def test_d4_is_not_rechecked_once_esphome_runs(self):
-        ctx = self.ctx(firmware="esphome")
-        ctx.state.mark("I1", DONE)
-        ctx.device = SimpleNamespace(current_ota=lambda: self.fail("asked the device"))
-        with mock.patch.object(evidence, "commit_report", return_value=None):
-            self.assertEqual(tasmota.verify_high_slot(ctx), (True, ""))
+    def test_an_earlier_releases_run_part_way_stops_and_is_never_complete(self):
+        # Carried on, it once ended after A5 as converted, and was listed verified.
+        for source in espressif.EARLIER_SOURCES:
+            with self.subTest(source=source):
+                ctx = self.ctx(firmware="esphome", source=source, run=source)
+                ctx.state.mark("A5", DONE)
+                steps = [step for step, _, _ in routes.steps_of(ctx.state)]
+                self.assertEqual(steps[-2:], ["A5", "A6"])
+                self.assertFalse(cli.run_is_complete(Path(self.tmp.name) / source))
+                with self.assertRaisesRegex(errors.Abort, "earlier release of this tool ran part way"):
+                    espressif.EARLIER_STEP[2](ctx)
+
 
 
 class FromAConvertedDeviceTests(RouteTestCase):
@@ -187,8 +187,9 @@ class FromAConvertedDeviceTests(RouteTestCase):
             self.settle("tasmota", backup=False, given="sonoff")
 
     def test_a_device_left_part_way_can_go_on_to_any_of_the_three(self):
-        _, offered = self.settle("midway")
-        self.assertEqual(len(offered), 3)
+        for running in ("installer", "committed"):
+            _, offered = self.settle(running)
+            self.assertEqual(len(offered), 3)
 
     def test_every_route_ends_by_checking_its_firmware(self):
         last = {"tasmota": "H1", "esphome": "I2", "sonoff": "R2"}
@@ -219,22 +220,18 @@ class FromAConvertedDeviceTests(RouteTestCase):
                 self.assertEqual(steps[-1], last[firmware], (running, firmware))
                 self.assertEqual(len(steps), len(set(steps)), (running, firmware))
                 # The bootloader is written on every route, before any firmware goes
-                # in - past the commit, by the run that got there (D5 comes before E3);
+                # in - past S1, by the run that got there (D5 comes before S1);
                 # but back to Sonoff's from the installer, which starts under either.
-                self.assertTrue("D5" in steps or "L1" in steps or running == "committed"
-                                or (running, firmware) == ("installer", "sonoff"),
+                self.assertTrue("D5" in steps or (running, firmware) in (("committed", "tasmota"),
+                                                                        ("installer", "sonoff")),
                                 (running, firmware))
 
-    def test_past_the_commit_official_tasmota_goes_on_first(self):
-        # Never the hub's steps: they need Sonoff's two slots, and Tasmota's
-        # layout has one - the slot swap waits for a restart that never comes.
-        for firmware in espressif.FIRMWARES:
+    def test_past_s1_official_tasmota_goes_on_first_or_the_safeboot_takes_the_installer(self):
+        self.assertEqual([step for step, _, _ in espressif.steps_for("tasmota", "committed")],
+                         ["A5", "F2", "F4", "H1"])
+        for firmware in ("esphome", "sonoff"):
             steps = [step for step, _, _ in espressif.steps_for(firmware, "committed")]
-            self.assertEqual(steps[:3], ["A5", "F2", "F4"], firmware)
-            if firmware != "tasmota":
-                self.assertIn("H1", steps)
-                self.assertEqual(steps[steps.index("H1") + 1], "L1", firmware)  # then on from Tasmota
-            self.assertFalse({"X2", "D4", "E3"} & set(steps[:steps.index("H1")]), firmware)
+            self.assertEqual(steps[:3], ["A5", "L2", "D5"], firmware)
 
 
 class FromTheInstallerTests(RouteTestCase):

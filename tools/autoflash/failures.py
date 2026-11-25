@@ -64,7 +64,7 @@ PATTERNS = [(name, re.compile(pattern, re.IGNORECASE)) for name, pattern in (
                      r"|is running Tasmota, not Sonoff's firmware|so the installer has to be sent again"
                      r"|a record of its run in format|bootloader is not ESPHome's"),
     ("backup", r"backup cannot be written back|backup could not be read|no backup of|found neither with a backup"
-               r"|cannot be put back without a backup|--simulate-backup-failure"),
+               r"|Sonoff's firmware cannot be put back|--simulate-backup-failure"),
     ("identity", r"identity cannot be kept"),
     ("integrity", r"checksums failed|do not check out|does not match the official firmware files|hash differs"
                   r"|is not the file firmware\.json pins"
@@ -91,6 +91,7 @@ PATTERNS = [(name, re.compile(pattern, re.IGNORECASE)) for name, pattern in (
                      r"|has not shown the device online again"),
     ("settings-lost", r"lost its settings|did not keep its template"),
     ("unexpected-layout", r"not laid out as this tool expects|partition table|memory could not be read"
+                          r"|laid out as no Tasmota this tool moves from|did not say how its memory is laid out"
                           r"|short read of the device's flash|bytes were read|not one of this device's app slots"
                           r"|the installer refused"),
     ("not-taken", r"did not take|did not hold|still running from slot|kept running its old firmware"
@@ -108,7 +109,8 @@ PATTERNS = [(name, re.compile(pattern, re.IGNORECASE)) for name, pattern in (
     ("unexpected-firmware", r"did not answer as a device this tool converts|Berry|did not say twice alike"
                             r"|did not say which slot|it is not the one this tool installs"
                             r"|metadata just written|redirected .* too many times"
-                            r"|official update file for the .* is for |earlier release's, which cannot write"),
+                            r"|official update file for the .* is for |earlier release's, which cannot write"
+                            r"|which the run before wrote whole"),
     ("preparation", r"cannot be used|could not be prepared|cannot be prepared|could not be set up for"),
     ("device-not-found", r"nothing answers at|could not tell which device"),
     ("device-no-answer", r"did not answer within|did not restart within|did not answer\b"),

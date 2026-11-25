@@ -31,6 +31,31 @@ def tasmota_table():
     return safeboot_migration.target_table(partition_sector(safeboot_migration.OFFICIAL_PARTITIONS))
 
 
+def tasmota_table_with(spiffs_size=None, safeboot_at=None):
+    """Tasmota's own table, its filesystem's size or its safeboot's place changed."""
+    from tests.espressif.safeboot.test_safeboot_migration import partition_sector
+    rows = []
+    for row in safeboot_migration.OFFICIAL_PARTITIONS:
+        label, kind, subtype, offset, size, flags = row
+        if label == "spiffs" and spiffs_size:
+            offset, size = 0x400000 - spiffs_size, spiffs_size
+        if label == "app0" and spiffs_size:
+            size = 0x400000 - spiffs_size - offset
+        if label == "safeboot" and safeboot_at:
+            offset = safeboot_at
+        rows.append((label, kind, subtype, offset, size, flags))
+    return partition_sector(tuple(rows))
+
+
+def final_table(plan):
+    """The partition table the device has once `plan` is done."""
+    for step in plan.steps:
+        if isinstance(step, plans.Write) and step.address == plans.TABLE_ADDRESS:
+            start, length = plan.span(step)
+            return plans.sha256(plan.blobs[step.blob][start:start + length])
+    return plan.table_sha256
+
+
 class TasmotaBesideHelperTests(unittest.TestCase):
     """plans.tasmota_beside_helper: Tasmota's layout written over Sonoff's by
     the helper in ota_1, each write placed so a power cut anywhere but in the
@@ -533,6 +558,118 @@ class CompleteLastTests(unittest.TestCase):
                         seen.append(all(flash[a:b] == backup[a:b] for a, b in needs))
         self.assertTrue(seen)
         self.assertTrue(all(seen), "the app was whole before all it needs")
+
+
+class OntoSonoffsLayoutTests(unittest.TestCase):
+    """plans.onto_sonoff_layout: from Tasmota's layout, the helper in its
+    app0, an app into Sonoff's ota_1 with all it needs, Sonoff's table last."""
+
+    def plans(self, layout=layouts.SONOFF_DUAL_OTA, app=b"\xe9" + b"\x11" * 0x2FFF, **changed):
+        given = {"settings": b"\x22" * (layout.otadata - layout.low), **changed}
+        return plans.onto_sonoff_layout(("app", "app_rest"), "an app", app, layout, tasmota_table(),
+                                        **given)
+
+    def test_the_settings_go_from_the_safeboots_first_sector_on_first(self):
+        # Their write is the first over Tasmota's boot selection: the safeboot
+        # is no app from before it, and the helper, in app0, starts again.
+        for layout in layouts.ALL:
+            with self.subTest(layout=layout.key):
+                _, rest = self.plans(layout)
+                writes = [step for step in rest.steps if isinstance(step, plans.Write)]
+                settings = [step for step in writes if step.blob.startswith("settings")]
+                self.assertEqual([step.address for step in settings], [plans.TASMOTA_SAFEBOOT, layout.low])
+                self.assertLess(rest.steps.index(settings[0]), rest.steps.index(settings[1]))
+                self.assertTrue(all(step.address >= plans.TABLE_ADDRESS + SECTOR or step.address == plans.TABLE_ADDRESS
+                                    for step in writes))
+
+    def test_the_app_into_ota_1_its_first_sector_then_the_selection_then_the_table_last(self):
+        first, rest = self.plans(identity=b"\x02" * SECTOR)
+        layout = layouts.SONOFF_DUAL_OTA
+        self.assertEqual([type(step).__name__ for step in first.steps], ["Write", "Erase", "Write"])
+        self.assertEqual(first.steps[0].address, 0x3FF000)
+        self.assertEqual(first.steps[1], plans.Erase(layout.ota[1], SECTOR))
+        self.assertEqual([(step.blob, step.address) for step in rest.steps[-3:]],
+                         [("app_head", layout.ota[1]), ("otadata", layout.otadata), ("table", plans.TABLE_ADDRESS)])
+        self.assertEqual(rest.blobs["otadata"], plans.otadata_selecting(1))
+        self.assertEqual((first.table_sha256, rest.table_sha256), (plans.TASMOTA_TABLE_SHA256,) * 2)
+        self.assertEqual(rest.final_table_sha256(), layout.table_sha256)
+        self.assertNotIn("identity", rest.blobs)
+
+    def test_named_for_their_events_and_every_sector_a_device_starts_by_written_whole(self):
+        # The fault suite times its cuts by "<plan>-<what it writes>"; a whole
+        # write keeps the old bytes and puts them back if the new do not read back.
+        first, rest = self.plans(layouts.SONOFF_BASICR4, identity=b"\x02" * SECTOR, phy=b"\x07" * SECTOR,
+                                 own_table=True)
+        self.assertEqual((first.name, rest.name), ("app", "app_rest"))
+        whole = {step.blob for plan in (first, rest) for step in plan.steps
+                 if isinstance(step, plans.Write) and step.whole}
+        self.assertEqual(whole, {"identity", "phy", "own_table", "otadata", "table"})
+
+    def test_an_app_as_long_as_its_slot_fits(self):
+        layout = layouts.SONOFF_DUAL_OTA
+        self.plans(app=b"\xe9" * layout.slot_size)   # not refused
+        with self.assertRaisesRegex(plans.PlanError, "does not fit"):
+            self.plans(app=b"\xe9" * (layout.slot_size + 1))
+
+    def test_phy_cleared_or_written_and_what_lies_behind_the_slots_and_a_table_elsewhere(self):
+        _, rest = self.plans()
+        self.assertIn(plans.Erase(layouts.SONOFF_DUAL_OTA.phy, SECTOR), rest.steps)
+        layout = layouts.SONOFF_BASICR4
+        _, rest = self.plans(layout, phy=b"\x07" * SECTOR, behind={"fctry": b"\x3c" * 0x6000}, own_table=True)
+        written = {step.blob: step.address for step in rest.steps if isinstance(step, plans.Write)}
+        self.assertEqual((written["phy"], written["fctry"], written["own_table"]), (layout.phy, 0x3F0000, 0xC000))
+        _, without = self.plans(layout)   # ESPHome reads its table where Tasmota's is: no copy there
+        self.assertNotIn("own_table", without.blobs)
+
+    def test_what_it_is_not_for_is_refused(self):
+        for changed, why in (({"settings": b"\x22"}, "settings"),
+                             ({"app": b"\xe9" * (layouts.SONOFF_DUAL_OTA.slot_size + 1)}, "does not fit")):
+            with self.subTest(why=why), self.assertRaisesRegex(plans.PlanError, why):
+                self.plans(**changed)
+        with self.assertRaisesRegex(plans.PlanError, "Tasmota layout"):
+            plans.onto_sonoff_layout(("a", "b"), "x", b"\xe9" * 0x2000, layouts.SONOFF_DUAL_OTA,
+                                     layouts.SONOFF_DUAL_OTA.table, settings=b"\x22" * 0x14000)
+
+    def test_another_tasmota_layout_keeping_what_a_move_relies_on_is_taken(self):
+        # A Tasmota built with a larger filesystem, its app0 shorter: the moves
+        # write only where its boot selection, safeboot, app0 and settings are.
+        other = tasmota_table_with(spiffs_size=0x100000)
+        first, rest = plans.onto_sonoff_layout(("app", "app_rest"), "an app", b"\xe9" + b"\x11" * 0x2FFF,
+                                               layouts.SONOFF_DUAL_OTA, other, settings=b"\x22" * 0x14000)
+        self.assertEqual({first.table_sha256, rest.table_sha256}, {plans.sha256(other)})
+        with self.assertRaisesRegex(plans.PlanError, "Tasmota layout"):
+            plans.onto_sonoff_layout(("app", "app_rest"), "an app", b"\xe9" * 0x3000, layouts.SONOFF_DUAL_OTA,
+                                     tasmota_table_with(safeboot_at=0x20000), settings=b"\x22" * 0x14000)
+
+    def test_the_helper_s_room_is_left_in_front_of_ota_1(self):
+        # Its image in app0 never reaches Sonoff's ota_1 (layouts.HELPER_MOST).
+        for layout in layouts.ALL:
+            self.assertGreaterEqual(layout.ota[1] - plans.TASMOTA_APP0, layouts.HELPER_MOST, layout.key)
+
+
+class TasmotaUnderHelperTests(unittest.TestCase):
+    def test_safeboot_complete_last_then_its_selection_cleared(self):
+        safeboot = b"\xe9" + b"\x01" * 0xC7FFF
+        plan = plans.tasmota_under_helper(safeboot, b"\x05" * plans.TASMOTA_NVS_SIZE, tasmota_table())
+        self.assertEqual(plan.steps[0], plans.Erase(plans.TASMOTA_SAFEBOOT, SECTOR))
+        self.assertEqual([getattr(step, "blob", "erase") for step in plan.steps[1:]],
+                         ["safeboot", "settings", "safeboot_head", "erase"])
+        self.assertEqual(plan.steps[-1], plans.Erase(plans.TASMOTA_OTADATA, plans.OTADATA_SIZE))
+        self.assertEqual(plan.final_table_sha256(), plans.TASMOTA_TABLE_SHA256)   # its table as it is
+
+    def test_what_it_is_not_for_is_refused(self):
+        safeboot = b"\xe9" * 0xC8000
+        with self.assertRaisesRegex(plans.PlanError, "Tasmota layout"):
+            plans.tasmota_under_helper(safeboot, b"\x05" * plans.TASMOTA_NVS_SIZE, layouts.SONOFF_DUAL_OTA.table)
+        with self.assertRaisesRegex(plans.PlanError, "size of its NVS"):
+            plans.tasmota_under_helper(safeboot, b"\x05", tasmota_table())
+        with self.assertRaisesRegex(plans.PlanError, "does not fit"):
+            plans.tasmota_under_helper(b"\xe9" * 0xD1000, b"\x05" * plans.TASMOTA_NVS_SIZE, tasmota_table())
+
+    def test_named_for_its_events_and_safeboot_up_to_tasmotas_app_fits(self):
+        plan = plans.tasmota_under_helper(b"\xe9" * (plans.TASMOTA_APP0 - plans.TASMOTA_SAFEBOOT),
+                                          b"\x05" * plans.TASMOTA_NVS_SIZE, tasmota_table())
+        self.assertEqual((plan.name, plan.title), ("tasmota", "Tasmota's safeboot"))
 
 
 class BasicR4BackToSonoffTests(unittest.TestCase):

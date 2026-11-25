@@ -8,7 +8,6 @@ from unittest import mock
 
 from tools.autoflash import context, credentials, esphome, output, records, prompts, wifi
 from tools.espressif import inspect_stock_nvs, layouts
-from tools.espressif.safeboot import prepare_imprinted_bundle
 
 
 class WifiFromDeviceTests(unittest.TestCase):
@@ -120,9 +119,9 @@ class WifiFromDeviceTests(unittest.TestCase):
 
 
 class BackupWifiTests(unittest.TestCase):
-    """From a device whose firmware cannot say its Wi-Fi password (ESPHome, the
-    mover), the details come from its Sonoff backup on this computer - when
-    the bundle, or the network ESPHome is on, shows they are the device's still."""
+    """From a device whose firmware cannot say its Wi-Fi password (ESPHome),
+    the details come from its Sonoff backup on this computer - when the
+    network ESPHome is on shows they are the device's still."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -140,24 +139,12 @@ class BackupWifiTests(unittest.TestCase):
         inputs = {"device_mac": "12:34:56:ab:cd:ef", "device_ip": "192.0.2.50", "device_kind": "sonoff-s60", **inputs}
         state = SimpleNamespace(input=inputs.get, set_input=inputs.__setitem__, is_done=lambda step: False)
         return SimpleNamespace(state=state, manifest_path=Path("unused"), args=SimpleNamespace(wifi=False),
-                               _wifi=None, _recovery=None, esphome_key=None, esphome_api_locked=False)
+                               _wifi=None, esphome_key=None, esphome_api_locked=False)
 
-    def found(self, *, pinned=None, rebuilds=True, joined=None):
-        recovery = mock.Mock(return_value=b"image") if rebuilds else mock.Mock(
-            side_effect=prepare_imprinted_bundle.BundleError("not the pinned password"))
-        with mock.patch.object(wifi, "bundle_ssid", return_value=pinned), \
-                mock.patch.object(wifi, "recovery_image", recovery), \
-                mock.patch.object(esphome, "api_wifi",
-                                  return_value={"signal": -50, "ssid": joined} if joined else None) as api:
+    def found(self, *, joined=None):
+        with mock.patch.object(esphome, "api_wifi",
+                               return_value={"signal": -50, "ssid": joined} if joined else None) as api:
             return wifi.wifi_from_backup(self.ctx()), api
-
-    def test_the_bundle_set_up_for_them_proves_them(self):
-        details, api = self.found(pinned="Home-2G")
-        self.assertEqual(details, ("Home-2G", "pw"))
-        api.assert_not_called()
-
-    def test_an_older_password_than_the_bundles_is_not_used(self):
-        self.assertIsNone(self.found(pinned="Home-2G", rebuilds=False)[0])
 
     def test_the_network_esphome_is_on_proves_them(self):
         self.assertEqual(self.found(joined="Home-2G")[0], ("Home-2G", "pw"))
@@ -260,7 +247,6 @@ class BackupWifiTests(unittest.TestCase):
                     mock.patch.object(prompts, "section"), mock.patch.object(output, "private"), \
                     mock.patch.object(output, "transient_begin"), \
                     mock.patch.object(output, "transient_end"), \
-                    mock.patch.object(context, "bundle_ssid", return_value=None), \
                     mock.patch.object(context, "ask_credentials", return_value=("Typed", "pw")) as typed_wifi, \
                     mock.patch.object(prompts, "ask_choice", return_value=choice) as menu, \
                     mock.patch.object(prompts, "ask_secret", return_value=typed):

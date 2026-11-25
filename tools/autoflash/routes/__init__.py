@@ -32,7 +32,6 @@ from tools.autoflash import account, detect, kinds, motor, output, records, prom
 from tools.autoflash.errors import Abort, Finished
 from tools.autoflash.routes import beken, espressif, update
 from tools.autoflash.routes import source
-from tools.autoflash.routes.espressif import source as espressif_source
 from tools.autoflash.state import RunState
 
 if TYPE_CHECKING:
@@ -51,8 +50,6 @@ FIRMWARES = {name: label for family in FAMILIES.values() for name, label in fami
 # The steps of a run from Sonoff's firmware a run of 1.x recorded: one with no
 # route recorded that has these done began from Sonoff's, for Tasmota.
 LEGACY_STOCK_STEPS = ("A5", "A1", "A2", "C2", "C3", "D1")
-# Where a run from Tasmota to ESPHome keeps its choice of route (route_source).
-LEAVES_DIRECT = "leaves_tasmota_direct"
 
 
 def family_of(state: RunState) -> ModuleType:
@@ -198,14 +195,21 @@ def steps_of(state: RunState) -> Steps:
 
 
 def route_source(state: RunState) -> str:
-    """The source whose steps a run takes: what it left from, but for the choice
-    settled once at its start between Tasmota's two ways to ESPHome (a run begun
-    before there was a choice, past L1, took the one without the hub)."""
+    """The source whose steps a run takes: what it left from - for an update
+    that brings a newer bootloader (update.BOOTLOADER), the update through
+    the helper (update.THROUGH_HELPER), as for a move from Tasmota handed
+    back to Tasmota's safeboot (update.HANDED_BACK); for a move put back,
+    written again, onto the firmware it came from (update.PUT_BACK), so a
+    run carried on here goes the way the run that put it back went on."""
     source = runs.run_source(state)
-    if source == "tasmota" and state.input("firmware") == "esphome":
-        direct = state.input(LEAVES_DIRECT)
-        if direct or (direct is None and state.is_done("L1")):
-            return espressif.DIRECT_FROM_TASMOTA
+    if source == "outdated" and state.input(update.BOOTLOADER):
+        return update.THROUGH_HELPER
+    put_back = state.input("put_back") or {}
+    if put_back.get("by") == update.HANDED_BACK:
+        return update.THROUGH_HELPER
+    if put_back and not put_back.get("chosen") and not put_back.get("by") \
+            and put_back.get("came_from") == runs.run_firmware(state):
+        return update.PUT_BACK
     return source
 
 
@@ -225,16 +229,17 @@ def apply_target(firmware: str | None, source: str = "sonoff", family: ModuleTyp
     STEP_INDEX = {step: (title, handler) for step, title, handler in STEPS}
 
 
-def go_on_instead(after: str, firmware: str, source: str) -> None:
+def go_on_instead(after: str, firmware: str, source: str, steps: Steps | None = None) -> None:
     """The run goes on to `firmware` instead, from where it is - `after`, the
     step under way - on the route from `source`: the steps that route has
-    and the run has not taken, after it. Numbered on from there, as the run
-    showed them; a run carried on takes that route from the start, its
-    steps done passed over."""
+    (or `steps` of it, where only those are still to do) and the run has not
+    taken, after it. Numbered on from there, as the run showed them; a run
+    carried on takes that route from the start, its steps done passed over."""
     global STEPS, STEP_INDEX, ROUTE
     names = [step for step, _, _ in STEPS]
     taken = STEPS[:names.index(after) + 1]
-    STEPS = taken + [entry for entry in steps_for(firmware, source, FAMILY) if entry[0] not in set(names)]
+    ahead = steps_for(firmware, source, FAMILY) if steps is None else steps
+    STEPS = taken + [entry for entry in ahead if entry[0] not in set(names)]
     STEP_INDEX = {step: (title, handler) for step, title, handler in STEPS}
     ROUTE = (firmware, source)
 
@@ -407,14 +412,14 @@ def choose_route(ctx: Context, pending: FirmwareChoice) -> tuple[str, str]:
         running = updating  # left as any of its firmware is
     ctx.state.set_input("source", running)
     ctx.state.set_input("firmware", firmware)
-    if (running, firmware) == ("tasmota", "esphome"):
-        ctx.state.set_input(LEAVES_DIRECT, espressif_source.leaves_tasmota_direct(ctx))
     if running == "outdated":
         output.say("Updating the device's {} from {} to {}.".format(FIRMWARES[firmware], *update.versions(ctx)))
+        brings = getattr(family_of(ctx.state), "update_brings_bootloader", None)
+        ctx.state.set_input(update.BOOTLOADER, bool(brings and brings(ctx, firmware)))
         return firmware, running
     # Part way, there is no firmware to name: only where the run goes.
     output.say(f"Converting the device from {detect.NAMES[running]} to {FIRMWARES[firmware]}."
-               if running not in ("midway", "committed", "installer")
+               if running not in ("committed", "installer")
                else f"Converting the device to {FIRMWARES[firmware]}.")
     return firmware, running
 
@@ -427,7 +432,7 @@ def ask_firmware(source: str, choices: list[str], outdated: tuple[str, str, str]
     the release it runs and this one), that firmware's option is its update."""
     output.transient_begin()
     body = (["Left part way through a conversion, it can go on to any of these."]
-            if source in ("midway", "committed", "installer", "interim") else
+            if source in ("committed", "installer", "interim") else
             ["Its Tasmota goes back on first, settings kept; or it goes on to another."]
             if source == "safeboot" else
             ["Its Tasmota has no template, so switches nothing; Tasmota here adds it."]
@@ -482,7 +487,7 @@ def stage_layout() -> tuple[int, int]:
                     for firmware in family.FIRMWARES if firmware != "sonoff"]
         turns_into = [name for _, name in readout.STAGES]
     else:
-        sources = set(FAMILY.SOURCES) - {"sonoff"} | {getattr(FAMILY, "DIRECT_FROM_TASMOTA", "outdated")}
+        sources = set(FAMILY.SOURCES) - {"sonoff"}
         possible = [(firmware, FAMILY, steps_for(firmware, start, FAMILY))
                     for firmware in FAMILY.FIRMWARES for start in sources if routable(firmware, start)]
     return (max(*(len(name) for name in turns_into),

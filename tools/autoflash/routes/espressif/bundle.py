@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, TYPE_CHECKING
 
-from tools.autoflash import hostsys, kinds, output, prompts, records, safety_locks
+from tools.autoflash import hostsys, kinds, output, prompts, records, run_record, runs, safety_locks
 from tools.espressif import chips
 from tools.autoflash.errors import Abort
 from tools.autoflash.runs import ROOT
@@ -60,7 +60,9 @@ def default_manifest(ctx: Context) -> Path:
 
 def step_check(ctx: Context, kind: str = "official") -> dict[str, Any]:
     """A5 - offline preconditions, building the bundle of `kind` (KINDS) if
-    there is none.  Touches no device."""
+    there is none; and on a move to Sonoff's firmware with no backup on this
+    computer, Sonoff's firmware fetched and checked before the move sends the
+    helper (sonoff.firmware_to_hand). Writes nothing to the device."""
     ctx.state.set_input(KIND_INPUT, kind)
     try:
         manifest = kind_of(ctx).validate(ctx.manifest_path, True)
@@ -89,6 +91,11 @@ def step_check(ctx: Context, kind: str = "official") -> dict[str, Any]:
         report = ctx.evidence / f"{phase}-report.json"
         if report.exists():
             output.say(f"note: existing {phase} evidence in {ctx.evidence}")
+    mac = ctx.state.input("device_mac")
+    if runs.run_firmware(ctx.state) == "sonoff" and runs.run_source(ctx.state) in run_record.MOVED_FROM \
+            and not (mac and records.find_backup(mac)):
+        from tools.autoflash.routes.espressif import sonoff   # it builds on the route's modules
+        sonoff.firmware_to_hand(ctx)
     return {"mode": manifest.get("migration_mode", "official")}
 
 

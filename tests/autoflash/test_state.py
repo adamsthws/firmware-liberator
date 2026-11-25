@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from tools.autoflash import hostsys, routes
+from tools.autoflash import hostsys
 from tools.autoflash.routes import espressif
 from tools.autoflash.routes.espressif import evidence
 from tools.autoflash.state import DONE, FAILED, RunState
@@ -124,27 +124,19 @@ class ResumeTests(unittest.TestCase):
         self.assertFalse(reopened.is_done("E2"))
         self.assertEqual(reopened.data["steps"]["E2"]["error"], "stage refused")
 
-    def test_migration_phases_resume_independently(self):
-        # On a route through the hub, whose commit is three steps.
-        ids = [step for step, _, _ in routes.steps_for("tasmota", "esphome")]
-        self.assertEqual(ids[ids.index("E1"):ids.index("E1") + 3], ["E1", "E2", "E3"])
-        state = RunState.open(self.root)
-        state.mark("E1", DONE)
-        state.mark("E2", DONE)
-        reopened = RunState.open(self.root)
-        self.assertTrue(reopened.is_done("E2"))
-        self.assertFalse(reopened.is_done("E3"))
-
     def test_every_destructive_step_records_an_attempt_first(self):
 
         # Every route's steps: STEPS holds only the route chosen for the run.
         # From an earlier release ("outdated") only to this one: left, it is a run from what it runs.
-        known = {step for firmware in espressif.FIRMWARES for source in espressif.SOURCES
-                 if firmware != source and (source != "outdated" or firmware in espressif.UPDATE_STEPS)
+        # Through the helper too, an update that brings a newer bootloader.
+        from tools.autoflash.routes import update
+        known = {step for firmware in espressif.FIRMWARES for source in (*espressif.SOURCES, update.THROUGH_HELPER)
+                 if firmware != source and (source not in ("outdated", update.THROUGH_HELPER)
+                                            or firmware in espressif.UPDATE_STEPS)
                  for step, _, _ in espressif.steps_for(firmware, source)}
-        known |= {step for step, _, _ in espressif.steps_for("esphome", espressif.DIRECT_FROM_TASMOTA)}
-        self.assertTrue(evidence.DESTRUCTIVE_STEPS <= known)
-        self.assertIn("E3", evidence.DESTRUCTIVE_STEPS)
+        # And those of earlier releases' routes, which their runs' records hold.
+        self.assertEqual(evidence.DESTRUCTIVE_STEPS - known, {"E2", "E3", "G1", "L1", "M1", "X1", "X2"})
+        self.assertIn("X3", evidence.DESTRUCTIVE_STEPS)
         self.assertIn("C2", evidence.DESTRUCTIVE_STEPS)
 
     def test_state_file_is_replaced_atomically(self):

@@ -17,10 +17,12 @@ from tools.autoflash.routes.espressif import bundle, evidence, tasmota
 from tools.autoflash.state import ATTEMPTED, DONE, FAILED, RunState
 
 
-def through_the_hub(test):
-    """The run's route for `test`: Tasmota from ESPHome, through the hub, whose
-    steps (D4, E1 to E3, G1) these tests use; the usual one put back after."""
-    routes.apply_target("tasmota", "esphome")
+def on_the_helpers_route(test):
+    """The run's route for `test`: Tasmota from Sonoff's firmware, whose steps
+    these tests use - A2, read-only and tried again; C2, which writes and
+    happens once; C3, which only reads; D5, which writes and is tried again;
+    H1, on Tasmota - the usual one put back after."""
+    routes.apply_target("tasmota", "sonoff")
     test.addCleanup(routes.apply_target, "tasmota", "sonoff")
 
 
@@ -258,6 +260,14 @@ class RunStepsTests(unittest.TestCase):
         self.assertIn("Sonoff's firmware could not be put back, so the device is back on", shown)
         self.assertNotIn("Conversion complete", shown)
 
+    def test_a_device_whose_next_firmware_was_chosen_ends_saying_so(self):
+        # Asked where it goes (sonoff.put_back): not "back on" a firmware it never ran.
+        self.state.set_input("put_back", {"came_from": "sonoff", "why": "no identity", "chosen": True})
+        _, _, stand_ins = self.run_steps()
+        shown = " ".join(str(call.args[0]) for call in stand_ins["output"].show.call_args_list)
+        self.assertIn("Sonoff's firmware could not be put back, so the device went on to", shown)
+        self.assertIn(", as you chose.", shown)
+
     def test_a_ctrl_c_just_before_the_first_stage_still_counts(self):
         # Seen on the emulator: the first press forgotten here, so the second
         # only asked, at the end of its stage, instead of stopping the run.
@@ -480,12 +490,14 @@ class CutOffHintTests(unittest.TestCase):
             self.assertNotIn("Switch the router off and on", said)
 
     def test_the_helpers_writes_are_on_the_installer_too(self):
-        # From Sonoff's firmware the helper takes D5 and I1, or S1, through the
-        # installer; on the hub's route D5 runs on Tasmota, which raises no
-        # network of the installer's.
+        # The helper takes D5 and I1, or S1, or R1, through the installer,
+        # from Sonoff's firmware and on every move; L2 runs on Tasmota, which
+        # raises no network of the installer's.
         for (firmware, source), steps, on_installer in ((("esphome", "sonoff"), ("D5", "I1"), True),
                                                         (("tasmota", "sonoff"), ("D5", "S1"), True),
-                                                        (("tasmota", "esphome"), ("D5",), False)):
+                                                        (("tasmota", "esphome"), ("D5", "S1"), True),
+                                                        (("sonoff", "tasmota"), ("D5", "R1"), True),
+                                                        (("esphome", "tasmota"), ("L2",), False)):
             with self.subTest(firmware=firmware, source=source):
                 with mock.patch.object(routes, "STEP_INDEX", {step: (title, handler) for step, title, handler
                                                               in espressif.steps_for(firmware, source)}):
@@ -520,7 +532,7 @@ class RetryTests(unittest.TestCase):
     """Safe steps that failed for a reason that may pass are run again."""
 
     def setUp(self):
-        through_the_hub(self)
+        on_the_helpers_route(self)
 
     def run_with(self, step, errors):
         from types import SimpleNamespace
@@ -545,28 +557,28 @@ class RetryTests(unittest.TestCase):
         return code, ran.call_count
 
     def test_a_network_failure_is_tried_again(self):
-        code, runs = self.run_with("E2", ["stage did not pass: the device says: POST /capture/staged/22 "
+        code, runs = self.run_with("D5", ["stage did not pass: the device says: POST /capture/staged/22 "
                                           "returned HTTP -1 after 21 attempts", None])
         self.assertEqual((code, runs), (0, 2))
 
     def test_a_wifi_drop_is_tried_again(self):
         # The device now gives up after 20s, and this computer waits out the rest.
-        code, runs = self.run_with("E2", ["stage did not pass: the device says: migration_refused: "
+        code, runs = self.run_with("D5", ["stage did not pass: the device says: migration_refused: "
                                           "the device's Wi-Fi went down and was not back within "
                                           "20 seconds", None])
         self.assertEqual((code, runs), (0, 2))
 
     def test_three_attempts_at_most(self):
-        code, runs = self.run_with("E1", ["timed out"] * 5)
+        code, runs = self.run_with("A2", ["timed out"] * 5)
         self.assertEqual((code, runs), (1, 3))
 
     def test_a_refusal_is_not_tried_again(self):
-        code, runs = self.run_with("E2", ["stage did not pass: the device says: "
+        code, runs = self.run_with("D5", ["stage did not pass: the device says: "
                                           "migration_refused: NVS changed since preflight"])
         self.assertEqual((code, runs), (1, 1))
 
     def test_the_commit_is_never_tried_again(self):
-        code, runs = self.run_with("E3", ["timed out", None])
+        code, runs = self.run_with("C2", ["timed out", None])
         self.assertEqual((code, runs), (1, 1))
 
     def tried(self, step, failures):
@@ -614,7 +626,7 @@ class RetryTests(unittest.TestCase):
         self.assertIs(runner.worth_another_go(SimpleNamespace(state=state, last_failure="", transient=True), "D5"), True)
 
     def test_a_transient_failure_of_a_step_not_safe_to_repeat_is_not(self):
-        self.assertEqual(self.tried("E3", [errors.Transient("x"), None]), (1, 1))
+        self.assertEqual(self.tried("C2", [errors.Transient("x"), None]), (1, 1))
 
     def test_an_abort_is_tried_again_by_its_words_alone(self):
         self.assertEqual(self.tried("D5", [errors.Abort("the installer refused the bootloader"), None]), (1, 1))
@@ -626,22 +638,22 @@ class RetryTests(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         state = s60_run(Path(directory.name))
         ctx = SimpleNamespace(state=state, dry_run=False)
-        title, _ = routes.STEP_INDEX["E1"]
-        with mock.patch.dict(routes.STEP_INDEX, {"E1": (title, mock.Mock(return_value={"read": 7}))}), \
+        title, _ = routes.STEP_INDEX["A2"]
+        with mock.patch.dict(routes.STEP_INDEX, {"A2": (title, mock.Mock(return_value={"read": 7}))}), \
                 mock.patch.object(routes, "begin_stage"), mock.patch.object(output, "stage_end"), \
                 mock.patch.object(output, "say"), mock.patch.object(output, "event") as event:
-            self.assertEqual(runner.execute_with_retries(ctx, "E1"), 0)
+            self.assertEqual(runner.execute_with_retries(ctx, "A2"), 0)
         self.assertTrue(ctx.stage_begun)   # a report is worth asking for (cli.main)
         # As the fault suites follow it (output.EVENTS).
-        self.assertEqual(event.call_args_list, [mock.call("began", step="E1"), mock.call("done", step="E1")])
-        self.assertEqual(state.data["captures"]["E1.read"], 7)
-        self.assertEqual(state.data["captures"]["E1.attempts"], 1)
+        self.assertEqual(event.call_args_list, [mock.call("began", step="A2"), mock.call("done", step="A2")])
+        self.assertEqual(state.data["captures"]["A2.read"], 7)
+        self.assertEqual(state.data["captures"]["A2.attempts"], 1)
 
     def test_a_phase_with_no_result_keeps_the_commit_attempted(self):
         from types import SimpleNamespace
         from unittest import mock
 
-        for step, expected in (("E3", "attempted"), ("E2", FAILED)):
+        for step, expected in (("C2", "attempted"), ("C3", FAILED)):
             directory = tempfile.TemporaryDirectory()
             self.addCleanup(directory.cleanup)
             state = s60_run(Path(directory.name))
@@ -686,7 +698,7 @@ class StageTimingTests(unittest.TestCase):
     """Every stage's time is kept for the report, however it ends."""
 
     def setUp(self):
-        through_the_hub(self)
+        on_the_helpers_route(self)
 
     def test_a_stage_keeps_how_long_it_waited_on_the_person_apart_from_its_own_time(self):
         from types import SimpleNamespace
@@ -696,8 +708,8 @@ class StageTimingTests(unittest.TestCase):
         waited = iter([100.0, 145.0, 145.0])   # at its start, then twice at its end: 45 s at its questions
         with mock.patch.object(output, "waited", side_effect=lambda: next(waited)), \
                 mock.patch.object(runner, "_execute", return_value=0):
-            runner.execute(SimpleNamespace(state=state), "E1")
-        self.assertEqual(state.data["captures"]["E1.waited"], 45)
+            runner.execute(SimpleNamespace(state=state), "A2")
+        self.assertEqual(state.data["captures"]["A2.waited"], 45)
 
     def test_a_setup_network_joined_or_a_power_cycle_is_kept_against_its_stage_over_its_tries(self):
         from types import SimpleNamespace
@@ -743,16 +755,16 @@ class StageTimingTests(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         state = s60_run(Path(directory.name))
         ctx = SimpleNamespace(state=state, dry_run=False, last_failure="", crash_site="stale")
-        title, _ = routes.STEP_INDEX["E1"]
+        title, _ = routes.STEP_INDEX["A2"]
         for raised, expected in ((KeyError("model"), r"^KeyError at tools/autoflash/"), (errors.Abort("refused"), None)):
             def handler(_ctx, raised=raised):
                 raise raised   # from a test, so the tool's last line is the runner's
             with self.subTest(raised=type(raised).__name__), \
-                    mock.patch.dict(routes.STEP_INDEX, {"E1": (title, handler)}), \
+                    mock.patch.dict(routes.STEP_INDEX, {"A2": (title, handler)}), \
                     mock.patch.object(routes, "begin_stage"), mock.patch.object(output, "stage_end"), \
                     mock.patch.object(output, "say"), mock.patch.object(output, "tell"), \
                     mock.patch.object(output, "log_only"):
-                self.assertEqual(runner.execute(ctx, "E1"), 1)
+                self.assertEqual(runner.execute(ctx, "A2"), 1)
                 if expected:
                     self.assertRegex(ctx.crash_site, expected)
                 else:
@@ -770,27 +782,27 @@ class StageTimingTests(unittest.TestCase):
         def stage(context):
             context.last_runner = SimpleNamespace(busy_seconds=41.5)
             raise PhaseError("the device stopped the stage without reaching this computer")
-        title, _ = routes.STEP_INDEX["E2"]
-        with mock.patch.dict(routes.STEP_INDEX, {"E2": (title, stage)}), \
+        title, _ = routes.STEP_INDEX["D5"]
+        with mock.patch.dict(routes.STEP_INDEX, {"D5": (title, stage)}), \
              mock.patch.object(routes, "begin_stage"), \
              mock.patch.object(output, "stage_end"), \
              mock.patch.object(output, "tell"), mock.patch.object(output, "say"):
-            self.assertEqual(runner.execute(ctx, "E2"), 1)
+            self.assertEqual(runner.execute(ctx, "D5"), 1)
         captures = state.data["captures"]
-        self.assertIsInstance(captures["E2.seconds"], int)
-        self.assertEqual(captures["E2.device_busy_seconds"], 41.5)
+        self.assertIsInstance(captures["D5.seconds"], int)
+        self.assertEqual(captures["D5.device_busy_seconds"], 41.5)
         self.assertIn("without reaching", ctx.last_failure)
 
         # A quicker try after it keeps the longest: how near the device came to stopping.
         def quicker(context):
             context.last_runner = SimpleNamespace(busy_seconds=3.0)
             raise PhaseError("the device did not fetch the stage instructions")
-        with mock.patch.dict(routes.STEP_INDEX, {"E2": (title, quicker)}), \
+        with mock.patch.dict(routes.STEP_INDEX, {"D5": (title, quicker)}), \
              mock.patch.object(routes, "begin_stage"), \
              mock.patch.object(output, "stage_end"), \
              mock.patch.object(output, "tell"), mock.patch.object(output, "say"):
-            runner.execute(ctx, "E2")
-        self.assertEqual(state.data["captures"]["E2.device_busy_seconds"], 41.5)
+            runner.execute(ctx, "D5")
+        self.assertEqual(state.data["captures"]["D5.device_busy_seconds"], 41.5)
 
 
 class GoBackTests(unittest.TestCase):
@@ -798,7 +810,7 @@ class GoBackTests(unittest.TestCase):
     back to it, unasked, a few times at most."""
 
     def setUp(self):
-        through_the_hub(self)
+        on_the_helpers_route(self)
         from types import SimpleNamespace
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
@@ -807,43 +819,43 @@ class GoBackTests(unittest.TestCase):
 
     def execute(self):
         def stage(context):
-            raise errors.GoBack("E1", "ESPHome was not installed: the device restarted on the firmware it had",
+            raise errors.GoBack("C3", "ESPHome was not installed: the device restarted on the firmware it had",
                                 "not installed")
-        title, _ = routes.STEP_INDEX["E2"]
-        with mock.patch.dict(routes.STEP_INDEX, {"E2": (title, stage)}), \
+        title, _ = routes.STEP_INDEX["D5"]
+        with mock.patch.dict(routes.STEP_INDEX, {"D5": (title, stage)}), \
              mock.patch.object(routes, "begin_stage"), mock.patch.object(output, "stage_end") as ended, \
              mock.patch.object(output, "tell") as told, mock.patch.object(output, "say"), \
              mock.patch.object(output, "event") as self.event:
-            return runner.execute(self.ctx, "E2"), ended, told
+            return runner.execute(self.ctx, "D5"), ended, told
 
     def events(self):
         return [(c.args[0], c.kwargs) for c in self.event.call_args_list]
 
     def test_the_run_goes_back_to_the_step_not_taken(self):
-        self.state.mark("E1", DONE)
+        self.state.mark("C3", DONE)
         code, ended, told = self.execute()
-        self.assertEqual((code, self.ctx.go_back), (0, "E1"))
-        self.assertEqual((self.state.status("E1"), self.state.status("E2")), ("pending", "pending"))
+        self.assertEqual((code, self.ctx.go_back), (0, "C3"))
+        self.assertEqual((self.state.status("C3"), self.state.status("D5")), ("pending", "pending"))
         ended.assert_called_once_with("not installed")   # not "stopped": the run goes on
-        self.assertIn(f"doing stage {routes.stage_number('E1')} again", told.call_args.args[0])
-        self.assertNotIn("E1", told.call_args.args[0])   # a step's code means nothing to the person
+        self.assertIn(f"doing stage {routes.stage_number('C3')} again", told.call_args.args[0])
+        self.assertNotIn("C3", told.call_args.args[0])   # a step's code means nothing to the person
         # As the fault suites follow it (output.EVENTS).
-        self.assertEqual(self.events(), [("began", {"step": "E2"}), ("again", {"step": "E1", "restarted": False})])
+        self.assertEqual(self.events(), [("began", {"step": "D5"}), ("again", {"step": "C3", "restarted": False})])
 
     def test_up_to_the_limit_it_is_sent_again_without_a_restart(self):
         self.state.set_input("device_ip", "192.0.2.77")
-        self.state.capture("E1.sent_again", runner.GO_BACK_LIMIT - 1)
+        self.state.capture("C3.sent_again", runner.GO_BACK_LIMIT - 1)
         with mock.patch.object(runner.restart, "restart") as restarted:
             code, _, _ = self.execute()
         restarted.assert_not_called()
-        self.assertEqual((code, self.ctx.go_back), (0, "E1"))
-        self.assertEqual(self.state.data["captures"]["E1.sent_again"], runner.GO_BACK_LIMIT)
+        self.assertEqual((code, self.ctx.go_back), (0, "C3"))
+        self.assertEqual(self.state.data["captures"]["C3.sent_again"], runner.GO_BACK_LIMIT)
 
     def test_one_that_still_does_not_take_stops_the_run(self):
-        self.state.capture("E1.sent_again", runner.GO_BACK_LIMIT)
+        self.state.capture("C3.sent_again", runner.GO_BACK_LIMIT)
         code, ended, _ = self.execute()
         self.assertEqual((code, self.ctx.go_back), (1, None))
-        self.assertEqual(self.state.status("E2"), "failed")
+        self.assertEqual(self.state.status("D5"), "failed")
         ended.assert_called_once_with("stopped")
         self.assertIn(f"after it was sent {runner.GO_BACK_LIMIT + 1} times", self.ctx.last_failure)
 
@@ -851,11 +863,11 @@ class GoBackTests(unittest.TestCase):
         # Seen in an attended S61 run: tried again as it said to, once the
         # device was switched off and on, the run went on from the check, sent
         # nothing, and failed at once the same way.
-        self.state.mark("E1", DONE)
-        self.state.capture("E1.sent_again", runner.GO_BACK_LIMIT)
+        self.state.mark("C3", DONE)
+        self.state.capture("C3.sent_again", runner.GO_BACK_LIMIT)
         self.execute()
-        self.assertEqual(self.state.status("E1"), "pending")
-        self.assertEqual(self.state.data["captures"]["E1.sent_again"], 0)
+        self.assertEqual(self.state.status("C3"), "pending")
+        self.assertEqual(self.state.data["captures"]["C3.sent_again"], 0)
 
 
 class GoBackRestartTests(unittest.TestCase):
@@ -865,25 +877,25 @@ class GoBackRestartTests(unittest.TestCase):
     execute, events = GoBackTests.execute, GoBackTests.events
 
     def setUp(self):
-        through_the_hub(self)
+        on_the_helpers_route(self)
         GoBackTests.setUp(self)
         self.state.set_input("device_ip", "192.0.2.77")
-        self.state.capture("E1.sent_again", runner.GO_BACK_LIMIT)
+        self.state.capture("C3.sent_again", runner.GO_BACK_LIMIT)
 
     def test_the_device_restarted_the_step_is_sent_afresh(self):
-        self.state.mark("E1", DONE)
+        self.state.mark("C3", DONE)
         with mock.patch.object(runner.restart, "restart", return_value=True) as restarted:
             code, ended, told = self.execute()
         restarted.assert_called_once_with("192.0.2.77")
-        self.assertEqual((code, self.ctx.go_back), (0, "E1"))
-        self.assertEqual((self.state.status("E1"), self.state.status("E2")), ("pending", "pending"))
-        self.assertEqual(self.state.data["captures"]["E1.sent_again"], 0)
-        self.assertIn(f"restarted the device; doing stage {routes.stage_number('E1')} again",
+        self.assertEqual((code, self.ctx.go_back), (0, "C3"))
+        self.assertEqual((self.state.status("C3"), self.state.status("D5")), ("pending", "pending"))
+        self.assertEqual(self.state.data["captures"]["C3.sent_again"], 0)
+        self.assertIn(f"restarted the device; doing stage {routes.stage_number('C3')} again",
                       told.call_args.args[0])
-        self.assertEqual(self.events()[-1], ("again", {"step": "E1", "restarted": True}))
+        self.assertEqual(self.events()[-1], ("again", {"step": "C3", "restarted": True}))
 
     def test_once_only_then_the_run_stops(self):
-        self.state.capture("E1.restarted", True)
+        self.state.capture("C3.restarted", True)
         with mock.patch.object(runner.restart, "restart") as restarted:
             code, ended, _ = self.execute()
         restarted.assert_not_called()
@@ -893,11 +905,11 @@ class GoBackRestartTests(unittest.TestCase):
     def test_tried_again_after_it_stopped_its_restart_is_there_again(self):
         # Tried again from What next, once the device was switched off and on:
         # as many tries as the first go had, the restart among them, not half.
-        self.state.capture("E1.restarted", True)
+        self.state.capture("C3.restarted", True)
         with mock.patch.object(runner.restart, "restart"):
             self.assertEqual(self.execute()[0], 1)
-        self.assertEqual((self.state.data["captures"]["E1.sent_again"],
-                          self.state.data["captures"]["E1.restarted"]), (0, False))
+        self.assertEqual((self.state.data["captures"]["C3.sent_again"],
+                          self.state.data["captures"]["C3.restarted"]), (0, False))
 
     def test_one_that_cannot_be_restarted_stops_the_run_asking_for_it(self):
         with mock.patch.object(runner.restart, "restart", return_value=False):
@@ -915,7 +927,7 @@ class ScreenTests(unittest.TestCase):
     SIZE = (100, 40)
 
     def setUp(self):
-        through_the_hub(self)
+        on_the_helpers_route(self)
         from types import SimpleNamespace
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
@@ -936,7 +948,7 @@ class ScreenTests(unittest.TestCase):
 
         terminal = Terminal()
         handlers = {step: (routes.STEP_INDEX[step][0], handler) for step, handler in stages}
-        handlers["E3"] = (routes.STEP_INDEX["E3"][0], lambda ctx: {})
+        handlers["C2"] = (routes.STEP_INDEX["C2"][0], lambda ctx: {})
         with mock.patch("sys.stdout", terminal), mock.patch("sys.stdin", io.StringIO()),              mock.patch.dict(os.environ, {"NO_COLOR": ""}), mock.patch.object(output, "colour_ok", return_value=True),              mock.patch("shutil.get_terminal_size", return_value=os.terminal_size(self.SIZE)),              mock.patch.dict(routes.STEP_INDEX, handlers),              mock.patch.object(runner, "set_up_if_erased"), mock.patch.object(runner, "wait_for_device_back"),              mock.patch.object(runner.time, "sleep"), mock.patch.object(firewall, "firewall_hint", return_value=[]):
             output.start(self.log, verbose=False)
             try:
@@ -950,7 +962,7 @@ class ScreenTests(unittest.TestCase):
                         output.say(f"    Doing {step} again: the device does not show it finished.")
                         output.transient_end()
                     runner.execute_with_retries(self.ctx, step)
-                runner.execute_with_retries(self.ctx, "E3")
+                runner.execute_with_retries(self.ctx, "C2")
             finally:
                 output.finish()
         self.drawn = terminal.getvalue()
@@ -970,7 +982,7 @@ class ScreenTests(unittest.TestCase):
                 output.tell("    The device's console: 00:00:00.328 BRY: Berry initialized, RAM used 3885 bytes")
                 raise failure
             return {}
-        screen = self.screen([("E2", stage)])
+        screen = self.screen([("D5", stage)])
         from tools.repo import unattended_run
         self.assertEqual(unattended_run.stage_problems(screen), [], screen)
         for gone in ("Stopped", "console", "FAILED", "trying again"):
@@ -986,7 +998,7 @@ class ScreenTests(unittest.TestCase):
             def stage(ctx):
                 raise errors.Finished(said)
             with self.subTest(said=said):
-                rows = [row.strip() for row in self.screen([("E2", stage)]).splitlines() if row.strip()]
+                rows = [row.strip() for row in self.screen([("D5", stage)]).splitlines() if row.strip()]
                 self.assertEqual("Read out instead." in rows, bool(said))
                 self.assertEqual(len(rows), 3 if said else 2)   # E2's and E3's lines, and what it said
 
@@ -1000,8 +1012,8 @@ class ScreenTests(unittest.TestCase):
             if failure:
                 raise failure
             return {}
-        self.interrupted = {"E2"}
-        screen = self.screen([("E2", stage)])
+        self.interrupted = {"D5"}
+        screen = self.screen([("D5", stage)])
         from tools.repo import unattended_run
         self.assertEqual(unattended_run.stage_problems(screen), [], screen)
 
@@ -1014,14 +1026,14 @@ class ScreenTests(unittest.TestCase):
                 raise failure
             output.tell("    A note while it runs again")   # its line drawn, as it was then
             return {}
-        screen = self.screen([("E2", stage)])
-        self.assertRegex(output.ANSI_RE.sub("", self.drawn), r"Staging startup firmware +- Retrying")
+        screen = self.screen([("D5", stage)])
+        self.assertRegex(output.ANSI_RE.sub("", self.drawn), r"Updating the bootloader +- Retrying")
         self.assertNotIn("Retrying", screen)   # once done, it says Complete like any other
 
     def test_the_last_try_stays_to_say_why_the_run_stopped(self):
         def stage(ctx):
             raise PhaseError("the device stopped the stage without reaching this computer")
-        screen = self.screen([("E2", stage)])
+        screen = self.screen([("D5", stage)])
         from tools.repo import unattended_run
         self.assertEqual(unattended_run.stage_problems(screen), [], screen)
         self.assertEqual(screen.count("Stopped"), 1, screen)
@@ -1045,13 +1057,13 @@ class ScreenTests(unittest.TestCase):
             "never connected": raising(DeviceNeverConnected("the device never connected")),
             "went wrong": raising(KeyError("unexpected")),
             "network": raising(ConnectionResetError("connection reset")),
-            "went back": raising(errors.GoBack("E1", "ESPHome was not installed", "not installed")),
+            "went back": raising(errors.GoBack("A2", "ESPHome was not installed", "not installed")),
         }
         from tools.repo import unattended_run
         for way, handler in ways.items():
             with self.subTest(way):
                 self.setUp()
-                screen = self.screen([("E2", handler)])
+                screen = self.screen([("D5", handler)])
                 self.assertEqual(unattended_run.stage_problems(screen), [], screen)
                 stages = [row for row in screen.splitlines() if unattended_run.STAGE_ROW.match(row)]
                 self.assertNotIn("Underway", stages[-1], screen)
@@ -1157,9 +1169,9 @@ class DeviceBackTests(unittest.TestCase):
 
     def test_a_long_wait_says_it_is_waiting_for_the_device_to_rejoin_once(self):
         said = lambda told: " ".join(call.args[0] for call in told.call_args_list)
-        device, told = self.wait([False] * 30 + [True], step="E2")
+        device, told = self.wait([False] * 30 + [True], step="D5")
         self.assertEqual(said(told).count("Waiting for it to rejoin your Wi-Fi"), 1)
-        device, told = self.wait([False] * 5 + [True], step="E2")
+        device, told = self.wait([False] * 5 + [True], step="D5")
         self.assertNotIn("rejoin your Wi-Fi", said(told))  # back before it was worth saying
         # F4's official Tasmota may not have the Wi-Fi yet, so may have one.
         device, told = self.wait([False] * 30 + [True], step="F4")
@@ -1185,7 +1197,7 @@ class UnexpectedErrorTests(unittest.TestCase):
     """An error nothing anticipated is recorded and explained, not a traceback."""
 
     def setUp(self):
-        through_the_hub(self)
+        on_the_helpers_route(self)
 
     def run_step(self, step, error):
         from types import SimpleNamespace
@@ -1207,9 +1219,9 @@ class UnexpectedErrorTests(unittest.TestCase):
         return code, state, ended, logged, told
 
     def test_it_stops_the_step_with_a_message_and_the_traceback_in_the_log(self):
-        code, state, ended, logged, told = self.run_step("E1", KeyError("x"))
+        code, state, ended, logged, told = self.run_step("A2", KeyError("x"))
         self.assertEqual(code, 1)
-        self.assertEqual(state.status("E1"), FAILED)
+        self.assertEqual(state.status("A2"), FAILED)
         ended.assert_called_once_with("stopped")
         self.assertIn("Traceback", logged.call_args.args[0])
         self.assertIn("something unexpected went wrong: KeyError", told.call_args.args[0])
@@ -1220,7 +1232,7 @@ class UnexpectedErrorTests(unittest.TestCase):
         from unittest import mock
         gave_up = errors.Abort("this computer did not join tasmota-ABCDEF-1234 within 15 minutes")
         with mock.patch.object(runner, "set_up_if_erased", side_effect=gave_up):
-            code, state, ended, _, told = self.run_step("D4", gave_up)
+            code, state, ended, _, told = self.run_step("H1", gave_up)
         self.assertEqual(code, 1)
         ended.assert_called_once_with("stopped")
         self.assertEqual(told.call_args.args[0], f"FAILED: {gave_up}")
@@ -1252,17 +1264,17 @@ class UnexpectedErrorTests(unittest.TestCase):
     def test_a_step_that_writes_stays_attempted(self):
         # Whether the commit got as far as writing is for the next run to find
         # out from the device - so it must not be recorded as failed.
-        code, state, *_ = self.run_step("E3", RuntimeError("boom"))
+        code, state, *_ = self.run_step("C2", RuntimeError("boom"))
         self.assertEqual(code, 1)
-        self.assertEqual(state.status("E3"), "attempted")
+        self.assertEqual(state.status("C2"), "attempted")
 
     def test_a_send_stopped_part_way_is_said_plainly_and_stays_attempted(self):
         # Seen in the fault suite: a power cut part way through B2's delivery
         # said "something unexpected went wrong: OSError: ...".
         stopped = errors.StoppedPartWay("the delivery stopped part way: the device fetched 1 of 2 bytes")
-        code, state, ended, _, told = self.run_step("E3", stopped)
+        code, state, ended, _, told = self.run_step("C2", stopped)
         self.assertEqual(code, 1)
-        self.assertEqual(state.status("E3"), "attempted")
+        self.assertEqual(state.status("C2"), "attempted")
         self.assertEqual(told.call_args.args[0], f"FAILED: {stopped}")
 
     def test_a_run_stopped_as_it_sent_through_ewelink_is_told_to_wait(self):
@@ -1282,17 +1294,17 @@ class UnexpectedErrorTests(unittest.TestCase):
     def test_a_step_that_writes_and_is_refused_part_way_is_not_taken_for_one_that_wrote_nothing(self):
         # Marked attempted, nothing_written False, before it starts: a refusal
         # then must not let the next run treat it as never begun.
-        code, state, *_ = self.run_step("E2", errors.Abort("the device refused"))
-        self.assertEqual((code, state.status("E2")), (1, FAILED))
-        self.assertIs(state.data["steps"]["E2"]["nothing_written"], False)
+        code, state, *_ = self.run_step("D5", errors.Abort("the device refused"))
+        self.assertEqual((code, state.status("D5")), (1, FAILED))
+        self.assertIs(state.data["steps"]["D5"]["nothing_written"], False)
 
     def test_q_at_the_go_ahead_quits_as_asked_and_is_taken_for_nothing_written(self):
         # Seen: it said FAILED and asked for an issue, where q at any other
         # question stops as asked. Nor is the run offered back next time as
         # one that wrote to its device (cli.wrote_to_device).
-        code, state, ended, _, told = self.run_step("E2", prompts.Declined("q"))
-        self.assertEqual((code, state.status("E2")), (130, FAILED))
-        self.assertIs(state.data["steps"]["E2"]["nothing_written"], True)
+        code, state, ended, _, told = self.run_step("D5", prompts.Declined("q"))
+        self.assertEqual((code, state.status("D5")), (130, FAILED))
+        self.assertIs(state.data["steps"]["D5"]["nothing_written"], True)
         ended.assert_called_once_with("stopped")
         self.assertNotIn("FAILED", " ".join(str(call.args[0]) for call in told.call_args_list))
 
@@ -1320,22 +1332,22 @@ class UnexpectedErrorTests(unittest.TestCase):
         from tools.autoflash.phases import DeviceNeverConnected
         with mock.patch.object(prompts, "section") as shown, \
                 mock.patch.object(firewall, "firewall_hint", return_value=["the hint"]):
-            code, state, ended, _, told = self.run_step("E1", DeviceNeverConnected("the device never connected"))
-        self.assertEqual((code, state.status("E1")), (1, FAILED))
+            code, state, ended, _, told = self.run_step("A2", DeviceNeverConnected("the device never connected"))
+        self.assertEqual((code, state.status("A2")), (1, FAILED))
         ended.assert_called_once_with("stopped")
         self.assertEqual(shown.call_args.args[1], ["the hint"])
         self.assertEqual(told.call_args.args[0], "FAILED: the device never connected")
 
     def test_ctrl_c_is_not_swallowed(self):
         with self.assertRaises(KeyboardInterrupt):
-            self.run_step("E1", KeyboardInterrupt())
+            self.run_step("A2", KeyboardInterrupt())
 
 
 class ErasedTasmotaTests(unittest.TestCase):
     """A Tasmota that lost its settings part way is set up through its own
     network again - and set up again (F4), when it had been already."""
 
-    def run_it(self, step="G1", answers=False, network="tasmota-ABCDEF-1234", f4_done=True, in_place=False):
+    def run_it(self, step="H1", answers=False, network="tasmota-ABCDEF-1234", f4_done=True, in_place=False):
         from types import SimpleNamespace
         from unittest import mock
         done = {"D1", "F4"} if f4_done else {"D1"}
@@ -1394,7 +1406,7 @@ class ErasedTasmotaTests(unittest.TestCase):
         looked.assert_not_called()
 
     def test_on_its_own_network_it_is_set_up_through_it_and_f4_again(self):
-        # Seen in the fault suite: switched off and on 7 times during G1, the
+        # Seen in the fault suite: switched off and on 7 times during G1 (an earlier release's), the
         # run asked for Wi-Fi details for a device it could not reach, run after run.
         result, _, by_hand, configured = self.run_it()
         self.assertTrue(result)
@@ -1418,7 +1430,7 @@ class ErasedTasmotaTests(unittest.TestCase):
         configured.assert_not_called()
 
     def test_before_f4_only_the_wifi(self):
-        _, _, by_hand, configured = self.run_it(step="D4", f4_done=False)
+        _, _, by_hand, configured = self.run_it(step="L2", f4_done=False)
         by_hand.assert_called_once()
         configured.assert_not_called()
 
@@ -1428,8 +1440,9 @@ class ErasedTasmotaTests(unittest.TestCase):
         by_hand.assert_not_called()
 
     def test_on_a_route_with_no_d1_as_well(self):
-        # From ESPHome, Tasmota comes by the mover and the startup firmware:
-        # seen in the fault suite, G1 there was never helped.
+        # From ESPHome, Tasmota comes by the helper: H1 there is helped as
+        # from Sonoff's (seen in the fault suite of an earlier release, its
+        # G1 there was never helped).
         from types import SimpleNamespace
         from unittest import mock
         inputs = {"device_mac": "12:34:56:ab:cd:ef", "device_ip": "192.0.2.51", "product_model": "S60TPG",
@@ -1443,11 +1456,11 @@ class ErasedTasmotaTests(unittest.TestCase):
              mock.patch.object(tasmota, "template_in_place", return_value=True), \
              mock.patch.object(runner, "ERASED_SETTLE", 0.0), \
              mock.patch.object(output, "tell"), mock.patch.object(output, "progress_clear"):
-            self.assertTrue(runner.set_up_if_erased(ctx, "G1"))
+            self.assertTrue(runner.set_up_if_erased(ctx, "H1"))
         by_hand.assert_called_once()
 
     def test_not_at_a_step_of_a_tasmota_with_the_wifi(self):
-        for step in ("F2", "F4", "L1", "X1"):
+        for step in ("F2", "F4", "X3", "S1"):
             result, looked, _, _ = self.run_it(step=step)
             self.assertFalse(result, step)
             looked.assert_not_called()

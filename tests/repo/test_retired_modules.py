@@ -1,26 +1,18 @@
-"""The routes from Sonoff's firmware take nothing phase 3 retires: the hub,
-the mover, the commit through the hub, and the Recovery-Safeboot migration and
-its Berry templates (tools/espressif/safeboot/). The modules of every step on
-those routes, and every module of the Espressif routes or tools/espressif they
-import in turn, are read for what they import, at the top or in a function:
-one of these would tie the helper's routes to code phase 3 deletes. The
-tool's shared modules (tools/autoflash/*.py: the run's context, the joins and
-the Wi-Fi, which still prove the hub's startup firmware) are phase 3's to
-untie, and are not followed."""
+"""No route takes what the helper replaced: the hub, the mover, the commit
+through the hub, and the Recovery-Safeboot migration and its Berry templates
+(tools/espressif/safeboot/). The modules of every step on every Espressif
+route, from every starting point, and every module of the Espressif routes or
+tools/espressif they import in turn, are read for what they import, at the
+top or in a function: one of these would tie a route to code that is gone."""
 import ast
 import importlib.util
 import unittest
 
 from tools.autoflash.routes import espressif
 
-# What phase 3 retires, by module name or package.
+# What the helper replaced, by module name or package.
 RETIRED = ("tools.autoflash.routes.espressif.hub", "tools.autoflash.routes.espressif.mover",
            "tools.autoflash.routes.espressif.commit", "tools.espressif.safeboot")
-# Imports allowed for now, and why: (importer, imported).
-ALLOWED = {
-    # ESPHome sent again to the mover, on its own route (M1) alone.
-    ("tools.autoflash.routes.espressif.arrived", "tools.autoflash.routes.espressif.mover"),
-}
 # Followed for what they import: the Espressif routes' modules, and the
 # family's tools - not the routes' tables, which list every route.
 FOLLOWED = ("tools.autoflash.routes.espressif.", "tools.espressif.")
@@ -48,36 +40,48 @@ def imports_of(module):
     return {name for name in found if name.startswith("tools.")}
 
 
-def steps_from_sonoff():
-    """Every step's module on the routes from Sonoff's firmware and from the installer."""
-    return {handler.__module__ for firmware in ("esphome", "tasmota", "sonoff") for source in ("sonoff", "installer")
-            if firmware != source for _, _, handler in espressif.steps_for(firmware, source)}
+def every_step():
+    """Every step's module on every Espressif route, from every starting point."""
+    found = set()
+    for source in espressif.SOURCES:
+        for firmware in espressif.FIRMWARES:
+            try:
+                found |= {handler.__module__ for _, _, handler in espressif.steps_for(firmware, source)}
+            except ValueError:
+                continue   # no route there
+    return found
 
 
-class RoutesFromSonoffTests(unittest.TestCase):
-    def test_they_import_nothing_phase_3_retires(self):
-        seen, todo, found = set(), sorted(steps_from_sonoff()), []
+class RetiredModulesTests(unittest.TestCase):
+    def test_no_route_imports_what_the_helper_replaced(self):
+        seen, todo, found = set(), sorted(every_step()), []
         while todo:
             module = todo.pop()
             if module in seen:
                 continue
             seen.add(module)
             for imported in imports_of(module):
-                if retired(imported) and (module, imported) not in ALLOWED:
+                if retired(imported):
                     found.append(f"{module} imports {imported}")
                 elif imported.startswith(FOLLOWED) and imported not in TABLES and not retired(imported):
                     todo.append(imported)
         self.assertEqual(found, [])
-        # It looked where it should: the helper's routes among them.
+        # It looked where it should: the helper's routes and the moves among them.
         self.assertTrue({"tools.autoflash.routes.espressif.helper", "tools.autoflash.routes.espressif.tasmota",
-                         "tools.autoflash.routes.espressif.bundle", "tools.espressif.tasmota_release"} <= seen)
+                         "tools.autoflash.routes.espressif.onward", "tools.autoflash.routes.espressif.bundle",
+                         "tools.espressif.tasmota_release"} <= seen)
 
     def test_it_would_find_one(self):
         self.assertTrue(retired("tools.espressif.safeboot.safeboot_migration"))
         self.assertTrue(retired("tools.autoflash.routes.espressif.hub"))
         self.assertFalse(retired("tools.autoflash.routes.espressif.helper"))
-        self.assertIn("tools.espressif.safeboot.prepare_imprinted_bundle",
-                      imports_of("tools.autoflash.routes.espressif.commit"))
+        # It reads a function's imports as its top's.
+        self.assertIn("tools.autoflash.routes.espressif.onward",
+                      imports_of("tools.autoflash.routes.espressif.installer"))
+
+    def test_the_route_modules_it_replaced_are_gone(self):
+        for name in RETIRED[:3]:
+            self.assertIsNone(importlib.util.find_spec(name), name)
 
 
 if __name__ == "__main__":

@@ -97,9 +97,19 @@
  * next start only where something else would start (pin_self), as Tasmota's
  * Safeboot is written over Sonoff's boot selection, and holds no slot without
  * an app that verifies for a fallback; and it restarts once the partition
- * table is no longer the one it started on.  POST /wifi takes Wi-Fi
+ * table is no longer the one it started on, or, with no slot beside it and
+ * the boot selection cleared, once the factory app the bootloader then starts
+ * (Tasmota's safeboot, written again under it) verifies.  POST /wifi takes Wi-Fi
  * details typed on its page or sent by the computer, kept in memory and tried
- * at once on its own network's radio, which /status then reports on.
+ * at once on its own network's radio, which /status then reports on.  Sent
+ * as another firmware's update - ESPHome's, or Tasmota's safeboot's, on a
+ * move from it - it joins the network in the sector the computer sends
+ * trailing its image in the same upload, the first past its image
+ * (read_wifi_sector), where none of Sonoff's is to be read: so the image is
+ * byte for byte the published one on every device.  Before any restart of
+ * its own it erases that sector and reads it back clear (clear_wifi_sector):
+ * the firmware it starts never finds the password left behind, and a helper
+ * the bootloader falls back to raises its own network.
  */
 
 #include <ctype.h>
@@ -170,6 +180,17 @@
  * (PROJECT_VER in ../CMakeLists.txt) carry the same; a test keeps them equal. */
 #define BRIDGE_VERSION "5.0.0"
 #define BRIDGE_NAME "bridge " BRIDGE_VERSION
+
+/* The Wi-Fi details a move gives this helper (tools/espressif/helper_protocol.py's
+ * wifi_sector, a test keeping both alike), in the sector past its own image
+ * in its slot: WIFI_MAGIC, the network name's length (1 to 32) and the
+ * password's (0 to 64), the name and the password each NUL-padded to its
+ * field, then the SHA-256 of all before it.  None there, or one that does not
+ * check, is no details: Sonoff's own are read (read_stock_wifi). */
+#define WIFI_MAGIC "AFWIFIDT"
+#define WIFI_SSID_AT 10
+#define WIFI_PASSWORD_AT 42
+#define WIFI_DIGEST_AT 106
 
 /* The most one POST /write holds in memory: a bootloader, a table or a block of
  * an app.  plans.WHOLE_LIMIT on the computer is the same; a test keeps them,
@@ -1057,6 +1078,7 @@ static esp_err_t erase_handler(httpd_req_t *req)
 }
 
 static esp_err_t upload(httpd_req_t *req);
+static bool clear_wifi_sector(void);
 
 /* Before an upload on such a device, its table's whole sector copied to
  * TABLE_AT, where everything the tool installs looks for it - Tasmota, ESPHome
@@ -1104,12 +1126,23 @@ static esp_err_t restart_handler(httpd_req_t *req)
      * table's it started on; on another table (Tasmota's, written whole) the
      * next start is that table's to choose, and this helper never in it. */
     const esp_partition_t *next = fallback_slot();
+    if (next == NULL && s_peer == NULL) {
+        /* No slot beside it: with the boot selection cleared the bootloader
+         * starts the factory app (Tasmota's safeboot, plans.tasmota_under_helper
+         * writing it again under this helper), where one verifies. */
+        const esp_partition_t *boot = esp_ota_get_boot_partition();
+        next = boot != NULL && boot->address != s_running->address && other_app_in(boot) ? boot : NULL;
+    }
     char table[65];
     const bool new_table = s_start_table[0] != 0 && flash_digest(table_in_use(), SECTOR, table) == ESP_OK &&
                            strcmp(table, s_start_table) != 0;
     if (next == NULL && !new_table) {
         httpd_resp_set_status(req, STATUS_UNSAFE);
         return httpd_resp_sendstr(req, "The next start would be this bridge again: not restarting.\n");
+    }
+    if (!clear_wifi_sector()) {
+        httpd_resp_set_status(req, STATUS_FAILED);
+        return httpd_resp_sendstr(req, "The Wi-Fi details did not clear: not restarting.\n");
     }
     if (xTaskCreate(delayed_restart, "restart", 2048, NULL, 5, NULL) != pdPASS) {
         httpd_resp_set_status(req, STATUS_UNAVAILABLE);
@@ -1175,6 +1208,10 @@ static esp_err_t upload(httpd_req_t *req)
     if (err != ESP_OK) {
         return refuse(req, STATUS_SPOILT, "ESP image validation failed. The bridge remains selected.\n");
     }
+    /* What starts next has its own, sent trailing it, or reads Sonoff's. */
+    if (!clear_wifi_sector()) {
+        return refuse(req, STATUS_FAILED, "The Wi-Fi details did not clear. The bridge remains selected.\n");
+    }
     err = esp_ota_set_boot_partition(s_peer);
     if (err != ESP_OK) {
         return refuse(req, STATUS_FAILED, "Image is valid, but selecting it failed. The bridge remains selected.\n");
@@ -1185,6 +1222,54 @@ static esp_err_t upload(httpd_req_t *req)
     httpd_resp_sendstr(req, "Upload verified. Rebooting into the new application...\n");
     xTaskCreate(delayed_restart, "restart", 2048, NULL, 5, NULL);
     return ESP_OK;
+}
+
+/* Where this helper's Wi-Fi sector is - the first past its own image - and
+ * whether its slot has one there. */
+static bool wifi_sector_at(uint32_t *at)
+{
+    *at = s_own_end;
+    const uint32_t end = s_running->address + s_running->size;
+    return s_own_end < end && end - s_own_end >= SECTOR;
+}
+
+/* The station details in this helper's Wi-Fi sector, where they check: never
+ * logged, and the copy read cleared. */
+static bool read_wifi_sector(wifi_config_t *sta)
+{
+    uint32_t at;
+    if (!wifi_sector_at(&at) || esp_flash_read(NULL, s_read, at, SECTOR) != ESP_OK) {
+        return false;
+    }
+    unsigned char digest[32];
+    mbedtls_sha256(s_read, WIFI_DIGEST_AT, digest, 0);
+    const uint8_t ssid_length = s_read[8], password_length = s_read[9];
+    const bool found = memcmp(s_read, WIFI_MAGIC, strlen(WIFI_MAGIC)) == 0 && ssid_length >= 1 &&
+                       ssid_length <= sizeof(sta->sta.ssid) && password_length <= sizeof(sta->sta.password) &&
+                       memcmp(digest, s_read + WIFI_DIGEST_AT, sizeof(digest)) == 0;
+    if (found) {
+        memcpy(sta->sta.ssid, s_read + WIFI_SSID_AT, ssid_length);   /* 32 bytes may fill it, with no NUL */
+        memcpy(sta->sta.password, s_read + WIFI_PASSWORD_AT, password_length);
+    }
+    memset(s_read, 0, sizeof(s_read));
+    return found;
+}
+
+/* This helper's Wi-Fi sector erased - on SPI NOR flash an erase leaves
+ * nothing of what was there - and read back clear: true once it is, or where
+ * there is none.  The last thing before a restart of its own. */
+static bool clear_wifi_sector(void)
+{
+    uint32_t at;
+    if (!wifi_sector_at(&at) || sector_is(at, NULL)) {
+        return true;
+    }
+    if (esp_flash_erase_region(NULL, at, SECTOR) != ESP_OK || !sector_is(at, NULL)) {
+        ESP_LOGW(TAG, "Wi-Fi details at 0x%lx did not clear", (unsigned long)at);
+        return false;
+    }
+    ESP_LOGI(TAG, "Wi-Fi details cleared at 0x%lx", (unsigned long)at);
+    return true;
 }
 
 /* The stock firmware's saved station details, if it saved any.  Read-only,
@@ -1524,7 +1609,7 @@ static esp_err_t start_access_point(void)
     }
     esp_netif_set_hostname(sta_netif, name);
     wifi_config_t station = {0};
-    s_have_home = read_stock_wifi(&station);
+    s_have_home = read_wifi_sector(&station) || read_stock_wifi(&station);
 
     wifi_init_config_t init = WIFI_INIT_CONFIG_DEFAULT();
     ESP_ERROR_CHECK(esp_wifi_init(&init));

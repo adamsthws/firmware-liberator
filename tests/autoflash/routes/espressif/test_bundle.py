@@ -49,6 +49,28 @@ class StartChoiceTests(unittest.TestCase):
         # A bundle of a release pinned before is no start for a new run.
         self.assertTrue(validate.call_args.kwargs["current_only"])
 
+    def test_a5_on_a_move_back_to_sonoff_with_no_backup_has_its_firmware_to_hand(self):
+        # Before X3 or L2 send the helper: R1 put it together with no backup,
+        # and one not to be had then sent the device back where it came from.
+        from tools.autoflash.routes.espressif import sonoff
+        for source, firmware, backup, checked in (("tasmota", "sonoff", None, True), ("esphome", "sonoff", None, True),
+                                                  ("tasmota", "sonoff", object(), False),
+                                                  ("installer", "sonoff", None, False),
+                                                  ("tasmota", "esphome", None, False)):
+            with self.subTest(source=source, firmware=firmware, backup=bool(backup)):
+                ctx = self.ctx()
+                for key, value in (("source", source), ("firmware", firmware), ("device_mac", "12:34:56:ab:cd:ef")):
+                    ctx.state.set_input(key, value)
+                with mock.patch.object(bundle, "validate_official", return_value={}), \
+                        mock.patch.object(hostsys, "check_sha256sums", return_value=[]), \
+                        mock.patch.object(bundle.records, "find_backup", return_value=backup) as found, \
+                        mock.patch.object(sonoff, "firmware_to_hand") as fetched, \
+                        self.locks_in_place(), mock.patch.object(output, "say"):
+                    bundle.step_check(ctx)
+                self.assertEqual(fetched.call_args_list, [mock.call(ctx)] if checked else [])
+                if found.called:
+                    found.assert_called_with("12:34:56:ab:cd:ef")
+
     def test_a5_puts_back_a_lock_a_stopped_run_left_aside_before_checking_them(self):
         order = []
         with mock.patch.object(bundle, "validate_official", return_value={"migration_mode": "imprinted"}), \

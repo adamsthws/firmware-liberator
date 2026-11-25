@@ -12,7 +12,6 @@ from tools.autoflash import calibration, errors, esphome, kinds, output, records
 from tools.autoflash.device import DeviceError
 from tools.autoflash.errors import Abort
 from tools.espressif import chips, helper_protocol, inspect_stock_nvs, layouts
-from tools.espressif.safeboot.prepare_imprinted_bundle import BundleError, bundle_ssid, recovery_image
 
 if TYPE_CHECKING:
     from tools.autoflash.context import Context
@@ -127,8 +126,8 @@ def wifi_the_installer_joined(ctx: "Context") -> tuple[str, str] | None:
 def wifi_from_backup(ctx: "Context") -> tuple[str, str] | None:
     """The Wi-Fi in the device's Sonoff backup on this computer - the network
     its Sonoff firmware was set up on - when it is known to be the device's
-    still: the bundle set up for exactly these details, or the network
-    ESPHome says it is on.  None otherwise, and the details are asked for.
+    still: the network ESPHome says it is on.  None otherwise, and the
+    details are asked for.
     The password is read in memory only, as the backup holds it already."""
     mac = ctx.state.input("device_mac")
     backup = records.find_backup(mac) if mac else None
@@ -143,20 +142,6 @@ def wifi_from_backup(ctx: "Context") -> tuple[str, str] | None:
     ssid, password = found
     output.private(ssid, "wifi-name")
     output.private(password, "wifi-password")
-    try:
-        pinned = bundle_ssid(ctx.manifest_path)
-    except (BundleError, OSError, ValueError):
-        pinned = None
-    if pinned == ssid:
-        # Its password rebuilds the bundle's own startup firmware, or it is not
-        # the one the bundle was proven with.
-        try:
-            recovery_image(ctx.manifest_path, ssid, password)
-        except BundleError:
-            output.tell(f"    The backup's password for '{ssid}' is older than the one in use.")
-            return None
-        output.say(f"    The Wi-Fi in the device's Sonoff backup, '{ssid}', is the bundle's - none to type.")
-        return found
     host = ctx.state.input("device_ip")
     wifi = esphome.api_wifi(host, key=ctx.esphome_key) if host else None
     joined = wifi.get("ssid") if wifi else None

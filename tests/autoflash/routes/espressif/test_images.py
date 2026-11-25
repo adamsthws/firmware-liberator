@@ -55,5 +55,21 @@ class MotorImageTests(RouteTestCase):
         self.assertEqual(section[kinds.MOTOR_ESPHOME]["version"], section["esphome"]["version"])
 
 
+
+class BootloaderOrderTests(unittest.TestCase):
+    """What an update takes as newer (images.bootloader_newer)."""
+
+    def test_only_one_published_before_the_pinned_one_is_older(self):
+        from tools.espressif import chips
+        for chip in chips.ALL:
+            pinned = images.bootloaders(chip)[-1][0]
+            self.assertNotIn(pinned, [digest for digest, _ in images.EARLIER_BOOTLOADERS[chip.key]])
+            with mock.patch.dict(images.EARLIER_BOOTLOADERS, {chip.key: (("0" * 64, 0x5000), ("2" * 64, 0x5000))}):
+                self.assertTrue(images.bootloader_newer(chip, "0" * 64))
+                self.assertTrue(images.bootloader_newer(chip, "2" * 64))
+                for found in (pinned, "1" * 64, None):   # this one, Sonoff's or another's, or none known
+                    self.assertFalse(images.bootloader_newer(chip, found))
+
+
 if __name__ == "__main__":
     unittest.main()

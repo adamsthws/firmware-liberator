@@ -107,7 +107,8 @@ def run_result(ctx: Context, ending: str) -> str:
     ending: "converted", "failed" or "crashed".
     """
     if ending == "converted":
-        if ctx.state.input("put_back"):
+        put_back = ctx.state.input("put_back") or {}
+        if put_back and not put_back.get("chosen"):
             return f"put back on {routes.FIRMWARES[runs.run_firmware(ctx.state)]}"
         return "updated" if runs.run_source(ctx.state) == "outdated" else "converted"
     # The stage that failed, not the first left to do: a failure may have sent
@@ -128,11 +129,13 @@ def run_result(ctx: Context, ending: str) -> str:
 
 # What a run's starting point is called in its report: one for each of SOURCES.
 CONVERTED_FROM = {"sonoff": "Sonoff", "tasmota": "Tasmota", "esphome": "ESPHome", "openbeken": "OpenBeken",
-                  "midway": "unfinished run", "committed": "unfinished run",
+                  "committed": "unfinished run",
                   "installer": "unfinished run", "interim": "unfinished run",
                   "safeboot": "Tasmota safeboot",
                   "untemplated": "Tasmota, no template",
-                  "outdated": "earlier release"}   # of the run's firmware, named before it
+                  "outdated": "earlier release",   # of the run's firmware, named before it
+                  # Runs of earlier releases part way (routes.espressif.EARLIER_SOURCES), carried on.
+                  "midway": "earlier release's run", "tasmota-direct": "earlier release's run"}
 
 
 def converted_from(ctx: Context, firmware: str | None, stock_version: str = "") -> str:

@@ -84,9 +84,10 @@ def fetch(url: str, query: dict[str, Any] | None = None) -> bytes:
     return hostsys.download(request, timeout=TIMEOUT, say=output.detail)
 
 
-def offered(ctx: Context, identity: Identity) -> bytes | None:
-    """The file eWeLink offers the device, by its own id; None where it offers none."""
-    if not identity.deviceid:
+def offered(ctx: Context, identity: Identity | None) -> bytes | None:
+    """The file eWeLink offers the device, by its own id; None where it offers
+    none, or the device's id is not known (no `identity`)."""
+    if identity is None or not identity.deviceid:
         return None
     query = {"deviceid": identity.deviceid, "model": identity.model, "version": "0.0.1"}
     try:
@@ -106,7 +107,7 @@ def offered(ctx: Context, identity: Identity) -> bytes | None:
 SIMULATE_NONE = False
 
 
-def official_app(ctx: Context, kind: kinds.Kind, identity: Identity, layout: Layout) -> tuple[bytes, str]:
+def official_app(ctx: Context, kind: kinds.Kind, identity: Identity | None, layout: Layout) -> tuple[bytes, str]:
     """Sonoff's firmware for the device, and where it came from."""
     if SIMULATE_NONE:
         raise FirmwareError("Sonoff's firmware for this device could not be fetched (simulated)")

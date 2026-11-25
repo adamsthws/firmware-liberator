@@ -87,6 +87,31 @@ class DeviceLayoutTests(unittest.TestCase):
         self.assertIsNotNone(records.find_backup(mac))
         self.assertTrue(first.is_dir())
 
+    def test_a_device_moved_from_tasmota_keeps_only_what_tells_it_apart(self):
+        # Tasmota's settings are where Sonoff's were: none of it is Sonoff's.
+        from tests.autoflash.routes.espressif.test_identity import IDENTITY
+        from tools.espressif import layouts, sonoff_identity
+        mac = "12:34:56:ab:cd:02"
+        sector = sonoff_identity.to_sector(IDENTITY)
+        kept = records.save_partial_backup(bytes(0x3FF000) + sector, efuse_with_mac(mac), {}, layouts.SONOFF_DUAL_OTA,
+                                           moved_from="tasmota")
+        self.assertEqual(sorted(path.name for path in kept.iterdir()),
+                         ["README.txt", "efuse.bin", "identity-0x3ff000.bin", "report.json"])
+        self.assertIn("a move from Tasmota", (kept / "README.txt").read_text())
+        self.assertIsNone(records.find_backup(mac))
+
+    def test_a_device_moved_from_esphome_keeps_its_settings_said_to_be_esphomes(self):
+        # They were filed as Sonoff's settings.
+        from tools.espressif import layouts
+        mac = "12:34:56:ab:cd:03"
+        kept = records.save_partial_backup(bytes(0x400000), efuse_with_mac(mac), {}, layouts.SONOFF_DUAL_OTA,
+                                           moved_from="esphome")
+        self.assertIn("settings-0x9000.bin", {path.name for path in kept.iterdir()})
+        readme = (kept / "README.txt").read_text()
+        self.assertIn("a move from ESPHome", readme)
+        self.assertIn("the settings as ESPHome left them", readme)
+        self.assertNotIn("Sonoff's settings", readme)
+
     def test_the_note_beside_a_backup_is_true_of_any_espressif_device(self):
         # It once said every device was an S60: an ESP32-C3 in a welded case.
         saved, _ = self.records.save_backup(b"F", efuse_with_mac("58:cf:79:01:02:03"), {}, "1.2.0", kind="Sonoff POW Elite")

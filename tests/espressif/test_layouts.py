@@ -105,5 +105,58 @@ class BasicR4Tests(unittest.TestCase):
         self.assertLessEqual(layouts.TEMPORARY_NVS + self.LAYOUT.nvs_size, self.LAYOUT.nvs)
 
 
+class TasmotaLayoutTests(unittest.TestCase):
+    """layouts.tasmota_layout: a Tasmota layout a move goes from and back to."""
+
+    def test_tasmotas_own_and_another_keeping_what_a_move_relies_on(self):
+        from tests.autoflash.test_plans import tasmota_table, tasmota_table_with
+        self.assertTrue(layouts.tasmota_layout(tasmota_table()))
+        self.assertTrue(layouts.tasmota_layout(tasmota_table_with()))
+        # A larger filesystem, app0 shorter: nothing a move writes moved.
+        self.assertTrue(layouts.tasmota_layout(tasmota_table_with(spiffs_size=0x100000)))
+
+    def test_one_keeping_any_of_it_elsewhere_is_not(self):
+        from tests.autoflash.test_plans import tasmota_table_with
+        self.assertFalse(layouts.tasmota_layout(tasmota_table_with(safeboot_at=0x20000)))
+        self.assertFalse(layouts.tasmota_layout(layouts.SONOFF_DUAL_OTA.table))
+        self.assertFalse(layouts.tasmota_layout(b"\xff" * layouts.SECTOR))
+        for row in layouts.TASMOTA_RELIED_ON:
+            with self.subTest(row=row):
+                entries = [entry for entry in layouts.entries(tasmota_table_with())
+                           if (entry[1], entry[2], entry[3]) != row[:3]]
+                self.assertFalse(layouts.tasmota_layout(sector_of(entries)))
+
+
+    def test_its_settings_elsewhere_or_its_safeboot_smaller_is_not(self):
+        # Moved or resized, the settings Tasmota's again are written as
+        # (plans.tasmota_under_helper) would land on something else, and a
+        # safeboot that fits Tasmota's own layout would overrun a smaller slot.
+        from tests.autoflash.test_plans import tasmota_table_with
+        for label, offset, size in (("nvs", 0xA000, 0x4000), ("nvs", 0x9000, 0x4000), ("safeboot", 0x10000, 0x80000)):
+            with self.subTest(label=label, offset=hex(offset), size=hex(size)):
+                entries = [(name, kind, subtype, offset, size, flags) if name == label else
+                           (name, kind, subtype, at, length, flags)
+                           for name, kind, subtype, at, length, flags in layouts.entries(tasmota_table_with())]
+                self.assertFalse(layouts.tasmota_layout(sector_of(entries)))
+
+    def test_any_safeboot_tasmotas_own_layout_fits_fits_every_one_accepted(self):
+        from tests.autoflash.test_plans import tasmota_table, tasmota_table_with
+        from tools.autoflash import plans
+        largest = b"\xe9" * (layouts.TASMOTA_APP0 - layouts.TASMOTA_SAFEBOOT)
+        for table in (tasmota_table(), tasmota_table_with(), tasmota_table_with(spiffs_size=0x100000)):
+            with self.subTest(table=plans.sha256(table)):
+                self.assertTrue(layouts.tasmota_layout(table))
+                factory = next(size for _, kind, subtype, offset, size, _ in layouts.entries(table)
+                               if (kind, subtype) == (layouts.APP_TYPE, 0))
+                plan = plans.tasmota_under_helper(largest, b"\x05" * layouts.TASMOTA_NVS_SIZE, table)
+                end = max(start + len(plans.padded(b"\0" * plan.span(step)[1])) for step in plan.steps
+                          if isinstance(step, plans.Write) and (start := step.address) >= layouts.TASMOTA_SAFEBOOT)
+                self.assertLessEqual(end, layouts.TASMOTA_SAFEBOOT + factory)
+
+def sector_of(entries):
+    from tools.espressif.tasmota_release import partition_sector
+    return partition_sector(tuple(entries))
+
+
 if __name__ == "__main__":
     unittest.main()

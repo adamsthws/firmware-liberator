@@ -65,8 +65,9 @@ def record(properties: dict[str, Any], optional: tuple[str, ...] = ()) -> dict[s
 
 def schema() -> dict[str, Any]:
     """The schema as the tool's constants make it today."""
-    sources = [*report.CONVERTED_FROM, *(family.DIRECT_FROM_TASMOTA for family in routes.FAMILIES.values()
-                                         if hasattr(family, "DIRECT_FROM_TASMOTA"))]
+    # What runs of earlier releases began from too: their reports stay allowed.
+    sources = list(dict.fromkeys([*report.CONVERTED_FROM, *(source for family in routes.FAMILIES.values()
+                                                            for source in getattr(family, "EARLIER_SOURCES", ()))]))
     step = "^[A-Z][0-9]{1,2}$"
     shared = {
         "format": {"type": "integer", "enum": [report_data.FORMAT]},

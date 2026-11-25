@@ -114,10 +114,11 @@ def file_device(ctx: Context, mac: str, account: AccountDevice | None) -> None:
 
 
 def device_runs_tasmota(state: RunState) -> bool:
-    """Whether the device runs a Tasmota at this point of its run: everywhere but
-    on a route from ESPHome before X2, on another firmware's update, from
-    Sonoff's firmware before official Tasmota is on (F2), and after the device
-    has left Tasmota."""
+    """Whether the device runs a Tasmota at this point of its run: on a run
+    from Tasmota until the installer takes its place (L2); on its update;
+    and on the way to Tasmota once official Tasmota is on (F2) - never on a
+    run from ESPHome or Sonoff's firmware before then, nor from Tasmota's
+    safeboot until Tasmota is back (T1)."""
     source = run_source(state)
     if source == "safeboot":
         # Its safeboot says nothing of the Wi-Fi; from T1 it is a Tasmota's run.
@@ -128,15 +129,11 @@ def device_runs_tasmota(state: RunState) -> bool:
         source = "tasmota"
     if source == "outdated":
         return run_firmware(state) == "tasmota"
-    if source in ("sonoff", "installer"):
-        # The installer writes ESPHome, or Tasmota's safeboot, itself: no
-        # Tasmota part way. To Tasmota, the full one runs once F2 is done.
-        return run_firmware(state) == "tasmota" and state.is_done("F2")
-    if source not in ("tasmota", "esphome"):
+    if source == "tasmota" and not state.is_done("L2"):
         return True
-    if source == "tasmota" and not state.is_done("L1"):
-        return True
-    return state.is_done("X2") and not state.is_done("I1") and not state.is_done("R1")
+    # The installer writes ESPHome, or Tasmota's safeboot, itself: no Tasmota
+    # part way. To Tasmota, the full one runs once F2 is done.
+    return run_firmware(state) == "tasmota" and state.is_done("F2")
 
 
 def wrote_nothing(state: RunState, destructive: Collection[str]) -> bool:

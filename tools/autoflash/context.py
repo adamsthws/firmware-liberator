@@ -34,18 +34,10 @@ from tools.autoflash import (
 )
 from tools.autoflash.errors import Abort
 from tools.autoflash.phases import PhaseRunner
+from tools.autoflash.prompts import ask_credentials
 from tools.autoflash.routes.espressif import bundle, installer
-from tools.espressif import chips
 from tools.autoflash.runs import ROOT
 from tools.autoflash.state import RunState
-from tools.espressif.safeboot.prepare_imprinted_bundle import (
-    BundleError,
-    ask_credentials,
-    build_bundle,
-    bundle_ssid,
-    pin_wifi,
-    recovery_image,
-)
 from tools.ewelink.get_device_key import (API, SESSION_ENV, Account, EwelinkError, EwelinkUnreachable, account_name, get_devices,
                                           is_email, login_session, phone_number, session_env)
 
@@ -149,7 +141,6 @@ class Context:
         # Held only in memory: the Wi-Fi details, and the recovery image built
         # from them.  Neither is ever written to disk.
         self._wifi: tuple[str, str] | None = None
-        self._recovery: bytes | None = None
         # For the report: the phase runner a step used (its device-busy time), when
         # this session started, and whether the report has been offered.
         self.last_runner: PhaseRunner | None = None
@@ -180,17 +171,11 @@ class Context:
         self.last_failed_step = ""  # and which it was: a failure may send earlier steps back
         self.offers: offers.Sender | None = None   # the account's offers, sent beside the run
         self.offers_not_run: str | None = None   # why they were not (offers.start)
-        # Every chip's: which the device has is not known yet.
-        for path in [self._manifest] if self._manifest else [bundle.manifest_of(chip) for chip in chips.ALL]:
-            try:
-                output.private(bundle_ssid(path), "wifi-name")
-            except (BundleError, OSError, ValueError):
-                pass  # no bundle yet: its network is kept out of the log once known
 
-    def remember_wifi(self, ssid: str, password: str, image: bytes | None) -> None:
+    def remember_wifi(self, ssid: str, password: str) -> None:
         output.private(ssid, "wifi-name")
         output.private(password, "wifi-password")
-        self._wifi, self._recovery = (ssid, password), image
+        self._wifi = (ssid, password)
 
     def held_wifi(self) -> tuple[str, str] | None:
         """The Wi-Fi details this run holds already - typed, or read off the
@@ -257,71 +242,16 @@ class Context:
             ]),
             "Use the 2.4 GHz network the device stays on; kept in memory for this run.",
         ])
-        output.log_only("The startup firmware rejoins the Wi-Fi by itself after the next stage, so it needs "
-                        "them written in. The password is never written to disk, nor asked again in this run.")
-        while self._wifi is None:
-            ssid = bundle_ssid(self.manifest_path) if espressif else None
-            if ssid is None:
-                self.adopt_wifi(*ask_credentials())
-                continue
-            output.say(f"The bundle is set up for '{ssid}'.")
-            password = prompts.ask_secret(f"Wi-Fi password for '{ssid}': ")
-            try:
-                self.remember_wifi(ssid, password, recovery_image(self.manifest_path, ssid, password))
-            except BundleError as exc:
-                prompts.warn([f"{exc}."])
-                choice = prompts.ask_choice("What now", [
-                    "Type the password again",
-                    "Use a different network, or a changed password - enter both",
-                ])
-                if choice == 1:
-                    self.adopt_wifi(*ask_credentials())
+        output.log_only("What the device runs next joins the Wi-Fi by itself, so it needs them written in. "
+                        "The password is never written to disk, nor asked again in this run.")
+        self.adopt_wifi(*ask_credentials())
         output.transient_end()
         self.state.set_input("wifi_typed", True)
         return self._wifi
 
     def adopt_wifi(self, ssid: str, password: str) -> None:
-        """Use these details, setting the bundle's startup firmware up for them
-        if it is not already: on an Espressif device's route that runs it (a
-        move through the hub, STARTUP_FIRMWARE_STEPS). Elsewhere - a Beken
-        device's route, or the helper's from Sonoff's firmware - they are only
-        held, and the startup firmware made only if a step asks for it
-        (recovery_bytes)."""
-        if kinds.of_run(self.state).family != "espressif" or not self.runs_startup_firmware():
-            self.remember_wifi(ssid, password, None)
-            return
-        self.remember_wifi(ssid, password, self.startup_image(ssid, password))
-
-    def runs_startup_firmware(self) -> bool:
-        """Whether this run's route has a step that writes or runs the startup
-        firmware with the Wi-Fi written in."""
-        from tools.autoflash.routes import espressif
-        return bool(espressif.STARTUP_FIRMWARE_STEPS & set(routes.STEP_INDEX))
-
-    def startup_image(self, ssid: str, password: str) -> bytes:
-        """The startup firmware with these details written in, the bundle set
-        up for them first where it is not."""
-        try:
-            image = recovery_image(self.manifest_path, ssid, password)
-        except BundleError:
-            output.say(f"    Writing the Wi-Fi for '{ssid}' into the startup firmware (in memory)...")
-            try:
-                image = pin_wifi(self.manifest_path, ssid, password)
-            except BundleError as first:
-                # A bundle this checkout can no longer use: build it again.
-                output.say(f"    {first}; preparing the firmware bundle again...")
-                try:
-                    _, image = build_bundle(ssid, password, self.manifest_path.parent, chip=chips.of(kinds.of_run(self.state).chip),
-                                            release=bundle.release_on_the_device(self))
-                except BundleError as exc:
-                    raise Abort(f"the startup firmware could not be prepared: {exc}") from exc
-        return image
-
-    def recovery_bytes(self) -> bytes:
-        ssid, password = self.wifi()
-        if self._recovery is None:
-            self._recovery = self.startup_image(ssid, password)
-        return self._recovery
+        """Use these details: held for the run, never written to disk."""
+        self.remember_wifi(ssid, password)
 
     def ewelink_env(self) -> dict[str, str]:
         """Ask for the account password once and reuse it for this run only.

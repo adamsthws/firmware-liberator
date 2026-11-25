@@ -59,8 +59,15 @@ PAYLOAD_MOST = SECTOR - HEADER.size - DIGEST
 # the SHA-256 of an ESPHome build of the person's own (--esphome).
 OPTIONS = ("motor", "esphome_build")
 # The run's input on a computer that carries on a run by the device's record:
-# the record's own facts (run, begun, backup_taken, sonoff_whole).
+# the record's own facts (run, begun, backup_taken, sonoff_whole, came_from).
 CARRIED = "carried_from_record"
+# What a run that moves a device from a firmware this tool installs came from,
+# by the source it began from: the rest began from Sonoff's firmware.
+MOVED_FROM = {"esphome": "esphome", "tasmota": "tasmota", "safeboot": "tasmota", "untemplated": "tasmota",
+              "committed": "tasmota"}
+# The run's input, where the device told what it ran before the helper and
+# neither the run nor a record did (routes/espressif/helper.came_from).
+CAME_FROM = "came_from"
 # A record's status: the run under way, or done, the helper gone (of_run's complete).
 RUNNING, COMPLETE = "running", "complete"
 
@@ -88,6 +95,10 @@ class Record:
     # Whether Sonoff's firmware is still on the device whole, so a backup read
     # now is a full one: an Espressif device's until D5 begins.
     sonoff_whole: bool = True
+    # The firmware the run began from: Sonoff's ("sonoff"), or on a move
+    # the one it moves the device from (MOVED_FROM), when there was no
+    # Sonoff firmware on it to be whole.
+    came_from: str = "sonoff"
     # RUNNING, or COMPLETE once the helper has left for what the run wrote.
     status: str = RUNNING
 
@@ -261,6 +272,7 @@ def of_run(ctx: Context, *, chip: str, flash_size: int, table_sha256: str | None
         options["esphome_build"] = hashlib.sha256(ctx.esphome_firmware.read_bytes()).hexdigest()
     carried = state.input(CARRIED) or {}
     return Record(kind=kinds.of_run(state).key, firmware=runs.run_firmware(state), chip=chip,
+                  came_from=came_from_of(state) or "sonoff",
                   flash_size=flash_size, mac_sha256=mac_sha256(state.require("device_mac")[0]),
                   run=carried.get("run") or state.data["run_id"],
                   begun=carried.get("begun") or state.data["created_utc"][:10],
@@ -281,6 +293,8 @@ WHOLE_HERE = "Sonoff's firmware is still whole on the device: this computer back
 PART_HERE = ("Sonoff's firmware is no longer whole on the device: this computer keeps what is still "
              "Sonoff's - its settings, identity and calibration - which cannot put Sonoff's firmware back, "
              "so going back to Sonoff from here would need eWeLink.")
+MOVED_THERE = ("It was moved from {firmware}, so it held no Sonoff firmware to back up: a backup of it is on the "
+               "computer that first converted it, if any.")
 
 
 def take(ctx: Context, record: Record, source: str) -> None:
@@ -294,23 +308,60 @@ def take(ctx: Context, record: Record, source: str) -> None:
         raise Abort("this conversion was begun with an ESPHome build of its own (--esphome): carry it on "
                     "with the same file")
     state.set_input("device_kind", record.kind)
-    state.set_input("source", source)
     state.set_input("firmware", record.firmware)
+    if updating(record):
+        # Carried on as the update it is - its firmware's own settings kept
+        # (T2 and U5, or I1 beside the helper) - never as a move to it.
+        from tools.autoflash import routes   # it builds on this module's callers
+        from tools.autoflash.routes import update
+        state.set_input("source", "outdated")
+        state.set_input(update.BOOTLOADER, True)
+        state.set_input("update_to", routes.family_of(state).published_version(kinds.of_run(state), record.firmware))
+    else:
+        state.set_input("source", source)
     if "motor" in record.options:
         from tools.autoflash import motor   # it builds on the routes
         state.set_input("motor_setup", record.options["motor"])
         state.set_input("motor_running", motor.FROM_RECORD)
     state.set_input(CARRIED, {"run": record.run, "begun": record.begun, "tool": record.tool,
-                              "backup_taken": record.backup_taken, "sonoff_whole": record.sonoff_whole})
+                              "backup_taken": record.backup_taken, "sonoff_whole": record.sonoff_whole,
+                              "came_from": record.came_from})
     from tools.autoflash import routes   # it builds on this module's callers
     firmware = routes.FIRMWARES[record.firmware]
     output.log_only(f"    The device's own record of its run: to {firmware}, begun {record.begun} on another "
                     "computer. Carrying it on from here.")
+    if updating(record):
+        output.tell(f"    Carrying on its update of {firmware}, begun on another computer.")
+        return
     output.tell(f"    Carrying on its conversion to {firmware}, begun on another computer.")
-    output.tell(f"    {TAKEN_THERE if record.backup_taken else NOT_TAKEN}")
+    if record.came_from in routes.FIRMWARES and record.came_from != "sonoff":
+        output.tell(f"    {MOVED_THERE.format(firmware=routes.FIRMWARES[record.came_from])}")
+    else:
+        output.tell(f"    {TAKEN_THERE if record.backup_taken else NOT_TAKEN}")
     output.log_only(f"    {WHOLE_HERE if record.sonoff_whole else PART_HERE}")
     if not record.sonoff_whole:
         output.tell(f"    {FROM_HERE}")
+
+
+def came_from_of(state: Any) -> str | None:
+    """What the device ran before the firmware part way, where the run knows:
+    the record it carries on says, or the device told it (CAME_FROM), or the
+    run began from it - Sonoff's firmware, one a move leaves (MOVED_FROM), or
+    on an update through the helper the firmware it updates, which it is
+    going to again (an updating record: updating). None for a run begun part
+    way that knows none of these."""
+    from tools.autoflash import runs   # it builds on the routes
+    source = runs.run_source(state)
+    return ((state.input(CARRIED) or {}).get("came_from") or state.input(CAME_FROM) or MOVED_FROM.get(source)
+            or (runs.run_firmware(state) if source == "outdated" else None)
+            or ("sonoff" if source == "sonoff" else None))
+
+
+def updating(record: Record) -> bool:
+    """Whether `record` is an update's through the helper (the routes'
+    UPDATE_THROUGH_HELPER): it came from the firmware it goes to, as no
+    move or conversion does."""
+    return record.came_from == record.firmware
 
 
 def carried(ctx: Context) -> dict[str, Any] | None:

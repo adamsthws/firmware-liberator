@@ -862,7 +862,6 @@ class StageNumberTests(unittest.TestCase):
         return "stage {}, {}".format(*begun[0])
 
     def test_every_stage_of_every_route(self):
-        from tools.autoflash.routes import espressif
         checked = 0
         for name, family in routes.FAMILIES.items():
             for source in family.SOURCES:
@@ -871,11 +870,7 @@ class StageNumberTests(unittest.TestCase):
                         routes.steps_for(firmware, source, family)
                     except ValueError:
                         continue  # no such route
-                    ways = [(source, {})]
-                    if (source, firmware) == ("tasmota", "esphome"):
-                        ways = [(source, {routes.LEAVES_DIRECT: False}),
-                                (espressif.DIRECT_FROM_TASMOTA, {routes.LEAVES_DIRECT: True})]
-                    for route_source, extra in ways:
+                    for route_source, extra in [(source, {})]:
                         steps = [step for step, _, _ in routes.steps_for(firmware, route_source, family)]
                         for index, step in enumerate(steps):
                             inputs = {"device_kind": self.KIND[name], "source": source, "firmware": firmware, **extra}

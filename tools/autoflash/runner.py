@@ -682,11 +682,12 @@ def run_steps(ctx: Context) -> int:
         return 0
     updated = runs.run_source(ctx.state) == "outdated"
     firmware = routes.ROUTE[0] or runs.run_firmware(ctx.state)
-    if ctx.state.input("put_back"):
+    if put_back := ctx.state.input("put_back"):
         # Sonoff's firmware could not be put together (sonoff.put_back): why is
         # under R1's line.
-        output.show(f"Sonoff's firmware could not be put back, so the device is back on "
-                    f"{routes.FIRMWARES[firmware]}.", output.YELLOW)
+        output.show(f"Sonoff's firmware could not be put back, so the device "
+                    f"{'went on to' if put_back.get('chosen') else 'is back on'} {routes.FIRMWARES[firmware]}"
+                    f"{', as you chose' if put_back.get('chosen') else ''}.", output.YELLOW)
     else:
         output.show("Update complete!" if updated else "Conversion complete!", output.GREEN)
     if firmware == "sonoff" and not updated:

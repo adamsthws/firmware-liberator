@@ -57,7 +57,7 @@ it:
 | Under test | Its tests |
 |---|---|
 | `tools/autoflash/runner.py` | `tests/autoflash/test_runner.py` |
-| `tools/autoflash/routes/espressif/mover.py` | `tests/autoflash/routes/espressif/test_mover.py` |
+| `tools/autoflash/routes/espressif/onward.py` | `tests/autoflash/routes/espressif/test_onward.py` |
 | a package's own `__init__.py` | `test_<package>.py`, inside the package's tests |
 | a script, such as `emu.sh` | its whole name with `-` and `.` as `_`: `test_emu_sh.py` |
 
@@ -154,7 +154,7 @@ cat > "$work/pyproject.toml" <<EOF
 [tool.mutmut]
 source_paths = ["tools"]
 only_mutate = ["tools/autoflash/plans.py"]
-pytest_add_cli_args_test_selection = ["tests/autoflash/test_plans.py", "tests/autoflash/routes/espressif/test_mover.py",
+pytest_add_cli_args_test_selection = ["tests/autoflash/test_plans.py", "tests/autoflash/routes/espressif/test_helper.py",
                                       "tests/autoflash/routes/espressif/test_tasmota.py"]
 also_copy = [$(git ls-files | cut -d/ -f1 | sort -u | grep -vx -e tools -e tests | sed 's/.*/"&"/' | paste -sd, -)]
 EOF

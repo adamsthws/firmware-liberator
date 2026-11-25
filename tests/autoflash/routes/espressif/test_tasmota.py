@@ -13,7 +13,7 @@ from unittest import mock
 from tests.autoflash.routes.espressif.test_espressif import RouteTestCase
 from tools.autoflash import detect, errors, join, kinds, names, output, prompts, routes, runs
 from tools.autoflash.routes import espressif, update
-from tools.autoflash.routes.espressif import evidence, source as espressif_source, tasmota
+from tools.autoflash.routes.espressif import evidence, tasmota
 from tools.autoflash.state import RunState
 from tools.espressif.safeboot import prepare_imprinted_bundle
 from tools.espressif.safeboot.safeboot_migration import OFFICIAL_TASMOTA_VERSION
@@ -58,7 +58,6 @@ class TasmotaUpdateTests(RouteTestCase):
         with mock.patch.object(routes.source, "find_current_firmware", return_value="tasmota"), \
                 mock.patch.dict(update.RELEASE, tasmota=lambda ctx: release), \
                 mock.patch.object(routes, "sonoff_backup_exists", return_value=True), \
-                mock.patch.object(espressif_source, "leaves_tasmota_direct", return_value=False), \
                 mock.patch.object(prompts, "ask_choice", return_value=answer) as asked:
             route = routes.settle_route(ctx)
         self.addCleanup(routes.apply_target, "tasmota", "sonoff")

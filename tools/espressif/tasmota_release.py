@@ -213,6 +213,20 @@ def require_tasmota_table(report: dict[str, Any]) -> None:
     require_exact_partitions(report, TARGET_PARTITIONS)
 
 
+def partition_sector(entries: Iterable[tuple[str, int, int, int, int, int]]) -> bytes:
+    """A partition table's sector holding `entries`, its MD5 record after them,
+    as ESP-IDF writes one: target_table(partition_sector(OFFICIAL_PARTITIONS))
+    is the table a conversion writes, made where no factory image is at hand."""
+    data = bytearray(b"\xff" * SECTOR_SIZE)
+    offset = 0
+    for label, ptype, subtype, start, size, flags in entries:
+        struct.pack_into("<HBBII16sI", data, offset, PARTITION_MAGIC, ptype, subtype, start, size,
+                         label.encode("ascii").ljust(16, b"\0"), flags)
+        offset += PARTITION_ENTRY_SIZE
+    data[offset:offset + 32] = struct.pack("<H", MD5_MAGIC) + b"\xff" * 14 + hashlib.md5(data[:offset]).digest()
+    return bytes(data)
+
+
 def target_table(official: bytes) -> bytes:
     """The table a conversion writes (TARGET_PARTITIONS), from Tasmota's own as
     its factory image has it: the filesystem's entry shortened, the identity's

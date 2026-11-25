@@ -143,6 +143,31 @@ def bootloader_file(chip: chips.Chip = chips.ESP32C3) -> tuple[Path, int, str]:
     return ROOT / pin["file"], pin["size"], pin["sha256"]
 
 
+# The bootloaders this tool published for each chip before the one it pins
+# (firmware.json's), oldest first, each (SHA-256, size): with the pinned one
+# last, the order an update goes by (bootloader_newer). Each release so far
+# has published the same one, so there are none before it yet; one built anew
+# (update_firmware.py esphome --new-bootloader) puts the one it replaces here.
+EARLIER_BOOTLOADERS: dict[str, tuple[tuple[str, int], ...]] = {"esp32c3": (), "esp32": ()}
+
+
+def bootloaders(chip: chips.Chip) -> list[tuple[str, int]]:
+    """Every bootloader this tool published for `chip`, oldest first, the
+    pinned one last: (SHA-256, size)."""
+    _, size, digest = bootloader_file(chip)
+    return [*EARLIER_BOOTLOADERS[chip.key], (digest, size)]
+
+
+def bootloader_newer(chip: chips.Chip, found: str | None) -> bool:
+    """Whether the pinned bootloader is newer than the one the device has,
+    by its SHA-256 (`found`): one this tool published before it. One it never
+    published - Sonoff's own, or another tool's - is not older by this, nor
+    is one not known (None): nothing says what it is, and a bootloader that
+    starts the firmware is kept rather than written for an update, its one
+    write no order makes safe."""
+    return found in [digest for digest, _ in bootloaders(chip)[:-1]]
+
+
 def published_bootloader(chip: chips.Chip = chips.ESP32C3) -> bytes:
     """The pinned bootloader, checked to be one for this device."""
     path, size, digest = bootloader_file(chip)

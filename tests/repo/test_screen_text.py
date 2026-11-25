@@ -155,8 +155,9 @@ class SectionHeightTests(unittest.TestCase):
                 self.assertLessEqual(rows(title, list(body)), MOST_ROWS,
                                      f"{where}: '{title}' is {rows(title, list(body))} rows in "
                                      f"{COLUMNS} columns; at most {MOST_ROWS}")
-        # The reading of the code still finds them (it would pass, finding none).
-        self.assertGreater(measured, 30)
+        # The reading of the code still finds them (it would pass, finding none):
+        # 30 once the routes through the hub and the mover were gone.
+        self.assertGreaterEqual(measured, 30)
 
     def test_a_section_is_measured_as_it_wraps(self):
         self.assertEqual(rows("A heading", ["A line.", "x " * 60]), 2 + 1 + 2)
