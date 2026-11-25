@@ -22,12 +22,13 @@ computer never share them."""
 from __future__ import annotations
 
 import argparse
+import contextlib
 import fcntl
 import os
 import re
 import subprocess
 import time
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import IO
 
@@ -63,6 +64,22 @@ HELD: dict[tuple[str, int], IO[str]] = {}
 
 def lock_path(family: str, number: int) -> Path:
     return LOCKS / f"{family}-{number}.lock"
+
+
+@contextlib.contextmanager
+def choosing(family: str) -> Iterator[None]:
+    """Held by one process of this computer at a time while it looks for
+    free instances of `family` and claims them: two started at once would
+    otherwise both see the same free and each claim part of them. Its own
+    file, not a claim's (claims lists *.lock). None is held where no claims
+    are made (claim)."""
+    if os.environ.get("AUTOFLASH_EMU_NO_CLAIMS") == "1":
+        yield
+        return
+    LOCKS.mkdir(parents=True, exist_ok=True)
+    with open(LOCKS / f"{family}.choosing", "a", encoding="utf-8") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)   # waits for the one choosing now: a look and a claim
+        yield
 
 
 def claim(family: str, numbers: Iterable[int]) -> list[int]:
@@ -182,19 +199,21 @@ def refuse_taken(family: str, numbers: Iterable[int], option: str = "--first-ins
 def take_free(family: str, count: int) -> list[int]:
     """The lowest `count` instances of `family` neither running nor claimed
     by another process, claimed for this one: SystemExit where fewer are
-    free. One another process claims between the look and the claim - two
-    started at once - is passed over for the next."""
-    passed: set[int] = set()
-    while True:
-        in_use = running(family) | claimed_elsewhere(family) | passed
-        free = [n for n in range(1, LAST + 1) if n not in in_use][:count]
-        if len(free) < count:
-            raise SystemExit(f"fewer than {count} {family} emulator instances are free here "
-                             "(python3 tools/repo/emulator_instances.py lists the claims): run fewer at once")
-        lost = claim(family, free)
-        if not lost:
-            return free
-        passed.update(lost)
+    free. The look and the claim are one (choosing); one claimed all the
+    same - by a suite that claims without looking (take) - is passed over
+    for the next."""
+    with choosing(family):
+        passed: set[int] = set()
+        while True:
+            in_use = running(family) | claimed_elsewhere(family) | passed
+            free = [n for n in range(1, LAST + 1) if n not in in_use][:count]
+            if len(free) < count:
+                raise SystemExit(f"fewer than {count} {family} emulator instances are free here "
+                                 "(python3 tools/repo/emulator_instances.py lists the claims): run fewer at once")
+            lost = claim(family, free)
+            if not lost:
+                return free
+            passed.update(lost)
 
 
 def chosen(family: str, given: list[int] | None, count: int, option: str = "--instances") -> list[int]:
