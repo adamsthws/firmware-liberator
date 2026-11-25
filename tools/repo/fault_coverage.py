@@ -44,7 +44,13 @@ NOT_EVERYWHERE: dict[str, tuple[tuple[str, ...], str]] = {
     "seven-times": (("conversion", "espressif"), f"seven power cuts erase a Tasmota's settings: {TASMOTA}"),
     "ownnet-cut": (("conversion", "espressif"), INSTALLER),
     "ownnet-dropupload": (("conversion", "espressif"), INSTALLER),
+    "ownnet-restart": (("conversion", "espressif"), f"{INSTALLER}; and Tasmota's safeboot raising its own network "
+                                                    f"as S1 leaves it: {TASMOTA}"),
     "ownnet-given": (("espressif",), INSTALLER),
+    "recordfail-once": (("conversion", "espressif"), "D5's record, saying Sonoff's firmware is written over, before "
+                                                     "it writes ESPHome's bootloader: a Beken device's record always "
+                                                     "says it whole, its firmware gone once B2's image is in, and a "
+                                                     "readout writes none"),
     "safemode-ten": (("conversion",), f"ESPHome's safe mode, on a converted device: {FIRST_STAGE}"),
     "ownbuild-replaced": (("conversion",), "a build of its own, an ESPHome builder's, which the tool leaves be "
                                            f"unless told to replace it: {FIRST_STAGE}, whosever the build"),

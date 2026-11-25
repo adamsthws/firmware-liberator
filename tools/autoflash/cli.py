@@ -51,7 +51,7 @@ from tools.autoflash.errors import Abort  # noqa: E402
 from tools.autoflash.hostsys import FirewallRule  # noqa: E402
 from tools.autoflash.prompts import QuitRun  # noqa: E402
 from tools.autoflash.routes.beken import images as beken_images  # noqa: E402
-from tools.autoflash.routes.espressif import bundle, identity, installer, sonoff_firmware  # noqa: E402
+from tools.autoflash.routes.espressif import bundle, helper, identity, installer, sonoff_firmware  # noqa: E402
 from tools.autoflash.routes.espressif import images as espressif_images  # noqa: E402
 from tools.autoflash.state import FAILED, PENDING, RunState  # noqa: E402
 from tools.espressif.safeboot.prepare_imprinted_bundle import forget_stored_password  # noqa: E402
@@ -578,6 +578,8 @@ def _main() -> int:
                         help=argparse.SUPPRESS)  # testing: the device keeps no Sonoff identity, in no account
     parser.add_argument("--simulate-bad-image", nargs="?", const="B2", metavar="STEP",
                         help=argparse.SUPPRESS)  # testing: the image STEP sends is refused by the device
+    parser.add_argument("--simulate-record-failure", action="store_true",
+                        help=argparse.SUPPRESS)  # testing: D5's first write of the device's record fails
     parser.add_argument("--simulate-unknown-table", action="store_true",
                         help=argparse.SUPPRESS)  # testing: a Beken official file's table is not one known
     parser.add_argument("--bridge", help=argparse.SUPPRESS)  # research: archive/docs/reference/automatic-wifi.md
@@ -586,6 +588,7 @@ def _main() -> int:
         parser.error("--replace-own-build installs the published ESPHome, so goes with no other firmware")
     prompts.UNATTENDED = args.unattended
     installer.SIMULATED_BACKUP_FAILURES = 2 * installer.BACKUP_ROUNDS if args.simulate_backup_failure else 0
+    helper.SIMULATED_RECORD_FAILURES = 1 if args.simulate_record_failure else 0
     sonoff_firmware.SIMULATE_NONE = args.simulate_no_sonoff_firmware
     identity.SIMULATE_NONE = args.simulate_no_identity
     spoil, _, times = (args.simulate_bad_image or "").partition(":")
