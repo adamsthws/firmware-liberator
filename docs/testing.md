@@ -303,8 +303,7 @@ before it:
   every upload, download the device fetches, flash read and block-by-block
   write (`output.MovedShare`).
 - **The device's serial output**: Tasmota's own lines as its settings are
-  reset and it restarts, a Berry phase's share of a copy it makes itself, the
-  helper's lines as each write begins, as each sector of the bootloader or
+  reset and it restarts, the helper's lines as each write begins, as each sector of the bootloader or
   the partition table is erased, and as it is done
   (`archive/bridge/main/main.c`), and Sonoff's firmware starting.
 - **The run's log**, for a run of an earlier release, which writes no events.
@@ -487,8 +486,8 @@ Both suites run a batch the same way:
 
 ### The Espressif fault suite
 
-`tools/espressif/emulator/fault_suite.py` has 1,497 scenarios on an S60,
-1,486 on the copy whose helper starts in `ota_1` and so never moves
+`tools/espressif/emulator/fault_suite.py` has 1,226 scenarios on an S60,
+1,215 on the copy whose helper starts in `ota_1` and so never moves
 (`helper_moves`).
 
 #### What it covers (Espressif)
@@ -504,9 +503,8 @@ it; and `nobackup>sonoff`, Tasmota to Sonoff on a computer with no backup,
 which puts Sonoff's firmware together with the identity the device kept and
 is faulted where it differs, at R1 and R2.
 
-**Steps.** Each step that writes to or waits on the device, K1 (the Sonoff
-identity kept at the top of the flash) among them, held to the tool's own by
-a unit test.
+**Steps.** Each step that writes to or waits on the device, held to the
+tool's own by a unit test.
 
 **Faults at one moment of a step**, named as in scenario ids:
 
@@ -516,7 +514,7 @@ a unit test.
 | `weak` | a weak network: one packet in ten lost for a minute |
 | `deviceoff` | the device's power off for 1, 5, 30 or 180 s |
 | `crash` | the tool and what it serves killed outright, as in a crash, and started again 1 or 180 s later; also 60 s at C2 and where the device raises a network of its own |
-| `sleep` | the computer asleep for 10 minutes; also for 2 at the riskiest steps, at C2, L1 and X1, and where the device raises a network of its own |
+| `sleep` | the computer asleep for 10 minutes; also for 2 at the riskiest steps, at C2, and where the device raises a network of its own |
 | `pcoff` | the computer off for 30 s or 2 minutes, then its run started again |
 | `ctrlc-once` | Ctrl-C once, which must not stop the run (FAIL-STOPPED) |
 | `cancel` | Ctrl-C twice, then carrying on (`continue`), starting again from the beginning (`new`, the tool's `--new`), or choosing the other firmware (`switch`) |
@@ -527,9 +525,9 @@ a unit test.
 | `token-login` | at C2, the eWeLink account signed in to again beside the run: each login ends the one before |
 | `badimage-once` | at S1, the helper's copy of itself sent spoilt where it moves first (`--simulate-bad-image S1`), which it refuses whole, and the run sends it again, whole (`helper.upload_helper`); else, at S1 and I1, a block of Safeboot or ESPHome sent spoilt, which the helper refuses by its hash and the run sends again at once (NOT-FIRED if it was never sent spoilt) |
 
-A device that loses the home network raises its own at C3 and S1 (the
-installer, after 45 s) and at L1, M1, X1 and I2 (the mover and ESPHome,
-after 1.5 to 2 minutes). From Sonoff's firmware, D5 and I1 or S1 are
+A device that loses the home network raises its own at C3, S1, X3 and L2
+(the installer, after 45 s; at X3 and L2 as it starts, sent from ESPHome or
+Tasmota) and at I2 (ESPHome, after 1.5 to 2 minutes). From Sonoff's firmware, D5 and I1 or S1 are
 written by the installer (the helper), so they go through its own network
 just as C3 does: `ownnet-cut` and `ownnet-dropupload` at C3 take the run
 there, the network joined unasked, and cut it off as the helper's writes
@@ -549,8 +547,8 @@ carried on must take it for S1 done (`helper.on_tasmota_safeboot`), never for
 an earlier release's Tasmota part way.
 
 The tool's own handling is the same at every step, so it is tried only at
-C2, L1 and X1, the riskiest steps and where each firmware is first written
-from: `second-run`, a second run started while the first works, must be
+the riskiest steps and C2 (`OWN_HANDLING_STEPS`), where each firmware is
+first written from: `second-run`, a second run started while the first works, must be
 refused (FAIL-NOT-REFUSED) without disturbing the first (FAIL-DISTURBED);
 `ctrlc-apart`, Ctrl-C twice, apart, must not stop the run (FAIL-STOPPED); and
 `ctrlc-countdown`, Ctrl-C at the run's question, must stop it at once
@@ -558,12 +556,9 @@ refused (FAIL-NOT-REFUSED) without disturbing the first (FAIL-DISTURBED);
 
 **When** ([where a fault lands](#where-a-fault-lands), `point` and
 `NAMED_POINTS`). Once 40% of the step's data has moved; in a step that moves
-none (H1, I2, R2, U2, U6) as it begins; in D4, where the device runs from
-slot 1 already and nothing is uploaded, as D4 finds so (`MOVES_OR_NOT`: on
-every route here, so D4's faults land there); in E1 once the device has its
-instructions; in E3 at a share of the device's own copy of the staged
-firmware, as it says it; in F4 at the reset of Tasmota's settings. At the
-riskiest steps (D4, E3, F2, F4, R1, S1, U5 and X2) a 1 s power cut, a 30 s
+none (H1, I2, R2, U2, U6) as it begins; in F4 at the reset of Tasmota's
+settings. At the riskiest steps (`CRITICAL`: where a firmware is replaced,
+or a layout or firmware written) a 1 s power cut, a 30 s
 outage and a crash also at 10% and 90% of the data (F4: as it starts, and as
 it sends the template, `@start` and `@template`), and a power cut or an
 outage twice running (`double`), the second in the run after, at the same
@@ -583,7 +578,7 @@ again (`READDRESS_NOT_AT`).
 - The installer's own network, above (`ownnet-cut`, `ownnet-dropupload`,
   `ownnet-given`).
 - The device switched off and on 7 times, which erases a Tasmota's settings,
-  at F4 and, through the hub, at G1 (`seven-times`).
+  at F4 (`seven-times`).
 - F4's Berry driver refused, so that F4 falls back to two restarts
   (`nohook-run`); a power cut or crash at F4's reset (step `F4rs`), as
   Tasmota's serial output says it: its settings erased (`@erased`), the
@@ -681,23 +676,13 @@ firmware it went to, which says what it is. `S1self`, the helper moving to
 `ota0` copy, the classic ESP32s'), as are the cuts in its move: by the saved
 start past D5 (`helper_moves`).
 
-**A device on a temporary table given its own** (step `D5ot`, where the
-layout needs one, such as the TH Elite's): a power cut as D5 begins writing
-its own table back (`@before`), as the device writes what it fetched
-(`@writing`, a crash too) and once its plan says it is written, before it
-restarts (`@written`).
-
-**A Berry phase, or the helper's writes, riding out the network by itself** (`blips-3`, `lossy-phase`,
-at S1, G1, I1, L1 and R1): two 3 s outages, at 10% and at 90% of the
-phase's data - at S1 and I1 of the helper's plan (`BLIP_PLAN`), not its move
-into its other slot that may come first - or one packet in ten lost from 10%
-until the step is done.
-The step must not be tried again: a phase started over from its first block,
-a pass anywhere else, is FAIL-RETRIED here. Every scenario also keeps how
-long each phase kept the device busy (`device_busy`), and `report` lists the
-longest, unjudged: a real S60TPG once stopped
-answering after 70-90 s busy, though an S60TPF in the test reports was busy
-for two minutes without harm.
+**The helper's writes riding out the network by themselves** (`blips-3`,
+`lossy-phase`, at S1, I1 and R1, `BLIP_STEPS`): two 3 s outages, at 10% and
+at 90% of the plan's data - at S1 and I1 of the helper's plan (`BLIP_PLAN`),
+not its move into its other slot that may come first - or one packet in ten
+lost from 10% until the step is done.
+The step must not be tried again: a plan started over from its first block
+is FAIL-RETRIED here.
 
 **Converted devices left as a user's device once was**, then run to each of
 the three firmwares:
@@ -713,7 +698,7 @@ the three firmwares:
 - **Without its template** (`notemplate-generic`). The saved Tasmota is given
   the generic template and an MQTT host, as a person might, so it switches
   nothing. The tool must recognise it (FAIL-NOT-UNTEMPLATED), never
-  send it the hub's steps, whose first is an ESPHome update no Tasmota takes
+  take it for ESPHome and send it an ESPHome update, which no Tasmota takes
   (FAIL-X1-ON-TASMOTA), and, staying on Tasmota, give it the template alone,
   keeping the MQTT host (FAIL-SETTINGS-LOST).
 - **In a boot loop** (`bootloop-fallback`, to Tasmota only). Tasmota started a
@@ -727,10 +712,10 @@ the three firmwares:
 - **In ESPHome's safe mode** (`safemode-ten`). The saved ESPHome is switched
   off as soon as it answers until it starts in safe mode, as it does after
   ten starts in a row each stopped within a minute (a count kept in flash, so
-  the emulator keeps it too). Safe mode, like the mover, has only Wi-Fi
-  and the update service, for five minutes. The tool must recognise it and
-  wait (FAIL-TAKEN-FOR-MOVER), never take it for a device left part way: on a
-  run staying on ESPHome, that mistake sent it the startup firmware.
+  the emulator keeps it too). Safe mode, like an earlier release's mover,
+  has only Wi-Fi and the update service, for five minutes. The tool must
+  recognise it and wait (FAIL-TAKEN-FOR-MOVER), never take it for a device
+  left part way by an earlier release.
 - **On a build of its own** (`ownbuild-replaced`, to ESPHome). The saved
   ESPHome is given a build of its own through its update service, as an
   ESPHome builder that adopted it installs one: the published build with its
@@ -746,34 +731,22 @@ those releases knew), run from another tree with `unattended-test.sh
 your checkout's tool renames to `captures/devices/` as it carries the run on;
 the suite reads either.
 
-- `legacy-v1.2.0`: release 1.2.0's tagged files, with only
-  `tools/espressif/emulator/legacy/v1.2.0.patch` on top to point them at the
-  cloud stub, convert a device fresh from Sonoff, killed as each step begins
-  (it writes no events, so by its words),
-  and your checkout's tool runs over the same captures, as after an update.
-  At step `start`, a device 1.2.0 converted to Tasmota is taken to ESPHome or
-  back to Sonoff (OLD-RUN-FAILED if 1.2.0 did not convert it).
-- `legacy-v1.2.0+G1off`: 1.2.0 killed at F4, then the device switched off part
-  way through the G1 of the run that takes it on, past its commit, which writes over 1.2.0's startup firmware
-  without checking it and cannot rebuild it, so the run after must carry on
-  after the sectors already written.
-- `legacy-v2.0.2`: the same for the last release before the firmware the tool
-  installs changed, whose runs, their bundle pinned to the earlier firmware,
-  your checkout must finish with its own
-  ([updating-firmware.md](updating-firmware.md)): killed at each step to
-  Tasmota, and each kind of device it converted taken on from there. Its runs
-  to ESPHome went through the interim Tasmota, which this checkout's does not
-  carry on: they are left out.
-- Either release's runs to Tasmota went through the interim Tasmota too: one
-  killed past C3, which this checkout does not carry on, says so
-  (`helper.EARLIER_RUN`), and the suite runs it again with `--new`, as it
-  says, which takes the device on from wherever it is.
-- A run in which that release had already installed its own Tasmota (from F2)
-  or ESPHome (from I1) finishes and is updated to your checkout's release in
-  the same run: FAIL-NOT-LATEST if the device ends on another (its ESPHome
-  release asked of its API).
-- `legacy-v1.2.0+U5off`, `legacy-v2.0.2+U5off`: each release killed at F4,
-  then the device switched off part way through the update's upload.
+- `legacy-v1.2.0`, `legacy-v2.0.2`, `legacy-v3.2.0` (`LEGACY_STARTS`):
+  that release's tagged files (1.2.0's with only
+  `tools/espressif/emulator/legacy/v1.2.0.patch` on top, to point them at
+  the cloud stub) convert a device fresh from Sonoff, and your checkout's
+  tool runs over the same captures, as after an update. At step `start`, the
+  device that release converted is taken to the other firmware or back to
+  Sonoff (OLD-RUN-FAILED if the release did not convert it). 1.2.0 is the
+  last release before 2.0.0's renames and installed only Tasmota; 2.0.2 the
+  last before the firmware the tool installs changed; 3.2.0 the latest.
+- A run such a release left part way is not carried on: the tool stops
+  before writing anything and says to finish it with the release that began
+  it (`EARLIER_PART_WAY` in `tools/autoflash/routes/espressif/source.py`), so
+  the suite starts no earlier release's run part way.
+- The run that takes such a device on ends on your checkout's Tasmota or
+  ESPHome, updated in the same run: FAIL-NOT-LATEST if the device ends on
+  another (its ESPHome release asked of its API).
 
 **Readouts** (`sonoff>readout`, `tasmota>readout`), timed from the points in
 `readout`'s events, as it takes no step of the tool's:
@@ -861,11 +834,10 @@ Sonoff's firmware at the end (FAIL-NOT-SONOFF).
 **Another device.** A test copy of another device, from its public dump
 ([adding a device](adding-a-device.md)), runs the suite too, the device taken
 from the copy's record and its results in a folder of their own
-(`suite-stub-sonoff-th-elite`, say). Where the layout needs a temporary
-table, Tasmota to ESPHome goes through the hub, as the tool takes it, with
-`D5ot` added and the device's own step lengths. On any device but the S60,
+(`suite-stub-sonoff-th-elite`, say), with the device's own step lengths.
+On any device but the S60,
 the runs of earlier releases and `update>esphome` are left out. The TH Elite
-has 1,558 scenarios, its helper starting in `ota_1`.
+has 1,164 scenarios, its helper starting in `ota_1`.
 
 **Which slot Sonoff's firmware runs from** shapes the routes. On the S60's
 public dump (`public_dump.DUMPS`, its test copy `12:34:56:e3:2d:f0`) it runs
@@ -1270,8 +1242,8 @@ unit tests find most of these first, without the emulator:
 - **Radio.** Its Wi-Fi is a network cable under a Wi-Fi driver: a weak signal
   is lost packets, not a device at the edge of range.
 
-Every network a device raises of its own (Tasmota's, ESPHome's, the mover's
-and the installer's) can be joined from the emulated computer, as from a
+Every network a device raises of its own (Tasmota's, ESPHome's and the
+installer's) can be joined from the emulated computer, as from a
 person's laptop or phone ([emulator.md](emulator.md)). As on a real computer,
 its list of networks keeps one the device put out for a minute after it has
 gone or been renamed (the emulator's `nmcli`; a number of seconds in
@@ -1286,7 +1258,7 @@ With every fault at its point ([where a fault lands](#where-a-fault-lands)),
 on the stub, a sample rather than the whole suite: a scenario for each
 point and kind of fault on the S60's first copy, every scenario that had been
 MISTIMED, NOT-FIRED or a BRICK when faults were timed (the helper's writes,
-D4, the helper's move, the updates, the changed packets), the bootloader's
+the helper's move, the updates, the changed packets), the bootloader's
 and the table's points on both S60 copies and the TH Elite, and a sample of
 each step of the TH Elite's routes from Sonoff's firmware - 289 scenarios.
 Every one passed or, at `@inside`, was an EXPECTED-BRICK, the device's
@@ -1295,15 +1267,12 @@ chips; none was MISTIMED or NOT-REACHED once the faults below were fixed.
 Before the helper's own lines and the device held between looks, a cut
 meant inside the table landed after it was written, and one meant before
 the bootloader landed after it. The points found faults that timing had
-missed: a run killed as D5 wrote a TH Elite's own table back taken for done
-(fixed: evidence asks for the device's own table), and the helper's move
-into its other slot cut by two short outages (still open, below).
+missed: the helper's move into its other slot cut by two short outages
+(below, "The helper may take an upload whose answer is lost").
 
 When faults were timed, with the helper on the stub from the S60's public
 dump, nine power cuts and crashes at the helper's writes of under a second
-(`D5w`, `I1id`, `I1sel`) were MISTIMED, and D4's faults could not land on
-that device at all: on every route here D4 has nothing to upload, and now
-lands as it finds so (`MOVES_OR_NOT`). On the classic ESP32s, `D5w@50` was a
+(`D5w`, `I1id`, `I1sel`) were MISTIMED. On the classic ESP32s, `D5w@50` was a
 BRICK, as a cut inside the bootloader's write should be.
 
 Before the helper, the code passed the whole suite: all 1,520 scenarios on the stub,
@@ -1318,14 +1287,6 @@ kernel without `/proc/net/nf_conntrack`, all passed at the first try; nine
 times a run waited for a turn of its own to send its command. Run across
 several computers, with the Beken suite and the attended runs beside it, that
 took about twelve hours.
-
-How long a phase keeps the device busy is measured in sample runs, not in a
-whole run. In runs of the drop, packet-loss and weak-signal scenarios, made
-once the firmware-writing steps checked each block on the device instead of
-sending it back, the longest was 78 seconds, on a weak signal for a minute of
-it. That is close to the 70-90 s after which a real S60TPG once stopped
-answering ([above](#what-it-covers-espressif)), which is why `report` lists each
-scenario's longest.
 
 An emulated device that seemed to restart with nothing on its serial
 output, while the tool looked for it on its own network, had not
@@ -1377,16 +1338,8 @@ rate, so the sweep now goes no faster than that (`SWEEP_BATCH`).
 - **More emulators than the computer has cores for** slows the emulated device enough to
   fail with nothing wrong, once losing the tool until it restarted. It
   happened once at one per core too, on a virtual machine whose host was
-  busy: after a fault at E2, the device's own requests to the tool stalled at
-  G1 for four runs, while it still answered. Run again, it passed.
-- **A Tasmota that stopped.** Once, the interim Tasmota, testing the Wi-Fi
-  details sent on its setup network, said "Connect failed with AP timeout"
-  with the router on, then printed and answered nothing for a quarter of an
-  hour, not even restarting when its setup network's three minutes were up.
-  It passed when run again, and is unexplained. Once more, after this
-  computer slept for ten minutes at K1, the interim Tasmota answered nothing
-  once its plan check had passed, through all four runs, still on the
-  device's address; that too passed when run again.
+  busy: after one fault, the device's own requests to the tool stalled
+  for four runs, while it still answered. Run again, it passed.
 
 #### What it has found (Espressif)
 
@@ -1402,9 +1355,9 @@ stopped run leaving a firewall rule or a safety lock behind.
 
 What they showed about the firmware, which any change must still allow for:
 
-- **The installer must start whatever Sonoff left.** A power cut during D1,
-  or a run stopped there, can leave Sonoff's slot half written and unbootable;
-  an installer that would not start then left the device on no network, for a
+- **The installer must start whatever Sonoff left.** A power cut while
+  Sonoff's slot is written over, or a run stopped there, can leave it half
+  written and unbootable; an installer that would not start then left the device on no network, for a
   serial cable to recover. The installer starts regardless, and the run finds
   the device on it.
 - **ESPHome sent as an update confirms itself only after a minute running.**
@@ -1792,7 +1745,8 @@ A run is made to fail
 as a refused image fails it, for its failed ending to be seen, with the
 run's option `--simulate-bad-image STEP[:N]`: the image step STEP sends,
 spoilt the first N times - an S61's at B2, J2 or O1, refused by its
-bootloader; an S60's at D1, the Berry Tasmota, refused by the installer.
+bootloader; an S60's at S1, Safeboot or the helper's copy of itself, refused by the
+installer.
 Each runs on an emulator of its own, `--workers` at once, the longest first,
 an S61's beside an S60's (no more than the computer has cores for, as for every suite,
 `cpu_load.EMULATOR_CORES`).

@@ -12,9 +12,8 @@ releases it [by itself](#by-itself). [By hand](#by-hand) takes the same steps.
 | Official Tasmota: `tasmota32c3.bin`, `tasmota32c3-safeboot.bin` (and `tasmota32c3.factory.bin`, for its partition table); the classic ESP32's `tasmota32*.bin`, at the same release | for good | every Tasmota release | [`firmware.json`](../artifacts/firmware.json) |
 | ESPHome for each device (`artifacts/esphome-*`) | for good | every ESPHome release, every device's built together (`esphome --every-device`) | `firmware.json` |
 | ESPHome's bootloader (`artifacts/esphome-*-bootloader-*.bin`) | for good | only when it has to change | `firmware.json` |
-| The mover (`artifacts/autoflash-mover-*.bin`) | a minute or two | only when its config changes | `firmware.json` |
 | OpenBeken for each Beken device (`artifacts/openbeken-*.rbl`) | for good | every OpenBeken release, every Beken device's built together (`openbeken --every-device`), its six scenarios run | `firmware.json` |
-| The Berry Tasmota, the recovery Safeboot, the settings template, the bridge | minutes | no | [`artifacts/README.md`](../artifacts/README.md) says where, and how each is changed |
+| The bridge (the installer), the settings template | minutes | no | [`artifacts/README.md`](../artifacts/README.md) says where, and how each is changed |
 
 A new pin also reaches devices already converted: run on a device with an
 earlier release of its firmware, the tool offers the pinned one as an update.
@@ -32,35 +31,42 @@ and the run writes an Espressif device's Wi-Fi into a copy of its ESPHome.
 
 `firmware.json` lays out both chip families alike, `espressif` and `beken`.
 A chip (`espressif.esp32c3`, `espressif.esp32`) holds what every device on it
-shares: official Tasmota, the mover and its bootloader, the bridge, the
-recovery Safeboot. A device (`espressif.sonoff-s60`, `beken.sonoff-s61`) holds
+shares: official Tasmota, ESPHome's bootloader, the bridge, the settings
+template. A device (`espressif.sonoff-s60`, `beken.sonoff-s61`) holds
 its own: its ESPHome, its OpenBeken, its partition table. `beken.readout` is
 the OpenBeken a [readout](readouts.md) installs.
 `tests/repo/test_firmware_pins.py` holds the two families to that one shape.
 
-**The interim firmware**, everything a device runs only part way through a
-conversion, stays as it is: each part has been through every fault the suite
-puts in its way, a change means all of that again, and none of it is left on a
-device. The Tasmota it is made from is `INTERIM_TASMOTA_COMMIT` in
-`tools/espressif/safeboot/safeboot_migration.py`, which need not be the
-official release's. The recovery Safeboot saves the Wi-Fi in its own release's
-settings record, and the official release moves that record on to its own
-layout, as Tasmota does on any upgrade, as long as `CFG_HOLDER` is the same in
-both, which the update checks. A Beken device's interim firmware is its
-OpenBeken image itself, with a marker sent after it, so it changes with every
-OpenBeken update ([below](#3-openbeken)).
+**Tasmota's settings** are built by the tool from a template of an earlier
+release's settings record (`TEMPLATE_VERSION` in
+[`tools/autoflash/tasmota_settings.py`](../tools/autoflash/tasmota_settings.py)),
+which the installer writes at S1. The official release moves that record on
+to its own layout, as Tasmota does on any upgrade, as long as `CFG_HOLDER` is
+the same in both, which the update checks.
 
-**The recovery Safeboot** changes only when its patches or header
-(`tools/espressif/safeboot/`) do: `python3 tools/repo/update_firmware.py esp32c3
-recovery` and `esp32 recovery` build and publish each chip's, in Docker, from
-`INTERIM_TASMOTA_COMMIT`, keeping the one before if a release published it
-(`kept_recoveries`): a run that release began finishes with it.
+**A Beken device's interim firmware** is its OpenBeken image itself, with a
+marker sent after it, so it changes with every OpenBeken update
+([below](#3-openbeken)).
 
 **The bridge** changes only when its source in `archive/bridge` does, as a new
 version. `python3 tools/repo/update_firmware.py esp32c3 bridge` publishes the
 ESP32-C3's, wrapped for the S60's stock updater, and `esp32 bridge` the
 classic ESP32's. Each is built in Docker and replaces the file before it in
-`artifacts/`.
+`artifacts/`. The classic ESP32's other parts are `esp32 tasmota` (its
+official Tasmota files, pinned from the release the ESP32-C3's are),
+`esp32 template` (its settings template), `esp32 tables` (Sonoff's
+partition tables, each from a real device's sector, `--table-from`) and
+`esp32 bootloader` (ESPHome's bootloader, from
+[`devices/esp32/bootloader.yaml`](../devices/esp32/bootloader.yaml) with the
+builder pinned for it, kept only if it is the published one byte for byte).
+
+**A part no longer published** is named in `RETIRED` in
+`tools/repo/update_firmware.py`: `python3 tools/repo/update_firmware.py retire`,
+and each chip's command, take its files out of `artifacts/` with their pins,
+`SHA256SUMS` lines, `.gitignore` exceptions and `artifacts/README.md` rows.
+Its prose there and in `NOTICES.md` is yours to take out. A file another pin
+or code under `tools/` still names is not taken out: the command says what
+names it, and takes out nothing.
 
 **The bootloader** is written in about a second, and a power cut in that
 second leaves a device that has to be opened, as only this write and the
@@ -72,7 +78,7 @@ releases. Replacing it is a decision of its own: `--new-bootloader`, then the
 whole fault suite and real devices.
 
 **A file's name says what it belongs to.** A chip's file names the chip
-(`autoflash-mover-esp32-1.2.0.bin`), and a device's own names the device
+(`autoflash-bridge-esp32-<version>.bin`), and a device's own names the device
 (`esphome-sonoff-s60-imprintable-*.bin`). The ESP32-C3's bootloader and
 settings template were published before the rule, and published
 files never change, so each keeps its name until it is next built
@@ -80,8 +86,7 @@ files never change, so each keeps its name until it is next built
 the next by the rule (`esphome-esp32c3-bootloader-*`). Built again, take the
 file out of `UNTIL_REBUILT` in `tests/repo/test_firmware_pins.py`, which lets
 each old name stand only while that exact build is published, so a release
-cannot carry a rebuild under the old name. Each chip's mover is built from
-`devices/<chip>/mover.yaml`, which the same tests hold.
+cannot carry a rebuild under the old name.
 
 ## By itself
 
@@ -169,8 +174,8 @@ tag's commit, downloads its three ESP32-C3 files, and checks that:
   release's own files, at the offsets the conversion writes them to;
 - the Safeboot fits its partition and the app fits app0, each a valid ESP32-C3
   image;
-- `CFG_HOLDER` in the release's `my_user_config.h` is the one the recovery
-  Safeboot's settings record has (`tools/autoflash/tasmota_settings.py`).
+- `CFG_HOLDER` in the release's `my_user_config.h` is the one the settings
+  the tool builds have (`tools/autoflash/tasmota_settings.py`).
 
 Then it writes the release, its commit and each file's size and SHA-256 into
 `firmware.json`, the classic ESP32's files of that release with them.
@@ -178,13 +183,15 @@ Then it writes the release, its commit and each file's size and SHA-256 into
 
 Where it stops:
 
-- **Another partition table**: Tasmota has changed its layout. The repartition
-  (`TARGET_PARTITIONS`, the Berry phases in
-  `tools/espressif/safeboot/repartition/berry/`) was reviewed for this one; a
-  new layout is a new design, not an update.
-- **Another `CFG_HOLDER`**: the release would start without the Wi-Fi the
-  recovery Safeboot saved, and every conversion would end on its setup
-  network. The recovery Safeboot would have to be rebuilt from that release
+- **Another partition table**: Tasmota has changed its layout. The layout the
+  installer writes (`TARGET_PARTITIONS` in
+  [`tools/espressif/tasmota_release.py`](../tools/espressif/tasmota_release.py),
+  and the installer's plans in
+  [`tools/autoflash/plans.py`](../tools/autoflash/plans.py)) was reviewed for
+  this one; a new layout is a new design, not an update.
+- **Another `CFG_HOLDER`**: the release would start without the Wi-Fi in the
+  settings S1 writes, and every conversion would end on its setup network.
+  The settings template would have to be made again from that release
   (`artifacts/README.md`).
 - **A file too large**: the Safeboot or the app no longer fits Tasmota's own
   layout, which Tasmota would have changed first.
@@ -235,9 +242,7 @@ not depend on the computer building it. In turn, the command:
 
 Then it publishes the image in `artifacts/` (removing the one before), and
 updates its line in `SHA256SUMS`, the config's version and `firmware.json`.
-`--mover` builds and publishes the mover the same way, only for a change to
-its config, a minor version on unless no release has published the one
-before. `--dry-run` builds and checks, and publishes nothing. ESP-IDF and
+`--dry-run` builds and checks, and publishes nothing. ESP-IDF and
 its tools are downloaded once, to `captures/esphome-build/`.
 
 An ESPHome build is not byte for byte repeatable, as it holds the time it was
@@ -333,8 +338,8 @@ it does: an update you make by hand while the release to come is still being
 worked on is not released by a push.
 
 Left to write by hand, as the command lists when it ends: everything for a
-device's first build, which has no passage to rewrite; the mover's or bootloader's own rows (`--mover`,
-`--new-bootloader`); and, for a config changed and built with the release
+device's first build, which has no passage to rewrite; the bootloader's own
+rows (`--new-bootloader`); and, for a config changed and built with the release
 already pinned, what the change does, in `CHANGELOG.md` and
 `devices/sonoff-s60/esphome.md`.
 
@@ -370,8 +375,8 @@ its firmware changes. No faults are put in the way: they
 test the tool's own recovery, which a new final firmware does not change.
 Where the recovery leans on the firmware's own behaviour - a major release (16
 to 17, say), or release notes touching its Wi-Fi, settings, updates or Berry -
-run those few scenarios of the fault suite too: F4's reset, G1, `seven-times`,
-and the network gone at L1 and X1
+run those few scenarios of the fault suite too: F4's reset, `seven-times`,
+and the network gone at L2 and X3
 ([testing.md](testing.md#the-espressif-fault-suite)).
 
 **A new OpenBeken build**, above all on a new OpenBeken release, is run on the
@@ -422,8 +427,7 @@ themselves: the bundle is built again for the new pins, at A5 or as a run
 carried on past A5 starts, and a step whose checks were made with the old
 bundle does them again. A run that had already installed the official app (F2)
 finishes on the release it began with, using its bundle or, if this version
-must build that again (1.2.0's, from another startup firmware), a bundle of
-the same release. It reads the app back against that release's files as
+must build that again, a bundle of the same release. It reads the app back against that release's files as
 usual, and says so: `firmware.json` keeps each release pinned before
 (`earlier`) by its files, and `update_firmware.py tasmota` adds the one it
 replaces.

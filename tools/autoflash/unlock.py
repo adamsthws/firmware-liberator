@@ -336,12 +336,12 @@ def unlocked(ctx: Context, found: detect.Found) -> detect.Found:
 def unlock_tasmota(ctx: Context) -> None:
     """The device's own Tasmota web password, when it has one, known before any
     step asks the device for anything: on a run from Tasmota, until the device
-    leaves it (L1) - every firmware after that is one this tool put on.  A
+    leaves it (L2) - every firmware after that is one this tool put on.  A
     run carried on was not asked yet, nor one given the wrong password."""
     source = runs.run_source(ctx.state)
     if source == "outdated" and runs.run_firmware(ctx.state) == "tasmota":
         source = "tasmota"   # updated: an official Tasmota, its password its own
-    if source not in ("tasmota", "safeboot", "untemplated") or ctx.state.is_done("L1"):
+    if source not in ("tasmota", "safeboot", "untemplated") or ctx.state.is_done("L2"):
         return
     if source == "safeboot" and not ctx.state.is_done("T1"):
         return  # its safeboot first: T1 asks for it there

@@ -112,7 +112,7 @@ from tools.ewelink.stub_cloud.accounts import ACCOUNTS  # noqa: E402
 from tools.repo.memory_pressure import LOW_MEMORY_KB, MemoryWatch, memory_now  # noqa: E402
 from tools.espressif import chips, layouts  # noqa: E402
 from tools.espressif.emulator.patch_stock import holds_rsa_ca, trusts  # noqa: E402
-from tools.espressif.safeboot.safeboot_migration import OFFICIAL_TASMOTA_VERSION  # noqa: E402
+from tools.espressif.tasmota_release import OFFICIAL_TASMOTA_VERSION  # noqa: E402
 from tools.autoflash.routes import espressif as espressif_routes  # noqa: E402
 from tools.autoflash.routes.espressif import images as espressif_images  # noqa: E402
 from tools.autoflash.routes.espressif.helper import EARLIER_RUN  # noqa: E402
@@ -178,7 +178,7 @@ DEVICE_IP = f"{NET}.50"
 ROUTER = "/run/autoflash-emu-root"
 # An MQTT host for a device set up by its owner (notemplate): nobody's (RFC 5737).
 NOTEMPLATE_MQTT_HOST = "192.0.2.10"
-APP0_OFFSET = 0xE0000  # Tasmota's own firmware, on its layout (tools/espressif/safeboot/safeboot_migration.py)
+APP0_OFFSET = 0xE0000  # Tasmota's own firmware, on its layout (tools/espressif/tasmota_release.py)
 DEVICE_CMD = "/opt/autoflash-emu/bin/device"
 # What a run of the tool beside the scenario's - a second window's, a sign-in
 # again - needs to reach the stub, as unattended-test.sh gives the run itself:
@@ -188,7 +188,7 @@ STUB_ENV = {"AUTOFLASH_EWELINK_API_BASE": "https://apia.autoflash-stub.test",
 ESPHOME_OTA_PORT = 3232
 MAX_RUNS = 4
 TOOL = "tools/autoflash/cli.py"
-HELPERS = ("serve_safeboot_migration.py", "serve_tasmota_ota.py")
+HELPERS = ("serve_tasmota_ota.py",)
 # What a run's log says where the suite follows a run by its words - its
 # turns at the cloud, and a release that writes no events - as the tool words
 # it: a unit test holds each to the tool's code.
@@ -1430,23 +1430,6 @@ TURNS_FOR = {"sign-in": (CloudQueue.FINDING, False, {"limit": SIGN_IN_TURN}),
              "command": (CloudQueue.FALLEN, True, {"until_done": True, "limit": COMMAND_TURN_AT_MOST})}
 
 
-def device_busy(state, since):
-    """Each Berry step's longest busy time, from the runs since `since`."""
-    busy = {}
-    for path in fault_verdicts.records_under(state / "work").glob("*/runs/*/autoflash-state.json"):
-        try:
-            if path.stat().st_mtime < since:
-                continue
-            captures = json.loads(path.read_text()).get("captures", {})
-        except (OSError, ValueError):
-            continue
-        for key, seconds in captures.items():
-            if key.endswith(".device_busy_seconds") and isinstance(seconds, (int, float)):
-                step = key.split(".")[0]
-                busy[step] = max(busy.get(step, 0), round(seconds, 1))
-    return busy
-
-
 def carried_over(root):
     """How much of each run log, and the events beside it, a saved device at
     `root` holds (by filed_as): a scenario started from it carries its
@@ -1824,7 +1807,6 @@ def corrupt_filter(value, mask, every=20):
 # The device unable to reach this computer, though it answers: rare, and until it
 # restarts. Looked at when a scenario fails with it (probe, below), before the
 # device is used again - never while a run is using it.
-STRANDED = re.compile(r"did not fetch the \w+ instructions|returned HTTP -1")
 
 # What the run tells the person to join, and to go back from, in the log of a
 # release that writes no events (run_asks).
@@ -1862,7 +1844,8 @@ class Scenario:
     def unexpected(self):
         """Whether this checkout's runs in the scenario met an error the tool did
         not see coming (fault_verdicts.unexpected): not an earlier release's,
-        which is out already (1.2.0's TimeoutError as G1 starts)."""
+        which is out already (1.2.0's TimeoutError, in a step of its own that
+        this release no longer has)."""
         return fault_verdicts.unexpected(
             (self.ours(p, t) for m, p, t in run_logs(self.state) if m >= self.started),
             fault_verdicts.run_outcomes(self.state / "work/captures", self.started))
@@ -2410,38 +2393,6 @@ class Scenario:
             stop.wait(2)
         if joined:
             self.ex("/opt/autoflash-emu/bin/wifi-root", "home", timeout=60)
-
-    def probe(self):
-        """What the network shows while the device is asked to connect here: does
-        its SYN reach this computer, and what comes back."""
-        import urllib.parse
-        out = []
-
-        def run(*args, timeout=30):
-            try:
-                done = self.ex(*args, timeout=timeout)
-                out.append(f"$ {' '.join(args)}  (exit {done.returncode})\n{done.stdout}{done.stderr}")
-            except subprocess.TimeoutExpired:
-                out.append(f"$ {' '.join(args)}  (no answer in {timeout}s)")
-
-        device = self.address()
-        capture = subprocess.Popen(["docker", "exec", name(self.n), "timeout", "25", "tcpdump", "-n", "-e",
-                                    "-i", "tap0", "-c", "300", "host", device],
-                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-        time.sleep(2)
-        connect = 'Br var c=tcpclient() var ok=c.connect("192.168.60.1",8089) c.close() return ok'
-        for command in (connect, "Ping4 192.168.60.1", "Status 0", connect):
-            # Tasmota answers only requests with a Referer, as the tool's are.
-            run("curl", "-sS", "-m", "15", "-H", f"Referer: http://{device}/",
-                f"http://{device}/cm?cmnd=" + urllib.parse.quote(command), timeout=20)
-        out.append("$ tcpdump\n" + capture.communicate(timeout=40)[0])
-        run("ss", "-tanp")
-        run("iptables-save", "-c")
-        run("ip", "neigh")
-        run("ip", "-s", "link", "show", "tap0")
-        (Path(self.log).parent / "probe.txt").write_text("\n".join(out))
-        self.notes["probed"] = True
-        self.say("PROBE: the device not reaching this computer, looked at")
 
     def go(self):
         monitor = DeviceMonitor(self)
@@ -3402,11 +3353,6 @@ class Scenario:
         names, networks = self.names_seen()
         self.notes["names"], self.notes["networks"] = names, networks
         unknown, final = name_problems(names, networks, getattr(self, "target_final", self.target))
-        # How long each Berry phase kept the device busy, the longest try of
-        # each (the report the run sends, as each stage's "busy"). Kept, not judged: a real
-        # S60TPG once stopped answering at 70-90 s, an S60TPF was fine at 2
-        # minutes (report, test-reports discussion) - report lists the longest.
-        self.notes["device_busy"] = device_busy(self.state, self.started)
         self.notes["memory"] = self.memory.note()
         ours = re.sub(r"\s+", " ", "".join(self.ours(p, t) for m, p, t in run_logs(self.state)
                                            if m >= self.started))
@@ -3461,7 +3407,7 @@ class Scenario:
                 # whatever the fault - though the next run may convert the device
                 # (seen: a report that could not be made, KeyError: 'safeboot').
                 # Not an earlier release's, which is out already (1.2.0's
-                # TimeoutError as G1 starts).
+                # TimeoutError, in a step of its own this release no longer has).
                 special = "FAIL-UNEXPECTED"
             elif (problem := self.handling_problem(results, converted)) and problem == "NO-TRAFFIC":
                 special = problem
@@ -3611,11 +3557,6 @@ class Scenario:
         fault_verdicts.keep_log(self.state / "logs/stub.log", folder / "stub.log", getattr(self, "stub_from", 0))
         if verdict != "PASS":
             # This scenario's own screens: the run's log goes back further.
-            if STRANDED.search(re.sub(r"\s+", " ", Path(self.log).read_text(encoding="utf-8", errors="replace"))):
-                try:
-                    self.probe()
-                except Exception as exc:  # noqa: BLE001 - a look, never the verdict
-                    self.say(f"PROBE: failed: {exc!r}")
             fault_verdicts.keep_evidence(fault_verdicts.records_under(self.state / "work"), folder)
         sh("docker", "stop", name(self.n), timeout=120)
         return row
@@ -3845,7 +3786,7 @@ def installs(target):
     espressif = json.loads((REPO / "artifacts/firmware.json").read_text(encoding="utf-8"))["espressif"]
     chip = espressif[DEVICE.chip]
     if target == "esphome":
-        return {"image": espressif[DEVICE.key]["esphome"], "bootloader": chip["bootloader"], "mover": chip["mover"]}
+        return {"image": espressif[DEVICE.key]["esphome"], "bootloader": chip["bootloader"]}
     return chip[target]
 
 
@@ -4086,15 +4027,6 @@ def report():
     for r in rows.values():
         if r["verdict"] != "PASS":
             print(f"  {r['verdict']:16} {r['id']}  runs={r.get('runs')}  {r.get('results', r.get('error'))}{fault_verdicts.starved_label(r['verdict'], r.get('notes', {}))}")
-    # The device kept busiest by one Berry phase (device_busy): a real S60TPG once
-    # stopped answering at 70-90 s, so the longest are worth a look.
-    busiest = sorted(((max(busy.values()), r["id"], step) for r in rows.values()
-                      for busy in [r.get("notes", {}).get("device_busy") or {}] if busy
-                      for step, s in busy.items() if s == max(busy.values())), reverse=True)[:10]
-    if busiest:
-        print("Longest the device was kept busy by one phase:")
-        for seconds, scenario, step in busiest:
-            print(f"  {seconds:6.1f}s  {step:3}  {scenario}")
 
 
 def main():

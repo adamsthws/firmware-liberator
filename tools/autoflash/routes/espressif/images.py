@@ -1,10 +1,10 @@
 """The ESPHome images an Espressif device is given, as firmware.json pins them:
-this project's own ESPHome for each kind, its bootloader, the mover, and
-the partition tables a device leaves Tasmota for.
+this project's own ESPHome for each kind, its bootloader, and Sonoff's
+partition tables.
 
 The run installs a pre-built ESPHome (artifacts/esphome-sonoff-s60-imprintable-*.bin,
 from devices/sonoff-s60/esphome.yaml) rather than asking anyone to build one: building it
-takes gigabytes of tools and minutes of compiling. Like the recovery Safeboot,
+takes gigabytes of tools and minutes of compiling. Like the helper's image,
 it holds placeholders instead of a Wi-Fi name and password, and the device's own
 Wi-Fi is written into them in memory (imprint.py) - so the image on disk never
 holds it, and the device joins the home network by itself when it starts.
@@ -184,36 +184,6 @@ def published_bootloader(chip: chips.Chip = chips.ESP32C3) -> bytes:
     return bootloader
 
 
-# The mover (devices/esp32c3/mover.yaml): a small ESPHome, run only while a
-# device leaves Tasmota, that takes the next firmware as an ESPHome update.
-MOVER = chips.ESP32C3.file("mover")
-MOVER_SHA256 = chips.ESP32C3.pin("mover")["sha256"]
-MOVER_SIZE = chips.ESP32C3.pin("mover")["size"]
-# Sonoff's partition table, as a stock S60 has it: written back when a device
-# leaves Tasmota's layout.
-SONOFF_TABLE = ROOT / "artifacts" / "sonoff-s60-partition-table.bin"
-
-
-def mover_for(ssid: str, password: str, chip: chips.Chip = chips.ESP32C3) -> bytes:
-    """The pinned mover with this Wi-Fi written in."""
-    if chip is chips.ESP32C3:
-        path, size, digest = MOVER, MOVER_SIZE, MOVER_SHA256
-    else:
-        pin = chip.pin("mover")
-        path, size, digest = ROOT / pin["file"], pin["size"], pin["sha256"]
-    image = path.read_bytes()
-    if len(image) != size or hashlib.sha256(image).hexdigest() != digest:
-        raise ImageError(f"{path.name} differs from the pinned file")
-    check_app(image, path.name, chip)
-    return imprint.imprint(image, ssid, password)
-
-
-def interim_of(kind: kinds.Kind) -> Path:
-    """The bundle's Tasmota for a device of `kind` to run part way through."""
-    chip = chip_of(kind)
-    return chip.bundle_file(chip.interim_name)
-
-
 def layout_of(kind: kinds.Kind) -> layouts.Layout:
     return layouts.of(kind.layout)
 
@@ -223,15 +193,6 @@ def sonoff_table(kind: kinds.Kind = kinds.SONOFF_S60) -> bytes:
     table = layout.table
     if hashlib.sha256(table).hexdigest() != layout.table_sha256:
         raise ImageError(f"{layout.table_file} is not Sonoff's partition table")
-    return table
-
-
-def leaving_table(kind: kinds.Kind = kinds.SONOFF_S60) -> bytes:
-    """The table a device of `kind` leaves Tasmota for: Sonoff's, or a temporary one."""
-    layout = layout_of(kind)
-    table = layout.temporary_table() if layout.needs_temporary else sonoff_table(kind)
-    if hashlib.sha256(table).hexdigest() != layout.leaving_sha256:
-        raise ImageError(f"the table a {kind.name} leaves Tasmota for is not the reviewed one")
     return table
 
 

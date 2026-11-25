@@ -36,19 +36,14 @@ __pycache__/
 *.rbl
 !artifacts/autoflash-bridge-esp32c3-5.0.0.ota
 !artifacts/tasmota-settings-template-15.6.0.0.bin
-!artifacts/autoflash-recovery-safeboot-esp32c3-imprintable.bin
-!artifacts/tasmota32c3-bluetooth.bin
 !artifacts/esphome-sonoff-s60-bootloader-1.2.0.bin
 !artifacts/esphome-sonoff-s60-imprintable-2026.10.0-4.bin
-!artifacts/autoflash-mover-esp32c3-1.3.0.bin
 !artifacts/sonoff-s60-partition-table.bin
 !artifacts/openbeken-sonoff-s61-1.18.320-2.rbl
 !artifacts/esphome-sonoff-s61-2026.10.0-4.rbl
 !artifacts/esphome-sonoff-pow-elite-imprintable-2026.10.0-4.bin
-!artifacts/autoflash-mover-esp32-1.2.0.bin
 !artifacts/esphome-esp32-bootloader-1.2.0.bin
 !artifacts/autoflash-bridge-esp32-5.0.0.bin
-!artifacts/autoflash-recovery-safeboot-esp32-imprintable.bin
 !artifacts/tasmota-settings-template-esp32-15.6.0.0.bin
 !artifacts/sonoff-nspanel-partition-table.bin
 !artifacts/sonoff-th-elite-partition-table.bin
@@ -59,8 +54,6 @@ __pycache__/
 !artifacts/esphome-sonoff-basic-1gs-2026.10.0-3.rbl
 !artifacts/openbeken-readout-1.18.320-1.rbl
 !artifacts/esphome-sonoff-dualr3-motor-imprintable-2026.10.0-4.bin
-!artifacts/autoflash-recovery-safeboot-esp32c3-imprintable-ece36fd964c1.bin
-!artifacts/autoflash-recovery-safeboot-esp32-imprintable-f1a25251f775.bin
 !artifacts/sonoff-basicr4-partition-table.bin
 !artifacts/esphome-sonoff-basicr4-imprintable-2026.10.0-1.bin
 
@@ -72,7 +65,6 @@ __pycache__/
 
 # Local authorization markers must never replace the shipped safety lock.
 tools/espressif/RECOVERY_LOCK.owner-authorized*
-tools/espressif/REPARTITION_LOCK.owner-authorized*
 
 # Accidental/temporary files from development.
 0

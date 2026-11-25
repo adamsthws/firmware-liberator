@@ -58,13 +58,11 @@ were read from Sonoff's firmware 1.2.0
 - **ESPHome**: [`esphome.yaml`](esphome.yaml); [`esphome.md`](esphome.md) says
   what it reports and how to change it. Home Assistant adopts a converted device
   from this file's path, its `package_import_url`, so moving the file means
-  building a new image, as in 2.3.0. The mover that changes a device's memory
-  layout is shared by every ESP32-C3 device:
-  [`../esp32c3/mover.yaml`](../esp32c3/mover.yaml).
+  building a new image, as in 2.3.0.
 - **Flash layout**: Sonoff's, which ESPHome keeps and Tasmota replaces with its
-  own ([`artifacts/sonoff-s60-partition-table.bin`](../../artifacts/README.md)).
-  The recovery Safeboot and the repartitioning route are in
-  [`tools/espressif/safeboot/`](../../tools/espressif/safeboot/).
+  own ([`artifacts/sonoff-s60-partition-table.bin`](../../artifacts/README.md)),
+  which the installer writes
+  ([`tools/autoflash/routes/espressif/helper.py`](../../tools/autoflash/routes/espressif/helper.py)).
 - **Calibration**: the factory values in the stock NVS and the board's factor,
   read by [`tools/autoflash/calibration.py`](../../tools/autoflash/calibration.py).
 - **Back to Sonoff**: the tool writes back the device's own backup, taken before

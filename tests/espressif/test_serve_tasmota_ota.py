@@ -284,8 +284,9 @@ class ReadoutTests(unittest.TestCase):
                          (0, ["passed"]))
 
     def test_anything_but_the_bridge_is_refused_before_the_cloud(self):
-        from tools.espressif import chips
-        app = chips.ESP32.file("recovery").read_bytes()
+        from tools.autoflash import kinds
+        from tools.autoflash.routes.espressif import images
+        app = images.image_file(kinds.SONOFF_TH_ELITE).read_bytes()   # an ESP32 app, not the bridge
         self.assertEqual(self.send(app, self.UNKNOWN, model="FWSW-E32NEW-NEW-ESP32D0WDV3"), (2, []))
 
     def test_wrapped_as_another_name_than_given_is_refused(self):

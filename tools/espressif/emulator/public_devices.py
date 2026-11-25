@@ -12,7 +12,7 @@
     python -I tools/espressif/emulator/public_devices.py test
         from those, the final firmware firmware.json pins, both ways: each
         installed (F2 to H1, I1 and I2), then each device taken to the other
-        (L1 to I2, X1 to H1), where its button is pressed, each press to
+        (L2 to I2, X3 to H1), where its button is pressed, each press to
         toggle the relay. No cloud, real or stub, no account and nothing of
         Sonoff's: docs/updating-firmware.md.
 

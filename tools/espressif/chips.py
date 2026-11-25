@@ -28,10 +28,6 @@ class Chip:
     tasmota_prefix: str  # tasmota32c3.bin, tasmota32.bin
     bundle: str          # the firmware bundle's folder under captures/
     config_version: int  # Tasmota's settings: its chip family
-    # The Tasmota build it runs part way through: one with Berry, small enough
-    # for a stock slot. On an ESP32 not the Bluetooth build, which keeps so much
-    # memory for Bluetooth that Berry runs out holding a bootloader to write.
-    interim_build: str
 
     @property
     def pins(self) -> dict[str, Any]:
@@ -63,14 +59,9 @@ class Chip:
             raise ValueError(f"{pin['file']} is not the file firmware.json pins")
         return data[WRAPPER_SIZE:] if pin["file"].endswith(".ota") else data
 
-    @property
-    def interim_name(self) -> str:
-        """The Tasmota a device runs part way through, in the bundle."""
-        return f"{self.tasmota_prefix}-{self.interim_build}.bin"
 
-
-ESP32C3 = Chip("esp32c3", "ESP32-C3", 5, 0x0, "tasmota32c3", "safeboot-recovery-migration", 4, "bluetooth")
-ESP32 = Chip("esp32", "ESP32", 0, 0x1000, "tasmota32", "safeboot-recovery-migration-esp32", 1, "display")
+ESP32C3 = Chip("esp32c3", "ESP32-C3", 5, 0x0, "tasmota32c3", "safeboot-recovery-migration", 4)
+ESP32 = Chip("esp32", "ESP32", 0, 0x1000, "tasmota32", "safeboot-recovery-migration-esp32", 1)
 ALL = (ESP32C3, ESP32)
 
 

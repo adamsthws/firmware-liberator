@@ -49,7 +49,7 @@ def build_image(payload: bytes, hash_appended: bool = True) -> bytes:
 
 
 def placeholder_payload() -> bytes:
-    """Exactly what tools/espressif/safeboot/configure_imprintable_safeboot.py makes the compiler emit."""
+    """Exactly what an image built with the placeholders holds (the helper's IMPRINT_*, ESPHome's)."""
     return (
         b"some other rodata\x00"
         + SSID_MARKER + FILLER * SSID_FIELD_BYTES + b"\x00"
@@ -247,37 +247,6 @@ class DerivationTests(unittest.TestCase):
     def test_a_different_firmware_is_not_derived(self):
         other = build_image(placeholder_payload() + b"different build\x00")
         self.assertFalse(derived_from(other, self.published))
-
-
-class RecoverySafebootHeaderTests(unittest.TestCase):
-    """The published build is unchanged unless settings-saving is asked for."""
-
-    def header(self, persist: bool) -> str:
-        from tools.espressif.safeboot.configure_imprintable_safeboot import render_header
-        return render_header(persist).decode()
-
-    def test_the_default_build_is_the_published_one(self):
-        self.assertNotIn("AUTOFLASH_RECOVERY_PERSIST_SETTINGS", self.header(False))
-        self.assertIn("AUTOFLASH_RECOVERY_WIFI_DEFAULTS", self.header(False))
-
-    def test_settings_saving_is_asked_for_explicitly(self):
-        self.assertIn("AUTOFLASH_RECOVERY_PERSIST_SETTINGS", self.header(True))
-
-    def test_its_wifi_is_kept_out_of_modem_sleep(self):
-        # SetOption127's default, for the upload of official Tasmota it takes,
-        # and in the record it saves for that; the private build's alike.
-        from tools.espressif.safeboot.configure_recovery_safeboot import render_header
-        for header in (self.header(True), self.header(False), render_header("Home", "password1").decode()):
-            self.assertIn("#undef WIFI_NO_SLEEP\n#define WIFI_NO_SLEEP true\n", header)
-
-    def test_the_patch_guards_against_being_used_alone(self):
-        patch = (Path(__file__).resolve().parents[2]
-                 / "tools/espressif/safeboot/repartition/recovery-safeboot/persist-settings.patch").read_text()
-        # It must refuse to build without the Wi-Fi defaults it saves, and must
-        # never overwrite settings a configured device already has.
-        self.assertIn("#error AUTOFLASH_RECOVERY_PERSIST_SETTINGS requires", patch)
-        self.assertIn("CFG_HOLDER == stored->cfg_holder", patch)
-        self.assertIn("left alone", patch)
 
 
 if __name__ == "__main__":

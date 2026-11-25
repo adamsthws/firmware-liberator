@@ -16,14 +16,12 @@ from tools.autoflash import (
     account,
     credentials,
     device,
-    firewall,
     hostsys,
     join,
     kinds,
     noise,
     offers,
     output,
-    phases,
     records,
     prompts,
     routes,
@@ -33,7 +31,6 @@ from tools.autoflash import (
     wifi,
 )
 from tools.autoflash.errors import Abort
-from tools.autoflash.phases import PhaseRunner
 from tools.autoflash.prompts import ask_credentials
 from tools.autoflash.routes.espressif import bundle, installer
 from tools.autoflash.runs import ROOT
@@ -80,9 +77,8 @@ class Context:
         # archive/docs/reference/automatic-wifi.md).  The device goes back to stock on a power cycle.
         self.bridge = Path(getattr(args, "bridge", None) or installer.BRIDGE_OTA)
         self.research_bridge = self.bridge != installer.BRIDGE_OTA
-        # Optional path to an ESPHome application firmware.ota.bin. When set,
-        # the run stops after interim Tasmota on the *stock* partition table
-        # (no Safeboot / E3 repartition) and uploads this image via Tasmota OTA.
+        # Optional path to an ESPHome application firmware.ota.bin, installed
+        # in place of the ESPHome this tool publishes.
         esphome = getattr(args, "esphome", None)
         self.esphome_firmware = Path(esphome).expanduser().resolve() if esphome else None
         # --firmware: which to install, instead of being asked (--unattended needs it).
@@ -138,12 +134,10 @@ class Context:
         self.go_back: str | None = None
         # The account's record of the device A1 chose, for its device.json.
         self.account_device: account.AccountDevice | None = None
-        # Held only in memory: the Wi-Fi details, and the recovery image built
-        # from them.  Neither is ever written to disk.
+        # Held only in memory: the Wi-Fi details, never written to disk.
         self._wifi: tuple[str, str] | None = None
-        # For the report: the phase runner a step used (its device-busy time), when
-        # this session started, and whether the report has been offered.
-        self.last_runner: PhaseRunner | None = None
+        # For the report: when this session started, and whether the report
+        # has been offered.
         self.run_started = time.monotonic()
         self.run_resumed = False
         self.reported = False
@@ -190,20 +184,19 @@ class Context:
         and they are known to work, which typed ones are not until tried.  On the way from
         Sonoff's firmware to ESPHome no Tasmota runs: they are the backup's,
         which the installer joined with.  ESPHome gives
-        them too (its Wi-Fi action); from an ESPHome or mover
+        them too (its Wi-Fi action); from an ESPHome
         that does not, they come from the device's Sonoff backup, when this
         computer has one and the device is on that network still.  Asking is the
         fallback, with `why` saying what it is for; `--wifi` forces it.
 
         A Beken device's are only asked for (or given in advance): no Tasmota
-        runs on it to read them from, its startup firmware is not built with
-        them, and the only ones it holds - its Sonoff store's, which ESPHome
+        runs on it to read them from, and the only ones it holds - its Sonoff store's, which ESPHome
         starts with - are what it could not join with when they are needed
         (set_up_through_own_network).
         """
         forced = getattr(self.args, "wifi", False)
         espressif = kinds.of_run(self.state).family == "espressif"
-        # ESPHome, or the mover, says nothing of its Wi-Fi password: only a
+        # ESPHome says nothing of its Wi-Fi password: only a
         # Tasmota can be read.
         readable = espressif and runs.device_runs_tasmota(self.state)
         if self._wifi is None and not forced and readable:
@@ -483,22 +476,3 @@ class Context:
     @manifest_path.setter
     def manifest_path(self, path: Path) -> None:
         self._manifest = path
-
-    def phase_runner(self, with_recovery: bool = True) -> PhaseRunner:
-        """The migration server's runner, given the startup firmware - unless
-        `with_recovery` is False: a restore with none to prove (step_restore)."""
-        port = firewall.choose_port(self, "phase_port", firewall.PHASE_PORTS, "the migration steps")
-        firewall.ensure_firewall(self)
-        self.last_runner = PhaseRunner(
-            repo_root=ROOT,
-            manifest=self.manifest_path,
-            evidence_dir=self.evidence,
-            listen_ip=self.listen_ip(),
-            device=self.device,
-            log=phases.phase_log,
-            listen_port=port,
-            # Piped, never a file; and only hashes of captures that hold secrets.
-            recovery=self.recovery_bytes() if with_recovery else None,
-            layout=kinds.of_run(self.state).layout,
-        )
-        return self.last_runner

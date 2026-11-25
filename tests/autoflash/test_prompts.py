@@ -831,8 +831,7 @@ class QuestionScreenTests(unittest.TestCase):
     def test_a_wifi_password_typed_differently_is_asked_afresh(self):
         # Seen in an attended emulator run: the two tries, and why, stayed
         # under each other as it was asked again.
-        question = ("__import__('tools.espressif.safeboot.prepare_imprinted_bundle', "
-                    "fromlist=['ask_password']).ask_password('Home')")
+        question = "__import__('tools.autoflash.prompts', fromlist=['ask_password']).ask_password('Home')"
         code, answer, _, _, asked, end = self.ask(question, [
             ("password for 'Home'", "abc\r", r".*\n\s*>"), ("Same password again", "abd\r", r".*\n\s*>"),
             ("password for 'Home'", "\r", r".*\n\s*>"), ("Same password again", "\r", r".*\n\s*>")])

@@ -50,14 +50,13 @@ CRC32 = 0xFFC                    # over everything before it
 SSID_MAX, PASSWORD_MAX = 32, 64
 HOSTNAME_MAX = 32                # TasmotaGlobal.hostname[33]
 
-# The release the template was captured from: official Tasmota 15.6.0
-# (safeboot_migration.INTERIM_TASMOTA_COMMIT). A later release takes it as long
+# The release the template was captured from: official Tasmota 15.6.0, at
+# commit db3ae7e0276fdc38b7aeb241a2a8e33d8ffd6892. A later release takes it as long
 # as its cfg_holder is CFG_HOLDER (tools/repo/update_firmware.py checks the
 # pinned release's), and moves the record on to its own layout as it loads it
 # (SettingsDelta). Seen in the emulator, on both chips: official Safeboot
 # 16.0.0 took the Wi-Fi and SetOption127 from a record made from it
 # (docs/espressif-research.md). See archive/docs/reference/automatic-wifi.md.
-TEMPLATE_SOURCE_COMMIT = "db3ae7e0276fdc38b7aeb241a2a8e33d8ffd6892"
 TEMPLATE_VERSION = 0x0F060000
 # Where Tasmota keeps the record in NVS: SettingsLoad's namespace and key.
 NVS_NAMESPACE, NVS_KEY = "main", "Settings"

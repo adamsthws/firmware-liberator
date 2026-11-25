@@ -84,9 +84,9 @@ class WhichDevicesTests(unittest.TestCase):
 
     def test_a_chips_shared_files_check_the_devices_on_it(self):
         for chip in ("esp32", "esp32c3"):
-            found = keys([f"devices/{chip}/mover.yaml"])
+            found = keys([f"devices/{chip}/shared.yaml"])
             self.assertEqual(found, {kind.key for kind in kinds.READY if kind.chip == chip} - check.NOTHING_TO_RUN, chip)
-        self.assertNotIn("sonoff-s60", keys(["devices/esp32/mover.yaml"]))
+        self.assertNotIn("sonoff-s60", keys(["devices/esp32/shared.yaml"]))
 
     def test_a_device_with_a_motor_mode_has_a_job_for_each_motor_copy_beside_its_own(self):
         from tools.espressif.emulator import public_dump

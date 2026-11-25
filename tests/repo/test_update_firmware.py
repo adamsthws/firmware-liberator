@@ -41,13 +41,6 @@ class IncludedFilesTests(unittest.TestCase):
         self.assertEqual(uf.included("packages:\n  base: !include ../shared-esphome/base.yaml\n"),
                          ["../shared-esphome/base.yaml"])
 
-    def test_both_movers_include_the_one_restart_route(self):
-        for chip in ("esp32c3", "esp32"):
-            config = (ROOT / f"devices/{chip}/mover.yaml").read_text(encoding="utf-8")
-            self.assertEqual(uf.included(config), ["../mover_routes.h"], chip)
-            self.assertTrue((ROOT / "devices" / chip / "../mover_routes.h").is_file())
-            self.assertIn("autoflash::start_routes();", config)
-
     def build_with(self, config: str, files: dict[str, str]):
         """build() of `config`, in devices/chip/ with `files` (paths from
         devices/), docker stood in for: the build folder's files."""
@@ -55,14 +48,14 @@ class IncludedFilesTests(unittest.TestCase):
             devices, work = Path(tmp) / "devices", Path(tmp) / "work"
             (devices / "chip").mkdir(parents=True)
             work.mkdir()
-            config_path = devices / "chip" / "mover.yaml"
+            config_path = devices / "chip" / "esphome.yaml"
             config_path.write_text(config, encoding="utf-8")
             for name, text in files.items():
                 (devices / name).parent.mkdir(parents=True, exist_ok=True)
                 (devices / name).write_text(text, encoding="utf-8")
 
             def compiled(*args):
-                out = work / ".esphome/build/mover/build"
+                out = work / ".esphome/build/device/build"
                 (out / "bootloader").mkdir(parents=True)
                 (out / "firmware.ota.bin").write_bytes(b"app")
                 (out / "bootloader" / "bootloader.bin").write_bytes(b"boot")
@@ -70,18 +63,18 @@ class IncludedFilesTests(unittest.TestCase):
                 uf.build("builder", config_path, "1.0.0", work)
             return {path.name: path.read_text(encoding="utf-8") for path in work.iterdir() if path.is_file()}
 
-    CONFIG = 'esphome:\n  name: mover\n  project:\n    version: "1.0.0"\n  includes:\n    - ../r.h\n'
+    CONFIG = 'esphome:\n  name: device\n  project:\n    version: "1.0.0"\n  includes:\n    - ../r.h\n'
 
     def test_a_shared_include_is_built_beside_the_config_by_its_own_name(self):
         given = self.build_with(self.CONFIG, {"r.h": "shared", "chip/r.h": "not this"})
         self.assertEqual(given["r.h"], "shared")
-        self.assertEqual(uf.included(given["mover.yaml"]), ["r.h"])
+        self.assertEqual(uf.included(given["esphome.yaml"]), ["r.h"])
 
     def test_a_shared_package_is_built_beside_the_config_by_its_own_name(self):
         config = self.CONFIG + "packages:\n  a: !include {file: ../p.yaml, vars: {relay: relay}}\n"
         given = self.build_with(config, {"r.h": "shared", "p.yaml": "switch: []\n"})
         self.assertEqual(given["p.yaml"], "switch: []\n")
-        self.assertIn("!include {file: p.yaml, vars: {relay: relay}}", given["mover.yaml"])
+        self.assertIn("!include {file: p.yaml, vars: {relay: relay}}", given["esphome.yaml"])
 
     def test_a_libretiny_build_has_its_shared_package_beside_it_too(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -105,7 +98,7 @@ class IncludedFilesTests(unittest.TestCase):
         given = self.build_with(config, {"r.h": "shared", "shared/w.yaml": "esphome:\n  includes:\n    - e.h\n",
                                          "shared/e.h": "header"})
         self.assertEqual(given["e.h"], "header")
-        self.assertIn("  wifi: !include w.yaml\n", given["mover.yaml"])
+        self.assertIn("  wifi: !include w.yaml\n", given["esphome.yaml"])
 
     def test_includes_are_named_from_the_folder_given(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -113,7 +106,7 @@ class IncludedFilesTests(unittest.TestCase):
             source.mkdir(parents=True)
             work.mkdir()
             (source.parent / "r.h").write_text("shared", encoding="utf-8")
-            config_path = work / "mover.yaml"   # a copy, changed, as the attended suite builds
+            config_path = work / "esphome.yaml"   # a copy, changed, as the attended suite builds
             config_path.write_text(self.CONFIG, encoding="utf-8")
             with mock.patch.object(uf, "docker", side_effect=OSError("built")), mock.patch("builtins.print"):
                 with self.assertRaisesRegex(OSError, "built"):
@@ -194,6 +187,134 @@ class ChipRowsTests(unittest.TestCase):
             self.assertIn("b" * 64, readme.read_text(encoding="utf-8"))
 
 
+class ESP32BootloaderTests(unittest.TestCase):
+    """The classic ESP32's bootloader built again from its own config, with the
+    builder that made the published one, and kept only as that one."""
+
+    PUBLISHED = b"published bootloader"
+
+    def setUp(self):
+        self.pin = {"file": "artifacts/esphome-esp32-bootloader-1.2.0.bin", "config": "devices/esp32/gone.yaml",
+                    "version": "1.2.0", "builder": "esphome@sha256:x", "sha256": uf.sha256_bytes(self.PUBLISHED)}
+        self.pins = {"espressif": {"esp32": {"bootloader": dict(self.pin)}}}
+        self.builds = []
+
+    def bootloader(self, built):
+        def build(builder, config_path, version, workdir):
+            self.builds.append((builder, config_path, version))
+            return b"app", built
+        with tempfile.TemporaryDirectory() as cache, mock.patch.object(uf, "build", build), \
+                mock.patch.object(uf, "BUILD_CACHE", Path(cache)):
+            uf.esp32_bootloader(self.pins)
+
+    def test_the_published_one_built_again_is_pinned_to_its_config(self):
+        self.bootloader(self.PUBLISHED)
+        self.assertEqual(self.builds, [("esphome@sha256:x", ROOT / uf.ESP32_BOOTLOADER_CONFIG, "1.2.0")])
+        self.assertEqual(self.pins["espressif"]["esp32"]["bootloader"], dict(self.pin, config=uf.ESP32_BOOTLOADER_CONFIG))
+
+    def test_another_is_refused_and_the_pin_left_as_it_was(self):
+        with self.assertRaisesRegex(uf.UpdateError, "not the published"):
+            self.bootloader(b"another")
+        self.assertEqual(self.pins["espressif"]["esp32"]["bootloader"], self.pin)
+
+    def test_its_config_is_at_the_published_ones_version(self):
+        config = (ROOT / uf.ESP32_BOOTLOADER_CONFIG).read_text(encoding="utf-8")
+        published = json.loads((ROOT / "artifacts/firmware.json").read_text(encoding="utf-8"))
+        self.assertEqual(uf.config_version(config), published["espressif"]["esp32"]["bootloader"]["version"])
+
+
+class RetireTests(unittest.TestCase):
+    """What no part publishes any more taken out of artifacts/ (RETIRED): its
+    files, pins, SHA256SUMS lines, .gitignore exceptions and README rows, and
+    nothing else."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = root = Path(folder.name)
+        uf.git("init", "-q", cwd=root)
+        (root / "artifacts").mkdir()
+        self.files = {name: f"artifacts/{name}" for name in ("kept.bin", "old.bin", "older.bin", "unpinned.bin")}
+        for file in self.files.values():
+            (root / file).write_bytes(b"x")
+        (root / "artifacts" / "SHA256SUMS").write_text(
+            "".join(f"{'a' * 64}  {name}\n" for name in self.files), encoding="utf-8")
+        (root / ".gitignore").write_text("*.bin\n" + "".join(f"!{file}\n" for file in self.files.values()),
+                                         encoding="utf-8")
+        (root / "artifacts" / "README.md").write_text(
+            "# Files\n\n" + "".join(f"| `{name}` | x | `{'a' * 64}` |\n" for name in self.files) + "\nProse.\n",
+            encoding="utf-8")
+        self.pins = {"espressif": {"chip": {
+            "kept": {"file": self.files["kept.bin"], "sha256": "a" * 64},
+            "gone": {"file": self.files["old.bin"], "sha256": "a" * 64,
+                     "earlier": [{"file": self.files["older.bin"], "sha256": "a" * 64}]},
+            "pinned_by_url": {"url": "https://example.invalid/x.bin", "sha256": "a" * 64}}}}
+        for name, value in (("ROOT", root), ("SHA256SUMS", root / "artifacts" / "SHA256SUMS"),
+                            ("GITIGNORE", root / ".gitignore"), ("ARTIFACTS_README", root / "artifacts" / "README.md")):
+            mock.patch.object(uf, name, value).start()
+        mock.patch.dict(uf.RETIRED, {"chip": ("gone", "pinned_by_url")}).start()
+        mock.patch.dict(uf.RETIRED_FILES, {"chip": (self.files["unpinned.bin"],)}).start()
+        self.addCleanup(mock.patch.stopall)
+
+    def test_each_retired_file_goes_with_its_pin_line_exception_and_row(self):
+        gone = uf.retire(self.pins, "chip")
+        self.assertEqual(sorted(gone), sorted(self.files[name] for name in ("old.bin", "older.bin", "unpinned.bin")))
+        self.assertEqual(list(self.pins["espressif"]["chip"]), ["kept"])
+        self.assertEqual([path.name for path in (self.root / "artifacts").glob("*.bin")], ["kept.bin"])
+        for path in ("artifacts/SHA256SUMS", ".gitignore", "artifacts/README.md"):
+            text = (self.root / path).read_text(encoding="utf-8")
+            self.assertIn("kept.bin", text, path)
+            for name in ("old.bin", "older.bin", "unpinned.bin"):
+                self.assertNotIn(name, text, path)
+        self.assertTrue((self.root / "artifacts/README.md").read_text(encoding="utf-8").endswith("\nProse.\n"))
+        self.assertIn("*.bin\n", (self.root / ".gitignore").read_text(encoding="utf-8"))
+
+    def test_done_again_it_takes_nothing_and_writes_nothing(self):
+        uf.retire(self.pins, "chip")
+        sums = self.root / "artifacts" / "SHA256SUMS"
+        sums.write_text("changed by hand\n", encoding="utf-8")
+        self.assertEqual(uf.retire(self.pins, "chip"), [])
+        self.assertEqual(sums.read_text(encoding="utf-8"), "changed by hand\n")
+
+    def test_another_chips_are_left_alone(self):
+        self.assertEqual(uf.retire(self.pins, "other"), [])
+        self.assertIn("gone", self.pins["espressif"]["chip"])
+
+    def assert_not_retired(self, named):
+        before = json.loads(json.dumps(self.pins))
+        with self.assertRaises(uf.UpdateError) as raised:
+            uf.retire(self.pins, "chip")
+        self.assertEqual(str(raised.exception), f"still named, so not retired: {named}")
+        self.assertEqual(self.pins, before)
+        self.assertEqual(sorted(path.name for path in (self.root / "artifacts").glob("*.bin")), sorted(self.files))
+
+    def test_a_file_another_pin_names_is_not_retired(self):
+        self.pins["espressif"]["other"] = {"part": {"earlier": [{"file": self.files["older.bin"]}]}}
+        self.assert_not_retired("artifacts/older.bin (named by firmware.json's espressif.other.part.earlier.0.file)")
+
+    def test_a_file_code_under_tools_names_is_not_retired(self):
+        for path in ("tools/autoflash/uses.py", uf.SELF, "docs/history.md"):
+            (self.root / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / path).write_text('FILE = "unpinned.bin"\n', encoding="utf-8")
+            uf.git("add", path, cwd=self.root)
+        # This module names what it retires, and a page may tell its history.
+        self.assert_not_retired("artifacts/unpinned.bin (named by tools/autoflash/uses.py)")
+
+
+
+class RetiredTests(unittest.TestCase):
+    def test_the_real_ones_are_out_of_artifacts_already(self):
+        # What the published pins and files are now: nothing retired is left.
+        pins = json.loads((ROOT / "artifacts" / "firmware.json").read_text(encoding="utf-8"))
+        for chip, keys in uf.RETIRED.items():
+            self.assertFalse(set(keys) & set(pins["espressif"][chip]), chip)
+        for files in uf.RETIRED_FILES.values():
+            for file in files:
+                self.assertFalse((ROOT / file).exists(), file)
+                self.assertNotIn(f"  {Path(file).name}\n",
+                                 (ROOT / "artifacts" / "SHA256SUMS").read_text(encoding="utf-8"))
+
+
 class ESPHomeRebuildTests(unittest.TestCase):
     """An ESPHome build again on the release pinned, in a made-up checkout: one no
     release has published keeps its version, and every device's config, built or
@@ -207,7 +328,6 @@ class ESPHomeRebuildTests(unittest.TestCase):
     BUILDS = {"sonoff-s60": ("espressif", "artifacts/esphome-sonoff-s60-imprintable-{version}.bin"),
               "sonoff-pow-elite": ("espressif", "artifacts/esphome-sonoff-pow-elite-imprintable-{version}.bin"),
               "sonoff-s61": ("beken", "artifacts/esphome-sonoff-s61-{version}.rbl")}
-    MOVER = "artifacts/autoflash-mover-esp32c3-1.2.0.bin"
     BOOTLOADER = "artifacts/esphome-sonoff-s60-bootloader-1.2.0.bin"
 
     def setUp(self):
@@ -227,7 +347,7 @@ class ESPHomeRebuildTests(unittest.TestCase):
                 "earlier_builds": ["2098-12-01 00:00:00 +0000"], "size": 16, "sha256": "a" * 64}}
             rows.append(f"| `{Path(file).name}` | {key} | `{'a' * 64}` |")
             sums.append(f"{'a' * 64}  {Path(file).name}")
-        for name, file in (("mover", self.MOVER), ("bootloader", self.BOOTLOADER)):
+        for name, file in (("bootloader", self.BOOTLOADER),):
             (root / file).write_bytes(name.encode())
             pins["espressif"]["esp32c3"][name] = {"file": file, "version": "1.2.0", "esphome": self.RELEASE,
                                                   "esp_idf": "5.5.9"}
@@ -245,9 +365,6 @@ class ESPHomeRebuildTests(unittest.TestCase):
             (root / "devices" / key).mkdir(parents=True)
             (root / "devices" / key / "esphome.yaml").write_text(self.CONFIG.format(key=key, version=version),
                                                                 encoding="utf-8")
-        (root / uf.ESPHOME_BUILDS["mover"][0]).parent.mkdir(parents=True, exist_ok=True)
-        (root / uf.ESPHOME_BUILDS["mover"][0]).write_text(
-            'esphome:\n  name: mover\n  project:\n    name: x.mover\n    version: "1.2.0"\n', encoding="utf-8")
         for name, value in (("ROOT", root), ("FIRMWARE_JSON", root / "artifacts" / "firmware.json"),
                             ("SHA256SUMS", root / "artifacts" / "SHA256SUMS"), ("GITIGNORE", root / ".gitignore"),
                             ("BUILD_CACHE", root / "build"), ("CHANGELOG", root / "CHANGELOG.md"),
@@ -319,11 +436,6 @@ class ESPHomeRebuildTests(unittest.TestCase):
         pin = self.esphome_pin(self.run_main("--device", "sonoff-pow-elite", "--no-docs"), "sonoff-pow-elite")
         self.assertEqual(pin["version"], f"{self.RELEASE}-3")
         self.assertEqual(pin["earlier_builds"], ["2098-12-01 00:00:00 +0000", "2099-01-01 00:00:00 +0000"])
-
-    def test_a_mover_never_released_keeps_its_version(self):
-        pins = self.run_main("--mover", "--no-docs")
-        self.assertEqual((pins["espressif"]["esp32c3"]["mover"]["version"],
-                          pins["espressif"]["esp32c3"]["mover"]["file"]), ("1.2.0", self.MOVER))
 
     def test_one_never_released_writes_no_changelog_line_of_its_own(self):
         for key, argv, texts in (("sonoff-s60", [], "esphome_doc_texts"),

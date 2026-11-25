@@ -252,15 +252,17 @@ class PayloadTests(RouteTestCase):
             ctx.state.capture(key, value)
         self.assertEqual(self.payload(ctx)["signal"], -61)
 
-    def test_each_stages_time_and_how_long_it_kept_the_device_busy_are_sent(self):
+    def test_each_stages_time_is_sent_and_no_busy_time(self):
         # The screen's report leaves them out (report.report_fields): only this has them.
+        # How long a stage kept the device busy only the Berry phases timed:
+        # a run an earlier release began may hold it, never sent.
         ctx = self.ctx(firmware="tasmota", device_kind="sonoff-s60")
         for key, value in {"S1.seconds": 36, "S1.device_busy_seconds": 34.2, "S1.attempts": 2,
                            "F2.seconds": 43}.items():
             ctx.state.capture(key, value)
         self.assertEqual(self.payload(ctx)["stages"], {
-            "S1": {"seconds": 36, "busy": 34, "tries": 2, "wait": 0, "setup_network": None, "power_cycles": 0},
-            "F2": {"seconds": 43, "busy": 0, "tries": 1, "wait": 0, "setup_network": None, "power_cycles": 0}})
+            "S1": {"seconds": 36, "tries": 2, "wait": 0, "setup_network": None, "power_cycles": 0},
+            "F2": {"seconds": 43, "tries": 1, "wait": 0, "setup_network": None, "power_cycles": 0}})
 
     def test_each_stage_says_why_it_needed_the_setup_network_and_how_many_power_cycles(self):
         ctx = self.ctx(firmware="tasmota", device_kind="sonoff-s60")

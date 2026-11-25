@@ -181,12 +181,14 @@ class BeforeTheRunTests(unittest.TestCase):
             handlers[cli.signal.SIGTERM]()
         self.assertEqual(stopped.exception.code, 143)
 
-    def test_secrets_are_forgotten_from_this_repositorys_bundle(self):
+    def test_secrets_are_forgotten_from_the_bundles_too(self):
         with mock.patch.object(runs, "run_directories", return_value=[]), \
-                mock.patch.object(cli, "forget_stored_password", return_value=False) as forget:
+                mock.patch.object(cli.bundle, "forget_earlier_startup_firmware", return_value=False) as forget:
             self.assertEqual(cli.forget_all_secrets(), [])
-        repository = Path(__file__).resolve().parents[2]
-        self.assertEqual(forget.call_args.args[0], (repository / cli.bundle.DEFAULT_MANIFEST).resolve())
+        forget.assert_called_once_with()
+        with mock.patch.object(runs, "run_directories", return_value=[]), \
+                mock.patch.object(cli.bundle, "forget_earlier_startup_firmware", return_value=True):
+            self.assertEqual(cli.forget_all_secrets(), ["the Wi-Fi password in an earlier release's startup firmware"])
 
     def test_q_there_stops_the_same_way(self):
         code, screen = self.main(choosing=prompts.QuitRun("stopped at an operator prompt"))

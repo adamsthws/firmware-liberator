@@ -54,9 +54,10 @@ and can write to the other. So:
    its own in the second, and restarts into it.
 2. For ESPHome, the installer writes ESPHome into the first slot itself, and
    restarts into it.
-3. For Tasmota, the installer puts a full Tasmota into the first slot, which
-   copies itself into the second slot and restarts, so the whole first half of
-   memory is free to be rebuilt for official Tasmota.
+3. For Tasmota, the installer, running from the second slot, writes
+   Tasmota's own small safeboot and settings in front of itself and
+   Tasmota's layout last, and restarts into the safeboot, which takes
+   official Tasmota from your computer.
 
 (Sonoff's firmware may be in the second slot instead, after an update from
 Sonoff: then each of these is the other way round.) Every stage runs from
@@ -138,7 +139,7 @@ run's record. Side by side, numbered as in the lists below:
 | At the end | Every byte checked: `H1` | |
 
 An ID names a step within its family, so the same ID need not be the same
-step in the other family, as `K1` shows.
+step in the other family.
 
 ### The start, on every device
 
@@ -434,41 +435,38 @@ from your computer, ESPHome takes an ESPHome update), and the bootloader
 installs it on the next restart. A device left on the interim firmware is
 recognised when you run the tool again, and can go on to any of the three.
 
-On an **Espressif device**, most routes pass through the same place the first
-conversion does: Sonoff's memory layout, with a full Tasmota running from its
-second half. From there the steps above finish the job for Tasmota or ESPHome,
-and going back to Sonoff writes the device's own firmware and settings into
-the first half, checks them, and switches to them.
+On an **Espressif device**, the installer takes the place of the firmware the
+device runs, as that firmware takes any update of its own, with your Wi-Fi
+sent beside it in a sector of its own. From there it writes ESPHome's
+bootloader and the next firmware just as it does on the way from Sonoff's
+firmware, so every route has the same steps after the first. Before it
+restarts into the firmware it installed, it erases that sector and checks it
+is clear, so your Wi-Fi password is not left behind in the device's memory.
 
-- **From ESPHome**, the tool sends the startup firmware as an ordinary
-  ESPHome update, with your Wi-Fi written in. This project's ESPHome gives its
-  Wi-Fi name and password through its native API, encrypted with the API's key
-  where it has one. Otherwise the tool takes them from the device's Sonoff
-  backup on your computer, when that is shown to be the device's network
-  still: the firmware bundle on your computer was set up for exactly those
-  details, or ESPHome says it is on that network. Failing that it asks you for
-  them, or, where the API is encrypted, for its key, so that ESPHome gives
-  them. The startup firmware joins your Wi-Fi and saves it for Tasmota, and
-  the tool sends it the full Tasmota.
-- **From Tasmota**, the device is on Tasmota's own layout, where Tasmota sits
-  across both halves of Sonoff's. A small ESPHome, the *mover*, is written in
-  front of it, the area Sonoff's layout keeps settings in is cleared, and
-  Sonoff's layout table is written last - the one moment a power cut would
-  leave a device that has to be opened. The device restarts into the mover,
-  under whichever bootloader it has. To ESPHome, on a device that already has
-  ESPHome's bootloader, the mover takes ESPHome itself as an update. On the
-  way to any other firmware, or on a device with another bootloader, it takes
-  the startup firmware as on the way from ESPHome, and the full Tasmota then
-  installs ESPHome's bootloader, so that every device the tool converts ends
-  with the same one.
-- **A device whose layout puts its first app slot too near Tasmota** (the TH
-  Elite and Dual R3) has no room for the mover there. Its mover goes where
-  it goes on Sonoff's usual layout, under a temporary layout table with the
-  first app slot moved there. The second slot is in the same place in both, so the full Tasmota
-  runs from that and writes the device's own layout table, last, as before.
-- **A device left part way** - running the mover, the startup firmware or the
-  full Tasmota on Sonoff's layout - is recognised when you run the tool again,
-  and can go on to any of the three from where it is.
+- **From ESPHome**, the tool sends the installer as an ordinary ESPHome
+  update. This project's ESPHome gives its Wi-Fi name and password through
+  its native API, encrypted with the API's key where it has one. Otherwise
+  the tool takes them from the device's Sonoff backup on your computer, when
+  that is shown to be the device's network still. Failing that it asks you
+  for them, or, where the API is encrypted, for its key, so that ESPHome
+  gives them. ESPHome stays whole in its own slot until the installer first
+  writes past the layout table, so a power cut before then starts ESPHome
+  again, and the run sends the installer again.
+- **From Tasmota**, the tool switches Tasmota to its own safeboot, which
+  writes the installer over Tasmota, as it takes Tasmota's own updates. The
+  tool reads your Wi-Fi from Tasmota, which is connected with it. A Tasmota
+  laid out other than Tasmota's own moves too, where what the installer
+  writes over is where Tasmota's own has it; on any other the tool says the
+  layout is not supported before it writes anything. The
+  installer then writes the next firmware into Sonoff's layout around itself,
+  with Sonoff's layout table last - the one moment a power cut would leave a
+  device that has to be opened. A power cut at any other moment starts the
+  installer again, and the run carries on.
+- **A device left part way** by a run of this release is recognised when you
+  run the tool again, and the run carries on from where it is. A device left
+  part way by an earlier release of the tool - on the firmware that release
+  used between Tasmota and ESPHome - is recognised too, and the tool says to
+  finish that run with the release that began it.
 
 ### Going back to Sonoff's firmware
 
@@ -596,8 +594,7 @@ written. Tasmota and OpenBeken report it when asked. ESPHome reports it from
 its Wi-Fi signal sensor, which this project's ESPHome has, or else from what
 it prints of its configuration when asked through its native API (encrypted,
 with its key, where it has one). On an Espressif device whose ESPHome gives
-neither, the tool reads the signal once the full Tasmota is running, as the
-startup firmware cannot report it either.
+neither, the run goes on without a reading.
 
 ## Safety, and why you can believe the checks
 

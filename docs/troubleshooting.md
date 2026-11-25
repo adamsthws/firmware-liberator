@@ -168,10 +168,10 @@ rather than assumes, and stops at what it does not know:
   installer found a memory layout the tool does not know on an Espressif
   device. Nothing has been written over its Sonoff firmware: switch the
   device off and on, and it goes back to that.
-- **The read-only check before the rewrite (step E1) stops the run** - the
-  device's memory layout is not the one its kind has. The device runs Tasmota
-  by then and keeps working; only the move to the official layout is refused.
-  Leave it as it is and report it rather than forcing past the check.
+- **"the device's memory is not laid out as the Tasmota this tool installs
+  has it"**, on a move from Tasmota - the Tasmota on the device was installed
+  with another layout. Nothing has been written, and it keeps working. Leave
+  it as it is and report it rather than forcing past the check.
 
 In each case, please open an issue from the link the tool shows. A device
 from another region that converts cleanly needs nothing more: its run's report
@@ -254,8 +254,8 @@ The tool names the device's network whenever it asks you to join it. These
 networks are open, and the device's page on them is at `http://192.168.4.1`.
 [Device names](device-names.md) lists every name; in short:
 
-- **Part way through a conversion** - on the installer, the mover, the startup
-  firmware, or Tasmota not yet set up - the device and its network go by
+- **Part way through a conversion** - on the installer, Safeboot, or Tasmota
+  not yet set up - the device and its network go by
   `autoflash-recovery-` and the last four characters of its hardware address,
   such as `autoflash-recovery-CDEF`.
 - **Once converted**, by its firmware and the last six characters:
@@ -365,11 +365,11 @@ backup. The device keeps what it had, so running again is safe. A strong
 signal does not rule this out. Most often the cause is the link between your
 router and the device, or a mesh node, Wi-Fi extender or powerline adapter
 between them, which drops traffic to the device. Each firmware the tool
-installs keeps its Wi-Fi awake for this, but for the ESP32-C3's Berry Tasmota,
-which cannot ([why](technical-details.md#the-wi-fi-radio-kept-awake)).
+installs keeps its Wi-Fi awake for this
+([why](technical-details.md#the-wi-fi-radio-kept-awake)).
 
 - **If your computer has Wi-Fi** and the device is still on the installer
-  (backing up, or installing the interim firmware), go around the router.
+  (backing up, or writing the next firmware), go around the router.
   Switch the router off, or block the device on it. After about a minute the
   installer raises its own network, `autoflash-recovery-XXXX`. Join it from
   your computer, switch the router back on or unblock the device, and run the
@@ -380,7 +380,7 @@ which cannot ([why](technical-details.md#the-wi-fi-radio-kept-awake)).
 
 The tool says which applies when it stops.
 
-**"Official Tasmota was not uploaded"** (or "Berry Tasmota was not uploaded")
+**"Official Tasmota was not uploaded"**
 
 The upload failed after the tool's own tries, and you chose not to upload the
 file through the device's web page. The message says why: the upload was cut
@@ -389,58 +389,19 @@ off part way, as in the entry before, or the device refused it, as in
 An upload switches the device over only once it is whole, so the device keeps
 the firmware it runs, and running the tool again carries on from there.
 
-## When a migration stage stops
-
-On an Espressif device going to Tasmota, the stages that check, stage and
-rewrite the memory run on the device and report back. When one stops, the
-tool shows the device's reason:
-
-**"... did not pass: the device says: ..."**
-
-Two kinds:
-
-- **One of its checks refused** - "NVS changed since preflight", "source table
-  changed", and the like. Nothing was written. Something changed on the device
-  between stages; run again, and the earlier checks are done again first. If
-  the same refusal comes back, report it rather than forcing past it.
-- **"... returned HTTP -1 after N attempts"** - the device could not reach your
-  computer: usually security software or a firewall that changed mid-run, the
-  computer going to sleep, or a weak Wi-Fi signal (the tool warns below
-  -75 dBm). These stages are safe to repeat, so the tool tries them again by
-  itself, up to three times, before stopping.
-
-**"the device stopped the ... without reaching this computer"** or **"the device
-has sent nothing for 2 minutes"**
-
-The device's reason could not reach your computer, so the tool reads the
-device's console, shows its last lines, marked `The device's console:`, and
-gives the reason from there ("its console says: ..."). Then as above.
-
-**How long it waits**
-
-A stage keeps the device busy, answering nothing else, for under a minute.
-Kept busy much longer, a real device stops answering until it is switched off
-and on (its energy meter's readings pile up), so it never spends more than 20
-seconds in all retrying a request. If its Wi-Fi drops - a router
-restarting, say - the stage stops, and the tool waits up to 5 minutes for the
-device to answer, then runs the stage again by itself (three tries in all).
-The tool checks on the device whenever it goes quiet, so a stopped device is
-noticed within about 20 seconds, and no stage is waited on for more than 5
-minutes in all. Waiting for you, to join a network say, has no time limit.
+## When the device stops answering
 
 **"The device is not answering at all"**
 
-A device kept busy too long, or left waiting on your computer when the tool
-was stopped mid-stage, can answer nothing, not even its web page, though it
-still answers ping. Part way through, the tool restarts a device
-that has stopped getting anywhere, where its firmware has a way to; Sonoff's
-own firmware has none
+A device left waiting on your computer when the tool was stopped mid-stage can
+answer nothing, not even its web page, though it still answers ping. Part way
+through, the tool restarts a device that has stopped getting anywhere, where
+its firmware has a way to; Sonoff's own firmware has none
 ([Espressif research](espressif-research.md#no-restart-command)). Give it two
 minutes; if its web page still does not answer, switch it off and on. Wherever
-this can happen, that is safe: staging writes only the spare half of memory,
-the rewrite downloads what it needs before writing anything, and installing
-the official startup firmware carries on where it stopped. Then run the tool
-again.
+this can happen, that is safe: the installer starts again whatever it was
+writing, and the run carries on, sending only what is not there yet. Then
+run the tool again.
 
 **"The device is on the network but not answering yet"**
 
@@ -449,14 +410,6 @@ minute, until it gives up. Run again straight away and the tool waits for it,
 then carries on.
 
 ## Slots and restarts
-
-**"the device kept running its old firmware after 2 uploads"**
-
-Each upload writes the *other* half of memory and restarts into it, so the
-slot alternates. The tool handles one swap-back itself; this message means
-uploads are not being committed at all (see "suspiciously fast" above). Switch
-the device off and on, then choose to try it again where the tool asks what
-next, or run the same command again.
 
 **A step says it was interrupted**
 
@@ -469,9 +422,9 @@ writes and refuses if it is not as expected.
 
 **The device is broadcasting its own Wi-Fi network**
 
-Normally the temporary startup firmware saves your Wi-Fi details where
-Tasmota reads them. If its own settings write fails, it saves nothing, and
-Tasmota starts up asking to be configured. Join the setup network the tool
+Normally the installer writes your Wi-Fi details into Tasmota's settings,
+where Safeboot and Tasmota read them. If Tasmota cannot read those settings,
+it starts up asking to be configured. Join the setup network the tool
 names (open, no password) and the tool sends your Wi-Fi details itself. If the
 device cannot connect with them, the tool says so and leaves the device
 waiting, with nothing saved; you can set the Wi-Fi up at
@@ -504,8 +457,8 @@ uploading it yourself: Tasmota's layout has a single place for firmware, and
 the tool moves the device to one ESPHome can update itself in.
 
 Safeboot has no Wi-Fi setup of its own and relies on settings already saved on
-the device, which is why the conversion uses a temporary version with Wi-Fi
-details built in, and swaps it for the official one at the very end.
+the device, which is why the installer writes Tasmota's settings, your Wi-Fi
+among them, before it starts Safeboot.
 
 ## The worst case
 

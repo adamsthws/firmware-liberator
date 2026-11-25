@@ -6,11 +6,14 @@ naming the template of a kind of device this tool converts (kinds), ESPHome's
 page with the relay the ESPHome made for it names - each, behind its web
 login, once given that - or OpenBeken whose driver, built in by
 this tool, says what kind of device it is on.  Midway through a conversion a
-device can also be running the mover (an ESPHome with no page, which says what
-it is at /mover from 1.2.0, and before that has only its update service),
-the startup firmware (a Tasmota safeboot), or the interim firmware
-(the OpenBeken a run to ESPHome on a Beken device installs first, which its
-module says it is), which a run carrying on recognises.
+Beken device can also be running the interim firmware (the OpenBeken a run to
+ESPHome installs first, which its module says it is), which a run carrying on
+recognises.  An Espressif device left part way by a run of an earlier release
+can be running what that release passed through: the mover (an ESPHome with
+no page, which says what it is at /mover from 1.2.0, and before that has only
+its update service), the startup firmware (a Tasmota safeboot), or the
+interim Tasmota; this release does not carry those runs on, but says so
+(routes/espressif/source.py's EARLIER_PART_WAY).
 """
 
 from __future__ import annotations
@@ -26,7 +29,6 @@ from dataclasses import dataclass
 from . import esphome, esphome_ota, hostsys, kinds, openbeken, setup_network
 from tools.espressif import layouts
 
-from tools.espressif.safeboot.safeboot_migration import INTERIM_TABLE_SHA256
 from .device import Device
 
 NAMES = {
@@ -114,7 +116,8 @@ def _tasmota(host: str, timeout: float,
     """("tasmota", "startup" or "hub", its name, its kind's key) if a Tasmota
     of this tool's answers.
 
-    A safeboot is the startup firmware: it answers no commands, so says
+    A safeboot - Tasmota's own, or an earlier release's startup firmware,
+    which look alike - answers no commands, so says
     nothing more (converted_devices takes only one with a MAC this computer
     knows).  A Tasmota on Sonoff's partition table is one part way through a
     conversion (the Berry Tasmota the routes pass through), whatever its
@@ -153,16 +156,15 @@ def _tasmota(host: str, timeout: float,
     try:
         # Or the interim layout a commit stopped part way leaves: the same
         # Tasmota, its settings moved aside, which the next step puts back.
-        sonoff_layout = device.sha_region(0x8000, 0x1000, timeout=20) in (*KNOWN_STOCK_TABLES,
-                                                                           INTERIM_TABLE_SHA256)
+        sonoff_layout = device.sha_region(0x8000, 0x1000, timeout=20) in KNOWN_STOCK_TABLES
     except Exception:  # noqa: BLE001 - no Berry: not one of this tool's
         if interim_build(version):
             # The routes' own, its Berry busy - with a phase whose server is
             # gone, say: not to be taken for official Tasmota on its layout.
             raise Unreadable(host) from None
         sonoff_layout = False
-    # The routes' own Tasmota is the bluetooth build, on an ESP32 the display
-    # build (chips.Chip.interim_build).  Official Tasmota with
+    # An earlier release's own Tasmota is the bluetooth build, on an ESP32 the
+    # display build (interim_build).  Official Tasmota with
     # Sonoff's table is one leaving Tasmota that has not restarted yet: still
     # Tasmota, so leaving it carries on (the plan finds its writes done).
     if sonoff_layout and interim_build(version):
@@ -417,7 +419,7 @@ def _ask_neighbours(seen: dict[str, str], known_macs: set[str], timeout: float, 
         if found[0] == "startup":
             if hostsys.normalise_mac(mac) not in known_macs:
                 return None
-            return Found(host, "midway", mac, "the startup firmware")
+            return Found(host, "midway", mac, "a Tasmota safeboot")
         return Found(host, "tasmota" if found[0] == "tasmota" else "midway", mac, found[1], found[2])
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=32) as pool:

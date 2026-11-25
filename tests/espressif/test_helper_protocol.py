@@ -34,6 +34,12 @@ def tasmota_table() -> bytes:
     return made()
 
 
+
+def identity_plan() -> plans.Plan:
+    """One whole write: the identity's sector, at the top of the flash."""
+    return plans.Plan(name="identity", title="the identity", table_sha256=LAYOUT.table_sha256,
+                      steps=[plans.Write("identity", 0x3FF000, whole=True)], blobs={"identity": b"\x01" * SECTOR}).check()
+
 class StandIn:
     """A 4 MiB flash, its table Sonoff's (`layout`'s, where its firmware reads
     it), the helper running from ota_1, an ESP32-C3's bootloader at 0. As
@@ -284,9 +290,8 @@ def app_plan(image: bytes, identity: bytes | None = None) -> plans.Plan:
     if identity is not None:
         steps.append(plans.Write("identity", 0x3FF000, whole=True))
         blobs["identity"] = identity
-    return plans.Plan(name="app", title="an app", table_sha256=LAYOUT.table_sha256, running=None,
-                      steps=[*steps, plans.Write("otadata", LAYOUT.otadata, whole=True)], blobs=blobs,
-                      restart=False).check()
+    return plans.Plan(name="app", title="an app", table_sha256=LAYOUT.table_sha256,
+                      steps=[*steps, plans.Write("otadata", LAYOUT.otadata, whole=True)], blobs=blobs).check()
 
 
 def closed_port() -> int:
@@ -369,40 +374,17 @@ class HelperProtocolTests(StandInTestCase):
 
     def test_an_erase_is_checked_clear(self):
         self.device.flash[0x100000:0x102000] = b"\0" * 0x2000
-        plan = plans.Plan(name="clear", title="a region", table_sha256=LAYOUT.table_sha256, running=None,
+        plan = plans.Plan(name="clear", title="a region", table_sha256=LAYOUT.table_sha256,
                           steps=[plans.Erase(0x100000, 0x2000)]).check()
         self.helper.run(plan)
         self.assertEqual(bytes(self.device.flash[0x100000:0x102000]), b"\xff" * 0x2000)
-
-    def test_a_copy_is_read_then_written_as_any_write(self):
-        # Phase 3's own_table_from_temporary copies a BASICR4's settings on
-        # the device: this computer reads them and writes them, each checked.
-        data = bytes(range(256)) * (0x12000 // 256)
-        self.device.flash[0x100000:0x112000] = data
-        plan = plans.Plan(name="copy", title="a copy", table_sha256=LAYOUT.table_sha256, running=None,
-                          steps=[plans.Copy(0x100000, 0x180000, 0x12000)]).check()
-        self.assertEqual(self.helper.run(plan)["steps"], 1)
-        self.assertEqual(bytes(self.device.flash[0x180000:0x192000]), data)
-        self.assertEqual([at for at, _, _ in self.device.writes], [0x180000, 0x190000])
-        # Carried on, it writes nothing it finished.
-        self.helper.run(plan)
-        self.assertEqual(len(self.device.writes), 2)
-
-    def test_a_copy_read_other_than_the_device_hashes_it_is_not_written(self):
-        self.device.flash[0x100000:0x101000] = b"\x42" * SECTOR
-        plan = plans.Plan(name="copy", title="a copy", table_sha256=LAYOUT.table_sha256, running=None,
-                          steps=[plans.Copy(0x100000, 0x180000, SECTOR)]).check()
-        with mock.patch.object(helper_protocol.Helper, "read", return_value=b"\x43" * SECTOR), \
-                self.assertRaisesRegex(helper_protocol.NoAnswer, "did not read as the device hashes it"):
-            self.helper.run(plan)
-        self.assertEqual(self.device.writes, [])
 
     def test_an_apps_first_sector_cleared_then_written_is_not_held_to_the_clearing(self):
         # plans.app_steps: the erase's check is written over by the sector
         # written last; a table after them must not find it changed.
         table = bytearray(self.device.flash[plans.TABLE_ADDRESS:TABLE_END])
         table[-1] = 0x00
-        plan = plans.Plan(name="app", title="an app", table_sha256=LAYOUT.table_sha256, running=None,
+        plan = plans.Plan(name="app", title="an app", table_sha256=LAYOUT.table_sha256,
                           steps=[plans.Erase(LAYOUT.ota[0], SECTOR), plans.Write("app", LAYOUT.ota[0] + SECTOR),
                                  plans.Write("head", LAYOUT.ota[0]), plans.Write("table", plans.TABLE_ADDRESS,
                                                                                 whole=True)],
@@ -417,7 +399,7 @@ class HelperProtocolTests(StandInTestCase):
         at = LAYOUT.ota[0]
         for first, second in ((at, at + SECTOR), (at + SECTOR, at)):
             with self.subTest(first=hex(first)):
-                plan = plans.Plan(name="beside", title="beside", table_sha256=self.device.table(), running=None,
+                plan = plans.Plan(name="beside", title="beside", table_sha256=self.device.table(),
                                   steps=[plans.Write("a", first), plans.Write("b", second),
                                          plans.Write("table", plans.TABLE_ADDRESS, whole=True)],
                                   blobs={"a": b"\x11" * SECTOR, "b": b"\x22" * SECTOR, "table": bytes(table)}).check()
@@ -435,7 +417,7 @@ class HelperProtocolTests(StandInTestCase):
         self.assertEqual(helper_protocol.fallback_address(self.helper.info()), LAYOUT.ota[0])
 
     def test_a_write_the_helper_refuses_raises_and_is_not_tried_again(self):
-        plan = plans.Plan(name="over", title="over the helper", table_sha256=LAYOUT.table_sha256, running=None,
+        plan = plans.Plan(name="over", title="over the helper", table_sha256=LAYOUT.table_sha256,
                           steps=[plans.Write("x", LAYOUT.ota[1])], blobs={"x": b"\0" * SECTOR}).check()
         with self.assertRaisesRegex(Refused, "own image") as refused:
             self.helper.run(plan)
@@ -460,7 +442,7 @@ class HelperProtocolTests(StandInTestCase):
         self.assertEqual(refused.exception.written, 16)
 
     def test_a_plan_for_another_table_writes_nothing(self):
-        plan = plans.bootloader(b"\xe9" * 0x5000, table_sha256="0" * 64, running=None)
+        plan = plans.bootloader(b"\xe9" * 0x5000, table_sha256="0" * 64)
         with self.assertRaisesRegex(Refused, "partition table"):
             self.helper.run(plan)
         self.assertEqual(self.device.writes, [])
@@ -501,7 +483,7 @@ class HelperProtocolTests(StandInTestCase):
             sends.append(data)
             return b"\0" + data[1:] if len(sends) == 1 else data
         helper = Helper(self.host, timeout=10, as_sent=as_sent)
-        helper.run(plans.keep_identity(b"\x01" * SECTOR, LAYOUT))
+        helper.run(identity_plan())
         self.assertEqual(len(sends), 2)
         self.assertEqual(bytes(self.device.flash[0x3FF000:0x400000]), b"\x01" * SECTOR)
         self.assertEqual(self.pauses, [helper_protocol.SPOILT_AGAIN_AFTER])
@@ -516,7 +498,7 @@ class HelperProtocolTests(StandInTestCase):
     def test_what_does_not_read_back_as_planned_fails_the_plan_worth_another_go(self):
         self.device.spoil_next = True
         with self.assertRaisesRegex(HelperError, "reads back as") as failed:
-            self.helper.run(plans.keep_identity(b"\x01" * SECTOR, LAYOUT))
+            self.helper.run(identity_plan())
         self.assertNotIsInstance(failed.exception, NoAnswer)
 
     def test_a_new_table_waits_for_every_step_before_it_to_read_back_again(self):
@@ -524,7 +506,7 @@ class HelperProtocolTests(StandInTestCase):
         # a boot selection written over them after; the table made the device
         # start what was no longer there.
         table = tasmota_table()
-        plan = plans.Plan(name="layout", title="a layout", table_sha256=LAYOUT.table_sha256, running=None,
+        plan = plans.Plan(name="layout", title="a layout", table_sha256=LAYOUT.table_sha256,
                           steps=[plans.Write("app", 0x100000), plans.Write("more", 0x200000),
                                  plans.Write("table", plans.TABLE_ADDRESS, whole=True)],
                           blobs={"app": b"\xe9" * 0x2000, "more": b"\1" * 0x1000, "table": table}).check()
@@ -544,7 +526,7 @@ class HelperProtocolTests(StandInTestCase):
         self.assertEqual(bytes(self.device.flash[plans.TABLE_ADDRESS:plans.TABLE_ADDRESS + plans.SECTOR]), table)
 
     def test_with_no_new_table_each_step_is_hashed_once_after_it(self):
-        plan = plans.Plan(name="writes", title="writes", table_sha256=LAYOUT.table_sha256, running=None,
+        plan = plans.Plan(name="writes", title="writes", table_sha256=LAYOUT.table_sha256,
                           steps=[plans.Write("a", 0x100000), plans.Write("b", 0x200000), plans.Write("c", 0x300000)],
                           blobs={"a": b"\1" * 0x1000, "b": b"\2" * 0x1000, "c": b"\3" * 0x1000}).check()
         self.helper.run(plan)
@@ -558,7 +540,7 @@ class HelperProtocolTests(StandInTestCase):
         # its steps, then carried on whole from the start.
         from tests.autoflash.test_plans import stock_flash, tasmota_table
         cases = [
-            plans.bootloader(b"\xe9" * 0x5000, running=None),
+            plans.bootloader(b"\xe9" * 0x5000),
             plans.esphome_beside_helper(b"\xe9" * 0x12000, LAYOUT, 1, b"\x02" * SECTOR),
             plans.tasmota_beside_helper(bytes([0xE9]) + b"\1" * 0xC7FFF, b"\x5a" * plans.TASMOTA_NVS_SIZE,
                                         tasmota_table(), LAYOUT, b"\x02" * SECTOR),
@@ -592,7 +574,7 @@ class HelperProtocolTests(StandInTestCase):
     def test_a_table_write_names_the_new_table_after_it(self):
         table = bytearray(self.device.flash[plans.TABLE_ADDRESS:TABLE_END])
         table[-1] = 0x00
-        plan = plans.Plan(name="table", title="a table", table_sha256=LAYOUT.table_sha256, running=None,
+        plan = plans.Plan(name="table", title="a table", table_sha256=LAYOUT.table_sha256,
                           steps=[plans.Write("table", plans.TABLE_ADDRESS, whole=True),
                                  plans.Erase(0x100000, SECTOR)],
                           blobs={"table": bytes(table)}).check()

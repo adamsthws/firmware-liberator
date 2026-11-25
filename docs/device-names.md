@@ -23,14 +23,11 @@ is made from it.
 | When | Firmware | Name (hostname and own network) | Where the name comes from |
 |---|---|---|---|
 | Before conversion | Sonoff's own | `espressif` (no own network the tool uses) | Sonoff; not changed |
-| C2-S1, or C2-I1 on the way to ESPHome | the installer (bridge 5.0.0, the helper) | `autoflash-recovery-CDEF` | compiled in, from the MAC at boot |
+| C2-S1, or C2-I1 on the way to ESPHome (from X3 or L2 on a move) | the installer (bridge 5.0.0, the helper) | `autoflash-recovery-CDEF` | compiled in, from the MAC at boot |
 | S1-F2 | official Safeboot | `autoflash-recovery-CDEF` | in the settings the run builds and the installer writes at S1 |
 | F2-F4 | official Tasmota | `autoflash-recovery-CDEF` | the same settings |
-| X2-E, on a move through the hub | interim (Berry) Tasmota | `autoflash-recovery-CDEF` | the settings the startup firmware saved |
-| E-F2, on such a move | the startup firmware (Safeboot) | `autoflash-recovery-CDEF` | compiled in as a pattern; saved, written out, for what follows |
 | after F4 | official Tasmota, converted | `tasmota-abcdef` | given by F4 as its reset saves |
-| L1-M1 | the mover (ESPHome) | `autoflash-recovery-CDEF` | compiled in, written over ESPHome's name at boot |
-| after M1/I2 | ESPHome, converted | `esphome-abcdef` | compiled in (ESPHome's own MAC suffix) |
+| after I2 | ESPHome, converted | `esphome-abcdef` | compiled in (ESPHome's own MAC suffix) |
 | A Beken device, converted | OpenBeken | `openbeken-abcdef` | set by the tool's OpenBeken driver at its first start |
 | A Beken device, J1-J2 | the interim firmware (OpenBeken), on a run to ESPHome | `autoflash-recovery-CDEF` | set by the tool's OpenBeken driver at its first start, from the marker B2 sends after the image |
 | A Beken device, converted | ESPHome | `esphome-abcdef` | compiled in, as an Espressif device's |
@@ -70,7 +67,10 @@ are lost ([Tasmota's own names](#tasmotas-own-names)).
   calls `tasmota_settings.named(template, our_setup_network(ctx))`
   ([`tools/autoflash/tasmota_settings.py`](../tools/autoflash/tasmota_settings.py):
   `SET_HOSTNAME`, at most `HOSTNAME_MAX` characters), and the installer
-  writes them where Tasmota's layout keeps its settings.
+  writes them where Tasmota's layout keeps its settings. The name is
+  written out, not a pattern: at every start Tasmota replaces a stored
+  hostname that has a `%` in it with its own compiled default
+  (`tasmota.ino`).
 - A changed installer is a new version: `PROJECT_VER` in
   [`archive/bridge/CMakeLists.txt`](../archive/bridge/CMakeLists.txt) and
   `BRIDGE_VERSION` in `main.c` (a test keeps them equal). Build and publish it
@@ -80,43 +80,11 @@ are lost ([Tasmota's own names](#tasmotas-own-names)).
   wrapper names the S60's model, and a run wraps it again for another) and
   `artifacts/autoflash-bridge-esp32-<version>.bin` on a classic ESP32.
 
-### The interim Tasmota (on a move, X2)
-
-- It is Tasmota's own build, not changed: `artifacts/tasmota32c3-bluetooth.bin`
-  on an ESP32-C3, and on a classic ESP32 `tasmota32-display.bin`, fetched
-  as [`artifacts/firmware.json`](../artifacts/firmware.json) pins it
-  (`interim_build` in [`tools/espressif/chips.py`](../tools/espressif/chips.py)).
-  It runs only on a move from ESPHome or Tasmota through the hub, uploaded to
-  the startup firmware at X2, and starts on the settings that saved (below).
-- Tasmota names its own network after its hostname
-  (`WiFi.softAP(TasmotaGlobal.hostname, ...)`), so one name does both.
-
-### The startup firmware
-
-- This project's build of Tasmota's Safeboot. The pattern is
-  `WIFI_DEFAULT_HOSTNAME` (`"autoflash-recovery-%4X"`, Tasmota's `%4X` being the MAC's last four hex
-  digits), written into the build's `user_config_override.h` by
-  [`tools/espressif/safeboot/configure_imprintable_safeboot.py`](../tools/espressif/safeboot/configure_imprintable_safeboot.py)
-  and [`tools/espressif/safeboot/configure_recovery_safeboot.py`](../tools/espressif/safeboot/configure_recovery_safeboot.py).
-- [`tools/espressif/safeboot/repartition/recovery-safeboot/persist-settings.patch`](../tools/espressif/safeboot/repartition/recovery-safeboot/persist-settings.patch)
-  saves the name, written out, with the Wi-Fi, for the official Tasmota
-  after it. It has to be written out: at every start Tasmota replaces a
-  stored hostname that has a `%` in it with its own compiled default
-  (`tasmota.ino`).
-- Published as [`artifacts/README.md`](../artifacts/README.md) says: the
-  header from `configure_imprintable_safeboot.py`, built and checked with
-  `tools/espressif/safeboot/validate_imprintable_safeboot.py` by
-  `tools/repo/update_firmware.py`, into
-  `artifacts/autoflash-recovery-safeboot-esp32c3-imprintable.bin` (an
-  ESP32-C3's) and `artifacts/autoflash-recovery-safeboot-esp32-imprintable.bin`
-  (a classic ESP32's); a test checks
-  the pattern is in the image (`tests/repo/test_published_artifacts.py`).
-
 ### Official Tasmota, and F4
 
 - Tasmota's own release (`tasmota32c3.bin`, or `tasmota32.bin` on a classic
   ESP32), not changed. Before F4 it runs on the name in the settings S1
-  wrote, or on a move the startup firmware saved.
+  wrote.
 - F4 (`step_configure()`) resets Tasmota's settings to its own defaults
   (`Reset 4`), which would name it Tasmota's way. Just before the reset it
   puts in a Berry driver, `Device.at_next_save()` in
@@ -134,22 +102,6 @@ are lost ([Tasmota's own names](#tasmotas-own-names)).
   settings itself: `SaveData` does (`SettingsSaveAll`), which calls the
   driver again - in the emulator, round and round until Tasmota's stack
   overflowed and it restarted before saving, its settings lost.
-
-### The mover
-
-- [`devices/esp32c3/mover.yaml`](../devices/esp32c3/mover.yaml), and
-  [`devices/esp32/mover.yaml`](../devices/esp32/mover.yaml) for a classic
-  ESP32, the same but for its chip: ESPHome
-  names must be lower case and ESPHome's own suffix is six hex digits, so the
-  mover is built as `autoflash-moving` with `name_add_mac_suffix` and its
-  `on_boot` writes `autoflash-recovery-%02X%02X` over that name before its
-  Wi-Fi starts, and sets its own network to it.
-- **The two must be the same length**: `autoflash-moving` (16) and
-  ESPHome's `-xxxxxx` (7) make 23, as `autoflash-recovery-XXXX` does. A new
-  interim name means a new compiled name of the matching length.
-- A changed mover is a new version (`project: version:`), built by
-  `tools/repo/update_firmware.py esphome --mover` into
-  `artifacts/autoflash-mover-<chip>-<version>.bin`.
 
 ### ESPHome, converted
 
@@ -182,7 +134,9 @@ All in [`tools/autoflash/names.py`](../tools/autoflash/names.py) unless said:
   `our_setup_network()`: the interim name.
 - `final_name(ctx, firmware)`: `tasmota-abcdef`, `esphome-abcdef`; F4 gives
   Tasmota's the device name too (`DeviceName`).
-- `bridge_networks()`, `mover_networks()`: the interim name and the old ones.
+- `bridge_networks()`: the interim name and the old ones; `mover_networks()`
+  the same for the mover of an earlier release, so a device left on it is
+  recognised.
 - `setup_networks()`, `setup_network_hint()`: a Tasmota's own network -
   `tasmota-abcdef`, Tasmota's own `tasmota-ABCDEF-` and `ESP_ABCDF0`
   (`ESP_ABCDEF` on a classic ESP32). Not
@@ -273,11 +227,9 @@ add today's names to these lists rather than replacing them.
 
 ## Renaming: the checklist
 
-1. Change the name where it is made (above): the installer, the mover, the
-   startup firmware, the final ESPHome, and the tool's constants for the
-   interim Tasmota and F4. Keep the mover's compiled name the length of the
-   new interim name; keep every name within Tasmota's 32 characters and
-   ESPHome's lower-case rule.
+1. Change the name where it is made (above): the installer, the final
+   ESPHome, and the tool's constants for S1's settings and F4. Keep every
+   name within Tasmota's 32 characters and ESPHome's lower-case rule.
 2. Add the old names to the lists in [Old names](#old-names), in the tool.
 3. Rebuild every firmware whose name changed, each as a new version, and
    publish each artifact: the file in `artifacts/`, its line in `SHA256SUMS`,
@@ -287,7 +239,7 @@ add today's names to these lists rather than replacing them.
 4. Update the tests that name them: `tests/autoflash/test_names.py`,
    `tests/repo/test_published_artifacts.py`, `tests/autoflash/test_tasmota_settings.py`,
    `tests/autoflash/test_join.py`, `tests/autoflash/routes/espressif/test_installer.py`,
-   `test_mover.py` and `test_tasmota.py` beside it, `tests/espressif/test_flash_readout.py`.
+   `test_tasmota.py` beside it, `tests/espressif/test_flash_readout.py`.
 5. Update the pages that name them: [`troubleshooting.md`](troubleshooting.md)
    ("The device's own network"), [`what-happens.md`](what-happens.md),
    [`technical-details.md`](technical-details.md), the ESPHome and

@@ -2,7 +2,7 @@
 Tasmota and ESPHome.
 
 The modules here orchestrate the reviewed tools in tools/; they do not
-reimplement any validator, Berry phase or safety gate.
+reimplement any validator or safety gate.
 """
 
 # The tool's own version, x.y.z - not any firmware's. The one place it is set:

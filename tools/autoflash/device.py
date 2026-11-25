@@ -1,8 +1,8 @@
 """Minimal Tasmota HTTP client used to drive a device without console pasting.
 
-Only stdlib.  Every method is deliberately explicit about timeouts, because the
-long Berry phases hold the HTTP request open until they finish and a timeout is
-an expected outcome rather than an error.  A request that times out is not
+Only stdlib.  Every method is deliberately explicit about timeouts, because
+Berry, hashing a region of the flash say, holds the HTTP request open until it
+finishes and a timeout is an expected outcome rather than an error.  A request that times out is not
 closed, though: see HOLD_SECONDS.
 """
 
@@ -60,7 +60,7 @@ def _wants_password(exc: urllib.error.HTTPError) -> bool:
 
 
 class UploadRefused(DeviceError):
-    """Tasmota (or its startup firmware) took a whole upload and refused it -
+    """Tasmota (or its safeboot) took a whole upload and refused it -
     a damaged image, or one too big for its slot. Its page says which, and
     nothing was written: it carries on as it was."""
 
@@ -89,11 +89,10 @@ def upload_refusal(page: str) -> str | None:
 # the device answers ping and nothing else until it is switched off and on.  One
 # such request was enough, on a real device with Tasmota 15.6.0.  So a request
 # that reached the device is never closed unanswered: it is held open here, and
-# the device's late answer read and dropped.  Longer than any phase can run.
+# the device's late answer read and dropped.  Longer than any Berry runs.
 HOLD_SECONDS = 20 * 60
-# A held request to a device that has since restarted - the commit restarts it,
-# cutting off the reply to the request that started it - will never be
-# answered.  Keepalive tells the two apart: a busy device's network answers it,
+# A held request to a device that has since restarted, cutting off the reply,
+# will never be answered.  Keepalive tells the two apart: a busy device's network answers it,
 # as it answers ping, and a restarted one refuses the old connection, which
 # ends the hold within seconds.  Checked every 10s, given up after 5 minutes
 # of no answer at all (the device off the network for that long).
@@ -355,24 +354,6 @@ class Device:
         """
         return self._reject_unknown_command(self.command(f"Br {code}", timeout=timeout))
 
-    def berry_fire(self, code: str, timeout: float = 15.0) -> bool:
-        """Start long-running Berry and tolerate the request timing out.
-
-        Berry runs synchronously in Tasmota's main loop, so a phase that takes
-        minutes will not answer its HTTP request even though it is running and
-        yielding.  Completion is detected from the host phase server's evidence,
-        never from this response.  Returns True when a response did arrive.
-
-        A phase that ends by restarting the device (the commit does) cuts its own
-        reply off part way, which is the same: no response.
-        """
-        try:
-            self.berry(code, timeout=timeout)
-            return True
-        except (urllib.error.URLError, socket.timeout, TimeoutError,
-                ConnectionError, http.client.HTTPException):
-            return False
-
     # The driver's class, by which Tasmota says it has it.
     AT_NEXT_SAVE_CLASS = "AutoflashAtSave"
 
@@ -391,7 +372,7 @@ class Device:
         the save, its settings lost.  No such command is given it either.
 
         True once Tasmota took the driver; False from a firmware without
-        Berry (the startup firmware) or one that refused it."""
+        Berry (a safeboot) or one that refused it."""
         if os.environ.get("AUTOFLASH_EMULATOR_NO_AT_SAVE"):
             return False  # the emulator's tests: as a Tasmota that would not take it
         if any("'" in c or "\\" in c for c in commands):
@@ -464,15 +445,6 @@ class Device:
                 raise DeviceError(f"expected {size} bytes of flash from the device, got {text[:40]!r} - "
                                   "the running firmware probably cannot execute Berry")
             out += chunk
-        return bytes(out)
-
-    def read_nvs(self, address: int, size: int) -> bytes:
-        """An NVS partition, its pages ESP-IDF never used left unread (erased)."""
-        out = bytearray(b"\xff" * size)
-        for page in range(0, size, 0x1000):
-            if self.read_region(address + page, 4) == b"\xff" * 4:
-                continue
-            out[page:page + 0x1000] = self.read_region(address + page, 0x1000)
         return bytes(out)
 
     # -- state --------------------------------------------------------------
@@ -555,16 +527,6 @@ class Device:
         page's switch does: that set to start, and a restart.  One that cannot
         start leaves the device on the safeboot again."""
         return self._get("/u4", {"u4": "ota", "api": ""}, self.timeout)
-
-    def current_ota(self, timeout: float = 15.0) -> int | None:
-        """Running OTA slot, or None when Berry is unavailable (e.g. Safeboot)."""
-        try:
-            value = self.berry_value(
-                "import flash _s=str(flash.current_ota())", "_s", timeout=timeout
-            )
-            return int(value.strip().strip('"'))
-        except (ValueError, DeviceError, urllib.error.URLError, socket.timeout, TimeoutError):
-            return None
 
     def reachable(self, timeout: float = 3.0) -> bool:
         """True when the device answered at all, including refusing us.

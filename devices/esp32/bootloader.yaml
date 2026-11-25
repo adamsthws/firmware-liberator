@@ -1,0 +1,25 @@
+# ESPHome's bootloader for a classic ESP32, which the helper writes on every
+# such device it installs ESPHome on. Built from this config alone, and only
+# its bootloader taken (`tools/repo/update_firmware.py esp32 bootloader`): the
+# app is never published. What it has is what reaches the bootloader - the
+# chip, ESP-IDF and the flash, and OTA, whose rollback ESPHome builds into it -
+# as the mover's config had them, the one the published bootloader was first
+# built from; the version is the published bootloader's.
+
+esphome:
+  name: esp32-bootloader
+  project:
+    name: liberator.bootloader-esp32
+    version: "1.2.0"
+
+esp32:
+  variant: esp32
+  framework:
+    type: esp-idf
+  flash_size: 4MB
+
+wifi:
+  ap:
+
+ota:
+  - platform: esphome

@@ -12,51 +12,32 @@ converted with. It downloads the official Tasmota release files that
 [`firmware.json`](../artifacts/firmware.json) pins, from their GitHub release
 page, checks each against a pinned SHA-256, and writes the bundle into
 `captures/`, which git ignores. It asks nothing: your Wi-Fi details are added
-later in the run. Each chip has its own bundle. To rebuild the ESP32-C3's on
-its own:
-
-```sh
-python3 tools/espressif/safeboot/prepare_imprinted_bundle.py --without-wifi
-```
+later in the run. Each chip has its own bundle
+([`tools/espressif/tasmota_release.py`](../tools/espressif/tasmota_release.py)).
 
 A Beken device needs no bundle: each firmware for it is one published file
 ([the artifact notes](../artifacts/README.md)).
 
 ### What is in it
 
-From Sonoff's firmware the installer writes official Tasmota's own Safeboot
-from the bundle, with settings the tool builds from a template of Tasmota's
-defaults ([the artifact notes](../artifacts/README.md)). On a move from
-ESPHome or Tasmota through the hub, the device needs two Tasmota images that
-the ordinary release download lacks:
+Whether the device starts on Sonoff's firmware, ESPHome or Tasmota, the
+installer writes official Tasmota's own Safeboot from the bundle, with
+settings the tool builds from a template of Tasmota's defaults ([the
+artifact notes](../artifacts/README.md)). The bundle holds the official
+Tasmota release files and the partition table taken from them, each pinned
+by hash so that nothing can be swapped underneath you. It needs no flash
+dump: the tool reads and checks the device's partition table and settings
+live before anything is written.
 
-- **A Tasmota with Berry**, small enough for one of Sonoff's slots, which runs
-  while Sonoff's partition map is still in place. For the ESP32-C3 it is
-  [`artifacts/tasmota32c3-bluetooth.bin`](../artifacts/tasmota32c3-bluetooth.bin),
-  pinned, with its upstream source revision in
-  [the artifact notes](../artifacts/README.md). For the classic ESP32 it is
-  the release's own `tasmota32-display.bin`: the Bluetooth build keeps so much
-  memory for Bluetooth that Berry runs out while holding a bootloader to
-  write.
-- **The small temporary startup firmware**,
-  [`artifacts/autoflash-recovery-safeboot-esp32c3-imprintable.bin`](../artifacts/autoflash-recovery-safeboot-esp32c3-imprintable.bin)
-  (`-esp32-imprintable.bin` for the classic ESP32). It holds placeholders,
-  not a real network name or password, so the published copy is safe to
-  share. It also saves the Wi-Fi where Tasmota reads it, so the official
-  Tasmota installed after it joins your network by itself.
-
-Never flash the placeholder image directly. Each run writes your Wi-Fi
-details into an in-memory copy, repairs both ESP image integrity fields, reads
-the details back from where the firmware will read them, and proves that the
-copy differs from the published image in nothing else.
-
-The bundle pins that copy by SHA-256 without storing it, and holds the Berry
-Tasmota, the official Tasmota release files and the partition table taken from
-them, each pinned by hash so that nothing can be swapped underneath you. It
-needs no flash dump: the tool reads and checks the device's partition table
-and settings live before anything is written. The published images only save
-compiling Tasmota locally: every image and live flash readback still has to
-match its pinned provenance.
+The installer and ESPHome are published with placeholders where a network
+name and password go, not real ones, so the published copies are safe to
+share. Where a firmware has to join your network with nothing on the device
+to read the details from - the installer sent to ESPHome or Tasmota on a
+move - each run writes your Wi-Fi details into an in-memory copy, repairs
+both ESP image integrity fields, and checks that the copy differs from the
+published image in nothing else
+([`tools/autoflash/imprint.py`](../tools/autoflash/imprint.py)). Never flash
+a placeholder image directly.
 
 ## Where the one-line start keeps the tool
 
@@ -91,11 +72,11 @@ Tasmota's settings, which the installer saves where official Safeboot and
 Tasmota read them, so both join by themselves; to ESPHome, into ESPHome.
 If the installer cannot join, the tool gives it the details on the
 installer's own network, those it holds or those you type, and uses them
-once the installer has joined with them. On a move through the hub, the
-temporary startup firmware has to join by itself, so the tool reads the
-details from the Tasmota then running, which is connected with them, checks
-the name against the network it reports being on, and writes them into the
-startup firmware, which saves them where official Tasmota reads them.
+once the installer has joined with them. On a move from ESPHome or Tasmota
+the installer takes the place of the firmware the device runs, with no
+Sonoff Wi-Fi to read, so the tool writes the details into the installer it
+sends: read from the Tasmota then running, which is connected with them,
+from ESPHome's Wi-Fi action, or from the device's Sonoff backup.
 
 Only if the details cannot be read or given automatically does the tool ask
 for them, once, saying why. With `--wifi` they are asked for
@@ -104,7 +85,7 @@ instead, typed twice, since Tasmota never reports its password for checking.
 Apart from the Sonoff backup ([below](#your-sonoff-backup)), your Wi-Fi
 password is never written to disk, only held in memory for the run, and
 never written to the run's log or report. Tasmota's settings, ESPHome and the
-temporary startup firmware are built with it in memory, never as a file.
+installer sent on a move are built with it in memory, never as a file.
 The installer keeps details given to it in its memory only.
 
 No other secret is kept outside the backup either
@@ -132,7 +113,7 @@ plain HTTP:
   is plain text;
 - when the installer is sent Tasmota's settings (to Tasmota) or ESPHome (to
   ESPHome) with the password in them as plain bytes, or on a move the
-  temporary startup firmware is uploaded with it written in. The installer
+  installer is sent to ESPHome or Tasmota with it written in. The installer
   takes a write only for the partition table it was planned for, never over
   itself, but answers anyone on your network as it always has;
 - when the installer, unable to join, is given the details on its own open
@@ -149,9 +130,8 @@ That risk is accepted on purpose. Tasmota's web UI has no HTTPS, so every
 settings backup taken from a browser exposes the password the same way, and
 the password only gets someone onto the network that anyone able to watch
 this traffic is on already. Keeping it on the device throughout was
-considered (Berry could write it into the startup firmware on the device, or
-leave it in flash for that firmware to read), but is not worth it to close
-two brief exposures. If traffic on your local network is a concern, separate
+considered (leaving it in flash for each firmware to read), but is not worth
+it to close two brief exposures. If traffic on your local network is a concern, separate
 it, for example with an IoT VLAN.
 
 ## The Wi-Fi radio kept awake
@@ -166,22 +146,13 @@ each firmware it installs keeps the radio awake:
 
 - **The installer** (the bridge) sets no power saving each time it joins
   ([its notes](../archive/bridge/README.md)).
-- **Official Safeboot**, from Sonoff's firmware, starts on the settings the
+- **Official Safeboot** starts on the settings the
   tool builds with `SetOption127 1` (`tasmota_settings.awake`), for the upload
   of official Tasmota it takes, and official Tasmota starts on the same.
-- **The Berry Tasmota**, on a move, starts from the startup firmware's
-  settings. The classic ESP32's display build keeps the radio awake by
-  them. The ESP32-C3's Bluetooth build cannot: its Bluetooth driver
-  puts the Wi-Fi into modem sleep as it joins and keeps it there, whether or
-  not Bluetooth is turned on (it is not: `SetOption115` is off, so the
-  Bluetooth radio never starts), and no setting or command undoes that.
-- **The startup firmware** (the recovery Safeboot), on a move, is built with
-  `SetOption127` on by default, for the upload of official Tasmota it takes,
-  and the settings it saves for official Tasmota carry it.
 - **Official Tasmota** is given `SetOption127 1` with its template and name
   as its settings are reset (F4). A Tasmota you installed yourself, given only
   its template, keeps the setting you chose.
-- **The mover and ESPHome** set `power_save_mode: none`
+- **ESPHome** sets `power_save_mode: none`
   ([`base.yaml`](../devices/shared-esphome/base.yaml)): ESPHome's default on
   an ESP32 is light sleep. On a Beken device its default is none already.
 - **OpenBeken** saves no power unless its `PowerSave` command is given, and
@@ -365,9 +336,9 @@ once the device is converted, the account is no longer needed.
 ## Locks on the destructive steps
 
 Besides PROCEED, the destructive steps are locked by default: the underlying
-tools run them on their own only once the `RECOVERY_LOCK` and
-`REPARTITION_LOCK` files in `tools/espressif/` are deliberately renamed. A run
-lifts each lock itself for the step that needs it, and puts it back.
+tools run them on their own only once the `RECOVERY_LOCK` file in
+`tools/espressif/` is deliberately renamed. A run lifts the lock itself for
+the step that needs it, and puts it back.
 
 ## The finished memory layout
 
@@ -393,7 +364,7 @@ The table is built at run time from the one in Tasmota's factory image: the
 filesystem's entry 4 KiB shorter, the `sonoff` entry added, the checksum made
 again, and the result checked against a reviewed hash (`target_table` in
 `tools/espressif/tasmota_release.py`). A new Tasmota release whose factory
-table differs stops the firmware update until the repartition is reviewed
+table differs stops the firmware update until the new layout is reviewed
 again. A device converted earlier, on Tasmota's own table, keeps working as it
 is: it has no `sonoff` area, and going back to Sonoff's firmware without its
 backup uses your eWeLink account instead.
@@ -484,9 +455,10 @@ single-purpose scripts in `tools/`, each of which runs on its own:
 - **The steps** are the routes, a package per chip family.
   In both, `evidence.py` is what a step cut off left behind and `images.py`
   the firmware a device is given (in `routes/beken/`, Sonoff's included).
-  `routes/espressif/` has `installer.py`, `helper.py` (the ESPHome route from
-  Sonoff's firmware, the installer writing everything), `hub.py`, `tasmota.py`,
-  `mover.py` and `sonoff.py` by where the device is on its way, `source.py` for where a
+  `routes/espressif/` has `installer.py`, `helper.py` (the installer's
+  writes, on every route), `onward.py` (the
+  installer sent to ESPHome or Tasmota on a move), `tasmota.py` and
+  `sonoff.py` by where the device is on its way, `source.py` for where a
   run left one part way, `bundle.py` for the firmware bundle, and
   `sonoff_firmware.py` for Sonoff's firmware where the device has no backup.
   `routes/beken/` has `stock.py` for the push from Sonoff's firmware through
@@ -579,18 +551,3 @@ each, which `gh release verify` checks), and the `website` environment, from
 which only `main` deploys [the website](../website/README.md). As an admin,
 `python3 tools/repo/github_settings.py` says what differs from that, and
 `... apply` sets it.
-
-### Building the startup firmware yourself
-
-The local-build route for the temporary startup firmware is still there:
-
-```sh
-python3 tools/espressif/safeboot/configure_recovery_safeboot.py        # asks for your Wi-Fi, privately
-tools/espressif/safeboot/build_recovery_safeboot.sh /tmp/tasmota-src   # builds the image
-python3 tools/espressif/safeboot/prepare_recovery_safeboot_migration.py
-python3 tools/espressif/safeboot/safeboot_migration_status.py          # says whether the bundle is good
-```
-
-It needs a full flash dump of a device for `prepare_safeboot_migration.py`.
-The procedure, including which Tasmota commit to check out, is in
-[part-2-safeboot-recovery-contingency.md](../archive/docs/reference/part-2-safeboot-recovery-contingency.md).

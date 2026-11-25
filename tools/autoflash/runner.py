@@ -34,7 +34,6 @@ from tools.autoflash import (
 )
 from tools.autoflash.device import DeviceError
 from tools.autoflash.errors import Abort, NothingWritten, StoppedPartWay
-from tools.autoflash.phases import PhaseError, DeviceNeverConnected
 from tools.autoflash.prompts import Declined, QuitRun
 from tools.autoflash.routes import update
 from tools.autoflash.routes.espressif import tasmota
@@ -53,7 +52,6 @@ def asked_of_the_run(state: RunState) -> tuple[list[str], int]:
 
 
 def execute(ctx: Context, step: str) -> int:
-    ctx.last_runner = None
     ctx.cut_off = False   # what the step fails with, if it does, is a transfer cut off
     ctx.transient = False  # or anything else worth another go by its kind (errors.Transient)
     started, waited = time.monotonic(), output.waited()
@@ -75,17 +73,11 @@ def execute(ctx: Context, step: str) -> int:
         if cycles > cycled:
             ctx.state.capture(f"{step}.power_cycles", (captures.get(f"{step}.power_cycles") or 0) + cycles - cycled)
         # For the report, however the stage ended: its time without the
-        # keyboard waits, and how long a Berry phase kept the device busy.
+        # keyboard waits.
         ctx.state.capture(f"{step}.seconds",
                           round(time.monotonic() - started - (output.waited() - waited)))
         # And the keyboard's own: where people take their time.
         ctx.state.capture(f"{step}.waited", round(output.waited() - waited))
-        busy = getattr(ctx.last_runner, "busy_seconds", None)
-        if busy is not None:
-            # The longest of its tries: how near the device came to stopping.
-            before = ctx.state.data.get("captures", {}).get(f"{step}.device_busy_seconds")
-            ctx.state.capture(f"{step}.device_busy_seconds",
-                              max(busy, before) if isinstance(before, (int, float)) else busy)
 
 
 def _execute(ctx: Context, step: str) -> int:
@@ -166,20 +158,11 @@ def _execute(ctx: Context, step: str) -> int:
             output.tell(str(done))
         ctx.finished = done
         return 0
-    except DeviceNeverConnected as exc:
-        ctx.state.mark(step, FAILED, error=str(exc))
-        output.stage_end("stopped")
-        prompts.section(f"Stage {routes.stage_number(step)} could not start", firewall.firewall_hint(ctx))
-        ctx.last_failure = str(exc)
-        ctx.last_failure_class = None
-        ctx.last_failed_step = step
-        output.tell(f"FAILED: {exc}")
-        return 1
-    except (Abort, DeviceError, ValueError, PhaseError) as exc:
-        # A phase that ended with no result may have got as far as writing:
-        # where the device can show whether the step finished, the step stays
+    except (Abort, DeviceError, ValueError) as exc:
+        # A step stopped part way may have got as far as writing: where the
+        # device can show whether the step finished, the step stays
         # "attempted" and the next run asks it.
-        if not (isinstance(exc, (PhaseError, StoppedPartWay)) and step in routes.FAMILY.ATTEMPTED_EVIDENCE):
+        if not (isinstance(exc, StoppedPartWay) and step in routes.FAMILY.ATTEMPTED_EVIDENCE):
             ctx.state.mark(step, FAILED, error=str(exc),
                            **({"nothing_written": True} if isinstance(exc, NothingWritten) else {}))
         output.stage_end("stopped")
@@ -246,7 +229,7 @@ def execute_with_retries(ctx: Context, step: str) -> int:
     for attempt in range(1, ATTEMPTS + 1):
         mark = output.mark_before_stage()
         code = execute(ctx, step)
-        if step not in ("E3", "B4"):  # they count their own tries (COMMIT_ATTEMPTS, BACKUP_TRIES)
+        if step != "B4":  # it counts its own tries (BACKUP_TRIES)
             ctx.state.capture(f"{step}.attempts", attempt)
         if code != 1 or step not in routes.FAMILY.RETRY_STEPS or attempt == ATTEMPTS:
             return code
@@ -288,10 +271,11 @@ def set_up_if_erased(ctx: Context, step: str) -> bool:
     settings - switched off and on 7 times, say, or an earlier run's advice
     taken late - so it is set up through that network again; and, past F4, as
     its template went with them, F4 sets it up again too.  True when it was:
-    the step then goes on with the device back.  Seen in the fault suite: G1
-    asked for Wi-Fi details for a device it could not reach, run after run."""
+    the step then goes on with the device back.  Seen in the fault suite: a
+    step asked for Wi-Fi details for a device it could not reach, run after
+    run."""
     # Every route reaches these steps on such a Tasmota: from stock once F2 is
-    # done, from ESPHome or back to Sonoff through the mover and the startup firmware.
+    # done, from ESPHome or back to Sonoff through the helper.
     if step not in routes.FAMILY.ERASED_CHECK_STEPS or on_installer(step) or not ctx.state.input("device_mac"):
         return False
     if ctx.state.input("device_ip") and ctx.device.answers(timeout=3.0):
@@ -301,8 +285,8 @@ def set_up_if_erased(ctx: Context, step: str) -> bool:
         return False
     # A Tasmota starting up shows a network for a moment - ESP_ and its
     # access-point MAC - before it is on the Wi-Fi.  Seen in the fault suite:
-    # one D1 had just restarted onto the Wi-Fi was taken for one that lost its
-    # settings, and the run waited 15 minutes for a network gone at once.  So
+    # one a step had just restarted onto the Wi-Fi was taken for one that lost
+    # its settings, and the run waited 15 minutes for a network gone at once.  So
     # it is given the time to start; not answering then, with its network
     # still there, it has lost them.
     if ctx.state.input("device_ip") and answers_within(ctx.device, ERASED_SETTLE):

@@ -17,12 +17,8 @@ if TYPE_CHECKING:
 # Ports the bridge may be served on, in order of preference.  The upgrade
 # command names whichever is chosen, and the device fetches from that port:
 # 8088 matches the vendor OTA port, but the research probe was served on
-# 8765.  The phase servers have their own ports, so the two never share one.
+# 8765.
 DELIVERY_PORTS = (8088, *range(8090, 8100))
-# Ports the migration phase servers (serve_safeboot_migration.py) may listen
-# on, in order of preference.  Nothing on the device keeps the port: each phase
-# starts its own server and sends the device a loader URL that names it.
-PHASE_PORTS = (8089, *range(8100, 8110))
 
 
 def choose_port(ctx: Context, key: str, candidates: tuple[int, ...], serving: str) -> int:
@@ -45,9 +41,8 @@ def choose_port(ctx: Context, key: str, candidates: tuple[int, ...], serving: st
 
 
 def firewall_ports(ctx: Context) -> list[int]:
-    """The ports the device connects to this computer on: bridge delivery and phases."""
-    return sorted({int(ctx.state.input("delivery_port") or DELIVERY_PORTS[0]),
-                   int(ctx.state.input("phase_port") or PHASE_PORTS[0])})
+    """The ports the device connects to this computer on: the bridge's delivery."""
+    return [int(ctx.state.input("delivery_port") or DELIVERY_PORTS[0])]
 
 
 def emulator_password_hint() -> list[str]:
@@ -66,7 +61,7 @@ def recorded_rules(ctx: Context) -> list[FirewallRule]:
 def ensure_firewall(ctx: Context) -> None:
     """Let the device's connections through this computer's firewall, once per address.
 
-    The rule admits only the device's address on the two ports the tool listens
+    The rule admits only the device's address on the port the tool listens
     on, and is recorded so it can be removed when the tool exits, however it
     exits; a resumed run adds it again.  How it went is kept for the run's
     report (firewall_outcome: one of report_data.FIREWALL_OUTCOMES).

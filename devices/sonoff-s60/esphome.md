@@ -82,7 +82,7 @@ image, checks the image can still be imprinted, and publishes it in
 ESPHome 2026.10.0 built the current image.
 
 The command keeps the published bootloader unless you pass `--new-bootloader`.
-A new one is written to every device on its next route through D5 or L1, and a
+A new one is written to every device on its next route through D5, and a
 power cut in that second leaves a device that has to be opened. A change to the
 config's app alone leaves the bootloader as it is.
 

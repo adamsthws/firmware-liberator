@@ -52,8 +52,11 @@ class ReleaseFirewallTests(unittest.TestCase):
 
 
 class PortTests(unittest.TestCase):
-    def test_the_image_and_the_phases_are_never_served_on_the_same_port(self):
-        self.assertEqual(set(firewall.DELIVERY_PORTS) & set(firewall.PHASE_PORTS), set())
+    def test_the_rule_is_for_the_port_the_image_is_served_on(self):
+        from types import SimpleNamespace
+        inputs = {"delivery_port": "8090"}
+        self.assertEqual(firewall.firewall_ports(SimpleNamespace(state=SimpleNamespace(input=inputs.get))), [8090])
+        self.assertEqual(firewall.firewall_ports(SimpleNamespace(state=SimpleNamespace(input={}.get))), [8088])
 
 
 class QuitTests(unittest.TestCase):

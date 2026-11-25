@@ -14,11 +14,10 @@
         app, Safeboot and factory image, from the release's page on GitHub -
         once each is shown to fit the layout the conversion builds
 
-    python3 tools/repo/update_firmware.py esphome [VERSION] [--mover] [--new-bootloader]
+    python3 tools/repo/update_firmware.py esphome [VERSION] [--new-bootloader]
         build devices/sonoff-s60/esphome.yaml with that ESPHome release (default: the
         latest) in ESPHome's own Docker image, check it, and publish it in
-        artifacts/; --mover builds the mover too; --every-device builds every
-        device's, as the weekly update does
+        artifacts/; --every-device builds every device's, as the weekly update does
 
     python3 tools/repo/update_firmware.py esphome [VERSION] --device sonoff-s61
         the same for a Beken device's ESPHome (devices/sonoff-s61/esphome.yaml, on
@@ -28,18 +27,24 @@
         the same for another Espressif device's ESPHome: each config in KIND's folder
         (Kind.esphome_configs), at one version
 
-    python3 tools/repo/update_firmware.py esp32 [tasmota] [bridge] [recovery] [mover] [template] [tables]
+    python3 tools/repo/update_firmware.py esp32 [tasmota] [bridge] [bootloader] [template] [tables]
                                              [--table-from KEY=FILE]
         what the conversion of any device with a classic ESP32 needs, each in a
         Docker image: official Tasmota's ESP32 files pinned from the release the
-        ESP32-C3's are, the bridge and the recovery Safeboot built from this
-        repository's sources, the mover and its bootloader with ESPHome; and
-        Sonoff's partition tables, each a real device's sector (esp32_tables)
+        ESP32-C3's are, the bridge built from this repository's sources, ESPHome's
+        bootloader built again from its own config (kept only byte for byte), the
+        settings template, and Sonoff's partition tables, each a real device's
+        sector (esp32_tables)
 
-    python3 tools/repo/update_firmware.py esp32c3 [bridge] [recovery] [mover]
+    python3 tools/repo/update_firmware.py esp32c3 [bridge]
         the same for the ESP32-C3: its bridge, built from this repository's
-        sources and wrapped for the S60's stock updater, its recovery Safeboot
-        and its mover
+        sources and wrapped for the S60's stock updater
+
+    python3 tools/repo/update_firmware.py retire
+        take out of artifacts/ what no part publishes any more (RETIRED): each
+        file, its pin, its SHA256SUMS line, its .gitignore exception and its
+        artifacts/README.md row, unless another pin or code under tools/ still
+        names it; each chip's command does it for its chip too
 
     python3 tools/repo/update_firmware.py openbeken [VERSION] [--device sonoff-s61] [--every-device]
         build OpenBeken for a Beken device - upstream at that stable release (default:
@@ -82,7 +87,7 @@ from tools.autoflash import imprint, kinds, records, tasmota_settings  # noqa: E
 from tools.autoflash.routes.espressif import images  # noqa: E402
 from tools.espressif import build_vendor_ota, chips, helper_protocol, layouts  # noqa: E402
 from tools.beken import rbl, uf2  # noqa: E402
-from tools.espressif.safeboot.safeboot_migration import (  # noqa: E402
+from tools.espressif.tasmota_release import (  # noqa: E402
     APP0_OFFSET,
     APP0_SIZE,
     SAFEBOOT_OFFSET,
@@ -115,12 +120,8 @@ TASMOTA_FILES = {
 # a device's own says the device, so that the two chips' are told apart by
 # name; tests/repo/test_firmware_pins.py holds every published file to it.
 CHIP_FILES = {
-    "mover": "artifacts/autoflash-mover-{chip}-{version}.bin",
     "bootloader": "artifacts/esphome-{chip}-bootloader-{version}.bin",
     "bridge": "artifacts/autoflash-bridge-{chip}-{version}{suffix}",
-    "recovery": "artifacts/autoflash-recovery-safeboot-{chip}-imprintable.bin",
-    # One a release published, kept once replaced (kept_recoveries).
-    "recovery_earlier": "artifacts/autoflash-recovery-safeboot-{chip}-imprintable-{sha}.bin",
 }
 
 
@@ -130,16 +131,10 @@ def chip_file(chip: chips.Chip, name: str, **fields: str) -> str:
     return CHIP_FILES[name].format_map({"version": "{version}", **fields, "chip": chip.key})
 
 
-def mover_config(chip: chips.Chip) -> str:
-    """A chip's mover, from its own folder: it is the same for any device on it."""
-    return f"devices/{chip.key}/mover.yaml"
-
-
-# Each ESPHome build: its config, the file it is published as, and its name in
-# its section of firmware.json (the S60's for the image, the ESP32-C3's for the mover).
+# The S60's ESPHome build: its config, the file it is published as, and its
+# name in its section of firmware.json.
 ESPHOME_BUILDS = {
     "image": ("devices/sonoff-s60/esphome.yaml", "artifacts/esphome-sonoff-s60-imprintable-{version}.bin", "esphome"),
-    "mover": (mover_config(chips.ESP32C3), chip_file(chips.ESP32C3, "mover"), "mover"),
 }
 BOOTLOADER_FILE = chip_file(chips.ESP32C3, "bootloader")
 # Downloads ESPHome's builds need (ESP-IDF and its tools, a gigabyte or so),
@@ -369,7 +364,7 @@ def command_check(_args: argparse.Namespace) -> int:
     tasmota = pinned_version(pins, "tasmota")
     print(f"Tasmota: pinned {tasmota}, latest {tasmota_latest}" + ("" if tasmota == tasmota_latest else "  <- update"))
     behind |= tasmota != tasmota_latest
-    # Each device's ESPHome follows the release; a mover and a bootloader are built again only when they need to be.
+    # Each device's ESPHome follows the release; a bootloader is built again only when it needs to be.
     for owner, section in pins["espressif"].items():
         for name, pin in section.items():
             if "esphome" not in pin:
@@ -470,7 +465,7 @@ def check_tasmota_files(files: dict[str, bytes], chip: chips.Chip = chips.ESP32C
 
     The conversion writes the partition table it was reviewed with (the
     factory image's, with the entry for the device's Sonoff identity added:
-    safeboot_migration.target_table), the Safeboot into its partition and the
+    tasmota_release.target_table), the Safeboot into its partition and the
     app into app0, and at the end compares each with these files.
     """
     factory, safeboot, app = files["factory"], files["safeboot"], files["app"]
@@ -521,23 +516,23 @@ def command_tasmota(args: argparse.Namespace) -> int:
     print(f"  the partition table is the conversion's; the Safeboot fits with "
           f"{SAFEBOOT_SIZE - len(files['safeboot']):,} bytes to spare, the app with "
           f"{APP0_SIZE - len(files['app']):,}")
-    # The recovery Safeboot saves the Wi-Fi in its own release's settings
-    # record; the official release takes that record, and moves it on to its
-    # own layout, only if CFG_HOLDER is the same. Otherwise it starts from its
-    # defaults, with no Wi-Fi, and raises its setup network.
+    # The conversion writes Tasmota's settings as the template's release's
+    # record (tasmota_settings); the official release takes that record, and
+    # moves it on to its own layout, only if CFG_HOLDER is the same. Otherwise
+    # it starts from its defaults, with no Wi-Fi, and raises its setup network.
     holder = cfg_holder(download(f"https://raw.githubusercontent.com/{TASMOTA_REPO}/{commit}/"
                                  "tasmota/my_user_config.h").decode("utf-8"))
     if holder != tasmota_settings.CFG_HOLDER:
         raise UpdateError(f"CFG_HOLDER is {holder}, not {tasmota_settings.CFG_HOLDER}: the "
-                          "release would not take the Wi-Fi the recovery Safeboot saves")
-    print(f"  CFG_HOLDER {holder}, as the recovery Safeboot's record has it")
+                          "release would not take the settings the conversion writes")
+    print(f"  CFG_HOLDER {holder}, as the settings template's record has it")
 
     pins = load_pins()
     chip = espressif_section(pins, chips.ESP32C3.key)
     old = chip["tasmota"]
     previous = old["version"]
     # The release before is kept, by its files: a run that installed it, left
-    # part way, finishes on it (safeboot_migration.earlier_release).
+    # part way, finishes on it (tasmota_release.earlier_release).
     earlier = [entry for entry in old.get("earlier", []) if entry["version"] != version]
     if previous != version:
         earlier.insert(0, {key: old[key] for key in ("version", "tag", "commit", "files")})
@@ -704,8 +699,7 @@ def staged(config_path: Path, version: str, workdir: Path, beside: Path | None =
 
 def beside_it(text: str, label: str, folder: Path, workdir: Path) -> str:
     """`text`, a config or a file it includes, with each file it includes -
-    named from `folder`, shared ones up in devices/ (the movers' restart,
-    devices/shared-esphome/) - copied into `workdir` under its own name, and named
+    named from `folder`, shared ones up in devices/ (devices/shared-esphome/) - copied into `workdir` under its own name, and named
     so; a shared file's own includes the same way."""
     for name in included(text):
         source = folder / name
@@ -832,7 +826,7 @@ def command_esphome(args: argparse.Namespace) -> int:
     release = stable_release(ESPHOME_REPO, args.version)["tag_name"]
     pins = load_pins()
     device, chip = espressif_section(pins, kinds.SONOFF_S60.key), espressif_section(pins, chips.ESP32C3.key)
-    sections = {"image": device, "mover": chip, "bootloader": chip}
+    sections = {"image": device}
     old_image = dict(device["esphome"])
     builder = esphome_builder(release)
     print(f"ESPHome {release}: {builder}")
@@ -840,12 +834,9 @@ def command_esphome(args: argparse.Namespace) -> int:
     print("  the Wi-Fi internals the S60's config relies on are as they were")
     BUILD_CACHE.mkdir(parents=True, exist_ok=True)
     built: dict[str, tuple[str, bytes, bytes, dict[str, str]]] = {}
-    for key in ["image", *(["mover"] if args.mover else [])]:
+    for key in ["image"]:
         # A build no release has published is built again under its own version.
-        if key == "image":
-            version = build_version(release, old_image, folded=unreleased(old_image))
-        else:
-            version = chip[key]["version"] if unreleased(chip[key]) else next_minor(chip[key]["version"])
+        version = build_version(release, old_image, folded=unreleased(old_image))
         app, bootloader = build(builder, ROOT / ESPHOME_BUILDS[key][0], version, BUILD_CACHE)
         described = check_esphome_app(app, f"the {key} built", release)
         built[key] = (version, app, bootloader, described)
@@ -897,8 +888,8 @@ def command_esphome(args: argparse.Namespace) -> int:
         write_texts(texts)
         print("artifacts/README.md, NOTICES.md and devices/sonoff-s60/esphome.md say so"
               + (f", and CHANGELOG.md ({release_version})." if release_version else "."))
-        if args.mover or replaced:
-            by_hand.append("the mover's or bootloader's own rows and paragraphs, which only the image's are written for")
+        if replaced:
+            by_hand.append("the bootloader's own row and paragraphs, which only the image's are written for")
         if old_image["esphome"] == release:
             by_hand.append("what the change to the config does, in CHANGELOG.md and devices/sonoff-s60/esphome.md")
         by_hand += version_left(texts)
@@ -1214,17 +1205,16 @@ def command_esphome_beken(args: argparse.Namespace) -> int:
 # What a device of each chip needs is the same but for its ESPHome. Pinned in
 # firmware.json under "espressif", by the chip's key, and each device's own
 # (its ESPHome, its partition table) under its kind's, as Beken's are.
-ESP32_INTERIM_TAG = "v15.6.0"  # the release the settings template's layout is checked against
-ESP32_INTERIM = chips.ESP32.interim_name  # small enough for the smallest stock slot, a TH Elite's
 BRIDGE_SOURCE = ROOT / "archive" / "bridge"
 FIRMWARE_BUILDER = "autoflash-firmware-build"
 FIRMWARE_BUILD_CACHE = records.CAPTURES / "firmware-build"
-SAFEBOOT_ENV = "tasmota{arch}-safeboot"  # Tasmota's PlatformIO env for a chip's Safeboot: tasmota32c3-safeboot
 
 
 def firmware_builder() -> str:
-    docker("build", "-q", "-t", FIRMWARE_BUILDER, "-f",
-           str(ROOT / "tools/espressif/firmware-build.Dockerfile"), str(ROOT / "tools/espressif/safeboot/repartition"))
+    context = FIRMWARE_BUILD_CACHE / "context"   # empty: the Dockerfile copies nothing in
+    context.mkdir(parents=True, exist_ok=True)
+    docker("build", "-q", "-t", FIRMWARE_BUILDER, "-f", str(ROOT / "tools/espressif/firmware-build.Dockerfile"),
+           str(context))
     return FIRMWARE_BUILDER
 
 
@@ -1247,14 +1237,7 @@ def esp32_tasmota(pins: dict[str, Any]) -> None:
     section["tasmota"] = {"version": release["version"], "tag": release["tag"], "commit": release["commit"],
                           "files": {key: {"name": names[key], "size": len(data), "sha256": sha256_bytes(data)}
                                     for key, data in files.items()}}
-    url = f"{base}/{ESP32_INTERIM_TAG}/{ESP32_INTERIM}"
-    interim = download(url)
-    try:
-        validate_native_image(interim, 0x1A9000, "the interim Tasmota", chips.ESP32)
-    except ValueError as exc:
-        raise UpdateError(str(exc)) from exc
-    section["interim"] = {"url": url, "size": len(interim), "sha256": sha256_bytes(interim)}
-    print(f"  Tasmota {release['version']}, and {ESP32_INTERIM} of {ESP32_INTERIM_TAG} for part way through: pinned")
+    print(f"  Tasmota {release['version']}: pinned")
 
 
 # The Tasmota of each chip but the ESP32-C3's, by its section in firmware.json:
@@ -1296,114 +1279,29 @@ def esp32c3_bridge(pins: dict[str, Any]) -> None:
             chip_file(chips.ESP32C3, "bridge", version=version, suffix=".ota"), wrapped, {"version": version})
 
 
-def recovery(pins: dict[str, Any], chip: chips.Chip) -> None:
-    """A chip's recovery Safeboot, from the interim Tasmota's source with this
-    project's patches and the header with the Wi-Fi placeholders."""
-    from tools.espressif.safeboot import configure_imprintable_safeboot as configure
-    from tools.espressif.safeboot.safeboot_migration import INTERIM_TASMOTA_COMMIT
-    environment = SAFEBOOT_ENV.format(arch=chip.key.removeprefix("esp"))
-    work = FIRMWARE_BUILD_CACHE / "safeboot"
-    work.mkdir(parents=True, exist_ok=True)
-    (work / "user_config_override.h").write_bytes(configure.render_header(persist_settings=True))
-    in_builder(
-        "cd /work && { [ -d t/.git ] || { git init -q t && git -C t remote add origin "
-        "https://github.com/arendst/Tasmota.git; }; } && cd t && "
-        f"git fetch -q --depth 1 origin {INTERIM_TASMOTA_COMMIT} && git reset -q --hard FETCH_HEAD && git clean -qfdx -e .pio && "
-        "git apply /patches/volatile-wifi-defaults.patch && git apply /patches/persist-settings.patch && "
-        f"cp /work/user_config_override.h tasmota/ && pio run -e {environment} && chmod -R a+rwX /work",
-        f"{work}:/work", f"{ROOT}/tools/espressif/safeboot/repartition/recovery-safeboot:/patches:ro")
-    image = imprint.redact_build_paths((work / "t/.pio/build" / environment / "firmware.bin").read_bytes())
-    check = work / "recovery.bin"
-    check.write_bytes(image)
-    code = subprocess.call([sys.executable, str(ROOT / "tools/espressif/safeboot/validate_imprintable_safeboot.py"),
-                            str(check), "--chip-id", str(chip.chip_id)],
-                           env={**os.environ, "PYTHONPATH": str(ROOT)})
-    if code:
-        raise UpdateError("the recovery Safeboot is not publishable")
-    section = espressif_section(pins, chip.key)
-    if "recovery" not in section and chip.key in UNPINNED_RECOVERY:
-        section["recovery"] = {"file": UNPINNED_RECOVERY[chip.key]}
-    earlier = kept_recoveries(chip, section.get("recovery", {}))
-    publish(section, "recovery", chip_file(chip, "recovery"), image,
-            {"tasmota_commit": INTERIM_TASMOTA_COMMIT, "earlier": earlier})
+ESP32_BOOTLOADER_CONFIG = "devices/esp32/bootloader.yaml"
 
 
-# The ESP32-C3's first, pinned in the code before firmware.json pinned it.
-UNPINNED_RECOVERY = {chips.ESP32C3.key: "artifacts/autoflash-recovery-safeboot-imprintable.bin"}
-
-
-def kept_recoveries(chip: chips.Chip, old: dict[str, Any]) -> list[dict[str, Any]]:
-    """The startup firmware earlier releases published, kept with the one this
-    build replaces if a release published it: a run one of them began put it
-    on the device, and G1 proves the run's Wi-Fi by it (tasmota.conversion_wifi)."""
-    earlier = list(old.get("earlier", []))
-    path = ROOT / old["file"] if old.get("file") else None
-    if path is None or not path.exists():
-        return earlier
-    data = path.read_bytes()
-    if not released_file(sha256_bytes(data)):
-        return earlier  # never published by a release: no run has it
-    file = chip_file(chip, "recovery_earlier", sha=sha256_bytes(data)[:12])
-    (ROOT / file).write_bytes(data)
-    SHA256SUMS.write_text(replace_sums_line(SHA256SUMS.read_text(encoding="utf-8"), None, Path(file).name, data),
-                          encoding="utf-8")
-    GITIGNORE.write_text(with_ignore_exception(GITIGNORE.read_text(encoding="utf-8"), "", file), encoding="utf-8")
-    print(f"  kept {file}, which a release published: G1 proves the runs it began by it")
-    return [*earlier, {"file": file, "size": len(data), "sha256": sha256_bytes(data)}]
-
-
-def released_file(sha256: str) -> bool:
-    """Whether a release of the tool published a file of this SHA-256: its
-    tag's SHA256SUMS lists it. With no release tags to look in, it may have been."""
-    tags = git("tag", "--list", "v*", cwd=ROOT).split()
-    return not tags or any(sha256 in subprocess.run(["git", "-C", str(ROOT), "show", f"{tag}:artifacts/SHA256SUMS"],
-                                                   capture_output=True, text=True, encoding="utf-8").stdout
-                           for tag in tags)
-
-
-def esp32_recovery(pins: dict[str, Any]) -> None:
-    recovery(pins, chips.ESP32)
-
-
-def esp32c3_recovery(pins: dict[str, Any]) -> None:
-    recovery(pins, chips.ESP32C3)
-
-
-def mover(pins: dict[str, Any], chip: chips.Chip, *, with_bootloader: bool) -> None:
-    """A chip's mover, at its config's version, with the ESPHome the S60's is
-    pinned to; and its bootloader, where the mover's is the chip's."""
-    release = pinned_version(pins, "esphome")
-    builder = esphome_builder(release)
+def esp32_bootloader(pins: dict[str, Any]) -> None:
+    """ESPHome's bootloader for the classic ESP32, built again from its own config
+    with the builder that made the published one, and pinned to that config only
+    as the published one byte for byte: no device is given a new bootloader by a
+    rebuild (docs/updating-firmware.md)."""
+    section = espressif_section(pins, chips.ESP32.key)
+    pin = section["bootloader"]
+    config = ROOT / ESP32_BOOTLOADER_CONFIG
     BUILD_CACHE.mkdir(parents=True, exist_ok=True)
-    config = ROOT / mover_config(chip)
-    version = config_version(config.read_text(encoding="utf-8"))
-    app, bootloader = build(builder, config, version, BUILD_CACHE)
-    described = check_esphome_app(app, "the mover built", release, chip)
-    room = APP0_OFFSET - 0x20000
-    if len(app) > room:
-        raise UpdateError(f"the mover is {len(app):,} bytes: {room:,} fit in front of Tasmota")
-    print(f"  the mover {version}: {len(app):,} bytes, {room - len(app):,} to spare in front of Tasmota")
-    section = espressif_section(pins, chip.key)
-    record = {"config": mover_config(chip), "version": version, "esphome": release,
-              "esp_idf": described["esp_idf"], "builder": builder}
-    publish(section, "mover", chip_file(chip, "mover", version=version), app, record)
-    if with_bootloader:
-        publish(section, "bootloader", chip_file(chip, "bootloader", version=version), bootloader, record)
-
-
-def esp32_mover(pins: dict[str, Any]) -> None:
-    mover(pins, chips.ESP32, with_bootloader=True)
-
-
-def esp32c3_mover(pins: dict[str, Any]) -> None:
-    """The ESP32-C3's bootloader is the S60 ESPHome image's (BOOTLOADER_FILE),
-    published with it: only the mover here."""
-    mover(pins, chips.ESP32C3, with_bootloader=False)
+    _app, bootloader = build(pin["builder"], config, config_version(config.read_text(encoding="utf-8")), BUILD_CACHE)
+    if sha256_bytes(bootloader) != pin["sha256"]:
+        raise UpdateError(f"{ESP32_BOOTLOADER_CONFIG} builds a bootloader of SHA-256 {sha256_bytes(bootloader)}, "
+                          f"not the published {pin['file']}: it is kept, pinned as it was")
+    section["bootloader"] = {**pin, "config": ESP32_BOOTLOADER_CONFIG}
+    print(f"  {pin['file']} is this config's build byte for byte: kept, pinned to it")
 
 
 def esp32_template(pins: dict[str, Any]) -> None:
-    """The settings template of the interim Tasmota: its record as it starts with
-    no settings, read from its /dl on an emulated device into
+    """The ESP32's settings template: Tasmota's record as it starts with no
+    settings, read from its /dl on an emulated device into
     captures/firmware-build/ (docs/adding-a-device.md), with nothing of any network."""
     record = (FIRMWARE_BUILD_CACHE / "template-esp32.bin").read_bytes()
     template = tasmota_settings.make_template(record)
@@ -1449,7 +1347,7 @@ def esp32_tables(pins: dict[str, Any], given: dict[str, Path] | None = None) -> 
     if unknown:
         raise UpdateError(f"no such layout: {', '.join(sorted(unknown))}")
     tables = {}
-    # The S60's table is the conversion's own, checked by safeboot_migration.
+    # The S60's table is the conversion's own, checked by tasmota_release.
     for layout in (layout for layout in layouts.ALL if layout is not layouts.SONOFF_DUAL_OTA):
         seen = layout.seen
         if seen is None:
@@ -1476,8 +1374,9 @@ def esp32_tables(pins: dict[str, Any], given: dict[str, Path] | None = None) -> 
         publish(espressif_section(pins, layout.key), "table", layout.table_file, table, {})
 
 
-ESP32_PARTS = {"tables": esp32_tables, "template": esp32_template, "tasmota": esp32_tasmota, "bridge": esp32_bridge, "recovery": esp32_recovery, "mover": esp32_mover}
-ESP32C3_PARTS = {"bridge": esp32c3_bridge, "recovery": esp32c3_recovery, "mover": esp32c3_mover}
+ESP32_PARTS = {"tables": esp32_tables, "template": esp32_template, "tasmota": esp32_tasmota, "bridge": esp32_bridge,
+               "bootloader": esp32_bootloader}
+ESP32C3_PARTS = {"bridge": esp32c3_bridge}
 CHIP_PARTS = {"esp32": ESP32_PARTS, "esp32c3": ESP32C3_PARTS}
 
 
@@ -1489,12 +1388,115 @@ def table_from(value: str) -> tuple[str, Path]:
     return key, Path(file)
 
 
+# What each chip's section of firmware.json pinned that no part publishes any
+# more, by its key there: the interim Tasmota, the startup firmware (the
+# recovery Safeboot) and the mover, which the routes through Tasmota part way
+# took until 4.0.0, when the helper took their place. And a file published
+# with no pin, by its path: the ESP32-C3's interim Tasmota.
+RETIRED = {"esp32": ("interim", "recovery", "mover"), "esp32c3": ("recovery", "mover")}
+RETIRED_FILES = {"esp32c3": ("artifacts/tasmota32c3-bluetooth.bin",)}
+# This file, which names what it retires: no other code may.
+SELF = Path(__file__).resolve().relative_to(ROOT).as_posix()
+
+
+def retired_files(pin: dict[str, Any]) -> list[str]:
+    """The files a retired pin names: its own, and those of earlier builds it kept."""
+    return [entry["file"] for entry in (pin, *pin.get("earlier", [])) if isinstance(entry, dict) and "file" in entry]
+
+
+def naming(value: Any, name: str, path: tuple[str, ...] = ()) -> list[str]:
+    """Where in `value`, firmware.json or a part of it, a string names the file `name`."""
+    if isinstance(value, dict | list):
+        items = value.items() if isinstance(value, dict) else enumerate(value)
+        return [found for key, item in items for found in naming(item, name, (*path, str(key)))]
+    return [".".join(path)] if isinstance(value, str) and Path(value).name == name else []
+
+
+def still_named(pins: dict[str, Any], file: str) -> list[str]:
+    """What still names `file`: a pin of `pins` or code under tools/."""
+    name = Path(file).name
+    grep = subprocess.run(["git", "grep", "-l", "-F", name, "--", "tools/", f":!{SELF}"], cwd=str(ROOT),
+                          check=False, text=True, capture_output=True, encoding="utf-8")
+    if grep.returncode > 1:
+        raise UpdateError(f"git grep failed:\n{grep.stderr}")
+    return [f"firmware.json's {where}" for where in naming(pins, name)] + grep.stdout.split()
+
+
+def without_sums_line(sums: str, name: str) -> str:
+    return "".join(line + "\n" for line in sums.splitlines() if not line.endswith(f"  {name}"))
+
+
+def without_ignore_exception(gitignore: str, file: str) -> str:
+    return "".join(line + "\n" for line in gitignore.splitlines() if line != f"!{file}")
+
+
+def without_row(readme: str, name: str) -> str:
+    return "".join(line + "\n" for line in readme.splitlines() if not line.startswith(f"| `{name}` |"))
+
+
+def retire(pins: dict[str, Any], chip: str) -> list[str]:
+    """Take out of `pins` the pins of `chip` that RETIRED names, and delete
+    their files and RETIRED_FILES' with each one's SHA256SUMS line, .gitignore
+    exception and artifacts/README.md row. The files taken out; none, while
+    another pin or code under tools/ still names one."""
+    section = pins.get("espressif", {}).get(chip, {})
+    retiring = [key for key in RETIRED.get(chip, ()) if key in section]
+    files = [*RETIRED_FILES.get(chip, ()), *(file for key in retiring for file in retired_files(section[key]))]
+    sums, gitignore = SHA256SUMS.read_text(encoding="utf-8"), GITIGNORE.read_text(encoding="utf-8")
+    readme = ARTIFACTS_README.read_text(encoding="utf-8")
+    gone = []
+    for file in files:
+        name = Path(file).name
+        changed = (without_sums_line(sums, name), without_ignore_exception(gitignore, file), without_row(readme, name))
+        if (ROOT / file).exists() or changed != (sums, gitignore, readme):
+            sums, gitignore, readme = changed
+            gone.append(file)
+    left = {**pins, "espressif": {**pins.get("espressif", {}),
+                                  chip: {key: pin for key, pin in section.items() if key not in retiring}}}
+    named = [f"{file} (named by {', '.join(found)})" for file in gone if (found := still_named(left, file))]
+    if named:
+        raise UpdateError("still named, so not retired: " + "; ".join(named))
+    for key in retiring:
+        del section[key]
+    for file in gone:
+        (ROOT / file).unlink(missing_ok=True)
+    if gone:
+        SHA256SUMS.write_text(sums, encoding="utf-8")
+        GITIGNORE.write_text(gitignore, encoding="utf-8")
+        ARTIFACTS_README.write_text(readme, encoding="utf-8")
+    return gone
+
+
+def retire_every_chip(pins: dict[str, Any]) -> list[str]:
+    return [file for chip in CHIP_PARTS for file in retire(pins, chip)]
+
+
+def say_retired(gone: list[str]) -> None:
+    for file in gone:
+        print(f"  retired {file}: no part publishes it")
+    if gone:
+        left_to_do(["artifacts/README.md and NOTICES.md: their sections, which name the files taken out",
+                    "git rm the files taken out"])
+
+
+def command_retire(_args: argparse.Namespace) -> int:
+    pins = load_pins()
+    gone = retire_every_chip(pins)
+    save_pins(pins)
+    if not gone:
+        print("Nothing retired is left in artifacts/.")
+    say_retired(gone)
+    return 0
+
+
 def command_chip(args: argparse.Namespace) -> int:
     parts = CHIP_PARTS[args.command]
     unknown = set(args.parts) - set(parts)
     if unknown:
         raise UpdateError(f"no such part: {', '.join(sorted(unknown))}")
     pins = load_pins()
+    gone = retire(pins, args.command)
+    save_pins(pins)
     for part in args.parts or parts:
         print(f"{part}:")
         if part == "tables":
@@ -1506,6 +1508,7 @@ def command_chip(args: argparse.Namespace) -> int:
                                 lambda name: (ARTIFACTS_README.parent / name).is_file())
     readme = with_pinned_hashes(readme, pins.get("espressif", {}))
     ARTIFACTS_README.write_text(readme, encoding="utf-8")
+    say_retired(gone)
     left_to_do([*(f"artifacts/README.md: {name}'s row (name, SHA-256), a file it has none for yet"
                   for name in missing),
                 "NOTICES.md: the files' names and sources",
@@ -1903,7 +1906,6 @@ def main(argv: list[str] | None = None) -> int:
     tasmota.set_defaults(run=command_tasmota)
     build_parser = commands.add_parser("esphome", help="build and publish ESPHome with a release")
     build_parser.add_argument("version", nargs="?", help="e.g. 2026.10.0 (default: the latest)")
-    build_parser.add_argument("--mover", action="store_true", help="build and publish the mover too")
     build_parser.add_argument("--new-bootloader", action="store_true",
                               help="publish this build's bootloader where it differs (see the docs first)")
     build_parser.add_argument("--dry-run", action="store_true", help="build and check, publish nothing")
@@ -1923,6 +1925,8 @@ def main(argv: list[str] | None = None) -> int:
     esp32c3 = commands.add_parser("esp32c3", help="what the ESP32-C3's devices need beyond the other commands")
     esp32c3.add_argument("parts", nargs="*", help=f"of {', '.join(ESP32C3_PARTS)} (default: all of them)")
     esp32c3.set_defaults(run=command_chip, table_from=[])
+    commands.add_parser("retire", help="take out of artifacts/ what no part publishes any more").set_defaults(
+        run=command_retire)
     openbeken = commands.add_parser("openbeken", help="build and publish OpenBeken for a Beken device")
     openbeken.add_argument("version", nargs="?", help="e.g. 1.18.321, a stable release to move to (default: "
                                                       "the commit pinned, else the latest release)")
@@ -1937,8 +1941,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "openbeken" and args.every_device:
         args.run = command_openbeken_every
     if args.command == "esphome" and args.every_device:
-        if args.device or args.mover:
-            parser.error("--every-device builds every device's own ESPHome: not with --device or --mover")
+        if args.device:
+            parser.error("--every-device builds every device's own ESPHome: not with --device")
         args.run = command_esphome_every
     elif args.command == "esphome" and args.device:
         args.run = command_esphome_beken if args.device in BEKEN_BUILDS else command_esphome_kind

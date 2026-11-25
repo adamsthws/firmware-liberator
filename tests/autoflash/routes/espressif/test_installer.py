@@ -1001,8 +1001,8 @@ class StockLayoutTests(unittest.TestCase):
             installer.require_known_layout(ctx)
 
     def test_sonoffs_usual_table_goes_on(self):
-        from tools.espressif.safeboot.safeboot_migration import SOURCE_TABLE_FILE
-        self.run_gate(SOURCE_TABLE_FILE.read_bytes())
+        from tools.espressif import layouts
+        self.run_gate(layouts.SONOFF_DUAL_OTA.table)
         self.assertIsNone(self.inputs["table_refused"], "none refused: none in the report")
 
     def test_any_other_stops_before_anything_is_written(self):
@@ -1109,8 +1109,8 @@ class BridgeInfoTests(unittest.TestCase):
 
     @staticmethod
     def table():
-        from tools.espressif.safeboot.safeboot_migration import SOURCE_TABLE_FILE
-        return SOURCE_TABLE_FILE.read_bytes()
+        from tools.espressif import layouts
+        return layouts.SONOFF_DUAL_OTA.table
 
     def read(self, *, answers=True, home=None, body=INFO):
         from unittest import mock
@@ -1279,7 +1279,7 @@ class DeliveryPortTests(unittest.TestCase):
         port, opened, recorded, _ = self.run_bridge(busy=set())
         self.assertEqual((port, recorded), ("8088", "8088"))
         self.assertTrue(0 <= self.result["seconds"] < 60, self.result)   # how long it took, for the report
-        self.assertEqual(opened, [[8088, 8089]])
+        self.assertEqual(opened, [[8088]])
 
     def test_the_sender_is_given_the_accounts_device_id_not_a_discovery_report(self):
         self.run_bridge(busy=set())
@@ -1287,10 +1287,9 @@ class DeliveryPortTests(unittest.TestCase):
         self.assertNotIn("--mdns-capture", self.command)
 
     def test_a_busy_8088_moves_to_8090_and_the_firewall_follows(self):
-        # 8089 is the phase port, so it is never offered for the bridge.
         port, opened, recorded, _ = self.run_bridge(busy={8088})
         self.assertEqual((port, recorded), ("8090", "8090"))
-        self.assertEqual(opened, [[8089, 8090]])
+        self.assertEqual(opened, [[8090]])
 
     def test_every_port_busy_stops_before_anything_is_sent(self):
         port, opened, _, error = self.run_bridge(busy={8088, *range(8090, 8100)})

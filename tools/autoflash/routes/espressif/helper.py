@@ -617,7 +617,7 @@ def step_bootloader(ctx: Context) -> dict[str, Any]:
     copy = tasmota is None and layout.sonoff_table_at != plans.TABLE_ADDRESS
     bootloader = images.published_bootloader(chip)
     plan = plans.bootloader(bootloader, address=chip.bootloader_at,
-                            table_sha256=plans.sha256(tasmota) if tasmota else layout.table_sha256, running=None,
+                            table_sha256=plans.sha256(tasmota) if tasmota else layout.table_sha256,
                             table_copy=layout.table if copy else None)
     # Which it is, for an update later to tell whether a newer one is to come
     # (onward.written_bootloader): ESPHome cannot say.

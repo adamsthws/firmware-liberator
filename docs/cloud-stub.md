@@ -567,7 +567,7 @@ All in the emulator, on an S60 unless said.
   run's did.
 - **The installer is sent again through the stub.** The whole fault suite
   runs on it ([testing.md](testing.md#reading-its-results-espressif)). After a
-  power cut at C3 or D1, or the network gone at C3fb, the device went back to
+  power cut at C3, or the network gone at C3fb, the device went back to
   Sonoff's firmware, the installer went again through the stub (twice after
   the C3 cut), and the device converted.
 - **A device with no clock restarts unseen.** The stub's device gets no NTP
@@ -589,27 +589,14 @@ All in the emulator, on an S60 unless said.
   the emulator's signal fix,
   [lcgamboa/qemu #16](https://github.com/lcgamboa/qemu/pull/16)). From
   Sonoff's firmware the tool reads the advert at A2; from Tasmota, `Status 11`
-  at L1; from ESPHome at X1, its `WiFi Signal` sensor
+  at L2; from ESPHome at X3, its `WiFi Signal` sensor
   (`/sensor/WiFi%20Signal` answered
   `{"id":"sensor/WiFi Signal","value":-18,"state":"-18 dBm"}`), or else the
   line its native API prints in its configuration dump
   (`Signal strength: -19 dB`) where the API has no encryption key. This
-  project's ESPHome has the sensor and no key. An ESPHome giving neither is
-  first read at D4, as the recovery Safeboot between gives none: it answers
-  `Status 11`, `Status 0` and `WiFiScan` with `Unknown`, and shows no signal
-  on its pages or console. D4, E1 and I1 read it again; a weak signal is
-  asked about once a run, and the report gives the lowest reading.
-
-  | Run | Readings, dBm | Reported |
-  |---|---|---|
-  | Sonoff to Tasmota | A2 -21, D4 -18, E1 -21 | -21 |
-  | Sonoff to ESPHome | A2 -17, D4 -24, I1 -21 (another: A2 -21, D4 -23, I1 -24) | -24 |
-  | ESPHome with no sensor, before the API read, to Tasmota | D4 -21, E1 -23 | -23 |
-  | The same with the API read | X1 -23, D4 -19, E1 -22 | -23 |
-  | ESPHome with the sensor to Tasmota | X1 -18, D4 -20, E1 -18 | -20 |
-  | Tasmota to ESPHome | L1 -19 | |
-
-  Tasmota's own reports gave -17, -22 and -19 dBm in other runs.
+  project's ESPHome has the sensor and no key. A weak signal is
+  asked about once a run, and the report gives the lowest reading. Runs read
+  between -17 and -24 dBm.
 - **A readout of every device in an account** works, each readout sent to the
   API Worker's own code (`website/api/index.js` under Node, its R2 bucket a
   folder) through `AUTOFLASH_READOUT_URL`

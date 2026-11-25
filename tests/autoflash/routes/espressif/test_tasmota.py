@@ -15,8 +15,7 @@ from tools.autoflash import detect, errors, join, kinds, names, output, prompts,
 from tools.autoflash.routes import espressif, update
 from tools.autoflash.routes.espressif import evidence, tasmota
 from tools.autoflash.state import RunState
-from tools.espressif.safeboot import prepare_imprinted_bundle
-from tools.espressif.safeboot.safeboot_migration import OFFICIAL_TASMOTA_VERSION
+from tools.espressif.tasmota_release import OFFICIAL_TASMOTA_VERSION, BundleError
 
 
 class PrepareUpdateTests(RouteTestCase):
@@ -30,14 +29,14 @@ class PrepareUpdateTests(RouteTestCase):
         default = ctx.manifest_path if not own_bundle else Path("/elsewhere/manifest.json")
         with mock.patch.object(espressif.bundle, "default_manifest", return_value=default), \
                 mock.patch.object(espressif.bundle, "build_official",
-                                  side_effect=None if fetched else prepare_imprinted_bundle.BundleError("offline")) \
+                                  side_effect=None if fetched else BundleError("offline")) \
                 as built, mock.patch.object(output, "say"):
             return tasmota.prepare_update(ctx), built
 
     def test_the_bundle_is_built_again_of_this_release(self):
         prepared, built = self.prepare()
         self.assertTrue(prepared)
-        self.assertIsNone(built.call_args.kwargs["release"])   # this release's, not the device's
+        self.assertIsNone(built.call_args.kwargs.get("release"))   # this release's, not the device's
 
     def test_not_a_bundle_of_the_persons_own(self):
         prepared, built = self.prepare(own_bundle=True)
@@ -474,7 +473,7 @@ class MotorSetUpTests(unittest.TestCase):
 class OfficialTasmotaSeenTests(unittest.TestCase):
     """F2 - official Tasmota is seen running only from what it says it is: a
     device restarting does not answer its page for a moment (seen in the fault
-    suite taken for Tasmota, while it came back on the startup firmware)."""
+    suite taken for Tasmota, while it came back on its safeboot)."""
 
     def wait(self, versions, setup=None):
         from types import SimpleNamespace
@@ -497,21 +496,21 @@ class OfficialTasmotaSeenTests(unittest.TestCase):
         outcome = self.wait(["", "", "15.6.0(release-tasmota32)"])
         self.assertEqual(outcome, "rejoined the network")
 
-    def test_silence_over_a_minute_is_not_the_startup_firmware(self):
+    def test_silence_over_a_minute_is_not_the_safeboot(self):
         self.assertEqual(self.wait([""] * 20 + ["15.6.0(release-tasmota32)"]), "rejoined the network")
 
-    def test_the_startup_firmware_answering_before_it_restarts_is_not_the_end(self):
+    def test_the_safeboot_answering_before_it_restarts_is_not_the_end(self):
         self.assertEqual(self.wait(["15.6.0(safeboot)"] * 3 + ["15.6.0(release-tasmota32)"]),
                          "rejoined the network")
 
-    def test_still_on_the_startup_firmware_a_minute_on_did_not_take(self):
-        self.assertEqual(self.wait(["15.6.0(safeboot)"] * 20), "startup firmware")
+    def test_still_on_the_safeboot_a_minute_on_did_not_take(self):
+        self.assertEqual(self.wait(["15.6.0(safeboot)"] * 20), "safeboot")
 
     def test_one_that_did_not_take_is_sent_again(self):
         from unittest import mock
-        with mock.patch.object(tasmota, "upload_to_startup_firmware", return_value="http:20s") as up, \
+        with mock.patch.object(tasmota, "upload_to_safeboot", return_value="http:20s") as up, \
              mock.patch.object(tasmota, "wait_for_official",
-                               side_effect=["startup firmware", "rejoined the network"]), \
+                               side_effect=["safeboot", "rejoined the network"]), \
              mock.patch.object(output, "tell") as told:
             how, outcome = tasmota.install_official(object(), Path("tasmota32c3.bin"))
         self.assertEqual((up.call_count, outcome), (2, "rejoined the network"))
@@ -519,14 +518,14 @@ class OfficialTasmotaSeenTests(unittest.TestCase):
 
     def test_three_that_do_not_take_stop_with_the_reason(self):
         from unittest import mock
-        with mock.patch.object(tasmota, "upload_to_startup_firmware", return_value="http:20s"), \
-             mock.patch.object(tasmota, "wait_for_official", return_value="startup firmware") as waited, \
+        with mock.patch.object(tasmota, "upload_to_safeboot", return_value="http:20s"), \
+             mock.patch.object(tasmota, "wait_for_official", return_value="safeboot") as waited, \
              mock.patch.object(output, "tell"):
             with self.assertRaisesRegex(errors.Abort, "did not take"):
                 tasmota.install_official(object(), Path("tasmota32c3.bin"))
         self.assertEqual(waited.call_count, tasmota.UPLOAD_ATTEMPTS)
 
-    def test_f4_finding_the_startup_firmware_sends_official_tasmota_again(self):
+    def test_f4_finding_the_safeboot_sends_official_tasmota_again(self):
         from types import SimpleNamespace
         from unittest import mock
         on_startup = [True]
@@ -590,7 +589,7 @@ class BackAfterResetTests(unittest.TestCase):
 
 
 class StalledUploadTests(unittest.TestCase):
-    """F2 - an upload to the startup firmware that stalls is tried again from
+    """F2 - an upload to the safeboot that stalls is tried again from
     a restart, three tries in all, before it is left to the person."""
 
     def upload(self, uploads, back=True, restart_answers=True):
@@ -618,12 +617,12 @@ class StalledUploadTests(unittest.TestCase):
 
         ctx = SimpleNamespace(device=SimpleNamespace(upload_firmware=upload_firmware, command=command,
                                                      reachable=reachable))
-        with mock.patch.object(tasmota, "recovery_firmware_up", return_value=back), \
+        with mock.patch.object(tasmota, "safeboot_up", return_value=back), \
              mock.patch.object(tasmota, "upload_or_prompt_by_hand", return_value="manual") as by_hand, \
              mock.patch.object(time, "sleep"), \
              mock.patch.object(output, "tell") as told, mock.patch.object(output, "say"):
             try:
-                result = tasmota.upload_to_startup_firmware(ctx, Path("tasmota32c3.bin"))
+                result = tasmota.upload_to_safeboot(ctx, Path("tasmota32c3.bin"))
             except errors.Abort as exc:
                 result = exc
         return result, events, by_hand.called, " ".join(str(c.args[0]) for c in told.call_args_list)
@@ -668,45 +667,6 @@ class StalledUploadTests(unittest.TestCase):
         self.assertFalse(by_hand)
 
 
-class StartupSettingsReportTests(unittest.TestCase):
-    """F2 keeps what the startup firmware said about saving the Wi-Fi."""
-
-    def report(self, lines=None, error=None):
-        from types import SimpleNamespace
-        from unittest import mock
-
-        def console_log(**_):
-            if error:
-                raise error
-            return lines
-        with mock.patch.object(output, "say") as said:
-            note = tasmota.startup_settings_report(SimpleNamespace(console_log=console_log))
-        return note, " ".join(str(c.args[0]) for c in said.call_args_list)
-
-    def test_a_saved_record_is_reported(self):
-        note, text = self.report(["00:00:00.255 Autoflash recovery Wi-Fi defaults active",
-                                  "00:00:00.316 Autoflash recovery: Wi-Fi settings saved for the next firmware"])
-        self.assertEqual(note, "Autoflash recovery: Wi-Fi settings saved for the next firmware")
-        self.assertIn("should join your network by itself", text)
-
-    def test_a_failure_is_explained_and_the_fallback_named(self):
-        note, text = self.report(["00:00:00.300 Autoflash recovery: settings not saved, read-back failed (4354)"])
-        self.assertIn("read-back failed", note)
-        self.assertIn("its own network instead", text)
-        self.assertIn("Tasmota: settings not saved, read-back failed (4354).", text)
-
-    def test_the_startup_firmware_from_before_its_rename_is_read_too(self):
-        # A device a run from an older checkout left on the startup firmware.
-        note, text = self.report(["00:00:00.300 S60 recovery: settings not saved, NVS wipe failed (-1)"])
-        self.assertEqual(note, "S60 recovery: settings not saved, NVS wipe failed (-1)")
-        self.assertIn("Tasmota: settings not saved, NVS wipe failed (-1).", text)
-
-    def test_an_unreadable_log_does_not_stop_the_run(self):
-        from tools.autoflash.device import DeviceError
-        self.assertIsNone(self.report(error=DeviceError("no answer"))[0])
-        self.assertIsNone(self.report(lines=["00:00:01 WIF: Connected"])[0])
-
-
 class RecoveryWaitTests(unittest.TestCase):
     def ctx(self, versions):
         device = types.SimpleNamespace(host="192.0.2.50", firmware_version=lambda: next(versions),
@@ -716,19 +676,19 @@ class RecoveryWaitTests(unittest.TestCase):
     def test_it_is_seen_once_the_version_says_safeboot(self):
         ctx = self.ctx(iter(["15.6.0(tasmota)", "15.6.0(safeboot)"]))
         with mock.patch.object(time, "sleep"), mock.patch.object(output, "say"):
-            self.assertTrue(tasmota.recovery_firmware_up(ctx, 0.0, within=300))
+            self.assertTrue(tasmota.safeboot_up(ctx, 0.0, within=300))
 
     def test_one_that_gives_no_version_is_seen_by_its_page(self):
         ctx = self.ctx(iter(lambda: "", None))
         ctx.device.is_safeboot = lambda: True
         with mock.patch.object(time, "sleep"), mock.patch.object(output, "say"):
-            self.assertTrue(tasmota.recovery_firmware_up(ctx, 0.0, within=300))
+            self.assertTrue(tasmota.safeboot_up(ctx, 0.0, within=300))
 
     def test_it_gives_up_on_this_window_without_stopping_the_run(self):
         clock = iter(range(0, 1000, 100))
         ctx = self.ctx(iter(lambda: "15.6.0(tasmota)", None))
         with mock.patch.object(time, "sleep"), mock.patch.object(time, "monotonic", lambda: next(clock)):
-            self.assertFalse(tasmota.recovery_firmware_up(ctx, 0.0, within=300))
+            self.assertFalse(tasmota.safeboot_up(ctx, 0.0, within=300))
 
 
 class StepCanonicalWaitTests(unittest.TestCase):
@@ -738,11 +698,10 @@ class StepCanonicalWaitTests(unittest.TestCase):
     def wait(self, seen, through=False):
         ctx = types.SimpleNamespace(state=types.SimpleNamespace(data={}, input={"device_kind": "sonoff-s60"}.get),
                                     device=types.SimpleNamespace())
-        with mock.patch.object(tasmota, "recovery_firmware_up", side_effect=seen), \
+        with mock.patch.object(tasmota, "safeboot_up", side_effect=seen), \
                 mock.patch.object(tasmota.names, "our_setup_network", return_value="autoflash-recovery-CDEF"), \
                 mock.patch.object(tasmota, "safeboot_through_own_network", return_value=through) as self.own, \
                 mock.patch.object(tasmota.runs, "run_source", return_value="sonoff"), \
-                mock.patch.object(tasmota, "startup_settings_report", return_value=None), \
                 mock.patch.object(tasmota, "install_official", return_value=("uploaded", "rejoined")), \
                 mock.patch.object(tasmota.prompts, "section"), mock.patch.object(time, "sleep"), \
                 mock.patch.object(tasmota.prompts, "ask_choice", return_value=0) as asked, \
@@ -767,7 +726,7 @@ class StepCanonicalWaitTests(unittest.TestCase):
         clock = iter(range(0, 1000, 10))
         with mock.patch.object(time, "sleep"), mock.patch.object(time, "monotonic", lambda: next(clock)), \
                 mock.patch.object(tasmota.join, "on_a_device_network", return_value=False):
-            self.assertFalse(tasmota.recovery_firmware_up(ctx, 0.0, within=300, own_network=watch))
+            self.assertFalse(tasmota.safeboot_up(ctx, 0.0, within=300, own_network=watch))
         watch.up.assert_called_once()
 
     def test_through_its_own_network_it_is_given_the_wifi_as_tasmotas_page_takes_it(self):

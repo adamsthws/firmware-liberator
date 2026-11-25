@@ -1,15 +1,12 @@
 """A run's context (tools/autoflash/context.py): its eWeLink account and a
-password given for it, its Wi-Fi typed only as the fallback, and the port
-its phases are served on."""
+password given for it, and its Wi-Fi typed only as the fallback."""
 import json
-import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from tools.autoflash import context, errors, firewall, hostsys, output, prompts, runs, wifi
-from tools.autoflash.state import RunState
+from tools.autoflash import context, output, prompts, runs, wifi
 
 
 class WifiFallbackTests(unittest.TestCase):
@@ -316,49 +313,6 @@ class NextDeviceSignInTests(unittest.TestCase):
                               _ewelink_password=None, ewelink=context.Account(mock.Mock()))
         context.Context.keep_sign_in(ctx, last)
         self.assertEqual((inputs, ctx._ewelink_password, ctx.ewelink.held), ({}, None, None))
-
-
-class PhasePortTests(unittest.TestCase):
-    """The migration steps are served on 8089 unless something else has it."""
-
-    def runner(self, busy, delivered="8088"):
-        from types import SimpleNamespace
-        with tempfile.TemporaryDirectory() as directory:
-            state = RunState.open(Path(directory))
-            state.set_input("delivery_port", delivered)
-            state.set_input("device_kind", "sonoff-s60")
-            ctx = SimpleNamespace(state=state, manifest_path=Path("m.json"), evidence=Path("e"),
-                                  listen_ip=lambda: "192.0.2.141", device=object(),
-                                  recovery_bytes=lambda: b"recovery")
-            opened = []
-            with mock.patch.object(hostsys, "port_is_free", lambda ip, port: port not in busy), \
-                 mock.patch.object(firewall, "ensure_firewall",
-                                   lambda c: opened.append(firewall.firewall_ports(c))), \
-                 mock.patch.object(context, "PhaseRunner") as runner, \
-                 mock.patch.object(output, "say"):
-                try:
-                    self.assertIs(context.Context.phase_runner(ctx), runner.return_value)
-                    self.assertIs(ctx.last_runner, runner.return_value)
-                    # Given the startup firmware unless told otherwise (a restore).
-                    self.assertEqual(runner.call_args.kwargs["recovery"], b"recovery")
-                    error = None
-                except errors.Abort as exc:
-                    error = str(exc)
-            port = runner.call_args.kwargs["listen_port"] if runner.called else None
-            return port, opened, state.input("phase_port"), error
-
-    def test_8089_is_used_when_free(self):
-        self.assertEqual(self.runner(busy=set())[:3], (8089, [[8088, 8089]], "8089"))
-
-    def test_a_busy_8089_moves_to_8100_and_the_firewall_follows(self):
-        # The bridge may have been served on 8090-8099; the phases stay clear of those.
-        self.assertEqual(self.runner(busy={8089}, delivered="8090")[:3], (8100, [[8090, 8100]], "8100"))
-
-    def test_every_port_busy_stops_before_anything_is_sent(self):
-        port, opened, _, error = self.runner(busy={8089, *range(8100, 8110)})
-        self.assertIsNone(port)
-        self.assertEqual(opened, [])
-        self.assertIn("all in use", error)
 
 
 class GivenPasswordTests(unittest.TestCase):

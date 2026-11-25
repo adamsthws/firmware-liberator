@@ -19,6 +19,45 @@ HAVE_OFFICIAL = all(path.exists() and hashlib.sha256(path.read_bytes()).hexdiges
                     for name, path in FILES.items())
 
 
+partition_sector = migration.partition_sector
+
+
+class TargetTableTests(unittest.TestCase):
+    def test_the_table_written_is_tasmotas_with_the_identitys_sector(self):
+        from tools.espressif import layouts
+        official = partition_sector(migration.OFFICIAL_PARTITIONS)
+        self.assertEqual(migration.sha256_bytes(official), migration.OFFICIAL_TABLE_SHA256)  # as the factory image has it
+        table = migration.target_table(official)
+        self.assertEqual(migration.sha256_bytes(table), migration.TARGET_TABLE_SHA256)
+        entries = {e["label"]: e for e in migration.parse_partition_sector(table)["entries"]}
+        self.assertEqual((entries["spiffs"]["offset"], entries["spiffs"]["end"]), (0x3B0000, 0x3FF000))
+        self.assertEqual((entries["sonoff"]["type"], entries["sonoff"]["subtype"], entries["sonoff"]["offset"],
+                          entries["sonoff"]["end"]), (0x01, 0x40, 0x3FF000, 0x400000))
+        # Everything else as Tasmota has it.
+        self.assertEqual(migration.parse_partition_sector(table)["entries"][:4],
+                         migration.parse_partition_sector(official)["entries"][:4])
+        for other in (partition_sector(migration.TARGET_PARTITIONS), layouts.SONOFF_DUAL_OTA.table):
+            with self.assertRaisesRegex(ValueError, "partition entries differ|official"):
+                migration.target_table(other)
+
+
+class TasmotaTableTests(unittest.TestCase):
+    """A bundle's table (validate_official) is either Tasmota table this tool
+    converts to: a device converted before the identity's sector was added
+    has Tasmota's own."""
+
+    def test_either_reviewed_table_is_taken(self):
+        for partitions in (migration.TARGET_PARTITIONS, migration.OFFICIAL_PARTITIONS):
+            with self.subTest(entries=len(partitions)):
+                migration.require_tasmota_table(migration.parse_partition_sector(partition_sector(partitions)))
+
+    def test_any_other_is_refused(self):
+        changed = tuple(entry if entry[0] != "spiffs" else (*entry[:4], 0x040000, 0)
+                        for entry in migration.OFFICIAL_PARTITIONS)
+        with self.assertRaisesRegex(ValueError, "partition entries differ"):
+            migration.require_tasmota_table(migration.parse_partition_sector(partition_sector(changed)))
+
+
 class DownloadTests(unittest.TestCase):
     def test_the_official_files_are_fetched_through_the_retrying_download(self):
         with mock.patch.object(migration.hostsys, "download", return_value=b"file") as fetched:
@@ -33,7 +72,6 @@ class RequireOfficialTests(unittest.TestCase):
                 "artifacts": {name: dict(pin) for name, pin in PINS.items()}}
 
     def test_the_official_files_alone_are_enough(self):
-        # No interim Tasmota or startup firmware: those are the hub's.
         self.assertIsNone(migration.require_official_artifacts(self.manifest(), current_only=True))
 
     def test_a_file_other_than_the_pinned_one_is_refused(self):

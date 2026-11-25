@@ -443,8 +443,8 @@ class TasmotaWebPasswordTests(FirmwareSearchCase):
                 mock.patch.object(prompts, "ask_secret", return_value="s3cret-71"):
             unlock.unlock_tasmota(ctx)
         self.assertEqual(ctx.web_password, "s3cret-71")
-        # Past L1 the device runs only firmware this tool put on; from ESPHome, none of the device's Tasmota.
-        for inputs in ({"source": "tasmota", "done": ("L1",)}, {"source": "esphome"}, {}):
+        # Past L2 the device runs only firmware this tool put on; from ESPHome, none of the device's Tasmota.
+        for inputs in ({"source": "tasmota", "done": ("L2",)}, {"source": "esphome"}, {}):
             ctx = self.ctx(device_ip="192.0.2.137", **inputs)
             ctx.device = mock.Mock()
             unlock.unlock_tasmota(ctx)

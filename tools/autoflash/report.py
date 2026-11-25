@@ -112,7 +112,7 @@ def run_result(ctx: Context, ending: str) -> str:
             return f"put back on {routes.FIRMWARES[runs.run_firmware(ctx.state)]}"
         return "updated" if runs.run_source(ctx.state) == "outdated" else "converted"
     # The stage that failed, not the first left to do: a failure may have sent
-    # earlier steps back to be done again (E3 refused as changed sends E1, E2).
+    # earlier steps back to be done again (errors.GoBack).
     failed = getattr(ctx, "last_failed_step", "")
     stopped = next(((number, step) for number, (step, _, _) in enumerate(routes.STEPS, 1)
                     if (step == failed if failed else not ctx.state.is_done(step))), None)
@@ -250,8 +250,8 @@ def report_fields(ctx: Context, hardware: dict[str, str] | None = None,
           if espressif and firmware == "sonoff" else []),
         ("OS", computer_description()),
         ("Python", python_description()),
-        # How long it took, each stage's time and how long it kept the device
-        # busy are not shown: the report sent carries them (report_data).
+        # How long it took and each stage's time are not shown: the report
+        # sent carries them (report_data).
         ("Retries", ", ".join(retried) or "none"),
         ("Signal", f"{signal} dBm" if isinstance(signal, int) else "not recorded"),
         # Only where the route has it: the Wi-Fi typed is an Espressif route's.

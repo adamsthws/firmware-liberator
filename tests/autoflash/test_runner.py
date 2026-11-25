@@ -11,7 +11,6 @@ from unittest import mock
 
 from tools.autoflash import device, errors, firewall, join, output, prompts, report, report_data, routes, runner, runs
 from tools.autoflash import safety_locks, unlock
-from tools.autoflash.phases import PhaseError
 from tools.autoflash.routes import espressif, update
 from tools.autoflash.routes.espressif import bundle, evidence, tasmota
 from tools.autoflash.state import ATTEMPTED, DONE, FAILED, RunState
@@ -649,7 +648,7 @@ class RetryTests(unittest.TestCase):
         self.assertEqual(state.data["captures"]["A2.read"], 7)
         self.assertEqual(state.data["captures"]["A2.attempts"], 1)
 
-    def test_a_phase_with_no_result_keeps_the_commit_attempted(self):
+    def test_a_step_stopped_part_way_stays_attempted_where_the_device_can_say(self):
         from types import SimpleNamespace
         from unittest import mock
 
@@ -658,7 +657,7 @@ class RetryTests(unittest.TestCase):
             self.addCleanup(directory.cleanup)
             state = s60_run(Path(directory.name))
             title, _ = routes.STEP_INDEX[step]
-            failing = mock.Mock(side_effect=PhaseError("the device stopped the commit without reaching this computer"))
+            failing = mock.Mock(side_effect=errors.StoppedPartWay("the transfer stopped part way"))
             with mock.patch.dict(routes.STEP_INDEX, {step: (title, failing)}), \
                  mock.patch.object(routes, "begin_stage"), \
                  mock.patch.object(output, "stage_end"), \
@@ -770,7 +769,7 @@ class StageTimingTests(unittest.TestCase):
                 else:
                     self.assertIsNone(ctx.crash_site)
 
-    def test_a_stage_that_fails_has_its_time_and_the_devices_busy_time_kept(self):
+    def test_a_stage_that_fails_has_its_time_kept(self):
         from types import SimpleNamespace
         from unittest import mock
 
@@ -780,8 +779,7 @@ class StageTimingTests(unittest.TestCase):
         ctx = SimpleNamespace(state=state, dry_run=False)
 
         def stage(context):
-            context.last_runner = SimpleNamespace(busy_seconds=41.5)
-            raise PhaseError("the device stopped the stage without reaching this computer")
+            raise errors.Abort("the device did not answer the stage")
         title, _ = routes.STEP_INDEX["D5"]
         with mock.patch.dict(routes.STEP_INDEX, {"D5": (title, stage)}), \
              mock.patch.object(routes, "begin_stage"), \
@@ -790,19 +788,7 @@ class StageTimingTests(unittest.TestCase):
             self.assertEqual(runner.execute(ctx, "D5"), 1)
         captures = state.data["captures"]
         self.assertIsInstance(captures["D5.seconds"], int)
-        self.assertEqual(captures["D5.device_busy_seconds"], 41.5)
-        self.assertIn("without reaching", ctx.last_failure)
-
-        # A quicker try after it keeps the longest: how near the device came to stopping.
-        def quicker(context):
-            context.last_runner = SimpleNamespace(busy_seconds=3.0)
-            raise PhaseError("the device did not fetch the stage instructions")
-        with mock.patch.dict(routes.STEP_INDEX, {"D5": (title, quicker)}), \
-             mock.patch.object(routes, "begin_stage"), \
-             mock.patch.object(output, "stage_end"), \
-             mock.patch.object(output, "tell"), mock.patch.object(output, "say"):
-            runner.execute(ctx, "D5")
-        self.assertEqual(state.data["captures"]["D5.device_busy_seconds"], 41.5)
+        self.assertIn("did not answer the stage", ctx.last_failure)
 
 
 class GoBackTests(unittest.TestCase):
@@ -974,7 +960,7 @@ class ScreenTests(unittest.TestCase):
         # As a run on 2026-11-08 left it: the device's console line under the
         # stage, the stage stopped, the note it would be tried again - and
         # the stage again under them all.
-        tries = iter([PhaseError("the device stopped the stage without reaching this computer"), None])
+        tries = iter([errors.Abort("the device did not answer the stage"), None])
 
         def stage(ctx):
             failure = next(tries)
@@ -1018,7 +1004,7 @@ class ScreenTests(unittest.TestCase):
         self.assertEqual(unattended_run.stage_problems(screen), [], screen)
 
     def test_a_stage_tried_again_says_retrying_while_it_runs(self):
-        tries = iter([PhaseError("the device stopped the stage without reaching this computer"), None])
+        tries = iter([errors.Abort("the device did not answer the stage"), None])
 
         def stage(ctx):
             failure = next(tries)
@@ -1032,7 +1018,7 @@ class ScreenTests(unittest.TestCase):
 
     def test_the_last_try_stays_to_say_why_the_run_stopped(self):
         def stage(ctx):
-            raise PhaseError("the device stopped the stage without reaching this computer")
+            raise errors.Abort("the device did not answer the stage")
         screen = self.screen([("D5", stage)])
         from tools.repo import unattended_run
         self.assertEqual(unattended_run.stage_problems(screen), [], screen)
@@ -1041,7 +1027,6 @@ class ScreenTests(unittest.TestCase):
 
     def test_every_way_a_stage_ends_leaves_one_line_before_the_next(self):
         from tools.autoflash.errors import Abort
-        from tools.autoflash.phases import DeviceNeverConnected
 
         def raising(exc, note=True):
             def stage(ctx):
@@ -1054,7 +1039,6 @@ class ScreenTests(unittest.TestCase):
             "passed, with a note": lambda ctx: output.tell("    A note") or {},
             "skipped": lambda ctx: {"stage_outcome": "skipped"},
             "refused": raising(Abort("the device refused")),
-            "never connected": raising(DeviceNeverConnected("the device never connected")),
             "went wrong": raising(KeyError("unexpected")),
             "network": raising(ConnectionResetError("connection reset")),
             "went back": raising(errors.GoBack("A2", "ESPHome was not installed", "not installed")),
@@ -1328,16 +1312,6 @@ class UnexpectedErrorTests(unittest.TestCase):
         self.assertEqual(ctx.stopped_at, account.NONE_SUPPORTED)
         self.assertEqual(report_data.question_word(ctx.stopped_at), "no-supported-device")
 
-    def test_a_device_that_never_connected_stops_the_step_with_the_firewall_hint(self):
-        from tools.autoflash.phases import DeviceNeverConnected
-        with mock.patch.object(prompts, "section") as shown, \
-                mock.patch.object(firewall, "firewall_hint", return_value=["the hint"]):
-            code, state, ended, _, told = self.run_step("A2", DeviceNeverConnected("the device never connected"))
-        self.assertEqual((code, state.status("A2")), (1, FAILED))
-        ended.assert_called_once_with("stopped")
-        self.assertEqual(shown.call_args.args[1], ["the hint"])
-        self.assertEqual(told.call_args.args[0], "FAILED: the device never connected")
-
     def test_ctrl_c_is_not_swallowed(self):
         with self.assertRaises(KeyboardInterrupt):
             self.run_step("A2", KeyboardInterrupt())
@@ -1473,7 +1447,7 @@ class RunningStepTests(unittest.TestCase):
     def ctx(self):
         from types import SimpleNamespace
         state = mock.Mock(data={"captures": {}}, input=mock.Mock(return_value=None))
-        return SimpleNamespace(state=state, last_runner=None, running_step=None)
+        return SimpleNamespace(state=state, running_step=None)
 
     def test_a_step_done_leaves_none_under_way(self):
         ctx = self.ctx()

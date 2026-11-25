@@ -80,7 +80,6 @@ class RouteTests(RouteTestCase):
         with mock.patch.object(bundle, "bundle_of_this_version") as checked:
             espressif.resume_check(ctx)
         checked.assert_called_once_with(ctx)
-        self.assertIs(bundle.kind_of(ctx), bundle.KINDS["official"])
 
     def test_the_installer_is_sent_from_a_converted_device_as_from_sonoffs_firmware(self):
         self.addCleanup(routes.apply_target, "tasmota")

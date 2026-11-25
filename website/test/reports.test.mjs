@@ -79,6 +79,18 @@ test("a report the tool makes is kept, on the day it came in, and nothing of whe
   assert.ok(!Object.values(kept).some((value) => String(value).includes("15:30")), "no time of day");
 });
 
+test("a stage's busy time, which only releases before 4.0.0 send, is kept as 0 where a report has none", async () => {
+  const bindings = env();
+  const earlier = report({ device_hash: hashOf(1) });
+  const stages = Object.fromEntries(Object.entries(earlier.stages).map(([stage, { busy, ...rest }]) => [stage, rest]));
+  const now = report({ device_hash: hashOf(2), stages });
+  assert.deepEqual((await send(bindings, [earlier, now])).accepted, [earlier.id, now.id]);
+  const busy = (id) => rows(bindings, "SELECT busy FROM report_stages WHERE id = ? ORDER BY stage", id)
+    .map((row) => row.busy);
+  assert.deepEqual(busy(earlier.id), Object.keys(earlier.stages).sort().map((stage) => earlier.stages[stage].busy));
+  assert.deepEqual(busy(now.id), Object.keys(stages).map(() => 0));
+});
+
 test("the device is kept as a keyed hash, never as the tool sent it", async () => {
   const bindings = env();
   await send(bindings, [report({ device_hash: hashOf(1) })]);

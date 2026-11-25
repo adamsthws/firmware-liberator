@@ -362,26 +362,25 @@ From release 4.0.0 the installer writes over Sonoff's firmware only as it
 writes the final firmware's start (I1 to ESPHome, S1 to Tasmota), so a device
 saved after D5 still holds Sonoff's firmware and is not public. The published
 starts were made on the interim Tasmota of an earlier release's routes, which
-a run no longer carries on (it says so, and `--new` takes the device on):
+a run no longer carries on (it says so, and stops before writing anything):
 `public_devices.py test` stops there until starts on the new routes are
 published. A device's check
 (`tools/repo/emulator_check.py`), the S60's among them, starts from the
 device's public dump instead ([updating-firmware.md](updating-firmware.md#5-test)).
 
 `tools/espressif/emulator/sanitise_device.py` makes one from a device kept past
-D5 on a test copy's made-up MAC (`copy_device.py`), rebuilding the flash from
+S1 on a test copy's made-up MAC (`copy_device.py`), rebuilding the flash from
 blank with only what it shows to be public:
 
 - **From the flash:** the bootloader, partition table and app images, each byte
-  for byte a published file in `artifacts/`; the startup firmware, the published
-  one with the emulator's open network written in; the boot selection; and the
-  interim Tasmota's settings, naming only that network. Not Sonoff's settings
-  (its eWeLink keys, the Wi-Fi it was set up with, its calibration), the copy
-  the repartition keeps, or any leftover.
+  for byte a published file (in `artifacts/`, or official Tasmota's Safeboot as
+  `firmware.json` pins it); the boot selection; and Tasmota's settings, naming
+  only the emulator's open network. Not Sonoff's settings (its eWeLink keys,
+  the Wi-Fi it was set up with, its calibration), or any leftover.
 - **From the eFuses:** the MAC, and what every chip of the kind shares (its
   revision and package, which the bootloader checks, and the flash's type).
   Nothing measured on the one chip: not its calibration, nor its factory ID.
-- **From the computer's files:** the run's state and its steps' reports, with
+- **From the computer's files:** the run's state, its steps' results in it, with
   the account and eWeLink device made placeholders; not the Sonoff backup, the
   logs or the firmware bundle.
 

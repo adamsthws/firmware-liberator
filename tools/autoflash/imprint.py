@@ -172,26 +172,6 @@ def find_build_paths(image: bytes) -> list[bytes]:
     return sorted({match.group(0) for match in BUILD_PATH_PATTERN.finditer(image)})
 
 
-def redact_build_paths(image: bytes, replacement: bytes = b"/build") -> bytes:
-    """Overwrite build paths in place, then repair the image.
-
-    The replacement is written into the same bytes and NUL-padded, so the string
-    stays valid and nothing moves - only a log message becomes less specific.
-    """
-    patched = bytearray(image)
-    for path in find_build_paths(bytes(image)):
-        start = 0
-        while True:
-            at = patched.find(path, start)
-            if at < 0:
-                break
-            tail = path.rsplit(b"/", 1)[-1]
-            neutral = (replacement + b"/" + tail)[: len(path)]
-            patched[at : at + len(path)] = neutral.ljust(len(path), b"\0")
-            start = at + len(path)
-    return repair_image(bytes(patched))
-
-
 def has_placeholders(image: bytes) -> bool:
     """True when both placeholder strings are present and untouched."""
     ssid_marker, password_marker = markers_of(image)

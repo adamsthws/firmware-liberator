@@ -217,8 +217,7 @@ def stopped_step(ctx: Context) -> str | None:
 
 
 def stages(ctx: Context) -> dict[str, dict[str, int]]:
-    """Each step the run timed: its seconds, how long it kept the device busy,
-    how many times it was tried, how long it waited on the person, why this
+    """Each step the run timed: its seconds, how many times it was tried, how long it waited on the person, why this
     computer joined a device's own network in it, if it did, and how many times the
     person was asked to switch the device off and on: where the setup network
     and power cycles, which a run should never need, keep being needed."""
@@ -228,12 +227,10 @@ def stages(ctx: Context) -> dict[str, dict[str, int]]:
         seconds = captures.get(f"{step}.seconds")
         if not isinstance(seconds, (int, float)) or isinstance(seconds, bool):
             continue
-        busy = captures.get(f"{step}.device_busy_seconds")
         tries = captures.get(f"{step}.attempts")
         waited = captures.get(f"{step}.waited")
         cycles = captures.get(f"{step}.power_cycles")
         found[step] = {"seconds": min(int(seconds), 86400),
-                       "busy": min(int(busy), 86400) if isinstance(busy, (int, float)) else 0,
                        "tries": min(tries, 99) if isinstance(tries, int) and tries > 0 else 1,
                        # How long the person took over its questions.
                        "wait": min(max(int(waited), 0), WAIT_LIMIT) if isinstance(waited, (int, float)) else 0,

@@ -7,6 +7,7 @@ hand (docs/updating-firmware.md), and these say what was missed.
 import io
 import json
 import re
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -15,16 +16,15 @@ from tools.beken import rbl, uf2
 from tools.repo import update_firmware as uf
 from tools.autoflash import kinds, tasmota_settings
 from tools.espressif import chips
-from tools.espressif.safeboot.safeboot_migration import OFFICIAL_URLS, PINNED_ARTIFACTS, sha256_bytes
+from tools.espressif.tasmota_release import OFFICIAL_URLS, official_pins, sha256_bytes
 
 ROOT = Path(__file__).resolve().parents[2]
 PINS = json.loads((ROOT / "artifacts" / "firmware.json").read_text(encoding="utf-8"))
 ESPRESSIF = PINS["espressif"]
 TASMOTA = ESPRESSIF["esp32c3"]["tasmota"]
-# The ESPHome builds of the S60's config: its image, and the ESP32-C3's mover
-# and bootloader, which come of the same release.
-S60_ESPHOME = {"image": ESPRESSIF["sonoff-s60"]["esphome"], "mover": ESPRESSIF["esp32c3"]["mover"],
-               "bootloader": ESPRESSIF["esp32c3"]["bootloader"]}
+# The ESPHome builds of the S60's config: its image, and the ESP32-C3's
+# bootloader, which come of the same release.
+S60_ESPHOME = {"image": ESPRESSIF["sonoff-s60"]["esphome"], "bootloader": ESPRESSIF["esp32c3"]["bootloader"]}
 
 
 class LayoutTests(unittest.TestCase):
@@ -49,6 +49,27 @@ class LayoutTests(unittest.TestCase):
                     if "file" in pin:
                         self.assertTrue(pin["file"].startswith("artifacts/"), pin["file"])
                         self.assertIn("sha256", pin, pin["file"])
+
+    def test_each_pins_config_is_in_the_tree_or_at_its_tag(self):
+        # What builds the pinned file again: a config deleted since is named
+        # with the release ("tag") that still has it.
+        for family in self.FAMILIES:
+            for owner, section in PINS[family].items():
+                for name, pin in section.items():
+                    if "config" not in pin:
+                        continue
+                    with self.subTest(family=family, owner=owner, name=name):
+                        if "tag" not in pin:
+                            self.assertTrue((ROOT / pin["config"]).is_file(), pin["config"])
+                            continue
+                        found = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "-q", "--verify",
+                                                f"refs/tags/{pin['tag']}"], capture_output=True, check=False)
+                        if found.returncode:
+                            self.skipTest(f"{pin['tag']} is not in this clone")
+                        self.assertEqual(subprocess.run(["git", "-C", str(ROOT), "cat-file", "-e",
+                                                         f"{pin['tag']}:{pin['config']}"], capture_output=True,
+                                                        check=False).returncode,
+                                         0, f"{pin['tag']}:{pin['config']}")
 
     def test_each_devices_esphome_is_in_its_own_section_in_either_family(self):
         for kind in kinds.READY:
@@ -81,8 +102,6 @@ class FileNameTests(unittest.TestCase):
         "esphome-sonoff-s60-bootloader-1.2.0.bin": "3792bb665916d69c410c9fd10f69d1a6968e61f2a9e4969829a1c49f9ea6f433",
         "tasmota-settings-template-15.6.0.0.bin": "d63f03cb99540407037f36dc8155ec9b02d24425d3b02c52299713233e98f4a5",
     }
-    # Tasmota's own build, under Tasmota's own name for it.
-    UPSTREAM = {"tasmota32c3-bluetooth.bin"}
 
     @staticmethod
     def published():
@@ -94,16 +113,12 @@ class FileNameTests(unittest.TestCase):
     def owners():
         """Each file published, and what it belongs to: where firmware.json pins
         it, or for those pinned in the code, what the code takes it for."""
-        from tools.autoflash.routes.espressif import images
-        from tools.espressif.safeboot import safeboot_migration
+        from tools.espressif import layouts
         found = {Path(pin["file"]).name: owner for family in ("espressif", "beken")
                  for owner, section in PINS[family].items() for pin in section.values() if "file" in pin}
         for chip in chips.ALL:
-            found.setdefault(safeboot_migration.published_recovery_file(chip).name, chip.key)
-            for path in safeboot_migration.earlier_recovery_files(chip):
-                found.setdefault(path.name, chip.key)
             found.setdefault(tasmota_settings.template_path(ROOT, chip).name, chip.key)
-        found.setdefault(images.SONOFF_TABLE.name, kinds.SONOFF_S60.key)
+        found.setdefault(Path(layouts.SONOFF_DUAL_OTA.table_file).name, kinds.SONOFF_S60.key)
         return found
 
     @staticmethod
@@ -111,7 +126,7 @@ class FileNameTests(unittest.TestCase):
         return f"-{owner}-" in f"-{Path(name).stem}-"
 
     def test_each_published_file_belongs_to_a_chip_or_a_device(self):
-        self.assertEqual(set(self.published()) - self.UPSTREAM - set(self.owners()), set())
+        self.assertEqual(set(self.published()) - set(self.owners()), set())
 
     def test_each_published_file_names_what_it_belongs_to(self):
         published = self.published()
@@ -128,10 +143,9 @@ class FileNameTests(unittest.TestCase):
     def test_update_firmware_names_each_chips_files_by_the_rule(self):
         for chip in chips.ALL:
             for name in uf.CHIP_FILES:
-                file = uf.chip_file(chip, name, version="1.0.0", suffix=".bin", sha="0123456789ab")
+                file = uf.chip_file(chip, name, version="1.0.0", suffix=".bin")
                 self.assertTrue(self.named_by(file, chip.key), file)
                 self.assertFalse(any(self.named_by(file, other.key) for other in chips.ALL if other is not chip), file)
-        self.assertEqual(uf.ESPHOME_BUILDS["mover"][1], uf.chip_file(chips.ESP32C3, "mover"))
         self.assertEqual(uf.BOOTLOADER_FILE, uf.chip_file(chips.ESP32C3, "bootloader"))
 
     def test_a_template_captured_at_another_release_names_its_chip(self):
@@ -139,12 +153,6 @@ class FileNameTests(unittest.TestCase):
         with mock.patch.object(tasmota_settings, "TEMPLATE_VERSION", 0x10000000):
             for chip in chips.ALL:
                 self.assertTrue(self.named_by(tasmota_settings.template_path(ROOT, chip).name, chip.key), chip.key)
-
-    def test_each_chips_mover_is_built_from_its_chips_folder(self):
-        for chip in chips.ALL:
-            self.assertEqual(chip.pin("mover")["config"], f"devices/{chip.key}/mover.yaml", chip.key)
-            self.assertEqual(uf.mover_config(chip), chip.pin("mover")["config"], chip.key)
-        self.assertEqual(uf.ESPHOME_BUILDS["mover"][0], uf.mover_config(chips.ESP32C3))
 
 
 class TasmotaPinTests(unittest.TestCase):
@@ -155,7 +163,7 @@ class TasmotaPinTests(unittest.TestCase):
             self.assertEqual(tasmota["files"][key]["name"], name)
             self.assertEqual(OFFICIAL_URLS[key],
                              f"https://github.com/arendst/Tasmota/releases/download/{tasmota['tag']}/{name}")
-            self.assertEqual(PINNED_ARTIFACTS[key]["sha256"], tasmota["files"][key]["sha256"])
+            self.assertEqual(official_pins(chips.ESP32C3)[key]["sha256"], tasmota["files"][key]["sha256"])
 
     def test_each_earlier_release_is_kept_by_its_files(self):
         current = {(f["size"], f["sha256"]) for f in TASMOTA["files"].values()}
@@ -167,7 +175,7 @@ class TasmotaPinTests(unittest.TestCase):
             for file in entry["files"].values():
                 self.assertNotIn((file["size"], file["sha256"]), current, entry["version"])
 
-    def test_the_release_takes_the_record_the_recovery_safeboot_saves(self):
+    def test_the_release_takes_the_record_the_conversion_writes(self):
         self.assertEqual(TASMOTA["cfg_holder"], tasmota_settings.CFG_HOLDER)
 
 
@@ -226,7 +234,7 @@ class ESPHomePinTests(unittest.TestCase):
             self.assertIn(f"{pin['sha256']}  {Path(pin['file']).name}", sums)
 
     def test_each_app_was_built_as_firmware_json_says(self):
-        for key in ("image", "mover"):
+        for key in ("image",):
             pin = S60_ESPHOME[key]
             described = uf.app_description((ROOT / pin["file"]).read_bytes())
             self.assertEqual(described["version"], pin["esphome"], key)
@@ -236,7 +244,7 @@ class ESPHomePinTests(unittest.TestCase):
         # A config changed and its version raised, but not yet built and
         # published, fails here: what Home Assistant adopts must be what the
         # tool installs.
-        for key in ("image", "mover"):
+        for key in ("image",):
             pin = S60_ESPHOME[key]
             config = (ROOT / pin["config"]).read_text(encoding="utf-8")
             self.assertEqual(uf.config_version(config), pin["version"], key)
@@ -244,7 +252,7 @@ class ESPHomePinTests(unittest.TestCase):
     def test_no_older_build_is_left_in_artifacts(self):
         published = {Path(pin["file"]).name for section in ESPRESSIF.values() for pin in section.values()
                      if "file" in pin}
-        for pattern in ("esphome-sonoff-s60-*.bin", "autoflash-mover-*.bin"):
+        for pattern in ("esphome-sonoff-s60-*.bin",):
             for path in (ROOT / "artifacts").glob(pattern):
                 self.assertIn(path.name, published)
 
@@ -540,10 +548,10 @@ class UpdateHelperTests(unittest.TestCase):
 
     def test_a_factory_image_on_tasmotas_own_table_is_the_layout_the_conversion_writes(self):
         # The conversion adds the entry for the device's Sonoff identity to it
-        # (safeboot_migration.target_table); a factory image already carrying
+        # (tasmota_release.target_table); a factory image already carrying
         # that, or any other, is not Tasmota's.
-        from tests.espressif.safeboot.test_safeboot_migration import partition_sector
-        from tools.espressif.safeboot import safeboot_migration as migration
+        from tests.espressif.test_tasmota_release import partition_sector
+        from tools.espressif import tasmota_release as migration
         for table, refused in ((partition_sector(migration.OFFICIAL_PARTITIONS), "Safeboot"),
                                (partition_sector(migration.TARGET_PARTITIONS), "partition table")):
             factory = bytearray(0x400000)
@@ -1018,8 +1026,7 @@ class UpdateCommandTests(unittest.TestCase):
 
     CONFIG = 'esphome:\n  name: {name}\n  project:\n    name: x\n    version: "{version}"\n'
     # Where each ESPHome build of the S60's config is pinned: its section, and its name there.
-    ESPHOME_PINS = {"image": ("sonoff-s60", "esphome"), "bootloader": ("esp32c3", "bootloader"),
-                    "mover": ("esp32c3", "mover")}
+    ESPHOME_PINS = {"image": ("sonoff-s60", "esphome"), "bootloader": ("esp32c3", "bootloader")}
 
     def setUp(self):
         import tempfile
@@ -1028,15 +1035,14 @@ class UpdateCommandTests(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.root = root = Path(directory.name)
         (root / "artifacts").mkdir()
-        for key, version in (("image", "1.4.0"), ("mover", "1.1.0")):
+        for key, version in (("image", "1.4.0"),):
             (root / uf.ESPHOME_BUILDS[key][0]).parent.mkdir(parents=True)
             (root / uf.ESPHOME_BUILDS[key][0]).write_text(self.CONFIG.format(name=key, version=version),
                                                           encoding="utf-8")
         pins = {"espressif": {"esp32c3": {"tasmota": self.tasmota_pin("15.0.0", earlier=[self.tasmota_pin("14.0.0")])},
                               "sonoff-s60": {}}}
         for key, file, version in (("image", "artifacts/esphome-sonoff-s60-imprintable-1.4.0.bin", "1.4.0"),
-                                   ("bootloader", "artifacts/esphome-sonoff-s60-bootloader-1.2.0.bin", "1.2.0"),
-                                   ("mover", "artifacts/autoflash-mover-1.1.0.bin", "1.1.0")):
+                                   ("bootloader", "artifacts/esphome-sonoff-s60-bootloader-1.2.0.bin", "1.2.0")):
             (root / file).write_bytes(f"{key} {version}".encode())
             owner, name = self.ESPHOME_PINS[key]
             pins["espressif"][owner][name] = {"file": file, "version": version, "esphome": "2026.1.0", "esp_idf": "5.5.5"}
@@ -1137,30 +1143,6 @@ class UpdateCommandTests(unittest.TestCase):
         uf.publish(section, "bridge", "artifacts/new.bin", b"new", {})
         self.assertFalse((self.root / "artifacts" / "old.bin").exists())
         self.assertEqual(section["bridge"]["file"], "artifacts/new.bin")
-
-    def test_a_recovery_safeboot_a_release_published_is_kept_once_replaced(self):
-        # A run that release began put it on at E3, and G1 proves its Wi-Fi by it.
-        from unittest import mock
-        name = "artifacts/autoflash-recovery-safeboot-esp32-imprintable.bin"
-        (self.root / name).write_bytes(b"released")
-        pin = {"file": name, "earlier": [{"file": "artifacts/before.bin", "size": 1, "sha256": "0" * 64}]}
-        with mock.patch.object(uf, "released_file", return_value=True):
-            earlier = uf.kept_recoveries(chips.ESP32, pin)
-        digest = sha256_bytes(b"released")
-        kept = f"artifacts/autoflash-recovery-safeboot-esp32-imprintable-{digest[:12]}.bin"
-        self.assertEqual(earlier, [*pin["earlier"], {"file": kept, "size": 8, "sha256": digest}])
-        self.assertEqual((self.root / kept).read_bytes(), b"released")
-        self.assertIn(f"{digest}  {Path(kept).name}\n", (self.root / "artifacts" / "SHA256SUMS").read_text(encoding="utf-8"))
-        self.assertIn(f"!{kept}\n", (self.root / ".gitignore").read_text(encoding="utf-8"))
-
-    def test_a_recovery_safeboot_no_release_published_is_not_kept(self):
-        from unittest import mock
-        name = "artifacts/autoflash-recovery-safeboot-esp32-imprintable.bin"
-        (self.root / name).write_bytes(b"built since")
-        with mock.patch.object(uf, "released_file", return_value=False):
-            self.assertEqual(uf.kept_recoveries(chips.ESP32, {"file": name}), [])
-        self.assertEqual(sorted(p.name for p in (self.root / "artifacts").glob("autoflash-recovery-*")),
-                         ["autoflash-recovery-safeboot-esp32-imprintable.bin"])
 
     def test_a_part_of_a_chip_that_does_not_exist_is_refused(self):
         code, errors = self.run_main("esp32c3", "tables")
@@ -1263,15 +1245,8 @@ class UpdateCommandTests(unittest.TestCase):
         self.assertNotIn("imprintable-1.4.0", sums)
         self.assertIn(f"!{new}\n", (self.root / ".gitignore").read_text(encoding="utf-8"))
         self.assertIn('version: "2099.1.0-1"', (self.root / "devices/sonoff-s60/esphome.yaml").read_text(encoding="utf-8"))
-        # Neither the mover nor the bootloader, byte for byte the same, is touched.
-        self.assertEqual(self.esphome_pins()["mover"], self.before_pins()["mover"])
+        # The bootloader, byte for byte the same, is not touched.
         self.assertEqual(self.esphome_pins()["bootloader"]["version"], "1.2.0")
-
-    def test_esphome_builds_the_mover_at_its_own_next_minor(self):
-        code, _, built = self.esphome("--no-docs", "--mover")
-        self.assertEqual(code, 0)
-        self.assertEqual(built, [("esphome.yaml", "2099.1.0-1"), ("mover.yaml", "1.2.0")])
-        self.assertEqual(self.esphome_pins()["mover"]["file"], "artifacts/autoflash-mover-esp32c3-1.2.0.bin")
 
     def test_esphome_keeps_the_published_bootloader_unless_told(self):
         self.assertEqual(self.esphome("--no-docs", bootloader=b"another")[0], 0)
@@ -1286,7 +1261,7 @@ class UpdateCommandTests(unittest.TestCase):
         self.assertFalse((self.root / "artifacts/esphome-sonoff-s60-bootloader-1.2.0.bin").exists())
 
     def test_esphome_dry_run_changes_nothing(self):
-        self.assertEqual(self.esphome("--dry-run", "--mover", "--new-bootloader", bootloader=b"another")[0], 0)
+        self.assertEqual(self.esphome("--dry-run", "--new-bootloader", bootloader=b"another")[0], 0)
         self.assertEqual(self.snapshot(), self.before)
 
     def test_esphome_a_build_that_fails_its_checks_changes_nothing(self):
