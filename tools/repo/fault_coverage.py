@@ -26,9 +26,9 @@ NOT_EVERYWHERE: dict[str, tuple[tuple[str, ...], str]] = {
                                          "(readout-stopped-at-question-ctrl-c)"),
     "legacy": (("conversion",), "an earlier release's unfinished run taken up: a readout is never offered back to "
                                 "finish (readout.py)"),
-    "blips": (("conversion", "espressif"), "a Berry phase, or the helper's writes, riding out the network by "
-                                           f"itself: Berry is Tasmota's, and {TASMOTA}; the helper writes nothing "
-                                           "in a readout, which only reads through it (readout_espressif)"),
+    "blips": (("conversion", "espressif"), "the helper's writes riding out the network by themselves: the "
+                                           "helper is the Espressif routes', and writes nothing in a readout, "
+                                           "which only reads through it (readout_espressif)"),
     "lossy-phase": (("conversion", "espressif"), "as blips"),
     "badimage-restart": (("conversion", "beken"), "the run restarting the device to send a refused image afresh, "
                                                   "past its own sends (runner.GO_BACK_LIMIT): an S60's refused image "

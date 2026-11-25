@@ -298,8 +298,11 @@ def run_result(log: str) -> str:
 
 def converted(result: str) -> bool:
     """Whether a run's result (run_result, or a report's Result) says the
-    device was converted."""
-    return result.startswith("Converted")
+    device was converted - or put back on the firmware it came from, where
+    Sonoff's could not be put together (report.run_result's "put back on"):
+    a run that ends there is done too, the firmware it ends on held to the
+    scenario's as any."""
+    return result.startswith(("Converted", "Put back on"))
 
 
 def why_no_report(screen: str) -> str:

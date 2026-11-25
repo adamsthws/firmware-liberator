@@ -5,6 +5,7 @@ import itertools
 import json
 import os
 import tempfile
+import textwrap
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -880,7 +881,7 @@ class ScenarioTests(unittest.TestCase):
             log = Path(directory) / "log"
             log.write_text("--- run\nResult: Converted\n", encoding="utf-8")
             with mock.patch.object(fs.fault_verdicts, "run_result", return_value="said") as read:
-                self.assertEqual(fs.Scenario.screen_result(mock.Mock(log=log)), "said")
+                self.assertEqual(fs.Scenario.screen_result(mock.Mock(log=log, sc={"route": "sonoff>tasmota"})), "said")
         read.assert_called_once_with("--- run\nResult: Converted\n")
 
     def test_a_run_over_before_its_fault_waits_for_all_of_it(self):
@@ -1029,6 +1030,29 @@ class ScenarioTests(unittest.TestCase):
         self.assertTrue(fs.backup_cut([stopped]))
         self.assertTrue(fs.backup_restarted([stopped]))
         self.assertFalse(fs.backup_restarted([stopped, resumed]))
+
+    def test_a_move_carried_on_elsewhere_reports_the_partial_backup_kept_there(self):
+        # Seen in the fault suite: tasmota>esphome:D5:crash-1-then-elsewhere
+        # was failed for "Partial", which is what the other computer keeps.
+        moved = next(sc for sc in fs.elsewhere_scenarios() if sc["route"] == "tasmota>esphome")
+        self.assertEqual(fs.expected_backup_line(moved), fs.records.BACKUP_OUTCOMES["partial"][1])
+        self.assertEqual(fs.expected_backup_line({"route": "tasmota>esphome"}),
+                         fs.records.BACKUP_OUTCOMES["existing"][1])
+        self.assertEqual(fs.expected_backup_line({"route": "nobackup>esphome"}),
+                         records.BACKUP_OUTCOMES["not taken"][1])
+
+    def test_a_move_to_sonoff_carried_on_elsewhere_asks_where_sonoff_keeps_its_own_records(self):
+        # A BASICR4's identity is in its backup on the first computer alone:
+        # the run stops, asking, never put back on another firmware by itself.
+        from tools.autoflash.routes.espressif import sonoff
+        moves = {sc["route"]: sc for sc in fs.elsewhere_scenarios() if sc["route"].endswith(">sonoff")}
+        for kind, wanted in ((kinds.SONOFF_BASICR4, {"esphome>sonoff", "tasmota>sonoff"}), (kinds.SONOFF_S60, set())):
+            with self.subTest(kind=kind.key), mock.patch.object(fs, "DEVICE", kind):
+                self.assertEqual({route for route, sc in moves.items() if fs.asks_instead(sc)}, wanted)
+        with mock.patch.object(fs, "DEVICE", kinds.SONOFF_BASICR4):
+            self.assertFalse(fs.asks_instead({"route": "esphome>sonoff"}))   # on this computer, its backup here
+        wrapped = textwrap.fill(sonoff.ONLY_THERE, 60)
+        self.assertRegex(wrapped, fs.ONLY_THERE)
 
     def test_the_own_network_faults_act_on_the_runs_events(self):
         # They waited on words in a section the run shows quietly.
@@ -1306,8 +1330,108 @@ class ScenarioTests(unittest.TestCase):
             "sonoff>esphome:C3:crash-1-then-elsewhere", "sonoff>esphome:D5:crash-1-then-elsewhere",
             "sonoff>esphome:I1:crash-1-then-elsewhere", "sonoff>tasmota:C3:crash-1-then-elsewhere",
             "sonoff>tasmota:D5:crash-1-then-elsewhere", "sonoff>tasmota:S1self:crash-1-then-elsewhere",
-            "sonoff>tasmota:S1:crash-1-then-elsewhere"]))
+            "sonoff>tasmota:S1:crash-1-then-elsewhere",
+            # The moves, once the helper has answered with its record.
+            *(f"{route}:{step}:crash-1-then-elsewhere" for route, steps in (
+                ("tasmota>esphome", ("D5", "I1")), ("tasmota>sonoff", ("D5", "R1")),
+                ("esphome>tasmota", ("D5", "S1self", "S1")), ("esphome>sonoff", ("D5", "R1"))) for step in steps)]))
         self.assertEqual({(sc["fault"], sc["arg"], sc["at"]) for sc in found.values()}, {("crash", 1, 40)})
+
+    def test_a_conversions_stage_is_one_this_release_has(self):
+        # It named the interim firmware's, the bootloader's and the room's, all gone.
+        self.assertTrue(fs.CONVERSION_STAGE.search("Stage 4 - Stock to recovery bridge"))
+        self.assertTrue(fs.CONVERSION_STAGE.search("Stage 2 - ESPHome's bootloader, once for every firmware"))
+        self.assertFalse(fs.CONVERSION_STAGE.search("Stage 1 - Offline preconditions"))
+
+    def test_each_write_of_a_move_onto_sonoffs_layout_is_cut(self):
+        # From Tasmota's table: the settings over its boot selection, from its
+        # safeboot's first sector on first, then in front of it, the app's first
+        # sector, the selection and the table, inside it the unsafe moment.
+        ids = {sc["id"] for sc in fs.scenarios()}
+        for route, step in (("tasmota>esphome", "I1"), ("tasmota>sonoff", "R1")):
+            for point in fs.ONTO_SONOFF_POINTS:
+                # A BASICR4's fctry and table at 0xC000 on another device's suite.
+                if fs.ONTO_SONOFF_ONLY.get(point, step) == step and point not in ("tfc", "tot"):
+                    self.assertIn(f"{route}:{step}{point}@before:deviceoff-1", ids)
+            # A clearing, which the helper says nothing of: before and after it.
+            self.assertNotIn(f"{route}:{step}thc@during:deviceoff-1", ids)
+            self.assertIn(f"{route}:{step}ttb@inside:deviceoff-1", ids)
+            self.assertNotIn(f"{route}:{step}tsf@inside:deviceoff-1", ids)
+            # After the selection is before the table, judged by the flash there alone.
+            self.assertNotIn(f"{route}:{step}tsel@after:deviceoff-1", ids)
+            self.assertIn(f"{route}:{step}tfr@after:deviceoff-1", ids)
+        self.assertEqual(fs.STARTS_AT["I1thd"], ("phase", "esphome_rest-esphome_head"))
+        self.assertEqual(fs.STARTS_AT["R1tsf"], ("phase", "sonoff_rest-settings"))
+        # Each named for the events its plan's steps begin with (helper.phase): seen,
+        # R1thd NOT-REACHED, waiting for a first sector named for the step's plan.
+        from tests.autoflash.test_plans import tasmota_table
+        from tools.autoflash import plans
+        from tools.autoflash.routes.espressif import helper
+        layout = fs.layouts.SONOFF_BASICR4
+        settings = b"\xff" * (layout.otadata - layout.low)
+        for step, written in (
+                ("I1", plans.onto_sonoff_layout(("esphome", "esphome_rest"), "ESPHome", b"\xe9" * 0x3000, layout,
+                                                tasmota_table(), settings=settings, identity=b"\2" * 0x1000)),
+                ("R1", plans.onto_sonoff_layout(("sonoff_app", "sonoff_rest"), "Sonoff's", b"\xe9" * 0x3000, layout,
+                                                tasmota_table(), settings=settings, phy=b"\7" * 0x1000,
+                                                behind={"fctry": b"\3" * 0x6000}, own_table=True))):
+            events = {helper.phase(plan, each) for plan in written for each in plan.steps}
+            for point in fs.ONTO_SONOFF_POINTS:
+                if fs.ONTO_SONOFF_ONLY.get(point, step) == step:
+                    self.assertIn(fs.STARTS_AT[f"{step}{point}"][1], events, f"{step}{point}")
+        self.assertEqual(fs.unsafe_write_region("R1ttb"), (fs.layouts.TABLE_AT, fs.layouts.SECTOR))
+        self.assertIn("esphome>tasmota:S1tb@inside:deviceoff-1", ids)
+
+    def test_tasmota_put_back_is_cut_at_each_of_its_points(self):
+        # Seen in review: tasmota_under_helper's writes taken for unreachable,
+        # and the hand-back to Tasmota's safeboot new: each cut.
+        ids = {sc["id"] for sc in fs.scenarios()}
+        for step, at in fs.PUT_BACK_POINTS:
+            for fault, arg in fs.PUT_BACK_FAULTS:
+                self.assertIn(f"nobackup>sonoff:{step}@{at}:{fault}-{arg}-putback-handback", ids)
+        for wanted in ("S1uhc@before:deviceoff-1", "S1uhc@after:deviceoff-1", "S1sb@during:deviceoff-1",
+                       "S1nvs@after:deviceoff-1", "S1uhd@during:crash-1", "S1uhd@after:deviceoff-1"):
+            self.assertIn(f"nobackup>sonoff:{wanted}-putback-rewrite", ids)
+        self.assertNotIn("nobackup>sonoff:S1uhc@during:deviceoff-1-putback-rewrite", ids)   # a clearing
+        # Each named for the event its plan's step begins with (helper.phase).
+        from tests.autoflash.test_plans import tasmota_table
+        from tools.autoflash import plans
+        from tools.autoflash.routes.espressif import helper
+        plan = plans.tasmota_under_helper(b"\xe9" * 0x3000, b"\5" * plans.TASMOTA_NVS_SIZE, tasmota_table())
+        events = [helper.phase(plan, each) for each in plan.steps]
+        for step in fs.PUT_BACK_WRITES:
+            self.assertIn(fs.STARTS_AT[step][1], events, step)
+            self.assertEqual(fs.STEP_OF[step], "S1")
+        self.assertEqual(events[0], fs.STARTS_AT["S1uhc"][1])   # the first of them, the safeboot's clearing
+        # The first cut leaves Tasmota's safeboot whole for a hand-back, else not.
+        self.assertEqual(fs.PUT_BACK_FROM["handback"][0], "R1thc")
+        self.assertEqual(fs.STARTS_AT["R1tsf"], ("phase", "sonoff_rest-settings"))
+        self.assertEqual(fs.NAMED_POINTS[("T2", "handback")], [{"event": "phase", "phase": "hand-back"}])
+        # None on a device whose identity only its backup holds: it asks instead.
+        with mock.patch.object(fs, "DEVICE", fs.kinds.SONOFF_BASICR4):
+            self.assertEqual(list(fs.put_back_scenarios()), [])
+
+    def test_a_put_back_is_cut_first_then_run_again_with_no_identity_and_no_firmware(self):
+        sc = fs.Scenario(24, {"id": "x", "route": "nobackup>sonoff", "step": "T2", "fault": "deviceoff", "arg": 1,
+                              "at": "handback", "putback": "handback"}, "/dev/null")
+        injected, ran = [], []
+
+        def inject(*args):
+            injected.append(args)
+            sc.fired = 1.0
+            return True
+        with mock.patch.object(sc, "inject", side_effect=inject), \
+                mock.patch.object(sc, "run_tool", side_effect=lambda *a, **k: ran.append((a, k)) or 1), \
+                mock.patch.object(sc, "screen_result", return_value="no report"), \
+                mock.patch.object(sc, "headers_now", return_value=1), \
+                mock.patch.object(sc, "again", return_value="judged") as again, \
+                mock.patch.object(fs.time, "sleep"):
+            self.assertEqual(sc.go_watched(), "judged")
+        self.assertEqual(injected[0][-2:], fs.PUT_BACK_FROM["handback"])
+        self.assertEqual(ran[0][0][0], "sonoff")
+        self.assertEqual(ran[1], (("tasmota", ["--simulate-no-identity"]), {"firmware": False}))
+        self.assertEqual(again.call_args.args[1], "tasmota")
+        self.assertFalse(again.call_args.kwargs["firmware"])
 
     def test_carried_on_elsewhere_the_runs_after_are_given_no_firmware(self):
         sc = fs.Scenario(24, {"id": "x", "route": "sonoff>esphome", "step": "D5", "fault": "crash", "arg": 1,
@@ -2167,7 +2291,7 @@ class EndChecksTests(unittest.TestCase):
 
     def verdict(self, checks, relay=None, target="sonoff", route="esphome>sonoff",
                 result="Converted", runs="--- a run\n", fault="deviceoff", arg=1, step="R1", release=None,
-                meter="On: 230 V, 100 W; off: 0 V, 0 W", serial="", then=None, backup=False, logged=""):
+                meter="On: 230 V, 100 W; off: 0 V, 0 W", serial="", then=None, backup=False, logged="", putback=None):
         # Back on Sonoff's the relay is switched through eWeLink; on any other
         # firmware the S60's emulated meter confirms it.
         relay = relay or ("Switches (through eWeLink)" if target == "sonoff" else "Switches (meter confirms)")
@@ -2184,7 +2308,8 @@ class EndChecksTests(unittest.TestCase):
             log = tmp / "scenario.log"
             log.write_text(runs + "    Result:   Converted\n", encoding="utf-8")
             sc = fs.Scenario(24, {"id": f"{route}:{step}:{fault}-{arg}", "route": route, "step": step,
-                                  "fault": fault, "arg": arg, "at": 40, **({"then": then} if then else {})}, log)
+                                  "fault": fault, "arg": arg, "at": 40, **({"then": then} if then else {}),
+                                  **({"putback": putback} if putback else {})}, log)
             sc.state, sc.target, sc.started = tmp / "state", target, 0
             sc.elsewhere_from = len(b"--- a run\n")
             if backup:
@@ -2230,6 +2355,9 @@ class EndChecksTests(unittest.TestCase):
 
     def test_a_device_with_no_backup_must_be_reported_keeping_its_own_identity(self):
         self.assertEqual(self.verdict("True", route="nobackup>sonoff")["verdict"], "FAIL-IDENTITY")
+        # Not where a put-back had no identity to be had, and went back to Tasmota.
+        self.assertEqual(self.verdict("True", route="nobackup>sonoff", target="tasmota", step="T2",
+                                      putback="handback")["verdict"], "PASS")
 
     def test_a_last_run_that_found_nothing_to_convert_has_no_identity_to_report(self):
         # nobackup>sonoff:R2:cancel-new: cancelled as Sonoff's firmware was

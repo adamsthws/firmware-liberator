@@ -321,22 +321,50 @@ OTHER = {"tasmota": "esphome", "esphome": "tasmota"}
 # step's own event (`<plan>-<what it writes>`, helper.phase).
 # The tool says "device"; the releases legacy runs use, "plug": the words are
 # how a run of one of those, which writes no events, is followed.
+# The writes of a move from Tasmota onto Sonoff's layout, the helper in
+# Tasmota's app0 (plans.onto_sonoff_layout), I1's to ESPHome and R1's back to
+# Sonoff's firmware, by the event each begins with (helper.phase): in its
+# first plan, named for its app, the identity (I1 alone: R1's is in Sonoff's
+# settings), the app's first sector cleared and the first half of the rest;
+# in its second, `<plan>_rest`, the second half; the settings from Tasmota's
+# safeboot's first sector, the first write over Tasmota's boot selection; the
+# rest of them, in front of it; PHY data (cleared for ESPHome, an erase);
+# a BASICR4's fctry and its table at 0xC000 (R1 alone: ESPHome needs
+# neither); the app's first sector, its boot selection and Sonoff's table,
+# last and unsafe.
+ONTO_SONOFF_POINTS = {"tid": "{app}-identity", "thc": "{app}-erase", "tap": "{app}-{app}",
+                      "trs": "{plan}_rest-{app}", "tsf": "{plan}_rest-settings", "tfr": "{plan}_rest-settings_front",
+                      "tph": "{plan}_rest-{phy}", "tfc": "{plan}_rest-fctry", "tot": "{plan}_rest-own_table",
+                      "thd": "{plan}_rest-{app}_head", "tsel": "{plan}_rest-otadata", "ttb": "{plan}_rest-table"}
+# Each step's plans' first name (`<plan>_rest` the second's), its app's blob,
+# which names its first plan, and its PHY data's step.
+ONTO_SONOFF_PLANS = {"I1": ("esphome", "esphome", "erase"), "R1": ("sonoff", "sonoff_app", "phy")}
+# The onto-Sonoff points each step has, past those every layout has: I1's
+# identity, where its device keeps one; R1's fctry and own table, on a layout
+# with them.
+ONTO_SONOFF_ONLY = {"tid": "I1", "tfc": "R1", "tot": "R1"}
+ONTO_SONOFF = tuple(f"R1{point}" for point in ONTO_SONOFF_POINTS if ONTO_SONOFF_ONLY.get(point, "R1") == "R1")
 STARTS = {"C3": r"Backing up the (?:plug|device)'s Sonoff firmware", "C3fb": r"\] C3  ",
           "F4rs": r"Settings reset to Tasmota's defaults", "F4tp": r"Template applied as",
           "D5w": r"Writing the bootloader, every block", "I1id": r"Writing ESPHome, every block",
           "I1sel": r"Writing ESPHome, every block", "S1self": r"the installer moves itself to the other",
           "S1id": r"Writing Tasmota's safeboot and layout, every block",
-          "S1sb": r"Writing Tasmota's safeboot and layout, every block",
-          "S1nvs": r"Writing Tasmota's safeboot and layout, every block",
+          "S1sb": r"Writing Tasmota's safeboot(?: and layout)?, every block",
+          "S1nvs": r"Writing Tasmota's safeboot(?: and layout)?, every block",
           "S1tb": r"Writing Tasmota's safeboot and layout, every block",
+          "S1uhc": r"Writing Tasmota's safeboot, every block", "S1uhd": r"Writing Tasmota's safeboot, every block",
+          "T2": r"\] T2  ",
           "I1hd": r"Writing ESPHome, every block", "R1self": r"the installer moves itself to the other",
           **{step: r"Writing Sonoff's firmware" for step in ("R1hc", "R1app", "R1rest", "R1set", "R1phy", "R1fc",
-                                                              "R1tb", "R1hd", "R1sel")}}
+                                                              "R1tb", "R1hd", "R1sel", *ONTO_SONOFF)},
+          # I1's first plan says "ESPHome", its second "ESPHome and Sonoff's layout".
+          **{f"I1{point}": r"Writing ESPHome(?: and Sonoff's layout)?, every block" for point in ONTO_SONOFF_POINTS}}
 # F4's reset without the Berry driver: the name and template not put in.
 NOHOOK_RESET = re.compile(r"Settings reset to Tasmota's defaults, keeping the Wi-Fi; the (?:plug|device)")
 STEP_OF = {"C3fb": "C3", "F4rs": "F4", "F4tp": "F4",  # the tool's own name for a step
+           **{f"{step}{point}": step for step in ("I1", "R1") for point in ONTO_SONOFF_POINTS},
            "D5w": "D5", "I1id": "I1", "I1hd": "I1", "I1sel": "I1", "S1self": "S1", "S1id": "S1", "S1sb": "S1",
-           "S1nvs": "S1", "S1tb": "S1",
+           "S1nvs": "S1", "S1tb": "S1", "S1uhc": "S1", "S1uhd": "S1",
            **{step: "R1" for step in ("R1self", "R1hc", "R1app", "R1rest", "R1set", "R1phy", "R1fc", "R1tb", "R1hd",
                                       "R1sel")}}
 # Where each of STARTS is, and of ENDS, in a run's events (output.EVENTS) -
@@ -348,13 +376,17 @@ STARTS_AT = {"C3": ("phase", "backup"), "C3fb": ("began", "C3"), "F4rs": ("phase
              "S1id": ("phase", "tasmota-identity"),
              "S1sb": ("phase", "tasmota-safeboot"), "S1nvs": ("phase", "tasmota-settings"),
              "S1tb": ("phase", "tasmota-table"), "I1hd": ("phase", "esphome-esphome_head"),
+             # Tasmota's safeboot written again under the helper (plans.tasmota_under_helper).
+             "S1uhc": ("phase", "tasmota-erase"), "S1uhd": ("phase", "tasmota-safeboot_head"),
              "R1self": ("phase", "r1-selfcopy"), "R1hc": ("phase", "sonoff_app-erase"),
              "R1app": ("phase", "sonoff_app-sonoff"), "R1rest": ("phase", "sonoff_rest-sonoff"),
              "R1set": ("phase", "sonoff_rest-settings"), "R1phy": ("phase", "sonoff_rest-phy"),
              "R1fc": ("phase", "sonoff_rest-fctry"), "R1tb": ("phase", "sonoff_rest-table"),
              "R1hd": ("phase", "sonoff_rest-sonoff_head"),
              # Sonoff's firmware in ota_0 is selected by clearing the selection.
-             "R1sel": ("any", [("phase", "sonoff_rest-otadata"), ("phase", "sonoff_rest-erase")])}
+             "R1sel": ("any", [("phase", "sonoff_rest-otadata"), ("phase", "sonoff_rest-erase")]),
+             **{f"{step}{point}": ("phase", event.format(plan=plan, app=app, phy=phy))
+                for step, (plan, app, phy) in ONTO_SONOFF_PLANS.items() for point, event in ONTO_SONOFF_POINTS.items()}}
 # A power cut or a crash at each of the helper's writes (HELPER_WRITE_FAULTS),
 # at points named by where in the write they land, as the helper says on its
 # serial port (fault_points.where_cut): before it begins, during it (inside
@@ -369,8 +401,34 @@ STARTS_AT = {"C3": ("phase", "backup"), "C3fb": ("began", "C3"), "F4rs": ("phase
 HELPER_WRITES = {"sonoff>esphome": ("D5w", "I1id", "I1hd", "I1sel"),
                  "sonoff>tasmota": ("D5w", "S1self", "S1id", "S1sb", "S1nvs", "S1tb"),
                  "installer>sonoff": ("R1self", "R1hc", "R1app", "R1rest", "R1set", "R1phy", "R1fc", "R1tb", "R1hd",
-                                      "R1sel")}
-HELPER_WRITE_STEPS = {step for steps in HELPER_WRITES.values() for step in steps}
+                                      "R1sel"),
+                 # The moves: from Tasmota onto Sonoff's layout (ONTO_SONOFF_POINTS);
+                 # from ESPHome, the helper beside it, as from Sonoff's firmware.
+                 # Not D5's: a device this tool converted has ESPHome's
+                 # bootloader, and D5 writes nothing.
+                 "tasmota>esphome": tuple(f"I1{point}" for point in ONTO_SONOFF_POINTS
+                                          if ONTO_SONOFF_ONLY.get(point, "I1") == "I1"),
+                 "tasmota>sonoff": ONTO_SONOFF,
+                 "esphome>tasmota": ("S1self", "S1id", "S1sb", "S1nvs", "S1tb"),
+                 "esphome>sonoff": ("R1hc", "R1app", "R1rest", "R1set", "R1phy", "R1fc", "R1tb", "R1hd", "R1sel")}
+# Tasmota again on the helper a move from Tasmota left on Tasmota's table
+# (plans.tasmota_under_helper) is reached on the way back to Sonoff's firmware
+# when it cannot be put together (sonoff.put_back), once Sonoff's layout is
+# begun over Tasmota's safeboot; with the safeboot still whole, the device is
+# handed back to it instead (T2). Both are cut at each of their points
+# (put_back_scenarios): the way back from Tasmota with no backup here
+# (nobackup>sonoff) cut first at PUT_BACK_FROM, then run again with no Sonoff
+# identity to be had (--simulate-no-identity), as on a computer whose account
+# no longer lists the device. tasmota_under_helper's writes: the safeboot's
+# first sector cleared (S1uhc), the rest of it (S1sb) and Tasmota's settings
+# (S1nvs), as S1's, then that sector (S1uhd), after which its boot selection
+# is cleared (S1uhd's "after"); T2's, as it begins and as the helper restarts
+# into the safeboot, its boot selection cleared (T2's "handback").
+PUT_BACK_FROM = {"handback": ("R1thc", "before"), "rewrite": ("R1tsf", "after")}
+PUT_BACK_WRITES = ("S1uhc", "S1sb", "S1nvs", "S1uhd")
+PUT_BACK_POINTS = (("T2", "start"), ("T2", "handback"))
+PUT_BACK_FAULTS = (("deviceoff", 1), ("crash", 1))
+HELPER_WRITE_STEPS = {step for steps in HELPER_WRITES.values() for step in steps} | set(PUT_BACK_WRITES)
 # The helper's moves into its other slot: an upload, its end the helper's own line.
 SELF_COPIES = {"S1self", "R1self"}
 # Where the way back to Sonoff's firmware (installer>sonoff) begins: a
@@ -414,11 +472,11 @@ def helper_write_applies(step):
     layout = espressif_images.layout_of(DEVICE)
     if step in SELF_COPIES:
         return helper_moves()
-    if step in ("I1id", "S1id"):
+    if step in ("I1id", "S1id", "I1tid"):
         return not DEVICE.ais_sdk   # its identity is kept in its backup alone (identity.AIS_SDK)
-    if step == "R1fc":
+    if step in ("R1fc", "R1tfc"):
         return bool(layout.after_slots)
-    if step == "R1tb":
+    if step in ("R1tb", "R1tot"):
         return layout.sonoff_table_at != layouts.TABLE_AT
     return True
 
@@ -426,7 +484,7 @@ def helper_write_applies(step):
 def unsafe_write_region(step):
     """Where in the flash an unsafe write (UNSAFE_WRITES) goes, (at, length):
     read as its point comes and once the power is cut (cut_in_flash)."""
-    if step == "S1tb":
+    if step in TABLE_WRITES:
         return layouts.TABLE_AT, layouts.SECTOR
     if step == "D5w":
         size = installs("esphome")["bootloader"]["size"]
@@ -442,7 +500,7 @@ def cut_in_flash(step, first, cut):
     firmware.json pins - and "inside" otherwise."""
     if cut == first:
         return "before"
-    if step == "S1tb":
+    if step in TABLE_WRITES:
         return "after" if cut[:2] == TABLE_MAGIC else "inside"
     pinned = (REPO / installs("esphome")["bootloader"]["file"]).read_bytes()
     return "after" if cut[:len(pinned)] == pinned else "inside"
@@ -452,7 +510,8 @@ def cut_in_flash(step, first, cut):
 TABLE_MAGIC = b"\xaa\x50"
 # The writes broken while they are under way: a cut inside one is the moment
 # no order of writes can make safe.
-UNSAFE_WRITES = {"D5w", "S1tb"}
+TABLE_WRITES = {"S1tb", "I1ttb", "R1ttb"}
+UNSAFE_WRITES = {"D5w", *TABLE_WRITES}
 # The own-network faults: the helper's writes through its own network, joined
 # unasked, then the run cut off as they begin or this computer back on the
 # home network (cut, dropupload); and the installer given the Wi-Fi there by
@@ -472,21 +531,31 @@ HELPER_WRITE_FAULTS = (("before", "deviceoff", 1), ("during", "deviceoff", 1), (
 def erases(step):
     """Whether the helper's write `step` is a clearing, which the helper says
     nothing of on its serial port: the app's first sector on the way back
-    (R1hc), and the boot selection there where Sonoff's firmware goes into
-    ota_0, its helper never moving (R1sel). A cut in one is before it, as its
+    (R1hc) and on a move onto Sonoff's layout (I1thc, R1thc), ESPHome's PHY
+    data cleared there (I1tph), and the boot selection on the way back where
+    Sonoff's firmware goes into ota_0, its helper never moving (R1sel). A cut in one is before it, as its
     event comes, or after, as the next comes: none during, nor held to where
     the serial output says it landed (landed)."""
-    return step == "R1hc" or (step == "R1sel" and not helper_moves())
+    return step in ("R1hc", "I1thc", "R1thc", "I1tph", "S1uhc") or (step == "R1sel" and not helper_moves())
+
+
+# The writes the table's follows at once (plans.onto_sonoff_layout's boot
+# selection): a cut after one is a cut before the table's, its point the same
+# event, and only there is it judged by the flash (cut_in_flash), a cut that
+# came as the table's sector was erased a brick, not a failure. So none is
+# made after them: the table's "before" is that cut.
+BEFORE_THE_TABLE = {"I1tsel", "R1tsel"}
 
 
 def helper_write_faults(step):
     """A helper write's faults (HELPER_WRITE_FAULTS): "inside" for "during" at
     an unsafe one (UNSAFE_WRITES); a clearing's before and after it alone
-    (erases)."""
+    (erases); none after one the table's write follows (BEFORE_THE_TABLE)."""
+    faults = [fault for fault in HELPER_WRITE_FAULTS if not (step in BEFORE_THE_TABLE and fault[0] == "after")]
     if erases(step):
-        return [(at, fault, arg) for at, fault, arg in HELPER_WRITE_FAULTS if at != "during"]
+        return [(at, fault, arg) for at, fault, arg in faults if at != "during"]
     inside = step in UNSAFE_WRITES
-    return [("inside" if inside and at == "during" else at, fault, arg) for at, fault, arg in HELPER_WRITE_FAULTS]
+    return [("inside" if inside and at == "during" else at, fault, arg) for at, fault, arg in faults]
 
 
 # The backup cut off part way, early and late in C3: the router off long
@@ -508,6 +577,33 @@ def backup_restarted(events):
     """Whether a backup that stopped part way was read again from its start."""
     return backup_cut(events) and not any(item["event"] == "phase" and item.get("phase") == "backup-resumed"
                                           for item in events)
+
+
+def asks_instead(sc):
+    """Whether a move to Sonoff's firmware carried on elsewhere must stop,
+    asking: the device's Sonoff firmware keeps its identity in records of its
+    own (Kind.ais_sdk), which only its backup, left on the first computer,
+    holds, and the run never switches firmware for the person
+    (sonoff.put_back, ONLY_THERE): finish there, or choose here."""
+    came_from, _, target = sc["route"].partition(">")
+    return sc.get("then") == ELSEWHERE and target == "sonoff" and DEVICE.ais_sdk and came_from in ("esphome", "tasmota")
+
+
+# What the run carried on says as it stops, asking (asks_instead): words of
+# sonoff.ONLY_THERE, as the screen wraps them, and the unattended run's stop.
+ONLY_THERE = re.compile(r"\s+".join(map(re.escape, "only in its backup, on the computer that first converted it".split())))
+UNATTENDED_STOP = "An unattended run cannot answer this"
+
+
+def expected_backup_line(sc):
+    """What the last run's report must say of the backup: what this computer
+    kept of a move carried on here from another (records.save_partial_backup),
+    none where the suite took none, else the backup taken before the fault."""
+    if sc.get("then") == ELSEWHERE:
+        outcome = "partial"
+    else:
+        outcome = "not taken" if sc["route"].startswith("nobackup>") else "existing"
+    return records.BACKUP_OUTCOMES[outcome][1]
 
 # Readouts (cli.py readout, unattended, docs/readouts.md) of a device fresh from
 # Sonoff's firmware. Their phases are no steps of the tool's: each starts and
@@ -555,7 +651,11 @@ READOUT_THEN = ("sonoff", "readout", "sonoff-elsewhere")
 # moving with its record (an ota_1 copy's; left out where the helper starts
 # in ota_1 already, helper_moves). Brought as any crash, once 40% of its
 # step's data has moved (point).
-ELSEWHERE_STEPS = {"sonoff>esphome": ("C3", "D5", "I1"), "sonoff>tasmota": ("C3", "D5", "S1self", "S1")}
+ELSEWHERE_STEPS = {"sonoff>esphome": ("C3", "D5", "I1"), "sonoff>tasmota": ("C3", "D5", "S1self", "S1"),
+                   # A move, once the helper has answered and written its
+                   # record: before then nothing of the move is on the device.
+                   "tasmota>esphome": ("D5", "I1"), "tasmota>sonoff": ("D5", "R1"),
+                   "esphome>tasmota": ("D5", "S1self", "S1"), "esphome>sonoff": ("D5", "R1")}
 ELSEWHERE = "elsewhere"
 READOUT = "readout.tar"
 # A readout of every device in the account (cli.py readout --all), the device
@@ -580,6 +680,12 @@ READOUT_ALL_FAULTS = [("read", "deviceoff", 1), ("read", "crash", 1)]
 REPORT_BACKUP = re.compile(r"(?:Sonoff backup|\bBackup):\s+(\S.*?)(?:\s{2,}|$)", re.M)
 REPORT_IDENTITY = re.compile(r"(?:Sonoff identity|\bIdentity):\s+(\S.*?)(?:\s{2,}|$)", re.M)
 REPORT_UNFINISHED = re.compile(r"(?:Converted from|From):\s+Unfinished (?:conversion|run)")
+# A conversion's stage begun, as a run says it: the installer sent through
+# eWeLink (C2), or ESPHome's bootloader written by it (D5), which every
+# conversion from Sonoff's firmware or the installer begins with.
+CONVERSION_STAGE = re.compile(r"Stage \d+ - (?:{})".format("|".join(
+    re.escape(title) for step, title, _ in (*espressif_routes.COMMON_STEPS, espressif_routes.HELPER_BOOTLOADER_STEP)
+    if step in ("C2", "D5"))))
 # A readout's ask to switch it off and on now, and advice to, from a readout as
 # from a conversion: in the log of a release that writes no events (run_asks,
 # advised_to_switch).
@@ -679,6 +785,9 @@ NAMED_POINTS = {
     ("F4tp", "restarting"): [{"serial": r"APP: Restarting"}],
     # Sonoff's firmware put back after a readout: as it starts.
     ("back", 40): [{"serial": SONOFF_STARTS}],
+    # A move from Tasmota handed back to its safeboot (PUT_BACK_POINTS): as
+    # T2 begins, and as the helper restarts into the safeboot.
+    ("T2", "start"): [], ("T2", "handback"): [{"event": "phase", "phase": "hand-back"}],
 }
 # Steps that move data only where there is something to move, and the event
 # that says there is not: there each point is that moment.
@@ -825,16 +934,17 @@ def composite_scenarios():
     safemode-ten: a device converted to ESPHome, switched off within a minute
         of starting ten times, which ESPHome takes for a boot loop and starts
         in safe mode (go_safemode); then the tool, to ESPHome, Tasmota or
-        Sonoff: it must know the device for ESPHome in safe mode, not the mover
-        (FAIL-TAKEN-FOR-MOVER).
+        Sonoff: it must know the device for ESPHome in safe mode, not for one
+        an earlier release left part way (FAIL-TAKEN-FOR-PART-WAY).
     ownbuild-replaced: a device converted to ESPHome, then given a build of
         its own as an ESPHome builder that adopted it would (go_ownbuild,
         tools/repo/own_build.py); the tool must leave it be, and with
         --replace-own-build put the published build back, its calibration kept.
     D5w, I1id, I1sel, S1self, S1id, S1sb, S1nvs, S1tb (HELPER_WRITES): a power cut
         before, during (inside, for the bootloader and the table) and after
-        each of the helper's flash writes from Sonoff's firmware, and a crash
-        during it.
+        each of the helper's flash writes from Sonoff's firmware and on the
+        moves - from Tasmota onto Sonoff's layout (I1t*, R1t*:
+        ONTO_SONOFF_POINTS), from ESPHome beside it - and a crash during it.
     C3 outage at 25 and 75% (BACKUP_CUTS): the backup cut off part way, which
         must go on from where it stopped.
 
@@ -884,8 +994,26 @@ def composite_scenarios():
         yield one(route, step, "blips", 3, at=10)
         yield one(route, step, "lossy", "phase", at=10)
     yield from elsewhere_scenarios()
+    yield from put_back_scenarios()
     yield from readout_scenarios()
     yield from readout_all_scenarios()
+
+
+def put_back_scenarios():
+    """The way back to Sonoff's firmware from Tasmota cut at PUT_BACK_FROM,
+    then with no identity to put it together with: Tasmota put back, cut at
+    each of its points (go_putback). Not on a device whose identity only its
+    backup holds (Kind.ais_sdk): it asks instead (asks_instead's case)."""
+    if DEVICE.ais_sdk:
+        return
+    for step, at in PUT_BACK_POINTS:
+        for fault, arg in PUT_BACK_FAULTS:
+            yield dict(id=sid("nobackup>sonoff", step, fault, arg, at) + "-putback-handback", route="nobackup>sonoff",
+                       step=step, fault=fault, arg=arg, at=at, putback="handback")
+    for step in PUT_BACK_WRITES:
+        for at, fault, arg in helper_write_faults(step):
+            yield dict(id=sid("nobackup>sonoff", step, fault, arg, at) + "-putback-rewrite", route="nobackup>sonoff",
+                       step=step, fault=fault, arg=arg, at=at, putback="rewrite")
 
 
 def elsewhere_scenarios():
@@ -1042,8 +1170,8 @@ def needs_cloud(sc):
 # else a cloud scenario's fault falls once the device has left Sonoff's firmware,
 # and the stub answers for eWeLink as well (each has passed there); a
 # real-cloud batch leaves those to it. A device back on Sonoff's
-# firmware after C3 or D1 has the installer sent again through eWeLink: one
-# power cut at each keeps that on the real cloud too. The lengths at C3fb are the
+# firmware after a power cut at C3 has the installer sent again through
+# eWeLink: one there keeps that on the real cloud too. The lengths at C3fb are the
 # shortest and longest of each fault, where its outcome on the stub differed.
 REAL_CLOUD_C3FB = {("deviceoff", 1), ("deviceoff", 180), ("outage", 5), ("outage", 180), ("crash", 1),
                    ("ctrlc", "once")}
@@ -2153,7 +2281,7 @@ class Scenario:
             self.ex("tc", "filter", "del", "dev", "tap0", "ingress", "pref", "6")
             self.ex("tc", "qdisc", "del", "dev", "tap0", "root")
         elif fault == "blips":
-            # Two short outages in one Berry phase, at 10% and 90% of its data
+            # Two short outages in one transfer, at 10% and 90% of its data
             # (BLIP_STEPS).
             self.router("off"); time.sleep(arg); self.router("on")
             what = {"what": BLIP_PLAN[self.sc["step"]]} if self.sc["step"] in BLIP_PLAN else {}
@@ -2447,6 +2575,8 @@ class Scenario:
             return self.go_recordfail()
         if route == "installer>sonoff":
             return self.go_back_to_sonoff()
+        if sc.get("putback"):
+            return self.go_putback()
         if step == "C2":
             source, self.target = None, C2_ROUTES[route]
         else:
@@ -2469,6 +2599,13 @@ class Scenario:
             time.sleep(arg)
         if sc.get("then") == ELSEWHERE:
             self.elsewhere()
+            if asks_instead(sc):
+                # Run once: it must stop asking, nothing more written.
+                results.append((self.run_tool(self.target, [], firmware=False), None))
+                results[-1] = (results[-1][0], self.screen_result())
+                last = Path(self.log).read_text(encoding="utf-8", errors="replace").split("--- ")[-1]
+                return self.finish(results, "PASS" if ONLY_THERE.search(last) and UNATTENDED_STOP in last
+                                   else "FAIL-NOT-ASKED")
             return self.again(results, self.target, [], firmware=False)
         target = OTHER.get(self.target, self.target) if (fault, arg) == ("cancel", "switch") else self.target
         extra = ["--new"] if (fault, arg) == ("cancel", "new") else []
@@ -2511,6 +2648,48 @@ class Scenario:
         if fault == "crash":
             time.sleep(arg)
         return self.again(results, "sonoff", [], (fault, arg))
+
+    def go_putback(self):
+        """Tasmota put back where Sonoff's firmware cannot be put together
+        (put_back_scenarios): the way back to it from Tasmota with no backup
+        here (nobackup>sonoff) killed at PUT_BACK_FROM; then run again with
+        no Sonoff identity to be had (--simulate-no-identity), the
+        scenario's fault at its point of what puts Tasmota back - handed
+        back to its safeboot (T2), or its safeboot and settings written
+        again (S1) - and again, as a person would, until the device runs
+        Tasmota. Never given a firmware: the run goes on to Tasmota by
+        itself, as it says (sonoff.put_back)."""
+        sc = self.sc
+        source, _, _ = ROUTES[sc["route"]]
+        stop, cut = threading.Event(), {}
+
+        def first_cut(since):
+            cut["fired"] = self.inject(since, None, stop, "crash", 1, False, *PUT_BACK_FROM[sc["putback"]])
+        injector = threading.Thread(target=first_cut, args=(time.time(),), daemon=True)
+        injector.start()
+        self.target = "sonoff"
+        results = [(self.run_tool("sonoff", source=source), None)]
+        results[-1] = (results[-1][0], self.screen_result())
+        stop.set()
+        injector.join(fault_wait(1))
+        if not cut.get("fired"):
+            return self.finish(results, "NOT-REACHED" if self.notes.get("later_not_reached") else "NOT-FIRED")
+        time.sleep(1)
+        self.target, self.set_up_runs = "tasmota", len(results)
+        fault, arg = sc["fault"], sc["arg"]
+        stop = threading.Event()
+        injector = threading.Thread(target=self.inject, args=(time.time(), self.headers_now(), stop, fault, arg),
+                                    daemon=True)
+        injector.start()
+        results.append((self.run_tool("tasmota", ["--simulate-no-identity"], firmware=False), None))
+        results[-1] = (results[-1][0], self.screen_result())
+        stop.set()
+        injector.join(fault_wait(arg))
+        if self.fired is None:
+            return self.finish(results, self.unfired())
+        if fault == "crash":
+            time.sleep(arg)
+        return self.again(results, "tasmota", [], (fault, arg), firmware=False)
 
     def sonoff_not_whole(self):
         """What of Sonoff's firmware the device does not hold as this
@@ -2921,8 +3100,7 @@ class Scenario:
             results[-1] = (results[-1][0], self.readout_result())
             # Its report says where it converted from; any stage of the
             # conversions' says it went on as one.
-            if REPORT_UNFINISHED.search(self.last_said()) or re.search(
-                    r"Stage \d+ - (Installing interim firmware|Updating the bootloader|Making room)", self.last_said()):
+            if REPORT_UNFINISHED.search(self.last_said()) or CONVERSION_STAGE.search(self.last_said()):
                 return self.finish_readout(results, "FAIL-TAKEN-FOR-CONVERSION")
         extra = ["--new"] if (fault, arg) == ("cancel", "new") else []
         while not self.readout_done() and len(results) < MAX_RUNS:
@@ -3378,7 +3556,9 @@ class Scenario:
         line = REPORT_BACKUP.findall(last_run)
         backup_line = (line[-1].strip() if line and not sc["route"].startswith("sonoff>")
                        and fault != "legacy" else None)
-        no_backup = sc["route"].startswith("nobackup>")
+        # Sonoff's firmware put together from the identity the device kept: not
+        # where a put-back had none to be had, and went back to Tasmota.
+        no_backup = sc["route"].startswith("nobackup>") and not sc.get("putback")
         # The report's end-of-run checks, from the run that converted the device.
         logs = run_logs(self.state)
         # Where the identity came from, in the run's log alone (report.LOG_ONLY);
@@ -3444,14 +3624,14 @@ class Scenario:
                      for run in self.ours(p, t).split(RUN_STARTED)):
                 special = "FAIL-ASKED-AGAIN"  # the go-ahead is asked once a run
             elif fault == "safemode" and "ESPHome in safe mode" not in ours:
-                special = "FAIL-TAKEN-FOR-MOVER"  # sent the startup firmware, even to stay on ESPHome
+                special = "FAIL-TAKEN-FOR-PART-WAY"  # taken for an earlier release's run part way
             elif fault == "ownbuild" and (own_problem := own_build.problem(
                     self.notes, espressif_images.image_pin(DEVICE)["built"])):
                 special = own_problem
             elif fault == "notemplate" and not converted_from_untemplated:
                 special = "FAIL-NOT-UNTEMPLATED"  # taken for something else
             elif fault == "notemplate" and "ESPHome's update service did not answer" in ours:
-                special = "FAIL-X1-ON-TASMOTA"  # sent the hub's steps, as in #8
+                special = "FAIL-ESPHOME-UPDATE-TO-TASMOTA"  # sent an ESPHome update, as in #8
             elif fault == "notemplate" and self.target == "tasmota" and converted and (
                     "Settings reset to Tasmota's defaults" in ours
                     or (self.tasmota("MqttHost") or {}).get("MqttHost") != NOTEMPLATE_MQTT_HOST):
@@ -3466,8 +3646,8 @@ class Scenario:
                 special = "FAIL-CHECKS"  # its relay did not switch, or was never checked
             elif converted and template_bad:
                 special = "BAD-TEMPLATE"  # a Tasmota that switches nothing
-            elif converted and backup_line and backup_line != records.BACKUP_OUTCOMES["not taken" if no_backup else "existing"][1]:
-                special = "FAIL-BACKUP-LINE"  # its backup is on this computer, or none is
+            elif converted and backup_line and backup_line != expected_backup_line(sc):
+                special = "FAIL-BACKUP-LINE"  # not the backup this computer holds
             elif converted and no_backup and identity is not None and not kept_identity_reported(identity):
                 special = "FAIL-IDENTITY"  # not the identity the device kept
             elif converted and (unknown or final):
