@@ -487,15 +487,17 @@ Both suites run a batch the same way:
 
 ### The Espressif fault suite
 
-`tools/espressif/emulator/fault_suite.py` has 1,408 scenarios on an S60,
-1,403 on the copy whose helper starts in `ota_1` and so never moves
+`tools/espressif/emulator/fault_suite.py` has 1,497 scenarios on an S60,
+1,486 on the copy whose helper starts in `ota_1` and so never moves
 (`helper_moves`).
 
 #### What it covers (Espressif)
 
 **Directions.** The six conversions between Sonoff's firmware, Tasmota and
 ESPHome (`sonoff>tasmota`, `sonoff>esphome`, `tasmota>esphome`,
-`tasmota>sonoff`, `esphome>tasmota`, `esphome>sonoff`); `update>tasmota`,
+`tasmota>sonoff`, `esphome>tasmota`, `esphome>sonoff`); `installer>sonoff`,
+back to Sonoff's firmware from a device left on the installer (below);
+`update>tasmota`,
 official Tasmota updated from the release before; `update>esphome`, this
 project's ESPHome updated from as an earlier release of the tool installed
 it; and `nobackup>sonoff`, Tasmota to Sonoff on a computer with no backup,
@@ -540,6 +542,11 @@ run carry on over it (its `given-joined` event): given the Wi-Fi and never joine
 FAIL-NOT-JOINED, and a run that never got as far as giving it NOT-FIRED. Where the home network stays off longer, as in
 the 120 and 180 s outages, the installer does not join with what it is
 given, says why, and the run carries on through its own network.
+`ownnet-restart`, to Tasmota, cuts the run off as the helper, its writes
+done through its own network, restarts into Safeboot, which cannot join the
+home network yet and raises its own under the installer's name: the run
+carried on must take it for S1 done (`helper.on_tasmota_safeboot`), never for
+an earlier release's Tasmota part way.
 
 The tool's own handling is the same at every step, so it is tried only at
 C2, L1 and X1, the riskiest steps and where each firmware is first written
@@ -587,12 +594,27 @@ again (`READDRESS_NOT_AT`).
   one (`nohook-cut`, step `F4tp`).
 
 **The helper's own writes** (`HELPER_WRITES`), from Sonoff's firmware: to
-ESPHome the bootloader's write (`D5w`), the identity's (written with
-ESPHome, in I1: `I1id`) and the boot selection's set to ESPHome (`I1sel`);
+ESPHome the bootloader's write (`D5w`), the identity's (written first in
+I1: `I1id`), ESPHome's first sector, written last of it (`I1hd`), and the
+boot selection's set to ESPHome (`I1sel`);
 to Tasmota the bootloader's, the helper's copy of itself where it moves to
 `ota_1` first (`S1self`, on a device whose Sonoff firmware ran from
 `ota_1`, as the S60's test copy did), the identity's (`S1id`), Safeboot's
-(`S1sb`), Tasmota's settings' (`S1nvs`) and Tasmota's table's (`S1tb`). Each
+(`S1sb`), Tasmota's settings' (`S1nvs`) and Tasmota's table's (`S1tb`); and
+back to Sonoff's firmware from the installer (`installer>sonoff`: a
+conversion to Tasmota from the saved start past D5 killed once S1 has
+written Tasmota's settings over Sonoff's, `BACK_FROM`, then the tool run to
+Sonoff's firmware with `--new`), R1's: the helper's move out of Sonoff's
+slot (`R1self`, where it moves), the app's first sector cleared (`R1hc`), the
+two halves of the rest of it (`R1app`, `R1rest`: `R1rest@after` is after the
+app's last block), its settings (`R1set`), PHY data (`R1phy`), a BASICR4's
+`fctry` and table at 0xC000 (`R1fc`, `R1tb`), the app's first sector,
+written last (`R1hd`), and the boot selection (`R1sel`); a clearing, which the
+helper says nothing of on its serial port, is cut only before and after it
+(`erases`). Back on Sonoff's firmware, all of it but its settings, which it
+writes to as soon as it runs, must be as the backup has it
+(`sonoff_regions`), or the scenario is FAIL-NOT-WHOLE: the rule every plan keeps, its app made whole
+last (`tools/autoflash/plans.py`). Each
 starts at its plan step's own event (`<plan>-<what it writes>`, as
 `esphome-identity`, `tasmota-safeboot`), and its points are where in the
 write the helper says it is (`HELPER_POINTS`): a power cut before it begins
@@ -617,7 +639,15 @@ serial output's last line can be a moment behind. The bootloader's
 a request or two, sooner than a cut can come. Every power cut at the
 helper's writes is held to where it landed (`fault_points.where_cut`, and
 the flash for the bootloader and the table): one that came elsewhere than
-its point is MISTIMED, and any other brick is BRICK.
+its point is MISTIMED, and any other brick is BRICK. A cut after any other
+write is after it by its point alone, the next step's event: the next write
+may have begun in the same moment.
+
+**D5's record failing** (`D5:recordfail-once`, both routes from Sonoff's
+firmware, `--simulate-record-failure`): D5's first write of the device's
+record, saying Sonoff's firmware is written over, fails. D5 must write
+nothing until it is there, tried again by itself: its bootloader written by
+the same try is FAIL-WROTE-FIRST (`record_first`), and the run must convert.
 
 **The backup cut off part way** (`C3:outage-120` at 25 and 75%,
 `BACKUP_CUTS`), on both routes from Sonoff's firmware: the router off long
@@ -835,7 +865,7 @@ from the copy's record and its results in a folder of their own
 table, Tasmota to ESPHome goes through the hub, as the tool takes it, with
 `D5ot` added and the device's own step lengths. On any device but the S60,
 the runs of earlier releases and `update>esphome` are left out. The TH Elite
-has 1,475 scenarios, its helper starting in `ota_1`.
+has 1,558 scenarios, its helper starting in `ota_1`.
 
 **Which slot Sonoff's firmware runs from** shapes the routes. On the S60's
 public dump (`public_dump.DUMPS`, its test copy `12:34:56:e3:2d:f0`) it runs
@@ -1358,13 +1388,6 @@ rate, so the sweep now goes no faster than that (`SWEEP_BATCH`).
   once its plan check had passed, through all four runs, still on the
   device's address; that too passed when run again.
 
-- **The helper's move into its other slot, cut twice.** One upload
-  (`helper.upload_helper`), sent again where the network cuts it off; brought
-  at 10% and 90% of it, two 3 s outages left the helper not starting from
-  where it had copied itself, and S1 was done again (FAIL-RETRIED). The
-  blips now go in the helper's plan, as for every other phase; the move
-  riding out two cuts is not yet looked into.
-
 #### What it has found (Espressif)
 
 Each fault the suite has found is fixed, with a unit test that fails without
@@ -1406,6 +1429,20 @@ What they showed about the firmware, which any change must still allow for:
 - **A device whose installer send was stopped part way stays away from
   eWeLink** for a while; the run waits for it, then asks for the device to be
   switched off and on.
+- **The helper may take an upload whose answer is lost.** Its move into its
+  other slot cut twice (`S1@10:blips-3`), the second outage came as it
+  answered: it had taken itself and restarted there, and the run, waiting
+  two minutes for the answer, did S1 again (FAIL-RETRIED). Sent again, the
+  upload would have moved it back where it was. So an upload cut off is sent
+  again only once the helper, asked, says it did not take it
+  (`helper.upload_taken`).
+- **Whatever app in its other slot verifies, the helper falls back to.**
+  Found by review, and tried since (`I1hd`, `installer>sonoff`): ESPHome
+  written whole before the identity, or Sonoff's firmware written back whole
+  before its settings, would have been started by a power cut with what it
+  needs missing; so every plan makes an app whole last, and the computer
+  restarts the helper into Sonoff's firmware only where it is Sonoff's own
+  and as its backup has it (`helper.sonoff_by_restart`).
 
 ### The Beken fault suite
 

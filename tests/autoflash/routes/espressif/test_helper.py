@@ -516,6 +516,16 @@ class RecordTests(HelperTestCase):
         self.assertFalse(self.record()[2].sonoff_whole)
         self.assertEqual(self.device.writes[0], (self.at, plans.SECTOR, True))
 
+    def test_a_simulated_failure_of_its_record_stops_d5_once(self):
+        # The fault suite's recordfail (--simulate-record-failure).
+        with mock.patch.object(helper, "write_record", WRITE_RECORD), \
+                mock.patch.object(helper, "SIMULATED_RECORD_FAILURES", 1):
+            with self.assertRaisesRegex(Transient, "simulated failure"):
+                helper.step_bootloader(self.ctx)
+            self.assertEqual(self.device.writes, [])
+            helper.step_bootloader(self.ctx)
+        self.assertFalse(self.record()[2].sonoff_whole)
+
     def test_whole_only_where_the_device_says_so_too(self):
         # A fresh run over an earlier run's record is no longer whole, whatever
         # this run has done; ESPHome's bootloader alone, a device given its

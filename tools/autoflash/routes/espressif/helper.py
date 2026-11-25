@@ -181,6 +181,8 @@ WRITES_OVER_SONOFF = ("D5",)
 # What D5 says where the record saying Sonoff's firmware is written over could
 # not be written first: it writes nothing until it is.
 RECORD_FIRST = "the device's record of this run, which says Sonoff's firmware is written over before D5 writes,"
+# Testing only (run --simulate-record-failure): how many of D5's record writes still to fail.
+SIMULATED_RECORD_FAILURES = 0
 
 
 def record_at(info: dict[str, str], slot: int | None = None) -> int:
@@ -242,7 +244,11 @@ def write_record(ctx: Context, helper: Helper, *, slot: int | None = None, requi
     run - the record is for a computer that carries it on, and a run without
     one is carried on here. In its own slot it never goes over anything but
     a record or clear flash before D5."""
+    global SIMULATED_RECORD_FAILURES
     try:
+        if required and SIMULATED_RECORD_FAILURES > 0:
+            SIMULATED_RECORD_FAILURES -= 1
+            raise helper_protocol.HelperError("simulated failure (--simulate-record-failure)")
         info = helper.info()
         chip, size, table = facts(info)
         own = helper.read(record_at(info), run_record.SIZE)

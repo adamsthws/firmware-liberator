@@ -1042,11 +1042,102 @@ class ScenarioTests(unittest.TestCase):
             thread = fs.threading.Thread(target=sc.when_marked, args=(
                 0.0, fs.WRITES_BEGIN["esphome"] + [{"moved": fs.DROPPED_AT}], lambda: acted.append(True), 30))
             thread.start()
-            events.write_text(json.dumps({"at": 1.0, "event": "phase", "phase": "esphome-esphome"}) + "\n"
+            events.write_text(json.dumps({"at": 1.0, "event": "phase", "phase": "esphome-identity"}) + "\n"
                               + json.dumps({"at": 2.0, "event": "moved", "what": "esphome", "percent": 30}) + "\n",
                               encoding="utf-8")
             thread.join(30)
         self.assertEqual(acted, [True])
+
+    def test_the_way_back_to_sonoff_is_cut_at_each_of_its_writes(self):
+        # Seen by review: the app made whole before its settings, PHY data, a
+        # BASICR4's table and fctry. Each write cut before, during and after,
+        # R1rest's after being after the app's last block; a BASICR4's fctry
+        # and table only where a layout has them, the move only where the
+        # helper moves (as S1self).
+        for kind, moves, extra in ((kinds.SONOFF_S60, True, set()), (kinds.SONOFF_S60, False, set()),
+                                   (kinds.SONOFF_BASICR4, False, {"R1fc", "R1tb"})):
+            with self.subTest(kind=kind.key, moves=moves), mock.patch.object(fs, "DEVICE", kind), \
+                    mock.patch.object(fs, "ROUTES", fs.routes_for(kind)), \
+                    mock.patch.object(fs, "helper_moves", return_value=moves):
+                ids = {sc["id"] for sc in fs.scenarios()}
+                steps = {"R1hc", "R1app", "R1rest", "R1set", "R1phy", "R1hd", "R1sel", *extra,
+                         *({"R1self"} if moves else set())}
+                for step in fs.HELPER_WRITES["installer>sonoff"]:
+                    wanted = {fs.sid("installer>sonoff", step, fault, arg, at) for at, fault, arg in fs.HELPER_WRITE_FAULTS
+                              if not (at == "during" and fs.erases(step))}
+                    self.assertEqual(wanted <= ids, step in steps, step)
+                # A clearing the helper says nothing of is cut before and after it only.
+                self.assertNotIn("installer>sonoff:R1hc@during:deviceoff-1", ids)
+                self.assertEqual("installer>sonoff:R1sel@during:deviceoff-1" in ids, moves)
+                self.assertIn("installer>sonoff:R1rest@after:deviceoff-1", ids)
+
+    def test_d5s_record_failing_is_tried_on_both_routes_and_held_to_writing_nothing_first(self):
+        ids = {sc["id"] for sc in fs.scenarios()}
+        self.assertTrue({"sonoff>esphome:D5:recordfail-once", "sonoff>tasmota:D5:recordfail-once"} <= ids)
+        began, phase = {"event": "began", "step": "D5"}, {"event": "phase", "phase": "bootloader-bootloader"}
+        self.assertTrue(fs.record_first([began, began, phase]))
+        self.assertFalse(fs.record_first([began, phase, began, phase]))   # written by the try that failed
+        self.assertFalse(fs.record_first([began]))
+
+    def test_s1_carried_on_with_safeboot_on_its_own_network_is_tried(self):
+        # Seen by review: taken for an earlier release's Tasmota part way.
+        ids = {sc["id"] for sc in fs.scenarios()}
+        self.assertIn("sonoff>tasmota:C3:ownnet-restart", ids)
+        self.assertNotIn("sonoff>esphome:C3:ownnet-restart", ids)
+        self.assertEqual(fs.RESTARTS["tasmota"], [{"event": "phase", "phase": "tasmota-restart"}])
+
+    def test_the_way_back_from_the_installer_starts_on_no_converted_device(self):
+        # Seen on the first batch: stale_starts took "installer" for a firmware (KeyError).
+        self.assertEqual(fs.stale_starts([{"route": "installer>sonoff", "fault": "deviceoff"}]), [])
+
+    def test_an_identity_a_device_keeps_in_its_backup_alone_is_not_cut(self):
+        # A BASICR4's (ais SDK): I1 and S1 write none, and the points never came.
+        with mock.patch.object(fs, "DEVICE", kinds.SONOFF_BASICR4), \
+                mock.patch.object(fs, "ROUTES", fs.routes_for(kinds.SONOFF_BASICR4)):
+            ids = {sc["id"] for sc in fs.scenarios()}
+        self.assertFalse([i for i in ids if ":I1id" in i or ":S1id" in i])
+
+    def test_a_cut_after_a_write_is_after_it_though_the_next_has_begun(self):
+        # Seen: installer>sonoff:R1rest@after MISTIMED on a BASICR4, the
+        # table's one-sector write at 0xC000 begun as the power went.
+        sc = fs.Scenario(24, {"id": "x", "route": "installer>sonoff", "step": "R1rest", "fault": "deviceoff",
+                              "arg": 1, "at": "after"}, "/dev/null")
+        sc.point_serial = 0
+        with mock.patch.object(sc, "serial_text", return_value="I (1) autoflash_bridge: writing 0xc000+0x1000\n"):
+            self.assertIsNone(sc.landed())
+            sc.sc = dict(sc.sc, at="during")
+            self.assertEqual(sc.landed(), "during")
+
+    def test_the_way_backs_conversion_cut_first_is_no_run_the_fault_took(self):
+        # Seen: installer>sonoff:R1:ctrlc-once FAIL-STOPPED, its run to Sonoff's
+        # firmware riding the Ctrl-C out, as the conversion cut at BACK_FROM
+        # before it was counted as a second run.
+        sc = fs.Scenario(24, {"id": "x", "route": "installer>sonoff", "step": "R1", "fault": "ctrlc",
+                              "arg": "once", "at": 40}, "/dev/null")
+        cut, converted = (247, "no report (exit -9)"), (0, "Converted")
+        sc.set_up_runs = 1
+        self.assertIsNone(sc.handling_problem([cut, converted], True))
+        self.assertEqual(sc.handling_problem([cut, cut, converted], True), "FAIL-STOPPED")
+        sc.sc = dict(sc.sc, fault="second", arg="run")
+        sc.notes["second_refused"] = True
+        self.assertIsNone(sc.handling_problem([cut, converted], True))
+        sc.sc = dict(sc.sc, fault="hangup", arg="continue")
+        self.assertEqual(sc.handling_problem([cut, converted], True), "FAIL-NOT-STOPPED")
+
+    def test_a_start_mark_may_be_any_of_its_events(self):
+        self.assertEqual(fs.start_mark("R1sel"), {"any": [{"event": "phase", "phase": "sonoff_rest-otadata"},
+                                                          {"event": "phase", "phase": "sonoff_rest-erase"}]})
+        self.assertEqual(fs.start_mark("R1rest"), {"event": "phase", "phase": "sonoff_rest-sonoff"})
+
+    def test_sonoffs_firmware_back_is_held_to_its_backup_where_it_writes(self):
+        from tests.autoflash.test_plans import CompleteLastTests
+        for layout, names in ((fs.layouts.SONOFF_DUAL_OTA, ["app", "settings", "phy"]),
+                              (fs.layouts.SONOFF_BASICR4, ["app", "settings", "phy", "fctry", "table"])):
+            backup = CompleteLastTests.backup(None, layout)
+            with mock.patch("tools.autoflash.plans.app_length", return_value=0x3000):
+                regions = fs.sonoff_regions(backup, layout)
+            self.assertEqual([name for name, _, _ in regions], names)
+            self.assertEqual(regions[0][1:], (layout.ota[0], layout.ota[0] + 0x3000))
 
     def test_the_helpers_move_is_faulted_only_where_it_moves(self):
         # On a copy whose helper starts in ota_1 the move never comes: its
@@ -2930,8 +3021,10 @@ class DeviceRoutesTests(unittest.TestCase):
         asks = {"A5", "A2"} | ({"C2"} if route in fs.C2_ROUTES else set())
         steps = [step for step, _, _ in espressif.steps_for(target, source) if step not in asks]
         # With no backup, only going back differs from tasmota>sonoff, whose
-        # steps before it are faulted already.
-        return [step for step in steps if step.startswith("R")] if route.startswith("nobackup>") else steps
+        # steps before it are faulted already; from the installer, C3 (the
+        # backup there already) and D5 are sonoff>tasmota's.
+        return [step for step in steps if step.startswith("R")] if route.startswith(("nobackup>", "installer>")) \
+            else steps
 
     def test_every_step_the_tool_takes_is_faulted(self):
         for kind in (kinds.SONOFF_S60, TH):

@@ -200,7 +200,8 @@ SAID = {# Matched whatever its capitals: a release before 3.0.0 began it "Sendin
 # firmware; and the installer given the Wi-Fi on its own network, once this
 # computer has joined it as asked, and found on the home network after
 # (installer.give_installer_wifi).
-WRITES_BEGIN = {"esphome": [{"event": "phase", "phase": "esphome-esphome"}],
+WRITES_BEGIN = {"esphome": [{"any": [{"event": "phase", "phase": "esphome-identity"},
+                                     {"event": "phase", "phase": "esphome-erase"}]}],
                 "tasmota": [{"any": [{"event": "phase", "phase": "tasmota-identity"},
                                      {"event": "phase", "phase": "tasmota-safeboot"}]}]}
 GIVING_WIFI = [{"event": "phase", "phase": "give-wifi"}]
@@ -224,6 +225,11 @@ ROUTES = {
     "sonoff>tasmota": ("suite-stockC2-tasmota", "tasmota", ("C3", "C3fb", "D5", "S1", "F2", "F4", "H1")),
     # The helper writes ESPHome from Sonoff's firmware, no Tasmota part way.
     "sonoff>esphome": ("suite-stockC2-esphome", "esphome", ("C3", "C3fb", "D5", "I1", "I2")),
+    # Back to Sonoff's firmware from the installer, a conversion to Tasmota
+    # stopped once S1 wrote over Sonoff's settings (BACK_FROM): the helper
+    # writes it back from the backup (helper.step_sonoff_back), from the
+    # saved device past D5 the Tasmota route's scenarios start from.
+    "installer>sonoff": ("suite-afterD5-tasmota", "sonoff", ("R1", "R2")),
     # Back to Sonoff with no backup on this computer: from a copy of the device on
     # Tasmota without one (prep), R1 putting Sonoff's firmware, fetched first,
     # together with the identity the device kept.
@@ -313,13 +319,19 @@ OTHER = {"tasmota": "esphome", "esphome": "tasmota"}
 # off before Tasmota saves, the device comes back without it.
 # D5ot is a device on a temporary table given its own (TEMPORARY_TABLE_TO_ESPHOME):
 # one plan, then a restart.
-# D5w, I1id and I1sel are the helper's flash writes on the ESPHome route from
-# Sonoff's firmware (HELPER_WRITES): the bootloader, the identity and the boot
+# D5w, I1id, I1hd and I1sel are the helper's flash writes on the ESPHome route
+# from Sonoff's firmware (HELPER_WRITES): the bootloader, the identity,
+# ESPHome's first sector, written last of it (plans.app_steps), and the boot
 # selection set to ESPHome; S1self, S1id, S1sb, S1nvs and S1tb on the Tasmota
 # route: the helper's copy of itself into ota_1 (where Sonoff's firmware ran
 # from ota_1, as on the S60's test copy), the identity, Safeboot, Tasmota's
-# settings and its table. Each starts at its plan step's own event
-# (`<plan>-<what it writes>`, helper.phase).
+# settings and its table; R1self, R1hc, R1app, R1rest, R1set, R1phy, R1fc,
+# R1tb, R1hd and R1sel on the way back to Sonoff's firmware from the
+# installer: the helper's move out of Sonoff's slot, the app's first sector
+# cleared, the two halves of the rest of it (after R1rest, its last block),
+# its settings, PHY data, a BASICR4's fctry and table at 0xC000, the app's
+# first sector, written last, and the boot selection. Each starts at its plan
+# step's own event (`<plan>-<what it writes>`, helper.phase).
 # The tool says "device"; the releases legacy runs use, "plug": the words are
 # how a run of one of those, which writes no events, is followed.
 STARTS = {"C3": r"Backing up the (?:plug|device)'s Sonoff firmware", "C3fb": r"\] C3  ",
@@ -330,11 +342,17 @@ STARTS = {"C3": r"Backing up the (?:plug|device)'s Sonoff firmware", "C3fb": r"\
           "S1id": r"Writing Tasmota's safeboot and layout, every block",
           "S1sb": r"Writing Tasmota's safeboot and layout, every block",
           "S1nvs": r"Writing Tasmota's safeboot and layout, every block",
-          "S1tb": r"Writing Tasmota's safeboot and layout, every block"}
+          "S1tb": r"Writing Tasmota's safeboot and layout, every block",
+          "I1hd": r"Writing ESPHome, every block", "R1self": r"the installer moves itself to the other",
+          **{step: r"Writing Sonoff's firmware" for step in ("R1hc", "R1app", "R1rest", "R1set", "R1phy", "R1fc",
+                                                              "R1tb", "R1hd", "R1sel")}}
 # F4's reset without the Berry driver: the name and template not put in.
 NOHOOK_RESET = re.compile(r"Settings reset to Tasmota's defaults, keeping the Wi-Fi; the (?:plug|device)")
 STEP_OF = {"C3fb": "C3", "F4rs": "F4", "F4tp": "F4", "D5ot": "D5",  # the tool's own name for a step
-           "D5w": "D5", "I1id": "I1", "I1sel": "I1", "S1self": "S1", "S1id": "S1", "S1sb": "S1", "S1nvs": "S1", "S1tb": "S1"}
+           "D5w": "D5", "I1id": "I1", "I1hd": "I1", "I1sel": "I1", "S1self": "S1", "S1id": "S1", "S1sb": "S1",
+           "S1nvs": "S1", "S1tb": "S1",
+           **{step: "R1" for step in ("R1self", "R1hc", "R1app", "R1rest", "R1set", "R1phy", "R1fc", "R1tb", "R1hd",
+                                      "R1sel")}}
 # Where each of STARTS is, and of ENDS, in a run's events (output.EVENTS) -
 # (event, its step or phase).
 STARTS_AT = {"C3": ("phase", "backup"), "C3fb": ("began", "C3"), "F4rs": ("phase", "settings-reset"),
@@ -343,7 +361,14 @@ STARTS_AT = {"C3": ("phase", "backup"), "C3fb": ("began", "C3"), "F4rs": ("phase
              "I1sel": ("phase", "esphome-otadata"), "S1self": ("phase", "s1-selfcopy"),
              "S1id": ("phase", "tasmota-identity"),
              "S1sb": ("phase", "tasmota-safeboot"), "S1nvs": ("phase", "tasmota-settings"),
-             "S1tb": ("phase", "tasmota-table")}
+             "S1tb": ("phase", "tasmota-table"), "I1hd": ("phase", "esphome-esphome_head"),
+             "R1self": ("phase", "r1-selfcopy"), "R1hc": ("phase", "sonoff_app-erase"),
+             "R1app": ("phase", "sonoff_app-sonoff"), "R1rest": ("phase", "sonoff_rest-sonoff"),
+             "R1set": ("phase", "sonoff_rest-settings"), "R1phy": ("phase", "sonoff_rest-phy"),
+             "R1fc": ("phase", "sonoff_rest-fctry"), "R1tb": ("phase", "sonoff_rest-table"),
+             "R1hd": ("phase", "sonoff_rest-sonoff_head"),
+             # Sonoff's firmware in ota_0 is selected by clearing the selection.
+             "R1sel": ("any", [("phase", "sonoff_rest-otadata"), ("phase", "sonoff_rest-erase")])}
 # A power cut or a crash at each of the helper's writes (HELPER_WRITE_FAULTS),
 # at points named by where in the write they land, as the helper says on its
 # serial port (fault_points.where_cut): before it begins, during it (inside
@@ -355,9 +380,61 @@ STARTS_AT = {"C3": ("phase", "backup"), "C3fb": ("began", "C3"), "F4rs": ("phase
 # (EXPECTED-BRICK), and only a cut the serial output shows landed there is
 # judged so. A cut that landed elsewhere than its point is MISTIMED.
 # Each route's, by what it writes.
-HELPER_WRITES = {"sonoff>esphome": ("D5w", "I1id", "I1sel"),
-                 "sonoff>tasmota": ("D5w", "S1self", "S1id", "S1sb", "S1nvs", "S1tb")}
+HELPER_WRITES = {"sonoff>esphome": ("D5w", "I1id", "I1hd", "I1sel"),
+                 "sonoff>tasmota": ("D5w", "S1self", "S1id", "S1sb", "S1nvs", "S1tb"),
+                 "installer>sonoff": ("R1self", "R1hc", "R1app", "R1rest", "R1set", "R1phy", "R1fc", "R1tb", "R1hd",
+                                      "R1sel")}
 HELPER_WRITE_STEPS = {step for steps in HELPER_WRITES.values() for step in steps}
+# The helper's moves into its other slot: an upload, its end the helper's own line.
+SELF_COPIES = {"S1self", "R1self"}
+# Where the way back to Sonoff's firmware (installer>sonoff) begins: a
+# conversion to Tasmota killed once S1 has written Tasmota's settings over
+# Sonoff's (and, on a BASICR4, over its table at 0xC000), Sonoff's app no
+# longer whole; the tool then run again to Sonoff's firmware (--new).
+BACK_FROM = ("S1nvs", "after")
+
+
+def sonoff_regions(backup, layout):
+    """What of Sonoff's firmware the way back to it writes from its backup
+    (plans.back_to_sonoff), as (name, start, end): its app whole, in the slot
+    it ran from, its settings, PHY data, own partitions behind the app slots
+    and its table where its firmware reads one elsewhere."""
+    from tools.autoflash import plans
+    at = layout.ota[plans.stock_slot(backup, layout)]
+    found = [("app", at, at + plans.app_length(backup[at:at + layout.slot_size])),
+             ("settings", layout.low, layout.otadata), ("phy", layout.phy, layout.phy + plans.SECTOR)]
+    found += [(label, offset, offset + size) for label, offset, size in layout.after_slots]
+    if layout.sonoff_table_at != layouts.TABLE_AT:
+        found.append(("table", layout.sonoff_table_at, layout.sonoff_table_at + plans.SECTOR))
+    return found
+
+
+def record_first(events):
+    """Whether D5's bootloader was written only by a try after the one whose
+    record write failed: its plan's first event after D5 began twice."""
+    began = 0
+    for item in events:
+        if item["event"] == "began" and item.get("step") == "D5":
+            began += 1
+        elif item["event"] == "phase" and str(item.get("phase", "")).startswith("bootloader-"):
+            return began >= 2
+    return False
+
+
+def helper_write_applies(step):
+    """Whether the helper's write `step` happens on the device under test: a
+    move only where the helper moves (helper_moves); a BASICR4's fctry and
+    table at 0xC000 only on a layout that has them."""
+    layout = espressif_images.layout_of(DEVICE)
+    if step in SELF_COPIES:
+        return helper_moves()
+    if step in ("I1id", "S1id"):
+        return not DEVICE.ais_sdk   # its identity is kept in its backup alone (identity.AIS_SDK)
+    if step == "R1fc":
+        return bool(layout.after_slots)
+    if step == "R1tb":
+        return layout.sonoff_table_at != layouts.TABLE_AT
+    return True
 
 
 def unsafe_write_region(step):
@@ -395,13 +472,33 @@ UNSAFE_WRITES = {"D5w", "S1tb"}
 # home network (cut, dropupload); and the installer given the Wi-Fi there by
 # the run once asked to join it, the home network back (given).
 OWNNET = ("cut", "dropupload", "given")
+# And on the Tasmota route: the run cut off as the helper, its writes done
+# through its own network, restarts into Safeboot, which cannot join the home
+# network yet and raises its own under the installer's name: the run carried
+# on must take it for S1 done (helper.on_tasmota_safeboot), not for an
+# earlier release's Tasmota part way (restart).
+OWNNET_TASMOTA = ("restart",)
+RESTARTS = {"tasmota": [{"event": "phase", "phase": "tasmota-restart"}]}
 HELPER_WRITE_FAULTS = (("before", "deviceoff", 1), ("during", "deviceoff", 1), ("after", "deviceoff", 1),
                        ("during", "crash", 1))
 
 
+def erases(step):
+    """Whether the helper's write `step` is a clearing, which the helper says
+    nothing of on its serial port: the app's first sector on the way back
+    (R1hc), and the boot selection there where Sonoff's firmware goes into
+    ota_0, its helper never moving (R1sel). A cut in one is before it, as its
+    event comes, or after, as the next comes: none during, nor held to where
+    the serial output says it landed (landed)."""
+    return step == "R1hc" or (step == "R1sel" and not helper_moves())
+
+
 def helper_write_faults(step):
     """A helper write's faults (HELPER_WRITE_FAULTS): "inside" for "during" at
-    an unsafe one (UNSAFE_WRITES)."""
+    an unsafe one (UNSAFE_WRITES); a clearing's before and after it alone
+    (erases)."""
+    if erases(step):
+        return [(at, fault, arg) for at, fault, arg in HELPER_WRITE_FAULTS if at != "during"]
     inside = step in UNSAFE_WRITES
     return [("inside" if inside and at == "during" else at, fault, arg) for at, fault, arg in HELPER_WRITE_FAULTS]
 
@@ -619,7 +716,10 @@ HELPER_POINTS = {"before": [], "during": [{"serial": r"autoflash_bridge: (?:writ
 
 
 def event_mark(event, value):
-    """An event mark (fault_points) for STARTS_AT's or ENDS_AT's (event, value)."""
+    """An event mark (fault_points) for STARTS_AT's or ENDS_AT's (event, value),
+    or ("any", [(event, value), ...]) for whichever comes first."""
+    if event == "any":
+        return {"any": [event_mark(*each) for each in value]}
     return {"event": event, ("step" if event in ("began", "done", "again") else "phase"): value}
 
 
@@ -639,7 +739,7 @@ def point(step, at):
         if at == "after":
             # The upload into the other slot says it is done; a plan step is
             # done as the next begins, or the step ends.
-            after = ({"serial": r"autoflash_bridge: uploaded "} if step == "S1self"
+            after = ({"serial": r"autoflash_bridge: uploaded "} if step in SELF_COPIES
                      else {"any": [{"event": "phase"}, end]})
             return [start, after], []
         if (step, at) == ("D5w", "before"):
@@ -770,7 +870,7 @@ def composite_scenarios():
         return dict(id=sid(route, step, fault, arg, at), route=route, step=step, fault=fault, arg=arg, at=at)
 
     for route in C2_ROUTES:
-        for arg in OWNNET:
+        for arg in OWNNET + (OWNNET_TASMOTA if C2_ROUTES[route] == "tasmota" else ()):
             yield one(route, "C3", "ownnet", arg)
     for route in ("sonoff>tasmota", "esphome>tasmota"):
         for step in ("F4", "G1"):
@@ -798,16 +898,18 @@ def composite_scenarios():
         # once it is converted (runner.bring_up_to_date).
         for tag in LEGACY_STEPS:
             yield one("sonoff>tasmota", "F4", "legacy", f"{tag}+U5off")
-    moves = helper_moves()
     for route, steps in HELPER_WRITES.items():
         for step in steps:
-            if step == "S1self" and not moves:
-                continue   # its helper starts in ota_1 already: nothing to move
+            if not helper_write_applies(step):
+                continue   # its helper starts in ota_1 already, nothing to move; no fctry or 0xC000 table
             for at, fault, arg in helper_write_faults(step):
                 yield one(route, step, fault, arg, at)
     for route in C2_ROUTES:
         for at, fault, arg in BACKUP_CUTS:
             yield one(route, "C3", fault, arg, at)
+        # D5 writes nothing until the device's record says Sonoff's firmware
+        # is written over: its first write of it failing (go_recordfail).
+        yield one(route, "D5", "recordfail", "once")
     if layouts.of(DEVICE.layout).needs_temporary:
         for route in ("tasmota>sonoff", "tasmota>esphome"):
             for at, fault, arg in (("before", "deviceoff", 1), ("writing", "deviceoff", 1),
@@ -1729,6 +1831,7 @@ def sh(*args, timeout=None):
 # The note each fault leaves once it has happened, for those that wait for a
 # moment in the run that may never come.
 FIRED_NOTE = {("ownnet", "cut"): "cut_after_upload", ("ownnet", "dropupload"): "dropped_off",
+              ("ownnet", "restart"): "cut_after_upload",
               ("ownnet", "given"): "installer_given_wifi", ("seven", "times"): "seven_times",
               ("ownbuild", "replaced"): "own"}
 
@@ -1804,11 +1907,20 @@ class Scenario:
         self.state = EMU / f"state-{n}"
         self.fired = None
         self.ctrl_c_before = 0
+        # Runs that only set the scenario up, before the one its fault is in
+        # (go_back_to_sonoff's conversion cut at BACK_FROM): not counted as
+        # runs the fault took (runs_since_set_up).
+        self.set_up_runs = 0
         self.notes = {}
         self.point_serial = None  # the serial log's length as the fault's point began (inject)
         self.point_flash = (None, None)  # an unsafe write's flash then, and once cut (inject)
         self.earlier_release_wrote = {}  # each run log, as far as a legacy run left it
         self.carried = {}  # each run log and its events, as far as the saved device it started from had it
+
+    def runs_since_set_up(self, results):
+        """How many of `results` are runs of the scenario's own: the one its
+        fault is in, and those after it."""
+        return len(results) - self.set_up_runs
 
     def unexpected(self):
         """Whether this checkout's runs in the scenario met an error the tool did
@@ -2223,7 +2335,9 @@ class Scenario:
             # fallback, below); and, on it, when the run gets that far: the run
             # cut off as they begin, or this computer back on the home network.
             marks, act = {"cut": (WRITES_BEGIN[self.target], self.cut_run),
-                          "dropupload": (WRITES_BEGIN[self.target] + [{"moved": DROPPED_AT}], self.drop_join)}[arg]
+                          "dropupload": (WRITES_BEGIN[self.target] + [{"moved": DROPPED_AT}], self.drop_join),
+                          "restart": (WRITES_BEGIN[self.target] + RESTARTS.get(self.target, []),
+                                      self.cut_run)}[arg]
             threading.Thread(target=self.when_marked, args=(since, marks, act), daemon=True).start()
             self.fault("fallback", 150, since, headers)
         elif fault == "seven" and arg == "times":
@@ -2441,6 +2555,10 @@ class Scenario:
             return self.go_ownbuild()
         if sc["fault"] == "badimage":
             return self.go_badimage()
+        if sc["fault"] == "recordfail":
+            return self.go_recordfail()
+        if route == "installer>sonoff":
+            return self.go_back_to_sonoff()
         if step == "C2":
             source, self.target = None, C2_ROUTES[route]
         else:
@@ -2467,6 +2585,56 @@ class Scenario:
         target = OTHER.get(self.target, self.target) if (fault, arg) == ("cancel", "switch") else self.target
         extra = ["--new"] if (fault, arg) == ("cancel", "new") else []
         return self.again(results, target, extra, first_fault)
+
+    def go_back_to_sonoff(self):
+        """The way back to Sonoff's firmware from the installer (installer>sonoff):
+        a conversion to Tasmota from the saved device past D5, killed once S1
+        has written over Sonoff's settings (BACK_FROM); then the tool run again
+        to Sonoff's firmware (--new), the scenario's fault at its point of R1;
+        then again, as a person would, until the device runs Sonoff's firmware,
+        which must then be as its backup has it (sonoff_not_whole)."""
+        sc = self.sc
+        source = saved_after_cloud("sonoff>tasmota", "S1")
+        stop, cut = threading.Event(), {}
+
+        def first_cut(since):
+            cut["fired"] = self.inject(since, None, stop, "crash", 1, False, *BACK_FROM)
+        injector = threading.Thread(target=first_cut, args=(time.time(),), daemon=True)
+        injector.start()
+        results = [(self.run_tool("tasmota", source=source), None)]
+        results[-1] = (results[-1][0], self.screen_result())
+        stop.set()
+        injector.join(fault_wait(1))
+        if not cut.get("fired"):
+            return self.finish(results, "NOT-REACHED" if self.notes.get("later_not_reached") else "NOT-FIRED")
+        time.sleep(1)
+        self.target, self.set_up_runs = "sonoff", len(results)
+        fault, arg = sc["fault"], sc["arg"]
+        stop = threading.Event()
+        # A --new run writes a log of its own: its first header is the one to wait for.
+        injector = threading.Thread(target=self.inject, args=(time.time(), 0, stop, fault, arg), daemon=True)
+        injector.start()
+        results.append((self.run_tool("sonoff", ["--new"]), None))
+        results[-1] = (results[-1][0], self.screen_result())
+        stop.set()
+        injector.join(fault_wait(arg))
+        if self.fired is None:
+            return self.finish(results, self.unfired())
+        if fault == "crash":
+            time.sleep(arg)
+        return self.again(results, "sonoff", [], (fault, arg))
+
+    def sonoff_not_whole(self):
+        """What of Sonoff's firmware the device does not hold as this
+        computer's backup has it (sonoff_regions): nothing, once back - but its
+        settings, which Sonoff's firmware writes to as soon as it runs; that it
+        started on them, joined the Wi-Fi and came online is R2's to show."""
+        backups = list(fault_verdicts.records_under(self.state / "work").glob("*/sonoff-backup/flash.bin"))
+        if len(backups) != 1:
+            return ["no one backup to hold it to"]
+        backup, flash = backups[0].read_bytes(), (self.state / "flash.bin").read_bytes()
+        return [name for name, start, end in sonoff_regions(backup, espressif_images.layout_of(DEVICE))
+                if name != "settings" and flash[start:end] != backup[start:end]]
 
     def unfired(self):
         """The verdict of a scenario whose fault never came: its point never
@@ -2497,6 +2665,24 @@ class Scenario:
         results[-1] = (results[-1][0], self.screen_result())
         if not self.spoilt_sent():
             return self.finish(results, "NOT-FIRED")
+        return self.again(results, self.target, [])
+
+    def go_recordfail(self):
+        """D5's first write of the device's record, saying Sonoff's firmware is
+        written over, failing (--simulate-record-failure): D5 must write
+        nothing until it is there - tried again by itself, the bootloader
+        written only by the try after (record_first) - and the run convert."""
+        sc = self.sc
+        source, self.target, _ = ROUTES[sc["route"]]
+        source = saved_after_cloud(sc["route"], sc["step"]) or source
+        results = [(self.run_tool(self.target, ["--simulate-record-failure"], source=source), None)]
+        results[-1] = (results[-1][0], self.screen_result())
+        if not any("simulated failure (--simulate-record-failure)" in text
+                   for made, _, text in run_logs(self.state) if made >= self.started):
+            return self.finish(results, "NOT-FIRED")
+        if not record_first([item for _, log, _ in run_logs(self.state) for item in output.events(log.parent)
+                             if item.get("at", 0) >= self.started]):
+            return self.finish(results, "FAIL-WROTE-FIRST")
         return self.again(results, self.target, [])
 
     def spoilt_sent(self):
@@ -2883,7 +3069,7 @@ class Scenario:
                 if self.readout_done():
                     break  # read already: it only had to be put back
             again = threading.Event()
-            if fault == "double" and len(results) == 1:
+            if fault == "double" and self.runs_since_set_up(results) == 1:
                 # The same fault again, in the run that recovers from the first.
                 threading.Thread(target=self.inject, daemon=True, args=(
                     time.time(), None, again, *first_fault, False)).start()
@@ -3208,7 +3394,7 @@ class Scenario:
                 self.notes["needs_join"] = True
                 break
             stop2 = threading.Event()
-            if fault == "double" and len(results) == 1:
+            if fault == "double" and self.runs_since_set_up(results) == 1:
                 # The same fault again, in the run that recovers from the first.
                 threading.Thread(target=self.inject, args=(time.time(), self.headers_now(), stop2,
                                                            *first_fault, False), daemon=True).start()
@@ -3281,9 +3467,14 @@ class Scenario:
 
     def landed(self):
         """Where a power cut at one of the helper's writes landed, as its serial
-        output says (fault_points.where_cut): None for any other fault."""
+        output says (fault_points.where_cut): None for any other fault, and for
+        one after a write but the bootloader's or the table's, whose point is
+        the next step's event, after it whatever the serial output says - the
+        next write may have begun by the moment the power goes (seen: a BASICR4's
+        R1rest@after, its table at 0xC000 begun in the same moment)."""
         sc = self.sc
-        if sc["fault"] != "deviceoff" or sc["step"] not in HELPER_WRITE_STEPS or self.point_serial is None:
+        if sc["fault"] != "deviceoff" or sc["step"] not in HELPER_WRITE_STEPS or self.point_serial is None \
+                or erases(sc["step"]) or (sc["at"] == "after" and sc["step"] not in UNSAFE_WRITES):
             return None
         first, cut = self.point_flash
         if sc["step"] in UNSAFE_WRITES and first and cut:
@@ -3395,7 +3586,7 @@ class Scenario:
                     t for m, _, t in run_logs(self.state) if m >= self.started)):  # not the saved device's own
                 # Its own Tasmota, there all along, written over - or none there, not put back.
                 special = "FAIL-REPLACED" if arg == "switched" else "FAIL-NOT-PUT-BACK"
-            elif fault in ("blips", "lossy") and converted and (len(results) > 1 or any(
+            elif fault in ("blips", "lossy") and converted and (self.runs_since_set_up(results) > 1 or any(
                     "That may have been the network - trying again" in t
                     for m, _, t in run_logs(self.state) if m >= self.started)):
                 special = "FAIL-RETRIED"  # the phase did not ride it out by itself
@@ -3407,6 +3598,9 @@ class Scenario:
                     + "".join(text for _, _, text in run_logs(self.state)),
                     self.target, fault_verdicts.records_under(self.state / "work"), sc["step"])):
                 special = elsewhere   # asked, not carried on by its record, another firmware, or no backup
+            elif sc["route"] == "installer>sonoff" and converted and (parts := self.sonoff_not_whole()):
+                self.notes["not_whole"] = parts
+                special = "FAIL-NOT-WHOLE"   # back on Sonoff's firmware, but not all of it as it was
             elif fault == "diskfull" and not self.backup_whole():
                 special = "FAIL-BAD-BACKUP"  # never on without the whole backup
             elif backup_restarted(events_since):
@@ -3475,15 +3669,16 @@ class Scenario:
         or a readout's alike - `done`, the device converted or a whole
         readout kept with it back on Sonoff's: the verdict, or None."""
         fault, arg = self.sc["fault"], self.sc["arg"]
+        ran = self.runs_since_set_up(results)
         if fault == "corrupt" and not self.notes.get("corrupted_packets"):
             return "NO-TRAFFIC"
-        if fault == "ctrlc" and arg in ("once", "apart") and done and len(results) > 1:
+        if fault == "ctrlc" and arg in ("once", "apart") and done and ran > 1:
             return "FAIL-STOPPED"  # one Ctrl-C (or two, apart) must not stop the run
         if fault == "ctrlc" and arg == "countdown" and not self.notes.get("countdown_pressed"):
             return "NOT-FIRED"
-        if fault == "ctrlc" and arg == "countdown" and len(results) == 1:
+        if fault == "ctrlc" and arg == "countdown" and ran == 1:
             return "FAIL-NOT-STOPPED"  # Ctrl-C at the question must stop at once
-        if fault == "hangup" and len(results) == 1:
+        if fault == "hangup" and ran == 1:
             return "FAIL-NOT-STOPPED"
         # Said as an unfinished conversion is offered back: a readout never is.
         if fault == "hangup" and not is_readout(self.sc["route"]) and "when its window was closed" not in re.sub(
@@ -3491,7 +3686,7 @@ class Scenario:
             return "FAIL-NO-NOTE"  # the next run must say why the last one stopped
         if fault == "second" and not self.notes.get("second_refused"):
             return "FAIL-NOT-REFUSED"
-        if fault == "second" and done and len(results) > 1:
+        if fault == "second" and done and ran > 1:
             return "FAIL-DISTURBED"  # the refused run must not disturb the first
         return None
 
@@ -3781,7 +3976,8 @@ def stale_starts(todo):
     firmware than the tool installs, untested for the one it does, and passes."""
     # A legacy run makes its own device, and Sonoff's firmware is not this checkout's to change.
     # An update's device is made from one (prep_update), on the release before on purpose.
-    targets = {sc["route"].split(">")[0] for sc in todo if sc["fault"] != "legacy"} - {"sonoff", "update"}
+    # The way back from the installer starts on the saved start past D5, still Sonoff's.
+    targets = {sc["route"].split(">")[0] for sc in todo if sc["fault"] != "legacy"} - {"sonoff", "update", "installer"}
     stale = []
     for target in sorted(targets):
         try:
