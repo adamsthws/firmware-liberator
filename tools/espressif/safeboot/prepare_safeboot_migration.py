@@ -7,13 +7,10 @@ import argparse
 import datetime as dt
 import json
 import shutil
-import urllib.request
 from pathlib import Path
-from typing import Any
 
 try:
-    from tools.autoflash import output
-    from tools.autoflash import hostsys
+    from tools.espressif.tasmota_release import artifact_record, download, obtain  # noqa: F401 - its users' names
     from tools.espressif.safeboot.safeboot_migration import (
         APP0_OFFSET,
         APP0_SIZE,
@@ -41,8 +38,7 @@ try:
         validate_native_image,
     )
 except ModuleNotFoundError:
-    from autoflash import output
-    from autoflash import hostsys
+    from tasmota_release import artifact_record, download, obtain  # type: ignore[no-redef]  # noqa: F401
     from safeboot_migration import (
         APP0_OFFSET,
         APP0_SIZE,
@@ -72,32 +68,10 @@ except ModuleNotFoundError:
 
 
 DEFAULT_OUTPUT = Path("captures/safeboot-migration")
-def download(url: str) -> bytes:
-    """The file at `url`, tried again through a passing trouble on the way
-    (hostsys.download): a run stopped by one has to be started again by hand."""
-    request = urllib.request.Request(url, headers={"User-Agent": "AutoflashMigrationPrep/1"})
-    return hostsys.download(request, timeout=60, say=output.detail)
 
 
-def obtain(path: Path | None, url: str, destination: Path) -> bytes:
-    if path is not None:
-        data = path.read_bytes()
-        source = str(path.resolve())
-    else:
-        data = download(url)
-        source = url
-    destination.write_bytes(data)
-    output.detail(f"Pinned {destination.name}: {len(data):,} bytes from {source}")
-    return data
 
 
-def artifact_record(filename: str, data: bytes, source: str) -> dict[str, Any]:
-    return {
-        "file": filename,
-        "size": len(data),
-        "sha256": sha256_bytes(data),
-        "source": source,
-    }
 
 
 def main() -> int:

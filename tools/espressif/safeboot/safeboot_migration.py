@@ -13,30 +13,39 @@ import struct
 import zlib
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
+# Official Tasmota's release, layout and bundle manifest, which every route to
+# Tasmota takes, are tasmota_release's; the migration's own is here.
 try:
-    from tools.espressif import chips
-    from tools.espressif.analyze_vendor_ota import parse_esp_image
+    from tools.espressif import chips, layouts
+    from tools.espressif.tasmota_release import (  # noqa: F401 - names the migration's users take from here
+        FLASH_SIZE, SECTOR_SIZE, TABLE_OFFSET, TABLE_SIZE, TABLE_DATA_SIZE, PARTITION_ENTRY_SIZE,
+        PARTITION_MAGIC, MD5_MAGIC, OFFICIAL_TABLE_SHA256, TARGET_TABLE_SHA256, OFFICIAL_PARTITIONS,
+        IDENTITY_PARTITION, TARGET_PARTITIONS, TASMOTA_TABLES, SAFEBOOT_OFFSET, SAFEBOOT_SIZE, APP0_OFFSET,
+        APP0_SIZE, FIRMWARE, OFFICIAL_TASMOTA, OFFICIAL_TASMOTA_VERSION, OFFICIAL_TASMOTA_TAG,
+        OFFICIAL_TASMOTA_COMMIT, release_urls, OFFICIAL_URLS, sha256_bytes, sector_aligned_size,
+        partition_tuple, parse_partition_sector, validate_partition_bounds, require_exact_partitions,
+        require_tasmota_table, target_table, manifest_chip, tasmota_pin, official_release, earlier_release,
+        validate_native_image, load_manifest, _MEMORY_ARTIFACTS, provide_in_memory, _artifact_data,
+        verify_manifest_files, artifact_bytes)
 except ModuleNotFoundError:
     import chips  # type: ignore[no-redef]
-    from analyze_vendor_ota import parse_esp_image
+    import layouts  # type: ignore[no-redef]
+    from tasmota_release import (  # type: ignore[no-redef]  # noqa: F401
+        FLASH_SIZE, SECTOR_SIZE, TABLE_OFFSET, TABLE_SIZE, TABLE_DATA_SIZE, PARTITION_ENTRY_SIZE,
+        PARTITION_MAGIC, MD5_MAGIC, OFFICIAL_TABLE_SHA256, TARGET_TABLE_SHA256, OFFICIAL_PARTITIONS,
+        IDENTITY_PARTITION, TARGET_PARTITIONS, TASMOTA_TABLES, SAFEBOOT_OFFSET, SAFEBOOT_SIZE, APP0_OFFSET,
+        APP0_SIZE, FIRMWARE, OFFICIAL_TASMOTA, OFFICIAL_TASMOTA_VERSION, OFFICIAL_TASMOTA_TAG,
+        OFFICIAL_TASMOTA_COMMIT, release_urls, OFFICIAL_URLS, sha256_bytes, sector_aligned_size,
+        partition_tuple, parse_partition_sector, validate_partition_bounds, require_exact_partitions,
+        require_tasmota_table, target_table, manifest_chip, tasmota_pin, official_release, earlier_release,
+        validate_native_image, load_manifest, _MEMORY_ARTIFACTS, provide_in_memory, _artifact_data,
+        verify_manifest_files, artifact_bytes)
 
 
-FLASH_SIZE = 0x400000
-SECTOR_SIZE = 0x1000
-TABLE_OFFSET = 0x8000
-TABLE_SIZE = 0x1000
-TABLE_DATA_SIZE = 0xC00
-PARTITION_ENTRY_SIZE = 32
-PARTITION_MAGIC = 0x50AA
-MD5_MAGIC = 0xEBEB
 
 SOURCE_TABLE_SHA256 = "f63f66bbf23b9e291c7eb5dcf24be820190dacf4bf52af515d9664526a4f4daf"
-# Tasmota's own table, in its factory image: devices converted before the
-# identity was kept have it (target_table).
-OFFICIAL_TABLE_SHA256 = "619e5a9b645198b25d04949997221f587776965dfd13cbceddf9862c53e655c1"
-TARGET_TABLE_SHA256 = "32993d6fc6af861fff9686c15f4b53144e20ae3493a123f36f96ef1f0e79e93f"
 
 SOURCE_PARTITIONS = (
     ("nvs", 0x01, 0x02, 0x009000, 0x010000, 0x0),
@@ -47,36 +56,14 @@ SOURCE_PARTITIONS = (
     ("ota_1", 0x00, 0x11, 0x210000, 0x1F0000, 0x0),
 )
 
-OFFICIAL_PARTITIONS = (
-    ("nvs", 0x01, 0x02, 0x009000, 0x005000, 0x0),
-    ("otadata", 0x01, 0x00, 0x00E000, 0x002000, 0x0),
-    ("safeboot", 0x00, 0x00, 0x010000, 0x0D0000, 0x0),
-    ("app0", 0x00, 0x10, 0x0E0000, 0x2D0000, 0x0),
-    ("spiffs", 0x01, 0x82, 0x3B0000, 0x050000, 0x0),
-)
-# The table a conversion writes: Tasmota's, its filesystem one sector shorter,
-# and that sector at the top of the flash a data partition of its own, where
-# the device's Sonoff identity is kept (tools/espressif/sonoff_identity.py). Its
-# subtype is one of those ESP-IDF leaves for custom data; nothing Tasmota does
-# reads or writes it.
-IDENTITY_PARTITION = ("sonoff", 0x01, 0x40, 0x3FF000, 0x001000, 0x0)
-TARGET_PARTITIONS = (*OFFICIAL_PARTITIONS[:4], ("spiffs", 0x01, 0x82, 0x3B0000, 0x04F000, 0x0),
-                     IDENTITY_PARTITION)
-# Either is a Tasmota layout this tool converted to.
-TASMOTA_TABLES = (TARGET_TABLE_SHA256, OFFICIAL_TABLE_SHA256)
 
-CANONICAL_NVS_OFFSET = 0x9000
-CANONICAL_NVS_SIZE = 0x5000
+CANONICAL_NVS_OFFSET, CANONICAL_NVS_SIZE = layouts.TASMOTA_NVS, layouts.TASMOTA_NVS_SIZE
 OLD_OTADATA_OFFSET = 0x1D000
-NEW_OTADATA_OFFSET = 0xE000
+NEW_OTADATA_OFFSET = layouts.TASMOTA_OTADATA
 OTADATA_SIZE = 0x2000
 OLD_OTA0_OFFSET = 0x20000
 OLD_OTA1_OFFSET = 0x210000
 OLD_OTA_SLOT_SIZE = 0x1F0000
-SAFEBOOT_OFFSET = 0x10000
-SAFEBOOT_SIZE = 0xD0000
-APP0_OFFSET = 0xE0000
-APP0_SIZE = 0x2D0000
 SPIFFS_OFFSET = 0x3B0000
 SPIFFS_SIZE = 0x4F000
 SAFEBOOT_STAGE_OFFSET = OLD_OTA0_OFFSET
@@ -103,27 +90,10 @@ INTERIM_PARTITIONS = (
 )
 INTERIM_TABLE_SHA256 = "cfb1e1c46fa209a6c1eada92123a02847ab8e72f67c0044afbcb1c29ead4c936"
 
-# The official Tasmota release a converted device ends on, as firmware.json pins
-# it: tools/repo/update_firmware.py writes it, docs/updating-firmware.md says when.
-# The files come from the release's own page on GitHub, which keeps them as
-# they were released (tasmota/install, where they were taken from up to 15.6.0,
-# folds its history away).
-FIRMWARE = json.loads(
-    (Path(__file__).resolve().parents[3] / "artifacts" / "firmware.json").read_text(encoding="utf-8")
-)
-OFFICIAL_TASMOTA = FIRMWARE["espressif"]["esp32c3"]["tasmota"]
-OFFICIAL_TASMOTA_VERSION = OFFICIAL_TASMOTA["version"]
-OFFICIAL_TASMOTA_TAG = OFFICIAL_TASMOTA["tag"]
-OFFICIAL_TASMOTA_COMMIT = OFFICIAL_TASMOTA["commit"]
 
 
-def release_urls(release: dict[str, Any]) -> dict[str, str]:
-    """Where each file of an official release (firmware.json's, now or before) is."""
-    base = f"https://github.com/arendst/Tasmota/releases/download/{release['tag']}"
-    return {name: f"{base}/{file['name']}" for name, file in release["files"].items()}
 
 
-OFFICIAL_URLS = release_urls(OFFICIAL_TASMOTA)
 # The Tasmota the interim firmware is made from, which need not follow the
 # official release: the recovery Safeboot is built from this source with this
 # project's patches, and the settings template D1 gives the Berry build below
@@ -167,120 +137,18 @@ RECOVERY_PATCH = (
 )
 
 
-def sha256_bytes(data: bytes) -> str:
-    return hashlib.sha256(data).hexdigest()
 
 
-def sector_aligned_size(size: int) -> int:
-    if size < 0:
-        raise ValueError("size cannot be negative")
-    return (size + SECTOR_SIZE - 1) // SECTOR_SIZE * SECTOR_SIZE
 
 
-def partition_tuple(entry: dict[str, Any]) -> tuple[str, int, int, int, int, int]:
-    return (
-        entry["label"],
-        entry["type"],
-        entry["subtype"],
-        entry["offset"],
-        entry["size"],
-        entry["flags"],
-    )
 
 
-def parse_partition_sector(sector: bytes) -> dict[str, Any]:
-    """Decode and validate a complete 4 KiB ESP-IDF partition-table sector."""
-    if len(sector) != TABLE_SIZE:
-        raise ValueError(f"partition sector must be exactly {TABLE_SIZE} bytes")
-
-    entries: list[dict[str, Any]] = []
-    md5_offset: int | None = None
-    stored_md5: bytes | None = None
-    for offset in range(0, TABLE_DATA_SIZE, PARTITION_ENTRY_SIZE):
-        entry = sector[offset : offset + PARTITION_ENTRY_SIZE]
-        magic = struct.unpack_from("<H", entry)[0]
-        if magic == PARTITION_MAGIC:
-            _, ptype, subtype, part_offset, size, raw_label, flags = struct.unpack(
-                "<HBBII16sI", entry
-            )
-            label = raw_label.split(b"\0", 1)[0].decode("ascii", errors="strict")
-            entries.append(
-                {
-                    "label": label,
-                    "type": ptype,
-                    "subtype": subtype,
-                    "offset": part_offset,
-                    "size": size,
-                    "end": part_offset + size,
-                    "flags": flags,
-                }
-            )
-            continue
-        if magic == MD5_MAGIC:
-            if entry[2:16] != b"\xff" * 14:
-                raise ValueError("partition MD5 entry has invalid reserved bytes")
-            md5_offset = offset
-            stored_md5 = entry[16:32]
-            break
-        raise ValueError(f"unexpected partition-table magic 0x{magic:04x} at 0x{offset:x}")
-
-    if not entries:
-        raise ValueError("partition table contains no entries")
-    if md5_offset is None or stored_md5 is None:
-        raise ValueError("partition table has no MD5 entry")
-    calculated_md5 = hashlib.md5(sector[:md5_offset]).digest()
-    if stored_md5 != calculated_md5:
-        raise ValueError("partition table MD5 does not validate")
-    if any(value != 0xFF for value in sector[md5_offset + 32 :]):
-        raise ValueError("partition table reserved/padding bytes are not erased")
-
-    validate_partition_bounds(entries)
-    return {
-        "entries": entries,
-        "entry_count": len(entries),
-        "md5_offset": md5_offset,
-        "stored_md5": stored_md5.hex(),
-        "calculated_md5": calculated_md5.hex(),
-        "sha256": sha256_bytes(sector),
-    }
 
 
-def validate_partition_bounds(entries: Iterable[dict[str, Any]]) -> None:
-    ordered = sorted(entries, key=lambda entry: entry["offset"])
-    previous_end = TABLE_OFFSET + TABLE_SIZE
-    for entry in ordered:
-        start = entry["offset"]
-        end = entry["end"]
-        if start < previous_end:
-            raise ValueError(f"partition {entry['label']} overlaps a previous region")
-        if end <= start or end > FLASH_SIZE:
-            raise ValueError(f"partition {entry['label']} exceeds 4 MiB flash")
-        if entry["type"] == 0 and start % 0x10000:
-            raise ValueError(f"app partition {entry['label']} is not 64 KiB aligned")
-        if entry["type"] == 1 and start % SECTOR_SIZE:
-            raise ValueError(f"data partition {entry['label']} is not sector aligned")
-        previous_end = end
 
 
-def require_exact_partitions(
-    report: dict[str, Any], expected: Iterable[tuple[str, int, int, int, int, int]]
-) -> None:
-    actual = tuple(partition_tuple(entry) for entry in report["entries"])
-    wanted = tuple(expected)
-    if actual != wanted:
-        raise ValueError(f"partition entries differ\nactual={actual!r}\nexpected={wanted!r}")
 
 
-def require_tasmota_table(report: dict[str, Any]) -> None:
-    """A Tasmota table this tool converts to: the one with the identity's sector,
-    or Tasmota's own, which a run begun before that sector, or a device converted
-    by an earlier version, has. Either, with the reviewed bytes."""
-    for entries, sha256 in ((TARGET_PARTITIONS, TARGET_TABLE_SHA256), (OFFICIAL_PARTITIONS, OFFICIAL_TABLE_SHA256)):
-        if tuple(partition_tuple(entry) for entry in report["entries"]) == tuple(entries):
-            if report["sha256"] != sha256:
-                raise ValueError("target table differs from the reviewed official sector")
-            return
-    require_exact_partitions(report, TARGET_PARTITIONS)
 
 
 SOURCE_TABLE_FILE = Path(__file__).resolve().parents[3] / "artifacts" / "sonoff-s60-partition-table.bin"
@@ -306,38 +174,10 @@ def interim_table(source: bytes | None = None) -> bytes:
     return bytes(table)
 
 
-def target_table(official: bytes) -> bytes:
-    """The table a conversion writes (TARGET_PARTITIONS), from Tasmota's own as
-    its factory image has it: the filesystem's entry shortened, the identity's
-    added after it, the MD5 made again - and checked against the reviewed one."""
-    report = parse_partition_sector(official)
-    require_exact_partitions(report, OFFICIAL_PARTITIONS)
-    if report["sha256"] != OFFICIAL_TABLE_SHA256:
-        raise ValueError("that is not Tasmota's official partition table")
-    table = bytearray(official)
-    spiffs = (len(OFFICIAL_PARTITIONS) - 1) * PARTITION_ENTRY_SIZE
-    struct.pack_into("<I", table, spiffs + 8, TARGET_PARTITIONS[4][4])
-    label, kind, subtype, offset, size, flags = IDENTITY_PARTITION
-    entry = struct.pack("<HBBII16sI", PARTITION_MAGIC, kind, subtype, offset, size,
-                        label.encode("ascii"), flags)
-    md5_at = len(TARGET_PARTITIONS) * PARTITION_ENTRY_SIZE
-    table[md5_at - PARTITION_ENTRY_SIZE:md5_at] = entry
-    table[md5_at:md5_at + PARTITION_ENTRY_SIZE] = struct.pack("<H", MD5_MAGIC) + b"\xff" * 14 + bytes(16)
-    table[md5_at + 16:md5_at + 32] = hashlib.md5(table[:md5_at]).digest()
-    require_exact_partitions(parse_partition_sector(bytes(table)), TARGET_PARTITIONS)
-    if sha256_bytes(bytes(table)) != TARGET_TABLE_SHA256:
-        raise ValueError("the table with the identity's entry differs from the reviewed one")
-    return bytes(table)
 
 
-def manifest_chip(manifest: dict[str, Any]) -> chips.Chip:
-    """The chip a bundle is for. One built before there were two is an ESP32-C3's."""
-    return chips.of(manifest.get("chip", chips.ESP32C3.key))
 
 
-def tasmota_pin(chip: chips.Chip) -> dict[str, Any]:
-    """The official release pinned for `chip`."""
-    return OFFICIAL_TASMOTA if chip is chips.ESP32C3 else chip.pin("tasmota")
 
 
 def pinned_artifacts(chip: chips.Chip) -> dict[str, dict[str, Any]]:
@@ -366,26 +206,8 @@ def earlier_recovery_files(chip: chips.Chip) -> list[Path]:
     return [root / entry["file"] for entry in chip.pin("recovery").get("earlier", [])]
 
 
-def official_release(release: dict[str, Any] | None = None, chip: chips.Chip = chips.ESP32C3) -> dict[str, str]:
-    """The official release a bundle is made for, as its manifest names it:
-    the one pinned now, or `release`, one pinned before."""
-    release = release or tasmota_pin(chip)
-    return {"tag": release["tag"], "tasmota_commit": release["commit"]}
 
 
-def earlier_release(manifest: dict[str, Any]) -> dict[str, Any] | None:
-    """The official release the tool installed before this one whose files a
-    bundle holds (firmware.json keeps each, by its files' hashes): a run that
-    installed it finishes with that bundle, its app and Safeboot a pair."""
-    artifacts = manifest.get("artifacts")
-    if not isinstance(artifacts, dict):
-        return None
-    for earlier in tasmota_pin(manifest_chip(manifest)).get("earlier", []):
-        if all(isinstance(artifacts.get(name), dict)
-               and (artifacts[name].get("size"), artifacts[name].get("sha256")) == (file["size"], file["sha256"])
-               for name, file in earlier["files"].items()):
-            return earlier
-    return None
 
 
 def require_pinned_artifacts(manifest: dict[str, Any], current_only: bool = False) -> None:
@@ -542,20 +364,6 @@ def require_recovery_manifest(manifest_path: Path, manifest: dict[str, Any]) -> 
         raise ValueError("recovery credential-header identity differs")
 
 
-def validate_native_image(data: bytes, maximum_size: int, label: str,
-                          chip: chips.Chip = chips.ESP32C3) -> dict[str, Any]:
-    if len(data) > maximum_size:
-        raise ValueError(f"{label} is too large: {len(data)} > {maximum_size}")
-    report = parse_esp_image(data)
-    if report["chip_id"] != chip.chip_id:
-        raise ValueError(f"{label} does not target {chip.label}")
-    if not report["checksum_valid"]:
-        raise ValueError(f"{label} has an invalid ESP checksum")
-    if report["sha256_valid"] is False:
-        raise ValueError(f"{label} has an invalid appended SHA-256")
-    if report["trailing_bytes"]:
-        raise ValueError(f"{label} has {report['trailing_bytes']} trailing bytes")
-    return report
 
 
 NVS_PAGE_STATES = {
@@ -782,70 +590,16 @@ def analyze_canonical_nvs(data: bytes) -> dict[str, Any]:
     }
 
 
-def load_manifest(path: Path) -> dict[str, Any]:
-    try:
-        manifest = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        raise ValueError(f"could not load manifest {path}: {exc}") from exc
-    if manifest.get("schema") != 1:
-        raise ValueError("unsupported migration manifest schema")
-    return manifest
 
 
-# Artifacts handed over in memory instead of read from a file.  The recovery
-# image carries Wi-Fi credentials, so it is marked memory_only in the manifest
-# and never written to disk; it is checked against the same pinned size and
-# SHA-256 as any file would be.
-_MEMORY_ARTIFACTS: dict[str, bytes] = {}
 
 
-def provide_in_memory(name: str, data: bytes) -> None:
-    _MEMORY_ARTIFACTS[name] = data
 
 
-def _artifact_data(manifest_path: Path, name: str, artifact: dict[str, Any]) -> bytes:
-    if name in _MEMORY_ARTIFACTS:
-        return _MEMORY_ARTIFACTS[name]
-    if artifact.get("memory_only"):
-        raise ValueError(f"{name} is kept only in memory and was not provided")
-    try:
-        return (manifest_path.parent / artifact["file"]).read_bytes()
-    except OSError as exc:
-        raise ValueError(f"could not read {name} artifact: {exc}") from exc
 
 
-def verify_manifest_files(
-    manifest_path: Path, manifest: dict[str, Any], allow_unprovided: bool = False
-) -> None:
-    """Every artifact is present and unchanged.
-
-    With `allow_unprovided`, a memory-only artifact that has not been handed
-    over yet is skipped - for checking a bundle before its secrets are known.
-    """
-    for name, artifact in manifest["artifacts"].items():
-        if allow_unprovided and artifact.get("memory_only") and name not in _MEMORY_ARTIFACTS:
-            continue
-        data = _artifact_data(manifest_path, name, artifact)
-        if len(data) != artifact["size"]:
-            raise ValueError(f"{name} size changed")
-        if sha256_bytes(data) != artifact["sha256"]:
-            raise ValueError(f"{name} SHA-256 changed")
 
 
-def artifact_bytes(
-    manifest_path: Path, manifest: dict[str, Any], name: str
-) -> bytes:
-    """Read one already-verified manifest artifact."""
-    try:
-        artifact = manifest["artifacts"][name]
-    except KeyError as exc:
-        raise ValueError(f"manifest has no {name} artifact") from exc
-    data = _artifact_data(manifest_path, name, artifact)
-    if len(data) != artifact["size"]:
-        raise ValueError(f"{name} size changed")
-    if sha256_bytes(data) != artifact["sha256"]:
-        raise ValueError(f"{name} SHA-256 changed")
-    return data
 
 
 def load_evidence(path: Path, expected_phase: str, max_age_seconds: int) -> dict[str, Any]:

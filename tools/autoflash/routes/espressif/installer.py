@@ -40,7 +40,6 @@ from tools.autoflash.runs import ROOT
 from tools.autoflash.state import ATTEMPTED, DONE, FAILED
 from tools.espressif import helper_protocol
 from tools.espressif.helper_protocol import Helper, HelperError, Refused
-from tools.espressif.safeboot.prepare_imprinted_bundle import ask_credentials
 from tools.autoflash.routes import arrival
 from tools.autoflash.routes.espressif import identity
 from tools.ewelink import ota_push
@@ -493,7 +492,7 @@ def ask_wifi_to_give() -> tuple[str, str] | None:
     if not prompts.ask_yes_no("Type your Wi-Fi's name and password now", default=True):
         output.transient_end()
         return None
-    details = ask_credentials()
+    details = prompts.ask_credentials()
     output.transient_end()
     return details
 

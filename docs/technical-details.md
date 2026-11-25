@@ -391,12 +391,12 @@ a 4 MB ESP32-C3 and a 4 MB classic ESP32 are byte for byte the same.
 
 The table is built at run time from the one in Tasmota's factory image: the
 filesystem's entry 4 KiB shorter, the `sonoff` entry added, the checksum made
-again, and the result checked against a reviewed hash
-(`safeboot_migration.target_table`). A new Tasmota release whose factory table
-differs stops the firmware update until the repartition is reviewed again. A
-device converted earlier, on Tasmota's own table, keeps working as it is: it
-has no `sonoff` area, and going back to Sonoff's firmware without its backup
-uses your eWeLink account instead.
+again, and the result checked against a reviewed hash (`target_table` in
+`tools/espressif/tasmota_release.py`). A new Tasmota release whose factory
+table differs stops the firmware update until the repartition is reviewed
+again. A device converted earlier, on Tasmota's own table, keeps working as it
+is: it has no `sonoff` area, and going back to Sonoff's firmware without its
+backup uses your eWeLink account instead.
 
 The `sonoff` area is one self-describing sector: the magic `SonoffID`, a
 version, a length and a CRC-32, then the identity as JSON. The identity is

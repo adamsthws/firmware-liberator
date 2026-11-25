@@ -23,10 +23,10 @@ from tools.autoflash.state import PENDING
 from tools.autoflash import errors
 from tools.autoflash.errors import Abort
 from tools.autoflash.device import DeviceError
-from tools.autoflash.routes.espressif import identity, images, installer, mover, source
+from tools.autoflash.routes.espressif import identity, images, installer, source
 from tools.autoflash.runs import ROOT
 from tools.espressif import chips, helper_protocol, sonoff_identity
-from tools.espressif.safeboot.safeboot_migration import artifact_bytes, load_manifest
+from tools.espressif.tasmota_release import artifact_bytes, load_manifest
 from tools.espressif.helper_protocol import Helper
 from tools.espressif.sonoff_identity import IdentityError
 
@@ -516,7 +516,7 @@ def step_esphome_install(ctx: Context) -> dict[str, Any]:
     layout = images.layout_of(kind)
     running = running_slot(helper, layout)
     ssid, password = ctx.wifi()
-    image = mover.esphome_image(ctx, ssid, password)
+    image = images.esphome_image(ctx, ssid, password)
     name = (ctx.esphome_firmware.name if ctx.esphome_firmware
             else images.image_file(kind, motor.drives(ctx)).name)
     prompts.section("Installing ESPHome", quiet=True, body=[

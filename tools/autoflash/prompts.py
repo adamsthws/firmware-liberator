@@ -1168,3 +1168,22 @@ def require_word(word: str, *, skip: bool = False) -> bool:
             return False
         output.rewind(mark)  # the wrong answer, and its question, off the screen
         prompt = output.question(f"Only the TYPED word {word.upper()} is accepted", hint)
+
+
+def ask_credentials() -> tuple[str, str]:
+    """The network name and password, the password typed twice and never stored."""
+    ssid = ask_text("Wi-Fi network name (2.4 GHz, exactly as it appears)", private="wifi-name")
+    return ssid, ask_password()
+
+
+def ask_password(ssid: str | None = None) -> str:
+    """A Wi-Fi password, typed twice and never stored.  Two that differ are
+    taken off the screen before it is asked again, only why left, as a wrong
+    answer to any question is: they piled up under each other."""
+    mark = output.mark()
+    while True:
+        password = ask_secret(f"Wi-Fi password for '{ssid}': " if ssid else "Wi-Fi password: ")
+        if ask_secret("Same password again: ") == password:
+            return password
+        output.rewind(mark)
+        warn(["The two passwords did not match - try again."])

@@ -12,7 +12,7 @@ from unittest import mock
 from tools.autoflash import cli, errors, esphome, esphome_ota, join, prompts, routes, runner
 from tools.autoflash.state import DONE, RunState
 from tools.autoflash.routes import espressif, update
-from tools.autoflash.routes.espressif import evidence, helper, identity, tasmota
+from tools.autoflash.routes.espressif import bundle, evidence, helper, hub, identity, tasmota
 
 
 class RouteTestCase(unittest.TestCase):
@@ -63,6 +63,29 @@ class RouteTests(RouteTestCase):
         self.assertFalse({"D1", "D4"} & set(esphome))
         self.assertEqual(tasmota[-1], "H1")
         self.assertEqual(esphome[:len(espressif.COMMON_STEPS)], tasmota[:len(espressif.COMMON_STEPS)])
+
+    def test_a5_checks_the_bundle_its_route_takes(self):
+        # The routes from Sonoff's firmware and the installer need official
+        # Tasmota's files alone; one through the hub, the hub's bundle too.
+        a5 = {(firmware, source): dict((step, handler) for step, _, handler in espressif.steps_for(firmware, source))["A5"]
+              for firmware in ("esphome", "tasmota", "sonoff") for source in ("sonoff", "installer", "tasmota", "esphome")
+              if firmware != source}
+        for route, handler in a5.items():
+            through = espressif.through_the_hub(espressif.steps_for(*route))
+            self.assertIs(handler, hub.step_check_bundle if through else bundle.step_check, route)
+        self.assertIs(a5[("esphome", "sonoff")], bundle.step_check)
+        self.assertIs(a5[("sonoff", "installer")], bundle.step_check)
+        self.assertIs(a5[("esphome", "tasmota")], hub.step_check_bundle)
+
+    def test_a_run_carried_on_checks_the_bundle_of_its_routes_kind(self):
+        for firmware, source, kind in (("esphome", "sonoff", "official"), ("esphome", "tasmota", "full")):
+            ctx = self.ctx()
+            with mock.patch.object(routes, "steps_of", return_value=espressif.steps_for(firmware, source)), \
+                    mock.patch.object(bundle, "bundle_of_this_version") as checked:
+                espressif.resume_check(ctx)
+            checked.assert_called_once_with(ctx)
+            self.assertEqual(ctx.state.input(bundle.KIND_INPUT), kind)
+            self.assertIs(bundle.kind_of(ctx), bundle.KINDS[kind])
 
     def test_d4_is_named_for_what_it_does_on_each_route(self):
         self.addCleanup(routes.apply_target, "tasmota")

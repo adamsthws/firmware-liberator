@@ -11,7 +11,7 @@ from tools.autoflash import account, esphome as esphome, kinds
 from tools.autoflash.device import DeviceError
 from tools.autoflash.errors import Abort
 from tools.autoflash.routes import update
-from tools.autoflash.routes.espressif import bundle, helper, hub, identity, installer, mover, sonoff, tasmota
+from tools.autoflash.routes.espressif import arrived, bundle, commit, helper, hub, identity, installer, mover, sonoff, tasmota
 from tools.autoflash.routes.espressif.evidence import ATTEMPTED_EVIDENCE, DESTRUCTIVE_STEPS  # noqa: F401
 from tools.autoflash.routes.espressif import images
 
@@ -76,7 +76,10 @@ def published_version(kind: kinds.Kind, firmware: str) -> str | None:
 
 
 def resume_check(ctx: Context) -> None:
-    """A resumed run checks its bundle first (routes.FAMILY.RESUME_CHECK)."""
+    """A resumed run checks its bundle first (routes.FAMILY.RESUME_CHECK), of
+    the kind its route takes (through_the_hub)."""
+    from tools.autoflash import routes   # the families' routes, which import this package
+    ctx.state.set_input(bundle.KIND_INPUT, "full" if through_the_hub(routes.steps_of(ctx.state)) else "official")
     bundle.bundle_of_this_version(ctx)
 
 
@@ -103,23 +106,28 @@ HUB_STEPS: list[tuple[str, str, Callable[[Context], dict[str, Any]]]] = [
 ]
 # The device's Sonoff identity, kept where Tasmota's layout keeps it, and where it
 # outlasts ESPHome's settings being wiped as the device leaves ESPHome.
-KEEP_IDENTITY_STEP = ("K1", "Keep the Sonoff identity at the top of memory", identity.step_keep_identity)
-# Full Tasmota product: repartition to Safeboot layout, then official image.
+KEEP_IDENTITY_STEP = ("K1", "Keep the Sonoff identity at the top of memory", hub.step_keep_identity)
+# Official Tasmota, from a device on Tasmota's layout and its safeboot: taken
+# by the safeboot, set up, and checked - on every route to Tasmota.
+OFFICIAL_TASMOTA_STEP = ("F2", "Official Tasmota, uploaded to its safeboot", tasmota.step_canonical)
+SET_UP_TASMOTA_STEP = ("F4", "Wi-Fi, SaveData and the device's template", tasmota.step_configure)
+VERIFY_TASMOTA_STEP = ("H1", "Verify the four regions", tasmota.step_verify)
+# Full Tasmota product from the hub: repartition to Safeboot layout, then official image.
 TASMOTA_FINAL_STEPS: list[tuple[str, str, Callable[[Context], dict[str, Any]]]] = [
     KEEP_IDENTITY_STEP,
-    ("E1", "Preflight (read-only)", tasmota.step_preflight),
-    ("E2", "Stage Safeboot into the spare slot", tasmota.step_stage),
-    ("E3", "Commit the new layout", tasmota.step_commit),
-    ("F2", "Official Tasmota, uploaded to its safeboot", tasmota.step_canonical),
-    ("F4", "Wi-Fi, SaveData and the device's template", tasmota.step_configure),
-    ("G1", "Restore official Safeboot", tasmota.step_restore),
-    ("H1", "Verify the four regions", tasmota.step_verify),
+    ("E1", "Preflight (read-only)", commit.step_preflight),
+    ("E2", "Stage Safeboot into the spare slot", commit.step_stage),
+    ("E3", "Commit the new layout", commit.step_commit),
+    OFFICIAL_TASMOTA_STEP,
+    SET_UP_TASMOTA_STEP,
+    ("G1", "Restore official Safeboot", commit.step_restore),
+    VERIFY_TASMOTA_STEP,
 ]
 # ESPHome product: stay on stock dual-OTA table; flash ESPHome from interim Tasmota.
 ESPHOME_FINAL_STEPS: list[tuple[str, str, Callable[[Context], dict[str, Any]]]] = [
     KEEP_IDENTITY_STEP,
     ("I1", "ESPHome into the other slot, every block checked", mover.step_esphome_install),
-    ("I2", "ESPHome started and on the Wi-Fi", mover.step_esphome_check),
+    ("I2", "ESPHome started and on the Wi-Fi", arrived.step_esphome_check),
 ]
 # From Sonoff's firmware the helper writes it all, planned on this computer
 # (helper.py): ESPHome's bootloader, then ESPHome into Sonoff's slot with the
@@ -131,17 +139,17 @@ HELPER_STEPS: dict[str, list[tuple[str, str, Callable[[Context], dict[str, Any]]
     "esphome": [
         HELPER_BOOTLOADER_STEP,
         ("I1", "ESPHome and the Sonoff identity, every block checked", helper.step_esphome_install),
-        ("I2", "ESPHome started and on the Wi-Fi", mover.step_esphome_check),
+        ("I2", "ESPHome started and on the Wi-Fi", arrived.step_esphome_check),
     ],
     "tasmota": [
         HELPER_BOOTLOADER_STEP,
         ("S1", "Tasmota's safeboot, settings and layout, every block checked", helper.step_tasmota_layout),
-        *(step for step in TASMOTA_FINAL_STEPS if step[0] in ("F2", "F4", "H1")),
+        OFFICIAL_TASMOTA_STEP, SET_UP_TASMOTA_STEP, VERIFY_TASMOTA_STEP,
     ],
 }
 SONOFF_FINAL_STEPS: list[tuple[str, str, Callable[[Context], dict[str, Any]]]] = [
     ("R1", "The device's own Sonoff firmware and settings", sonoff.step_sonoff_restore),
-    ("R2", "Sonoff's firmware started and on the Wi-Fi", sonoff.step_sonoff_check),
+    ("R2", "Sonoff's firmware started and on the Wi-Fi", arrived.step_sonoff_check),
 ]
 # From a converted device: Tasmota leaves its layout for the mover; ESPHome, or
 # the mover, takes the startup firmware, which takes the Berry Tasmota.
@@ -186,8 +194,28 @@ UPDATE_STEPS: dict[str, list[tuple[str, str, Callable[[Context], dict[str, Any]]
 }
 
 
+# The steps of a route through the hub or the mover, which takes the hub's
+# bundle, its interim Tasmota and startup firmware with official Tasmota's
+# (hub.step_check_bundle); every other route takes official Tasmota's alone
+# (bundle.step_check).
+THROUGH_THE_HUB = {"L1", "M1", "X1", "X2", "D4", "K1", "E1", "E2", "E3", "G1"}
+HUB_CHECK_STEP = ("A5", "Offline preconditions", hub.step_check_bundle)
+
+
+def through_the_hub(steps: list[tuple[str, str, Callable[[Context], dict[str, Any]]]]) -> bool:
+    return any(step in THROUGH_THE_HUB for step, _, _ in steps)
+
+
 def steps_for(firmware: str, source: str = "sonoff") -> list[tuple[str, str, Callable[[Context], dict[str, Any]]]]:
-    """The steps from `source` firmware to `firmware` (none, if it is the same)."""
+    """The steps from `source` firmware to `firmware` (none, if it is the
+    same), A5 checking the bundle its route takes (THROUGH_THE_HUB)."""
+    steps = route_steps(firmware, source)
+    if through_the_hub(steps):
+        return [HUB_CHECK_STEP if step[0] == "A5" else step for step in steps]
+    return steps
+
+
+def route_steps(firmware: str, source: str) -> list[tuple[str, str, Callable[[Context], dict[str, Any]]]]:
     if firmware == source:
         return []
     if source == "outdated":

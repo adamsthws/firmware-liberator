@@ -1,6 +1,7 @@
 """The device's Sonoff identity, wherever it is (tools/espressif/sonoff_identity.py):
-kept on its way to Tasmota (K1), taken off Tasmota's layout as it leaves (L1),
-and found again on its way back to Sonoff's firmware (R1).
+kept on its way to Tasmota or ESPHome (S1, I1; K1 from the hub, hub.py's),
+taken off Tasmota's layout as it leaves (L1), and found again on its way back
+to Sonoff's firmware (R1).
 """
 
 from __future__ import annotations
@@ -8,11 +9,8 @@ from __future__ import annotations
 from typing import Any, Callable, TYPE_CHECKING
 
 from tools.autoflash import hostsys, kinds, output, plans, records, report_data
-from tools.autoflash.errors import Abort
-from tools.autoflash.routes.espressif import hub
-from tools.autoflash.state import PENDING
 from tools.espressif import chips, flashmap, identity_check, sonoff_identity
-from tools.espressif.safeboot.safeboot_migration import OFFICIAL_TABLE_SHA256
+from tools.espressif.layouts import TASMOTA_OFFICIAL_TABLE_SHA256 as OFFICIAL_TABLE_SHA256
 from tools.espressif.sonoff_identity import Identity, IdentityError
 from tools.ewelink.get_device_key import dispatch_server
 from tools.autoflash.routes.espressif import images
@@ -140,43 +138,3 @@ def check_backup(ctx: Context, flash: bytes, efuse: bytes) -> None:
     if device is not None:
         ctx.state.set_input(report_data.IDENTITY_CHECK,
                             checked(ctx, flash, efuse, device, images.chip_of(kinds.of_run(ctx.state))))
-
-
-def for_tasmota(ctx: Context, layout: Layout) -> tuple[Identity | None, str]:
-    """The identity to keep on the way to Tasmota, and where it came from: the
-    backup on this computer, else the device's own settings."""
-    identity = from_backup(ctx)
-    if identity is not None:
-        return identity, "its Sonoff backup on this computer"
-    identity = from_settings(ctx, layout)
-    return identity, "its own settings"
-
-
-def step_keep_identity(ctx: Context) -> dict[str, Any]:
-    """K1 - the device's Sonoff identity, kept in the sector at the top of its
-    memory from the hub: on the way to Tasmota before the commit takes
-    Sonoff's settings, and on the way to ESPHome, which keeps them but loses
-    them as it is left (kept_in_sector). From there the device can go back to
-    Sonoff's firmware with no backup on the computer."""
-    if ctx.state.status("E3") != PENDING or ctx.state.status("I1") != PENDING:
-        # A run begun before this step was, carried on past the hub: there is
-        # no Berry Tasmota on Sonoff's layout left to write it from.
-        output.say("Left out: this run was begun by an earlier version of this tool, and is past the hub.")
-        return {"skipped": "begun before this step, and past the hub"}
-    kind = kinds.of_run(ctx.state)
-    layout = images.layout_of(kind)
-    hub.sonoff_layout_back(ctx)
-    if kind.ais_sdk:
-        output.say(f"Left out: {AIS_SDK}.")
-        return {"kept": False, "skipped": "ais SDK"}
-    identity, where = for_tasmota(ctx, layout)
-    if identity is None:
-        output.tell("    No Sonoff identity or backup here: going back to Sonoff will need eWeLink.")
-        return {"kept": False}
-    output.say(f"Keeping the device's Sonoff identity, from {where}, in the last sector of its memory,")
-    output.say("so that it can go back to Sonoff's firmware without its backup.")
-    try:
-        plan = plans.keep_identity(sonoff_identity.to_sector(identity), layout)
-    except (IdentityError, plans.PlanError) as exc:
-        raise Abort(f"the identity cannot be kept: {exc}") from exc
-    return hub.run_plan(ctx, plan) | {"kept": True, "from": where}

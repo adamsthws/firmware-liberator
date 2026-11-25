@@ -13,10 +13,16 @@ from tools.autoflash import device, errors, join, kinds, names, output, phases, 
 from tools.autoflash.device import DeviceError, UploadRefused
 from tools.autoflash.errors import Abort
 from tools.autoflash.state import FAILED, PENDING
-from tools.autoflash.routes.espressif import images
+from tools.autoflash.routes.espressif import bundle, identity, images
+from tools.autoflash.routes.espressif.identity import AIS_SDK
+from tools.autoflash.routes.espressif.tasmota import UPLOAD_ATTEMPTS, upload_or_prompt_by_hand  # noqa: F401
+from tools.espressif import sonoff_identity
+from tools.espressif.safeboot.prepare_imprinted_bundle import build_bundle, validate_bundle
+from tools.espressif.sonoff_identity import IdentityError
 
 if TYPE_CHECKING:
     from tools.autoflash.context import Context
+    from tools.espressif.layouts import Layout
 
 
 def upload_or_prompt(ctx: "Context", path: Path, what: str, restart_to_retry: bool = True) -> str:
@@ -103,24 +109,6 @@ def clear_cut_off_upload(device: device.Device) -> None:
     device.wait_reachable(timeout=120)
 
 
-def upload_or_prompt_by_hand(ctx: "Context", path: Path, what: str, exc: Exception) -> str:
-    """The upload left to the operator's browser, after it failed with `exc`."""
-    device = ctx.device
-    output.transient_begin()
-    output.tell(f"    Automatic upload failed ({exc}): upload this file by hand instead:")
-    output.tell(f"        http://{device.host}/ -> Firmware Upgrade -> choose file:")
-    output.tell(f"        {path}")
-    if not prompts.confirm("Uploaded through its web page"):
-        # What it ended on, and that nothing is lost: an upload switches the
-        # device over only once it is whole, so it keeps the firmware it runs.
-        carry_on = "The device keeps the firmware it runs; try again"
-        if isinstance(exc, UploadRefused):
-            raise Abort(f"{what} was not uploaded: the device refused it ({exc.reason}). {carry_on}")
-        if isinstance(exc, errors.NETWORK_ERRORS):
-            raise errors.CutOff(f"{what} was not uploaded: the upload was cut off part way. {carry_on}")
-        raise Abort(f"{what} was not uploaded ({exc}). {carry_on}")
-    output.transient_end()
-    return "manual"
 
 
 def running_slot(device: device.Device, timeout: float = 60.0) -> int:
@@ -242,8 +230,6 @@ def sonoff_layout_back(ctx: Context) -> None:
     output.say("    The device is back on Sonoff's layout, with its settings.")
 
 
-# Tries at the upload, as the commit and the installer's sends are tried.
-UPLOAD_ATTEMPTS = 3
 
 
 def run_plan(ctx: Context, plan: plans.Plan) -> dict[str, Any]:
@@ -275,3 +261,55 @@ def step_bootloader(ctx: Context) -> dict[str, Any]:
     chip = images.chip_of(kinds.of_run(ctx.state))
     return run_plan(ctx, plans.bootloader(images.published_bootloader(chip), address=chip.bootloader_at,
                                           table_sha256=images.layout_of(kinds.of_run(ctx.state)).table_sha256))
+
+
+def identity_for_tasmota(ctx: Context, layout: Layout) -> tuple[sonoff_identity.Identity | None, str]:
+    """The identity to keep on the way to Tasmota, and where it came from: the
+    backup on this computer, else the device's own settings."""
+    found = identity.from_backup(ctx)
+    if found is not None:
+        return found, "its Sonoff backup on this computer"
+    return identity.from_settings(ctx, layout), "its own settings"
+
+
+def step_keep_identity(ctx: Context) -> dict[str, Any]:
+    """K1 - the device's Sonoff identity, kept in the sector at the top of its
+    memory from the hub: on the way to Tasmota before the commit takes
+    Sonoff's settings, and on the way to ESPHome, which keeps them but loses
+    them as it is left (kept_in_sector). From there the device can go back to
+    Sonoff's firmware with no backup on the computer."""
+    if ctx.state.status("E3") != PENDING or ctx.state.status("I1") != PENDING:
+        # A run begun before this step was, carried on past the hub: there is
+        # no Berry Tasmota on Sonoff's layout left to write it from.
+        output.say("Left out: this run was begun by an earlier version of this tool, and is past the hub.")
+        return {"skipped": "begun before this step, and past the hub"}
+    kind = kinds.of_run(ctx.state)
+    layout = images.layout_of(kind)
+    sonoff_layout_back(ctx)
+    if kind.ais_sdk:
+        output.say(f"Left out: {AIS_SDK}.")
+        return {"kept": False, "skipped": "ais SDK"}
+    found, where = identity_for_tasmota(ctx, layout)
+    if found is None:
+        output.tell("    No Sonoff identity or backup here: going back to Sonoff will need eWeLink.")
+        return {"kept": False}
+    output.say(f"Keeping the device's Sonoff identity, from {where}, in the last sector of its memory,")
+    output.say("so that it can go back to Sonoff's firmware without its backup.")
+    try:
+        plan = plans.keep_identity(sonoff_identity.to_sector(found), layout)
+    except (IdentityError, plans.PlanError) as exc:
+        raise Abort(f"the identity cannot be kept: {exc}") from exc
+    return run_plan(ctx, plan) | {"kept": True, "from": where}
+
+
+# The bundle a route through the hub takes: official Tasmota's, with the
+# interim Tasmota and the startup firmware (prepare_imprinted_bundle).
+FULL = bundle.Kind(build=lambda output, release, chip: build_bundle(output=output, release=release, chip=chip),
+                   validate=lambda path, current_only: validate_bundle(path, current_only=current_only))
+bundle.KINDS["full"] = FULL
+
+
+def step_check_bundle(ctx: Context) -> dict[str, Any]:
+    """A5 on a route through the hub: its bundle checked, or built (FULL)."""
+    return bundle.step_check(ctx, "full")
+

@@ -356,11 +356,28 @@ class HelperProtocolTests(StandInTestCase):
         self.helper.run(plan)
         self.assertEqual(bytes(self.device.flash[0x100000:0x102000]), b"\xff" * 0x2000)
 
-    def test_a_copy_is_no_helper_plan(self):
+    def test_a_copy_is_read_then_written_as_any_write(self):
+        # Phase 3's own_table_from_temporary copies a BASICR4's settings on
+        # the device: this computer reads them and writes them, each checked.
+        data = bytes(range(256)) * (0x12000 // 256)
+        self.device.flash[0x100000:0x112000] = data
         plan = plans.Plan(name="copy", title="a copy", table_sha256=LAYOUT.table_sha256, running=None,
-                          steps=[plans.Copy(0x100000, 0x200000, SECTOR)]).check()
-        with self.assertRaisesRegex(plans.PlanError, "copy: the helper copies nothing"):
+                          steps=[plans.Copy(0x100000, 0x180000, 0x12000)]).check()
+        self.assertEqual(self.helper.run(plan)["steps"], 1)
+        self.assertEqual(bytes(self.device.flash[0x180000:0x192000]), data)
+        self.assertEqual([at for at, _, _ in self.device.writes], [0x180000, 0x190000])
+        # Carried on, it writes nothing it finished.
+        self.helper.run(plan)
+        self.assertEqual(len(self.device.writes), 2)
+
+    def test_a_copy_read_other_than_the_device_hashes_it_is_not_written(self):
+        self.device.flash[0x100000:0x101000] = b"\x42" * SECTOR
+        plan = plans.Plan(name="copy", title="a copy", table_sha256=LAYOUT.table_sha256, running=None,
+                          steps=[plans.Copy(0x100000, 0x180000, SECTOR)]).check()
+        with mock.patch.object(helper_protocol.Helper, "read", return_value=b"\x43" * SECTOR), \
+                self.assertRaisesRegex(helper_protocol.NoAnswer, "did not read as the device hashes it"):
             self.helper.run(plan)
+        self.assertEqual(self.device.writes, [])
 
     def test_an_apps_first_sector_cleared_then_written_is_not_held_to_the_clearing(self):
         # plans.app_steps: the erase's check is written over by the sector
