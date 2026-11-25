@@ -222,6 +222,17 @@ class FreeTests(unittest.TestCase):
         with docker_ps(), mock.patch.object(emulator_instances, "claimed_elsewhere", return_value=set()):
             self.assertEqual(emulator_instances.take_free("espressif", 2), [2, 3])
 
+    def test_the_look_and_the_claim_are_made_with_no_other_choosing(self):
+        # Two checks started at once both saw 1 and 2 free and each claimed part: one choosing at a time.
+        def looked(family):
+            with open(emulator_instances.LOCKS / "espressif.choosing", encoding="utf-8") as other, \
+                    self.assertRaises(BlockingIOError):
+                fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return set()
+        with mock.patch.object(emulator_instances, "running", side_effect=looked):
+            self.assertEqual(emulator_instances.take_free("espressif", 1), [1])
+        self.assertNotIn("espressif.choosing", " ".join(emulator_instances.claims()))
+
     def test_none_free_is_refused(self):
         with docker_ps(*(f"autoflash-emu-{n}" for n in range(2, emulator_instances.LAST + 1))), \
                 self.assertRaises(SystemExit) as refused:
