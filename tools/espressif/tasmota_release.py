@@ -3,10 +3,7 @@ pins (its files, where each is published, and the ones pinned before), the
 partition table a conversion writes, the bundle those files are kept in on
 this computer (its manifest, each file checked by its SHA-256), and the
 official bundle built and checked from them (build_official,
-validate_official). The routes through the hub add the interim Tasmota and
-the startup firmware to the same bundle
-(tools/espressif/safeboot/prepare_imprinted_bundle.py); the routes from
-Sonoff's firmware need nothing else, so take nothing from there.
+validate_official), the one bundle every route takes.
 """
 
 from __future__ import annotations
@@ -84,8 +81,6 @@ FIRMWARE = json.loads(
 )
 OFFICIAL_TASMOTA = FIRMWARE["espressif"]["esp32c3"]["tasmota"]
 OFFICIAL_TASMOTA_VERSION = OFFICIAL_TASMOTA["version"]
-OFFICIAL_TASMOTA_TAG = OFFICIAL_TASMOTA["tag"]
-OFFICIAL_TASMOTA_COMMIT = OFFICIAL_TASMOTA["commit"]
 
 
 def release_urls(release: dict[str, Any]) -> dict[str, str]:
@@ -99,12 +94,6 @@ OFFICIAL_URLS = release_urls(OFFICIAL_TASMOTA)
 
 def sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
-
-
-def sector_aligned_size(size: int) -> int:
-    if size < 0:
-        raise ValueError("size cannot be negative")
-    return (size + SECTOR_SIZE - 1) // SECTOR_SIZE * SECTOR_SIZE
 
 
 def partition_tuple(entry: dict[str, Any]) -> tuple[str, int, int, int, int, int]:
@@ -309,44 +298,11 @@ def load_manifest(path: Path) -> dict[str, Any]:
     return manifest
 
 
-# Artifacts handed over in memory instead of read from a file.  The recovery
-# image carries Wi-Fi credentials, so it is marked memory_only in the manifest
-# and never written to disk; it is checked against the same pinned size and
-# SHA-256 as any file would be.
-_MEMORY_ARTIFACTS: dict[str, bytes] = {}
-
-
-def provide_in_memory(name: str, data: bytes) -> None:
-    _MEMORY_ARTIFACTS[name] = data
-
-
 def _artifact_data(manifest_path: Path, name: str, artifact: dict[str, Any]) -> bytes:
-    if name in _MEMORY_ARTIFACTS:
-        return _MEMORY_ARTIFACTS[name]
-    if artifact.get("memory_only"):
-        raise ValueError(f"{name} is kept only in memory and was not provided")
     try:
         return (manifest_path.parent / artifact["file"]).read_bytes()
     except OSError as exc:
         raise ValueError(f"could not read {name} artifact: {exc}") from exc
-
-
-def verify_manifest_files(
-    manifest_path: Path, manifest: dict[str, Any], allow_unprovided: bool = False
-) -> None:
-    """Every artifact is present and unchanged.
-
-    With `allow_unprovided`, a memory-only artifact that has not been handed
-    over yet is skipped - for checking a bundle before its secrets are known.
-    """
-    for name, artifact in manifest["artifacts"].items():
-        if allow_unprovided and artifact.get("memory_only") and name not in _MEMORY_ARTIFACTS:
-            continue
-        data = _artifact_data(manifest_path, name, artifact)
-        if len(data) != artifact["size"]:
-            raise ValueError(f"{name} size changed")
-        if sha256_bytes(data) != artifact["sha256"]:
-            raise ValueError(f"{name} SHA-256 changed")
 
 
 def artifact_bytes(
@@ -550,7 +506,7 @@ def require_official_artifacts(manifest: dict[str, Any], current_only: bool = Fa
 def validate_official(manifest_path: Path, current_only: bool = False) -> dict[str, Any]:
     """A bundle's official files as firmware.json pins them, each unchanged on
     this computer, and its table one a conversion writes; returns the
-    manifest. What else a bundle may hold (the hub's) is not looked at."""
+    manifest. What else a bundle may hold is not looked at."""
     manifest = load_manifest(manifest_path)
     require_official_artifacts(manifest, current_only=current_only)
     for name in (*OFFICIAL_FILES, "target_table"):

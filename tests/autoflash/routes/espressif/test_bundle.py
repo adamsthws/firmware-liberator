@@ -9,7 +9,6 @@ from unittest import mock
 from tools.autoflash import hostsys, output, prompts, safety_locks, state
 from tools.autoflash.routes.espressif import bundle
 from tools.autoflash.state import RunState
-from tools.espressif.safeboot import prepare_imprinted_bundle
 
 
 class StartChoiceTests(unittest.TestCase):
@@ -18,7 +17,7 @@ class StartChoiceTests(unittest.TestCase):
 
     @staticmethod
     def locks_in_place():
-        """A5 finding both safety locks in place, as this checkout's are - without
+        """A5 finding the safety lock in place, as this checkout's is - without
         looking in its captures, where the runs that lift them say so."""
         stack = contextlib.ExitStack()
         stack.enter_context(mock.patch.object(safety_locks, "restore_left", return_value=[]))
@@ -146,7 +145,7 @@ class StartChoiceTests(unittest.TestCase):
         import json
         import tempfile
         from unittest import mock
-        from tools.espressif.safeboot.safeboot_migration import OFFICIAL_TASMOTA
+        from tools.espressif.tasmota_release import OFFICIAL_TASMOTA
         earlier = OFFICIAL_TASMOTA["earlier"][0]
         with tempfile.TemporaryDirectory() as directory:
             manifest = Path(directory) / "manifest.json"
@@ -173,7 +172,7 @@ class StartChoiceTests(unittest.TestCase):
         # its F2, taken on with --new, found that release on the device and
         # checked it against the one pinned now at G1, which stopped.
         from unittest import mock
-        from tools.espressif.safeboot.safeboot_migration import OFFICIAL_TASMOTA
+        from tools.espressif.tasmota_release import OFFICIAL_TASMOTA
         earlier = OFFICIAL_TASMOTA["earlier"][0]
         ctx = self.ctx()
         for version, built in ((f"{earlier['version']}(release-tasmota32)", earlier),
@@ -193,13 +192,13 @@ class StartChoiceTests(unittest.TestCase):
         rebuild.assert_not_called()
 
     def test_a5_builds_a_missing_bundle_without_asking_for_wifi(self):
-        # A first run: the bundle is built with no Wi-Fi; E1 adds it, read off the device.
+        # A first run: the bundle is built with no Wi-Fi, which it never holds.
         from unittest import mock
         with mock.patch.object(bundle, "validate_official",
                                side_effect=[ValueError("no manifest"), {}]), \
              mock.patch.object(bundle, "build_official") as build, \
              mock.patch.object(hostsys, "check_sha256sums", return_value=[]), \
-             mock.patch.object(prepare_imprinted_bundle, "ask_credentials") as credentials, \
+             mock.patch.object(prompts, "ask_credentials") as credentials, \
              mock.patch.object(prompts, "ask_secret") as secret, \
              self.locks_in_place(), \
              mock.patch.object(prompts, "section"), mock.patch.object(output, "say"):
@@ -209,6 +208,22 @@ class StartChoiceTests(unittest.TestCase):
         self.assertEqual(build.call_args.args, ())
         credentials.assert_not_called()
         secret.assert_not_called()
+
+
+class EarlierStartupFirmwareTests(unittest.TestCase):
+    def test_one_an_earlier_release_left_in_a_bundle_is_deleted_with_your_password(self):
+        from tools.espressif import chips
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.object(bundle.records, "CAPTURES", Path(directory)):
+            left = chips.ESP32.bundle_file("tasmota32-safeboot-recovery.bin")
+            left.parent.mkdir(parents=True)
+            left.write_bytes(b"an image with the Wi-Fi written in")
+            kept = chips.ESP32.bundle_file("tasmota32-safeboot.bin")
+            kept.write_bytes(b"official Tasmota's")
+            self.assertTrue(bundle.forget_earlier_startup_firmware())
+            self.assertFalse(left.exists())
+            self.assertTrue(kept.exists())
+            self.assertFalse(bundle.forget_earlier_startup_firmware())
 
 
 if __name__ == "__main__":

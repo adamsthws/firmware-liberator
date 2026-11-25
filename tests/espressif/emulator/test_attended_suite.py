@@ -484,7 +484,7 @@ def question_texts() -> list[str]:
     string, an f-string's run-time parts as "...". The questions are among
     them."""
     texts = []
-    for folder in ("tools/autoflash", "tools/espressif/safeboot"):
+    for folder in ("tools/autoflash",):
         for path in (ROOT / folder).rglob("*.py"):
             for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
                 if isinstance(node, ast.Constant) and isinstance(node.value, str):

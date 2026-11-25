@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from tools.autoflash import context, hostsys, join, output, phases, records, prompts, report, routes
+from tools.autoflash import context, hostsys, join, output, records, prompts, report, routes
 from tools.autoflash.state import RunState
 from tools.ewelink import get_device_key
 from tests.ewelink.test_get_device_key import taking_turns
@@ -1312,20 +1312,8 @@ class FailureReasonTests(OutputTestCase):
         self.run_with(io.StringIO(), False, lambda: output.stream(child))
         self.assertEqual(output.tool_problems(), ["one", "two"])
 
-    def test_a_phase_refusal_is_shown_and_its_progress_is_not(self):
-
-        def body():
-            phases.phase_log("    The device fetched its instructions.")
-            phases.phase_log("    REFUSED: preflight evidence has the wrong source table")
-            phases.phase_log("    The server's full output is in captures/run/preflight-server.log")
-        screen, log = self.run_with(io.StringIO(), False, body)
-        self.assertNotIn("fetched its instructions", screen)
-        self.assertIn("fetched its instructions", log)
-        self.assertIn("REFUSED: preflight evidence has the wrong source table", screen)
-        self.assertIn("preflight-server.log", screen)
-
     def test_the_bundle_download_is_logged_not_drawn_over_the_stage(self):
-        from tools.espressif.safeboot.prepare_safeboot_migration import obtain
+        from tools.espressif.tasmota_release import obtain
         source = Path(self.tmp.name) / "source.bin"
         source.write_bytes(b"x" * 10)
 
@@ -2434,9 +2422,8 @@ class EventTests(OutputTestCase):
         see the advice and switch it for them."""
         import ast
         asked = re.compile(r"\bswitch (the device|it) off\b", re.IGNORECASE)
-        # Not advice to switch it off and on: off and left off, and phases.py's
-        # pattern for a helper's lines worth showing.
-        not_advice = ("switch the device off first", "|switch it off|")
+        # Not advice to switch it off and on: off and left off.
+        not_advice = ("switch the device off first",)
         for path in sorted((Path(__file__).parents[2] / "tools/autoflash").rglob("*.py")):
             texts = []
             for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):

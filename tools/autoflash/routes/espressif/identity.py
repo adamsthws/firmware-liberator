@@ -1,7 +1,6 @@
 """The device's Sonoff identity, wherever it is (tools/espressif/sonoff_identity.py):
-kept on its way to Tasmota or ESPHome (S1, I1; K1 from the hub, hub.py's),
-taken off Tasmota's layout as it leaves (L1), and found again on its way back
-to Sonoff's firmware (R1).
+kept on its way to Tasmota or ESPHome (S1, I1), and found again on its way
+back to Sonoff's firmware (R1).
 """
 
 from __future__ import annotations
@@ -17,7 +16,6 @@ from tools.autoflash.routes.espressif import images
 
 if TYPE_CHECKING:
     from tools.autoflash.context import Context
-    from tools.espressif.layouts import Layout
 
 
 # Why a device whose firmware is Sonoff's ais SDK (kinds.Kind.ais_sdk) goes
@@ -46,21 +44,12 @@ def from_backup(ctx: Context) -> Identity | None:
         return None
 
 
-def from_settings(ctx: Context, layout: Layout) -> Identity | None:
-    """The identity in the settings of a device on Sonoff's layout, read through
-    the Berry Tasmota: Sonoff's own, kept by ESPHome, or put there as it left
-    Tasmota. A read that fails raises: a device that did not answer may keep one."""
-    if SIMULATE_NONE:
-        return None
-    return sonoff_identity.from_nvs(ctx.device.read_nvs(layout.nvs, layout.nvs_size))
-
-
 def kept_in_sector(ctx: Context) -> Identity | None:
     """The identity in the sector at the top of the device's flash, read
-    through the Berry Tasmota (in_sector), found by what the sector says it
+    through Tasmota's Berry (in_sector), found by what the sector says it
     is, whatever the table: on Tasmota's layout the table's entry for it may
-    have gone with a reflash, which is said. A read that fails raises, as
-    from_settings."""
+    have gone with a reflash, which is said. A read that fails raises: a
+    device that did not answer may keep one."""
     if SIMULATE_NONE:
         return None
     device = ctx.device
@@ -74,12 +63,11 @@ def kept_in_sector(ctx: Context) -> Identity | None:
 
 def in_sector(read: Callable[[int, int], bytes]) -> Identity | None:
     """The identity in the sector at the top of the flash, as `read(at,
-    length)` reads the device - through the Berry Tasmota, or the helper -
+    length)` reads the device - through Tasmota's Berry, or the helper -
     if the sector holds one whole (its checksum says). On Sonoff's layout it
-    is the end of ota_1, past any firmware written there: the updates that
-    bring a device back to the hub write only as far as their image, so it is
-    still there when the startup firmware has wiped the settings (its
-    persist-settings.patch), or once S1 has written Tasmota's over Sonoff's."""
+    is the end of ota_1, past any firmware written there: an update writes
+    only as far as its image, so it is still there once S1 has written
+    Tasmota's settings over Sonoff's."""
     header = read(sonoff_identity.SECTOR_AT, sonoff_identity.HEADER.size)
     if header[:len(sonoff_identity.MAGIC)] != sonoff_identity.MAGIC:
         return None

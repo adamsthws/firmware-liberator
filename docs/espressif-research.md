@@ -210,7 +210,7 @@ last (`plans.onto_sonoff_layout`):
    ESP-IDF app is mapped through the MMU, so runs from either;
 3. all Sonoff's layout keeps in front of its boot selection, from the
    safeboot's first sector (`0x10000`) on first, then in front of it - for
-   ESPHome an NVS holding the identity, as the mover's route kept it; for
+   ESPHome an NVS holding the identity; for
    Sonoff's firmware its settings from the backup - over Tasmota's settings,
    boot selection and safeboot;
 4. PHY data (cleared for ESPHome), the partitions behind the slots (a
@@ -227,11 +227,10 @@ sector, so from it the safeboot is no app (seen in the study's images, under
 Sonoff's and ESPHome's bootloaders). A cut anywhere starts the helper again,
 which writes on, sending only what is not right yet; the table's sector is
 the one moment no order of writes makes safe (`test_helper.py` models each
-cut). Nothing goes at `0x20000`, so a TH-style layout needs no temporary
-table: the mover's 715 KB did not fit between its `ota_0` at `0x60000` and
-`app0`, which is why earlier releases left Tasmota through one, and why the
-BASICR4's settings were copied home from it (`own_table_from_temporary`, the
-one plan that used `Helper.copy`). Both, and the copy, are gone.
+cut). Nothing goes at `0x20000`, so no layout needs a temporary table: on a
+TH-style layout, with its `ota_0` at `0x60000`, there is too little room in
+front of `app0` for a firmware, which is why earlier releases left Tasmota
+through one.
 
 Chosen Tasmota again from the helper on Tasmota's table (a move cut off, run
 again with `--new`, or put back where Sonoff's firmware cannot be put
@@ -331,19 +330,12 @@ Sonoff's firmware from Tasmota (`--back`), each move in about a minute.
 
 ### One bootloader
 
-Every device ends with ESPHome's bootloader, however it got Tasmota: stage D5
-writes it, from the interim Tasmota, and leaving Tasmota never does. So a
-device going from Tasmota to ESPHome takes the direct route only if it already
-has that bootloader, known by its hash, and otherwise goes through the interim
-Tasmota. Tasmota's own bootloader starts the mover, as a POW Elite's boot log
-in the emulator showed. Leaving Tasmota, Berry has about 28 KB free on the full
-build; a whole write held a classic ESP32's 26 KB bootloader twice over and
-stopped there. As every conversion has already put that bootloader in place,
-the tool compares its hash first.
-
-On the way from Sonoff's firmware to ESPHome no Tasmota runs: the installer
-(bridge 5.0.0, the helper) writes ESPHome's bootloader itself, whole, read
-back and the old one put back on a mismatch. Seen in the emulator: an S60's
+Every device ends with ESPHome's bootloader, whatever it came from: D5 writes
+it on every route, from Sonoff's firmware and on every move from ESPHome or
+Tasmota, whatever bootloader the device's converter left. The installer
+(bridge 5.0.0, the helper) writes it itself, whole, read back and the old
+one put back on a mismatch; a bootloader already ESPHome's is left as it is
+(`helper.step_bootloader`). Seen in the emulator: an S60's
 Sonoff bootloader (ESP-IDF 4.4.2) replaced by ESPHome's and read back equal,
 and the device then starting ESPHome under it. An ESP-IDF 5.3 app may write
 the bootloader and the table only when built with
@@ -356,8 +348,8 @@ Seen in the emulator, from images put together by hand (the device's
 bootloader region, its table and published firmware, nothing of Sonoff's
 settings), on an S60, a POW Elite and a TH Elite:
 
-- ESPHome (ESP-IDF 5.5), Tasmota's official Safeboot 16.0.0, the mover and the
-  helper all start under Sonoff's own bootloaders (ESP-IDF 4.4.2 on the S60,
+- ESPHome (ESP-IDF 5.5), Tasmota's official Safeboot 16.0.0 and the helper
+  all start under Sonoff's own bootloaders (ESP-IDF 4.4.2 on the S60,
   4.1.1 on the POW Elite), from either slot, on both layouts. ESPHome's
   bootloader is there for ESPHome's rollback and for one bootloader on every
   device, not to start anything.
@@ -470,8 +462,8 @@ computer hashes every step again before the table.
 The BASICR4's bootloader and app read its partition table at 0xC000
 ([how this was found](#sonoffs-ais-sdk)). Where a program looks is built into
 it (`CONFIG_PARTITION_TABLE_OFFSET`), not passed on by the bootloader, and
-everything the tool installs is built for 0x8000: the interim Tasmota, the
-mover, the safeboot, ESPHome and its bootloader, and the bridge. Tasmota put
+everything the tool installs is built for 0x8000: official Tasmota and its
+Safeboot, ESPHome and its bootloader, and the bridge. Tasmota put
 in a slot under Sonoff's bootloader would find no table and restart for ever.
 Custom builds for 0xC000 would work too, but not as the official images, and
 Tasmota's Partition Wizard would write a table nothing reads.
@@ -479,8 +471,8 @@ Tasmota's Partition Wizard would write a table nothing reads.
 So the table is copied: the whole sector at 0xC000 written to 0x8000, which
 Sonoff's bootloader and app never read, and read back. On either route it is
 the first write of D5's plan, before ESPHome's bootloader, which reads 0x8000
-(`plans.bootloader`'s `table_copy`); bridge 4.4.7 made the copy before it
-erased Sonoff's slot for the interim Tasmota, and `/update` still does. Either way the helper writes the
+(`plans.bootloader`'s `table_copy`), and the bridge's `/update` makes it
+first too. Either way the helper writes the
 table's first entry last ([the bridge](../archive/bridge/README.md)), and a
 write names the table at 0xC000 until one is at 0x8000 too, the same bytes.
 From then on the device has the
@@ -616,22 +608,21 @@ tried and is not used. On Tasmota's layout it would be better: the filesystem
 keeps its 320 KB, the Wizard's only offer there ("Resize FS") refuses every
 size ("last `app` partition has no firmware"), and after a factory image only
 an update of 0x2D0000 bytes reaches it, as Tasmota's page upload stops 4 KB
-short of `app0`'s end. But on Sonoff's layout, which every device passes
-through, `0x3AF000` is inside the interim Tasmota the hub runs from `ota_1` on
-an ESP32-C3 (`tasmota32c3-bluetooth.bin` ends at `0x3C92C0`; a classic
-ESP32's at `0x377230`). On the S60, writing the identity there damaged the
-running image, and every way back writes that image over it again, so going
-back fell back on the eWeLink account.
+short of `app0`'s end. But on Sonoff's layout, which earlier releases took
+every device through, `0x3AF000` was inside the Tasmota they ran from
+`ota_1` part way through a run (an ESP32-C3's ended at `0x3C92C0`, a
+classic ESP32's at `0x377230`). On the S60, writing the identity there
+damaged the running image, and every way back wrote that image over it
+again, so going back fell back on the eWeLink account.
 
 The sector at the end of `ota_1` survives, as updates erase only as far as
 their image: Arduino's `Update` by the size it began with, ESP-IDF's
 `esp_ota_begin` the whole partition only for size 0 or unknown, and ESPHome
-2026.10.0 up to the next 64 KB past the image. The settings do not: the
-startup firmware wipes NVS when it finds no Tasmota settings there
-(`persist-settings.patch`), as on the way from the mover or from ESPHome to the
-interim Tasmota, so the identity L1 writes into the settings, or ESPHome kept,
-is gone by the time R1 runs. R1 reads the identity from the sector, and the
-tool keeps the sector on the way to ESPHome too.
+2026.10.0 up to the next 64 KB past the image. The settings did not, on
+earlier releases' moves: the startup firmware they ran wiped NVS when it
+found no Tasmota settings there. So R1 reads the identity from the
+sector, else from Sonoff's settings, and the tool keeps the sector on the way
+to ESPHome too.
 
 ## Sonoff's ais SDK
 

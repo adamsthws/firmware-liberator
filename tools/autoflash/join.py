@@ -26,7 +26,7 @@ from tools.autoflash.prompts import ask_credentials
 if TYPE_CHECKING:
     from tools.autoflash.context import Context
 
-# Below this the startup firmware may struggle to rejoin on its own after E3.
+# Below this a device may struggle to rejoin on its own after a restart.
 WEAK_SIGNAL_DBM = -75
 
 

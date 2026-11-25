@@ -254,8 +254,8 @@ fork's source, make the change, and regenerate them.
   median of 206 ms before and 75 ms after. In the tool's own runs on a POW
   Elite (two at once on a 4-core computer, nothing else running, two checks
   before and two after, medians): the 4 MB backup read took 22.4 s before
-  and 16.1 s after, the interim firmware's 800 KB flash-to-flash copy 11.4 s
-  and 4.0 s (69 and 197 KB/s), and the step on the device that writes
+  and 16.1 s after, an earlier release's 800 KB flash-to-flash copy on the
+  device 11.4 s and 4.0 s (69 and 197 KB/s), and the step on the device that writes
   ESPHome's bootloader and reads it back 1.5 s and 1.1 s. D5 as a whole,
   mostly the tool's own work, did not get shorter (3.6 s, then 3.9 s).
   Offered as
@@ -298,8 +298,9 @@ races ahead while the firmware idles waiting for the computer, so timeouts may
 fire sooner instead. Ship it only if, on the classic ESP32:
 
 1. the 2,000-read Berry command still finishes without the watchdog panic;
-2. repeats of the TH Elite's upload at D4 all go in at once, none cut off or
-   held back for minutes (one took 376 s on 8 November 2026);
+2. repeats of the TH Elite's largest upload all go in at once, none cut off
+   or held back for minutes (one, at a step earlier releases took, took 376 s
+   on 8 November 2026);
 3. `emulator_check` passes all four routes for the POW Elite and the TH Elite;
 4. a conversion is no more than about a fifth slower;
 5. the bridge's first start passes without its task watchdog.

@@ -59,8 +59,8 @@ class TasmotaTests(unittest.TestCase):
         self.assertEqual(self.kind(fake), "hub")
 
     def test_the_routes_own_tasmota_on_the_interim_layout_is_part_way_too(self):
-        # A commit stopped part way: the next step puts Sonoff's layout back.
-        fake = FakeTasmota(version="15.6.0.1(f5b34a2-bluetooth)", table=detect.INTERIM_TABLE_SHA256,
+        # An earlier release's commit stopped part way: told it is part way.
+        fake = FakeTasmota(version="15.6.0.1(f5b34a2-bluetooth)", table=layouts.SONOFF_DUAL_OTA.interim_sha256,
                            module="Generic")
         self.assertEqual(self.kind(fake), "hub")
 
@@ -203,6 +203,10 @@ class TasmotaTests(unittest.TestCase):
                 mock.patch.object(detect, "_is_installer", return_value=False):  # nothing real asked
             found = detect.converted_devices("192.0.2.1", known_macs={"12:34:56:ab:cd:ef"})
         self.assertEqual([(f.host, f.firmware) for f in found], [("192.0.2.137", "midway")])
+        # Named as what it is to the person: no startup firmware is installed
+        # any more, and Tasmota's own safeboot looks the same (seen on the
+        # emulator, a BASICR4 on its safeboot called "the startup firmware").
+        self.assertEqual(found[0].name, "a Tasmota safeboot")
 
     def test_the_mover_is_taken_only_with_a_mac_this_computer_knows(self):
         # No page, only ESPHome's update service: as any ESPHome built without

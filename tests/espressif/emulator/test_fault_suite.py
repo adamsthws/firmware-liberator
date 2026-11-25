@@ -1279,23 +1279,6 @@ class ScenarioTests(unittest.TestCase):
             sc.fault("blips", 3, 0, None)
         self.assertEqual(watch.call_args.args[0], [{"moved": 90, "what": "tasmota"}])
 
-    def test_how_busy_each_phase_kept_the_device(self):
-        import json
-        import os
-        import time
-        with tempfile.TemporaryDirectory() as directory:
-            state = Path(directory)
-            for name, captures, age in (("new", {"E2.device_busy_seconds": 31.2, "G1.device_busy_seconds": 12,
-                                                 "E2.seconds": 40}, 0),
-                                        ("again", {"E2.device_busy_seconds": 44.0}, 0),
-                                        ("old", {"E2.device_busy_seconds": 99.0}, 3600)):
-                run = state / "work/captures/devices/12-34-56-ab-cd-ef/runs" / name
-                run.mkdir(parents=True)
-                path = run / "autoflash-state.json"
-                path.write_text(json.dumps({"captures": captures}))
-                os.utime(path, (time.time() - age, time.time() - age))
-            self.assertEqual(fs.device_busy(state, time.time() - 60), {"E2": 44.0, "G1": 12})
-
     def test_an_esphome_factory_image_as_its_builder_makes_one(self):
         image = fs.esphome_factory_image()
         self.assertEqual(image[0], 0xE9)  # all Tasmota's page checks of it, with the size
@@ -2991,8 +2974,7 @@ class DeviceRoutesTests(unittest.TestCase):
         for kind in (kinds.SONOFF_S60, kinds.SONOFF_POW_ELITE, TH):
             with self.subTest(kind.key), mock.patch.object(fs, "DEVICE", kind):
                 self.assertEqual(fs.installs("esphome"), {"image": pins[kind.key]["esphome"],
-                                                          "bootloader": pins[kind.chip]["bootloader"],
-                                                          "mover": pins[kind.chip]["mover"]})
+                                                          "bootloader": pins[kind.chip]["bootloader"]})
                 self.assertEqual(fs.installs("tasmota"), pins[kind.chip]["tasmota"])
 
     def test_the_own_table_only_where_there_is_a_temporary_one(self):

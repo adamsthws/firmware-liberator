@@ -136,8 +136,7 @@ class RepositoryRootTests(unittest.TestCase):
         """The scripts the tool starts in a process of their own (hostsys.python_script),
         on a Python with nothing but the script's own folder on sys.path - the
         portable one start.cmd fetches, which -I stands in for here."""
-        helpers = ("tools/ewelink/query_ota.py", "tools/espressif/serve_tasmota_ota.py",
-                   "tools/espressif/safeboot/serve_safeboot_migration.py")
+        helpers = ("tools/ewelink/query_ota.py", "tools/espressif/serve_tasmota_ota.py")
         with tempfile.TemporaryDirectory() as elsewhere:
             for helper in helpers:
                 with self.subTest(helper=helper):

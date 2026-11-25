@@ -165,11 +165,13 @@ def schema() -> dict[str, Any]:
             **machine,
             "resumed": {"type": "boolean"},
             "stages": {"type": "object", "maxProperties": 64, "propertyNames": string(step, 3),
+                       # busy: how long a stage kept the device busy, which
+                       # only the Berry phases timed; sent, always 0, before 4.0.0.
                        "additionalProperties": record({"seconds": integer(0, 86400), "busy": integer(0, 86400),
                                                        "tries": integer(1, 99),
                                                        "wait": integer(0, report_data.WAIT_LIMIT),
                                                        "setup_network": nullable(words(*join.OWN_NETWORK_REASONS)),
-                                                       "power_cycles": integer(0, 99)})},
+                                                       "power_cycles": integer(0, 99)}, optional=("busy",))},
             "signal": nullable(integer(-127, 0)),
             "wifi_typed": {"type": ["boolean", "null"]},
             "setup_network": {"type": ["boolean", "null"]},

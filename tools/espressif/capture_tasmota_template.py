@@ -37,7 +37,6 @@ if __package__ in (None, ""):
 from tools.autoflash import tasmota_settings as ts  # noqa: E402
 from tools.autoflash.device import Device, DeviceError  # noqa: E402
 from tools.autoflash.prompts import QuitRun, ask_yes_no, section  # noqa: E402
-from tools.espressif.safeboot.safeboot_migration import INTERIM_TASMOTA_COMMIT  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -67,8 +66,6 @@ def capture(device: Device, saved: bytes | None = None) -> bytes:
     wanted = ".".join(ts.version_text(ts.TEMPLATE_VERSION).split(".")[:3])
     if not firmware.startswith(wanted + "("):
         raise ts.SettingsError(f"the device runs Tasmota {firmware or 'unknown'}, not {wanted}")
-    if INTERIM_TASMOTA_COMMIT != ts.TEMPLATE_SOURCE_COMMIT:
-        raise ts.SettingsError("the tool no longer pins the interim Tasmota this supports")
 
     say("1. Backing up the device's configuration (kept in memory only)...")
     original_backup = device.download_settings()

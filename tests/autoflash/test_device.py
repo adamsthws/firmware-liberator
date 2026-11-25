@@ -14,7 +14,6 @@ import urllib.error
 import urllib.parse
 from unittest import mock
 
-from tests.espressif.test_sonoff_identity import sonoff_nvs
 from tools.autoflash import device, plans
 from tools.autoflash.device import Device, DeviceError
 
@@ -216,28 +215,6 @@ class HeldRequestTests(unittest.TestCase):
         # Its commands refused without Tasmota's own words: a password all the same.
         with self.assertRaisesRegex(DeviceError, "web UI has a password"):
             Device(f"127.0.0.1:{server.server_address[1]}")._get("/cm", {}, timeout=5)
-
-
-class BerryFireTests(unittest.TestCase):
-    """A phase that restarts the device cuts its own reply off: that is no reply,
-    not a crash (the E3 traceback on macOS)."""
-
-    def test_a_reply_cut_off_is_no_reply(self):
-        import http.client
-        from tools.autoflash.device import Device
-
-        device = Device("10.0.0.63")
-        for error in (http.client.IncompleteRead(b""), ConnectionResetError(54, "reset")):
-            with mock.patch.object(device, "berry", side_effect=error):
-                self.assertIs(device.berry_fire('autoflash_commit("x")'), False)
-
-    def test_other_errors_still_surface(self):
-        from tools.autoflash.device import Device, DeviceError
-
-        device = Device("10.0.0.63")
-        with mock.patch.object(device, "berry", side_effect=DeviceError("password")):
-            with self.assertRaises(DeviceError):
-                device.berry_fire("x")
 
 
 class RebootDetectionTests(unittest.TestCase):
@@ -792,8 +769,6 @@ class FakeDevice:
         self.reads.append((address, length))
         return bytes(self.flash[address:address + length])
 
-    read_nvs = device.Device.read_nvs
-
     def sha_region(self, address, length, timeout=180.0):
         return plans.sha256(bytes(self.flash[address:address + length]))
 
@@ -815,18 +790,6 @@ class DeviceReadTests(unittest.TestCase):
         with mock.patch.object(client, "berry_value", return_value="unknown"):
             with self.assertRaises(device.DeviceError):
                 client.read_region(0, 4)
-
-    def test_an_nvs_is_read_but_for_its_unused_pages(self):
-        client = FakeDevice(bytes(0x9000) + sonoff_nvs())
-        self.assertEqual(client.read_nvs(0x9000, 0x10000), sonoff_nvs())
-        self.assertEqual(sum(1 for _, length in client.reads if length == 0x1000), 1)
-
-    def test_each_used_page_is_read_whole_into_its_place(self):
-        pages = [b"\x01" * 0x1000, b"\xff" * 0x1000, b"\x02" * 0x1000, b"\xff" * 0x1000]
-        client = FakeDevice(bytes(0x9000) + b"".join(pages))
-        self.assertEqual(client.read_nvs(0x9000, 0x4000), b"".join(pages))
-        self.assertEqual(client.reads, [(0x9000, 4), (0x9000, 0x1000), (0xa000, 4),
-                                        (0xb000, 4), (0xb000, 0x1000), (0xc000, 4)])
 
 
 class ToldBodyTests(unittest.TestCase):

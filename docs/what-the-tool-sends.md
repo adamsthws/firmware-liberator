@@ -70,8 +70,8 @@ stages people choose to stop at, and which devices people want supported next: s
   report names it, so the website counts how many devices of each model
   people would read out, not how many times they asked.
 - **How the run went:** how long it and each stage took, how long each stage
-  waited for your answers, how long each stage kept the device busy, how
-  often a stage was tried again, the device's Wi-Fi signal strength, and
+  waited for your answers, how often a stage was tried again, the device's
+  Wi-Fi signal strength, and
   whether the run carried on an earlier one (and the tool's version that
   began it, if another), you typed your Wi-Fi details in (not the details
   themselves), your computer joined a network the device raised itself, the

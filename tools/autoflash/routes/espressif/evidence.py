@@ -4,8 +4,6 @@ evidence that it finished, judged from what the device answers as.
 
 from __future__ import annotations
 
-import json
-from pathlib import Path
 from typing import Callable, TYPE_CHECKING
 
 from tools.autoflash import detect, esphome, kinds, names, plans, prompts, records, setup_network, unlock
@@ -53,14 +51,13 @@ DESTRUCTIVE_STEPS = {"C2", "X3", "L2", "F2", "I1", "D5", "R1", "S1", "T2", "U1",
 def evidence_official_app_installed(ctx: "Context") -> tuple[bool | None, str]:
     """Safeboot still running means the official firmware never landed."""
     if not ctx.finder.poll():
-        # Not answering may simply mean it is waiting to be set up: the migration
-        # clears its Wi-Fi details, so the new firmware comes up asking for them.
+        # Not answering may simply mean it is waiting to be set up: Tasmota
+        # without Wi-Fi details comes up asking for them.
         setup = prompts.find_ssid(names.setup_networks(ctx))
         if setup:
             return True, (
                 f"The device is not on your network, but it is broadcasting '{setup}'.\n"
-                "  That is the full Tasmota asking to be set up - the temporary\n"
-                "  startup firmware cannot do that, so the install did finish."
+                "  That is the full Tasmota asking to be set up, so the install did finish."
             )
         return None, (
             "The device is not answering and no setup network is visible from here.\n"
@@ -83,65 +80,6 @@ def evidence_official_app_installed(ctx: "Context") -> tuple[bool | None, str]:
     )
 
 
-def commit_report(ctx: "Context") -> str | None:
-    """PASS or FAIL as the device reported its commit, or None if it never did.
-
-    The device sends its report only after reading the new layout back, and
-    restarts straight after, so a run stopped at that moment has the report
-    even though the command that started the commit never got its reply.
-    """
-    try:
-        report = json.loads((ctx.evidence / "commit-report.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    if not isinstance(report, dict) or report.get("phase") != "commit":
-        return None
-    status = report.get("status")
-    return status if status in {"PASS", "FAIL"} else None
-
-
-def table_fetched(evidence: Path) -> bool:
-    """Whether the device fetched the new layout in the commit this evidence is of."""
-    try:
-        return "GET /target-table" in (evidence / "commit-server.log").read_text(
-            encoding="utf-8", errors="replace")
-    except OSError:
-        return False
-
-
-def evidence_commit_finished(ctx: "Context") -> tuple[bool | None, str]:
-    status = commit_report(ctx)
-    if status == "PASS":
-        return True, (
-            "The device reported the new layout written and checked, just before\n"
-            "  it restarted - so this step did finish."
-        )
-    if status == "FAIL":
-        return False, "The device reported that this step failed."
-    # No report: lost, or never sent (the device's Wi-Fi was down as it
-    # finished).  The commit writes nothing before it has the new table, and
-    # the device boots the startup firmware only once the new layout is in
-    # place - so together those two say how far it got.
-    if not table_fetched(ctx.evidence):
-        return False, (
-            "The device never fetched the new layout, so it wrote nothing - it is safe\n"
-            "  to do this step again."
-        )
-    device = ctx.device
-    if device.is_safeboot():
-        return True, (
-            "The device's report did not arrive, but it is running the temporary startup\n"
-            "  firmware, which starts only once the new layout is in place - so this\n"
-            "  step did finish."
-        )
-    if device.current_ota() == 1:
-        return False, (
-            "The device is still running from the old layout, so the step did not get\n"
-            "  as far as switching to the new one; it is safe to do it again."
-        )
-    return None, "The device sent no report of this step, and does not show how far it got."
-
-
 # Consulted when a step was interrupted, to answer "did it finish?" from the
 # device rather than from the operator's memory.
 def evidence_by_what_answers(finished: set[str], not_yet: set[str]):
@@ -153,7 +91,7 @@ def evidence_by_what_answers(finished: set[str], not_yet: set[str]):
         if running is None:
             moved = ctx.finder.poll()
             running = unlock.identify(ctx, moved) if moved else None
-        name = {"mover": "the mover", "startup": "the startup firmware",
+        name = {"mover": "the mover", "startup": "Tasmota's safeboot",
                 "hub": "the interim Tasmota"}.get(
             running, detect.NAMES.get(running, "nothing this tool knows"))
         if running in finished:
@@ -178,9 +116,10 @@ def backup_bootloader_sha256(ctx: "Context", at: int, length: int) -> str | None
 
 
 def not_on_its_own_table(ctx: "Context") -> bool:
-    """Whether the device, on a Tasmota, is still on the temporary layout it
-    left Tasmota through or the interim one a commit stopped part way left
-    (hub.sonoff_layout_back): seen, a run killed as D5 wrote the device's own
+    """Whether the device, on a Tasmota, is still on the temporary layout a
+    release before 4.0.0 left Tasmota through, or the interim one its commit
+    stopped part way left (Layout.interim_sha256): seen, a run of one killed
+    as D5 wrote the device's own
     table back found ESPHome's bootloader in place from an earlier
     conversion, took D5 for done, and every R1 after was refused."""
     layout = images.layout_of(kinds.of_run(ctx.state))
@@ -202,7 +141,7 @@ def evidence_bootloader(ctx: "Context") -> tuple[bool | None, str]:
         return None, "The installer did not answer, so it cannot show whether this step finished."
     if actual == images.bootloader_file(chip)[2]:
         if helper is None and not_on_its_own_table(ctx):
-            # D5 writes the device's own table back first (hub.sonoff_layout_back);
+            # An earlier release's D5 wrote the device's own table back first;
             # its bootloader may be ESPHome's from an earlier conversion.
             return False, ("ESPHome's bootloader is in place, but the device is not back on its own\n"
                            "  memory layout yet, so this step has to be done again.")
@@ -215,7 +154,6 @@ def evidence_bootloader(ctx: "Context") -> tuple[bool | None, str]:
 
 ATTEMPTED_EVIDENCE: dict[str, Callable[["Context"], tuple[bool | None, str]]] = {
     "C2": installer.evidence_bridge_installed,
-    "E3": evidence_commit_finished,
     "F2": evidence_official_app_installed,
     "I1": evidence_esphome_installed,
     # ESPHome's update, or Tasmota's safeboot's upload, starts the installer

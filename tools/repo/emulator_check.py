@@ -99,7 +99,7 @@ def family_of(kind: kinds.Kind) -> str:
 def affected(kind: kinds.Kind, changed: list[str]) -> bool:
     """Whether a change to these paths could change how `kind` converts."""
     family = family_of(kind)
-    # A chip's folder holds what every device on it shares: its mover.
+    # A chip's folder holds what every device on it shares.
     own = (f"devices/{kind.key}/", f"devices/{kind.chip}/", f"tools/{family}/", *SHARED)
     return any(path.startswith(own) for path in changed)
 

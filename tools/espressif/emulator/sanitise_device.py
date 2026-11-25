@@ -4,20 +4,19 @@
     python -I tools/espressif/emulator/sanitise_device.py SAVED OUT --stock DUMP_DIR
 
 SAVED is a device kept with unattended-test.sh --save, on the made-up MAC of a
-test copy (copy_device.py), carried at least as far as D5: past it the device runs
-none of Sonoff's code - the bridge and the interim Tasmota have taken its app
-slots, D5 its bootloader - so from there on the final firmware can be tested
-with nothing of Sonoff's at all (docs/updating-firmware.md). DUMP_DIR is the
+test copy (copy_device.py), carried on to Tasmota's layout (S1): past it the
+device runs none of Sonoff's code - D5 has written its bootloader, S1 official
+Safeboot and its settings over Sonoff's - so from there on the final firmware
+can be tested with nothing of Sonoff's at all (docs/updating-firmware.md). DUMP_DIR is the
 real device's Sonoff backup (flash.bin, efuse.bin), only read, to prove the
 result holds nothing of it.
 
 The flash is rebuilt from blank, and only what is shown to be public is
 copied in: the bootloader, the partition table and app images byte for byte
-the published files in artifacts/, the startup firmware the published one
-with the emulator's open network written in, the boot selection, and the
-settings of the interim Tasmota alone, naming only that network. Everything
-else - Sonoff's settings (its eWeLink keys, the Wi-Fi it was set up with, its
-calibration and energy history), the copy of them the repartition keeps, and
+the published files (in artifacts/, or official Tasmota's as firmware.json pins
+them), the boot selection, and Tasmota's settings record alone, naming only
+the emulator's open network. Everything else - Sonoff's settings (its eWeLink
+keys, the Wi-Fi it was set up with, its calibration and energy history), and
 any leftover - is not copied. Of the eFuses only the MAC (the test copy's)
 and what every such chip shares are kept, nothing measured on the one chip
 (EFUSE_KEPT_BITS). Of what the computer keeps, only the
@@ -48,21 +47,20 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
 
-from tools.autoflash import imprint, records, tasmota_settings as ts  # noqa: E402
+from tools.autoflash import records, tasmota_settings as ts  # noqa: E402
 from tools.autoflash.routes.espressif import images  # noqa: E402
 from tools.espressif.emulator.copy_device import MAC_AT  # noqa: E402
 from tools.espressif.inspect_stock_nvs import parse as parse_nvs  # noqa: E402
 from tools.autoflash.sonoff_secrets import PUBLIC_FIELDS, sonoff_values  # noqa: E402,F401
-from tools.espressif import chips  # noqa: E402
-from tools.espressif.safeboot.safeboot_migration import (  # noqa: E402
-    PUBLISHED_BLUETOOTH_FILE,
-    SOURCE_TABLE_SHA256,
+from tools.espressif import chips, layouts  # noqa: E402
+from tools.espressif.tasmota_release import (  # noqa: E402
     OFFICIAL_TABLE_SHA256,
     TARGET_TABLE_SHA256,
-    published_recovery_file,
     parse_partition_sector,
     sha256_bytes,
 )
+
+SOURCE_TABLE_SHA256 = layouts.SONOFF_DUAL_OTA.table_sha256
 
 FLASH_SIZE = 0x400000
 TABLE_AT, TABLE_SIZE = 0x8000, 0x1000
@@ -92,11 +90,14 @@ EFUSE_KEPT_BITS = {
     0x30: ((128, 2),),   # BLK_VERSION_MAJOR
 }
 EFUSE_SIZE = 1024
-# What the computer keeps that the next steps read: the run's state, the
-# report of each step done so far (G1 holds the commit to its record), and
-# which run is current. Nothing else.
-KEPT_REPORTS = re.compile(r"^(live/[a-z0-9-]+-report\.json|live/live-partition-table\.bin|"
-                          r"live/live-old-otadata\.bin|autoflash-state\.json)$")
+# What the computer keeps of the run that the next steps read: its state,
+# which holds each step's result, beside which run is current. Nothing else:
+# no step writes a report of its own under live/ any more.
+KEPT_FILES = re.compile(r"^autoflash-state\.json$")
+# What S1 records of the Sonoff identity it kept (helper.identity_sector): the
+# sector is not copied (sanitise_flash), and its hash would tell which device
+# the public one was.
+IDENTITY_RECORD = ("identity_from", "identity_sha256")
 
 
 class Refused(RuntimeError):
@@ -105,8 +106,8 @@ class Refused(RuntimeError):
 
 # -- the flash ---------------------------------------------------------------
 
-def nvs_rows_of_interim_tasmota(nvs: bytes) -> tuple[list[tuple[str, str, str, str]], str]:
-    """The interim Tasmota's settings record alone, as nvs_partition_gen rows,
+def nvs_rows_of_tasmota(nvs: bytes) -> tuple[list[tuple[str, str, str, str]], str]:
+    """Tasmota's settings record alone, as nvs_partition_gen rows,
     shown to name no network but the emulator's."""
     names, values = parse_nvs(nvs)
     record = next((value.data for (ns, key), value in values.items()
@@ -139,14 +140,17 @@ def public_image(slot: bytes, image: bytes, label: str) -> bytes | None:
     return image if slot[:len(image)] == image else None
 
 
-def sanitise_flash(flash: bytes) -> tuple[bytes, dict[str, str]]:
+def sanitise_flash(flash: bytes, captures: Path) -> tuple[bytes, dict[str, str]]:
+    """`flash` rebuilt from what is public, and how each part was shown;
+    `captures` the saved run's, whose firmware bundle holds the Safeboot it
+    wrote (this computer's own need hold none)."""
     out = bytearray(b"\xff" * FLASH_SIZE)
     proof: dict[str, str] = {}
 
     bootloader = images.published_bootloader()
     if flash[:len(bootloader)] != bootloader:
-        raise Refused("its bootloader is not the published one: carry the device past D5 first, "
-                      "which writes it in place of Sonoff's")
+        raise Refused("its bootloader is not the published one: carry the device past S1 first, "
+                      "after D5 writes it in place of Sonoff's")
     out[:len(bootloader)] = bootloader
     proof["bootloader"] = f"{images.BOOTLOADER.relative_to(ROOT)}, byte for byte"
 
@@ -169,7 +173,7 @@ def sanitise_flash(flash: bytes) -> tuple[bytes, dict[str, str]]:
         entry = partitions[label]
         return flash[entry["offset"]:entry["end"]]
 
-    rows, said = nvs_rows_of_interim_tasmota(region("nvs"))
+    rows, said = nvs_rows_of_tasmota(region("nvs"))
     place("nvs", rebuilt_nvs(rows, partitions["nvs"]["size"]))
     proof["nvs"] = said
 
@@ -180,28 +184,31 @@ def sanitise_flash(flash: bytes) -> tuple[bytes, dict[str, str]]:
     place("otadata", otadata)
     proof["otadata"] = "the boot selection, as it stood"
 
-    bluetooth = PUBLISHED_BLUETOOTH_FILE.read_bytes()
     if layout == "sonoff":
+        helper = chips.ESP32C3.bridge_app()   # the S60's: the public devices are S60s
         for label in ("ota_0", "ota_1"):
-            image = public_image(region(label), bluetooth, label)
+            image = public_image(region(label), helper, label)
             if image is not None:
                 place(label, image)
-                proof[label] = f"{PUBLISHED_BLUETOOTH_FILE.relative_to(ROOT)}, byte for byte"
+                proof[label] = f"{chips.ESP32C3.pin('bridge')['file']}'s app, byte for byte"
             else:
                 proof[label] = "left out (erased): not a published image"
         for label in ("reserve", "phy_init"):
             proof[label] = "left out (erased): Sonoff's"
     else:
-        published = published_recovery_file(chips.ESP32C3)  # the S60's: the public devices are S60s
-        startup = imprint.imprint(published.read_bytes(), EMULATOR_WIFI, "")
-        if region("safeboot")[:len(startup)] != startup:
-            raise Refused("its Safeboot partition is not the published startup firmware "
-                          "with the emulator's network written in")
-        place("safeboot", startup)
-        proof["safeboot"] = (f"{published.relative_to(ROOT)} with '{EMULATOR_WIFI}' "
-                             "written in, byte for byte")
-        # Before F2: what is left of Sonoff's slots, and the copy of its
-        # settings the repartition keeps, until the official app is written.
+        pin = chips.ESP32C3.pin("tasmota")["files"]["safeboot"]
+        try:
+            safeboot = (captures / chips.ESP32C3.bundle / pin["name"]).read_bytes()
+        except FileNotFoundError:
+            raise Refused(f"the saved captures hold no {pin['name']}: carry the device past S1 first") from None
+        if sha256_bytes(safeboot) != pin["sha256"]:
+            raise Refused(f"the bundle's {pin['name']} is not the one firmware.json pins")
+        if region("safeboot")[:len(safeboot)] != safeboot:
+            raise Refused("its Safeboot partition is not official Tasmota's Safeboot")
+        place("safeboot", safeboot)
+        proof["safeboot"] = f"official Tasmota's {pin['name']}, as firmware.json pins it, byte for byte"
+        # Before F2: what is left of Sonoff's slots and the helper, until the
+        # official app is written.
         proof["app0"] = "left out (erased): leftovers, written over at F2"
         proof["spiffs"] = "left out (erased): leftovers"
     return bytes(out), proof
@@ -225,7 +232,7 @@ def sanitise_efuse(efuse: bytes, mac: str) -> bytes:
 # -- what the computer keeps -------------------------------------------------
 
 def sanitise_captures(source: Path, target: Path, mac: str) -> list[str]:
-    """The current run's state and reports, the device's record, the locks."""
+    """The current run's state, the device's record, the locks."""
     folder = records.folder_name(mac)
     current = (source / ".autoflash-current").read_text(encoding="utf-8").strip()
     run = source / current
@@ -234,7 +241,7 @@ def sanitise_captures(source: Path, target: Path, mac: str) -> list[str]:
     kept = []
     for path in sorted(run.rglob("*")):
         relative = path.relative_to(run).as_posix()
-        if path.is_file() and KEPT_REPORTS.match(relative):
+        if path.is_file() and KEPT_FILES.match(relative):
             destination = target / current / relative
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(path, destination)
@@ -243,6 +250,14 @@ def sanitise_captures(source: Path, target: Path, mac: str) -> list[str]:
     state = json.loads(state_path.read_text(encoding="utf-8"))
     state["inputs"]["email"] = PLACEHOLDER_EMAIL
     state["inputs"]["stock_backup"] = ""
+    summary = state.get("captures", {})
+    for step, record in state["steps"].items():
+        result = record.get("result") or {}
+        if "identity_kept" in result:
+            result["identity_kept"] = summary[f"{step}.identity_kept"] = False
+        for key in IDENTITY_RECORD:
+            result.pop(key, None)
+            summary.pop(f"{step}.{key}", None)
     state_path.write_text(json.dumps(state, indent=2) + "\n", encoding="utf-8")
     record = json.loads((source / f"devices/{folder}/device.json").read_text(encoding="utf-8"))
     record["ewelink_id"], record["ewelink_name"] = PLACEHOLDER_DEVICE
@@ -348,7 +363,7 @@ def main(argv: list[str] | None = None) -> int:
 
     tmp = Path(tempfile.mkdtemp(prefix="autoflash-public-", dir=args.out.parent))
     try:
-        flash, proof = sanitise_flash((args.saved / "flash.bin").read_bytes())
+        flash, proof = sanitise_flash((args.saved / "flash.bin").read_bytes(), captures)
         (tmp / "flash.bin").write_bytes(flash)
         (tmp / "efuse.bin").write_bytes(sanitise_efuse(efuse, mac))
         (tmp / "flash-mode").write_text("public\n")

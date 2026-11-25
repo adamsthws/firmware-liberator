@@ -108,12 +108,11 @@ class LeftLockTests(unittest.TestCase):
             root = Path(directory)
             (root / safety_locks.DIR).mkdir(parents=True)
             (root / safety_locks.DIR / "RECOVERY_LOCK.owner-authorized").write_text("locked\n")
-            (root / safety_locks.DIR / "REPARTITION_LOCK").write_text("locked\n")
             with mock.patch.object(runs, "ROOT", root), mock.patch.object(output, "say"):
                 safety_locks.restore_left_locks(runs.ROOT)
             self.assertTrue((root / safety_locks.DIR / "RECOVERY_LOCK").exists())
             self.assertFalse((root / safety_locks.DIR / "RECOVERY_LOCK.owner-authorized").exists())
-            self.assertTrue((root / safety_locks.DIR / "REPARTITION_LOCK").exists())
+            self.assertEqual(safety_locks.NAMES, ("RECOVERY_LOCK",))   # the one helper that needs one
 
 
 if __name__ == "__main__":

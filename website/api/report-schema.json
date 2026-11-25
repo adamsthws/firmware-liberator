@@ -930,7 +930,6 @@
         },
         "required": [
           "seconds",
-          "busy",
           "tries",
           "wait",
           "setup_network",

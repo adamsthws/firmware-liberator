@@ -53,9 +53,7 @@ CTRL_C_LOGGED = "Ctrl-C pressed"
 #   began    a step began (step); done: it ended done; again: a later step found it
 #            had not taken, and it is done again (step, restarted: the device first)
 #   phase    a point within a step or readout that has no step of its own (phase:
-#            PHASES; and each helper plan step's "<plan>-<what it writes>", a
-#            Berry phase's "<phase>-fetched" as the device takes its instructions
-#            and "<phase>-layout" as it takes the new memory layout)
+#            PHASES; and each helper plan step's "<plan>-<what it writes>")
 #   resent   the upgrade command sent again, the device not having asked for its
 #            firmware (attempt; tools/ewelink/ota_push.py)
 #   moved    a share of a transfer has gone between this computer and the device,

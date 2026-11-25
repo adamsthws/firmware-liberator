@@ -153,12 +153,11 @@ or [beken-research.md](beken-research.md).
    manifest gives it as `table_sha256`); `tests/espressif/test_layouts.py`
    holds the published table to it.
    The tool refuses a real device whose table it does not know
-   before it overwrites anything, so an unknown layout stops safely. To leave
-   Tasmota, the mover goes at `0x20000`. If your device's `ota_0` is elsewhere,
-   as the TH Elite's is, give the layout a `temporary_sha256`: its temporary
-   table is built at run time, with `ota_0` at `0x20000`, and
-   `tests/espressif/test_layouts.py` holds it to that hash. Its `ota_1` has to
-   be where the device's own table has it.
+   before it overwrites anything, so an unknown layout stops safely. On a
+   move from Tasmota the installer, in Tasmota's `app0` at `0xE0000`, writes
+   the next firmware into the device's own `ota_1`, so `ota_1` has to be past
+   the installer's end, as at `0x210000` on every layout known so far
+   ([Espressif research](espressif-research.md#moving-a-device-from-esphome-or-tasmota)).
 
 5. **Add its firmware.** Write `devices/<key>/esphome.yaml` and
    [its pages](#its-pages), then build and pin the firmware. The config holds

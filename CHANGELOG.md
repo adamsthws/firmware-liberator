@@ -127,6 +127,11 @@ check.
   finished with that release's files, then updated.
 - The installer is built for size, about four fifths of the last one, so it
   downloads sooner.
+- The download is about 6.5 MB smaller: the mover, the startup firmware and
+  the interim Tasmota, which no route takes any more, are no longer shipped,
+  and the firewall rule a run adds opens one port on your computer, not two.
+- A run's report no longer says how long each stage kept the device busy,
+  which only the stages now gone timed.
 - The installer reads your Wi-Fi details from Sonoff's settings without
   tidying them, as loading them used to, so nothing of Sonoff's is changed
   before the backup.

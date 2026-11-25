@@ -50,13 +50,10 @@ works in [emulator/](emulator/README.md).
   device.
 - **`check_ota_firewall.sh`** - checks the router rules that send a device's
   update request to your computer.
-- **`RECOVERY_LOCK`**, **`REPARTITION_LOCK`** - while each is there, the tools
-  that update a stock device, and the server that replaces its partition table,
-  refuse to run. Each says what to check before it is moved.
+- **`RECOVERY_LOCK`** - while it is there, the tools that update a stock
+  device refuse to run. It says what to check before it is moved.
 
 ## Firmware built here
 
-- **`firmware-build.Dockerfile`** - what builds the bridge and the recovery
-  Safeboot, with PlatformIO (`tools/repo/update_firmware.py esp32`).
-- **`safeboot/`** - the recovery Safeboot, its migration and the checks every
-  phase of it shares.
+- **`firmware-build.Dockerfile`** - what builds the bridge
+  (`tools/repo/update_firmware.py esp32 bridge`, `esp32c3 bridge`).

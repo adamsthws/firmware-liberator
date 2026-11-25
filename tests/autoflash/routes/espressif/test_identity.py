@@ -10,13 +10,13 @@ from tests.autoflash.test_device import FakeDevice
 from tests.autoflash.test_plans import stock_flash
 from tests.espressif.test_identity_check import efuse
 from tests.espressif.test_sonoff_identity import sonoff_nvs
-from tools.autoflash import kinds, output, records, report_data
+from tools.autoflash import output, records, report_data
 from tools.autoflash.device import DeviceError
-from tools.autoflash.routes.espressif import identity, images
+from tools.autoflash.routes.espressif import identity
 from tools.autoflash.state import RunState
 from tools.espressif import sonoff_identity
 from tools.espressif.inspect_stock_nvs import parse
-from tools.espressif.safeboot.safeboot_migration import OFFICIAL_TABLE_SHA256, TARGET_TABLE_SHA256
+from tools.espressif.tasmota_release import OFFICIAL_TABLE_SHA256, TARGET_TABLE_SHA256
 
 
 MAC = "12:34:56:ab:cd:ef"
@@ -106,7 +106,6 @@ class NoIdentityAnywhereTests(Fixture):
         with mock.patch.object(identity, "SIMULATE_NONE", True):
             self.assertIsNone(identity.kept_in_sector(ctx))
             self.assertIsNone(identity.account_record(ctx))
-            self.assertIsNone(identity.from_settings(ctx, images.layout_of(kinds.SONOFF_S60)))
 
 
 class AccountRecordTests(Fixture):

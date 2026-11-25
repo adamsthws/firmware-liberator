@@ -16,12 +16,6 @@ OWN = {
     "tools/repo/leak_scan.py": "reads this checkout's own private records, to keep them out of its commits",
     "tools/ewelink/stub_cloud/make_ca.py": "run isolated (python -I) with no other module of the repository; "
                                            "emu.sh gives it --out-dir",
-    "tools/espressif/safeboot/configure_recovery_safeboot.py": "the safeboot scripts also run from inside tools/, "
-                                                                "where tools.autoflash is not a package; a default "
-                                                                "output, for a person running one",
-    "tools/espressif/safeboot/configure_imprintable_safeboot.py": "as configure_recovery_safeboot.py",
-    "tools/espressif/safeboot/prepare_recovery_safeboot_migration.py": "as configure_recovery_safeboot.py",
-    "tools/espressif/safeboot/prepare_imprinted_bundle.py": "as configure_recovery_safeboot.py",
 }
 
 

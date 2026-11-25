@@ -2,9 +2,9 @@
 """Convert a device over the air: from its stock eWeLink firmware to Tasmota or
 ESPHome, from either of those to the other, or back to its stock firmware.
 
-This orchestrates the reviewed tools in tools/.  It reimplements no validator,
-no Berry phase and no safety gate: every destructive action still runs the same
-audited program, behind the same locks, judged by the same host-side evidence.
+This orchestrates the reviewed tools in tools/.  It reimplements no validator
+and no safety gate: every destructive action still runs the same audited
+program, behind the same locks, judged by the same host-side evidence.
 What it removes is console pasting, transcription error and lost place.
 
 Every step records itself in captures/<device>/autoflash-state.json, so an
@@ -54,7 +54,6 @@ from tools.autoflash.routes.beken import images as beken_images  # noqa: E402
 from tools.autoflash.routes.espressif import bundle, helper, identity, installer, sonoff_firmware  # noqa: E402
 from tools.autoflash.routes.espressif import images as espressif_images  # noqa: E402
 from tools.autoflash.state import FAILED, PENDING, RunState  # noqa: E402
-from tools.espressif.safeboot.prepare_imprinted_bundle import forget_stored_password  # noqa: E402
 
 
 
@@ -385,8 +384,8 @@ def cmd_readout(ctx: Context, saved: Path | None) -> int:
 def forget_all_secrets() -> list[str]:
     """Delete every run's secret files, and the bundle's stored password."""
     removed = [item for directory in runs.run_directories() for item in runs.forget_run_secrets(directory)]
-    if forget_stored_password((ROOT / bundle.DEFAULT_MANIFEST).resolve()):
-        removed.append("the Wi-Fi password in the startup firmware")
+    if bundle.forget_earlier_startup_firmware():
+        removed.append("the Wi-Fi password in an earlier release's startup firmware")
     return removed
 
 

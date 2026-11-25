@@ -1,9 +1,7 @@
-"""The safety locks - RECOVERY_LOCK and REPARTITION_LOCK - and the runs that
-lift them.
+"""The safety lock - RECOVERY_LOCK - and the runs that lift it.
 
-Each is a file in tools/espressif (DIR, under the repository root) whose
-presence makes its helper refuse to start (the bridge's sender, the
-memory-layout server). A step that needs the helper lifts the lock
+Each lock is a file in tools/espressif (DIR, under the repository root) whose
+presence makes its helper refuse to start (the bridge's sender). A step that needs the helper lifts the lock
 - moves it aside - for as long as it works, and puts it back after.
 
 Two runs at once, on two devices, may both need the same one. So each run that
@@ -24,7 +22,7 @@ from typing import Iterator
 
 from . import hostsys, oslock, output
 
-NAMES = ("RECOVERY_LOCK", "REPARTITION_LOCK")
+NAMES = ("RECOVERY_LOCK",)
 # Where the lock files live, under the repository root: with the routes they guard.
 DIR = Path("tools", "espressif")
 

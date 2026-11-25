@@ -20,7 +20,6 @@ from unittest import mock
 
 from tools.autoflash import errors, firewall, join, kinds, output, report, routes, runner, runs, safety_locks, unlock
 from tools.autoflash.routes import update
-from tools.autoflash.phases import PhaseError
 from tools.autoflash.state import RunState
 from tools.repo import unattended_run
 
@@ -70,7 +69,7 @@ class RouteScreenTests(unittest.TestCase):
         # A device of the family, as A1 (or what it runs) identifies it.
         state.set_input("device_kind", next(kind.key for kind in kinds.ALL if routes.FAMILIES[kind.family] is family))
         ctx = SimpleNamespace(state=state, dry_run=False, research_bridge=False, go_back=None,
-                              finished=False, last_runner=None)
+                              finished=False)
         steps = [step for step, _, _ in routes.steps_for(firmware, source, family)]
         retried = next((step for step in steps if step in family.RETRY_STEPS), None)
         back_from = steps[-1] if len(steps) > 1 else None
@@ -89,8 +88,8 @@ class RouteScreenTests(unittest.TestCase):
                     output.answered("y")
                     output.transient_end()
                 if step == retried and calls[step] == 1:
-                    output.tell("    The device's console: 00:00:00.328 BRY: Berry initialized")
-                    raise PhaseError(f"the device stopped the {step} without reaching this computer")
+                    output.tell("    The device's console: a line it logged")
+                    raise errors.Abort(f"the device did not answer the {step}")
                 if step == back_from and calls[step] == 1:
                     raise errors.GoBack(steps[-2], f"{steps[-2]}'s firmware was not installed", "not installed")
                 if step == "A3":

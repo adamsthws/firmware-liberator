@@ -55,7 +55,7 @@ class StubToTheApiTests(unittest.TestCase):
                       Path(stub_server.__file__).read_text(encoding="utf-8"))
 
     def test_its_port_is_none_the_tool_serves_files_on(self):
-        self.assertNotIn(80, firewall.DELIVERY_PORTS + firewall.PHASE_PORTS)
+        self.assertNotIn(80, firewall.DELIVERY_PORTS)
 
     @unittest.skipIf(shutil.which("bash") is None, "no bash")
     def test_it_is_bound_to_the_docker_networks_address_alone(self):

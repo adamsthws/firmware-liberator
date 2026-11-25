@@ -223,7 +223,7 @@ class HelperRouteTests(HelperTestCase):
             helper.step_bootloader(self.ctx)
 
     def test_each_step_is_named_for_what_it_writes(self):
-        plan = plans.Plan(name="clear", title="x", table_sha256=LAYOUT.table_sha256, running=None,
+        plan = plans.Plan(name="clear", title="x", table_sha256=LAYOUT.table_sha256,
                           steps=[plans.Erase(0x100000, plans.SECTOR)])
         self.assertEqual(helper.phase(plan, plan.steps[0]), "clear-erase")
 

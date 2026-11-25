@@ -79,9 +79,7 @@ connect its pins with it on the mains.**
   encrypted (flags 1), though flash encryption is off: ESP-IDF, 4.4 and 5.x
   alike, treats no partition as encrypted then, so the mark changes nothing
   for Sonoff's firmware or what the tool installs. The tool's copy of the table
-  keeps it, as the device's own does, and so does the table a conversion
-  commits on (the interim table); the temporary one leaves `esp_secure_cert`
-  out. The tool knows it by
+  keeps it, as the device's own does. The tool knows it by
   [`artifacts/sonoff-basicr4-partition-table.bin`](../../artifacts/README.md)
   (`sonoff-basicr4` in [`layouts.py`](../../tools/espressif/layouts.py)). In the emulator,
   [`public_dump.py`](../../tools/espressif/emulator/public_dump.py) lays the

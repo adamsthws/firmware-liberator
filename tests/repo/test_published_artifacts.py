@@ -1,30 +1,10 @@
 import re
 import unittest
 
-from tools.espressif.safeboot.safeboot_migration import (
-    PINNED_ARTIFACTS,
-    PUBLISHED_BLUETOOTH_FILE,
-    PUBLISHED_BLUETOOTH_SOURCE_COMMIT,
-    sha256_bytes,
-    validate_native_image,
-)
+from tools.espressif.tasmota_release import sha256_bytes, validate_native_image
 
 
 class PublishedArtifactTests(unittest.TestCase):
-    def test_bluetooth_image_is_the_reviewed_upstream_build(self):
-        image = PUBLISHED_BLUETOOTH_FILE.read_bytes()
-        pinned = PINNED_ARTIFACTS["bluetooth"]
-
-        self.assertEqual(len(image), pinned["size"])
-        self.assertEqual(sha256_bytes(image), pinned["sha256"])
-        report = validate_native_image(image, 0x1F0000, "published Bluetooth")
-        self.assertTrue(report["chip_is_esp32_c3"])
-        self.assertIn(b"bluetooth", image)
-        self.assertIn(
-            PUBLISHED_BLUETOOTH_SOURCE_COMMIT[:7].encode("ascii"),
-            image,
-        )
-
     def test_the_run_installs_the_pinned_bridge(self):
         from tools.autoflash.routes.espressif.installer import BRIDGE_OTA
         from tools.autoflash.runs import ROOT
@@ -154,21 +134,6 @@ class PublishedArtifactTests(unittest.TestCase):
         source = (ROOT / "archive/bridge/main/main.c").read_text(encoding="utf-8")
         handlers = source.count("httpd_register_uri_handler(server, ")
         self.assertLessEqual(handlers, int(re.search(r"config\.max_uri_handlers = (\d+);", source)[1]))
-
-    def test_the_published_startup_firmware_saves_the_wifi(self):
-        from tools.espressif import chips
-        from tools.espressif.safeboot.safeboot_migration import published_recovery_file, published_recovery_sha256
-        for chip in chips.ALL:
-            image = published_recovery_file(chip).read_bytes()
-            self.assertEqual(sha256_bytes(image), published_recovery_sha256(chip))
-            self.assertIn(b"Autoflash recovery Wi-Fi defaults active", image)
-            self.assertIn(b"Autoflash recovery: Wi-Fi settings saved for the next firmware", image)
-            # The version that wipes NVS and reads the record back before saying so.
-            self.assertIn(b"Autoflash recovery: settings not saved, read-back failed", image)
-            # Named as the tool, not one device, on the network and in its log.
-            self.assertIn(b"autoflash-recovery-%4X", image)
-            self.assertNotIn(b"S60 recovery", image)
-            self.assertNotIn(b"s60-recovery", image)
 
 
 class PublishedESPHomeTests(unittest.TestCase):

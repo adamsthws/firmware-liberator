@@ -8,27 +8,6 @@ How each file is built and published is in
 
 Tasmota is distributed under the GNU General Public License v3.0 only.
 
-`artifacts/tasmota32c3-bluetooth.bin` is an unmodified Tasmota build, from
-`firmware/unofficial/tasmota32c3-bluetooth.bin` in Tasmota's official
-`install` repository, a moving branch that no longer serves these bytes. It embeds the source identifier `f5b34a2`: its
-corresponding source is upstream commit
-[`f5b34a26be51be2469737d2c43a62acb237c264f`](https://github.com/arendst/Tasmota/tree/f5b34a26be51be2469737d2c43a62acb237c264f),
-build environment `tasmota32c3-bluetooth` in
-[`platformio_tasmota_cenv_sample.ini`](https://github.com/arendst/Tasmota/blob/f5b34a26be51be2469737d2c43a62acb237c264f/platformio_tasmota_cenv_sample.ini).
-
-`artifacts/autoflash-recovery-safeboot-esp32c3-imprintable.bin` (ESP32-C3) and
-`artifacts/autoflash-recovery-safeboot-esp32-imprintable.bin` (classic ESP32),
-and the earlier builds kept beside them
-(`artifacts/autoflash-recovery-safeboot-esp32c3-imprintable-ece36fd964c1.bin`,
-`artifacts/autoflash-recovery-safeboot-esp32-imprintable-f1a25251f775.bin`),
-are a custom Safeboot built from upstream Tasmota commit
-[`db3ae7e0276fdc38b7aeb241a2a8e33d8ffd6892`](https://github.com/arendst/Tasmota/tree/db3ae7e0276fdc38b7aeb241a2a8e33d8ffd6892).
-This project's changes and build tooling are, in `tools/espressif/safeboot/`,
-`repartition/recovery-safeboot/volatile-wifi-defaults.patch`,
-`repartition/recovery-safeboot/persist-settings.patch`,
-`configure_imprintable_safeboot.py` and `build_recovery_safeboot.sh`, and
-`tools/repo/update_firmware.py`, which builds both.
-
 The older custom `s60-tasmota-15.6.0-*.bin` builds, with their configuration,
 patch, documentation and helper, are kept together under `archive/`.
 
@@ -56,13 +35,14 @@ same way, from the same release, each from its device's `esphome.yaml`, and
 `artifacts/esphome-sonoff-dualr3-motor-imprintable-2026.10.0-4.bin` from the
 Dual R3's `esphome-motor.yaml`.
 
-`artifacts/autoflash-mover-esp32c3-1.3.0.bin`,
-`artifacts/autoflash-mover-esp32-1.2.0.bin` and the latter's bootloader,
-`artifacts/esphome-esp32-bootloader-1.2.0.bin`, are built the same way with
-ESPHome 2026.10.0 and ESP-IDF 5.5.6 from
-[`devices/esp32c3/mover.yaml`](devices/esp32c3/mover.yaml) and
-[`devices/esp32/mover.yaml`](devices/esp32/mover.yaml), each with
-[`devices/mover_routes.h`](devices/mover_routes.h).
+`artifacts/esphome-esp32-bootloader-1.2.0.bin`, the classic ESP32's
+bootloader, was built with ESPHome 2026.10.0 and ESP-IDF 5.5.6 from
+[`devices/esp32/bootloader.yaml`](devices/esp32/bootloader.yaml) (first from
+the config of the mover, a small ESPHome earlier releases used, which builds
+it byte for byte the same): its corresponding source is the
+[ESPHome 2026.10.0 release](https://github.com/esphome/esphome/tree/2026.10.0)
+and that config.
+
 `artifacts/esphome-sonoff-s60-bootloader-1.2.0.bin` is the bootloader from the
 S60's config at 1.2.0 in this repository's history, built with ESPHome
 2026.9.1 and ESP-IDF 5.5.5: its corresponding source is the
