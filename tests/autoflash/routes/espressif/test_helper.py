@@ -140,8 +140,8 @@ class HelperRouteTests(HelperTestCase):
     def test_a_device_on_sonoffs_ais_sdk_keeps_none(self):
         # Its identity is in records of its own (identity.AIS_SDK), as at K1.
         with mock.patch.object(helper.kinds, "of_run", return_value=mock.Mock(ais_sdk=True)):
-            _, kept = helper.identity_sector(self.ctx, mock.Mock(), LAYOUT)
-        self.assertEqual(kept, {"identity_kept": False})
+            found, sector, kept = helper.identity_sector(self.ctx, mock.Mock(), LAYOUT)
+        self.assertEqual((found, sector, kept), (None, None, {"identity_kept": False}))
         identity.from_backup.assert_not_called()
 
     def test_an_identity_kept_on_the_device_is_taken_before_sonoffs_settings(self):
@@ -413,6 +413,22 @@ class TasmotaLayoutTests(HelperTestCase):
         self.assertIs(moved, new)
         self.assertEqual(reached.call_count, 2)
 
+    def test_on_a_move_its_copy_of_itself_takes_the_wifi_with_it(self):
+        # From ESPHome the helper reads no Sonoff Wi-Fi: its copy in the other
+        # slot is sent its Wi-Fi sector trailing it, as the move sent the helper.
+        for source, trailing in (("esphome", True), ("sonoff", False)):
+            with self.subTest(source=source):
+                self.ctx.state.set_input("source", source)
+                old, new = mock.Mock(host=self.host), mock.Mock(host=self.host)
+                with mock.patch.object(helper.setup_network, "upload_to_bridge") as sent, \
+                        mock.patch.object(helper, "reach", return_value=new), \
+                        mock.patch.object(helper, "running_slot",
+                                          side_effect=lambda found, layout: {id(old): 0}.get(id(found), 1)):
+                    helper.into_other_slot(self.ctx, old, LAYOUT, "why")
+                app = helper.chips.of("esp32c3").bridge_app()
+                wanted = helper_protocol.with_wifi(app, "Home-2G", "pw") if trailing else app
+                self.assertEqual(sent.call_args.args[0], wanted)
+
     def test_its_copy_of_itself_is_sent_spoilt_where_a_test_asks(self):
         self.device.running, self.device.own = 0, (LAYOUT.ota[0], LAYOUT.ota[0] + 0x90000)
         with mock.patch.object(images, "SPOIL_STEP", "S1"), \
@@ -468,6 +484,159 @@ class TasmotaLayoutTests(HelperTestCase):
         home.assert_called_once_with()
 
 
+class FromTasmotasLayoutTests(HelperTestCase):
+    """The helper on a move from Tasmota, from Tasmota's app0 on Tasmota's own
+    table (L2): ESPHome's bootloader (D5), then ESPHome (I1) or Sonoff's own
+    firmware (R1) onto Sonoff's layout, the table last; or Tasmota's safeboot
+    and settings again (S1)."""
+
+    SAFEBOOT = bytes([0xE9]) + bytes(range(1, 256)) * (0xC8000 // 256)
+
+    def setUp(self):
+        super().setUp()
+        from tests.autoflash.test_plans import tasmota_table
+        self.tasmota = tasmota_table()
+        self.on_tasmota(LAYOUT)
+        bundle = {"safeboot": self.SAFEBOOT, "target_table": self.tasmota}
+        for patch in (mock.patch.object(helper, "load_manifest", return_value={}),
+                      mock.patch.object(helper, "artifact_bytes", side_effect=lambda path, manifest, name: bundle[name]),
+                      mock.patch.object(helper, "on_tasmota_safeboot", return_value=False),
+                      mock.patch.object(installer, "back_on_sonoff", return_value=False),
+                      mock.patch.object(plans, "app_length", return_value=0x3000),
+                      mock.patch.object(helper.time, "sleep")):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.ctx.manifest_path = self.tmp / "manifest.json"
+        self.ctx.state.set_input("source", "tasmota")
+
+    def on_tasmota(self, layout, kind="sonoff-s60"):
+        self.device = StandIn(layout).on_tasmotas_table(self.tasmota)
+        # What Tasmota and its safeboot left there: their settings, boot
+        # selection and safeboot, which starts where there is no selection.
+        self.device.flash[0x9000:0xE000] = b"\x5a" * 0x5000
+        self.device.flash[0xE000:0x10000] = plans.otadata_selecting(0)
+        self.device.flash[0x10000:0x10000 + len(self.SAFEBOOT)] = self.SAFEBOOT
+        server, self.host = serve(self.device)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        self.ctx.state.set_input("device_kind", kind)
+
+    def starts(self) -> str:
+        """What the bootloader starts on the flash as it is: under Tasmota's
+        table, its boot selection's app0 (the helper), else the safeboot where
+        it is whole, else app0; under Sonoff's, the slot its selection names."""
+        flash = self.device.flash
+        table = hashlib.sha256(flash[plans.TABLE_ADDRESS:plans.TABLE_ADDRESS + plans.SECTOR]).hexdigest()
+        if table == plans.TASMOTA_TABLE_SHA256:
+            if flash[0xE000:0xE020] == plans.otadata_selecting(0)[:32]:
+                return "helper"
+            return "safeboot" if flash[0x10000:0x10000 + len(self.SAFEBOOT)] == self.SAFEBOOT else "helper"
+        layout = self.device.layout
+        if table == layout.table_sha256 and flash[layout.otadata:layout.otadata + 32] == plans.otadata_selecting(1)[:32]:
+            return "ota_1"
+        return "nothing"
+
+    def test_d5_writes_the_bootloader_on_tasmotas_table(self):
+        for layout, kind in ((LAYOUT, "sonoff-s60"), (layouts.SONOFF_BASICR4, "sonoff-basicr4")):
+            with self.subTest(kind=kind):
+                self.on_tasmota(layout, kind)
+                with mock.patch.object(helper.kinds, "ALL", helper.kinds.EVERY):
+                    helper.step_bootloader(self.ctx)
+                bootloader = images.published_bootloader(chips.ESP32C3)
+                self.assertEqual(bytes(self.device.flash[:len(bootloader)]), bootloader)
+                # Nothing of a BASICR4's own table where Tasmota's is.
+                self.assertEqual(self.device.writes, [(0, len(plans.padded(bootloader)), True)])
+
+    def install(self):
+        image = bytearray(b"\xe9" + bytes(range(256)) * 0x400 + b"\1")
+        image[plans.APP_PROJECT_AT:plans.APP_PROJECT_END] = plans.ESPHOME_PROJECT.ljust(32, b"\0")
+        image = bytes(image)
+        with mock.patch.object(images, "esphome_image", return_value=image), \
+                mock.patch.object(helper_protocol.Helper, "restart") as restarted:
+            return helper.step_esphome_install(self.ctx), restarted, image
+
+    def test_esphome_goes_into_sonoffs_ota_1_with_its_layout_the_table_last(self):
+        result, restarted, image = self.install()
+        flash = self.device.flash
+        self.assertEqual(bytes(flash[LAYOUT.ota[1]:LAYOUT.ota[1] + len(image)]), image)
+        self.assertEqual(bytes(flash[sonoff_identity.SECTOR_AT:]), sonoff_identity.to_sector(IDENTITY))
+        self.assertEqual(bytes(flash[LAYOUT.otadata:LAYOUT.otadata + 0x2000]), plans.otadata_selecting(1))
+        self.assertEqual(bytes(flash[plans.TABLE_ADDRESS:plans.TABLE_ADDRESS + plans.SECTOR]), LAYOUT.table)
+        # ESPHome's settings: the identity, as Sonoff's firmware kept it.
+        self.assertEqual(sonoff_identity.from_nvs(bytes(flash[LAYOUT.nvs:LAYOUT.nvs + LAYOUT.nvs_size])), IDENTITY)
+        self.assertEqual(bytes(flash[LAYOUT.phy:LAYOUT.phy + plans.SECTOR]), b"\xff" * plans.SECTOR)
+        self.assertEqual(self.device.writes[-1], (plans.TABLE_ADDRESS, plans.SECTOR, True))
+        restarted.assert_called_once()
+        self.assertEqual((result["slot"], result["from_layout"]), (1, "tasmota"))
+
+    def test_carried_on_once_the_table_is_written_it_only_restarts(self):
+        # Seen in the fault suite: killed as Sonoff's table went in, the
+        # helper still running from app0, and every run after refused it.
+        self.install()
+        writes = list(self.device.writes)
+        result, restarted, _ = self.install()
+        self.assertEqual(result, {"restarted": True})
+        restarted.assert_called_once()
+        self.assertEqual(self.device.writes, writes)
+        # Given Sonoff's firmware then (--firmware), it restarted into ota_1,
+        # ESPHome, as if it were Sonoff's: it says what it starts, and stops.
+        with mock.patch.object(helper_protocol.Helper, "restart") as again, \
+                self.assertRaisesRegex(Abort, "the device holds ESPHome, which the run before wrote whole, not "
+                                              "Sonoff's firmware"):
+            helper.step_sonoff_back(self.ctx)
+        again.assert_called_once()
+        self.assertEqual(self.device.writes, writes)
+
+    def test_cut_anywhere_before_the_table_the_helper_starts_again(self):
+        # Every write in turn, the bootloader's choice after each: the helper,
+        # never Tasmota's safeboot with Tasmota's settings gone.
+        seen = []
+        put = self.device.put
+
+        def watched(at, data):
+            put(at, data)
+            seen.append((at, self.starts()))
+        with mock.patch.object(self.device, "put", side_effect=watched):
+            self.install()
+        self.assertEqual({starts for _, starts in seen[:-1]}, {"helper"})
+        self.assertEqual(seen[-1], (plans.TABLE_ADDRESS, "ota_1"))
+
+    def test_sonoffs_firmware_goes_back_from_its_backup_onto_its_layout(self):
+        from tests.autoflash.test_plans import stock_flash
+        backup = self.tmp / "devices" / "backup"
+        backup.mkdir(parents=True)
+        flash, _ = stock_flash(stock_slot=0)
+        (backup / "flash.bin").write_bytes(flash)
+        with mock.patch.object(helper.records, "find_backup", return_value=SimpleNamespace(directory=backup)), \
+                mock.patch.object(helper_protocol.Helper, "restart") as restarted:
+            result = helper.step_sonoff_back(self.ctx)
+        on = self.device.flash
+        # Its app from ota_0 in the backup, into ota_1: an app runs from either.
+        self.assertEqual(bytes(on[LAYOUT.ota[1]:LAYOUT.ota[1] + 0x3000]), flash[LAYOUT.ota[0]:LAYOUT.ota[0] + 0x3000])
+        self.assertEqual(bytes(on[LAYOUT.low:LAYOUT.otadata]), flash[LAYOUT.low:LAYOUT.otadata])
+        self.assertEqual(bytes(on[LAYOUT.phy:LAYOUT.phy + plans.SECTOR]), flash[LAYOUT.phy:LAYOUT.phy + plans.SECTOR])
+        self.assertEqual(bytes(on[LAYOUT.otadata:LAYOUT.otadata + 0x2000]), plans.otadata_selecting(1))
+        self.assertEqual(self.device.writes[-1], (plans.TABLE_ADDRESS, plans.SECTOR, True))
+        restarted.assert_called_once()
+        self.assertEqual(result["from"], "backup")
+
+    def test_tasmota_chosen_again_its_safeboot_and_settings_go_back(self):
+        # The helper's writes cut part way over Tasmota's settings, say.
+        self.device.flash[0x10000:0x14000] = b"\x5a" * 0x4000
+        bootloader = images.published_bootloader(chips.ESP32C3)   # D5's
+        self.device.flash[:len(bootloader)] = bootloader
+        with mock.patch.object(helper_protocol.Helper, "restart") as restarted:
+            result = helper.step_tasmota_layout(self.ctx)
+        flash = self.device.flash
+        self.assertEqual(bytes(flash[0x10000:0x10000 + len(self.SAFEBOOT)]), self.SAFEBOOT)
+        self.assertEqual(bytes(flash[plans.TASMOTA_OTADATA:plans.TASMOTA_OTADATA + 0x2000]), b"\xff" * 0x2000)
+        self.assertEqual(bytes(flash[plans.TABLE_ADDRESS:plans.TABLE_ADDRESS + plans.SECTOR]), self.tasmota)
+        self.assertEqual(self.starts(), "safeboot")
+        self.assertNotIn(plans.TABLE_ADDRESS, [at for at, _, _ in self.device.writes])   # its table as it is
+        restarted.assert_called_once()
+        self.assertFalse(result["copied_itself"])
+
+
 class RecordTests(HelperTestCase):
     """The run's record of itself on the device (helper.write_record,
     record_on): a sector past the helper's image, in its own slot, read back
@@ -476,7 +645,7 @@ class RecordTests(HelperTestCase):
     def setUp(self):
         super().setUp()
         self.ctx.state.set_input("firmware", "esphome")
-        self.at = self.device.own[1] + plans.SECTOR
+        self.at = self.device.own[1] + helper_protocol.RECORD_PAST_IMAGE
 
     def record(self):
         return run_record.latest(bytes(self.device.flash[self.at:self.at + run_record.SIZE]))
@@ -503,6 +672,20 @@ class RecordTests(HelperTestCase):
         WRITE_RECORD(self.ctx, helper_protocol.Helper(self.host))
         self.assertEqual(self.record()[:2], (0, 3))
         self.assertFalse(self.record()[2].sonoff_whole)
+
+    def test_on_a_move_it_says_no_sonoff_firmware_and_clears_what_its_place_held(self):
+        # The helper's upload over ESPHome, or Tasmota, erased only as far as
+        # its image: what was past it is cleared for the record, written at
+        # once, which says what the device came from.
+        self.device.flash[self.at:self.at + run_record.SIZE] = b"\x5a" * run_record.SIZE
+        self.ctx.state.set_input("source", "tasmota")
+        WRITE_RECORD(self.ctx, helper_protocol.Helper(self.host))   # not a move's: left as it is
+        self.assertIsNone(self.record())
+        WRITE_RECORD(self.ctx, helper_protocol.Helper(self.host), move=True)
+        record = self.record()[2]
+        self.assertEqual((record.sonoff_whole, record.came_from), (False, "tasmota"))
+        self.ctx.state.set_input("source", "esphome")
+        self.assertEqual(run_record.of_run(self.ctx, chip="esp32c3", flash_size=0x400000).came_from, "esphome")
 
     def test_d5_writes_nothing_until_the_record_says_sonoffs_firmware_written_over(self):
         # Seen by review: D5 went on with its record not written, and a
@@ -573,7 +756,7 @@ class RecordTests(HelperTestCase):
         # Seen in the emulator (S60, to Tasmota): the slot it moves to holds
         # Sonoff's app there, which its upload leaves past its own image.
         self.device.running, self.device.own = 0, (LAYOUT.ota[0], LAYOUT.ota[0] + 0x90000)
-        at = LAYOUT.ota[1] + 0x90000 + plans.SECTOR
+        at = LAYOUT.ota[1] + 0x90000 + helper_protocol.RECORD_PAST_IMAGE
         self.device.flash[at:at + run_record.SIZE] = b"\xe9app" * (run_record.SIZE // 4)
         WRITE_RECORD(self.ctx, helper_protocol.Helper(self.host), slot=LAYOUT.ota[1])
         self.assertIsNotNone(run_record.latest(bytes(self.device.flash[at:at + run_record.SIZE])))
@@ -837,11 +1020,154 @@ class SonoffBackTests(HelperTestCase):
         restart.assert_not_called()
         self.assertEqual(result["from"], "backup")
 
-    def test_with_no_backup_it_says_to_choose_another_firmware(self):
+    def test_with_no_backup_it_is_written_back_from_what_its_backup_would_have_held(self):
+        from tools.autoflash.routes.espressif import sonoff
+        flash = (self.backup / "flash.bin").read_bytes()
         with mock.patch.object(helper.records, "find_backup", return_value=None), \
-                self.assertRaisesRegex(Abort, "no backup of the device's Sonoff firmware"):
-            self.back()
+                mock.patch.object(sonoff, "rebuilt_by_helper", return_value=(flash, "the identity it kept")):
+            result, restarted = self.back()
+        self.assertEqual(result["from"], "rebuilt")
+        self.assertEqual(bytes(self.device.flash[LAYOUT.ota[0]:LAYOUT.ota[0] + 0x3000]),
+                         flash[LAYOUT.ota[0]:LAYOUT.ota[0] + 0x3000])
+        restarted.assert_called_once()
+
+    def test_with_nothing_to_put_it_together_from_it_goes_back_where_it_came_from(self):
+        from tools.autoflash.errors import NothingWritten
+        from tools.autoflash.routes.espressif import sonoff
+        with mock.patch.object(helper.records, "find_backup", return_value=None), \
+                mock.patch.object(sonoff, "rebuilt_by_helper", side_effect=NothingWritten("no record of it")), \
+                mock.patch.object(sonoff, "put_back", return_value={"put_back": "tasmota"}) as back:
+            self.assertEqual(self.back()[0], {"put_back": "tasmota"})
+        back.assert_called_once_with(self.ctx, "no record of it", mock.ANY)
         self.assertEqual(self.device.writes, [])
+
+
+class RestartWrittenTests(unittest.TestCase):
+    """What a move from Tasmota wrote whole onto Sonoff's layout, judged by
+    what this run writes: restarted into where it is that, else started and
+    the run stopped."""
+
+    def restart(self, firmware, written, esphome_firmware=None):
+        ctx = SimpleNamespace(esphome_firmware=esphome_firmware)
+        with mock.patch.object(helper, "restart_into") as restarted, mock.patch.object(helper.output, "say"), \
+                mock.patch.object(helper.output, "event"):
+            try:
+                result = helper.restart_written(ctx, SimpleNamespace(), firmware, written)
+            except Abort as exc:
+                result = exc
+        return result, restarted
+
+    def test_the_firmware_the_run_is_for_is_restarted_into(self):
+        for firmware, project in (("esphome", plans.ESPHOME_PROJECT), ("sonoff", plans.SONOFF_PROJECT)):
+            with self.subTest(firmware=firmware):
+                result, restarted = self.restart(firmware, project)
+                self.assertEqual(result, {"restarted": True})
+                restarted.assert_called_once_with(mock.ANY, mock.ANY, helper.STARTS[firmware])
+
+    def test_the_runs_own_esphome_build_is_its_own_whatever_it_calls_itself(self):
+        # Seen in review: a build of the person's own, the run's --esphome,
+        # was taken for "another" and the run stopped.
+        with tempfile.TemporaryDirectory() as folder:
+            build = Path(folder) / "own.bin"
+            build.write_bytes(b"\xe9" + b"\0" * 79 + b"my-device".ljust(32, b"\0") + b"\0" * 0x100)
+            result, restarted = self.restart("esphome", b"my-device", esphome_firmware=build)
+            self.assertEqual(result, {"restarted": True})
+            result, restarted = self.restart("esphome", plans.ESPHOME_PROJECT, esphome_firmware=build)
+            self.assertIsInstance(result, Abort)
+            self.assertIn("the device holds ESPHome, which the run before wrote whole, not ESPHome, which this run "
+                          "is for", str(result))
+
+    def test_another_is_started_and_the_run_stops(self):
+        result, restarted = self.restart("sonoff", plans.ESPHOME_PROJECT)
+        self.assertIn("the device holds ESPHome", str(result))
+        restarted.assert_called_once_with(mock.ANY, mock.ANY, "ESPHome")
+        result, restarted = self.restart("esphome", b"tasmota")
+        self.assertIn("the device holds another firmware", str(result))
+
+
+class HandBackTests(unittest.TestCase):
+    """T2: on an update of Tasmota through the helper, its safeboot started
+    again, Tasmota's settings kept."""
+
+    def test_the_helper_hands_back_and_the_safeboot_is_waited_for(self):
+        ctx = SimpleNamespace()
+        found = SimpleNamespace(name="the helper")
+        with mock.patch.object(helper, "on_tasmota_safeboot", side_effect=[False, False, True]), \
+                mock.patch.object(helper, "reach", return_value=found), \
+                mock.patch.object(helper, "hand_back_to_safeboot") as handed, \
+                mock.patch.object(helper.time, "sleep"):
+            self.assertEqual(helper.step_hand_back(ctx), {"safeboot": True})
+        handed.assert_called_once_with(found)
+        with mock.patch.object(helper, "on_tasmota_safeboot", return_value=True), \
+                mock.patch.object(helper, "reach") as reached:
+            self.assertEqual(helper.step_hand_back(ctx), {"safeboot": True})
+        reached.assert_not_called()
+
+
+class HandBackToSafebootTests(unittest.TestCase):
+    """The helper on a Tasmota table cleared that table's own boot selection,
+    wherever it is, before it restarts into the safeboot."""
+
+    def test_its_boot_selection_cleared_where_the_table_has_one(self):
+        from tests.autoflash.test_plans import tasmota_table_with
+        from tests.espressif.test_layouts import sector_of
+        table = tasmota_table_with()
+        found = SimpleNamespace(read=mock.Mock(return_value=table), erase=mock.Mock())
+        with mock.patch.object(helper, "restart_helper") as restarted, \
+                mock.patch.object(helper.output, "event") as said:
+            helper.hand_back_to_safeboot(found)
+        found.erase.assert_called_once_with(plans.TASMOTA_OTADATA, plans.OTADATA_SIZE, plans.sha256(table))
+        restarted.assert_called_once_with(found, "Tasmota's safeboot")
+        said.assert_called_once_with("phase", phase="hand-back")
+        # With none, the bootloader starts the safeboot already: only the restart.
+        without = sector_of([entry for entry in helper.layouts.entries(table) if entry[1:3] != (1, 0)])
+        found = SimpleNamespace(read=mock.Mock(return_value=without), erase=mock.Mock())
+        with mock.patch.object(helper, "restart_helper") as restarted:
+            helper.hand_back_to_safeboot(found)
+        found.erase.assert_not_called()
+        restarted.assert_called_once_with(found, "Tasmota's safeboot")
+
+    def test_a_slot_beside_the_helper_is_one_of_the_tables_ota_slots_not_its_own(self):
+        from tests.autoflash.test_plans import tasmota_table_with
+        from tests.espressif.test_layouts import sector_of
+        own = tasmota_table_with()
+        for running, table, beside in ((0xE0000, own, False), (0xD0000, own, True),
+                                       (0xE0000, sector_of([*helper.layouts.entries(own),
+                                                            ("app1", 0, 0x11, 0x3B0000, 0x40000, 0)]), True)):
+            with self.subTest(running=hex(running), beside=beside):
+                found = SimpleNamespace(info=lambda: {"running slot": f"app0 at 0x{running:x}, 0x1000 bytes"})
+                self.assertEqual(helper.other_app_slot(found, table), beside)
+
+
+class CameFromTests(unittest.TestCase):
+    """What the device ran before the helper (helper.came_from): as the run
+    says, else as the device does, kept for the run."""
+
+    def ctx(self, **inputs):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        from tools.autoflash.state import RunState
+        state = RunState.open(Path(folder.name))
+        for key, value in inputs.items():
+            state.set_input(key, value)
+        return SimpleNamespace(state=state)
+
+    def test_as_the_run_says_it_the_device_is_not_asked(self):
+        for source, came in (("esphome", "esphome"), ("safeboot", "tasmota"), ("sonoff", "sonoff")):
+            with self.subTest(source=source), mock.patch.object(helper, "tasmota_table_under") as asked:
+                self.assertEqual(helper.came_from(self.ctx(source=source), SimpleNamespace()), came)
+            asked.assert_not_called()
+
+    def test_with_no_record_as_the_device_says_it(self):
+        # --firmware another left the record out: it was taken for Sonoff's.
+        for tasmota, fallback, came in ((b"table", None, "tasmota"), (None, plans.ESPHOME_PROJECT, "esphome"),
+                                        (None, plans.SONOFF_PROJECT, "sonoff"), (None, None, None),
+                                        (None, b"someone_elses", None)):
+            with self.subTest(came=came), mock.patch.object(helper, "tasmota_table_under", return_value=tasmota), \
+                    mock.patch.object(helper, "fallback_project", return_value=fallback):
+                ctx = self.ctx(source="installer")
+                self.assertEqual(helper.came_from(ctx, SimpleNamespace()), came)
+                self.assertEqual(run_record.came_from_of(ctx.state), came)
 
 
 if __name__ == "__main__":

@@ -1,5 +1,5 @@
 {
- "about": "From Sonoff's firmware to Tasmota in a window 80 wide, the device switched off as its interim firmware goes on, and on again once the run says to: it carries on to the end, what it said while waiting taken off",
+ "about": "From Sonoff's firmware to Tasmota in a window 80 wide, the device switched off as Tasmota's safeboot goes on, and on again once the run says to: it carries on to the end, what it said while waiting taken off",
  "covers": [
   "from-sonoff",
   "narrow-window",
@@ -25,7 +25,7 @@
    ]
   },
   {
-   "when": "Stage +\\d+ - Installing interim firmware +- Underway",
+   "when": "Stage +\\d+ - Installing Tasmota's safeboot +- Underway",
    "power": "off",
    "anywhere": true
   },

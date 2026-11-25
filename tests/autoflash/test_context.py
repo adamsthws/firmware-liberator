@@ -10,28 +10,23 @@ from unittest import mock
 
 from tools.autoflash import context, errors, firewall, hostsys, output, prompts, runs, wifi
 from tools.autoflash.state import RunState
-from tools.espressif.safeboot import prepare_imprinted_bundle
 
 
 class WifiFallbackTests(unittest.TestCase):
-    """Typing the Wi-Fi is the fallback: explained, asked once, and needs no rebuild."""
+    """Typing the Wi-Fi is the fallback: explained, and asked once."""
 
-    def ctx(self, *, found=None, bundle_for=None):
+    def ctx(self, *, found=None):
         from types import SimpleNamespace
         ctx = SimpleNamespace(args=SimpleNamespace(wifi=False), manifest_path=Path("unused"),
                               # A device on Tasmota, which the details are read off.
                               state=SimpleNamespace(set_input=lambda *_: None,
                                                     input={"device_kind": "sonoff-s60", "source": "tasmota"}.get,
                                                     is_done=lambda _: False),
-                              _wifi=None, _recovery=None, esphome_api_locked=False)
-        ctx.remember_wifi = lambda ssid, password, image: context.Context.remember_wifi(
-            ctx, ssid, password, image)
+                              _wifi=None, esphome_api_locked=False)
+        ctx.remember_wifi = lambda ssid, password: context.Context.remember_wifi(ctx, ssid, password)
         ctx.adopt_wifi = lambda ssid, password: context.Context.adopt_wifi(ctx, ssid, password)
-        ctx.startup_image = lambda ssid, password: context.Context.startup_image(ctx, ssid, password)
-        ctx.runs_startup_firmware = lambda: True   # a move through the hub, which runs it
         self.patches = [
             mock.patch.object(wifi, "read_wifi_from_device", return_value=found),
-            mock.patch.object(context, "bundle_ssid", return_value=bundle_for),
             mock.patch.object(output, "say"),
         ]
         for patch in self.patches:
@@ -39,40 +34,13 @@ class WifiFallbackTests(unittest.TestCase):
         self.addCleanup(lambda: [patch.stop() for patch in self.patches])
         return ctx
 
-    def test_details_read_off_the_device_are_pinned_without_asking_or_downloading(self):
+    def test_details_read_off_the_device_are_taken_without_asking(self):
         ctx = self.ctx(found=("Home-2G", "pw"))
-        with mock.patch.object(context, "recovery_image",
-                               side_effect=prepare_imprinted_bundle.BundleError("no Wi-Fi details yet")), \
-             mock.patch.object(context, "pin_wifi", return_value=b"image") as pin, \
-             mock.patch.object(context, "build_bundle") as rebuild, \
-             mock.patch.object(prompts, "section") as shown, \
+        with mock.patch.object(prompts, "section") as shown, \
              mock.patch.object(context, "ask_credentials") as asked:
             self.assertEqual(context.Context.wifi(ctx), ("Home-2G", "pw"))
-        pin.assert_called_once_with(Path("unused"), "Home-2G", "pw")
-        rebuild.assert_not_called()
         asked.assert_not_called()
         shown.assert_not_called()
-
-    def test_on_the_helpers_route_nothing_is_written_into_the_startup_firmware_unasked(self):
-        # From Sonoff's firmware no step runs it: once said "Writing the Wi-Fi
-        # for ... into the startup firmware" on every run to Tasmota or ESPHome.
-        ctx = self.ctx(found=("Home-2G", "pw"))
-        ctx.runs_startup_firmware = lambda: False
-        with mock.patch.object(context, "recovery_image") as built, mock.patch.object(context, "pin_wifi") as pin:
-            self.assertEqual(context.Context.wifi(ctx), ("Home-2G", "pw"))
-        built.assert_not_called()
-        pin.assert_not_called()
-        ctx.wifi = lambda: ("Home-2G", "pw")
-        with mock.patch.object(context, "recovery_image", return_value=b"image"):
-            self.assertEqual(context.Context.recovery_bytes(ctx), b"image")   # made once asked for
-
-    def test_a_route_runs_the_startup_firmware_where_it_has_a_step_that_does(self):
-        self.addCleanup(context.routes.apply_target, "tasmota", "sonoff")
-        ctx = SimpleNamespace()
-        for (firmware, source), runs_it in ((("tasmota", "sonoff"), False), (("esphome", "sonoff"), False),
-                                         (("tasmota", "esphome"), True), (("sonoff", "tasmota"), True)):
-            context.routes.apply_target(firmware, source)
-            self.assertIs(context.Context.runs_startup_firmware(ctx), runs_it, (firmware, source))
 
     def test_details_read_off_the_device_are_not_reported_as_typed(self):
         # A run stopped at the question, then resumed and read off the device,
@@ -80,38 +48,24 @@ class WifiFallbackTests(unittest.TestCase):
         ctx = self.ctx(found=("Home-2G", ""))
         recorded = {}
         ctx.state.set_input = lambda key, value: recorded.__setitem__(key, value)
-        with mock.patch.object(context, "recovery_image", return_value=b"image"):
-            self.assertEqual(context.Context.wifi(ctx), ("Home-2G", ""))
+        self.assertEqual(context.Context.wifi(ctx), ("Home-2G", ""))
         self.assertIs(recorded.get("wifi_typed"), False)
 
     def test_when_they_cannot_be_read_the_reason_is_shown_then_both_are_asked(self):
-        ctx = self.ctx(found=None, bundle_for=None)
-        with mock.patch.object(context, "recovery_image",
-                               side_effect=prepare_imprinted_bundle.BundleError("no Wi-Fi details yet")), \
-             mock.patch.object(context, "pin_wifi", return_value=b"image"), \
-             mock.patch.object(prompts, "section") as shown, \
+        ctx = self.ctx(found=None)
+        with mock.patch.object(prompts, "section") as shown, \
              mock.patch.object(context, "ask_credentials", return_value=("Home-2G", "pw")) as asked:
             details = context.Context.wifi(ctx, why=["Tasmota is waiting on its setup network."])
         self.assertEqual(details, ("Home-2G", "pw"))
         asked.assert_called_once()
         self.assertIn("Tasmota is waiting on its setup network.", shown.call_args.args[1])
 
-    def test_a_password_the_bundle_cannot_take_is_a_warning_then_asked_again(self):
-        ctx = self.ctx(found=None, bundle_for="Home-2G")
-        with mock.patch.object(context, "recovery_image",
-                               side_effect=[prepare_imprinted_bundle.BundleError("too short"), b"image"]), \
-             mock.patch.object(prompts, "section"), mock.patch.object(prompts, "ask_secret", return_value="pw"), \
-             mock.patch.object(prompts, "ask_choice", return_value=0), mock.patch.object(output, "private"), \
-             mock.patch.object(prompts, "warn") as warned:
-            self.assertEqual(context.Context.wifi(ctx), ("Home-2G", "pw"))
-        warned.assert_called_once_with(["too short."])
-
     def test_details_typed_are_kept_out_of_the_log_and_reported_as_typed(self):
-        ctx = self.ctx(found=None, bundle_for="Home-2G")
+        ctx = self.ctx(found=None)
         recorded = {}
         ctx.state.set_input = lambda key, value: recorded.__setitem__(key, value)
-        with mock.patch.object(context, "recovery_image", return_value=b"image"), \
-             mock.patch.object(prompts, "section"), mock.patch.object(prompts, "ask_secret", return_value="pw"), \
+        with mock.patch.object(prompts, "section"), \
+             mock.patch.object(context, "ask_credentials", return_value=("Home-2G", "pw")), \
              mock.patch.object(output, "private") as private:
             self.assertEqual(context.Context.wifi(ctx), ("Home-2G", "pw"))
         self.assertIn(mock.call("Home-2G", "wifi-name"), private.call_args_list)
@@ -123,45 +77,31 @@ class WifiFallbackTests(unittest.TestCase):
         ctx.args.wifi = True
         given = {"AUTOFLASH_WIFI_SSID": "Given-2G", "AUTOFLASH_WIFI_PASSWORD": "given"}
         with mock.patch.object(context.credentials, "get", side_effect=given.get), \
-             mock.patch.object(context, "recovery_image", return_value=b"image"), \
              mock.patch.object(prompts, "section"), \
              mock.patch.object(context, "ask_credentials", return_value=("Home-2G", "pw")) as asked:
             self.assertEqual(context.Context.wifi(ctx), ("Home-2G", "pw"))
         asked.assert_called_once()
 
-    def test_a_beken_devices_are_asked_for_with_no_bundle_or_tasmota(self):
+    def test_a_beken_devices_are_asked_for_with_no_tasmota_to_read(self):
         # Its ESPHome, unable to join with its Sonoff store's details, waits on
-        # its own network: nothing on the home network to read, no bundle.
+        # its own network: nothing on the home network to read.
         ctx = self.ctx(found=("Home-2G", "old"))
         ctx.state.input = lambda key: "sonoff-s61" if key == "device_kind" else None
-        with mock.patch.object(context, "recovery_image") as image, \
-             mock.patch.object(context, "bundle_ssid") as bundled, \
-             mock.patch.object(wifi, "wifi_from_backup") as backup, \
+        with mock.patch.object(wifi, "wifi_from_backup") as backup, \
              mock.patch.object(prompts, "section"), \
              mock.patch.object(context, "ask_credentials", return_value=("Home-2G", "new")) as asked:
             self.assertEqual(context.Context.wifi(ctx, why=["ESPHome is waiting on its own network."]),
                              ("Home-2G", "new"))
         asked.assert_called_once()
         wifi.read_wifi_from_device.assert_not_called()
-        for untouched in (image, bundled, backup):
-            untouched.assert_not_called()
+        backup.assert_not_called()
 
     def test_a_beken_devices_given_in_advance_are_taken_as_they_are(self):
         ctx = self.ctx(found=None)
         ctx.state.input = lambda key: "sonoff-s61" if key == "device_kind" else None
         given = {"AUTOFLASH_WIFI_SSID": "Given-2G", "AUTOFLASH_WIFI_PASSWORD": "given"}
-        with mock.patch.object(context.credentials, "get", side_effect=given.get), \
-             mock.patch.object(context, "recovery_image") as image:
+        with mock.patch.object(context.credentials, "get", side_effect=given.get):
             self.assertEqual(context.Context.wifi(ctx), ("Given-2G", "given"))
-        image.assert_not_called()
-
-    def test_a_bundle_the_checkout_cannot_use_is_built_again(self):
-        ctx = self.ctx(found=("Home-2G", "pw"))
-        with mock.patch.object(context, "recovery_image", side_effect=prepare_imprinted_bundle.BundleError("x")), \
-             mock.patch.object(context, "pin_wifi", side_effect=prepare_imprinted_bundle.BundleError("old")), \
-             mock.patch.object(context, "build_bundle", return_value=(Path("m"), b"image")) as rebuild:
-            context.Context.wifi(ctx)
-        rebuild.assert_called_once()
 
 
 class EwelinkAccountTests(unittest.TestCase):

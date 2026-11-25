@@ -170,20 +170,164 @@ motor calibrated at 8 s with its outputs reversed, as the firmware keeps one,
 its wall switches hold to run (`motorSwMode` 3) and swapped
 (`motorKeyReverse` true); a fourth (`--motor one-button`) `motorSwMode` 1.
 
-### Leaving Tasmota on a TH-style layout
+### Moving a device from ESPHome or Tasmota
 
-The 715 KB mover does not fit in the 512 KB between `ota_0` at `0x60000` and
-Tasmota's app at `0xE0000`: the flash is 4 MB by the boot log, but a 256 KB
-`nvs` pushes `ota_0` up. So these devices leave Tasmota through a temporary
-table: `nvs` `0x9000`, `0x14000`; `otadata` `0x1D000`;
-`phy` `0x1F000`; `ota_0` `0x20000`, `0x1F0000`; `ota_1` `0x210000`,
-`0x1A9000`. The mover goes at `0x20000`, in Tasmota's Safeboot area, and the
-interim Tasmota in `ota_1`; the hub's Tasmota then writes the real table last.
+From release 4.0.0 a device the tool converted - or any device on ESPHome on
+Sonoff's layout, or on Tasmota on a layout of Tasmota's that keeps its boot
+selection, safeboot, `app0` and settings where Tasmota's own does
+(`layouts.tasmota_layout`) - moves to another firmware through the helper,
+as from Sonoff's firmware: the helper sent to the firmware it runs, as that
+firmware takes any update, its Wi-Fi in a sector sent trailing it, then
+ESPHome's bootloader (D5) and the next firmware, planned on the computer
+(`tools/autoflash/routes/espressif/onward.py`, `helper.py`). The helper's
+record of the run is written as it first answers, saying the device held no
+Sonoff firmware, so a computer that finds it carries the move on and keeps
+only what tells the device apart.
 
-In the emulator the TH Elite and the Dual R3 go from Tasmota to Sonoff and to
-ESPHome, and the TH Elite survived a power cut at each stage of its way to
-Sonoff; a cut inside the table plan was set up by hand, not timed, and one in
-the middle of a write while leaving was not reached.
+From ESPHome (X3), on Sonoff's layout, ESPHome's update writes the helper
+into the slot ESPHome does not run from, selects it and restarts. As at C2,
+the helper selects the slot it came from - ESPHome, whole - for the next
+start until its first write past the table, so a power cut before then
+starts ESPHome, and the run sends the helper again
+(`installer.resend_if_gone_back`). From there every way is the one from
+Sonoff's firmware: to Tasmota, S1, the helper moving to `ota_1` first where
+it landed in `ota_0` (over ESPHome); back to Sonoff's firmware, R1, beside
+the helper, which moves out of Sonoff's own slot first where it is there.
+
+From Tasmota (L2), on Tasmota's table, Tasmota is switched to its safeboot,
+which writes the helper into `app0` at `0xE0000` over Tasmota and starts it,
+as it takes Tasmota's own updates: any image that begins as an app and fits.
+There is no slot beside it, so nothing to fall back to and none to pin over:
+a power cut after it starts the helper again (`pin_self` finds the boot
+selection naming itself). The helper never reaches `0x210000`
+(`layouts.HELPER_MOST`), so the next firmware goes into Sonoff's `ota_1`
+there, on every layout, with Sonoff's layout around it, and Sonoff's table
+last (`plans.onto_sonoff_layout`):
+
+1. the Sonoff identity, where there is one to keep, at `0x3FF000`;
+2. the app's first sector cleared, then the rest of it - ESPHome, or Sonoff's
+   own firmware from the backup, in `ota_1` whichever slot it ran from: an
+   ESP-IDF app is mapped through the MMU, so runs from either;
+3. all Sonoff's layout keeps in front of its boot selection, from the
+   safeboot's first sector (`0x10000`) on first, then in front of it - for
+   ESPHome an NVS holding the identity, as the mover's route kept it; for
+   Sonoff's firmware its settings from the backup - over Tasmota's settings,
+   boot selection and safeboot;
+4. PHY data (cleared for ESPHome), the partitions behind the slots (a
+   BASICR4's fctry) and, for Sonoff's firmware on a BASICR4, its table at
+   `0xC000`;
+5. the app's first sector, then the boot selection for `ota_1`;
+6. Sonoff's table at `0x8000`, whole, its first entry last.
+
+Tasmota's table stands until that last write. With Tasmota's boot selection
+whole the bootloader starts `app0`, the helper; with it spoilt, the factory
+app, Tasmota's safeboot, where it verifies, else `app0`. Step 3's first write
+is the first over that selection, and it begins at the safeboot's first
+sector, so from it the safeboot is no app (seen in the study's images, under
+Sonoff's and ESPHome's bootloaders). A cut anywhere starts the helper again,
+which writes on, sending only what is not right yet; the table's sector is
+the one moment no order of writes makes safe (`test_helper.py` models each
+cut). Nothing goes at `0x20000`, so a TH-style layout needs no temporary
+table: the mover's 715 KB did not fit between its `ota_0` at `0x60000` and
+`app0`, which is why earlier releases left Tasmota through one, and why the
+BASICR4's settings were copied home from it (`own_table_from_temporary`, the
+one plan that used `Helper.copy`). Both, and the copy, are gone.
+
+Chosen Tasmota again from the helper on Tasmota's table (a move cut off, run
+again with `--new`, or put back where Sonoff's firmware cannot be put
+together once Sonoff's layout is begun over Tasmota's safeboot), it writes
+Tasmota's safeboot and settings again, the safeboot's first sector last,
+then clears Tasmota's boot selection, which starts the safeboot
+(`plans.tasmota_under_helper`); its table stays. Its safeboot still whole -
+its first sector still an app's start (`helper.tasmota_safeboot_whole`) -
+the helper hands the device back to it instead (T2), Tasmota's own settings
+kept, and it takes official Tasmota as an update does (U5).
+
+Where the helper finds itself on a Tasmota table no move goes from
+(`onward.first_answer`), it writes nothing: with no app slot beside it,
+wherever its app0 is, it clears the table's own boot selection and restarts
+into the safeboot, which the bootloader then starts; with one, it runs on, and
+its page takes an image of Tasmota's into that slot.
+
+**The Wi-Fi it is sent.** The helper's image is the published one, byte for
+byte, on every device, so the computer can tell it by its SHA-256
+(`onward.published_helper`). The Wi-Fi a move gives it goes in the sector
+past its image, in the same upload, trailing the image padded to a whole
+sector (`helper_protocol.with_wifi`): checked by its own SHA-256 as the helper
+starts, it joins with it as it would with Sonoff's. Both updaters write the
+bytes past the image as they are: seen in the emulator, the helper sent by an
+ESPHome update and by Tasmota's safeboot each joined the home network with
+none of Sonoff's Wi-Fi saved. The helper's own move into its other slot on a
+move from ESPHome sends the sector along too. As its last act before every
+restart it makes itself (`POST /restart`, or into a copy of itself it took),
+the helper erases the sector and reads it back clear, or does not restart:
+an erase on SPI NOR flash leaves nothing of what was there, so the firmware
+it starts never finds the password, and needs no image of its own to clear
+it. It does not clear the sector as it starts, as a helper started again
+after a crash or a power cut rejoins the network with it: so a crash, a
+brownout or a power cut part way through a run can leave the details in the
+helper's slot until that slot is written over. Should that firmware not start and the
+bootloader fall back to the helper, which still verifies, it finds no Wi-Fi
+and raises its own network, onto which the run walks the person as ever
+(`helper_check.py`). The run's record is kept: it holds nothing private, and
+a computer carrying the run on needs it. A record written complete as an
+earlier helper left does not outlast a move from ESPHome: ESPHome's update
+erases up to the next 64 KB past the image it receives (2026.10.0, as for
+the identity's sector below), which on Espressif reaches the record at `0xC4000`-`0xC6000`. Seen in the emulator: the saved
+ESPHome device held a stale complete record at `0xC5000`, and after X3's
+upload of the helper it was all `0xFF` there. On a move from Tasmota there
+is no record there to find.
+
+**Another Tasmota layout.** Read through the helper, any table of a Tasmota
+with its safeboot is taken where its boot selection is at `0xE000`, its
+safeboot at `0x10000`, `app0` at `0xE0000` and its settings at `0x9000`, as
+the plans write them (`layouts.TASMOTA_RELIED_ON`); its other partitions are
+no matter, a move off it writing Sonoff's layout over all. Tasmota is asked
+before anything is written (`onward.tasmota_layout_fits`); from its
+safeboot, which cannot say, the helper reads it once it runs, and on any
+other it clears that table's own boot selection and restarts into the
+safeboot (`helper.hand_back_to_safeboot`), whose page takes Tasmota back,
+saying plainly that the layout is not supported.
+
+**Going back to Sonoff's firmware with no backup here.** R1 puts it together
+from Sonoff's official firmware and the identity the device keeps, or its
+eWeLink account's record of it. On a move, A5 checks that identity is to be
+had - read off Tasmota, the device an ESPHome of this tool's or one a run
+here kept it on (`sonoff.identity_counted_on`), or the account's record -
+and stops otherwise, then fetches and checks that firmware, all before the
+helper is sent (`sonoff.firmware_to_hand`); one that
+cannot be fetched then, or at R1, is tried again, then the run stops - never a
+reason to switch firmware. Where it cannot be put together at all
+(`sonoff.put_back`): ESPHome still whole beside the helper, the firmware the
+device came from, is restarted into; Tasmota, which the helper took the
+place of, is handed back to its safeboot with its settings kept where
+nothing of Sonoff's is written over it yet, or else written again; and a
+device part way from Sonoff's firmware, or
+a BASICR4, whose identity only its backup on the first computer holds, stops
+and asks - stop, or Tasmota or ESPHome here. With no record of the run (one
+given another firmware), what it came from is read off the device: Tasmota's
+table under the helper, or the app its fallback holds.
+
+**Updates and the bootloader.** An update of this tool's ESPHome (U1) or
+Tasmota (U5) stays on the firmware's own updater, unless this release's
+ESPHome bootloader is newer than the device's - one this tool published
+before it (`images.EARLIER_BOOTLOADERS`, oldest first): then it goes through
+the helper, which alone writes one (X3 or L2, D5, then ESPHome beside it, or
+Tasmota's safeboot started again with its settings kept and the update
+uploaded to it). A bootloader the tool never published, Sonoff's or another
+tool's, is not taken for older: nothing says what it is, and one that starts
+the firmware is kept rather than written for an update, its one write no
+order makes safe. Tasmota hashes its bootloader on the device; ESPHome cannot,
+so the computer's records of the D5 that wrote it say. Every release so far
+has published the same bootloader for each chip, so no update brings one yet.
+
+A run an earlier release left part way - on the mover, the startup firmware
+or the interim Tasmota - is not carried on (`source.EARLIER_PART_WAY`): a
+device every release finished on ESPHome or Tasmota moves, a device left
+between them is finished with the release that began it. In the emulator,
+`emulator_check.py` moved the S60, the BASICR4, the
+POW Elite, the POWCT, the TH Elite and the Dual R3 each way, and back to
+Sonoff's firmware from Tasmota (`--back`), each move in about a minute.
 
 ### One bootloader
 
@@ -361,14 +505,12 @@ bootloader, which starts Sonoff's firmware as it does on any device. The
 copy fits: on a real one the bootloader ends at 0x4D70 and 0x8000-0xBFFF is
 blank ([its whole layout](#flash-and-layouts)).
 
-Its `ota_0` is at 0x30000, where the mover does not fit in front of Tasmota's
-app, so it leaves Tasmota through a temporary table, as the TH Elite does
-([above](#leaving-tasmota-on-a-th-style-layout)). Its settings partition is
-behind the Matter ones, at 0x1C000, with no room for a temporary boot selection
-after it, so on that table they start at `TEMPORARY_NVS`, just after the table,
-no larger than its own (`Layout.temporary_nvs`), and the Matter partitions, which
-nothing then running reads, are left out. Its own table goes back from the hub
-with the settings copied home whole (`plans.own_table_from_temporary`).
+Leaving Tasmota, it takes its own layout as every device does
+([above](#moving-a-device-from-esphome-or-tasmota)): the next firmware in
+`ota_1`, its settings, the Matter partitions in front of them and the table
+at 0xC000 written back from the backup on the way back to Sonoff's firmware,
+and cleared, but for the identity, on the way to ESPHome, which reads its
+table at 0x8000.
 Its `fctry`, behind its apps, is where Tasmota's filesystem goes: going back
 to Sonoff's firmware writes it back from the backup (`Layout.after_slots`),
 with the settings and before the boot selection, as it does the Matter
@@ -587,6 +729,16 @@ needs:
   connection (`http request: ...`, `Get WsUri OK!`,
   `WEBSOCKET_EVENT_DISCONNECTED`); the BASICR4's 1.1.0 says nothing past
   `normal mode`.
+- **Its identity cannot be rebuilt from the account yet.** Going back to
+  Sonoff's firmware with no backup, an S60's identity is rebuilt from its
+  eWeLink account's record (`sonoff_identity.from_account`); a BASICR4's
+  factory record is not, so with no backup on the computer it stops and asks
+  instead. What would show it can be: a real BASICR4's factory record compared,
+  field by field, with its account's entry for it - `deviceid`, the
+  `factory_apikey` against the account's `devicekey`, the model, the uiid and
+  the two MACs - and its `sha256_check` worked out again from those fields
+  alone. Matching, a record built from the account would be the one the
+  firmware takes.
 - **No secure boot or flash encryption** code is in its app or the S60's:
   neither has the `secure_boot` or `flash_encrypt` strings such a build holds.
   Its updater (`ais_ota`) accepts the wrapped bridge (`"error": 0`).

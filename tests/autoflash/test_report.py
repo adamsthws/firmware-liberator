@@ -78,6 +78,18 @@ class EndingTests(RouteTestCase):
         self.assertEqual((fields["Result"], fields["From"], fields["Firmware"]),
                          ("Put back on ESPHome", "ESPHome", "ESPHome"))
 
+    def test_a_device_sent_on_to_a_firmware_chosen_is_converted(self):
+        ctx = self.ctx(firmware="esphome", source="installer", run="chosen")
+        ctx.state.set_input("put_back", {"came_from": "sonoff", "why": "no identity", "chosen": True})
+        self.assertEqual(report.run_result(ctx, "converted"), "converted")
+
+    def test_a_run_of_an_earlier_release_part_way_says_so(self):
+        # Its starting point was missing from CONVERTED_FROM: the report crashed.
+        for source in ("midway", "tasmota-direct"):
+            with self.subTest(source=source):
+                ctx = self.ctx(firmware="esphome", source=source, run=f"earlier-{source}")
+                self.assertEqual(dict(report.report_fields(ctx))["From"], "Earlier release's run")
+
     def test_the_meter_is_not_in_it(self):
         # A device's readings a few percent out is no news to the person
         # converting it: the report sent holds how its calibration went.

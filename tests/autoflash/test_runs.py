@@ -25,12 +25,14 @@ class FromTasmotasSafebootTests(unittest.TestCase):
         return state
 
     def test_every_starting_point_is_named_in_the_report(self):
-        self.assertEqual(set(report.CONVERTED_FROM), {s for f in routes.FAMILIES.values() for s in f.SOURCES})
+        # Those of earlier releases' runs too, which a run carried on may have.
+        self.assertEqual(set(report.CONVERTED_FROM), {s for f in routes.FAMILIES.values()
+                                                      for s in (*f.SOURCES, *getattr(f, "EARLIER_SOURCES", ()))})
 
     def test_tasmota_runs_from_t1_until_it_is_left(self):
         self.assertFalse(runs.device_runs_tasmota(self.state()))           # its safeboot
         self.assertTrue(runs.device_runs_tasmota(self.state(["T1"])))      # Tasmota back
-        self.assertFalse(runs.device_runs_tasmota(self.state(["T1", "L1"])))  # on the mover
+        self.assertFalse(runs.device_runs_tasmota(self.state(["T1", "L2"])))  # on the installer
 
     def test_from_sonoffs_firmware_no_tasmota_runs_until_official_tasmota_is_on(self):
         # Seen in the fault suite: I1 asked the installer for Tasmota's Wi-Fi;
@@ -46,15 +48,16 @@ class FromTasmotasSafebootTests(unittest.TestCase):
             with self.subTest(source=source, firmware=firmware):
                 self.assertIs(runs.device_runs_tasmota(state), runs_tasmota)
 
-    def test_a_run_from_esphome_is_on_tasmota_from_x2_until_it_is_left(self):
-        def runs_tasmota(*done):
+    def test_a_run_from_esphome_is_on_tasmota_only_once_official_tasmota_is_on(self):
+        def runs_tasmota(firmware, *done):
             state = self.state(done)
             state.set_input("source", "esphome")
+            state.set_input("firmware", firmware)
             return runs.device_runs_tasmota(state)
-        self.assertIs(runs_tasmota(), False)              # ESPHome still
-        self.assertIs(runs_tasmota("X2"), True)           # the interim Tasmota
-        self.assertIs(runs_tasmota("X2", "I1"), False)    # past it
-        self.assertIs(runs_tasmota("X2", "R1"), False)
+        self.assertIs(runs_tasmota("tasmota"), False)                       # ESPHome still
+        self.assertIs(runs_tasmota("tasmota", "X3", "D5", "S1"), False)     # the installer, then its safeboot
+        self.assertIs(runs_tasmota("tasmota", "X3", "D5", "S1", "F2"), True)
+        self.assertIs(runs_tasmota("sonoff", "X3", "D5", "R1"), False)
 
 
 class RunFilingTests(unittest.TestCase):

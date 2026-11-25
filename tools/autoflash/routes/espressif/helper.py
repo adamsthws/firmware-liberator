@@ -1,14 +1,20 @@
-"""The routes from Sonoff's firmware, carried out by the helper: the
-installer sent at C2 (the bridge, from 5.0.0 the helper) writes ESPHome's
-bootloader (D5), then ESPHome itself with the Sonoff identity (I1), or
-Tasmota's official Safeboot, settings and layout with the identity (S1), each
-as a plan (tools/autoflash/plans.py) this computer works out and the helper
-carries out over HTTP (tools/espressif/helper_protocol.py). No Tasmota runs
-on the way: on the Tasmota route the device's first Tasmota is official
-Safeboot, which takes official Tasmota at F2.
+"""Every Espressif route, carried out by the helper: the installer (the
+bridge, from 5.0.0 the helper) writes ESPHome's bootloader (D5), then ESPHome
+itself with the Sonoff identity (I1), or Tasmota's official Safeboot,
+settings and layout with the identity (S1), or Sonoff's own firmware back
+(R1), each as a plan (tools/autoflash/plans.py) this computer works out and
+the helper carries out over HTTP (tools/espressif/helper_protocol.py). No
+Tasmota runs on the way: on the Tasmota route the device's first Tasmota is
+official Safeboot, which takes official Tasmota at F2.
 
-How the helper reaches the device (C2, through eWeLink: installer.py) is
-apart from what it does once it runs, here.
+The helper runs beside the firmware it replaces, on Sonoff's layout: sent
+from Sonoff's firmware at C2, or from ESPHome as an update (X3,
+onward.py's). Sent from Tasmota through Tasmota's safeboot (L2), it runs
+from Tasmota's app0 on Tasmota's own table, which no slot of Sonoff's
+layout begins at (tasmota_table_under): there its plans write Sonoff's
+layout, or Tasmota's again (plans.onto_sonoff_layout,
+plans.tasmota_under_helper). How the helper reaches the device is
+installer.py's and onward.py's, apart from what it does once it runs, here.
 """
 
 from __future__ import annotations
@@ -25,7 +31,7 @@ from tools.autoflash.errors import Abort
 from tools.autoflash.device import DeviceError
 from tools.autoflash.routes.espressif import identity, images, installer, source
 from tools.autoflash.runs import ROOT
-from tools.espressif import chips, helper_protocol, sonoff_identity
+from tools.espressif import chips, helper_protocol, layouts, nvs_image, sonoff_identity
 from tools.espressif.tasmota_release import artifact_bytes, load_manifest
 from tools.espressif.helper_protocol import Helper
 from tools.espressif.sonoff_identity import IdentityError
@@ -97,7 +103,8 @@ def reach(ctx: Context, replace: bool = True) -> Helper:
     return helper
 
 
-def upload_helper(ctx: Context, host: str, what: str, still: str, took: Callable[[Helper], bool]) -> None:
+def upload_helper(ctx: Context, host: str, what: str, still: str, took: Callable[[Helper], bool],
+                  wifi: bool = False) -> None:
     """This release's helper uploaded to the installer at `host` (POST
     /update, into its other app slot), sent again where the network cut it
     off, up to helper_protocol.TRIES in all, as its other requests are: an
@@ -107,8 +114,12 @@ def upload_helper(ctx: Context, host: str, what: str, still: str, took: Callable
     would move the helper back where it was (seen in the fault suite, two
     outages in the helper's move, the second as it answered). So before it
     is sent again, the installer is asked whether it took it (upload_taken,
-    `took`). `still`: what runs on the device when it cannot be sent."""
+    `took`). `still`: what runs on the device when it cannot be sent.
+    `wifi`: its Wi-Fi sector sent trailing it (helper_protocol.with_wifi),
+    as a move sends it, where no Wi-Fi of Sonoff's is there to read."""
     app = chips.of(kinds.of_run(ctx.state).chip).bridge_app()
+    if wifi:
+        app = helper_protocol.with_wifi(app, *ctx.wifi())
     for attempt in range(1, helper_protocol.TRIES + 1):
         try:
             # Spoilt only as often as a test asks (images.as_sent): then whole.
@@ -188,17 +199,18 @@ SIMULATED_RECORD_FAILURES = 0
 def record_at(info: dict[str, str], slot: int | None = None) -> int:
     """Where the run's record is (run_record.SIZE bytes), from what /info
     says: in the slot the helper runs from, or the one beginning at `slot`
-    it is moving to, a sector past its image. Sonoff's own update erased
-    that slot whole as it installed the helper, a restore writes nothing
-    there, and no step writes there while the helper runs; past the image,
-    not at the slot's end, which on ota_1 is the Sonoff identity's sector
+    it is moving to, past its image, its Wi-Fi sector and the sector after
+    (helper_protocol.RECORD_PAST_IMAGE). Sonoff's own update erased that
+    slot whole as it installed the helper, a restore writes nothing there,
+    and no step writes there while the helper runs; past the image, not at
+    the slot's end, which on ota_1 is the Sonoff identity's sector
     (sonoff_identity.SECTOR_AT) and Tasmota's filesystem. The sector between
     is for the helper's own upload into a slot, which erases up to a sector
-    more than its image (esp_ota_begin)."""
+    more than it is sent, its image and Wi-Fi sector (esp_ota_begin)."""
     start, end = helper_protocol.own_image(info)
     if start is None or end is None or helper_protocol.slot_end(info) is None:
         raise helper_protocol.HelperError("the installer did not say where its image is")
-    at = (start if slot is None else slot) + end - start + plans.SECTOR
+    at = (start if slot is None else slot) + end - start + helper_protocol.RECORD_PAST_IMAGE
     if slot is None and at + run_record.SIZE > helper_protocol.slot_end(info):
         raise helper_protocol.HelperError("the installer's slot has no room past its image")
     return at
@@ -229,7 +241,8 @@ def sonoff_whole_by(area: bytes) -> bool:
     return found is None or found[2].sonoff_whole
 
 
-def write_record(ctx: Context, helper: Helper, *, slot: int | None = None, required: bool = False) -> None:
+def write_record(ctx: Context, helper: Helper, *, slot: int | None = None, required: bool = False,
+                 move: bool = False) -> None:
     """The run's record of itself written on the device, where the helper's
     own record goes (record_at) - in the slot beginning at `slot`, where it is
     moving to - in the place not holding the latest (run_record.to_write),
@@ -243,7 +256,11 @@ def write_record(ctx: Context, helper: Helper, *, slot: int | None = None, requi
     the step, tried again (errors.Transient); otherwise it never stops the
     run - the record is for a computer that carries it on, and a run without
     one is carried on here. In its own slot it never goes over anything but
-    a record or clear flash before D5."""
+    a record or clear flash before D5. `move` (X3, L2, as the helper first
+    answers on a move from ESPHome or Tasmota): there is no Sonoff firmware
+    on the device to be whole, and what the place held - the firmware the
+    helper was uploaded over, which its upload erased only as far as its own
+    image - is cleared first, as at D5."""
     global SIMULATED_RECORD_FAILURES
     try:
         if required and SIMULATED_RECORD_FAILURES > 0:
@@ -259,7 +276,7 @@ def write_record(ctx: Context, helper: Helper, *, slot: int | None = None, requi
         # only what is clear or a record.
         area = own if slot is None else helper.read(area_at, run_record.SIZE)
         if slot is None and area != b"\xff" * len(area) and run_record.latest(area) is None:
-            if not required:
+            if not (required or move):
                 raise ValueError(f"0x{area_at:x} holds something else")
             # D5, after the backup: what a stock update that erases only as far
             # as its image left there - an earlier app's bytes - is cleared, in
@@ -268,7 +285,7 @@ def write_record(ctx: Context, helper: Helper, *, slot: int | None = None, requi
             helper.erase(area_at, run_record.SIZE, table)
             output.log_only(f"    0x{area_at:x} held something else, cleared for the device's record of this run.")
             area = own = b"\xff" * run_record.SIZE
-        whole = not required and all(ctx.state.status(step) == PENDING for step in WRITES_OVER_SONOFF) \
+        whole = not (required or move) and all(ctx.state.status(step) == PENDING for step in WRITES_OVER_SONOFF) \
             and sonoff_whole_by(own)
         record = run_record.of_run(ctx, chip=chip, flash_size=size or 0, table_sha256=table,
                                    backup_taken=ctx.state.input("backup_outcome") in records.BACKUP_TAKEN,
@@ -324,19 +341,161 @@ def running_slot(helper: Helper, layout: Layout) -> int:
     return layout.ota.index(address)
 
 
+def tasmota_table_under(helper: Helper) -> bytes | None:
+    """The table the helper runs on, its sector, where that is a Tasmota
+    layout a move goes from (layouts.tasmota_layout) - a move from Tasmota,
+    whose safeboot took the helper into app0 (L2) - else None: on Sonoff's
+    layout, beside the firmware it replaces, or on a Tasmota table that keeps
+    what the moves rely on elsewhere (hand_back_to_safeboot)."""
+    if helper_protocol.slot_address(helper.info()) != layouts.TASMOTA_APP0:
+        return None
+    table = helper.read(plans.TABLE_ADDRESS, plans.SECTOR)
+    return table if layouts.tasmota_layout(table) else None
+
+
+def other_app_slot(helper: Helper, table: bytes) -> bool:
+    """Whether `table`, the one the helper runs on, has an app slot beside
+    the helper's own that its upload (POST /update) takes an image into: an
+    OTA slot other than the one it runs from, as main.c's s_peer. A factory
+    app (Tasmota's safeboot) is none."""
+    running = helper_protocol.slot_address(helper.info())
+    return any(kind == layouts.APP_TYPE and 0x10 <= subtype <= 0x1F and offset != running
+               for _, kind, subtype, offset, _, _ in layouts.entries(table))
+
+
+def hand_back_to_safeboot(helper: Helper) -> None:
+    """The helper, on a Tasmota table with no slot beside it, restarted into
+    Tasmota's safeboot - the factory app, where the bootloader goes once
+    there is no boot selection - its own boot selection cleared through the
+    helper first, wherever the table has it: as Tasmota's own page would
+    take Tasmota back after an upload of it that failed. The helper restarts
+    only where the safeboot verifies (main.c's restart_handler). On a table
+    with no boot selection at all the bootloader starts the factory app
+    already, but the helper cannot tell where it would restart into, and
+    refuses: the person is told to switch the device off and on
+    (restart_helper), which starts it."""
+    table = helper.read(plans.TABLE_ADDRESS, plans.SECTOR)
+    selection = next(((offset, size) for _, kind, subtype, offset, size, _ in layouts.entries(table)
+                      if (kind, subtype) == (1, 0x00)), None)
+    if selection is not None:
+        helper.erase(*selection, plans.sha256(table))
+    output.event("phase", phase="hand-back")
+    restart_helper(helper, "Tasmota's safeboot")
+
+
+def tasmota_safeboot_whole(helper: Helper) -> bool:
+    """Whether Tasmota's safeboot, under the helper on Tasmota's table, is
+    still as Tasmota left it, by its first sector holding an app's start:
+    the first of it that a write over it takes - Sonoff's settings
+    (plans.onto_sonoff_layout), or the erase of Tasmota's safeboot written
+    again (plans.tasmota_under_helper). Then handing the device back to it
+    (hand_back_to_safeboot) starts it, Tasmota's settings as they were; the
+    helper restarts into it only where it verifies (main.c's restart_handler)."""
+    if tasmota_table_under(helper) is None:
+        return False
+    return helper.read(layouts.TASMOTA_SAFEBOOT, 1) == b"\xe9"   # ESP-IDF's app image magic
+
+
+def onto_sonoff_written(helper: Helper, layout: Layout) -> bytes | None:
+    """The firmware a move from Tasmota wrote all of onto Sonoff's layout,
+    the helper not yet restarted - still running from Tasmota's app0, which
+    no slot of Sonoff's begins at, Sonoff's table in place, its last write,
+    written only once all before it read back right (plans.onto_sonoff_layout)
+    - by the project its app in ota_1 names (plans.app_project); None where
+    it is not all written. Seen in the fault suite: the run killed just as
+    the table was written, and each run after refused the helper for
+    running outside the slots."""
+    info = helper.info()
+    if (helper_protocol.slot_address(info) != layouts.TASMOTA_APP0
+            or info.get("partition table sha256") != layout.table_sha256):
+        return None
+    return plans.app_project(helper.read(layout.ota[1], plans.APP_PROJECT_END))
+
+
+def expected_project(ctx: Context, firmware: str) -> bytes:
+    """The project the app this run writes for `firmware` names: the run's
+    own ESPHome build (--esphome), whatever it calls itself, else the
+    firmware's own (PROJECTS)."""
+    if firmware == "esphome" and getattr(ctx, "esphome_firmware", None):
+        return plans.app_project(ctx.esphome_firmware.read_bytes()[:plans.APP_PROJECT_END])
+    return PROJECTS[firmware]
+
+
+def restart_written(ctx: Context, helper: Helper, firmware: str, written: bytes) -> dict[str, Any]:
+    """The helper restarted into what a move wrote onto Sonoff's layout
+    (`written`, the project its app names: onto_sonoff_written), nothing
+    written again. Where that is not what this run writes for `firmware`
+    (expected_project) - the run before was for another, and this one was
+    given another (--firmware, --esphome) - the device starts what is
+    written, whole, and the run stops, saying so: run again, the tool finds
+    it there and takes it on from it."""
+    if written != expected_project(ctx, firmware):
+        name = next((NAMES[key] for key, project in PROJECTS.items() if project == written), "another firmware")
+        output.say(f"    {name} is written already, whole, by the run before: the installer restarts into it.")
+        restart_into(ctx, helper, name)
+        raise Abort(f"the device holds {name}, which the run before wrote whole, not {NAMES[firmware]}, which "
+                    f"this run is for: it restarts into it, and running this again takes it on to "
+                    f"{NAMES[firmware]} from there")
+    output.say("    All of it is written already: the installer restarts into it.")
+    output.event("phase", phase=f"{firmware}-restart")
+    restart_into(ctx, helper, STARTS[firmware])
+    return {"restarted": True}
+
+
 def esphome_bootloader_on(helper: Helper, chip: chips.Chip) -> bool:
     """Whether the device's bootloader is ESPHome's, as D5 writes it."""
     published = images.published_bootloader(chip)
     return helper.sha256(chip.bootloader_at, len(published)) == plans.sha256(published)
 
 
+# The firmware an app is, by the project its description names (plans.app_project),
+# and what each is called.
+PROJECTS = {"sonoff": plans.SONOFF_PROJECT, "esphome": plans.ESPHOME_PROJECT}
+NAMES = {"sonoff": "Sonoff's firmware", "esphome": "ESPHome"}
+
+
+def fallback_project(helper: Helper) -> bytes | None:
+    """The project of the app the helper would restart into: its fallback
+    (/info), which holds an app that verifies - the helper counts no other;
+    None with none."""
+    at = helper_protocol.fallback_address(helper.info())
+    return None if at is None else plans.app_project(helper.read(at, plans.APP_PROJECT_END))
+
+
 def fallback_is_sonoff(helper: Helper) -> bool:
     """Whether the next start the helper would restart into is Sonoff's own
-    firmware: its fallback (/info) holds an app that verifies - the helper
-    counts no other - named Sonoff's project (plans.SONOFF_PROJECT, as
+    firmware: its fallback named Sonoff's project (plans.SONOFF_PROJECT, as
     plans.stock_slot tells it), not ESPHome or another written beside it."""
-    at = helper_protocol.fallback_address(helper.info())
-    return at is not None and plans.app_project(helper.read(at, plans.APP_PROJECT_END)) == plans.SONOFF_PROJECT
+    return fallback_project(helper) == plans.SONOFF_PROJECT
+
+
+def came_from(ctx: Context, helper: Helper) -> str | None:
+    """What the device ran before the helper: as the run, or the device's
+    record carried on, says it (run_record.came_from_of); else as the device
+    does - Tasmota's layout under the helper, a move from Tasmota, or the
+    firmware its fallback holds: ESPHome beside it, a move from ESPHome, or
+    Sonoff's, a conversion from it - kept for the run (its record, its
+    report, its backup's folder). None where nothing tells: a run part way
+    whose record was left out, on a device that holds neither."""
+    known = run_record.came_from_of(ctx.state)
+    if known:
+        return known
+    try:
+        found = "tasmota" if tasmota_table_under(helper) is not None else next(
+            (name for name, project in PROJECTS.items() if project == fallback_project(helper)), None)
+    except (helper_protocol.HelperError, helper_protocol.Refused):
+        return None
+    if found:
+        ctx.state.set_input(run_record.CAME_FROM, found)
+    return found
+
+
+def restart_into(ctx: Context, helper: Helper, into: str) -> None:
+    """The helper restarted into `into`, this computer back on the usual
+    Wi-Fi where it reached the helper on the helper's own network."""
+    restart_helper(helper, into)
+    if helper.host == setup_network.SETUP_HOST:
+        installer.back_to_usual_wifi()
 
 
 def restarts_into_sonoff(host: str) -> bool:
@@ -434,33 +593,43 @@ def run_plan(ctx: Context, helper: Helper, plan: plans.Plan) -> dict[str, Any]:
 @said_cut_off
 def step_bootloader(ctx: Context) -> dict[str, Any]:
     """D5 - ESPHome's bootloader, written whole by the helper: read back, and
-    the old one put back if it does not read back right. Sonoff's firmware
-    and the helper start under it as under Sonoff's; it is ESPHome's rollback
-    that needs it, and every device ends with the same bootloader. A bootloader
-    already ESPHome's is left as it is (no sector differs). On a device whose
-    firmware reads its table elsewhere (the BASICR4's), the table is copied
-    first to where ESPHome's bootloader reads it. Nothing is written until
-    the device's record says Sonoff's firmware is written over (write_record,
-    RECORD_FIRST): a computer that carries the run on then never takes what
-    is left for a full backup. The way back to Sonoff's firmware has no D5:
-    Sonoff's firmware starts under either bootloader, and one still Sonoff's
-    means neither S1 nor I1 ever ran."""
+    the old one put back if it does not read back right. Every firmware the
+    tool installs starts under it, and Sonoff's firmware and the helper as
+    under Sonoff's; it is ESPHome's rollback that needs it, and every device
+    ends with the same bootloader - a device moved from another firmware
+    too, whatever bootloader its converter left. A bootloader already
+    ESPHome's is left as it is (no sector differs). On a device whose
+    firmware reads its table elsewhere (the BASICR4's), still on Sonoff's
+    layout, the table is copied first to where ESPHome's bootloader reads it.
+    Nothing is written until the device's record says Sonoff's firmware is
+    written over (write_record, RECORD_FIRST): a computer that carries the
+    run on then never takes what is left for a full backup. The way back to
+    Sonoff's firmware from the installer has no D5: Sonoff's firmware starts
+    under either bootloader, and one still Sonoff's means neither S1 nor I1
+    ever ran."""
     helper = reach(ctx)
     kind = kinds.of_run(ctx.state)
     chip, layout = images.chip_of(kind), images.layout_of(kind)
-    running_slot(helper, layout)   # a helper outside the layout's slots writes nothing
+    tasmota = tasmota_table_under(helper)
+    if tasmota is None:
+        running_slot(helper, layout)   # a helper outside the layout's slots writes nothing
     write_record(ctx, helper, required=True)   # Sonoff's firmware no longer whole from here
-    plan = plans.bootloader(images.published_bootloader(chip), address=chip.bootloader_at,
-                            table_sha256=layout.table_sha256, running=None,
-                            table_copy=layout.table if layout.sonoff_table_at != plans.TABLE_ADDRESS else None)
-    return run_plan(ctx, helper, plan)
+    copy = tasmota is None and layout.sonoff_table_at != plans.TABLE_ADDRESS
+    bootloader = images.published_bootloader(chip)
+    plan = plans.bootloader(bootloader, address=chip.bootloader_at,
+                            table_sha256=plans.sha256(tasmota) if tasmota else layout.table_sha256, running=None,
+                            table_copy=layout.table if copy else None)
+    # Which it is, for an update later to tell whether a newer one is to come
+    # (onward.written_bootloader): ESPHome cannot say.
+    return {**run_plan(ctx, helper, plan), "bootloader_sha256": plans.sha256(bootloader)}
 
 
 def identity_for_helper(ctx: Context, helper: Helper, layout: Layout) -> tuple[sonoff_identity.Identity | None, str]:
     """The identity to keep: from the backup on this computer, else from the
     sector that keeps it on the device (identity.in_sector) - written by a
-    run carried on here, before Sonoff's settings were written over (S1) -
-    else from Sonoff's settings, read through the helper."""
+    run carried on here, before Sonoff's settings were written over (S1), and
+    on every device this tool converted - else from Sonoff's settings, read
+    through the helper, where the device is on Sonoff's layout still."""
     found = identity.from_backup(ctx)
     if found is not None:
         return found, "its Sonoff backup on this computer"
@@ -469,21 +638,25 @@ def identity_for_helper(ctx: Context, helper: Helper, layout: Layout) -> tuple[s
     found = identity.in_sector(helper.read)
     if found is not None:
         return found, "the sector that keeps it on the device"
+    if tasmota_table_under(helper) is not None:
+        return None, "nowhere"   # Tasmota's settings are where Sonoff's were
     return sonoff_identity.from_nvs(helper.read(layout.nvs, layout.nvs_size)), "its own settings"
 
 
-def identity_sector(ctx: Context, helper: Helper, layout: Layout) -> tuple[bytes | None, dict[str, Any]]:
-    """The sector that keeps the device's Sonoff identity (identity.kept_in_sector),
-    which outlasts ESPHome's settings being wiped as the device leaves ESPHome,
-    so the device can go back to Sonoff's firmware with no backup on the
-    computer; and what the report says of it. None where there is none."""
+def identity_sector(ctx: Context, helper: Helper,
+                    layout: Layout) -> tuple[sonoff_identity.Identity | None, bytes | None, dict[str, Any]]:
+    """The device's Sonoff identity, and the sector that keeps it
+    (identity.kept_in_sector), which outlasts ESPHome's settings being wiped
+    as the device leaves ESPHome, so the device can go back to Sonoff's
+    firmware with no backup on the computer; and what the report says of it.
+    None for both where there is none."""
     if kinds.of_run(ctx.state).ais_sdk:
         output.say(f"    Left out: {identity.AIS_SDK}.")
-        return None, {"identity_kept": False}
+        return None, None, {"identity_kept": False}
     found, where = identity_for_helper(ctx, helper, layout)
     if found is None:
         output.tell("    No Sonoff identity or backup here: going back to Sonoff will need eWeLink.")
-        return None, {"identity_kept": False}
+        return None, None, {"identity_kept": False}
     try:
         sector = sonoff_identity.to_sector(found)
     except IdentityError as exc:
@@ -491,7 +664,20 @@ def identity_sector(ctx: Context, helper: Helper, layout: Layout) -> tuple[bytes
     output.say(f"    With it goes the device's Sonoff identity, from {where},")
     output.say("    in the last sector of its memory, so that it can go back to Sonoff's")
     output.say("    firmware without its backup.")
-    return sector, {"identity_kept": True, "identity_from": where, "identity_sha256": plans.sha256(sector)}
+    return found, sector, {"identity_kept": True, "identity_from": where, "identity_sha256": plans.sha256(sector)}
+
+
+def esphome_settings(layout: Layout, found: sonoff_identity.Identity | None) -> bytes:
+    """All Sonoff's layout keeps in front of its boot selection, for ESPHome
+    written onto it from Tasmota's (plans.onto_sonoff_layout): clear, but for
+    Sonoff's settings holding the device's identity, where there is one, so
+    ESPHome has it as Sonoff's firmware kept it, as on a device converted
+    from Sonoff's firmware."""
+    area = bytearray(b"\xff" * (layout.otadata - layout.low))
+    if found is not None:
+        settings = nvs_image.used(sonoff_identity.nvs(found, layout.nvs_size))
+        area[layout.nvs - layout.low:layout.nvs - layout.low + len(settings)] = settings
+    return bytes(area)
 
 
 def found_running(ctx: Context, runs_it: Callable[[str], bool]) -> bool:
@@ -506,44 +692,64 @@ def found_running(ctx: Context, runs_it: Callable[[str], bool]) -> bool:
     return True
 
 
+# What the helper restarts into once a route's plans are written, by the
+# firmware they are for: said where the person must switch it off and on.
+STARTS = {"esphome": "ESPHome", "tasmota": "Tasmota's safeboot", "sonoff": "its Sonoff firmware"}
+
+
+def run_plans(ctx: Context, helper: Helper, written: list[plans.Plan], firmware: str) -> list[dict[str, Any]]:
+    """`written` carried out in turn by the helper, then the device restarted
+    into what they wrote for `firmware` ("<firmware>-restart" the event
+    faults are timed by), this computer told to go back to the usual Wi-Fi
+    where it reached the helper on the helper's own network: what is started
+    joins the Wi-Fi by itself."""
+    done = [run_plan(ctx, helper, plan) for plan in written]
+    output.event("phase", phase=f"{firmware}-restart")
+    restart_into(ctx, helper, STARTS[firmware])
+    return done
+
+
 @said_cut_off
 def step_esphome_install(ctx: Context) -> dict[str, Any]:
-    """I1 - the Sonoff identity, then ESPHome into Sonoff's slot, beside the
-    helper, in checked blocks, complete last (plans.esphome_beside_helper);
-    then the boot selection set to ESPHome, and the device restarted into it.
-    The helper made itself the next start before its first write, so until
-    that selection a power cut starts the helper again, and this is done
-    again, sending only what is not right yet."""
+    """I1 - the Sonoff identity, then ESPHome, in checked blocks, complete
+    last; then the boot selection set to ESPHome, and the device restarted
+    into it. Beside the helper on Sonoff's layout, into the slot it does not
+    run from (plans.esphome_beside_helper); from Tasmota's, into Sonoff's
+    ota_1 with Sonoff's layout around it, its table last
+    (plans.onto_sonoff_layout). The helper made itself the next start before
+    its first write, or is it already on Tasmota's table, so until that
+    selection - or that table - a power cut starts the helper again, and
+    this is done again, sending only what is not right yet."""
     if found_running(ctx, esphome.is_esphome):
         output.say("The device already runs ESPHome; there is nothing to install again.")
         return {"already_installed": True}
     helper = reach(ctx)
     kind = kinds.of_run(ctx.state)
     layout = images.layout_of(kind)
-    running = running_slot(helper, layout)
+    if (written := onto_sonoff_written(helper, layout)) is not None:
+        return restart_written(ctx, helper, "esphome", written)
+    tasmota = tasmota_table_under(helper)
+    running = None if tasmota else running_slot(helper, layout)
     ssid, password = ctx.wifi()
     image = images.esphome_image(ctx, ssid, password)
     name = (ctx.esphome_firmware.name if ctx.esphome_firmware
             else images.image_file(kind, motor.drives(ctx)).name)
     prompts.section("Installing ESPHome", quiet=True, body=[
         f"{name}, with your Wi-Fi written in (in memory only), goes into the half",
-        "of the device's memory its Sonoff firmware was in. Every block is read back",
-        "and checked on the device; only then does the device switch to it and",
-        "restart. Its memory layout stays as Sonoff made it.",
+        "of the device's memory its firmware before was not running from. Every",
+        "block is read back and checked on the device; only then does the device",
+        "switch to it and restart, on the memory layout Sonoff made.",
     ])
-    sector, kept = identity_sector(ctx, helper, layout)
+    found, sector, kept = identity_sector(ctx, helper, layout)
     try:
-        plan = plans.esphome_beside_helper(image, layout, running, sector)
+        written = (plans.onto_sonoff_layout(("esphome", "esphome_rest"), "ESPHome", image, layout, tasmota,
+                                            settings=esphome_settings(layout, found), identity=sector)
+                   if tasmota else [plans.esphome_beside_helper(image, layout, running, sector)])
     except plans.PlanError as exc:
         raise Abort(f"the ESPHome image cannot be used: {exc}") from exc
-    result = run_plan(ctx, helper, plan)
-    output.event("phase", phase="esphome-restart")
-    restart_helper(helper, "ESPHome")   # written and selected: switched off and on, it starts ESPHome
-    if helper.host == setup_network.SETUP_HOST:
-        installer.back_to_usual_wifi()   # ESPHome joins your Wi-Fi, the installer's network gone
-    return result | kept | {"image": name, "size": len(image), "slot": 1 - running}
-
-
+    done = run_plans(ctx, helper, written, "esphome")   # written and selected: switched off and on, it starts ESPHome
+    return {**done[-1], **kept, "image": name, "size": len(image), "slot": 1 if tasmota else 1 - running,
+            **({"from_layout": "tasmota"} if tasmota else {})}
 
 
 def into_other_slot(ctx: Context, helper: Helper, layout: Layout, why: str) -> Helper:
@@ -561,8 +767,11 @@ def into_other_slot(ctx: Context, helper: Helper, layout: Layout, why: str) -> H
     output.event("phase", phase=f"{(ctx.running_step or 'helper').lower()}-selfcopy")
     output.say(f"    {why}: the installer moves itself to the other half of the device's memory")
     output.say("    first, and restarts there.")
+    # On a move, the copy has no Sonoff Wi-Fi to read either: it is given its
+    # own, as the helper was (onward.helper_image), the one here cleared.
     upload_helper(ctx, helper.host, "helper", "the installer still runs where it was",
-                  took=lambda found: running_slot(found, layout) != was)
+                  took=lambda found: running_slot(found, layout) != was,
+                  wifi=came_from(ctx, helper) in ("esphome", "tasmota"))
     time.sleep(5)   # it restarts a moment after it answers
     started = time.monotonic()
     while True:
@@ -641,10 +850,14 @@ def step_tasmota_layout(ctx: Context) -> dict[str, Any]:
     ota_0, Tasmota's settings with the Wi-Fi, Tasmota's boot selection cleared,
     and the table last (plans.tasmota_beside_helper); then a restart, which
     starts Safeboot. A helper in ota_0 copies itself into ota_1 first
-    (into_other_slot). Every write but the table's is done again as it was, and a
-    device found on Safeboot already has it all, on the home network or its
-    own (on_tasmota_safeboot). ESPHome's bootloader is checked there first:
-    a BASICR4's own reads its table where Safeboot goes."""
+    (into_other_slot). A helper on Tasmota's table already - a move from
+    Tasmota left there, Tasmota chosen again - writes Safeboot and Tasmota's
+    settings again, then clears Tasmota's boot selection
+    (plans.tasmota_under_helper). Every write but the table's is done again
+    as it was, and a device found on Safeboot already has it all, on the
+    home network or its own (on_tasmota_safeboot). ESPHome's bootloader is
+    checked there first: a BASICR4's own reads its table where Safeboot
+    goes."""
     if on_tasmota_safeboot(ctx):
         output.say("The device runs Tasmota's safeboot already: its layout is written.")
         return {"already_written": True}
@@ -658,7 +871,8 @@ def step_tasmota_layout(ctx: Context) -> dict[str, Any]:
         # ota_1 app among it.
         raise Abort("the device's bootloader is not ESPHome's, which D5 writes and Tasmota's layout needs. Nothing "
                     "of Tasmota has been written: run this again with --new")
-    copied = running_slot(helper, layout) == 0
+    tasmota = tasmota_table_under(helper)
+    copied = tasmota is None and running_slot(helper, layout) == 0
     if copied:
         helper = into_other_slot(ctx, helper, layout, "It runs where Tasmota's safeboot goes")
     manifest = load_manifest(ctx.manifest_path)
@@ -674,64 +888,104 @@ def step_tasmota_layout(ctx: Context) -> dict[str, Any]:
         "last. Every block is read back and checked on the device; then it restarts",
         "into the safeboot, which joins your Wi-Fi by itself.",
     ])
-    sector, kept = identity_sector(ctx, helper, layout)
+    kept: dict[str, Any] = {}
     try:
-        plan = plans.tasmota_beside_helper(safeboot, settings, table, layout, sector)
+        if tasmota:
+            # The identity is where Tasmota's layout keeps it already, or nowhere.
+            plan = plans.tasmota_under_helper(safeboot, settings, tasmota)
+        else:
+            _, sector, kept = identity_sector(ctx, helper, layout)
+            plan = plans.tasmota_beside_helper(safeboot, settings, table, layout, sector)
     except plans.PlanError as exc:
         raise Abort(f"Tasmota's safeboot cannot be prepared: {exc}. Nothing has been written") from exc
-    result = run_plan(ctx, helper, plan)
-    output.event("phase", phase="tasmota-restart")
-    restart_helper(helper, "Tasmota's safeboot")   # written whole: switched off and on, it starts Safeboot
-    if helper.host == setup_network.SETUP_HOST:
-        installer.back_to_usual_wifi()   # Safeboot joins your Wi-Fi, the installer's network gone
-    return result | kept | {"copied_itself": copied, "safeboot_sha256": plans.sha256(safeboot)}
+    done = run_plans(ctx, helper, [plan], "tasmota")   # written whole: switched off and on, it starts Safeboot
+    return {**done[-1], **kept, "copied_itself": copied, "safeboot_sha256": plans.sha256(safeboot)}
+
+
+# How long Tasmota's safeboot, handed the device back (step_hand_back), may
+# take to answer: its start, and its join of the Wi-Fi with Tasmota's settings.
+HANDED_BACK_WITHIN = 150.0
+
+
+@said_cut_off
+def step_hand_back(ctx: Context) -> dict[str, Any]:
+    """T2 - on an update of Tasmota through the helper, which brought a newer
+    bootloader (D5): Tasmota's safeboot started again, its boot selection
+    cleared through the helper (hand_back_to_safeboot), Tasmota's settings
+    kept as they were, so the update uploads Tasmota to it (U5) as any
+    update of Tasmota's. Done where the safeboot answers already."""
+    if not on_tasmota_safeboot(ctx):
+        hand_back_to_safeboot(reach(ctx))
+        began = time.monotonic()
+        while not on_tasmota_safeboot(ctx):
+            if time.monotonic() - began > HANDED_BACK_WITHIN:
+                raise errors.Transient("Tasmota's safeboot did not answer after the installer restarted into it")
+            time.sleep(5)
+    return {"safeboot": True}
+
+
+def sonoff_back_plans(helper: Helper, layout: Layout, flash: bytes) -> list[plans.Plan] | None:
+    """The plans that put Sonoff's firmware back from `flash` (its backup, or
+    what it would have held: sonoff.flash_to_restore), wherever the helper
+    runs: beside it on Sonoff's layout (sonoff_plans: None where it runs in
+    Sonoff's own slot, which it moves out of first); from Tasmota's, the app
+    into Sonoff's ota_1 with all the backup holds in front of the boot
+    selection and behind the slots, and the table where its firmware reads it
+    (plans.onto_sonoff_layout)."""
+    tasmota = tasmota_table_under(helper)
+    if tasmota is None:
+        return sonoff_plans(helper, layout, flash)
+    return plans.onto_sonoff_layout(
+        ("sonoff_app", "sonoff_rest"), "Sonoff's firmware", plans.sonoff_app(flash, layout), layout, tasmota,
+        settings=flash[layout.low:layout.otadata], phy=flash[layout.phy:layout.phy + plans.SECTOR],
+        behind={label: flash[offset:offset + size] for label, offset, size in layout.after_slots}, own_table=True)
 
 
 @said_cut_off
 def step_sonoff_back(ctx: Context) -> dict[str, Any]:
-    """R1, from the installer (a run left on it, part way from Sonoff's
-    firmware): Sonoff's firmware started again where a restart starts it as
-    it was (sonoff_by_restart), as switching the device off and on would;
-    else written back from its backup by the helper, beside it
-    (plans.back_to_sonoff, the plans the hub runs, complete last: they write
-    only what is not right yet), and selected. Where it goes back in the slot
-    the helper runs from (S1 copied the helper over it), the helper moves to
-    the other first. A device found on Sonoff's firmware already has it back:
-    its app verifies only once all it needs is written, so it is started only
-    then, the helper falling back to it (seen in the fault suite, a power cut
-    after the app's first sector and before the selection: the device started
-    again on the helper, which fell back to Sonoff's firmware)."""
+    """R1 - the device's own Sonoff firmware back. From the installer (a run
+    left on it, part way from Sonoff's firmware): started again where a
+    restart starts it as it was (sonoff_by_restart), as switching the device
+    off and on would. Otherwise written back by the helper, complete last,
+    from its backup - or with none on this computer, from what it would have
+    held (sonoff.flash_to_restore): beside the helper on Sonoff's layout
+    (plans.back_to_sonoff: the helper moves out of Sonoff's own slot first,
+    where it runs there), or from Tasmota's onto Sonoff's
+    (sonoff_back_plans); every write sends only what is not right yet.
+    Where nothing can put Sonoff's firmware together, the device goes back
+    to the firmware it came from instead (sonoff.put_back). A device found
+    on Sonoff's firmware already has it back: its app verifies only once all
+    it needs is written, so it is started only then, the helper falling
+    back to it (seen in the fault suite, a power cut after the app's first
+    sector and before the selection: the device started again on the
+    helper, which fell back to Sonoff's firmware)."""
+    from tools.autoflash.routes.espressif import sonoff   # it builds on this module
     if installer.back_on_sonoff(ctx):
         output.say("    The device runs its Sonoff firmware again: it is written back.")
         return {"already_back": True}
     helper = reach(ctx)
     if sonoff_by_restart(ctx, helper):
         if helper.host == setup_network.SETUP_HOST:
-            restart_helper(helper, "its Sonoff firmware")
-            installer.back_to_usual_wifi()   # Sonoff's firmware joins your Wi-Fi, the installer's network gone
+            restart_into(ctx, helper, "its Sonoff firmware")   # it joins your Wi-Fi, the installer's network gone
             return {"restarted": True}
         if installer.restart_into_sonoff(ctx, helper.host):
             return {"restarted": True}
-    mac = ctx.state.input("device_mac")
-    backup = records.find_backup(mac) if mac else None
-    if backup is None:
-        raise Abort("there is no backup of the device's Sonoff firmware on this computer to write back "
-                    "from the installer. Choose Tasmota or ESPHome instead; from there it can go back")
-    flash = (backup.directory / "flash.bin").read_bytes()
     layout = images.layout_of(kinds.of_run(ctx.state))
+    if (written := onto_sonoff_written(helper, layout)) is not None:
+        return restart_written(ctx, helper, "sonoff", written)
     try:
-        written = sonoff_plans(helper, layout, flash)
+        flash, came_from = sonoff.flash_to_restore(ctx, helper, layout)
+    except errors.NothingWritten as exc:
+        return sonoff.put_back(ctx, str(exc), helper)
+    try:
+        written = sonoff_back_plans(helper, layout, flash)
         if written is None:
             helper = into_other_slot(ctx, helper, layout, "It runs where Sonoff's firmware goes back")
             written = sonoff_plans(helper, layout, flash) or []
-        done = [run_plan(ctx, helper, plan) for plan in written]
+        done = run_plans(ctx, helper, written, "sonoff")
     except plans.PlanError as exc:
         raise Abort(f"the backup cannot be written back: {exc}") from exc
-    output.event("phase", phase="sonoff-restart")
-    restart_helper(helper, "its Sonoff firmware")
-    if helper.host == setup_network.SETUP_HOST:
-        installer.back_to_usual_wifi()   # Sonoff's firmware joins your Wi-Fi, the installer's network gone
-    return {"plans": done, "from": "backup"}
+    return {"plans": done, "from": came_from}
 
 
 def restart_helper(helper: Helper, into: str) -> None:

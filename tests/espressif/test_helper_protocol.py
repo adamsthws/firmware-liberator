@@ -52,7 +52,11 @@ class StandIn:
     firmware other than the helper. A write or erase from the table's end on
     makes the helper the next start first, but one in its own slot past its
     image (main.c's in_own_tail); one at a slot's start puts an app there, or
-    takes it away; a boot selection written selects. `mac`: what its eFuses say."""
+    takes it away; a boot selection written selects. `mac`: what its eFuses say.
+
+    on_tasmotas_table(): the helper as Tasmota's safeboot leaves it on a move
+    from Tasmota - from app0 at 0xE0000, on Tasmota's own table, with no slot
+    to fall back to and none to pin itself over (main.c's app_main)."""
 
     def __init__(self, layout: layouts.Layout = LAYOUT) -> None:
         self.flash = bytearray(b"\xff" * 0x400000)
@@ -73,6 +77,13 @@ class StandIn:
         self.given = ""        # what /status says of Wi-Fi details given, a line or nothing
         self.wifi: list[bytes] = []   # each POST /wifi body
         self.mac = "12:34:56:ab:cd:ef"
+        self.app0 = False   # running from Tasmota's app0, on Tasmota's table
+
+    def on_tasmotas_table(self, table: bytes) -> "StandIn":
+        self.flash[plans.TABLE_ADDRESS:plans.TABLE_ADDRESS + len(table)] = table
+        self.app0, self.selected, self.others = True, None, set()
+        self.own = (layouts.TASMOTA_APP0, layouts.TASMOTA_APP0 + 0x90000)
+        return self
 
     def table(self) -> str:
         """The table a write is checked against (table_in_use in main.c): at
@@ -84,6 +95,8 @@ class StandIn:
 
     def fallback(self) -> int | None:
         """The slot a power cycle starts, when it is not the helper."""
+        if self.app0:
+            return None
         return self.selected if self.selected != self.running and self.selected in self.others else None
 
     def fallback_line(self) -> str:
@@ -99,6 +112,9 @@ class StandIn:
 
     def put(self, at: int, data: bytes) -> None:
         """`data` written (or erased) at `at`, and the boot selection with it."""
+        if self.app0:
+            self.flash[at:at + len(data)] = data
+            return
         slot = self.layout.ota[self.running]
         if at >= TABLE_END and not self.own[1] <= at <= at + len(data) <= slot + self.layout.slot_size:
             self.pin()
@@ -180,13 +196,15 @@ def serve(stand_in: StandIn) -> tuple[http.server.HTTPServer, str]:
                 from tests.autoflash.test_records import efuse_with_mac
                 return self.answer(200, efuse_with_mac(stand_in.mac))
             if path == "/info":
-                return self.answer(200, f"bridge 5.0.0\nchip: esp32c3\nflash size: {len(stand_in.flash)}\n"
+                return self.answer(200, (f"bridge 5.0.0\nchip: esp32c3\nflash size: {len(stand_in.flash)}\n"
                                         f"partition table sha256: {stand_in.table()}\n"
                                         f"own image: 0x{stand_in.own[0]:x} to 0x{stand_in.own[1]:x}\n"
-                                        f"running slot: ota_{stand_in.running} at "
-                                        f"0x{stand_in.layout.ota[stand_in.running]:x}, "
-                                        f"0x{stand_in.layout.slot_size:x} bytes\n"
-                                        f"fallback slot: {stand_in.fallback_line()}\n".encode())
+                                        + (f"running slot: ota_0 at 0x{layouts.TASMOTA_APP0:x}, 0x2d0000 bytes\n"
+                                           if stand_in.app0 else
+                                           f"running slot: ota_{stand_in.running} at "
+                                           f"0x{stand_in.layout.ota[stand_in.running]:x}, "
+                                           f"0x{stand_in.layout.slot_size:x} bytes\n")
+                                        + f"fallback slot: {stand_in.fallback_line()}\n").encode())
             if ("at" in q) != ("len" in q):
                 return self.answer(helper_protocol.MALFORMED, b"A range is at= and len=, in bytes.\n")
             at, length = int(q.get("at", "0"), 0), int(q.get("len", str(len(stand_in.flash))), 0)
@@ -746,6 +764,28 @@ class SharedWithTheHelperTests(unittest.TestCase):
         self.assertNotIn("CONFIG_PARTITION_TABLE_OFFSET", sdkconfig)
         self.assertNotIn("CONFIG_BOOTLOADER_OFFSET_IN_FLASH", sdkconfig)
         self.assertEqual(plans.TABLE_ADDRESS, 0x8000)
+
+    def test_the_wifi_sector(self):
+        self.assertEqual(self.define("WIFI_MAGIC"), f'"{helper_protocol.WIFI_MAGIC.decode()}"')
+        self.assertEqual([int(self.define(f"WIFI_{name}_AT")) for name in ("SSID", "PASSWORD", "DIGEST")],
+                         [helper_protocol.WIFI_SSID_AT, helper_protocol.WIFI_PASSWORD_AT, helper_protocol.WIFI_DIGEST_AT])
+        # The station's fields (esp_wifi_types.h): 32 bytes of name, 64 of password.
+        self.assertEqual((helper_protocol.WIFI_SSID_MOST, helper_protocol.WIFI_PASSWORD_MOST), (32, 64))
+        sector = helper_protocol.wifi_sector("Home-2G", "pw")
+        self.assertEqual(len(sector), plans.SECTOR)
+        body = sector[:helper_protocol.WIFI_DIGEST_AT]
+        self.assertEqual((body[8], body[9], body[10:17], body[42:44]), (7, 2, b"Home-2G", b"pw"))
+        self.assertEqual(sector[helper_protocol.WIFI_DIGEST_AT:helper_protocol.WIFI_DIGEST_AT + 32],
+                         hashlib.sha256(body).digest())
+        self.assertEqual(set(sector[helper_protocol.WIFI_DIGEST_AT + 32:]), {0xFF})
+        for ssid, password in (("", "pw"), ("x" * 33, "pw"), ("Home", "p" * 65)):
+            with self.assertRaises(ValueError):
+                helper_protocol.wifi_sector(ssid, password)
+        # Sent trailing the image, it lands in the first sector past it.
+        sent = helper_protocol.with_wifi(b"\xe9" * 0x1801, "Home-2G", "pw")
+        self.assertEqual(sent[0x2000:], sector)
+        # Nothing of the Wi-Fi is written into the helper's image any more.
+        self.assertNotIn("IMPRINT", self.source)
 
     def test_a_table_read_elsewhere_is_where_the_helper_looks_for_one(self):
         # LATER_TABLE_OFFSET: where a device's firmware reads its table other

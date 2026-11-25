@@ -15,7 +15,7 @@ from tools.autoflash import detect, device, errors, firewall, hostsys, join, out
 from tools.autoflash import safety_locks, setup_network, state
 from tools.autoflash.routes.espressif import installer
 from tools.autoflash.state import DONE, RunState
-from tools.espressif import dump_stock_flash
+from tools.espressif import dump_stock_flash, helper_protocol
 
 
 class BridgeOnHomeNetworkTests(unittest.TestCase):
@@ -48,6 +48,43 @@ class BridgeOnHomeNetworkTests(unittest.TestCase):
         tasmota = "<title>Tasmota</title> Tasmota 15.6.0 by Theo Arends"
         with mock.patch.object(installer, "tasmota_at_home", return_value="192.0.2.51"):
             self.assertIsNone(self.find(["192.0.2.51"] * 20, {"192.0.2.51": tasmota}))
+
+
+class BackOnESPHomeTests(unittest.TestCase):
+    """On a move from ESPHome the helper selects ESPHome for the next start
+    until its first write, as it does Sonoff's firmware: a device back on it
+    is sent the helper again by X3, never waited for."""
+
+    def ctx(self, route):
+        from types import SimpleNamespace
+        state = SimpleNamespace(input={"device_ip": "192.0.2.51"}.get, mark=mock.Mock())
+        return SimpleNamespace(state=state, finder=SimpleNamespace(poll=lambda: "192.0.2.51"))
+
+    def test_back_on_esphome_on_a_move_from_it_it_is_sent_again_by_x3(self):
+        from tools.autoflash import esphome, routes
+        from tools.autoflash.routes.espressif import onward
+        self.addCleanup(routes.apply_target, "tasmota", "sonoff")
+        routes.apply_target("tasmota", "esphome")
+        ctx = self.ctx("esphome")
+        with mock.patch.object(installer, "back_on_sonoff", return_value=False), \
+                mock.patch.object(esphome, "is_esphome", side_effect=[True, True]), \
+                mock.patch.object(onward, "step_helper_from_esphome", return_value={"sends": 1}) as sent, \
+                mock.patch.object(installer, "bridge_on_home_network", return_value="192.0.2.51"), \
+                mock.patch.object(output, "tell"), mock.patch.object(output, "say"), \
+                mock.patch.object(output, "log_only"):
+            self.assertEqual(installer.gone_back(ctx), "esphome")
+            self.assertEqual(installer.resend_if_gone_back(ctx), "192.0.2.51")
+        sent.assert_called_once_with(ctx)
+        self.assertEqual([call.args[:2] for call in ctx.state.mark.call_args_list], [("X3", "failed"), ("X3", "done")])
+
+    def test_esphome_is_none_of_its_business_on_a_route_with_no_x3(self):
+        from tools.autoflash import esphome, routes
+        self.addCleanup(routes.apply_target, "tasmota", "sonoff")
+        routes.apply_target("esphome", "sonoff")
+        with mock.patch.object(installer, "back_on_sonoff", return_value=False), \
+                mock.patch.object(esphome, "is_esphome", return_value=True) as asked:
+            self.assertIsNone(installer.gone_back(self.ctx("sonoff")))
+        asked.assert_not_called()
 
 
 class BackOnSonoffTests(unittest.TestCase):
@@ -241,7 +278,7 @@ class BridgeScreenTests(unittest.TestCase):
              mock.patch("shutil.get_terminal_size", return_value=os.terminal_size((100, 40))), \
              mock.patch.object(installer, "bridge_answers", return_value=False), \
              mock.patch.object(installer, "bridge_on_home_network", return_value=None), \
-             mock.patch.object(installer, "resend_if_back_on_sonoff", side_effect=resend or (lambda ctx: None)), \
+             mock.patch.object(installer, "resend_if_gone_back", side_effect=resend or (lambda ctx: None)), \
              mock.patch.object(prompts, "find_ssid", return_value="autoflash-recovery-ABCD"), \
              mock.patch.object(installer, "give_installer_wifi", return_value=None), \
              mock.patch.object(installer, "wait_for_bridge",
@@ -265,7 +302,7 @@ class BridgeScreenTests(unittest.TestCase):
         self.assertNotIn("While waiting", screen)
         self.assertIn("Join the installer's Wi-Fi network", log)        # the log keeps them
         self.assertEqual(log.count("went back to its Sonoff firmware."), 1)   # said once, then
-        self.assertIn("went back to Sonoff's own firmware again", log)  # only noted
+        self.assertIn("went back to its Sonoff firmware again", log)  # only noted
 
     def test_back_on_sonoff_the_instructions_go_until_the_bridge_is_back(self):
         # The bridge's network gone with it, joining it is no longer to do;
@@ -391,7 +428,7 @@ class OwnNetworkJoinedTests(unittest.TestCase):
         from types import SimpleNamespace
         inputs = {"device_kind": "sonoff-s60"}
         ctx = SimpleNamespace(state=SimpleNamespace(set_input=inputs.__setitem__, input=inputs.get))
-        with mock.patch.object(installer, "resend_if_back_on_sonoff", return_value=None), \
+        with mock.patch.object(installer, "resend_if_gone_back", return_value=None), \
              mock.patch.object(prompts, "find_ssid", return_value="autoflash-recovery-CDEF"), \
              mock.patch.object(installer, "ask_to_join_bridge"), \
              mock.patch.object(installer, "wait_for_bridge", return_value=None), \
@@ -471,7 +508,7 @@ class GiveInstallerWifiTests(unittest.TestCase):
         found, remembered, *_ = self.give(helper, env={"AUTOFLASH_WIFI_SSID": "Given-2G"}, home=("192.0.2.52",))
         self.assertEqual(found, "192.0.2.52")
         self.assertEqual(helper.sent, [("Given-2G", "")])   # no password given: an open network
-        self.assertEqual(remembered, [("Given-2G", "", None)])
+        self.assertEqual(remembered, [("Given-2G", "")])
 
     def test_the_details_are_kept_out_of_the_log_and_given_to_the_installer_on_its_network(self):
         helper = self.Helper([None])
@@ -590,7 +627,7 @@ class StockBackupTests(unittest.TestCase):
               "partitions": [], "otadata_selects": "ota_0"}
     MAC = "58:cf:79:01:02:03"
     INFO = {"own image": "0x210000 to 0x2a0000", "running slot": "ota_1 at 0x210000, 0x1f0000 bytes"}
-    RECORD_AT = 0x2A1000
+    RECORD_AT = 0x2A0000 + helper_protocol.RECORD_PAST_IMAGE   # past the image, its Wi-Fi sector and one more
 
     def setUp(self):
         from types import SimpleNamespace
@@ -666,6 +703,16 @@ class StockBackupTests(unittest.TestCase):
         with mock.patch.object(identity, "check_backup") as checked:
             self.back_up([self.dump])
         checked.assert_called_once_with(self.ctx, self.dump[0], self.dump[1])
+
+    def test_the_identity_is_checked_at_c3_on_every_route_through_the_helper(self):
+        # The check came with the backup read through the earlier installer:
+        # every route through the helper reads it at the same step, C3.
+        from tools.autoflash.routes import espressif
+        for firmware, source in (("tasmota", "sonoff"), ("esphome", "sonoff"), ("tasmota", "installer"),
+                                 ("esphome", "installer"), ("sonoff", "installer")):
+            with self.subTest(firmware=firmware, source=source):
+                steps = {step: handler for step, _, handler in espressif.steps_for(firmware, source)}
+                self.assertIs(steps["C3"], installer.step_backup)
 
     def test_one_failed_read_is_retried(self):
         self.back_up([OSError("timed out"), self.dump])
@@ -817,6 +864,20 @@ class StockBackupTests(unittest.TestCase):
         self.assertIn("NOT a backup", (kept / "README.txt").read_text())
         self.assertNotIn("flash.bin", {path.name for path in kept.iterdir()})
         self.recorded.assert_called_once()   # before, but no backup taken to say after
+
+    def test_carried_on_with_no_record_what_it_came_from_is_read_off_the_device(self):
+        # The record left out (--firmware another): a move from ESPHome's
+        # settings were filed as Sonoff's.
+        from tools.autoflash import run_record
+        from tools.autoflash.routes.espressif import helper
+        self.inputs["source"] = "installer"
+        self.inputs[run_record.CARRIED] = {"sonoff_whole": False}
+        self.dump = (bytes(range(256)) * 0x4000, efuse_with_mac(self.MAC), dict(self.REPORT))
+        with mock.patch.object(helper, "came_from", return_value="esphome") as asked:
+            self.assertEqual(self.stage()[0]["outcome"], "partial")
+        asked.assert_called()
+        (kept,) = self.records.device_dir(self.MAC).glob(f"{self.records.PARTIAL}-*")
+        self.assertIn("a move from ESPHome", (kept / "README.txt").read_text())
 
     def written_over(self, flash):
         """The backup of `flash` taken by a run of this computer's own, begun
@@ -973,14 +1034,23 @@ class StockLayoutTests(unittest.TestCase):
             flash[0xC000:0xD000] = table
             (Path(folder) / "flash.bin").write_bytes(flash)
             backup = SimpleNamespace(directory=Path(folder))
-            for found, read, known in ((backup, None, True), (None, table, True),
-                                       (None, layouts.SONOFF_DUAL_OTA.table, False)):
+            from tests.autoflash.test_plans import tasmota_table, tasmota_table_with
+            other = layouts.SONOFF_DUAL_OTA.table
+            # Where Sonoff's firmware reads it, then where Tasmota's is: a move
+            # from Tasmota, carried on here, finds the helper on Tasmota's own.
+            for found, reads, known in ((backup, {}, True), (None, {0xC000: table}, True),
+                                        (None, {0xC000: other, 0x8000: other}, False),
+                                        (None, {0xC000: b"\x11" * 0x1000, 0x8000: tasmota_table()}, True),
+                                        # Another Tasmota's, keeping what a move relies on where Tasmota's does.
+                                        (None, {0xC000: b"\x11" * 0x1000,
+                                                0x8000: tasmota_table_with(spiffs_size=0x100000)}, True)):
                 with self.subTest(backup=bool(found), known=known), mock.patch.object(kinds, "ALL", kinds.EVERY), \
                         mock.patch.object(records, "find_backup", return_value=found), \
                         mock.patch.object(installer, "reach_bridge", return_value="192.0.2.51"), \
                         mock.patch.object(installer, "bridge_info", return_value={}), \
                         mock.patch.object(installer, "log_device_facts"), \
-                        mock.patch.object(installer.dump_stock_flash, "read_table", return_value=read) as asked:
+                        mock.patch.object(installer.dump_stock_flash, "read_table",
+                                          side_effect=lambda host, at: reads[at]) as asked:
                     if known:
                         installer.require_known_layout(ctx)
                     else:
@@ -988,7 +1058,7 @@ class StockLayoutTests(unittest.TestCase):
                             installer.require_known_layout(ctx)
                         self.assertEqual(inputs["table_refused"]["at"], "0xc000")
                     if found is None:
-                        self.assertEqual(asked.call_args.kwargs["at"], 0xC000)
+                        self.assertEqual(asked.call_args_list[0].kwargs["at"], 0xC000)
 
 
 class HardwareNoteTests(unittest.TestCase):
@@ -1183,7 +1253,7 @@ class DeliveryPortTests(unittest.TestCase):
 
     def test_sent_again_in_the_same_run_the_go_ahead_is_not_asked_again(self):
         # The device back on Sonoff's firmware after a power cut, the installer is
-        # sent again by itself (resend_if_back_on_sonoff): asked again, an
+        # sent again by itself (resend_if_gone_back): asked again, an
         # unattended run's PROCEED was typed twice (the suite's FAIL-ASKED-AGAIN).
         self.run_bridge(busy=set(), sends=2)
         self.assertEqual(self.asked, 1)

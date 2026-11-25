@@ -186,7 +186,7 @@ class RouteScreenTests(unittest.TestCase):
         def put_back(ctx):
             ctx.state.set_input("put_back", {"came_from": "esphome", "why": "no identity"})
             output.tell("    Sonoff's firmware cannot be put back: no identity.")
-            routes.go_on_instead("R1", "esphome", "midway")
+            routes.go_on_instead("R1", "esphome", "installer", steps=espressif.HELPER_STEPS["esphome"])
             return {"stage_outcome": "stopped"}
         code, steps, screen, _ = self.run_route(espressif, "esphome", "sonoff", instead=("R1", put_back))
         self.assertEqual(code, 0, screen)
@@ -194,8 +194,8 @@ class RouteScreenTests(unittest.TestCase):
         lines = [row for row in screen.splitlines() if unattended_run.STAGE_ROW.match(row)]
         said = [(int(unattended_run.STAGE_ROW.match(row)["number"]), row.rsplit(" - ", 1)[-1]) for row in lines]
         # A stage stopped keeps its line as it was under way, what it showed, then its outcome.
-        self.assertEqual(said, [(number, "Complete") for number in range(1, 8)] + [(8, "Underway"), (8, "Stopped")]
-                         + [(number, "Complete") for number in range(9, 12)], screen)
+        self.assertEqual(said, [(number, "Complete") for number in range(1, 6)] + [(6, "Underway"), (6, "Stopped")]
+                         + [(number, "Complete") for number in range(7, 9)], screen)
         self.assertIn("Sonoff's firmware cannot be put back: no identity.", screen)
         self.assertIn("Sonoff's firmware could not be put back, so the device is back on", screen)
         self.assertNotIn("Conversion complete", screen)

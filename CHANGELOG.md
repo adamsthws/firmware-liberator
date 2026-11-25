@@ -76,10 +76,52 @@ check.
   checked against the device's own hash of it, and the whole against the
   device's hash of all its memory, so a read cut off part way goes on from
   where it stopped rather than from the start.
-- A run begun by an earlier release and left part way from Sonoff's
-  firmware - on the interim Tasmota, or on an earlier installer - is not
-  carried on: the run says so, and `--new` starts again from where the
-  device is. An earlier installer, which cannot write, is replaced by this
+- From ESPHome or Tasmota to another firmware - Tasmota, ESPHome or back to
+  Sonoff's - the installer takes the firmware's place as it takes any update
+  (an ESPHome update, or an upload to Tasmota's safeboot), your Wi-Fi sent
+  with it in a sector of its own, and writes the next firmware as from
+  Sonoff's firmware: the mover,
+  the startup firmware, the interim Tasmota and its slot swaps are gone, and
+  with them up to nine stages and the 1.8 MB upload. ESPHome's bootloader goes
+  on with it on every move, whatever bootloader the device had. Leaving
+  Tasmota, the next firmware and Sonoff's layout are written in one go, the
+  table last, so a TH Elite, Dual R3 or BASICR4 no longer passes through a
+  temporary layout. Every device an earlier release finished on ESPHome or
+  Tasmota moves this way, as does one on ESPHome or Tasmota another tool put
+  there, on the layouts this tool knows. A move stopped part way carries on,
+  from this computer or another, as a conversion does; with no backup on
+  this computer, going back to Sonoff's firmware uses the identity the
+  installer reads off the device, or your eWeLink account's record of it,
+  and Sonoff's firmware is fetched before anything is written; one that
+  cannot be fetched stops the run, never switching firmware, as does a
+  device with no identity to be had, such as an ESPHome another tool put
+  there that your account no longer lists. Where it cannot
+  be put together, ESPHome still whole beside the installer is started
+  again; Tasmota's safeboot, where nothing of Sonoff's is written over it
+  yet, is started again and given official Tasmota, your Tasmota settings
+  kept, or else written again; and otherwise - a BASICR4, whose Sonoff
+  firmware keeps its identity where only its backup holds it, or a device
+  part way from Sonoff's firmware - the run asks you: finish on the computer
+  that holds its backup, or choose Tasmota or ESPHome.
+- The installer is the published file, byte for byte, on every device: the
+  Wi-Fi a move gives it is in a sector beside it, which it erases, and reads
+  back clear, before it restarts into the firmware it installed. Should that
+  firmware not start and the device fall back to the installer, it raises
+  its own network, as when it cannot join your Wi-Fi. A power cut or a crash
+  part way through a run can leave your Wi-Fi details in that sector, as the
+  installer needs them to join again, until the half of memory the installer
+  ran from is written over.
+- A Tasmota laid out other than Tasmota's own moves too, where its boot
+  selection, safeboot, app and settings are where Tasmota's are. On any
+  other the run says the layout is not supported before anything is
+  written, or, found on Tasmota's safeboot, the installer hands the device
+  back to it.
+- A run begun by an earlier release and left part way is not carried on.
+  Left on the interim Tasmota or an earlier installer from Sonoff's
+  firmware, the run says so, and `--new` starts again from where the device
+  is; left on the mover, the startup firmware or the interim Tasmota of a
+  move, the run says to finish it with the release that began it, then run
+  this one. An earlier installer, which cannot write, is replaced by this
   release's through its own upload where your computer holds the device's
   backup; and a device found on an earlier release of official Tasmota is
   finished with that release's files, then updated.

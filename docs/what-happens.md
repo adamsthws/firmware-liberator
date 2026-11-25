@@ -497,9 +497,15 @@ choose it, and before anything is written, the tool finds where the identity
 will come from. On Tasmota it reads the one the device keeps, or else signs in to your eWeLink
 account; with neither, it stops there. From ESPHome the kept identity can be
 read only part way through, so the tool checks your account and otherwise
-counts on the one every device this tool converted keeps. If there is none
-after all, or Sonoff's firmware cannot be downloaded, the tool puts the device
-back on ESPHome or Tasmota, whichever it came from, and says so at the end.
+counts on the one every device this tool converted keeps. Sonoff's firmware
+is downloaded and checked before anything is written; if it cannot be, the
+tool tries again, then stops, and the device stays as it is. If there is no
+identity after all, the tool starts ESPHome again where it is still whole
+beside the installer, or puts Tasmota back, and says so at the end. A
+BASICR4, whose Sonoff firmware keeps its identity only in its backup, or a
+device left part way from Sonoff's firmware, is never moved on by itself:
+the tool asks you whether to stop - to finish on the computer that holds its
+backup - or go on to Tasmota or ESPHome.
 
 Sonoff's firmware then starts with its own settings: names, timers and energy
 history start afresh, and the meter's factory calibration comes back only

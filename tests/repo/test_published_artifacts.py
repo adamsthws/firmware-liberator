@@ -63,11 +63,13 @@ class PublishedArtifactTests(unittest.TestCase):
 
     def test_each_chips_helper_fits_in_front_of_tasmotas_app(self):
         # Built for size (archive/bridge/sdkconfig.defaults), so a route can run
-        # it at 0x20000 while Tasmota's app at 0xE0000 is still in place.
-        from tools.espressif import chips, layouts
+        # it at 0x20000 while Tasmota's app at 0xE0000 is still in place, with
+        # its Wi-Fi sector and the run's record past it.
+        from tools.autoflash import plans
+        from tools.espressif import chips, helper_protocol, layouts
         for chip in chips.ALL:
             with self.subTest(chip.label):
-                self.assertLessEqual(len(chip.bridge_app()), layouts.HELPER_MOST)
+                self.assertLessEqual(len(plans.padded(chip.bridge_app())) + helper_protocol.TAIL, layouts.HELPER_MOST)
 
     def test_each_chips_helper_writes_and_checks_what_it_writes(self):
         # The helper's endpoints, in each chip's build (archive/bridge/README.md).

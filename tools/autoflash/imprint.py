@@ -1,8 +1,9 @@
 """Write Wi-Fi credentials into a prebuilt firmware image.
 
-The device spends a few minutes running a small startup firmware that has nowhere
-to read Wi-Fi details from, so those details have to be inside the image. Asking
-every user to compile one is a wall most people will not climb.
+ESPHome starts with nowhere to read Wi-Fi details from, so those details have
+to be inside the image. Asking every user to compile one is a wall most people
+will not climb. (The helper is given its own in a sector beside it instead:
+helper_protocol.with_wifi.)
 
 Instead the image is built once with padded placeholders in place of the network
 name and password, and this writes the real values into that reserved space. The
@@ -11,8 +12,7 @@ checks - the one-byte XOR over segment data and the appended SHA-256 - are
 recalculated afterwards.
 
 Nothing here relaxes a check. The patched image is validated exactly as any
-downloaded artifact is, and the migration still refuses it unless the device reads
-back what was sent.
+downloaded artifact is, and the device still checks every block it writes.
 """
 
 from __future__ import annotations

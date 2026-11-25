@@ -44,7 +44,7 @@
     ],
     [
       "backup",
-      "backup cannot be written back|backup could not be read|no backup of|found neither with a backup|cannot be put back without a backup|--simulate-backup-failure"
+      "backup cannot be written back|backup could not be read|no backup of|found neither with a backup|Sonoff's firmware cannot be put back|--simulate-backup-failure"
     ],
     [
       "identity",
@@ -88,7 +88,7 @@
     ],
     [
       "unexpected-layout",
-      "not laid out as this tool expects|partition table|memory could not be read|short read of the device's flash|bytes were read|not one of this device's app slots|the installer refused"
+      "not laid out as this tool expects|partition table|memory could not be read|laid out as no Tasmota this tool moves from|did not say how its memory is laid out|short read of the device's flash|bytes were read|not one of this device's app slots|the installer refused"
     ],
     [
       "not-taken",
@@ -100,7 +100,7 @@
     ],
     [
       "unexpected-firmware",
-      "did not answer as a device this tool converts|Berry|did not say twice alike|did not say which slot|it is not the one this tool installs|metadata just written|redirected .* too many times|official update file for the .* is for |earlier release's, which cannot write"
+      "did not answer as a device this tool converts|Berry|did not say twice alike|did not say which slot|it is not the one this tool installs|metadata just written|redirected .* too many times|official update file for the .* is for |earlier release's, which cannot write|which the run before wrote whole"
     ],
     [
       "preparation",
@@ -780,13 +780,13 @@
         "tasmota",
         "esphome",
         "openbeken",
-        "midway",
         "committed",
         "installer",
         "interim",
         "safeboot",
         "untemplated",
         "outdated",
+        "midway",
         "tasmota-direct"
       ]
     },

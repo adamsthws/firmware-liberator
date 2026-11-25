@@ -13,83 +13,40 @@ from tools.autoflash import device, errors, hostsys, join, output, prompts, rout
 from tools.autoflash.state import DONE, RunState
 
 
-class NetworkCheckTests(unittest.TestCase):
-    """The device's live network must be the one the bundle's firmware will join."""
+class WeakSignalTests(unittest.TestCase):
+    """A reading of the device's Wi-Fi signal: a weak one is asked about
+    before anything is written, as what comes next joins on its own."""
 
     def setUp(self):
-        self.patches = [
-            mock.patch.object(join, "bundle_ssid", return_value="Home-2G"),
-            mock.patch.object(output, "say"),
-            mock.patch.object(prompts, "section"),
-        ]
-        for patch in self.patches:
+        for patch in (mock.patch.object(output, "say"), mock.patch.object(prompts, "section"),
+                      mock.patch.object(output, "transient_begin"), mock.patch.object(output, "transient_end")):
             patch.start()
-        self.addCleanup(lambda: [patch.stop() for patch in self.patches])
-
-    def ctx(self, ssid, signal=-50):
-        from types import SimpleNamespace
-        wifi = {"SSId": ssid, "Signal": signal} if ssid else {}
-        device = SimpleNamespace(command=lambda _: {"StatusSTS": {"Wifi": wifi}})
-        state = SimpleNamespace(input={"device_kind": "sonoff-s60"}.get, set_input=lambda key, value: None)
-        return SimpleNamespace(device=device, manifest_path=Path("unused"), state=state)
-
-    def test_a_matching_network_passes(self):
-        result = join.check_device_network(self.ctx("Home-2G"))
-        self.assertEqual(result, {"network": "Home-2G", "signal_dbm": -50})
-
-    def test_a_different_network_stops_when_not_rebuilt(self):
-        with mock.patch.object(prompts, "ask_yes_no", return_value=False):
-            with self.assertRaisesRegex(errors.Abort, "'Guest' but the firmware to come would join 'Home-2G'"):
-                join.check_device_network(self.ctx("Guest"))
-
-    def test_a_different_network_can_be_fixed_with_its_password(self):
-        ctx = self.ctx("Guest")
-        ctx.adopt_wifi = mock.Mock()
-        with mock.patch.object(prompts, "ask_yes_no", return_value=True), \
-             mock.patch.object(join, "ask_password", return_value="guest pass") as asked, \
-             mock.patch.object(join, "bundle_ssid", side_effect=["Home-2G", "Guest"]):
-            result = join.check_device_network(ctx)
-        asked.assert_called_once_with("Guest")  # the name is known: only the password is asked
-        ctx.adopt_wifi.assert_called_once_with("Guest", "guest pass")
-        self.assertEqual(result["network"], "Guest")
-
-    def test_names_differing_only_in_case_do_not_match(self):
-        with mock.patch.object(prompts, "ask_yes_no", return_value=False):
-            with self.assertRaises(errors.Abort):
-                join.check_device_network(self.ctx("home-2g"))
-
-    def test_no_reported_network_stops_rather_than_guessing(self):
-        with self.assertRaisesRegex(errors.Abort, "did not say which Wi-Fi network"):
-            join.check_device_network(self.ctx(None))
+            self.addCleanup(patch.stop)
+        self.ctx = SimpleNamespace(state=SimpleNamespace(input=lambda key: None, set_input=lambda key, value: None))
 
     def test_a_weak_signal_needs_a_deliberate_yes(self):
-        with mock.patch.object(prompts, "ask_yes_no", return_value=False):
-            with self.assertRaisesRegex(errors.Abort, "weak Wi-Fi signal"):
-                join.check_device_network(self.ctx("Home-2G", signal=-82))
+        with mock.patch.object(prompts, "ask_yes_no", return_value=False), \
+                self.assertRaisesRegex(errors.Abort, "weak Wi-Fi signal"):
+            join.note_signal(self.ctx, -82, ["then"])
         with mock.patch.object(prompts, "ask_yes_no", return_value=True):
-            self.assertEqual(
-                join.check_device_network(self.ctx("Home-2G", signal=-82))["signal_dbm"], -82
-            )
-
-
-    def test_the_network_names_are_kept_out_of_the_log(self):
-        with mock.patch.object(output, "private") as private:
-            join.check_device_network(self.ctx("Home-2G"))
-        self.assertEqual(private.call_args_list, [mock.call("Home-2G", "wifi-name")] * 2)
+            self.assertEqual(join.note_signal(self.ctx, -82, ["then"]), -82)
 
     def test_weak_is_below_minus_75_dbm(self):
-        with mock.patch.object(prompts, "ask_yes_no", return_value=True) as asked, \
-                mock.patch.object(output, "transient_begin"), mock.patch.object(output, "transient_end"):
-            join.warn_if_weak_signal(self.ctx("Home-2G"), -75, ["then"])
+        with mock.patch.object(prompts, "ask_yes_no", return_value=True) as asked:
+            join.warn_if_weak_signal(self.ctx, -75, ["then"])
             asked.assert_not_called()
-            join.warn_if_weak_signal(self.ctx("Home-2G"), -76, ["then"])
+            join.warn_if_weak_signal(self.ctx, -76, ["then"])
             asked.assert_called_once()
 
     def test_an_unattended_run_stops_at_a_weak_signal(self):
         with mock.patch.object(prompts, "UNATTENDED", True), mock.patch.object(prompts, "answered_unattended"), \
-                mock.patch.object(output, "transient_begin"), mock.patch.object(output, "transient_end"):
-            with self.assertRaisesRegex(errors.Abort, "weak Wi-Fi signal"):
-                join.warn_if_weak_signal(self.ctx("Home-2G"), -82, ["then"])
+                self.assertRaisesRegex(errors.Abort, "weak Wi-Fi signal"):
+            join.warn_if_weak_signal(self.ctx, -82, ["then"])
+
+    def test_no_reading_is_no_question(self):
+        with mock.patch.object(prompts, "ask_yes_no") as asked:
+            self.assertIsNone(join.note_signal(self.ctx, None, ["then"]))
+        asked.assert_not_called()
 
 
 class DeviceFinderTests(unittest.TestCase):

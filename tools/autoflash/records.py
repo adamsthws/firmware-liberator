@@ -423,21 +423,67 @@ eWeLink keys.
 """
 
 
+MOVED_README = """\
+What tells the {kind} with MAC address {mac} apart, as the tool read it on
+{date}, carrying on a move from Tasmota to another firmware begun on another
+computer.
+
+This is NOT a backup to go back to Sonoff's firmware from: the device ran
+Tasmota, so held no Sonoff firmware or settings. The full backup, if one was
+taken, is on the computer that first converted it. Going back to Sonoff from
+here uses Sonoff's official firmware with the device's identity, or eWeLink.
+
+  identity-0x3ff000.bin   the Sonoff identity Tasmota's layout kept, where
+                          the device had one
+  efuse.bin               the chip's eFuses, its MAC among them
+  report.json             the read, as checked against the device
+"""
+
+
+ESPHOME_README = """\
+What tells the {kind} with MAC address {mac} apart, as the tool read it on
+{date}, carrying on a move from ESPHome to another firmware begun on another
+computer.
+
+This is NOT a backup to go back to Sonoff's firmware from: the device ran
+ESPHome, so held no Sonoff firmware. The full backup, if one was taken, is on
+the computer that first converted it. Going back to Sonoff from here uses
+Sonoff's official firmware with the device's identity, or eWeLink.
+
+  settings-0x{low:x}.bin  the settings as ESPHome left them, from 0x{low:x}:
+                          ESPHome's own, its Wi-Fi among them, and the
+                          Sonoff identity where it kept it there
+  phy-0x{phy:x}.bin       the radio's calibration
+  identity-0x3ff000.bin   the Sonoff identity the conversion kept, where it
+                          had written it
+  efuse.bin               the chip's eFuses, its MAC among them
+  report.json             the read, as checked against the device
+
+Keep it private: the settings hold the Wi-Fi password.
+"""
+# Each partial backup's README, by what the device ran before (moved_from).
+PARTIAL_READMES = {"tasmota": MOVED_README, "esphome": ESPHOME_README}
+
+
 def save_partial_backup(flash: bytes, efuse: bytes, report: dict[str, Any], layout: Any, *,
-                        kind: str = "device", date: str | None = None) -> Path:
+                        kind: str = "device", date: str | None = None, moved_from: str = "sonoff") -> Path:
     """Keep what is still Sonoff's of a device whose Sonoff firmware is no
     longer whole - its settings (from `layout`'s first partition before the
     app slots to its boot selection), its PHY data, eFuses and the identity
     the run kept, where it is there yet - apart from its
     backup (find_backup never sees it), so it can never be taken for one to
-    restore. A new folder each time: every one is kept."""
+    restore. A device moved from Tasmota (`moved_from`) has Tasmota's layout
+    there, nothing of Sonoff's but its eFuses and the identity: those alone;
+    one moved from ESPHome, ESPHome's settings where Sonoff's were, said so
+    (PARTIAL_READMES). A new folder each time: every one is kept."""
     mac = mac_from_efuse(efuse)
     date = date or time.strftime("%Y-%m-%d")
     parent = device_dir(mac)
     parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     staging = Path(tempfile.mkdtemp(prefix=f".{PARTIAL}.", dir=parent))
-    _write_read_only(staging / f"settings-0x{layout.low:x}.bin", flash[layout.low:layout.otadata])
-    _write_read_only(staging / f"phy-0x{layout.phy:x}.bin", flash[layout.phy:layout.phy + 0x1000])
+    if moved_from != "tasmota":
+        _write_read_only(staging / f"settings-0x{layout.low:x}.bin", flash[layout.low:layout.otadata])
+        _write_read_only(staging / f"phy-0x{layout.phy:x}.bin", flash[layout.phy:layout.phy + 0x1000])
     # The identity the run kept (I1's or S1's first write): the settings may
     # be Safeboot's by then, S1 writing it over them.
     kept = flash[sonoff_identity.SECTOR_AT:sonoff_identity.SECTOR_AT + 0x1000]
@@ -445,8 +491,9 @@ def save_partial_backup(flash: bytes, efuse: bytes, report: dict[str, Any], layo
         _write_read_only(staging / f"identity-0x{sonoff_identity.SECTOR_AT:x}.bin", kept)
     _write_read_only(staging / "efuse.bin", efuse)
     _write_read_only(staging / "report.json", (json.dumps({**report, "partial": True}, indent=2) + "\n").encode())
-    _write_read_only(staging / "README.txt", PARTIAL_README.format(kind=kind, mac=mac, date=date, low=layout.low,
-                                                                   phy=layout.phy).encode())
+    readme = PARTIAL_READMES.get(moved_from, PARTIAL_README)
+    _write_read_only(staging / "README.txt", readme.format(kind=kind, mac=mac, date=date, low=layout.low,
+                                                           phy=layout.phy).encode())
     stamp = time.strftime('%Y%m%d-%H%M%S')
     directory = parent / f"{PARTIAL}-{stamp}"
     number = 1

@@ -41,15 +41,13 @@ def evidence_esphome_installed(ctx: Context) -> tuple[bool | None, str]:
     if helper_answering(ctx) is not None:
         return False, ("The device is still running this tool's installer, so it did not switch;\n"
                        "  it is safe to do this step again.")
-    if ctx.device.current_ota() == 1:
-        return False, (
-            "The device is still running the temporary Tasmota, so it did not switch;\n"
-            "  it is safe to do this step again."
-        )
-    return None, "The device neither runs ESPHome nor answers as the temporary Tasmota."
+    return None, "The device neither runs ESPHome nor answers as this tool's installer."
 
 
-DESTRUCTIVE_STEPS = {"C2", "E2", "E3", "F2", "G1", "I1", "L1", "M1", "X1", "X2", "D5", "R1", "S1", "U1", "U5"}
+# The steps that write to the device. With them, those of earlier releases'
+# routes, which their runs' records hold (runs.wrote_nothing reads them).
+DESTRUCTIVE_STEPS = {"C2", "X3", "L2", "F2", "I1", "D5", "R1", "S1", "T2", "U1", "U5",
+                     "E2", "E3", "G1", "L1", "M1", "X1", "X2"}
 
 
 def evidence_official_app_installed(ctx: "Context") -> tuple[bool | None, str]:
@@ -220,12 +218,12 @@ ATTEMPTED_EVIDENCE: dict[str, Callable[["Context"], tuple[bool | None, str]]] = 
     "E3": evidence_commit_finished,
     "F2": evidence_official_app_installed,
     "I1": evidence_esphome_installed,
-    "L1": evidence_by_what_answers({"mover", "startup", "hub"}, {"tasmota"}),
-    "M1": evidence_by_what_answers({"esphome"}, {"mover"}),
-    "X1": evidence_by_what_answers({"startup", "hub"}, {"esphome", "mover"}),
-    "X2": evidence_by_what_answers({"hub"}, {"startup"}),
+    # ESPHome's update, or Tasmota's safeboot's upload, starts the installer
+    # only once it has it whole.
+    "X3": evidence_by_what_answers({"installer"}, {"esphome"}),
+    "L2": evidence_by_what_answers({"installer"}, {"tasmota", "startup"}),
     "D5": evidence_bootloader,
-    "R1": evidence_by_what_answers({"sonoff"}, {"hub", "installer"}),
+    "R1": evidence_by_what_answers({"sonoff"}, {"installer"}),
     # Tasmota's safeboot runs only once S1's table is written: until then the helper does.
     "S1": evidence_by_what_answers({"startup"}, {"installer"}),
     "T1": evidence_by_what_answers({"tasmota"}, {"startup"}),

@@ -227,8 +227,41 @@ taking the 0xC000 one again. `/update` still makes the copy first.
 
 The helper also starts where its table has no other app slot (Tasmota's, with
 one app): it then has nothing to fall back to and declines `/update`, but
-reads and writes as anywhere else. `/info` says the table's SHA-256, where
-the bootloader is and where its own image is (`own image`).
+reads and writes as anywhere else. That is where a move from Tasmota runs it:
+Tasmota's safeboot writes it into `app0` at 0xE0000 as it takes any update,
+and the computer writes the next firmware into Sonoff's `ota_1`, past all the
+helper may be, with Sonoff's layout around it and Sonoff's table last
+(`plans.onto_sonoff_layout`, docs/espressif-research.md). Where Tasmota is
+chosen there after all, the computer writes Tasmota's safeboot again under the
+helper and clears the boot selection (`plans.tasmota_under_helper`): with no
+slot beside it, `POST /restart` then goes ahead where the factory app the
+bootloader starts with no selection, the safeboot, verifies. `/info` says the
+table's SHA-256, where the bootloader is and where its own image is (`own
+image`).
+
+**Wi-Fi in a sector of its own.** Sent as another firmware's update -
+ESPHome's, or Tasmota's safeboot's, on a move from it - the helper joins the
+network in the sector the computer sends trailing its image in the same
+upload, so it lands in the sector past the image (`read_wifi_sector`; its
+format is `helper_protocol.wifi_sector`'s, a test keeping main.c's alike): a
+magic, the name's and password's lengths, both, and their SHA-256. One that
+does not check is none. Where there is none, as eWeLink's update sends the
+helper from Sonoff's firmware, Sonoff's own are read. The image itself is the
+published one on every device, so the computer can tell it by its SHA-256.
+The helper's own upload into its other slot carries the sector too where the
+run sends one. Before every restart the helper makes itself - `POST
+/restart`, or into a copy of itself it took (`upload()`) - it erases the
+sector and reads it back clear, and does not restart where it does not
+(`clear_wifi_sector`): the firmware it starts never finds the password left
+in flash, and should that firmware not start and the bootloader fall back to
+the helper, it finds no details and raises its own network. It is not
+cleared as the helper starts: a helper started again after a crash or a
+power cut rejoins the network with it. So a crash, a brownout or a power cut
+part way through a run can leave the details in the helper's slot until that
+slot is written over. The run's record (`run_record.py`) is
+two sectors further on, past one left for the erase an upload of the helper
+makes past its image (`esp_ota_begin`): it holds nothing private and is
+kept. Neither the details nor the sector are ever logged.
 
 The stock Wi-Fi is read, before the backup, from a copy of the NVS partition
 marked read-only: `nvs_flash_init` tidies an NVS as it loads it (a
@@ -275,7 +308,7 @@ the helper again.
 on the device - the kind, the firmware it goes to, its options, whether a
 backup was taken (`tools/autoflash/run_record.py`) - so a computer with no
 record of the run can carry it on. It goes in the helper's own slot, two
-sectors a sector past its image (`helper.record_at`): Sonoff's own update
+sectors two past its image, beyond its Wi-Fi sector (`helper.record_at`): Sonoff's own update
 erases that slot whole as it installs the helper (seen in the emulator, where
 the S60's slot held an earlier Sonoff app of 1.4 MB and nothing of it was left
 past the helper, and in real S60s' backups), so nothing there is Sonoff's or
@@ -284,9 +317,10 @@ writes Sonoff's app, settings, `phy` and boot selection only); and no route
 writes there while the helper runs. Not at the slot's end: on `ota_1` that is
 the Sonoff identity's sector (0x3FF000) and, once Tasmota's table is in,
 Tasmota's filesystem; past the image, the record is in what becomes Tasmota's
-app or stays the helper's slot. The sector between is for `POST /update` of
-the helper into its other slot, which erases up to a sector more than the
-image (`esp_ota_begin`): the computer writes the record there first, a sector
+app or stays the helper's slot. The sector between it and the Wi-Fi sector
+is for `POST /update` of the helper into its other slot, which erases up to a
+sector more than it is sent, the image and its Wi-Fi sector
+(`esp_ota_begin`): the computer writes the record there first, two sectors
 past where the image will end. D5 writes nothing until the record says
 Sonoff's firmware is written over (clearing first, after the backup, what
 an earlier app left in its place), and whether a backup read later is a full

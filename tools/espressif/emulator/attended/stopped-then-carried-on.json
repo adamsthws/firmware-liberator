@@ -22,7 +22,7 @@
    ]
   },
   {
-   "when": "Stage +\\d+ - Leaving Tasmota +- Underway",
+   "when": "Stage +\\d+ - Sending installer firmware +- Underway",
    "type": "\u0003",
    "anywhere": true
   },

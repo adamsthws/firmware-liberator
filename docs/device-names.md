@@ -170,8 +170,9 @@ are lost ([Tasmota's own names](#tasmotas-own-names)).
   [`artifacts/firmware.json`](../artifacts/firmware.json).
 - Its Wi-Fi action (`autoflash_wifi`, `WIFI_ACTIONS` in `esphome.py`) and
   the Wi-Fi placeholders (`AUTOFLASH-IMPRINT-SSID>` and `-PASS>`, in
-  [`tools/autoflash/imprint.py`](../tools/autoflash/imprint.py)) are in the
-  mover and the startup firmware too.
+  [`tools/autoflash/imprint.py`](../tools/autoflash/imprint.py)). The
+  installer has none: on a move it is given the Wi-Fi in a sector of its own
+  (`helper_protocol.with_wifi`).
 
 ## What the tool looks for
 

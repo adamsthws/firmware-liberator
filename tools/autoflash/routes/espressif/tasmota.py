@@ -32,7 +32,7 @@ from tools.autoflash import (
 from tools.autoflash.device import DeviceError, UploadRefused
 from tools.autoflash.errors import Abort
 from tools.autoflash.routes import update
-from tools.autoflash.routes.espressif import bundle, evidence
+from tools.autoflash.routes.espressif import bundle
 from tools.espressif.tasmota_release import (
     APP0_OFFSET,
     OFFICIAL_TABLE_SHA256,
@@ -262,19 +262,7 @@ def step_tasmota_update(ctx: Context) -> dict[str, Any]:
     on the safeboot by a try cut off, it uploads from there."""
     app = official_app(ctx)
     _, new = update.versions(ctx)
-    device = ctx.device
-    if not device.is_safeboot():
-        output.say("Switching Tasmota to its safeboot, the small firmware that takes its updates...")
-        try:
-            device.command("Restart 3", timeout=10)
-        except (DeviceError, OSError):
-            pass   # it may restart before it answers
-        started = time.monotonic()
-        while not device.is_safeboot():
-            if time.monotonic() - started > SAFEBOOT_WAIT:
-                raise Abort("Tasmota did not switch to its safeboot. Nothing was changed; running the same "
-                            "command again tries again")
-            time.sleep(3)
+    to_safeboot(ctx)
     how, outcome = install_official(ctx, app)
     if not outcome.startswith("rejoined"):
         raise Abort(f"Tasmota {new} is back on the device, but {outcome}: it lost its settings. Set it up "
@@ -292,6 +280,27 @@ def step_tasmota_updated(ctx: Context) -> dict[str, Any]:
 
 # How long Tasmota asked to switch to its safeboot may take to answer from it.
 SAFEBOOT_WAIT = 120.0
+
+
+def to_safeboot(ctx: Context) -> None:
+    """Tasmota switched to its safeboot (Restart 3), the small firmware that
+    takes its updates - into app0, over the Tasmota it holds - and answering
+    there; at once, on a device on it already (a try cut off). Nothing is
+    changed by the switch: the safeboot starts Tasmota again as it is."""
+    device = ctx.device
+    if device.is_safeboot():
+        return
+    output.say("Switching Tasmota to its safeboot, the small firmware that takes its updates...")
+    try:
+        device.command("Restart 3", timeout=10)
+    except (DeviceError, OSError):
+        pass   # it may restart before it answers
+    started = time.monotonic()
+    while not device.is_safeboot():
+        if time.monotonic() - started > SAFEBOOT_WAIT:
+            raise Abort("Tasmota did not switch to its safeboot. Nothing was changed; running the same "
+                        "command again tries again")
+        time.sleep(3)
 # How long a device asked to start Tasmota again may take before it is back on
 # the safeboot - nothing there to start - or Tasmota answers.
 TASMOTA_START_WAIT = 90.0
@@ -696,71 +705,20 @@ def prepare_update(ctx: Context) -> bool:
     return bundle.make_bundle_of_this_release(ctx)
 
 
-def _hash_matches(ctx: "Context", name: str, offset: int, size_key: str) -> tuple[bool, str]:
-    manifest = load_manifest(ctx.manifest_path)
-    artifact = manifest["artifacts"][size_key]
-    actual = ctx.device.sha_region(offset, artifact["size"])
-    if actual == artifact["sha256"].lower():
-        return True, ""
-    return False, f"{name} on the device no longer matches the pinned image"
-
-
-def verify_high_slot(ctx: "Context") -> tuple[bool, str]:
-    """Was the device promoted to the high slot?  Only meaningful before the commit.
-
-    After the layout is replaced there is no high slot to be in, and Safeboot has
-    no Berry to ask.  Both are 'cannot check', which must not be reported as
-    'the device disagrees'.
-    """
-    if ctx.state.is_done("E3") or evidence.commit_report(ctx) == "PASS":
-        return True, ""  # superseded: the old two-slot layout no longer exists
-    if ctx.state.is_done("I1"):
-        return True, ""  # superseded: ESPHome runs now, not the Tasmota it asked
-    slot = ctx.device.current_ota()
-    if slot == 1:
-        return True, ""
-    if slot is None:
-        raise DeviceError(
-            "the running slot cannot be read - the device is not running a "
-            "Berry-capable build"
-        )
-    return False, f"expected the device to be running from the high slot, it reports {slot}"
-
-
-def verify_table(ctx: "Context") -> tuple[bool, str]:
-    manifest = load_manifest(ctx.manifest_path)
-    wanted = manifest["artifacts"]["target_table"]["sha256"].lower()
-    actual = ctx.device.sha_region(TABLE_OFFSET, TABLE_SIZE)
-    if actual in (wanted, OFFICIAL_TABLE_SHA256):  # the latter, committed by an earlier version
-        return True, ""
-    return False, "the device's partition table is not the migrated one"
-
-
-def verify_app(ctx: "Context") -> tuple[bool, str]:
-    return _hash_matches(ctx, "app0", APP0_OFFSET, "app")
-
-
 def verify_canonical(ctx: "Context") -> tuple[bool, str]:
     """F2 doubted only where doing it again helps: the device on the recovery
     firmware, which F2 uploads the official app to.  Running anything else,
     F2 would wait for a recovery firmware that does not come; the record
-    stands there, and G1's gate (verify_app) and H1 check app0 for themselves."""
+    stands there, and H1 checks app0 for itself."""
     if ctx.device.is_safeboot():
         return False, "the device runs the recovery firmware, not the official app"
     return True, ""
 
 
-def verify_safeboot(ctx: "Context") -> tuple[bool, str]:
-    return _hash_matches(ctx, "safeboot", SAFEBOOT_OFFSET, "safeboot")
-
-
 # Checked before a completed step is skipped on resume.  A step with no entry
 # here is skipped on the record alone; these are the ones worth proving.
 STEP_VERIFIERS: dict[str, Callable[["Context"], tuple[bool, str]]] = {
-    "D4": verify_high_slot,
-    "E3": verify_table,
     "F2": verify_canonical,
-    "G1": verify_safeboot,
 }
 
 

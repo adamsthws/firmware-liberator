@@ -1,171 +1,323 @@
-"""Back to Sonoff's firmware (tools/autoflash/routes/espressif/sonoff.py): with
-no backup on this computer (R1), the flash its backup would have held, put
-together; and a device whose Sonoff firmware ran from its second slot."""
+"""What going back to Sonoff's firmware writes back
+(tools/autoflash/routes/espressif/sonoff.py): the device's backup, or with
+none on this computer, the flash its backup would have held, put together
+from the identity the device keeps, read through the helper, or its eWeLink
+account's record; and where the device goes when neither can be had."""
 import json
-import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 from tests.autoflash.routes.espressif.test_identity import Fixture, IDENTITY, MAC, settings_of
 from tests.autoflash.routes.espressif.test_sonoff_firmware import SONOFF_APP
 from tests.espressif.test_sonoff_identity import FRAME
-from tools.autoflash import errors, output, plans, records
-from tools.autoflash.device import DeviceError
-from tools.autoflash.errors import NothingWritten
-from tools.autoflash.routes.espressif import hub, images, sonoff, sonoff_firmware
-from tools.espressif import sonoff_identity
+from tools.autoflash import errors, output
+from tools.autoflash.errors import Abort, NothingWritten
+from tools.autoflash.routes import espressif
+from tools.autoflash.routes.espressif import helper, identity, images, sonoff, sonoff_firmware
+from tools.espressif import helper_protocol, layouts, sonoff_identity
 from tools.ewelink import get_device_key
+
+
+def reading(flash, fail=None):
+    """A helper that reads `flash` - or fails as `fail` - and nothing else."""
+    def read(at, length):
+        if fail:
+            raise fail
+        return bytes(flash[at:at + length])
+    return SimpleNamespace(read=read)
 
 
 class RebuiltTests(Fixture):
     """R1 with no backup: Sonoff's firmware, its layout and the identity."""
 
-    def restore(self, ctx):
+    def restore(self, ctx, flash, tasmota=None):
         with mock.patch.object(sonoff_firmware, "official_app",
                                return_value=(SONOFF_APP, "the file eWeLink offers the device")) as fetched, \
-                mock.patch.object(sonoff, "out_of_sonoffs_slot", return_value=1), \
-                mock.patch.object(plans, "app_length", return_value=len(SONOFF_APP)), \
-                mock.patch.object(hub, "run_plan", return_value={"plan": "x"}) as run:
-            result = sonoff.step_sonoff_restore(ctx)
-        first, second = (call.args[1] for call in run.call_args_list)
-        return result, fetched, first, second
+                mock.patch.object(helper, "tasmota_table_under", return_value=tasmota):
+            restored, came_from = sonoff.flash_to_restore(ctx, reading(flash), layouts.SONOFF_DUAL_OTA)
+        return restored, came_from, fetched
 
-    def test_from_the_identity_the_device_kept(self):
+    def test_from_the_identity_in_sonoffs_settings(self):
         flash = bytearray(b"\xff" * 0x400000)
-        flash[0x8000:0x9000] = images.sonoff_table()
         flash[0x9000:0x19000] = sonoff_identity.nvs(IDENTITY, 0x10000)
         ctx = self.ctx(flash)
-        result, fetched, first, second = self.restore(ctx)
+        restored, came_from, fetched = self.restore(ctx, flash)
+        self.assertEqual(came_from, "rebuilt")
         self.assertEqual(fetched.call_args.args[2], IDENTITY)
         self.assertEqual(ctx.state.data["captures"]["R1.rebuilt"]["identity"], "kept")
         self.assertEqual(ctx.state.data["captures"]["R1.identity"], "kept")   # for the report
-        self.assertEqual(first.steps[0].address, 0x20000)
-        written = settings_of(second.blobs["settings"])
+        written = settings_of(restored[0x9000:0x19000])
         frame = json.loads(written[("frame_params", "content")])
         self.assertEqual((frame["deviceid"], frame["ssid"], frame["passwd"]), (FRAME["deviceid"], "Home-2G", "pw"))
         self.assertEqual(written[("productId", "productId")], b"24440700000000\r\n")
-        self.assertEqual(result["from"], "the Sonoff identity the device kept")
+        self.assertEqual(restored[0x8000:0x9000], images.sonoff_table())
 
-    def test_from_the_sector_when_the_startup_firmware_wiped_the_settings(self):
-        # As it does on the way from the mover or ESPHome to the hub; the end of
-        # ota_1 is past every image written there since.
+    def test_from_the_sector_on_tasmotas_layout_never_its_settings(self):
+        # A device moved from Tasmota: what is where Sonoff's settings were is
+        # Tasmota's, never read for an identity; the sector keeps it.
         flash = bytearray(b"\xff" * 0x400000)
-        flash[0x8000:0x9000] = images.sonoff_table()
+        flash[0x9000:0x19000] = b"\x11" * 0x10000
         flash[0x3FF000:0x400000] = sonoff_identity.to_sector(IDENTITY)
         ctx = self.ctx(flash)
-        _, fetched, _, second = self.restore(ctx)
+        _, _, fetched = self.restore(ctx, flash, tasmota=layouts.TASMOTA_TABLE_SHA256)
         self.assertEqual(fetched.call_args.args[2], IDENTITY)
         self.assertEqual(ctx.state.data["captures"]["R1.rebuilt"]["identity"], "kept")
 
     def test_from_the_account_record_when_the_device_kept_none(self):
-        ctx = self.ctx(b"\xff" * 0x400000)
+        flash = b"\xff" * 0x400000
+        ctx = self.ctx(flash)
         record = {"deviceid": "10000e32ab", "devicekey": "made-up-key", "params": {"staMac": MAC.upper()},
                   "extra": {"model": "SN-ESP32C3-S60-01", "uiid": 190}}
         ctx.account_devices = lambda: [{"deviceid": "other", "params": {"staMac": "12:34:56:00:00:01"}}, record]
-        _, _, _, second = self.restore(ctx)
-        frame = json.loads(settings_of(second.blobs["settings"])[("frame_params", "content")])
+        restored, _, _ = self.restore(ctx, flash, tasmota=layouts.TASMOTA_TABLE_SHA256)
+        frame = json.loads(settings_of(restored[0x9000:0x19000])[("frame_params", "content")])
         self.assertEqual((frame["deviceid"], frame["apikey"], frame["dis_server"]),
                          ("10000e32ab", "made-up-key", get_device_key.dispatch_server("eu")[0]))
         self.assertEqual(ctx.state.data["captures"]["R1.rebuilt"]["identity"], "account")
         self.assertEqual(ctx.state.data["captures"]["R1.identity"], "account")
 
-    def test_a_device_that_does_not_answer_is_not_taken_for_one_that_kept_none(self):
+    def test_a_helper_that_does_not_answer_is_not_taken_for_a_device_that_kept_none(self):
         # Seen in the fault suite: switched off as R1 read the identity, it was
         # rebuilt from the account, the device's own passed by.
         ctx = self.ctx(b"\xff" * 0x400000)
         ctx.account_devices = mock.Mock(side_effect=AssertionError("not the account"))
-        with mock.patch.object(ctx.device, "read_nvs", side_effect=DeviceError("timed out")), \
-                self.assertRaises(DeviceError):
-            self.restore(ctx)
+        with mock.patch.object(helper, "tasmota_table_under", return_value=None), \
+                self.assertRaises(helper_protocol.NoAnswer):
+            sonoff.flash_to_restore(ctx, reading(b"", fail=helper_protocol.NoAnswer("timed out")),
+                                    layouts.SONOFF_DUAL_OTA)
         self.assertNotIn("R1.rebuilt", ctx.state.data.get("captures", {}))
 
-    def test_with_nothing_to_rebuild_from_it_goes_back_where_it_came_from(self):
-        # Never left part way: from ESPHome back to ESPHome, the rest to
-        # Tasmota, nothing written at R1, and the route on from there.
-        from tools.autoflash import routes
-        for came, firmware in (("esphome", "esphome"), ("tasmota", "tasmota"), ("midway", "tasmota")):
-            with self.subTest(came=came):
-                ctx = self.ctx(b"\xff" * 0x400000, source=came, firmware="sonoff")
-                with mock.patch.object(routes, "go_on_instead") as instead, \
-                        mock.patch.object(hub, "run_plan") as run, mock.patch.object(output, "tell") as told:
-                    result = sonoff.step_sonoff_restore(ctx)
-                run.assert_not_called()
-                instead.assert_called_once_with("R1", firmware, "midway")
-                self.assertEqual(result, {"stage_outcome": "stopped", "put_back": firmware})
-                self.assertEqual((ctx.state.input("firmware"), ctx.state.input("source")), (firmware, "midway"))
-                self.assertEqual(ctx.state.input("put_back")["came_from"], came)
-                self.assertIn("no record", told.call_args_list[0].args[0])
+    def test_with_nothing_to_rebuild_from_nothing_is_written(self):
+        for kind, layout, reason in (("sonoff-s60", layouts.SONOFF_DUAL_OTA, "no record"),
+                                     ("sonoff-basicr4", layouts.SONOFF_BASICR4, "records of its own")):
+            with self.subTest(kind=kind):
+                ctx = self.ctx(b"\xff" * 0x400000, device_kind=kind)
+                with mock.patch.object(sonoff_firmware, "official_app", side_effect=AssertionError("not fetched")), \
+                        mock.patch.object(helper, "tasmota_table_under", return_value=None), \
+                        self.assertRaisesRegex(NothingWritten, reason):
+                    sonoff.flash_to_restore(ctx, reading(b"\xff" * 0x400000), layout)
                 (self.tmp / "run" / "autoflash-state.json").unlink()
-
-    def test_a_device_on_sonoffs_ais_sdk_with_no_backup_goes_back_where_it_came_from(self):
-        # What the account's record rebuilds is frame_params, which its
-        # firmware does not read: nothing is written, whatever the device keeps.
-        from tools.autoflash import kinds, routes
-        ctx = self.ctx(b"\xff" * 0x400000, device_kind="sonoff-basicr4", source="tasmota", firmware="sonoff")
-        ctx.account_devices = mock.Mock(side_effect=AssertionError("not the account"))
-        with mock.patch.object(kinds, "ALL", kinds.EVERY), mock.patch.object(routes, "go_on_instead"), \
-                mock.patch.object(hub, "run_plan") as run, mock.patch.object(output, "tell") as told:
-            result = sonoff.step_sonoff_restore(ctx)
-        run.assert_not_called()
-        self.assertEqual(result["put_back"], "tasmota")
-        self.assertIn("records of its own", told.call_args_list[0].args[0])
-
-    def test_a_firmware_that_cannot_be_fetched_goes_back_too(self):
-        from tools.autoflash import routes
-        ctx = self.ctx(b"\xff" * 0x400000, source="esphome", firmware="sonoff")
-        with mock.patch.object(sonoff, "rebuilt",
-                               side_effect=NothingWritten("Sonoff's firmware cannot be put back without a backup: "
-                                                          "eWeLink did not answer")), \
-                mock.patch.object(routes, "go_on_instead") as instead, mock.patch.object(output, "tell"):
-            self.assertEqual(sonoff.step_sonoff_restore(ctx)["put_back"], "esphome")
-        instead.assert_called_once_with("R1", "esphome", "midway")
 
     def test_the_backup_comes_first(self):
         self.back_up()
         ctx = self.ctx(b"\xff" * 0x400000)
-        with mock.patch.object(sonoff, "rebuilt", side_effect=AssertionError("not with a backup")):
-            result, _, _, second = self.restore(ctx)
-        self.assertEqual(result["from"], "backup")
+        with mock.patch.object(sonoff, "rebuilt_by_helper", side_effect=AssertionError("not with a backup")):
+            restored, came_from = sonoff.flash_to_restore(ctx, reading(b""), layouts.SONOFF_DUAL_OTA)
+        self.assertEqual(came_from, "backup")
+        self.assertEqual(len(restored), 0x400000)
         self.assertEqual(ctx.state.data["captures"]["R1.identity"], "backup")
 
 
-class SonoffInTheHubsSlotTests(unittest.TestCase):
-    """A device whose Sonoff firmware ran from its second slot has it there in its
-    backup, the slot the hub runs from (the public S60 dump: seen stopping at R1)."""
+class FetchTests(Fixture):
+    """Sonoff's firmware not to be had now is never a reason to switch
+    firmware: the step is tried again, then the run stops."""
 
-    def restore(self, stock_slot, slots):
-        from types import SimpleNamespace
-        device = mock.Mock()
-        ctx = SimpleNamespace(state=SimpleNamespace(input={"device_kind": "sonoff-s60", "device_mac": "12:34:56:ab:cd:ef"}.get,
-                                                    capture=lambda key, value: None),
-                              device=device, dry_run=False)
-        with mock.patch.object(sonoff, "sonoff_backup", return_value=b"backup"), \
-             mock.patch.object(records, "find_backup", return_value="its backup"), \
-             mock.patch.object(plans, "stock_slot", return_value=stock_slot), \
-             mock.patch.object(plans, "back_to_sonoff", return_value=("first", "second")) as planned, \
-             mock.patch.object(hub, "running_slot", side_effect=slots), \
-             mock.patch.object(hub, "upload_or_prompt") as uploaded, \
-             mock.patch.object(hub, "run_plan", return_value={"plan": "x"}), \
-             mock.patch.object(output, "say"):
-            sonoff.step_sonoff_restore(ctx)
-        return planned.call_args.kwargs["running"], uploaded.called, device
+    def test_at_r1_a_fetch_that_fails_is_tried_again_not_put_back(self):
+        flash = bytearray(b"\xff" * 0x400000)
+        flash[0x9000:0x19000] = sonoff_identity.nvs(IDENTITY, 0x10000)
+        ctx = self.ctx(flash)
+        with mock.patch.object(sonoff_firmware, "official_app",
+                               side_effect=sonoff_firmware.FirmwareError("could not be fetched")), \
+                mock.patch.object(helper, "tasmota_table_under", return_value=None), \
+                self.assertRaisesRegex(errors.Transient, "could not be fetched; nothing more has been written"):
+            sonoff.flash_to_restore(ctx, reading(flash), layouts.SONOFF_DUAL_OTA)
 
-    def test_in_the_other_slot_nothing_moves(self):
-        running, uploaded, device = self.restore(0, [1])
-        self.assertEqual((running, uploaded), (1, False))
-        device.wait_for_reboot.assert_not_called()
+    def test_at_a5_from_tasmota_by_the_identity_the_device_keeps(self):
+        ctx = self.ctx(b"", source="tasmota", firmware="sonoff")
+        with mock.patch.object(identity, "kept_in_sector", return_value=IDENTITY) as kept, \
+                mock.patch.object(identity, "from_account", side_effect=AssertionError("not asked")), \
+                mock.patch.object(sonoff_firmware, "official_app", return_value=(SONOFF_APP, "eWeLink")) as got, \
+                mock.patch.object(output, "say"):
+            sonoff.firmware_to_hand(ctx)
+        kept.assert_called_once_with(ctx)
+        self.assertEqual(got.call_args.args, (ctx, images.kinds.SONOFF_S60, IDENTITY, layouts.SONOFF_DUAL_OTA))
 
-    def test_in_the_slot_tasmota_runs_from_tasmota_moves_first(self):
-        running, uploaded, device = self.restore(1, [1, 0])
-        self.assertEqual((running, uploaded), (0, True))
-        device.wait_for_reboot.assert_called_once()
+    def test_at_a5_it_is_fetched_and_checked_first(self):
+        ctx = self.ctx(b"", source="esphome", firmware="sonoff")
+        with mock.patch.object(identity, "from_account", return_value=IDENTITY), \
+                mock.patch.object(sonoff_firmware, "official_app", return_value=(SONOFF_APP, "the public copy")) as got, \
+                mock.patch.object(output, "say") as said:
+            sonoff.firmware_to_hand(ctx)
+        self.assertIs(got.call_args.args[2], IDENTITY)
+        self.assertIn("the public copy, checked", said.call_args.args[0])
+        with mock.patch.object(identity, "from_account", return_value=None), \
+                mock.patch.object(sonoff, "identity_counted_on", return_value=True), \
+                mock.patch.object(sonoff_firmware, "official_app",
+                                  side_effect=sonoff_firmware.FirmwareError("could not be fetched")), \
+                self.assertRaisesRegex(errors.Transient, "Nothing has been written"):
+            sonoff.firmware_to_hand(ctx)
 
-    def test_a_rerun_finds_it_moved(self):
-        self.assertEqual(self.restore(1, [0])[:2], (0, False))
+    def test_at_a5_with_no_identity_to_count_on_the_run_stops(self):
+        # Seen in review: an ESPHome of another's, in no account, was sent the
+        # helper and given D5's bootloader before R1 found nothing to put
+        # Sonoff's firmware together with.
+        from tools.autoflash.routes import update
+        for source in ("esphome", "committed", "safeboot"):
+            with self.subTest(source=source):
+                ctx = self.ctx(b"", source=source, firmware="sonoff")
+                with mock.patch.object(identity, "from_account", return_value=None), \
+                        mock.patch.object(update, "esphome_release", return_value=None), \
+                        mock.patch.object(sonoff, "kept_by_a_run_here", return_value=False), \
+                        mock.patch.object(sonoff_firmware, "official_app", side_effect=AssertionError("not fetched")), \
+                        self.assertRaisesRegex(NothingWritten, "Nothing has been written"):
+                    sonoff.firmware_to_hand(ctx)
 
-    def test_tasmota_that_will_not_move_stops_the_run_before_anything_is_written(self):
-        with self.assertRaisesRegex(errors.Abort, "still running from slot 1"):
-            self.restore(1, [1, 1])
+    def test_at_a5_an_identity_kept_on_the_device_is_counted_on(self):
+        from tools.autoflash.routes import update
+        ctx = self.ctx(b"", source="esphome", firmware="sonoff")
+        with mock.patch.object(update, "esphome_release", return_value="4.0.0"):
+            self.assertTrue(sonoff.identity_counted_on(ctx, "esphome"))
+        with mock.patch.object(update, "esphome_release", side_effect=update.NoAnswer("silent")), \
+                mock.patch.object(sonoff, "kept_by_a_run_here", return_value=True):
+            self.assertTrue(sonoff.identity_counted_on(ctx, "esphome"))
+        with mock.patch.object(sonoff, "kept_by_a_run_here", return_value=True):
+            self.assertTrue(sonoff.identity_counted_on(ctx, "safeboot"))
+            self.assertFalse(sonoff.identity_counted_on(ctx, "tasmota"))   # its sector read says
+            with mock.patch.object(identity, "SIMULATE_NONE", True):   # --simulate-no-identity
+                self.assertFalse(sonoff.identity_counted_on(ctx, "safeboot"))
 
 
-if __name__ == "__main__":
-    unittest.main()
+class KeptByARunHereTests(Fixture):
+    def test_a_run_of_this_device_that_kept_it_says_so(self):
+        from tools.autoflash import records, runs
+        from tools.autoflash.state import RunState
+        ctx = self.ctx(b"", source="esphome", firmware="sonoff")
+        ran = self.tmp / "earlier"
+        state = RunState.open(ran)
+        state.data.setdefault("steps", {})["I1"] = {"result": {"identity_kept": False}}
+        state.save()
+        with mock.patch.object(runs, "run_directories", return_value=[ran]), \
+                mock.patch.object(records, "mac_of_run", return_value=MAC):
+            self.assertFalse(sonoff.kept_by_a_run_here(ctx))
+            state.data["steps"]["S1"] = {"result": {"identity_kept": True}}
+            state.save()
+            self.assertTrue(sonoff.kept_by_a_run_here(ctx))
+        with mock.patch.object(runs, "run_directories", return_value=[ran]), \
+                mock.patch.object(records, "mac_of_run", return_value="12:34:56:00:00:01"):
+            self.assertFalse(sonoff.kept_by_a_run_here(ctx))
+
+
+class PutBackTests(Fixture):
+    """R1 with nothing to put Sonoff's firmware together from here
+    (sonoff.put_back): never a firmware switched for the person."""
+
+    def ctx(self, flash, **inputs):
+        (self.tmp / "run" / "autoflash-state.json").unlink(missing_ok=True)   # each a run of its own
+        return super().ctx(flash, **inputs)
+
+    def put_back(self, ctx, *, fallback=None, tasmota=None, answer=None, safeboot=b"\xff", restart=None):
+        from tools.autoflash import prompts, routes
+        found = SimpleNamespace(name="the helper", read=mock.Mock(return_value=safeboot))
+        with mock.patch.object(routes, "go_on_instead") as instead, mock.patch.object(output, "tell") as told, \
+                mock.patch.object(output, "say"), \
+                mock.patch.object(helper, "fallback_project", return_value=fallback), \
+                mock.patch.object(helper, "tasmota_table_under", return_value=tasmota), \
+                mock.patch.object(helper, "restart_into", side_effect=restart) as restarted, \
+                mock.patch.object(prompts, "ask_choice", return_value=answer) as asked:
+            try:
+                result = sonoff.put_back(ctx, "no record of it", found)
+            except Abort as exc:
+                result = exc
+        return result, instead, told, restarted, asked
+
+    def test_esphome_whole_beside_the_helper_is_restarted_into(self):
+        # Seen in review: this tool's ESPHome written over the person's own,
+        # still whole, which the helper falls back to.
+        ctx = self.ctx(b"", source="esphome", firmware="sonoff")
+        result, instead, told, restarted, asked = self.put_back(ctx, fallback=b"esphome")
+        self.assertEqual(result, {"stage_outcome": "stopped", "put_back": "esphome", "by": "restart"})
+        restarted.assert_called_once_with(ctx, mock.ANY, "ESPHome")
+        instead.assert_called_once_with("R1", "esphome", "installer", steps=[])
+        self.assertEqual(ctx.state.input("put_back"), {"came_from": "esphome", "why": "no record of it",
+                                                        "by": "restart"})
+        self.assertEqual(ctx.state.input("firmware"), "esphome")
+        asked.assert_not_called()
+        self.assertIn("no record", told.call_args_list[0].args[0])
+
+    def test_a_restart_into_esphome_that_fails_leaves_the_run_on_r1(self):
+        # Seen in review: the route was set to ESPHome, nothing left to do,
+        # before the restart that did not go.
+        ctx = self.ctx(b"", source="esphome", firmware="sonoff")
+        with self.assertRaises(OSError):
+            self.put_back(ctx, fallback=b"esphome", restart=OSError("network unreachable"))
+        self.assertIsNone(ctx.state.input("put_back"))
+        self.assertEqual(ctx.state.input("firmware"), "sonoff")
+
+    def test_from_tasmota_its_safeboot_whole_it_is_handed_back_its_settings_kept(self):
+        # The user's choice: Tasmota's own settings, not the template's, where
+        # nothing of Sonoff's layout is written over the safeboot yet.
+        from tools.autoflash import routes
+        from tools.autoflash.routes import update
+        ctx = self.ctx(b"", source="tasmota", firmware="sonoff")
+        result, instead, _, restarted, asked = self.put_back(ctx, tasmota=b"table", safeboot=b"\xe9")
+        self.assertEqual(result, {"stage_outcome": "stopped", "put_back": "tasmota", "by": update.HANDED_BACK})
+        instead.assert_called_once_with("R1", "tasmota", "installer", steps=espressif.HAND_BACK_STEPS)
+        self.assertEqual([step for step, _, _ in espressif.HAND_BACK_STEPS], ["T2", "U5", "U6"])
+        self.assertEqual(ctx.state.input("update_to"), espressif.published_version(images.kinds.SONOFF_S60, "tasmota"))
+        # Carried on here, the run takes the same way on.
+        self.assertEqual(routes.route_source(ctx.state), update.THROUGH_HELPER)
+        self.assertEqual([step for step, _, _ in routes.steps_for("tasmota", routes.route_source(ctx.state),
+                                                                 espressif)][-3:], ["T2", "U5", "U6"])
+        restarted.assert_not_called()
+        asked.assert_not_called()
+        # Sonoff's layout begun over the safeboot: Tasmota written again.
+        ctx = self.ctx(b"", source="tasmota", firmware="sonoff")
+        result, instead, *_ = self.put_back(ctx, tasmota=b"table", safeboot=b"\x00")
+        instead.assert_called_once_with("R1", "tasmota", "installer", steps=espressif.HELPER_STEPS["tasmota"])
+        # Carried on here, the way the move goes on, no backup read again.
+        self.assertEqual(routes.route_source(ctx.state), update.PUT_BACK)
+        self.assertEqual([step for step, _, _ in routes.steps_for("tasmota", update.PUT_BACK, espressif)],
+                         ["A0", "A3", "A5", "L2", "D5", "S1", "F2", "F4", "H1"])
+
+    def test_esphome_no_longer_whole_and_tasmota_go_back_through_the_helper(self):
+        for came, fallback in (("esphome", None), ("tasmota", None)):
+            with self.subTest(came=came):
+                ctx = self.ctx(b"", source=came, firmware="sonoff")
+                result, instead, _, restarted, asked = self.put_back(ctx, fallback=fallback)
+                instead.assert_called_once_with("R1", came, "installer", steps=espressif.HELPER_STEPS[came])
+                self.assertEqual(result, {"stage_outcome": "stopped", "put_back": came})
+                self.assertEqual((ctx.state.input("firmware"), ctx.state.input("source")), (came, "installer"))
+                self.assertEqual(ctx.state.input("put_back"), {"came_from": came, "why": "no record of it"})
+                restarted.assert_not_called()
+                asked.assert_not_called()
+
+    def test_part_way_from_sonoffs_firmware_the_person_is_asked(self):
+        # It went on to Tasmota by itself before.
+        ctx = self.ctx(b"", source="installer", firmware="sonoff")
+        result, instead, _, _, asked = self.put_back(ctx, fallback=b"esp32_fw", answer=0)
+        self.assertIsInstance(result, Abort)
+        self.assertIn("Nothing more has been written", str(result))
+        instead.assert_not_called()
+        self.assertEqual(ctx.state.input("firmware"), "sonoff")
+        ctx = self.ctx(b"", source="installer", firmware="sonoff")
+        result, instead, _, _, asked = self.put_back(ctx, fallback=b"esp32_fw", answer=2)
+        self.assertEqual(asked.call_args.args, ("Where should it go from here", [label for _, label in sonoff.GO_ON]))
+        instead.assert_called_once_with("R1", "esphome", "installer", steps=espressif.HELPER_STEPS["esphome"])
+        self.assertEqual(ctx.state.input("put_back"), {"came_from": "sonoff", "why": "no record of it",
+                                                        "chosen": True})
+
+    def test_a_basicr4_is_never_put_back_by_itself(self):
+        # Its identity is in its backup alone, on the first computer: asked,
+        # finish there or choose here, even moved from Tasmota.
+        ctx = self.ctx(b"", source="tasmota", firmware="sonoff", device_kind="sonoff-basicr4")
+        result, instead, _, _, asked = self.put_back(ctx, answer=0)
+        self.assertIsInstance(result, Abort)
+        self.assertIn("only in its backup, on the computer that first converted it", str(result))
+        self.assertIn(sonoff.ONLY_THERE, asked.call_args.kwargs["help_lines"])
+        instead.assert_not_called()
+
+    def test_a_move_carried_on_goes_back_to_what_it_came_from(self):
+        from tools.autoflash import run_record
+        ctx = self.ctx(b"", source="installer", firmware="sonoff",
+                       **{run_record.CARRIED: {"run": "r", "begun": "2026-11-25", "came_from": "esphome"}})
+        result, instead, *_ = self.put_back(ctx)
+        self.assertEqual(result["put_back"], "esphome")
+        instead.assert_called_once_with("R1", "esphome", "installer", steps=espressif.HELPER_STEPS["esphome"])
+
+    def test_with_no_record_where_it_came_from_is_read_off_the_device(self):
+        # --firmware changed the run's target and the record was left out: it
+        # defaulted to Tasmota.
+        ctx = self.ctx(b"", source="installer", firmware="sonoff")
+        result, instead, *_ = self.put_back(ctx, tasmota=b"table")
+        instead.assert_called_once_with("R1", "tasmota", "installer", steps=espressif.HELPER_STEPS["tasmota"])
+        self.assertEqual(ctx.state.input("came_from"), "tasmota")

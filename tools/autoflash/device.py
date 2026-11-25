@@ -679,11 +679,17 @@ class Device:
 
     def upload_firmware(self, path: Path, timeout: float = 600.0) -> str:
         """POST an application image to Tasmota's or Safeboot's upgrade endpoint."""
+        return self.upload_image(path.name, path.read_bytes(), timeout)
+
+    def upload_image(self, name: str, image: bytes, timeout: float = 600.0) -> str:
+        """POST the application `image`, as a file called `name`, to Tasmota's
+        or Safeboot's upgrade endpoint: one held in memory, never written to
+        disk (the helper, its Wi-Fi sector trailing it)."""
         # Mirror what the browser does: fetch the upgrade page first, then post
         # to u2 with the file size in the query.  Tasmota's own form action is
         # "u2?fsz=" and its JavaScript fills the size in; without it the upload
         # is accepted, the device restarts, and nothing is ever committed.
-        return self._upload("/up", path.name, path.read_bytes(), timeout)
+        return self._upload("/up", name, image, timeout)
 
     def download_settings(self, timeout: float = 30.0) -> bytes:
         """Tasmota's configuration backup (the .dmp file the web UI offers)."""

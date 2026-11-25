@@ -39,9 +39,11 @@ TASMOTA_APP0 = 0xE0000
 # settings from just after the table, its boot selection and PHY data after them.
 MOVER_AT = 0x20000
 TEMPORARY_NVS = TABLE_AT + SECTOR
-# The most the helper (archive/bridge) may be, built for any chip: room to run
-# from MOVER_AT, in front of Tasmota's app at 0xE0000, as the mover does today,
-# where a route needs it there. Every route that runs it now has more room.
+# The most the helper (archive/bridge) may take of its slot, built for any chip:
+# its image and what lies past it (helper_protocol.TAIL: its Wi-Fi sector and
+# the run's record) - room to run from MOVER_AT, in front of Tasmota's app at
+# 0xE0000, as the mover does today, where a route needs it there. Every route
+# that runs it now has more room.
 HELPER_MOST = TASMOTA_APP0 - MOVER_AT
 TEMPORARY_OTADATA = 0x1D000
 TEMPORARY_PHY = 0x1F000
@@ -141,17 +143,8 @@ class Layout:
         return (ROOT / self.table_file).read_bytes()
 
     def partitions(self, table: bytes | None = None) -> tuple[tuple[str, int, int, int, int, int], ...]:
-        """Its table's entries, as safeboot_migration.partition_tuple gives them."""
-        table = self.table if table is None else table
-        rows = []
-        for at in range(0, len(table), TABLE_ENTRY_SIZE):
-            if table[at:at + 2] != b"\xaa\x50":
-                break
-            offset, size = struct.unpack_from("<II", table, at + 4)
-            flags = struct.unpack_from("<I", table, at + 28)[0]
-            rows.append((table[at + 12:at + 28].split(b"\0", 1)[0].decode("ascii"), table[at + 2], table[at + 3],
-                         offset, size, flags))
-        return tuple(rows)
+        """Its table's entries, as tasmota_release.partition_tuple gives them."""
+        return entries(self.table if table is None else table)
 
     def interim_partitions(self) -> tuple[tuple[str, int, int, int, int, int], ...]:
         """Its table with what sits before ota_0 moved to `moved_low`, and ota_0
@@ -199,6 +192,44 @@ class Layout:
                            for label, _, _, offset, size, _ in rows)
         md5 = b"\xeb\xeb" + b"\xff" * 14 + hashlib.md5(entries).digest()
         return (entries + md5).ljust(len(table), b"\xff")
+
+
+def entries(table: bytes) -> tuple[tuple[str, int, int, int, int, int], ...]:
+    """A table's entries, as tasmota_release.partition_tuple gives them: label,
+    type, subtype, offset, size and flags."""
+    rows = []
+    for at in range(0, len(table), TABLE_ENTRY_SIZE):
+        if table[at:at + 2] != b"\xaa\x50":
+            break
+        offset, size = struct.unpack_from("<II", table, at + 4)
+        flags = struct.unpack_from("<I", table, at + 28)[0]
+        rows.append((table[at + 12:at + 28].split(b"\0", 1)[0].decode("ascii", "replace"), table[at + 2],
+                     table[at + 3], offset, size, flags))
+    return tuple(rows)
+
+
+# What the moves from and back to Tasmota rely on in its table, where they
+# write it, by (type, subtype, offset, size; None, any): its boot selection,
+# its safeboot (the factory app), all the room in front of app0, so any
+# safeboot that fits Tasmota's own layout fits it (plans.tasmota_under_helper
+# writes one there), app0, where Tasmota's safeboot puts the helper, and its
+# settings, which Tasmota's again are written as.
+TASMOTA_RELIED_ON = ((1, 0x00, TASMOTA_OTADATA, 0x2000), (APP_TYPE, 0x00, TASMOTA_SAFEBOOT, TASMOTA_APP0 - TASMOTA_SAFEBOOT),
+                     (APP_TYPE, 0x10, TASMOTA_APP0, None), (1, 0x02, TASMOTA_NVS, TASMOTA_NVS_SIZE))
+
+
+def tasmota_layout(table: bytes) -> bool:
+    """Whether `table`, a partition table's sector, is a Tasmota layout a move
+    goes from and back to: Tasmota's own (TASMOTA_TABLES), or any other of a
+    Tasmota with its safeboot that keeps what the moves rely on where
+    Tasmota's does (TASMOTA_RELIED_ON). The rest of it is no matter: a move
+    off it writes Sonoff's layout over all, table last, and Tasmota chosen
+    again writes those alone."""
+    if hashlib.sha256(table).hexdigest() in TASMOTA_TABLES:
+        return True
+    found = entries(table)
+    return all(any((kind, subtype, offset) == (want[0], want[1], want[2]) and want[3] in (None, size)
+                   for _, kind, subtype, offset, size, _ in found) for want in TASMOTA_RELIED_ON)
 
 
 SONOFF_DUAL_OTA = Layout(

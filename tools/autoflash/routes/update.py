@@ -31,6 +31,21 @@ if TYPE_CHECKING:
     from tools.autoflash.context import Context
 
 
+# An update that brings a newer bootloader than the device's (the family's
+# update_brings_bootloader): the run's input saying so, and the route it then
+# takes (routes.route_source) - through the helper, which alone writes one.
+BOOTLOADER = "update_bootloader"
+THROUGH_HELPER = "outdated-bootloader"
+# A put-back's "by" (the Espressif sonoff.put_back) where the device, moved
+# from Tasmota, is handed back to Tasmota's safeboot: it then takes the
+# update through the helper's way on from there.
+HANDED_BACK = "hand-back"
+# The route a put-back to the firmware a move came from takes, written again
+# by the helper (the Espressif sonoff.put_back): the move's own steps on from
+# the helper, never a backup read again (routes.route_source).
+PUT_BACK = "put-back"
+
+
 def older(version: str, than: str) -> bool:
     """Whether `version` (1.4.0, or OpenBeken's 1.18.320-1: the release, then
     this project's build of it) is an earlier release than `than`; False where

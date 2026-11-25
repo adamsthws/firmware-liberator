@@ -1,9 +1,7 @@
-"""The device on its new firmware, once a route has written it, whatever
-wrote it - the helper from Sonoff's firmware, the hub, or the mover as an
-update (M1): ESPHome started, on the Wi-Fi, given its factory calibration
-and, where it drives a motor, seen to run the motor's build (I2); or
-Sonoff's firmware back (R2). As routes/beken/arrived.py is a Beken device's
-on its new firmware.
+"""The device on its new firmware, once the helper has written it: ESPHome
+started, on the Wi-Fi, given its factory calibration and, where it drives a
+motor, seen to run the motor's build (I2); or Sonoff's firmware back (R2).
+As routes/beken/arrived.py is a Beken device's on its new firmware.
 """
 
 from __future__ import annotations
@@ -11,7 +9,7 @@ from __future__ import annotations
 import time
 from typing import Any, TYPE_CHECKING
 
-from tools.autoflash import esphome, esphome_ota, join, kinds, motor, names, output, wifi
+from tools.autoflash import esphome, join, kinds, motor, names, output, wifi
 from tools.autoflash.errors import Abort
 from tools.autoflash.routes import arrival
 from tools.autoflash.routes.arrival import NotBack, until_back
@@ -20,8 +18,8 @@ if TYPE_CHECKING:
     from tools.autoflash.context import Context
 
 
-# ESPHome installed as an update (to the mover) confirms itself only after a
-# minute running (safe_mode's boot_is_good_after); restarted before then, the
+# ESPHome installed as an update (U1) confirms itself only after a minute
+# running (safe_mode's boot_is_good_after); restarted before then, the
 # bootloader takes the device back to what it ran before.
 ESPHOME_CONFIRMS_AFTER = 70.0
 
@@ -84,52 +82,25 @@ def calibrate_esphome_meter(ctx: Context) -> dict[str, Any]:
 
 def wait_for_esphome(ctx: Context, wait: float) -> dict[str, Any]:
     """ESPHome started from what was written, and joined the home Wi-Fi
-    (step_esphome_check).
-
-    ESPHome sent to the mover as an update (from Tasmota) is not confirmed
-    until it has run a minute: a power cut before then takes the device back to
-    the mover, which is then sent ESPHome again.  So it is waited out, and the
-    device is only done once ESPHome is there for good.
-    """
+    (step_esphome_check). Written by the helper (I1), it is selected as
+    written, and confirms itself as it starts: nothing to wait out."""
     host = ctx.state.input("device_ip")
     if not host:
         raise Abort("the device's address is not known")
-    as_update = ctx.state.is_done("M1")  # through the mover, not written from the hub (I1)
 
     def look(_restarted: bool) -> dict[str, Any]:
         output.say("Waiting for the device to start ESPHome and join your Wi-Fi...")
         started = time.monotonic()
-        first_seen = None
-        resent = 0
         own_network = join.OwnNetworkWatch(names.esphome_networks(ctx))
-        while time.monotonic() - started < wait + ESPHOME_CONFIRMS_AFTER * as_update:
+        while time.monotonic() - started < wait:
             host = ctx.state.input("device_ip")
             if esphome.is_esphome(host):
-                if first_seen is None:
-                    first_seen = time.monotonic()
-                    output.say(f"    ESPHome answered at {host} after {first_seen - started:.0f}s.")
-                    if as_update:
-                        output.say("    Waiting a minute while it confirms itself, so a power cut now")
-                        output.say("    cannot take it back...")
-                if not as_update or time.monotonic() - first_seen >= ESPHOME_CONFIRMS_AFTER:
-                    return {"seconds": round(first_seen - started, 1), "resent": resent}
-            elif as_update and esphome_ota.probe(host) is not None:
-                # Back on the mover: ESPHome restarted before it had confirmed itself.
-                first_seen = None
-                resent += 1
-                if resent > 2:
-                    raise Abort("the device keeps going back to the startup firmware instead of starting "
-                                "ESPHome: switch it off and on, then try again")
-                output.say("    The device went back to the mover: ESPHome restarted before it had")
-                output.say("    confirmed itself. Sending ESPHome again...")
-                from tools.autoflash.routes.espressif import mover   # the route to the mover, which builds on this
-                mover.step_esphome_from_mover(ctx)
-                started = time.monotonic()
+                seen = time.monotonic() - started
+                output.say(f"    ESPHome answered at {host} after {seen:.0f}s.")
+                return {"seconds": round(seen, 1)}
+            moved = ctx.finder.poll()
+            if moved and moved != host:
                 continue
-            else:
-                moved = ctx.finder.poll()
-                if moved and moved != host:
-                    continue
             elapsed = time.monotonic() - started
             if join.on_a_device_network() or own_network.up(elapsed):
                 break  # its own network up, or this computer joined it already: on through that
@@ -138,10 +109,9 @@ def wait_for_esphome(ctx: Context, wait: float) -> dict[str, Any]:
         output.progress_clear()
         try:
             if join.set_up_through_own_network(ctx, "ESPHome", esphome.is_esphome, names.esphome_networks(ctx)):
-                return {"seconds": round(time.monotonic() - started, 1), "resent": resent,
-                        "set_up_through": "its own network"}
+                return {"seconds": round(time.monotonic() - started, 1), "set_up_through": "its own network"}
         except join.BackByItself:
-            return {"seconds": round(time.monotonic() - started, 1), "resent": resent}
+            return {"seconds": round(time.monotonic() - started, 1)}
         raise NotBack
 
     # Not back: the person asked to switch it off and on, as the Beken route's K2 does.

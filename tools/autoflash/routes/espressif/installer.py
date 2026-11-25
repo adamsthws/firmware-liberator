@@ -18,6 +18,7 @@ from tools.autoflash import (
     account,
     credentials,
     device,
+    esphome,
     firewall,
     hostsys,
     interrupt,
@@ -157,7 +158,7 @@ def step_bridge(ctx: Context) -> dict[str, Any]:
         kept = "No backup of its Sonoff firmware is kept (--no-backup)."
     else:
         kept = "Its Sonoff firmware is backed up to this computer first."
-    if not getattr(ctx, "consented", False):  # once a run: not again when sent again (resend_if_back_on_sonoff)
+    if not getattr(ctx, "consented", False):  # once a run: not again when sent again (resend_if_gone_back)
         output.transient_begin()
         prompts.warning_box("Before going on", [
             "Its Sonoff firmware is replaced: the eWeLink app no longer controls it.",
@@ -354,8 +355,14 @@ def join_bridge(ctx: Context, *, tasmota: bool = False) -> str:
     before the wait, and during it."""
     asked = said_back = False
     asked_at = None   # where the screen was as the person was asked to join it
+    went: list[str | None] = []   # what it went back to, as last looked for
+
+    def back() -> bool:
+        went[:] = [gone_back(ctx)] if getattr(ctx, "bridge_sends", 0) < BRIDGE_SENDS else []
+        return bool(went and went[0])
+
     while True:
-        address = resend_if_back_on_sonoff(ctx)
+        address = resend_if_gone_back(ctx)
         if address:
             return address
         bridge = prompts.find_ssid(names.bridge_networks(ctx)) or names.our_setup_network(ctx)
@@ -365,10 +372,7 @@ def join_bridge(ctx: Context, *, tasmota: bool = False) -> str:
             ask_to_join_bridge(bridge)
             asked = True
 
-        def gone_back() -> bool:
-            return getattr(ctx, "bridge_sends", 0) < BRIDGE_SENDS and back_on_sonoff(ctx)
-
-        found = wait_for_bridge(ctx, bridge.split()[0], gone_back=gone_back, tasmota=tasmota)
+        found = wait_for_bridge(ctx, bridge.split()[0], gone_back=back, tasmota=tasmota)
         if found is None:
             return give_installer_wifi(ctx, bridge.split()[0]) or setup_network.SETUP_HOST
         if found != BACK_ON_SONOFF:
@@ -379,35 +383,70 @@ def join_bridge(ctx: Context, *, tasmota: bool = False) -> str:
         # suite: kept, they stood above the installer sent again, 27 rows.
         output.rewind(asked_at)
         asked = False
+        back_to = (went and went[0]) or "sonoff"
         if not said_back:   # once: each time after says nothing new
-            output.tell("    While waiting, the device went back to its Sonoff firmware.")
+            output.tell(f"    While waiting, the device went back to its {GONE_BACK_TO[back_to]}.")
             said_back = True
         else:
-            output.say("    While waiting, the device went back to Sonoff's own firmware again.")
+            output.say(f"    While waiting, the device went back to its {GONE_BACK_TO[back_to]} again.")
 
 
-def resend_if_back_on_sonoff(ctx: Context) -> str | None:
-    """The installer sent again while the device is back on Sonoff's firmware, up
-    to BRIDGE_SENDS in a run; its address once it joined the home network."""
+# The step that sent the installer, by the firmware the device goes back to
+# from it until its first write past the table, which it selects for the next
+# start as it starts (main.c's app_main): Sonoff's (C2), or on a move from
+# ESPHome, ESPHome (X3). From Tasmota it has none to go back to: Tasmota's
+# safeboot wrote it over Tasmota's app.
+SENT_BY = {"sonoff": "C2", "esphome": "X3"}
+GONE_BACK_TO = {"sonoff": "Sonoff firmware", "esphome": "ESPHome"}
+
+
+def gone_back(ctx: Context) -> str | None:
+    """What the device went back to from the installer (SENT_BY), where it
+    did: Sonoff's firmware, or ESPHome on a run that sent the installer to it."""
+    from tools.autoflash import routes   # the routes import this module
+    if back_on_sonoff(ctx):
+        return "sonoff"
+    host = ctx.state.input("device_ip") or ctx.finder.poll()
+    if SENT_BY["esphome"] in routes.STEP_INDEX and host and esphome.is_esphome(host):
+        return "esphome"
+    return None
+
+
+def send_again(ctx: Context, back: str) -> dict[str, Any]:
+    """The installer sent again by the step that sent it (SENT_BY), to the
+    firmware the device went `back` to."""
+    if back == "sonoff":
+        return step_bridge(ctx)
+    from tools.autoflash.routes.espressif import onward   # it builds on this module
+    return onward.step_helper_from_esphome(ctx)
+
+
+def resend_if_gone_back(ctx: Context) -> str | None:
+    """The installer sent again while the device is back on the firmware it
+    was sent from (gone_back), up to BRIDGE_SENDS in a run, by the step that
+    sent it (SENT_BY); its address once it joined the home network."""
     sends = getattr(ctx, "bridge_sends", 0)
     # A send that failed left the device on Sonoff's firmware, whether or not it
     # answers here this moment (offline in eWeLink, it can be slow to): the
     # next goes ahead - never on to asking for the installer's network.
     failed = False
-    while sends < BRIDGE_SENDS and (failed or back_on_sonoff(ctx)):
+    while sends < BRIDGE_SENDS and (failed or (back := gone_back(ctx)) is not None):
+        back = "sonoff" if failed else back
         failed = False
-        if not ctx.state.input("stock_version"):
+        if back == "sonoff" and not ctx.state.input("stock_version"):
             # A run started on the installer has none of eWeLink's details.
             raise Abort("the device is back on Sonoff's own firmware, so the installer has to "
                         "be sent again through eWeLink: run this again with --new")
         sends += 1
         ctx.bridge_sends = sends
-        output.tell(f"    Back on its Sonoff firmware: sending the installer again (attempt {sends} of {BRIDGE_SENDS}).")
+        output.tell(f"    Back on its {GONE_BACK_TO[back]}: sending the installer again "
+                    f"(attempt {sends} of {BRIDGE_SENDS}).")
         output.log_only("    It goes back to it when switched off and on before the installer has done its "
                         "work, so nothing is lost.")
-        ctx.state.mark("C2", FAILED, error="redo: the device went back to Sonoff's firmware")
+        step = SENT_BY[back]
+        ctx.state.mark(step, FAILED, error=f"redo: the device went back to its {GONE_BACK_TO[back]}")
         try:
-            ctx.state.mark("C2", DONE, result=step_bridge(ctx))
+            ctx.state.mark(step, DONE, result=send_again(ctx, back))
         except Abort as exc:
             # Cut off part way, the device keeps Sonoff's firmware: another go,
             # while there are goes left.
@@ -539,7 +578,7 @@ def give_installer_wifi(ctx: Context, network: str) -> str | None:
                 address = wait_for_bridge(ctx, network)
             if address is not None:
                 if ctx.held_wifi() is None:
-                    ctx.remember_wifi(ssid, password, None)
+                    ctx.remember_wifi(ssid, password)
                 output.event("phase", phase="given-joined")
                 output.say(f"    The installer joined '{ssid}', at {address}.")
                 return address
@@ -605,7 +644,9 @@ def require_known_layout(ctx: Context) -> None:
     partition table is not one this tool has a plan for. A device of a kind known
     only from its firmware may be laid out differently from the one it was
     tried on; until a step writes over it the installer falls back to Sonoff's
-    firmware on a power cycle, so here that costs nothing."""
+    firmware on a power cycle, so here that costs nothing. A move from
+    Tasmota carried on here finds Tasmota's own table instead, where the
+    helper runs on it (helper.tasmota_table_under)."""
     mac = ctx.state.input("device_mac")
     backup = records.find_backup(mac) if mac else None
     layout = layouts.of(kinds.of_run(ctx.state).layout)
@@ -614,11 +655,15 @@ def require_known_layout(ctx: Context) -> None:
         if backup:
             table = (backup.directory / "flash.bin").read_bytes()[at:at + plans.SECTOR]
         else:
-            table = dump_stock_flash.read_table(reach_bridge(ctx), at=at)
+            host = reach_bridge(ctx)
+            table = dump_stock_flash.read_table(host, at=at)
+            if flashmap.table_sha256(table) != layout.table_sha256:
+                tasmota = dump_stock_flash.read_table(host, at=plans.TABLE_ADDRESS)
+                table = tasmota if layouts.tasmota_layout(tasmota) else table
     except OSError as exc:
         output.log_only(f"    The device's memory layout could not be read here ({exc}); its checks later still stand.")
         return
-    known = flashmap.table_sha256(table) == layout.table_sha256
+    known = flashmap.table_sha256(table) == layout.table_sha256 or layouts.tasmota_layout(table)
     info = bridge_info(ctx)
     note_hardware(ctx, info, backup)
     if backup:
@@ -666,19 +711,19 @@ def step_backup(ctx: Context) -> dict[str, Any]:
 def keep_record(ctx: Context, host: str) -> None:
     """The run's record of itself on the device (helper.write_record), where
     the installer is one that writes and its table is the one the kind's
-    layout has: on another, the run stops after the backup, and there is
-    nothing to carry on."""
+    layout has, or Tasmota's on a move from it: on another, the run stops
+    after the backup, and there is nothing to carry on."""
     from tools.autoflash.routes.espressif import helper   # it builds on this module
     installer = Helper(host)
     try:
         if not installer.writes():
             return
-        table = installer.info().get("partition table sha256")
+        ours = installer.info().get("partition table sha256") == layouts.of(kinds.of_run(ctx.state).layout).table_sha256
+        if ours or helper.tasmota_table_under(installer) is not None:
+            helper.came_from(ctx, installer)   # what the record says, where nothing else told it
+            helper.write_record(ctx, installer)
     except (HelperError, Refused) as exc:
         output.log_only(f"    The device's record of this run was not written: {exc}")
-        return
-    if table == layouts.of(kinds.of_run(ctx.state).layout).table_sha256:
-        helper.write_record(ctx, installer)
 
 
 def backup_not_needed(ctx: Context) -> tuple[str, str] | None:
@@ -840,11 +885,25 @@ def back_up_stock(ctx: Context, host: str) -> str:
     if not sonoff_whole_in(ctx, host, flash):
         # Written over already (D5 begun), by a run carried on from another
         # computer, or one here begun again: never a backup to restore from.
+        # A move's held no Sonoff firmware at all: only what tells the device
+        # apart is kept, its settings Tasmota's where it came from Tasmota.
+        from tools.autoflash.routes.espressif import helper   # it builds on this module
+        moved = helper.came_from(ctx, Helper(host)) or "sonoff"
         out = records.save_partial_backup(flash, efuse, report, layouts.of(kinds.of_run(ctx.state).layout),
-                                          kind=kinds.of_run(ctx.state).name)
-        output.say("    What is still Sonoff's - its settings, identity and calibration - is kept,")
-        output.say("    not a backup to go back to Sonoff's firmware from (private: it holds the")
-        output.say(f"    Wi-Fi password), in {runs.display_path(out)}.")
+                                          kind=kinds.of_run(ctx.state).name, moved_from=moved)
+        if moved == "tasmota":
+            output.say("    It was moved from Tasmota, so held no Sonoff firmware: its identity and")
+            output.say("    eFuses are kept, not a backup to go back to Sonoff's firmware from, in")
+            output.say(f"    {runs.display_path(out)}.")
+        elif moved == "esphome":
+            output.say("    It was moved from ESPHome, so held no Sonoff firmware: its settings as")
+            output.say("    ESPHome left them, identity and eFuses are kept, not a backup to go back")
+            output.say("    to Sonoff's firmware from (private: they hold the Wi-Fi password), in")
+            output.say(f"    {runs.display_path(out)}.")
+        else:
+            output.say("    What is still Sonoff's - its settings, identity and calibration - is kept,")
+            output.say("    not a backup to go back to Sonoff's firmware from (private: it holds the")
+            output.say(f"    Wi-Fi password), in {runs.display_path(out)}.")
         return "partial"
     out, _ = records.save_backup(flash, efuse, report, ctx.state.input("stock_version"),
                                kind=kinds.of_run(ctx.state).name)
@@ -861,7 +920,8 @@ def back_up_stock(ctx: Context, host: str) -> str:
     return "saved"
 
 
-# What wait_for_bridge says when the device went back to Sonoff's firmware meanwhile.
+# What wait_for_bridge says when the device went back to Sonoff's firmware
+# meanwhile, or to the firmware the installer was sent from (gone_back).
 BACK_ON_SONOFF = "back on Sonoff's firmware"
 # What reach_bridge says when Tasmota answers instead, installed already: on
 # the installer's network (by the same name), or on the home network.

@@ -303,6 +303,20 @@ class RunTests(unittest.TestCase):
         record = run_record.of_run(self.ctx, chip="esp32c3", flash_size=0x400000)
         self.assertEqual((record.backup_taken, record.sonoff_whole), (True, False))
 
+    def test_a_move_says_what_it_came_from_and_a_run_carried_on_keeps_it(self):
+        self.state.set_input("device_kind", "sonoff-s60")
+        self.state.set_input("device_mac", MAC)
+        self.assertEqual(run_record.of_run(self.ctx, chip="esp32c3", flash_size=0x400000).came_from, "sonoff")
+        for source, came in (("esphome", "esphome"), ("safeboot", "tasmota"), ("installer", "sonoff")):
+            self.state.set_input("source", source)
+            self.assertEqual(run_record.of_run(self.ctx, chip="esp32c3", flash_size=0x400000).came_from, came)
+        run_record.take(self.ctx, dataclasses.replace(RECORD, firmware="tasmota", came_from="esphome", sonoff_whole=False),
+                        "installer")
+        self.assertEqual(run_record.of_run(self.ctx, chip="esp32c3", flash_size=0x400000).came_from, "esphome")
+        told = [call.args[0] for call in output.tell.call_args_list]
+        self.assertIn(f"    {run_record.MOVED_THERE.format(firmware='ESPHome')}", told)
+        self.assertNotIn(f"    {run_record.NOT_TAKEN}", told)
+
     def test_taken_it_sets_the_run_going_where_the_record_says(self):
         record = dataclasses.replace(RECORD, backup_taken=True, sonoff_whole=False,
                                      options={"motor": {"open": 20.0}})
@@ -312,7 +326,8 @@ class RunTests(unittest.TestCase):
                          ("sonoff-s60", "esphome", "installer"))
         self.assertEqual((inputs["motor_setup"], inputs["motor_running"]), ({"open": 20.0}, motor.FROM_RECORD))
         self.assertEqual(run_record.carried(self.ctx), {"run": RECORD.run, "begun": RECORD.begun, "tool": RECORD.tool,
-                                                        "backup_taken": True, "sonoff_whole": False})
+                                                        "backup_taken": True, "sonoff_whole": False,
+                                                        "came_from": "sonoff"})
         told = [call.args[0] for call in output.tell.call_args_list]
         self.assertEqual(told, ["    Carrying on its conversion to ESPHome, begun on another computer.",
                                 f"    {run_record.TAKEN_THERE}", f"    {run_record.FROM_HERE}"])
@@ -320,6 +335,33 @@ class RunTests(unittest.TestCase):
         logged = [call.args[0] for call in output.log_only.call_args_list]
         self.assertIn(f"    {run_record.PART_HERE}", logged)
         self.assertIn("ESPHome, begun 2026-11-20 on another computer", logged[0])
+
+    def test_an_update_through_the_helper_says_so_and_is_carried_on_as_one(self):
+        # Seen in review: an update's record said it came from Sonoff's
+        # firmware, and carried on elsewhere it went the installer's way,
+        # Tasmota written again from the template over its own settings.
+        from tools.autoflash import routes
+        from tools.autoflash.routes import espressif, update
+        self.state.set_input("device_kind", "sonoff-s60")
+        self.state.set_input("device_mac", MAC)
+        for firmware in ("tasmota", "esphome"):
+            with self.subTest(firmware=firmware):
+                self.state.set_input("source", "outdated")
+                self.state.set_input("firmware", firmware)
+                self.assertEqual(run_record.of_run(self.ctx, chip="esp32c3", flash_size=0x400000).came_from, firmware)
+                state = RunState.open(self.tmp / firmware)
+                ctx = SimpleNamespace(state=state, esphome_firmware=None)
+                run_record.take(ctx, dataclasses.replace(RECORD, firmware=firmware, came_from=firmware,
+                                                         sonoff_whole=False), "installer")
+                route = [step for step, _, _ in routes.steps_of(state)]
+                through = [step for step, _, _ in espressif.UPDATE_THROUGH_HELPER[firmware]]
+                self.assertEqual(route[-len(through):], through)
+                self.assertNotIn("C3", route)
+                self.assertEqual(state.input("update_to"), espressif.published_version(
+                    __import__("tools.autoflash.kinds", fromlist=["kinds"]).SONOFF_S60, firmware))
+                self.assertTrue(state.input(update.BOOTLOADER))
+        self.assertIn("    Carrying on its update of ESPHome, begun on another computer.",
+                      [call.args[0] for call in output.tell.call_args_list])
 
     def test_what_it_says_follows_the_record(self):
         run_record.take(self.ctx, RECORD, "installer")
@@ -342,6 +384,27 @@ class RunTests(unittest.TestCase):
         run_record.take(self.ctx, own, "installer")
         self.assertEqual(self.state.input("firmware"), "esphome")
 
+
+class CameFromTests(unittest.TestCase):
+    """What the device ran before the firmware part way, as the run knows it."""
+
+    def state(self, **inputs):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        from tools.autoflash.state import RunState
+        state = RunState.open(Path(folder.name))
+        for key, value in inputs.items():
+            state.set_input(key, value)
+        return state
+
+    def test_the_record_then_the_device_then_where_the_run_began(self):
+        cases = (({run_record.CARRIED: {"came_from": "esphome"}, "source": "tasmota"}, "esphome"),
+                 ({run_record.CAME_FROM: "tasmota", "source": "installer"}, "tasmota"),
+                 ({"source": "untemplated"}, "tasmota"), ({"source": "sonoff"}, "sonoff"),
+                 ({"source": "installer"}, None))
+        for inputs, came in cases:
+            with self.subTest(inputs=inputs):
+                self.assertEqual(run_record.came_from_of(self.state(**inputs)), came)
 
 if __name__ == "__main__":
     unittest.main()

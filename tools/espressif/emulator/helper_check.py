@@ -10,8 +10,12 @@ The device is made up: ESPHome's bootloader, Sonoff's S60 table, the helper
 in ota_1 and an empty ota_0 (so it has no fallback), and saved Wi-Fi for
 QEMU's own open network, so the helper joins it as it would a home network.
 Then, each on a device made afresh: what the Tasmota route needs of it (its
-boot selection left alone, a restart onto a new table), and Wi-Fi details
-given to it (POST /wifi), which take about four minutes.
+boot selection left alone, a restart onto a new table), the Wi-Fi in its
+sector as a move sends it (helper_protocol.with_wifi), joined with no Wi-Fi
+of Sonoff's saved, erased before a restart, and the helper fallen back to
+with it gone raising its own network; the helper in app0 on Tasmota's table, as a move from Tasmota runs it,
+restarting into Tasmota's safeboot written under it; and Wi-Fi details given to it (POST /wifi), which take about four
+minutes.
 Each chip runs in a container of its own, started again on the same flash
 where a check needs the device switched off and on, and stopped once its
 checks end; the exit status is 0 only if every check passed.
@@ -36,8 +40,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
 
-from tools.autoflash import plans  # noqa: E402
-from tools.espressif import chips, flashmap, helper_protocol, layouts, nvs_image  # noqa: E402
+from tools.autoflash import imprint, kinds, plans  # noqa: E402
+from tools.espressif import chips, flashmap, helper_protocol, layouts, nvs_image, tasmota_release  # noqa: E402
 
 IMAGE = "autoflash-emu"
 MAC = "12:34:56:ab:cd:ef"
@@ -240,10 +244,10 @@ def selection_checks(chip: chips.Chip, work: Path) -> list[tuple[str, bool, str]
     where it moved from. Then the bootloader and the table, written, leave the
     fallback as it is, as does one in the helper's own slot past its image (the
     run's record); a write above them elsewhere makes the helper the next start. The
-    mover stands for an app other than the helper. The device switched off and
-    on after each."""
+    chip's first kind's ESPHome stands for an app other than the helper. The
+    device switched off and on after each."""
     found = []
-    app, helper = chip.file("mover").read_bytes(), chip.bridge_app()
+    app, helper = other_app(chip), chip.bridge_app()
     for name, data, fallback in (("part of an app in the peer slot is never selected", app[:len(app) // 2], "none"),
                                  ("the helper again in the peer slot is no fallback", helper, "none"),
                                  ("a whole app in the peer slot is selected as it starts", app, "ota_0")):
@@ -273,13 +277,20 @@ def selection_checks(chip: chips.Chip, work: Path) -> list[tuple[str, bool, str]
     return found
 
 
-@contextlib.contextmanager
-def emulator(chip: chips.Chip, work: Path, within: float = CHECKS_WITHIN):
-    """The device on `work`'s flash, started, until the block ends: as switched
-    on, then off. Its container goes once it has started and run `within` s
-    more, the checks' own time, should this end without stopping it. Its
-    network only reaches this computer by the port forwarded to the helper
-    (restrict=on): the container shares this computer's (--network host)."""
+def other_app(chip: chips.Chip) -> bytes:
+    """An app that is not the helper, for the chip: its first kind's ESPHome,
+    as published (its Wi-Fi placeholders left as they are)."""
+    from tools.autoflash.routes.espressif import images
+    kind = next(kind for kind in kinds.READY if kind.chip == chip.key)
+    return images.published_image(kind)
+
+
+def start(chip: chips.Chip, work: Path, within: float) -> tuple[str, int]:
+    """The device on `work`'s flash started in a container of its own, its
+    name and the port forwarded to the helper: as switched on. The container
+    goes once it has run STARTS_WITHIN + `within` s, should nothing stop it.
+    Its network only reaches this computer by that port (restrict=on): the
+    container shares this computer's (--network host)."""
     port, name = free_port(), f"autoflash-helper-check-{chip.key}-{time.time_ns()}"
     qemu = (f"/opt/qemu/bin/{QEMU[chip.key]} -net user,restrict=on,hostfwd=tcp:127.0.0.1:{port}-:80 "
             "-L /opt/qemu/pc-bios -display none -no-reboot -serial file:/work/uart.log -monitor none "
@@ -287,6 +298,14 @@ def emulator(chip: chips.Chip, work: Path, within: float = CHECKS_WITHIN):
     subprocess.run(["docker", "run", "-d", "--rm", "--name", name, "--network", "host", "-v", f"{work}:/work",
                     "--entrypoint", "/usr/bin/timeout", IMAGE, str(int(STARTS_WITHIN + within)), *qemu.split()],
                    check=True, capture_output=True)
+    return name, port
+
+
+@contextlib.contextmanager
+def emulator(chip: chips.Chip, work: Path, within: float = CHECKS_WITHIN):
+    """The device on `work`'s flash, started, until the block ends: as switched
+    on, then off, once its helper answers (start)."""
+    name, port = start(chip, work, within)
     try:
         device = Device(port)
         deadline = time.time() + STARTS_WITHIN
@@ -300,6 +319,30 @@ def emulator(chip: chips.Chip, work: Path, within: float = CHECKS_WITHIN):
                 raise TimeoutError(f"the helper did not answer within {STARTS_WITHIN} s; see {work}/uart.log")
             time.sleep(2)
         yield device
+    finally:
+        subprocess.run(["docker", "stop", name], capture_output=True)
+
+
+# What the helper says as it starts, on its serial port, of the network it is
+# on: its own raised, with no Wi-Fi details; or the home network joined.
+OWN_NETWORK, JOINING = b"AP ready", b"joining the home network"
+
+
+def network_it_starts_on(chip: chips.Chip, work: Path) -> bytes:
+    """What the helper says of its network as it starts on `work`'s flash
+    (OWN_NETWORK or JOINING), off its serial port: its own network may not
+    be reached from here. b"" where it says neither within STARTS_WITHIN."""
+    (work / "uart.log").unlink(missing_ok=True)
+    name, _ = start(chip, work, 0)
+    try:
+        deadline = time.time() + STARTS_WITHIN
+        while time.time() < deadline:
+            log = (work / "uart.log").read_bytes() if (work / "uart.log").exists() else b""
+            for said in (OWN_NETWORK, JOINING):
+                if said in log:
+                    return said
+            time.sleep(2)
+        return b""
     finally:
         subprocess.run(["docker", "stop", name], capture_output=True)
 
@@ -416,6 +459,93 @@ def wifi_checks(chip: chips.Chip, work: Path) -> list[tuple[str, bool, str]]:
     return found
 
 
+def wifi_sector_checks(chip: chips.Chip, work: Path) -> list[tuple[str, bool, str]]:
+    """The helper as a move sends it, its Wi-Fi sector trailing it
+    (helper_protocol.with_wifi), on a device with no Wi-Fi of Sonoff's
+    saved, as on one moved from Tasmota, an app beside it to restart into:
+    its image the published one, byte for byte; it joins the network in the
+    sector, as it would Sonoff's; a restart erases the sector first, read
+    back clear (main.c's clear_wifi_sector); and started again with it gone
+    - the firmware it restarted into not starting, the bootloader falling
+    back to the helper - it raises its own network."""
+    flash = bytearray(flash_for(chip))
+    flash[LAYOUT.nvs:LAYOUT.otadata] = b"\xff" * (LAYOUT.otadata - LAYOUT.nvs)
+    published = chip.bridge_app()
+    sent = helper_protocol.with_wifi(published, QEMU_NETWORK.decode(), "")
+    flash[LAYOUT.ota[1]:LAYOUT.ota[1] + len(sent)] = sent
+    other = other_app(chip)
+    flash[LAYOUT.ota[0]:LAYOUT.ota[0] + len(other)] = other
+    (work / "flash.bin").write_bytes(bytes(flash))
+    found = []
+    with emulator(chip, work, BACK_WITHIN) as device:
+        said = status_when(device, b"home network: joined", BACK_WITHIN)
+        found.append(("its Wi-Fi in the sector past its image, joined with none of Sonoff's saved",
+                      b"home network: joined" in said, said))
+        start_at, end = helper_protocol.own_image(device.info())
+        _, digest = device.ask(f"/flash-sha256?at={start_at:#x}&len={len(published):#x}")
+        found.append(("its image the published one, byte for byte",
+                      digest.decode().strip() == hashlib.sha256(published).hexdigest(), digest))
+        code, said = device.ask("/restart", b"")
+        found.append(("a restart into the app beside it taken", code == 200, said))
+        time.sleep(5)   # it erases, answers, then restarts: QEMU ends there (-no-reboot)
+    flash = bytearray((work / "flash.bin").read_bytes())
+    found.append(("the Wi-Fi sector erased before the restart, read back clear",
+                  flash[end:end + plans.SECTOR] == b"\xff" * plans.SECTOR and
+                  b"Wi-Fi details cleared" in (work / "uart.log").read_bytes(), ""))
+    # The bootloader falling back to the helper, as it does where the firmware
+    # restarted into fails: the helper selected again.
+    flash[LAYOUT.otadata:LAYOUT.otadata + plans.OTADATA_SIZE] = plans.otadata_selecting(1)
+    (work / "flash.bin").write_bytes(bytes(flash))
+    said = network_it_starts_on(chip, work)
+    found.append(("fallen back to, with no Wi-Fi details left, it raises its own network", said == OWN_NETWORK,
+                  said))
+    return found
+
+
+def not_the_helper(chip: chips.Chip) -> bytes:
+    """An app that verifies and is not the helper, small enough for Tasmota's
+    safeboot slot, where ESPHome is not: the helper, its project named
+    another (plans.APP_PROJECT_AT), its checksum and hash made again."""
+    app = bytearray(chip.bridge_app())
+    app[plans.APP_PROJECT_AT:plans.APP_PROJECT_END] = b"autoflash-check".ljust(
+        plans.APP_PROJECT_END - plans.APP_PROJECT_AT, b"\0")
+    return imprint.repair_image(bytes(app))
+
+
+def tasmota_checks(chip: chips.Chip, work: Path) -> list[tuple[str, bool, str]]:
+    """The helper where a move from Tasmota runs it: in app0 on Tasmota's
+    table, its Wi-Fi sector trailing it, with no slot beside it. With Tasmota chosen
+    again (plans.tasmota_under_helper), /restart is refused while the factory
+    slot holds no app, and goes ahead into it - Tasmota's safeboot - once one
+    is written there and the boot selection cleared."""
+    table = tasmota_release.target_table(tasmota_release.partition_sector(tasmota_release.OFFICIAL_PARTITIONS))
+    flash = bytearray(b"\xff" * 0x400000)
+    bootloader = chip.file("bootloader").read_bytes()
+    flash[chip.bootloader_at:chip.bootloader_at + len(bootloader)] = bootloader
+    flash[plans.TABLE_ADDRESS:plans.TABLE_ADDRESS + len(table)] = table
+    selection = plans.otadata_selecting(0)
+    flash[layouts.TASMOTA_OTADATA:layouts.TASMOTA_OTADATA + len(selection)] = selection
+    app = helper_protocol.with_wifi(chip.bridge_app(), QEMU_NETWORK.decode(), "")
+    flash[layouts.TASMOTA_APP0:layouts.TASMOTA_APP0 + len(app)] = app
+    (work / "flash.bin").write_bytes(bytes(flash))
+    found = []
+    with emulator(chip, work, BACK_WITHIN) as device:
+        status_when(device, b"home network: joined", BACK_WITHIN)
+        sha = plans.sha256(table)
+        code, said = device.ask("/restart", b"")
+        found.append(("on Tasmota's table, restart refused with no app in its safeboot slot",
+                      code == helper_protocol.UNSAFE, said))
+        helper = helper_protocol.Helper(device.base.removeprefix("http://"))
+        safeboot = plans.padded(not_the_helper(chip))
+        for offset in range(0, len(safeboot), plans.WHOLE_LIMIT):
+            helper.write(layouts.TASMOTA_SAFEBOOT + offset, safeboot[offset:offset + plans.WHOLE_LIMIT], sha)
+        helper.erase(layouts.TASMOTA_OTADATA, plans.OTADATA_SIZE, sha)
+        code, said = device.ask("/restart", b"")
+        found.append(("with its safeboot written and the boot selection cleared, restarts into it",
+                      code == 200 and b"0x00010000" in said, said))
+    return found
+
+
 def run(chip: chips.Chip, work: Path) -> bool:
     (work / "flash.bin").write_bytes(flash_for(chip))
     (work / "efuse.bin").write_bytes(efuse_for(chip))
@@ -424,6 +554,8 @@ def run(chip: chips.Chip, work: Path) -> bool:
             found = checks(chip, device)
         found += selection_checks(chip, work)
         found += layout_checks(chip, work)
+        found += wifi_sector_checks(chip, work)
+        found += tasmota_checks(chip, work)
         found += wifi_checks(chip, work)
     except TimeoutError as exc:
         print(f"{chip.label}: {exc}")

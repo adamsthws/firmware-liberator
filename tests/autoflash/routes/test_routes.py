@@ -329,7 +329,6 @@ class BekenTargetTests(unittest.TestCase):
                 with mock.patch.object(routes.source, "find_current_firmware", return_value=running), \
                         mock.patch.object(routes.records, "find_backup", return_value=object()), \
                         mock.patch.dict(update.RELEASE, tasmota=lambda ctx: None), \
-                        mock.patch.object(routes.espressif_source, "leaves_tasmota_direct", return_value=False), \
                         mock.patch.object(routes.output, "say") as said:
                     self.assertEqual(routes.settle_route(ctx), ("esphome", running))
                 line = said.call_args.args[0]
@@ -431,14 +430,17 @@ class BekenTargetTests(unittest.TestCase):
 
     def test_going_on_instead_keeps_the_steps_taken_and_numbers_on(self):
         # R1 with nothing to put Sonoff's firmware together from: back to
-        # ESPHome from the interim Tasmota, the stages numbered on from R1's.
+        # ESPHome from the helper, the stages numbered on from R1's.
         self.addCleanup(routes.apply_target, "tasmota", "sonoff")
         routes.apply_target("sonoff", "esphome", espressif)
-        routes.go_on_instead("R1", "esphome", "midway")
-        self.assertEqual([step for step, _, _ in routes.STEPS],
-                         ["A0", "A3", "A5", "X1", "X2", "D4", "D5", "R1", "K1", "I1", "I2"])
-        self.assertEqual(routes.ROUTE, ("esphome", "midway"))
+        routes.go_on_instead("R1", "esphome", "installer", steps=espressif.HELPER_STEPS["esphome"])
+        self.assertEqual([step for step, _, _ in routes.STEPS], ["A0", "A3", "A5", "X3", "D5", "R1", "I1", "I2"])
+        self.assertEqual(routes.ROUTE, ("esphome", "installer"))
         self.assertNotIn("R2", routes.STEP_INDEX)
+        # Without the steps, the rest of the route from there.
+        routes.apply_target("sonoff", "esphome", espressif)
+        routes.go_on_instead("R1", "esphome", "installer")
+        self.assertEqual([step for step, _, _ in routes.STEPS], ["A0", "A3", "A5", "X3", "D5", "R1", "C3", "I1", "I2"])
 
     def test_kept_on_tasmota_at_a3_the_run_ends_with_nothing_to_do(self):
         self.addCleanup(routes.apply_target, "tasmota", "sonoff")

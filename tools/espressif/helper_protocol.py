@@ -32,13 +32,14 @@ table, whole. What each answer means is its status alone (below).
 
 from __future__ import annotations
 
+import hashlib
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from typing import Callable
 
-from tools.autoflash import plans
+from tools.autoflash import plans, run_record
 from tools.autoflash.errors import NETWORK_ERRORS
 
 # The first helper with the writes, by the version /status and /info begin with.
@@ -150,6 +151,42 @@ def own_image(info: dict[str, str]) -> tuple[int | None, int | None]:
         return int(words[0], 16), int(words[2], 16)
     except (ValueError, IndexError):
         return None, None
+
+
+# The helper's own slot past its image (archive/bridge/main/main.c): its
+# Wi-Fi sector first, where a move's upload puts the details it joins with,
+# sent trailing the image (with_wifi); a sector left for the erase an upload
+# of the helper makes past what it is sent (esp_ota_begin); then the run's
+# record (routes/espressif/helper.record_at). TAIL is all of it, which its
+# slot must have room for past the image (layouts.HELPER_MOST).
+RECORD_PAST_IMAGE = 2 * plans.SECTOR
+TAIL = RECORD_PAST_IMAGE + run_record.SIZE
+# The Wi-Fi sector (WIFI_* and read_wifi_sector in main.c; a test keeps both
+# alike): WIFI_MAGIC, the name's and the password's lengths, each NUL-padded
+# to its field, then the SHA-256 of all before it; 0xff to the sector's end.
+WIFI_MAGIC = b"AFWIFIDT"
+WIFI_SSID_AT, WIFI_PASSWORD_AT, WIFI_DIGEST_AT = 10, 42, 106
+WIFI_SSID_MOST, WIFI_PASSWORD_MOST = WIFI_PASSWORD_AT - WIFI_SSID_AT, WIFI_DIGEST_AT - WIFI_PASSWORD_AT
+
+
+def wifi_sector(ssid: str, password: str) -> bytes:
+    """The helper's Wi-Fi sector holding these details. Never written to disk:
+    it holds the password."""
+    name, secret = ssid.encode("utf-8"), password.encode("utf-8")
+    if not 1 <= len(name) <= WIFI_SSID_MOST:
+        raise ValueError(f"a Wi-Fi name is 1 to {WIFI_SSID_MOST} bytes")
+    if len(secret) > WIFI_PASSWORD_MOST:
+        raise ValueError(f"a Wi-Fi password is at most {WIFI_PASSWORD_MOST} bytes")
+    body = (WIFI_MAGIC + bytes([len(name), len(secret)]) + name.ljust(WIFI_SSID_MOST, b"\0")
+            + secret.ljust(WIFI_PASSWORD_MOST, b"\0"))
+    return plans.padded(body + hashlib.sha256(body).digest())
+
+
+def with_wifi(image: bytes, ssid: str, password: str) -> bytes:
+    """The helper's `image` as a move sends it, its Wi-Fi sector trailing it
+    in the same upload: the image padded to a whole sector, so the sector
+    lands where the helper reads it, the first past its image."""
+    return plans.padded(image) + wifi_sector(ssid, password)
 
 
 def _slot(info: dict[str, str], line: str = "running slot") -> tuple[int | None, int | None]:

@@ -21,8 +21,7 @@ from tools.autoflash import (
 )
 from tools.autoflash.device import DeviceError
 from tools.autoflash.errors import Abort
-from tools.autoflash.prompts import ask_credentials, ask_password
-from tools.espressif.safeboot.prepare_imprinted_bundle import bundle_ssid
+from tools.autoflash.prompts import ask_credentials
 
 if TYPE_CHECKING:
     from tools.autoflash.context import Context
@@ -291,48 +290,6 @@ def name_with_the_wifi(ctx: Context) -> None:
     name = names.final_name(ctx, "tasmota") if ctx.state.is_done("F4") else names.our_setup_network(ctx)
     if client.at_next_save([f"Hostname {name}"]):
         output.say(f"    It lost its name with its settings ({current}): it is {name} again once it has the Wi-Fi.")
-
-
-def check_device_network(ctx: Context) -> dict[str, Any]:
-    """The device must be on the network the startup firmware will join.
-
-    After E3 the startup firmware rejoins Wi-Fi by itself, with only the details
-    in the bundle.  The device's own connection proves a network name works from
-    where it stands; the bundle must name that network.  The password cannot be
-    checked - Tasmota never reports it.
-    """
-    wanted = bundle_ssid(ctx.manifest_path)
-    if wanted is None:
-        output.say("This bundle's Wi-Fi details are not readable, so the network check is skipped.")
-        return {"network_check": "skipped"}
-    status = ctx.device.command("Status 11")
-    wifi = status.get("StatusSTS", {}).get("Wifi", {}) if isinstance(status, dict) else {}
-    connected = wifi.get("SSId")
-    signal = wifi.get("Signal")
-    output.private(wanted, "wifi-name")
-    output.private(connected, "wifi-name")
-    if not connected:
-        raise Abort(
-            "the device did not say which Wi-Fi network it is on, so the network the firmware "
-            "to come joins cannot be checked. Nothing was written"
-        )
-    output.transient_begin()
-    while connected != wanted:
-        prompts.section("The firmware to come is set up for another Wi-Fi network", [
-            f"The device is on '{connected}', but the firmware to come would join",
-            f"'{wanted}' and never come back. Nothing has been written.",
-        ])
-        output.log_only("Later the device rejoins the Wi-Fi with only the startup firmware's details.")
-        if not prompts.ask_yes_no(f"Set it up for '{connected}' instead, with its password", default=True):
-            raise Abort(f"the device is on '{connected}' but the firmware to come would join '{wanted}'")
-        ctx.adopt_wifi(connected, ask_password(connected))
-        wanted = bundle_ssid(ctx.manifest_path)
-    output.transient_end()
-    output.say(f"Network check: the device is on '{connected}', the network the startup "
-        f"firmware will join (signal {signal} dBm).")
-    warn_if_weak_signal(ctx, signal, ["After the next stage the startup firmware has",
-                                      "to rejoin on its own, and a weak signal makes that less certain."])
-    return {"network": connected, "signal_dbm": signal}
 
 
 def device_signal(device: device.Device) -> int | None:
