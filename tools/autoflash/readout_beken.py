@@ -166,8 +166,11 @@ def _poll(ctx: Context, look, wait: float):
 
 def read_whole_flash(ctx: Context, host: str) -> bytes:
     """The device's whole flash, read through OpenBeken (paced, retried chunks)."""
+    moved = output.MovedShare("read")
+
     def progress(done: int, total: int) -> None:
         output.progress(f"reading the device's memory: {100 * done // total}%")
+        moved(done, total)
 
     # A read cut off - the device switched off, the Wi-Fi gone - leaves it on
     # the readout firmware, which a readout run again finds and reads from

@@ -114,7 +114,8 @@ def wait_for_page(
 UPLOAD_STALL = 120.0
 
 
-def upload_to_bridge(payload: bytes, *, host: str = SETUP_HOST, timeout: float = UPLOAD_STALL) -> str:
+def upload_to_bridge(payload: bytes, *, host: str = SETUP_HOST, timeout: float = UPLOAD_STALL,
+                     progress: Callable[[int, int], None] | None = None) -> str:
     """POST the image to the bridge exactly as the documented curl command does.
 
     One raw body, HTTP/1.1, an explicit length and no `Expect: 100-continue` -
@@ -130,6 +131,8 @@ def upload_to_bridge(payload: bytes, *, host: str = SETUP_HOST, timeout: float =
         view = memoryview(payload)
         for offset in range(0, len(payload), 16384):
             connection.send(view[offset : offset + 16384])
+            if progress:
+                progress(min(offset + 16384, len(payload)), len(payload))
         response = connection.getresponse()
         body = response.read().decode("utf-8", errors="replace").strip()
     except (OSError, http.client.HTTPException) as exc:

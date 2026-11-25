@@ -1,0 +1,392 @@
+#!/usr/bin/env python3
+"""Where a fault lands: a point in a run, found by what the run and the device
+say as they go, never by the time since a step began - so a slower or busier
+computer, or a faster emulator, moves nothing (docs/testing.md, "Where a fault
+lands"). Both fault suites bring every fault on a point.
+
+A point is a list of marks, each looked for after the one before it:
+
+    {"event": NAME, FIELD: VALUE, ...}  one of the run's events (output.EVENTS)
+                                        with those fields
+    {"moved": PERCENT}                  a "moved" event (output.MovedShare) at
+                                        PERCENT or more: that share of a
+                                        transfer gone ("what": WHAT, of that
+                                        transfer only)
+    {"said": REGEX}                     the run's log: a release that writes no
+                                        events, or words no event marks
+    {"serial": REGEX}                   the device's serial output
+    {"serial_moved": REGEX, "percent": N}
+                                        a serial line whose two groups are done
+                                        and total, at N% or more
+    {"any": [MARK, ...]}                whichever of these comes first
+
+and `unless`, marks that, seen before the point is reached, mean it never
+came where it was looked for (the step ended first): the fault is then
+not brought at all, and the scenario says what it waited for (NOT-REACHED),
+as a finding of its own.
+
+A point is followed in the suite (Watch), or - where the moment is too short
+for the suite to act on in time, a power cut inside a write of a few
+milliseconds - inside the emulator, this file run there by its own Python
+(`python3 -I - SPEC < fault_points.py`), which acts at the point itself before
+saying where it found it (ACTIONS). It uses Python's standard library only,
+for that.
+"""
+
+from __future__ import annotations
+
+import glob
+import json
+import os
+import re
+import signal
+import sys
+import time
+
+# How often a watch looks: once the suite has a point, how long until it acts.
+POLL = 0.02
+# How often a watch looks for a new run's files (a run filed under its device
+# once it knows it), which costs more than reading what they added.
+RESCAN = 1.0
+# The emulator's power, as its `device off` switches it (container/bin/device):
+# switched here at once, not through a command that takes a moment to start.
+POWER_DIR = "/run/autoflash-emu"
+
+
+def run_files(captures: str, name: str) -> list[str]:
+    """Every run's `name` file (run.log, events.jsonl) under an emulated
+    computer's captures/: devices/, or plugs/ before 3.0.0."""
+    return sorted(glob.glob(os.path.join(captures, "*", "*", "runs", "*", name)))
+
+
+class Stream:
+    """What a set of files has added since the watch began: text, or (events)
+    JSON lines, each kept once even where a run is filed again elsewhere."""
+
+    def __init__(self, paths, events: bool = False, since: float = 0.0, start: dict | None = None,
+                 source=None):
+        self.paths = paths            # a callable listing the files
+        self.source = source          # or one giving the events themselves, as they grow
+        self.events = events
+        self.since = since
+        self.offsets = dict(start or {})
+        self.seen: set[str] = set()
+        self.items: list = []         # events, or one string of text
+        self.text = ""
+        self.scanned = 0.0
+        self.known: list[str] = []
+
+    def size(self) -> int:
+        return len(self.items) if self.events else len(self.text)
+
+    def read(self) -> None:
+        if self.source is not None:
+            # The newest run's, from its start: since the watch began, as a
+            # run just started may not be the newest yet (seen: the run
+            # before's marks taken for the next's).
+            self.items = [item for item in self.source() if item.get("at", self.since) >= self.since]
+            return
+        now = time.monotonic()
+        if now - self.scanned >= RESCAN or not self.known:
+            self.known, self.scanned = self.paths(), now
+        for path in self.known:
+            try:
+                with open(path, "rb") as f:
+                    f.seek(self.offsets.get(path, 0))
+                    data = f.read()
+            except OSError:
+                continue
+            if self.events:
+                whole = data[:data.rfind(b"\n") + 1]   # a line still being written waits
+                self.offsets[path] = self.offsets.get(path, 0) + len(whole)
+                for line in whole.decode("utf-8", "replace").splitlines():
+                    if line in self.seen:
+                        continue
+                    self.seen.add(line)
+                    try:
+                        item = json.loads(line)
+                    except ValueError:
+                        continue
+                    if isinstance(item, dict) and item.get("at", 0) >= self.since:
+                        self.items.append(item)
+            else:
+                self.offsets[path] = self.offsets.get(path, 0) + len(data)
+                self.text += data.decode("utf-8", "replace")
+
+
+def matches(mark: dict, item: dict) -> bool:
+    """Whether an event matches an event mark, or a moved one."""
+    if "moved" in mark:
+        return (item.get("event") == "moved" and item.get("percent", -1) >= mark["moved"]
+                and mark.get("what", item.get("what")) == item.get("what"))
+    return item.get("event") == mark["event"] and all(
+        item.get(key) == value for key, value in mark.items() if key != "event")
+
+
+def find(mark: dict, streams: dict, cursors: dict):
+    """Where `mark` is first, at or past the cursors: (stream, its end there),
+    or None."""
+    if "any" in mark:
+        found = [hit for hit in (find(each, streams, cursors) for each in mark["any"]) if hit]
+        return min(found, key=lambda hit: hit[2]) if found else None
+    if "event" in mark or "moved" in mark:
+        events = streams["events"].items
+        for at in range(cursors["events"], len(events)):
+            if matches(mark, events[at]):
+                return "events", at + 1, events[at].get("at", 0)
+        return None
+    stream = "serial" if "serial" in mark or "serial_moved" in mark else "said"
+    text = streams[stream].text
+    if "serial_moved" in mark:
+        for found in re.finditer(mark["serial_moved"], text[cursors[stream]:]):
+            done, total = int(found.group(1)), int(found.group(2))
+            if total and 100 * done >= mark["percent"] * total:
+                return stream, cursors[stream] + found.end(), time.time()
+        return None
+    found = re.search(mark.get("serial") or mark.get("said"), text[cursors[stream]:])
+    return (stream, cursors[stream] + found.end(), time.time()) if found else None
+
+
+def describe(marks: list) -> str:
+    """A point's marks, in words for a result's notes."""
+    def one(mark):
+        if "any" in mark:
+            return " or ".join(one(each) for each in mark["any"])
+        if "moved" in mark:
+            return f"{mark['moved']}% of {mark['what']} moved" if "what" in mark else f"{mark['moved']}% moved"
+        if "event" in mark:
+            fields = ", ".join(f"{key} {value}" for key, value in mark.items() if key != "event")
+            return f"event {mark['event']}" + (f" ({fields})" if fields else "")
+        if "serial_moved" in mark:
+            return f"serial {mark['serial_moved']!r} at {mark['percent']}%"
+        return f"{'serial' if 'serial' in mark else 'log'} {mark.get('serial') or mark.get('said')!r}"
+    return " then ".join(one(mark) for mark in marks)
+
+
+class Watch:
+    """A point followed through a run's events and log under `captures`, and
+    the device's serial output in `serial` from byte `serial_from`, from the
+    epoch's `since` on - or through the events `events_of()` gives, the
+    newest run's from its start. poll() says "waiting", "reached" or "missed".
+    With `within_run`, the run ending (its "ended" event) misses the point too."""
+
+    def __init__(self, marks: list, captures: str | None, serial: str | None = None, since: float = 0.0,
+                 unless: list | None = None, within_run: bool = True, serial_from: int | None = None,
+                 events_of=None):
+        self.marks, self.unless, self.within_run = list(marks), list(unless or []), within_run
+        said_start = {path: os.path.getsize(path) for path in run_files(captures, "run.log")
+                      if os.path.exists(path)} if captures else {}
+        if serial and serial_from is None:
+            serial_from = os.path.getsize(serial) if os.path.exists(serial) else 0
+        self.streams = {
+            "events": Stream(lambda: run_files(captures, "events.jsonl") if captures else [], events=True,
+                             since=since, source=events_of),
+            "said": Stream(lambda: run_files(captures, "run.log") if captures else [], start=said_start),
+            "serial": Stream(lambda: [serial] if serial else [], start={serial: serial_from} if serial else {}),
+        }
+        self.serial_from = serial_from or 0
+        self.cursors = {name: 0 for name in self.streams}
+        self.next = 0
+        self.found: list[str] = []
+        self.serial_at_first = None    # the device's serial output as the first mark came (bytes in)
+
+    def lag(self) -> float | None:
+        """How long after the run's last event the point was reached: how late
+        a fault lands on an event, the suite's own delay."""
+        events = [item.get("at") for item in self.streams["events"].items[:self.cursors["events"]]]
+        return round(time.time() - events[-1], 3) if events and events[-1] else None
+
+    def serial_offset(self, chars: int) -> int:
+        """The serial log's byte offset `chars` characters into what was read."""
+        return self.serial_from + len(self.streams["serial"].text[:chars].encode("utf-8"))
+
+    def poll(self) -> str:
+        before = {name: stream.size() for name, stream in self.streams.items()}
+        for stream in self.streams.values():
+            stream.read()
+        while self.next < len(self.marks):
+            hit = find(self.marks[self.next], self.streams, self.cursors)
+            if not hit:
+                break
+            stream, end, _ = hit
+            if self.unless:
+                ended = [miss for miss in (find(mark, self.streams, self.cursors) for mark in self.unless)
+                         if miss and miss[0] == stream and miss[1] < end]
+                if ended:
+                    return "missed"
+            self.found.append(describe([self.marks[self.next]]))
+            # What came in the same look as this mark may have come just after
+            # it: the other streams carry on from where they were before it.
+            for name in self.streams:
+                self.cursors[name] = end if name == stream else max(self.cursors[name], before[name])
+            if self.next == 0:
+                self.serial_at_first = self.serial_offset(self.cursors["serial"])
+            self.next += 1
+        if self.next == len(self.marks):
+            return "reached"
+        if any(find(mark, self.streams, self.cursors) for mark in self.unless):
+            return "missed"
+        if self.within_run and any(item.get("event") == "ended" for item in self.streams["events"].items):
+            return "missed"
+        return "waiting"
+
+
+# What a watch run inside the emulator does the moment it reaches its point:
+# the device's power cut as `device off` cuts it, or the tool killed outright
+# as in a crash (the patterns as pkill -f takes them).
+def power_off() -> None:
+    with open(os.path.join(POWER_DIR, "power"), "w", encoding="utf-8") as power:
+        power.write("off\n")
+    open(os.path.join(POWER_DIR, "power-cut"), "a", encoding="utf-8").close()
+    try:
+        with open(os.path.join(POWER_DIR, "qemu.pid"), encoding="utf-8") as pid:
+            os.kill(int(pid.read().strip()), signal.SIGKILL)
+    except (OSError, ValueError):
+        pass
+
+
+def kill(patterns: list) -> None:
+    """Every process whose command line `patterns` matches (as pkill -f
+    would) killed outright - but this watch, whose own command line names
+    them: seen, pkill took the watch for the tool and killed it first."""
+    for entry in os.listdir("/proc"):
+        if not entry.isdigit() or int(entry) == os.getpid():
+            continue
+        try:
+            with open(f"/proc/{entry}/cmdline", "rb") as cmdline:
+                command = cmdline.read().replace(b"\0", b" ").decode("utf-8", "replace")
+        except OSError:
+            continue
+        if any(re.search(pattern, command) for pattern in patterns):
+            try:
+                os.kill(int(entry), signal.SIGKILL)
+            except OSError:
+                pass
+
+
+def in_emulator(spec: dict) -> dict:
+    """A watch inside the emulator (the module's own command line): until its
+    point, the stop file `spec["stop"]` appearing, or `spec["limit"]` seconds;
+    then the action, at once."""
+    watch = Watch(spec["marks"], spec["captures"], spec.get("serial"), spec.get("since", 0.0),
+                  spec.get("unless"), spec.get("within_run", True), spec.get("serial_from"))
+    deadline = time.monotonic() + spec.get("limit", 7200)
+    state, flash_first, lag = "waiting", None, None
+    slow = Slowed() if spec.get("slow") else None
+    try:
+        while state == "waiting":
+            if os.path.exists(spec["stop"]) or time.monotonic() > deadline:
+                state = "stopped"
+                break
+            state = watch.poll()
+            if spec.get("flash") and watch.next and flash_first is None:
+                flash_first = flash_region(spec["flash"])
+            if state == "waiting":
+                if slow is not None and watch.next:
+                    slow.step()   # the device let run a moment, then held while it is looked at
+                else:
+                    time.sleep(POLL)
+        serial_at = flash_cut = None
+        if state == "reached" and spec.get("action") == "power-off":
+            power_off()   # SIGKILL takes a QEMU held too
+    finally:
+        if slow is not None:
+            slow.end()
+    if state == "reached":
+        if spec.get("action") == "kill":
+            kill(spec.get("patterns", []))
+        lag = watch.lag()
+        serial = spec.get("serial")
+        serial_at = os.path.getsize(serial) if serial and os.path.exists(serial) else None
+        if spec.get("flash") and spec.get("action") == "power-off":
+            flash_cut = flash_region(spec["flash"], settled=True)
+    return {"state": state, "found": watch.found, "serial_at_first": watch.serial_at_first,
+            "serial_at": serial_at, "lag": lag, "flash_first": flash_first, "flash_cut": flash_cut}
+
+
+class Slowed:
+    """The emulated device run in moments, held between them while the watch
+    looks (`slow` in a spec): a write of one sector is over in less time than
+    a look takes, so a cut on its first line comes after its last unless the
+    device waits for the watch. SIGSTOP and SIGCONT to its QEMU."""
+
+    RUN = 0.001   # how long it runs between looks, at most
+
+    def __init__(self) -> None:
+        self.pid: int | None = None
+
+    def qemu(self) -> int | None:
+        try:
+            with open(os.path.join(POWER_DIR, "qemu.pid"), encoding="utf-8") as pid:
+                return int(pid.read().strip())
+        except (OSError, ValueError):
+            return None
+
+    def step(self) -> None:
+        self.pid = self.qemu()
+        if self.pid is None:
+            time.sleep(POLL)
+            return
+        try:
+            os.kill(self.pid, signal.SIGCONT)
+            time.sleep(self.RUN)
+            os.kill(self.pid, signal.SIGSTOP)
+        except OSError:
+            self.pid = None
+
+    def end(self) -> None:
+        if self.pid is not None:
+            try:
+                os.kill(self.pid, signal.SIGCONT)
+            except OSError:
+                pass
+
+
+def flash_region(where: dict, settled: bool = False) -> str | None:
+    """The emulated device's flash at `where` ({"path", "at", "length"}), in
+    hex: as the point's first mark came, and once its power is cut
+    (`settled`: once its emulator has let go of it, a moment at most)."""
+    if settled:
+        pid = os.path.join(POWER_DIR, "qemu.pid")
+        for _ in range(250):   # 5 s at most: QEMU gone, its last writes in the file
+            if not os.path.exists(pid):
+                break
+            time.sleep(POLL)
+    try:
+        with open(where["path"], "rb") as flash:
+            flash.seek(where["at"])
+            return flash.read(where["length"]).hex()
+    except OSError:
+        return None
+
+
+# -- where a cut in one of the helper's writes landed ---------------------------
+# The helper's own lines as it writes (archive/bridge/main/main.c): a write
+# received and about to change the flash, each sector of the bootloader or
+# the partition table erased (either is broken from then until the write is
+# done), and the write done and read back; an upload into its other slot
+# begun and done.
+HELPER_LINE = re.compile(r"autoflash_bridge: (writing|erased|wrote|uploading|uploaded) ")
+POWERED_OFF = "===== device powered off"
+
+
+def where_cut(serial: str) -> str:
+    """Where a power cut landed in the helper's writes, from the device's serial
+    output from the point's first mark to the cut: "before" any write began,
+    "inside" the bootloader or table (a sector of it erased, the write not
+    done), "during" another write (begun, not done), or "after" the last
+    write begun (done). A write's end said before the first begins is an
+    earlier write's, which came in the same look as the first mark (Watch)."""
+    cut = serial.find(POWERED_OFF)
+    lines = HELPER_LINE.findall(serial if cut < 0 else serial[:cut])
+    begins = [at for at, line in enumerate(lines) if line in ("writing", "uploading")]
+    if not begins:
+        return "before"
+    lines = lines[begins[-1]:]   # the last write begun
+    if lines[-1] in ("wrote", "uploaded"):
+        return "after"
+    return "inside" if "erased" in lines else "during"
+
+
+if __name__ == "__main__":
+    print(json.dumps(in_emulator(json.loads(sys.argv[1]))), flush=True)

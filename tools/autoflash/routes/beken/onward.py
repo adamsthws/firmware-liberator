@@ -89,6 +89,7 @@ def serve_to_device(ctx: Context, image: bytes, what: str, fetch: Callable[[str]
             unstick = None
             fetch(url)
         asked = time.monotonic()
+        moved = output.MovedShare(what)
         while time.monotonic() - started < FETCH_WAIT:
             served = server.unique_bytes_served()
             if served == len(image):
@@ -106,6 +107,7 @@ def serve_to_device(ctx: Context, image: bytes, what: str, fetch: Callable[[str]
                 fetch(url)
                 started = asked = time.monotonic()
             output.progress(f"the device is fetching {what}: {100 * served // len(image)}%")
+            moved(served, len(image))
             time.sleep(2)
         else:
             raise StoppedPartWay(

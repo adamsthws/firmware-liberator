@@ -53,9 +53,15 @@ CTRL_C_LOGGED = "Ctrl-C pressed"
 #   began    a step began (step); done: it ended done; again: a later step found it
 #            had not taken, and it is done again (step, restarted: the device first)
 #   phase    a point within a step or readout that has no step of its own (phase:
-#            PHASES)
+#            PHASES; and each helper plan step's "<plan>-<what it writes>", a
+#            Berry phase's "<phase>-fetched" as the device takes its instructions
+#            and "<phase>-layout" as it takes the new memory layout)
 #   resent   the upgrade command sent again, the device not having asked for its
 #            firmware (attempt; tools/ewelink/ota_push.py)
+#   moved    a share of a transfer has gone between this computer and the device,
+#            each time it reaches the next MOVED_STEP percent (what: the transfer,
+#            percent): the fault suites bring a fault part way through a step by
+#            it, not by the time since the step began (moved, MovedShare)
 #   join     the person was asked to join a device's network (network); joined:
 #            this computer has; home: asked to go back to their own Wi-Fi
 #   wait     a wait the run explained on screen began (wait: what for, as working()
@@ -65,8 +71,8 @@ CTRL_C_LOGGED = "Ctrl-C pressed"
 #            for a key once it is done), or once it has stopped (any other line it
 #            logs that SWITCH_OFF_AND_ON matches)
 EVENTS = "events.jsonl"
-PHASES = frozenset({"backup", "settings-reset", "template", "own-layout", "read", "read-done", "back",
-                    "back-done", "serving"})
+PHASES = frozenset({"backup", "backup-stopped", "backup-resumed", "settings-reset", "template", "own-layout",
+                    "read", "read-done", "back", "back-done", "serving", "give-wifi", "given-joined", "promoted"})
 # Advice to switch the device off and on, however worded: each message saying it
 # matches, though wrapped over two lines (tests/autoflash/test_output.py holds
 # them to it).
@@ -308,6 +314,27 @@ def event(name: str, **fields: object) -> None:
         path = events_path()
         if path is not None:
             write_event(path, name, **fields)
+
+
+# How finely a transfer's share is told (moved): in steps of this many percent.
+MOVED_STEP = 5
+
+
+class MovedShare:
+    """A transfer's share, told as a "moved" event (EVENTS) each time it reaches
+    the next MOVED_STEP percent: one a transfer, its `what` naming it. `write`
+    is the event writer, for a helper program with its own (write_event)."""
+
+    def __init__(self, what: str, write: Callable[..., None] | None = None) -> None:
+        self.what, self.write, self.told = what, write or event, 0   # nothing at 0%: no share moved yet
+
+    def __call__(self, done: int, total: int) -> None:
+        if total <= 0:
+            return
+        percent = min(100, 100 * done // total) // MOVED_STEP * MOVED_STEP
+        if percent > self.told:
+            self.told = percent
+            self.write("moved", what=self.what, percent=percent)
 
 
 def events_path() -> Path | None:

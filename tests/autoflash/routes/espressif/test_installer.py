@@ -712,6 +712,26 @@ class StockBackupTests(unittest.TestCase):
             progress(0x100000, 0x400000)
         shown.assert_called_once_with("backing up: 1,024 of 4,096 KiB")
 
+    def test_the_backups_stop_and_its_read_on_are_events(self):
+        # The fault suites judge a backup cut off part way by them, and bring
+        # a fault part way through it by its share moved.
+        stopped = dump_stock_flash.IncompleteDump("the read stopped at 0x40000: gone")
+        stopped.at = 0x40000
+        events = []
+        with mock.patch.object(dump_stock_flash, "read_dump", side_effect=stopped), \
+                mock.patch.object(output, "event", side_effect=lambda name, **fields: events.append((name, fields))), \
+                mock.patch.object(output, "say"), mock.patch.object(output, "progress_clear"):
+            with self.assertRaises(dump_stock_flash.IncompleteDump):
+                installer.read_for_backup("192.0.2.51", {0: b"x" * dump_stock_flash.RANGE})
+        self.assertEqual(events, [("phase", {"phase": "backup-resumed"}),
+                                  ("phase", {"phase": "backup-stopped", "stopped_at": 0x40000})])
+        with mock.patch.object(dump_stock_flash, "read_dump", return_value=self.dump) as read, \
+                mock.patch.object(output, "event", side_effect=lambda name, **fields: events.append((name, fields))), \
+                mock.patch.object(output, "progress"), mock.patch.object(output, "progress_clear"):
+            installer.read_for_backup("192.0.2.51", {})
+            read.call_args.args[1](0x100000, 0x400000)
+        self.assertEqual(events[-1], ("moved", {"what": "backup", "percent": 25}))
+
     def test_a_bridge_that_cannot_read_flash_means_no_backup(self):
         import urllib.error
         missing = urllib.error.HTTPError("http://x/flash", 404, "Not Found", {}, None)

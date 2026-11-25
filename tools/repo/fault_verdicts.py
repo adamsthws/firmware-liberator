@@ -604,10 +604,21 @@ def verdict(row: dict) -> str:
     return row.get(VERDICT) or row.get(OLD_VERDICT) or "HARNESS-ERROR"
 
 
-# The verdicts a batch takes as done, and does not run again: a pass, and a
+# The verdicts a batch takes as done, and does not run again: a pass, a
 # packet to change that the step never sent (NO-TRAFFIC), which a run again
-# would find the same.
-DONE = frozenset({"PASS", "NO-TRAFFIC"})
+# would find the same, and a device left unable to start by a cut its flash
+# shows landed inside the bootloader's or the table's write (EXPECTED-BRICK).
+DONE = frozenset({"PASS", "NO-TRAFFIC", "EXPECTED-BRICK"})
+# A row's mark that its fault was brought at a point of its run
+# (tools/repo/fault_points.py): a row without, from before, had it timed by a
+# share of the step's usual length, and is not taken as done (done).
+POINTS = "points"
+
+
+def done(row: dict) -> bool:
+    """Whether a batch takes a results row's scenario as done (DONE), its
+    fault brought at its point (POINTS)."""
+    return verdict(row) in DONE and bool(row.get(POINTS))
 
 
 def rows(results: Path) -> list[dict]:

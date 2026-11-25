@@ -22,7 +22,9 @@ import time
 import urllib.error
 import urllib.parse
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
+
+from . import output
 
 
 class DeviceError(RuntimeError):
@@ -125,8 +127,26 @@ def _keep_alive(sock: socket.socket) -> None:
             pass
 
 
+class ToldBody:
+    """An upload's body, its share told as each piece goes (output.MovedShare),
+    by which the fault suites bring a fault part way through it."""
+
+    PIECE = 16 * 1024
+
+    def __init__(self, data: bytes, what: str) -> None:
+        self.data, self.moved = data, output.MovedShare(what)
+
+    def __len__(self) -> int:
+        return len(self.data)
+
+    def pieces(self) -> Iterator[bytes]:
+        for at in range(0, len(self.data), self.PIECE):
+            yield self.data[at:at + self.PIECE]
+            self.moved(min(at + self.PIECE, len(self.data)), len(self.data))
+
+
 def _exchange(host: str, method: str, target: str, headers: dict[str, str],
-              body: bytes | None, timeout: float) -> tuple[int, str, Any, bytes]:
+              body: bytes | ToldBody | None, timeout: float) -> tuple[int, str, Any, bytes]:
     """One HTTP request and its (status, reason, headers, body).
 
     Connecting is given `timeout`, and a failure raises URLError, as urllib
@@ -151,7 +171,11 @@ def _exchange(host: str, method: str, target: str, headers: dict[str, str],
             connection.sock.settimeout(HOLD_SECONDS)
             _keep_alive(connection.sock)
             try:
-                connection.request(method, target, body=body, headers=headers)
+                if isinstance(body, ToldBody):
+                    connection.request(method, target, body=body.pieces(),
+                                       headers={**headers, "Content-Length": str(len(body))})
+                else:
+                    connection.request(method, target, body=body, headers=headers)
             except OSError as exc:
                 raise urllib.error.URLError(exc) from exc
             response = connection.getresponse()
@@ -225,7 +249,7 @@ class Device:
         return {}
 
     def _request(self, method: str, path: str, params: dict[str, str], timeout: float,
-                 body: bytes | None = None, headers: dict[str, str] | None = None) -> bytes:
+                 body: bytes | ToldBody | None = None, headers: dict[str, str] | None = None) -> bytes:
         """The reply's body; an error status raises HTTPError, and a redirect
         is followed, as urllib does."""
         # A web password goes as every Tasmota page wants it, HTTP Basic; the
@@ -687,7 +711,7 @@ class Device:
         except (DeviceError, urllib.error.URLError, OSError):
             if page != "/up":
                 raise  # a restore must arm the restore page, or the file is taken as firmware
-        reply = self._request("POST", "/u2", {"fsz": str(len(payload))}, timeout, body=body,
+        reply = self._request("POST", "/u2", {"fsz": str(len(payload))}, timeout, body=ToldBody(body, filename),
                               headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
         page = reply.decode("utf-8", errors="replace")
         # A refusal comes back as an ordinary page: seen in the fault matrix,

@@ -218,8 +218,11 @@ def _read_region(host: str) -> bytes:
     """The device's own data, read through OpenBeken."""
     start, size = records.BEKEN_REGION
 
+    moved = output.MovedShare("backup")
+
     def progress(done: int, total: int) -> None:
         output.progress(f"reading the device's own data: {100 * done // total}%")
+        moved(done, total)
     return openbeken.read_flash(host, start, size, progress=progress)
 
 

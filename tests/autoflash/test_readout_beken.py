@@ -442,8 +442,13 @@ class ReadWholeFlashTests(unittest.TestCase):
                 mock.patch.object(rb.openbeken, "read_flash", return_value=b"\xff" * rb.WHOLE_FLASH) as read:
             self.assertEqual(rb.read_whole_flash(a_ctx(), "192.0.2.60"), b"\xff" * rb.WHOLE_FLASH)
         self.assertEqual(read.call_args.args, ("192.0.2.60", 0, rb.WHOLE_FLASH))   # all of it, from the start
-        start, end, _ = fault_suite.READOUT_PHASES["read"]
+        start, end = fault_suite.READOUT_PHASES["read"]
         self.assertLess(logged.index(("phase", {"phase": start})), logged.index(("phase", {"phase": end})))
+        # Its share told as it goes, by which the suite brings a fault part way.
+        with mock.patch.object(output, "progress"), \
+                mock.patch.object(output, "event", side_effect=lambda name, **f: logged.append((name, f))):
+            read.call_args.kwargs["progress"](rb.WHOLE_FLASH // 2, rb.WHOLE_FLASH)
+        self.assertEqual(logged[-1], ("moved", {"what": "read", "percent": 50}))
         self.assertIn("Reading the device's memory...", logged)
 
     def test_a_read_cut_off_says_why_plainly(self):

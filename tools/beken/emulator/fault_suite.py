@@ -37,12 +37,13 @@ does for the Espressif devices.
                                         machine's suite folders, for their times)
 
 Each scenario: a run of the tool from a starting device (a fresh dump for
-Sonoff's firmware, a saved one otherwise); when the step under test has been
-going for a share of its usual time (40%, and 10% and 90% at the steps that
-write), the fault; then the tool run again, as a person would - switching the
-device off and on where the run says to - until the device is converted, or four
-runs fail. Every scenario also checks the fault landed while its step was
-under way (MISTIMED if not), and that the converting run's report says its
+Sonoff's firmware, a saved one otherwise); at a point of the step under test,
+found by the run's own events - a share of the step's data moved (40%, and
+10% and 90% at the steps that write), or the step begun where it moves none:
+point, tools/repo/fault_points.py - the fault; then the tool run again, as a
+person would - switching the device off and on where the run says to - until
+the device is converted, or four runs fail. A point that never came in its
+step is NOT-REACHED. Every scenario also checks that the converting run's report says its
 end-of-run checks passed, on a device with a meter (the S61) the emulated
 meter confirming the relay switched (FAIL-CHECKS if not:
 tools/repo/fault_verdicts.py),
@@ -135,7 +136,7 @@ from tools.autoflash.routes import beken  # noqa: E402
 from tools.autoflash.routes.beken import images as beken_images  # noqa: E402
 from tools.beken.emulator import folders  # noqa: E402
 from tools.ewelink.stub_cloud import accounts  # noqa: E402
-from tools.repo import batch_workers, cpu_load, disk_space, emulator_instances, emulator_stats, fault_status, fault_verdicts, fault_yield, own_build, prune_captures, scenario_times  # noqa: E402
+from tools.repo import batch_workers, cpu_load, disk_space, emulator_instances, emulator_stats, fault_points, fault_status, fault_verdicts, fault_yield, own_build, prune_captures, scenario_times  # noqa: E402
 from tools.repo.earlier_attempts import keep_earlier  # noqa: E402
 from tools.repo.memory_pressure import MemoryWatch  # noqa: E402
 
@@ -150,24 +151,49 @@ RESULTS = OUT / "results.jsonl"
 ACCOUNT = ("EWELINK_EMAIL=someone@example.invalid\nEWELINK_PASSWORD=made-up-password\n"
            "AUTOFLASH_WIFI_SSID=AutoflashNet\nAUTOFLASH_WIFI_PASSWORD=autoflash1234\n")
 
-# Each direction's steps that write to or wait on the device, with how long each
-# took in passing runs, in seconds: a fault lands at a share of it.
+# Each direction's steps that write to or wait on the device, in order. A fault
+# lands at a point in its step, found by what the run and the device say
+# (point), as the Espressif suite's do: never by how long a step usually takes.
 ROUTES = {
-    "sonoff>openbeken": {"B2": 30, "K1": 27, "B4": 12},
-    "sonoff>esphome": {"B2": 32, "J1": 28, "B4": 12, "J2": 14, "K2": 30},
-    "openbeken>esphome": {"B4": 12, "O1": 12, "K2": 31},
-    "openbeken>sonoff": {"O2": 24, "K3": 75},
-    "esphome>openbeken": {"E1": 6, "K1": 27, "B4": 12},
-    "esphome>sonoff": {"E2": 15, "K3": 80},
+    "sonoff>openbeken": ("B2", "K1", "B4"),
+    "sonoff>esphome": ("B2", "J1", "B4", "J2", "K2"),
+    "openbeken>esphome": ("B4", "O1", "K2"),
+    "openbeken>sonoff": ("O2", "K3"),
+    "esphome>openbeken": ("E1", "K1", "B4"),
+    "esphome>sonoff": ("E2", "K3"),
     # A device a run to ESPHome left on the interim firmware, found by a new run.
     # Kept as OpenBeken, J3 waits for its restart: K1 finds it answering.
-    "interim>esphome": {"B4": 12, "J2": 14, "K2": 30},
-    "interim>openbeken": {"J3": 15, "B4": 12},
-    "interim>sonoff": {"B4": 12, "J4": 24, "K3": 75},
+    "interim>esphome": ("B4", "J2", "K2"),
+    "interim>openbeken": ("J3", "B4"),
+    "interim>sonoff": ("B4", "J4", "K3"),
     # A device on the firmware of the release before, updated (prep_update).
-    "outdated>openbeken": {"U3": 14, "U4": 20},
-    "outdated>esphome": {"U1": 7, "U2": 20},
+    "outdated>openbeken": ("U3", "U4"),
+    "outdated>esphome": ("U1", "U2"),
 }
+# The steps that move no data - waits for a firmware to start and join, and
+# J3's rename - faulted as they start; every other at `at`% of its data
+# moved (output.MovedShare), before it is done, or NOT-REACHED.
+STILL_STEPS = {"K1", "J1", "K2", "K3", "J3", "U2", "U4"}
+
+
+# ESPHome starting, in its serial output.
+ESPHOME_STARTS = r"\[app:\d+\]: Running through setup\(\)"
+# Where a fault lands but at its step's point (point): the home network
+# gone where ESPHome raises its own (fallback) as ESPHome starts, so that it
+# cannot join, as a share of K2's wait would be no point at all.
+FAULT_POINTS = {("K2", "fallback"): [{"serial": ESPHOME_STARTS}]}
+
+
+def point(step: str, at, fault: str | None = None) -> tuple[list, list]:
+    """Where a fault at `at` of `step`, or of a readout's phase, lands:
+    (marks, unless) for fault_points.Watch."""
+    if (step, fault) in FAULT_POINTS:
+        return [{"event": "began", "step": step}, *FAULT_POINTS[(step, fault)]], [{"event": "done", "step": step}]
+    if step in READOUT_PHASES:
+        begins, ends = READOUT_PHASES[step]
+        return ([{"event": "phase", "phase": begins}, {"moved": at}], [{"event": "phase", "phase": ends}])
+    began, done = {"event": "began", "step": step}, {"event": "done", "step": step}
+    return ([began] if step in STILL_STEPS else [began, {"moved": at}]), [done]
 # The kind of device the suite emulates: an S61, from its public dump. Another
 # Beken device's flash (AUTOFLASH_BEKEN_EMU_FLASH) is said by
 # AUTOFLASH_BEKEN_EMU_FLASH_DEVICE, its key, which its emulator stats are of.
@@ -217,8 +243,12 @@ OWN_HANDLING = [("cancel", "continue"), ("cancel", "new"), ("ctrlc", "apart"), (
 # another as the tool sends again, or twice running as the device fetches on (double).
 NETWORK = [("weak", 60), ("corrupt", "once"), ("double", "deviceoff-1"), ("double", "outage-30")]
 # How long a double waits for the run to send its command again before the
-# second fault comes anyway, the step still under way (cut_as_sent_again).
+# second fault comes anyway, the step still under way (cut_as_sent_again): a
+# limit; the second then comes as the step's data goes on (DOUBLE_AT).
 RESENT_WITHIN = 60
+# Where a double's second fault lands, the run riding out the first: once
+# this much of the step's data has moved.
+DOUBLE_AT = 80
 # Where Ctrl-C twice can switch to the other firmware (cancel-switch); and
 # what a run says, refusing to switch part way, to start again with --new.
 OTHER = {"openbeken": "esphome", "esphome": "openbeken"}
@@ -279,14 +309,13 @@ OPENBEKEN_CHECK = ["sonoff>openbeken:B4:crash-1", "sonoff>esphome:J2:badimage-on
 
 # Readouts (cli.py readout, unattended, docs/readouts.md) of a device fresh from
 # Sonoff's firmware: each phase where the fault matters most, the run's events
-# (output.PHASES) as it starts and ends, and how long it lasts in the emulator
-# (seconds).
-# The read is 256 paced chunks of 16 KB - B4 reads 8 of them in 12 s. Putting
-# Sonoff's firmware back is the readout OpenBeken fetching it (O2's 24 s), then
-# the bootloader writing it in and Sonoff's firmware starting (K3's 75 s): its
-# faults land at 10%, in the fetch, the part only the readout has - the
-# bootloader's write is the conversions' own, cut in their apply scenarios.
-READOUT_PHASES = {"read": ("read", "read-done", 400), "back": ("back", "back-done", 100)}
+# (output.PHASES) as it starts and ends.
+# The read is 256 paced chunks of 16 KB. Putting Sonoff's firmware back is the
+# readout OpenBeken fetching it, then the bootloader writing it in and
+# Sonoff's firmware starting: its faults land at 10% of the fetch, the part
+# only the readout has - the bootloader's write is the conversions' own, cut
+# in their apply scenarios.
+READOUT_PHASES = {"read": ("read", "read-done"), "back": ("back", "back-done")}
 READOUT_FAULTS = [("read", "deviceoff", 1, 40), ("read", "outage", 30, 40), ("read", "crash", 1, 40),
                   ("back", "deviceoff", 1, 10), ("back", "outage", 30, 10)]
 # And in the read, the longest phase, what a conversion's steps that write
@@ -316,9 +345,14 @@ READOUTS = ("readout", "readout-all")
 # ELSEWHERE_STEPS; timed as any crash at 40% of its step.
 ELSEWHERE_STEPS = {"sonoff>esphome": ("J1", "B4", "J2")}
 ELSEWHERE = "elsewhere"
-# How long a run carried on elsewhere waits for the interim firmware to answer
-# first: J1's own wait for it (arrived.ARRIVAL_WAIT).
+# How long a run carried on elsewhere waits for the interim firmware to be up
+# first, at most: J1's own wait for it (arrived.ARRIVAL_WAIT).
 ELSEWHERE_WAIT = 180.0
+# The interim firmware up, as its serial output says (fault_points marks):
+# OpenBeken's page served, then its Wi-Fi joined. The serial log begins
+# afresh with each scenario (Instance.reset), on Sonoff's firmware, which
+# says neither.
+INTERIM_UP = [{"serial": r"Info:HTTP:TCP server listening"}, {"serial": r"WIFI_STA_CONNECTED"}]
 READOUT_ALL_FAULTS = [("read", "deviceoff", 1), ("read", "crash", 1)]
 
 
@@ -695,6 +729,25 @@ def wait_for_step(instance: Instance, step: str, run: subprocess.Popen, limit: f
     return False
 
 
+def at_point(instance: Instance, marks: list, unless: list, run: subprocess.Popen | None, since: float,
+             limit: float = RUN_LIMIT) -> str:
+    """Until the run and the device reach `marks` (fault_points.Watch) from the
+    epoch's `since`: "reached", or "missed" where `unless` comes first, or the
+    run ends or takes too long. Followed here, through the newest run's
+    events, as nothing in a Beken step is over in less than a look takes."""
+    watch = fault_points.Watch(marks, None, str(instance.state / "serial.log"), since=since, unless=unless,
+                               events_of=instance.last_events)
+    deadline = time.monotonic() + limit
+    while time.monotonic() < deadline:
+        state = watch.poll()
+        if state != "waiting":
+            return state
+        if run is not None and run.poll() is not None:
+            return "reached" if watch.poll() == "reached" else "missed"
+        time.sleep(STEP_POLL)
+    return "missed"
+
+
 def asked_to_switch(instance: Instance) -> bool:
     """Whether the newest run's last words told the person to switch the device
     off and on (fault_verdicts.advised_to_switch)."""
@@ -806,9 +859,6 @@ WEAK_OFF = "tc qdisc del dev eth0 root; tc qdisc del dev eth0 ingress"
 # its data changed past any header and its checksum made good, each way on the
 # computer's Wi-Fi: the Espressif suite's corrupt_filter, by the same length
 # bands, as the computer sends and takes them.
-SHORT_STEP = 5
-
-
 def corrupt_on(every: int) -> str:
     from tools.espressif.emulator.fault_suite import LENGTHS, corrupt_filter
     return "; ".join(["tc qdisc add dev eth0 clsact"] + [
@@ -819,15 +869,21 @@ def corrupt_on(every: int) -> str:
 CORRUPTED = re.compile(r"pedit.*?Sent \d+ bytes (\d+) pkt", re.S)
 
 
-def corrupt(instance: Instance, length: float, notes: dict) -> None:
-    """Packets changed until one has been, or a minute, as the Espressif suite's."""
-    done = as_root(instance, corrupt_on(2 if length <= SHORT_STEP else 20))
+# The longest a corrupt fault stays on, waiting for a packet to change: a
+# limit only, the step ending first, as the Espressif suite's.
+CORRUPT_AT_MOST = 1800
+
+
+def corrupt(instance: Instance, notes: dict, ended: Callable[[], bool] = lambda: False) -> None:
+    """Packets changed until one has been, or the step is `ended`, as the
+    Espressif suite's."""
+    done = as_root(instance, corrupt_on(20))
     if done.returncode:
         not_applied(notes, f"the packet changer: {done.stderr.strip()[-120:]}")
         as_root(instance, "tc qdisc del dev eth0 clsact")
         return
-    edited, deadline = 0, time.monotonic() + 60
-    while not edited and time.monotonic() < deadline:
+    edited, deadline = 0, time.monotonic() + CORRUPT_AT_MOST
+    while not edited and time.monotonic() < deadline and not ended():
         time.sleep(0.2)
         shown = as_root(instance, "tc -s filter show dev eth0 egress; tc -s filter show dev eth0 ingress").stdout
         edited = sum(int(n) for n in CORRUPTED.findall(shown))
@@ -888,9 +944,11 @@ def sign_in_again(instance: Instance, notes: dict) -> None:
         not_applied(notes, "the sign-in beside the run")
 
 
-def inject(instance: Instance, fault: str, arg, notes: dict, target: str = "", length: float = 30) -> None:
+def inject(instance: Instance, fault: str, arg, notes: dict, target: str = "",
+           ended: Callable[[], bool] = lambda: False) -> None:
     """The fault, now: `target`, what the run is to (for a second run beside
-    it); `length`, how long its step usually takes."""
+    it); `ended`, whether its step is over (a changed packet waits for one
+    until then)."""
     if fault == "deviceoff":
         if not cut_power(instance, arg):
             not_applied(notes, "the device switched off")
@@ -930,7 +988,7 @@ def inject(instance: Instance, fault: str, arg, notes: dict, target: str = "", l
         time.sleep(arg)
         as_root(instance, WEAK_OFF)
     elif fault == "corrupt":
-        corrupt(instance, length, notes)
+        corrupt(instance, notes, ended)
     elif fault == "cancel":
         signal_tool(instance, "INT", notes)
         time.sleep(1)
@@ -1416,16 +1474,21 @@ def cut_as_sent_again(instance: Instance, run: subprocess.Popen, sc: dict, notes
     Espressif suite's double is."""
     def resent() -> int:   # the command sent again (tools/ewelink/ota_push, output.EVENTS)
         return sum(item["event"] == "resent" for item in instance.last_events())
-    before = resent()
-    delay = ROUTES[sc["route"]][sc["step"]] * sc["at"] / 100
+    # The run under way, its events from its start: none before the watch to leave out.
+    before, since = resent(), 0.0
+    done = {"event": "done", "step": sc["step"]}
     if doubled(sc)[0] == "outage":
         # The device fetches on through an outage, needing nothing sent again:
-        # the second as soon as the step has gone on a while.
-        time.sleep(delay)
-        if run.poll() is not None or happened(instance, "done", step=sc["step"]):
+        # the second as the step's data goes on (DOUBLE_AT).
+        # From the step's start: the run's events from its own, where an
+        # earlier step's transfer went past DOUBLE_AT too.
+        if at_point(instance, [{"event": "began", "step": sc["step"]}, {"moved": DOUBLE_AT}], [done], run,
+                    since) != "reached":
             return False
     elif wait_for(run, lambda: resent() > before, limit=RESENT_WITHIN):
-        time.sleep(delay)
+        # Sent again: at the same share of what is sent again.
+        if at_point(instance, [{"event": "resent"}, {"moved": sc["at"]}], [done], run, since) != "reached":
+            return False
     elif run.poll() is not None or happened(instance, "done", step=sc["step"]):
         return False
     inject(instance, *doubled(sc), notes)
@@ -1457,6 +1520,7 @@ def backup_whole(instance: Instance) -> bool:
 
 
 def step_scenario(instance: Instance, sc: dict, target: str, log: Path, notes: dict) -> dict:
+    started = time.time()
     run = instance.tool(target, log, new=True)
     # A run a fault ended reaches its later steps only through runs again, with
     # the switch off and on the tool asks for, as a person would.
@@ -1465,20 +1529,26 @@ def step_scenario(instance: Instance, sc: dict, target: str, log: Path, notes: d
         run.wait(timeout=60)
         reruns += 1
         if reruns > RECOVERY_RUNS or converted(log):
-            return dict(verdict="NOT-FIRED")
+            notes["not_reached"] = f"{sc['step']}: never begun"
+            return dict(verdict="NOT-REACHED")
         recover(instance, target, notes)
+        started = time.time()
         run = instance.tool(target, log)
-    length = ROUTES[sc["route"]][sc["step"]]
+    marks, unless = point(sc["step"], sc["at"], sc["fault"])
     if sc["fault"] == "readdress":
-        if not wait_for(run, lambda: happened(instance, "done", step=sc["step"])):
-            notes["mistimed"] = True
+        # Once the step is done: the device takes its new address as it next asks.
+        marks, unless = [marks[0], *unless], []
+    elif sc["fault"] == "corrupt":
+        marks = marks[:1]   # from the step's start, as it sends
+    if at_point(instance, marks, unless, run, started) != "reached":
+        notes["not_reached"] = f"{sc['step']} at {sc['at']}: {fault_points.describe(marks)}"
+    elif sc["fault"] == "readdress":
         readdress(instance, notes)
     else:
-        time.sleep(length * sc["at"] / 100)
-        if happened(instance, "done", step=sc["step"]):
-            notes["mistimed"] = True
+        notes["point"] = fault_points.describe(marks)
         fault, arg = doubled(sc) if sc["fault"] == "double" else (sc["fault"], sc["arg"])
-        inject(instance, fault, arg, notes, target=target, length=length)
+        inject(instance, fault, arg, notes, target=target,
+               ended=lambda: happened(instance, "done", step=sc["step"]) or run.poll() is not None)
         if fault == "crash":
             run.wait(timeout=60)
             time.sleep(arg)
@@ -1492,12 +1562,14 @@ def step_scenario(instance: Instance, sc: dict, target: str, log: Path, notes: d
         notes["elsewhere"] = fault_verdicts.go_elsewhere(instance.records(), log.parent / "first-computer", close=None)
         elsewhere_from = log.stat().st_size
         # Carried on from another computer, later: once the interim firmware
-        # answers. Cut off in J1, the device may not have started it yet, and a
-        # run then finds Sonoff's firmware, to be told the firmware as any run
-        # from it is (seen: FAIL-ASKED-FIRMWARE at J1, its run 2 s after the cut).
+        # is up, as its serial output says (INTERIM_UP). Cut off in J1, the
+        # device may not have started it yet, and a run then finds Sonoff's
+        # firmware, to be told the firmware as any run from it is (seen:
+        # FAIL-ASKED-FIRMWARE at J1, its run 2 s after the cut).
+        up = fault_points.Watch(INTERIM_UP, None, str(instance.state / "serial.log"), serial_from=0)
         deadline = time.monotonic() + ELSEWHERE_WAIT
-        while not instance.answering() and time.monotonic() < deadline:
-            time.sleep(5)
+        while up.poll() != "reached" and time.monotonic() < deadline:
+            time.sleep(1)
     # After Ctrl-C twice, the person runs it to the other firmware (switch) or
     # afresh (new), as the Espressif suite's cancel does; else as it was.
     route = route_after(sc["route"], (sc["fault"], sc["arg"]) == ("cancel", "switch"))
@@ -1507,10 +1579,10 @@ def step_scenario(instance: Instance, sc: dict, target: str, log: Path, notes: d
     runs = 1
     while not converted(log) and runs <= RECOVERY_RUNS:
         recover(instance, target, notes)
+        again_since = time.time()
         run = instance.tool(target, log, new=afresh, firmware=not elsewhere)
-        if second and wait_for_step(instance, sc["step"], run):
+        if second and at_point(instance, *point(sc["step"], sc["at"]), run, again_since) == "reached":
             # The second fault, as the tool sends the step again.
-            time.sleep(length * sc["at"] / 100)
             inject(instance, *doubled(sc), notes)
             notes["second_cut"] = True
             second = False
@@ -1526,8 +1598,8 @@ def step_scenario(instance: Instance, sc: dict, target: str, log: Path, notes: d
     if sc["fault"] in ("ctrlc", "cancel"):
         notes["ctrlc_seen"] = any(CTRL_C_LOGGED in text for text in instance.run_texts())
     ok = converted(log)
-    if notes.get("mistimed"):
-        return dict(verdict="MISTIMED", runs=runs)
+    if notes.get("not_reached") and ok:
+        return dict(verdict="NOT-REACHED", runs=runs)   # its point never came: what it waited for is noted
     if ok and not_fired(sc["fault"], notes):
         return dict(verdict="NOT-FIRED", runs=runs)
     wrong = handling_verdict(sc, notes, ok, runs, instance.run_texts)
@@ -1616,36 +1688,44 @@ def readout_scenario(instance: Instance, sc: dict, log: Path, notes: dict) -> di
     def problems_now() -> list[str] | None:
         return api_problems(instance, log) if sent else readout_problems(instance)
     spoil = ("--simulate-bad-image", "readout") if sc["fault"] == "badimage" else ()
+    started = time.time()
     run = instance.tool("readout", log, api=sent, **({"more": spoil} if spoil else {}))
     second = sc["fault"] == "double"
     if sc["fault"] not in ("none", "badimage"):
-        begins, ends, length = READOUT_PHASES[sc["step"]]
-        if not wait_for(run, lambda: happened(instance, "phase", phase=begins)):
-            finish(run, instance)
-            return dict(verdict="NOT-FIRED", runs=1)
+        marks, unless = point(sc["step"], sc["at"])
         if sc["fault"] in ("readdress", "diskfull"):
             # As the read ends: the device then asked for at the address it had,
             # or the readout written as the disk fills.
-            if not wait_for(run, lambda: happened(instance, "phase", phase=ends)):
-                notes["mistimed"] = True
-            if sc["fault"] == "readdress":
-                readdress(instance, notes)
-            else:
-                inject(instance, "diskfull", sc["arg"], notes)
+            marks, unless = [marks[0], *unless], []
+        elif sc["fault"] == "corrupt":
+            marks = marks[:1]
+        if at_point(instance, marks, unless, run, started) != "reached":
+            notes["not_reached"] = f"{sc['step']} at {sc['at']}: {fault_points.describe(marks)}"
+            finish(run, instance)
+            return dict(verdict="NOT-REACHED", runs=1)
+        notes["point"] = fault_points.describe(marks)
+        ends = READOUT_PHASES[sc["step"]][1]
+        if sc["fault"] == "readdress":
+            readdress(instance, notes)
+        elif sc["fault"] == "diskfull":
+            inject(instance, "diskfull", sc["arg"], notes)
         else:
-            time.sleep(length * sc["at"] / 100)
-            if happened(instance, "phase", phase=ends):
-                notes["mistimed"] = True
             fault, arg = doubled(sc) if second else (sc["fault"], sc["arg"])
-            inject(instance, fault, arg, notes, target="readout", length=length)
+            inject(instance, fault, arg, notes, target="readout",
+                   ended=lambda: happened(instance, "phase", phase=ends) or run.poll() is not None)
             if fault == "crash":
                 run.wait(timeout=60)
                 time.sleep(arg)
-            if second and not wait_for(run, lambda: happened(instance, "phase", phase=ends), limit=RESENT_WITHIN):
+            # From the read's start (seen: matched the reader's own download
+            # past DOUBLE_AT, and the second came at once, the device still off).
+            if second and at_point(instance, [{"event": "phase", "phase": "read"}, {"moved": DOUBLE_AT}],
+                                   [{"event": "phase", "phase": ends}], run, started) == "reached" \
+                    and run.poll() is None:
                 # Ridden out, the read going on: the second, twice running.
-                if run.poll() is None:
-                    inject(instance, fault, arg, notes)
-                    notes["second_cut"], second = True, False
+                # Not once the run has ended (seen: its computer gone, the
+                # fault not applied): the next readout gets it.
+                inject(instance, fault, arg, notes)
+                notes["second_cut"], second = True, False
     finish(run, instance)
     if spoil:   # the reading firmware sent spoilt, as asked (images.as_sent)
         notes["spoilt"] = bool((instance.last_state().get("captures") or {}).get("readout.spoilt"))
@@ -1657,11 +1737,12 @@ def readout_scenario(instance: Instance, sc: dict, log: Path, notes: dict) -> di
         settle(instance, since)
         again = "sonoff" if instance.answering() else "readout"
         notes.setdefault("then", []).append(again)
+        again_since = time.time()
         run = instance.tool(again, log, new=afresh and again == "readout", api=sent and again == "readout")
         afresh = afresh and again != "readout"   # --new the first time it is read out again
-        if second and again == "readout" and wait_for(run, lambda: happened(instance, "phase", phase="read")):
+        if second and again == "readout" and at_point(instance, *point("read", sc["at"]), run,
+                                                      again_since) == "reached":
             # A double's second fault: as the next readout reads again.
-            time.sleep(READOUT_PHASES["read"][2] * sc["at"] / 100)
             inject(instance, *doubled(sc), notes)
             notes["second_cut"], second = True, False
         finish(run, instance)
@@ -1672,8 +1753,6 @@ def readout_scenario(instance: Instance, sc: dict, log: Path, notes: dict) -> di
         notes["ctrlc_seen"] = any(CTRL_C_LOGGED in text for text in instance.run_texts())
     problems = problems_now()
     notes["readout"] = problems if problems is not None else ["none kept"]
-    if notes.get("mistimed"):
-        return dict(verdict="MISTIMED", runs=runs)
     if not_fired(sc["fault"], notes):
         return dict(verdict="NOT-FIRED", runs=runs)
     wrong = handling_verdict(sc, notes, problems == [], runs, instance.run_texts)
@@ -1724,16 +1803,15 @@ def readout_all_scenario(instance: Instance, sc: dict, log: Path, notes: dict) -
         return requests.stat().st_size if requests.exists() else 0
 
     judged = []
-    since = sent_so_far()
+    since, started = sent_so_far(), time.time()
     run = instance.tool("readout", log, api=True, more=("--all",))
     if sc["fault"] != "none":
-        begins, ends, length = READOUT_PHASES[sc["step"]]
-        if not wait_for(run, lambda: happened(instance, "phase", phase=begins)):
+        marks, unless = point(sc["step"], sc["at"])
+        if at_point(instance, marks, unless, run, started) != "reached":
+            notes["not_reached"] = f"{sc['step']} at {sc['at']}: {fault_points.describe(marks)}"
             finish(run, instance)
-            return dict(verdict="NOT-FIRED", runs=1)
-        time.sleep(length * sc["at"] / 100)
-        if happened(instance, "phase", phase=ends):
-            notes["mistimed"] = True
+            return dict(verdict="NOT-REACHED", runs=1)
+        notes["point"] = fault_points.describe(marks)
         inject(instance, sc["fault"], sc["arg"], notes)
         if sc["fault"] == "crash":
             run.wait(timeout=60)
@@ -1748,8 +1826,6 @@ def readout_all_scenario(instance: Instance, sc: dict, log: Path, notes: dict) -
         judged.append(api_run(instance, log, len(judged) + 1, since, again.returncode, sc))
     notes["runs"] = judged
     problems = [problem for one in judged for problem in one["problems"]]
-    if notes.get("mistimed"):
-        return dict(verdict="MISTIMED", runs=len(judged))
     if sc["fault"] != "none" and not_fired(sc["fault"], notes):
         return dict(verdict="NOT-FIRED", runs=len(judged))
     if problems:
@@ -1783,21 +1859,22 @@ def converted_readout(instance: Instance, log: Path, notes: dict) -> dict:
 
 def all_passed(ids_file: str | None = None) -> bool:
     """Whether every scenario of `ids_file` (else every one) is done
-    (fault_verdicts.DONE) by its latest result."""
+    (fault_verdicts.done) by its latest result."""
     wanted = scenario_times.read_ids(ids_file) if ids_file else [sc["id"] for sc in scenarios()]
-    passed = {i for i, entry in fault_verdicts.latest(RESULTS).items() if entry["verdict"] in fault_verdicts.DONE}
+    passed = {i for i, entry in fault_verdicts.latest(RESULTS).items() if fault_verdicts.done(entry)}
     return all(i in passed for i in wanted)
 
 
 def record(sc: dict, outcome: dict) -> None:
-    fault_verdicts.append_row(RESULTS, {"id": sc["id"], "at": time.strftime("%Y-%m-%dT%H:%M:%S"), **outcome})
+    fault_verdicts.append_row(RESULTS, {"id": sc["id"], "at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                                        fault_verdicts.POINTS: True, **outcome})
 
 
 def batch(ids_file: str | None = None, first: int = 1) -> None:
     every = {sc["id"]: sc for sc in scenarios()}
     wanted = scenario_times.read_ids(ids_file) if ids_file else list(every)
     earlier = fault_verdicts.latest(RESULTS)   # those run here before: a re-run's pass rate is apart (emulator_stats)
-    passed = {i for i, entry in earlier.items() if entry["verdict"] in fault_verdicts.DONE}
+    passed = {i for i, entry in earlier.items() if fault_verdicts.done(entry)}
     todo: queue.Queue = queue.Queue()
     # The longest first, so the batch does not end on one started last (scenario_times).
     for sc in scenario_times.longest_first([every[i] for i in wanted if i in every and i not in passed],

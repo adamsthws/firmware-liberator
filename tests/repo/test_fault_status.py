@@ -56,9 +56,10 @@ class StatusTests(unittest.TestCase):
 
     def test_a_failure_from_an_earlier_batch_is_left_for_this_one(self):
         # Hours apart: the earlier batch's failure is run again by this one, its pass is not.
-        path = results(self.root / "one", {"id": "a", "verdict": "FAIL", "at": at(0, 2)},
-                       {"id": "b", "verdict": "PASS", "at": at(10, 2)},
-                       {"id": "c", "verdict": "PASS", "at": at(0)}, {"id": "d", "verdict": "PASS", "at": at(10)})
+        path = results(self.root / "one", {"id": "a", "verdict": "FAIL", "at": at(0, 2), "points": True},
+                       {"id": "b", "verdict": "PASS", "at": at(10, 2), "points": True},
+                       {"id": "c", "verdict": "PASS", "at": at(0), "points": True},
+                       {"id": "d", "verdict": "PASS", "at": at(10), "points": True})
         self.assertEqual([row["id"] for row in fault_status.this_batch(fault_status.rows_of(path))], ["c", "d"])
         self.assertTrue(fault_status.status([path], ["a", "b", "c", "d", "e"])[-1].startswith("Left: 2 of"))
 

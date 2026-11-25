@@ -97,7 +97,7 @@ def reach(ctx: Context, replace: bool = True) -> Helper:
     return helper
 
 
-def upload_helper(ctx: Context, host: str, still: str, took: Callable[[Helper], bool]) -> None:
+def upload_helper(ctx: Context, host: str, what: str, still: str, took: Callable[[Helper], bool]) -> None:
     """This release's helper uploaded to the installer at `host` (POST
     /update, into its other app slot), sent again where the network cut it
     off, up to helper_protocol.TRIES in all, as its other requests are: an
@@ -112,7 +112,8 @@ def upload_helper(ctx: Context, host: str, still: str, took: Callable[[Helper], 
     for attempt in range(1, helper_protocol.TRIES + 1):
         try:
             # Spoilt only as often as a test asks (images.as_sent): then whole.
-            setup_network.upload_to_bridge(images.as_sent(ctx, ctx.running_step, app), host=host)
+            setup_network.upload_to_bridge(images.as_sent(ctx, ctx.running_step, app), host=host,
+                                           progress=output.MovedShare(what))
             return
         except setup_network.UploadCut as exc:
             if attempt == helper_protocol.TRIES:
@@ -161,7 +162,7 @@ def replace_earlier_installer(ctx: Context, host: str) -> Helper:
     start without it (seen: the fault suite's legacy-v1.2.0 at D1)."""
     output.say("    The installer on the device is an earlier release's, which cannot write:")
     output.say("    this release's takes its place first.")
-    upload_helper(ctx, host, "the earlier installer still runs", took=Helper.writes)
+    upload_helper(ctx, host, "installer", "the earlier installer still runs", took=Helper.writes)
     time.sleep(5)   # it restarts a moment after it answers
     started = time.monotonic()
     while True:
@@ -406,8 +407,11 @@ def run_plan(ctx: Context, helper: Helper, plan: plans.Plan) -> dict[str, Any]:
     """`plan` carried out by the helper, its progress on the stage line and
     each step's start an event (phase). A refusal stops the run saying how
     much of the plan was written before it."""
+    moved = output.MovedShare(plan.name)
+
     def progress(done: int, total: int) -> None:
         output.progress(f"writing {plan.title}: {done} of {total} blocks")
+        moved(done, total)
 
     output.say(f"    Writing {plan.title}, every block read back on the device.")
     try:
@@ -551,7 +555,7 @@ def into_other_slot(ctx: Context, helper: Helper, layout: Layout, why: str) -> H
     output.event("phase", phase=f"{(ctx.running_step or 'helper').lower()}-selfcopy")
     output.say(f"    {why}: the installer moves itself to the other half of the device's memory")
     output.say("    first, and restarts there.")
-    upload_helper(ctx, helper.host, "the installer still runs where it was",
+    upload_helper(ctx, helper.host, "helper", "the installer still runs where it was",
                   took=lambda found: running_slot(found, layout) != was)
     time.sleep(5)   # it restarts a moment after it answers
     started = time.monotonic()

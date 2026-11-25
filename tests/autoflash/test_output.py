@@ -2567,6 +2567,21 @@ class ElapsedTests(unittest.TestCase):
                          ["59s", "1m 00s", "1m 00s", "2m 05s"])
 
 
+class MovedShareTests(unittest.TestCase):
+    """A transfer's share told as events, by which the fault suites bring a
+    fault part way through a step, not after a time."""
+
+    def test_each_step_of_the_share_once_none_at_its_start(self):
+        told = []
+        moved = output.MovedShare("esphome", lambda name, **fields: told.append((name, fields)))
+        for done in (0, 3, 4, 5, 9, 50, 50, 100):
+            moved(done, 100)
+        moved(1, 0)   # nothing to tell of nothing
+        self.assertEqual([fields["percent"] for _, fields in told], [5, 50, 100])
+        self.assertEqual(told[0], ("moved", {"what": "esphome", "percent": 5}))
+        self.assertTrue(all(fields["percent"] % output.MOVED_STEP == 0 for _, fields in told))
+
+
 if __name__ == "__main__":
     unittest.main()
 

@@ -156,6 +156,9 @@ def step_promote(ctx: Context) -> dict[str, Any]:
     slot = running_slot(device)
     output.say(f"The device is running from slot {slot}. The next steps need slot 1.")
     if slot == 1:
+        # Nothing to move: the fault suites bring D4's faults here, before
+        # the settings are frozen, as no share of an upload ever comes.
+        output.event("phase", phase="promoted")
         device.command("SaveData 0")
         output.say("Already there. SaveData 0 - settings frozen so the migration's checks stay stable")
         return {"current_ota": slot, "uploads": 0}
