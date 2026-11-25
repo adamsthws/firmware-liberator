@@ -486,8 +486,8 @@ Both suites run a batch the same way:
 
 ### The Espressif fault suite
 
-`tools/espressif/emulator/fault_suite.py` has 1,226 scenarios on an S60,
-1,215 on the copy whose helper starts in `ota_1` and so never moves
+`tools/espressif/emulator/fault_suite.py` has 1,367 scenarios on an S60,
+1,349 on the copy whose helper starts in `ota_1` and so never moves
 (`helper_moves`).
 
 #### What it covers (Espressif)
@@ -618,6 +618,29 @@ during it. The device must start the helper again, or ESPHome once
 selected, or Safeboot once Tasmota's table is written, and the next run
 carry on.
 
+**On the moves** from Tasmota (`tasmota>esphome`, `tasmota>sonoff`: the
+helper in Tasmota's `app0`, `plans.onto_sonoff_layout`), I1's and R1's writes
+by the event each begins with (`ONTO_SONOFF_POINTS`): in the first plan the
+identity (`I1tid`), the app's first sector cleared (`thc`) and the first half
+of the rest (`tap`); in the second the rest (`trs`), the settings from
+Tasmota's safeboot's first sector on, the first write over Tasmota's boot
+selection (`tsf`), then in front of it (`tfr`), PHY data (`tph`, cleared for
+ESPHome), a BASICR4's `fctry` and table at 0xC000 (`R1tfc`, `R1tot`), the
+app's first sector (`thd`), the boot selection (`tsel`) and Sonoff's table
+(`ttb`). A cut after the selection is the table's `@before`, judged there by
+the flash, so none is made after it (`BEFORE_THE_TABLE`). From ESPHome, the
+helper beside it, S1's and R1's writes are cut as from Sonoff's firmware.
+Tasmota put back where Sonoff's firmware cannot be put together
+(`put_back_scenarios`): the way back from Tasmota with no backup cut first
+(`PUT_BACK_FROM`), then run again with no identity to be had
+(`--simulate-no-identity`) - handed back to Tasmota's safeboot (T2, as it
+begins and as the helper restarts into it), or, Sonoff's settings over the
+safeboot already, its safeboot and settings written again
+(`plans.tasmota_under_helper`, cut at each write: `PUT_BACK_WRITES`). Carried on from another computer, a BASICR4's move
+to Sonoff's firmware must stop, asking (`asks_instead`): its identity is in
+its backup on the first computer alone, and no firmware is switched for the
+person.
+
 A cut inside the bootloader's few sectors, or inside Tasmota's table's one
 sector, is a moment no order of writes can make safe: there the cut during
 the write is `@inside`, once the helper says a sector of it is erased, and
@@ -699,8 +722,8 @@ the three firmwares:
   the generic template and an MQTT host, as a person might, so it switches
   nothing. The tool must recognise it (FAIL-NOT-UNTEMPLATED), never
   take it for ESPHome and send it an ESPHome update, which no Tasmota takes
-  (FAIL-X1-ON-TASMOTA), and, staying on Tasmota, give it the template alone,
-  keeping the MQTT host (FAIL-SETTINGS-LOST).
+  (FAIL-ESPHOME-UPDATE-TO-TASMOTA), and, staying on Tasmota, give it the
+  template alone, keeping the MQTT host (FAIL-SETTINGS-LOST).
 - **In a boot loop** (`bootloop-fallback`, to Tasmota only). Tasmota started a
   sixth time in a row within 10 s of the last start goes over to its fallback
   module (Generic, unless the device's template is set there) and switches
@@ -714,7 +737,7 @@ the three firmwares:
   ten starts in a row each stopped within a minute (a count kept in flash, so
   the emulator keeps it too). Safe mode, like an earlier release's mover,
   has only Wi-Fi and the update service, for five minutes. The tool must
-  recognise it and wait (FAIL-TAKEN-FOR-MOVER), never take it for a device
+  recognise it and wait (FAIL-TAKEN-FOR-PART-WAY), never take it for a device
   left part way by an earlier release.
 - **On a build of its own** (`ownbuild-replaced`, to ESPHome). The saved
   ESPHome is given a build of its own through its update service, as an
@@ -837,7 +860,9 @@ from the copy's record and its results in a folder of their own
 (`suite-stub-sonoff-th-elite`, say), with the device's own step lengths.
 On any device but the S60,
 the runs of earlier releases and `update>esphome` are left out. The TH Elite
-has 1,164 scenarios, its helper starting in `ota_1`.
+has 1,298 scenarios, its helper starting in `ota_1`; the BASICR4, its helper
+starting there too, with its fctry and its table at 0xC000 to write back,
+1,288.
 
 **Which slot Sonoff's firmware runs from** shapes the routes. On the S60's
 public dump (`public_dump.DUMPS`, its test copy `12:34:56:e3:2d:f0`) it runs

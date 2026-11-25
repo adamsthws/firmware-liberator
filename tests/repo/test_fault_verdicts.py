@@ -600,6 +600,13 @@ class RunResultTests(unittest.TestCase):
         self.assertEqual(result, "Converted (updated)")
         self.assertTrue(fault_verdicts.converted(result))
 
+    def test_a_device_put_back_on_the_firmware_it_came_from_is_done(self):
+        # Seen in the fault suite: Tasmota put back where Sonoff's firmware
+        # could not be, and the next run, given no firmware, asked which.
+        result = fault_verdicts.run_result("--- run\n     Result:               Put back on Tasmota\n")
+        self.assertEqual(result, "Put back on Tasmota")
+        self.assertTrue(fault_verdicts.converted(result))
+
     def test_a_device_already_on_its_firmware_counts_as_converted(self):
         result = fault_verdicts.run_result("--- run\nThe device already runs ESPHome: there is nothing to convert.\n")
         self.assertTrue(fault_verdicts.converted(result))
