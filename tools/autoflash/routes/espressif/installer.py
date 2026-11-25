@@ -541,6 +541,7 @@ def give_installer_wifi(ctx: Context, network: str) -> str | None:
             if address is not None:
                 if ctx.held_wifi() is None:
                     ctx.remember_wifi(ssid, password, None)
+                output.event("phase", phase="given-joined")
                 output.say(f"    The installer joined '{ssid}', at {address}.")
                 return address
             try:
@@ -720,13 +721,20 @@ def read_for_backup(host: str, kept: dict[int, bytes]) -> tuple[bytes, bytes, di
         SIMULATED_BACKUP_FAILURES -= 1
         raise OSError("simulated failure (--simulate-backup-failure)")
 
+    moved = output.MovedShare("backup")
+
     def progress(done: int, total: int) -> None:
         output.progress(f"backing up: {done // 1024:,} of {total // 1024:,} KiB")
+        moved(done, total)
 
     if kept:
+        output.event("phase", phase="backup-resumed")
         output.say(f"    {BACKUP_RESUMED}, {len(kept) * dump_stock_flash.RANGE // 1024:,} KiB read already.")
     try:
         return dump_stock_flash.read_dump(host, progress, kept)
+    except dump_stock_flash.IncompleteDump as stopped:
+        output.event("phase", phase="backup-stopped", stopped_at=stopped.at)
+        raise
     finally:
         output.progress_clear()
 

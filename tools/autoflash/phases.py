@@ -118,6 +118,7 @@ class PhaseDisplay:
         self.progress = False
         self.copied_chunks: set[str] = set()
         self.read = 0
+        self.moved = output.MovedShare(title or phase)
 
     def _line(self, text: str) -> None:
         if self.progress:
@@ -135,10 +136,13 @@ class PhaseDisplay:
             path = request.group("path")
             if path.startswith("/berry/"):
                 self._line("    The device fetched its instructions.")
+                output.event("phase", phase=f"{self.phase}-fetched")
             elif path.startswith("/chunk/"):
                 self.copied_chunks.add(path)
                 copied = len(self.copied_chunks)
                 total = f"/{self.blocks}" if self.blocks else ""
+                if self.blocks:
+                    self.moved(copied, self.blocks)
                 what = self.title or "the startup firmware"
                 self._status(f"    Copying {what}: block {copied}{total}")
             elif path.startswith("/capture/") and self.phase == "preflight":
@@ -146,6 +150,7 @@ class PhaseDisplay:
                 self._status(f"    Reading the device's memory layout: {self.read} blocks")
             elif path == "/target-table":
                 self._line("    The device fetched the new memory layout.")
+                output.event("phase", phase=f"{self.phase}-layout")
             return
         if SHOWN_RE.search(line):
             self._line("    " + line.strip())

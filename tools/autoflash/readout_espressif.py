@@ -208,7 +208,7 @@ def read_through(ctx: Context, host: str) -> tuple[bytes, bytes, bytes | None, d
     with output.working("Reading the device's memory - about a minute..."):
         for _ in range(READ_TRIES):
             try:
-                flash, efuse, report = dump_stock_flash.read_dump(host)
+                flash, efuse, report = dump_stock_flash.read_dump(host, output.MovedShare("read"))
                 break
             except OSError as exc:
                 output.log_only(f"    The read: {type(exc).__name__}: {exc}")

@@ -829,5 +829,15 @@ class DeviceReadTests(unittest.TestCase):
                                         (0xb000, 4), (0xb000, 0x1000), (0xc000, 4)])
 
 
+class ToldBodyTests(unittest.TestCase):
+    def test_an_upload_is_sent_in_pieces_its_share_told(self):
+        told = []
+        with mock.patch.object(device.output, "event", side_effect=lambda name, **fields: told.append(fields)):
+            body = device.ToldBody(b"x" * (device.ToldBody.PIECE * 4), "tasmota32c3.bin")
+            self.assertEqual(b"".join(body.pieces()), b"x" * (device.ToldBody.PIECE * 4))
+        self.assertEqual([fields["percent"] for fields in told], [25, 50, 75, 100])
+        self.assertEqual(len(body), device.ToldBody.PIECE * 4)
+
+
 if __name__ == "__main__":
     unittest.main()

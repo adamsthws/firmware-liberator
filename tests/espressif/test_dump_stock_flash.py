@@ -347,8 +347,9 @@ class RangedReadTests(unittest.TestCase):
                 raise helper_protocol.NoAnswer("gone")
             return real(helper, at, length)
         with mock.patch.object(helper_protocol.Helper, "read", cut_at_the_third), \
-                self.assertRaisesRegex(dump_stock_flash.IncompleteDump, "stopped at 0x80000: gone"):
+                self.assertRaisesRegex(dump_stock_flash.IncompleteDump, "stopped at 0x80000: gone") as stopped:
             dump_stock_flash.read_dump(self.host, kept=kept)
+        self.assertEqual(stopped.exception.at, 2 * dump_stock_flash.RANGE)
         self.assertEqual(sorted(kept), [0, dump_stock_flash.RANGE])
         before = self.reads()
         image, _, _ = dump_stock_flash.read_dump(self.host, kept=kept)

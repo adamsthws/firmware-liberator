@@ -30,6 +30,7 @@ from typing import Any, Callable
 if __package__ in (None, ""):  # run as a script: the repository root, for `tools.`
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+from tools.autoflash.output import MovedShare  # noqa: E402
 from tools.ewelink.get_device_key import Account, EwelinkError, get_devices, select_device, wait_for_turn  # noqa: E402
 from tools.ewelink.relay import app_socket  # noqa: E402
 from tools.ewelink.websocket_minimal import WebSocket, WebSocketError  # noqa: E402
@@ -395,7 +396,10 @@ def deliver(*, account: Account, device_id: str,
 
         deadline = time.monotonic() + wait
         complete_at: float | None = None
+        moved = MovedShare("firmware", event) if event is not None else None
         while time.monotonic() < deadline:
+            if moved is not None:
+                moved(server.unique_bytes_served(), len(firmware))
             if abandoned():
                 server.end_progress()
                 say("  The tool that started this has gone: stopped serving.")

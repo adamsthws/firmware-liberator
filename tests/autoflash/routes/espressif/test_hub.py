@@ -35,6 +35,7 @@ class PromoteTests(unittest.TestCase):
         ctx = SimpleNamespace(device=device, state=state, dry_run=False)
         with mock.patch.object(hub, "upload_or_prompt", side_effect=lambda *a: events.append("upload")), \
              mock.patch.object(hub.join, "device_signal", return_value=-60), \
+             mock.patch.object(output, "event", side_effect=lambda name, **f: events.append((name, f))), \
              mock.patch.object(time, "sleep"), mock.patch.object(output, "say"):
             self.result = hub.step_promote(ctx)
         self.captures = state.data["captures"]
@@ -46,7 +47,9 @@ class PromoteTests(unittest.TestCase):
         self.assertEqual(self.captures["D4.signal_dbm"], -60)   # for the report
 
     def test_already_on_slot_1_nothing_is_uploaded(self):
-        self.assertEqual(self.promote(False, slots=(1,)), ["SaveData 0"])
+        # Said as an event before the settings are frozen: where the fault
+        # suites bring D4's faults, nothing moved.
+        self.assertEqual(self.promote(False, slots=(1,)), [("phase", {"phase": "promoted"}), "SaveData 0"])
         self.assertEqual(self.result, {"current_ota": 1, "uploads": 0})
 
     def test_from_an_odd_start_a_second_upload_and_no_more(self):

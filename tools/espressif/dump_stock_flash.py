@@ -192,7 +192,10 @@ def read_info(host: str, timeout: float = 10.0) -> bytes | None:
 
 
 class IncompleteDump(OSError):
-    """The flash arrived short, so nothing from it is worth keeping."""
+    """The flash arrived short, so nothing from it is worth keeping; `at`,
+    where a ranged read stopped, where it is known."""
+
+    at: int | None = None
 
 
 def read_table(host: str, timeout: float = 60.0, at: int = PARTITION_TABLE) -> bytes:
@@ -267,7 +270,9 @@ def read_range(helper: helper_protocol.Helper, at: int, length: int) -> bytes:
             problem = "it arrived other than the device has it"
         except (helper_protocol.HelperError, helper_protocol.Refused) as exc:
             problem = str(exc)
-    raise IncompleteDump(f"the read stopped at 0x{at:x}: {problem}")
+    stopped = IncompleteDump(f"the read stopped at 0x{at:x}: {problem}")
+    stopped.at = at
+    raise stopped
 
 
 def read_ranges(helper: helper_protocol.Helper, kept: dict[int, bytes],

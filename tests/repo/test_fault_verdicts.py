@@ -985,5 +985,17 @@ class ReportLabelTests(unittest.TestCase):
             "[10:00:02]     Setup network: No                      Checks:   Pass\n", "tasmota"))
 
 
+class DoneTests(unittest.TestCase):
+    def test_a_pass_from_before_faults_came_at_points_is_run_again(self):
+        # Timed by a share of a step's usual length, it may have landed
+        # elsewhere than its name says.
+        self.assertFalse(fault_verdicts.done({"id": "a>b:C3:outage-5", "verdict": "PASS"}))
+        self.assertTrue(fault_verdicts.done({"id": "a>b:C3:outage-5", "verdict": "PASS", fault_verdicts.POINTS: True}))
+        self.assertTrue(fault_verdicts.done({"id": "x", "verdict": "NO-TRAFFIC", fault_verdicts.POINTS: True}))
+        self.assertFalse(fault_verdicts.done({"id": "x", "verdict": "NOT-REACHED", fault_verdicts.POINTS: True}))
+        # A cut that landed inside the bootloader's write: right, and done.
+        self.assertTrue(fault_verdicts.done({"id": "x", "verdict": "EXPECTED-BRICK", fault_verdicts.POINTS: True}))
+
+
 if __name__ == "__main__":
     unittest.main()

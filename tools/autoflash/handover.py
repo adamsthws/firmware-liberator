@@ -52,8 +52,11 @@ def send_as_esphome_update(ctx: Context, image: bytes, what: str, port: int = es
     host = ctx.state.input("device_ip")
     started = time.monotonic()
 
+    moved = output.MovedShare(what)
+
     def progress(sent: int, total: int) -> None:
         output.progress(f"sending {what}: {100 * sent // total}%")
+        moved(sent, total)
 
     # Asked before the go-ahead (unlock_esphome); here again only for a device
     # that changed since, or a run sending it once more.

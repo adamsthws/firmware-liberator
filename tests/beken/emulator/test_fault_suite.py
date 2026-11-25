@@ -344,23 +344,27 @@ class BatchResultTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             ids = Path(temp) / "ids"
             ids.write_text("a\nb\n", encoding="utf-8")
-            with mock.patch.object(fault_suite.fault_verdicts, "latest", return_value={"a": {"verdict": "PASS"}, "b": {"verdict": "MISTIMED"}}):
+            with mock.patch.object(fault_suite.fault_verdicts, "latest", return_value={"a": {"verdict": "PASS", "points": True}, "b": {"verdict": "NOT-REACHED", "points": True}}):
                 self.assertFalse(fault_suite.all_passed(str(ids)))
-            with mock.patch.object(fault_suite.fault_verdicts, "latest", return_value={"a": {"verdict": "PASS"}, "b": {"verdict": "PASS"}}):
+            with mock.patch.object(fault_suite.fault_verdicts, "latest", return_value={"a": {"verdict": "PASS", "points": True}, "b": {"verdict": "PASS", "points": True}}):
                 self.assertTrue(fault_suite.all_passed(str(ids)))
             # A packet to change that the step never sent: done, as on the Espressif suite.
-            with mock.patch.object(fault_suite.fault_verdicts, "latest", return_value={"a": {"verdict": "PASS"}, "b": {"verdict": "NO-TRAFFIC"}}):
+            with mock.patch.object(fault_suite.fault_verdicts, "latest", return_value={"a": {"verdict": "PASS", "points": True}, "b": {"verdict": "NO-TRAFFIC", "points": True}}):
                 self.assertTrue(fault_suite.all_passed(str(ids)))
 
-    def test_a_result_is_recorded_as_the_espressif_suites_and_older_ones_still_count(self):
+    def test_a_result_is_recorded_as_the_espressif_suites_and_older_ones_still_read(self):
         with tempfile.TemporaryDirectory() as temp:
             results = Path(temp) / "results.jsonl"
-            # A pass as this suite recorded it before 2026-11-19, under "result".
+            # A pass as this suite recorded it before 2026-11-19, under "result":
+            # read, though from before faults came at points, so run again.
             results.write_text('{"id": "a", "result": "PASS"}\n', encoding="utf-8")
             ids = Path(temp) / "ids"
             ids.write_text("a\nb\n", encoding="utf-8")
             with mock.patch.object(fault_suite, "RESULTS", results), mock.patch.object(fault_suite, "OUT", Path(temp)):
                 fault_suite.record({"id": "b"}, {"verdict": "PASS", "runs": 1})
+                self.assertFalse(fault_suite.all_passed(str(ids)))
+                self.assertEqual(fault_suite.fault_verdicts.latest(results)["a"]["verdict"], "PASS")
+                fault_suite.record({"id": "a"}, {"verdict": "PASS", "runs": 1})
                 self.assertTrue(fault_suite.all_passed(str(ids)))
             self.assertEqual(json.loads(results.read_text(encoding="utf-8").splitlines()[-1])["verdict"], "PASS")
 
@@ -544,10 +548,46 @@ class BatchResultTests(unittest.TestCase):
         self.assertIn("FileNotFoundError", outcome["notes"]["error"])
         self.assertIn("in run", outcome["notes"]["trace"])
 
-class StepTimingTests(unittest.TestCase):
-    def test_a_step_is_seen_soon_enough_for_a_fault_late_in_the_shortest(self):
-        shortest = min(seconds for steps in fault_suite.ROUTES.values() for seconds in steps.values())
-        self.assertLess(fault_suite.STEP_POLL, shortest * 0.1 / 2)
+class StepPointTests(unittest.TestCase):
+    """A fault lands at a point of its step, never after a time (fault_points)."""
+
+    def test_the_routes_say_no_lengths(self):
+        for steps in fault_suite.ROUTES.values():
+            self.assertTrue(all(isinstance(step, str) for step in steps), steps)
+
+    def test_a_step_that_moves_data_at_a_share_of_it_one_that_moves_none_as_it_starts(self):
+        self.assertEqual(fault_suite.point("J2", 90), ([{"event": "began", "step": "J2"}, {"moved": 90}],
+                                                       [{"event": "done", "step": "J2"}]))
+        self.assertEqual(fault_suite.point("K3", 40)[0], [{"event": "began", "step": "K3"}])
+        self.assertEqual(fault_suite.point("back", 10)[0], [{"event": "phase", "phase": "back"}, {"moved": 10}])
+
+    def test_the_home_network_goes_as_esphome_starts_where_it_raises_its_own(self):
+        # At K2's start the router came back before ESPHome had given up on it:
+        # no own network, NOT-FIRED.
+        marks, _ = fault_suite.point("K2", 40, "fallback")
+        self.assertEqual(marks[0], {"event": "began", "step": "K2"})
+        self.assertRegex("\x1b[0;32m[I][app:073]: Running through setup()\x1b[0m", marks[1]["serial"])
+
+    def test_the_point_is_found_in_the_runs_events_as_they_come(self):
+        events = [("began", {"step": "B2"}), ("moved", {"what": "firmware", "percent": 35})]
+        instance = SimpleNamespace(last_events=lambda: happened(*events), state=Path("/nonexistent"))
+        run = SimpleNamespace(poll=lambda: None)
+        with mock_sleep(lambda: events.append(("moved", {"what": "firmware", "percent": 40}))):
+            self.assertEqual(fault_suite.at_point(instance, *fault_suite.point("B2", 40), run, 0, limit=5),
+                             "reached")
+        events[:] = [("began", {"step": "B2"}), ("done", {"step": "B2"})]
+        self.assertEqual(fault_suite.at_point(instance, *fault_suite.point("B2", 40), run, 0, limit=5), "missed")
+
+
+def mock_sleep(then):
+    """time.sleep in the suite doing `then` instead, once."""
+    from unittest import mock
+    done = []
+
+    def sleep(_):
+        if not done:
+            done.append(then())
+    return mock.patch.object(fault_suite.time, "sleep", side_effect=sleep)
 
 
 class CheckTests(unittest.TestCase):
@@ -822,7 +862,7 @@ class DoubleCutTests(unittest.TestCase):
         def poll():
             looks[0] += 1
             return 0 if ended_after is not None and looks[0] > ended_after else None
-        instance = SimpleNamespace(last_events=last_events)
+        instance = SimpleNamespace(last_events=last_events, state=Path("/nonexistent"))
         notes = {}
         sc = {"route": "sonoff>openbeken", "step": "B2", "at": 40, "fault": "double", "arg": arg}
         with mock.patch.object(fault_suite, "inject") as injected, mock.patch.object(fault_suite.time, "sleep"):
@@ -833,7 +873,7 @@ class DoubleCutTests(unittest.TestCase):
         # Seen: once the sender sent a lost command again itself, the first run
         # converted, no run again came, and every double was NOT-FIRED.
         sent = [("began", {"step": "B2"}), ("phase", {"phase": "serving"})]
-        again = sent + [("resent", {"attempt": 2})]
+        again = sent + [("resent", {"attempt": 2}), ("moved", {"what": "firmware", "percent": 40})]
         done, notes, injected = self.cut([sent, sent, again])
         self.assertTrue(done)
         self.assertTrue(notes["second_cut"])
@@ -850,8 +890,13 @@ class DoubleCutTests(unittest.TestCase):
         injected.assert_called_once()
 
     def test_an_outage_twice_running_needs_nothing_sent_again(self):
-        done, notes, injected = self.cut([[("began", {"step": "B2"})]], arg="outage-30")
+        # Not an earlier transfer's share: from the step's own start.
+        earlier = ("moved", {"what": "firmware", "percent": fault_suite.DOUBLE_AT})
+        done, notes, injected = self.cut([[earlier, ("began", {"step": "B2"}),
+                                           ("moved", {"percent": fault_suite.DOUBLE_AT})]], arg="outage-30")
         self.assertTrue(done)
+        done, _, _ = self.cut([[earlier, ("began", {"step": "B2"}), ("done", {"step": "B2"})]], arg="outage-30")
+        self.assertFalse(done)
         injected.assert_called_once()
         self.assertEqual(injected.call_args.args[1:3], ("outage", 30))
         done, _, injected = self.cut([[("began", {"step": "B2"}), ("done", {"step": "B2"})]], arg="outage-30")
@@ -1163,6 +1208,7 @@ class FaultAppliedTests(unittest.TestCase):
         instance = SimpleNamespace(tool=lambda *a, **k: None, last_state=lambda: {}, last_log=lambda: "",
                                    runs=lambda: [], run_texts=list, last_events=list)
         with mock.patch.object(fault_suite, "wait_for_step", return_value=True), \
+                mock.patch.object(fault_suite, "at_point", return_value="reached"), \
                 mock.patch.object(fault_suite, "inject"), mock.patch.object(fault_suite, "finish"), \
                 mock.patch.object(fault_suite, "recover"), mock.patch.object(fault_suite.time, "sleep"), \
                 mock.patch.object(fault_suite, "converted", return_value=is_converted):
@@ -1199,14 +1245,23 @@ class ElsewhereScenarioTests(unittest.TestCase):
                 with open(log_, "a", encoding="utf-8") as out:
                     out.write("a run after\n")
             return SimpleNamespace(wait=lambda timeout=None: 0)
-        answers = iter([False, True])
+        # The interim firmware up, as its serial output says: not before.
+        serial = Path(tmp.name) / "serial.log"
+        serial.write_text("Info:HTTP:TCP server listening\n", encoding="utf-8")
+        looked = []
+
+        def sleep(_):
+            looked.append(True)
+            serial.write_text("Info:HTTP:TCP server listening\nInfo:MAIN:Main_OnWiFiStatusChange - "
+                              "WIFI_STA_CONNECTED - 4\n", encoding="utf-8")
         instance = SimpleNamespace(tool=tool, last_state=lambda: {}, last_log=lambda: "", runs=lambda: [],
                                    run_texts=list, last_events=list, records=lambda: Path(tmp.name) / "devices",
-                                   answering=lambda: next(answers, True))
-        self.answers = answers
+                                   state=Path(tmp.name))
+        self.looked = looked
         with mock.patch.object(fault_suite, "wait_for_step", return_value=True), \
+                mock.patch.object(fault_suite, "at_point", return_value="reached"), \
                 mock.patch.object(fault_suite, "inject"), mock.patch.object(fault_suite, "finish"), \
-                mock.patch.object(fault_suite, "recover"), mock.patch.object(fault_suite.time, "sleep"), \
+                mock.patch.object(fault_suite, "recover"), mock.patch.object(fault_suite.time, "sleep", side_effect=sleep), \
                 mock.patch.object(fault_suite, "converted", side_effect=[False, converts, converts, converts]), \
                 mock.patch.object(fault_suite.fault_verdicts, "as_on_another_computer", return_value=["x/runs"]) \
                 as taken, \
@@ -1221,8 +1276,9 @@ class ElsewhereScenarioTests(unittest.TestCase):
         taken.assert_called_once()
         self.assertEqual(notes["elsewhere"], ["x/runs"])
         self.assertEqual(judge.call_args.args[:2], ("a run after\n", "esphome"))
-        # Carried on once the interim firmware answered, not before.
-        self.assertIsNone(next(self.answers, None))
+        self.assertEqual(judge.call_args.args[3], "J1")   # where it was cut: whether a whole backup is wanted
+        # Carried on once the interim firmware was up, not before.
+        self.assertTrue(self.looked)
 
     def test_what_the_runs_after_did_wrong_is_the_verdict(self):
         self.assertEqual(self.run_elsewhere("FAIL-ASKED-FIRMWARE")[0]["verdict"], "FAIL-ASKED-FIRMWARE")
@@ -1576,7 +1632,7 @@ class ReadoutScenarioTests(unittest.TestCase):
             ctx = mock.Mock(account_devices=lambda: [{"deviceid": "1000abcdef", "online": True}],
                             ewelink_env=lambda: {"EWELINK_PASSWORD": "made-up"})
             readout_beken.wait_for_sonoff(ctx, "1000abcdef")
-        for phase, (begins, ends, _) in fault_suite.READOUT_PHASES.items():
+        for phase, (begins, ends) in fault_suite.READOUT_PHASES.items():
             self.assertLess(said.index(begins), said.index(ends), phase)
             self.assertLessEqual({begins, ends}, output.PHASES)
 
@@ -1603,6 +1659,7 @@ class ReadoutScenarioTests(unittest.TestCase):
             return SimpleNamespace(wait=lambda timeout=None: 0)
         instance.tool = run
         with mock.patch.object(fault_suite, "finish"), mock.patch.object(fault_suite, "wait_for", return_value=True), \
+                mock.patch.object(fault_suite, "at_point", side_effect=lambda *a, **k: self.reached), \
                 mock.patch.object(fault_suite, "inject"), mock.patch.object(fault_suite, "recover"), \
                 mock.patch.object(fault_suite, "settle"), mock.patch.object(fault_suite.time, "sleep"), \
                 mock.patch.object(fault_suite, "sonoff_works", return_value=works), \
@@ -1611,6 +1668,7 @@ class ReadoutScenarioTests(unittest.TestCase):
             return fault_suite.readout_scenario(instance, sc, Path("tool.log"), notes), tools, notes
 
     SC = {"id": "x", "route": "sonoff>readout", "step": "read", "fault": "crash", "arg": 1, "at": 40}
+    reached = "reached"
 
     def test_a_whole_readout_kept_and_sonoff_working_passes(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1636,11 +1694,40 @@ class ReadoutScenarioTests(unittest.TestCase):
             self.assertEqual(self.outcome(self.SC, self.instance(tmp), kept_after=1, works=False)[0]["verdict"],
                              "FAIL-NOT-SONOFF")
 
-    def test_a_fault_after_its_phase_is_mistimed(self):
+    def test_a_doubles_second_waits_for_a_run_still_going(self):
+        # Brought once the first run had ended, its computer gone: not applied,
+        # NOT-FIRED. The next readout gets it, as it reads again.
+        from unittest import mock
+        sc = dict(self.SC, fault="double", arg="deviceoff-1")
         with tempfile.TemporaryDirectory() as tmp:
             instance = self.instance(tmp)
-            instance.last_events = lambda: happened(("phase", {"phase": "read-done"}))
-            self.assertEqual(self.outcome(self.SC, instance, kept_after=1)[0]["verdict"], "MISTIMED")
+
+            happened_in_order = []
+
+            def run(target, log, **options):
+                happened_in_order.append(target)
+                return SimpleNamespace(wait=lambda timeout=None: 0, poll=lambda: 0)
+            instance.tool = run
+            with mock.patch.object(fault_suite, "finish"), \
+                    mock.patch.object(fault_suite, "at_point", return_value="reached"), \
+                    mock.patch.object(fault_suite, "inject", side_effect=lambda *a, **k: happened_in_order.append(
+                        "fault")) as injected, mock.patch.object(fault_suite, "recover"), \
+                    mock.patch.object(fault_suite, "settle"), mock.patch.object(fault_suite.time, "sleep"), \
+                    mock.patch.object(fault_suite, "sonoff_works", return_value=True), \
+                    mock.patch.object(fault_suite.fault_verdicts, "readout_problems", return_value=["no info.txt"]):
+                notes = {}
+                fault_suite.readout_scenario(instance, sc, Path("tool.log"), notes)
+        self.assertEqual(injected.call_count, 2)
+        self.assertEqual(happened_in_order[:4], ["readout", "fault", "readout", "fault"])   # the second in the next
+        self.assertTrue(notes["second_cut"])
+
+    def test_a_point_that_never_came_is_not_reached(self):
+        # The read over before 40% of it moved, say: what it waited for kept.
+        self.reached = "missed"
+        with tempfile.TemporaryDirectory() as tmp:
+            outcome, _, notes = self.outcome(self.SC, self.instance(tmp), kept_after=1)
+        self.assertEqual(outcome["verdict"], "NOT-REACHED")
+        self.assertEqual(notes["not_reached"], "read at 40: event phase (phase read) then 40% moved")
 
     PLAIN = {"id": "x", "route": "sonoff>readout", "step": "start", "fault": "none", "arg": "unattended", "at": 0}
     DIGEST = "a" * 64
@@ -1783,7 +1870,7 @@ class HandlingFaultTests(unittest.TestCase):
         instance = SimpleNamespace(network="net", computer="pc", last_log=lambda: log)
         with mock.patch.object(fault_suite.time, "sleep"), \
                 mock.patch.object(fault_suite.subprocess, "run", side_effect=run):
-            fault_suite.inject(instance, fault, arg, notes, target="openbeken", length=30)
+            fault_suite.inject(instance, fault, arg, notes, target="openbeken")
         return asked, notes
 
     def test_ctrl_c_and_the_window_closed_reach_the_tool_itself(self):
@@ -1895,6 +1982,7 @@ class CancelRunsTests(unittest.TestCase):
             judged.append(log)
             return next(done, True)
         with mock.patch.object(fault_suite, "wait_for_step", return_value=True), \
+                mock.patch.object(fault_suite, "at_point", return_value="reached"), \
                 mock.patch.object(fault_suite, "inject"), mock.patch.object(fault_suite, "finish"), \
                 mock.patch.object(fault_suite, "recover"), mock.patch.object(fault_suite.time, "sleep"), \
                 mock.patch.object(fault_suite, "happened", return_value=False), \

@@ -1,0 +1,289 @@
+"""Where a fault lands: points found by what the run and the device say
+(tools/repo/fault_points.py)."""
+import json
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from tools.repo import fault_points
+
+HELPER = "I (100) autoflash_bridge: "
+
+
+class Run:
+    """A run's folder under an emulated computer's captures/, written to as a
+    run writes it, and the device's serial log beside it."""
+
+    def __init__(self, root):
+        self.captures = Path(root) / "captures"
+        self.folder = self.captures / "devices/12-34-56-ab-cd-ef/runs/20261124-120000"
+        self.folder.mkdir(parents=True)
+        self.serial = Path(root) / "uart.log"
+        self.serial.write_text("", encoding="utf-8")
+
+    def event(self, name, at=100.0, **fields):
+        with open(self.folder / "events.jsonl", "a", encoding="utf-8") as events:
+            events.write(json.dumps({"at": at, "event": name, **fields}) + "\n")
+
+    def said(self, text):
+        with open(self.serial, "a", encoding="utf-8") as serial:
+            serial.write(text + "\n")
+
+    def log(self, text):
+        with open(self.folder / "run.log", "a", encoding="utf-8") as log:
+            log.write(text + "\n")
+
+    def watch(self, marks, unless=(), since=50.0, **options):
+        return fault_points.Watch(marks, str(self.captures), str(self.serial), since, list(unless), **options)
+
+
+class WatchTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.run_ = Run(tmp.name)
+
+    def test_a_share_of_the_steps_data_after_it_begins(self):
+        watch = self.run_.watch([{"event": "began", "step": "S1"}, {"moved": 40}], [{"event": "done", "step": "S1"}])
+        self.run_.event("moved", what="earlier", percent=90)   # before the step: not its share
+        self.run_.event("began", step="S1")
+        self.run_.event("moved", what="tasmota", percent=35)
+        self.assertEqual(watch.poll(), "waiting")
+        self.run_.event("moved", what="tasmota", percent=40)
+        self.assertEqual(watch.poll(), "reached")
+        self.assertEqual(watch.found, ["event began (step S1)", "40% moved"])
+
+    def test_the_step_ending_first_misses_the_point(self):
+        watch = self.run_.watch([{"event": "began", "step": "S1"}, {"moved": 90}], [{"event": "done", "step": "S1"}])
+        self.run_.event("began", step="S1")
+        self.run_.event("moved", percent=85)
+        self.run_.event("done", step="S1")
+        self.assertEqual(watch.poll(), "missed")
+
+    def test_the_run_ending_first_misses_the_point(self):
+        watch = self.run_.watch([{"event": "began", "step": "S1"}])
+        self.run_.event("ended")
+        self.assertEqual(watch.poll(), "missed")
+        self.assertEqual(self.run_.watch([{"event": "began", "step": "S1"}], within_run=False).poll(), "waiting")
+
+    def test_what_came_before_the_watch_counts_for_nothing(self):
+        self.run_.event("began", step="S1", at=10.0)
+        self.run_.said("APP: Restarting")
+        watch = self.run_.watch([{"event": "began", "step": "S1"}, {"serial": "APP: Restarting"}])
+        self.assertEqual(watch.poll(), "waiting")
+        self.run_.event("began", step="S1")
+        self.assertEqual(watch.poll(), "waiting")
+        self.run_.said("APP: Restarting")
+        self.assertEqual(watch.poll(), "reached")
+
+    def test_serial_output_in_the_same_look_as_its_event_counts(self):
+        # The device may answer a request within the moment between the run's
+        # event and the watch's next look.
+        watch = self.run_.watch([{"event": "phase", "phase": "bootloader-bootloader"},
+                                 {"serial": "autoflash_bridge: erased 0x"}])
+        self.run_.event("phase", phase="bootloader-bootloader")
+        self.run_.said(HELPER + "writing 0x0+0x6000")
+        self.run_.said(HELPER + "erased 0x0")
+        self.assertEqual(watch.poll(), "reached")
+        self.assertIsNotNone(watch.serial_at_first)
+
+    def test_a_share_the_device_says_on_its_serial_port(self):
+        watch = self.run_.watch([{"serial_moved": r"COMMIT: copied (\d+)/(\d+) bytes", "percent": 40}])
+        self.run_.said("AUTOFLASH COMMIT: copied 65536/815104 bytes")
+        self.assertEqual(watch.poll(), "waiting")
+        self.run_.said("AUTOFLASH COMMIT: copied 393216/815104 bytes")
+        self.assertEqual(watch.poll(), "reached")
+
+    def test_whichever_comes_first(self):
+        watch = self.run_.watch([{"event": "phase", "phase": "esphome-identity"},
+                                 {"any": [{"event": "phase"}, {"event": "done", "step": "I1"}]}])
+        self.run_.event("phase", phase="esphome-identity")
+        self.assertEqual(watch.poll(), "waiting")
+        self.run_.event("done", step="I1")
+        self.assertEqual(watch.poll(), "reached")
+
+    def test_an_earlier_releases_run_by_its_words(self):
+        self.run_.log("[10:00:00] C3  Backing up")
+        watch = self.run_.watch([{"said": r"\] D4  "}])
+        self.assertEqual(watch.poll(), "waiting")
+        self.run_.log("[10:01:00] D4  Preparing memory layout")
+        self.assertEqual(watch.poll(), "reached")
+
+    def test_a_share_of_one_transfer_alone(self):
+        watch = self.run_.watch([{"event": "began", "step": "S1"}, {"moved": 10, "what": "tasmota"}])
+        self.run_.event("began", step="S1")
+        self.run_.event("moved", what="helper", percent=50)   # the helper's move first: not the plan's
+        self.assertEqual(watch.poll(), "waiting")
+        self.run_.event("moved", what="tasmota", percent=10)
+        self.assertEqual(watch.poll(), "reached")
+        self.assertEqual(watch.found[-1], "10% of tasmota moved")
+
+    def test_a_run_filed_again_under_its_device_is_read_once(self):
+        watch = self.run_.watch([{"event": "began", "step": "A1"}, {"event": "began", "step": "A2"}])
+        self.run_.event("began", step="A1")
+        self.assertEqual(watch.poll(), "waiting")
+        moved = self.run_.captures / "devices/12-34-56-ab-cd-01/runs/20261124-120000"
+        moved.parent.mkdir(parents=True)
+        self.run_.folder.rename(moved)
+        self.run_.folder = moved
+        with mock.patch.object(fault_points, "RESCAN", 0):
+            self.assertEqual(watch.poll(), "waiting")   # A1 again in the copy: not a second A1
+            self.run_.event("began", step="A2")
+            self.assertEqual(watch.poll(), "reached")
+
+    def test_events_given_by_the_suite_from_the_watchs_start(self):
+        # A run just started is not the newest yet: the run before's events,
+        # its read and its share moved, were taken for the next's.
+        events = [{"at": 10.0, "event": "phase", "phase": "read"}, {"at": 11.0, "event": "moved", "percent": 40}]
+        watch = fault_points.Watch([{"event": "phase", "phase": "read"}, {"moved": 40}], None, since=50.0,
+                                   events_of=lambda: events)
+        self.assertEqual(watch.poll(), "waiting")
+        events[:] = [{"at": 60.0, "event": "phase", "phase": "read"}, {"at": 61.0, "event": "moved", "percent": 40}]
+        self.assertEqual(watch.poll(), "reached")
+
+    def test_events_given_by_the_suite(self):
+        events = [{"event": "began", "step": "B2"}]
+        watch = fault_points.Watch([{"event": "began", "step": "B2"}, {"moved": 10}], None, events_of=lambda: events)
+        self.assertEqual(watch.poll(), "waiting")
+        events.append({"event": "moved", "percent": 10})
+        self.assertEqual(watch.poll(), "reached")
+
+    def test_described_for_a_results_notes(self):
+        self.assertEqual(fault_points.describe([{"event": "began", "step": "R2"}, {"moved": 40},
+                                                {"serial": "APP: Restarting"}]),
+                         "event began (step R2) then 40% moved then serial 'APP: Restarting'")
+
+
+class InEmulatorTests(unittest.TestCase):
+    """The watch run by the emulator's own Python, acting at its point itself."""
+
+    def test_run_alone_it_cuts_the_power_at_the_point_and_says_where(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Run(tmp)
+            power = Path(tmp, "run")
+            power.mkdir()
+            sleeper = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+            self.addCleanup(sleeper.kill)
+            (power / "qemu.pid").write_text(str(sleeper.pid), encoding="utf-8")
+            run.event("phase", phase="tasmota-table", at=1e12)
+            run.said(HELPER + "writing 0x8000+0x1000")
+            run.said(HELPER + "erased 0x8000")
+            spec = {"marks": [{"event": "phase", "phase": "tasmota-table"},
+                              {"serial": "autoflash_bridge: erased 0x"}],
+                    "captures": str(run.captures), "serial": str(run.serial), "serial_from": 0, "since": 0,
+                    "stop": str(Path(tmp, "stop")), "action": "power-off", "limit": 30}
+            source = Path(fault_points.__file__).read_text(encoding="utf-8").replace(
+                'POWER_DIR = "/run/autoflash-emu"', f"POWER_DIR = {str(power)!r}")
+            said = subprocess.run([sys.executable, "-I", "-", json.dumps(spec)], input=source, text=True,
+                                  capture_output=True, timeout=60, check=True)
+            sleeper.wait(timeout=10)
+            found = json.loads(said.stdout)
+            self.assertEqual(found["state"], "reached")
+            self.assertEqual(found["serial_at_first"], 0)
+            self.assertEqual((power / "power").read_text(encoding="utf-8"), "off\n")
+            self.assertTrue((power / "power-cut").exists())
+            self.assertEqual(sleeper.returncode, -9)
+
+    def test_a_crash_kills_the_tool_never_the_watch(self):
+        # The watch's own command line names what it kills: seen, pkill -f
+        # killed the watch first, and every crash at a point was NOT-FIRED.
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Run(tmp)
+            victim = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)", "the-tool-marker"])
+            self.addCleanup(victim.kill)
+            run.event("began", step="S1", at=1e12)
+            spec = {"marks": [{"event": "began", "step": "S1"}], "captures": str(run.captures),
+                    "serial": str(run.serial), "since": 0, "stop": str(Path(tmp, "stop")), "action": "kill",
+                    "patterns": ["the-tool-marker"], "limit": 30}
+            said = subprocess.run([sys.executable, "-I", "-", json.dumps(spec)],
+                                  input=Path(fault_points.__file__).read_text(encoding="utf-8"), text=True,
+                                  capture_output=True, timeout=60)
+            victim.wait(timeout=10)
+        self.assertEqual(json.loads(said.stdout)["state"], "reached")
+        self.assertEqual(victim.returncode, -9)
+
+    def test_a_short_write_is_watched_with_the_device_held_between_looks(self):
+        # A table's one sector was written whole before a look could see its
+        # first line: the device now runs a moment at a time once its point
+        # has begun, and is let go at the end.
+        with tempfile.TemporaryDirectory() as tmp:
+            sleeper = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+            self.addCleanup(sleeper.kill)
+            Path(tmp, "qemu.pid").write_text(str(sleeper.pid), encoding="utf-8")
+
+            def state():
+                return Path(f"/proc/{sleeper.pid}/stat").read_text(encoding="utf-8").rsplit(")", 1)[1].split()[0]
+
+            def settled(stopped):
+                # A signal takes the process as it is next scheduled: on a busy
+                # computer, a moment after kill() returns (seen: 'R').
+                for _ in range(200):
+                    if (state() == "T") == stopped:
+                        return True
+                    time.sleep(0.01)
+                return False
+            with mock.patch.object(fault_points, "POWER_DIR", tmp):
+                slowed = fault_points.Slowed()
+                slowed.step()
+                self.assertTrue(settled(True), state())
+                slowed.end()
+            self.assertTrue(settled(False), state())
+
+    def test_it_stops_when_told(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Run(tmp)
+            Path(tmp, "stop").touch()
+            found = fault_points.in_emulator({"marks": [{"event": "began", "step": "S1"}],
+                                              "captures": str(run.captures), "serial": str(run.serial),
+                                              "stop": str(Path(tmp, "stop"))})
+        self.assertEqual(found["state"], "stopped")
+
+
+class WhereCutTests(unittest.TestCase):
+    """Where a power cut landed in the helper's writes, by its serial output."""
+
+    def test_each_place(self):
+        writing, erased, wrote = HELPER + "writing 0x0+0x6000\n", HELPER + "erased 0x0\n", HELPER + "wrote 0x0+0x6000\n"
+        self.assertEqual(fault_points.where_cut(""), "before")
+        self.assertEqual(fault_points.where_cut(writing), "during")
+        self.assertEqual(fault_points.where_cut(writing + erased), "inside")
+        self.assertEqual(fault_points.where_cut(writing + erased + wrote), "after")
+        self.assertEqual(fault_points.where_cut(HELPER + "uploading 0x9f000 into ota_1\n"), "during")
+        self.assertEqual(fault_points.where_cut(HELPER + "uploading 0x9f000 into ota_1\n"
+                                                + HELPER + "uploaded into ota_1\n"), "after")
+
+    def test_only_up_to_the_cut(self):
+        # The helper started again after the cut writes again: not this cut's.
+        self.assertEqual(fault_points.where_cut(HELPER + "writing 0x9000+0x1000\n"
+                                                "===== device powered off 2026-11-24 12:00:00 =====\n"
+                                                + HELPER + "erased 0x0\n"), "during")
+
+    def test_an_earlier_writes_end_in_the_same_look_is_not_this_ones(self):
+        # The run's record written just before the helper's move began, its
+        # line read in the same look as the move's event: taken for "after".
+        self.assertEqual(fault_points.where_cut(HELPER + "wrote 0xca000+0x1000: 1 of 1 sectors\n"
+                                                "===== device powered off 2026-11-25 00:57:09 =====\n"), "before")
+
+    def test_the_next_write_begun_is_where_it_landed(self):
+        self.assertEqual(fault_points.where_cut(HELPER + "writing 0x0+0x6000\n" + HELPER + "erased 0x0\n"
+                                                + HELPER + "wrote 0x0+0x6000\n" + HELPER + "writing 0x9000+0x1000\n"),
+                         "during")
+
+
+class HelperLinesTests(unittest.TestCase):
+    """The lines where_cut reads are the helper's own (archive/bridge/main/main.c)."""
+
+    def test_the_helper_says_them(self):
+        source = (Path(__file__).resolve().parents[2] / "archive/bridge/main/main.c").read_text(encoding="utf-8")
+        for line in ("writing 0x%lx+0x%lx", "erased 0x%lx", "wrote 0x%lx+0x%lx", "uploading 0x%x into %s",
+                     "uploaded into %s"):
+            self.assertIn(f'ESP_LOGI(TAG, "{line}', source)
+        self.assertIn('static const char *TAG = "autoflash_bridge"', source)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -79,7 +79,7 @@ def how_long(hours: float) -> str:
 def status(paths: Iterable[Path], wanted: list[str]) -> list[str]:
     """What to say of the results in `paths` for a batch of the scenarios
     `wanted`: each verdict's count, the scenarios not passed, and how many of
-    the batch's are left - neither done (fault_verdicts.DONE) nor run in its
+    the batch's are left - neither done (fault_verdicts.done) nor run in its
     latest batch on any machine - with about how long they take at the
     machines' recent pace together."""
     every = [rows_of(path) for path in paths]
@@ -95,7 +95,7 @@ def status(paths: Iterable[Path], wanted: list[str]) -> list[str]:
         lines += [f"  {verdict:16} {sid}" for verdict, sid in failed]
     ran = {row["id"] for rows in every for row in this_batch(rows)}
     left = [sid for sid in wanted if sid not in ran
-            and latest.get(sid, {}).get("verdict") not in fault_verdicts.DONE]
+            and not fault_verdicts.done(latest.get(sid, {}))]
     paces = [found for found in map(pace, (this_batch(rows) for rows in every if rows)) if found]
     hourly = sum(paces)
     when = (f", about {how_long(len(left) / hourly)} at the recent pace ({hourly:.0f} an hour)" if hourly and left
