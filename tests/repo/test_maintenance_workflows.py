@@ -50,7 +50,7 @@ class MonthlyDryRunTests(unittest.TestCase):
     def test_it_merges_nothing_and_opens_no_issue(self):
         merge = self.text[self.text.index("\n  merge:"):]
         self.assertIn(self.MONTHLY.replace("==", "!="), merge.split("\n")[2])
-        self.assertEqual(self.text.count(self.MONTHLY.replace("==", "!=")), 3)
+        self.assertEqual(self.text.count(self.MONTHLY.replace("==", "!=")), 4)
 
     def test_it_publishes_nothing(self):
         # The publish job runs only on what the update job says to, which a dry run never does.

@@ -387,6 +387,82 @@ def command_check(_args: argparse.Namespace) -> int:
     return 1 if behind else 0
 
 
+# -- What a newer pin makes due -------------------------------------------------
+
+# The first ESPHome with friendly_name_separator (esphome/esphome#22163); an
+# older one refuses the option.
+FRIENDLY_NAME_SEPARATOR_FROM = "2026.12.0"
+FRIENDLY_NAME_SEPARATOR_ISSUE = {
+    "title": "Take up friendly_name_separator in the ESPHome configs",
+    "body": """`name: esphome` with `name_add_mac_suffix: true` gives the hostname `esphome-abcdef`, but `friendly_name: esphome` gives `esphome abcdef`: ESPHome joined them with a space. The ESPHome now pinned has `friendly_name_separator` (esphome/esphome#22163), and `"-"` makes the two alike. These configs have yet to get it:
+
+{configs}
+
+What goes with it:
+
+- [ ] `friendly_name_separator: "-"` under `esphome:` in each, and its comment about the space; every image built again
+- [ ] `docs/device-names.md` ("ESPHome, converted") and the adoption examples (`docs/home-assistant-adoption.md`, `devices/sonoff-s61/esphome.md`), which show `esphome abcdef`
+- [ ] `title()` in `tools/autoflash/esphome.py`, whose docstring shows it too, and anything else that reads the friendly name: a device converted earlier keeps the space
+- [ ] A dashboard older than {first} refuses the option, and adopting a device builds this project's config there: say which ESPHome it needs (`min_version`)
+
+Opened by the weekly firmware check (`update_firmware.py follow-ups`), once: closed, it is not opened again.""",
+}
+
+
+def esphome_built_with(pins: dict[str, Any]) -> dict[str, str]:
+    """Each pinned ESPHome build's config, and the ESPHome it was built with."""
+    return {pin["config"]: pin["esphome"]
+            for family in ("espressif", "beken") for firmwares in pins.get(family, {}).values()
+            for pin in firmwares.values()
+            if isinstance(pin, dict) and isinstance(pin.get("esphome"), str) and "config" in pin}
+
+
+def friendly_name_separator(config: str, esphome: str) -> str | None:
+    """Where a config built with this ESPHome stands on friendly_name_separator:
+    "due" where it could have it and has not, "early" where it has it and its
+    ESPHome would refuse it, None where all is well - as it is for a config
+    whose friendly name gains no MAC suffix."""
+    if not (re.search(r"^  friendly_name:", config, re.M)
+            and re.search(r"^  name_add_mac_suffix: true$", config, re.M)):
+        return None
+    known = version_key("esphome", esphome) >= version_key("esphome", FRIENDLY_NAME_SEPARATOR_FROM)
+    if known:
+        return None if re.search(r'^  friendly_name_separator: "-"$', config, re.M) else "due"
+    return "early" if re.search(r"^\s*friendly_name_separator:", config, re.M) else None
+
+
+def separator_states(pins: dict[str, Any], root: Path = ROOT) -> dict[str, str]:
+    """Each device's ESPHome config that is "due" or "early" (friendly_name_separator)."""
+    built = esphome_built_with(pins)
+    # A device with no build pinned yet is built with the S60's ESPHome.
+    default = pinned_version(pins, "esphome")
+    states = {}
+    for path in sorted((root / "devices").glob("*/esphome*.yaml")):
+        name = path.relative_to(root).as_posix()
+        state = friendly_name_separator(path.read_text(encoding="utf-8"), built.get(name, default))
+        if state:
+            states[name] = state
+    return states
+
+
+def follow_ups(pins: dict[str, Any], root: Path = ROOT) -> list[dict[str, str]]:
+    """What the pinned releases make due that no update does by itself, each an
+    issue's title and body. An update is never held for one: the weekly check
+    opens the issue once the update is on main."""
+    due_now = [name for name, state in separator_states(pins, root).items() if state == "due"]
+    if not due_now:
+        return []
+    issue = FRIENDLY_NAME_SEPARATOR_ISSUE
+    return [{"title": issue["title"],
+             "body": issue["body"].format(configs="\n".join(f"- `{name}`" for name in due_now),
+                                          first=FRIENDLY_NAME_SEPARATOR_FROM)}]
+
+
+def command_follow_ups(_args: argparse.Namespace) -> int:
+    print(json.dumps(follow_ups(load_pins())))
+    return 0
+
+
 # -- Tasmota -------------------------------------------------------------------
 
 def check_tasmota_files(files: dict[str, bytes], chip: chips.Chip = chips.ESP32C3) -> None:
@@ -1760,6 +1836,8 @@ def main(argv: list[str] | None = None) -> int:
     due_parser = commands.add_parser("due", help="what the settled-release rule takes now, as JSON")
     due_parser.add_argument("--today", help="as on this date (YYYY-MM-DD), for a look ahead")
     due_parser.set_defaults(run=command_due)
+    commands.add_parser("follow-ups", help="what the pinned releases make due beyond an update, as JSON "
+                                             "(issues to open)").set_defaults(run=command_follow_ups)
     tasmota = commands.add_parser("tasmota", help="pin an official Tasmota release")
     tasmota.add_argument("version", nargs="?", help="e.g. 16.0.0 (default: the latest)")
     tasmota.add_argument("--dry-run", action="store_true", help="check it, change nothing")
