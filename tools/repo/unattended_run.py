@@ -586,15 +586,22 @@ class Answer:
     "home" moves this computer onto the device's own network or back
     (the emulator's `wifi`), as a person does from the Wi-Fi menu; `signal`
     sends the run one ("TERM", "HUP" - its window closed), as the computer
-    would.  One of those that fails is kept, with why (`failed`), for the
-    run to be judged by, and the run goes on as it would for a person whose
-    switch or Wi-Fi menu did not do it."""
+    would.  Before typing, `page` fills in the device's own page (the
+    helper's, at setup_network.SETUP_HOST, this computer on its network)
+    with its fields - {"ssid": ..., "password": ...} - and sends it as a
+    browser does (page_form.fill), once the page says each of `page_shows`
+    (regular expressions): a person typing the Wi-Fi there, then answering
+    the question.  One of those that fails is kept, with why (`failed`), for
+    the run to be judged by, and the run goes on as it would for a person
+    whose switch, Wi-Fi menu or browser did not do it."""
 
     def __init__(self, when: str, type: str = "", times: int = 1, anywhere: bool = False,
                  power: str | None = None, signal: str | None = None, router: str | None = None,
-                 wifi: str | None = None, after: float = 0) -> None:
+                 wifi: str | None = None, after: float = 0, page: dict[str, str] | None = None,
+                 page_shows: list[str] = ()) -> None:
         self.when, self.type, self.left, self.anywhere = re.compile(when), type, times, anywhere
         self.power, self.signal, self.router, self.wifi = power, signal, router, wifi
+        self.page, self.page_shows = page, list(page_shows)
         self.typed_at: list[int] = []   # how many bytes the run had written each time it was typed
         self.failed: list[str] = []     # each time what it does failed, and why
         self.after, self.shown_since = after, None   # how long it must show first, and since when it has
@@ -613,9 +620,12 @@ class Answer:
 
     def act(self, pid: int, fd: int) -> None:
         """What this answer does: types, switches the device or the router,
-        moves this computer's Wi-Fi, or signals the run."""
+        moves this computer's Wi-Fi, or signals the run; fills in the
+        device's page first."""
         import subprocess
         try:
+            if self.page is not None:
+                self.fill_page()
             if self.power:
                 switch_power(self.power)
             elif self.router:
@@ -634,6 +644,20 @@ class Answer:
         else:
             os.write(fd, self.type.encode("utf-8"))
 
+    def fill_page(self) -> None:
+        """The device's own page filled in and sent (`page`), as a person's
+        browser does it: what kept it from being sent, or what the device
+        answered other than taking it, kept in `failed`."""
+        from tools.autoflash import setup_network
+        from tools.repo import page_form
+        try:
+            status, said = page_form.fill(f"http://{setup_network.SETUP_HOST}/", self.page, shows=self.page_shows)
+        except (page_form.PageError, OSError) as exc:
+            self.failed.append(f"the page: {exc}")
+            return
+        if not 200 <= status < 300:
+            self.failed.append(f"the page: sent, it answered {status}: {said.strip()[:120]}")
+
     def saved(self) -> dict:
         """As answers.json keeps it."""
         return {"when": self.when.pattern, "type": self.type, "typed_at": self.typed_at,
@@ -642,6 +666,8 @@ class Answer:
                 **({"power": self.power} if self.power else {}),
                 **({"router": self.router} if self.router else {}),
                 **({"wifi": self.wifi} if self.wifi else {}),
+                # The fields' names alone: a password typed there is the scenario's, kept out all the same.
+                **({"page": sorted(self.page)} if self.page is not None else {}),
                 **({"signal": self.signal} if self.signal else {}),
                 **({"failed": self.failed} if self.failed else {})}
 

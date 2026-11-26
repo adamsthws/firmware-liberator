@@ -19,8 +19,8 @@ in the Espressif emulator) or tools/beken/emulator/attended/ (an S61's):
      "again": {"answers": [...], "args": [...], "expect": {...}}}
 
 `covers`: the situations it tries, each to be tried in every cell - a
-conversion and a readout, in each chip family - or NOT_EVERYWHERE says why
-not (SUITE, tools/repo/suite_coverage.py). Every key is taken by both
+conversion and a readout, in each chip family - or NOT_EVERYWHERE (or, for
+one cell, NOT_IN) says why not (SUITE, tools/repo/suite_coverage.py). Every key is taken by both
 families' runners alike, but those ONE_FAMILY_KEYS names, with why.
 
 `answers`: the scenario's own, before SHARED_ANSWERS - what every run is
@@ -45,7 +45,10 @@ for what an earlier answer should have taken off. In place of `type`, an
 answer can switch the device ("power": "off") or its home Wi-Fi's router
 ("router": "off", or on the Beken emulator "on NEW-PASSWORD", the password
 changed), move the computer onto the device's own network or back ("wifi":
-"join", "home"), or signal the run ("signal": "TERM").
+"join", "home"), or signal the run ("signal": "TERM"). Before typing, it can
+fill in the helper's own page and send it as a browser does ("page": {"ssid":
+..., "password": ...}, once the page says each of "page_shows"), this
+computer on the helper's network: the Wi-Fi typed there, not by the run.
 `command`: "readout" for a readout, not a conversion; `api_enough`: true
 for the API beside the emulator to have enough readouts of the device's
 product already (AUTOFLASH_API_ENOUGH), so a readout of it is not needed;
@@ -56,7 +59,9 @@ so the offer the run sends beside it goes to /v1/offers, its file fetched
 from the stub on first sight, before the person's own readout of the device;
 `account`: one of stub_cloud.accounts' made-up accounts, its other devices
 listed by the stub beside the emulated one, for a readout of every device
-(args ["--all"]) or of one chosen at the menu of them (reads_every_device).
+(args ["--all"]) or of one chosen at the menu of them (reads_every_device);
+`home_wifi` (Beken only): the home Wi-Fi's name, for a device started fresh
+(beken-emu.sh device's AUTOFLASH_BEKEN_EMU_HOME_WIFI).
 
 The verdict, from the recording alone (judge):
     PASS              ended as expected, every answer typed, nothing wrong
@@ -65,9 +70,10 @@ The verdict, from the recording alone (judge):
     FAIL-UNANSWERED   it ended, or its --timeout stopped it, at a question no
                       answer covers: new, or reworded
     FAIL-UNUSED       an answer never typed: its question no longer asked
-    FAIL-ANSWER       an answer that switches the device or the router, or
-                      moves the computer's Wi-Fi, failed to: the network not on
-                      the air to join, say
+    FAIL-ANSWER       an answer that switches the device or the router,
+                      moves the computer's Wi-Fi, or fills in the helper's
+                      page, failed to: the network not on the air to join,
+                      say, or the page with no form to fill in
     FAIL-QUESTION     as a question was answered: no "(q to quit)" on it, a
                       row the terminal wrapped itself, or a question shown
                       twice - an earlier try left on the screen
@@ -176,11 +182,14 @@ API_DOWN = "http://127.0.0.1:9/v1/readout"
 # alone takes it, and why (tests/espressif/emulator/test_attended_suite.py
 # fails on a scenario of the other family that says it).
 KEYS = ("about", "covers", "start", "prep", "args", "size", "minutes", "answers", "expect", "command", "again",
-        "api_enough", "api_down", "api_links", "account")
+        "api_enough", "api_down", "api_links", "account", "home_wifi")
 ONE_FAMILY_KEYS = {
     "prep": ("espressif", "what it does to the device first - a conversion, a Tasmota web password, a locked "
                           "ESPHome, sudo remembering nothing - is done in the S60's emulator; an S61 starts from "
                           "a device the Beken fault suite's prep saved instead (`start`)"),
+    "home_wifi": ("beken", "the Espressif emulator's home Wi-Fi is its QEMU's own, its name fixed "
+                           "(PICSimLabWifi, lcgamboa's fork); the Beken emulator's access point is this project's, "
+                           "named as it starts (cloud_online.SSID)"),
 }
 
 # Each scenario names the situations it covers (`covers`). Every situation one
@@ -230,6 +239,12 @@ NOT_EVERYWHERE: dict[str, tuple[tuple[str, ...], str]] = {
     "address-typed": (("conversion",), "a readout asks the address only of a device that answers nowhere on the "
                                        "network, which neither emulator can arrange while eWeLink lists it online"),
 }
+# A cell a situation cannot be tried in though the others it is for can, and
+# why: as NOT_EVERYWHERE, for one cell alone.
+NOT_IN: dict[str, dict[suite_coverage.Cell, str]] = {
+    "helper-page": {("readout", "beken"): "an S61 is read out through the reading OpenBeken (readout_beken.py), "
+                                          "not the helper, so there is no helper's page to fill in"},
+}
 
 
 def cell(family: str, scenario: dict[str, Any]) -> suite_coverage.Cell:
@@ -246,7 +261,7 @@ def tried() -> dict[str, set[suite_coverage.Cell]]:
     return cells
 
 
-SUITE = suite_coverage.Suite("attended scenarios", tried, NOT_EVERYWHERE)
+SUITE = suite_coverage.Suite("attended scenarios", tried, NOT_EVERYWHERE, NOT_IN)
 
 
 def asked(question: str) -> str:
@@ -506,6 +521,11 @@ def run_environment(scenario: dict[str, Any], family: str, mac: str | None) -> d
     environment.pop("AUTOFLASH_LOCAL_WANTED_AFTER_OFFER", None)
     if scenario.get("api_links"):
         environment["AUTOFLASH_LOCAL_WANTED_AFTER_OFFER"] = str(WANTED_AFTER_OFFER)
+    # The home Wi-Fi's name a fresh Beken device starts on (beken-emu.sh
+    # device): as the scenario says, else the emulator's own.
+    environment.pop("AUTOFLASH_BEKEN_EMU_HOME_WIFI", None)
+    if scenario.get("home_wifi"):
+        environment["AUTOFLASH_BEKEN_EMU_HOME_WIFI"] = scenario["home_wifi"]
     if scenario.get("account"):
         # The account's other devices, made up, for the stub to list beside the
         # device (emu.sh, beken-emu.sh device): one of stub_cloud.accounts'.

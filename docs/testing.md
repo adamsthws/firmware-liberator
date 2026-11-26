@@ -1777,7 +1777,16 @@ as the run asks (`"wifi": "join"`, `"home"`; `"after": SECONDS` waits that
 long once its text shows, as a person waits for a network to come up), or
 signal the
 run (`"signal": "TERM"`, or `"HUP"` for its window closed) as it waits at a
-question; a scenario can be a readout (`"command": "readout"`), and have the
+question. Before typing, an answer can fill in the helper's own page, the
+computer on the helper's network, and send it as a browser does (`"page":
+{"ssid": ..., "password": ...}`, `tools/repo/page_form.py`): the form read
+from the page as served, its fields' defaults and hidden fields kept, sent
+by its `method` to its `action` in the charset the page or form names - so
+a page cut off before its form, or one that no longer says UTF-8, fails the
+answer (FAIL-ANSWER) - once the page says each of `"page_shows"`. The
+Wi-Fi is then typed on the page, not by the run, as a person does who
+answers no to typing it there. An S61's scenario can name its home Wi-Fi
+(`"home_wifi"`, a UTF-8 name too); the S60's is its emulator's own. A scenario can be a readout (`"command": "readout"`), and have the
 API beside the emulator hold enough of the device's product already
 (`"api_enough": true`), so its readout is not needed, or have nothing
 answering where its readout goes (`"api_down": true`), so it cannot be sent
@@ -1799,7 +1808,9 @@ to be tried in every cell - a conversion and a readout, on an S60 and on an
 S61 - and `tests/repo/test_suite_coverage.py` fails on a cell without it,
 unless `NOT_EVERYWHERE` in `attended_suite.py` names the cells it is for and
 says why (an update is a conversion's alone; only the Beken
-emulator's router can change the Wi-Fi's password). A situation added in
+emulator's router can change the Wi-Fi's password), or `NOT_IN` the one
+cell it cannot be tried in (an S61's readout has no helper whose page could
+be filled in). A situation added in
 one cell so asks to be added in the others. Every scenario key is taken by
 both families' runners, through one `run_environment`, but those
 `ONE_FAMILY_KEYS` names with why (`prep`, the S60's alone).
@@ -1833,7 +1844,7 @@ otherwise it is:
 | FAIL-RESULT | it ended with another exit code, or its report another Result (as the run's log has it: `result.txt`) |
 | FAIL-UNANSWERED | it stopped, or its timeout stopped it, at a question no answer covers: new, or reworded |
 | FAIL-UNUSED | an answer was never typed: its question is no longer asked |
-| FAIL-ANSWER | an answer that switches the device or the router, or moves the computer's Wi-Fi, failed to: the network not on the air to join, say |
+| FAIL-ANSWER | an answer that switches the device or the router, moves the computer's Wi-Fi, or fills in the helper's page, failed to: the network not on the air to join, say, or a page with no form, not saying what `page_shows` wants, or its form refused |
 | FAIL-QUESTION | something was wrong as a question was answered: no "(q to quit)" on it, a row the terminal wrapped itself, or a question shown twice (an earlier try left on the screen) |
 | FAIL-SCREEN | the screen it ended on, as the fault suites' FAIL-SCREEN (`unattended_run.screen_problems`), and what the run put on the clipboard: the report ID and what was copied as a failed run says them and nowhere else, no question left unanswered above what came after it - a row the terminal wrapped itself, or a line the scenario's `expect.shows` wants not there, or one its `expect.never` wants nowhere (at any answer or at the end: a key pressed by accident, echoed); or, as an answer was typed, a line its `shows` wants not on the screen, or one its `never` does not want on it |
 | FAIL-NOT-ASKED, FAIL-NOT-SENT, FAIL-SENT-UNWANTED, FAIL-NOT-STORED, FAIL-READOUT, FAIL-KEPT-UNSENT | a readout's other side: what the API beside the emulator was asked and kept, as the fault suites judge a readout sent to it (`fault_verdicts.readout_api_problems`), copied into the scenario's results (`api/`, `again-api/`); an `api_down` scenario's FAIL-READOUT: the readout kept for later is not whole, or none was kept |

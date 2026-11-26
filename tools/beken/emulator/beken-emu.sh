@@ -25,7 +25,10 @@
 #                             in its container (autoflash-beken-emu, device-net.sh). Its flash, logs
 #                             and the stub's CA are kept in captures/emulation/beken/state/,
 #                             so it carries on as it was left (--fresh for a new device).
-#                             It returns once the device is in its stub's account
+#                             It returns once the device is in its stub's account.
+#                             AUTOFLASH_BEKEN_EMU_HOME_WIFI names the home Wi-Fi (cloud_online's
+#                             SSID: AutoflashNet unset), a UTF-8 name too: set it with --fresh, as
+#                             a device carried on keeps the name it was given in its flash
 #   tools/beken/emulator/beken-emu.sh ui [PORT]
 #                             the device's web page, OpenBeken's or ESPHome's, for this computer's browser,
 #                             at http://127.0.0.1:PORT/ (8200, or 8200+N) through ui_proxy.py: opened
@@ -332,6 +335,8 @@ case "${1:-}" in
             > "$DEVICE_STATE/emulator-stats.json"
         stub_others
         starts_from=$(device_dump)
+        home_wifi=()
+        [ -z "${AUTOFLASH_BEKEN_EMU_HOME_WIFI:-}" ] || home_wifi=(-e "SSID=$AUTOFLASH_BEKEN_EMU_HOME_WIFI")
         # Measured: the device 152 MB and its computer 97, plus 100.
         wait_for_room 350
         docker run -d --rm --name "$DEVICE" --network "$NETWORK" --cap-add NET_ADMIN --device /dev/net/tun \
@@ -339,7 +344,8 @@ case "${1:-}" in
             -e AUTOFLASH_BEKEN_EMU_DUMP="$starts_from" \
             -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" -e DEVICE_TRACE="${DEVICE_TRACE:-}" \
             -e DEVICE_WALL_CLOCK="${DEVICE_WALL_CLOCK:-}" \
-            -e AUTOFLASH_BEKEN_EMU_FLASH_DEVICE="${AUTOFLASH_BEKEN_EMU_FLASH_DEVICE:-}" --entrypoint bash "$IMAGE" /work/tools/beken/emulator/device-net.sh >/dev/null
+            -e AUTOFLASH_BEKEN_EMU_FLASH_DEVICE="${AUTOFLASH_BEKEN_EMU_FLASH_DEVICE:-}" ${home_wifi[@]+"${home_wifi[@]}"} \
+            --entrypoint bash "$IMAGE" /work/tools/beken/emulator/device-net.sh >/dev/null
         echo "The device is starting as $DEVICE on $NETWORK, its router at $(subnet).1; its serial output is in" >&2
         echo "${DEVICE_STATE#"$ROOT"/}/serial.log; docker stop $DEVICE ends it." >&2
         # A run needs the device in its account, which the stub only has once

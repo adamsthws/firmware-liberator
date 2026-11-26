@@ -779,6 +779,94 @@ class StandInTests(unittest.TestCase):
         self.assertIn(b"done", written)
         self.assertEqual(answers[0].saved()["failed"], ["wifi join: No network of the device's own is on the air."])
 
+    def page_served(self, page: bytes):
+        """`page` served on this computer as the device's own
+        (setup_network.SETUP_HOST): what is sent to it, each as (path, body,
+        when)."""
+        import http.server
+        import threading
+        import time
+        sent = []
+
+        class Page(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html")
+                self.end_headers()
+                self.wfile.write(page)
+
+            def do_POST(self):
+                sent.append((self.path, self.rfile.read(int(self.headers["Content-Length"])), time.monotonic()))
+                self.send_response(202)
+                self.end_headers()
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Page)   # a port of its own
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        from tools.autoflash import setup_network
+        patch = mock.patch.object(setup_network, "SETUP_HOST", f"127.0.0.1:{server.server_address[1]}")
+        patch.start()
+        self.addCleanup(patch.stop)
+        return sent
+
+    QUESTION = textwrap.dedent("""
+        import time
+        answer = input("Type your Wi-Fi's name and password now (q to quit): ")
+        print(f"typed {answer} at", time.monotonic(), flush=True)
+    """)
+
+    def test_an_answer_can_fill_in_the_devices_page_then_type(self):
+        # page_form.fill stands in here (tests/repo/test_page_form.py fills
+        # pages served): a thread serving one would be forked with the run.
+        import time
+        from tools.autoflash import setup_network
+        from tools.repo import page_form
+        sent = []
+        answers = [unattended_run.Answer("Type your Wi-Fi's name", type="n\r",
+                                         page={"ssid": "Café ☕", "password": "a made-up password"},
+                                         page_shows=["Your Wi-Fi"])]
+        with mock.patch.object(page_form, "fill", side_effect=lambda *a, **k: sent.append((a, k, time.monotonic()))
+                               or (202, "Trying them")):
+            code, written = unattended_run.record([sys.executable, "-c", self.QUESTION], (80, 24), live=False,
+                                                  timeout=60, answers=answers)
+        self.assertEqual(code, 0, written)
+        self.assertEqual([(a, k) for a, k, _ in sent],
+                         [((f"http://{setup_network.SETUP_HOST}/", {"ssid": "Café ☕", "password": "a made-up password"}),
+                           {"shows": ["Your Wi-Fi"]})])
+        typed_at = float(written.decode().rsplit(" at ", 1)[1])
+        self.assertLess(sent[0][2], typed_at, "the page sent before the question is answered")
+        self.assertEqual(answers[0].saved()["page"], ["password", "ssid"])   # the fields' names, not what was typed
+        self.assertNotIn("failed", answers[0].saved())
+
+    def test_a_page_that_cannot_be_sent_fails_the_answer_and_the_question_is_still_answered(self):
+        from tools.repo import page_form
+        answers = [unattended_run.Answer("Type your Wi-Fi's name", type="n\r", page={"ssid": "PICSimLabWifi"})]
+        with mock.patch.object(page_form, "fill", side_effect=page_form.PageError("no form on the page at x")):
+            code, written = unattended_run.record([sys.executable, "-c", self.QUESTION], (80, 24), live=False,
+                                                  timeout=60, answers=answers)
+        self.assertEqual(code, 0, written)
+        self.assertIn(b"typed n", written)
+        self.assertEqual(answers[0].saved()["failed"], ["the page: no form on the page at x"])
+
+    def test_a_page_the_device_turns_down_fails_the_answer(self):
+        from tools.repo import page_form
+        answer = unattended_run.Answer("x", type="", page={"ssid": "x" * 32})
+        with mock.patch.object(page_form, "fill", return_value=(400, "A Wi-Fi name is 1 to 32 bytes\n")):
+            answer.fill_page()
+        self.assertEqual(answer.failed, ["the page: sent, it answered 400: A Wi-Fi name is 1 to 32 bytes"])
+
+    def test_a_page_not_saying_what_it_must_is_not_sent(self):
+        sent = self.page_served(b"<meta charset=utf-8><form method=post action=/wifi><input name=ssid></form>")
+        answer = unattended_run.Answer("x", type="", page={"ssid": "PICSimLabWifi"},
+                                       page_shows=["no network of that name"])
+        answer.fill_page()
+        self.assertEqual(sent, [])
+        self.assertRegex(answer.failed[0], "does not say 'no network of that name'")
+
     def test_the_espressif_router_keeps_its_password(self):
         with mock.patch.dict(os.environ, {unattended_run.ROUTER_FILE: ""}):
             with self.assertRaises(ValueError):
