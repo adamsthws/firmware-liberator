@@ -30,10 +30,13 @@ NOT_EVERYWHERE: dict[str, tuple[tuple[str, ...], str]] = {
                                            "which only reads through it (readout_espressif)"),
     "lossy-phase": (("conversion", "espressif"), "as blips"),
     "badimage-restart": (("conversion", "beken"), "the run restarting the device to send a refused image afresh, "
-                                                  "past its own sends (runner.GO_BACK_LIMIT): an S60's refused image "
-                                                  "ends its run - the helper's copy of itself at S1 - and a readout's "
-                                                  "refused reader ends it on either family, the device on Sonoff's "
-                                                  "firmware; the next sends it again (badimage-once)"),
+                                                  "past its own sends (runner.GO_BACK_LIMIT): no Espressif step is "
+                                                  "sent back to (errors.GoBack) - the helper refuses a spoilt block "
+                                                  "or copy of itself at once and is sent it again (S1, I1), and an "
+                                                  "image ESPHome's update or Tasmota's safeboot refuses is sent again "
+                                                  "or stops the run there (X3, L2) - and a readout's refused reader "
+                                                  "ends it on either family, the device on Sonoff's firmware; the "
+                                                  "next sends it again (badimage-once)"),
     "bootloop-fallback": (("conversion", "espressif"), f"Tasmota's boot-loop module: {TASMOTA}; {FIRST_STAGE}"),
     "lostapp-factory": (("conversion", "espressif"), f"Tasmota's own safeboot: {TASMOTA}; {FIRST_STAGE}"),
     "lostapp-switched": (("conversion", "espressif"), "as lostapp-factory"),

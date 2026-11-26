@@ -1879,15 +1879,19 @@ class ReadoutScenarioTests(unittest.TestCase):
 
 class RestartImageTests(unittest.TestCase):
     """badimage-restart: an image refused past the times a run sends it again,
-    so the run restarts the device (on OpenBeken) and sends it whole."""
+    so the run restarts the device (on OpenBeken or the installer) and sends
+    it whole."""
 
     def test_spoilt_once_past_the_runs_limit(self):
         from tools.autoflash import runner
         self.assertEqual(fault_suite.SPOILT_PAST_LIMIT, runner.GO_BACK_LIMIT + 1)
 
-    def test_listed_where_the_device_refusing_it_is_on_openbeken(self):
+    def test_listed_where_the_device_refusing_it_is_on_openbeken_or_the_installer(self):
+        # Not B2's: refused, the device is on Sonoff's firmware, which has no restart.
         ids = {sc["id"] for sc in fault_suite.scenarios() if sc["arg"] == "restart"}
-        self.assertEqual(ids, {"openbeken>esphome:O1:badimage-restart"})
+        self.assertEqual(ids, {"openbeken>esphome:O1:badimage-restart", "sonoff>openbeken:N3:badimage-restart",
+                               "sonoff>esphome:N2:badimage-restart", "installer>esphome:N2:badimage-restart",
+                               "installer>openbeken:N3:badimage-restart", "installer>sonoff:N4:badimage-restart"})
 
 
 
