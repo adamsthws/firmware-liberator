@@ -1465,7 +1465,7 @@ emulated ones started from the public S61s dump
 (`beken-emu.sh --instance N device`,
 [its README](../tools/beken/emulator/README.md)), each on a home Wi-Fi of its
 own with the local eWeLink stub, so nothing reaches the internet and every
-scenario can run side by side. It has 746 scenarios.
+scenario can run side by side. It has 751 scenarios.
 
 #### What it covers (Beken)
 
@@ -1554,9 +1554,13 @@ hash of the firmware changed and its CRCs made good, so that only the
 bootloader, hashing the firmware before it writes anything, refuses it
 (`images.as_written`). The device starts the firmware it had again - Sonoff's,
 the installer, OpenBeken - and the tool must see that and send the image
-again by itself. At O1, on OpenBeken, it is also spoilt once more than the run
-sends it again (`badimage-restart`), and the run must then restart the
-device, as a person switching it off and on would, and send it afresh.
+again by itself. Where the device refusing it is on firmware the tool can
+restart - OpenBeken at O1, the installer at N2, N3 and N4 - it is also spoilt
+once more than the run sends it again (`badimage-restart`), and the run must
+then restart the device, as a person switching it off and on would, and send
+it afresh: OpenBeken by its own command, the installer by `POST
+/restart?again=1`, after which the bootloader tries the image again, refuses
+it again, and starts the installer, and the run sends the image again, whole.
 
 **In ESPHome's safe mode** (`safemode-ten`, to OpenBeken and to Sonoff's
 firmware), as the Espressif suite's: the saved ESPHome is switched off as

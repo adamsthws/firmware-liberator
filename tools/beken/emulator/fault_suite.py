@@ -82,7 +82,9 @@ ESPHome (O1) - an image it refuses (badimage): the tool sends it spoilt once
 check, or from the installer, every CRC good but its firmware not its
 header's hash, which only the bootloader checks - so the device starts the
 firmware it had again; the scenario passes when the tool sends it again by
-itself and the device is converted.
+itself and the device is converted. Where the device refusing it is on
+OpenBeken or the installer, it is also spoilt once more than the run sends it
+again (badimage-restart): the run must restart the device itself and go on.
 
 And readouts (readout_scenarios): of a device fresh from Sonoff's firmware,
 with a fault in the read and as Sonoff's firmware is put back, then what a
@@ -342,13 +344,16 @@ RECOVERY_RUNS = 4      # runs after the fault before a scenario fails
 # spoilt (--simulate-bad-image STEP): Sonoff's firmware's, the installer's
 # writes, and OpenBeken's fetch of ESPHome.
 BAD_IMAGE_STEPS = {"B2", "N2", "N3", "N4", "O1"}
-# Those of them where the device, refusing the image, is on OpenBeken, which the
-# tool can restart: there the image is spoilt once more than the run sends it
-# again (runner.GO_BACK_LIMIT, 2), so the run restarts the device - as a person
-# switching it off and on would - and sends it afresh (badimage-restart). Not
-# the installer's: restarted, it starts again, as the image is the bootloader's
-# to refuse.
-RESTART_IMAGE_STEPS = {"O1"}
+# Those of them where the device, refusing the image, is on firmware the tool
+# can restart - OpenBeken, or the installer (POST /restart?again=1): there the
+# image is spoilt once more than the run sends it again (runner.GO_BACK_LIMIT,
+# 2), so the run restarts the device - as a person switching it off and on
+# would - and sends it afresh (badimage-restart). Restarted, the installer's
+# bootloader tries the image in the slot again, refuses it again, and starts
+# the installer, which is sent it whole. Not B2's: refused, the device is on
+# Sonoff's firmware, which has no restart (docs/espressif-research.md, "No
+# restart command").
+RESTART_IMAGE_STEPS = {"N2", "N3", "N4", "O1"}
 SPOILT_PAST_LIMIT = 3
 # ESPHome in safe mode (safemode-ten), as the Espressif suite has it: a device
 # on ESPHome switched off within a minute of starting until it takes that for
