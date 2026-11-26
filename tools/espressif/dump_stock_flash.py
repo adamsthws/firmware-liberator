@@ -35,9 +35,9 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from tools.espressif.analyze_vendor_ota import parse_esp_image  # noqa: E402
-from tools.autoflash import records  # noqa: E402
+from tools.autoflash import helper_protocol, records  # noqa: E402
 from tools.autoflash.errors import NETWORK_ERRORS  # noqa: E402
-from tools.espressif import flashmap, helper_protocol  # noqa: E402
+from tools.espressif import flashmap  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 PARTITION_TABLE = 0x8000

@@ -6,13 +6,13 @@ from __future__ import annotations
 
 from typing import Callable, TYPE_CHECKING
 
-from tools.autoflash import detect, esphome, kinds, names, plans, prompts, records, setup_network, unlock
+from tools.autoflash import detect, esphome, helper_protocol, kinds, names, plans, prompts, records, setup_network
+from tools.autoflash import unlock
 from tools.autoflash.device import DeviceError
 from tools.autoflash.routes import update
 from tools.autoflash.routes.espressif import installer
 from tools.autoflash.routes.espressif import images
-from tools.espressif import helper_protocol
-from tools.espressif.helper_protocol import Helper
+from tools.autoflash.helper_protocol import Helper
 
 if TYPE_CHECKING:
     from tools.autoflash.context import Context

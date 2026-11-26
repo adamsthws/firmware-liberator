@@ -21,15 +21,15 @@ from __future__ import annotations
 import time
 from typing import Any, Callable, TYPE_CHECKING
 
-from tools.autoflash import device, errors, esphome, esphome_ota, handover, join, kinds, names, output
+from tools.autoflash import device, errors, esphome, esphome_ota, handover, helper_protocol, join, kinds, names, output
 from tools.autoflash import plans, prompts, records, runs, setup_network, unlock
 from tools.autoflash.state import RunState
 from tools.autoflash.device import DeviceError, UploadRefused
 from tools.autoflash.errors import Abort, NothingWritten
 from tools.autoflash.routes import update
 from tools.autoflash.routes.espressif import arrived, helper, images, installer, tasmota
-from tools.espressif import chips, helper_protocol, layouts
-from tools.espressif.helper_protocol import Helper
+from tools.espressif import chips, layouts
+from tools.autoflash.helper_protocol import Helper
 
 if TYPE_CHECKING:
     from tools.autoflash.context import Context

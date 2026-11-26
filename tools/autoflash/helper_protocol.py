@@ -1,24 +1,28 @@
 """The helper's HTTP protocol, this computer's side: what the installer (the
-bridge, from 5.0.0 the helper: archive/bridge) does once it runs on a device.
+bridge, from 5.0.0 the helper: archive/bridge, its core the same C for every
+chip) does once it runs on a device.
 
 The protocol knows addresses, lengths and SHA-256 hashes, nothing of any chip
-or firmware, so a helper for another chip can serve it. This computer plans
-every byte (tools/autoflash/plans.py); the helper writes it, reads it back
-and refuses what is unsafe:
+or firmware, so a helper for any chip serves it, and every family's routes
+use this one module. This computer plans every byte (tools/autoflash/plans.py);
+the helper writes it, reads it back and refuses what is unsafe:
 
 - GET /flash?at=&len= and /flash-sha256?at=&len=: a range read, or hashed on
   the device; without a range, the whole chip, as before 5.0.0.
-- POST /write?at=&sha256=&table=[&whole=1]: up to plans.WHOLE_LIMIT bytes,
-  checked against `sha256` as they arrive. Sectors already right are left
-  alone, so a write done again rewrites nothing it finished. `whole` keeps the
-  old bytes and puts them back if the new ones do not read back right.
+- POST /write?at=&sha256=&table=[&whole=1]: up to the helper's write limit
+  (/info's "write limit", at most plans.WHOLE_LIMIT), checked against
+  `sha256` as they arrive. Sectors already right are left alone, so a write
+  done again rewrites nothing it finished. `whole` keeps the old bytes and
+  puts them back if the new ones do not read back right.
 - POST /erase?at=&len=&table=: a range cleared and checked clear.
 - POST /wifi: Wi-Fi details (ssid=, password=, form-encoded, as the helper's
   own page sends them), tried at once on the radio its own network is on, and
   kept in memory only if they join; /status then says what came of them
   (GIVEN).
 - GET /info, /efuse, /status and POST /restart, as before; and POST /update, a
-  whole app image into the other slot, as the bridge always took.
+  whole app image into the other slot, as the bridge always took. /info also
+  says, on every chip, the most a write may hold ("write limit", which the
+  chip's memory sets) and where the run's record goes ("run record").
 
 Every write names the partition table it was planned for (`table`, the
 SHA-256 of the table's sector), and the helper refuses it where the device
@@ -36,7 +40,7 @@ import urllib.parse
 import urllib.request
 from typing import Callable
 
-from tools.autoflash import plans, run_record
+from tools.autoflash import plans
 from tools.autoflash.errors import NETWORK_ERRORS
 
 # The first helper with the writes, by the version /status and /info begin with.
@@ -128,12 +132,6 @@ def slot_address(info: dict[str, str]) -> int | None:
     return _slot(info)[0]
 
 
-def slot_end(info: dict[str, str]) -> int | None:
-    """Where the slot the helper runs from ends, from /info's "running slot"."""
-    at, size = _slot(info)
-    return None if at is None or size is None else at + size
-
-
 def fallback_address(info: dict[str, str]) -> int | None:
     """Where the slot the helper would restart into begins, from /info's
     "fallback slot" ("ota_0 at 0x20000, 0x1f0000 bytes"); None for "none"."""
@@ -150,14 +148,29 @@ def own_image(info: dict[str, str]) -> tuple[int | None, int | None]:
         return None, None
 
 
-# The helper's own slot past its image (plat_tail in archive/bridge/espidf/): its
-# Wi-Fi sector first, where a move's upload puts the details it joins with,
-# sent trailing the image (with_wifi); a sector left for the erase an upload
-# of the helper makes past what it is sent (esp_ota_begin); then the run's
-# record (routes/espressif/helper.record_at). TAIL is all of it, which its
-# slot must have room for past the image (layouts.HELPER_MOST).
-RECORD_PAST_IMAGE = 2 * plans.SECTOR
-TAIL = RECORD_PAST_IMAGE + run_record.SIZE
+# /info's lines every helper gives, whatever its chip (info_handler in
+# archive/bridge/core/helper_core.c; a test keeps them alike): the most one
+# write holds, in bytes, and where the run's record goes ("0x2b2000", or
+# "none" where the helper has no room for one).
+WRITE_LIMIT_LINE, RECORD_LINE = "write limit", "run record"
+
+
+def write_limit(info: dict[str, str]) -> int:
+    """The most one write to the helper may hold: /info's "write limit", never
+    more than plans.WHOLE_LIMIT; plans.WHOLE_LIMIT where it says none."""
+    said = info.get(WRITE_LIMIT_LINE, "")
+    return min(int(said), plans.WHOLE_LIMIT) if said.isdigit() and int(said) > 0 else plans.WHOLE_LIMIT
+
+
+def record_place(info: dict[str, str]) -> int | None:
+    """Where the helper says the run's record goes (run_record.SIZE bytes),
+    from /info's "run record"; None where it has no room for one, or says
+    nothing."""
+    try:
+        return int(info.get(RECORD_LINE, ""), 16)
+    except ValueError:
+        return None
+
 # The Wi-Fi sector (WIFI_* and read_wifi_sector in helper_core.c; a test keeps both
 # alike): WIFI_MAGIC, the name's and the password's lengths, each NUL-padded
 # to its field, then the SHA-256 of all before it; 0xff to the sector's end.
@@ -208,6 +221,7 @@ class Helper:
         self.host = host
         self.timeout = timeout
         self.as_sent = as_sent
+        self._limit: int | None = None
 
     # ------------------------------------------------------------- requests
     def _request(self, path: str, data: bytes | None = None, tries: int = TRIES) -> bytes:
@@ -260,6 +274,12 @@ class Helper:
         body = urllib.parse.urlencode({"ssid": ssid, "password": password}).encode("ascii")
         return self._text("/wifi", body, tries=1)
 
+    def limit(self) -> int:
+        """The most one write may hold on this helper (write_limit), asked once."""
+        if self._limit is None:
+            self._limit = write_limit(self.info())
+        return self._limit
+
     def writes(self) -> bool:
         """Whether this is a helper that takes writes (FIRST_VERSION on), not an
         earlier bridge."""
@@ -280,8 +300,8 @@ class Helper:
         before each send, so a write carried on, or sent again, sends only what
         is not there yet. Sent again, as each try is safe, where its bytes were
         spoilt on the way, its answer lost or the device failed to write it."""
-        if not data or len(data) > plans.WHOLE_LIMIT:
-            raise ValueError(f"a write is 1 to {plans.WHOLE_LIMIT} bytes")
+        if not data or len(data) > self.limit():
+            raise ValueError(f"a write is 1 to {self.limit()} bytes")
         digest, there = plans.sha256(data), plans.padded(data)
         path = f"/write?at={at:#x}&sha256={digest}&table={table}&whole={int(whole)}"
         for attempt in range(1, TRIES + 1):
@@ -312,38 +332,45 @@ class Helper:
     # ----------------------------------------------------------------- plans
     def run(self, plan: plans.Plan, *, progress: Callable[[int, int], None] | None = None,
             before: Callable[[object], None] | None = None) -> dict[str, object]:
-        """Carry out `plan`, step by step: each write in blocks of at most
-        plans.WHOLE_LIMIT (a whole one in one), each step's region then hashed
-        on the device and compared with the plan's. `progress(done, of)`
-        counts sectors written; `before(step)` is called as each step begins.
-        A refusal part way says how many were written before it
-        (Refused.written). The restart is left to the caller.
+        """Carry out `plan`, step by step: each write in blocks of at most the
+        helper's write limit (limit; a whole one in one), each step's region
+        then hashed on the device and compared with the plan's.
+        `progress(done, of)` counts sectors written; `before(step)` is called
+        as each step begins. A refusal part way says how many were written
+        before it (Refused.written); a plan with a whole write larger than the
+        helper takes is refused before anything is written. The restart is
+        left to the caller.
 
-        A new partition table, written last, is written only once every step
-        before it still reads back as planned, all of them hashed again: the
-        table makes the device start what they wrote, and a step checked
-        earlier may have been written over since (seen in the emulator: a
-        boot selection written over Safeboot's bytes, before the helper wrote
-        none where nothing else would start)."""
+        The write that makes the device start what the plan wrote, written
+        last (plan.commits_at: on Espressif the partition table), is written
+        only once every step before it still reads back as planned, all of
+        them hashed again: a step checked earlier may have been written over
+        since (seen in the emulator: a boot selection written over Safeboot's
+        bytes, before the helper wrote none where nothing else would start)."""
         table = plan.table_sha256
         done, total = 0, plan.blocks()
         checked: list[tuple[int, int, str]] = []
+        limit = self.limit()
+        for step in plan.steps:
+            if isinstance(step, plans.Write) and step.whole and plan.span(step)[1] > limit:
+                raise Refused(f"{plan.name}: 0x{step.address:x} is written whole, and is more than the "
+                              f"{limit} bytes the helper writes at once")
         try:
             for step in plan.steps:
                 if before:
                     before(step)
-                if isinstance(step, plans.Write) and step.address == plans.TABLE_ADDRESS:
+                if isinstance(step, plans.Write) and step.address == plan.commits_at:
                     for at, length, expected in checked:
                         found = self.sha256(at, length)
                         if found != expected:
                             raise HelperError(f"{plan.name}: 0x{at:x}+0x{length:x} no longer reads back as "
-                                              "planned, so the partition table is not written")
+                                              f"planned, so 0x{plan.commits_at:x} is not written")
                 if isinstance(step, plans.Write):
                     start, length = plan.span(step)
                     data = plans.padded(plan.blobs[step.blob][start:start + length])
-                    # A whole write is one block: Plan.check holds it to the limit.
-                    for offset in range(0, len(data), plans.WHOLE_LIMIT):
-                        block = data[offset:offset + plans.WHOLE_LIMIT]
+                    # A whole write is one block: held to the limit above.
+                    for offset in range(0, len(data), limit):
+                        block = data[offset:offset + limit]
                         self.write(step.address + offset, block, table, step.whole)
                         done += len(block) // plans.SECTOR
                         if progress:

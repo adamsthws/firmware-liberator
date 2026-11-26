@@ -6,10 +6,10 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from tools.autoflash import kinds, plans
+from tools.autoflash import helper_protocol, kinds, plans
 from tools.autoflash.routes.espressif import evidence, images
 from tools.autoflash.state import RunState
-from tools.espressif import chips, helper_protocol
+from tools.espressif import chips
 
 
 class BootloaderEvidenceTests(unittest.TestCase):

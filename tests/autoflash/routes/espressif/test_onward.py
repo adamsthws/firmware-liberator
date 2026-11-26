@@ -11,14 +11,14 @@ from types import SimpleNamespace
 from unittest import mock
 
 from tests.autoflash.routes.espressif.test_espressif import RouteTestCase
-from tools.autoflash import cli, errors, esphome, handover, join, kinds
+from tools.autoflash import cli, errors, esphome, handover, helper_protocol, join, kinds
 from tools.autoflash import output, prompts, report, routes, runs, unlock
 from tools.autoflash.device import UploadRefused
 from tools.autoflash.routes import espressif, update
 from tools.autoflash.routes.espressif import evidence, helper, images, onward, tasmota
 from tests.autoflash.test_plans import tasmota_table_with
 from tools.autoflash import plans
-from tools.espressif import chips, helper_protocol, layouts
+from tools.espressif import chips, layouts
 
 # The published helper, byte for byte, padded to its sector, then the Wi-Fi
 # sector holding what the run gave (ctx.wifi): never written into its image.

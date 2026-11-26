@@ -84,8 +84,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 from tools.autoflash import imprint, kinds, records, tasmota_settings  # noqa: E402
-from tools.autoflash.routes.espressif import images  # noqa: E402
-from tools.espressif import build_vendor_ota, chips, helper_protocol, layouts  # noqa: E402
+from tools.autoflash.routes.espressif import helper, images  # noqa: E402
+from tools.espressif import build_vendor_ota, chips, layouts  # noqa: E402
 from tools.beken import rbl, uf2  # noqa: E402
 from tools.espressif.tasmota_release import (  # noqa: E402
     APP0_OFFSET,
@@ -1255,9 +1255,9 @@ def built_bridge(env: str, chip: chips.Chip) -> tuple[bytes, str]:
     app = (source / "espidf/.pio/build" / env / "firmware.bin").read_bytes()
     try:
         # Its slot holds past the image its Wi-Fi sector and the run's record.
-        validate_native_image(app, layouts.HELPER_MOST - helper_protocol.TAIL, "the bridge", chip)
+        validate_native_image(app, layouts.HELPER_MOST - helper.TAIL, "the bridge", chip)
     except ValueError as exc:
-        raise UpdateError(f"{exc} (layouts.HELPER_MOST, less helper_protocol.TAIL: build it smaller)") from exc
+        raise UpdateError(f"{exc} (layouts.HELPER_MOST, less routes/espressif/helper.TAIL: build it smaller)") from exc
     return app, app_description(app)["version"]
 
 

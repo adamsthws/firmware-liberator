@@ -25,6 +25,10 @@
  * SECTOR and the table's place equal (tests/espressif/test_helper_protocol.py). */
 #define WRITE_LIMIT 0x10000
 #define SECTOR 0x1000
+/* The run's record of itself (tools/autoflash/run_record.py's SIZE, a test
+ * keeping them equal): where it goes is the platform's (plat_record_at),
+ * and /info says it. */
+#define RUN_RECORD_SIZE (2 * SECTOR)
 
 /* An upload silent for this many receive timeouts in a row (20 s each) is
  * given up: a computer gone without closing the connection - asleep, or off

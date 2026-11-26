@@ -11,11 +11,12 @@ from pathlib import Path
 from unittest import mock
 
 from tests.autoflash.test_records import efuse_with_mac
-from tools.autoflash import detect, device, errors, firewall, hostsys, join, output, records, prompts
+from tools.autoflash import detect, device, errors, firewall, hostsys, join, output, prompts, records
 from tools.autoflash import safety_locks, setup_network, state
 from tools.autoflash.routes.espressif import installer
+from tools.autoflash.routes.espressif.helper import RECORD_PAST_IMAGE
 from tools.autoflash.state import DONE, RunState
-from tools.espressif import dump_stock_flash, helper_protocol
+from tools.espressif import dump_stock_flash
 
 
 class BridgeOnHomeNetworkTests(unittest.TestCase):
@@ -598,7 +599,7 @@ class GiveInstallerWifiTests(unittest.TestCase):
         self.assertEqual(remembered, [])   # this run held details already, which it keeps
 
     def test_details_refused_are_asked_for_again(self):
-        from tools.espressif.helper_protocol import Refused
+        from tools.autoflash.helper_protocol import Refused
         helper = self.Helper([Refused("A Wi-Fi name is 1 to 32 bytes"), None])
         found, _, asked, _, _ = self.give(helper, held=("x" * 40, ""), home=("192.0.2.52",),
                                           typed=(("Home-2G", "a secret"),), unattended=False)
@@ -614,7 +615,7 @@ class GiveInstallerWifiTests(unittest.TestCase):
         self.assertEqual(len(helper.sent), 1)
 
     def test_an_installer_that_does_not_take_them_is_not_asked_again(self):
-        from tools.espressif.helper_protocol import NoAnswer
+        from tools.autoflash.helper_protocol import NoAnswer
         helper = self.Helper([NoAnswer("timed out")])
         self.assertIsNone(self.give(helper, held=("Home-2G", "a secret"), unattended=False)[0])
         self.assertEqual(len(helper.sent), 1)
@@ -626,8 +627,9 @@ class StockBackupTests(unittest.TestCase):
     REPORT = {"size": 8, "sha256": "0" * 64, "partition_table_md5_valid": True,
               "partitions": [], "otadata_selects": "ota_0"}
     MAC = "58:cf:79:01:02:03"
-    INFO = {"own image": "0x210000 to 0x2a0000", "running slot": "ota_1 at 0x210000, 0x1f0000 bytes"}
-    RECORD_AT = 0x2A0000 + helper_protocol.RECORD_PAST_IMAGE   # past the image, its Wi-Fi sector and one more
+    RECORD_AT = 0x2A0000 + RECORD_PAST_IMAGE   # past the image, its Wi-Fi sector and one more
+    INFO = {"own image": "0x210000 to 0x2a0000", "running slot": "ota_1 at 0x210000, 0x1f0000 bytes",
+            "run record": f"0x{RECORD_AT:x}"}
 
     def setUp(self):
         from types import SimpleNamespace

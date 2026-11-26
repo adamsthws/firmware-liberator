@@ -40,8 +40,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
 
-from tools.autoflash import imprint, kinds, plans  # noqa: E402
-from tools.espressif import chips, flashmap, helper_protocol, layouts, nvs_image, tasmota_release  # noqa: E402
+from tools.autoflash import helper_protocol, imprint, kinds, plans  # noqa: E402
+from tools.autoflash.routes.espressif.helper import RECORD_PAST_IMAGE  # noqa: E402
+from tools.espressif import chips, flashmap, layouts, nvs_image, tasmota_release  # noqa: E402
 
 IMAGE = "autoflash-emu"
 MAC = "12:34:56:ab:cd:ef"
@@ -147,6 +148,13 @@ def checks(chip: chips.Chip, device: Device) -> list[tuple[str, bool, str]]:
     check("/info says where the bootloader is, as chips.py does",
           lines.get("bootloader") == f"0x{chip.bootloader_at:x}", lines.get("bootloader", "").encode())
     check("/info says the flash size", lines.get("flash size") == str(0x400000))
+    own_end = helper_protocol.own_image(lines)[1] or 0
+    check("/info says the most a write holds", helper_protocol.write_limit(lines) == plans.WHOLE_LIMIT
+          and lines.get(helper_protocol.WRITE_LIMIT_LINE) == str(plans.WHOLE_LIMIT),
+          lines.get(helper_protocol.WRITE_LIMIT_LINE, "").encode())
+    check("/info says where the run's record goes, past its image, its Wi-Fi sector and one more",
+          helper_protocol.record_place(lines) == own_end + RECORD_PAST_IMAGE,
+          lines.get(helper_protocol.RECORD_LINE, "").encode())
     code, body = device.ask(f"/flash?at={plans.TABLE_ADDRESS:#x}&len={plans.SECTOR:#x}")
     check("a ranged read", code == 200 and hashlib.sha256(body).hexdigest() == table)
     code, body = device.ask(f"/flash-sha256?at={plans.TABLE_ADDRESS:#x}&len={plans.SECTOR:#x}")
@@ -193,7 +201,6 @@ def checks(chip: chips.Chip, device: Device) -> list[tuple[str, bool, str]]:
     check("a write off a sector's start refused", code == helper_protocol.UNSAFE, said)
     code, said = device.write(0x100000, b"\0" * (plans.WHOLE_LIMIT + 1), table)
     check("a write over the limit refused", code == helper_protocol.MALFORMED, said)
-    own_end = int(lines.get("own image", "0x0 to 0x0").split(" to ")[1], 16)
     for name, at in (("just before", LAYOUT.ota[1] - plans.SECTOR), ("just after", own_end)):
         code, said = device.write(at, data[:plans.SECTOR], table)
         check(f"a write {name} its own image taken", code == 200, said)
