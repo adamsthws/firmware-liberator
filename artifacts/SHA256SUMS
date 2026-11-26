@@ -1,7 +1,7 @@
 d63f03cb99540407037f36dc8155ec9b02d24425d3b02c52299713233e98f4a5  tasmota-settings-template-15.6.0.0.bin
 3792bb665916d69c410c9fd10f69d1a6968e61f2a9e4969829a1c49f9ea6f433  esphome-sonoff-s60-bootloader-1.2.0.bin
 f63f66bbf23b9e291c7eb5dcf24be820190dacf4bf52af515d9664526a4f4daf  sonoff-s60-partition-table.bin
-4faef4259545557d2eee7e12499cb24c89c51e443cb987d7ad90d5f7d0bf68c1  openbeken-sonoff-s61-1.18.320-2.rbl
+c0cb97cc691cc458bf99b783e6ac014c1e52ff22af1457e05f5a8fa3df0c8910  openbeken-sonoff-s61-1.18.320-3.rbl
 5472c9da167bb962778b1e1e1dda7459f98ff96b7fe0349b06d8c566ca003259  esphome-sonoff-s60-imprintable-2026.10.0-4.bin
 583ce81572f81be40882765bcdf07be0f03dbaa1f0c81dfa9f130861d05ed091  esphome-sonoff-s61-2026.10.0-4.rbl
 c5f0069823b8f5fa686856afcd9b89c0fa5ceb6f28d31512d0c6e2f4403b9471  esphome-sonoff-pow-elite-imprintable-2026.10.0-4.bin
@@ -11,9 +11,9 @@ c5f0069823b8f5fa686856afcd9b89c0fa5ceb6f28d31512d0c6e2f4403b9471  esphome-sonoff
 561bb066b6c9bd6eb3415b67076753722a0f3f7a1d64974be2c613e13fec6cad  esphome-sonoff-powct-imprintable-2026.10.0-5.bin
 8a8b11574c041d057e66a788de94cc42d2628abf25695fcf4879f94ab9a3ccdf  esphome-sonoff-th-elite-imprintable-2026.10.0-4.bin
 bbb99356be084f6a7e93f55aa2e92cd71c942f1f8ac8fbb4cd8b7ffa101dc5bb  esphome-sonoff-dualr3-imprintable-2026.10.0-4.bin
-5129951d1e89b06f4c5c7e39a0d01b081010d338c562d78c6e422f7175965952  openbeken-sonoff-basic-1gs-1.18.320-1.rbl
+ad02f39c72cd96f372fb19314f06243527cf271b2bf0c5f159dd95ebbc0feffa  openbeken-sonoff-basic-1gs-1.18.320-2.rbl
 7de065a559b8814d9d064764040c4ff97d8e415e881b828f7fa5cee1f35abcc9  esphome-sonoff-basic-1gs-2026.10.0-3.rbl
-811a8437129eea92b4c29c60e5c56e623fd32ca7b1629625d91e295a901bd572  openbeken-readout-1.18.320-1.rbl
+fd3ed2d56cc988498d9f4406522429b65c69ff42298630fbd56e8a4e98bc81db  openbeken-readout-1.18.320-2.rbl
 b52ccf9f4602c83db673d44e84d391c44fed6d24329d4fefb9fc0d72a95a0d4f  esphome-esp32-bootloader-1.2.0.bin
 b4158774845a91f12b34bb33f3bb4297ccd6cc1052b0ee8e2f86d41246f5ca3b  autoflash-bridge-esp32c3-5.0.0.ota
 43eea19c67c9e70a76b7ba29cd709f463789749f52cbe489c90e17077065fb3b  autoflash-bridge-esp32-5.0.0.bin

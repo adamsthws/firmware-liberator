@@ -65,7 +65,7 @@ as the S61's is. Its corresponding source is the
 
 ## OpenBeken firmware
 
-`artifacts/openbeken-sonoff-s61-1.18.320-2.rbl` is OpenBeken
+`artifacts/openbeken-sonoff-s61-1.18.320-3.rbl` is OpenBeken
 ([OpenBK7231T_App](https://github.com/openshwprojects/OpenBK7231T_App)) at commit
 [`ce1abad8dc931720167a7628840adae30b92afaf`](https://github.com/openshwprojects/OpenBK7231T_App/tree/ce1abad8dc931720167a7628840adae30b92afaf)
 with its Beken SDK
@@ -73,18 +73,17 @@ with its Beken SDK
 [`f5a64d4cda03bac6d885f4f30c27bbd3435c5e3a`](https://github.com/NonPIayerCharacter/beken_freertos_sdk/tree/f5a64d4cda03bac6d885f4f30c27bbd3435c5e3a),
 built for the BK7238 with a 4 MB flash. This project's changes are the
 patches in [`tools/beken/openbeken/`](tools/beken/openbeken/) (the 4 MB
-table, offered upstream as OpenBK7231T_App#2290 and beken_freertos_sdk#13,
-and a hook before an OTA's restart, offered as OpenBK7231T_App#2293) and,
+table, offered upstream as OpenBK7231T_App#2290 and beken_freertos_sdk#13) and,
 built in, the driver
 [`tools/beken/openbeken/drv_autoflash.c`](tools/beken/openbeken/drv_autoflash.c)
 with the S61's table for it,
 [`devices/sonoff-s61/drv_autoflash_sonoff_s61.c`](devices/sonoff-s61/drv_autoflash_sonoff_s61.c).
 `firmware.json` records the commits and each file's hash.
 
-`artifacts/openbeken-sonoff-basic-1gs-1.18.320-1.rbl` is the same with the
+`artifacts/openbeken-sonoff-basic-1gs-1.18.320-2.rbl` is the same with the
 Basic Gen5's table,
 [`devices/sonoff-basic-1gs/drv_autoflash_sonoff_basic_1gs.c`](devices/sonoff-basic-1gs/drv_autoflash_sonoff_basic_1gs.c),
-and `artifacts/openbeken-readout-1.18.320-1.rbl` with a table that sets no
+and `artifacts/openbeken-readout-1.18.320-2.rbl` with a table that sets no
 pins, [`tools/beken/openbeken/drv_autoflash_readout.c`](tools/beken/openbeken/drv_autoflash_readout.c).
 
 ## OTA bridge

@@ -121,7 +121,6 @@ const autoflash_device_t autoflash_device = {
 	.store_start = 0x3e0000,
 	.store_end = 0x3ec000,
 	.download_slot = 0x286000,
-	.settings_sector = 0x3e1000,
 	.pins = s61_pins,
 	.pin_count = sizeof(s61_pins) / sizeof(s61_pins[0]),
 	.pins_described = "Rel P26, Btn P9, LED P0, WifiLED P1, BL0937 CF P8 CF1 P6 SEL P24",

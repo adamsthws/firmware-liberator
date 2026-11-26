@@ -145,6 +145,9 @@ check.
   ESPHome, is recognised, and the run says to finish it with that release;
   a run of an earlier release from Sonoff's firmware is not carried on, and
   `--new` takes the device on from where it is.
+- OpenBeken for the S61 and the Basic Gen5, and the readout's, are built
+  without the interim firmware's code, and without the hook before an
+  update's restart it needed.
 - The installer is built for size, about four fifths of the last one, so it
   downloads sooner.
 - The download is about 6.5 MB smaller: the mover, the startup firmware and

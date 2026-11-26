@@ -160,7 +160,6 @@ OPENBEKEN_DIR = ROOT / "tools" / "beken" / "openbeken"
 # Each patch, and where in the clone it applies: OpenBeken's own tree, or the SDK it clones.
 OPENBEKEN_PATCHES = {
     "openbk7231t_app-bk7238-4m-flash.patch": ".",
-    "openbk7231t_app-ota-before-reboot-hook.patch": ".",
     "beken_freertos_sdk-4m-pack-profile.patch": "sdk/beken_freertos_sdk",
 }
 # The driver's source and its header, the first the one with its start-up and commands.

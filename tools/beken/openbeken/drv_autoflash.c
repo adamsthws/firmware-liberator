@@ -33,13 +33,10 @@
 #include "../hal/hal_ota.h"
 #include "../hal/hal_wifi.h"
 #include "BkDriverFlash.h"
-#include <easyflash.h>     // EF_START_ADDR, ENV_AREA_SIZE: where OpenBeken keeps its flash variables
 #include "drv_autoflash.h"
 
 // Raw flash read, BK7231/BK7238 HAL (hal/bk7231/hal_flashConfig_bk7231.c).
 extern int beken_hal_flash_read(const unsigned int addr, void *dst, const unsigned int size);
-extern int hal_flash_lock(void);
-extern int hal_flash_unlock(void);
 
 // The device this build is for (drv_autoflash.h).
 static const autoflash_device_t *const device = &autoflash_device;
@@ -203,22 +200,13 @@ int Autoflash_ReadStockBlob(const char *key, uint8_t *out, int outMax) {
 
 // The device's name, short and full: as every firmware the conversion installs
 // for good names it, the firmware and the last three bytes of its MAC, in lower
-// case as ESPHome has to be (openbeken-abcdef) - or, as the interim firmware,
-// as the tool's other interim firmwares are named, the last two in upper case
-// (autoflash-recovery-CDEF). Both names are its hostname too (mDNS the short
-// one, DHCP the long), so they are its own.
-static void autoflash_name(char *out, int size, int interim) {
+// case as ESPHome has to be (openbeken-abcdef). Both names are its hostname too
+// (mDNS the short one, DHCP the long), so they are its own.
+static void autoflash_set_names(void) {
 	unsigned char mac[6];
-	WiFI_GetMacAddress((char *)mac);
-	if (interim)
-		snprintf(out, size, "autoflash-recovery-%02X%02X", mac[4], mac[5]);
-	else
-		snprintf(out, size, "openbeken-%02x%02x%02x", mac[3], mac[4], mac[5]);
-}
-
-static void autoflash_set_names(int interim) {
 	char name[32];
-	autoflash_name(name, sizeof(name), interim);
+	WiFI_GetMacAddress((char *)mac);
+	snprintf(name, sizeof(name), "openbeken-%02x%02x%02x", mac[3], mac[4], mac[5]);
 	CFG_SetShortDeviceName(name);
 	CFG_SetDeviceName(name);
 }
@@ -234,7 +222,7 @@ static void Autoflash_ApplyPinTemplate(void) {
 			PIN_SetPinChannelForPinIndex(pin->pin, pin->channel);
 	}
 	CFG_SetChannelStartupValue(device->relay_channel, -1);   // -1: restore the last relay state
-	autoflash_set_names(0);
+	autoflash_set_names();
 	ADDLOG_INFO(LOG_FEATURE_CFG, "AutoflashImport: applied the %s pin template (%s); relay restores its last state",
 				device->name, device->pins_described);
 }
@@ -333,244 +321,6 @@ static commandResult_t Cmd_AutoflashCalibration(const void *context, const char 
 	return device->calibration_is_stock() == wanted ? CMD_RES_OK : CMD_RES_ERROR;
 }
 
-// The interim firmware. A run of the conversion tool to ESPHome installs this
-// OpenBeken first, to back the device up through its flash reads, then has it
-// fetch ESPHome; a run to OpenBeken installs the same image to keep. The tool
-// tells the two apart by a marker sector it sends after the image, in the same
-// update (tools/beken/interim_marker.py has the format): the stock updater
-// writes the whole file into the download slot, and the stock bootloader,
-// having applied the image, erases only the slot's first sector, so the marker
-// is still there on the first boot. The marker names the app its image
-// installs (its size and FNV-1a hash, from the image's RBL header), and only a
-// marker for the app running counts: one left by anything else, or for
-// another image, never makes a device the interim firmware, and is erased.
-// Found, it names the device as the interim firmware, autoflash-recovery-CDEF -
-// and that name is the record: no
-// field of OpenBeken's config is the module's to keep a flag in (its flags and
-// unused bytes are upstream's to give a meaning), and a name set through the
-// setters, as the Wi-Fi is, survives any change of config layout. A device
-// renamed is the user's own, and no longer the interim firmware.
-#define AUTOFLASH_SECTOR          0x1000
-#define AUTOFLASH_MARKER_MAGIC    "AFINTERM"
-#define AUTOFLASH_MARKER_VERSION  2
-#define AUTOFLASH_MARKER_SIZE     28
-#define AUTOFLASH_STRIPE          34         // the app is stored CRC-striped: 32 bytes, then their 2-byte CRC
-#define RBL_HEADER                96
-
-static uint32_t autoflash_u32(const uint8_t *p) {
-	return p[0] | (p[1] << 8) | (p[2] << 16) | ((uint32_t)p[3] << 24);
-}
-
-int Autoflash_IsInterim(void) {
-	char name[32];
-	autoflash_name(name, sizeof(name), 1);
-	return strcmp(CFG_GetShortDeviceName(), name) == 0 && strcmp(CFG_GetDeviceName(), name) == 0;
-}
-
-// The download slot, where the stock bootloader looks: or 0 on a build whose
-// slot is elsewhere, where there is no marker to look for.
-static bk_logic_partition_t *autoflash_slot(void) {
-	bk_logic_partition_t *pt = bk_flash_get_info(BK_PARTITION_OTA);
-	return pt && pt->partition_start_addr == device->download_slot ? pt : 0;
-}
-
-// Whether the sector at `offset` in the slot is a marker: its magic, version
-// and CRC, and at the 4 KB boundary after the image size it gives. The app it
-// is for, its size and hash, in `appSize` and `appHash` where given.
-static int autoflash_marker_at(const bk_logic_partition_t *slot, uint32_t offset, uint32_t *appSize,
-							   uint32_t *appHash) {
-	uint8_t head[AUTOFLASH_MARKER_SIZE];
-	if (beken_hal_flash_read(slot->partition_start_addr + offset, head, sizeof(head)) != 0)
-		return 0;
-	if (memcmp(head, AUTOFLASH_MARKER_MAGIC, 8) != 0 || autoflash_u32(head + 8) != AUTOFLASH_MARKER_VERSION)
-		return 0;
-	if (autoflash_u32(head + 24) != ef40_crc32(head, 24))
-		return 0;
-	uint32_t imageSize = autoflash_u32(head + 12);
-	if (appSize)
-		*appSize = autoflash_u32(head + 16);
-	if (appHash)
-		*appHash = autoflash_u32(head + 20);
-	return imageSize > 0 && (imageSize + AUTOFLASH_SECTOR - 1) / AUTOFLASH_SECTOR * AUTOFLASH_SECTOR == offset;
-}
-
-// Whether a marker's app is the one installed - the firmware running: the
-// FNV-1a hash of the app partition's first `appSize` bytes, which the
-// bootloader checked against the same hash once it wrote them. The partition
-// is read raw, CRC stripes and all, so each 34 bytes give 32. 1 if it is, 0
-// if not, -1 if that cannot be told here.
-static int autoflash_marker_for_this_app(uint32_t appSize, uint32_t appHash) {
-	static uint8_t buf[AUTOFLASH_STRIPE * 30];
-	bk_logic_partition_t *app = bk_flash_get_info(BK_PARTITION_APPLICATION);
-	if (app == 0 || app->partition_start_addr % AUTOFLASH_STRIPE != 0)
-		return -1;
-	if (appSize == 0 || appSize > app->partition_length / AUTOFLASH_STRIPE * 32)
-		return 0;
-	uint32_t hash = 0x811c9dc5, left = appSize, at = app->partition_start_addr;
-	while (left > 0) {
-		uint32_t stripes = (left + 31) / 32, want = sizeof(buf);
-		if (stripes * AUTOFLASH_STRIPE < want)
-			want = stripes * AUTOFLASH_STRIPE;
-		if (beken_hal_flash_read(at, buf, want) != 0)
-			return -1;
-		for (uint32_t i = 0; i < want && left > 0; i += AUTOFLASH_STRIPE) {
-			uint32_t n = left < 32 ? left : 32;
-			for (uint32_t j = 0; j < n; j++)
-				hash = (hash ^ buf[i + j]) * 0x01000193;
-			left -= n;
-		}
-		at += want;
-	}
-	return hash == appHash;
-}
-
-static void autoflash_erase(uint32_t address, uint32_t size) {
-	hal_flash_lock();
-	bk_flash_abs_addr_erase(address, size);
-	hal_flash_unlock();
-}
-
-// Every marker in the slot from `from` on erased; how many there were. The
-// slot's first sector is the image's header, never a marker.
-static int autoflash_erase_markers(const bk_logic_partition_t *slot, uint32_t from) {
-	int erased = 0;
-	if (from < AUTOFLASH_SECTOR)
-		from = AUTOFLASH_SECTOR;
-	for (uint32_t offset = from; offset + AUTOFLASH_SECTOR <= slot->partition_length; offset += AUTOFLASH_SECTOR) {
-		if (autoflash_marker_at(slot, offset, 0, 0)) {
-			autoflash_erase(slot->partition_start_addr + offset, AUTOFLASH_SECTOR);
-			erased++;
-		}
-	}
-	return erased;
-}
-
-// The first boot after an install the tool sent with a marker: named as the
-// interim firmware, the names saved, and only then the marker erased, so a
-// power cut in between leaves it to be found again. Before Wi-Fi starts, so
-// the device asks for its address under that name from the first. A marker for
-// another app is erased: the bootloader installs an image before any app
-// starts, so one whose app is not running now never will be.
-static void Autoflash_TakeInterimMarker(void) {
-	bk_logic_partition_t *slot = autoflash_slot();
-	uint32_t appSize, appHash;
-	if (slot == 0)
-		return;
-	for (uint32_t offset = AUTOFLASH_SECTOR; offset + AUTOFLASH_SECTOR <= slot->partition_length;
-		 offset += AUTOFLASH_SECTOR) {
-		if (!autoflash_marker_at(slot, offset, &appSize, &appHash))
-			continue;
-		uint32_t began = xTaskGetTickCount();
-		int ours = autoflash_marker_for_this_app(appSize, appHash);
-		unsigned ms = (unsigned)((xTaskGetTickCount() - began) * portTICK_PERIOD_MS);
-		if (ours < 0) {
-			ADDLOG_WARN(LOG_FEATURE_CFG, "AutoflashImport: a marker at 0x%x, but the app cannot be read to tell "
-						"whose; left as it is", (unsigned)(slot->partition_start_addr + offset));
-			continue;
-		}
-		if (!ours) {
-			autoflash_erase(slot->partition_start_addr + offset, AUTOFLASH_SECTOR);
-			ADDLOG_WARN(LOG_FEATURE_CFG, "AutoflashImport: erased a marker for another app (checked in %u ms; at "
-						"0x%x, %u bytes, hash 0x%08x)", ms, (unsigned)(slot->partition_start_addr + offset),
-						(unsigned)appSize, (unsigned)appHash);
-			continue;
-		}
-		autoflash_set_names(1);
-		CFG_Save_IfThereArePendingChanges();
-		autoflash_erase_markers(slot, offset);
-		ADDLOG_INFO(LOG_FEATURE_CFG, "AutoflashImport: the interim firmware (its app checked in %u ms), named %s, "
-					"marker at 0x%x", ms, CFG_GetShortDeviceName(), (unsigned)(slot->partition_start_addr + offset));
-		return;
-	}
-}
-
-// Whether the slot holds a whole rt_ota app image, as the bootloader will
-// apply it: the header's CRC-32, and the CRC-32 of the body it gives. Where it
-// ends, in `end` (from the slot's start).
-static int autoflash_slot_holds_image(const bk_logic_partition_t *slot, uint32_t *end) {
-	static uint8_t buf[1024];
-	uint8_t header[RBL_HEADER];
-	if (beken_hal_flash_read(slot->partition_start_addr, header, sizeof(header)) != 0)
-		return 0;
-	if (memcmp(header, "RBL\0", 4) != 0 || strncmp((const char *)header + 12, "app", 16) != 0
-		|| autoflash_u32(header + 92) != ef40_crc32(header, 92))
-		return 0;
-	uint32_t body = autoflash_u32(header + 88);
-	if (body == 0 || RBL_HEADER + body > slot->partition_length)
-		return 0;
-	uint32_t crc = 0xffffffff;
-	for (uint32_t done = 0; done < body; ) {
-		uint32_t want = body - done < sizeof(buf) ? body - done : sizeof(buf);
-		if (beken_hal_flash_read(slot->partition_start_addr + RBL_HEADER + done, buf, want) != 0)
-			return 0;
-		crc = crc32_update(crc, buf, want);
-		done += want;
-	}
-	*end = RBL_HEADER + body;
-	return ~crc == autoflash_u32(header + 76);
-}
-
-// Called by OpenBeken's HTTP OTA once a download is written, just before the
-// restart that applies it (tools/beken/openbeken/'s hook patch). The interim
-// firmware, its work done, leaves nothing of itself: its settings, its flash
-// variables and any marker are erased, so the firmware it fetched - ESPHome,
-// or the stock one - starts with nothing of it, and a later OpenBeken starts
-// afresh, named by its first boot's import. Only once the whole image is in
-// the slot: a download cut off leaves the device the interim firmware still, to
-// be sent it again, and a power cut after this still applies the image. Any
-// other OpenBeken - a user's own, updating itself - is left as it is.
-void HAL_OTA_BeforeReboot(int ok) {
-	bk_logic_partition_t *slot = autoflash_slot();
-	bk_logic_partition_t *config = bk_flash_get_info(BK_PARTITION_NET_PARAM);
-	uint32_t end = 0;
-	if (!Autoflash_IsInterim() || slot == 0)
-		return;
-	if (!ok || !autoflash_slot_holds_image(slot, &end)) {
-		ADDLOG_WARN(LOG_FEATURE_CFG, "AutoflashImport: the download is not a whole image; the interim firmware "
-					"stays");
-		return;
-	}
-	if (config == 0 || config->partition_start_addr != device->settings_sector
-		|| config->partition_length != AUTOFLASH_SECTOR) {
-		ADDLOG_ERROR(LOG_FEATURE_CFG, "AutoflashImport: OpenBeken's settings are not at 0x%x; left as they are",
-					 (unsigned)device->settings_sector);
-		return;
-	}
-	int markers = autoflash_erase_markers(slot, (end + AUTOFLASH_SECTOR - 1) / AUTOFLASH_SECTOR * AUTOFLASH_SECTOR);
-	autoflash_erase(EF_START_ADDR, ENV_AREA_SIZE);
-	autoflash_erase(config->partition_start_addr, config->partition_length);
-	ADDLOG_INFO(LOG_FEATURE_CFG, "AutoflashImport: the interim firmware erased its settings (0x%x), its flash "
-				"variables (0x%x+0x%x) and %d marker(s)", (unsigned)config->partition_start_addr,
-				(unsigned)EF_START_ADDR, (unsigned)ENV_AREA_SIZE, markers);
-}
-
-// Whether this OpenBeken is the interim firmware, for the conversion tool:
-// OK when it is, an error when not. `off` makes it this device's OpenBeken for
-// good - named openbeken-abcdef - for a run that finds it and is to end on
-// OpenBeken; `on` makes it the interim firmware, for the run that sent it as
-// one when its marker did not arrive (its update cut off in its last few
-// kilobytes, after the image). Its DHCP and mDNS names follow on its next start.
-//     AutoflashInterim
-//     AutoflashInterim off
-//     AutoflashInterim on
-static commandResult_t Cmd_AutoflashInterim(const void *context, const char *cmd,
-											const char *args, int cmdFlags) {
-	if (args == NULL || args[0] == 0) {
-		return Autoflash_IsInterim() ? CMD_RES_OK : CMD_RES_ERROR;
-	}
-	int interim = strcmp(args, "on") == 0;
-	if (!interim && strcmp(args, "off") != 0) {
-		return CMD_RES_BAD_ARGUMENT;
-	}
-	if (Autoflash_IsInterim() != interim) {
-		autoflash_set_names(interim);
-		CFG_Save_IfThereArePendingChanges();
-		ADDLOG_INFO(LOG_FEATURE_CFG, "AutoflashImport: %s the interim firmware; named %s",
-					interim ? "now" : "no longer", CFG_GetShortDeviceName());
-	}
-	return CMD_RES_OK;
-}
-
 // One entry point, called once from Main_Init (user_main.c) right after
 // CFG_InitAndLoad() so imported creds are in place before the Wi-Fi connect.
 // Registers the commands too; the import is a safe no-op once Wi-Fi is set.
@@ -591,10 +341,5 @@ void Autoflash_Init(void) {
 	//cmddetail:"descr":"OK when the meter's calibration is the stock store's (stock), or the store has none (missing), for the conversion tool.",
 	//cmddetail:"fn":"Cmd_AutoflashCalibration","file":"driver/drv_autoflash.c","requires":""}
 	CMD_RegisterCommand("AutoflashCalibration", Cmd_AutoflashCalibration, NULL);
-	//cmddetail:{"name":"AutoflashInterim","args":"[on|off]",
-	//cmddetail:"descr":"OK when this OpenBeken is the conversion tool's interim firmware; off makes it the device's own, on the interim firmware.",
-	//cmddetail:"fn":"Cmd_AutoflashInterim","file":"driver/drv_autoflash.c","requires":""}
-	CMD_RegisterCommand("AutoflashInterim", Cmd_AutoflashInterim, NULL);
 	Autoflash_FirstBoot();
-	Autoflash_TakeInterimMarker();
 }
