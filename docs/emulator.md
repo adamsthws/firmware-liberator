@@ -839,7 +839,8 @@ eWeLink is a local stub and nothing reaches the internet
 [the stub](cloud-stub.md#the-beken-emulators-stub)). The command returns once
 the device is in its stub's account, a minute or two from a new device, and the
 device runs on until `docker stop autoflash-beken-emu` (`autoflash-beken-emu-N`
-for instance N). It boots from its flash, kept between runs, so it carries on
+for instance N), or `beken-emu.sh stop` (`--instance N`), which also removes its
+Docker network once nothing is on it. It boots from its flash, kept between runs, so it carries on
 across firmware as a real device does. Like the Espressif emulator, it
 [waits for room](#several-at-once) before it starts.
 
