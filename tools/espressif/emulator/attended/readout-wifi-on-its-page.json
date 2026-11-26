@@ -1,0 +1,70 @@
+{
+ "about": "A readout of a device on Sonoff's firmware, the router off once the reader is delivered, before it starts (13 s into the stage that sends it: seen, its last byte 9 s in and the reader found on the home Wi-Fi 17 s in, as nothing on the screen marks either), so it raises its own network; the person joins it as asked, the router back on, and declines to type the Wi-Fi when asked (--wifi, as the emulator gives it in advance otherwise), typing it on the installer's own page instead, as a browser sends it: a UTF-8 name first that no network has, which the run says did not join, as the page does, then the right one: the reader joins it and the device is read over the home Wi-Fi",
+ "covers": [
+  "from-sonoff",
+  "helper-page"
+ ],
+ "start": "fresh",
+ "command": "readout",
+ "minutes": 45,
+ "args": [
+  "--wifi"
+ ],
+ "answers": [
+  {
+   "when": "Stage +\\d+ - Reading the device's memory",
+   "router": "off",
+   "anywhere": true,
+   "after": 13
+  },
+  {
+   "when": "\\(open - no password\\)",
+   "router": "on",
+   "anywhere": true
+  },
+  {
+   "when": "\\(open - no password\\)",
+   "wifi": "join",
+   "anywhere": true,
+   "after": 5,
+   "times": 2
+  },
+  {
+   "when": "Type your Wi-Fi's name and password now",
+   "page": {
+    "ssid": "Nowhere ☂ Wi-Fi",
+    "password": ""
+   },
+   "page_shows": [
+    "Your Wi-Fi"
+   ],
+   "type": "n\r"
+  },
+  {
+   "when": "Type your Wi-Fi's name and password now",
+   "page": {
+    "ssid": "PICSimLabWifi",
+    "password": ""
+   },
+   "page_shows": [
+    "The last details given: not joined: no network of that name"
+   ],
+   "type": "n\r",
+   "shows": [
+    "The installer is not on the Wi-Fi typed on its page: no network of that name\\."
+   ]
+  },
+  {
+   "when": "Back to your usual Wi-Fi",
+   "wifi": "home",
+   "anywhere": true,
+   "times": 2
+  }
+ ],
+ "expect": {
+  "exit": 0,
+  "shows": [
+   "^ *Readout complete!$"
+  ]
+ }
+}

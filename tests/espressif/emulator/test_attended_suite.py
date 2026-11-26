@@ -256,6 +256,16 @@ class RunTests(unittest.TestCase):
                                      ["AUTOFLASH_LOCAL_WANTED_AFTER_OFFER"], str(attended_suite.WANTED_AFTER_OFFER))
                     self.assertNotIn("AUTOFLASH_LOCAL_WANTED_AFTER_OFFER", attended_suite.run_environment({}, family, None))
 
+    def test_a_home_wifi_named_is_the_beken_devices_and_none_named_its_own(self):
+        # beken-emu.sh device names its access point so; never as this
+        # computer's environment happens to.
+        with mock.patch.dict("os.environ", {"AUTOFLASH_BEKEN_EMU_HOME_WIFI": "Left over"}):
+            self.assertEqual(attended_suite.run_environment({"home_wifi": "Café ☕ Wi-Fi"}, "beken", None)
+                             ["AUTOFLASH_BEKEN_EMU_HOME_WIFI"], "Café ☕ Wi-Fi")
+            self.assertNotIn("AUTOFLASH_BEKEN_EMU_HOME_WIFI", attended_suite.run_environment({}, "beken", None))
+        script = (ROOT / "tools/beken/emulator/beken-emu.sh").read_text(encoding="utf-8")
+        self.assertIn('-e "SSID=$AUTOFLASH_BEKEN_EMU_HOME_WIFI"', script)
+
     def test_a_readout_where_the_api_is_down_goes_where_nothing_answers_with_no_api_started(self):
         from unittest import mock
         scenario = {"command": "readout", "api_down": True}
@@ -778,7 +788,8 @@ class ScenarioTests(unittest.TestCase):
             for answer in scenario["answers"] + scenario.get("again", {}).get("answers", []):
                 with self.subTest(scenario=name, when=answer["when"]):
                     self.assertLessEqual(set(answer), {"when", "type", "times", "optional", "anywhere", "power",
-                                                       "signal", "router", "wifi", "after", "shows", "never"})
+                                                       "signal", "router", "wifi", "after", "shows", "never",
+                                                       "page", "page_shows"})
                     for wanted in answer.get("shows", []) + answer.get("never", []):
                         re.compile(wanted)
                     if "after" in answer:
@@ -791,6 +802,13 @@ class ScenarioTests(unittest.TestCase):
                     self.assertIn(answer.get("signal", "TERM"), ("TERM", "HUP", "INT"))
                     self.assertRegex(answer.get("router", "off"), r"^(off|on( \S{8,63})?)$")
                     self.assertRegex(answer.get("wifi", "home"), r"^(home|join( \S+)?)$")
+                    if "page" in answer or "page_shows" in answer:
+                        # The helper's page filled in, then its question answered.
+                        self.assertIn("type", answer)
+                        self.assertFalse(answer.get("anywhere"), "a page is filled in at a question")
+                        self.assertLessEqual(set(answer.get("page", {})), {"ssid", "password"}, "its form's fields")
+                        for wanted in answer.get("page_shows", []):
+                            re.compile(wanted)
                     pattern = re.compile(answer["when"])
                     if answer.get("optional"):
                         continue

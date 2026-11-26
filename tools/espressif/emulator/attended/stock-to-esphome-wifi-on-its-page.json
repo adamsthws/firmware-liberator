@@ -1,0 +1,83 @@
+{
+ "about": "From Sonoff's firmware to ESPHome, the router off as the backup begins, so the installer raises its own network; the person joins it as asked, the router back on, and declines to type the Wi-Fi when asked (--wifi, as the emulator gives it in advance otherwise), typing it on the installer's own page instead, as a browser sends it: a UTF-8 name first that no network has, which the run says did not join, as the page does, then the right one: the installer joins it and the run carries on over the home Wi-Fi; ESPHome is then given the Wi-Fi typed for it, as --wifi asks",
+ "covers": [
+  "from-sonoff",
+  "helper-page"
+ ],
+ "start": "fresh",
+ "minutes": 60,
+ "args": [
+  "--wifi"
+ ],
+ "answers": [
+  {
+   "when": "Which firmware should the device have",
+   "type": "2\r"
+  },
+  {
+   "when": "Stage +\\d+ - Backing up Sonoff firmware",
+   "router": "off",
+   "anywhere": true,
+   "after": 3
+  },
+  {
+   "when": "\\(open - no password\\)",
+   "router": "on",
+   "anywhere": true
+  },
+  {
+   "when": "\\(open - no password\\)",
+   "wifi": "join",
+   "anywhere": true,
+   "after": 5,
+   "times": 2
+  },
+  {
+   "when": "Type your Wi-Fi's name and password now",
+   "page": {
+    "ssid": "Nowhere ☂ Wi-Fi",
+    "password": ""
+   },
+   "page_shows": [
+    "Your Wi-Fi"
+   ],
+   "type": "n\r"
+  },
+  {
+   "when": "Type your Wi-Fi's name and password now",
+   "page": {
+    "ssid": "PICSimLabWifi",
+    "password": ""
+   },
+   "page_shows": [
+    "The last details given: not joined: no network of that name"
+   ],
+   "type": "n\r",
+   "shows": [
+    "The installer is not on the Wi-Fi typed on its page: no network of that name\\."
+   ]
+  },
+  {
+   "when": "Back to your usual Wi-Fi",
+   "wifi": "home",
+   "anywhere": true,
+   "times": 2
+  },
+  {
+   "when": "Wi-Fi network name",
+   "type": "PICSimLabWifi\r"
+  },
+  {
+   "when": "Wi-Fi password",
+   "type": "\r"
+  },
+  {
+   "when": "Same password again",
+   "type": "\r"
+  }
+ ],
+ "expect": {
+  "exit": 0,
+  "result": "Converted"
+ }
+}

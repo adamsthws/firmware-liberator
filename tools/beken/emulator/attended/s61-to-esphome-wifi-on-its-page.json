@@ -1,0 +1,68 @@
+{
+ "about": "An S61 from Sonoff's firmware to ESPHome, its home Wi-Fi's name UTF-8, the router off as the installer starts, so it raises its own network; the person joins it as asked, the router back on, and declines to type the Wi-Fi when asked, typing it on the installer's own page instead, as a browser sends it: a UTF-8 name first that no network has, which the run says did not join, as the page does, then the right one, UTF-8 too: the installer joins it and the run carries on over the home Wi-Fi",
+ "covers": [
+  "from-sonoff",
+  "helper-page"
+ ],
+ "start": "fresh",
+ "home_wifi": "Café ☕ Wi-Fi",
+ "minutes": 75,
+ "answers": [
+  {
+   "when": "Which firmware should the device have",
+   "type": "2\r"
+  },
+  {
+   "when": "Stage +\\d+ - Checking the installer",
+   "router": "off",
+   "anywhere": true
+  },
+  {
+   "when": "\\(open - no password\\)",
+   "router": "on",
+   "anywhere": true
+  },
+  {
+   "when": "\\(open - no password\\)",
+   "wifi": "join",
+   "anywhere": true,
+   "after": 5,
+   "times": 2
+  },
+  {
+   "when": "Type your Wi-Fi's name and password now",
+   "page": {
+    "ssid": "Nowhere ☂ Wi-Fi",
+    "password": ""
+   },
+   "page_shows": [
+    "Your Wi-Fi"
+   ],
+   "type": "n\r"
+  },
+  {
+   "when": "Type your Wi-Fi's name and password now",
+   "page": {
+    "ssid": "Café ☕ Wi-Fi",
+    "password": "autoflash1234"
+   },
+   "page_shows": [
+    "The last details given: not joined: no network of that name"
+   ],
+   "type": "n\r",
+   "shows": [
+    "The installer is not on the Wi-Fi typed on its page: no network of that name\\."
+   ]
+  },
+  {
+   "when": "Back to your usual Wi-Fi",
+   "wifi": "home",
+   "anywhere": true,
+   "times": 2
+  }
+ ],
+ "expect": {
+  "exit": 0,
+  "result": "Converted"
+ }
+}
