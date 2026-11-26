@@ -1,6 +1,6 @@
 """The helper's protocol, this computer's side (tools/autoflash/helper_protocol.py),
 against a stand-in helper that keeps the same rules as the real one
-(archive/bridge/: its core, and its ESP-IDF layer), and the values the two
+(firmware/helper/: its core, and its ESP-IDF layer), and the values the two
 share: the device's own checks are tried on the device itself by
 tools/espressif/emulator/helper_check.py, and the core's on this computer by
 tests/repo/test_helper_core.py."""
@@ -28,7 +28,7 @@ from tools.autoflash.helper_protocol import Helper, HelperError, NoAnswer, Refus
 SECTOR = plans.SECTOR
 LAYOUT = layouts.SONOFF_DUAL_OTA
 TABLE_END = plans.TABLE_ADDRESS + SECTOR
-BRIDGE = Path(__file__).resolve().parents[2] / "archive/bridge"
+BRIDGE = Path(__file__).resolve().parents[2] / "firmware/helper"
 # The helper's C: its core, the same on every chip, then its ESP-IDF layer.
 HELPER_C = [BRIDGE / "core/helper_core.h", BRIDGE / "core/helper_core.c", BRIDGE / "espidf/main/layout_espidf.h",
             BRIDGE / "espidf/main/platform_espidf.c"]
@@ -587,6 +587,20 @@ class HelperProtocolTests(StandInTestCase):
         with self.assertRaisesRegex(ValueError, "a write is 1 to 32768 bytes"):
             Helper(self.host).write(0x100000, b"\0" * 0x8001, LAYOUT.table_sha256)
 
+    def test_a_helper_that_writes_a_sector_at_once_is_written_a_sector_at_a_time(self):
+        # The smallest a platform may say (helper_core.h's WRITE_LIMIT): an
+        # app, and a whole write of one sector, as the identity and the run's
+        # record are written.
+        self.device.limit = SECTOR
+        image = b"\xe9" * 0x5000
+        first, last, blobs = plans.app_steps("app", image, LAYOUT.ota[0])
+        self.helper.run(plans.Plan(name="app", title="an app", table_sha256=LAYOUT.table_sha256,
+                                   steps=[*first, *last], blobs=blobs).check())
+        self.helper.run(identity_plan())
+        self.assertLessEqual(max(length for _, length, _ in self.device.writes), SECTOR)
+        self.assertEqual(bytes(self.device.flash[LAYOUT.ota[0]:LAYOUT.ota[0] + len(image)]), image)
+        self.assertEqual(bytes(self.device.flash[0x3FF000:0x400000]), b"\x01" * SECTOR)
+
     def test_a_whole_write_larger_than_the_helper_takes_writes_nothing(self):
         self.device.limit = 0x800
         with self.assertRaisesRegex(Refused, "is written whole, and is more than the 2048 bytes") as refused:
@@ -849,7 +863,9 @@ class SharedWithTheHelperTests(unittest.TestCase):
         return found.group(1).strip()
 
     def test_sizes_and_places(self):
-        self.assertEqual(int(self.define("WRITE_LIMIT"), 0), plans.WHOLE_LIMIT)
+        # A platform may write less at once (helper_core.h), never less than a
+        # sector nor more than this computer sends at once.
+        self.assertTrue(plans.SECTOR <= int(self.define("WRITE_LIMIT"), 0) <= plans.WHOLE_LIMIT)
         self.assertEqual(int(self.define("SECTOR"), 0), plans.SECTOR)
         self.assertEqual(self.define("TABLE_AT"), "CONFIG_PARTITION_TABLE_OFFSET")
         self.assertEqual(self.define("BOOTLOADER_AT"), "CONFIG_BOOTLOADER_OFFSET_IN_FLASH")

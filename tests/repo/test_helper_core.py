@@ -1,13 +1,14 @@
-"""The helper's core (archive/bridge/core/), compiled on this computer against
+"""The helper's core (firmware/helper/core/), compiled on this computer against
 a made-up device, and its C tests run (tests/repo/helper_core/):
 
 - core_tests.c, with an Espressif chip's layout and the ESP-IDF layout rules
   it is built with: its refusals, its write and erase rules, its hash checks,
   form decoding, the Wi-Fi sector as helper_protocol.wifi_sector makes it, and
   the station watched; built once for each place an Espressif chip's
-  bootloader may be;
+  bootloader may be, and once as a platform short of room builds it
+  (SMALL_PLATFORM);
 - beken_tests.c, with a BK7238's layout as the helper is built with it
-  (archive/bridge/libretiny/src/layout_libretiny.c): only the download slot
+  (firmware/helper/libretiny/src/layout_libretiny.c): only the download slot
   written, the bootloader's FAL table named, a whole RBL what starts next;
 - http_tests.c, the core's own HTTP server (helper_http_sockets.c) over this
   computer's loopback.
@@ -32,23 +33,28 @@ import unittest
 from pathlib import Path
 
 from tools.autoflash import helper_protocol, records
-from tools.beken import layouts, uf2
+from tools.beken import fal, layouts, uf2
 from tools.espressif import chips
 
 ROOT = Path(__file__).resolve().parents[2]
 TESTS = ROOT / "tests/repo/helper_core"
-CORE = ROOT / "archive/bridge/core"
-ESPIDF = ROOT / "archive/bridge/espidf/main"
-LIBRETINY = ROOT / "archive/bridge/libretiny"
+CORE = ROOT / "firmware/helper/core"
+ESPIDF = ROOT / "firmware/helper/espidf/main"
+LIBRETINY = ROOT / "firmware/helper/libretiny"
 # Each program: its sources, and where its headers are, but the tests' own.
 PROGRAMS = {
     "core_tests": ([TESTS / "core_tests.c", TESTS / "fake_platform.c", TESTS / "fake_layout.c", TESTS / "sha256.c",
-                    ESPIDF / "layout_espidf.c"], [CORE, ESPIDF]),
-    "beken_tests": ([TESTS / "beken_tests.c", TESTS / "fake_platform.c", TESTS / "sha256.c"],
-                    [CORE, LIBRETINY / "src"]),
+                    CORE / "helper_own_sha256.c", ESPIDF / "layout_espidf.c"], [CORE, ESPIDF]),
+    "beken_tests": ([TESTS / "beken_tests.c", TESTS / "fake_platform.c", TESTS / "sha256.c",
+                     CORE / "helper_own_sha256.c"], [CORE, LIBRETINY / "src"]),
     # Its timeouts shortened, to be waited out, and on the loopback alone.
     "http_tests": ([TESTS / "http_tests.c", CORE / "helper_http_sockets.c"], [CORE]),
 }
+# A platform short of room, as helper_core.h lets one be built: the core's own
+# SHA-256, a smaller write and stacks of its own, and what may be left out
+# left out.
+SMALL_PLATFORM = ["-DHELPER_OWN_SHA256=1", "-DWRITE_LIMIT=0x2000", "-DSERVER_STACK=4096", "-DWATCH_STACK=2560",
+                  "-DRESTART_STACK=1536", "-DHELPER_RESTART_AGAIN=0", "-DHELPER_PAGE=0"]
 HTTP_FLAGS = ["-DTIMEOUT_S=3", "-DPEER_CLOSES_WITHIN_S=1", "-DHEAD_WITHIN_S=2", "-DDRAIN_WITHIN_S=4",
               "-DLISTEN_ON=INADDR_LOOPBACK"]
 FLAGS = ["-std=c99", "-D_DEFAULT_SOURCE", "-Wall", "-Wextra", "-Werror", "-pthread", "-g", f"-I{TESTS}"]
@@ -122,11 +128,18 @@ class HelperCoreTests(unittest.TestCase):
                 program = self.built("core_tests", f"-DCONFIG_BOOTLOADER_OFFSET_IN_FLASH={bootloader_at:#x}")
                 self.passes(program, TESTS / "core_tests.c", str(self.work))
 
+    def test_the_core_as_a_platform_short_of_room_builds_it(self):
+        self.passes(self.built("core_tests", *SMALL_PLATFORM), TESTS / "core_tests.c", str(self.work))
+
     def test_the_core_on_a_bk7238s_layout(self):
         self.passes(self.built("beken_tests"), TESTS / "beken_tests.c", str(self.work))
 
     def test_the_cores_own_http_server(self):
         self.passes(self.built("http_tests", *HTTP_FLAGS), TESTS / "http_tests.c")
+
+    def test_the_cores_own_http_server_as_a_platform_short_of_room_builds_it(self):
+        # Its drain cap is the platform's write (DRAIN_MOST, WRITE_LIMIT).
+        self.passes(self.built("http_tests", *HTTP_FLAGS, *SMALL_PLATFORM), TESTS / "http_tests.c")
 
 
 def defines(path: Path) -> dict[str, str]:
@@ -155,6 +168,9 @@ class BekenLayoutAlikeTests(unittest.TestCase):
         self.assertEqual(self.value("APP_END"), self.value("DOWNLOAD_AT"))
         self.assertEqual(self.value("BOOTLOADER_END"), self.value("APP_AT"))
 
+    def test_the_fal_tables_striped_device_is_the_beken_tools(self):
+        self.assertEqual(self.found["FAL_STRIPED_DEVICE"], f'"{fal.STRIPED_DEVICE}"')
+
     def test_the_slot_ends_where_the_devices_own_begins(self):
         self.assertEqual(self.value("DOWNLOAD_END"), self.table["RF Firmware"][0])
         self.assertEqual(self.value("DOWNLOAD_END"), records.BEKEN_REGION[0])
@@ -171,6 +187,25 @@ class BekenLayoutAlikeTests(unittest.TestCase):
         self.assertEqual(flash["download"],
                          (self.value("DOWNLOAD_AT"), self.value("DOWNLOAD_END") - self.value("DOWNLOAD_AT")))
         self.assertEqual(max(at + length for at, length in flash.values()), layouts.BEKEN_4M.flash_size)
+
+
+class SourceTests(unittest.TestCase):
+    """The helper's source says what it is built of."""
+
+    def test_every_c_file_its_comments_name_is_there(self):
+        named = {}
+        for path in (ROOT / "firmware/helper").rglob("*"):
+            if path.suffix in (".c", ".cpp", ".h"):
+                for name in re.findall(r"\b([a-z0-9_]+\.c(?:pp)?)\b", path.read_text(encoding="utf-8")):
+                    named.setdefault(name, path.name)
+        built = {path.name for path in ROOT.glob("firmware/helper/**/*.c*")} | {path.name for path in TESTS.glob("*.c")}
+        self.assertEqual({name: where for name, where in named.items() if name not in built}, {})
+
+    def test_the_esp_idf_build_sets_nothing_of_a_server_it_does_not_link(self):
+        # The core's own server (helper_http_sockets.c) replaced esp_http_server.
+        cmake = (ESPIDF / "CMakeLists.txt").read_text(encoding="utf-8")
+        self.assertNotIn("esp_http_server", cmake)
+        self.assertNotRegex((ESPIDF.parent / "sdkconfig.defaults").read_text(encoding="utf-8"), r"(?m)^CONFIG_HTTPD_")
 
 
 if __name__ == "__main__":

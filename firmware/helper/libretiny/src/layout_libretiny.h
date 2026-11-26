@@ -36,9 +36,13 @@
  * bytes before it (tools/beken/rebuild_dump.py's FAL_ENTRY). */
 #define FAL_ENTRY 64
 #define FAL_NAME_AT 4
+#define FAL_DEVICE_AT 28
 #define FAL_OFFSET_AT 52
 #define FAL_LENGTH_AT 56
 #define FAL_CRC_AT 60
+/* The flash device of the partitions stored striped, the app's among them
+ * (tools/beken/fal.py's STRIPED_DEVICE). */
+#define FAL_STRIPED_DEVICE "beken_onchip_crc"
 /* A striped block: 32 bytes, then their CRC-16. */
 #define STRIPE 32
 #define STRIPED (STRIPE + 2)

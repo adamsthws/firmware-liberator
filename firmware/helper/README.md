@@ -2,10 +2,10 @@
 
 This is a native ESP-IDF application, built for the ESP32-C3 and the classic
 ESP32, not a factory image. It is
-designed to be wrapped with `tools/espressif/build_vendor_ota.py` and written by a plug's
+designed to be wrapped with `tools/espressif/build_vendor_ota.py` and written by a device's
 stock updater - the Sonoff S60's, so far - to its inactive application slot.
-The application is the same for every plug; the wrapper names the plug's
-model, so each kind of plug has a wrapped file of its own.
+The application is the same for every device; the wrapper names the device's
+model, so each kind of device has a wrapped file of its own.
 
 Bridge v3 first confirms itself so ESP-IDF rollback cannot later discard the
 recovery slot, then selects the peer application for the next boot. If Wi-Fi or
@@ -18,16 +18,16 @@ The remaining irreducible risk is failure before `app_main` executes. The stock
 running in an app partition can eliminate that risk.
 
 Bridge v5 added two things. It reads the Wi-Fi the stock firmware saved and
-joins that network, so the run finds it where the plug was. And it takes
+joins that network, so the run finds it where the device was. And it takes
 Tasmota's settings template, fills in the Wi-Fi it joined with, and saves it
 where Tasmota reads its settings, so Tasmota joins by itself. The password
-leaves the plug only inside the backup the run reads through `GET /flash`.
+leaves the device only inside the backup the run reads through `GET /flash`.
 
 Bridge 4.4.2, the one the run installs, joins the stock network alone and
 raises its own network only if it has had no address there for 45 seconds, at
-start-up or later. v5 ran both at once on one radio, and on a plug the joined
+start-up or later. v5 ran both at once on one radio, and on a device the joined
 network dropped out for seconds at a time while its own was up; tried on the
-same plug, 4.4.1 (then called "v6") stayed on for ten minutes without one.
+same device, 4.4.1 (then called "v6") stayed on for ten minutes without one.
 Where stock saved no Wi-Fi it raises its own network at once, as v3 did.
 
 From 4.4.1 on, a bridge is named by one version: `BRIDGE_VERSION` in
@@ -38,7 +38,7 @@ instead: the sender wraps the app again as that, above any Sonoff release.
 
 Bridge 4.4.3 starts even when Sonoff's slot is no longer bootable - an upload
 of Tasmota into it (D1) cut off part way, by a power cut or the computer
-stopping. 4.4.2 refused to start then, so the plug came up with no network
+stopping. 4.4.2 refused to start then, so the device came up with no network
 at all, every time, and only a serial cable could recover it. With no
 fallback left there is nothing to keep: 4.4.3 says so in its log and on
 `/status` (`fallback: none`), stays the one that starts, and takes the
@@ -48,11 +48,11 @@ router back after a restart is found again, where 4.4.2 kept to its own
 network for good. Never both at once, as 4.4.1 found on one radio.
 
 Bridge 4.4.4 goes by `autoflash-recovery-XXXX` (the last two bytes of the
-plug's Wi-Fi MAC) on the home network and as its own network, as every
-firmware a plug runs part way through a conversion does, and its page is
+device's Wi-Fi MAC) on the home network and as its own network, as every
+firmware a device runs part way through a conversion does, and its page is
 titled "Autoflash bridge". 4.4.3 joined as `s60-ota-bridge`, raised
 `Sonoff-Setup-XXXX` and was titled "S60 OTA Bridge"; the run still knows a
-plug left on it by those names. On its own network, with no proven Wi-Fi,
+device left on it by those names. On its own network, with no proven Wi-Fi,
 4.4.4 still saves the Tasmota settings it is sent - without Wi-Fi details -
 where 4.4.3 refused them (409): Tasmota then starts named
 `autoflash-recovery-XXXX` and makes its own network by that name.
@@ -77,18 +77,18 @@ is on it, and turning its input on would change how the board is set up, so it
 is named and not read. The flash chip's pins are left out altogether: 6 to 11 on a
 classic ESP32, 12 to 17 on an ESP32-C3.
 
-Bridge 4.4.6 adds `POST /restart`: the plug starts again into the firmware
+Bridge 4.4.6 adds `POST /restart`: the device starts again into the firmware
 chosen for its next start - Sonoff's, which the bridge chooses as it starts -
 just as switching it off and on would, so a run need not ask anyone to. It is
 refused (409) while an upload is under way, and where the next start would be
 the bridge again, an upload cut off part way having left no Sonoff firmware to
 start.
 
-4.4.6 also says where the plug starts next as it is now, read from otadata on
+4.4.6 also says where the device starts next as it is now, read from otadata on
 each request: an upload pins the bridge before it erases Sonoff's slot, so one
 cut off leaves no Sonoff firmware to start from that moment, not from the next
 start. Before, its page went on saying "The untouched stock slot is selected for
-the next power cycle", and `/status` gave no `fallback: none`, until the plug
+the next power cycle", and `/status` gave no `fallback: none`, until the device
 was switched off and on.
 
 4.4.6 also starts on a device whose partition table is at 0xC000 (the
@@ -261,14 +261,15 @@ does not check is none. Where there is none, as eWeLink's update sends the
 helper from Sonoff's firmware, Sonoff's own are read. The image itself is the
 published one on every device, so the computer can tell it by its SHA-256.
 The helper's own upload into its other slot carries the sector too where the
-run sends one. Before every restart the helper makes itself - `POST
-/restart`, or into a copy of itself it took (`upload()`) - it erases the
-sector and reads it back clear, and does not restart where it does not
-(`clear_wifi_sector`): the firmware it starts never finds the password left
-in flash, and should that firmware not start and the bootloader fall back to
-the helper, it finds no details and raises its own network. It is not
-cleared as the helper starts: a helper started again after a crash or a
-power cut rejoins the network with it. So a crash, a brownout or a power cut
+run sends one. Before every restart the helper makes itself away from it -
+`POST /restart` into another firmware, or into a copy of itself it took
+(`upload()`) - it erases the sector and reads it back clear, and does not
+restart where it does not (`clear_wifi_sector`): the firmware it starts never
+finds the password left in flash, and should that firmware not start and the
+bootloader fall back to the helper, it finds no details and raises its own
+network. It is not cleared as the helper starts, nor by `POST
+/restart?again=1` into the helper again: a helper started again after a
+crash, a power cut or that restart rejoins the network with it. So a crash, a brownout or a power cut
 part way through a run can leave the details in the helper's slot until that
 slot is written over. The run's record (`run_record.py`) is
 two sectors further on, past one left for the erase an upload of the helper
@@ -315,6 +316,16 @@ after a write, as verifying an app reads it whole). And `POST
 started on, the new table's to choose what starts (Tasmota's starts
 Safeboot); on the same table it still refuses where the next start would be
 the helper again.
+
+`POST /restart?again=1` restarts all the same, as switching the device off
+and on would: what starts is what a power cut would start, the helper again
+here, its Wi-Fi sector kept as a power cut keeps it, so it comes back on the
+network it was on. It is
+never the helper leaving for what the run wrote, and the computer writes
+nothing of the run's record for it: a run that found the device not taking a
+step it sent again and again restarts it so, once, and sends that step afresh
+(`tools/autoflash/restart.py`), where it would otherwise ask you to switch the
+device off and on.
 
 **The run's record of itself.** The computer keeps a small record of the run
 on the device - the kind, the firmware it goes to, its options, whether a
@@ -366,8 +377,11 @@ then, after `GIVEN_AFTER_MS`, takes its own network down and tries them for
 `GIVEN_TRY_MS`. Joined, it stays on that network, and keeps the details for
 trying the home network again once something reaches it there - the
 computer, finding it; nothing does within `GIVEN_UNHEARD_MS` (a guest
-network, say, joins but keeps devices apart), or they did not join, it
-raises its own network again and keeps the details it had. `/status` says
+network, say, joins but keeps devices apart), and it raises its own network
+again, keeping the details it had. Details that do not join leave it on the
+network it was on, the home network or its own, with no blink of its own on
+the way (a start stopped at once, which ESP-IDF's Wi-Fi may meet halfway:
+"netstack cb reg failed"). `/status` says
 what came of them on a line `wifi given: ` (`trying`, `joined`, or `not
 joined` with why: no network of that name, refused as the password may be
 wrong, no address given, nothing reached it there), and the page says the
@@ -417,6 +431,18 @@ after, line for line, but for what is of the image itself (its SHA-256, and
 the classic ESP32 bootloader's lines on its segments), and each build grew by
 under 500 bytes.
 
+**What a platform sets.** A platform's build may set, by a define, what its
+chip has room for (`helper_core.h` lists them, each with today's value, which
+the ESP-IDF and LibreTiny builds keep): `WRITE_LIMIT`, the most one write
+holds, whole sectors and at least one, which `/info` says and the computer
+writes no more than; the stacks of the core's tasks (`SERVER_STACK`,
+`WATCH_STACK`, `RESTART_STACK`); `HELPER_OWN_SHA256`, the core's own small
+SHA-256 (`core/helper_own_sha256.c`) in place of mbedTLS's, which both
+builds already link; and what a platform short of room may leave out,
+`HELPER_RESTART_AGAIN` (`POST /restart?again=1`) and `HELPER_PAGE` (the
+page at `/`: the computer knows the helper by `/status`'s first line, page
+or none, `setup_network.helper_answers`). The host tests build the core once as such a platform would.
+
 **One HTTP server, the core's own** (`core/helper_http_sockets.c`, over
 lwIP's sockets), on every chip. LibreTiny's WebServer reads a body whole into
 a string before any handler runs, so a binary body is cut at its first NUL and
@@ -446,8 +472,9 @@ where its own image ends) and for `Connection: close`, and for one line of
 
 The core is compiled and tried on the computer too, against a made-up device:
 `tests/repo/test_helper_core.py` builds `tests/repo/helper_core/` with the
-system's C compiler, once for each place an Espressif bootloader may be and
-once with the BK7238's layout, and runs its C tests - every refusal, the hash
+system's C compiler, once for each place an Espressif bootloader may be,
+once as a platform short of room builds it and once with the BK7238's
+layout, and runs its C tests - every refusal, the hash
 checks, a whole write put back, the table's first entry last, form decoding
 (`%00`, UTF-8, bad escapes), the Wi-Fi sector as `helper_protocol.wifi_sector`
 makes it, the status codes, the station watched through a lost router and
@@ -461,7 +488,9 @@ The protocol is the core's, the same on every chip: every endpoint the core
 serves, its status codes, `/status`'s and `/info`'s shape and the core's lines,
 the page and the Wi-Fi details given. What a layer gives it differs only where
 the chip or its bootloader makes it differ, each difference said beside its
-code.
+code. As it starts, each logs what started the chip (`started by`, from
+ESP-IDF's `esp_reset_reason` or LibreTiny's `lt_get_reboot_reason`), so a
+restart nobody asked for says what it was.
 
 **ESP-IDF (`espidf/`), for the ESP32-C3 and the classic ESP32**, is the layer
 above: OTA slots and a boot selection, the partition table and the bootloader
@@ -485,8 +514,8 @@ built. Where it differs from ESP-IDF's, and why:
 - **The table a write names is the bootloader's FAL table**, the 4 KiB sector
   holding it (`0xE000` on the S61's bootloader): it says where the bootloader
   installs from, as an Espressif partition table says what its bootloader
-  starts. A device whose table puts the download slot elsewhere is written
-  nothing.
+  starts. A device whose table puts the download slot elsewhere, or the app
+  anywhere but from `0x11000` ending by the slot's start, is written nothing.
 - **No boot selection to pin.** A plan clears the slot's first sector, the
   RBL's header, first and writes it last (`plans.app_steps`), its 96 header
   bytes after the rest of the sector: until it is whole, the bootloader installs
@@ -500,6 +529,10 @@ built. Where it differs from ESP-IDF's, and why:
   whose CRCs pass and whose firmware is not its header's hash is refused by the
   bootloader before anything is written, the helper starting again
   ([seen in the emulator](../../docs/beken-research.md#what-the-bootloader-checks)).
+  `POST /restart?again=1` restarts whether there is one or not, as a power
+  cycle would: with a whole RBL there the bootloader tries it again, so a run
+  whose image it refused more than the run sends it again restarts the
+  device so and sends the image afresh.
 - **The run's record is the slot's last two sectors** (`0x3DE000`, `run record`
   in `/info`). `POST /restart` leaves it as it is: the computer has written it
   complete first, the run's history, which no later run carries on. Sonoff's
@@ -564,14 +597,14 @@ needs are pinned in `libretiny/python-pins.txt`.
 
 From 4.4.2 every build has the read-only `GET /flash` (the whole chip, with
 its size in `X-Flash-Size`), `GET /flash-sha256` (the SHA-256 of the whole
-chip, worked out on the plug) and `GET /efuse` (the eFuse read registers), so
+chip, worked out on the device) and `GET /efuse` (the eFuse read registers), so
 the run keeps a backup of the Sonoff firmware, checked byte for byte against
-the plug, before Tasmota is written.
+the device, before Tasmota is written.
 
 `sdkconfig.defaults` holds the settings v3 was built with; with them a rebuild
 matches the published v3 except for the build time, date and ELF hash. Keep
 `CONFIG_ESP_WIFI_NVS_ENABLED=n`: the bridge never initialises NVS, so with it
-on `esp_wifi_init()` fails and the bridge aborts at start-up (the plug then
+on `esp_wifi_init()` fails and the bridge aborts at start-up (the device then
 falls back to stock by itself). Before rebuilding, delete the generated
 `sdkconfig.autoflash-bridge*` files, or old settings are reused - but never
 `sdkconfig.defaults`: a `sdkconfig.*` wildcard removes it too, the build
@@ -592,20 +625,20 @@ python3 tools/repo/update_firmware.py bk7238 bridge    # the rt_ota image, on Li
 ```
 
 The ESP32-C3's is published wrapped, with the version from the image and the
-S60's model; the run wraps the same app again for any other kind of plug. Check
+S60's model; the run wraps the same app again for any other kind of device. Check
 it with `python3 tools/espressif/analyze_vendor_ota.py <file>`.
 
 When it cannot join the stock network, or stock saved none, it creates
-`autoflash-recovery-XXXX` (the last four hex digits of the plug's Wi-Fi MAC),
+`autoflash-recovery-XXXX` (the last four hex digits of the device's Wi-Fi MAC),
 an open network. Browse to `http://192.168.4.1/` to upload a native ESP32-C3
 application image. The browser sends the selected file as a raw request body;
 JavaScript must be enabled.
 
-The same bridge images a stock plug without opening it or converting it:
+The same bridge images a stock device without opening it or converting it:
 `tools/espressif/flash_readout.py` installs it, reads and checks the dump through
 `GET /flash` and `GET /efuse`, sends nothing to `/update`, and walks you through
-putting the plug back to stock. The bridge's own write is the startup otadata
-selection that returns the plug to stock on the next power cycle. The stock updater
+putting the device back to stock. The bridge's own write is the startup otadata
+selection that returns the device to stock on the next power cycle. The stock updater
 writes it over the inactive slot, so whatever was there (often the previous Sonoff
 version) is lost; the running stock version, bootloader, partition table and NVS are
 kept.

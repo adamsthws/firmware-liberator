@@ -55,6 +55,7 @@ struct fake {
     bool started, started_home;
     /* Tasks begun, and restarts. */
     char tasks[4][16];
+    uint32_t task_stacks[4];
     int task_count;
     void (*watch)(void *);
     /* The clock: each sleep moves it on, then calls `tick` (the test's

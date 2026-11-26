@@ -55,8 +55,34 @@ UPLOAD_SEND_AGAIN = (helper_protocol.CUT_OFF, helper_protocol.SPOILT)
 
 
 def is_bridge_page(body: str | None) -> bool:
-    """Whether `body` is the installer's page."""
+    """Whether `body` is the installer's page, which a platform short of room
+    may leave out (HELPER_PAGE): the installer is known by helper_answers;
+    this tells its page from Tasmota's (is_tasmota_page)."""
     return body is not None and any(marker.lower() in body.lower() for marker in BRIDGE_PAGE_MARKERS)
+
+
+# The first line of the installer's /status: its name and version ("bridge
+# 5.0.0"), as every bridge a run may have left on a device says it (4.4.1 on).
+BRIDGE_STATUS_BEGINS = "bridge "
+
+
+def helper_answers(host: str = SETUP_HOST, timeout: float = 3.0) -> bool:
+    """Whether this tool's installer answers at `host`: its /status, which
+    every build has, page or none, says so on its first line. Asked with no
+    redirect followed: on its setup network Tasmota sends an unknown path to
+    its page, which runs a Wi-Fi scan."""
+    hostname, _, port = host.partition(":")
+    connection = http.client.HTTPConnection(hostname, int(port or 80), timeout=timeout)
+    try:
+        connection.request("GET", "/status", headers={"User-Agent": "Autoflash/1"})
+        response = connection.getresponse()
+        first = response.read(256).decode("utf-8", "replace").partition("\n")[0]
+        return (response.status == 200 and first.startswith(BRIDGE_STATUS_BEGINS)
+                and helper_protocol.version_of(first) is not None)
+    except (OSError, http.client.HTTPException):
+        return False
+    finally:
+        connection.close()
 
 
 def is_tasmota_page(body: str | None) -> bool:

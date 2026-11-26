@@ -20,11 +20,50 @@
 #define BRIDGE_VERSION "5.0.0"
 #define BRIDGE_NAME "bridge " BRIDGE_VERSION
 
-/* The most one POST /write holds in memory: a bootloader, a table or a block of
- * an app.  plans.WHOLE_LIMIT on the computer is the same; a test keeps them,
- * SECTOR and the table's place equal (tests/espressif/test_helper_protocol.py). */
-#define WRITE_LIMIT 0x10000
 #define SECTOR 0x1000
+
+/* What a platform may set otherwise for its chip, by a define in its build
+ * (platformio.ini's build_flags, a CMake compile definition): each is
+ * ESP-IDF's and LibreTiny's as they are built, which set none of them.
+ *
+ * The most one POST /write holds in memory: a bootloader, a table or a block
+ * of an app, at least a sector and whole sectors.  /info says it ("write
+ * limit"), and the computer writes no more at once (helper_protocol.py's
+ * write_limit), at most plans.WHOLE_LIMIT, which a test holds this to
+ * (tests/autoflash/test_helper_protocol.py). */
+#ifndef WRITE_LIMIT
+#define WRITE_LIMIT 0x10000
+#endif
+#if WRITE_LIMIT < SECTOR || WRITE_LIMIT % SECTOR != 0
+#error "WRITE_LIMIT is whole sectors, at least one"
+#endif
+/* The stacks of the core's tasks: its server's (helper_http_sockets.c, as
+ * httpd's on ESP-IDF), the station's watch, and a restart of its own. */
+#ifndef SERVER_STACK
+#define SERVER_STACK 8192
+#endif
+#ifndef WATCH_STACK
+#define WATCH_STACK 3072
+#endif
+#ifndef RESTART_STACK
+#define RESTART_STACK 2048
+#endif
+/* The SHA-256 every write and read is checked by: mbedTLS's, which ESP-IDF
+ * and LibreTiny build in anyway, or, set to 1, the core's own small one
+ * (helper_own_sha256.c) for a platform without it. */
+#ifndef HELPER_OWN_SHA256
+#define HELPER_OWN_SHA256 0
+#endif
+/* What a platform short of room may leave out, each 1 unless it sets it to
+ * 0: POST /restart?again=1 (restart_handler), and the page at / with its
+ * Wi-Fi form (root_handler), without which this computer knows the helper
+ * by /status alone. */
+#ifndef HELPER_RESTART_AGAIN
+#define HELPER_RESTART_AGAIN 1
+#endif
+#ifndef HELPER_PAGE
+#define HELPER_PAGE 1
+#endif
 /* The run's record of itself (tools/autoflash/run_record.py's SIZE, a test
  * keeping them equal): where it goes is the platform's (plat_record_at),
  * and /info says it. */

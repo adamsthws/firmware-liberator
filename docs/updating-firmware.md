@@ -44,7 +44,7 @@ which the installer writes at S1. The official release moves that record on
 to its own layout, as Tasmota does on any upgrade, as long as `CFG_HOLDER` is
 the same in both, which the update checks.
 
-**The bridge** changes only when its source in `archive/bridge` does, as a new
+**The bridge** changes only when its source in `firmware/helper` does, as a new
 version. `python3 tools/repo/update_firmware.py esp32c3 bridge` publishes the
 ESP32-C3's, wrapped for the S60's stock updater, `esp32 bridge` the
 classic ESP32's, and `bk7238 bridge` the BK7238's, which a Beken device's

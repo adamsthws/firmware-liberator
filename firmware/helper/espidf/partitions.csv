@@ -1,4 +1,4 @@
-# Build-time layout only. The OTA bridge uses the plug's own partition table
+# Build-time layout only. The OTA bridge uses the device's own partition table
 # already present in flash at runtime, and is distributed as an application
 # image only.
 # Name,    Type, SubType, Offset,   Size,     Flags

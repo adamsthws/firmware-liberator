@@ -12,9 +12,9 @@ is rebuilt and named. Earlier files are in `git log --all -- artifacts/`.
 
 | File | Purpose | SHA-256 |
 |---|---|---|
-| `autoflash-bridge-esp32c3-5.0.0.ota` | [The bridge](#the-bridge) for an ESP32-C3, wrapped for the stock updater with the S60's model | `862fd390ee1477d5c24f21a9f333fffa8ba549265326075391ab6a0b1305779d` |
-| `autoflash-bridge-esp32-5.0.0.bin` | The bridge for a classic ESP32, as a plain app the run wraps for each device's model | `20fa40d40aa388118fb5645362e1199626f71ac36b941eb8efdd2ade89c6b50e` |
-| `autoflash-bridge-bk7238-5.0.0.rbl` | The bridge for a BK7238 on the Beken SDK's 4 MB table (the S61's), on LibreTiny: the rt_ota image the stock updater writes into the download slot and the bootloader installs | `914801cd2a426e4e6780a1e22f0f524a53c4279c8017967eacbd4b1e3449eb64` |
+| `autoflash-bridge-esp32c3-5.0.0.ota` | [The bridge](#the-bridge) for an ESP32-C3, wrapped for the stock updater with the S60's model | `695add998fef956fe3a2b38d657becd3f76a3b0b646d2acc543357180a7bbf01` |
+| `autoflash-bridge-esp32-5.0.0.bin` | The bridge for a classic ESP32, as a plain app the run wraps for each device's model | `fcb24fe4a057573c5a76645b0ebfbcedff622e7471e227da52d52d52c5a4c444` |
+| `autoflash-bridge-bk7238-5.0.0.rbl` | The bridge for a BK7238 on the Beken SDK's 4 MB table (the S61's), on LibreTiny: the rt_ota image the stock updater writes into the download slot and the bootloader installs | `939a4068f855f9375480a390d18764e8510e0a2a6c819e7d3e52721729ce8ada` |
 | `tasmota-settings-template-15.6.0.0.bin` | Tasmota's default settings with no Wi-Fi in them, which the run fills in on your computer for official Safeboot and Tasmota to start on, on an ESP32-C3 | `d63f03cb99540407037f36dc8155ec9b02d24425d3b02c52299713233e98f4a5` |
 | `tasmota-settings-template-esp32-15.6.0.0.bin` | The same for a classic ESP32 | `7c790d6d445756cf7124841136a676741fbad33020706a8dd477e3dc51fbef49` |
 | `esphome-sonoff-s60-bootloader-1.2.0.bin` | [ESPHome's bootloader](#esphome-for-espressif-devices) for an ESP32-C3: it replaces Sonoff's when ESPHome is installed, so ESPHome can roll back an update that fails to start | `3792bb665916d69c410c9fd10f69d1a6968e61f2a9e4969829a1c49f9ea6f433` |
@@ -51,7 +51,7 @@ into Sonoff's slot was cut off part way, and its status page then says
 tries the home one again every three minutes while nobody is joined to it;
 there it takes your Wi-Fi's name and password, typed on its page or sent by
 the run, and joins that. On a device whose partition table is at 0xC000 (the
-BASICR4's) the run has it copy that table to 0x8000 first. [`../archive/bridge/README.md`](../archive/bridge/README.md) has its
+BASICR4's) the run has it copy that table to 0x8000 first. [`../firmware/helper/README.md`](../firmware/helper/README.md) has its
 source and endpoints. 4.4.6 to 5.0.0 have been tested in the emulator, and
 bridges up to 4.4.5 on real devices too.
 
@@ -69,7 +69,7 @@ update sends it in CoolKit's FOTA container, made as the S61's other images
 are sent; its RBL header names it `bridge`'s version, with no build time, so
 a build is the same bytes whenever it is made. It writes only the download
 slot, answers no `/update` or `/efuse`, and has no Wi-Fi sector of its own
-([what differs, and why](../archive/bridge/README.md#each-familys-layer)). Up to 4.4.5 the file named the S60
+([what differs, and why](../firmware/helper/README.md#each-familys-layer)). Up to 4.4.5 the file named the S60
 (`autoflash-bridge-sonoff-s60-*.ota`); the run still recognises a device left
 on an earlier bridge ([old names](../docs/device-names.md#old-names)).
 

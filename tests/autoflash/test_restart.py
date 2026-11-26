@@ -10,12 +10,15 @@ from tools.autoflash import detect, output, restart
 
 
 class Device(http.server.ThreadingHTTPServer):
-    """What answers at a device's address: a mover (POST /restart), or a Tasmota
-    (/cm?cmnd=Restart 1, refused without a Referer as Tasmota refuses it)."""
+    """What answers at a device's address: a mover (POST /restart), a Tasmota
+    (/cm?cmnd=Restart 1, refused without a Referer as Tasmota refuses it), or
+    the helper (POST /restart?again=1; /status its version, `version`), which
+    with `restarts` false refuses (409), as its Wi-Fi sector not clearing
+    would."""
 
-    def __init__(self, kind, restarts=True):
+    def __init__(self, kind, restarts=True, version="5.0.0"):
         super().__init__(("127.0.0.1", 0), Handler)
-        self.kind, self.restarts, self.asked = kind, restarts, []
+        self.kind, self.restarts, self.version, self.asked = kind, restarts, version, []
 
     @property
     def host(self):
@@ -34,20 +37,26 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def do_POST(self):
         self.server.asked.append(("POST", self.path))
+        if self.server.kind == "helper" and self.path.startswith("/restart"):
+            ok = self.server.restarts
+            self.reply(200 if ok else 409, b"Restarting\n" if ok else b"not restarting\n")
+            return
         ok = self.server.kind == "mover" and self.path == "/restart" and self.server.restarts
         self.reply(200 if ok else 404, b"Restarting" if ok else b"")
 
     def do_GET(self):
         self.server.asked.append(("GET", self.path))
-        if self.server.kind == "tasmota" and self.path.startswith("/cm?") and self.headers.get("Referer"):
+        if self.server.kind == "helper" and self.path == "/status":
+            self.reply(200, f"bridge {self.server.version}\nhome network: joined\n".encode())
+        elif self.server.kind == "tasmota" and self.path.startswith("/cm?") and self.headers.get("Referer"):
             self.reply(200, json.dumps({"Restart": "Restarting"}).encode())
         else:
             self.reply(404, b"")
 
 
 class RestartTests(unittest.TestCase):
-    def serve(self, kind, restarts=True):
-        device = Device(kind, restarts)
+    def serve(self, kind, restarts=True, version="5.0.0"):
+        device = Device(kind, restarts, version)
         threading.Thread(target=device.serve_forever, daemon=True).start()
         self.addCleanup(device.server_close)
         self.addCleanup(device.shutdown)
@@ -117,9 +126,27 @@ class RestartTests(unittest.TestCase):
             self.assertTrue(restart.restart("192.0.2.77"))
         rebooted.assert_called_once()
 
-    def test_the_bridge_sonoff_and_nothing_are_left_alone(self):
-        # The bridge restarts into Sonoff's firmware, which would end a conversion part way.
-        for running in ("installer", "sonoff", "esphome", None):
+    def test_the_helper_is_restarted_as_a_power_cycle_would_never_leaving(self):
+        # Plain POST /restart is the helper leaving for what the run wrote:
+        # never asked here.
+        device = self.serve("helper")
+        self.assertTrue(self.run_restart(device, "installer"))
+        self.assertEqual([asked for asked in device.asked if asked[0] == "POST"], [("POST", "/restart?again=1")])
+
+    def test_a_helper_refusing_or_an_earlier_bridge_is_not(self):
+        # The bridge before 5.0.0 restarts into Sonoff's firmware, which would
+        # end a conversion part way: it is not asked at all.
+        for restarts, version in ((False, "5.0.0"), (True, "4.4.7")):
+            with self.subTest(version=version, restarts=restarts):
+                device = self.serve("helper", restarts, version)
+                with mock.patch.object(restart.time, "sleep") as slept:
+                    self.assertFalse(self.run_restart(device, "installer"))
+                slept.assert_not_called()
+                if version != "5.0.0":
+                    self.assertNotIn("POST", [method for method, _ in device.asked])
+
+    def test_sonoff_and_nothing_are_left_alone(self):
+        for running in ("sonoff", "esphome", None):
             with self.subTest(running), mock.patch.object(detect, "identify", return_value=running), \
                     mock.patch.object(restart, "ask") as asked:
                 self.assertFalse(restart.restart("192.0.2.77"))

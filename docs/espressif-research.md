@@ -473,7 +473,7 @@ Sonoff's bootloader and app never read, and read back. On either route it is
 the first write of D5's plan, before ESPHome's bootloader, which reads 0x8000
 (`plans.bootloader`'s `table_copy`), and the bridge's `/update` makes it
 first too. Either way the helper writes the
-table's first entry last ([the bridge](../archive/bridge/README.md)), and a
+table's first entry last ([the bridge](../firmware/helper/README.md)), and a
 write names the table at 0xC000 until one is at 0x8000 too, the same bytes.
 From then on the device has the
 same table in both places, and the conversion is the usual one, by the

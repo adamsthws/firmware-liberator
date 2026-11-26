@@ -8,9 +8,10 @@ routes/beken/helper.py's.
 from __future__ import annotations
 
 import functools
+import time
 from typing import Any, Callable, TYPE_CHECKING
 
-from tools.autoflash import errors, helper_protocol, output, plans
+from tools.autoflash import errors, helper_protocol, output, plans, prompts
 from tools.autoflash.errors import Abort
 from tools.autoflash.helper_protocol import Helper
 
@@ -84,14 +85,44 @@ def run_plan(ctx: Context, helper: Helper, plan: plans.Plan) -> dict[str, Any]:
     return result
 
 
-def restart_helper(helper: Helper, into: str) -> None:
-    """The helper asked once to restart into what it has written (`into`):
-    an answer lost may be the restart already, which the next step sees; one
-    refused is the person's to do, switching the device off and on, which
-    starts it too."""
-    try:
-        helper.restart()
-    except helper_protocol.NoAnswer:
-        pass   # its answer lost as it restarts, maybe: the next step sees what starts
-    except (helper_protocol.HelperError, helper_protocol.Refused) as exc:
-        output.tell(f"    The installer did not restart ({exc}): switch the device off and on to start {into}.")
+# Asks of a restart the helper answered it had not begun - its Wi-Fi sector
+# not clearing, its restart not starting: its own failure, which another go
+# may get past, as it restarted nothing.
+RESTART_TRIES = 2
+
+
+def restart_helper(helper: Helper, into: str) -> bool:
+    """The helper asked to restart into what it has written (`into`): whether
+    the restart began. An answer lost may be the restart already, which the
+    next step sees, so it is not asked again; its own failure, which says it
+    began none, asked again (RESTART_TRIES). One refused, or failing every
+    time, is the person's to do, switching the device off and on, which
+    starts `into` too: asked for now, the step after waiting for it as it
+    would for the restart; an unattended run, with nobody to ask, stops
+    (NOT_RESTARTED), not waiting for a restart that never began."""
+    for attempt in range(1, RESTART_TRIES + 1):
+        try:
+            helper.restart()
+            return True
+        except helper_protocol.NoAnswer:
+            return True   # its answer lost as it restarts, maybe: the next step sees what starts
+        except helper_protocol.HelperError as exc:
+            if attempt < RESTART_TRIES:
+                output.log_only(f"    The installer did not begin its restart ({exc}): asking it again.")
+                time.sleep(helper_protocol.TRY_AGAIN_AFTER)
+                continue
+            failed: Exception = exc
+        except helper_protocol.Refused as exc:
+            failed = exc
+        if prompts.UNATTENDED:
+            raise Abort(NOT_RESTARTED.format(into=into, why=failed))
+        with output.asking_to_switch_now():
+            output.tell(f"    The installer did not restart ({failed}): switch the device off and on now to "
+                        f"start {into}. This waits for it.")
+        return False
+    raise AssertionError("unreachable")
+
+
+# Why an unattended run stops where the helper did not begin its restart.
+NOT_RESTARTED = ("the installer did not restart into {into} ({why}): switch the device off and on, which "
+                 "starts it, then run this again to carry on")

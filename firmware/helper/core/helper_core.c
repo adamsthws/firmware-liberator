@@ -18,9 +18,11 @@
  * network in the sector the computer sends trailing its image in the same
  * upload (read_wifi_sector), where none of the stock firmware's is to be
  * read: so the image is byte for byte the published one on every device.
- * Before any restart of its own it erases that sector and reads it back clear
- * (clear_wifi_sector): the firmware it starts never finds the password left
- * behind, and a helper the bootloader falls back to raises its own network.
+ * Before any restart of its own away from it it erases that sector and reads
+ * it back clear (clear_wifi_sector): the firmware it starts never finds the
+ * password left behind, and a helper the bootloader falls back to raises its
+ * own network.  A restart into itself again (again=1) keeps it, as a power
+ * cut does.
  *
  * What each chip makes of the flash - its bootloader, its table, what starts
  * next - is its platform's (helper_platform.h); nothing here names a chip.
@@ -36,7 +38,7 @@
 
 #include "helper_log.h"
 #include "helper_platform.h"
-#include "mbedtls/sha256.h"
+#include "helper_sha256.h"
 
 /* Its name on the home network and its own network's: the last two bytes of
  * the device's Wi-Fi MAC after it. */
@@ -256,21 +258,19 @@ static void hex(const unsigned char *digest, size_t length, char *text)
 /* The SHA-256 of `length` bytes of flash from `at`, as lower-case hex. */
 static bool flash_digest(uint32_t at, uint32_t length, char text[65])
 {
-    mbedtls_sha256_context sha;
-    mbedtls_sha256_init(&sha);
-    mbedtls_sha256_starts(&sha, 0);
+    core_sha256_ctx sha;
+    core_sha256_start(&sha);
     bool read = true;
     for (uint32_t offset = 0; offset < length && read; offset += sizeof(s_read)) {
         uint32_t chunk = length - offset < sizeof(s_read) ? length - offset : sizeof(s_read);
         read = plat_flash_read(at + offset, s_read, chunk);
         if (read) {
-            mbedtls_sha256_update(&sha, s_read, chunk);
+            core_sha256_update(&sha, s_read, chunk);
         }
         breathe();
     }
     unsigned char digest[32];
-    mbedtls_sha256_finish(&sha, digest);
-    mbedtls_sha256_free(&sha);
+    core_sha256_finish(&sha, digest);
     hex(digest, sizeof(digest), text);
     return read;
 }
@@ -375,6 +375,7 @@ static const char *given_text(void)
     }
 }
 
+#if HELPER_PAGE
 static const char INDEX_HEAD[] =
     "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'>"
     "<title>Autoflash bridge</title>"
@@ -407,6 +408,7 @@ static int root_handler(hp_req *req)
     }
     return hp_chunk(req, NULL, 0);
 }
+#endif
 
 void core_info_add(info_t *info, const char *format, ...)
 {
@@ -423,8 +425,11 @@ void core_info_add(info_t *info, const char *format, ...)
 /* What a backup cannot tell, as plain "name: value" lines, and what the
  * computer goes by on every chip: the table a write names, this helper's own
  * image, the most it writes at once, and where the run's record goes.
- * Read-only: nothing here writes flash or sets a pin, and no Wi-Fi details,
- * MAC or other identity are in it. */
+ * Read-only: nothing here writes flash or sets a pin, and no Wi-Fi details
+ * or whole MAC are in it. A platform's plat_info_chip may still say what
+ * identifies the chip - the ESP8266's chip id is its MAC's last three
+ * bytes, said with its flash id - so the computer never sends /info on, or
+ * logs it where it would leave the computer. */
 static int info_handler(hp_req *req)
 {
     info_t info = {.text = core_buffer, .used = 0, .room = sizeof(core_buffer)};
@@ -640,7 +645,7 @@ static int write_handler(hp_req *req)
     memset(s_block + length, 0xFF, span - length);
     unsigned char digest[32];
     char got[65];
-    mbedtls_sha256(s_block, length, digest, 0);
+    core_sha256(s_block, length, digest);
     hex(digest, sizeof(digest), got);
     if (strcmp(got, sha) != 0) {
         return core_refuse(req, STATUS_SPOILT, "The bytes arrived as %.64s, not %.64s. Nothing was written.\n", got,
@@ -728,7 +733,23 @@ static void delayed_restart(void *unused)
 
 bool core_restart_soon(void)
 {
-    return plat_task("restart", 2048, delayed_restart);
+    return plat_task("restart", RESTART_STACK, delayed_restart);
+}
+
+/* Whether the query says again=1: a restart as switching the device off and
+ * on would make, whatever starts next (restart_handler).  It names nothing
+ * to start, so a restart into a slot or link named in the query, should a
+ * platform need one, is a key of its own beside it. */
+static bool restart_again(hp_req *req)
+{
+#if HELPER_RESTART_AGAIN
+    char query[32], value[4];
+    return hp_query(req, query, sizeof(query)) == 0 && query_value(query, "again", value, sizeof(value)) == QUERY_FOUND &&
+           strcmp(value, "1") == 0;
+#else
+    (void)req; /* left out of this platform's build: refused as plain POST /restart is */
+    return false;
+#endif
 }
 
 static int restart_handler(hp_req *req)
@@ -738,18 +759,27 @@ static int restart_handler(hp_req *req)
     /* No upload or write can be under way: the server runs every handler on
      * its one task, one request at a time.  On another table than the one it
      * started on (Tasmota's, written whole) the next start is that table's to
-     * choose, and this helper never in it. */
+     * choose, and this helper never in it.  With again=1 it restarts all the
+     * same, as switching the device off and on would, so a run that found the
+     * device not taking a step can start it afresh unasked: what starts is
+     * what a power cut would start - this helper again, or on a Beken device
+     * the bootloader trying a whole image in the slot again - and nothing of
+     * the run's record is written, so it is never taken for leaving.  Where
+     * that is this helper again, its Wi-Fi sector is kept, as a power cut
+     * keeps it, and it rejoins the network with it: only a restart away from
+     * the helper erases it. */
     const char *label = NULL;
     uint32_t next_at = 0;
     const bool next = plat_next_start(&label, &next_at);
     char table[65];
     const bool new_table = s_start_table[0] != 0 && flash_digest(plat_table_at(), SECTOR, table) &&
                            strcmp(table, s_start_table) != 0;
-    if (!next && !new_table) {
+    const bool again = restart_again(req);
+    if (!next && !new_table && !again) {
         hp_status(req, STATUS_UNSAFE);
         return send_text(req, "The next start would be this bridge again: not restarting.\n");
     }
-    if (!core_clear_wifi_sector()) {
+    if ((next || new_table) && !core_clear_wifi_sector()) {
         hp_status(req, STATUS_FAILED);
         return send_text(req, "The Wi-Fi details did not clear: not restarting.\n");
     }
@@ -758,7 +788,9 @@ static int restart_handler(hp_req *req)
         return send_text(req, "Could not begin the restart: not restarting.\n");
     }
     char body[96];
-    if (new_table) {
+    if (again) {
+        snprintf(body, sizeof(body), "Restarting, as switching the device off and on would.\n");
+    } else if (new_table) {
         snprintf(body, sizeof(body), "Restarting on the new partition table.\n");
     } else {
         snprintf(body, sizeof(body), "Restarting into %s at 0x%08lx.\n", label, (unsigned long)next_at);
@@ -778,7 +810,7 @@ static bool read_wifi_sector(wifi_details_t *details)
         return false;
     }
     unsigned char digest[32];
-    mbedtls_sha256(s_read, WIFI_DIGEST_AT, digest, 0);
+    core_sha256(s_read, WIFI_DIGEST_AT, digest);
     const uint8_t ssid_length = s_read[8], password_length = s_read[9];
     const bool found = memcmp(s_read, WIFI_MAGIC, strlen(WIFI_MAGIC)) == 0 && ssid_length >= 1 &&
                        ssid_length <= sizeof(details->ssid) && password_length <= sizeof(details->password) &&
@@ -855,8 +887,12 @@ static given_t given_failure(uint8_t reason)
 
 /* The Wi-Fi details given (POST /wifi) tried, once its answer has gone: kept
  * for the home network if they join, the details before kept otherwise, and
- * what came of it said by s_given.  True when joined. */
-static bool try_given(void)
+ * what came of it said by s_given.  True when joined.  Not joined, the home
+ * network is tried again where `home_after`, as at start-up, the bridge's own
+ * raised where not: one or the other, never its own raised and dropped at
+ * once - a stop just after a start, which ESP-IDF's handler of that start may
+ * meet halfway ("netstack cb reg failed", ESP_ERR_WIFI_STOP_STATE). */
+static bool try_given(bool home_after)
 {
     plat_sleep_ms(GIVEN_AFTER_MS);
     static wifi_details_t details;
@@ -882,8 +918,13 @@ static bool try_given(void)
     memset(&details, 0, sizeof(details));
     const uint8_t reason = plat_wifi_reason();
     s_given = given_failure(reason);
-    log_warn("the Wi-Fi details given did not join (reason %u); the bridge's own again", reason);
-    own_network();
+    if (home_after) {
+        log_warn("the Wi-Fi details given did not join (reason %u); the home network again", reason);
+        plat_wifi_home(&s_sta_config);
+    } else {
+        log_warn("the Wi-Fi details given did not join (reason %u); the bridge's own again", reason);
+        own_network();
+    }
     return false;
 }
 
@@ -900,9 +941,7 @@ static void station_watch(void *unused)
                 unheard += 1000;
             }
             if (s_try_given) {
-                if (!try_given() && s_have_home) {
-                    plat_wifi_home(&s_sta_config); /* the details before: as at start-up */
-                }
+                try_given(true);
                 continue;
             }
             if (s_given_unheard) {
@@ -920,7 +959,7 @@ static void station_watch(void *unused)
         for (;;) {
             own_network_for(HOME_RETRY_EVERY_MS);
             if (s_try_given) {
-                if (try_given()) {
+                if (try_given(false)) {
                     break;
                 }
                 continue;
@@ -1012,7 +1051,9 @@ void core_joined(uint32_t ip)
 }
 
 const hp_route core_routes[] = {
+#if HELPER_PAGE
     {"/", false, root_handler},
+#endif
     {"/status", false, status_handler},
     {"/wifi", true, wifi_handler},
     {"/flash", false, flash_handler},
@@ -1049,5 +1090,5 @@ void core_start(void)
     } else {
         log_info("AP ready: %s", s_name);
     }
-    plat_task("sta_watch", 3072, station_watch);
+    plat_task("sta_watch", WATCH_STACK, station_watch);
 }

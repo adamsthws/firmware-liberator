@@ -71,7 +71,7 @@
 #endif
 /* A refused body read and dropped no further than a whole write
  * (helper_core.h's WRITE_LIMIT), the most the computer sends at once. */
-#define DRAIN_MOST 0x10000
+#define DRAIN_MOST WRITE_LIMIT
 /* Connections held at once waiting for their first bytes: as many as
  * httpd's max_open_sockets less the one served and lwIP's own. */
 #define WAITING_MOST 4
@@ -79,8 +79,6 @@
 #ifndef LISTEN_ON
 #define LISTEN_ON INADDR_ANY
 #endif
-/* As httpd's task on ESP-IDF (platform_espidf.c's start_web_server). */
-#define SERVER_STACK 8192
 #define BACKLOG 4
 
 struct hp_req {

@@ -2,7 +2,7 @@
  * One-shot OTA bridge.
  *
  * The bridge is an ESP32-C3 application image intended for an OTA slot of a
- * plug on its stock firmware. It does not contain or replace a bootloader or
+ * device on its stock firmware. It does not contain or replace a bootloader or
  * partition table.
  *
  * Recovery invariant:
@@ -31,13 +31,13 @@
  * 4.4.1 (tried as "v6"): from here the bridge is named by the version the
  * updater is given, and the next is 4.4.2.  With the stock Wi-Fi details it
  * joins that network alone and raises its own only if it has had no address
- * there for STA_WINDOW_MS, at start-up or later.  v5 ran both at once, and on a plug the joined network
+ * there for STA_WINDOW_MS, at start-up or later.  v5 ran both at once, and on a device the joined network
  * dropped out for seconds at a time while the bridge's own was up.  Without
  * stock details it raises its own network at once, as before.
  *
  * 4.4.2: GET /flash streams the whole flash chip from address 0, GET
  * /flash-sha256 the SHA-256 of it worked out here, and GET /efuse the eFuse
- * read registers, all read-only, so the run keeps a backup of the stock plug -
+ * read registers, all read-only, so the run keeps a backup of the stock device -
  * checked byte for byte against the chip - before Tasmota is written over its
  * Sonoff firmware.
  *
@@ -47,15 +47,15 @@
  * and its own network is open, where it was S60-OTA-Bridge-XXXX with a fixed
  * password.
  *
- * 4.4.4: named as the tool's every firmware a plug runs part way through a
+ * 4.4.4: named as the tool's every firmware a device runs part way through a
  * conversion is, on the home network and as its own: autoflash-recovery-XXXX,
- * the last two bytes of the plug's Wi-Fi MAC (4.4.3's own network was
+ * the last two bytes of the device's Wi-Fi MAC (4.4.3's own network was
  * Sonoff-Setup-XXXX, and it joined the home one as s60-ota-bridge).  On its
  * own network, POST /tasmota-settings saves the template with no Wi-Fi in it
  * where 4.4.3 refused it: Tasmota then starts with the name the run gave it,
  * and makes its own network under that name, not Tasmota's default.
  *
- * 4.4.6: POST /restart starts the plug again into the firmware chosen for the
+ * 4.4.6: POST /restart starts the device again into the firmware chosen for the
  * next start - Sonoff's, chosen as the bridge starts - as switching it off and
  * on would, so the run need not ask anyone to.  Refused while an upload is
  * under way, and where the next start would be this bridge again (an upload
@@ -212,7 +212,7 @@ bool plat_flash_write(uint32_t at, const void *data, uint32_t length)
 
 /* ---- the slots, and what starts next ---- */
 
-/* The slot the plug starts next, when it is not this bridge: read from otadata,
+/* The slot the device starts next, when it is not this bridge: read from otadata,
  * not kept from start-up, as an upload pins the bridge before it erases the
  * peer, and one cut off then leaves no fallback until the next.  A slot that
  * holds no app that verifies is no fallback: the bootloader goes on from it
@@ -381,9 +381,10 @@ bool plat_wifi_sector(uint32_t *at)
  * (esp_ota_begin), so the computer writes the record there first, two
  * sectors past where the image will end (routes/espressif/helper.py's
  * RECORD_PAST_IMAGE, a test keeping both alike).  Sonoff's own update erases
- * the slot whole as it installs the helper; a move's upload of it, from
- * ESPHome or Tasmota, fills the slot only as far as its image, and an earlier
- * run's record may be left past it, which the computer wrote complete as that
+ * the slot whole as it installs the helper, and a move's upload of it from
+ * ESPHome erases up to the next 64 KiB past its image, an earlier run's
+ * record with it (docs/espressif-research.md); from Tasmota there is none
+ * there.  A record found there is one the computer wrote complete as that
  * run's helper left: its history, carried on by no run.  Not at the slot's
  * end: on ota_1 that is the Sonoff identity's sector and, once Tasmota's
  * table is in, Tasmota's filesystem. */
@@ -497,7 +498,7 @@ static int nvs_handler(hp_req *req)
 
 /* Each pin's level as the chip's input register has it.  Nothing is set: a pin
  * whose input is off reads 0 whatever is on it, so it is named, not read -
- * turning its input on would be changing how the plug's board is set up. */
+ * turning its input on would be changing how the device's board is set up. */
 static void info_gpio(info_t *info)
 {
     uint64_t levels = REG_READ(GPIO_IN_REG);
@@ -976,9 +977,30 @@ static void own_image(void)
     log_info("own image: 0x%lx to 0x%lx", (unsigned long)s_own_start, (unsigned long)s_own_end);
 }
 
+/* What started the chip, as esp_reset_reason says it, for the log: so a
+ * restart nobody asked for says what it was. */
+static const char *reset_reason(esp_reset_reason_t reason)
+{
+    switch (reason) {
+    case ESP_RST_POWERON: return "power on";
+    case ESP_RST_EXT: return "external reset";
+    case ESP_RST_SW: return "a restart of its own";
+    case ESP_RST_PANIC: return "a panic";
+    case ESP_RST_INT_WDT: return "the interrupt watchdog";
+    case ESP_RST_TASK_WDT: return "the task watchdog";
+    case ESP_RST_WDT: return "another watchdog";
+    case ESP_RST_DEEPSLEEP: return "deep sleep";
+    case ESP_RST_BROWNOUT: return "a brownout";
+    case ESP_RST_SDIO: return "SDIO";
+    default: return "unknown";
+    }
+}
+
 void app_main(void)
 {
     esp_log_level_set(LOG_TAG, ESP_LOG_INFO);
+    const esp_reset_reason_t reason = esp_reset_reason();
+    log_info("started by %s (reset reason %d)", reset_reason(reason), (int)reason);
     register_later_table();
 
     /* Vendor OTA may leave a newly booted bridge pending verification.  Confirm
@@ -1008,7 +1030,7 @@ void app_main(void)
      * is no longer bootable - an upload into it was cut off part way, by a
      * power cut or the computer stopping - there is no fallback left to keep:
      * this bridge stays the one that starts, and carries on, so the upload
-     * can be done again.  Refusing to start then would leave a plug only a
+     * can be done again.  Refusing to start then would leave a device only a
      * serial cable could recover. */
     err = s_peer != NULL ? esp_ota_set_boot_partition(s_peer) : ESP_OK;
     if (err == ESP_OK && s_peer != NULL) {

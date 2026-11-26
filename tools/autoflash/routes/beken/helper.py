@@ -1,5 +1,5 @@
 """Every Beken route from Sonoff's firmware, carried out by the helper: the
-installer (bridge 5.0.0 on LibreTiny, archive/bridge/libretiny/), which
+installer (bridge 5.0.0 on LibreTiny, firmware/helper/libretiny/), which
 Sonoff's own updater installs (B2), is found on the Wi-Fi, or on its own
 network given the Wi-Fi there, and keeps the run's record (N1); backs the
 device's own data up (B4); and writes the firmware chosen into the download

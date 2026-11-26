@@ -530,7 +530,7 @@ Each fix is general, not per device:
   `script -qfc`) and hardware breakpoints (`hbreak`), as the bootloader
   overwrites software breakpoints in IRAM when it loads the app. For the
   bridge's symbols, build its ELF with `pio run -e autoflash-bridge` in
-  `archive/bridge`.
+  `firmware/helper`.
 - **gdb on a running device, without a restart**: start QEMU's gdb server
   through its monitor, and reach it through the container, whose network is
   not the host's:

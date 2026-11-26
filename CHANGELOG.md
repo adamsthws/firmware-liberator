@@ -141,6 +141,12 @@ check.
   computer or another, to any firmware. Moves between OpenBeken and ESPHome
   are as before, with no installer: on a Beken device each firmware takes
   the next into the same download area.
+- Where a Beken device's bootloader turns down the firmware the installer
+  wrote more times than the run sends it again, the run restarts the
+  installer itself, as switching the device off and on would, and sends the
+  firmware afresh, where it asked you to switch the device off and on. Should
+  the installer fail to begin a restart into the firmware it wrote, on any
+  device, it is asked again before you are.
 - A device an earlier release left on its interim OpenBeken, part way to
   ESPHome, is recognised, and the run says to finish it with that release;
   a run of an earlier release from Sonoff's firmware is not carried on, and

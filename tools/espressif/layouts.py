@@ -33,7 +33,7 @@ TASMOTA_NVS, TASMOTA_NVS_SIZE = 0x9000, 0x5000
 TASMOTA_OTADATA = 0xE000
 TASMOTA_SAFEBOOT = 0x10000
 TASMOTA_APP0 = 0xE0000
-# The most the helper (archive/bridge) may take of its slot, built for any chip:
+# The most the helper (firmware/helper) may take of its slot, built for any chip:
 # its image and what lies past it (routes/espressif/helper.TAIL: its Wi-Fi sector and
 # the run's record) - room to run from Sonoff's ota_0 at 0x20000 in front of
 # Tasmota's app at 0xE0000, and, from Tasmota's app0, to stay short of Sonoff's

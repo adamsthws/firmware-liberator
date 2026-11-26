@@ -2,7 +2,7 @@
 """The helper's own checks, tried on the helper itself: each chip's published
 build (artifacts/firmware.json's bridge) started in the emulator's QEMU, with
 no cloud and no stock firmware, and its endpoints and refusals tried over a
-port QEMU forwards (archive/bridge/README.md says what each should do).
+port QEMU forwards (firmware/helper/README.md says what each should do).
 
     tools/espressif/emulator/helper_check.py [esp32c3] [esp32]
 
@@ -42,8 +42,8 @@ from tools.autoflash import helper_protocol, imprint, kinds, plans  # noqa: E402
 from tools.autoflash.routes.espressif.helper import RECORD_PAST_IMAGE  # noqa: E402
 from tools.espressif import chips, flashmap, layouts, nvs_image, tasmota_release  # noqa: E402
 from tools.repo.helper_checks import (  # noqa: E402
-    ASK_WITHIN, JOINING, NO_SUCH_NETWORK, NOT_JOINED, OWN_NETWORK, Device, logged, protocol_checks, raised_after,
-    status_when)
+    AGAIN, ASK_WITHIN, JOINING, NO_SUCH_NETWORK, NOT_JOINED, OWN_NETWORK, STARTED_BY, Device, logged, protocol_checks,
+    raised_after, status_when)
 
 IMAGE = "autoflash-emu"
 MAC = "12:34:56:ab:cd:ef"
@@ -150,6 +150,10 @@ def checks(chip: chips.Chip, device: Device) -> list[tuple[str, bool, str]]:
     check("the bootloader written whole, the same bytes", code == 200 and b"written: 0 of" in said, said)
     check("restart refused with this helper the next start",
           device.ask("/restart", b"")[0] == helper_protocol.UNSAFE)
+    # Last, as the helper then restarts: QEMU ends there (-no-reboot).
+    code, said = device.ask("/restart?again=1", b"")
+    check("restart asked again goes ahead all the same, as switching the device off and on would",
+          code == 200 and said == AGAIN, said)
     return found
 
 
@@ -157,8 +161,8 @@ def put_app(device: Device, app: bytes, table: str) -> None:
     """`app` into ota_0, the slot the helper does not run from."""
     helper = helper_protocol.Helper(device.base.removeprefix("http://"))
     data = plans.padded(app)
-    for offset in range(0, len(data), plans.WHOLE_LIMIT):
-        helper.write(LAYOUT.ota[0] + offset, data[offset:offset + plans.WHOLE_LIMIT], table)
+    for offset in range(0, len(data), helper.limit()):
+        helper.write(LAYOUT.ota[0] + offset, data[offset:offset + helper.limit()], table)
 
 
 def selection_checks(chip: chips.Chip, work: Path) -> list[tuple[str, bool, str]]:
@@ -293,11 +297,12 @@ def layout_checks(chip: chips.Chip, work: Path) -> list[tuple[str, bool, str]]:
 
 
 # Wi-Fi details no network has (POST /wifi), and how long the helper may take
-# to be back on the home network once they have not joined: their try, and its
-# own network raised until it tries the home one again (HOME_RETRY_EVERY_MS).
+# to be back on the home network once they have not joined: their try, then
+# straight back to the home network it was on (helper_core.c's try_given),
+# with room to spare for an emulator far slower than a device.
 BACK_WITHIN = 300
 # How long details given that joined are kept with nothing reaching the helper.
-UNHEARD = int(re.search(r"^#define GIVEN_UNHEARD_MS (\d+)$", (ROOT / "archive/bridge/core/helper_core.c").read_text(
+UNHEARD = int(re.search(r"^#define GIVEN_UNHEARD_MS (\d+)$", (ROOT / "firmware/helper/core/helper_core.c").read_text(
     encoding="utf-8"), re.MULTILINE).group(1)) / 1000
 
 
@@ -320,13 +325,14 @@ def wifi_checks(chip: chips.Chip, work: Path) -> list[tuple[str, bool, str]]:
         found.append(("Wi-Fi details no network can have refused", code == helper_protocol.MALFORMED, said))
         code, said = device.ask("/wifi", urllib.parse.urlencode(NO_SUCH_NETWORK).encode())
         found.append(("Wi-Fi details taken, to be tried", code == helper_protocol.TRYING, said))
-        said = status_when(device, b"wifi given: not joined", BACK_WITHIN)
+        said = status_when(device, b"wifi given: not joined", b"home network: joined", within=BACK_WITHIN)
         found.append(("details that did not join said why, the helper back with its own",
-                      b"wifi given: not joined: no network of that name" in said, said))
+                      b"wifi given: not joined: no network of that name" in said and b"home network: joined" in said,
+                      said))
         given = urllib.parse.urlencode({"ssid": QEMU_NETWORK.decode(), "password": ""}).encode()
         code, said = device.ask("/wifi", given)
         found.append(("the home network's details taken", code == helper_protocol.TRYING, said))
-        said = status_when(device, b"wifi given: joined", BACK_WITHIN)
+        said = status_when(device, b"wifi given: joined", within=BACK_WITHIN)
         found.append(("and joined", b"home network: joined" in said and b"wifi given: joined" in said, said))
         code, said = device.ask("/wifi", given)
         found.append(("given again", code == helper_protocol.TRYING, said))
@@ -339,7 +345,13 @@ def wifi_checks(chip: chips.Chip, work: Path) -> list[tuple[str, bool, str]]:
         found.append(("joined where nothing reached it, taken back, its own network raised",
                       taken_back > 0 and b"AP ready" in log[taken_back:], ""))
     log = (work / "uart.log").read_bytes()
-    found.append(("its own network raised once they did not join", raised_after(log, NOT_JOINED), ""))
+    # Not joined on the home network, the helper goes back to it, its own not
+    # raised and dropped at once on the way: ESP-IDF's handler of a start
+    # stopped that soon may meet the stop halfway ("netstack cb reg failed").
+    until = log.rfind(b"nothing reached the bridge with the Wi-Fi details given")
+    found.append(("back on the home network once they did not join, its own not raised",
+                  NOT_JOINED in log and not raised_after(log[:until], NOT_JOINED), ""))
+    found.append(("ESP-IDF's Wi-Fi said no error", b"wifi_init_default:" not in log, ""))
     found.append(("the password given never logged", not logged(log, NO_SUCH_NETWORK["password"]), ""))
     return found
 
@@ -363,7 +375,7 @@ def wifi_sector_checks(chip: chips.Chip, work: Path) -> list[tuple[str, bool, st
     (work / "flash.bin").write_bytes(bytes(flash))
     found = []
     with emulator(chip, work, BACK_WITHIN) as device:
-        said = status_when(device, b"home network: joined", BACK_WITHIN)
+        said = status_when(device, b"home network: joined", within=BACK_WITHIN)
         found.append(("its Wi-Fi in the sector past its image, joined with none of Sonoff's saved",
                       b"home network: joined" in said, said))
         start_at, end = helper_protocol.own_image(device.info())
@@ -415,15 +427,15 @@ def tasmota_checks(chip: chips.Chip, work: Path) -> list[tuple[str, bool, str]]:
     (work / "flash.bin").write_bytes(bytes(flash))
     found = []
     with emulator(chip, work, BACK_WITHIN) as device:
-        status_when(device, b"home network: joined", BACK_WITHIN)
+        status_when(device, b"home network: joined", within=BACK_WITHIN)
         sha = plans.sha256(table)
         code, said = device.ask("/restart", b"")
         found.append(("on Tasmota's table, restart refused with no app in its safeboot slot",
                       code == helper_protocol.UNSAFE, said))
         helper = helper_protocol.Helper(device.base.removeprefix("http://"))
         safeboot = plans.padded(not_the_helper(chip))
-        for offset in range(0, len(safeboot), plans.WHOLE_LIMIT):
-            helper.write(layouts.TASMOTA_SAFEBOOT + offset, safeboot[offset:offset + plans.WHOLE_LIMIT], sha)
+        for offset in range(0, len(safeboot), helper.limit()):
+            helper.write(layouts.TASMOTA_SAFEBOOT + offset, safeboot[offset:offset + helper.limit()], sha)
         helper.erase(layouts.TASMOTA_OTADATA, plans.OTADATA_SIZE, sha)
         code, said = device.ask("/restart", b"")
         found.append(("with its safeboot written and the boot selection cleared, restarts into it",
@@ -437,6 +449,9 @@ def run(chip: chips.Chip, work: Path) -> bool:
     try:
         with emulator(chip, work) as device:
             found = checks(chip, device)
+        log = (work / "uart.log").read_bytes()
+        found.append(("it says in its log what started it", STARTED_BY in log,
+                      log[log.find(STARTED_BY):][:60].decode("utf-8", "replace")))
         found += selection_checks(chip, work)
         found += layout_checks(chip, work)
         found += wifi_sector_checks(chip, work)

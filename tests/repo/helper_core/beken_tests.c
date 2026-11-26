@@ -44,24 +44,32 @@ static void fal_entry(uint8_t entry[FAL_ENTRY], const char *name, const char *de
     put_le32(entry + FAL_CRC_AT, layout_crc32(0, entry, FAL_CRC_AT));
 }
 
-/* The bootloader's table, its download slot at `download`. */
-static void bootloader_installing_from(uint32_t download, uint32_t length)
+/* The bootloader's table, its app named `app` on `device` at `app_at`
+ * (in the device's bytes), its download slot at `download`. */
+static void bootloader_with(const char *app, const char *device, uint32_t app_at, uint32_t app_length,
+                            uint32_t download, uint32_t length)
 {
     uint8_t entry[FAL_ENTRY];
-    fal_entry(entry, "bootloader", "beken_onchip_crc", 0, 0x10000);
+    fal_entry(entry, "bootloader", FAL_STRIPED_DEVICE, 0, 0x10000);
     put_logical(TABLE_LOGICAL, entry, FAL_ENTRY);
-    fal_entry(entry, "app", "beken_onchip_crc", 0x10000, 0x250000);
+    fal_entry(entry, app, device, app_at, app_length);
     put_logical(TABLE_LOGICAL + FAL_ENTRY, entry, FAL_ENTRY);
     fal_entry(entry, "download", "beken_onchip", download, length);
     put_logical(TABLE_LOGICAL + 2 * FAL_ENTRY, entry, FAL_ENTRY);
+}
+
+/* The bootloader's table, the S61's but for its download slot at `download`. */
+static void bootloader_installing_from(uint32_t download, uint32_t length)
+{
+    bootloader_with("app", FAL_STRIPED_DEVICE, 0x10000, 0x250000, download, length);
 }
 
 /* The device as the S61: its bootloader's table, the layout's state as it
  * starts. */
 static void s61(void)
 {
-    s_table_read = s_table_ours = s_slot_known = s_slot_whole = false;
-    s_table_at = s_download_at = s_download_length = s_slot_length = 0;
+    s_table_read = s_table_ours = s_app_found = s_app_striped = s_slot_known = s_slot_whole = false;
+    s_table_at = s_download_at = s_download_length = s_app_at = s_app_length = s_slot_length = 0;
     bootloader_installing_from(DOWNLOAD_AT, DOWNLOAD_END - DOWNLOAD_AT);
 }
 
@@ -190,6 +198,39 @@ static void test_a_bootloader_installing_from_elsewhere_has_nothing_written(void
     CHECK(answered(STATUS_UNSAFE) && clear(0x300000, SECTOR));
 }
 
+static void test_a_bootloader_keeping_its_app_elsewhere_has_nothing_written(void)
+{
+    const uint32_t slot = DOWNLOAD_END - DOWNLOAD_AT;
+    /* Ending as far as the slot, or short of it, as an app partition may. */
+    const struct {
+        const char *name, *device;
+        uint32_t at, length;
+        bool taken;
+    } apps[] = {
+        {"app", FAL_STRIPED_DEVICE, 0x10000, 0x250000, true},
+        {"app", FAL_STRIPED_DEVICE, 0x10000, 0x200000, true},
+        {"app", FAL_STRIPED_DEVICE, 0x10000, 0x250001, false},  /* into the slot */
+        {"app", FAL_STRIPED_DEVICE, 0x20000, 0x200000, false},  /* not where this helper runs */
+        {"app", FAL_STRIPED_DEVICE, 0x10000, 0xFFFFFFF0, false},  /* its end past 4 GiB */
+        {"app", "beken_onchip", 0x11000, 0x250000, false},      /* not striped */
+        {"apps", FAL_STRIPED_DEVICE, 0x10000, 0x250000, false}, /* no app entry */
+    };
+    for (size_t i = 0; i < sizeof(apps) / sizeof(apps[0]); i++) {
+        reset();
+        s61();
+        bootloader_with(apps[i].name, apps[i].device, apps[i].at, apps[i].length, DOWNLOAD_AT, slot);
+        pattern();
+        write_at(0x300000, s_data, SECTOR, false);
+        if (apps[i].taken) {
+            CHECK(answered("200") && memcmp(fake_flash + 0x300000, s_data, SECTOR) == 0);
+        } else {
+            CHECK(answered(STATUS_UNSAFE) && strstr(said(), "This device's bootloader puts its app elsewhere than "
+                                                            "0x11000 to 0x286000") != NULL);
+            CHECK(clear(0x300000, SECTOR));
+        }
+    }
+}
+
 static void test_a_table_across_two_sectors_has_nothing_written(void)
 {
     s61();
@@ -237,6 +278,20 @@ static void test_a_restart_needs_a_whole_rbl_and_leaves_the_record(void)
     CHECK(!fake_logged("run record") && !fake_logged("erased"));
     CHECK(!fake_logged("Wi-Fi details cleared"));
     CHECK(memcmp(fake_flash + DOWNLOAD_AT, s_rbl, RBL_HEADER) == 0);
+}
+
+/* again=1 with nothing whole in the slot: this helper starts again, as after
+ * a power cut, the record as it was. */
+static void test_a_restart_asked_again_needs_no_rbl_and_leaves_the_record(void)
+{
+    s61();
+    core_start();
+    fake.task_count = 0;
+    memset(fake_flash + RECORD_AT, 0x5A, RUN_RECORD_SIZE);
+    get(restart_handler, "again=1");
+    CHECK(answered("200") && strcmp(said(), "Restarting, as switching the device off and on would.\n") == 0);
+    CHECK(fake.task_count == 1 && fake_flash[RECORD_AT] == 0x5A &&
+          fake_flash[RECORD_AT + RUN_RECORD_SIZE - 1] == 0x5A && !fake_logged("erased"));
 }
 
 static void test_an_rbl_not_whole_is_no_start(void)
@@ -324,9 +379,11 @@ static const struct test TESTS[] = {
     TEST(test_only_the_download_slot_is_written),
     TEST(test_an_erase_is_only_in_the_slot),
     TEST(test_a_bootloader_installing_from_elsewhere_has_nothing_written),
+    TEST(test_a_bootloader_keeping_its_app_elsewhere_has_nothing_written),
     TEST(test_a_table_across_two_sectors_has_nothing_written),
     TEST(test_the_slots_header_goes_in_after_the_rest_of_its_sector),
     TEST(test_a_restart_needs_a_whole_rbl_and_leaves_the_record),
+    TEST(test_a_restart_asked_again_needs_no_rbl_and_leaves_the_record),
     TEST(test_an_rbl_not_whole_is_no_start),
     TEST(test_the_slot_is_looked_at_again_after_a_write),
     TEST(test_the_page_says_what_waits_in_the_slot),

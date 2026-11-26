@@ -897,6 +897,23 @@ class GoBackRestartTests(unittest.TestCase):
         self.assertEqual((self.state.data["captures"]["C3.sent_again"],
                           self.state.data["captures"]["C3.restarted"]), (0, False))
 
+    def test_a_device_on_the_helper_is_restarted_by_it_never_leaving(self):
+        # A Beken device on the installer whose bootloader refused the image it
+        # wrote: restarted as a power cycle would (Helper.restart_again), so
+        # the bootloader tries the image again and the step is sent afresh,
+        # nothing of the run's record written, and no one asked.
+        from tools.autoflash import detect, helper_protocol
+        with mock.patch.object(detect, "identify", side_effect=["installer", None, None, "installer"]), \
+                mock.patch.object(helper_protocol.Helper, "writes", return_value=True), \
+                mock.patch.object(helper_protocol.Helper, "restart_again", return_value="Restarting") as again, \
+                mock.patch.object(helper_protocol.Helper, "restart") as leaving, \
+                mock.patch.object(runner.restart.time, "sleep"):
+            code, _, told = self.execute()
+        again.assert_called_once_with()
+        leaving.assert_not_called()
+        self.assertEqual((code, self.ctx.go_back), (0, "C3"))
+        self.assertIn("restarted the device", told.call_args.args[0])
+
     def test_one_that_cannot_be_restarted_stops_the_run_asking_for_it(self):
         with mock.patch.object(runner.restart, "restart", return_value=False):
             code, _, _ = self.execute()

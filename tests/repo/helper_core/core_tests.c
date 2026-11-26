@@ -195,11 +195,14 @@ static void test_a_write_is_1_to_the_limit_bytes(void)
 {
     pattern();
     write_at(0x100000, s_data, 0, false);
-    CHECK(answered(STATUS_MALFORMED) && strcmp(said(), "A write is 1 to 65536 bytes. Nothing was written.\n") == 0);
+    char expected[64];
+    snprintf(expected, sizeof(expected), "A write is 1 to %d bytes. Nothing was written.\n", WRITE_LIMIT);
+    CHECK(answered(STATUS_MALFORMED) && strcmp(said(), expected) == 0);
     write_at(0x100000, s_data, WRITE_LIMIT + 1, false);
     CHECK(answered(STATUS_MALFORMED));
     write_at(0x100000, s_data, WRITE_LIMIT, false);
-    CHECK(answered("200") && strstr(said(), "written: 16 of 16 sectors") != NULL);
+    snprintf(expected, sizeof(expected), "written: %d of %d sectors", WRITE_LIMIT / SECTOR, WRITE_LIMIT / SECTOR);
+    CHECK(answered("200") && strstr(said(), expected) != NULL);
 }
 
 static void test_a_write_is_whole_sectors_inside_the_flash(void)
@@ -229,9 +232,12 @@ static void test_below_the_table_only_the_bootloader_or_the_table_whole(void)
     static uint8_t bootloader[TABLE_END];
     memset(bootloader, 0x5A, sizeof(bootloader));
     write_at(BOOTLOADER_AT, bootloader, TABLE_END - BOOTLOADER_AT, true);
-    CHECK(answered(STATUS_UNSAFE));
-    write_at(BOOTLOADER_AT, bootloader, TABLE_AT - BOOTLOADER_AT, true);
-    CHECK(answered("200") && memcmp(fake_flash + BOOTLOADER_AT, bootloader, TABLE_AT - BOOTLOADER_AT) == 0);
+    /* Past a smaller platform's write limit, refused by its size first. */
+    CHECK(answered(TABLE_END - BOOTLOADER_AT > WRITE_LIMIT ? STATUS_MALFORMED : STATUS_UNSAFE));
+    if (TABLE_AT - BOOTLOADER_AT <= WRITE_LIMIT) {
+        write_at(BOOTLOADER_AT, bootloader, TABLE_AT - BOOTLOADER_AT, true);
+        CHECK(answered("200") && memcmp(fake_flash + BOOTLOADER_AT, bootloader, TABLE_AT - BOOTLOADER_AT) == 0);
+    }
     write_at(TABLE_AT, fake_flash + TABLE_AT, SECTOR, false);
     CHECK(answered(STATUS_UNSAFE));
     write_at(TABLE_AT, fake_flash + TABLE_AT, SECTOR, true);
@@ -389,6 +395,68 @@ static void test_an_erase_that_fails_says_where(void)
           strcmp(said(), "Could not make this helper the next start. Nothing was erased.\n") == 0);
 }
 
+/* ---- what a platform sets ---- */
+
+/* The core's own SHA-256, against FIPS 180-4's examples, and fed in pieces
+ * as the flash is read. */
+static void test_the_cores_own_sha256_is_fips_180_4s(void)
+{
+    const struct {
+        const char *text, *digest;
+    } known[] = {
+        {"", "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"abc", "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"},
+        {"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq",
+         "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"},
+    };
+    for (size_t i = 0; i < sizeof(known) / sizeof(known[0]); i++) {
+        own_sha256_ctx ctx;
+        unsigned char digest[32];
+        char text[65];
+        own_sha256_start(&ctx);
+        own_sha256_update(&ctx, known[i].text, strlen(known[i].text));
+        own_sha256_finish(&ctx, digest);
+        hex(digest, sizeof(digest), text);
+        CHECK(strcmp(text, known[i].digest) == 0);
+    }
+    static uint8_t data[3000];
+    for (size_t i = 0; i < sizeof(data); i++) {
+        data[i] = (uint8_t)(i * 31);
+    }
+    unsigned char whole[32], pieces[32];
+    core_sha256(data, sizeof(data), whole);
+    own_sha256_ctx ctx;
+    own_sha256_start(&ctx);
+    for (size_t at = 0; at < sizeof(data); at += 700) {
+        own_sha256_update(&ctx, data + at, sizeof(data) - at < 700 ? sizeof(data) - at : 700);
+    }
+    own_sha256_finish(&ctx, pieces);
+    CHECK(memcmp(whole, pieces, sizeof(whole)) == 0);
+}
+
+/* The page is served only where the platform builds it, and the station's
+ * watch runs on the stack the platform gives it. */
+static void test_what_the_platform_leaves_out_or_sizes_is_as_it_says(void)
+{
+    bool page = false;
+    for (size_t i = 0; i < core_route_count; i++) {
+        page = page || strcmp(core_routes[i].uri, "/") == 0;
+    }
+    CHECK(page == (HELPER_PAGE != 0));
+    core_start();
+    CHECK(fake.task_count >= 1 && strcmp(fake.tasks[fake.task_count - 1], "sta_watch") == 0 &&
+          fake.task_stacks[fake.task_count - 1] == WATCH_STACK);
+    char expected[32];
+    snprintf(expected, sizeof(expected), "\nwrite limit: %d\n", WRITE_LIMIT);
+    get(info_handler, NULL);
+    CHECK(strstr(said(), expected) != NULL);
+    write_at(0x100000, s_data, WRITE_LIMIT + 1, false);
+    CHECK(answered(STATUS_MALFORMED));
+    pattern();
+    write_at(0x100000, s_data, WRITE_LIMIT, false);
+    CHECK(answered("200") && memcmp(fake_flash + 0x100000, s_data, WRITE_LIMIT) == 0);
+}
+
 /* ---- restarting ---- */
 
 static void test_a_restart_into_this_helper_again_is_refused(void)
@@ -404,6 +472,49 @@ static void test_a_restart_into_this_helper_again_is_refused(void)
     CHECK(answered("200") && strcmp(said(), "Restarting into ota_0 at 0x00020000.\n") == 0);
     CHECK(fake.task_count == 1 && strcmp(fake.tasks[0], "restart") == 0);
     CHECK(fake_logged("I Restarting into ota_0 at 0x00020000.\n\n"));
+}
+
+/* again=1: as switching the device off and on would, this helper starting
+ * again, its Wi-Fi sector kept as a power cut keeps it, so it rejoins the
+ * network with it; into another firmware, the sector cleared first, as on
+ * any restart away from the helper. */
+static void test_a_restart_asked_again_goes_ahead_into_this_helper(void)
+{
+    uint8_t sector[SECTOR];
+    CHECK(load_sector("wifi-home.bin", sector));
+    memcpy(fake_flash + fake.own_end, sector, SECTOR);
+    core_start();
+    fake.next = false;
+    fake.task_count = 0;
+    get(restart_handler, "again=0");
+    CHECK(answered(STATUS_UNSAFE) && fake.task_count == 0);
+    get(restart_handler, "again=1");
+#if !HELPER_RESTART_AGAIN
+    /* Left out of the build: refused as plain POST /restart is, nothing cleared. */
+    CHECK(answered(STATUS_UNSAFE) && fake.task_count == 0 && !clear(fake.own_end, SECTOR));
+    return;
+#endif
+    CHECK(answered("200") && strcmp(said(), "Restarting, as switching the device off and on would.\n") == 0);
+    CHECK(fake.task_count == 1 && strcmp(fake.tasks[0], "restart") == 0 && fake.task_stacks[0] == RESTART_STACK);
+    CHECK(memcmp(fake_flash + fake.own_end, sector, SECTOR) == 0 && !fake_logged("Wi-Fi details cleared"));
+    /* Its sector failing to erase is no matter where it is kept. */
+    fake.task_count = 0;
+    fake.erase_fails_at = fake.own_end;
+    get(restart_handler, "again=1");
+    CHECK(answered("200") && fake.task_count == 1 && memcmp(fake_flash + fake.own_end, sector, SECTOR) == 0);
+    /* Into another firmware, as a power cut would start it: cleared first. */
+    fake.erase_fails_at = 0;
+    fake.next = true;
+    fake.task_count = 0;
+    get(restart_handler, "again=1");
+    CHECK(answered("200") && fake.task_count == 1);
+    CHECK(clear(fake.own_end, SECTOR) && fake_logged("I Wi-Fi details cleared at 0x2b0000\n"));
+    fake.task_count = 0;
+    fake.erase_fails_at = fake.own_end;
+    memcpy(fake_flash + fake.own_end, sector, SECTOR);
+    get(restart_handler, "again=1");
+    CHECK(answered(STATUS_FAILED) && strcmp(said(), "The Wi-Fi details did not clear: not restarting.\n") == 0);
+    CHECK(fake.task_count == 0);
 }
 
 static void test_a_restart_on_a_new_table_goes_ahead(void)
@@ -518,24 +629,32 @@ static void test_info_puts_the_cores_lines_between_the_platforms(void)
     snprintf(expected, sizeof(expected),
              "bridge " BRIDGE_VERSION "\nchip: fake\nflash size: 4194304\npartition table: 0x8000\n"
              "partition table sha256: %s\nown image: 0x210000 to 0x2b0000\n"
-             "write limit: 65536\nrun record: 0x2b2000\n"
+             "write limit: %d\nrun record: 0x2b2000\n"
              "running slot: ota_1 at 0x210000, 0x1f0000 bytes\n",
-             table_sha());
+             table_sha(), WRITE_LIMIT);
     CHECK(answered("200") && strcmp(said(), expected) == 0);
     /* No room past the image for the record: none. */
     fake.slot_end = fake.own_end + 2 * SECTOR + RUN_RECORD_SIZE - SECTOR;
     get(info_handler, NULL);
-    CHECK(strstr(said(), "\nwrite limit: 65536\nrun record: none\n") != NULL);
+    snprintf(expected, sizeof(expected), "\nwrite limit: %d\nrun record: none\n", WRITE_LIMIT);
+    CHECK(strstr(said(), expected) != NULL);
 }
 
 static void test_the_page_is_whole_with_no_details_given(void)
 {
+#if !HELPER_PAGE
+    return; /* left out of the build: no route to it (test_what_the_platform_leaves_out_or_sizes_is_as_it_says) */
+#else
     get(root_handler, NULL);
     CHECK(answered("200") && s_req.ended && strstr(said(), "<button>Join it</button></form><p><p>form</p>") != NULL);
+#endif
 }
 
 static void test_the_page_says_what_starts_and_what_came_of_the_details(void)
 {
+#if !HELPER_PAGE
+    return;
+#else
     s_given = GIVEN_JOINED;
     get(root_handler, NULL);
     CHECK(answered("200") && s_req.ended && strcmp(s_req.type, "text/html") == 0);
@@ -543,6 +662,7 @@ static void test_the_page_says_what_starts_and_what_came_of_the_details(void)
     CHECK(strncmp(page, INDEX_HEAD, strlen(INDEX_HEAD)) == 0 && strstr(page, "<meta charset=utf-8>") != NULL);
     CHECK(strstr(page, "<p>fallback</p>" "<h2>Your Wi-Fi</h2>") != NULL);
     CHECK(strstr(page, "<button>Join it</button></form><p>The last details given: joined<p>form</p>") != NULL);
+#endif
 }
 
 /* ---- POST /wifi ---- */
@@ -672,6 +792,21 @@ static void test_details_given_that_do_not_join_say_why(void)
     }
 }
 
+/* On the home network, details given that do not join go straight back to it:
+ * the bridge's own network not raised and dropped at once on the way. */
+static void test_details_given_that_do_not_join_on_the_home_network_go_back_to_it(void)
+{
+    fake.has_stock = true;
+    fake.stock = details("Home-2G", "a made-up password");
+    core_start();
+    s_give = "ssid=Nowhere&password=";
+    fake_run_watch(40000000, give_at_5_s);
+    get(status_handler, NULL);
+    CHECK(strstr(said(), "wifi given: not joined: no network of that name\n") != NULL);
+    CHECK(fake.owns == 0 && fake.homes == 2 && fake.ip == fake.address);
+    CHECK(fake_logged("; the home network again\n") && !fake_logged("AP ready"));
+}
+
 static void heard_at_30_s(void)
 {
     give_at_5_s();
@@ -729,6 +864,9 @@ static const struct test TESTS[] = {
     TEST(test_an_erase_is_refused_below_the_table_and_off_sectors),
     TEST(test_an_erase_that_fails_says_where),
     TEST(test_a_restart_into_this_helper_again_is_refused),
+    TEST(test_the_cores_own_sha256_is_fips_180_4s),
+    TEST(test_what_the_platform_leaves_out_or_sizes_is_as_it_says),
+    TEST(test_a_restart_asked_again_goes_ahead_into_this_helper),
     TEST(test_a_restart_on_a_new_table_goes_ahead),
     TEST(test_a_restart_clears_the_wifi_sector_first),
     TEST(test_the_wifi_sector_a_move_sends_is_joined),
@@ -745,6 +883,7 @@ static const struct test TESTS[] = {
     TEST(test_the_home_network_lost_raises_its_own_then_is_tried_again),
     TEST(test_the_home_network_is_not_tried_while_someone_is_on_its_own),
     TEST(test_details_given_that_do_not_join_say_why),
+    TEST(test_details_given_that_do_not_join_on_the_home_network_go_back_to_it),
     TEST(test_details_given_that_join_are_kept_once_heard_there),
     TEST(test_details_given_that_join_unheard_are_taken_back),
 };

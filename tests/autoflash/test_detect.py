@@ -497,6 +497,28 @@ class InstallerTests(unittest.TestCase):
              mock.patch.object(detect, "_is_installer", return_value=True):
             self.assertEqual(detect.identify("192.0.2.137"), "installer")
 
+    def test_one_built_without_its_page_is_found_by_its_status(self):
+        # A platform short of room may leave the page out (HELPER_PAGE=0):
+        # /status, which every build has, names it.
+        import http.server
+        import threading
+
+        class NoPage(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                found = self.path == "/status"
+                body = b"bridge 5.0.0\nhome network: joined 192.0.2.137\n" if found else b"This URI does not exist\n"
+                self.send_response(200 if found else 404)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), NoPage)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(lambda: (server.shutdown(), server.server_close()))
+        self.assertTrue(detect._is_installer(f"127.0.0.1:{server.server_address[1]}", 5))
+
     def test_found_on_the_network_it_is_offered(self):
         neighbours = {"192.0.2.137": "12:34:56:ab:cd:ef"}
         with mock.patch.object(detect.hostsys, "sweep"), \

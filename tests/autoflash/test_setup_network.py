@@ -47,8 +47,22 @@ class FakeDeviceHandler(http.server.BaseHTTPRequestHandler):
         url = urllib.parse.urlsplit(self.path)
         if url.path == "/":
             device.root_views += 1
-            self.reply("<title>Autoflash bridge</title>" if device.behaviour == "bridge"
+            if device.behaviour == "helper-no-page":   # built without it (HELPER_PAGE=0)
+                self.reply("This URI does not exist\n", 404)
+                return
+            self.reply("<title>Autoflash bridge</title>" if device.behaviour in ("bridge", "bridge-4.4.7")
                        else "<title>Tasmota</title>")
+            return
+        if url.path == "/status" and device.behaviour in ("bridge", "bridge-4.4.7", "helper-no-page"):
+            version = "4.4.7" if device.behaviour == "bridge-4.4.7" else "5.0.0"
+            self.reply(f"bridge {version}\nhome network: joined 192.0.2.50\n")
+            return
+        if url.path == "/status" and device.behaviour == "tasmota":
+            # Tasmota on its setup network sends what it does not serve to its page.
+            self.send_response(302)
+            self.send_header("Location", "/")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
             return
         if url.path == "/wi":
             device.asked.append((time.monotonic(), url.query))
@@ -126,6 +140,20 @@ class SetupNetworkTests(unittest.TestCase):
             self.assertTrue(setup_network.is_bridge_page(f"<title>{title}</title><h1>{title}</h1>"))
         self.assertFalse(setup_network.is_bridge_page("<title>Tasmota</title>"))
         self.assertFalse(setup_network.is_bridge_page(None))
+
+    def test_the_installer_is_known_by_its_status_page_or_none(self):
+        for behaviour in ("bridge", "bridge-4.4.7", "helper-no-page"):
+            with self.subTest(behaviour=behaviour):
+                device = self.start(behaviour)
+                self.assertTrue(setup_network.helper_answers(device.host, timeout=5))
+                self.assertEqual(device.root_views, 0, "its page not asked for")
+
+    def test_nothing_else_is_taken_for_the_installer(self):
+        device = self.start("tasmota")
+        self.assertFalse(setup_network.helper_answers(device.host, timeout=5))
+        self.assertEqual(device.root_views, 0, "Tasmota's redirect to its page, a Wi-Fi scan, not followed")
+        self.assertFalse(setup_network.helper_answers(self.start("bridge-refuses").host, timeout=5))   # no /status
+        self.assertFalse(setup_network.helper_answers("127.0.0.1:9", timeout=1))
 
     def test_the_bridge_receives_the_exact_image(self):
         device = self.start("bridge")

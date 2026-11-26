@@ -347,12 +347,12 @@ class BekenPinTests(unittest.TestCase):
             for words in (b"/write", b"/erase", b"/flash-sha256", b"partition table sha256", b"write limit: ",
                           b"run record: "):
                 self.assertIn(words, firmware, (chip, words))
-            # Neither /update nor /efuse on Beken (archive/bridge/README.md).
+            # Neither /update nor /efuse on Beken (firmware/helper/README.md).
             self.assertNotIn(b"/update\0", firmware, chip)
             self.assertNotIn(b"/efuse\0", firmware, chip)
 
     def test_each_chips_helper_is_on_the_libretiny_esphome_is(self):
-        # The two move together (archive/bridge/libretiny/platformio.ini), and
+        # The two move together (firmware/helper/libretiny/platformio.ini), and
         # its packer is the one its pins say.
         pins = (ROOT / uf.BEKEN_PACKER_PINS).read_text(encoding="utf-8")
         for chip in uf.BEKEN_CHIPS:

@@ -306,9 +306,12 @@ static void test_a_binary_body_comes_whole(void)
     CHECK(s_answer.status == 200 && said(expected));
 }
 
+/* A refused body as long as the most it drops (DRAIN_MOST: a whole write,
+ * the platform's WRITE_LIMIT) is read to its end, so the refusal arrives
+ * whole. */
 static void test_a_refusal_before_the_body_arrives_whole(void)
 {
-    static uint8_t body[0x10000];
+    static uint8_t body[WRITE_LIMIT];
     memset(body, 0x5A, sizeof(body));
     char request[100];
     snprintf(request, sizeof(request), "POST /refuse HTTP/1.1\r\nContent-Length: %zu\r\n\r\n", sizeof(body));
@@ -321,8 +324,9 @@ static void test_a_refusal_before_the_body_arrives_whole(void)
     send_all(sock, body, sizeof(body) / 2);
     plat_sleep_ms(2000);
     bool sent = true;
-    for (size_t at = sizeof(body) / 2; at < sizeof(body) && sent; at += 0x1000) {
-        sent = send_all(sock, body + at, 0x1000);
+    const size_t step = sizeof(body) / 16;
+    for (size_t at = sizeof(body) / 2; at < sizeof(body) && sent; at += step) {
+        sent = send_all(sock, body + at, step);
         plat_sleep_ms(50);
     }
     read_answer(sock);

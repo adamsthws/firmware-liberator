@@ -273,11 +273,11 @@ void plat_unlock(void)
 
 bool plat_task(const char *name, uint32_t stack, void (*run)(void *unused))
 {
-    (void)stack;
     if (fake.tasks_fail) {
         return false;
     }
     if (fake.task_count < 4) {
+        fake.task_stacks[fake.task_count] = stack;
         snprintf(fake.tasks[fake.task_count++], sizeof(fake.tasks[0]), "%s", name);
     }
     if (strcmp(name, "sta_watch") == 0) {

@@ -4111,7 +4111,7 @@ def prep():
 
 
 # Where an ESP image's app description has its project name (esp_app_desc_t,
-# 0x20 into the image), and the helper's (PROJECT_NAME of archive/bridge).
+# 0x20 into the image), and the helper's (PROJECT_NAME of firmware/helper).
 APP_PROJECT_NAME_AT = 0x50
 HELPER_PROJECT = b"autoflash_bridge"
 

@@ -1,7 +1,8 @@
 /*
  * The few mbedTLS SHA-256 calls the helper's core makes, for the host tests:
  * the same names and arguments as mbedTLS 3's, which ESP-IDF builds it with,
- * so the core is compiled here as it is for a chip (sha256.c).
+ * so the core is compiled here as it is for a chip: the core's own SHA-256
+ * behind them (sha256.c).
  */
 #ifndef MBEDTLS_SHA256_H
 #define MBEDTLS_SHA256_H
@@ -9,11 +10,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "helper_own_sha256.h"
+
 typedef struct {
-    uint32_t state[8];
-    uint64_t length;
-    unsigned char block[64];
-    size_t used;
+    own_sha256_ctx own;
 } mbedtls_sha256_context;
 
 void mbedtls_sha256_init(mbedtls_sha256_context *ctx);

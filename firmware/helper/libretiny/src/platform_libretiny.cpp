@@ -324,6 +324,9 @@ void plat_restart(void)
 void setup(void)
 {
     lt_wdt_enable(WATCHDOG_MS);
+    /* What started the chip, so a restart nobody asked for says what it was. */
+    const lt_reboot_reason_t reason = lt_get_reboot_reason();
+    log_info("started by %s (reset reason %d)", lt_get_reboot_reason_name(reason), (int)reason);
     s_lock = xSemaphoreCreateMutex();
     log_info("own image: 0x%x to 0x%x", APP_AT, APP_END);
     core_start();

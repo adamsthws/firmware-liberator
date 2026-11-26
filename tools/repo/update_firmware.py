@@ -1210,7 +1210,7 @@ def command_esphome_beken(args: argparse.Namespace) -> int:
 # What a device of each chip needs is the same but for its ESPHome. Pinned in
 # firmware.json under "espressif", by the chip's key, and each device's own
 # (its ESPHome, its partition table) under its kind's, as Beken's are.
-BRIDGE_SOURCE = ROOT / "archive" / "bridge"
+BRIDGE_SOURCE = ROOT / "firmware" / "helper"
 FIRMWARE_BUILDER = "autoflash-firmware-build"
 FIRMWARE_BUILD_CACHE = records.CAPTURES / "firmware-build"
 
@@ -1252,7 +1252,7 @@ OTHER_CHIPS_TASMOTA = {"esp32": esp32_tasmota}
 
 # Bluetooth is left out of every helper build: the tool never uses it, and on
 # the BK7238 the SDK's BLE, started as Wi-Fi first starts, erased the
-# bootloader (archive/bridge/libretiny/platformio.ini). Each family's build says
+# bootloader (firmware/helper/libretiny/platformio.ini). Each family's build says
 # so in the configuration it was built with, and is refused where it does not:
 # ESP-IDF's sdkconfig, LibreTiny's sys_config.h.
 ESPIDF_NO_BLUETOOTH = "# CONFIG_BT_ENABLED is not set"
@@ -1269,7 +1269,7 @@ def without_bluetooth(config: Path, line: str, what: str) -> None:
 
 
 def built_bridge(env: str, chip: chips.Chip) -> tuple[bytes, str]:
-    """The bridge's app for `chip`, built from archive/bridge (its ESP-IDF
+    """The bridge's app for `chip`, built from firmware/helper (its ESP-IDF
     project, espidf/, with the core beside it), and its version."""
     source = FIRMWARE_BUILD_CACHE / "bridge"
     shutil.rmtree(source, ignore_errors=True)
@@ -1305,17 +1305,17 @@ def esp32c3_bridge(pins: dict[str, Any]) -> None:
 
 
 # -- the helper on a Beken chip -----------------------------------------------------
-# Built from archive/bridge, its LibreTiny project (libretiny/) with the core
+# Built from firmware/helper, its LibreTiny project (libretiny/) with the core
 # beside it, in the same build image as an Espressif chip's, and pinned under
 # "beken" by the chip (BEKEN_CHIPS), as Espressif's under "espressif". What the
-# build reaches outside archive/bridge: the stock store's reader ESPHome uses.
+# build reaches outside firmware/helper: the stock store's reader ESPHome uses.
 BEKEN_CHIPS = {"bk7238": "autoflash-bridge-bk7238"}
-BEKEN_BRIDGE_SOURCES = ("archive/bridge", "devices/shared-esphome")
+BEKEN_BRIDGE_SOURCES = ("firmware/helper", "devices/shared-esphome")
 # ltchiptool, which packs the rt_ota image, and what it needs: as LibreTiny
 # installs them into PlatformIO's cache, at the versions pinned there, so a
 # build with a fresh cache packs as the last did. A cache that holds another
 # ltchiptool is refused: the build log says which it packed with.
-BEKEN_PACKER_PINS = "archive/bridge/libretiny/python-pins.txt"
+BEKEN_PACKER_PINS = "firmware/helper/libretiny/python-pins.txt"
 # Its compile time, LibreTiny's banner says it: a build is then the same bytes
 # whenever it is made. The RBL's header is given the bridge's version and no
 # time, where ltchiptool writes the day's date and the time.
@@ -1347,11 +1347,11 @@ def bk7238_bridge(pins: dict[str, Any]) -> None:
     shutil.rmtree(work, ignore_errors=True)
     for path in BEKEN_BRIDGE_SOURCES:
         shutil.copytree(ROOT / path, work / path, ignore=shutil.ignore_patterns(".pio"))
-    in_builder(f"cd /src/archive/bridge/libretiny && export SOURCE_DATE_EPOCH={SOURCE_DATE_EPOCH} "
+    in_builder(f"cd /src/firmware/helper/libretiny && export SOURCE_DATE_EPOCH={SOURCE_DATE_EPOCH} "
                f"PIP_CONSTRAINT=/src/{BEKEN_PACKER_PINS} && pio run -e {env} > /src/build.log 2>&1; "
                "status=$?; chmod -R a+rwX /src; exit $status", f"{work}:/src")
     log = (work / "build.log").read_text(encoding="utf-8", errors="replace")
-    built = work / "archive/bridge/libretiny/.pio/build" / env / f"image_{chip}_app.ota.rbl"
+    built = work / "firmware/helper/libretiny/.pio/build" / env / f"image_{chip}_app.ota.rbl"
     libretiny = re.search(r"^PLATFORM: LibreTiny \((\d+\.\d+\.\d+)\+", log, re.MULTILINE)
     packer = re.search(r"^ - ltchiptool @ (\S+)$", log, re.MULTILINE)
     pinned = re.search(r"^ltchiptool==(\S+)$", (ROOT / BEKEN_PACKER_PINS).read_text(encoding="utf-8"), re.MULTILINE)
@@ -1365,7 +1365,7 @@ def bk7238_bridge(pins: dict[str, Any]) -> None:
     esphome = pins.get("beken", {}).get("sonoff-s61", {}).get("esphome", {}).get("libretiny")
     if esphome and libretiny.group(1) != esphome:
         raise UpdateError(f"the {chip} bridge is on LibreTiny {libretiny.group(1)}, the S61's ESPHome on {esphome}: "
-                          "the two move together (archive/bridge/libretiny/platformio.ini)")
+                          "the two move together (firmware/helper/libretiny/platformio.ini)")
     version = bridge_version()
     built_image = built.read_bytes()
     try:

@@ -102,8 +102,9 @@ SECURITY = {
 }
 
 # CodeQL's own setup: the Python, the website's JavaScript and the workflows,
-# on each push and pull request to main and weekly. (The C under archive/ is
-# history.)
+# on each push and pull request to main and weekly. (The helper's C, in
+# firmware/helper/, is built only with the chips' toolchains, which the
+# default setup has not; tests/repo/test_helper_core.py tries it.)
 CODE_SCANNING = {"state": "configured", "languages": ["actions", "javascript-typescript", "python"],
                  "query_suite": "default"}
 # GitHub answers with the one language above under these names as well.

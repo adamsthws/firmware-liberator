@@ -22,7 +22,7 @@ done
 # else zig's, which setup-dev installs (requirements/dev.txt). They run on what
 # is staged, checked out of the index into a folder of their own, never on the
 # working tree, which may hold what is not being committed.
-if git diff --cached --name-only -- archive/bridge tests/repo/helper_core tests/repo/test_helper_core.py |
+if git diff --cached --name-only -- firmware/helper tests/repo/helper_core tests/repo/test_helper_core.py |
         grep -q .; then
     staged=$(mktemp -d) || exit 1
     git checkout-index -a --prefix="$staged/" &&

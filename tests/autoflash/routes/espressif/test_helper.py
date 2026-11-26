@@ -1162,6 +1162,29 @@ class HandBackTests(unittest.TestCase):
             self.assertEqual(helper.step_hand_back(ctx), {"safeboot": True})
         reached.assert_not_called()
 
+    def test_a_safeboot_never_answering_is_said_honestly_by_whether_the_installer_restarted(self):
+        # The installer refusing its restart (a table with no boot selection),
+        # the person was asked to switch the device off and on instead.
+        for restarted, said in ((True, "after the installer restarted into it"),
+                                (False, "after the device was to be switched off and on")):
+            clock = [0.0]
+            with self.subTest(restarted=restarted), \
+                    mock.patch.object(helper, "on_tasmota_safeboot", return_value=False), \
+                    mock.patch.object(helper, "reach"), \
+                    mock.patch.object(helper, "hand_back_to_safeboot", return_value=restarted), \
+                    mock.patch.object(helper.time, "monotonic", side_effect=lambda: clock[0]), \
+                    mock.patch.object(helper.time, "sleep", side_effect=lambda s: clock.__setitem__(0, clock[0] + s)), \
+                    self.assertRaisesRegex(helper.errors.Transient, said):
+                helper.step_hand_back(SimpleNamespace())
+
+    def test_hand_back_says_whether_the_installer_began_its_restart(self):
+        from tests.autoflash.test_plans import tasmota_table_with
+        found = SimpleNamespace(read=mock.Mock(return_value=tasmota_table_with()), erase=mock.Mock(), host="192.0.2.50")
+        for began in (True, False):
+            with mock.patch.object(helper, "restart_helper", return_value=began), \
+                    mock.patch.object(helper, "write_record"), mock.patch.object(helper.output, "event"):
+                self.assertIs(helper.hand_back_to_safeboot(SimpleNamespace(), found), began)
+
 
 class HandBackToSafebootTests(unittest.TestCase):
     """The helper on a Tasmota table cleared that table's own boot selection,
