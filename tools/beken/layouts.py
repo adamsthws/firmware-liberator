@@ -55,6 +55,12 @@ class Layout:
     flash_size: int
     # What the conversion depends on: description to (start, length).
     partitions: tuple[tuple[str, int, int], ...]
+    # The SHA-256 of the sector holding the stock bootloader's own table on
+    # the devices of this layout seen so far (tools/beken/fal.py): the table
+    # the helper's writes name. One not seen is logged and said in the run's
+    # result, as its download slot and app partition, which fal.check holds
+    # it to, are all the helper's writes depend on.
+    bootloader_tables: tuple[str, ...] = ()
 
     def matches(self, table: tuple[Partition, ...]) -> bool:
         found = {(part.description.lower(), part.start, part.length) for part in table}
@@ -70,6 +76,9 @@ BEKEN_4M = Layout("beken-4m", 0x400000, (
     ("RF Firmware", 0x3E0000, 0x1000),
     ("NET info", 0x3E1000, 0x1000),
     ("NVS", 0x3E2000, 0xB000),
+), bootloader_tables=(
+    # The S61's, in the sector at 0xE000 of its public dump.
+    "922fb57d1de2b2f752bada1597fb1f3f16e677069560a9294e67e1cf40c95ea8",
 ))
 ALL = (BEKEN_4M,)
 

@@ -63,6 +63,13 @@ point the other tools at it.
   whether it is one the tool knows. A run refuses a device whose official file
   holds any other table, before anything is written.
   `python3 layouts.py official.bin`
+- **`fal.py`** reads the stock bootloader's own partition table (FAL) from a
+  dump, or from the helper's read of the bootloader, through its CRC stripes,
+  and says where it installs an update from and the SHA-256 of the sector
+  holding it, which every write through the helper names. A run writes
+  nothing under a bootloader that installs from anywhere but the download
+  slot.
+  `python3 fal.py dump.bin`
 - **`stock_points.py`** finds the places in a BK7238 eWeLink app where the
   emulator has to help it, by what the code there refers to. The emulator
   drivers use nothing else, so one code path runs every build. A point it

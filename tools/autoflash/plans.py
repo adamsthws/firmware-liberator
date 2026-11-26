@@ -31,6 +31,14 @@ device the firmware it ran - it is then whole, never one missing its
 settings. So the helper needs no list of the apps it may fall back to; what
 the computer restarts it into is the computer's to check
 (helper.fallback_is_sonoff).
+
+A Beken device keeps the rule by the same app_steps (download_slot): its
+stock bootloader installs whatever whole rt_ota image it finds in its
+download slot, on any start, and a plan writes that image's first sector, its
+header, last. Until then the bootloader installs nothing and the helper
+starts again; once it is written the next start installs the new firmware,
+all it needs being that image, as every firmware reads its Wi-Fi and
+calibration from the stock store no plan writes.
 """
 
 from __future__ import annotations
@@ -131,6 +139,12 @@ class Plan:
     # before it, the helper hashes every step again (Helper.run). On Espressif
     # the partition table, where the bootloader reads which app starts.
     commits_at: int = TABLE_ADDRESS
+    # Where a write makes the device's partition table new, so the steps after
+    # it name that table to the helper: TABLE_ADDRESS on Espressif's plans
+    # that write one, None on every other plan (a Beken plan's table is the
+    # stock bootloader's, which no plan writes). An address, 0 among them: only
+    # None says no table is written.
+    new_table_at: int | None = None
 
     # ---------------------------------------------------------------- checks
     def span(self, step: Write) -> tuple[int, int]:
@@ -206,7 +220,7 @@ def bootloader(bootloader_image: bytes, *, table_sha256: str = SONOFF_TABLE_SHA2
         blobs["table"] = table_copy
     return Plan(
         name="bootloader", title="the bootloader", table_sha256=table_sha256,
-        steps=steps, blobs=blobs,
+        steps=steps, blobs=blobs, new_table_at=TABLE_ADDRESS,
     ).check()
 
 
@@ -277,7 +291,8 @@ def tasmota_beside_helper(safeboot: bytes, settings: bytes, table: bytes, layout
         Erase(TASMOTA_OTADATA, OTADATA_SIZE),
         Write("table", TABLE_ADDRESS, whole=True),
     ]
-    return Plan(name="tasmota", title="Tasmota's safeboot and layout", table_sha256=layout.table_sha256, steps=steps, blobs=blobs).check()
+    return Plan(name="tasmota", title="Tasmota's safeboot and layout", table_sha256=layout.table_sha256, steps=steps,
+                blobs=blobs, new_table_at=TABLE_ADDRESS).check()
 
 
 def halves(name: str, image: bytes, address: int) -> tuple[list, list, list, dict[str, bytes]]:
@@ -359,7 +374,8 @@ def onto_sonoff_layout(names: tuple[str, str], title: str, app: bytes, layout: L
         Plan(name=names[1], title=f"{title} and Sonoff's layout", table_sha256=sha256(tasmota_table),
              steps=[*rest, *needs, *last, Write("otadata", layout.otadata, whole=True),
                     Write("table", TABLE_ADDRESS, whole=True)],
-             blobs={name: data for name, data in blobs.items() if name != "identity"}).check(),
+             blobs={name: data for name, data in blobs.items() if name != "identity"},
+             new_table_at=TABLE_ADDRESS).check(),
     ]
 
 
@@ -386,6 +402,41 @@ def tasmota_under_helper(safeboot: bytes, settings: bytes, tasmota_table: bytes)
     return Plan(name="tasmota", title="Tasmota's safeboot", table_sha256=sha256(tasmota_table),
                 steps=[*first, Write("settings", TASMOTA_NVS), *last, Erase(TASMOTA_OTADATA, OTADATA_SIZE)],
                 blobs={**blobs, "settings": settings}).check()
+
+
+def download_slot(name: str, title: str, image: bytes, slot: tuple[int, int], table_sha256: str) -> Plan:
+    """A Beken device's next firmware - ESPHome, OpenBeken or Sonoff's own -
+    the rt_ota image `image` (tools/beken/rbl.py) written into the download
+    slot its stock bootloader installs from, `slot` being where that begins
+    and where the run's record past it begins (all the image may fill),
+    complete last (app_steps): the header's sector cleared first and written
+    last. That write is the one that makes the device start it (commits_at),
+    so the helper hashes the rest again before it. Nothing else is written:
+    the bootloader alone writes the app partition, as it installs.
+
+    The image is checked whole first, as the bootloader checks it before it
+    writes anything: both CRC-32s, and the firmware's size and FNV-1a hash
+    once it is decrypted and decompressed (rbl.unpack), named "app". An image
+    whose hash alone fails passes the helper's own check at /restart, which
+    reads only the CRCs, and would sit in the slot refused at every start
+    (docs/beken-research.md#what-the-bootloader-checks). Not checked here:
+    the bootloader's link address (rt_ota_custom_verify), whose field is
+    not known; an image it refuses leaves the firmware it had starting, and
+    every image a run sends is one this tool publishes, or Sonoff's own."""
+    from tools.beken import rbl   # a Beken plan's alone
+    try:
+        header = rbl.header(image)
+        rbl.unpack(image)
+    except rbl.RblError as exc:
+        raise PlanError(f"{title} is not an image the bootloader installs: {exc}") from exc
+    if header.name != "app":
+        raise PlanError(f"{title} is an rt_ota {header.name!r} image, not an app")
+    start, end = slot
+    if start + len(padded(image)) > end:
+        raise PlanError(f"{title} does not fit the download slot in front of the run's record")
+    first, last, blobs = app_steps(name, image, start)
+    return Plan(name=name, title=title, table_sha256=table_sha256, steps=[*first, *last], blobs=blobs,
+                commits_at=start).check()
 
 
 def otadata_selecting(slot: int) -> bytes:

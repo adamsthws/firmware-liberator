@@ -376,7 +376,7 @@ class Helper:
                         if progress:
                             progress(done, total)
                     expected = plans.sha256(data)
-                    if step.address == plans.TABLE_ADDRESS:
+                    if step.address == plan.new_table_at:
                         table = plans.sha256(data[:plans.SECTOR])
                 else:
                     self.erase(step.address, step.length, table)

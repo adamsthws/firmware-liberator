@@ -24,22 +24,17 @@ from __future__ import annotations
 
 import argparse
 import sys
-from dataclasses import dataclass
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from tools.beken import fota_wrap, rbl  # noqa: E402
+from tools.beken import fal, fota_wrap, rbl  # noqa: E402
+from tools.beken.fal import BLOCK, STRIPED_BLOCK, Partition, physical  # noqa: E402
 
-BLOCK, STRIPED_BLOCK = 32, 34
 SECTOR = 0x1000
 # What follows a firmware in its last block, then zeros: the same in the real
 # S61's dump, of its 1.0.2, and after the stock bootloader applied 1.1.0 in the
 # emulator; past the firmware's size, so nothing reads it.
 LAST_BLOCK_FILL = bytes.fromhex("0000100080800229")
-FAL_MAGIC = b"01PE"
-FAL_ENTRY = 64
-# The bootloader, and so its partition table, in the flash's first 64 KiB of logical space.
-BOOTLOADER_PHYSICAL = 0x11000
 # What this project's OpenBeken, built for the 4 MB table, writes outside the
 # app and the download slot when it is first started, as a range of physical
 # flash: its own store, its boot counters and its config. Read a device soon
@@ -57,24 +52,6 @@ REGIONS_4M = (("bootloader", 0x000000, 0x011000), ("app", 0x011000, 0x1E0000), (
 
 class RebuildError(ValueError):
     """These inputs cannot make a whole flash."""
-
-
-@dataclass(frozen=True)
-class Partition:
-    name: str
-    device: str
-    offset: int
-    length: int
-
-    def physical(self, offset: int = 0) -> int:
-        """Where `offset` into the partition is in the flash: a partition on
-        the CRC device counts in logical bytes, 34 of flash for every 32."""
-        address = self.offset + offset
-        return physical(address) if self.device == "beken_onchip_crc" else address
-
-
-def physical(logical: int) -> int:
-    return logical // BLOCK * STRIPED_BLOCK + logical % BLOCK
 
 
 def crc16(block: bytes) -> int:
@@ -100,20 +77,9 @@ def stripe(logical: bytes) -> bytes:
 
 
 def partitions(flash: bytes) -> dict[str, Partition]:
-    """The FAL partition table in the bootloader at the start of `flash`:
-    entries of magic, name, device, offset, length, CRC-32 of the first 60 bytes."""
-    import zlib
-    logical = b"".join(flash[start:start + BLOCK] for start in range(0, BOOTLOADER_PHYSICAL, STRIPED_BLOCK))
-    table = {}
-    at = logical.find(FAL_MAGIC)
-    while at >= 0:
-        entry = logical[at:at + FAL_ENTRY]
-        if len(entry) == FAL_ENTRY and zlib.crc32(entry[:60]) == int.from_bytes(entry[60:64], "little"):
-            name = entry[4:28].split(b"\0")[0].decode("ascii", "replace")
-            device = entry[28:52].split(b"\0")[0].decode("ascii", "replace")
-            table[name] = Partition(name, device, int.from_bytes(entry[52:56], "little"),
-                                    int.from_bytes(entry[56:60], "little"))
-        at = logical.find(FAL_MAGIC, at + 1)
+    """The FAL partition table in the bootloader at the start of `flash`
+    (tools/beken/fal.py), which must have the partitions a rebuild needs."""
+    table = fal.entries(flash)
     for needed in ("bootloader", "app", "download"):
         if needed not in table:
             raise RebuildError(f"no {needed} partition in the bootloader's table: is this a whole read-out?")
