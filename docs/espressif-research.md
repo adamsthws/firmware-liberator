@@ -917,6 +917,15 @@ from its update file:
   CoolKit's own, carried in the image and kept in a flash sector, so a
   stand-in cloud needs that CA swapped, as for an ESP32 device's firmware.
 
+One version is more than one build. Sonoff's 3.8.2 for the S20 (452,580
+bytes a half) and the 3.8.2 FlashDumps publishes for the Basic R2 and the S26
+(`FWSW-0185`, 452,612 bytes) are the same source built minutes apart on 1
+September 2025, as their build stamps show: the S20's names `PSA-B01-GL` and
+`ITA-GZ1-GL`, the S26's `PSF-B01-GL`, and nothing else in their text differs.
+The app checks the model stored in the device against the names it holds
+(`ERROR FORMAT:fields device_model no match`), so the build to give a device
+is its own model's: the ESP8266 emulator's S26 runs the S26's.
+
 `tools/ewelink/firmware_name.py` uses this at stage 5, reading only the file's
 first bytes. Where eWeLink offers nothing, it falls back on the names in public
 update files' filenames
