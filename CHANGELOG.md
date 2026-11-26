@@ -20,7 +20,9 @@ check.
   version the device ran, as they say. Before, they named the version of the
   firmware fetched to put back, which is eWeLink's latest offer and newer
   when the device was out of date; that version is still the one in the name
-  of `stock-app-*.rbl`.
+  of `stock-app-*.rbl`. The README also says where that file comes from:
+  eWeLink's offer to the device, with this tool's public copy where eWeLink's
+  could not be had, not the public dump alone.
 
 ## 3.3.0
 

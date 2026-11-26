@@ -465,6 +465,10 @@ class ArrivedTests(unittest.TestCase):
                 self.assertIn("just after Sonoff 1.0.0 was replaced",
                               (found.directory / "README.txt").read_text(encoding="utf-8"))
                 self.assertTrue((found.directory / "stock-app-1.0.2.rbl").exists())
+                # Where the file came from: eWeLink's offer first, not the public dump.
+                readme = (found.directory / "README.txt").read_text(encoding="utf-8")
+                self.assertIn("as eWeLink offered it to the device", readme)
+                self.assertNotIn("public dump", readme)
 
     def test_b4_without_sonoffs_firmware_says_only_what_it_backed_up(self):
         from tests.autoflash.test_openbeken import FLASH
