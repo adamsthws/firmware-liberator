@@ -1030,6 +1030,55 @@ rests on these:
   busy delay between), and raising every enabled channel on every tick ran that
   feed back to back and starved OpenBeken just after `Main_Init_Before_Delay`.
 
+### The helper on LibreTiny
+
+The helper (`archive/bridge/`) is built for the BK7238 on the same LibreTiny,
+its core the Espressif helper's and its layer `archive/bridge/libretiny/`
+([what differs, and why](../archive/bridge/README.md#each-familys-layer)). Its
+build and the emulator showed:
+
+- **The SDK starts BLE whatever the firmware asks.** Wi-Fi's first start
+  (`WiFi.mode`) calls the SDK's `app_pre_start`, which calls `ble_entry`; under
+  LibreTiny 1.13.0 BLE's bonding store has no partition, its address is 0, and
+  the first boot of a build with BLE in it erased flash sector 0, the
+  bootloader, then crashed: the next start found no bootloader at all
+  (esphome/esphome#18646's bug). So the helper, as every ESPHome build for the
+  BK7238 (ESPHome's libretiny component), is built with `CFG_SUPPORT_BLE=0`
+  (`custom_options.sys_config#h`), and its image is 148 KB smaller for it.
+- **Its rt_ota image is 372,672 bytes**, 545,284 raw (520,416 and 752,268
+  with BLE), with 154 KB of the chip's 256 KiB of RAM taken by its static data,
+  the 64 KiB write block among it. The download slot holds 1,409,024 bytes
+  before the run's record in its last two sectors, so 1,036,352 are to spare
+  (`update_firmware.py bk7238 bridge` says it as it builds); Sonoff's own
+  app, as `stock_app.stock_rbl` packs it from the public dump, is 949,104 (its
+  own LZMA image 828,864), the largest image a route puts there.
+- **The heap is enough for a 64 KiB write.** With Wi-Fi joined and 64 KiB writes
+  made, 52,888 bytes were free and the least ever free was 49,056 (`/info`'s
+  `free heap` and `least free heap`), so `WRITE_LIMIT` stays 64 KiB on this chip.
+  A 64 KiB write took 2.3 s, and the whole 4 MB hashed on the device 38 s, with
+  no watchdog restart.
+- **The bootloader's FAL table is in flash sector `0xE000`**: its three entries
+  begin at `0xD2EC` of the bootloader's own (striped) space, `0xE01A` of the
+  flash, and end at `0xE0E5`. Its sector's SHA-256 on the public S61 dump is
+  `922fb57d1de2b2f752bada1597fb1f3f16e677069560a9294e67e1cf40c95ea8`, the
+  `partition table sha256` the helper says and every write names.
+- **LibreTiny reads no further than its last partition**, so the build
+  declares one to the flash's end (`board_flash.stock`, which nothing opens).
+- **`WiFi.softAPgetStationNum()` always answers 0 on Beken**, so the helper counts
+  who joins its own network from the SDK's events; and LibreTiny drops the
+  SDK's deauthentication events, so it reads the SDK's own station status each
+  second for its address.
+- **A wrong password raises no event.** Given the home network's name with
+  another password, the emulator's access point refused the key, and the
+  device's own supplicant left the four-way handshake (`4WAY_HANDSHAKE ->
+  DISCONNECTED`, `mhdr_disconnect_ind reason_code=0`), which the SDK passes to
+  no event callback: LibreTiny's events said nothing, and the try read as "the
+  network gave no address". The SDK's station stage (`mhdr_get_station_stage`)
+  had reached `RW_STG_STA_KEY_HANDSHARK` and gone no further, so the helper
+  takes a try that does so as refused. A real access point may end it with a
+  deauthentication of its own instead (reason 15), which the SDK reports as
+  `RW_EVT_STA_PASSWORD_WRONG`; either way it reads as refused.
+
 ### ESPHome in safe mode
 
 ESPHome's `safe_mode`, which the S61's ESPHome has with its defaults (ten

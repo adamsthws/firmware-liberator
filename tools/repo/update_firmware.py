@@ -40,6 +40,10 @@
         the same for the ESP32-C3: its bridge, built from this repository's
         sources and wrapped for the S60's stock updater
 
+    python3 tools/repo/update_firmware.py bk7238 [bridge]
+        the same for the BK7238: its bridge, built on LibreTiny from this
+        repository's sources, the rt_ota image the stock updater installs
+
     python3 tools/repo/update_firmware.py retire
         take out of artifacts/ what no part publishes any more (RETIRED): each
         file, its pin, its SHA256SUMS line, its .gitignore exception and its
@@ -68,6 +72,7 @@ and what each check is for.
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import datetime as dt
 import json
 import os
@@ -83,10 +88,10 @@ from typing import Any, Callable
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from tools.autoflash import imprint, kinds, records, tasmota_settings  # noqa: E402
+from tools.autoflash import imprint, kinds, records, run_record, tasmota_settings  # noqa: E402
 from tools.autoflash.routes.espressif import helper, images  # noqa: E402
 from tools.espressif import build_vendor_ota, chips, layouts  # noqa: E402
-from tools.beken import rbl, uf2  # noqa: E402
+from tools.beken import layouts as beken_layouts, rbl, stock_app, uf2  # noqa: E402
 from tools.espressif.tasmota_release import (  # noqa: E402
     APP0_OFFSET,
     APP0_SIZE,
@@ -901,13 +906,14 @@ def command_esphome(args: argparse.Namespace) -> int:
 # -- the Beken devices' firmware ---------------------------------------------------
 
 
-def beken_section(pins: dict[str, Any], device: str) -> dict[str, Any]:
-    return pins.setdefault("beken", {}).setdefault(device, {})
-
-
 def espressif_section(pins: dict[str, Any], owner: str) -> dict[str, Any]:
     """What firmware.json pins for one Espressif chip (what its devices share) or device."""
     return pins.setdefault("espressif", {}).setdefault(owner, {})
+
+
+def beken_section(pins: dict[str, Any], owner: str) -> dict[str, Any]:
+    """What firmware.json pins for one Beken chip (its helper) or device."""
+    return pins.setdefault("beken", {}).setdefault(owner, {})
 
 
 def git(*args: str, cwd: Path) -> str:
@@ -1245,6 +1251,24 @@ def esp32_tasmota(pins: dict[str, Any]) -> None:
 OTHER_CHIPS_TASMOTA = {"esp32": esp32_tasmota}
 
 
+# Bluetooth is left out of every helper build: the tool never uses it, and on
+# the BK7238 the SDK's BLE, started as Wi-Fi first starts, erased the
+# bootloader (archive/bridge/libretiny/platformio.ini). Each family's build says
+# so in the configuration it was built with, and is refused where it does not:
+# ESP-IDF's sdkconfig, LibreTiny's sys_config.h.
+ESPIDF_NO_BLUETOOTH = "# CONFIG_BT_ENABLED is not set"
+LIBRETINY_NO_BLUETOOTH = "#define CFG_SUPPORT_BLE 0"
+
+
+def without_bluetooth(config: Path, line: str, what: str) -> None:
+    """Refuse `what`, built with `config`, unless `config` holds `line`,
+    which leaves Bluetooth out (ESPIDF_NO_BLUETOOTH, LIBRETINY_NO_BLUETOOTH)."""
+    lines = config.read_text(encoding="utf-8").splitlines() if config.is_file() else []
+    if line not in (found.strip() for found in lines):
+        raise UpdateError(f"{what} was built with Bluetooth, or without saying it is left out ({config.name} has "
+                          f"no {line!r}): leave it out, as its configuration does")
+
+
 def built_bridge(env: str, chip: chips.Chip) -> tuple[bytes, str]:
     """The bridge's app for `chip`, built from archive/bridge (its ESP-IDF
     project, espidf/, with the core beside it), and its version."""
@@ -1252,6 +1276,7 @@ def built_bridge(env: str, chip: chips.Chip) -> tuple[bytes, str]:
     shutil.rmtree(source, ignore_errors=True)
     shutil.copytree(BRIDGE_SOURCE, source)
     in_builder(f"cd /src/espidf && pio run -e {env} && chmod -R a+rwX /src", f"{source}:/src")
+    without_bluetooth(source / f"espidf/sdkconfig.{env}", ESPIDF_NO_BLUETOOTH, f"the {chip.label} bridge")
     app = (source / "espidf/.pio/build" / env / "firmware.bin").read_bytes()
     try:
         # Its slot holds past the image its Wi-Fi sector and the run's record.
@@ -1278,6 +1303,89 @@ def esp32c3_bridge(pins: dict[str, Any]) -> None:
         raise UpdateError(str(exc)) from exc
     publish(espressif_section(pins, chips.ESP32C3.key), "bridge",
             chip_file(chips.ESP32C3, "bridge", version=version, suffix=".ota"), wrapped, {"version": version})
+
+
+# -- the helper on a Beken chip -----------------------------------------------------
+# Built from archive/bridge, its LibreTiny project (libretiny/) with the core
+# beside it, in the same build image as an Espressif chip's, and pinned under
+# "beken" by the chip (BEKEN_CHIPS), as Espressif's under "espressif". What the
+# build reaches outside archive/bridge: the stock store's reader ESPHome uses.
+BEKEN_CHIPS = {"bk7238": "autoflash-bridge-bk7238"}
+BEKEN_BRIDGE_SOURCES = ("archive/bridge", "devices/shared-esphome")
+# ltchiptool, which packs the rt_ota image, and what it needs: as LibreTiny
+# installs them into PlatformIO's cache, at the versions pinned there, so a
+# build with a fresh cache packs as the last did. A cache that holds another
+# ltchiptool is refused: the build log says which it packed with.
+BEKEN_PACKER_PINS = "archive/bridge/libretiny/python-pins.txt"
+# Its compile time, LibreTiny's banner says it: a build is then the same bytes
+# whenever it is made. The RBL's header is given the bridge's version and no
+# time, where ltchiptool writes the day's date and the time.
+SOURCE_DATE_EPOCH = "0"
+
+
+def bridge_version() -> str:
+    """The one version both families' helpers carry (core/helper_core.h)."""
+    header = (BRIDGE_SOURCE / "core/helper_core.h").read_text(encoding="utf-8")
+    return re.search(r'^#define BRIDGE_VERSION "([^"]+)"$', header, re.MULTILINE).group(1)
+
+
+def linked_at_the_app(firmware: bytes) -> bool:
+    """Whether the firmware's vector table points into the app partition, as
+    the stock bootloader's rt_ota_custom_verify wants (docs/beken-research.md):
+    the seven handlers' addresses after the eight branches, in the app's own
+    (logical) addresses."""
+    size = next(length for name, _, length in beken_layouts.BEKEN_4M.partitions if name == "Application")
+    handlers = [int.from_bytes(firmware[at:at + 4], "little") for at in range(0x20, 0x3C, 4)]
+    return len(firmware) >= 0x3C and all(stock_app.APP_LOGICAL <= address < stock_app.APP_LOGICAL + size
+                                         for address in handlers)
+
+
+def bk7238_bridge(pins: dict[str, Any]) -> None:
+    """The rt_ota image eWeLink's update installs: the stock updater writes it
+    into the download slot and the bootloader installs it from there."""
+    chip, env = "bk7238", BEKEN_CHIPS["bk7238"]
+    work = FIRMWARE_BUILD_CACHE / f"bridge-{chip}"
+    shutil.rmtree(work, ignore_errors=True)
+    for path in BEKEN_BRIDGE_SOURCES:
+        shutil.copytree(ROOT / path, work / path, ignore=shutil.ignore_patterns(".pio"))
+    in_builder(f"cd /src/archive/bridge/libretiny && export SOURCE_DATE_EPOCH={SOURCE_DATE_EPOCH} "
+               f"PIP_CONSTRAINT=/src/{BEKEN_PACKER_PINS} && pio run -e {env} > /src/build.log 2>&1; "
+               "status=$?; chmod -R a+rwX /src; exit $status", f"{work}:/src")
+    log = (work / "build.log").read_text(encoding="utf-8", errors="replace")
+    built = work / "archive/bridge/libretiny/.pio/build" / env / f"image_{chip}_app.ota.rbl"
+    libretiny = re.search(r"^PLATFORM: LibreTiny \((\d+\.\d+\.\d+)\+", log, re.MULTILINE)
+    packer = re.search(r"^ - ltchiptool @ (\S+)$", log, re.MULTILINE)
+    pinned = re.search(r"^ltchiptool==(\S+)$", (ROOT / BEKEN_PACKER_PINS).read_text(encoding="utf-8"), re.MULTILINE)
+    if not (libretiny and packer and built.is_file()):
+        raise UpdateError(f"the {chip} bridge did not build: {work / 'build.log'}")
+    without_bluetooth(built.parent / "include/sys_config.h", LIBRETINY_NO_BLUETOOTH, f"the {chip} bridge")
+    if packer.group(1) != pinned.group(1):
+        raise UpdateError(f"the {chip} bridge was packed by ltchiptool {packer.group(1)}, not the "
+                          f"{pinned.group(1)} {BEKEN_PACKER_PINS} pins: PlatformIO's cache "
+                          f"({FIRMWARE_BUILD_CACHE / 'platformio'}) holds another; take its penv/.libretiny away")
+    esphome = pins.get("beken", {}).get("sonoff-s61", {}).get("esphome", {}).get("libretiny")
+    if esphome and libretiny.group(1) != esphome:
+        raise UpdateError(f"the {chip} bridge is on LibreTiny {libretiny.group(1)}, the S61's ESPHome on {esphome}: "
+                          "the two move together (archive/bridge/libretiny/platformio.ini)")
+    version = bridge_version()
+    built_image = built.read_bytes()
+    try:
+        header = rbl.header(built_image)
+    except rbl.RblError as exc:
+        raise UpdateError(f"the {chip} bridge built is not an rt_ota image: {exc}") from exc
+    image = dataclasses.replace(header, version=version, timestamp=0).pack() + built_image[rbl.HEADER:]
+    firmware = check_rbl(image, f"the {chip} bridge", version, [f"bridge {version}".encode("ascii")])
+    if not linked_at_the_app(firmware):
+        raise UpdateError(f"the {chip} bridge is not linked to run from the app partition")
+    most = uf2.DOWNLOAD_SIZE - run_record.SIZE
+    if len(image) > most:
+        raise UpdateError(f"the {chip} bridge is {len(image):,} bytes; the download slot holds {most:,} "
+                          "before the run's record")
+    print(f"  bridge {version}: {len(image):,} bytes, LibreTiny {libretiny.group(1)}, "
+          f"{most - len(image):,} bytes to spare in the download slot before the run's record")
+    publish(beken_section(pins, chip), "bridge", CHIP_FILES["bridge"].format(chip=chip, version=version,
+                                                                            suffix=".rbl"),
+            image, {"version": version, "libretiny": libretiny.group(1), "ltchiptool": packer.group(1)})
 
 
 ESP32_BOOTLOADER_CONFIG = "devices/esp32/bootloader.yaml"
@@ -1378,7 +1486,10 @@ def esp32_tables(pins: dict[str, Any], given: dict[str, Path] | None = None) -> 
 ESP32_PARTS = {"tables": esp32_tables, "template": esp32_template, "tasmota": esp32_tasmota, "bridge": esp32_bridge,
                "bootloader": esp32_bootloader}
 ESP32C3_PARTS = {"bridge": esp32c3_bridge}
-CHIP_PARTS = {"esp32": ESP32_PARTS, "esp32c3": ESP32C3_PARTS}
+BK7238_PARTS = {"bridge": bk7238_bridge}
+CHIP_PARTS = {"esp32": ESP32_PARTS, "esp32c3": ESP32C3_PARTS, "bk7238": BK7238_PARTS}
+# Each chip's family, the part of firmware.json its pins are in.
+CHIP_FAMILY = {"esp32": "espressif", "esp32c3": "espressif", "bk7238": "beken"}
 
 
 def table_from(value: str) -> tuple[str, Path]:
@@ -1505,9 +1616,10 @@ def command_chip(args: argparse.Namespace) -> int:
         else:
             parts[part](pins)
         save_pins(pins)
-    readme, missing = with_rows(ARTIFACTS_README.read_text(encoding="utf-8"), pins.get("espressif", {}),
+    family = pins.get(CHIP_FAMILY[args.command], {})
+    readme, missing = with_rows(ARTIFACTS_README.read_text(encoding="utf-8"), family,
                                 lambda name: (ARTIFACTS_README.parent / name).is_file())
-    readme = with_pinned_hashes(readme, pins.get("espressif", {}))
+    readme = with_pinned_hashes(readme, family)
     ARTIFACTS_README.write_text(readme, encoding="utf-8")
     say_retired(gone)
     left_to_do([*(f"artifacts/README.md: {name}'s row (name, SHA-256), a file it has none for yet"
@@ -1923,6 +2035,9 @@ def main(argv: list[str] | None = None) -> int:
     esp32c3 = commands.add_parser("esp32c3", help="what the ESP32-C3's devices need beyond the other commands")
     esp32c3.add_argument("parts", nargs="*", help=f"of {', '.join(ESP32C3_PARTS)} (default: all of them)")
     esp32c3.set_defaults(run=command_chip, table_from=[])
+    bk7238 = commands.add_parser("bk7238", help="what the BK7238's devices need beyond the other commands")
+    bk7238.add_argument("parts", nargs="*", help=f"of {', '.join(BK7238_PARTS)} (default: all of them)")
+    bk7238.set_defaults(run=command_chip, table_from=[])
     commands.add_parser("retire", help="take out of artifacts/ what no part publishes any more").set_defaults(
         run=command_retire)
     openbeken = commands.add_parser("openbeken", help="build and publish OpenBeken for a Beken device")
@@ -1944,7 +2059,7 @@ def main(argv: list[str] | None = None) -> int:
         args.run = command_esphome_every
     elif args.command == "esphome" and args.device:
         args.run = command_esphome_beken if args.device in BEKEN_BUILDS else command_esphome_kind
-    if shutil.which("docker") is None and args.command in ("esphome", "openbeken", "esp32", "esp32c3"):
+    if shutil.which("docker") is None and args.command in ("esphome", "openbeken", "esp32", "esp32c3", "bk7238"):
         print("Firmware is built in Docker images: Docker is needed.", file=sys.stderr)
         return 2
     try:

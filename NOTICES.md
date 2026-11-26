@@ -95,6 +95,14 @@ under its [`LICENSE`](LICENSE), built from `archive/bridge/` with ESP-IDF
 through PlatformIO, as `archive/bridge/espidf/platformio.ini` pins it, and wrapped
 for the stock updater by `tools/espressif/build_vendor_ota.py`.
 
+`artifacts/autoflash-bridge-bk7238-5.0.0.rbl` is the same firmware for the
+BK7238, built from `archive/bridge/` on
+[LibreTiny 1.13.0](https://github.com/libretiny-eu/libretiny/tree/v1.13.0)
+(MIT), and the Beken SDK LibreTiny builds on, through PlatformIO, as
+`archive/bridge/libretiny/platformio.ini` pins it: the rt_ota image
+LibreTiny's build makes, packed by ltchiptool (MIT) at the version
+`archive/bridge/libretiny/python-pins.txt` pins.
+
 ## Data files
 
 `artifacts/tasmota-settings-template-15.6.0.0.bin` and
