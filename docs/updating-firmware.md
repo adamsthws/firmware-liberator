@@ -44,14 +44,12 @@ which the installer writes at S1. The official release moves that record on
 to its own layout, as Tasmota does on any upgrade, as long as `CFG_HOLDER` is
 the same in both, which the update checks.
 
-**A Beken device's interim firmware** is its OpenBeken image itself, with a
-marker sent after it, so it changes with every OpenBeken update
-([below](#3-openbeken)).
-
 **The bridge** changes only when its source in `archive/bridge` does, as a new
 version. `python3 tools/repo/update_firmware.py esp32c3 bridge` publishes the
-ESP32-C3's, wrapped for the S60's stock updater, and `esp32 bridge` the
-classic ESP32's. Each is built in Docker and replaces the file before it in
+ESP32-C3's, wrapped for the S60's stock updater, `esp32 bridge` the
+classic ESP32's, and `bk7238 bridge` the BK7238's, which a Beken device's
+stock updater takes as it took the interim OpenBeken of releases before
+4.0.0. Each is built in Docker and replaces the file before it in
 `artifacts/`. The classic ESP32's other parts are `esp32 tasmota` (its
 official Tasmota files, pinned from the release the ESP32-C3's are),
 `esp32 template` (its settings template), `esp32 tables` (Sonoff's
@@ -381,19 +379,16 @@ and the network gone at L2 and X3
 
 **A new OpenBeken build**, above all on a new OpenBeken release, is run on the
 S61 in the Beken emulator before it is published; the weekly update does so
-itself. The driver and its hook before an OTA's restart lean on OpenBeken's
-own workings: where it keeps its settings and its Wi-Fi's (`0x3e1000`, and its
-flash variables at `0x1e5000`), and how its HTTP OTA ends in a restart. A
-commit can move either with the build still passing and the image still
-holding each command, and the interim firmware would then leave its settings
-behind for ESPHome or a later OpenBeken to find. So the starting devices are
-made again with the new image, then six scenarios run, each doing once
-something the driver or the hook does: the Wi-Fi taken from Sonoff's firmware,
-the interim firmware named, fetching ESPHome and erasing itself, kept as
-OpenBeken, each way back to Sonoff's firmware, and installed from ESPHome. A
-pass also checks the names the device asked DHCP for and, after ESPHome, that
-the interim's settings are gone
-([testing.md](testing.md#the-beken-fault-suite)):
+itself. The driver leans on OpenBeken's own workings: where it keeps its
+settings and its Wi-Fi's (`0x3e1000`, and its flash variables at
+`0x1e5000`), and how its HTTP OTA ends in a restart. A commit can move either
+with the build still passing and the image still holding each command. So
+the starting devices are made again with the new image, then the scenarios
+`OPENBEKEN_CHECK` in `tools/beken/emulator/fault_suite.py` names run, each
+doing once something the driver does: its Wi-Fi and settings taken from
+Sonoff's on its first start, fetching ESPHome, Sonoff's firmware put back
+through its command, and installed from ESPHome. A pass also checks the names
+the device asked DHCP for ([testing.md](testing.md#the-beken-fault-suite)):
 
 ```sh
 tools/beken/emulator/beken-emu.sh dump            # the public S61 dump, if not fetched yet

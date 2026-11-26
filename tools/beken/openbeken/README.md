@@ -120,8 +120,8 @@ the interim firmware in the same update: B2 sends the image, then `0xff` up to
 the next 4 KB boundary (counted from the image's start), then one 4 KB marker
 sector holding `AFINTERM`, a format version, the image's size, the size and
 FNV-1a hash of the app it installs (its RBL header's `size_raw` and
-`raw_hash`) and a CRC-32 ([`tools/beken/interim_marker.py`](../interim_marker.py)
-has the layout). Sonoff's updater writes the whole file into the download
+`raw_hash`) and a CRC-32 (`autoflash_marker_at` in the driver reads it; the
+tool no longer writes one). Sonoff's updater writes the whole file into the download
 slot, and the stock bootloader, having applied the image, erases only the
 slot's first sector (the image's header), so the marker is still there on the
 first boot. A run to OpenBeken sends the image alone.

@@ -400,8 +400,8 @@ python -I tools/espressif/emulator/public_devices.py make --device 12:34:56:ab:c
 python -I tools/espressif/emulator/public_devices.py test                              # no backup, no cloud
 ```
 
-They need making again only when an interim firmware, or what a run keeps of
-itself, changes. Then:
+They need making again only when what a run keeps of itself on the device
+changes. Then:
 
 - `public_devices.py publish --stock <backup>` shows them public once more,
   uploads them as one tarball named by its hash to the repository's

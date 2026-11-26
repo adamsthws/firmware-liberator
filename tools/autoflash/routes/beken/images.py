@@ -36,11 +36,6 @@ if TYPE_CHECKING:
 PINS = json.loads((ROOT / "artifacts" / "firmware.json").read_text(encoding="utf-8")).get("beken", {})
 # The version the FOTA container says it is (the S60's bridge is sent the same way).
 FOTA_VERSION = fota_wrap.ANNOUNCED_VERSION
-# The firmware a run to these installs from Sonoff's first, to back the device
-# up through (only OpenBeken reads it out), then has fetch the one chosen.
-# The person, who did not choose it, is told of the interim firmware alone.
-INTERIM = {"esphome": "openbeken"}
-INTERIM_NAME = "the interim firmware"
 # What B2 sends from Sonoff's firmware, on every route from it: this tool's
 # installer (the helper, archive/bridge/libretiny/), which then writes the
 # firmware chosen (routes/beken/helper.py). Published by chip, as each
@@ -244,11 +239,6 @@ def official(kind: kinds.Kind, ctx: Context | None = None) -> Official:
     except TableRefused as exc:
         note_refused(ctx, exc)
         raise
-
-
-def first_firmware(firmware: str) -> str:
-    """The firmware a run to `firmware` sends from Sonoff's: the interim one, if it has one."""
-    return INTERIM.get(firmware, firmware)
 
 
 def pin(kind: kinds.Kind, firmware: str) -> dict:

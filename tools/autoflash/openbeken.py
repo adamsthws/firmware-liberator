@@ -83,9 +83,10 @@ def kind(host: str, found: dict[str, Any], timeout: float = 4.0) -> kinds.Kind |
 
 def is_interim(host: str, timeout: float = 4.0) -> bool | None:
     """Whether the OpenBeken at `host` - one the tool installed (kind) - is
-    the interim firmware: its driver answers AutoflashInterim for
-    that alone (an OpenBeken whose driver predates it does not know the
-    command).  None where it does not answer."""
+    the interim firmware an earlier release ran part way: that release's
+    driver answers AutoflashInterim for it alone (one whose driver predates
+    the command, or is 4.0.0's on, which has none, does not know it).  None
+    where it does not answer."""
     try:
         command(host, "AutoflashInterim", timeout)
     except CommandError:
@@ -130,13 +131,6 @@ def calibration_state(host: str, timeout: float = 4.0) -> str | None:
             return None
         return state
     return CALIBRATION_CHANGED
-
-
-def set_interim(host: str, interim: bool, timeout: float = 10.0) -> None:
-    """The OpenBeken at `host` made the interim firmware (autoflash-recovery-CDEF),
-    or the device's OpenBeken for good (openbeken-abcdef), as its driver
-    names each; its DHCP and mDNS names follow on its next start."""
-    command(host, f"AutoflashInterim {'on' if interim else 'off'}", timeout)
 
 
 def is_openbeken(host: str, timeout: float = 4.0) -> bool:

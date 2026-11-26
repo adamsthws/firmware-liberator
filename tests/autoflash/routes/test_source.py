@@ -968,7 +968,7 @@ class EsphomeSafeModeTests(unittest.TestCase):
     def test_a_beken_device_left_on_esphome_is_waited_out_too(self):
         # Its ESPHome answers on LibreTiny's port alone (detect.identify), and
         # its route ends at K2, not I2.
-        converted = [("esphome", ["B4", "J2", "K2"])]
+        converted = [("esphome", ["B4", "N2", "K2"])]
         self.assertEqual(self.running(converted, answers=("esphome-update", "esphome-update", "esphome"),
                                       kind=S61), "esphome")
         self.assertEqual(self.slept, [5, 5])
@@ -977,7 +977,7 @@ class EsphomeSafeModeTests(unittest.TestCase):
 
     def test_a_beken_device_not_left_on_esphome_is_never_taken_for_sonoffs(self):
         # It was: nothing on port 80 or 3232, so a device on Sonoff's firmware.
-        for earlier in ([], [("esphome", ["B4", "J2"])], [("openbeken", ["B2", "K1", "B4"])]):
+        for earlier in ([], [("esphome", ["B4", "N2"])], [("openbeken", ["B2", "N3", "K1"])]):
             with self.subTest(earlier=earlier), self.assertRaises(errors.Abort) as stopped:
                 self.running(earlier, answers=("esphome-update",), by_address=True, kind=S61)
             self.assertIn("only ESPHome's update service", str(stopped.exception))

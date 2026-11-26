@@ -211,9 +211,9 @@ device was added to.
 
 **Carrying on a conversion from another computer**
 
-While the installer (or, on an S61, the interim firmware) runs, the device
-keeps a small record of its conversion: the kind of device, the firmware it is
-going to, any options chosen, and whether a backup was taken. It holds nothing
+While the installer runs, the device keeps a small record of its
+conversion: the kind of device, the firmware it is going to, any options
+chosen, and whether a backup was taken. It holds nothing
 private: no Wi-Fi details, no eWeLink account. A computer with no record of the
 run reads it, checks it is this device's (its chip, flash, memory layout and
 hardware address), and carries the conversion on to the same firmware without

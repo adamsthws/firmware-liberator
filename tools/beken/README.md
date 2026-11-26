@@ -309,10 +309,6 @@ the `0x1e1000` config offset) are in
   apply: byte for byte what
   `ltchiptool uf2 write --legacy IMAGE=device:download` writes for the S61's
   board. It is how a device on ESPHome goes to OpenBeken or back to stock.
-- **`interim_marker.py`** makes the one flash sector, sent after the OpenBeken
-  image in the same update, that tells OpenBeken it is the interim firmware
-  on a run to ESPHome
-  ([how the driver uses it](openbeken/README.md#the-interim-firmware)).
 - **`backup.py`** copies a converted device's own flash region
   (`0x3e0000-0x400000`) out over OpenBeken's REST API into
   `captures/devices/<mac>/sonoff-backup/`, never overwriting a backup

@@ -145,12 +145,11 @@ def steps_for(firmware: str, source: str = "sonoff") -> Steps:
 
 
 # The steps tried again by themselves when they fail for a reason that may
-# pass: each only reads, or waits - or, J3, sets the name it set again and
-# restarts the device - or, N2, N3 and N4, writes only what is not right yet,
+# pass: each only reads, or waits - or, N2, N3 and N4, writes only what is not right yet,
 # its header last, as the Espressif route's I1 does, until the device restarts
 # into what they wrote, which they find. (B2 and the moves, which happen once,
 # are evidence.DESTRUCTIVE_STEPS with them.)
-RETRY_STEPS = {"B1", "N1", "N2", "N3", "N4", "J1", "J3", "K1", "K2", "K3", "B4", "U2", "U4"}
+RETRY_STEPS = {"B1", "N1", "N2", "N3", "N4", "K1", "K2", "K3", "B4", "U2", "U4"}
 # No Tasmota here to lose its settings and raise a network of its own.
 ERASED_CHECK_STEPS: set[str] = set()
 # The steps whose transfers go through the installer: it raises its own
@@ -168,10 +167,6 @@ STAGE_NAMES = {
     "N2": "Installing ESPHome",
     "N3": "Installing OpenBeken",
     "N4": "Restoring Sonoff firmware",
-    "J1": "Checking interim firmware",
-    "J2": "Sending ESPHome",
-    "J3": "Setting up OpenBeken",
-    "J4": "Sending Sonoff firmware",
     "K1": "Checking OpenBeken",
     "K2": "Checking ESPHome",
     "K3": "Checking Sonoff firmware",
@@ -196,11 +191,6 @@ PLAIN_DESCRIPTION = {
     "N2": "writes ESPHome into the device, checks every block, and restarts it into ESPHome",
     "N3": "writes OpenBeken into the device, checks every block, and restarts it into OpenBeken",
     "N4": "writes Sonoff's firmware back into the device, checks every block, and restarts it into it",
-    "J1": "checks the device has started the interim firmware, there only to back it up, and joined your Wi-Fi",
-    "J2": "has the interim firmware fetch ESPHome, which the device installs as it restarts",
-    "J3": "sets the device up on OpenBeken in place of the interim firmware, and restarts it so your network "
-          "knows it by its new name",
-    "J4": "has the interim firmware fetch Sonoff's firmware, which the device installs as it restarts",
     "K1": "checks the device has started OpenBeken and joined your Wi-Fi",
     "K2": "checks the device has started ESPHome and joined your Wi-Fi",
     "K3": "checks the device has started its Sonoff firmware and is back in eWeLink",
@@ -218,7 +208,7 @@ PLAIN_DESCRIPTION = {
 # power cut while it was written, say), and sending it again is what is wanted.
 # The check steps ask the device afresh anyway.
 STEP_VERIFIERS: dict[str, Callable[["Context"], tuple[bool, str]]] = {
-    **{step: evidence.still_installed for step in ("N2", "N3", "N4", "J2", "J4", "O1", "O2", "E1", "E2")},
+    **{step: evidence.still_installed for step in ("N2", "N3", "N4", "O1", "O2", "E1", "E2")},
     "U1": update.still_updated, "U3": update.still_updated}
 # Going back needs no backup: Sonoff's firmware comes from the device's backup
 # where it has one, else eWeLink's offer or a public copy (images.stock_rbl),

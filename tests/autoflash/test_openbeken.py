@@ -31,7 +31,7 @@ class FakeOpenBeken(http.server.ThreadingHTTPServer):
         self.uptime = 42
         self.restarts_on_reboot = True
         self.kind = "sonoff-s61"   # what its import module answers AutoflashKind for; None: no module
-        self.interim = False   # whether its module says it is the interim firmware (AutoflashInterim)
+        self.interim = False   # whether it is an earlier release's interim firmware (AutoflashInterim)
         # What its module answers AutoflashCalibration for: stock, missing, or
         # None for neither (its calibration changed since).
         self.calibration = "stock"
@@ -101,19 +101,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
         name = body.split()[0]
         if name == "reboot" and self.server.restarts_on_reboot:
             self.server.uptime = 1
-        if name == "AutoflashInterim" and body.split()[1:] in (["on"], ["off"]) and self.server.kind:
-            self.server.interim = body.split()[1] == "on"
-            self.server.short_name = "autoflash-recovery-CDEF" if self.server.interim else "openbeken-abcdef"
         if name in self.server.unknown or (name.startswith("Autoflash") and self.server.kind is None):
             self._send(200, json.dumps({"error": 501, "msg": "command not found", "res": ""}).encode())
         elif name == "AutoflashKind" and body.split()[1:] != [self.server.kind]:
             self._send(400, json.dumps({"error": 400, "msg": "bad argument", "res": ""}).encode())
-        elif name == "AutoflashInterim" and not body.split()[1:] and not self.server.interim:
-            self._send(400, json.dumps({"error": 400, "msg": "error", "res": ""}).encode())
+        elif name == "AutoflashInterim" and not self.server.interim:
+            # 4.0.0's driver has no such command; an earlier release's interim
+            # firmware answers it.
+            self._send(200, json.dumps({"error": 501, "msg": "command not found", "res": ""}).encode())
         elif name == "AutoflashCalibration" and body.split()[1:] != [self.server.calibration]:
             self._send(400, json.dumps({"error": 400, "msg": "error", "res": ""}).encode())
-        elif name == "AutoflashInterim" and body.split()[1:] not in ([], ["on"], ["off"]):
-            self._send(400, json.dumps({"error": 400, "msg": "bad argument", "res": ""}).encode())
         else:
             self._send(200, json.dumps({"success": 200, "msg": f"{name} done", "res": ""}).encode())
 
@@ -201,15 +198,6 @@ class OpenBekenTests(unittest.TestCase):
         self.server.kind = None
         self.assertIsNone(openbeken.calibration_state(self.server.host))
         self.assertIsNone(openbeken.calibration_state("127.0.0.1:1", timeout=0.5))
-
-    def test_it_is_told_to_be_the_interim_firmware_or_not(self):
-        openbeken.set_interim(self.server.host, False)
-        openbeken.set_interim(self.server.host, True)
-        self.assertEqual(self.server.commands, ["AutoflashInterim off", "AutoflashInterim on"])
-        self.assertEqual(openbeken.info(self.server.host)["shortName"], "autoflash-recovery-CDEF")
-        self.server.kind = None
-        with self.assertRaisesRegex(openbeken.CommandError, "not a command"):
-            openbeken.set_interim(self.server.host, False)
 
     def test_nothing_else_is_taken_for_openbeken(self):
         class Other(http.server.BaseHTTPRequestHandler):
