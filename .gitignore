@@ -19,8 +19,10 @@ bridge/.pio/
 sdkconfig.*
 # The unit tests' coverage (python -m coverage run).
 .coverage
-# Generated configs stay out; the bridge's chosen settings must not.
+# Generated configs stay out; the bridge's chosen settings must not, nor the
+# helper core's host tests' stand-in for ESP-IDF's sdkconfig.h.
 !sdkconfig.defaults
+!tests/repo/helper_core/sdkconfig.h
 __pycache__/
 # ruff writes a .gitignore of its own in here; said here too, as for __pycache__.
 .ruff_cache/

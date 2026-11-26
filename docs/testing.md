@@ -29,6 +29,17 @@ They cover the tool's decisions (which route, what to ask, when to try
 again, what counts as done), with the device and the network stood in for,
 and the parts that must be exact: the plans the device carries out, the
 update protocols, image checks and pins, what is kept and what never is.
+
+The helper's core, its C code the same for every chip, is tested here too:
+`tests/repo/test_helper_core.py` compiles it with your C compiler (`cc`,
+`gcc` or `clang`) against a made-up device in `tests/repo/helper_core/`, with
+the ESP-IDF layout rules it is built with, once for each place an Espressif
+bootloader may be, and runs its C tests, under the address and
+undefined-behaviour sanitizers where they build. Where there is no compiler
+it is skipped; on GitHub's runners, which have one, a missing compiler
+fails. A test of the core is a C function in `core_tests.c`, named in its
+`TESTS`; it reaches the core's own functions and state, the core being
+included whole.
 Every bug the tests or the fault suites have found has a test that fails
 without its fix.
 

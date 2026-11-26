@@ -1,8 +1,8 @@
 /*
  * What the helper's core asks of the platform it runs on: ESP-IDF's
- * (espidf/main/platform_espidf.c).  Each says what the chip and its
- * bootloader make of the device's flash; the protocol on top is the core's
- * alone.
+ * (espidf/main/platform_espidf.c), and a fake one in the host tests
+ * (tests/repo/helper_core/).  Each says what the chip and its bootloader
+ * make of the device's flash; the protocol on top is the core's alone.
  */
 #ifndef HELPER_PLATFORM_H
 #define HELPER_PLATFORM_H

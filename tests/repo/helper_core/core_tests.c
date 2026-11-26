@@ -1,0 +1,911 @@
+/*
+ * The helper's core, tried on this computer against the made-up device of
+ * fake_platform.h, with the ESP-IDF layout rules it is built with
+ * (layout_espidf.c).  The core is included whole, so its own functions and
+ * state can be tried as they are.  Run by tests/repo/test_helper_core.py:
+ *
+ *     core_tests DIR     DIR holds the Wi-Fi sectors helper_protocol.py makes
+ *
+ * Each test prints "ok NAME", or "not ok NAME: line N: what" for each check
+ * that failed; the exit status is 0 only if every check passed.
+ */
+
+#include "helper_core.c"
+
+#include <stdio.h>
+
+#include "fake_platform.h"
+#include "layout_espidf.h"
+
+static const char *s_test;
+static bool s_failed;
+static int s_failures;
+static const char *s_fixtures;
+/* What the station scenarios give at 5 s, and whether they have yet. */
+static const char *s_give;
+static bool s_given_yet, s_heard_yet;
+
+static void check(bool passed, const char *what, int line)
+{
+    if (!passed) {
+        printf("not ok %s: line %d: %s\n", s_test, line, what);
+        s_failed = true;
+    }
+}
+
+#define CHECK(condition) check((condition), #condition, __LINE__)
+
+/* ---- the made-up device and its requests ---- */
+
+static void reset(void)
+{
+    fake_reset();
+    memset(s_block, 0, sizeof(s_block));
+    memset(s_read, 0, sizeof(s_read));
+    memset(s_name, 0, sizeof(s_name));
+    memset(&s_sta_config, 0, sizeof(s_sta_config));
+    memset(&s_given_config, 0, sizeof(s_given_config));
+    memset(&s_before_config, 0, sizeof(s_before_config));
+    s_have_home = s_try_given = s_given_unheard = s_heard = s_had_home = false;
+    s_given = GIVEN_NONE;
+    s_start_table[0] = 0;
+    s_given_yet = s_heard_yet = false;
+}
+
+static const char *sha_of(const void *data, size_t length)
+{
+    static char text[65];
+    unsigned char digest[32];
+    mbedtls_sha256(data, length, digest, 0);
+    hex(digest, sizeof(digest), text);
+    return text;
+}
+
+/* The SHA-256 of the made-up table's sector, as a write names it. */
+static const char *table_sha(void)
+{
+    static char text[65];
+    snprintf(text, sizeof(text), "%s", sha_of(fake_flash + fake.table_at, SECTOR));
+    return text;
+}
+
+static struct hp_req s_req;
+
+/* The answer's body as text. */
+static const char *said(void)
+{
+    static char text[sizeof(s_req.answer) + 1];
+    memcpy(text, s_req.answer, s_req.answer_length);
+    text[s_req.answer_length] = 0;
+    return text;
+}
+
+static bool answered(const char *status)
+{
+    return strncmp(s_req.status, status, strlen(status)) == 0;
+}
+
+static int get(hp_handler handler, const char *query)
+{
+    return fake_ask(&s_req, handler, query, NULL, 0);
+}
+
+/* POST /write of `data` at `at`, its own SHA-256, the made-up table's. */
+static int write_at(uint32_t at, const void *data, size_t length, bool whole)
+{
+    static char query[200];
+    snprintf(query, sizeof(query), "at=0x%lx&sha256=%s&table=%s&whole=%d", (unsigned long)at,
+             sha_of(data, length), table_sha(), whole ? 1 : 0);
+    return fake_ask(&s_req, write_handler, query, data, length);
+}
+
+static int erase_at(uint32_t at, uint32_t length)
+{
+    static char query[200];
+    snprintf(query, sizeof(query), "at=0x%lx&len=0x%lx&table=%s", (unsigned long)at, (unsigned long)length,
+             table_sha());
+    return fake_ask(&s_req, erase_handler, query, NULL, 0);
+}
+
+static bool clear(uint32_t at, uint32_t length)
+{
+    for (uint32_t i = 0; i < length; i++) {
+        if (fake_flash[at + i] != 0xFF) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static uint8_t s_data[WRITE_LIMIT + 1];
+
+/* 4 KiB and 4 bytes of a pattern: two sectors, the last part cleared. */
+static size_t pattern(void)
+{
+    for (size_t i = 0; i < sizeof(s_data); i++) {
+        s_data[i] = (uint8_t)(i * 7 + 3);
+    }
+    return SECTOR + 4;
+}
+
+/* A Wi-Fi sector made by helper_protocol.wifi_sector, from the fixtures. */
+static bool load_sector(const char *name, uint8_t sector[SECTOR])
+{
+    char path[512];
+    snprintf(path, sizeof(path), "%s/%s", s_fixtures, name);
+    FILE *file = fopen(path, "rb");
+    if (file == NULL) {
+        return false;
+    }
+    size_t read = fread(sector, 1, SECTOR, file);
+    fclose(file);
+    return read == SECTOR;
+}
+
+static wifi_details_t details(const char *ssid, const char *password)
+{
+    wifi_details_t made = {0};
+    memcpy(made.ssid, ssid, strlen(ssid));
+    memcpy(made.password, password, strlen(password));
+    return made;
+}
+
+/* ---- the request: its query and form ---- */
+
+static void test_a_query_is_read_as_esp_idfs_server_reads_it(void)
+{
+    char value[12];
+    CHECK(query_value("at=0x10&len=4096", "at", value, sizeof(value)) == QUERY_FOUND && strcmp(value, "0x10") == 0);
+    CHECK(query_value("at=0x10&len=4096", "len", value, sizeof(value)) == QUERY_FOUND && strcmp(value, "4096") == 0);
+    CHECK(query_value("AT=5", "at", value, sizeof(value)) == QUERY_FOUND && strcmp(value, "5") == 0);
+    CHECK(query_value("at=1&at=2", "at", value, sizeof(value)) == QUERY_FOUND && strcmp(value, "1") == 0);
+    CHECK(query_value("len=1", "at", value, sizeof(value)) == QUERY_NONE);
+    CHECK(query_value("", "at", value, sizeof(value)) == QUERY_NONE);
+    /* A pair with no "=" ends the search, as it does there. */
+    CHECK(query_value("flag&at=1", "at", value, sizeof(value)) == QUERY_NONE);
+    CHECK(query_value("at=", "at", value, sizeof(value)) == QUERY_FOUND && value[0] == 0);
+    CHECK(query_value("at=123456789012", "at", value, sizeof(value)) == QUERY_CUT &&
+          strcmp(value, "12345678901") == 0);
+}
+
+static void test_numbers_are_decimal_or_hex(void)
+{
+    uint32_t value = 0;
+    CHECK(query_number("at=0x10", "at", &value) && value == 16);
+    CHECK(query_number("at=4096", "at", &value) && value == 4096);
+    CHECK(query_number("at=010", "at", &value) && value == 8); /* strtoul's octal, as ever */
+    CHECK(!query_number("at=", "at", &value));
+    CHECK(!query_number("at=12abc", "at", &value));
+    CHECK(!query_number("len=1", "at", &value));
+    /* Past 32 bits, all ones: refused later as outside the flash. */
+    CHECK(query_number("at=0x100000000", "at", &value) && value == 0xFFFFFFFF);
+    CHECK(query_number("at=-1", "at", &value) && value == 0xFFFFFFFF);
+}
+
+static void test_a_digest_is_64_hex_digits_lower_cased(void)
+{
+    char text[65];
+    char query[100];
+    snprintf(query, sizeof(query), "sha256=%s", "ABCDEF0123456789abcdef0123456789ABCDEF0123456789abcdef0123456789");
+    CHECK(query_digest(query, "sha256", text) &&
+          strcmp(text, "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789") == 0);
+    CHECK(!query_digest("sha256=abc", "sha256", text));
+    snprintf(query, sizeof(query), "sha256=%064d", 0);
+    query[7] = 'x';
+    CHECK(!query_digest(query, "sha256", text));
+    snprintf(query, sizeof(query), "sha256=%065d", 0);
+    CHECK(!query_digest(query, "sha256", text));
+}
+
+static void test_a_form_value_is_decoded(void)
+{
+    char text[32];
+    snprintf(text, sizeof(text), "a+b%%20c");
+    CHECK(form_decode(text) && strcmp(text, "a b c") == 0);
+    snprintf(text, sizeof(text), "Caf%%C3%%A9");
+    CHECK(form_decode(text) && strcmp(text, "Caf\xC3\xA9") == 0);
+    snprintf(text, sizeof(text), "%%7e%%7E");
+    CHECK(form_decode(text) && strcmp(text, "~~") == 0);
+    const char *refused[] = {"a%00b", "%G0", "%4", "100%", "%", "%%41"};
+    for (size_t i = 0; i < sizeof(refused) / sizeof(refused[0]); i++) {
+        snprintf(text, sizeof(text), "%s", refused[i]);
+        CHECK(!form_decode(text));
+    }
+}
+
+/* ---- reading ---- */
+
+static void test_a_range_is_read_as_the_flash_holds_it(void)
+{
+    CHECK(get(flash_handler, "at=0x8000&len=0x1000") == 0);
+    CHECK(answered("200") && s_req.ended);
+    CHECK(s_req.answer_length == SECTOR && memcmp(s_req.answer, fake_flash + 0x8000, SECTOR) == 0);
+    CHECK(strcmp(s_req.type, "application/octet-stream") == 0);
+    CHECK(strstr(s_req.headers, "X-Flash-Size: 4194304\n") != NULL);
+    CHECK(strstr(s_req.headers, "Cache-Control: no-store\n") != NULL);
+    /* len alone reads from 0. */
+    CHECK(get(flash_handler, "len=0x10") == 0 && answered("200") && memcmp(s_req.answer, fake_flash, 16) == 0);
+}
+
+static void test_a_range_outside_the_flash_or_badly_formed_is_refused(void)
+{
+    get(flash_handler, "at=0x3ff000&len=0x2000");
+    CHECK(answered(STATUS_OUTSIDE) && strcmp(said(), "That range is outside the flash.\n") == 0);
+    get(flash_handler, "at=0x800000&len=0x10");
+    CHECK(answered(STATUS_OUTSIDE));
+    get(flash_sha256_handler, "at=0x400000&len=0x1");
+    CHECK(answered(STATUS_OUTSIDE));
+    get(flash_handler, "at=0x1000");
+    CHECK(answered(STATUS_MALFORMED) && strcmp(said(), "A range is at= and len=, in bytes.\n") == 0);
+    get(flash_handler, "at=x&len=1");
+    CHECK(answered(STATUS_MALFORMED));
+}
+
+static void test_a_range_is_hashed_on_the_device(void)
+{
+    pattern();
+    memcpy(fake_flash + 0x100000, s_data, 0x2000);
+    CHECK(get(flash_sha256_handler, "at=0x100000&len=0x2000") == 0 && answered("200"));
+    char expected[66];
+    snprintf(expected, sizeof(expected), "%s\n", sha_of(fake_flash + 0x100000, 0x2000));
+    CHECK(strcmp(said(), expected) == 0);
+    CHECK(strstr(s_req.headers, "X-Flash-Size: 4194304\n") != NULL);
+    /* No range: the whole chip. */
+    get(flash_sha256_handler, NULL);
+    snprintf(expected, sizeof(expected), "%s\n", sha_of(fake_flash, FAKE_FLASH_SIZE));
+    CHECK(strcmp(said(), expected) == 0);
+}
+
+/* ---- writing ---- */
+
+static void test_a_write_is_written_once_and_read_back(void)
+{
+    const size_t length = pattern();
+    CHECK(write_at(0x100000, s_data, length, false) == 0 && answered("200"));
+    char expected[160];
+    snprintf(expected, sizeof(expected), "written: 2 of 2 sectors\nsha256: %s\n", sha_of(s_data, length));
+    CHECK(strcmp(said(), expected) == 0);
+    CHECK(memcmp(fake_flash + 0x100000, s_data, length) == 0 && clear(0x100000 + length, 2 * SECTOR - length));
+    CHECK(fake.before_writes == 1);
+    CHECK(fake_logged("I writing 0x100000+0x1004\n") && fake_logged("I wrote 0x100000+0x1004: 2 of 2 sectors\n"));
+    /* The same again rewrites nothing. */
+    fake.write_count = 0;
+    write_at(0x100000, s_data, length, false);
+    CHECK(answered("200") && strstr(said(), "written: 0 of 2 sectors\n") != NULL && fake.write_count == 0);
+}
+
+static void test_a_write_names_its_bytes_sha256(void)
+{
+    const size_t length = pattern();
+    char query[200];
+    snprintf(query, sizeof(query), "at=0x100000&sha256=%064d&table=%s", 1, table_sha());
+    fake_ask(&s_req, write_handler, query, s_data, length);
+    CHECK(answered(STATUS_SPOILT) && clear(0x100000, 2 * SECTOR));
+    CHECK(strstr(said(), "Nothing was written.") != NULL);
+    snprintf(query, sizeof(query), "at=0x100000&sha256=%s&table=%s", "x", table_sha());
+    fake_ask(&s_req, write_handler, query, s_data, length);
+    CHECK(answered(STATUS_MALFORMED) &&
+          strcmp(said(), "A write is at=, sha256= and table=. Nothing was written.\n") == 0);
+    /* Upper case is the same digest. */
+    char upper[65];
+    snprintf(upper, sizeof(upper), "%s", sha_of(s_data, length));
+    for (int i = 0; i < 64; i++) {
+        upper[i] = (char)toupper((unsigned char)upper[i]);
+    }
+    snprintf(query, sizeof(query), "at=0x100000&sha256=%s&table=%s", upper, table_sha());
+    fake_ask(&s_req, write_handler, query, s_data, length);
+    CHECK(answered("200"));
+}
+
+static void test_a_write_for_another_table_is_refused(void)
+{
+    const size_t length = pattern();
+    char query[200];
+    snprintf(query, sizeof(query), "at=0x100000&sha256=%s&table=%064d", sha_of(s_data, length), 0);
+    fake_ask(&s_req, write_handler, query, s_data, length);
+    CHECK(answered(STATUS_UNSAFE) && strncmp(said(), "The partition table is ", 23) == 0);
+    CHECK(clear(0x100000, 2 * SECTOR) && fake.before_writes == 0);
+    /* The table checked is the one the platform says is in use. */
+    char at_0x8000[65];
+    snprintf(at_0x8000, sizeof(at_0x8000), "%s", table_sha());
+    fake.table_at = 0xC000;
+    snprintf(query, sizeof(query), "at=0x100000&sha256=%s&table=%s", sha_of(s_data, length), at_0x8000);
+    fake_ask(&s_req, write_handler, query, s_data, length);
+    CHECK(answered(STATUS_UNSAFE));
+    write_at(0x100000, s_data, length, false);
+    CHECK(answered("200"));
+}
+
+static void test_a_write_over_its_own_image_is_refused(void)
+{
+    const size_t length = pattern();
+    write_at(fake.own_start + SECTOR, s_data, length, false);
+    CHECK(answered(STATUS_UNSAFE) && strstr(said(), "reaches this helper's own image, 0x210000 to 0x2b0000") != NULL);
+    write_at(fake.own_start - SECTOR, s_data, length, false); /* its second sector is the image's first */
+    CHECK(answered(STATUS_UNSAFE));
+    write_at(fake.own_end - SECTOR, s_data, SECTOR, false);
+    CHECK(answered(STATUS_UNSAFE));
+    write_at(fake.own_start - SECTOR, s_data, SECTOR, false);
+    CHECK(answered("200"));
+    write_at(fake.own_end, s_data, SECTOR, false);
+    CHECK(answered("200"));
+}
+
+static void test_a_write_is_1_to_the_limit_bytes(void)
+{
+    pattern();
+    write_at(0x100000, s_data, 0, false);
+    CHECK(answered(STATUS_MALFORMED) && strcmp(said(), "A write is 1 to 65536 bytes. Nothing was written.\n") == 0);
+    write_at(0x100000, s_data, WRITE_LIMIT + 1, false);
+    CHECK(answered(STATUS_MALFORMED));
+    write_at(0x100000, s_data, WRITE_LIMIT, false);
+    CHECK(answered("200") && strstr(said(), "written: 16 of 16 sectors") != NULL);
+}
+
+static void test_a_write_is_whole_sectors_inside_the_flash(void)
+{
+    const size_t length = pattern();
+    write_at(0x100800, s_data, length, false);
+    CHECK(answered(STATUS_UNSAFE) && strstr(said(), "is not whole sectors inside the flash") != NULL);
+    write_at(0x3FF000, s_data, length, false);
+    CHECK(answered(STATUS_UNSAFE));
+    write_at(0x800000, s_data, length, false);
+    CHECK(answered(STATUS_UNSAFE));
+    write_at(0xFFFFF000, s_data, length, false);
+    CHECK(answered(STATUS_UNSAFE));
+}
+
+static void test_below_the_table_only_the_bootloader_or_the_table_whole(void)
+{
+    const size_t length = pattern();
+    write_at(0x7000, s_data, length, false);
+    CHECK(answered(STATUS_UNSAFE) && strstr(said(), "Below 0x9000, the bootloader and the partition table, a write "
+                                                     "must be whole.") != NULL);
+    write_at(BOOTLOADER_AT, s_data, length, false);
+    CHECK(answered(STATUS_UNSAFE));
+    write_at(BOOTLOADER_AT + SECTOR, s_data, length, true);
+    CHECK(answered(STATUS_UNSAFE) && strstr(said(), "Below 0x9000 a write is the bootloader, from ") != NULL);
+    /* A bootloader running into the table, and one right up to it. */
+    static uint8_t bootloader[TABLE_END];
+    memset(bootloader, 0x5A, sizeof(bootloader));
+    write_at(BOOTLOADER_AT, bootloader, TABLE_END - BOOTLOADER_AT, true);
+    CHECK(answered(STATUS_UNSAFE));
+    write_at(BOOTLOADER_AT, bootloader, TABLE_AT - BOOTLOADER_AT, true);
+    CHECK(answered("200") && memcmp(fake_flash + BOOTLOADER_AT, bootloader, TABLE_AT - BOOTLOADER_AT) == 0);
+    write_at(TABLE_AT, fake_flash + TABLE_AT, SECTOR, false);
+    CHECK(answered(STATUS_UNSAFE));
+    write_at(TABLE_AT, fake_flash + TABLE_AT, SECTOR, true);
+    CHECK(answered("200") && strstr(said(), "written: 0 of 1 sectors") != NULL);
+    /* Neither makes the helper the next start: what starts next starts on it. */
+    CHECK(fake.before_writes == 0);
+}
+
+static void test_the_tables_first_entry_is_written_last(void)
+{
+    static uint8_t table[SECTOR];
+    memset(table, 0xFF, sizeof(table));
+    for (int i = 0; i < 0x60; i++) {
+        table[i] = (uint8_t)i;
+    }
+    write_at(TABLE_AT, table, sizeof(table), true);
+    CHECK(answered("200") && memcmp(fake_flash + TABLE_AT, table, SECTOR) == 0);
+    CHECK(fake.write_count == 2);
+    CHECK(fake.writes[0].at == TABLE_AT + TABLE_ENTRY_SIZE && fake.writes[0].length == SECTOR - TABLE_ENTRY_SIZE);
+    CHECK(fake.writes[1].at == TABLE_AT && fake.writes[1].length == TABLE_ENTRY_SIZE);
+    CHECK(fake_logged("I erased 0x8000\n"));
+    /* Above the table, nothing is held back and no erase is said. */
+    fake.write_count = 0;
+    const size_t length = pattern();
+    write_at(0x100000, s_data, length, false);
+    CHECK(fake.write_count == 2 && fake.writes[0].at == 0x100000 && fake.writes[0].length == SECTOR);
+    CHECK(!fake_logged("erased 0x100000"));
+}
+
+static void test_a_whole_write_not_read_back_puts_the_old_bytes_back(void)
+{
+    const uint32_t at = 0x3FF000;
+    memset(fake_flash + at, 0x11, SECTOR); /* the identity there before */
+    pattern();
+    fake.spoil_at = at + 5;
+    fake.spoil_writes = 1;
+    write_at(at, s_data, SECTOR, true);
+    CHECK(answered(STATUS_FAILED) && strcmp(said(), "0x3ff000 did not read back as written; the old bytes are back.\n")
+                                         == 0);
+    uint8_t old[SECTOR];
+    memset(old, 0x11, sizeof(old));
+    CHECK(memcmp(fake_flash + at, old, SECTOR) == 0);
+    /* The old bytes spoilt as well. */
+    fake.spoil_writes = 2;
+    write_at(at, s_data, SECTOR, true);
+    CHECK(answered(STATUS_FAILED) && strstr(said(), "; the old bytes could not be put back.") != NULL);
+    /* Not whole: it is written again. */
+    fake.spoil_at = 0x100000 + 5;
+    fake.spoil_writes = 1;
+    write_at(0x100000, s_data, SECTOR, false);
+    CHECK(answered(STATUS_FAILED) && strcmp(said(), "0x100000 did not read back as written; write it again.\n") == 0);
+    write_at(0x100000, s_data, SECTOR, false);
+    CHECK(answered("200") && strstr(said(), "written: 1 of 1 sectors") != NULL);
+}
+
+static void test_a_write_not_begun_where_the_helper_cannot_be_made_the_next_start(void)
+{
+    const size_t length = pattern();
+    fake.pin_fails = true;
+    write_at(0x100000, s_data, length, false);
+    CHECK(answered(STATUS_FAILED) &&
+          strcmp(said(), "Could not make this helper the next start. Nothing was written.\n") == 0);
+    CHECK(clear(0x100000, 2 * SECTOR));
+}
+
+static void test_a_body_cut_off_writes_nothing(void)
+{
+    const size_t length = pattern();
+    char query[200];
+    snprintf(query, sizeof(query), "at=0x100000&sha256=%s&table=%s", sha_of(s_data, length), table_sha());
+    memset(&s_req, 0, sizeof(s_req));
+    s_req.query = query;
+    s_req.body = s_data;
+    s_req.length = length;
+    s_req.comes = length / 2;
+    write_handler(&s_req);
+    CHECK(answered(STATUS_CUT_OFF) && strcmp(said(), "The write was cut off. Nothing was written.\n") == 0);
+    CHECK(clear(0x100000, 2 * SECTOR));
+    /* Two quiet receive timeouts are waited through; a third in a row ends it. */
+    memset(&s_req, 0, sizeof(s_req));
+    s_req.query = query, s_req.body = s_data, s_req.length = length, s_req.comes = length;
+    s_req.timeouts = UPLOAD_QUIET_TIMEOUTS - 1;
+    write_handler(&s_req);
+    CHECK(s_req.status[0] == 0 && strstr(said(), "written: 2 of 2") != NULL);
+    erase_at(0x100000, 2 * SECTOR);
+    memset(&s_req, 0, sizeof(s_req));
+    s_req.query = query, s_req.body = s_data, s_req.length = length, s_req.comes = length;
+    s_req.timeouts = UPLOAD_QUIET_TIMEOUTS;
+    write_handler(&s_req);
+    CHECK(answered(STATUS_CUT_OFF) && clear(0x100000, 2 * SECTOR));
+}
+
+static void test_the_runs_record_past_its_image_needs_no_pin(void)
+{
+    pattern();
+    const uint32_t record = fake.own_end + 2 * SECTOR;
+    write_at(record, s_data, SECTOR, false);
+    CHECK(answered("200") && fake.before_writes == 0);
+    erase_at(record, SECTOR);
+    CHECK(answered("200") && fake.before_writes == 0 && clear(record, SECTOR));
+    /* With no region of its own, it is pinned for. */
+    fake.tail = false;
+    write_at(record, s_data, SECTOR, false);
+    CHECK(answered("200") && fake.before_writes == 1);
+    /* Past the slot's end is not its own. */
+    fake.tail = true;
+    fake.slot_end = record + SECTOR;
+    write_at(record, s_data, 2 * SECTOR, false);
+    CHECK(answered("200") && fake.before_writes == 2);
+}
+
+/* ---- erasing ---- */
+
+static void test_an_erase_clears_a_range_and_checks_it(void)
+{
+    const size_t length = pattern();
+    write_at(0x100000, s_data, length, false);
+    fake.before_writes = 0;
+    erase_at(0x100000, 2 * SECTOR);
+    CHECK(answered("200") && strcmp(said(), "erased: 2 of 2 sectors\n") == 0 && clear(0x100000, 2 * SECTOR));
+    CHECK(fake.before_writes == 1 && fake.wrote >= 2);
+    erase_at(0x100000, 2 * SECTOR);
+    CHECK(answered("200") && strcmp(said(), "erased: 0 of 2 sectors\n") == 0);
+}
+
+static void test_an_erase_is_refused_below_the_table_and_off_sectors(void)
+{
+    erase_at(0x7000, SECTOR);
+    CHECK(answered(STATUS_UNSAFE) && strcmp(said(), "An erase is whole sectors from 0x9000 on. Nothing was erased.\n")
+                                         == 0);
+    erase_at(0x100000, 0x800);
+    CHECK(answered(STATUS_UNSAFE));
+    erase_at(0x100000, 0);
+    CHECK(answered(STATUS_UNSAFE));
+    erase_at(fake.own_start, SECTOR);
+    CHECK(answered(STATUS_UNSAFE));
+    get(erase_handler, "at=0x100000&table=0");
+    CHECK(answered(STATUS_MALFORMED) && strcmp(said(), "An erase is at=, len= and table=. Nothing was erased.\n") == 0);
+    char query[200];
+    snprintf(query, sizeof(query), "at=0x100000&len=0x1000&table=%064d", 0);
+    get(erase_handler, query);
+    CHECK(answered(STATUS_UNSAFE) && strstr(said(), "The partition table is") != NULL);
+}
+
+static void test_an_erase_that_fails_says_where(void)
+{
+    memset(fake_flash + 0x100000, 0, 2 * SECTOR);
+    fake.erase_fails_at = 0x101000;
+    erase_at(0x100000, 2 * SECTOR);
+    CHECK(answered(STATUS_FAILED) && strcmp(said(), "0x101000 did not erase; erase it again.\n") == 0);
+    fake.pin_fails = true;
+    erase_at(0x100000, 2 * SECTOR);
+    CHECK(answered(STATUS_FAILED) &&
+          strcmp(said(), "Could not make this helper the next start. Nothing was erased.\n") == 0);
+}
+
+/* ---- restarting ---- */
+
+static void test_a_restart_into_this_helper_again_is_refused(void)
+{
+    core_start();
+    fake.next = false;
+    get(restart_handler, NULL);
+    CHECK(answered(STATUS_UNSAFE) && strcmp(said(), "The next start would be this bridge again: not restarting.\n")
+                                         == 0);
+    fake.next = true;
+    fake.task_count = 0;
+    get(restart_handler, NULL);
+    CHECK(answered("200") && strcmp(said(), "Restarting into ota_0 at 0x00020000.\n") == 0);
+    CHECK(fake.task_count == 1 && strcmp(fake.tasks[0], "restart") == 0);
+    CHECK(fake_logged("I Restarting into ota_0 at 0x00020000.\n\n"));
+}
+
+static void test_a_restart_on_a_new_table_goes_ahead(void)
+{
+    core_start();
+    fake.next = false;
+    fake_flash[fake.table_at + 0x40] ^= 0xFF;
+    get(restart_handler, NULL);
+    CHECK(answered("200") && strcmp(said(), "Restarting on the new partition table.\n") == 0);
+}
+
+static void test_a_restart_clears_the_wifi_sector_first(void)
+{
+    uint8_t sector[SECTOR];
+    CHECK(load_sector("wifi-home.bin", sector));
+    memcpy(fake_flash + fake.own_end, sector, SECTOR);
+    core_start();
+    fake.erase_fails_at = fake.own_end;
+    get(restart_handler, NULL);
+    CHECK(answered(STATUS_FAILED) && strcmp(said(), "The Wi-Fi details did not clear: not restarting.\n") == 0);
+    CHECK(fake_logged("W Wi-Fi details at 0x2b0000 did not clear\n"));
+    fake.erase_fails_at = 0;
+    fake.tasks_fail = true;
+    get(restart_handler, NULL);
+    CHECK(answered(STATUS_UNAVAILABLE) && strcmp(said(), "Could not begin the restart: not restarting.\n") == 0);
+    CHECK(clear(fake.own_end, SECTOR) && fake_logged("I Wi-Fi details cleared at 0x2b0000\n"));
+}
+
+/* ---- the Wi-Fi sector ---- */
+
+static void test_the_wifi_sector_a_move_sends_is_joined(void)
+{
+    uint8_t sector[SECTOR];
+    CHECK(load_sector("wifi-home.bin", sector));
+    memcpy(fake_flash + fake.own_end, sector, SECTOR);
+    core_start();
+    const wifi_details_t home = details("Home-2G", "a made-up password");
+    CHECK(fake.started && fake.started_home && memcmp(&fake.home, &home, sizeof(home)) == 0);
+    CHECK(fake_logged("I joining the home network; own network only if that fails\n"));
+    CHECK(fake.task_count == 1 && strcmp(fake.tasks[0], "sta_watch") == 0);
+    /* The copy read is cleared, and the password never logged. */
+    for (size_t i = 0; i < sizeof(s_read); i++) {
+        CHECK(s_read[i] == 0);
+        if (s_read[i] != 0) {
+            break;
+        }
+    }
+    CHECK(!fake_logged("a made-up password"));
+}
+
+static void test_a_wifi_sector_fills_its_fields(void)
+{
+    const char *names[] = {"wifi-open.bin", "wifi-full.bin"};
+    const wifi_details_t expected[] = {
+        details("Cafe", ""),
+        details("abcdefghijklmnopqrstuvwxyz012345",
+                "0123456789012345678901234567890123456789012345678901234567890123"),
+    };
+    for (size_t i = 0; i < 2; i++) {
+        reset();
+        uint8_t sector[SECTOR];
+        CHECK(load_sector(names[i], sector));
+        memcpy(fake_flash + fake.own_end, sector, SECTOR);
+        core_start();
+        CHECK(fake.started_home && memcmp(&fake.home, &expected[i], sizeof(expected[i])) == 0);
+    }
+}
+
+static void test_a_wifi_sector_that_does_not_check_is_none(void)
+{
+    uint8_t sector[SECTOR];
+    CHECK(load_sector("wifi-home.bin", sector));
+    sector[WIFI_SSID_AT] ^= 1;
+    memcpy(fake_flash + fake.own_end, sector, SECTOR);
+    fake.has_stock = true;
+    fake.stock = details("Stock-net", "the stock password");
+    core_start();
+    CHECK(fake.started_home && memcmp(&fake.home, &fake.stock, sizeof(fake.stock)) == 0);
+    /* Neither: its own network, named for the device's MAC. */
+    reset();
+    core_start();
+    CHECK(fake.started && !fake.started_home && fake.own);
+    CHECK(fake_logged("I AP ready: autoflash-recovery-CDEF\n"));
+}
+
+/* ---- what it says ---- */
+
+static void test_status_says_its_networks_and_the_details_given(void)
+{
+    core_start();
+    fake.ip = fake.address;
+    get(status_handler, NULL);
+    CHECK(answered("200") && strcmp(said(), "bridge " BRIDGE_VERSION "\nhome network: joined 192.168.99.50\n") == 0);
+    CHECK(strcmp(s_req.type, "text/plain") == 0 && strstr(s_req.headers, "Cache-Control: no-store\n") != NULL);
+    fake.ip = 0;
+    fake.trying = true;
+    get(status_handler, NULL);
+    CHECK(strcmp(said(), "bridge " BRIDGE_VERSION "\nhome network: joining\n") == 0);
+    fake.trying = false;
+    fake.fallback = false;
+    s_given = GIVEN_REFUSED;
+    get(status_handler, NULL);
+    CHECK(strcmp(said(), "bridge " BRIDGE_VERSION "\nhome network: not joined\n"
+                         "wifi given: not joined: refused, the password may be wrong\n"
+                         "fallback: none - nothing but this helper would start\n") == 0);
+}
+
+static void test_info_puts_the_cores_lines_between_the_platforms(void)
+{
+    get(info_handler, NULL);
+    char expected[512];
+    snprintf(expected, sizeof(expected),
+             "bridge " BRIDGE_VERSION "\nchip: fake\nflash size: 4194304\npartition table: 0x8000\n"
+             "partition table sha256: %s\nown image: 0x210000 to 0x2b0000\n"
+             "running slot: ota_1 at 0x210000, 0x1f0000 bytes\n",
+             table_sha());
+    CHECK(answered("200") && strcmp(said(), expected) == 0);
+}
+
+static void test_the_page_is_whole_with_no_details_given(void)
+{
+    get(root_handler, NULL);
+    CHECK(answered("200") && s_req.ended && strstr(said(), "<button>Join it</button></form><p><p>form</p>") != NULL);
+}
+
+static void test_the_page_says_what_starts_and_what_came_of_the_details(void)
+{
+    s_given = GIVEN_JOINED;
+    get(root_handler, NULL);
+    CHECK(answered("200") && s_req.ended && strcmp(s_req.type, "text/html") == 0);
+    const char *page = said();
+    CHECK(strncmp(page, INDEX_HEAD, strlen(INDEX_HEAD)) == 0 && strstr(page, "<meta charset=utf-8>") != NULL);
+    CHECK(strstr(page, "<p>fallback</p>" "<h2>Your Wi-Fi</h2>") != NULL);
+    CHECK(strstr(page, "<button>Join it</button></form><p>The last details given: joined<p>form</p>") != NULL);
+}
+
+/* ---- POST /wifi ---- */
+
+static int give(const char *body)
+{
+    return fake_ask(&s_req, wifi_handler, NULL, body, strlen(body));
+}
+
+static void test_wifi_details_given_are_taken_to_be_tried(void)
+{
+    give("ssid=Home-2G&password=a+made-up+password");
+    CHECK(answered(STATUS_TRYING) && strncmp(said(), "Trying them for 20 s;", 21) == 0);
+    const wifi_details_t home = details("Home-2G", "a made-up password");
+    CHECK(s_try_given && s_given == GIVEN_TRYING && memcmp(&s_given_config, &home, sizeof(home)) == 0);
+    give("ssid=Other&password=");
+    CHECK(answered(STATUS_UNAVAILABLE) &&
+          strcmp(said(), "Details given earlier are being tried. Nothing was tried.\n") == 0);
+    CHECK(!fake_logged("made-up"));
+}
+
+static void test_wifi_details_no_network_can_have_are_refused(void)
+{
+    const char *refused[] = {
+        "", "password=12345678", "ssid=&password=", "ssid=abcdefghijklmnopqrstuvwxyz0123456&password=",
+        "ssid=Home&password=1234567", "ssid=Home&password=%00abcdefgh", "ssid=Ho%G0me", "ssid=Home%",
+    };
+    for (size_t i = 0; i < sizeof(refused) / sizeof(refused[0]); i++) {
+        reset();
+        give(refused[i]);
+        CHECK(answered(STATUS_MALFORMED) && !s_try_given);
+    }
+    /* Longer than a form can send. */
+    char long_body[400];
+    memset(long_body, 'a', sizeof(long_body) - 1);
+    long_body[sizeof(long_body) - 1] = 0;
+    memcpy(long_body, "ssid=", 5);
+    give(long_body);
+    CHECK(answered(STATUS_MALFORMED) &&
+          strcmp(said(), "Wi-Fi details are ssid= and password=, form-encoded.\n") == 0);
+    /* A password longer than its field once decoded, cut short as read. */
+    char body[GIVEN_BODY_MOST + 1] = "ssid=a&password=";
+    memset(body + strlen(body), 'p', GIVEN_BODY_MOST - strlen(body));
+    body[GIVEN_BODY_MOST] = 0;
+    give(body);
+    CHECK(answered(STATUS_MALFORMED));
+}
+
+static void test_wifi_details_are_utf8_and_an_open_network_has_no_password(void)
+{
+    give("ssid=Caf%C3%A9+Wi-Fi");
+    const wifi_details_t open = details("Caf\xC3\xA9 Wi-Fi", "");
+    CHECK(answered(STATUS_TRYING) && memcmp(&s_given_config, &open, sizeof(open)) == 0);
+    reset();
+    give("SSID=Home&Password=12345678");
+    CHECK(answered(STATUS_TRYING)); /* the names whatever their case, as ESP-IDF's server took them */
+}
+
+static void test_wifi_details_cut_off_are_not_tried(void)
+{
+    const char *body = "ssid=Home-2G&password=a+made-up+password";
+    memset(&s_req, 0, sizeof(s_req));
+    s_req.body = (const uint8_t *)body;
+    s_req.length = strlen(body);
+    s_req.comes = 10;
+    wifi_handler(&s_req);
+    CHECK(answered(STATUS_CUT_OFF) && !s_try_given);
+}
+
+/* ---- the station watched ---- */
+
+static void router_off_at_10_s_back_at_100(void)
+{
+    fake.router_up = !(fake.now_us >= 10000000 && fake.now_us < 100000000);
+}
+
+static void test_the_home_network_lost_raises_its_own_then_is_tried_again(void)
+{
+    fake.has_stock = true;
+    fake.stock = details("Home-2G", "a made-up password");
+    core_start();
+    fake_run_watch(9000000, NULL);
+    CHECK(fake.ip == fake.address && fake.owns == 0);
+    fake_run_watch(240000000, router_off_at_10_s_back_at_100);
+    CHECK(fake_logged("W no address on the home network; raising the bridge's own\n"));
+    CHECK(fake_logged("I nobody on the bridge's own network; trying the home network again\n"));
+    CHECK(fake_logged("I back on the home network; the bridge's own is down\n"));
+    CHECK(fake.owns == 1 && fake.homes == 1 && fake.ip == fake.address);
+}
+
+static void test_the_home_network_is_not_tried_while_someone_is_on_its_own(void)
+{
+    fake.has_stock = true;
+    fake.stock = details("Home-2G", "a made-up password");
+    fake.router_up = false;
+    core_start();
+    fake.own_joined = 1;
+    fake_run_watch(600000000, NULL);
+    CHECK(fake.owns == 1 && fake.homes == 0);
+}
+
+static void give_at_5_s(void)
+{
+    if (!s_given_yet && fake.now_us >= 5000000) {
+        s_given_yet = true;
+        static struct hp_req req;
+        fake_ask(&req, wifi_handler, NULL, s_give, strlen(s_give));
+    }
+}
+
+static void test_details_given_that_do_not_join_say_why(void)
+{
+    const struct { const char *body, *said; } tries[] = {
+        {"ssid=Nowhere&password=", "wifi given: not joined: no network of that name\n"},
+        {"ssid=Home-2G&password=not+the+password", "wifi given: not joined: refused, the password may be wrong\n"},
+    };
+    for (size_t i = 0; i < 2; i++) {
+        reset();
+        core_start();
+        s_give = tries[i].body;
+        fake_run_watch(40000000, give_at_5_s);
+        get(status_handler, NULL);
+        CHECK(strstr(said(), tries[i].said) != NULL);
+        CHECK(fake.owns == 1 && fake.own); /* its own network again */
+        CHECK(fake_logged("I trying the Wi-Fi details given\n"));
+        CHECK(fake_logged("; the bridge's own again\n") && !fake_logged("password"));
+    }
+}
+
+static void heard_at_30_s(void)
+{
+    give_at_5_s();
+    if (!s_heard_yet && fake.now_us >= 30000000) {
+        s_heard_yet = true;
+        core_connection_opened();
+    }
+}
+
+static void test_details_given_that_join_are_kept_once_heard_there(void)
+{
+    core_start();
+    s_give = "ssid=Home-2G&password=a+made-up+password";
+    fake_run_watch(300000000, heard_at_30_s);
+    get(status_handler, NULL);
+    CHECK(strcmp(said(), "bridge " BRIDGE_VERSION "\nhome network: joined 192.168.99.50\nwifi given: joined\n") == 0);
+    CHECK(s_have_home && fake.owns == 0 && fake_logged("I joined with the Wi-Fi details given\n"));
+}
+
+static void test_details_given_that_join_unheard_are_taken_back(void)
+{
+    core_start();
+    s_give = "ssid=Home-2G&password=a+made-up+password";
+    fake_run_watch(120000000, give_at_5_s);
+    get(status_handler, NULL);
+    CHECK(strstr(said(), "wifi given: not joined: it joined, but nothing reached it there, as on a guest network\n")
+          != NULL);
+    CHECK(!s_have_home && fake.owns == 1 && fake.own);
+    CHECK(fake_logged("W nothing reached the bridge with the Wi-Fi details given; the bridge's own again\n"));
+}
+
+/* ---- the run ---- */
+
+static const struct {
+    const char *name;
+    void (*run)(void);
+} TESTS[] = {
+#define TEST(name) {#name, name}
+    TEST(test_a_query_is_read_as_esp_idfs_server_reads_it),
+    TEST(test_numbers_are_decimal_or_hex),
+    TEST(test_a_digest_is_64_hex_digits_lower_cased),
+    TEST(test_a_form_value_is_decoded),
+    TEST(test_a_range_is_read_as_the_flash_holds_it),
+    TEST(test_a_range_outside_the_flash_or_badly_formed_is_refused),
+    TEST(test_a_range_is_hashed_on_the_device),
+    TEST(test_a_write_is_written_once_and_read_back),
+    TEST(test_a_write_names_its_bytes_sha256),
+    TEST(test_a_write_for_another_table_is_refused),
+    TEST(test_a_write_over_its_own_image_is_refused),
+    TEST(test_a_write_is_1_to_the_limit_bytes),
+    TEST(test_a_write_is_whole_sectors_inside_the_flash),
+    TEST(test_below_the_table_only_the_bootloader_or_the_table_whole),
+    TEST(test_the_tables_first_entry_is_written_last),
+    TEST(test_a_whole_write_not_read_back_puts_the_old_bytes_back),
+    TEST(test_a_write_not_begun_where_the_helper_cannot_be_made_the_next_start),
+    TEST(test_a_body_cut_off_writes_nothing),
+    TEST(test_the_runs_record_past_its_image_needs_no_pin),
+    TEST(test_an_erase_clears_a_range_and_checks_it),
+    TEST(test_an_erase_is_refused_below_the_table_and_off_sectors),
+    TEST(test_an_erase_that_fails_says_where),
+    TEST(test_a_restart_into_this_helper_again_is_refused),
+    TEST(test_a_restart_on_a_new_table_goes_ahead),
+    TEST(test_a_restart_clears_the_wifi_sector_first),
+    TEST(test_the_wifi_sector_a_move_sends_is_joined),
+    TEST(test_a_wifi_sector_fills_its_fields),
+    TEST(test_a_wifi_sector_that_does_not_check_is_none),
+    TEST(test_status_says_its_networks_and_the_details_given),
+    TEST(test_info_puts_the_cores_lines_between_the_platforms),
+    TEST(test_the_page_is_whole_with_no_details_given),
+    TEST(test_the_page_says_what_starts_and_what_came_of_the_details),
+    TEST(test_wifi_details_given_are_taken_to_be_tried),
+    TEST(test_wifi_details_no_network_can_have_are_refused),
+    TEST(test_wifi_details_are_utf8_and_an_open_network_has_no_password),
+    TEST(test_wifi_details_cut_off_are_not_tried),
+    TEST(test_the_home_network_lost_raises_its_own_then_is_tried_again),
+    TEST(test_the_home_network_is_not_tried_while_someone_is_on_its_own),
+    TEST(test_details_given_that_do_not_join_say_why),
+    TEST(test_details_given_that_join_are_kept_once_heard_there),
+    TEST(test_details_given_that_join_unheard_are_taken_back),
+#undef TEST
+};
+
+int main(int argc, char **argv)
+{
+    if (argc != 2) {
+        fprintf(stderr, "usage: %s FIXTURES\n", argv[0]);
+        return 2;
+    }
+    s_fixtures = argv[1];
+    for (size_t i = 0; i < sizeof(TESTS) / sizeof(TESTS[0]); i++) {
+        s_test = TESTS[i].name;
+        s_failed = false;
+        reset();
+        TESTS[i].run();
+        if (s_failed) {
+            s_failures++;
+        } else {
+            printf("ok %s\n", s_test);
+        }
+    }
+    printf("%zu tests, %d failed\n", sizeof(TESTS) / sizeof(TESTS[0]), s_failures);
+    return s_failures == 0 ? 0 : 1;
+}

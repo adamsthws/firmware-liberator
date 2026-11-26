@@ -18,6 +18,8 @@ on:
       - devices/**
       - tools/**
       - tests/**
+      # The helper's source: its core's C tests run with the unit tests.
+      - archive/bridge/**
       - .github/workflows/emulator-check.yml
   pull_request:
   workflow_dispatch:
