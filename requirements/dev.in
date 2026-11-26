@@ -1,0 +1,7 @@
+# What a contributor's computer needs beyond the tests' and the linters' tools
+# (ci.in, lint.in), which tools/repo/setup-dev installs with them. GitHub's
+# runners have it already, so no workflow installs this. requirements/dev.txt
+# pins each, with its hashes, from this (Dependabot keeps it current):
+#
+#     pip-compile --generate-hashes --allow-unsafe requirements/dev.in
+ziglang   # a C compiler (zig cc) for the helper core's host tests, where there is no other

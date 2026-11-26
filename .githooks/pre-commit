@@ -1,6 +1,7 @@
 #!/bin/sh
 # Stops what is staged holding a secret or a real identifier: tools/repo/leak_scan.py
-# (docs/technical-details.md#keeping-secrets-out-of-git); then lints it:
+# (docs/technical-details.md#keeping-secrets-out-of-git); runs the helper core's
+# host C tests where the helper's source is staged; then lints it:
 # tools/repo/lint.py (docs/testing.md#linters). Installed by
 # python3 tools/repo/leak_scan.py install; --no-verify skips it, for what is meant to be there.
 root=$(git rev-parse --show-toplevel) || exit 1
@@ -16,4 +17,18 @@ for venv in "$root/.venv" "$main/.venv"; do
     done
 done
 "$python" -I "$root/tools/repo/leak_scan.py" staged || exit 1
+# The helper core's host C tests, where its source or they are staged: CI runs
+# them too, but a C change is caught here first. Its compiler is the system's,
+# else zig's, which setup-dev installs (requirements/dev.txt). They run on what
+# is staged, checked out of the index into a folder of their own, never on the
+# working tree, which may hold what is not being committed.
+if git diff --cached --name-only -- archive/bridge tests/repo/helper_core tests/repo/test_helper_core.py |
+        grep -q .; then
+    staged=$(mktemp -d) || exit 1
+    git checkout-index -a --prefix="$staged/" &&
+        (cd "$staged" && "$python" -m unittest -q tests.repo.test_helper_core)
+    passed=$?
+    rm -rf "$staged"
+    [ "$passed" = 0 ] || exit 1
+fi
 exec "$python" -I "$root/tools/repo/lint.py" staged

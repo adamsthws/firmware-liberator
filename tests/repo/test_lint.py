@@ -63,6 +63,37 @@ class WorktreeVenvTests(unittest.TestCase):
         self.assertEqual(self.hook("pre-commit", self.worktree), [str(python)] * 2)   # leak scan, lint
         self.assertEqual(self.hook("pre-push", self.worktree), [str(python)] * 2)   # changelog, leak scan
 
+    def test_the_helper_cores_c_tests_run_where_its_source_is_staged(self):
+        python = self.main / ".venv" / "bin" / "python"
+        self.fake_python(python)
+        for staged, runs in (("docs/a.md", 2), ("archive/bridge/core/a.c", 3), ("tests/repo/helper_core/a.c", 3)):
+            with self.subTest(staged=staged):
+                path = self.worktree / staged
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("x\n", encoding="utf-8")
+                self.git(self.worktree, "add", staged)
+                # leak scan, the C tests where they run, lint
+                self.assertEqual(self.hook("pre-commit", self.worktree), [str(python)] * runs)
+                self.git(self.worktree, "rm", "-q", "--cached", staged)
+
+    def test_the_helper_cores_c_tests_run_on_what_is_staged_not_the_working_tree(self):
+        # Seen by review: they ran on the working tree, which may hold changes
+        # not being committed.
+        python = self.main / ".venv" / "bin" / "python"
+        python.parent.mkdir(parents=True)
+        python.write_text('#!/bin/sh\n[ "$1" = -m ] && { pwd; cat firmware/helper/core/a.c; }\nexit 0\n',
+                          encoding="utf-8")
+        python.chmod(0o755)
+        source = self.worktree / "firmware/helper/core/a.c"
+        source.parent.mkdir(parents=True)
+        source.write_text("staged\n", encoding="utf-8")
+        self.git(self.worktree, "add", "firmware/helper/core/a.c")
+        source.write_text("not staged\n", encoding="utf-8")
+        ran = self.hook("pre-commit", self.worktree)
+        self.assertEqual(ran[1:], ["staged"])
+        self.assertNotEqual(Path(ran[0]).resolve(), self.worktree)
+        self.assertFalse(Path(ran[0]).exists(), "its folder removed after")
+
     def test_the_hooks_prefer_the_worktrees_own_venv(self):
         self.fake_python(self.main / ".venv" / "bin" / "python")
         own = self.worktree / ".venv" / "bin" / "python"
