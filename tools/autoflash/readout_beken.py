@@ -271,8 +271,8 @@ def read_out(ctx: Context, name: str, version: str, device: dict[str, Any],
     flash = read_whole_flash(ctx, host)
     mac = ctx.state.input("device_mac")
     if mac:
-        directory, saved = records.save_beken_backup(mac, flash[records.BEKEN_REGION[0]:], found.rbl, found.version,
-                                                   kind="a device being added")
+        directory, saved = records.save_beken_backup(mac, flash[records.BEKEN_REGION[0]:], found.rbl, version,
+                                                   file_version=found.version, kind="a device being added")
         if saved:
             output.say(f"    The device's own data is kept on this computer, in {runs.display_path(directory)}.")
     readout.restoring()
