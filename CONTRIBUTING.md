@@ -24,11 +24,12 @@ code: what worked, what did not, and on which device and computer.
 ## Setting up
 
 The tool needs only Python 3.10 or newer. Working on it also needs the test
-helpers and linters, which go in a virtual environment in the checkout,
-never into the system's Python:
+helpers, the linters and a C compiler for the helper's host tests (zig's,
+used where the system has none), which go in a virtual environment in the
+checkout, never into the system's Python:
 
 ```sh
-tools/repo/setup-dev                       # creates .venv, installs both files below
+tools/repo/setup-dev                       # creates .venv, installs the files below
 python3 tools/repo/leak_scan.py install
 ```
 
@@ -36,15 +37,17 @@ python3 tools/repo/leak_scan.py install
 
 ```sh
 python3 -m venv .venv
-.venv/bin/python -m pip install --require-hashes --no-deps -r requirements/ci.txt -r requirements/lint.txt
+.venv/bin/python -m pip install --require-hashes --no-deps -r requirements/ci.txt -r requirements/lint.txt \
+    -r requirements/dev.txt
 ```
 
 [uv](https://docs.astral.sh/uv/) works too, faster, from the same files:
 `uv venv` and `uv pip install --require-hashes -r ...`.
 
 The leak-scan line points Git at the hooks in `.githooks/`. Before each
-commit they scan what is staged for secrets and real identifiers, and lint
-it; before each push they scan every commit it sends. A linked worktree
+commit they scan what is staged for secrets and real identifiers, run the
+helper core's host C tests where its source is staged, and lint it; before
+each push they scan every commit it sends. A linked worktree
 reuses the main checkout's `.venv`, so run `tools/repo/setup-dev` there once -
 and in the worktree too when its branch changes `requirements/`, or it lints
 with the main checkout's versions.

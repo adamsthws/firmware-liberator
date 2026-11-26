@@ -12,17 +12,21 @@ a made-up device, and its C tests run (tests/repo/helper_core/):
 - http_tests.c, the core's own HTTP server (helper_http_sockets.c) over this
   computer's loopback.
 
-By the C compiler found (`cc`, `gcc` or `clang`), with the sanitizers where
-they build. Skipped where there is none, but not on GitHub's runners, which
-have one: there a missing compiler fails. The BK7238 layout's constants are
-held to the Beken tools' here too."""
+By the C compiler found (`cc`, `gcc` or `clang`), else zig's (`python -m
+ziglang cc`, which tools/repo/setup-dev installs from requirements/dev.txt),
+with the sanitizers where they build; those that do not are said on stderr.
+Skipped where there is none, but not on GitHub's runners, which have one:
+there a missing compiler fails. The BK7238 layout's constants are held to the
+Beken tools' here too."""
 
 from __future__ import annotations
 
+import importlib.util
 import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -48,14 +52,27 @@ PROGRAMS = {
 HTTP_FLAGS = ["-DTIMEOUT_S=3", "-DPEER_CLOSES_WITHIN_S=1", "-DHEAD_WITHIN_S=2", "-DDRAIN_WITHIN_S=4",
               "-DLISTEN_ON=INADDR_LOOPBACK"]
 FLAGS = ["-std=c99", "-D_DEFAULT_SOURCE", "-Wall", "-Wextra", "-Werror", "-pthread", "-g", f"-I{TESTS}"]
-SANITIZERS = ["-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-fno-sanitize-recover=all"]
+# The sanitizers each program is built with, the most first: each left out in
+# turn where the compiler cannot build it.
+SANITIZERS = (["address", "undefined"], ["undefined"], [])
+SANITIZER_FLAGS = ["-fno-omit-frame-pointer", "-fno-sanitize-recover=all"]
 # The Wi-Fi sectors the tests read, as a move sends them: (file, name, password).
 SECTORS = (("wifi-home.bin", "Home-2G", "a made-up password"), ("wifi-open.bin", "Cafe", ""),
            ("wifi-full.bin", "abcdefghijklmnopqrstuvwxyz012345", "0123456789" * 6 + "0123"))
 
 
-def compiler() -> str | None:
-    return next((found for name in ("cc", "gcc", "clang") if (found := shutil.which(name))), None)
+def compiler() -> list[str] | None:
+    """The command that compiles C here: the system's, else zig's."""
+    found = next((found for name in ("cc", "gcc", "clang") if (found := shutil.which(name))), None)
+    if found:
+        return [found]
+    if importlib.util.find_spec("ziglang") is not None:
+        return [sys.executable, "-m", "ziglang", "cc"]
+    return None
+
+
+def sanitized(sanitizers: list[str]) -> list[str]:
+    return [f"-fsanitize={','.join(sanitizers)}", *SANITIZER_FLAGS] if sanitizers else []
 
 
 class HelperCoreTests(unittest.TestCase):
@@ -64,7 +81,7 @@ class HelperCoreTests(unittest.TestCase):
         if self.cc is None:
             if os.environ.get("GITHUB_ACTIONS"):
                 self.fail("no C compiler on a runner, which has one")
-            self.skipTest("no C compiler here (cc, gcc or clang)")
+            self.skipTest("no C compiler here (cc, gcc, clang, or zig's from requirements/dev.txt)")
         work = tempfile.TemporaryDirectory(prefix="helper-core-")
         self.addCleanup(work.cleanup)
         self.work = Path(work.name)
@@ -74,11 +91,16 @@ class HelperCoreTests(unittest.TestCase):
     def built(self, name: str, *defines: str) -> Path:
         sources, headers = PROGRAMS[name]
         program = self.work / "-".join((name, *(define.rpartition("=")[2] for define in defines)))
-        command = [self.cc, *FLAGS, *(f"-I{folder}" for folder in headers), *defines, *map(str, sources),
-                   "-o", str(program)]
-        done = subprocess.run([*command[:1], *SANITIZERS, *command[1:]], capture_output=True, text=True)
-        if done.returncode != 0:   # no sanitizers here: built without them
-            done = subprocess.run(command, capture_output=True, text=True)
+        command = [*FLAGS, *(f"-I{folder}" for folder in headers), *defines, *map(str, sources), "-o", str(program)]
+        for sanitizers in SANITIZERS:
+            done = subprocess.run([*self.cc, *sanitized(sanitizers), *command], capture_output=True, text=True)
+            if done.returncode == 0 or not sanitizers:
+                break
+        left_out = sorted(set(SANITIZERS[0]) - set(sanitizers))
+        if done.returncode == 0 and left_out:
+            print(f"{name}: built without the {' and '.join(left_out)} sanitizer{'s' * (len(left_out) > 1)}: "
+                  f"{Path(self.cc[-1]).name} cannot build {'them' if len(left_out) > 1 else 'it'} here",
+                  file=sys.stderr)
         self.assertEqual(done.returncode, 0, done.stderr)
         return program
 
