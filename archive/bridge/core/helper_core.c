@@ -159,7 +159,7 @@ static bool query_number(const char *query, const char *key, uint32_t *value)
         return false;
     }
 #if ULONG_MAX > UINT32_MAX
-    /* Where a long is wider than an address (as on a computer, not a chip):
+    /* Where a long is wider than an address (a computer, in the host tests):
      * a number past 32 bits is all ones, as strtoul gives it on a chip. */
     if (number > UINT32_MAX && text[0] != '-') {
         number = UINT32_MAX;

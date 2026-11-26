@@ -2,7 +2,7 @@
  * The rules of an Espressif chip's layout the helper's core asks of its
  * platform (helper_platform.h): what may be written below the end of the
  * partition table, and how.  Apart from the rest of the platform, with
- * nothing of ESP-IDF's but sdkconfig.
+ * nothing of ESP-IDF's but sdkconfig, so the host tests try them as built.
  */
 
 #include <stdio.h>

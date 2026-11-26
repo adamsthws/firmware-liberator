@@ -388,8 +388,8 @@ what starts next, Wi-Fi, time and tasks), and of the HTTP server
 `espidf/` is the ESP-IDF project, built for the ESP32-C3 and the classic
 ESP32 alike: `main/platform_espidf.c` gives the core the flash, the
 partitions and OTA (`/update`), the radio, `esp_http_server`, restarts and the
-log, `main/layout_espidf.c` the layout's rules below the table's end, with
-nothing of ESP-IDF's but sdkconfig, and `sdkconfig.defaults` and
+log, `main/layout_espidf.c` the layout's rules below the table's end, kept
+apart so that the host tests try them as built, and `sdkconfig.defaults` and
 `platformio.ini` its build. Splitting it changed nothing the helper does or
 says: `helper_check.py`'s answers and serial lines are the same before and
 after, line for line, but for what is of the image itself (its SHA-256, and
@@ -400,6 +400,15 @@ before - its answers' headers, a refused body read and dropped, its limits on
 a request's line and headers, several sockets open at once - where a server
 of the core's own would answer otherwise; a platform without one (LibreTiny's
 WebServer cuts binary bodies) has the core's interface to build its own on.
+
+The core is compiled and tried on the computer too, against a made-up device:
+`tests/repo/test_helper_core.py` builds `tests/repo/helper_core/` with the
+system's C compiler, once for each place an Espressif bootloader may be, and
+runs its C tests - every refusal, the hash checks, a whole write put back,
+the table's first entry last, form decoding (`%00`, UTF-8, bad escapes), the
+Wi-Fi sector as `helper_protocol.wifi_sector` makes it, the status codes, and
+the station watched through a lost router and details given. It is skipped
+where there is no compiler, but not on GitHub's runners, which have one.
 
 From 4.4.2 every build has the read-only `GET /flash` (the whole chip, with
 its size in `X-Flash-Size`), `GET /flash-sha256` (the SHA-256 of the whole

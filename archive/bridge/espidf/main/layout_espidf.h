@@ -2,7 +2,7 @@
  * Where an Espressif chip's ROM and bootloader look, which no write may break
  * but whole: the bootloader, then the partition table.  Set by sdkconfig
  * (ESP-IDF's defaults: the table at 0x8000, the bootloader where the chip's
- * ROM looks for it).
+ * ROM looks for it), and by the host tests' own sdkconfig.h.
  */
 #ifndef LAYOUT_ESPIDF_H
 #define LAYOUT_ESPIDF_H
