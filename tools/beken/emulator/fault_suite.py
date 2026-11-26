@@ -483,6 +483,12 @@ class Instance:
                 return
             time.sleep(1)
 
+    def finish(self) -> None:
+        """stop() for good: the device's Docker network removed too, once nothing
+        is on it (beken-emu.sh stop, which names it exactly)."""
+        self.stop()
+        self.sh("stop", timeout=120)
+
     def reset(self, start: str) -> None:
         """The device as `start` (sonoff: the dump, untouched; else saved by prep)."""
         self.stop()
@@ -1796,7 +1802,7 @@ def batch(ids_file: str | None = None, first: int = 1) -> None:
                                          error=outcome.get("notes", {}).get("error"),
                                          starved=outcome.get("notes", {}).get("memory", {}).get("starved"))
         finally:
-            instance.stop()   # an emulator never left running
+            instance.finish()   # an emulator never left running
 
     emulator_stats.began(OUT, family=STATS_DEVICE.family, suite="fault", device=STATS_DEVICE.key, total=len(every),
                          planned=todo.qsize(), cloud="stub", workers=count,
@@ -1843,7 +1849,7 @@ def prep(first: int = 1) -> None:
             save(instance, target)
             instance.start(target)
     finally:
-        instance.stop()
+        instance.finish()
     prune_captures.suggest()
 
 
@@ -1938,7 +1944,7 @@ def check_way(n: int, routes: tuple[str, ...]) -> int:
                     return 1
         return 0
     finally:
-        instance.stop()
+        instance.finish()
 
 
 def inputs_problem(instance: Instance, firmware: str) -> str | None:

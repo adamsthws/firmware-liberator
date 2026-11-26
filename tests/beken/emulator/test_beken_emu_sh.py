@@ -356,6 +356,44 @@ class NetworkRaceTests(unittest.TestCase):
         self.assertIn("Could not make the Docker network net", done.stderr)
 
 
+@unittest.skipIf(shutil.which("bash") is None, "no bash")
+class StopTests(unittest.TestCase):
+    """`stop` ends everything on the device's network, then removes that
+    network by its exact name, when this tool made it and none is attached."""
+
+    def run_stop(self, attached, own=1, network="autoflash-beken-emu-7"):
+        function = re.search(r"^stop\(\) \{.*?^\}", SCRIPT.read_text(encoding="utf-8"), re.S | re.M).group(0)
+        with tempfile.TemporaryDirectory() as tmp:
+            calls = Path(tmp, "calls")
+            docker = ("#!/bin/sh\necho \"$*\" >> %s\n"
+                      "case \"$1 $2\" in\n"
+                      "  'network inspect') case \"$*\" in *len*) echo %d ;; esac ;;\n"
+                      "  'ps -q') echo abc ;;\n"
+                      "esac\n" % (calls, attached))
+            for name, text in {"docker": docker, "sleep": "#!/bin/sh\n"}.items():
+                Path(tmp, name).write_text(text, encoding="utf-8")
+                Path(tmp, name).chmod(0o755)
+            done = subprocess.run(["bash", "-c", "set -u\nNETWORK=%s OWN_NETWORK=%d\n%s\nstop" % (network, own, function)],
+                                  capture_output=True, text=True, timeout=60,
+                                  env={**os.environ, "PATH": f"{tmp}:{os.environ['PATH']}"})
+            self.assertEqual(done.returncode, 0, done.stderr)
+            return calls.read_text(encoding="utf-8").splitlines()
+
+    def test_an_empty_network_is_removed_by_its_exact_name(self):
+        calls = self.run_stop(attached=0)
+        self.assertIn("stop -t 30 abc", calls)
+        self.assertIn("network rm autoflash-beken-emu-7", calls)
+        self.assertEqual([c for c in calls if c.startswith("network rm")], ["network rm autoflash-beken-emu-7"])
+
+    def test_a_network_with_a_container_still_on_it_is_kept(self):
+        self.assertFalse([c for c in self.run_stop(attached=1) if c.startswith("network rm")])
+
+    def test_a_network_the_caller_named_is_kept(self):
+        calls = self.run_stop(attached=0, own=0)
+        self.assertIn("stop -t 30 abc", calls)
+        self.assertFalse([c for c in calls if c.startswith("network rm")])
+
+
 def checkout(tmp):
     """What beken-emu.sh needs of this checkout, copied under `tmp`."""
     for name in ("tools/beken/emulator/beken-emu.sh", "tools/beken/emulator/folders.py",
