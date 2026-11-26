@@ -135,7 +135,8 @@ if [ -n "$instance" ]; then
 fi
 [ "$fresh" = 0 ] || [ "${1:-}" = device ] || { echo "--fresh is for device" >&2; exit 2; }
 # One this tool made is its to remove (stop); one a caller names is theirs.
-OWN_NETWORK=1; [ -z "${AUTOFLASH_BEKEN_EMU_NETWORK:-}" ] || OWN_NETWORK=0
+# shellcheck disable=SC2034  # read by home_network_stop
+if [ -z "${AUTOFLASH_BEKEN_EMU_NETWORK:-}" ]; then OWN_NETWORK=1; else OWN_NETWORK=0; fi
 NETWORK=${AUTOFLASH_BEKEN_EMU_NETWORK:-$NETWORK}
 DEVICE_STATE=$EMU/beken/$STATE
 # An earlier checkout's folders, named after the S61, moved to these once.
@@ -215,49 +216,10 @@ device_dump() {
         *) echo "$own is outside this checkout: put it under captures/" >&2; exit 2 ;; esac
 }
 
-# The device's network, a /24 of its own: the tool sweeps the network it is on
-# at its real size, and Docker's default is a /16. Its gateway is .254 and
-# Docker hands out .128 and up, so .1-.127 are the device's home network's own:
-# its router .1 and the device's pool (device-net.sh). Made once, on a subnet
-# neither this computer's routes nor another Docker network use, and kept.
-network() {
-    if docker network inspect "$NETWORK" >/dev/null 2>&1; then
-        [ "$(docker network inspect -f '{{range .IPAM.Config}}{{.IPRange}}{{end}}' "$NETWORK")" = "$(subnet).128/25" ] && return 0
-        echo "The Docker network $NETWORK is not laid out as the device's home network:" >&2
-        echo "remove it (docker network rm $NETWORK) and run this again" >&2
-        exit 1
-    fi
-    local subnet attempt
-    for attempt in 1 2 3 4 5 6 7 8; do
-        subnet=$( { ip -4 route 2>/dev/null | awk '{print $1}'
-                    docker network ls -q | xargs docker network inspect \
-                        -f '{{range .IPAM.Config}}{{println .Subnet}}{{end}}' 2>/dev/null; } | python3 -I -c '
-import ipaddress, sys
-taken = [ipaddress.ip_network(line.strip(), strict=False) for line in sys.stdin
-         if line.strip() and line.strip() != "default" and ":" not in line]
-# One a device: the fault suite runs several side by side, each on its own.
-for candidate in [f"198.18.{n}.0/24" for n in range(61, 128)] + [f"172.31.{n}.0/24" for n in range(61, 128)]:
-    if not any(ipaddress.ip_network(candidate).overlaps(network) for network in taken):
-        print(candidate)
-        break')
-        [ -n "$subnet" ] || { echo "No free /24 for the device's Docker network: make one, and name it with AUTOFLASH_BEKEN_EMU_NETWORK" >&2; exit 1; }
-        docker network create --subnet "$subnet" --ip-range "${subnet%.*}.128/25" --gateway "${subnet%.*}.254" \
-            --label autoflash.emulator=1 "$NETWORK" >/dev/null 2>&1 && return 0
-        # Made by another run starting at the same moment - or that subnet taken
-        # by another device's network made since it was chosen: choose again.
-        docker network inspect "$NETWORK" >/dev/null 2>&1 && return 0
-        sleep "$attempt"
-    done
-    echo "Could not make the Docker network $NETWORK" >&2
-    exit 1
-}
-
-# The device's network's first three numbers (198.18.61, say).
-subnet() {
-    local cidr
-    cidr=$(docker network inspect -f '{{range .IPAM.Config}}{{.Subnet}}{{end}}' "$NETWORK")
-    echo "${cidr%.*}"
-}
+# The device's network (home_network, emulator-room.sh), named when it is the
+# caller's by AUTOFLASH_BEKEN_EMU_NETWORK.
+# shellcheck disable=SC2034  # read by home_network
+NETWORK_VARIABLE=AUTOFLASH_BEKEN_EMU_NETWORK
 
 # The account's other devices, which the stub lists beside this one, none of
 # them emulated (cloud_stub.others_in): AUTOFLASH_EMU_STUB_OTHERS names a JSON
@@ -270,25 +232,8 @@ stub_others() {
     fi
 }
 
-# Everything on the device's network stopped, then the network itself removed
-# by its exact name, if this tool made it and no container is attached.
-stop() {
-    docker network inspect "$NETWORK" >/dev/null 2>&1 || return 0
-    mapfile -t running < <(docker ps -q --filter "network=$NETWORK")
-    [ ${#running[@]} -eq 0 ] || docker stop -t 30 "${running[@]}" >/dev/null
-    [ "$OWN_NETWORK" = 1 ] || return 0
-    # --rm containers take a moment to go.
-    for _ in 1 2 3 4 5 6 7 8 9 10; do
-        [ "$(docker network inspect -f '{{len .Containers}}' "$NETWORK" 2>/dev/null || echo 0)" = 0 ] && break
-        sleep 1
-    done
-    [ "$(docker network inspect -f '{{len .Containers}}' "$NETWORK" 2>/dev/null || echo 0)" = 0 ] &&
-        { docker network rm "$NETWORK" >/dev/null 2>&1 || true; }
-    return 0
-}
-
 case "${1:-}" in
-    stop) stop ;;
+    stop) home_network_stop ;;
     dump) dump ;;
     python)
         shift; settings "$@"; shift $((${#TOOL_SETTINGS[@]} / 2))
@@ -316,7 +261,7 @@ case "${1:-}" in
             case "$DEVICE_STATE" in "$EMU"/beken/state*) rm -rf "$DEVICE_STATE" ;; esac
             echo "$DEVICE is new: its state is gone; it starts again from the dump." >&2
         fi
-        ensure; dump; network
+        ensure; dump; home_network
         mkdir -p "$DEVICE_STATE/air"
         # What emulator_stats.py manual sends its computers' runs by hand as: its
         # device's kind (the S61 where none is given, as device.py has it), on its stub.
@@ -335,7 +280,7 @@ case "${1:-}" in
             -e DEVICE_WALL_CLOCK="${DEVICE_WALL_CLOCK:-}" \
             -e AUTOFLASH_BEKEN_EMU_FLASH_DEVICE="${AUTOFLASH_BEKEN_EMU_FLASH_DEVICE:-}" ${home_wifi[@]+"${home_wifi[@]}"} \
             --entrypoint bash "$IMAGE" /work/tools/beken/emulator/device-net.sh >/dev/null
-        echo "The device is starting as $DEVICE on $NETWORK, its router at $(subnet).1; its serial output is in" >&2
+        echo "The device is starting as $DEVICE on $NETWORK, its router at $(home_network_subnet).1; its serial output is in" >&2
         echo "${DEVICE_STATE#"$ROOT"/}/serial.log; docker stop $DEVICE ends it." >&2
         # A run needs the device in its account, which the stub only has once
         # the device has registered with it: a minute or two from a new device.
@@ -376,7 +321,7 @@ case "${1:-}" in
             *) echo "router off, or on [PASSWORD]" >&2; exit 2 ;;
         esac ;;
     computer)
-        shift; ensure; network
+        shift; ensure; home_network
         [ -f "$DEVICE_STATE/ca.crt" ] || { echo "No device yet: start it first (beken-emu.sh device)" >&2; exit 1; }
         # The runs started by hand here before, not sent yet, and this one's once
         # its container stops (emulator-room.sh); a suite's are marked
@@ -409,7 +354,7 @@ case "${1:-}" in
             else
                 # An offer's files, sent as links, fetched from the stub as from
                 # eWeLink: over its plaintext port on the router, no CA to trust.
-                AUTOFLASH_LOCAL_OTA_BASE=${AUTOFLASH_LOCAL_OTA_BASE:-http://$(subnet).1} \
+                AUTOFLASH_LOCAL_OTA_BASE=${AUTOFLASH_LOCAL_OTA_BASE:-http://$(home_network_subnet).1} \
                     local_api_start "$DEVICE-api" "$NETWORK" "$DEVICE_STATE/api" "${AUTOFLASH_API_ENOUGH:-}"
                 local_api_goes_with "$DEVICE" "$DEVICE-api"
                 readout_url=$LOCAL_API_READOUT_URL
@@ -427,7 +372,7 @@ case "${1:-}" in
                            # The countdown after a Ctrl-C long enough to press another in
                            # (AUTOFLASH_EMULATOR_COUNTDOWN, the fault suite's ctrlc-countdown).
                            -e AUTOFLASH_EMULATOR_COUNTDOWN
-                           -e AUTOFLASH_EWELINK_API_BASE="https://$(subnet).1" --entrypoint bash)
+                           -e AUTOFLASH_EWELINK_API_BASE="https://$(home_network_subnet).1" --entrypoint bash)
         CONTAINER_USER=0:0 container /work/tools/beken/emulator/computer.sh "$@" ;;
     test) shift; ensure; firmwares; container /opt/beken-emulator/tests/self_test.py "$@" ;;
     *) usage ;;
