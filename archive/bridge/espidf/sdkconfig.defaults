@@ -2,7 +2,6 @@
 # saved data. With Wi-Fi NVS on, esp_wifi_init() fails without nvs_flash_init()
 # and the bridge aborts at start-up (it then falls back to stock on its own).
 CONFIG_ESP_WIFI_NVS_ENABLED=n
-CONFIG_HTTPD_MAX_REQ_HDR_LEN=1024
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=7168
 # A device whose table is at 0xC000 has none at 0x8000, where the bridge looks:
 # with the MD5 check on, every partition lookup then fails, and the bridge
@@ -15,8 +14,6 @@ CONFIG_PARTITION_TABLE_MD5=n
 # the bootloader and the table too: the helper allows them only whole, read
 # back, and the old bytes put back on a mismatch.
 CONFIG_SPI_FLASH_DANGEROUS_WRITE_ALLOWED=y
-# A write's query names the table and its bytes' SHA-256, 64 hex digits each.
-CONFIG_HTTPD_MAX_URI_LEN=256
 # Built for size, so the helper fits in front of Tasmota's app0 (0x20000 to
 # 0xE0000) where a route needs it there: tests/repo/test_published_artifacts.py
 # holds each chip's to HELPER_MOST. Logs at warnings, no IPv6, no enterprise

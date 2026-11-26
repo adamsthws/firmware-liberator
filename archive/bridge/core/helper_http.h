@@ -1,9 +1,7 @@
 /*
- * The requests the helper's core answers, as each platform's HTTP server
- * hands them over: the core's handlers name no server of their own.  On
- * ESP-IDF each call is its esp_http_server counterpart
- * (espidf/main/platform_espidf.c); on LibreTiny, the core's own server over
- * lwIP's sockets (helper_http_sockets.c).
+ * The requests the helper's core answers, as its HTTP server hands them
+ * over: the core's own over lwIP's sockets (helper_http_sockets.c), on every
+ * platform, each platform's routes beside the core's in its table.
  */
 #ifndef HELPER_HTTP_H
 #define HELPER_HTTP_H

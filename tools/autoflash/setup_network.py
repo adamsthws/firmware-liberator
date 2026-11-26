@@ -129,12 +129,24 @@ def upload_to_bridge(payload: bytes, *, host: str = SETUP_HOST, timeout: float =
         connection.putheader("Content-Length", str(len(payload)))
         connection.endheaders()
         view = memoryview(payload)
-        for offset in range(0, len(payload), 16384):
-            connection.send(view[offset : offset + 16384])
-            if progress:
-                progress(min(offset + 16384, len(payload)), len(payload))
-        response = connection.getresponse()
-        body = response.read().decode("utf-8", errors="replace").strip()
+        try:
+            for offset in range(0, len(payload), 16384):
+                connection.send(view[offset : offset + 16384])
+                if progress:
+                    progress(min(offset + 16384, len(payload)), len(payload))
+        except (ConnectionResetError, BrokenPipeError) as cut:
+            # The helper refuses before it reads the body, drops no more of
+            # it than a whole write (DRAIN_MOST) and then closes: the rest
+            # sent meets a reset. Its refusal came first, so it is read
+            # where it can be, and acted on as a refusal, not sent again.
+            try:
+                response = connection.getresponse()
+                body = response.read().decode("utf-8", errors="replace").strip()
+            except (OSError, http.client.HTTPException):
+                raise cut from None
+        else:
+            response = connection.getresponse()
+            body = response.read().decode("utf-8", errors="replace").strip()
     except (OSError, http.client.HTTPException) as exc:
         raise UploadCut(f"the upload to the bridge did not complete: {exc}") from exc
     finally:

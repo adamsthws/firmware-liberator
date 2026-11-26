@@ -168,9 +168,16 @@ ESP32-C3) to no further than the table, or the table, from its own address.
 Nothing is erased there at all. Writing
 there needs `CONFIG_SPI_FLASH_DANGEROUS_WRITE_ALLOWED` (`sdkconfig.defaults`),
 which ESP-IDF otherwise aborts on; the helper's own rules are what guard it.
-A refusal comes before the body is read; ESP-IDF's server reads and drops
-the rest once the handler returns (`httpd_req_delete`), so the computer gets
-the refusal, not a connection reset.
+A refusal comes before the body is read; the server reads and drops the
+rest once the handler returns, as ESP-IDF's did (`httpd_req_delete`), so the
+computer gets the refusal whole. It drops no more than `DRAIN_MOST` (a whole
+write) and for no longer than `DRAIN_WITHIN_S`, then closes: a `/write` never
+holds more, but the rest of a larger `/update`, or a body sent more slowly,
+then meets a connection reset. The refusal was sent first, so the computer
+reads it after the reset where it can (`setup_network.upload_to_bridge`) and
+acts on it as a refusal, never sending the image again for it; only where
+none can be read is it an upload cut off. A `/write` reset so is no answer,
+asked again as one, and refused again.
 
 Each answer's status says what the computer can do about it, never its words
 (`STATUS_*` in `core/helper_core.h`, `helper_protocol.py` alike, a test keeping them so):
@@ -401,19 +408,41 @@ what starts next, Wi-Fi, time and tasks), and of the HTTP server
 `espidf/` is the ESP-IDF project, built for the ESP32-C3 and the classic
 ESP32 alike, and `libretiny/` the LibreTiny one, for the BK7238
 ([below](#each-familys-layer)): `main/platform_espidf.c` gives the core the flash, the
-partitions and OTA (`/update`), the radio, `esp_http_server`, restarts and the
-log, `main/layout_espidf.c` the layout's rules below the table's end, kept
+partitions and OTA (`/update`, and `/efuse`, its own routes in the server's
+table), the radio, restarts and the log, `main/layout_espidf.c` the layout's rules below the table's end, kept
 apart so that the host tests try them as built, and `sdkconfig.defaults` and
 `platformio.ini` its build. Splitting it changed nothing the helper does or
 says: `helper_check.py`'s answers and serial lines are the same before and
 after, line for line, but for what is of the image itself (its SHA-256, and
 the classic ESP32 bootloader's lines on its segments), and each build grew by
-under 500 bytes. ESP-IDF's
-`esp_http_server` stays behind `helper_http.h` on ESP-IDF, byte for byte as
-before - its answers' headers, a refused body read and dropped, its limits on
-a request's line and headers, several sockets open at once - where a server
-of the core's own would answer otherwise; a platform without one (LibreTiny's
-WebServer cuts binary bodies) has the core's interface to build its own on.
+under 500 bytes.
+
+**One HTTP server, the core's own** (`core/helper_http_sockets.c`, over
+lwIP's sockets), on every chip. LibreTiny's WebServer reads a body whole into
+a string before any handler runs, so a binary body is cut at its first NUL and
+nothing can be refused before it is read; and on ESP-IDF it is some 25 KB
+smaller than `esp_http_server`, which the helper no longer links, keeping the
+helper small for a chip with less flash. It answers as `esp_http_server`
+does, which the ESP-IDF helper used before: one request at a time on one
+task, a body's receives and the answer's sends that wait at most `TIMEOUT_S`,
+a refused body read and dropped so the refusal arrives whole, chunked answers
+for `/flash` and the page, its headers in httpd's order, and httpd's own
+refusals (404, 405, 408, 431 for a request's line and headers past
+`HEAD_MOST`, 501 for a body sent in chunks). No slow or idle computer holds
+up another: it watches every connection at once and takes one only once its
+request has begun to come, closing one that sends nothing for
+`HEAD_WITHIN_S`; a request's line and headers must all come within
+`HEAD_WITHIN_S` of their first byte (else 408); and a refused body is dropped
+no further than `DRAIN_MOST`, a whole write, and for no longer than
+`DRAIN_WITHIN_S`, then the connection is closed. Every answer says
+`Connection: close`, and the server waits a moment for the computer to close
+first, so the closed connection's TIME_WAIT is the computer's, not the
+device's. Moving the ESP-IDF helper onto it changed nothing the computer sees
+but that last header: `helper_check.py`'s every answer - status, headers and
+body - and every serial line are the same before and after on both chips,
+but for what is of the image itself (its SHA-256, its size and segments, and
+where its own image ends) and for `Connection: close`, and for one line of
+`esp_http_server`'s own (`httpd_sock_err`) no longer logged.
 
 The core is compiled and tried on the computer too, against a made-up device:
 `tests/repo/test_helper_core.py` builds `tests/repo/helper_core/` with the
@@ -436,8 +465,7 @@ code.
 
 **ESP-IDF (`espidf/`), for the ESP32-C3 and the classic ESP32**, is the layer
 above: OTA slots and a boot selection, the partition table and the bootloader
-below it written only whole, `/update` into the other slot, `/efuse`, and
-`esp_http_server` behind `helper_http.h`.
+below it written only whole, `/update` into the other slot, and `/efuse`.
 
 **LibreTiny (`libretiny/`), for the BK7238** on the Beken SDK's 4 MB table (the
 S61's), is built on LibreTiny 1.13.0, the version the published S61 ESPHome is
@@ -493,24 +521,6 @@ built. Where it differs from ESP-IDF's, and why:
   size, `psram: none`, `bootloader: 0x0`, and the free heap and the least it
   has been (`free heap`, `least free heap`); then `running slot` (the app
   partition), `download slot` and `fallback slot`. No pins are read.
-- **Its HTTP server is the core's own** (`core/helper_http_sockets.c`, over
-  lwIP's sockets): LibreTiny's WebServer reads a body whole into a string
-  before any handler runs, so a binary body is cut at its first NUL and nothing
-  can be refused before it is read. It answers as `esp_http_server` does: one
-  request at a time on one task, a body's receives and the answer's sends that
-  wait at most 20 s, a refused body read and dropped so the refusal arrives
-  whole, chunked answers for `/flash` and the page, its headers in httpd's
-  order, and httpd's own refusals (404, 405, 408, 431 for a request's line and
-  headers past 2 KiB, 501 for a body sent in chunks). No slow or idle computer
-  holds up another: it watches every connection at once and takes one only
-  once its request has begun to come, closing one that sends nothing for
-  `HEAD_WITHIN_S`; a request's line and headers must all come within
-  `HEAD_WITHIN_S` of their first byte (else 408); and a refused body is
-  dropped no further than `DRAIN_MOST`, a whole write, and for no longer than
-  `DRAIN_WITHIN_S`, then the connection is closed. Every answer says
-  `Connection: close`, and the server waits a moment for the computer to
-  close first, so the closed connection's TIME_WAIT is the computer's, not the
-  device's.
 - **The link is read each second** from the SDK's own station status, not left
   to events: LibreTiny drops the SDK's deauthentication events. And a password
   refused ends as the station's own supplicant leaving the key handshake, which

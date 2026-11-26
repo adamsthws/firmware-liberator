@@ -168,6 +168,41 @@ class SetupNetworkTests(unittest.TestCase):
                     setup_network.upload_to_bridge(b"\xe9" * 16, host="192.0.2.50")
                 self.assertIs(type(failed.exception), raised)
 
+    def test_a_refusal_answered_before_the_body_is_acted_on_though_the_rest_is_reset(self):
+        # The helper refuses an upload past what it drops (DRAIN_MOST) before
+        # reading it, then closes with the rest unread: the computer's next
+        # send meets a reset. Its 409 came first: a refusal, never sent again.
+        import socket
+        import threading
+        server = socket.socket()
+        server.bind(("127.0.0.1", 0))
+        server.listen(1)
+        self.addCleanup(server.close)
+
+        def refuse():
+            connection, _ = server.accept()
+            head = b""
+            while b"\r\n\r\n" not in head:
+                head += connection.recv(4096)
+            connection.sendall(b"HTTP/1.1 409 Conflict\r\nContent-Type: text/plain\r\nContent-Length: 16\r\n"
+                               b"Connection: close\r\n\r\nNo slot for it.\n")
+            connection.recv(65536)
+            connection.close()   # unread data left: the kernel resets the connection
+        threading.Thread(target=refuse, daemon=True).start()
+        with self.assertRaises(setup_network.SetupError) as refused:
+            setup_network.upload_to_bridge(b"\xe9" * 8_000_000, host=f"127.0.0.1:{server.getsockname()[1]}",
+                                           timeout=10)
+        self.assertIs(type(refused.exception), setup_network.SetupError)
+        self.assertEqual(str(refused.exception), "the bridge refused the image: No slot for it")
+
+    def test_a_reset_with_no_answer_to_read_is_an_upload_cut(self):
+        connection = mock.MagicMock()
+        connection.send.side_effect = ConnectionResetError(104, "Connection reset by peer")
+        connection.getresponse.side_effect = ConnectionResetError(104, "Connection reset by peer")
+        with mock.patch.object(setup_network.http.client, "HTTPConnection", return_value=connection), \
+                self.assertRaisesRegex(setup_network.UploadCut, "did not complete: .*reset"):
+            setup_network.upload_to_bridge(b"\xe9" * 16, host="192.0.2.50")
+
     def test_an_upload_the_bridge_stops_taking_is_given_up(self):
         # The network gone part way: noticed after the stall limit, not left
         # hanging, so the run can try again (through the bridge's own network).
