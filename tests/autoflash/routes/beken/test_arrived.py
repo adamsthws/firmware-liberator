@@ -449,6 +449,23 @@ class ArrivedTests(unittest.TestCase):
                 ctx.args.no_backup = True
                 self.assertEqual(arrived.step_backup(ctx)["outcome"], "not wanted")
 
+    def test_b4_names_the_version_the_device_ran_not_the_one_fetched(self):
+        from tests.autoflash.test_openbeken import FLASH
+        region = FLASH[:0x20000] if len(FLASH) >= 0x20000 else FLASH
+        with tempfile.TemporaryDirectory() as tmp:
+            ctx = a_context(tmp, device_ip=self.server.host, stock_version="1.0.0")
+            with mock.patch.object(records, "DEVICES", Path(tmp) / "devices"), mock.patch.object(records, "CAPTURES", Path(tmp)), \
+                    mock.patch.object(records, "BEKEN_REGION", (0x3E0000, len(region))), \
+                    mock.patch.object(arrived.backup, "factory_mac", return_value=MAC), \
+                    mock.patch.object(images, "stock_rbl", return_value=(b"RBL stock", "1.0.2")):
+                self.assertEqual(arrived.step_backup(ctx)["outcome"], "saved")
+                found = records.find_backup(MAC)
+                self.assertEqual(found.version, "1.0.0")
+                self.assertEqual(records.read_device(MAC)["stock_version"], "1.0.0")
+                self.assertIn("just after Sonoff 1.0.0 was replaced",
+                              (found.directory / "README.txt").read_text(encoding="utf-8"))
+                self.assertTrue((found.directory / "stock-app-1.0.2.rbl").exists())
+
     def test_b4_without_sonoffs_firmware_says_only_what_it_backed_up(self):
         from tests.autoflash.test_openbeken import FLASH
         region = FLASH[:0x20000] if len(FLASH) >= 0x20000 else FLASH

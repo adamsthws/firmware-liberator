@@ -14,6 +14,14 @@ on that commit, and carries the firmware files the tool installs with
 which `gh release verify vX.Y.Z` and `gh release verify-asset vX.Y.Z FILE`
 check.
 
+## 3.3.1
+
+- The README and device record of a Beken device's backup name the Sonoff
+  version the device ran, as they say. Before, they named the version of the
+  firmware fetched to put back, which is eWeLink's latest offer and newer
+  when the device was out of date; that version is still the one in the name
+  of `stock-app-*.rbl`.
+
 ## 3.3.0
 
 - A readout of an Espressif device, and a conversion that backs one up while

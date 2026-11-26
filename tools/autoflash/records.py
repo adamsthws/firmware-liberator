@@ -418,11 +418,13 @@ Going back to the Sonoff firmware
 
 
 def save_beken_backup(mac: str, region: bytes, stock: bytes | None, stock_version: str,
-                      *, kind: str = "device", date: str | None = None,
+                      *, file_version: str = "", kind: str = "device", date: str | None = None,
                       source: str = "OpenBeken GET /api/flash after conversion") -> tuple[Path, bool]:
     """Keep a Beken device's own data as its backup, Sonoff's firmware beside it
     where there is one; `kind`, what the device is called in the README;
-    `source`, how it was read out.
+    `source`, how it was read out. `stock_version` is the Sonoff version the
+    device ran, for the README and its record; `file_version` is that of
+    `stock`, the file, which names it.
 
     Returns where it is, and whether it was saved now: a device that has one
     already keeps it, whatever was read this time.
@@ -441,7 +443,7 @@ def save_beken_backup(mac: str, region: bytes, stock: bytes | None, stock_versio
     }
     _write_read_only(staging / BEKEN_BACKUP_BIN, region)
     if stock is not None:
-        name = f"stock-app-{stock_version or 'unknown'}.rbl"
+        name = f"stock-app-{file_version or 'unknown'}.rbl"
         _write_read_only(staging / name, stock)
         manifest["regions"][name] = {"sha256": hashlib.sha256(stock).hexdigest(),
                                      "contents": "Sonoff's firmware as the rt_ota image the bootloader applies"}

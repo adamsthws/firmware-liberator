@@ -208,11 +208,14 @@ def _back_up(ctx: Context, mac: str) -> str:
         return "unreadable"
     note_flash(ctx, True)
     try:
-        stock, stock_version = images.stock_rbl(kind, ctx)
+        stock, file_version = images.stock_rbl(kind, ctx)
     except Abort as exc:
         output.tell(f"    {exc}: its data is backed up without Sonoff's firmware.")
-        stock, stock_version = None, str(ctx.state.input("stock_version") or "")
-    directory, saved = records.save_beken_backup(mac, region, stock, stock_version, kind=kind.name)
+        stock, file_version = None, ""
+    # The version the device ran (B1), not that of the file fetched, which is
+    # eWeLink's latest offer.
+    directory, saved = records.save_beken_backup(mac, region, stock, str(ctx.state.input("stock_version") or ""),
+                                                 file_version=file_version, kind=kind.name)
     if not saved:
         return "existing"
     beside = " and Sonoff's firmware" if stock is not None else ""

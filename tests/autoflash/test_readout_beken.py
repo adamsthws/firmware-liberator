@@ -141,9 +141,11 @@ class RoundTripTests(unittest.TestCase):
                 mock.patch.object(rb, "read_whole_flash", return_value=flash), \
                 mock.patch.object(rb.records, "save_beken_backup", return_value=(None, False)) as kept, \
                 mock.patch.object(rb, "revert_to_sonoff"), mock.patch.object(rb, "wait_for_sonoff", return_value=True):
-            rb.read_out(self.ctx, "FWSW-01-S61-BK7238", "1.0.2", self.device, self.found)
+            # The device ran 1.0.0; eWeLink offered 1.0.2.
+            rb.read_out(self.ctx, "FWSW-01-S61-BK7238", "1.0.0", self.device, self.found)
         mac, data, stock, version = kept.call_args.args
-        self.assertEqual((mac, stock, version), ("12:34:56:ab:cd:ef", b"RBL\0stock", "1.0.2"))
+        self.assertEqual((mac, stock, version), ("12:34:56:ab:cd:ef", b"RBL\0stock", "1.0.0"))
+        self.assertEqual(kept.call_args.kwargs["file_version"], "1.0.2")
         self.assertEqual(data, flash[rb.records.BEKEN_REGION[0]:])
 
     def test_revert_uses_the_revert_command_and_the_offered_rbl(self):

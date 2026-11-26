@@ -206,7 +206,7 @@ class UntestedKindTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(records, "DEVICES", Path(tmp) / "devices"), \
                 mock.patch.object(records, "CAPTURES", Path(tmp)):
             ctx = self.context(tmp, device_mac=MAC)
-            records.save_beken_backup(MAC, b"own data", kept, "1.0.2", kind=self.KIND.name)
+            records.save_beken_backup(MAC, b"own data", kept, "1.0.2", file_version="1.0.2", kind=self.KIND.name)
             with mock.patch.object(images, "offered_file", side_effect=AssertionError("not asked")):
                 self.assertEqual(images.stock_rbl(self.KIND, ctx), (kept, "1.0.2"))
             self.assertIn("Sonoff's firmware 1.0.2: from the device's own backup", self.logs())
