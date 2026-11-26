@@ -60,6 +60,10 @@
 #                             upstream's firmwares/ (about 280 MB), fetched the first time.
 #                             A case marked known_failure is named, with why, and fails
 #                             the run only beside another failure
+#   tools/beken/emulator/beken-emu.sh stop
+#                             the device and everything on its Wi-Fi (computers, the API) stopped,
+#                             then its Docker network removed once nothing is attached, if this
+#                             tool made it (not one AUTOFLASH_BEKEN_EMU_NETWORK names)
 #   tools/beken/emulator/beken-emu.sh dump
 #                             the public S61s dump (firmwares/Sonoff_S61s_..., the tools'
 #                             default AUTOFLASH_BEKEN_EMU_DUMP), fetched from upstream's repository,
@@ -67,7 +71,7 @@
 #                             repository, and the image, never hold Sonoff's firmware
 #
 #   --instance N              another emulated device beside the first (N = 1-99), for
-#                             device, ui, power and computer: its own container
+#                             device, ui, power, computer and stop: its own container
 #                             (autoflash-beken-emu-N), network (autoflash-beken-emu-N), state
 #                             (captures/emulation/beken/state-N/) and web page
 #                             port (8200+N), so tests can run side by side
@@ -80,7 +84,7 @@
 # The image is ensured first, by python, run, device, computer and test: as it
 # is, or pulled, or built where it is not published (image.sh, which says how).
 # AUTOFLASH_BEKEN_EMU_IMAGE names the image (default autoflash-beken-emu),
-# AUTOFLASH_BEKEN_EMU_NETWORK the device's network (default autoflash-beken-emu,
+# AUTOFLASH_BEKEN_EMU_NETWORK the device's network, kept by stop (default autoflash-beken-emu,
 # or autoflash-beken-emu-N), AUTOFLASH_BEKEN_EMU_COMPUTER a name for the
 # computer's container, AUTOFLASH_EMU_STUB_OTHERS a JSON list of the account's
 # other devices for the stub to list (as emu.sh takes it), AUTOFLASH_READOUT_URL
@@ -127,6 +131,8 @@ if [ -n "$instance" ]; then
     DEVICE=$DEVICE-$instance NETWORK=$NETWORK-$instance STATE=$STATE-$instance UI_PORT=$((UI_PORT + instance))
 fi
 [ "$fresh" = 0 ] || [ "${1:-}" = device ] || { echo "--fresh is for device" >&2; exit 2; }
+# One this tool made is its to remove (stop); one a caller names is theirs.
+OWN_NETWORK=1; [ -z "${AUTOFLASH_BEKEN_EMU_NETWORK:-}" ] || OWN_NETWORK=0
 NETWORK=${AUTOFLASH_BEKEN_EMU_NETWORK:-$NETWORK}
 DEVICE_STATE=$EMU/beken/$STATE
 # An earlier checkout's folders, named after the S61, moved to these once.
@@ -272,7 +278,25 @@ stub_others() {
     fi
 }
 
+# Everything on the device's network stopped, then the network itself removed
+# by its exact name, if this tool made it and no container is attached.
+stop() {
+    docker network inspect "$NETWORK" >/dev/null 2>&1 || return 0
+    mapfile -t running < <(docker ps -q --filter "network=$NETWORK")
+    [ ${#running[@]} -eq 0 ] || docker stop -t 30 "${running[@]}" >/dev/null
+    [ "$OWN_NETWORK" = 1 ] || return 0
+    # --rm containers take a moment to go.
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+        [ "$(docker network inspect -f '{{len .Containers}}' "$NETWORK" 2>/dev/null || echo 0)" = 0 ] && break
+        sleep 1
+    done
+    [ "$(docker network inspect -f '{{len .Containers}}' "$NETWORK" 2>/dev/null || echo 0)" = 0 ] &&
+        { docker network rm "$NETWORK" >/dev/null 2>&1 || true; }
+    return 0
+}
+
 case "${1:-}" in
+    stop) stop ;;
     dump) dump ;;
     python)
         shift; settings "$@"; shift $((${#TOOL_SETTINGS[@]} / 2))
