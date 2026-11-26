@@ -59,13 +59,24 @@ device_address() {
     docker exec "$1" cat /run/autoflash-emu-root/device-ip 2>/dev/null || echo 192.168.60.50
 }
 
+# Whether the stub has heard the device say its version (stub_server.py's record,
+# file $1), waited for up to $2 seconds, looking every $3 (2 if not given).
+stub_heard_device() {
+    local waited=0
+    until grep -q '"fwVersion"' "$1" 2>/dev/null; do
+        [ $((waited += ${3:-2})) -le "$2" ] || return 1
+        sleep "${3:-2}"
+    done
+}
+
 # emu.sh's own API would outlive this run: the run starts one of its own (below).
 emu_args=(--detach --no-api) keep=0 stub=0 run_args=() from="" save="" device_mac="" code="" driver_args=() answers_file="" api=1
+fresh=0
 lan_control=1
 size=100x40
 while [ $# -gt 0 ]; do
     case "$1" in
-    --fresh|--pcap|--rebuild|--no-firewall) emu_args+=("$1") ;;
+    --fresh|--pcap|--rebuild|--no-firewall) emu_args+=("$1"); [ "$1" != --fresh ] || fresh=1 ;;
     --device=*) emu_args+=("$1"); device_mac=$(echo "${1#--device=}" | tr 'A-F-' 'a-f:') ;;
     --stub-cloud) stub=1 ;;
     --no-lan-control) lan_control=0 ;;
@@ -228,6 +239,14 @@ until docker exec "$NAME" ping -c1 -W1 "$DEVICE" >/dev/null 2>&1; do
     fi
     sleep 2
 done
+# A device started afresh on Sonoff's firmware is on eWeLink before the run, as a
+# person's is: eWeLink lists it then with the version it says, not the stub's
+# guess from its dump until it has said one (firmware.py). Seen: a classic ESP32,
+# slower to start, looked at a moment before it said its own, and the readout's
+# sender, seeing another version then, refused to send.
+if [ "$stub" = 1 ] && [ "$fresh" = 1 ] && [ -z "$from" ] && ! stub_heard_device "$STATE/stub-reported.json" 60; then
+    echo "The emulated device has not reached the stub cloud after 60s; running anyway."
+fi
 # LAN Control off: the stock firmware's eWeLink discovery answers (mDNS from
 # port 5353) and its LAN API (port 8081) never reach the tool, as a device
 # that does neither. Taken off again first, so a run without it has them.

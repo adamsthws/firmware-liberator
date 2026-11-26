@@ -163,5 +163,46 @@ class AddressTests(unittest.TestCase):
         self.assertNotRegex(text, r"(?m)^DEVICE=192")
 
 
+@unittest.skipIf(shutil.which("bash") is None, "no bash")
+class StubHeardTests(unittest.TestCase):
+    """A device started afresh against the stub waited for until the stub has
+    heard it say its version, as eWeLink has a person's device before a run:
+    seen, a classic ESP32 looked at a moment before it said its own, listed
+    with the stub's guess, and the readout's sender then refused to send."""
+
+    def heard(self, record: str | None, after: float = 0.0) -> tuple[int, float]:
+        import time
+        function = re.search(r"(?ms)^stub_heard_device\(\) \{.*?^\}", SCRIPT.read_text(encoding="utf-8"))
+        self.assertIsNotNone(function, "unattended-test.sh's stub_heard_device")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp, "stub-reported.json")
+            write = f"sleep {after}; printf '%s' '{record}' > {path} &" if record is not None else ""
+            started = time.monotonic()
+            done = subprocess.run(["bash", "-c", f"{function.group(0)}\n{write}\nstub_heard_device {path} 3 1"],
+                                  capture_output=True, text=True, timeout=30)
+            return done.returncode, time.monotonic() - started
+
+    def test_its_version_said_ends_the_wait(self):
+        code, took = self.heard('{"10000abcde": {"fwVersion": "1.2.0"}}', after=1)
+        self.assertEqual(code, 0)
+        self.assertLess(took, 3)
+
+    def test_nothing_said_is_waited_for_its_limit_then_run_anyway(self):
+        code, took = self.heard(None)
+        self.assertEqual(code, 1)
+        self.assertGreaterEqual(took, 3)
+        code, _ = self.heard('{"10000abcde": {"model": "SN-ESP32D0-MINIR4-01"}}')
+        self.assertEqual(code, 1, "heard, but not its version")
+
+    def test_only_a_fresh_start_against_the_stub_waits(self):
+        text = SCRIPT.read_text(encoding="utf-8")
+        self.assertIn('[ "$1" != --fresh ] || fresh=1', text)
+        self.assertIn('if [ "$stub" = 1 ] && [ "$fresh" = 1 ] && [ -z "$from" ] '
+                      '&& ! stub_heard_device "$STATE/stub-reported.json" 60; then', text)
+        # After the device is on the network, before the run starts.
+        self.assertLess(text.index('until docker exec "$NAME" ping'), text.index('! stub_heard_device'))
+        self.assertLess(text.index('! stub_heard_device'), text.index('echo "The emulated device is up'))
+
+
 if __name__ == "__main__":
     unittest.main()

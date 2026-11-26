@@ -360,7 +360,13 @@ the instance's network.
   was paired. That is the app's own where it carries an x.y.z one; the S60's
   says `v1.0.0-21-g28df76c-dirty`, so `emu.sh` gives the version from the
   tool's records of the device (`stock_version`, found as the product model is,
-  below).
+  below). With none recorded either it is 1.0.0, which need not be what the
+  device says: a MINIR4 test copy's firmware says 1.2.0. So
+  `unattended-test.sh` starts a run on a device started afresh only once the
+  stub has heard it say its version (`stub_heard_device`, up to a minute), as a
+  person's device is on eWeLink before a run. Without that wait, a classic
+  ESP32, slower to start, was looked at just before it spoke, and the
+  readout's sender then refused: the version had changed.
 - `params.staMac` is how the tool finds the device on the network, as
   Sonoff's firmware need answer nothing there. The device never reports its
   MAC on this channel, so it is the MAC `emu.sh` runs the device with
