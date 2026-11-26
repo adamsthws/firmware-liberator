@@ -376,15 +376,15 @@ def already_converting(device_ip: str) -> None:
     offline, and eWeLink's record of Sonoff's firmware on it is out of date;
     asking eWeLink about it would send its owner the wrong way.
     """
-    body = setup_network.page(device_ip, timeout=3.0)
-    if body is None:
-        return
-    if setup_network.is_bridge_page(body):
+    if setup_network.helper_answers(device_ip, timeout=3.0):
         raise Abort(
             f"the device at {device_ip} is on this tool's installer from an earlier run: carry that "
             "conversion on - Convert another device, or the tool started again, offers it - or switch the "
             "device off and on to go back to Sonoff"
         )
+    body = setup_network.page(device_ip, timeout=3.0)
+    if body is None:
+        return
     if "tasmota" in body.lower():
         raise NotOnSonoff(
             "tasmota",

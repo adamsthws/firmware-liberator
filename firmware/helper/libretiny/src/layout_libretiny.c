@@ -14,7 +14,8 @@
  *   by every write: it says where the bootloader installs from, as an
  *   Espressif partition table says where its bootloader starts from.  A
  *   device whose bootloader installs from anywhere but the slot this helper
- *   writes is written nothing.
+ *   writes, or keeps its app anywhere but where this helper runs from, is
+ *   written nothing.
  * - **No boot selection**, so nothing is pinned before a write: a plan
  *   writes the slot's first sector, the RBL's header, last, and until it is
  *   whole the bootloader installs nothing and this helper starts again.  The
@@ -65,15 +66,34 @@ static uint32_t le32(const uint8_t *at)
 
 static bool s_table_read;
 /* The sector its entries are in, and whether its download entry is the slot
- * this helper writes, every entry in that one sector. */
+ * this helper writes and its app entry the partition this helper runs from,
+ * every entry in that one sector. */
 static uint32_t s_table_at;
 static bool s_table_ours;
 static uint32_t s_download_at, s_download_length;
+/* The app entry, as the table has it: on the striped device, in its bytes. */
+static bool s_app_found, s_app_striped;
+static uint32_t s_app_at, s_app_length;
 
 /* Where a byte of the bootloader's own (striped) space is in the flash. */
 static uint32_t physical(uint32_t logical)
 {
     return logical / STRIPE * STRIPED + logical % STRIPE;
+}
+
+static bool download_ours(void)
+{
+    return s_download_at == DOWNLOAD_AT && s_download_length == DOWNLOAD_END - DOWNLOAD_AT;
+}
+
+/* Whether the app entry is the partition this helper runs from, as the
+ * known table has it: from APP_AT, ending at or before the download slot, so
+ * the bootloader never installs over the slot it installs from.  Its length
+ * held first, so the end's sum cannot wrap. */
+static bool app_ours(void)
+{
+    return s_app_found && s_app_striped && physical(s_app_at) == APP_AT && s_app_length <= DOWNLOAD_AT &&
+           physical(s_app_at + s_app_length) <= DOWNLOAD_AT;
 }
 
 /* Its entries found, each starting in one striped block, read with the two
@@ -106,14 +126,20 @@ static void read_table(void)
             }
             one_sector = one_sector && first == s_table_at && last == s_table_at;
             found = true;
-            if (strncmp((const char *)entry + FAL_NAME_AT, "download", FAL_OFFSET_AT - FAL_NAME_AT) == 0) {
+            if (strncmp((const char *)entry + FAL_NAME_AT, "download", FAL_DEVICE_AT - FAL_NAME_AT) == 0) {
                 s_download_at = le32(entry + FAL_OFFSET_AT);
                 s_download_length = le32(entry + FAL_LENGTH_AT);
             }
+            if (strncmp((const char *)entry + FAL_NAME_AT, "app", FAL_DEVICE_AT - FAL_NAME_AT) == 0) {
+                s_app_found = true;
+                s_app_striped = strncmp((const char *)entry + FAL_DEVICE_AT, FAL_STRIPED_DEVICE,
+                                        FAL_OFFSET_AT - FAL_DEVICE_AT) == 0;
+                s_app_at = le32(entry + FAL_OFFSET_AT);
+                s_app_length = le32(entry + FAL_LENGTH_AT);
+            }
         }
     }
-    s_table_ours = found && one_sector && s_download_at == DOWNLOAD_AT &&
-                   s_download_length == DOWNLOAD_END - DOWNLOAD_AT;
+    s_table_ours = found && one_sector && download_ours() && app_ours();
 }
 
 uint32_t plat_table_at(void)
@@ -153,6 +179,11 @@ bool plat_may_write(uint32_t at, uint32_t length, bool whole, char *why, size_t 
 {
     (void)whole;
     read_table();
+    if (!s_table_ours && download_ours() && !app_ours()) {
+        snprintf(why, room, "This device's bootloader puts its app elsewhere than 0x%x to 0x%x, in front of the "
+                 "download slot, where this helper runs from. Nothing was written.\n", APP_AT, DOWNLOAD_AT);
+        return false;
+    }
     if (!s_table_ours) {
         snprintf(why, room, "This device's bootloader installs from 0x%lx+0x%lx, not the download slot at 0x%x+0x%x "
                  "this helper writes. Nothing was written.\n", (unsigned long)s_download_at,

@@ -55,13 +55,8 @@ NAMES = {
 
 
 def _is_installer(host: str, timeout: float) -> bool:
-    """This tool's installer (the bridge) answers with its own page."""
-    import urllib.request
-    try:
-        with urllib.request.urlopen(f"http://{host}/", timeout=timeout) as reply:
-            return setup_network.is_bridge_page(reply.read(4096).decode("utf-8", "replace"))
-    except Exception:  # noqa: BLE001 - anything but the installer answering
-        return False
+    """This tool's installer (the bridge) answers, by its /status."""
+    return setup_network.helper_answers(host, timeout)
 # What the mover's GET /mover begins with (devices/mover_routes.h: its
 # project's name, the classic ESP32's with -esp32 after it).
 MOVER_SAYS = "liberator.mover"

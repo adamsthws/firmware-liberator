@@ -361,8 +361,8 @@ def flash_region(where: dict, settled: bool = False) -> str | None:
 
 
 # -- where a cut in one of the helper's writes landed ---------------------------
-# The helper's own lines as it writes (archive/bridge/core/helper_core.c, and
-# the upload's in archive/bridge/espidf/main/platform_espidf.c): a write
+# The helper's own lines as it writes (firmware/helper/core/helper_core.c, and
+# the upload's in firmware/helper/espidf/main/platform_espidf.c): a write
 # received and about to change the flash, each sector of the bootloader or
 # the partition table erased (either is broken from then until the write is
 # done), and the write done and read back; an upload into its other slot

@@ -3,7 +3,7 @@
 build (artifacts/firmware.json's beken.bk7238.bridge) staged in the download
 slot of the public S61 dump, installed by the stock bootloader and run in the
 Beken emulator (beken-emu.sh device), its endpoints and refusals tried over
-the device's home Wi-Fi from this computer (archive/bridge/README.md says what
+the device's home Wi-Fi from this computer (firmware/helper/README.md says what
 each should do). The checks every chip's helper passes are
 tools/repo/helper_checks.py's, shared with the Espressif helper's.
 
@@ -14,7 +14,8 @@ check needs the device switched off and on, and stopped once its checks end:
 
 - start: what it says, the protocol, the layout's refusals (only the download
   slot written), the free heap with 64 KiB writes in flight, the whole flash
-  hashed without a watchdog restart, and nothing changed outside the slot;
+  hashed without a watchdog restart, nothing changed outside the slot, and
+  a restart asked again (/restart?again=1) starting the helper again;
 - restart: ESPHome written into the slot as a plan writes it, the run's
   record, written complete, left as it is as the helper leaves and by the
   bootloader installing ESPHome, and the device's own sectors unchanged;
@@ -52,7 +53,7 @@ from tools.beken import rbl, stock_app  # noqa: E402
 from tools.beken.emulator import folders  # noqa: E402
 from tools.repo import emulator_instances, fault_verdicts  # noqa: E402
 from tools.repo.helper_checks import (  # noqa: E402
-    NO_SUCH_NETWORK, NOT_JOINED, Device, logged, protocol_checks, raised_after, status_when)
+    AGAIN, NO_SUCH_NETWORK, NOT_JOINED, STARTED_BY, Device, logged, protocol_checks, raised_after, status_when)
 import home_wifi  # noqa: E402
 import stage_apply  # noqa: E402  (the slot's staging, as the device's stock updater leaves it)
 
@@ -61,7 +62,7 @@ PINS = json.loads((ROOT / "artifacts/firmware.json").read_text(encoding="utf-8")
 DUMP = folders.FIRMWARES / "Sonoff_S61s_EUPlug_WBBK_01P_V1.3.bin"
 # The device's home Wi-Fi, as device.py puts it on the air.
 HOME_SSID, HOME_PASSWORD = home_wifi.SSID, home_wifi.PASSWORD
-# The layout (archive/bridge/libretiny/src/layout_libretiny.h).
+# The layout (firmware/helper/libretiny/src/layout_libretiny.h).
 BOOTLOADER_END, APP_AT, DOWNLOAD_AT, DOWNLOAD_END = 0x11000, 0x11000, 0x286000, 0x3E0000
 RECORD_AT = DOWNLOAD_END - run_record.SIZE
 # The sector holding the bootloader's FAL table, on the S61's bootloader.
@@ -73,10 +74,11 @@ ESPHOME_PREFERENCES = (0x3EE000, 0x3F6000)
 HEAP_AT_LEAST = 32 * 1024
 STARTS_WITHIN = 240
 # How long the helper may take to be back on the home network once details
-# given have not joined: their try, and its own network up until it tries the
-# home one again (HOME_RETRY_EVERY_MS).
+# given have not joined: their try, then straight back to the home network it
+# was on (helper_core.c's try_given), with room to spare for an emulator far
+# slower than a device.
 BACK_WITHIN = 300
-UNHEARD = int(re.search(r"^#define GIVEN_UNHEARD_MS (\d+)$", (ROOT / "archive/bridge/core/helper_core.c").read_text(
+UNHEARD = int(re.search(r"^#define GIVEN_UNHEARD_MS (\d+)$", (ROOT / "firmware/helper/core/helper_core.c").read_text(
     encoding="utf-8"), re.MULTILINE).group(1)) / 1000
 DHCP_NAME = re.compile(r"DHCPACK\(\S+\) \S+ \S+ (\S+)")
 
@@ -231,12 +233,14 @@ def start_checks(emulated: Emulated) -> Found:
     with emulated.on():
         device = emulated.helper()
         # Its address taken before the helper's next look at the link (each second).
-        status = status_when(device, b"home network: joined", 10)
+        status = status_when(device, b"home network: joined", within=10)
         check("it says its name and that it joined the home network",
               status.startswith(b"bridge 5.") and b"home network: joined" in status, status)
         check("it is on the home network as autoflash-recovery- and its MAC's last two bytes",
               any(re.fullmatch(r"autoflash-recovery-[0-9A-F]{4}", name) for name in emulated.dhcp_names()),
               " ".join(emulated.dhcp_names()).encode())
+        log = emulated.said()
+        check("it says in its log what started it", STARTED_BY in log, log[log.find(STARTED_BY):][:60])
         table = protocol_checks(device, check, table_at=TABLE_AT, free_at=0x300000, own_start=APP_AT)
         lines = device.info()
         check("/info: chip bk7238", lines.get("chip") == "bk7238", lines.get("chip", "").encode())
@@ -291,7 +295,21 @@ def start_checks(emulated: Emulated) -> Found:
         code, whole = device.ask("/flash-sha256")
         whole_took = time.time() - whole_began
         starts = emulated.said().count(b"LibreTiny v")
+        # Last, as it restarts: with nothing whole in the slot, the bootloader
+        # installs nothing and starts it again, as after a power cut.
+        again, said_again = device.ask("/restart?again=1", b"")
+        deadline = time.time() + STARTS_WITHIN
+        while time.time() < deadline and emulated.said().count(b"LibreTiny v") == starts:
+            time.sleep(5)
+        # Back once /status answers again, each ask's failure caught, and at
+        # least one banner since: that it started again is the check, not how
+        # many times the serial log says so.
+        status = status_when(emulated.helper(), b"bridge 5.", within=STARTS_WITHIN)
     after = emulated.flash()
+    check("restart asked again goes ahead with nothing whole in the slot, as switching the device off and on would",
+          again == 200 and said_again == AGAIN, said_again)
+    check("and the helper starts again, as after a power cut", emulated.said().count(b"LibreTiny v") >= starts + 1
+          and status.startswith(b"bridge 5."), status)
     check(f"the whole flash hashed on the device ({whole_took:.0f} s), as it is",
           code == 200 and whole.decode().strip() == hashlib.sha256(after).hexdigest(), whole)
     check("no restart of its own while checked (the watchdog quiet)", starts == 1, str(starts).encode())
@@ -403,13 +421,13 @@ def wifi_checks(emulated: Emulated) -> Found:
                                    ("the password refused", wrong, b"refused, the password may be wrong")):
             code, said = device.ask("/wifi", urllib.parse.urlencode(given).encode())
             check(f"details given ({name}) taken, to be tried", code == helper_protocol.TRYING, said)
-            said = status_when(device, b"wifi given: not joined", BACK_WITHIN)
+            said = status_when(device, b"wifi given: not joined", b"home network: joined", within=BACK_WITHIN)
             check(f"details given ({name}) did not join, said why, the helper back with its own",
                   b"wifi given: not joined: " + words in said and b"home network: joined" in said, said)
         given = urllib.parse.urlencode({"ssid": HOME_SSID, "password": HOME_PASSWORD}).encode()
         code, said = device.ask("/wifi", given)
         check("the home network's details taken", code == helper_protocol.TRYING, said)
-        said = status_when(device, b"wifi given: joined", BACK_WITHIN)
+        said = status_when(device, b"wifi given: joined", within=BACK_WITHIN)
         check("and joined, kept once heard there", b"home network: joined" in said and b"wifi given: joined" in said,
               said)
         code, said = device.ask("/wifi", given)
@@ -420,7 +438,9 @@ def wifi_checks(emulated: Emulated) -> Found:
         check("joined where nothing reached it, taken back, its own network raised",
               taken_back > 0 and b"AP ready" in log[taken_back:], b"")
     log = emulated.said()
-    check("its own network raised once they did not join", raised_after(log, NOT_JOINED), b"")
+    until = log.rfind(b"nothing reached the bridge with the Wi-Fi details given")
+    check("back on the home network once they did not join, its own not raised",
+          NOT_JOINED in log and not raised_after(log[:until], NOT_JOINED), b"")
     check("the passwords given never logged", not logged(log, NO_SUCH_NETWORK["password"])
           and not logged(log, wrong["password"]) and not logged(log, HOME_PASSWORD), b"")
     return found
@@ -469,7 +489,7 @@ def own_checks(emulated: Emulated) -> Found:
               (done.stdout + done.stderr)[-300:].encode())
         check("the details given there taken", answers.get("wifi") == helper_protocol.TRYING, b"")
         device = emulated.helper(BACK_WITHIN)
-        said = status_when(device, b"wifi given: joined", BACK_WITHIN)
+        said = status_when(device, b"wifi given: joined", within=BACK_WITHIN)
         check("it joined the home network with them, on it as on its own network",
               b"home network: joined" in said and b"wifi given: joined" in said
               and network in emulated.dhcp_names(), said)

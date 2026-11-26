@@ -66,7 +66,7 @@ class WorktreeVenvTests(unittest.TestCase):
     def test_the_helper_cores_c_tests_run_where_its_source_is_staged(self):
         python = self.main / ".venv" / "bin" / "python"
         self.fake_python(python)
-        for staged, runs in (("docs/a.md", 2), ("archive/bridge/core/a.c", 3), ("tests/repo/helper_core/a.c", 3)):
+        for staged, runs in (("docs/a.md", 2), ("firmware/helper/core/a.c", 3), ("tests/repo/helper_core/a.c", 3)):
             with self.subTest(staged=staged):
                 path = self.worktree / staged
                 path.parent.mkdir(parents=True, exist_ok=True)

@@ -18,8 +18,8 @@ class PublishedArtifactTests(unittest.TestCase):
         from tools.espressif.build_vendor_ota import app_version
         from tools.autoflash.routes.espressif.installer import BRIDGE_OTA
         from tools.autoflash.runs import ROOT
-        source = (ROOT / "archive/bridge/core/helper_core.h").read_text(encoding="utf-8")
-        project = (ROOT / "archive/bridge/espidf/CMakeLists.txt").read_text(encoding="utf-8")
+        source = (ROOT / "firmware/helper/core/helper_core.h").read_text(encoding="utf-8")
+        project = (ROOT / "firmware/helper/espidf/CMakeLists.txt").read_text(encoding="utf-8")
         version = re.search(r'#define BRIDGE_VERSION "([^"]+)"', source).group(1)
         self.assertEqual(re.search(r'set\(PROJECT_VER "([^"]+)"\)', project).group(1), version)
         self.assertIn(f"-{version}.ota", BRIDGE_OTA.name)
@@ -42,7 +42,7 @@ class PublishedArtifactTests(unittest.TestCase):
         self.assertIn(b"/update\0", wrapped)
 
     def test_each_chips_helper_fits_in_front_of_tasmotas_app(self):
-        # Built for size (archive/bridge/espidf/sdkconfig.defaults), so a route can run
+        # Built for size (firmware/helper/espidf/sdkconfig.defaults), so a route can run
         # it at 0x20000 while Tasmota's app at 0xE0000 is still in place, with
         # its Wi-Fi sector and the run's record past it.
         from tools.autoflash import plans
@@ -53,7 +53,7 @@ class PublishedArtifactTests(unittest.TestCase):
                 self.assertLessEqual(len(plans.padded(chip.bridge_app())) + helper.TAIL, layouts.HELPER_MOST)
 
     def test_each_chips_helper_writes_and_checks_what_it_writes(self):
-        # The helper's endpoints, in each chip's build (archive/bridge/README.md).
+        # The helper's endpoints, in each chip's build (firmware/helper/README.md).
         from tools.espressif import chips
         for chip in chips.ALL:
             app = chip.bridge_app()
@@ -77,8 +77,8 @@ class PublishedArtifactTests(unittest.TestCase):
         # the ESP-IDF layer's.
         import re
         from tools.autoflash.runs import ROOT
-        core = (ROOT / "archive/bridge/core/helper_core.c").read_text(encoding="utf-8")
-        espidf = (ROOT / "archive/bridge/espidf/main/platform_espidf.c").read_text(encoding="utf-8")
+        core = (ROOT / "firmware/helper/core/helper_core.c").read_text(encoding="utf-8")
+        espidf = (ROOT / "firmware/helper/espidf/main/platform_espidf.c").read_text(encoding="utf-8")
 
         def body(source, name):
             return re.search(rf"^\w[\w ]* \*?{name}\(.*?\n\}}\n", source, re.MULTILINE | re.DOTALL)[0]
@@ -98,8 +98,8 @@ class PublishedArtifactTests(unittest.TestCase):
         import re
         from tools.espressif import chips
         from tools.autoflash.runs import ROOT
-        core = (ROOT / "archive/bridge/core/helper_core.c").read_text(encoding="utf-8")
-        espidf = (ROOT / "archive/bridge/espidf/main/platform_espidf.c").read_text(encoding="utf-8")
+        core = (ROOT / "firmware/helper/core/helper_core.c").read_text(encoding="utf-8")
+        espidf = (ROOT / "firmware/helper/espidf/main/platform_espidf.c").read_text(encoding="utf-8")
         self.assertNotIn("s_no_fallback", core + espidf)
 
         def body(source, name):
@@ -122,7 +122,7 @@ class PublishedArtifactTests(unittest.TestCase):
         import re
         from tools.espressif import chips
         from tools.autoflash.runs import ROOT
-        source = "\n".join((ROOT / "archive/bridge" / name).read_text(encoding="utf-8") for name in (
+        source = "\n".join((ROOT / "firmware/helper" / name).read_text(encoding="utf-8") for name in (
             "core/helper_core.c", "espidf/main/layout_espidf.c", "espidf/main/platform_espidf.c"))
 
         def body(name):
@@ -141,7 +141,7 @@ class PublishedArtifactTests(unittest.TestCase):
         self.assertIn("flash_digest(plat_table_at(), SECTOR, found)", body("writable"))
         self.assertIn("return LATER_TABLE_OFFSET;", body("plat_table_at"))
         self.assertIn("CONFIG_SPI_FLASH_DANGEROUS_WRITE_ALLOWED=y",
-                      (ROOT / "archive/bridge/espidf/sdkconfig.defaults").read_text(encoding="utf-8").splitlines())
+                      (ROOT / "firmware/helper/espidf/sdkconfig.defaults").read_text(encoding="utf-8").splitlines())
         for chip in chips.ALL:
             image = (ROOT / chip.pin("bridge")["file"]).read_bytes()
             self.assertIn(b"Could not copy the partition table to 0x8000. Nothing was erased.", image, chip.label)
@@ -154,8 +154,8 @@ class PublishedArtifactTests(unittest.TestCase):
         # research build's /nvs among them), copied in.
         import re
         from tools.autoflash.runs import ROOT
-        core = (ROOT / "archive/bridge/core/helper_core.c").read_text(encoding="utf-8")
-        espidf = (ROOT / "archive/bridge/espidf/main/platform_espidf.c").read_text(encoding="utf-8")
+        core = (ROOT / "firmware/helper/core/helper_core.c").read_text(encoding="utf-8")
+        espidf = (ROOT / "firmware/helper/espidf/main/platform_espidf.c").read_text(encoding="utf-8")
         routes = re.search(r"^const hp_route core_routes\[\] = \{\n(.*?)^\};", core, re.MULTILINE | re.DOTALL)[1]
         own = espidf.count("s_routes[count++] = (hp_route){")
         handlers = len(re.findall(r'^    \{"/', routes, re.MULTILINE)) + own

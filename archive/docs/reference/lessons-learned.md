@@ -7,7 +7,7 @@ Each cost real time once. The research they came from is in
 ## Building firmware
 
 **Bridge build settings.** `.gitignore` had `sdkconfig.*`, which also ignored
-`archive/bridge/sdkconfig.defaults`, so the repository silently lacked the
+`firmware/helper/sdkconfig.defaults`, so the repository silently lacked the
 settings v3 was built with, and every rebuild got ESP-IDF's defaults. The
 result booted, aborted at once and the bridge's own fallback put the plug back
 on stock within seconds: it looked like the plug rejecting the image. Diffing

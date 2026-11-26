@@ -198,6 +198,10 @@ copy of what is shared.
 - `devices/<device>/` holds what is one device's alone: its sheet, ESPHome
   configs and modules. A config's path is the `package_import_url` converted
   devices give Home Assistant, so moving one means a new image.
+- `firmware/helper/` is the source of the helper the tool installs on every
+  chip: its shared `core/`, and `espidf/` and `libretiny/`, each family's
+  layer and build. `tools/repo/update_firmware.py` builds it into
+  `artifacts/`.
 - `tests/` mirrors `tools/` (`tests/autoflash/`, `tests/repo/`,
   `tests/ewelink/`, `tests/espressif/`, `tests/beken/`);
   `tests/run.py <directory>` runs one of them.

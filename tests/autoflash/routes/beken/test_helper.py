@@ -1,7 +1,7 @@
 """The Beken routes from Sonoff's firmware on the helper (N1, B4, N2, N3, N4),
 against a stand-in for the BK7238 helper: the stand-in of
 tests/autoflash/test_helper_protocol.py with its LibreTiny layer's rules
-(archive/bridge/libretiny/src/layout_libretiny.c) - the download slot alone
+(firmware/helper/libretiny/src/layout_libretiny.c) - the download slot alone
 written, the bootloader's FAL table named, the run's record in the slot's
 last two sectors, which /restart leaves as it is, and /restart only with a
 whole image there. A made-up device throughout: no firmware is here."""
@@ -426,7 +426,7 @@ class InstallTests(BekenHelperTestCase):
         image = beken_image()
         with mock.patch.object(BekenStandIn, "restart", return_value=(helper_protocol.UNSAFE, b"No.\n")):
             self.install(helper.step_esphome_install, "esphome", image)
-        self.assertIn("switch the device off and on to start ESPHome", output.tell.call_args.args[0])
+        self.assertIn("switch the device off and on now to start ESPHome", output.tell.call_args.args[0])
 
     def test_reached_on_its_own_network_this_computer_is_told_to_go_back_after(self):
         with mock.patch.object(setup_network, "SETUP_HOST", self.host), \

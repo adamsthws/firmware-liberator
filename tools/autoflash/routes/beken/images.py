@@ -37,7 +37,7 @@ PINS = json.loads((ROOT / "artifacts" / "firmware.json").read_text(encoding="utf
 # The version the FOTA container says it is (the S60's bridge is sent the same way).
 FOTA_VERSION = fota_wrap.ANNOUNCED_VERSION
 # What B2 sends from Sonoff's firmware, on every route from it: this tool's
-# installer (the helper, archive/bridge/libretiny/), which then writes the
+# installer (the helper, firmware/helper/libretiny/), which then writes the
 # firmware chosen (routes/beken/helper.py). Published by chip, as each
 # Espressif chip's is, at beken.<chip>.bridge in firmware.json.
 INSTALLER = "installer"

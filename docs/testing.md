@@ -36,8 +36,9 @@ The helper's core, its C code the same for every chip, is tested here too:
 runs its C tests, under the address and undefined-behaviour sanitizers where
 they build: `core_tests.c` with an Espressif chip's layout and the ESP-IDF
 layout rules it is built with, once for each place an Espressif bootloader may
-be; `beken_tests.c` with the BK7238's layout as the helper is built with it
-(`archive/bridge/libretiny/src/layout_libretiny.c`), a made-up bootloader's
+be and once as a platform short of room would build it (`SMALL_PLATFORM`);
+`beken_tests.c` with the BK7238's layout as the helper is built with it
+(`firmware/helper/libretiny/src/layout_libretiny.c`), a made-up bootloader's
 FAL table striped where the S61's has it; and `http_tests.c`, the core's own
 HTTP server over your computer's loopback, its timeouts shortened. Where there
 is no compiler it is skipped; on GitHub's runners, which have one, a missing
@@ -340,7 +341,7 @@ before it:
 - **The device's serial output**: Tasmota's own lines as its settings are
   reset and it restarts, the helper's lines as each write begins, as each sector of the bootloader or
   the partition table is erased, and as it is done
-  (`archive/bridge/core/helper_core.c`), and Sonoff's firmware starting.
+  (`firmware/helper/core/helper_core.c`), and Sonoff's firmware starting.
 - **The run's log**, for a run of an earlier release, which writes no events.
 - **The backup's stop and its read on** (`backup-stopped`, `backup-resumed`),
   and the installer given the Wi-Fi on its own network (`give-wifi`,

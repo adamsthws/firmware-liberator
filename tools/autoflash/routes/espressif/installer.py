@@ -252,11 +252,11 @@ def bridge_on_home_network(ctx: Context, *, timeout: float = 60.0, tasmota: bool
     while time.monotonic() - started < timeout:
         address = ctx.finder.poll()
         if address:
-            body = setup_network.page(address, timeout=3.0)
-            if setup_network.is_bridge_page(body):
+            if setup_network.helper_answers(address, timeout=3.0):
                 output.progress_clear()
                 return address
-            if tasmota and setup_network.is_tasmota_page(body) and tasmota_at_home(ctx):
+            if tasmota and setup_network.is_tasmota_page(setup_network.page(address, timeout=3.0)) \
+                    and tasmota_at_home(ctx):
                 return TASMOTA_HOME
         output.progress(f"looking for the installer on your network... {time.monotonic() - started:.0f}s")
         time.sleep(2.0)
@@ -276,8 +276,7 @@ def back_on_sonoff(ctx: Context) -> bool:
 
 
 def bridge_answers(host: str) -> bool:
-    body = setup_network.page(host, timeout=2.0)
-    return setup_network.is_bridge_page(body)
+    return setup_network.helper_answers(host, timeout=2.0)
 
 
 def has_fallback(host: str) -> bool:
@@ -1004,19 +1003,18 @@ def _wait_for_bridge(ctx: Context, network: str, *, timeout: float | None = None
         if tasmota and setup_network.tasmota_answers():
             output.progress_clear()
             return TASMOTA_THERE
-        body = setup_network.page(setup_network.SETUP_HOST, timeout=2.0)
-        if setup_network.is_bridge_page(body):
+        if setup_network.helper_answers(setup_network.SETUP_HOST, timeout=2.0):
             output.progress_clear()
             output.event("joined", network=network)
             output.say(f"    Connected to {network}.")
             return None
         address = ctx.finder.poll()
         if address:
-            body = setup_network.page(address, timeout=3.0)
-            if setup_network.is_bridge_page(body):
+            if setup_network.helper_answers(address, timeout=3.0):
                 output.progress_clear()
                 return address
-            if tasmota and setup_network.is_tasmota_page(body) and tasmota_at_home(ctx):
+            if tasmota and setup_network.is_tasmota_page(setup_network.page(address, timeout=3.0)) \
+                    and tasmota_at_home(ctx):
                 return TASMOTA_HOME
         output.progress(f"waiting for this computer to join {network}, or the installer "
                         f"to join your Wi-Fi... {time.monotonic() - started:.0f}s")

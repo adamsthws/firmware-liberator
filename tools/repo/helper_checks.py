@@ -21,8 +21,15 @@ ASK_WITHIN = 60
 # What the helper says as it starts, on its serial port, of the network it is
 # on: its own raised, with no Wi-Fi details; or the home network joined.
 OWN_NETWORK, JOINING = b"AP ready", b"joining the home network"
+# The helper's first line as it starts, what started the chip after it
+# (app_main on ESP-IDF, setup on LibreTiny): a restart nobody asked for says
+# what it was.
+STARTED_BY = b"started by "
 # The helper's line as details given do not join (helper_core.c's try_given).
 NOT_JOINED = b"the Wi-Fi details given did not join"
+# What the helper answers POST /restart?again=1 with, the restart a power
+# cycle would make (helper_core.c's restart_handler).
+AGAIN = b"Restarting, as switching the device off and on would.\n"
 # Wi-Fi details no network has (POST /wifi).
 NO_SUCH_NETWORK = {"ssid": "autoflash-no-such-network", "password": "a made-up password"}
 
@@ -90,9 +97,10 @@ def protocol_checks(device: Device, check: Check, *, table_at: int, free_at: int
           b"")
     check("a range badly formed refused", device.ask("/flash?at=0x1000")[0] == helper_protocol.MALFORMED, b"")
     data = bytes(range(256)) * 16 + b"tail"
+    limit = helper_protocol.write_limit(device.info())
     code, said = device.write(own_start + plans.SECTOR, data, table)
     check("a write over its own image refused", code == helper_protocol.UNSAFE, said)
-    code, said = device.write(own_start + plans.SECTOR, b"\0" * plans.WHOLE_LIMIT, table)
+    code, said = device.write(own_start + plans.SECTOR, b"\0" * limit, table)
     check("a refusal before the body is read arrives whole", code == helper_protocol.UNSAFE and said.startswith(b"0x"),
           said)
     code, said = device.write(free_at, data, "0" * 64)
@@ -109,7 +117,7 @@ def protocol_checks(device: Device, check: Check, *, table_at: int, free_at: int
     check("a write beyond the flash refused", code == helper_protocol.UNSAFE, said)
     code, said = device.write(free_at + 0x800, data, table)
     check("a write off a sector's start refused", code == helper_protocol.UNSAFE, said)
-    code, said = device.write(free_at, b"\0" * (plans.WHOLE_LIMIT + 1), table)
+    code, said = device.write(free_at, b"\0" * (limit + 1), table)
     check("a write over the limit refused", code == helper_protocol.MALFORMED, said)
     code, said = device.write(free_at, data, table)
     check("a write", code == 200 and b"written: 2 of 2" in said, said)
@@ -129,14 +137,16 @@ def protocol_checks(device: Device, check: Check, *, table_at: int, free_at: int
     return table
 
 
-def status_when(device: Device, wanted: bytes, within: float) -> bytes:
-    """/status once it says `wanted`, or the last it said within `within` s:
-    the helper is away while it tries Wi-Fi details, or on its own network."""
+def status_when(device: Device, *wanted: bytes, within: float) -> bytes:
+    """/status once it says each of `wanted` at once, or the last it said
+    within `within` s: the helper is away while it tries Wi-Fi details, or on
+    its own network, and says what came of details given before it is back on
+    the home network (helper_core.c's try_given)."""
     deadline, said = time.time() + within, b""
     while time.time() < deadline:
         try:
             code, said = device.ask("/status")
-            if code == 200 and wanted in said:
+            if code == 200 and all(each in said for each in wanted):
                 return said
         except OSError:
             pass

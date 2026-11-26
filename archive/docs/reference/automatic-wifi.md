@@ -7,7 +7,7 @@ was ruled out and why. This was "phase 2" of the project.
 Source references are to Tasmota at the pinned commit
 [`db3ae7e`](https://github.com/arendst/Tasmota/tree/db3ae7e0276fdc38b7aeb241a2a8e33d8ffd6892)
 (the official release and the recovery Safeboot are both built from it) and to
-`archive/bridge/main/main.c` in this repository. Pitfalls met along the way are
+`firmware/helper/main/main.c` in this repository. Pitfalls met along the way are
 collected in [lessons-learned.md](lessons-learned.md).
 
 ## Result
@@ -43,7 +43,7 @@ So a research bridge was built: env `s60-ota-bridge-nvs-probe`
 (`-DBRIDGE_NVS_READOUT`) adds a read-only `GET /nvs` streaming the stock NVS
 partition, and changes nothing else, so a power cycle still returns the plug to
 stock. Research images are not kept, so build it first (`pio run -e
-s60-ota-bridge-nvs-probe` as in `archive/bridge/README.md`, then wrap it with
+s60-ota-bridge-nvs-probe` as in `firmware/helper/README.md`, then wrap it with
 `tools/build_vendor_ota.py`). It is delivered with the normal run and the
 hidden `--bridge` option, which stops the run after C2:
 
@@ -114,7 +114,7 @@ header is present.
   layout in the query. Only once it has joined the home network, it checks the
   template's CRC, fills in the network it joined with (from the Wi-Fi driver,
   so exactly what worked), seals it with Tasmota's CRC and saves it to NVS. The
-  filling code (`archive/bridge/main/tasmota_settings.c`) is compiled by the
+  filling code (`firmware/helper/main/tasmota_settings.c`) is compiled by the
   host tests and must match `tools/autoflash/tasmota_settings.py` byte for byte.
 - **D1** sends the template before uploading Tasmota, then waits for Tasmota on
   the home network at the plug's MAC.

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The stock bootloader's FAL partition table on a BK7238 device: where its
 bootloader installs an update from, read as the helper reads it
-(archive/bridge/libretiny/src/layout_libretiny.c, read_table).
+(firmware/helper/libretiny/src/layout_libretiny.c, read_table).
 
 The bootloader (RT-Thread, FAL and rt_ota) keeps its table at the end of its
 own binary: an entry of 64 bytes for each partition - "01PE", a name and a

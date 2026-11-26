@@ -1047,9 +1047,9 @@ rests on these:
 
 ### The helper on LibreTiny
 
-The helper (`archive/bridge/`) is built for the BK7238 on the same LibreTiny,
-its core the Espressif helper's and its layer `archive/bridge/libretiny/`
-([what differs, and why](../archive/bridge/README.md#each-familys-layer)). Its
+The helper (`firmware/helper/`) is built for the BK7238 on the same LibreTiny,
+its core the Espressif helper's and its layer `firmware/helper/libretiny/`
+([what differs, and why](../firmware/helper/README.md#each-familys-layer)). Its
 build and the emulator showed:
 
 - **The SDK starts BLE whatever the firmware asks.** Wi-Fi's first start

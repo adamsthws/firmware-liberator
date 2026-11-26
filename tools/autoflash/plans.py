@@ -25,7 +25,7 @@ boot selection after it. A plan that changes the partition table writes the
 table last, for the same reason. ESP-IDF's bootloader and the helper start or
 select only an app that verifies: the helper takes any that does for the
 power cut's fallback as it starts (app_main in
-archive/bridge/espidf/main/platform_espidf.c), and
+firmware/helper/espidf/main/platform_espidf.c), and
 whatever it is - Sonoff's firmware, ESPHome, or on the moves from a converted
 device the firmware it ran - it is then whole, never one missing its
 settings. So the helper needs no list of the apps it may fall back to; what
@@ -65,7 +65,7 @@ SONOFF_TABLE_SHA256 = "f63f66bbf23b9e291c7eb5dcf24be820190dacf4bf52af515d9664526
 TABLE_ADDRESS = 0x8000
 OTADATA_SIZE = 0x2000
 # Whole writes are held in the helper's memory while they are written, and it
-# takes no write larger (WRITE_LIMIT in archive/bridge/core/helper_core.h, kept equal
+# takes no write larger (WRITE_LIMIT in firmware/helper/core/helper_core.h, kept equal
 # by a test).
 WHOLE_LIMIT = 0x10000
 

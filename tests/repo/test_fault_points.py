@@ -275,11 +275,11 @@ class WhereCutTests(unittest.TestCase):
 
 
 class HelperLinesTests(unittest.TestCase):
-    """The lines where_cut reads are the helper's own (archive/bridge/: its
+    """The lines where_cut reads are the helper's own (firmware/helper/: its
     core's, and its ESP-IDF layer's for an upload), under its log tag."""
 
     def test_the_helper_says_them(self):
-        bridge = Path(__file__).resolve().parents[2] / "archive/bridge"
+        bridge = Path(__file__).resolve().parents[2] / "firmware/helper"
         core = (bridge / "core/helper_core.c").read_text(encoding="utf-8")
         espidf = (bridge / "espidf/main/platform_espidf.c").read_text(encoding="utf-8")
         for line in ("writing 0x%lx+0x%lx", "erased 0x%lx", "wrote 0x%lx+0x%lx"):

@@ -145,7 +145,7 @@ Every device the tool converts runs on mains, so the sleep saves nothing, and
 each firmware it installs keeps the radio awake:
 
 - **The installer** (the bridge) sets no power saving each time it joins
-  ([its notes](../archive/bridge/README.md)).
+  ([its notes](../firmware/helper/README.md)).
 - **Official Safeboot** starts on the settings the
   tool builds with `SetOption127 1` (`tasmota_settings.awake`), for the upload
   of official Tasmota it takes, and official Tasmota starts on the same.

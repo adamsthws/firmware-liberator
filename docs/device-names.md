@@ -54,12 +54,12 @@ are lost ([Tasmota's own names](#tasmotas-own-names)).
 
 ### The installer (bridge)
 
-- [`archive/bridge/core/helper_core.c`](../archive/bridge/core/helper_core.c):
+- [`firmware/helper/core/helper_core.c`](../firmware/helper/core/helper_core.c):
   `BRIDGE_NAME_FORMAT` (`"autoflash-recovery-%02X%02X"`, from
   `esp_read_mac(..., ESP_MAC_WIFI_STA)` in the ESP-IDF layer), used for the hostname and the
   network. The page title, which the tool recognises the installer by, is in
   `INDEX_HEAD` ("Autoflash bridge"), and the project and log tag are
-  `autoflash_bridge` (`archive/bridge/espidf/`).
+  `autoflash_bridge` (`firmware/helper/espidf/`).
 - Tasmota's settings, which official Safeboot and Tasmota start on, are
   built on your computer with the name in them, at S1:
   `tasmota_settings_nvs()` in
@@ -72,8 +72,8 @@ are lost ([Tasmota's own names](#tasmotas-own-names)).
   hostname that has a `%` in it with its own compiled default
   (`tasmota.ino`).
 - A changed installer is a new version: `PROJECT_VER` in
-  [`archive/bridge/espidf/CMakeLists.txt`](../archive/bridge/espidf/CMakeLists.txt) and
-  `BRIDGE_VERSION` in `archive/bridge/core/helper_core.h` (a test keeps them equal). Build and publish it
+  [`firmware/helper/espidf/CMakeLists.txt`](../firmware/helper/espidf/CMakeLists.txt) and
+  `BRIDGE_VERSION` in `firmware/helper/core/helper_core.h` (a test keeps them equal). Build and publish it
   with `tools/repo/update_firmware.py esp32c3 bridge` and `esp32 bridge`
   ([updating-firmware.md](updating-firmware.md)). The file
   is `artifacts/autoflash-bridge-esp32c3-<version>.ota` on an ESP32-C3 (the
@@ -161,7 +161,9 @@ All in [`tools/autoflash/names.py`](../tools/autoflash/names.py) unless said:
 - `tasmota_at_home()` (`installer.py`) and `note_setup_network()`: the interim name is never
   kept as the device's own.
 - [`tools/autoflash/setup_network.py`](../tools/autoflash/setup_network.py):
-  `BRIDGE_PAGE_MARKERS`, the installer's page title, old and new.
+  `BRIDGE_PAGE_MARKERS`, the installer's page title, old and new, which tells
+  its page from Tasmota's; the installer itself is known by its `/status`
+  (`helper_answers`), page or none.
 - [`tools/autoflash/kinds.py`](../tools/autoflash/kinds.py): per kind of
   device, ESPHome's old names (`esphome_legacy_setup_prefix`,
   `esphome_legacy_prefix`), and the friendly name its ESPHome had before its

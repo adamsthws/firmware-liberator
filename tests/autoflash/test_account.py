@@ -364,6 +364,7 @@ class ModelGuardTests(unittest.TestCase):
         with mock.patch.object(hostsys, "run_tool", side_effect=fake_tool), \
              mock.patch.object(discover_ewelink, "discover") as self.discovered, \
              mock.patch.object(setup_network, "page", return_value=None), \
+             mock.patch.object(setup_network, "helper_answers", return_value=False), \
              mock.patch.object(esphome, "is_esphome", return_value=False), \
              mock.patch.object(openbeken, "is_openbeken", return_value=False), \
              mock.patch.object(firmware_name, "learn", return_value=self.learned) as self.learn, \
@@ -494,8 +495,9 @@ class AlreadyConvertingTests(unittest.TestCase):
     """A device part way through a conversion, or converted, is named before
     eWeLink, whose record of it is out of date, is asked about it."""
 
-    def silent_discover(self, page, running=None):
-        """`running`: "esphome" or "openbeken", if that answers at the address."""
+    def silent_discover(self, page, running=None, installer=False):
+        """`running`: "esphome" or "openbeken", if that answers at the address;
+        `installer`, whether this tool's installer does (its /status)."""
         from types import SimpleNamespace
         from unittest import mock
 
@@ -507,6 +509,7 @@ class AlreadyConvertingTests(unittest.TestCase):
                               account_devices=lambda: [S60])
         asked = account.Asked("1.2.0", "SN-ESP32C3-S60-01", "S60TPG", [], {}, "1001234abc")
         with mock.patch.object(setup_network, "page", return_value=page), \
+             mock.patch.object(setup_network, "helper_answers", return_value=installer), \
              mock.patch.object(esphome, "is_esphome", return_value=running == "esphome"), \
              mock.patch.object(openbeken, "is_openbeken", return_value=running == "openbeken"), \
              mock.patch.object(account, "_ask", return_value=asked) as self.asked, \
@@ -515,8 +518,11 @@ class AlreadyConvertingTests(unittest.TestCase):
             return account.step_discover(ctx)
 
     def test_the_bridge_is_named(self):
-        with self.assertRaisesRegex(errors.Abort, "is on this tool.s installer from an earlier run"):
-            self.silent_discover("<title>Autoflash bridge</title>")
+        # Known by its /status, its page served or not (HELPER_PAGE).
+        for page in ("<title>Autoflash bridge</title>", None):
+            with self.subTest(page=page), \
+                    self.assertRaisesRegex(errors.Abort, "is on this tool.s installer from an earlier run"):
+                self.silent_discover(page, installer=True)
 
     def test_tasmota_is_named(self):
         with self.assertRaisesRegex(errors.Abort, "running Tasmota, not Sonoff's firmware"):

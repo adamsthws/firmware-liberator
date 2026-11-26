@@ -115,7 +115,7 @@ Releases before 4.0.0 went to ESPHome from Sonoff's firmware through this
 OpenBeken, as an *interim firmware* named `autoflash-recovery-CDEF`, which a
 marker sent after its image told it it was, and which erased its own settings
 before the restart into ESPHome. From 4.0.0 the tool's installer does that
-work ([the installer](../../../archive/bridge/README.md#each-familys-layer)),
+work ([the installer](../../../firmware/helper/README.md#each-familys-layer)),
 and this driver has none of it: no marker, no `AutoflashInterim`, nothing done
 before an update's restart. A device an earlier release left on its interim
 firmware runs that release's driver, which still answers `AutoflashInterim`,

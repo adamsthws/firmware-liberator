@@ -56,7 +56,7 @@ static const char *sha_of(const void *data, size_t length)
 {
     static char text[65];
     unsigned char digest[32];
-    mbedtls_sha256(data, length, digest, 0);
+    core_sha256(data, length, digest);
     hex(digest, sizeof(digest), text);
     return text;
 }

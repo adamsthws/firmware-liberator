@@ -295,7 +295,7 @@ Everything up to the installer goes through eWeLink
    Sonoff's firmware saves the download, and on the next restart the
    bootloader installs it in place of Sonoff's. The installer is the same
    program as on an Espressif device, built for the BK7238
-   ([the installer](../archive/bridge/README.md#each-familys-layer)). Should
+   ([the installer](../firmware/helper/README.md#each-familys-layer)). Should
    the bootloader refuse it, Sonoff's firmware starts again, and the tool
    sends the installer again by itself.
 6. **Check the installer has started.** It reads your Wi-Fi from Sonoff's own

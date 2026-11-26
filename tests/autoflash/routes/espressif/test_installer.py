@@ -19,6 +19,10 @@ from tools.autoflash.state import DONE, RunState
 from tools.espressif import dump_stock_flash
 
 
+# What the fakes below give where the helper answers: its /status, which
+# setup_network.helper_answers knows it by, its page served or not.
+HELPER = "bridge 5.0.0\nhome network: joined 192.0.2.51\n"
+
 class BridgeOnHomeNetworkTests(unittest.TestCase):
     """Bridge v4 joins the home network; D1 uploads there instead of asking."""
 
@@ -30,12 +34,13 @@ class BridgeOnHomeNetworkTests(unittest.TestCase):
         ctx = SimpleNamespace(finder=SimpleNamespace(poll=lambda: next(polls, None)))
         clock = iter(range(0, 10_000, 2))
         with mock.patch.object(setup_network, "page", side_effect=lambda host, **_: pages.get(host)), \
+             mock.patch.object(setup_network, "helper_answers", side_effect=lambda host, **_: pages.get(host) == HELPER), \
              mock.patch.object(time, "monotonic", side_effect=lambda: next(clock)), \
              mock.patch.object(time, "sleep"):
             return installer.bridge_on_home_network(ctx, timeout=timeout)
 
     def test_the_bridge_is_found_where_the_device_was(self):
-        bridge = "<title>Autoflash bridge</title>"
+        bridge = HELPER
         self.assertEqual(self.find([None, "192.0.2.51"], {"192.0.2.51": bridge}), "192.0.2.51")
 
     def test_stock_firmware_at_that_address_is_not_the_bridge(self):
@@ -112,6 +117,7 @@ class BackOnSonoffTests(unittest.TestCase):
             return {"seconds": 20}
 
         with mock.patch.object(setup_network, "page", return_value=None), \
+             mock.patch.object(setup_network, "helper_answers", return_value=False), \
              mock.patch.object(installer, "bridge_on_home_network", side_effect=lambda *a, **k: next(found, None)), \
              mock.patch.object(detect, "identify",
                                **({"side_effect": running} if isinstance(running, list) else {"return_value": running})), \
@@ -347,6 +353,7 @@ class WaitForBridgeTests(unittest.TestCase):
                               state=SimpleNamespace(input=lambda key: "192.0.2.51"))
         clock = iter(range(5_000, 105_000, 2))   # a computer up a while
         with mock.patch.object(setup_network, "page", side_effect=lambda host, **_: pages.get(host)), \
+             mock.patch.object(setup_network, "helper_answers", side_effect=lambda host, **_: pages.get(host) == HELPER), \
              mock.patch.object(time, "monotonic", side_effect=lambda: next(clock)), \
              mock.patch.object(time, "sleep"), \
              mock.patch.object(hostsys, "ping_ok", return_value=answering), \
@@ -357,13 +364,13 @@ class WaitForBridgeTests(unittest.TestCase):
                                                  gone_back=gone_back)
 
     def test_a_late_join_of_the_home_network_is_taken(self):
-        bridge = "<title>Autoflash bridge</title>"
+        bridge = HELPER
         self.assertEqual(
             self.wait([None, None, "192.0.2.51"], {"192.0.2.51": bridge}), "192.0.2.51"
         )
 
     def test_joining_the_bridge_network_still_works(self):
-        bridge = "<title>Autoflash bridge</title>"
+        bridge = HELPER
         self.assertIsNone(self.wait([None] * 50, {setup_network.SETUP_HOST: bridge}))
 
     def test_a_device_gone_back_to_sonoffs_firmware_ends_the_wait(self):

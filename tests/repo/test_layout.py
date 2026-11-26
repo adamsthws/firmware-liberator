@@ -353,7 +353,7 @@ class AnchorTests(unittest.TestCase):
 
 
 # A page a file names in its text, a comment say, rather than in a Markdown link.
-NAMED_PAGE = re.compile(r"(?<![\w./-])((?:\.\./)*(?:docs|devices|tools|archive|website|artifacts)/[\w./-]*?\.md)\b")
+NAMED_PAGE = re.compile(r"(?<![\w./-])((?:\.\./)*(?:docs|devices|tools|firmware|archive|website|artifacts)/[\w./-]*?\.md)\b")
 # A published image's source that names a page since moved: its hash is pinned
 # with the image (artifacts/firmware.json), so it cannot change alone. Each is
 # let be only while that image is the one built from it; the build that replaces

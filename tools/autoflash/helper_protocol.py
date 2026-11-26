@@ -1,5 +1,5 @@
 """The helper's HTTP protocol, this computer's side: what the installer (the
-bridge, from 5.0.0 the helper: archive/bridge, its core the same C for every
+bridge, from 5.0.0 the helper: firmware/helper, its core the same C for every
 chip) does once it runs on a device.
 
 The protocol knows addresses, lengths and SHA-256 hashes, nothing of any chip
@@ -19,7 +19,9 @@ the helper writes it, reads it back and refuses what is unsafe:
   own page sends them), tried at once on the radio its own network is on, and
   kept in memory only if they join; /status then says what came of them
   (GIVEN).
-- GET /info, /efuse, /status and POST /restart, as before; and POST /update, a
+- GET /info, /efuse, /status and POST /restart, as before, with
+  /restart?again=1 a restart as a power cycle would make, whatever starts
+  next; and POST /update, a
   whole app image into the other slot, as the bridge always took. /info also
   says, on every chip, the most a write may hold ("write limit", which the
   chip's memory sets) and where the run's record goes ("run record").
@@ -52,7 +54,7 @@ TRY_AGAIN_AFTER = 5.0
 # A block spoilt on the way is sent again sooner: the network answered.
 SPOILT_AGAIN_AFTER = 1.0
 
-# The helper's answers, one meaning each (STATUS_* in archive/bridge/core/helper_core.h;
+# The helper's answers, one meaning each (STATUS_* in firmware/helper/core/helper_core.h;
 # a test keeps both alike): refused, and the same again would be too - a
 # request badly formed, one unsafe, a range outside the flash; the body cut
 # off or spoilt on the way, nothing written; the device's own failure (the
@@ -149,7 +151,7 @@ def own_image(info: dict[str, str]) -> tuple[int | None, int | None]:
 
 
 # /info's lines every helper gives, whatever its chip (info_handler in
-# archive/bridge/core/helper_core.c; a test keeps them alike): the most one
+# firmware/helper/core/helper_core.c; a test keeps them alike): the most one
 # write holds, in bytes, and where the run's record goes ("0x2b2000", or
 # "none" where the helper has no room for one).
 WRITE_LIMIT_LINE, RECORD_LINE = "write limit", "run record"
@@ -344,6 +346,14 @@ class Helper:
         """Sent once: an answer lost may be the helper restarting already
         (NoAnswer), which only what starts next can tell."""
         return self._text("/restart", b"", tries=1)
+
+    def restart_again(self) -> str:
+        """A restart as switching the device off and on would make, whatever
+        starts next - the helper again, where it is the next start - its
+        Wi-Fi sector cleared first: never the helper leaving for what the run
+        wrote, so the caller writes nothing of the run's record. Sent once,
+        as restart()."""
+        return self._text("/restart?again=1", b"", tries=1)
 
     # ----------------------------------------------------------------- plans
     def run(self, plan: plans.Plan, *, progress: Callable[[int, int], None] | None = None,

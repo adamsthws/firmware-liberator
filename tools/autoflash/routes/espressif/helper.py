@@ -181,7 +181,7 @@ SIMULATED_RECORD_FAILURES = 0
 
 
 # The helper's own slot past its image (plat_tail and plat_record_at in
-# archive/bridge/espidf/main/platform_espidf.c): its Wi-Fi sector first, where
+# firmware/helper/espidf/main/platform_espidf.c): its Wi-Fi sector first, where
 # a move's upload puts the details it joins with, sent trailing the image
 # (helper_protocol.with_wifi); a sector left for the erase an upload of the
 # helper makes past what it is sent (esp_ota_begin); then the run's record,
@@ -353,7 +353,7 @@ def other_app_slot(helper: Helper, table: bytes) -> bool:
                for _, kind, subtype, offset, _, _ in layouts.entries(table))
 
 
-def hand_back_to_safeboot(ctx: Context, helper: Helper) -> None:
+def hand_back_to_safeboot(ctx: Context, helper: Helper) -> bool:
     """The helper, on a Tasmota table with no slot beside it, restarted into
     Tasmota's safeboot - the factory app, where the bootloader goes once
     there is no boot selection - its own boot selection cleared through the
@@ -363,13 +363,13 @@ def hand_back_to_safeboot(ctx: Context, helper: Helper) -> None:
     with no boot selection at all the bootloader starts the factory app
     already, but the helper cannot tell where it would restart into, and
     refuses: the person is told to switch the device off and on
-    (restart_helper), which starts it."""
+    (restart_helper), which starts it. Whether the helper began the restart."""
     table = helper.read(plans.TABLE_ADDRESS, plans.SECTOR)
     selection = next(((offset, size) for _, kind, subtype, offset, size, _ in layouts.entries(table)
                       if (kind, subtype) == (1, 0x00)), None)
     if selection is not None:
         helper.erase(*selection, plans.sha256(table))
-    restart_into(ctx, helper, "Tasmota's safeboot", event="hand-back")
+    return restart_into(ctx, helper, "Tasmota's safeboot", event="hand-back")
 
 
 def tasmota_safeboot_whole(helper: Helper) -> bool:
@@ -478,18 +478,21 @@ def came_from(ctx: Context, helper: Helper) -> str | None:
     return found
 
 
-def restart_into(ctx: Context, helper: Helper, into: str, event: str | None = None) -> None:
+def restart_into(ctx: Context, helper: Helper, into: str, event: str | None = None) -> bool:
     """The helper restarted into `into`, this computer back on the usual
-    Wi-Fi where it reached the helper on the helper's own network. The run's
-    record is written complete first (write_record), the helper's part of
-    the run done: left in its slot, a later run's helper may find it there.
-    `event`: the phase faults are timed by, as it restarts."""
+    Wi-Fi where it reached the helper on the helper's own network: whether
+    the restart began, the person asked to switch the device off and on
+    where not (restart_helper). The run's record is written complete first
+    (write_record), the helper's part of the run done: left in its slot, a
+    later run's helper may find it there. `event`: the phase faults are timed
+    by, as it restarts."""
     write_record(ctx, helper, complete=True)
     if event:
         output.event("phase", phase=event)
-    restart_helper(helper, into)
+    began = restart_helper(helper, into)
     if helper.host == setup_network.SETUP_HOST:
         installer.back_to_usual_wifi()
+    return began
 
 
 def restarts_into_sonoff(host: str) -> bool:
@@ -868,11 +871,14 @@ def step_hand_back(ctx: Context) -> dict[str, Any]:
     kept as they were, so the update uploads Tasmota to it (U5) as any
     update of Tasmota's. Done where the safeboot answers already."""
     if not on_tasmota_safeboot(ctx):
-        hand_back_to_safeboot(ctx, reach(ctx))
+        restarted = hand_back_to_safeboot(ctx, reach(ctx))
         began = time.monotonic()
         while not on_tasmota_safeboot(ctx):
             if time.monotonic() - began > HANDED_BACK_WITHIN:
-                raise errors.Transient("Tasmota's safeboot did not answer after the installer restarted into it")
+                raise errors.Transient("Tasmota's safeboot did not answer "
+                                       + ("after the installer restarted into it" if restarted else
+                                          "after the device was to be switched off and on, the installer not "
+                                          "restarting into it"))
             time.sleep(5)
     return {"safeboot": True}
 

@@ -61,7 +61,8 @@ test("only archive/ is kept out of search results", () => {
   for (const address of ["archive", "archive/bridge", "/archive", "/archive/docs/reference/ota-findings"]) {
     assert.ok(retired(address), address);
   }
-  for (const address of ["", "/", "docs/emulator", "/devices/sonoff-s61", "/archived", "/docs/archive"]) {
+  for (const address of ["", "/", "docs/emulator", "/devices/sonoff-s61", "/archived", "/docs/archive",
+    "firmware/helper"]) {
     assert.ok(!retired(address), address);
   }
 });
