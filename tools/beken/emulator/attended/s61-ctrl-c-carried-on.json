@@ -1,5 +1,5 @@
 {
- "about": "An S61 from Sonoff's firmware to OpenBeken, Ctrl-C as the new firmware is sent, then Enter at the countdown: the run carries on",
+ "about": "An S61 from Sonoff's firmware to OpenBeken, Ctrl-C as the installer is sent, then Enter at the countdown: the run carries on",
  "covers": [
   "from-sonoff",
   "ctrl-c-carried-on"
@@ -41,7 +41,7 @@
    "times": 3
   },
   {
-   "when": "Stage +\\d+ - Sending the new firmware +- Underway",
+   "when": "Stage +\\d+ - Sending installer firmware +- Underway",
    "type": "\u0003",
    "anywhere": true
   },

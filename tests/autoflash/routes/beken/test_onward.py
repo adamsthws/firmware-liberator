@@ -434,7 +434,13 @@ class FromTheInterimFirmwareTests(unittest.TestCase):
                 with mock.patch.object(source.unlock, "identify", return_value=running), \
                         mock.patch.object(source.hostsys, "mac_of", return_value=None), \
                         mock.patch.object(source.output, "say"):
-                    self.assertEqual(source.find_current_firmware(ctx), running)
+                    if interim:
+                        # An earlier release's interim firmware: found, and not
+                        # carried on, nothing written (routes/beken/source.py).
+                        with self.assertRaisesRegex(errors.Abort, "the interim firmware an earlier release"):
+                            source.find_current_firmware(ctx)
+                    else:
+                        self.assertEqual(source.find_current_firmware(ctx), running)
                 self.assertEqual(run.input("device_kind"), "sonoff-s61")
         # Answering otherwise the second time: never guessed at.
         with tempfile.TemporaryDirectory() as tmp:

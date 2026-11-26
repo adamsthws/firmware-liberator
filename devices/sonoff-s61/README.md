@@ -21,7 +21,7 @@ button, LEDs and meter work.
 S61STPF on stock 1.1.0, none converted yet.
 
 - Two, one device's run and the run carrying it on, sent the interim firmware
-  whole (B2), but it never answered on the Wi-Fi (J1). Both stopped at the
+  releases before 4.0.0 sent whole (B2), but it never answered on the Wi-Fi (J1). Both stopped at the
   question to switch the device off and on, without that being done, so
   whether its bootloader installed the image is not known: switched off and
   on, a device still on Sonoff's firmware is told apart (arrival.until_back).
@@ -91,11 +91,11 @@ which its author checked on hardware, and which agrees with the stock driver.
   repository holds no Sonoff firmware.
 - **How it is converted**: by the tool's Beken route,
   [`tools/autoflash/routes/beken/`](../../tools/autoflash/routes/beken/).
-  Sonoff's firmware takes the first firmware as an update pushed through
-  eWeLink; OpenBeken and ESPHome each take the next firmware as an update of
-  their own; Sonoff's firmware comes back as **Back to Sonoff** says. The backup is
-  taken through OpenBeken's flash reads after the first conversion, so a run to
-  ESPHome installs OpenBeken first, as the interim firmware, to take it.
+  Sonoff's firmware takes the tool's installer as an update pushed through
+  eWeLink; the installer backs the device up and writes the firmware chosen
+  into the download slot; OpenBeken and ESPHome each take the next firmware as
+  an update of their own; Sonoff's firmware comes back as **Back to Sonoff**
+  says.
   [The run, step by step](../../docs/what-happens.md#a-beken-device) gives each
   step and its ID. A run back to Sonoff's firmware ends with K3: eWeLink shows
   the device online, and it answers there.

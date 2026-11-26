@@ -138,6 +138,25 @@ class StandIn:
             if at == self.layout.otadata and data == plans.otadata_selecting(slot):
                 self.selected = slot
 
+    def info(self) -> str:
+        """What /info says (helper_core.c's info_handler, platform_espidf.c's lines)."""
+        return (f"bridge 5.0.0\nchip: esp32c3\nflash size: {len(self.flash)}\n"
+                f"partition table sha256: {self.table()}\n"
+                f"own image: 0x{self.own[0]:x} to 0x{self.own[1]:x}\n"
+                f"write limit: {self.limit}\n"
+                f"run record: 0x{self.own[1] + 2 * SECTOR:x}\n"
+                + (f"running slot: ota_0 at 0x{layouts.TASMOTA_APP0:x}, 0x2d0000 bytes\n" if self.app0 else
+                   f"running slot: ota_{self.running} at 0x{self.layout.ota[self.running]:x}, "
+                   f"0x{self.layout.slot_size:x} bytes\n")
+                + f"fallback slot: {self.fallback_line()}\n")
+
+    def efuse(self) -> bytes | None:
+        from tests.autoflash.test_records import efuse_with_mac
+        return efuse_with_mac(self.mac)
+
+    def restart(self) -> tuple[int, bytes]:
+        return self.restart_answer, b"Restarting.\n"
+
     def refusal(self, at: int, length: int, whole: bool, table: str) -> str | None:
         if at % SECTOR or not length or at + length > len(self.flash):
             return "not whole sectors inside the flash"
@@ -205,20 +224,10 @@ def serve(stand_in: StandIn) -> tuple[http.server.HTTPServer, str]:
                 return self.answer(200, b"bridge 5.0.0\nhome network: joined 192.0.2.50\n" + stand_in.given.encode()
                                    + fallback)
             if path == "/efuse":
-                from tests.autoflash.test_records import efuse_with_mac
-                return self.answer(200, efuse_with_mac(stand_in.mac))
+                efuse = stand_in.efuse()
+                return self.answer(200, efuse) if efuse is not None else self.answer(404, b"Not found.\n")
             if path == "/info":
-                return self.answer(200, (f"bridge 5.0.0\nchip: esp32c3\nflash size: {len(stand_in.flash)}\n"
-                                        f"partition table sha256: {stand_in.table()}\n"
-                                        f"own image: 0x{stand_in.own[0]:x} to 0x{stand_in.own[1]:x}\n"
-                                        f"write limit: {stand_in.limit}\n"
-                                        f"run record: 0x{stand_in.own[1] + 2 * SECTOR:x}\n"
-                                        + (f"running slot: ota_0 at 0x{layouts.TASMOTA_APP0:x}, 0x2d0000 bytes\n"
-                                           if stand_in.app0 else
-                                           f"running slot: ota_{stand_in.running} at "
-                                           f"0x{stand_in.layout.ota[stand_in.running]:x}, "
-                                           f"0x{stand_in.layout.slot_size:x} bytes\n")
-                                        + f"fallback slot: {stand_in.fallback_line()}\n").encode())
+                return self.answer(200, stand_in.info().encode())
             if ("at" in q) != ("len" in q):
                 return self.answer(helper_protocol.MALFORMED, b"A range is at= and len=, in bytes.\n")
             at, length = int(q.get("at", "0"), 0), int(q.get("len", str(len(stand_in.flash))), 0)
@@ -235,7 +244,7 @@ def serve(stand_in: StandIn) -> tuple[http.server.HTTPServer, str]:
                 return None
             if path == "/restart":
                 self.drain()
-                return self.answer(stand_in.restart_answer, b"Restarting.\n")
+                return self.answer(*stand_in.restart())
             if path == "/update":
                 stand_in.updates.append(self.rfile.read(int(self.headers.get("Content-Length", "0"))))
                 stand_in.others.discard(1 - stand_in.running)
@@ -358,6 +367,19 @@ class HelperProtocolTests(StandInTestCase):
         self.assertEqual(self.helper.sha256(plans.TABLE_ADDRESS, SECTOR), LAYOUT.table_sha256)
         with self.assertRaises(Refused):
             self.helper.read(0x3FF000, 0x2000)
+
+    def test_a_checked_read_is_read_again_until_it_is_what_the_device_hashes(self):
+        self.device.flash[0x100000:0x101000] = b"\x42" * SECTOR
+        # Cut off once on the way, the read is asked again whole.
+        self.device.fail = [("/flash", -1)]
+        self.assertEqual(self.helper.read_checked(0x100000, SECTOR), b"\x42" * SECTOR)
+        # Arriving otherwise than the device hashes it, as often as it is tried.
+        with mock.patch.object(Helper, "read", return_value=b"\x41" * SECTOR) as read, \
+                self.assertRaisesRegex(HelperError, "arrived other than the device has it"):
+            self.helper.read_checked(0x100000, SECTOR, tries=3)
+        self.assertEqual(read.call_count, 3)
+        with self.assertRaisesRegex(HelperError, "outside the flash"):
+            self.helper.read_checked(0x3FF000, 0x2000)
 
     def test_an_app_goes_in_blocks_then_the_selection_whole(self):
         image = bytes(range(256)) * 0x1100 + b"end"   # a little over 0x110000 bytes

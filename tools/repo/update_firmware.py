@@ -1094,7 +1094,7 @@ def command_openbeken(args: argparse.Namespace) -> int:
                                     "CHANGELOG.md: the device's OpenBeken is this version"]),
                 *version_left(texts),
                 "python3 tests/run.py (tests/repo/test_firmware_pins.py checks the docs)",
-                "the emulator: tools/beken/emulator/fault_suite.py prep, then the six scenarios "
+                "the emulator: tools/beken/emulator/fault_suite.py prep, then the scenarios its list openbeken names "
                 "(docs/updating-firmware.md)"])
     return 0
 

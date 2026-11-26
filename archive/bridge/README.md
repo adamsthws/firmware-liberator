@@ -312,12 +312,20 @@ the helper again.
 **The run's record of itself.** The computer keeps a small record of the run
 on the device - the kind, the firmware it goes to, its options, whether a
 backup was taken (`tools/autoflash/run_record.py`) - so a computer with no
-record of the run can carry it on. It goes in the helper's own slot, two
-sectors two past its image, beyond its Wi-Fi sector (`helper.record_at`): Sonoff's own update
-erases that slot whole as it installs the helper (seen in the emulator, where
-the S60's slot held an earlier Sonoff app of 1.4 MB and nothing of it was left
-past the helper, and in real S60s' backups), so nothing there is Sonoff's or
-an earlier run's; a restore writes nothing there (`plans.back_to_sonoff`
+record of the run can carry it on. As the helper leaves for what the run
+wrote - each restart the computer asks of it into another firmware
+(`helper.restart_into`), Tasmota's safeboot handed the device back among them
+- the computer writes it once more, complete (`run_record.COMPLETE`): from
+then on it is the run's history, which no run carries on. It goes in the
+helper's own slot, two sectors past its image, beyond its Wi-Fi sector
+(`helper.record_at`): Sonoff's own update erases that slot whole as it
+installs the helper (seen in the emulator, where the S60's slot held an
+earlier Sonoff app of 1.4 MB and nothing of it was left past the helper, and
+in real S60s' backups), so nothing there is Sonoff's or an earlier run's; a
+move's upload of the helper, from ESPHome or Tasmota, fills the slot only as
+far as its image, so an earlier run's record, complete, may be found past it,
+and is left out (`run_record.found_on`); a restore writes nothing there
+(`plans.back_to_sonoff`
 writes Sonoff's app, settings, `phy` and boot selection only); and no route
 writes there while the helper runs. Not at the slot's end: on `ota_1` that is
 the Sonoff identity's sector (0x3FF000) and, once Tasmota's table is in,
@@ -465,12 +473,14 @@ built. Where it differs from ESP-IDF's, and why:
   bootloader before anything is written, the helper starting again
   ([seen in the emulator](../../docs/beken-research.md#what-the-bootloader-checks)).
 - **The run's record is the slot's last two sectors** (`0x3DE000`, `run record`
-  in `/info`) and is erased, and read back clear, as `POST /restart` leaves
-  (`plat_record_cleared_on_leaving`): Sonoff's updater keeps whatever lies past
-  the file it writes into the slot, so a record left there would be read by a
-  later helper as its own run's. Not past the image, as on ESP-IDF: ESPHome,
-  written into the slot from its start, would write over it in the very step
-  that needs it.
+  in `/info`). `POST /restart` leaves it as it is: the computer has written it
+  complete first, the run's history, which no later run carries on. Sonoff's
+  updater keeps whatever lies past the file it writes into the slot, and the
+  bootloader, once it has installed from the slot, erases the image there from
+  the slot's start (`ota_erase_dl_rbl`) and leaves the slot's end, the record,
+  as it was (`helper_check.py`'s restart group), so a later run's helper finds
+  it there. Not past the image, as on ESP-IDF: ESPHome, written into the
+  slot from its start, would write over it in the very step that needs it.
 - **No Wi-Fi sector.** Every firmware that sends the helper (Sonoff's) keeps its
   Wi-Fi in its own EasyFlash store, which the helper reads as the device's
   ESPHome does (`devices/shared-esphome/ef40.h`), read-only; no move sends it
@@ -487,13 +497,20 @@ built. Where it differs from ESP-IDF's, and why:
   lwIP's sockets): LibreTiny's WebServer reads a body whole into a string
   before any handler runs, so a binary body is cut at its first NUL and nothing
   can be refused before it is read. It answers as `esp_http_server` does: one
-  request at a time on one task, receives and sends that wait at most 20 s, a
-  refused body read and dropped to its `Content-Length` so the refusal arrives
-  whole, chunked answers for `/flash` and the page, and httpd's own refusals
-  (404, 405, 431 for a request's line and headers past 2 KiB, 501 for a body
-  sent in chunks). Every answer says `Connection: close`, and the server waits a
-  moment for the computer to close first, so the closed connection's TIME_WAIT
-  is the computer's, not the device's.
+  request at a time on one task, a body's receives and the answer's sends that
+  wait at most 20 s, a refused body read and dropped so the refusal arrives
+  whole, chunked answers for `/flash` and the page, its headers in httpd's
+  order, and httpd's own refusals (404, 405, 408, 431 for a request's line and
+  headers past 2 KiB, 501 for a body sent in chunks). No slow or idle computer
+  holds up another: it watches every connection at once and takes one only
+  once its request has begun to come, closing one that sends nothing for
+  `HEAD_WITHIN_S`; a request's line and headers must all come within
+  `HEAD_WITHIN_S` of their first byte (else 408); and a refused body is
+  dropped no further than `DRAIN_MOST`, a whole write, and for no longer than
+  `DRAIN_WITHIN_S`, then the connection is closed. Every answer says
+  `Connection: close`, and the server waits a moment for the computer to
+  close first, so the closed connection's TIME_WAIT is the computer's, not the
+  device's.
 - **The link is read each second** from the SDK's own station status, not left
   to events: LibreTiny drops the SDK's deauthentication events. And a password
   refused ends as the station's own supplicant leaving the key handshake, which
@@ -510,6 +527,18 @@ built. Where it differs from ESP-IDF's, and why:
   it out (`CFG_SUPPORT_BLE=0`), as ESPHome's builds for the BK7238 do.
 - **`WRITE_LIMIT` is 64 KiB here too**: with Wi-Fi joined and 64 KiB writes made,
   49,056 bytes of heap were the least free.
+
+**On the computer**, every Beken route from Sonoff's firmware uses it as the
+Espressif routes do (`tools/autoflash/routes/beken/helper.py`): B2 sends it
+through eWeLink; N1 finds it, on the home network or its own, given the Wi-Fi
+there (`installer.give_installer_wifi`), writes the run's record where `/info`
+says, and reads the bootloader to check its table (`tools/beken/fal.py`); B4
+reads the device's own data range by range, each against `/flash-sha256`; N2,
+N3 and N4 write ESPHome, OpenBeken or Sonoff's firmware into the download slot
+as a plan (`plans.download_slot`), the header last, every image checked first
+as the bootloader checks it, then `POST /restart`. The moves between converted
+firmwares need no helper on Beken: every firmware there takes the next into
+the same slot.
 
 `tools/beken/emulator/helper_check.py` tries the BK7238's published build in
 the Beken emulator, installed by the stock bootloader from the public S61

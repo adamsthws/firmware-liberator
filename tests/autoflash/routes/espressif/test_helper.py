@@ -1,6 +1,7 @@
 """The routes from Sonoff's firmware on the helper (D5, I1, S1, and R1 from
 the installer), against the stand-in helper of
 tests/autoflash/test_helper_protocol.py."""
+import dataclasses
 import hashlib
 import tempfile
 import unittest
@@ -820,6 +821,42 @@ class RecordTests(HelperTestCase):
         self.assertEqual(self.device.writes, [])
         self.assertIn("holds something else", output.log_only.call_args.args[0])
 
+    def test_as_the_helper_leaves_it_is_written_complete_before_the_restart(self):
+        WRITE_RECORD(self.ctx, helper_protocol.Helper(self.host))
+        with mock.patch.object(helper, "write_record", WRITE_RECORD), \
+                mock.patch.object(helper, "restart_helper",
+                                  side_effect=lambda *_: self.assertEqual(self.record()[2].status,
+                                                                          run_record.COMPLETE)) as restarted:
+            helper.restart_into(self.ctx, helper_protocol.Helper(self.host), "ESPHome", event="esphome-restart")
+        restarted.assert_called_once()
+        self.assertEqual((self.record()[2].run, self.record()[2].firmware),
+                         (self.ctx.state.data["run_id"], "esphome"))
+        output.event.assert_called_with("phase", phase="esphome-restart")
+        self.assertIsNone(helper.record_of(self.host))   # the run's history, carried on by none
+
+    def test_a_later_moves_helper_carries_nothing_on_by_an_earlier_runs_complete_record(self):
+        # The stale record: an earlier conversion's left in the helper's slot,
+        # where a later move's helper, uploaded over ESPHome into that slot,
+        # ends short of it. Complete, it is that run's history.
+        earlier = run_record.Record(kind="sonoff-s60", firmware="esphome", chip="esp32c3", flash_size=0x400000,
+                                    mac_sha256=run_record.mac_sha256(MAC), run="earlier", begun="2026-11-01",
+                                    table_sha256=LAYOUT.table_sha256, backup_taken=True, sonoff_whole=False,
+                                    status=run_record.COMPLETE)
+        self.device.flash[self.at:self.at + plans.SECTOR] = run_record.encode(earlier, 1)
+        self.assertIsNone(helper.record_of(self.host))
+        self.assertIn("a run that is over", output.log_only.call_args.args[0])
+        output.tell.assert_not_called()
+        # This move's own then goes in beside it, and is the one found.
+        self.ctx.state.set_input("source", "esphome")
+        WRITE_RECORD(self.ctx, helper_protocol.Helper(self.host), move=True)
+        found = helper.record_of(self.host)
+        self.assertEqual((found.run, found.status, found.came_from, found.backup_taken),
+                         (self.ctx.state.data["run_id"], run_record.RUNNING, "esphome", False))
+        # Under way still, the same record is carried on.
+        self.device.flash[self.at:self.at + plans.SECTOR] = run_record.encode(
+            dataclasses.replace(earlier, status=run_record.RUNNING), 9)
+        self.assertEqual(helper.record_of(self.host).run, "earlier")
+
 
 class OnTasmotaSafebootTests(unittest.TestCase):
     """Whether S1 is done already: the device answers as Tasmota's safeboot,
@@ -919,11 +956,31 @@ class SonoffBackTests(HelperTestCase):
         for start, end in ((0x9000, 0x20000), (LAYOUT.ota[0], LAYOUT.ota[0] + 0x3000)):
             self.device.flash[start:end] = flash[start:end]
 
+    def recorded(self):
+        """Whether each record helper.write_record was asked for was complete."""
+        return [call.kwargs.get("complete", False) for call in helper.write_record.call_args_list]
+
     def test_where_sonoffs_firmware_is_still_there_it_is_started_again(self):
         self.as_backed_up()
-        with mock.patch.object(installer, "restart_into_sonoff", return_value=True):
+        with mock.patch.object(installer, "restart_bridge", return_value=True), \
+                mock.patch.object(installer, "sonoff_back", return_value=True):
             self.assertEqual(self.back()[0], {"restarted": True})
         self.assertEqual(self.device.writes, [])
+        self.assertEqual(self.recorded(), [True])
+
+    def test_a_restart_into_sonoffs_firmware_refused_leaves_the_record_running(self):
+        # Seen by review: the record was written complete before a restart
+        # that did not happen, and the run went on to write Sonoff's firmware
+        # back, its record saying it was done.
+        self.as_backed_up()
+        with mock.patch.object(installer, "restart_bridge", return_value=False), \
+                mock.patch.object(installer, "sonoff_back") as waited:
+            result, _ = self.back()
+        waited.assert_not_called()
+        self.assertEqual(result["from"], "backup")
+        # Complete, then running again, then complete as the helper leaves
+        # for the Sonoff firmware it wrote back.
+        self.assertEqual(self.recorded(), [True, False, True])
 
     def test_on_the_way_back_no_bootloader_is_written(self):
         # Seen by review: the way back wrote ESPHome's bootloader where a
@@ -937,7 +994,8 @@ class SonoffBackTests(HelperTestCase):
         # runs, so they were taken for written over, and R1 put older ones back.
         self.as_backed_up()
         self.device.flash[0x9000:0x9010] = b"\x77" * 0x10   # its NVS, written to since
-        with mock.patch.object(installer, "restart_into_sonoff", return_value=True):
+        with mock.patch.object(installer, "restart_bridge", return_value=True), \
+                mock.patch.object(installer, "sonoff_back", return_value=True):
             self.assertEqual(self.back()[0], {"restarted": True})
         self.assertEqual(self.device.writes, [])
 
@@ -1062,7 +1120,8 @@ class RestartWrittenTests(unittest.TestCase):
             with self.subTest(firmware=firmware):
                 result, restarted = self.restart(firmware, project)
                 self.assertEqual(result, {"restarted": True})
-                restarted.assert_called_once_with(mock.ANY, mock.ANY, helper.STARTS[firmware])
+                restarted.assert_called_once_with(mock.ANY, mock.ANY, helper.STARTS[firmware],
+                                                  event=f"{firmware}-restart")
 
     def test_the_runs_own_esphome_build_is_its_own_whatever_it_calls_itself(self):
         # Seen in review: a build of the person's own, the run's --esphome,
@@ -1097,7 +1156,7 @@ class HandBackTests(unittest.TestCase):
                 mock.patch.object(helper, "hand_back_to_safeboot") as handed, \
                 mock.patch.object(helper.time, "sleep"):
             self.assertEqual(helper.step_hand_back(ctx), {"safeboot": True})
-        handed.assert_called_once_with(found)
+        handed.assert_called_once_with(ctx, found)
         with mock.patch.object(helper, "on_tasmota_safeboot", return_value=True), \
                 mock.patch.object(helper, "reach") as reached:
             self.assertEqual(helper.step_hand_back(ctx), {"safeboot": True})
@@ -1112,18 +1171,23 @@ class HandBackToSafebootTests(unittest.TestCase):
         from tests.autoflash.test_plans import tasmota_table_with
         from tests.espressif.test_layouts import sector_of
         table = tasmota_table_with()
-        found = SimpleNamespace(read=mock.Mock(return_value=table), erase=mock.Mock())
+        ctx = SimpleNamespace()
+        found = SimpleNamespace(read=mock.Mock(return_value=table), erase=mock.Mock(), host="192.0.2.50")
         with mock.patch.object(helper, "restart_helper") as restarted, \
+                mock.patch.object(helper, "write_record") as recorded, \
                 mock.patch.object(helper.output, "event") as said:
-            helper.hand_back_to_safeboot(found)
+            helper.hand_back_to_safeboot(ctx, found)
         found.erase.assert_called_once_with(plans.TASMOTA_OTADATA, plans.OTADATA_SIZE, plans.sha256(table))
         restarted.assert_called_once_with(found, "Tasmota's safeboot")
         said.assert_called_once_with("phase", phase="hand-back")
+        # The run's record complete as it leaves: what the safeboot uploads
+        # next fills app0 only as far as its image.
+        recorded.assert_called_once_with(ctx, found, complete=True)
         # With none, the bootloader starts the safeboot already: only the restart.
         without = sector_of([entry for entry in helper.layouts.entries(table) if entry[1:3] != (1, 0)])
-        found = SimpleNamespace(read=mock.Mock(return_value=without), erase=mock.Mock())
-        with mock.patch.object(helper, "restart_helper") as restarted:
-            helper.hand_back_to_safeboot(found)
+        found = SimpleNamespace(read=mock.Mock(return_value=without), erase=mock.Mock(), host="192.0.2.50")
+        with mock.patch.object(helper, "restart_helper") as restarted, mock.patch.object(helper, "write_record"):
+            helper.hand_back_to_safeboot(ctx, found)
         found.erase.assert_not_called()
         restarted.assert_called_once_with(found, "Tasmota's safeboot")
 

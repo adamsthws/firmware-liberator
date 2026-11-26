@@ -15,8 +15,9 @@ from tools.autoflash.routes.beken import images, stock
 if TYPE_CHECKING:
     from tools.autoflash.context import Context
 
-# The steps that write to the device, which happen once.
-DESTRUCTIVE_STEPS = {"B2", "J2", "J4", "O1", "O2", "E1", "E2", "U1", "U3"}
+# The steps that write to the device. With them, those of earlier releases'
+# routes, which their runs' records hold (runs.wrote_nothing reads them).
+DESTRUCTIVE_STEPS = {"B2", "N2", "N3", "N4", "O1", "O2", "E1", "E2", "U1", "U3", "J2", "J4"}
 
 
 # How long a device just switched on may take to answer, before its record is judged.
@@ -37,12 +38,12 @@ def still_installed(ctx: Context, wait: float = ANSWER_WAIT) -> tuple[bool, str]
 
 def evidence_installed(ctx: Context) -> tuple[bool | None, str]:
     """Whether a step cut off got its image onto the device: the device answers as
-    the firmware the run installs, or still as the one it left - the interim
-    firmware, on a run from Sonoff's that has one (J2)."""
+    the firmware the run installs, or still as the one it left - the installer,
+    on a run from Sonoff's firmware, which writes it (N2, N3, N4)."""
     host = ctx.state.input("device_ip")
     firmware, source = runs.run_firmware(ctx.state), runs.run_source(ctx.state)
-    if source == "sonoff" and firmware in images.INTERIM:
-        source = "interim"
+    if source == "sonoff":
+        source = images.INSTALLER
     leaving = detect.NAMES.get(source, source)
     running = detect.identify(host, timeout=3.0) if host else None
     if running == firmware or (firmware == "sonoff" and running is None and not detect.answers_as_tasmota(host)):
@@ -56,6 +57,9 @@ def evidence_installed(ctx: Context) -> tuple[bool | None, str]:
 # What a step cut off part way may have left: the device says, by what it answers as.
 ATTEMPTED_EVIDENCE: dict[str, Callable[["Context"], tuple[bool | None, str]]] = {
     "B2": stock.evidence_pushed,
+    "N2": evidence_installed,
+    "N3": evidence_installed,
+    "N4": evidence_installed,
     "J2": evidence_installed,
     "J4": evidence_installed,
     "O1": evidence_installed,

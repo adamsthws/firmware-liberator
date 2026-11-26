@@ -6,9 +6,9 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from tools.autoflash import detect, report, routes, state
+from tools.autoflash import routes, state
 from tools.autoflash.routes import beken
-from tools.autoflash.routes.beken import images, onward
+from tools.autoflash.routes.beken import arrived, helper
 
 
 MAC = "12:34:56:ab:cd:ef"
@@ -17,18 +17,25 @@ MAC = "12:34:56:ab:cd:ef"
 class RouteTests(unittest.TestCase):
     def test_every_direction_is_one_move_and_a_check(self):
         for firmware, source, expected in (
-            ("openbeken", "sonoff", ["A0", "A1", "A3", "B1", "B2", "K1", "B4"]),
-            # Through the interim firmware, the backup taken on it.
-            ("esphome", "sonoff", ["A0", "A1", "A3", "B1", "B2", "J1", "B4", "J2", "K2"]),
+            # From Sonoff's firmware, through the installer: it backs the
+            # device up, then writes the firmware chosen.
+            ("openbeken", "sonoff", ["A0", "A1", "A3", "B1", "B2", "N1", "B4", "N3", "K1"]),
+            ("esphome", "sonoff", ["A0", "A1", "A3", "B1", "B2", "N1", "B4", "N2", "K2"]),
+            # Left on the installer: on from there, Sonoff's firmware back too,
+            # a fresh computer taking its own backup.
+            ("esphome", "installer", ["A0", "A3", "N1", "B4", "N2", "K2"]),
+            ("openbeken", "installer", ["A0", "A3", "N1", "B4", "N3", "K1"]),
+            ("sonoff", "installer", ["A0", "A3", "N1", "B4", "N4", "K3"]),
+            # Between converted firmwares, one move, without the installer.
             ("esphome", "openbeken", ["A0", "A3", "B4", "O1", "K2"]),
             ("sonoff", "openbeken", ["A0", "A3", "B4", "O2", "K3"]),
             ("openbeken", "esphome", ["A0", "A3", "E1", "K1", "B4"]),
             ("sonoff", "esphome", ["A0", "A3", "E2", "K3"]),
-            # Left on the interim firmware by a run whose record is gone: on
-            # as that run would have gone, kept as OpenBeken, or as from OpenBeken.
-            ("esphome", "interim", ["A0", "A3", "B4", "J2", "K2"]),
-            ("openbeken", "interim", ["A0", "A3", "J3", "K1", "B4"]),
-            ("sonoff", "interim", ["A0", "A3", "B4", "J4", "K3"]),
+            # Left on an earlier release's interim firmware: stopped, as
+            # Espressif's runs of earlier releases part way are.
+            ("esphome", "interim", ["A0", "A3", "A6"]),
+            ("openbeken", "interim", ["A0", "A3", "A6"]),
+            ("sonoff", "interim", ["A0", "A3", "A6"]),
             # This tool's ESPHome or OpenBeken, an earlier release, updated
             # (left for another firmware, it is a run from the one it runs).
             ("esphome", "outdated", ["A0", "A3", "U1", "U2"]),
@@ -37,40 +44,46 @@ class RouteTests(unittest.TestCase):
             with self.subTest(firmware=firmware, source=source):
                 self.assertEqual([s for s, _, _ in routes.steps_for(firmware, source, beken)], expected)
         self.assertEqual(beken.steps_for("esphome", "esphome"), [])
-        with self.assertRaises(ValueError):
-            beken.steps_for("esphome", "midway")
-        with self.assertRaises(ValueError):
-            beken.steps_for("sonoff", "outdated")
-        self.assertIn("interim", beken.SOURCES)
+        for firmware, source in (("esphome", "midway"), ("sonoff", "outdated")):
+            with self.subTest(firmware=firmware, source=source), self.assertRaises(ValueError):
+                beken.steps_for(firmware, source)
+        self.assertIn("installer", beken.SOURCES)
+        self.assertEqual(beken.EARLIER_SOURCES, ("interim",))
+
+    def test_the_backup_goes_through_whatever_the_device_runs(self):
+        by_source = {source: {handler for firmware in beken.FIRMWARES for step, _, handler in
+                              (beken.steps_for(firmware, source) if firmware != source else []) if step == "B4"}
+                     for source in ("sonoff", "installer", "openbeken", "esphome")}
+        self.assertEqual(by_source["sonoff"], {helper.step_backup})
+        self.assertEqual(by_source["installer"], {helper.step_backup})
+        self.assertEqual(by_source["openbeken"], {arrived.step_backup})
+        self.assertEqual(by_source["esphome"], {arrived.step_backup})
 
     def test_a_run_to_esphome_shows_these_stages(self):
         names = [routes._stage_name(step, title, "esphome", beken)
                  for step, title, _ in routes.steps_for("esphome", "sonoff", beken)][-5:]
-        self.assertEqual(names, ["Sending interim firmware", "Checking interim firmware", "Backing up the device",
-                                 "Sending ESPHome", "Checking ESPHome"])
-
-    def test_the_interim_firmware_is_never_called_openbeken(self):
-        # Shown as OpenBeken, the person would think they chose it by mistake.
-        steps = beken.INTERIM_STEPS + beken.FROM_INTERIM["esphome"] + beken.FROM_INTERIM["sonoff"]
-        for name, title, _ in steps:
-            with self.subTest(step=name):
-                for text in (title, beken.STAGE_NAMES[name], beken.PLAIN_DESCRIPTION[name]):
-                    self.assertNotIn("openbeken", text.lower())
-        for text in (images.INTERIM_NAME, detect.NAMES["interim"], report.CONVERTED_FROM["interim"],
-                     onward.INTERIM_FIRMWARE):
-            self.assertNotIn("openbeken", text.lower())
-        # A run to OpenBeken from it names OpenBeken as what the device is to
-        # have, and the interim firmware as what it had.
-        (name, title, _), = beken.FROM_INTERIM["openbeken"]
-        self.assertEqual(title, "OpenBeken, in place of the interim firmware")
+        self.assertEqual(names, ["Sending installer firmware", "Checking the installer", "Backing up the device's data",
+                                 "Installing ESPHome", "Checking ESPHome"])
 
     def test_the_point_of_no_return_is_the_push(self):
         self.assertEqual(beken.POINT_OF_NO_RETURN, "B2")
         self.assertIn("B2", beken.ATTEMPTED_EVIDENCE)
         for step in beken.DESTRUCTIVE_STEPS:
             self.assertIn(step, beken.ATTEMPTED_EVIDENCE, step)
-        self.assertFalse(beken.DESTRUCTIVE_STEPS & beken.RETRY_STEPS)
+        # The installer's writes are tried again as the Espressif route's I1:
+        # each writes only what is not right yet. B2 and the moves happen once.
+        self.assertEqual(beken.DESTRUCTIVE_STEPS & beken.RETRY_STEPS, {"N2", "N3", "N4"})
         self.assertIn("J3", beken.RETRY_STEPS)   # the name set again, and a restart
+
+    def test_every_step_through_the_installer_can_go_through_its_own_network(self):
+        for source in ("sonoff", "installer"):
+            for firmware in ("esphome", "openbeken", "sonoff"):
+                if firmware == source:
+                    continue
+                with self.subTest(source=source, firmware=firmware):
+                    through = [step for step, _, handler in beken.steps_for(firmware, source)
+                               if handler in beken.OWN_NETWORK_STEPS]
+                    self.assertEqual(through, ["N1", "B4", {"esphome": "N2", "openbeken": "N3", "sonoff": "N4"}[firmware]])
 
     def test_an_s61_run_takes_these_steps(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -78,7 +91,7 @@ class RouteTests(unittest.TestCase):
             run.set_input("device_kind", "sonoff-s61")
             self.assertIs(routes.family_of(run), beken)
             run.set_input("firmware", "openbeken")
-            self.assertEqual([s for s, _, _ in routes.steps_of(run)][-2:], ["K1", "B4"])
+            self.assertEqual([s for s, _, _ in routes.steps_of(run)][-3:], ["B4", "N3", "K1"])
 
 
 def a_context(tmp, **inputs):

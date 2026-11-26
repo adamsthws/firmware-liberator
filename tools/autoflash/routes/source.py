@@ -9,11 +9,13 @@ from __future__ import annotations
 
 import functools
 import time
+from types import ModuleType
 from typing import TYPE_CHECKING
 
 from tools.autoflash import detect, esphome, hostsys, kinds, output, records, prompts, run_record, runs, unlock
 from tools.autoflash.device import PASSWORD_HINT
 from tools.autoflash.errors import Abort, NothingWritten
+from tools.autoflash.routes.beken import source as beken_source
 from tools.autoflash.routes.espressif import source as espressif_source
 from tools.autoflash.state import RunState
 
@@ -60,7 +62,7 @@ def find_current_firmware(ctx: Context) -> str:
                 raise Abort(f"the device at {given} did not say twice alike what it runs: try again")
             found.mac = mac
             adopt_device(ctx, found)
-            return running
+            return part_way(running)
         if running == "installer":
             left_by = installer_left_by(ctx, given, mac)
             if left_by:
@@ -154,7 +156,16 @@ def find_current_firmware(ctx: Context) -> str:
     adopt_device(ctx, chosen)
     if (chosen.firmware == "midway" and chosen.name == "the mover") or chosen.firmware == "esphome-update":
         return espressif_source.past_the_commit(ctx, esphome_safe_mode(ctx, chosen.firmware))
-    return espressif_source.past_the_commit(ctx, chosen.firmware)
+    return espressif_source.past_the_commit(ctx, part_way(chosen.firmware))
+
+
+def part_way(running: str) -> str:
+    """`running`, but for a Beken device's firmware an earlier release ran
+    part way ("interim"), which stops the run before anything is written
+    (routes/beken/source.py), as Espressif's does (espressif_source.part_way)."""
+    if running == "interim":
+        raise Abort(beken_source.EARLIER_PART_WAY)
+    return running
 
 
 # ESPHome started ten times in a row, each stopped within a minute, takes that
@@ -258,10 +269,10 @@ def installer_left_by(ctx: Context, host: str, mac: str | None) -> str | None:
     always has Sonoff's firmware to fall back to: only a conversion's upload
     takes it away. So no readout's is ever carried on as a conversion, whatever
     computer ran it."""
-    from tools.autoflash.routes.espressif import helper
     last = last_run(ctx, hostsys.normalise_mac(mac)) if mac else None
     if last == "conversion":
         return None
+    helper = installer_routes(host)
     # The device's own record of a conversion this computer has no record of
     # (run_record.py): one begun on another computer, carried on here. A
     # readout writes none.
@@ -275,6 +286,23 @@ def installer_left_by(ctx: Context, host: str, mac: str | None) -> str | None:
         # written beside the helper: only a conversion's.
         return None
     return "no run of this computer's"
+
+
+def installer_routes(host: str) -> ModuleType:
+    """The routes through the installer at `host`, of its chip's family -
+    each reads the run's record and knows where the device restarts to its
+    own way (routes/espressif/helper.py, routes/beken/helper.py) - by the
+    chip its /info names; Espressif's where it names none, as an earlier
+    bridge's did not."""
+    from tools.autoflash import helper_protocol
+    from tools.autoflash.routes.beken import helper as beken_helper   # they build on this module
+    from tools.autoflash.routes.espressif import helper as espressif_helper
+    try:
+        chip = helper_protocol.Helper(host, timeout=10.0).info().get("chip", "")
+    except (helper_protocol.HelperError, helper_protocol.Refused):
+        chip = ""
+    found = kinds.on_chip(chip)
+    return beken_helper if found and found[0].family == "beken" else espressif_helper
 
 
 def installer_back(ctx: Context, host: str, left_by: str) -> str:
@@ -391,12 +419,6 @@ def adopt_device(ctx: Context, found: "detect.Found") -> None:
         runs.file_device(ctx, mac, None)
     record = getattr(ctx, "device_record", None)
     kind = record.kind if record is not None else found.kind
-    if record is None and found.firmware == "interim" and kind and ctx.state.input("device_mac") \
-            and last_run(ctx, ctx.state.input("device_mac")) != "conversion":
-        # Its kind is its driver's to say; what it was going to, its record's.
-        from tools.autoflash.routes.beken import arrived
-        ctx.state.set_input("device_kind", kind)
-        record = arrived.record_on(ctx, found.host)
     if kind is None and found.firmware == "esphome":
         # Every kind's ESPHome looks the same but for its comment: an S61's
         # run must never take the S60's way.

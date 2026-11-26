@@ -709,15 +709,6 @@ class RecordTests(unittest.TestCase):
         self.assertEqual(self.server.writes, [(self.at, 0x1000)])
         self.assertEqual(self.area()[2].kind, "sonoff-s61")
 
-    def test_b4_says_the_backup_taken_in_the_other_place(self):
-        self.sent_at_b2()
-        self.ctx.state.mark("J1", state.DONE)
-        with mock.patch.object(arrived, "_back_up", return_value="saved"):
-            arrived.step_backup(self.ctx)
-        self.assertEqual(self.server.writes, [(self.at + 0x1000, 0x1000)])
-        self.assertEqual(self.area()[:2], (1, 2))
-        self.assertTrue(self.area()[2].backup_taken)
-
     def test_b4_on_openbeken_for_good_writes_none(self):
         with mock.patch.object(arrived, "_back_up", return_value="saved"):
             arrived.step_backup(self.ctx)
@@ -745,19 +736,6 @@ class RecordTests(unittest.TestCase):
         self.server.writes_lost = 99
         arrived.keep_record(self.ctx, self.server.host)
         self.assertIn("was not written", arrived.output.log_only.call_args.args[0])
-
-    def test_with_the_devices_mac_not_known_b2_sends_the_marker_without_one(self):
-        # Seen by review: B2 stopped (of_run needs the MAC), where an
-        # Espressif device's run goes on without its record, logged.
-        from tools.autoflash import run_record
-        from tools.autoflash.routes.beken import stock
-        self.ctx.state.set_input("device_mac", None)
-        self.assertEqual(arrived.record_sectors(self.ctx), b"\xff" * run_record.SIZE)
-        self.assertIn("was not sent with it", arrived.output.log_only.call_args.args[0])
-        image, _ = images.image(self.ctx, "openbeken")
-        sent = stock.payload(self.ctx, "openbeken", image)
-        self.assertIsNotNone(arrived.interim_marker.read(sent, arrived.interim_marker.offset_after(len(image))))
-        self.assertEqual(sent[-run_record.SIZE:], b"\xff" * run_record.SIZE)
 
 
 if __name__ == "__main__":

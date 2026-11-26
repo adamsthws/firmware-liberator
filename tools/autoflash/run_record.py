@@ -1,10 +1,10 @@
-"""A conversion's record of itself, kept on the device while the firmware part
-way (the helper on an Espressif device, the interim OpenBeken on a Beken one)
-runs: what a computer with no record of the run needs to carry it on - the
-kind of device, the firmware it is going to, the options the run took, and
-whether a backup of Sonoff's firmware was taken - and what tells the record is
-this device's. Never the Wi-Fi, an eWeLink identity or anything else private:
-the device's MAC only as its SHA-256, enough to tell the record is the device's.
+"""A conversion's record of itself, kept on the device while the helper runs
+there, part way: what a computer with no record of the run needs to carry it
+on - the kind of device, the firmware it is going to, the options the run
+took, and whether a backup of Sonoff's firmware was taken - and what tells the
+record is this device's. Never the Wi-Fi, an eWeLink identity or anything else
+private: the device's MAC only as its SHA-256, enough to tell the record is the
+device's.
 
 As the helper leaves for what the run wrote, its record is written once more,
 "complete" (COMPLETE): from then on it is the run's history, which no run
@@ -16,7 +16,7 @@ helper, which erases up to the next 64 KiB past the image
 (docs/espressif-research.md), and on a move from Tasmota there is none.
 
 Where each family keeps it is its own (routes/espressif/helper.py,
-routes/beken/arrived.py); the format is shared. PLACES sectors, written in
+routes/beken/helper.py); the format is shared. PLACES sectors, written in
 turn, each whole:
 
     [0:8]    magic       b"AFRUNREC"
@@ -191,7 +191,7 @@ def found_on(read_area: Callable[[], bytes], facts: Callable[[Record], dict[str,
     (COMPLETE, logged), or where it is not this device's run to carry on,
     which is said. One of a later format stops the run. Each family's place
     and reads are its own (routes/espressif/helper.py,
-    routes/beken/arrived.py)."""
+    routes/beken/helper.py)."""
     try:
         found = latest(read_area())
         if found is not None and found[2].status == COMPLETE:

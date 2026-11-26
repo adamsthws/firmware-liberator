@@ -12,7 +12,7 @@ releases it [by itself](#by-itself). [By hand](#by-hand) takes the same steps.
 | Official Tasmota: `tasmota32c3.bin`, `tasmota32c3-safeboot.bin` (and `tasmota32c3.factory.bin`, for its partition table); the classic ESP32's `tasmota32*.bin`, at the same release | for good | every Tasmota release | [`firmware.json`](../artifacts/firmware.json) |
 | ESPHome for each device (`artifacts/esphome-*`) | for good | every ESPHome release, every device's built together (`esphome --every-device`) | `firmware.json` |
 | ESPHome's bootloader (`artifacts/esphome-*-bootloader-*.bin`) | for good | only when it has to change | `firmware.json` |
-| OpenBeken for each Beken device (`artifacts/openbeken-*.rbl`) | for good | every OpenBeken release, every Beken device's built together (`openbeken --every-device`), its six scenarios run | `firmware.json` |
+| OpenBeken for each Beken device (`artifacts/openbeken-*.rbl`) | for good | every OpenBeken release, every Beken device's built together (`openbeken --every-device`), its scenarios run | `firmware.json` |
 | The bridge (the installer), the settings template | minutes | no | [`artifacts/README.md`](../artifacts/README.md) says where, and how each is changed |
 
 A new pin also reaches devices already converted: run on a device with an
@@ -114,7 +114,7 @@ taken.
 The workflow makes what is due into one pull request: the update for every
 device, a newly added one included ([steps 1 to 4](#1-tasmota) below, with the
 tool's version raised a minor version), then the unit tests and, for a new
-OpenBeken, its six scenarios ([step 5](#5-test)).
+OpenBeken, its scenarios ([step 5](#5-test)).
 
 The update is built by the releases' own tools (ESPHome's image, PlatformIO's
 downloads, OpenBeken's makefiles), so the job that builds it holds a token

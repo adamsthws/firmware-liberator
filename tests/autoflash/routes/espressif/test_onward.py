@@ -220,11 +220,13 @@ class TasmotaBootloaderTests(RouteTestCase):
 
 class FirstAnswerTests(RouteTestCase):
     """The helper sent, on the layout its move expects, has the run's record
-    written at once; on another, nothing more is written."""
+    written at once; on another, nothing more is written but the record,
+    complete, as the helper hands the device back (helper.restart_into)."""
 
     def answer(self, info, tasmota_layout, table=None):
         found = self.found = SimpleNamespace(info=lambda: info, read=mock.Mock(return_value=table),
-                                             sha256=mock.Mock(return_value="0" * 64), erase=mock.Mock())
+                                             sha256=mock.Mock(return_value="0" * 64), erase=mock.Mock(),
+                                             host="192.0.2.50")
         self.last_ctx = self.ctx(run=f"answer-{tasmota_layout}-{id(info)}")
         with mock.patch.object(helper, "write_record") as recorded, \
                 mock.patch.object(helper, "restart_helper") as restarted:
@@ -263,7 +265,7 @@ class FirstAnswerTests(RouteTestCase):
                 self.found.erase.assert_called_once_with(layouts.TASMOTA_OTADATA, plans.OTADATA_SIZE,
                                                          plans.sha256(table))
                 restarted.assert_called_once_with(self.found, "Tasmota's safeboot")
-                recorded.assert_not_called()
+                recorded.assert_called_once_with(self.last_ctx, self.found, complete=True)
 
     def test_with_no_boot_selection_it_is_handed_back_all_the_same(self):
         from tests.espressif.test_layouts import sector_of
@@ -307,7 +309,7 @@ class FirstAnswerTests(RouteTestCase):
         result, recorded, restarted = self.answer(info, False)
         self.assertIsInstance(result, errors.Abort)
         self.assertIn("not laid out as this tool expects", str(result))
-        recorded.assert_not_called()
+        recorded.assert_called_once_with(self.last_ctx, self.found, complete=True)
         restarted.assert_called_once_with(self.found, "ESPHome")
 
     def test_the_helper_is_told_by_the_published_files_sha256(self):

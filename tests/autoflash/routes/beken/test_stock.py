@@ -11,7 +11,7 @@ from unittest import mock
 from tests.autoflash.routes.beken.test_beken import a_context
 from tools.autoflash import detect, errors, failures, kinds, records
 from tools.autoflash.routes.beken import images, stock
-from tools.beken import fota_wrap, interim_marker, layouts, rbl
+from tools.beken import fota_wrap, layouts, rbl
 from tools.ewelink import ota_push
 from tools.ewelink.get_device_key import EwelinkError
 
@@ -144,13 +144,13 @@ class FromStockTests(unittest.TestCase):
             opened.assert_called_once_with(ctx)   # its port let through before the device asks
             # As C2's: what is backed up, and the risk.
             lines = warned.call_args.args[1]
-            self.assertIn("Its own data is backed up to this computer once the new firmware runs.", lines)
+            self.assertIn("Its own data is backed up to this computer first, through the installer.", lines)
             self.assertIn("Only go ahead with a device you can afford to lose.", lines)
             self.assertEqual(result["seconds"], 9.5)
-            image, version = images.image(ctx, "openbeken")
-            self.assertEqual(result["firmware"], "openbeken")
-            self.assertEqual(result["version"], version)
-            # The image alone: a run to OpenBeken keeps it, so sends no marker.
+            # The installer, as published for the S61's chip, whatever the
+            # firmware chosen: it writes that one.
+            image, version = images.installer(S61)
+            self.assertEqual((result["firmware"], result["version"]), ("installer", version))
             self.assertEqual(sent["firmware"], fota_wrap.wrap(image, name=S61.wrapper_model, version=images.FOTA_VERSION))
             self.assertEqual(result["bytes"], len(sent["firmware"]))
             self.assertEqual((sent["device_id"], sent["device_ip"], sent["listen_ip"], sent["listen_port"]),
@@ -161,8 +161,8 @@ class FromStockTests(unittest.TestCase):
             with self.assertRaisesRegex(EwelinkError, "1.0.3"):
                 sent["check_device"](dict(self.DEVICE, params={"fwVersion": "1.0.3"}), "SN-BK7238-S61-01")
 
-    def test_b2_on_a_run_to_esphome_refuses_before_writing_if_esphomes_image_would_be(self):
-        # Refused only at J2, it would leave the device on the interim firmware.
+    def test_b2_refuses_before_writing_if_the_image_the_installer_writes_would_be(self):
+        # Refused only at N2, it would leave the device on the installer.
         with tempfile.TemporaryDirectory() as tmp:
             ctx = a_context(tmp, stock_version="1.0.2", firmware="esphome")
             ctx.account_device = SimpleNamespace(device_id="1001234abc")
@@ -179,67 +179,56 @@ class FromStockTests(unittest.TestCase):
                 with self.assertRaisesRegex(errors.Abort, "esphome image is missing"):
                     stock.step_push(ctx)
 
-    def test_b2_on_a_run_to_esphome_sends_the_interim_firmware(self):
+    def test_b2_sends_the_installer_on_every_route_and_says_so(self):
+        for firmware in ("esphome", "openbeken"):
+            with self.subTest(firmware=firmware), tempfile.TemporaryDirectory() as tmp:
+                ctx = a_context(tmp, stock_version="1.0.2", firmware=firmware)
+                ctx.account_device = SimpleNamespace(device_id="1001234abc")
+                ctx.account_devices = lambda: [self.DEVICE]
+                sent = {}
+
+                def deliver(**kwargs):
+                    sent.update(kwargs)
+                    return ota_push.Delivery(sent=True, complete=True, bytes_served=len(kwargs["firmware"]),
+                                             seconds=9.5)
+
+                with mock.patch.object(stock.firewall, "choose_port", return_value=8088), \
+                        mock.patch.object(stock.firewall, "ensure_firewall"), \
+                        mock.patch.object(stock.prompts, "warning_box"), \
+                        mock.patch.object(stock.prompts, "require_word", return_value=True), \
+                        mock.patch.object(stock.output, "say") as said, \
+                        mock.patch.object(ota_push, "deliver", side_effect=deliver):
+                    result = stock.step_push(ctx)
+                image, version = images.installer(S61)
+                self.assertEqual(result["firmware"], "installer")
+                # The installer alone: no marker, no record after it (N1 writes that).
+                self.assertEqual(sent["firmware"][116:], image)
+                shown = " ".join(str(call.args[0]) for call in said.call_args_list)
+                self.assertIn(f"Sending the installer {version}", shown)
+                self.assertNotIn("openbeken", shown.lower())
+
+    def test_the_installer_sent_is_the_one_pinned(self):
         with tempfile.TemporaryDirectory() as tmp:
-            ctx = a_context(tmp, stock_version="1.0.2", firmware="esphome")
-            ctx.account_device = SimpleNamespace(device_id="1001234abc")
-            ctx.account_devices = lambda: [self.DEVICE]
-            sent = {}
-
-            def deliver(**kwargs):
-                sent.update(kwargs)
-                return ota_push.Delivery(sent=True, complete=True, bytes_served=len(kwargs["firmware"]), seconds=9.5)
-
-            with mock.patch.object(stock.firewall, "choose_port", return_value=8088), \
-                    mock.patch.object(stock.firewall, "ensure_firewall"), \
-                    mock.patch.object(stock.prompts, "warning_box"), \
-                    mock.patch.object(stock.prompts, "require_word", return_value=True), \
-                    mock.patch.object(stock.output, "say") as said, \
-                    mock.patch.object(ota_push, "deliver", side_effect=deliver):
-                result = stock.step_push(ctx)
-            image, _ = images.image(ctx, "openbeken")
-            self.assertEqual(result["firmware"], "openbeken")
-            # The same image and the marker after it, by which it knows itself the
-            # interim firmware, then the run's record of itself - all of it in
-            # the container, its CRC over all of it.
-            from tools.autoflash import run_record
-            from tools.autoflash.routes.beken import arrived
-            sent_payload = interim_marker.with_marker(image, arrived.record_sectors(ctx))
-            at = interim_marker.record_offset(len(image))
-            self.assertEqual(len(sent_payload), at + run_record.SIZE)
-            _, sequence, record = run_record.latest(sent_payload[at:])
-            self.assertEqual((sequence, record.kind, record.firmware, record.run, record.backup_taken),
-                             (1, "sonoff-s61", "esphome", ctx.state.data["run_id"], False))
-            self.assertEqual(sent_payload[at + run_record.SECTOR:], b"\xff" * run_record.SECTOR)
-            self.assertEqual(sent["firmware"], fota_wrap.wrap(sent_payload, name=S61.wrapper_model,
-                                                              version=images.FOTA_VERSION))
-            self.assertEqual(sent["firmware"][116:], sent_payload)
-            self.assertEqual(interim_marker.find(sent_payload), interim_marker.offset_after(len(image)))
-            # And it is for the app that image installs, and only that.
-            marker = interim_marker.read(sent_payload, interim_marker.offset_after(len(image)))
-            self.assertTrue(interim_marker.for_app(marker, rbl.unpack(image)))
-            self.assertFalse(interim_marker.for_app(marker, rbl.unpack(images.image(ctx, "esphome")[0])))
-            shown = " ".join(str(call.args[0]) for call in said.call_args_list)
-            self.assertIn("Sending the interim firmware", shown)
-            self.assertNotIn("openbeken", shown.lower())
-            with mock.patch.object(detect, "identify", return_value="interim"):
-                self.assertEqual(stock.evidence_pushed(ctx),
-                                 (True, "The device answers as the interim firmware: the firmware was delivered "
-                                        "and installed."))
-            # The device's own OpenBeken would be another firmware than the one sent.
-            with mock.patch.object(detect, "identify", return_value="openbeken"):
-                self.assertIsNone(stock.evidence_pushed(ctx)[0])
+            changed = Path(tmp) / "bridge.rbl"
+            changed.write_bytes(images.installer(S61)[0] + b"\0")
+            pinned = dict(images.PINS[S61.chip]["bridge"], file=str(changed))
+            with mock.patch.dict(images.PINS, {S61.chip: {"bridge": pinned}}), \
+                    self.assertRaisesRegex(errors.Abort, "is not the file firmware.json pins"):
+                images.installer(S61)
+            with mock.patch.dict(images.PINS, {S61.chip: {}}), \
+                    self.assertRaisesRegex(errors.Abort, "no installer image is published for the Sonoff S61's bk7238"):
+                images.installer(S61)
 
     def test_a_spoilt_image_fails_only_the_bootloaders_check_and_only_once(self):
         # --simulate-bad-image: fetched whole (the update's CRC is made over it
         # as sent), but the RBL's own CRC of its body no longer holds.
         with tempfile.TemporaryDirectory() as tmp:
             ctx = a_context(tmp, firmware="openbeken")
-            image, _ = images.image(ctx, "openbeken")
+            image, _ = images.installer(S61)
             with mock.patch.object(images, "SPOIL_STEP", "B2"), mock.patch.object(images.output, "say"):
-                spoilt = stock.payload(ctx, "openbeken", image)
-                again = stock.payload(ctx, "openbeken", image)
-                self.assertEqual(images.as_sent(ctx, "J2", image), image)   # another step's: as it is
+                spoilt = images.as_sent(ctx, "B2", image)
+                again = images.as_sent(ctx, "B2", image)
+                self.assertEqual(images.as_sent(ctx, "O1", image), image)   # another step's: as it is
             self.assertEqual((len(spoilt), spoilt[:rbl.HEADER]), (len(image), image[:rbl.HEADER]))
             with self.assertRaises(rbl.RblError):
                 rbl.unpack(spoilt)
@@ -247,6 +236,23 @@ class FromStockTests(unittest.TestCase):
             # one run again after it, asked the same - is the good one.
             self.assertEqual(again, image)
             self.assertTrue(ctx.state.data["captures"]["B2.spoilt"])
+
+    def test_the_installers_image_is_spoilt_past_every_check_but_its_bootloaders(self):
+        # --simulate-bad-image N2: its CRCs good, so the plan's and the
+        # helper's checks pass, its firmware not its header's hash.
+        from tools.autoflash import plans
+        with tempfile.TemporaryDirectory() as tmp:
+            ctx = a_context(tmp, firmware="esphome")
+            image, _ = images.image(ctx, "esphome")
+            with mock.patch.object(images, "SPOIL_STEP", "N2"), mock.patch.object(images.output, "say"):
+                written = images.as_written(ctx, "N2", image)
+                self.assertEqual(images.as_written(ctx, "N2", image), image)   # once
+            self.assertEqual(written[rbl.HEADER:], image[rbl.HEADER:])
+            self.assertEqual(rbl.header(written).body_crc32, rbl.header(image).body_crc32)
+            with self.assertRaisesRegex(rbl.RblError, "does not match its header"):
+                rbl.unpack(written)
+            with self.assertRaises(plans.PlanError):
+                plans.download_slot("esphome", "ESPHome", written, (0x286000, 0x3DE000), "0" * 64)
 
     def test_spoilt_as_many_times_as_asked_then_sent_whole(self):
         # --simulate-bad-image O1:3: past the times a run sends an image again,
@@ -335,11 +341,11 @@ class FromStockTests(unittest.TestCase):
             self.assertEqual(sent.call_count, 2)
             self.assertEqual(ctx.state.input("power_cycles"), {"by hand": 1})
 
-    def test_the_evidence_of_a_push_is_what_the_device_answers_as(self):
+    def test_the_evidence_of_a_push_is_what_the_device_answers_as_the_installer(self):
         with tempfile.TemporaryDirectory() as tmp:
             ctx = a_context(tmp, firmware="openbeken")
-            for running, verdict in (("openbeken", True), ("sonoff", False), (None, None), ("esphome", None),
-                                     ("interim", None)):
+            for running, verdict in (("installer", True), ("sonoff", False), (None, None), ("esphome", None),
+                                     ("openbeken", None), ("interim", None)):
                 with mock.patch.object(detect, "identify", return_value=running):
                     self.assertEqual(stock.evidence_pushed(ctx)[0], verdict, running)
 

@@ -1469,13 +1469,13 @@ scenario can run side by side. It has 586 scenarios.
 #### What it covers (Beken)
 
 **Directions.** Every direction between Sonoff's firmware, OpenBeken and
-ESPHome; from the interim firmware, where a run to ESPHome left a device, to
-each (`interim>...`); and an earlier release's OpenBeken and ESPHome updated
-(`outdated>...`).
+ESPHome, from Sonoff's through the installer; from the installer, where a run
+to ESPHome left a device, to each (`installer>...`); and an earlier release's
+OpenBeken and ESPHome updated (`outdated>...`).
 
 **Faults.** At each step that writes to or waits on the device, once 40% of
-its data has moved, or as it begins where it moves none (K1, J1, K2, K3, J3,
-U2, U4: `STILL_STEPS`), as the Espressif suite's ([where a fault
+its data has moved, or as it begins where it moves none (N1, K1, K2, K3, U2,
+U4: `STILL_STEPS`), as the Espressif suite's ([where a fault
 lands](#where-a-fault-lands), `point`): the
 device switched off for 1 or 30 s (`deviceoff`), the network gone - the
 router off - for 5, 15, 30, 120 or 180 s, as in the Espressif suite
@@ -1511,16 +1511,17 @@ minute as a disk filling (`diskfull`): the run must never go on without the
 whole backup, every file as its manifest says (FAIL-BAD-BACKUP).
 
 **A conversion carried on from another computer**, as the Espressif suite's
-(`crash-1-then-elsewhere`, at J1, B4 and J2 to ESPHome, while the interim
-firmware runs: `ELSEWHERE_STEPS`), judged alike: the record B2 sent after the
-interim firmware's marker must carry the run on to ESPHome, nothing asked,
-and B4 take its own backup, a whole one, as a Beken record always says
-Sonoff's firmware is whole. Each run's computer is a container of its own,
-its firewall rules gone with it. The run elsewhere waits for the interim firmware
-to be up first, as its serial output says (`INTERIM_UP`, for
-`ELSEWHERE_WAIT` at most): cut off in J1, the device may not have
-started it yet, and a run then finds Sonoff's firmware, which it must be told
-the firmware for, as any run from it.
+(`crash-1-then-elsewhere`, at N1, B4 and N2 to ESPHome, and N1, B4 and N3 to
+OpenBeken, while the installer runs: `ELSEWHERE_STEPS`), judged alike: the
+record N1 writes on the installer as it first answers must carry the run on,
+nothing asked, and B4 take its own backup, a whole one, as a Beken record
+always says Sonoff's firmware is whole. Each run's computer is a container of
+its own, its firewall rules gone with it. The run elsewhere waits for the
+installer to be up first, as its serial output says (`INSTALLER_UP`, for
+`ELSEWHERE_WAIT` at most): cut off in N1, the device may not have started it
+yet, and a run then finds Sonoff's firmware, which it must be told the
+firmware for, as any run from it. The moves between converted firmwares run
+no installer, so keep no record to carry them on elsewhere.
 
 **The bootloader's write.** Each route also has the device switched off 10,
 50 and 90% of the way through its bootloader writing the new firmware in
@@ -1528,14 +1529,18 @@ the firmware for, as any run from it.
 is likeliest to be left unable to start.
 
 **An image the bootloader refuses** (`badimage`). Each step that sends an
-image the stock bootloader installs - Sonoff's firmware's (B2), and
-OpenBeken's fetch of ESPHome (J2, O1) - is given one spoilt once
-(`--simulate-bad-image STEP`, one byte of its body changed): it is fetched
-whole, but the device starts the firmware it had again, and the tool must
-see that and send the image again by itself. At J2 and O1, on OpenBeken, it
-is also spoilt once more than the run sends it again (`badimage-restart`),
-and the run must then restart the device, as a person switching it off and
-on would, and send it afresh.
+image the stock bootloader installs - Sonoff's firmware's (B2), the
+installer's writes (N2, N3, N4) and OpenBeken's fetch of ESPHome (O1) - is
+given one spoilt once (`--simulate-bad-image STEP`): at B2 and O1 one byte of
+its body changed, fetched whole but failing the bootloader's CRC check; from
+the installer, which checks every image on your computer first, its header's
+hash of the firmware changed and its CRCs made good, so that only the
+bootloader, hashing the firmware before it writes anything, refuses it
+(`images.as_written`). The device starts the firmware it had again - Sonoff's,
+the installer, OpenBeken - and the tool must see that and send the image
+again by itself. At O1, on OpenBeken, it is also spoilt once more than the run
+sends it again (`badimage-restart`), and the run must then restart the
+device, as a person switching it off and on would, and send it afresh.
 
 **In ESPHome's safe mode** (`safemode-ten`, to OpenBeken and to Sonoff's
 firmware), as the Espressif suite's: the saved ESPHome is switched off as
@@ -1553,10 +1558,9 @@ builder that adopted it would, then the tool to ESPHome, which must leave it
 be, and with `--replace-own-build` put the published build back, judged then
 as an update (`outdated>esphome`'s steps).
 
-**The interim firmware.** A device converted through it passes only if, by
-the names it asked its router's DHCP for, it was `autoflash-recovery-CDEF`
-there from its first request and never OpenBeken's own name, and if, once
-ESPHome is on it, the interim's settings are gone from its flash.
+**The installer.** A device converted through it passes only if, by the
+names it asked its router's DHCP for, it was `autoflash-recovery-CDEF` there,
+and the firmware's own at the end (`installer_problems`).
 
 **Readouts** (`sonoff>readout`, `openbeken>readout`): the Espressif suite's,
 for a Beken device, found by its hardware address as every device is.
@@ -1603,7 +1607,7 @@ for a Beken device, found by its hardware address as every device is.
 #### Running it (Beken)
 
 ```sh
-tools/beken/emulator/fault_suite.py prep      # the starting devices: on the interim firmware, OpenBeken, ESPHome
+tools/beken/emulator/fault_suite.py prep      # the starting devices: on the installer, OpenBeken, ESPHome
 tools/beken/emulator/fault_suite.py prep-update   # and on an earlier release's OpenBeken and ESPHome
 tools/beken/emulator/fault_suite.py list > beken.txt
 AUTOFLASH_BEKEN_EMU_WORKERS=2 tools/beken/emulator/fault_suite.py batch beken.txt   # what has not passed yet
@@ -1643,7 +1647,7 @@ both suites keep it); and `serial.log` and `stub.log`, the device's serial
 output and the eWeLink stub's log, which its emulator begins again with the
 next scenario (`fault_verdicts.keep_log`). A scenario passes
 when the device is converted, as both suites judge it (FAIL otherwise, as
-for the interim firmware, above), and none of these applies:
+for the installer, above), and none of these applies:
 
 | Verdict | Means |
 |---|---|
@@ -1671,8 +1675,8 @@ for the interim firmware, above), and none of these applies:
 With every fault at its point, a sample: a scenario for each point and
 kind of fault, each step of every route, and the runs carried on elsewhere,
 74 scenarios. All passed but a power cut as K2 begins, on both routes
-through the interim firmware (still open, below): brought at that point
-every time, where a share of K2's time never was.
+through the interim firmware the routes then went through, which left its
+settings in the flash; the installer, which keeps none, took its place.
 
 Before, the code passed every scenario, every direction end to end in the
 emulator, faults and all, from the public dump of a real S61: a whole run of
@@ -1684,15 +1688,6 @@ all 582, each that did not pass at first passing when run again.
   answers as the emulator does (OpenBeken's `/api/flash` returning its raw
   flash, and Sonoff's checks of a rebuilt image) is not known
   ([Beken research](beken-research.md#questions-still-open)).
-
-- **A power cut as the interim firmware hands over to ESPHome.** Brought as
-  K2 begins - the moment J2 has served the last of ESPHome and the interim
-  firmware erases its own settings before the restart that applies it
-  (`HAL_OTA_BeforeReboot` in `tools/beken/openbeken/drv_autoflash.c`) - the
-  image applied and ESPHome started, but the interim firmware's settings and
-  flash variables were left in its flash (FAIL, both routes through it).
-  Erasing them earlier would leave a download cut off without the Wi-Fi to
-  be sent it again; which way to take is not yet decided.
 
 #### What it has found (Beken)
 

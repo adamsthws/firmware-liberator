@@ -238,7 +238,9 @@ It is for two things:
 ### A Beken device's
 
 Sonoff's Beken firmware has no way to read a device out, so the backup is
-taken after the first conversion, through OpenBeken (step `B4`). It holds:
+taken once Sonoff's firmware has installed the tool's installer, through it,
+each part checked against the device's own hash of it (step `B4`); or, on a
+device converted before, through OpenBeken. It holds:
 
 - `config-0x3e0000.bin` - the last 128 KiB of the device's flash, as read:
   the factory record (MAC, radio calibration), the store Sonoff's firmware

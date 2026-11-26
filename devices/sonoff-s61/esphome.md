@@ -157,15 +157,15 @@ The outputs, in `.esphome/build/esphome/.pioenvs/esphome/`:
   | download | `0x286000+0x15A000`: the slot the stock bootloader applies an update from, so ESPHome's own updates, which LibreTiny writes there, go through it too |
   | radio calibration | `0x3e0000` |
   | ESPHome's preferences (FlashDB) | the empty 32 KB at `0x3ee000` |
-  | LittleFS (unused) | the sector at `0x3e1000`, where the interim firmware left its settings |
+  | LittleFS (unused) | the sector at `0x3e1000`, where OpenBeken keeps its settings |
 
   The stock EasyFlash stores at `0x3e2000` and `0x3f6000` are left alone, so
   the device can always go back to stock.
 - **No backup reader.** The tool backs an S60 up from its stock firmware, but
   the S61's stock firmware has no way to read its store out, and ESPHome reads
-  no flash. So the tool installs OpenBeken first, as the interim firmware,
-  takes the backup through its flash reads (`/api/flash`), and has it fetch
-  this image. Nothing in the image reads the device out, so nothing on the
+  no flash. So the tool installs its installer first, takes the backup
+  through its flash reads (`GET /flash`, each range hashed on the device),
+  and has it write this image into the download slot. Nothing in the image reads the device out, so nothing on the
   network can after the conversion.
 
 Nothing in the S61 route needs a change to LibreTiny or ESPHome: ESPHome

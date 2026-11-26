@@ -47,7 +47,7 @@ class ScenarioTests(unittest.TestCase):
         lengths = lambda core: sorted(arg for fault, arg in core if fault == "outage")
         self.assertEqual(lengths(fault_suite.CORE), lengths(espressif.CORE))
         ids = {sc["id"] for sc in fault_suite.scenarios()}
-        self.assertIn("sonoff>esphome:J1:outage-180", ids)
+        self.assertIn("sonoff>esphome:N1:outage-180", ids)
 
     def test_a_routine_run_has_the_outages_only_at_their_shortest_and_longest(self):
         from tools.espressif.emulator import fault_suite as espressif
@@ -56,7 +56,7 @@ class ScenarioTests(unittest.TestCase):
         quick = {sc["id"] for sc in fault_suite.scenarios(quick=True)}
         self.assertEqual(every - quick, {i for i in every if any(i.endswith(f":outage-{s}") for s in (15, 30, 120))
                                          and ">readout:" not in i})
-        self.assertIn("sonoff>esphome:J1:outage-5", quick)
+        self.assertIn("sonoff>esphome:N1:outage-5", quick)
         self.assertIn("sonoff>esphome:K2:fallback-150", quick)
         self.assertIn("sonoff>readout:read:outage-30", quick)
 
@@ -86,7 +86,7 @@ class ScenarioTests(unittest.TestCase):
 
     def test_where_esphome_raises_its_own_network_the_router_stays_off_for_it(self):
         found = [sc["id"] for sc in fault_suite.scenarios() if sc["fault"] == "fallback"]
-        self.assertEqual(sorted(found), ["interim>esphome:K2:fallback-150", "openbeken>esphome:K2:fallback-150",
+        self.assertEqual(sorted(found), ["installer>esphome:K2:fallback-150", "openbeken>esphome:K2:fallback-150",
                                          "sonoff>esphome:K2:fallback-150"])
 
     def test_each_step_faulted_is_one_its_route_takes(self):
@@ -122,7 +122,7 @@ class EndChecksTests(unittest.TestCase):
                                      start=lambda firmware: True, runs=lambda: [run],
                                      all_events=lambda: output.events(run.parent),
                                      records=lambda: run.parents[2],
-                                   dhcp_names=lambda: ["openbeken-cdef"], last_log=lambda: log, state=Path(tmp),
+                                   dhcp_names=lambda: ["autoflash-recovery-CDEF", "openbeken-cdef"], last_log=lambda: log, state=Path(tmp),
                                    dhcp_log=lambda: "DHCPACK(br0) 198.18.62.51 12:34:56:ab:cd:ef openbeken-cdef\n",
                                    last_outcome=lambda since: outcome, run_texts=lambda: [said + log],
                                    last_state=lambda: {"inputs": {"device_kind": kind}} if kind else {})
@@ -142,7 +142,7 @@ class EndChecksTests(unittest.TestCase):
     def test_a_device_switched_to_the_other_firmware_is_judged_on_that(self):
         # cancel-switch: converted to ESPHome, it failed for not ending on OpenBeken.
         outcome = self.result("True", went="sonoff>esphome")
-        self.assertIn("not esphome's", " ".join(outcome["notes"]["interim"]))
+        self.assertIn("not esphome's", " ".join(outcome["notes"]["installer"]))
 
     def test_each_runs_log_and_events_and_the_routers_dhcp_log_are_kept(self):
         kept = []
@@ -654,7 +654,7 @@ class CheckTests(unittest.TestCase):
         import io
         from contextlib import redirect_stdout
         from unittest import mock
-        device = mock.Mock(all_runs=list, last_state=dict, dhcp_names=lambda: ["openbeken-cdef"],
+        device = mock.Mock(all_runs=list, last_state=dict, dhcp_names=lambda: ["autoflash-recovery-CDEF", "openbeken-cdef"],
                          last_log=lambda: "[10:00:00] === run started ===\n[10:00:01]     Checks passed: False\n")
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(fault_suite, "OUT", Path(tmp)), \
                 mock.patch.object(fault_suite, "Instance", return_value=device), \
@@ -669,11 +669,11 @@ class CheckTests(unittest.TestCase):
         log = ("[10:00:00] === run started ===\n[10:00:01]     Relay: Switches (meter unchanged)\n"
                "[10:00:02]     Checks passed: True\n")
         device = mock.Mock(all_runs=list, last_state=lambda: {"inputs": {"device_kind": kind}},
-                           dhcp_names=lambda: ["openbeken-cdef"], last_log=lambda: log)
+                           dhcp_names=lambda: ["autoflash-recovery-CDEF", "openbeken-cdef"], last_log=lambda: log)
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(fault_suite, "OUT", Path(tmp)), \
                 mock.patch.object(fault_suite, "Instance", return_value=device), \
                 mock.patch.object(fault_suite, "inputs_problem", return_value=button) as pressed, \
-                mock.patch.object(fault_suite, "interim_problems", return_value=[]), \
+                mock.patch.object(fault_suite, "installer_problems", return_value=[]), \
                 mock.patch.object(fault_suite, "converted", return_value=True), redirect_stdout(io.StringIO()) as out:
             found = fault_suite.check_way(1, (route,)), out.getvalue()
         if found[0] == 0:
@@ -707,12 +707,12 @@ class CheckTests(unittest.TestCase):
         log = ("[10:00:00] === run started ===\n[10:00:01]     Relay: Switches (meter unchanged)\n"
                "[10:00:02]     Checks passed: True\n")
         device = mock.Mock(all_runs=list, last_state=lambda: {"inputs": {"device_kind": "sonoff-basic-1gs"}},
-                           dhcp_names=lambda: ["esphome-cdef"], last_log=lambda: log)
+                           dhcp_names=lambda: ["autoflash-recovery-CDEF", "esphome-cdef"], last_log=lambda: log)
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(fault_suite, "OUT", Path(tmp)), \
                 mock.patch.object(fault_suite, "Instance", return_value=device), \
                 mock.patch.object(fault_suite, "board_inputs", return_value={"buttons": (), "switches": ()}), \
                 mock.patch.object(fault_suite, "inputs_problem") as pressed, \
-                mock.patch.object(fault_suite, "interim_problems", return_value=[]), \
+                mock.patch.object(fault_suite, "installer_problems", return_value=[]), \
                 mock.patch.object(fault_suite, "converted", return_value=True), redirect_stdout(io.StringIO()) as out:
             self.assertEqual(fault_suite.check_way(1, ("sonoff>esphome",)), 0)
         pressed.assert_not_called()
@@ -728,8 +728,10 @@ class BadImageScenarioTests(unittest.TestCase):
     def test_each_step_that_sends_an_image_the_bootloader_installs_has_one_it_refuses(self):
         found = {sc["id"] for sc in fault_suite.scenarios() if sc["fault"] == "badimage" and sc["arg"] == "once"}
         self.assertEqual(found, {"sonoff>openbeken:B2:badimage-once", "sonoff>esphome:B2:badimage-once",
-                                 "sonoff>esphome:J2:badimage-once", "openbeken>esphome:O1:badimage-once",
-                                 "interim>esphome:J2:badimage-once", "sonoff>readout:start:badimage-once"})
+                                 "sonoff>openbeken:N3:badimage-once", "sonoff>esphome:N2:badimage-once",
+                                 "installer>openbeken:N3:badimage-once", "installer>esphome:N2:badimage-once",
+                                 "installer>sonoff:N4:badimage-once", "openbeken>esphome:O1:badimage-once",
+                                 "sonoff>readout:start:badimage-once"})
 
     def outcome(self, arg, *events):
         sc = {"id": "x", "route": "sonoff>openbeken", "step": "B2", "fault": "badimage", "arg": arg, "at": 40}
@@ -1220,14 +1222,15 @@ class FaultAppliedTests(unittest.TestCase):
 
 
 class ElsewhereScenarioTests(unittest.TestCase):
-    """A conversion cut off while the interim firmware runs, carried on with
-    this computer's records of the device's runs taken away, as on another
+    """A conversion cut off while the installer runs, carried on with this
+    computer's records of the device's runs taken away, as on another
     computer, and given no firmware: as the Espressif suite's."""
 
-    def test_at_each_step_the_interim_firmware_runs(self):
+    def test_at_each_step_the_installer_runs(self):
         found = [sc["id"] for sc in fault_suite.scenarios() if sc.get("then") == fault_suite.ELSEWHERE]
-        self.assertEqual(found, ["sonoff>esphome:J1:crash-1-then-elsewhere", "sonoff>esphome:B4:crash-1-then-elsewhere",
-                                 "sonoff>esphome:J2:crash-1-then-elsewhere"])
+        self.assertEqual(found, [f"sonoff>{target}:{step}:crash-1-then-elsewhere"
+                                 for target, last in (("esphome", "N2"), ("openbeken", "N3"))
+                                 for step in ("N1", "B4", last)])
 
     def run_elsewhere(self, judged=None, converts=True):
         from unittest import mock
@@ -1245,15 +1248,15 @@ class ElsewhereScenarioTests(unittest.TestCase):
                 with open(log_, "a", encoding="utf-8") as out:
                     out.write("a run after\n")
             return SimpleNamespace(wait=lambda timeout=None: 0)
-        # The interim firmware up, as its serial output says: not before.
+        # The installer up, as its serial output says: not before.
         serial = Path(tmp.name) / "serial.log"
-        serial.write_text("Info:HTTP:TCP server listening\n", encoding="utf-8")
+        serial.write_text("I [   1.000] joining the home network; own network only if that fails\n", encoding="utf-8")
         looked = []
 
         def sleep(_):
             looked.append(True)
-            serial.write_text("Info:HTTP:TCP server listening\nInfo:MAIN:Main_OnWiFiStatusChange - "
-                              "WIFI_STA_CONNECTED - 4\n", encoding="utf-8")
+            serial.write_text("I [   1.000] joining the home network; own network only if that fails\n"
+                              "I [   4.200] joined the home network: 198.18.0.50\n", encoding="utf-8")
         instance = SimpleNamespace(tool=tool, last_state=lambda: {}, last_log=lambda: "", runs=lambda: [],
                                    run_texts=list, last_events=list, records=lambda: Path(tmp.name) / "devices",
                                    state=Path(tmp.name))
@@ -1276,8 +1279,8 @@ class ElsewhereScenarioTests(unittest.TestCase):
         taken.assert_called_once()
         self.assertEqual(notes["elsewhere"], ["x/runs"])
         self.assertEqual(judge.call_args.args[:2], ("a run after\n", "esphome"))
-        self.assertEqual(judge.call_args.args[3], "J1")   # where it was cut: whether a whole backup is wanted
-        # Carried on once the interim firmware was up, not before.
+        self.assertEqual(judge.call_args.args[3], "N1")   # where it was cut: whether a whole backup is wanted
+        # Carried on once the installer was up, not before.
         self.assertTrue(self.looked)
 
     def test_what_the_runs_after_did_wrong_is_the_verdict(self):
@@ -1319,20 +1322,13 @@ class RecoverTests(unittest.TestCase):
                 self.assertEqual(len(instance.all_events()), 7)
 
 
-class InterimTests(unittest.TestCase):
-    CLEAN = bytes([0xFF]) * 0x400000
-
+class InstallerTests(unittest.TestCase):
     def test_a_new_openbeken_is_checked_with_scenarios_the_suite_has(self):
         self.assertLessEqual(set(fault_suite.OPENBEKEN_CHECK), {sc["id"] for sc in fault_suite.scenarios()})
 
-    def test_every_way_from_the_interim_firmware(self):
-        self.assertLessEqual({"interim>esphome", "interim>openbeken", "interim>sonoff"}, set(fault_suite.ROUTES))
-
-    def test_kept_as_openbeken_nothing_is_written_and_j3_waits_for_its_restart(self):
-        # J3 sends no image, so there is no bootloader write to cut; and it
-        # waits for the restart itself, so K1 finds the device answering at once.
-        ids = {sc["id"] for sc in fault_suite.scenarios() if sc["route"] == "interim>openbeken"}
-        self.assertFalse({i for i in ids if ":apply@" in i or ":K1:" in i})
+    def test_every_way_from_the_installer(self):
+        self.assertLessEqual({"installer>esphome", "installer>openbeken", "installer>sonoff"}, set(fault_suite.ROUTES))
+        self.assertFalse({route for route in fault_suite.ROUTES if route.startswith("interim>")})
 
     def test_the_names_a_device_asked_dhcp_for(self):
         log = ("Nov  3 10:00:01 dnsmasq-dhcp[7]: 3126 DHCPACK(br0) 198.18.0.50 12:34:56:ab:cd:ef\n"
@@ -1340,30 +1336,19 @@ class InterimTests(unittest.TestCase):
                "autoflash-recovery-CDEF\n")
         self.assertEqual([m.group(1) for m in fault_suite.DHCP_NAME.finditer(log)], ["autoflash-recovery-CDEF"])
 
-    def test_through_the_interim_firmware_by_its_own_name_and_left_clean(self):
-        self.assertEqual(fault_suite.interim_problems(
-            "sonoff>esphome", ["autoflash-recovery-CDEF", "esphome-abcdef"], self.CLEAN), [])
-
-    def test_the_interim_firmware_by_openbekens_name(self):
-        problems = fault_suite.interim_problems(
-            "sonoff>esphome", ["openbeken-abcdef", "esphome-abcdef"], self.CLEAN)
-        self.assertEqual(len(problems), 2)   # never its own name, and OpenBeken's
-
-    def test_its_settings_left_behind(self):
-        flash = bytearray(self.CLEAN)
-        flash[0x1E5000 + 0x10] = 0
-        problems = fault_suite.interim_problems(
-            "interim>esphome", ["autoflash-recovery-CDEF", "esphome-abcdef"], bytes(flash))
-        self.assertEqual(problems, ["the interim firmware's settings at 0x1e5000 were not erased"])
-
-    def test_kept_as_openbeken_by_openbekens_name(self):
-        self.assertEqual(fault_suite.interim_problems(
-            "interim>openbeken", ["autoflash-recovery-CDEF", "openbeken-abcdef"], None), [])
-        self.assertTrue(fault_suite.interim_problems("interim>openbeken", ["autoflash-recovery-CDEF"], None))
+    def test_through_the_installer_by_its_own_name_then_the_firmwares(self):
+        for route in ("sonoff>esphome", "installer>esphome"):
+            with self.subTest(route=route):
+                self.assertEqual(fault_suite.installer_problems(
+                    route, ["autoflash-recovery-CDEF", "esphome-abcdef"]), [])
+        self.assertEqual(fault_suite.installer_problems("sonoff>openbeken", ["esphome-abcdef"]),
+                         ["the installer never asked DHCP by its own name",
+                          "the device's last name was esphome-abcdef, not openbeken's"])
+        self.assertTrue(fault_suite.installer_problems("sonoff>openbeken", ["autoflash-recovery-CDEF"]))
 
     def test_routes_that_never_run_it_ask_nothing_of_it(self):
-        self.assertEqual(fault_suite.interim_problems("sonoff>openbeken", ["openbeken-abcdef"], None), [])
-        self.assertEqual(fault_suite.interim_problems("openbeken>sonoff", ["openbeken-abcdef"], None), [])
+        self.assertEqual(fault_suite.installer_problems("esphome>openbeken", ["openbeken-abcdef"]), [])
+        self.assertEqual(fault_suite.installer_problems("openbeken>sonoff", ["openbeken-abcdef"]), [])
 
 
 class ConvertedTests(unittest.TestCase):
@@ -1385,8 +1370,8 @@ class ConvertedTests(unittest.TestCase):
         self.assertFalse(self.judged(None))
 
     def test_a_conversion_finished_by_a_run_started_anew_is_converted(self):
-        # sonoff>esphome:J2:cancel-new: run 1 stopped at J2, run 2 started anew
-        # from the interim firmware and converted. Its record held only the
+        # sonoff>esphome:N2:cancel-new: run 1 stopped at N2, run 2 started anew
+        # from the installer and converted. Its record held only the
         # steps it did: judged by the records, the scenario needed them merged.
         self.assertTrue(self.judged("--- computer --firmware esphome --new\nExit code 130 - stopped\n"
                                     "--- computer --firmware esphome --new\n"
@@ -1822,8 +1807,7 @@ class RestartImageTests(unittest.TestCase):
 
     def test_listed_where_the_device_refusing_it_is_on_openbeken(self):
         ids = {sc["id"] for sc in fault_suite.scenarios() if sc["arg"] == "restart"}
-        self.assertEqual(ids, {"openbeken>esphome:O1:badimage-restart", "interim>esphome:J2:badimage-restart",
-                               "sonoff>esphome:J2:badimage-restart"})
+        self.assertEqual(ids, {"openbeken>esphome:O1:badimage-restart"})
 
 
 
@@ -1850,7 +1834,7 @@ class HandlingScenarioTests(unittest.TestCase):
 
     def test_switched_only_where_there_is_another_firmware_and_signed_in_again_where_ewelink_sends(self):
         ids = {sc["id"] for sc in fault_suite.scenarios()}
-        self.assertIn("sonoff>esphome:J2:cancel-switch", ids)
+        self.assertIn("sonoff>esphome:N2:cancel-switch", ids)
         self.assertNotIn("openbeken>sonoff:O2:cancel-switch", ids)
         self.assertEqual({i for i in ids if i.endswith(":token-login") and ">readout" not in i},
                          {"sonoff>openbeken:B2:token-login", "sonoff>esphome:B2:token-login"})

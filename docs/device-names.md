@@ -29,7 +29,7 @@ is made from it.
 | after F4 | official Tasmota, converted | `tasmota-abcdef` | given by F4 as its reset saves |
 | after I2 | ESPHome, converted | `esphome-abcdef` | compiled in (ESPHome's own MAC suffix) |
 | A Beken device, converted | OpenBeken | `openbeken-abcdef` | set by the tool's OpenBeken driver at its first start |
-| A Beken device, J1-J2 | the interim firmware (OpenBeken), on a run to ESPHome | `autoflash-recovery-CDEF` | set by the tool's OpenBeken driver at its first start, from the marker B2 sends after the image |
+| A Beken device, B2-N2 or B2-N3 | the installer (bridge 5.0.0, the helper, on LibreTiny) | `autoflash-recovery-CDEF` | compiled in, from the MAC at boot, as on an Espressif device |
 | A Beken device, converted | ESPHome | `esphome-abcdef` | compiled in, as an Espressif device's |
 
 Every converted device's name is its firmware's and the MAC's last three
