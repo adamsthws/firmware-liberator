@@ -175,3 +175,69 @@ emulator_stats_after() {
                  python3 -I "$script" manual "$state"' _ "$(dirname "${BASH_SOURCE[0]}")/emulator_stats.py" "$@" \
         >/dev/null 2>&1 &
 }
+
+# home_network_subnet - the first three numbers of $NETWORK's subnet (198.18.61,
+# say).
+# shellcheck disable=SC2153  # NETWORK is the caller's
+home_network_subnet() {
+    local cidr
+    cidr=$(docker network inspect -f '{{range .IPAM.Config}}{{.Subnet}}{{end}}' "$NETWORK")
+    echo "${cidr%.*}"
+}
+
+# home_network - the device's network, $NETWORK, a /24 of its own: the tool
+# sweeps the network it is on at its real size, and Docker's default is a /16.
+# Its gateway is .254 and Docker hands out .128 and up, so .1-.127 are the
+# device's home network's own: its router .1 and the device's pool
+# (tools/beken/emulator/device-net.sh). Made once, on a subnet neither this
+# computer's routes nor another Docker network use, and kept. A caller's own
+# network is named by the variable NETWORK_VARIABLE names.
+home_network() {
+    if docker network inspect "$NETWORK" >/dev/null 2>&1; then
+        [ "$(docker network inspect -f '{{range .IPAM.Config}}{{.IPRange}}{{end}}' "$NETWORK")" = "$(home_network_subnet).128/25" ] && return 0
+        echo "The Docker network $NETWORK is not laid out as the device's home network:" >&2
+        echo "remove it (docker network rm $NETWORK) and run this again" >&2
+        exit 1
+    fi
+    local subnet attempt
+    for attempt in 1 2 3 4 5 6 7 8; do
+        subnet=$( { ip -4 route 2>/dev/null | awk '{print $1}'
+                    docker network ls -q | xargs docker network inspect \
+                        -f '{{range .IPAM.Config}}{{println .Subnet}}{{end}}' 2>/dev/null; } | python3 -I -c '
+import ipaddress, sys
+taken = [ipaddress.ip_network(line.strip(), strict=False) for line in sys.stdin
+         if line.strip() and line.strip() != "default" and ":" not in line]
+# One a device: the fault suite runs several side by side, each on its own.
+for candidate in [f"198.18.{n}.0/24" for n in range(61, 128)] + [f"172.31.{n}.0/24" for n in range(61, 128)]:
+    if not any(ipaddress.ip_network(candidate).overlaps(network) for network in taken):
+        print(candidate)
+        break')
+        [ -n "$subnet" ] || { echo "No free /24 for the device's Docker network: make one, and name it with ${NETWORK_VARIABLE:-its _NETWORK variable}" >&2; exit 1; }
+        docker network create --subnet "$subnet" --ip-range "${subnet%.*}.128/25" --gateway "${subnet%.*}.254" \
+            --label autoflash.emulator=1 "$NETWORK" >/dev/null 2>&1 && return 0
+        # Made by another run starting at the same moment - or that subnet taken
+        # by another device's network made since it was chosen: choose again.
+        docker network inspect "$NETWORK" >/dev/null 2>&1 && return 0
+        sleep "$attempt"
+    done
+    echo "Could not make the Docker network $NETWORK" >&2
+    exit 1
+}
+
+# home_network_stop - everything on the device's network, $NETWORK, stopped,
+# then the network itself removed by its exact name, if the tool made it
+# ($OWN_NETWORK 1) and no container is attached.
+home_network_stop() {
+    docker network inspect "$NETWORK" >/dev/null 2>&1 || return 0
+    mapfile -t running < <(docker ps -q --filter "network=$NETWORK")
+    [ ${#running[@]} -eq 0 ] || docker stop -t 30 "${running[@]}" >/dev/null
+    [ "$OWN_NETWORK" = 1 ] || return 0
+    # --rm containers take a moment to go.
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+        [ "$(docker network inspect -f '{{len .Containers}}' "$NETWORK" 2>/dev/null || echo 0)" = 0 ] && break
+        sleep 1
+    done
+    [ "$(docker network inspect -f '{{len .Containers}}' "$NETWORK" 2>/dev/null || echo 0)" = 0 ] &&
+        { docker network rm "$NETWORK" >/dev/null 2>&1 || true; }
+    return 0
+}

@@ -1,5 +1,5 @@
-"""The emulators' shared shell: their copy of the checkout, waiting for room, and
-the API's own code beside them."""
+"""The emulators' shared shell: their copy of the checkout, waiting for room,
+the API's own code beside them, and the device's home network."""
 
 import os
 import re
@@ -247,3 +247,73 @@ class FetchPublishedTests(unittest.TestCase):
             self.assertNotEqual(done.returncode, 0)
             self.assertFalse((dest / "c.bin").exists())
             self.assertEqual(list(Path(temp).glob("dest.*.part")), [])
+
+
+@unittest.skipIf(shutil.which("bash") is None, "no bash")
+class NetworkRaceTests(unittest.TestCase):
+    """Devices started side by side may choose the same free subnet: the one
+    whose create loses chooses again (seen with eight at once on a VM)."""
+
+    def make(self, creates_fail):
+        with tempfile.TemporaryDirectory() as tmp:
+            calls = Path(tmp, "calls")
+            docker = ("#!/bin/sh\necho \"$*\" >> %s\n"
+                      "case \"$1 $2\" in\n"
+                      "  'network inspect') [ -f %s/made ] ;;\n"
+                      "  'network ls') : ;;\n"
+                      "  'network create') n=$(grep -c 'network create' %s); [ \"$n\" -gt %d ] && touch %s/made ;;\n"
+                      "esac\n" % (calls, tmp, calls, creates_fail, tmp))
+            for name, text in {"docker": docker, "sleep": "#!/bin/sh\n", "ip": "#!/bin/sh\n"}.items():
+                Path(tmp, name).write_text(text, encoding="utf-8")
+                Path(tmp, name).chmod(0o755)
+            done = subprocess.run(["bash", "-c", "set -u\n. %s\nNETWORK=net\nhome_network" % SCRIPT],
+                                  capture_output=True, text=True, timeout=60,
+                                  env={**os.environ, "PATH": f"{tmp}:{os.environ['PATH']}"})
+            return done, calls.read_text(encoding="utf-8").count("network create")
+
+    def test_a_lost_race_is_tried_again(self):
+        done, creates = self.make(creates_fail=2)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(creates, 3)
+
+    def test_it_gives_up_in_the_end(self):
+        done, creates = self.make(creates_fail=99)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("Could not make the Docker network net", done.stderr)
+
+
+@unittest.skipIf(shutil.which("bash") is None, "no bash")
+class StopTests(unittest.TestCase):
+    """home_network_stop ends everything on the device's network, then removes
+    that network by its exact name, when the tool made it and none is attached."""
+
+    def run_stop(self, attached, own=1, network="autoflash-beken-emu-7"):
+        with tempfile.TemporaryDirectory() as tmp:
+            calls = Path(tmp, "calls")
+            docker = ("#!/bin/sh\necho \"$*\" >> %s\n"
+                      "case \"$1 $2\" in\n"
+                      "  'network inspect') case \"$*\" in *len*) echo %d ;; esac ;;\n"
+                      "  'ps -q') echo abc ;;\n"
+                      "esac\n" % (calls, attached))
+            for name, text in {"docker": docker, "sleep": "#!/bin/sh\n"}.items():
+                Path(tmp, name).write_text(text, encoding="utf-8")
+                Path(tmp, name).chmod(0o755)
+            done = subprocess.run(["bash", "-c", "set -u\n. %s\nNETWORK=%s OWN_NETWORK=%d\nhome_network_stop" % (SCRIPT, network, own)],
+                                  capture_output=True, text=True, timeout=60,
+                                  env={**os.environ, "PATH": f"{tmp}:{os.environ['PATH']}"})
+            self.assertEqual(done.returncode, 0, done.stderr)
+            return calls.read_text(encoding="utf-8").splitlines()
+
+    def test_an_empty_network_is_removed_by_its_exact_name(self):
+        calls = self.run_stop(attached=0)
+        self.assertIn("stop -t 30 abc", calls)
+        self.assertIn("network rm autoflash-beken-emu-7", calls)
+        self.assertEqual([c for c in calls if c.startswith("network rm")], ["network rm autoflash-beken-emu-7"])
+
+    def test_a_network_with_a_container_still_on_it_is_kept(self):
+        self.assertFalse([c for c in self.run_stop(attached=1) if c.startswith("network rm")])
+
+    def test_a_network_the_caller_named_is_kept(self):
+        calls = self.run_stop(attached=0, own=0)
+        self.assertIn("stop -t 30 abc", calls)
+        self.assertFalse([c for c in calls if c.startswith("network rm")])
