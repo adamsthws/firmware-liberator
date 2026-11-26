@@ -32,9 +32,7 @@ import subprocess
 import sys
 import tempfile
 import time
-import urllib.error
 import urllib.parse
-import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -43,6 +41,9 @@ sys.path.insert(0, str(ROOT))
 from tools.autoflash import helper_protocol, imprint, kinds, plans  # noqa: E402
 from tools.autoflash.routes.espressif.helper import RECORD_PAST_IMAGE  # noqa: E402
 from tools.espressif import chips, flashmap, layouts, nvs_image, tasmota_release  # noqa: E402
+from tools.repo.helper_checks import (  # noqa: E402
+    ASK_WITHIN, JOINING, NO_SUCH_NETWORK, NOT_JOINED, OWN_NETWORK, Device, logged, protocol_checks, raised_after,
+    status_when)
 
 IMAGE = "autoflash-emu"
 MAC = "12:34:56:ab:cd:ef"
@@ -51,8 +52,6 @@ QEMU_NETWORK = b"PICSimLabWifi"
 LAYOUT = layouts.SONOFF_DUAL_OTA
 TABLE_END = plans.TABLE_ADDRESS + plans.SECTOR
 STARTS_WITHIN = 120
-# How long a request to the helper may take (Device.ask).
-ASK_WITHIN = 60
 # How long a group of checks keeps its emulator, past the helper starting:
 # a container left running out lives no longer than this (emulator()).
 CHECKS_WITHIN = 600
@@ -97,57 +96,21 @@ def free_port() -> int:
         return sock.getsockname()[1]
 
 
-class Device:
-    def __init__(self, port: int) -> None:
-        self.base = f"http://127.0.0.1:{port}"
-
-    def ask(self, path: str, data: bytes | None = None) -> tuple[int, bytes]:
-        request = urllib.request.Request(self.base + path, data=data, method="POST" if data is not None else "GET")
-        try:
-            with urllib.request.urlopen(request, timeout=ASK_WITHIN) as answer:
-                return answer.status, answer.read()
-        except urllib.error.HTTPError as exc:
-            return exc.code, exc.read()
-
-    def write(self, at: int, data: bytes, table: str, whole: bool = False, sha: str | None = None):
-        sha = sha or hashlib.sha256(data).hexdigest()
-        return self.ask(f"/write?at={at:#x}&sha256={sha}&table={table}&whole={int(whole)}", data)
-
-    def cut_off_write(self, at: int, data: bytes, table: str) -> tuple[int, bytes]:
-        """A write whose body stops half way, this side closing its end: the
-        helper's answer, by its status."""
-        host, port = self.base.removeprefix("http://").split(":")
-        sha = hashlib.sha256(data).hexdigest()
-        with socket.create_connection((host, int(port)), timeout=ASK_WITHIN) as sock:
-            sock.sendall(f"POST /write?at={at:#x}&sha256={sha}&table={table}&whole=0 HTTP/1.1\r\n"
-                         f"Host: {host}\r\nContent-Length: {len(data)}\r\n\r\n".encode() + data[:len(data) // 2])
-            sock.shutdown(socket.SHUT_WR)
-            answer = b""
-            while chunk := sock.recv(4096):
-                answer += chunk
-        status = answer.split(b" ", 2)[1] if answer.startswith(b"HTTP/") else b"0"
-        return int(status), answer.partition(b"\r\n\r\n")[2]
-
-    def info(self) -> dict[str, str]:
-        _, info = self.ask("/info")
-        return dict(line.split(": ", 1) for line in info.decode().splitlines()[1:] if ": " in line)
-
-
 def checks(chip: chips.Chip, device: Device) -> list[tuple[str, bool, str]]:
-    """Each check's name, whether it passed, and what the helper said."""
+    """Each check's name, whether it passed, and what the helper said: those of
+    every chip's helper (helper_checks.protocol_checks), then the Espressif
+    layout's own."""
     found = []
 
     def check(name: str, passed: bool, said: bytes = b"") -> None:
         found.append((name, passed, said.decode("utf-8", "replace").strip()))
 
-    code, page = device.ask("/")
-    check("its page says it is UTF-8, as its form sends a Wi-Fi name", code == 200 and b"<meta charset=utf-8>" in page)
+    table = protocol_checks(device, check, table_at=plans.TABLE_ADDRESS, free_at=0x100000,
+                            own_start=LAYOUT.ota[1])
     lines = device.info()
-    table = lines.get("partition table sha256", "")
     check("/info names the table", table == LAYOUT.table_sha256)
     check("/info says where the bootloader is, as chips.py does",
           lines.get("bootloader") == f"0x{chip.bootloader_at:x}", lines.get("bootloader", "").encode())
-    check("/info says the flash size", lines.get("flash size") == str(0x400000))
     own_end = helper_protocol.own_image(lines)[1] or 0
     check("/info says the most a write holds", helper_protocol.write_limit(lines) == plans.WHOLE_LIMIT
           and lines.get(helper_protocol.WRITE_LIMIT_LINE) == str(plans.WHOLE_LIMIT),
@@ -155,27 +118,7 @@ def checks(chip: chips.Chip, device: Device) -> list[tuple[str, bool, str]]:
     check("/info says where the run's record goes, past its image, its Wi-Fi sector and one more",
           helper_protocol.record_place(lines) == own_end + RECORD_PAST_IMAGE,
           lines.get(helper_protocol.RECORD_LINE, "").encode())
-    code, body = device.ask(f"/flash?at={plans.TABLE_ADDRESS:#x}&len={plans.SECTOR:#x}")
-    check("a ranged read", code == 200 and hashlib.sha256(body).hexdigest() == table)
-    code, body = device.ask(f"/flash-sha256?at={plans.TABLE_ADDRESS:#x}&len={plans.SECTOR:#x}")
-    check("a ranged hash", body.decode().strip() == table, body)
-    check("a read past the flash refused", device.ask("/flash?at=0x3ff000&len=0x2000")[0] == helper_protocol.OUTSIDE)
-    check("a read beyond the flash refused", device.ask("/flash?at=0x800000&len=0x10")[0] == helper_protocol.OUTSIDE)
-    check("a range badly formed refused", device.ask("/flash?at=0x1000")[0] == helper_protocol.MALFORMED)
     data = bytes(range(256)) * 16 + b"tail"
-    code, said = device.write(LAYOUT.ota[1] + plans.SECTOR, data, table)
-    check("a write over its own image refused", code == helper_protocol.UNSAFE, said)
-    code, said = device.write(LAYOUT.ota[1] + plans.SECTOR, b"\0" * plans.WHOLE_LIMIT, table)
-    check("a refusal before the body is read arrives whole", code == helper_protocol.UNSAFE
-          and said.startswith(b"0x"), said)
-    code, said = device.write(0x100000, data, "0" * 64)
-    check("a write for another table refused", code == helper_protocol.UNSAFE, said)
-    code, said = device.write(0x100000, data, table, sha="1" * 64)
-    check("bytes spoilt on the way refused", code == helper_protocol.SPOILT, said)
-    code, said = device.cut_off_write(0x100000, data, table)
-    check("a write cut off part way said so", code == helper_protocol.CUT_OFF, said)
-    code, said = device.write(0x100000, data, table, sha="x" * 64)
-    check("a write badly formed refused", code == helper_protocol.MALFORMED, said)
     code, said = device.write(0x7000, data, table)
     check("below the table, only whole", code == helper_protocol.UNSAFE, said)
     code, said = device.write(chip.bootloader_at, data, table)
@@ -193,41 +136,15 @@ def checks(chip: chips.Chip, device: Device) -> list[tuple[str, bool, str]]:
     _, up_to_the_table = device.ask(f"/flash?at={chip.bootloader_at:#x}&len={plans.TABLE_ADDRESS - chip.bootloader_at:#x}")
     code, said = device.write(chip.bootloader_at, up_to_the_table, table, whole=True)
     check("a bootloader right up to the table taken", code == 200 and b"written: 0 of" in said, said)
-    code, said = device.write(0x3FF000, data + data, table)
-    check("a write past the flash refused", code == helper_protocol.UNSAFE, said)
-    code, said = device.write(0x800000, data, table)
-    check("a write beyond the flash refused", code == helper_protocol.UNSAFE, said)
-    code, said = device.write(0x100800, data, table)
-    check("a write off a sector's start refused", code == helper_protocol.UNSAFE, said)
-    code, said = device.write(0x100000, b"\0" * (plans.WHOLE_LIMIT + 1), table)
-    check("a write over the limit refused", code == helper_protocol.MALFORMED, said)
     for name, at in (("just before", LAYOUT.ota[1] - plans.SECTOR), ("just after", own_end)):
         code, said = device.write(at, data[:plans.SECTOR], table)
         check(f"a write {name} its own image taken", code == 200, said)
-        device.ask(f"/erase?at={at:#x}&len={plans.SECTOR:#x}&table={table}", b"")
-    code, said = device.write(0x100000, data, table)
-    check("a write", code == 200 and b"written: 2 of 2" in said, said)
-    code, said = device.write(0x100000, data, table)
-    check("the same write again rewrites nothing", code == 200 and b"written: 0 of 2" in said, said)
-    padded = plans.padded(data)
-    _, body = device.ask(f"/flash-sha256?at=0x100000&len={len(padded):#x}")
-    check("it reads back, its last sector cleared", body.decode().strip() == hashlib.sha256(padded).hexdigest())
-    code, said = device.ask(f"/erase?at=0x100000&len=0x2000&table={table}", b"")
-    check("an erase", code == 200 and b"erased: 2 of 2" in said, said)
-    _, body = device.ask("/flash-sha256?at=0x100000&len=0x2000")
-    check("it is clear", body.decode().strip() == plans.erased_sha256(0x2000))
-    check("an erase below the table refused",
-          device.ask(f"/erase?at=0x7000&len=0x1000&table={table}", b"")[0] == helper_protocol.UNSAFE)
-    check("an erase of nothing refused",
-          device.ask(f"/erase?at=0x100000&len=0&table={table}", b"")[0] == helper_protocol.UNSAFE)
-    check("an erase not whole sectors refused",
-          device.ask(f"/erase?at=0x100000&len=0x800&table={table}", b"")[0] == helper_protocol.UNSAFE)
+        device.erase(at, plans.SECTOR, table)
+    check("an erase below the table refused", device.erase(0x7000, 0x1000, table)[0] == helper_protocol.UNSAFE)
     _, settings = device.ask(f"/flash?at={TABLE_END:#x}&len={plans.SECTOR:#x}")
-    code, said = device.ask(f"/erase?at={TABLE_END:#x}&len={plans.SECTOR:#x}&table={table}", b"")
+    code, said = device.erase(TABLE_END, plans.SECTOR, table)
     check("an erase from the table's end taken", code == 200, said)
     device.write(TABLE_END, settings, table)   # the saved Wi-Fi back, which it starts with
-    check("an erase badly formed refused",
-          device.ask(f"/erase?at=0x100000&table={table}", b"")[0] == helper_protocol.MALFORMED)
     bootloader = chip.file("bootloader").read_bytes()
     code, said = device.write(chip.bootloader_at, bootloader, table, whole=True)
     check("the bootloader written whole, the same bytes", code == 200 and b"written: 0 of" in said, said)
@@ -314,7 +231,7 @@ def emulator(chip: chips.Chip, work: Path, within: float = CHECKS_WITHIN):
     on, then off, once its helper answers (start)."""
     name, port = start(chip, work, within)
     try:
-        device = Device(port)
+        device = Device(f"127.0.0.1:{port}")
         deadline = time.time() + STARTS_WITHIN
         while True:
             try:
@@ -328,11 +245,6 @@ def emulator(chip: chips.Chip, work: Path, within: float = CHECKS_WITHIN):
         yield device
     finally:
         subprocess.run(["docker", "stop", name], capture_output=True)
-
-
-# What the helper says as it starts, on its serial port, of the network it is
-# on: its own raised, with no Wi-Fi details; or the home network joined.
-OWN_NETWORK, JOINING = b"AP ready", b"joining the home network"
 
 
 def network_it_starts_on(chip: chips.Chip, work: Path) -> bytes:
@@ -383,7 +295,6 @@ def layout_checks(chip: chips.Chip, work: Path) -> list[tuple[str, bool, str]]:
 # Wi-Fi details no network has (POST /wifi), and how long the helper may take
 # to be back on the home network once they have not joined: their try, and its
 # own network raised until it tries the home one again (HOME_RETRY_EVERY_MS).
-NO_SUCH_NETWORK = {"ssid": "autoflash-no-such-network", "password": "a made-up password"}
 BACK_WITHIN = 300
 # How long details given that joined are kept with nothing reaching the helper.
 UNHEARD = int(re.search(r"^#define GIVEN_UNHEARD_MS (\d+)$", (ROOT / "archive/bridge/core/helper_core.c").read_text(
@@ -394,39 +305,6 @@ UNHEARD = int(re.search(r"^#define GIVEN_UNHEARD_MS (\d+)$", (ROOT / "archive/br
 # back, the details kept unheard and the look after, and each request.
 WIFI_ASKS = 7
 WIFI_WITHIN = 2 * BACK_WITHIN + UNHEARD + 15 + WIFI_ASKS * ASK_WITHIN
-
-
-def logged(log: bytes, secret: str) -> bool:
-    """Whether `secret` is in `log` as given or as a form sent it (POST
-    /wifi's form encoding, or quoted in a URL)."""
-    return any(form.encode() in log for form in
-               {secret, urllib.parse.quote_plus(secret), urllib.parse.quote(secret)})
-
-
-def raised_after(log: bytes, said: bytes, line: bytes = b"AP ready") -> bool:
-    """Whether `line` is in `log` after the first `said`: the helper's own
-    network raised once something happened, not as it first started."""
-    at = log.find(said)
-    return at >= 0 and line in log[at + len(said):]
-
-
-# The helper's line as details given do not join (helper_core.c's try_given).
-NOT_JOINED = b"the Wi-Fi details given did not join"
-
-
-def status_when(device: Device, wanted: bytes, within: float) -> bytes:
-    """/status once it says `wanted`, or the last it said within `within` s:
-    the helper is away while it tries Wi-Fi details, or on its own network."""
-    deadline, said = time.time() + within, b""
-    while time.time() < deadline:
-        try:
-            code, said = device.ask("/status")
-            if code == 200 and wanted in said:
-                return said
-        except OSError:
-            pass
-        time.sleep(3)
-    return said
 
 
 def wifi_checks(chip: chips.Chip, work: Path) -> list[tuple[str, bool, str]]:

@@ -59,6 +59,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools" / "beken"))   # the Beken tools
+sys.path.insert(0, str(Path(__file__).resolve().parent))   # home_wifi, beside it
 ROOT = Path(os.environ.get("BK_EMU_ROOT", "/opt/beken-emulator"))
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools" / "ewelink" / "stub_cloud"))
@@ -82,6 +83,7 @@ from unicorn.arm_const import (  # noqa: E402
     UC_ARM_REG_R8,
     UC_ARM_REG_R9,
     UC_ARM_REG_SP)
+import home_wifi  # noqa: E402
 import stock_points  # noqa: E402
 import stub_server as ss  # noqa: E402
 
@@ -97,7 +99,7 @@ ss.json = _Compact()
 DUMP = os.environ.get("AUTOFLASH_BEKEN_EMU_DUMP", str(ROOT/"firmwares/Sonoff_S61s_EUPlug_WBBK_01P_V1.3.bin"))
 SECS = float(os.environ.get("SECS", "85")); FORCE_AT = float(os.environ.get("FORCE_AT", "34"))
 HB = int(os.environ.get("HB", "10"))
-SSID = os.environ.get("SSID", "AutoflashNet").encode(); PW = os.environ.get("PASS", "autoflash1234").encode()
+SSID = os.environ.get("SSID", home_wifi.SSID).encode(); PW = os.environ.get("PASS", home_wifi.PASSWORD).encode()
 TIMER5 = 1 << 9
 COOLKIT_CN = b"CoolKit Root CA ECC"   # the baked-in trust anchor's subject CN, inside its DER
 
