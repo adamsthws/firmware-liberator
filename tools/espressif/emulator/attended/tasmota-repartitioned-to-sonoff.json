@@ -1,0 +1,25 @@
+{
+ "about": "Back to Sonoff with no backup from a Tasmota whose Partition Wizard resized its table, the filesystem written over the sector that kept the Sonoff identity: the sector is no identity, and the identity is rebuilt from the eWeLink account",
+ "covers": [
+  "back-to-sonoff",
+  "repartitioned"
+ ],
+ "start": "stub-suite-tasmota-nobackup",
+ "prep": [
+  [
+   "partition wizard",
+   768
+  ]
+ ],
+ "minutes": 40,
+ "answers": [
+  {
+   "when": "Which firmware should the device have",
+   "type": "3\r"
+  }
+ ],
+ "expect": {
+  "exit": 0,
+  "result": "Converted"
+ }
+}

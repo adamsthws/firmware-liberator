@@ -94,6 +94,17 @@ class KeptOnTasmotaTests(Fixture):
         self.assertLess(sum(length for _, length in ctx.device.reads), 1000)
 
 
+    def test_after_tasmotas_partition_wizard_only_while_its_filesystem_has_not_written_there(self):
+        # The Wizard grows the filesystem over the sector (partition_wizard.py):
+        # found by its header until a file's data fills it, then none.
+        from tests.autoflash.test_plans import tasmota_table
+        from tools.espressif.emulator import partition_wizard
+        table = partition_wizard.resized(tasmota_table(), 0xC0000, 0x301FA0)
+        ctx = self.ctx(on_tasmota(table=table, sector=sonoff_identity.to_sector(IDENTITY)))
+        self.assertEqual(identity.kept_in_sector(ctx), IDENTITY)
+        ctx = self.ctx(on_tasmota(table=table, sector=partition_wizard.littlefs_block()))
+        self.assertIsNone(identity.kept_in_sector(ctx))
+
 class NoIdentityAnywhereTests(Fixture):
     def test_a_test_can_have_a_device_keep_none_and_its_account_hold_none(self):
         # cli.py --simulate-no-identity: a device that does keep one, and is in

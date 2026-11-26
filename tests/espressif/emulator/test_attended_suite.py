@@ -311,6 +311,21 @@ class PrepTests(unittest.TestCase):
         asked = "Get an email as more devices are supported? [Y/n] (q to quit): "
         self.assertTrue(any(re.search(answer["when"], asked) for answer in attended_suite.QUIT_FIRST))
 
+    def test_a_partition_wizard_on_no_tasmota_layout_fails_the_prep_as_any_other(self):
+        # Seen by review: its ValueError went up and ended the whole suite.
+        import io
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch.object(attended_suite.subprocess, "call", return_value=0), \
+                mock.patch.object(attended_suite, "docker"), \
+                mock.patch.object(attended_suite, "state_of", return_value=Path(folder)), \
+                mock.patch.object(attended_suite.partition_wizard, "apply",
+                                  side_effect=ValueError("the device is not on a Tasmota layout")):
+            log = io.StringIO()
+            done = attended_suite.prepare(81, {"prep": [["partition wizard", 64]]}, Path(folder), log,
+                                          "12:34:56:ab:cd:ef")
+        self.assertIs(done, False)
+        self.assertIn("PREP partition wizard: the device is not on a Tasmota layout", log.getvalue())
+
 
 class BekenAgainTests(unittest.TestCase):
     """An S61's scenario can be run again on the device as its first run left
@@ -862,7 +877,8 @@ class ScenarioTests(unittest.TestCase):
                         re.compile(wanted)
                 for action in scenario.get("prep", []):
                     self.assertIn(action if isinstance(action, str) else action[0],
-                                  ("sudo forgets", "tasmota password", "locked esphome", "convert"))
+                                  ("sudo forgets", "tasmota password", "locked esphome", "convert",
+                                   "partition wizard"))
                 self.assertEqual(json.loads(json.dumps(scenario)), scenario)
 
 
