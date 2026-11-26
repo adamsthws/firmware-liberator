@@ -1464,7 +1464,7 @@ emulated ones started from the public S61s dump
 (`beken-emu.sh --instance N device`,
 [its README](../tools/beken/emulator/README.md)), each on a home Wi-Fi of its
 own with the local eWeLink stub, so nothing reaches the internet and every
-scenario can run side by side. It has 586 scenarios.
+scenario can run side by side. It has 746 scenarios.
 
 #### What it covers (Beken)
 
@@ -1522,6 +1522,21 @@ installer to be up first, as its serial output says (`INSTALLER_UP`, for
 yet, and a run then finds Sonoff's firmware, which it must be told the
 firmware for, as any run from it. The moves between converted firmwares run
 no installer, so keep no record to carry them on elsewhere.
+
+**The installer's writes** (N2, N3, N4), as the Espressif suite's helper
+writes are cut: before, during and after each of their parts - the download
+slot's header cleared, the body, and the header written last - by the event
+each begins with (`WRITE_PARTS`, `write_point`), a power cut at each and a
+kill during the body and the header. A cut before the header is whole must
+start the installer again, and the run write only what is not there yet; one
+after it, the new firmware.
+
+**The installer's own network** at N1, as the Espressif suite's at C3: the
+router off as the installer starts, until the run gives it the Wi-Fi there
+(`ownnet-given`, NOT-FIRED where it never does), the stand-in person joining
+its network as the run says to. Not the router off for 150 s alone, as at K2:
+that ends before N1 has looked for the installer on the home network, and the
+installer, back on it, is never looked for on its own.
 
 **The bootloader's write.** Each route also has the device switched off 10,
 50 and 90% of the way through its bootloader writing the new firmware in
@@ -1620,7 +1635,7 @@ emulators from N, as on the Espressif suite, to keep clear of another run on the
 
 `prep-update` makes the update scenarios' devices through the earlier
 release's own suite, which takes no `--first-instance`: its prep is made to
-start on the instance given (`earlier_on`). `list openbeken` gives the six scenarios a new OpenBeken
+start on the instance given (`earlier_on`). `list openbeken` gives the four scenarios a new OpenBeken
 build must pass ([updating-firmware.md](updating-firmware.md#5-test)).
 `check` runs each final firmware with no faults, installed from Sonoff's
 firmware and then each taken to the other, and holds each way to the
