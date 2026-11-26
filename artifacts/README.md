@@ -30,11 +30,11 @@ is rebuilt and named. Earlier files are in `git log --all -- artifacts/`.
 | `sonoff-nspanel-partition-table.bin` | Sonoff's partition table of the NSPanel: the S60's without its unused `reserve` entry | `3c6436bcbd529015fcb3fd98565b7753199910b3dba30c9d6ccce77d08e09d70` |
 | `sonoff-th-elite-partition-table.bin` | Sonoff's partition table of the TH Elite, with a larger NVS and smaller app slots | `36d7dc76c5d2459ea174e48aaa19ff93dcb8130c43b124bba409d78b9c01c1b6` |
 | `sonoff-basicr4-partition-table.bin` | Sonoff's partition table of the BASICR4, Espressif's Matter SDK's, which its firmware reads at 0xC000 | `9f77593124a323cc4e5fad5e17a8197c67d3dca7b02ac3a51a6f16be5d421ac9` |
-| `openbeken-sonoff-s61-1.18.320-2.rbl` | [OpenBeken for the S61](#beken-devices), with the 4 MB table, the hook before an OTA's restart, the tool's OpenBeken driver and the S61's table for it; a run to ESPHome sends it as the interim firmware, with a marker for its app after it | `4faef4259545557d2eee7e12499cb24c89c51e443cb987d7ad90d5f7d0bf68c1` |
+| `openbeken-sonoff-s61-1.18.320-3.rbl` | [OpenBeken for the S61](#beken-devices), with the 4 MB table, the tool's OpenBeken driver and the S61's table for it; the installer writes it into the download slot on a run to OpenBeken | `c0cb97cc691cc458bf99b783e6ac014c1e52ff22af1457e05f5a8fa3df0c8910` |
 | `esphome-sonoff-s61-2026.10.0-4.rbl` | ESPHome for the S61, on LibreTiny. Nothing is written into it: its first boot reads the device's Wi-Fi and meter calibration from the stock store | `583ce81572f81be40882765bcdf07be0f03dbaa1f0c81dfa9f130861d05ed091` |
-| `openbeken-sonoff-basic-1gs-1.18.320-1.rbl` | OpenBeken for the Basic Gen5, built as the S61's with that device's table for the driver | `5129951d1e89b06f4c5c7e39a0d01b081010d338c562d78c6e422f7175965952` |
+| `openbeken-sonoff-basic-1gs-1.18.320-2.rbl` | OpenBeken for the Basic Gen5, built as the S61's with that device's table for the driver | `ad02f39c72cd96f372fb19314f06243527cf271b2bf0c5f159dd95ebbc0feffa` |
 | `esphome-sonoff-basic-1gs-2026.10.0-3.rbl` | ESPHome for the Basic Gen5, built as the S61's less its meter. No real one has been converted | `7de065a559b8814d9d064764040c4ff97d8e415e881b828f7fa5cee1f35abcc9` |
-| `openbeken-readout-1.18.320-1.rbl` | OpenBeken for a [readout](../docs/readouts.md) of a Beken device the tool does not convert yet (`tools/autoflash/readout.py`): the S61's, with a table that sets no pins, so nothing is driven on hardware nobody has mapped. It joins the device's Wi-Fi, serves the whole flash to be read, and takes Sonoff's firmware back | `811a8437129eea92b4c29c60e5c56e623fd32ca7b1629625d91e295a901bd572` |
+| `openbeken-readout-1.18.320-2.rbl` | OpenBeken for a [readout](../docs/readouts.md) of a Beken device the tool does not convert yet (`tools/autoflash/readout.py`): the S61's, with a table that sets no pins, so nothing is driven on hardware nobody has mapped. It joins the device's Wi-Fi, serves the whole flash to be read, and takes Sonoff's firmware back | `fd3ed2d56cc988498d9f4406522429b65c69ff42298630fbd56e8a4e98bc81db` |
 
 ## The bridge
 
@@ -152,6 +152,7 @@ sonoff-basic-1gs` the Basic Gen5's.
 
 OpenBeken names the device `openbeken-abcdef` (its hostnames too), ESPHome
 `esphome-abcdef` with the comment `Sonoff-S61`. ESPHome has no backup reader,
-so the tool takes the backup through OpenBeken, the interim firmware, which
-knows itself by the marker sent after it. ESPHome is adopted into Home
+so the tool takes the backup through its installer
+(`autoflash-bridge-bk7238-5.0.0.rbl`), which writes either firmware into the
+download slot after. ESPHome is adopted into Home
 Assistant as a package, not a copy of its config.

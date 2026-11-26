@@ -171,11 +171,10 @@ All in [`tools/autoflash/names.py`](../tools/autoflash/names.py) unless said:
   `AutoflashKind`
   ([`tools/beken/openbeken/`](../tools/beken/openbeken/README.md)).
 - [`tools/beken/openbeken/drv_autoflash.c`](../tools/beken/openbeken/drv_autoflash.c):
-  `autoflash_name()`, both the Beken devices' OpenBeken names - `openbeken-%02x%02x%02x`, and
-  `autoflash-recovery-%02X%02X` as the interim firmware, which is also how
-  the driver knows itself the interim firmware (`AutoflashInterim`): a new
-  interim name is a new OpenBeken build, and a device left on the old one is
-  no longer taken for the interim firmware.
+  `autoflash_set_names()`, the Beken devices' OpenBeken name,
+  `openbeken-%02x%02x%02x`. An earlier release's interim OpenBeken was
+  `autoflash-recovery-%02X%02X`, which its own driver still answers to as
+  `AutoflashInterim`, so the tool knows a device left on it.
 - [`tools/autoflash/prompts.py`](../tools/autoflash/prompts.py):
   `find_ssid()` takes a network by the names in the order given, with
   `PROVISIONAL_PREFIX` (`ESP_`) last and looked at again.

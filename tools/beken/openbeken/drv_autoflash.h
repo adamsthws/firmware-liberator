@@ -21,7 +21,6 @@ typedef struct {
 	uint32_t store_start;      // the stock EasyFlash V4 (EF40) store: its Wi-Fi and calibration
 	uint32_t store_end;
 	uint32_t download_slot;    // where the stock bootloader looks for an update
-	uint32_t settings_sector;  // OpenBeken's settings (NET_PARAM)
 	// Its wiring, applied on first boot, as the log describes it; and the
 	// relay's channel, which restores its last state across power loss.
 	const autoflash_pin_t *pins;

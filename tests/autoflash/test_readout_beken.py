@@ -59,8 +59,7 @@ class StockFromOfferedTests(unittest.TestCase):
 
 class ReadoutImageTests(unittest.TestCase):
     def test_it_refuses_a_file_that_is_not_the_pin(self):
-        with mock.patch.object(rb, "PIN", {"file": "artifacts/openbeken-readout-1.18.320-1.rbl",
-                                           "sha256": "0" * 64}):
+        with mock.patch.object(rb, "PIN", {"file": rb.PIN["file"], "sha256": "0" * 64}):
             with self.assertRaisesRegex(rb.Abort, "not the file firmware.json pins"):
                 rb.readout_image()
 

@@ -6,8 +6,7 @@ conversion it reads the device's **stock** Wi-Fi credentials from the untouched
 EasyFlash store and applies them through OpenBeken's own config API, so the
 device rejoins your network with no typing and no second device. It also
 carries the meter's factory calibration over, applies the device's wiring,
-answers the tool's questions, marks the interim firmware and takes the device
-back to Sonoff's firmware.
+answers the tool's questions and takes the device back to Sonoff's firmware.
 
 It sets the Wi-Fi through `CFG_SetWiFiSSID()` and `CFG_SetWiFiPass()` rather
 than writing the config blob, so it keeps working across OpenBeken releases
@@ -20,8 +19,8 @@ The driver serves any eWeLink device on a Beken chip that keeps its stock
 rt_ota bootloader, and names no device itself. What is specific to one device
 it reads from that device's table, an `autoflash_device_t` named
 `autoflash_device`, whose fields [`drv_autoflash.h`](drv_autoflash.h) lists:
-its kind and stock model, where its stock store, download slot and OpenBeken's
-settings sit, its wiring, the relay's channel, and how its meter's calibration
+its kind and stock model, where its stock store and download slot sit, its
+wiring, the relay's channel, and how its meter's calibration
 reads. A build carries one table, for the device it is built for. An image
 carrying several, which would tell the device by its stock store's model at
 run time, waits for a device that needs it. The tables:
@@ -61,9 +60,8 @@ Three edits against `openshwprojects/OpenBK7231T_App`, shown here for the S61:
    Autoflash_Init();
    ```
 
-`Autoflash_Init()` registers the driver's five commands, runs the import (a
-no-op once a Wi-Fi SSID is set) and looks for the interim marker, so it is
-safe on every boot.
+`Autoflash_Init()` registers the driver's four commands and runs the import (a
+no-op once a Wi-Fi SSID is set), so it is safe on every boot.
 
 ## What the driver does on first boot
 
@@ -88,8 +86,7 @@ changes are never touched. It reads the stock EasyFlash store and:
 ## The commands
 
 - **`AutoflashImportWiFi`** runs the first-boot import by hand.
-- **`AutoflashRevertToStock <url>`** is [below](#reverting-to-stock), and
-  **`AutoflashInterim`** in [the interim firmware](#the-interim-firmware).
+- **`AutoflashRevertToStock <url>`** is [below](#reverting-to-stock).
 - **`AutoflashKind`** tells the tool what device an OpenBeken is on, since
   every firmware it installs is named alike and you may rename it.
   `AutoflashKind sonoff-s61` answers OK on an S61 and an error for any other
@@ -112,86 +109,17 @@ The driver's log lines begin `AutoflashImport:`, or `AutoflashRevert:` for
 reverting. Logs from before the driver was split from the S61's table use
 older names ([the S61's research](../../../devices/sonoff-s61/research.md#openbeken-on-the-s61-what-the-emulator-showed)).
 
-## The interim firmware
+## The interim firmware, before 4.0.0
 
-A run to ESPHome from Sonoff's firmware installs this same OpenBeken first, to
-back the device up through it, then has it fetch ESPHome. The tool marks it as
-the interim firmware in the same update: B2 sends the image, then `0xff` up to
-the next 4 KB boundary (counted from the image's start), then one 4 KB marker
-sector holding `AFINTERM`, a format version, the image's size, the size and
-FNV-1a hash of the app it installs (its RBL header's `size_raw` and
-`raw_hash`) and a CRC-32 (`autoflash_marker_at` in the driver reads it; the
-tool no longer writes one). Sonoff's updater writes the whole file into the download
-slot, and the stock bootloader, having applied the image, erases only the
-slot's first sector (the image's header), so the marker is still there on the
-first boot. A run to OpenBeken sends the image alone.
-
-After the marker go two sectors of the run's record of itself
-([`tools/autoflash/run_record.py`](../../autoflash/run_record.py)): the kind,
-the firmware it goes to and whether a backup was taken, for a computer with no
-record of the run to carry it on. The driver leaves them as they are (they are
-no marker). The tool brings the record up to date at J1 and B4 with OpenBeken's
-`POST /api/flash`, which writes whole sectors from the download slot's start
-on, each checked by reading it back. The stock updater erases nothing past the
-file it writes, so the record goes with the image rather than at the slot's
-end, where an earlier run's would stay.
-
-On every start, after the first-boot import and before Wi-Fi starts, the
-driver looks at each 4 KB boundary of the slot past the first for a valid
-marker: its magic, version and CRC, at the boundary after the image size it
-gives. That is 345 reads of 28 bytes; with no marker nothing changes and the
-app is not read. A marker found is checked against the app running: the FNV-1a
-hash of the app partition's first `size_raw` bytes, read raw from `0x11000`
-with the CRC stripes skipped (32 bytes, then 2 of CRC). That is the hash the
-bootloader checked the app against once it wrote it.
-
-- **For that app**, it names the device `autoflash-recovery-CDEF` (the MAC's
-  last two bytes in upper case, as the S60's interim firmwares are named),
-  short and full name alike, saves the config, and only then erases the
-  marker, so a power cut in between leaves it to be found again. The device
-  asks for its first address under that name.
-- **For any other app** (an update that did not install, a marker sent with
-  another image, or one left by anything but the install it came with) the
-  marker is erased and changes nothing. The bootloader installs an image
-  before any app starts, so a marker whose app is not running never will be.
-
-That name is the record of it being the interim firmware. The driver keeps no
-flag in OpenBeken's config: upstream may give its flags and unused bytes a
-meaning, and a config from a later OpenBeken could then read as interim. A
-name set through the setters survives any change of the config's layout. A
-device you have renamed is your own, and no longer the interim firmware.
-
-`AutoflashInterim` answers OK on the interim firmware and an error on any
-other; an OpenBeken without the driver, or with one older than the command,
-does not know it.
-
-- `AutoflashInterim off` makes it the device's OpenBeken for good
-  (`openbeken-abcdef`), for a run that finds a device left on the interim
-  firmware and is to end on OpenBeken. The tool then restarts it, and its DHCP
-  and mDNS names follow.
-- `AutoflashInterim on` makes it the interim firmware, for the run that sent
-  it as one when the marker did not arrive (its update cut off in its last few
-  kilobytes, after the whole image). The tool does not restart it, so it keeps
-  the name it started with until the next firmware replaces it.
-
-Once the interim firmware has fetched the next firmware, ESPHome or Sonoff's
-own, it leaves nothing of itself. OpenBeken's HTTP OTA calls
-`HAL_OTA_BeforeReboot` just before the restart that applies the download (the
-hook patch [below](#building-bk7238-4-mb-table)). If this is the interim
-firmware and the slot holds a whole rt_ota app image (its header's CRC-32 and
-its body's both good), the driver erases OpenBeken's settings (`0x3e1000`),
-its flash variables (OpenBeken's EasyFlash at `0x1e5000`-`0x1ed000`: boot
-counts, kept channel values, energy totals) and any marker past the image.
-
-- A download cut off leaves it the interim firmware, to be sent the image
-  again.
-- A power cut after the erase still applies the image, which is whole in the
-  slot.
-- A later move back to OpenBeken starts afresh, named by its first boot's
-  import.
-- Any other OpenBeken - your own, updating itself - is left as it is.
-- OpenBeken's LittleFS, which would sit at the top of the download slot, is
-  never made on the interim firmware, so there is none to erase.
+Releases before 4.0.0 went to ESPHome from Sonoff's firmware through this
+OpenBeken, as an *interim firmware* named `autoflash-recovery-CDEF`, which a
+marker sent after its image told it it was, and which erased its own settings
+before the restart into ESPHome. From 4.0.0 the tool's installer does that
+work ([the installer](../../../archive/bridge/README.md#each-familys-layer)),
+and this driver has none of it: no marker, no `AutoflashInterim`, nothing done
+before an update's restart. A device an earlier release left on its interim
+firmware runs that release's driver, which still answers `AutoflashInterim`,
+so the tool knows it, and says to finish its run with that release.
 
 ## Building (BK7238, 4 MB table)
 
@@ -206,8 +134,7 @@ real radio calibration at `0x3e0000`.
 Two patches, kept here and offered upstream as
 [OpenBK7231T_App#2290](https://github.com/openshwprojects/OpenBK7231T_App/pull/2290)
 and [beken_freertos_sdk#13](https://github.com/NonPIayerCharacter/beken_freertos_sdk/pull/13),
-add a `FLASH_SIZE=4M` build switch. A third gives the driver its hook before
-an OTA's restart:
+add a `FLASH_SIZE=4M` build switch:
 
 - [`openbk7231t_app-bk7238-4m-flash.patch`](openbk7231t_app-bk7238-4m-flash.patch)
   (against `openshwprojects/OpenBK7231T_App`):
@@ -232,16 +159,9 @@ an OTA's restart:
     written into its tail, which is byte for byte the S61's factory
     bootloader. The pull request ships that file; the patch here has
     `make_bootloader_4m.py` generate it on the first pack.
-- [`openbk7231t_app-ota-before-reboot-hook.patch`](openbk7231t_app-ota-before-reboot-hook.patch)
-  (against `openshwprojects/OpenBK7231T_App`, alone or after the first) adds
-  `HAL_OTA_BeforeReboot(ok)`: weak and empty unless a driver defines it, and
-  called in the Beken HTTP OTA path once the download is written and the
-  config saved, just before `bk_reboot()`. `ok` is set when no error was seen
-  while it downloaded. OpenBeken's HTTP client ends a download the same way
-  whether it finished or failed, and can take a connection closed early for
-  the end, so a hook that acts on it checks the image too; this driver's does
-  ([the interim firmware](#the-interim-firmware)). It is offered upstream as
-  [OpenBeken #2293](https://github.com/openshwprojects/OpenBK7231T_App/pull/2293).
+A third, the hook before an OTA's restart the interim firmware used
+([OpenBeken #2293](https://github.com/openshwprojects/OpenBK7231T_App/pull/2293)),
+is no longer built in.
 
 The Beken SDK bundles its own `arm-none-eabi-gcc`, which needs
 **GLIBC ≥ 2.34**: build in Ubuntu 24.04 or 22.04, as OpenBeken's own Docker
@@ -254,7 +174,6 @@ git clone https://github.com/openshwprojects/OpenBK7231T_App
 cd OpenBK7231T_App
 cp <this repo>/tools/beken/openbeken/*.patch .
 git apply openbk7231t_app-bk7238-4m-flash.patch
-git apply openbk7231t_app-ota-before-reboot-hook.patch
 # ...the three driver edits from the section above...
 docker run --rm -v "$(pwd)":/app ubuntu:24.04 bash -c '
   export DEBIAN_FRONTEND=noninteractive
@@ -278,7 +197,7 @@ included, for the emulator or a UART flash.
 `artifacts/openbeken-<device>-<version>.rbl`, with the OpenBeken and SDK
 commits pinned in `artifacts/firmware.json`
 ([docs/updating-firmware.md](../../../docs/updating-firmware.md#3-openbeken)).
-The current builds are 1.18.320-2 for the S61, and 1.18.320-1 for the Basic
+The current builds are 1.18.320-3 for the S61, and 1.18.320-2 for the Basic
 Gen5 and the readout build.
 
 What the builds were seen to do in the emulator, on the S61's dump, is in
@@ -292,8 +211,8 @@ answers `AutoflashKind` for its kind and gives its release in its build string
 (`make APP_VERSION=`); the tool has it fetch the published image by `ota_http`
 into the download slot, as any OpenBeken update.
 
-Its settings stay: the hook erases them only on the interim firmware, and the
-first-boot import, finding a Wi-Fi SSID set, imports nothing again. So what a
+Its settings stay: the first-boot import, finding a Wi-Fi SSID set, imports
+nothing again. So what a
 later driver does on first boot reaches only a device converted with it. An
 upstream build is for the 2 MB table and has no driver, so it is not an update
 for these devices.
