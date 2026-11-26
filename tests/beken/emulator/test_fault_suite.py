@@ -85,9 +85,71 @@ class ScenarioTests(unittest.TestCase):
                 self.assertEqual(fault_suite.main(["list", "quik"]), 2)
 
     def test_where_esphome_raises_its_own_network_the_router_stays_off_for_it(self):
-        found = [sc["id"] for sc in fault_suite.scenarios() if sc["fault"] == "fallback"]
-        self.assertEqual(sorted(found), ["installer>esphome:K2:fallback-150", "openbeken>esphome:K2:fallback-150",
-                                         "sonoff>esphome:K2:fallback-150"])
+        found = {sc["id"] for sc in fault_suite.scenarios() if sc["fault"] == "fallback"}
+        self.assertEqual(found, {"installer>esphome:K2:fallback-150", "openbeken>esphome:K2:fallback-150",
+                                 "sonoff>esphome:K2:fallback-150"})
+        # The installer's own network, timed off its own words as it starts.
+        marks, _ = fault_suite.point("N1", 40, "ownnet")
+        self.assertEqual(marks[1], {"serial": fault_suite.INSTALLER_STARTS})
+
+    def test_on_a_route_begun_on_the_installer_its_own_network_is_brought_as_n1_begins(self):
+        # Its saved device runs the installer already: its start-up line came
+        # before the run, and was waited for in vain (NOT-REACHED).
+        for route in ("installer>esphome", "installer>openbeken", "installer>sonoff"):
+            sc = next(sc for sc in fault_suite.scenarios() if sc["id"] == f"{route}:N1:ownnet-given")
+            with self.subTest(route=route):
+                self.assertEqual(fault_suite.scenario_point(sc),
+                                 ([{"event": "began", "step": "N1"}], [{"event": "done", "step": "N1"}]))
+        sc = next(sc for sc in fault_suite.scenarios() if sc["id"] == "sonoff>esphome:N1:ownnet-given")
+        self.assertEqual(fault_suite.scenario_point(sc)[0][1], {"serial": fault_suite.INSTALLER_STARTS},
+                         "where B2 sends it, as it starts")
+
+    def test_the_installer_given_the_wifi_on_its_own_network_at_every_n1(self):
+        found = {sc["id"] for sc in fault_suite.scenarios() if sc["fault"] == "ownnet"}
+        self.assertEqual(found, {f"{route}:N1:ownnet-given" for route, steps in fault_suite.ROUTES.items()
+                                 if "N1" in steps})
+        # Never taken for a pass where the Wi-Fi was never given.
+        self.assertTrue(fault_suite.not_fired("ownnet", {}))
+        self.assertFalse(fault_suite.not_fired("ownnet", {"wifi_given": True}))
+
+    def test_the_router_comes_back_once_the_run_gives_the_wifi(self):
+        calls, events = [], [[], [], [("phase", {"phase": "give-wifi"})]]
+        instance = SimpleNamespace(router=calls.append,
+                                   last_events=lambda: happened(*(events.pop(0) if events else
+                                                                  [("phase", {"phase": "give-wifi"})])))
+        notes = {}
+        with mock.patch.object(fault_suite.time, "sleep"):
+            fault_suite.inject(instance, "ownnet", "given", notes)
+        self.assertEqual(calls, ["off", "on"])
+        self.assertIs(notes["wifi_given"], True)
+
+    def test_each_of_the_installers_writes_is_cut_before_during_and_after(self):
+        found = {sc["id"] for sc in fault_suite.scenarios() if sc.get("write")}
+        for route in ("sonoff>esphome", "installer>openbeken", "installer>sonoff"):
+            step = next(step for step in fault_suite.ROUTES[route] if step in fault_suite.WRITE_STEPS)
+            with self.subTest(route=route):
+                self.assertEqual({i for i in found if i.startswith(f"{route}:")}, {
+                    f"{route}:{step}thc@before:deviceoff-1", f"{route}:{step}thc@after:deviceoff-1",
+                    *(f"{route}:{step}{part}@{when}:deviceoff-1" for part in ("tap", "thd")
+                      for when in ("before", "during", "after")),
+                    f"{route}:{step}tap@during:crash-1", f"{route}:{step}thd@during:crash-1"})
+        self.assertFalse({i for i in found if i.startswith(("openbeken>", "esphome>", "outdated>"))})
+
+    def test_a_write_point_is_its_parts_own_event(self):
+        began, done = {"event": "began", "step": "N2"}, [{"event": "done", "step": "N2"}]
+        self.assertEqual(fault_suite.write_point("N2", "thc", "before"),
+                         ([began, {"event": "phase", "phase": "esphome-erase"}], done))
+        self.assertEqual(fault_suite.write_point("N2", "thc", "after"),
+                         ([began, {"event": "phase", "phase": "esphome-esphome"}], done))
+        self.assertEqual(fault_suite.write_point("N3", "tap", "during")[0][2], {"moved": 50})
+        self.assertEqual(fault_suite.write_point("N4", "thd", "during")[0][1:],
+                         [{"event": "phase", "phase": "sonoff-sonoff_head"}, {"serial": r"writing 0x286000\+"}])
+        self.assertEqual(fault_suite.write_point("N4", "thd", "after")[0][1],
+                         {"event": "phase", "phase": "sonoff-restart"})
+        sc = {"step": "N2", "write": "tap", "at": "after", "fault": "deviceoff"}
+        self.assertEqual(fault_suite.scenario_point(sc), fault_suite.write_point("N2", "tap", "after"))
+        self.assertEqual(fault_suite.scenario_point({"step": "N2", "at": 40, "fault": "outage"}),
+                         fault_suite.point("N2", 40, "outage"))
 
     def test_each_step_faulted_is_one_its_route_takes(self):
         for route, steps in fault_suite.ROUTES.items():
@@ -733,9 +795,10 @@ class BadImageScenarioTests(unittest.TestCase):
                                  "installer>sonoff:N4:badimage-once", "openbeken>esphome:O1:badimage-once",
                                  "sonoff>readout:start:badimage-once"})
 
-    def outcome(self, arg, *events):
-        sc = {"id": "x", "route": "sonoff>openbeken", "step": "B2", "fault": "badimage", "arg": arg, "at": 40}
-        instance = SimpleNamespace(tool=lambda *a, **k: None, last_state=dict, all_events=lambda: happened(*events))
+    def outcome(self, arg, *events, said="", step="B2"):
+        sc = {"id": "x", "route": "sonoff>openbeken", "step": step, "fault": "badimage", "arg": arg, "at": 40}
+        instance = SimpleNamespace(tool=lambda *a, **k: None, last_state=dict, all_events=lambda: happened(*events),
+                                   run_texts=lambda: [said])
         with mock.patch.object(fault_suite, "finish"), mock.patch.object(fault_suite, "converted", return_value=True):
             return fault_suite.bad_image_scenario(instance, sc, "openbeken", Path("tool.log"), {})["verdict"]
 
@@ -748,6 +811,14 @@ class BadImageScenarioTests(unittest.TestCase):
         self.assertEqual(self.outcome("restart", ("again", {"step": "B2", "restarted": False})), "FAIL")
         self.assertEqual(self.outcome("restart", ("again", {"step": "B2", "restarted": False}),
                                       ("again", {"step": "B2", "restarted": True})), "PASS")
+
+    def test_at_b2_the_installer_sent_again_back_on_sonoffs_firmware_is_sent_again(self):
+        said = "    Back on its Sonoff firmware: sending the installer again (attempt 1 of 3)."
+        self.assertEqual(self.outcome("once", said=said), "PASS")
+        self.assertEqual(self.outcome("once", said=said, step="N3"), "FAIL")
+        from tools.autoflash.routes.espressif import installer
+        import inspect
+        self.assertIn(fault_suite.INSTALLER_AGAIN, inspect.getsource(installer.resend_if_gone_back))
 
 
 class SafeModeScenarioTests(unittest.TestCase):
@@ -1225,6 +1296,15 @@ class ElsewhereScenarioTests(unittest.TestCase):
     """A conversion cut off while the installer runs, carried on with this
     computer's records of the device's runs taken away, as on another
     computer, and given no firmware: as the Espressif suite's."""
+
+    def test_cut_at_n1_once_the_record_is_on_the_device(self):
+        # As N1 begins there is no record yet: a run carried on then is
+        # rightly asked which firmware.
+        sc = next(sc for sc in fault_suite.scenarios() if sc.get("then") == fault_suite.ELSEWHERE and sc["step"] == "N1")
+        marks, unless = fault_suite.scenario_point(sc)
+        self.assertEqual(marks, [{"event": "began", "step": "N1"}, {"event": "phase", "phase": "run-record"}])
+        b4 = next(sc for sc in fault_suite.scenarios() if sc.get("then") == fault_suite.ELSEWHERE and sc["step"] == "B4")
+        self.assertEqual(fault_suite.scenario_point(b4), fault_suite.point("B4", 40, "crash"))
 
     def test_at_each_step_the_installer_runs(self):
         found = [sc["id"] for sc in fault_suite.scenarios() if sc.get("then") == fault_suite.ELSEWHERE]

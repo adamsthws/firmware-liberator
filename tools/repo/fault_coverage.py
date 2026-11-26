@@ -13,8 +13,7 @@ from typing import Any, Iterable
 from tools.repo.suite_coverage import Cell, Suite
 
 TASMOTA = "only the S60 runs Tasmota"
-INSTALLER = ("the S60's installer, which no S61 route has: an S61 is sent its firmware through eWeLink, and its "
-             "own network is ESPHome's (fallback)")
+WRITES_THROUGH = "the helper's writes through its own network: a readout writes nothing through it"
 FIRST_STAGE = "a readout of a device off Sonoff's firmware reads its first stage alone, sending it nothing"
 NOT_EVERYWHERE: dict[str, tuple[tuple[str, ...], str]] = {
     **{f"none-{ending}": (("readout",), "a readout ending without the device read whole: a conversion has none")
@@ -42,15 +41,14 @@ NOT_EVERYWHERE: dict[str, tuple[tuple[str, ...], str]] = {
     "nohook-cut": (("conversion", "espressif"), f"F4's Berry driver, Tasmota's: {TASMOTA}"),
     "nohook-run": (("conversion", "espressif"), "as nohook-cut"),
     "seven-times": (("conversion", "espressif"), f"seven power cuts erase a Tasmota's settings: {TASMOTA}"),
-    "ownnet-cut": (("conversion", "espressif"), INSTALLER),
-    "ownnet-dropupload": (("conversion", "espressif"), INSTALLER),
-    "ownnet-restart": (("conversion", "espressif"), f"{INSTALLER}; and Tasmota's safeboot raising its own network "
-                                                    f"as S1 leaves it: {TASMOTA}"),
-    "ownnet-given": (("espressif",), INSTALLER),
+    "ownnet-cut": (("conversion",), WRITES_THROUGH),
+    "ownnet-dropupload": (("conversion",), WRITES_THROUGH),
+    "ownnet-restart": (("conversion", "espressif"), f"Tasmota's safeboot raising its own network as S1 leaves it: "
+                                                    f"{TASMOTA}"),
     "recordfail-once": (("conversion", "espressif"), "D5's record, saying Sonoff's firmware is written over, before "
-                                                     "it writes ESPHome's bootloader: a Beken device's record always "
-                                                     "says it whole, its firmware gone once B2's image is in, and a "
-                                                     "readout writes none"),
+                                                     "it writes ESPHome's bootloader: a Beken route writes no "
+                                                     "bootloader, the stock one installing each image, and a readout "
+                                                     "writes none"),
     "safemode-ten": (("conversion",), f"ESPHome's safe mode, on a converted device: {FIRST_STAGE}"),
     "ownbuild-replaced": (("conversion",), "a build of its own, an ESPHome builder's, which the tool leaves be "
                                            f"unless told to replace it: {FIRST_STAGE}, whosever the build"),
@@ -62,6 +60,8 @@ NOT_IN: dict[str, dict[Cell, str]] = {
     "fallback": {("readout", "beken"): "a device's own network, raised as it loses the home one: an S61 read out "
                                        "runs Sonoff's firmware or the reading OpenBeken, neither of which raises one "
                                        "(only ESPHome does, at K2)"},
+    "ownnet-given": {("readout", "beken"): "the helper's own network: an S61 is read out through the reading "
+                                           "OpenBeken (readout_beken), not the helper"},
 }
 
 # Each cell a situation could be tried in and is not yet. Filling one takes it
@@ -71,6 +71,10 @@ NOT_YET: dict[str, tuple[Cell, ...]] = {
     # A readout reaches the reader on its own network as a conversion does
     # (readout_espressif.find_bridge), and gives it the Wi-Fi there alike.
     "ownnet-given": (("readout", "espressif"),),
+    # The Beken helper raises its own network at N1 too (ownnet-given), and
+    # writes N2 to N4 through it where no Wi-Fi is given.
+    "ownnet-cut": (("conversion", "beken"),),
+    "ownnet-dropupload": (("conversion", "beken"),),
 }
 
 

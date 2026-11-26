@@ -56,9 +56,11 @@ met an error the tool did not see coming, though the next converted
 The faults: the device switched off for 1 or 30 s (deviceoff), the network
 gone - the router off - for 5, 15, 30, 120 or 180 s (outage), as the
 Espressif suite's, the tool killed and run again after 1 or 180 s (crash), and
-Ctrl-C (ctrlc); where ESPHome raises its own network (K2), the router alone off
-for 150 s (fallback), the person joining that network as the run says to
-(Person); at the steps that write, a power cut and
+Ctrl-C (ctrlc); where ESPHome raises its own network (K2), the router alone
+off for 150 s (fallback), the person joining that network as the run says to
+(Person); at N1, the router off until the run gives the installer the Wi-Fi on
+its own network (ownnet-given); the installer's writes cut before,
+during and after each part (WRITE_PARTS: write_point); at the steps that write, a power cut and
 another as the tool sends it again (double: in the same run, if it sends its
 command again itself), and the router giving the device
 a new address once the step is done (readdress); and at each route's
@@ -178,10 +180,71 @@ STILL_STEPS = {"N1", "K1", "K2", "K3", "U2", "U4"}
 
 # ESPHome starting, in its serial output.
 ESPHOME_STARTS = r"\[app:\d+\]: Running through setup\(\)"
+# The installer starting, in its serial output (helper_core.c): before it has
+# tried the home network.
+INSTALLER_STARTS = r"joining the home network; own network only if that fails"
 # Where a fault lands but at its step's point (point): the home network
 # gone where ESPHome raises its own (fallback) as ESPHome starts, so that it
-# cannot join, as a share of K2's wait would be no point at all.
-FAULT_POINTS = {("K2", "fallback"): [{"serial": ESPHOME_STARTS}]}
+# cannot join, as a share of K2's wait would be no point at all; and at N1,
+# as the installer starts, so that it raises its own network.
+FAULT_POINTS = {("K2", "fallback"): [{"serial": ESPHOME_STARTS}],
+                ("N1", "ownnet"): [{"serial": INSTALLER_STARTS}]}
+# The installer's writes, by the firmware each writes (helper.TITLES' keys),
+# each cut before, during and after each of its parts, as the Espressif
+# suite's helper writes are (HELPER_WRITES): the download slot's header
+# cleared (thc), the body (tap), the header written last (thd), by the
+# event each part begins with (helper_steps.phase), and the restart after it.
+# A cut anywhere before the header is whole must start the installer again,
+# and one after it the new firmware, the run carrying on to it.
+WRITE_STEPS = {"N2": "esphome", "N3": "openbeken", "N4": "sonoff"}
+WRITE_PARTS = ("thc", "tap", "thd")
+# Each part's faults: a power cut before, during and after it, and a kill
+# during it - none during the clearing, an erase of one sector the helper
+# says nothing of as it goes.
+WRITE_FAULTS = (("before", "deviceoff", 1), ("during", "deviceoff", 1), ("after", "deviceoff", 1),
+                ("during", "crash", 1))
+
+
+def write_point(step: str, part: str, when: str) -> tuple[list, list]:
+    """Where a cut `when` the installer's `part` of `step` lands (WRITE_PARTS):
+    (marks, unless) for fault_points.Watch. During the body, half way through
+    its data; during the header, as the helper says it writes it (helper_core.c's
+    "writing 0x..+0x..")."""
+    plan = WRITE_STEPS[step]
+    begins = {"thc": f"{plan}-erase", "tap": f"{plan}-{plan}", "thd": f"{plan}-{plan}_head"}
+    after = {"thc": begins["tap"], "tap": begins["thd"], "thd": f"{plan}-restart"}
+    began = {"event": "began", "step": step}
+    if when == "before":
+        marks = [began, {"event": "phase", "phase": begins[part]}]
+    elif when == "during":
+        marks = [began, {"event": "phase", "phase": begins[part]},
+                 {"moved": 50} if part == "tap" else {"serial": r"writing 0x286000\+"}]
+    else:
+        marks = [began, {"event": "phase", "phase": after[part]}]
+    return marks, [{"event": "done", "step": step}]
+
+
+def scenario_point(sc: dict) -> tuple[list, list]:
+    """Where a scenario's fault lands: at one of the installer's writes
+    (write_point); carried on elsewhere from N1, once the run's record is on
+    the device (RECORD_HELD); at N1 of a route begun on the installer, as it
+    begins (ALREADY_STARTED); or at its step's point (point)."""
+    if sc.get("write"):
+        return write_point(sc["step"], sc["write"], sc["at"])
+    if sc.get("then") == ELSEWHERE and sc["step"] in RECORD_HELD:
+        return [{"event": "began", "step": sc["step"]}, *RECORD_HELD[sc["step"]]], [{"event": "done", "step": sc["step"]}]
+    if (sc["step"], sc["fault"]) in ALREADY_STARTED and start_of(sc["route"]) == beken_images.INSTALLER:
+        return [{"event": "began", "step": sc["step"]}], [{"event": "done", "step": sc["step"]}]
+    return point(sc["step"], sc["at"], sc["fault"])
+
+
+# The points timed by the installer's start-up line (FAULT_POINTS) that a route
+# begun on the installer never reaches: its saved device has the installer
+# running already, its start said before the run, which then finds it
+# answering. There the fault lands as the step begins, before it has found
+# it: the router going then, the installer, joined, loses the home network
+# and raises its own, as one starting would.
+ALREADY_STARTED = {("N1", "ownnet")}
 
 
 def point(step: str, at, fault: str | None = None) -> tuple[list, list]:
@@ -219,9 +282,17 @@ QUICK_OUTAGES = (OUTAGES[0], OUTAGES[-1])
 CORE = ([("deviceoff", 1), ("deviceoff", 30)] + [("outage", s) for s in OUTAGES]
         + [("crash", 1), ("crash", 180), ("ctrlc", "once")])
 # Where a firmware raises its own network when it cannot join the home one:
-# ESPHome, at K2. There the router stays off 150 s (fallback), the run sets it up
-# through its own network, the person joining it when the run says to.
+# ESPHome, at K2. There the router stays off 150 s (fallback), the run sets it
+# up through its own network, the person joining it when the run says to. The
+# installer, at N1, has the router off until the run gives it the Wi-Fi on its
+# own network (ownnet-given, as the Espressif suite's at C3), the router back as
+# it does: 150 s alone ended before N1's wait for it on the home network, and
+# the installer, back on it, was never looked for on its own (NOT-FIRED).
 FALLBACK_STEPS = {"K2"}
+OWNNET_STEPS = {"N1"}
+# How long the router stays off at most for ownnet-given, waiting for the run
+# to give the Wi-Fi: its waits for the installer, then a person's to join.
+OWNNET_WAIT = 900
 # At the steps that write, the riskiest moments too: just begun, nearly done.
 TIMING = [("deviceoff", 1), ("crash", 1)]
 # The tool's own handling, the same at every step, as the Espressif suite's
@@ -343,6 +414,10 @@ READOUTS = ("readout", "readout-all")
 # between converted firmwares have no installer, so no record to carry them on.
 ELSEWHERE_STEPS = {"sonoff>esphome": ("N1", "B4", "N2"), "sonoff>openbeken": ("N1", "B4", "N3")}
 ELSEWHERE = "elsewhere"
+# At N1, where the record is first written (keep_record), cut once it is: as
+# N1 begins there is none yet, as on an Espressif device before C3's, and a run
+# carried on then is rightly asked which firmware.
+RECORD_HELD = {"N1": [{"event": "phase", "phase": "run-record"}]}
 # How long a run carried on elsewhere waits for the installer to be up first,
 # at most: N1's own wait for it (helper.STARTS_WITHIN).
 ELSEWHERE_WAIT = 180.0
@@ -350,6 +425,10 @@ ELSEWHERE_WAIT = 180.0
 # home network. The serial log begins afresh with each scenario
 # (Instance.reset), on Sonoff's firmware, which says nothing of the kind.
 INSTALLER_UP = [{"serial": r"joined the home network"}]
+# What a run says as it sends the installer again, the device back on
+# Sonoff's firmware (installer.resend_if_gone_back), as the Espressif suite
+# follows it (SAID["installer_again"]).
+INSTALLER_AGAIN = "sending the installer again"
 READOUT_ALL_FAULTS = [("read", "deviceoff", 1), ("read", "crash", 1)]
 
 
@@ -389,6 +468,15 @@ def scenarios(quick: bool = False) -> list[dict]:
             if step in FALLBACK_STEPS:
                 found.append(dict(id=sid(route, step, "fallback", 150), route=route, step=step,
                                   fault="fallback", arg=150, at=40))
+            if step in OWNNET_STEPS:
+                found.append(dict(id=sid(route, step, "ownnet", "given"), route=route, step=step,
+                                  fault="ownnet", arg="given", at=40))
+            for part in WRITE_PARTS if step in WRITE_STEPS else ():
+                for when, fault, arg in WRITE_FAULTS:
+                    if part == "thc" and when == "during":
+                        continue
+                    found.append(dict(id=sid(route, f"{step}{part}", fault, arg, when), route=route, step=step,
+                                      write=part, fault=fault, arg=arg, at=when))
         # An image the bootloader refuses, sent again.
         for step in set(steps) & BAD_IMAGE_STEPS:
             found.append(dict(id=sid(route, step, "badimage", "once"), route=route, step=step,
@@ -1004,6 +1092,19 @@ def inject(instance: Instance, fault: str, arg, notes: dict, target: str = "",
             instance.router("on")
         except subprocess.CalledProcessError:
             not_applied(notes, "the router switched off and on")
+    elif fault == "ownnet":
+        # The router off until the run gives the installer the Wi-Fi on its
+        # own network (installer.give_installer_wifi's "give-wifi"), then on:
+        # the installer joins with the details given.
+        try:
+            instance.router("off")
+            deadline = time.monotonic() + OWNNET_WAIT
+            while time.monotonic() < deadline and not happened(instance, "phase", phase="give-wifi"):
+                time.sleep(STEP_POLL)
+            notes["wifi_given"] = happened(instance, "phase", phase="give-wifi")
+            instance.router("on")
+        except subprocess.CalledProcessError:
+            not_applied(notes, "the router switched off and on")
     elif fault == "crash":
         must(notes, "docker", "kill", instance.computer)
     elif fault == "ctrlc":
@@ -1077,6 +1178,7 @@ def not_fired(fault: str, notes: dict) -> bool:
     """A device converted though its fault never happened proves nothing."""
     return bool(notes.get("not_applied")
                 or (fault == "fallback" and not notes.get("joined_own_network"))
+                or (fault == "ownnet" and not notes.get("wifi_given"))
                 or (fault == "double" and not notes.get("second_cut"))
                 or (fault == "readdress" and not (notes.get("moved_from") and notes.get("moved_to")
                                                   and notes["moved_from"] != notes["moved_to"]))
@@ -1329,9 +1431,12 @@ def bad_image_scenario(instance: Instance, sc: dict, target: str, log: Path, not
         recover(instance, target, notes)
         finish(instance.tool(target, log, more=spoil), instance)
         runs += 1
-    # The image found not installed, and sent again (errors.GoBack, output.EVENTS).
+    # The image found not installed, and sent again (errors.GoBack, output.EVENTS);
+    # at B2, the installer sent again from where the run waits for it, back on
+    # Sonoff's firmware (installer.resend_if_gone_back), which the run says.
     again = [item for item in instance.all_events() if item["event"] == "again" and item.get("step") == sc["step"]]
-    notes["sent_again"] = bool(again)
+    notes["sent_again"] = bool(again) or (sc["step"] == "B2" and any(
+        INSTALLER_AGAIN in text.lower() for text in instance.run_texts()))
     ok = converted(log) and notes["sent_again"]
     if sc["arg"] == "restart":
         # Converted by the run that restarted the device, not by a person's run after.
@@ -1518,7 +1623,7 @@ def step_scenario(instance: Instance, sc: dict, target: str, log: Path, notes: d
         recover(instance, target, notes)
         started = time.time()
         run = instance.tool(target, log)
-    marks, unless = point(sc["step"], sc["at"], sc["fault"])
+    marks, unless = scenario_point(sc)
     if sc["fault"] == "readdress":
         # Once the step is done: the device takes its new address as it next asks.
         marks, unless = [marks[0], *unless], []
@@ -1565,7 +1670,7 @@ def step_scenario(instance: Instance, sc: dict, target: str, log: Path, notes: d
         recover(instance, target, notes)
         again_since = time.time()
         run = instance.tool(target, log, new=afresh, firmware=not elsewhere)
-        if second and at_point(instance, *point(sc["step"], sc["at"]), run, again_since) == "reached":
+        if second and at_point(instance, *scenario_point(sc), run, again_since) == "reached":
             # The second fault, as the tool sends the step again.
             inject(instance, *doubled(sc), notes)
             notes["second_cut"] = True
