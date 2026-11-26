@@ -47,9 +47,10 @@ def tasmota_table_with(spiffs_size=None, safeboot_at=None):
 
 
 def final_table(plan):
-    """The partition table the device has once `plan` is done."""
+    """The partition table the device has once `plan` is done, as the helper
+    is told it (Plan.new_table_at)."""
     for step in plan.steps:
-        if isinstance(step, plans.Write) and step.address == plans.TABLE_ADDRESS:
+        if isinstance(step, plans.Write) and step.address == plan.new_table_at:
             start, length = plan.span(step)
             return plans.sha256(plan.blobs[step.blob][start:start + length])
     return plan.table_sha256
@@ -185,7 +186,7 @@ class PlanTests(unittest.TestCase):
         plan = plans.bootloader(b"\xe9" * 0x5000, table_sha256=layout.table_sha256, table_copy=layout.table)
         self.assertEqual(plan.steps, [plans.Write("table", plans.TABLE_ADDRESS, whole=True),
                                       plans.Write("bootloader", 0, whole=True)])
-        self.assertEqual(plan.blobs["table"], layout.table)
+        self.assertEqual((plan.blobs["table"], final_table(plan)), (layout.table, layout.table_sha256))
         with self.assertRaisesRegex(plans.PlanError, "not the one the plan is for"):
             plans.bootloader(b"\xe9" * 0x5000, table_sha256=layout.table_sha256,
                              table_copy=layouts.SONOFF_DUAL_OTA.table)
@@ -601,6 +602,102 @@ class PlanCheckTests(unittest.TestCase):
         self.allowed(self.plan(plans.Write("a", self.FLASH - SECTOR), a=b"\xe9" * SECTOR))
         for step in (plans.Erase(self.FLASH, SECTOR), plans.Erase(-SECTOR, SECTOR)):
             self.refused(self.plan(step), "x: a step is outside the 4 MiB flash")
+
+
+
+# A Beken device's download slot and its run's record past it, as the
+# helper's /info says them on the Beken SDK's 4 MB table.
+SLOT = (0x286000, 0x3DE000)
+FAL_TABLE = "922fb57d1de2b2f752bada1597fb1f3f16e677069560a9294e67e1cf40c95ea8"
+
+
+def beken_image(size=0x3400, version="9.9.9", name="app"):
+    """A made-up firmware packed as the S61's bootloader takes it: bytes that
+    do not compress, so its image is about as long."""
+    import hashlib
+    from tools.beken import rbl
+    firmware = b"".join(hashlib.sha256(i.to_bytes(4, "little")).digest() for i in range(size // 32))
+    return rbl.pack(firmware, name=name, version=version)
+
+
+def installs(slot):
+    """What the S61's stock bootloader starts, given the download slot's
+    bytes, as it is seen to (docs/beken-research.md#what-the-bootloader-checks):
+    the image there where it is whole - header and body CRC-32s, the
+    firmware's size and hash, named "app" - else the app it has, the helper."""
+    from tools.beken import rbl
+    try:
+        image = rbl.unpack(slot)
+    except rbl.RblError:
+        return "helper"
+    return "new" if rbl.header(slot).name == "app" and image else "helper"
+
+
+class BekenDownloadSlotTests(unittest.TestCase):
+    """plans.download_slot: a Beken device's next firmware into its download
+    slot, checked first as its bootloader checks it, its header written last."""
+
+    def test_its_header_cleared_first_and_written_last_the_rest_hashed_again_before(self):
+        image = beken_image()
+        plan = plans.download_slot("esphome", "ESPHome", image, SLOT, FAL_TABLE)
+        self.assertEqual(plan.steps, [plans.Erase(0x286000, SECTOR), plans.Write("esphome", 0x287000, SECTOR),
+                                      plans.Write("esphome_head", 0x286000)])
+        self.assertEqual((plan.table_sha256, plan.commits_at, plan.new_table_at), (FAL_TABLE, 0x286000, None))
+        self.assertEqual(plan.blobs["esphome_head"], image[:SECTOR])
+
+    def test_cut_after_any_sector_the_device_starts_the_helper_or_the_whole_new_firmware(self):
+        # What an earlier conversion left in the slot: the helper's own RBL,
+        # which its install erased the first sector of, and more past it.
+        image = beken_image()
+        for left in (b"\xff", b"\x5a"):
+            with self.subTest(left=left):
+                slot = bytearray(left * (SLOT[1] - SLOT[0]))
+                slot[:SECTOR] = b"\xff" * SECTOR
+                plan = plans.download_slot("esphome", "ESPHome", image, SLOT, FAL_TABLE)
+                seen = []
+                for step in plan.steps:
+                    if isinstance(step, plans.Erase):
+                        data = b"\xff" * step.length
+                    else:
+                        start, length = plan.span(step)
+                        data = plans.padded(plan.blobs[step.blob][start:start + length])
+                    for offset in range(0, len(data), SECTOR):
+                        at = step.address - SLOT[0] + offset
+                        sector = data[offset:offset + SECTOR]
+                        if at == 0 and isinstance(step, plans.Write):
+                            # The helper writes the header's 96 bytes after the
+                            # rest of its sector (layout_libretiny.c's
+                            # plat_write_last): cut between the two, no header.
+                            slot[96:SECTOR] = sector[96:]
+                            seen.append((step.blob, installs(bytes(slot))))
+                        slot[at:at + SECTOR] = sector
+                        seen.append((getattr(step, "blob", "erase"), installs(bytes(slot))))
+                self.assertTrue(all(started == "helper" for _, started in seen[:-1]), seen)
+                self.assertEqual(seen[-1], ("esphome_head", "new"))
+
+    def test_an_image_its_bootloader_would_refuse_is_refused_before_anything_is_sent(self):
+        import dataclasses
+        from tools.beken import rbl
+        image = beken_image()
+        spoilt = bytearray(image)
+        spoilt[rbl.HEADER + 100] ^= 0xFF
+        # Its CRCs good, its firmware not its header's hash: the bootloader
+        # refuses it before it writes anything, the helper's /restart would not.
+        header = rbl.header(image)
+        rehashed = dataclasses.replace(header, raw_hash=header.raw_hash ^ 1).pack() + image[rbl.HEADER:]
+        for bad, reason in ((bytes(spoilt), "body's CRC-32"), (rehashed, "does not match its header"),
+                            (b"no image at all", "no 'RBL' magic"),
+                            (beken_image(name="bootloader"), "an rt_ota 'bootloader' image, not an app"),
+                            (beken_image(size=0x40000) + b"\xff" * (SLOT[1] - SLOT[0]), "does not fit")):
+            with self.subTest(reason=reason), self.assertRaisesRegex(plans.PlanError, reason):
+                plans.download_slot("esphome", "ESPHome", bad, SLOT, FAL_TABLE)
+
+    def test_an_image_filling_the_slot_up_to_the_record_fits(self):
+        image = beken_image()
+        room = (SLOT[0], SLOT[0] + len(plans.padded(image)))
+        self.assertTrue(plans.download_slot("openbeken", "OpenBeken", image, room, FAL_TABLE).steps)
+        with self.assertRaisesRegex(plans.PlanError, "does not fit"):
+            plans.download_slot("openbeken", "OpenBeken", image, (room[0], room[1] - SECTOR), FAL_TABLE)
 
 
 if __name__ == "__main__":

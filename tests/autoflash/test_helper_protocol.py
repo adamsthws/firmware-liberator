@@ -636,9 +636,42 @@ class HelperProtocolTests(StandInTestCase):
         plan = plans.Plan(name="table", title="a table", table_sha256=LAYOUT.table_sha256,
                           steps=[plans.Write("table", plans.TABLE_ADDRESS, whole=True),
                                  plans.Erase(0x100000, SECTOR)],
-                          blobs={"table": bytes(table)}).check()
+                          blobs={"table": bytes(table)}, new_table_at=plans.TABLE_ADDRESS).check()
         self.helper.run(plan)   # the erase after names the table just written, and is taken
         self.assertEqual(self.device.table(), hashlib.sha256(table).hexdigest())
+
+    def test_a_new_table_at_address_0_is_one(self):
+        # A chip whose table is its flash's first sector: None alone says no
+        # table is written, never 0.
+        data = bytes(range(256)) * (SECTOR // 256)
+        plan = plans.Plan(name="first", title="a first sector", table_sha256=LAYOUT.table_sha256,
+                          steps=[plans.Write("data", 0, whole=True), plans.Erase(0x100000, SECTOR)],
+                          blobs={"data": data}, commits_at=0x100000, new_table_at=0).check()
+        named = []
+        with mock.patch.object(self.helper, "write", return_value="written\n"), \
+                mock.patch.object(self.helper, "sha256", side_effect=lambda at, length: (
+                    plans.sha256(data) if at == 0 else plans.erased_sha256(length))), \
+                mock.patch.object(self.helper, "erase",
+                                  side_effect=lambda at, length, table: named.append(table) or "erased\n"):
+            self.helper.run(plan)
+        self.assertEqual(named, [plans.sha256(data)])
+
+    def test_a_write_at_the_tables_place_names_no_new_table_unless_its_plan_says_so(self):
+        # A Beken plan, or any that does not change the table, writes where
+        # Espressif's lies as it writes anywhere else.
+        data = bytes(range(256)) * (SECTOR // 256)
+        plan = plans.Plan(name="slot", title="a slot", table_sha256=LAYOUT.table_sha256,
+                          steps=[plans.Write("data", plans.TABLE_ADDRESS, whole=True), plans.Erase(0x100000, SECTOR)],
+                          blobs={"data": data}, commits_at=0x100000).check()
+        named = []
+        real = self.helper.erase
+
+        def erase(at, length, table_sha256):
+            named.append(table_sha256)
+            return real(at, length, table_sha256)
+        with mock.patch.object(self.helper, "erase", side_effect=erase):
+            self.helper.run(plan)
+        self.assertEqual(named, [LAYOUT.table_sha256])
 
     def test_a_write_is_one_to_the_limit_bytes(self):
         for data in (b"", b"\0" * (plans.WHOLE_LIMIT + 1)):
