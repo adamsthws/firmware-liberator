@@ -480,7 +480,7 @@ on the one module that defines it.
 `archive/` keeps, though no longer needed, the research tools and the custom
 Tasmota build that got the early devices converted. The bridge's source is
 there too, and still built: it is the installer every Espressif run sends,
-which from 5.0.0 writes the ESPHome route itself (`tools/espressif/helper_protocol.py`
+which from 5.0.0 writes the ESPHome route itself (`tools/autoflash/helper_protocol.py`
 says what it is asked). Their research (the update mechanism, the partition analysis, the
 reviewed migration plan) is in
 **[archive/docs/reference/](../archive/docs/reference/README.md)**:

@@ -20,6 +20,7 @@ from tools.autoflash import (
     device,
     esphome,
     firewall,
+    helper_protocol,
     hostsys,
     interrupt,
     join,
@@ -39,8 +40,7 @@ from tools.autoflash.device import DeviceError
 from tools.autoflash.errors import Abort
 from tools.autoflash.runs import ROOT
 from tools.autoflash.state import ATTEMPTED, DONE, FAILED
-from tools.espressif import helper_protocol
-from tools.espressif.helper_protocol import Helper, HelperError, Refused
+from tools.autoflash.helper_protocol import Helper, HelperError, Refused
 from tools.autoflash.routes import arrival
 from tools.autoflash.routes.espressif import identity
 from tools.ewelink import ota_push

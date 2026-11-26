@@ -1,6 +1,6 @@
 """Plans: what the device is to write, for the helper to carry out.
 
-The helper (tools/espressif/helper_protocol.py) carries out a plan step by
+The helper (tools/autoflash/helper_protocol.py) carries out a plan step by
 step over HTTP, on every Espressif route: from Sonoff's firmware to ESPHome
 and to Tasmota, and the moves from a converted device. Every change of
 firmware is a few of the same moves - check the device is laid out as
@@ -127,6 +127,10 @@ class Plan:
     table_sha256: str                 # the layout the device must have
     steps: list = field(default_factory=list)
     blobs: dict[str, bytes] = field(default_factory=dict)
+    # The write that makes the device start what the plan wrote, complete last:
+    # before it, the helper hashes every step again (Helper.run). On Espressif
+    # the partition table, where the bootloader reads which app starts.
+    commits_at: int = TABLE_ADDRESS
 
     # ---------------------------------------------------------------- checks
     def span(self, step: Write) -> tuple[int, int]:

@@ -32,6 +32,9 @@ void plat_own_image(uint32_t *start, uint32_t *end);
 bool plat_tail(uint32_t *start, uint32_t *end);
 /* Where this helper's Wi-Fi sector is, where it has one. */
 bool plat_wifi_sector(uint32_t *at);
+/* Where the run's record goes (RUN_RECORD_SIZE bytes), in this helper's own
+ * region (plat_tail); false where it has no room for one. */
+bool plat_record_at(uint32_t *at);
 /* Whether a write of [at, at + length), whole or not, is one the chip's
  * layout allows, past the core's own rules; the reason in `why` where not. */
 bool plat_may_write(uint32_t at, uint32_t length, bool whole, char *why, size_t room);

@@ -657,9 +657,14 @@ static void test_info_puts_the_cores_lines_between_the_platforms(void)
     snprintf(expected, sizeof(expected),
              "bridge " BRIDGE_VERSION "\nchip: fake\nflash size: 4194304\npartition table: 0x8000\n"
              "partition table sha256: %s\nown image: 0x210000 to 0x2b0000\n"
+             "write limit: 65536\nrun record: 0x2b2000\n"
              "running slot: ota_1 at 0x210000, 0x1f0000 bytes\n",
              table_sha());
     CHECK(answered("200") && strcmp(said(), expected) == 0);
+    /* No room past the image for the record: none. */
+    fake.slot_end = fake.own_end + 2 * SECTOR + RUN_RECORD_SIZE - SECTOR;
+    get(info_handler, NULL);
+    CHECK(strstr(said(), "\nwrite limit: 65536\nrun record: none\n") != NULL);
 }
 
 static void test_the_page_is_whole_with_no_details_given(void)

@@ -20,7 +20,7 @@ from tools.autoflash.routes.espressif import images
 
 if TYPE_CHECKING:
     from tools.autoflash.context import Context
-    from tools.espressif.helper_protocol import Helper
+    from tools.autoflash.helper_protocol import Helper
     from tools.espressif.layouts import Layout
 
 

@@ -8,10 +8,11 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING
 
-from tools.autoflash import calibration, errors, esphome, kinds, output, records, setup_network, tasmota_settings
+from tools.autoflash import calibration, errors, esphome, helper_protocol, kinds, output, records, setup_network
+from tools.autoflash import tasmota_settings
 from tools.autoflash.device import DeviceError
 from tools.autoflash.errors import Abort
-from tools.espressif import chips, helper_protocol, inspect_stock_nvs, layouts
+from tools.espressif import chips, inspect_stock_nvs, layouts
 
 if TYPE_CHECKING:
     from tools.autoflash.context import Context

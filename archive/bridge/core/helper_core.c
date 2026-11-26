@@ -420,9 +420,11 @@ void core_info_add(info_t *info, const char *format, ...)
     info->used += added > 0 ? (size_t)added : 0;
 }
 
-/* What a backup cannot tell, as plain "name: value" lines.  Read-only: nothing
- * here writes flash or sets a pin, and no Wi-Fi details, MAC or other identity
- * are in it. */
+/* What a backup cannot tell, as plain "name: value" lines, and what the
+ * computer goes by on every chip: the table a write names, this helper's own
+ * image, the most it writes at once, and where the run's record goes.
+ * Read-only: nothing here writes flash or sets a pin, and no Wi-Fi details,
+ * MAC or other identity are in it. */
 static int info_handler(hp_req *req)
 {
     info_t info = {.text = core_buffer, .used = 0, .room = sizeof(core_buffer)};
@@ -436,6 +438,13 @@ static int info_handler(hp_req *req)
     uint32_t own_start, own_end;
     plat_own_image(&own_start, &own_end);
     core_info_add(&info, "own image: 0x%lx to 0x%lx\n", (unsigned long)own_start, (unsigned long)own_end);
+    core_info_add(&info, "write limit: %d\n", WRITE_LIMIT);
+    uint32_t record;
+    if (plat_record_at(&record)) {
+        core_info_add(&info, "run record: 0x%lx\n", (unsigned long)record);
+    } else {
+        core_info_add(&info, "run record: none\n");
+    }
     plat_info_slots(&info);
 
     hp_type(req, "text/plain");

@@ -1,6 +1,6 @@
 """The routes from Sonoff's firmware on the helper (D5, I1, S1, and R1 from
 the installer), against the stand-in helper of
-tests/espressif/test_helper_protocol.py."""
+tests/autoflash/test_helper_protocol.py."""
 import hashlib
 import tempfile
 import unittest
@@ -9,12 +9,12 @@ from types import SimpleNamespace
 from unittest import mock
 
 from tests.autoflash.routes.espressif.test_identity import IDENTITY, MAC
-from tests.espressif.test_helper_protocol import LAYOUT, StandIn, serve
-from tools.autoflash import esphome, motor, output, plans, prompts, records, run_record, setup_network
+from tests.autoflash.test_helper_protocol import LAYOUT, StandIn, serve
+from tools.autoflash import esphome, helper_protocol, motor, output, plans, prompts, records, run_record, setup_network
 from tools.autoflash.errors import Abort, CutOff, Transient
 from tools.autoflash.routes.espressif import helper, identity, images, installer
 from tools.autoflash.state import RunState
-from tools.espressif import chips, helper_protocol, layouts, sonoff_identity
+from tools.espressif import chips, layouts, sonoff_identity
 
 
 HAS_FALLBACK = installer.has_fallback   # as the helper's /status says, where a test asks
@@ -645,7 +645,7 @@ class RecordTests(HelperTestCase):
     def setUp(self):
         super().setUp()
         self.ctx.state.set_input("firmware", "esphome")
-        self.at = self.device.own[1] + helper_protocol.RECORD_PAST_IMAGE
+        self.at = self.device.own[1] + helper.RECORD_PAST_IMAGE
 
     def record(self):
         return run_record.latest(bytes(self.device.flash[self.at:self.at + run_record.SIZE]))
@@ -756,7 +756,7 @@ class RecordTests(HelperTestCase):
         # Seen in the emulator (S60, to Tasmota): the slot it moves to holds
         # Sonoff's app there, which its upload leaves past its own image.
         self.device.running, self.device.own = 0, (LAYOUT.ota[0], LAYOUT.ota[0] + 0x90000)
-        at = LAYOUT.ota[1] + 0x90000 + helper_protocol.RECORD_PAST_IMAGE
+        at = LAYOUT.ota[1] + 0x90000 + helper.RECORD_PAST_IMAGE
         self.device.flash[at:at + run_record.SIZE] = b"\xe9app" * (run_record.SIZE // 4)
         WRITE_RECORD(self.ctx, helper_protocol.Helper(self.host), slot=LAYOUT.ota[1])
         self.assertIsNotNone(run_record.latest(bytes(self.device.flash[at:at + run_record.SIZE])))

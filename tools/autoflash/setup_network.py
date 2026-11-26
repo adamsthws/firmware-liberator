@@ -19,7 +19,7 @@ import urllib.parse
 import urllib.request
 from typing import Callable
 
-from tools.espressif import helper_protocol
+from tools.autoflash import helper_protocol
 
 SETUP_HOST = "192.168.4.1"
 # How the installer's page names it: the tool's name from 4.4.4, the S60's

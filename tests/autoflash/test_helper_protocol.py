@@ -1,4 +1,4 @@
-"""The helper's protocol, this computer's side (tools/espressif/helper_protocol.py),
+"""The helper's protocol, this computer's side (tools/autoflash/helper_protocol.py),
 against a stand-in helper that keeps the same rules as the real one
 (archive/bridge/: its core, and its ESP-IDF layer), and the values the two
 share: the device's own checks are tried on the device itself by
@@ -21,9 +21,9 @@ import urllib.parse
 from pathlib import Path
 from unittest import mock
 
-from tools.autoflash import plans
-from tools.espressif import chips, flashmap, helper_protocol, layouts
-from tools.espressif.helper_protocol import Helper, HelperError, NoAnswer, Refused, Spoilt
+from tools.autoflash import helper_protocol, plans
+from tools.espressif import chips, flashmap, layouts
+from tools.autoflash.helper_protocol import Helper, HelperError, NoAnswer, Refused, Spoilt
 
 SECTOR = plans.SECTOR
 LAYOUT = layouts.SONOFF_DUAL_OTA
@@ -89,6 +89,7 @@ class StandIn:
         self.wifi: list[bytes] = []   # each POST /wifi body
         self.mac = "12:34:56:ab:cd:ef"
         self.app0 = False   # running from Tasmota's app0, on Tasmota's table
+        self.limit = plans.WHOLE_LIMIT   # the most a write may hold, as /info says
 
     def on_tasmotas_table(self, table: bytes) -> "StandIn":
         self.flash[plans.TABLE_ADDRESS:plans.TABLE_ADDRESS + len(table)] = table
@@ -210,6 +211,8 @@ def serve(stand_in: StandIn) -> tuple[http.server.HTTPServer, str]:
                 return self.answer(200, (f"bridge 5.0.0\nchip: esp32c3\nflash size: {len(stand_in.flash)}\n"
                                         f"partition table sha256: {stand_in.table()}\n"
                                         f"own image: 0x{stand_in.own[0]:x} to 0x{stand_in.own[1]:x}\n"
+                                        f"write limit: {stand_in.limit}\n"
+                                        f"run record: 0x{stand_in.own[1] + 2 * SECTOR:x}\n"
                                         + (f"running slot: ota_0 at 0x{layouts.TASMOTA_APP0:x}, 0x2d0000 bytes\n"
                                            if stand_in.app0 else
                                            f"running slot: ota_{stand_in.running} at "
@@ -264,6 +267,9 @@ def serve(stand_in: StandIn) -> tuple[http.server.HTTPServer, str]:
                 return self.answer(200, b"erased\n")
             whole = q.get("whole") == "1"
             length = int(self.headers.get("Content-Length", "0"))
+            if not 0 < length <= stand_in.limit:
+                self.answer(helper_protocol.MALFORMED, f"A write is 1 to {stand_in.limit} bytes.\n".encode())
+                return self.drain()
             why = stand_in.refusal(at, len(plans.padded(b"\0" * length)), whole, table)
             if why:
                 self.answer(helper_protocol.UNSAFE, why.encode())   # before the body, as httpd
@@ -530,6 +536,54 @@ class HelperProtocolTests(StandInTestCase):
         self.helper.run(plan)   # all of it right again: the table goes on
         self.assertEqual(bytes(self.device.flash[plans.TABLE_ADDRESS:plans.TABLE_ADDRESS + plans.SECTOR]), table)
 
+    def test_the_write_that_commits_a_plan_is_the_plans_own(self):
+        # A Beken plan's is the download slot's header, not a table: every step
+        # before it hashed again, and a table write is then nothing special.
+        plan = plans.Plan(name="slot", title="a slot", table_sha256=LAYOUT.table_sha256,
+                          steps=[plans.Write("body", 0x101000), plans.Write("more", 0x200000),
+                                 plans.Write("head", 0x100000)],
+                          blobs={"body": b"\1" * 0x1000, "more": b"\2" * 0x1000, "head": b"\3" * 0x1000},
+                          commits_at=0x100000).check()
+        real = self.helper.write
+
+        def write(at, data, table_sha256, whole=False):
+            if at == 0x200000:
+                self.device.flash[0x101000] = 0   # the first step's bytes, after its check
+            return real(at, data, table_sha256, whole)
+        with mock.patch.object(self.helper, "write", side_effect=write), \
+                self.assertRaisesRegex(HelperError, "no longer reads back as planned, so 0x100000 is not written"):
+            self.helper.run(plan)
+        self.assertEqual(set(self.device.flash[0x100000:0x101000]), {0xFF})
+
+    def test_a_helper_is_written_no_more_at_once_than_it_says(self):
+        self.device.limit = 0x8000
+        image = b"\xe9" * 0x1C000
+        self.helper.run(app_plan(image))
+        self.assertTrue(self.device.writes)
+        self.assertLessEqual(max(length for _, length, _ in self.device.writes), 0x8000)
+        self.assertEqual(bytes(self.device.flash[LAYOUT.ota[0]:LAYOUT.ota[0] + len(image)]), image)
+        with self.assertRaisesRegex(ValueError, "a write is 1 to 32768 bytes"):
+            Helper(self.host).write(0x100000, b"\0" * 0x8001, LAYOUT.table_sha256)
+
+    def test_a_whole_write_larger_than_the_helper_takes_writes_nothing(self):
+        self.device.limit = 0x800
+        with self.assertRaisesRegex(Refused, "is written whole, and is more than the 2048 bytes") as refused:
+            self.helper.run(identity_plan())
+        self.assertEqual((self.device.writes, refused.exception.written), ([], 0))
+
+    def test_what_info_says_of_writes_and_the_record(self):
+        self.assertEqual(helper_protocol.write_limit({"write limit": "32768"}), 0x8000)
+        for said in ({}, {"write limit": "0"}, {"write limit": "x"}, {"write limit": "1048576"}):
+            with self.subTest(said=said):
+                self.assertEqual(helper_protocol.write_limit(said), plans.WHOLE_LIMIT)
+        self.assertEqual(helper_protocol.record_place({"run record": "0x2b2000"}), 0x2B2000)
+        for said in ({}, {"run record": "none"}):
+            with self.subTest(said=said):
+                self.assertIsNone(helper_protocol.record_place(said))
+        info = self.helper.info()
+        self.assertEqual((helper_protocol.write_limit(info), helper_protocol.record_place(info)),
+                         (plans.WHOLE_LIMIT, self.device.own[1] + 2 * SECTOR))
+
     def test_with_no_new_table_each_step_is_hashed_once_after_it(self):
         plan = plans.Plan(name="writes", title="writes", table_sha256=LAYOUT.table_sha256,
                           steps=[plans.Write("a", 0x100000), plans.Write("b", 0x200000), plans.Write("c", 0x300000)],
@@ -773,6 +827,23 @@ class SharedWithTheHelperTests(unittest.TestCase):
         self.assertEqual(sent[0x2000:], sector)
         # Nothing of the Wi-Fi is written into the helper's image any more.
         self.assertNotIn("IMPRINT", self.source)
+
+    def test_what_info_says_of_writes_and_the_record_on_every_chip(self):
+        # The core's lines (info_handler), and the ESP-IDF layer's record past
+        # the image, as routes/espressif/helper.py places it.
+        from tools.autoflash import run_record
+        from tools.autoflash.routes.espressif import helper
+
+        def sectors(name):
+            found = re.fullmatch(r"\((\d+) \* SECTOR\)", self.define(name))
+            self.assertIsNotNone(found, name)
+            return int(found.group(1)) * plans.SECTOR
+
+        self.assertEqual(sectors("RUN_RECORD_SIZE"), run_record.SIZE)
+        self.assertEqual(sectors("RECORD_PAST_IMAGE"), helper.RECORD_PAST_IMAGE)
+        self.assertIn(f'"{helper_protocol.WRITE_LIMIT_LINE}: %d\\n", WRITE_LIMIT', self.source)
+        self.assertIn(f'"{helper_protocol.RECORD_LINE}: 0x%lx\\n"', self.source)
+        self.assertIn(f'"{helper_protocol.RECORD_LINE}: none\\n"', self.source)
 
     def test_a_table_read_elsewhere_is_where_the_helper_looks_for_one(self):
         # LATER_TABLE_OFFSET: where a device's firmware reads its table other

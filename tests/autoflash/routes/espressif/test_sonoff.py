@@ -10,11 +10,11 @@ from unittest import mock
 from tests.autoflash.routes.espressif.test_identity import Fixture, IDENTITY, MAC, settings_of
 from tests.autoflash.routes.espressif.test_sonoff_firmware import SONOFF_APP
 from tests.espressif.test_sonoff_identity import FRAME
-from tools.autoflash import errors, output
+from tools.autoflash import errors, helper_protocol, output
 from tools.autoflash.errors import Abort, NothingWritten
 from tools.autoflash.routes import espressif
 from tools.autoflash.routes.espressif import helper, identity, images, sonoff, sonoff_firmware
-from tools.espressif import helper_protocol, layouts, sonoff_identity
+from tools.espressif import layouts, sonoff_identity
 from tools.ewelink import get_device_key
 
 

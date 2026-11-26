@@ -145,6 +145,13 @@ bool plat_wifi_sector(uint32_t *at)
     return fake.own_end < fake.slot_end && fake.slot_end - fake.own_end >= SECTOR;
 }
 
+/* Two sectors past the image, as on ESP-IDF. */
+bool plat_record_at(uint32_t *at)
+{
+    *at = fake.own_end + 2 * SECTOR;
+    return *at + RUN_RECORD_SIZE <= fake.slot_end;
+}
+
 /* As ESP-IDF's: the helper pinned only for a write above the table. */
 bool plat_before_write(uint32_t at)
 {

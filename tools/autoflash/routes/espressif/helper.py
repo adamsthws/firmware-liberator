@@ -3,7 +3,7 @@ bridge, from 5.0.0 the helper) writes ESPHome's bootloader (D5), then ESPHome
 itself with the Sonoff identity (I1), or Tasmota's official Safeboot,
 settings and layout with the identity (S1), or Sonoff's own firmware back
 (R1), each as a plan (tools/autoflash/plans.py) this computer works out and
-the helper carries out over HTTP (tools/espressif/helper_protocol.py). No
+the helper carries out over HTTP (tools/autoflash/helper_protocol.py). No
 Tasmota runs on the way: on the Tasmota route the device's first Tasmota is
 official Safeboot, which takes official Tasmota at F2.
 
@@ -24,16 +24,16 @@ import time
 from typing import Any, Callable, TYPE_CHECKING
 
 from tools.autoflash import device, esphome, kinds, motor, names, output, plans, prompts, records, run_record
-from tools.autoflash import setup_network, tasmota_settings
+from tools.autoflash import helper_protocol, setup_network, tasmota_settings
 from tools.autoflash.state import PENDING
 from tools.autoflash import errors
 from tools.autoflash.errors import Abort
 from tools.autoflash.device import DeviceError
 from tools.autoflash.routes.espressif import identity, images, installer, source
 from tools.autoflash.runs import ROOT
-from tools.espressif import chips, helper_protocol, layouts, nvs_image, sonoff_identity
+from tools.espressif import chips, layouts, nvs_image, sonoff_identity
 from tools.espressif.tasmota_release import artifact_bytes, load_manifest
-from tools.espressif.helper_protocol import Helper
+from tools.autoflash.helper_protocol import Helper
 from tools.espressif.sonoff_identity import IdentityError
 
 if TYPE_CHECKING:
@@ -196,24 +196,31 @@ RECORD_FIRST = "the device's record of this run, which says Sonoff's firmware is
 SIMULATED_RECORD_FAILURES = 0
 
 
+# The helper's own slot past its image (plat_tail and plat_record_at in
+# archive/bridge/espidf/main/platform_espidf.c): its Wi-Fi sector first, where
+# a move's upload puts the details it joins with, sent trailing the image
+# (helper_protocol.with_wifi); a sector left for the erase an upload of the
+# helper makes past what it is sent (esp_ota_begin); then the run's record,
+# where /info says it is (record_at). TAIL is all of it, which its slot must
+# have room for past the image (layouts.HELPER_MOST); a test keeps
+# RECORD_PAST_IMAGE the helper's own.
+RECORD_PAST_IMAGE = 2 * plans.SECTOR
+TAIL = RECORD_PAST_IMAGE + run_record.SIZE
+
+
 def record_at(info: dict[str, str], slot: int | None = None) -> int:
-    """Where the run's record is (run_record.SIZE bytes), from what /info
-    says: in the slot the helper runs from, or the one beginning at `slot`
-    it is moving to, past its image, its Wi-Fi sector and the sector after
-    (helper_protocol.RECORD_PAST_IMAGE). Sonoff's own update erased that
+    """Where the run's record is (run_record.SIZE bytes), as /info says it
+    ("run record"): in the slot the helper runs from, past its image, its
+    Wi-Fi sector and the sector after (RECORD_PAST_IMAGE); or as far into the
+    slot beginning at `slot` it is moving to. Sonoff's own update erased that
     slot whole as it installed the helper, a restore writes nothing there,
     and no step writes there while the helper runs; past the image, not at
     the slot's end, which on ota_1 is the Sonoff identity's sector
-    (sonoff_identity.SECTOR_AT) and Tasmota's filesystem. The sector between
-    is for the helper's own upload into a slot, which erases up to a sector
-    more than it is sent, its image and Wi-Fi sector (esp_ota_begin)."""
-    start, end = helper_protocol.own_image(info)
-    if start is None or end is None or helper_protocol.slot_end(info) is None:
-        raise helper_protocol.HelperError("the installer did not say where its image is")
-    at = (start if slot is None else slot) + end - start + helper_protocol.RECORD_PAST_IMAGE
-    if slot is None and at + run_record.SIZE > helper_protocol.slot_end(info):
-        raise helper_protocol.HelperError("the installer's slot has no room past its image")
-    return at
+    (sonoff_identity.SECTOR_AT) and Tasmota's filesystem."""
+    at, start = helper_protocol.record_place(info), helper_protocol.own_image(info)[0]
+    if at is None or start is None:
+        raise helper_protocol.HelperError("the installer did not say where the run's record goes")
+    return at if slot is None else slot + at - start
 
 
 def facts(info: dict[str, str]) -> tuple[str, int | None, str]:

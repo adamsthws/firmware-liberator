@@ -46,17 +46,19 @@ class PublishedArtifactTests(unittest.TestCase):
         # it at 0x20000 while Tasmota's app at 0xE0000 is still in place, with
         # its Wi-Fi sector and the run's record past it.
         from tools.autoflash import plans
-        from tools.espressif import chips, helper_protocol, layouts
+        from tools.autoflash.routes.espressif import helper
+        from tools.espressif import chips, layouts
         for chip in chips.ALL:
             with self.subTest(chip.label):
-                self.assertLessEqual(len(plans.padded(chip.bridge_app())) + helper_protocol.TAIL, layouts.HELPER_MOST)
+                self.assertLessEqual(len(plans.padded(chip.bridge_app())) + helper.TAIL, layouts.HELPER_MOST)
 
     def test_each_chips_helper_writes_and_checks_what_it_writes(self):
         # The helper's endpoints, in each chip's build (archive/bridge/README.md).
         from tools.espressif import chips
         for chip in chips.ALL:
             app = chip.bridge_app()
-            for words in (b"/write\0", b"/erase\0", b"partition table sha256", b"own image"):
+            for words in (b"/write\0", b"/erase\0", b"partition table sha256", b"own image", b"write limit: ",
+                          b"run record: "):
                 with self.subTest(chip.label, words=words):
                     self.assertIn(words, app)
 

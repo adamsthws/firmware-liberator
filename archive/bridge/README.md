@@ -139,7 +139,7 @@ computer works out every byte, as plans (`tools/autoflash/plans.py`); the helper
 writes them, checks them and refuses what is unsafe. The protocol is
 addresses, lengths and SHA-256 hashes, nothing of a chip or a firmware, so a
 helper for another chip can serve it; the computer's side is
-`tools/espressif/helper_protocol.py`, which says the endpoints:
+`tools/autoflash/helper_protocol.py`, which says the endpoints:
 
 - `GET /flash?at=&len=` and `GET /flash-sha256?at=&len=` read or hash a
   range (`at`, `len` in bytes, decimal or `0x` hex); without them, the whole
@@ -237,7 +237,12 @@ helper and clears the boot selection (`plans.tasmota_under_helper`): with no
 slot beside it, `POST /restart` then goes ahead where the factory app the
 bootloader starts with no selection, the safeboot, verifies. `/info` says the
 table's SHA-256, where the bootloader is and where its own image is (`own
-image`).
+image`). On every chip it also says the most one `POST /write` may hold
+(`write limit`, in bytes: `WRITE_LIMIT`, which a chip's memory sets, and
+which the computer's blocks keep to) and where the run's record goes (`run
+record`, or `none` where its slot has no room for one): the lines the
+computer goes by whatever the chip, so a helper for another chip lays these
+out as its own layout has room.
 
 **Wi-Fi in a sector of its own.** Sent as another firmware's update -
 ESPHome's, or Tasmota's safeboot's, on a move from it - the helper joins the
@@ -329,7 +334,7 @@ one is judged by the device - that record, whichever run wrote it
 device given its Sonoff firmware back whole keeps ESPHome's bootloader, and
 the next Sonoff update erases the record with the helper's slot. The
 computer writes it as any other bytes, and reads it with `GET /flash`,
-finding it from `/info`'s `own image`; the MAC it is checked against comes
+finding it where `/info` says (`run record`); the MAC it is checked against comes
 from `GET /efuse`, so `/info` still holds no identity. A write in the
 helper's own slot past its image does not make the helper the next start
 (`in_own_tail`): no other app is there, and the record is first written

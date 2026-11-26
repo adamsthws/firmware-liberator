@@ -19,7 +19,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tools.espressif import chips, helper_protocol
+from tools.espressif import chips
+from tools.autoflash import helper_protocol
 
 ROOT = Path(__file__).resolve().parents[2]
 TESTS = ROOT / "tests/repo/helper_core"

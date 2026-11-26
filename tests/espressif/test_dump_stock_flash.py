@@ -285,8 +285,8 @@ class RangedReadTests(unittest.TestCase):
     stopped."""
 
     def setUp(self):
-        from tests.espressif.test_helper_protocol import StandIn, serve
-        from tools.espressif import helper_protocol
+        from tests.autoflash.test_helper_protocol import StandIn, serve
+        from tools.autoflash import helper_protocol
         self.device = StandIn()
         self.device.flash[:] = flash()
         server, self.host = serve(self.device)
@@ -315,7 +315,7 @@ class RangedReadTests(unittest.TestCase):
             dump_stock_flash.read_dump(self.host, kept=kept)
 
     def test_a_range_that_does_not_come_is_read_again_alone(self):
-        from tools.espressif import helper_protocol
+        from tools.autoflash import helper_protocol
         self.device.fail.extend([("/flash", -1)] * helper_protocol.TRIES)
         image, _, _ = dump_stock_flash.read_dump(self.host)
         self.assertEqual(image, bytes(flash()))
@@ -338,7 +338,7 @@ class RangedReadTests(unittest.TestCase):
             dump_stock_flash.read_dump(self.host)
 
     def test_a_read_cut_off_goes_on_from_where_it_stopped(self):
-        from tools.espressif import helper_protocol
+        from tools.autoflash import helper_protocol
         kept = {}
         real = helper_protocol.Helper.read
 
@@ -357,7 +357,7 @@ class RangedReadTests(unittest.TestCase):
         self.assertEqual(self.reads() - before, self.ranges - 2)
 
     def test_a_helper_that_does_not_say_its_size_is_an_incomplete_dump(self):
-        from tools.espressif import helper_protocol
+        from tools.autoflash import helper_protocol
         for info in ({}, {"flash size": "x"}):
             with self.subTest(info=info), mock.patch.object(helper_protocol.Helper, "info", return_value=info), \
                     self.assertRaisesRegex(dump_stock_flash.IncompleteDump, "the helper did not say its flash size"):

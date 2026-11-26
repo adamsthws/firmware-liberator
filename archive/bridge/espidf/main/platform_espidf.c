@@ -372,6 +372,24 @@ bool plat_wifi_sector(uint32_t *at)
     return s_own_end < end && end - s_own_end >= SECTOR;
 }
 
+/* The run's record (tools/autoflash/run_record.py), past its image, its Wi-Fi
+ * sector and one more: POST /update of this helper into its other slot
+ * erases up to a sector more than it is sent, its image and Wi-Fi sector
+ * (esp_ota_begin), so the computer writes the record there first, two
+ * sectors past where the image will end (routes/espressif/helper.py's
+ * RECORD_PAST_IMAGE, a test keeping both alike).  Sonoff's own update erased
+ * the slot whole as it installed the helper, so nothing there is Sonoff's or
+ * an earlier run's.  Not at the slot's end: on ota_1 that is the Sonoff
+ * identity's sector and, once Tasmota's table is in, Tasmota's filesystem. */
+#define RECORD_PAST_IMAGE (2 * SECTOR)
+
+bool plat_record_at(uint32_t *at)
+{
+    *at = s_own_end + RECORD_PAST_IMAGE;
+    const uint32_t end = s_running->address + s_running->size;
+    return *at <= end && end - *at >= RUN_RECORD_SIZE;
+}
+
 /* Before a byte is written, this helper is made the next start, as an upload
  * pins it: a power cut part way then starts it again, never what the write is
  * part way over.  (As it starts, app_main makes the peer slot the next start
