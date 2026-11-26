@@ -882,9 +882,12 @@ tools/repo/remote_tree.py HOST fetch try                 # to captures/emulation
 tools/repo/remote_tree.py HOST remove try                # fetched first, then deleted there
 ```
 
-`remove` first copies each `sonoff-backup/` and `partial-backup/` file the
-tree holds the only copy of to `captures/emulation/kept/HOST-try-backups-<when>/`,
-checks its sha256 against the one there, and deletes only what arrived whole.
+`remove` first copies every `sonoff-backup*` and `partial-backup*` file the
+tree holds, an emulated device's and a test copy's too, to
+`captures/emulation/kept/HOST-try-backups-<when>/`, checks its sha256 against
+the one there, and deletes only what arrived whole; a file an earlier
+`HOST-*-backups-*` folder already holds at the same path with the same sha256
+(a test copy's unchanged original) is checked against it, not copied again.
 It works on another machine only: a host that is this one, by name or by
 what it answers, is refused.
 
@@ -927,12 +930,7 @@ it for a tree with nothing worth keeping. It then deletes the tree, its
 commands' output and its ref in the trees' repository (whose commits `git gc`
 then prunes when enough has gathered), and moves what was fetched to
 `kept/HOST-try-<when>/`, so a later tree of the same name starts a folder of
-its own. A backup file in the tree that has no other copy is left there and
-listed, unless it is an emulated device's: one in the emulators' own folders
-(`captures/emulation/`: what the tool backed up from an emulated device, and
-the saved starts), or a test device the emulator's tooling made
-(`public_dump.py`, `copy_device.py`), which its `device.json` says
-(`test_copy_of`). Anything it cannot delete it names, and fails.
+its own. Anything it cannot delete it names, and fails.
 
 #### Reading its results (Espressif)
 
