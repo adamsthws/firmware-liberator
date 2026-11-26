@@ -377,7 +377,7 @@ def join_bridge(ctx: Context, *, tasmota: bool = False) -> str:
 
         found = wait_for_bridge(ctx, bridge.split()[0], gone_back=back, tasmota=tasmota)
         if found is None:
-            return give_installer_wifi(ctx, bridge.split()[0]) or setup_network.SETUP_HOST
+            found = give_installer_wifi(ctx, bridge.split()[0], gone_back=back) or setup_network.SETUP_HOST
         if found != BACK_ON_SONOFF:
             return found
         # Back on Sonoff's firmware, the bridge's network has gone with it:
@@ -551,17 +551,45 @@ def ask_wifi_to_give() -> tuple[str, str] | None:
     return details
 
 
-def give_installer_wifi(ctx: Context, network: str) -> str | None:
+# How long the installer is waited on to say whether it was given details on
+# its page: it answered on its own network a moment before, so it is there or
+# it is gone.
+PAGE_LOOK = 5.0
+
+
+def given_on_its_page(host: str) -> bool:
+    """Whether the installer at `host` was given Wi-Fi details on its own
+    page as the person was asked for them (ask_wifi_to_give): it says it is
+    trying them, or no longer answers on its own network, which it did a
+    moment ago - its network goes while it tries them."""
+    try:
+        return Helper(host, timeout=PAGE_LOOK).given(tries=1) == helper_protocol.GIVEN_TRYING
+    except (HelperError, Refused):
+        return True
+
+
+# The network given on the installer's own page, whose name this computer
+# never learns.
+ON_ITS_PAGE = "the Wi-Fi typed on its page"
+
+
+def give_installer_wifi(ctx: Context, network: str, gone_back: Callable[[], bool] | None = None) -> str | None:
     """The installer on its own network, this computer joined to it, given the
     home Wi-Fi to join (POST /wifi, helper_protocol.Helper.give_wifi): its
     address on the home network once it has joined, or None to carry on
     through its own network - no details to give, an installer before the
-    helper, or none that joined. A try that does not join is said with why,
-    from the installer itself, and with someone there others are asked for.
+    helper, or none that joined. Details the person typed on its own page
+    instead, as they were asked for them, are waited on the same way
+    (given_on_its_page). A try that does not join is said with why, from
+    the installer itself, and with someone there others are asked for.
     Every route through the installer and every readout of an Espressif
     device reaches it this way (join_bridge, readout_espressif.find_bridge).
-    The details are kept in memory only, and the password never shown or
-    logged."""
+    Waiting for its own network again, it is looked for back on the firmware
+    it was sent from, as the caller waits (`gone_back`): BACK_ON_SONOFF then,
+    for the caller to send it again or stop - restarted as it tries the
+    details, the installer gives the device back to it (seen in the
+    emulator), and the wait would go on for ever. The details are kept in
+    memory only, and the password never shown or logged."""
     helper = Helper(setup_network.SETUP_HOST)
     try:
         if not helper.writes():
@@ -570,39 +598,48 @@ def give_installer_wifi(ctx: Context, network: str) -> str | None:
         return None
     details = wifi_to_give(ctx)
     for round_ in range(1, GIVE_ROUNDS + 1):
+        if details is None and not given_on_its_page(helper.host):
+            return None
+        why = None
         if details is None:
-            return None
-        ssid, password = details
-        output.private(ssid, "wifi-name")
-        output.private(password, "wifi-password")
-        output.event("phase", phase="give-wifi")
-        output.tell(f"    Giving the installer the details for '{ssid}' to join; its network goes while it tries.")
-        try:
-            helper.give_wifi(ssid, password)
-        except Refused as exc:
-            why = f"it refused them ({exc})"
-        except HelperError as exc:
-            output.tell(f"    The installer did not take them ({exc}): carrying on through its own network.")
-            return None
+            named = ON_ITS_PAGE
+            output.event("phase", phase="give-wifi")
+            output.tell("    The installer was given your Wi-Fi on its own page; its network goes while it tries it.")
         else:
+            ssid, password = details
+            named = f"'{ssid}'"
+            output.private(ssid, "wifi-name")
+            output.private(password, "wifi-password")
+            output.event("phase", phase="give-wifi")
+            output.tell(f"    Giving the installer the details for '{ssid}' to join; its network goes while it tries.")
+            try:
+                helper.give_wifi(ssid, password)
+            except Refused as exc:
+                why = f"it refused them ({exc})"
+            except HelperError as exc:
+                output.tell(f"    The installer did not take them ({exc}): carrying on through its own network.")
+                return None
+        if why is None:
             back_to_usual_wifi()
             address = bridge_on_home_network(ctx, timeout=GIVEN_WAIT)
             if address is None:
-                output.tell(f"    The installer was not found on '{ssid}': looking for its own network again.")
+                output.tell(f"    The installer was not found on {named}: looking for its own network again.")
                 ask_to_join_bridge(network)
-                address = wait_for_bridge(ctx, network)
+                address = wait_for_bridge(ctx, network, gone_back=gone_back)
+                if address == BACK_ON_SONOFF:
+                    return address
             if address is not None:
-                if ctx.held_wifi() is None:
-                    ctx.remember_wifi(ssid, password)
+                if details is not None and ctx.held_wifi() is None:
+                    ctx.remember_wifi(*details)
                 output.event("phase", phase="given-joined")
-                output.say(f"    The installer joined '{ssid}', at {address}.")
+                output.say(f"    The installer joined {named}, at {address}.")
                 return address
             try:
                 given = helper.given() or helper_protocol.GIVEN_NOT_JOINED
             except (HelperError, Refused):
                 given = helper_protocol.GIVEN_NOT_JOINED
             why = given.partition(": ")[2] or "it did not say why"
-        output.tell(f"    The installer is not on '{ssid}': {why}.")
+        output.tell(f"    The installer is not on {named}: {why}.")
         if prompts.UNATTENDED or round_ == GIVE_ROUNDS:
             break
         details = ask_wifi_to_give()

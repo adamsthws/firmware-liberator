@@ -240,12 +240,17 @@ def find_bridge(ctx: Context, *, sent: bool) -> str:
                     + "It works as before")
     network = prompts.find_ssid(names.bridge_networks(ctx)) or names.our_setup_network(ctx)
     installer.ask_to_join_bridge(network, what="reader")
-    found = installer.wait_for_bridge(ctx, network.split()[0], gone_back=lambda: installer.back_on_sonoff(ctx))
+    def gone_back() -> bool:
+        return installer.back_on_sonoff(ctx)
+
+    found = installer.wait_for_bridge(ctx, network.split()[0], gone_back=gone_back)
+    if found is None:
+        # On its network, as a conversion's installer: given the Wi-Fi there,
+        # it joins it, and the read goes over that.
+        found = installer.give_installer_wifi(ctx, network.split()[0], gone_back=gone_back) or setup_network.SETUP_HOST
     if found == installer.BACK_ON_SONOFF:
         raise Abort("the device went back to its Sonoff firmware before it could be read. It works as before")
-    # On its network, as a conversion's installer: given the Wi-Fi there, it
-    # joins it, and the read goes over that.
-    return found or installer.give_installer_wifi(ctx, network.split()[0]) or setup_network.SETUP_HOST
+    return found
 
 
 def back_on_sonoff(ctx: Context) -> bool:

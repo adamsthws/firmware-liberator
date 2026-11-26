@@ -261,10 +261,10 @@ class Helper:
         lines = self._text("/status").splitlines()
         return version_of(lines[0]) if lines else None
 
-    def given(self) -> str | None:
+    def given(self, tries: int = TRIES) -> str | None:
         """What the last Wi-Fi details given came to (GIVEN_*, a reason after
         GIVEN_NOT_JOINED), from /status; None where none were given."""
-        for line in self._text("/status").splitlines():
+        for line in self._text("/status", tries=tries).splitlines():
             if line.startswith(GIVEN):
                 return line[len(GIVEN):].strip()
         return None
