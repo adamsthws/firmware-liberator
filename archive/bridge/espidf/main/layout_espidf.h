@@ -1,0 +1,22 @@
+/*
+ * Where an Espressif chip's ROM and bootloader look, which no write may break
+ * but whole: the bootloader, then the partition table.  Set by sdkconfig
+ * (ESP-IDF's defaults: the table at 0x8000, the bootloader where the chip's
+ * ROM looks for it).
+ */
+#ifndef LAYOUT_ESPIDF_H
+#define LAYOUT_ESPIDF_H
+
+#include "helper_core.h"
+#include "sdkconfig.h"
+
+/* Where the ROM looks for the bootloader (0x1000 on a classic ESP32, 0x0 on
+ * the ESP32-C3: chips.Chip.bootloader_at), and the partition table after it.
+ * Below TABLE_END a write is one of the two, whole. */
+#define BOOTLOADER_AT CONFIG_BOOTLOADER_OFFSET_IN_FLASH
+#define TABLE_AT CONFIG_PARTITION_TABLE_OFFSET
+#define TABLE_END (TABLE_AT + SECTOR)
+/* One entry of the partition table: sizeof(esp_partition_info_t). */
+#define TABLE_ENTRY_SIZE 32
+
+#endif

@@ -92,7 +92,7 @@ pins, [`tools/beken/openbeken/drv_autoflash_readout.c`](tools/beken/openbeken/dr
 `artifacts/autoflash-bridge-esp32c3-5.0.0.ota` and
 `artifacts/autoflash-bridge-esp32-5.0.0.bin` are this project's own firmware,
 under its [`LICENSE`](LICENSE), built from `archive/bridge/` with ESP-IDF
-through PlatformIO, as `archive/bridge/platformio.ini` pins it, and wrapped
+through PlatformIO, as `archive/bridge/espidf/platformio.ini` pins it, and wrapped
 for the stock updater by `tools/espressif/build_vendor_ota.py`.
 
 ## Data files

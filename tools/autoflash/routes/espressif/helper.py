@@ -281,7 +281,7 @@ def write_record(ctx: Context, helper: Helper, *, slot: int | None = None, requi
             # D5, after the backup: what a stock update that erases only as far
             # as its image left there - an earlier app's bytes - is cleared, in
             # the helper's own slot past its image, where nothing of Sonoff's
-            # firmware now running is, and needs no pin (main.c's in_own_tail).
+            # firmware now running is, and needs no pin (helper_core.c's in_own_tail).
             helper.erase(area_at, run_record.SIZE, table)
             output.log_only(f"    0x{area_at:x} held something else, cleared for the device's record of this run.")
             area = own = b"\xff" * run_record.SIZE
@@ -356,7 +356,7 @@ def tasmota_table_under(helper: Helper) -> bytes | None:
 def other_app_slot(helper: Helper, table: bytes) -> bool:
     """Whether `table`, the one the helper runs on, has an app slot beside
     the helper's own that its upload (POST /update) takes an image into: an
-    OTA slot other than the one it runs from, as main.c's s_peer. A factory
+    OTA slot other than the one it runs from, as platform_espidf.c's s_peer. A factory
     app (Tasmota's safeboot) is none."""
     running = helper_protocol.slot_address(helper.info())
     return any(kind == layouts.APP_TYPE and 0x10 <= subtype <= 0x1F and offset != running
@@ -369,7 +369,7 @@ def hand_back_to_safeboot(helper: Helper) -> None:
     there is no boot selection - its own boot selection cleared through the
     helper first, wherever the table has it: as Tasmota's own page would
     take Tasmota back after an upload of it that failed. The helper restarts
-    only where the safeboot verifies (main.c's restart_handler). On a table
+    only where the safeboot verifies (helper_core.c's restart_handler). On a table
     with no boot selection at all the bootloader starts the factory app
     already, but the helper cannot tell where it would restart into, and
     refuses: the person is told to switch the device off and on
@@ -390,7 +390,7 @@ def tasmota_safeboot_whole(helper: Helper) -> bool:
     (plans.onto_sonoff_layout), or the erase of Tasmota's safeboot written
     again (plans.tasmota_under_helper). Then handing the device back to it
     (hand_back_to_safeboot) starts it, Tasmota's settings as they were; the
-    helper restarts into it only where it verifies (main.c's restart_handler)."""
+    helper restarts into it only where it verifies (helper_core.c's restart_handler)."""
     if tasmota_table_under(helper) is None:
         return False
     return helper.read(layouts.TASMOTA_SAFEBOOT, 1) == b"\xe9"   # ESP-IDF's app image magic

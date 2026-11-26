@@ -305,7 +305,7 @@ before it:
 - **The device's serial output**: Tasmota's own lines as its settings are
   reset and it restarts, the helper's lines as each write begins, as each sector of the bootloader or
   the partition table is erased, and as it is done
-  (`archive/bridge/main/main.c`), and Sonoff's firmware starting.
+  (`archive/bridge/core/helper_core.c`), and Sonoff's firmware starting.
 - **The run's log**, for a run of an earlier release, which writes no events.
 - **The backup's stop and its read on** (`backup-stopped`, `backup-resumed`),
   and the installer given the Wi-Fi on its own network (`give-wifi`,

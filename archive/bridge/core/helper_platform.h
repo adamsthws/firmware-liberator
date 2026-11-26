@@ -1,0 +1,111 @@
+/*
+ * What the helper's core asks of the platform it runs on: ESP-IDF's
+ * (espidf/main/platform_espidf.c).  Each says what the chip and its
+ * bootloader make of the device's flash; the protocol on top is the core's
+ * alone.
+ */
+#ifndef HELPER_PLATFORM_H
+#define HELPER_PLATFORM_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "helper_core.h"
+
+/* ---- the flash, by address from 0; true where it was done ---- */
+bool plat_flash_size(uint32_t *size);
+bool plat_flash_read(uint32_t at, void *data, uint32_t length);
+/* Whole sectors. */
+bool plat_flash_erase(uint32_t at, uint32_t length);
+bool plat_flash_write(uint32_t at, const void *data, uint32_t length);
+
+/* ---- the device's layout, and what may be written where ---- */
+/* The sector a write's `table=` SHA-256 is of: what decides how the device
+ * starts, so a plan made for another is refused. */
+uint32_t plat_table_at(void);
+/* This helper's own image, which nothing may be written over. */
+void plat_own_image(uint32_t *start, uint32_t *end);
+/* Where the region past the image that is this helper's own lies: a write
+ * there changes nothing another firmware needs, so it needs no
+ * plat_before_write.  False where there is none. */
+bool plat_tail(uint32_t *start, uint32_t *end);
+/* Where this helper's Wi-Fi sector is, where it has one. */
+bool plat_wifi_sector(uint32_t *at);
+/* Whether a write of [at, at + length), whole or not, is one the chip's
+ * layout allows, past the core's own rules; the reason in `why` where not. */
+bool plat_may_write(uint32_t at, uint32_t length, bool whole, char *why, size_t room);
+/* Where an erase may begin, at the lowest. */
+uint32_t plat_erase_from(void);
+/* How many bytes at the start of the sector at `at` are written last, after
+ * the rest of it: those that make it count, as a partition table's first
+ * entry. */
+uint32_t plat_write_last(uint32_t at);
+/* Whether the sector at `at` is one the device cannot start without: its
+ * erase is logged, so a power cut can be told to have landed inside it. */
+bool plat_vital(uint32_t at);
+/* Before a write or erase of what is not this helper's own: the helper made
+ * the next start where something else would start, so a power cut part way
+ * starts it again.  False where it could not be. */
+bool plat_before_write(uint32_t at);
+/* After anything is written or erased: what starts next may be another now. */
+void plat_wrote(void);
+/* Whether something other than this helper would start next. */
+bool plat_has_fallback(void);
+/* What POST /restart restarts into, its name and where it is; false where
+ * it would be this helper again. */
+bool plat_next_start(const char **label, uint32_t *at);
+/* The stock firmware's own Wi-Fi details, read-only, where it saved any. */
+bool plat_stock_wifi(wifi_details_t *details);
+
+/* ---- what the helper says of itself ---- */
+/* The page's paragraph on what starts next, and its form for an upload. */
+const char *plat_page_fallback(void);
+const char *plat_page_form(void);
+/* /info's lines on the chip and its flash, before the core's lines on the
+ * table and the helper's own image; and those on the slots and the pins,
+ * after them. */
+void plat_info_chip(info_t *info);
+void plat_info_slots(info_t *info);
+
+/* ---- Wi-Fi ---- */
+void plat_mac(uint8_t mac[6]);
+/* The radio set up, named `name` on the home network and as its own open
+ * network. */
+void plat_wifi_init(const char *name);
+/* Started for the first time: on the home network, or its own where `home`
+ * is NULL. */
+void plat_wifi_start(const wifi_details_t *home);
+/* Each change of network a restart of Wi-Fi, as at start-up: stopped, set,
+ * started again, rather than the mode changed while it runs.  The home
+ * network's station, its radio kept awake; or its own network alone. */
+void plat_wifi_home(const wifi_details_t *home);
+void plat_wifi_own(void);
+/* The station's address (network byte order), 0 until it has one. */
+uint32_t plat_wifi_ip(void);
+/* Whether the station is trying to join. */
+bool plat_wifi_trying(void);
+/* The station's last disconnect reason since plat_wifi_home, 0 for none. */
+uint8_t plat_wifi_reason(void);
+typedef enum { JOIN_FAILED, JOIN_NOT_FOUND, JOIN_REFUSED } join_failure_t;
+/* What a disconnect reason says of a try that did not join. */
+join_failure_t plat_wifi_failure(uint8_t reason);
+/* Whether anybody is joined to its own network. */
+bool plat_wifi_own_joined(void);
+
+/* ---- the system ---- */
+/* Time since start, in microseconds. */
+int64_t plat_uptime_us(void);
+void plat_sleep_ms(uint32_t ms);
+/* The other tasks given a turn, the watchdog's among them. */
+void plat_yield(void);
+/* The core's lock, held a moment at a time, as between the server's task
+ * and the station watch's. */
+void plat_lock(void);
+void plat_unlock(void);
+/* `run` started on a task of its own, with `stack` bytes of stack; it never
+ * returns.  False where it could not be started. */
+bool plat_task(const char *name, uint32_t stack, void (*run)(void *unused));
+void plat_restart(void);
+
+#endif

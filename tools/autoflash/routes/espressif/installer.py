@@ -393,7 +393,7 @@ def join_bridge(ctx: Context, *, tasmota: bool = False) -> str:
 
 # The step that sent the installer, by the firmware the device goes back to
 # from it until its first write past the table, which it selects for the next
-# start as it starts (main.c's app_main): Sonoff's (C2), or on a move from
+# start as it starts (platform_espidf.c's app_main): Sonoff's (C2), or on a move from
 # ESPHome, ESPHome (X3). From Tasmota it has none to go back to: Tasmota's
 # safeboot wrote it over Tasmota's app.
 SENT_BY = {"sonoff": "C2", "esphome": "X3"}
@@ -496,7 +496,7 @@ def back_to_usual_wifi() -> None:
 
 
 # How long the installer given Wi-Fi details is looked for on the home network
-# before it is taken not to have joined: its try (GIVEN_TRY_MS in main.c,
+# before it is taken not to have joined: its try (GIVEN_TRY_MS in helper_core.c,
 # after GIVEN_AFTER_MS) and its address found there. Not found, it takes them
 # back (GIVEN_UNHEARD_MS) and raises its own network again.
 GIVEN_WAIT = 60.0

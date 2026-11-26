@@ -24,7 +24,8 @@ where its firmware reads one elsewhere, its own partitions - and only the
 boot selection after it. A plan that changes the partition table writes the
 table last, for the same reason. ESP-IDF's bootloader and the helper start or
 select only an app that verifies: the helper takes any that does for the
-power cut's fallback as it starts (archive/bridge/main/main.c's app_main), and
+power cut's fallback as it starts (app_main in
+archive/bridge/espidf/main/platform_espidf.c), and
 whatever it is - Sonoff's firmware, ESPHome, or on the moves from a converted
 device the firmware it ran - it is then whole, never one missing its
 settings. So the helper needs no list of the apps it may fall back to; what
@@ -56,7 +57,7 @@ SONOFF_TABLE_SHA256 = "f63f66bbf23b9e291c7eb5dcf24be820190dacf4bf52af515d9664526
 TABLE_ADDRESS = 0x8000
 OTADATA_SIZE = 0x2000
 # Whole writes are held in the helper's memory while they are written, and it
-# takes no write larger (WRITE_LIMIT in archive/bridge/main/main.c, kept equal
+# takes no write larger (WRITE_LIMIT in archive/bridge/core/helper_core.h, kept equal
 # by a test).
 WHOLE_LIMIT = 0x10000
 
@@ -369,8 +370,8 @@ def tasmota_under_helper(safeboot: bytes, settings: bytes, tasmota_table: bytes)
     the helper (F2). Until then the selection, or with none the safeboot
     being no app, starts the helper again after a power cut, which writes
     this again. The restart is the caller's: with no slot beside it, the
-    helper restarts into the safeboot once it verifies (main.c's
-    restart_handler)."""
+    helper restarts into the safeboot once it verifies (platform_espidf.c's
+    plat_next_start)."""
     if not tasmota_layout(tasmota_table):
         raise PlanError("that is not a Tasmota layout a move goes from")
     if len(settings) != TASMOTA_NVS_SIZE:

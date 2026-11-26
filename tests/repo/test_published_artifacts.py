@@ -18,8 +18,8 @@ class PublishedArtifactTests(unittest.TestCase):
         from tools.espressif.build_vendor_ota import app_version
         from tools.autoflash.routes.espressif.installer import BRIDGE_OTA
         from tools.autoflash.runs import ROOT
-        source = (ROOT / "archive/bridge/main/main.c").read_text()
-        project = (ROOT / "archive/bridge/CMakeLists.txt").read_text()
+        source = (ROOT / "archive/bridge/core/helper_core.h").read_text(encoding="utf-8")
+        project = (ROOT / "archive/bridge/espidf/CMakeLists.txt").read_text(encoding="utf-8")
         version = re.search(r'#define BRIDGE_VERSION "([^"]+)"', source).group(1)
         self.assertEqual(re.search(r'set\(PROJECT_VER "([^"]+)"\)', project).group(1), version)
         self.assertIn(f"-{version}.ota", BRIDGE_OTA.name)
@@ -42,7 +42,7 @@ class PublishedArtifactTests(unittest.TestCase):
         self.assertIn(b"/update\0", wrapped)
 
     def test_each_chips_helper_fits_in_front_of_tasmotas_app(self):
-        # Built for size (archive/bridge/sdkconfig.defaults), so a route can run
+        # Built for size (archive/bridge/espidf/sdkconfig.defaults), so a route can run
         # it at 0x20000 while Tasmota's app at 0xE0000 is still in place, with
         # its Wi-Fi sector and the run's record past it.
         from tools.autoflash import plans
@@ -71,14 +71,22 @@ class PublishedArtifactTests(unittest.TestCase):
 
     def test_info_only_reads(self):
         # No pin is set, nothing is written, and nothing of the network or the
-        # device's identity is in reach of what it says.
+        # device's identity is in reach of what it says: the core's lines and
+        # the ESP-IDF layer's.
         import re
         from tools.autoflash.runs import ROOT
-        source = (ROOT / "archive/bridge/main/main.c").read_text(encoding="utf-8")
-        start = source.index("static void info_add(")
-        code = re.sub(r"/\*.*?\*/", "", source[start:source.index("/* Plain-text state for the host")], flags=re.DOTALL)
+        core = (ROOT / "archive/bridge/core/helper_core.c").read_text(encoding="utf-8")
+        espidf = (ROOT / "archive/bridge/espidf/main/platform_espidf.c").read_text(encoding="utf-8")
+
+        def body(source, name):
+            return re.search(rf"^\w[\w ]* \*?{name}\(.*?\n\}}\n", source, re.MULTILINE | re.DOTALL)[0]
+
+        code = "\n".join([body(core, "core_info_add"), body(core, "info_handler"), body(espidf, "info_gpio"),
+                          body(espidf, "plat_info_chip"), body(espidf, "plat_info_slots")])
+        code = re.sub(r"/\*.*?\*/", "", code, flags=re.DOTALL)
         self.assertNotRegex(code, r"gpio_(set|reset|config|pull|output|input_enable)|gpio_ll_|REG_WRITE|REG_SET|"
-                                  r"PIN_INPUT_|esp_flash_(write|erase)|esp_partition_(write|erase)|nvs_|esp_ota_(set|begin)")
+                                  r"PIN_INPUT_|esp_flash_(write|erase)|esp_partition_(write|erase)|nvs_|esp_ota_(set|begin)|"
+                                  r"plat_flash_(write|erase)|plat_before_write")
         self.assertNotRegex(code, re.compile(r"wifi|ssid|password|mac\b|unique", re.IGNORECASE))
 
     def test_each_chips_bridge_says_its_fallback_as_it_is_now(self):
@@ -88,11 +96,18 @@ class PublishedArtifactTests(unittest.TestCase):
         import re
         from tools.espressif import chips
         from tools.autoflash.runs import ROOT
-        source = (ROOT / "archive/bridge/main/main.c").read_text(encoding="utf-8")
-        self.assertNotIn("s_no_fallback", source)
-        for handler in ("root_handler", "info_handler", "status_handler", "restart_handler"):
-            body = re.search(rf"static esp_err_t {handler}\(httpd_req_t \*req\)\n\{{.*?\n\}}\n", source, re.DOTALL)
-            self.assertIn("fallback_slot()", body[0], handler)
+        core = (ROOT / "archive/bridge/core/helper_core.c").read_text(encoding="utf-8")
+        espidf = (ROOT / "archive/bridge/espidf/main/platform_espidf.c").read_text(encoding="utf-8")
+        self.assertNotIn("s_no_fallback", core + espidf)
+
+        def body(source, name):
+            return re.search(rf"^\w[\w ]* \*?{name}\(.*?\n\}}\n", source, re.MULTILINE | re.DOTALL)[0]
+
+        # Each of the core's answers asks the platform, which reads otadata.
+        for handler, asks in (("root_handler", "plat_page_fallback"), ("info_handler", "plat_info_slots"),
+                              ("status_handler", "plat_has_fallback"), ("restart_handler", "plat_next_start")):
+            self.assertIn(f"{asks}(", body(core, handler), handler)
+            self.assertIn("fallback_slot()", body(espidf, asks), asks)
         for chip in chips.ALL:
             image = (ROOT / chip.pin("bridge")["file"]).read_bytes()
             self.assertTrue(b"The stock slot no longer holds firmware that can start" in image, chip.label)
@@ -105,22 +120,26 @@ class PublishedArtifactTests(unittest.TestCase):
         import re
         from tools.espressif import chips
         from tools.autoflash.runs import ROOT
-        source = (ROOT / "archive/bridge/main/main.c").read_text(encoding="utf-8")
+        source = "\n".join((ROOT / "archive/bridge" / name).read_text(encoding="utf-8") for name in (
+            "core/helper_core.c", "espidf/main/layout_espidf.c", "espidf/main/platform_espidf.c"))
 
         def body(name):
-            return re.search(rf"^static \w+ \*?{name}\(.*?\n\}}\n", source, re.MULTILINE | re.DOTALL)[0]
+            return re.search(rf"^\w[\w ]* \*?{name}\(.*?\n\}}\n", source, re.MULTILINE | re.DOTALL)[0]
 
         self.assertNotIn("refuse_on_later_table", source)
         update = body("update_handler")
         self.assertLess(update.index("copy_later_table()"), update.index("upload(req)"))
-        self.assertIn("put_sectors(TABLE_AT, table,", body("copy_later_table"))
-        self.assertIn("put_sector(at + offset,", body("put_sectors"))
+        self.assertIn("core_put_sectors(TABLE_AT, table,", body("copy_later_table"))
+        self.assertIn("put_sector(at + offset,", body("core_put_sectors"))
         put = body("put_sector")
-        self.assertIn("at == TABLE_AT ? sizeof(esp_partition_info_t) : 0", put)
-        self.assertLess(put.index("data + first, at + first"), put.index("data, at, first"))
-        self.assertIn("flash_digest(table_in_use(), SECTOR, found)", body("writable"))
+        self.assertIn("plat_write_last(at)", put)
+        self.assertIn("at == TABLE_AT ? TABLE_ENTRY_SIZE : 0", body("plat_write_last"))
+        self.assertIn("_Static_assert(sizeof(esp_partition_info_t) == TABLE_ENTRY_SIZE", source)
+        self.assertLess(put.index("at + first, data + first"), put.index("(at, data, first)"))
+        self.assertIn("flash_digest(plat_table_at(), SECTOR, found)", body("writable"))
+        self.assertIn("return LATER_TABLE_OFFSET;", body("plat_table_at"))
         self.assertIn("CONFIG_SPI_FLASH_DANGEROUS_WRITE_ALLOWED=y",
-                      (ROOT / "archive/bridge/sdkconfig.defaults").read_text(encoding="utf-8").splitlines())
+                      (ROOT / "archive/bridge/espidf/sdkconfig.defaults").read_text(encoding="utf-8").splitlines())
         for chip in chips.ALL:
             image = (ROOT / chip.pin("bridge")["file"]).read_bytes()
             self.assertIn(b"Could not copy the partition table to 0x8000. Nothing was erased.", image, chip.label)
@@ -128,12 +147,17 @@ class PublishedArtifactTests(unittest.TestCase):
             self.assertNotIn(b"only reading it. Nothing was written.", image, chip.label)
 
     def test_every_handler_fits_the_servers_table(self):
-        # Beyond max_uri_handlers registering fails, and the bridge stops at start-up.
+        # Beyond max_uri_handlers registering fails, and the bridge stops at
+        # start-up: the core's routes, each registered in a loop, and the
+        # ESP-IDF layer's own.
         import re
         from tools.autoflash.runs import ROOT
-        source = (ROOT / "archive/bridge/main/main.c").read_text(encoding="utf-8")
-        handlers = source.count("httpd_register_uri_handler(server, ")
-        self.assertLessEqual(handlers, int(re.search(r"config\.max_uri_handlers = (\d+);", source)[1]))
+        core = (ROOT / "archive/bridge/core/helper_core.c").read_text(encoding="utf-8")
+        espidf = (ROOT / "archive/bridge/espidf/main/platform_espidf.c").read_text(encoding="utf-8")
+        routes = re.search(r"^const hp_route core_routes\[\] = \{\n(.*?)^\};", core, re.MULTILINE | re.DOTALL)[1]
+        own = espidf.count("httpd_register_uri_handler(server, &") - espidf.count("httpd_register_uri_handler(server, &route)")
+        handlers = len(re.findall(r'^    \{"/', routes, re.MULTILINE)) + own
+        self.assertLessEqual(handlers, int(re.search(r"config\.max_uri_handlers = (\d+);", espidf)[1]))
 
 
 class PublishedESPHomeTests(unittest.TestCase):

@@ -48,7 +48,7 @@ TRY_AGAIN_AFTER = 5.0
 # A block spoilt on the way is sent again sooner: the network answered.
 SPOILT_AGAIN_AFTER = 1.0
 
-# The helper's answers, one meaning each (STATUS_* in archive/bridge/main/main.c;
+# The helper's answers, one meaning each (STATUS_* in archive/bridge/core/helper_core.h;
 # a test keeps both alike): refused, and the same again would be too - a
 # request badly formed, one unsafe, a range outside the flash; the body cut
 # off or spoilt on the way, nothing written; the device's own failure (the
@@ -60,7 +60,7 @@ FAILED, UNAVAILABLE = 500, 503
 TRYING = 202
 REFUSALS = (MALFORMED, UNSAFE, OUTSIDE)
 # What /status says the last Wi-Fi details given (POST /wifi) came to, after
-# GIVEN: being tried, joined, or not joined and why (given_text in main.c; a
+# GIVEN: being tried, joined, or not joined and why (given_text in helper_core.c; a
 # test keeps both alike).
 GIVEN = "wifi given: "
 GIVEN_TRYING, GIVEN_JOINED, GIVEN_NOT_JOINED = "trying", "joined", "not joined"
@@ -150,7 +150,7 @@ def own_image(info: dict[str, str]) -> tuple[int | None, int | None]:
         return None, None
 
 
-# The helper's own slot past its image (archive/bridge/main/main.c): its
+# The helper's own slot past its image (plat_tail in archive/bridge/espidf/): its
 # Wi-Fi sector first, where a move's upload puts the details it joins with,
 # sent trailing the image (with_wifi); a sector left for the erase an upload
 # of the helper makes past what it is sent (esp_ota_begin); then the run's
@@ -158,7 +158,7 @@ def own_image(info: dict[str, str]) -> tuple[int | None, int | None]:
 # slot must have room for past the image (layouts.HELPER_MOST).
 RECORD_PAST_IMAGE = 2 * plans.SECTOR
 TAIL = RECORD_PAST_IMAGE + run_record.SIZE
-# The Wi-Fi sector (WIFI_* and read_wifi_sector in main.c; a test keeps both
+# The Wi-Fi sector (WIFI_* and read_wifi_sector in helper_core.c; a test keeps both
 # alike): WIFI_MAGIC, the name's and the password's lengths, each NUL-padded
 # to its field, then the SHA-256 of all before it; 0xff to the sector's end.
 WIFI_MAGIC = b"AFWIFIDT"

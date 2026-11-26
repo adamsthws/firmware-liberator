@@ -79,7 +79,7 @@ def station_wifi(flash: bytes, layout: layouts.Layout) -> tuple[str, str] | None
     """The Wi-Fi ESP-IDF saved for the station in a device's settings (the
     layout's nvs partition; nvs.net80211's sta.ssid and sta.pswd), read from a
     copy of its flash as the installer reads them to join the home network
-    (read_stock_wifi in archive/bridge/main/main.c): whatever firmware saved
+    (plat_stock_wifi in archive/bridge/espidf/main/platform_espidf.c): whatever firmware saved
     them, Sonoff's own settings or the Matter SDK's alike. None where there are
     none."""
     names, values = inspect_stock_nvs.parse(flash[layout.nvs:layout.nvs + layout.nvs_size])
