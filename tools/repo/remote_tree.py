@@ -37,16 +37,22 @@ the suites' results and logs, each emulator's own logs and the tool's runs in
 it), and the commands' output beside it in runs/; not the backups, images and
 saved starts the next prep makes again. `remove` fetches first (--no-fetch
 for a tree with nothing worth keeping), then deletes the tree and its ref,
-and moves what was fetched to HOST-NAME-<when removed>/. A backup's file in
-the tree with no other copy is kept and listed, unless it is an emulated
-device's: in an emulator's own folders, or a test device the emulator's
-tooling made (device.json's test_copy_of)."""
+and moves what was fetched to HOST-NAME-<when removed>/. First it copies
+every sonoff-backup/ and partial-backup/ file with no other copy home, to
+HOST-NAME-backups-<when removed>/ beside it, checking each file's sha256 on
+both ends (bring_backups_home); only a file so copied is deleted. A backup's
+file with no other copy that was not copied stays, listed, unless it is an
+emulated device's: in an emulator's own folders, or a test device the
+emulator's tooling made (device.json's test_copy_of). Only a machine other
+than this one is ever touched (Remote): nothing here deletes on this one."""
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import os
 import shlex
+import socket
 import subprocess
 import sys
 import time
@@ -240,6 +246,10 @@ find "$tree" -xdev -type f -path '*/sonoff-backup/*' -links 1 ! -path "$tree/cap
 while IFS= read -r file; do
     grep -qs '"test_copy_of": *"[^"]' "${file%%/sonoff-backup/*}/device.json" || printf '%s\n' "$file"
 done > "$tree.kept"
+if [ -s "$tree.homed" ]; then  # copied home, checked (bring_backups_home)
+    grep -vxF -f "$tree.homed" "$tree.kept" > "$tree.kept.new" || :
+    mv "$tree.kept.new" "$tree.kept"
+fi
 find "$tree" -xdev \( -type f -o -type l \) ! \( -path '*/sonoff-backup/*' -type f -links 1 \) -delete 2>/dev/null
 find "$tree" -xdev -type f -path '*/sonoff-backup/*' -links 1 2>/dev/null | grep -vxF -f "$tree.kept" |
 while IFS= read -r file; do rm -f "$file"; done
@@ -249,12 +259,28 @@ if [ -s "$tree.kept" ]; then
     echo "kept, as the only copy of a backup:"; sed 's/^/  /' "$tree.kept"
 fi
 left=$(find "$tree" ! -type d 2>/dev/null | grep -cvxF -f "$tree.kept")
-rm -f "$tree.kept"
+rm -f "$tree.kept" "$tree.homed"
 unref
 if [ "$left" -gt 0 ]; then
     echo "$tree: $left files could not be deleted:" >&2; find "$tree" ! -type d | head -n 5 >&2; exit 1
 fi
 [ -d "$tree" ] && echo "$tree left holding only those" || echo "$tree removed"
+"""
+
+
+# Run there: the sha256 and path of each file of tree $1's device backups
+# (sonoff-backup/, partial-backup/) with no other copy (one link) that is
+# not an emulated device's, as REMOVE would keep (for sonoff-backup/) - the
+# files bring_backups_home copies home before REMOVE deletes them.
+BACKUPS = r"""set -u
+tree=$1
+[ -d "$tree" ] || exit 0
+find "$tree" -xdev -type f \( -path '*/sonoff-backup/*' -o -path '*/partial-backup/*' \) -links 1 \
+        ! -path "$tree/captures/emulation/*" 2>/dev/null |
+while IFS= read -r file; do
+    grep -qs '"test_copy_of": *"[^"]' "${file%%/sonoff-backup/*}/device.json" "${file%%/partial-backup/*}/device.json" ||
+        sha256sum -- "$file"
+done
 """
 
 
@@ -292,8 +318,23 @@ echo $! > "$log.pid"; echo "$log"
 SHOWN = 20
 
 
+def is_this_machine(host: str) -> bool:
+    """Whether `host` (as ssh takes it) names the machine this runs on, by its
+    name: localhost, a loopback address, or its own host name."""
+    name = host.rpartition("@")[2].strip("[]").lower()
+    own = {socket.gethostname().lower(), socket.getfqdn().lower()}
+    own |= {each.split(".")[0] for each in own}
+    return name in {"", "localhost", "::1", *own} or name.startswith("127.") or name.split(".")[0] in own
+
+
 class Remote:
+    """Another machine, reached by ssh: the only place anything here is ever
+    deleted. This machine - the one the work is done from, and its captures/ -
+    is refused, by name here and by what the machine answers as in remove()."""
+
     def __init__(self, host: str, config: str | None):
+        if is_this_machine(host):
+            raise SystemExit(f"{host} is this machine: trees are removed only on another")
         self.host = host
         self.ssh = ["ssh", *(["-F", config] if config else []), host]
         self.rsh = shlex.join(self.ssh[:-1])
@@ -418,16 +459,58 @@ def fetch(remote: Remote, name: str) -> Path | None:
     return folder
 
 
+def sha256_of(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for block in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def bring_backups_home(remote: Remote, name: str, folder: Path) -> list[str]:
+    """Every device-backup file (sonoff-backup/, partial-backup/) of the tree
+    with no other copy there (BACKUPS) copied into `folder` here, laid out as
+    in the tree, and its sha256 checked against the one computed there. Returns
+    the files' paths there, all of them verified; stops, deleting nothing, at
+    the first that did not arrive whole."""
+    where = tree(name)
+    found = []
+    for line in remote.text(BACKUPS, where, doing="listing the backups").splitlines():
+        digest, _, path = line.partition("  ")
+        if digest and path.startswith(f"{where}/"):
+            found.append((digest, path))
+    if not found:
+        return []
+    names = "".join(f"{path[len(where) + 1:]}\n" for _, path in found)
+    folder.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["rsync", "-a", "-e", remote.rsh, "--files-from=-", f"{remote.host}:{where}/", f"{folder}/"],
+                   input=names, text=True, check=True)
+    for digest, path in found:
+        copy = folder / path[len(where) + 1:]
+        if not copy.is_file() or sha256_of(copy) != digest:
+            raise SystemExit(f"{remote.host}:{path} did not arrive whole in {folder}: nothing was deleted")
+    return [path for _, path in found]
+
+
 def remove(remote: Remote, name: str, fetch_first: bool) -> None:
     """The tree fetched (unless not `fetch_first`), then deleted there, its
     ref too; what was fetched of it moved to a folder named for when it was
     removed, so that a tree of the same name later starts a folder of its own."""
+    if remote.text("hostname").strip().lower() == socket.gethostname().lower():
+        raise SystemExit(f"{remote.host} answers as this machine: trees are removed only on another")
     if fetch_first:
         fetch(remote, name)
+    when = time.strftime("%Y%m%dT%H%M%S")
+    home = kept(remote.host, name).with_name(f"{remote.host}-{name}-backups-{when}")
+    homed = bring_backups_home(remote, name, home)
+    if homed:
+        print(f"{len(homed)} backup files copied to {home}, sha256 checked")
+        remote.run('cat > "$1.homed"', tree(name), stdin="".join(f"{path}\n" for path in homed).encode(),
+                   doing="listing the backups copied home")
     print(remote.text(REMOVE, tree(name)).strip())
     folder = kept(remote.host, name)
     if folder.is_dir():
-        done = folder.with_name(f"{folder.name}-{time.strftime('%Y%m%dT%H%M%S')}")
+        done = folder.with_name(f"{folder.name}-{when}")
         folder.rename(done)
         print(f"what was fetched of it is in {done}")
 

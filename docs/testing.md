@@ -882,6 +882,12 @@ tools/repo/remote_tree.py HOST fetch try                 # to captures/emulation
 tools/repo/remote_tree.py HOST remove try                # fetched first, then deleted there
 ```
 
+`remove` first copies each `sonoff-backup/` and `partial-backup/` file the
+tree holds the only copy of to `captures/emulation/kept/HOST-try-backups-<when>/`,
+checks its sha256 against the one there, and deletes only what arrived whole.
+It works on another machine only: a host that is this one, by name or by
+what it answers, is refused.
+
 `send` also makes the tree's `.venv` with `tools/repo/setup-dev`, as you make
 your own ([Setting up](../CONTRIBUTING.md#setting-up)), for the Espressif
 emulator and the linters; it is made again only when `setup-dev` or
