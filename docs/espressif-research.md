@@ -603,6 +603,29 @@ and move nothing, which is why the 200 rewrites above left the sector alone;
 one larger file, such as an extension, a script or a web page, can reach it.
 Until then the tool still finds the sector by its header.
 
+Once the `sonoff` entry is gone the filesystem is the last partition, and the
+Wizard offers its other resize too ("Resize FS"), which shortens `app0` and
+moves the filesystem's start down, never into the firmware there. The
+boot selection, the safeboot, the start of `app0` and the settings stay where
+Tasmota's own table has them (`layouts.TASMOTA_RELIED_ON`), so a move from
+such a Tasmota goes ahead (`layouts.tasmota_layout`). Once a file's data has
+filled the sector, its header and checksum say it holds no identity, and
+nothing takes it for one: going back to Sonoff's firmware with no backup
+rebuilds the identity from your eWeLink account's record, or with none there
+hands the device back to Tasmota; a BASICR4, whose identity is only in its
+backup (`identity.AIS_SDK`), stops as Sonoff's firmware is chosen, nothing
+written, saying to finish on the computer that holds the backup or to choose
+Tasmota or ESPHome, and a run of it found on the installer asks which.
+`tools/espressif/emulator/partition_wizard.py` makes such a device, as the
+Wizard's own code (`partition_wizard.be`) does both resizes; the unit tests
+of each step hold this (`WizardResizedTests` in
+`tests/autoflash/routes/espressif/test_helper.py`), and the attended scenario
+`tasmota-repartitioned-to-sonoff` saw it in the emulator on the S60's test copy:
+its Tasmota's table resized so, a file's data over the sector, and no backup, the
+installer went in through Tasmota's safeboot, the identity was rebuilt from the
+stub's account record (the run's log says `Identity: EWeLink account`), and
+Sonoff's firmware came online with it.
+
 The last 4 KB of `app0`, at `0x3AF000` just in front of the filesystem, was
 tried and is not used. On Tasmota's layout it would be better: the filesystem
 keeps its 320 KB, the Wizard's only offer there ("Resize FS") refuses every

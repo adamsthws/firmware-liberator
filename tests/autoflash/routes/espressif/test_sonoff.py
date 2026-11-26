@@ -177,6 +177,37 @@ class FetchTests(Fixture):
                 self.assertFalse(sonoff.identity_counted_on(ctx, "safeboot"))
 
 
+    def test_at_a5_from_a_tasmota_the_partition_wizard_resized_the_account_is_counted_on(self):
+        # Its filesystem over the sector that kept the identity, a file's data
+        # there now (partition_wizard.py): no identity there, the account's
+        # record instead; with none, the run stops, nothing written.
+        from tests.autoflash.routes.espressif.test_identity import on_tasmota
+        from tests.autoflash.test_plans import tasmota_table
+        from tools.espressif.emulator import partition_wizard
+        flash = on_tasmota(table=partition_wizard.resized(tasmota_table(), 0xC0000, 0x301FA0),
+                           sector=partition_wizard.littlefs_block())
+        ctx = self.ctx(flash, source="tasmota", firmware="sonoff")
+        with mock.patch.object(identity, "from_account", return_value=IDENTITY) as rebuilt, \
+                mock.patch.object(sonoff_firmware, "official_app", return_value=(SONOFF_APP, "eWeLink")) as got, \
+                mock.patch.object(output, "say"):
+            sonoff.firmware_to_hand(ctx)
+        rebuilt.assert_called_once()
+        self.assertIs(got.call_args.args[2], IDENTITY)
+        self.assertGreater(len(ctx.device.reads), 0)   # the sector was read, and taken for none
+        with mock.patch.object(identity, "from_account", return_value=None), \
+                mock.patch.object(sonoff_firmware, "official_app", side_effect=AssertionError("not fetched")), \
+                self.assertRaisesRegex(NothingWritten, "Nothing has been written"):
+            sonoff.firmware_to_hand(ctx)
+        # Chosen, it says so first; a BASICR4, whose identity is in its backup
+        # alone, stops there, nothing written, with the choices it has.
+        with mock.patch.object(identity, "account_record", return_value={"deviceid": "10000e32ab"}):
+            self.assertEqual(espressif.sonoff_without_backup(ctx, "tasmota"),
+                             "your eWeLink account's record of the device, with Sonoff's official firmware")
+        ctx = self.ctx(flash, source="tasmota", firmware="sonoff", device_kind="sonoff-basicr4")
+        with mock.patch.object(identity, "kept_in_sector", side_effect=AssertionError("not read")), \
+                self.assertRaisesRegex(Abort, "or choose Tasmota or ESPHome here"):
+            espressif.sonoff_without_backup(ctx, "tasmota")
+
 class KeptByARunHereTests(Fixture):
     def test_a_run_of_this_device_that_kept_it_says_so(self):
         from tools.autoflash import records, runs

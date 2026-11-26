@@ -1763,7 +1763,10 @@ A batch is run, resumed and shared out as the fault suites' batches are
 A scenario is a file in `tools/espressif/emulator/attended/` (an S60's) or
 `tools/beken/emulator/attended/` (an S61's), saying where the device starts,
 what is done to it first (a Tasmota web password, an ESPHome with a web login
-and encrypted updates, sudo remembering no password), the run's options, the
+and encrypted updates, a Tasmota's table resized as Tasmota's Partition Wizard
+does, its filesystem over the Sonoff identity's sector:
+`tools/espressif/emulator/partition_wizard.py`; sudo remembering no
+password), the run's options, the
 answers, and how the run should end, with a second run after one stopped
 part way (`again`), as you would start it again, in either chip family. The
 eWeLink sign-in is typed at its questions, in both. An answer can say what

@@ -16,6 +16,7 @@ from tools.autoflash.errors import Abort, CutOff, Transient
 from tools.autoflash.routes.espressif import helper, identity, images, installer
 from tools.autoflash.state import RunState
 from tools.espressif import chips, layouts, sonoff_identity
+from tools.espressif.emulator import partition_wizard
 
 
 HAS_FALLBACK = installer.has_fallback   # as the helper's /status says, where a test asks
@@ -485,18 +486,20 @@ class TasmotaLayoutTests(HelperTestCase):
         home.assert_called_once_with()
 
 
-class FromTasmotasLayoutTests(HelperTestCase):
-    """The helper on a move from Tasmota, from Tasmota's app0 on Tasmota's own
-    table (L2): ESPHome's bootloader (D5), then ESPHome (I1) or Sonoff's own
-    firmware (R1) onto Sonoff's layout, the table last; or Tasmota's safeboot
-    and settings again (S1)."""
+class OnTasmotaTestCase(HelperTestCase):
+    """The helper on a move from Tasmota, run from Tasmota's app0 (L2), on the
+    table `tasmota_table` gives."""
 
     SAFEBOOT = bytes([0xE9]) + bytes(range(1, 256)) * (0xC8000 // 256)
 
+    @staticmethod
+    def tasmota_table() -> bytes:
+        from tests.autoflash.test_plans import tasmota_table
+        return tasmota_table()
+
     def setUp(self):
         super().setUp()
-        from tests.autoflash.test_plans import tasmota_table
-        self.tasmota = tasmota_table()
+        self.tasmota = self.tasmota_table()
         self.on_tasmota(LAYOUT)
         bundle = {"safeboot": self.SAFEBOOT, "target_table": self.tasmota}
         for patch in (mock.patch.object(helper, "load_manifest", return_value={}),
@@ -521,6 +524,21 @@ class FromTasmotasLayoutTests(HelperTestCase):
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
         self.ctx.state.set_input("device_kind", kind)
+
+    def install(self):
+        image = bytearray(b"\xe9" + bytes(range(256)) * 0x400 + b"\1")
+        image[plans.APP_PROJECT_AT:plans.APP_PROJECT_END] = plans.ESPHOME_PROJECT.ljust(32, b"\0")
+        image = bytes(image)
+        with mock.patch.object(images, "esphome_image", return_value=image), \
+                mock.patch.object(helper_protocol.Helper, "restart") as restarted:
+            return helper.step_esphome_install(self.ctx), restarted, image
+
+
+class FromTasmotasLayoutTests(OnTasmotaTestCase):
+    """The helper on a move from Tasmota, from Tasmota's app0 on Tasmota's own
+    table (L2): ESPHome's bootloader (D5), then ESPHome (I1) or Sonoff's own
+    firmware (R1) onto Sonoff's layout, the table last; or Tasmota's safeboot
+    and settings again (S1)."""
 
     def starts(self) -> str:
         """What the bootloader starts on the flash as it is: under Tasmota's
@@ -547,14 +565,6 @@ class FromTasmotasLayoutTests(HelperTestCase):
                 self.assertEqual(bytes(self.device.flash[:len(bootloader)]), bootloader)
                 # Nothing of a BASICR4's own table where Tasmota's is.
                 self.assertEqual(self.device.writes, [(0, len(plans.padded(bootloader)), True)])
-
-    def install(self):
-        image = bytearray(b"\xe9" + bytes(range(256)) * 0x400 + b"\1")
-        image[plans.APP_PROJECT_AT:plans.APP_PROJECT_END] = plans.ESPHOME_PROJECT.ljust(32, b"\0")
-        image = bytes(image)
-        with mock.patch.object(images, "esphome_image", return_value=image), \
-                mock.patch.object(helper_protocol.Helper, "restart") as restarted:
-            return helper.step_esphome_install(self.ctx), restarted, image
 
     def test_esphome_goes_into_sonoffs_ota_1_with_its_layout_the_table_last(self):
         result, restarted, image = self.install()
@@ -637,6 +647,99 @@ class FromTasmotasLayoutTests(HelperTestCase):
         restarted.assert_called_once()
         self.assertFalse(result["copied_itself"])
 
+
+
+class WizardResizedTests(OnTasmotaTestCase):
+    """A move from a Tasmota whose Partition Wizard resized its table
+    (tools/espressif/emulator/partition_wizard.py): app0 shorter, the
+    filesystem longer and over the sector at the top of the flash, which a
+    file's data fills now, the Sonoff identity a conversion kept there gone;
+    and no backup on this computer. The move goes ahead from it; going back
+    to Sonoff's firmware takes nothing from that sector."""
+
+    # As far into app0 as official Tasmota's app reaches (firmware.json).
+    APP_END = layouts.TASMOTA_APP0 + 0x221FA0
+    RECORD = {"deviceid": "10000e32ab", "devicekey": "made-up-key", "params": {"staMac": MAC.upper()},
+              "extra": {"model": "SN-ESP32C3-S60-01", "uiid": 190}}
+
+    @classmethod
+    def tasmota_table(cls) -> bytes:
+        from tests.autoflash.test_plans import tasmota_table
+        return partition_wizard.resized(tasmota_table(), 0xC0000, cls.APP_END)
+
+    def setUp(self):
+        super().setUp()
+        for patch in (mock.patch.object(identity, "from_backup", return_value=None),
+                      mock.patch.object(helper.records, "find_backup", return_value=None)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.ctx.ewelink_region = lambda: "eu"
+        self.ctx.account_devices = lambda: [self.RECORD]
+
+    def on_tasmota(self, layout, kind="sonoff-s60"):
+        super().on_tasmota(layout, kind)
+        self.device.flash[sonoff_identity.SECTOR_AT:] = partition_wizard.littlefs_block()
+
+    def test_its_table_is_a_tasmota_layout_a_move_goes_from(self):
+        self.assertNotIn(plans.sha256(self.tasmota), layouts.TASMOTA_TABLES)
+        self.assertEqual(helper.tasmota_table_under(helper_protocol.Helper(self.host)), self.tasmota)
+
+    def test_the_move_to_esphome_goes_ahead_keeping_no_identity(self):
+        result, restarted, image = self.install()
+        flash = self.device.flash
+        self.assertEqual(bytes(flash[LAYOUT.ota[1]:LAYOUT.ota[1] + len(image)]), image)
+        self.assertEqual(bytes(flash[plans.TABLE_ADDRESS:plans.TABLE_ADDRESS + plans.SECTOR]), LAYOUT.table)
+        self.assertEqual(self.device.writes[-1], (plans.TABLE_ADDRESS, plans.SECTOR, True))
+        self.assertEqual((result["from_layout"], result["identity_kept"]), ("tasmota", False))
+        # The file's data taken for no identity: none in ESPHome's settings.
+        self.assertIsNone(sonoff_identity.from_nvs(bytes(flash[LAYOUT.nvs:LAYOUT.nvs + LAYOUT.nvs_size])))
+        restarted.assert_called_once()
+
+    def back(self):
+        from tests.autoflash.routes.espressif.test_sonoff_firmware import SONOFF_APP
+        from tools.autoflash import routes
+        from tools.autoflash.routes.espressif import sonoff_firmware
+        with mock.patch.object(sonoff_firmware, "official_app",
+                               return_value=(SONOFF_APP, "the file eWeLink offers the device")), \
+                mock.patch.object(routes, "go_on_instead") as instead, \
+                mock.patch.object(helper_protocol.Helper, "restart") as restarted:
+            return helper.step_sonoff_back(self.ctx), instead, restarted, SONOFF_APP
+
+    def test_back_to_sonoff_its_identity_is_rebuilt_from_the_account(self):
+        result, instead, restarted, app = self.back()
+        flash = self.device.flash
+        self.assertEqual(result["from"], "rebuilt")
+        self.assertEqual(self.ctx.state.data["captures"]["R1.identity"], "account")
+        import json
+        from tests.autoflash.routes.espressif.test_identity import settings_of
+        frame = json.loads(settings_of(bytes(flash[LAYOUT.nvs:LAYOUT.nvs + LAYOUT.nvs_size]))[sonoff_identity.FRAME])
+        self.assertEqual((frame["deviceid"], frame["apikey"], frame["ssid"]), ("10000e32ab", "made-up-key", "Home-2G"))
+        self.assertEqual(bytes(flash[LAYOUT.ota[1]:LAYOUT.ota[1] + 0x3000]), app[:0x3000])   # as long as app_length says
+        self.assertEqual(bytes(flash[plans.TABLE_ADDRESS:plans.TABLE_ADDRESS + plans.SECTOR]), LAYOUT.table)
+        self.assertEqual(self.device.writes[-1], (plans.TABLE_ADDRESS, plans.SECTOR, True))
+        restarted.assert_called_once()
+        instead.assert_not_called()
+
+    def test_back_to_sonoff_with_none_in_the_account_it_is_handed_back_to_tasmota(self):
+        from tools.autoflash.routes import update
+        self.ctx.account_devices = lambda: []
+        result, instead, _, _ = self.back()
+        self.assertEqual(result, {"stage_outcome": "stopped", "put_back": "tasmota", "by": update.HANDED_BACK})
+        self.assertEqual(self.device.writes, [])
+
+    def test_a_basicr4_back_to_sonoff_stops_and_offers_the_choices(self):
+        # Its identity is in its backup alone (identity.AIS_SDK): the sector
+        # and the account are never asked.
+        from tools.autoflash.routes.espressif import sonoff
+        with mock.patch.object(helper.kinds, "ALL", helper.kinds.EVERY):
+            self.on_tasmota(layouts.SONOFF_BASICR4, "sonoff-basicr4")
+            self.ctx.account_devices = mock.Mock(side_effect=AssertionError("not the account"))
+            with mock.patch.object(prompts, "ask_choice", return_value=0) as asked, \
+                    self.assertRaisesRegex(Abort, "only in its backup, on the computer that first converted it"):
+                self.back()
+        self.assertEqual(asked.call_args.args[1], [label for _, label in sonoff.GO_ON])
+        self.assertIn(sonoff.ONLY_THERE, asked.call_args.kwargs["help_lines"])
+        self.assertEqual(self.device.writes, [])
 
 class RecordTests(HelperTestCase):
     """The run's record of itself on the device (helper.write_record,

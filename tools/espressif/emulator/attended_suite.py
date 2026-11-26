@@ -37,7 +37,9 @@ end of the run too); ["tasmota password", PASSWORD] (Tasmota's web password
 set); ["locked esphome", "login" | "login and updates"] (this project's
 ESPHome with a web login, admin and "test-login-1", and the made-up API
 encryption key LOCKED_KEY; and with "updates", taking only encrypted
-updates). An answer is typed at its question only (unattended_run.Answer);
+updates); ["partition wizard", KB] (its Tasmota's table resized as Tasmota's
+Partition Wizard does, the filesystem KB long and over the Sonoff identity's
+sector, which a file's data fills: partition_wizard.py). An answer is typed at its question only (unattended_run.Answer);
 one `optional` need not be asked. An answer's `shows`: lines on the screen
 each time it is typed, for what leaves the screen before the run ends - why
 the answer before it was not taken, say; its `never`: lines not on it then,
@@ -152,6 +154,7 @@ sys.path.insert(0, str(ROOT))
 from tools.autoflash import cli, context, kinds, prompts, readout, records, signup  # noqa: E402
 from tools.autoflash.routes import source  # noqa: E402
 from tools.beken.emulator import folders  # noqa: E402
+from tools.espressif.emulator import partition_wizard  # noqa: E402
 from tools.ewelink.stub_cloud import accounts  # noqa: E402
 from tools.repo import (cpu_load, disk_space, emulator_instances, emulator_stats, fault_verdicts,  # noqa: E402
                         scenario_times, suite_coverage, unattended_run)
@@ -185,7 +188,7 @@ KEYS = ("about", "covers", "start", "prep", "args", "size", "minutes", "answers"
         "api_enough", "api_down", "api_links", "account", "home_wifi")
 ONE_FAMILY_KEYS = {
     "prep": ("espressif", "what it does to the device first - a conversion, a Tasmota web password, a locked "
-                          "ESPHome, sudo remembering nothing - is done in the S60's emulator; an S61 starts from "
+                          "ESPHome, a Tasmota table resized, sudo remembering nothing - is done in the S60's emulator; an S61 starts from "
                           "a device the Beken fault suite's prep saved instead (`start`)"),
     "home_wifi": ("beken", "the Espressif emulator's home Wi-Fi is its QEMU's own, its name fixed "
                            "(PICSimLabWifi, lcgamboa's fork); the Beken emulator's access point is this project's, "
@@ -236,6 +239,9 @@ NOT_EVERYWHERE: dict[str, tuple[tuple[str, ...], str]] = {
                                    "the account (readout --all)"),
     "own-offer-first": (("readout",), "a readout of the device after the offer the run sent of it beside it: a "
                                       "conversion sends that offer too, but no readout after it"),
+    "repartitioned": (("conversion", "espressif"), "Tasmota's Partition Wizard resizes a Tasmota's table, and only "
+                                                   "an S60 runs Tasmota; a readout of a device on Tasmota sends it "
+                                                   "nothing, so never reads its table or the identity's sector"),
     "address-typed": (("conversion",), "a readout asks the address only of a device that answers nowhere on the "
                                        "network, which neither emulator can arrange while eWeLink lists it online"),
 }
@@ -608,6 +614,16 @@ def prepare(n: int, scenario: dict[str, Any], folder: Path, log, mac: str) -> bo
             log.write(f"PREP its page answers: {check}\n")
             if check != "401":
                 return False
+        elif kind == "partition wizard":
+            # Its flash edited as it lies, the device off as --save keeps one.
+            docker("exec", f"autoflash-emu-{n}", "/opt/autoflash-emu/bin/device", "off")
+            docker("stop", f"autoflash-emu-{n}")
+            try:
+                said = partition_wizard.apply(state_of("espressif", n) / "flash.bin", value * 1024)
+            except ValueError as exc:   # not on a Tasmota layout: the prep failed, as any other's
+                log.write(f"PREP partition wizard: {exc}\n")
+                return False
+            log.write(f"PREP partition wizard: {said}\n")
         else:
             raise ValueError(f"no such prep: {kind}")
     log.flush()
