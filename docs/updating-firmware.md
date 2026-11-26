@@ -136,7 +136,11 @@ The same run opens an issue if the pinned Tasmota release is no longer
 published, as each conversion downloads its files, and takes its series'
 newest release at once where there is one. It opens another when nothing has
 reached `main` for some weeks: GitHub switches a public repository's scheduled
-workflows off after 60 days with no activity. Once a month a dry run builds
+workflows off after 60 days with no activity. And one for what a pinned release
+makes due that no update does by itself, such as an option a new ESPHome has
+for the configs to take up (`update_firmware.py follow-ups`): an issue, never
+a failing test, so the update itself is not held; closed, it is not opened
+again. Once a month a dry run builds
 again what is pinned, so a step that has broken is found before a release
 needs it.
 

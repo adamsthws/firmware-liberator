@@ -3,6 +3,7 @@
 #
 #   1. due      which release of each is settled now (update_firmware.py due);
 #               an issue if the pinned Tasmota release has gone
+#               or a pinned release makes something due (follow-ups)
 #   2. update   the update made for every device, its docs written, the unit
 #               tests run - with a new OpenBeken, its six scenarios on the S61's
 #               emulator too - all with a token that can only read: the
@@ -112,6 +113,20 @@ jobs:
           takes its series' newest release at once if there is one; otherwise pin another by hand \
           (docs/updating-firmware.md)."
           fi
+      - name: An issue for what a pinned release makes due
+        if: ${{ !inputs.dry_run && github.event.schedule != '0 6 1 * *' }}
+        run: |
+          # What no update does by itself (a new option to take up, say): never
+          # a failed test, which would hold the update. Opened once: an issue
+          # closed is not opened again.
+          python3 tools/repo/update_firmware.py follow-ups > follow-ups.json
+          for index in $(jq -r 'keys[]' follow-ups.json); do
+              title=$(jq -r ".[$index].title" follow-ups.json)
+              if [ -z "$(gh issue list --state all --search "in:title \"$title\"" --json number --jq '.[].number')" ]; then
+                  jq -r ".[$index].body" follow-ups.json > follow-up.md
+                  gh issue create --title "$title" --body-file follow-up.md
+              fi
+          done
       - name: An issue if this check is about to be switched off
         if: ${{ !inputs.dry_run && github.event.schedule != '0 6 1 * *' }}
         run: |
