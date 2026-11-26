@@ -149,17 +149,20 @@ class PublishedArtifactTests(unittest.TestCase):
             self.assertNotIn(b"only reading it. Nothing was written.", image, chip.label)
 
     def test_every_handler_fits_the_servers_table(self):
-        # Beyond max_uri_handlers registering fails, and the bridge stops at
-        # start-up: the core's routes, each registered in a loop, and the
-        # ESP-IDF layer's own.
+        # Beyond its route table start_web_server fails, and the bridge stops
+        # at start-up: the core's routes, then the ESP-IDF layer's own (the
+        # research build's /nvs among them), copied in.
         import re
         from tools.autoflash.runs import ROOT
         core = (ROOT / "archive/bridge/core/helper_core.c").read_text(encoding="utf-8")
         espidf = (ROOT / "archive/bridge/espidf/main/platform_espidf.c").read_text(encoding="utf-8")
         routes = re.search(r"^const hp_route core_routes\[\] = \{\n(.*?)^\};", core, re.MULTILINE | re.DOTALL)[1]
-        own = espidf.count("httpd_register_uri_handler(server, &") - espidf.count("httpd_register_uri_handler(server, &route)")
+        own = espidf.count("s_routes[count++] = (hp_route){")
         handlers = len(re.findall(r'^    \{"/', routes, re.MULTILINE)) + own
-        self.assertLessEqual(handlers, int(re.search(r"config\.max_uri_handlers = (\d+);", espidf)[1]))
+        room = int(re.search(r"^static hp_route s_routes\[(\d+)\];", espidf, re.MULTILINE)[1])
+        self.assertEqual(own, 3)
+        self.assertLessEqual(handlers, room)
+        self.assertIn(f"core_route_count + {own} > sizeof(s_routes)", espidf)
 
 
 class PublishedESPHomeTests(unittest.TestCase):

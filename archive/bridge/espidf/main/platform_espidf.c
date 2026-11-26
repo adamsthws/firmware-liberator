@@ -114,7 +114,10 @@
  * Split, still 5.0.0: the protocol, the same for every chip, is the core's
  * (../../core/helper_core.c), and this file what ESP-IDF gives it
  * (../../core/helper_platform.h): the flash, the partitions and OTA, Wi-Fi,
- * the HTTP server, restarts and logging.
+ * restarts and logging.  Its HTTP server is the core's own too
+ * (../../core/helper_http_sockets.c), answering as esp_http_server did, which
+ * the helper no longer links: /update and /efuse are this layer's routes in
+ * its table.
  */
 
 #include <stdarg.h>
@@ -125,7 +128,6 @@
 #include "esp_chip_info.h"
 #include "esp_err.h"
 #include "esp_event.h"
-#include "esp_http_server.h"
 #include "esp_log.h"
 #include "esp_mac.h"
 #include "esp_netif.h"
@@ -149,6 +151,7 @@
 #include "soc/soc.h"
 #include "soc/soc_caps.h"
 
+#include "helper_http_sockets.h"
 #include "helper_log.h"
 #include "helper_platform.h"
 #include "layout_espidf.h"
@@ -428,7 +431,7 @@ bool plat_before_write(uint32_t at)
  * ESP32-C3 EFUSE_RD_WR_DIS_REG to EFUSE_RD_SYS_PART2_DATA7_REG, on a classic
  * ESP32 its four blocks' (flashmap.py reads either).  Reading them does not
  * program anything. */
-static esp_err_t efuse_handler(httpd_req_t *req)
+static int efuse_handler(hp_req *req)
 {
     size_t length = 0;
 #if CONFIG_IDF_TARGET_ESP32
@@ -452,36 +455,35 @@ static esp_err_t efuse_handler(httpd_req_t *req)
         length += sizeof(word);
     }
 #endif
-    httpd_resp_set_type(req, "application/octet-stream");
-    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
-    return httpd_resp_send(req, core_buffer, length);
+    hp_type(req, "application/octet-stream");
+    hp_header(req, "Cache-Control", "no-store");
+    return hp_send(req, core_buffer, length);
 }
 
 #ifdef BRIDGE_NVS_READOUT
 /* Research build only: stream the stock NVS partition exactly as it is, so the
  * host can see where the stock firmware keeps its Wi-Fi details.  Read-only:
  * nothing here writes flash, and NVS is never initialised. */
-static esp_err_t nvs_handler(httpd_req_t *req)
+static int nvs_handler(hp_req *req)
 {
     const esp_partition_t *nvs = esp_partition_find_first(
         ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_NVS, NULL);
     if (nvs == NULL) {
-        httpd_resp_set_status(req, "404 Not Found");
-        return httpd_resp_sendstr(req, "No NVS partition.\n");
+        hp_status(req, "404 Not Found");
+        return hp_send(req, "No NVS partition.\n", strlen("No NVS partition.\n"));
     }
-    httpd_resp_set_type(req, "application/octet-stream");
-    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    hp_type(req, "application/octet-stream");
+    hp_header(req, "Cache-Control", "no-store");
     for (size_t offset = 0; offset < nvs->size; offset += sizeof(core_buffer)) {
         size_t length = nvs->size - offset < sizeof(core_buffer)
                             ? nvs->size - offset
                             : sizeof(core_buffer);
         if (esp_partition_read(nvs, offset, core_buffer, length) != ESP_OK ||
-            httpd_resp_send_chunk(req, core_buffer, length) != ESP_OK) {
-            httpd_resp_send_chunk(req, NULL, 0);
-            return ESP_FAIL;
+            hp_chunk(req, core_buffer, length) != 0) {
+            return -1;
         }
     }
-    return httpd_resp_send_chunk(req, NULL, 0);
+    return hp_chunk(req, NULL, 0);
 }
 #endif
 
@@ -579,7 +581,7 @@ void plat_info_slots(info_t *info)
 
 /* ---- POST /update: an app image into the other slot ---- */
 
-static esp_err_t upload(httpd_req_t *req);
+static int upload(hp_req *req);
 
 /* Before an upload on such a device, its table's whole sector copied to
  * TABLE_AT, where everything the tool installs looks for it - Tasmota, ESPHome
@@ -603,28 +605,28 @@ static esp_err_t copy_later_table(void)
     return err;
 }
 
-static esp_err_t update_handler(httpd_req_t *req)
+static int update_handler(hp_req *req)
 {
     if (s_later_table) {
         esp_err_t err = copy_later_table();
         if (err != ESP_OK) {
             log_error("partition table not copied to 0x%x: %s", TABLE_AT, esp_err_to_name(err));
-            return core_refuse((hp_req *)req, STATUS_FAILED,
+            return core_refuse(req, STATUS_FAILED,
                                "Could not copy the partition table to 0x8000. Nothing was erased.\n");
         }
     }
     if (s_peer == NULL) {
-        return core_refuse((hp_req *)req, STATUS_UNSAFE,
+        return core_refuse(req, STATUS_UNSAFE,
                            "This table has no other app slot to upload into. Nothing was erased.\n");
     }
     return upload(req);
 }
 
-static esp_err_t upload(httpd_req_t *req)
+static int upload(hp_req *req)
 {
-    hp_req *answer = (hp_req *)req;
-    if (req->content_len <= 0 || req->content_len > BRIDGE_MAX_IMAGE_SIZE ||
-        req->content_len > s_peer->size) {
+    hp_req *answer = req;
+    const size_t content_len = hp_body_length(req);
+    if (content_len == 0 || content_len > BRIDGE_MAX_IMAGE_SIZE || content_len > s_peer->size) {
         return core_refuse(answer, STATUS_MALFORMED, "Invalid or oversized image. Nothing was erased.\n");
     }
 
@@ -636,20 +638,20 @@ static esp_err_t upload(httpd_req_t *req)
     }
 
     esp_ota_handle_t handle = 0;
-    err = esp_ota_begin(s_peer, req->content_len, &handle);
+    err = esp_ota_begin(s_peer, content_len, &handle);
     if (err != ESP_OK) {
         return core_refuse(answer, STATUS_FAILED, "Could not begin OTA. The bridge remains selected.\n");
     }
-    log_info("uploading 0x%x into %s", (unsigned)req->content_len, s_peer->label);
+    log_info("uploading 0x%x into %s", (unsigned)content_len, s_peer->label);
 
-    int remaining = req->content_len;
+    int remaining = (int)content_len;
     int quiet = 0;
     while (remaining > 0) {
         int wanted = remaining < (int)sizeof(core_buffer)
                          ? remaining
                          : (int)sizeof(core_buffer);
-        int received = httpd_req_recv(req, core_buffer, wanted);
-        if (received == HTTPD_SOCK_ERR_TIMEOUT && ++quiet < UPLOAD_QUIET_TIMEOUTS) {
+        int received = hp_recv(req, core_buffer, wanted);
+        if (received == HP_TIMEOUT && ++quiet < UPLOAD_QUIET_TIMEOUTS) {
             continue;
         }
         if (received > 0) {
@@ -682,10 +684,11 @@ static esp_err_t upload(httpd_req_t *req)
     }
     log_info("uploaded into %s", s_peer->label);
 
-    httpd_resp_set_type(req, "text/plain");
-    httpd_resp_sendstr(req, "Upload verified. Rebooting into the new application...\n");
+    static const char verified[] = "Upload verified. Rebooting into the new application...\n";
+    hp_type(req, "text/plain");
+    hp_send(req, verified, strlen(verified));
     core_restart_soon();
-    return ESP_OK;
+    return 0;
 }
 
 /* ---- Wi-Fi ---- */
@@ -933,99 +936,28 @@ void plat_restart(void)
     esp_restart();
 }
 
-/* ---- the HTTP server: esp_http_server, each request call its counterpart ---- */
+/* ---- the HTTP server: the core's own ---- */
 
-int hp_query(hp_req *req, char *text, size_t room)
-{
-    return httpd_req_get_url_query_str((httpd_req_t *)req, text, room) == ESP_OK ? 0 : -1;
-}
+/* The core's routes, then this platform's own: /update and /efuse (and
+ * the research build's /nvs). */
+static hp_route s_routes[16];
 
-size_t hp_body_length(hp_req *req)
-{
-    return ((httpd_req_t *)req)->content_len;
-}
-
-int hp_recv(hp_req *req, void *data, size_t length)
-{
-    int got = httpd_req_recv((httpd_req_t *)req, data, length);
-    return got == HTTPD_SOCK_ERR_TIMEOUT ? HP_TIMEOUT : got;
-}
-
-void hp_status(hp_req *req, const char *status)
-{
-    httpd_resp_set_status((httpd_req_t *)req, status);
-}
-
-void hp_type(hp_req *req, const char *type)
-{
-    httpd_resp_set_type((httpd_req_t *)req, type);
-}
-
-void hp_header(hp_req *req, const char *name, const char *value)
-{
-    httpd_resp_set_hdr((httpd_req_t *)req, name, value);
-}
-
-int hp_send(hp_req *req, const void *data, size_t length)
-{
-    return httpd_resp_send((httpd_req_t *)req, data, length);
-}
-
-int hp_chunk(hp_req *req, const void *data, size_t length)
-{
-    return httpd_resp_send_chunk((httpd_req_t *)req, data, length);
-}
-
-/* Each core route served through its own entry in core_routes. */
-static esp_err_t serve(httpd_req_t *req)
-{
-    const hp_route *route = req->user_ctx;
-    return route->handler((hp_req *)req) == 0 ? ESP_OK : ESP_FAIL;
-}
-
-/* Each connection made to the helper, for the core to count. */
-static esp_err_t on_connection(httpd_handle_t server, int socket)
-{
-    (void)server;
-    (void)socket;
-    core_connection_opened();
-    return ESP_OK;
-}
-
-/* The core's routes, then this platform's own: /update and /efuse. */
 static esp_err_t start_web_server(void)
 {
-    httpd_config_t config = HTTPD_DEFAULT_CONFIG();
-    config.open_fn = on_connection;
-    config.stack_size = 8192;
-    config.recv_wait_timeout = 20;
-    config.send_wait_timeout = 20;
-    config.max_uri_handlers = 14;
-
-    httpd_handle_t server = NULL;
-    ESP_ERROR_CHECK(httpd_start(&server, &config));
-    for (size_t i = 0; i < core_route_count; i++) {
-        const httpd_uri_t route = {
-            .uri = core_routes[i].uri, .method = core_routes[i].post ? HTTP_POST : HTTP_GET, .handler = serve,
-            .user_ctx = (void *)&core_routes[i],
-        };
-        ESP_ERROR_CHECK(httpd_register_uri_handler(server, &route));
+    if (core_route_count + 3 > sizeof(s_routes) / sizeof(s_routes[0])) {
+        log_error("%u routes: more than the server's table holds", (unsigned)core_route_count + 3);
+        return ESP_FAIL;
     }
-    const httpd_uri_t update = {
-        .uri = "/update", .method = HTTP_POST, .handler = update_handler, .user_ctx = NULL,
-    };
-    ESP_ERROR_CHECK(httpd_register_uri_handler(server, &update));
-    const httpd_uri_t efuse = {
-        .uri = "/efuse", .method = HTTP_GET, .handler = efuse_handler, .user_ctx = NULL,
-    };
-    ESP_ERROR_CHECK(httpd_register_uri_handler(server, &efuse));
+    size_t count = 0;
+    for (size_t i = 0; i < core_route_count; i++) {
+        s_routes[count++] = core_routes[i];
+    }
+    s_routes[count++] = (hp_route){"/update", true, update_handler};
+    s_routes[count++] = (hp_route){"/efuse", false, efuse_handler};
 #ifdef BRIDGE_NVS_READOUT
-    const httpd_uri_t nvs = {
-        .uri = "/nvs", .method = HTTP_GET, .handler = nvs_handler, .user_ctx = NULL,
-    };
-    ESP_ERROR_CHECK(httpd_register_uri_handler(server, &nvs));
+    s_routes[count++] = (hp_route){"/nvs", false, nvs_handler};
 #endif
-    return ESP_OK;
+    return hs_start(s_routes, count, 80) ? ESP_OK : ESP_FAIL;
 }
 
 /* ---- start ---- */
