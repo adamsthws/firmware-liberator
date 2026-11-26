@@ -1246,12 +1246,13 @@ OTHER_CHIPS_TASMOTA = {"esp32": esp32_tasmota}
 
 
 def built_bridge(env: str, chip: chips.Chip) -> tuple[bytes, str]:
-    """The bridge's app for `chip`, built from archive/bridge, and its version."""
+    """The bridge's app for `chip`, built from archive/bridge (its ESP-IDF
+    project, espidf/, with the core beside it), and its version."""
     source = FIRMWARE_BUILD_CACHE / "bridge"
     shutil.rmtree(source, ignore_errors=True)
     shutil.copytree(BRIDGE_SOURCE, source)
-    in_builder(f"cd /src && pio run -e {env} && chmod -R a+rwX /src", f"{source}:/src")
-    app = (source / ".pio/build" / env / "firmware.bin").read_bytes()
+    in_builder(f"cd /src/espidf && pio run -e {env} && chmod -R a+rwX /src", f"{source}:/src")
+    app = (source / "espidf/.pio/build" / env / "firmware.bin").read_bytes()
     try:
         # Its slot holds past the image its Wi-Fi sector and the run's record.
         validate_native_image(app, layouts.HELPER_MOST - helper_protocol.TAIL, "the bridge", chip)

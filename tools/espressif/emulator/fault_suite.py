@@ -496,7 +496,7 @@ def cut_in_flash(step, first, cut):
     """Where a power cut in an unsafe write landed, by the flash itself, as
     it was when the write's point began (`first`) and once cut (`cut`):
     "before" it changed, "after" it holds the whole write - the table's
-    first entry, written last (main.c put_sector), or the bootloader
+    first entry, written last (helper_core.c put_sector), or the bootloader
     firmware.json pins - and "inside" otherwise."""
     if cut == first:
         return "before"

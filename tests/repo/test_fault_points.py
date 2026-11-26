@@ -275,14 +275,20 @@ class WhereCutTests(unittest.TestCase):
 
 
 class HelperLinesTests(unittest.TestCase):
-    """The lines where_cut reads are the helper's own (archive/bridge/main/main.c)."""
+    """The lines where_cut reads are the helper's own (archive/bridge/: its
+    core's, and its ESP-IDF layer's for an upload), under its log tag."""
 
     def test_the_helper_says_them(self):
-        source = (Path(__file__).resolve().parents[2] / "archive/bridge/main/main.c").read_text(encoding="utf-8")
-        for line in ("writing 0x%lx+0x%lx", "erased 0x%lx", "wrote 0x%lx+0x%lx", "uploading 0x%x into %s",
-                     "uploaded into %s"):
-            self.assertIn(f'ESP_LOGI(TAG, "{line}', source)
-        self.assertIn('static const char *TAG = "autoflash_bridge"', source)
+        bridge = Path(__file__).resolve().parents[2] / "archive/bridge"
+        core = (bridge / "core/helper_core.c").read_text(encoding="utf-8")
+        espidf = (bridge / "espidf/main/platform_espidf.c").read_text(encoding="utf-8")
+        for line in ("writing 0x%lx+0x%lx", "erased 0x%lx", "wrote 0x%lx+0x%lx"):
+            self.assertIn(f'log_info("{line}', core)
+        for line in ("uploading 0x%x into %s", "uploaded into %s"):
+            self.assertIn(f'log_info("{line}', espidf)
+        log = (bridge / "espidf/main/helper_log.h").read_text(encoding="utf-8")
+        self.assertIn('#define LOG_TAG "autoflash_bridge"', log)
+        self.assertIn("#define log_info(...) ESP_LOGI(LOG_TAG, __VA_ARGS__)", log)
 
 
 if __name__ == "__main__":

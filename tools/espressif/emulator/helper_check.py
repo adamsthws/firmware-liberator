@@ -379,7 +379,7 @@ def layout_checks(chip: chips.Chip, work: Path) -> list[tuple[str, bool, str]]:
 NO_SUCH_NETWORK = {"ssid": "autoflash-no-such-network", "password": "a made-up password"}
 BACK_WITHIN = 300
 # How long details given that joined are kept with nothing reaching the helper.
-UNHEARD = int(re.search(r"^#define GIVEN_UNHEARD_MS (\d+)$", (ROOT / "archive/bridge/main/main.c").read_text(
+UNHEARD = int(re.search(r"^#define GIVEN_UNHEARD_MS (\d+)$", (ROOT / "archive/bridge/core/helper_core.c").read_text(
     encoding="utf-8"), re.MULTILINE).group(1)) / 1000
 
 
@@ -403,7 +403,7 @@ def raised_after(log: bytes, said: bytes, line: bytes = b"AP ready") -> bool:
     return at >= 0 and line in log[at + len(said):]
 
 
-# The helper's line as details given do not join (main.c's try_given).
+# The helper's line as details given do not join (helper_core.c's try_given).
 NOT_JOINED = b"the Wi-Fi details given did not join"
 
 
@@ -465,7 +465,7 @@ def wifi_sector_checks(chip: chips.Chip, work: Path) -> list[tuple[str, bool, st
     saved, as on one moved from Tasmota, an app beside it to restart into:
     its image the published one, byte for byte; it joins the network in the
     sector, as it would Sonoff's; a restart erases the sector first, read
-    back clear (main.c's clear_wifi_sector); and started again with it gone
+    back clear (helper_core.c's core_clear_wifi_sector); and started again with it gone
     - the firmware it restarted into not starting, the bootloader falling
     back to the helper - it raises its own network."""
     flash = bytearray(flash_for(chip))

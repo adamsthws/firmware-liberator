@@ -1,7 +1,9 @@
 """The helper's protocol, this computer's side (tools/espressif/helper_protocol.py),
 against a stand-in helper that keeps the same rules as the real one
-(archive/bridge/main/main.c), and the values the two share: the device's own
-checks are tried on the device itself by tools/espressif/emulator/helper_check.py."""
+(archive/bridge/: its core, and its ESP-IDF layer), and the values the two
+share: the device's own checks are tried on the device itself by
+tools/espressif/emulator/helper_check.py, and the core's on this computer by
+tests/repo/test_helper_core.py."""
 
 from __future__ import annotations
 
@@ -26,7 +28,10 @@ from tools.espressif.helper_protocol import Helper, HelperError, NoAnswer, Refus
 SECTOR = plans.SECTOR
 LAYOUT = layouts.SONOFF_DUAL_OTA
 TABLE_END = plans.TABLE_ADDRESS + SECTOR
-MAIN_C = Path(__file__).resolve().parents[2] / "archive/bridge/main/main.c"
+BRIDGE = Path(__file__).resolve().parents[2] / "archive/bridge"
+# The helper's C: its core, the same on every chip, then its ESP-IDF layer.
+HELPER_C = [BRIDGE / "core/helper_core.h", BRIDGE / "core/helper_core.c", BRIDGE / "espidf/main/layout_espidf.h",
+            BRIDGE / "espidf/main/platform_espidf.c"]
 
 
 def tasmota_table() -> bytes:
@@ -52,17 +57,17 @@ class StandIn:
     `spoil_next`: a write's first byte goes wrong on the flash.
     `drop_next_answer` applies to POST /update too: taken, its answer lost.
 
-    The boot selection as far as /status's "fallback" shows it (main.c's
+    The boot selection as far as /status's "fallback" shows it (platform_espidf.c's
     fallback_slot and pin_self): `selected`, the slot that starts next, Sonoff's
     in ota_0 as the helper selects it starting; `others`, the slots holding
     firmware other than the helper. A write or erase from the table's end on
     makes the helper the next start first, but one in its own slot past its
-    image (main.c's in_own_tail); one at a slot's start puts an app there, or
+    image (helper_core.c's in_own_tail); one at a slot's start puts an app there, or
     takes it away; a boot selection written selects. `mac`: what its eFuses say.
 
     on_tasmotas_table(): the helper as Tasmota's safeboot leaves it on a move
     from Tasmota - from app0 at 0xE0000, on Tasmota's own table, with no slot
-    to fall back to and none to pin itself over (main.c's app_main)."""
+    to fall back to and none to pin itself over (platform_espidf.c's app_main)."""
 
     def __init__(self, layout: layouts.Layout = LAYOUT) -> None:
         self.flash = bytearray(b"\xff" * 0x400000)
@@ -92,7 +97,7 @@ class StandIn:
         return self
 
     def table(self) -> str:
-        """The table a write is checked against (table_in_use in main.c): at
+        """The table a write is checked against (plat_table_at in platform_espidf.c): at
         0x8000 once one is there, its first entry a partition's."""
         at = plans.TABLE_ADDRESS
         if self.flash[at:at + len(flashmap.ENTRY_MAGIC)] != flashmap.ENTRY_MAGIC:
@@ -106,7 +111,7 @@ class StandIn:
         return self.selected if self.selected != self.running and self.selected in self.others else None
 
     def fallback_line(self) -> str:
-        """The fallback as /info says it (main.c's info_handler)."""
+        """The fallback as /info says it (platform_espidf.c's plat_info_slots)."""
         slot = self.fallback()
         if slot is None:
             return "none"
@@ -727,7 +732,7 @@ class SharedWithTheHelperTests(unittest.TestCase):
     """The values the helper's C and this computer's side must agree on, each
     written once on either side."""
 
-    source = MAIN_C.read_text(encoding="utf-8")
+    source = "\n".join(path.read_text(encoding="utf-8") for path in HELPER_C)
 
     def define(self, name: str) -> str:
         found = re.search(rf"^#define {name} (.+)$", self.source, re.MULTILINE)
@@ -739,7 +744,7 @@ class SharedWithTheHelperTests(unittest.TestCase):
         self.assertEqual(int(self.define("SECTOR"), 0), plans.SECTOR)
         self.assertEqual(self.define("TABLE_AT"), "CONFIG_PARTITION_TABLE_OFFSET")
         self.assertEqual(self.define("BOOTLOADER_AT"), "CONFIG_BOOTLOADER_OFFSET_IN_FLASH")
-        sdkconfig = (MAIN_C.parents[1] / "sdkconfig.defaults").read_text(encoding="utf-8")
+        sdkconfig = (BRIDGE / "espidf/sdkconfig.defaults").read_text(encoding="utf-8")
         # ESP-IDF's defaults, then: the table at 0x8000, as plans.TABLE_ADDRESS,
         # and each chip's bootloader where chips.Chip.bootloader_at says
         # (helper_check.py asks each build's /info).
@@ -811,7 +816,7 @@ class SharedWithTheHelperTests(unittest.TestCase):
         self.assertEqual(said[:2], [helper_protocol.GIVEN_TRYING, helper_protocol.GIVEN_JOINED])
         self.assertTrue(all(word.startswith(helper_protocol.GIVEN_NOT_JOINED) for word in said[2:]), said)
         self.assertIn(f'"{helper_protocol.GIVEN}%s\\n"', self.source)
-        self.assertRegex(self.source, r'\.uri = "/wifi", \.method = HTTP_POST')
+        self.assertIn('{"/wifi", true, wifi_handler}', self.source)   # POST
 
 
 if __name__ == "__main__":

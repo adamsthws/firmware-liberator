@@ -1110,8 +1110,8 @@ class UpdateCommandTests(unittest.TestCase):
         (self.root / "bridge-source").mkdir()
 
         def build(script, *volumes):
-            self.assertIn("pio run -e autoflash-bridge &&", script)
-            built = self.root / "cache" / "bridge" / ".pio" / "build" / "autoflash-bridge"
+            self.assertIn("cd /src/espidf && pio run -e autoflash-bridge &&", script)
+            built = self.root / "cache" / "bridge" / "espidf" / ".pio" / "build" / "autoflash-bridge"
             built.mkdir(parents=True)
             (built / "firmware.bin").write_bytes(app)
 

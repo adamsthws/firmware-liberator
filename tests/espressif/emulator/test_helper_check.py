@@ -87,7 +87,7 @@ class LogTests(unittest.TestCase):
                                                   helper_check.NOT_JOINED))
 
     def test_the_not_joined_line_is_the_helpers(self):
-        main = (helper_check.ROOT / "archive/bridge/main/main.c").read_text(encoding="utf-8")
+        main = (helper_check.ROOT / "archive/bridge/core/helper_core.c").read_text(encoding="utf-8")
         self.assertIn(f'"{helper_check.NOT_JOINED.decode()} (reason %u)', main)
 
 

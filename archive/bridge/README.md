@@ -31,7 +31,7 @@ same plug, 4.4.1 (then called "v6") stayed on for ten minutes without one.
 Where stock saved no Wi-Fi it raises its own network at once, as v3 did.
 
 From 4.4.1 on, a bridge is named by one version: `BRIDGE_VERSION` in
-`main/main.c` and `PROJECT_VER` in `CMakeLists.txt` (a test keeps them equal)
+`core/helper_core.h` and `PROJECT_VER` in `espidf/CMakeLists.txt` (a test keeps them equal)
 are the version its file is wrapped with and the one `/status` reports.
 Change both for the next bridge, 5.0.1. The stock updater is told 9.9.9
 instead: the sender wraps the app again as that, above any Sonoff release.
@@ -173,7 +173,7 @@ the rest once the handler returns (`httpd_req_delete`), so the computer gets
 the refusal, not a connection reset.
 
 Each answer's status says what the computer can do about it, never its words
-(`STATUS_*` in `main.c`, `helper_protocol.py` alike, a test keeping them so):
+(`STATUS_*` in `core/helper_core.h`, `helper_protocol.py` alike, a test keeping them so):
 400 a request badly formed, 409 one refused as unsafe, 416 a range outside
 the flash - nothing done, and the same again is refused again; 408 the body
 stopped coming, 422 it came other than its SHA-256 - nothing written, sent
@@ -243,7 +243,7 @@ image`).
 ESPHome's, or Tasmota's safeboot's, on a move from it - the helper joins the
 network in the sector the computer sends trailing its image in the same
 upload, so it lands in the sector past the image (`read_wifi_sector`; its
-format is `helper_protocol.wifi_sector`'s, a test keeping main.c's alike): a
+format is `helper_protocol.wifi_sector`'s, a test keeping the core's alike): a
 magic, the name's and password's lengths, both, and their SHA-256. One that
 does not check is none. Where there is none, as eWeLink's update sends the
 helper from Sonoff's firmware, Sonoff's own are read. The image itself is the
@@ -376,6 +376,31 @@ which still leaves room under `HELPER_MOST`; only its own open network has no
 WPA3. `tools/espressif/emulator/helper_check.py` tries the endpoints and
 every refusal on each chip's published build, in the emulator.
 
+**One core, a layer for each platform.** The protocol is the same on every
+chip, so its code is too: `core/` holds it - every endpoint but `/update` and
+`/efuse`, the write and erase rules and refusals, the hash checks and
+read-back, the status codes, form decoding, the Wi-Fi sector, the station's
+watch and the page - and names no chip, no SDK and no server. What it asks of
+the chip it runs on is `core/helper_platform.h` (the flash, where the
+table and the helper's own image are, what may be written below the table,
+what starts next, Wi-Fi, time and tasks), and of the HTTP server
+`core/helper_http.h` (a request's query and body, and its answer).
+`espidf/` is the ESP-IDF project, built for the ESP32-C3 and the classic
+ESP32 alike: `main/platform_espidf.c` gives the core the flash, the
+partitions and OTA (`/update`), the radio, `esp_http_server`, restarts and the
+log, `main/layout_espidf.c` the layout's rules below the table's end, with
+nothing of ESP-IDF's but sdkconfig, and `sdkconfig.defaults` and
+`platformio.ini` its build. Splitting it changed nothing the helper does or
+says: `helper_check.py`'s answers and serial lines are the same before and
+after, line for line, but for what is of the image itself (its SHA-256, and
+the classic ESP32 bootloader's lines on its segments), and each build grew by
+under 500 bytes. ESP-IDF's
+`esp_http_server` stays behind `helper_http.h` on ESP-IDF, byte for byte as
+before - its answers' headers, a refused body read and dropped, its limits on
+a request's line and headers, several sockets open at once - where a server
+of the core's own would answer otherwise; a platform without one (LibreTiny's
+WebServer cuts binary bodies) has the core's interface to build its own on.
+
 From 4.4.2 every build has the read-only `GET /flash` (the whole chip, with
 its size in `X-Flash-Size`), `GET /flash-sha256` (the SHA-256 of the whole
 chip, worked out on the plug) and `GET /efuse` (the eFuse read registers), so
@@ -395,7 +420,7 @@ same source it differs only in the build time and date, the ELF hash and the
 image checksum.
 
 Build and publish each chip's bridge with `tools/repo/update_firmware.py`, which
-builds it in Docker from a clean copy of this folder, checks it, and writes the
+builds `espidf/` in Docker from a clean copy of this folder, checks it, and writes the
 file, `artifacts/firmware.json`, `artifacts/SHA256SUMS` and `.gitignore`, removing
 the file it replaces:
 
