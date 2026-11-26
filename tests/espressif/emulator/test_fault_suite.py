@@ -903,6 +903,22 @@ class ScenarioTests(unittest.TestCase):
                                                 "Adding SPI flash device\n"))
         self.assertFalse(fs.bootloader_never_ran(start + "\n00:00:00.262 CMD: Fall back to serial port\n"))
 
+    def test_a_brick_looked_at_as_its_next_start_begins_is_still_one(self):
+        # Seen judged FAIL (esphome>tasmota:S1tb@inside): the log ended in the
+        # ROM's first lines of the next start, before its "load:".
+        start = ("ESP-ROM:esp32c3-api1-20210207\nBuild:Feb  7 2021\nrst:0x1 (POWERON),boot:0x8 (SPI_FAST_FLASH_BOOT)\n"
+                 "SPIWP:0xee\nmode:DIO, clock div:1\nload:0x3fcd5820,len:0x1568\nentry 0x403cbf1a\n"
+                 "===== device restarted itself 2026-11-26 05:18:48 =====\n"
+                 "===== device powered on 2026-11-26 05:18:48 =====\nAdding SPI flash device\n")
+        beginning = "ESP-ROM:esp32c3-api1-20210207\nBuild:Feb  7 2021\nrst:0x1 (POWERON),boot:0x8 (SPI_FAST_FLASH_BOOT)\n"
+        self.assertTrue(fs.bootloader_never_ran(start + beginning))
+        self.assertTrue(fs.bootloader_never_ran(start + beginning + "SPIWP:0xee\nmode:DIO, clock div:1\n"))
+        # One that went on to start something is not.
+        ran = start.replace("entry 0x403cbf1a\n", "entry 0x403cbf1a\n00:00:00.262 CMD: Fall back to serial port\n")
+        self.assertFalse(fs.bootloader_never_ran(ran + beginning))
+        # Nor a start that printed something past the ROM's first lines.
+        self.assertFalse(fs.bootloader_never_ran(start + beginning + "something else\n"))
+
     def test_a_bootloader_with_no_table_is_a_brick(self):
         # A cut inside Tasmota's table's write, on a TH Elite: the bootloader
         # found none, restarting over and over, and it was taken for a device

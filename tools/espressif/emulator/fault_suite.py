@@ -1137,6 +1137,8 @@ def esphome_factory_image():
 
 # What the emulator itself writes into a device's serial output, between starts.
 EMULATOR_SAYS = ("=====", "Adding SPI flash device")
+# The ROM's own lines as a start begins, before it loads the bootloader.
+ROM_PREAMBLE = ("ESP-ROM:", "Build:", "SPIWP:", "mode:", "configsip:", "clk_drv:", "ets ")
 
 
 def bootloader_never_ran(serial):
@@ -1146,15 +1148,23 @@ def bootloader_never_ran(serial):
     bootloader's write left the ROM loading garbage
     ("load:0x88e0fe8d,len:1485146641") and nothing after, start after start.
     A bootloader that ran may print nothing itself (ESPHome's logs warnings
-    only), but what it starts does, after the ROM's "entry" line."""
-    last = serial.rpartition("rst:")[2] if "rst:" in serial else ""
+    only), but what it starts does, after the ROM's "entry" line. A start
+    still printing its ROM's first lines, no "load:" yet, is not the last:
+    seen judged FAIL, the log read as the next start of a bricked S60
+    began."""
+    starts = serial.split("rst:")[1:]
+    while len(starts) > 1 and "load:0x" not in starts[-1] and all(
+            line.startswith(ROM_PREAMBLE + EMULATOR_SAYS) for line in starts[-1].splitlines()[1:] if line.strip()):
+        starts.pop()
+    last = starts[-1] if starts else ""
     if "load:0x" not in last or "2nd stage bootloader" in last:
         return False
     rom, entry, after = last.rpartition("\nentry 0x")
-    # Not the emulator's own lines as the next start begins (device-supervisor):
-    # looked at between them, a start that printed nothing was taken for one that did.
+    # Not the emulator's own lines as the next start begins (device-supervisor),
+    # nor the ROM's first lines of that start: looked at between them, a start
+    # that printed nothing was taken for one that did.
     said = [line for line in after.partition("\n")[2].splitlines()
-            if line.strip() and not line.startswith(EMULATOR_SAYS)]
+            if line.strip() and not line.startswith(EMULATOR_SAYS + ROM_PREAMBLE)]
     return not entry or not said
 
 
