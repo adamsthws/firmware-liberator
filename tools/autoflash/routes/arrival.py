@@ -288,7 +288,8 @@ def still_on_sonoff(ctx: Context) -> bool | None:
     return found
 
 
-def back_on_sonoff(ctx: Context, leaving: tuple[str, ...] = (), wait: float = SONOFF_WAIT) -> dict[str, Any]:
+def back_on_sonoff(ctx: Context, leaving: tuple[str, ...] = (), wait: float = SONOFF_WAIT, *,
+                   sent_by: str | None = None, not_taken: Callable[[str], bool] | None = None) -> dict[str, Any]:
     """The device on Sonoff's firmware again (R2, K3): on the Wi-Fi it was on,
     and shown online in eWeLink, answering there - so not online still from
     before it left.  Where its eWeLink id is not known here, the Wi-Fi alone
@@ -307,6 +308,8 @@ def back_on_sonoff(ctx: Context, leaving: tuple[str, ...] = (), wait: float = SO
             ctx.finder.poll()   # where it is now, if it moved
             host = ctx.state.input("device_ip")
             running = detect.identify(host, timeout=3.0) if host else None
+            if host and not_taken is not None and not_taken(host):
+                raise NotTaken
             if running in leaving:
                 output.progress(f"the device still runs the firmware it is leaving... "
                                 f"{own_time() - started:.0f}s")
@@ -344,4 +347,4 @@ def back_on_sonoff(ctx: Context, leaving: tuple[str, ...] = (), wait: float = SO
             return {"seconds": round(own_time() - started, 1), "confirmed_by": "nothing answering"}
         raise NotBack
 
-    return until_back(ctx, look, "Sonoff's firmware", NOT_BACK)
+    return until_back(ctx, look, "Sonoff's firmware", NOT_BACK, sent_by=sent_by)

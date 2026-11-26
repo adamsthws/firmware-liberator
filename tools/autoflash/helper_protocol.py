@@ -295,6 +295,22 @@ class Helper:
     def sha256(self, at: int, length: int) -> str:
         return self._text(f"/flash-sha256?at={at:#x}&len={length:#x}").strip()
 
+    def read_checked(self, at: int, length: int, tries: int = 2) -> bytes:
+        """`length` bytes from `at`, as the device's own hash of them says
+        they are: read again where they arrived otherwise, `tries` times in
+        all (each request tried TRIES times as it is), then HelperError,
+        saying why."""
+        problem = ""
+        for _ in range(tries):
+            try:
+                data = self.read(at, length)
+                if plans.sha256(data) == self.sha256(at, length):
+                    return data
+                problem = "it arrived other than the device has it"
+            except (HelperError, Refused) as exc:
+                problem = str(exc)
+        raise HelperError(problem)
+
     def write(self, at: int, data: bytes, table: str, whole: bool = False) -> str:
         """`data` written at `at`, unless the device has it there already: asked
         before each send, so a write carried on, or sent again, sends only what

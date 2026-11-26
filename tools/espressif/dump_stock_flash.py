@@ -260,19 +260,14 @@ RANGE_TRIES = 2
 
 
 def read_range(helper: helper_protocol.Helper, at: int, length: int) -> bytes:
-    """`length` bytes from `at`, as the device's own hash of them says they are."""
-    problem = ""
-    for _ in range(RANGE_TRIES):
-        try:
-            data = helper.read(at, length)
-            if hashlib.sha256(data).hexdigest() == helper.sha256(at, length):
-                return data
-            problem = "it arrived other than the device has it"
-        except (helper_protocol.HelperError, helper_protocol.Refused) as exc:
-            problem = str(exc)
-    stopped = IncompleteDump(f"the read stopped at 0x{at:x}: {problem}")
-    stopped.at = at
-    raise stopped
+    """`length` bytes from `at`, as the device's own hash of them says they are
+    (Helper.read_checked); IncompleteDump, saying where, if they never are."""
+    try:
+        return helper.read_checked(at, length, RANGE_TRIES)
+    except helper_protocol.HelperError as exc:
+        stopped = IncompleteDump(f"the read stopped at 0x{at:x}: {exc}")
+        stopped.at = at
+        raise stopped from exc
 
 
 def read_ranges(helper: helper_protocol.Helper, kept: dict[int, bytes],

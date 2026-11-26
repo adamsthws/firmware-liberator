@@ -30,6 +30,8 @@ from tools.autoflash import errors
 from tools.autoflash.errors import Abort
 from tools.autoflash.device import DeviceError
 from tools.autoflash.routes.espressif import identity, images, installer, source
+from tools.autoflash.routes.helper_steps import (  # noqa: F401
+    facts, found_running, phase, restart_helper, run_plan, said_cut_off)
 from tools.autoflash.runs import ROOT
 from tools.espressif import chips, layouts, nvs_image, sonoff_identity
 from tools.espressif.tasmota_release import artifact_bytes, load_manifest
@@ -45,24 +47,6 @@ if TYPE_CHECKING:
 EARLIER_RUN = ("this run was begun by an earlier release of this tool, which went through a Tasmota part "
                "way; this one does not carry such a run on. Run it again with --new, which takes the "
                "device on from where it is")
-
-
-def said_cut_off(step: Callable[[Context], dict[str, Any]]) -> Callable[[Context], dict[str, Any]]:
-    """`step`, its helper errors said as what they are, for the runner, which
-    tries a step again on their kind alone (every write is safe to send
-    again): a helper that stops answering part way (a power cut, the Wi-Fi
-    going) a transfer cut off, which it also explains (errors.CutOff); one
-    that failed to write, or wrote what does not read back right, worth
-    another go (errors.Transient)."""
-    @functools.wraps(step)
-    def run(ctx: Context) -> dict[str, Any]:
-        try:
-            return step(ctx)
-        except helper_protocol.NoAnswer as exc:
-            raise errors.CutOff(f"the transfer to the installer stopped part way: {exc}") from exc
-        except helper_protocol.HelperError as exc:
-            raise errors.Transient(f"the installer did not take the write: {exc}") from exc
-    return run
 
 
 # The advice for an earlier release's installer, which cannot write, where
@@ -223,13 +207,6 @@ def record_at(info: dict[str, str], slot: int | None = None) -> int:
     return at if slot is None else slot + at - start
 
 
-def facts(info: dict[str, str]) -> tuple[str, int | None, str]:
-    """What the device says of itself that a record is checked against: its
-    chip, its flash's size and its partition table's SHA-256."""
-    size = info.get("flash size", "")
-    return info.get("chip", ""), int(size) if size.isdigit() else None, info.get("partition table sha256", "")
-
-
 def sonoff_whole_by(area: bytes) -> bool:
     """Whether Sonoff's firmware is still whole on a device, by the run's
     record it holds (`area`, at record_at): not where one says it was
@@ -249,7 +226,7 @@ def sonoff_whole_by(area: bytes) -> bool:
 
 
 def write_record(ctx: Context, helper: Helper, *, slot: int | None = None, required: bool = False,
-                 move: bool = False) -> None:
+                 move: bool = False, complete: bool = False) -> None:
     """The run's record of itself written on the device, where the helper's
     own record goes (record_at) - in the slot beginning at `slot`, where it is
     moving to - in the place not holding the latest (run_record.to_write),
@@ -266,8 +243,12 @@ def write_record(ctx: Context, helper: Helper, *, slot: int | None = None, requi
     a record or clear flash before D5. `move` (X3, L2, as the helper first
     answers on a move from ESPHome or Tasmota): there is no Sonoff firmware
     on the device to be whole, and what the place held - the firmware the
-    helper was uploaded over, which its upload erased only as far as its own
-    image - is cleared first, as at D5."""
+    helper was uploaded over, where its upload left it - is cleared first, as
+    at D5. `complete` (restart_into, as the helper leaves): the run's history
+    (run_record.COMPLETE), which nothing carries on by. A later move's helper
+    does not find it: ESPHome's update erases up to the next 64 KiB past the
+    image it takes, the record with it (seen in the emulator), and from
+    Tasmota there is no record there."""
     global SIMULATED_RECORD_FAILURES
     try:
         if required and SIMULATED_RECORD_FAILURES > 0:
@@ -296,7 +277,7 @@ def write_record(ctx: Context, helper: Helper, *, slot: int | None = None, requi
             and sonoff_whole_by(own)
         record = run_record.of_run(ctx, chip=chip, flash_size=size or 0, table_sha256=table,
                                    backup_taken=ctx.state.input("backup_outcome") in records.BACKUP_TAKEN,
-                                   sonoff_whole=whole)
+                                   sonoff_whole=whole, complete=complete)
         write = run_record.to_write(area, record)
         if write is not None:
             helper.write(area_at + write[0], write[1], table, whole=True)
@@ -306,9 +287,11 @@ def write_record(ctx: Context, helper: Helper, *, slot: int | None = None, requi
         output.log_only(f"    The device's record of this run was not written: {exc}")
         return
     where = "already there" if write is None else f"written at 0x{area_at + write[0]:x}"
+    # The device holds the record now: a run carried on elsewhere can go by it.
+    output.event("phase", phase="run-record")
     output.log_only(f"    The device's record of this run {where}: to {record.firmware}, backup "
                     f"{'taken' if record.backup_taken else 'not taken'}, Sonoff's firmware "
-                    f"{'whole' if record.sonoff_whole else 'written over'}.")
+                    f"{'whole' if record.sonoff_whole else 'written over'}, {record.status}.")
 
 
 def record_of(host: str) -> run_record.Record | None:
@@ -370,7 +353,7 @@ def other_app_slot(helper: Helper, table: bytes) -> bool:
                for _, kind, subtype, offset, _, _ in layouts.entries(table))
 
 
-def hand_back_to_safeboot(helper: Helper) -> None:
+def hand_back_to_safeboot(ctx: Context, helper: Helper) -> None:
     """The helper, on a Tasmota table with no slot beside it, restarted into
     Tasmota's safeboot - the factory app, where the bootloader goes once
     there is no boot selection - its own boot selection cleared through the
@@ -386,8 +369,7 @@ def hand_back_to_safeboot(helper: Helper) -> None:
                       if (kind, subtype) == (1, 0x00)), None)
     if selection is not None:
         helper.erase(*selection, plans.sha256(table))
-    output.event("phase", phase="hand-back")
-    restart_helper(helper, "Tasmota's safeboot")
+    restart_into(ctx, helper, "Tasmota's safeboot", event="hand-back")
 
 
 def tasmota_safeboot_whole(helper: Helper) -> bool:
@@ -444,8 +426,7 @@ def restart_written(ctx: Context, helper: Helper, firmware: str, written: bytes)
                     f"this run is for: it restarts into it, and running this again takes it on to "
                     f"{NAMES[firmware]} from there")
     output.say("    All of it is written already: the installer restarts into it.")
-    output.event("phase", phase=f"{firmware}-restart")
-    restart_into(ctx, helper, STARTS[firmware])
+    restart_into(ctx, helper, STARTS[firmware], event=f"{firmware}-restart")
     return {"restarted": True}
 
 
@@ -497,9 +478,15 @@ def came_from(ctx: Context, helper: Helper) -> str | None:
     return found
 
 
-def restart_into(ctx: Context, helper: Helper, into: str) -> None:
+def restart_into(ctx: Context, helper: Helper, into: str, event: str | None = None) -> None:
     """The helper restarted into `into`, this computer back on the usual
-    Wi-Fi where it reached the helper on the helper's own network."""
+    Wi-Fi where it reached the helper on the helper's own network. The run's
+    record is written complete first (write_record), the helper's part of
+    the run done: left in its slot, a later run's helper may find it there.
+    `event`: the phase faults are timed by, as it restarts."""
+    write_record(ctx, helper, complete=True)
+    if event:
+        output.event("phase", phase=event)
     restart_helper(helper, into)
     if helper.host == setup_network.SETUP_HOST:
         installer.back_to_usual_wifi()
@@ -567,34 +554,6 @@ def sonoff_by_restart(ctx: Context, helper: Helper) -> bool:
     written = sonoff_plans(helper, images.layout_of(kinds.of_run(ctx.state)),
                            (backup.directory / "flash.bin").read_bytes())
     return written is not None and nothing_to_write(helper, written)
-
-
-def phase(plan: plans.Plan, step: object) -> str:
-    """The event a plan's step begins with, by which the fault suite times a
-    fault in it: "<plan>-<what it writes>", or "<plan>-erase"."""
-    return f"{plan.name}-{step.blob if isinstance(step, plans.Write) else 'erase'}"
-
-
-def run_plan(ctx: Context, helper: Helper, plan: plans.Plan) -> dict[str, Any]:
-    """`plan` carried out by the helper, its progress on the stage line and
-    each step's start an event (phase). A refusal stops the run saying how
-    much of the plan was written before it."""
-    moved = output.MovedShare(plan.name)
-
-    def progress(done: int, total: int) -> None:
-        output.progress(f"writing {plan.title}: {done} of {total} blocks")
-        moved(done, total)
-
-    output.say(f"    Writing {plan.title}, every block read back on the device.")
-    try:
-        result = helper.run(plan, progress=progress, before=lambda step: output.event("phase", phase=phase(plan, step)))
-    except helper_protocol.Refused as exc:
-        written = (f"after {exc.written} of its {plan.blocks()} blocks were written, each checked" if exc.written
-                   else "and wrote nothing")
-        raise Abort(f"the installer refused {plan.title}, {written}: {exc}") from exc
-    finally:
-        output.progress_clear()
-    return result
 
 
 @said_cut_off
@@ -687,18 +646,6 @@ def esphome_settings(layout: Layout, found: sonoff_identity.Identity | None) -> 
     return bytes(area)
 
 
-def found_running(ctx: Context, runs_it: Callable[[str], bool]) -> bool:
-    """Whether the device, looked for on the home network where it was last or
-    by its MAC (finder.poll), runs at its address what `runs_it` says: a step
-    done again after it has written all, the device started on what it wrote.
-    Its address is kept where it does."""
-    address = ctx.finder.poll()
-    if not address or not runs_it(address):
-        return False
-    ctx.set_device_ip(address)
-    return True
-
-
 # What the helper restarts into once a route's plans are written, by the
 # firmware they are for: said where the person must switch it off and on.
 STARTS = {"esphome": "ESPHome", "tasmota": "Tasmota's safeboot", "sonoff": "its Sonoff firmware"}
@@ -711,8 +658,7 @@ def run_plans(ctx: Context, helper: Helper, written: list[plans.Plan], firmware:
     where it reached the helper on the helper's own network: what is started
     joins the Wi-Fi by itself."""
     done = [run_plan(ctx, helper, plan) for plan in written]
-    output.event("phase", phase=f"{firmware}-restart")
-    restart_into(ctx, helper, STARTS[firmware])
+    restart_into(ctx, helper, STARTS[firmware], event=f"{firmware}-restart")
     return done
 
 
@@ -922,7 +868,7 @@ def step_hand_back(ctx: Context) -> dict[str, Any]:
     kept as they were, so the update uploads Tasmota to it (U5) as any
     update of Tasmota's. Done where the safeboot answers already."""
     if not on_tasmota_safeboot(ctx):
-        hand_back_to_safeboot(reach(ctx))
+        hand_back_to_safeboot(ctx, reach(ctx))
         began = time.monotonic()
         while not on_tasmota_safeboot(ctx):
             if time.monotonic() - began > HANDED_BACK_WITHIN:
@@ -975,7 +921,13 @@ def step_sonoff_back(ctx: Context) -> dict[str, Any]:
         if helper.host == setup_network.SETUP_HOST:
             restart_into(ctx, helper, "its Sonoff firmware")   # it joins your Wi-Fi, the installer's network gone
             return {"restarted": True}
-        if installer.restart_into_sonoff(ctx, helper.host):
+        # Complete only as the helper leaves: written before the restart, as
+        # it may begin at once, and written running again where it is
+        # refused, Sonoff's firmware then written back by this run.
+        write_record(ctx, helper, complete=True)
+        if not installer.restart_bridge(helper.host):
+            write_record(ctx, helper)
+        elif installer.sonoff_back(ctx, helper.host):
             return {"restarted": True}
     layout = images.layout_of(kinds.of_run(ctx.state))
     if (written := onto_sonoff_written(helper, layout)) is not None:
@@ -993,16 +945,3 @@ def step_sonoff_back(ctx: Context) -> dict[str, Any]:
     except plans.PlanError as exc:
         raise Abort(f"the backup cannot be written back: {exc}") from exc
     return {"plans": done, "from": came_from}
-
-
-def restart_helper(helper: Helper, into: str) -> None:
-    """The helper asked once to restart into what it has written (`into`):
-    an answer lost may be the restart already, which the next step sees; one
-    refused is the person's to do, switching the device off and on, which
-    starts it too."""
-    try:
-        helper.restart()
-    except helper_protocol.NoAnswer:
-        pass   # its answer lost as it restarts, maybe: the next step sees what starts
-    except (helper_protocol.HelperError, helper_protocol.Refused) as exc:
-        output.tell(f"    The installer did not restart ({exc}): switch the device off and on to start {into}.")

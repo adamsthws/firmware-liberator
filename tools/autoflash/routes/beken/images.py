@@ -11,6 +11,7 @@ an ESPHome takes one inside a UF2 (tools/beken/uf2.py).
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 import os
@@ -40,12 +41,20 @@ FOTA_VERSION = fota_wrap.ANNOUNCED_VERSION
 # The person, who did not choose it, is told of the interim firmware alone.
 INTERIM = {"esphome": "openbeken"}
 INTERIM_NAME = "the interim firmware"
+# What B2 sends from Sonoff's firmware, on every route from it: this tool's
+# installer (the helper, archive/bridge/libretiny/), which then writes the
+# firmware chosen (routes/beken/helper.py). Published by chip, as each
+# Espressif chip's is, at beken.<chip>.bridge in firmware.json.
+INSTALLER = "installer"
+INSTALLER_NAME = "the installer"
 # Testing only (run --simulate-bad-image [STEP[:N]]): the step whose image is
 # sent spoilt, the first N times a run sends it (once, without N) - one byte of
 # the RBL's body changed, so the device fetches it whole and an update's own CRC
 # (made after) passes, but its bootloader, checking the body's CRC in the RBL's
 # header, refuses to install it. A readout's step is "readout", for the
-# reading firmware it sends (readout_beken.deliver_readout).
+# reading firmware it sends (readout_beken.deliver_readout). The helper's
+# steps (N2, N3, N4) check every image whole before they write it, so theirs
+# is spoilt past those checks instead (as_written).
 SPOIL_STEP: str | None = None
 SPOIL_TIMES = 1
 # Testing only (run --simulate-unknown-table): the official file's table read
@@ -53,21 +62,60 @@ SPOIL_TIMES = 1
 UNKNOWN_TABLE = False
 # Each kind's stock flash, as another project publishes it: where, and what it
 # is, by hash.  Fetched once into the directory the emulator keeps dumps in.
-def as_sent(ctx: Context, step: str, image: bytes) -> bytes:
-    """`image` as `step` sends it: spoilt, where a test asked for that step's
-    (SPOIL_STEP) and this run has sent it spoilt fewer than SPOIL_TIMES times -
-    so a test may ask on every run, as a route reaches the step only after a
-    restart asked for."""
+def spoil_now(ctx: Context, step: str) -> bool:
+    """Whether `step` sends its image spoilt this time: where a test asked for
+    that step's (SPOIL_STEP) and this run has sent it spoilt fewer than
+    SPOIL_TIMES times - so a test may ask on every run, as a route reaches the
+    step only after a restart asked for. Counted as it says yes."""
     if step != SPOIL_STEP:
-        return image
+        return False
     spoilt_so_far = int(ctx.state.data.get("captures", {}).get(f"{step}.spoilt") or 0)
     if spoilt_so_far >= SPOIL_TIMES:
-        return image
+        return False
     ctx.state.capture(f"{step}.spoilt", spoilt_so_far + 1)
+    output.say(f"    The image is spoilt, as asked (--simulate-bad-image {step}): its bootloader will refuse it.")
+    return True
+
+
+def as_sent(ctx: Context, step: str, image: bytes) -> bytes:
+    """`image` as `step` sends it: one byte of its body changed where
+    spoil_now says so."""
+    if not spoil_now(ctx, step):
+        return image
     spoilt = bytearray(image)
     spoilt[rbl.HEADER + (len(image) - rbl.HEADER) // 2] ^= 0xFF
-    output.say(f"    The image is spoilt, as asked (--simulate-bad-image {step}): its bootloader will refuse it.")
     return bytes(spoilt)
+
+
+def as_written(ctx: Context, step: str, image: bytes) -> bytes:
+    """`image` as the helper's `step` writes it, once checked whole
+    (plans.download_slot): where spoil_now says so, with its header's hash of
+    the firmware changed and the header's own CRC made good again, so that
+    the helper's checks pass and only the stock bootloader, which hashes the
+    firmware before it writes anything, refuses it: an image spoilt so that
+    nothing but the bootloader can tell (docs/beken-research.md#what-the-bootloader-checks)."""
+    if not spoil_now(ctx, step):
+        return image
+    header = rbl.header(image)
+    return dataclasses.replace(header, raw_hash=header.raw_hash ^ 1).pack() + image[rbl.HEADER:]
+
+
+def installer(kind: kinds.Kind) -> tuple[bytes, str]:
+    """This tool's installer for `kind`'s chip, as published and pinned
+    (INSTALLER), and its version: refused where the file is not the one
+    pinned."""
+    try:
+        pinned = PINS[kind.chip]["bridge"]
+    except KeyError:
+        raise Abort(f"no installer image is published for the {kind.name}'s {kind.chip} "
+                    "(artifacts/firmware.json)") from None
+    try:
+        data = (ROOT / pinned["file"]).read_bytes()
+    except OSError as exc:
+        raise Abort(f"the published installer image is missing: {exc}") from exc
+    if len(data) != pinned["size"] or hashlib.sha256(data).hexdigest() != pinned["sha256"]:
+        raise Abort(f"{pinned['file']} is not the file firmware.json pins: refusing to send it")
+    return data, str(pinned["version"])
 
 
 OFFERED = "the file eWeLink offers the device"

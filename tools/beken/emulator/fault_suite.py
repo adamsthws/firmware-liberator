@@ -5,7 +5,7 @@ device, from the public S61s dump), as tools/espressif/emulator/fault_suite.py
 does for the Espressif devices.
 
     fault_suite.py prep [--first-instance N]
-                                        the starting devices: one on the interim firmware,
+                                        the starting devices: one on the installer,
                                         one on OpenBeken, one on ESPHome, converted by
                                         the tool from the dump
     fault_suite.py prep-update [--first-instance N]
@@ -74,22 +74,23 @@ twice running (double). At B2 the account signed in to
 again beside the run (token), and at B4 the disk filling as the backup is
 written (diskfull). The readout's read has them too.
 And at each step that sends an image the stock bootloader installs - Sonoff's
-firmware's (B2) and OpenBeken's fetch of ESPHome (J2, O1) - an image it
-refuses (badimage): the tool sends it spoilt once (--simulate-bad-image
-STEP), fetched whole but failing the bootloader's CRC check, so the device
-starts the firmware it had again; the scenario passes when the tool sends
-it again by itself and the device is converted.
+firmware's (B2), the installer's writes (N2, N3, N4) and OpenBeken's fetch of
+ESPHome (O1) - an image it refuses (badimage): the tool sends it spoilt once
+(--simulate-bad-image STEP) - fetched whole but failing the bootloader's CRC
+check, or from the installer, every CRC good but its firmware not its
+header's hash, which only the bootloader checks - so the device starts the
+firmware it had again; the scenario passes when the tool sends it again by
+itself and the device is converted.
 
 And readouts (readout_scenarios): of a device fresh from Sonoff's firmware,
 with a fault in the read and as Sonoff's firmware is put back, then what a
 person does until a whole readout.tar is kept and the device works on Sonoff's
 firmware; and of a device on OpenBeken, which must read its first stage alone.
 
-The routes from the interim firmware start from a device a run to ESPHome left
-there, found by a new run. A device converted through the interim firmware is
-also checked: by the names it asked DHCP for, it was autoflash-recovery-CDEF
-there from its first request and never OpenBeken's own name; and once ESPHome
-is on it, the interim's settings are erased from its flash (interim_problems).
+The routes from the installer start from a device a run to ESPHome left
+there, found by a new run. A device converted through the installer is also
+checked by the names it asked DHCP for: it was autoflash-recovery-CDEF there
+(installer_problems), then the firmware's own.
 
 Each emulator is a device of its own (beken-emu.sh --instance N: autoflash-beken-emu-N),
 AUTOFLASH_BEKEN_EMU_WORKERS of them at once (default 2: each takes a core, and the
@@ -155,25 +156,24 @@ ACCOUNT = ("EWELINK_EMAIL=someone@example.invalid\nEWELINK_PASSWORD=made-up-pass
 # lands at a point in its step, found by what the run and the device say
 # (point), as the Espressif suite's do: never by how long a step usually takes.
 ROUTES = {
-    "sonoff>openbeken": ("B2", "K1", "B4"),
-    "sonoff>esphome": ("B2", "J1", "B4", "J2", "K2"),
+    "sonoff>openbeken": ("B2", "N1", "B4", "N3", "K1"),
+    "sonoff>esphome": ("B2", "N1", "B4", "N2", "K2"),
     "openbeken>esphome": ("B4", "O1", "K2"),
     "openbeken>sonoff": ("O2", "K3"),
     "esphome>openbeken": ("E1", "K1", "B4"),
     "esphome>sonoff": ("E2", "K3"),
-    # A device a run to ESPHome left on the interim firmware, found by a new run.
-    # Kept as OpenBeken, J3 waits for its restart: K1 finds it answering.
-    "interim>esphome": ("B4", "J2", "K2"),
-    "interim>openbeken": ("J3", "B4"),
-    "interim>sonoff": ("B4", "J4", "K3"),
+    # A device a run to ESPHome left on the installer, found by a new run.
+    "installer>esphome": ("N1", "B4", "N2", "K2"),
+    "installer>openbeken": ("N1", "B4", "N3", "K1"),
+    "installer>sonoff": ("N1", "B4", "N4", "K3"),
     # A device on the firmware of the release before, updated (prep_update).
     "outdated>openbeken": ("U3", "U4"),
     "outdated>esphome": ("U1", "U2"),
 }
-# The steps that move no data - waits for a firmware to start and join, and
-# J3's rename - faulted as they start; every other at `at`% of its data
-# moved (output.MovedShare), before it is done, or NOT-REACHED.
-STILL_STEPS = {"K1", "J1", "K2", "K3", "J3", "U2", "U4"}
+# The steps that move no data - waits for a firmware to start and join -
+# faulted as they start; every other at `at`% of its data moved
+# (output.MovedShare), before it is done, or NOT-REACHED.
+STILL_STEPS = {"N1", "K1", "K2", "K3", "U2", "U4"}
 
 
 # ESPHome starting, in its serial output.
@@ -268,14 +268,16 @@ DISKFULL_LIMIT = 1_000_000   # bytes a file may grow to while it lasts, for a mi
 RUN_LIMIT = 1500       # seconds one run of the tool may take
 RECOVERY_RUNS = 4      # runs after the fault before a scenario fails
 # The steps whose image the stock bootloader installs, and the tool can send
-# spoilt (--simulate-bad-image STEP): Sonoff's firmware's, and OpenBeken's
-# fetch of ESPHome.
-BAD_IMAGE_STEPS = {"B2", "J2", "O1"}
+# spoilt (--simulate-bad-image STEP): Sonoff's firmware's, the installer's
+# writes, and OpenBeken's fetch of ESPHome.
+BAD_IMAGE_STEPS = {"B2", "N2", "N3", "N4", "O1"}
 # Those of them where the device, refusing the image, is on OpenBeken, which the
 # tool can restart: there the image is spoilt once more than the run sends it
 # again (runner.GO_BACK_LIMIT, 2), so the run restarts the device - as a person
-# switching it off and on would - and sends it afresh (badimage-restart).
-RESTART_IMAGE_STEPS = {"J2", "O1"}
+# switching it off and on would - and sends it afresh (badimage-restart). Not
+# the installer's: restarted, it starts again, as the image is the bootloader's
+# to refuse.
+RESTART_IMAGE_STEPS = {"O1"}
 SPOILT_PAST_LIMIT = 3
 # ESPHome in safe mode (safemode-ten), as the Espressif suite has it: a device
 # on ESPHome switched off within a minute of starting until it takes that for
@@ -292,20 +294,15 @@ SAFE_MODE_ANSWERS = 55.0     # seconds its update service has to answer after a 
 OWN_BUILD_ROUTE = "esphome>esphome"
 OWN_BUILD_JUDGED_AS = "outdated>esphome"
 OWN_BUILD_STARTS = 400.0     # seconds for the device to start its build of its own, the bootloader writing it in
-# The interim firmware's settings, which it erases before the firmware it
-# fetched starts (tools/beken/openbeken/README.md#the-interim-firmware): its
-# own sector, and the flash variables its Wi-Fi keeps.
-INTERIM_SETTINGS = ((0x3E1000, 0x1000), (0x1E5000, 0x8000))
 # The name a device asks its router's DHCP for, by its firmware.
 DHCP_NAME = re.compile(r"DHCPACK\(\S+\) \S+ \S+ (\S+)")
-NAME_PREFIX = {"interim": "autoflash-recovery-", "openbeken": "openbeken-", "esphome": "esphome-"}
+NAME_PREFIX = {"installer": "autoflash-recovery-", "openbeken": "openbeken-", "esphome": "esphome-"}
 # A new OpenBeken build's check: each thing this project's driver and patches
-# do on it, once - its Wi-Fi and settings taken from Sonoff's (B4 after B2),
-# the interim firmware named, fetching ESPHome and wiping itself (J2), kept
-# as OpenBeken (J3), each way back to Sonoff's firmware (J4, O2), and
-# installed from ESPHome (K1).
-OPENBEKEN_CHECK = ["sonoff>openbeken:B4:crash-1", "sonoff>esphome:J2:badimage-once", "interim>openbeken:J3:crash-1",
-                   "interim>sonoff:J4:crash-1", "openbeken>sonoff:O2:crash-1", "esphome>openbeken:K1:crash-1"]
+# do on it, once - its Wi-Fi and settings taken from Sonoff's on its first
+# start (K1 after N3), fetching ESPHome (O1), and Sonoff's firmware through
+# its driver's command (O2), and installed from ESPHome (K1).
+OPENBEKEN_CHECK = ["sonoff>openbeken:K1:crash-1", "openbeken>esphome:O1:badimage-once", "openbeken>sonoff:O2:crash-1",
+                   "esphome>openbeken:K1:crash-1"]
 
 # Readouts (cli.py readout, unattended, docs/readouts.md) of a device fresh from
 # Sonoff's firmware: each phase where the fault matters most, the run's events
@@ -337,22 +334,22 @@ READOUT = "readout.tar"
 READOUT_ALL = "sonoff>readout-all"
 # A route's target that is a readout, not a conversion: no conversion's checks after it.
 READOUTS = ("readout", "readout-all")
-# A conversion cut off at each step the interim firmware runs, the tool
-# crashed, then carried on with this computer's records of the device's runs
-# taken away, as on another computer (fault_verdicts.go_elsewhere),
-# and with no firmware given: the device's own record of its run, which B2
-# sent after the marker, says which (run_record.py). As the Espressif suite's
-# ELSEWHERE_STEPS; timed as any crash at 40% of its step.
-ELSEWHERE_STEPS = {"sonoff>esphome": ("J1", "B4", "J2")}
+# A conversion cut off at each step the installer runs, the tool crashed,
+# then carried on with this computer's records of the device's runs taken
+# away, as on another computer (fault_verdicts.go_elsewhere), and with no
+# firmware given: the device's own record of its run, which N1 writes as the
+# installer first answers, says which (run_record.py). As the Espressif
+# suite's ELSEWHERE_STEPS; timed as any crash at 40% of its step. The moves
+# between converted firmwares have no installer, so no record to carry them on.
+ELSEWHERE_STEPS = {"sonoff>esphome": ("N1", "B4", "N2"), "sonoff>openbeken": ("N1", "B4", "N3")}
 ELSEWHERE = "elsewhere"
-# How long a run carried on elsewhere waits for the interim firmware to be up
-# first, at most: J1's own wait for it (arrived.ARRIVAL_WAIT).
+# How long a run carried on elsewhere waits for the installer to be up first,
+# at most: N1's own wait for it (helper.STARTS_WITHIN).
 ELSEWHERE_WAIT = 180.0
-# The interim firmware up, as its serial output says (fault_points marks):
-# OpenBeken's page served, then its Wi-Fi joined. The serial log begins
-# afresh with each scenario (Instance.reset), on Sonoff's firmware, which
-# says neither.
-INTERIM_UP = [{"serial": r"Info:HTTP:TCP server listening"}, {"serial": r"WIFI_STA_CONNECTED"}]
+# The installer up, as its serial output says (fault_points marks): on the
+# home network. The serial log begins afresh with each scenario
+# (Instance.reset), on Sonoff's firmware, which says nothing of the kind.
+INSTALLER_UP = [{"serial": r"joined the home network"}]
 READOUT_ALL_FAULTS = [("read", "deviceoff", 1), ("read", "crash", 1)]
 
 
@@ -438,25 +435,17 @@ def route_steps(route: str) -> list[str]:
     return [step for step, _, _ in beken.steps_for(target, source)]
 
 
-def interim_problems(route: str, names: list[str], flash: bytes | None) -> list[str]:
-    """What a converted device shows wrong of the interim firmware: from the
-    names it asked DHCP for, in order, and its flash once stopped (None when
-    the route does not need it). On the interim firmware its name is
-    autoflash-recovery-CDEF from its first request - never OpenBeken's own -
-    and once it has fetched ESPHome its settings are gone."""
-    source, target = route.split(">")
-    steps = route_steps(route)
+def installer_problems(route: str, names: list[str]) -> list[str]:
+    """What a converted device shows wrong of the installer, from the names
+    it asked DHCP for, in order: on the installer, autoflash-recovery-CDEF,
+    as every firmware a device runs part way is named; at the end, the
+    firmware's own."""
+    target = route.split(">")[1]
     problems = []
-    if "J1" in steps and not any(name.startswith(NAME_PREFIX["interim"]) for name in names):
-        problems.append("the interim firmware never asked DHCP by its own name")
-    if "J2" in steps and any(name.startswith(NAME_PREFIX["openbeken"]) for name in names):
-        problems.append("the interim firmware asked DHCP by OpenBeken's own name")
+    if "N1" in route_steps(route) and not any(name.startswith(NAME_PREFIX["installer"]) for name in names):
+        problems.append("the installer never asked DHCP by its own name")
     if target in NAME_PREFIX and not (names and names[-1].startswith(NAME_PREFIX[target])):
         problems.append(f"the device's last name was {names[-1] if names else 'none'}, not {target}'s")
-    if "J2" in steps and flash is not None:
-        for start, size in INTERIM_SETTINGS:
-            if flash[start:start + size] != b"\xff" * size:
-                problems.append(f"the interim firmware's settings at {start:#x} were not erased")
     return problems
 
 
@@ -474,7 +463,7 @@ def converted(log: Path) -> bool:
 
 def route_after(route: str, switched: bool) -> str:
     """The route a scenario's device is judged on - its firmware's release, its
-    names, the interim firmware's settings: `route`, or after a switch
+    names: `route`, or after a switch
     to the other firmware (cancel-switch) a conversion to that one - from the
     firmware an update's device ran (outdated>esphome's ESPHome), which takes
     no update's steps but a conversion's."""
@@ -1248,19 +1237,14 @@ def run_scenario(instance: Instance, sc: dict) -> dict:
         # As the Espressif suite: a run stopped by an error the tool did not see
         # coming is a bug, whatever the fault, though the next run converts.
         outcome = dict(outcome, verdict="FAIL-UNEXPECTED")
-    # Asked while it runs: a route through J2 stops it below, for its flash.
     release = release_of(instance, target) if outcome["verdict"] == "PASS" and target in LATEST else None
     if outcome["verdict"] == "PASS" and target not in READOUTS:
         names = instance.dhcp_names()
-        flash = None
-        if "J2" in route_steps(route):
-            instance.stop()   # its flash kept as it stops
-            flash = (instance.state / "flash.bin").read_bytes()
         notes["dhcp_names"] = names
-        problems = interim_problems(route, names, flash)
+        problems = installer_problems(route, names)
         if problems:
             outcome = dict(outcome, verdict="FAIL")
-            notes["interim"] = problems
+            notes["installer"] = problems
         checks = fault_verdicts.checks_problem(instance.last_log(), target, meter_demand(instance.last_state()),
                                                instance.last_outcome(began))
         if checks and not problems:
@@ -1561,12 +1545,12 @@ def step_scenario(instance: Instance, sc: dict, target: str, log: Path, notes: d
         # computer), gone with the run, and any firewall rule with it.
         notes["elsewhere"] = fault_verdicts.go_elsewhere(instance.records(), log.parent / "first-computer", close=None)
         elsewhere_from = log.stat().st_size
-        # Carried on from another computer, later: once the interim firmware
-        # is up, as its serial output says (INTERIM_UP). Cut off in J1, the
-        # device may not have started it yet, and a run then finds Sonoff's
-        # firmware, to be told the firmware as any run from it is (seen:
-        # FAIL-ASKED-FIRMWARE at J1, its run 2 s after the cut).
-        up = fault_points.Watch(INTERIM_UP, None, str(instance.state / "serial.log"), serial_from=0)
+        # Carried on from another computer, later: once the installer is up,
+        # as its serial output says (INSTALLER_UP). Cut off in N1, the device
+        # may not have started it yet, and a run then finds Sonoff's firmware,
+        # to be told the firmware as any run from it is (seen on the interim
+        # firmware before it: FAIL-ASKED-FIRMWARE, its run 2 s after the cut).
+        up = fault_points.Watch(INSTALLER_UP, None, str(instance.state / "serial.log"), serial_from=0)
         deadline = time.monotonic() + ELSEWHERE_WAIT
         while up.poll() != "reached" and time.monotonic() < deadline:
             time.sleep(1)
@@ -1938,21 +1922,21 @@ def batch(ids_file: str | None = None, first: int = 1) -> None:
 
 def prep(first: int = 1) -> None:
     """The starting devices, converted by the tool from the dump on instance
-    `first`: on the interim firmware (a run to ESPHome stopped once that has
-    started), on OpenBeken, then on ESPHome, each saved with the captures its
+    `first`: on the installer (a run to ESPHome stopped once its backup has
+    begun), on OpenBeken, then on ESPHome, each saved with the captures its
     runs left."""
     instance = Instance(emulator_instances.take("beken", first)[0])
     try:
         instance.reset("sonoff")
         if not instance.start("sonoff"):
             raise SystemExit("the device did not come online")
-        log = OUT / "prep-interim.log"
+        log = OUT / "prep-installer.log"
         OUT.mkdir(parents=True, exist_ok=True)
         run = instance.tool("esphome", log, new=True)
         if not wait_for_step(instance, "B4", run):
-            raise SystemExit(f"the device did not start the interim firmware: see {log}")
+            raise SystemExit(f"the device did not start the installer: see {log}")
         subprocess.run(["docker", "kill", instance.computer], capture_output=True)
-        save(instance, "interim")
+        save(instance, "installer")
         instance.reset("sonoff")
         if not instance.start("sonoff"):
             raise SystemExit("the device did not come online")
@@ -2044,7 +2028,7 @@ def check_way(n: int, routes: tuple[str, ...]) -> int:
                     instance.power("cycle")
                     instance.ready(target)
             problems = [] if converted(log) else ["not converted"]
-            problems += interim_problems(route, instance.dhcp_names(), None)
+            problems += installer_problems(route, instance.dhcp_names())
             checks = fault_verdicts.checks_problem(instance.last_log(), target, meter_demand(instance.last_state()),
                                                    instance.last_outcome(started))
             if checks:

@@ -63,7 +63,7 @@ check.
   its settings and all it needs, so a power cut part way never starts it
   without them.
 - A conversion stopped part way can be carried on from another computer. While
-  the installer (or, on an S61, the interim firmware) runs, the device keeps a
+  the installer runs, the device keeps a
   small record of its conversion, with nothing private in it: the kind of
   device, the firmware it is going to, any options and whether a backup was
   taken. A computer with no record of the run reads it, checks it is this
@@ -125,6 +125,26 @@ check.
   release's through its own upload where your computer holds the device's
   backup; and a device found on an earlier release of official Tasmota is
   finished with that release's files, then updated.
+- On a Beken device (the S61, the Basic Gen5), every conversion from Sonoff's
+  firmware goes through the same installer too, built for the BK7238: Sonoff's
+  own update installs it, it joins your Wi-Fi from Sonoff's saved details or
+  is given them on its own network, backs the device up a part at a time,
+  each part checked against the device's own hash, and writes OpenBeken,
+  ESPHome or Sonoff's firmware back into the download area, in blocks it
+  checks and reads back, the image's first block last. Your computer checks
+  each image first as the bootloader will, and a power cut at any point
+  starts the installer again, or the new firmware once it is whole. The
+  interim OpenBeken a run to ESPHome went through, its marker and its
+  renaming are gone, and from Sonoff's firmware no firewall port is needed
+  after the installer. A run to OpenBeken now backs the device up before it
+  writes, and a device left on the installer is carried on, from this
+  computer or another, to any firmware. Moves between OpenBeken and ESPHome
+  are as before, with no installer: on a Beken device each firmware takes
+  the next into the same download area.
+- A device an earlier release left on its interim OpenBeken, part way to
+  ESPHome, is recognised, and the run says to finish it with that release;
+  a run of an earlier release from Sonoff's firmware is not carried on, and
+  `--new` takes the device on from where it is.
 - The installer is built for size, about four fifths of the last one, so it
   downloads sooner.
 - The download is about 6.5 MB smaller: the mover, the startup firmware and

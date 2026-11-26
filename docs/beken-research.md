@@ -177,8 +177,10 @@ This is the radio's calibration, distinct from the energy meter's in the
 [app store](#the-app-store-at-0x3e2000-settings-and-credentials). No firmware
 the tool installs could make it again, and no step of a conversion writes it:
 
-- The interim and readout OpenBeken write their settings at `0x3e1000` and their
-  variables below `0x3e0000` (`rebuild_dump.INTERIM_WRITES`).
+- OpenBeken, the readout's and the interim one releases before 4.0.0 went
+  through, writes its settings at `0x3e1000` and its variables below
+  `0x3e0000` (`rebuild_dump.INTERIM_WRITES`). The installer writes nothing
+  outside the download slot.
 - ESPHome (LibreTiny) points the SDK at it (`board_flash.calibration`
   `0x3E0000+0x1000`) and puts nothing of its own there.
 
@@ -874,9 +876,9 @@ will not have it: it keeps trying the details it has. Read in its source
 `app_commit`): it opens one only with no SSID at all - the driver found none
 in Sonoff's store - or in safe mode, after more than
 `RESTARTS_REQUIRED_FOR_SAFE_MODE` (4) starts in a row that each ended early.
-So the checks of OpenBeken and the interim firmware (`routes/beken/arrived.py`,
-K1 and J1) do not watch for a network of the device's own, as ESPHome's check
-(K2) does: there is none to give it the Wi-Fi through.
+So the check of OpenBeken (`routes/beken/arrived.py`, K1) does not watch for
+a network of the device's own, as ESPHome's check (K2) and the installer's
+(N1) do: there is none to give it the Wi-Fi through.
 
 **The fallback, kept as an emulator aid: a config written beforehand.**
 [`wifi_migrate.py`](../tools/beken/wifi_migrate.py) reads the credentials from the
@@ -1091,6 +1093,28 @@ build and the emulator showed:
   takes a try that does so as refused. A real access point may end it with a
   deauthentication of its own instead (reason 15), which the SDK reports as
   `RW_EVT_STA_PASSWORD_WRONG`; either way it reads as refused.
+
+Every route from Sonoff's firmware then went through it, end to end in the
+emulator from the public S61 dump (`fault_suite.py check`), and the moves
+from each final firmware to the other as before:
+
+- **Sonoff's updater installs it as it installed the interim OpenBeken**: sent
+  at B2, wrapped by `fota_wrap.wrap`, it starts, reads Sonoff's Wi-Fi from the
+  stock store and joins (N1).
+- **The backup through it is the device's own region, range by range**, each
+  checked against the device's own `/flash-sha256` (B4), and the backup's
+  factory record names the device's MAC.
+- **ESPHome and OpenBeken written by a plan, the header last, then `POST
+  /restart`**, are installed by the stock bootloader on that start (N2, N3),
+  and each starts as from any update: ESPHome and OpenBeken read the Wi-Fi and
+  calibration from the stock store. The run's record, written complete as the
+  helper left, is still in the slot's tail once the bootloader has installed
+  the image from the slot: once installed, it erases the image from the
+  slot's start (`ota_erase_dl_rbl erase:286000` in its log) and leaves the
+  slot's end as it was.
+- **The bootloader table is the one in the sector at `0xE000`** read through
+  the helper as `tools/beken/fal.py` reads it, its download partition
+  `0x286000+0x15A000`, the layout's.
 
 ### ESPHome in safe mode
 

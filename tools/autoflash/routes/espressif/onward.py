@@ -132,10 +132,10 @@ def first_answer(ctx: Context, found: Helper, tasmota_layout: bool) -> dict[str,
     if not expected and tasmota_layout:
         if helper.other_app_slot(found, found.read(plans.TABLE_ADDRESS, plans.SECTOR)):
             raise Abort(f"{NOT_A_TASMOTA_LAYOUT}. {ITS_PAGE_TAKES_TASMOTA}")
-        helper.hand_back_to_safeboot(found)
+        helper.hand_back_to_safeboot(ctx, found)
         raise Abort(f"{NOT_A_TASMOTA_LAYOUT}. {HANDED_BACK}")
     if not expected:
-        helper.restart_helper(found, "ESPHome")
+        helper.restart_into(ctx, found, "ESPHome")
         raise Abort("the device's memory is not laid out as this tool expects, so nothing has been written but the "
                     "installer, which hands it back to ESPHome: switch it off and on if it does not")
     if not tasmota_layout:

@@ -66,8 +66,10 @@ seem needed.
 
 **A Beken device** (one with a BK7238, such as the S61) needs fewer. The
 running firmware saves the new one in a download area, and on the next restart
-the bootloader copies it over the old. Every change of firmware is one such
-move.
+the bootloader copies it over the old. From Sonoff's firmware the first such
+move installs the tool's installer, which backs the device up and writes the
+firmware you chose into the download area; between converted firmwares each
+change is one move.
 
 ## The step that cannot be undone
 
@@ -130,11 +132,11 @@ run's record. Side by side, numbered as in the lists below:
 | 2. Find the device | `A1` | `A1` |
 | 3. Which firmware | `A3` | `A3` |
 | 4. | Download the firmware: `A5` | Ask eWeLink what it runs: `B1` |
-| 5. | Ask the device what it runs: `A2` | Send the firmware, the point of no return: `B2` |
-| 6. | The installer, the point of no return: `C2` | OpenBeken started: `K1`; on the way to ESPHome, the interim firmware: `J1` |
+| 5. | Ask the device what it runs: `A2` | The installer, the point of no return: `B2` |
+| 6. | The installer, the point of no return: `C2` | The installer started: `N1` |
 | 7. | Back up the Sonoff firmware: `C3` | Back up the device's own data: `B4` |
-| 8. | The bootloader: `D5` | ESPHome fetched: `J2` |
-| 9. | For Tasmota, its safeboot, settings and layout with the Sonoff identity: `S1`; for ESPHome, ESPHome and the identity: `I1` | ESPHome started: `K2` |
+| 8. | The bootloader: `D5` | For OpenBeken, OpenBeken: `N3`; for ESPHome, ESPHome: `N2` |
+| 9. | For Tasmota, its safeboot, settings and layout with the Sonoff identity: `S1`; for ESPHome, ESPHome and the identity: `I1` | OpenBeken started: `K1`; ESPHome started: `K2` |
 | 10. | Official Tasmota: `F2`, `F4`; for ESPHome, ESPHome started: `I2` | |
 | At the end | Every byte checked: `H1` | |
 
@@ -276,9 +278,9 @@ nothing has been written to the device.
 
 ### A Beken device
 
-Everything up to the new firmware goes through eWeLink
-([the route](../tools/autoflash/routes/beken/)). Steps 4-7 are the same
-whichever firmware you choose.
+Everything up to the installer goes through eWeLink
+([the route](../tools/autoflash/routes/beken/)); after it, nothing does. Steps
+4-7 are the same whichever firmware you choose.
 
 4. **Ask eWeLink what the device runs**: its model and firmware must be those
    of a kind the tool converts. The partition table in Sonoff's official
@@ -286,48 +288,56 @@ whichever firmware you choose.
    unless it is the one the tool's firmware is built for. That file is the
    one eWeLink offers your device, or, if eWeLink offers none that passes the
    checks, a public copy the tool knows by its hash.
-5. **Send the new firmware through eWeLink**, wrapped as Sonoff's updates are,
+5. **Send the installer through eWeLink**, wrapped as Sonoff's updates are,
    from your computer, after a temporary firewall rule if your firewall is on.
    *This is the point of no return,* and the one place the tool asks you to
    confirm: you type PROCEED, and nothing reaches the device before that.
    Sonoff's firmware saves the download, and on the next restart the
-   bootloader installs it in place of Sonoff's. A run to ESPHome sends
-   OpenBeken first, as the *interim firmware*, with a marker by which it knows
-   itself as that.
-6. **Check OpenBeken has started** and joined your Wi-Fi by itself. On its
-   first start the tool's driver in it reads your Wi-Fi and the meter's factory
-   calibration from Sonoff's own store, and applies the device's wiring
-   ([the driver](../tools/beken/openbeken/README.md)). The tool asks the
-   driver whether the calibration is the one in Sonoff's store, and the report
-   says which.
-7. **Back up the device's own data** through OpenBeken: its factory record,
-   Sonoff's stores and the system store (`0x3e0000`-`0x400000`), checked
-   against the MAC in the factory record and kept under it in
-   `captures/devices/` ([what it holds](technical-details.md#a-beken-devices)).
-   Sonoff's firmware goes beside it, since step 5 wrote over the device's own:
-   from the update file eWeLink offers your device, or else the public copy
-   of it the tool knows by its hash. A device backed up before is not read again;
+   bootloader installs it in place of Sonoff's. The installer is the same
+   program as on an Espressif device, built for the BK7238
+   ([the installer](../archive/bridge/README.md#each-familys-layer)). Should
+   the bootloader refuse it, Sonoff's firmware starts again, and the tool
+   sends the installer again by itself.
+6. **Check the installer has started.** It reads your Wi-Fi from Sonoff's own
+   store and joins it; if it cannot, it puts up its own network,
+   `autoflash-recovery-` and four letters, which the tool asks you to join, then
+   gives it your Wi-Fi there, as on an Espressif device. As it first answers,
+   the tool writes the run's record on it, and reads the bootloader's own
+   table: the installer writes nothing under a bootloader that installs from
+   anywhere but its download area.
+7. **Back up the device's own data** through the installer: its factory record,
+   Sonoff's stores and the system store (`0x3e0000`-`0x400000`), each part
+   checked against the device's own hash of it and the whole against the MAC
+   in the factory record, and kept under it in `captures/devices/`
+   ([what it holds](technical-details.md#a-beken-devices)). Sonoff's firmware
+   goes beside it, since step 5 wrote over the device's own: from the update
+   file eWeLink offers your device, or else the public copy of it the tool
+   knows by its hash. A device backed up before is not read again;
    `--no-backup` skips the step.
-
-A run to OpenBeken ends there. For **ESPHome**:
-
-8. **Have the interim firmware fetch ESPHome**, which it saves in the same
-   download area. Just before the restart that installs ESPHome, it erases its
-   own settings, so it leaves nothing of itself.
-9. **Check ESPHome is running** and has joined your Wi-Fi, which it reads, with
-   the calibration, from Sonoff's store every time it starts. If it cannot
-   join, it puts up its own network, as on an Espressif device, and the tool
-   gives it your Wi-Fi through that.
+8. **Write the firmware you chose**, OpenBeken or ESPHome, into the download
+   area, in blocks the installer checks by their hash and reads back, the
+   image's first block last. Before anything is sent, your computer checks
+   the image as the bootloader will: its checksums, and the hash of the
+   firmware inside it. Until that first block is written the device starts
+   the installer again after a power cut, and the tool carries on, sending
+   only what is not there yet; once it is, the bootloader installs the new
+   firmware on the next start, and a power cut while it does is recovered by
+   the bootloader itself. The installer then restarts the device, clearing the
+   run's record as it goes.
+9. **Check the new firmware is running** and has joined your Wi-Fi, which it
+   reads, with the calibration, from Sonoff's store every time it starts. On
+   OpenBeken, the tool's driver in it reads them on its first start and
+   applies the device's wiring ([the driver](../tools/beken/openbeken/README.md));
+   the tool asks it whether the calibration is the one in Sonoff's store, and
+   the report says which. ESPHome that cannot join puts up its own network, as
+   on an Espressif device, and the tool gives it your Wi-Fi through that.
+   Should the bootloader refuse the image, the installer starts again, and
+   the tool writes it again by itself.
 
 A device that has not come back on its new firmware, whichever it is, is most
 often one that needs switching off and on. The tool asks you to, then looks
-for it again, and the report says whether you had to. Before it asks, after
-OpenBeken or the interim firmware was sent through Sonoff's firmware, it
-checks whether Sonoff's firmware still answers, on your Wi-Fi or through
-eWeLink: if it does, the update was not installed, and the tool sends it
-again rather than ask; if neither answers, it tells you the device most
-likely has the new firmware and is still starting or cannot join your Wi-Fi.
-OpenBeken, unlike ESPHome, puts up no network of its own when it cannot join
+for it again, and the report says whether you had to. OpenBeken, unlike
+ESPHome and the installer, puts up no network of its own when it cannot join
 yours, so there is none to give it your Wi-Fi through.
 
 ## At the end
@@ -432,8 +442,14 @@ has the same checks as a first conversion.
 On a **Beken device**, every move is the one a first conversion makes: the
 running firmware takes the next as an update of its own (OpenBeken fetches it
 from your computer, ESPHome takes an ESPHome update), and the bootloader
-installs it on the next restart. A device left on the interim firmware is
-recognised when you run the tool again, and can go on to any of the three.
+installs it on the next restart. No installer is needed: a Beken device's
+every firmware takes the next into the same download area, and there is no
+bootloader or layout to change, which on an Espressif device only the
+installer writes. A device left on the installer is carried on when you run
+the tool again, from your computer or another, and can go on to any of the
+three. One an earlier release left on its *interim firmware*, the OpenBeken
+it went through on the way to ESPHome, is recognised, and the tool says to
+finish it with that release.
 
 On an **Espressif device**, the installer takes the place of the firmware the
 device runs, as that firmware takes any update of its own, with your Wi-Fi

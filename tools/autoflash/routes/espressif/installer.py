@@ -309,8 +309,12 @@ def restart_into_sonoff(ctx: Context, host: str, wait: float = 120.0) -> bool:
     Sonoff's firmware answered there in `wait` seconds. False at once where the
     bridge would not restart. Time spent waiting for a turn in the fault
     suite is not counted (own_time)."""
-    if not restart_bridge(host):
-        return False
+    return restart_bridge(host) and sonoff_back(ctx, host, wait)
+
+
+def sonoff_back(ctx: Context, host: str, wait: float = 120.0) -> bool:
+    """restart_into_sonoff's wait, the bridge at `host` having said it
+    restarts: whether Sonoff's firmware answered there in `wait` seconds."""
     output.event("phase", phase="back")
     output.say("    Restarting it into its Sonoff firmware...")
     started = own_time()
@@ -393,11 +397,19 @@ def join_bridge(ctx: Context, *, tasmota: bool = False) -> str:
 
 # The step that sent the installer, by the firmware the device goes back to
 # from it until its first write past the table, which it selects for the next
-# start as it starts (platform_espidf.c's app_main): Sonoff's (C2), or on a move from
-# ESPHome, ESPHome (X3). From Tasmota it has none to go back to: Tasmota's
-# safeboot wrote it over Tasmota's app.
-SENT_BY = {"sonoff": "C2", "esphome": "X3"}
+# start as it starts (platform_espidf.c's app_main): Sonoff's (C2; on a Beken
+# device B2, whose bootloader goes back to it only where it refused the
+# installer), or on a move from ESPHome, ESPHome (X3). From Tasmota it has
+# none to go back to: Tasmota's safeboot wrote it over Tasmota's app.
+SENT_BY = {"sonoff": ("C2", "B2"), "esphome": ("X3",)}
 GONE_BACK_TO = {"sonoff": "Sonoff firmware", "esphome": "ESPHome"}
+
+
+def sent_by(back: str) -> str:
+    """The step on this run's route that sent the installer from the firmware
+    the device went `back` to (SENT_BY)."""
+    from tools.autoflash import routes   # the routes import this module
+    return next((step for step in SENT_BY[back] if step in routes.STEP_INDEX), SENT_BY[back][0])
 
 
 def gone_back(ctx: Context) -> str | None:
@@ -407,18 +419,22 @@ def gone_back(ctx: Context) -> str | None:
     if back_on_sonoff(ctx):
         return "sonoff"
     host = ctx.state.input("device_ip") or ctx.finder.poll()
-    if SENT_BY["esphome"] in routes.STEP_INDEX and host and esphome.is_esphome(host):
+    if SENT_BY["esphome"][0] in routes.STEP_INDEX and host and esphome.is_esphome(host):
         return "esphome"
     return None
 
 
 def send_again(ctx: Context, back: str) -> dict[str, Any]:
-    """The installer sent again by the step that sent it (SENT_BY), to the
+    """The installer sent again by the step that sent it (sent_by), to the
     firmware the device went `back` to."""
-    if back == "sonoff":
+    step = sent_by(back)
+    if step == "C2":
         return step_bridge(ctx)
-    from tools.autoflash.routes.espressif import onward   # it builds on this module
-    return onward.step_helper_from_esphome(ctx)
+    if step == "X3":
+        from tools.autoflash.routes.espressif import onward   # it builds on this module
+        return onward.step_helper_from_esphome(ctx)
+    from tools.autoflash import routes   # another family's: a Beken device's B2
+    return routes.STEP_INDEX[step][1](ctx)
 
 
 def resend_if_gone_back(ctx: Context) -> str | None:
@@ -443,7 +459,7 @@ def resend_if_gone_back(ctx: Context) -> str | None:
                     f"(attempt {sends} of {BRIDGE_SENDS}).")
         output.log_only("    It goes back to it when switched off and on before the installer has done its "
                         "work, so nothing is lost.")
-        step = SENT_BY[back]
+        step = sent_by(back)
         ctx.state.mark(step, FAILED, error=f"redo: the device went back to its {GONE_BACK_TO[back]}")
         try:
             ctx.state.mark(step, DONE, result=send_again(ctx, back))

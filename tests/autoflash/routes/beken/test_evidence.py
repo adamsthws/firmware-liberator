@@ -12,12 +12,12 @@ from tools.autoflash.routes.beken import evidence
 
 
 class EvidenceInstalledTests(unittest.TestCase):
-    def test_a_device_still_on_the_interim_firmware_did_not_take_esphome(self):
+    def test_a_device_still_on_the_installer_did_not_take_what_it_wrote(self):
         with tempfile.TemporaryDirectory() as tmp:
             ctx = a_context(tmp, firmware="esphome", source="sonoff")
             for running, expected in (
-                    ("interim", (False, "The device still answers as the interim firmware: the image was not "
-                                        "applied.")),
+                    ("installer", (False, "The device still answers as this tool's installer, part way from "
+                                          "Sonoff's firmware: the image was not applied.")),
                     ("esphome", (True, "The device answers as ESPHome."))):
                 with mock.patch.object(detect, "identify", return_value=running):
                     self.assertEqual(evidence.evidence_installed(ctx), expected)
@@ -31,6 +31,12 @@ class EvidenceInstalledTests(unittest.TestCase):
 
     def test_a_run_from_openbeken_to_esphome_still_on_openbeken_did_not_take_it(self):
         self.assertIs(self.judge("openbeken", firmware="esphome", source="openbeken"), False)
+
+    def test_a_run_carried_on_from_the_installer_still_on_it_did_not_take_it(self):
+        for firmware in ("esphome", "openbeken", "sonoff"):
+            with self.subTest(firmware=firmware):
+                self.assertIs(self.judge("installer", firmware=firmware, source="installer"), False)
+        self.assertIs(self.judge(None, firmware="sonoff", source="installer"), True)
 
     def test_a_device_not_answering_as_the_new_firmware_yet_is_undecided(self):
         self.assertIsNone(self.judge(None, firmware="esphome", source="sonoff"))
@@ -68,7 +74,8 @@ class StillInstalledTests(unittest.TestCase):
         self.assertEqual(self.slept.call_count, 2)
 
     def test_the_onward_steps_are_checked_on_resume(self):
-        self.assertEqual(set(beken.STEP_VERIFIERS), {"J2", "J4", "O1", "O2", "E1", "E2", "U1", "U3"})
+        self.assertEqual(set(beken.STEP_VERIFIERS),
+                         {"N2", "N3", "N4", "J2", "J4", "O1", "O2", "E1", "E2", "U1", "U3"})
 
 
 if __name__ == "__main__":

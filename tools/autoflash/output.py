@@ -70,7 +70,8 @@ CTRL_C_LOGGED = "Ctrl-C pressed"
 #            logs that SWITCH_OFF_AND_ON matches)
 EVENTS = "events.jsonl"
 PHASES = frozenset({"backup", "backup-stopped", "backup-resumed", "settings-reset", "template", "own-layout",
-                    "read", "read-done", "back", "back-done", "serving", "give-wifi", "given-joined", "promoted"})
+                    "read", "read-done", "back", "back-done", "serving", "give-wifi", "given-joined", "promoted",
+                    "run-record"})
 # Advice to switch the device off and on, however worded: each message saying it
 # matches, though wrapped over two lines (tests/autoflash/test_output.py holds
 # them to it).
