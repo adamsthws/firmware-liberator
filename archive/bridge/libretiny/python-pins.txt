@@ -1,0 +1,27 @@
+# What LibreTiny installs into PlatformIO's cache to pack the helper's rt_ota
+# image (ltchiptool, from its builder's ">=4.14.3,<5.0"), at the versions the
+# published build was packed with: update_firmware.py bk7238 passes this to
+# pip as PIP_CONSTRAINT, so a build with a fresh cache packs as the last did.
+bitstruct==8.24.0
+bk7231tools==2.1.2
+certifi==2026.11.20
+charset-normalizer==3.5.3
+click==8.5.1
+colorama==0.4.6
+hexdump==3.3
+idna==3.20
+importlib_metadata==10.2.0
+lazy-importer==0.1.0
+ltchiptool==4.15.0
+ordered-set==4.1.0
+prettytable==3.19.0
+py-datastruct==2.0.0
+pycryptodome==3.24.1
+pyserial==3.5
+requests==2.34.2
+semantic-version==2.10.0
+urllib3==2.8.0
+wcwidth==0.9.5
+xmodem==0.4.7
+ymodem==1.5.3
+zipp==4.1.2

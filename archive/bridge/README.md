@@ -391,7 +391,8 @@ table and the helper's own image are, what may be written below the table,
 what starts next, Wi-Fi, time and tasks), and of the HTTP server
 `core/helper_http.h` (a request's query and body, and its answer).
 `espidf/` is the ESP-IDF project, built for the ESP32-C3 and the classic
-ESP32 alike: `main/platform_espidf.c` gives the core the flash, the
+ESP32 alike, and `libretiny/` the LibreTiny one, for the BK7238
+([below](#each-familys-layer)): `main/platform_espidf.c` gives the core the flash, the
 partitions and OTA (`/update`), the radio, `esp_http_server`, restarts and the
 log, `main/layout_espidf.c` the layout's rules below the table's end, kept
 apart so that the host tests try them as built, and `sdkconfig.defaults` and
@@ -408,12 +409,110 @@ WebServer cuts binary bodies) has the core's interface to build its own on.
 
 The core is compiled and tried on the computer too, against a made-up device:
 `tests/repo/test_helper_core.py` builds `tests/repo/helper_core/` with the
-system's C compiler, once for each place an Espressif bootloader may be, and
-runs its C tests - every refusal, the hash checks, a whole write put back,
-the table's first entry last, form decoding (`%00`, UTF-8, bad escapes), the
-Wi-Fi sector as `helper_protocol.wifi_sector` makes it, the status codes, and
-the station watched through a lost router and details given. It is skipped
-where there is no compiler, but not on GitHub's runners, which have one.
+system's C compiler, once for each place an Espressif bootloader may be and
+once with the BK7238's layout, and runs its C tests - every refusal, the hash
+checks, a whole write put back, the table's first entry last, form decoding
+(`%00`, UTF-8, bad escapes), the Wi-Fi sector as `helper_protocol.wifi_sector`
+makes it, the status codes, the station watched through a lost router and
+details given, and the core's own HTTP server over the computer's loopback. It
+is skipped where there is no compiler, but not on GitHub's runners, which have
+one.
+
+## Each family's layer
+
+The protocol is the core's, the same on every chip: every endpoint the core
+serves, its status codes, `/status`'s and `/info`'s shape and the core's lines,
+the page and the Wi-Fi details given. What a layer gives it differs only where
+the chip or its bootloader makes it differ, each difference said beside its
+code.
+
+**ESP-IDF (`espidf/`), for the ESP32-C3 and the classic ESP32**, is the layer
+above: OTA slots and a boot selection, the partition table and the bootloader
+below it written only whole, `/update` into the other slot, `/efuse`, and
+`esp_http_server` behind `helper_http.h`.
+
+**LibreTiny (`libretiny/`), for the BK7238** on the Beken SDK's 4 MB table (the
+S61's), is built on LibreTiny 1.13.0, the version the published S61 ESPHome is
+built on; the two move together (`update_firmware.py` refuses one apart).
+`src/platform_libretiny.cpp` gives the core the flash, the stock Wi-Fi, the
+radio, restarts, the watchdog and the log; `src/layout_libretiny.c` the
+layout's rules, with nothing of the SDK's, so the host tests try them as
+built. Where it differs from ESP-IDF's, and why:
+
+- **Only the download slot is written** (`0x286000` to `0x3E0000`). The stock
+  bootloader installs any whole RBL it finds there, on any start, and nothing
+  else need ever be written: not the bootloader, not the app partition the
+  helper runs from in place (its "own image", `0x11000` to `0x286000`), not the
+  device's stores above the slot, which every firmware reads and Sonoff's needs
+  to go back. Every other write and erase is refused (409). LibreTiny lifts the
+  flash's protection for every write, so these rules are all that guards them.
+- **The table a write names is the bootloader's FAL table**, the 4 KiB sector
+  holding it (`0xE000` on the S61's bootloader): it says where the bootloader
+  installs from, as an Espressif partition table says what its bootloader
+  starts. A device whose table puts the download slot elsewhere is written
+  nothing.
+- **No boot selection to pin.** A plan clears the slot's first sector, the
+  RBL's header, first and writes it last (`plans.app_steps`), its 96 header
+  bytes after the rest of the sector: until it is whole, the bootloader installs
+  nothing and the helper starts again; once it is, the bootloader installs the
+  new firmware on the next start, `POST /restart` or not, and an install cut
+  part way is done again from the slot.
+- **`POST /restart` goes ahead only with a whole RBL in the slot** - its header's
+  CRC-32 and its body's good, named `app`, ending before the run's record - the
+  checks the bootloader makes before it writes anything; `/info`'s `fallback
+  slot` then names it, and `/status` no longer says `fallback: none`.
+- **The run's record is the slot's last two sectors** (`0x3DE000`, `run record`
+  in `/info`) and is erased, and read back clear, as `POST /restart` leaves
+  (`plat_record_cleared_on_leaving`): Sonoff's updater keeps whatever lies past
+  the file it writes into the slot, so a record left there would be read by a
+  later helper as its own run's. Not past the image, as on ESP-IDF: ESPHome,
+  written into the slot from its start, would write over it in the very step
+  that needs it.
+- **No Wi-Fi sector.** Every firmware that sends the helper (Sonoff's) keeps its
+  Wi-Fi in its own EasyFlash store, which the helper reads as the device's
+  ESPHome does (`devices/shared-esphome/ef40.h`), read-only; no move sends it
+  details trailing it, as on Beken a move is an RBL into the slot, with no
+  helper.
+- **No `POST /update` and no `GET /efuse`** (404). An upload would be a second
+  way to the slot `POST /write` already reaches, and the route needs no eFuse:
+  the MAC is in the backup's factory record.
+- **`/info`'s chip lines** are LibreTiny's: `chip: bk7238`, the flash's id and
+  size, `psram: none`, `bootloader: 0x0`, and the free heap and the least it
+  has been (`free heap`, `least free heap`); then `running slot` (the app
+  partition), `download slot` and `fallback slot`. No pins are read.
+- **Its HTTP server is the core's own** (`core/helper_http_sockets.c`, over
+  lwIP's sockets): LibreTiny's WebServer reads a body whole into a string
+  before any handler runs, so a binary body is cut at its first NUL and nothing
+  can be refused before it is read. It answers as `esp_http_server` does: one
+  request at a time on one task, receives and sends that wait at most 20 s, a
+  refused body read and dropped to its `Content-Length` so the refusal arrives
+  whole, chunked answers for `/flash` and the page, and httpd's own refusals
+  (404, 405, 431 for a request's line and headers past 2 KiB, 501 for a body
+  sent in chunks). Every answer says `Connection: close`, and the server waits a
+  moment for the computer to close first, so the closed connection's TIME_WAIT
+  is the computer's, not the device's.
+- **The link is read each second** from the SDK's own station status, not left
+  to events: LibreTiny drops the SDK's deauthentication events. And a password
+  refused ends as the station's own supplicant leaving the key handshake, which
+  the SDK reports to no event, so a try that reached the handshake and got no
+  further is said as refused (`wifi given: not joined: refused, ...`). Who has joined
+  its own network is counted from the SDK's events, as LibreTiny's
+  `softAPgetStationNum()` answers 0 on Beken. Its own network is as ESP-IDF's:
+  open, channel 1, two at most, at `192.168.4.1`.
+- **The watchdog is on** (30 s), as LibreTiny leaves it off: a hang becomes a
+  restart into the helper, which tries its networks again.
+- **BLE is never started.** The SDK starts it as Wi-Fi first starts, whatever
+  the firmware asks, and under LibreTiny 1.13.0 that erases flash sector 0, the
+  bootloader (esphome/esphome#18646, seen in the emulator), so the build leaves
+  it out (`CFG_SUPPORT_BLE=0`), as ESPHome's builds for the BK7238 do.
+- **`WRITE_LIMIT` is 64 KiB here too**: with Wi-Fi joined and 64 KiB writes made,
+  49,056 bytes of heap were the least free.
+
+The BK7238's build is published as the rt_ota image eWeLink's update installs,
+LibreTiny's `image_bk7238_app.ota.rbl`, its header given the bridge's version
+and no build time, and its compile time pinned (`SOURCE_DATE_EPOCH`), so it is
+the same bytes whenever it is built; ltchiptool, which packs it, and what it
+needs are pinned in `libretiny/python-pins.txt`.
 
 From 4.4.2 every build has the read-only `GET /flash` (the whole chip, with
 its size in `X-Flash-Size`), `GET /flash-sha256` (the SHA-256 of the whole
@@ -441,6 +540,7 @@ the file it replaces:
 ```sh
 python3 tools/repo/update_firmware.py esp32c3 bridge   # wrapped for the S60's updater
 python3 tools/repo/update_firmware.py esp32 bridge
+python3 tools/repo/update_firmware.py bk7238 bridge    # the rt_ota image, on LibreTiny
 ```
 
 The ESP32-C3's is published wrapped, with the version from the image and the

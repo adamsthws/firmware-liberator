@@ -1,13 +1,21 @@
 """The helper's core (archive/bridge/core/), compiled on this computer against
-a made-up device and the ESP-IDF layout rules it is built with, and its C
-tests run (tests/repo/helper_core/core_tests.c): its refusals, its write and
-erase rules, its hash checks, form decoding, the Wi-Fi sector as
-helper_protocol.wifi_sector makes it, and the station watched.
+a made-up device, and its C tests run (tests/repo/helper_core/):
 
-Built once for each place an Espressif chip's bootloader may be, by the C
-compiler found (`cc`, `gcc` or `clang`), with the sanitizers where they
-build. Skipped where there is none, but not on GitHub's runners, which have
-one: there a missing compiler fails."""
+- core_tests.c, with an Espressif chip's layout and the ESP-IDF layout rules
+  it is built with: its refusals, its write and erase rules, its hash checks,
+  form decoding, the Wi-Fi sector as helper_protocol.wifi_sector makes it, and
+  the station watched; built once for each place an Espressif chip's
+  bootloader may be;
+- beken_tests.c, with a BK7238's layout as the helper is built with it
+  (archive/bridge/libretiny/src/layout_libretiny.c): only the download slot
+  written, the bootloader's FAL table named, a whole RBL what starts next;
+- http_tests.c, the core's own HTTP server (helper_http_sockets.c) over this
+  computer's loopback.
+
+By the C compiler found (`cc`, `gcc` or `clang`), with the sanitizers where
+they build. Skipped where there is none, but not on GitHub's runners, which
+have one: there a missing compiler fails. The BK7238 layout's constants are
+held to the Beken tools' here too."""
 
 from __future__ import annotations
 
@@ -19,16 +27,27 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from tools.autoflash import helper_protocol, records
+from tools.beken import layouts, uf2
 from tools.espressif import chips
-from tools.autoflash import helper_protocol
 
 ROOT = Path(__file__).resolve().parents[2]
 TESTS = ROOT / "tests/repo/helper_core"
 CORE = ROOT / "archive/bridge/core"
 ESPIDF = ROOT / "archive/bridge/espidf/main"
-SOURCES = [TESTS / "core_tests.c", TESTS / "fake_platform.c", TESTS / "sha256.c", ESPIDF / "layout_espidf.c"]
-FLAGS = ["-std=c99", "-D_DEFAULT_SOURCE", "-Wall", "-Wextra", "-Werror", "-pthread", "-g",
-         *(f"-I{folder}" for folder in (TESTS, CORE, ESPIDF))]
+LIBRETINY = ROOT / "archive/bridge/libretiny"
+# Each program: its sources, and where its headers are, but the tests' own.
+PROGRAMS = {
+    "core_tests": ([TESTS / "core_tests.c", TESTS / "fake_platform.c", TESTS / "fake_layout.c", TESTS / "sha256.c",
+                    ESPIDF / "layout_espidf.c"], [CORE, ESPIDF]),
+    "beken_tests": ([TESTS / "beken_tests.c", TESTS / "fake_platform.c", TESTS / "sha256.c"],
+                    [CORE, LIBRETINY / "src"]),
+    # Its timeouts shortened, to be waited out, and on the loopback alone.
+    "http_tests": ([TESTS / "http_tests.c", CORE / "helper_http_sockets.c"], [CORE]),
+}
+HTTP_FLAGS = ["-DTIMEOUT_S=3", "-DPEER_CLOSES_WITHIN_S=1", "-DHEAD_WITHIN_S=2", "-DDRAIN_WITHIN_S=4",
+              "-DLISTEN_ON=INADDR_LOOPBACK"]
+FLAGS = ["-std=c99", "-D_DEFAULT_SOURCE", "-Wall", "-Wextra", "-Werror", "-pthread", "-g", f"-I{TESTS}"]
 SANITIZERS = ["-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-fno-sanitize-recover=all"]
 # The Wi-Fi sectors the tests read, as a move sends them: (file, name, password).
 SECTORS = (("wifi-home.bin", "Home-2G", "a made-up password"), ("wifi-open.bin", "Cafe", ""),
@@ -52,31 +71,84 @@ class HelperCoreTests(unittest.TestCase):
         for name, ssid, password in SECTORS:
             (self.work / name).write_bytes(helper_protocol.wifi_sector(ssid, password))
 
-    def built(self, bootloader_at: int) -> Path:
-        program = self.work / f"core_tests-{bootloader_at:x}"
-        command = [self.cc, *FLAGS, f"-DCONFIG_BOOTLOADER_OFFSET_IN_FLASH={bootloader_at:#x}",
-                   *map(str, SOURCES), "-o", str(program)]
+    def built(self, name: str, *defines: str) -> Path:
+        sources, headers = PROGRAMS[name]
+        program = self.work / "-".join((name, *(define.rpartition("=")[2] for define in defines)))
+        command = [self.cc, *FLAGS, *(f"-I{folder}" for folder in headers), *defines, *map(str, sources),
+                   "-o", str(program)]
         done = subprocess.run([*command[:1], *SANITIZERS, *command[1:]], capture_output=True, text=True)
         if done.returncode != 0:   # no sanitizers here: built without them
             done = subprocess.run(command, capture_output=True, text=True)
         self.assertEqual(done.returncode, 0, done.stderr)
         return program
 
-    def test_the_core_on_each_chips_layout(self):
+    def passes(self, program: Path, source: Path, *args: str) -> None:
+        """`program` run, and every test `source` lists ran and passed."""
+        done = subprocess.run([str(program), *args], capture_output=True, text=True, timeout=180)
+        failed = [line for line in done.stdout.splitlines() if line.startswith("not ok")]
+        self.assertEqual(failed, [], done.stderr[-2000:])
+        self.assertEqual(done.returncode, 0, done.stdout[-2000:] + done.stderr[-2000:])
+        summary = re.search(r"^(\d+) tests, 0 failed$", done.stdout, re.MULTILINE)
+        self.assertIsNotNone(summary, done.stdout[-500:])
+        listed = len(re.findall(r"^    TEST\(", source.read_text(encoding="utf-8"), re.MULTILINE))
+        self.assertEqual(int(summary.group(1)), listed)
+        self.assertEqual(len(re.findall(r"^ok ", done.stdout, re.MULTILINE)), listed)
+
+    def test_the_core_on_each_espressif_chips_layout(self):
         for bootloader_at in sorted({chip.bootloader_at for chip in chips.ALL}):
             with self.subTest(bootloader_at=f"{bootloader_at:#x}"):
-                done = subprocess.run([str(self.built(bootloader_at)), str(self.work)], capture_output=True,
-                                      text=True, timeout=120)
-                failed = [line for line in done.stdout.splitlines() if line.startswith("not ok")]
-                self.assertEqual(failed, [], done.stderr[-2000:])
-                self.assertEqual(done.returncode, 0, done.stdout[-2000:] + done.stderr[-2000:])
-                summary = re.search(r"^(\d+) tests, 0 failed$", done.stdout, re.MULTILINE)
-                self.assertIsNotNone(summary, done.stdout[-500:])
-                # Every test the program has ran and passed.
-                listed = len(re.findall(r"^    TEST\(", (TESTS / "core_tests.c").read_text(encoding="utf-8"),
-                                        re.MULTILINE))
-                self.assertEqual(int(summary.group(1)), listed)
-                self.assertEqual(len(re.findall(r"^ok ", done.stdout, re.MULTILINE)), listed)
+                program = self.built("core_tests", f"-DCONFIG_BOOTLOADER_OFFSET_IN_FLASH={bootloader_at:#x}")
+                self.passes(program, TESTS / "core_tests.c", str(self.work))
+
+    def test_the_core_on_a_bk7238s_layout(self):
+        self.passes(self.built("beken_tests"), TESTS / "beken_tests.c", str(self.work))
+
+    def test_the_cores_own_http_server(self):
+        self.passes(self.built("http_tests", *HTTP_FLAGS), TESTS / "http_tests.c")
+
+
+def defines(path: Path) -> dict[str, str]:
+    return dict(re.findall(r"^#define (\w+) (.+?)\s*(?:/\*.*)?$", path.read_text(encoding="utf-8"), re.MULTILINE))
+
+
+class BekenLayoutAlikeTests(unittest.TestCase):
+    """The BK7238 helper's layout (layout_libretiny.h) is the Beken tools'
+    4 MB table and what its build declares, and its record the size the
+    computer's is."""
+
+    def setUp(self):
+        self.found = defines(LIBRETINY / "src/layout_libretiny.h")
+        self.table = {name: (start, length) for name, start, length in layouts.BEKEN_4M.partitions}
+
+    def value(self, name: str) -> int:
+        return int(self.found[name], 16)
+
+    def test_the_slot_is_the_tables_and_the_uf2s(self):
+        start, length = self.table["ota"]
+        self.assertEqual((self.value("DOWNLOAD_AT"), self.value("DOWNLOAD_END")), (start, start + length))
+        self.assertEqual((uf2.DOWNLOAD_OFFSET, uf2.DOWNLOAD_SIZE), (start, length))
+
+    def test_the_app_ends_where_the_slot_begins(self):
+        self.assertEqual(self.value("APP_AT"), self.table["Application"][0])
+        self.assertEqual(self.value("APP_END"), self.value("DOWNLOAD_AT"))
+        self.assertEqual(self.value("BOOTLOADER_END"), self.value("APP_AT"))
+
+    def test_the_slot_ends_where_the_devices_own_begins(self):
+        self.assertEqual(self.value("DOWNLOAD_END"), self.table["RF Firmware"][0])
+        self.assertEqual(self.value("DOWNLOAD_END"), records.BEKEN_REGION[0])
+
+    def test_the_record_is_the_slots_last_sectors(self):
+        # RUN_RECORD_SIZE is run_record.SIZE (tests/autoflash/test_helper_protocol.py).
+        self.assertEqual(self.found["RECORD_AT"], "(DOWNLOAD_END - RUN_RECORD_SIZE)")
+
+    def test_the_build_declares_the_same_layout(self):
+        ini = (LIBRETINY / "platformio.ini").read_text(encoding="utf-8")
+        flash = {name: (int(at, 16), int(length, 16)) for name, at, length in
+                 re.findall(r"^board_flash\.(\w+) = 0x([0-9A-Fa-f]+)\+0x([0-9A-Fa-f]+)$", ini, re.MULTILINE)}
+        self.assertEqual(flash["app"], (self.value("APP_AT"), self.value("APP_END") - self.value("APP_AT")))
+        self.assertEqual(flash["download"],
+                         (self.value("DOWNLOAD_AT"), self.value("DOWNLOAD_END") - self.value("DOWNLOAD_AT")))
+        self.assertEqual(max(at + length for at, length in flash.values()), layouts.BEKEN_4M.flash_size)
 
 
 if __name__ == "__main__":

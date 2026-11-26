@@ -62,7 +62,7 @@
         "file": "artifacts/autoflash-bridge-esp32c3-5.0.0.ota",
         "version": "5.0.0",
         "size": 689892,
-        "sha256": "5b4a2a5cce067adf4b2ef67e0e04766ea43bf3adf7d5c7c47a5c440751d43ac0"
+        "sha256": "b4158774845a91f12b34bb33f3bb4297ccd6cc1052b0ee8e2f86d41246f5ca3b"
       }
     },
     "esp32": {
@@ -101,8 +101,8 @@
       "bridge": {
         "file": "artifacts/autoflash-bridge-esp32-5.0.0.bin",
         "version": "5.0.0",
-        "size": 658416,
-        "sha256": "7dc0fb81eb5c7d0be6202472083aa72994b0fe727c521309c6576897c4066d7a"
+        "size": 658432,
+        "sha256": "43eea19c67c9e70a76b7ba29cd709f463789749f52cbe489c90e17077065fb3b"
       },
       "settings_template": {
         "file": "artifacts/tasmota-settings-template-esp32-15.6.0.0.bin",
@@ -352,6 +352,16 @@
         "builder": "ubuntu@sha256:24737cef17f4e22b1977df7d9a05e77c4e28b7da5b8911f8d8ccda136bf3573c with tools/beken/openbeken/build.Dockerfile 4b04244bb63658a1",
         "size": 509600,
         "sha256": "811a8437129eea92b4c29c60e5c56e623fd32ca7b1629625d91e295a901bd572"
+      }
+    },
+    "bk7238": {
+      "bridge": {
+        "file": "artifacts/autoflash-bridge-bk7238-5.0.0.rbl",
+        "version": "5.0.0",
+        "libretiny": "1.13.0",
+        "ltchiptool": "4.15.0",
+        "size": 373248,
+        "sha256": "914801cd2a426e4e6780a1e22f0f524a53c4279c8017967eacbd4b1e3449eb64"
       }
     }
   }

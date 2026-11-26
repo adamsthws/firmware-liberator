@@ -39,3 +39,8 @@ CONFIG_LWIP_IRAM_OPTIMIZATION=n
 # Only this helper's own lines below warnings are kept (app_main raises its
 # tag to info): the run's evidence and the emulator's suites read them.
 CONFIG_LOG_MAXIMUM_LEVEL_INFO=y
+# No Bluetooth, though ESP-IDF leaves it out by default too: the tool never
+# uses it, and on the BK7238 the SDK's BLE, started as Wi-Fi first starts,
+# erased the bootloader (../libretiny/platformio.ini). Said so that nothing
+# turns it on unseen: update_firmware.py refuses a build whose sdkconfig has it.
+CONFIG_BT_ENABLED=n

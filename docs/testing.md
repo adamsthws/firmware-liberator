@@ -32,14 +32,18 @@ update protocols, image checks and pins, what is kept and what never is.
 
 The helper's core, its C code the same for every chip, is tested here too:
 `tests/repo/test_helper_core.py` compiles it with your C compiler (`cc`,
-`gcc` or `clang`) against a made-up device in `tests/repo/helper_core/`, with
-the ESP-IDF layout rules it is built with, once for each place an Espressif
-bootloader may be, and runs its C tests, under the address and
-undefined-behaviour sanitizers where they build. Where there is no compiler
-it is skipped; on GitHub's runners, which have one, a missing compiler
-fails. A test of the core is a C function in `core_tests.c`, named in its
-`TESTS`; it reaches the core's own functions and state, the core being
-included whole.
+`gcc` or `clang`) against a made-up device in `tests/repo/helper_core/` and
+runs its C tests, under the address and undefined-behaviour sanitizers where
+they build: `core_tests.c` with an Espressif chip's layout and the ESP-IDF
+layout rules it is built with, once for each place an Espressif bootloader may
+be; `beken_tests.c` with the BK7238's layout as the helper is built with it
+(`archive/bridge/libretiny/src/layout_libretiny.c`), a made-up bootloader's
+FAL table striped where the S61's has it; and `http_tests.c`, the core's own
+HTTP server over your computer's loopback, its timeouts shortened. Where there
+is no compiler it is skipped; on GitHub's runners, which have one, a missing
+compiler fails. A test of the core is a C function in `core_tests.c` or
+`beken_tests.c`, named in its `TESTS`; it reaches the core's own functions and
+state, the core being included whole, and what both share is `harness.h`.
 Every bug the tests or the fault suites have found has a test that fails
 without its fix.
 

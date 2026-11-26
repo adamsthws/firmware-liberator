@@ -713,5 +713,43 @@ class TablesTests(unittest.TestCase):
             uf.table_from("flash.bin")
 
 
+class BluetoothTests(unittest.TestCase):
+    """No helper build has Bluetooth (update_firmware.without_bluetooth): the
+    tool never uses it, and on the BK7238 the SDK's BLE erased the
+    bootloader. Each family's configuration leaves it out, and a build whose
+    configuration as built has it, or does not say, is refused."""
+
+    def refused(self, text):
+        with tempfile.TemporaryDirectory() as tmp:
+            config = Path(tmp) / "config"
+            if text is not None:
+                config.write_text(text, encoding="utf-8")
+            for line in (uf.ESPIDF_NO_BLUETOOTH, uf.LIBRETINY_NO_BLUETOOTH):
+                try:
+                    uf.without_bluetooth(config, line, "the bridge")
+                except uf.UpdateError:
+                    continue
+                return False
+            return True
+
+    def test_a_build_with_bluetooth_is_refused(self):
+        self.assertTrue(self.refused("CONFIG_BT_ENABLED=y\n"))
+        self.assertTrue(self.refused("// CFG_SUPPORT_BLE = 1\n#define CFG_SUPPORT_BLE 1\n"))
+        self.assertTrue(self.refused(None))
+        with tempfile.TemporaryDirectory() as tmp:
+            config = Path(tmp) / "sdkconfig.autoflash-bridge"
+            config.write_text("CONFIG_IDF_TARGET=\"esp32c3\"\n# CONFIG_BT_ENABLED is not set\n", encoding="utf-8")
+            uf.without_bluetooth(config, uf.ESPIDF_NO_BLUETOOTH, "the bridge")
+            config.write_text("#ifdef CFG_SUPPORT_BLE\n#undef CFG_SUPPORT_BLE\n#endif\n#define CFG_SUPPORT_BLE 0\n",
+                              encoding="utf-8")
+            uf.without_bluetooth(config, uf.LIBRETINY_NO_BLUETOOTH, "the bridge")
+
+    def test_each_familys_configuration_leaves_it_out(self):
+        espidf = (uf.BRIDGE_SOURCE / "espidf/sdkconfig.defaults").read_text(encoding="utf-8").splitlines()
+        self.assertIn("CONFIG_BT_ENABLED=n", espidf)
+        libretiny = (uf.BRIDGE_SOURCE / "libretiny/platformio.ini").read_text(encoding="utf-8")
+        self.assertRegex(libretiny, r"\ncustom_options\.sys_config#h =\n(    \S+\n)*    CFG_SUPPORT_BLE=0\n")
+
+
 if __name__ == "__main__":
     unittest.main()

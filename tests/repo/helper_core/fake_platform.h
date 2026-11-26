@@ -1,8 +1,9 @@
 /*
  * A made-up device for the helper's core in the host tests: 4 MiB of NOR
- * flash in memory (an erase sets bytes to 0xff, a write only clears bits), an
- * ESP32-C3's layout rules (layout_espidf.c, built in), a request and its
- * answer in memory, and a radio, a clock and tasks the tests drive.
+ * flash in memory (an erase sets bytes to 0xff, a write only clears bits), a
+ * layout - an ESP32-C3's (fake_layout.c and layout_espidf.c) or a BK7238's
+ * (layout_libretiny.c), as the tests are built - a request and its answer in
+ * memory, and a radio, a clock and tasks the tests drive.
  */
 #ifndef FAKE_PLATFORM_H
 #define FAKE_PLATFORM_H

@@ -377,10 +377,13 @@ bool plat_wifi_sector(uint32_t *at)
  * erases up to a sector more than it is sent, its image and Wi-Fi sector
  * (esp_ota_begin), so the computer writes the record there first, two
  * sectors past where the image will end (routes/espressif/helper.py's
- * RECORD_PAST_IMAGE, a test keeping both alike).  Sonoff's own update erased
- * the slot whole as it installed the helper, so nothing there is Sonoff's or
- * an earlier run's.  Not at the slot's end: on ota_1 that is the Sonoff
- * identity's sector and, once Tasmota's table is in, Tasmota's filesystem. */
+ * RECORD_PAST_IMAGE, a test keeping both alike).  Sonoff's own update erases
+ * the slot whole as it installs the helper; a move's upload of it, from
+ * ESPHome or Tasmota, fills the slot only as far as its image, and an earlier
+ * run's record may be left past it, which the computer wrote complete as that
+ * run's helper left: its history, carried on by no run.  Not at the slot's
+ * end: on ota_1 that is the Sonoff identity's sector and, once Tasmota's
+ * table is in, Tasmota's filesystem. */
 #define RECORD_PAST_IMAGE (2 * SECTOR)
 
 bool plat_record_at(uint32_t *at)

@@ -31,7 +31,7 @@ class LayoutTests(unittest.TestCase):
     """Each family's pins are kept alike: by what they belong to (a chip, which
     every device on it shares, or a device), then by firmware."""
 
-    FAMILIES = {"espressif": {chip.key for chip in chips.ALL}, "beken": {uf.READOUT_BUILD}}
+    FAMILIES = {"espressif": {chip.key for chip in chips.ALL}, "beken": {uf.READOUT_BUILD, *uf.BEKEN_CHIPS}}
 
     def test_firmware_json_holds_each_family_and_nothing_else(self):
         self.assertLessEqual(set(PINS) - {"about", "hold"}, set(self.FAMILIES))
@@ -296,7 +296,8 @@ class BekenPinTests(unittest.TestCase):
     def test_each_file_is_the_one_pinned_and_in_sha256sums(self):
         sums = (ROOT / "artifacts" / "SHA256SUMS").read_text().splitlines()
         for device, section in PINS.get("beken", {}).items():
-            self.assertEqual(set(section), set(uf.BEKEN_BUILDS[device]), device)
+            self.assertEqual(set(section), {"bridge"} if device in uf.BEKEN_CHIPS else set(uf.BEKEN_BUILDS[device]),
+                             device)
             for key, pin in section.items():
                 data = (ROOT / pin["file"]).read_bytes()
                 self.assertEqual((len(data), sha256_bytes(data)), (pin["size"], pin["sha256"]), (device, key))
@@ -325,6 +326,39 @@ class BekenPinTests(unittest.TestCase):
                 firmware = rbl.unpack((ROOT / pin["file"]).read_bytes())
                 self.assertIn(pin["version"].encode("ascii"), firmware)
                 self.assertIn(pin["esphome"].encode("ascii"), firmware)
+
+    def test_each_chips_helper_is_the_bridge_it_says(self):
+        # One version for both families' helpers (core/helper_core.h), in the
+        # RBL's header and in what it says; the image the stock bootloader
+        # takes - an app linked to run from the app partition - and room left
+        # in the slot for the run's record past it (layout_libretiny.h).
+        from tools.autoflash import run_record
+        for chip in uf.BEKEN_CHIPS:
+            pin = PINS["beken"][chip]["bridge"]
+            image = (ROOT / pin["file"]).read_bytes()
+            header, firmware = rbl.header(image), rbl.unpack(image)
+            self.assertEqual((pin["version"], header.version), (uf.bridge_version(), uf.bridge_version()), chip)
+            self.assertEqual(pin["file"], uf.CHIP_FILES["bridge"].format(chip=chip, version=pin["version"],
+                                                                         suffix=".rbl"))
+            self.assertEqual(header.timestamp, 0, chip)
+            self.assertIn(f"bridge {pin['version']}\n".encode(), firmware)
+            self.assertTrue(uf.linked_at_the_app(firmware), chip)
+            self.assertLessEqual(len(image), uf2.DOWNLOAD_SIZE - run_record.SIZE, chip)
+            for words in (b"/write", b"/erase", b"/flash-sha256", b"partition table sha256", b"write limit: ",
+                          b"run record: "):
+                self.assertIn(words, firmware, (chip, words))
+            # Neither /update nor /efuse on Beken (archive/bridge/README.md).
+            self.assertNotIn(b"/update\0", firmware, chip)
+            self.assertNotIn(b"/efuse\0", firmware, chip)
+
+    def test_each_chips_helper_is_on_the_libretiny_esphome_is(self):
+        # The two move together (archive/bridge/libretiny/platformio.ini), and
+        # its packer is the one its pins say.
+        pins = (ROOT / uf.BEKEN_PACKER_PINS).read_text(encoding="utf-8")
+        for chip in uf.BEKEN_CHIPS:
+            pin = PINS["beken"][chip]["bridge"]
+            self.assertEqual(pin["libretiny"], PINS["beken"]["sonoff-s61"]["esphome"]["libretiny"], chip)
+            self.assertIn(f"\nltchiptool=={pin['ltchiptool']}\n", pins, chip)
 
     def test_openbekens_pin_says_its_upstream_release_and_the_readme_badge_shows_it(self):
         pin = PINS["beken"]["sonoff-s61"]["openbeken"]
@@ -395,6 +429,8 @@ class BekenPinTests(unittest.TestCase):
                 self.assertIn(f"`{pin['file']}`", notices)
                 if key == "openbeken":
                     self.assertIn(pin["app_commit"], notices)
+                elif key == "bridge":
+                    self.assertIn(f"LibreTiny {pin['libretiny']}", notices)
                 else:
                     self.assertIn(f"ESPHome {pin['esphome']}", notices)
                     self.assertIn(f"LibreTiny {pin['libretiny']}", notices)
@@ -1114,6 +1150,8 @@ class UpdateCommandTests(unittest.TestCase):
             built = self.root / "cache" / "bridge" / "espidf" / ".pio" / "build" / "autoflash-bridge"
             built.mkdir(parents=True)
             (built / "firmware.bin").write_bytes(app)
+            (built.parents[2] / "sdkconfig.autoflash-bridge").write_text(f"{uf.ESPIDF_NO_BLUETOOTH}\n",
+                                                                         encoding="utf-8")
 
         with mock.patch.object(uf, "BRIDGE_SOURCE", self.root / "bridge-source"), \
              mock.patch.object(uf, "FIRMWARE_BUILD_CACHE", self.root / "cache"), \

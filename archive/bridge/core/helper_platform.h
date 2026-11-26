@@ -33,7 +33,10 @@ bool plat_tail(uint32_t *start, uint32_t *end);
 /* Where this helper's Wi-Fi sector is, where it has one. */
 bool plat_wifi_sector(uint32_t *at);
 /* Where the run's record goes (RUN_RECORD_SIZE bytes), in this helper's own
- * region (plat_tail); false where it has no room for one. */
+ * region (plat_tail); false where it has no room for one.  The computer
+ * writes it, and writes it complete as the helper leaves for what the run
+ * wrote (tools/autoflash/run_record.py): left there, it is that run's
+ * history, which no later run carries on. */
 bool plat_record_at(uint32_t *at);
 /* Whether a write of [at, at + length), whole or not, is one the chip's
  * layout allows, past the core's own rules; the reason in `why` where not. */

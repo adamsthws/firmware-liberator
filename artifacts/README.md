@@ -12,8 +12,9 @@ is rebuilt and named. Earlier files are in `git log --all -- artifacts/`.
 
 | File | Purpose | SHA-256 |
 |---|---|---|
-| `autoflash-bridge-esp32c3-5.0.0.ota` | [The bridge](#the-bridge) for an ESP32-C3, wrapped for the stock updater with the S60's model | `5b4a2a5cce067adf4b2ef67e0e04766ea43bf3adf7d5c7c47a5c440751d43ac0` |
-| `autoflash-bridge-esp32-5.0.0.bin` | The bridge for a classic ESP32, as a plain app the run wraps for each device's model | `7dc0fb81eb5c7d0be6202472083aa72994b0fe727c521309c6576897c4066d7a` |
+| `autoflash-bridge-esp32c3-5.0.0.ota` | [The bridge](#the-bridge) for an ESP32-C3, wrapped for the stock updater with the S60's model | `b4158774845a91f12b34bb33f3bb4297ccd6cc1052b0ee8e2f86d41246f5ca3b` |
+| `autoflash-bridge-esp32-5.0.0.bin` | The bridge for a classic ESP32, as a plain app the run wraps for each device's model | `43eea19c67c9e70a76b7ba29cd709f463789749f52cbe489c90e17077065fb3b` |
+| `autoflash-bridge-bk7238-5.0.0.rbl` | The bridge for a BK7238 on the Beken SDK's 4 MB table (the S61's), on LibreTiny: the rt_ota image the stock updater writes into the download slot and the bootloader installs | `914801cd2a426e4e6780a1e22f0f524a53c4279c8017967eacbd4b1e3449eb64` |
 | `tasmota-settings-template-15.6.0.0.bin` | Tasmota's default settings with no Wi-Fi in them, which the run fills in on your computer for official Safeboot and Tasmota to start on, on an ESP32-C3 | `d63f03cb99540407037f36dc8155ec9b02d24425d3b02c52299713233e98f4a5` |
 | `tasmota-settings-template-esp32-15.6.0.0.bin` | The same for a classic ESP32 | `7c790d6d445756cf7124841136a676741fbad33020706a8dd477e3dc51fbef49` |
 | `esphome-sonoff-s60-bootloader-1.2.0.bin` | [ESPHome's bootloader](#esphome-for-espressif-devices) for an ESP32-C3: it replaces Sonoff's when ESPHome is installed, so ESPHome can roll back an update that fails to start | `3792bb665916d69c410c9fd10f69d1a6968e61f2a9e4969829a1c49f9ea6f433` |
@@ -62,8 +63,13 @@ S61's images are sent. The stock 1.2.0 updater does not compare versions (a
 device on 1.2.0 took bridge v5 wrapped as `9.9.9`), but a later Sonoff
 firmware might refuse anything older than itself, so the version must stay
 above every Sonoff release, in at most seven characters.
-`tools/repo/update_firmware.py esp32c3 bridge` and `esp32 bridge` build and
-publish each chip's. Up to 4.4.5 the file named the S60
+`tools/repo/update_firmware.py esp32c3 bridge`, `esp32 bridge` and `bk7238
+bridge` build and publish each chip's. The BK7238's is not wrapped: eWeLink's
+update sends it in CoolKit's FOTA container, made as the S61's other images
+are sent; its RBL header names it `bridge`'s version, with no build time, so
+a build is the same bytes whenever it is made. It writes only the download
+slot, answers no `/update` or `/efuse`, and has no Wi-Fi sector of its own
+([what differs, and why](../archive/bridge/README.md#each-familys-layer)). Up to 4.4.5 the file named the S60
 (`autoflash-bridge-sonoff-s60-*.ota`); the run still recognises a device left
 on an earlier bridge ([old names](../docs/device-names.md#old-names)).
 
