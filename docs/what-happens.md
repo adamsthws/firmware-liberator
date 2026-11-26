@@ -201,7 +201,9 @@ Tasmota is installed part way.
    that keeps devices apart, as a guest network does, lets it join but not
    be found: the installer then takes the details back and puts up its own
    network again, and the tool says so. You can
-   type them on the installer's own page too, at `http://192.168.4.1`. The
+   type them on the installer's own page instead, at `http://192.168.4.1`,
+   then answer no when the tool asks to type them: it waits for the
+   installer on your Wi-Fi the same way, and says why if it is not there. The
    installer keeps them in its memory only, and the password is never shown
    or written to the run's log.
 8. **Update the bootloader** to ESPHome's, which starts Tasmota, ESPHome and

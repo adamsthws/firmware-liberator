@@ -402,11 +402,18 @@ class FindBridgeTests(unittest.TestCase):
                 mock.patch.object(output, "say"):
             found = readout_espressif.find_bridge(ctx, sent=True)
         asked.assert_called_once_with("autoflash-recovery-CDEF", what="reader")
-        gave.assert_called_once_with(ctx, "autoflash-recovery-CDEF")
+        self.assertEqual(gave.call_args.args, (ctx, "autoflash-recovery-CDEF"))
+        self.assertTrue(callable(gave.call_args.kwargs["gone_back"]))
         return found
 
     def test_given_the_wifi_there_it_is_read_over_the_home_network(self):
         self.assertEqual(self.find("192.0.2.52"), "192.0.2.52")
+
+    def test_back_on_sonoff_as_it_was_given_the_wifi_nothing_is_read(self):
+        from tools.autoflash.errors import Abort
+        from tools.autoflash.routes.espressif import installer
+        with self.assertRaisesRegex(Abort, "went back to its Sonoff firmware"):
+            self.find(installer.BACK_ON_SONOFF)
 
     def test_else_it_is_read_through_its_own(self):
         from tools.autoflash import setup_network

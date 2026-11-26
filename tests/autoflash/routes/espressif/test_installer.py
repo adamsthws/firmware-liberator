@@ -432,18 +432,20 @@ class OwnNetworkJoinedTests(unittest.TestCase):
     """The installer's own network joined: recorded for the report, and the
     installer given the Wi-Fi there (give_installer_wifi)."""
 
-    def join(self, given):
+    def join(self, given, resent=(None,)):
         from types import SimpleNamespace
         inputs = {"device_kind": "sonoff-s60"}
         ctx = SimpleNamespace(state=SimpleNamespace(set_input=inputs.__setitem__, input=inputs.get))
-        with mock.patch.object(installer, "resend_if_gone_back", return_value=None), \
+        with mock.patch.object(installer, "resend_if_gone_back", side_effect=resent), \
              mock.patch.object(prompts, "find_ssid", return_value="autoflash-recovery-CDEF"), \
              mock.patch.object(installer, "ask_to_join_bridge"), \
              mock.patch.object(installer, "wait_for_bridge", return_value=None), \
              mock.patch.object(installer, "give_installer_wifi", return_value=given) as gave, \
-             mock.patch.object(output, "mark"):
+             mock.patch.object(output, "mark"), mock.patch.object(output, "rewind"), \
+             mock.patch.object(output, "tell"):
             found = installer.join_bridge(ctx)
-        gave.assert_called_once_with(ctx, "autoflash-recovery-CDEF")
+        self.assertEqual(gave.call_args.args, (ctx, "autoflash-recovery-CDEF"))
+        self.assertTrue(callable(gave.call_args.kwargs["gone_back"]))   # its own wait looks for it gone back too
         return found, inputs
 
     def test_the_bridges_own_network_asked_for_is_recorded_as_the_installer_not_joining(self):
@@ -453,6 +455,12 @@ class OwnNetworkJoinedTests(unittest.TestCase):
 
     def test_given_the_wifi_there_it_is_found_on_the_home_network(self):
         self.assertEqual(self.join("192.0.2.52")[0], "192.0.2.52")
+
+    def test_gone_back_to_sonoff_as_it_was_given_the_wifi_it_is_sent_again(self):
+        # Restarted as it tried the details, the installer gave the device
+        # back to Sonoff's firmware (seen in the emulator): sent again.
+        found, _ = self.join(installer.BACK_ON_SONOFF, resent=(None, "192.0.2.53"))
+        self.assertEqual(found, "192.0.2.53")
 
 
 class GiveInstallerWifiTests(unittest.TestCase):
@@ -466,7 +474,7 @@ class GiveInstallerWifiTests(unittest.TestCase):
             self.outcomes, self.answers, self.writes_ = list(outcomes), list(given), writes
             self.sent = []
 
-        def __call__(self, host):
+        def __call__(self, host, **_):
             self.host = host
             return self
 
@@ -480,8 +488,12 @@ class GiveInstallerWifiTests(unittest.TestCase):
                 raise outcome
             return "Trying them for 20 s"
 
-        def given(self):
-            return self.answers.pop(0)
+        def given(self, tries=3):
+            # Each answer in turn, the last for every look after it.
+            answer = self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
 
     def give(self, helper, *, held=None, env=None, home=(None,), back=(None,), typed=(), unattended=True):
         from types import SimpleNamespace
@@ -501,6 +513,17 @@ class GiveInstallerWifiTests(unittest.TestCase):
             found = installer.give_installer_wifi(ctx, "autoflash-recovery-CDEF")
         self.told = [str(call.args[0]) for call in told.call_args_list + said.call_args_list]
         return found, remembered, asked.call_count, rejoin.call_count, went_home.call_count
+
+    def give_with(self, helper, gone_back, *, held=None):
+        from types import SimpleNamespace
+        ctx = SimpleNamespace(held_wifi=lambda: held, remember_wifi=lambda *a: None)
+        with mock.patch.object(installer, "Helper", helper), \
+             mock.patch.object(prompts, "UNATTENDED", True), \
+             mock.patch.object(installer, "bridge_on_home_network", return_value=None), \
+             mock.patch.object(installer, "ask_to_join_bridge"), mock.patch.object(installer, "back_to_usual_wifi"), \
+             mock.patch.object(output, "tell"), mock.patch.object(output, "say"), \
+             mock.patch.object(output, "private"), mock.patch.object(output, "event"):
+            return (installer.give_installer_wifi(ctx, "autoflash-recovery-CDEF", gone_back=gone_back),)
 
     def test_the_details_held_are_given_and_the_installer_found_at_home(self):
         helper = self.Helper([None])
@@ -614,6 +637,47 @@ class GiveInstallerWifiTests(unittest.TestCase):
         self.assertEqual(asked, 1)
         self.assertIn("    The installer is not on '" + "x" * 40 + "': it refused them (A Wi-Fi name is 1 to 32 bytes).",
                       self.told)
+
+    def test_given_on_its_page_as_asked_it_is_found_on_the_home_network(self):
+        # The person types them on its page, then answers no to typing them
+        # here: carried on through its own network, the run lost it as it
+        # left for the home Wi-Fi.
+        helper = self.Helper([], given=("trying",))
+        found, remembered, asked, rejoined, went_home = self.give(helper, typed=(None,), home=("192.0.2.52",),
+                                                                   unattended=False)
+        self.assertEqual(found, "192.0.2.52")
+        self.assertEqual((helper.sent, remembered, asked, rejoined, went_home), ([], [], 1, 0, 1))
+        self.assertIn("    The installer joined the Wi-Fi typed on its page, at 192.0.2.52.", self.told)
+
+    def test_gone_from_its_network_as_it_tries_those_given_on_its_page_it_is_looked_for_at_home(self):
+        from tools.autoflash.helper_protocol import NoAnswer
+        helper = self.Helper([], given=(NoAnswer("the helper did not answer"),))
+        found, *_ = self.give(helper, typed=(None,), home=("192.0.2.52",), unattended=False)
+        self.assertEqual(found, "192.0.2.52")
+
+    def test_given_on_its_page_and_not_joined_it_says_why_and_asks_again(self):
+        helper = self.Helper([], given=("trying", "not joined: no network of that name", "trying"))
+        found, _, asked, rejoined, went_home = self.give(helper, typed=(None, None), home=(None, "192.0.2.52"),
+                                                         back=(None,), unattended=False)
+        self.assertEqual(found, "192.0.2.52")
+        self.assertEqual((helper.sent, asked, rejoined, went_home), ([], 2, 1, 2))
+        self.assertIn("    The installer is not on the Wi-Fi typed on its page: no network of that name.", self.told)
+
+    def test_back_on_sonoff_as_its_network_is_waited_for_again_it_says_so_to_its_caller(self):
+        gone_back = mock.Mock(return_value=True)
+        helper = self.Helper([None])
+        with mock.patch.object(installer, "wait_for_bridge", return_value=installer.BACK_ON_SONOFF) as waited:
+            found, *_ = self.give_with(helper, gone_back, held=("Home-2G", "a secret"))
+        self.assertEqual(found, installer.BACK_ON_SONOFF)
+        self.assertIs(waited.call_args.kwargs["gone_back"], gone_back)
+
+    def test_declined_with_nothing_given_on_its_page_it_carries_on_through_its_network(self):
+        for said in (None, "not joined: no network of that name"):   # none given, or an earlier try's
+            with self.subTest(said=said):
+                helper = self.Helper([], given=(said,))
+                found, _, asked, _, went_home = self.give(helper, typed=(None,), unattended=False)
+                self.assertIsNone(found)
+                self.assertEqual((asked, went_home), (1, 0))
 
     def test_declined_it_carries_on_through_its_network(self):
         helper = self.Helper([None])
