@@ -652,26 +652,65 @@ class StandInTests(unittest.TestCase):
 
     def test_an_answer_shown_anywhere_waits_its_after(self):
         import tempfile
-        script = textwrap.dedent("""
-            import time
-            print("Stage 9 - Checking ESPHome", flush=True)
-            for n in range(10):
-                time.sleep(0.5)
-                print(f"waiting {n}", flush=True)
-        """)
         with tempfile.TemporaryDirectory() as directory:
+            shown, acted = Path(directory, "shown"), Path(directory, "acted")
+            # Each side's clock where it happens: the run writes on as the
+            # answer comes due, so what it wrote by then does not say when.
+            script = textwrap.dedent(f"""
+                import time
+                print("Stage 9 - Checking ESPHome", flush=True)
+                open({str(shown)!r}, "w").write(repr(time.time()))
+                for n in range(10):
+                    time.sleep(0.5)
+                    print(f"waiting {{n}}", flush=True)
+            """)
             wifi = Path(directory, "wifi")
-            wifi.write_text("#!/bin/sh\n", encoding="utf-8")
+            wifi.write_text(f"#!/bin/sh\n{sys.executable} -c 'import time; print(repr(time.time()))' > {acted}\n",
+                            encoding="utf-8")
             wifi.chmod(0o755)
             answers = [unattended_run.Answer("Checking ESPHome", wifi="join", anywhere=True, after=2)]
             with mock.patch.dict(os.environ, {"PATH": f"{directory}{os.pathsep}{os.environ['PATH']}"}):
                 code, written = unattended_run.record([sys.executable, "-c", script], (80, 24), live=False,
                                                       timeout=60, answers=answers)
+            waited = float(acted.read_text(encoding="utf-8")) - float(shown.read_text(encoding="utf-8"))
         self.assertEqual(code, 0, written)
         self.assertEqual(len(answers[0].typed_at), 1)
-        acted = written[:answers[0].typed_at[0]]
-        self.assertIn(b"waiting 3", acted, "not before two seconds of it showing")
+        self.assertGreaterEqual(waited, 2, "not before two seconds of it showing")
         self.assertEqual(answers[0].saved()["after"], 2)
+
+    def test_an_answer_shown_anywhere_is_done_while_the_run_writes_nothing(self):
+        import tempfile
+        # As the tool's own-network step: its notes written at once, the router
+        # switched on as they show, then nothing written while it waits for the
+        # computer to join - the join done all the same, once its `after` is up.
+        with tempfile.TemporaryDirectory() as directory:
+            router, moved = Path(directory, "router"), Path(directory, "moved")
+            script = textwrap.dedent(f"""
+                import os, sys, time
+                sys.stdout.write("-- Join the installer's Wi-Fi network\\n"
+                                 "        autoflash-recovery-ABCD      (open - no password)\\n")
+                sys.stdout.flush()
+                for _ in range(40):
+                    if os.path.exists({str(moved)!r}):
+                        print("joined", flush=True)
+                        break
+                    time.sleep(0.25)
+                else:
+                    print("never joined", flush=True)
+            """)
+            wifi = Path(directory, "wifi")
+            wifi.write_text(f'#!/bin/sh\necho "$@" >> {moved}\n', encoding="utf-8")
+            wifi.chmod(0o755)
+            answers = [unattended_run.Answer(r"\(open - no password\)", router="on", anywhere=True),
+                       unattended_run.Answer(r"\(open - no password\)", wifi="join", anywhere=True, after=1)]
+            with mock.patch.dict(os.environ, {unattended_run.ROUTER_FILE: str(router),
+                                              "PATH": f"{directory}{os.pathsep}{os.environ['PATH']}"}):
+                code, written = unattended_run.record([sys.executable, "-c", script], (80, 24), live=False,
+                                                      timeout=60, answers=answers)
+            self.assertEqual(router.read_text(encoding="utf-8"), "on\n")
+        self.assertEqual(code, 0, written)
+        self.assertIn(b"joined", written)
+        self.assertNotIn(b"never joined", written)
 
     def test_an_answer_that_fails_is_kept_with_why_and_the_run_goes_on(self):
         import tempfile
