@@ -401,8 +401,10 @@ Sonoff's firmware, as the image that puts it back.
                        and eWeLink identity in, and the system store. None of
                        it is changed by a conversion: the device keeps its own.
   stock-app-*.rbl      Sonoff's firmware, the same for every device of this kind,
-                       made from the public dump of a stock device: what the
-                       device's bootloader installs to go back
+                       as eWeLink offered it to the device (this tool's public
+                       copy where eWeLink's could not be had), its version in
+                       the name: what the device's bootloader installs to go
+                       back. It may be newer than the Sonoff version above.
   backup.json          what this is: offsets, hashes, when
 
 This is the original: nothing rewrites it, and the files are read-only. Keep
