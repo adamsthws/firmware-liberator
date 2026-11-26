@@ -1,0 +1,506 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Adam Matthews <52178922+adamsthws@users.noreply.github.com>
+Date: Thu, 26 Nov 2026 19:53:12 +0000
+Subject: [PATCH] esp8266: a restart without a ROM image enters the loader
+ again
+
+An ESP8266 restarts through its reset vector: a watchdog's reset sets the
+core there, and the NONOS SDK's system_restart jumps there itself. The ROM
+then loads the second-stage loader at flash 0x0 (boot.bin, the RTOS
+SDK's bootloader or Arduino's eboot) and enters it. Without a ROM image
+the emulator stopped there ("unsupported ESP8266 ROM service at
+0x40000080"), so a device never restarted, and the conversion's
+restarts, each into other firmware, could not be run.
+
+Now the reset vector does what the ROM's does: the loader's segments are
+loaded from the flash as it now is, and it is entered on the SDK's stack
+(0x3ffffff0) with PS as the ROM's _start leaves it. RAM and RTC memory
+keep what they held, as across a real restart. What the ROM keeps in its
+own RAM (the ETS tasks, its AES tables, the flash descriptor) starts
+again. A flash with no loader at 0x0 is reported as such.
+
+The core restarts but the chip's clock does not: what it ran stays
+counted, or the device's time ran backwards past zero and a run held to
+the wall's clock all but stopped.
+
+A flash that holds a loader starts as the ROM starts it (parse_loader):
+only the loader at 0x0 is checked, and what follows is the loader's to
+check. An app half written at 0x1000 no longer stops the run before
+boot.bin has looked at it and started another. Started straight at its
+app (no --with-boot), the flash's images are checked as before.
+
+The flash cache starts off, as the chip's does: a run from a loader, and
+each restart, reads no mapped flash (0x40200000) until firmware turns the
+cache on with the ROM's Cache_Read_Enable, and the mapping it names is the
+one read. Sonoff's boot.bin never turns it on, so an app it starts must
+before it reads its own flash; with the cache always on, one that did not
+ran here and would fault on the chip. Started straight at its app, the
+flash is mapped as a loader would have left it.
+
+Cache_Read_Enable's third argument is the cache's size (ESP8266_RTOS_SDK's
+rom_functions.h, SOC_CACHE_SIZE: 1 for 32 KB, 0 for 16 KB). A 32 KB cache
+takes IRAM's 0x40108000 to 0x4010bfff, so a read, a fetch or a write there
+stops the run, the cause named, until a restart or a Cache_Read_Enable
+choosing 16 KB. An app built for 16 KB keeps heap there, and enabling a
+32 KB cache would lose it on the chip.
+
+The RTC's alarm, which the SDK's pm_wait4wakeup waits on, wakes at once
+when its target is already behind the RTC's count. Taken as cycles ahead,
+the target was the counter's whole wrap, about 8 hours, and an app started
+from the loader waited there before its app_main.
+---
+ src/esp/esp_backend.cpp            |   7 +-
+ src/esp/esp_image.cpp              |  12 ++
+ src/esp/esp_image.h                |   5 +
+ src/esp/esp_machine.cpp            |  18 ++-
+ src/esp/esp_machine.h              |   5 +
+ src/esp8266/esp8266_mmio.cpp       |   9 +-
+ src/esp8266/esp8266_rom.cpp        |  32 ++++++
+ src/esp8266/esp8266_rom.h          |   5 +
+ tests/esp8266/test_esp8266_rom.cpp | 178 ++++++++++++++++++++++++++++-
+ tests/temp_file.h                  |  19 +++
+ 10 files changed, 284 insertions(+), 6 deletions(-)
+ create mode 100644 tests/temp_file.h
+
+diff --git a/src/esp/esp_backend.cpp b/src/esp/esp_backend.cpp
+index 69acb52..ed3dcb6 100644
+--- a/src/esp/esp_backend.cpp
++++ b/src/esp/esp_backend.cpp
+@@ -316,7 +316,12 @@ EmulatorBackend *build_esp_backend(const std::string &path, const BuildOptions &
+     }
+     esp::FlashImage layout;
+     esp::Chip chip = options.chip == "ESP32" ? esp::CHIP_ESP32 : esp::CHIP_ESP8266;
+-    if (!esp::parse_flash(bytes, chip, layout, err)) return 0;
++    /* An ESP8266 started from its loader starts as the ROM starts it, and
++     * leaves every image after the loader to the loader; one started straight
++     * at its app has that checked here. */
++    const bool from_loader = options.with_boot && chip == esp::CHIP_ESP8266;
++    if (!(from_loader ? esp::parse_loader(bytes, chip, layout, err) : esp::parse_flash(bytes, chip, layout, err)))
++        return 0;
+     EspBackend *backend = new EspBackend(options);
+     if (!backend->load(bytes, layout, err)) { delete backend; return 0; }
+     if (log) log(strf("Loaded %s flash: %u image(s), %u partition(s).", options.chip.c_str(),
+diff --git a/src/esp/esp_image.cpp b/src/esp/esp_image.cpp
+index ae4c744..fc15e1d 100644
+--- a/src/esp/esp_image.cpp
++++ b/src/esp/esp_image.cpp
+@@ -223,6 +223,18 @@ bool parse_image(const Bytes &data, size_t offset, Chip expected, Image &out, st
+     return true;
+ }
+ 
++bool parse_loader(const Bytes &data, Chip expected, FlashImage &out, std::string *err)
++{
++    out = FlashImage();
++    if (err) err->clear();
++    Image im;
++    if (!parse_image(data, 0, expected, im, err)) return false;
++    out.chip = im.chip;
++    out.images.push_back(im);
++    out.boot_index = out.app_index = 0;
++    return true;
++}
++
+ bool parse_flash(const Bytes &data, Chip expected, FlashImage &out, std::string *err)
+ {
+     out = FlashImage();
+diff --git a/src/esp/esp_image.h b/src/esp/esp_image.h
+index 1b88ba1..3782efc 100644
+--- a/src/esp/esp_image.h
++++ b/src/esp/esp_image.h
+@@ -55,6 +55,11 @@ const char *chip_name(Chip chip);
+ bool parse_image(const Bytes &data, size_t offset, Chip expected, Image &out,
+                  std::string *err = 0);
+ 
++/* Only the second-stage loader at 0x0, as the ROM starts a chip whose flash
++ * holds one: what follows is the loader's to check, not the emulator's (an
++ * app half written there is boot.bin's to refuse, and fall back from). */
++bool parse_loader(const Bytes &data, Chip expected, FlashImage &out, std::string *err = 0);
++
+ /* Accepts full flash or a standalone image. Full-flash app_index is a valid
+  * factory app, or the first valid OTA app; OTA selection state is interpreted
+  * by the real bootloader, not guessed by this parser. A standalone image is
+diff --git a/src/esp/esp_machine.cpp b/src/esp/esp_machine.cpp
+index 2e11ef3..f3662dc 100644
+--- a/src/esp/esp_machine.cpp
++++ b/src/esp/esp_machine.cpp
+@@ -478,7 +478,7 @@ EspMachine::EspMachine(esp::Chip chip)
+     : chip_(chip), cpu_(*this, chip == esp::CHIP_ESP32), cpu1_(*this, true), interrupts_(cpu_), frc_timers_(cpu_), wifi_dma_(*this),
+       active_core_(0), next_core_(0), app_reset_(true), reset_domain_(RESET_NONE), reset_mask_(0), reset_reason_(0), reset_count_(0), rtc_epoch_us_(0), retired_cpu_instructions_(0), gpio_levels_(0), putc1_(0), rom_calls_(0),
+       delay_us_(0), clock_origin_instructions_(0), clock_skipped_cycles_(0), apb_origin_ticks_(0), apb_origin_delay_us_(0), rtc_wake_us_(0), rtc_calibration_us_(0), esp8266_timer_check_ticks_(0), cpu_mhz_(80), xtal_mhz_(chip==esp::CHIP_ESP8266?26:40), flash_window_(0), random_(1),
+-      cache_enabled_(true), stopped_(XTENSA_OK)
++      cache_enabled_(true), cache_takes_iram_(false), stopped_(XTENSA_OK)
+ {
+     initialize_memory();
+     cpu1_.set_processor_id(0xabab);
+@@ -617,7 +617,10 @@ bool EspMachine::load(const Bytes &flash, const esp::FlashImage &layout,
+     rom_calls_=delay_us_=clock_origin_instructions_=clock_skipped_cycles_=0; cpu_mhz_=80; flash_window_=0; random_=1;
+     apb_origin_ticks_=apb_origin_delay_us_=0;
+     rtc_wake_us_=rtc_calibration_us_=esp8266_timer_check_ticks_=0;
+-    cache_enabled_=true; stopped_=XTENSA_OK;
++    /* An ESP8266 starts with its flash cache off: the ROM loads the loader
++     * through SPI reads and leaves mapped flash for firmware to enable
++     * (Cache_Read_Enable). An app started straight has a loader behind it. */
++    cache_enabled_=!(chip_==esp::CHIP_ESP8266 && bootloader); cache_takes_iram_=false; stopped_=XTENSA_OK;
+     const esp::Image &image=layout.images[index];
+     for (size_t i=0; i<image.segments.size(); ++i)
+         if (!load_segment(image.segments[i],error)) return false;
+@@ -766,6 +769,12 @@ bool EspMachine::mmio_write(u32 address,u32 value)
+     return chip_==esp::CHIP_ESP32 ? esp32_mmio_write(address,value) : esp8266_mmio_write(address,value);
+ }
+ 
++/* The IRAM a 32 KB flash cache takes (the RTOS SDK's SOC_CACHE_SIZE 1), and
++ * what a firmware that used it anyway is told. */
++static const u32 CACHE_IRAM_START=0x40108000u,CACHE_IRAM_END=0x4010c000u;
++static const char CACHE_IRAM_FAULT[]=
++    "IRAM 0x40108000-0x4010bfff is the flash cache's: Cache_Read_Enable chose a 32 KB cache (size 1)";
++
+ bool EspMachine::read(u32 address,unsigned size,u32 &value,bool instruction)
+ {
+     if(chip_==esp::CHIP_ESP8266 && (size==1 || size==2 || size==3 || size==4)) {
+@@ -776,6 +785,8 @@ bool EspMachine::read(u32 address,unsigned size,u32 &value,bool instruction)
+             return true;
+         }
+         if(address>=0x40100000u && (u64)address+size<=0x40110000ull) {
++            if(cache_takes_iram_ && address<CACHE_IRAM_END && address+size>CACHE_IRAM_START)
++                return fault(CACHE_IRAM_FAULT,address);
+             value=0;
+             const u8 *p=(const u8 *)regions_[1].bytes.data()+(address-0x40100000u);
+             for(unsigned i=0;i<size;++i) value|=(u32)p[i]<<(i*8);
+@@ -885,6 +896,8 @@ bool EspMachine::write(u32 address,unsigned size,u32 value)
+             return true;
+         }
+         if(address>=0x40100000u && (u64)address+size<=0x40110000ull) {
++            if(cache_takes_iram_ && address<CACHE_IRAM_END && address+size>CACHE_IRAM_START)
++                return fault(CACHE_IRAM_FAULT,address);
+             char *p=&regions_[1].bytes[address-0x40100000u];
+             for(unsigned i=0;i<size;++i) p[i]=(char)(value>>(8*i));
+             return true;
+@@ -1316,6 +1329,7 @@ bool EspMachine::rom_service(u32 address,XtensaResult &result)
+     case ROM_CACHE_ON:
+         if(chip_==esp::CHIP_ESP8266) {
+             cache_enabled_=true;flash_window_=(b&3)*0x100000u+(a&1)*0x80000u;
++            cache_takes_iram_=(c&1)!=0;
+         } else if(a>1)ok=fault("invalid ESP32 cache core",a);
+         else {
+             u32 control=0x3ff00040+a*0x18;
+diff --git a/src/esp/esp_machine.h b/src/esp/esp_machine.h
+index 489f328..4e38bbb 100644
+--- a/src/esp/esp_machine.h
++++ b/src/esp/esp_machine.h
+@@ -121,6 +121,11 @@ private:
+     u64 rtc_wake_us_, rtc_calibration_us_, esp8266_timer_check_ticks_;
+     u32 cpu_mhz_, xtal_mhz_, flash_window_, random_;
+     bool cache_enabled_;
++    /* Cache_Read_Enable's third argument (SOC_CACHE_SIZE in the RTOS SDK's
++     * rom_functions.h) chose a 32 KB flash cache: IRAM's 0x40108000 to
++     * 0x4010bfff is then the cache's, not the firmware's, until a restart or
++     * a Cache_Read_Enable choosing 16 KB. */
++    bool cache_takes_iram_;
+     XtensaResult stopped_;
+ 
+     void initialize_memory();
+diff --git a/src/esp8266/esp8266_mmio.cpp b/src/esp8266/esp8266_mmio.cpp
+index 7ceec73..dfa13af 100644
+--- a/src/esp8266/esp8266_mmio.cpp
++++ b/src/esp8266/esp8266_mmio.cpp
+@@ -787,8 +787,13 @@ bool EspMachine::esp8266_mmio_write(u32 address,u32 value)
+     case 0x60000708u:
+         if((value&(1u<<20)) && !(registers_[address]&(1u<<20))) {
+             u32 current=(u32)(elapsed_us()*150000/1000000);
+-            u32 cycles=registers_[0x60000704u]-current;
+-            rtc_wake_us_=elapsed_us()+((u64)cycles*1000000+149999)/150000;
++            /* A target the RTC's count has already passed wakes at once, as
++             * the SDK's pm_wait4wakeup expects; taken as cycles ahead, it was
++             * the counter's whole wrap, 8 hours, and the device waited them. */
++            const s32 ahead=(s32)(registers_[0x60000704u]-current);
++            const u64 cycles=ahead>0?(u64)ahead:0;
++            rtc_wake_us_=elapsed_us()+(cycles*1000000+149999)/150000;
++            if(!rtc_wake_us_)rtc_wake_us_=1;
+         }
+         registers_[address]=value;return true;
+     case 0x60000724u:registers_[0x60000720u]&=~value;registers_[0x60000728u]&=~value;return true;
+diff --git a/src/esp8266/esp8266_rom.cpp b/src/esp8266/esp8266_rom.cpp
+index f121db3..4923ac2 100644
+--- a/src/esp8266/esp8266_rom.cpp
++++ b/src/esp8266/esp8266_rom.cpp
+@@ -266,6 +266,38 @@ bool EspMachine::esp8266_rom_service(u32 address, XtensaResult &result)
+     u32 arg[6];
+     for (unsigned i = 0; i < 6; ++i) arg[i] = cpu.rom_argument(i);
+     u32 ret = 0;
++    if (address == RESET_VECTOR) {
++        /* RAM and RTC memory keep what they held, as across a real restart;
++         * what the ROM keeps in its own RAM starts again, and the flash
++         * cache is off until firmware enables it, as at power-on. */
++        esp::Image loader;
++        std::string error;
++        if (!esp::parse_image(flash_, 0, esp::CHIP_ESP8266, loader, &error)) {
++            diagnostic_ = "reset: no second-stage loader at flash 0x0: " + error;
++            result = XTENSA_EXCEPTION;
++            return true;
++        }
++        for (size_t i = 0; i < loader.segments.size(); ++i)
++            if (!load_segment(loader.segments[i], &error)) {
++                diagnostic_ = "reset: " + error;
++                result = XTENSA_EXCEPTION;
++                return true;
++            }
++        for (unsigned i = 0; i < ETS_PRIORITIES; ++i) rom8266_.tasks[i] = EtsTask();
++        rom8266_.idle_handler = rom8266_.idle_argument = 0;
++        putc1_ = 0; output_stack_.clear(); flash_window_ = 0; cache_enabled_ = false; cache_takes_iram_ = false;
++        esp8266_rom_data();
++        initialize_flash_descriptor();
++        /* The core restarts, the chip's clock does not: what it ran stays
++         * counted, or the device's time would run backwards past zero. */
++        retired_cpu_instructions_ += cpu.instructions();
++        cpu.reset(loader.entry_point);
++        cpu.set_reg(1, BOOT_STACK);
++        cpu.set_special(XT_SR_PS, 0x20);    /* as the ROM's _start leaves it */
++        ++rom_calls_;
++        result = XTENSA_OK;
++        return true;
++    }
+     if (address == PHY_GET_ROMFUNCS) {
+         /* The table lives in the ROM's data RAM; each slot is its own trap so
+          * a call through it names its slot. */
+diff --git a/src/esp8266/esp8266_rom.h b/src/esp8266/esp8266_rom.h
+index 126523c..a400a16 100644
+--- a/src/esp8266/esp8266_rom.h
++++ b/src/esp8266/esp8266_rom.h
+@@ -73,6 +73,11 @@ const unsigned ETS_PRIORITIES = 33;
+ /* ets_post's results: queued, or the task absent or its queue full. */
+ const u32 ETS_OK = 0, ETS_FULL = 1;
+ 
++/* The reset vector, where a restart (a watchdog's, or software jumping
++ * there as system_restart does) enters the ROM, which loads the
++ * second-stage loader at flash 0x0 and enters it; the SDK's stack top. */
++const u32 RESET_VECTOR = 0x40000080u, BOOT_STACK = 0x3ffffff0u;
++
+ struct EtsTask {
+     u32 handler, queue, length, head, count;
+     EtsTask() : handler(0), queue(0), length(0), head(0), count(0) {}
+diff --git a/tests/esp8266/test_esp8266_rom.cpp b/tests/esp8266/test_esp8266_rom.cpp
+index a6cbba2..e695a48 100644
+--- a/tests/esp8266/test_esp8266_rom.cpp
++++ b/tests/esp8266/test_esp8266_rom.cpp
+@@ -1,7 +1,9 @@
+ #include "esp/esp_machine.h"
++#include "emulator_backend.h"
+ #include "esp8266/esp8266_rom.h"
+ #include "wpa2.h"
+ #include "crypto_prims.h"
++#include "temp_file.h"
+ #include <stdio.h>
+ 
+ /* The ESP8266 ROM functions emulated without a ROM image, each called as
+@@ -283,11 +285,185 @@ bool ets_scheduler()
+     CHECK(call(m,ETS_POST,33,0,0) && cpu.reg(2)==ETS_FULL);
+     return true;
+ }
++
++/* A one-segment e9 image of three bytes of code at entry, with its checksum. */
++Bytes loader_image(u32 entry)
++{
++    Bytes code("\x20\x20\xf0",3);
++    Bytes out("\xe9\x01\x00\x20",4);
++    for (unsigned i=0;i<4;++i) out.push_back((char)(entry>>(i*8)));
++    for (unsigned i=0;i<4;++i) out.push_back((char)(entry>>(i*8)));
++    for (unsigned i=0;i<4;++i) out.push_back((char)((u32)code.size()>>(i*8)));
++    out+=code;
++    u8 sum=0xef;for (size_t i=0;i<code.size();++i) sum^=(u8)code[i];
++    while ((out.size()+1)%16) out.push_back('\0');
++    out.push_back((char)sum);
++    return out;
++}
++
++/* A flash with a loader at 0x0 starts from it, as the ROM starts it, whatever
++ * follows: an app half written at 0x1000 is the loader's to refuse. Started
++ * straight at its app, the flash's images are checked as before. */
++bool loader_checks_what_follows()
++{
++    Bytes flash(0x100000,'\xff');const Bytes loader=loader_image(0x40108000u);flash.replace(0,loader.size(),loader);
++    Bytes app=loader_image(0x40100000u);app[app.size()-1]^=0x55;          /* its checksum spoilt */
++    flash.replace(0x1000,app.size(),app);
++    esp::FlashImage layout;std::string error;
++    CHECK(!esp::parse_flash(flash,esp::CHIP_ESP8266,layout,&error) && error.find("checksum")!=std::string::npos);
++    CHECK(esp::parse_loader(flash,esp::CHIP_ESP8266,layout,&error) && layout.images.size()==1 && layout.boot_index==0);
++    const TempFile file("esp8266_loader_first");const std::string &path=file.path();
++    FILE *f=fopen(path.c_str(),"wb");CHECK(f);
++    const bool written=fwrite(flash.data(),1,flash.size(),f)==flash.size();
++    CHECK(fclose(f)==0 && written);
++    BuildOptions options;options.chip="ESP8266";options.with_boot=true;
++    EmulatorBackend *backend=build_backend(path,options,0,&error);
++    CHECK(backend!=0);delete backend;
++    options.with_boot=false;
++    backend=build_backend(path,options,0,&error);
++    CHECK(backend==0 && error.find("checksum")!=std::string::npos);
++    return true;
++}
++
++/* Mapped flash (0x40200000) reads only while the cache is on: the chip
++ * starts with it off, and firmware turns it on with the ROM's
++ * Cache_Read_Enable(odd_even, mb_count, size), naming which part of the
++ * flash it maps. Sonoff's boot.bin never does; the app it starts must. */
++bool cache_off_until_enabled()
++{
++    using namespace esp8266_hle;
++    const u32 CACHE_READ_ENABLE=0x40004678u,CACHE_READ_DISABLE=0x400047f0u,IROM=0x40200000u;
++    Bytes flash(0x200000,'\xff');const Bytes loader=loader_image(0x40108000u);flash.replace(0,loader.size(),loader);
++    flash.replace(0x1000,4,"app1");flash.replace(0x81000,4,"app2");flash.replace(0x101000,4,"app3");
++    esp::FlashImage layout;std::string error;CHECK(esp::parse_loader(flash,esp::CHIP_ESP8266,layout,&error));
++    EspMachine m(esp::CHIP_ESP8266);CHECK(m.load(flash,layout,true,&error));
++    u32 v=0;
++    CHECK(!m.read(IROM+0x1000,4,v,false) && m.diagnostic().find("flash cache disabled")!=std::string::npos);
++    CHECK(!m.read(IROM+0x1000,3,v,true));
++    CHECK(m.write(0x40107000u,4,0x0020f0u));                 /* nop: somewhere to return */
++    XtensaCpu &cpu=m.cpu();
++    cpu.set_reg(0,0x40107000u);cpu.set_reg(2,0);cpu.set_reg(3,0);cpu.set_reg(4,1);cpu.set_pc(CACHE_READ_ENABLE);
++    CHECK(m.step()==XTENSA_OK && cpu.pc()==0x40107000u);
++    CHECK(m.read(IROM+0x1000,4,v,false) && v==0x31707061u);   /* "app1" */
++    CHECK(m.read(IROM+0x81000,4,v,false) && v==0x32707061u);
++    /* The upper half of the first megabyte at the window's start, then the
++     * second megabyte. */
++    cpu.set_reg(0,0x40107000u);cpu.set_reg(2,1);cpu.set_reg(3,0);cpu.set_pc(CACHE_READ_ENABLE);
++    CHECK(m.step()==XTENSA_OK && m.read(IROM+0x1000,4,v,false) && v==0x32707061u);
++    cpu.set_reg(0,0x40107000u);cpu.set_reg(2,0);cpu.set_reg(3,1);cpu.set_pc(CACHE_READ_ENABLE);
++    CHECK(m.step()==XTENSA_OK && m.read(IROM+0x1000,4,v,false) && v==0x33707061u);
++    cpu.set_reg(0,0x40107000u);cpu.set_pc(CACHE_READ_DISABLE);
++    CHECK(m.step()==XTENSA_OK && !m.read(IROM+0x1000,4,v,false));
++    /* A restart turns it off again. */
++    cpu.set_reg(0,0x40107000u);cpu.set_reg(2,0);cpu.set_reg(3,0);cpu.set_pc(CACHE_READ_ENABLE);
++    CHECK(m.step()==XTENSA_OK && m.read(IROM+0x1000,4,v,false));
++    cpu.set_pc(RESET_VECTOR);
++    CHECK(m.step()==XTENSA_OK && !m.read(IROM+0x1000,4,v,false));
++    /* Started straight at its app, the flash is mapped as a loader left it. */
++    EspMachine direct(esp::CHIP_ESP8266);CHECK(direct.load(flash,image(),false));
++    CHECK(direct.read(IROM+0x1000,4,v,false) && v==0x31707061u);
++    return true;
++}
++
++/* Cache_Read_Enable's third argument is the cache's size (the RTOS SDK's
++ * SOC_CACHE_SIZE: 1 for 32 KB, 0 for 16 KB). A 32 KB cache takes IRAM's
++ * 0x40108000 to 0x4010bfff: a firmware built for 16 KB, which keeps its heap
++ * there, would lose it to the cache on the chip, so here it stops, named. */
++bool cache_size_takes_iram()
++{
++    using namespace esp8266_hle;
++    const u32 CACHE_READ_ENABLE=0x40004678u,TAKEN=0x40108000u,TAKEN_END=0x4010c000u;
++    Bytes flash(0x100000,'\xff');const Bytes loader=loader_image(0x40107800u);flash.replace(0,loader.size(),loader);
++    esp::FlashImage layout;std::string error;CHECK(esp::parse_loader(flash,esp::CHIP_ESP8266,layout,&error));
++    EspMachine m(esp::CHIP_ESP8266);CHECK(m.load(flash,layout,true,&error));
++    CHECK(m.write(0x40107000u,4,0x0020f0u));                 /* nop: somewhere to return */
++    CHECK(m.write(TAKEN,4,0x11223344u) && m.write(TAKEN_END-4,4,0x55667788u));
++    XtensaCpu &cpu=m.cpu();
++    u32 v=0;
++    /* 16 KB: the IRAM stays the firmware's. */
++    cpu.set_reg(0,0x40107000u);cpu.set_reg(2,0);cpu.set_reg(3,0);cpu.set_reg(4,0);cpu.set_pc(CACHE_READ_ENABLE);
++    CHECK(m.step()==XTENSA_OK && m.read(TAKEN,4,v,false) && v==0x11223344u && m.write(TAKEN,4,0x11223344u));
++    /* 32 KB: a read, a fetch or a write there stops, the cause named. */
++    cpu.set_reg(0,0x40107000u);cpu.set_reg(2,0);cpu.set_reg(3,0);cpu.set_reg(4,1);cpu.set_pc(CACHE_READ_ENABLE);
++    CHECK(m.step()==XTENSA_OK);
++    CHECK(!m.read(TAKEN,4,v,false) && m.diagnostic().find("flash cache's")!=std::string::npos &&
++          m.diagnostic().find("32 KB")!=std::string::npos);
++    CHECK(!m.read(TAKEN_END-1,1,v,true));
++    CHECK(!m.read(TAKEN-2,4,v,false));                        /* one straddling into it */
++    CHECK(!m.write(TAKEN+0x100,4,0));
++    CHECK(m.read(TAKEN-4,4,v,false) && m.read(TAKEN_END,4,v,false) && m.write(0x40107ffcu,4,0));
++    /* 16 KB again, and a restart, give it back. */
++    cpu.set_reg(0,0x40107000u);cpu.set_reg(2,0);cpu.set_reg(3,0);cpu.set_reg(4,0);cpu.set_pc(CACHE_READ_ENABLE);
++    CHECK(m.step()==XTENSA_OK && m.read(TAKEN,4,v,false) && v==0x11223344u);
++    cpu.set_reg(0,0x40107000u);cpu.set_reg(4,1);cpu.set_pc(CACHE_READ_ENABLE);
++    CHECK(m.step()==XTENSA_OK && !m.read(TAKEN,4,v,false));
++    cpu.set_pc(RESET_VECTOR);
++    CHECK(m.step()==XTENSA_OK && m.read(TAKEN_END-4,4,v,false) && v==0x55667788u);
++    return true;
++}
++
++/* The RTC alarm the SDK's pm_wait4wakeup waits on (target 0x60000704, armed
++ * by bit 20 of 0x60000708, seen in 0x60000728): a target its 150 kHz count
++ * has already passed, as a restart's start-up can leave one, wakes at once
++ * rather than after the counter's whole wrap. */
++bool rtc_wake_already_past()
++{
++    using namespace esp8266_hle;
++    const u32 ETS_DELAY_US=0x40002eccu;
++    EspMachine m(esp::CHIP_ESP8266);u32 v=0;
++    CHECK(m.load(Bytes(0x100000,'\xff'),image(),false));
++    XtensaCpu &cpu=m.cpu();
++    cpu.set_reg(0,0x40100000u);cpu.set_reg(2,2000);cpu.set_pc(ETS_DELAY_US);
++    CHECK(m.step()==XTENSA_OK && m.read(0x6000071c,4,v,false) && v==300);
++    CHECK(m.write(0x60000704,4,150) && m.write(0x60000708,4,1u<<20));
++    CHECK(m.read(0x60000728,4,v,false) && (v&1));             /* already past: at once */
++    CHECK(m.read(0x60000708,4,v,false) && !(v&(1u<<20)));
++    CHECK(m.write(0x60000724,4,1) && m.write(0x60000708,4,0));
++    CHECK(m.write(0x60000704,4,300+150) && m.write(0x60000708,4,1u<<20));
++    CHECK(m.read(0x60000728,4,v,false) && !(v&1));            /* ahead: it waits */
++    cpu.set_reg(0,0x40100000u);cpu.set_reg(2,1000);cpu.set_pc(ETS_DELAY_US);
++    CHECK(m.step()==XTENSA_OK && m.read(0x60000728,4,v,false) && (v&1));
++    return true;
++}
++
++/* A restart without a ROM image: the loader at flash 0x0 again. */
++bool reset_enters_the_loader()
++{
++    using namespace esp8266_hle;
++    const u32 entry=0x40108000u;
++    Bytes flash(0x100000,'\xff');const Bytes loader=loader_image(entry);flash.replace(0,loader.size(),loader);
++    EspMachine m(esp::CHIP_ESP8266);CHECK(m.load(flash,image(),false));
++    XtensaCpu &cpu=m.cpu();
++    CHECK(m.write(0x60001100u,4,0x5a5a1234u));              /* RTC user memory */
++    /* Some time run first: 800 instructions of a loop, 10 us at 80 MHz. */
++    CHECK(m.write(0x40107000u,4,0x00ffff06u));               /* j . (a loop on itself) */
++    cpu.set_pc(0x40107000u);
++    for (unsigned i=0;i<800;++i) CHECK(m.step()==XTENSA_OK);
++    const u64 ran=m.instructions(),time=m.elapsed_us();
++    CHECK(m.write(0x3fff8000u,4,0x77665544u));              /* RAM */
++    CHECK(call(m,ETS_TASK,0x40100100u,2,0x3fff0000u,2) && call(m,ETS_POST,2,1,1));
++    /* As system_restart leaves it: a jump to the reset vector. */
++    cpu.set_pc(RESET_VECTOR);
++    CHECK(m.step()==XTENSA_OK);
++    CHECK(cpu.pc()==entry && cpu.reg(1)==BOOT_STACK);
++    /* The chip's clock runs on across the restart, never back. */
++    CHECK(ran>0 && m.instructions()>ran && m.elapsed_us()>=time && m.elapsed_us()<time+1000);
++    u32 v=0;CHECK(m.read(entry,3,v,true) && v==0xf02020);
++    CHECK(m.read(0x60001100u,4,v,false) && v==0x5a5a1234u);
++    CHECK(m.read(0x3fff8000u,4,v,false) && v==0x77665544u);
++    /* The ROM's scheduler starts empty. */
++    CHECK(call(m,ETS_POST,2,1,1) && cpu.reg(2)==ETS_FULL);
++    /* No loader: said so. */
++    EspMachine bare(esp::CHIP_ESP8266);CHECK(bare.load(Bytes(0x100000,'\xff'),image(),false));
++    bare.cpu().set_pc(RESET_VECTOR);
++    CHECK(bare.step()==XTENSA_EXCEPTION && bare.diagnostic().find("no second-stage loader")!=std::string::npos);
++    return true;
++}
+ }
+ 
+ int esp8266_rom_tests()
+ {
+     checks=0;
+-    if(!phy_table_and_analog_i2c() || !gpio_helpers() || !wpa_crypto() || !rom_aes() || !ets_scheduler()) return -1;
++    if(!phy_table_and_analog_i2c() || !gpio_helpers() || !wpa_crypto() || !rom_aes() || !ets_scheduler() || !reset_enters_the_loader() || !loader_checks_what_follows() || !cache_off_until_enabled() || !cache_size_takes_iram() || !rtc_wake_already_past()) return -1;
+     return checks;
+ }
+diff --git a/tests/temp_file.h b/tests/temp_file.h
+new file mode 100644
+index 0000000..36b2f4a
+--- /dev/null
++++ b/tests/temp_file.h
+@@ -0,0 +1,19 @@
++#pragma once
++#include "common.h"
++
++/* A file of its own in the temporary directory, removed however the test
++ * that made it ends: tests run side by side, and a check that fails returns
++ * early. */
++class TempFile
++{
++public:
++    explicit TempFile(const char *prefix, const char *suffix = ".bin")
++        : path_(make_temp_file(prefix, suffix)) {}
++    ~TempFile() { if (!path_.empty()) remove_file(path_); }
++    const std::string &path() const { return path_; }
++
++private:
++    TempFile(const TempFile &);
++    TempFile &operator=(const TempFile &);
++    std::string path_;
++};

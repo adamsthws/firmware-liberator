@@ -11,6 +11,7 @@ version's power meter.
 |---|---|---|
 | [The Espressif emulator](#the-espressif-emulator) | the ESP32-C3 and the classic ESP32, under QEMU | [tools/espressif/emulator/](../tools/espressif/emulator/README.md) |
 | [The Beken emulator](#the-beken-emulator) | the BK7238, under BekenEmulator | [tools/beken/emulator/](../tools/beken/emulator/README.md) |
+| [The ESP8266 emulator](#the-esp8266-emulator) (being built) | the ESP8266, under bekensim | [tools/espressif/emulator/esp8266/](../tools/espressif/emulator/esp8266/README.md) |
 
 This page is how to use them; how each works is in its README, beside its
 code.
@@ -952,3 +953,52 @@ only to its relay switching, not to a meter seeing it.
   its config names - not that those are the device's.
 - **A Linux computer only.** `beken-emu.sh computer` is a Linux container; the
   Espressif emulator's [Windows](#on-windows) set-up has no Beken counterpart yet.
+
+## The ESP8266 emulator
+
+`tools/espressif/emulator/esp8266/` runs ESP8266 Sonoff devices' firmware
+under bekensim, the C++ rewrite of BekenEmulator, with
+[this project's patches](../tools/bekensim/README.md). It is being built, and
+does not convert a device yet: it boots a device's flash, from boot.bin to
+the firmware's Wi-Fi, on no network. The chip's mask ROM is Espressif's and
+not published, so the emulator does what each of its functions does instead
+of running it: no ROM image is needed.
+
+### What you need (ESP8266)
+
+- **Docker.** Each command first pulls the emulator's image, or builds it
+  where it is not published.
+- **No firmware of your own.** `esp8266-emu.sh flash` builds the flash a test
+  boots from files others publish ([how](../tools/espressif/emulator/esp8266/README.md#the-flash-it-boots)).
+
+### Using it (ESP8266)
+
+```sh
+tools/espressif/emulator/esp8266/esp8266-emu.sh flash        # a Sonoff S26 on 3.8.2, into captures/emulation/esp8266/flash.bin
+tools/espressif/emulator/esp8266/esp8266-emu.sh run          # boot it, its serial log on your terminal; Ctrl-C ends it
+tools/espressif/emulator/esp8266/esp8266-emu.sh run --flash-persist --control 0   # keep what it writes; handle it as it runs
+tools/espressif/emulator/esp8266/esp8266-emu.sh run captures/your-flash.bin      # any 1 MB ESP8266 flash under this checkout
+tools/espressif/emulator/esp8266/esp8266-emu.sh test         # the emulator's own unit tests
+tools/espressif/emulator/esp8266/esp8266-emu.sh stop
+```
+
+`esp8266-emu.sh` with no argument lists the rest. Its options are spelt as
+the other emulators': `--rebuild`, and `--instance N` (1-99) for another
+device beside the first.
+
+With `--control 0`, the run logs `[CONTROL] 127.0.0.1:PORT`: a line sent
+there is answered by one line. `status`, `gpio PIN 0|1|-` (a button pressed,
+let go), `outputs` (the relay), `cut-at erase|program:ADDRESS[:N]` (the power
+cut at that write) and `power off`
+([more](../tools/espressif/emulator/esp8266/README.md#handling-it-while-it-runs)).
+
+### Known gaps (ESP8266)
+
+- **No network.** The device's radio joins an access point bekensim's own
+  network gives it (`--wifi --wifi-peer ap --wifi-ssid NAME`), but nothing
+  else on your computer can reach it yet, so no stub, no tool, no conversion.
+- **The donor's own stores are as published.** The test flash's MAC is made
+  up; its device id and key, in stores the firmware keeps encrypted, are
+  not yet.
+- **One device.** The S26's public dump; FlashDumps' others (the Mini R2,
+  POW R2, TH and Dual R2) are not tried yet, and no S20 dump is published.

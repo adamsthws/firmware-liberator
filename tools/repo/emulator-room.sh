@@ -1,8 +1,32 @@
 # shellcheck shell=bash
 # What every emulator script shares, sourced by tools/espressif/emulator/emu.sh,
-# tools/espressif/emulator/unattended-test.sh, tools/beken/emulator/beken-emu.sh
-# and tools/espressif/emulator/windows-test.sh; and by website/scripts/preview.sh,
+# tools/espressif/emulator/unattended-test.sh, tools/beken/emulator/beken-emu.sh,
+# tools/espressif/emulator/esp8266/esp8266-emu.sh and
+# tools/espressif/emulator/windows-test.sh; and by website/scripts/preview.sh,
 # for checkout_files and LOCAL_API_IMAGE.
+
+# fetch_published REPO COMMIT DEST PATTERN... - the files a git repository publishes
+# at COMMIT whose paths match the sparse-checkout PATTERNs, into DEST by their
+# names, those already there kept: how an emulator gets firmware others publish,
+# never from this repository.
+fetch_published() {
+    local repo=$1 commit=$2 dest=$3 work f
+    shift 3
+    mkdir -p "$dest"
+    work=$(mktemp -d "$dest.XXXXXX.part")
+    git init -q "$work"
+    git -C "$work" remote add origin "$repo"
+    git -C "$work" sparse-checkout set --no-cone "$@"
+    if ! git -C "$work" fetch -q --depth 1 --filter=blob:none origin "$commit" ||
+       ! git -C "$work" -c advice.detachedHead=false checkout -q "$commit"; then
+        rm -rf "$work"
+        return 1
+    fi
+    while IFS= read -r -d '' f; do
+        [ -e "$dest/$(basename "$f")" ] || cp "$f" "$dest/"
+    done < <(find "$work" -path "$work/.git" -prune -o -type f -print0)
+    rm -rf "$work"
+}
 
 # checkout_files SRC - the files git tracks or would in SRC, NUL-separated: what an
 # emulated computer's copy of the checkout holds.

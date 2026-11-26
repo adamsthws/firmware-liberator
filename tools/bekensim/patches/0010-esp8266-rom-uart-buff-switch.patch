@@ -1,0 +1,88 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Adam Matthews <52178922+adamsthws@users.noreply.github.com>
+Date: Thu, 26 Nov 2026 20:24:59 +0000
+Subject: [PATCH] esp8266: the ROM's uart_buff_switch and ets_uart_putc1
+
+Arduino's ESP8266 core calls the ROM's uart_buff_switch as Serial starts,
+choosing which UART the ROM's own printing and receiving use, and
+Tasmota stopped there. The emulated ROM's printing is UART0's, which is
+what firmware asks for: a switch to another is named once on the log.
+
+Arduino's crash report prints through ets_uart_putc1, so a Tasmota that
+crashed stopped the run at it, its report never seen. It prints as the
+ROM's does: '\r' left out, '\n' sent as "\r\n", the character returned.
+---
+ src/esp8266/esp8266_rom.cpp        |  7 +++++++
+ src/esp8266/esp8266_rom.h          |  7 +++++++
+ tests/esp8266/test_esp8266_rom.cpp | 18 +++++++++++++++++-
+ 3 files changed, 31 insertions(+), 1 deletion(-)
+
+diff --git a/src/esp8266/esp8266_rom.cpp b/src/esp8266/esp8266_rom.cpp
+index a9672a3..a203393 100644
+--- a/src/esp8266/esp8266_rom.cpp
++++ b/src/esp8266/esp8266_rom.cpp
+@@ -669,6 +669,13 @@ bool EspMachine::esp8266_rom_service(u32 address, XtensaResult &result)
+     } else if (address == XTOS_SET_MIN_INTLEVEL) {
+         ret = cpu.special(XT_SR_PS);
+         if ((ret & 15u) < (arg[0] & 15u)) cpu.set_special(XT_SR_PS, (ret & ~15u) | (arg[0] & 15u));
++    } else if (address == UART_BUFF_SWITCH) {
++        if (arg[0] && rom8266_.noted.insert(address).second)
++            note(strf("[ROM] uart_buff_switch(%u): the ROM's printing stays on UART0", arg[0]));
++    } else if (address == ETS_UART_PUTC1) {
++        ret = arg[0] & 0xffu;
++        if (ret == '\n') uart_transmit(0, '\r');
++        if (ret != '\r') uart_transmit(0, (u8)ret);
+     } else if (address == XTOS_UNHANDLED_INTERRUPT) {
+     } else if (address >= GPIO_INIT && address <= GPIO_INTR_ACK) {
+         u32 value = 0;
+diff --git a/src/esp8266/esp8266_rom.h b/src/esp8266/esp8266_rom.h
+index 44e8a99..5565b31 100644
+--- a/src/esp8266/esp8266_rom.h
++++ b/src/esp8266/esp8266_rom.h
+@@ -104,6 +104,13 @@ const u32 LEVEL1_INTERRUPTS = 0x3fffu;
+ const unsigned INTR_LOCK_LEVEL = 3;
+ const unsigned INTERRUPTS = 32;
+ 
++/* uart_buff_switch(n): which UART the ROM's own printing and receiving use.
++ * The emulated ROM's are UART0's. */
++const u32 UART_BUFF_SWITCH = 0x400038a4u;
++/* ets_uart_putc1(c): c on that UART, cooked: '\r' left out, '\n' sent as
++ * "\r\n"; it returns c. Arduino's crash report prints through it. */
++const u32 ETS_UART_PUTC1 = 0x40001dccu;
++
+ struct Handler {
+     u32 function, argument;
+     Handler() : function(0), argument(0) {}
+diff --git a/tests/esp8266/test_esp8266_rom.cpp b/tests/esp8266/test_esp8266_rom.cpp
+index d138d1e..4a4f44f 100644
+--- a/tests/esp8266/test_esp8266_rom.cpp
++++ b/tests/esp8266/test_esp8266_rom.cpp
+@@ -563,11 +563,27 @@ bool otp_partial_reads()
+     CHECK(!m.read(0x60000301u,1,part,false));
+     return true;
+ }
++
++/* uart_buff_switch: the emulated ROM prints on UART0; a switch elsewhere
++ * is named. */
++bool uart_buff_switch()
++{
++    using namespace esp8266_hle;
++    EspMachine m(esp::CHIP_ESP8266);CHECK(m.load(Bytes(0x100000,'\xff'),image(),false));
++    CHECK(call(m,UART_BUFF_SWITCH,0) && m.take_notes().empty());
++    CHECK(call(m,UART_BUFF_SWITCH,1) && call(m,UART_BUFF_SWITCH,1));
++    CHECK(m.take_notes()=="[ROM] uart_buff_switch(1): the ROM's printing stays on UART0\n");
++    /* ets_uart_putc1, cooked. */
++    const char *sent="a\rb\n";
++    for (const char *c=sent;*c;++c) CHECK(call(m,ETS_UART_PUTC1,(u8)*c) && m.cpu().reg(2)==(u8)*c);
++    CHECK(m.uart()=="ab\r\n");
++    return true;
++}
+ }
+ 
+ int esp8266_rom_tests()
+ {
+     checks=0;
+-    if(!phy_table_and_analog_i2c() || !gpio_helpers() || !wpa_crypto() || !rom_aes() || !ets_scheduler() || !reset_enters_the_loader() || !loader_checks_what_follows() || !cache_off_until_enabled() || !cache_size_takes_iram() || !rtc_wake_already_past() || !xtos_dispatch() || !roundup2() || !otp_partial_reads()) return -1;
++    if(!phy_table_and_analog_i2c() || !gpio_helpers() || !wpa_crypto() || !rom_aes() || !ets_scheduler() || !reset_enters_the_loader() || !loader_checks_what_follows() || !cache_off_until_enabled() || !cache_size_takes_iram() || !rtc_wake_already_past() || !xtos_dispatch() || !roundup2() || !otp_partial_reads() || !uart_buff_switch()) return -1;
+     return checks;
+ }

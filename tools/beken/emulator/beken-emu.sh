@@ -170,18 +170,7 @@ ensure() {
 # from this one: the paths given (sparse-checkout patterns) from its firmwares/,
 # at the pinned commit, into captures/emulation/beken/firmwares/.
 fetch_firmwares() {
-    local work f
-    mkdir -p "$FIRMWARES"
-    work=$(mktemp -d "$FIRMWARES.XXXXXX.part")
-    trap 'rm -rf "$work"' EXIT
-    git init -q "$work"
-    git -C "$work" remote add origin "$UPSTREAM_REPO"
-    git -C "$work" sparse-checkout set --no-cone "$@"
-    git -C "$work" fetch -q --depth 1 --filter=blob:none origin "$UPSTREAM_COMMIT"
-    git -C "$work" -c advice.detachedHead=false checkout -q "$UPSTREAM_COMMIT"
-    for f in "$work"/firmwares/*; do [ -e "$FIRMWARES/$(basename "$f")" ] || cp "$f" "$FIRMWARES/"; done
-    rm -rf "$work"
-    trap - EXIT
+    fetch_published "$UPSTREAM_REPO" "$UPSTREAM_COMMIT" "$FIRMWARES" "$@"
 }
 
 dump() {
