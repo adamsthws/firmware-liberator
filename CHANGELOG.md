@@ -27,6 +27,12 @@ check.
   ping for every address at once - some 250 programs for a moment, every
   half minute while it looks - but sends each address one small packet, a
   few dozen at a time, from the tool itself, and takes no longer.
+- A readout of an Espressif device whose reader eWeLink was never asked to
+  deliver - refused before the command went out, the device's version
+  changed since it was looked at, say - stops at once and says why, as a
+  Beken readout does. Before, it waited two minutes for a reader that was
+  not coming, asked for its network to be joined, and ended saying the
+  device had gone back to its Sonoff firmware.
 
 ## 3.3.0
 

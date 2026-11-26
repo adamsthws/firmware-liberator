@@ -92,6 +92,31 @@ class BridgeTests(unittest.TestCase):
         self.assertIs(waited.call_args.kwargs["sent"], True)
         self.assertTrue(self.ctx.state.input(readout.STATE_KEY))
 
+    def test_a_reader_refused_before_it_went_out_is_not_waited_for(self):
+        # Seen in the emulator: the device's version read before it was on
+        # eWeLink, not the one it then said, so the sender refused - and the
+        # run waited for a reader never sent, asking for its network to be joined.
+        from tools.autoflash import firewall
+        from tools.autoflash.errors import NothingWritten
+        from tools.ewelink import ota_push
+        tail = ["ERROR: Device reports 1.2.0, expected 1.0.0; refusing", ota_push.NOT_SENT]
+        with learned(MINIR4.wrapper_model, "ESP32D0WD"), \
+                mock.patch.object(prompts, "require_word", return_value=True), \
+                mock.patch.object(firewall, "choose_port", return_value=8088), \
+                mock.patch.object(firewall, "ensure_firewall"), \
+                mock.patch.object(safety_locks, "lifted"), mock.patch.object(safety_locks, "say_lock_back"), \
+                mock.patch.object(hostsys, "run_tool", return_value=1), \
+                mock.patch.object(output, "tool_said", side_effect=lambda text: any(text in line for line in tail)), \
+                mock.patch.object(output, "tool_problems", return_value=tail), \
+                mock.patch.object(readout_espressif, "find_bridge",
+                                  side_effect=AssertionError("waited for a reader never sent")):
+            with self.assertRaises(NothingWritten) as stopped:
+                readout_espressif.read_out(self.ctx, readout_espressif.chips.ESP32, MINIR4.wrapper_model, "1.0.0",
+                                          "1000abcdef")
+        self.assertEqual(str(stopped.exception), "the readout firmware was not sent: Device reports 1.2.0, "
+                         f"expected 1.0.0; refusing. {ota_push.NOT_SENT}")
+        self.assertIsNone(self.ctx.state.input(readout.STATE_KEY))
+
     def test_a_reader_asked_spoilt_is_sent_spoilt_once(self):
         # --simulate-bad-image readout, as the fault suite's badimage-once: Sonoff's
         # updater refuses it, and the next run sends it whole.
