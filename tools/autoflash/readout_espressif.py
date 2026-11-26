@@ -32,6 +32,7 @@ from tools.autoflash.errors import Abort, NothingWritten
 from tools.autoflash.routes.espressif import identity, images, installer
 from tools.autoflash.runs import ROOT
 from tools.espressif import build_vendor_ota, chips, device_facts, dump_stock_flash, flashmap, scrub
+from tools.ewelink import ota_push
 from tools.ewelink.get_device_key import CALLS
 
 if TYPE_CHECKING:
@@ -162,6 +163,15 @@ def read_out(ctx: Context, chip: chips.Chip, name: str, version: str, device_id:
             "--i-understand-stock-has-no-automatic-rollback", "--readout-model", name, unbuffered=True),
             interactive=True, env=ctx.helper_env())
     safety_locks.say_lock_back(ROOT, "RECOVERY_LOCK")
+    if code != 0 and output.tool_said(installer.BRIDGE_NOT_SENT):
+        # Refused before the command went out - the device reporting another
+        # version than when it was looked at, say: no reader is coming, so
+        # none is waited for, nor its network joined, as the Beken readout
+        # stops (readout_beken).
+        said = [line.removeprefix("ERROR: ") for line in output.tool_problems()
+                if installer.BRIDGE_NOT_SENT not in line]
+        raise NothingWritten(f"the readout firmware was not sent: {'; '.join(said) or 'eWeLink did not take it'}"
+                             f". {ota_push.NOT_SENT}")
     ctx.state.set_input(readout.STATE_KEY, "sent")
     return read_through(ctx, find_bridge(ctx, sent=code == 0))
 
