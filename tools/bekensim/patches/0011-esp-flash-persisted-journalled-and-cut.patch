@@ -1,0 +1,807 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Adam Matthews <52178922+adamsthws@users.noreply.github.com>
+Date: Thu, 26 Nov 2026 20:30:10 +0000
+Subject: [PATCH] esp: the flash kept in its file, its changes journalled, a
+ power cut at one
+
+An emulated device's flash lived only in the run: whatever the firmware
+wrote was gone when the emulator stopped. A device was always as its dump
+left it, so an update, a conversion, or a firmware's own settings could
+not carry over to the next start, as they do on a real device across a
+power cycle.
+
+- --flash-persist writes each erase and program back into dump_file as it
+  happens, so the next run starts from the flash as the last one left it.
+- --flash-journal FILE appends a line for each: its number, erase or
+  program, where, how long.
+- --cut-at erase|program:ADDRESS[:N] cuts the power at the Nth (default
+  first) change of that kind covering ADDRESS, and the run ends with "power
+  cut at ...". An erase is cut once done, the sector all 0xff; a program
+  half way, its first half written. The flash, and its file, are left as
+  that cut leaves them, so what the firmware does with it is the next
+  run's to show: the place a conversion cannot afford a cut is found by
+  cutting each write in turn.
+
+Every way firmware changes the flash is covered: the ROM's SPIWrite and
+SPIEraseSector, the ESP32 ROM's data variants, and the SPI controller's own
+commands, which now report each change they make (a FlashChange).
+src/flash_store.cpp keeps the file, the journal and the cut, chip-neutral:
+a backend reports each change its flash takes, so the Beken backend can
+take it as it is. Until it does it refuses the three options rather than
+ignore them. The store's own tests are made with no chip
+(tests/test_flash_store.cpp); how an ESP's firmware writes through it is
+tests/esp/test_esp_flash_store.cpp.
+---
+ Makefile                           |   5 +-
+ src/beken/beken_backend.cpp        |   4 +
+ src/cli.cpp                        |  14 +++-
+ src/emulator_options.h             |   3 +
+ src/esp/esp_backend.cpp            |   5 ++
+ src/esp/esp_machine.cpp            |  28 ++++++-
+ src/esp/esp_machine.h              |   7 ++
+ src/esp/esp_multicore.cpp          |   2 +
+ src/esp/esp_spi.cpp                |  16 +++-
+ src/esp/esp_spi.h                  |   7 +-
+ src/esp32/esp32_mmio.cpp           |   4 +-
+ src/esp8266/esp8266_mmio.cpp       |   4 +-
+ src/flash_store.cpp                | 105 ++++++++++++++++++++++++++
+ src/flash_store.h                  |  49 ++++++++++++
+ tests/esp/test_esp_flash_store.cpp | 116 +++++++++++++++++++++++++++++
+ tests/test_flash_store.cpp         | 100 +++++++++++++++++++++++++
+ tests/unittests.cpp                |   4 +
+ 17 files changed, 462 insertions(+), 11 deletions(-)
+ create mode 100644 src/flash_store.cpp
+ create mode 100644 src/flash_store.h
+ create mode 100644 tests/esp/test_esp_flash_store.cpp
+ create mode 100644 tests/test_flash_store.cpp
+
+diff --git a/Makefile b/Makefile
+index 1020bc0..1a47250 100644
+--- a/Makefile
++++ b/Makefile
+@@ -126,6 +126,7 @@ ESP_CORE_OBJ := $(patsubst %.cpp,$(BUILD)/%.o,$(ESP_CORE_SRC))
+ LIB_SRC := \
+     src/common.cpp \
+     src/platform.cpp \
++    src/flash_store.cpp \
+     src/crypto_prims.cpp \
+     src/json.cpp \
+     src/tuyamcu.cpp \
+@@ -175,6 +176,8 @@ UNIT_SRC := \
+     tests/esp32/test_esp32_frc.cpp \
+     tests/esp8266/test_esp8266_watchdog.cpp \
+     tests/esp8266/test_esp8266_rom.cpp \
++    tests/esp/test_esp_flash_store.cpp \
++    tests/test_flash_store.cpp \
+     tests/esp32/test_esp_aes.cpp \
+     tests/esp32/test_esp_cache_faults.cpp \
+     tests/esp8266/test_esp8266_wdev.cpp \
+@@ -231,7 +234,7 @@ SIMUI_OBJ := $(BUILD)/tools/sim_ui.o $(BUILD)/tools/sim_ui_util.o $(BUILD)/tools
+ $(SIMUI): $(LIB_OBJ) $(SIMUI_OBJ)
+ 	$(CXX) $(CXXFLAGS) $(STATIC) $^ -o $@ $(LDFLAGS) $(GUI_LDFLAGS) $(PLATFORM_LIBS)
+ 
+-$(ESPTEST): $(BUILD)/src/common.o $(BUILD)/src/platform.o $(BUILD)/src/crypto_prims.o $(BUILD)/src/wpa2.o \
++$(ESPTEST): $(BUILD)/src/common.o $(BUILD)/src/platform.o $(BUILD)/src/crypto_prims.o $(BUILD)/src/wpa2.o $(BUILD)/src/flash_store.o \
+             $(ESP_CORE_OBJ) $(BUILD)/tests/esp/esp_firmware.o
+ 	$(CXX) $(CXXFLAGS) $(STATIC) $^ -o $@ $(LDFLAGS) $(PLATFORM_LIBS)
+ 
+diff --git a/src/beken/beken_backend.cpp b/src/beken/beken_backend.cpp
+index 60c588f..969d35e 100644
+--- a/src/beken/beken_backend.cpp
++++ b/src/beken/beken_backend.cpp
+@@ -71,6 +71,10 @@ EmulatorBackend *build_beken_backend(const std::string &path, const BuildOptions
+         if (err) *err = "--psram-mb is not supported by the Beken backend.";
+         return 0;
+     }
++    if (!options.flash_persist.empty() || !options.flash_journal.empty() || !options.cut_at.empty()) {
++        if (err) *err = "--flash-persist, --flash-journal and --cut-at are not supported by the Beken backend yet.";
++        return 0;
++    }
+     BekenEmulator *machine = build_emulator(path, options, key, err, log, save_decrypted, exception_type);
+     return machine ? new BekenBackend(machine) : 0;
+ }
+diff --git a/src/cli.cpp b/src/cli.cpp
+index 95707f0..d7e3cbd 100644
+--- a/src/cli.cpp
++++ b/src/cli.cpp
+@@ -41,7 +41,7 @@ enum ActId {
+     A_BLE_CORE, A_WIFI, A_WIFI_PEER, A_WIFI_SSID, A_WIFI_PASS, A_WIFI_CHANNEL, A_WIFI_MAC,
+     A_NET_FORWARD, A_NET_OUT, A_NET_HTTP_GET, A_MQTT_PUBLISH, A_PCAP_IP, A_PCAP, A_SNAPSHOT_SAVE,
+     A_SNAPSHOT_AT, A_SNAPSHOT_LOAD, A_GPIO_INPUT, A_ADC, A_DEEP_SLEEP_WAKE, A_KEY, A_CHIP, A_ROM,
+-    A_XTAL_MHZ, A_PSRAM_MB, A_COUNT
++    A_XTAL_MHZ, A_PSRAM_MB, A_FLASH_PERSIST, A_FLASH_JOURNAL, A_CUT_AT, A_COUNT
+ };
+ enum Kind { K_HELP, K_TRUE, K_STORE, K_APPEND, K_POS };
+ enum Type { T_STR, T_INT, T_PC };
+@@ -236,6 +236,15 @@ void build_parser()
+         "ESP32 supports 26/40 MHz (default 40).");
+     add(A_PSRAM_MB, "--psram-mb", 0, K_STORE, T_INT, "MIB",
+         "External ESP32 SPI PSRAM capacity: 0 (absent), 2, 4 or 8 MiB. Default: absent.");
++    add(A_FLASH_PERSIST, "--flash-persist", 0, K_TRUE, T_STR, 0,
++        "Write each erase and program the firmware makes back into dump_file, so "
++        "the device carries on from it next run, as across a power cycle (ESP).");
++    add(A_FLASH_JOURNAL, "--flash-journal", 0, K_STORE, T_STR, "FILE",
++        "Append a line to FILE for each erase and program of the flash (ESP).");
++    add(A_CUT_AT, "--cut-at", 0, K_STORE, T_STR, "KIND:ADDRESS[:N]",
++        "Cut the power at the Nth (default first) erase or program covering "
++        "ADDRESS: an erase once done, a program half way; the flash is left as "
++        "the cut leaves it, and the run ends (ESP). E.g. --cut-at erase:0x0.");
+ }
+ 
+ /* ------------------------------------------------- textwrap / formatter */
+@@ -1330,6 +1339,9 @@ int cli_main(int argc, char **argv)
+         opt.xtal_mhz = (unsigned)ns.num[A_XTAL_MHZ];
+     }
+     opt.with_boot = ns.flag[A_WITH_BOOT];
++    if (ns.flag[A_FLASH_PERSIST]) opt.flash_persist = dump;
++    opt.flash_journal = ns.str[A_FLASH_JOURNAL];
++    opt.cut_at = ns.str[A_CUT_AT];
+     opt.only_uart = ns.flag[A_ONLY_UART];
+     opt.uart1_hex = ns.flag[A_UART1_HEX];
+     if (ns.given[A_UART1_RX_DELAY]) {
+diff --git a/src/emulator_options.h b/src/emulator_options.h
+index 7db296f..1fe14df 100644
+--- a/src/emulator_options.h
++++ b/src/emulator_options.h
+@@ -28,6 +28,9 @@ struct BuildOptions {
+     int ble_core; /* -1 auto, 0 off, 1 on */
+     bool wifi;
+     std::map<int, int> gpio_inputs;
++    std::string flash_persist;  /* the dump file, written back as the flash changes */
++    std::string flash_journal;  /* a line for each erase and program */
++    std::string cut_at;         /* erase|program:ADDRESS[:N], the power cut there */
+     std::map<int, int> adc_inputs;
+     StrList deep_sleep_wakes;
+     BuildOptions()
+diff --git a/src/esp/esp_backend.cpp b/src/esp/esp_backend.cpp
+index ed3dcb6..df0e8e0 100644
+--- a/src/esp/esp_backend.cpp
++++ b/src/esp/esp_backend.cpp
+@@ -150,6 +150,11 @@ public:
+             return false;
+         }
+         if (!machine_.load(bytes, layout, options_.with_boot, err)) return false;
++        FlashStore &store = machine_.flash_store();
++        if ((!options_.flash_persist.empty() && !store.keep(options_.flash_persist, bytes.size(), err)) ||
++            (!options_.flash_journal.empty() && !store.journal(options_.flash_journal, err)) ||
++            (!options_.cut_at.empty() && !store.cut_at(options_.cut_at, err)))
++            return false;
+         if (options_.wifi) machine_.set_wifi_air(&air_);
+         if (options_.tuyamcu || !options_.tuyamcu_dps.empty() || !options_.tuyamcu_injects.empty()) {
+             std::string pid = options_.tuyamcu_pid.empty() ? "bekenemulator000" : options_.tuyamcu_pid;
+diff --git a/src/esp/esp_machine.cpp b/src/esp/esp_machine.cpp
+index da0fd62..359f3ea 100644
+--- a/src/esp/esp_machine.cpp
++++ b/src/esp/esp_machine.cpp
+@@ -685,6 +685,16 @@ bool EspMachine::load(const Bytes &flash, const esp::FlashImage &layout,
+     return true;
+ }
+ 
++void EspMachine::flash_changed(const esp_spi::FlashChange &change)
++{
++    flash_store_.changed(flash_,change);
++}
++
++void EspMachine::flash_changed(const std::vector<esp_spi::FlashChange> &changes)
++{
++    for(size_t i=0;i<changes.size();++i) flash_changed(changes[i]);
++}
++
+ void EspMachine::initialize_flash_descriptor()
+ {
+     /* ROM probes the NOR capacity before transferring control. Restore this
+@@ -1318,12 +1328,20 @@ bool EspMachine::rom_service(u32 address,XtensaResult &result)
+         if ((u64)a+c>flash_.size()) { ret=1;break; }
+         for (u32 i=0;i<c && ok;++i) ok=write(b+i,1,(u8)flash_[a+i]);
+         break;
+-    case ROM_FLASH_WRITE:
++    case ROM_FLASH_WRITE: {
+         if ((u64)a+c>flash_.size()) { ret=1;break; }
+-        for (u32 i=0;i<c && ok;++i) { ok=read(b+i,1,x,false);if(ok) flash_[a+i]=(char)((u8)flash_[a+i]&x); }break;
++        esp_spi::FlashChange change;change.start=a;change.length=c;change.before=flash_.substr(a,c);
++        for (u32 i=0;i<c && ok;++i) { ok=read(b+i,1,x,false);if(ok) flash_[a+i]=(char)((u8)flash_[a+i]&x); }
++        flash_changed(change);
++        break;
++    }
+     case ROM_FLASH_ERASE:
+         if ((u64)a*4096+4096>flash_.size()) ret=1;
+-        else flash_.replace((size_t)a*4096,4096,4096,(char)0xff);
++        else {
++            flash_.replace((size_t)a*4096,4096,4096,(char)0xff);
++            esp_spi::FlashChange change;change.erase=true;change.start=(size_t)a*4096;change.length=4096;
++            flash_changed(change);
++        }
+         break;
+     case ROM_DELAY: delay_us_+=a;advance_clocked_cores((u64)a*cpu_mhz_);break;
+     case ROM_CPU_FREQ: ret=cpu_mhz_;break;
+@@ -1735,6 +1753,8 @@ bool EspMachine::rom_service(u32 address,XtensaResult &result)
+         if((u64)addr+4096>flash_.size()) ret=1;
+         else {
+             flash_.replace((size_t)(addr&~4095u),4096,4096,(char)0xff);
++            esp_spi::FlashChange change;change.erase=true;change.start=addr&~4095u;change.length=4096;
++            flash_changed(change);
+             ret=0;
+         }
+         break;
+@@ -1742,10 +1762,12 @@ bool EspMachine::rom_service(u32 address,XtensaResult &result)
+     case ROM_FLASH_WRITE_DATA: {
+         u32 dest=b, src=c, len=active_cpu().rom_argument(3);
+         if((u64)dest+len>flash_.size()) { ret=1; break; }
++        esp_spi::FlashChange change;change.start=dest;change.length=len;change.before=flash_.substr(dest,len);
+         for(u32 i=0;i<len && ok;++i) {
+             if(!read(src+i,1,x,false)) { ok=false; break; }
+             flash_[dest+i]=(char)((u8)flash_[dest+i]&x);
+         }
++        flash_changed(change);
+         ret=ok?0:1; break;
+     }
+     case ROM_SHA_ENABLE:
+diff --git a/src/esp/esp_machine.h b/src/esp/esp_machine.h
+index 76b002e..d3037e2 100644
+--- a/src/esp/esp_machine.h
++++ b/src/esp/esp_machine.h
+@@ -10,6 +10,8 @@
+ #include "esp/esp_uart.h"
+ #include "rom_image.h"
+ #include "esp8266/esp8266_rom.h"
++#include "esp/esp_spi.h"
++#include "flash_store.h"
+ 
+ /* A chip owns its address map and peripherals; XtensaCpu only sees a bus.
+  * ROM services are explicit ABI implementations. Unknown ROM addresses and
+@@ -51,6 +53,8 @@ public:
+     /* What the emulated ROM reports once (a call it only stubs), since the
+      * last take: one line each. */
+     std::string take_notes();
++    /* The flash outside the emulator (flash_store.h). */
++    FlashStore &flash_store() { return flash_store_; }
+     /* Backend-owned external devices share the guest clock. Deadlines are
+      * absolute microseconds, including time skipped by WAIT. Callbacks must
+      * not attach/detach devices or recursively step the machine. Detach before
+@@ -100,6 +104,9 @@ private:
+     std::vector<Region> regions_;
+     std::map<u32, u32> registers_;
+     esp8266_hle::State rom8266_;
++    FlashStore flash_store_;
++    void flash_changed(const esp_spi::FlashChange &change);
++    void flash_changed(const std::vector<esp_spi::FlashChange> &changes);
+     std::string notes_;
+     void note(const std::string &text);
+     bool esp8266_rom_service(u32 address, XtensaResult &result);
+diff --git a/src/esp/esp_multicore.cpp b/src/esp/esp_multicore.cpp
+index 78d35ac..1e7d461 100644
+--- a/src/esp/esp_multicore.cpp
++++ b/src/esp/esp_multicore.cpp
+@@ -276,5 +276,7 @@ XtensaResult EspMachine::step()
+     if(apply_pending_reset())return XTENSA_OK;
+     next_core_=(active_core_+1)%core_count();
+     if(result==XTENSA_WAIT) result=idle_until_event();
++    /* The power, cut during the step, stays off. */
++    if(flash_store_.cut()) { diagnostic_=flash_store_.cut_reason(); return stopped_=XTENSA_BREAK; }
+     return stopped_=result;
+ }
+diff --git a/src/esp/esp_spi.cpp b/src/esp/esp_spi.cpp
+index 5ded292..228c428 100644
+--- a/src/esp/esp_spi.cpp
++++ b/src/esp/esp_spi.cpp
+@@ -133,7 +133,8 @@ Result psram_command(std::map<u32,u32> &regs,Bytes &memory,u32 base,u32 trigger,
+ }
+ 
+ Result command(esp::Chip chip,std::map<u32,u32> &regs,Bytes &flash,
+-               u32 base,u32 trigger,std::string *err,Bytes *psram)
++               u32 base,u32 trigger,std::string *err,Bytes *psram,
++               std::vector<FlashChange> *changes)
+ {
+     if (!trigger) return OK;
+     if ((trigger&0xfffc0000u)!=trigger || (trigger&(trigger-1)))
+@@ -251,6 +252,10 @@ Result command(esp::Chip chip,std::map<u32,u32> &regs,Bytes &flash,
+         }
+         for (unsigned i=0;i<tx;++i) {
+             size_t at=(physical&~(size_t)255)|((physical+i)&255);
++            if(changes && (i==0 || at!=changes->back().start+changes->back().length)) {
++                FlashChange change;change.start=at;changes->push_back(change);
++            }
++            if(changes) { changes->back().before.push_back(flash[at]);++changes->back().length; }
+             flash[at]=(char)((u8)flash[at]&buffer_byte(regs,buffer,tx_offset+i));
+         }
+         regs[STATUS]&=~2u;return OK;
+@@ -260,6 +265,10 @@ Result command(esp::Chip chip,std::map<u32,u32> &regs,Bytes &flash,
+         size_t length=opcode==0x20?0x1000:opcode==0x52?0x8000:opcode==0xd8?0x10000:flash.size();
+         size_t start=(opcode==0xc7 || opcode==0x60)?0:physical&~(length-1);
+         if(start>flash.size() || length>flash.size()-start)return error(err,"SPI erase exceeds flash bounds");
++        if(changes) {
++            FlashChange change;change.erase=true;change.start=start;change.length=length;
++            changes->push_back(change);
++        }
+         flash.replace(start,length,length,'\xff');
+         regs[STATUS]&=~2u;return OK;
+     }
+@@ -299,12 +308,13 @@ Result read(esp::Chip chip,std::map<u32,u32> &regs,const Bytes &flash,
+ }
+ 
+ Result write(esp::Chip chip,std::map<u32,u32> &regs,Bytes &flash,
+-             u32 address,u32 value,std::string *err,Bytes *psram)
++             u32 address,u32 value,std::string *err,Bytes *psram,
++             std::vector<FlashChange> *changes)
+ {
+     u32 base;
+     if(!decode(chip,address,base))return UNHANDLED;
+     u32 offset=address-base, buffer=chip==esp::CHIP_ESP32?0x80:0x40;
+-    if(offset==0)return command(chip,regs,flash,base,value,err,psram);
++    if(offset==0)return command(chip,regs,flash,base,value,err,psram,changes);
+     if(offset==0xf8)return error(err,"SPI controller state is read-only");
+     if(offset>=buffer && offset<buffer+64) {regs[address]=value;return OK;}
+     const Reg *r=reg_for(chip,offset);
+diff --git a/src/esp/esp_spi.h b/src/esp/esp_spi.h
+index bc9e992..441a2ad 100644
+--- a/src/esp/esp_spi.h
++++ b/src/esp/esp_spi.h
+@@ -1,16 +1,21 @@
+ #ifndef BK_ESP_SPI_H
+ #define BK_ESP_SPI_H
+ #include "esp/esp_image.h"
++#include "flash_store.h"
+ 
+ /* Shared SPI0/SPI1 NOR protocol. The chip supplies the register layout; the
+  * flash bytes and controller state remain owned by its machine. */
+ namespace esp_spi {
+ enum Result { UNHANDLED, OK, ERROR };
++/* A change the NOR's contents took (flash_store.h). */
++typedef ::FlashChange FlashChange;
+ /* Off-chip protocol state survives a CPU/digital/RTC reset of the SoC. */
+ bool external_state_register(u32 address);
+ Result read(esp::Chip chip, std::map<u32,u32> &registers, const Bytes &flash,
+             u32 address, u32 &value, std::string *error = 0);
++/* changes, when given, has each change the write made to the flash added. */
+ Result write(esp::Chip chip, std::map<u32,u32> &registers, Bytes &flash,
+-             u32 address, u32 value, std::string *error = 0, Bytes *psram = 0);
++             u32 address, u32 value, std::string *error = 0, Bytes *psram = 0,
++             std::vector<FlashChange> *changes = 0);
+ }
+ #endif
+diff --git a/src/esp32/esp32_mmio.cpp b/src/esp32/esp32_mmio.cpp
+index cbbc3b5..d0df177 100644
+--- a/src/esp32/esp32_mmio.cpp
++++ b/src/esp32/esp32_mmio.cpp
+@@ -550,7 +550,9 @@ bool EspMachine::esp32_mmio_write(u32 address, u32 value)
+         }
+         return true;
+     }
+-    esp_spi::Result spi = esp_spi::write(chip_,registers_,flash_,address,value,&diagnostic_,&psram_);
++    std::vector<esp_spi::FlashChange> changes;
++    esp_spi::Result spi = esp_spi::write(chip_,registers_,flash_,address,value,&diagnostic_,&psram_,&changes);
++    flash_changed(changes);
+     if (spi != esp_spi::UNHANDLED) return spi == esp_spi::OK;
+     esp32_rng::Result rng=esp32_rng::write(registers_,address,value,&diagnostic_);
+     if(rng!=esp32_rng::UNHANDLED)return rng==esp32_rng::OK;
+diff --git a/src/esp8266/esp8266_mmio.cpp b/src/esp8266/esp8266_mmio.cpp
+index 49ab1a4..57e7298 100644
+--- a/src/esp8266/esp8266_mmio.cpp
++++ b/src/esp8266/esp8266_mmio.cpp
+@@ -681,7 +681,9 @@ bool EspMachine::esp8266_mmio_write(u32 address,u32 value)
+     if(frc_timers_.handles(address) || esp8266_watchdog::handles(address) ||
+        address==0x3ff00000u || address==0x3ff00004u)
+         return esp8266_timer_write(address,value);
+-    esp_spi::Result spi=esp_spi::write(chip_,registers_,flash_,address,value,&diagnostic_);
++    std::vector<esp_spi::FlashChange> changes;
++    esp_spi::Result spi=esp_spi::write(chip_,registers_,flash_,address,value,&diagnostic_,0,&changes);
++    flash_changed(changes);
+     if(spi!=esp_spi::UNHANDLED) return spi==esp_spi::OK;
+     if(address==DC_COMMAND)return dc_measurement_write(registers_,value,elapsed_us(),diagnostic_);
+     if(address==SAR_CONTROL)return sar_start(registers_,value,elapsed_us(),diagnostic_);
+diff --git a/src/flash_store.cpp b/src/flash_store.cpp
+new file mode 100644
+index 0000000..3d67c53
+--- /dev/null
++++ b/src/flash_store.cpp
+@@ -0,0 +1,105 @@
++#include "flash_store.h"
++#include <stdlib.h>
++#include <string.h>
++
++FlashStore::FlashStore()
++    : file_(0), journal_(0), changes_(0), armed_(false), cut_erase_(false), cut_(false),
++      cut_address_(0), cut_nth_(0), cut_seen_(0) {}
++
++FlashStore::~FlashStore()
++{
++    if (file_) fclose(file_);
++    if (journal_) fclose(journal_);
++}
++
++bool FlashStore::keep(const std::string &path, size_t size, std::string *error)
++{
++    FILE *f = fopen(path.c_str(), "r+b");
++    if (!f) { if (error) *error = "cannot open the flash file " + path + " to write it"; return false; }
++    if (fseek(f, 0, SEEK_END) != 0 || (size_t)ftell(f) != size) {
++        fclose(f);
++        if (error) *error = "the flash file " + path + " is not the size of the flash";
++        return false;
++    }
++    if (file_) fclose(file_);
++    file_ = f;
++    return true;
++}
++
++bool FlashStore::journal(const std::string &path, std::string *error)
++{
++    FILE *f = fopen(path.c_str(), "ab");
++    if (!f) { if (error) *error = "cannot open the flash journal " + path; return false; }
++    if (journal_) fclose(journal_);
++    journal_ = f;
++    return true;
++}
++
++bool FlashStore::cut_at(const std::string &spec, std::string *error)
++{
++    const size_t colon = spec.find(':');
++    const std::string kind = spec.substr(0, colon);
++    if (colon == std::string::npos || (kind != "erase" && kind != "program")) {
++        if (error) *error = "--cut-at takes erase:ADDRESS[:N] or program:ADDRESS[:N]";
++        return false;
++    }
++    const std::string rest = spec.substr(colon + 1);
++    const size_t second = rest.find(':');
++    char *end = 0;
++    const unsigned long address = strtoul(rest.substr(0, second).c_str(), &end, 0);
++    unsigned long nth = 1;
++    if (!end || *end || rest.substr(0, second).empty()) {
++        if (error) *error = "--cut-at: not an address: " + rest.substr(0, second);
++        return false;
++    }
++    if (second != std::string::npos) {
++        nth = strtoul(rest.substr(second + 1).c_str(), &end, 10);
++        if (!end || *end || !nth) {
++            if (error) *error = "--cut-at: N counts from 1: " + rest.substr(second + 1);
++            return false;
++        }
++    }
++    armed_ = true; cut_erase_ = kind == "erase"; cut_address_ = address;
++    cut_nth_ = (unsigned)nth; cut_seen_ = 0;
++    return true;
++}
++
++void FlashStore::write_back(const Bytes &flash, size_t start, size_t length)
++{
++    if (!file_ || start > flash.size() || length > flash.size() - start) return;
++    if (fseek(file_, (long)start, SEEK_SET) == 0) {
++        fwrite(flash.data() + start, 1, length, file_);
++        fflush(file_);
++    }
++}
++
++bool FlashStore::changed(Bytes &flash, const FlashChange &change)
++{
++    if (cut_) return false;
++    ++changes_;
++    bool cut = false;
++    if (armed_ && change.erase == cut_erase_ && cut_address_ >= change.start &&
++        cut_address_ < change.start + change.length && ++cut_seen_ == cut_nth_) {
++        cut = true;
++        if (!change.erase) {
++            /* Half way: the first half written, the rest as it was. */
++            for (size_t i = change.length / 2; i < change.length && i < change.before.size(); ++i)
++                flash[change.start + i] = change.before[i];
++        }
++    }
++    write_back(flash, change.start, change.length);
++    if (journal_) {
++        fprintf(journal_, "#%llu %s 0x%06lx %lu%s\n", changes_, change.erase ? "erase" : "program",
++                (unsigned long)change.start, (unsigned long)change.length,
++                cut ? (change.erase ? " power cut after it" : " power cut half way") : "");
++        fflush(journal_);
++    }
++    if (cut) {
++        cut_ = true;
++        char text[96];
++        snprintf(text, sizeof(text), "power cut at %s 0x%06lx (change #%llu)", change.erase ? "erase" : "program",
++                 (unsigned long)change.start, changes_);
++        cut_reason_ = text;
++    }
++    return cut;
++}
+diff --git a/src/flash_store.h b/src/flash_store.h
+new file mode 100644
+index 0000000..66750bc
+--- /dev/null
++++ b/src/flash_store.h
+@@ -0,0 +1,49 @@
++#ifndef BK_FLASH_STORE_H
++#define BK_FLASH_STORE_H
++#include "common.h"
++#include <stdio.h>
++
++/* A change a device's flash took: an erase (to 0xff) or a program (ANDed
++ * in), and what the bytes held before it. Chip-neutral: a backend reports
++ * each one its flash takes. */
++struct FlashChange {
++    bool erase;
++    size_t start, length;
++    Bytes before;
++    FlashChange() : erase(false), start(0), length(0) {}
++};
++
++/* A device's flash outside the emulator: kept in a file as the firmware
++ * writes it, so the device carries on across runs as across power cycles;
++ * each erase and program journalled; and the power cut at one of them,
++ * leaving the flash as a real cut there would. */
++class FlashStore {
++public:
++    FlashStore();
++    ~FlashStore();
++    /* Each change written through to PATH, which holds the flash already. */
++    bool keep(const std::string &path, size_t size, std::string *error);
++    /* A line for each change appended to PATH. */
++    bool journal(const std::string &path, std::string *error);
++    /* "erase:ADDRESS[:N]" or "program:ADDRESS[:N]": the power cut at the Nth
++     * (default the first) change of that kind covering ADDRESS. An erase is
++     * cut once done, the sector all 0xff; a program half way, its first half
++     * written. */
++    bool cut_at(const std::string &spec, std::string *error);
++    /* After each change made to flash; true when the power is cut at it, the
++     * flash then as the cut left it. */
++    bool changed(Bytes &flash, const FlashChange &change);
++    bool cut() const { return cut_; }
++    const std::string &cut_reason() const { return cut_reason_; }
++private:
++    FlashStore(const FlashStore &);
++    FlashStore &operator=(const FlashStore &);
++    void write_back(const Bytes &flash, size_t start, size_t length);
++    FILE *file_, *journal_;
++    unsigned long long changes_;
++    bool armed_, cut_erase_, cut_;
++    size_t cut_address_;
++    unsigned cut_nth_, cut_seen_;
++    std::string cut_reason_;
++};
++#endif
+diff --git a/tests/esp/test_esp_flash_store.cpp b/tests/esp/test_esp_flash_store.cpp
+new file mode 100644
+index 0000000..707009a
+--- /dev/null
++++ b/tests/esp/test_esp_flash_store.cpp
+@@ -0,0 +1,116 @@
++#include "flash_store.h"
++#include "esp/esp_machine.h"
++#include "temp_file.h"
++#include <stdio.h>
++#include <stdlib.h>
++
++/* An ESP device's flash outside the emulator (flash_store.h, whose own
++ * tests are tests/test_flash_store.cpp): written back, journalled, and the
++ * power cut, through each way ESP firmware writes: the ROM's SPIWrite and
++ * SPIEraseSector, and the SPI controller itself. */
++namespace {
++int checks;
++#define CHECK(x) do { ++checks; if (!(x)) { printf("[FAIL] ESP flash store %s:%d: %s\n",__FILE__,__LINE__,#x); return false; } } while(0)
++const size_t SIZE = 0x100000;
++const u32 RETURN = 0x40100000u;
++
++bool write_file(const std::string &path, const Bytes &data)
++{
++    FILE *f = fopen(path.c_str(), "wb");
++    if (!f) return false;
++    const bool ok = fwrite(data.data(), 1, data.size(), f) == data.size();
++    return fclose(f) == 0 && ok;
++}
++
++Bytes read_file(const std::string &path)
++{
++    Bytes out;
++    FILE *f = fopen(path.c_str(), "rb");
++    if (!f) return out;
++    char buffer[4096];
++    size_t n;
++    while ((n = fread(buffer, 1, sizeof(buffer), f)) > 0) out.append(buffer, n);
++    fclose(f);
++    return out;
++}
++
++esp::FlashImage image()
++{
++    esp::FlashImage layout;layout.chip=esp::CHIP_ESP8266;layout.boot_index=layout.app_index=0;
++    esp::Image app;app.chip=layout.chip;app.checksum_valid=true;app.entry_point=RETURN;
++    esp::Segment segment;segment.address=RETURN;segment.data=Bytes("\xf0\x20\x00",3);
++    app.segments.push_back(segment);layout.images.push_back(app);return layout;
++}
++
++bool call(EspMachine &m, u32 address, u32 a2, u32 a3, u32 a4)
++{
++    XtensaCpu &cpu=m.cpu();
++    cpu.set_reg(0,RETURN);cpu.set_reg(2,a2);cpu.set_reg(3,a3);cpu.set_reg(4,a4);cpu.set_pc(address);
++    return m.step()==XTENSA_OK && cpu.pc()==RETURN;
++}
++
++bool kept_and_journalled()
++{
++    const TempFile kept("esp_flash_store"),journalled("esp_flash_store",".log");
++    const std::string &path=kept.path(),&journal=journalled.path();
++    Bytes flash(SIZE,'\xff');flash.replace(0x2000,4,"keep");
++    CHECK(write_file(path,flash));
++    EspMachine m(esp::CHIP_ESP8266);std::string error;
++    CHECK(m.load(flash,image(),false,&error));
++    CHECK(m.flash_store().keep(path,SIZE,&error) && m.flash_store().journal(journal,&error));
++    /* The ROM's SPIEraseSector(2) and SPIWrite(0x2000, data, 4). */
++    CHECK(call(m,0x40004a00u,2,0,0) && m.cpu().reg(2)==0);
++    CHECK(m.write(0x3fff0000u,4,0x64636261u));
++    CHECK(call(m,0x40004a4cu,0x2000,0x3fff0000u,4) && m.cpu().reg(2)==0);
++    Bytes file=read_file(path);
++    CHECK(file.size()==SIZE && file.substr(0x2000,4)=="abcd" && file.substr(0x2004,4)==Bytes(4,'\xff'));
++    CHECK(file==m.flash());
++    /* The SPI controller's page program (0x60000200), as RTOS SDK v3's
++     * driver writes: write enable, then program 4 bytes at 0x3000. */
++    const u32 base=0x60000200u;
++    CHECK(m.write(base+4,4,0x04003000u) && m.write(base+0x40,4,0x44332211u));
++    CHECK(m.write(base,4,1u<<30) && m.write(base,4,1u<<25));
++    file=read_file(path);
++    CHECK(file.substr(0x3000,4)==Bytes("\x11\x22\x33\x44",4));
++    const Bytes lines=read_file(journal);
++    CHECK(lines=="#1 erase 0x002000 4096\n#2 program 0x002000 4\n#3 program 0x003000 4\n");
++    return true;
++}
++
++bool power_cut()
++{
++    const TempFile kept("esp_flash_store_cut");const std::string &path=kept.path();
++    Bytes flash(SIZE,'\xff');
++    CHECK(write_file(path,flash));
++    EspMachine m(esp::CHIP_ESP8266);std::string error;
++    CHECK(m.load(flash,image(),false,&error));
++    CHECK(m.flash_store().keep(path,SIZE,&error));
++    /* The second program covering 0x4000 is cut half way. */
++    CHECK(m.flash_store().cut_at("program:0x4000:2",&error));
++    for(unsigned i=0;i<8;++i) CHECK(m.write(0x3fff0000u+i,1,(u8)i));
++    CHECK(call(m,0x40004a4cu,0x4000,0x3fff0000u,8));
++    CHECK(!m.flash_store().cut());
++    CHECK(call(m,0x40004a00u,4,0,0));
++    XtensaCpu &cpu=m.cpu();
++    cpu.set_reg(0,RETURN);cpu.set_reg(2,0x4000);cpu.set_reg(3,0x3fff0000u);cpu.set_reg(4,8);cpu.set_pc(0x40004a4cu);
++    CHECK(m.step()==XTENSA_BREAK);
++    CHECK(m.diagnostic()=="power cut at program 0x004000 (change #3)");
++    const Bytes file=read_file(path);
++    CHECK(file.substr(0x4000,4)==Bytes("\x00\x01\x02\x03",4) && file.substr(0x4004,4)==Bytes(4,'\xff'));
++    /* And it stays off. */
++    CHECK(m.step()==XTENSA_BREAK && m.flash_store().cut());
++    /* An erase is cut once done. */
++    EspMachine n(esp::CHIP_ESP8266);
++    CHECK(n.load(Bytes(SIZE,'\0'),image(),false,&error) && n.flash_store().cut_at("erase:0x0",&error));
++    n.cpu().set_reg(0,RETURN);n.cpu().set_reg(2,0);n.cpu().set_pc(0x40004a00u);
++    CHECK(n.step()==XTENSA_BREAK && n.flash().substr(0,0x1000)==Bytes(0x1000,'\xff') && n.flash()[0x1000]=='\0');
++    return true;
++}
++}
++
++int esp_flash_store_tests()
++{
++    checks=0;
++    if(!kept_and_journalled() || !power_cut()) return -1;
++    return checks;
++}
+diff --git a/tests/test_flash_store.cpp b/tests/test_flash_store.cpp
+new file mode 100644
+index 0000000..270e046
+--- /dev/null
++++ b/tests/test_flash_store.cpp
+@@ -0,0 +1,100 @@
++#include "flash_store.h"
++#include "temp_file.h"
++#include <stdio.h>
++#include <stdlib.h>
++
++/* A device's flash outside the emulator, whatever its chip: each change
++ * written through to its file, journalled, and the power cut at a chosen
++ * erase or program. How each chip's firmware writes is its backend's tests'
++ * (tests/esp/test_esp_flash_store.cpp). */
++namespace {
++int checks;
++#define CHECK(x) do { ++checks; if (!(x)) { printf("[FAIL] flash store %s:%d: %s\n",__FILE__,__LINE__,#x); return false; } } while(0)
++const size_t SIZE = 0x10000;
++
++bool write_file(const std::string &path, const Bytes &data)
++{
++    FILE *f = fopen(path.c_str(), "wb");
++    if (!f) return false;
++    const bool ok = fwrite(data.data(), 1, data.size(), f) == data.size();
++    return fclose(f) == 0 && ok;
++}
++
++Bytes read_file(const std::string &path)
++{
++    Bytes out;
++    FILE *f = fopen(path.c_str(), "rb");
++    if (!f) return out;
++    char buffer[4096];
++    size_t n;
++    while ((n = fread(buffer, 1, sizeof(buffer), f)) > 0) out.append(buffer, n);
++    fclose(f);
++    return out;
++}
++
++/* The flash as a chip would leave it after `change`, then told the store. */
++bool apply(FlashStore &store, Bytes &flash, bool erase, size_t start, const Bytes &data)
++{
++    FlashChange change;
++    change.erase = erase; change.start = start; change.length = data.size();
++    change.before = flash.substr(start, data.size());
++    flash.replace(start, data.size(), erase ? Bytes(data.size(), '\xff') : data);
++    return store.changed(flash, change);
++}
++
++bool specs()
++{
++    FlashStore store;std::string error;
++    CHECK(store.cut_at("erase:0x1000",&error) && store.cut_at("program:4096:3",&error));
++    CHECK(!store.cut_at("write:0x1000",&error) && !error.empty());
++    CHECK(!store.cut_at("erase:",&error) && !store.cut_at("erase:0x1000:0",&error) && !store.cut_at("erase:12x",&error));
++    CHECK(!store.keep(temp_dir()+"/no-such-dir/flash.bin",SIZE,&error));
++    const TempFile file("flash_store_size");const std::string &path=file.path();
++    CHECK(write_file(path,Bytes(16,'\xff')));
++    CHECK(!store.keep(path,SIZE,&error) && error.find("not the size")!=std::string::npos);
++    return true;
++}
++
++bool kept_and_journalled()
++{
++    const TempFile kept("flash_store"),journalled("flash_store",".log");
++    const std::string &path=kept.path(),&journal=journalled.path();
++    Bytes flash(SIZE,'\0');
++    CHECK(write_file(path,flash));
++    FlashStore store;std::string error;
++    CHECK(store.keep(path,SIZE,&error) && store.journal(journal,&error));
++    CHECK(!apply(store,flash,true,0x1000,Bytes(0x1000,'\0')));
++    CHECK(!apply(store,flash,false,0x1000,Bytes("abcd")));
++    const Bytes file=read_file(path);
++    CHECK(file==flash && file.substr(0x1000,4)=="abcd" && file[0x1004]=='\xff' && file[0]=='\0');
++    CHECK(read_file(journal)=="#1 erase 0x001000 4096\n#2 program 0x001000 4\n");
++    return true;
++}
++
++bool power_cut()
++{
++    Bytes flash(SIZE,'\xff');
++    FlashStore store;std::string error;
++    /* The second program covering 0x2004 is cut half way: its first half written. */
++    CHECK(store.cut_at("program:0x2004:2",&error));
++    CHECK(!apply(store,flash,false,0x2000,Bytes("12345678")) && !store.cut());
++    CHECK(!apply(store,flash,true,0x2000,Bytes(0x1000,'\0')));
++    CHECK(apply(store,flash,false,0x2000,Bytes("abcdefgh")) && store.cut());
++    CHECK(flash.substr(0x2000,8)==Bytes("abcd\xff\xff\xff\xff"));
++    CHECK(store.cut_reason()=="power cut at program 0x002000 (change #3)");
++    /* And it stays off: nothing after it is taken. */
++    CHECK(!apply(store,flash,false,0x3000,Bytes("late")));
++    /* An erase is cut once done. */
++    FlashStore other;Bytes zeros(SIZE,'\0');
++    CHECK(other.cut_at("erase:0x0",&error) && apply(other,zeros,true,0,Bytes(0x1000,'\0')));
++    CHECK(zeros.substr(0,0x1000)==Bytes(0x1000,'\xff') && zeros[0x1000]=='\0');
++    return true;
++}
++}
++
++int flash_store_tests()
++{
++    checks=0;
++    if(!specs() || !kept_and_journalled() || !power_cut()) return -1;
++    return checks;
++}
+diff --git a/tests/unittests.cpp b/tests/unittests.cpp
+index d4b8a96..aaddf27 100644
+--- a/tests/unittests.cpp
++++ b/tests/unittests.cpp
+@@ -47,6 +47,8 @@ int esp8266_timer_tests();
+ int esp32_frc_tests();
+ int esp8266_watchdog_tests();
+ int esp8266_rom_tests();
++int esp_flash_store_tests();
++int flash_store_tests();
+ int esp_aes_tests();
+ int esp_cache_fault_tests();
+ int esp8266_wdev_tests();
+@@ -95,6 +97,8 @@ int main(int argc, char **argv)
+         {"esp32_frc", esp32_frc_tests},
+         {"esp8266_watchdog", esp8266_watchdog_tests},
+         {"esp8266_rom", esp8266_rom_tests},
++        {"esp_flash_store", esp_flash_store_tests},
++        {"flash_store", flash_store_tests},
+         {"esp_aes", esp_aes_tests},
+         {"esp_cache_faults", esp_cache_fault_tests},
+         {"esp8266_wdev", esp8266_wdev_tests},

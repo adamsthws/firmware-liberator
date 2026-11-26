@@ -1,4 +1,4 @@
-"""The two emulators' images, kept alike.
+"""The emulators' images, kept alike.
 
 What an image is built from is hashed into its tag (image.sh tag), so a change
 to any of it, a comment included, is a new image for every computer. A change
@@ -16,7 +16,17 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-EMULATORS = {"espressif": ROOT / "tools/espressif/emulator", "beken": ROOT / "tools/beken/emulator"}
+# Each image's own folder: its image.sh, and its Dockerfile and script named
+# after it.
+EMULATORS = {"espressif": ROOT / "tools/espressif/emulator", "beken": ROOT / "tools/beken/emulator",
+             "esp8266": ROOT / "tools/espressif/emulator/esp8266"}
+# Where each keeps its pin (UPSTREAM) and its patches: its own folder, but
+# for the ESP8266 image, whose emulator (bekensim) is the one the Beken work
+# is to move to, kept apart for both.
+SOURCES = {**EMULATORS, "esp8266": ROOT / "tools/bekensim"}
+# What a change to an image's tag can be in: its folder and its sources, and
+# the one script the newer images share.
+SHARED_IMAGE_SCRIPT = ROOT / "tools/repo/emulator_image.sh"
 PIN_FIELDS = ("repo", "commit", "archive", "sha256")
 # A patch: its place in the order, then a few lowercase words saying what it does.
 PATCH_NAME = re.compile(r"^\d{4}(-[a-z0-9]+){1,7}\.patch$")
@@ -80,7 +90,7 @@ class BekenRewriteNoteTests(unittest.TestCase):
 class NextImageTests(unittest.TestCase):
     def test_each_upstream_pin_is_in_the_one_form(self):
         """repo, commit, archive and sha256 in UPSTREAM, and nowhere else."""
-        for family, folder in EMULATORS.items():
+        for family, folder in SOURCES.items():
             with self.subTest(family=family):
                 self.assertEqual(tuple(upstream(folder)), PIN_FIELDS, "UPSTREAM: image.sh pin writes it")
                 self.assertRegex(upstream(folder)["commit"], r"^[0-9a-f]{40}$")
@@ -93,7 +103,7 @@ class NextImageTests(unittest.TestCase):
         for family, folder in EMULATORS.items():
             with self.subTest(family=family):
                 release = image_sh(folder, "release")
-                pin = upstream(folder)
+                pin = upstream(SOURCES[family])
                 if family == "beken" and release == "emulator-source-beken-d9a3772":
                     self.assertEqual(pin["sha256"], "f4e3169f0b240e1978febafe2bb8452c5f6f8727ebb8ff4ac36c18a890588abf",
                                      "the pin moved: take the earlier release's name out of image.sh")
@@ -109,6 +119,8 @@ class NextImageTests(unittest.TestCase):
         self.assertTrue((beken / "beken-emu.Dockerfile").is_file())
         self.assertTrue((EMULATORS["espressif"] / "emu.sh").is_file())
         self.assertTrue((EMULATORS["espressif"] / "emu.Dockerfile").is_file())
+        self.assertTrue((EMULATORS["esp8266"] / "esp8266-emu.sh").is_file())
+        self.assertTrue((EMULATORS["esp8266"] / "esp8266-emu.Dockerfile").is_file())
         self.assertEqual(sorted(path.name for path in beken.glob("bk-emu*")), [])
         hashed = [beken / "UPSTREAM", beken / "requirements.txt", beken / "beken-emu.Dockerfile",
                   *sorted((beken / "patches").glob("*.patch"))]
@@ -128,7 +140,8 @@ class NextImageTests(unittest.TestCase):
         never reaches the project's website (hostsys.emulated, urlopen)."""
         from tools.autoflash import hostsys
         self.assertIn("AUTOFLASH_EMULATED", hostsys.EMULATOR_MARKS)
-        for dockerfile in (EMULATORS["espressif"] / "emu.Dockerfile", EMULATORS["beken"] / "beken-emu.Dockerfile"):
+        for dockerfile in (EMULATORS["espressif"] / "emu.Dockerfile", EMULATORS["beken"] / "beken-emu.Dockerfile",
+                           EMULATORS["esp8266"] / "esp8266-emu.Dockerfile"):
             with self.subTest(dockerfile=dockerfile.name):
                 text = dockerfile.read_text(encoding="utf-8")
                 final = text[text.rindex("\nFROM "):]   # the image's own stage, not a build stage before it
@@ -145,7 +158,7 @@ class NextImageTests(unittest.TestCase):
 
     def test_each_patch_is_named_alike(self):
         """NNNN-what-it-does.patch, numbered in the order they are applied."""
-        for family, folder in EMULATORS.items():
+        for family, folder in SOURCES.items():
             with self.subTest(family=family):
                 names = sorted(path.name for path in (folder / "patches").glob("*.patch"))
                 self.assertTrue(names)
@@ -155,7 +168,8 @@ class NextImageTests(unittest.TestCase):
 
 # The workflow that publishes each family's image for every tag a push brings.
 IMAGE_WORKFLOWS = {"espressif": ROOT / ".github/workflows/emulator-image.yml",
-                   "beken": ROOT / ".github/workflows/beken-emulator-image.yml"}
+                   "beken": ROOT / ".github/workflows/beken-emulator-image.yml",
+                   "esp8266": ROOT / ".github/workflows/esp8266-emulator-image.yml"}
 
 
 def push_paths(workflow: Path) -> list[str]:
@@ -177,17 +191,26 @@ def unpublished_inputs(family: str, paths: list[str]) -> list[str]:
     file of each top-level entry is changed, in a copy of what git tracks."""
     folder = EMULATORS[family]
     relative = folder.relative_to(ROOT).as_posix()
-    tracked = subprocess.run(["git", "ls-files", "-z", "--", relative], cwd=ROOT, check=True,
+    folders = sorted({relative, SOURCES[family].relative_to(ROOT).as_posix()})
+    shared = SHARED_IMAGE_SCRIPT.relative_to(ROOT).as_posix()
+    tracked = subprocess.run(["git", "ls-files", "-z", "--", *folders, shared], cwd=ROOT, check=True,
                              capture_output=True, text=True).stdout.split("\0")
+    # Another image's own folder inside this one's (the ESP8266 image's in
+    # the Espressif emulator's) is that image's, not this one's.
+    others = [f"{other.relative_to(ROOT).as_posix()}/" for name, other in EMULATORS.items()
+              if name != family and other.is_relative_to(folder)]
+    tracked = [name for name in tracked if name and not any(name.startswith(other) for other in others)]
     with tempfile.TemporaryDirectory() as directory:
-        for name in filter(None, tracked):
+        for name in tracked:
             (Path(directory) / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / name, Path(directory) / name)
         copy = Path(directory) / relative
         before = image_sh(copy, "tag")
         firsts = {}
-        for name in sorted(filter(None, tracked)):
-            firsts.setdefault(Path(name).relative_to(relative).parts[0], name)
+        for name in sorted(tracked):
+            top = next((f for f in folders if name.startswith(f + "/")), "")
+            key = (top, Path(name).relative_to(top).parts[0]) if top else (name, "")
+            firsts.setdefault(key, name)
         missed = []
         for name in firsts.values():
             changed = Path(directory) / name

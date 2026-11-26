@@ -1,0 +1,413 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Adam Matthews <52178922+adamsthws@users.noreply.github.com>
+Date: Thu, 26 Nov 2026 19:45:42 +0000
+Subject: [PATCH] esp8266: PHY table in the ESP8266's RAM, its analog i2c
+ emulated
+
+Without a ROM image, phy_get_romfuncs built its table at 0x3ffae400 on both
+chips: the ESP32's DRAM, which an ESP8266 does not map. NONOS SDK 2.2's
+libphy stores its own entries into the table first, so Sonoff's 3.8.2
+firmware for the S20 and S26 stopped there ("unsupported memory write at
+0x3ffae50c").
+
+On an ESP8266 the table is now at 0x3fffc400, in the ROM's own data RAM.
+Each slot is a trap of its own (0x4000fc00 up, where no ROM code is), so
+a call through it names its slot.
+
+Slots 36-39 are the ROM's i2c to the analog blocks, known by libphy's
+calls (pll_cal reads block 98, register 7, bits 7..7; a write to block
+106 passes four arguments). They, and the same four functions called
+directly (rom_i2c_readReg and the rest), drive the analog i2c command
+engine at 0x60000d00 as the ROM's code does, so the emulator's PLL, RF
+and SAR models see what the SDK sets through them: Arduino's SDK selects
+the SAR's input that way. Two things the ROM's own calibration would
+have done, which does not run here:
+- a register only it writes reads as its reset, 0, where the engine
+  would refuse an unwritten one;
+- the BBPLL reads as locked, which pll_cal polls for 2 ms ("pll_cal
+  exceeds 2ms").
+
+Every other slot, and the ROM's other PHY and RF helpers
+(0x400060c0-0x400077ff), return 0 and are named once on the log
+("[ROM] PHY ..."): calibration the radio model does not need, but a
+firmware relying on a result shows where.
+
+The ESP8266 emulation lives in src/esp8266/esp8266_rom.cpp, consulted
+before the shared ROM table; tests/esp8266/test_esp8266_rom.cpp calls each
+function as firmware does.
+---
+ Makefile                           |   4 +-
+ src/esp/esp_backend.cpp            |   2 +
+ src/esp/esp_machine.cpp            |   4 +-
+ src/esp/esp_machine.h              |   8 +++
+ src/esp8266/esp8266_rom.cpp        | 107 +++++++++++++++++++++++++++++
+ src/esp8266/esp8266_rom.h          |  43 ++++++++++++
+ tests/esp8266/test_esp8266_rom.cpp |  77 +++++++++++++++++++++
+ tests/unittests.cpp                |   2 +
+ 8 files changed, 244 insertions(+), 3 deletions(-)
+ create mode 100644 src/esp8266/esp8266_rom.cpp
+ create mode 100644 src/esp8266/esp8266_rom.h
+ create mode 100644 tests/esp8266/test_esp8266_rom.cpp
+
+diff --git a/Makefile b/Makefile
+index f8c0121..3e157b0 100644
+--- a/Makefile
++++ b/Makefile
+@@ -111,7 +111,8 @@ ESP8266_SRC := \
+     src/esp8266/esp8266_wdev.cpp \
+     src/esp8266/esp8266_mac_timers.cpp \
+     src/esp8266/esp8266_wifi_dma.cpp \
+-    src/esp8266/esp8266_radio.cpp
++    src/esp8266/esp8266_radio.cpp \
++    src/esp8266/esp8266_rom.cpp
+ 
+ ESP_CORE_SRC := \
+     src/arch/xtensa/xtensa_cpu.cpp \
+@@ -173,6 +174,7 @@ UNIT_SRC := \
+     tests/esp8266/test_esp8266_timers.cpp \
+     tests/esp32/test_esp32_frc.cpp \
+     tests/esp8266/test_esp8266_watchdog.cpp \
++    tests/esp8266/test_esp8266_rom.cpp \
+     tests/esp32/test_esp_aes.cpp \
+     tests/esp32/test_esp_cache_faults.cpp \
+     tests/esp8266/test_esp8266_wdev.cpp \
+diff --git a/src/esp/esp_backend.cpp b/src/esp/esp_backend.cpp
+index bdc5f26..69acb52 100644
+--- a/src/esp/esp_backend.cpp
++++ b/src/esp/esp_backend.cpp
+@@ -102,6 +102,8 @@ class EspBackend : public EmulatorBackend {
+     }
+ 
+     void flush_uart() {
++        const std::string notes = machine_.take_notes();
++        if (!notes.empty()) net_log(notes.substr(0, notes.size() - 1));
+         for (unsigned port = 0; port < 3; ++port) {
+             const std::string &bytes = machine_.uart(port);
+             if (bytes.size() <= sent_[port]) continue;
+diff --git a/src/esp/esp_machine.cpp b/src/esp/esp_machine.cpp
+index 5ee8479..9130101 100644
+--- a/src/esp/esp_machine.cpp
++++ b/src/esp/esp_machine.cpp
+@@ -260,7 +260,6 @@ const RomEntry esp8266_rom[] = {
+     {0x40003158,ROM_SPI_NOOP}, /* ets_wdt_restore */
+     {0x40002a40,ROM_SPI_NOOP}, /* ets_rtc_int_register */
+     {0x400025e0,ROM_RESET_REASON}, /* rtc_get_reset_reason */
+-    {0x40006b08,ROM_PHY_GET_ROMFUNCS}, /* phy_get_romfuncs */
+     {0x400040c0,ROM_FLASH_ERASE_DATA},
+     {0x40004174,ROM_FLASH_WRITE_DATA},
+     {0x40001f00,ROM_IO_VPRINTF}
+@@ -618,7 +617,7 @@ bool EspMachine::load(const Bytes &flash, const esp::FlashImage &layout,
+     psram_.assign(psram_.size(),'\0');
+     active_core_=next_core_=0; app_reset_=true; retired_cpu_instructions_=0;
+     reset_domain_=RESET_NONE;reset_mask_=reset_reason_=reset_count_=0;rtc_epoch_us_=0;
+-    putc1_=0;output_stack_.clear();
++    putc1_=0;output_stack_.clear();rom8266_.reset();
+     rom_calls_=delay_us_=clock_origin_instructions_=clock_skipped_cycles_=0; cpu_mhz_=80; flash_window_=0; random_=1;
+     apb_origin_ticks_=apb_origin_delay_us_=0;
+     rtc_wake_us_=rtc_calibration_us_=esp8266_timer_check_ticks_=0;
+@@ -1214,6 +1213,7 @@ bool EspMachine::rom_service(u32 address,XtensaResult &result)
+         }
+         ++rom_calls_;result=XTENSA_OK;return true;
+     }
++    if(chip_==esp::CHIP_ESP8266 && esp8266_rom_service(address,result)) return true;
+     const RomEntry *table=chip_==esp::CHIP_ESP32?esp32_rom:esp8266_rom;
+     size_t count=chip_==esp::CHIP_ESP32?sizeof(esp32_rom)/sizeof(esp32_rom[0]):sizeof(esp8266_rom)/sizeof(esp8266_rom[0]);
+     const RomEntry *entry=0;
+diff --git a/src/esp/esp_machine.h b/src/esp/esp_machine.h
+index 12a8271..b9ddbf4 100644
+--- a/src/esp/esp_machine.h
++++ b/src/esp/esp_machine.h
+@@ -9,6 +9,7 @@
+ #include "esp8266/esp8266_radio.h"
+ #include "esp/esp_uart.h"
+ #include "rom_image.h"
++#include "esp8266/esp8266_rom.h"
+ 
+ /* A chip owns its address map and peripherals; XtensaCpu only sees a bus.
+  * ROM services are explicit ABI implementations. Unknown ROM addresses and
+@@ -47,6 +48,9 @@ public:
+     unsigned reset_count() const { return reset_count_; }
+     esp::Chip chip() const { return chip_; }
+     const Bytes &flash() const { return flash_; }
++    /* What the emulated ROM reports once (a call it only stubs), since the
++     * last take: one line each. */
++    std::string take_notes();
+     /* Backend-owned external devices share the guest clock. Deadlines are
+      * absolute microseconds, including time skipped by WAIT. Callbacks must
+      * not attach/detach devices or recursively step the machine. Detach before
+@@ -95,6 +99,10 @@ private:
+     Bytes flash_, psram_;
+     std::vector<Region> regions_;
+     std::map<u32, u32> registers_;
++    esp8266_hle::State rom8266_;
++    std::string notes_;
++    void note(const std::string &text);
++    bool esp8266_rom_service(u32 address, XtensaResult &result);
+     EspUart uarts_[3];
+     std::map<unsigned,int> gpio_external_;
+     u64 gpio_levels_;
+diff --git a/src/esp8266/esp8266_rom.cpp b/src/esp8266/esp8266_rom.cpp
+new file mode 100644
+index 0000000..7d1d23f
+--- /dev/null
++++ b/src/esp8266/esp8266_rom.cpp
+@@ -0,0 +1,107 @@
++#include "esp8266/esp8266_rom.h"
++#include "esp/esp_machine.h"
++
++namespace {
++u32 bit_mask(u32 msb, u32 lsb)
++{
++    if (msb > 7 || lsb > msb) return 0;
++    return ((1u << (msb - lsb + 1)) - 1) << lsb;
++}
++}
++
++void EspMachine::note(const std::string &text)
++{
++    notes_ += text;
++    notes_ += '\n';
++}
++
++std::string EspMachine::take_notes()
++{
++    std::string text;
++    text.swap(notes_);
++    return text;
++}
++
++bool EspMachine::esp8266_rom_service(u32 address, XtensaResult &result)
++{
++    using namespace esp8266_hle;
++    XtensaCpu &cpu = active_cpu();
++    u32 arg[6];
++    for (unsigned i = 0; i < 6; ++i) arg[i] = cpu.rom_argument(i);
++    u32 ret = 0;
++    if (address == PHY_GET_ROMFUNCS) {
++        /* The table lives in the ROM's data RAM; each slot is its own trap so
++         * a call through it names its slot. */
++        for (unsigned i = 0; i < PHY_SLOT_COUNT; ++i)
++            write(PHY_TABLE + i * 4, 4, PHY_SLOTS + i * 4);
++        ret = PHY_TABLE;
++    } else if ((address >= PHY_SLOTS && address < PHY_SLOTS + PHY_SLOT_COUNT * 4 && !(address & 3)) ||
++               (address >= PHY_ROM_FIRST && address < PHY_ROM_END)) {
++        unsigned slot = address >= PHY_SLOTS ? (address - PHY_SLOTS) / 4 : PHY_SLOT_COUNT;
++        if (address == I2C_READ) slot = SLOT_I2C_READ;
++        else if (address == I2C_READ_MASK) slot = SLOT_I2C_READ_MASK;
++        else if (address == I2C_WRITE) slot = SLOT_I2C_WRITE;
++        else if (address == I2C_WRITE_MASK) slot = SLOT_I2C_WRITE_MASK;
++        /* (block, host, reg[, msb, lsb][, data]), through the analog i2c
++         * engine as the ROM's functions drive it. */
++        const bool i2c = slot >= SLOT_I2C_READ && slot <= SLOT_I2C_WRITE_MASK;
++        const u32 engine = ANALOG_I2C + (arg[1] % ANALOG_I2C_HOSTS) * 4;
++        const u32 command = (arg[0] & 0xff) | (arg[2] & 0xff) << 8;
++        u32 value = 0;
++        if (i2c && slot != SLOT_I2C_WRITE) {
++            if (!write(engine, 4, command)) {
++                /* A register only the ROM's own calibration writes (its PHY
++                 * helpers, done above as nothing) reads as its reset, 0. */
++                if (diagnostic_.find("unmodeled analog I2C reset value") == std::string::npos ||
++                    !(diagnostic_.clear(), write(engine, 4, command | ANALOG_I2C_WRITE))) {
++                    result = XTENSA_MEMORY_FAULT;
++                    return true;
++                }
++            }
++            if (!read(engine, 4, value, false)) {
++                result = XTENSA_MEMORY_FAULT;
++                return true;
++            }
++        }
++        value = (value >> 16) & 0xff;
++        /* The ROM's PLL calibration does not run (its helpers are emulated
++         * as nothing), so the lock it would end in is given: libphy's
++         * pll_cal polls it for 2 ms ("pll_cal exceeds 2ms"). */
++        if ((arg[0] & 0xff) == BBPLL_BLOCK && (arg[2] & 0xff) == BBPLL_LOCK_REG) value |= BBPLL_LOCKED;
++        u32 written = value;
++        switch (slot) {
++        case SLOT_I2C_READ:
++            ret = value;
++            break;
++        case SLOT_I2C_READ_MASK:
++            ret = (value & bit_mask(arg[3], arg[4])) >> arg[4];
++            break;
++        case SLOT_I2C_WRITE:
++            written = arg[3] & 0xff;
++            break;
++        case SLOT_I2C_WRITE_MASK: {
++            const u32 mask = bit_mask(arg[3], arg[4]);
++            written = (value & ~mask) | ((arg[5] << arg[4]) & mask);
++            break;
++        }
++        default:
++            /* Calibration and RF set-up the radio model does not need: done,
++             * returning 0, and named once so a firmware that relies on a
++             * result shows where. */
++            if (rom8266_.noted.insert(address).second)
++                note(address >= PHY_SLOTS ? strf("[ROM] PHY table slot %u called, returns 0", slot)
++                                          : strf("[ROM] PHY function 0x%08x called, returns 0", address));
++        }
++        if ((slot == SLOT_I2C_WRITE || slot == SLOT_I2C_WRITE_MASK) &&
++            !write(engine, 4, command | written << 16 | ANALOG_I2C_WRITE)) {
++            result = XTENSA_MEMORY_FAULT;
++            return true;
++        }
++    } else {
++        return false;
++    }
++    ++rom_calls_;
++    cpu.rom_return(ret);
++    result = XTENSA_OK;
++    return true;
++}
+diff --git a/src/esp8266/esp8266_rom.h b/src/esp8266/esp8266_rom.h
+new file mode 100644
+index 0000000..e75319c
+--- /dev/null
++++ b/src/esp8266/esp8266_rom.h
+@@ -0,0 +1,43 @@
++#ifndef BK_ESP8266_ROM_H
++#define BK_ESP8266_ROM_H
++#include "common.h"
++#include <set>
++
++/* The ESP8266 mask ROM, emulated where no ROM image is loaded: each function
++ * at the address Espressif's SDKs link it to (eagle.rom.addr.v6.ld), and the
++ * state it keeps in the ROM's own data RAM (0x3fffc000 up, which the SDKs
++ * leave to the ROM). The ROM's code ends below 0x4000e400; the addresses from
++ * 0x4000f000 hold no ROM code, so the emulation puts its own entry points
++ * there, each a return the guest's calls come back through. */
++namespace esp8266_hle {
++/* phy_get_romfuncs' table of PHY functions, one trap per slot. */
++const u32 PHY_TABLE = 0x3fffc400u;
++const u32 PHY_SLOTS = 0x4000fc00u;
++const unsigned PHY_SLOT_COUNT = 128;
++/* The slots libphy calls the ROM's analog-block i2c functions through,
++ * known by their arguments: (block, host, reg), (block, host, reg, msb, lsb),
++ * (block, host, reg, data), (block, host, reg, msb, lsb, data). */
++const unsigned SLOT_I2C_READ = 36, SLOT_I2C_READ_MASK = 37, SLOT_I2C_WRITE = 38, SLOT_I2C_WRITE_MASK = 39;
++/* The same functions called directly. */
++const u32 I2C_READ = 0x40007268u, I2C_READ_MASK = 0x4000729cu, I2C_WRITE = 0x400072d8u,
++    I2C_WRITE_MASK = 0x4000730cu;
++const u32 PHY_GET_ROMFUNCS = 0x40006b08u;
++/* The ROM's PHY and RF helpers (rom_abs_temp up to rom_pbus_*), which drive
++ * analog hardware the emulator models only as far as the SDK checks it. */
++const u32 PHY_ROM_FIRST = 0x400060c0u, PHY_ROM_END = 0x40007800u;
++/* The analog blocks' internal i2c command engine the ROM's i2c functions
++ * drive, one register per host from 0x60000d00: block[7:0], register[15:8],
++ * data[23:16], WRITE[24]; the emulator models it, and its PLL, RF and SAR
++ * models read what is written through it. */
++const u32 ANALOG_I2C = 0x60000d00u, ANALOG_I2C_WRITE = 1u << 24;
++const unsigned ANALOG_I2C_HOSTS = 8;
++/* BBPLL lock: block 98, register 7, bit 7. */
++const unsigned BBPLL_BLOCK = 98, BBPLL_LOCK_REG = 7;
++const u32 BBPLL_LOCKED = 0x80u;
++
++struct State {
++    std::set<u32> noted;           /* what has been reported once */
++    void reset() { noted.clear(); }
++};
++}
++#endif
+diff --git a/tests/esp8266/test_esp8266_rom.cpp b/tests/esp8266/test_esp8266_rom.cpp
+new file mode 100644
+index 0000000..6fcd923
+--- /dev/null
++++ b/tests/esp8266/test_esp8266_rom.cpp
+@@ -0,0 +1,77 @@
++#include "esp/esp_machine.h"
++#include "esp8266/esp8266_rom.h"
++#include <stdio.h>
++
++/* The ESP8266 ROM functions emulated without a ROM image, each called as
++ * firmware calls it: CALL0, arguments in a2 up, the result in a2. */
++namespace {
++int checks;
++#define CHECK(x) do { ++checks; if (!(x)) { printf("[FAIL] ESP8266 ROM %s:%d: %s\n",__FILE__,__LINE__,#x); return false; } } while(0)
++const u32 RETURN = 0x40100000u;
++
++esp::FlashImage image()
++{
++    esp::FlashImage layout;layout.chip=esp::CHIP_ESP8266;layout.boot_index=layout.app_index=0;
++    esp::Image app;app.chip=layout.chip;app.checksum_valid=true;app.entry_point=RETURN;
++    esp::Segment segment;segment.address=RETURN;segment.data=Bytes("\xf0\x20\x00",3);
++    app.segments.push_back(segment);layout.images.push_back(app);return layout;
++}
++
++/* Call a ROM address with up to six arguments; true once it has returned. */
++bool call(EspMachine &m, u32 address, u32 a2=0, u32 a3=0, u32 a4=0, u32 a5=0, u32 a6=0, u32 a7=0)
++{
++    XtensaCpu &cpu=m.cpu();
++    cpu.set_reg(0,RETURN);cpu.set_reg(2,a2);cpu.set_reg(3,a3);cpu.set_reg(4,a4);
++    cpu.set_reg(5,a5);cpu.set_reg(6,a6);cpu.set_reg(7,a7);cpu.set_pc(address);
++    return m.step()==XTENSA_OK && cpu.pc()==RETURN;
++}
++
++bool phy_table_and_analog_i2c()
++{
++    using namespace esp8266_hle;
++    EspMachine m(esp::CHIP_ESP8266);CHECK(m.load(Bytes(0x100000,'\xff'),image(),false));
++    /* The table is in the ESP8266's own RAM: upstream built it at the ESP32's
++     * 0x3ffae400, which an ESP8266 does not map, so the SDK's first store
++     * into it faulted. */
++    CHECK(call(m,PHY_GET_ROMFUNCS));
++    const u32 table=m.cpu().reg(2);
++    CHECK(table>=0x3fffc000u && table<0x40000000u);
++    u32 slot=0;CHECK(m.read(table+SLOT_I2C_READ_MASK*4,4,slot,false));
++    CHECK(m.write(table+0x10c,4,0x40201234u));            /* the SDK's own entries */
++    /* Through the analog i2c engine the emulator models: BBPLL4 (block 0x67,
++     * host 4, register 4), whose clock-gate bit 7 starts clear. */
++    u32 write_mask=0;CHECK(m.read(table+SLOT_I2C_WRITE_MASK*4,4,write_mask,false));
++    CHECK(call(m,write_mask,0x67,4,4,4,0,19));
++    CHECK(call(m,I2C_READ,0x67,4,4) && m.cpu().reg(2)==19);
++    u32 engine=0;CHECK(m.read(ANALOG_I2C+4*4,4,engine,false) && ((engine>>16)&0xff)==19);
++    CHECK(call(m,slot,0x67,4,4,7,7) && m.cpu().reg(2)==0);
++    CHECK(call(m,I2C_WRITE_MASK,0x67,4,4,7,7,1));
++    CHECK(call(m,slot,0x67,4,4,7,7) && m.cpu().reg(2)==1);
++    CHECK(call(m,I2C_READ,0x67,4,4) && m.cpu().reg(2)==(0x80|19));
++    u32 write=0;CHECK(m.read(table+SLOT_I2C_WRITE*4,4,write,false));
++    CHECK(call(m,write,0x67,4,4,5));
++    CHECK(call(m,I2C_READ_MASK,0x67,4,4,4,0) && m.cpu().reg(2)==5);
++    /* A register only the ROM's own calibration writes reads 0, and is
++     * then the engine's: written, it reads back. */
++    CHECK(call(m,I2C_READ,0x6b,2,2) && m.cpu().reg(2)==0 && m.diagnostic().empty());
++    CHECK(call(m,I2C_WRITE,0x6b,2,2,0x48) && call(m,I2C_READ,0x6b,2,2) && m.cpu().reg(2)==0x48);
++    /* The PLL reads locked: block 98, register 7, bit 7. */
++    CHECK(call(m,slot,BBPLL_BLOCK,1,BBPLL_LOCK_REG,7,7) && m.cpu().reg(2)==1);
++    EspMachine n(esp::CHIP_ESP8266);CHECK(n.load(Bytes(0x100000,'\xff'),image(),false));
++    /* Anything else: 0, and reported once. */
++    CHECK(n.take_notes().empty());
++    CHECK(call(n,PHY_SLOTS+43*4,2,1,0x81,1) && n.cpu().reg(2)==0);
++    CHECK(call(n,0x400060d0u) && n.cpu().reg(2)==0);         /* rom_chip_v5_disable_cca */
++    CHECK(call(n,0x400060d0u));
++    const std::string notes=n.take_notes();
++    CHECK(notes=="[ROM] PHY table slot 43 called, returns 0\n[ROM] PHY function 0x400060d0 called, returns 0\n");
++    return true;
++}
++}
++
++int esp8266_rom_tests()
++{
++    checks=0;
++    if(!phy_table_and_analog_i2c()) return -1;
++    return checks;
++}
+diff --git a/tests/unittests.cpp b/tests/unittests.cpp
+index 287418b..d4b8a96 100644
+--- a/tests/unittests.cpp
++++ b/tests/unittests.cpp
+@@ -46,6 +46,7 @@ int esp_acceptance_tests();
+ int esp8266_timer_tests();
+ int esp32_frc_tests();
+ int esp8266_watchdog_tests();
++int esp8266_rom_tests();
+ int esp_aes_tests();
+ int esp_cache_fault_tests();
+ int esp8266_wdev_tests();
+@@ -93,6 +94,7 @@ int main(int argc, char **argv)
+         {"esp8266_timers", esp8266_timer_tests},
+         {"esp32_frc", esp32_frc_tests},
+         {"esp8266_watchdog", esp8266_watchdog_tests},
++        {"esp8266_rom", esp8266_rom_tests},
+         {"esp_aes", esp_aes_tests},
+         {"esp_cache_faults", esp_cache_fault_tests},
+         {"esp8266_wdev", esp8266_wdev_tests},

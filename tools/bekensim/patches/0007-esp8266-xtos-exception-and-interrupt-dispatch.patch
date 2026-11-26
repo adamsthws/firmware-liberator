@@ -1,0 +1,684 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Adam Matthews <52178922+adamsthws@users.noreply.github.com>
+Date: Thu, 26 Nov 2026 19:57:31 +0000
+Subject: [PATCH] esp8266: xtos's exception and interrupt dispatch emulated
+
+The NONOS SDK's user exception vector builds a frame 256 bytes below the
+interrupted stack, saves a2-a4 in it and jumps through the ROM's table
+of handlers at 0x3fffc000, by EXCCAUSE. A level-1 interrupt goes to
+xtos's _xtos_l1int_handler, which calls each handler ets_isr_attach
+registered. Without a ROM image nothing filled the table, and
+ets_isr_attach, ets_isr_mask and _unmask and _xtos_set_exception_handler
+did nothing. So no timer interrupt reached Sonoff's 3.8.2 firmware: its
+soft watchdog never fed the hardware one, which reset it about 1.5 s
+after start, every start, before its Wi-Fi came up.
+
+Now:
+
+- The table holds _xtos_l1int_handler for cause 4 and
+  _xtos_unhandled_exception for the rest, which stops with the cause,
+  EPC1 and EXCVADDR.
+- _xtos_l1int_handler saves the rest of the interrupted state into the
+  frame (xtos's layout, as Arduino's struct __exception_frame reads it:
+  epc, ps, sar, a0, a2-a15, exccause). It clears each pending, enabled
+  level-1 interrupt (an edge or software one; a level one stays) and
+  calls its handler (argument, frame) at level 1 with EXCM clear, in
+  turn, until none is pending. Then it restores the frame as RFE does.
+  An interrupt with no handler is masked and named once.
+- _xtos_set_exception_handler installs a C handler behind
+  _xtos_c_wrapper_handler, which calls it (frame, cause) and resumes
+  with whatever it changed in the frame, as Arduino's handler for loads
+  from flash relies on.
+- ets_isr_attach and _xtos_set_interrupt_handler(_arg) register a
+  handler. ets_isr_mask and _unmask and _xtos_ints_off and _on change
+  INTENABLE. ets_intr_lock raises the core to level 3 and _unlock puts
+  it back. _xtos_set_intlevel, _set_min_intlevel and _restore_intlevel
+  set PS.INTLEVEL.
+
+With these, 3.8.2 on a Sonoff S26's flash runs past its watchdog to its
+Wi-Fi start ("mode : sta(...) + softAP(...)", "dhcp server start").
+
+tests/test_rom_image.cpp's check that a failed ROM load changes nothing
+now compares with the ROM RAM as the load left it, which holds the
+emulated table, rather than with zero.
+
+One interrupt is not xtos's: the MAC's NMI, which ESP8266_RTOS_SDK v3.4
+routes through DPORT0 (low five bits 1). Its NMI vector (xtensa_vectors.S,
+nmi_common2) puts EPC3 back, then opens that gate again four instructions
+before its RFI 3. A MAC event still pending then was taken at once: the
+NMI nested at those last instructions, set EPC3 to its own return address
+there, and on the outer handler's RFI the CPU came back to `l32i.n a1,
+a1, 12; rfi 3` and ran those two alone for ever, the device at full CPU
+and off the air until power-cycled. On the chip the gate's write reaches
+the NMI line after that RFI. Now an edge the gate's write raises while the
+CPU is at the NMI's level waits until it is below it again
+(esp8266_interrupts::update_mac, released in
+EspMachine::update_esp8266_timers). Seen as an RTOS SDK HTTP server
+sending a few KB at a time: every TCP segment and acknowledgement is a MAC
+event, and often an answer of 8 KB, and every one of 128 KB, left it so.
+---
+ src/esp/esp_machine.cpp             |  10 +--
+ src/esp/esp_machine.h               |   6 ++
+ src/esp/esp_multicore.cpp           |  12 ++-
+ src/esp/esp_reset.cpp               |   1 +
+ src/esp/esp_wifi.cpp                |   2 +-
+ src/esp8266/esp8266_interrupts.h    |  11 ++-
+ src/esp8266/esp8266_mmio.cpp        |   8 +-
+ src/esp8266/esp8266_rom.cpp         | 130 +++++++++++++++++++++++++++-
+ src/esp8266/esp8266_rom.h           |  44 +++++++++-
+ tests/esp8266/test_esp8266_rom.cpp  |  82 +++++++++++++++++-
+ tests/esp8266/test_esp8266_wdev.cpp |  53 ++++++++++++
+ tests/test_rom_image.cpp            |   6 +-
+ 12 files changed, 341 insertions(+), 24 deletions(-)
+
+diff --git a/src/esp/esp_machine.cpp b/src/esp/esp_machine.cpp
+index f3662dc..a6485cc 100644
+--- a/src/esp/esp_machine.cpp
++++ b/src/esp/esp_machine.cpp
+@@ -238,12 +238,6 @@ const RomEntry esp8266_rom[] = {
+     {0x40004c2c,ROM_SPI_NOOP},
+     {0x400048ec,ROM_SPI_NOOP},
+     {0x40003f58,ROM_SPI_NOOP},
+-    {0x40000454,ROM_SPI_NOOP}, /* _xtos_set_exception_handler */
+-    {0x40000f74,ROM_SPI_NOOP}, /* ets_intr_lock */
+-    {0x40000f80,ROM_SPI_NOOP}, /* ets_intr_unlock */
+-    {0x40000f88,ROM_SPI_NOOP}, /* ets_isr_attach */
+-    {0x40000f98,ROM_SPI_NOOP}, /* ets_isr_mask */
+-    {0x40000fa8,ROM_SPI_NOOP}, /* ets_isr_unmask */
+     {0x40000fbc,ROM_SPI_NOOP}, /* ets_set_user_start */
+     {0x40002cc4,ROM_SPI_NOOP}, /* ets_timer_arm */
+     {0x40002d40,ROM_SPI_NOOP}, /* ets_timer_disarm */
+@@ -477,7 +471,7 @@ const RomEntry esp32_rom[] = {
+ EspMachine::EspMachine(esp::Chip chip)
+     : chip_(chip), cpu_(*this, chip == esp::CHIP_ESP32), cpu1_(*this, true), interrupts_(cpu_), frc_timers_(cpu_), wifi_dma_(*this),
+       active_core_(0), next_core_(0), app_reset_(true), reset_domain_(RESET_NONE), reset_mask_(0), reset_reason_(0), reset_count_(0), rtc_epoch_us_(0), retired_cpu_instructions_(0), gpio_levels_(0), putc1_(0), rom_calls_(0),
+-      delay_us_(0), clock_origin_instructions_(0), clock_skipped_cycles_(0), apb_origin_ticks_(0), apb_origin_delay_us_(0), rtc_wake_us_(0), rtc_calibration_us_(0), esp8266_timer_check_ticks_(0), cpu_mhz_(80), xtal_mhz_(chip==esp::CHIP_ESP8266?26:40), flash_window_(0), random_(1),
++      delay_us_(0), clock_origin_instructions_(0), clock_skipped_cycles_(0), apb_origin_ticks_(0), apb_origin_delay_us_(0), rtc_wake_us_(0), rtc_calibration_us_(0), esp8266_timer_check_ticks_(0), esp8266_mac_nmi_held_(false), cpu_mhz_(80), xtal_mhz_(chip==esp::CHIP_ESP8266?26:40), flash_window_(0), random_(1),
+       cache_enabled_(true), cache_takes_iram_(false), stopped_(XTENSA_OK)
+ {
+     initialize_memory();
+@@ -616,7 +610,7 @@ bool EspMachine::load(const Bytes &flash, const esp::FlashImage &layout,
+     putc1_=0;output_stack_.clear();rom8266_.reset();
+     rom_calls_=delay_us_=clock_origin_instructions_=clock_skipped_cycles_=0; cpu_mhz_=80; flash_window_=0; random_=1;
+     apb_origin_ticks_=apb_origin_delay_us_=0;
+-    rtc_wake_us_=rtc_calibration_us_=esp8266_timer_check_ticks_=0;
++    rtc_wake_us_=rtc_calibration_us_=esp8266_timer_check_ticks_=0;esp8266_mac_nmi_held_=false;
+     /* An ESP8266 starts with its flash cache off: the ROM loads the loader
+      * through SPI reads and leaves mapped flash for firmware to enable
+      * (Cache_Read_Enable). An app started straight has a loader behind it. */
+diff --git a/src/esp/esp_machine.h b/src/esp/esp_machine.h
+index 4e38bbb..76b002e 100644
+--- a/src/esp/esp_machine.h
++++ b/src/esp/esp_machine.h
+@@ -104,6 +104,9 @@ private:
+     void note(const std::string &text);
+     bool esp8266_rom_service(u32 address, XtensaResult &result);
+     void esp8266_rom_data();
++    void xtos_save_frame(XtensaCpu &cpu, u32 cause);
++    void xtos_return_from_frame(XtensaCpu &cpu);
++    bool xtos_next_interrupt(XtensaCpu &cpu);
+     EspUart uarts_[3];
+     std::map<unsigned,int> gpio_external_;
+     u64 gpio_levels_;
+@@ -121,6 +124,9 @@ private:
+     u64 rtc_wake_us_, rtc_calibration_us_, esp8266_timer_check_ticks_;
+     u32 cpu_mhz_, xtal_mhz_, flash_window_, random_;
+     bool cache_enabled_;
++    /* A MAC NMI edge raised while the CPU was at the NMI's level, held
++     * until it is below it (esp8266_interrupts::update_mac). */
++    bool esp8266_mac_nmi_held_;
+     /* Cache_Read_Enable's third argument (SOC_CACHE_SIZE in the RTOS SDK's
+      * rom_functions.h) chose a 32 KB flash cache: IRAM's 0x40108000 to
+      * 0x4010bfff is then the cache's, not the firmware's, until a restart or
+diff --git a/src/esp/esp_multicore.cpp b/src/esp/esp_multicore.cpp
+index 04cb534..78d35ac 100644
+--- a/src/esp/esp_multicore.cpp
++++ b/src/esp/esp_multicore.cpp
+@@ -24,10 +24,12 @@ bool EspMachine::esp8266_timer_write(u32 address,u32 value)
+         return ok;
+     }
+     if(address==0x3ff00000 || address==0x3ff00004) {
+-        if(address==0x3ff00000 && (register_value(address)&31)==1 && (value&31)!=1)cpu_.set_irq(14,false);
++        if(address==0x3ff00000 && (register_value(address)&31)==1 && (value&31)!=1) {
++            cpu_.set_irq(14,false);esp8266_mac_nmi_held_=false;
++        }
+         registers_[address]=value;
+         frc_timers_.set_routing(register_value(0x3ff00004),register_value(0x3ff00000),esp32_apb_ticks());
+-        esp8266_interrupts::update_mac(registers_,cpu_);
++        esp8266_interrupts::update_mac(registers_,cpu_,esp8266_mac_nmi_held_);
+         return true;
+     }
+     return frc_timers_.write(address,esp32_apb_ticks(),value);
+@@ -36,6 +38,10 @@ bool EspMachine::esp8266_timer_write(u32 address,u32 value)
+ bool EspMachine::update_esp8266_timers()
+ {
+     if(chip_!=esp::CHIP_ESP8266)return true;
++    if(esp8266_mac_nmi_held_ && (cpu_.special(XT_SR_PS)&15)<3) {
++        esp8266_mac_nmi_held_=false;
++        if((register_value(0x3ff00000)&31)==1 && esp8266_wdev::interrupt(registers_))cpu_.set_irq(14,true);
++    }
+     const u64 now=esp32_apb_ticks();frc_timers_.advance(now);
+     if(now<esp8266_timer_check_ticks_)return true;
+     esp8266_mac_timers::advance(registers_,now);
+@@ -43,7 +49,7 @@ bool EspMachine::update_esp8266_timers()
+     if(!wifi_dma_.receive_error().empty()) {
+         diagnostic_=wifi_dma_.receive_error();return false;
+     }
+-    esp8266_interrupts::update_mac(registers_,cpu_);
++    esp8266_interrupts::update_mac(registers_,cpu_,esp8266_mac_nmi_held_);
+     const unsigned events=esp8266_watchdog::advance(registers_,now);
+     if((events&esp8266_watchdog::INTERRUPT) && (register_value(0x3ff00004)&1))cpu_.set_irq(8);
+     if(events&esp8266_watchdog::RESET)request_reset(RESET_DIGITAL,1,4);
+diff --git a/src/esp/esp_reset.cpp b/src/esp/esp_reset.cpp
+index e262431..2740b20 100644
+--- a/src/esp/esp_reset.cpp
++++ b/src/esp/esp_reset.cpp
+@@ -50,6 +50,7 @@ bool EspMachine::apply_pending_reset()
+         }
+         app_reset_=true;gpio_levels_=0;
+         putc1_=0;output_stack_.clear();flash_window_=0;cache_enabled_=true;esp8266_timer_check_ticks_=0;
++        esp8266_mac_nmi_held_=false;
+         if(domain==RESET_RTC) {
+             rtc_epoch_us_=elapsed_us();rtc_wake_us_=rtc_calibration_us_=0;
+         }
+diff --git a/src/esp/esp_wifi.cpp b/src/esp/esp_wifi.cpp
+index fb452cf..aaf3269 100644
+--- a/src/esp/esp_wifi.cpp
++++ b/src/esp/esp_wifi.cpp
+@@ -119,5 +119,5 @@ Esp8266WifiDma::ReceiveResult EspMachine::receive_wifi(const Bytes &frame,
+     }
+     const Esp8266WifiDma::ReceiveResult result=wifi_dma_.receive(registers_,frame,info,esp32_apb_ticks(),error);
+     esp8266_timer_check_ticks_=0;
+-    esp8266_interrupts::update_mac(registers_,cpu_);return result;
++    esp8266_interrupts::update_mac(registers_,cpu_,esp8266_mac_nmi_held_);return result;
+ }
+diff --git a/src/esp8266/esp8266_interrupts.h b/src/esp8266/esp8266_interrupts.h
+index fe58560..45c1238 100644
+--- a/src/esp8266/esp8266_interrupts.h
++++ b/src/esp8266/esp8266_interrupts.h
+@@ -11,7 +11,7 @@ namespace esp8266_interrupts {
+  * with low five bits=1. Its NMI vector calls wDev_ProcessFiq, which clears
+  * DPORT0, and rearms it immediately before RFI3. NONOS uses native IRQ0.
+  * Low five bits=15 selects the independent FRC1 NMI path instead. */
+-inline void update_mac(esp8266_wdev::Registers &registers,XtensaCpu &cpu)
++inline void update_mac(esp8266_wdev::Registers &registers,XtensaCpu &cpu,bool &held)
+ {
+     const bool level=esp8266_wdev::interrupt(registers);
+     cpu.set_irq(0,level);
+@@ -25,8 +25,15 @@ inline void update_mac(esp8266_wdev::Registers &registers,XtensaCpu &cpu)
+     /* NMI is edge-triggered and is not masked even inside its handler.
+      * Reasserting its CPU latch every instruction would nest forever before
+      * wDev_ProcessFiq can acknowledge the source. */
++    /* An edge while the CPU is at the NMI's level is held until it is
++     * below it again (held, EspMachine::update_esp8266_timers): the RTOS
++     * SDK's vector opens the gate four instructions before its RFI 3, EPC3
++     * already put back, and one taken there would nest, set EPC3 to its own
++     * return address, and the outer RFI would come back to the vector's
++     * last instructions for ever. On the chip it comes after that RFI. */
+     if(nmi!=previous) {
+-        cpu.set_irq(14,nmi);
++        held=nmi && (cpu.special(XT_SR_PS)&15)>=3;
++        cpu.set_irq(14,nmi && !held);
+         if(nmi)registers[key]=1;else registers.erase(key);
+     }
+ }
+diff --git a/src/esp8266/esp8266_mmio.cpp b/src/esp8266/esp8266_mmio.cpp
+index dfa13af..49ab1a4 100644
+--- a/src/esp8266/esp8266_mmio.cpp
++++ b/src/esp8266/esp8266_mmio.cpp
+@@ -490,7 +490,7 @@ bool EspMachine::esp8266_mmio_read(u32 address,u32 &value)
+     if(wifi_dma_.read(registers_,address,value))return true;
+     if(esp8266_mac_timers::handles(address)) {
+         const bool ok=esp8266_mac_timers::read(registers_,address,esp32_apb_ticks(),value);
+-        esp8266_interrupts::update_mac(registers_,cpu_);return ok;
++        esp8266_interrupts::update_mac(registers_,cpu_,esp8266_mac_nmi_held_);return ok;
+     }
+     if(address==0x3ff20c24){value=0;return true;}
+     if(esp8266_wdev::handles(address))return esp8266_wdev::read(registers_,address,elapsed_us(),value);
+@@ -645,13 +645,13 @@ bool EspMachine::esp8266_mmio_write(u32 address,u32 value)
+         const Esp8266WifiDma::Result result=wifi_dma_.write(registers_,address,value,esp32_apb_ticks(),&diagnostic_);
+         if(result==Esp8266WifiDma::ACCEPTED && address==0x3ff20004)
+             esp8266_radio::note_write(registers_,address,old,register_value(address));
+-        esp8266_interrupts::update_mac(registers_,cpu_);
++        esp8266_interrupts::update_mac(registers_,cpu_,esp8266_mac_nmi_held_);
+         if(result==Esp8266WifiDma::REJECTED) registers_[address]=value;
+         return true;
+     }
+     if(esp8266_mac_timers::handles(address)) {
+         const bool ok=esp8266_mac_timers::write(registers_,address,value,esp32_apb_ticks());
+-        esp8266_interrupts::update_mac(registers_,cpu_);
++        esp8266_interrupts::update_mac(registers_,cpu_,esp8266_mac_nmi_held_);
+         if(ok) return true;
+         if(address>=0x3ff21000 && address<=0x3ff21140 && !(address&3)) {
+             registers_[address]=value;
+@@ -665,7 +665,7 @@ bool EspMachine::esp8266_mmio_write(u32 address,u32 value)
+     if(esp8266_wdev::handles(address)) {
+         bool ok=esp8266_wdev::write(registers_,address,value);
+         if(ok && address==0x3ff20c24)wifi_dma_.acknowledge(registers_,value,esp32_apb_ticks());
+-        esp8266_interrupts::update_mac(registers_,cpu_);
++        esp8266_interrupts::update_mac(registers_,cpu_,esp8266_mac_nmi_held_);
+         if(ok) return true;
+         if(address>=0x3ff20c00 && address<=0x3ff20e54 && !(address&3)) {
+             if(address==0x3ff20e44 && value==0) return false;
+diff --git a/src/esp8266/esp8266_rom.cpp b/src/esp8266/esp8266_rom.cpp
+index 4923ac2..a9672a3 100644
+--- a/src/esp8266/esp8266_rom.cpp
++++ b/src/esp8266/esp8266_rom.cpp
+@@ -234,6 +234,8 @@ void EspMachine::esp8266_rom_data()
+         write(TD0 + x * 4, 4, (u32)gf_mul(i, 14) << 24 | (u32)gf_mul(i, 9) << 16 | (u32)gf_mul(i, 13) << 8 | gf_mul(i, 11));
+         write(TD4S + x, 1, i);
+     }
++    for (unsigned cause = 0; cause < EXC_CAUSES; ++cause)
++        write(EXC_TABLE + cause * 4, 4, cause == CAUSE_LEVEL1_INTERRUPT ? XTOS_L1INT_HANDLER : XTOS_UNHANDLED_EXCEPTION);
+     static const u8 rcons[10] = {0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80, 0x1b, 0x36};
+     for (unsigned n = 0; n < 10; ++n) write(RCONS + n, 1, rcons[n]);
+ }
+@@ -259,6 +261,69 @@ std::string EspMachine::take_notes()
+     return text;
+ }
+ 
++/* Into the frame at a1: what the SDK's vector has not saved of the
++ * interrupted code (a2-a4 it has). */
++void EspMachine::xtos_save_frame(XtensaCpu &cpu, u32 cause)
++{
++    using namespace esp8266_hle;
++    const u32 frame = cpu.reg(1);
++    write(frame + FRAME_EPC, 4, cpu.special(XT_SR_EPC1));
++    write(frame + FRAME_PS, 4, cpu.special(XT_SR_PS));
++    write(frame + FRAME_SAR, 4, cpu.special(XT_SR_SAR));
++    write(frame + FRAME_A0, 4, cpu.reg(0));
++    for (unsigned r = 5; r < 16; ++r) write(frame + FRAME_A2 + (r - 2) * 4, 4, cpu.reg(r));
++    write(frame + FRAME_CAUSE, 4, cause);
++    rom8266_.frames.push_back(frame);
++}
++
++/* Back to the interrupted code from its frame, as RFE does, with whatever a
++ * C handler changed in it. */
++void EspMachine::xtos_return_from_frame(XtensaCpu &cpu)
++{
++    using namespace esp8266_hle;
++    const u32 frame = rom8266_.frames.back();
++    rom8266_.frames.pop_back();
++    u32 v = 0;
++    read(frame + FRAME_A0, 4, v, false); cpu.set_reg(0, v);
++    for (unsigned r = 2; r < 16; ++r) { read(frame + FRAME_A2 + (r - 2) * 4, 4, v, false); cpu.set_reg(r, v); }
++    read(frame + FRAME_SAR, 4, v, false); cpu.set_special(XT_SR_SAR, v);
++    u32 ps = 0, epc = 0;
++    read(frame + FRAME_PS, 4, ps, false);
++    read(frame + FRAME_EPC, 4, epc, false);
++    cpu.set_reg(1, frame + FRAME_SIZE);
++    cpu.set_special(XT_SR_PS, ps & ~0x10u);   /* EXCM cleared */
++    cpu.set_pc(epc);
++}
++
++/* The next level-1 interrupt pending and enabled, its handler entered;
++ * false once none is. */
++bool EspMachine::xtos_next_interrupt(XtensaCpu &cpu)
++{
++    using namespace esp8266_hle;
++    for (;;) {
++        const u32 pending = cpu.special(XT_SR_INTERRUPT) & cpu.special(XT_SR_INTENABLE) & LEVEL1_INTERRUPTS;
++        if (!pending) return false;
++        unsigned n = 0;
++        while (!(pending & (1u << n))) ++n;
++        cpu.set_special(XT_SR_INTCLEAR, 1u << n);     /* edge and software ones; a level one stays */
++        const Handler &handler = rom8266_.interrupts[n];
++        if (!handler.function) {
++            /* xtos's _xtos_unhandled_interrupt: nothing. Masked, so a level
++             * interrupt nothing serves cannot hold the core. */
++            cpu.set_special(XT_SR_INTENABLE, cpu.special(XT_SR_INTENABLE) & ~(1u << n));
++            if (rom8266_.noted.insert(0x80000000u | n).second)
++                note(strf("[ROM] interrupt %u has no handler: masked", n));
++            continue;
++        }
++        cpu.set_special(XT_SR_PS, 0x20u | 1u);         /* UM, level 1, EXCM clear */
++        cpu.set_reg(0, XTOS_L1_RETURN);
++        cpu.set_reg(2, handler.argument);
++        cpu.set_reg(3, rom8266_.frames.back());
++        cpu.set_pc(handler.function);
++        return true;
++    }
++}
++
+ bool EspMachine::esp8266_rom_service(u32 address, XtensaResult &result)
+ {
+     using namespace esp8266_hle;
+@@ -283,8 +348,7 @@ bool EspMachine::esp8266_rom_service(u32 address, XtensaResult &result)
+                 result = XTENSA_EXCEPTION;
+                 return true;
+             }
+-        for (unsigned i = 0; i < ETS_PRIORITIES; ++i) rom8266_.tasks[i] = EtsTask();
+-        rom8266_.idle_handler = rom8266_.idle_argument = 0;
++        rom8266_.reset_runtime();
+         putc1_ = 0; output_stack_.clear(); flash_window_ = 0; cache_enabled_ = false; cache_takes_iram_ = false;
+         esp8266_rom_data();
+         initialize_flash_descriptor();
+@@ -298,6 +362,38 @@ bool EspMachine::esp8266_rom_service(u32 address, XtensaResult &result)
+         result = XTENSA_OK;
+         return true;
+     }
++    if (address == XTOS_L1INT_HANDLER || address == XTOS_L1_RETURN) {
++        if (address == XTOS_L1INT_HANDLER) xtos_save_frame(cpu, CAUSE_LEVEL1_INTERRUPT);
++        else if (rom8266_.frames.empty()) { diagnostic_ = "xtos: an interrupt handler returned with none dispatched"; result = XTENSA_EXCEPTION; return true; }
++        if (!xtos_next_interrupt(cpu)) xtos_return_from_frame(cpu);
++        ++rom_calls_;
++        result = XTENSA_OK;
++        return true;
++    }
++    if (address == XTOS_C_WRAPPER_HANDLER || address == XTOS_C_RETURN) {
++        if (address == XTOS_C_RETURN) {
++            if (rom8266_.frames.empty()) { diagnostic_ = "xtos: an exception handler returned with none dispatched"; result = XTENSA_EXCEPTION; return true; }
++            xtos_return_from_frame(cpu);
++        } else {
++            /* (frame, cause), with interrupts as they were but EXCM clear. */
++            const u32 cause = cpu.special(XT_SR_EXCCAUSE) % EXC_CAUSES;
++            xtos_save_frame(cpu, cause);
++            cpu.set_special(XT_SR_PS, (cpu.special(XT_SR_PS) & ~0x10u) | 0x20u);
++            cpu.set_reg(0, XTOS_C_RETURN);
++            cpu.set_reg(2, rom8266_.frames.back());
++            cpu.set_reg(3, cause);
++            cpu.set_pc(rom8266_.c_handlers[cause]);
++        }
++        ++rom_calls_;
++        result = XTENSA_OK;
++        return true;
++    }
++    if (address == XTOS_UNHANDLED_EXCEPTION) {
++        diagnostic_ = strf("unhandled exception: cause %u at 0x%08x (EXCVADDR 0x%08x)",
++            cpu.special(XT_SR_EXCCAUSE), cpu.special(XT_SR_EPC1), cpu.special(XT_SR_EXCVADDR));
++        result = XTENSA_EXCEPTION;
++        return true;
++    }
+     if (address == PHY_GET_ROMFUNCS) {
+         /* The table lives in the ROM's data RAM; each slot is its own trap so
+          * a call through it names its slot. */
+@@ -544,6 +640,36 @@ bool EspMachine::esp8266_rom_service(u32 address, XtensaResult &result)
+         cpu.wait_for_interrupt(0);
+         result = XTENSA_WAIT;
+         return true;
++    } else if (address == XTOS_SET_EXCEPTION_HANDLER) {     /* (cause, handler): the old one */
++        const unsigned cause = arg[0] % EXC_CAUSES;
++        ret = rom8266_.c_handlers[cause];
++        rom8266_.c_handlers[cause] = arg[1];
++        write(EXC_TABLE + cause * 4, 4, arg[1] ? XTOS_C_WRAPPER_HANDLER
++              : cause == CAUSE_LEVEL1_INTERRUPT ? XTOS_L1INT_HANDLER : XTOS_UNHANDLED_EXCEPTION);
++    } else if (address == XTOS_SET_INTERRUPT_HANDLER_ARG || address == XTOS_SET_INTERRUPT_HANDLER ||
++               address == ETS_ISR_ATTACH) {     /* (n, handler[, argument]): the old handler */
++        Handler &handler = rom8266_.interrupts[arg[0] % INTERRUPTS];
++        ret = handler.function;
++        handler.function = arg[1];
++        handler.argument = address == XTOS_SET_INTERRUPT_HANDLER ? arg[0] : arg[2];
++    } else if (address == ETS_ISR_MASK || address == XTOS_INTS_OFF) {
++        ret = cpu.special(XT_SR_INTENABLE);
++        cpu.set_special(XT_SR_INTENABLE, ret & ~arg[0]);
++    } else if (address == ETS_ISR_UNMASK || address == XTOS_INTS_ON) {
++        ret = cpu.special(XT_SR_INTENABLE);
++        cpu.set_special(XT_SR_INTENABLE, ret | arg[0]);
++    } else if (address == ETS_INTR_LOCK) {
++        rom8266_.locked_ps = cpu.special(XT_SR_PS);
++        cpu.set_special(XT_SR_PS, (rom8266_.locked_ps & ~15u) | INTR_LOCK_LEVEL);
++    } else if (address == ETS_INTR_UNLOCK) {
++        cpu.set_special(XT_SR_PS, (cpu.special(XT_SR_PS) & ~15u) | (rom8266_.locked_ps & 15u));
++    } else if (address == XTOS_SET_INTLEVEL || address == XTOS_RESTORE_INTLEVEL) {
++        ret = cpu.special(XT_SR_PS);
++        cpu.set_special(XT_SR_PS, (ret & ~15u) | (arg[0] & 15u));
++    } else if (address == XTOS_SET_MIN_INTLEVEL) {
++        ret = cpu.special(XT_SR_PS);
++        if ((ret & 15u) < (arg[0] & 15u)) cpu.set_special(XT_SR_PS, (ret & ~15u) | (arg[0] & 15u));
++    } else if (address == XTOS_UNHANDLED_INTERRUPT) {
+     } else if (address >= GPIO_INIT && address <= GPIO_INTR_ACK) {
+         u32 value = 0;
+         switch (address) {
+diff --git a/src/esp8266/esp8266_rom.h b/src/esp8266/esp8266_rom.h
+index a400a16..44e8a99 100644
+--- a/src/esp8266/esp8266_rom.h
++++ b/src/esp8266/esp8266_rom.h
+@@ -2,6 +2,7 @@
+ #define BK_ESP8266_ROM_H
+ #include "common.h"
+ #include <set>
++#include <vector>
+ 
+ /* The ESP8266 mask ROM, emulated where no ROM image is loaded: each function
+  * at the address Espressif's SDKs link it to (eagle.rom.addr.v6.ld), and the
+@@ -78,6 +79,36 @@ const u32 ETS_OK = 0, ETS_FULL = 1;
+  * second-stage loader at flash 0x0 and enters it; the SDK's stack top. */
+ const u32 RESET_VECTOR = 0x40000080u, BOOT_STACK = 0x3ffffff0u;
+ 
++/* xtos, the ROM's exception and interrupt runtime. The SDK's user
++ * exception vector makes a frame 256 bytes below the interrupted stack,
++ * saves a2-a4 in it and jumps through the ROM's table of handlers by
++ * EXCCAUSE (EXC_TABLE). The frame is xtos's, as the SDKs' C handlers read
++ * it (Arduino's struct __exception_frame): epc, ps, sar, unused, a0, a2 to
++ * a15, exccause. */
++const u32 EXC_TABLE = 0x3fffc000u;
++const unsigned EXC_CAUSES = 64, CAUSE_LEVEL1_INTERRUPT = 4;
++const u32 FRAME_SIZE = 256, FRAME_EPC = 0, FRAME_PS = 4, FRAME_SAR = 8, FRAME_A0 = 16, FRAME_A2 = 20,
++    FRAME_CAUSE = 76;
++const u32 XTOS_L1INT_HANDLER = 0x4000048cu, XTOS_C_WRAPPER_HANDLER = 0x40000598u,
++    XTOS_UNHANDLED_EXCEPTION = 0x4000dc44u, XTOS_UNHANDLED_INTERRUPT = 0x4000dc3cu,
++    XTOS_SET_EXCEPTION_HANDLER = 0x40000454u, XTOS_SET_INTERRUPT_HANDLER_ARG = 0x4000bd28u,
++    XTOS_SET_INTERRUPT_HANDLER = 0x4000bd70u, XTOS_INTS_ON = 0x4000bd84u, XTOS_INTS_OFF = 0x4000bda4u,
++    XTOS_SET_INTLEVEL = 0x4000dbfcu, XTOS_SET_MIN_INTLEVEL = 0x4000dc18u, XTOS_RESTORE_INTLEVEL = 0x4000056cu;
++const u32 ETS_INTR_LOCK = 0x40000f74u, ETS_INTR_UNLOCK = 0x40000f80u, ETS_ISR_ATTACH = 0x40000f88u,
++    ETS_ISR_MASK = 0x40000f98u, ETS_ISR_UNMASK = 0x40000fa8u;
++/* Where a handler xtos called returns to. */
++const u32 XTOS_L1_RETURN = 0x4000f004u, XTOS_C_RETURN = 0x4000f008u;
++/* Level-1 interrupts (all but the NMI, 14); and the level ets_intr_lock
++ * raises the core to. */
++const u32 LEVEL1_INTERRUPTS = 0x3fffu;
++const unsigned INTR_LOCK_LEVEL = 3;
++const unsigned INTERRUPTS = 32;
++
++struct Handler {
++    u32 function, argument;
++    Handler() : function(0), argument(0) {}
++};
++
+ struct EtsTask {
+     u32 handler, queue, length, head, count;
+     EtsTask() : handler(0), queue(0), length(0), head(0), count(0) {}
+@@ -88,11 +119,20 @@ struct State {
+     EtsTask tasks[ETS_PRIORITIES];
+     u32 idle_handler, idle_argument;
+     bool idle_due;                 /* something ran since the idle callback last did */
++    Handler interrupts[INTERRUPTS];          /* by interrupt number */
++    u32 c_handlers[EXC_CAUSES];              /* C handlers, by EXCCAUSE */
++    std::vector<u32> frames;                 /* each dispatch in progress */
++    u32 locked_ps;                           /* PS before ets_intr_lock */
+     State() { reset(); }
+-    void reset() {
+-        noted.clear();
++    void reset_runtime() {
+         for (unsigned i = 0; i < ETS_PRIORITIES; ++i) tasks[i] = EtsTask();
+         idle_handler = idle_argument = 0; idle_due = true;
++        for (unsigned i = 0; i < INTERRUPTS; ++i) interrupts[i] = Handler();
++        for (unsigned i = 0; i < EXC_CAUSES; ++i) c_handlers[i] = 0;
++        frames.clear(); locked_ps = 0;
++    }
++    void reset() {
++        noted.clear(); reset_runtime();
+     }
+ };
+ 
+diff --git a/tests/esp8266/test_esp8266_rom.cpp b/tests/esp8266/test_esp8266_rom.cpp
+index e695a48..b7ad797 100644
+--- a/tests/esp8266/test_esp8266_rom.cpp
++++ b/tests/esp8266/test_esp8266_rom.cpp
+@@ -459,11 +459,91 @@ bool reset_enters_the_loader()
+     CHECK(bare.step()==XTENSA_EXCEPTION && bare.diagnostic().find("no second-stage loader")!=std::string::npos);
+     return true;
+ }
++
++/* The core as the SDK's user exception vector leaves it: a frame 256 bytes
++ * below the stack, a2-a4 saved in it, the original a0 back, then a jump
++ * through the ROM's table by EXCCAUSE. */
++u32 enter_vector(EspMachine &m, unsigned cause, u32 epc)
++{
++    using namespace esp8266_hle;
++    XtensaCpu &cpu=m.cpu();
++    const u32 sp=0x3fffe000u,frame=sp-FRAME_SIZE;
++    for (unsigned r=0;r<16;++r) cpu.set_reg(r,0x1000u+r);
++    cpu.set_reg(1,frame);
++    m.write(frame+FRAME_A2,4,0x1002u);m.write(frame+FRAME_A2+4,4,0x1003u);m.write(frame+FRAME_A2+8,4,0x1004u);
++    cpu.set_special(XT_SR_EPC1,epc);cpu.set_special(XT_SR_EXCCAUSE,cause);
++    cpu.set_special(XT_SR_PS,0x30u);       /* UM, EXCM, level 0 */
++    u32 handler=0;m.read(EXC_TABLE+cause*4,4,handler,false);
++    cpu.set_pc(handler);
++    return frame;
++}
++
++bool xtos_dispatch()
++{
++    using namespace esp8266_hle;
++    EspMachine m(esp::CHIP_ESP8266);CHECK(m.load(Bytes(0x100000,'\xff'),image(),false));
++    XtensaCpu &cpu=m.cpu();
++    const u32 isr=0x40100400u,c_handler=0x40100500u,epc=0x40100040u;
++    /* ets_isr_attach(7, isr, arg), then unmasked: interrupt 7, the software one. */
++    CHECK(call(m,ETS_ISR_ATTACH,7,isr,0xa7a7) && cpu.reg(2)==0);
++    CHECK(call(m,ETS_ISR_UNMASK,1u<<7));
++    CHECK(cpu.special(XT_SR_INTENABLE)&(1u<<7));
++    cpu.set_special(XT_SR_INTSET,1u<<7);
++    const u32 frame=enter_vector(m,CAUSE_LEVEL1_INTERRUPT,epc);
++    CHECK(m.step()==XTENSA_OK && cpu.pc()==isr);
++    CHECK(cpu.reg(2)==0xa7a7 && cpu.reg(3)==frame && cpu.reg(0)==XTOS_L1_RETURN);
++    CHECK((cpu.special(XT_SR_PS)&15)==1 && !(cpu.special(XT_SR_PS)&0x10));
++    CHECK(!(cpu.special(XT_SR_INTERRUPT)&(1u<<7)));          /* cleared as it was taken */
++    /* The handler clobbers what CALL0 lets it; its return restores all. */
++    for (unsigned r=2;r<12;++r) cpu.set_reg(r,0xdead0000u+r);
++    cpu.set_reg(0,0);cpu.set_pc(XTOS_L1_RETURN);
++    CHECK(m.step()==XTENSA_OK && cpu.pc()==epc);
++    CHECK(cpu.reg(1)==frame+FRAME_SIZE && cpu.reg(0)==0x1000u);
++    for (unsigned r=2;r<16;++r) CHECK(cpu.reg(r)==0x1000u+r);
++    CHECK(cpu.special(XT_SR_PS)==0x20u);                      /* EXCM clear, as after RFE */
++    /* Two pending: each in turn before the return. */
++    CHECK(call(m,ETS_ISR_ATTACH,6,isr+0x10,0xa6a6) && call(m,ETS_ISR_UNMASK,1u<<6));
++    cpu.set_special(XT_SR_INTSET,1u<<7);cpu.set_irq(6,true);
++    enter_vector(m,CAUSE_LEVEL1_INTERRUPT,epc);
++    CHECK(m.step()==XTENSA_OK && cpu.pc()==isr+0x10);
++    cpu.set_irq(6,false);cpu.set_pc(XTOS_L1_RETURN);
++    CHECK(m.step()==XTENSA_OK && cpu.pc()==isr);
++    cpu.set_pc(XTOS_L1_RETURN);
++    CHECK(m.step()==XTENSA_OK && cpu.pc()==epc);
++    /* An interrupt nothing serves is masked, and said once. */
++    CHECK(call(m,ETS_ISR_UNMASK,1u<<9));cpu.set_irq(9,true);
++    enter_vector(m,CAUSE_LEVEL1_INTERRUPT,epc);
++    CHECK(m.step()==XTENSA_OK && cpu.pc()==epc);
++    CHECK(!(cpu.special(XT_SR_INTENABLE)&(1u<<9)));
++    CHECK(m.take_notes()=="[ROM] interrupt 9 has no handler: masked\n");
++    /* A C exception handler (as Arduino's for cause 3) gets (frame, cause)
++     * and what it changes in the frame is what the code resumes with. */
++    CHECK(call(m,XTOS_SET_EXCEPTION_HANDLER,3,c_handler) && cpu.reg(2)==0);
++    u32 entry=0;CHECK(m.read(EXC_TABLE+3*4,4,entry,false) && entry==XTOS_C_WRAPPER_HANDLER);
++    const u32 f=enter_vector(m,3,epc);
++    CHECK(m.step()==XTENSA_OK && cpu.pc()==c_handler && cpu.reg(2)==f && cpu.reg(3)==3);
++    u32 cause=0;CHECK(m.read(f+FRAME_CAUSE,4,cause,false) && cause==3);
++    CHECK(m.write(f+FRAME_A2+(5-2)*4,4,0x55u) && m.write(f+FRAME_EPC,4,epc+3));
++    cpu.set_pc(XTOS_C_RETURN);
++    CHECK(m.step()==XTENSA_OK && cpu.pc()==epc+3 && cpu.reg(5)==0x55u && cpu.reg(1)==f+FRAME_SIZE);
++    CHECK(call(m,XTOS_SET_EXCEPTION_HANDLER,3,0) && cpu.reg(2)==c_handler);
++    /* Any other cause stops with what it was. */
++    enter_vector(m,28,epc);cpu.set_special(XT_SR_EXCVADDR,0x10u);
++    CHECK(m.step()==XTENSA_EXCEPTION);
++    CHECK(m.diagnostic()=="unhandled exception: cause 28 at 0x40100040 (EXCVADDR 0x00000010)");
++    /* ets_intr_lock raises the core to level 3; unlock puts it back. */
++    EspMachine n(esp::CHIP_ESP8266);CHECK(n.load(Bytes(0x100000,'\xff'),image(),false));
++    n.cpu().set_special(XT_SR_PS,0x21u);
++    CHECK(call(n,ETS_INTR_LOCK) && (n.cpu().special(XT_SR_PS)&15)==INTR_LOCK_LEVEL);
++    CHECK(call(n,ETS_INTR_UNLOCK) && n.cpu().special(XT_SR_PS)==0x21u);
++    CHECK(call(n,ETS_ISR_MASK,~0u) && n.cpu().special(XT_SR_INTENABLE)==0);
++    return true;
++}
+ }
+ 
+ int esp8266_rom_tests()
+ {
+     checks=0;
+-    if(!phy_table_and_analog_i2c() || !gpio_helpers() || !wpa_crypto() || !rom_aes() || !ets_scheduler() || !reset_enters_the_loader() || !loader_checks_what_follows() || !cache_off_until_enabled() || !cache_size_takes_iram() || !rtc_wake_already_past()) return -1;
++    if(!phy_table_and_analog_i2c() || !gpio_helpers() || !wpa_crypto() || !rom_aes() || !ets_scheduler() || !reset_enters_the_loader() || !loader_checks_what_follows() || !cache_off_until_enabled() || !cache_size_takes_iram() || !rtc_wake_already_past() || !xtos_dispatch()) return -1;
+     return checks;
+ }
+diff --git a/tests/esp8266/test_esp8266_wdev.cpp b/tests/esp8266/test_esp8266_wdev.cpp
+index 089ca2d..ae2806d 100644
+--- a/tests/esp8266/test_esp8266_wdev.cpp
++++ b/tests/esp8266/test_esp8266_wdev.cpp
+@@ -188,6 +188,59 @@ int esp8266_wdev_tests()
+     CHECK(machine.read(0x3ff201d0,4,value,false) && value==0);
+     CHECK(!machine.write(0x3ff20410,4,1));
+     CHECK(!machine.write(0x3ff201d0,4,0x1000));
++
++    /* The RTOS SDK's NMI vector rearms the MAC's gate (DPORT0=1) four
++     * instructions before its RFI 3, EPC3 already put back. A MAC event
++     * pending then, or raised in those instructions, waits for that RFI:
++     * taken at once, it would nest there, and the outer RFI would come back
++     * to the vector's last instructions, EPC3 overwritten, for ever. */
++    {
++        esp::FlashImage nmi_layout;nmi_layout.chip=esp::CHIP_ESP8266;nmi_layout.app_index=nmi_layout.boot_index=0;
++        esp::Image nmi_image;nmi_image.chip=nmi_layout.chip;nmi_image.entry_point=0x40100000;
++        esp::Segment code;code.address=nmi_image.entry_point;code.data.assign(0x100,'\0');
++        code.data.replace(0,3,"\x00\x70\x00",3); /* WAITI 0 */
++        code.data.replace(0x20,2,"\x0c\x72",2); /* the vector: MOVI.N a2,7 */
++        code.data.replace(0x22,3,"\x10\x33\x00",3); /* RFI 3 */
++        code.data.replace(0x40,2,"\x0c\x13",2); /* its last loads: MOVI.N a3,1 */
++        code.data.replace(0x42,3,"\x10\x33\x00",3); /* RFI 3 */
++        nmi_image.segments.push_back(code);nmi_layout.images.push_back(nmi_image);
++        EspMachine m(esp::CHIP_ESP8266);
++        CHECK(m.load(Bytes(0x100000,(char)0xff),nmi_layout,false));
++        m.cpu().set_special(XT_SR_VECBASE,0x40100000);
++        m.cpu().set_special(XT_SR_INTENABLE,0);
++        m.cpu().set_special(XT_SR_PS,0);
++        CHECK(m.write(0x3ff00000,4,1));
++        CHECK(m.write(0x3ff21058,4,0x80000000));
++        CHECK(m.write(0x3ff210cc,4,5) && m.write(0x3ff210d0,4,0));
++        CHECK(m.write(0x3ff210c8,4,0x80000000));
++        CHECK(m.write(0x3ff20c18,4,1u<<26));
++        CHECK(m.step()==XTENSA_OK && m.cpu().pc()==0x40100020);
++        CHECK((m.cpu().special(XT_SR_PS)&15)==3 && m.cpu().special(XT_SR_EPC1+2)==0x40100003);
++        CHECK(m.write(0x3ff00000,4,0)); /* wDev_ProcessFiq closes the gate */
++        m.cpu().set_pc(0x40100040);
++        CHECK(m.write(0x3ff00000,4,1)); /* the vector opens it, the event not acknowledged */
++        CHECK(!(m.cpu().special(XT_SR_INTERRUPT)&(1u<<14)));
++        CHECK(m.step()==XTENSA_OK && m.cpu().pc()==0x40100042 && m.cpu().reg(3)==1);
++        CHECK(m.step()==XTENSA_OK && m.cpu().pc()==0x40100003 && (m.cpu().special(XT_SR_PS)&15)==0);
++        m.cpu().set_reg(2,0);
++        CHECK(m.step()==XTENSA_OK && m.cpu().reg(2)==7 && m.cpu().pc()==0x40100022); /* taken below its level */
++        CHECK(m.cpu().special(XT_SR_EPC1+2)==0x40100003);
++        CHECK(m.write(0x3ff00000,4,0));
++        m.cpu().set_pc(0x40100040);
++        CHECK(m.write(0x3ff20c18,4,0) && m.write(0x3ff00000,4,1)); /* the gate opens, nothing raised */
++        CHECK(m.write(0x3ff20c18,4,1u<<26)); /* and an event comes in its last instructions */
++        CHECK(!(m.cpu().special(XT_SR_INTERRUPT)&(1u<<14)));
++        CHECK(m.step()==XTENSA_OK && m.step()==XTENSA_OK && m.cpu().pc()==0x40100003);
++        m.cpu().set_reg(2,0);
++        CHECK(m.step()==XTENSA_OK && m.cpu().reg(2)==7 && m.cpu().pc()==0x40100022);
++        CHECK(m.cpu().special(XT_SR_EPC1+2)==0x40100003);
++        CHECK(m.write(0x3ff00000,4,0));
++        m.cpu().set_pc(0x40100040);
++        CHECK(m.write(0x3ff20c24,4,1u<<26)); /* acknowledged before the gate opens */
++        CHECK(m.write(0x3ff00000,4,1));
++        CHECK(m.step()==XTENSA_OK && m.step()==XTENSA_OK && m.cpu().pc()==0x40100003);
++        CHECK(!(m.cpu().special(XT_SR_INTERRUPT)&(1u<<14))); /* nothing left to take */
++    }
+ #undef CHECK
+     return checks;
+ }
+diff --git a/tests/test_rom_image.cpp b/tests/test_rom_image.cpp
+index 69831be..9ca3909 100644
+--- a/tests/test_rom_image.cpp
++++ b/tests/test_rom_image.cpp
+@@ -211,10 +211,14 @@ int rom_image_tests()
+     CHECK(lx106.read(0x3fffc714, 4, value, false) && value == 0x3fffc718);
+     CHECK(lx106.read(0x3fffc71c, 4, value, false) && value == 0x100000);
+     CHECK(lx106.load(Bytes(0x100000, (char)0xff), layout, false));
++    u32 before = 0;
++    CHECK(lx106.read(0x3fffc000, 4, before, false));
+     wr32le(&segments[0].data[0x108], 0x40030000);
+     CHECK(!lx106.load_rom(segments, &error));
+     CHECK(!lx106.read(0x40000080, 1, value, true));
+-    CHECK(lx106.read(0x3fffc000, 4, value, false) && value == 0); /* atomic failure */
++    /* atomic failure: the ROM's RAM as the load left it (its emulated
++     * exception table, without a ROM image) */
++    CHECK(lx106.read(0x3fffc000, 4, value, false) && value == before);
+     Bytes raw=rom.data;raw.resize(0x10000,'\0');
+     raw.replace(0x1c0,6,H("22 a0 2a 00 70 00")); /* actual MOVI/WAIT in raw ROM */
+     CHECK(lx106.load_rom(raw,&error));

@@ -215,3 +215,35 @@ class LocalApiTests(unittest.TestCase):
                 break
             time.sleep(0.1)
         self.assertEqual(self.asked(), ["inspect emu-3", "wait emu-3", "rm -f emu-3-api"])
+
+
+@unittest.skipIf(shutil.which("bash") is None or shutil.which("git") is None, "no bash or git")
+class FetchPublishedTests(unittest.TestCase):
+    """fetch_published: the files a repository publishes, at a commit, by pattern."""
+
+    def test_the_files_matched_come_flat_by_name_and_those_there_stay(self):
+        with tempfile.TemporaryDirectory() as temp:
+            repo, dest = Path(temp, "repo"), Path(temp, "dest")
+            git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.com",
+                   "-c", "commit.gpgsign=false"]
+            subprocess.run(["git", "init", "--quiet", str(repo)], check=True)
+            (repo / "firmwares").mkdir()
+            for name in ("a.bin", "b.bin", "c.bin"):
+                (repo / "firmwares" / name).write_text(name, encoding="utf-8")
+            (repo / "other.txt").write_text("not asked for", encoding="utf-8")
+            subprocess.run([*git, "add", "."], check=True)
+            subprocess.run([*git, "commit", "--quiet", "-m", "x"], check=True)
+            commit = subprocess.run([*git, "rev-parse", "HEAD"], capture_output=True, text=True,
+                                    check=True).stdout.strip()
+            dest.mkdir()
+            (dest / "b.bin").write_text("kept", encoding="utf-8")
+            done = bash(f"fetch_published file://{repo} {commit} {dest} /firmwares/a.bin /firmwares/b.bin")
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertEqual(sorted(p.name for p in dest.iterdir()), ["a.bin", "b.bin"])
+            self.assertEqual((dest / "b.bin").read_text(encoding="utf-8"), "kept")
+            self.assertEqual(list(Path(temp).glob("dest.*.part")), [])
+            # A commit not there: it fails, leaving nothing half fetched.
+            done = bash(f"fetch_published file://{repo} {'0' * 40} {dest} /firmwares/c.bin")
+            self.assertNotEqual(done.returncode, 0)
+            self.assertFalse((dest / "c.bin").exists())
+            self.assertEqual(list(Path(temp).glob("dest.*.part")), [])

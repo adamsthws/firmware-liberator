@@ -1,0 +1,10 @@
+# The emulator the ESP8266 work runs on, and the Beken work once it moves:
+# openshwprojects/BekenEmulator's C++ bekensim at this commit, unmodified and
+# without its firmwares/, as the archive this repository's release
+# emulator-source-bekenemulator-<commit> holds (image.sh source makes it from a
+# clone, reproducibly). image.sh downloads the archive and checks it against
+# this hash, and the image applies patches/ in name order.
+repo https://github.com/openshwprojects/BekenEmulator.git
+commit 3afc3a6e7cbb570fb7a790401b0ddf0c1395d904
+archive bekenemulator-3afc3a6.tar.xz
+sha256 836c0247d47d2d52d8e75d025f369476818be1eeb8e3620a7c9475dc2ea9a710

@@ -1,0 +1,784 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Adam Matthews <52178922+adamsthws@users.noreply.github.com>
+Date: Thu, 26 Nov 2026 19:50:29 +0000
+Subject: [PATCH] esp8266: the ROM's WPA crypto and the AES tables it fills,
+ emulated
+
+The ESP8266's ROM carries wpa_supplicant's crypto, which the NONOS SDK's
+libwpa and libnet80211 call: Sonoff's 3.8.2 firmware derives its
+station's PMK with the ROM's pbkdf2_sha1 as Wi-Fi starts, and stopped
+there. Emulated now, by wpa_supplicant's own signatures, on the crypto
+bekensim already has:
+
+- pbkdf2_sha1, hmac_sha1 and _vector, sha1_prf (its seventh argument on
+  the stack, as CALL0 passes it), sha1_vector and SHA1Transform;
+- SHA1Init, Update and Final, and MD5Init, Update and Final, their
+  contexts kept in the guest's memory in the ROM's layouts
+  (wpa_supplicant's SHA1_CTX, Colin Plumb's MD5 context);
+- md5_vector, hmac_md5 and _vector;
+- aes_unwrap, the group key's unwrap in the four-way handshake;
+- its AES-128, rijndael-alg-fst.c's as wpa_supplicant carries it:
+  rijndaelKeySetupEnc and rijndaelKeySetupDec (rk, key), 44 round keys
+  as u32 words in the guest's memory, and aes_decrypt (ctx, crypt,
+  plain) on such a schedule; aes_decrypt_init (key, len), which keeps
+  it in the ROM's own buffer at 0x3fffea80 and answers NULL for a key
+  not 16 bytes long, and aes_decrypt_deinit, which clears it. Arduino's
+  core 3.x replaces aes_unwrap with its own, which calls the ROM's
+  rijndaelKeySetupDec and aes_decrypt: ESPHome for the ESP8266 stopped
+  at the four-way handshake for them;
+- rc4_skip, the key data's cipher in a WPA (TKIP) handshake.
+
+The ROM's AES tables (Te0, rcons, Td0, Td4s at 0x3fffccf0 up), which it
+fills in its data RAM at reset and the SDK's own AES code reads, are
+filled as the machine loads.
+
+crypto_prims gains sha1_compress, which sha1 now uses, and the AES S-box
+and its inverse, for the tables. The tests take known answers: IEEE
+802.11i, RFC 2202, RFC 2104, FIPS 180, RFC 1321, RFC 3394, FIPS-197
+and RFC 6229 vectors.
+---
+ Makefile                           |   2 +-
+ src/crypto_prims.cpp               |  80 ++++---
+ src/crypto_prims.h                 |   6 +
+ src/esp/esp_machine.cpp            |   1 +
+ src/esp/esp_machine.h              |   1 +
+ src/esp8266/esp8266_rom.cpp        | 371 +++++++++++++++++++++++++++++
+ src/esp8266/esp8266_rom.h          |  17 ++
+ tests/esp8266/test_esp8266_rom.cpp | 131 +++++++++-
+ 8 files changed, 571 insertions(+), 38 deletions(-)
+
+diff --git a/Makefile b/Makefile
+index 3e157b0..1020bc0 100644
+--- a/Makefile
++++ b/Makefile
+@@ -231,7 +231,7 @@ SIMUI_OBJ := $(BUILD)/tools/sim_ui.o $(BUILD)/tools/sim_ui_util.o $(BUILD)/tools
+ $(SIMUI): $(LIB_OBJ) $(SIMUI_OBJ)
+ 	$(CXX) $(CXXFLAGS) $(STATIC) $^ -o $@ $(LDFLAGS) $(GUI_LDFLAGS) $(PLATFORM_LIBS)
+ 
+-$(ESPTEST): $(BUILD)/src/common.o $(BUILD)/src/platform.o $(BUILD)/src/crypto_prims.o \
++$(ESPTEST): $(BUILD)/src/common.o $(BUILD)/src/platform.o $(BUILD)/src/crypto_prims.o $(BUILD)/src/wpa2.o \
+             $(ESP_CORE_OBJ) $(BUILD)/tests/esp/esp_firmware.o
+ 	$(CXX) $(CXXFLAGS) $(STATIC) $^ -o $@ $(LDFLAGS) $(PLATFORM_LIBS)
+ 
+diff --git a/src/crypto_prims.cpp b/src/crypto_prims.cpp
+index 23b3434..e910d17 100644
+--- a/src/crypto_prims.cpp
++++ b/src/crypto_prims.cpp
+@@ -58,6 +58,9 @@ static void init_inv_sbox()
+     done = true;
+ }
+ 
++u8 aes_sbox(u8 x) { return SBOX[x]; }
++u8 aes_inv_sbox(u8 x) { init_inv_sbox(); return INV_SBOX[x]; }
++
+ Aes::Aes() : rounds_(0) { init_inv_sbox(); }
+ Aes::Aes(const Bytes &key) : rounds_(0) { init_inv_sbox(); set_key(key); }
+ 
+@@ -331,50 +334,55 @@ bool aes_gcm_decrypt(const Bytes &key, const Bytes &nonce, const Bytes &aad,
+ /* =================================================================== SHA-1 */
+ static u32 rol32(u32 v, int n) { return (v << n) | (v >> (32 - n)); }
+ 
++void sha1_compress(u32 h[5], const u8 block[64])
++{
++    u32 w[80];
++    for (int i = 0; i < 16; i++)
++        w[i] = rd32be((const char *)block + i * 4);
++    for (int i = 16; i < 80; i++)
++        w[i] = rol32(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1);
++    u32 a = h[0], b = h[1], c = h[2], d = h[3], e = h[4];
++    for (int i = 0; i < 80; i++) {
++        u32 f, k;
++        if (i < 20) {
++            f = (b & c) | (~b & d);
++            k = 0x5A827999;
++        } else if (i < 40) {
++            f = b ^ c ^ d;
++            k = 0x6ED9EBA1;
++        } else if (i < 60) {
++            f = (b & c) | (b & d) | (c & d);
++            k = 0x8F1BBCDC;
++        } else {
++            f = b ^ c ^ d;
++            k = 0xCA62C1D6;
++        }
++        u32 t = rol32(a, 5) + f + e + k + w[i];
++        e = d;
++        d = c;
++        c = rol32(b, 30);
++        b = a;
++        a = t;
++    }
++    h[0] += a;
++    h[1] += b;
++    h[2] += c;
++    h[3] += d;
++    h[4] += e;
++}
++
+ Bytes sha1(const Bytes &data)
+ {
+-    u32 h0 = 0x67452301, h1 = 0xEFCDAB89, h2 = 0x98BADCFE, h3 = 0x10325476, h4 = 0xC3D2E1F0;
++    u32 h[5] = {0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0};
+     Bytes msg = data;
+     u64 ml = (u64)data.size() * 8;
+     msg += (char)0x80;
+     while (msg.size() % 64 != 56)
+         msg += '\0';
+     msg += p64be(ml);
+-    for (size_t off = 0; off < msg.size(); off += 64) {
+-        u32 w[80];
+-        for (int i = 0; i < 16; i++)
+-            w[i] = rd32be(msg.data() + off + i * 4);
+-        for (int i = 16; i < 80; i++)
+-            w[i] = rol32(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1);
+-        u32 a = h0, b = h1, c = h2, d = h3, e = h4;
+-        for (int i = 0; i < 80; i++) {
+-            u32 f, k;
+-            if (i < 20) {
+-                f = (b & c) | (~b & d);
+-                k = 0x5A827999;
+-            } else if (i < 40) {
+-                f = b ^ c ^ d;
+-                k = 0x6ED9EBA1;
+-            } else if (i < 60) {
+-                f = (b & c) | (b & d) | (c & d);
+-                k = 0x8F1BBCDC;
+-            } else {
+-                f = b ^ c ^ d;
+-                k = 0xCA62C1D6;
+-            }
+-            u32 t = rol32(a, 5) + f + e + k + w[i];
+-            e = d;
+-            d = c;
+-            c = rol32(b, 30);
+-            b = a;
+-            a = t;
+-        }
+-        h0 += a;
+-        h1 += b;
+-        h2 += c;
+-        h3 += d;
+-        h4 += e;
+-    }
++    for (size_t off = 0; off < msg.size(); off += 64)
++        sha1_compress(h, (const u8 *)msg.data() + off);
++    const u32 h0 = h[0], h1 = h[1], h2 = h[2], h3 = h[3], h4 = h[4];
+     Bytes out;
+     out += p32be(h0);
+     out += p32be(h1);
+diff --git a/src/crypto_prims.h b/src/crypto_prims.h
+index 1c33b37..4009f42 100644
+--- a/src/crypto_prims.h
++++ b/src/crypto_prims.h
+@@ -22,6 +22,10 @@ private:
+     int rounds_;
+ };
+ 
++/* The cipher's S-box and its inverse. */
++u8 aes_sbox(u8 x);
++u8 aes_inv_sbox(u8 x);
++
+ Bytes aes_ecb_encrypt(const Bytes &key, const Bytes &data);
+ Bytes aes_ecb_decrypt(const Bytes &key, const Bytes &data);
+ 
+@@ -35,6 +39,8 @@ bool aes_gcm_decrypt(const Bytes &key, const Bytes &nonce, const Bytes &aad,
+ 
+ /* Hashes: one-shot helpers returning the raw digest. */
+ Bytes sha1(const Bytes &data);
++/* One SHA-1 compression block, the state five native words. */
++void sha1_compress(u32 state[5], const u8 block[64]);
+ Bytes sha256(const Bytes &data);
+ /* One SHA-256 compression block. State is eight native words; block is
+  * exactly 64 bytes in message order. No padding or length is added. */
+diff --git a/src/esp/esp_machine.cpp b/src/esp/esp_machine.cpp
+index 9130101..b9a2441 100644
+--- a/src/esp/esp_machine.cpp
++++ b/src/esp/esp_machine.cpp
+@@ -686,6 +686,7 @@ bool EspMachine::load(const Bytes &flash, const esp::FlashImage &layout,
+             cpu_.set_reg(2, u32(image.file_offset));
+     }
+     initialize_flash_descriptor();
++    if(chip_==esp::CHIP_ESP8266)esp8266_rom_data();
+     reset_clocked_devices();
+     return true;
+ }
+diff --git a/src/esp/esp_machine.h b/src/esp/esp_machine.h
+index b9ddbf4..489f328 100644
+--- a/src/esp/esp_machine.h
++++ b/src/esp/esp_machine.h
+@@ -103,6 +103,7 @@ private:
+     std::string notes_;
+     void note(const std::string &text);
+     bool esp8266_rom_service(u32 address, XtensaResult &result);
++    void esp8266_rom_data();
+     EspUart uarts_[3];
+     std::map<unsigned,int> gpio_external_;
+     u64 gpio_levels_;
+diff --git a/src/esp8266/esp8266_rom.cpp b/src/esp8266/esp8266_rom.cpp
+index 34c9c1c..1a259ef 100644
+--- a/src/esp8266/esp8266_rom.cpp
++++ b/src/esp8266/esp8266_rom.cpp
+@@ -1,5 +1,242 @@
+ #include "esp8266/esp8266_rom.h"
+ #include "esp/esp_machine.h"
++#include "crypto_prims.h"
++#include "wpa2.h"
++#include <string.h>
++
++namespace {
++Bytes guest(EspMachine &m, u32 address, u32 length)
++{
++    Bytes out;
++    out.reserve(length);
++    u32 value = 0;
++    for (u32 i = 0; i < length; ++i) {
++        if (!m.read(address + i, 1, value, false)) break;
++        out.push_back((char)value);
++    }
++    return out;
++}
++
++bool put(EspMachine &m, u32 address, const Bytes &data, size_t length)
++{
++    for (size_t i = 0; i < length && i < data.size(); ++i)
++        if (!m.write(address + (u32)i, 1, (u8)data[i])) return false;
++    return true;
++}
++
++u32 guest_strlen(EspMachine &m, u32 address)
++{
++    u32 n = 0, value = 1;
++    while (n < 4096 && m.read(address + n, 1, value, false) && value) ++n;
++    return n;
++}
++
++/* The parts addr[i], len[i] of a vector call, joined. */
++Bytes vector(EspMachine &m, u32 count, u32 addresses, u32 lengths)
++{
++    Bytes out;
++    for (u32 i = 0; i < count && i < 64; ++i) {
++        u32 address = 0, length = 0;
++        m.read(addresses + i * 4, 4, address, false);
++        m.read(lengths + i * 4, 4, length, false);
++        out += guest(m, address, length);
++    }
++    return out;
++}
++
++Bytes hmac_md5(const Bytes &key_in, const Bytes &message)
++{
++    Bytes key = key_in.size() > 64 ? md5(key_in) : key_in;
++    key.resize(64, '\0');
++    Bytes inner, outer;
++    for (size_t i = 0; i < 64; ++i) { inner.push_back((char)(key[i] ^ 0x36)); outer.push_back((char)(key[i] ^ 0x5c)); }
++    return md5(outer + md5(inner + message));
++}
++
++/* wpa_supplicant's SHA1_CTX, as the ROM keeps it in the guest's memory:
++ * state[5], count[2] (bits, low word first), buffer[64]. */
++struct Sha1Ctx { u32 state[5], count[2]; u8 buffer[64]; };
++const u32 SHA1_CTX_SIZE = 92;
++
++Sha1Ctx sha1_load(EspMachine &m, u32 at)
++{
++    Sha1Ctx c;
++    Bytes raw = guest(m, at, SHA1_CTX_SIZE);
++    raw.resize(SHA1_CTX_SIZE, '\0');
++    for (unsigned i = 0; i < 5; ++i) c.state[i] = rd32le((const u8 *)raw.data() + i * 4);
++    for (unsigned i = 0; i < 2; ++i) c.count[i] = rd32le((const u8 *)raw.data() + 20 + i * 4);
++    memcpy(c.buffer, raw.data() + 28, 64);
++    return c;
++}
++
++void sha1_store(EspMachine &m, u32 at, const Sha1Ctx &c)
++{
++    Bytes raw(SHA1_CTX_SIZE, '\0');
++    for (unsigned i = 0; i < 5; ++i) wr32le((u8 *)&raw[i * 4], c.state[i]);
++    for (unsigned i = 0; i < 2; ++i) wr32le((u8 *)&raw[20 + i * 4], c.count[i]);
++    memcpy(&raw[28], c.buffer, 64);
++    put(m, at, raw, raw.size());
++}
++
++void sha1_update(Sha1Ctx &c, const u8 *data, u32 len)
++{
++    u32 i, j = (c.count[0] >> 3) & 63;
++    if ((c.count[0] += len << 3) < (len << 3)) c.count[1]++;
++    c.count[1] += len >> 29;
++    if (j + len > 63) {
++        memcpy(&c.buffer[j], data, i = 64 - j);
++        sha1_compress(c.state, c.buffer);
++        for (; i + 63 < len; i += 64) sha1_compress(c.state, data + i);
++        j = 0;
++    } else {
++        i = 0;
++    }
++    memcpy(&c.buffer[j], data + i, len - i);
++}
++
++Bytes sha1_final(Sha1Ctx &c)
++{
++    u8 count[8];
++    for (unsigned i = 0; i < 8; ++i) count[i] = (u8)(c.count[i >= 4 ? 0 : 1] >> ((3 - (i & 3)) * 8));
++    sha1_update(c, (const u8 *)"\x80", 1);
++    while ((c.count[0] & 504) != 448) sha1_update(c, (const u8 *)"\0", 1);
++    sha1_update(c, count, 8);
++    Bytes digest;
++    for (unsigned i = 0; i < 20; ++i) digest.push_back((char)(c.state[i >> 2] >> ((3 - (i & 3)) * 8)));
++    memset(&c, 0, sizeof(c));
++    return digest;
++}
++
++/* Colin Plumb's MD5 context, which the ROM's MD5 and crypto_prims share:
++ * buf[4], bits[2], in[64]. */
++const u32 MD5_CTX_SIZE = 88;
++
++Md5Context md5_load(EspMachine &m, u32 at)
++{
++    Md5Context c;
++    Bytes raw = guest(m, at, MD5_CTX_SIZE);
++    raw.resize(MD5_CTX_SIZE, '\0');
++    for (unsigned i = 0; i < 4; ++i) c.buf[i] = rd32le((const u8 *)raw.data() + i * 4);
++    for (unsigned i = 0; i < 2; ++i) c.bits[i] = rd32le((const u8 *)raw.data() + 16 + i * 4);
++    memcpy(c.in, raw.data() + 24, 64);
++    return c;
++}
++
++void md5_store(EspMachine &m, u32 at, const Md5Context &c)
++{
++    Bytes raw(MD5_CTX_SIZE, '\0');
++    for (unsigned i = 0; i < 4; ++i) wr32le((u8 *)&raw[i * 4], c.buf[i]);
++    for (unsigned i = 0; i < 2; ++i) wr32le((u8 *)&raw[16 + i * 4], c.bits[i]);
++    memcpy(&raw[24], c.in, 64);
++    put(m, at, raw, raw.size());
++}
++
++u8 gf_mul(u8 a, u8 b)
++{
++    u8 p = 0;
++    for (int i = 0; i < 8; ++i) {
++        if (b & 1) p ^= a;
++        const bool high = (a & 0x80) != 0;
++        a = (u8)(a << 1);
++        if (high) a ^= 0x1b;
++        b >>= 1;
++    }
++    return p;
++}
++
++/* wpa_supplicant's rijndael-alg-fst.c, AES-128 as the ROM's has it: the
++ * round keys 44 u32 words (each four key bytes big-endian), ten rounds. */
++u32 td0(u8 x) { const u8 i = aes_inv_sbox(x); return (u32)gf_mul(i, 14) << 24 | (u32)gf_mul(i, 9) << 16 | (u32)gf_mul(i, 13) << 8 | gf_mul(i, 11); }
++u32 ror(u32 v, unsigned n) { return n ? v >> n | v << (32 - n) : v; }
++/* Td0..Td3 of the reference: Td0 turned right by 0, 8, 16 and 24 bits. */
++u32 td(unsigned n, u32 word, unsigned byte) { return ror(td0((u8)(word >> (24 - byte * 8))), n * 8); }
++u32 sub_word(u32 w) { return (u32)aes_sbox((u8)(w >> 24)) << 24 | (u32)aes_sbox((u8)(w >> 16)) << 16 | (u32)aes_sbox((u8)(w >> 8)) << 8 | aes_sbox((u8)w); }
++const unsigned AES_NR = 10, AES_WORDS = 4 * (AES_NR + 1);
++
++void rijndael_key_setup_enc(u32 rk[AES_WORDS], const Bytes &key)
++{
++    static const u8 rcon[AES_NR] = {0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80, 0x1b, 0x36};
++    for (unsigned i = 0; i < 4; ++i) rk[i] = rd32be(key.data() + i * 4);
++    for (unsigned i = 0; i < AES_NR; ++i) {
++        u32 *k = rk + i * 4;
++        k[4] = k[0] ^ sub_word(ror(k[3], 24)) ^ (u32)rcon[i] << 24;
++        k[5] = k[1] ^ k[4];
++        k[6] = k[2] ^ k[5];
++        k[7] = k[3] ^ k[6];
++    }
++}
++
++/* The encryption schedule, its round keys in reverse order, InvMixColumns
++ * applied to all but the first and last. */
++void rijndael_key_setup_dec(u32 rk[AES_WORDS], const Bytes &key)
++{
++    rijndael_key_setup_enc(rk, key);
++    for (unsigned i = 0, j = 4 * AES_NR; i < j; i += 4, j -= 4)
++        for (unsigned n = 0; n < 4; ++n) { const u32 t = rk[i + n]; rk[i + n] = rk[j + n]; rk[j + n] = t; }
++    for (unsigned i = 4; i < 4 * AES_NR; ++i) {
++        const u32 w = rk[i];
++        rk[i] = td(0, sub_word(w), 0) ^ td(1, sub_word(w), 1) ^ td(2, sub_word(w), 2) ^ td(3, sub_word(w), 3);
++    }
++}
++
++void rijndael_decrypt(const u32 rk[AES_WORDS], const u8 in[16], u8 out[16])
++{
++    u32 s[4], t[4];
++    for (unsigned i = 0; i < 4; ++i) s[i] = rd32be((const char *)in + i * 4) ^ rk[i];
++    for (unsigned r = 1; r < AES_NR; ++r) {
++        for (unsigned i = 0; i < 4; ++i)
++            t[i] = td(0, s[i], 0) ^ td(1, s[(i + 3) & 3], 1) ^ td(2, s[(i + 2) & 3], 2) ^ td(3, s[(i + 1) & 3], 3) ^ rk[r * 4 + i];
++        memcpy(s, t, sizeof s);
++    }
++    for (unsigned i = 0; i < 4; ++i) {
++        const u32 w = (u32)aes_inv_sbox((u8)(s[i] >> 24)) << 24 | (u32)aes_inv_sbox((u8)(s[(i + 3) & 3] >> 16)) << 16 |
++                      (u32)aes_inv_sbox((u8)(s[(i + 2) & 3] >> 8)) << 8 | aes_inv_sbox((u8)s[(i + 1) & 3]);
++        wr32be(out + i * 4, w ^ rk[4 * AES_NR + i]);
++    }
++}
++
++bool round_keys_load(EspMachine &m, u32 at, u32 rk[AES_WORDS])
++{
++    for (unsigned i = 0; i < AES_WORDS; ++i) if (!m.read(at + i * 4, 4, rk[i], false)) return false;
++    return true;
++}
++
++bool round_keys_store(EspMachine &m, u32 at, const u32 rk[AES_WORDS])
++{
++    for (unsigned i = 0; i < AES_WORDS; ++i) if (!m.write(at + i * 4, 4, rk[i])) return false;
++    return true;
++}
++
++/* rc4_skip: RC4's key stream, its first skip bytes dropped, XORed in. */
++void rc4_skip(const Bytes &key, u32 skip, Bytes &data)
++{
++    u8 S[256];
++    for (unsigned i = 0; i < 256; ++i) S[i] = (u8)i;
++    for (unsigned i = 0, j = 0; i < 256 && !key.empty(); ++i) {
++        j = (j + S[i] + (u8)key[i % key.size()]) & 0xff;
++        const u8 t = S[i]; S[i] = S[j]; S[j] = t;
++    }
++    unsigned i = 0, j = 0;
++    for (u32 n = 0; n < skip + data.size(); ++n) {
++        i = (i + 1) & 0xff; j = (j + S[i]) & 0xff;
++        const u8 t = S[i]; S[i] = S[j]; S[j] = t;
++        if (n >= skip) data[n - skip] = (char)(data[n - skip] ^ S[(S[i] + S[j]) & 0xff]);
++    }
++}
++}
++
++void EspMachine::esp8266_rom_data()
++{
++    using namespace esp8266_hle;
++    for (unsigned x = 0; x < 256; ++x) {
++        const u8 s = aes_sbox((u8)x), i = aes_inv_sbox((u8)x);
++        write(TE0 + x * 4, 4, (u32)gf_mul(s, 2) << 24 | (u32)s << 16 | (u32)s << 8 | gf_mul(s, 3));
++        write(TD0 + x * 4, 4, (u32)gf_mul(i, 14) << 24 | (u32)gf_mul(i, 9) << 16 | (u32)gf_mul(i, 13) << 8 | gf_mul(i, 11));
++        write(TD4S + x, 1, i);
++    }
++    static const u8 rcons[10] = {0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80, 0x1b, 0x36};
++    for (unsigned n = 0; n < 10; ++n) write(RCONS + n, 1, rcons[n]);
++}
+ 
+ namespace {
+ u32 bit_mask(u32 msb, u32 lsb)
+@@ -97,6 +334,140 @@ bool EspMachine::esp8266_rom_service(u32 address, XtensaResult &result)
+             result = XTENSA_MEMORY_FAULT;
+             return true;
+         }
++    } else if (address == PBKDF2_SHA1 || address == HMAC_SHA1 || address == HMAC_SHA1_VECTOR ||
++               address == SHA1_PRF || address == SHA1_VECTOR || address == SHA1_INIT ||
++               address == SHA1_UPDATE || address == SHA1_FINAL || address == SHA1_TRANSFORM ||
++               address == MD5_VECTOR || address == MD5_INIT || address == MD5_UPDATE ||
++               address == MD5_FINAL || address == HMAC_MD5 || address == HMAC_MD5_VECTOR ||
++               address == AES_UNWRAP || address == RIJNDAEL_KEY_SETUP_ENC || address == RIJNDAEL_KEY_SETUP_DEC ||
++               address == AES_DECRYPT_INIT || address == AES_DECRYPT || address == AES_DECRYPT_DEINIT ||
++               address == RC4_SKIP) {
++        /* CALL0: a seventh argument is on the caller's stack. */
++        u32 arg6 = 0;
++        read(cpu.reg(1), 4, arg6, false);
++        switch (address) {
++        case PBKDF2_SHA1:   /* (passphrase, ssid, ssid_len, iterations, buf, buflen) */
++            put(*this, arg[4], pbkdf2_hmac_sha1(guest(*this, arg[0], guest_strlen(*this, arg[0])),
++                guest(*this, arg[1], arg[2]), (int)arg[3], (int)arg[5]), arg[5]);
++            break;
++        case HMAC_SHA1:     /* (key, key_len, data, data_len, mac) */
++            put(*this, arg[4], hmac_sha1(guest(*this, arg[0], arg[1]), guest(*this, arg[2], arg[3])), 20);
++            break;
++        case HMAC_SHA1_VECTOR:  /* (key, key_len, num, addr[], len[], mac) */
++            put(*this, arg[5], hmac_sha1(guest(*this, arg[0], arg[1]), vector(*this, arg[2], arg[3], arg[4])), 20);
++            break;
++        case SHA1_PRF: {    /* (key, key_len, label, data, data_len, buf, buf_len) */
++            const Bytes key = guest(*this, arg[0], arg[1]), label = guest(*this, arg[2], guest_strlen(*this, arg[2]));
++            const Bytes data = guest(*this, arg[3], arg[4]);
++            Bytes out;
++            for (u8 counter = 0; out.size() < arg6 && counter < 255; ++counter)
++                out += hmac_sha1(key, label + Bytes(1, '\0') + data + Bytes(1, (char)counter));
++            put(*this, arg[5], out, arg6);
++            break;
++        }
++        case SHA1_VECTOR:   /* (num, addr[], len[], mac) */
++            put(*this, arg[3], sha1(vector(*this, arg[0], arg[1], arg[2])), 20);
++            break;
++        case SHA1_INIT: {
++            Sha1Ctx c;
++            const u32 h[5] = {0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0};
++            memcpy(c.state, h, sizeof(h));
++            c.count[0] = c.count[1] = 0;
++            memset(c.buffer, 0, 64);
++            sha1_store(*this, arg[0], c);
++            break;
++        }
++        case SHA1_UPDATE: { /* (context, data, len) */
++            Sha1Ctx c = sha1_load(*this, arg[0]);
++            const Bytes data = guest(*this, arg[1], arg[2]);
++            sha1_update(c, (const u8 *)data.data(), (u32)data.size());
++            sha1_store(*this, arg[0], c);
++            break;
++        }
++        case SHA1_FINAL: {  /* (digest, context) */
++            Sha1Ctx c = sha1_load(*this, arg[1]);
++            put(*this, arg[0], sha1_final(c), 20);
++            sha1_store(*this, arg[1], c);
++            break;
++        }
++        case SHA1_TRANSFORM: {  /* (state[5], buffer[64]) */
++            u32 h[5];
++            for (unsigned i = 0; i < 5; ++i) read(arg[0] + i * 4, 4, h[i], false);
++            const Bytes block = guest(*this, arg[1], 64);
++            if (block.size() == 64) sha1_compress(h, (const u8 *)block.data());
++            for (unsigned i = 0; i < 5; ++i) write(arg[0] + i * 4, 4, h[i]);
++            break;
++        }
++        case MD5_VECTOR:    /* (num, addr[], len[], mac) */
++            put(*this, arg[3], md5(vector(*this, arg[0], arg[1], arg[2])), 16);
++            break;
++        case MD5_INIT: { Md5Context c; md5_init(&c); md5_store(*this, arg[0], c); break; }
++        case MD5_UPDATE: {  /* (context, data, len) */
++            Md5Context c = md5_load(*this, arg[0]);
++            const Bytes data = guest(*this, arg[1], arg[2]);
++            md5_update(&c, (const u8 *)data.data(), data.size());
++            md5_store(*this, arg[0], c);
++            break;
++        }
++        case MD5_FINAL: {   /* (digest, context) */
++            Md5Context c = md5_load(*this, arg[1]);
++            u8 digest[16];
++            md5_final(digest, &c);
++            put(*this, arg[0], Bytes((const char *)digest, 16), 16);
++            md5_store(*this, arg[1], c);
++            break;
++        }
++        case HMAC_MD5:      /* (key, key_len, data, data_len, mac) */
++            put(*this, arg[4], hmac_md5(guest(*this, arg[0], arg[1]), guest(*this, arg[2], arg[3])), 16);
++            break;
++        case HMAC_MD5_VECTOR:   /* (key, key_len, num, addr[], len[], mac) */
++            put(*this, arg[5], hmac_md5(guest(*this, arg[0], arg[1]), vector(*this, arg[2], arg[3], arg[4])), 16);
++            break;
++        case AES_UNWRAP: {  /* (kek, n, cipher, plain): n 64-bit blocks of plain; 0, or -1 */
++            bool ok = false;
++            const Bytes plain = arg[1] && arg[1] < 64
++                ? wpa2::aes_key_unwrap(guest(*this, arg[0], 16), guest(*this, arg[2], (arg[1] + 1) * 8), ok) : Bytes();
++            if (ok) put(*this, arg[3], plain, plain.size());
++            ret = ok ? 0 : 0xffffffffu;
++            break;
++        }
++        case RIJNDAEL_KEY_SETUP_ENC:    /* (rk, key): AES-128's 44 round keys */
++        case RIJNDAEL_KEY_SETUP_DEC: {
++            u32 rk[AES_WORDS];
++            if (address == RIJNDAEL_KEY_SETUP_ENC) rijndael_key_setup_enc(rk, guest(*this, arg[1], 16));
++            else rijndael_key_setup_dec(rk, guest(*this, arg[1], 16));
++            round_keys_store(*this, arg[0], rk);
++            break;
++        }
++        case AES_DECRYPT_INIT: {    /* (key, len): the ROM's own buffer, or NULL */
++            ret = 0;
++            if (arg[1] == 16) {
++                u32 rk[AES_WORDS];
++                rijndael_key_setup_dec(rk, guest(*this, arg[0], 16));
++                if (round_keys_store(*this, AES_DECRYPT_BUFFER, rk)) ret = AES_DECRYPT_BUFFER;
++            }
++            break;
++        }
++        case AES_DECRYPT: {         /* (ctx, crypt, plain): one block */
++            u32 rk[AES_WORDS];
++            const Bytes in = guest(*this, arg[1], 16);
++            if (round_keys_load(*this, arg[0], rk) && in.size() == 16) {
++                u8 out[16];
++                rijndael_decrypt(rk, (const u8 *)in.data(), out);
++                put(*this, arg[2], Bytes((const char *)out, 16), 16);
++            }
++            break;
++        }
++        case AES_DECRYPT_DEINIT:    /* (ctx): its round keys cleared */
++            put(*this, arg[0], Bytes(AES_WORDS * 4, '\0'), AES_WORDS * 4);
++            break;
++        case RC4_SKIP: {            /* (key, keylen, skip, data, data_len): 0 */
++            Bytes data = guest(*this, arg[3], arg[4]);
++            rc4_skip(guest(*this, arg[0], arg[1]), arg[2], data);
++            put(*this, arg[3], data, data.size());
++            break;
++        }
++        }
+     } else if (address >= GPIO_INIT && address <= GPIO_INTR_ACK) {
+         u32 value = 0;
+         switch (address) {
+diff --git a/src/esp8266/esp8266_rom.h b/src/esp8266/esp8266_rom.h
+index 49287b4..1bd95e8 100644
+--- a/src/esp8266/esp8266_rom.h
++++ b/src/esp8266/esp8266_rom.h
+@@ -43,6 +43,23 @@ const u32 GPIO_INIT = 0x40004c50u, GPIO_OUTPUT_SET = 0x40004cd0u, GPIO_INPUT_GET
+     GPIO_PIN_INTR_STATE_SET = 0x40004d90u, GPIO_INTR_ACK = 0x40004dccu;
+ const u32 GPIO_BASE = 0x60000300u;
+ 
++/* The ROM's wpa_supplicant crypto, by wpa_supplicant's signatures. */
++const u32 PBKDF2_SHA1 = 0x4000b840u, HMAC_SHA1 = 0x4000ba28u, HMAC_SHA1_VECTOR = 0x4000b8b4u,
++    SHA1_PRF = 0x4000ba48u, SHA1_VECTOR = 0x4000a2ecu, SHA1_INIT = 0x4000b584u, SHA1_UPDATE = 0x4000b5a8u,
++    SHA1_FINAL = 0x4000b648u, SHA1_TRANSFORM = 0x4000a364u, MD5_VECTOR = 0x400097acu,
++    MD5_INIT = 0x40009818u, MD5_UPDATE = 0x40009834u, MD5_FINAL = 0x40009900u, HMAC_MD5 = 0x4000a2ccu,
++    HMAC_MD5_VECTOR = 0x4000a160u, AES_UNWRAP = 0x40009410u;
++/* Its AES-128 (wpa_supplicant's rijndael-alg-fst.c, the round keys u32
++ * words) and RC4, and the buffer the ROM's aes_decrypt_init keeps a
++ * schedule in. */
++const u32 RIJNDAEL_KEY_SETUP_ENC = 0x40009300u, RIJNDAEL_KEY_SETUP_DEC = 0x40008dd0u,
++    AES_DECRYPT_INIT = 0x40008ea4u, AES_DECRYPT = 0x400092d4u, AES_DECRYPT_DEINIT = 0x400092e4u,
++    RC4_SKIP = 0x4000dd68u;
++const u32 AES_DECRYPT_BUFFER = 0x3fffea80u;
++/* The tables the ROM's AES (wpa_supplicant's, small tables) reads, which the
++ * ROM fills in its data RAM at reset and the SDK's own AES code reads too. */
++const u32 TE0 = 0x3fffccf0u, RCONS = 0x3fffd0f0u, TD0 = 0x3fffd100u, TD4S = 0x3fffd500u;
++
+ struct State {
+     std::set<u32> noted;           /* what has been reported once */
+     void reset() { noted.clear(); }
+diff --git a/tests/esp8266/test_esp8266_rom.cpp b/tests/esp8266/test_esp8266_rom.cpp
+index 10dc470..f14dfbe 100644
+--- a/tests/esp8266/test_esp8266_rom.cpp
++++ b/tests/esp8266/test_esp8266_rom.cpp
+@@ -1,5 +1,7 @@
+ #include "esp/esp_machine.h"
+ #include "esp8266/esp8266_rom.h"
++#include "wpa2.h"
++#include "crypto_prims.h"
+ #include <stdio.h>
+ 
+ /* The ESP8266 ROM functions emulated without a ROM image, each called as
+@@ -95,11 +97,138 @@ bool gpio_helpers()
+     CHECK(m.take_notes().empty());
+     return true;
+ }
++
++bool put(EspMachine &m, u32 at, const Bytes &data)
++{
++    for (size_t i=0;i<data.size();++i) if(!m.write(at+(u32)i,1,(u8)data[i])) return false;
++    return true;
++}
++
++Bytes get(EspMachine &m, u32 at, u32 length)
++{
++    Bytes out;u32 v;
++    for (u32 i=0;i<length;++i) { if(!m.read(at+i,1,v,false)) break; out.push_back((char)v); }
++    return out;
++}
++
++/* Known answers: IEEE 802.11i, RFC 2202, RFC 2104, FIPS 180, RFC 1321 and
++ * RFC 3394 test vectors, so a mistake in either side's layout shows. */
++bool wpa_crypto()
++{
++    using namespace esp8266_hle;
++    EspMachine m(esp::CHIP_ESP8266);CHECK(m.load(Bytes(0x100000,'\xff'),image(),false));
++    const u32 a=0x3fff0000u,b=0x3fff0100u,out=0x3fff0200u,ctx=0x3fff0300u,vec=0x3fff0400u;
++    CHECK(put(m,a,Bytes("password",9)) && put(m,b,Bytes("IEEE",4)));
++    CHECK(call(m,PBKDF2_SHA1,a,b,4,4096,out,32) && m.cpu().reg(2)==0);
++    CHECK(get(m,out,32)==H("f42c6fc52df0ebef9ebb4b90b38a5f902e83fe1b135a70e23aed762e9710a12e"));
++    CHECK(put(m,a,Bytes(20,'\x0b')) && put(m,b,Bytes("Hi There",8)));
++    CHECK(call(m,HMAC_SHA1,a,20,b,8,out));
++    CHECK(get(m,out,20)==H("b617318655057264e28bc0b6fb378c8ef146be00"));
++    /* The same in two parts, as hmac_sha1_vector takes it. */
++    CHECK(m.write(vec,4,b) && m.write(vec+4,4,b+3) && m.write(vec+8,4,3) && m.write(vec+12,4,5));
++    CHECK(call(m,HMAC_SHA1_VECTOR,a,20,2,vec,vec+8,out));
++    CHECK(get(m,out,20)==H("b617318655057264e28bc0b6fb378c8ef146be00"));
++    CHECK(put(m,a,Bytes(16,'\x0b')));
++    CHECK(call(m,HMAC_MD5,a,16,b,8,out));
++    CHECK(get(m,out,16)==H("9294727a3638bb1c13f48ef8158bfc9d"));
++    /* sha1_prf: the seventh argument, the output's length, on the stack. */
++    const u32 sp=0x3fff0f00u;m.cpu().set_reg(1,sp);CHECK(m.write(sp,4,48));
++    CHECK(put(m,b,Bytes("Pairwise key expansion",23)) && put(m,a+64,Bytes("abcdef",6)));
++    CHECK(put(m,a,Bytes(32,'\x2a')));
++    CHECK(call(m,SHA1_PRF,a,32,b,a+64,6,out));
++    CHECK(get(m,out,48)==wpa2::prf(Bytes(32,'\x2a'),Bytes("Pairwise key expansion"),Bytes("abcdef"),48));
++    /* SHA-1 with its context in the guest's memory, across a block edge. */
++    CHECK(call(m,SHA1_INIT,ctx));
++    CHECK(put(m,a,Bytes(100,'a')));
++    CHECK(call(m,SHA1_UPDATE,ctx,a,30) && call(m,SHA1_UPDATE,ctx,a+30,70));
++    CHECK(call(m,SHA1_FINAL,out,ctx));
++    CHECK(get(m,out,20)==sha1(Bytes(100,'a')));
++    CHECK(put(m,b,Bytes("abc",3)) && call(m,SHA1_INIT,ctx) && call(m,SHA1_UPDATE,ctx,b,3) && call(m,SHA1_FINAL,out,ctx));
++    CHECK(get(m,out,20)==H("a9993e364706816aba3e25717850c26c9cd0d89d"));
++    CHECK(call(m,MD5_INIT,ctx) && call(m,MD5_UPDATE,ctx,b,1) && call(m,MD5_UPDATE,ctx,b+1,2) && call(m,MD5_FINAL,out,ctx));
++    CHECK(get(m,out,16)==H("900150983cd24fb0d6963f7d28e17f72"));
++    CHECK(m.write(vec,4,b) && m.write(vec+4,4,3));
++    CHECK(call(m,MD5_VECTOR,1,vec,vec+4,out) && get(m,out,16)==H("900150983cd24fb0d6963f7d28e17f72"));
++    CHECK(call(m,SHA1_VECTOR,1,vec,vec+4,out) && get(m,out,20)==H("a9993e364706816aba3e25717850c26c9cd0d89d"));
++    /* aes_unwrap(kek, n, cipher, plain), the group key's wrap. */
++    CHECK(put(m,a,H("000102030405060708090a0b0c0d0e0f")));
++    CHECK(put(m,b,H("1fa68b0a8112b447aef34bd8fb5a7b829d3e862371d2cfe5")));
++    CHECK(call(m,AES_UNWRAP,a,2,b,out) && m.cpu().reg(2)==0);
++    CHECK(get(m,out,16)==H("00112233445566778899aabbccddeeff"));
++    CHECK(put(m,b,H("00a68b0a8112b447aef34bd8fb5a7b829d3e862371d2cfe5")));
++    CHECK(call(m,AES_UNWRAP,a,2,b,out) && m.cpu().reg(2)==0xffffffffu);
++    /* The AES tables the ROM fills at reset. */
++    u32 v=0;
++    CHECK(m.read(TE0,4,v,false) && v==0xc66363a5u);
++    CHECK(m.read(TE0+4*0xff,4,v,false) && v==0x2c16163au);
++    CHECK(m.read(TD0,4,v,false) && v==0x51f4a750u);
++    CHECK(m.read(TD4S,1,v,false) && v==0x52);
++    CHECK(m.read(RCONS+9,1,v,false) && v==0x36);
++    CHECK(m.take_notes().empty());
++    return true;
++}
++
++/* The ROM's AES-128, wpa_supplicant's rijndael-alg-fst.c, its round keys in
++ * the guest's memory as the SDK holds them: Arduino's aes_unwrap sets them
++ * up with rijndaelKeySetupDec and decrypts each block with aes_decrypt.
++ * Known answers: FIPS-197, RFC 3394 and RFC 6229. */
++bool rom_aes()
++{
++    using namespace esp8266_hle;
++    EspMachine m(esp::CHIP_ESP8266);CHECK(m.load(Bytes(0x100000,'\xff'),image(),false));
++    const u32 key=0x3fff0000u,rk=0x3fff0100u,in=0x3fff0200u,out=0x3fff0300u;
++    u32 v=0;
++    /* FIPS-197 A.1: the key expansion, w[0], w[4] and w[43]. */
++    CHECK(put(m,key,H("2b7e151628aed2a6abf7158809cf4f3c")));
++    CHECK(call(m,RIJNDAEL_KEY_SETUP_ENC,rk,key));
++    CHECK(m.read(rk,4,v,false) && v==0x2b7e1516u);
++    CHECK(m.read(rk+4*4,4,v,false) && v==0xa0fafe17u);
++    CHECK(m.read(rk+43*4,4,v,false) && v==0xb6630ca6u);
++    /* The decryption schedule: the last round key first, the first last. */
++    CHECK(call(m,RIJNDAEL_KEY_SETUP_DEC,rk,key));
++    CHECK(m.read(rk,4,v,false) && v==0xd014f9a8u);
++    CHECK(m.read(rk+43*4,4,v,false) && v==0x09cf4f3cu);
++    /* FIPS-197 B: its cipher text decrypted with that schedule. */
++    CHECK(put(m,in,H("3925841d02dc09fbdc118597196a0b32")));
++    CHECK(call(m,AES_DECRYPT,rk,in,out) && get(m,out,16)==H("3243f6a8885a308d313198a2e0370734"));
++    /* FIPS-197 C.1, and in place, as aes_unwrap calls it. */
++    CHECK(put(m,key,H("000102030405060708090a0b0c0d0e0f")));
++    CHECK(call(m,RIJNDAEL_KEY_SETUP_DEC,rk,key));
++    CHECK(put(m,in,H("69c4e0d86a7b0430d8cdb78070b4c55a")));
++    CHECK(call(m,AES_DECRYPT,rk,in,out) && get(m,out,16)==H("00112233445566778899aabbccddeeff"));
++    CHECK(call(m,AES_DECRYPT,rk,in,in) && get(m,in,16)==H("00112233445566778899aabbccddeeff"));
++    /* aes_decrypt_init: the ROM's own buffer, none for a key not 16 bytes
++     * long; aes_decrypt_deinit clears it. */
++    CHECK(call(m,AES_DECRYPT_INIT,key,16) && m.cpu().reg(2)==AES_DECRYPT_BUFFER);
++    CHECK(put(m,in,H("69c4e0d86a7b0430d8cdb78070b4c55a")));
++    CHECK(call(m,AES_DECRYPT,AES_DECRYPT_BUFFER,in,out) && get(m,out,16)==H("00112233445566778899aabbccddeeff"));
++    CHECK(call(m,AES_DECRYPT_DEINIT,AES_DECRYPT_BUFFER) && get(m,AES_DECRYPT_BUFFER,176)==Bytes(176,'\0'));
++    CHECK(call(m,AES_DECRYPT_INIT,key,32) && m.cpu().reg(2)==0);
++    /* RFC 3394 4.1, unwrapped as Arduino's aes_unwrap does it. */
++    CHECK(call(m,RIJNDAEL_KEY_SETUP_DEC,rk,key));
++    const Bytes wrapped=H("1fa68b0a8112b447aef34bd8fb5a7b829d3e862371d2cfe5");
++    Bytes a=wrapped.substr(0,8),r[3]={Bytes(),wrapped.substr(8,8),wrapped.substr(16,8)};
++    for (int j=5;j>=0;--j) for (int i=2;i>=1;--i) {
++        Bytes b=a;b[7]=(char)(b[7]^(2*j+i));b+=r[i];
++        CHECK(put(m,in,b) && call(m,AES_DECRYPT,rk,in,in));
++        b=get(m,in,16);a=b.substr(0,8);r[i]=b.substr(8,8);
++    }
++    CHECK(a==Bytes(8,'\xa6') && r[1]+r[2]==H("00112233445566778899aabbccddeeff"));
++    /* rc4_skip(key, keylen, skip, data, data_len): RFC 6229's 40-bit key,
++     * its key stream at 0 and at 256. */
++    CHECK(put(m,key,H("0102030405")) && put(m,out,Bytes(16,'\0')));
++    CHECK(call(m,RC4_SKIP,key,5,0,out,16) && m.cpu().reg(2)==0);
++    CHECK(get(m,out,16)==H("b2396305f03dc027ccc3524a0a1118a8"));
++    CHECK(put(m,out,Bytes(16,'\0')) && call(m,RC4_SKIP,key,5,256,out,16));
++    CHECK(get(m,out,16)==H("1cfcf62b03eddb641d77dfcf7f8d8c93"));
++    CHECK(m.take_notes().empty());
++    return true;
++}
+ }
+ 
+ int esp8266_rom_tests()
+ {
+     checks=0;
+-    if(!phy_table_and_analog_i2c() || !gpio_helpers()) return -1;
++    if(!phy_table_and_analog_i2c() || !gpio_helpers() || !wpa_crypto() || !rom_aes()) return -1;
+     return checks;
+ }

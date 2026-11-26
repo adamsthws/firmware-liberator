@@ -1,0 +1,124 @@
+# bekensim, and what this project changes in it
+
+bekensim is [BekenEmulator](https://github.com/openshwprojects/BekenEmulator)'s
+C++ rewrite: its own ARM, Thumb and Xtensa interpreters, Beken and Espressif
+chips, no libraries beyond the C++ standard library. The ESP8266 emulator
+([tools/espressif/emulator/esp8266/](../espressif/emulator/esp8266/README.md))
+is built on it, and the Beken emulator is to move to it from upstream's Python
+one ([why not yet](../beken/emulator/README.md#upstreams-c-rewrite)). So its
+pin and this project's patches are here, apart from both families.
+
+## The pin
+
+`UPSTREAM` pins upstream at one commit, as the archive this repository's
+release `emulator-source-bekenemulator-<commit>` holds: a `git archive` of
+that commit without upstream's `firmwares/`, which `image.sh source` makes
+again byte for byte. The ESP8266 emulator's `image.sh` downloads it once into
+`captures/emulation/cache/`, checks it against the SHA-256 `UPSTREAM` pins,
+and builds its image from it with the patches applied, as the other emulators'
+images are built ([tools/repo/emulator_image.sh](../repo/emulator_image.sh)).
+Releases are immutable: a new pin is a new archive on a new release.
+
+## The patches (`patches/*.patch`)
+
+Each is one commit, `git format-patch --zero-commit --no-signature` output,
+its reasoning in its header, named `NNNN-what-it-does.patch` and applied in
+name order. Each carries its tests in upstream's own suite (the ROM's in its
+test_esp8266_rom.cpp, the flash's in test_esp_flash_store.cpp, the control
+port's in test_control.cpp), which `esp8266-emu.sh test` runs with the rest.
+
+### The ESP8266's mask ROM, emulated
+
+The ROM is Espressif's, and Espressif publishes no ESP8266 ROM image
+(`esp-rom-elfs` has none), so none is fetched. Upstream already emulated about
+a hundred of its functions, each at the address the SDKs link it to
+(`eagle.rom.addr.v6.ld`). These add what three firmwares needed to get from
+boot.bin to their Wi-Fi: Sonoff's 3.8.2 (NONOS SDK 2.2), Tasmota 16.0.0
+(Arduino's core on NONOS 2.2.x) and an ESP8266_RTOS_SDK v3.4 app. The
+emulation lives in `src/esp8266/esp8266_rom.cpp`. Its entry points of its
+own, where a guest's calls come back to, sit from `0x4000f000`, where the ROM
+has no code.
+
+- **`0001-esp8266-dma-includes-cstdio`**: upstream did not build with g++ 13.
+- **`0002-esp8266-phy-table-and-analog-i2c`**: `phy_get_romfuncs`'s table was
+  built at the ESP32's RAM on both chips, which an ESP8266 does not map. It is
+  now in the ESP8266's ROM data RAM, each slot a trap of its own. The i2c to
+  the analog blocks (slots 36-39, and `rom_i2c_*` called directly) drives
+  upstream's model of the i2c engine at `0x60000d00`, so its PLL, RF and SAR
+  models see what the SDK sets. Two things the ROM's own calibration would
+  have left, which does not run, are given: a register only it writes reads
+  0, and the BBPLL reads locked. The other PHY helpers return 0, each named
+  once (`[ROM] PHY ...`).
+- **`0003-esp8266-rom-gpio-helpers`**: `gpio_output_set` and the rest, as the
+  GPIO register accesses they make.
+- **`0004-esp8266-rom-wpa-crypto-and-aes-tables`**: the ROM's wpa_supplicant
+  crypto (`pbkdf2_sha1`, the HMACs and PRF, SHA-1 and MD5 with their contexts
+  in guest memory, `aes_unwrap`, `rc4_skip`), its AES-128
+  (`rijndaelKeySetupEnc` and `Dec`, `aes_decrypt` and its `_init` and
+  `_deinit`, the round keys in guest memory as rijndael-alg-fst.c keeps
+  them), and the AES tables the ROM fills at reset. Arduino's core 3.x
+  replaces `aes_unwrap` with its own, which calls the ROM's
+  `rijndaelKeySetupDec` and `aes_decrypt`: without them ESPHome stopped at
+  the four-way handshake. Known-answer tests from the standards check each.
+- **`0005-esp8266-ets-scheduler`**: the NONOS scheduler. Upstream's
+  `ets_post` answered 1, which the SDK takes for a full queue, so no event
+  was ever posted, and `ets_run` returned at once. The SDK uses priorities
+  1 to 32 (0 is kept too): its pp task, which sends each Wi-Fi frame, is 32,
+  and taken for 0 it starved behind Arduino's loop as Tasmota waited on an
+  HTTP reply.
+- **`0006-esp8266-reset-enters-the-loader`**: a restart, a watchdog's or
+  `system_restart`'s, loads the loader at flash `0x0` again, as the ROM does,
+  RAM and RTC memory kept, the chip's clock running on. A flash with a loader
+  starts from it alone (`parse_loader`): what follows is the loader's to
+  check, as on the chip, so an app half written at `0x1000` is boot.bin's
+  to refuse. The flash cache starts off, as the chip's does, at power-on
+  and each restart: mapped flash (`0x40200000`) reads only once firmware
+  calls the ROM's `Cache_Read_Enable`, as the mapping it names. Its third
+  argument is the cache's size (`SOC_CACHE_SIZE`): 32 KB takes IRAM's
+  `0x40108000`-`0x4010bfff`, and a read, fetch or write there stops the run,
+  named. An RTC alarm whose target has already passed wakes at once, not
+  after the counter's 8-hour wrap.
+- **`0007-esp8266-xtos-exception-and-interrupt-dispatch`**: nothing filled
+  xtos's handler table, so no interrupt reached a NONOS firmware, and its
+  watchdog reset it 1.5 s after each start. The level-1 dispatcher, the C
+  exception wrapper (Arduino's handler for loads from flash), `ets_isr_*`,
+  `ets_intr_lock` and the intlevel helpers are emulated, in xtos's frame
+  layout. The MAC's NMI, which the RTOS SDK's vector rearms four
+  instructions before its `rfi 3`, waits until the CPU is below the NMI's
+  level, as on the chip: taken at once, it nested there and the outer `rfi`
+  spun for ever, which hung an RTOS SDK app's multi-KB HTTP answers.
+- **`0008-esp8266-rom-roundup2`**, **`0010-esp8266-rom-uart-buff-switch`**:
+  more functions the firmwares call: `roundup2`, `uart_buff_switch`, and
+  `ets_uart_putc1`, which Arduino's crash report prints through.
+- **`0009-esp8266-otp-read-in-parts`**: Arduino reads the OTP words (the
+  chip's identity) a byte or half-word at a time.
+
+What is left of the ROM is what no firmware has called yet. Each stops the
+run as an "unsupported ESP8266 ROM service at 0x...", the address naming the
+function in `eagle.rom.addr.v6.ld`.
+
+### The device outside the emulator (both chips)
+
+- **`0011-esp-flash-persisted-journalled-and-cut`**: `--flash-persist` writes
+  each erase and program back into the flash file, so a device carries on
+  across runs. `--flash-journal` logs each. `--cut-at
+  erase|program:ADDRESS[:N]` cuts the power at one: an erase once done, a
+  program half way, the flash left as the cut leaves it. The store is
+  chip-neutral (`flash_store.h`): a backend reports each change its flash
+  takes.
+- **`0012-esp-control-port`**: `--control PORT` takes a command a line on
+  `127.0.0.1:PORT`, the commands `src/device_control.h` lists. The server
+  and the commands are chip-neutral (`DeviceControl`, which a backend
+  answers), for the Beken backend to take later; until then it refuses
+  `--control` and the flash options.
+
+## Changing the fork
+
+Extract the archive (`captures/emulation/cache/bekenemulator-<commit>.tar.xz`)
+into a git repository, apply the patches in order (`git am`), make the
+change with its test as one commit, and `git format-patch --zero-commit
+--no-signature` it into `patches/`. `make bekensim unittests` and
+`./unittests` build and test it. `esp8266-emu.sh --rebuild` builds the image
+from the new set, under its new tag; the workflow publishes it once pushed.
+
+Each patch could be offered upstream; none has been.

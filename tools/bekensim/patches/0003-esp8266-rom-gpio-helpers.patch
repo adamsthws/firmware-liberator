@@ -1,0 +1,119 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Adam Matthews <52178922+adamsthws@users.noreply.github.com>
+Date: Thu, 26 Nov 2026 19:46:51 +0000
+Subject: [PATCH] esp8266: the ROM's GPIO helpers emulated
+
+NONOS SDK firmware drives its pins through the ROM's gpio_output_set,
+gpio_input_get, gpio_register_set and _get, gpio_pin_intr_state_set,
+gpio_intr_pending and gpio_intr_ack (Sonoff's 3.8.2 calls gpio_init
+first), which stopped the emulator as unsupported ROM services. Each is
+now the GPIO block accesses it makes, so the emulator's GPIO model sees
+the relay, the button and their interrupts as it does for firmware that
+writes the registers itself. gpio_register_set and _get take the
+register's offset in the block, as the SDK's GPIO_PIN_ADDR(i) gives it.
+---
+ src/esp8266/esp8266_rom.cpp        | 21 +++++++++++++++++++++
+ src/esp8266/esp8266_rom.h          |  9 +++++++++
+ tests/esp8266/test_esp8266_rom.cpp | 30 +++++++++++++++++++++++++++++-
+ 3 files changed, 59 insertions(+), 1 deletion(-)
+
+diff --git a/src/esp8266/esp8266_rom.cpp b/src/esp8266/esp8266_rom.cpp
+index 7d1d23f..34c9c1c 100644
+--- a/src/esp8266/esp8266_rom.cpp
++++ b/src/esp8266/esp8266_rom.cpp
+@@ -97,6 +97,27 @@ bool EspMachine::esp8266_rom_service(u32 address, XtensaResult &result)
+             result = XTENSA_MEMORY_FAULT;
+             return true;
+         }
++    } else if (address >= GPIO_INIT && address <= GPIO_INTR_ACK) {
++        u32 value = 0;
++        switch (address) {
++        case GPIO_INIT: break;   /* the pins are as reset left them */
++        case GPIO_OUTPUT_SET:    /* (set, clear, enable, disable) masks */
++            write(GPIO_BASE + 0x04, 4, arg[0]); write(GPIO_BASE + 0x08, 4, arg[1]);
++            write(GPIO_BASE + 0x10, 4, arg[2]); write(GPIO_BASE + 0x14, 4, arg[3]);
++            break;
++        case GPIO_INPUT_GET: read(GPIO_BASE + 0x18, 4, ret, false); break;
++        /* reg_id is the register's offset in the block, as the SDK's
++         * GPIO_PIN_ADDR(i) gives it (0x28 + 4 * pin). */
++        case GPIO_REGISTER_SET: write(GPIO_BASE + (arg[0] & 0xfc), 4, arg[1]); break;
++        case GPIO_REGISTER_GET: read(GPIO_BASE + (arg[0] & 0xfc), 4, ret, false); break;
++        case GPIO_INTR_PENDING: read(GPIO_BASE + 0x1c, 4, ret, false); break;
++        case GPIO_INTR_ACK: write(GPIO_BASE + 0x24, 4, arg[0]); break;
++        case GPIO_PIN_INTR_STATE_SET:   /* (pin, type): bits 7-9 of its register */
++            if (arg[0] < 16 && read(GPIO_BASE + 0x28 + arg[0] * 4, 4, value, false))
++                write(GPIO_BASE + 0x28 + arg[0] * 4, 4, (value & ~0x380u) | ((arg[1] & 7) << 7));
++            break;
++        default: return false;
++        }
+     } else {
+         return false;
+     }
+diff --git a/src/esp8266/esp8266_rom.h b/src/esp8266/esp8266_rom.h
+index e75319c..49287b4 100644
+--- a/src/esp8266/esp8266_rom.h
++++ b/src/esp8266/esp8266_rom.h
+@@ -35,9 +35,18 @@ const unsigned ANALOG_I2C_HOSTS = 8;
+ const unsigned BBPLL_BLOCK = 98, BBPLL_LOCK_REG = 7;
+ const u32 BBPLL_LOCKED = 0x80u;
+ 
++/* The ROM's GPIO helpers, each a few accesses of the GPIO block (base
++ * 0x60000300: out, W1TS, W1TC, enable, its W1TS and W1TC, in, status, its
++ * W1TS and W1TC, then a register per pin from 0x28). */
++const u32 GPIO_INIT = 0x40004c50u, GPIO_OUTPUT_SET = 0x40004cd0u, GPIO_INPUT_GET = 0x40004cf0u,
++    GPIO_REGISTER_SET = 0x40004d04u, GPIO_REGISTER_GET = 0x40004d5cu, GPIO_INTR_PENDING = 0x40004d88u,
++    GPIO_PIN_INTR_STATE_SET = 0x40004d90u, GPIO_INTR_ACK = 0x40004dccu;
++const u32 GPIO_BASE = 0x60000300u;
++
+ struct State {
+     std::set<u32> noted;           /* what has been reported once */
+     void reset() { noted.clear(); }
+ };
++
+ }
+ #endif
+diff --git a/tests/esp8266/test_esp8266_rom.cpp b/tests/esp8266/test_esp8266_rom.cpp
+index 6fcd923..10dc470 100644
+--- a/tests/esp8266/test_esp8266_rom.cpp
++++ b/tests/esp8266/test_esp8266_rom.cpp
+@@ -67,11 +67,39 @@ bool phy_table_and_analog_i2c()
+     CHECK(notes=="[ROM] PHY table slot 43 called, returns 0\n[ROM] PHY function 0x400060d0 called, returns 0\n");
+     return true;
+ }
++
++bool gpio_helpers()
++{
++    using namespace esp8266_hle;
++    EspMachine m(esp::CHIP_ESP8266);CHECK(m.load(Bytes(0x100000,'\xff'),image(),false));
++    bool input,output,enabled;
++    /* gpio_output_set(set, clear, enable, disable): GPIO12, the S20's relay. */
++    CHECK(call(m,GPIO_OUTPUT_SET,1u<<12,0,1u<<12,0));
++    CHECK(m.gpio_state(12,input,output,enabled) && output && enabled);
++    CHECK(call(m,GPIO_OUTPUT_SET,0,1u<<12,0,0));
++    CHECK(m.gpio_state(12,input,output,enabled) && !output && enabled);
++    /* A button on GPIO0, held low from outside, reads low. */
++    CHECK(m.set_gpio_input(0,0));
++    CHECK(call(m,GPIO_INPUT_GET) && !(m.cpu().reg(2)&1));
++    /* The pin's register by its offset; its interrupt type in bits 7-9. */
++    CHECK(call(m,GPIO_REGISTER_SET,0x28+4*4,4));
++    CHECK(call(m,GPIO_REGISTER_GET,0x28+4*4) && m.cpu().reg(2)==4);
++    CHECK(call(m,GPIO_PIN_INTR_STATE_SET,4,2));
++    CHECK(call(m,GPIO_REGISTER_GET,0x28+4*4) && m.cpu().reg(2)==(4|(2u<<7)));
++    /* Pending and acknowledged. */
++    CHECK(call(m,GPIO_PIN_INTR_STATE_SET,0,4));     /* GPIO0 low level */
++    CHECK(call(m,GPIO_INTR_PENDING) && (m.cpu().reg(2)&1));
++    CHECK(m.set_gpio_input(0,1));
++    CHECK(call(m,GPIO_INTR_ACK,1));
++    CHECK(call(m,GPIO_INTR_PENDING) && !(m.cpu().reg(2)&1));
++    CHECK(m.take_notes().empty());
++    return true;
++}
+ }
+ 
+ int esp8266_rom_tests()
+ {
+     checks=0;
+-    if(!phy_table_and_analog_i2c()) return -1;
++    if(!phy_table_and_analog_i2c() || !gpio_helpers()) return -1;
+     return checks;
+ }

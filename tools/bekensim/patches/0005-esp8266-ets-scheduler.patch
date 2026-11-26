@@ -1,0 +1,252 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Adam Matthews <52178922+adamsthws@users.noreply.github.com>
+Date: Thu, 26 Nov 2026 19:51:56 +0000
+Subject: [PATCH] esp8266: the ROM's ETS scheduler emulated
+
+NONOS SDK firmware runs on the ROM's ETS scheduler: system_os_task and
+the SDK's own tasks register with ets_task, events go in with ets_post,
+and ets_run never returns. Without a ROM image, ets_task and ets_post
+answered 1 and ets_run returned at once. The SDK's system_os_post takes
+anything but 0 from ets_post as a full queue, so no event was ever
+posted, and user_init's caller ran off its end.
+
+Now each priority (0-32) has its task's ring of {sig, par} events in the
+guest's own queue, as the ROM keeps it. ets_post answers 0 when queued,
+and 1 when the task is absent or its queue full. ets_run's loop runs the
+highest-numbered priority with an event first, passing the event by
+pointer, then the idle callback (ets_set_idle_cb) once something has run
+since it last did, and otherwise waits for an interrupt as the ROM's
+loop does (WAITI 0). The loop is an emulated address (0x4000f000) each
+task returns to. A core waiting there steps as WAITI leaves it, so an
+interrupt wakes it.
+
+Priority 32 is the SDK's own: its pp task, which sends each Wi-Fi
+frame, runs there, above the timers' 31 and Arduino's loop's 1. Taken
+as 0, the lowest, a loop task posting itself while it waited for a
+reply (Tasmota's HTTP update) ran ahead of it for ever: no frame left
+after the SYN, and the soft watchdog reset the device. A priority above
+32 has no task.
+---
+ src/arch/xtensa/xtensa_cpu.h       |  3 ++
+ src/esp/esp_machine.cpp            |  4 --
+ src/esp/esp_multicore.cpp          |  3 +-
+ src/esp8266/esp8266_rom.cpp        | 44 +++++++++++++++++++++
+ src/esp8266/esp8266_rom.h          | 28 +++++++++++++-
+ tests/esp8266/test_esp8266_rom.cpp | 61 +++++++++++++++++++++++++++++-
+ 6 files changed, 136 insertions(+), 7 deletions(-)
+
+diff --git a/src/arch/xtensa/xtensa_cpu.h b/src/arch/xtensa/xtensa_cpu.h
+index cc18885..bcc1bc4 100644
+--- a/src/arch/xtensa/xtensa_cpu.h
++++ b/src/arch/xtensa/xtensa_cpu.h
+@@ -70,6 +70,9 @@ public:
+     void advance_cycles(u32 cycles);
+     bool cycles_to_next_timer(u32 &cycles) const;
+     bool waiting() const { return waiting_; }
++    /* As WAITI does: the interrupt level set, the core halted until an
++     * interrupt above it. */
++    void wait_for_interrupt(unsigned level) { sr_[XT_SR_PS] = (sr_[XT_SR_PS] & ~15u) | (level & 15u); waiting_ = true; }
+ 
+ private:
+     XtensaBus &bus_;
+diff --git a/src/esp/esp_machine.cpp b/src/esp/esp_machine.cpp
+index b9a2441..2e11ef3 100644
+--- a/src/esp/esp_machine.cpp
++++ b/src/esp/esp_machine.cpp
+@@ -244,10 +244,6 @@ const RomEntry esp8266_rom[] = {
+     {0x40000f88,ROM_SPI_NOOP}, /* ets_isr_attach */
+     {0x40000f98,ROM_SPI_NOOP}, /* ets_isr_mask */
+     {0x40000fa8,ROM_SPI_NOOP}, /* ets_isr_unmask */
+-    {0x40000dd0,ROM_TRUE},     /* ets_task */
+-    {0x40000e24,ROM_TRUE},     /* ets_post */
+-    {0x40000e04,ROM_SPI_NOOP}, /* ets_run */
+-    {0x40000dc0,ROM_SPI_NOOP}, /* ets_set_idle_cb */
+     {0x40000fbc,ROM_SPI_NOOP}, /* ets_set_user_start */
+     {0x40002cc4,ROM_SPI_NOOP}, /* ets_timer_arm */
+     {0x40002d40,ROM_SPI_NOOP}, /* ets_timer_disarm */
+diff --git a/src/esp/esp_multicore.cpp b/src/esp/esp_multicore.cpp
+index 78cbf7e..04cb534 100644
+--- a/src/esp/esp_multicore.cpp
++++ b/src/esp/esp_multicore.cpp
+@@ -209,7 +209,8 @@ XtensaResult EspMachine::step_core()
+     XtensaResult result;
+     const u32 pc=current.pc();
+     const u32 rom_end=chip_==esp::CHIP_ESP32?0x40070000u:0x40010000u;
+-    if(pc>=0x40000000u && pc<rom_end) {
++    /* A core halted in an emulated ROM wait steps as WAITI leaves it. */
++    if(pc>=0x40000000u && pc<rom_end && !current.waiting()) {
+         const bool ram_boot=chip_==esp::CHIP_ESP32 && pc<0x40008000 &&
+             (register_value(0x3ff00000+active_core_*4)&1);
+         Region *code=region(ram_boot?0x400b0000+(pc-0x40000000):pc,1);
+diff --git a/src/esp8266/esp8266_rom.cpp b/src/esp8266/esp8266_rom.cpp
+index 1a259ef..f121db3 100644
+--- a/src/esp8266/esp8266_rom.cpp
++++ b/src/esp8266/esp8266_rom.cpp
+@@ -468,6 +468,50 @@ bool EspMachine::esp8266_rom_service(u32 address, XtensaResult &result)
+             break;
+         }
+         }
++    } else if (address == ETS_TASK || address == ETS_POST || address == ETS_SET_IDLE_CB) {
++        if (address == ETS_TASK) {          /* (handler, priority, queue, length) */
++            if (arg[1] < ETS_PRIORITIES) {
++                EtsTask &task = rom8266_.tasks[arg[1]];
++                task.handler = arg[0]; task.queue = arg[2]; task.length = arg[3] & 0xff;
++                task.head = task.count = 0;
++            }
++        } else if (address == ETS_POST) {   /* (priority, sig, par) */
++            ret = ETS_FULL;
++            EtsTask *task_at = arg[0] < ETS_PRIORITIES ? &rom8266_.tasks[arg[0]] : 0;
++            if (task_at && task_at->handler && task_at->length && task_at->count < task_at->length) {
++                EtsTask &task = *task_at;
++                const u32 slot = task.queue + ((task.head + task.count) % task.length) * 8;
++                write(slot, 4, arg[1]); write(slot + 4, 4, arg[2]);
++                ++task.count; ret = ETS_OK;
++            }
++        } else {                            /* (handler, argument) */
++            rom8266_.idle_handler = arg[0]; rom8266_.idle_argument = arg[1];
++        }
++    } else if (address == ETS_RUN || address == ETS_RUN_LOOP) {
++        ++rom_calls_;
++        result = XTENSA_OK;
++        for (int priority = ETS_PRIORITIES - 1; priority >= 0; --priority) {
++            EtsTask &task = rom8266_.tasks[priority];
++            if (!task.handler || !task.count) continue;
++            const u32 event = task.queue + task.head * 8;
++            task.head = (task.head + 1) % task.length; --task.count;
++            rom8266_.idle_due = true;
++            cpu.set_special(XT_SR_PS, cpu.special(XT_SR_PS) & ~15u);
++            cpu.set_reg(0, ETS_RUN_LOOP); cpu.set_reg(2, event); cpu.set_pc(task.handler);
++            return true;
++        }
++        if (rom8266_.idle_handler && rom8266_.idle_due) {
++            rom8266_.idle_due = false;
++            cpu.set_reg(0, ETS_RUN_LOOP); cpu.set_reg(2, rom8266_.idle_argument); cpu.set_pc(rom8266_.idle_handler);
++            return true;
++        }
++        /* Nothing to run: wait for an interrupt, as the ROM's loop does
++         * (waiti 0); its handler returns here. */
++        rom8266_.idle_due = true;
++        cpu.set_pc(ETS_RUN_LOOP);
++        cpu.wait_for_interrupt(0);
++        result = XTENSA_WAIT;
++        return true;
+     } else if (address >= GPIO_INIT && address <= GPIO_INTR_ACK) {
+         u32 value = 0;
+         switch (address) {
+diff --git a/src/esp8266/esp8266_rom.h b/src/esp8266/esp8266_rom.h
+index 1bd95e8..126523c 100644
+--- a/src/esp8266/esp8266_rom.h
++++ b/src/esp8266/esp8266_rom.h
+@@ -60,9 +60,35 @@ const u32 AES_DECRYPT_BUFFER = 0x3fffea80u;
+  * ROM fills in its data RAM at reset and the SDK's own AES code reads too. */
+ const u32 TE0 = 0x3fffccf0u, RCONS = 0x3fffd0f0u, TD0 = 0x3fffd100u, TD4S = 0x3fffd500u;
+ 
++/* The ETS scheduler NONOS firmware runs on: priorities 1 to 32 as the SDK
++ * uses them (its pp task, which sends each Wi-Fi frame, at 32, its timers
++ * at 31, Arduino's loop at 1), 0 kept too, the highest number first, each a
++ * ring of {sig, par} events in the guest's own queue.
++ * ets_run never returns: its loop is ETS_RUN_LOOP, which each task and the
++ * idle callback return to. */
++const u32 ETS_TASK = 0x40000dd0u, ETS_RUN = 0x40000e04u, ETS_POST = 0x40000e24u,
++    ETS_SET_IDLE_CB = 0x40000dc0u;
++const u32 ETS_RUN_LOOP = 0x4000f000u;
++const unsigned ETS_PRIORITIES = 33;
++/* ets_post's results: queued, or the task absent or its queue full. */
++const u32 ETS_OK = 0, ETS_FULL = 1;
++
++struct EtsTask {
++    u32 handler, queue, length, head, count;
++    EtsTask() : handler(0), queue(0), length(0), head(0), count(0) {}
++};
++
+ struct State {
+     std::set<u32> noted;           /* what has been reported once */
+-    void reset() { noted.clear(); }
++    EtsTask tasks[ETS_PRIORITIES];
++    u32 idle_handler, idle_argument;
++    bool idle_due;                 /* something ran since the idle callback last did */
++    State() { reset(); }
++    void reset() {
++        noted.clear();
++        for (unsigned i = 0; i < ETS_PRIORITIES; ++i) tasks[i] = EtsTask();
++        idle_handler = idle_argument = 0; idle_due = true;
++    }
+ };
+ 
+ }
+diff --git a/tests/esp8266/test_esp8266_rom.cpp b/tests/esp8266/test_esp8266_rom.cpp
+index f14dfbe..a6cbba2 100644
+--- a/tests/esp8266/test_esp8266_rom.cpp
++++ b/tests/esp8266/test_esp8266_rom.cpp
+@@ -224,11 +224,70 @@ bool rom_aes()
+     CHECK(m.take_notes().empty());
+     return true;
+ }
++
++/* The NONOS scheduler: what system_os_task and system_os_post (priority +
++ * 2) ask of the ROM, and ets_run's loop. */
++bool ets_scheduler()
++{
++    using namespace esp8266_hle;
++    EspMachine m(esp::CHIP_ESP8266);CHECK(m.load(Bytes(0x100000,'\xff'),image(),false));
++    XtensaCpu &cpu=m.cpu();
++    const u32 user=0x40100100u,system=0x40100200u,idle=0x40100300u,queue=0x3fff0000u,queue2=0x3fff0100u;
++    CHECK(call(m,ETS_TASK,user,2,queue,2));
++    CHECK(call(m,ETS_TASK,system,4,queue2,4));
++    /* 0 when queued: upstream answered 1, which the SDK's system_os_post
++     * takes for a full queue, so no event was ever posted. */
++    CHECK(call(m,ETS_POST,2,0x11,0x1111) && cpu.reg(2)==ETS_OK);
++    CHECK(call(m,ETS_POST,2,0x12,0x1212) && cpu.reg(2)==ETS_OK);
++    CHECK(call(m,ETS_POST,2,0x13,0x1313) && cpu.reg(2)==ETS_FULL);
++    CHECK(call(m,ETS_POST,7,0,0) && cpu.reg(2)==ETS_FULL);       /* no such task */
++    CHECK(call(m,ETS_POST,4,0x41,0x4141) && cpu.reg(2)==ETS_OK);
++    CHECK(call(m,ETS_SET_IDLE_CB,idle,0x1d1e));
++    /* ets_run: the highest priority first, its event by pointer, back to the loop. */
++    cpu.set_reg(0,RETURN);cpu.set_pc(ETS_RUN);
++    CHECK(m.step()==XTENSA_OK && cpu.pc()==system && cpu.reg(0)==ETS_RUN_LOOP);
++    u32 sig=0,par=0;CHECK(m.read(cpu.reg(2),4,sig,false) && m.read(cpu.reg(2)+4,4,par,false));
++    CHECK(sig==0x41 && par==0x4141);
++    cpu.set_pc(ETS_RUN_LOOP);
++    CHECK(m.step()==XTENSA_OK && cpu.pc()==user);
++    CHECK(m.read(cpu.reg(2),4,sig,false) && sig==0x11);
++    cpu.set_pc(ETS_RUN_LOOP);
++    CHECK(m.step()==XTENSA_OK && cpu.pc()==user);
++    CHECK(m.read(cpu.reg(2),4,sig,false) && sig==0x12);
++    /* The ring takes the next post into the slot freed first. */
++    CHECK(call(m,ETS_POST,2,0x14,0x1414) && cpu.reg(2)==ETS_OK);
++    cpu.set_pc(ETS_RUN_LOOP);
++    CHECK(m.step()==XTENSA_OK && cpu.pc()==user);
++    CHECK(m.read(cpu.reg(2),4,sig,false) && sig==0x14 && cpu.reg(2)==queue);
++    /* Then the idle callback, once, then a wait for an interrupt. */
++    cpu.set_pc(ETS_RUN_LOOP);
++    CHECK(m.step()==XTENSA_OK && cpu.pc()==idle && cpu.reg(2)==0x1d1e);
++    cpu.set_pc(ETS_RUN_LOOP);
++    CHECK(m.step()==XTENSA_WAIT && cpu.waiting() && cpu.pc()==ETS_RUN_LOOP);
++    CHECK((cpu.special(XT_SR_PS)&15)==0);
++    CHECK(m.take_notes().empty());
++    /* Priority 32, the SDK's pp task (it sends each Wi-Fi frame), runs
++     * before the task at 2 with an event waiting, as before Arduino's loop
++     * at 1 posting itself while it waits; one past it has no task.
++     * Upstream's 32 priorities took 32 for 0, and a waiting loop starved the
++     * frames it waited on. */
++    const u32 pp=0x40100400u,queue3=0x3fff0200u;
++    CHECK(call(m,ETS_TASK,pp,32,queue3,2));
++    CHECK(call(m,ETS_POST,2,0x15,0) && call(m,ETS_POST,32,0x32,0) && cpu.reg(2)==ETS_OK);
++    cpu.set_pc(ETS_RUN_LOOP);
++    CHECK(m.step()==XTENSA_OK && cpu.pc()==pp);
++    CHECK(m.read(cpu.reg(2),4,sig,false) && sig==0x32);
++    cpu.set_pc(ETS_RUN_LOOP);
++    CHECK(m.step()==XTENSA_OK && cpu.pc()==user);
++    CHECK(call(m,ETS_TASK,0x40100500u,33,queue3,2));
++    CHECK(call(m,ETS_POST,33,0,0) && cpu.reg(2)==ETS_FULL);
++    return true;
++}
+ }
+ 
+ int esp8266_rom_tests()
+ {
+     checks=0;
+-    if(!phy_table_and_analog_i2c() || !gpio_helpers() || !wpa_crypto() || !rom_aes()) return -1;
++    if(!phy_table_and_analog_i2c() || !gpio_helpers() || !wpa_crypto() || !rom_aes() || !ets_scheduler()) return -1;
+     return checks;
+ }

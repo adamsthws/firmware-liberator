@@ -1,0 +1,568 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Adam Matthews <52178922+adamsthws@users.noreply.github.com>
+Date: Fri, 27 Nov 2026 00:32:19 +0000
+Subject: [PATCH] esp: a running device controlled from outside, a line at a
+ time
+
+A device under test is handled from outside as a person handles a real
+one: a button pressed, its relay watched, its power switched off; and a
+fault suite wants a power cut armed at a chosen write while the device
+runs. Only --gpio-input at power-on existed, and nothing could be asked
+of a run once started.
+
+--control PORT takes commands on 127.0.0.1:PORT, a line each, answered
+"ok[ detail]" or "error what" (0 picks a free port, logged as
+"[CONTROL] 127.0.0.1:PORT"):
+
+- status: instructions run, the device's time in us, resets;
+- gpio PIN 0|1|-: a pin driven low or high from outside, or let go;
+- outputs: the pins driven high, and those whose output is enabled, as
+  masks;
+- cut-at KIND:ADDRESS[:N]: as --cut-at, armed now;
+- power off: the run ends, "[POWER] off", with the flash as it is (kept
+  in dump_file with --flash-persist).
+
+Both halves are chip-neutral, so the Beken backend can take the same
+commands later: the server (src/control.cpp) reads the lines, and
+DeviceControl (src/device_control.cpp, whose header lists the commands)
+parses each and asks the backend's DeviceControl::Device for what it does.
+Until then the Beken backend refuses --control.
+---
+ Makefile                      |  4 ++
+ src/beken/beken_backend.cpp   |  5 ++-
+ src/cli.cpp                   | 11 +++++-
+ src/control.cpp               | 70 +++++++++++++++++++++++++++++++++++
+ src/control.h                 | 37 ++++++++++++++++++
+ src/device_control.cpp        | 36 ++++++++++++++++++
+ src/device_control.h          | 37 ++++++++++++++++++
+ src/emulator_options.h        |  4 +-
+ src/esp/esp_backend.cpp       | 30 ++++++++++++++-
+ tests/test_control.cpp        | 60 ++++++++++++++++++++++++++++++
+ tests/test_device_control.cpp | 54 +++++++++++++++++++++++++++
+ tests/unittests.cpp           |  4 ++
+ 12 files changed, 346 insertions(+), 6 deletions(-)
+ create mode 100644 src/control.cpp
+ create mode 100644 src/control.h
+ create mode 100644 src/device_control.cpp
+ create mode 100644 src/device_control.h
+ create mode 100644 tests/test_control.cpp
+ create mode 100644 tests/test_device_control.cpp
+
+diff --git a/Makefile b/Makefile
+index 1a47250..8f094f7 100644
+--- a/Makefile
++++ b/Makefile
+@@ -127,6 +127,8 @@ LIB_SRC := \
+     src/common.cpp \
+     src/platform.cpp \
+     src/flash_store.cpp \
++    src/control.cpp \
++    src/device_control.cpp \
+     src/crypto_prims.cpp \
+     src/json.cpp \
+     src/tuyamcu.cpp \
+@@ -178,6 +180,8 @@ UNIT_SRC := \
+     tests/esp8266/test_esp8266_rom.cpp \
+     tests/esp/test_esp_flash_store.cpp \
+     tests/test_flash_store.cpp \
++    tests/test_control.cpp \
++    tests/test_device_control.cpp \
+     tests/esp32/test_esp_aes.cpp \
+     tests/esp32/test_esp_cache_faults.cpp \
+     tests/esp8266/test_esp8266_wdev.cpp \
+diff --git a/src/beken/beken_backend.cpp b/src/beken/beken_backend.cpp
+index 969d35e..156a36f 100644
+--- a/src/beken/beken_backend.cpp
++++ b/src/beken/beken_backend.cpp
+@@ -71,8 +71,9 @@ EmulatorBackend *build_beken_backend(const std::string &path, const BuildOptions
+         if (err) *err = "--psram-mb is not supported by the Beken backend.";
+         return 0;
+     }
+-    if (!options.flash_persist.empty() || !options.flash_journal.empty() || !options.cut_at.empty()) {
+-        if (err) *err = "--flash-persist, --flash-journal and --cut-at are not supported by the Beken backend yet.";
++    if (!options.flash_persist.empty() || !options.flash_journal.empty() || !options.cut_at.empty() ||
++        options.control_port >= 0) {
++        if (err) *err = "--flash-persist, --flash-journal, --cut-at and --control are not supported by the Beken backend yet.";
+         return 0;
+     }
+     BekenEmulator *machine = build_emulator(path, options, key, err, log, save_decrypted, exception_type);
+diff --git a/src/cli.cpp b/src/cli.cpp
+index d7e3cbd..9b7654d 100644
+--- a/src/cli.cpp
++++ b/src/cli.cpp
+@@ -41,7 +41,7 @@ enum ActId {
+     A_BLE_CORE, A_WIFI, A_WIFI_PEER, A_WIFI_SSID, A_WIFI_PASS, A_WIFI_CHANNEL, A_WIFI_MAC,
+     A_NET_FORWARD, A_NET_OUT, A_NET_HTTP_GET, A_MQTT_PUBLISH, A_PCAP_IP, A_PCAP, A_SNAPSHOT_SAVE,
+     A_SNAPSHOT_AT, A_SNAPSHOT_LOAD, A_GPIO_INPUT, A_ADC, A_DEEP_SLEEP_WAKE, A_KEY, A_CHIP, A_ROM,
+-    A_XTAL_MHZ, A_PSRAM_MB, A_FLASH_PERSIST, A_FLASH_JOURNAL, A_CUT_AT, A_COUNT
++    A_XTAL_MHZ, A_PSRAM_MB, A_FLASH_PERSIST, A_FLASH_JOURNAL, A_CUT_AT, A_CONTROL, A_COUNT
+ };
+ enum Kind { K_HELP, K_TRUE, K_STORE, K_APPEND, K_POS };
+ enum Type { T_STR, T_INT, T_PC };
+@@ -245,6 +245,10 @@ void build_parser()
+         "Cut the power at the Nth (default first) erase or program covering "
+         "ADDRESS: an erase once done, a program half way; the flash is left as "
+         "the cut leaves it, and the run ends (ESP). E.g. --cut-at erase:0x0.");
++    add(A_CONTROL, "--control", 0, K_STORE, T_INT, "PORT",
++        "Take commands, a line each, on 127.0.0.1:PORT (0 picks a free port, "
++        "logged as [CONTROL]): status, gpio PIN 0|1|-, outputs, cut-at "
++        "KIND:ADDRESS[:N], power off (ESP).");
+ }
+ 
+ /* ------------------------------------------------- textwrap / formatter */
+@@ -1342,6 +1346,11 @@ int cli_main(int argc, char **argv)
+     if (ns.flag[A_FLASH_PERSIST]) opt.flash_persist = dump;
+     opt.flash_journal = ns.str[A_FLASH_JOURNAL];
+     opt.cut_at = ns.str[A_CUT_AT];
++    if (ns.given[A_CONTROL]) {
++        if (ns.num[A_CONTROL] < 0 || ns.num[A_CONTROL] > 65535)
++            return value_error("--control takes a port, 0 to pick one.");
++        opt.control_port = (int)ns.num[A_CONTROL];
++    }
+     opt.only_uart = ns.flag[A_ONLY_UART];
+     opt.uart1_hex = ns.flag[A_UART1_HEX];
+     if (ns.given[A_UART1_RX_DELAY]) {
+diff --git a/src/control.cpp b/src/control.cpp
+new file mode 100644
+index 0000000..ef79578
+--- /dev/null
++++ b/src/control.cpp
+@@ -0,0 +1,70 @@
++#include "control.h"
++
++ControlServer::ControlServer() : listener_(BK_BAD_SOCK), port_(0) {}
++
++ControlServer::~ControlServer()
++{
++    for (size_t i = 0; i < clients_.size(); ++i) sock_close(clients_[i].socket);
++    if (listener_ != BK_BAD_SOCK) sock_close(listener_);
++}
++
++bool ControlServer::listen(int port, std::string *error)
++{
++    net_init();
++    listener_ = tcp_listen("127.0.0.1", port, error);
++    if (listener_ == BK_BAD_SOCK) return false;
++    port_ = tcp_bound_port(listener_);
++    return true;
++}
++
++void ControlServer::poll(Handler &handler)
++{
++    if (listener_ == BK_BAD_SOCK) return;
++    for (;;) {
++        sock_t s = tcp_accept(listener_);
++        if (s == BK_BAD_SOCK) break;
++        sock_set_nonblocking(s);
++        Client client;
++        client.socket = s;
++        clients_.push_back(client);
++    }
++    for (size_t i = 0; i < clients_.size();) {
++        Client &client = clients_[i];
++        char buffer[512];
++        int n;
++        bool closed = false;
++        while ((n = sock_recv(client.socket, buffer, sizeof(buffer))) > 0) client.pending.append(buffer, n);
++        if (n == 0 || n == -2) closed = true;
++        size_t end;
++        while ((end = client.pending.find('\n')) != std::string::npos) {
++            std::string line = client.pending.substr(0, end);
++            client.pending.erase(0, end + 1);
++            if (!line.empty() && line[line.size() - 1] == '\r') line.erase(line.size() - 1);
++            if (line.empty()) continue;
++            const std::string answer = handler.control(line) + "\n";
++            /* Answers are short; a client that does not read them is dropped. */
++            if (sock_send(client.socket, answer.data(), (int)answer.size()) != (int)answer.size()) closed = true;
++        }
++        if (closed) {
++            sock_close(client.socket);
++            clients_.erase(clients_.begin() + i);
++        } else {
++            ++i;
++        }
++    }
++}
++
++StrList control_words(const std::string &line)
++{
++    StrList words;
++    std::string word;
++    for (size_t i = 0; i <= line.size(); ++i) {
++        if (i == line.size() || line[i] == ' ' || line[i] == '\t') {
++            if (!word.empty()) words.push_back(word);
++            word.clear();
++        } else {
++            word += line[i];
++        }
++    }
++    return words;
++}
+diff --git a/src/control.h b/src/control.h
+new file mode 100644
+index 0000000..335931d
+--- /dev/null
++++ b/src/control.h
+@@ -0,0 +1,37 @@
++#ifndef BK_CONTROL_H
++#define BK_CONTROL_H
++#include "common.h"
++#include "platform.h"
++
++/* A running device controlled from outside, as a person or a test would
++ * handle a real one: a line of text in, a line out, on a TCP port of the
++ * loopback address. Chip-neutral: a backend answers each command line. */
++class ControlServer {
++public:
++    class Handler {
++    public:
++        virtual ~Handler() {}
++        /* The answer to one command line, without its newline:
++         * "ok[ detail]" or "error what". */
++        virtual std::string control(const std::string &command) = 0;
++    };
++    ControlServer();
++    ~ControlServer();
++    /* Listening on 127.0.0.1:port (0 picks a free one). */
++    bool listen(int port, std::string *error);
++    int port() const { return port_; }
++    bool listening() const { return listener_ != BK_BAD_SOCK; }
++    /* Accepts, reads and answers what has arrived, never waiting. */
++    void poll(Handler &handler);
++private:
++    ControlServer(const ControlServer &);
++    ControlServer &operator=(const ControlServer &);
++    struct Client { sock_t socket; std::string pending; };
++    sock_t listener_;
++    int port_;
++    std::vector<Client> clients_;
++};
++
++/* A command line split on spaces. */
++StrList control_words(const std::string &line);
++#endif
+diff --git a/src/device_control.cpp b/src/device_control.cpp
+new file mode 100644
+index 0000000..ba74c1f
+--- /dev/null
++++ b/src/device_control.cpp
+@@ -0,0 +1,36 @@
++#include "device_control.h"
++
++std::string DeviceControl::control(const std::string &line)
++{
++    const StrList w = control_words(line);
++    if (w.empty()) return "error no command";
++    if (w[0] == "status" && w.size() == 1)
++        return strf("ok instructions=%llu us=%llu resets=%u", device_.instructions(), device_.elapsed_us(),
++                    device_.resets());
++    if (w[0] == "gpio" && w.size() == 3) {
++        long long pin = -1;
++        const int level = w[2] == "-" ? -1 : w[2] == "0" ? 0 : w[2] == "1" ? 1 : -2;
++        if (!parse_int(w[1], 10, pin) || level < -1 || !device_.set_input((int)pin, level))
++            return "error gpio PIN 0|1|- (- lets it go)";
++        return "ok";
++    }
++    if (w[0] == "outputs" && w.size() == 1) {
++        u64 high = 0, enabled = 0;
++        for (unsigned pin = 0; pin < 64; ++pin) {
++            bool output, enable;
++            if (!device_.output(pin, output, enable)) continue;
++            if (output) high |= u64(1) << pin;
++            if (enable) enabled |= u64(1) << pin;
++        }
++        return strf("ok high=0x%llx enabled=0x%llx", (unsigned long long)high, (unsigned long long)enabled);
++    }
++    if (w[0] == "cut-at" && w.size() == 2) {
++        std::string error;
++        return device_.flash_store().cut_at(w[1], &error) ? "ok" : "error " + error;
++    }
++    if (w[0] == "power" && w.size() == 2 && w[1] == "off") {
++        device_.power_off();
++        return "ok";
++    }
++    return "error unknown command: status, gpio PIN 0|1|-, outputs, cut-at KIND:ADDRESS[:N], power off";
++}
+diff --git a/src/device_control.h b/src/device_control.h
+new file mode 100644
+index 0000000..febdfc6
+--- /dev/null
++++ b/src/device_control.h
+@@ -0,0 +1,37 @@
++#ifndef BK_DEVICE_CONTROL_H
++#define BK_DEVICE_CONTROL_H
++#include "control.h"
++#include "flash_store.h"
++
++/* The control port's commands (control.h), whatever the chip: each line
++ * parsed and answered here, what it does to the device asked of the backend
++ * running it. This list is the commands' one description:
++ *
++ *   status                    ok instructions=N us=N resets=N
++ *   gpio PIN 0|1|-            a pin driven low or high from outside, or let go
++ *   outputs                   ok high=0x... enabled=0x...: the pins driven
++ *                             high, and those whose output is on
++ *   cut-at KIND:ADDRESS[:N]   the power cut at that flash write, as --cut-at
++ *                             (flash_store.h)
++ *   power off                 the run ended ([POWER] off), its flash as it is */
++class DeviceControl : public ControlServer::Handler {
++public:
++    class Device {
++    public:
++        virtual ~Device() {}
++        virtual unsigned long long instructions() = 0;
++        virtual unsigned long long elapsed_us() = 0;
++        virtual unsigned resets() = 0;
++        /* level 0 or 1, or -1 to let the pin go; false for no such pin. */
++        virtual bool set_input(int pin, int level) = 0;
++        /* false for no such pin. */
++        virtual bool output(unsigned pin, bool &high, bool &enabled) = 0;
++        virtual FlashStore &flash_store() = 0;
++        virtual void power_off() = 0;
++    };
++    explicit DeviceControl(Device &device) : device_(device) {}
++    std::string control(const std::string &line);
++private:
++    Device &device_;
++};
++#endif
+diff --git a/src/emulator_options.h b/src/emulator_options.h
+index 1fe14df..6f315e1 100644
+--- a/src/emulator_options.h
++++ b/src/emulator_options.h
+@@ -31,12 +31,14 @@ struct BuildOptions {
+     std::string flash_persist;  /* the dump file, written back as the flash changes */
+     std::string flash_journal;  /* a line for each erase and program */
+     std::string cut_at;         /* erase|program:ADDRESS[:N], the power cut there */
++    int control_port;           /* -1 none; 0 a free one */
+     std::map<int, int> adc_inputs;
+     StrList deep_sleep_wakes;
+     BuildOptions()
+         : chip("BK7231"), xtal_mhz(0), psram_mb(0), with_boot(false), only_uart(false), uart1_hex(false),
+           uart1_rx_delay(CONSOLE_RX_HOLDOFF_INSNS), uart1_rx_delay_set(false),
+-          tuyamcu(false), tuyamcu_raw(false), xvr_selfclear(false), ble_core(-1), wifi(false) {}
++          tuyamcu(false), tuyamcu_raw(false), xvr_selfclear(false), ble_core(-1), wifi(false),
++          control_port(-1) {}
+ };
+ 
+ #endif
+diff --git a/src/esp/esp_backend.cpp b/src/esp/esp_backend.cpp
+index df0e8e0..e9b7c5b 100644
+--- a/src/esp/esp_backend.cpp
++++ b/src/esp/esp_backend.cpp
+@@ -4,10 +4,12 @@
+ #include "wifipeer.h"
+ #include "tuyamcu.h"
+ #include "platform.h"
++#include "control.h"
++#include "device_control.h"
+ #include <set>
+ 
+ namespace {
+-class EspBackend : public EmulatorBackend {
++class EspBackend : public EmulatorBackend, private DeviceControl::Device {
+     struct AirBridge : public Esp8266WifiDma::Air {
+         EspBackend *owner;
+         AirBridge() : owner(0) {}
+@@ -34,6 +36,25 @@ class EspBackend : public EmulatorBackend {
+     netstack::EthPcap *ip_pcap_;
+     tuyamcu::Slave *tuyamcu_;
+     bool uart_at_line_start_;
++    ControlServer control_server_;
++
++    DeviceControl device_control_;
++
++    /* The device handled from outside (--control): what a person or a test
++     * does to a real one, the commands' own words device_control.h's. */
++    unsigned long long instructions() { return machine_.instructions(); }
++    unsigned long long elapsed_us() { return machine_.elapsed_us(); }
++    unsigned resets() { return machine_.reset_count(); }
++    bool set_input(int pin, int level) { return machine_.set_gpio_input(pin, level); }
++    bool output(unsigned pin, bool &high, bool &enabled) {
++        bool input;
++        return machine_.gpio_state(pin, input, high, enabled);
++    }
++    FlashStore &flash_store() { return machine_.flash_store(); }
++    void power_off() {
++        net_log("[POWER] off");
++        stop();
++    }
+ 
+     void net_log(const std::string &msg) {
+         Bytes data = Bytes(msg) + "\n";
+@@ -127,7 +148,7 @@ public:
+     explicit EspBackend(const BuildOptions &options)
+         : machine_(options.chip == "ESP32" ? esp::CHIP_ESP32 : esp::CHIP_ESP8266),
+           options_(options), stopping_(0), paused_(0), result_(XTENSA_OK), sink_(0), sink_context_(0),
+-          wifi_peer_(0), ip_pcap_(0), tuyamcu_(0), uart_at_line_start_(true) {
++          wifi_peer_(0), ip_pcap_(0), tuyamcu_(0), uart_at_line_start_(true), device_control_(*this) {
+         backend_info(options.chip, info_);
+         sent_[0] = sent_[1] = sent_[2] = 0;
+         air_.owner = this;
+@@ -155,6 +176,10 @@ public:
+             (!options_.flash_journal.empty() && !store.journal(options_.flash_journal, err)) ||
+             (!options_.cut_at.empty() && !store.cut_at(options_.cut_at, err)))
+             return false;
++        if (options_.control_port >= 0) {
++            if (!control_server_.listen(options_.control_port, err)) return false;
++            net_log(strf("[CONTROL] 127.0.0.1:%d", control_server_.port()));
++        }
+         if (options_.wifi) machine_.set_wifi_air(&air_);
+         if (options_.tuyamcu || !options_.tuyamcu_dps.empty() || !options_.tuyamcu_injects.empty()) {
+             std::string pid = options_.tuyamcu_pid.empty() ? "bekenemulator000" : options_.tuyamcu_pid;
+@@ -199,6 +224,7 @@ public:
+             const bool paused = atomic_get(&paused_) != 0;
+             if ((machine_.instructions() & 1023) == 0 || result_ == XTENSA_WAIT || paused) {
+                 apply_inputs();
++                control_server_.poll(device_control_);
+                 publish_status();
+             }
+             if (paused) {
+diff --git a/tests/test_control.cpp b/tests/test_control.cpp
+new file mode 100644
+index 0000000..15c1092
+--- /dev/null
++++ b/tests/test_control.cpp
+@@ -0,0 +1,60 @@
++#include "control.h"
++#include <stdio.h>
++
++/* The control server: a line in, the handler's answer out, several clients,
++ * a dropped one forgotten. */
++namespace {
++int checks;
++#define CHECK(x) do { ++checks; if (!(x)) { printf("[FAIL] control %s:%d: %s\n",__FILE__,__LINE__,#x); return false; } } while(0)
++
++struct Echo : public ControlServer::Handler {
++    StrList seen;
++    std::string control(const std::string &line) { seen.push_back(line); return "ok " + line; }
++};
++
++std::string answer(ControlServer &server, Echo &echo, sock_t client)
++{
++    std::string got;
++    char buffer[256];
++    for (int tries = 0; tries < 200 && got.find('\n') == std::string::npos; ++tries) {
++        server.poll(echo);
++        std::vector<sock_t> rd(1, client), wr, rd_ready, wr_ready;
++        if (sock_select(rd, wr, rd_ready, wr_ready, 10) && !rd_ready.empty()) {
++            const int n = sock_recv(client, buffer, sizeof(buffer));
++            if (n > 0) got.append(buffer, n);
++        }
++    }
++    return got;
++}
++
++bool lines_answered()
++{
++    ControlServer server;std::string error;Echo echo;
++    CHECK(server.listen(0, &error) && server.listening() && server.port() > 0);
++    sock_t a = tcp_connect_blocking("127.0.0.1", server.port(), 2000);
++    sock_t b = tcp_connect_blocking("127.0.0.1", server.port(), 2000);
++    CHECK(a != BK_BAD_SOCK && b != BK_BAD_SOCK);
++    CHECK(sock_send_all(a, Bytes("status\r\n")));
++    CHECK(answer(server, echo, a) == "ok status\n");
++    /* Two lines in one send, and a blank one skipped. */
++    CHECK(sock_send_all(b, Bytes("gpio 0 0\n\ngpio 0 -\n")));
++    std::string got = answer(server, echo, b);
++    for (int i = 0; i < 20 && got.size() < 20; ++i) got += answer(server, echo, b);
++    CHECK(got == "ok gpio 0 0\nok gpio 0 -\n");
++    sock_close(a);
++    for (int i = 0; i < 5; ++i) server.poll(echo);
++    CHECK(sock_send_all(b, Bytes("outputs\n")) && answer(server, echo, b) == "ok outputs\n");
++    sock_close(b);
++    CHECK(echo.seen.size() == 4);
++    const StrList words = control_words("  cut-at\terase:0x0  ");
++    CHECK(words.size() == 2 && words[0] == "cut-at" && words[1] == "erase:0x0");
++    return true;
++}
++}
++
++int control_tests()
++{
++    checks = 0;
++    if (!lines_answered()) return -1;
++    return checks;
++}
+diff --git a/tests/test_device_control.cpp b/tests/test_device_control.cpp
+new file mode 100644
+index 0000000..e5f5237
+--- /dev/null
++++ b/tests/test_device_control.cpp
+@@ -0,0 +1,54 @@
++#include "device_control.h"
++#include <stdio.h>
++
++/* The control port's commands, whatever the chip: each parsed and answered,
++ * what it does asked of the device. */
++namespace {
++int checks;
++#define CHECK(x) do { ++checks; if (!(x)) { printf("[FAIL] device control %s:%d: %s\n",__FILE__,__LINE__,#x); return false; } } while(0)
++
++struct Fake : public DeviceControl::Device {
++    int pin, level;
++    bool off;
++    FlashStore store;
++    Fake() : pin(-9), level(-9), off(false) {}
++    unsigned long long instructions() { return 1234; }
++    unsigned long long elapsed_us() { return 5678; }
++    unsigned resets() { return 2; }
++    bool set_input(int p, int l) { if (p > 16) return false; pin = p; level = l; return true; }
++    bool output(unsigned p, bool &high, bool &enabled) {
++        if (p > 16) return false;
++        high = p == 12; enabled = p == 12 || p == 13;
++        return true;
++    }
++    FlashStore &flash_store() { return store; }
++    void power_off() { off = true; }
++};
++
++bool answered()
++{
++    Fake device;
++    DeviceControl control(device);
++    CHECK(control.control("status") == "ok instructions=1234 us=5678 resets=2");
++    CHECK(control.control("gpio 0 0") == "ok" && device.pin == 0 && device.level == 0);
++    CHECK(control.control("gpio 4 -") == "ok" && device.pin == 4 && device.level == -1);
++    CHECK(control.control("gpio 4 2").find("error gpio PIN 0|1|-") == 0);
++    CHECK(control.control("gpio 40 1").find("error") == 0);
++    CHECK(control.control("outputs") == "ok high=0x1000 enabled=0x3000");
++    CHECK(control.control("cut-at erase:0x1000") == "ok");
++    CHECK(control.control("cut-at write:0x1000").find("error --cut-at takes") == 0);
++    CHECK(control.control("power off") == "ok" && device.off);
++    CHECK(control.control("reboot").find("error unknown command") == 0);
++    /* A line of spaces alone is no command, not a word read past the end. */
++    CHECK(control.control(" \t ") == "error no command");
++    CHECK(control.control("") == "error no command");
++    return true;
++}
++}
++
++int device_control_tests()
++{
++    checks = 0;
++    if (!answered()) return -1;
++    return checks;
++}
+diff --git a/tests/unittests.cpp b/tests/unittests.cpp
+index aaddf27..8e2b1ab 100644
+--- a/tests/unittests.cpp
++++ b/tests/unittests.cpp
+@@ -49,6 +49,8 @@ int esp8266_watchdog_tests();
+ int esp8266_rom_tests();
+ int esp_flash_store_tests();
+ int flash_store_tests();
++int control_tests();
++int device_control_tests();
+ int esp_aes_tests();
+ int esp_cache_fault_tests();
+ int esp8266_wdev_tests();
+@@ -99,6 +101,8 @@ int main(int argc, char **argv)
+         {"esp8266_rom", esp8266_rom_tests},
+         {"esp_flash_store", esp_flash_store_tests},
+         {"flash_store", flash_store_tests},
++        {"control", control_tests},
++        {"device_control", device_control_tests},
+         {"esp_aes", esp_aes_tests},
+         {"esp_cache_faults", esp_cache_fault_tests},
+         {"esp8266_wdev", esp8266_wdev_tests},
