@@ -606,6 +606,25 @@ file holds its version (`1.5.5`) as a string, but not its model, which it
 reads from the device and sends as `"model":"%s"`: one ESP8266 file can serve
 several models.
 
+An ESP8266 device's update comes as two files, `user1.bin` and `user2.bin`:
+the same app linked for each half of a 1 MB flash (`0x1000` and `0x81000`),
+in the SDK's `ea` image format, each ending with Espressif's CRC-32. The
+device fetches only the one for the half it is not running from. In the
+3.8.2 build for the S20 (`PSA-B01-GL`, which also names `ITA-GZ1-GL`), read
+from its update file:
+
+- `downloadUrl` must start `http://`; any host and port is taken, port 80
+  when none is given. The file is fetched in ranges (`Range: bytes=`), each
+  answer `206 Partial Content` with a `Content-Range` giving the total.
+- A file larger than `0x73000` bytes (471,040) is refused, though each half
+  is larger: the device keeps its settings just past each half's limit.
+- `digest` is the SHA-256 of the half as read back from flash after the
+  write, as 64 lower-case hex digits, compared exactly. Nothing else of the
+  file is checked: no signature, model or version inside it.
+- Its cloud connection checks the server's certificate against a CA of
+  CoolKit's own, carried in the image and kept in a flash sector, so a
+  stand-in cloud needs that CA swapped, as for an ESP32 device's firmware.
+
 `tools/ewelink/firmware_name.py` uses this at stage 5, reading only the file's
 first bytes. Where eWeLink offers nothing, it falls back on the names in public
 update files' filenames
