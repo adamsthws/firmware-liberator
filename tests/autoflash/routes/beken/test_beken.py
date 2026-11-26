@@ -73,7 +73,6 @@ class RouteTests(unittest.TestCase):
         # The installer's writes are tried again as the Espressif route's I1:
         # each writes only what is not right yet. B2 and the moves happen once.
         self.assertEqual(beken.DESTRUCTIVE_STEPS & beken.RETRY_STEPS, {"N2", "N3", "N4"})
-        self.assertIn("J3", beken.RETRY_STEPS)   # the name set again, and a restart
 
     def test_every_step_through_the_installer_can_go_through_its_own_network(self):
         for source in ("sonoff", "installer"):

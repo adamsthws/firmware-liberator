@@ -248,8 +248,8 @@ python3 tools/repo/database.py "SELECT question, count(*) AS runs FROM reports
 
 ### Whether the new firmware was installed
 
-Where the firmware Sonoff's firmware sent a Beken device (OpenBeken, the
-interim firmware, a readout's reader) does not answer, the tool checks
+Where the firmware Sonoff's firmware sent a Beken device (OpenBeken, a
+readout's reader) does not answer, the tool checks
 whether Sonoff's firmware still does before it asks for the device to be
 switched off and on (`arrival.still_on_sonoff`). A run's or readout's
 report says what it found (its `stock_check` column):

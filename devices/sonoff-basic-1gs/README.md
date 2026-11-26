@@ -56,7 +56,8 @@ S61 dump's bootloader and settings and this device's official update file:
   installed it, and OpenBeken joined on the Wi-Fi read from the store and took
   the backup. It then went back to stock 1.0.4 from the official file, online
   again and answering.
-- The same to ESPHome, through the interim firmware, and back.
+- The same to ESPHome, through the interim firmware releases before 4.0.0
+  sent, and back.
 - With `--simulate-unknown-table` the run stopped at B1, before any update was
   sent.
 - The emulator check (`tools/repo/emulator_check.py sonoff-basic-1gs`) passes

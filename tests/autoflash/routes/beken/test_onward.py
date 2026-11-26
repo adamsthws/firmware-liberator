@@ -1,6 +1,5 @@
 """From one converted firmware to the next: each fetched or sent as an update
-of the firmware's own kind, from the interim firmware too, and an earlier
-release of OpenBeken updated."""
+of the firmware's own kind, and an earlier release of OpenBeken updated."""
 import tempfile
 import threading
 import time
@@ -11,9 +10,9 @@ from unittest import mock
 
 from tests.autoflash.test_openbeken import FakeOpenBeken
 from tests.autoflash.routes.beken.test_beken import a_context
-from tools.autoflash import detect, errors, failures, handover, openbeken, report, routes, state
+from tools.autoflash import errors, failures, handover, openbeken, report, routes, state
 from tools.autoflash.routes import beken, update
-from tools.autoflash.routes.beken import evidence, images, onward
+from tools.autoflash.routes.beken import images, onward
 from tools.beken import uf2
 from tools.ewelink import ota_push
 
@@ -174,21 +173,6 @@ class OnwardTests(unittest.TestCase):
             self.assertEqual(self.server.commands, [])
 
 
-    def test_the_interim_firmware_fetches_esphome_without_asking_again(self):
-        # The go-ahead was given at B2, before Sonoff's firmware was replaced.
-        with tempfile.TemporaryDirectory() as tmp:
-            ctx = a_context(tmp, device_ip=self.server.host, firmware="esphome", source="sonoff")
-            ctx.consented = False
-            fetched = {}
-            with mock.patch.object(onward.handover, "consent_to_leave") as asked, \
-                    mock.patch.object(onward.join, "note_signal") as signal:
-                result = self.served(ctx, onward.step_interim_to_esphome, fetched)
-            self.assertFalse(asked.called or signal.called)
-            image, version = images.image(ctx, "esphome")
-            self.assertEqual((fetched["image"], result["version"]), (image, version))
-            self.assertEqual(self.server.commands, ["ota_http http://192.0.2.2:8088/firmware.rbl"])
-
-
 class ServeToDeviceTests(unittest.TestCase):
     """The image served to the device: how long it is given to ask for it, to
     fetch it, and when it is restarted to ask again."""
@@ -236,7 +220,7 @@ class ServeToDeviceTests(unittest.TestCase):
                 mock.patch.object(onward.time, "monotonic", side_effect=monotonic), \
                 mock.patch.object(onward.time, "sleep", side_effect=sleep):
             ctx = a_context(tmp, device_ip="192.0.2.50", firmware="esphome", source="openbeken")
-            ctx.running_step, ctx.redoing_interrupted = "J2", {"J2"} if redoing else set()
+            ctx.running_step, ctx.redoing_interrupted = "O1", {"O1"} if redoing else set()
             refused = [refusals]
 
             def fetch(url):
@@ -287,7 +271,7 @@ class ServeToDeviceTests(unittest.TestCase):
 
     def test_a_fetch_cut_part_way_is_a_stop_to_act_on_not_an_unexpected_error(self):
         # Seen in the Beken fault suite: the device switched off for 30 s as
-        # OpenBeken fetched (J2, J4) stopped the run with "something unexpected
+        # OpenBeken fetched (O1, O2) stopped the run with "something unexpected
         # went wrong: OSError: the device fetched 278,528 of 951,664 bytes".
         with self.assertRaises(errors.StoppedPartWay) as stopped:
             self.serve([2])
@@ -317,7 +301,7 @@ class UptimeBeforeTests(unittest.TestCase):
                 mock.patch.object(onward.openbeken, "info", side_effect=[{"uptime_s": 500}, {"uptime_s": 3}]), \
                 mock.patch.object(onward.openbeken, "restart", return_value=True), \
                 mock.patch.object(onward, "serve_to_device", side_effect=serve):
-            return onward._fetch_esphome(ctx, "J2")
+            return onward._fetch_esphome(ctx, "O1")
 
     def test_its_uptime_before_the_fetch(self):
         self.assertEqual(self.fetch(0)["uptime_before"], 500)
@@ -326,9 +310,9 @@ class UptimeBeforeTests(unittest.TestCase):
         # Not 500: the check after would take the fetch's own restart for a refusal.
         self.assertEqual(self.fetch(1)["uptime_before"], 3)
 
-class FromTheInterimFirmwareTests(unittest.TestCase):
-    """A device left on the interim firmware, found by a run with no record of
-    the one that left it there."""
+class InterimFoundTests(unittest.TestCase):
+    """A device an earlier release left on its interim firmware, found by a run
+    of this one: known for what it is, and not carried on."""
 
     def setUp(self):
         self.server = FakeOpenBeken()
@@ -344,81 +328,6 @@ class FromTheInterimFirmwareTests(unittest.TestCase):
                       mock.patch.object(handover.output, "transient_end")):
             patch.start()
             self.addCleanup(patch.stop)
-
-    def going_ahead(self, ctx, step, image=b"RBL image"):
-        """`step` run with the firmware server stood in for, the go-ahead given:
-        what the go-ahead said was replaced."""
-        boxes = []
-
-        class Server:
-            def __init__(self, address, image, device_ip, say=print, names=(), live=None):
-                self.image = image
-
-            def serve_forever(self):
-                pass
-
-            def unique_bytes_served(self):
-                return len(self.image)
-
-            def shutdown(self):
-                pass
-
-            def server_close(self):
-                pass
-
-        with mock.patch.object(ota_push, "FirmwareServer", Server), \
-                mock.patch.object(images, "stock_rbl", return_value=(image, "1.0.2")), \
-                mock.patch.object(handover.prompts, "warning_box", side_effect=lambda title, lines: boxes.append(lines)), \
-                mock.patch.object(handover.prompts, "require_word", return_value=True):
-            step(ctx)
-        return " ".join(boxes[0]) if boxes else None
-
-    def test_to_esphome_it_fetches_esphome_once_the_go_ahead_is_given(self):
-        # This run gave none before (no B2 of its own): asked, of the interim firmware.
-        with tempfile.TemporaryDirectory() as tmp:
-            ctx = a_context(tmp, device_ip=self.server.host, firmware="esphome", source="interim")
-            ctx.consented = False
-            said = self.going_ahead(ctx, onward.step_interim_to_esphome)
-            self.assertIn("the device's interim firmware is replaced", said)
-            self.assertNotIn("openbeken", said.lower())
-            self.assertEqual(self.server.commands[-1], "ota_http http://192.0.2.2:8088/firmware.rbl")
-
-    def test_to_sonoffs_firmware_it_fetches_it_as_openbeken_would(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            ctx = a_context(tmp, device_ip=self.server.host, firmware="sonoff", source="interim")
-            ctx.consented = False
-            said = self.going_ahead(ctx, onward.step_interim_to_sonoff)
-            self.assertIn("the device's interim firmware is replaced", said)
-            self.assertEqual(self.server.commands[-1], "AutoflashRevertToStock http://192.0.2.2:8088/firmware.rbl")
-            # Still on it afterwards: the image was not applied, and is sent again.
-            with mock.patch.object(detect, "identify", return_value="interim"):
-                self.assertEqual(evidence.evidence_installed(ctx),
-                                 (False, "The device still answers as the interim firmware: the image was not "
-                                         "applied."))
-
-    def test_to_openbeken_it_is_kept_as_the_devices_own_and_restarted(self):
-        # Nothing sent: it is the OpenBeken the run would install.
-        with tempfile.TemporaryDirectory() as tmp:
-            ctx = a_context(tmp, device_ip=self.server.host, firmware="openbeken", source="interim")
-            with mock.patch.object(onward.output, "say") as said:
-                self.assertEqual(onward.step_interim_to_openbeken(ctx), {"restarted": True})
-            self.assertEqual(self.server.commands, ["AutoflashInterim off", "reboot"])
-            self.assertFalse(self.server.interim)
-            self.assertIn("so your network knows it by its new name", said.call_args_list[-1].args[0])
-
-    def test_one_that_will_not_be_renamed_stops_the_run(self):
-        self.server.kind = None   # a module without the command
-        with tempfile.TemporaryDirectory() as tmp:
-            ctx = a_context(tmp, device_ip=self.server.host, firmware="openbeken", source="interim")
-            with self.assertRaisesRegex(errors.Abort, "would not take its new name"):
-                onward.step_interim_to_openbeken(ctx)
-
-    def test_the_person_is_told_it_was_left_part_way(self):
-        with mock.patch.object(routes.prompts, "section") as section, \
-                mock.patch.object(routes.prompts, "ask_choice", return_value=1), \
-                mock.patch.object(routes.output, "transient_begin"), mock.patch.object(routes.output, "transient_end"):
-            self.assertEqual(routes.ask_firmware("interim", ["openbeken", "esphome", "sonoff"]), "esphome")
-        self.assertIn("Left part way through a conversion", " ".join(section.call_args.args[1]))
 
     def test_with_device_ip_it_is_found_with_its_kind(self):
         # As the search finds it: the device's kind is its import module's to say

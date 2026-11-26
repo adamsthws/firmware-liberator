@@ -75,7 +75,7 @@ class StillInstalledTests(unittest.TestCase):
 
     def test_the_onward_steps_are_checked_on_resume(self):
         self.assertEqual(set(beken.STEP_VERIFIERS),
-                         {"N2", "N3", "N4", "J2", "J4", "O1", "O2", "E1", "E2", "U1", "U3"})
+                         {"N2", "N3", "N4", "O1", "O2", "E1", "E2", "U1", "U3"})
 
 
 if __name__ == "__main__":

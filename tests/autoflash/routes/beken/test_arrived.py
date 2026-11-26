@@ -1,6 +1,5 @@
 """The device on its new firmware: started, on the Wi-Fi, answering as what was
 installed, and backed up (B4)."""
-import contextlib
 import dataclasses
 import hashlib
 import json
@@ -15,7 +14,7 @@ from tests.autoflash.test_openbeken import FakeOpenBeken
 from tests.autoflash.routes.beken.test_beken import a_context
 from tools.autoflash import detect, errors, kinds, openbeken, records, state
 from tools.autoflash.routes import arrival, beken
-from tools.autoflash.routes.beken import arrived, images, onward
+from tools.autoflash.routes.beken import arrived, images
 
 
 MAC = "12:34:56:ab:cd:ef"
@@ -41,10 +40,8 @@ class ArrivedTests(unittest.TestCase):
             result = arrived.step_openbeken_check(ctx)
             self.assertEqual((result["version"], result["name"]), ("1.0.0", "openbeken-abcdef"))
             self.assertEqual(ctx.state.input("device_name"), "openbeken-abcdef")
-            # Its module was asked, and said it is not the interim firmware: nothing changed.
-            self.assertIn("AutoflashInterim", self.server.commands)
-            self.assertNotIn("told", result)
-            self.assertFalse([c for c in self.server.commands if c.startswith("AutoflashInterim ")])
+            # Nothing asked of it but what it is and its meter: 4.0.0's driver knows no interim firmware.
+            self.assertFalse([c for c in self.server.commands if c.startswith("AutoflashInterim")])
             # And whether its first start took the meter's calibration from the stock store, for the report.
             self.assertEqual(result["calibration"], "stock store")
             with mock.patch.object(openbeken, "info", return_value=None), \
@@ -85,90 +82,6 @@ class ArrivedTests(unittest.TestCase):
             self.assertNotIn("calibration", result)
             self.assertFalse([c for c in self.server.commands if c.startswith("AutoflashCalibration")])
 
-    def test_j1_asks_the_interim_firmware_nothing_of_the_meter(self):
-        self.server.interim = True
-        with tempfile.TemporaryDirectory() as tmp:
-            result = arrived.step_interim_check(a_context(tmp, device_ip=self.server.host))
-            self.assertNotIn("calibration", result)
-
-    def test_k1_on_the_interim_firmware_makes_it_the_devices_own_and_restarts_it(self):
-        # Not sent as one on a run to OpenBeken; were it so, it is told it is
-        # not, and restarted so its network's name for it follows.
-        self.server.interim, self.server.short_name = True, "autoflash-recovery-CDEF"
-        with tempfile.TemporaryDirectory() as tmp:
-            ctx = a_context(tmp, device_ip=self.server.host)
-            with mock.patch.object(onward.output, "say") as said:
-                result = arrived.step_openbeken_check(ctx)
-            self.assertEqual((result["name"], result["told"]), ("openbeken-abcdef", "not interim"))
-            self.assertEqual(ctx.state.input("device_name"), "openbeken-abcdef")
-            # The meter asked of it once it has restarted under its name.
-            self.assertEqual(self.server.commands[-3:], ["AutoflashInterim off", "reboot", "AutoflashCalibration stock"])
-            self.assertIn("Restarting it, so your network knows it by its new name",
-                          " ".join(str(call.args[0]) for call in said.call_args_list))
-            self.assertFalse(self.server.interim)
-
-    def waiting_on_sonoff(self, ctx, answers, told=mock.DEFAULT):
-        """J1 with the device answering as Sonoff's firmware throughout, and the
-        question after each wait answered with `answers` in turn - and, where
-        `told` is given, what arrival.still_on_sonoff says once the wait is out."""
-        checked = (contextlib.nullcontext() if told is mock.DEFAULT
-                   else mock.patch.object(arrival, "still_on_sonoff", return_value=told))
-        with checked, mock.patch.object(openbeken, "info", return_value=None), \
-                mock.patch.object(detect, "identify", return_value="sonoff"), \
-                mock.patch.object(arrived.join.time, "sleep"), \
-                mock.patch.object(arrived.join.time, "monotonic", side_effect=iter(range(0, 100000, 100))), \
-                mock.patch.object(arrival.prompts, "section"), mock.patch.object(arrived.output, "transient_begin"), \
-                mock.patch.object(arrived.output, "transient_end"), \
-                mock.patch.object(arrival.prompts, "ask_choice", side_effect=answers) as asked:
-            try:
-                arrived.step_interim_check(ctx, wait=1000)
-            finally:
-                self.asked = asked.call_count
-
-    def test_j1_after_b2_sends_it_again_unasked_when_sonoffs_firmware_still_answers_after_the_wait(self):
-        # Seen in real S61 and BASIC-1GS runs: the image delivered whole, the
-        # interim firmware never answering, and the person stopping at the
-        # switch off and on asked for - which would not have installed it, if
-        # Sonoff's firmware was still there.
-        with tempfile.TemporaryDirectory() as tmp:
-            ctx = a_context(tmp, firmware="esphome")
-            ctx.state.mark("B2", state.DONE)
-            with self.assertRaises(errors.GoBack) as back:
-                self.waiting_on_sonoff(ctx, [])
-            self.assertEqual((back.exception.step, back.exception.outcome), ("B2", "not installed"))
-            self.assertEqual(back.exception.reason, arrival.not_installed("The interim firmware"))
-            self.assertEqual(self.asked, 0)
-            self.assertEqual(ctx.state.input(arrival.STOCK_CHECK), "sonoff-answers")
-            self.assertIsNone(ctx.state.input("restart_asked"))
-
-    def test_j1_after_b2_sends_the_run_back_to_it_when_a_restart_leaves_sonoffs_firmware(self):
-        # The image was sent whole, but the device, switched off and on, starts
-        # Sonoff's firmware again: it was not installed, and never will be.
-        with tempfile.TemporaryDirectory() as tmp:
-            ctx = a_context(tmp, firmware="esphome")
-            ctx.state.mark("B2", state.DONE)
-            with self.assertRaises(errors.GoBack) as back:
-                self.waiting_on_sonoff(ctx, [0], told=None)
-            self.assertEqual((back.exception.step, back.exception.outcome), ("B2", "not installed"))
-            self.assertIn("The interim firmware was not installed", back.exception.reason)
-            # Before the restart, where whether Sonoff's firmware answers could
-            # not be told: asked once, to switch it off and on.
-            self.assertEqual(self.asked, 1)
-
-    def test_a_switch_off_and_on_asked_for_is_taken_as_done_by_the_next_run(self):
-        # An unattended run stops to ask; run again after it, Sonoff's firmware
-        # answering means the image was not taken - at once, not after a wait.
-        with tempfile.TemporaryDirectory() as tmp:
-            ctx = a_context(tmp, firmware="esphome")
-            ctx.state.mark("B2", state.DONE)
-            with mock.patch.object(arrival.prompts, "UNATTENDED", True), self.assertRaises(errors.Abort):
-                self.waiting_on_sonoff(ctx, [], told=None)
-            self.assertTrue(ctx.state.input("restart_asked"))
-            with self.assertRaises(errors.GoBack):
-                self.waiting_on_sonoff(ctx, [])
-            self.assertEqual(self.asked, 0)
-            self.assertIsNone(ctx.state.input("restart_asked"))   # the image sent again starts afresh
-
     def k2_with_openbeken_up_for(self, ctx, uptime):
         """K2 with the device answering as OpenBeken, up `uptime` seconds."""
         with mock.patch.object(arrived.esphome, "is_esphome", return_value=False), \
@@ -178,17 +91,17 @@ class ArrivedTests(unittest.TestCase):
                 mock.patch.object(arrival.prompts, "UNATTENDED", True):
             arrived.step_esphome_check(ctx, wait=1000)
 
-    def test_k2_after_j2_sends_the_run_back_when_openbeken_restarted_since_the_fetch(self):
+    def test_k2_after_o1_sends_the_run_back_when_openbeken_restarted_since_the_fetch(self):
         # OpenBeken restarts by itself once it has ESPHome: back on OpenBeken
         # since, its bootloader did not take the image - no restart to ask for.
         import time
         with tempfile.TemporaryDirectory() as tmp:
             ctx = a_context(tmp, firmware="esphome")
-            ctx.state.mark("J2", state.DONE)
-            ctx.state.capture("J2.fetched_at", round(time.time()) - 120)
+            ctx.state.mark("O1", state.DONE)
+            ctx.state.capture("O1.fetched_at", round(time.time()) - 120)
             with self.assertRaises(errors.GoBack) as back:
                 self.k2_with_openbeken_up_for(ctx, 30)
-            self.assertEqual(back.exception.step, "J2")
+            self.assertEqual(back.exception.step, "O1")
             self.assertIn("ESPHome was not installed", back.exception.reason)
             # Up since before the fetch: not restarted yet, only waited for.
             with self.assertRaisesRegex(errors.Abort, "switch the device off and on"):
@@ -200,9 +113,9 @@ class ArrivedTests(unittest.TestCase):
         import time
         with tempfile.TemporaryDirectory() as tmp:
             ctx = a_context(tmp, firmware="esphome")
-            ctx.state.mark("J2", state.DONE)
-            ctx.state.capture("J2.fetched_at", round(time.time()) - 20)
-            ctx.state.capture("J2.uptime_before", 900)
+            ctx.state.mark("O1", state.DONE)
+            ctx.state.capture("O1.fetched_at", round(time.time()) - 20)
+            ctx.state.capture("O1.uptime_before", 900)
             with self.assertRaises(errors.GoBack):
                 self.k2_with_openbeken_up_for(ctx, 300)
             with self.assertRaisesRegex(errors.Abort, "switch the device off and on"):
@@ -289,61 +202,6 @@ class ArrivedTests(unittest.TestCase):
             calibration.assert_not_called()
             self.assertNotIn("calibration", result)
             self.assertNotIn("meter", " ".join(str(call.args[0]) for call in said.call_args_list))
-
-    def test_without_b2_a_device_on_sonoffs_firmware_is_only_waited_for(self):
-        # Nothing this run sent to go back to: asked again, as before.
-        with tempfile.TemporaryDirectory() as tmp:
-            ctx = a_context(tmp, firmware="esphome")
-            with self.assertRaises(errors.Abort):
-                self.waiting_on_sonoff(ctx, [0, errors.Abort("stopped")])
-            self.assertEqual(self.asked, 2)
-
-    def test_j1_finds_the_interim_firmware_and_names_it_so(self):
-        self.server.interim, self.server.short_name = True, "autoflash-recovery-CDEF"
-        with tempfile.TemporaryDirectory() as tmp:
-            ctx = a_context(tmp, device_ip=self.server.host, firmware="esphome")
-            with mock.patch.object(arrived.output, "say") as said:
-                result = arrived.step_interim_check(ctx)
-            self.assertEqual(result, {"seconds": result["seconds"], "version": "1.0.0"})
-            self.assertNotIn("reboot", self.server.commands)
-            self.assertEqual(said.call_args.args[0][:46], "    The interim firmware 1.0.0 answered after ")
-            # Its name is not the device's: ESPHome, next, names it.
-            self.assertIsNone(ctx.state.input("device_name"))
-            with mock.patch.object(openbeken, "info", return_value=None), \
-                    mock.patch.object(arrived.join.time, "sleep"), \
-                    mock.patch.object(arrival.prompts, "UNATTENDED", True), \
-                    mock.patch.object(arrived.join.time, "monotonic", side_effect=iter(range(0, 10000, 100))):
-                with self.assertRaisesRegex(errors.Abort, "^The interim firmware has not answered"):
-                    arrived.step_interim_check(ctx, wait=10)
-
-    def test_j1_on_an_openbeken_that_does_not_know_itself_the_interim_firmware_tells_it(self):
-        # Its update cut off in its last few kilobytes: the image whole, so
-        # installed, but not the marker after it. Told, so the hook wipes it
-        # after J2 - but not restarted: never named wrongly on the network,
-        # only not renamed for its few minutes.
-        with tempfile.TemporaryDirectory() as tmp:
-            ctx = a_context(tmp, device_ip=self.server.host, firmware="esphome")
-            with mock.patch.object(onward.output, "say") as said:
-                result = arrived.step_interim_check(ctx)
-            self.assertEqual(result["told"], "interim")
-            self.assertEqual(self.server.commands[-1], "AutoflashInterim on")
-            self.assertNotIn("reboot", self.server.commands)
-            self.assertTrue(self.server.interim)
-            shown = " ".join(str(call.args[0]) for call in said.call_args_list)
-            self.assertIn("it is the interim firmware now, under the name it started with", shown)
-            self.assertNotIn("Restarting", shown)
-            self.assertNotIn("openbeken", shown.lower())
-
-    def test_j1_and_k1_wait_for_an_openbeken_that_will_not_say_which_it_is(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            ctx = a_context(tmp, device_ip=self.server.host, firmware="esphome")
-            with mock.patch.object(openbeken, "is_interim", return_value=None), \
-                    mock.patch.object(arrived.join.time, "sleep"), \
-                    mock.patch.object(arrival.prompts, "UNATTENDED", True), \
-                    mock.patch.object(arrived.join.time, "monotonic", side_effect=iter(range(0, 10000, 100))):
-                with self.assertRaisesRegex(errors.Abort, "has not answered"):
-                    arrived.step_interim_check(ctx, wait=10)
-            self.assertFalse([c for c in self.server.commands if c.startswith("AutoflashInterim ")])
 
     def not_back_then_back(self, ctx, choices, *, switch=None):
         """K2 on a device that does not answer until it has been switched off and
@@ -566,7 +424,7 @@ class ArrivedTests(unittest.TestCase):
                 self.assertEqual(arrived.step_backup(ctx), {"outcome": "not taken", "stage_outcome": "skipped"})
             backed_up.assert_not_called()
 
-    def test_b4_on_a_run_to_esphome_reads_through_the_interim_firmware(self):
+    def test_b4_on_a_move_reads_through_openbeken_and_says_so(self):
         with tempfile.TemporaryDirectory() as tmp:
             ctx = a_context(tmp, device_ip=self.server.host, firmware="esphome", stock_version="1.0.2")
             with mock.patch.object(records, "DEVICES", Path(tmp) / "devices"), mock.patch.object(records, "CAPTURES", Path(tmp)), \
@@ -668,74 +526,6 @@ class ArrivedTests(unittest.TestCase):
             ctx.finder = SimpleNamespace(poll=lambda: "192.0.2.50")
             self.assertEqual(self.k3_waiting(ctx, tmp)["confirmed_by"], "your Wi-Fi")
             self.slept.assert_not_called()
-
-
-class RecordTests(unittest.TestCase):
-    """The run's record on the interim firmware (arrived.keep_record,
-    record_on): after the marker B2 sent, brought up to date by OpenBeken's
-    POST /api/flash, and read back by a computer that carries the run on."""
-
-    def setUp(self):
-        self.server = FakeOpenBeken()
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
-        self.addCleanup(self.server.server_close)
-        self.addCleanup(self.server.shutdown)
-        for patch in (mock.patch.object(arrived.output, "tell"), mock.patch.object(arrived.output, "log_only"),
-                      mock.patch.object(openbeken.time, "sleep")):
-            patch.start()
-            self.addCleanup(patch.stop)
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        self.ctx = a_context(self.tmp.name, device_ip=self.server.host, firmware="esphome")
-        image, _ = images.image(self.ctx, "openbeken")
-        self.at = 0x286000 + arrived.interim_marker.record_offset(len(image))
-
-    def area(self):
-        from tools.autoflash import run_record
-        return run_record.latest(bytes(self.server.flash[self.at:self.at + run_record.SIZE]))
-
-    def sent_at_b2(self):
-        self.server.flash[self.at:self.at + 0x2000] = arrived.record_sectors(self.ctx)
-
-    def test_as_b2_sent_it_nothing_is_written_again(self):
-        self.sent_at_b2()
-        arrived.keep_record(self.ctx, self.server.host)
-        self.assertEqual(self.server.writes, [])
-        self.assertEqual(self.area()[1:], (1, arrived.this_record(self.ctx)))
-
-    def test_one_not_there_is_written(self):
-        # Its update cut off past the image, the marker and record with it.
-        arrived.keep_record(self.ctx, self.server.host)
-        self.assertEqual(self.server.writes, [(self.at, 0x1000)])
-        self.assertEqual(self.area()[2].kind, "sonoff-s61")
-
-    def test_b4_on_openbeken_for_good_writes_none(self):
-        with mock.patch.object(arrived, "_back_up", return_value="saved"):
-            arrived.step_backup(self.ctx)
-        self.assertEqual(self.server.writes, [])
-
-    def test_j1_brings_it_up_to_date(self):
-        self.server.interim = True
-        with mock.patch.object(arrived, "step_openbeken_check", return_value={"seconds": 1}) as checked:
-            arrived.step_interim_check(self.ctx)
-        checked.assert_called_once_with(self.ctx, arrived.ARRIVAL_WAIT, interim=True)
-        self.assertIsNotNone(self.area())
-
-    def test_read_back_on_the_device_it_was_written_for(self):
-        self.sent_at_b2()
-        self.assertEqual(arrived.record_on(self.ctx, self.server.host), arrived.this_record(self.ctx))
-        self.ctx.state.set_input("device_mac", "12:34:56:ab:cd:00")
-        self.sent_at_b2()
-        self.assertIsNone(arrived.record_on(self.ctx, self.server.host))
-        self.assertIn("another device's MAC", arrived.output.tell.call_args.args[0])
-
-    def test_none_there_is_none(self):
-        self.assertIsNone(arrived.record_on(self.ctx, self.server.host))
-
-    def test_one_it_cannot_write_never_stops_the_run(self):
-        self.server.writes_lost = 99
-        arrived.keep_record(self.ctx, self.server.host)
-        self.assertIn("was not written", arrived.output.log_only.call_args.args[0])
 
 
 if __name__ == "__main__":

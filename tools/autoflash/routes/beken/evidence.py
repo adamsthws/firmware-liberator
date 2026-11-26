@@ -15,9 +15,8 @@ from tools.autoflash.routes.beken import images, stock
 if TYPE_CHECKING:
     from tools.autoflash.context import Context
 
-# The steps that write to the device. With them, those of earlier releases'
-# routes, which their runs' records hold (runs.wrote_nothing reads them).
-DESTRUCTIVE_STEPS = {"B2", "N2", "N3", "N4", "O1", "O2", "E1", "E2", "U1", "U3", "J2", "J4"}
+# The steps that write to the device.
+DESTRUCTIVE_STEPS = {"B2", "N2", "N3", "N4", "O1", "O2", "E1", "E2", "U1", "U3"}
 
 
 # How long a device just switched on may take to answer, before its record is judged.
@@ -60,8 +59,6 @@ ATTEMPTED_EVIDENCE: dict[str, Callable[["Context"], tuple[bool | None, str]]] = 
     "N2": evidence_installed,
     "N3": evidence_installed,
     "N4": evidence_installed,
-    "J2": evidence_installed,
-    "J4": evidence_installed,
     "O1": evidence_installed,
     "O2": evidence_installed,
     "E1": evidence_installed,
