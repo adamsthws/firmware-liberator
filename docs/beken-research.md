@@ -935,6 +935,48 @@ In the emulator it matches the dump byte for byte. With the stock app, the same
 for every device of a model, and this region, a device can always be put back
 to stock.
 
+### Putting back the device's own Sonoff version
+
+Going back installs the first Sonoff firmware `images.stock_rbl` finds
+([images.py](../tools/autoflash/routes/beken/images.py)): the one in the
+device's backup, else the file eWeLink offers the device, else the public
+copy this project pins. That is the latest, which can be newer than the
+version the device ran. Nothing puts back that own version; this is what is
+known, should it be wanted.
+
+- **The version a device runs is in its eWeLink account record**, as
+  `params.fwVersion`, which B1 reads as `stock_version`
+  ([stock.py](../tools/autoflash/routes/beken/stock.py) `step_identify`).
+  The backup does not show it: its data region holds no version, and its
+  `stock-app-<version>.rbl` is the firmware `stock_rbl` found at B4, named
+  for that firmware's version
+  ([arrived.py](../tools/autoflash/routes/beken/arrived.py) `step_backup`).
+- **eWeLink cannot be asked for a chosen version.** `/v2/device/ota/query`
+  offers only the latest, and nothing to a device that has it
+  ([the tests](espressif-research.md#learning-the-firmware-name)). No public
+  documentation shows another way, and owners' reports agree there is no
+  official downgrade: a
+  [question in eWeLink's forum](https://forum.ewelink.cc/t/th-elite-firmware-issue/10447)
+  asking for one went unanswered.
+- **Old links keep working.** A link published in 2017 still served its file
+  in November 2026, matching the SHA-256 eWeLink sent with it. But each link
+  holds a random token, so only a link already seen can be fetched
+  ([the same tests](espressif-research.md#learning-the-firmware-name)).
+- **This project's API collects offered links** by model and version
+  (`keyOf` in [index.js](../website/api/index.js)), privately: `/v1/offers`
+  only takes them, and only the maintainer's admin view lists them
+  ([.github/readouts.md](../.github/readouts.md)). They are kept unexposed
+  by choice.
+- **The bootloader accepts a valid RBL that is a downgrade**
+  ([above](#reversion-to-stock-and-the-backup)), seen in the emulator only.
+
+Two ways would fit, if wanted later. The tool could keep each device's own
+offered link and SHA-256 privately in its backup record at B1, which gives
+back the same version whenever the device was up to date then. Otherwise it
+installs the latest, as now, and says so plainly. Two risks are untried: an
+older firmware reading a store a newer one left, and eWeLink offering the
+newer version again once the device is back.
+
 ### The ESPHome route (LibreTiny)
 
 The second open firmware is ESPHome on LibreTiny, whose 1.13.0 (the version
