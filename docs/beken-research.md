@@ -648,6 +648,19 @@ literals.) Its three gates, in order:
    verifies the body CRC-32 over the packaged body and the FNV-1a raw hash over
    the decompressed image, ending in `part_fw_hash_verify`.
 
+**It checks before it writes.** An image whose CRCs pass but whose firmware is
+not what its header's hash says (the S61's ESPHome RBL, its raw hash changed
+by one bit and its header's CRC made again) is taken up - `upgrade(1.0.2->...)`
+- and decompressed whole without a byte written (`total_len(730928) >=
+size_raw(730928), _STREAM_END`); then `Verify downloaded firmware hash
+(calc.hash: ... != hdr.hash: ...) failed` (`copy_fw_from_dl_part:720`) and
+`OTA upgrade failed!`, and the app it had starts, never erased. The image is
+left in the download slot, so each start tries it again and refuses it again.
+Seen in the emulator with the stock bootloader
+([`helper_check.py`](../tools/beken/emulator/helper_check.py)'s `verify`
+group); so a spoilt image the CRCs miss costs nothing but the start it was
+meant for.
+
 Compression is chosen by the algorithm's compression nibble. The SDK's
 decompressor is an LZMA-family range coder, and a genuine OpenBeken release RBL
 (gzip, nibble `1`, where the stock app uses `4`) decompresses on the stock

@@ -460,7 +460,10 @@ built. Where it differs from ESP-IDF's, and why:
 - **`POST /restart` goes ahead only with a whole RBL in the slot** - its header's
   CRC-32 and its body's good, named `app`, ending before the run's record - the
   checks the bootloader makes before it writes anything; `/info`'s `fallback
-  slot` then names it, and `/status` no longer says `fallback: none`.
+  slot` then names it, and `/status` no longer says `fallback: none`. An image
+  whose CRCs pass and whose firmware is not its header's hash is refused by the
+  bootloader before anything is written, the helper starting again
+  ([seen in the emulator](../../docs/beken-research.md#what-the-bootloader-checks)).
 - **The run's record is the slot's last two sectors** (`0x3DE000`, `run record`
   in `/info`) and is erased, and read back clear, as `POST /restart` leaves
   (`plat_record_cleared_on_leaving`): Sonoff's updater keeps whatever lies past
@@ -507,6 +510,12 @@ built. Where it differs from ESP-IDF's, and why:
   it out (`CFG_SUPPORT_BLE=0`), as ESPHome's builds for the BK7238 do.
 - **`WRITE_LIMIT` is 64 KiB here too**: with Wi-Fi joined and 64 KiB writes made,
   49,056 bytes of heap were the least free.
+
+`tools/beken/emulator/helper_check.py` tries the BK7238's published build in
+the Beken emulator, installed by the stock bootloader from the public S61
+dump's slot, as `tools/espressif/emulator/helper_check.py` tries each
+Espressif chip's in QEMU; the checks of the protocol both pass are
+`tools/repo/helper_checks.py`'s.
 
 The BK7238's build is published as the rt_ota image eWeLink's update installs,
 LibreTiny's `image_bk7238_app.ota.rbl`, its header given the bridge's version

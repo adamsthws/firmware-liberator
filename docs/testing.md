@@ -277,6 +277,26 @@ it switched off and on. Its exit status is 0 only when every check passed:
 .venv/bin/python tools/espressif/emulator/helper_check.py
 ```
 
+The BK7238's are tried the same way in the Beken emulator, on its published
+build staged in the public S61 dump's download slot and installed by the stock
+bootloader: those every chip's helper passes (`tools/repo/helper_checks.py`,
+shared with the Espressif check), then the layout's own (only the download
+slot written: the bootloader, its FAL table's sector, the app and the device's
+stores refused), the free heap with 64 KiB writes in flight, the whole flash
+hashed with no watchdog restart and nothing changed outside the slot and the
+app partition; ESPHome written into the slot as a plan writes it, the run's
+record left as it is by `POST /restart` and by the bootloader installing
+ESPHome; what the bootloader does with an image whose CRCs pass and whose hash
+does not; Wi-Fi details given that do not join, are refused, join and are
+heard, or join unheard; and with no Wi-Fi of Sonoff's, its own network, its
+page and details given there, from a computer on the device's Wi-Fi. It runs
+on emulator instance 81 unless given another (`--instance`), `--only GROUP`
+for one group, in about half an hour:
+
+```sh
+.venv/bin/python tools/beken/emulator/helper_check.py
+```
+
 ### The Beken emulator
 
 ```sh
