@@ -578,7 +578,8 @@ class Answer:
     or not - a Ctrl-C ("\x03") as a stage shows, say - and again only once
     the run has written it anew, not while it is still on the screen;
     `after` that many seconds of it showing, as a person waits for something
-    to come up first.  In place of typing:
+    to come up first - whether or not the run writes anything meanwhile.
+    In place of typing:
     `power` "off" or "on" switches the emulated device (switch_power), as
     a person switching it off at the wall; `router` "off", "on" or "on
     PASSWORD" the home Wi-Fi's router (switch_router); `wifi` "join" or
@@ -597,6 +598,18 @@ class Answer:
         self.typed_at: list[int] = []   # how many bytes the run had written each time it was typed
         self.failed: list[str] = []     # each time what it does failed, and why
         self.after, self.shown_since = after, None   # how long it must show first, and since when it has
+
+    def due(self, screen: "Screen", written: bytes) -> bool:
+        """For an answer `anywhere`: whether to do it now, `when` on the
+        screen for `after` seconds - written anew since it was last done."""
+        shows = self.left and self.when.search(screen.render(colour=False)) and (
+            not self.typed_at or self.when.search(plain(written[self.typed_at[-1]:])))
+        if shows and self.shown_since is None:
+            self.shown_since = time.monotonic()
+        if shows and time.monotonic() - self.shown_since >= self.after:
+            self.shown_since = None
+            return True
+        return False
 
     def act(self, pid: int, fd: int) -> None:
         """What this answer does: types, switches the device or the router,
@@ -751,6 +764,18 @@ def record(command: list[str], size: tuple[int, int], live: bool,
                     timed_out(len(written))
                 os.kill(pid, signal.SIGTERM)  # the tool tidies up on SIGTERM too
             if not select.select([fd], [], [], 0.5)[0]:
+                # Nothing written meanwhile: one to do wherever it shows is
+                # done once it is due all the same, as a person acts on a
+                # screen that stays as it is - the tool waiting with no clock
+                # (seen: the join of the device's own network held back two
+                # minutes, until the tool's hint came, and once for good).
+                for answer in answers:
+                    if answer.anywhere and answer.due(screen, written):
+                        time.sleep(0.5)
+                        answer.act(pid, fd)
+                        answer.typed_at.append(len(written))
+                        answer.left -= 1
+                        break
                 continue
             try:
                 chunk = os.read(fd, 65536)
@@ -787,12 +812,7 @@ def record(command: list[str], size: tuple[int, int], live: bool,
                     if answer.anywhere:
                         # Typed again only once written anew since: still on the
                         # screen, it was seen already.
-                        shows = answer.left and answer.when.search(screen.render(colour=False)) and (
-                            not answer.typed_at or answer.when.search(plain(written[answer.typed_at[-1]:])))
-                        if shows and answer.shown_since is None:
-                            answer.shown_since = time.monotonic()
-                        if shows and time.monotonic() - answer.shown_since >= answer.after:
-                            answer.shown_since = None
+                        if answer.due(screen, written):
                             time.sleep(0.5)
                             answer.act(pid, fd)
                             answer.typed_at.append(len(written))
