@@ -77,8 +77,7 @@ class RepositoryRootTests(unittest.TestCase):
         this project's code has no reason to hold.)"""
         own = ("tools/", "tests/", "website/", ".github/", "devices/", "docs/", "artifacts/")
         # Not the project's: examples of a shape, and paths in another project's tree.
-        elsewhere = {"AGENTS.md": {"tools/a/b.py", "tests/a/test_b.py"},
-                     "tools/beken/emulator/README.md": {"tests/self_test.py", "tests/tapnet.py",
+        elsewhere = {"tools/beken/emulator/README.md": {"tests/self_test.py", "tests/tapnet.py",
                                                         "tests/wifi_peers.py", "tests/slow_tick.py",
                                                         "tests/saradc_temperature.py"}}
         tracked = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True,
@@ -288,7 +287,7 @@ class TestLayoutTests(unittest.TestCase):
 
     def test_each_test_module_mirrors_the_module_it_tests(self):
         """tests/ mirrors tools/: the tests of tools/a/b.py are tests/a/test_b.py,
-        of a script tools/a/c-d.sh tests/a/test_c_d_sh.py (AGENTS.md)."""
+        of a script tools/a/c-d.sh tests/a/test_c_d_sh.py (docs/testing.md)."""
         tests = repository_files("tests/**/test_*.py")
         self.assertEqual(sorted(set(unmirrored(ROOT, tests)) - set(NOT_MIRRORED)), [],
                          "name it after the module it tests, beside that module's path; "

@@ -15,7 +15,7 @@ each wall switch one push-button.
 The dump is fetched from where it is published, checked against its hash and
 filed as a test copy's backup (copy_device.py), under a MAC made up for the kind:
 emu.sh --device MAC runs it. Nothing of it reaches this repository, and no image
-holds it (AGENTS.md).
+holds it (CONTRIBUTING.md).
 
 A public dump is of someone's real device, and some hold its eWeLink identity: it
 is replaced with a made-up one on the way in, so that no run can ever speak as

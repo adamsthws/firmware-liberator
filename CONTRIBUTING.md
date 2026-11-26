@@ -64,7 +64,14 @@ python3 tools/repo/lint.py all     # every linter on every file
 python3 tools/repo/oldest_python.py  # before a push: the unit tests on the oldest Python (Docker)
 ```
 
-Every fix comes with a test that fails without it. The tests run side by
+Before each commit, run the unit tests and lint what you changed
+(`python3 tools/repo/lint.py FILE...`); before a push, run the unit tests on
+the oldest Python too.
+
+Every fix comes with a test that fails without it. A failing test or hook is
+fixed at its cause, never skipped, loosened or deleted. A test of one module
+mirrors its path, and a test across modules is named for what it holds:
+[docs/testing.md](docs/testing.md#where-a-test-goes). The tests run side by
 side and in any order, so a new test must leave nothing behind, keep hold of
 any port it picked, and touch nothing shared across the whole computer:
 [docs/testing.md](docs/testing.md#side-by-side-in-any-order). Coverage and
@@ -99,13 +106,15 @@ eWeLink accounts and devices' identities.
   reason; the exceptions listed in `.gitignore` are open-source firmware this
   project ships. Where the tooling needs such an image, as the emulators'
   tests do, it is fetched at run time from wherever its owner or another
-  project publishes it, never copied into this repository.
+  project publishes it, never copied into this repository:
+  `tools/beken/emulator/beken-emu.sh dump` is an example.
 
 ## Commits and pull requests
 
 - **One cohesive change per commit**, its message saying what changed and
-  why. While a branch is unpushed, fold a fix to that branch's work into the
-  commit it belongs to rather than adding one on top.
+  why. While a branch is unpushed, fold a fix, test or doc change to that
+  branch's work into the commit it belongs to rather than adding one on top.
+  An unrelated bug found along the way gets a commit of its own.
 - **A pull request** is squashed into one commit when merged, once the
   required checks pass: the unit tests on Python 3.12 and 3.10, the
   emulator, the lint and the leak scan. A pull request from a fork runs them
@@ -125,23 +134,14 @@ eWeLink accounts and devices' identities.
 
 - The tool uses Python's standard library only, on Python 3.10 or newer.
   Open text files with `encoding=`.
+- Take the idiomatic design: the usual way of the language and of the code
+  around it, over a clever one.
 - `artifacts/` - its firmware, `firmware.json` and `SHA256SUMS` - changes only through
   `tools/repo/update_firmware.py` - most often run by the weekly firmware-update
   workflow: [docs/updating-firmware.md](docs/updating-firmware.md).
 - A script in `tools/` that is run from the command line has a shebang and is
   executable (`git update-index --chmod=+x`); a module only imported has
   neither (`tests/repo/test_executables.py` holds this).
-- Where things go: `tools/autoflash/` is the conversion tool (`python3 -m
-  tools.autoflash` runs it) and `tools/repo/` the repository's own plumbing; `tools/espressif/` and `tools/beken/`
-  hold each chip family's tooling, its emulator in `emulator/`; `tools/ewelink/`
-  what talks to eWeLink whatever the chip, and in `stub_cloud/` the stand-in
-  for it both emulators use; `devices/<device>/` what is one device's
-  alone (its sheet, its ESPHome configs - at the paths converted devices give
-  Home Assistant, so a move means a new image - and modules); `tests/` mirrors `tools/`
-  (`tests/autoflash/`, `tests/repo/`, `tests/ewelink/`, `tests/espressif/`,
-  `tests/beken/`; `tests/run.py <directory>` runs one of them); `docs/` prose only;
-  and `archive/` the work that got the project here and is no longer used,
-  kept for the reasoning, linted like the rest.
 - The chip families behave alike. A feature or fix for one family's route
   (Espressif, Beken, and any family added later) is made for every family it
   applies to, in the same way: the same sources tried in the same order, the
@@ -178,8 +178,31 @@ eWeLink accounts and devices' identities.
   POWCT's for overload, whose clamp measures a circuit of its own.
   `tests/repo/test_esphome_shared.py` fails on a device config that keeps a copy
   of what is shared.
-- Docs, comments and commit messages match the existing ones: plain,
-  compact sentences saying what something does and why.
+- Each workflow pins every action to a commit, with its version beside it;
+  Dependabot moves them on a week after a release. CI stays fast, on Linux
+  runners only.
+
+## Where things go
+
+- `tools/autoflash/` is the conversion tool (`python3 -m tools.autoflash`
+  runs it), and `tools/repo/` the repository's own plumbing.
+- `tools/espressif/` and `tools/beken/` hold each chip family's tooling, its
+  emulator in `emulator/`.
+- `tools/ewelink/` is what talks to eWeLink whatever the chip, with in
+  `stub_cloud/` the stand-in for it that both emulators use.
+- `devices/<device>/` holds what is one device's alone: its sheet, its
+  ESPHome configs and its modules. A config's path is the
+  `package_import_url` converted devices give Home Assistant, so moving one
+  means a new image.
+- `tests/` mirrors `tools/` (`tests/autoflash/`, `tests/repo/`,
+  `tests/ewelink/`, `tests/espressif/`, `tests/beken/`);
+  `tests/run.py <directory>` runs one of them.
+- `docs/` is prose only, for the people who use the tool and those who work
+  on its code; `.github/` holds the maintainer's own pages, which the website
+  leaves out ([what goes where](#what-goes-in-docs-and-what-in-github)).
+- `website/` is the site built from the rest.
+- `archive/` is the work that got the project here and is no longer used,
+  kept for the reasoning and linted like the rest.
 
 ## Recording what you find
 
@@ -203,6 +226,10 @@ page about the part of the tool it concerns.
   firmware was read, how a run was watched.
 
 ## Writing docs
+
+Docs, comments and commit messages match the existing ones: plain, compact
+sentences saying what something does and why, for someone who was not there.
+Comments are as sparing as the code around them.
 
 Write for the person reading the page, not from the side of whoever built the
 tool. That person may not know how the project works, or why it was made this

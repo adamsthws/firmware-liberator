@@ -1,7 +1,7 @@
 """The firmware a Beken device is given: the OpenBeken and ESPHome images
 published in artifacts/ and pinned in firmware.json under "beken", by device,
 and Sonoff's own firmware for a device going back, made from the public dump
-of its stock flash when it is needed - never published here (AGENTS.md).
+of its stock flash when it is needed - never published here (CONTRIBUTING.md).
 
 Each is an rt_ota image the device's stock bootloader applies from its download
 slot (tools/beken/rbl.py); the stock firmware's updater takes one wrapped in a
