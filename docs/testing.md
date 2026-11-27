@@ -1099,9 +1099,21 @@ The sweep is one path on every system. On Windows, in the [Windows
 emulator](emulator.md#windows-from-linux), with ARP captured on Windows' side
 of the link, a datagram an address set off the same three asks, about a second
 apart, as a ping had; the device showed in `arp -a`, and `join.DeviceFinder`
-found it from a stale address. A /24 took 2.75 s, against 7-8 s with a ping
-each, most of it spent starting the pings. macOS is not tested: what it does
-was read from its kernel's source (the comment above `SWEEP_BATCH`).
+found it from a stale address. A /24 took 2.75 s sent 32 at a time (now
+about 3.2 s, below), against 7-8 s with a ping each, most of it spent starting
+the pings. macOS is not tested: what it does was read from its kernel's source (the comment above `SWEEP_BATCH`).
+
+A sweep sent too fast misses a device. Sent 32 addresses at a time, 3,200 a
+second, the Beken fault suite's readouts lost their device once its Sonoff
+firmware was back (`sonoff>readout:back@10:deviceoff-1` and `outage-30`): an
+emulated S61 at .51, swept from its computer with the cache emptied each time,
+was found by 4 sweeps of 8, against 8 of 8 with a ping each, 8 of 8 with the
+addresses taken highest first, and 8 of 8 at 4 at a time (400 a second) or
+slower. Each address's three asks come a second apart, so each falls in the
+same place in a burst, and the emulator keeps only the newest 64 frames waiting
+for the firmware (`wifimac.py`'s `_rx_flush`): an early address loses all
+three. A real network carries a broadcast about a millisecond at Wi-Fi's basic
+rate, so the sweep now goes no faster than that (`SWEEP_BATCH`).
 
 #### Still open (Espressif)
 
