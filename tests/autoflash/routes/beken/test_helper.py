@@ -5,6 +5,7 @@ tests/autoflash/test_helper_protocol.py with its LibreTiny layer's rules
 written, the bootloader's FAL table named, the run's record in the slot's
 last two sectors, which /restart leaves as it is, and /restart only with a
 whole image there. A made-up device throughout: no firmware is here."""
+import dataclasses
 import hashlib
 import json
 import shutil
@@ -281,6 +282,52 @@ class RecordTests(BekenHelperTestCase):
         self.assertIsNotNone(helper.record_on(self.ctx, self.host))
         self.ctx.firmware_given = "openbeken"
         self.assertIsNone(helper.record_on(self.ctx, self.host))
+
+    def plant(self, **claims):
+        """Another run's record of this device, written through the helper's
+        POST /write over both places /info names, as the fault suite's stale
+        scenarios plant one (fault_suite.plant_record)."""
+        info = self.helper().info()
+        planted = dataclasses.replace(helper.this_record(self.ctx, info), run="0123456789ab", begun="2026-01-01",
+                                      **claims)
+        self.helper().write(helper_protocol.record_place(info),
+                            run_record.encode(planted, 1).ljust(run_record.SIZE, b"\xff"),
+                            info["partition table sha256"])
+        self.assertEqual(self.record()[2], planted)
+        return planted
+
+    def own_record_written(self):
+        """keep_record from N1 on, then complete as the helper leaves: each
+        this run's own, nothing of what was there before merged in."""
+        mine = self.ctx.state.data["run_id"]
+        helper.keep_record(self.ctx, self.helper())
+        _, sequence, record = self.record()
+        self.assertEqual((sequence, record.run, record.backup_taken, record.sonoff_whole), (2, mine, False, True))
+        self.assertEqual(record, helper.this_record(self.ctx, self.helper().info()))
+        self.ctx.state.set_input("backup_outcome", "saved")
+        helper.keep_record(self.ctx, self.helper(), complete=True)
+        _, sequence, record = self.record()
+        self.assertEqual((sequence, record.run, record.firmware, record.backup_taken, record.status),
+                         (3, mine, "esphome", True, run_record.COMPLETE))
+
+    def test_an_earlier_runs_complete_record_is_never_carried_on_this_run_writing_its_own(self):
+        # Of this device and to the firmware this run is given: only its
+        # being over keeps it from being carried on.
+        self.plant(status=run_record.COMPLETE, backup_taken=True)
+        self.ctx.firmware_given = "esphome"
+        self.assertIsNone(helper.record_on(self.ctx, self.host))
+        self.assertIn(run_record.OVER, output.log_only.call_args.args[0])
+        output.tell.assert_not_called()
+        self.own_record_written()
+
+    def test_another_runs_record_under_way_is_left_out_for_another_firmware_its_claims_not_taken(self):
+        planted = self.plant(firmware="openbeken", backup_taken=True, sonoff_whole=False)
+        self.ctx.firmware_given = None
+        self.assertEqual(helper.record_on(self.ctx, self.host), planted)   # told nothing, it is carried on
+        self.ctx.firmware_given = "esphome"
+        self.assertIsNone(helper.record_on(self.ctx, self.host))
+        self.assertIn(f"{run_record.LEFT_OUT}: --firmware esphome was given", output.tell.call_args.args[0])
+        self.own_record_written()
 
     def test_the_run_finds_a_beken_installers_record_its_own_way(self):
         from tools.autoflash.routes import source
