@@ -49,6 +49,10 @@ check.
   another version than the run looked at is refused, as it would be had it
   been online all along. Before, only what eWeLink listed while it was
   offline was checked.
+- Waiting for you to join the installer's own network, the tool no longer
+  tells you to switch the device off and on while that network is there to
+  join: only once nothing of the device has been heard for a while, on your
+  Wi-Fi or in the air.
 
 ## 3.3.0
 

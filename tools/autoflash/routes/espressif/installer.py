@@ -730,7 +730,16 @@ GONE_BACK_EVERY = 30.0
 # switch it off and on: Sonoff's firmware, its Wi-Fi gone while it started, does
 # not try it again (seen after an outage), and a restart is safe here - the
 # installer carries on (4.4.3), or the device starts Sonoff's firmware again.
+# Not while the installer's own network is in the air: the device is up on it,
+# waiting for this computer to join, which it was asked to (heard_in_the_air).
 NOTHING_THERE_HINT_AFTER = 120.0
+
+
+def heard_in_the_air(network: str) -> bool:
+    """Whether this computer sees the installer's own network, `network`: the
+    device answers there, not at its address on the home network. Not seen,
+    or no scanner here to tell, is not heard (prompts.scan_wifi_ssids)."""
+    return prompts.find_ssid(network) is not None
 
 
 def wait_for_bridge(ctx: Context, network: str, *, timeout: float | None = None,
@@ -762,10 +771,13 @@ def _wait_for_bridge(ctx: Context, network: str, *, timeout: float | None = None
         if host and hostsys.ping_ok(host):
             heard = time.monotonic()
         elif not hinted and time.monotonic() - heard >= NOTHING_THERE_HINT_AFTER:
-            hinted = True
-            output.progress_clear()
-            with output.asking_to_switch_now():
-                output.tell("    No answer from the device: switch it off and on - it is safe now.")
+            if heard_in_the_air(network):
+                heard = time.monotonic()
+            else:
+                hinted = True
+                output.progress_clear()
+                with output.asking_to_switch_now():
+                    output.tell("    No answer from the device: switch it off and on - it is safe now.")
         if gone_back is not None and time.monotonic() - looked >= GONE_BACK_EVERY:
             looked = time.monotonic()
             if gone_back():
