@@ -3085,6 +3085,40 @@ class DeviceRoutesTests(unittest.TestCase):
                     self.assertEqual([fs.STEP_OF.get(step, step) for step in steps if step != "C3fb"],
                                      self.tool_steps(route, kind))
 
+    def prep_update_of(self, kind):
+        """What prep_update makes for `kind`, and says: the update starts
+        saved, and those made by a run."""
+        made = []
+        with tempfile.TemporaryDirectory() as emu, mock.patch.object(fs, "EMU", Path(emu)), \
+                mock.patch.object(fs, "MAC", None), mock.patch.object(fs, "STUB_CLOUD", False), \
+                mock.patch.object(fs, "DEVICE", kind), mock.patch.object(fs, "ROUTES", fs.routes_for(kind)), \
+                mock.patch.object(fs, "earlier_tasmota", return_value=b"earlier"), \
+                mock.patch.object(fs, "legacy_tree", return_value="tree"), \
+                mock.patch.object(fs, "make_start", side_effect=lambda save, *_: made.append(save)), \
+                mock.patch("builtins.print") as said:
+            start = fs.converted_start("tasmota")
+            start.mkdir(parents=True)
+            (start / "flash.bin").write_bytes(bytes(fs.APP0_OFFSET + 16))
+            fs.prep_update()
+            saved = sorted(path.name for path in (Path(emu) / "saved").iterdir() if path != start)
+        return saved + made, " ".join(str(call.args[0]) for call in said.call_args_list)
+
+    def test_prep_update_makes_only_the_update_starts_a_device_has(self):
+        # Seen: prep-update stopped on the classic kinds (no earlier Tasmota
+        # pinned for their chip: KeyError 'earlier') and on the BASICR4 (no
+        # update>esphome: KeyError), and their lists had scenarios no start was made for.
+        for kind, routes in ((kinds.SONOFF_S60, {"update>tasmota", "update>esphome"}),
+                             (kinds.SONOFF_BASICR4, {"update>tasmota"}),
+                             (kinds.SONOFF_POW_ELITE, set())):
+            with self.subTest(kind=kind.key):
+                made, said = self.prep_update_of(kind)
+                self.assertEqual(sorted(made), sorted(fs.ROUTES[route][0] for route in routes))
+                _, ids = self.routes_of(kind)
+                self.assertEqual({i.split(":")[0] for i in ids if i.startswith("update>")}, routes)
+                for route in {"update>tasmota", "update>esphome"} - routes:
+                    self.assertIn(f"{route} skipped: ", said)
+        self.assertFalse(fs.earlier_tasmota_pins(kinds.SONOFF_POW_ELITE))   # the pins as this test takes them
+
     def test_the_identity_is_kept_on_each_route_that_keeps_it(self):
         _, ids = self.routes_of(kinds.SONOFF_S60)
         # On a move, the identity goes with the firmware's writes, as from

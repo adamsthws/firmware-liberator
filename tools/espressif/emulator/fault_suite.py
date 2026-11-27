@@ -248,6 +248,9 @@ STARTS_ON = {"nobackup": "tasmota"}
 
 # The releases legacy and update>esphome runs come from knew only the S60.
 S60_ONLY_ROUTES = {"update>esphome"}
+# Starts on the Tasmota release firmware.json pins before this one for the chip,
+# which it has only once its pin has moved (update_firmware.py).
+EARLIER_TASMOTA_ROUTES = {"update>tasmota"}
 
 
 def device_kind(mac):
@@ -265,9 +268,27 @@ def device_copy(mac):
 
 def routes_for(kind):
     """ROUTES as `kind` takes them."""
-    if kind is kinds.SONOFF_S60:
-        return ROUTES
-    return {route: route_of for route, route_of in ROUTES.items() if route not in S60_ONLY_ROUTES}
+    out = routes_out(kind)
+    return {route: route_of for route, route_of in ROUTES.items() if route not in out}
+
+
+def routes_out(kind):
+    """The routes of ROUTES `kind` cannot take, each with why: a scenario of
+    one would have no device to start from (prep_update)."""
+    out = {}
+    if kind is not kinds.SONOFF_S60:
+        out.update(dict.fromkeys(S60_ONLY_ROUTES, f"{EARLIER_RELEASE}, which it starts from, knew only the S60"))
+    if not earlier_tasmota_pins(kind):
+        out.update(dict.fromkeys(EARLIER_TASMOTA_ROUTES,
+                                 f"firmware.json pins no Tasmota release before this one for the {kind.chip}"))
+    return out
+
+
+def earlier_tasmota_pins(kind):
+    """The official Tasmota releases before this one firmware.json pins for
+    `kind`'s chip, the latest first: none until its pin has moved."""
+    espressif = json.loads((REPO / "artifacts/firmware.json").read_text(encoding="utf-8"))["espressif"]
+    return espressif[kind.chip]["tasmota"].get("earlier", [])
 
 
 DEVICE = kinds.SONOFF_S60  # --device's kind (main)
@@ -4167,7 +4188,7 @@ def no_backup_start():
 def earlier_tasmota():
     """The app of the official Tasmota release before this one, as firmware.json
     pins it: Tasmota's own, fetched from where it is published."""
-    earlier = installs("tasmota")["earlier"][0]
+    earlier = earlier_tasmota_pins(DEVICE)[0]
     file = earlier["files"]["app"]
     url = f"https://github.com/arendst/Tasmota/releases/download/{earlier['tag']}/{file['name']}"
     with urllib.request.urlopen(url, timeout=120) as answer:
@@ -4182,17 +4203,23 @@ def prep_update():
     make, the tool installing only this release. For update>tasmota, the device
     saved on Tasmota, the release before in its app0; for update>esphome, a
     device EARLIER_RELEASE's tool converted: a build of this checkout's has the device's Wi-Fi
-    written in, so cannot simply be put in its slot."""
-    kept = EMU / "saved" / saved(ROUTES["update>tasmota"][0])
-    shutil.rmtree(kept, ignore_errors=True)
-    shutil.copytree(converted_start("tasmota"), kept, symlinks=True)
-    app = earlier_tasmota()
-    with open(kept / "flash.bin", "r+b") as flash:
-        flash.seek(APP0_OFFSET)
-        flash.write(app)
-    print(kept.name, "saved", flush=True)
-    make_start(ROUTES["update>esphome"][0],
-               ["--fresh", f"--code={legacy_tree(EARLIER_RELEASE)}", "--", "--firmware", "esphome"])
+    written in, so cannot simply be put in its slot. Only those the device's
+    routes have (routes_for), saying why of each other."""
+    for route, why in sorted(routes_out(DEVICE).items()):
+        if route.startswith("update>"):
+            print(f"{route} skipped: {why}", flush=True)
+    if "update>tasmota" in ROUTES:
+        kept = EMU / "saved" / saved(ROUTES["update>tasmota"][0])
+        shutil.rmtree(kept, ignore_errors=True)
+        shutil.copytree(converted_start("tasmota"), kept, symlinks=True)
+        app = earlier_tasmota()
+        with open(kept / "flash.bin", "r+b") as flash:
+            flash.seek(APP0_OFFSET)
+            flash.write(app)
+        print(kept.name, "saved", flush=True)
+    if "update>esphome" in ROUTES:
+        make_start(ROUTES["update>esphome"][0],
+                   ["--fresh", f"--code={legacy_tree(EARLIER_RELEASE)}", "--", "--firmware", "esphome"])
 
 
 def listing(quick=False):
