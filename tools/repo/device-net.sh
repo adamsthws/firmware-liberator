@@ -27,7 +27,8 @@
 # (tools/espressif/emulator/esp8266/esp8266-emu.sh), whose device is bekensim
 # on DEVICE_FLASH, joining the home Wi-Fi DEVICE_SSID with DEVICE_PASSWORD,
 # handled on its control port DEVICE_CONTROL_PORT, its chip's MAC
-# DEVICE_OTP_MAC; its eWeLink the stub itself
+# DEVICE_OTP_MAC, its access point advertising DEVICE_WIFI_SECURITY where
+# that is set (bekensim --wifi-security); its eWeLink the stub itself
 # (tools/ewelink/stub_cloud/stub_server.py) under the leaf esp8266-emu.sh
 # issued into the state's stub-cloud/.
 set -euo pipefail
@@ -137,7 +138,7 @@ esp8266)
         bekensim "$DEVICE_FLASH" -chip ESP8266 --with-boot --only-uart --flash-persist \
         --flash-journal "$STATE/flash.journal" --wifi --wifi-peer ap --wifi-ssid "$DEVICE_SSID" \
         --wifi-pass "$DEVICE_PASSWORD" --net-tap tap0 --own-tap tap1 --control "$DEVICE_CONTROL_PORT" --hold-clock \
-        --otp-mac "$DEVICE_OTP_MAC" \
+        --otp-mac "$DEVICE_OTP_MAC" ${DEVICE_WIFI_SECURITY:+--wifi-security "$DEVICE_WIFI_SECURITY"} \
         >> "$STATE/serial.log" 2>&1 ;;
 *)
     echo "device-net: DEVICE_FAMILY is beken or esp8266, not $DEVICE_FAMILY" >&2

@@ -125,6 +125,22 @@ a laptop. What 3.8.2 needs of its cloud and how it takes an update is in
 
 ## Known gaps
 
+- **The home network's name is short.** The access point's beacons and
+  probe responses carry what a typical 2.4 GHz router's do, in the
+  standard's order ([patch 0022](../../../bekensim/patches/0022-wifi-ap-security-kinds.patch)),
+  so a frame is as long as a router's, but `home-wifi` keeps the RSN element
+  within a frame's first 112 bytes: it is at byte 83, and ends at 105 for
+  WPA2 and 109 for mixed. A promiscuous callback gets at most a frame's
+  first 112 bytes, as the SDK documents, and here as on the chip:
+  ESP8266_RTOS_SDK v3.4's own Wi-Fi library copies that much into the
+  256-byte buffers it hands the MAC for promiscuous mode (`0x3ff2000c`, its
+  receive filter `0x3ff2006c` dropped from `0x707` to `0x700`), and what
+  follows in the callback's buffer is not the frame's (seen 28 November
+  2026). A reader past that bound therefore shows only with a longer name
+  (bekensim's `--wifi-ssid`, up to 32 characters): from 17 characters the
+  RSN element ends past byte 112 for WPA2, from 13 for mixed, and from 22
+  its key managements start past it. Sonoff's 3.8.2 joins a WPA2 network
+  with a 30-character name, its beacons so (seen 28 November 2026).
 - **The donor's own network** (its `sapSsid`) is raised only in pairing
   mode, which the test flash does not start in.
 - **No update file of ours is built here yet.** The RTOS station above was

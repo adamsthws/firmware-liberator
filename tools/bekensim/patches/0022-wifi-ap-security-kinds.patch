@@ -1,0 +1,791 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Adam Matthews <52178922+adamsthws@users.noreply.github.com>
+Date: Fri, 27 Nov 2026 19:03:38 +0000
+Subject: [PATCH] wifi: the access point advertises open, WPA2, mixed or WPA3
+
+The peer's access point advertised WPA2-PSK with a password and nothing
+without, so a reader of a network's RSN element, as the helper is, had
+only those two to be tried on. It now advertises one of four kinds
+(--wifi-security, the control port's router security KIND):
+
+- open: no RSN element, privacy clear;
+- wpa2: PSK (00-0F-AC:2), as before, the default with a password;
+- mixed: PSK and SAE (00-0F-AC:8), management frame protection capable;
+- wpa3: SAE only, management frame protection required.
+
+Each has CCMP-128 group and pairwise ciphers. Only PSK is joined: the
+peer runs no SAE exchange, so SAE authentication is refused (status 13)
+and on a WPA3-only network a PSK association too (43), as a station
+without SAE finds it. Message 3 of the four-way handshake carries the
+RSN element the beacons carry, as a station checks. A kind holds only
+while it fits the password: all but open need one, open takes it away,
+and a password given later makes the network WPA2. The control port's
+change makes every device on the network join again, as a router's
+does, as `router on PASSWORD` already did.
+
+The cli sets it on the peer attach_wifi_peer put on the air, through a
+new EmulatorBackend::wifi_peer, for the ESP and Beken backends alike.
+
+Its beacons and probe responses are a real router's too. They carried
+the network's name, rates, DS parameter set, TIM, ERP and extended rates
+alone, 101 bytes with the FCS for a 9-character name, the RSN element at
+byte 75: no reader of a router's beacon was tried on one as long as a
+router's, where a long name and more elements take the RSN element past
+the 112 bytes an ESP8266 SDK's promiscuous callback is given of a frame.
+They now carry what a typical 2.4 GHz 802.11n router does, in the
+standard's order (802.11-2020 9.3.3.2) and with hostapd's contents: the
+country (channels 1-13), then ERP, extended rates and RSN, then HT
+capabilities (20 MHz, two streams) and HT operation. A 30-character name
+makes a WPA2 beacon 182 bytes, the RSN element at byte 104 and its key
+managements at 120. The name is any legal one, 1 to 32 bytes
+(--wifi-ssid refuses another).
+---
+ src/beken/beken_backend.cpp   |   8 +-
+ src/cli.cpp                   |  26 +++-
+ src/device_control.cpp        |  14 +-
+ src/device_control.h          |   4 +
+ src/emulator_backend.h        |   4 +
+ src/esp/esp_backend.cpp       |   1 +
+ src/wifipeer.cpp              | 251 +++++++++++++++++++++++++++++++++-
+ src/wifipeer.h                |  20 +++
+ src/wpa2.cpp                  |  28 +++-
+ src/wpa2.h                    |  13 ++
+ tests/test_device_control.cpp |  66 ++++++++-
+ 11 files changed, 421 insertions(+), 14 deletions(-)
+
+diff --git a/src/beken/beken_backend.cpp b/src/beken/beken_backend.cpp
+index 8c07d01..bc3f48b 100644
+--- a/src/beken/beken_backend.cpp
++++ b/src/beken/beken_backend.cpp
+@@ -5,9 +5,10 @@ namespace {
+ class BekenBackend : public EmulatorBackend {
+     BekenEmulator *machine_;
+     BackendInfo info_;
++    WifiPeer *peer_;
+ public:
+     explicit BekenBackend(BekenEmulator *machine)
+-        : machine_(machine) { backend_info(machine->chip->name, info_); }
++        : machine_(machine), peer_(0) { backend_info(machine->chip->name, info_); }
+     ~BekenBackend() { machine_->close_network(); delete machine_; }
+     const BackendInfo &info() const { return info_; }
+     bool setup(std::string *err) {
+@@ -48,9 +49,10 @@ public:
+                           const std::string &pcap, const StrList &http_gets,
+                           const std::vector<std::pair<std::string, Bytes> > &mqtt_pubs,
+                           const std::vector<Bytes> &tls_psks, bool tuya_legacy_identity_psk) {
+-        machine_->attach_wifi_peer(role, ssid, channel, peer_mac, passphrase, forwards, net_out,
+-                                   pcap, http_gets, mqtt_pubs, tls_psks, tuya_legacy_identity_psk);
++        peer_ = machine_->attach_wifi_peer(role, ssid, channel, peer_mac, passphrase, forwards, net_out,
++                                           pcap, http_gets, mqtt_pubs, tls_psks, tuya_legacy_identity_psk);
+     }
++    WifiPeer *wifi_peer() { return peer_; }
+     void set_pcap_ip(const std::string &path) { machine_->set_pcap_ip(path); }
+ };
+ }
+diff --git a/src/cli.cpp b/src/cli.cpp
+index a6f181c..81c1297 100644
+--- a/src/cli.cpp
++++ b/src/cli.cpp
+@@ -38,7 +38,7 @@ namespace {
+ enum ActId {
+     A_HELP, A_DUMP, A_ONLY_UART, A_TRACE_PC, A_WITH_BOOT, A_UART1_HEX, A_UART1_RX, A_UART1_RX_DELAY,
+     A_TUYAMCU, A_TUYAMCU_PID, A_TUYAMCU_RAW, A_TUYAMCU_DP, A_TUYAMCU_INJECT, A_XVR_SELFCLEAR,
+-    A_BLE_CORE, A_WIFI, A_WIFI_PEER, A_WIFI_SSID, A_WIFI_PASS, A_WIFI_CHANNEL, A_WIFI_MAC,
++    A_BLE_CORE, A_WIFI, A_WIFI_PEER, A_WIFI_SSID, A_WIFI_PASS, A_WIFI_SECURITY, A_WIFI_CHANNEL, A_WIFI_MAC,
+     A_NET_FORWARD, A_NET_OUT, A_NET_HTTP_GET, A_MQTT_PUBLISH, A_PCAP_IP, A_PCAP, A_SNAPSHOT_SAVE,
+     A_SNAPSHOT_AT, A_SNAPSHOT_LOAD, A_GPIO_INPUT, A_ADC, A_DEEP_SLEEP_WAKE, A_KEY, A_CHIP, A_ROM,
+     A_XTAL_MHZ, A_PSRAM_MB, A_FLASH_PERSIST, A_FLASH_JOURNAL, A_CUT_AT, A_CONTROL, A_NET_TAP, A_OWN_TAP, A_HOLD_CLOCK, A_OTP_MAC, A_COUNT
+@@ -155,8 +155,8 @@ void build_parser()
+         "networks only.");
+     add(A_WIFI_SSID, "--wifi-ssid", 0, K_STORE, T_STR, "SSID",
+         "SSID the peer beacons as an access point, or the one it joins as a "
+-        "station. In the AP role without this, the first SSID the device "
+-        "probes for is adopted.");
++        "station, 1 to 32 bytes. In the AP role without this, the first SSID "
++        "the device probes for is adopted.");
+     add(A_WIFI_PASS, "--wifi-pass", 0, K_STORE, T_STR, "PASSPHRASE",
+         "Make the peer's access point WPA2-PSK protected with this "
+         "passphrase instead of open. A paired device that stored a "
+@@ -164,6 +164,13 @@ void build_parser()
+         "this is what lets it on. The device must hold the same passphrase: "
+         "the four-way handshake is how each side proves that, and the link "
+         "carries no traffic until it completes.");
++    add(A_WIFI_SECURITY, "--wifi-security", 0, K_STORE, T_STR, "KIND",
++        "What the peer's access point advertises in its beacons and probe "
++        "responses: open, wpa2 (PSK), mixed (PSK and SAE, management frame "
++        "protection capable) or wpa3 (SAE only, management frame protection "
++        "required). All but open need --wifi-pass. Only PSK is joined: a "
++        "wpa3 network is seen but not joined. Default: wpa2 with --wifi-pass, "
++        "open without.");
+     add(A_WIFI_CHANNEL, "--wifi-channel", 0, K_STORE, T_INT, "N",
+         "Channel the peer's access point announces (default 1).");
+     add(A_WIFI_MAC, "--wifi-mac", 0, K_STORE, T_STR, "MAC",
+@@ -1422,12 +1429,23 @@ int cli_main(int argc, char **argv)
+         std::vector<std::pair<std::string, Bytes> > mqtt_pubs;
+         if (!parse_mac(ns.str[A_WIFI_MAC], mac, err))
+             return value_error(err);
++        if (ns.given[A_WIFI_SSID] && !wifi_ssid_valid(ns.str[A_WIFI_SSID]))
++            return value_error(strf("bad --wifi-ssid (a network name is 1 to 32 bytes; this one is %d)",
++                                    (int)ns.str[A_WIFI_SSID].size()));
+         if (ns.given[A_WIFI_PASS]) { /* check_wifi_pass */
+             size_t len = py_len(ns.str[A_WIFI_PASS]);
+             if (len < 8 || len > 63)
+                 return value_error(strf("bad --wifi-pass (a WPA2 passphrase is 8 to 63 characters; this one "
+                                         "is %d)", (int)len));
+         }
++        WifiSecurity security = ns.given[A_WIFI_PASS] ? WIFI_WPA2 : WIFI_OPEN;
++        if (ns.given[A_WIFI_SECURITY]) {
++            if (!parse_wifi_security(ns.str[A_WIFI_SECURITY], security))
++                return value_error("bad --wifi-security (open, wpa2, mixed or wpa3)");
++            if ((security == WIFI_OPEN) == ns.given[A_WIFI_PASS])
++                return value_error(security == WIFI_OPEN ? "--wifi-security open takes no --wifi-pass"
++                                                         : "--wifi-security " + ns.str[A_WIFI_SECURITY] + " needs --wifi-pass");
++        }
+         if (!parse_forwards(ns.list[A_NET_FORWARD], forwards, err) || !parse_http_gets(ns.list[A_NET_HTTP_GET], err)
+             || !parse_mqtt_pubs(ns.list[A_MQTT_PUBLISH], mqtt_pubs, err))
+             return value_error(err);
+@@ -1436,6 +1454,8 @@ int cli_main(int argc, char **argv)
+                                   (int)std::max(-0x7FFFFFFFLL, std::min(ch, 0x7FFFFFFFLL)), mac, ns.str[A_WIFI_PASS],
+                                   forwards, ns.flag[A_NET_OUT], ns.str[A_PCAP], ns.list[A_NET_HTTP_GET], mqtt_pubs,
+                                   tls_psks, tuya_legacy);
++        if (ns.given[A_WIFI_SECURITY] && backend->wifi_peer())
++            backend->wifi_peer()->set_security(security);
+         if (ns.given[A_PCAP]) {
+             /* the peer opens --pcap itself (Python: open(pcap, "wb") in
+              * WifiPeer, an OSError main() does not catch) */
+diff --git a/src/device_control.cpp b/src/device_control.cpp
+index 62ee98b..0965fc3 100644
+--- a/src/device_control.cpp
++++ b/src/device_control.cpp
+@@ -29,6 +29,18 @@ std::string DeviceControl::control(const std::string &line)
+         std::string error;
+         return device_.flash_store().cut_at(w[1], &error) ? "ok" : "error " + error;
+     }
++    if (w[0] == "router" && w.size() == 3 && w[1] == "security") {
++        WifiPeer *router = device_.router();
++        if (!router) return "error no access point on the air (--wifi-peer ap)";
++        WifiSecurity kind;
++        if (!parse_wifi_security(w[2], kind)) return "error router security open|wpa2|mixed|wpa3";
++        if (!router->set_security(kind)) return "error " + w[2] + " needs a password (router on PASSWORD)";
++        /* As a router's: every device on it joins again, if it can. */
++        const bool on = router->on_air();
++        router->set_on_air(false);
++        if (on) router->set_on_air(true);
++        return "ok";
++    }
+     if (w[0] == "router" && (w.size() == 2 || (w.size() == 3 && w[1] == "on"))) {
+         WifiPeer *router = device_.router();
+         if (!router) return "error no access point on the air (--wifi-peer ap)";
+@@ -51,5 +63,5 @@ std::string DeviceControl::control(const std::string &line)
+         return "ok";
+     }
+     return "error unknown command: status, gpio PIN 0|1|-, outputs, cut-at KIND:ADDRESS[:N], "
+-           "router off|on [PASSWORD], clock hold|free, power off";
++           "router off|on [PASSWORD], router security KIND, clock hold|free, power off";
+ }
+diff --git a/src/device_control.h b/src/device_control.h
+index b2eb811..2c775c0 100644
+--- a/src/device_control.h
++++ b/src/device_control.h
+@@ -18,6 +18,10 @@ class WifiPeer;
+  *   router off|on [PASSWORD]  the home access point switched off, or on again;
+  *                             with a password, its password changed, every
+  *                             device on it made to join again
++ *   router security KIND      what its beacons advertise from now on: open,
++ *                             wpa2, mixed or wpa3 (WifiSecurity); all but
++ *                             open on the password it has; every device on
++ *                             it made to join again
+  *   clock hold|free           the device's time held to the wall's, or let run
+  *   power off                 the run ended ([POWER] off), its flash as it is */
+ class DeviceControl : public ControlServer::Handler {
+diff --git a/src/emulator_backend.h b/src/emulator_backend.h
+index b930ba8..4db73e2 100644
+--- a/src/emulator_backend.h
++++ b/src/emulator_backend.h
+@@ -8,6 +8,7 @@
+ 
+ struct KeyCoefs;
+ class BekenEmulator;
++class WifiPeer;
+ 
+ struct BackendInfo {
+     std::string chip, family, architecture;
+@@ -57,6 +58,9 @@ public:
+                                   const std::vector<std::pair<std::string, Bytes> > & /*mqtt_pubs*/,
+                                   const std::vector<Bytes> & /*tls_psks*/, bool /*tuya_legacy_identity_psk*/) {}
+     virtual void set_pcap_ip(const std::string & /*path*/) {}
++    /* The peer attach_wifi_peer put on the air (the home access point, as an
++     * access point), or 0 if none. */
++    virtual WifiPeer *wifi_peer() { return 0; }
+     /* Compatibility access for existing Beken-only network/UI controls. New
+      * front ends use the common interface; an ESP backend never instantiates
+      * ARM or the Beken memory/peripheral state. */
+diff --git a/src/esp/esp_backend.cpp b/src/esp/esp_backend.cpp
+index e65fc83..41cc3d8 100644
+--- a/src/esp/esp_backend.cpp
++++ b/src/esp/esp_backend.cpp
+@@ -80,6 +80,7 @@ class EspBackend : public EmulatorBackend, private DeviceControl::Device {
+         stop();
+     }
+     WifiPeer *router() { return wifi_air_.empty() ? 0 : wifi_air_.peer(0); }
++    WifiPeer *wifi_peer() { return router(); }
+     void hold_clock(bool hold) {
+         if (hold && !hold_clock_) {
+             wall_origin_ = mono_time();
+diff --git a/src/wifipeer.cpp b/src/wifipeer.cpp
+index 5f4a795..ba82b8a 100644
+--- a/src/wifipeer.cpp
++++ b/src/wifipeer.cpp
+@@ -19,6 +19,7 @@ static const u16 FC_TODS = 0x0100, FC_FROMDS = 0x0200;
+ static const u16 FC_PWRMGT = 0x1000, FC_MOREDATA = 0x2000;
+ static const int CTRL_PS_POLL = 10;
+ static const int IE_SSID = 0, IE_RATES = 1, IE_DS = 3, IE_TIM = 5, IE_ERP = 42, IE_EXT_RATES = 50, IE_RSN = 48;
++static const int IE_COUNTRY = 7, IE_HT_CAP = 45, IE_HT_OP = 61;
+ static const char *RATES_BG = "\x82\x84\x8b\x96\x0c\x12\x18\x24";
+ static const char *EXT_RATES_BG = "\x30\x48\x60\x6c";
+ static const char *LLC_SNAP = "\xaa\xaa\x03\x00\x00\x00";
+@@ -127,6 +128,14 @@ struct WifiPeer::Impl {
+     WifiPeer::LogFn logfn; void *log_ctx;
+     WifiPeer::NowFn nowfn; void *now_ctx;
+     std::string passphrase; bool have_pass;
++    /* What its access point advertises: a kind set (set_security) while it
++     * fits the password (one that takes a password, and there is one);
++     * otherwise what the password makes it, WPA2 with one, open without. */
++    WifiSecurity security; bool security_given;
++    WifiSecurity kind() const {
++        if (security_given && security != WIFI_OPEN && have_pass) return security;
++        return have_pass ? WIFI_WPA2 : WIFI_OPEN;
++    }
+     std::map<Bytes, wpa2::Authenticator *> auth;
+     /* Message 1 again, as an access point sends it until the station answers
+      * (hostapd: dot11RSNAConfigPairwiseUpdateCount 4, a second apart). */
+@@ -182,6 +191,8 @@ struct WifiPeer::Impl {
+     bool on_eapol(const Bytes &sta, const Bytes &payload);
+     int decr_for(const Bytes &dst);
+     int ap_caps();
++    /* The RSN element's body its beacons carry; empty when open. */
++    Bytes ap_rsn_body();
+     Bytes ap_ies(bool probe);
+     u64 ap_tsf(u64 now);
+     void ap_beacon(u64 now);
+@@ -405,6 +416,7 @@ Bytes WifiPeer::Impl::ap_tim() {
+ }
+ void WifiPeer::Impl::start_handshake(const Bytes &sta) {
+     wpa2::Authenticator *a = new wpa2::Authenticator(passphrase, have_ssid ? ssid : std::string("BekenSim"), ap_bssid, sta, 0, 0, logfn, log_ctx);
++    a->rsn_ie = ie(IE_RSN, ap_rsn_body());
+     auth[sta] = a;
+     log("[WIFI] station " + mac2str(sta) + " associated to a protected network; starting the four-way handshake");
+     eapol_to(sta, a->start());
+@@ -432,12 +444,34 @@ int WifiPeer::Impl::decr_for(const Bytes &dst) {
+     std::map<Bytes, Station>::iterator st = stations.find(dst);
+     return (st != stations.end() && st->second.encrypted) ? (int)wpa2::DECR_CCMP_SUCCESS : -1;
+ }
+-int WifiPeer::Impl::ap_caps() { return 0x0421 | (have_pass ? wpa2::CAP_PRIVACY : 0); }
++Bytes WifiPeer::Impl::ap_rsn_body() {
++    switch (kind()) {
++    case WIFI_WPA2: return wpa2::RSN_IE_BODY();
++    case WIFI_MIXED: return wpa2::rsn_ie_body(true, true, wpa2::RSN_MFP_CAPABLE);
++    case WIFI_WPA3: return wpa2::rsn_ie_body(false, true, wpa2::RSN_MFP_CAPABLE | wpa2::RSN_MFP_REQUIRED);
++    default: return Bytes();
++    }
++}
++int WifiPeer::Impl::ap_caps() { return 0x0421 | (kind() != WIFI_OPEN ? wpa2::CAP_PRIVACY : 0); }
++/* The elements a typical 2.4 GHz 802.11n router's beacons carry, in the
++ * order the standard gives them (802.11-2020 9.3.3.2), with hostapd's
++ * contents for a 20 MHz, two-stream network: so a frame is as long, and its
++ * RSN element as far in, as a real router's. A long name takes the RSN
++ * element past the 112 bytes an ESP8266 SDK's promiscuous callback is
++ * given of a frame. A probe response carries the same, without the TIM. */
+ Bytes WifiPeer::Impl::ap_ies(bool probe) {
+     Bytes ies = ie(IE_SSID, Bytes(have_ssid ? ssid : std::string("BekenSim"))) + ie(IE_RATES, Bytes(RATES_BG, 8)) + ie(IE_DS, Bytes(1, (char)channel));
+     if (!probe) ies += ie(IE_TIM, ap_tim());
++    /* Country: its code, all environments (' '), channels 1-13 at 20 dBm. */
++    ies += ie(IE_COUNTRY, Bytes("DE \x01\x0d\x14", 6));
+     ies += ie(IE_ERP, Bytes("\x00", 1)) + ie(IE_EXT_RATES, Bytes(EXT_RATES_BG, 4));
+-    if (have_pass) ies += ie(IE_RSN, wpa2::RSN_IE_BODY());
++    if (kind() != WIFI_OPEN) ies += ie(IE_RSN, ap_rsn_body());
++    /* HT capabilities: LDPC, SM power save off, short GI at 20 MHz, Tx STBC,
++     * one Rx STBC stream (0x01ad); A-MPDUs to 64 KB, 8 us apart (0x17);
++     * MCS 0-15 received; no extended, beamforming or antenna capabilities. */
++    ies += ie(IE_HT_CAP, Bytes("\xad\x01\x17\xff\xff", 5) + Bytes(21, '\0'));
++    /* HT operation: the primary channel, 20 MHz only, no protection, no basic MCS. */
++    ies += ie(IE_HT_OP, Bytes(1, (char)channel) + Bytes(21, '\0'));
+     return ies;
+ }
+ u64 WifiPeer::Impl::ap_tsf(u64 nowv) { if (!tsf_start_valid) { tsf_start = nowv; tsf_start_valid = true; } return nowv - tsf_start; }
+@@ -490,7 +524,8 @@ void WifiPeer::Impl::ap_mgmt(int subtype, const Bytes &da, const Bytes &sa, cons
+     if (subtype == MGMT_AUTH && body.size() >= 6) {
+         int alg = rdle16(body, 0);
+         Bytes resp;
+-        if (alg != 0) { log(strf("[WIFI] device asks for authentication algorithm %d; only open system is offered", alg)); resp = le16((u16)alg) + le16(2) + le16(13); }
++        if (alg == 3 && kind() != WIFI_OPEN && kind() != WIFI_WPA2) { log("[WIFI] device asks for SAE authentication; this access point advertises SAE but runs no SAE exchange, so it is refused"); resp = le16((u16)alg) + le16(2) + le16(13); }
++        else if (alg != 0) { log(strf("[WIFI] device asks for authentication algorithm %d; only open system is offered", alg)); resp = le16((u16)alg) + le16(2) + le16(13); }
+         else { resp = le16(0) + le16(2) + le16(0); Station s; s.state = "AUTH"; s.aid = 0; stations[sa] = s; log("[WIFI] station " + mac2str(sa) + " authenticated (open system)"); }
+         send(mgmt(MGMT_AUTH, sa, ap_bssid, ap_bssid, resp));
+     } else if (subtype == MGMT_ASSOC_REQ && body.size() >= 4) {
+@@ -501,7 +536,11 @@ void WifiPeer::Impl::ap_mgmt(int subtype, const Bytes &da, const Bytes &sa, cons
+         int status = 0;
+         /* Python formats self.ssid with %s, so an unset SSID logs as 'None' */
+         std::string ssid_s = have_ssid ? ssid : std::string("None");
+-        if (have_pass) { if (!has_rsn) { log(strf("[WIFI] station %s asks to join '%s' unprotected, but this network is protected", mac2str(sa).c_str(), ssid_s.c_str())); status = 40; } }
++        if (have_pass) {
++            if (!has_rsn && kind() == WIFI_WPA3) { log(strf("[WIFI] station %s asks to join '%s' with no RSN element, as a station without SAE does: this network is WPA3 only", mac2str(sa).c_str(), ssid_s.c_str())); status = 40; }
++            else if (!has_rsn) { log(strf("[WIFI] station %s asks to join '%s' unprotected, but this network is protected", mac2str(sa).c_str(), ssid_s.c_str())); status = 40; }
++            else if (kind() == WIFI_WPA3) { log(strf("[WIFI] station %s asks to join '%s' with a password (PSK), but this network is WPA3 only (SAE)", mac2str(sa).c_str(), ssid_s.c_str())); status = 43; }
++        }
+         else if (has_rsn) { log("[WIFI] station " + mac2str(sa) + " offers RSN (a cipher) in its association; this open BSS cannot take it"); status = 40; }
+         sit->second.aid = next_aid; next_aid++;
+         sit->second.state = status == 0 ? "ASSOC" : "AUTH";
+@@ -609,6 +648,7 @@ void WifiPeer::init(const Bytes &mac, WifiNet *wnet, bool own_wnet, InjectFn inj
+     d->logfn = log; d->log_ctx = log_ctx;
+     d->nowfn = now_us; d->now_ctx = now_ctx;
+     d->have_pass = !passphrase.empty(); d->passphrase = passphrase;
++    d->security = WIFI_OPEN; d->security_given = false;
+     d->role = role.empty() ? "auto" : role;
+     d->have_active = d->role != "auto"; d->active_role = d->have_active ? d->role : std::string();
+     d->have_ssid = !ssid.empty(); d->ssid = ssid;
+@@ -716,8 +756,33 @@ void WifiPeer::set_on_air(bool on) {
+ bool WifiPeer::on_air() const { return d->on_air; }
+ void WifiPeer::set_passphrase(const std::string &passphrase) {
+     d->passphrase = passphrase; d->have_pass = !passphrase.empty();
++    if (!d->have_pass) d->security_given = false;
+     d->log(passphrase.empty() ? std::string("[WIFI] the network is open now") : std::string("[WIFI] the network has a new password"));
+ }
++bool WifiPeer::set_security(WifiSecurity kind) {
++    if (kind != WIFI_OPEN && !d->have_pass) return false;
++    if (kind == WIFI_OPEN && d->have_pass) set_passphrase("");
++    /* Open is what no password makes it: a password given later makes it WPA2. */
++    d->security = kind; d->security_given = kind != WIFI_OPEN;
++    d->log(std::string("[WIFI] the network advertises ") + wifi_security_name(kind) + " now");
++    return true;
++}
++WifiSecurity WifiPeer::security() const { return d->kind(); }
++bool wifi_ssid_valid(const std::string &ssid) { return !ssid.empty() && ssid.size() <= 32; }
++bool parse_wifi_security(const std::string &name, WifiSecurity &out) {
++    static const WifiSecurity kinds[] = {WIFI_OPEN, WIFI_WPA2, WIFI_MIXED, WIFI_WPA3};
++    for (unsigned i = 0; i < 4; ++i) if (name == wifi_security_name(kinds[i])) { out = kinds[i]; return true; }
++    return false;
++}
++const char *wifi_security_name(WifiSecurity kind) {
++    switch (kind) {
++    case WIFI_OPEN: return "open";
++    case WIFI_WPA2: return "wpa2";
++    case WIFI_MIXED: return "mixed";
++    case WIFI_WPA3: return "wpa3";
++    }
++    return "open";
++}
+ bool WifiPeer::hears(const Bytes &address) const {
+     return d->on_air && (address == d->mac || address == d->ap_bssid);
+ }
+@@ -1148,6 +1213,184 @@ int wifipeer_selftests() {
+         WPCHECK(!A->have_pass, "and with none, the network is open");
+     }
+ 
++    printf("== the security each kind of access point advertises ==\n");
++    {
++        /* For each kind: its beacon's and probe response's privacy bit and
++         * RSN element (key managements, capabilities), and what a station
++         * with a password, which has no SAE, gets on joining. */
++        struct Kind { WifiSecurity kind; const char *pass; bool rsn; int akm1, akm2; u16 caps; } kinds[] = {
++            {WIFI_OPEN, "", false, 0, 0, 0},
++            {WIFI_WPA2, "secret123", true, wpa2::AKM_PSK, 0, 0},
++            {WIFI_MIXED, "secret123", true, wpa2::AKM_PSK, wpa2::AKM_SAE, wpa2::RSN_MFP_CAPABLE},
++            {WIFI_WPA3, "secret123", true, wpa2::AKM_SAE, 0, wpa2::RSN_MFP_CAPABLE | wpa2::RSN_MFP_REQUIRED},
++        };
++        const Bytes sta = st_mac("12:34:56:ab:cd:0a"), BC = st_mac("ff:ff:ff:ff:ff:ff");
++        for (unsigned k = 0; k < 4; ++k) {
++            const Kind &K = kinds[k];
++            u64 t = 0;
++            std::vector<Bytes> out;
++            FakeNet wnet;
++            WifiPeer ap(st_mac("02:00:00:00:00:0a"), &wnet, st_inject, &out, 0, 0, "ap", "HomeNet", 1, "", st_now, &t,
++                        0, K.pass);
++            WifiPeer::Impl *A = ap.d;
++            WPCHECK(ap.set_security(K.kind) && ap.security() == K.kind, "the kind is taken");
++            t += 200000; ap.tick(0);
++            ap.on_device_tx(A->mgmt(MGMT_PROBE_REQ, BC, sta, BC, ie(IE_SSID, Bytes("HomeNet")) + ie(IE_RATES, RATES)));
++            int seen = 0;
++            for (size_t i = 0; i < out.size(); ++i) {
++                const int st = st_subtype(out[i]);
++                if (st != MGMT_BEACON && st != MGMT_PROBE_RESP) continue;
++                ++seen;
++                const Bytes body = sl(out[i], 24, out[i].size());
++                const u16 caps = (u8)body[10] | ((u8)body[11] << 8);
++                WPCHECK(((caps & wpa2::CAP_PRIVACY) != 0) == (K.kind != WIFI_OPEN), "privacy set but on an open network");
++                Bytes rsn;
++                const bool has_rsn = ie_get(parse_ies(sl(body, 12, body.size())), IE_RSN, rsn);
++                WPCHECK(has_rsn == K.rsn, "an RSN element on every protected network, none on an open one");
++                if (!has_rsn) continue;
++                std::vector<int> akms = wpa2::rsn_akms(rsn);
++                WPCHECK(akms.size() == (K.akm2 ? 2u : 1u) && akms[0] == K.akm1 && (!K.akm2 || akms[1] == K.akm2),
++                        "its key managements: PSK, PSK and SAE, or SAE");
++                const u16 rc = (u8)rsn[rsn.size() - 2] | ((u8)rsn[rsn.size() - 1] << 8);
++                WPCHECK(rc == K.caps, "management frame protection capable when mixed, required when WPA3 only");
++            }
++            WPCHECK(seen >= 2, "a beacon and a probe response each");
++            if (K.kind == WIFI_OPEN) { ap.close(); continue; }
++            /* SAE refused; a password (PSK) association taken, but on WPA3 only. */
++            out.clear();
++            ap.on_device_tx(A->mgmt(MGMT_AUTH, A->mac, sta, A->mac, st_h3(3, 1, 0)));
++            WPCHECK(!out.empty() && st_subtype(out.back()) == MGMT_AUTH && sl(out.back(), 28, 30) == le16(13),
++                    "SAE authentication refused, status 13: no SAE exchange is run");
++            ap.on_device_tx(A->mgmt(MGMT_AUTH, A->mac, sta, A->mac, st_h3(0, 1, 0)));
++            out.clear();
++            ap.on_device_tx(A->mgmt(MGMT_ASSOC_REQ, A->mac, sta, A->mac, le16(0x0421) + le16(10) +
++                            ie(IE_SSID, Bytes("HomeNet")) + ie(IE_RATES, RATES) + ie(wpa2::IE_RSN, wpa2::RSN_IE_BODY())));
++            bool assoc = false, m1 = false;
++            for (size_t i = 0; i < out.size(); ++i) {
++                if (st_subtype(out[i]) == MGMT_ASSOC_RESP)
++                    assoc = sl(out[i], 26, 28) == le16(K.kind == WIFI_WPA3 ? 43 : 0);
++                else if (out[i].size() > 32 && wpa2::parse_eapol_key(sl(out[i], 32, out[i].size())).valid) m1 = true;
++            }
++            WPCHECK(assoc, "a PSK association answered 0, or 43 (invalid key management) on WPA3 only");
++            WPCHECK(m1 == (K.kind != WIFI_WPA3), "and the four-way handshake started where it was taken");
++            if (m1) WPCHECK(A->auth.count(sta) && A->auth[sta]->rsn_ie == ie(IE_RSN, A->ap_rsn_body()),
++                            "message 3 carries the RSN element its beacons carry, which a station checks");
++            ap.close();
++        }
++        /* Changed while it runs: the next beacon says so. */
++        u64 t = 0;
++        std::vector<Bytes> out;
++        FakeNet wnet;
++        WifiPeer ap(st_mac("02:00:00:00:00:0b"), &wnet, st_inject, &out, 0, 0, "ap", "HomeNet", 1, "", st_now, &t,
++                    0, "secret123");
++        WPCHECK(ap.security() == WIFI_WPA2, "with a password and no kind given, WPA2");
++        WPCHECK(ap.set_security(WIFI_WPA3), "then WPA3 only");
++        out.clear(); t += 200000; ap.tick(0);
++        Bytes rsn;
++        WPCHECK(!out.empty() && ie_get(parse_ies(sl(out.back(), 36, out.back().size())), IE_RSN, rsn) &&
++                wpa2::rsn_akms(rsn) == std::vector<int>(1, wpa2::AKM_SAE), "the next beacon advertises SAE only");
++        ap.set_passphrase("");
++        WPCHECK(ap.security() == WIFI_OPEN && !ap.set_security(WIFI_MIXED), "without a password, open, and no other kind");
++        /* An explicit kind holds only while it fits the password: open, then
++         * a password given, is WPA2, and a station with it joins. */
++        WPCHECK(ap.set_security(WIFI_OPEN) && ap.security() == WIFI_OPEN, "open");
++        ap.set_passphrase("secret123");
++        WPCHECK(ap.security() == WIFI_WPA2, "open, then a password: WPA2");
++        WifiPeer::Impl *B = ap.d;
++        const Bytes joiner = st_mac("12:34:56:ab:cd:0b");
++        out.clear();
++        ap.on_device_tx(B->mgmt(MGMT_AUTH, B->mac, joiner, B->mac, st_h3(0, 1, 0)));
++        ap.on_device_tx(B->mgmt(MGMT_ASSOC_REQ, B->mac, joiner, B->mac, le16(0x0421) + le16(10) +
++                        ie(IE_SSID, Bytes("HomeNet")) + ie(IE_RATES, RATES) + ie(wpa2::IE_RSN, wpa2::RSN_IE_BODY())));
++        bool joined = false;
++        for (size_t i = 0; i < out.size(); ++i)
++            if (st_subtype(out[i]) == MGMT_ASSOC_RESP) joined = sl(out[i], 26, 28) == le16(0);
++        WPCHECK(joined, "and a station with the password is taken");
++        /* mixed, off the air and on again: still mixed. */
++        WPCHECK(ap.set_security(WIFI_MIXED), "mixed");
++        ap.set_on_air(false); ap.set_on_air(true);
++        WPCHECK(ap.security() == WIFI_MIXED, "off the air and on again, still mixed");
++        /* wpa3, then open, then a password: WPA2. */
++        WPCHECK(ap.set_security(WIFI_WPA3) && ap.set_security(WIFI_OPEN) && ap.security() == WIFI_OPEN, "wpa3, then open");
++        ap.set_passphrase("secret123");
++        WPCHECK(ap.security() == WIFI_WPA2, "then a password: WPA2");
++        ap.close();
++        /* Started open on purpose (--wifi-security open), then given a password: WPA2. */
++        WifiPeer bare(st_mac("02:00:00:00:00:0c"), &wnet, st_inject, &out, 0, 0, "ap", "HomeNet", 1, "", st_now, &t, 0, "");
++        WPCHECK(bare.set_security(WIFI_OPEN), "started open");
++        bare.set_passphrase("secret123");
++        WPCHECK(bare.security() == WIFI_WPA2, "and given a password, WPA2");
++        bare.close();
++    }
++
++    printf("== beacons and probe responses as a real router's ==\n");
++    {
++        /* A network name of any legal length, and the elements a typical
++         * 2.4 GHz 802.11n router sends, in the standard's order: so a long
++         * name takes the RSN element past the first 112 bytes, which is all
++         * an ESP8266 SDK's promiscuous callback is given of a frame. */
++        WPCHECK(!wifi_ssid_valid("") && wifi_ssid_valid("a") && wifi_ssid_valid(std::string(32, 'n')) &&
++                !wifi_ssid_valid(std::string(33, 'n')), "a network name is 1 to 32 bytes");
++        const std::string longname(30, 'n');
++        const WifiSecurity kinds[] = {WIFI_OPEN, WIFI_WPA2, WIFI_MIXED};
++        for (unsigned k = 0; k < 3; ++k) {
++            u64 t = 0;
++            std::vector<Bytes> out;
++            FakeNet wnet;
++            WifiPeer ap(st_mac("02:00:00:00:00:0d"), &wnet, st_inject, &out, 0, 0, "ap", longname, 6, "",
++                        st_now, &t, 0, kinds[k] == WIFI_OPEN ? "" : "secret123");
++            WPCHECK(ap.set_security(kinds[k]), "the kind is taken");
++            WifiPeer::Impl *A = ap.d;
++            t += 200000; ap.tick(0);
++            const Bytes sta = st_mac("12:34:56:ab:cd:0d");
++            ap.on_device_tx(A->mgmt(MGMT_PROBE_REQ, BC, sta, BC, ie(IE_SSID, Bytes(longname)) + ie(IE_RATES, RATES)));
++            int seen = 0;
++            for (size_t i = 0; i < out.size(); ++i) {
++                const int st = st_subtype(out[i]);
++                if (st != MGMT_BEACON && st != MGMT_PROBE_RESP) continue;
++                ++seen;
++                /* Well formed: each element whole, the last ending the frame. */
++                std::vector<int> ids;
++                size_t p = 36, rsn_at = 0;
++                bool whole = true;
++                while (p < out[i].size()) {
++                    if (p + 2 > out[i].size() || p + 2 + (u8)out[i][p + 1] > out[i].size()) { whole = false; break; }
++                    const int id = (u8)out[i][p], len = (u8)out[i][p + 1];
++                    ids.push_back(id);
++                    if (id == IE_RSN) rsn_at = p;
++                    const Bytes v = sl(out[i], p + 2, p + 2 + len);
++                    if (id == IE_SSID) WPCHECK(v == Bytes(longname), "the whole name");
++                    if (id == IE_DS) WPCHECK(len == 1 && (u8)v[0] == 6, "the DS parameter set: its channel");
++                    if (id == IE_COUNTRY) WPCHECK(len >= 6 && len % 2 == 0 && (u8)v[3] == 1 && (u8)v[4] >= 6,
++                                                  "the country: a code, then channels from 1 taking in its own");
++                    if (id == IE_HT_CAP) WPCHECK(len == 26, "HT capabilities: 26 bytes");
++                    if (id == IE_HT_OP) WPCHECK(len == 22 && (u8)v[0] == 6, "HT operation: 22 bytes, its primary channel");
++                    p += 2 + len;
++                }
++                WPCHECK(whole && p == out[i].size(), "every element whole, none cut off");
++                std::vector<int> want;
++                const int order[] = {IE_SSID, IE_RATES, IE_DS, IE_TIM, IE_COUNTRY, IE_ERP, IE_EXT_RATES, IE_RSN,
++                                     IE_HT_CAP, IE_HT_OP};
++                for (unsigned o = 0; o < sizeof order / sizeof *order; ++o)
++                    if ((order[o] != IE_TIM || st == MGMT_BEACON) && (order[o] != IE_RSN || kinds[k] != WIFI_OPEN))
++                        want.push_back(order[o]);
++                WPCHECK(ids == want, "the elements a router sends, in the standard's order (a TIM in beacons only)");
++                if (kinds[k] == WIFI_OPEN) continue;
++                /* Its key managements, which a reader of the element wants,
++                 * past byte 112 for a 30-character name. */
++                const size_t rsn_len = (u8)out[i][rsn_at + 1];
++                const size_t akm_at = rsn_at + 2 + 2 + 4 + 2 + 4 * rdle16(out[i], rsn_at + 2 + 2 + 4) + 2;
++                WPCHECK(rsn_at + 2 + rsn_len > 112 && akm_at >= 112,
++                        "a 30-character name takes the RSN element, and its key managements, past byte 112");
++                if (st == MGMT_BEACON)
++                    printf("  beacon, %s, a 30-character name: %u bytes, the RSN element at %u, its key managements at %u\n",
++                           wifi_security_name(kinds[k]), (unsigned)out[i].size(), (unsigned)rsn_at, (unsigned)akm_at);
++            }
++            WPCHECK(seen >= 2, "a beacon and a probe response each");
++            ap.close();
++        }
++    }
++
+     printf("== a station that dozes ==\n");
+     {
+         u64 t = 0;
+diff --git a/src/wifipeer.h b/src/wifipeer.h
+index dfcb824..cf17925 100644
+--- a/src/wifipeer.h
++++ b/src/wifipeer.h
+@@ -43,6 +43,18 @@ public:
+     virtual void set_ip(const Bytes &ip) = 0;  /* empty = None */
+ };
+ 
++/* What an access point's beacons and probe responses say it takes: open;
++ * WPA2 (PSK); mixed, WPA2 and WPA3 together (PSK and SAE, management frame
++ * protection capable); WPA3 only (SAE, management frame protection
++ * required). Only PSK is joined: the peer runs no SAE exchange, so a WPA3
++ * network is seen but not joined, as by a station that has no SAE. */
++enum WifiSecurity { WIFI_OPEN, WIFI_WPA2, WIFI_MIXED, WIFI_WPA3 };
++/* "open", "wpa2", "mixed", "wpa3"; false for another name. */
++bool parse_wifi_security(const std::string &name, WifiSecurity &out);
++const char *wifi_security_name(WifiSecurity kind);
++/* Whether SSID is a legal network name: 1 to 32 bytes (802.11's SSID element). */
++bool wifi_ssid_valid(const std::string &ssid);
++
+ class WifiPeer {
+ public:
+     /* inject: hand a frame to the device's MAC. decr<0 = none. */
+@@ -83,6 +95,14 @@ public:
+     /* The network's password from now on (empty: open), as a router's
+      * changed; links already made stand until the peer is off the air. */
+     void set_passphrase(const std::string &passphrase);
++    /* What its access point advertises from now on (WifiSecurity); all but
++     * open need a password, and without one this is refused (false). A kind
++     * holds while it fits the password; otherwise, and by default, it is
++     * WPA2 with a password and open without. Open takes the password away,
++     * and a password given later makes it WPA2. Links already made stand
++     * until the peer is off the air. */
++    bool set_security(WifiSecurity kind);
++    WifiSecurity security() const;
+     /* Whether this peer's radio acknowledges a frame sent to `address`: its
+      * own, or its network's as an access point, while on the air. */
+     bool hears(const Bytes &address) const;
+diff --git a/src/wpa2.cpp b/src/wpa2.cpp
+index cee1d8f..ba9356a 100644
+--- a/src/wpa2.cpp
++++ b/src/wpa2.cpp
+@@ -39,6 +39,30 @@ const Bytes &RSN_IE_BODY()
+     }
+     return body;
+ }
++Bytes rsn_ie_body(bool psk, bool sae, u16 capabilities)
++{
++    Bytes akms;
++    if (psk) akms += OUI_RSN() + Bytes(1, (char)AKM_PSK);
++    if (sae) akms += OUI_RSN() + Bytes(1, (char)AKM_SAE);
++    return p16le(1) + OUI_RSN() + Bytes(1, (char)4)
++           + p16le(1) + OUI_RSN() + Bytes(1, (char)4)
++           + p16le((u16)(akms.size() / 4)) + akms
++           + p16le(capabilities);
++}
++std::vector<int> rsn_akms(const Bytes &body)
++{
++    std::vector<int> out;
++    if (body.size() < 8) return out;
++    size_t at = 6;
++    const size_t pairwise = (u8)body[at] | ((u8)body[at + 1] << 8);
++    at += 2 + 4 * pairwise;
++    if (at + 2 > body.size()) return out;
++    const size_t count = (u8)body[at] | ((u8)body[at + 1] << 8);
++    at += 2;
++    for (size_t i = 0; i < count && at + 4 <= body.size(); ++i, at += 4)
++        if (body.substr(at, 3) == OUI_RSN()) out.push_back((u8)body[at + 3]);
++    return out;
++}
+ const Bytes &RSN_IE()
+ {
+     static Bytes ie;
+@@ -199,7 +223,7 @@ EapolKey parse_eapol_key(const Bytes &received)
+ Authenticator::Authenticator(const std::string &passphrase, const std::string &ssid, const Bytes &ap_mac,
+                              const Bytes &sta_mac, const Bytes *anonce_in, const Bytes *gtk_in,
+                              void (*log)(void *, const std::string &), void *log_ctx)
+-    : done(false), state("INIT"), aa_(ap_mac), spa_(sta_mac), replay_(0), log_(log), log_ctx_(log_ctx)
++    : done(false), state("INIT"), rsn_ie(RSN_IE()), aa_(ap_mac), spa_(sta_mac), replay_(0), log_(log), log_ctx_(log_ctx)
+ {
+     master_ = pmk(Bytes(passphrase), Bytes(ssid));
+     if (anonce_in)
+@@ -242,7 +266,7 @@ Bytes Authenticator::on_message(const Bytes &data, bool &has_reply)
+         this->tk = tk;
+         replay_++;
+         state = "M3";
+-        Bytes wrapped = aes_key_wrap(kek_, pad_key_data(RSN_IE() + gtk_kde(gtk)));
++        Bytes wrapped = aes_key_wrap(kek_, pad_key_data(rsn_ie + gtk_kde(gtk)));
+         has_reply = true;
+         return build_eapol_key(M3, replay_, anonce, wrapped, &kck_);
+     }
+diff --git a/src/wpa2.h b/src/wpa2.h
+index 38c6ff3..09e287c 100644
+--- a/src/wpa2.h
++++ b/src/wpa2.h
+@@ -3,6 +3,7 @@
+ #define BK_WPA2_H
+ 
+ #include "common.h"
++#include <vector>
+ 
+ namespace wpa2 {
+ 
+@@ -12,6 +13,15 @@ static const u32 CAP_PRIVACY = 0x0010;
+ static const int IE_RSN = 48;
+ 
+ extern const Bytes &RSN_IE_BODY();
++/* The RSN element's body an access point advertises: CCMP-128 group and
++ * pairwise ciphers, the key managements it offers (PSK, 00-0F-AC:2; SAE,
++ * 00-0F-AC:8), and its capabilities (MFP capable 0x0080, required 0x0040). */
++static const int AKM_PSK = 2, AKM_SAE = 8;
++static const u16 RSN_MFP_REQUIRED = 0x0040, RSN_MFP_CAPABLE = 0x0080;
++Bytes rsn_ie_body(bool psk, bool sae, u16 capabilities);
++/* The key managements (00-0F-AC suite types) an RSN element's body names;
++ * empty if it is too short to name any. */
++std::vector<int> rsn_akms(const Bytes &body);
+ extern const Bytes &RSN_IE();
+ 
+ Bytes pmk(const Bytes &passphrase, const Bytes &ssid);
+@@ -53,6 +63,9 @@ public:
+     std::string state;
+     Bytes tk;
+     Bytes anonce, gtk;
++    /* The RSN element message 3 carries, which must be the one the access
++     * point advertises (RSN_IE() unless it is set to another). */
++    Bytes rsn_ie;
+     const Bytes &kek() const { return kek_; } /* empty until message 2 verified */
+ 
+ private:
+diff --git a/tests/test_device_control.cpp b/tests/test_device_control.cpp
+index e9e863e..847b1c5 100644
+--- a/tests/test_device_control.cpp
++++ b/tests/test_device_control.cpp
+@@ -1,5 +1,6 @@
+ #include "device_control.h"
+ #include "wifipeer.h"
++#include "wpa2.h"
+ #include <stdio.h>
+ 
+ /* The control port's commands, whatever the chip: each parsed and answered,
+@@ -53,6 +54,28 @@ bool answered()
+ }
+ 
+ void nothing(void *, const Bytes &, int) {}
++void kept(void *ctx, const Bytes &frame, int) { ((std::vector<Bytes> *)ctx)->push_back(frame); }
++
++const Bytes AP("\x02\x00\x00\x00\x00\x01", 6), STA("\x12\x34\x56\xab\xcd\x0d", 6);
++Bytes mgmt(u8 subtype, const Bytes &body)
++{
++    return Bytes(1, (char)(subtype << 4)) + Bytes(3, '\0') + AP + STA + AP + Bytes(2, '\0') + body;
++}
++Bytes le16(unsigned v) { return Bytes(1, (char)(v & 0xff)) + Bytes(1, (char)(v >> 8)); }
++Bytes element(int id, const Bytes &body) { return Bytes(1, (char)id) + Bytes(1, (char)body.size()) + body; }
++
++/* A station with the password authenticates and asks to join: the status
++ * the access point answers its association with (-1: none). */
++int join(WifiPeer &ap, std::vector<Bytes> &sent)
++{
++    sent.clear();
++    ap.on_device_tx(mgmt(0xB, le16(0) + le16(1) + le16(0)));
++    ap.on_device_tx(mgmt(0x0, le16(0x0421) + le16(10) + element(0, Bytes("home-wifi")) +
++                         element(1, Bytes("\x82\x84\x8b\x96", 4)) + element(48, wpa2::RSN_IE_BODY())));
++    for (size_t i = 0; i < sent.size(); ++i)
++        if ((u8)sent[i][0] == 0x10) return (u8)sent[i][26] | ((u8)sent[i][27] << 8);
++    return -1;
++}
+ 
+ bool router()
+ {
+@@ -66,14 +89,55 @@ bool router()
+     CHECK(control.control("router on short") == "error a WPA2 password is 8 to 63 characters");
+     CHECK(control.control("router on another-password") == "ok" && ap.on_air());
+     CHECK(control.control("router up") == "error router off|on [PASSWORD]");
++    /* What its beacons advertise, changed while it runs. */
++    CHECK(control.control("router security wpa3") == "ok" && ap.security() == WIFI_WPA3);
++    CHECK(control.control("router security wep") == "error router security open|wpa2|mixed|wpa3");
++    CHECK(control.control("router security open") == "ok" && ap.security() == WIFI_OPEN);
++    CHECK(control.control("router security mixed") == "error mixed needs a password (router on PASSWORD)");
++    /* Open, then a password: WPA2, as `router on PASSWORD` gives. */
++    CHECK(control.control("router on another-password") == "ok" && ap.security() == WIFI_WPA2);
++    /* Mixed, off and on: still mixed. Then WPA3, open, a password: WPA2. */
++    CHECK(control.control("router security mixed") == "ok");
++    CHECK(control.control("router off") == "ok" && control.control("router on") == "ok" && ap.security() == WIFI_MIXED);
++    CHECK(control.control("router security wpa3") == "ok" && control.control("router security open") == "ok");
++    CHECK(control.control("router on another-password") == "ok" && ap.security() == WIFI_WPA2);
+     ap.close();
+     return true;
+ }
+ }
+ 
++bool security_change_drops_stations()
++{
++    /* A device joined is made to join again when the kind changes, as a
++     * router's does; on WPA3 alone, with a password, it cannot. */
++    Fake device;
++    std::vector<Bytes> sent;
++    WifiPeer ap(AP, (netstack::NetStack *)0, kept, &sent, 0, 0, "ap", "home-wifi", 1, "", 0, 0, 0, "made-up-password");
++    device.ap = &ap;
++    DeviceControl control(device);
++    CHECK(join(ap, sent) == 0 && ap.station_count() == 1);
++    CHECK(control.control("router security mixed") == "ok" && ap.station_count() == 0 && ap.on_air());
++    CHECK(join(ap, sent) == 0);
++    CHECK(control.control("router security wpa3") == "ok" && ap.station_count() == 0);
++    CHECK(join(ap, sent) == 43);
++    /* Refused, nothing changes: the network open has no other kind. */
++    CHECK(control.control("router security open") == "ok" && control.control("router security wpa3").find("error") == 0);
++    CHECK(control.control("router off") == "ok" && control.control("router security open") == "ok" && !ap.on_air());
++    ap.close();
++    /* Started open on purpose (--wifi-security open), then given a password:
++     * WPA2, and a device with it joins. */
++    WifiPeer bare(AP, (netstack::NetStack *)0, kept, &sent, 0, 0, "ap", "home-wifi", 1, "", 0, 0, 0, "");
++    CHECK(bare.set_security(WIFI_OPEN));
++    device.ap = &bare;
++    CHECK(control.control("router on made-up-password") == "ok" && bare.security() == WIFI_WPA2);
++    CHECK(join(bare, sent) == 0);
++    bare.close();
++    return true;
++}
++
+ int device_control_tests()
+ {
+     checks = 0;
+-    if (!answered() || !router()) return -1;
++    if (!answered() || !router() || !security_change_drops_stations()) return -1;
+     return checks;
+ }

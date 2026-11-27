@@ -953,6 +953,9 @@ only to its relay switching, not to a meter seeing it.
   its config names - not that those are the device's.
 - **A Linux computer only.** `beken-emu.sh computer` is a Linux container; the
   Espressif emulator's [Windows](#on-windows) set-up has no Beken counterpart yet.
+- **WPA2 alone.** The home access point's other security kinds (mixed, WPA3,
+  `esp8266-emu.sh --wifi-security`) are bekensim's, and a Beken device still
+  runs on BekenEmulator's own engine, whose access point has none.
 
 ## The ESP8266 emulator
 
@@ -1006,6 +1009,14 @@ sends it a command, answered by a line: a button pressed, the relay read,
 the power cut at a write, the router switched off or its password changed,
 the clock held
 ([the commands](../tools/espressif/emulator/esp8266/README.md#handling-it-while-it-runs)).
+
+**Its Wi-Fi's security.** `esp8266-emu.sh --wifi-security KIND device` has
+the home access point advertise `mixed` (WPA2 and WPA3, which the device
+joins with its password) or `wpa3` (SAE only, which it sees but cannot
+join) instead of WPA2; `control router security KIND` changes it while the
+device runs, and every device on it joins again, as after a router's
+change, so a tool reading a network's security element can be tried on each
+kind.
 
 ### Known gaps (ESP8266)
 
