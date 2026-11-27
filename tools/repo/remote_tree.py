@@ -63,7 +63,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 from tools.autoflash import records  # noqa: E402
-from tools.repo import scenario_times  # noqa: E402
+from tools.repo import emulator_instances, scenario_times  # noqa: E402
 
 # Where the trees are kept on the other machine, apart from anything else
 # there: one folder each, a repository they all fetch into, and each tree's
@@ -155,10 +155,11 @@ def first_instance(command: list[str], first: int | None) -> list[str]:
 
 
 # Run there in a tree: the first of N instances of a family free of every
-# running emulator and every suite's claim (emulator_instances).
+# running emulator and every suite's claim (emulator_instances), from
+# emulator_instances.FIRST_SHARED on.
 FREE = ("import sys; from tools.repo import emulator_instances as e; "
         "f, n = sys.argv[1], int(sys.argv[2]); "
-        "print(e.first_free(e.running(f) | e.claimed_elsewhere(f), n) or '')")
+        "print(e.first_free(e.running(f) | e.claimed_elsewhere(f), n, e.FIRST_SHARED) or '')")
 
 # Run there in tree $1: its .venv made as a contributor makes theirs
 # (tools/repo/setup-dev, CONTRIBUTING.md "Setting up"), which the Espressif
@@ -548,6 +549,9 @@ def main(argv: list[str] | None = None) -> int:
     one.add_argument("name")
     one.add_argument("--family", choices=sorted(PREP), help="the emulators' family, for {first}")
     one.add_argument("--emulators", type=int, help="how many emulators the command runs, for {first}")
+    one.add_argument("--first-instance", type=int, metavar="N",
+                     help="what {first} is, not the first free instance from "
+                          f"{emulator_instances.FIRST_SHARED} on")
     one.add_argument("--detach", action="store_true", help="started, not waited for")
     one = commands.add_parser("fetch", help="the results brought back")
     one.add_argument("name")
@@ -582,7 +586,9 @@ def main(argv: list[str] | None = None) -> int:
         if args.emulators:
             if not args.family:
                 parser.error("--emulators needs --family")
-            first = free(remote, args.name, args.family, args.emulators)
+            first = args.first_instance or free(remote, args.name, args.family, args.emulators)
+        elif args.first_instance:
+            first = args.first_instance
         command = first_instance(cmd, first)
         return run(remote, args.name, shlex.join(command), args.detach)
     elif args.command == "fetch":
