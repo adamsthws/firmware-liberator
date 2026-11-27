@@ -50,11 +50,11 @@ class DeviceNetRouterTests(unittest.TestCase):
                                        "DEVICE_NET_RUN": str(Path(tmp, "run")), "DEVICE_STATE": str(state),
                                        "HOST_UID": "1000", "HOST_GID": "1000",
                                        **({"DEVICE_ENGINE": engine} if engine else {}),
+                                       **({"DEVICE_WIFI_SECURITY": security} if security else {}),
                                        **({"DEVICE_FAMILY": "esp8266", "DEVICE_FLASH": "/state/flash.bin",
                                            "DEVICE_SSID": "home-wifi", "DEVICE_PASSWORD": "made-up-password",
                                            "DEVICE_CONTROL_PORT": "7000", "DEVICE_OTP_MAC": "12:34:56:e3:8e:04",
-                                           "FAKE_STUB": esp8266,
-                                           **({"DEVICE_WIFI_SECURITY": security} if security else {})}
+                                           "FAKE_STUB": esp8266}
                                           if esp8266 else {})})
             if then is not None:
                 Path(tmp, "run", "leases").write_text("1 12:34:56:ab:cd:ef 198.18.61.50 device *\n", encoding="utf-8")
@@ -114,6 +114,19 @@ class DeviceNetRouterTests(unittest.TestCase):
                 self.assertIn(supervisor, line, engine)
             self.assertIn("--prepare", runs[0])
             self.assertIn("--own-tap tap1", runs[1])
+
+    def test_a_beken_devices_access_point_kind_reaches_bekensim_alone(self):
+        # DEVICE_WIFI_SECURITY, the one path for both families (bekensim
+        # --wifi-security): the Python engine's access point has no other kind.
+        done, calls = self.commands(engine="bekensim", security="wpa3")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        run = [line for line in calls.splitlines() if line.startswith("setpriv ") and "--state" in line][-1]
+        self.assertIn("/device_bekensim.py --state", run)
+        self.assertIn("--wifi-security wpa3", run)
+        done, calls = self.commands(security="wpa3")
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("DEVICE_WIFI_SECURITY is the bekensim engine's", done.stderr)
+        self.assertNotIn("device.py --state", calls)
 
     def test_a_network_not_a_24_is_refused(self):
         done, calls = self.commands("10.0.0.5/16")

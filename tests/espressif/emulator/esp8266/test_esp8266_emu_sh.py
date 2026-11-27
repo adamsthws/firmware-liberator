@@ -242,6 +242,14 @@ class Esp8266EmuTests(unittest.TestCase):
         self.assertEqual(done.returncode, 2)
         self.assertIn("wpa2, mixed or wpa3 (the home Wi-Fi has a password)", done.stderr)
 
+    def test_a_kind_is_for_device_alone(self):
+        # As --fresh is: elsewhere it would be quietly ignored.
+        for args in (("router", "off"), ("power", "on"), ("stop",)):
+            done = self.emu("--instance", "4", "--wifi-security", "mixed", *args)
+            self.assertEqual(done.returncode, 2, args)
+            self.assertIn("--wifi-security is for device", done.stderr)
+            self.assertEqual(self.runs(), [], args)
+
     def test_a_device_with_no_ca_made_is_refused(self):
         shutil.rmtree(self.ca)
         self.flash.write_bytes(built(0))

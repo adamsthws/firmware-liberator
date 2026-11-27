@@ -146,6 +146,11 @@ suites pass on bekensim with the same verdicts.
   - a CPU error's line (`[!] Emulation finished with python error: ...`) is
     printed once as bekensim's run ends, its exit status 1, not where the
     Python emulator met the error in its output.
+- **Its Wi-Fi's security.** `beken-emu.sh --wifi-security KIND device` has
+  the home access point advertise `mixed` (WPA2 and WPA3) or `wpa3` (SAE
+  only, which a device cannot join) instead of WPA2, as `esp8266-emu.sh`'s
+  does: `DEVICE_WIFI_SECURITY` to the device's container, bekensim's
+  `--wifi-security`. The Python engine refuses it.
 - `run` runs bekensim on a dump, and `test` refuses: bekensim's self-tests
   are the fork's own (`tools/bekensim/README.md`).
 
