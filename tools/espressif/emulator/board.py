@@ -714,6 +714,20 @@ def find_kind(key: str) -> kinds.Kind | None:
     return next((kind for kind in kinds.EVERY if kind.key == key), None) if key else None
 
 
+def killed(code: int) -> str | None:
+    """What the serial log says of QEMU ended by a signal - never the device
+    restarting itself, though device-supervisor's next line says so - or None
+    for QEMU that exited: on the guest's own reset (-no-reboot), or a power
+    cut's SIGTERM, which QEMU handles. SIGKILL comes from outside: the
+    kernel's when the container is over its memory cap (emu.sh), its biggest
+    process killed, which is QEMU."""
+    if code >= 0:
+        return None
+    name = signal.Signals(-code).name if -code in signal.valid_signals() else f"signal {-code}"
+    why = ": the container over its memory cap (emu.sh), most likely" if -code == signal.SIGKILL else ""
+    return f"board: QEMU was killed by {name}, not a restart of the device's own{why}\n"
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--chip", choices=sorted(SOCS), required=True)
@@ -728,7 +742,11 @@ def main(argv: list[str] | None = None) -> int:
     qemu = subprocess.Popen([*command, *board.qemu_args()], stdin=subprocess.DEVNULL)
     signal.signal(signal.SIGTERM, lambda *_: qemu.terminate())
     try:
-        return board.serve(qemu)
+        code = board.serve(qemu)
+        note = killed(code)
+        if note:
+            sys.stderr.write(note)
+        return code
     finally:
         if qemu.poll() is None:
             qemu.kill()

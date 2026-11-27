@@ -1078,6 +1078,19 @@ it. That is close to the 70-90 s after which a real S60TPG once stopped
 answering ([above](#what-it-covers-espressif)), which is why `report` lists each
 scenario's longest.
 
+An emulated device that seemed to restart with nothing on its serial
+output, while the tool looked for it on its own network, had not
+restarted at all: the kernel killed QEMU, the emulator's container over
+its cap, as the tool swept a network for the device, a ping for each
+address at once. The supervisor took QEMU's end for the device's own
+restart. The serial log now says so (`board: QEMU was killed by
+SIGKILL`), and the sweep starts no process an address (`SWEEP_BATCH` in
+`tools/autoflash/hostsys.py`). Measured since, page cache aside, an S60
+found on its own network held at most 216 MB under its 256 MB cap; a
+MINIR4, read out found on its own network, 372 MB uncapped, at the edge of
+its 350 MB cap, so its cap was raised (`memory` in
+`tools/espressif/emulator/emu.sh`).
+
 #### Still open (Espressif)
 
 - **An update command ignored.** Now and then the stock device, back on

@@ -345,7 +345,7 @@ its own with its own MAC (02:53:36:30:00:02).
   |---|---|---|
   | QEMU | `qemu-system-riscv32`, machine `esp32c3-picsimlab` | `qemu-system-xtensa`, machine `esp32-picsimlab` |
   | eFuse file | 1024 bytes (a shorter one is padded) | 124 bytes, as it is |
-  | Container memory | 256 MB | 350 MB (it peaked at 250 MB; see [below](#what-a-classic-esp32-needed)) |
+  | Container memory | `memory` in `emu.sh` | `memory` in `emu.sh` (see [below](#what-a-classic-esp32-needed)) |
 - **`softap-status`: the device's own network is visible.** It reads QEMU's
   output and keeps the name of the network the device broadcasts, from the
   fork's `guest SoftAP` lines, for the `nmcli` stand-in and `wifi join`.
@@ -505,6 +505,7 @@ Each fix is general, not per device:
 | `abort()` straight after `Disabling RNG` | external RAM missing | `psram_mb` on the kind |
 | `This chip is revision 0` on an ESP32-C3 | emulated eFuses too old | the revision the app's header asks for |
 | QEMU killed part way through a download, which looks like the device restarting | its container held under 256 MB | 350 MB for a classic ESP32 |
+| A device restarting with nothing on its serial output, while the tool looks for it on a network (`board: QEMU was killed by SIGKILL` before the restart) | its container over its cap: the tool's sweep then pinged each address at once, some 100 MB for a moment, and a classic ESP32 found on its own network needs 372 MB | the sweep without a process an address (`hostsys.sweep`), and `memory` in `emu.sh` |
 | Tasmota finds no CSE7761 ("C61: Rx none") | a UART on REF_TICK held what it received 64 times its RX timeout | `patches/0006` |
 | A flash write about three times as slow as an ESP32-C3's, the 4 MB backup read 22 s | every SPI transaction and cache sync searched the whole object tree for the flash-encryption device | `patches/0008` |
 

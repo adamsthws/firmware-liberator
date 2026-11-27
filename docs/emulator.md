@@ -82,7 +82,7 @@ real device off before using `--cloud`.
 | | The emulator alone | With Windows beside it ("Windows from Linux") |
 |---|---|---|
 | Processor | any 64-bit one Docker runs on | x86-64 with hardware virtualisation (AMD-V/SVM or Intel VT-x) switched on in the firmware, so Linux has `/dev/kvm` |
-| Memory | 256 MB for an ESP32-C3, 350 MB for a classic ESP32: the emulator's cap | 3.3 GB at most: Windows 2 GB, QEMU and the disk tools 1 GB, an ESP32-C3's emulator 256 MB. An 8 GB laptop with a desktop open manages it |
+| Memory | the emulator's cap (`memory` in `tools/espressif/emulator/emu.sh`, by chip) | 3.3 GB at most: Windows 2 GB, QEMU and the disk tools 1 GB, an ESP32-C3's emulator's cap. An 8 GB laptop with a desktop open manages it |
 | Processors | 2, the emulator's cap | 2 more for Windows (caps, shared with everything else, not set aside) |
 | Disk | about 0.5 GB: the image, and the device's state under `captures/emulation/state/` | about 30 GB free while Windows installs; then about 21 GB: the ISO 8.2 GB, the layers 10.8, 0.9 and 0.4 GB, the images 0.8 GB |
 | Downloads | the emulator's image, or the QEMU fork's source where the image has to be built, once | Microsoft's ISO (8.2 GB), Windows Terminal (12 MB) and virtio-win's guest tools (32 MB), once; Python (11 MB) and OpenVPN (6 MB) each time a layer that gets them is set up |
@@ -264,7 +264,10 @@ backup.
   classic ESP32 checks at once. Sampled with `docker stats` every 2 seconds through
   whole conversions, an S60's emulator, its computer included, took about 0.6
   of a CPU and about 115 MB, peaking near 150 MB; a classic ESP32's runs two
-  cores and peaked at 250 MB. An S61's idles while its firmware waits, its
+  cores and peaked at 250 MB. Found on its own network, the tool looking for
+  it, an S60's held at most 216 MB and a MINIR4's 372 MB, page cache aside.
+  Over its cap the kernel kills QEMU, which the serial log shows as
+  `board: QEMU was killed by SIGKILL`, then the device restarting itself. An S61's idles while its firmware waits, its
   clock held to real time, yet more than one a core still loses. The same
   16 Beken fault scenarios on 8 cores: at 8 at once all passed, in 1375 s; at
   12, two batches of 13 and 15 passed, in about 1580 s; at 16, 14 passed, in

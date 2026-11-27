@@ -472,6 +472,30 @@ class ButtonTests(unittest.TestCase):
             self.assertEqual([item.name for item in Path(folder).iterdir()], ["buttons"])
 
 
+class EndTests(unittest.TestCase):
+    """How QEMU's end reaches the serial log, the supervisor's "restarted
+    itself" line after it either way."""
+
+    def end(self, qemu: str) -> subprocess.CompletedProcess:
+        """board.py run on `qemu`, a Python program standing in for QEMU."""
+        with tempfile.TemporaryDirectory() as run:
+            return subprocess.run([sys.executable, "-I", "-B", str(Path(board.__file__)), "--chip", "esp32c3",
+                                   "--run", run, "--", sys.executable, "-I", "-c", qemu],
+                                  capture_output=True, text=True, timeout=60)
+
+    def test_qemu_killed_as_the_kernel_kills_it_out_of_memory_says_so(self):
+        # The emulator's cgroup at its cap kills its biggest process, QEMU,
+        # with SIGKILL: once said nothing, and was taken for the device's own restart.
+        done = self.end("import os, signal; os.kill(os.getpid(), signal.SIGKILL)")
+        self.assertIn("QEMU was killed by SIGKILL, not a restart of the device's own", done.stderr)
+        self.assertIn("memory cap", done.stderr)
+
+    def test_qemu_that_exits_on_the_guests_reset_says_nothing(self):
+        done = self.end("pass")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertNotIn("killed", done.stderr)
+
+
 class EarlierReleaseTests(unittest.TestCase):
     def test_it_starts_under_an_earlier_releases_tool(self):
         with tempfile.TemporaryDirectory() as temp:
