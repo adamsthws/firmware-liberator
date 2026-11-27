@@ -149,6 +149,10 @@ backend refuses their options until it does.
   SDK's modem sleep sends it in a null-data frame) has its frames held and
   named in the beacons' TIM, and gets them on a PS-Poll or when it wakes;
   group frames wait for the next DTIM beacon.
+- **`0020-esp-rx-frames-wait-for-the-radio`**: `RxBacklog`, frames on the air
+  for the device that its radio, holding one, had no room for, handed to it
+  in order as it takes them, as an access point sends a frame again until
+  it is acknowledged: back to back, every second one was lost.
 
 ## Changing the fork
 

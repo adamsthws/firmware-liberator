@@ -1,0 +1,240 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Adam Matthews <52178922+adamsthws@users.noreply.github.com>
+Date: Thu, 26 Nov 2026 23:52:51 +0000
+Subject: [PATCH] esp: frames for the device wait while its radio holds one
+
+The ESP8266's receive DMA takes one frame at a time, and a frame arriving
+while it holds another was dropped. A real access point sends a frame
+again until the station acknowledges it, so nothing back to back is lost;
+here such frames wait, in order, and are handed to the radio as it takes
+them, at most 64, the oldest dropped beyond. Seen as every second TCP
+segment of a burst lost, sent again only after the sender's timeout.
+---
+ Makefile                          |  2 +
+ src/esp/esp_backend.cpp           | 11 ++++-
+ src/esp/esp_rx_backlog.cpp        | 15 +++++++
+ src/esp/esp_rx_backlog.h          | 28 +++++++++++++
+ tests/esp/test_esp_rx_backlog.cpp | 67 +++++++++++++++++++++++++++++++
+ tests/unittests.cpp               |  2 +
+ 6 files changed, 123 insertions(+), 2 deletions(-)
+ create mode 100644 src/esp/esp_rx_backlog.cpp
+ create mode 100644 src/esp/esp_rx_backlog.h
+ create mode 100644 tests/esp/test_esp_rx_backlog.cpp
+
+diff --git a/Makefile b/Makefile
+index 3186ae1..2b43fbf 100644
+--- a/Makefile
++++ b/Makefile
+@@ -78,6 +78,7 @@ BEKEN_SRC := \
+     src/beken/beken_backend.cpp
+ 
+ ESP_SHARED_SRC := \
++    src/esp/esp_rx_backlog.cpp \
+     src/esp/esp_image.cpp \
+     src/esp/esp_machine.cpp \
+     src/esp/esp_gpio.cpp \
+@@ -181,6 +182,7 @@ UNIT_SRC := \
+     tests/esp8266/test_esp8266_rom.cpp \
+     tests/esp/test_esp_flash_store.cpp \
+     tests/test_flash_store.cpp \
++    tests/esp/test_esp_rx_backlog.cpp \
+     tests/test_control.cpp \
+     tests/test_device_control.cpp \
+     tests/esp32/test_esp_aes.cpp \
+diff --git a/src/esp/esp_backend.cpp b/src/esp/esp_backend.cpp
+index d47be7a..5640aa6 100644
+--- a/src/esp/esp_backend.cpp
++++ b/src/esp/esp_backend.cpp
+@@ -1,5 +1,6 @@
+ #include "emulator_backend.h"
+ #include "esp/esp_machine.h"
++#include "esp/esp_rx_backlog.h"
+ #include "netstack.h"
+ #include "wifipeer.h"
+ #include "wpa2.h"
+@@ -38,6 +39,8 @@ class EspBackend : public EmulatorBackend, private DeviceControl::Device {
+     void *sink_context_;
+     AirBridge air_;
+     WifiAir wifi_air_;
++    /* What is on the air for the device while its radio holds a frame. */
++    RxBacklog rx_backlog_;
+     /* The peers' networks on host TAP devices (--net-tap, --own-tap), owned. */
+     TapNet *home_tap_, *own_tap_;
+     /* The device's time held to the wall's (clock hold): never ahead of it,
+@@ -110,7 +113,10 @@ class EspBackend : public EmulatorBackend, private DeviceControl::Device {
+         info.rate = 11;
+         info.channel = 1;
+         info.rssi_dbm = -40;
+-        b->machine_.receive_wifi(frame, info, 0);
++        b->rx_backlog_.arrive(frame, info);
++    }
++    static Esp8266WifiDma::ReceiveResult wifi_take(void *ctx, const Bytes &frame, const Esp8266WifiDma::RxInfo &info) {
++        return ((EspBackend *)ctx)->machine_.receive_wifi(frame, info, 0);
+     }
+     static void wifi_net_log(void *ctx, const std::string &msg) {
+         ((EspBackend *)ctx)->net_log(msg);
+@@ -181,7 +187,7 @@ public:
+     explicit EspBackend(const BuildOptions &options)
+         : machine_(options.chip == "ESP32" ? esp::CHIP_ESP32 : esp::CHIP_ESP8266),
+           options_(options), stopping_(0), paused_(0), result_(XTENSA_OK), sink_(0), sink_context_(0),
+-          home_tap_(0), own_tap_(0), hold_clock_(false), wall_origin_(0), clock_lost_us_(0), ip_pcap_(0), tuyamcu_(0), uart_at_line_start_(true), device_control_(*this) {
++          rx_backlog_(&EspBackend::wifi_take, this), home_tap_(0), own_tap_(0), hold_clock_(false), wall_origin_(0), clock_lost_us_(0), ip_pcap_(0), tuyamcu_(0), uart_at_line_start_(true), device_control_(*this) {
+         backend_info(options.chip, info_);
+         sent_[0] = sent_[1] = sent_[2] = 0;
+         air_.owner = this;
+@@ -276,6 +282,7 @@ public:
+             result_ = machine_.step();
+             if ((machine_.instructions() & 1023) == 0 || result_ != XTENSA_OK) {
+                 flush_uart();
++                rx_backlog_.retry();
+                 wifi_air_.tick(machine_.instructions());
+             }
+             if (result_ == XTENSA_WAIT && wait_for_input) sleep_ms(1);
+diff --git a/src/esp/esp_rx_backlog.cpp b/src/esp/esp_rx_backlog.cpp
+new file mode 100644
+index 0000000..eabd80e
+--- /dev/null
++++ b/src/esp/esp_rx_backlog.cpp
+@@ -0,0 +1,15 @@
++#include "esp/esp_rx_backlog.h"
++
++void RxBacklog::arrive(const Bytes &frame, const Esp8266WifiDma::RxInfo &info)
++{
++    if (waiting_.empty() && take_(ctx_, frame, info) != Esp8266WifiDma::RX_BUSY) return;
++    if (waiting_.size() >= MOST) waiting_.pop_front();
++    Item item; item.frame = frame; item.info = info;
++    waiting_.push_back(item);
++}
++
++void RxBacklog::retry()
++{
++    while (!waiting_.empty() && take_(ctx_, waiting_.front().frame, waiting_.front().info) != Esp8266WifiDma::RX_BUSY)
++        waiting_.pop_front();
++}
+diff --git a/src/esp/esp_rx_backlog.h b/src/esp/esp_rx_backlog.h
+new file mode 100644
+index 0000000..b2a843d
+--- /dev/null
++++ b/src/esp/esp_rx_backlog.h
+@@ -0,0 +1,28 @@
++#pragma once
++#include "esp8266/esp8266_wifi_dma.h"
++#include <deque>
++
++/* Frames on the air for the device that its radio had no room for yet: the
++ * ESP8266's receive DMA takes one frame at a time, and one arriving while it
++ * holds another is not heard. A real access point sends such a frame again
++ * until the station acknowledges it; here each waits, in order, until the
++ * radio takes it. At most MOST wait, the oldest dropped beyond, as an access
++ * point gives up on a frame retried too often. */
++class RxBacklog {
++public:
++    typedef Esp8266WifiDma::ReceiveResult (*Take)(void *ctx, const Bytes &frame,
++                                                  const Esp8266WifiDma::RxInfo &info);
++    static const size_t MOST = 64;
++    RxBacklog(Take take, void *ctx) : take_(take), ctx_(ctx) {}
++    /* A frame arriving: taken now if nothing waits and the radio has room. */
++    void arrive(const Bytes &frame, const Esp8266WifiDma::RxInfo &info);
++    /* As many waiting frames as the radio takes now, in order. */
++    void retry();
++    size_t waiting() const { return waiting_.size(); }
++    void clear() { waiting_.clear(); }
++private:
++    struct Item { Bytes frame; Esp8266WifiDma::RxInfo info; };
++    Take take_;
++    void *ctx_;
++    std::deque<Item> waiting_;
++};
+diff --git a/tests/esp/test_esp_rx_backlog.cpp b/tests/esp/test_esp_rx_backlog.cpp
+new file mode 100644
+index 0000000..1929515
+--- /dev/null
++++ b/tests/esp/test_esp_rx_backlog.cpp
+@@ -0,0 +1,67 @@
++#include "esp/esp_rx_backlog.h"
++#include <stdio.h>
++#include <string>
++#include <vector>
++
++/* Frames the radio was busy for wait for it, in order, instead of being lost. */
++namespace {
++int checks;
++#define CHECK(x) do { ++checks; if (!(x)) { printf("[FAIL] ESP RX backlog %s:%d: %s\n",__FILE__,__LINE__,#x); return false; } } while(0)
++
++struct Radio {
++    bool busy;
++    std::vector<std::string> heard;
++    Radio() : busy(false) {}
++};
++
++Esp8266WifiDma::ReceiveResult take(void *ctx, const Bytes &frame, const Esp8266WifiDma::RxInfo &)
++{
++    Radio *radio = (Radio *)ctx;
++    if (radio->busy) return Esp8266WifiDma::RX_BUSY;
++    radio->heard.push_back(std::string(frame.begin(), frame.end()));
++    radio->busy = true;   /* until the firmware has read it */
++    return Esp8266WifiDma::RX_ACCEPTED;
++}
++
++Bytes frame(const char *text) { return Bytes(text); }
++
++bool waits_in_order()
++{
++        Radio radio;
++        RxBacklog backlog(take, &radio);
++        Esp8266WifiDma::RxInfo info;
++        backlog.arrive(frame("one"), info);
++        CHECK(radio.heard.size() == 1 && backlog.waiting() == 0);
++        /* Two more back to back, while the radio holds the first: both wait. */
++        backlog.arrive(frame("two"), info);
++        backlog.arrive(frame("three"), info);
++        CHECK(radio.heard.size() == 1 && backlog.waiting() == 2);
++        backlog.retry();
++        CHECK(radio.heard.size() == 1);
++        /* Read, the radio takes the next, and the one after once that is read. */
++        radio.busy = false; backlog.retry();
++        CHECK(radio.heard.size() == 2 && radio.heard[1] == "two" && backlog.waiting() == 1);
++        /* One arriving while others wait goes behind them. */
++        backlog.arrive(frame("four"), info);
++        radio.busy = false; backlog.retry();
++        radio.busy = false; backlog.retry();
++        CHECK(radio.heard.size() == 4 && radio.heard[2] == "three" && radio.heard[3] == "four");
++        /* At most MOST wait: the oldest go. */
++        for (size_t i = 0; i < RxBacklog::MOST + 2; ++i) {
++            char name[16];
++            snprintf(name, sizeof(name), "%u", (unsigned)i);
++            backlog.arrive(frame(name), info);
++        }
++        CHECK(backlog.waiting() == RxBacklog::MOST);
++        radio.busy = false; backlog.retry();
++        CHECK(radio.heard.back() == "2");
++        return true;
++}
++}
++
++int esp_rx_backlog_tests()
++{
++    checks = 0;
++    if (!waits_in_order()) return -1;
++    return checks;
++}
+diff --git a/tests/unittests.cpp b/tests/unittests.cpp
+index 239dc08..1f2070f 100644
+--- a/tests/unittests.cpp
++++ b/tests/unittests.cpp
+@@ -49,6 +49,7 @@ int esp8266_watchdog_tests();
+ int esp8266_rom_tests();
+ int esp_flash_store_tests();
+ int flash_store_tests();
++int esp_rx_backlog_tests();
+ int control_tests();
+ int device_control_tests();
+ int tapnet_tests();
+@@ -102,6 +103,7 @@ int main(int argc, char **argv)
+         {"esp8266_rom", esp8266_rom_tests},
+         {"esp_flash_store", esp_flash_store_tests},
+         {"flash_store", flash_store_tests},
++        {"esp_rx_backlog", esp_rx_backlog_tests},
+         {"control", control_tests},
+         {"device_control", device_control_tests},
+         {"tapnet", tapnet_tests},
