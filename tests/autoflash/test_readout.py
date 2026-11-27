@@ -126,6 +126,21 @@ class StoppedByCtrlCTests(unittest.TestCase):
                 self.assertIn("switch it off and on to go back to Sonoff", self.said(reached))
 
 
+class StillToDoTests(unittest.TestCase):
+    """What a device read out still needs as the run ends: a Beken device
+    whose reader still stands in for Sonoff's firmware is not told to be
+    switched off and on, which would start the reader again."""
+
+    def to_do(self, reached, back):
+        state = SimpleNamespace(input=lambda key: reached if key == readout.STATE_KEY else None)
+        return readout.still_to_do(SimpleNamespace(state=state), back)
+
+    def test_by_where_the_device_was_left(self):
+        self.assertEqual(self.to_do("read", True), "")
+        self.assertEqual(self.to_do("read", False), readout.SWITCH_OFF_AND_ON)
+        self.assertEqual(self.to_do(readout.REPLACED, False), readout.RUN_AGAIN)
+
+
 class PackageTests(unittest.TestCase):
     def test_the_prepared_files_go_in_as_they_are(self):
         files = unpacked(readout.package(MANIFEST, FILES))

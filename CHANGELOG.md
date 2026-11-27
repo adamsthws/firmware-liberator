@@ -61,6 +61,12 @@ check.
   failing to start, say - stops the run as soon as the device answers with
   its old release again, saying so. Before, the run waited the whole three
   minutes for a release that was not coming.
+- A readout of a Beken device whose readout firmware is still there after it
+  was told to put Sonoff's firmware back - the device's bootloader turning
+  Sonoff's firmware down, say - says so within a minute, and that running the
+  readout again puts it back. Before, it waited five minutes for eWeLink to
+  show the device online, then said to switch it off and on, which starts the
+  readout firmware again.
 
 ## 3.3.0
 
