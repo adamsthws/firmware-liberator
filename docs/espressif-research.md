@@ -1071,6 +1071,34 @@ the `ea` format (`tools/espressif/esp8266_image.py`):
   own update therefore has a window from its start: a power cut takes the
   command with RTC memory, and what is left until the copy ends starts
   nothing.
+- **Tasmota's power-cycle counter lies in that staging area.** Its flash
+  map (`tasmota/tasmota_support/settings.ino`, "Next 32k is overwritten by
+  OTA") puts the counter at `SETTINGS_LOCATION - CFG_ROTATES`, 0xF3000 on
+  1 MB, below its settings, and the update stages up to the last of them
+  (0xFB000). A boot it counts writes 4 bytes there as it starts, and at
+  `POWER_CYCLE_TIME` (8 s, `tasmota/include/tasmota.h` line 216) of uptime
+  `UpdateQuickPowerCycle(false)` (settings.ino line 240, called from
+  `support_tasmota.ino` line 1136) erases the sector. Once an update has
+  succeeded, Tasmota restarts into eboot's copy only some 4 s later
+  (`restart_flag = 5`, support_tasmota.ino line 1533). An update whose
+  staging has passed 0xF3000 when the erase comes, before that restart,
+  loses that sector of its image, and eboot copies the damage over the app.
+  Seen in the emulator: lite 16.0.0 updating to minimal as Wi-Fi joined,
+  about 4 s after boot, lost 0x54000 to 0x55000 of the image; the minimal
+  build stopped at its first instructions. That run's logs were not kept.
+  Started 30 s after boot, the update was whole. The rule is in
+  `tools/espressif/esp8266_tasmota.py`: `update_wait` says how long to wait
+  by the uptime Tasmota reports, and the ESP8266 plans will use it when
+  they are written. Tasmota itself does not wait, in 16.0.0 or in its
+  development branch (66adc85b, 27 November 2026), where `Upgrade` goes
+  ahead whatever the uptime; `SetOption65 1`, which turns the counter off,
+  avoids it too. Not reported upstream yet. To reproduce on a 1 MB device
+  on Tasmota lite: serve `tasmota-minimal.bin` on the local network, then
+  `Backlog OtaUrl http://SERVER/tasmota-minimal.bin; Rule1 ON
+  Wifi#Connected DO Upgrade 1 ENDON; Rule1 1`, and power the device off and
+  on. If the download ends before 8 s of uptime and the restart comes
+  after it (a fast local server), the image is damaged; in the emulator the
+  device then started nothing.
 
 Power cut at each write ([cut-at](../tools/espressif/emulator/esp8266/README.md#handling-it-while-it-runs)),
 then started again:
