@@ -899,9 +899,12 @@ class PersonTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             log = Path(tmp, "run.log")
             notes, did, clock = {}, [], [100.0]
-            person = fault_suite.Person(SimpleNamespace(runs=lambda: [log], computer="a-computer"), notes)
+            instance = SimpleNamespace(runs=lambda: [log], computer="a-computer",
+                                       power=lambda how: did.append(f"power {how}"))
+            person = fault_suite.Person(instance, notes, Path(tmp, "scenario.log"))
             person.wifi = lambda *args: did.append(" ".join(args)) or joins_take or args[0] != "join"
-            with mock.patch.object(fault_suite.time, "monotonic", side_effect=lambda: clock[0]):
+            with mock.patch.object(fault_suite.time, "monotonic", side_effect=lambda: clock[0]), \
+                    mock.patch.dict(fault_suite.fault_verdicts.SWITCH_TAKES, switch_now=0.0, readout_switch=0.0):
                 for events in looks_at:
                     write_events(log.parent, *events)
                     person.look()
@@ -924,6 +927,14 @@ class PersonTests(unittest.TestCase):
     def test_asked_again_after_a_join_it_is_joined_again(self):
         did, _ = self.watch([self.JOINED, self.JOINED + self.ASKED[1:]])
         self.assertEqual(did, ["join"])
+
+    def test_the_device_is_switched_off_and_on_when_a_run_asks_as_it_waits_once_each_ask(self):
+        # As the Espressif suite's person (fault_verdicts.Switching).
+        asked = [("run", {}), ("switch", {"now": True})]
+        did, notes = self.watch([asked, asked, asked + [("switch", {"now": True, "key": True})],
+                                 asked + [("switch", {"now": True, "key": True}), ("switch", {})]])
+        self.assertEqual(did, ["power cycle", "power cycle"])
+        self.assertEqual(notes, {"switched": 2})
 
     def test_nothing_is_done_unasked(self):
         did, _ = self.watch([[("run", {}), ("began", {"step": "K2"})]])

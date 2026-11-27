@@ -200,6 +200,39 @@ class RunEventsTests(unittest.TestCase):
         self.assertFalse(fault_verdicts.advised_to_switch(self.events("run", "began", "switch-now")))
 
 
+class SwitchingTests(unittest.TestCase):
+    """Both fault suites' person switching the device off and on as a run asks."""
+
+    NOW, READOUT, ADVICE = ({"event": "switch", "now": True}, {"event": "switch", "now": True, "key": True},
+                            {"event": "switch"})
+
+    def test_a_conversions_asks_and_a_readouts_are_counted_apart_never_advice_as_it_stops(self):
+        self.assertEqual(fault_verdicts.switches_asked([{"event": "run"}, self.NOW, self.READOUT, self.ADVICE, self.NOW]),
+                         {"switch_now": 2, "readout_switch": 1})
+
+    def test_each_ask_is_acted_on_once_after_a_persons_moment_history_never(self):
+        did, said, notes = [], [], {}
+        switching = fault_verdicts.Switching(lambda: did.append("switched"), said.append, notes)
+        stop = mock.Mock(is_set=lambda: False)
+        switching.there_before("old.log", fault_verdicts.switches_asked([self.NOW]))
+        switching.act("old.log", fault_verdicts.switches_asked([self.NOW]), stop)
+        self.assertEqual(did, [], "there before the person looked")
+        for events in ([self.NOW], [self.NOW], [self.NOW, self.READOUT]):
+            switching.act("new.log", fault_verdicts.switches_asked(events), stop)
+        self.assertEqual(did, ["switched", "switched"])
+        self.assertEqual([call.args for call in stop.wait.call_args_list],
+                         [(fault_verdicts.SWITCH_TAKES["switch_now"],), (fault_verdicts.SWITCH_TAKES["readout_switch"],)])
+        self.assertEqual(said, ["PERSON: switched the device off and on, as the run said",
+                                "PERSON: switched the device off and on, as the readout said"])
+        self.assertEqual(notes, {"switched": 2})
+
+    def test_not_done_once_the_scenario_is_over(self):
+        did = []
+        switching = fault_verdicts.Switching(lambda: did.append("switched"), lambda text: None, {})
+        switching.act("run.log", {"switch_now": 1, "readout_switch": 0}, mock.Mock(is_set=lambda: True))
+        self.assertEqual(did, [])
+
+
 class UnexpectedTests(unittest.TestCase):
     def test_an_error_nobody_foresaw_by_its_words_or_its_runs_own_outcome(self):
         said = "[10:00:00] FAILED: something unexpected went wrong: KeyError: 'safeboot'\n"

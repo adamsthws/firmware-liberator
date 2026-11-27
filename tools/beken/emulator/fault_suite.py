@@ -1076,15 +1076,23 @@ class Person(threading.Thread):
     """As a person at the computer: joins the device's own network when a run
     says to - again while the run still waits, should a try not take - and goes
     back to the home network when it says that, from the computer's Wi-Fi
-    menu (computer/bin/wifi). What it did goes in `notes`. What the run asks it
-    reads from the run's events (output.EVENTS: join, joined, home)."""
+    menu (computer/bin/wifi); and switches the device off and on when a run
+    asks as it waits, as the Espressif suite's person does
+    (fault_verdicts.Switching). What it did goes in `notes`, and its switching
+    in the scenario's `log`. What the run asks it reads from the run's events
+    (output.EVENTS: join, joined, home, switch)."""
 
-    def __init__(self, instance: Instance, notes: dict):
+    def __init__(self, instance: Instance, notes: dict, log: Path):
         super().__init__(daemon=True)
-        self.instance, self.notes = instance, notes
+        self.instance, self.notes, self.log = instance, notes, log
         self.done = threading.Event()
         self.acted: dict[Path, tuple[int, int]] = {}   # each run's joins asked and homes told, done
         self.tried = -JOIN_AGAIN_EVERY                  # when a join was last tried
+        self.switching = fault_verdicts.Switching(lambda: self.instance.power("cycle"), self.say, notes)
+
+    def say(self, text: str) -> None:
+        with open(self.log, "a", encoding="utf-8") as out:
+            out.write(f"{time.strftime('%T')} {text}\n")
 
     def wifi(self, *args: str) -> bool:
         """`wifi ARGS` on the computer, as your user with its Wi-Fi's rights."""
@@ -1107,7 +1115,9 @@ class Person(threading.Thread):
         logs = self.instance.runs()
         if not logs:
             return
-        found = [item["event"] for item in output.events(logs[-1].parent)]
+        events = output.events(logs[-1].parent)
+        self.switching.act(logs[-1], fault_verdicts.switches_asked(events), self.done)
+        found = [item["event"] for item in events]
         asked, told = found.count("join"), found.count("home")
         joined, homed = self.acted.get(logs[-1], (0, 0))
         if told > homed:
@@ -1137,7 +1147,7 @@ def run_scenario(instance: Instance, sc: dict) -> dict:
     if not instance.start(source):
         notes["memory"] = memory.note()
         return dict(verdict="NOT-READY", notes=notes)
-    person = Person(instance, notes)
+    person = Person(instance, notes, log)
     person.start()
     if target == "readout":
         outcome = readout_scenario(instance, sc, log, notes)

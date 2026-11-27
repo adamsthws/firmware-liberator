@@ -138,6 +138,51 @@ def advised_to_switch(events: list[dict]) -> bool:
     return any(item["event"] == "switch" and not item.get("now") for item in events[began + 1:])
 
 
+def switches_asked(events: list[dict]) -> dict[str, int]:
+    """How often a run's events (output.EVENTS) asked the person to switch the
+    device off and on while it waited (output.asking_to_switch_now): during a
+    conversion ("switch_now"), and a readout, which waits for a key once it is
+    done ("readout_switch")."""
+    def count(**fields: object) -> int:
+        return sum(all(item.get(k) == v for k, v in fields.items()) for item in events)
+    return {"switch_now": count(event="switch", now=True) - count(event="switch", now=True, key=True),
+            "readout_switch": count(event="switch", now=True, key=True)}
+
+
+# How long a person takes to switch the device off and on once a run asks
+# (switches_asked): a conversion's ask they read, and get up for; a readout's
+# says what to do and waits until it is done.
+SWITCH_TAKES = {"switch_now": 30.0, "readout_switch": 5.0}
+SWITCH_ASKED_BY = {"switch_now": "run", "readout_switch": "readout"}
+
+
+class Switching:
+    """Each fault suite's person switching the device off and on as a run asks
+    it to (switches_asked), each ask once, SWITCH_TAKES after it: `switch` does
+    it on the emulator, `say` writes it in the scenario's log, and `notes`
+    counts it ("switched")."""
+
+    def __init__(self, switch: Callable[[], object], say: Callable[[str], object], notes: dict):
+        self.switch, self.say, self.notes = switch, say, notes
+        self.acted: dict[object, dict[str, int]] = {}   # each run log's asks acted on, or there before
+
+    def there_before(self, log: object, asked: dict[str, int]) -> None:
+        """`log`'s asks so far are history, from before the person looked: never acted on."""
+        self.acted[log] = {what: asked[what] for what in SWITCH_TAKES}
+
+    def act(self, log: object, asked: dict[str, int], stop: threading.Event) -> None:
+        """Switch the device off and on for each of `log`'s asks not yet acted on."""
+        done = self.acted.setdefault(log, dict.fromkeys(SWITCH_TAKES, 0))
+        for what, takes in SWITCH_TAKES.items():
+            if asked[what] > done[what]:
+                done[what] = asked[what]
+                stop.wait(takes)
+                if not stop.is_set():
+                    self.switch()
+                    self.say(f"PERSON: switched the device off and on, as the {SWITCH_ASKED_BY[what]} said")
+                    self.notes["switched"] = self.notes.get("switched", 0) + 1
+
+
 def waits(events: Iterable[dict], since: float) -> list[str]:
     """The explained waits (output.working's "wait" events) runs went through
     from `since` (seconds since the epoch) on, each once: which a scenario
