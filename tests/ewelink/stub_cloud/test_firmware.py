@@ -35,6 +35,18 @@ class ReadTests(unittest.TestCase):
             self.assertEqual(firmware.read(path), firmware.Update("1.2.0", wrapped))
 
 
+    def test_an_esp8266_update_is_read_from_its_two_files_and_version(self):
+        from tools.ewelink.stub_cloud import firmware
+        with tempfile.TemporaryDirectory() as directory:
+            here = Path(directory)
+            (here / "user1.bin").write_bytes(b"one")
+            (here / "user2.bin").write_bytes(b"two")
+            self.assertIsNone(firmware.read_slots(here))
+            (here / "version").write_text("9.0.0\n", encoding="utf-8")
+            update = firmware.read_slots(here)
+        self.assertEqual(update, firmware.Update("9.0.0", b"one", b"two"))
+
+
 class VersionTests(unittest.TestCase):
     def test_the_apps_own_version_or_else_the_recorded_one(self):
         from tests.espressif.test_dump_stock_flash import esp_image

@@ -108,6 +108,120 @@ class FirmwareOfferTests(unittest.TestCase):
             server.server_close()
 
 
+class SlotsOfferTests(unittest.TestCase):
+    """An ESP8266's update: two files, each linked for one app slot, offered
+    over plain http and served a range at a time, as its updater takes them."""
+
+    def setUp(self):
+        from tools.ewelink.stub_cloud.firmware import Update
+        self.update = Update("9.0.0", b"linked for user1", b"linked for user2")
+        self.stub = stub_server.Stub("192.0.2.1", 443, 10, {"deviceid": "1000abcdef"}, lambda: self.update,
+                                     file_base="http://192.0.2.1")
+
+    def test_both_files_are_offered_by_name_with_their_lower_case_sha256(self):
+        body = json.dumps({"deviceInfoList": [{"deviceid": "1000abcdef", "model": "m", "version": "3.8.2"}]})
+        offer, = self.stub.ota_query(body.encode())["data"]["otaInfoList"]
+        self.assertEqual([(item["name"], item["downloadUrl"], item["digest"]) for item in offer["binList"]],
+                         [(name, f"http://192.0.2.1{self.stub.ota_path(name)}", hashlib.sha256(data).hexdigest())
+                          for name, data in (("user1.bin", b"linked for user1"), ("user2.bin", b"linked for user2"))])
+        self.assertEqual(self.stub.ota_file(self.stub.ota_path("user2.bin"), "deviceid=0"), b"linked for user2")
+
+    def test_an_update_put_there_while_it_runs_is_offered(self):
+        self.update = None
+        self.assertIsNone(self.stub.ota_file(self.stub.ota_path("user2.bin"), "deviceid=0"))
+        from tools.ewelink.stub_cloud.firmware import Update
+        self.update = Update("9.0.0", b"a", b"b")
+        self.assertEqual(self.stub.ota_file(self.stub.ota_path("user2.bin"), "deviceid=0"), b"b")
+
+    def test_an_update_read_each_time_is_read_once_a_request(self):
+        reads = []
+
+        def read():
+            reads.append(1)
+            return self.update
+        stub = stub_server.Stub("192.0.2.1", 443, 10, {"deviceid": "1000abcdef"}, read, file_base="http://192.0.2.1")
+        path = stub.ota_path("user2.bin")
+        reads.clear()
+        self.assertEqual(stub.ota_file(path, "deviceid=0"), b"linked for user2")
+        self.assertEqual(len(reads), 1)
+        reads.clear()
+        body = json.dumps({"deviceInfoList": [{"deviceid": "1000abcdef", "model": "m", "version": "3.8.2"}]})
+        offer, = stub.ota_query(body.encode())["data"]["otaInfoList"]
+        self.assertEqual(len(reads), 1)
+        self.assertEqual(len(offer["binList"]), 2)
+
+    def test_a_plain_get_or_an_http_1_0_one_is_answered_and_closed_at_once(self):
+        import socket
+        server = stub_server.PlainServer(("127.0.0.1", 0), stub_server.Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        link = f"{self.stub.ota_path('user1.bin')}?deviceid=0"
+        try:
+            with mock.patch.object(stub_server.Handler, "stub", self.stub, create=True), \
+                    mock.patch.object(stub_server, "log"):
+                for asked in (f"GET {link} HTTP/1.1\r\nHost: x\r\n\r\n",
+                              f"GET {link} HTTP/1.0\r\nRange: bytes=0-5\r\n\r\n",
+                              f"GET {link.replace('ota/rom/', 'ota/rom/0')} HTTP/1.1\r\nRange: bytes=0-5\r\n\r\n",
+                              f"GET {link} HTTP/1.1\r\nRange: bytes=99-\r\n\r\n"):
+                    with self.subTest(asked=asked.split("\r\n")[:2]):
+                        with socket.create_connection(server.server_address, timeout=5) as sock:
+                            sock.sendall(asked.encode())
+                            sock.settimeout(2)   # well short of REQUEST_TIMEOUT
+                            got = b""
+                            while True:
+                                chunk = sock.recv(65536)
+                                if not chunk:
+                                    break     # closed by the stub
+                                got += chunk
+                        self.assertTrue(got.startswith(b"HTTP/1.1 "), got[:40])
+                        self.assertIn(b"Connection: close", got)
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    def test_a_range_is_answered_with_a_206_of_it(self):
+        server = stub_server.PlainServer(("127.0.0.1", 0), stub_server.Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        link = f"http://127.0.0.1:{server.server_address[1]}{self.stub.ota_path('user2.bin')}?deviceid=0"
+        try:
+            with mock.patch.object(stub_server.Handler, "stub", self.stub, create=True), \
+                    mock.patch.object(stub_server, "log"):
+                asked = urllib.request.Request(link, headers={"Range": "bytes=7-9"})
+                with urllib.request.urlopen(asked, timeout=10) as reply:
+                    self.assertEqual((reply.status, reply.headers["Content-Range"], reply.read()),
+                                     (206, "bytes 7-9/16", b"for"))
+                with self.assertRaises(urllib.error.HTTPError) as refused:
+                    urllib.request.urlopen(urllib.request.Request(link, headers={"Range": "bytes=99-"}), timeout=10)
+                self.assertEqual((refused.exception.code, refused.exception.headers["Content-Range"]),
+                                 (416, "bytes */16"))
+                refused.exception.close()
+        finally:
+            server.shutdown()
+            server.server_close()
+
+
+    def test_ranges_follow_each_other_on_one_connection(self):
+        import http.client
+        server = stub_server.PlainServer(("127.0.0.1", 0), stub_server.Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        link = f"{self.stub.ota_path('user1.bin')}?deviceid=0"
+        connection = http.client.HTTPConnection("127.0.0.1", server.server_address[1], timeout=10)
+        try:
+            with mock.patch.object(stub_server.Handler, "stub", self.stub, create=True), \
+                    mock.patch.object(stub_server, "log"):
+                for asked, got in (("bytes=0-5", b"linked"), ("bytes=7-9", b"for")):
+                    connection.request("GET", link, headers={"Range": asked})
+                    reply = connection.getresponse()
+                    self.assertEqual((reply.status, reply.getheader("Connection"), reply.read()),
+                                     (206, "keep-alive", got))
+                connection.request("GET", link, headers={"Range": "bytes=0-0", "Connection": "close"})
+                reply = connection.getresponse()
+                self.assertEqual((reply.getheader("Connection"), reply.read()), ("close", b"l"))
+        finally:
+            connection.close()
+            server.shutdown()
+            server.server_close()
+
+
 class ListenerTests(unittest.TestCase):
     """--plain-bind serves the same in plaintext beside the first socket: where
     the Espressif emulator's readout API fetches an offered file."""
@@ -393,6 +507,18 @@ class SignInTests(unittest.TestCase):
         self.stub.account_login()
         self.handler._app_message(conn, {"action": "userOnline", "at": first})
         self.assertEqual(json.loads(conn.send.call_args.args[0])["error"], 401)
+
+
+class RegisterTests(unittest.TestCase):
+    def test_a_register_is_answered_with_the_accounts_key(self):
+        stub = stub_server.Stub("192.0.2.1", 443, 10, {"deviceid": "1000abcdef", "apikey": "account-key"})
+        reply = stub.ws_reply({"action": "register", "deviceid": "1000abcdef", "apikey": "device-key"})
+        self.assertEqual((reply["apikey"], reply["config"]), ("account-key", {"hb": 1, "hbInterval": 10}))
+
+    def test_with_no_account_known_the_devices_own_key_comes_back(self):
+        stub = stub_server.Stub("192.0.2.1", 443, 10)
+        reply = stub.ws_reply({"action": "register", "deviceid": "1000abcdef", "apikey": "device-key"})
+        self.assertEqual(reply["apikey"], "device-key")
 
 
 class TimeZoneTests(unittest.TestCase):
