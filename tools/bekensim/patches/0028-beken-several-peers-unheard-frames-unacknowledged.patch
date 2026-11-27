@@ -1,0 +1,493 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Adam Matthews <52178922+adamsthws@users.noreply.github.com>
+Date: Fri, 27 Nov 2026 16:01:40 +0000
+Subject: [PATCH] beken: several peers on the air, and what none hears
+ unacknowledged
+
+The Beken backend had one Wi-Fi peer, and every frame its MAC sent
+completed as acknowledged. Both are what a device on a home network with
+a computer beside it needs otherwise, as the Python emulator's patches
+0006 and 0007 found:
+
+- A device raises a network of its own when it cannot join the home one,
+  and a computer joins it there. The emulator now keeps every peer on the
+  shared air (wifipeer.h's WifiAir): attach_wifi_peer again puts another
+  beside the first, the home network's, each handed what the device sends,
+  ticked, reset and closed with the rest. The backend's wifi_peer, which
+  --wifi-security sets (0022), is the home network's (home_peer).
+- The firmware counts beacons lost since its last acknowledged frame, so
+  with every frame acknowledged it never saw its access point go. A
+  unicast frame no peer on the air hears now completes as the hardware
+  reports one its retries were spent on: DESC_DONE with
+  RETRY_LIMIT_REACHED, not FRAME_SUCCESSFUL. The air says whether a frame
+  was heard (WifiAir::on_device_tx), as it does for the ESP backend.
+
+test_several_peers_and_frames_nobody_hears (test_gpio_emulator.cpp) and
+the MAC's own unacknowledged case (wifimac_selftests) fail without it.
+access_point_security (test_backends.cpp) shows a Beken run's beacons
+advertising what --wifi-security sets, mixed and WPA3, as an ESP run's do.
+---
+ src/beken/beken_backend.cpp        |  9 ++---
+ src/beken/emulator.cpp             |  2 +-
+ src/beken/emulator.h               |  9 ++++-
+ src/beken/emulator_build.cpp       | 17 +++++---
+ src/beken/emulator_mmio2.cpp       |  4 +-
+ src/beken/emulator_run.cpp         |  4 +-
+ src/beken/wifimac.cpp              | 33 ++++++++++++---
+ src/beken/wifimac.h                |  8 ++--
+ tests/beken/pytests.h              |  3 ++
+ tests/beken/test_gpio_emulator.cpp | 31 ++++++++++++++
+ tests/test_backends.cpp            | 65 ++++++++++++++++++++++++++++++
+ 11 files changed, 159 insertions(+), 26 deletions(-)
+
+diff --git a/src/beken/beken_backend.cpp b/src/beken/beken_backend.cpp
+index 09b041b..fd3ec91 100644
+--- a/src/beken/beken_backend.cpp
++++ b/src/beken/beken_backend.cpp
+@@ -6,11 +6,10 @@ namespace {
+ class BekenBackend : public EmulatorBackend {
+     BekenEmulator *machine_;
+     BackendInfo info_;
+-    WifiPeer *peer_;
+     NetLog net_log_;
+ public:
+     explicit BekenBackend(BekenEmulator *machine)
+-        : machine_(machine), peer_(0) { backend_info(machine->chip->name, info_); }
++        : machine_(machine) { backend_info(machine->chip->name, info_); }
+     ~BekenBackend() { machine_->close_network(); delete machine_; }
+     const BackendInfo &info() const { return info_; }
+     bool setup(std::string *err) {
+@@ -60,10 +59,10 @@ public:
+                           const std::string &pcap, const StrList &http_gets,
+                           const std::vector<std::pair<std::string, Bytes> > &mqtt_pubs,
+                           const std::vector<Bytes> &tls_psks, bool tuya_legacy_identity_psk) {
+-        peer_ = machine_->attach_wifi_peer(role, ssid, channel, peer_mac, passphrase, forwards, net_out,
+-                                           pcap, http_gets, mqtt_pubs, tls_psks, tuya_legacy_identity_psk);
++        machine_->attach_wifi_peer(role, ssid, channel, peer_mac, passphrase, forwards, net_out,
++                                   pcap, http_gets, mqtt_pubs, tls_psks, tuya_legacy_identity_psk);
+     }
+-    WifiPeer *wifi_peer() { return peer_; }
++    WifiPeer *wifi_peer() { return machine_->home_peer(); }
+     void set_pcap_ip(const std::string &path) { machine_->set_pcap_ip(path); }
+ };
+ }
+diff --git a/src/beken/emulator.cpp b/src/beken/emulator.cpp
+index 3fc1ec3..1cabad7 100644
+--- a/src/beken/emulator.cpp
++++ b/src/beken/emulator.cpp
+@@ -132,7 +132,7 @@ BekenEmulator::BekenEmulator(const Bytes &raw_flash, const Bytes &bootloader, co
+     : uart_sink(0), uart_sink_ctx(0), net_sink(0), net_sink_ctx(0), reset_count(0), has_run_error(false),
+       chip(0), cpu_(mem_), raw_flash_(raw_flash), bootloader_(bootloader), app_(app),
+       flash_page0_word0_(0), opt_(opt),
+-      exception_vector_base_(0), tuyamcu_(0), blecore_(0), wifimac_(0), wifi_peer_(0), trng_state_(0),
++      exception_vector_base_(0), tuyamcu_(0), blecore_(0), wifimac_(0), wifi_air_(0), wifi_peer_(0), trng_state_(0),
+       have_trng_(false), network_insn_offset_(0), stopping_(0), watchdog_reset_pending_(false),
+       paused_(false), resume_(true), uart_src_(0), have_resume_at_(false), resume_at_(0),
+       have_power_on_ctx_(false), deep_sleep_wake_pending_valid_(false), deep_sleep_wake_pending_pin_(-1),
+diff --git a/src/beken/emulator.h b/src/beken/emulator.h
+index a7db5e5..287a7fb 100644
+--- a/src/beken/emulator.h
++++ b/src/beken/emulator.h
+@@ -20,6 +20,7 @@
+ class BleCore;
+ class MacHw;
+ class WifiPeer;
++class WifiAir;
+ struct TxInfo;
+ namespace netstack {
+ class NetStack;
+@@ -299,6 +300,8 @@ public:
+                                const std::vector<Bytes> &tls_psks, bool tuya_legacy_identity_psk);
+     void close_network();
+     void set_pcap_ip(const std::string &path);
++    /* The home network's peer (the first attached), or 0. */
++    WifiPeer *home_peer() const { return wifi_peer_; }
+ 
+     Memory &memory() { return mem_; }
+     /* The flash outside the emulator: kept, journalled, cut (flash_store.h). */
+@@ -375,6 +378,10 @@ private:
+     BleCore *blecore_;
+     std::string ble_layout_;
+     MacHw *wifimac_;
++    /* Every peer on the air (wifipeer.h), owned: the first attached is the
++     * home network's (wifi_peer_), any after it beside it, as a station on
++     * the device's own network. 0 until a peer is attached. */
++    WifiAir *wifi_air_;
+     WifiPeer *wifi_peer_;
+     u32 trng_state_;
+     bool have_trng_;
+@@ -517,7 +524,7 @@ private:
+ 
+     /* Wi-Fi peer <-> MAC <-> IP-stack callback trampolines (ctx = this). */
+     static const u64 NET_LATENCY_US = 3000;
+-    static void wifi_on_tx(void *ctx, const Bytes &frame, const TxInfo &info);
++    static bool wifi_on_tx(void *ctx, const Bytes &frame, const TxInfo &info);
+     static void wifi_inject(void *ctx, const Bytes &frame, int decr);
+     static void wifi_net_log(void *ctx, const std::string &msg);
+     static u64 wifi_now_us(void *ctx);
+diff --git a/src/beken/emulator_build.cpp b/src/beken/emulator_build.cpp
+index 8ab09e2..79aa7e3 100644
+--- a/src/beken/emulator_build.cpp
++++ b/src/beken/emulator_build.cpp
+@@ -163,11 +163,12 @@ BekenEmulator *build_emulator(const std::string &dump_path, const BuildOptions &
+ /* -------------------------------------------------------------- network */
+ void BekenEmulator::close_network()
+ {
+-    if (wifi_peer_) {
++    if (wifi_air_) {
+         if (wifimac_)
+             wifimac_->on_tx = 0;
+-        wifi_peer_->close();
+-        delete wifi_peer_;
++        wifi_air_->close();
++        delete wifi_air_;
++        wifi_air_ = 0;
+         wifi_peer_ = 0;
+     }
+ }
+@@ -180,10 +181,10 @@ void BekenEmulator::set_pcap_ip(const std::string &path)
+ }
+ 
+ /* ----- callback trampolines (ctx = the BekenEmulator) ----- */
+-void BekenEmulator::wifi_on_tx(void *ctx, const Bytes &frame, const TxInfo &info) {
++bool BekenEmulator::wifi_on_tx(void *ctx, const Bytes &frame, const TxInfo &info) {
+     (void)info;
+     BekenEmulator *e = (BekenEmulator *)ctx;
+-    if (e->wifi_peer_) e->wifi_peer_->on_device_tx(frame);
++    return e->wifi_air_ ? e->wifi_air_->on_device_tx(frame) : true;
+ }
+ void BekenEmulator::wifi_inject(void *ctx, const Bytes &frame, int decr) {
+     BekenEmulator *e = (BekenEmulator *)ctx;
+@@ -230,6 +231,10 @@ WifiPeer *BekenEmulator::attach_wifi_peer(const std::string &role, const std::st
+                                   NET_LATENCY_US, passphrase);
+     wifimac_->on_tx = &BekenEmulator::wifi_on_tx;
+     wifimac_->on_tx_ctx = this;
+-    wifi_peer_ = peer;
++    if (!wifi_air_)
++        wifi_air_ = new WifiAir();
++    wifi_air_->add(peer);
++    if (!wifi_peer_)
++        wifi_peer_ = peer;
+     return peer;
+ }
+diff --git a/src/beken/emulator_mmio2.cpp b/src/beken/emulator_mmio2.cpp
+index faae83d..25748f0 100644
+--- a/src/beken/emulator_mmio2.cpp
++++ b/src/beken/emulator_mmio2.cpp
+@@ -400,10 +400,10 @@ void BekenEmulator::reset_peripheral_models()
+         wifimac_->have_mem = true;
+         wifimac_->log = &BekenEmulator::wifi_net_log;
+         wifimac_->log_ctx = this;
+-        if (wifi_peer_) {
++        if (wifi_air_) {
+             wifimac_->on_tx = &BekenEmulator::wifi_on_tx;
+             wifimac_->on_tx_ctx = this;
+-            wifi_peer_->device_reset(true, network_now_us());
++            wifi_air_->device_reset(true, network_now_us());
+         }
+     }
+     if (blecore_) {
+diff --git a/src/beken/emulator_run.cpp b/src/beken/emulator_run.cpp
+index a281a94..bb84340 100644
+--- a/src/beken/emulator_run.cpp
++++ b/src/beken/emulator_run.cpp
+@@ -361,8 +361,8 @@ void BekenEmulator::pacing_inner()
+                                  | (core_irq ? (1u << 29) : 0) | (ble_irq ? (1u << 30) : 0);
+         }
+         if (wifimac_) {
+-            if (wifi_peer_)
+-                wifi_peer_->tick(state.insn_count);
++            if (wifi_air_)
++                wifi_air_->tick(state.insn_count);
+             u32 lines = wifimac_->tick(state.insn_count);
+             state.pending_irqs = (state.pending_irqs & ~WIFI_LINE_MASK) | lines;
+         }
+diff --git a/src/beken/wifimac.cpp b/src/beken/wifimac.cpp
+index 1581f98..830f4f0 100644
+--- a/src/beken/wifimac.cpp
++++ b/src/beken/wifimac.cpp
+@@ -79,6 +79,8 @@ static const u32 INTERRUPT_EN_TX = 1u << 8;
+ static const u32 DONT_ENCRYPT = 1u << 30;
+ static const u32 FRAME_SUCCESSFUL_TX_BIT = 1u << 23;
+ static const u32 DESC_DONE_TX_BIT = 1u << 31;
++/* statinfo: sent, and never acknowledged within the retry limit */
++static const u32 RETRY_LIMIT_REACHED_BIT = 1u << 16;
+ static const u32 TBD_DONE_HW = 1u << 31;
+ static const u32 RX_PD_LASTBUF = 0x0001, RX_PD_DONE = 0x0002;
+ static const u32 RX_HD_DONE = 0x4000, RX_HD_SUCCESS = 0x2000, RX_HD_GA_FRAME = 0x0400;
+@@ -455,7 +457,7 @@ bool MacHw::tx_one(int q, u32 thd_addr, u64 insns)
+             tx_one(q, node, insns);
+             node = r32(node + 8);
+         }
+-        tx_done(q, thd_addr, mac2, insns);
++        tx_done(q, thd_addr, mac2, insns, true);   /* the aggregate's own status: its MPDUs carry theirs */
+         return true;
+     }
+     Bytes data;
+@@ -482,11 +484,12 @@ bool MacHw::tx_one(int q, u32 thd_addr, u64 insns)
+     if (debug)
+         dbg(strf("tx q%d thd %08x len %d frmlen %u: %s", q, thd_addr, (int)frame.size(), frmlen,
+                  hexstr(bhead(frame, 32)).c_str()));
++    bool acked = true;
+     if (on_tx) {
+         TxInfo info; info.queue = q; info.insns = insns; info.frmlen = frmlen; info.policy = pol; info.statinfo = f[15];
+-        on_tx(on_tx_ctx, frame, info);
++        acked = on_tx(on_tx_ctx, frame, info);
+     }
+-    tx_done(q, thd_addr, mac2, insns);
++    tx_done(q, thd_addr, mac2, insns, acked);
+     return true;
+ }
+ 
+@@ -508,11 +511,12 @@ Bytes MacHw::plaintext(const Bytes &data, int on_air, u32 mac2)
+     return hdr_bytes + body;
+ }
+ 
+-void MacHw::tx_done(int q, u32 thd_addr, u32 mac2, u64 insns)
++void MacHw::tx_done(int q, u32 thd_addr, u32 mac2, u64 insns, bool acked)
+ {
+     Inflight it;
+     it.done_at_us = now_us(insns) + TX_AIR_TIME_US;
+     it.queue = q; it.thd_addr = thd_addr; it.want_irq = (mac2 & INTERRUPT_EN_TX) != 0;
++    it.acked = acked;
+     tx_inflight_.push_back(it);
+ }
+ 
+@@ -526,7 +530,11 @@ void MacHw::tx_complete(u64 insns)
+         Inflight &item = tx_inflight_[i];
+         if (item.done_at_us > now) { keep.push_back(item); continue; }
+         u32 stat = r32(item.thd_addr + 60);
+-        w32(item.thd_addr + 60, stat | DESC_DONE_TX_BIT | FRAME_SUCCESSFUL_TX_BIT);
++        /* A frame nobody acknowledged completes as the hardware reports it,
++         * its retries spent: the firmware counts beacons lost since its last
++         * acknowledged frame, so with every one acknowledged it never saw its
++         * access point go. */
++        w32(item.thd_addr + 60, stat | DESC_DONE_TX_BIT | (item.acked ? FRAME_SUCCESSFUL_TX_BIT : RETRY_LIMIT_REACHED_BIT));
+         w32(item.thd_addr + 64, TX_AIR_TIME_US);
+         if (item.want_irq) { txrx_raw_ |= ac_tx_trigger(item.queue); changed = true; }
+         if (debug)
+@@ -820,10 +828,12 @@ static Bytes pack5(u32 a0, u32 a1, u32 a2, u32 a3, u32 a4)
+ 
+ struct TSent { Bytes frame; TxInfo info; };
+ static std::vector<TSent> t_sent;
+-static void t_on_tx(void *, const Bytes &f, const TxInfo &info)
++static bool t_acked = true; /* what the air answers: whether anything acknowledged it */
++static bool t_on_tx(void *, const Bytes &f, const TxInfo &info)
+ {
+     TSent s; s.frame = f; s.info = info;
+     t_sent.push_back(s);
++    return t_acked;
+ }
+ static StrList t_said;
+ static void t_log(void *, const std::string &s) { t_said.push_back(s); }
+@@ -934,6 +944,17 @@ int wifimac_selftests()
+     tcheck(t_sent.size() == 2, "newTail resumes from the last descriptor's nextfrmexseq_ptr");
+     m.tick(2000 + 5 * TX_AIR_TIME_US);
+     tcheck(!(m.lines & (1u << FIQ_MAC_TX_TRIGGER)), "a THD without INTERRUPT_EN_TX completes silently");
++    /* a frame nothing on the air acknowledges: its retries spent (this project's) */
++    const u32 THD3 = THD + 0x200;
++    wr(THD3, pack17(TX_HEADER_DESC_PATTERN, 0, 0, TBD, 0, 0, flen + 4, 0, 0, POL, 0, 0, 0, 0, 0, 0, 0));
++    t_acked = false;
++    m.write(PL + tx_head_ptr(1), THD3, 0);
++    m.write(PL + DMA_CNTRL_SET, tx_new_head(1), 2500);
++    t_acked = true;
++    m.tick(2500 + 5 * TX_AIR_TIME_US);
++    st = rd32(THD3 + 60);
++    tcheck((st & DESC_DONE_TX_BIT) && (st & RETRY_LIMIT_REACHED_BIT) && !(st & FRAME_SUCCESSFUL_TX_BIT),
++           "unacknowledged: DESC_DONE|RETRY_LIMIT_REACHED, not FRAME_SUCCESSFUL");
+     /* a protected data frame: IV and MIC space are stripped for the peer */
+     Bytes prot = frame; prot[1] = (char)((u8)prot[1] | 0x40);
+     Bytes body = prot.substr(24);
+diff --git a/src/beken/wifimac.h b/src/beken/wifimac.h
+index 44721c9..d08d497 100644
+--- a/src/beken/wifimac.h
++++ b/src/beken/wifimac.h
+@@ -25,8 +25,9 @@ public:
+ 
+     MemAccess mem;
+     bool have_mem;
+-    /* on_tx callback: a peer registers to receive transmitted frames. */
+-    void (*on_tx)(void *ctx, const Bytes &frame, const TxInfo &info);
++    /* on_tx callback: a peer registers to receive transmitted frames, and
++     * says whether anything on the air acknowledged the frame. */
++    bool (*on_tx)(void *ctx, const Bytes &frame, const TxInfo &info);
+     void *on_tx_ctx;
+     void (*log)(void *ctx, const std::string &msg);
+     void *log_ctx;
+@@ -69,6 +70,7 @@ private:
+         int queue;
+         u32 thd_addr;
+         bool want_irq;
++        bool acked;
+     };
+     std::vector<Inflight> tx_inflight_;
+     u32 rx_cur_rhd_, rx_cur_rbd_, rx_last_rhd_, rx_last_rbd_;
+@@ -98,7 +100,7 @@ private:
+     void tx_run(int q, u64 insns);
+     bool tx_one(int q, u32 thd_addr, u64 insns);
+     Bytes plaintext(const Bytes &data, int on_air, u32 mac2);
+-    void tx_done(int q, u32 thd_addr, u32 mac2, u64 insns);
++    void tx_done(int q, u32 thd_addr, u32 mac2, u64 insns, bool acked);
+     void tx_complete(u64 insns);
+     void rx_flush(u64 insns);
+     bool rx_one(const RxItem &item, u64 insns);
+diff --git a/tests/beken/pytests.h b/tests/beken/pytests.h
+index e6543b3..a788307 100644
+--- a/tests/beken/pytests.h
++++ b/tests/beken/pytests.h
+@@ -13,6 +13,7 @@
+ #include "common.h"
+ #include "platform.h"
+ #include "beken/emulator.h"
++#include "beken/wifimac.h"
+ #include "netstack.h"
+ 
+ #include <stdio.h>
+@@ -69,6 +70,8 @@ struct PyTestAccess {
+     static BleCore *blecore(E &e) { return e.blecore_; }
+     static MacHw *wifimac(E &e) { return e.wifimac_; }
+     static WifiPeer *wifi_peer(E &e) { return e.wifi_peer_; }
++    /* What the air answers for a frame the device sends: acknowledged or not. */
++    static bool on_tx(E &e, const Bytes &frame) { return E::wifi_on_tx(&e, frame, TxInfo()); }
+     static u64 &network_insn_offset(E &e) { return e.network_insn_offset_; }
+ 
+     /* Park the emulation thread between chunks so its state may be read
+diff --git a/tests/beken/test_gpio_emulator.cpp b/tests/beken/test_gpio_emulator.cpp
+index 22f9bdc..c960e02 100644
+--- a/tests/beken/test_gpio_emulator.cpp
++++ b/tests/beken/test_gpio_emulator.cpp
+@@ -320,6 +320,36 @@ static bool test_extended_bank_and_snapshot_payload()
+     return true;
+ }
+ 
++/* Several peers on the air at once (wifipeer.h's WifiAir; this project's):
++ * the home network's access point and a station beside it, each handed what
++ * the device sends, and a unicast frame acknowledged only where a peer hears
++ * its receiver's address. */
++static bool test_several_peers_and_frames_nobody_hears()
++{
++    BekenEmulator *e = make_emulator(false, true);
++    std::vector<std::pair<int, int> > forwards;
++    const std::vector<std::pair<std::string, Bytes> > none;
++    WifiPeer *home = e->attach_wifi_peer("ap", "HomeNet", 1, Bytes("\x02\x00\x00\x00\x00\x01", 6), "", forwards,
++                                         false, "", StrList(), none, std::vector<Bytes>(), false);
++    WifiPeer *station = e->attach_wifi_peer("sta", "", 1, Bytes("\x02\x00\x00\x00\x00\x02", 6), "", forwards,
++                                            false, "", StrList(), none, std::vector<Bytes>(), false);
++    PT_CHECK(home && station && home != station, "two peers attached");
++    PT_CHECK(A::wifi_peer(*e) == home, "the first is the home network's");
++    /* A data frame: frame control, duration, then the receiver's address. */
++    Bytes to_home = Bytes("\x08\x01\x00\x00", 4) + Bytes("\x02\x00\x00\x00\x00\x01", 6) + Bytes(14, '\0');
++    Bytes to_nobody = Bytes("\x08\x01\x00\x00", 4) + Bytes("\x02\x99\x99\x99\x99\x99", 6) + Bytes(14, '\0');
++    Bytes to_all = Bytes("\x08\x01\x00\x00", 4) + Bytes(6, (char)0xff) + Bytes(14, '\0');
++    PT_CHECK(A::on_tx(*e, to_home), "a frame to the home access point is acknowledged");
++    PT_CHECK(!A::on_tx(*e, to_nobody), "one to an address nobody on the air has is not");
++    PT_CHECK(A::on_tx(*e, to_all), "a group frame needs no acknowledgement");
++    home->set_on_air(false);
++    PT_CHECK(!A::on_tx(*e, to_home), "nor one to an access point off the air");
++    e->close_network();
++    PT_CHECK(A::wifi_peer(*e) == 0, "both gone with the network");
++    delete e;
++    return true;
++}
++
+ static bool test_close_network_detaches_peer_callback()
+ {
+     /* Python fakes the peer and the MAC; here a real peer is attached and
+@@ -355,6 +385,7 @@ int gpio_emulator_tests()
+         {"test_legacy_snapshot_keeps_the_slow_tick", test_legacy_snapshot_keeps_the_slow_tick},
+         {"test_extended_peripheral_decode_uses_logical_pins", test_extended_peripheral_decode_uses_logical_pins},
+         {"test_close_network_detaches_peer_callback", test_close_network_detaches_peer_callback},
++        {"test_several_peers_and_frames_nobody_hears", test_several_peers_and_frames_nobody_hears},
+     };
+     int n = (int)(sizeof(tests) / sizeof(tests[0]));
+     for (int i = 0; i < n; i++) {
+diff --git a/tests/test_backends.cpp b/tests/test_backends.cpp
+index 07a1d21..3ef817e 100644
+--- a/tests/test_backends.cpp
++++ b/tests/test_backends.cpp
+@@ -3,6 +3,8 @@
+ #include "platform.h"
+ #include "esp/esp_test_images.h"
+ #include "beken/beken_crypto.h"
++#include "wifipeer.h"
++#include "wpa2.h"
+ #include <stdio.h>
+ 
+ namespace {
+@@ -139,6 +141,68 @@ bool beken_flash_options(int &checks)
+     return true;
+ }
+ 
++/* The key managements the first beacon in the capture PCAP advertises (its
++ * RSN element's), none without one. */
++std::vector<int> beacon_akms(const std::string &pcap)
++{
++    Bytes data;
++    if (!read_file(pcap, data)) return std::vector<int>();
++    for (size_t at = 24; at + 16 <= data.size();) {
++        const size_t n = (u8)data[at + 8] | ((u8)data[at + 9] << 8) | ((u8)data[at + 10] << 16);
++        const Bytes frame = data.substr(at + 16, n);
++        at += 16 + n;
++        if (frame.size() < 36 || (u8)frame[0] != 0x80) continue;   /* not a beacon */
++        for (size_t ie = 36; ie + 2 <= frame.size(); ie += 2 + (u8)frame[ie + 1])
++            if ((u8)frame[ie] == wpa2::IE_RSN) return wpa2::rsn_akms(frame.substr(ie + 2, (u8)frame[ie + 1]));
++        break;
++    }
++    return std::vector<int>();
++}
++
++/* --wifi-security on either backend: the kind set on the peer the backend
++ * put on the air (wifi_peer, as cli.cpp sets it) is what the home access
++ * point's beacons advertise, a Beken device's as an ESP one's. */
++bool access_point_security(int &checks)
++{
++#define CHECK(c) do { ++checks; if (!(c)) { printf("[FAIL] backends:%d: %s\n", __LINE__, #c); return false; } } while (0)
++    const char *chips[] = {"BK7238", "ESP8266"};
++    struct { WifiSecurity kind; std::vector<int> akms; } kinds[2];
++    kinds[0].kind = WIFI_MIXED;
++    kinds[0].akms.push_back(wpa2::AKM_PSK);
++    kinds[0].akms.push_back(wpa2::AKM_SAE);
++    kinds[1].kind = WIFI_WPA3;
++    kinds[1].akms.push_back(wpa2::AKM_SAE);
++    for (unsigned c = 0; c < 2; ++c) {
++        for (unsigned k = 0; k < 2; ++k) {
++            BuildOptions options;
++            options.chip = chips[c];
++            options.wifi = true;   /* --wifi, as a peer needs */
++            std::string error;
++            const std::string path = make_temp_file("backend_security_", ".bin");
++            const std::string pcap = make_temp_file("backend_security_", ".pcap");
++            CHECK(write_file(path, c == 0 ? framed_flash(0x3C0000, (char)0x5a) : esp_test::uart_image(false)));
++            EmulatorBackend *backend = build_backend(path, options, 0, &error);
++            CHECK(backend != 0);
++            backend->attach_wifi_peer("ap", "HomeNet", 1, Bytes(), "secret123", std::vector<std::pair<int, int> >(),
++                                      false, pcap, StrList(), std::vector<std::pair<std::string, Bytes> >(),
++                                      std::vector<Bytes>(), false);
++            WifiPeer *home = backend->wifi_peer();
++            CHECK(home != 0 && home->set_security(kinds[k].kind));
++            home->tick();
++            if (backend->beken()) {   /* its peers' frames take NET_LATENCY_US to arrive */
++                backend->beken()->state.insn_count += 100000000;
++                home->tick();
++            }
++            delete backend;
++            CHECK(beacon_akms(pcap) == kinds[k].akms);
++            remove_file(path);
++            remove_file(pcap);
++        }
++    }
++#undef CHECK
++    return true;
++}
++
+ int backend_tests()
+ {
+     int checks = 0;
+@@ -333,6 +397,7 @@ int backend_tests()
+         delete backend;
+     }
+     CHECK(beken_flash_options(checks));
++    CHECK(access_point_security(checks));
+ #undef CHECK
+     return checks;
+ }
