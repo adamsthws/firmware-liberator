@@ -100,13 +100,6 @@ million instructions a second on one core of a laptop.
 
 ## Known gaps
 
-- **No power-save buffering.** A real access point keeps what it has for a
-  station that sleeps (802.11 power save), and says so in its beacons' TIM;
-  the peer sends at once, and a station asleep then misses it. An
-  ESP8266_RTOS_SDK station with power save on (its default, modem sleep)
-  took no ping; with it off (`esp_wifi_set_ps(WIFI_PS_NONE)`, as the helper
-  firmware has it) it did. Sonoff's firmware sleeps too (`pm open,type:2`)
-  and still answered.
 - **The donor's own network** (its `sapSsid`) is raised only in pairing
   mode, which the test flash does not start in.
 
