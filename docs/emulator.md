@@ -285,8 +285,8 @@ backup.
   `tc qdisc add dev VETH parent 1:3 handle 30: netem delay 3000ms`, and
   `tc filter add dev VETH parent 1:0 protocol arp prio 1 u32 match u32 0 0
   flowid 1:3`. One sweep's 2.5 s then always misses it.
-- **Each emulator waits for room before it starts**: 250 MB of free memory
-  for an ESP32-C3, 350 MB for a classic ESP32 or the S61 (each about 100 MB
+- **Each emulator waits for room before it starts**: the free memory `room`
+  in `emu.sh` names for an Espressif chip, 350 MB for the S61 (about 100 MB
   over the most one was measured to use with its computer;
   `AUTOFLASH_EMULATOR_MIN_FREE_MB` asks for another amount), and a load under
   twice the computer's cores. After ten minutes (`AUTOFLASH_EMULATOR_ROOM_WAIT`,

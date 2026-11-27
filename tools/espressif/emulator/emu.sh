@@ -403,12 +403,15 @@ EOF
 # in the log). Each cap is the most measured, less page cache (which the
 # kernel takes back first), and some 15% more: an ESP32-C3's, an S60 found on
 # its own network, 216 MB; a classic ESP32's, dual-core, a MINIR4 read out
-# found on its own network, 372 MB, which at 350 MB it ran at the edge of.
-memory=256m; [ "$chip" = esp32 ] && memory=440m
-# What one was measured to use with its computer through a conversion (C3 146 MB,
-# classic ESP32 249 MB), plus 100: not raised for the most found on its own
-# network (above), which the cap holds, so as many start side by side as before.
-room=250; [ "$chip" = esp32 ] && room=350
+# found on its own network, 272 MB with QEMU off transparent huge pages
+# (board.py), 403 MB before. Not yet measured through a whole conversion with
+# huge pages off: a run killed over its cap says so in its log.
+memory=256m; [ "$chip" = esp32 ] && memory=320m
+# What one needs free to start: a C3 was measured at 146 MB with its computer
+# through a conversion, a classic ESP32 at 249 MB with huge pages on, plus 100
+# for the C3; the classic ESP32 the same, as huge pages off took its readout
+# from 403 MB to 272 MB, so as many of each start side by side.
+room=250
 wait_for_room "$room"
 # The API's own code beside it, for the tool's readouts (emulator-room.sh), as
 # long as the emulator runs. Not for Windows as the computer: the tool runs

@@ -504,7 +504,7 @@ Each fix is general, not per device:
 | `A stack overflow in task colink task` during TLS | the firmware's stack is sized for eWeLink's RSA-1024 CA, not an EC one | an RSA stub CA where the firmware's is RSA |
 | `abort()` straight after `Disabling RNG` | external RAM missing | `psram_mb` on the kind |
 | `This chip is revision 0` on an ESP32-C3 | emulated eFuses too old | the revision the app's header asks for |
-| QEMU killed part way through a download, which looks like the device restarting | its container held under 256 MB | 350 MB for a classic ESP32 |
+| QEMU killed part way through a download, which looks like the device restarting | its container held under 256 MB | a classic ESP32's own cap, `memory` in `emu.sh` |
 | A device restarting with nothing on its serial output, while the tool looks for it on a network (`board: QEMU was killed by SIGKILL` before the restart) | its container over its cap: the tool's sweep then pinged each address at once, some 100 MB for a moment, and a classic ESP32 found on its own network needs 372 MB | the sweep without a process an address (`hostsys.sweep`), and `memory` in `emu.sh` |
 | Tasmota finds no CSE7761 ("C61: Rx none") | a UART on REF_TICK held what it received 64 times its RX timeout | `patches/0006` |
 | A flash write about three times as slow as an ESP32-C3's, the 4 MB backup read 22 s | every SPI transaction and cache sync searched the whole object tree for the flash-encryption device | `patches/0008` |
