@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from tools.autoflash import account, kinds, output, records
+from tools.autoflash import account, kinds, output, plans, records
 from tools.autoflash.errors import Abort, NothingWritten
 from tools.autoflash.routes import public_copies
 from tools.autoflash.runs import ROOT
@@ -93,6 +93,26 @@ def as_written(ctx: Context, step: str, image: bytes) -> bytes:
         return image
     header = rbl.header(image)
     return dataclasses.replace(header, raw_hash=header.raw_hash ^ 1).pack() + image[rbl.HEADER:]
+
+
+def installable(title: str, image: bytes) -> None:
+    """`image` (`title`, as said) checked whole as the stock bootloader checks
+    it before it writes anything, for plans.download_slot: both CRC-32s, and
+    the firmware's size and FNV-1a hash once it is decrypted and decompressed
+    (rbl.unpack), named "app"; plans.PlanError where it fails. An image whose
+    hash alone fails passes the helper's own check at /restart, which reads
+    only the CRCs, and would sit in the slot refused at every start
+    (docs/beken-research.md#what-the-bootloader-checks). Not checked here:
+    the bootloader's link address (rt_ota_custom_verify), whose field is not
+    known; an image it refuses leaves the firmware it had starting, and every
+    image a run sends is one this tool publishes, or Sonoff's own."""
+    try:
+        header = rbl.header(image)
+        rbl.unpack(image)
+    except rbl.RblError as exc:
+        raise plans.PlanError(f"{title} is not an image the bootloader installs: {exc}") from exc
+    if header.name != "app":
+        raise plans.PlanError(f"{title} is an rt_ota {header.name!r} image, not an app")
 
 
 def installer(kind: kinds.Kind) -> tuple[bytes, str]:

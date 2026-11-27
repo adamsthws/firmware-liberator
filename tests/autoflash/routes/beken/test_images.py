@@ -57,6 +57,31 @@ class ImagesTests(unittest.TestCase):
                 images.image(ctx, "esphome")
 
 
+class InstallableTests(unittest.TestCase):
+    """images.installable: an image checked as the stock bootloader checks it
+    before it writes anything, for plans.download_slot."""
+
+    def test_an_image_its_bootloader_would_refuse_is_refused_before_anything_is_sent(self):
+        import dataclasses
+        from tests.autoflash.test_plans import FAL_TABLE, SLOT, beken_image
+        from tools.autoflash import plans
+        image = beken_image()
+        images.installable("ESPHome", image)
+        spoilt = bytearray(image)
+        spoilt[rbl.HEADER + 100] ^= 0xFF
+        # Its CRCs good, its firmware not its header's hash: the bootloader
+        # refuses it before it writes anything, the helper's /restart would not.
+        header = rbl.header(image)
+        rehashed = dataclasses.replace(header, raw_hash=header.raw_hash ^ 1).pack() + image[rbl.HEADER:]
+        for bad, reason in ((bytes(spoilt), "body's CRC-32"), (rehashed, "does not match its header"),
+                            (b"no image at all", "no 'RBL' magic"),
+                            (beken_image(name="bootloader"), "an rt_ota 'bootloader' image, not an app")):
+            with self.subTest(reason=reason), self.assertRaisesRegex(plans.PlanError, reason):
+                images.installable("ESPHome", bad)
+            with self.subTest(reason=reason, planned=True), self.assertRaisesRegex(plans.PlanError, reason):
+                plans.download_slot("esphome", "ESPHome", bad, SLOT, FAL_TABLE, installable=images.installable)
+
+
 class UntestedKindTests(unittest.TestCase):
     """A kind with no public dump, no real one of which has been converted: its
     official file's table checked, and the person told, before anything is written."""
