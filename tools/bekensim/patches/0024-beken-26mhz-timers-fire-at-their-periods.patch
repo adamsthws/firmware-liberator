@@ -1,0 +1,478 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Adam Matthews <52178922+adamsthws@users.noreply.github.com>
+Date: Fri, 27 Nov 2026 13:10:15 +0000
+Subject: [PATCH] beken: the BK7238's 26 MHz timer group fires at each
+ channel's period
+
+LibreTiny's BK7238 builds (ESPHome, and this project's helper) keep their
+FreeRTOS tick on Timer 0 of the 26 MHz group, where the stock SDK and
+OpenBeken keep theirs on Timer 3. The emulator raised only Timer 3's
+status, on its fixed tick, so a LibreTiny firmware's tick never came: every
+log line said 0.000 and its first delay() never returned. Each enabled
+channel of the group (Timers 0-2) now raises its status when its
+programmed period has elapsed, with the period model the BK7252's timers
+already have. Timer 3 keeps the fixed tick, as the Python emulator's patch
+0004 has it.
+
+Timers 4 and 5 stay as they were. Sonoff's firmware enables Timer 5 once
+it starts its Wi-Fi, and the Python emulator's hooks raised its status on
+every tick; here it joins its Wi-Fi without it, and its watchdog restarts
+it if that status is raised every tick. Given their periods, the Onforu
+floodlight case's PWM readings moved, so they are left for when a firmware
+needs them.
+
+The DX-WF24A AT module blinks its P26 status LED from this group, so that
+pin is no longer asserted, as in the Python suite: only pins that never
+change are. Upstream's cases (testcase_data.cpp) are generated from its
+Python suite, so this project's changes to them are in a file of their own,
+tests/testcase_moved.cpp, applied as the runner starts, each with why; a
+change that no longer finds what it changes stops the runner.
+test_testcase_moved.cpp checks each kind of change, each that finds
+nothing, and that this project's own find upstream's cases.
+
+test_bk7238_timer0_follows_its_period (test_timers.cpp) fails without it.
+---
+ Makefile                      |  8 +++-
+ src/beken/chips.cpp           | 16 +++++---
+ src/beken/chips.h             |  4 ++
+ src/beken/emulator_mmio2.cpp  |  6 +--
+ src/beken/emulator_run.cpp    |  2 +-
+ tests/beken/test_timers.cpp   | 17 +++++++++
+ tests/self_test.cpp           |  8 ++++
+ tests/test_testcase_moved.cpp | 70 +++++++++++++++++++++++++++++++++++
+ tests/testcase_moved.cpp      | 68 ++++++++++++++++++++++++++++++++++
+ tests/testcase_moved.h        | 34 +++++++++++++++++
+ tests/unittests.cpp           |  2 +
+ 11 files changed, 223 insertions(+), 12 deletions(-)
+ create mode 100644 tests/test_testcase_moved.cpp
+ create mode 100644 tests/testcase_moved.cpp
+ create mode 100644 tests/testcase_moved.h
+
+diff --git a/Makefile b/Makefile
+index 2b43fbf..0f6d190 100644
+--- a/Makefile
++++ b/Makefile
+@@ -185,6 +185,9 @@ UNIT_SRC := \
+     tests/esp/test_esp_rx_backlog.cpp \
+     tests/test_control.cpp \
+     tests/test_device_control.cpp \
++    tests/test_testcase_moved.cpp \
++    tests/testcase_moved.cpp \
++    tests/testcase_data.cpp \
+     tests/esp32/test_esp_aes.cpp \
+     tests/esp32/test_esp_cache_faults.cpp \
+     tests/esp8266/test_esp8266_wdev.cpp \
+@@ -230,7 +233,8 @@ $(BUILD)/tests/testcase_data.o: tests/testcase_data.cpp | dirs
+ 	@mkdir -p "$(@D)"
+ 	$(CXX) $(CXXFLAGS) -fno-lto $(DEPFLAGS) -c $< -o $@
+ 
+-$(SELFTEST): $(LIB_OBJ) $(BUILD)/tests/self_test.o $(BUILD)/tests/testcase_data.o $(BUILD)/tests/report.o
++$(SELFTEST): $(LIB_OBJ) $(BUILD)/tests/self_test.o $(BUILD)/tests/testcase_data.o $(BUILD)/tests/testcase_moved.o \
++             $(BUILD)/tests/report.o
+ 	$(CXX) $(CXXFLAGS) -fno-lto $(STATIC) $^ -o $@ $(LDFLAGS) $(PLATFORM_LIBS)
+ 
+ $(MKOBK): $(LIB_OBJ) $(BUILD)/tools/make_obk_config.o
+@@ -263,7 +267,7 @@ check-esp-dumps: $(ESPTEST)
+ # Include dependencies for the current graph only; old flat build artifacts
+ # are ignored after a directory move.
+ ALL_OBJ := $(sort $(LIB_OBJ) $(UNIT_OBJ) $(SIMUI_OBJ) \
+-    $(BUILD)/src/main.o $(BUILD)/tests/self_test.o $(BUILD)/tests/testcase_data.o \
++    $(BUILD)/src/main.o $(BUILD)/tests/self_test.o $(BUILD)/tests/testcase_data.o $(BUILD)/tests/testcase_moved.o \
+     $(BUILD)/tests/report.o $(BUILD)/tests/esp/esp_firmware.o $(BUILD)/tools/make_obk_config.o)
+ -include $(ALL_OBJ:.o=.d)
+ 
+diff --git a/src/beken/chips.cpp b/src/beken/chips.cpp
+index 726d64a..e62d369 100644
+--- a/src/beken/chips.cpp
++++ b/src/beken/chips.cpp
+@@ -11,7 +11,7 @@ static const Chip CHIP_BK7231 = {
+     0x00400000u, 1 * MIB,
+     0, 0,
+     "v1", "v1", "v1", "v1", "v2", "", "v1", "v1",
+-    false, false, false
++    false, false, false, false
+ };
+ 
+ static const Chip CHIP_BK7231U = {
+@@ -22,7 +22,7 @@ static const Chip CHIP_BK7231U = {
+     0x00400000u, 1 * MIB,
+     0, 0,
+     "v1", "v1", "v1", "v1", "v2", "", "v1", "v1",
+-    false, false, false
++    false, false, false, false
+ };
+ 
+ static const Chip CHIP_BK7231N = {
+@@ -33,7 +33,7 @@ static const Chip CHIP_BK7231N = {
+     0x00400000u, 1 * MIB,
+     0, 0,
+     "v1", "v1", "v1", "v1", "v2", "", "v1", "v1",
+-    false, false, false
++    false, false, false, false
+ };
+ 
+ static const Chip CHIP_BK7238 = {
+@@ -44,7 +44,11 @@ static const Chip CHIP_BK7238 = {
+     0x00400000u, 1 * MIB,
+     0, 0,
+     "v1", "v1", "v1", "v1", "v2", "", "v3", "v1",
+-    false, false, false
++    /* Its 26 MHz group fires at each channel's programmed period: LibreTiny
++     * (ESPHome, this project's helper) keeps its FreeRTOS tick on Timer 0,
++     * which never fired, so the first delay() never returned. Timer 3, where
++     * the stock SDK and OpenBeken keep theirs, keeps the fixed tick. */
++    false, false, false, true
+ };
+ 
+ static const Chip CHIP_BK7252 = {
+@@ -55,7 +59,7 @@ static const Chip CHIP_BK7252 = {
+     0x00400000u, 1 * MIB,
+     0x00900000u, 0x40000u,
+     "", "v1", "v1", "v1", "v1", "v1", "v2", "v2",
+-    false, true, true
++    false, true, true, false
+ };
+ 
+ static const Chip CHIP_BK7252N = {
+@@ -66,7 +70,7 @@ static const Chip CHIP_BK7252N = {
+     0x00400000u, 1 * MIB,
+     0, 0,
+     "v1", "v2", "v2", "v2", "v1", "v1", "v3", "v1",
+-    true, true, false
++    true, true, false, false
+ };
+ 
+ static const Chip *const ALL_CHIPS[] = {
+diff --git a/src/beken/chips.h b/src/beken/chips.h
+index 589acf4..badc8f5 100644
+--- a/src/beken/chips.h
++++ b/src/beken/chips.h
+@@ -39,6 +39,8 @@ struct Chip {
+     bool bktimer_v2;            /* timer 3-5 interrupt status layout (timer v1) */
+     bool rtthread_console;      /* hold console input until RT-Thread's msh /> */
+     bool usb_plug_wake;         /* SCTRL_USB_PLUG_WAKEUP reports 5V present */
++    bool timer0_2_periods;      /* timer v1 whose 26 MHz group (Timers 0-2) counts to
++                                 * its programmed periods */
+ 
+     int app_only_cpu() const
+     {
+@@ -57,6 +59,8 @@ struct Chip {
+     bool is_saradc_v3() const { return saradc && saradc[0] == 'v' && saradc[1] == '3'; }
+     bool is_timer_v1() const { return !is_timer_v2(); }
+     bool is_timer_v2() const { return timer && timer[0] == 'v' && timer[1] == '2'; }
++    /* Whether timer `idx` (0-5) fires at its programmed period. */
++    bool timer_counts(int idx) const { return is_timer_v2() || (timer0_2_periods && idx < 3); }
+ };
+ 
+ const Chip &default_chip();
+diff --git a/src/beken/emulator_mmio2.cpp b/src/beken/emulator_mmio2.cpp
+index e768fda..faae83d 100644
+--- a/src/beken/emulator_mmio2.cpp
++++ b/src/beken/emulator_mmio2.cpp
+@@ -745,7 +745,7 @@ void BekenEmulator::mmio_write_regs(u32 address, int size, u32 value)
+         state.timer3_5_ctl &= ~w1c;
+         timer_enable_changed(state, 1, old_enable, state.timer3_5_ctl);
+     }
+-    if (chip->is_timer_v2()) {
++    if (chip->is_timer_v2() || chip->timer0_2_periods) {
+         if (0x00802A00 <= address && address < 0x00802A0C)
+             state.hw_timer_counter[(address - 0x00802A00) / 4] = value;
+         else if (0x00802A40 <= address && address < 0x00802A4C)
+@@ -1074,11 +1074,11 @@ u64 BekenEmulator::timer_period(const SimState &s, int idx) const
+ 
+ void BekenEmulator::timer_enable_changed(SimState &s, int bank, u32 old_enable, u32 new_ctl)
+ {
+-    if (!chip->is_timer_v2())
+-        return;
+     u32 enable = new_ctl & 0x7;
+     for (int n = 0; n < 3; n++) {
+         int idx = 3 * bank + n;
++        if (!chip->timer_counts(idx))
++            continue;
+         if (enable & (1u << n)) {
+             if (!(old_enable & (1u << n)))
+                 s.hw_timer_due[idx] = s.insn_count + timer_period(s, idx);
+diff --git a/src/beken/emulator_run.cpp b/src/beken/emulator_run.cpp
+index e0ceda1..06b8f33 100644
+--- a/src/beken/emulator_run.cpp
++++ b/src/beken/emulator_run.cpp
+@@ -367,7 +367,7 @@ void BekenEmulator::pacing_inner()
+     else
+         state.pending_irqs &= ~(1u << 9);
+ 
+-    if (chip->is_timer_v2())
++    if (chip->is_timer_v2() || chip->timer0_2_periods)
+         tick_hw_timers(state);
+     if ((state.timer0_2_ctl & (0x7u << 7)) || (state.timer3_5_ctl & (0x7u << 7)))
+         state.pending_irqs |= (1u << 8);
+diff --git a/tests/beken/test_timers.cpp b/tests/beken/test_timers.cpp
+index be92946..4c31cef 100644
+--- a/tests/beken/test_timers.cpp
++++ b/tests/beken/test_timers.cpp
+@@ -164,6 +164,22 @@ static bool test_next_timer_due_bounds_idle_skipping()
+     return true;
+ }
+ 
++/* The BK7238's 26 MHz group (Timers 0-2) fires at its programmed period,
++ * as LibreTiny's FreeRTOS tick needs (this project's); Timer 3 keeps the
++ * fixed tick (test_other_chips_keep_the_fixed_tick). */
++static bool test_bk7238_timer0_follows_its_period()
++{
++    BekenEmulator *emu = make_emu("BK7238");
++    wr(*emu, BANK0_COUNTER, 26000);
++    wr(*emu, BANK0_CTL, 0x1);
++    step(*emu, SECOND / 1000 - 1);
++    PT_CHECK((ctl_of(*emu, 0) & STATUS0) == 0, "BK7238: Timer 0 not fired before its period");
++    step(*emu, 1);
++    PT_CHECK((ctl_of(*emu, 0) & STATUS0) != 0, "BK7238: Timer 0 fired at its period");
++    delete emu;
++    return true;
++}
++
+ static bool test_other_chips_keep_the_fixed_tick()
+ {
+     const char *names[3] = {"BK7231", "BK7231N", "BK7238"};
+@@ -195,6 +211,7 @@ int timers_tests()
+         {"test_missed_periods_coalesce_into_one_tick", test_missed_periods_coalesce_into_one_tick},
+         {"test_acknowledged_status_drops_the_interrupt", test_acknowledged_status_drops_the_interrupt},
+         {"test_next_timer_due_bounds_idle_skipping", test_next_timer_due_bounds_idle_skipping},
++        {"test_bk7238_timer0_follows_its_period", test_bk7238_timer0_follows_its_period},
+         {"test_other_chips_keep_the_fixed_tick", test_other_chips_keep_the_fixed_tick},
+     };
+     int n = (int)(sizeof(tests) / sizeof(tests[0]));
+diff --git a/tests/self_test.cpp b/tests/self_test.cpp
+index 8cfcb4c..619a8cb 100644
+--- a/tests/self_test.cpp
++++ b/tests/self_test.cpp
+@@ -33,6 +33,7 @@
+ #endif
+ 
+ #include "testcase.h"
++#include "testcase_moved.h"
+ #include "report.h"
+ #include "common.h"
+ #include "platform.h"
+@@ -1337,6 +1338,13 @@ int main(int argc, char **argv)
+         R.emu_argv_prefix.push_back(path_abs(emu_path));
+     }
+ 
++    /* The cases as this project's patches move them (testcase_moved.h). */
++    const std::string unmoved = move_cases(g_cases, g_case_count, g_case_moves);
++    if (!unmoved.empty()) {
++        fprintf(stderr, "testcase_moved.cpp: %s\n", unmoved.c_str());
++        return 2;
++    }
++
+     /* selected cases (with --cap-timeout applied to the copies we run) */
+     std::vector<TestCase> capped;
+     std::vector<int> case_index;
+diff --git a/tests/test_testcase_moved.cpp b/tests/test_testcase_moved.cpp
+new file mode 100644
+index 0000000..7f71868
+--- /dev/null
++++ b/tests/test_testcase_moved.cpp
+@@ -0,0 +1,70 @@
++/* The self-test cases as this project's patches move them (testcase_moved.h):
++ * each kind of row applied, each that no longer finds what it changes
++ * caught, and this project's own rows against upstream's cases. */
++#include "testcase_moved.h"
++
++#include <stdio.h>
++#include <string.h>
++#include <vector>
++
++namespace {
++
++const ExpectStr EXPECTED[] = {{"first", 1, 0}, {"second", 1, 0}};
++const PinWant PINS[] = {{6, 0}, {26, 0}};
++
++/* Two made-up cases, as testcase_data.cpp's are. */
++void made_up(TestCase cases[2])
++{
++    for (int i = 0; i < 2; ++i) {
++        cases[i] = TestCase();
++        cases[i].name = i ? "the other" : "a case";
++        cases[i].expected = EXPECTED;
++        cases[i].n_expected = 2;
++        cases[i].pins = PINS;
++        cases[i].n_pins = 2;
++    }
++}
++
++const Rerecord NO_RERECORDS[] = {{0, 0, 0}};
++const Unasserted NO_PINS[] = {{0, 0}};
++
++}
++
++int testcase_moved_tests()
++{
++    int checks = 0;
++#define CHECK(c) do { ++checks; if (!(c)) { printf("[FAIL] testcase_moved:%d: %s\n", __LINE__, #c); return -1; } } while (0)
++    TestCase cases[2];
++    made_up(cases);
++    const Rerecord rerecorded[] = {{"a case", "second", "now"}, {"a case", 0, "added"}, {0, 0, 0}};
++    const Unasserted unasserted[] = {{"a case", 26}, {0, 0}};
++    const CaseMoves moves = {rerecorded, unasserted};
++    CHECK(move_cases(cases, 2, moves) == "");
++    CHECK(cases[0].n_expected == 3 && strcmp(cases[0].expected[0].s, "first") == 0);
++    CHECK(strcmp(cases[0].expected[1].s, "now") == 0 && strcmp(cases[0].expected[2].s, "added") == 0);
++    CHECK(cases[0].expected[2].count == 1);
++    CHECK(cases[0].n_pins == 1 && cases[0].pins[0].pin == 6);
++    CHECK(cases[1].n_expected == 2 && cases[1].n_pins == 2 && cases[1].expected == EXPECTED);   /* the other untouched */
++
++    /* A row that no longer finds what it changes is named. */
++    made_up(cases);
++    const Rerecord no_case[] = {{"renamed", "first", "x"}, {0, 0, 0}};
++    const CaseMoves moves_no_case = {no_case, NO_PINS};
++    CHECK(move_cases(cases, 2, moves_no_case) == "renamed: no such case");
++    const Rerecord no_string[] = {{"a case", "gone", "x"}, {0, 0, 0}};
++    const CaseMoves moves_no_string = {no_string, NO_PINS};
++    CHECK(move_cases(cases, 2, moves_no_string) == "a case: no expected string 'gone'");
++    const Unasserted no_pin[] = {{"a case", 9}, {0, 0}};
++    const CaseMoves moves_no_pin = {NO_RERECORDS, no_pin};
++    CHECK(move_cases(cases, 2, moves_no_pin) == "a case: no such pin asserted");
++    const Unasserted no_pin_case[] = {{"renamed", 26}, {0, 0}};
++    const CaseMoves moves_no_pin_case = {NO_RERECORDS, no_pin_case};
++    CHECK(move_cases(cases, 2, moves_no_pin_case) == "renamed: no such case");
++
++    /* This project's rows, each finding what it changes in upstream's cases:
++     * a copy of them, so the runner's are left as they are. */
++    std::vector<TestCase> upstream(g_cases, g_cases + g_case_count);
++    CHECK(move_cases(&upstream[0], g_case_count, g_case_moves) == "");
++#undef CHECK
++    return checks;
++}
+diff --git a/tests/testcase_moved.cpp b/tests/testcase_moved.cpp
+new file mode 100644
+index 0000000..564e6b7
+--- /dev/null
++++ b/tests/testcase_moved.cpp
+@@ -0,0 +1,68 @@
++/* This project's changes to upstream's self-test cases (testcase_moved.h). */
++#include "testcase_moved.h"
++
++#include <list>
++#include <string.h>
++#include <vector>
++
++namespace {
++
++const Rerecord RERECORDED[] = {
++    {0, 0, 0}
++};
++
++const Unasserted UNASSERTED[] = {
++    /* P26 is the module's status LED, blinked from a 26 MHz-group timer about
++     * once a second: with that group fired at its periods (Timers 0-2) it
++     * toggles between 0x00 and 0x02 across the run, so only the pins that
++     * never change are asserted, as in the Python suite. */
++    {"BK7238 DX-Smart DX-WF24A AT module prints 'power on' and advertises 'WF24-BLE'", 26},
++    {0, 0}
++};
++
++TestCase *find(TestCase *cases, int count, const char *name)
++{
++    for (int i = 0; i < count; ++i)
++        if (strcmp(cases[i].name, name) == 0) return &cases[i];
++    return 0;
++}
++
++}
++
++const CaseMoves g_case_moves = {RERECORDED, UNASSERTED};
++
++std::string move_cases(TestCase *cases, int count, const CaseMoves &moves)
++{
++    /* Each moved case's arrays, kept for the run: a list's elements stay put. */
++    static std::list<std::vector<ExpectStr> > expected;
++    static std::list<std::vector<PinWant> > pins;
++    for (const Rerecord *r = moves.rerecorded; r->name; ++r) {
++        TestCase *tc = find(cases, count, r->name);
++        if (!tc) return std::string(r->name) + ": no such case";
++        std::vector<ExpectStr> now(tc->expected, tc->expected + tc->n_expected);
++        if (r->was) {
++            size_t k = 0;
++            while (k < now.size() && strcmp(now[k].s, r->was) != 0) ++k;
++            if (k == now.size()) return std::string(r->name) + ": no expected string '" + r->was + "'";
++            now[k].s = r->now;
++        } else {
++            ExpectStr added = {r->now, 1, 0};
++            now.push_back(added);
++        }
++        expected.push_back(now);
++        tc->expected = &expected.back()[0];
++        tc->n_expected = (int)now.size();
++    }
++    for (const Unasserted *u = moves.unasserted; u->name; ++u) {
++        TestCase *tc = find(cases, count, u->name);
++        if (!tc) return std::string(u->name) + ": no such case";
++        std::vector<PinWant> kept;
++        for (int k = 0; k < tc->n_pins; ++k)
++            if (tc->pins[k].pin != u->pin) kept.push_back(tc->pins[k]);
++        if ((int)kept.size() == tc->n_pins) return std::string(u->name) + ": no such pin asserted";
++        pins.push_back(kept);
++        tc->pins = kept.empty() ? 0 : &pins.back()[0];
++        tc->n_pins = (int)kept.size();
++    }
++    return "";
++}
+diff --git a/tests/testcase_moved.h b/tests/testcase_moved.h
+new file mode 100644
+index 0000000..00f1bca
+--- /dev/null
++++ b/tests/testcase_moved.h
+@@ -0,0 +1,34 @@
++/* Upstream's self-test cases as this project's patches move them
++ * (tools/bekensim/patches/ in firmware-liberator). Upstream's own cases,
++ * testcase_data.cpp, are generated from its Python suite and left as they
++ * are; each change a patch makes to one is a row of testcase_moved.cpp, with
++ * why, applied as the runner starts. */
++#ifndef BK_TESTCASE_MOVED_H
++#define BK_TESTCASE_MOVED_H
++#include "testcase.h"
++#include <string>
++
++/* An expected string the case looks for now: in place of `was`, or beside
++ * its others where `was` is 0. */
++struct Rerecord {
++    const char *name;
++    const char *was;
++    const char *now;
++};
++/* A pin the case no longer asserts. */
++struct Unasserted {
++    const char *name;
++    int pin;
++};
++/* The rows, each list ended by one whose name is 0. */
++struct CaseMoves {
++    const Rerecord *rerecorded;
++    const Unasserted *unasserted;
++};
++
++/* MOVES applied to CASES: "" when every row found what it changes, else what
++ * one did not - so that no row outlives the case it was made for. */
++std::string move_cases(TestCase *cases, int count, const CaseMoves &moves);
++/* This project's rows. */
++extern const CaseMoves g_case_moves;
++#endif
+diff --git a/tests/unittests.cpp b/tests/unittests.cpp
+index 1f2070f..f61090c 100644
+--- a/tests/unittests.cpp
++++ b/tests/unittests.cpp
+@@ -21,6 +21,7 @@
+ #include <string.h>
+ 
+ int backend_tests();
++int testcase_moved_tests();
+ int esp_image_tests();
+ int esp_image_dump_tests();
+ int xtensa_tests();
+@@ -76,6 +77,7 @@ int main(int argc, char **argv)
+ {
+     Suite suites[] = {
+         {"backends", backend_tests},
++        {"testcase_moved", testcase_moved_tests},
+         {"esp_image", esp_image_tests},
+         {"esp_image_dump", esp_image_dump_tests},
+         {"xtensa", xtensa_tests},
