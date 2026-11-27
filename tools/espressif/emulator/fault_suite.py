@@ -1156,8 +1156,8 @@ def run_asks(log, text):
         def count(**fields):
             return sum(all(item.get(k) == v for k, v in fields.items()) for item in events)
         return {"from": "events", "joins": [item.get("network") for item in events if item["event"] == "join"],
-                "backs": count(event="home"), "switch_now": count(event="switch", now=True) - count(key=True),
-                "readout_switch": count(event="switch", now=True, key=True), "ended": events[-1]["event"] == "ended"}
+                "backs": count(event="home"), **fault_verdicts.switches_asked(events),
+                "ended": events[-1]["event"] == "ended"}
     return {"from": "words", "joins": [name.rstrip(",") for name in JOIN.findall(text)], "backs": text.count(BACK),
             "switch_now": len(SWITCH_NOW.findall(text)), "readout_switch": len(READOUT_SWITCH.findall(text)),
             "ended": text.rstrip().endswith("=== run ended ===")}
@@ -1936,8 +1936,7 @@ class Scenario:
         and go back to the home one when it says that, or when the network it
         is on goes (as a computer's Wi-Fi does by itself)."""
         seen = {}  # log -> (joins, backs) already acted on, or there before
-        switched = {}  # log -> power-cycle requests already acted on, or there before
-        told = {}  # log -> a readout's asks to switch it off and on, acted on or there before
+        switching = fault_verdicts.Switching(lambda: self.ex(DEVICE_CMD, "restart"), self.say, self.notes)
         joined = None
         wanted = None  # (log, the name told) while the run asks for a join
         gone_since = None
@@ -1981,8 +1980,7 @@ class Scenario:
                     # History from before this scenario - or before its events
                     # began, the log carried on by this checkout's tool.
                     seen[log] = (asks["from"], len(joins), backs)
-                    told[log] = asks["readout_switch"]
-                    switched[log] = asks["switch_now"]
+                    switching.there_before(log, asks)
                     continue
                 _, done_joins, done_backs = seen[log]
                 if len(joins) > done_joins:
@@ -1995,23 +1993,7 @@ class Scenario:
                         self.say("PERSON: back on the home network")
                         joined = self.joined = None
                 seen[log] = (asks["from"], len(joins), backs)
-                asked = asks["switch_now"]
-                if asked > switched.setdefault(log, asked):
-                    switched[log] = asked
-                    stop.wait(30)  # a person reads it, and gets up
-                    if not stop.is_set():
-                        self.ex(DEVICE_CMD, "restart")
-                        self.say("PERSON: switched the device off and on, as the run said")
-                        self.notes.setdefault("switched", 0)
-                        self.notes["switched"] += 1
-                asked = asks["readout_switch"]
-                if asked > told[log]:
-                    told[log] = asked
-                    stop.wait(5)  # it says what to do, and waits until it is done
-                    if not stop.is_set():
-                        self.ex(DEVICE_CMD, "restart")
-                        self.say("PERSON: switched the device off and on, as the readout said")
-                        self.notes["switched"] = self.notes.get("switched", 0) + 1
+                switching.act(log, asks, stop)
                 if wanted and wanted[0] == log and asks["ended"]:
                     wanted = None  # the run that asked is over
             if wanted and not joined:
