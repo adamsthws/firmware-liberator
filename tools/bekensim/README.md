@@ -135,6 +135,10 @@ function in `eagle.rom.addr.v6.ld`.
   and the commands are chip-neutral (`DeviceControl`, which a backend
   answers), for the Beken backend to take later; until then it refuses
   `--control`.
+- **`0027-emulators-own-lines-in-a-net-log`**: `--net-log FILE` appends the
+  emulator's own lines (`[WIFI]`, `[NET]`, `[CONTROL]`, `[EMU_PC]` and the
+  rest) to FILE, each with the wall's time, in place of printing them among
+  the device's serial output, which whatever drives the device reads.
 
 ### The air and the network (both chips)
 

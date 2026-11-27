@@ -1,0 +1,296 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Adam Matthews <52178922+adamsthws@users.noreply.github.com>
+Date: Fri, 27 Nov 2026 13:12:10 +0000
+Subject: [PATCH] emulator: its own lines in a file of their own (--net-log)
+
+What the emulator logs of itself - [WIFI], [NET], [CONTROL], [POWER], a
+watchdog's reset - went to the console among the device's serial output.
+A device's serial log is read line by line by what drives it, as a person
+reads a real device's, and the emulator's lines between the firmware's are
+not the device's.
+
+--net-log FILE appends them to FILE instead, each with the wall's time,
+whatever the chip: the Beken backend through its net sink, the ESP backend
+in its net_log. One writer (src/net_log.cpp) serves both. The ESP
+backend's [EMU_PC] line (--trace-pc) now goes there too, as the Beken
+backend's did. Without --net-log they print as before.
+
+The backend tests (test_backends.cpp) check a Beken line and an ESP8266's
+[CONTROL] and [EMU_PC] reach the file and not the serial output.
+---
+ Makefile                    |  1 +
+ src/beken/beken_backend.cpp | 16 +++++++++++++-
+ src/cli.cpp                 |  6 +++++-
+ src/emulator_options.h      |  1 +
+ src/esp/esp_backend.cpp     |  9 +++++++-
+ src/net_log.cpp             | 27 ++++++++++++++++++++++++
+ src/net_log.h               | 25 ++++++++++++++++++++++
+ tests/test_backends.cpp     | 42 +++++++++++++++++++++++++++++++++++++
+ 8 files changed, 124 insertions(+), 3 deletions(-)
+ create mode 100644 src/net_log.cpp
+ create mode 100644 src/net_log.h
+
+diff --git a/Makefile b/Makefile
+index 0f6d190..395e990 100644
+--- a/Makefile
++++ b/Makefile
+@@ -128,6 +128,7 @@ LIB_SRC := \
+     src/common.cpp \
+     src/platform.cpp \
+     src/flash_store.cpp \
++    src/net_log.cpp \
+     src/control.cpp \
+     src/device_control.cpp \
+     src/crypto_prims.cpp \
+diff --git a/src/beken/beken_backend.cpp b/src/beken/beken_backend.cpp
+index 76fa449..09b041b 100644
+--- a/src/beken/beken_backend.cpp
++++ b/src/beken/beken_backend.cpp
+@@ -1,11 +1,13 @@
+ #include "emulator_backend.h"
+ #include "beken/emulator.h"
++#include "net_log.h"
+ 
+ namespace {
+ class BekenBackend : public EmulatorBackend {
+     BekenEmulator *machine_;
+     BackendInfo info_;
+     WifiPeer *peer_;
++    NetLog net_log_;
+ public:
+     explicit BekenBackend(BekenEmulator *machine)
+         : machine_(machine), peer_(0) { backend_info(machine->chip->name, info_); }
+@@ -39,6 +41,13 @@ public:
+         machine_->uart_sink_ctx = ctx;
+     }
+     BekenEmulator *beken() { return machine_; }
++    /* The emulator's own lines to PATH (--net-log), through its net sink. */
++    bool log_to(const std::string &path, std::string *err) {
++        if (!net_log_.open(path, err)) return false;
++        machine_->net_sink = &NetLog::sink;
++        machine_->net_sink_ctx = &net_log_;
++        return true;
++    }
+     bool feed_uart(unsigned port, const Bytes &bytes) {
+         if (port != 1) return false;
+         machine_->feed_uart1(bytes);
+@@ -93,5 +102,10 @@ EmulatorBackend *build_beken_backend(const std::string &path, const BuildOptions
+         delete machine;
+         return 0;
+     }
+-    return new BekenBackend(machine);
++    BekenBackend *backend = new BekenBackend(machine);
++    if (!options.net_log.empty() && !backend->log_to(options.net_log, err)) {
++        delete backend;
++        return 0;
++    }
++    return backend;
+ }
+diff --git a/src/cli.cpp b/src/cli.cpp
+index ed3cd3d..70742b3 100644
+--- a/src/cli.cpp
++++ b/src/cli.cpp
+@@ -41,7 +41,7 @@ enum ActId {
+     A_BLE_CORE, A_WIFI, A_WIFI_PEER, A_WIFI_SSID, A_WIFI_PASS, A_WIFI_SECURITY, A_WIFI_CHANNEL, A_WIFI_MAC,
+     A_NET_FORWARD, A_NET_OUT, A_NET_HTTP_GET, A_MQTT_PUBLISH, A_PCAP_IP, A_PCAP, A_SNAPSHOT_SAVE,
+     A_SNAPSHOT_AT, A_SNAPSHOT_LOAD, A_GPIO_INPUT, A_ADC, A_DEEP_SLEEP_WAKE, A_KEY, A_CHIP, A_ROM,
+-    A_XTAL_MHZ, A_PSRAM_MB, A_FLASH_PERSIST, A_FLASH_JOURNAL, A_CUT_AT, A_CONTROL, A_NET_TAP, A_OWN_TAP, A_HOLD_CLOCK, A_OTP_MAC, A_COUNT
++    A_XTAL_MHZ, A_PSRAM_MB, A_FLASH_PERSIST, A_FLASH_JOURNAL, A_CUT_AT, A_CONTROL, A_NET_TAP, A_OWN_TAP, A_HOLD_CLOCK, A_OTP_MAC, A_NET_LOG, A_COUNT
+ };
+ enum Kind { K_HELP, K_TRUE, K_STORE, K_APPEND, K_POS };
+ enum Type { T_STR, T_INT, T_PC };
+@@ -269,6 +269,9 @@ void build_parser()
+     add(A_OTP_MAC, "--otp-mac", 0, K_STORE, T_STR, "MAC",
+         "The chip's own MAC in its OTP, with the CRCs the SDKs check it by, in place of the "
+         "fixed one (ESP8266).");
++    add(A_NET_LOG, "--net-log", 0, K_STORE, T_STR, "FILE",
++        "Append the emulator's own lines ([WIFI], [NET], [CONTROL] and the rest) to FILE, each "
++        "with the wall's time, in place of printing them among the device's serial output.");
+ }
+ 
+ /* ------------------------------------------------- textwrap / formatter */
+@@ -1367,6 +1370,7 @@ int cli_main(int argc, char **argv)
+     if (ns.flag[A_FLASH_PERSIST]) opt.flash_persist = dump;
+     opt.flash_journal = ns.str[A_FLASH_JOURNAL];
+     opt.cut_at = ns.str[A_CUT_AT];
++    opt.net_log = ns.str[A_NET_LOG];
+     opt.net_tap = ns.str[A_NET_TAP];
+     opt.own_tap = ns.str[A_OWN_TAP];
+     opt.hold_clock = ns.flag[A_HOLD_CLOCK];
+diff --git a/src/emulator_options.h b/src/emulator_options.h
+index 949605c..32d7cb2 100644
+--- a/src/emulator_options.h
++++ b/src/emulator_options.h
+@@ -31,6 +31,7 @@ struct BuildOptions {
+     std::string flash_persist;  /* the dump file, written back as the flash changes */
+     std::string flash_journal;  /* a line for each erase and program */
+     std::string cut_at;         /* erase|program:ADDRESS[:N], the power cut there */
++    std::string net_log;        /* the emulator's own lines to this file, not the serial output's */
+     int control_port;           /* -1 none; 0 a free one */
+     std::string net_tap;        /* the home peer's network: this host TAP device */
+     std::string own_tap;        /* a station on the device's own network, on this TAP device */
+diff --git a/src/esp/esp_backend.cpp b/src/esp/esp_backend.cpp
+index a5164d1..e9fff2e 100644
+--- a/src/esp/esp_backend.cpp
++++ b/src/esp/esp_backend.cpp
+@@ -9,6 +9,7 @@
+ #include "control.h"
+ #include "device_control.h"
+ #include "tapnet.h"
++#include "net_log.h"
+ #include <set>
+ 
+ namespace {
+@@ -37,6 +38,7 @@ class EspBackend : public EmulatorBackend, private DeviceControl::Device {
+     size_t sent_[3];
+     void (*sink_)(void *, int, u8);
+     void *sink_context_;
++    NetLog net_log_file_;
+     AirBridge air_;
+     WifiAir wifi_air_;
+     /* What is on the air for the device while its radio holds a frame. */
+@@ -93,6 +95,10 @@ class EspBackend : public EmulatorBackend, private DeviceControl::Device {
+     }
+ 
+     void net_log(const std::string &msg) {
++        if (net_log_file_.is_open()) {
++            net_log_file_.line(msg);
++            return;
++        }
+         Bytes data = Bytes(msg) + "\n";
+         if (sink_) {
+             Bytes all = Bytes("\n") + data;
+@@ -215,6 +221,7 @@ public:
+             if (err) *err = "--otp-mac is the ESP8266's alone.";
+             return false;
+         }
++        if (!options_.net_log.empty() && !net_log_file_.open(options_.net_log, err)) return false;
+         FlashStore &store = machine_.flash_store();
+         if ((!options_.flash_persist.empty() && !store.keep(options_.flash_persist, bytes.size(), err)) ||
+             (!options_.flash_journal.empty() && !store.journal(options_.flash_journal, err)) ||
+@@ -285,7 +292,7 @@ public:
+             }
+             u32 pc = machine_.cpu(machine_.active_core()).pc();
+             if (trace_.erase(pc))
+-                out_write(strf("[EMU_PC] 0x%08x\n", pc));
++                net_log(strf("[EMU_PC] 0x%08x", pc));   /* the emulator's own line, as the Beken backend's */
+             result_ = machine_.step();
+             if ((machine_.instructions() & 1023) == 0 || result_ != XTENSA_OK) {
+                 flush_uart();
+diff --git a/src/net_log.cpp b/src/net_log.cpp
+new file mode 100644
+index 0000000..b265521
+--- /dev/null
++++ b/src/net_log.cpp
+@@ -0,0 +1,27 @@
++#include "net_log.h"
++#include <time.h>
++
++bool NetLog::open(const std::string &path, std::string *error)
++{
++    FILE *f = fopen(path.c_str(), "ab");
++    if (!f) { if (error) *error = "cannot open the emulator's log " + path; return false; }
++    if (file_) fclose(file_);
++    file_ = f;
++    return true;
++}
++
++void NetLog::line(const std::string &text)
++{
++    if (!file_) return;
++    char stamp[16] = "";
++    time_t now = time(0);
++    struct tm local;
++#ifdef _WIN32
++    localtime_s(&local, &now);
++#else
++    localtime_r(&now, &local);
++#endif
++    strftime(stamp, sizeof(stamp), "%H:%M:%S", &local);
++    fprintf(file_, "%s %s\n", stamp, text.c_str());
++    fflush(file_);
++}
+diff --git a/src/net_log.h b/src/net_log.h
+new file mode 100644
+index 0000000..9d69e10
+--- /dev/null
++++ b/src/net_log.h
+@@ -0,0 +1,25 @@
++#ifndef BK_NET_LOG_H
++#define BK_NET_LOG_H
++#include "common.h"
++#include <stdio.h>
++
++/* The emulator's own lines - [WIFI], [NET], [CONTROL], [POWER] and the rest
++ * a backend logs - kept in a file of their own (--net-log), apart from the
++ * device's serial output, each with the wall's time. Chip-neutral: each
++ * backend writes its lines here when one is open. */
++class NetLog {
++public:
++    NetLog() : file_(0) {}
++    ~NetLog() { if (file_) fclose(file_); }
++    /* Appended to PATH from now on. */
++    bool open(const std::string &path, std::string *error);
++    bool is_open() const { return file_ != 0; }
++    void line(const std::string &text);
++    /* For a backend's sink callback: CONTEXT is the NetLog. */
++    static void sink(void *context, const std::string &text) { ((NetLog *)context)->line(text); }
++private:
++    NetLog(const NetLog &);
++    NetLog &operator=(const NetLog &);
++    FILE *file_;
++};
++#endif
+diff --git a/tests/test_backends.cpp b/tests/test_backends.cpp
+index b037f75..07a1d21 100644
+--- a/tests/test_backends.cpp
++++ b/tests/test_backends.cpp
+@@ -193,6 +193,48 @@ int backend_tests()
+     CHECK(!backend->status().faulted);
+     CHECK(!backend->status().elapsed_us_known);
+     delete backend;
++
++    /* --net-log: the emulator's own lines to a file of their own, apart from
++     * the serial output, whatever the chip. */
++    std::string net_log = make_temp_file("backend_net_log_", ".log");
++    path = make_temp_file("backend_arm_", ".bin");
++    CHECK(write_file(path, Bytes(0x22000, (char)0xff)));
++    options.net_log = net_log;
++    backend = build_backend(path, options, 0, &error);
++    remove_file(path);
++    CHECK(backend != 0 && backend->beken() != 0);
++    Bytes arm_serial;
++    backend->set_uart_sink(capture_uart, &arm_serial);
++    backend->beken()->net_sink(backend->beken()->net_sink_ctx, "[NET] a line of the emulator's");
++    Bytes logged;
++    CHECK(read_file(net_log, logged) && contains(logged, " [NET] a line of the emulator's\n"));
++    CHECK(arm_serial.empty());
++    delete backend;
++    remove_file(net_log);
++    options.net_log.clear();
++    path = make_temp_file("backend_xtensa_", ".bin");
++    CHECK(write_file(path, esp_test::uart_image(false)));
++    options.chip = "ESP8266";
++    options.control_port = 0;
++    options.net_log = net_log;
++    backend = build_backend(path, options, 0, &error);
++    remove_file(path);
++    CHECK(backend != 0);
++    Bytes esp_serial;
++    backend->set_uart_sink(capture_uart, &esp_serial);
++    CHECK(backend->setup(&error));
++    const u32 entry = backend->status().pc;
++    CHECK(entry != 0);
++    backend->trace_pc(entry);   /* the first instruction: its [EMU_PC] line is the emulator's too */
++    backend->run();
++    CHECK(read_file(net_log, logged) && contains(logged, " [CONTROL] 127.0.0.1:"));
++    CHECK(contains(logged, strf(" [EMU_PC] 0x%08x\n", entry)));
++    CHECK(esp_serial == "A");
++    delete backend;
++    remove_file(net_log);
++    options.net_log.clear();
++    options.control_port = -1;
++    options.chip = "BK7231";
+     const char *esp_chips[] = {"ESP8266", "ESP32"};
+     for (unsigned i = 0; i < 2; ++i) {
+         options.chip = esp_chips[i];
