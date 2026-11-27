@@ -95,9 +95,10 @@ at the cost of a port.
   `reg_write`, `mem_write`): `device.py`, `board.py`, `cloud_online.py`,
   `cloud_dial.py`, `seed_join.py`, `integrity_gate.py` and `stage_apply.py`.
   `bekensim` has no such interface, so each would be rewritten in C++ in the
-  fork, or wait for upstream to add one. Its options have nothing like 0005's
-  `--net-tap` or 0006's several peers. The other patches are not yet checked
-  against it.
+  fork, or wait for upstream to add one. The fork now has the rest for a
+  Beken device - the flash kept, the TAP devices, several peers, the control
+  port, the held clock ([tools/bekensim/](../../bekensim/README.md#the-beken-chip-bk7238)) -
+  and runs one as [the bekensim engine](#the-bekensim-engine).
 - **Its build** at `3afc3a6` fails with g++ 13:
   `src/esp8266/esp8266_wifi_dma.cpp` calls `snprintf` without `<cstdio>`.
   With that included, `make` builds it in under half a minute.
@@ -108,6 +109,45 @@ somewhere to go. The move rewrites this section, and
 on it: `BekenRewriteNoteTests` in `tests/repo/test_emulator_images.py` fails
 once `UPSTREAM` leaves the Python commit while either still says the image
 stays on it.
+
+## The bekensim engine
+
+`AUTOFLASH_BEKEN_EMU_ENGINE=bekensim` runs `beken-emu.sh device` on
+bekensim instead, the rest as it is: every command, option, state file and
+line the tools read. The Python emulator stays the default until the Beken
+suites pass on bekensim with the same verdicts.
+
+- **The image** is bekensim's own, `autoflash-bekensim-emu`, which the
+  ESP8266 emulator runs too
+  ([tools/bekensim/](../../bekensim/README.md#the-image)): ensured, pulled
+  or built by `tools/bekensim/image.sh` as this one is by `image.sh`. The
+  computers on the device's Wi-Fi run in it too. `AUTOFLASH_BEKENSIM_EMU_IMAGE`
+  names another.
+- **The device** is `device_bekensim.py`, on `device.py`'s state folder and
+  rules, and its loop (`device.Device.watch`, with each engine's hooks):
+  bekensim runs a boot, its flash kept in `flash.bin` as the firmware
+  writes it (`--flash-persist`), its own lines in `net.log` (`--net-log`).
+  It drives the boot on bekensim's control port: the router switched off
+  and on and given a new password; the station on the device's own network
+  joining it while the computer is on it (`station`); the power. A restart
+  the firmware asks for ends the run (`--end-at-reset`, exit status 3), and
+  the next boot is a run of its own, from the bootloader, as device.py's is.
+- **Not yet:** Sonoff's firmware is not helped online (the stock hooks), and
+  the board (the BL0937, the button) is not on the device. Both come next;
+  until then it is for firmware that needs neither, as the BK7238 helper
+  does. What a caller sees differs meanwhile:
+  - no `[device] the app starts: ...` line, which comes with the stock
+    hooks;
+  - `DEVICE_TRACE` logs the first call at each address to `net.log`
+    (`[EMU_PC]`), not each call, with its arguments, to the serial output
+    (`[trace]`);
+  - `[device] lost (WHY); its flash is kept` where bekensim's control port
+    went while it ran, a reason the Python engine never gives;
+  - a CPU error's line (`[!] Emulation finished with python error: ...`) is
+    printed once as bekensim's run ends, its exit status 1, not where the
+    Python emulator met the error in its output.
+- `run` runs bekensim on a dump, and `test` refuses: bekensim's self-tests
+  are the fork's own (`tools/bekensim/README.md`).
 
 ## What it models
 

@@ -25,8 +25,8 @@ class DeviceTests(unittest.TestCase):
 
     def device(self, tmp):
         device = self.module()
-        self.stock_points = device.stock_points
-        return device.Device(Path(tmp), "tap0")
+        self.stock_points, self.loaded = device.stock_points, device
+        return device.Device(Path(tmp), "tap0", "tap1")
 
     def test_the_board_is_the_s61s_or_the_one_of_the_device_whose_flash_it_runs(self):
         with mock.patch.dict("os.environ", {"AUTOFLASH_BEKEN_EMU_FLASH_DEVICE": ""}):
@@ -107,6 +107,26 @@ class DeviceTests(unittest.TestCase):
             (Path(tmp) / "joins").write_text("home 3.0\n", encoding="utf-8")
             device.follow_air()
             self.assertEqual((resets, joining[-1]), ([1, 1], False), "home: it leaves")
+
+    def test_a_boot_ends_for_the_first_reason_in_its_order(self):
+        # device.Device.watch, both engines' loop, on this engine's emulator:
+        # the container stopping, then the power, a restart, a halt - so a
+        # restart in the boot a stop ends is a stop, as the fault verdicts read it.
+        with tempfile.TemporaryDirectory() as tmp:
+            device = self.device(tmp)
+            device.air.mkdir()
+            device.home = SimpleNamespace(passphrase="password", set_on_air=lambda on: None)
+            device.station = SimpleNamespace(bss=None, set_joining=lambda on: None, device_reset=lambda: None)
+            for stopping, power, reset, alive, why in ((True, "off", True, False, "stopped"),
+                                                       (False, "off", True, False, "switched off"),
+                                                       (False, "on", True, False, "restarted"),
+                                                       (False, "on", False, False, "halted")):
+                (Path(tmp) / "power").write_text(power, encoding="utf-8")
+                device.stopping = stopping
+                device.emu, device.resets = SimpleNamespace(reset_count=1 if reset else 0), 0
+                device.thread = SimpleNamespace(is_alive=lambda alive=alive: alive)
+                with mock.patch.object(self.loaded, "LOOK_EVERY", 0):
+                    self.assertEqual(device.watch(), why)
 
     def test_the_power_switch(self):
         with tempfile.TemporaryDirectory() as tmp:

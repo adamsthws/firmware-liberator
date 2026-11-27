@@ -1,0 +1,212 @@
+#!/usr/bin/env python3
+"""The emulated Beken device on bekensim, the emulator the Beken emulator is
+moving to (tools/bekensim/): what device.py is on the Python emulator, the
+same state folder and the same lines, for beken-emu.sh device's bekensim
+engine (AUTOFLASH_BEKEN_EMU_ENGINE=bekensim).
+
+    python device_bekensim.py --state DIR [--tap tap0] [--own-tap tap1]
+
+bekensim runs the device, a process a boot: its flash is DIR/flash.bin,
+written back as the firmware writes it (--flash-persist), its own lines
+DIR/net.log (--net-log) and its serial output this process's, DIR/serial.log.
+This drives it on its control port (--control, the fork's device_control.h)
+as device.py drives its emulator in-process: DIR/power switched off ends the
+boot and the flash stays as it is; a restart the firmware asks for ends it
+too (--end-at-reset, exit status 3), and the next boot starts from the
+bootloader, as on a real device; the
+router (DIR/router) is switched off and on and given a new password; the
+station on the device's own network (--own-tap) hears it, its name in
+DIR/air/network, and joins it only while the computer is on it (DIR/joins),
+afresh each time. Its time is the wall's (--hold-clock) unless
+DEVICE_WALL_CLOCK=0. DEVICE_TRACE=ADDR,ADDR logs the first call at each to
+net.log ([EMU_PC]).
+
+Not yet as device.py: Sonoff's firmware is not helped online
+(cloud_online.StockHooks), and its board (the meter, the button) is not on
+it; both are the move's next steps (the Beken emulator's README).
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import signal
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path[:0] = [str(HERE)]
+import device  # noqa: E402  (the state folder's rules: the flash, power, router; needs the emulator image)
+
+BEKENSIM = os.environ.get("BEKENSIM", "bekensim")
+# The home access point's MAC, as device.py gives it (PEER_MAC).
+HOME_MAC = ":".join("%02x" % b for b in device.PEER_MAC)
+# How long a boot is given to end once switched off, in seconds.
+STOPS_WITHIN = 10.0
+# bekensim's exit status for a run that ended where the chip reset
+# (--end-at-reset, the fork's run_outcome).
+RESET = 3
+
+
+def free_port() -> int:
+    # Free as it is asked: another process could take it before bekensim
+    # does, but nothing else in the device's container listens, and its own
+    # network namespace is the device's alone.
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
+
+
+class Control:
+    """bekensim's control port: a command a line, its answer a line."""
+
+    def __init__(self, port: int, within: float = 10.0):
+        deadline = time.monotonic() + within
+        while True:
+            try:
+                self.sock = socket.create_connection(("127.0.0.1", port), 1)
+                break
+            except OSError:
+                if time.monotonic() > deadline:
+                    raise
+                time.sleep(0.05)
+        self.sock.settimeout(10)
+        self.answers = self.sock.makefile("r", encoding="utf-8", newline="\n")
+
+    def ask(self, command: str) -> str:
+        self.sock.sendall((command + "\n").encode("utf-8"))
+        answer = self.answers.readline()
+        if not answer:
+            raise OSError("bekensim's control port closed")
+        return answer.rstrip("\n")
+
+    def close(self) -> None:
+        self.answers.close()
+        self.sock.close()
+
+
+class Device(device.Device):
+    """device.Device's state folder, its device bekensim on a control port."""
+
+    def __init__(self, state: Path, tap: str, own_tap: str | None = None):
+        super().__init__(state, tap, own_tap)
+        self.control: Control | None = None
+        self.process: subprocess.Popen | None = None   # the boot's bekensim
+
+    def command(self, port: int) -> list[str]:
+        """The boot's bekensim, as the device's state has it now."""
+        _, password = self.router()
+        command = [BEKENSIM, str(self.flash_path), "-chip", "BK7238", "--with-boot", "--only-uart",
+                   "--wifi-peer", "ap", "--wifi-ssid", device.SSID.decode(), "--wifi-pass", password,
+                   "--wifi-mac", HOME_MAC, "--net-tap", self.tap, "--flash-persist",
+                   "--net-log", str(self.state / "net.log"), "--control", str(port), "--end-at-reset"]
+        if self.own_tap:
+            command += ["--own-tap", self.own_tap]
+        if device.WALL_CLOCK:
+            command.append("--hold-clock")
+        for address in filter(None, os.environ.get("DEVICE_TRACE", "").split(",")):
+            command += ["--trace-pc", "0x" + address.removeprefix("0x")]
+        return command
+
+    # device.Device's hooks, on bekensim's control port.
+
+    def switch_router(self, on: bool, password: str, renewed: bool) -> None:
+        """The access point on the air, with `password`, or off it: the
+        password named each time, as bekensim's plain `router on` keeps the
+        last it was given and DIR/router's plain "on" is the router as it
+        began. A password given restarts it."""
+        self.control.ask("router on " + password if on else "router off")
+
+    def station_join(self, joining: bool, again: bool) -> None:
+        """bekensim's station joins afresh at each `station join`."""
+        self.control.ask("station join" if joining else "station leave")
+
+    def station_says(self) -> dict[str, str]:
+        """bekensim's station on the device's own network: joining, its mac
+        and the network it hears (the rest of the line), or {} for none."""
+        answer = self.control.ask("station")
+        if not answer.startswith("ok "):
+            return {}
+        words, _, network = answer[3:].partition(" network=")
+        return {**dict(word.split("=", 1) for word in words.split() if "=" in word), "network": network}
+
+    def heard(self) -> str | None:
+        return self.station_says().get("network") or None
+
+    def reset_seen(self) -> bool:
+        return self.process.poll() == RESET
+
+    def still_running(self) -> bool:
+        return self.process.poll() is None
+
+    def run_once(self) -> None:
+        """One boot, until the firmware restarts, the power goes off or the
+        container stops; the flash kept as it was left (--flash-persist)."""
+        port = free_port()
+        self.router_was = self.joins_was = None
+        self.air.mkdir(exist_ok=True)
+        boot = self.process = subprocess.Popen(self.command(port), stdin=subprocess.DEVNULL)
+        try:
+            self.control = Control(port)
+            if self.own_tap:   # the MAC the computer takes there, as bekensim gives its station
+                device.write(self.air / "station", self.station_says()["mac"] + "\n")
+            self.follow_router()
+            why = self.watch()
+        except OSError as exc:   # its control port gone: the boot has ended
+            why = {None: "lost (%s)" % exc, RESET: "restarted"}.get(boot.poll(), "halted")
+        finally:
+            self.stop_boot(boot)
+            self.control = self.process = None
+        (self.air / "network").unlink(missing_ok=True)
+        print("[device] %s; its flash is kept" % why, flush=True)
+        if why == "halted":
+            time.sleep(5)   # not round again at once, should it halt at every boot
+
+    def status(self) -> dict[str, str]:
+        answer = self.control.ask("status") if self.control else ""
+        return dict(word.split("=", 1) for word in answer.split()[1:] if "=" in word)
+
+    def device_seconds(self) -> float | None:
+        return int(self.status().get("us", "0")) / 1e6
+
+    def stop_boot(self, boot: subprocess.Popen) -> None:
+        """The boot switched off (power off), its flash as it is; killed if it
+        does not end."""
+        if boot.poll() is None and self.control is not None:
+            try:
+                self.control.ask("power off")
+            except OSError:
+                pass
+        try:
+            boot.wait(STOPS_WITHIN)
+        except subprocess.TimeoutExpired:
+            boot.kill()
+            boot.wait()
+        if self.control is not None:
+            self.control.close()
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--state", type=Path, required=True)
+    parser.add_argument("--tap", default="tap0")
+    parser.add_argument("--own-tap", help="a station on the device's own network, its traffic on this TAP device")
+    parser.add_argument("--prepare", action="store_true", help="only make the flash, the first time")
+    args = parser.parse_args(argv)
+    emulated = Device(args.state, args.tap, args.own_tap)
+    if args.prepare:
+        emulated.prepare()
+        return 0
+
+    def stop(*_):
+        emulated.stopping = True
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+    emulated.run()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

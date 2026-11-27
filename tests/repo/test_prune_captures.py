@@ -358,13 +358,16 @@ class ImageTests(unittest.TestCase):
         mock.patch.object(prune, "CAPTURES", Path(temp.name) / "captures").start()
         mock.patch.object(prune, "running_states", return_value=set()).start()
         mock.patch.object(prune, "claimed_checkouts", return_value=set()).start()
-        mock.patch.object(prune, "current_tags", return_value={"current-espressif", "current-beken"}).start()
+        mock.patch.object(prune, "current_tags", return_value={"current-espressif", "current-beken",
+                                                                  "current-bekensim"}).start()
         self.addCleanup(mock.patch.stopall)
         self.images = {
             "sha256:now": (["autoflash-emu:latest"], "current-espressif"),
             "sha256:old": (["autoflash-emu-stub:latest", "ghcr.io/adamsthws/autoflash-emu:old"], "old"),
             "sha256:oldbeken": (["ghcr.io/adamsthws/autoflash-beken-emu:old2"], "old2"),
             "sha256:used": (["autoflash-beken-emu:x"], "old3"),
+            "sha256:bekensim": (["autoflash-bekensim-emu:latest"], "current-bekensim"),
+            "sha256:oldbekensim": (["ghcr.io/adamsthws/autoflash-bekensim-emu:old5"], "old5"),
             "sha256:win": (["autoflash-win:latest"], "windows"),
             "sha256:other": (["python:3.10"], None),
             "sha256:dangling": ([], "old4"),
@@ -398,6 +401,7 @@ class ImageTests(unittest.TestCase):
     def test_only_old_emulator_images_no_container_uses_go(self):
         self.run_it("--delete")
         self.assertEqual(sorted(self.removed), ["autoflash-emu-stub:latest", "ghcr.io/adamsthws/autoflash-beken-emu:old2",
+                                                "ghcr.io/adamsthws/autoflash-bekensim-emu:old5",
                                                 "ghcr.io/adamsthws/autoflash-emu:old"])
 
     def test_where_this_checkouts_tag_is_unknown_none_goes(self):
@@ -433,9 +437,9 @@ class CurrentTagsTests(unittest.TestCase):
         return self.folder / name
 
     def test_each_familys_in_each_checkout(self):
-        ours, other = self.tree("ours", "a", "b"), self.tree("other", "c", "d")
+        ours, other = self.tree("ours", "a", "b", "e"), self.tree("other", "c", "d", "f")
         with mock.patch.object(prune, "ROOT", ours):
-            self.assertEqual(prune.current_tags([ours, other]), {"a", "b", "c", "d"})
+            self.assertEqual(prune.current_tags([ours, other]), {"a", "b", "c", "d", "e", "f"})
 
     def test_unknown_where_this_checkouts_cannot_say(self):
         ours = self.tree("ours", "a")
@@ -443,9 +447,17 @@ class CurrentTagsTests(unittest.TestCase):
             self.assertIsNone(prune.current_tags([ours]))
 
     def test_another_checkout_that_cannot_say_adds_none(self):
-        ours, other = self.tree("ours", "a", "b"), self.folder / "gone"
+        ours, other = self.tree("ours", "a", "b", "e"), self.folder / "gone"
         with mock.patch.object(prune, "ROOT", ours):
-            self.assertEqual(prune.current_tags([ours, other]), {"a", "b"})
+            self.assertEqual(prune.current_tags([ours, other]), {"a", "b", "e"})
+
+    def test_bekensims_image_is_current_too(self):
+        # Its label is tools/bekensim/image.sh's tag, neither family's: unknown
+        # here, --images would remove the image both emulators run.
+        sim = subprocess.run([str(prune.ROOT / "tools/bekensim/image.sh"), "tag"], capture_output=True,
+                             text=True, timeout=60)
+        self.assertEqual(sim.returncode, 0, sim.stderr)
+        self.assertIn(sim.stdout.strip(), prune.current_tags([prune.ROOT]))
 
 
 class SuggestTests(unittest.TestCase):

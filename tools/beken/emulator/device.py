@@ -91,6 +91,9 @@ CATCH_UP = 1.0
 HOLD_AT_LEAST = 0.01
 # How often net.log has the device's time beside the wall's, in wall seconds.
 CLOCK_LOG_EVERY = 60.0
+# How often a boot is looked at (its power, its router, the air, a restart),
+# in seconds.
+LOOK_EVERY = 0.5
 
 
 def trace(mu, address: int) -> None:
@@ -158,6 +161,10 @@ def write(path: Path, text: str) -> None:
 
 
 class Device:
+    """The device's state folder and what it follows there, for both engines:
+    this one's on the Python emulator, and device_bekensim.py's, which gives
+    the hooks (switch_router to device_seconds) its own way."""
+
     def __init__(self, state: Path, tap: str, own_tap: str | None = None):
         self.state, self.tap, self.own_tap = state, tap, own_tap
         self.flash_path = state / "flash.bin"
@@ -165,6 +172,8 @@ class Device:
         self.router_path = state / "router"
         self.air = state / "air"
         self.home = self.station = None   # the access point, and the station on the device's own network
+        self.emu = self.thread = None     # the boot running, and its thread
+        self.resets = 0                   # its emulator's resets as it started
         self.router_was: tuple[bool, str] | None = None
         self.joins_path = state / "joins"
         self.joins_was: str | None = None
@@ -197,20 +206,16 @@ class Device:
         return on, (words[1].strip() if on and len(words) > 1 else PASSWORD.decode())
 
     def follow_router(self) -> None:
-        """The access point as DIR/router has it: off the air, or on with its
-        password. A new password restarts it, as a router's does: every
-        device joined to it has to join again."""
+        """The access point as DIR/router has it, once the boot has it on the
+        air: off the air, or on with its password (switch_router)."""
         now = self.router()
-        if now == self.router_was or self.home is None:
+        if now == self.router_was:
             return
         on, password = now
         if self.router_was is not None:
             print("[device] the home Wi-Fi is %s" % (("on, its password " + repr(password)) if on else "off"),
                   flush=True)
-        if self.router_was is not None and on and password != self.router_was[1]:
-            self.home.set_on_air(False)
-        self.home.passphrase = password
-        self.home.set_on_air(on)
+        self.switch_router(on, password, self.router_was is not None and on and password != self.router_was[1])
         if on:
             write(self.air / "home", SSID.decode() + "\n")
         else:
@@ -221,24 +226,80 @@ class Device:
         """DIR/air/network: the device's own network's name while the station
         hears it, and gone when it does not; and the station on it while the
         computer is (DIR/joins), joined afresh each time the computer joins."""
-        if self.station is None:
+        if not self.own_tap:
             return
         try:
             joins = self.joins_path.read_text(encoding="utf-8")
         except OSError:
             joins = ""
         if joins != self.joins_was:
-            joining = joins.startswith("join")
-            self.station.set_joining(joining)
-            if joining and self.joins_was is not None:
-                self.station.device_reset()
+            self.station_join(joins.startswith("join"), self.joins_was is not None)
         self.joins_was = joins
-        bss = self.station.bss
+        heard = self.heard()
         network = self.air / "network"
-        if bss is not None:
-            write(network, bss["ssid"] + "\n")
+        if heard:
+            write(network, heard + "\n")
         else:
             network.unlink(missing_ok=True)
+
+    def watch(self) -> str:
+        """Why the boot ends, looked at every LOOK_EVERY seconds once the router
+        and the air are followed: stopped, switched off, restarted or halted,
+        the first of them that holds, in that order. (An engine whose device
+        has gone may raise OSError following them: device_bekensim.py's.)"""
+        logged = started = time.monotonic()
+        while True:
+            time.sleep(LOOK_EVERY)
+            self.follow_router()
+            self.follow_air()
+            if self.stopping:
+                return "stopped"
+            if not self.powered():
+                return "switched off"
+            if self.reset_seen():
+                return "restarted"
+            if not self.still_running():
+                return "halted"
+            if time.monotonic() - logged >= CLOCK_LOG_EVERY:
+                logged = time.monotonic()
+                seconds = self.device_seconds()
+                if seconds is not None:
+                    self.netlog.append("[clock] the device's time %.1f s, the wall's %.1f s"
+                                       % (seconds, logged - started))
+
+    # Each engine's own: here the Python emulator's, in-process.
+
+    def switch_router(self, on: bool, password: str, renewed: bool) -> None:
+        """The access point on the air with `password`, or off it. A new one
+        (`renewed`) restarts it, as a router's does: every device joined to it
+        has to join again."""
+        if renewed:
+            self.home.set_on_air(False)
+        self.home.passphrase = password
+        self.home.set_on_air(on)
+
+    def station_join(self, joining: bool, again: bool) -> None:
+        """The station joining the device's own network, or leaving it: afresh
+        on a join after the first look, as a computer forgets it."""
+        self.station.set_joining(joining)
+        if joining and again:
+            self.station.device_reset()
+
+    def heard(self) -> str | None:
+        """The device's own network's name while the station hears it."""
+        bss = self.station.bss
+        return bss["ssid"] if bss is not None else None
+
+    def reset_seen(self) -> bool:
+        return self.emu.reset_count != self.resets
+
+    def still_running(self) -> bool:
+        return self.thread.is_alive()
+
+    def device_seconds(self) -> float | None:
+        """The device's time, for the [clock] line; None where the engine logs
+        it itself (hold_to_wall, here)."""
+        return None
 
     def save(self, emu) -> None:
         flash = bytes(emu.physical_flash if emu.physical_flash is not None else emu.raw_flash)
@@ -292,28 +353,16 @@ class Device:
     def run_once(self) -> None:
         """One boot, until the firmware restarts, the power goes off or the
         container stops; the flash kept as it was left."""
-        emu = self.boot()
-        thread = threading.Thread(target=emu.run, daemon=True)
-        thread.start()
-        resets = emu.reset_count
-        why = None
-        while why is None:
-            time.sleep(0.5)
-            self.follow_router()
-            self.follow_air()
-            if self.stopping:
-                why = "stopped"
-            elif not self.powered():
-                why = "switched off"
-            elif emu.reset_count != resets:
-                why = "restarted"
-            elif not thread.is_alive():
-                why = "halted"
+        emu = self.emu = self.boot()
+        self.thread = threading.Thread(target=emu.run, daemon=True)
+        self.thread.start()
+        self.resets = emu.reset_count
+        why = self.watch()
         emu.stop()
-        thread.join(10)
+        self.thread.join(10)
         self.save(emu)
         emu.close_network()
-        self.home = self.station = None
+        self.home = self.station = self.emu = self.thread = None
         (self.air / "network").unlink(missing_ok=True)
         print("[device] %s; its flash is kept" % why, flush=True)
         if why == "halted":

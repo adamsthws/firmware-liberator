@@ -19,7 +19,8 @@ class DeviceNetRouterTests(unittest.TestCase):
     network, the device's pool where Docker hands out nothing, and every
     connection the device makes off the network sent to the stub there."""
 
-    def commands(self, address="198.18.61.130/24", then=None, esp8266=None, record=True, security=None):
+    def commands(self, address="198.18.61.130/24", then=None, esp8266=None, record=True, security=None,
+                 engine=None):
         with tempfile.TemporaryDirectory() as tmp:
             calls = Path(tmp, "calls")
             state = Path(tmp, "state")
@@ -48,6 +49,7 @@ class DeviceNetRouterTests(unittest.TestCase):
                                   env={**os.environ, "PATH": f"{tmp}:{os.environ['PATH']}",
                                        "DEVICE_NET_RUN": str(Path(tmp, "run")), "DEVICE_STATE": str(state),
                                        "HOST_UID": "1000", "HOST_GID": "1000",
+                                       **({"DEVICE_ENGINE": engine} if engine else {}),
                                        **({"DEVICE_FAMILY": "esp8266", "DEVICE_FLASH": "/state/flash.bin",
                                            "DEVICE_SSID": "home-wifi", "DEVICE_PASSWORD": "made-up-password",
                                            "DEVICE_CONTROL_PORT": "7000", "DEVICE_OTP_MAC": "12:34:56:e3:8e:04",
@@ -100,6 +102,18 @@ class DeviceNetRouterTests(unittest.TestCase):
         self.assertIn("ip link set own0 master br1", calls)
         self.assertNotIn("dev br1", calls.replace("master br1", ""))
         self.assertIn("--own-tap tap1", calls)
+
+    def test_a_beken_device_is_device_py_or_on_bekensim_its_supervisor(self):
+        for engine, supervisor in ((None, "/device.py --state"), ("python", "/device.py --state"),
+                                   ("bekensim", "/device_bekensim.py --state")):
+            done, calls = self.commands(engine=engine)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            runs = [line for line in calls.splitlines() if line.startswith("setpriv ") and "--state" in line]
+            self.assertEqual(len(runs), 2, calls)   # the flash made, then the device run
+            for line in runs:
+                self.assertIn(supervisor, line, engine)
+            self.assertIn("--prepare", runs[0])
+            self.assertIn("--own-tap tap1", runs[1])
 
     def test_a_network_not_a_24_is_refused(self):
         done, calls = self.commands("10.0.0.5/16")

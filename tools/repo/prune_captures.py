@@ -22,7 +22,7 @@ is named with the git worktree remove that takes it, folder and record, for
 whoever owns it to run.
 
 An emulator image (EMULATOR_IMAGES) goes when no container uses it and it was
-built from neither family's current files (image.sh tag) in this checkout, in
+built from no emulator's current files (IMAGE_SH's tag) in this checkout, in
 one a suite claims instances for, or in a recent one in FOLDER.
 
 A backup is kept, as a device's original backup cannot be made again
@@ -96,14 +96,14 @@ KEPT_AT_THE_TOP = (".git", ".env", "captures/devices", "captures/flash-readout")
 ORIGINALS = ("devices", "flash-readout")
 
 # The emulator images, by repository name: emu.sh's and beken-emu.sh's
-# default, and the published ones (ghcr.io/adamsthws/...). One named after
+# default, bekensim's (tools/bekensim/), and the published ones (ghcr.io/adamsthws/...). One named after
 # them (AUTOFLASH_EMU_IMAGE=autoflash-emu-stub, say) counts too; any other
 # image, such as the Windows one, is never touched.
-EMULATOR_IMAGES = ("autoflash-emu", "autoflash-beken-emu")
+EMULATOR_IMAGES = ("autoflash-emu", "autoflash-beken-emu", "autoflash-bekensim-emu")
 
 # Each family's image.sh, whose `tag` is the hash an image built from that
 # checkout's files is labelled with (LABEL).
-IMAGE_SH = ("tools/espressif/emulator/image.sh", "tools/beken/emulator/image.sh")
+IMAGE_SH = ("tools/espressif/emulator/image.sh", "tools/beken/emulator/image.sh", "tools/bekensim/image.sh")
 LABEL = "autoflash.built-from"
 
 # Above this much to free in old checkouts, images and captures/, a suite's
