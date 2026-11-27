@@ -24,9 +24,9 @@
 # eWeLink, is the family's DEVICE_FAMILY names: beken (the default; its stub
 # tools/beken/emulator/cloud_stub.py), or esp8266, whose device is bekensim on DEVICE_FLASH, joining the home Wi-Fi
 # DEVICE_SSID with DEVICE_PASSWORD, handled on its control port
-# DEVICE_CONTROL_PORT (tools/espressif/emulator/esp8266/esp8266-emu.sh). An
-# ESP8266 device's stub comes with its cloud work; until then nothing but DHCP
-# and DNS answers at the router.
+# DEVICE_CONTROL_PORT (tools/espressif/emulator/esp8266/esp8266-emu.sh), its
+# eWeLink the stub itself (tools/ewelink/stub_cloud/stub_server.py) under the
+# leaf esp8266-emu.sh issued into the state's stub-cloud/.
 set -euo pipefail
 
 : "${HOST_UID:?}" "${HOST_GID:?}"
@@ -97,9 +97,36 @@ beken)
         env HOME=/tmp python /work/tools/beken/emulator/device.py --state "$STATE" --own-tap tap1 >> "$STATE/serial.log" 2>&1 ;;
 esp8266)
     : "${DEVICE_FLASH:?}" "${DEVICE_SSID:?}" "${DEVICE_PASSWORD:?}" "${DEVICE_CONTROL_PORT:?}"
-    touch "$STATE/serial.log"
-    chown "$HOST_UID:$HOST_GID" "$STATE/serial.log"
-    echo "The device's router is $router." >&2
+    # The stub binds the router's ports 80 and 443, so it runs as root: TLS
+    # on 443, as 3.8.2 dials its dispatch and its IoT channel; plaintext on 80,
+    # where it offers the update esp8266-emu.sh upgrade puts in stub-update/
+    # (its updater fetches http:// alone).
+    # The device's account record, where esp8266-emu.sh could read one.
+    record=()
+    [ -f "$STATE/stub-device.json" ] && record=(--device-json "$STATE/stub-device.json")
+    python3 -I -B /work/tools/ewelink/stub_cloud/stub_server.py --bind "$router" --iot-host "$router" \
+        --cert "$STATE/stub-cloud/server.crt" --key "$STATE/stub-cloud/server.key" --plain-bind "$router" \
+        ${record[@]+"${record[@]}"} --update-dir "$STATE/stub-update" --file-base "http://$router" \
+        --others-json "$STATE/stub-others.json" \
+        --reported-json "$STATE/stub-reported.json" >> "$STATE/stub.log" 2>&1 &
+    stub=$!
+    touch "$STATE/serial.log" "$STATE/stub.log"
+    chown "$HOST_UID:$HOST_GID" "$STATE/serial.log" "$STATE/stub.log"
+    # The device dials it at once: on only once it answers, and never with it gone.
+    for _ in $(seq 100); do
+        if ! kill -0 "$stub" 2>/dev/null; then
+            echo "device-net: the device's eWeLink stub stopped as it started; its log, stub.log:" >&2
+            tail -n 20 "$STATE/stub.log" >&2
+            exit 1
+        fi
+        python3 -I -c 'import socket, sys; socket.create_connection((sys.argv[1], 80), 1).close()' "$router" \
+            2>/dev/null && break
+        sleep 0.1
+    done
+    python3 -I -c 'import socket, sys; socket.create_connection((sys.argv[1], 80), 1).close()' "$router" 2>/dev/null \
+        || { kill "$stub"; echo "device-net: the device's eWeLink stub did not answer on $router:80 in 10 s (stub.log)" >&2
+             exit 1; }
+    echo "The device's router, and its eWeLink, is $router." >&2
     # Its home access point and a station on its own network on the air, each
     # bridged here; its flash kept as it writes it, each write journalled; its
     # time the wall's.

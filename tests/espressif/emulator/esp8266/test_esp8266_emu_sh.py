@@ -2,12 +2,21 @@
 what it refuses - with a stand-in for docker that answers the image's label
 and records each run."""
 
+import json
 import os
 import shutil
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+
+from tests.espressif.emulator.esp8266.test_flash import APP, donor
+from tools.espressif.emulator.esp8266 import flash, stores
+
+
+def built() -> bytes:
+    """A test flash as flash.py builds it, from made-up files."""
+    return flash.built(donor(), APP)
 
 ROOT = Path(__file__).resolve().parents[4]
 SCRIPT = ROOT / "tools" / "espressif" / "emulator" / "esp8266" / "esp8266-emu.sh"
@@ -24,6 +33,11 @@ case "$*" in
 esac
 printf '%s\\n' "$*" >> "$FAKE_LOG"
 """
+# The Python with `cryptography` (AUTOFLASH_PY): each call recorded.
+FAKE_PY = """#!/bin/bash
+[ "$1" = -c ] && exit 0
+printf 'py %s\\n' "$*" >> "$FAKE_LOG"
+"""
 
 
 @unittest.skipUnless(shutil.which("bash") and shutil.which("sha256sum") and shutil.which("realpath"),
@@ -37,17 +51,25 @@ class Esp8266EmuTests(unittest.TestCase):
         docker = bin_dir / "docker"
         docker.write_text(FAKE_DOCKER, encoding="utf-8")
         docker.chmod(0o755)
+        python = bin_dir / "python"
+        python.write_text(FAKE_PY, encoding="utf-8")
+        python.chmod(0o755)
         self.log = self.folder / "docker.log"
         tag = subprocess.run(["bash", str(IMAGE_SH), "tag"], check=True, capture_output=True, text=True).stdout.strip()
         self.captures = self.folder / "captures"
         self.env = {**{k: v for k, v in os.environ.items() if k != "EMU_MAX_INSNS"},
                     "PATH": f"{bin_dir}:{os.environ['PATH']}", "FAKE_TAG": tag, "FAKE_LOG": str(self.log),
-                    "AUTOFLASH_CAPTURES": str(self.captures)}
+                    "AUTOFLASH_CAPTURES": str(self.captures), "AUTOFLASH_PY": str(python)}
         # A flash to run, under the checkout as the container sees only that.
         self.inside = Path(tempfile.mkdtemp(dir=ROOT, prefix=".test-esp8266-emu-"))
         self.addCleanup(shutil.rmtree, self.inside)
         self.flash = self.inside / "flash.bin"
         self.flash.write_bytes(b"\xff" * 16)
+        # The stub's CA, as esp8266-emu.sh flash makes it.
+        self.ca = self.captures / "emulation" / "esp8266" / "stub-cloud"
+        self.ca.mkdir(parents=True)
+        for name in ("ca.crt", "ca.key"):
+            (self.ca / name).write_text(name, encoding="utf-8")
 
     def emu(self, *args: str) -> subprocess.CompletedProcess:
         return subprocess.run(["bash", str(SCRIPT), *args], env=self.env, capture_output=True, text=True,
@@ -66,6 +88,7 @@ class Esp8266EmuTests(unittest.TestCase):
                                        f"-chip ESP8266 --with-boot --only-uart --control 0"])
 
     def test_a_device_starts_on_its_home_network_from_its_kept_flash(self):
+        self.flash.write_bytes(built())
         done = self.emu("--instance", "4", "device", str(self.flash))
         self.assertEqual(done.returncode, 0, done.stderr)
         state = self.captures / "emulation" / "esp8266" / "state-4"
@@ -78,6 +101,13 @@ class Esp8266EmuTests(unittest.TestCase):
                      "--entrypoint bash autoflash-esp8266-emu /work/tools/repo/device-net.sh"):
             self.assertIn(part, run)
         self.assertIn("its router at 198.18.61.1", done.stderr)
+        # Its stub's leaf, for that router, under the CA its flash trusts.
+        self.assertEqual((state / "stub-cloud" / "ca.crt").read_text(encoding="utf-8"), "ca.crt")
+        self.assertIn(f"py -I {ROOT}/tools/ewelink/stub_cloud/make_ca.py --out-dir {state}/stub-cloud --rsa "
+                      "--router-ip 198.18.61.1", self.runs())
+        # Its record at the stub, from its flash.
+        self.assertEqual(json.loads((state / "stub-device.json").read_text(encoding="utf-8"))["deviceid"],
+                         flash.made_up().deviceid)
         # Started again, it carries on from the flash it kept, not the one given.
         (state / "flash.bin").write_bytes(b"written by the device")
         self.assertEqual(self.emu("--instance", "4", "device", str(self.flash)).returncode, 0)
@@ -145,6 +175,71 @@ class Esp8266EmuTests(unittest.TestCase):
         self.assertIn("https://github.com/openshwprojects/BekenEmulator.git",
                       next(line for line in self.runs() if "remote add" in line))
         self.assertFalse(any("unittests" in line for line in self.runs()))
+
+    def test_a_device_with_no_sonoff_app_starts_with_no_record_at_the_stub(self):
+        # A flash already converted: nothing to read the account record from.
+        converted = bytearray(built())
+        converted[flash.USER1:flash.USER1 + flash.SLOT_LIMIT] = b"\xe9" + b"\xff" * (flash.SLOT_LIMIT - 1)
+        self.flash.write_bytes(bytes(converted))
+        done = self.emu("--instance", "4", "device", str(self.flash))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        state = self.captures / "emulation" / "esp8266" / "state-4"
+        self.assertFalse((state / "stub-device.json").exists())
+        self.assertFalse((state / "stub-device.json.part").exists())
+        self.assertIn("no Sonoff app", (state / "stub.log").read_text(encoding="utf-8"))
+        self.assertTrue(any(line.startswith("run -d") for line in self.runs()))
+
+    def test_a_record_that_cannot_be_read_otherwise_stops_the_device(self):
+        # A Sonoff app whose factory record lacks its model: not a flash with
+        # no record, but one this cannot read.
+        out = bytearray(built())
+        key = stores.find_key(out[flash.USER1:flash.USER1 + flash.SLOT_LIMIT],
+                              out[stores.SETTINGS[0]:stores.SETTINGS[0] + stores.SECTOR])
+        factory = stores.read(out[stores.FACTORY[0]:stores.FACTORY[0] + stores.SECTOR], key)
+        del factory["device_model"]
+        for at in stores.FACTORY:
+            out[at:at + stores.SECTOR] = stores.written(factory, key)
+        self.flash.write_bytes(bytes(out))
+        done = self.emu("--instance", "4", "device", str(self.flash))
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("autoflash-esp8266-emu-4: its record at the stub could not be read from its flash", done.stderr)
+        state = self.captures / "emulation" / "esp8266" / "state-4"
+        self.assertIn("KeyError: 'device_model'", (state / "stub.log").read_text(encoding="utf-8"))
+        self.assertFalse((state / "stub-device.json").exists())
+        self.assertFalse((state / "stub-device.json.part").exists())
+        self.assertFalse(any(line.startswith("run -d") for line in self.runs()))
+
+    def test_a_device_with_no_ca_made_is_refused(self):
+        shutil.rmtree(self.ca)
+        self.flash.write_bytes(built())
+        done = self.emu("device", str(self.flash))
+        self.assertEqual(done.returncode, 2)
+        self.assertIn("no CA (esp8266-emu.sh flash makes it)", done.stderr)
+
+    def test_flash_makes_the_ca_and_a_flash_trusting_it(self):
+        # flash.py, which fetches its files, recorded and not run.
+        python3 = Path(self.env["PATH"].split(":")[0]) / "python3"
+        python3.write_text("#!/bin/bash\nprintf 'python3 %s\\n' \"$*\" >> \"$FAKE_LOG\"\n", encoding="utf-8")
+        python3.chmod(0o755)
+        out = self.inside / "built.bin"
+        done = self.emu("flash", str(out))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(self.runs(), [f"py -I {ROOT}/tools/ewelink/stub_cloud/make_ca.py --out-dir {self.ca} --rsa",
+                                       f"python3 -I {SCRIPT.parent}/flash.py --trust-ca {self.ca}/ca.crt {out}"])
+
+    def test_upgrade_offers_the_files_and_sends_the_command(self):
+        one, two = self.inside / "one.bin", self.inside / "two.bin"
+        one.write_bytes(b"one")
+        two.write_bytes(b"two")
+        done = self.emu("--instance", "4", "upgrade", str(one), str(two), "9.0.0")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        offered = self.captures / "emulation" / "esp8266" / "state-4" / "stub-update"
+        self.assertEqual([(offered / name).read_bytes() for name in ("user1.bin", "user2.bin", "version")],
+                         [b"one", b"two", b"9.0.0\n"])
+        self.assertEqual(self.runs(), [f"exec -u {os.getuid()}:{os.getgid()} -e OPENSSL_CONF=/state/stub-cloud/openssl.cnf "
+                                       "autoflash-esp8266-emu-4 python3 -I /work/tools/espressif/emulator/esp8266/upgrade.py "
+                                       "198.18.61.1 /state/stub-cloud/ca.crt"])
+        self.assertEqual(self.emu("upgrade", str(one), str(self.inside / "none.bin"), "9.0.0").returncode, 2)
 
     def test_flash_writes_only_under_the_checkout(self):
         done = self.emu("flash", str(self.folder / "flash.bin"))

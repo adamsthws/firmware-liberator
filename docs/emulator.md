@@ -959,8 +959,8 @@ only to its relay switching, not to a meter seeing it.
 `tools/espressif/emulator/esp8266/` runs ESP8266 Sonoff devices' firmware
 under bekensim, the C++ rewrite of BekenEmulator, with
 [this project's patches](../tools/bekensim/README.md). It is being built, and
-does not convert a device yet: a device joins its home Wi-Fi and reaches its
-router, but nothing there answers as eWeLink. The chip's mask ROM is
+does not convert a device yet: a device comes online at its own eWeLink
+stub and takes an update through it, but no tool runs against it. The chip's mask ROM is
 Espressif's and not published, so the emulator does what each of its
 functions does instead of running it: no ROM image is needed.
 
@@ -970,6 +970,8 @@ functions does instead of running it: no ROM image is needed.
   where it is not published.
 - **No firmware of your own.** `esp8266-emu.sh flash` builds the flash a test
   boots from files others publish ([how](../tools/espressif/emulator/esp8266/README.md#the-flash-it-boots)).
+- **`cryptography` in this checkout's `.venv`**, as for the
+  [Espressif emulator's stub](#what-you-need-espressif), for the stub's CA.
 
 ### Using it (ESP8266)
 
@@ -978,6 +980,7 @@ tools/espressif/emulator/esp8266/esp8266-emu.sh flash        # a Sonoff S26 on 3
 tools/espressif/emulator/esp8266/esp8266-emu.sh device       # it as a device on a home Wi-Fi of its own
 tools/espressif/emulator/esp8266/esp8266-emu.sh control status
 tools/espressif/emulator/esp8266/esp8266-emu.sh control router off
+tools/espressif/emulator/esp8266/esp8266-emu.sh upgrade user1.bin user2.bin 9.0.0   # an update offered and sent, as eWeLink's app sends one
 tools/espressif/emulator/esp8266/esp8266-emu.sh --fresh device   # the device as new, from the test flash again
 tools/espressif/emulator/esp8266/esp8266-emu.sh --instance 2 device captures/your-flash.bin   # a second device beside the first
 tools/espressif/emulator/esp8266/esp8266-emu.sh run          # a flash booted on no network, its serial log on your terminal
@@ -990,8 +993,10 @@ the other emulators': `--fresh`, `--rebuild`, and `--instance N` (1-99) for
 another device beside the first, on a network of its own.
 
 A device runs as the Beken emulator's does: on a Docker network of its own,
-its router `.1` in its container giving it its address, its home Wi-Fi a
-WPA2 network on the air. Its serial log and flash are in
+its router `.1` in its container giving it its address and answering as
+eWeLink, its home Wi-Fi a WPA2 network on the air. Its flash trusts the
+stub's CA, which `esp8266-emu.sh flash` makes once (`AUTOFLASH_PY` names a
+Python with `cryptography` other than this checkout's `.venv`'s). Its serial log and flash are in
 `captures/emulation/esp8266/state/` (`state-N`). `esp8266-emu.sh control`
 sends it a command, answered by a line: a button pressed, the relay read,
 the power cut at a write, the router switched off or its password changed,
@@ -1000,9 +1005,6 @@ the clock held
 
 ### Known gaps (ESP8266)
 
-- **No eWeLink yet.** The device looks for its dispatch address and opens TLS
-  to the router, where nothing answers as eWeLink: its firmware tries again
-  and again, leaving its network and joining it each time.
 - **No computer yet.** `beken-emu.sh computer` has no ESP8266 counterpart, so
   no tool runs against the device.
 - **One device.** The S26's public dump; FlashDumps' others (the Mini R2,

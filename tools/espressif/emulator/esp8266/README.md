@@ -2,8 +2,8 @@
 
 How the ESP8266 emulator is put together, for working on it. How to use it
 is in [docs/emulator.md](../../../../docs/emulator.md#the-esp8266-emulator).
-It is being built: today a device joins its home Wi-Fi and reaches its
-router, but nothing answers there as eWeLink yet.
+It is being built: today a device comes online at its eWeLink stub and
+takes an update through it, but no tool runs against it yet.
 
 ## How it fits together
 
@@ -30,7 +30,18 @@ router, but nothing answers there as eWeLink yet.
   `public_dump.HOME_WIFI`, on the air beside a station joining the network
   the device raises (`--own-tap tap1`, carried on into the VXLAN tunnel the
   Beken emulator's computers join). Each connection the device makes off the
-  network is sent to the router, where its eWeLink stub is to answer.
+  network is sent to the router, where its eWeLink stub answers.
+- **Its eWeLink** is the local stub
+  ([tools/ewelink/stub_cloud/](../../../../docs/cloud-stub.md#the-stub-server)),
+  run by `device-net.sh` on the router's address: dispatch, the IoT
+  WebSocket and the account API over TLS on 443, under the stub's own RSA
+  CA (`make_ca.py --rsa`, made once into `captures/emulation/esp8266/stub-cloud/`
+  by `esp8266-emu.sh flash`, a leaf issued for each device's router into its
+  state's `stub-cloud/`); offered files over plain http on 80. The device's
+  account record is read from its flash once (`flash.py --stub-device`, into
+  `stub-device.json`). `esp8266-emu.sh upgrade` puts an update in the
+  state's `stub-update/`, where the stub offers it, and sends it the device
+  as the app does (`upgrade.py`).
 - **Its flash** is kept in its state folder,
   `captures/emulation/esp8266/state/flash.bin` (`state-N` with `--instance
   N`), as it writes it (`--flash-persist`), each write in `flash.journal`
@@ -62,8 +73,13 @@ devices'. Nothing of Sonoff's or of the donor's is in this repository:
   id, key and MACs; in the settings, the LAN key and the device's own
   network's name. A copy left anywhere in the flash stops `flash.py`.
 - **It starts as a device paired and online would:** its settings name the
-  emulator's home Wi-Fi and eWeLink's dispatch address
-  (`rewrite_nvs.DISPATCH`), not the donor's network, and not none.
+  emulator's home Wi-Fi, an account (`flash.account_key`), and a dispatch
+  address, not the donor's network, and not none.
+- **It trusts the stub** (`--trust-ca`, as `esp8266-emu.sh flash` builds it):
+  the stub's CA in place of eWeLink's, in the app's CA slot and the
+  firmware's copy at `0x7F000`, the app sealed again, and the stub's dispatch
+  name (`make_ca.DISP_HOST`) its dispatch address. Without it, it dials
+  eWeLink's (`rewrite_nvs.DISPATCH`) and trusts eWeLink's CA.
 
 ## What runs
 
@@ -71,15 +87,16 @@ On the patches as they are now (26 November 2026):
 
 | Firmware | Gets to |
 |---|---|
-| Sonoff's 3.8.2 on the test flash, as `esp8266-emu.sh device` | joins the WPA2 home Wi-Fi on its TAP device, takes a lease from the router, looks up `eu-disp.coolkit.cc` and connects to the router's port 443, its TLS ClientHello sent; answers a ping from the router |
+| Sonoff's 3.8.2 on the test flash, as `esp8266-emu.sh device` | joins the WPA2 home Wi-Fi on its TAP device, takes a lease, dispatches and registers at the stub, sends `update`, `date` and `query`, and holds its WebSocket with its modem sleep on (5 minutes and more watched) |
+| The same, sent an update by `esp8266-emu.sh upgrade` | fetches its other slot's file (110 ranges, about 15 s), restarts on user2, and runs what it took |
+| An ESP8266_RTOS_SDK v3.4 station packed as the SDK's v2_to_v3 file, taken so | its bootloader started from user2 copies it down to `0x1000` (`Pack V3 firmware successfully`), restarts, runs the app from `0x7000`, joins the home Wi-Fi and takes a lease |
 | An ESP8266_RTOS_SDK v3.4 station, on the same home network, beside it | joins it, takes its lease, answers a ping from the router |
 | Tasmota 16.0.0 lite, written raw (eboot at `0x0`) over the S26 flash, its top sectors kept | `Project tasmota - Tasmota Version 16.0.0(release-lite)`, `WIF: WifiManager active for 3 minutes`, `HTP: Web server active ... 192.168.4.1`: its own access point, with no Wi-Fi set |
 | An ESP8266_RTOS_SDK v3.4 HTTP server, on bekensim's built-in network | answers `GET /hello` with `200 OK` |
 
-Sonoff's firmware, finding nothing to take its TLS at the dispatch address,
-tries four times, leaves the network and joins it again, over and over:
-its own retry, which an answering stub ends. The emulated CPU runs about 11
-million instructions a second on one core of a laptop.
+The emulated CPU runs about 11 million instructions a second on one core of
+a laptop. What 3.8.2 needs of its cloud and how it takes an update is in
+[docs/espressif-research.md](../../../../docs/espressif-research.md#the-update-path).
 
 ## Handling it while it runs
 
@@ -102,6 +119,11 @@ million instructions a second on one core of a laptop.
 
 - **The donor's own network** (its `sapSsid`) is raised only in pairing
   mode, which the test flash does not start in.
+- **No MAC in the chip's OTP** that an ESP8266_RTOS_SDK app takes: it says
+  `High MAC CRC error` and uses a default one, the same for every device.
+- **No update file of ours is built here yet.** The RTOS station above was
+  built with ESP8266_RTOS_SDK v3.4 and packed as its v2_to_v3 file by hand:
+  the SDK's own packer, pack_fw.py in its tools, is Python 2.
 
 ## Debugging
 

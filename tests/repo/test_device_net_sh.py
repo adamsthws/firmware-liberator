@@ -19,19 +19,27 @@ class DeviceNetRouterTests(unittest.TestCase):
     network, the device's pool where Docker hands out nothing, and every
     connection the device makes off the network sent to the stub there."""
 
-    def commands(self, address="198.18.61.130/24", then=None):
+    def commands(self, address="198.18.61.130/24", then=None, esp8266=None, record=True):
         with tempfile.TemporaryDirectory() as tmp:
             calls = Path(tmp, "calls")
             state = Path(tmp, "state")
             state.mkdir()
+            if record:
+                (state / "stub-device.json").write_text("{}", encoding="utf-8")
             record = '#!/bin/sh\necho "$(basename "$0") $*" >> %s\n' % calls
             fakes = {
                 "ip": record + "case \"$*\" in\n"
                       "  '-4 -o address show dev eth0') echo '2: eth0    inet %s brd x scope global eth0';;\n"
                       "esac\n" % address,
                 "iptables": record, "dnsmasq": record, "setpriv": record, "chown": record,
-                # The stub makes its CA, which device-net.sh waits for.
-                "python3": record + "touch %s/ca.crt %s/leaf.crt %s/leaf.key\n" % (state, state, state),
+                # The stub makes its CA, which device-net.sh waits for. The
+                # ESP8266's stub runs on (or stops, "dies"), and answers its port
+                # (or not).
+                "python3": record + "touch %s/ca.crt %s/leaf.crt %s/leaf.key\n" % (state, state, state)
+                + 'case "$*" in\n'
+                  '  *stub_server.py*) [ "$FAKE_STUB" = dies ] && exit 1; [ "$FAKE_STUB" = answers ] && exec sleep 1; exec sleep 15 ;;\n'
+                  '  *create_connection*) [ "$FAKE_STUB" = answers ] || exit 1 ;;\n'
+                  'esac\n',
             }
             for name, text in fakes.items():
                 Path(tmp, name).write_text(text, encoding="utf-8")
@@ -39,7 +47,11 @@ class DeviceNetRouterTests(unittest.TestCase):
             done = subprocess.run(["bash", str(DEVICE_NET)], capture_output=True, text=True, timeout=60,
                                   env={**os.environ, "PATH": f"{tmp}:{os.environ['PATH']}",
                                        "DEVICE_NET_RUN": str(Path(tmp, "run")), "DEVICE_STATE": str(state),
-                                       "HOST_UID": "1000", "HOST_GID": "1000"})
+                                       "HOST_UID": "1000", "HOST_GID": "1000",
+                                       **({"DEVICE_FAMILY": "esp8266", "DEVICE_FLASH": "/state/flash.bin",
+                                           "DEVICE_SSID": "home-wifi", "DEVICE_PASSWORD": "made-up-password",
+                                           "DEVICE_CONTROL_PORT": "7000", "FAKE_STUB": esp8266}
+                                          if esp8266 else {})})
             if then is not None:
                 Path(tmp, "run", "leases").write_text("1 12:34:56:ab:cd:ef 198.18.61.50 device *\n", encoding="utf-8")
                 calls.write_text("", encoding="utf-8")
@@ -91,6 +103,36 @@ class DeviceNetRouterTests(unittest.TestCase):
         done, calls = self.commands("10.0.0.5/16")
         self.assertNotEqual(done.returncode, 0)
         self.assertNotIn("br0", calls)
+
+
+    def test_an_esp8266_device_starts_once_its_stub_answers(self):
+        done, calls = self.commands(esp8266="answers")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        lines = calls.splitlines()
+        stub = next(i for i, line in enumerate(lines) if "stub_server.py" in line)
+        asked = next(i for i, line in enumerate(lines) if "create_connection" in line)
+        device = next(i for i, line in enumerate(lines) if line.startswith("setpriv") and "bekensim" in line)
+        self.assertLess(stub, asked)
+        self.assertLess(asked, device)
+
+    def test_an_esp8266_devices_stub_takes_the_record_there_is(self):
+        _, calls = self.commands(esp8266="answers")
+        self.assertIn("--device-json", next(line for line in calls.splitlines() if "stub_server.py" in line))
+        done, calls = self.commands(esp8266="answers", record=False)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertNotIn("--device-json", next(line for line in calls.splitlines() if "stub_server.py" in line))
+
+    def test_an_esp8266_device_whose_stub_stops_is_not_started(self):
+        done, calls = self.commands(esp8266="dies")
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("the device's eWeLink stub stopped as it started", done.stderr)
+        self.assertNotIn("bekensim", calls)
+
+    def test_an_esp8266_device_whose_stub_never_answers_is_not_started(self):
+        done, calls = self.commands(esp8266="silent")
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("did not answer on 198.18.61.1:80", done.stderr)
+        self.assertNotIn("bekensim", calls)
 
 
 if __name__ == "__main__":
