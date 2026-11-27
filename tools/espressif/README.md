@@ -35,7 +35,9 @@ neither keeps a copy:
   with (`sealed`).
 - **`esp8266_boot.py`** - the SDK's system parameters' two copies, and the
   boot parameter heading them: read and set as boot_v1.7 reads it, normal
-  mode (user1, user2) or enhanced (any address, with a fallback).
+  mode (user1, user2) or enhanced (any address, with a fallback); and the
+  probe of an unknown boot.bin's enhanced mode, run only on one it was tried
+  on (`start_plan`).
 - **`esp8266_stores.py`** - the settings and factory stores Sonoff's ESP8266
   firmware keeps, read and written as it does, under the key its app carries.
 - **`esp8266_tasmota.py`** - when a Tasmota update may start: once Tasmota

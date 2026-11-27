@@ -3,12 +3,33 @@ live copy, and the boot parameter encoded and read as boot_v1.7 reads it.
 The parameter values are those the emulator's boot.bin was seen to act on."""
 
 import unittest
+from unittest import mock
 
 from tools.espressif import esp8266_boot as boot
+from tools.espressif.emulator import public_dump
+from tools.espressif.emulator.esp8266 import flash
+
+# Sonoff S26's public dump, where esp8266-emu.sh flash has fetched it.
+DONOR = public_dump.CACHE / flash.DONOR.file
 
 # A Sonoff S26's boot parameter, made up but in its shape: normal mode, user1.
 STOCK = bytes.fromhex("fce7ffffffffffff") + b"\xff" * 8
 ONE_MB = boot.layout_of(2)
+
+
+def sector0(version: str) -> bytes:
+    """A boot.bin's sector 0 printing `version`, made up but in its shape."""
+    return (b"\xe9\x03\x03\x20" + b"\0" * 100 + b"\n2nd boot version : " + version.encode() + b"\n"
+            + b"  SPI Speed      : ").ljust(4096, b"\xff")
+
+
+SONOFF_BOOT = sector0("1.7(5d6f877)")
+
+
+def tried(sector: bytes, number: int):
+    """PROBE_TESTED as if the made-up `sector` were the image tried."""
+    return mock.patch.dict(boot.PROBE_TESTED, {(boot.boot_version(sector), boot.sector_hash(sector)): number},
+                           clear=True)
 
 
 def flash_with_map(size_map: int, size: int) -> bytearray:
@@ -80,6 +101,93 @@ class ChoiceTests(unittest.TestCase):
         # the fallback ("reboot to try backup bin", then @ 1000).
         gave_up = bytes([high[0] & ~4 & 0xFF]) + high[1:]
         self.assertEqual(boot.chosen(gave_up, ONE_MB).start, 0x1000)
+
+    def test_the_probe_starts_a_helper_whichever_mode_reads_it(self):
+        with tried(SONOFF_BOOT, 7):
+            for current in (boot.USER1, ONE_MB.user2):
+                with self.subTest(current=hex(current)):
+                    probe = boot.probe(SONOFF_BOOT, STOCK, current, 0xA6000, ONE_MB)
+                    self.assertEqual(probe[8:], STOCK[8:])
+                    self.assertEqual(boot.chosen(probe, ONE_MB), boot.Choice(True, 0xA6000, current))
+                    # Read with its enhanced flag ignored, as a boot.bin without
+                    # enhanced mode would: the slot the helper runs in.
+                    as_normal = probe[:1] + bytes([probe[1] | 0x80]) + probe[2:]
+                    self.assertEqual(boot.chosen(as_normal, ONE_MB).start, current)
+            self.assertEqual(boot.probe(SONOFF_BOOT, STOCK, 0x81000, 0xA6000, ONE_MB)[:8].hex(), "fd6700100800600a")
+            with self.assertRaisesRegex(ValueError, "user1 or user2"):
+                boot.probe(SONOFF_BOOT, STOCK, 0xA6000, 0xB0000, ONE_MB)
+
+    def test_the_high_link_is_between_boot_bin_and_the_parameters(self):
+        with tried(SONOFF_BOOT, 7):
+            for high in (0, 0x800, ONE_MB.params[0], 0xFFFFF):
+                with self.subTest(high=hex(high)), self.assertRaisesRegex(ValueError, "outside the flash's apps"):
+                    boot.probe(SONOFF_BOOT, STOCK, 0x81000, high, ONE_MB)
+            boot.probe(SONOFF_BOOT, STOCK, 0x81000, boot.SECTOR, ONE_MB)
+            boot.probe(SONOFF_BOOT, STOCK, 0x81000, ONE_MB.params[0] - boot.SECTOR, ONE_MB)
+
+    def test_the_probe_runs_only_on_a_boot_bin_it_was_run_on(self):
+        for version, number in (("1.3(b3)", 3), ("1.4(b1)", 4), ("1.5", 5), ("1.6", 6), ("1.7(5d6f877)", 7)):
+            param = STOCK[:1] + bytes([0xE0 | number]) + STOCK[2:]
+            with self.subTest(version=version), tried(sector0(version), number):
+                self.assertEqual(boot.start_plan(sector0(version), param), "probe")
+                probe = boot.probe(sector0(version), param, 0x81000, 0xA6000, ONE_MB)
+                self.assertEqual(probe[1] & 0x1F, number)            # its own version, kept
+                # The same version string on another image, or the image on
+                # another flash layout, is not one tried.
+                other = bytearray(sector0(version)); other[200] ^= 1
+                self.assertEqual(boot.start_plan(bytes(other), param), "option-a")
+                two_mb = bytearray(sector0(version)); two_mb[3] = 0x50
+                self.assertEqual(boot.start_plan(bytes(two_mb), param), "option-a")
+                # Flash mode, size and frequency set per device are not the image.
+                self.assertEqual(boot.sector_hash(bytes(b"\xe9\x03\x02\x2f") + sector0(version)[4:]),
+                                 boot.sector_hash(sector0(version)))
+        # boot_v1.2 refuses the probe's parameter and starts nothing; a
+        # version not tried, or none to read, is not guessed at.
+        with tried(sector0("1.7(5d6f877)"), 7):
+            for sector in (sector0("1.2"), sector0("1.8"), sector0("1.7(abcdef0)"), b"\xff" * 4096):
+                with self.subTest(sector=sector[105:125]):
+                    self.assertEqual(boot.start_plan(sector, STOCK), "option-a")
+                    with self.assertRaisesRegex(ValueError, "not one the probe was run on"):
+                        boot.probe(sector, STOCK, 0x81000, 0xA6000, ONE_MB)
+
+    def test_the_probe_runs_only_on_the_layout_it_was_tried_on(self):
+        with tried(SONOFF_BOOT, 7):
+            for size_map in (3, 4, 5, 6):
+                with self.subTest(size_map=size_map), self.assertRaisesRegex(ValueError, "layout"):
+                    boot.probe(SONOFF_BOOT, STOCK, boot.USER1, 0xA6000, boot.layout_of(size_map))
+
+    def test_a_parameter_of_another_version_is_never_written(self):
+        # 1.6's own boot.bin with a parameter of 1.7's version: a boot.bin up
+        # to 1.6 rewrites such a parameter to user1 as it starts.
+        with tried(sector0("1.6"), 6):
+            self.assertEqual(boot.start_plan(sector0("1.6"), STOCK), "option-a")
+            with self.assertRaisesRegex(ValueError, "version 7"):
+                boot.probe(sector0("1.6"), STOCK, 0x81000, 0xA6000, ONE_MB)
+
+    @unittest.skipUnless(DONOR.is_file(), "the S26's public dump is not fetched (esp8266-emu.sh flash fetches it)")
+    def test_sonoffs_boot_bin_is_the_1_7_tried(self):
+        """Needs the S26's public dump that `esp8266-emu.sh flash` fetches into
+        captures/; tests/run.py's own captures/ has none, so there it skips.
+        Run alone: .venv/bin/python -m unittest tests.espressif.test_esp8266_boot"""
+        sector = DONOR.read_bytes()[:boot.SECTOR]
+        self.assertEqual(boot.boot_version(sector), "1.7(5d6f877)")
+        self.assertEqual(boot.PROBE_TESTED.get(("1.7(5d6f877)", boot.sector_hash(sector))), 7)
+        self.assertEqual(boot.start_plan(sector, STOCK), "probe")
+
+    def test_the_probes_outcome_is_the_link_that_came_up(self):
+        self.assertTrue(boot.probe_outcome(0xA6000, 0x81000, 0xA6000))
+        self.assertFalse(boot.probe_outcome(0x81000, 0x81000, 0xA6000))
+        with self.assertRaisesRegex(ValueError, "not safe"):
+            boot.probe_outcome(0x1000, 0x81000, 0xA6000)
+
+    def test_the_version_boot_bin_prints_is_read_from_its_whole_sector_0(self):
+        self.assertEqual(boot.boot_version(sector0("1.7(5d6f877)")), "1.7(5d6f877)")
+        self.assertIsNone(boot.boot_version(b"\xff" * 4096))
+        self.assertIsNone(boot.boot_version(sector0("1.7(5d6f877)")[:2048]))       # not a whole sector
+        unended = (b"\xe9\x03\x03\x20" + b"\0" * 100).ljust(4096 - 22, b"\xff") + b"2nd boot version : 1.7"
+        self.assertIsNone(boot.boot_version(unended))
+        # Nothing past the sector is read.
+        self.assertIsNone(boot.boot_version(b"\xff" * 4096 + b"2nd boot version : 1.7\n"))
 
     def test_no_address_beyond_24_bits(self):
         with self.assertRaises(ValueError):

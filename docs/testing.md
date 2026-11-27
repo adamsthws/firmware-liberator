@@ -123,6 +123,12 @@ When you write a test, keep it safe to run this way:
   loopback fails the test that made it, naming the address, even where the
   code catches the error (`tests/no_network.py`, switched on in each test
   package's `__init__.py`).
+- **A test of a public dump fetched** reads it where the emulator fetched it
+  into your `captures/` and skips without it; under `tests/run.py`, whose
+  tests have a captures/ of their own, it always skips. Run it alone once
+  the dump is fetched: for Sonoff's boot.bin being the boot_v1.7 the probe
+  was tried on, `esp8266-emu.sh flash`, then
+  `.venv/bin/python -m unittest tests.espressif.test_esp8266_boot`.
 
 To soak them again after a change to how tests share anything:
 
