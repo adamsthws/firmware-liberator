@@ -86,6 +86,10 @@ itself and the device is converted. Where the device refusing it is on
 OpenBeken or the installer, it is also spoilt once more than the run sends it
 again (badimage-restart): the run must restart the device itself and go on.
 
+And a stale record of a run planted through the installer on a device on it
+(STALE_SAID), which a fresh run from a computer with no records of the device
+must neither carry on nor merge into its own (stale_problem).
+
 And readouts (readout_scenarios): of a device fresh from Sonoff's firmware,
 with a fault in the read and as Sonoff's firmware is put back, then what a
 person does until a whole readout.tar is kept and the device works on Sonoff's
@@ -136,9 +140,12 @@ REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO))
 from tools.autoflash import output  # noqa: E402
 from tools.autoflash.output import CTRL_C_LOGGED  # noqa: E402
-from tools.autoflash import esphome, esphome_ota, kinds, openbeken  # noqa: E402
+from tools.autoflash import esphome, esphome_ota, helper_protocol, kinds, openbeken, plans, records  # noqa: E402
+from tools.autoflash import run_record  # noqa: E402
+from tools.autoflash.routes.helper_steps import facts  # noqa: E402
 from tools.autoflash.routes import beken  # noqa: E402
 from tools.autoflash.routes.beken import images as beken_images  # noqa: E402
+from tools.beken import backup, layouts  # noqa: E402
 from tools.beken.emulator import folders  # noqa: E402
 from tools.ewelink.stub_cloud import accounts  # noqa: E402
 from tools.repo import batch_workers, cpu_load, disk_space, emulator_instances, emulator_stats, fault_points, fault_status, fault_verdicts, fault_yield, own_build, prune_captures, scenario_times  # noqa: E402
@@ -430,6 +437,27 @@ ELSEWHERE_WAIT = 180.0
 # home network. The serial log begins afresh with each scenario
 # (Instance.reset), on Sonoff's firmware, which says nothing of the kind.
 INSTALLER_UP = [{"serial": r"joined the home network"}]
+# A stale record of a run on a device on the installer, planted through its
+# POST /write in the record's place (/info's "run record") - where Sonoff's
+# updater keeps the slot's end for a later run's installer to find - then a
+# fresh run to ESPHome (STALE_ROUTE), given --firmware but not --new, which
+# would leave any record out by itself, on a computer with no records of the
+# device (fault_verdicts.go_elsewhere), so that the device's record is what
+# it goes by (source.installer_left_by). Of an earlier run of this device,
+# over ("complete": a run's history, as each run's helper leaves it), to the
+# firmware the run is given, so that only its being over keeps it from being
+# carried on; and of another run under way ("running"), to the other firmware,
+# saying a backup was taken and Sonoff's firmware written over, left out as
+# --firmware names another (run_record.to_carry_on: the same firmware would
+# carry it on, rightly, as the elsewhere scenarios do). Neither may be carried
+# on, its run say why (STALE_SAID), the device end with the run's own record,
+# nothing of the planted one merged in (run_record.Record.merged), the run take
+# its own backup, and convert (stale_problem).
+STALE_ROUTE = "installer>esphome"
+STALE = "stale"
+STALE_SAID = {run_record.COMPLETE: run_record.OVER, run_record.RUNNING: run_record.LEFT_OUT}
+# The planted record's run, made up: no run here has it.
+STALE_RUN, STALE_BEGUN = "0123456789ab", "2026-01-01"
 # What a run says as it sends the installer again, the device back on
 # Sonoff's firmware (installer.resend_if_gone_back), as the Espressif suite
 # follows it (SAID["installer_again"]).
@@ -503,6 +531,9 @@ def scenarios(quick: bool = False) -> list[dict]:
         for step in steps:
             found.append(dict(id=sid(route, step, "crash", 1) + f"-then-{ELSEWHERE}", route=route, step=step,
                               fault="crash", arg=1, at=40, then=ELSEWHERE))
+    for status in STALE_SAID:
+        found.append(dict(id=sid(STALE_ROUTE, "start", STALE, status), route=STALE_ROUTE, step="start",
+                          fault=STALE, arg=status, at=40))
     return found + readout_scenarios()
 
 
@@ -1331,6 +1362,8 @@ def run_scenario(instance: Instance, sc: dict) -> dict:
         outcome = safe_mode_scenario(instance, sc, target, log, notes)
     elif sc["fault"] == "ownbuild":
         outcome = own_build_scenario(instance, log, notes)
+    elif sc["fault"] == STALE:
+        outcome = stale_scenario(instance, sc, target, log, notes)
     else:
         outcome = step_scenario(instance, sc, target, log, notes)
     # The route the runs went: another firmware's, where the person switched to
@@ -1611,6 +1644,110 @@ def backup_whole(instance: Instance) -> bool:
         except (OSError, ValueError, KeyError):
             return False
     return bool(found)
+
+
+def stale_record(sc: dict, info: dict[str, str], mac: str) -> run_record.Record:
+    """The record a stale scenario plants (STALE_SAID's status, its `arg`):
+    this device's, by what its installer says of itself (`info`, as
+    helper.record_of checks it) and its MAC; to the firmware the run is given
+    where it is over, else to the other, its claims what a merge would take."""
+    chip, size, table = facts(info)
+    target = sc["route"].split(">")[1]
+    over = sc["arg"] == run_record.COMPLETE
+    return run_record.Record(kind=DEVICE.key, firmware=target if over else OTHER[target], chip=chip,
+                             flash_size=size or layouts.of(DEVICE.layout).flash_size,
+                             mac_sha256=run_record.mac_sha256(mac), run=STALE_RUN, begun=STALE_BEGUN,
+                             table_sha256=table, backup_taken=True, sonoff_whole=over, status=sc["arg"])
+
+
+def plant_record(host: str, sc: dict) -> tuple[int, run_record.Record]:
+    """The scenario's stale record (stale_record) written over both places of
+    the installer's record at `host`, through its POST /write, and read back:
+    where it went, and the record. OSError, or the helper's refusal, where it
+    is not there."""
+    helper = helper_protocol.Helper(host)
+    info = helper.info()
+    at = helper_protocol.record_place(info)
+    if at is None:
+        raise OSError("the installer names no place for the run's record")
+    planted = stale_record(sc, info, backup.factory_mac(helper.read(records.BEKEN_REGION[0], plans.SECTOR)))
+    helper.write(at, run_record.encode(planted, 1).ljust(run_record.SIZE, b"\xff"), facts(info)[2])
+    found = run_record.latest(helper.read(at, run_record.SIZE))
+    if found is None or found[2] != planted:
+        raise OSError(f"the record read back at 0x{at:x} is not the one written")
+    return at, planted
+
+
+def device_record(instance: Instance, at: int) -> run_record.Record | None:
+    """The run's record the device's flash holds at `at`, as it was left at
+    its last start (device.py saves it each time): None for none."""
+    try:
+        with open(instance.state / "flash.bin", "rb") as flash:
+            flash.seek(at)
+            found = run_record.latest(flash.read(run_record.SIZE))
+    except (OSError, run_record.LaterFormat):
+        return None
+    return found[2] if found else None
+
+
+def run_ids(instance: Instance) -> set[str]:
+    """The run id of each of this scenario's runs, as its state keeps it."""
+    found = set()
+    for log in instance.runs():
+        try:
+            found.add(json.loads((log.parent / "autoflash-state.json").read_text(encoding="utf-8"))["run_id"])
+        except (OSError, ValueError, KeyError):
+            pass
+    return found
+
+
+def stale_problem(planted: run_record.Record, text: str, after: run_record.Record | None, ids: set[str],
+                  target: str, backed_up: bool) -> str | None:
+    """What a converted stale scenario shows wrong, from its runs' words
+    (`text`), the device's record after them (`after`), their run ids and
+    whether a whole backup was taken here: the planted record carried on
+    (FAIL-STALE-CARRIED), or left out without saying why (FAIL-STALE-UNSAID);
+    the device's record not the run's own, whole and complete, with nothing of
+    the planted one's in it (FAIL-STALE-MERGED); no backup (FAIL-NO-BACKUP)."""
+    clean = re.sub(r"\x1b\[[0-9;]*m", "", text)
+    if fault_verdicts.CARRIED_BY_RECORD in clean:
+        return "FAIL-STALE-CARRIED"
+    if STALE_SAID[planted.status] not in clean:
+        return "FAIL-STALE-UNSAID"
+    if (after is None or after.run == planted.run or after.run not in ids or after.status != run_record.COMPLETE
+            or after.firmware != target or not after.backup_taken or not after.sonoff_whole):
+        return "FAIL-STALE-MERGED"
+    if not backed_up:
+        return "FAIL-NO-BACKUP"
+    return None
+
+
+def stale_scenario(instance: Instance, sc: dict, target: str, log: Path, notes: dict) -> dict:
+    """A stale record planted on the device on the installer (plant_record),
+    this computer's records of the device taken away first, as on another
+    computer; then the tool to `target`, given it, run again as a person
+    would until it converts; judged by stale_problem. NOT-FIRED where the
+    record could not be planted."""
+    notes["elsewhere"] = fault_verdicts.go_elsewhere(instance.records(), log.parent / "first-computer", close=None)
+    try:
+        at, planted = plant_record(instance.lease() or "", sc)
+    except (OSError, ValueError) as exc:   # the helper's errors and refusals among them
+        notes["planted"] = f"not planted: {exc}"
+        return dict(verdict="NOT-FIRED")
+    notes["planted"] = f"0x{at:x}: {planted.status}, to {planted.firmware}, run {planted.run}"
+    runs = 0
+    while not converted(log) and runs <= RECOVERY_RUNS:
+        if runs:
+            recover(instance, target, notes)
+        finish(instance.tool(target, log), instance)
+        runs += 1
+    if not converted(log):
+        return dict(verdict="FAIL", runs=runs)
+    after = device_record(instance, at)
+    notes["record_after"] = None if after is None else f"{after.status}, to {after.firmware}, run {after.run}"
+    wrong = stale_problem(planted, "".join(instance.run_texts()), after, run_ids(instance), target,
+                          backup_whole(instance))
+    return dict(verdict=wrong or "PASS", runs=runs)
 
 
 def step_scenario(instance: Instance, sc: dict, target: str, log: Path, notes: dict) -> dict:

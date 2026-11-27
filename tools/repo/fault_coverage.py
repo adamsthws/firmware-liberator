@@ -14,6 +14,9 @@ from tools.repo.suite_coverage import Cell, Suite
 
 TASMOTA = "only the S60 runs Tasmota"
 WRITES_THROUGH = "the helper's writes through its own network: a readout writes nothing through it"
+STALE = ("a stale record of a run, where a later run's helper finds it: only a Beken device's lasts so, at its "
+         "download slot's end, which Sonoff's updater keeps; an Espressif helper's is erased as the next helper is "
+         "installed, or never written (run_record.py); and a readout carries no run on")
 FIRST_STAGE = "a readout of a device off Sonoff's firmware reads its first stage alone, sending it nothing"
 NOT_EVERYWHERE: dict[str, tuple[tuple[str, ...], str]] = {
     **{f"none-{ending}": (("readout",), "a readout ending without the device read whole: a conversion has none")
@@ -55,6 +58,7 @@ NOT_EVERYWHERE: dict[str, tuple[tuple[str, ...], str]] = {
     "safemode-ten": (("conversion",), f"ESPHome's safe mode, on a converted device: {FIRST_STAGE}"),
     "ownbuild-replaced": (("conversion",), "a build of its own, an ESPHome builder's, which the tool leaves be "
                                            f"unless told to replace it: {FIRST_STAGE}, whosever the build"),
+    **{f"stale-{status}": (("conversion", "beken"), STALE) for status in ("complete", "running")},
 }
 
 # A cell a situation cannot be tried in though the others it is for can, and

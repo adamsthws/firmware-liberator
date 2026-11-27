@@ -1,5 +1,6 @@
 """The Beken fault suite: its scenarios, and how it tells a device converted."""
 
+import dataclasses
 import io
 import itertools
 import json
@@ -11,7 +12,9 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from tools.autoflash import output
+from tests.autoflash.routes.beken.test_helper import MAC, RECORD_AT, BekenStandIn
+from tests.autoflash.test_helper_protocol import serve
+from tools.autoflash import output, run_record
 from tools.beken.emulator import fault_suite
 from tools.repo import fault_verdicts
 
@@ -1365,6 +1368,107 @@ class ElsewhereScenarioTests(unittest.TestCase):
 
     def test_what_the_runs_after_did_wrong_is_the_verdict(self):
         self.assertEqual(self.run_elsewhere("FAIL-ASKED-FIRMWARE")[0]["verdict"], "FAIL-ASKED-FIRMWARE")
+
+
+class StaleScenarioTests(unittest.TestCase):
+    """A stale record of a run planted on a device on the installer, then a
+    fresh run to ESPHome from a computer with no records of it: neither an
+    earlier run's complete record nor another run's under way may be carried
+    on or merged into the run's own."""
+
+    def setUp(self):
+        self.device = BekenStandIn()
+        server, self.host = serve(self.device)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        self.scenarios = {sc["arg"]: sc for sc in fault_suite.scenarios() if sc["fault"] == fault_suite.STALE}
+
+    def test_one_of_each_from_a_device_on_the_installer(self):
+        self.assertEqual([sc["id"] for sc in self.scenarios.values()],
+                         ["installer>esphome:start:stale-complete", "installer>esphome:start:stale-running"])
+        self.assertEqual(fault_suite.start_of(fault_suite.STALE_ROUTE), "installer")
+
+    def test_planted_through_the_installer_as_this_devices_record(self):
+        from tools.autoflash.routes.beken import helper
+        with mock.patch.object(output, "log_only"), mock.patch.object(output, "tell"):
+            for status, sc in self.scenarios.items():
+                at, planted = fault_suite.plant_record(self.host, sc)
+                self.assertEqual(run_record.latest(bytes(self.device.flash[at:at + run_record.SIZE]))[2], planted)
+                self.assertEqual((at, planted.status, planted.run, planted.backup_taken),
+                                 (RECORD_AT, status, fault_suite.STALE_RUN, True))
+                # This device's, in all a record is checked by: only being over
+                # keeps it from being carried on, or another firmware asked.
+                self.assertIsNone(run_record.mismatch(planted, chip="bk7238", flash_size=0x400000, mac=MAC,
+                                                      table=self.device.table()))
+                self.assertEqual(helper.record_of(self.host), None if status == run_record.COMPLETE else planted)
+        complete, running = (fault_suite.stale_record(self.scenarios[status], {}, MAC) for status in self.scenarios)
+        self.assertEqual((complete.firmware, complete.sonoff_whole), ("esphome", True))
+        self.assertEqual((running.firmware, running.sonoff_whole), ("openbeken", False))
+
+    def test_one_that_cannot_be_planted_is_not_fired(self):
+        self.device.fail = [("/write", fault_suite.helper_protocol.UNSAFE)] * 10
+        instance = SimpleNamespace(records=lambda: Path("devices"), lease=lambda: self.host)
+        with mock.patch.object(fault_suite.fault_verdicts, "go_elsewhere", return_value=[]), \
+                mock.patch.object(fault_suite.helper_protocol, "TRY_AGAIN_AFTER", 0):
+            outcome = fault_suite.stale_scenario(instance, self.scenarios["running"], "esphome", Path("x/tool.log"),
+                                                 notes := {})
+        self.assertEqual(outcome["verdict"], "NOT-FIRED")
+        self.assertIn("not planted", notes["planted"])
+
+    OWN_RUN = "fedcba987654"
+
+    def judged(self, planted_as, said=None, backed_up=True, **after):
+        """stale_problem's verdict of a run that said `said` (else what
+        STALE_SAID wants of the record planted, `planted_as`), leaving the
+        device its own record but for `after`."""
+        planted = fault_suite.stale_record(self.scenarios[planted_as], {"chip": "bk7238"}, MAC)
+        own = dataclasses.replace(planted, **{"run": self.OWN_RUN, "begun": "2026-11-26", "firmware": "esphome",
+                                              "backup_taken": True, "sonoff_whole": True,
+                                              "status": run_record.COMPLETE, **after})
+        return fault_suite.stale_problem(planted, fault_suite.STALE_SAID[planted_as] if said is None else said, own,
+                                         {self.OWN_RUN}, "esphome", backed_up)
+
+    def test_its_own_record_after_and_said_why_passes(self):
+        for status in self.scenarios:
+            self.assertIsNone(self.judged(status), status)
+
+    def test_carried_on_or_left_out_unsaid_fails(self):
+        carried = f"{fault_verdicts.CARRIED_BY_RECORD}: to OpenBeken, begun 2026-01-01 on another computer."
+        self.assertEqual(self.judged("running", said=carried), "FAIL-STALE-CARRIED")
+        self.assertEqual(self.judged("complete", said="nothing of it"), "FAIL-STALE-UNSAID")
+        # Each said its own way: a run that is over is never "left out".
+        self.assertEqual(self.judged("complete", said=run_record.LEFT_OUT), "FAIL-STALE-UNSAID")
+
+    def test_the_planted_record_left_or_merged_into_the_runs_own_fails(self):
+        for after in ({"run": fault_suite.STALE_RUN}, {"run": "aaaaaaaaaaaa"}, {"sonoff_whole": False},
+                      {"backup_taken": False}, {"firmware": "openbeken"}, {"status": run_record.RUNNING}):
+            self.assertEqual(self.judged("running", **after), "FAIL-STALE-MERGED", after)
+        planted = fault_suite.stale_record(self.scenarios["running"], {"chip": "bk7238"}, MAC)
+        self.assertEqual(fault_suite.stale_problem(planted, run_record.LEFT_OUT, None, set(), "esphome", True),
+                         "FAIL-STALE-MERGED")   # none read back
+
+    def test_no_backup_here_fails(self):
+        self.assertEqual(self.judged("complete", backed_up=False), "FAIL-NO-BACKUP")
+
+    def test_the_tool_run_given_the_firmware_until_it_converts_then_judged(self):
+        runs = []
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp, "tool.log")
+            instance = SimpleNamespace(records=lambda: Path(tmp, "devices"), lease=lambda: self.host,
+                                       tool=lambda target, log_, **options: runs.append((target, options)),
+                                       run_texts=lambda: ["words"], runs=list, state=Path(tmp))
+            with mock.patch.object(fault_suite.fault_verdicts, "go_elsewhere", return_value=["x/runs"]) as taken, \
+                    mock.patch.object(fault_suite, "finish"), mock.patch.object(fault_suite, "recover"), \
+                    mock.patch.object(fault_suite, "converted", side_effect=[False, False, True, True]), \
+                    mock.patch.object(fault_suite, "backup_whole", return_value=True), \
+                    mock.patch.object(fault_suite, "stale_problem", return_value=None) as judge:
+                outcome = fault_suite.stale_scenario(instance, self.scenarios["running"], "esphome", log, notes := {})
+        self.assertEqual(outcome, {"verdict": "PASS", "runs": 2})
+        self.assertEqual(runs, [("esphome", {})] * 2)   # given the firmware, never --new
+        taken.assert_called_once()
+        self.assertEqual(notes["elsewhere"], ["x/runs"])
+        self.assertEqual(judge.call_args.args[1:], ("words", None, set(), "esphome", True))
+        self.assertIn("running, to openbeken", notes["planted"])
 
 
 class RecoverTests(unittest.TestCase):

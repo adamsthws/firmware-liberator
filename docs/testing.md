@@ -1465,7 +1465,7 @@ emulated ones started from the public S61s dump
 (`beken-emu.sh --instance N device`,
 [its README](../tools/beken/emulator/README.md)), each on a home Wi-Fi of its
 own with the local eWeLink stub, so nothing reaches the internet and every
-scenario can run side by side. It has 751 scenarios.
+scenario can run side by side. `fault_suite.py list` lists its scenarios.
 
 #### What it covers (Beken)
 
@@ -1523,6 +1523,28 @@ installer to be up first, as its serial output says (`INSTALLER_UP`, for
 yet, and a run then finds Sonoff's firmware, which it must be told the
 firmware for, as any run from it. The moves between converted firmwares run
 no installer, so keep no record to carry them on elsewhere.
+
+**A stale record of a run** (`installer>esphome:start:stale-complete` and
+`stale-running`: `STALE_SAID`). A Beken device's record outlasts its run, at
+the download slot's end, which Sonoff's updater keeps for a later run's
+installer to find; an Espressif helper's is erased as the next one is
+installed. On a device on the installer, this computer's records of it taken
+away as above, a record is written through the installer's `POST /write` in
+the place its `/info` names (`plant_record`): an earlier run's of this device,
+complete, to ESPHome; or another run's under way, to OpenBeken, saying a backup
+was taken and Sonoff's firmware written over. Then the tool to ESPHome, given
+`--firmware` but not `--new`, which would leave any record out by itself:
+only its being over keeps the complete one, a run's history, from being
+carried on, and only `--firmware` naming another firmware the one under way,
+as `run_record.to_carry_on` has it (the same firmware would carry it on, as
+`crash-1-then-elsewhere` does).
+Carried on is FAIL-STALE-CARRIED, and left out without the run saying why
+FAIL-STALE-UNSAID. The device must then hold the run's own record, read from
+the emulator's flash: one of its runs' ids, complete, to ESPHome, saying the
+backup was taken and Sonoff's firmware whole, as every Beken record does,
+nothing of the planted one merged in (`Record.merged`; FAIL-STALE-MERGED).
+And the run must take its own whole backup (FAIL-NO-BACKUP). A record that
+could not be planted is NOT-FIRED.
 
 **The installer's writes** (N2, N3, N4), as the Espressif suite's helper
 writes are cut: before, during and after each of their parts - the download

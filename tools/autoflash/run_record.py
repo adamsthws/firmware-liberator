@@ -70,6 +70,11 @@ MOVED_FROM = {"esphome": "esphome", "tasmota": "tasmota", "safeboot": "tasmota",
 CAME_FROM = "came_from"
 # A record's status: the run under way, or done, the helper gone (of_run's complete).
 RUNNING, COMPLETE = "running", "complete"
+# What a run says of a record it does not carry on, one of a run that is over
+# (found_on) or one left out as the person asked otherwise (to_carry_on): the
+# Beken fault suite's stale scenarios look for them.
+OVER = "the record of a run that is over"
+LEFT_OUT = "begun on another computer, is left out"
 
 
 class LaterFormat(ValueError):
@@ -195,8 +200,8 @@ def found_on(read_area: Callable[[], bytes], facts: Callable[[Record], dict[str,
     try:
         found = latest(read_area())
         if found is not None and found[2].status == COMPLETE:
-            output.log_only(f"    The device holds the record of a run that is over (to {found[2].firmware}, begun "
-                            f"{found[2].begun}): there is nothing of it to carry on.")
+            output.log_only(f"    The device holds {OVER} (to {found[2].firmware}, begun {found[2].begun}): there "
+                            "is nothing of it to carry on.")
             return None
         said = facts(found[2]) if found is not None else {}
     except LaterFormat as exc:
@@ -229,8 +234,8 @@ def to_carry_on(ctx: Context, record: Record | None) -> Record | None:
     if asked is None:
         return record
     from tools.autoflash import routes   # it builds on this module's callers
-    output.tell(f"    The device's record of its conversion to {routes.FIRMWARES[record.firmware]}, begun on "
-                f"another computer, is left out: {asked} was given.")
+    output.tell(f"    The device's record of its conversion to {routes.FIRMWARES[record.firmware]}, {LEFT_OUT}: "
+                f"{asked} was given.")
     return None
 
 

@@ -175,7 +175,7 @@ class FoundOnTests(unittest.TestCase):
         complete = dataclasses.replace(RECORD, status=run_record.COMPLETE)
         self.assertIsNone(self.found(lambda: area(run_record.encode(complete, 1))))
         output.tell.assert_not_called()
-        self.assertIn("a run that is over", output.log_only.call_args.args[0])
+        self.assertIn(run_record.OVER, output.log_only.call_args.args[0])
         # Its facts are never asked: it is no run of this device's to check.
         self.assertIsNone(run_record.found_on(lambda: area(run_record.encode(complete, 1)),
                                               mock.Mock(side_effect=AssertionError("asked")), (OSError,)))
@@ -211,9 +211,9 @@ class CarryOnTests(unittest.TestCase):
 
     def test_another_firmware_or_a_fresh_run_leaves_it_out_and_says_so(self):
         self.assertIsNone(run_record.to_carry_on(self.ctx("sonoff"), RECORD))
-        self.assertIn("left out: --firmware sonoff was given", output.tell.call_args.args[0])
+        self.assertIn(f"{run_record.LEFT_OUT}: --firmware sonoff was given", output.tell.call_args.args[0])
         self.assertIsNone(run_record.to_carry_on(self.ctx(new=True), RECORD))
-        self.assertIn("left out: --new was given", output.tell.call_args.args[0])
+        self.assertIn(f"{run_record.LEFT_OUT}: --new was given", output.tell.call_args.args[0])
 
 
 class MismatchTests(unittest.TestCase):
