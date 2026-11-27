@@ -1,0 +1,298 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Adam Matthews <52178922+adamsthws@users.noreply.github.com>
+Date: Fri, 27 Nov 2026 16:13:59 +0000
+Subject: [PATCH] control: the station on the device's own network, heard and
+ joined
+
+A device that cannot join its home network raises one of its own, and a
+person's computer joins it there. The emulators model that computer as a
+station on the air (--own-tap), and what drives the device needs to know
+the network it hears, to list it as a computer's Wi-Fi list does, and to
+have it join that network only while the computer is on it, afresh each
+time, as a laptop does when the network is chosen: the device may have
+raised it again since, and forgotten the station. The Python emulator's
+device.py read the station's BSS and set it joining; the control port had
+no way to.
+
+Two commands, for every backend (device_control.h):
+
+- station: ok joining=0|1 mac=MAC network=NAME, the MAC the station takes
+  there (WifiPeer::mac), so what drives the device writes it down from the
+  one place it is set, and the network it hears (a beacon in the last 3 s;
+  WifiPeer::heard_network), NAME the rest of the line, empty for none;
+- station join|leave: it joins afresh (its link forgotten) or leaves, and
+  only hears it.
+
+A backend gives its station to DeviceControl (Device::station): the ESP
+backend's on --own-tap, and the Beken backend's.
+
+The station's case in test_device_control.cpp, and the Beken device's in
+test_gpio_emulator.cpp, fail without it.
+---
+ src/beken/beken_backend.cpp        |  2 +-
+ src/beken/beken_device.h           |  6 +++++-
+ src/device_control.cpp             | 14 +++++++++++-
+ src/device_control.h               |  9 ++++++++
+ src/esp/esp_backend.cpp            | 11 ++++++----
+ src/wifipeer.cpp                   |  4 ++++
+ src/wifipeer.h                     |  6 ++++++
+ tests/beken/test_gpio_emulator.cpp |  4 ++++
+ tests/test_device_control.cpp      | 34 +++++++++++++++++++++++++++---
+ 9 files changed, 80 insertions(+), 10 deletions(-)
+
+diff --git a/src/beken/beken_backend.cpp b/src/beken/beken_backend.cpp
+index e76c855..165403c 100644
+--- a/src/beken/beken_backend.cpp
++++ b/src/beken/beken_backend.cpp
+@@ -108,7 +108,7 @@ public:
+         /* A station on the device's own network, when it raises one: a
+          * computer that can join it, its traffic on the host's TAP device. */
+         if (own_tap_)
+-            machine_->attach_wifi_peer_on(own_tap_, "sta", "", channel, own_network_station_mac(), "", "");
++            device_.set_station(machine_->attach_wifi_peer_on(own_tap_, "sta", "", channel, own_network_station_mac(), "", ""));
+     }
+     WifiPeer *wifi_peer() { return machine_->home_peer(); }
+     void set_pcap_ip(const std::string &path) { machine_->set_pcap_ip(path); }
+diff --git a/src/beken/beken_device.h b/src/beken/beken_device.h
+index 178caeb..7f64725 100644
+--- a/src/beken/beken_device.h
++++ b/src/beken/beken_device.h
+@@ -8,7 +8,7 @@
+  * person or a test does to a real one, as the ESP backend answers it. */
+ class BekenDevice : public DeviceControl::Device {
+ public:
+-    explicit BekenDevice(BekenEmulator &emu) : emu_(emu) {}
++    explicit BekenDevice(BekenEmulator &emu) : emu_(emu), station_(0) {}
+     unsigned long long instructions() { return emu_.state.insn_count; }
+     unsigned long long elapsed_us() { return emu_.elapsed_us(); }
+     unsigned resets() { return (unsigned)emu_.reset_count; }
+@@ -20,6 +20,9 @@ public:
+     bool output(unsigned pin, bool &high, bool &enabled) { return emu_.gpio_output(pin, high, enabled); }
+     FlashStore &flash_store() { return emu_.flash_store(); }
+     WifiPeer *router() { return emu_.home_peer(); }
++    WifiPeer *station() { return station_; }
++    /* The station on the device's own network, once attached (--own-tap). */
++    void set_station(WifiPeer *station) { station_ = station; }
+     void hold_clock(bool hold) { clock_.hold(hold, emu_.elapsed_us()); }
+     void power_off()
+     {
+@@ -30,6 +33,7 @@ public:
+     WallClock &clock() { return clock_; }
+ private:
+     BekenEmulator &emu_;
++    WifiPeer *station_;
+     WallClock clock_;
+ };
+ #endif
+diff --git a/src/device_control.cpp b/src/device_control.cpp
+index 0965fc3..80382fc 100644
+--- a/src/device_control.cpp
++++ b/src/device_control.cpp
+@@ -54,6 +54,18 @@ std::string DeviceControl::control(const std::string &line)
+         router->set_on_air(true);
+         return "ok";
+     }
++    if (w[0] == "station" && (w.size() == 1 || (w.size() == 2 && (w[1] == "join" || w[1] == "leave")))) {
++        WifiPeer *station = device_.station();
++        if (!station) return "error no station on the air (--own-tap)";
++        if (w.size() == 1)
++            return strf("ok joining=%d mac=", station->joining() ? 1 : 0) + hexstr_sep(station->mac(), ":")
++                   + " network=" + station->heard_network();
++        const bool join = w[1] == "join";
++        station->set_joining(join);
++        if (join)
++            station->device_reset(false, 0);   /* afresh: it had joined an earlier one, maybe raised again since */
++        return "ok";
++    }
+     if (w[0] == "clock" && w.size() == 2 && (w[1] == "hold" || w[1] == "free")) {
+         device_.hold_clock(w[1] == "hold");
+         return "ok";
+@@ -63,5 +75,5 @@ std::string DeviceControl::control(const std::string &line)
+         return "ok";
+     }
+     return "error unknown command: status, gpio PIN 0|1|-, outputs, cut-at KIND:ADDRESS[:N], "
+-           "router off|on [PASSWORD], router security KIND, clock hold|free, power off";
++           "router off|on [PASSWORD], router security KIND, station [join|leave], clock hold|free, power off";
+ }
+diff --git a/src/device_control.h b/src/device_control.h
+index 2c775c0..c5f9e11 100644
+--- a/src/device_control.h
++++ b/src/device_control.h
+@@ -22,6 +22,13 @@ class WifiPeer;
+  *                             wpa2, mixed or wpa3 (WifiSecurity); all but
+  *                             open on the password it has; every device on
+  *                             it made to join again
++ *   station                   ok joining=0|1 mac=MAC network=NAME: the
++ *                             station on the device's own network, the MAC
++ *                             it takes there and the network it hears (its
++ *                             NAME, the rest of the line; empty for none)
++ *   station join|leave        the station joins that network afresh, as a
++ *                             computer does when the network is chosen, or
++ *                             leaves it and only hears it, as one not on it
+  *   clock hold|free           the device's time held to the wall's, or let run
+  *   power off                 the run ended ([POWER] off), its flash as it is */
+ class DeviceControl : public ControlServer::Handler {
+@@ -39,6 +46,8 @@ public:
+         virtual FlashStore &flash_store() = 0;
+         /* The home access point on the air (wifipeer.h), or 0 for none. */
+         virtual WifiPeer *router() = 0;
++        /* The station on the device's own network (--own-tap), or 0. */
++        virtual WifiPeer *station() = 0;
+         virtual void hold_clock(bool hold) = 0;
+         virtual void power_off() = 0;
+     };
+diff --git a/src/esp/esp_backend.cpp b/src/esp/esp_backend.cpp
+index 5ee238a..5e9cb73 100644
+--- a/src/esp/esp_backend.cpp
++++ b/src/esp/esp_backend.cpp
+@@ -42,6 +42,7 @@ class EspBackend : public EmulatorBackend, private DeviceControl::Device {
+     RxBacklog rx_backlog_;
+     /* The peers' networks on host TAP devices (--net-tap, --own-tap), owned. */
+     TapNet *home_tap_, *own_tap_;
++    WifiPeer *own_station_;   /* the station on own_tap_, on wifi_air_ */
+     /* The device's time held to the wall's (clock hold, wall_clock.h). */
+     WallClock clock_;
+     void hold_to_wall() {
+@@ -72,6 +73,7 @@ class EspBackend : public EmulatorBackend, private DeviceControl::Device {
+     }
+     WifiPeer *router() { return wifi_air_.empty() ? 0 : wifi_air_.peer(0); }
+     WifiPeer *wifi_peer() { return router(); }
++    WifiPeer *station() { return own_station_; }
+     void hold_clock(bool hold) { clock_.hold(hold, machine_.elapsed_us()); }
+ 
+     void net_log(const std::string &msg) {
+@@ -176,7 +178,7 @@ public:
+     explicit EspBackend(const BuildOptions &options)
+         : machine_(options.chip == "ESP32" ? esp::CHIP_ESP32 : esp::CHIP_ESP8266),
+           options_(options), stopping_(0), paused_(0), result_(XTENSA_OK), sink_(0), sink_context_(0),
+-          rx_backlog_(&EspBackend::wifi_take, this), home_tap_(0), own_tap_(0), ip_pcap_(0), tuyamcu_(0), uart_at_line_start_(true), device_control_(*this) {
++          rx_backlog_(&EspBackend::wifi_take, this), home_tap_(0), own_tap_(0), own_station_(0), ip_pcap_(0), tuyamcu_(0), uart_at_line_start_(true), device_control_(*this) {
+         backend_info(options.chip, info_);
+         sent_[0] = sent_[1] = sent_[2] = 0;
+         air_.owner = this;
+@@ -355,9 +357,10 @@ public:
+         if (own_tap_) {
+             /* A station on the device's own network, when it raises one: a
+              * computer that can join it, its traffic on the host's TAP device. */
+-            wifi_air_.add(new WifiPeer(own_network_station_mac(), own_tap_, &EspBackend::wifi_inject, this,
+-                                       &EspBackend::wifi_net_log, this, "sta", "", channel, "",
+-                                       &EspBackend::wifi_now_us, this, 0, ""));
++            own_station_ = new WifiPeer(own_network_station_mac(), own_tap_, &EspBackend::wifi_inject, this,
++                                        &EspBackend::wifi_net_log, this, "sta", "", channel, "",
++                                        &EspBackend::wifi_now_us, this, 0, "");
++            wifi_air_.add(own_station_);
+         }
+     }
+     void set_pcap_ip(const std::string &path) {
+diff --git a/src/wifipeer.cpp b/src/wifipeer.cpp
+index ba82b8a..9b981b6 100644
+--- a/src/wifipeer.cpp
++++ b/src/wifipeer.cpp
+@@ -735,6 +735,10 @@ void WifiPeer::device_reset(bool have_now, u64 now_us) {
+     if (d->net) d->net->device_reset(now);
+ }
+ 
++std::string WifiPeer::heard_network() const { return d->bss.valid ? d->bss.ssid : std::string(); }
++bool WifiPeer::joining() const { return d->joining; }
++Bytes WifiPeer::mac() const { return d->mac; }
++
+ void WifiPeer::set_joining(bool on) {
+     if (on == d->joining) return;
+     d->joining = on;
+diff --git a/src/wifipeer.h b/src/wifipeer.h
+index cf17925..14bdfa7 100644
+--- a/src/wifipeer.h
++++ b/src/wifipeer.h
+@@ -106,6 +106,12 @@ public:
+     /* Whether this peer's radio acknowledges a frame sent to `address`: its
+      * own, or its network's as an access point, while on the air. */
+     bool hears(const Bytes &address) const;
++    /* As a station, the name of the network it hears (a beacon in the last
++     * 3 s), or empty for none. */
++    std::string heard_network() const;
++    bool joining() const;
++    /* Its own MAC, the address it sends from. */
++    Bytes mac() const;
+ 
+     /* Python self.stats {"tx","rx"} and self.events [(name, now_us)] */
+     u64 stats_tx() const;
+diff --git a/tests/beken/test_gpio_emulator.cpp b/tests/beken/test_gpio_emulator.cpp
+index a077a07..38fd7ee 100644
+--- a/tests/beken/test_gpio_emulator.cpp
++++ b/tests/beken/test_gpio_emulator.cpp
+@@ -394,6 +394,10 @@ static bool test_the_control_port_handles_a_beken_device()
+     PT_CHECK(control.control("outputs").find("ok high=0x0 enabled=") == 0, control.control("outputs"));
+     PT_CHECK(control.control("router off") == "ok" && !home->on_air(), "the home access point off the air");
+     PT_CHECK(control.control("router on newpassword") == "ok" && home->on_air(), "and on again, a new password");
++    PT_CHECK(control.control("station").find("error no station") == 0, "no station on the device's own network yet");
++    device.set_station(e->attach_wifi_peer_on(0, "sta", "", 1, own_network_station_mac(), "", ""));
++    PT_CHECK(control.control("station") == "ok joining=1 mac=02:53:36:30:00:02 network=",
++             "the station, its MAC, hearing no network yet");
+     PT_CHECK(control.control("clock hold") == "ok" && device.clock().held(), "the clock held");
+     PT_CHECK(control.control("clock free") == "ok" && !device.clock().held(), "and let run");
+     PT_CHECK(control.control("power off") == "ok" && A::stopping(*e), "switched off: the run ends");
+diff --git a/tests/test_device_control.cpp b/tests/test_device_control.cpp
+index 847b1c5..cdd9e68 100644
+--- a/tests/test_device_control.cpp
++++ b/tests/test_device_control.cpp
+@@ -13,8 +13,8 @@ struct Fake : public DeviceControl::Device {
+     int pin, level;
+     bool held, off;
+     FlashStore store;
+-    WifiPeer *ap;
+-    Fake() : pin(-9), level(-9), held(false), off(false), ap(0) {}
++    WifiPeer *ap, *sta;
++    Fake() : pin(-9), level(-9), held(false), off(false), ap(0), sta(0) {}
+     unsigned long long instructions() { return 1234; }
+     unsigned long long elapsed_us() { return 5678; }
+     unsigned resets() { return 2; }
+@@ -26,6 +26,7 @@ struct Fake : public DeviceControl::Device {
+     }
+     FlashStore &flash_store() { return store; }
+     WifiPeer *router() { return ap; }
++    WifiPeer *station() { return sta; }
+     void hold_clock(bool hold) { held = hold; }
+     void power_off() { off = true; }
+ };
+@@ -104,6 +105,33 @@ bool router()
+     ap.close();
+     return true;
+ }
++
++bool station()
++{
++    /* Whichever backend's: the station on the device's own network. */
++    Fake device;
++    DeviceControl control(device);
++    CHECK(control.control("station") == "error no station on the air (--own-tap)");
++    WifiPeer sta(Bytes("\x02\x53\x36\x30\x00\x02", 6), (netstack::NetStack *)0, nothing, 0, 0, 0,
++                 "sta", "", 1, "", 0, 0, 0, "");
++    device.sta = &sta;
++    CHECK(control.control("station") == "ok joining=1 mac=02:53:36:30:00:02 network=");
++    /* A beacon of the device's own open network, as the device sends it. */
++    const Bytes ap("\x02\x11\x22\x33\x44\x55", 6);
++    const std::string name = "own network";
++    Bytes beacon = Bytes("\x80\x00\x00\x00", 4) + Bytes(6, (char)0xff) + ap + ap + Bytes(2, '\0')
++                   + Bytes(8, '\0') + Bytes("\x64\x00\x01\x00", 4)
++                   + Bytes(1, '\0') + Bytes(1, (char)name.size()) + Bytes(name) + Bytes("\x03\x01\x01", 3);
++    sta.on_device_tx(beacon);
++    CHECK(control.control("station") == "ok joining=1 mac=02:53:36:30:00:02 network=own network");
++    CHECK(control.control("station leave") == "ok" && !sta.joining());
++    CHECK(control.control("station") == "ok joining=0 mac=02:53:36:30:00:02 network=own network");   /* still heard, as a computer lists it */
++    CHECK(control.control("station join") == "ok" && sta.joining());
++    CHECK(control.control("station") == "ok joining=1 mac=02:53:36:30:00:02 network=");   /* afresh: it hears the network again first */
++    CHECK(control.control("station up").find("error unknown command") == 0);
++    sta.close();
++    return true;
++}
+ }
+ 
+ bool security_change_drops_stations()
+@@ -138,6 +166,6 @@ bool security_change_drops_stations()
+ int device_control_tests()
+ {
+     checks = 0;
+-    if (!answered() || !router() || !security_change_drops_stations()) return -1;
++    if (!answered() || !router() || !security_change_drops_stations() || !station()) return -1;
+     return checks;
+ }
