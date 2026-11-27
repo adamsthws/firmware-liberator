@@ -129,12 +129,12 @@ function in `eagle.rom.addr.v6.ld`.
   erase|program:ADDRESS[:N]` cuts the power at one: an erase once done, a
   program half way, the flash left as the cut leaves it. The store is
   chip-neutral (`flash_store.h`): a backend reports each change its flash
-  takes.
+  takes. The Beken backend takes these options from 0023.
 - **`0012-esp-control-port`**: `--control PORT` takes a command a line on
   `127.0.0.1:PORT`, the commands `src/device_control.h` lists. The server
   and the commands are chip-neutral (`DeviceControl`, which a backend
   answers), for the Beken backend to take later; until then it refuses
-  `--control` and the flash options.
+  `--control`.
 
 ### The air and the network (both chips)
 
@@ -192,6 +192,26 @@ backend refuses their options until it does.
   rates, DS parameter set, TIM, country, ERP, extended rates, RSN, then HT
   capabilities and operation, so a long name takes the RSN element past the
   112 bytes an ESP8266 SDK's promiscuous callback is given of a frame.
+
+### The Beken chip (BK7238)
+
+What the Beken emulator needs to move here from upstream's Python
+emulator ([why](../beken/emulator/README.md#upstreams-c-rewrite)), each the
+counterpart of one of that emulator's patches.
+
+- **`0023-beken-flash-through-the-store-size-answered`** (Python's
+  0003): the stock bootloader applies an update to its own flash. Each
+  program and erase goes to the shared store (`flash_store.h`), so
+  `--flash-persist`, `--flash-journal` and `--cut-at` work for Beken chips,
+  and is mirrored into the CPU's view of the flash, where the bootloader's
+  hash check and the new app are read; the store writes a file and knows
+  nothing of a chip's memory, so the mirror is the Beken backend's own. A
+  power cut ends the run with its reason and exit status 1, reported the
+  same way for every chip (`run_outcome`). REG_FLASH's RDID result gives the bootloader the flash's size, which read
+  0, so every write it made was skipped. It answers only in a run that
+  starts at the bootloader (`--with-boot`): an app's flash driver that
+  reads an id configures the flash, which moves the timing of 31 of
+  upstream's self-tests, none of which start there.
 
 ## Changing the fork
 
