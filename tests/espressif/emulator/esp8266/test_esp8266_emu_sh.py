@@ -14,9 +14,10 @@ from tests.espressif.emulator.esp8266.test_flash import APP, donor
 from tools.espressif.emulator.esp8266 import flash, stores
 
 
-def built() -> bytes:
-    """A test flash as flash.py builds it, from made-up files."""
-    return flash.built(donor(), APP)
+def built(instance: int = 4) -> bytes:
+    """A test flash as flash.py builds it for an instance (the tests' 4), from
+    made-up files."""
+    return flash.built(donor(), APP, flash.made_up(instance))
 
 ROOT = Path(__file__).resolve().parents[4]
 SCRIPT = ROOT / "tools" / "espressif" / "emulator" / "esp8266" / "esp8266-emu.sh"
@@ -85,7 +86,8 @@ class Esp8266EmuTests(unittest.TestCase):
         work = f"/work/{self.flash.relative_to(ROOT)}"
         self.assertEqual(self.runs(), [f"run --rm --init --name autoflash-esp8266-emu --network none -u {user} "
                                        f"-v {ROOT}:/work -w /work autoflash-esp8266-emu bekensim {work} "
-                                       f"-chip ESP8266 --with-boot --only-uart --control 0"])
+                                       f"-chip ESP8266 --with-boot --only-uart --otp-mac 12:34:56:e3:8e:00 "
+                                       "--control 0"])
 
     def test_a_device_starts_on_its_home_network_from_its_kept_flash(self):
         self.flash.write_bytes(built())
@@ -98,6 +100,7 @@ class Esp8266EmuTests(unittest.TestCase):
                      "--device /dev/net/tun", f"-v {ROOT}:/work:ro", f"-v {state}:/state",
                      "-e DEVICE_FAMILY=esp8266", "-e DEVICE_FLASH=/state/flash.bin",
                      "-e DEVICE_SSID=home-wifi", "-e DEVICE_PASSWORD=made-up-password",
+                     "-e DEVICE_OTP_MAC=12:34:56:e3:8e:04",
                      "--entrypoint bash autoflash-esp8266-emu /work/tools/repo/device-net.sh"):
             self.assertIn(part, run)
         self.assertIn("its router at 198.18.61.1", done.stderr)
@@ -107,7 +110,7 @@ class Esp8266EmuTests(unittest.TestCase):
                       "--router-ip 198.18.61.1", self.runs())
         # Its record at the stub, from its flash.
         self.assertEqual(json.loads((state / "stub-device.json").read_text(encoding="utf-8"))["deviceid"],
-                         flash.made_up().deviceid)
+                         flash.made_up(4).deviceid)
         # Started again, it carries on from the flash it kept, not the one given.
         (state / "flash.bin").write_bytes(b"written by the device")
         self.assertEqual(self.emu("--instance", "4", "device", str(self.flash)).returncode, 0)
@@ -115,6 +118,24 @@ class Esp8266EmuTests(unittest.TestCase):
         # --fresh: the device as new.
         self.assertEqual(self.emu("--instance", "4", "--fresh", "device", str(self.flash)).returncode, 0)
         self.assertEqual((state / "flash.bin").read_bytes(), self.flash.read_bytes())
+
+    def test_a_flash_made_for_another_instances_chip_is_refused(self):
+        # A real chip's MAC and its flash's never differ.
+        self.flash.write_bytes(built(3))
+        done = self.emu("--instance", "4", "device", str(self.flash))
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("autoflash-esp8266-emu-4: its flash was made for another instance's chip", done.stderr)
+        self.assertIn("esp8266-emu.sh --instance 4 flash builds this one's", done.stderr)
+        state = self.captures / "emulation" / "esp8266" / "state-4"
+        self.assertIn("not instance 4's chip's (12:34:56:e3:8e:04)", (state / "stub.log").read_text(encoding="utf-8"))
+        self.assertFalse((state / "stub-device.json").exists())
+        self.assertFalse(any(line.startswith("run -d") for line in self.runs()))
+
+    def test_a_devices_default_flash_is_its_instances(self):
+        done = self.emu("--instance", "4", "device")
+        self.assertEqual(done.returncode, 2)
+        self.assertIn("emulation/esp8266/flash-4.bin: no such flash (esp8266-emu.sh --instance 4 flash builds",
+                      done.stderr)
 
     def test_a_command_goes_to_the_running_devices_control_port(self):
         self.assertEqual(self.emu("--instance", "4", "control", "router", "off").returncode, 0)
@@ -211,7 +232,7 @@ class Esp8266EmuTests(unittest.TestCase):
 
     def test_a_device_with_no_ca_made_is_refused(self):
         shutil.rmtree(self.ca)
-        self.flash.write_bytes(built())
+        self.flash.write_bytes(built(0))
         done = self.emu("device", str(self.flash))
         self.assertEqual(done.returncode, 2)
         self.assertIn("no CA (esp8266-emu.sh flash makes it)", done.stderr)
@@ -225,7 +246,15 @@ class Esp8266EmuTests(unittest.TestCase):
         done = self.emu("flash", str(out))
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(self.runs(), [f"py -I {ROOT}/tools/ewelink/stub_cloud/make_ca.py --out-dir {self.ca} --rsa",
-                                       f"python3 -I {SCRIPT.parent}/flash.py --trust-ca {self.ca}/ca.crt {out}"])
+                                       f"python3 -I {SCRIPT.parent}/flash.py --instance 0 --trust-ca {self.ca}/ca.crt "
+                                       f"{out}"])
+        # Another instance's, by default its own.
+        self.env["AUTOFLASH_CAPTURES"] = str(self.inside / "captures")
+        ca = self.inside / "captures" / "emulation" / "esp8266" / "stub-cloud"
+        done = self.emu("--instance", "2", "flash")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(self.runs()[-1], f"python3 -I {SCRIPT.parent}/flash.py --instance 2 "
+                                          f"--trust-ca {ca}/ca.crt {ca.parent}/flash-2.bin")
 
     def test_upgrade_offers_the_files_and_sends_the_command(self):
         one, two = self.inside / "one.bin", self.inside / "two.bin"

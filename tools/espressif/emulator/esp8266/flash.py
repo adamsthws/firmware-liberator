@@ -2,22 +2,24 @@
 """The flash an emulated ESP8266 Sonoff boots, built at run time from files
 others publish: no Sonoff firmware, and no dump, is in this repository.
 
-    python3 tools/espressif/emulator/esp8266/flash.py [OUT]
+    python3 tools/espressif/emulator/esp8266/flash.py [--instance N] [OUT]
 
-OUT (default captures/emulation/esp8266/flash.bin) is a Sonoff S26's whole
-1 MB flash as it would be on 3.8.2: a public dump of a real S26 (its boot.bin,
-its stores, its radio calibration, its SDK parameters), with the 3.8.2 app
-for its model written over its user1 slot. Both come from FlashDumps, pinned
-by hash, the same repository and commit public_dump.py's ESP32 dumps come
-from. There is no public S20 dump yet; the S26's firmware is the same build
-family (3.8.2, another model string: PSF-B01-GL, which its stores name).
+OUT (default captures/emulation/esp8266/flash.bin, flash-N.bin for instance
+N) is a Sonoff S26's whole 1 MB flash as it would be on 3.8.2: a public dump
+of a real S26 (its boot.bin, its stores, its radio calibration, its SDK
+parameters), with the 3.8.2 app for its model written over its user1 slot.
+Both come from FlashDumps, pinned by hash, the same repository and commit
+public_dump.py's ESP32 dumps come from. There is no public S20 dump yet; the
+S26's firmware is the same build family (3.8.2, another model string:
+PSF-B01-GL, which its stores name).
 
 The donor is a stranger's device, so what identifies it is made up before
-the flash is written, as public_dump.py's donors are:
+the flash is written, as public_dump.py's donors are, and made for emulator
+instance N (0 the first, made_up), whose chip's OTP holds the same MAC
+(otp_mac), as a real device's flash and chip agree:
 
-- the MAC its SDK parameters hold (the one the firmware puts on the air,
-  0xFD000 and 0xFE000) and the access-point name made from it (ESP_XXXXXX),
-  wherever they are in the flash;
+- the MAC its SDK parameters hold (0xFD000 and 0xFE000) and the
+  access-point name made from it (ESP_XXXXXX), wherever they are in the flash;
 - in its factory record (stores.py): its device id, its key, its MACs;
 - in its settings: its LAN key, the account it is paired to (account_key),
   and its own network's name, made from its device id.
@@ -28,7 +30,7 @@ paired and online would, not waiting to be paired. A copy of anything it
 replaced left anywhere in the flash stops it: rather no flash than a real
 identity.
 
-    python3 tools/espressif/emulator/esp8266/flash.py --trust-ca CA [OUT]
+    python3 tools/espressif/emulator/esp8266/flash.py [--instance N] --trust-ca CA [OUT]
 
 makes it the local stub's device instead (tools/ewelink/stub_cloud): it
 trusts CA, an RSA one of make_ca.py's, in place of eWeLink's, and dials the
@@ -39,10 +41,16 @@ stub's dispatch name (make_ca.DISP_HOST).
 prints that home Wi-Fi, its name and password a line each, for the
 emulator's access point.
 
-    python3 tools/espressif/emulator/esp8266/flash.py --stub-device FLASH
+    python3 tools/espressif/emulator/esp8266/flash.py --stub-device FLASH [--instance N]
 
 prints FLASH's device as the stub's account holds it (stub_device), JSON;
-it exits NO_SONOFF_APP when FLASH holds no Sonoff app to read it from.
+it exits NO_SONOFF_APP when FLASH holds no Sonoff app to read it from, and
+with --instance, OTHER_INSTANCE when its MAC is not instance N's chip's.
+
+    python3 tools/espressif/emulator/esp8266/flash.py --otp-mac N
+
+prints the MAC the chip's OTP holds for emulator instance N (0 the first),
+made up (otp_mac): the one instance N's flash holds.
 """
 
 from __future__ import annotations
@@ -75,7 +83,6 @@ USER1, SLOT_LIMIT = 0x1000, 0x73000
 PARAMS, PARAMS_FLAG = (0xFD000, 0xFE000), 0xFF000
 PARAMS_STATION_MAC, PARAMS_AP_SSID = 0x492, 0xB4
 AP_SSID = re.compile(rb"ESP_([0-9A-F]{6})\0")
-MADE_UP_NUMBER = 5    # public_dump.py's donors are 1-4
 # The CA 3.8.2 trusts: its name in 32 bytes, its length (u16), then its DER in
 # a slot that size, in the app; and the firmware's copy of the three, in a
 # sector of its own (docs/espressif-research.md "The stock firmware").
@@ -85,6 +92,8 @@ PEM = re.compile(rb"-----BEGIN CERTIFICATE-----(.+?)-----END CERTIFICATE-----", 
 # --stub-device's exit status for a flash with no Sonoff app (esp8266-emu.sh's
 # device step reads it): one already converted, say, which has no record.
 NO_SONOFF_APP = 3
+# --stub-device --instance N's, for a flash made for another instance's chip.
+OTHER_INSTANCE = 4
 # The local stub's dispatch name, as tools/ewelink/stub_cloud/make_ca.py's
 # DISP_HOST (which needs a package this does not), and its port.
 STUB_DISPATCH = ("disp.autoflash-stub.test", 443)
@@ -108,9 +117,45 @@ STOCK_USER1 = Published("SONOFF_Basic-R2-S26_(FWSW-0185)_ESP8266_v3.8.2_user1.bi
                         f"{public_dump.OTA_FIRMWARE}/SONOFF_Basic-R2-S26_(FWSW-0185)_ESP8266_v3.8.2_user1.bin")
 
 
-def made_up_mac(number: int = MADE_UP_NUMBER) -> bytes:
-    """A MAC nobody's, as public_dump.py's (locally administered)."""
-    return bytes.fromhex(made_up(number).mac.replace(":", ""))
+@dataclass(frozen=True)
+class Identity:
+    """The made-up identity of emulator instance N's device, in the shape
+    public_dump.Dump's are, but apart from theirs (12:34:56:e3:2d:NN): its
+    flash's and its chip's alike."""
+    instance: int
+
+    def __post_init__(self):
+        if not 0 <= self.instance <= 0xff:
+            raise SystemExit(f"no made-up identity for instance {self.instance}: 0-255")
+
+    @property
+    def mac(self) -> str:
+        return f"12:34:56:e3:8e:{self.instance:02x}"  # locally administered, so nobody's
+
+    @property
+    def deviceid(self) -> str:
+        return f"10000e38{self.instance:02x}"  # as long as a real one
+
+    @property
+    def apikey(self) -> str:
+        return f"00000000-0000-4000-8000-0000000e38{self.instance:02x}"  # in a real one's shape
+
+
+def made_up(instance: int = 0) -> Identity:
+    """The identity instance N's test flash goes by."""
+    return Identity(instance)
+
+
+def made_up_mac(instance: int = 0) -> bytes:
+    """Instance N's made-up MAC, as bytes."""
+    return bytes.fromhex(made_up(instance).mac.replace(":", ""))
+
+
+def otp_mac(instance: int = 0) -> str:
+    """The MAC the emulated chip's OTP holds (bekensim --otp-mac) for
+    emulator instance N, so each device is a chip of its own: the one its
+    flash holds (made_up), as a real chip's and its flash's agree."""
+    return made_up(instance).mac
 
 
 def live_params(flash: bytes) -> int:
@@ -138,11 +183,6 @@ def anonymised(flash: bytes, mac: bytes) -> bytes:
                           (f"ESP_{old[3:].hex().upper()}".encode(), f"ESP_{mac[3:].hex().upper()}".encode())):
         out = out.replace(before, after)
     return out
-
-
-def made_up(number: int = MADE_UP_NUMBER) -> public_dump.Dump:
-    """The identity the test flash goes by: public_dump.py's shape."""
-    return public_dump.Dump("", "", number)
 
 
 def sealed(app: bytes) -> bytes:
@@ -189,7 +229,7 @@ def ca_sector(app: bytes) -> bytes:
     return record.ljust(stores.SECTOR, b"\xff")
 
 
-def account_key(identity: public_dump.Dump) -> str:
+def account_key(identity: Identity) -> str:
     """The key of the made-up account the test flash is paired to (its
     settings' userApikey). Not the device's own, as public_dump.py's ESP32
     accounts are: eWeLink answers 3.8.2's register with the account's key, and
@@ -218,7 +258,7 @@ def stub_device(flash: bytes) -> dict:
             "uiid": factory["uiid"], "staMac": factory["sta_mac"], "name": "ESP8266 (stub)"}
 
 
-def with_stores(flash: bytes, app: bytes, identity: public_dump.Dump,
+def with_stores(flash: bytes, app: bytes, identity: Identity,
                 dispatch: tuple[str, int] = rewrite_nvs.DISPATCH) -> bytes:
     """The donor's stores with its identity made up, the home Wi-Fi and the
     `dispatch` address in its settings: both copies of each, as the firmware
@@ -250,7 +290,7 @@ def with_stores(flash: bytes, app: bytes, identity: public_dump.Dump,
     return bytes(out)
 
 
-def built(donor: bytes, user1: bytes, identity: public_dump.Dump | None = None, ca_pem: bytes | None = None) -> bytes:
+def built(donor: bytes, user1: bytes, identity: Identity | None = None, ca_pem: bytes | None = None) -> bytes:
     """The donor's flash with `user1` in its user1 slot, the rest of the slot
     erased, its identity made up and its home Wi-Fi the emulator's; with
     `ca_pem`, the stub's device, trusting that CA."""
@@ -271,31 +311,66 @@ def built(donor: bytes, user1: bytes, identity: public_dump.Dump | None = None, 
                        dispatch)
 
 
+def options(args: list[str], names: tuple[str, ...]) -> tuple[dict[str, str], list[str]] | None:
+    """`args`' leading options among `names`, each with its value, and what
+    follows; None for one given twice or with no value, or an option among
+    what follows (never the name of a file to write)."""
+    given: dict[str, str] = {}
+    while args and args[0] in names:
+        if args[0] in given or len(args) < 2 or args[1].startswith("-"):
+            return None
+        given[args[0]], args = args[1], args[2:]
+    if any(a.startswith("-") for a in args):
+        return None
+    return given, args
+
+
+def instance_of(given: dict[str, str]) -> int | None:
+    """--instance's number, 0 when it is not given; None when it is not one."""
+    value = given.get("--instance", "0")
+    return int(value) if value.isdigit() and int(value) <= 0xff else None
+
+
 def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
     if args == ["--home-wifi"]:
         print("\n".join(public_dump.HOME_WIFI))
         return 0
-    if len(args) == 2 and args[0] == "--stub-device":
-        try:
-            device = stub_device(Path(args[1]).read_bytes())
-        except NoSonoffApp as e:
-            print(f"{args[1]}: {e}", file=sys.stderr)
-            return NO_SONOFF_APP
-        print(json.dumps(device))
+    if len(args) == 2 and args[0] == "--otp-mac" and args[1].isdigit() and int(args[1]) <= 0xff:
+        print(otp_mac(int(args[1])))
         return 0
-    ca_pem = None
-    if args[:1] == ["--trust-ca"] and len(args) > 1:
-        ca_pem, args = Path(args[1]).read_bytes(), args[2:]
-    if len(args) > 1 or args[:1] == ["--trust-ca"]:
+    if args[:1] == ["--stub-device"] and len(args) >= 2 and not args[1].startswith("-"):
+        parsed = options(args[2:], ("--instance",))
+        if parsed and not parsed[1] and instance_of(parsed[0]) is not None:
+            try:
+                device = stub_device(Path(args[1]).read_bytes())
+            except NoSonoffApp as e:
+                print(f"{args[1]}: {e}", file=sys.stderr)
+                return NO_SONOFF_APP
+            if "--instance" in parsed[0] and device["staMac"].lower() != otp_mac(instance_of(parsed[0])):
+                print(f"{args[1]}: its MAC is {device['staMac']}, not instance {parsed[0]['--instance']}'s chip's "
+                      f"({otp_mac(instance_of(parsed[0]))}): made for another instance", file=sys.stderr)
+                return OTHER_INSTANCE
+            print(json.dumps(device))
+            return 0
+    parsed = options(args, ("--instance", "--trust-ca"))
+    if not parsed or len(parsed[1]) > 1 or instance_of(parsed[0]) is None:
         print(__doc__, file=sys.stderr)
         return 2
-    out = Path(args[0]) if args else OUT
-    flash = built(public_dump.fetched(DONOR), public_dump.fetched(STOCK_USER1), ca_pem=ca_pem)
+    given, rest = parsed
+    instance = instance_of(given)
+    ca_pem = Path(given["--trust-ca"]).read_bytes() if "--trust-ca" in given else None
+    out = Path(rest[0]) if rest else instance_out(instance)
+    flash = built(public_dump.fetched(DONOR), public_dump.fetched(STOCK_USER1), made_up(instance), ca_pem=ca_pem)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_bytes(flash)
     print(out)
     return 0
+
+
+def instance_out(instance: int) -> Path:
+    """Where instance N's test flash is written by default."""
+    return OUT if instance == 0 else OUT.with_name(f"flash-{instance}.bin")
 
 
 if __name__ == "__main__":

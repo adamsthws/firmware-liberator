@@ -153,6 +153,10 @@ backend refuses their options until it does.
   for the device that its radio, holding one, had no room for, handed to it
   in order as it takes them, as an access point sends a frame again until
   it is acknowledged: back to back, every second one was lost.
+- **`0021-esp8266-otp-mac-given-crcs-valid`**: `--otp-mac MAC`, the OTP words
+  written as ESP8266_RTOS_SDK's `esp_efuse_mac_get_default` reads them, the
+  high half's CRC-8 valid. Upstream's fixed words carry none, so such an app
+  logged `High MAC CRC error` and every device had one MAC.
 
 ## Changing the fork
 

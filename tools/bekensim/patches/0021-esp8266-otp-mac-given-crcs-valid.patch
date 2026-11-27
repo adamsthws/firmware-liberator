@@ -1,0 +1,229 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Adam Matthews <52178922+adamsthws@users.noreply.github.com>
+Date: Fri, 27 Nov 2026 00:38:48 +0000
+Subject: [PATCH] esp8266: the OTP's MAC given (--otp-mac), its CRCs valid
+
+The ESP8266's OTP is emulated as fixed words: MAC 02:00:00:82:66:01 with
+no valid CRC, so an ESP8266_RTOS_SDK app logs "High MAC CRC error" and
+takes 18:fe:34 for the MAC's first half, and every emulated device has
+the same one.
+
+--otp-mac MAC writes the OTP words as esp_efuse_mac_get_default reads
+them: the MAC's halves where it looks, flagged 48-bit, the CRC-8 of the
+high half (Dallas/Maxim, the SDK's esp_crc8) in its place, version 0. A
+test reads them back as the SDK does, the CRC checked against the SDK's
+own table. The Beken backend refuses the option.
+---
+ src/beken/beken_backend.cpp        |  5 +++--
+ src/cli.cpp                        |  7 +++++-
+ src/emulator_options.h             |  1 +
+ src/esp/esp_backend.cpp            |  4 ++++
+ src/esp/esp_machine.cpp            |  3 +++
+ src/esp/esp_machine.h              |  4 ++++
+ src/esp8266/esp8266_mmio.cpp       | 36 ++++++++++++++++++++++++++----
+ tests/esp8266/test_esp8266_rom.cpp | 21 ++++++++++++++++-
+ 8 files changed, 73 insertions(+), 8 deletions(-)
+
+diff --git a/src/beken/beken_backend.cpp b/src/beken/beken_backend.cpp
+index 963c3b4..8c07d01 100644
+--- a/src/beken/beken_backend.cpp
++++ b/src/beken/beken_backend.cpp
+@@ -72,8 +72,9 @@ EmulatorBackend *build_beken_backend(const std::string &path, const BuildOptions
+         return 0;
+     }
+     if (!options.flash_persist.empty() || !options.flash_journal.empty() || !options.cut_at.empty() ||
+-        options.control_port >= 0 || !options.net_tap.empty() || !options.own_tap.empty() || options.hold_clock) {
+-        if (err) *err = "--flash-persist, --flash-journal, --cut-at, --control, --net-tap, --own-tap and --hold-clock are not supported by the Beken backend yet.";
++        options.control_port >= 0 || !options.net_tap.empty() || !options.own_tap.empty() || options.hold_clock ||
++        !options.otp_mac.empty()) {
++        if (err) *err = "--flash-persist, --flash-journal, --cut-at, --control, --net-tap, --own-tap, --hold-clock and --otp-mac are not supported by the Beken backend yet.";
+         return 0;
+     }
+     BekenEmulator *machine = build_emulator(path, options, key, err, log, save_decrypted, exception_type);
+diff --git a/src/cli.cpp b/src/cli.cpp
+index 0066e96..a6f181c 100644
+--- a/src/cli.cpp
++++ b/src/cli.cpp
+@@ -41,7 +41,7 @@ enum ActId {
+     A_BLE_CORE, A_WIFI, A_WIFI_PEER, A_WIFI_SSID, A_WIFI_PASS, A_WIFI_CHANNEL, A_WIFI_MAC,
+     A_NET_FORWARD, A_NET_OUT, A_NET_HTTP_GET, A_MQTT_PUBLISH, A_PCAP_IP, A_PCAP, A_SNAPSHOT_SAVE,
+     A_SNAPSHOT_AT, A_SNAPSHOT_LOAD, A_GPIO_INPUT, A_ADC, A_DEEP_SLEEP_WAKE, A_KEY, A_CHIP, A_ROM,
+-    A_XTAL_MHZ, A_PSRAM_MB, A_FLASH_PERSIST, A_FLASH_JOURNAL, A_CUT_AT, A_CONTROL, A_NET_TAP, A_OWN_TAP, A_HOLD_CLOCK, A_COUNT
++    A_XTAL_MHZ, A_PSRAM_MB, A_FLASH_PERSIST, A_FLASH_JOURNAL, A_CUT_AT, A_CONTROL, A_NET_TAP, A_OWN_TAP, A_HOLD_CLOCK, A_OTP_MAC, A_COUNT
+ };
+ enum Kind { K_HELP, K_TRUE, K_STORE, K_APPEND, K_POS };
+ enum Type { T_STR, T_INT, T_PC };
+@@ -259,6 +259,9 @@ void build_parser()
+     add(A_HOLD_CLOCK, "--hold-clock", 0, K_TRUE, T_STR, 0,
+         "Hold the device's time to the wall's from the start: never ahead of it, as the control "
+         "port's clock hold (ESP).");
++    add(A_OTP_MAC, "--otp-mac", 0, K_STORE, T_STR, "MAC",
++        "The chip's own MAC in its OTP, with the CRCs the SDKs check it by, in place of the "
++        "fixed one (ESP8266).");
+ }
+ 
+ /* ------------------------------------------------- textwrap / formatter */
+@@ -1360,6 +1363,8 @@ int cli_main(int argc, char **argv)
+     opt.net_tap = ns.str[A_NET_TAP];
+     opt.own_tap = ns.str[A_OWN_TAP];
+     opt.hold_clock = ns.flag[A_HOLD_CLOCK];
++    if (ns.given[A_OTP_MAC] && !parse_mac(ns.str[A_OTP_MAC], opt.otp_mac, err))
++        return value_error(err);
+     if (!opt.net_tap.empty() && (!ns.list[A_NET_FORWARD].empty() || ns.flag[A_NET_OUT] || !ns.list[A_NET_HTTP_GET].empty()
+                                  || !ns.list[A_MQTT_PUBLISH].empty() || !ns.str[A_PCAP_IP].empty()))
+         return value_error("--net-tap puts the device on the host's network: --net-forward, --net-out, "
+diff --git a/src/emulator_options.h b/src/emulator_options.h
+index a500234..949605c 100644
+--- a/src/emulator_options.h
++++ b/src/emulator_options.h
+@@ -35,6 +35,7 @@ struct BuildOptions {
+     std::string net_tap;        /* the home peer's network: this host TAP device */
+     std::string own_tap;        /* a station on the device's own network, on this TAP device */
+     bool hold_clock;            /* the device's time held to the wall's from the start */
++    Bytes otp_mac;              /* the ESP8266's OTP MAC, 6 bytes; empty: upstream's */
+     std::map<int, int> adc_inputs;
+     StrList deep_sleep_wakes;
+     BuildOptions()
+diff --git a/src/esp/esp_backend.cpp b/src/esp/esp_backend.cpp
+index 5640aa6..e65fc83 100644
+--- a/src/esp/esp_backend.cpp
++++ b/src/esp/esp_backend.cpp
+@@ -208,6 +208,10 @@ public:
+             return false;
+         }
+         if (!machine_.load(bytes, layout, options_.with_boot, err)) return false;
++        if (!options_.otp_mac.empty() && !machine_.set_otp_mac(options_.otp_mac)) {
++            if (err) *err = "--otp-mac is the ESP8266's alone.";
++            return false;
++        }
+         FlashStore &store = machine_.flash_store();
+         if ((!options_.flash_persist.empty() && !store.keep(options_.flash_persist, bytes.size(), err)) ||
+             (!options_.flash_journal.empty() && !store.journal(options_.flash_journal, err)) ||
+diff --git a/src/esp/esp_machine.cpp b/src/esp/esp_machine.cpp
+index 359f3ea..a7d995d 100644
+--- a/src/esp/esp_machine.cpp
++++ b/src/esp/esp_machine.cpp
+@@ -475,6 +475,9 @@ EspMachine::EspMachine(esp::Chip chip)
+       delay_us_(0), clock_origin_instructions_(0), clock_skipped_cycles_(0), apb_origin_ticks_(0), apb_origin_delay_us_(0), rtc_wake_us_(0), rtc_calibration_us_(0), esp8266_timer_check_ticks_(0), esp8266_mac_nmi_held_(false), cpu_mhz_(80), xtal_mhz_(chip==esp::CHIP_ESP8266?26:40), flash_window_(0), random_(1),
+       cache_enabled_(true), cache_takes_iram_(false), stopped_(XTENSA_OK)
+ {
++    /* Upstream's fixed OTP: MAC 02:00:00:82:66:01, its CRC not set, so an
++     * ESP8266_RTOS_SDK app takes 18:fe:34 in place of its first half. */
++    otp_[0]=0x01000000u;otp_[1]=0x00008266u;otp_[2]=0x00009000u;otp_[3]=0x00020000u;
+     initialize_memory();
+     cpu1_.set_processor_id(0xabab);
+     for(unsigned i=0;i<3;++i) uarts_[i].reset(chip_==esp::CHIP_ESP32);
+diff --git a/src/esp/esp_machine.h b/src/esp/esp_machine.h
+index d3037e2..128f1c6 100644
+--- a/src/esp/esp_machine.h
++++ b/src/esp/esp_machine.h
+@@ -38,6 +38,9 @@ public:
+     void receive_uart(unsigned index, const Bytes &data);
+     void feed_uart(int port, const Bytes &data) { if (port >= 0) receive_uart((unsigned)port, data); }
+     bool set_gpio_input(int pin, int level);
++    /* The ESP8266's OTP words given this MAC (6 bytes), with the CRCs the
++     * SDKs check it by; false for another chip or length. */
++    bool set_otp_mac(const Bytes &mac);
+     bool gpio_state(unsigned pin, bool &input, bool &output, bool &enabled) const;
+     const std::string &diagnostic() const { return diagnostic_; }
+     u64 instructions() const { return cpu_instructions()+rom_calls_; }
+@@ -103,6 +106,7 @@ private:
+     Bytes flash_, psram_;
+     std::vector<Region> regions_;
+     std::map<u32, u32> registers_;
++    u32 otp_[4];   /* the ESP8266's OTP words, EFUSE_DATA0-3 */
+     esp8266_hle::State rom8266_;
+     FlashStore flash_store_;
+     void flash_changed(const esp_spi::FlashChange &change);
+diff --git a/src/esp8266/esp8266_mmio.cpp b/src/esp8266/esp8266_mmio.cpp
+index 57e7298..35a98e2 100644
+--- a/src/esp8266/esp8266_mmio.cpp
++++ b/src/esp8266/esp8266_mmio.cpp
+@@ -485,6 +485,36 @@ bool analog_control_reset(unsigned host,u32 reg,u32 &value)
+  * set/clear bit-0 pulse (also identified by esp-open-rtos sar_regs.h).
+  * Analog measurements below have explicit input, trigger and completion
+  * behavior; unsupported modes remain visible faults. */
++namespace {
++/* The CRC-8 the SDKs check the OTP's MAC with (Dallas/Maxim: reflected
++ * 0x31, from 0; ESP8266_RTOS_SDK's esp_crc8). */
++u8 otp_crc8(const u8 *p,unsigned n)
++{
++    u8 crc=0;
++    while(n--) {
++        crc^=*p++;
++        for(int bit=0;bit<8;++bit) crc=(crc&1)?(u8)((crc>>1)^0x8c):(u8)(crc>>1);
++    }
++    return crc;
++}
++}
++
++/* As ESP8266_RTOS_SDK's esp_efuse_mac_get_default reads it: the low half in
++ * DATA0 and DATA1 (version 0, so no second CRC), the high half in DATA3,
++ * flagged 48-bit in DATA2 with its CRC in DATA2's top byte. The rest of
++ * the words are upstream's. */
++bool EspMachine::set_otp_mac(const Bytes &mac)
++{
++    if(chip_!=esp::CHIP_ESP8266 || mac.size()!=6) return false;
++    const u8 m[6]={(u8)mac[0],(u8)mac[1],(u8)mac[2],(u8)mac[3],(u8)mac[4],(u8)mac[5]};
++    const u8 high[3]={m[2],m[1],m[0]};
++    otp_[0]=(u32)m[5]<<24;
++    otp_[1]=(u32)m[3]<<8|m[4];
++    otp_[2]=(u32)otp_crc8(high,3)<<24|0x9000u;
++    otp_[3]=(u32)m[0]<<16|(u32)m[1]<<8|m[2];
++    return true;
++}
++
+ bool EspMachine::esp8266_mmio_read(u32 address,u32 &value)
+ {
+     if(wifi_dma_.read(registers_,address,value))return true;
+@@ -603,10 +633,8 @@ bool EspMachine::esp8266_mmio_read(u32 address,u32 &value)
+     case 0x6000078cu: {
+         bool input,output,enabled;gpio_state(16,input,output,enabled);value=input?1:0;return true;
+     }
+-    case 0x3ff00050u:value=0x01000000u;return true;
+-    case 0x3ff00054u:value=0x00008266u;return true;
+-    case 0x3ff00058u:value=0x00009000u;return true;
+-    case 0x3ff0005cu:value=0x00020000u;return true;
++    case 0x3ff00050u:case 0x3ff00054u:case 0x3ff00058u:case 0x3ff0005cu:
++        value=otp_[(address-0x3ff00050u)/4];return true;
+     case 0x3ff0000cu:value=(registers_[address]&~0x300u)|(cache_enabled_?0x100u:0);return true;
+     case 0x3ff00000u:case 0x3ff00004u:case 0x3ff00014u:
+     case 0x3ff00018u:case 0x3ff00020u:case 0x3ff00024u:case 0x3ff00028u:
+diff --git a/tests/esp8266/test_esp8266_rom.cpp b/tests/esp8266/test_esp8266_rom.cpp
+index f7a45c9..c54d535 100644
+--- a/tests/esp8266/test_esp8266_rom.cpp
++++ b/tests/esp8266/test_esp8266_rom.cpp
+@@ -568,6 +568,25 @@ bool otp_partial_reads()
+     return true;
+ }
+ 
++/* A MAC given to the OTP reads back as ESP8266_RTOS_SDK's
++ * esp_efuse_mac_get_default reads it, its CRC valid, and no other chip
++ * takes one. */
++bool otp_mac_given()
++{
++    EspMachine m(esp::CHIP_ESP8266);CHECK(m.load(Bytes(0x100000,'\xff'),image(),false));
++    CHECK(m.set_otp_mac(Bytes("\x12\x34\x56\xe3\x8e\x07",6)));
++    u32 e[4];
++    for(unsigned i=0;i<4;++i) CHECK(m.read(0x3ff00050u+4*i,4,e[i],false));
++    CHECK((e[2]&0x1000u) && (e[3]>>16&0xff)==0x12 && (e[3]>>8&0xff)==0x34 && (e[3]&0xff)==0x56);
++    CHECK((e[1]>>8&0xff)==0xe3 && (e[1]&0xff)==0x8e && (e[0]>>24)==0x07 && (e[1]>>24&0xf)==0);
++    /* esp_crc8(56 34 12), by ESP8266_RTOS_SDK's own table (crc.c). */
++    CHECK((e[2]>>24)==0x9d);
++    CHECK(!m.set_otp_mac(Bytes("\x12\x34",2)));
++    EspMachine other(esp::CHIP_ESP32);
++    CHECK(!other.set_otp_mac(Bytes("\x12\x34\x56\xe3\x8e\x07",6)));
++    return true;
++}
++
+ /* uart_buff_switch: the emulated ROM prints on UART0; a switch elsewhere
+  * is named. */
+ bool uart_buff_switch()
+@@ -588,6 +607,6 @@ bool uart_buff_switch()
+ int esp8266_rom_tests()
+ {
+     checks=0;
+-    if(!phy_table_and_analog_i2c() || !gpio_helpers() || !wpa_crypto() || !rom_aes() || !ets_scheduler() || !reset_enters_the_loader() || !loader_checks_what_follows() || !cache_off_until_enabled() || !cache_size_takes_iram() || !rtc_wake_already_past() || !xtos_dispatch() || !roundup2() || !otp_partial_reads() || !uart_buff_switch()) return -1;
++    if(!phy_table_and_analog_i2c() || !gpio_helpers() || !wpa_crypto() || !rom_aes() || !ets_scheduler() || !reset_enters_the_loader() || !loader_checks_what_follows() || !cache_off_until_enabled() || !cache_size_takes_iram() || !rtc_wake_already_past() || !xtos_dispatch() || !roundup2() || !otp_partial_reads() || !otp_mac_given() || !uart_buff_switch()) return -1;
+     return checks;
+ }

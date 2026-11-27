@@ -146,7 +146,9 @@ class BuiltTests(unittest.TestCase):
         made_up = flash.made_up_mac()
         self.assertTrue(made_up[0] & 2, "locally administered")
         self.assertFalse(made_up[0] & 1, "unicast")
-        self.assertNotEqual(made_up, flash.made_up_mac(1))   # not an ESP32 donor's
+        for dump in public_dump.DUMPS.values():                 # not an ESP32 donor's
+            self.assertNotIn(dump.mac, {flash.made_up(n).mac for n in range(256)})
+            self.assertNotIn(dump.deviceid, {flash.made_up(n).deviceid for n in range(256)})
 
     def test_the_live_copy_is_read(self):
         both = bytearray(donor(live=1))
@@ -218,6 +220,32 @@ class TrustTests(unittest.TestCase):
         self.assertEqual(flash.STUB_DISPATCH[0], names["DISP_HOST"])
 
 
+class OtpMacTests(unittest.TestCase):
+    def test_each_instance_has_its_own_made_up_chip_mac(self):
+        macs = [flash.otp_mac(n) for n in range(100)]
+        self.assertEqual(len(set(macs)), 100)
+        for mac in macs:
+            first = int(mac[:2], 16)
+            self.assertTrue(first & 2 and not first & 1, mac)     # locally administered, unicast
+        with self.assertRaisesRegex(SystemExit, "0-255"):
+            flash.otp_mac(256)
+
+    def test_an_instances_flash_holds_its_chips_mac(self):
+        # As on a real device: the MAC the chip's OTP holds is the one its
+        # flash's stores and SDK parameters hold.
+        for n in (0, 4, 99):
+            out = flash.built(donor(), APP, flash.made_up(n))
+            otp = flash.otp_mac(n)
+            with self.subTest(instance=n):
+                self.assertEqual(flash.stub_device(out)["staMac"], otp)
+                self.assertEqual(flash.donor_mac(out).hex(":"), otp)
+
+    def test_it_says_an_instances(self):
+        with mock.patch("builtins.print") as printed:
+            self.assertEqual(flash.main(["--otp-mac", "4"]), 0)
+        printed.assert_called_once_with("12:34:56:e3:8e:04")
+
+
 class MainTests(unittest.TestCase):
     def test_it_says_the_home_wifi(self):
         with mock.patch("builtins.print") as printed:
@@ -242,6 +270,28 @@ class MainTests(unittest.TestCase):
             path.write_bytes(flash.built(donor(), APP))
             self.assertEqual(flash.main(["--stub-device", str(path)]), 0)
         self.assertEqual(json.loads(printed.call_args.args[0])["deviceid"], flash.made_up().deviceid)
+
+    def test_it_refuses_the_stubs_record_of_another_instances_flash(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory, mock.patch("builtins.print") as printed:
+            path = Path(directory) / "flash.bin"
+            path.write_bytes(flash.built(donor(), APP, flash.made_up(4)))
+            self.assertEqual(flash.main(["--stub-device", str(path), "--instance", "4"]), 0)
+            self.assertEqual(json.loads(printed.call_args.args[0])["deviceid"], flash.made_up(4).deviceid)
+            self.assertEqual(flash.main(["--stub-device", str(path), "--instance", "5"]), flash.OTHER_INSTANCE)
+            self.assertIn("made for another instance", printed.call_args.args[0])
+        self.assertEqual(flash.OTHER_INSTANCE, 4)                    # as esp8266-emu.sh reads it
+
+    def test_it_writes_an_instances_flash(self):
+        import tempfile
+        fetched = {flash.DONOR.file: donor(), flash.STOCK_USER1.file: APP}
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.object(flash.public_dump, "fetched", side_effect=lambda f: fetched[f.file]), \
+                mock.patch.object(flash, "OUT", Path(directory) / "esp8266" / "flash.bin"), \
+                mock.patch("sys.stdout"):
+            self.assertEqual(flash.main(["--instance", "3"]), 0)
+            out = Path(directory) / "esp8266" / "flash-3.bin"
+            self.assertEqual(out.read_bytes(), flash.built(donor(), APP, flash.made_up(3)))
 
     def test_with_trust_ca_it_writes_the_stubs_device(self):
         import tempfile
