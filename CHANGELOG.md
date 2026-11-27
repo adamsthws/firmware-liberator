@@ -23,6 +23,10 @@ check.
   of `stock-app-*.rbl`. The README also says where that file comes from:
   eWeLink's offer to the device, with this tool's public copy where eWeLink's
   could not be had, not the public dump alone.
+- On Linux, looking for a device across your network no longer starts a
+  ping for every address at once - some 250 programs for a moment, every
+  half minute while it looks - but sends each address one small packet, a
+  few dozen at a time, from the tool itself, and takes no longer.
 
 ## 3.3.0
 
