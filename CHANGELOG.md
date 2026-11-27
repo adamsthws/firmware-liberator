@@ -44,6 +44,11 @@ check.
   another version than when it was looked at, or turning it down busy -
   says so at once. Before, it first looked a minute for an installer that
   was never sent.
+- A device offline in eWeLink as firmware is about to be sent through it,
+  and waited for, is checked again as it comes back online: one back on
+  another version than the run looked at is refused, as it would be had it
+  been online all along. Before, only what eWeLink listed while it was
+  offline was checked.
 
 ## 3.3.0
 
