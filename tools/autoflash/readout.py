@@ -88,6 +88,9 @@ ENOUGH = "none needed: enough readouts of this device are in already"
 # stands in place of Sonoff's firmware.
 STATE_KEY = "readout"
 REPLACED = "replaced"
+# The values of STATE_KEY from which a device may be left on this tool's firmware:
+# an Espressif device's reader sent, a Beken device's in place of Sonoff's.
+WROTE = ("sent", REPLACED)
 # What the run's record keeps of the one device being read out, with
 # readout_espressif.BRIDGE_HOST: cleared before the next, when every device is
 # read out in one run.

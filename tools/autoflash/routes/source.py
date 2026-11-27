@@ -306,12 +306,16 @@ def last_run(ctx: Context, mac: str) -> str | None:
 
 
 def converted_here(ctx: Context) -> bool:
-    """Whether this computer has a record of converting a device, other than this run."""
+    """Whether this computer has a record of converting a device, other than this
+    run, or of a readout that put this tool's firmware on one - which, cut
+    off, may have left it there, restarting, as a conversion may."""
+    from tools.autoflash import readout
     for directory in runs.run_directories():
         if directory.resolve() == ctx.dir.resolve():
             continue
         try:
-            if RunState.open(directory).input("firmware"):
+            state = RunState.open(directory)
+            if state.input("firmware") or state.input(readout.STATE_KEY) in readout.WROTE:
                 return True
         except (OSError, ValueError):
             continue

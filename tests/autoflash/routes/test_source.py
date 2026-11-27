@@ -10,6 +10,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
+from tools.autoflash import readout
 from tools.autoflash import detect, device, errors, esphome, hostsys, kinds, output, records, prompts, routes, runs
 from tools.autoflash import unlock
 from tools.autoflash.routes import source
@@ -17,6 +18,7 @@ from tools.autoflash.routes.espressif import source as espressif_source
 from tools.autoflash.state import RunState
 
 S61 = kinds.SONOFF_S61.key
+REAL_CONVERTED_HERE = source.converted_here
 
 
 class KindLeftPartWayTests(unittest.TestCase):
@@ -466,6 +468,63 @@ class DiscoverySearchTests(FirmwareSearchCase):
         self.assertEqual(looks, [{"10.0.5.9": 24}] * 3)
         self.assertEqual(slept.call_args_list, [mock.call(5)] * 2)   # a pause between looks
         lan.assert_called_once()
+
+
+class ReadoutLeftItTests(FirmwareSearchCase):
+    """A device a readout put its firmware on and was cut off from may be
+    restarting, as one a conversion left: looked for again before it is taken
+    to run Sonoff's firmware, whichever chip family's readout it was."""
+
+    def setUp(self):
+        super().setUp()
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        for patch in (mock.patch.object(records, "CAPTURES", self.root),
+                      mock.patch.object(source, "converted_here", side_effect=REAL_CONVERTED_HERE),
+                      mock.patch.object(source.time, "sleep"),
+                      mock.patch.object(prompts, "UNATTENDED", True),
+                      mock.patch.object(output, "working", lambda text: contextlib.nullcontext())):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def ctx(self, **inputs):
+        here = self.root / "here"
+        here.mkdir(exist_ok=True)
+        ctx = super().ctx(**inputs)
+        ctx.dir = here
+        return ctx
+
+    def earlier_readout(self, state):
+        directory = self.root / "devices" / "12-34-56-ab-cd-ef" / records.RUNS / "20261101-000000"
+        shutil.rmtree(self.root / "devices", ignore_errors=True)
+        directory.mkdir(parents=True)
+        RunState.open(directory).set_input(readout.STATE_KEY, state)
+
+    def search(self, *sweeps):
+        """The firmware found when each sweep answers in turn, and how many were made."""
+        answers = list(sweeps)
+        with mock.patch.object(detect, "converted_devices", side_effect=lambda *a, **k: answers.pop(0)) as made, \
+                mock.patch.object(source, "adopt_device"):
+            return source.find_current_firmware(self.ctx()), made.call_count
+
+    def test_a_readout_that_wrote_gives_the_device_a_second_look(self):
+        beken = detect.Found("192.0.2.137", "openbeken", "12:34:56:ab:cd:ef", "OpenBeken")
+        for state in readout.WROTE:   # an Espressif device's reader sent, a Beken device's in place
+            with self.subTest(state=state):
+                self.earlier_readout(state)
+                self.assertEqual(self.search([], [beken]), ("openbeken", 2))
+
+    def test_it_is_taken_for_sonoffs_only_once_the_second_look_finds_nothing_too(self):
+        self.earlier_readout(readout.REPLACED)
+        with mock.patch.object(source.time, "monotonic", side_effect=[0.0, 0.0, source.RESTART_GRACE + 1]):
+            self.assertEqual(self.search([], []), ("sonoff", 2))
+
+    def test_a_readout_that_wrote_nothing_does_not(self):
+        for state in ("started", "read"):
+            with self.subTest(state=state):
+                self.earlier_readout(state)
+                self.assertEqual(self.search([]), ("sonoff", 1))
 
 
 class EsphomeWebLoginTests(unittest.TestCase):
