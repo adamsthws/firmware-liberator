@@ -40,6 +40,10 @@ check.
   switched off and on and sent again, and one never asked for is put down to
   the firewall. Before, it waited two minutes for a reader that was not
   coming.
+- A conversion whose installer was refused on sight - the device reporting
+  another version than when it was looked at, or turning it down busy -
+  says so at once. Before, it first looked a minute for an installer that
+  was never sent.
 
 ## 3.3.0
 

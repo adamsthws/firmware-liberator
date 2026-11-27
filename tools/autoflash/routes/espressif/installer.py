@@ -182,7 +182,9 @@ def step_bridge(ctx: Context) -> dict[str, Any]:
             return {"seconds": round(time.monotonic() - started, 1)}
         # The sender can fail after the device already has everything - the cloud
         # reporting it offline is exactly what a successful install looks like.
-        installed, reason = evidence_bridge_installed(ctx)
+        # Not where it stopped on what only Sonoff's firmware says: no installer
+        # was sent, so none is looked for.
+        installed, reason = (None, "") if turned_down_on_sight() else evidence_bridge_installed(ctx)
         if installed:
             output.say(f"  {reason}")
             return {"seconds": round(time.monotonic() - started, 1), "confirmed_by": "bridge network"}
@@ -206,6 +208,16 @@ def step_bridge(ctx: Context) -> dict[str, Any]:
             *advice,
         ])
         raise Abort("the installer was not fully delivered" if begun else "the installer was not delivered")
+
+
+def turned_down_on_sight() -> bool:
+    """Whether the sender stopped on what eWeLink said of the device online -
+    its version or model not the ones looked for, or the command turned down
+    busy (ota_push.BUSY) - which its Sonoff firmware says, not the installer:
+    not where it was offline ("...; refusing to send"), nor where eWeLink
+    could not be reached (serve_tasmota_ota's check_device)."""
+    refused = any(line.rstrip().endswith("; refusing") for line in output.tool_problems())
+    return (refused and output.tool_said(BRIDGE_NOT_SENT)) or output.tool_said(f"error {ota_push.BUSY}")
 
 
 def needs_power_cycle(ctx: Context) -> bool:

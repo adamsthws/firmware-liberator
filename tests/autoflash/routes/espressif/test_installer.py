@@ -1190,6 +1190,22 @@ class DeliveryPortTests(unittest.TestCase):
             self.assertEqual(self.run_bridge(busy=set(), codes=(1,))[3], "the installer was not delivered")
         asked.assert_not_called()   # unattended: it stops, saying to
 
+    def test_an_installer_turned_down_on_sight_is_not_looked_for(self):
+        # The sender stopped on what eWeLink said of the device - another
+        # version than looked at, or turned down busy - which only its Sonoff
+        # firmware says: the run looked a minute for an installer not sent.
+        from unittest import mock
+        import tools.espressif.serve_tasmota_ota as sender
+        for tail in (["ERROR: Device reports 1.3.0, expected 1.2.0; refusing", sender.NOT_SENT],
+                     ["ERROR: Cloud rejected upgrade command: error 410"]):
+            with self.subTest(tail[0]), \
+                    mock.patch.object(installer, "evidence_bridge_installed",
+                                      side_effect=AssertionError("looked for an installer not sent")), \
+                    mock.patch.object(output, "tool_said", side_effect=lambda text: any(text in line for line in tail)), \
+                    mock.patch.object(output, "tool_problems", return_value=tail), \
+                    mock.patch.object(prompts, "UNATTENDED", True), mock.patch.object(prompts, "section"):
+                self.assertEqual(self.run_bridge(busy=set(), codes=(1,))[3], "the installer was not delivered")
+
     def test_sent_again_in_the_same_run_the_go_ahead_is_not_asked_again(self):
         # The device back on Sonoff's firmware after a power cut, the installer is
         # sent again by itself (resend_if_back_on_sonoff): asked again, an
