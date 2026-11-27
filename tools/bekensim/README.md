@@ -258,6 +258,10 @@ counterpart of one of that emulator's patches.
   `BekenDevice` (`beken/beken_device.h`) at each slow tick. The hold is one
   class for both backends (`wall_clock.h`), the ESP backend's rule moved
   there unchanged.
+- **`0033-beken-run-ends-where-the-chip-resets`**: `--end-at-reset`, the
+  run ending where the chip resets, exit status 3, for what runs the device
+  to start the next boot as a run of its own, as a power cycle's. The ESP
+  backend refuses it: an ESP chip restarts in its run (0006).
 
 ## Changing the fork
 
