@@ -1,0 +1,452 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Adam Matthews <52178922+adamsthws@users.noreply.github.com>
+Date: Fri, 27 Nov 2026 16:10:30 +0000
+Subject: [PATCH] beken: the device handled from outside, and its clock held to
+ the wall's
+
+A Beken device on the emulators' home network is driven as a person drives
+a real one: switched off, its button pressed, its router switched off or
+given a new password, a power cut armed at a chosen write. The ESP backend
+takes all of it on its control port (device_control.h); the Beken backend
+refused --control and --hold-clock. It now takes both:
+
+- --control PORT: the same commands, through DeviceControl, answered for a
+  Beken device by BekenDevice (beken/beken_device.h): status, gpio, the
+  outputs (a pin's config word: bit 3 clear its driver on, bit 1 its
+  level), cut-at, router off|on [PASSWORD] on the home network's peer,
+  clock hold|free and power off. They are answered at each slow tick, on
+  the CPU's own thread, through a hook the backend sets (on_slow_tick).
+- --hold-clock, and the clock hold command: the device's time never ahead
+  of the wall's, as the Python emulator's device.py held it. Busy, the
+  emulated CPU runs slower than the chip; idle, the emulator skips the
+  firmware's idle loop, and a firmware's own timeouts then ended early.
+
+The hold is one class for every backend (wall_clock.h), the ESP backend's
+own rule moved there unchanged.
+
+test_the_control_port_handles_a_beken_device (test_gpio_emulator.cpp), and
+the backend's --control and the shared clock (test_backends.cpp) fail
+without it.
+---
+ src/beken/beken_backend.cpp        | 40 ++++++++++++++++++++++++---
+ src/beken/beken_device.h           | 35 ++++++++++++++++++++++++
+ src/beken/emulator.cpp             |  2 ++
+ src/beken/emulator.h               | 18 +++++++++++++
+ src/beken/emulator_run.cpp         |  2 ++
+ src/esp/esp_backend.cpp            | 36 ++++++-------------------
+ src/wall_clock.h                   | 43 ++++++++++++++++++++++++++++++
+ tests/beken/test_gpio_emulator.cpp | 40 +++++++++++++++++++++++++++
+ tests/test_backends.cpp            | 28 +++++++++++++++++++
+ 9 files changed, 212 insertions(+), 32 deletions(-)
+ create mode 100644 src/beken/beken_device.h
+ create mode 100644 src/wall_clock.h
+
+diff --git a/src/beken/beken_backend.cpp b/src/beken/beken_backend.cpp
+index 7a912c0..e76c855 100644
+--- a/src/beken/beken_backend.cpp
++++ b/src/beken/beken_backend.cpp
+@@ -2,6 +2,8 @@
+ #include "beken/emulator.h"
+ #include "net_log.h"
+ #include "tapnet.h"
++#include "control.h"
++#include "beken/beken_device.h"
+ 
+ namespace {
+ class BekenBackend : public EmulatorBackend {
+@@ -10,9 +12,38 @@ class BekenBackend : public EmulatorBackend {
+     NetLog net_log_;
+     /* The peers' networks on host TAP devices (--net-tap, --own-tap), owned. */
+     TapNet *home_tap_, *own_tap_;
++    /* The device handled from outside (--control) and its clock held to the
++     * wall's (--hold-clock), both between chunks at each slow tick. */
++    BekenDevice device_;
++    DeviceControl device_control_;
++    ControlServer control_server_;
++    static void slow_tick(void *ctx)
++    {
++        BekenBackend *b = (BekenBackend *)ctx;
++        b->control_server_.poll(b->device_control_);
++        const int ms = b->device_.clock().wait_ms(b->machine_->elapsed_us());
++        if (ms) sleep_ms(ms);
++    }
+ public:
+     explicit BekenBackend(BekenEmulator *machine)
+-        : machine_(machine), home_tap_(0), own_tap_(0) { backend_info(machine->chip->name, info_); }
++        : machine_(machine), home_tap_(0), own_tap_(0), device_(*machine), device_control_(device_)
++    {
++        backend_info(machine->chip->name, info_);
++    }
++    /* --control PORT and --hold-clock, answered and kept at each slow tick. */
++    bool handle(const BuildOptions &options, std::string *err) {
++        if (options.hold_clock)
++            device_.clock().hold(true, 0);
++        if (options.control_port >= 0) {
++            if (!control_server_.listen(options.control_port, err)) return false;
++            machine_->net_log(strf("[CONTROL] 127.0.0.1:%d", control_server_.port()));
++        }
++        if (options.hold_clock || options.control_port >= 0) {
++            machine_->on_slow_tick = &BekenBackend::slow_tick;
++            machine_->on_slow_tick_ctx = this;
++        }
++        return true;
++    }
+     ~BekenBackend() { machine_->close_network(); delete machine_; delete home_tap_; delete own_tap_; }
+     bool open_taps(const BuildOptions &options, std::string *err) {
+         if (!options.net_tap.empty() && !(home_tap_ = TapNet::open(options.net_tap, err))) return false;
+@@ -100,8 +131,8 @@ EmulatorBackend *build_beken_backend(const std::string &path, const BuildOptions
+         if (err) *err = "--psram-mb is not supported by the Beken backend.";
+         return 0;
+     }
+-    if (options.control_port >= 0 || options.hold_clock || !options.otp_mac.empty()) {
+-        if (err) *err = "--control, --hold-clock and --otp-mac are not supported by the Beken backend yet.";
++    if (!options.otp_mac.empty()) {
++        if (err) *err = "--otp-mac is the ESP8266's alone.";
+         return 0;
+     }
+     BekenEmulator *machine = build_emulator(path, options, key, err, log, save_decrypted, exception_type);
+@@ -118,7 +149,8 @@ EmulatorBackend *build_beken_backend(const std::string &path, const BuildOptions
+         return 0;
+     }
+     BekenBackend *backend = new BekenBackend(machine);
+-    if ((!options.net_log.empty() && !backend->log_to(options.net_log, err)) || !backend->open_taps(options, err)) {
++    if ((!options.net_log.empty() && !backend->log_to(options.net_log, err)) || !backend->open_taps(options, err)
++        || !backend->handle(options, err)) {
+         delete backend;
+         return 0;
+     }
+diff --git a/src/beken/beken_device.h b/src/beken/beken_device.h
+new file mode 100644
+index 0000000..178caeb
+--- /dev/null
++++ b/src/beken/beken_device.h
+@@ -0,0 +1,35 @@
++#ifndef BK_BEKEN_DEVICE_H
++#define BK_BEKEN_DEVICE_H
++#include "beken/emulator.h"
++#include "device_control.h"
++#include "wall_clock.h"
++
++/* A Beken device handled from outside (--control, device_control.h): what a
++ * person or a test does to a real one, as the ESP backend answers it. */
++class BekenDevice : public DeviceControl::Device {
++public:
++    explicit BekenDevice(BekenEmulator &emu) : emu_(emu) {}
++    unsigned long long instructions() { return emu_.state.insn_count; }
++    unsigned long long elapsed_us() { return emu_.elapsed_us(); }
++    unsigned resets() { return (unsigned)emu_.reset_count; }
++    bool set_input(int pin, int level)
++    {
++        if (pin < 0 || pin >= emu_.gpio_pin_count) return false;
++        return emu_.set_gpio_input(pin, level);
++    }
++    bool output(unsigned pin, bool &high, bool &enabled) { return emu_.gpio_output(pin, high, enabled); }
++    FlashStore &flash_store() { return emu_.flash_store(); }
++    WifiPeer *router() { return emu_.home_peer(); }
++    void hold_clock(bool hold) { clock_.hold(hold, emu_.elapsed_us()); }
++    void power_off()
++    {
++        emu_.net_log("[POWER] off");
++        emu_.stop();
++    }
++    /* The clock hold (wall_clock.h). */
++    WallClock &clock() { return clock_; }
++private:
++    BekenEmulator &emu_;
++    WallClock clock_;
++};
++#endif
+diff --git a/src/beken/emulator.cpp b/src/beken/emulator.cpp
+index 1cabad7..8ff0b7c 100644
+--- a/src/beken/emulator.cpp
++++ b/src/beken/emulator.cpp
+@@ -149,6 +149,8 @@ BekenEmulator::BekenEmulator(const Bytes &raw_flash, const Bytes &bootloader, co
+     if (have_physical_)
+         physical_flash_ = *physical_flash;
+     stripe_off_ = have_physical_ ? detect_stripe_offset(physical_flash_) : -1;
++    on_slow_tick = 0;
++    on_slow_tick_ctx = 0;
+     flash_id_answered_ = opt.with_boot;
+     mirror_writes_ = true;
+     flash_kept_ = false;
+diff --git a/src/beken/emulator.h b/src/beken/emulator.h
+index 9be4cd5..5ad0e63 100644
+--- a/src/beken/emulator.h
++++ b/src/beken/emulator.h
+@@ -306,6 +306,24 @@ public:
+     void close_network();
+     /* One of the emulator's own lines: to the net sink, else the console. */
+     void net_log(const std::string &msg);
++    /* Called at each slow tick, between chunks on the CPU's own thread:
++     * where a backend answers its control port and holds the clock. */
++    void (*on_slow_tick)(void *ctx);
++    void *on_slow_tick_ctx;
++    /* The device's time since it was switched on, in microseconds of its own
++     * clock (SLOW_TICK_MS a SLOW_TICK_INSNS), across its resets. */
++    u64 elapsed_us() const { return (network_insn_offset_ + state.insn_count) * (SLOW_TICK_MS * 1000) / SLOW_TICK_INSNS; }
++    /* Whether PIN is driven high, and whether its output driver is on (its
++     * config word's bit 3 clear: it disables it; bit 1 the level); false
++     * for no such pin. */
++    bool gpio_output(unsigned pin, bool &high, bool &enabled)
++    {
++        if ((int)pin >= gpio_pin_count) return false;
++        const u32 config = gpio_config_word((int)pin);
++        enabled = !(config & 0x08);
++        high = enabled && (config & 0x02);
++        return true;
++    }
+     void set_pcap_ip(const std::string &path);
+     /* The home network's peer (the first attached), or 0. */
+     WifiPeer *home_peer() const { return wifi_peer_; }
+diff --git a/src/beken/emulator_run.cpp b/src/beken/emulator_run.cpp
+index bb84340..382fcfc 100644
+--- a/src/beken/emulator_run.cpp
++++ b/src/beken/emulator_run.cpp
+@@ -278,6 +278,8 @@ void BekenEmulator::pacing_inner()
+      * under a stream of interrupts, each entered and left by such a crossing. */
+     if (state.insn_count - state.last_slow >= SLOW_TICK_INSNS) {
+         state.last_slow += SLOW_TICK_INSNS;
++        if (on_slow_tick)
++            on_slow_tick(on_slow_tick_ctx);
+         if (!state.uart_at_line_start)
+             out_flush();
+         if (meter_cf_pin_ >= 0 || meter_cf1_pin_ >= 0) {
+diff --git a/src/esp/esp_backend.cpp b/src/esp/esp_backend.cpp
+index d2fbfe9..5ee238a 100644
+--- a/src/esp/esp_backend.cpp
++++ b/src/esp/esp_backend.cpp
+@@ -10,13 +10,10 @@
+ #include "device_control.h"
+ #include "tapnet.h"
+ #include "net_log.h"
++#include "wall_clock.h"
+ #include <set>
+ 
+ namespace {
+-/* After a busy stretch, the held clock catches up this much of the wall's at
+- * most (the Beken emulator's device.py CATCH_UP). */
+-const u64 CLOCK_CATCH_UP_US = 1000000;
+-
+ class EspBackend : public EmulatorBackend, private DeviceControl::Device {
+     struct AirBridge : public Esp8266WifiDma::Air {
+         EspBackend *owner;
+@@ -45,19 +42,11 @@ class EspBackend : public EmulatorBackend, private DeviceControl::Device {
+     RxBacklog rx_backlog_;
+     /* The peers' networks on host TAP devices (--net-tap, --own-tap), owned. */
+     TapNet *home_tap_, *own_tap_;
+-    /* The device's time held to the wall's (clock hold): never ahead of it,
+-     * and after a busy stretch behind, catching up a second at most, the rest
+-     * lost, as a chip would never have lost it. */
+-    bool hold_clock_;
+-    double wall_origin_;
+-    u64 clock_lost_us_;
++    /* The device's time held to the wall's (clock hold, wall_clock.h). */
++    WallClock clock_;
+     void hold_to_wall() {
+-        if (!hold_clock_) return;
+-        const u64 device = machine_.elapsed_us();
+-        const u64 wall = (u64)((mono_time() - wall_origin_) * 1e6);
+-        const u64 ref = wall > clock_lost_us_ ? wall - clock_lost_us_ : 0;
+-        if (device > ref) sleep_ms((int)std::min<u64>((device - ref) / 1000 + 1, 50));
+-        else if (ref - device > CLOCK_CATCH_UP_US) clock_lost_us_ += ref - device - CLOCK_CATCH_UP_US;
++        const int ms = clock_.wait_ms(machine_.elapsed_us());
++        if (ms) sleep_ms(ms);
+     }
+     netstack::EthPcap *ip_pcap_;
+     tuyamcu::Slave *tuyamcu_;
+@@ -83,16 +72,7 @@ class EspBackend : public EmulatorBackend, private DeviceControl::Device {
+     }
+     WifiPeer *router() { return wifi_air_.empty() ? 0 : wifi_air_.peer(0); }
+     WifiPeer *wifi_peer() { return router(); }
+-    void hold_clock(bool hold) {
+-        if (hold && !hold_clock_) {
+-            wall_origin_ = mono_time();
+-            clock_lost_us_ = 0;
+-            const u64 device = machine_.elapsed_us();
+-            /* From now on: the wall's time as the device's is now. */
+-            wall_origin_ -= device / 1e6;
+-        }
+-        hold_clock_ = hold;
+-    }
++    void hold_clock(bool hold) { clock_.hold(hold, machine_.elapsed_us()); }
+ 
+     void net_log(const std::string &msg) {
+         if (net_log_file_.is_open()) {
+@@ -196,7 +176,7 @@ public:
+     explicit EspBackend(const BuildOptions &options)
+         : machine_(options.chip == "ESP32" ? esp::CHIP_ESP32 : esp::CHIP_ESP8266),
+           options_(options), stopping_(0), paused_(0), result_(XTENSA_OK), sink_(0), sink_context_(0),
+-          rx_backlog_(&EspBackend::wifi_take, this), home_tap_(0), own_tap_(0), hold_clock_(false), wall_origin_(0), clock_lost_us_(0), ip_pcap_(0), tuyamcu_(0), uart_at_line_start_(true), device_control_(*this) {
++          rx_backlog_(&EspBackend::wifi_take, this), home_tap_(0), own_tap_(0), ip_pcap_(0), tuyamcu_(0), uart_at_line_start_(true), device_control_(*this) {
+         backend_info(options.chip, info_);
+         sent_[0] = sent_[1] = sent_[2] = 0;
+         air_.owner = this;
+@@ -229,7 +209,7 @@ public:
+             return false;
+         if (!options_.net_tap.empty() && !(home_tap_ = TapNet::open(options_.net_tap, err))) return false;
+         if (!options_.own_tap.empty() && !(own_tap_ = TapNet::open(options_.own_tap, err))) return false;
+-        if (options_.hold_clock) { hold_clock_ = true; wall_origin_ = mono_time(); }
++        if (options_.hold_clock) clock_.hold(true, 0);
+         if (options_.control_port >= 0) {
+             if (!control_server_.listen(options_.control_port, err)) return false;
+             net_log(strf("[CONTROL] 127.0.0.1:%d", control_server_.port()));
+diff --git a/src/wall_clock.h b/src/wall_clock.h
+new file mode 100644
+index 0000000..e03e7a0
+--- /dev/null
++++ b/src/wall_clock.h
+@@ -0,0 +1,43 @@
++#ifndef BK_WALL_CLOCK_H
++#define BK_WALL_CLOCK_H
++#include "common.h"
++#include "platform.h"
++#include <algorithm>
++
++/* The device's time held to the wall's (--hold-clock, the control port's
++ * clock hold), whatever the chip: never ahead of it, and after a busy
++ * stretch behind, catching up CATCH_UP_US at most, the rest lost, as a chip
++ * would never have lost it. A backend asks it, between its stretches of
++ * instructions, how long to wait. */
++class WallClock {
++public:
++    static const u64 CATCH_UP_US = 1000000;
++    WallClock() : held_(false), origin_(0), lost_us_(0) {}
++    bool held() const { return held_; }
++    /* Held from now on, the wall's time taken as the device's is now
++     * (DEVICE_US); or let run. */
++    void hold(bool on, u64 device_us)
++    {
++        if (on && !held_) {
++            origin_ = mono_time() - device_us / 1e6;
++            lost_us_ = 0;
++        }
++        held_ = on;
++    }
++    /* How long to wait, in ms (50 at most), now that the device's time is
++     * DEVICE_US: none unless it is ahead of the wall's. */
++    int wait_ms(u64 device_us)
++    {
++        if (!held_) return 0;
++        const u64 wall = (u64)((mono_time() - origin_) * 1e6);
++        const u64 ref = wall > lost_us_ ? wall - lost_us_ : 0;
++        if (device_us > ref) return (int)std::min<u64>((device_us - ref) / 1000 + 1, 50);
++        if (ref - device_us > CATCH_UP_US) lost_us_ += ref - device_us - CATCH_UP_US;
++        return 0;
++    }
++private:
++    bool held_;
++    double origin_;
++    u64 lost_us_;
++};
++#endif
+diff --git a/tests/beken/test_gpio_emulator.cpp b/tests/beken/test_gpio_emulator.cpp
+index b2efe59..a077a07 100644
+--- a/tests/beken/test_gpio_emulator.cpp
++++ b/tests/beken/test_gpio_emulator.cpp
+@@ -10,6 +10,7 @@
+  * pre-GpioModel snapshot is a C++ snapshot without its state section. */
+ #include "beken/pytests.h"
+ #include "tapnet.h"
++#include "beken/beken_device.h"
+ 
+ #include <sys/socket.h>
+ #include <unistd.h>
+@@ -373,6 +374,44 @@ static bool test_a_peer_on_a_tap_device()
+     return true;
+ }
+ 
++/* A Beken device handled from outside (--control; this project's): each of
++ * the control port's commands asked of it, and answered at each slow tick. */
++static int slow_ticks;
++static void count_slow_tick(void *) { ++slow_ticks; }
++
++static bool test_the_control_port_handles_a_beken_device()
++{
++    BekenEmulator *e = make_emulator(false, true);
++    std::vector<std::pair<int, int> > forwards;
++    WifiPeer *home = e->attach_wifi_peer("ap", "HomeNet", 1, Bytes(), "password1", forwards, false, "", StrList(),
++                                         std::vector<std::pair<std::string, Bytes> >(), std::vector<Bytes>(), false);
++    BekenDevice device(*e);
++    DeviceControl control(device);
++    e->state.insn_count = 50000;
++    PT_CHECK(control.control("status") == "ok instructions=50000 us=10000 resets=0", control.control("status"));
++    PT_CHECK(control.control("gpio 9 0") == "ok" && A::queued_gpio_events(*e) == 1, "a button held down");
++    PT_CHECK(control.control("gpio 99 0").find("error") == 0, "no such pin");
++    PT_CHECK(control.control("outputs").find("ok high=0x0 enabled=") == 0, control.control("outputs"));
++    PT_CHECK(control.control("router off") == "ok" && !home->on_air(), "the home access point off the air");
++    PT_CHECK(control.control("router on newpassword") == "ok" && home->on_air(), "and on again, a new password");
++    PT_CHECK(control.control("clock hold") == "ok" && device.clock().held(), "the clock held");
++    PT_CHECK(control.control("clock free") == "ok" && !device.clock().held(), "and let run");
++    PT_CHECK(control.control("power off") == "ok" && A::stopping(*e), "switched off: the run ends");
++
++    slow_ticks = 0;
++    e->on_slow_tick = count_slow_tick;
++    e->state.last_slow = e->state.insn_count;
++    e->state.insn_count += SLOW_TICK_INSNS - 1;
++    A::pacing(*e);
++    PT_CHECK(slow_ticks == 0, "not between slow ticks");
++    e->state.insn_count += 1;
++    A::pacing(*e);
++    PT_CHECK(slow_ticks == 1, "answered at a slow tick");
++    e->close_network();
++    delete e;
++    return true;
++}
++
+ static bool test_close_network_detaches_peer_callback()
+ {
+     /* Python fakes the peer and the MAC; here a real peer is attached and
+@@ -408,6 +447,7 @@ int gpio_emulator_tests()
+         {"test_legacy_snapshot_keeps_the_slow_tick", test_legacy_snapshot_keeps_the_slow_tick},
+         {"test_extended_peripheral_decode_uses_logical_pins", test_extended_peripheral_decode_uses_logical_pins},
+         {"test_close_network_detaches_peer_callback", test_close_network_detaches_peer_callback},
++        {"test_the_control_port_handles_a_beken_device", test_the_control_port_handles_a_beken_device},
+         {"test_a_peer_on_a_tap_device", test_a_peer_on_a_tap_device},
+         {"test_several_peers_and_frames_nobody_hears", test_several_peers_and_frames_nobody_hears},
+     };
+diff --git a/tests/test_backends.cpp b/tests/test_backends.cpp
+index 0a4e4da..735bbeb 100644
+--- a/tests/test_backends.cpp
++++ b/tests/test_backends.cpp
+@@ -3,6 +3,7 @@
+ #include "platform.h"
+ #include "esp/esp_test_images.h"
+ #include "beken/beken_crypto.h"
++#include "wall_clock.h"
+ #include "wifipeer.h"
+ #include "wpa2.h"
+ #include <stdio.h>
+@@ -148,6 +149,33 @@ bool beken_flash_options(int &checks)
+     options.own_tap = "autoflash-no-such-tap";
+     CHECK(!build_backend(path, options, 0, &error) && (contains(error, "TAP device autoflash-no-such-tap")
+           || contains(error, "/dev/net/tun")));
++    options.own_tap.clear();
++
++    /* --control and --hold-clock taken: the port it listens on logged. */
++    std::string net_log = make_temp_file("backend_beken_control_", ".log");
++    options.control_port = 0;
++    options.hold_clock = true;
++    options.net_log = net_log;
++    backend = build_backend(path, options, 0, &error);
++    CHECK(backend != 0);
++    Bytes logged;
++    CHECK(read_file(net_log, logged) && contains(logged, " [CONTROL] 127.0.0.1:"));
++    delete backend;
++    remove_file(net_log);
++    options.control_port = -1;
++    options.hold_clock = false;
++    options.net_log.clear();
++
++    /* The clock held to the wall's (wall_clock.h), whatever the chip: a
++     * device ahead of it waits, at most 50 ms at once; one behind does not;
++     * one let run never does. */
++    WallClock clock;
++    CHECK(clock.wait_ms(5000000) == 0);
++    clock.hold(true, 0);
++    CHECK(clock.held() && clock.wait_ms(5000000) == 50);
++    CHECK(clock.wait_ms(0) == 0);
++    clock.hold(false, 0);
++    CHECK(clock.wait_ms(5000000) == 0);
+     remove_file(path);
+     remove_file(journal);
+ #undef CHECK
