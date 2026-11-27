@@ -1,5 +1,6 @@
 """The upgrade command sent again when a device has lost it."""
 
+import functools
 import io
 import socket
 import struct
@@ -203,6 +204,32 @@ class SendingAgainTests(unittest.TestCase):
             delivered, cloud, _ = self.send([{"sequence": "1000", "error": 504}])
         self.assertIn("rejected", delivered.error)
         self.assertEqual(len(cloud.sent), 1)
+
+
+    def test_a_device_waited_for_online_is_checked_as_it_came_back(self):
+        # Checked as eWeLink listed it offline - the version it said last -
+        # then waited for: one back on another version was sent all the same.
+        cloud = FakeCloud([])
+        away = {"deviceid": "1000000000", "apikey": "a", "online": False, "params": {"fwVersion": "1.2.0"},
+                "extra": {"model": "M"}}
+        back = {**away, "online": True, "params": {"fwVersion": "1.3.0"}}
+
+        def check(device, _model):
+            if device["params"]["fwVersion"] != "1.2.0":
+                raise ota_push.EwelinkError(f"Device reports {device['params']['fwVersion']}; refusing")
+        with mock.patch.object(ota_push, "get_devices", return_value=[away]), \
+                mock.patch.object(ota_push, "select_device", side_effect=[away, back]), \
+                mock.patch.object(ota_push, "app_socket", return_value=cloud), \
+                mock.patch.object(ota_push, "wait_for_turn", return_value=False), \
+                mock.patch.object(ota_push, "until_online",
+                                  functools.partial(ota_push.until_online, sleep=lambda _seconds: None)):
+            delivered = ota_push.deliver(
+                account=ota_push.Account(lambda: ("eu", {"at": "t"})), device_id="1000000000",
+                firmware=b"x" * 64, version="9", listen_ip="127.0.0.1", listen_port=0, device_ip="127.0.0.1",
+                wait=0.3, check_device=check, say=lambda _line: None, live=False)
+        self.assertEqual(cloud.sent, [])
+        self.assertFalse(delivered.sent)
+        self.assertEqual(delivered.error, "Device reports 1.3.0; refusing")
 
 
 if __name__ == "__main__":

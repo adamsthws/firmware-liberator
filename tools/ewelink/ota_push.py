@@ -290,6 +290,11 @@ def busy(error: str | None) -> bool:
     return bool(re.search(rf"\berror {BUSY}\b", error or ""))
 
 
+def model_of(device: dict[str, Any]) -> str:
+    """The model eWeLink lists `device` as."""
+    return (device.get("extra") or {}).get("model") or device.get("model") or device.get("productModel") or ""
+
+
 @dataclass
 class Delivery:
     """How a send went: whether the command went out, whether every byte of the
@@ -331,7 +336,7 @@ def deliver(*, account: Account, device_id: str,
         wait_for_turn("send")
         device = account.use(lambda region, session: select_device(get_devices(region, session["at"]), device_id))
         region, session = account.session()
-        model = ((device.get("extra") or {}).get("model") or device.get("model") or device.get("productModel") or "")
+        model = model_of(device)
         say(f"Device: {device.get('name')} ({model}, stock {(device.get('params') or {}).get('fwVersion')})")
         if check_device is not None:
             check_device(device, str(model))
@@ -339,8 +344,14 @@ def deliver(*, account: Account, device_id: str,
         # mid-download, say): the device keeps its firmware and comes back to
         # eWeLink in its own time - or, seen in the emulator, only once it is
         # switched off and on.  Waited for, not refused at once.
+        listed = device
         device = until_online(device, lambda: select_device(get_devices(region, session["at"]), device_id),
                               say=say)
+        if device is not listed and check_device is not None:
+            # Checked again as it came back: what it said last, offline, need
+            # not be what it says now (another version, say).
+            model = model_of(device)
+            check_device(device, str(model))
         if not device.get("online"):
             raise EwelinkError(
                 "Device is offline in eWeLink; refusing to send - the upgrade command "
