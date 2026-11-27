@@ -36,6 +36,7 @@ void fake_reset(void)
     snprintf(fake.network, sizeof(fake.network), "Home-2G");
     snprintf(fake.password, sizeof(fake.password), "a made-up password");
     fake.router_up = true;
+    fake.security = SECURITY_WPA2;
     memcpy(&fake.address, ADDRESS, sizeof(fake.address));
 }
 
@@ -117,6 +118,12 @@ bool plat_flash_write(uint32_t at, const void *data, uint32_t length)
         fake_flash[fake.spoil_at] = (uint8_t)(bytes[fake.spoil_at - at] ^ 0x01);
     }
     return true;
+}
+
+/* One link, as ESP-IDF's and LibreTiny's helpers have. */
+bool plat_start_into(uint32_t at, bool new_table, char *why, size_t room)
+{
+    return core_one_link_start_into(at, new_table, why, room);
 }
 
 bool plat_stock_wifi(wifi_details_t *details)
@@ -225,6 +232,23 @@ bool plat_wifi_own_joined(void)
     return fake.own && fake.own_joined > 0;
 }
 
+int plat_wifi_scan(const wifi_details_t *network, wifi_security_t *found, int most)
+{
+    fake.scans++;
+    if (fake.ip == 0) {
+        fake.trying = false;
+        fake.join_at = 0;
+    }
+    if (strncmp((const char *)network->ssid, fake.network, sizeof(network->ssid)) != 0 || !fake.router_up) {
+        return 0;
+    }
+    int kept = 0;
+    for (int i = -1; i < fake.other_count && kept < most; i++) {
+        found[kept++] = i < 0 ? fake.security : fake.others[i];
+    }
+    return kept;
+}
+
 /* ---- the system ---- */
 
 int64_t plat_uptime_us(void)
@@ -326,7 +350,7 @@ int hp_query(hp_req *req, char *text, size_t room)
         return -1;
     }
     snprintf(text, room, "%s", req->query);
-    return strlen(req->query) < room ? 0 : -1;
+    return strlen(req->query) < room ? 0 : HP_QUERY_CUT;
 }
 
 size_t hp_body_length(hp_req *req)

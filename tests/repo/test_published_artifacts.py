@@ -107,7 +107,7 @@ class PublishedArtifactTests(unittest.TestCase):
 
         # Each of the core's answers asks the platform, which reads otadata.
         for handler, asks in (("root_handler", "plat_page_fallback"), ("info_handler", "plat_info_slots"),
-                              ("status_handler", "plat_has_fallback"), ("restart_handler", "plat_next_start")):
+                              ("status_text", "plat_has_fallback"), ("restart_handler", "plat_next_start")):
             self.assertIn(f"{asks}(", body(core, handler), handler)
             self.assertIn("fallback_slot()", body(espidf, asks), asks)
         for chip in chips.ALL:

@@ -1,6 +1,6 @@
 /*
  * A made-up device for the helper's core in the host tests: 4 MiB of NOR
- * flash in memory (an erase sets bytes to 0xff, a write only clears bits), a
+ * flash in memory (FAKE_FLASH_SIZE) (an erase sets bytes to 0xff, a write only clears bits), a
  * layout - an ESP32-C3's (fake_layout.c and layout_espidf.c) or a BK7238's
  * (layout_libretiny.c), as the tests are built - a request and its answer in
  * memory, and a radio, a clock and tasks the tests drive.
@@ -14,7 +14,11 @@
 
 #include "helper_platform.h"
 
+/* 4 MiB unless the build says otherwise (-DFAKE_FLASH_SIZE=0x100000, say),
+ * for a chip with flash of another size. */
+#ifndef FAKE_FLASH_SIZE
 #define FAKE_FLASH_SIZE 0x400000
+#endif
 #define FAKE_LOG_SIZE 16384
 #define FAKE_WRITES 64
 
@@ -49,6 +53,10 @@ struct fake {
     uint32_t ip;
     bool trying, own;
     uint8_t reason;
+    wifi_security_t security; /* what its first access point asks to join */
+    wifi_security_t others[3]; /* and what each other of the same name asks */
+    int other_count;
+    int scans;                /* plat_wifi_scan's, each stopping the station's try where not joined */
     int64_t join_at;
     int homes, owns, own_joined;
     wifi_details_t home; /* the last details tried */

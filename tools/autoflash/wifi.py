@@ -107,7 +107,8 @@ def wifi_the_installer_joined(ctx: "Context") -> tuple[str, str] | None:
     status = setup_network.page(host, "/status", timeout=5.0) if host else None
     if not status or not status.startswith("bridge ") or "\nhome network: joined" not in status:
         return None
-    if f"\n{helper_protocol.GIVEN}{helper_protocol.GIVEN_JOINED}\n" in status:
+    given = helper_protocol.status_line(status, helper_protocol.GIVEN)
+    if given and given[0] == helper_protocol.GIVEN_JOINED:
         return None
     mac = ctx.state.input("device_mac")
     backup = records.find_backup(mac) if mac else None

@@ -61,6 +61,12 @@ bool plat_has_fallback(void);
 /* What POST /restart restarts into, its name and where it is; false where
  * it would be this helper again. */
 bool plat_next_start(const char **label, uint32_t *at);
+/* Whether POST /restart?into=`at` starts this helper's own link that begins
+ * at `at`, nothing else starting next (the core has asked plat_next_start
+ * first); `new_table` where the table is another than this helper started on.
+ * False, the reason in `why`, where it would not: a platform whose helper has
+ * one link takes core_one_link_start_into. */
+bool plat_start_into(uint32_t at, bool new_table, char *why, size_t room);
 /* The stock firmware's own Wi-Fi details, read-only, where it saved any. */
 bool plat_stock_wifi(wifi_details_t *details);
 
@@ -98,6 +104,21 @@ typedef enum { JOIN_FAILED, JOIN_NOT_FOUND, JOIN_REFUSED } join_failure_t;
 join_failure_t plat_wifi_failure(uint8_t reason);
 /* Whether anybody is joined to its own network. */
 bool plat_wifi_own_joined(void);
+/* What an access point asks of a station to join it, as a scan finds it
+ * (/status says what a network asks, from every access point of its name -
+ * the core's network_security - the computer judging by it whether the
+ * firmware a device goes to can join: tools/autoflash/wifi_security.py).
+ * SECURITY_WPA3 is WPA3 alone, SECURITY_WPA2_WPA3 either; SECURITY_UNKNOWN
+ * what the platform cannot tell (enterprise, WAPI, OWE). */
+typedef enum { SECURITY_UNKNOWN, SECURITY_OPEN, SECURITY_WEP, SECURITY_WPA, SECURITY_WPA2, SECURITY_WPA2_WPA3,
+               SECURITY_WPA3 } wifi_security_t;
+/* A blocking scan for the access points named as `network` is: what each
+ * asks, into `found`, at most `most` of them; how many.  Where the station
+ * is trying to join and has not, its try is stopped first (a scan is refused
+ * while it connects); joined, it stays joined.  Never the joined link's own
+ * security, which says what was negotiated (SAE on a router in transition
+ * mode), not what the network asks. */
+int plat_wifi_scan(const wifi_details_t *network, wifi_security_t *found, int most);
 
 /* ---- the system ---- */
 /* Time since start, in microseconds. */

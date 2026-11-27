@@ -149,7 +149,7 @@ int hp_query(hp_req *req, char *text, size_t room)
         return -1;
     }
     snprintf(text, room, "%s", req->query);
-    return strlen(req->query) < room ? 0 : -1;
+    return strlen(req->query) < room ? 0 : HP_QUERY_CUT;
 }
 
 size_t hp_body_length(hp_req *req)

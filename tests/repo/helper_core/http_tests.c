@@ -285,8 +285,9 @@ static void test_a_query_is_given_whole_or_not_at_all(void)
 {
     ask("GET /query?at=0x10&len=4 HTTP/1.1\r\nHost: x\r\n\r\n", NULL, 0);
     CHECK(s_answer.status == 200 && said("0:at=0x10&len=4"));
+    /* Too long for the room given: said cut short, never taken for none. */
     ask("GET /query?at=0x100000&len=0x2000 HTTP/1.1\r\n\r\n", NULL, 0);
-    CHECK(s_answer.status == 200 && strncmp((const char *)s_answer.body, "-1:", 3) == 0);
+    CHECK(s_answer.status == 200 && strncmp((const char *)s_answer.body, "-2:", 3) == 0);
     ask("GET /query HTTP/1.1\r\n\r\n", NULL, 0);
     CHECK(s_answer.status == 200 && said("-1:"));
 }
