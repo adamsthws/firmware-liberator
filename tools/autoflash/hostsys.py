@@ -751,15 +751,24 @@ def mac_of(address: str) -> str | None:
 
 
 # Linux asks for an address's MAC (ARP) at 0, 1 and 2 s, then gives up, whether
-# or not the ping that set it asking has ended: a sweep read sooner misses a
-# device that did not hear the first ask - a device's Wi-Fi asleep, or a broadcast
-# lost on the air.
+# or not what set it asking is still there: a sweep read sooner misses a device
+# that did not hear the first ask - a device's Wi-Fi asleep, or a broadcast lost
+# on the air.
 ARP_TRIES_END = 2.5
 # The widest a sweep goes: a /22, 1022 addresses, about 5 s. A wider network -
 # a /16 is 65,534 addresses - is swept across the /22 around the address; a
 # device further off is found only once this computer knows it, or by its address.
 SWEEP_WIDEST = 22
 SWEEP_READ_EVERY = 1.0   # seconds between reads of the neighbour cache during a sweep
+# On Linux a sweep sets ARP asking with one UDP datagram an address, no ping
+# process each: 256 pings at once took some 100 MB for a moment, enough to put
+# a small computer, or an emulator's capped container, out of memory. The
+# datagrams go in batches of SWEEP_BATCH, SWEEP_BATCH_GAP seconds apart, so the
+# network's air is not handed a whole network's ARP broadcasts at once: a /24
+# is sent in about 0.1 s, so the sweep still ends ARP_TRIES_END after it began.
+SWEEP_BATCH = 32
+SWEEP_BATCH_GAP = 0.01
+SWEEP_PORT = 9   # discard: nothing is meant to answer; the ARP ask is all that matters
 
 
 def network_of(address: str, lan: dict[str, int]) -> ipaddress.IPv4Network:
@@ -774,14 +783,13 @@ def network_of(address: str, lan: dict[str, int]) -> ipaddress.IPv4Network:
 
 
 def sweep(subnet_of: str | Iterable[str], timeout: int = 1) -> dict[str, str]:
-    """Ping every address on the network of `subnet_of` - an address, or
+    """Ask every address on the network of `subnet_of` - an address, or
     several, one for each network - once, to fill the neighbour cache, and
     return what it held while the sweep ran ({ip: mac}). Each network is swept
-    at its real size (network_of). Several are swept side by side: a ping nobody
-    answers waits its whole timeout, so one after another would take that long
-    again for each network. The cache is read each second as well as at the
-    end: past its size - 1024 entries by default on Linux - the kernel drops
-    entries not renewed for 5 s, which a wide network's sweep can outlast."""
+    at its real size (network_of), several side by side. The cache is read each
+    second as well as at the end: past its size - 1024 entries by default on
+    Linux - the kernel drops entries not renewed for 5 s, which a wide
+    network's sweep can outlast."""
     near = [subnet_of] if isinstance(subnet_of, str) else list(subnet_of)
     lan = lan_networks()
     networks = {network_of(address, lan) for address in near}
@@ -796,13 +804,17 @@ def sweep(subnet_of: str | Iterable[str], timeout: int = 1) -> dict[str, str]:
     watcher.start()
     try:
         if IS_LINUX:
-            # Every address at once - in rounds, for a network wider than the
-            # pings allowed at once - then until ARP's last ask has had its
-            # answer: each address gets all three asks.
-            with concurrent.futures.ThreadPoolExecutor(max_workers=_sweep_workers()) as pool:
-                list(pool.map(lambda host: _ping_quietly(str(host), timeout), hosts))
-            time.sleep(ARP_TRIES_END - timeout)
+            # A datagram to an address with no MAC known starts ARP's asks
+            # before sendto returns; then until the last address's last ask
+            # has had its answer.
+            for start in range(0, len(hosts), SWEEP_BATCH):
+                if start:
+                    time.sleep(SWEEP_BATCH_GAP)
+                _ask_arp([str(host) for host in hosts[start:start + SWEEP_BATCH]])
+            time.sleep(ARP_TRIES_END)
         else:
+            # A ping each, as before: whether a datagram sets Windows and
+            # macOS asking alike is not tested there.
             with concurrent.futures.ThreadPoolExecutor(max_workers=min(64 * len(networks), 256)) as pool:
                 list(pool.map(lambda host: ping_ok(str(host), timeout), hosts))
     finally:
@@ -812,24 +824,16 @@ def sweep(subnet_of: str | Iterable[str], timeout: int = 1) -> dict[str, str]:
     return seen
 
 
-def _sweep_workers() -> int:
-    """How many pings a sweep runs at once: a whole network's, within what this
-    process may open - each starting ping holds a few files a moment, and one
-    that cannot start pings nothing, so its device would go unseen."""
-    import resource
-    soft = resource.getrlimit(resource.RLIMIT_NOFILE)[0]
-    if soft == resource.RLIM_INFINITY:
-        return 256
-    return max(16, min(256, (soft - 64) // 4))
-
-
-def _ping_quietly(address: str, timeout: int) -> None:
-    """One ping, its output thrown away: only the ARP ask it sets off matters."""
-    try:
-        subprocess.run(ping_command(address, timeout), stdout=subprocess.DEVNULL,
-                       stderr=subprocess.DEVNULL, timeout=timeout + 3, env=COMMAND_ENV, check=False)
-    except (OSError, subprocess.SubprocessError):
-        pass
+def _ask_arp(addresses: list[str]) -> None:
+    """One UDP datagram, empty, to each of `addresses`: only the ARP ask it
+    sets off matters. An address the computer cannot send to is passed over."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+        probe.setblocking(False)
+        for address in addresses:
+            try:
+                probe.sendto(b"", (address, SWEEP_PORT))
+            except OSError:
+                pass
 
 
 def find_by_mac(mac: str, subnet_of: str | Iterable[str]) -> str | None:

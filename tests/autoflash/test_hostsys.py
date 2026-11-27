@@ -983,15 +983,20 @@ class NetworkOfTests(unittest.TestCase):
 
 class SweepTests(unittest.TestCase):
     def sweep(self, subnet_of, linux, lan=None):
-        pinged, slept = [], []
+        pinged, slept, batches = [], [], []
         record = lambda host, _timeout: pinged.append(host)
+
+        def ask(addresses):
+            batches.append(len(addresses))
+            pinged.extend(addresses)
         with mock.patch.object(hostsys, "IS_LINUX", linux), \
                 mock.patch.object(hostsys, "lan_networks", return_value=dict(lan or {})), \
                 mock.patch.object(hostsys, "neighbour_table", return_value={}), \
-                mock.patch.object(hostsys, "_ping_quietly", side_effect=record), \
+                mock.patch.object(hostsys, "_ask_arp", side_effect=ask), \
                 mock.patch.object(hostsys, "ping_ok", side_effect=record), \
                 mock.patch.object(hostsys.time, "sleep", side_effect=slept.append):
             seen = hostsys.sweep(subnet_of)
+        self.batches = batches
         return pinged, slept, seen
 
     def test_several_networks_are_pinged_once_each_address(self):
@@ -1011,11 +1016,32 @@ class SweepTests(unittest.TestCase):
         self.assertIn("10.20.4.1", pinged)
         self.assertIn("10.20.7.254", pinged)
 
-    def test_on_linux_it_waits_out_arps_three_asks(self):
-        # Asks at 0, 1 and 2 s: the pings end at 1 s, the wait takes it past 2.
+    def test_on_linux_the_addresses_are_asked_in_batches_not_all_at_once(self):
+        # 256 pings at once took an emulator's capped container out of memory.
+        self.sweep("10.20.5.9", linux=True, lan={"10.20.5.9": 22})
+        self.assertEqual(sum(self.batches), 1022)
+        self.assertEqual(max(self.batches), hostsys.SWEEP_BATCH)
+        self.assertLessEqual(hostsys.SWEEP_BATCH, 64)
+
+    def test_on_linux_it_waits_out_arps_three_asks_after_the_last_batch(self):
+        # Asks at 0, 1 and 2 s from the last datagram: the wait takes it past 2.
         _, slept, _ = self.sweep("10.0.0.2", linux=True)
-        self.assertEqual(slept, [hostsys.ARP_TRIES_END - 1])
+        self.assertEqual(slept, [hostsys.SWEEP_BATCH_GAP] * 7 + [hostsys.ARP_TRIES_END])
         self.assertGreater(hostsys.ARP_TRIES_END, 2)
+
+    def test_on_linux_a_24_is_asked_in_well_under_a_ping_timeout(self):
+        # Every address pinged at once ended ARP_TRIES_END after its pings'
+        # start, which 254 processes took a few tenths of a second to reach:
+        # the batches, timed here with ARP's wait left out, must take no longer.
+        with mock.patch.object(hostsys, "IS_LINUX", True), \
+                mock.patch.object(hostsys, "lan_networks", return_value={}), \
+                mock.patch.object(hostsys, "neighbour_table", return_value={}), \
+                mock.patch.object(hostsys, "_ask_arp"), \
+                mock.patch.object(hostsys, "ARP_TRIES_END", 0):
+            began = time.monotonic()
+            hostsys.sweep("10.0.0.2")
+            took = time.monotonic() - began
+        self.assertLess(took, 0.25)
 
     def test_what_was_seen_counts_though_the_table_dropped_it_since(self):
         # The kernel drops entries not renewed for 5 s once its table is full:
@@ -1030,33 +1056,56 @@ class SweepTests(unittest.TestCase):
                 reads.set()
             return dict(tables[min(len(calls), len(tables)) - 1])
 
-        def ping(_host, _timeout):
+        def ask(_addresses):
             reads.wait(10)   # the sweep lasts until the watcher has read twice
         with mock.patch.object(hostsys, "IS_LINUX", True), \
                 mock.patch.object(hostsys, "SWEEP_READ_EVERY", 0.001), \
                 mock.patch.object(hostsys, "lan_networks", return_value={}), \
                 mock.patch.object(hostsys, "neighbour_table", side_effect=table), \
-                mock.patch.object(hostsys, "_ping_quietly", side_effect=ping), \
+                mock.patch.object(hostsys, "_ask_arp", side_effect=ask), \
                 mock.patch.object(hostsys.time, "sleep"):
             seen = hostsys.sweep("10.20.5.9")
         self.assertEqual(seen, {"10.20.4.37": "12:34:56:ab:cd:ef", "10.20.6.8": "12:34:56:ab:cd:01"})
 
-    def test_what_answered_last_is_read_once_the_pings_are_done(self):
+    def test_what_answered_last_is_read_once_the_asks_are_done(self):
         # The watcher reads only every SWEEP_READ_EVERY: a reply at the end is still caught.
         with mock.patch.object(hostsys, "IS_LINUX", True), \
                 mock.patch.object(hostsys, "SWEEP_READ_EVERY", 60), \
                 mock.patch.object(hostsys, "lan_networks", return_value={}), \
                 mock.patch.object(hostsys, "neighbour_table", return_value={"10.0.0.37": "12:34:56:ab:cd:ef"}), \
-                mock.patch.object(hostsys, "_ping_quietly"), \
+                mock.patch.object(hostsys, "_ask_arp"), \
                 mock.patch.object(hostsys.time, "sleep"):
             self.assertEqual(hostsys.sweep("10.0.0.2"), {"10.0.0.37": "12:34:56:ab:cd:ef"})
 
-    def test_no_more_pings_at_once_than_files_allow(self):
-        resource = __import__("resource")
-        for soft, workers in ((1024, 240), (1048576, 256), (256, 48), (80, 16), (resource.RLIM_INFINITY, 256)):
-            with self.subTest(soft=soft), \
-                    mock.patch.object(resource, "getrlimit", return_value=(soft, resource.RLIM_INFINITY)):
-                self.assertEqual(hostsys._sweep_workers(), workers)
+
+class AskArpTests(unittest.TestCase):
+    """One empty datagram an address, from one socket, no process started."""
+
+    def ask(self, addresses, refuse=()):
+        sent = []
+        probe = mock.MagicMock()
+        probe.__enter__.return_value = probe
+
+        def sendto(data, where):
+            if where[0] in refuse:
+                raise OSError(101, "Network is unreachable")
+            sent.append((data, where))
+        probe.sendto.side_effect = sendto
+        with mock.patch.object(hostsys.socket, "socket", return_value=probe) as made, \
+                mock.patch.object(hostsys.subprocess, "run", side_effect=AssertionError("no process")), \
+                mock.patch.object(hostsys.subprocess, "Popen", side_effect=AssertionError("no process")):
+            hostsys._ask_arp(addresses)
+        made.assert_called_once_with(hostsys.socket.AF_INET, hostsys.socket.SOCK_DGRAM)
+        probe.setblocking.assert_called_once_with(False)
+        return sent
+
+    def test_each_address_gets_one_empty_datagram(self):
+        self.assertEqual(self.ask(["10.0.0.1", "10.0.0.2"]),
+                         [(b"", ("10.0.0.1", hostsys.SWEEP_PORT)), (b"", ("10.0.0.2", hostsys.SWEEP_PORT))])
+
+    def test_an_address_it_cannot_send_to_is_passed_over(self):
+        self.assertEqual(self.ask(["10.0.0.1", "10.0.0.2"], refuse={"10.0.0.1"}),
+                         [(b"", ("10.0.0.2", hostsys.SWEEP_PORT))])
 
 
 class FindByMacTests(unittest.TestCase):
