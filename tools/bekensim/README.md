@@ -138,6 +138,11 @@ function in `eagle.rom.addr.v6.ld`.
   emulator's own lines (`[WIFI]`, `[NET]`, `[CONTROL]`, `[EMU_PC]` and the
   rest) to FILE, each with the wall's time, in place of printing them among
   the device's serial output, which whatever drives the device reads.
+- **`0031-control-station-on-the-devices-own-network`**: `station`, the
+  MAC the station on the device's own network takes there and the
+  network it hears, and `station
+  join|leave`, whether it joins it, afresh each time, as a computer does
+  when the network is chosen; for every backend's station (`--own-tap`).
 
 ### The air and the network (both chips)
 
