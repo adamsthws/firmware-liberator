@@ -144,8 +144,8 @@ function in `eagle.rom.addr.v6.ld`.
 
 The Python emulator's patches 0005-0007 (a TAP device, several peers,
 unheard frames) are ported here, chip-neutral, so the Beken image takes
-them as it is when it moves; the ESP backend uses them now, and the Beken
-backend refuses their options until it does.
+them as it is when it moves; the ESP backend uses them, and the Beken
+backend from 0028 and 0029.
 
 - **`0013-wifi-handshake-as-an-ap-runs-it`**: message 1 of the four-way
   handshake sent again, a second apart, four times (an ESP8266 station drops
@@ -236,6 +236,12 @@ counterpart of one of that emulator's patches.
   the two cases the new timing fails, on firmware races (the Zengge ZJ21412
   bulb, the Dreo fan), are named in `tests/testcase_moved.cpp` with why.
   They still run; the run fails only on another case.
+- **`0028-beken-several-peers-unheard-frames-unacknowledged`** (Python's
+  0006 and 0007): the Beken backend on the shared air (`WifiAir`, 0015):
+  each peer attached beside the first, the home network's; and a unicast
+  frame no peer hears completed unacknowledged (`RETRY_LIMIT_REACHED`), so
+  the firmware notices its access point gone. The home network's peer is
+  the one `--wifi-security` sets (0022).
 
 ## Changing the fork
 
