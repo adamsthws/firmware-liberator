@@ -212,6 +212,16 @@ counterpart of one of that emulator's patches.
   starts at the bootloader (`--with-boot`): an app's flash driver that
   reads an id configures the flash, which moves the timing of 31 of
   upstream's self-tests, none of which start there.
+- **`0024-beken-26mhz-timers-fire-at-their-periods`** (Python's 0004): the
+  BK7238's Timers 0-2, the 26 MHz group, fire at their programmed periods,
+  as LibreTiny's FreeRTOS tick needs. Timer 3 keeps the fixed tick, and
+  Timers 4 and 5 are as they were: Sonoff's firmware joins its Wi-Fi without
+  Timer 5, and given their periods another case's PWM readings moved. The
+  DX-WF24A case's P26, a status LED blinked from the 26 MHz group, is no
+  longer asserted, as in the Python suite. Upstream's cases
+  (`tests/testcase_data.cpp`) are generated from its Python suite and left
+  as they are: each change these patches make to one is in
+  `tests/testcase_moved.cpp`, with why, applied as the runner starts.
 
 ## Changing the fork
 
