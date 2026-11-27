@@ -1,8 +1,10 @@
 """Unattended runs (tools/repo/unattended_run.py): the screen kept for review."""
 
 import os
+import signal
 import sys
 import textwrap
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -228,6 +230,22 @@ class AnswerTests(unittest.TestCase):
         self.assertEqual(len(stopped), 1)
         self.assertIn(b"A question nobody answers", written[:stopped[0]])
         self.assertIn(b"Stopped.", written[stopped[0]:])
+
+    def test_a_run_that_does_not_end_when_its_timeout_stops_it_is_killed_after_its_grace(self):
+        # Stuck in its tidy-up, say: SIGTERM taken, and nothing ends.
+        script = textwrap.dedent("""
+            import signal, time
+            signal.signal(signal.SIGTERM, lambda *_: print("\\r\\nTidying up..."))
+            print("Going", flush=True)
+            while True:
+                time.sleep(1)
+        """)
+        started = time.monotonic()
+        code, written = unattended_run.record([sys.executable, "-c", script], (80, 24), live=False,
+                                              timeout=1, grace=1)
+        self.assertEqual(code, -signal.SIGKILL, written)
+        self.assertIn(b"Tidying up", written, "given its grace first")
+        self.assertLess(time.monotonic() - started, 30)
 
     def test_an_answer_waits_for_its_question_not_a_note_that_says_its_words(self):
         # Seen: q typed at the firmware question, whose note said "your eWeLink

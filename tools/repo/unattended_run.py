@@ -724,15 +724,24 @@ def waiting(asked: str) -> bool:
 CONTROL = re.compile(r"\x1b\[[0-9;?]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-_]")
 
 
+# How long a run its timeout stopped (SIGTERM) is given to end: its tidy-up -
+# the firewall rules it added, its stored secrets - takes seconds, and its
+# report's send a little longer. One still going after it is stuck, and is
+# killed with whatever it started on its terminal: a rule it left, the tool's
+# `cleanup` removes.
+STOP_GRACE = 120.0
+
+
 def record(command: list[str], size: tuple[int, int], live: bool,
            timeout: float | None, answers: list[Answer] = (),
            environment: dict[str, str] | None = None,
-           timed_out: Callable[[int], None] | None = None) -> tuple[int, bytes]:
+           timed_out: Callable[[int], None] | None = None, grace: float = STOP_GRACE) -> tuple[int, bytes]:
     """Run `command` on a pseudo-terminal of `size`; its exit code and every
     byte it wrote.  `answers`: typed as their questions show (Answer).
     `environment`: set for the run, over this one's.  `timed_out`: told how
     many bytes the run had written when `timeout` stopped it - what it was
-    waiting at, which its stopping takes off the screen."""
+    waiting at, which its stopping takes off the screen; still going `grace`
+    seconds after, it is killed (STOP_GRACE)."""
     import fcntl
     import pty
     import struct
@@ -752,7 +761,7 @@ def record(command: list[str], size: tuple[int, int], live: bool,
             os.execve(command[0], command, environment)
         finally:
             os._exit(127)
-    started, written, stopping = time.monotonic(), bytearray(), False
+    started, written, stopping, killed = time.monotonic(), bytearray(), None, False
     decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
     screen = Screen(*size)
 
@@ -802,11 +811,18 @@ def record(command: list[str], size: tuple[int, int], live: bool,
     answered = None   # the question last answered, as it was on the screen
     while True:
         try:
-            if timeout and not stopping and time.monotonic() - started > timeout:
-                stopping = True
+            if timeout and stopping is None and time.monotonic() - started > timeout:
+                stopping = time.monotonic()
                 if timed_out:
                     timed_out(len(written))
                 os.kill(pid, signal.SIGTERM)  # the tool tidies up on SIGTERM too
+            if stopping is not None and not killed and time.monotonic() - stopping > grace:
+                killed = True
+                # The pseudo-terminal's child leads its own session and group:
+                # all it started on that terminal goes with it, or the
+                # terminal would stay open, and this wait with it.
+                with contextlib.suppress(ProcessLookupError):
+                    os.killpg(pid, signal.SIGKILL)
             if not select.select([fd], [], [], 0.5)[0]:
                 # Nothing written meanwhile: the screen is weighed all the
                 # same, as a person acts on a screen that stays as it is - the
@@ -873,7 +889,8 @@ def main() -> int:
     parser.add_argument("--save", type=Path, help="where to keep the recording "
                         "(default: captures/unattended/<time>/)")
     parser.add_argument("--timeout", type=float, metavar="MINUTES",
-                        help="stop the run (as Ctrl-C would) if it is still going after this long")
+                        help="stop the run (as Ctrl-C would) if it is still going after this long, and kill "
+                        f"it if it has not ended {STOP_GRACE:.0f} seconds after")
     parser.add_argument("--command", choices=COMMANDS, default="run",
                         help="what the tool does unattended: a conversion (run, the default) or a readout")
     parser.add_argument("--attended", action="store_true",
