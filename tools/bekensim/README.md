@@ -263,6 +263,15 @@ counterpart of one of that emulator's patches.
   to start the next boot as a run of its own, as a power cycle's. The ESP
   backend refuses it: an ESP chip restarts in its run (0006).
 
+### The firmware's hooks (both chips)
+
+- **`0034-hooks-rules-guarded-by-the-code-there`**: a JSON file of rules,
+  "at this address, if this, do this" (`src/hooks.h` has the format), each
+  guarded by the code it was made from, so it keeps still under any other
+  firmware: what a firmware needs of an emulator to run as on its device,
+  given as data by a tool that reads the firmware, with no code per
+  firmware here. Chip-neutral: a `HookCpu` is one architecture's hands.
+
 ## Changing the fork
 
 Extract the archive (`captures/emulation/cache/bekenemulator-<commit>.tar.xz`)

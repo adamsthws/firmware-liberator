@@ -1,0 +1,975 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Adam Matthews <52178922+adamsthws@users.noreply.github.com>
+Date: Fri, 27 Nov 2026 20:21:50 +0000
+Subject: [PATCH] hooks: rules at an address, each guarded by the code there
+
+A firmware sometimes needs more of an emulator than its chip: Sonoff's
+S61 app checks its own image against a part of the chip not modelled, and
+reads the Wi-Fi a provisioned device's store gives, trusts only CoolKit's
+root, and starts its cloud only once paired by a phone. The Python
+emulator met each with code of its own (Unicorn hooks, StockHooks). Here
+they are data: a JSON file of rules, "at this address, if this, do this",
+which a tool that reads the firmware writes, so the emulator has no code
+per firmware.
+
+src/hooks.h has the format. A rule fires before the instruction at its
+address, and only where the code it was made from is there (code,
+code_at): another firmware converted to has other code, so its rules keep
+still and nothing needs to know which firmware runs. It can be once,
+after the device has run so long (after_ms, from the run's start or from
+another rule's firing: since, an app's start, so a bootloader's install
+first moves nothing), after another rule, or unless another fired at this
+visit. A file holding anything else is refused whole, with why. Its conditions are a C string, a
+range, and a certificate (PEM decoded) holding a text; its actions set a
+register, write memory, replace a buffer if it fits, return to the
+caller, call functions in turn and carry on as before, and log a line to
+the serial output or the emulator's own (--net-log). Each rule counts the
+visits its code was there for and those it fired at.
+
+The engine is chip-neutral: a HookCpu is one architecture's hands
+(registers by name, memory, return, call and its trampoline, and where an
+address's instruction is: code_address). A call under way outlasts a
+load or a clear of the rules that made it, so the firmware still comes
+back where it was. JSON is upstream's own parser.
+
+test_hooks.cpp runs each part on a made-up CPU.
+---
+ Makefile             |   2 +
+ src/hooks.cpp        | 396 +++++++++++++++++++++++++++++++++++++++++++
+ src/hooks.h          | 133 +++++++++++++++
+ tests/test_hooks.cpp | 342 +++++++++++++++++++++++++++++++++++++
+ tests/unittests.cpp  |   2 +
+ 5 files changed, 875 insertions(+)
+ create mode 100644 src/hooks.cpp
+ create mode 100644 src/hooks.h
+ create mode 100644 tests/test_hooks.cpp
+
+diff --git a/Makefile b/Makefile
+index 395e990..a4c49bd 100644
+--- a/Makefile
++++ b/Makefile
+@@ -133,6 +133,7 @@ LIB_SRC := \
+     src/device_control.cpp \
+     src/crypto_prims.cpp \
+     src/json.cpp \
++    src/hooks.cpp \
+     src/tuyamcu.cpp \
+     src/wpa2.cpp \
+     src/wifipeer.cpp \
+@@ -186,6 +187,7 @@ UNIT_SRC := \
+     tests/esp/test_esp_rx_backlog.cpp \
+     tests/test_control.cpp \
+     tests/test_device_control.cpp \
++    tests/test_hooks.cpp \
+     tests/test_testcase_moved.cpp \
+     tests/testcase_moved.cpp \
+     tests/testcase_data.cpp \
+diff --git a/src/hooks.cpp b/src/hooks.cpp
+new file mode 100644
+index 0000000..78c2b42
+--- /dev/null
++++ b/src/hooks.cpp
+@@ -0,0 +1,396 @@
++#include "hooks.h"
++#include <algorithm>
++#include <string.h>
++
++namespace {
++
++/* A number in a rule: an integer, or a string Python's int(text, 0) takes. */
++bool number(const JsonValue &v, long long &out)
++{
++    if (v.is_int()) { out = v.as_int(); return true; }
++    return v.is_str() && parse_int(v.as_str(), 0, out);
++}
++
++/* A VALUE's bytes: text:..., hex:..., u8:N, u32:N (little-endian). */
++bool value_bytes(const JsonValue &v, Bytes &out)
++{
++    if (!v.is_str()) return false;
++    const std::string &s = v.as_str();
++    long long n;
++    if (s.compare(0, 5, "text:") == 0) { out = Bytes(s.substr(5)); return true; }
++    if (s.compare(0, 4, "hex:") == 0) { bool ok; out = unhex(s.substr(4), &ok); return ok; }
++    if (s.compare(0, 3, "u8:") == 0 && parse_int(s.substr(3), 0, n) && n >= 0 && n <= 0xff) {
++        out = Bytes(1, (char)n);
++        return true;
++    }
++    if (s.compare(0, 4, "u32:") == 0 && parse_int(s.substr(4), 0, n) && n >= 0 && n <= 0xffffffffLL) {
++        out.clear();
++        for (int i = 0; i < 4; i++) out += (char)((n >> (8 * i)) & 0xff);
++        return true;
++    }
++    return false;
++}
++
++bool is_str(const JsonValue &step, size_t i) { return step.arr().size() > i && step.arr()[i].is_str(); }
++
++const char *B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
++
++/* base64.b64decode of TEXT as Python's takes it: what is not of base64's
++ * alphabet (line breaks, spaces) passed over, up to its padding. */
++Bytes b64decode(const Bytes &text)
++{
++    Bytes out;
++    unsigned bits = 0, have = 0;
++    for (size_t i = 0; i < text.size() && text[i] != '='; i++) {
++        const char *at = text[i] ? strchr(B64, text[i]) : 0;
++        if (!at) continue;
++        bits = (bits << 6) | (unsigned)(at - B64);
++        have += 6;
++        if (have >= 8) {
++            have -= 8;
++            out += (char)((bits >> have) & 0xff);
++        }
++    }
++    return out;
++}
++
++/* The DER of the PEM certificate in BUFFER; none without its markers. */
++Bytes certificate(const Bytes &buffer)
++{
++    static const char BEGIN[] = "-----BEGIN CERTIFICATE-----", END[] = "-----END CERTIFICATE-----";
++    const size_t i = buffer.find(BEGIN);
++    const size_t j = i == std::string::npos ? i : buffer.find(END, i);
++    if (j == std::string::npos) return Bytes();
++    return b64decode(buffer.substr(i + sizeof BEGIN - 1, j - i - (sizeof BEGIN - 1)));
++}
++
++Bytes c_string(const Bytes &b)
++{
++    const size_t z = b.find('\0');
++    return z == std::string::npos ? b : b.substr(0, z);
++}
++
++}
++
++bool HookEngine::load_file(const std::string &path, std::string *error)
++{
++    Bytes text;
++    if (!read_file(path, text)) {
++        if (error) *error = "cannot read " + path;
++        return false;
++    }
++    return load(text, error);
++}
++
++/* Why rule J's field KEY is wrong, or "" where it is right or absent. */
++static std::string wrong_field(const JsonValue &j, const std::string &key)
++{
++    if (!j.has(key)) return "";
++    const JsonValue &v = j.get(key);
++    long long n;
++    if (key == "id" || key == "after" || key == "since") return v.is_str() && !v.as_str().empty() ? "" : "is no name";
++    if (key == "at" || key == "code_at") return number(v, n) && n >= 0 && n <= 0xffffffffLL ? "" : "is no address";
++    if (key == "after_ms") return number(v, n) && n >= 0 ? "" : "is no number of milliseconds";
++    if (key == "once") return v.is_bool() ? "" : "is not true or false";
++    if (key == "code") {
++        bool ok = v.is_str();
++        if (ok) unhex(v.as_str(), &ok);
++        return !ok ? "is not hex" : v.as_str().empty() ? "is empty" : "";
++    }
++    if (!v.is_arr()) return "is not a list";
++    for (size_t k = 0; k < v.arr().size(); k++)
++        if (key == "unless" ? !v.arr()[k].is_str() : !v.arr()[k].is_arr())
++            return key == "unless" ? "is not a list of names" : "is not a list of lists";
++    return "";
++}
++
++bool HookEngine::load(const std::string &text, std::string *error)
++{
++    static const char *FIELDS[] = {"id", "at", "code", "code_at", "once", "after_ms", "since", "after", "unless",
++                                   "if", "do", 0};
++    JsonValue doc;
++    std::string why;
++    std::vector<Rule> rules;
++    if (!json_parse(text, doc) || !doc.is_obj() || !doc.get("rules").is_arr() || doc.members().size() != 1)
++        why = "not a JSON object of a list of rules alone";
++    for (size_t r = 0; why.empty() && r < doc.get("rules").arr().size(); r++) {
++        const JsonValue &j = doc.get("rules").arr()[r];
++        Rule rule;
++        long long n = 0;
++        rule.id = j.get("id").as_str();
++        const std::string name = j.get("id").is_str() && !rule.id.empty() ? rule.id : strf("rule %u", (unsigned)r);
++        if (!j.is_obj() || !j.get("id").is_str() || rule.id.empty()) { why = name + ": no id"; break; }
++        for (size_t m = 0; why.empty() && m < j.members().size(); m++) {
++            const std::string &key = j.members()[m].first;
++            bool known = false;
++            for (int f = 0; FIELDS[f]; f++) known = known || key == FIELDS[f];
++            why = !known ? name + ": no such field " + key
++                         : wrong_field(j, key).empty() ? "" : name + ": " + key + " " + wrong_field(j, key);
++        }
++        if (!why.empty()) break;
++        for (size_t k = 0; k < rules.size(); k++)
++            if (rules[k].id == rule.id) why = name + ": its id twice";
++        if (!j.has("at")) { why = name + ": no address (at)"; break; }
++        number(j.get("at"), n);
++        rule.at = rule.code_at = (u32)n;
++        if (j.has("code_at") && number(j.get("code_at"), n)) rule.code_at = (u32)n;
++        if (j.has("code")) rule.code = unhex(j.get("code").as_str());
++        rule.once = j.get("once").as_bool();
++        if (j.has("after_ms")) number(j.get("after_ms"), rule.after_ms);
++        rule.after = j.get("after").as_str();
++        rule.since = j.get("since").as_str();
++        for (size_t k = 0; k < j.get("unless").arr().size(); k++)
++            rule.unless.push_back(j.get("unless").arr()[k].as_str());
++        rule.conditions = j.get("if").arr();
++        rule.actions = j.get("do").arr();
++        for (size_t k = 0; why.empty() && k < rule.conditions.size(); k++) {
++            const JsonValue &c = rule.conditions[k];
++            const std::string kind = is_str(c, 0) ? c.arr()[0].as_str() : "";
++            const size_t args = c.arr().size();
++            long long lo, hi;
++            if (!((kind == "str" && args == 3 && is_str(c, 1) && is_str(c, 2))
++                  || (kind == "range" && args == 4 && is_str(c, 1) && number(c.arr()[2], lo) && number(c.arr()[3], hi))
++                  || (kind == "der-contains" && args == 4 && is_str(c, 1) && is_str(c, 2) && is_str(c, 3))))
++                why = name + ": no such condition " + c.dumps();
++        }
++        for (size_t k = 0; why.empty() && k < rule.actions.size(); k++) {
++            const JsonValue &a = rule.actions[k];
++            const std::string kind = is_str(a, 0) ? a.arr()[0].as_str() : "";
++            const size_t args = a.arr().size();
++            Bytes b;
++            long long v;
++            bool stream = is_str(a, 1) && (a.arr()[1].as_str() == "serial" || a.arr()[1].as_str() == "net");
++            bool fns = kind == "call" && args >= 2;
++            for (size_t f = 1; fns && f < args; f++) fns = number(a.arr()[f], v);
++            if (!((kind == "set" && args == 3 && is_str(a, 1) && number(a.arr()[2], v))
++                  || (kind == "write" && args == 3 && is_str(a, 1) && value_bytes(a.arr()[2], b))
++                  || (kind == "replace" && args == 4 && is_str(a, 1) && is_str(a, 2) && value_bytes(a.arr()[3], b))
++                  || (kind == "return" && args == 1) || fns
++                  || (kind == "log" && args == 3 && stream && is_str(a, 2))
++                  || (kind == "log-str" && args == 5 && stream && is_str(a, 2) && number(a.arr()[3], v)
++                      && is_str(a, 4))))
++                why = name + ": no such action " + a.dumps();
++        }
++        rules.push_back(rule);
++    }
++    for (size_t r = 0; why.empty() && r < rules.size(); r++) {
++        std::vector<std::string> named = rules[r].unless;
++        if (!rules[r].after.empty()) named.push_back(rules[r].after);
++        if (!rules[r].since.empty()) named.push_back(rules[r].since);
++        for (size_t k = 0; k < named.size(); k++) {
++            bool known = false;
++            for (size_t o = 0; o < rules.size(); o++) known = known || rules[o].id == named[k];
++            if (!known) why = rules[r].id + ": no rule " + named[k];
++        }
++    }
++    if (!why.empty()) {
++        if (error) *error = why;
++        return false;
++    }
++    rules_ = rules;   /* a call under way goes on (saved_, calls_): the firmware is in it */
++    return true;
++}
++
++bool HookEngine::clear(const std::string &id)
++{
++    if (id.empty()) {
++        rules_.clear();
++        return true;
++    }
++    for (size_t r = 0; r < rules_.size(); r++)
++        if (rules_[r].id == id) {
++            rules_.erase(rules_.begin() + r);
++            return true;
++        }
++    return false;
++}
++
++std::string HookEngine::list() const
++{
++    std::string out;
++    for (size_t r = 0; r < rules_.size(); r++)
++        out += strf("%s%s=%llu/%llu", r ? " " : "", rules_[r].id.c_str(), rules_[r].seen, rules_[r].fired);
++    return out;
++}
++
++std::vector<u32> HookEngine::addresses(HookCpu &cpu) const
++{
++    std::vector<u32> out;
++    bool calls = !saved_.empty();
++    for (size_t r = 0; r < rules_.size(); r++) {
++        const u32 at = cpu.code_address(rules_[r].at);
++        if (std::find(out.begin(), out.end(), at) == out.end()) out.push_back(at);
++        for (size_t k = 0; k < rules_[r].actions.size(); k++)
++            calls = calls || rules_[r].actions[k].arr()[0].as_str() == "call";
++    }
++    if (calls) out.push_back(cpu.code_address(cpu.trampoline()));
++    return out;
++}
++
++const HookEngine::Rule *HookEngine::find(const std::string &id) const
++{
++    for (size_t r = 0; r < rules_.size(); r++)
++        if (rules_[r].id == id) return &rules_[r];
++    return 0;
++}
++
++void HookEngine::broke(Rule &rule, HookCpu &cpu, const std::string &why)
++{
++    rule.broken = true;
++    cpu.log(false, "[HOOK] " + rule.id + ": " + why + "; it fires no more");
++}
++
++void HookEngine::hit(u32 pc, HookCpu &cpu)
++{
++    ++visit_;
++    if (!saved_.empty() && pc == cpu.code_address(cpu.trampoline())) {
++        cpu.restore(saved_);
++        call_next(cpu);
++        return;
++    }
++    for (size_t r = 0; r < rules_.size(); r++) {
++        Rule &rule = rules_[r];
++        if (cpu.code_address(rule.at) != pc || rule.broken) continue;
++        Bytes there;
++        if (!rule.code.empty() && (!cpu.read(rule.code_at, rule.code.size(), there) || there != rule.code)) continue;
++        rule.seen++;
++        if (rule.once && rule.fired) continue;
++        const Rule *start = rule.since.empty() ? 0 : find(rule.since);
++        if (start && !start->fired) continue;
++        const unsigned long long from = start ? start->fired_ms : 0;
++        if (rule.after_ms && cpu.elapsed_ms() < from + (unsigned long long)rule.after_ms) continue;
++        const Rule *first = rule.after.empty() ? 0 : find(rule.after);
++        if (first && !(first->fired && first->fired_visit < visit_)) continue;
++        bool fired_here = false;
++        for (size_t k = 0; k < rule.unless.size(); k++) {
++            const Rule *other = find(rule.unless[k]);
++            fired_here = fired_here || (other && other->fired && other->fired_visit == visit_);
++        }
++        if (fired_here) continue;
++        bool calls = false, flows = false;
++        for (size_t k = 0; k < rule.actions.size(); k++) {
++            const std::string kind = rule.actions[k].arr()[0].as_str();
++            calls = calls || kind == "call";
++            flows = flows || kind == "call" || kind == "return";
++        }
++        if (calls && !saved_.empty()) continue;   /* one call at a time */
++        if (!holds(rule, cpu)) continue;
++        rule.fired++;
++        rule.fired_visit = visit_;
++        rule.fired_ms = cpu.elapsed_ms();
++        act(rule, cpu);
++        if (flows) return;   /* the PC has moved: what else is here waits for it to come back */
++    }
++}
++
++/* The address WHERE names, or false for none (a register holding 0, or
++ * memory that cannot be read). */
++static bool where(const std::string &text, HookCpu &cpu, u32 &address)
++{
++    std::string base = text;
++    long long off = 0;
++    const size_t plus = text.find('+');
++    if (plus != std::string::npos) {
++        base = text.substr(0, plus);
++        if (!parse_int(text.substr(plus + 1), 0, off)) return false;
++    }
++    const bool deref = !base.empty() && base[0] == '*';
++    if (deref) base = base.substr(1);
++    long long n;
++    u32 value;
++    if (parse_int(base, 0, n)) value = (u32)n;
++    else if (!cpu.reg(base, value) || value == 0) return false;
++    if (deref) {
++        Bytes w;
++        if (!cpu.read(value, 4, w) || w.size() != 4) return false;
++        value = (u32)(u8)w[0] | ((u32)(u8)w[1] << 8) | ((u32)(u8)w[2] << 16) | ((u32)(u8)w[3] << 24);
++    }
++    address = value + (u32)off;
++    return true;
++}
++
++bool HookEngine::holds(Rule &rule, HookCpu &cpu)
++{
++    for (size_t k = 0; k < rule.conditions.size(); k++) {
++        const std::vector<JsonValue> &c = rule.conditions[k].arr();
++        const std::string kind = c[0].as_str();
++        u32 a, b;
++        if (!cpu.reg(c[1].as_str(), a)) { broke(rule, cpu, "no register " + c[1].as_str()); return false; }
++        if (kind == "str") {
++            Bytes s;
++            if (!a || !cpu.read(a, 40, s) || c_string(s) != Bytes(c[2].as_str())) return false;
++        } else if (kind == "range") {
++            long long lo, hi;
++            number(c[2], lo);
++            number(c[3], hi);
++            if ((long long)a < lo || (long long)a > hi) return false;
++        } else {   /* der-contains */
++            if (!cpu.reg(c[2].as_str(), b)) { broke(rule, cpu, "no register " + c[2].as_str()); return false; }
++            Bytes buffer;
++            if (!a || !cpu.read(a, std::min<u32>(b, HOOKS_READ_AT_MOST), buffer)
++                || certificate(buffer).find(c[3].as_str()) == std::string::npos)
++                return false;
++        }
++    }
++    return true;
++}
++
++void HookEngine::act(Rule &rule, HookCpu &cpu)
++{
++    for (size_t k = 0; k < rule.actions.size(); k++) {
++        const std::vector<JsonValue> &a = rule.actions[k].arr();
++        const std::string kind = a[0].as_str();
++        Bytes data;
++        long long n = 0;
++        u32 address, length;
++        if (kind == "set") {
++            number(a[2], n);
++            if (!cpu.set_reg(a[1].as_str(), (u32)n)) return broke(rule, cpu, "no register " + a[1].as_str());
++        } else if (kind == "write") {
++            value_bytes(a[2], data);
++            if (where(a[1].as_str(), cpu, address) && !cpu.write(address, data))
++                cpu.log(false, strf("[HOOK] %s: nothing to write at 0x%08x", rule.id.c_str(), address));
++        } else if (kind == "replace") {
++            value_bytes(a[3], data);
++            if (!cpu.reg(a[2].as_str(), length)) return broke(rule, cpu, "no register " + a[2].as_str());
++            if (!where(a[1].as_str(), cpu, address)) continue;
++            if (data.size() > length) {
++                cpu.log(false, strf("[HOOK] %s: %u bytes do not fit in %u", rule.id.c_str(), (unsigned)data.size(),
++                                    (unsigned)length));
++                continue;
++            }
++            if (cpu.write(address, data)) cpu.set_reg(a[2].as_str(), (u32)data.size());
++        } else if (kind == "return") {
++            cpu.return_now();
++        } else if (kind == "call") {
++            saved_ = cpu.save();
++            calls_.clear();
++            for (size_t f = 1; f < a.size(); f++) {
++                number(a[f], n);
++                calls_.push_back((u32)n);
++            }
++            call_next(cpu);
++        } else if (kind == "log") {
++            cpu.log(a[1].as_str() == "serial", a[2].as_str());
++        } else {   /* log-str */
++            Bytes s;
++            number(a[3], n);
++            std::string text = a[4].as_str();
++            const size_t at = text.find("%s");
++            if (where(a[2].as_str(), cpu, address) && cpu.read(address, (size_t)n, s) && at != std::string::npos)
++                text.replace(at, 2, c_string(s));
++            cpu.log(a[1].as_str() == "serial", text);
++        }
++    }
++}
++
++void HookEngine::call_next(HookCpu &cpu)
++{
++    if (calls_.empty()) {
++        saved_.clear();
++        return;
++    }
++    const u32 fn = calls_.front();
++    calls_.erase(calls_.begin());
++    cpu.call(fn);
++}
+diff --git a/src/hooks.h b/src/hooks.h
+new file mode 100644
+index 0000000..7c85398
+--- /dev/null
++++ b/src/hooks.h
+@@ -0,0 +1,133 @@
++#ifndef BK_HOOKS_H
++#define BK_HOOKS_H
++#include "common.h"
++#include "json.h"
++#include <map>
++
++/* Hooks: "at this address, if this, do this", read from a JSON file of
++ * rules (--hooks FILE, the control port's hooks load). What a firmware needs
++ * of an emulator to run as it does on its device - an answer it would read
++ * from hardware there, a call its app makes once paired - given as data, so
++ * whatever finds the places (a tool reading the firmware) decides, and the
++ * emulator has no code per firmware.
++ *
++ *   {"rules": [{"id": "gate", "at": "0x29c3c", "code": "0028f0d1",
++ *               "do": [["set", "r0", 0]]}, ...]}
++ *
++ * A rule:
++ *   id          its name, unique; the counters and hooks clear go by it
++ *   at          the address: it fires before the instruction there runs
++ *               (where the CPU's hands say that is: HookCpu::code_address)
++ *   code        hex: the bytes expected at code_at (default: at). A rule
++ *               fires only on the firmware it was made from: another one
++ *               converted to has other code there, and its rules keep still
++ *   code_at     where code is checked, when not at
++ *   once        fires once at most
++ *   after_ms    not before the device has run that long (its own clock),
++ *               since the run's start, or since rule since fired
++ *   since       ID: where after_ms counts from (an app's start, say)
++ *   after       not before rule ID fired, at an earlier visit
++ *   unless      [ID...]: not when one of these fired at this visit
++ *   if          conditions, all to hold:
++ *                 ["str", REG, TEXT]              the C string at REG is TEXT
++ *                 ["range", REG, LO, HI]          LO <= REG <= HI
++ *                 ["der-contains", PTR, LEN, TEXT] the certificate at PTR
++ *                                  holds TEXT: its PEM's base64 decoded, of
++ *                                  the LEN bytes there, HOOKS_READ_AT_MOST at
++ *                                  most (none without the PEM's markers)
++ *   do          actions, in order:
++ *                 ["set", REG, VALUE]
++ *                 ["write", WHERE, VALUE]
++ *                 ["replace", PTR, LEN, VALUE]   only if it fits LEN, which
++ *                                  becomes its length
++ *                 ["return"]                     to the caller, now
++ *                 ["call", FN, FN...]            each in turn, then on from
++ *                                  here as if nothing had happened
++ *                 ["log", serial|net, TEXT]
++ *                 ["log-str", serial|net, WHERE, N, FORMAT]  FORMAT's %s
++ *                                  the C string of N bytes at most there
++ *
++ * REG is a register by the architecture's name (r0, lr; a2, a0). WHERE is an
++ * address: 0xADDR, REG (the address it holds; none when it holds 0, and the
++ * action is skipped), *0xADDR (the word there), each with +0xOFF. VALUE is a
++ * number, or text:..., hex:..., u8:N, u32:N. A file holding anything else -
++ * a field or kind not here, a value of the wrong type - is refused whole.
++ *
++ * The engine is chip-neutral; a HookCpu is the hands of one architecture. */
++/* The most of a certificate der-contains reads. */
++static const size_t HOOKS_READ_AT_MOST = 4096;
++
++class HookCpu {
++public:
++    virtual ~HookCpu() {}
++    /* Where the instruction an address names is, as the PC has it (an ARM
++     * Thumb address's bit 0 dropped); the address itself by default. */
++    virtual u32 code_address(u32 address) { return address; }
++    virtual bool reg(const std::string &name, u32 &value) = 0;
++    virtual bool set_reg(const std::string &name, u32 value) = 0;
++    virtual bool read(u32 address, size_t n, Bytes &out) = 0;
++    virtual bool write(u32 address, const Bytes &data) = 0;
++    /* Back to the caller of the function at the PC, now. */
++    virtual void return_now() = 0;
++    /* The whole register state, to go back to; and back to it. */
++    virtual std::vector<u32> save() = 0;
++    virtual void restore(const std::vector<u32> &state) = 0;
++    /* A call of FN from here, returning to trampoline(). */
++    virtual void call(u32 fn) = 0;
++    /* Where a call returns to: an address the firmware never runs. */
++    virtual u32 trampoline() = 0;
++    virtual unsigned long long elapsed_ms() = 0;
++    virtual void log(bool serial, const std::string &line) = 0;
++};
++
++class HookEngine {
++public:
++    HookEngine() : visit_(0) {}
++    /* The rules in TEXT (JSON), in place of any loaded; nothing changed on
++     * an error, which ERROR says. */
++    bool load(const std::string &text, std::string *error);
++    bool load_file(const std::string &path, std::string *error);
++    /* Every rule, or the rule ID; false for no such rule. */
++    bool clear(const std::string &id = "");
++    /* Each rule as ID=SEEN/FIRED: the visits its code was there for, and
++     * those it fired at. */
++    std::string list() const;
++    /* The addresses to stop at, as CPU has them: each rule's, and its
++     * trampoline where a rule calls or a call is under way. */
++    std::vector<u32> addresses(HookCpu &cpu) const;
++    bool empty() const { return rules_.empty(); }
++    /* Whether there is anything to do at a stop: rules, or a call under
++     * way, which outlasts the rules that made it (a load, a clear). */
++    bool active() const { return !rules_.empty() || !saved_.empty(); }
++    /* The CPU is at PC, before the instruction there. */
++    void hit(u32 pc, HookCpu &cpu);
++
++    struct Rule {
++        std::string id;
++        u32 at, code_at;
++        Bytes code;
++        bool once;
++        long long after_ms;
++        std::string after, since;
++        std::vector<std::string> unless;
++        std::vector<JsonValue> conditions, actions;
++        unsigned long long seen, fired, fired_visit, fired_ms;
++        bool broken;
++        Rule() : at(0), code_at(0), once(false), after_ms(0), seen(0), fired(0), fired_visit(0), fired_ms(0),
++                 broken(false) {}
++    };
++
++private:
++    bool holds(Rule &rule, HookCpu &cpu);
++    void act(Rule &rule, HookCpu &cpu);
++    void broke(Rule &rule, HookCpu &cpu, const std::string &why);
++    void call_next(HookCpu &cpu);
++    const Rule *find(const std::string &id) const;
++
++    std::vector<Rule> rules_;
++    unsigned long long visit_;
++    /* A call under way: the state to go back to, and what is left to call. */
++    std::vector<u32> saved_;
++    std::vector<u32> calls_;
++};
++#endif
+diff --git a/tests/test_hooks.cpp b/tests/test_hooks.cpp
+new file mode 100644
+index 0000000..599d150
+--- /dev/null
++++ b/tests/test_hooks.cpp
+@@ -0,0 +1,342 @@
++#include "hooks.h"
++#include <algorithm>
++#include <stdio.h>
++
++/* The hook engine on a made-up CPU: its rules read, each guarded by the code
++ * at its address, its conditions and actions as hooks.h has them. */
++namespace {
++int checks;
++#define CHECK(x) do { ++checks; if (!(x)) { printf("[FAIL] hooks %s:%d: %s\n",__FILE__,__LINE__,#x); return false; } } while(0)
++
++struct Cpu : public HookCpu {
++    std::map<std::string, u32> regs;
++    std::map<u32, u8> mem;
++    std::vector<std::string> serial, net;
++    unsigned long long ms;
++    Cpu() : ms(0) {
++        const char *names[] = {"r0", "r1", "r2", "r3", "lr", "pc"};
++        for (int i = 0; i < 6; i++) regs[names[i]] = 0;
++    }
++    bool reg(const std::string &name, u32 &value) {
++        if (!regs.count(name)) return false;
++        value = regs[name];
++        return true;
++    }
++    bool set_reg(const std::string &name, u32 value) {
++        if (!regs.count(name)) return false;
++        regs[name] = value;
++        return true;
++    }
++    bool read(u32 address, size_t n, Bytes &out) {
++        out.clear();
++        for (size_t i = 0; i < n; i++) {
++            if (!mem.count(address + (u32)i)) return i > 0;   /* as far as it is mapped */
++            out += (char)mem[address + (u32)i];
++        }
++        return true;
++    }
++    bool write(u32 address, const Bytes &data) {
++        if (!mem.count(address)) return false;
++        for (size_t i = 0; i < data.size(); i++) mem[address + (u32)i] = (u8)data[i];
++        return true;
++    }
++    void return_now() { regs["pc"] = regs["lr"]; }
++    std::vector<u32> save() {
++        std::vector<u32> out;
++        for (std::map<std::string, u32>::iterator i = regs.begin(); i != regs.end(); ++i) out.push_back(i->second);
++        return out;
++    }
++    void restore(const std::vector<u32> &state) {
++        size_t k = 0;
++        for (std::map<std::string, u32>::iterator i = regs.begin(); i != regs.end(); ++i) i->second = state[k++];
++    }
++    void call(u32 fn) { regs["lr"] = trampoline(); regs["pc"] = fn; }
++    u32 trampoline() { return 0x4; }
++    unsigned long long elapsed_ms() { return ms; }
++    void log(bool to_serial, const std::string &line) { (to_serial ? serial : net).push_back(line); }
++    void put(u32 address, const Bytes &data) {
++        for (size_t i = 0; i < data.size(); i++) mem[address + (u32)i] = (u8)data[i];
++    }
++};
++
++bool load(HookEngine &e, const std::string &rules, std::string *error = 0)
++{
++    std::string ignored;
++    return e.load("{\"rules\": [" + rules + "]}", error ? error : &ignored);
++}
++
++bool refused(const std::string &rules, const std::string &said)
++{
++    HookEngine e;
++    std::string error;
++    return !load(e, rules, &error) && error.find(said) != std::string::npos;
++}
++
++bool rules_read()
++{
++    HookEngine e;
++    std::string error;
++    CHECK(!e.load("[]", 0) && !e.load("{\"rules\": 1}", 0));
++    CHECK(refused("{\"at\": 16}", "no id"));
++    CHECK(refused("{\"id\": \"a\", \"at\": 16}, {\"id\": \"a\", \"at\": 18}", "a: its id twice"));
++    CHECK(refused("{\"id\": \"a\"}", "a: no address"));
++    CHECK(refused("{\"id\": \"a\", \"at\": 16, \"code\": \"zz\"}", "a: code is not hex"));
++    /* Strict: a field not known, a value of the wrong type, an empty guard. */
++    CHECK(refused("{\"id\": \"a\", \"at\": 16, \"onse\": true}", "a: no such field onse"));
++    CHECK(refused("{\"id\": \"a\", \"at\": 16, \"once\": 1}", "a: once is not true or false"));
++    CHECK(refused("{\"id\": \"a\", \"at\": 16, \"code\": \"\"}", "a: code is empty"));
++    CHECK(refused("{\"id\": \"a\", \"at\": 16, \"code\": 12}", "a: code is not hex"));
++    CHECK(refused("{\"id\": \"a\", \"at\": 16, \"after\": 3}", "a: after is no name"));
++    CHECK(refused("{\"id\": \"a\", \"at\": 16, \"unless\": [3]}", "a: unless is not a list of names"));
++    CHECK(refused("{\"id\": \"a\", \"at\": 16, \"if\": \"str\"}", "a: if is not a list"));
++    CHECK(refused("{\"id\": \"a\", \"at\": 16, \"do\": [\"return\"]}", "a: do is not a list of lists"));
++    CHECK(refused("{\"id\": \"a\", \"at\": 16, \"after_ms\": \"soon\"}", "a: after_ms is no number"));
++    CHECK(refused("{\"id\": \"a\", \"at\": 16, \"since\": \"b\"}", "a: no rule b"));
++    CHECK(!e.load("{\"rules\": [], \"version\": 2}", &error) && error.find("of a list of rules alone") != std::string::npos);
++    CHECK(refused("{\"id\": \"a\", \"at\": 16, \"do\": [[\"jump\", 4]]}", "a: no such action"));
++    CHECK(refused("{\"id\": \"a\", \"at\": 16, \"do\": [[\"write\", \"r1\", \"bytes:1\"]]}", "a: no such action"));
++    CHECK(refused("{\"id\": \"a\", \"at\": 16, \"if\": [[\"str\", \"r0\"]]}", "a: no such condition"));
++    CHECK(refused("{\"id\": \"a\", \"at\": 16, \"after\": \"b\"}", "a: no rule b"));
++    /* A refused file changes nothing. */
++    CHECK(load(e, "{\"id\": \"a\", \"at\": \"0x11\"}") && e.list() == "a=0/0");
++    CHECK(!load(e, "{\"id\": \"b\"}") && e.list() == "a=0/0");
++    Cpu cpu;
++    CHECK(e.addresses(cpu).size() == 1 && e.addresses(cpu)[0] == 0x11);   /* as it is: the hands normalise it */
++    CHECK(!e.clear("b") && e.clear("a") && e.empty());
++    return true;
++}
++
++bool code_guards_each_rule()
++{
++    /* Sonoff's code at 0x100: its rule fires; another firmware's there, not. */
++    HookEngine e;
++    Cpu cpu;
++    cpu.put(0x100, H("0028f0d1"));
++    CHECK(load(e, "{\"id\": \"gate\", \"at\": \"0x100\", \"code\": \"0028f0d1\", \"do\": [[\"set\", \"r0\", 0]]},"
++                  "{\"id\": \"there\", \"at\": \"0x104\", \"code_at\": \"0x100\", \"code\": \"0028\","
++                  " \"do\": [[\"set\", \"r1\", 7]]}"));
++    cpu.regs["r0"] = 5;
++    e.hit(0x100, cpu);
++    CHECK(cpu.regs["r0"] == 0 && e.list() == "gate=1/1 there=0/0");
++    e.hit(0x104, cpu);
++    CHECK(cpu.regs["r1"] == 7);
++    cpu.put(0x100, H("4ff00000"));
++    cpu.regs["r0"] = 5;
++    e.hit(0x100, cpu);
++    CHECK(cpu.regs["r0"] == 5 && e.list() == "gate=1/1 there=1/1");
++    return true;
++}
++
++bool conditions()
++{
++    HookEngine e;
++    Cpu cpu;
++    cpu.put(0x2000, Bytes("wifi-ssid\0junk", 14));
++    cpu.put(0x3000, Bytes(16, '\0'));
++    cpu.put(0x3100, Bytes(4, '\0'));
++    CHECK(load(e, "{\"id\": \"ssid\", \"at\": 16, \"if\": [[\"str\", \"r0\", \"wifi-ssid\"]],"
++                  " \"do\": [[\"write\", \"r1\", \"text:Net\"], [\"write\", \"r3\", \"u32:3\"], [\"set\", \"r0\", 3],"
++                  " [\"return\"]]},"
++                  "{\"id\": \"pass\", \"at\": 16, \"if\": [[\"str\", \"r0\", \"wifi-pass\"]], \"do\": [[\"set\", \"r0\", 9]]}"));
++    cpu.regs["r0"] = 0x2000;
++    cpu.regs["r1"] = 0x3000;
++    cpu.regs["lr"] = 0x55;
++    e.hit(16, cpu);
++    Bytes got;
++    CHECK(cpu.read(0x3000, 4, got) && got == Bytes("Net\0", 4) && cpu.regs["r0"] == 3 && cpu.regs["pc"] == 0x55);
++    CHECK(e.list() == "ssid=1/1 pass=0/0");   /* returned: the rest here waits for the next visit */
++    cpu.regs["r0"] = 0x2000;
++    cpu.regs["r3"] = 0x3100;   /* and a length asked for this time */
++    e.hit(16, cpu);
++    CHECK(cpu.read(0x3100, 4, got) && got == Bytes("\x03\0\0\0", 4));
++    cpu.regs["r0"] = 0x3000;   /* "Net": neither */
++    e.hit(16, cpu);
++    CHECK(e.list() == "ssid=3/2 pass=1/0" && cpu.regs["r0"] == 0x3000);
++
++    HookEngine r;
++    CHECK(load(r, "{\"id\": \"len\", \"at\": 16, \"if\": [[\"range\", \"r2\", 1, \"0x2000\"]], \"do\": [[\"set\", \"r0\", 1]]}"));
++    const u32 lens[] = {0, 1, 0x2000, 0x2001};
++    for (int i = 0; i < 4; i++) {
++        cpu.regs["r0"] = 0;
++        cpu.regs["r2"] = lens[i];
++        r.hit(16, cpu);
++        CHECK(cpu.regs["r0"] == (u32)(i == 1 || i == 2));
++    }
++    CHECK(refused("{\"id\": \"x\", \"at\": 16, \"if\": [[\"range\", \"r2\", 1]]}", "no such condition"));
++    return true;
++}
++
++bool a_certificate_replaced()
++{
++    /* The trust anchor's PEM (its DER holding its name) replaced by ours, if
++     * it fits; the server's leaf, and anything else, left. */
++    const std::string anchor = "-----BEGIN CERTIFICATE-----\nAENvb2xLaXQgUm9vdCBDQSBFQ0MA\n-----END CERTIFICATE-----\n";
++    HookEngine e;
++    Cpu cpu;
++    cpu.put(0x5000, Bytes(anchor) + Bytes(1, '\0'));
++    CHECK(load(e, "{\"id\": \"trust\", \"at\": 16, \"if\": [[\"range\", \"r2\", 1, 8192],"
++                  " [\"der-contains\", \"r1\", \"r2\", \"CoolKit Root CA ECC\"]],"
++                  " \"do\": [[\"replace\", \"r1\", \"r2\", \"hex:4f55520a00\"]]}"));
++    cpu.regs["r1"] = 0x5000;
++    cpu.regs["r2"] = (u32)anchor.size() + 1;
++    e.hit(16, cpu);
++    Bytes got;
++    CHECK(cpu.regs["r2"] == 5 && cpu.read(0x5000, 5, got) && got == Bytes("OUR\n\0", 5));
++    e.hit(16, cpu);   /* ours now: not CoolKit's */
++    CHECK(e.list() == "trust=2/1");
++    /* Too big for the buffer: left as it was, and said. */
++    HookEngine big;
++    cpu.put(0x5000, Bytes(anchor) + Bytes(1, '\0'));
++    CHECK(load(big, "{\"id\": \"trust\", \"at\": 16, \"if\": [[\"der-contains\", \"r1\", \"r2\", \"CoolKit\"]],"
++                    " \"do\": [[\"replace\", \"r1\", \"r2\", \"text:" + std::string(200, 'x') + "\"]]}"));
++    cpu.regs["r2"] = (u32)anchor.size() + 1;
++    big.hit(16, cpu);
++    CHECK(cpu.regs["r2"] == anchor.size() + 1 && cpu.read(0x5000, 5, got) && got == Bytes("-----"));
++    CHECK(!cpu.net.empty() && cpu.net.back() == "[HOOK] trust: 200 bytes do not fit in 84");
++    return true;
++}
++
++bool calls_in_turn_then_on()
++{
++    /* Once the device has run 34 s: the cloud's flag set (its context's URL
++     * said), then at the next visit the two calls a paired device makes,
++     * and on from where it was. */
++    HookEngine e;
++    Cpu cpu;
++    cpu.put(0x4000, Bytes(8, '\0'));
++    cpu.put(0x4010, Bytes("\x00\x41\0\0", 4));
++    cpu.put(0x4100 + 0x5f, Bytes("http://8.8.8.8:80/dispatch\0", 27));
++    CHECK(load(e, "{\"id\": \"prep\", \"at\": 32, \"once\": true, \"after_ms\": 34000, \"do\": ["
++                  "[\"log-str\", \"net\", \"*0x4010+0x5f\", 32, \"[dispatch url (factory) = %s]\"],"
++                  " [\"write\", \"0x4000\", \"u8:1\"]]},"
++                  "{\"id\": \"pair\", \"at\": 32, \"once\": true, \"after\": \"prep\", \"do\": [[\"call\", \"0x800\", \"0x900\"]]}"));
++    CHECK(e.addresses(cpu).size() == 2 && e.addresses(cpu)[1] == 4);
++    cpu.ms = 33999;
++    e.hit(32, cpu);
++    CHECK(e.list() == "prep=1/0 pair=1/0");
++    cpu.ms = 34000;
++    e.hit(32, cpu);
++    Bytes flag;
++    CHECK(cpu.read(0x4000, 1, flag) && flag == Bytes("\x01", 1));
++    CHECK(cpu.net.size() == 1 && cpu.net[0] == "[dispatch url (factory) = http://8.8.8.8:80/dispatch]");
++    CHECK(e.list() == "prep=2/1 pair=2/0");   /* not at the visit prep fired at */
++    cpu.regs["pc"] = 32;
++    cpu.regs["r0"] = 11;
++    cpu.regs["lr"] = 0x77;
++    e.hit(32, cpu);
++    CHECK(cpu.regs["pc"] == 0x800 && cpu.regs["lr"] == 4);
++    cpu.regs["r0"] = 99;   /* what the call left */
++    e.hit(4, cpu);
++    CHECK(cpu.regs["pc"] == 0x900 && cpu.regs["lr"] == 4 && cpu.regs["r0"] == 11);
++    e.hit(4, cpu);
++    CHECK(cpu.regs["pc"] == 32 && cpu.regs["lr"] == 0x77 && cpu.regs["r0"] == 11);
++    e.hit(4, cpu);   /* the trampoline's own address, no call under way: nothing */
++    CHECK(cpu.regs["pc"] == 32);
++    e.hit(32, cpu);
++    CHECK(e.list() == "prep=4/1 pair=4/1");
++    return true;
++}
++
++bool unless_and_logs()
++{
++    /* The app's start said once: Sonoff's where its code is, another's not. */
++    HookEngine e;
++    Cpu cpu;
++    cpu.put(0x100, H("0028f0d1"));
++    CHECK(load(e, "{\"id\": \"sonoff\", \"at\": 16, \"code_at\": \"0x100\", \"code\": \"0028f0d1\","
++                  " \"do\": [[\"log\", \"serial\", \"[device] the app starts: Sonoff's firmware\"]]},"
++                  "{\"id\": \"other\", \"at\": 16, \"unless\": [\"sonoff\"],"
++                  " \"do\": [[\"log\", \"serial\", \"[device] the app starts: another firmware\"]]}"));
++    e.hit(16, cpu);
++    cpu.put(0x100, H("00000000"));
++    e.hit(16, cpu);
++    CHECK(cpu.serial.size() == 2 && cpu.serial[0] == "[device] the app starts: Sonoff's firmware"
++          && cpu.serial[1] == "[device] the app starts: another firmware");
++    /* A register the CPU has not: said once, and the rule no more. */
++    HookEngine bad;
++    CHECK(load(bad, "{\"id\": \"x\", \"at\": 16, \"do\": [[\"set\", \"a2\", 1]]}"));
++    bad.hit(16, cpu);
++    bad.hit(16, cpu);
++    CHECK(cpu.net.size() == 1 && cpu.net[0] == "[HOOK] x: no register a2; it fires no more" && bad.list() == "x=1/1");
++    return true;
++}
++}
++
++bool a_call_outlasts_its_rules()
++{
++    /* hooks load or clear while the firmware is in a call: it still comes
++     * back where it was, not to the trampoline's own address. */
++    for (int clearing = 0; clearing < 2; clearing++) {
++        HookEngine e;
++        Cpu cpu;
++        CHECK(load(e, "{\"id\": \"pair\", \"at\": 32, \"do\": [[\"call\", \"0x800\"]]}"));
++        cpu.regs["pc"] = 32;
++        cpu.regs["lr"] = 0x77;
++        e.hit(32, cpu);
++        CHECK(cpu.regs["pc"] == 0x800);
++        if (clearing) CHECK(e.clear() && e.empty());
++        else CHECK(load(e, "{\"id\": \"gate\", \"at\": 64}"));
++        CHECK(e.active());
++        const std::vector<u32> at = e.addresses(cpu);
++        CHECK(std::find(at.begin(), at.end(), 4u) != at.end());   /* the trampoline still watched */
++        e.hit(4, cpu);
++        CHECK(cpu.regs["pc"] == 32 && cpu.regs["lr"] == 0x77);
++        CHECK(clearing ? !e.active() : e.addresses(cpu).size() == 1);
++    }
++    return true;
++}
++
++bool after_ms_counts_from_its_start()
++{
++    /* From the app's start, not the run's: a bootloader's install first
++     * moves nothing. */
++    HookEngine e;
++    Cpu cpu;
++    CHECK(load(e, "{\"id\": \"start\", \"at\": 16, \"once\": true},"
++                  "{\"id\": \"later\", \"at\": 32, \"since\": \"start\", \"after_ms\": 34000, \"do\": [[\"set\", \"r0\", 1]]}"));
++    cpu.ms = 90000;
++    e.hit(32, cpu);
++    CHECK(cpu.regs["r0"] == 0);   /* its app not started */
++    e.hit(16, cpu);
++    cpu.ms = 90000 + 33999;
++    e.hit(32, cpu);
++    CHECK(cpu.regs["r0"] == 0);
++    cpu.ms = 90000 + 34000;
++    e.hit(32, cpu);
++    CHECK(cpu.regs["r0"] == 1);
++    return true;
++}
++
++bool certificates_as_pem_alone()
++{
++    /* As cloud_online's _is_coolkit: the PEM's base64 decoded, spaces and
++     * line breaks in it passed over; a buffer with no PEM markers is no
++     * certificate, whatever it holds. */
++    HookEngine e;
++    Cpu cpu;
++    CHECK(load(e, "{\"id\": \"trust\", \"at\": 16, \"if\": [[\"der-contains\", \"r1\", \"r2\", \"CoolKit\"]],"
++                  " \"do\": [[\"set\", \"r0\", 1]]}"));
++    const char *buffers[] = {"\0CoolKit Root CA ECC\0",
++                             "-----BEGIN CERTIFICATE-----\r\nAENvb2xL aXQgUm9v\r\ndCBDQSBFQ0MA\r\n-----END CERTIFICATE-----"};
++    const size_t sizes[] = {21, 0};
++    for (int i = 0; i < 2; i++) {
++        const Bytes buffer = sizes[i] ? Bytes(buffers[i], sizes[i]) : Bytes(buffers[i]);
++        cpu.put(0x5000, buffer);
++        cpu.regs["r0"] = 0;
++        cpu.regs["r1"] = 0x5000;
++        cpu.regs["r2"] = (u32)buffer.size();
++        e.hit(16, cpu);
++        CHECK(cpu.regs["r0"] == (u32)i);
++    }
++    return true;
++}
++
++int hooks_tests()
++{
++    checks = 0;
++    if (!rules_read() || !code_guards_each_rule() || !conditions() || !a_certificate_replaced()
++        || !calls_in_turn_then_on() || !unless_and_logs() || !a_call_outlasts_its_rules()
++        || !after_ms_counts_from_its_start() || !certificates_as_pem_alone())
++        return -1;
++    return checks;
++}
+diff --git a/tests/unittests.cpp b/tests/unittests.cpp
+index f61090c..439b992 100644
+--- a/tests/unittests.cpp
++++ b/tests/unittests.cpp
+@@ -53,6 +53,7 @@ int flash_store_tests();
+ int esp_rx_backlog_tests();
+ int control_tests();
+ int device_control_tests();
++int hooks_tests();
+ int tapnet_tests();
+ int esp_aes_tests();
+ int esp_cache_fault_tests();
+@@ -108,6 +109,7 @@ int main(int argc, char **argv)
+         {"esp_rx_backlog", esp_rx_backlog_tests},
+         {"control", control_tests},
+         {"device_control", device_control_tests},
++        {"hooks", hooks_tests},
+         {"tapnet", tapnet_tests},
+         {"esp_aes", esp_aes_tests},
+         {"esp_cache_faults", esp_cache_fault_tests},
