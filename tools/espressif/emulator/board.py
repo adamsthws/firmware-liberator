@@ -41,6 +41,7 @@ the monitor (patches/0007), its interrupt raised as a real pin's would be.
 from __future__ import annotations
 
 import argparse
+import ctypes
 import fcntl
 import json
 import os
@@ -714,6 +715,23 @@ def find_kind(key: str) -> kinds.Kind | None:
     return next((kind for kind in kinds.EVERY if kind.key == key), None) if key else None
 
 
+PR_SET_THP_DISABLE = 41  # linux/prctl.h
+
+
+def no_huge_pages() -> bool:
+    """Keep this process, and so the QEMU it starts (the setting is inherited and
+    kept across exec), off transparent huge pages. On a computer whose setting is
+    "always" QEMU's heap and translated-code buffer, touched sparsely, are backed
+    2 MB at a time, which in a classic ESP32's QEMU measured over 100 MB more
+    resident than the same run's memory needs."""
+    if sys.platform != "linux":
+        return False
+    try:
+        return ctypes.CDLL(None, use_errno=True).prctl(PR_SET_THP_DISABLE, 1, 0, 0, 0) == 0
+    except (OSError, AttributeError):
+        return False
+
+
 def killed(code: int) -> str | None:
     """What the serial log says of QEMU ended by a signal - never the device
     restarting itself, though device-supervisor's next line says so - or None
@@ -739,6 +757,7 @@ def main(argv: list[str] | None = None) -> int:
     if not command:
         parser.error("no QEMU command line after --")
     board = Board(args.chip, find_kind(args.kind), args.run, sys.stdout.buffer)
+    no_huge_pages()
     qemu = subprocess.Popen([*command, *board.qemu_args()], stdin=subprocess.DEVNULL)
     signal.signal(signal.SIGTERM, lambda *_: qemu.terminate())
     try:
