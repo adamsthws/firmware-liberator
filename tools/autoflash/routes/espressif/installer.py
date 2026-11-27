@@ -97,6 +97,14 @@ def bridge_failure_advice(ctx: Context, reported: list[str], started: bool) -> l
             "lost: switch the device off and on, wait for it to show online in the",
             "eWeLink app, and try again.",
         ]
+    if output.tool_said(ota_push.REJECTED):
+        # Any other error eWeLink answered the command with, which ended the
+        # send: the device was never asked, so no firewall is in the way.
+        return [
+            "eWeLink turned the command to fetch the installer down, so nothing",
+            "reached the device: it keeps its Sonoff firmware. Try again in a few",
+            "minutes; the run's log has eWeLink's error.",
+        ]
     if output.tool_said("offline in eWeLink"):
         return [
             "eWeLink does not see the device, so the installer cannot be sent. It",
