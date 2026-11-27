@@ -506,28 +506,47 @@ class ESPHomeUpdateTests(RouteTestCase):
         self.assertFalse(update.older("1.18.320-2", "1.18.320-2"))
         self.assertFalse(update.older("16.0.0(release-tasmota32)", "16.0.0"))
 
-    def check(self, versions, confirm=0.0, wait=60.0):
+    def check(self, versions, confirm=0.0, wait=60.0, firmware="esphome", releases=("1.4.0", "1.6.0")):
         """`versions`: what the device answers, in turn; the last, from then on.
         Time passes only as the run sleeps."""
-        ctx = self.ctx(source="outdated", firmware="esphome", update_from="1.4.0", update_to="1.6.0",
+        ctx = self.ctx(source="outdated", firmware=firmware, update_from=releases[0], update_to=releases[1],
                        device_kind="sonoff-s60")
         clock = [0.0]
+        self.clock = 0.0
         said = list(versions)
 
+        def version():
+            return said.pop(0) if len(said) > 1 else said[0]
+
         def answer(*a, **k):
-            version = said.pop(0) if len(said) > 1 else said[0]
-            return self.ours(version) if version else None
+            found = version()
+            return self.ours(found) if found else None
 
         def sleep(seconds):
             clock[0] += seconds
+            self.clock = clock[0]
         with mock.patch.object(esphome, "api_device_info", side_effect=answer), \
+                mock.patch.dict(update.RELEASE, {"tasmota": lambda _ctx: version()}), \
                 mock.patch.object(time, "sleep", side_effect=sleep), \
                 mock.patch.object(time, "monotonic", side_effect=lambda: clock[0]):
             return update.wait_for_update(ctx, wait=wait, confirm=confirm)
 
     def test_the_check_waits_for_the_new_release(self):
-        result = self.check([None, "1.4.0", "1.6.0"])
+        # Its old release still answering until it restarts.
+        result = self.check(["1.4.0", "1.4.0", None, "1.6.0"])
         self.assertEqual((result["from"], result["to"]), ("1.4.0", "1.6.0"))
+
+    def test_one_back_on_its_old_release_once_gone_stops_at_once(self):
+        # As after an ESPHome rollback: the new release never answered.
+        with self.assertRaisesRegex(errors.Abort, "went back to ESPHome 1.4.0"):
+            self.check(["1.4.0", None, None, "1.4.0"], wait=180.0)
+        self.assertLess(self.clock, 30.0, "not the whole wait")
+
+    def test_tasmota_answering_its_old_release_as_it_fetches_is_waited_for(self):
+        # It fetches its update itself: busy, it may not answer, then answers as it was.
+        result = self.check(["16.0.0", None, "16.0.0", "16.0.0", "16.1.0"], firmware="tasmota",
+                            releases=("16.0.0", "16.1.0"))
+        self.assertEqual(result["to"], "16.1.0")
 
     def test_one_gone_back_to_its_old_release_is_not_done(self):
         # The S60's ESPHome takes an update back if it restarts before confirming it.
