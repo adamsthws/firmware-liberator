@@ -92,6 +92,9 @@ has no code.
   `ets_uart_putc1`, which Arduino's crash report prints through.
 - **`0009-esp8266-otp-read-in-parts`**: Arduino reads the OTP words (the
   chip's identity) a byte or half-word at a time.
+- **`0019-esp8266-rom-digit-tables`**: the digits the ROM fills in its data
+  RAM at reset (`0x3fffd848`, `0x3fffd85c`), which NONOS libmain's vsnprintf
+  formats every number from: without them each came out as noughts.
 
 What is left of the ROM is what no firmware has called yet. Each stops the
 run as an "unsupported ESP8266 ROM service at 0x...", the address naming the

@@ -1,0 +1,64 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Adam Matthews <52178922+adamsthws@users.noreply.github.com>
+Date: Thu, 26 Nov 2026 22:38:50 +0000
+Subject: [PATCH] esp8266: the ROM's digit tables, which the SDK's vsnprintf
+ reads
+
+The ROM fills two tables of digits in its data RAM at reset,
+0123456789abcdef at 0x3fffd848 and the upper-case one at 0x3fffd85c,
+and NONOS libmain's vsnprintf formats every number from them. Left at
+zero, every number it printed came out as noughts: Sonoff's 3.8.2 sent
+its dispatch request cut off where its Content-Length went, and never
+signed on.
+---
+ src/esp8266/esp8266_rom.cpp        | 5 +++++
+ src/esp8266/esp8266_rom.h          | 4 ++++
+ tests/esp8266/test_esp8266_rom.cpp | 4 ++++
+ 3 files changed, 13 insertions(+)
+
+diff --git a/src/esp8266/esp8266_rom.cpp b/src/esp8266/esp8266_rom.cpp
+index a203393..feba063 100644
+--- a/src/esp8266/esp8266_rom.cpp
++++ b/src/esp8266/esp8266_rom.cpp
+@@ -238,6 +238,11 @@ void EspMachine::esp8266_rom_data()
+         write(EXC_TABLE + cause * 4, 4, cause == CAUSE_LEVEL1_INTERRUPT ? XTOS_L1INT_HANDLER : XTOS_UNHANDLED_EXCEPTION);
+     static const u8 rcons[10] = {0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80, 0x1b, 0x36};
+     for (unsigned n = 0; n < 10; ++n) write(RCONS + n, 1, rcons[n]);
++    static const char lower[] = "0123456789abcdef", upper[] = "0123456789ABCDEF";
++    for (unsigned n = 0; n < sizeof lower; ++n) {
++        write(DIGITS_LOWER + n, 1, (u8)lower[n]);
++        write(DIGITS_UPPER + n, 1, (u8)upper[n]);
++    }
+ }
+ 
+ namespace {
+diff --git a/src/esp8266/esp8266_rom.h b/src/esp8266/esp8266_rom.h
+index 5565b31..27fcdd0 100644
+--- a/src/esp8266/esp8266_rom.h
++++ b/src/esp8266/esp8266_rom.h
+@@ -60,6 +60,10 @@ const u32 AES_DECRYPT_BUFFER = 0x3fffea80u;
+ /* The tables the ROM's AES (wpa_supplicant's, small tables) reads, which the
+  * ROM fills in its data RAM at reset and the SDK's own AES code reads too. */
+ const u32 TE0 = 0x3fffccf0u, RCONS = 0x3fffd0f0u, TD0 = 0x3fffd100u, TD4S = 0x3fffd500u;
++/* The digits the ROM's number formatting reads, lower and upper case, which
++ * it fills in its data RAM at reset and the SDK's vsnprintf (libmain) reads
++ * too: without them every number it formats is all noughts. */
++const u32 DIGITS_LOWER = 0x3fffd848u, DIGITS_UPPER = 0x3fffd85cu;
+ 
+ /* The ETS scheduler NONOS firmware runs on: priorities 1 to 32 as the SDK
+  * uses them (its pp task, which sends each Wi-Fi frame, at 32, its timers
+diff --git a/tests/esp8266/test_esp8266_rom.cpp b/tests/esp8266/test_esp8266_rom.cpp
+index 4a4f44f..f7a45c9 100644
+--- a/tests/esp8266/test_esp8266_rom.cpp
++++ b/tests/esp8266/test_esp8266_rom.cpp
+@@ -166,6 +166,10 @@ bool wpa_crypto()
+     CHECK(m.read(TD0,4,v,false) && v==0x51f4a750u);
+     CHECK(m.read(TD4S,1,v,false) && v==0x52);
+     CHECK(m.read(RCONS+9,1,v,false) && v==0x36);
++    /* And the digits its number formatting reads. */
++    CHECK(m.read(DIGITS_LOWER+7,1,v,false) && v=='7');
++    CHECK(m.read(DIGITS_LOWER+15,1,v,false) && v=='f');
++    CHECK(m.read(DIGITS_UPPER+10,1,v,false) && v=='A');
+     CHECK(m.take_notes().empty());
+     return true;
+ }
