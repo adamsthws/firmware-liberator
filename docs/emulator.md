@@ -1005,8 +1005,5 @@ the clock held
   and again, leaving its network and joining it each time.
 - **No computer yet.** `beken-emu.sh computer` has no ESP8266 counterpart, so
   no tool runs against the device.
-- **No power-save buffering.** A station that sleeps between beacons misses
-  what its access point sends it then
-  ([more](../tools/espressif/emulator/esp8266/README.md#known-gaps)).
 - **One device.** The S26's public dump; FlashDumps' others (the Mini R2,
   POW R2, TH and Dual R2) are not tried yet, and no S20 dump is published.

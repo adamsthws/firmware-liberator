@@ -949,7 +949,9 @@ exchange only (`0x003d`, `0x0035`, `0x003c`, `0x002f`, and RSA-PSK suites):
 a stand-in cloud's certificate must be RSA. With no answer it tries four
 times, then also a fixed address of its own, leaves the network and joins
 it again, over and over. It also enters modem sleep once joined
-(`pm open,type:2`).
+(`pm open,type:2`): it says so to its access point with the PM bit of a
+null-data frame, and wakes with another without it, never with a PS-Poll,
+so what the access point holds for it while it dozes reaches it as it wakes.
 
 `tools/ewelink/firmware_name.py` uses this at stage 5, reading only the file's
 first bytes. Where eWeLink offers nothing, it falls back on the names in public

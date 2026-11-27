@@ -1,0 +1,306 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Adam Matthews <52178922+adamsthws@users.noreply.github.com>
+Date: Thu, 26 Nov 2026 22:09:42 +0000
+Subject: [PATCH] wifi: an access point keeps what it has for a station that
+ dozes
+
+A station in power save dozes between beacons, its radio off, and wakes
+for what its access point says it holds. The peer sent everything at
+once, so a station asleep then missed it: an ESP8266 under its SDK's
+default modem sleep took no ping, and Sonoff's 3.8.2 firmware, which
+sleeps too, lost frames of its connections.
+
+What 3.8.2's modem sleep uses, seen on the air: a null-data frame with
+the power management bit to doze, one without it to wake, no PS-Poll, a
+listen interval of 100. So an access point's legacy power save, as the
+standard has it:
+
+- a station dozes from a frame of its with the PM bit set, and wakes from
+  one without; waking, it is sent what was held for it at once;
+- a data frame for a dozing station is held (at most 64, the oldest
+  dropped), and each beacon's TIM names the AIDs that have frames held;
+- a PS-Poll is answered with one held frame, More Data set while more wait;
+- a group frame is held while any station dozes and sent after the next
+  DTIM beacon, whose TIM says so (every beacon is one: DTIM period 1);
+- a station that leaves takes nothing held with it.
+
+The peer's self-tests run a station dozing and waking, a PS-Poll, and a
+group frame held for the DTIM beacon.
+---
+ src/wifipeer.cpp | 178 +++++++++++++++++++++++++++++++++++++++++++++--
+ 1 file changed, 171 insertions(+), 7 deletions(-)
+
+diff --git a/src/wifipeer.cpp b/src/wifipeer.cpp
+index aaa0e8c..5f4a795 100644
+--- a/src/wifipeer.cpp
++++ b/src/wifipeer.cpp
+@@ -14,6 +14,10 @@
+ static const int MGMT_ASSOC_REQ = 0x0, MGMT_ASSOC_RESP = 0x1, MGMT_PROBE_REQ = 0x4, MGMT_PROBE_RESP = 0x5;
+ static const int MGMT_BEACON = 0x8, MGMT_DISASSOC = 0xA, MGMT_AUTH = 0xB, MGMT_DEAUTH = 0xC, MGMT_ACTION = 0xD;
+ static const u16 FC_TODS = 0x0100, FC_FROMDS = 0x0200;
++/* A station's power management bit (it dozes after this frame), and the
++ * access point's More Data bit (it holds more for the station). */
++static const u16 FC_PWRMGT = 0x1000, FC_MOREDATA = 0x2000;
++static const int CTRL_PS_POLL = 10;
+ static const int IE_SSID = 0, IE_RATES = 1, IE_DS = 3, IE_TIM = 5, IE_ERP = 42, IE_EXT_RATES = 50, IE_RSN = 48;
+ static const char *RATES_BG = "\x82\x84\x8b\x96\x0c\x12\x18\x24";
+ static const char *EXT_RATES_BG = "\x30\x48\x60\x6c";
+@@ -77,7 +81,7 @@ bool Pcap80211::is_open() const { return f_ != 0; }
+ 
+ /* ------------------------------------------------------------- WifiPeer::Impl */
+ struct Bss { bool valid; Bytes bssid; std::string ssid; int channel; int caps; bool privacy; Bytes rsn; bool has_rsn; int bint; u64 seen_us; Bss() : valid(false), seen_us(0) {} };
+-struct Station { std::string state; int aid; bool encrypted; Station() : aid(0), encrypted(false) {} };
++struct Station { std::string state; int aid; bool encrypted; bool dozing; Station() : aid(0), encrypted(false), dozing(false) {} };
+ struct OutItem { u64 release_us; Bytes frame; int decr; };
+ 
+ /* A real netstack::NetStack behind the WifiNet interface; owns the stack. */
+@@ -106,6 +110,13 @@ static const u64 BEACON_LOSS_US = 3000000;
+  * deauthentication, reason 7 (a class 3 frame from a station not associated),
+  * as after its restart - at most this often, as a real one does not flood it. */
+ static const u64 DEAUTH_EVERY_US = 1000000;
++/* Power save (802.11 legacy PS), as an access point keeps it for a station
++ * that dozes: what it has for it held, and named in each beacon's TIM;
++ * group frames held while any station dozes, sent after each DTIM beacon.
++ * Every beacon is a DTIM one (period 1, as most routers' default). At most
++ * PS_HOLD frames are held for a station, the oldest dropped beyond. */
++static const unsigned DTIM_PERIOD = 1;
++static const size_t PS_HOLD = 64;
+ static const unsigned M1_SENDS = 4;
+ struct WifiPeer::Impl {
+     Bytes mac;
+@@ -142,6 +153,13 @@ struct WifiPeer::Impl {
+      * access point switched off, the device's network out of range. */
+     bool on_air;
+     std::map<Bytes, u64> deauthed;   /* AP role: station -> when it was last told */
++    std::map<Bytes, std::vector<OutItem> > held;  /* AP role: for a dozing station */
++    std::vector<OutItem> group_held;              /* AP role: group frames, for the next DTIM */
++    unsigned beacons;
++    void ps_note(const Bytes &sta, u16 fc);
++    void ps_send(const Bytes &dst, const Bytes &frame, int decr);
++    void ps_poll(const Bytes &sta);
++    Bytes ap_tim();
+ 
+     void log(const std::string &m) { if (logfn) logfn(log_ctx, m); }
+     u64 now() { return nowfn ? nowfn(now_ctx) : 0; }
+@@ -207,7 +225,7 @@ void WifiPeer::Impl::send_eth(const Bytes &eth) {
+         send(data_frame(dst, src, bss.bssid, payload, true));
+     } else if (active_role == "ap") {
+         if (stations.empty() && !((u8)dst[0] & 1)) return;
+-        send(data_frame(dst, src, ap_bssid, payload, false), decr_for(dst));
++        ps_send(dst, data_frame(dst, src, ap_bssid, payload, false), decr_for(dst));
+     }
+ }
+ bool WifiPeer::Impl::connected() {
+@@ -318,7 +336,72 @@ void WifiPeer::Impl::eapol_to(const Bytes &sta, const Bytes &payload) {
+     Bytes body = Bytes(LLC_SNAP, 6);
+     body += (char)((wpa2::ETH_EAPOL >> 8) & 0xFF); body += (char)(wpa2::ETH_EAPOL & 0xFF);
+     body += payload;
+-    send(data_frame(sta, mac, ap_bssid, body, false));
++    ps_send(sta, data_frame(sta, mac, ap_bssid, body, false), -1);
++}
++/* A frame from a station: whether it dozes from now on is its PM bit. One
++ * waking is sent what was held for it, as an access point does once the
++ * station says it is awake. */
++void WifiPeer::Impl::ps_note(const Bytes &sta, u16 fc) {
++    std::map<Bytes, Station>::iterator st = stations.find(sta);
++    if (st == stations.end()) return;
++    const bool dozing = (fc & FC_PWRMGT) != 0;
++    if (st->second.dozing && !dozing) {
++        std::vector<OutItem> frames;
++        frames.swap(held[sta]);
++        st->second.dozing = false;
++        for (size_t i = 0; i < frames.size(); ++i) send(frames[i].frame, frames[i].decr);
++    }
++    st->second.dozing = dozing;
++}
++/* A data frame for `dst`: held while it dozes (a group one while any
++ * station does), sent otherwise. */
++void WifiPeer::Impl::ps_send(const Bytes &dst, const Bytes &frame, int decr) {
++    OutItem o; o.release_us = 0; o.frame = frame; o.decr = decr;
++    if ((u8)dst[0] & 1) {
++        for (std::map<Bytes, Station>::iterator it = stations.begin(); it != stations.end(); ++it)
++            if (it->second.dozing) {
++                if (group_held.size() >= PS_HOLD) group_held.erase(group_held.begin());
++                group_held.push_back(o);
++                return;
++            }
++    } else {
++        std::map<Bytes, Station>::iterator st = stations.find(dst);
++        if (st != stations.end() && st->second.dozing) {
++            std::vector<OutItem> &q = held[dst];
++            if (q.size() >= PS_HOLD) q.erase(q.begin());
++            q.push_back(o);
++            return;
++        }
++    }
++    send(frame, decr);
++}
++/* A PS-Poll: the station, still dozing, asks for one held frame; More Data
++ * says whether more wait. */
++void WifiPeer::Impl::ps_poll(const Bytes &sta) {
++    std::map<Bytes, std::vector<OutItem> >::iterator q = held.find(sta);
++    if (q == held.end() || q->second.empty()) return;
++    OutItem o = q->second.front();
++    q->second.erase(q->second.begin());
++    if (!q->second.empty() && o.frame.size() >= 2) o.frame[1] = (char)((u8)o.frame[1] | (FC_MOREDATA >> 8));
++    send(o.frame, o.decr);
++}
++/* The TIM element: DTIM count and period, bitmap control (bit 0: group
++ * frames held, at a DTIM), and the partial virtual bitmap from byte 0, a bit
++ * for each AID whose station has frames held. */
++Bytes WifiPeer::Impl::ap_tim() {
++    const unsigned count = beacons % DTIM_PERIOD;
++    Bytes bitmap(1, '\0');
++    for (std::map<Bytes, Station>::iterator it = stations.begin(); it != stations.end(); ++it) {
++        std::map<Bytes, std::vector<OutItem> >::iterator q = held.find(it->first);
++        if (q == held.end() || q->second.empty() || it->second.aid <= 0 || it->second.aid > 2007) continue;
++        const size_t at = (size_t)it->second.aid / 8;
++        if (bitmap.size() <= at) bitmap.resize(at + 1, '\0');
++        bitmap[at] = (char)((u8)bitmap[at] | (1u << (it->second.aid % 8)));
++    }
++    Bytes body;
++    body += (char)count; body += (char)DTIM_PERIOD;
++    body += (char)(count == 0 && !group_held.empty() ? 1 : 0);
++    return body + bitmap;
+ }
+ void WifiPeer::Impl::start_handshake(const Bytes &sta) {
+     wpa2::Authenticator *a = new wpa2::Authenticator(passphrase, have_ssid ? ssid : std::string("BekenSim"), ap_bssid, sta, 0, 0, logfn, log_ctx);
+@@ -352,7 +435,7 @@ int WifiPeer::Impl::decr_for(const Bytes &dst) {
+ int WifiPeer::Impl::ap_caps() { return 0x0421 | (have_pass ? wpa2::CAP_PRIVACY : 0); }
+ Bytes WifiPeer::Impl::ap_ies(bool probe) {
+     Bytes ies = ie(IE_SSID, Bytes(have_ssid ? ssid : std::string("BekenSim"))) + ie(IE_RATES, Bytes(RATES_BG, 8)) + ie(IE_DS, Bytes(1, (char)channel));
+-    if (!probe) ies += ie(IE_TIM, Bytes("\x00\x01\x00\x00", 4));
++    if (!probe) ies += ie(IE_TIM, ap_tim());
+     ies += ie(IE_ERP, Bytes("\x00", 1)) + ie(IE_EXT_RATES, Bytes(EXT_RATES_BG, 4));
+     if (have_pass) ies += ie(IE_RSN, wpa2::RSN_IE_BODY());
+     return ies;
+@@ -364,6 +447,17 @@ void WifiPeer::Impl::ap_beacon(u64 nowv) {
+     for (int i = 0; i < 8; i++) body += (char)((tsf >> (8 * i)) & 0xFF);
+     body += le16(BEACON_INTERVAL_TU) + le16((u16)ap_caps()) + ap_ies(false);
+     send(mgmt(MGMT_BEACON, BCAST6(), ap_bssid, ap_bssid, body));
++    /* After a DTIM beacon, the group frames held. */
++    if (beacons % DTIM_PERIOD == 0 && !group_held.empty()) {
++        std::vector<OutItem> frames;
++        frames.swap(group_held);
++        for (size_t i = 0; i < frames.size(); ++i) {
++            if (i + 1 < frames.size() && frames[i].frame.size() >= 2)
++                frames[i].frame[1] = (char)((u8)frames[i].frame[1] | (FC_MOREDATA >> 8));
++            send(frames[i].frame, frames[i].decr);
++        }
++    }
++    ++beacons;
+ }
+ void WifiPeer::Impl::ap_mgmt(int subtype, const Bytes &da, const Bytes &sa, const Bytes &bssid, const Bytes &body) {
+     (void)bssid;
+@@ -421,7 +515,7 @@ void WifiPeer::Impl::ap_mgmt(int subtype, const Bytes &da, const Bytes &sa, cons
+         }
+     } else if (subtype == MGMT_DEAUTH || subtype == MGMT_DISASSOC) {
+         std::map<Bytes, Station>::iterator sit = stations.find(sa);
+-        if (sit != stations.end()) { int reason = body.size() >= 2 ? rdle16(body, 0) : 0; log(strf("[WIFI] station %s left (%s, reason %d)", mac2str(sa).c_str(), subtype == MGMT_DEAUTH ? "deauth" : "disassoc", reason)); stations.erase(sit); }
++        if (sit != stations.end()) { int reason = body.size() >= 2 ? rdle16(body, 0) : 0; log(strf("[WIFI] station %s left (%s, reason %d)", mac2str(sa).c_str(), subtype == MGMT_DEAUTH ? "deauth" : "disassoc", reason)); stations.erase(sit); held.erase(sa); }
+     } else if (subtype == MGMT_ACTION && !body.empty()) {
+         if ((u8)body[0] == 3 && body.size() > 1 && (u8)body[1] == 0) {
+             int token = body.size() > 2 ? (u8)body[2] : 0;
+@@ -509,7 +603,7 @@ void WifiPeer::init(const Bytes &mac, WifiNet *wnet, bool own_wnet, InjectFn inj
+                     const std::string &passphrase, const Bytes &bssid, Pcap80211 *shared_pcap) {
+     d = new Impl();
+     d->mac = mac; d->net = wnet; d->own_net = own_wnet;
+-    d->joining = true; d->on_air = true;
++    d->joining = true; d->on_air = true; d->beacons = 0;
+     d->stats_tx = 0; d->stats_rx = 0;
+     d->inject = inject; d->inject_ctx = inject_ctx;
+     d->logfn = log; d->log_ctx = log_ctx;
+@@ -541,8 +635,14 @@ void WifiPeer::on_device_tx(const Bytes &frame) {
+     if (!d->on_air) return;
+     d->stats_rx++;
+     if (d->pcap) d->pcap->write(frame, d->now());
+-    if (frame.size() < 24) return;
++    if (frame.size() < 16) return;
+     int ftype, subtype; u16 fc; fc_fields(frame, ftype, subtype, fc);
++    if (d->active_role == "ap" && (ftype == 0 || ftype == 2 || (ftype == 1 && subtype == CTRL_PS_POLL))) {
++        const Bytes ta = frame.substr(10, 6);
++        if (ftype == 1) { if (frame.substr(4, 6) == d->ap_bssid) d->ps_poll(ta); return; }
++        if (frame.substr(4, 6) == d->ap_bssid) d->ps_note(ta, fc);
++    }
++    if (frame.size() < 24) return;
+     if (ftype == 0) d->on_mgmt(subtype, fc, frame);
+     else if (ftype == 2) d->on_data(subtype, fc, frame);
+ }
+@@ -590,6 +690,7 @@ void WifiPeer::device_reset(bool have_now, u64 now_us) {
+     d->auth.clear();
+     d->bss = Bss(); d->sta_state = "SCAN"; d->sta_next_us = now; d->sta_tries = 0; d->aid = 0;
+     d->stations.clear(); d->next_aid = 1; d->last_beacon_valid = false;
++    d->held.clear(); d->group_held.clear();
+     if (d->role != "auto") { d->have_active = true; d->active_role = d->role; }
+     if (d->net) d->net->device_reset(now);
+ }
+@@ -1047,6 +1148,69 @@ int wifipeer_selftests() {
+         WPCHECK(!A->have_pass, "and with none, the network is open");
+     }
+ 
++    printf("== a station that dozes ==\n");
++    {
++        u64 t = 0;
++        std::vector<Bytes> out;
++        FakeNet wnet;
++        WifiPeer ap(st_mac("02:00:00:00:00:09"), &wnet, st_inject, &out, 0, 0, "ap", "HomeNet", 1, "", st_now, &t, 0, "");
++        WifiPeer::Impl *A = ap.d;
++        const Bytes sta = st_mac("12:34:56:ab:cd:09");
++        ap.on_device_tx(A->mgmt(MGMT_AUTH, A->mac, sta, A->mac, st_h3(0, 1, 0)));
++        ap.on_device_tx(A->mgmt(MGMT_ASSOC_REQ, A->mac, sta, A->mac, le16(0x0421) + le16(10) +
++                        ie(IE_SSID, Bytes("HomeNet")) + ie(IE_RATES, RATES)));
++        const int aid = A->stations[sta].aid;
++        struct Null {   /* the station's null-data frame, its PM bit as given */
++            static Bytes to(WifiPeer::Impl *P, const Bytes &from, bool doze) {
++                Bytes f = P->data_frame(P->mac, from, P->mac, Bytes(), true);
++                f[0] = (char)0x48; if (doze) f[1] = (char)((u8)f[1] | 0x10);
++                return f;
++            }
++        };
++        struct Tim {    /* the bitmap a beacon's TIM carries, and its group bit */
++            static bool names(const Bytes &beacon, int aid, bool &group) {
++                std::vector<IeEnt> ies = parse_ies(sl(beacon, 36, beacon.size()));
++                Bytes tim; if (!ie_get(ies, IE_TIM, tim) || tim.size() < 4) return false;
++                group = ((u8)tim[2] & 1) != 0;
++                const size_t at = (size_t)aid / 8;
++                return at + 3 < tim.size() && ((u8)tim[3 + at] >> (aid % 8)) & 1;
++            }
++        };
++        Bytes eth = sta + st_mac("02:00:00:00:00:99") + Bytes("\x08\x00", 2) + Bytes("hello", 5);
++        ap.on_device_tx(Null::to(A, sta, true));
++        WPCHECK(A->stations[sta].dozing, "a null frame with the PM bit: the station dozes");
++        size_t sent = out.size();
++        A->send_eth(eth); A->send_eth(eth); A->send_eth(eth);
++        WPCHECK(out.size() == sent, "what is for it is held, not sent into its sleep");
++        t = 200000; ap.tick();
++        bool group = true;
++        WPCHECK(st_subtype(out.back()) == MGMT_BEACON && Tim::names(out.back(), aid, group) && !group,
++                "the beacon's TIM names its AID");
++        sent = out.size();
++        Bytes poll = le16(0x00a4) + le16((u16)(0xC000 | aid)) + A->mac + sta;   /* PS-Poll */
++        ap.on_device_tx(poll);
++        WPCHECK(out.size() == sent + 1 && st_ftype(out.back()) == 2 && ((u8)out.back()[1] & 0x20),
++                "a PS-Poll is sent one frame, More Data set, as more wait");
++        ap.on_device_tx(Null::to(A, sta, false));
++        WPCHECK(out.size() == sent + 3 && !A->stations[sta].dozing, "awake, it is sent the rest at once");
++        t = 400000; ap.tick();
++        WPCHECK(!Tim::names(out.back(), aid, group), "and the TIM names it no more");
++        /* A group frame while it dozes waits for the DTIM beacon. */
++        ap.on_device_tx(Null::to(A, sta, true));
++        sent = out.size();
++        Bytes bcast = BC + st_mac("02:00:00:00:00:99") + Bytes("\x08\x06", 2) + Bytes(28, '\0');
++        A->send_eth(bcast);
++        WPCHECK(out.size() == sent, "a group frame waits while a station dozes");
++        t = 600000; ap.tick();
++        WPCHECK(out.size() == sent + 2 && st_subtype(out[sent]) == MGMT_BEACON && Tim::names(out[sent], 0, group) == false
++                && group && st_ftype(out[sent + 1]) == 2,
++                "the DTIM beacon says group frames are held, and they follow it");
++        /* Leaving, it is forgotten with what was held for it. */
++        A->send_eth(eth);
++        ap.on_device_tx(A->mgmt(MGMT_DEAUTH, A->mac, sta, A->mac, le16(3)));
++        WPCHECK(A->held.find(sta) == A->held.end(), "a station that leaves takes nothing held with it");
++    }
++
+     printf("\nAll %d Wi-Fi peer self-tests passed.\n", g_wp_checks);
+     return g_wp_failed ? -1 : g_wp_checks;
+ }

@@ -141,6 +141,11 @@ backend refuses their options until it does.
   [PASSWORD]` and `clock hold|free` on the control port, and `--hold-clock`:
   the device's time never ahead of the wall's. The router is whichever peer
   a backend gives `DeviceControl` as its home access point.
+- **`0018-wifi-ap-holds-frames-for-dozing-stations`**: 802.11 power save at
+  the access point: a station that says it dozes (the PM bit, as the ESP8266
+  SDK's modem sleep sends it in a null-data frame) has its frames held and
+  named in the beacons' TIM, and gets them on a PS-Poll or when it wakes;
+  group frames wait for the next DTIM beacon.
 
 ## Changing the fork
 
