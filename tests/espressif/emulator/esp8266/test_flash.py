@@ -8,13 +8,14 @@ import json
 import struct
 import tempfile
 import unittest
-import zlib
 from pathlib import Path
 from unittest import mock
 
-from tests.espressif.emulator.esp8266.test_stores import KEY, app
+from tests.espressif.test_esp8266_image import gen_appbin_crc
+from tests.espressif.test_esp8266_stores import KEY, app
 from tools.espressif.emulator import public_dump, rewrite_nvs
-from tools.espressif.emulator.esp8266 import flash, stores
+from tools.espressif import esp8266_boot, esp8266_stores as stores
+from tools.espressif.emulator.esp8266 import flash
 
 # A made-up donor identity (leak-scan-allow's, a maker's prefix, so its soft
 # AP's MAC differs from it as a real one's does), replaced by another.
@@ -39,11 +40,11 @@ def donor(mac: bytes = DONOR_MAC, live: int = 0) -> bytes:
         out[at:at + stores.SECTOR] = stores.written(SETTINGS, KEY)
     for at in stores.FACTORY:
         out[at:at + stores.SECTOR] = stores.written(FACTORY, KEY)
-    for at in flash.PARAMS:
-        out[at + flash.PARAMS_STATION_MAC:at + flash.PARAMS_STATION_MAC + 6] = mac
+    for at in esp8266_boot.layout(out).params:
+        out[at + esp8266_boot.PARAMS_STATION_MAC:at + esp8266_boot.PARAMS_STATION_MAC + 6] = mac
         name = f"ESP_{mac[3:].hex().upper()}\0".encode()
-        out[at + flash.PARAMS_AP_SSID:at + flash.PARAMS_AP_SSID + len(name)] = name
-    out[flash.PARAMS_FLAG] = 0 if live == 0 else 1
+        out[at + esp8266_boot.PARAMS_AP_SSID:at + esp8266_boot.PARAMS_AP_SSID + len(name)] = name
+    out[esp8266_boot.layout(out).flag] = 0 if live == 0 else 1
     # The soft AP's MAC too, elsewhere, as the stores might hold it.
     out[0x80010:0x80016] = bytes([mac[0] | 2]) + mac[1:]
     return bytes(out)
@@ -61,14 +62,6 @@ def pem(der: bytes) -> bytes:
     return b"-----BEGIN CERTIFICATE-----\n" + base64.encodebytes(der) + b"-----END CERTIFICATE-----\n"
 
 
-def gen_appbin_crc(data: bytes) -> int:
-    """The last word of a user bin as the NONOS SDK's gen_appbin.py writes it:
-    Python 2's signed crc32, less one when negative, else plus one."""
-    crc = zlib.crc32(data)
-    signed = crc - (1 << 32) if crc & 0x80000000 else crc
-    return (abs(signed) - 1 if signed < 0 else signed + 1) & 0xFFFFFFFF
-
-
 class BuiltTests(unittest.TestCase):
     def test_the_app_is_in_user1_and_the_rest_of_the_slot_erased(self):
         out = flash.built(donor(), APP)
@@ -84,8 +77,8 @@ class BuiltTests(unittest.TestCase):
         self.assertNotIn(DONOR_MAC, out)
         self.assertNotIn(bytes([DONOR_MAC[0] | 2]) + DONOR_MAC[1:], out)
         self.assertNotIn(b"ESP_010203", out)
-        for at in flash.PARAMS:
-            self.assertEqual(out[at + flash.PARAMS_STATION_MAC:at + flash.PARAMS_STATION_MAC + 6], made_up)
+        for at in esp8266_boot.layout(out).params:
+            self.assertEqual(out[at + esp8266_boot.PARAMS_STATION_MAC:at + esp8266_boot.PARAMS_STATION_MAC + 6], made_up)
         self.assertIn(f"ESP_{made_up[3:].hex().upper()}\0".encode(), out)
         self.assertEqual(out[0x80010:0x80016], bytes([made_up[0] | 2]) + made_up[1:])
         self.assertEqual(flash.donor_mac(out), made_up)
@@ -126,7 +119,8 @@ class BuiltTests(unittest.TestCase):
             out = bytearray(flash.built(donor(), APP))
             out[flash.USER1:flash.USER1 + flash.SLOT_LIMIT] = slot.ljust(flash.SLOT_LIMIT, b"\xff")
             if slot is APP:
-                out[stores.SETTINGS[0]:stores.SETTINGS[0] + stores.SECTOR] = stores.written(SETTINGS, b"\x01" * 16)
+                for copy in stores.SETTINGS:
+                    out[copy:copy + stores.SECTOR] = stores.written(SETTINGS, b"\x01" * 16)
             with self.subTest(slot=slot[:4]), self.assertRaisesRegex(flash.NoSonoffApp, "no Sonoff app"):
                 flash.stub_device(bytes(out))
         with tempfile.TemporaryDirectory() as folder:
@@ -152,13 +146,13 @@ class BuiltTests(unittest.TestCase):
 
     def test_the_live_copy_is_read(self):
         both = bytearray(donor(live=1))
-        first = flash.PARAMS[0] + flash.PARAMS_STATION_MAC
+        first = esp8266_boot.layout(both).params[0] + esp8266_boot.PARAMS_STATION_MAC
         both[first:first + 6] = b"\xff" * 6                  # only the second is sound
         self.assertEqual(flash.donor_mac(bytes(both)), DONOR_MAC)
 
     def test_params_not_where_expected_stop_it(self):
         other = bytearray(donor())
-        at = flash.PARAMS[0] + flash.PARAMS_AP_SSID
+        at = esp8266_boot.layout(other).params[0] + esp8266_boot.PARAMS_AP_SSID
         other[at:at + 4] = b"XXXX"
         with self.assertRaisesRegex(SystemExit, "not anonymised"):
             flash.built(bytes(other), APP)
@@ -182,10 +176,6 @@ class TrustTests(unittest.TestCase):
         self.assertEqual(len(out), len(CA_APP))
         self.assertEqual(out[at + 34 + len(COOLKIT_DER):-4], b"\0\0rest")      # what follows, kept
         self.assertEqual(struct.unpack("<I", out[-4:])[0], gen_appbin_crc(out[:-4]))
-
-    def test_the_seal_is_the_sdks_both_ways_round(self):
-        for data in (b"a", b"abc", bytes(range(256)) * 9):
-            self.assertEqual(struct.unpack("<I", flash.sealed(data + b"crc!")[-4:])[0], gen_appbin_crc(data))
 
     def test_ewelinks_own_or_too_big_a_ca_or_no_slot_is_refused(self):
         with self.assertRaisesRegex(SystemExit, "eWeLink's"):

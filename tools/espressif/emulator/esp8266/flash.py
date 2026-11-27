@@ -20,7 +20,7 @@ instance N (0 the first, made_up), whose chip's OTP holds the same MAC
 
 - the MAC its SDK parameters hold (0xFD000 and 0xFE000) and the
   access-point name made from it (ESP_XXXXXX), wherever they are in the flash;
-- in its factory record (stores.py): its device id, its key, its MACs;
+- in its factory record (esp8266_stores.py): its device id, its key, its MACs;
 - in its settings: its LAN key, the account it is paired to (account_key),
   and its own network's name, made from its device id.
 
@@ -60,7 +60,6 @@ import json
 import re
 import struct
 import sys
-import zlib
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -69,19 +68,14 @@ sys.path.insert(0, str(ROOT))
 
 from tools.autoflash import records  # noqa: E402
 from tools.espressif.emulator import public_dump, rewrite_nvs  # noqa: E402
-from tools.espressif.emulator.esp8266 import stores  # noqa: E402
+from tools.espressif import esp8266_boot, esp8266_image, esp8266_stores as stores  # noqa: E402
 
 FLASH_DUMPS = f"https://raw.githubusercontent.com/openshwprojects/FlashDumps/{public_dump.COMMIT}/IoT/ESP8266"
 OUT = records.CAPTURES / "emulation" / "esp8266" / "flash.bin"
 FLASH_SIZE = 0x100000
 # A 1 MB flash, map 2 ("512+512"): boot.bin, then user1, at most 0x73000
 # (the stock updater's limit, docs/espressif-research.md "The update path").
-USER1, SLOT_LIMIT = 0x1000, 0x73000
-# The SDK's system parameters, two copies and the flag choosing between them
-# (sector 0xFF000's first byte: 0 the first, else the second); the station's
-# MAC and the soft AP's name in each, as NONOS SDK 2.2 lays them out.
-PARAMS, PARAMS_FLAG = (0xFD000, 0xFE000), 0xFF000
-PARAMS_STATION_MAC, PARAMS_AP_SSID = 0x492, 0xB4
+USER1, SLOT_LIMIT = esp8266_boot.USER1, 0x73000
 AP_SSID = re.compile(rb"ESP_([0-9A-F]{6})\0")
 # The CA 3.8.2 trusts: its name in 32 bytes, its length (u16), then its DER in
 # a slot that size, in the app; and the firmware's copy of the three, in a
@@ -158,17 +152,12 @@ def otp_mac(instance: int = 0) -> str:
     return made_up(instance).mac
 
 
-def live_params(flash: bytes) -> int:
-    """Where the SDK's live system parameters are."""
-    return PARAMS[0] if flash[PARAMS_FLAG] == 0 else PARAMS[1]
-
-
 def donor_mac(flash: bytes) -> bytes:
     """The donor's MAC, read from its SDK parameters, and checked against the
     access point's name the SDK made from it."""
-    at = live_params(flash)
-    mac = flash[at + PARAMS_STATION_MAC:at + PARAMS_STATION_MAC + 6]
-    name = AP_SSID.match(flash, at + PARAMS_AP_SSID)
+    at = esp8266_boot.live_params(flash)
+    mac = flash[at + esp8266_boot.PARAMS_STATION_MAC:at + esp8266_boot.PARAMS_STATION_MAC + 6]
+    name = AP_SSID.match(flash, at + esp8266_boot.PARAMS_AP_SSID)
     if mac[0] & 1 or not name or bytes.fromhex(name.group(1).decode()) != mac[3:]:
         raise SystemExit("the donor's SDK parameters are not where flash.py expects them: not anonymised")
     return mac
@@ -183,13 +172,6 @@ def anonymised(flash: bytes, mac: bytes) -> bytes:
                           (f"ESP_{old[3:].hex().upper()}".encode(), f"ESP_{mac[3:].hex().upper()}".encode())):
         out = out.replace(before, after)
     return out
-
-
-def sealed(app: bytes) -> bytes:
-    """`app` with its last word the CRC-32 the SDK's tools end a user1 or
-    user2 file with (gen_appbin.py, pack_fw.py's esp8266_crc32)."""
-    crc = zlib.crc32(app[:-4])
-    return app[:-4] + struct.pack("<I", crc ^ 0xFFFFFFFF if crc & 0x80000000 else crc + 1)
 
 
 def ca_der(ca_pem: bytes) -> bytes:
@@ -217,7 +199,7 @@ def trusting(app: bytes, ca_pem: bytes) -> bytes:
         raise SystemExit(f"the CA is {len(der)} bytes, more than the app's {slot}-byte slot (make_ca.py --rsa)")
     out = bytearray(app)
     out[at + 32:at + 34 + slot] = struct.pack("<H", len(der)) + der.ljust(slot, b"\0")
-    return sealed(bytes(out))
+    return esp8266_image.sealed(bytes(out))
 
 
 def ca_sector(app: bytes) -> bytes:
@@ -248,9 +230,9 @@ def stub_device(flash: bytes) -> dict:
     holds no app, or its stores none of its records, that this reads."""
     app = flash[USER1:USER1 + SLOT_LIMIT]
     try:
-        key = stores.find_key(app, flash[stores.SETTINGS[0]:stores.SETTINGS[0] + stores.SECTOR])
-        settings = stores.read(flash[stores.SETTINGS[0]:stores.SETTINGS[0] + stores.SECTOR], key)
-        factory = stores.read(flash[stores.FACTORY[0]:stores.FACTORY[0] + stores.SECTOR], key)
+        key = stores.find_key(app, stores.current(flash, stores.SETTINGS))
+        settings = stores.read(stores.current(flash, stores.SETTINGS), key)
+        factory = stores.read(stores.current(flash, stores.FACTORY), key)
     except ValueError as e:
         raise NoSonoffApp(f"no Sonoff app with its stores in user1: {e}") from e
     return {"deviceid": factory["deviceid"], "apikey": settings["userApikey"],
@@ -263,9 +245,9 @@ def with_stores(flash: bytes, app: bytes, identity: Identity,
     """The donor's stores with its identity made up, the home Wi-Fi and the
     `dispatch` address in its settings: both copies of each, as the firmware
     writes them."""
-    key = stores.find_key(app, flash[stores.SETTINGS[0]:stores.SETTINGS[0] + stores.SECTOR])
-    settings = stores.read(flash[stores.SETTINGS[0]:stores.SETTINGS[0] + stores.SECTOR], key)
-    factory = stores.read(flash[stores.FACTORY[0]:stores.FACTORY[0] + stores.SECTOR], key)
+    key = stores.find_key(app, stores.current(flash, stores.SETTINGS))
+    settings = stores.read(stores.current(flash, stores.SETTINGS), key)
+    factory = stores.read(stores.current(flash, stores.FACTORY), key)
     # The MACs as the donor writes them (its case), the soft AP's with the local bit.
     mac = identity.mac.upper() if factory["sta_mac"].isupper() else identity.mac
     ap_mac = f"{int(mac[:2], 16) | 2:02{'X' if mac.isupper() else 'x'}}{mac[2:]}"

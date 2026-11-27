@@ -72,7 +72,8 @@ devices'. Nothing of Sonoff's or of the donor's is in this repository:
 - **The app** in its user1 slot is Sonoff's 3.8.2 for its model
   (`PSF-B01-GL`), from FlashDumps' published update files, the rest of the
   slot erased.
-- **Its stores** are read and written as the firmware does (`stores.py`),
+- **Its stores** are read and written as the firmware does
+  (`tools/espressif/esp8266_stores.py`, shared with the tool side),
   under the key the app carries, found in it.
 - **Its identity is made up** throughout, as `public_dump.py`'s donors' is,
   for its instance: the MAC in the SDK's parameters and the access point's

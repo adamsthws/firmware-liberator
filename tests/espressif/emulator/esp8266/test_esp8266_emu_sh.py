@@ -11,7 +11,8 @@ import unittest
 from pathlib import Path
 
 from tests.espressif.emulator.esp8266.test_flash import APP, donor
-from tools.espressif.emulator.esp8266 import flash, stores
+from tools.espressif import esp8266_stores as stores
+from tools.espressif.emulator.esp8266 import flash
 
 
 def built(instance: int = 4) -> bytes:

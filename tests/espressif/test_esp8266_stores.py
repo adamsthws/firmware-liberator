@@ -5,7 +5,7 @@ app. A made-up app and records: no firmware."""
 import struct
 import unittest
 
-from tools.espressif.emulator.esp8266 import stores
+from tools.espressif import esp8266_stores as stores
 
 # A made-up key, not the firmware's.
 KEY = bytes(range(32))
@@ -46,6 +46,16 @@ class StoresTests(unittest.TestCase):
             stores.read(bytes(sector), KEY)
         with self.assertRaisesRegex(ValueError, "no sound record"):
             stores.read(b"\xff" * stores.SECTOR, KEY)
+
+    def test_the_second_copy_is_read_where_it_is_sound_else_the_first(self):
+        other = dict(SETTINGS, staSsid="other-wifi")
+        flash = bytearray(b"\xff" * 0x80000)
+        first, second = stores.SETTINGS
+        flash[first:first + stores.SECTOR] = stores.written(SETTINGS, KEY)
+        flash[second:second + stores.SECTOR] = stores.written(other, KEY)
+        self.assertEqual(stores.read(stores.current(bytes(flash), stores.SETTINGS), KEY), other)
+        flash[second + 20] ^= 1
+        self.assertEqual(stores.read(stores.current(bytes(flash), stores.SETTINGS), KEY), SETTINGS)
 
     def test_the_key_is_found_in_the_apps_data(self):
         self.assertEqual(stores.data_segments(app()), [b"\x22" * 20 + KEY + b"\x33" * 12])

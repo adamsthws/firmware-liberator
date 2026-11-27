@@ -1,0 +1,90 @@
+"""esp8266_boot.py: the flash's layout from its size map, the SDK parameters'
+live copy, and the boot parameter encoded and read as boot_v1.7 reads it.
+The parameter values are those the emulator's boot.bin was seen to act on."""
+
+import unittest
+
+from tools.espressif import esp8266_boot as boot
+
+# A Sonoff S26's boot parameter, made up but in its shape: normal mode, user1.
+STOCK = bytes.fromhex("fce7ffffffffffff") + b"\xff" * 8
+ONE_MB = boot.layout_of(2)
+
+
+def flash_with_map(size_map: int, size: int) -> bytearray:
+    """An erased flash of `size` with a boot loader's header naming `size_map`."""
+    out = bytearray(b"\xff" * size)
+    out[0:4] = bytes([0xE9, 0x03, 0x03, size_map << 4])
+    return out
+
+
+class LayoutTests(unittest.TestCase):
+    def test_each_size_has_its_parameters_and_user2(self):
+        # (map, size, the two copies, the flag, user2): port.c's flash_size /
+        # 4096 - 3, and user2 as the NONOS SDK's flash maps place it.
+        for size_map, size, params, flag, user2 in (
+                (2, 0x100000, (0xFD000, 0xFE000), 0xFF000, 0x81000),
+                (3, 0x200000, (0x1FD000, 0x1FE000), 0x1FF000, 0x81000),
+                (5, 0x200000, (0x1FD000, 0x1FE000), 0x1FF000, 0x101000),
+                (4, 0x400000, (0x3FD000, 0x3FE000), 0x3FF000, 0x81000),
+                (6, 0x400000, (0x3FD000, 0x3FE000), 0x3FF000, 0x101000)):
+            with self.subTest(size_map=size_map):
+                flash = flash_with_map(size_map, size)
+                at = boot.layout(flash)
+                self.assertEqual((at.size, at.params, at.flag, at.user2), (size, params, flag, user2))
+                self.assertEqual((boot.live_params(flash), boot.other_params(flash)), params[::-1])
+                flash[flag] = 0
+                self.assertEqual((boot.live_params(flash), boot.other_params(flash)), params)
+                flash[flag] = 1   # as a Sonoff's: 01 ff ff ff
+                self.assertEqual(boot.live_params(flash), params[1])
+
+    def test_a_map_with_no_second_slot_or_no_loader_is_refused(self):
+        for size_map in (1, 7, 15):
+            with self.subTest(size_map=size_map), self.assertRaisesRegex(ValueError, "two user slots"):
+                boot.layout(flash_with_map(size_map, 0x100000))
+        with self.assertRaisesRegex(ValueError, "no boot loader"):
+            boot.live_params(b"\xff" * 0x100000)
+
+
+class ChoiceTests(unittest.TestCase):
+    def test_normal_mode_names_a_user_slot(self):
+        self.assertEqual(boot.chosen(STOCK, ONE_MB), boot.Choice(False, 0x1000, 0x81000))
+        user2 = boot.normal(STOCK, user2=True)
+        self.assertEqual(user2[:8].hex(), "fde7ffffffffffff")           # seen to start user2 @ 81000
+        self.assertEqual(boot.chosen(user2, ONE_MB), boot.Choice(False, 0x81000, 0x1000))
+        self.assertEqual(boot.chosen(boot.normal(user2, user2=False), ONE_MB), boot.Choice(False, 0x1000, 0x81000))
+        self.assertEqual(boot.chosen(user2, boot.layout_of(5)), boot.Choice(False, 0x101000, 0x1000))
+
+    def test_normal_mode_follows_port_c_for_each_usr_bin_and_status(self):
+        # byte 0's low 3 bits (usr_bin, boot_status) -> the slot started.
+        for low, start in ((0, 0x81000), (1, 0x1000), (2, 0x81000), (3, 0x81000),
+                           (4, 0x1000), (5, 0x81000), (6, 0x1000), (7, 0x1000)):
+            with self.subTest(low=low):
+                param = bytes([0xF8 | low]) + STOCK[1:]
+                self.assertEqual(boot.chosen(param, ONE_MB).start, start)
+
+    def test_a_version_not_seen_is_refused(self):
+        for version in (2, 4, 6, 0x1F):
+            param = STOCK[:1] + bytes([0xE0 | version]) + STOCK[2:]
+            with self.subTest(version=version), self.assertRaisesRegex(ValueError, f"version {version}:"):
+                boot.chosen(param, ONE_MB)
+        with self.assertRaisesRegex(ValueError, "version 4:"):
+            boot.chosen(boot.enhanced(STOCK[:1] + b"\xe4" + STOCK[2:], 0xA6000, 0x1000), ONE_MB)
+
+    def test_enhanced_mode_starts_any_address_and_falls_back(self):
+        high = boot.enhanced(STOCK, 0xA6000, 0x1000)
+        self.assertEqual(high[:8].hex(), "fc6700100000600a")           # seen: "enhance boot mode ... @ a6000"
+        self.assertEqual(high[8:], STOCK[8:])
+        self.assertEqual(boot.chosen(high, ONE_MB), boot.Choice(True, 0xA6000, 0x1000))
+        # Byte 0 bit 2 cleared, as boot.bin clears it giving up on the start:
+        # the fallback ("reboot to try backup bin", then @ 1000).
+        gave_up = bytes([high[0] & ~4 & 0xFF]) + high[1:]
+        self.assertEqual(boot.chosen(gave_up, ONE_MB).start, 0x1000)
+
+    def test_no_address_beyond_24_bits(self):
+        with self.assertRaises(ValueError):
+            boot.enhanced(STOCK, 1 << 24, 0x1000)
+
+
+if __name__ == "__main__":
+    unittest.main()

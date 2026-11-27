@@ -26,6 +26,19 @@ works in [emulator/](emulator/README.md).
   "ais" SDK (the BASICR4's and MINIR4's firmware) keeps its eWeLink identity
   and Wi-Fi, where the S60's keeps `frame_params`.
 
+## ESP8266
+
+What the ESP8266 helper's tool side and the ESP8266 emulator share, so
+neither keeps a copy:
+
+- **`esp8266_image.py`** - the `ea` user bin's shape, and the CRC-32 it ends
+  with (`sealed`).
+- **`esp8266_boot.py`** - the SDK's system parameters' two copies, and the
+  boot parameter heading them: read and set as boot_v1.7 reads it, normal
+  mode (user1, user2) or enhanced (any address, with a fallback).
+- **`esp8266_stores.py`** - the settings and factory stores Sonoff's ESP8266
+  firmware keeps, read and written as it does, under the key its app carries.
+
 ## Reading a device
 
 - **`flashmap.py`** - what a whole-flash dump holds, read from the dump itself:

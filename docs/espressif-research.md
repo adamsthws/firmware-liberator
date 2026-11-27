@@ -938,7 +938,7 @@ the first's. A sector holds a 1, the CRC-16/KERMIT of
 the body, the body's length, then the body: the JSON, PKCS#7-padded and
 encrypted AES-256-CBC with a zero IV under a key every device's firmware
 carries in its data, then a 0. The S26's 3.8.2 and the S20's carry the same
-key. `tools/espressif/emulator/esp8266/stores.py` reads and writes them,
+key. `tools/espressif/esp8266_stores.py` reads and writes them,
 finding the key in the app. A device not yet paired has a network in
 `staSsid` but no `distorHost`, and starts in SmartConfig; given a dispatch
 address, it joins its network and dials it.
