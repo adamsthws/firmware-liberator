@@ -1,0 +1,499 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Adam Matthews <52178922+adamsthws@users.noreply.github.com>
+Date: Thu, 26 Nov 2026 21:28:08 +0000
+Subject: [PATCH] esp: the device's radio bridged to a host TAP device, a
+ station on its own
+
+The ESP backend's peer had only bekensim's built-in network behind it: a
+router, DHCP and DNS inside the run, reached from the host by port
+forwards alone. A device under test must instead be a station on a real
+LAN beside the computers that convert it, given its address by that
+LAN's router and reached at it by every protocol; and a computer must be
+able to join the network the device raises. The Python emulator carries
+this as --net-tap and its own-network station; this is their port.
+
+- TapNet (src/tapnet.cpp), a WifiNet on a host TAP device the caller made
+  (ip tuntap add dev tap0 mode tap user $USER, so the emulator needs no
+  privileges): each frame the device sends is written there, each frame
+  written there is delivered to the device from tick(). It answers
+  nothing itself; the network on the host's side does. It reads without
+  blocking, bounded to 512 frames waiting, the oldest dropped beyond;
+  Linux only. Chip-neutral, for the Beken backend too.
+- --net-tap IFACE: the home peer's network is that TAP device. The
+  built-in network's options (--net-forward, --net-out, --net-http-get,
+  --mqtt-publish, --pcap-ip) are refused beside it, not ignored.
+- --own-tap IFACE: a second peer on the air, a station
+  (02:53:36:30:00:02, the Python emulator's) joining the network the
+  device raises, its traffic on that TAP device.
+- The ESP backend's peers are a WifiAir: each hears every frame, and a
+  unicast frame no peer hears completes unacknowledged in the DMA model.
+
+A TAP device that cannot be opened stops the run as it loads. The Beken
+backend refuses both options until it moves to them.
+---
+ Makefile                    |   1 +
+ src/beken/beken_backend.cpp |   4 +-
+ src/cli.cpp                 |  18 +++-
+ src/emulator_options.h      |   2 +
+ src/esp/esp_backend.cpp     |  51 ++++++++----
+ src/tapnet.cpp              | 162 ++++++++++++++++++++++++++++++++++++
+ src/tapnet.h                |  57 +++++++++++++
+ tests/unittests.cpp         |   2 +
+ 8 files changed, 276 insertions(+), 21 deletions(-)
+ create mode 100644 src/tapnet.cpp
+ create mode 100644 src/tapnet.h
+
+diff --git a/Makefile b/Makefile
+index 8f094f7..3186ae1 100644
+--- a/Makefile
++++ b/Makefile
+@@ -134,6 +134,7 @@ LIB_SRC := \
+     src/tuyamcu.cpp \
+     src/wpa2.cpp \
+     src/wifipeer.cpp \
++    src/tapnet.cpp \
+     src/netstack.cpp \
+     src/emulator_backend.cpp \
+     src/cli.cpp \
+diff --git a/src/beken/beken_backend.cpp b/src/beken/beken_backend.cpp
+index 156a36f..32b3803 100644
+--- a/src/beken/beken_backend.cpp
++++ b/src/beken/beken_backend.cpp
+@@ -72,8 +72,8 @@ EmulatorBackend *build_beken_backend(const std::string &path, const BuildOptions
+         return 0;
+     }
+     if (!options.flash_persist.empty() || !options.flash_journal.empty() || !options.cut_at.empty() ||
+-        options.control_port >= 0) {
+-        if (err) *err = "--flash-persist, --flash-journal, --cut-at and --control are not supported by the Beken backend yet.";
++        options.control_port >= 0 || !options.net_tap.empty() || !options.own_tap.empty()) {
++        if (err) *err = "--flash-persist, --flash-journal, --cut-at, --control, --net-tap and --own-tap are not supported by the Beken backend yet.";
+         return 0;
+     }
+     BekenEmulator *machine = build_emulator(path, options, key, err, log, save_decrypted, exception_type);
+diff --git a/src/cli.cpp b/src/cli.cpp
+index 9b7654d..320f266 100644
+--- a/src/cli.cpp
++++ b/src/cli.cpp
+@@ -41,7 +41,7 @@ enum ActId {
+     A_BLE_CORE, A_WIFI, A_WIFI_PEER, A_WIFI_SSID, A_WIFI_PASS, A_WIFI_CHANNEL, A_WIFI_MAC,
+     A_NET_FORWARD, A_NET_OUT, A_NET_HTTP_GET, A_MQTT_PUBLISH, A_PCAP_IP, A_PCAP, A_SNAPSHOT_SAVE,
+     A_SNAPSHOT_AT, A_SNAPSHOT_LOAD, A_GPIO_INPUT, A_ADC, A_DEEP_SLEEP_WAKE, A_KEY, A_CHIP, A_ROM,
+-    A_XTAL_MHZ, A_PSRAM_MB, A_FLASH_PERSIST, A_FLASH_JOURNAL, A_CUT_AT, A_CONTROL, A_COUNT
++    A_XTAL_MHZ, A_PSRAM_MB, A_FLASH_PERSIST, A_FLASH_JOURNAL, A_CUT_AT, A_CONTROL, A_NET_TAP, A_OWN_TAP, A_COUNT
+ };
+ enum Kind { K_HELP, K_TRUE, K_STORE, K_APPEND, K_POS };
+ enum Type { T_STR, T_INT, T_PC };
+@@ -249,6 +249,13 @@ void build_parser()
+         "Take commands, a line each, on 127.0.0.1:PORT (0 picks a free port, "
+         "logged as [CONTROL]): status, gpio PIN 0|1|-, outputs, cut-at "
+         "KIND:ADDRESS[:N], power off (ESP).");
++    add(A_NET_TAP, "--net-tap", 0, K_STORE, T_STR, "IFACE",
++        "Bridge the Wi-Fi peer's network to the host's existing TAP device IFACE instead of the "
++        "built-in one: the device is then a station on the host's network, given its address by "
++        "the host's DHCP server (ESP; Linux).");
++    add(A_OWN_TAP, "--own-tap", 0, K_STORE, T_STR, "IFACE",
++        "Put a second peer on the air, a station (02:53:36:30:00:02) that joins the network the "
++        "device raises, its traffic on the host's TAP device IFACE (ESP; Linux).");
+ }
+ 
+ /* ------------------------------------------------- textwrap / formatter */
+@@ -1312,7 +1319,8 @@ int cli_main(int argc, char **argv)
+     }
+ 
+     /* Any network option means a peer, and a peer means the MAC model. */
+-    bool want_peer = ns.given[A_WIFI_PEER] || !ns.list[A_NET_FORWARD].empty() || !ns.str[A_PCAP].empty()
++    bool want_peer = ns.given[A_WIFI_PEER] || ns.given[A_NET_TAP] || ns.given[A_OWN_TAP] ||
++                     !ns.list[A_NET_FORWARD].empty() || !ns.str[A_PCAP].empty()
+                      || !ns.str[A_WIFI_SSID].empty() || !ns.list[A_NET_HTTP_GET].empty()
+                      || !ns.list[A_MQTT_PUBLISH].empty() || !ns.str[A_WIFI_PASS].empty() || ns.flag[A_NET_OUT]
+                      || !ns.str[A_PCAP_IP].empty();
+@@ -1346,6 +1354,12 @@ int cli_main(int argc, char **argv)
+     if (ns.flag[A_FLASH_PERSIST]) opt.flash_persist = dump;
+     opt.flash_journal = ns.str[A_FLASH_JOURNAL];
+     opt.cut_at = ns.str[A_CUT_AT];
++    opt.net_tap = ns.str[A_NET_TAP];
++    opt.own_tap = ns.str[A_OWN_TAP];
++    if (!opt.net_tap.empty() && (!ns.list[A_NET_FORWARD].empty() || ns.flag[A_NET_OUT] || !ns.list[A_NET_HTTP_GET].empty()
++                                 || !ns.list[A_MQTT_PUBLISH].empty() || !ns.str[A_PCAP_IP].empty()))
++        return value_error("--net-tap puts the device on the host's network: --net-forward, --net-out, "
++                           "--net-http-get, --mqtt-publish and --pcap-ip are the built-in network's.");
+     if (ns.given[A_CONTROL]) {
+         if (ns.num[A_CONTROL] < 0 || ns.num[A_CONTROL] > 65535)
+             return value_error("--control takes a port, 0 to pick one.");
+diff --git a/src/emulator_options.h b/src/emulator_options.h
+index 6f315e1..30d35b2 100644
+--- a/src/emulator_options.h
++++ b/src/emulator_options.h
+@@ -32,6 +32,8 @@ struct BuildOptions {
+     std::string flash_journal;  /* a line for each erase and program */
+     std::string cut_at;         /* erase|program:ADDRESS[:N], the power cut there */
+     int control_port;           /* -1 none; 0 a free one */
++    std::string net_tap;        /* the home peer's network: this host TAP device */
++    std::string own_tap;        /* a station on the device's own network, on this TAP device */
+     std::map<int, int> adc_inputs;
+     StrList deep_sleep_wakes;
+     BuildOptions()
+diff --git a/src/esp/esp_backend.cpp b/src/esp/esp_backend.cpp
+index c044214..46288b0 100644
+--- a/src/esp/esp_backend.cpp
++++ b/src/esp/esp_backend.cpp
+@@ -7,6 +7,7 @@
+ #include "platform.h"
+ #include "control.h"
+ #include "device_control.h"
++#include "tapnet.h"
+ #include <set>
+ 
+ namespace {
+@@ -15,8 +16,7 @@ class EspBackend : public EmulatorBackend, private DeviceControl::Device {
+         EspBackend *owner;
+         AirBridge() : owner(0) {}
+         bool transmit(const Esp8266WifiDma::Frame &frame) {
+-            if (owner && owner->wifi_peer_) owner->wifi_peer_->on_device_tx(frame.bytes);
+-            return true;
++            return owner ? owner->wifi_air_.on_device_tx(frame.bytes) : true;
+         }
+     };
+     EspMachine machine_;
+@@ -33,7 +33,9 @@ class EspBackend : public EmulatorBackend, private DeviceControl::Device {
+     void (*sink_)(void *, int, u8);
+     void *sink_context_;
+     AirBridge air_;
+-    WifiPeer *wifi_peer_;
++    WifiAir wifi_air_;
++    /* The peers' networks on host TAP devices (--net-tap, --own-tap), owned. */
++    TapNet *home_tap_, *own_tap_;
+     netstack::EthPcap *ip_pcap_;
+     tuyamcu::Slave *tuyamcu_;
+     bool uart_at_line_start_;
+@@ -150,16 +152,14 @@ public:
+     explicit EspBackend(const BuildOptions &options)
+         : machine_(options.chip == "ESP32" ? esp::CHIP_ESP32 : esp::CHIP_ESP8266),
+           options_(options), stopping_(0), paused_(0), result_(XTENSA_OK), sink_(0), sink_context_(0),
+-          wifi_peer_(0), ip_pcap_(0), tuyamcu_(0), uart_at_line_start_(true), device_control_(*this) {
++          home_tap_(0), own_tap_(0), ip_pcap_(0), tuyamcu_(0), uart_at_line_start_(true), device_control_(*this) {
+         backend_info(options.chip, info_);
+         sent_[0] = sent_[1] = sent_[2] = 0;
+         air_.owner = this;
+     }
+     ~EspBackend() {
+-        if (wifi_peer_) {
+-            wifi_peer_->close();
+-            delete wifi_peer_;
+-        }
++        wifi_air_.close();
++        delete home_tap_; delete own_tap_;
+         delete ip_pcap_;
+         delete tuyamcu_;
+     }
+@@ -178,6 +178,8 @@ public:
+             (!options_.flash_journal.empty() && !store.journal(options_.flash_journal, err)) ||
+             (!options_.cut_at.empty() && !store.cut_at(options_.cut_at, err)))
+             return false;
++        if (!options_.net_tap.empty() && !(home_tap_ = TapNet::open(options_.net_tap, err))) return false;
++        if (!options_.own_tap.empty() && !(own_tap_ = TapNet::open(options_.own_tap, err))) return false;
+         if (options_.control_port >= 0) {
+             if (!control_server_.listen(options_.control_port, err)) return false;
+             net_log(strf("[CONTROL] 127.0.0.1:%d", control_server_.port()));
+@@ -243,12 +245,12 @@ public:
+             result_ = machine_.step();
+             if ((machine_.instructions() & 1023) == 0 || result_ != XTENSA_OK) {
+                 flush_uart();
+-                if (wifi_peer_) wifi_peer_->tick(machine_.instructions());
++                wifi_air_.tick(machine_.instructions());
+             }
+             if (result_ == XTENSA_WAIT && wait_for_input) sleep_ms(1);
+             else if (result_ != XTENSA_OK) break;
+         }
+-        if (wifi_peer_) wifi_peer_->tick(machine_.instructions());
++        wifi_air_.tick(machine_.instructions());
+         flush_uart();
+         publish_status();
+         BackendStatus current = status();
+@@ -305,13 +307,28 @@ public:
+         cfg.mqtt_pubs = mqtt_pubs;
+         cfg.tls_psks = tls_psks;
+         cfg.tuya_legacy_identity_psk = tuya_legacy_identity_psk;
+-        netstack::NetStack *net = new netstack::NetStack(cfg, &EspBackend::wifi_net_log, this);
+-        net->on_frame = &EspBackend::wifi_on_frame;
+-        net->on_frame_ctx = this;
+-        wifi_peer_ = new WifiPeer(mac, net, &EspBackend::wifi_inject, this,
+-                                  &EspBackend::wifi_net_log, this, role.empty() ? "auto" : role,
+-                                  ssid, channel, pcap, &EspBackend::wifi_now_us, this,
+-                                  0, passphrase);
++        if (home_tap_) {
++            TapNet *tap = home_tap_;
++            net_log("[NET] the device's Ethernet is bridged to the host's " + options_.net_tap);
++            wifi_air_.add(new WifiPeer(mac, tap, &EspBackend::wifi_inject, this, &EspBackend::wifi_net_log, this,
++                                       role.empty() ? "auto" : role, ssid, channel, pcap, &EspBackend::wifi_now_us,
++                                       this, 0, passphrase));
++        } else {
++            netstack::NetStack *net = new netstack::NetStack(cfg, &EspBackend::wifi_net_log, this);
++            net->on_frame = &EspBackend::wifi_on_frame;
++            net->on_frame_ctx = this;
++            wifi_air_.add(new WifiPeer(mac, net, &EspBackend::wifi_inject, this,
++                                       &EspBackend::wifi_net_log, this, role.empty() ? "auto" : role,
++                                       ssid, channel, pcap, &EspBackend::wifi_now_us, this,
++                                       0, passphrase));
++        }
++        if (own_tap_) {
++            /* A station on the device's own network, when it raises one: a
++             * computer that can join it, its traffic on the host's TAP device. */
++            wifi_air_.add(new WifiPeer(Bytes("\x02\x53\x36\x30\x00\x02", 6), own_tap_, &EspBackend::wifi_inject, this,
++                                       &EspBackend::wifi_net_log, this, "sta", "", channel, "",
++                                       &EspBackend::wifi_now_us, this, 0, ""));
++        }
+     }
+     void set_pcap_ip(const std::string &path) {
+         delete ip_pcap_;
+diff --git a/src/tapnet.cpp b/src/tapnet.cpp
+new file mode 100644
+index 0000000..2f033ec
+--- /dev/null
++++ b/src/tapnet.cpp
+@@ -0,0 +1,162 @@
++#include "tapnet.h"
++#include <stdio.h>
++#include <string.h>
++#ifdef __linux__
++#include <errno.h>
++#include <fcntl.h>
++#include <linux/if.h>
++#include <linux/if_tun.h>
++#include <sys/ioctl.h>
++#include <sys/socket.h>
++#include <unistd.h>
++#endif
++
++static const size_t MAX_FRAME = 65536;
++
++TapNet *TapNet::open(const std::string &name, std::string *error)
++{
++#ifdef __linux__
++    int fd = ::open("/dev/net/tun", O_RDWR | O_NONBLOCK);
++    if (fd < 0) {
++        if (error) *error = std::string("cannot open /dev/net/tun: ") + strerror(errno);
++        return 0;
++    }
++    struct ifreq ifr;
++    memset(&ifr, 0, sizeof(ifr));
++    ifr.ifr_flags = IFF_TAP | IFF_NO_PI;
++    strncpy(ifr.ifr_name, name.c_str(), IFNAMSIZ - 1);
++    if (ioctl(fd, TUNSETIFF, &ifr) < 0) {
++        if (error) *error = "cannot attach to the TAP device " + name + ": " + strerror(errno);
++        ::close(fd);
++        return 0;
++    }
++    return new TapNet(fd, name);
++#else
++    (void)name;
++    if (error) *error = "--net-tap needs Linux's TAP devices";
++    return 0;
++#endif
++}
++
++TapNet::TapNet(int fd, const std::string &name)
++    : fd_(fd), name_(name), output_(0), output_ctx_(0), link_(false), to_host_(0), to_device_(0), dropped_(0)
++{
++#ifdef __linux__
++    fcntl(fd_, F_SETFL, fcntl(fd_, F_GETFL) | O_NONBLOCK);
++#endif
++}
++
++TapNet::~TapNet() { close(); }
++
++void TapNet::input(const Bytes &eth)
++{
++    /* A frame from the device: onto the host's network. With the TAP device
++     * down, it is lost, as on a cable not plugged in. */
++    if (eth.size() < 14 || fd_ < 0) return;
++#ifdef __linux__
++    if (::write(fd_, eth.data(), eth.size()) == (ssize_t)eth.size()) { ++to_host_; return; }
++#endif
++    ++dropped_;
++}
++
++void TapNet::drain()
++{
++#ifdef __linux__
++    char buffer[MAX_FRAME];
++    for (;;) {
++        const ssize_t n = ::read(fd_, buffer, sizeof(buffer));
++        if (n <= 0) return;
++        if (inbox_.size() >= QUEUE_LIMIT) { inbox_.pop_front(); ++dropped_; }
++        inbox_.push_back(Bytes(buffer, (size_t)n));
++    }
++#endif
++}
++
++void TapNet::tick(u64)
++{
++    if (fd_ < 0) return;
++    drain();
++    while (!inbox_.empty() && output_) {
++        const Bytes frame = inbox_.front();
++        inbox_.pop_front();
++        output_(output_ctx_, frame);
++        ++to_device_;
++    }
++}
++
++void TapNet::device_reset(u64)
++{
++    /* The device rebooted: what the host sent its old boot is dropped. The
++     * host's network, like a real one, carries on. */
++    if (fd_ >= 0) drain();
++    inbox_.clear();
++    link_ = false;
++}
++
++void TapNet::close()
++{
++#ifdef __linux__
++    if (fd_ >= 0) ::close(fd_);
++#endif
++    fd_ = -1;
++    output_ = 0;
++}
++
++/* --------------------------------------------------------------- tests */
++namespace {
++int checks;
++#define TAP_CHECK(x) do { ++checks; if (!(x)) { printf("[FAIL] tapnet line %d: %s\n", __LINE__, #x); return false; } } while (0)
++struct Delivered { std::vector<Bytes> frames; };
++void to_device(void *ctx, const Bytes &f) { ((Delivered *)ctx)->frames.push_back(f); }
++
++bool bridged()
++{
++#ifdef __linux__
++    /* A datagram socket pair keeps frame boundaries as a TAP device does, so
++     * the bridge is tested without the privileges making one takes. */
++    int pair[2];
++    TAP_CHECK(socketpair(AF_UNIX, SOCK_DGRAM, 0, pair) == 0);
++    const int host = pair[0];
++    TapNet net(pair[1], "test");
++    Delivered got;
++    net.set_output(to_device, &got);
++    const Bytes frame = H("ffffffffffffc8478c0000010806") + Bytes(28, '\0');
++    net.input(frame);
++    char buffer[2048];
++    TAP_CHECK(::recv(host, buffer, sizeof(buffer), 0) == (ssize_t)frame.size() &&
++              Bytes(buffer, frame.size()) == frame);
++    net.input(Bytes("short"));
++    TAP_CHECK(net.to_host() == 1);                          /* a runt is not passed on */
++    const Bytes reply = H("c8478c0000010200000000990800") + Bytes(41, 'E');
++    TAP_CHECK(::send(host, reply.data(), reply.size(), 0) == (ssize_t)reply.size());
++    net.tick(1000);
++    TAP_CHECK(got.frames.size() == 1 && got.frames[0] == reply);  /* delivered on tick() */
++    ::send(host, reply.data(), reply.size(), 0);
++    net.device_reset(2000);
++    net.tick(3000);
++    TAP_CHECK(got.frames.size() == 1);                      /* waiting at a reset: dropped */
++    for (unsigned i = 0; i < TapNet::QUEUE_LIMIT + 5; ++i) {
++        Bytes f = reply; f[f.size() - 1] = (char)i;
++        ::send(host, f.data(), f.size(), 0);
++        if (i % 64 == 63) { Delivered none; net.set_output(0, 0); net.tick(4000); }
++    }
++    got.frames.clear(); net.set_output(to_device, &got);
++    net.tick(4000);
++    TAP_CHECK(got.frames.size() == TapNet::QUEUE_LIMIT && net.dropped() == 5);  /* a flood is bounded */
++    net.close(); net.close();                              /* twice is harmless */
++    net.input(frame);
++    TAP_CHECK(net.to_host() == 1);
++    ::close(host);
++    std::string error;
++    TAP_CHECK(!TapNet::open("no-such-tap-device", &error) && !error.empty());
++#endif
++    return true;
++}
++}
++
++int tapnet_tests()
++{
++    checks = 0;
++    if (!bridged()) return -1;
++    return checks;
++}
+diff --git a/src/tapnet.h b/src/tapnet.h
+new file mode 100644
+index 0000000..aac0af7
+--- /dev/null
++++ b/src/tapnet.h
+@@ -0,0 +1,57 @@
++/* The device's Ethernet on a host TAP device, as a real access point bridges
++ * it: the network behind a Wi-Fi peer is then the host's (a bridge, a
++ * container's LAN with its own router), not netstack's. Port of the Python
++ * emulator's src/tapnet.py. */
++#ifndef BK_TAPNET_H
++#define BK_TAPNET_H
++
++#include "common.h"
++#include "wifipeer.h"
++#include <deque>
++
++/* Every Ethernet frame the device sends through the peer is written to the
++ * TAP device; every frame written there is delivered to the device from
++ * tick(), on device time, as netstack moves its sockets' bytes. It answers
++ * nothing itself (no ARP, DHCP or DNS): whatever is on the host's side does,
++ * as on a real LAN. The TAP device is made by the caller (ip tuntap add dev
++ * tap0 mode tap user $USER), so the emulator needs no privileges to open it.
++ * Linux only. */
++class TapNet : public WifiNet {
++public:
++    /* Frames read from the host and not yet delivered: beyond this the
++     * oldest go, as a busy access point drops them. */
++    static const size_t QUEUE_LIMIT = 512;
++    /* The existing TAP device `name`, opened; 0 with *error set otherwise. */
++    static TapNet *open(const std::string &name, std::string *error);
++    /* Over a file descriptor already open, one frame a read or write (a
++     * datagram socket in the tests); owned from here on. */
++    TapNet(int fd, const std::string &name);
++    ~TapNet();
++    void set_output(OutputFn fn, void *ctx) { output_ = fn; output_ctx_ = ctx; }
++    void input(const Bytes &eth);
++    void link_up(const Bytes &) { link_ = true; }
++    void tick(u64 now_us);
++    void device_reset(u64 now_us);
++    void close();
++    /* The host side owns every address here. */
++    void set_gateway(bool) {}
++    bool has_ip() { return true; }
++    void set_ip(const Bytes &) {}
++    u64 to_host() const { return to_host_; }
++    u64 to_device() const { return to_device_; }
++    u64 dropped() const { return dropped_; }
++private:
++    TapNet(const TapNet &);
++    TapNet &operator=(const TapNet &);
++    void drain();
++    int fd_;
++    std::string name_;
++    OutputFn output_; void *output_ctx_;
++    bool link_;
++    std::deque<Bytes> inbox_;
++    u64 to_host_, to_device_, dropped_;
++};
++
++int tapnet_tests();
++
++#endif
+diff --git a/tests/unittests.cpp b/tests/unittests.cpp
+index 8e2b1ab..239dc08 100644
+--- a/tests/unittests.cpp
++++ b/tests/unittests.cpp
+@@ -51,6 +51,7 @@ int esp_flash_store_tests();
+ int flash_store_tests();
+ int control_tests();
+ int device_control_tests();
++int tapnet_tests();
+ int esp_aes_tests();
+ int esp_cache_fault_tests();
+ int esp8266_wdev_tests();
+@@ -103,6 +104,7 @@ int main(int argc, char **argv)
+         {"flash_store", flash_store_tests},
+         {"control", control_tests},
+         {"device_control", device_control_tests},
++        {"tapnet", tapnet_tests},
+         {"esp_aes", esp_aes_tests},
+         {"esp_cache_faults", esp_cache_fault_tests},
+         {"esp8266_wdev", esp8266_wdev_tests},

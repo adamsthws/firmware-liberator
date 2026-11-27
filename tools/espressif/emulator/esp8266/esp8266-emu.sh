@@ -5,37 +5,55 @@
 # where it is published (image.sh). Its mask ROM is emulated, so no ROM image is
 # needed, and no firmware is in the image or this repository.
 #
-#   tools/espressif/emulator/esp8266/esp8266-emu.sh [--instance N] [--rebuild] COMMAND [ARGS...]
+#   tools/espressif/emulator/esp8266/esp8266-emu.sh [--instance N] [--rebuild] [--fresh] COMMAND [ARGS...]
 #
 #   esp8266-emu.sh flash [OUT]
 #                     the flash a test boots, built from files fetched where
-#                     they are published (flash.py): a Sonoff S26 on 3.8.2, into
+#                     they are published (flash.py): a Sonoff S26 on 3.8.2, its
+#                     identity made up, on the emulator's home Wi-Fi, into
 #                     captures/emulation/esp8266/flash.bin (or OUT, under this
 #                     checkout)
+#   esp8266-emu.sh device [FLASH]
+#                     a device on a home Wi-Fi of its own, the Docker network
+#                     autoflash-esp8266-emu, until stopped: its radio bridged
+#                     there, a WPA2 access point on the air, and its router .1 -
+#                     DHCP and DNS - in its container, as the Beken emulator's
+#                     (tools/repo/device-net.sh, which both run). It
+#                     starts from FLASH (default the test flash), copied into
+#                     captures/emulation/esp8266/state/ the first time; its
+#                     flash is kept there as it writes it, so it carries on as
+#                     it was left (--fresh for a new one). Its serial output is
+#                     in serial.log there, each flash write in flash.journal
+#   esp8266-emu.sh control COMMAND...
+#                     a command to the running device (its bekensim --control
+#                     port), its answer printed: one of those bekensim's
+#                     src/device_control.h lists (tools/bekensim/README.md)
 #   esp8266-emu.sh run [FLASH] [ARGS...]
-#                     boot FLASH (default captures/emulation/esp8266/flash.bin,
-#                     a path under this checkout) from its loader, on no network,
-#                     until it stops or is stopped: bekensim FLASH -chip ESP8266
-#                     --with-boot --only-uart ARGS, e.g. --flash-persist to keep
-#                     what it writes, --control 0 to handle it while it runs, or
-#                     --wifi --wifi-peer ap --wifi-ssid NAME for an access point
-#                     (bekensim --help in the image lists them)
+#                     boot FLASH (default the test flash, a path under this
+#                     checkout) from its loader, on no network, until it stops
+#                     or is stopped: bekensim FLASH -chip ESP8266 --with-boot
+#                     --only-uart ARGS (bekensim --help in the image lists them)
 #   esp8266-emu.sh test [SUITES...]
 #                     the fork's own unit tests (all, or those suites), under the
 #                     patches; the published firmware some read fetched first,
 #                     into captures/emulation/esp8266/firmwares/
 #   esp8266-emu.sh stop
-#                     the running device stopped
+#                     the device stopped, then its Docker network removed once
+#                     nothing is on it, if this tool made it
 #
 #   --instance N      another device beside the first (N = 1-99): its own
-#                     container, autoflash-esp8266-emu-N, so tests run side by side
+#                     container and network (autoflash-esp8266-emu-N) and state
+#                     (state-N/), so tests run side by side
 #   --rebuild         rebuild the image first
+#   --fresh           with device: the device as new, its state deleted
 #
 # The image is ensured first: as it is, or pulled, or built where it is not
 # published (image.sh says how). AUTOFLASH_ESP8266_EMU_IMAGE names the image
-# (default autoflash-esp8266-emu), and image.sh's own variables where to get
-# it; EMU_MAX_INSNS, when set, ends a run after that many instructions. Everything runs as your own user, with this checkout at /work, so what
-# it writes there is yours.
+# (default autoflash-esp8266-emu), AUTOFLASH_ESP8266_EMU_NETWORK the device's
+# network, kept by stop, and image.sh's own variables where to get the image;
+# EMU_MAX_INSNS, when set, ends a run after that many instructions.
+# Everything runs as your own user, with this checkout at /work, so what it
+# writes there is yours.
 set -euo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -43,7 +61,12 @@ ROOT=$(cd "$HERE/../../../.." && pwd)
 # shellcheck source=/dev/null
 . "$ROOT/tools/repo/emulator-room.sh"
 IMAGE=${AUTOFLASH_ESP8266_EMU_IMAGE:-autoflash-esp8266-emu}
-FLASH=captures/emulation/esp8266/flash.bin
+# Where its flash and devices are: captures/, or the folder AUTOFLASH_CAPTURES
+# names, as for the tool (records.CAPTURES).
+EMU=${AUTOFLASH_CAPTURES:-$ROOT/captures}/emulation/esp8266
+FLASH=$EMU/flash.bin
+# The device's control port, inside its container: its own loopback.
+CONTROL_PORT=7000
 # The firmware upstream's suites tuya_config_dump, image_loader and gpio_button
 # read, from the repository and commit tools/bekensim/UPSTREAM pins, which
 # publishes them in its firmwares/ (the source archive leaves it out). Each has
@@ -52,15 +75,16 @@ TEST_FIRMWARES=(BK7238_Tuya_IHSENO_HAZ_IR_V3_T1-3S_0.0.5.bin BK7231N_Tuya_LSC_GL
                 OpenBK7252_QIO_1.18.300.bin BK7231T_Tuya_1G_Switch_WB3S-IPEX_1.0.4.bin
                 BK7231Q_Tuya_MOES_Relay_WA2_1.1.3.bin)
 pin() { sed -n "s/^$1 //p" "$ROOT/tools/bekensim/UPSTREAM"; }
-FIRMWARES=${AUTOFLASH_CAPTURES:-$ROOT/captures}/emulation/esp8266/firmwares
+FIRMWARES=$EMU/firmwares
 
 usage() { sed -n "2,$(($(grep -n '^set -euo pipefail' "$0" | cut -d: -f1)-1))p" "$0" | sed 's/^# \{0,1\}//'; exit 2; }
-rebuild="" instance=""
+rebuild="" instance="" fresh=0
 while [ $# -gt 0 ]; do
     case "$1" in
     --instance) [ $# -ge 2 ] || { echo "--instance needs a number, 1-99" >&2; exit 2; }; instance=$2; shift ;;
     --instance=*) instance=${1#--instance=} ;;
     --rebuild) rebuild=--rebuild ;;
+    --fresh) fresh=1 ;;
     -h|--help) usage ;;
     -*) echo "unknown option $1" >&2; usage ;;
     *) break ;;
@@ -72,7 +96,17 @@ if [ -n "$instance" ]; then
     [[ $instance =~ ^[0-9]+$ ]] && [ "$instance" -ge 1 ] && [ "$instance" -le 99 ] \
         || { echo "--instance takes 1-99" >&2; exit 2; }
 fi
+[ "$fresh" = 0 ] || [ "$1" = device ] || { echo "--fresh is for device" >&2; exit 2; }
 DEVICE=autoflash-esp8266-emu${instance:+-$instance}
+STATE=$EMU/state${instance:+-$instance}
+# One this tool made is its to remove (stop); one a caller names is theirs.
+# shellcheck disable=SC2034  # read by home_network_stop
+if [ -z "${AUTOFLASH_ESP8266_EMU_NETWORK:-}" ]; then OWN_NETWORK=1; else OWN_NETWORK=0; fi
+NETWORK=${AUTOFLASH_ESP8266_EMU_NETWORK:-$DEVICE}
+# The device's network (home_network, emulator-room.sh), named when it is the
+# caller's by AUTOFLASH_ESP8266_EMU_NETWORK.
+# shellcheck disable=SC2034  # read by home_network
+NETWORK_VARIABLE=AUTOFLASH_ESP8266_EMU_NETWORK
 
 # A path under this checkout, as the container sees it.
 in_checkout() {
@@ -83,6 +117,8 @@ in_checkout() {
         *) echo "$1: not under this checkout ($ROOT)" >&2; exit 2 ;;
     esac
 }
+
+ensure() { "$HERE/image.sh" ensure "$IMAGE" $rebuild; }
 
 # The test firmware, fetched once into FIRMWARES.
 test_firmwares() {
@@ -96,7 +132,7 @@ test_firmwares() {
 # In the image, as your user, this checkout at /work, on no network;
 # IN_IMAGE_OPTIONS, docker's own options added.
 in_image() {
-    "$HERE/image.sh" ensure "$IMAGE" $rebuild
+    ensure
     local tty=() env=()
     [ -t 0 ] && [ -t 1 ] && tty=(-it)
     # bekensim's own limit on a run's length, when you set it.
@@ -113,10 +149,42 @@ case "$command" in
         # On this computer, as the Beken emulator's dump is fetched: the
         # image has no network.
         [ $# -le 1 ] || usage
-        in_checkout "${1:-$ROOT/$FLASH}" >/dev/null
-        python3 -I "$HERE/flash.py" "${1:-$ROOT/$FLASH}" ;;
+        in_checkout "${1:-$FLASH}" >/dev/null
+        python3 -I "$HERE/flash.py" "${1:-$FLASH}" ;;
+    device)
+        [ $# -le 1 ] || usage
+        from=${1:-$FLASH}
+        if [ "$fresh" = 1 ]; then
+            docker stop -t 30 "$DEVICE" >/dev/null 2>&1 || true
+            case "$STATE" in "$EMU"/state*) rm -rf "$STATE" ;; esac
+            echo "$DEVICE is new: its state is gone; it starts again from $from." >&2
+        fi
+        mkdir -p "$STATE"
+        if [ ! -f "$STATE/flash.bin" ]; then
+            [ -f "$from" ] || { echo "$from: no such flash (esp8266-emu.sh flash builds the test one)" >&2; exit 2; }
+            cp "$from" "$STATE/flash.bin"
+        fi
+        mapfile -t home < <(python3 -I "$HERE/flash.py" --home-wifi)
+        ensure; home_network
+        docker run -d --rm --init --name "$DEVICE" --network "$NETWORK" --cap-add NET_ADMIN --device /dev/net/tun \
+            -v "$ROOT:/work:ro" -v "$STATE:/state" \
+            -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" -e DEVICE_FAMILY=esp8266 \
+            -e DEVICE_FLASH=/state/flash.bin -e DEVICE_SSID="${home[0]}" -e DEVICE_PASSWORD="${home[1]}" \
+            -e DEVICE_CONTROL_PORT="$CONTROL_PORT" \
+            --entrypoint bash "$IMAGE" /work/tools/repo/device-net.sh >/dev/null
+        echo "The device is starting as $DEVICE on $NETWORK, its router at $(home_network_subnet).1; its serial output is in" >&2
+        echo "${STATE#"$ROOT"/}/serial.log; esp8266-emu.sh${instance:+ --instance $instance} stop ends it." >&2 ;;
+    control)
+        [ $# -gt 0 ] || usage
+        docker exec -i "$DEVICE" python3 -I -c '
+import socket, sys
+with socket.create_connection(("127.0.0.1", int(sys.argv[1])), timeout=10) as s:
+    s.sendall((" ".join(sys.argv[2:]) + "\n").encode())
+    answer = s.makefile().readline().strip()
+print(answer)
+sys.exit(0 if answer.startswith("ok") else 1)' "$CONTROL_PORT" "$@" ;;
     run)
-        flash=$ROOT/$FLASH
+        flash=$FLASH
         if [ $# -gt 0 ] && [ "${1#-}" = "$1" ]; then flash=$1; shift; fi
         [ -f "$flash" ] || { echo "$flash: no such flash (esp8266-emu.sh flash builds the test one)" >&2; exit 2; }
         work=$(in_checkout "$flash")
@@ -129,7 +197,8 @@ case "$command" in
         in_image unittests "$@" ;;
     stop)
         [ $# -eq 0 ] || usage
-        docker stop "$DEVICE" >/dev/null 2>&1 || true ;;
+        docker stop -t 30 "$DEVICE" >/dev/null 2>&1 || true
+        home_network_stop ;;
     *)
         usage ;;
 esac

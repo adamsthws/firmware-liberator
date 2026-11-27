@@ -189,7 +189,7 @@ home_network_subnet() {
 # sweeps the network it is on at its real size, and Docker's default is a /16.
 # Its gateway is .254 and Docker hands out .128 and up, so .1-.127 are the
 # device's home network's own: its router .1 and the device's pool
-# (tools/beken/emulator/device-net.sh). Made once, on a subnet neither this
+# (tools/repo/device-net.sh). Made once, on a subnet neither this
 # computer's routes nor another Docker network use, and kept. A caller's own
 # network is named by the variable NETWORK_VARIABLE names.
 home_network() {

@@ -112,6 +112,36 @@ function in `eagle.rom.addr.v6.ld`.
   answers), for the Beken backend to take later; until then it refuses
   `--control` and the flash options.
 
+### The air and the network (both chips)
+
+The Python emulator's patches 0005-0007 (a TAP device, several peers,
+unheard frames) are ported here, chip-neutral, so the Beken image takes
+them as it is when it moves; the ESP backend uses them now, and the Beken
+backend refuses their options until it does.
+
+- **`0013-wifi-handshake-as-an-ap-runs-it`**: message 1 of the four-way
+  handshake sent again, a second apart, four times (an ESP8266 station drops
+  the first), and an EAPOL frame taken at its own length (it carries the
+  FCS after it, and the MIC never matched).
+- **`0014-esp8266-ccmp-frames-through-the-mac`**: the MAC's CCMP engine, as
+  the Beken MAC model does its own: a frame the SDK hands it to encrypt goes
+  on the air as what it carries; one the peer's link carried is delivered as
+  the MAC delivers one decrypted, its CCMP header (the group key's id, 1,
+  for a group address) and MIC room added.
+- **`0015-wifi-several-peers-unheard-frames-unacknowledged`**: `WifiAir`, every
+  peer on the air at once, and whether a frame was acknowledged; a station
+  peer taking only its own network's frames and losing it after 3 s of
+  silence, and dropping its own frames an access point sends back; a peer
+  off the air, and an access point deauthenticating a station it forgot
+  (reason 7).
+- **`0016-esp-radio-bridged-to-a-tap-device`**: `TapNet`, a peer's network
+  on a host TAP device (`--net-tap`), and a station on the device's own
+  network on another (`--own-tap`).
+- **`0017-esp-router-and-clock-on-control-port`**: `router off|on
+  [PASSWORD]` and `clock hold|free` on the control port, and `--hold-clock`:
+  the device's time never ahead of the wall's. The router is whichever peer
+  a backend gives `DeviceControl` as its home access point.
+
 ## Changing the fork
 
 Extract the archive (`captures/emulation/cache/bekenemulator-<commit>.tar.xz`)

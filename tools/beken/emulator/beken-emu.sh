@@ -279,7 +279,7 @@ case "${1:-}" in
             -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" -e DEVICE_TRACE="${DEVICE_TRACE:-}" \
             -e DEVICE_WALL_CLOCK="${DEVICE_WALL_CLOCK:-}" \
             -e AUTOFLASH_BEKEN_EMU_FLASH_DEVICE="${AUTOFLASH_BEKEN_EMU_FLASH_DEVICE:-}" ${home_wifi[@]+"${home_wifi[@]}"} \
-            --entrypoint bash "$IMAGE" /work/tools/beken/emulator/device-net.sh >/dev/null
+            --entrypoint bash "$IMAGE" /work/tools/repo/device-net.sh >/dev/null
         echo "The device is starting as $DEVICE on $NETWORK, its router at $(home_network_subnet).1; its serial output is in" >&2
         echo "${DEVICE_STATE#"$ROOT"/}/serial.log; docker stop $DEVICE ends it." >&2
         # A run needs the device in its account, which the stub only has once
