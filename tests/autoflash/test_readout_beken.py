@@ -112,6 +112,23 @@ class RoundTripTests(unittest.TestCase):
         self.assertEqual(order, ["deliver", "wait", "read", "restoring stage", "revert", ("sonoff", "192.0.2.60")])
         self.assertEqual((len(flash), info, back), (rb.WHOLE_FLASH, {"openbeken": "obk", "chipset": "BK7238"}, True))
 
+    def test_the_wait_for_sonoff_looks_for_the_reader_where_it_answered(self):
+        # Found at another address than the device had (a new lease), or there
+        # already from a readout stopped part way: the wait looks there.
+        for already, found, host in ((False, "192.0.2.61", "192.0.2.61"), (True, None, "192.0.2.60")):
+            with self.subTest(already=already), mock.patch.object(rb.prompts, "warning_box"), \
+                    mock.patch.object(rb.prompts, "require_word", return_value=True), \
+                    mock.patch.object(rb.openbeken, "is_readout", return_value=already), \
+                    mock.patch.object(rb, "deliver_readout"), \
+                    mock.patch.object(rb, "wait_for_openbeken", return_value=found), \
+                    mock.patch.object(rb.openbeken, "info", return_value={}), \
+                    mock.patch.object(rb, "read_whole_flash", return_value=b"\xff" * rb.WHOLE_FLASH), \
+                    mock.patch.object(rb.records, "save_beken_backup", return_value=(None, False)), \
+                    mock.patch.object(rb, "revert_to_sonoff"), \
+                    mock.patch.object(rb, "wait_for_sonoff", return_value=True) as waited:
+                rb.read_out(self.ctx, "FWSW-01-S61-BK7238", "1.0.2", self.device, self.found)
+            waited.assert_called_once_with(self.ctx, "1000abcdef", host=host)
+
     def test_the_record_says_the_reader_stands_in_for_sonoff_until_it_is_fetched_back(self):
         # So a Ctrl-C meanwhile ends by saying to run the readout again: on a
         # Beken device, switching it off and on starts the reader, not Sonoff.
