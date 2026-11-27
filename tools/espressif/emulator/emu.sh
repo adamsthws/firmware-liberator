@@ -398,12 +398,16 @@ EOF
 }
 { read -r kind; read -r psram; read -r adc; } < <(kind_of "${product:-$(record_seen product_model)}" \
     "$SRC/flash.bin" "$(record_seen device_kind)")
-# QEMU for the dual-core ESP32 takes more than the 256 MB the ESP32-C3's stays
-# in: over it, the kernel kills QEMU part way through a download, which looks
-# like the device restarting. Measured through every classic ESP32's conversions it
-# peaked at 250 MB, so 350 MB is its limit.
-memory=256m; [ "$chip" = esp32 ] && memory=350m
-# What one was measured to use with its computer (C3 146 MB, classic ESP32 249 MB), plus 100.
+# Over its cap the kernel kills the container's biggest process, QEMU, part
+# way through, which looks like the device restarting itself (board.py says so
+# in the log). Each cap is the most measured, less page cache (which the
+# kernel takes back first), and some 15% more: an ESP32-C3's, an S60 found on
+# its own network, 216 MB; a classic ESP32's, dual-core, a MINIR4 read out
+# found on its own network, 372 MB, which at 350 MB it ran at the edge of.
+memory=256m; [ "$chip" = esp32 ] && memory=440m
+# What one was measured to use with its computer through a conversion (C3 146 MB,
+# classic ESP32 249 MB), plus 100: not raised for the most found on its own
+# network (above), which the cap holds, so as many start side by side as before.
 room=250; [ "$chip" = esp32 ] && room=350
 wait_for_room "$room"
 # The API's own code beside it, for the tool's readouts (emulator-room.sh), as
