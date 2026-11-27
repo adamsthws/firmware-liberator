@@ -222,6 +222,12 @@ counterpart of one of that emulator's patches.
   (`tests/testcase_data.cpp`) are generated from its Python suite and left
   as they are: each change these patches make to one is in
   `tests/testcase_moved.cpp`, with why, applied as the runner starts.
+- **`0025-beken-slow-tick-keeps-the-device-clock`** (Python's 0008): each
+  slow tick, which raises Timer 3's fixed tick, is due a period after the
+  last was due, not after the chunk it came in, so the firmware's clock
+  keeps the device's, and a meter counting pulses over a second of it reads
+  true. Twelve self-test cases that hang on timing alone are re-recorded,
+  each with why.
 
 ## Changing the fork
 
