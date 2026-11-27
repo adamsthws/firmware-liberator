@@ -67,6 +67,9 @@ check.
   readout again puts it back. Before, it waited five minutes for eWeLink to
   show the device online, then said to switch it off and on, which starts the
   readout firmware again.
+- A conversion whose command to fetch the installer eWeLink turned down, for
+  any reason but a device busy with an update, says so and to try again in a
+  few minutes. Before, it put that down to this computer's firewall.
 
 ## 3.3.0
 

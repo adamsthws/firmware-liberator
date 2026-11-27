@@ -240,6 +240,10 @@ def until_online(device: dict, look_again, *, sleep=time.sleep, say=print) -> di
 # never asked to fetch the installer, so it never came - which the run must
 # not blame on this computer's firewall (tools.autoflash.routes.espressif.installer.bridge_failure_advice).
 NOT_SENT = "The upgrade command was not sent: nothing reached the device."
+# Why a send stopped where eWeLink turned its command down, its error after
+# it: the device was never asked, BUSY among them. Not a command sent again,
+# which the first, still going, outweighs.
+REJECTED = "Cloud rejected upgrade command"
 
 # A command the device lost is not passed on again by eWeLink: seen after a power
 # cut part way through the download, the device back online and nothing more asked
@@ -415,7 +419,7 @@ def deliver(*, account: Account, device_id: str,
                     resending.heard(msg, time.monotonic())
                     # A send again refused is no worse than the first still going.
                     if sends == 1 and msg.get("sequence") == seq and msg.get("error", 0) != 0:
-                        raise EwelinkError(f"Cloud rejected upgrade command: error {msg['error']}")
+                        raise EwelinkError(f"{REJECTED}: error {msg['error']}")
                 except socket.timeout:
                     pass
                 except WebSocketError as exc:

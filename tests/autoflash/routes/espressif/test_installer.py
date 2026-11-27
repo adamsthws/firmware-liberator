@@ -152,6 +152,12 @@ class BackOnSonoffTests(unittest.TestCase):
         sent = ["Upgrade command sent with owner-controlled private-LAN URLs."]
         self.assertEqual(self.advice(sent, downloaded_from="192.0.2.10", listen_ip="192.0.2.11"), "FIREWALL")
 
+    def test_a_command_ewelink_turned_down_otherwise_does_not_blame_the_firewall(self):
+        advice = self.advice(["Cloud: upgrade command rejected (error 406)",
+                              "ERROR: Cloud rejected upgrade command: error 406"])
+        self.assertNotIn("FIREWALL", advice)
+        self.assertIn("eWeLink turned the command to fetch the installer down", advice)
+
     def test_a_device_busy_with_an_update_cut_off_is_to_be_switched_off_and_on(self):
         # The Beken S61 answers so (error 410); the S60 leaves eWeLink instead.
         advice = self.advice(["Cloud: upgrade command rejected (error 410)"])
