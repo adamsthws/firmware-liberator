@@ -755,6 +755,50 @@ def record(command: list[str], size: tuple[int, int], live: bool,
     started, written, stopping = time.monotonic(), bytearray(), False
     decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
     screen = Screen(*size)
+
+    def weigh(answered):
+        """Do the answer due on the screen as it is, if any: the question
+        last answered, as it was on the screen, given and returned."""
+        asked = question(screen)
+        # A question waits with the cursor on its row: not once an
+        # Enter has moved it on, nor as its row is being redrawn.
+        at_prompt = screen.row == screen.last_row()
+        # Where the question's prompt is: the row above for a password's
+        # field or a hint under it - drawn after the prompt, perhaps once
+        # it was answered (seen: answered on "Password:" alone, then
+        # again as its field appeared under it).
+        prompt_row = screen.row - ("\n" in asked)
+        # Only a question waiting is weighed: as the answered one's row
+        # is redrawn, none is (its field erased for a moment, say).
+        if answered is not None and at_prompt and waiting(asked) \
+                and (prompt_row != answered[0] or screen.wiped > answered[1]):
+            # Another question: on another row, or on rows wiped since
+            # - one asked again just as it was, a password not taken,
+            # is answered again. Not the one answered, redrawn as the
+            # tool takes the answer (a password's field filling in):
+            # seen looking as it did, and answered twice.
+            answered = None
+        for answer in answers:
+            if answer.anywhere:
+                # Typed again only once written anew since: still on the
+                # screen, it was seen already.
+                if answer.due(screen, written):
+                    time.sleep(0.5)
+                    answer.act(pid, fd)
+                    answer.typed_at.append(len(written))
+                    answer.left -= 1
+                    return answered
+                continue
+            if at_prompt and waiting(asked) and answered is None and answer.left \
+                    and answer.when.search(asked):
+                time.sleep(0.5)   # as a person reads it
+                answer.act(pid, fd)
+                answer.typed_at.append(len(written))
+                answer.left -= 1
+                answered = (prompt_row, screen.wiped)
+                break
+        return answered
+
     answered = None   # the question last answered, as it was on the screen
     while True:
         try:
@@ -764,18 +808,14 @@ def record(command: list[str], size: tuple[int, int], live: bool,
                     timed_out(len(written))
                 os.kill(pid, signal.SIGTERM)  # the tool tidies up on SIGTERM too
             if not select.select([fd], [], [], 0.5)[0]:
-                # Nothing written meanwhile: one to do wherever it shows is
-                # done once it is due all the same, as a person acts on a
-                # screen that stays as it is - the tool waiting with no clock
-                # (seen: the join of the device's own network held back two
-                # minutes, until the tool's hint came, and once for good).
-                for answer in answers:
-                    if answer.anywhere and answer.due(screen, written):
-                        time.sleep(0.5)
-                        answer.act(pid, fd)
-                        answer.typed_at.append(len(written))
-                        answer.left -= 1
-                        break
+                # Nothing written meanwhile: the screen is weighed all the
+                # same, as a person acts on a screen that stays as it is - the
+                # tool waiting with no clock (seen: the join of the device's
+                # own network held back two minutes, until the tool's hint
+                # came, and once for good). A question that came in the chunk
+                # an answer wherever it shows acted on is answered so too.
+                if answers:
+                    answered = weigh(answered)
                 continue
             try:
                 chunk = os.read(fd, 65536)
@@ -787,46 +827,8 @@ def record(command: list[str], size: tuple[int, int], live: bool,
             if live:
                 os.write(sys.stdout.fileno(), chunk)
             if answers:
-                text = decoder.decode(chunk)
-                screen.feed(text)
-                asked = question(screen)
-                # A question waits with the cursor on its row: not once an
-                # Enter has moved it on, nor as its row is being redrawn.
-                at_prompt = screen.row == screen.last_row()
-                # Where the question's prompt is: the row above for a password's
-                # field or a hint under it - drawn after the prompt, perhaps once
-                # it was answered (seen: answered on "Password:" alone, then
-                # again as its field appeared under it).
-                prompt_row = screen.row - ("\n" in asked)
-                # Only a question waiting is weighed: as the answered one's row
-                # is redrawn, none is (its field erased for a moment, say).
-                if answered is not None and at_prompt and waiting(asked) \
-                        and (prompt_row != answered[0] or screen.wiped > answered[1]):
-                    # Another question: on another row, or on rows wiped since
-                    # - one asked again just as it was, a password not taken,
-                    # is answered again. Not the one answered, redrawn as the
-                    # tool takes the answer (a password's field filling in):
-                    # seen looking as it did, and answered twice.
-                    answered = None
-                for answer in answers:
-                    if answer.anywhere:
-                        # Typed again only once written anew since: still on the
-                        # screen, it was seen already.
-                        if answer.due(screen, written):
-                            time.sleep(0.5)
-                            answer.act(pid, fd)
-                            answer.typed_at.append(len(written))
-                            answer.left -= 1
-                            break
-                        continue
-                    if at_prompt and waiting(asked) and answered is None and answer.left \
-                            and answer.when.search(asked):
-                        time.sleep(0.5)   # as a person reads it
-                        answer.act(pid, fd)
-                        answer.typed_at.append(len(written))
-                        answer.left -= 1
-                        answered = (prompt_row, screen.wiped)
-                        break
+                screen.feed(decoder.decode(chunk))
+                answered = weigh(answered)
         except KeyboardInterrupt:
             os.kill(pid, signal.SIGINT)  # passed on: the tool stops cleanly, as at a keyboard
     os.close(fd)

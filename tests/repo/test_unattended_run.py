@@ -712,6 +712,27 @@ class StandInTests(unittest.TestCase):
         self.assertIn(b"joined", written)
         self.assertNotIn(b"never joined", written)
 
+    def test_a_question_written_with_an_answer_due_anywhere_is_answered_while_the_run_waits(self):
+        import tempfile
+        # One chunk holding both: the router switched on as its note shows
+        # writes nothing, and the question under it, the tool then waiting at
+        # it, was answered only at the run's next output - none came.
+        with tempfile.TemporaryDirectory() as directory:
+            router = Path(directory, "router")
+            script = textwrap.dedent("""
+                import os, sys
+                os.write(1, b"Switch the router on\\nWi-Fi network name: ")   # one write, one chunk
+                print("got", sys.stdin.readline().strip(), flush=True)
+            """)
+            answers = [unattended_run.Answer("Switch the router on", router="on", anywhere=True),
+                       unattended_run.Answer("Wi-Fi network name", type="home\r")]
+            with mock.patch.dict(os.environ, {unattended_run.ROUTER_FILE: str(router)}):
+                code, written = unattended_run.record([sys.executable, "-c", script], (80, 24), live=False,
+                                                      timeout=10, answers=answers)
+            self.assertEqual(router.read_text(encoding="utf-8"), "on\n")
+        self.assertEqual(code, 0, written)
+        self.assertIn(b"got home", written)
+
     def test_an_answer_that_fails_is_kept_with_why_and_the_run_goes_on(self):
         import tempfile
         script = 'import time\nprint("Join the device\'s setup network", flush=True)\ntime.sleep(2)\nprint("done")\n'
