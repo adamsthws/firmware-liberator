@@ -38,6 +38,8 @@ neither keeps a copy:
   mode (user1, user2) or enhanced (any address, with a fallback).
 - **`esp8266_stores.py`** - the settings and factory stores Sonoff's ESP8266
   firmware keeps, read and written as it does, under the key its app carries.
+- **`esp8266_tasmota.py`** - when a Tasmota update may start: once Tasmota
+  has erased its power-cycle counter, which lies where the update is staged.
 
 ## Reading a device
 
