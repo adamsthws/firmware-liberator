@@ -22,6 +22,7 @@ started (docs/espressif-research.md, seen in the emulator).
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass
 
 SECTOR = 0x1000
@@ -41,8 +42,33 @@ SIZE_MAPS = {0: (0x80000, 0x41000), 2: (0x100000, 0x81000), 3: (0x200000, 0x8100
 PARAMS_STATION_MAC, PARAMS_AP_SSID = 0x492, 0xB4
 # The boot parameter versions whose choice has been seen: 7, Sonoff's
 # boot_v1.7's. port.c treats others otherwise (4, and 2 and 0x1f as it
-# writes), and a boot.bin not seen may too: refused, not guessed.
+# writes), and a boot.bin not seen may too: refused, not guessed. 1.3 to
+# 1.6 were seen only with the two settings the stock updater writes (user1,
+# user2), not every combination port.c's rule covers, so they stay out.
 VERSIONS_SEEN = (7,)
+# What precedes the version in the line boot.bin prints as it starts.
+BOOT_VERSION = b"2nd boot version : "
+# The boot.bins the probe was run on, each by the version string it prints
+# and the SHA-256 of its sector 0 as flashed (the image, erased to 4096
+# bytes) with header bytes 2-3 zeroed (flash mode, size and frequency, set
+# per device), and the version number each keeps in its boot parameter.
+# Each read the probe in enhanced mode and started the high link, with the
+# helper at user1 and at user2, on a 1 MB flash, size map 2
+# (docs/espressif-research.md, "Probing an unknown boot.bin"). Sonoff's
+# boot.bin is 1.7's. boot_v1.2 is not here: it keeps the slot in the
+# parameter's whole low nibble, refuses the probe's ("error user bin flag")
+# and starts nothing. A boot.bin not listed gets option A, which writes no
+# boot parameter.
+PROBE_TESTED = {
+    ("1.3(b3)", "9917369e94f108aebb3b537dde979cff7209f8fe3d6aca6a7ee45bed9ff20821"): 3,
+    ("1.4(b1)", "ea13a9c46fb1c986292aafba1199b15f5cfd5976aa1d3649af6caf29b9399d6c"): 4,
+    ("1.5", "028ad72117adc8ebc7b6c8bb891b8a8d56096430e1f1d9c4267356a842ba6f92"): 5,
+    ("1.6", "a0aa2ad9027d24235d2cd50b19f387c072d1e2f63126c4ad976aeaa4324f3063"): 6,
+    ("1.7(5d6f877)", "3909e8ac07ed53f732fec531e77182ba570f17cc196dbb552bf4d70c4fb716d7"): 7,
+}
+# The one layout the probe was run on: size map 2, 1 MB, user2 at 0x81000.
+# Another moves user2 and the parameters, and was not tried.
+PROBE_SIZE_MAP = 2
 
 
 @dataclass(frozen=True)
@@ -134,3 +160,69 @@ def normal(param: bytes, user2: bool) -> bytes:
     out[0] = (out[0] & ~7 & 0xFF) | (5 if user2 else 4)
     out[1] |= 0x80
     return bytes(out) + param[8:]
+
+
+def start_plan(sector0: bytes, param: bytes) -> str:
+    """How a conversion starts on the boot.bin in `sector0` whose live boot
+    parameter is `param`: "probe" where that boot.bin is one the probe was
+    run on and the parameter carries its version number, else "option-a"
+    (a version not tested, boot_v1.2, no readable version)."""
+    if len(sector0) != SECTOR or sector0[0] != 0xE9 or sector0[3] >> 4 != PROBE_SIZE_MAP:
+        return "option-a"
+    version = PROBE_TESTED.get((boot_version(sector0), sector_hash(sector0)))
+    return "probe" if version is not None and param[1] & 0x1F == version else "option-a"
+
+
+def sector_hash(sector0: bytes) -> str:
+    """The SHA-256 PROBE_TESTED knows a boot.bin by: its sector 0 with header
+    bytes 2-3 (flash mode, size and frequency) zeroed."""
+    masked = bytearray(sector0)
+    masked[2:4] = b"\0\0"
+    return hashlib.sha256(masked).hexdigest()
+
+
+def probe(sector0: bytes, param: bytes, current: int, high: int, at: Layout) -> bytes:
+    """The probe of an unknown boot.bin's enhanced mode: `param` set so that
+    read in enhanced mode it starts `high`, falling back to `current`, and
+    read in normal mode it names `current`'s user slot. Either reading
+    starts a helper; which link comes up says which mode it read
+    (`probe_outcome`). Refused unless `start_plan` says to probe: its
+    version number stays the boot.bin's own, which a boot.bin up to 1.6 that
+    finds another rewrites to its own and user1 before it starts anything."""
+    if start_plan(sector0, param) != "probe":
+        raise ValueError(f"boot.bin {boot_version(sector0) or '(no version)'} with a parameter of version "
+                         f"{param[1] & 0x1F}: not one the probe was run on")
+    if at != layout_of(PROBE_SIZE_MAP):
+        raise ValueError(f"a {at.size // 0x100000} MB layout, user2 at 0x{at.user2:x}: the probe was tried on "
+                         f"size map {PROBE_SIZE_MAP} alone")
+    if current not in (USER1, at.user2):
+        raise ValueError("the probe falls back to the helper where it runs: user1 or user2")
+    if not SECTOR <= high < at.params[0]:
+        raise ValueError(f"the high link 0x{high:x} is outside the flash's apps: past boot.bin's "
+                         f"sector, before the parameters at 0x{at.params[0]:x}")
+    out = bytearray(enhanced(param, high, current)[:8])
+    out[0] = (out[0] & ~3 & 0xFF) | (1 if current == at.user2 else 0)
+    return bytes(out) + param[8:]
+
+
+def probe_outcome(started: int, current: int, high: int) -> bool:
+    """Whether the probe found enhanced mode: True if the helper came up at
+    `high`, False if at `current`. Anything else is a boot.bin that read the
+    probe a third way, and the probe is not safe on it."""
+    if started not in (current, high):
+        raise ValueError(f"the probe started 0x{started:x}, neither the helper's link 0x{current:x} "
+                         f"nor 0x{high:x}: a boot.bin it is not safe on")
+    return started == high
+
+
+def boot_version(sector0: bytes) -> str | None:
+    """The version boot.bin prints as it starts ("2nd boot version : 1.7(5d6f877)"),
+    read from its image in sector 0, the whole 4096 bytes of it; None if it
+    holds none, ended by its newline within the sector."""
+    if len(sector0) != SECTOR:
+        return None
+    at = sector0.find(BOOT_VERSION)
+    end = sector0.find(b"\n", at + len(BOOT_VERSION)) if at >= 0 else -1
+    if end < 0:
+        return None
+    return sector0[at + len(BOOT_VERSION):end].decode("ascii", "replace").strip()

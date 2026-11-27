@@ -1133,6 +1133,45 @@ then started again:
 Until sector 0, boot.bin still starts the app the parameters name, whatever
 is half written at 0x1000: it checks only the image it starts.
 
+## Probing an unknown boot.bin (ESP8266)
+
+A Sonoff whose boot.bin is not Sonoff's boot_v1.7 gets option A, which writes
+no boot parameter. The probe can let it take C1 instead: one parameter that,
+read in enhanced mode, starts the helper's high link, falling back to the
+helper's own, and read in normal mode names the helper's own slot
+(`tools/espressif/esp8266_boot.py`, `probe`). Whichever link comes up says
+which mode the boot.bin read (`probe_outcome`).
+
+Every boot.bin in Espressif's two SDK repositories on GitHub,
+ESP8266_NONOS_SDK and ESP8266_RTOS_SDK, was run in the emulator on the S26's
+flash, with the throw-away apps of the section above: boot_v1.2, 1.6 and 1.7
+from ESP8266_NONOS_SDK (commit 90c641efe), 1.3(b3), 1.4(b1) and 1.5 from
+ESP8266_RTOS_SDK (commits ec75c85f9, 7824323c0, dba89f9ab), fetched at run
+time. Earlier SDKs' downloads (boot_v1.1, and builds of 1.2 and later that
+differ from these) were not tried: the probe's gate, which knows each
+image tried by its hash, keeps them out. Sonoff's boot.bin is the published 1.7. Each parameter carried
+the boot.bin's own version number: a boot.bin from 1.3 to 1.6 that finds
+another rewrites the parameter to its own version and user1 before it starts
+anything.
+
+| boot.bin (the version it prints) | Normal mode | User1 broken | Enhanced mode | Its start broken | The probe |
+|---|---|---|---|---|---|
+| 1.2 | user1, user2 | nothing starts | refused: "error user bin flag" | - | refused, nothing starts |
+| 1.3(b3) | user1, user2 | "backup boot failed", nothing starts | 0xA6000 | the fallback | enhanced, from user1 and user2 |
+| 1.4(b1) | user1, user2 | "backup boot failed", nothing starts | 0xA6000 | the fallback | enhanced, from user1 and user2 |
+| 1.5 | user1, user2 | user2 | 0xA6000 | the fallback | enhanced, from user1 and user2 |
+| 1.6 | user1, user2 | user2 | 0xA6000 | the fallback | enhanced, from user1 and user2 |
+| 1.7(5d6f877) | user1, user2 | user2, after four tries | 0xA6000 | the fallback, after four tries | enhanced, from user1 and user2 |
+
+boot_v1.2 keeps the slot in the parameter's whole low nibble (0 user1, 1
+user2) and refuses anything else, the probe's enhanced bit included, so on
+it the probe starts nothing. The probe therefore runs only on a boot.bin
+whose version string is one in this table but 1.2 and whose sector 0 is the
+image tried (by its hash, the header's flash settings left out), on a 1 MB
+flash (size map 2, the one layout tried), with a parameter of its own
+version (`PROBE_TESTED`, `start_plan`); any other, or none readable, gets
+option A.
+
 ## What a backup logs
 
 `tools/espressif/device_facts.py` logs the chip and its revision, secure boot,
