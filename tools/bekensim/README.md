@@ -271,6 +271,11 @@ counterpart of one of that emulator's patches.
   firmware: what a firmware needs of an emulator to run as on its device,
   given as data by a tool that reads the firmware, with no code per
   firmware here. Chip-neutral: a `HookCpu` is one architecture's hands.
+- **`0035-beken-hooks-on-the-arm-cpu`**: a Beken device's hands
+  (`beken_hooks.h`, on its ARM968: a return to LR, a call returning to the
+  vector at 0x4, its registers put back), `--hooks FILE`, and the control
+  port's `hooks`, `hooks load PATH` and `hooks clear [ID]`. The ESP backend
+  refuses `--hooks` until an Xtensa CPU's hands are written.
 
 ## Changing the fork
 

@@ -1,0 +1,682 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Adam Matthews <52178922+adamsthws@users.noreply.github.com>
+Date: Fri, 27 Nov 2026 20:30:03 +0000
+Subject: [PATCH] beken: the firmware's hooks on the ARM CPU, from a file and
+ the control port
+
+The hook engine (0034) given a Beken device's hands, ArmHookCpu
+(beken_hooks.h): r0-r12, sp, lr, pc and cpsr by name; a Thumb address's bit 0 dropped where its instruction is
+(code_address); memory as Unicorn's
+mem_read and mem_write had it, past the peripherals' hooks; a return to LR
+in the state its bit 0 says; a call returning to the undefined-
+instruction vector at 0x4, which the firmware never runs, its whole
+register state put back there, as the Python emulator's StockHooks had
+it.
+
+- The CPU stops at each rule's address before its instruction (its PC
+  watch, which --trace-pc shares: on_watch runs the hooks there, then the
+  trace).
+- --hooks FILE reads the rules before the run; a file in error is refused
+  with why. The ESP backend refuses it: the engine is chip-neutral, and
+  an Xtensa CPU's hands are not written yet.
+- The control port's hooks lists each rule's counts, hooks load PATH
+  replaces them and hooks clear [ID] drops them, for every backend that
+  has hooks (DeviceControl::Device::hooks); the Beken device has.
+- A hook's line to the serial output goes in order with the UART's
+  (serial_line).
+
+test_hooks_on_the_arm_cpu (test_gpio_emulator.cpp: a rule before its
+instruction, a return, two calls and the way back), the control port's
+hooks (test_device_control.cpp) and --hooks (test_backends.cpp) fail
+without it.
+---
+ Makefile                           |   1 +
+ src/beken/beken_backend.cpp        |  10 ++-
+ src/beken/beken_device.h           |   2 +
+ src/beken/beken_hooks.cpp          | 100 +++++++++++++++++++++++++++++
+ src/beken/beken_hooks.h            |  32 +++++++++
+ src/beken/emulator.cpp             |  41 ++++++++++--
+ src/beken/emulator.h               |  17 +++++
+ src/cli.cpp                        |   6 +-
+ src/device_control.cpp             |  14 +++-
+ src/device_control.h               |   8 +++
+ src/emulator_options.h             |   1 +
+ src/esp/esp_backend.cpp            |   2 +
+ tests/beken/test_gpio_emulator.cpp |  68 ++++++++++++++++++++
+ tests/test_backends.cpp            |  28 ++++++++
+ tests/test_device_control.cpp      |  34 +++++++++-
+ 15 files changed, 354 insertions(+), 10 deletions(-)
+ create mode 100644 src/beken/beken_hooks.cpp
+ create mode 100644 src/beken/beken_hooks.h
+
+diff --git a/Makefile b/Makefile
+index a4c49bd..755cabd 100644
+--- a/Makefile
++++ b/Makefile
+@@ -63,6 +63,7 @@ ARM_SRC := \
+ 
+ BEKEN_SRC := \
+     src/beken/chips.cpp \
++    src/beken/beken_hooks.cpp \
+     src/beken/beken_crypto.cpp \
+     src/beken/gpio.cpp \
+     src/beken/periph.cpp \
+diff --git a/src/beken/beken_backend.cpp b/src/beken/beken_backend.cpp
+index d87a94c..57f945f 100644
+--- a/src/beken/beken_backend.cpp
++++ b/src/beken/beken_backend.cpp
+@@ -30,8 +30,16 @@ public:
+     {
+         backend_info(machine->chip->name, info_);
+     }
+-    /* --control PORT and --hold-clock, answered and kept at each slow tick. */
++    /* --hooks, --control PORT and --hold-clock, answered and kept at each slow tick. */
+     bool handle(const BuildOptions &options, std::string *err) {
++        if (!options.hooks.empty()) {
++            std::string why;
++            if (!machine_->hooks.load_file(options.hooks, &why)) {
++                if (err) *err = "--hooks " + options.hooks + ": " + why;
++                return false;
++            }
++            machine_->hooks_changed();
++        }
+         if (options.hold_clock)
+             device_.clock().hold(true, 0);
+         if (options.control_port >= 0) {
+diff --git a/src/beken/beken_device.h b/src/beken/beken_device.h
+index 7f64725..dceacde 100644
+--- a/src/beken/beken_device.h
++++ b/src/beken/beken_device.h
+@@ -24,6 +24,8 @@ public:
+     /* The station on the device's own network, once attached (--own-tap). */
+     void set_station(WifiPeer *station) { station_ = station; }
+     void hold_clock(bool hold) { clock_.hold(hold, emu_.elapsed_us()); }
++    HookEngine *hooks() { return &emu_.hooks; }
++    void hooks_changed() { emu_.hooks_changed(); }
+     void power_off()
+     {
+         emu_.net_log("[POWER] off");
+diff --git a/src/beken/beken_hooks.cpp b/src/beken/beken_hooks.cpp
+new file mode 100644
+index 0000000..6f7d472
+--- /dev/null
++++ b/src/beken/beken_hooks.cpp
+@@ -0,0 +1,100 @@
++#include "beken/beken_hooks.h"
++#include "beken/emulator.h"
++
++namespace {
++int reg_number(const std::string &name)
++{
++    if (name == "sp") return REG_SP;
++    if (name == "lr") return REG_LR;
++    if (name == "pc") return REG_PC;
++    if (name == "cpsr") return REG_CPSR;
++    long long n;
++    if (name.size() >= 2 && name[0] == 'r' && parse_int(name.substr(1), 10, n) && n >= 0 && n <= 12)
++        return (int)n;
++    return -1;
++}
++}
++
++bool ArmHookCpu::reg(const std::string &name, u32 &value)
++{
++    const int r = reg_number(name);
++    if (r < 0) return false;
++    value = emu_.cpu().reg_read(r);
++    return true;
++}
++
++bool ArmHookCpu::set_reg(const std::string &name, u32 value)
++{
++    const int r = reg_number(name);
++    if (r < 0) return false;
++    if (r == REG_PC) jump(value);
++    else emu_.cpu().reg_write(r, value);
++    return true;
++}
++
++bool ArmHookCpu::read(u32 address, size_t n, Bytes &out)
++{
++    out.clear();
++    for (size_t i = 0; i < n; i++) {
++        if (!emu_.memory().is_mapped(address + (u32)i)) return i > 0;   /* as far as it is mapped */
++        out += (char)emu_.memory().phys_read(address + (u32)i, 1);
++    }
++    return true;
++}
++
++bool ArmHookCpu::write(u32 address, const Bytes &data)
++{
++    for (size_t i = 0; i < data.size(); i++)
++        if (!emu_.memory().is_mapped(address + (u32)i)) return false;
++    for (size_t i = 0; i < data.size(); i++)
++        emu_.memory().phys_write(address + (u32)i, 1, (u8)data[i]);
++    return true;
++}
++
++/* To ADDRESS, Thumb where its bit 0 is set; the run's chunk loop told the
++ * flow has moved, as an exception's entry tells it. */
++void ArmHookCpu::jump(u32 address)
++{
++    ArmCpu &cpu = emu_.cpu();
++    const u32 cpsr = cpu.reg_read(REG_CPSR);
++    cpu.reg_write(REG_CPSR, address & 1 ? cpsr | PSR_T : cpsr & ~PSR_T);
++    cpu.reg_write(REG_PC, address & ~1u);
++    emu_.flow_changed();
++}
++
++void ArmHookCpu::return_now()
++{
++    jump(emu_.cpu().reg_read(REG_LR));
++}
++
++std::vector<u32> ArmHookCpu::save()
++{
++    std::vector<u32> state;
++    for (int r = 0; r <= REG_CPSR; r++) state.push_back(emu_.cpu().reg_read(r));
++    return state;
++}
++
++void ArmHookCpu::restore(const std::vector<u32> &state)
++{
++    for (int r = 0; r < REG_PC; r++) emu_.cpu().reg_write(r, state[r]);
++    emu_.cpu().reg_write(REG_CPSR, state[REG_CPSR]);
++    emu_.cpu().reg_write(REG_PC, state[REG_PC]);
++    emu_.flow_changed();
++}
++
++void ArmHookCpu::call(u32 fn)
++{
++    emu_.cpu().reg_write(REG_LR, trampoline() | 1);
++    jump(fn);
++}
++
++unsigned long long ArmHookCpu::elapsed_ms()
++{
++    return emu_.elapsed_us() / 1000;
++}
++
++void ArmHookCpu::log(bool serial, const std::string &line)
++{
++    if (serial) emu_.serial_line(line);
++    else emu_.net_log(line);
++}
+diff --git a/src/beken/beken_hooks.h b/src/beken/beken_hooks.h
+new file mode 100644
+index 0000000..439d35b
+--- /dev/null
++++ b/src/beken/beken_hooks.h
+@@ -0,0 +1,32 @@
++#ifndef BK_BEKEN_HOOKS_H
++#define BK_BEKEN_HOOKS_H
++#include "hooks.h"
++
++class BekenEmulator;
++
++/* The hook engine's hands on a Beken chip's ARM968 (hooks.h): r0-r12, sp, lr,
++ * pc and cpsr by name; memory as Unicorn's mem_read and mem_write had it,
++ * past the peripherals' hooks; a return to LR, the Thumb state from its bit
++ * 0; a call returning to the undefined-instruction vector at 0x4, which the
++ * firmware never runs, as the Python emulator's StockHooks had it. */
++class ArmHookCpu : public HookCpu {
++public:
++    explicit ArmHookCpu(BekenEmulator &emu) : emu_(emu) {}
++    /* A Thumb address's bit 0 is its state, not where its instruction is. */
++    u32 code_address(u32 address) { return address & ~1u; }
++    bool reg(const std::string &name, u32 &value);
++    bool set_reg(const std::string &name, u32 value);
++    bool read(u32 address, size_t n, Bytes &out);
++    bool write(u32 address, const Bytes &data);
++    void return_now();
++    std::vector<u32> save();
++    void restore(const std::vector<u32> &state);
++    void call(u32 fn);
++    u32 trampoline() { return 0x4; }
++    unsigned long long elapsed_ms();
++    void log(bool serial, const std::string &line);
++private:
++    void jump(u32 address);
++    BekenEmulator &emu_;
++};
++#endif
+diff --git a/src/beken/emulator.cpp b/src/beken/emulator.cpp
+index b4053e3..d93b97d 100644
+--- a/src/beken/emulator.cpp
++++ b/src/beken/emulator.cpp
+@@ -1,4 +1,5 @@
+ #include "beken/emulator.h"
++#include "beken/beken_hooks.h"
+ #include "beken/periph.h"
+ #include "beken/blecore.h"
+ #include "beken/wifimac.h"
+@@ -202,6 +203,7 @@ BekenEmulator::BekenEmulator(const Bytes &raw_flash, const Bytes &bootloader, co
+     idle_skip_ = env_get("EMU_IDLE_SKIP") != "0";
+     idle_chunks_skipped_ = chunks_run_ = 0;
+     exc_epoch_ = 0;
++    hook_cpu_ = new ArmHookCpu(*this);
+ 
+     /* Python's constructor default is CONSOLE_RX_HOLDOFF_INSNS whatever the
+      * peer; build_emulator is what drops it to 0 for a TuyaMCU run. */
+@@ -292,6 +294,7 @@ BekenEmulator::BekenEmulator(const Bytes &raw_flash, const Bytes &bootloader, co
+ BekenEmulator::~BekenEmulator()
+ {
+     close_network();
++    delete hook_cpu_;
+     delete tuyamcu_;
+     delete blecore_;
+     delete wifimac_;
+@@ -316,6 +319,11 @@ void BekenEmulator::net_log(const std::string &msg)
+         net_sink(net_sink_ctx, msg);
+         return;
+     }
++    serial_line(msg);
++}
++
++void BekenEmulator::serial_line(const std::string &msg)
++{
+     Bytes data = Bytes(msg) + "\n";
+     if (uart_sink) {
+         Bytes all = Bytes("\n") + data;
+@@ -749,9 +757,34 @@ void BekenEmulator::publish_ui_view()
+     ui_view_ = v;
+ }
+ 
+-static void trace_pc_trampoline(void *ctx, u32 addr)
++static void watch_trampoline(void *ctx, u32 addr)
++{
++    ((BekenEmulator *)ctx)->on_watch(addr);
++}
++
++void BekenEmulator::on_watch(u32 addr)
++{
++    if (hooks.active())
++        hooks.hit(addr, *hook_cpu_);
++    if (pc_trace_addrs_.count(addr))
++        on_trace_pc_hit(addr);
++}
++
++void BekenEmulator::sync_watches()
+ {
+-    ((BekenEmulator *)ctx)->on_trace_pc_hit(addr);
++    std::vector<u32> watched(pc_trace_addrs_.begin(), pc_trace_addrs_.end());
++    const std::vector<u32> hooked = hooks.addresses(*hook_cpu_);
++    for (size_t i = 0; i < hooked.size(); i++)
++        if (!pc_trace_addrs_.count(hooked[i]))
++            watched.push_back(hooked[i]);
++    cpu_.watch_pcs = watched;
++    cpu_.watch_cb = watched.empty() ? 0 : watch_trampoline;
++    cpu_.watch_ctx = this;
++}
++
++void BekenEmulator::hooks_changed()
++{
++    sync_watches();
+ }
+ 
+ void BekenEmulator::on_trace_pc_hit(u32 addr)
+@@ -769,7 +802,5 @@ void BekenEmulator::trace_pc(u32 address)
+     if (pc_trace_addrs_.count(a))
+         return;
+     pc_trace_addrs_.insert(a);
+-    cpu_.watch_pcs.push_back(a);
+-    cpu_.watch_cb = trace_pc_trampoline;
+-    cpu_.watch_ctx = this;
++    sync_watches();
+ }
+diff --git a/src/beken/emulator.h b/src/beken/emulator.h
+index 913b434..b8cbc0f 100644
+--- a/src/beken/emulator.h
++++ b/src/beken/emulator.h
+@@ -15,6 +15,9 @@
+ #include "beken/beken_crypto.h"
+ #include "emulator_options.h"
+ #include "flash_store.h"
++#include "hooks.h"
++
++class ArmHookCpu;
+ 
+ /* Forward declarations for the optional peripheral models. */
+ class BleCore;
+@@ -295,6 +298,17 @@ public:
+     /* trace a PC */
+     void trace_pc(u32 address);
+     void on_trace_pc_hit(u32 addr);
++    /* The firmware's hooks (hooks.h: --hooks, the control port's hooks), on
++     * this CPU's hands (beken_hooks.h); hooks_changed() once they change. */
++    HookEngine hooks;
++    void hooks_changed();
++    /* At a watched PC, before its instruction: the hooks there, its trace. */
++    void on_watch(u32 addr);
++    /* A hook moved the PC (a return, a call): counted as an exception's
++     * entry is, so the run's idle skipping starts its watch afresh. */
++    void flow_changed() { exc_epoch_++; }
++    /* A line into the serial output, in order with the UART's. */
++    void serial_line(const std::string &msg);
+ 
+     /* wifi peer attach */
+     WifiPeer *attach_wifi_peer(const std::string &role, const std::string &ssid, int channel,
+@@ -455,6 +469,9 @@ private:
+     Bytes uart_tail_;
+ 
+     std::set<u32> pc_trace_addrs_;
++    ArmHookCpu *hook_cpu_;
++    /* The CPU's watched PCs: each traced one and each hook's. */
++    void sync_watches();
+     std::set<u32> pc_trace_seen_;
+ 
+     netstack::EthPcap *ip_pcap_;
+diff --git a/src/cli.cpp b/src/cli.cpp
+index 5b7fc52..842c176 100644
+--- a/src/cli.cpp
++++ b/src/cli.cpp
+@@ -41,7 +41,7 @@ enum ActId {
+     A_BLE_CORE, A_WIFI, A_WIFI_PEER, A_WIFI_SSID, A_WIFI_PASS, A_WIFI_SECURITY, A_WIFI_CHANNEL, A_WIFI_MAC,
+     A_NET_FORWARD, A_NET_OUT, A_NET_HTTP_GET, A_MQTT_PUBLISH, A_PCAP_IP, A_PCAP, A_SNAPSHOT_SAVE,
+     A_SNAPSHOT_AT, A_SNAPSHOT_LOAD, A_GPIO_INPUT, A_ADC, A_DEEP_SLEEP_WAKE, A_KEY, A_CHIP, A_ROM,
+-    A_XTAL_MHZ, A_PSRAM_MB, A_FLASH_PERSIST, A_FLASH_JOURNAL, A_CUT_AT, A_CONTROL, A_NET_TAP, A_OWN_TAP, A_HOLD_CLOCK, A_OTP_MAC, A_NET_LOG, A_END_AT_RESET, A_COUNT
++    A_XTAL_MHZ, A_PSRAM_MB, A_FLASH_PERSIST, A_FLASH_JOURNAL, A_CUT_AT, A_CONTROL, A_NET_TAP, A_OWN_TAP, A_HOLD_CLOCK, A_OTP_MAC, A_NET_LOG, A_END_AT_RESET, A_HOOKS, A_COUNT
+ };
+ enum Kind { K_HELP, K_TRUE, K_STORE, K_APPEND, K_POS };
+ enum Type { T_STR, T_INT, T_PC };
+@@ -276,6 +276,9 @@ void build_parser()
+         "End the run where the chip resets (its watchdog's or the firmware's restart), exit status 3, "
+         "its flash as the reset left it: what runs the device starts the next boot as a new run, "
+         "as a power cycle's (Beken).");
++    add(A_HOOKS, "--hooks", 0, K_STORE, T_STR, "FILE",
++        "The firmware's hooks: FILE's rules, each at an address and guarded by the code expected "
++        "there (src/hooks.h); the control port's hooks lists, loads and clears them (Beken).");
+ }
+ 
+ /* ------------------------------------------------- textwrap / formatter */
+@@ -1376,6 +1379,7 @@ int cli_main(int argc, char **argv)
+     opt.cut_at = ns.str[A_CUT_AT];
+     opt.net_log = ns.str[A_NET_LOG];
+     opt.end_at_reset = ns.flag[A_END_AT_RESET];
++    opt.hooks = ns.str[A_HOOKS];
+     opt.net_tap = ns.str[A_NET_TAP];
+     opt.own_tap = ns.str[A_OWN_TAP];
+     opt.hold_clock = ns.flag[A_HOLD_CLOCK];
+diff --git a/src/device_control.cpp b/src/device_control.cpp
+index 80382fc..44c8614 100644
+--- a/src/device_control.cpp
++++ b/src/device_control.cpp
+@@ -1,5 +1,6 @@
+ #include "device_control.h"
+ #include "wifipeer.h"
++#include "hooks.h"
+ 
+ std::string DeviceControl::control(const std::string &line)
+ {
+@@ -70,10 +71,21 @@ std::string DeviceControl::control(const std::string &line)
+         device_.hold_clock(w[1] == "hold");
+         return "ok";
+     }
++    if (w[0] == "hooks" && (w.size() == 1 || (w.size() == 3 && w[1] == "load") || (w.size() <= 3 && w[1] == "clear"))) {
++        HookEngine *hooks = device_.hooks();
++        if (!hooks) return "error no hooks on this device";
++        if (w.size() == 1) return hooks->empty() ? "ok" : "ok " + hooks->list();
++        std::string error;
++        if (w[1] == "load" && !hooks->load_file(w[2], &error)) return "error " + error;
++        if (w[1] == "clear" && !hooks->clear(w.size() == 3 ? w[2] : "")) return "error no rule " + w[2];
++        device_.hooks_changed();
++        return "ok";
++    }
+     if (w[0] == "power" && w.size() == 2 && w[1] == "off") {
+         device_.power_off();
+         return "ok";
+     }
+     return "error unknown command: status, gpio PIN 0|1|-, outputs, cut-at KIND:ADDRESS[:N], "
+-           "router off|on [PASSWORD], router security KIND, station [join|leave], clock hold|free, power off";
++           "router off|on [PASSWORD], router security KIND, station [join|leave], clock hold|free, "
++           "hooks [load PATH|clear [ID]], power off";
+ }
+diff --git a/src/device_control.h b/src/device_control.h
+index c5f9e11..9a9180d 100644
+--- a/src/device_control.h
++++ b/src/device_control.h
+@@ -3,6 +3,8 @@
+ #include "control.h"
+ #include "flash_store.h"
+ 
++class HookEngine;
++
+ class WifiPeer;
+ 
+ /* The control port's commands (control.h), whatever the chip: each line
+@@ -30,6 +32,9 @@ class WifiPeer;
+  *                             computer does when the network is chosen, or
+  *                             leaves it and only hears it, as one not on it
+  *   clock hold|free           the device's time held to the wall's, or let run
++ *   hooks                     ok ID=SEEN/FIRED...: the firmware's hooks
++ *   hooks load PATH           the rules in PATH (hooks.h) in place of them
++ *   hooks clear [ID]          every rule gone, or ID
+  *   power off                 the run ended ([POWER] off), its flash as it is */
+ class DeviceControl : public ControlServer::Handler {
+ public:
+@@ -50,6 +55,9 @@ public:
+         virtual WifiPeer *station() = 0;
+         virtual void hold_clock(bool hold) = 0;
+         virtual void power_off() = 0;
++        /* The firmware's hooks (hooks.h), or 0 for none; told once changed. */
++        virtual HookEngine *hooks() { return 0; }
++        virtual void hooks_changed() {}
+     };
+     explicit DeviceControl(Device &device) : device_(device) {}
+     std::string control(const std::string &line);
+diff --git a/src/emulator_options.h b/src/emulator_options.h
+index 17adbc4..4bb36fb 100644
+--- a/src/emulator_options.h
++++ b/src/emulator_options.h
+@@ -37,6 +37,7 @@ struct BuildOptions {
+     std::string own_tap;        /* a station on the device's own network, on this TAP device */
+     bool hold_clock;            /* the device's time held to the wall's from the start */
+     bool end_at_reset;          /* the run ends where the chip resets (Beken) */
++    std::string hooks;          /* the firmware's hooks, a rules file (hooks.h; Beken) */
+     Bytes otp_mac;              /* the ESP8266's OTP MAC, 6 bytes; empty: upstream's */
+     std::map<int, int> adc_inputs;
+     StrList deep_sleep_wakes;
+diff --git a/src/esp/esp_backend.cpp b/src/esp/esp_backend.cpp
+index 7036199..8b9b37d 100644
+--- a/src/esp/esp_backend.cpp
++++ b/src/esp/esp_backend.cpp
+@@ -382,6 +382,8 @@ bool validate_options(const BuildOptions &options, const KeyCoefs *key, std::str
+     /* An ESP chip's restart enters its ROM's loader in the run, RAM and RTC
+      * memory kept (0006), as the ESP8266 device side runs it. */
+     else if (options.end_at_reset) unsupported = "--end-at-reset is the Beken backend's: an ESP device restarts in its run.";
++    /* The engine is chip-neutral; an Xtensa CPU's hands (HookCpu) are not written yet. */
++    else if (!options.hooks.empty()) unsupported = "--hooks is the Beken backend's: an ESP CPU has no hands for them yet.";
+     if (unsupported && err) *err = unsupported;
+     return unsupported == 0;
+ }
+diff --git a/tests/beken/test_gpio_emulator.cpp b/tests/beken/test_gpio_emulator.cpp
+index 38fd7ee..e65bff3 100644
+--- a/tests/beken/test_gpio_emulator.cpp
++++ b/tests/beken/test_gpio_emulator.cpp
+@@ -435,6 +435,73 @@ static bool test_close_network_detaches_peer_callback()
+     return true;
+ }
+ 
++/* The hooks on a Beken device's own CPU (beken_hooks.h), its code in RAM:
++ * each rule fires before the instruction at its address, a return goes to
++ * LR in its state, and a call runs its functions and comes back to where it
++ * was, as Sonoff's firmware's are hooked. */
++static bool test_hooks_on_the_arm_cpu()
++{
++    BekenEmulator *e = make_emulator();
++    const u32 code = 0x400000;
++    /* code: movs r0,#5; b . / +0x10: movs r2,#3; b . / +0x20: movs r3,#4; bx lr */
++    const u16 thumb[] = {0x2005, 0xe7fe, 0, 0, 0, 0, 0, 0, 0x2203, 0xe7fe, 0, 0, 0, 0, 0, 0, 0x2304, 0x4770};
++    for (unsigned i = 0; i < sizeof thumb / sizeof thumb[0]; i++) e->memory().phys_write(code + 2 * i, 2, thumb[i]);
++    std::string error;
++    PT_CHECK(e->hooks.load(strf("{\"rules\": [{\"id\": \"set\", \"at\": \"0x%x\", \"code\": \"0520\","
++                                " \"do\": [[\"set\", \"r1\", 7]]},"
++                                "{\"id\": \"other\", \"at\": \"0x%x\", \"code\": \"ffff\", \"do\": [[\"set\", \"r1\", 9]]}]}",
++                                code, code), &error), error);
++    e->hooks_changed();
++    ArmCpu &cpu = e->cpu();
++    cpu.reg_write(REG_CPSR, (cpu.reg_read(REG_CPSR) & ~0x1fu) | 0x13 | PSR_T);
++    cpu.run(code | 1, 0xFFFFFFFF, 3);
++    PT_CHECK(cpu.reg_read(REG_R0) == 5 && cpu.reg_read(1) == 7, "set before its instruction; the other's code not there");
++    PT_CHECK(e->hooks.list() == "set=1/1 other=0/0", e->hooks.list());
++
++    PT_CHECK(e->hooks.load(strf("{\"rules\": [{\"id\": \"back\", \"at\": \"0x%x\", \"do\": [[\"set\", \"r0\", 1], [\"return\"]]}]}",
++                                code), &error), error);
++    e->hooks_changed();
++    cpu.reg_write(REG_LR, (code + 0x10) | 1);
++    cpu.reg_write(2, 0);
++    cpu.run(code | 1, 0xFFFFFFFF, 3);
++    PT_CHECK(cpu.reg_read(REG_R0) == 1 && cpu.reg_read(2) == 3 && (cpu.reg_read(REG_CPSR) & PSR_T),
++             "returned to LR before its instruction, in Thumb");
++
++    PT_CHECK(e->hooks.load(strf("{\"rules\": [{\"id\": \"pair\", \"at\": \"0x%x\", \"once\": true,"
++                                " \"do\": [[\"call\", \"0x%x\", \"0x%x\"]]}]}", code, (code + 0x20) | 1, (code + 0x10) | 1),
++                           &error), error);
++    e->hooks_changed();
++    cpu.reg_write(REG_LR, 0x1234);
++    cpu.reg_write(REG_R0, 0);
++    cpu.reg_write(3, 0);
++    cpu.run(code | 1, 0xFFFFFFFF, 6);
++    /* The first returned to the trampoline, its registers put back as they
++     * were (r3 too), then the second, which never returns. */
++    PT_CHECK(cpu.reg_read(3) == 0 && cpu.reg_read(REG_PC) == code + 0x12 && cpu.reg_read(2) == 3,
++             "each function in turn, from the state the call was made in");
++    PT_CHECK(cpu.reg_read(REG_LR) == 5, "its return the trampoline");
++
++    /* That call never came back: a fresh device for the next, as a call
++     * under way outlasts a load. */
++    delete e;
++    e = make_emulator();
++    for (unsigned i = 0; i < sizeof thumb / sizeof thumb[0]; i++) e->memory().phys_write(code + 2 * i, 2, thumb[i]);
++    ArmCpu &again = e->cpu();
++    again.reg_write(REG_CPSR, (again.reg_read(REG_CPSR) & ~0x1fu) | 0x13 | PSR_T);
++    PT_CHECK(e->hooks.load(strf("{\"rules\": [{\"id\": \"pair\", \"at\": \"0x%x\", \"once\": true,"
++                                " \"do\": [[\"call\", \"0x%x\"]]}]}", code | 1, (code + 0x20) | 1), &error), error);
++    e->hooks_changed();
++    again.reg_write(REG_LR, 0x1234);
++    again.reg_write(3, 0);
++    again.reg_write(REG_R0, 0);
++    again.run(code | 1, 0xFFFFFFFF, 5);
++    PT_CHECK(again.reg_read(3) == 0 && again.reg_read(REG_R0) == 5 && again.reg_read(REG_PC) == code + 2
++             && again.reg_read(REG_LR) == 0x1234, "back where it was after the call, its registers as they were");
++    PT_CHECK(e->hooks.list() == "pair=1/1", e->hooks.list());
++    delete e;
++    return true;
++}
++
+ int gpio_emulator_tests()
+ {
+     pt_checks = 0;
+@@ -442,6 +509,7 @@ int gpio_emulator_tests()
+         const char *name;
+         bool (*fn)();
+     } tests[] = {
++        {"test_hooks_on_the_arm_cpu", test_hooks_on_the_arm_cpu},
+         {"test_pin_routing_and_queued_drive", test_pin_routing_and_queued_drive},
+         {"test_old_pwm_timer_status_uses_configured_channel", test_old_pwm_timer_status_uses_configured_channel},
+         {"test_interrupt_register_hooks_and_icu_line", test_interrupt_register_hooks_and_icu_line},
+diff --git a/tests/test_backends.cpp b/tests/test_backends.cpp
+index aabb558..8e658d4 100644
+--- a/tests/test_backends.cpp
++++ b/tests/test_backends.cpp
+@@ -213,6 +213,33 @@ bool beken_flash_options(int &checks)
+     return true;
+ }
+ 
++/* --hooks FILE: a Beken device's rules read before it runs (hooks.h), a
++ * file in error refused with why; an ESP device has no hands for them yet. */
++bool hook_files(int &checks)
++{
++#define CHECK(c) do { ++checks; if (!(c)) { printf("[FAIL] backends:%d: %s\n", __LINE__, #c); return false; } } while (0)
++    BuildOptions options;
++    options.chip = "BK7238";
++    std::string error;
++    const std::string path = make_temp_file("backend_hooks_", ".bin");
++    const std::string rules = make_temp_file("backend_hooks_", ".json");
++    CHECK(write_file(path, framed_flash(0x3C0000, (char)0x5a)));
++    CHECK(write_file(rules, Bytes("{\"rules\": [{\"id\": \"gate\", \"at\": \"0x29c3c\", \"do\": [[\"set\", \"r0\", 0]]}]}")));
++    options.hooks = rules;
++    EmulatorBackend *backend = build_backend(path, options, 0, &error);
++    CHECK(backend != 0 && backend->beken()->hooks.list() == "gate=0/0");
++    delete backend;
++    CHECK(write_file(rules, Bytes("{\"rules\": [{\"id\": \"gate\"}]}")));
++    CHECK(!build_backend(path, options, 0, &error) && contains(error, "--hooks " + rules + ": gate: no address (at)"));
++    options.chip = "ESP8266";
++    CHECK(write_file(path, esp_test::uart_image(false)));
++    CHECK(!build_backend(path, options, 0, &error) && contains(error, "--hooks is the Beken backend's"));
++    remove_file(path);
++    remove_file(rules);
++#undef CHECK
++    return true;
++}
++
+ /* The key managements the first beacon in the capture PCAP advertises (its
+  * RSN element's), none without one. */
+ std::vector<int> beacon_akms(const std::string &pcap)
+@@ -482,6 +509,7 @@ int backend_tests()
+     }
+     CHECK(beken_flash_options(checks));
+     CHECK(access_point_security(checks));
++    CHECK(hook_files(checks));
+ #undef CHECK
+     return checks;
+ }
+diff --git a/tests/test_device_control.cpp b/tests/test_device_control.cpp
+index cdd9e68..ac4700a 100644
+--- a/tests/test_device_control.cpp
++++ b/tests/test_device_control.cpp
+@@ -1,4 +1,6 @@
+ #include "device_control.h"
++#include "hooks.h"
++#include "temp_file.h"
+ #include "wifipeer.h"
+ #include "wpa2.h"
+ #include <stdio.h>
+@@ -14,7 +16,12 @@ struct Fake : public DeviceControl::Device {
+     bool held, off;
+     FlashStore store;
+     WifiPeer *ap, *sta;
+-    Fake() : pin(-9), level(-9), held(false), off(false), ap(0), sta(0) {}
++    HookEngine engine;
++    bool hooked;
++    int changed;
++    Fake() : pin(-9), level(-9), held(false), off(false), ap(0), sta(0), hooked(true), changed(0) {}
++    HookEngine *hooks() { return hooked ? &engine : 0; }
++    void hooks_changed() { changed++; }
+     unsigned long long instructions() { return 1234; }
+     unsigned long long elapsed_us() { return 5678; }
+     unsigned resets() { return 2; }
+@@ -163,9 +170,32 @@ bool security_change_drops_stations()
+     return true;
+ }
+ 
++bool hooks()
++{
++    /* A firmware's hooks (hooks.h), loaded, listed and cleared while the
++     * device runs. */
++    Fake device;
++    DeviceControl control(device);
++    CHECK(control.control("hooks") == "ok");
++    const TempFile rules("device_control_hooks", ".json");
++    CHECK(write_file(rules.path(), Bytes("{\"rules\": [{\"id\": \"gate\", \"at\": \"0x29c3c\", \"do\": [[\"set\", \"r0\", 0]]},"
++                                         " {\"id\": \"seen\", \"at\": 16}]}")));
++    CHECK(control.control("hooks load " + rules.path()) == "ok" && device.changed == 1);
++    CHECK(control.control("hooks") == "ok gate=0/0 seen=0/0");
++    CHECK(control.control("hooks load /nowhere/rules.json") == "error cannot read /nowhere/rules.json");
++    CHECK(control.control("hooks") == "ok gate=0/0 seen=0/0" && device.changed == 1);
++    CHECK(control.control("hooks clear none") == "error no rule none");
++    CHECK(control.control("hooks clear gate") == "ok" && control.control("hooks") == "ok seen=0/0" && device.changed == 2);
++    CHECK(control.control("hooks clear") == "ok" && control.control("hooks") == "ok" && device.changed == 3);
++    CHECK(control.control("hooks up").find("error unknown command") == 0);
++    device.hooked = false;
++    CHECK(control.control("hooks") == "error no hooks on this device");
++    return true;
++}
++
+ int device_control_tests()
+ {
+     checks = 0;
+-    if (!answered() || !router() || !security_change_drops_stations() || !station()) return -1;
++    if (!answered() || !router() || !security_change_drops_stations() || !station() || !hooks()) return -1;
+     return checks;
+ }
