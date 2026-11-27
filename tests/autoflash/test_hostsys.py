@@ -981,67 +981,90 @@ class NetworkOfTests(unittest.TestCase):
         self.assertEqual(self.width("10.0.0.2", {"192.0.2.10": 24}), ("10.0.0.0/24", 254))
 
 
+SYSTEMS = ("Linux", "Windows", "Darwin")
+
+
+def on_system(name):
+    """Patches making hostsys take `name` (platform.system()'s) for this computer's."""
+    return (mock.patch.object(hostsys, "IS_LINUX", name == "Linux"),
+            mock.patch.object(hostsys, "IS_WINDOWS", name == "Windows"),
+            mock.patch.object(hostsys, "IS_MAC", name == "Darwin"))
+
+
 class SweepTests(unittest.TestCase):
-    def sweep(self, subnet_of, linux, lan=None):
-        pinged, slept, batches = [], [], []
-        record = lambda host, _timeout: pinged.append(host)
+    """One path on every system: a datagram an address, in batches, no ping."""
+
+    def sweep(self, subnet_of, system="Linux", lan=None):
+        asked, slept, batches = [], [], []
 
         def ask(addresses):
             batches.append(len(addresses))
-            pinged.extend(addresses)
-        with mock.patch.object(hostsys, "IS_LINUX", linux), \
+            asked.extend(addresses)
+        linux, windows, mac = on_system(system)
+        with linux, windows, mac, \
                 mock.patch.object(hostsys, "lan_networks", return_value=dict(lan or {})), \
                 mock.patch.object(hostsys, "neighbour_table", return_value={}), \
                 mock.patch.object(hostsys, "_ask_arp", side_effect=ask), \
-                mock.patch.object(hostsys, "ping_ok", side_effect=record), \
+                mock.patch.object(hostsys, "ping_ok", side_effect=AssertionError("no ping")), \
+                mock.patch.object(hostsys.subprocess, "run", side_effect=AssertionError("no process")), \
                 mock.patch.object(hostsys.time, "sleep", side_effect=slept.append):
             seen = hostsys.sweep(subnet_of)
         self.batches = batches
-        return pinged, slept, seen
+        return asked, slept, seen
 
-    def test_several_networks_are_pinged_once_each_address(self):
-        for linux in (True, False):
-            pinged, _, _ = self.sweep(["10.0.0.2", "10.0.0.9", "192.168.60.10"], linux)
-            self.assertEqual(len(pinged), 2 * 254)
-            self.assertEqual(len(set(pinged)), len(pinged))
-            self.assertIn("192.168.60.50", pinged)
+    def test_several_networks_are_asked_once_each_address(self):
+        for system in SYSTEMS:
+            with self.subTest(system=system):
+                asked, _, _ = self.sweep(["10.0.0.2", "10.0.0.9", "192.168.60.10"], system)
+                self.assertEqual(len(asked), 2 * 254)
+                self.assertEqual(len(set(asked)), len(asked))
+                self.assertIn("192.168.60.50", asked)
 
     def test_one_address_sweeps_its_network(self):
-        pinged, _, _ = self.sweep("10.0.0.2", linux=True)
-        self.assertEqual(len(pinged), 254)
+        asked, _, _ = self.sweep("10.0.0.2")
+        self.assertEqual(len(asked), 254)
 
     def test_a_wider_network_is_swept_at_its_size(self):
-        pinged, _, _ = self.sweep("10.20.5.9", linux=True, lan={"10.20.5.9": 22})
-        self.assertEqual(len(set(pinged)), 1022)
-        self.assertIn("10.20.4.1", pinged)
-        self.assertIn("10.20.7.254", pinged)
+        asked, _, _ = self.sweep("10.20.5.9", lan={"10.20.5.9": 22})
+        self.assertEqual(len(set(asked)), 1022)
+        self.assertIn("10.20.4.1", asked)
+        self.assertIn("10.20.7.254", asked)
 
-    def test_on_linux_the_addresses_are_asked_in_batches_not_all_at_once(self):
-        # 256 pings at once took an emulator's capped container out of memory.
-        self.sweep("10.20.5.9", linux=True, lan={"10.20.5.9": 22})
-        self.assertEqual(sum(self.batches), 1022)
-        self.assertEqual(max(self.batches), hostsys.SWEEP_BATCH)
+    def test_the_addresses_are_asked_in_batches_on_every_system_with_no_ping(self):
+        # 256 pings at once took an emulator's capped container out of memory;
+        # Windows and macOS pinged too, a process an address, until it was
+        # seen that a datagram sets them asking as well.
+        for system in SYSTEMS:
+            with self.subTest(system=system):
+                self.sweep("10.20.5.9", system, lan={"10.20.5.9": 22})
+                self.assertEqual(sum(self.batches), 1022)
+                self.assertEqual(max(self.batches), hostsys.SWEEP_BATCH)
         self.assertLessEqual(hostsys.SWEEP_BATCH, 64)
 
-    def test_on_linux_it_waits_out_arps_three_asks_after_the_last_batch(self):
+    def test_it_waits_out_arps_three_asks_after_the_last_batch_on_every_system(self):
         # Asks at 0, 1 and 2 s from the last datagram: the wait takes it past 2.
-        _, slept, _ = self.sweep("10.0.0.2", linux=True)
-        self.assertEqual(slept, [hostsys.SWEEP_BATCH_GAP] * 7 + [hostsys.ARP_TRIES_END])
+        for system in SYSTEMS:
+            with self.subTest(system=system):
+                _, slept, _ = self.sweep("10.0.0.2", system)
+                self.assertEqual(slept, [hostsys.SWEEP_BATCH_GAP] * 7 + [hostsys.ARP_TRIES_END])
         self.assertGreater(hostsys.ARP_TRIES_END, 2)
 
-    def test_on_linux_a_24_is_asked_in_well_under_a_ping_timeout(self):
+    def test_a_24_is_asked_in_well_under_a_ping_timeout_on_every_system(self):
         # Every address pinged at once ended ARP_TRIES_END after its pings'
         # start, which 254 processes took a few tenths of a second to reach:
         # the batches, timed here with ARP's wait left out, must take no longer.
-        with mock.patch.object(hostsys, "IS_LINUX", True), \
-                mock.patch.object(hostsys, "lan_networks", return_value={}), \
-                mock.patch.object(hostsys, "neighbour_table", return_value={}), \
-                mock.patch.object(hostsys, "_ask_arp"), \
-                mock.patch.object(hostsys, "ARP_TRIES_END", 0):
-            began = time.monotonic()
-            hostsys.sweep("10.0.0.2")
-            took = time.monotonic() - began
-        self.assertLess(took, 0.25)
+        for system in SYSTEMS:
+            linux, windows, mac = on_system(system)
+            with self.subTest(system=system), linux, windows, mac, \
+                    mock.patch.object(hostsys, "lan_networks", return_value={}), \
+                    mock.patch.object(hostsys, "neighbour_table", return_value={}), \
+                    mock.patch.object(hostsys, "_ask_arp"), \
+                    mock.patch.object(hostsys, "ping_ok", side_effect=lambda *_: time.sleep(1)), \
+                    mock.patch.object(hostsys, "ARP_TRIES_END", 0):
+                began = time.monotonic()
+                hostsys.sweep("10.0.0.2")
+                took = time.monotonic() - began
+                self.assertLess(took, 0.25)
 
     def test_what_was_seen_counts_though_the_table_dropped_it_since(self):
         # The kernel drops entries not renewed for 5 s once its table is full:
@@ -1058,8 +1081,7 @@ class SweepTests(unittest.TestCase):
 
         def ask(_addresses):
             reads.wait(10)   # the sweep lasts until the watcher has read twice
-        with mock.patch.object(hostsys, "IS_LINUX", True), \
-                mock.patch.object(hostsys, "SWEEP_READ_EVERY", 0.001), \
+        with mock.patch.object(hostsys, "SWEEP_READ_EVERY", 0.001), \
                 mock.patch.object(hostsys, "lan_networks", return_value={}), \
                 mock.patch.object(hostsys, "neighbour_table", side_effect=table), \
                 mock.patch.object(hostsys, "_ask_arp", side_effect=ask), \
@@ -1069,13 +1091,55 @@ class SweepTests(unittest.TestCase):
 
     def test_what_answered_last_is_read_once_the_asks_are_done(self):
         # The watcher reads only every SWEEP_READ_EVERY: a reply at the end is still caught.
-        with mock.patch.object(hostsys, "IS_LINUX", True), \
-                mock.patch.object(hostsys, "SWEEP_READ_EVERY", 60), \
+        with mock.patch.object(hostsys, "SWEEP_READ_EVERY", 60), \
                 mock.patch.object(hostsys, "lan_networks", return_value={}), \
                 mock.patch.object(hostsys, "neighbour_table", return_value={"10.0.0.37": "12:34:56:ab:cd:ef"}), \
                 mock.patch.object(hostsys, "_ask_arp"), \
                 mock.patch.object(hostsys.time, "sleep"):
             self.assertEqual(hostsys.sweep("10.0.0.2"), {"10.0.0.37": "12:34:56:ab:cd:ef"})
+
+
+class SweepEverySystemTests(unittest.TestCase):
+    """A sweep, the socket and the neighbour table's command faked, finds a
+    device as each system's table shows it, and starts no ping."""
+
+    TABLES = {
+        "Linux": (["ip", "neigh"],
+                  "192.168.60.50 dev wlan0 lladdr 12:34:56:ab:cd:ef REACHABLE\n"
+                  "192.168.60.7 dev wlan0  FAILED\n"),
+        "Windows": (["arp", "-a"],
+                    "\r\nInterface: 192.168.60.10 --- 0x3\r\n"
+                    "  Internet Address      Physical Address      Type\r\n"
+                    "  192.168.60.50         12-34-56-ab-cd-ef     dynamic   \r\n"
+                    "  192.168.60.255        ff-ff-ff-ff-ff-ff     static    \r\n"),
+        "Darwin": (["arp", "-an"],
+                   "? (192.168.60.50) at 12:34:56:ab:cd:ef on en0 ifscope [ethernet]\n"
+                   "? (192.168.60.7) at (incomplete) on en0 ifscope [ethernet]\n"),
+    }
+
+    def test_each_system_sends_a_datagram_an_address_and_reads_its_table(self):
+        for system, (command, table) in self.TABLES.items():
+            sent, commands = [], []
+            probe = mock.MagicMock()
+            probe.__enter__.return_value = probe
+            probe.sendto.side_effect = lambda data, where: sent.append(where)
+
+            def run(argv, timeout=15.0):
+                commands.append(list(argv))
+                return mock.Mock(returncode=0, stdout=table)
+            linux, windows, mac = on_system(system)
+            with self.subTest(system=system), linux, windows, mac, \
+                    mock.patch.object(hostsys, "lan_networks", return_value={"192.168.60.10": 24}), \
+                    mock.patch.object(hostsys.socket, "socket", return_value=probe), \
+                    mock.patch.object(hostsys, "_run", side_effect=run), \
+                    mock.patch.object(hostsys.subprocess, "run", side_effect=AssertionError("no process")), \
+                    mock.patch.object(hostsys.time, "sleep"):
+                seen = hostsys.sweep("192.168.60.10")
+                self.assertEqual(seen, {"192.168.60.50": "12:34:56:ab:cd:ef"})
+                self.assertEqual(len(sent), 254)
+                self.assertEqual({port for _, port in sent}, {hostsys.SWEEP_PORT})
+                self.assertTrue(commands)
+                self.assertEqual([c for c in commands if c != command], [])
 
 
 class AskArpTests(unittest.TestCase):
