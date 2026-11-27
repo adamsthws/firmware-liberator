@@ -44,6 +44,10 @@ NAMES = {
 # each scenario then NOT-FIRED in seconds.
 LAST = 99
 
+# Where a session's suites start, clear of the low numbers other sessions' runs
+# and hand-started emulators use: what remote_tree.py's {first} begins at.
+FIRST_SHARED = 81
+
 
 # What gave a suite its first instance before --first-instance: set, it would
 # now be passed over, and the batch run on instances from 1, another's perhaps.
@@ -144,10 +148,10 @@ def running(family: str) -> set[int]:
     return {int(found[1]) for found in map(NAMES[family].match, names) if found}
 
 
-def first_free(taken: set[int], count: int) -> int | None:
-    """The first number from which `count` instances in a row are free, or
-    None where no such run fits below LAST."""
-    first = 1
+def first_free(taken: set[int], count: int, start: int = 1) -> int | None:
+    """The first number from `start` on from which `count` instances in a row
+    are free, or None where no such run fits below LAST."""
+    first = start
     while any(n in taken for n in range(first, first + count)):
         first += 1
     return first if first + count - 1 <= LAST else None

@@ -15,7 +15,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from tools.repo import remote_tree
+from tools.repo import emulator_instances, remote_tree
 
 REAL_RUN = subprocess.run   # kept: tests patch subprocess.run
 
@@ -326,6 +326,24 @@ class InstanceTests(unittest.TestCase):
                                                "suite", "--first-instance", "{first}", "--detach"]), 0)
         self.assertEqual(free.call_args.args[1:], ("t", "beken", 2))
         self.assertEqual(run.call_args.args[1:], ("t", "suite --first-instance 7 --detach", False))
+
+    def test_the_free_instances_start_at_the_shared_first_not_at_one(self):
+        # Seen: {first} gave 1, where other sessions' runs start lower down.
+        argv = ["x", "beken", "2"]
+        with mock.patch.object(emulator_instances, "running", return_value={81}), \
+                mock.patch.object(emulator_instances, "claimed_elsewhere", return_value=set()), \
+                mock.patch("sys.argv", argv), contextlib.redirect_stdout(io.StringIO()) as out:
+            exec(remote_tree.FREE, {})
+        self.assertEqual(out.getvalue().strip(), str(emulator_instances.FIRST_SHARED + 1))
+        self.assertEqual(emulator_instances.FIRST_SHARED, 81)
+
+    def test_run_takes_the_first_instance_it_is_given_for_first(self):
+        for more in (["--emulators", "2", "--family", "beken"], []):
+            with mock.patch.object(remote_tree, "free") as free, \
+                    mock.patch.object(remote_tree, "run", return_value=0) as run:
+                remote_tree.main(["host", "run", "t", "--first-instance", "90", *more, "--", "suite", "{first}"])
+            free.assert_not_called()
+            self.assertEqual(run.call_args.args[2], "suite 90")
 
     def prep(self, *more):
         with mock.patch.object(remote_tree, "free", return_value=1) as free, \
