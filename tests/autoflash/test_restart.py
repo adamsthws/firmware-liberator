@@ -54,8 +54,9 @@ class RestartTests(unittest.TestCase):
         return device
 
     def run_restart(self, device, running, back=(None, "x")):
-        # What it runs, then gone for its restart, then `back`.
-        with mock.patch.object(detect, "identify", side_effect=[running, *back]), \
+        # What it runs, then gone for its restart (a look missed, then `back`'s
+        # first: two in a row), then the rest of `back`.
+        with mock.patch.object(detect, "identify", side_effect=[running, None, *back]), \
                 mock.patch.object(restart.time, "sleep"), mock.patch.object(output, "say"):
             return restart.restart(device.host)
 
@@ -87,14 +88,15 @@ class RestartTests(unittest.TestCase):
     def test_it_waits_for_the_device_to_go_before_looking_for_it_back(self):
         device = self.serve("mover")
         seen = []
-        # What it runs, then still up for its answer, then gone, then back.
-        answers = iter(["mover", "mover", None, "mover"])
+        # What it runs, then still up for its answer, then gone - two looks in
+        # a row - then back.
+        answers = iter(["mover", "mover", None, None, "mover"])
         with mock.patch.object(detect, "identify",
                                side_effect=lambda host, **_: seen.append("looked") or next(answers)), \
                 mock.patch.object(restart.time, "sleep", side_effect=lambda s: seen.append(s)), \
                 mock.patch.object(output, "say"):
             self.assertTrue(restart.restart(device.host))
-        self.assertEqual(seen, ["looked", "looked", 1.0, "looked", "looked"])
+        self.assertEqual(seen, ["looked", "looked", 1.0, "looked", 1.0, "looked", "looked"])
 
     def test_one_still_answering_as_it_was_is_not_taken_as_restarted(self):
         device = self.serve("mover")
@@ -128,7 +130,7 @@ class RestartTests(unittest.TestCase):
         with mock.patch.object(restart, "BACK_WAIT", 0.0):
             self.assertFalse(self.run_restart(device, "mover", back=(None,)))
         # Nor one silent the whole wait.
-        with mock.patch.object(restart.time, "monotonic", side_effect=[0, 0, 60, 119, 120]):
+        with mock.patch.object(restart.time, "monotonic", side_effect=[0, 0, 0, 60, 119, 120]):
             self.assertIs(self.run_restart(device, "mover", back=(None, None, None)), False)
 
 
@@ -137,13 +139,29 @@ class UntilGoneTests(unittest.TestCase):
         clock = [0.0]
         with mock.patch.object(restart.time, "monotonic", side_effect=lambda: clock[0]), \
                 mock.patch.object(restart.time, "sleep", side_effect=lambda s: clock.__setitem__(0, clock[0] + s)):
-            answers = iter([True, True, False])
+            answers = iter([True, True, False, False])
             self.assertTrue(restart.until_gone(lambda: next(answers)))
-            self.assertEqual(clock[0], 2.0)
+            self.assertEqual(clock[0], 3.0)
             clock[0] = 0.0
             self.assertFalse(restart.until_gone(lambda: True, within=5.0))
             self.assertEqual(clock[0], 5.0)
-            self.assertTrue(restart.until_gone(lambda: False, within=0.0), "gone already")
+            clock[0] = 0.0
+            self.assertTrue(restart.until_gone(lambda: False, within=1.0), "gone already")
+
+    def test_one_look_missed_is_not_gone(self):
+        # Seen in the fault suite: one answer lost, the device still up.
+        clock = [0.0]
+        with mock.patch.object(restart.time, "monotonic", side_effect=lambda: clock[0]), \
+                mock.patch.object(restart.time, "sleep", side_effect=lambda s: clock.__setitem__(0, clock[0] + s)):
+            answers = iter([True, False, True, False, True, True, True])
+            self.assertFalse(restart.until_gone(lambda: next(answers), within=5.0))
+
+
+class GoneTests(unittest.TestCase):
+    def test_gone_once_it_misses_twice_in_a_row_and_from_then_on(self):
+        gone = restart.Gone()
+        self.assertEqual([gone.seen(answered) for answered in (True, False, True, False, False, True)],
+                         [False, False, False, False, True, True])
 
 
 if __name__ == "__main__":

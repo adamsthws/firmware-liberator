@@ -34,6 +34,24 @@ BACK_WAIT = 120.0
 # How long a device asked to restart is given to go: it answers first, and
 # restarts some seconds after.
 GONE_WITHIN = 30.0
+# How many looks in a row a device must miss to have gone: one answer lost is
+# as often the network as a restart.
+GONE_AFTER = 2
+
+
+class Gone:
+    """Whether a device that was answering has gone, from each look at it in
+    turn (seen): once it has missed GONE_AFTER in a row, and from then on. A
+    look it answered between two misses starts the count again."""
+
+    def __init__(self, after: int = GONE_AFTER) -> None:
+        self.after, self.missed, self.gone = after, 0, False
+
+    def seen(self, answered: bool) -> bool:
+        """Whether it has gone, now that it `answered` this look or not."""
+        self.missed = 0 if answered else self.missed + 1
+        self.gone = self.gone or self.missed >= self.after
+        return self.gone
 
 
 def ask(host: str, running: str) -> bool:
@@ -78,12 +96,13 @@ def restart(host: str) -> bool:
 
 def until_gone(answers: Callable[[], bool], within: float = GONE_WITHIN) -> bool:
     """Wait for a device asked to restart to stop answering (`answers`, asked
-    every second): whether it went within `within` seconds. It answers
-    before it restarts, so until it has gone, its old start answering is no
-    sign of the new one."""
+    every second): whether it went within `within` seconds, missing GONE_AFTER
+    looks in a row (Gone). It answers before it restarts, so until it has
+    gone, its old start answering is no sign of the new one."""
     deadline = time.monotonic() + within
+    gone = Gone()
     while True:
-        if not answers():
+        if gone.seen(answers()):
             return True
         if time.monotonic() >= deadline:
             return False

@@ -210,11 +210,18 @@ class WaitForSonoffTests(unittest.TestCase):
 
     def test_the_readout_firmware_back_once_gone_ends_the_wait_saying_so(self):
         # Its bootloader turned Sonoff's image down, and started it again.
-        back, waited = self.wait([True, False, True])
+        back, waited = self.wait([True, False, False, True])
         self.assertFalse(back)
-        self.assertEqual(waited, 20.0, "not the whole wait")
+        self.assertEqual(waited, 30.0, "not the whole wait")
         self.assertEqual(self.told, [f"    {rb.STILL_ON_READOUT}"])
         self.assertEqual(self.ctx.state.input(rb.readout.STATE_KEY), rb.readout.REPLACED)
+
+    def test_one_look_missed_is_not_the_readout_firmware_gone(self):
+        # One answer lost while it fetches Sonoff's image: no restart yet, so
+        # its answering again is waited out as one that never went.
+        back, waited = self.wait([True, False, True])
+        self.assertFalse(back)
+        self.assertEqual(waited, rb.READOUT_GONE_BY)
 
     def test_the_readout_firmware_never_gone_ends_the_wait_once_it_had_time_to_go(self):
         back, waited = self.wait([True])

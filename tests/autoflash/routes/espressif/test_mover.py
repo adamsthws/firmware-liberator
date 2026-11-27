@@ -542,6 +542,12 @@ class ESPHomeUpdateTests(RouteTestCase):
             self.check(["1.4.0", None, None, "1.4.0"], wait=180.0)
         self.assertLess(self.clock, 30.0, "not the whole wait")
 
+    def test_one_answer_lost_before_it_restarts_is_not_gone(self):
+        # Its old release answering either side of one look it missed: it has
+        # not restarted yet, so that is no update taken back.
+        result = self.check(["1.4.0", None, "1.4.0", "1.4.0", None, None, "1.6.0"], wait=180.0)
+        self.assertEqual(result["to"], "1.6.0")
+
     def test_tasmota_answering_its_old_release_as_it_fetches_is_waited_for(self):
         # It fetches its update itself: busy, it may not answer, then answers as it was.
         result = self.check(["16.0.0", None, "16.0.0", "16.0.0", "16.1.0"], firmware="tasmota",
