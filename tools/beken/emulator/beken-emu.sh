@@ -96,7 +96,13 @@
 # under this checkout (rebuild_dump.py's) for a new device to start from,
 # AUTOFLASH_BEKEN_EMU_FLASH_DEVICE that device's key (its board, board.py), and image.sh's
 # own (AUTOFLASH_BEKEN_EMU_PUBLISHED, AUTOFLASH_BEKEN_EMU_NO_PULL,
-# AUTOFLASH_BEKEN_EMU_SOURCE_URL) where to get the image. In the container,
+# AUTOFLASH_BEKEN_EMU_SOURCE_URL) where to get the image.
+# AUTOFLASH_BEKEN_EMU_ENGINE=bekensim runs the device on bekensim, the emulator
+# the Beken emulator is moving to (device_bekensim.py; README.md, "The bekensim
+# engine"), in bekensim's own image, which the ESP8266 emulator runs too
+# (autoflash-bekensim-emu, tools/bekensim/image.sh; AUTOFLASH_BEKENSIM_EMU_IMAGE
+# names another, and its image.sh's AUTOFLASH_BEKENSIM_EMU_* settings where to
+# get it); python, the default, on the Python emulator (device.py). In the container,
 # AUTOFLASH_BEKEN_EMU_DUMP is the dump its tools start from (a setting given,
 # AUTOFLASH_BEKEN_EMU_DUMP=/work/captures/your-dump.bin, say, overrides it), and
 # nothing else of your environment is there: a variable set for something else
@@ -113,6 +119,11 @@ EMU=$ROOT/captures/emulation
 FIRMWARES=$EMU/beken/firmwares
 PUBLIC_DUMP=Sonoff_S61s_EUPlug_WBBK_01P_V1.3.bin
 IMAGE=${AUTOFLASH_BEKEN_EMU_IMAGE:-autoflash-beken-emu}
+ENGINE=${AUTOFLASH_BEKEN_EMU_ENGINE:-python}
+case "$ENGINE" in python|bekensim) ;; *) echo "AUTOFLASH_BEKEN_EMU_ENGINE is python or bekensim, not $ENGINE" >&2; exit 2 ;; esac
+# What the containers run: the Beken image, or bekensim's (tools/bekensim/).
+RUNS=$IMAGE
+[ "$ENGINE" = python ] || RUNS=${AUTOFLASH_BEKENSIM_EMU_IMAGE:-autoflash-bekensim-emu}
 DEVICE=autoflash-beken-emu NETWORK=autoflash-beken-emu STATE=state UI_PORT=8200
 
 usage() { sed -n "2,$(($(grep -n '^set -euo pipefail' "$0" | cut -d: -f1)-1))p" "$0" | sed 's/^# \{0,1\}//'; exit 2; }
@@ -159,12 +170,16 @@ pin() { sed -n "s/^$1 //p" "$HERE/UPSTREAM"; }
 UPSTREAM_REPO=$(pin repo)
 UPSTREAM_COMMIT=$(pin commit)
 
-# The image, labelled with the hash of what it is built from (image.sh). Its
-# own process, so its lock is let go once the image is there: what runs next
-# (exec docker run) would otherwise hold it for as long as it runs, and every
-# other emulator wait.
+# The image, labelled with the hash of what it is built from (image.sh; on
+# bekensim, tools/bekensim/image.sh). Its own process, so its lock is let go
+# once the image is there: what runs next (exec docker run) would otherwise
+# hold it for as long as it runs, and every other emulator wait.
 ensure() {
-    "$HERE/image.sh" ensure "$IMAGE" ${rebuild:+"$rebuild"}
+    if [ "$ENGINE" = bekensim ]; then
+        "$ROOT/tools/bekensim/image.sh" ensure "$RUNS" ${rebuild:+"$rebuild"}
+    else
+        "$HERE/image.sh" ensure "$IMAGE" ${rebuild:+"$rebuild"}
+    fi
 }
 
 # Firmware dumps come from upstream's repository, which publishes them, never
@@ -200,11 +215,17 @@ container() {
     # image lock, with the container to be stopped by hand.
     # CONTAINER_OPTIONS: what a caller adds (computer's network and settings).
     # CONTAINER_USER: another user to start as (the computer's root, which hands over to yours).
-    exec docker run --rm -i "${tty[@]}" ${CONTAINER_OPTIONS[@]+"${CONTAINER_OPTIONS[@]}"} \
+    # The Beken image runs python; bekensim's has no entrypoint, so python is
+    # given unless the caller gave another.
+    local entry=()
+    if [ "$ENGINE" = bekensim ] && [[ " ${CONTAINER_OPTIONS[*]-} " != *" --entrypoint "* ]]; then
+        entry=(--entrypoint python)
+    fi
+    exec docker run --rm -i "${tty[@]}" ${entry[@]+"${entry[@]}"} ${CONTAINER_OPTIONS[@]+"${CONTAINER_OPTIONS[@]}"} \
         --user "${CONTAINER_USER:-$(id -u):$(id -g)}" \
         -v "${WORK:-$ROOT}:/work" -v "$FIRMWARES:/opt/beken-emulator/firmwares:ro" \
         -e AUTOFLASH_BEKEN_EMU_DUMP="/opt/beken-emulator/firmwares/$PUBLIC_DUMP" \
-        ${TOOL_SETTINGS[@]+"${TOOL_SETTINGS[@]}"} -w "$workdir" "$IMAGE" "$@"
+        ${TOOL_SETTINGS[@]+"${TOOL_SETTINGS[@]}"} -w "$workdir" "$RUNS" "$@"
 }
 
 # The whole flash a new device starts from, as its container sees it.
@@ -246,7 +267,12 @@ case "${1:-}" in
         dump_path=$(realpath "$1"); shift
         case "$dump_path" in "$ROOT"/*) dump_path="/work${dump_path#"$ROOT"}" ;;
             *) echo "$dump_path is outside this checkout: put it under captures/" >&2; exit 2 ;; esac
-        container /opt/beken-emulator/src/main.py "$dump_path" --with-boot -chip BK7238 --only-uart "$@" ;;
+        if [ "$ENGINE" = bekensim ]; then
+            CONTAINER_OPTIONS=(--entrypoint bekensim)
+            container "$dump_path" --with-boot -chip BK7238 --only-uart "$@"
+        else
+            container /opt/beken-emulator/src/main.py "$dump_path" --with-boot -chip BK7238 --only-uart "$@"
+        fi ;;
     device)
         # The runs started by hand on its computers before, not sent yet
         # (emulator-room.sh): before --fresh deletes them.
@@ -278,8 +304,8 @@ case "${1:-}" in
             -e AUTOFLASH_BEKEN_EMU_DUMP="$starts_from" \
             -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" -e DEVICE_TRACE="${DEVICE_TRACE:-}" \
             -e DEVICE_WALL_CLOCK="${DEVICE_WALL_CLOCK:-}" \
-            -e AUTOFLASH_BEKEN_EMU_FLASH_DEVICE="${AUTOFLASH_BEKEN_EMU_FLASH_DEVICE:-}" ${home_wifi[@]+"${home_wifi[@]}"} \
-            --entrypoint bash "$IMAGE" /work/tools/repo/device-net.sh >/dev/null
+            -e AUTOFLASH_BEKEN_EMU_FLASH_DEVICE="${AUTOFLASH_BEKEN_EMU_FLASH_DEVICE:-}" -e DEVICE_ENGINE="$ENGINE" \
+            ${home_wifi[@]+"${home_wifi[@]}"} --entrypoint bash "$RUNS" /work/tools/repo/device-net.sh >/dev/null
         echo "The device is starting as $DEVICE on $NETWORK, its router at $(home_network_subnet).1; its serial output is in" >&2
         echo "${DEVICE_STATE#"$ROOT"/}/serial.log; docker stop $DEVICE ends it." >&2
         # A run needs the device in its account, which the stub only has once
@@ -374,6 +400,9 @@ case "${1:-}" in
                            -e AUTOFLASH_EMULATOR_COUNTDOWN
                            -e AUTOFLASH_EWELINK_API_BASE="https://$(home_network_subnet).1" --entrypoint bash)
         CONTAINER_USER=0:0 container /work/tools/beken/emulator/computer.sh "$@" ;;
-    test) shift; ensure; firmwares; container /opt/beken-emulator/tests/self_test.py "$@" ;;
+    test)
+        # bekensim's self-tests are the fork's own, run where it is built (tools/bekensim/README.md).
+        [ "$ENGINE" = python ] || { echo "test is the Python emulator's self-tests: bekensim's are in tools/bekensim/README.md" >&2; exit 2; }
+        shift; ensure; firmwares; container /opt/beken-emulator/tests/self_test.py "$@" ;;
     *) usage ;;
 esac

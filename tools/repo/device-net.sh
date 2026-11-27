@@ -23,7 +23,9 @@
 #
 # The network is every emulator's; what runs on it, the device and its
 # eWeLink, is the family's DEVICE_FAMILY names: beken (the default; its stub
-# tools/beken/emulator/cloud_stub.py), or esp8266
+# tools/beken/emulator/cloud_stub.py, its device device.py on the Python
+# emulator, or device_bekensim.py on bekensim where DEVICE_ENGINE is
+# bekensim), or esp8266
 # (tools/espressif/emulator/esp8266/esp8266-emu.sh), whose device is bekensim
 # on DEVICE_FLASH, joining the home Wi-Fi DEVICE_SSID with DEVICE_PASSWORD,
 # handled on its control port DEVICE_CONTROL_PORT, its chip's MAC
@@ -87,7 +89,9 @@ chmod +x "$RUN/router"
 as_you() { setpriv --reuid="$HOST_UID" --regid="$HOST_GID" --clear-groups env HOME=/tmp "$@"; }
 case "${DEVICE_FAMILY:-beken}" in
 beken)
-    as_you python /work/tools/beken/emulator/device.py --state "$STATE" --prepare
+    supervisor=/work/tools/beken/emulator/device.py
+    [ "${DEVICE_ENGINE:-python}" = python ] || supervisor=/work/tools/beken/emulator/device_bekensim.py
+    as_you python "$supervisor" --state "$STATE" --prepare
     # The stub binds the router's ports 80 and 443, so it runs as root; what it
     # makes in the state directory is yours.
     python3 -I -B /work/tools/beken/emulator/cloud_stub.py --state "$STATE" --bind "$router" --flash "$STATE/flash.bin" \
@@ -98,7 +102,7 @@ beken)
     echo "The device's router, and its eWeLink, is $router." >&2
 
     exec setpriv --reuid="$HOST_UID" --regid="$HOST_GID" --clear-groups \
-        env HOME=/tmp python /work/tools/beken/emulator/device.py --state "$STATE" --own-tap tap1 >> "$STATE/serial.log" 2>&1 ;;
+        env HOME=/tmp python "$supervisor" --state "$STATE" --own-tap tap1 >> "$STATE/serial.log" 2>&1 ;;
 esp8266)
     : "${DEVICE_FLASH:?}" "${DEVICE_SSID:?}" "${DEVICE_PASSWORD:?}" "${DEVICE_CONTROL_PORT:?}" "${DEVICE_OTP_MAC:?}"
     # The stub binds the router's ports 80 and 443, so it runs as root: TLS

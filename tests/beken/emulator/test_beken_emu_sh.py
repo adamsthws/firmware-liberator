@@ -10,6 +10,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -25,7 +26,7 @@ class ContainerIsExecedTests(unittest.TestCase):
             fake = Path(tmp, "docker")
             fake.write_text("#!/bin/sh\necho \"docker pid $$: $*\"\n", encoding="utf-8")
             fake.chmod(0o755)
-            script = ("set -u\nROOT=%s FIRMWARES=%s/firmwares IMAGE=img PUBLIC_DUMP=dump.bin\n%s\n"
+            script = ("set -u\nROOT=%s FIRMWARES=%s/firmwares RUNS=img ENGINE=python PUBLIC_DUMP=dump.bin\n%s\n"
                       "echo \"shell pid $$\"\ncontainer python -c pass\necho \"still here\"\n"
                       % (tmp, tmp, function))
             done = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=60,
@@ -109,7 +110,7 @@ class ImageLockTests(unittest.TestCase):
             Path(tmp, "image.sh").write_text('#!/bin/bash\nexec 9>"$(dirname "$0")/lock"\nflock 9\n',
                                              encoding="utf-8")
             Path(tmp, "image.sh").chmod(0o755)
-            script = ("set -u\nHERE=%s IMAGE=img\n%s\nensure\n"
+            script = ("set -u\nHERE=%s IMAGE=img ENGINE=python\n%s\nensure\n"
                       "[ -e /proc/$$/fd/9 ] && echo held || echo free\n" % (tmp, function))
             done = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=60)
         self.assertEqual(done.stdout.strip(), "free", done.stderr)
@@ -255,7 +256,7 @@ class OptionTests(unittest.TestCase):
     --instance N, --fresh, --rebuild."""
 
     def run_script(self, *args, before=None, lease=""):
-        """beken-emu.sh ARGS, run from a copy of its checkout in a temporary
+        """beken-emu.sh ARGS, run in a copy of its checkout in a temporary
         directory, so what it does to captures/ is done there; Docker a fake
         that says what it was asked, and gives the device LEASE (a line of its
         router's leases), and ui_proxy.py one that says how it was started."""
@@ -274,7 +275,8 @@ class OptionTests(unittest.TestCase):
             if before:
                 before(Path(tmp))
             done = subprocess.run(["bash", str(Path(tmp, SCRIPT.relative_to(ROOT))), *args], capture_output=True,
-                                  text=True, timeout=60, env={**os.environ, "PATH": f"{tmp}/bin:{os.environ['PATH']}"})
+                                  text=True, timeout=60, env={**os.environ, "PATH": f"{tmp}/bin:{os.environ['PATH']}"},
+                                  cwd=tmp)
             self.left = sorted(str(path.relative_to(tmp)) for path in Path(tmp, "captures").rglob("*"))
             router = Path(tmp, "captures/emulation/beken/state/router")
             self.router = router.read_text(encoding="utf-8") if router.exists() else None
@@ -350,12 +352,96 @@ class OptionTests(unittest.TestCase):
                 found = Path(tmp, "stub-others.json")
                 self.assertEqual(found.read_text(encoding="utf-8") if found.exists() else None, kept)
 
+    def test_an_engine_is_python_or_bekensim(self):
+        with mock.patch.dict(os.environ, {"AUTOFLASH_BEKEN_EMU_ENGINE": "qemu"}):
+            done, calls = self.run_script("router", "off")
+        self.assertEqual(done.returncode, 2)
+        self.assertIn("AUTOFLASH_BEKEN_EMU_ENGINE is python or bekensim, not qemu", done.stderr)
+        self.assertEqual(calls, "", "nothing asked of Docker")
+
+    def ensure_engine(self, engine, rebuild=""):
+        """What ensure() asks image.sh under ENGINE."""
+        function = re.search(r"^ensure\(\) \{.*?^\}", SCRIPT.read_text(encoding="utf-8"), re.S | re.M).group(0)
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "image.sh").write_text('#!/bin/sh\necho "image.sh $*"\n', encoding="utf-8")
+            Path(tmp, "image.sh").chmod(0o755)
+            Path(tmp, "tools/bekensim").mkdir(parents=True)
+            Path(tmp, "tools/bekensim/image.sh").write_text('#!/bin/sh\necho "bekensim image.sh $*"\n', encoding="utf-8")
+            Path(tmp, "tools/bekensim/image.sh").chmod(0o755)
+            script = (f"set -u\nHERE={tmp} ROOT={tmp} IMAGE=img RUNS=img-bekensim ENGINE={engine} rebuild={rebuild}\n"
+                      f"{function}\nensure")
+            done = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=60)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            return done.stdout.splitlines()
+
+    def test_the_python_engine_is_the_beken_image_alone(self):
+        self.assertEqual(self.ensure_engine("python"), ["image.sh ensure img"])
+
+    def test_the_bekensim_engine_is_bekensims_image_alone(self):
+        self.assertEqual(self.ensure_engine("bekensim"), ["bekensim image.sh ensure img-bekensim"])
+        self.assertEqual(self.ensure_engine("bekensim", "--rebuild"), ["bekensim image.sh ensure img-bekensim --rebuild"])
+
+    def test_its_image_is_bekensims_or_the_one_named(self):
+        script = SCRIPT.read_text(encoding="utf-8")
+        found = re.search(r"^RUNS=\$IMAGE\n.*\n", script, re.M).group(0)
+        for given, runs in (({}, "autoflash-bekensim-emu"), ({"AUTOFLASH_BEKENSIM_EMU_IMAGE": "mine"}, "mine")):
+            done = subprocess.run(["bash", "-c", f"IMAGE=img ENGINE=bekensim\n{found}echo $RUNS"], capture_output=True,
+                                  text=True, timeout=60, env={**os.environ, **given})
+            self.assertEqual(done.stdout.strip(), runs, done.stderr)
+
+    def run_engine(self, engine, *args):
+        """beken-emu.sh ARGS under ENGINE, its images there already (image.sh a
+        stand-in): what Docker was asked."""
+        def before(tmp):
+            for image_sh in (Path(tmp, "tools/beken/emulator/image.sh"), Path(tmp, "tools/bekensim/image.sh")):
+                image_sh.parent.mkdir(parents=True, exist_ok=True)
+                image_sh.write_text("#!/bin/sh\n", encoding="utf-8")
+                image_sh.chmod(0o755)
+            Path(tmp, "captures/emulation/beken/firmwares").mkdir(parents=True)
+            Path(tmp, "captures/emulation/beken/firmwares/OpenBK7238_QIO_1.18.300.bin").touch()
+            Path(tmp, "captures/dump.bin").touch()
+        with mock.patch.dict(os.environ, {"AUTOFLASH_BEKEN_EMU_ENGINE": engine}):
+            return self.run_script(*args, before=before)
+
+    def test_run_is_bekensim_on_the_dump_under_its_engine(self):
+        done, calls = self.run_engine("bekensim", "run", "captures/dump.bin", "--trace-pc", "0x10000")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(len(calls.splitlines()), 1, calls)
+        self.assertIn("--entrypoint bekensim", calls)
+        self.assertTrue(calls.strip().endswith(
+            "autoflash-bekensim-emu /work/captures/dump.bin --with-boot -chip BK7238 --only-uart --trace-pc 0x10000"),
+            calls)
+        self.assertEqual(calls.count("--entrypoint"), 1, "bekensim's alone, not python as well")
+
+    def test_python_is_given_on_bekensims_image_which_runs_none(self):
+        done, calls = self.run_engine("bekensim", "python", "-c", "pass")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("--entrypoint python", calls)
+        self.assertTrue(calls.strip().endswith("autoflash-bekensim-emu -c pass"), calls)
+        done, calls = self.run_engine("python", "python", "-c", "pass")
+        self.assertNotIn("--entrypoint", calls)
+        self.assertTrue(calls.strip().endswith("autoflash-beken-emu -c pass"), calls)
+
+    def test_and_the_python_emulators_main_py_under_its_own(self):
+        done, calls = self.run_engine("python", "run", "captures/dump.bin")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertNotIn("--entrypoint", calls)
+        self.assertTrue(calls.strip().endswith(
+            "autoflash-beken-emu /opt/beken-emulator/src/main.py /work/captures/dump.bin --with-boot -chip BK7238 "
+            "--only-uart"), calls)
+
+    def test_test_is_the_python_emulators_alone(self):
+        done, calls = self.run_engine("bekensim", "test")
+        self.assertEqual(done.returncode, 2)
+        self.assertIn("bekensim's are in tools/bekensim/README.md", done.stderr)
+        self.assertEqual(calls, "", "nothing asked of Docker")
+
     def test_rebuild_reaches_image_sh(self):
         function = re.search(r"^ensure\(\) \{.*?^\}", SCRIPT.read_text(encoding="utf-8"), re.S | re.M).group(0)
         with tempfile.TemporaryDirectory() as tmp:
             Path(tmp, "image.sh").write_text('#!/bin/sh\necho "$*"\n', encoding="utf-8")
             Path(tmp, "image.sh").chmod(0o755)
-            found = [subprocess.run(["bash", "-c", f"set -u\nHERE={tmp} IMAGE=img rebuild={rebuild}\n{function}\nensure"],
+            found = [subprocess.run(["bash", "-c", f"set -u\nHERE={tmp} IMAGE=img ENGINE=python rebuild={rebuild}\n{function}\nensure"],
                                     capture_output=True, text=True, timeout=60).stdout.strip()
                      for rebuild in ("--rebuild", '""')]
         self.assertEqual(found, ["ensure img --rebuild", "ensure img"])
