@@ -88,7 +88,7 @@ from typing import Any, Callable
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from tools.autoflash import imprint, kinds, records, run_record, tasmota_settings  # noqa: E402
+from tools.autoflash import imprint, kinds, records, run_record, tasmota_settings, wifi_security  # noqa: E402
 from tools.autoflash.routes.espressif import helper, images  # noqa: E402
 from tools.espressif import build_vendor_ota, chips, layouts  # noqa: E402
 from tools.beken import layouts as beken_layouts, rbl, stock_app, uf2  # noqa: E402
@@ -207,7 +207,12 @@ def load_pins() -> dict[str, Any]:
 
 
 def save_pins(pins: dict[str, Any]) -> None:
+    """firmware.json written, and each entry of the WPA3 table its pins have
+    moved past said (wifi_security.unchecked): a test fails until it is
+    checked again."""
     FIRMWARE_JSON.write_text(json.dumps(pins, indent=2) + "\n", encoding="utf-8")
+    for line in wifi_security.unchecked(pins):
+        print(f"WPA3: {line}")
 
 
 def github(path: str) -> Any:

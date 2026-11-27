@@ -27,6 +27,10 @@
       "weak Wi-Fi signal"
     ],
     [
+      "wifi-security",
+      "your Wi-Fi offers WPA3 alone"
+    ],
+    [
       "unsupported-device",
       "which this tool does not convert yet|not set up as a device this tool converts"
     ],
@@ -121,6 +125,7 @@
     "device-lost": "the connection to the device was reset, cut off or timed out mid-request",
     "device-busy": "the device turned firmware down, busy with an update cut off",
     "weak-signal": "stopped for the device's weak Wi-Fi signal",
+    "wifi-security": "the home Wi-Fi offers WPA3 alone, which the firmware chosen cannot join or is not known to",
     "network-join": "this computer or the device did not join a network in time",
     "computer-network": "this computer's address, ports or firewall kept it from the device",
     "unsupported-device": "a device this tool does not convert yet",
@@ -238,6 +243,7 @@
           "device-lost",
           "device-busy",
           "weak-signal",
+          "wifi-security",
           "network-join",
           "computer-network",
           "unsupported-device",
@@ -627,6 +633,7 @@
             "device-lost",
             "device-busy",
             "weak-signal",
+            "wifi-security",
             "network-join",
             "computer-network",
             "unsupported-device",
@@ -1279,6 +1286,43 @@
       "required": [
         "sha256",
         "at"
+      ],
+      "additionalProperties": false
+    },
+    "home_wifi": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "security": {
+          "type": "string",
+          "enum": [
+            "open",
+            "wep",
+            "wpa",
+            "wpa2",
+            "wpa2/wpa3",
+            "wpa3-only",
+            "unknown"
+          ]
+        },
+        "chip": {
+          "type": "string",
+          "enum": [
+            "bk7238",
+            "esp32",
+            "esp32c3"
+          ]
+        },
+        "refused": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "security",
+        "chip",
+        "refused"
       ],
       "additionalProperties": false
     },

@@ -178,11 +178,14 @@ def recorded_firmware(state: RunState) -> str | None:
     a run of 1.x, with steps done but no choice recorded, was for Tasmota -
     an Espressif device's; a device of another family has no such runs.  A run
     from a converted device stopped before its A3 chose has done no more than
-    the steps before."""
+    the steps before.  One from Sonoff's firmware that recorded where it began,
+    as no run of 1.x did, has its firmware still to choose: forgotten as one
+    the network could not take (wifi_security.forget_choice)."""
     firmware = state.input("firmware")
     before = {step for step, _, _ in START}
     started = (any(state.is_done(step) for step in state.data["steps"] if step not in before)
-               if runs.run_source(state) != "sonoff" else any(map(state.is_done, LEGACY_STOCK_STEPS)))
+               if runs.run_source(state) != "sonoff"
+               else state.input("source") is None and any(map(state.is_done, LEGACY_STOCK_STEPS)))
     if not firmware and "tasmota" in family_of(state).FIRMWARES and started:
         firmware = "tasmota"
     return firmware

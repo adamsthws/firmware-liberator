@@ -400,6 +400,7 @@ export async function gather(env, now) {
     every: await everyLink(env.DB),
     offerRuns: await all(OFFER_RUNS, since(OFFER_DAYS - 1)),
     identity: await all(IDENTITY_CHECKS),
+    homeWifi: await all(HOME_WIFI),
     networks: await all(`SELECT name, json_array_length(asns) AS asns, previous, taken, problem FROM network_lists
       ORDER BY name`),
     popularity: await modelTrends(all, now),
@@ -455,6 +456,14 @@ const IDENTITY_CHECKS = `SELECT coalesce(r.model, r.device, '') AS model, r.plat
     UNION ALL SELECT id, model, device, identity_check_platform FROM readout_reports WHERE tag = 'user' AND quarantined = 0
   ) AS r ON r.id = c.id
   GROUP BY 1, 2, 3 ORDER BY 1, 2, 3`;
+// What the helper said people's home networks ask to join (api/migrations/0007),
+// by chip and security: how many runs, and how many were refused for it, a
+// firmware not known to join a network offering WPA3 alone. Your own testing,
+// the emulator's included, and held reports left out.
+const HOME_WIFI = `SELECT home_wifi_chip AS chip, home_wifi_security AS security, count(*) AS runs,
+    sum(home_wifi_refused) AS refused
+  FROM reports WHERE home_wifi_security IS NOT NULL AND tag = 'user' AND quarantined = 0
+  GROUP BY 1, 2 ORDER BY 1, 2`;
 // The rows' `key` added up, and a share as a percentage to one decimal, "-" of none.
 const total = (rows, key) => rows.reduce((sum, row) => sum + (row[key] ?? 0), 0);
 const share = (part, whole) => (whole ? `${Math.round((1000 * part) / whole) / 10}%` : "-");
@@ -689,6 +698,13 @@ export async function page(env, who, now, fetcher = fetch, live = false) {
       + table([["Model", "model"], ["Platform", "platform"], ["Field", "field"],
         ...IDENTITY_OUTCOMES.map((outcome, at) => [outcome[0].toUpperCase() + outcome.slice(1), `o${at}`, "number"])],
       data.identity, "None yet.")
+      + `</section>`,
+    `<section class="card" id="home-wifi"><h2>Home Wi-Fi security</h2><p class="sub">What the installer found
+      people's Wi-Fi asks to join, by chip: how many runs, and how many were refused for a network offering WPA3
+      alone that the firmware chosen is not known to join (tools/autoflash/wifi_security.py). Your own testing
+      left out.</p>`
+      + table([["Chip", "chip"], ["Security", "security"], ["Runs", "runs", "number"], ["Refused", "refused", "number"]],
+        data.homeWifi, "None yet.")
       + `</section>`,
     `<section class="card" id="networks"><h2>Networks that count as none</h2><p class="sub">Hosts' and VPNs' networks,
       which count toward no agreement of readouts or of models' names: ${number(CLOUD_ASNS.size)} kept in the code,

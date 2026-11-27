@@ -107,6 +107,22 @@ class PayloadTests(RouteTestCase):
             ctx.state.set_input("table_refused", spoilt)
             self.assertIsNone(self.payload(ctx, "failed")["table_refused"], spoilt)
 
+    def test_the_home_networks_security_is_sent_with_the_chip_and_whether_the_run_was_refused_for_it(self):
+        from tools.autoflash import wifi_security
+        ctx = self.ctx(firmware="tasmota", device_kind="sonoff-s60", ssid="kitchen-wifi")
+        self.assertIsNone(self.payload(ctx)["home_wifi"], "no helper asked")
+        ctx.state.set_input(wifi_security.HOME_WIFI, {"security": "wpa3-only", "refused": True})
+        sent = self.payload(ctx, "failed", failure="your Wi-Fi offers WPA3 alone")
+        self.assertEqual(sent["home_wifi"], {"security": "wpa3-only", "chip": "esp32c3", "refused": True})
+        self.assertEqual(sent["firmware"], "tasmota")
+        self.assertNotIn("kitchen-wifi", json.dumps(sent))
+        for security in report_data.HOME_WIFI_SECURITIES:
+            ctx.state.set_input(wifi_security.HOME_WIFI, {"security": security, "refused": False})
+            self.assertEqual(self.payload(ctx)["home_wifi"]["security"], security)
+        for spoilt in ({"security": "kitchen-wifi", "refused": False}, {"security": "wpa2"}):
+            ctx.state.set_input(wifi_security.HOME_WIFI, spoilt)
+            self.assertIsNone(self.payload(ctx)["home_wifi"], spoilt)
+
     def test_what_the_check_of_sonoffs_firmware_found_is_sent_as_its_word_and_null_where_none_ran(self):
         from tools.autoflash.routes import arrival
         ctx = self.ctx(device_kind="sonoff-s61")

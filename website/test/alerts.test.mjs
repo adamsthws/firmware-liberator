@@ -274,3 +274,32 @@ test("a table refused on a kind the tool does not convert, by the maintainer, or
     await refused(bindings, "2026-11-09", { held: "words no run of the tool's would write" });
     assert.deepEqual(await alertLines(bindings.DB, TODAY, LIMITS), []);
   });
+
+// A run's report refused for a network offering WPA3 alone, kept as the API
+// keeps one, on `day`.
+let wpa3Runs = 0;
+async function wpa3Refused(bindings, day, { chip = "esp32c3", firmware = "tasmota", refused = true, held = null,
+  ...changes } = {}) {
+  wpa3Runs += 1;
+  const made = { ...REFUSED, table_refused: null, ...changes, firmware, id: `f${wpa3Runs.toString(16).padStart(15, "0")}`,
+    home_wifi: { security: "wpa3-only", chip, refused } };
+  await bindings.DB.batch(writes(bindings.DB, made, null, day, held));
+}
+
+test("runs refused for a network offering WPA3 alone are told the night after, counted by chip and firmware",
+  async () => {
+    const bindings = env();
+    await wpa3Refused(bindings, "2026-11-09");
+    await wpa3Refused(bindings, "2026-11-09");
+    await wpa3Refused(bindings, "2026-11-09", { chip: "bk7238", firmware: "openbeken", family: "beken",
+      device: "sonoff-s61", model: "S61" });
+    await wpa3Refused(bindings, "2026-11-09", { refused: false, firmware: "esphome" });   // joined, not refused
+    await wpa3Refused(bindings, "2026-11-09", { tag: "dev" });
+    await wpa3Refused(bindings, "2026-11-09", { held: "words no run of the tool's would write" });
+    await wpa3Refused(bindings, "2026-11-08");
+    assert.deepEqual(await alertLines(bindings.DB, TODAY, LIMITS), ["3 runs were refused on 2026-11-09 for a Wi-Fi "
+      + "offering WPA3 alone: 2 on the esp32c3 to tasmota, 1 on the bk7238 to openbeken. Each firmware that cannot "
+      + "join one, or is not known to, is in tools/autoflash/wifi_security.py (JOINS_WPA3_ONLY); a test on a real "
+      + "device can settle one not known."]);
+    assert.deepEqual(await alertLines(bindings.DB, "2026-11-11", LIMITS), [], "none yesterday");
+  });

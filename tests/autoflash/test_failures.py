@@ -124,6 +124,14 @@ class ClassifyTests(unittest.TestCase):
         self.assertEqual(failures.classify(""), "other")
         self.assertEqual(failures.classify("words no pattern knows"), "other")
 
+    def test_a_wifi_the_firmware_cannot_join_is_its_own_class(self) -> None:
+        # Seen classed "other": counted apart, so the reports say how many it holds back.
+        from tools.autoflash import helper_protocol, wifi_security
+        for firmware, chip, device in (("tasmota", "esp32c3", "Sonoff S60"), ("openbeken", "bk7238", "Sonoff S61")):
+            for source in ("sonoff", "esphome"):
+                said = wifi_security.refusal(firmware, chip, helper_protocol.WPA3_ONLY, device, source)
+                self.assertEqual(failures.classify(said), "wifi-security", said)
+
     def test_an_upload_to_the_bridge_cut_off_is_an_upload_cut(self) -> None:
         # Seen in reports: D1's upload timed out, or the pipe broke, and was "other".
         for said in ("timed out", "[Errno 32] Broken pipe"):

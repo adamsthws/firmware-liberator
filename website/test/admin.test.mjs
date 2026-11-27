@@ -282,6 +282,25 @@ test("the view tallies each identity check's outcomes by model and field, your o
   }
 });
 
+test("the view counts the home networks' security by chip, and the runs refused for it, your own left out", async () => {
+  const bindings = env();
+  const db = bindings.DB;
+  const view = async () => sectionOf(await admin.page(bindings, { email: "owner@example.com" }, new Date(NOW), keys),
+    "home-wifi");
+  assert.match(await view(), /None yet\./);
+  const wifi = (security, refused) => ({ home_wifi: { security, chip: "esp32c3", refused } });
+  await offered(db, "2026-11-09", {}, wifi("wpa3-only", true));
+  await offered(db, "2026-11-09", {}, wifi("wpa3-only", false));
+  await offered(db, "2026-11-09", {}, wifi("wpa2/wpa3", false));
+  await offered(db, "2026-11-09", {}, { ...wifi("wpa3-only", true), tag: "dev" });   // your own testing
+  const section = await view();
+  const row = (chip, security, runs, refused) => `<tr><td>${chip}</td><td>${security}</td>`
+    + `<td class="number">${runs}</td><td class="number">${refused}</td></tr>`;
+  for (const expected of [row("esp32c3", "wpa2/wpa3", 1, 0), row("esp32c3", "wpa3-only", 2, 1)]) {
+    assert.ok(section.includes(expected), `${expected}\n${section}`);
+  }
+});
+
 test("the view shows each list of networks that count as none: its size, when taken, and the last try", async () => {
   const { bindings, db } = await held();
   assert.match(await admin.page(bindings, { email: "owner@example.com" }, new Date(NOW), keys), /Not fetched yet\./);

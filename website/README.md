@@ -288,6 +288,28 @@ python3 tools/repo/database.py "SELECT day, model, stock_version, chip_flash_id,
 
 A readout of such a device shows its table.
 
+### A Wi-Fi offering WPA3 alone
+
+Before writing a firmware, the tool asks the installer what the device's
+Wi-Fi asks to join, and stops where it offers WPA3 alone and that firmware
+cannot join one, or, unattended, is not known to (`JOINS_WPA3_ONLY` in
+`tools/autoflash/wifi_security.py`, the evidence for each entry beside it);
+attended, a firmware not known to join one is asked about. Such a stop is
+classed `wifi-security`.
+Its report carries what the installer said, the chip, and whether the run
+stopped for it (`home_wifi`, in the columns `home_wifi_security`,
+`home_wifi_chip` and `home_wifi_refused`); nothing from a run that ran no
+installer, nor from 3.3.1 or before. The nightly email counts the day
+before's refusals by chip and firmware (`api/alerts.js`), and the admin view
+counts every run's by chip and security: many refusals on an entry not
+known make a real device's test of it worth doing.
+
+```sh
+python3 tools/repo/database.py "SELECT home_wifi_chip, firmware, home_wifi_security, count(*) AS runs,
+  sum(home_wifi_refused) AS refused FROM reports WHERE home_wifi_security IS NOT NULL AND tag = 'user'
+  GROUP BY 1, 2, 3 ORDER BY runs DESC"
+```
+
 ### Adding a Worker
 
 The deploy token can only be given a Worker that already exists, so a new

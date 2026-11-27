@@ -54,14 +54,21 @@ check.
   or carries on through the installer's network. Joined where your computer
   cannot reach it, as on a guest network, the installer takes the details
   back and raises its own network again, and the tool says so. WPA3 networks
-  are joined too. Where your Wi-Fi offers WPA3 alone and the firmware the
-  device goes to is not known to join such a network (Tasmota, for one), the
-  tool says so before anything of that firmware is written, and what to do:
-  let your router accept WPA2 too, or choose a firmware that joins it. You
+  are joined too. Where your Wi-Fi offers WPA3 alone - every access point of
+  its name, a router in transition mode not counted - and the firmware the
+  device goes to cannot join such a network (Tasmota, for one), the tool says
+  so before anything of that firmware is written, and what to do: let your
+  router accept WPA2 too, or run again and choose a firmware that joins it,
+  which the tool then asks for. Where nobody has seen the firmware join one
+  (on a Beken device), it asks whether to go on, no by default, and an
+  unattended run stops. You
   can type them on the installer's own page instead, and the tool then waits
   for it on your Wi-Fi the same way. A readout's reader is given them the same way.
   The installer keeps them in its memory only, and the password never goes
-  into the run's log or its report.
+  into the run's log or its report. The report says what your Wi-Fi asks to
+  join as a word (`wpa2/wpa3`, `wpa3-only` and the like, never its name), the
+  chip, and whether the run stopped for it, so the project hears how many
+  such networks hold people back.
 - A device left on the installer can go back to Sonoff's firmware: the
   installer restarts into it where it is there as its backup has it, or
   writes it back from its backup first, its firmware made whole only after
