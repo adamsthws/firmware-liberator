@@ -38,7 +38,12 @@ download slot, on any start, and a plan writes that image's first sector, its
 header, last. Until then the bootloader installs nothing and the helper
 starts again; once it is written the next start installs the new firmware,
 all it needs being that image, as every firmware reads its Wi-Fi and
-calibration from the stock store no plan writes.
+calibration from the stock store no plan writes. download_slot is any
+family's slot whose image's header, written last, is what makes the device
+start it; each family checks its image as its own loader will (Beken's:
+routes/beken/images.installable).
+
+Every plan is bounded by the flash of the device it is for (Plan.flash_size).
 """
 
 from __future__ import annotations
@@ -47,6 +52,7 @@ import binascii
 import hashlib
 import struct
 from dataclasses import dataclass, field
+from typing import Callable
 
 try:
     from tools.espressif.layouts import (
@@ -68,6 +74,9 @@ OTADATA_SIZE = 0x2000
 # takes no write larger (WRITE_LIMIT in firmware/helper/core/helper_core.h, kept equal
 # by a test).
 WHOLE_LIMIT = 0x10000
+# The flash a plan is bounded by, where it says no other: every Espressif
+# layout's and the BK7238's 4 MiB (Layout.flash_size, on Beken).
+FLASH_SIZE = 0x400000
 
 class PlanError(ValueError):
     pass
@@ -145,6 +154,8 @@ class Plan:
     # stock bootloader's, which no plan writes). An address, 0 among them: only
     # None says no table is written.
     new_table_at: int | None = None
+    # The device's flash, which no step may reach past.
+    flash_size: int = FLASH_SIZE
 
     # ---------------------------------------------------------------- checks
     def span(self, step: Write) -> tuple[int, int]:
@@ -190,8 +201,10 @@ class Plan:
                 if later_start < end and start < later_end and not cleared_first:
                     raise PlanError(f"{self.name}: {a} and {b} overlap")
         spans = sorted(regions, key=lambda region: region[0])
-        if spans and (spans[0][0] < 0 or spans[-1][1] > 0x400000):
-            raise PlanError(f"{self.name}: a step is outside the 4 MiB flash")
+        if spans and (spans[0][0] < 0 or max(end for _, end, _ in spans) > self.flash_size):
+            size = (f"{self.flash_size // 0x100000} MiB" if self.flash_size % 0x100000 == 0
+                    else f"{self.flash_size // 1024} KiB")
+            raise PlanError(f"{self.name}: a step is outside the {size} flash")
         return self
 
     def blocks(self) -> int:
@@ -404,39 +417,26 @@ def tasmota_under_helper(safeboot: bytes, settings: bytes, tasmota_table: bytes)
                 blobs={**blobs, "settings": settings}).check()
 
 
-def download_slot(name: str, title: str, image: bytes, slot: tuple[int, int], table_sha256: str) -> Plan:
-    """A Beken device's next firmware - ESPHome, OpenBeken or Sonoff's own -
-    the rt_ota image `image` (tools/beken/rbl.py) written into the download
-    slot its stock bootloader installs from, `slot` being where that begins
-    and where the run's record past it begins (all the image may fill),
-    complete last (app_steps): the header's sector cleared first and written
-    last. That write is the one that makes the device start it (commits_at),
-    so the helper hashes the rest again before it. Nothing else is written:
-    the bootloader alone writes the app partition, as it installs.
-
-    The image is checked whole first, as the bootloader checks it before it
-    writes anything: both CRC-32s, and the firmware's size and FNV-1a hash
-    once it is decrypted and decompressed (rbl.unpack), named "app". An image
-    whose hash alone fails passes the helper's own check at /restart, which
-    reads only the CRCs, and would sit in the slot refused at every start
-    (docs/beken-research.md#what-the-bootloader-checks). Not checked here:
-    the bootloader's link address (rt_ota_custom_verify), whose field is
-    not known; an image it refuses leaves the firmware it had starting, and
-    every image a run sends is one this tool publishes, or Sonoff's own."""
-    from tools.beken import rbl   # a Beken plan's alone
-    try:
-        header = rbl.header(image)
-        rbl.unpack(image)
-    except rbl.RblError as exc:
-        raise PlanError(f"{title} is not an image the bootloader installs: {exc}") from exc
-    if header.name != "app":
-        raise PlanError(f"{title} is an rt_ota {header.name!r} image, not an app")
+def download_slot(name: str, title: str, image: bytes, slot: tuple[int, int], table_sha256: str, *,
+                  installable: Callable[[str, bytes], None], flash_size: int = FLASH_SIZE) -> Plan:
+    """A device's next firmware, `image`, written into the slot its loader
+    starts or installs it from: `slot` being where that begins and where
+    what the image may not reach begins (the run's record past it, on
+    Beken), complete last (app_steps): the header's sector cleared first and
+    written last. That write is the one that makes the device start it
+    (commits_at), so the helper hashes the rest again before it. Nothing
+    else is written. Each family checks its image first as its own loader
+    will (`installable`, raising PlanError, never left out), as one refused
+    there would sit in the slot: on Beken, routes/beken/images.installable,
+    the image whole as the bootloader installs it from the download slot,
+    which alone writes the app partition."""
+    installable(title, image)
     start, end = slot
     if start + len(padded(image)) > end:
         raise PlanError(f"{title} does not fit the download slot in front of the run's record")
     first, last, blobs = app_steps(name, image, start)
     return Plan(name=name, title=title, table_sha256=table_sha256, steps=[*first, *last], blobs=blobs,
-                commits_at=start).check()
+                commits_at=start, flash_size=flash_size).check()
 
 
 def otadata_selecting(slot: int) -> bytes:

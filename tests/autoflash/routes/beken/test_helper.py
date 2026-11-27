@@ -23,6 +23,7 @@ from tests.beken.test_fal import TABLE_4M, bootloader
 from tools.autoflash import errors, esphome, helper_protocol, openbeken, output, plans, records, run_record
 from tools.autoflash import setup_network
 from tools.autoflash.routes import arrival
+from tools.autoflash.routes import helper_steps
 from tools.autoflash.routes.beken import arrived, helper, images
 from tools.autoflash.routes.espressif import installer
 from tools.autoflash.state import DONE, RunState
@@ -431,8 +432,8 @@ class InstallTests(BekenHelperTestCase):
             self.install(helper.step_esphome_install, "esphome", image)
         self.assertIsNone(helper.record_of(self.host))   # the run's history, as the helper left
         found = []
-        plan = helper.run_plan
-        with mock.patch.object(helper, "run_plan",
+        plan = helper_steps.run_plan
+        with mock.patch.object(helper_steps, "run_plan",
                                side_effect=lambda *a: found.append(helper.record_of(self.host)) or plan(*a)):
             self.install(helper.step_esphome_install, "esphome", image)
         self.assertEqual([(record.firmware, record.status) for record in found], [("esphome", run_record.RUNNING)])

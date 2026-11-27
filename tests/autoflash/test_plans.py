@@ -603,12 +603,34 @@ class PlanCheckTests(unittest.TestCase):
         for step in (plans.Erase(self.FLASH, SECTOR), plans.Erase(-SECTOR, SECTOR)):
             self.refused(self.plan(step), "x: a step is outside the 4 MiB flash")
 
+    def test_a_plan_is_bounded_by_its_own_devices_flash(self):
+        # 1 MiB (an ESP8266's), and 8 MiB, past the 4 MiB every plan had.
+        small = self.plan(plans.Erase(0x100000, SECTOR))
+        small.flash_size = 0x100000
+        self.refused(small, "x: a step is outside the 1 MiB flash")
+        small.steps = [plans.Erase(0xFF000, SECTOR)]
+        self.allowed(small)
+        large = self.plan(plans.Erase(0x7FF000, SECTOR))
+        large.flash_size = 0x800000
+        self.allowed(large)
+        odd = self.plan(plans.Erase(0x80000, SECTOR))
+        odd.flash_size = 0x80000
+        self.refused(odd, "x: a step is outside the 512 KiB flash")
+        # An erase reaching past the end, though another step ends later in the list.
+        large.steps = [plans.Erase(0x7FF000, 0x2000), plans.Erase(0x100000, SECTOR)]
+        self.refused(large, "x: a step is outside the 8 MiB flash")
+
 
 
 # A Beken device's download slot and its run's record past it, as the
 # helper's /info says them on the Beken SDK's 4 MB table.
 SLOT = (0x286000, 0x3DE000)
 FAL_TABLE = "922fb57d1de2b2f752bada1597fb1f3f16e677069560a9294e67e1cf40c95ea8"
+
+
+def any_image(title, image):
+    """A family's image check that takes every image (plans.download_slot's
+    `installable`), where its own are not what a test is of."""
 
 
 def beken_image(size=0x3400, version="9.9.9", name="app"):
@@ -635,11 +657,11 @@ def installs(slot):
 
 class BekenDownloadSlotTests(unittest.TestCase):
     """plans.download_slot: a Beken device's next firmware into its download
-    slot, checked first as its bootloader checks it, its header written last."""
+    slot, checked first as its family checks it, its header written last."""
 
     def test_its_header_cleared_first_and_written_last_the_rest_hashed_again_before(self):
         image = beken_image()
-        plan = plans.download_slot("esphome", "ESPHome", image, SLOT, FAL_TABLE)
+        plan = plans.download_slot("esphome", "ESPHome", image, SLOT, FAL_TABLE, installable=any_image)
         self.assertEqual(plan.steps, [plans.Erase(0x286000, SECTOR), plans.Write("esphome", 0x287000, SECTOR),
                                       plans.Write("esphome_head", 0x286000)])
         self.assertEqual((plan.table_sha256, plan.commits_at, plan.new_table_at), (FAL_TABLE, 0x286000, None))
@@ -653,7 +675,7 @@ class BekenDownloadSlotTests(unittest.TestCase):
             with self.subTest(left=left):
                 slot = bytearray(left * (SLOT[1] - SLOT[0]))
                 slot[:SECTOR] = b"\xff" * SECTOR
-                plan = plans.download_slot("esphome", "ESPHome", image, SLOT, FAL_TABLE)
+                plan = plans.download_slot("esphome", "ESPHome", image, SLOT, FAL_TABLE, installable=any_image)
                 seen = []
                 for step in plan.steps:
                     if isinstance(step, plans.Erase):
@@ -675,29 +697,33 @@ class BekenDownloadSlotTests(unittest.TestCase):
                 self.assertTrue(all(started == "helper" for _, started in seen[:-1]), seen)
                 self.assertEqual(seen[-1], ("esphome_head", "new"))
 
-    def test_an_image_its_bootloader_would_refuse_is_refused_before_anything_is_sent(self):
-        import dataclasses
-        from tools.beken import rbl
+    def test_the_familys_check_comes_before_anything_is_planned(self):
+        checked = []
+
+        def installable(title, image):
+            checked.append((title, image))
+            raise plans.PlanError(f"{title} is not one this loader takes")
+        with self.assertRaisesRegex(plans.PlanError, "^ESPHome is not one this loader takes$"):
+            plans.download_slot("esphome", "ESPHome", beken_image(), SLOT, FAL_TABLE, installable=installable)
+        self.assertEqual(checked, [("ESPHome", beken_image())])
+
+    def test_the_slot_is_bounded_by_the_devices_flash(self):
         image = beken_image()
-        spoilt = bytearray(image)
-        spoilt[rbl.HEADER + 100] ^= 0xFF
-        # Its CRCs good, its firmware not its header's hash: the bootloader
-        # refuses it before it writes anything, the helper's /restart would not.
-        header = rbl.header(image)
-        rehashed = dataclasses.replace(header, raw_hash=header.raw_hash ^ 1).pack() + image[rbl.HEADER:]
-        for bad, reason in ((bytes(spoilt), "body's CRC-32"), (rehashed, "does not match its header"),
-                            (b"no image at all", "no 'RBL' magic"),
-                            (beken_image(name="bootloader"), "an rt_ota 'bootloader' image, not an app"),
-                            (beken_image(size=0x40000) + b"\xff" * (SLOT[1] - SLOT[0]), "does not fit")):
-            with self.subTest(reason=reason), self.assertRaisesRegex(plans.PlanError, reason):
-                plans.download_slot("esphome", "ESPHome", bad, SLOT, FAL_TABLE)
+        plan = plans.download_slot("esphome", "ESPHome", image, (0xF0000, 0x100000), FAL_TABLE, flash_size=0x100000,
+                                   installable=any_image)
+        self.assertEqual(plan.flash_size, 0x100000)
+        with self.assertRaisesRegex(plans.PlanError, "outside the 1 MiB flash"):
+            plans.download_slot("esphome", "ESPHome", image, (0xFE000, 0x110000), FAL_TABLE, flash_size=0x100000,
+                                installable=any_image)
 
     def test_an_image_filling_the_slot_up_to_the_record_fits(self):
         image = beken_image()
         room = (SLOT[0], SLOT[0] + len(plans.padded(image)))
-        self.assertTrue(plans.download_slot("openbeken", "OpenBeken", image, room, FAL_TABLE).steps)
+        self.assertTrue(plans.download_slot("openbeken", "OpenBeken", image, room, FAL_TABLE,
+                                            installable=any_image).steps)
         with self.assertRaisesRegex(plans.PlanError, "does not fit"):
-            plans.download_slot("openbeken", "OpenBeken", image, (room[0], room[1] - SECTOR), FAL_TABLE)
+            plans.download_slot("openbeken", "OpenBeken", image, (room[0], room[1] - SECTOR), FAL_TABLE,
+                                installable=any_image)
 
 
 if __name__ == "__main__":

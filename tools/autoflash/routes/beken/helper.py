@@ -29,7 +29,8 @@ from tools.autoflash.helper_protocol import Helper
 from tools.autoflash.routes import arrival
 from tools.autoflash.routes.beken import arrived, images
 from tools.autoflash.routes.espressif import installer
-from tools.autoflash.routes.helper_steps import facts, found_running, restart_helper, run_plan, said_cut_off
+from tools.autoflash.routes import helper_steps
+from tools.autoflash.routes.helper_steps import facts, found_running, said_cut_off
 from tools.beken import backup, fal, layouts
 
 if TYPE_CHECKING:
@@ -107,45 +108,18 @@ def reach(ctx: Context) -> Helper:
 # whole, as a backup read now is as full as one ever is.
 
 
+def flash_size(ctx: Context) -> int:
+    """The kind's layout's flash, where /info says none (helper_steps.this_record)."""
+    return layouts.of(kinds.of_run(ctx.state).layout).flash_size
+
+
 def this_record(ctx: Context, info: dict[str, str], complete: bool = False) -> run_record.Record:
-    chip, size, table = facts(info)
-    return run_record.of_run(ctx, chip=chip, flash_size=size or layouts.of(kinds.of_run(ctx.state).layout).flash_size,
-                             table_sha256=table,
-                             backup_taken=ctx.state.input("backup_outcome") in records.BACKUP_TAKEN,
-                             complete=complete)
+    return helper_steps.this_record(ctx, info, flash_size(ctx), complete)
 
 
 def keep_record(ctx: Context, helper: Helper, complete: bool = False) -> None:
-    """The run's record on the device brought up to date: written in the
-    place not holding the latest (run_record.to_write), whole and read back,
-    where what is there is not this record. What the record's place holds
-    that is neither a record nor clear is cleared first: it is the helper's
-    own, which nothing else writes. Never stops the run: the record is for a
-    computer that carries it on, and a run without one is carried on here."""
-    try:
-        info = helper.info()
-        at = helper_protocol.record_place(info)
-        if at is None:
-            raise ValueError("the installer did not say where the run's record goes")
-        table = facts(info)[2]
-        area = helper.read(at, run_record.SIZE)
-        if area != b"\xff" * len(area) and run_record.latest(area) is None:
-            helper.erase(at, run_record.SIZE, table)
-            output.log_only(f"    0x{at:x} held something else, cleared for the device's record of this run.")
-            area = b"\xff" * run_record.SIZE
-        record = this_record(ctx, info, complete)
-        write = run_record.to_write(area, record)
-        if write is not None:
-            helper.write(at + write[0], write[1], table, whole=True)
-        # The device holds the record now: a run carried on elsewhere can go by it.
-        output.event("phase", phase="run-record")
-        if write is None:
-            return
-    except (helper_protocol.HelperError, helper_protocol.Refused, ValueError) as exc:
-        output.log_only(f"    The device's record of this run was not written: {exc}")
-        return
-    output.log_only(f"    The device's record of this run written at 0x{at + write[0]:x}: to {record.firmware}, "
-                    f"backup {'taken' if record.backup_taken else 'not taken'}, {record.status}.")
+    """The run's record kept on the device (helper_steps.keep_record)."""
+    helper_steps.keep_record(ctx, helper, flash_size(ctx), complete)
 
 
 def record_of(host: str) -> run_record.Record | None:
@@ -292,16 +266,19 @@ TITLES = {"esphome": "ESPHome", "openbeken": "OpenBeken", "sonoff": "Sonoff's fi
 def slot_plan(ctx: Context, helper: Helper, firmware: str, image: bytes) -> plans.Plan:
     """The plan that writes `image` into the device's download slot, up to
     the run's record (plans.download_slot), under the bootloader table the
-    helper names; the image as a test asks it spoilt past the plan's checks
-    (images.as_written)."""
+    helper names, the image checked first as the bootloader checks it
+    (images.installable); the image as a test asks it spoilt past the plan's
+    checks (images.as_written)."""
     info = helper.info()
-    start = fal.download_slot(layouts.of(kinds.of_run(ctx.state).layout))[0]
+    layout = layouts.of(kinds.of_run(ctx.state).layout)
+    start = fal.download_slot(layout)[0]
     end = helper_protocol.record_place(info)
     if end is None:
         raise Abort("the installer did not say how its memory is laid out: where the run's record is, which "
                     "the firmware must end before")
     try:
-        plan = plans.download_slot(firmware, TITLES[firmware], image, (start, end), facts(info)[2])
+        plan = plans.download_slot(firmware, TITLES[firmware], image, (start, end), facts(info)[2],
+                                   flash_size=layout.flash_size, installable=images.installable)
     except plans.PlanError as exc:
         raise Abort(f"the {TITLES[firmware]} image cannot be used: {exc}") from exc
     written = images.as_written(ctx, ctx.running_step, image)
@@ -311,28 +288,11 @@ def slot_plan(ctx: Context, helper: Helper, firmware: str, image: bytes) -> plan
 
 
 def install(ctx: Context, firmware: str, image: bytes, version: str) -> dict[str, Any]:
-    """`image` of `firmware` written into the download slot by the helper,
-    every block checked, its header last; then the run's record written
-    complete, the helper's part done, and the helper restarted, the stock
-    bootloader installing the image on that start ("<firmware>-restart", the
-    event faults are timed by). This computer is told to go back to the usual
-    Wi-Fi where it reached the helper on the helper's own network.
-
-    The record is written as this run's, under way, before the plan's first
-    write: where the bootloader refused the image the step before wrote, the
-    helper started again with that record complete, and the run sent back
-    here (K1, K2, K3) is again one a computer can carry on. It is marked complete only as the
-    helper leaves, not once the new firmware is seen running: by then no
-    helper is left to write it through."""
+    """`image` of `firmware` written into the download slot by the helper and
+    the helper restarted, the stock bootloader installing the image on that
+    start (helper_steps.install, the run's record kept on either side)."""
     helper = reach(ctx)
-    plan = slot_plan(ctx, helper, firmware, image)
-    keep_record(ctx, helper)
-    done = run_plan(ctx, helper, plan)
-    keep_record(ctx, helper, complete=True)
-    output.event("phase", phase=f"{firmware}-restart")
-    restart_helper(helper, STARTS[firmware])
-    if helper.host == setup_network.SETUP_HOST:
-        installer.back_to_usual_wifi()
+    done = helper_steps.install(ctx, helper, slot_plan(ctx, helper, firmware, image), firmware, STARTS[firmware])
     return {**done, "version": version, "size": len(image), "restarted_at": round(time.time())}
 
 

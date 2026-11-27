@@ -252,7 +252,8 @@ class FromStockTests(unittest.TestCase):
             with self.assertRaisesRegex(rbl.RblError, "does not match its header"):
                 rbl.unpack(written)
             with self.assertRaises(plans.PlanError):
-                plans.download_slot("esphome", "ESPHome", written, (0x286000, 0x3DE000), "0" * 64)
+                plans.download_slot("esphome", "ESPHome", written, (0x286000, 0x3DE000), "0" * 64,
+                                    installable=images.installable)
 
     def test_spoilt_as_many_times_as_asked_then_sent_whole(self):
         # --simulate-bad-image O1:3: past the times a run sends an image again,
