@@ -143,6 +143,9 @@ function in `eagle.rom.addr.v6.ld`.
   network it hears, and `station
   join|leave`, whether it joins it, afresh each time, as a computer does
   when the network is chosen; for every backend's station (`--own-tap`).
+- **`0032-a-cpu-error-is-a-fault-everywhere`**: a run whose CPU stopped on
+  an error ends as a fault on every backend (`run_outcome`): its line
+  printed once, exit status 1. A Beken run's ended with 0.
 
 ### The air and the network (both chips)
 
