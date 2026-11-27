@@ -117,6 +117,71 @@ class BridgeTests(unittest.TestCase):
                          f"expected 1.0.0; refusing. {ota_push.NOT_SENT}")
         self.assertIsNone(self.ctx.state.input(readout.STATE_KEY))
 
+    def sent_failing(self, *tails, unattended=True, **patches):
+        """read_out with the sender failing, its output each try one of
+        `tails`, and never waiting for a reader: the stop it ends with, and
+        the sender's stand-in."""
+        import contextlib
+        from tools.autoflash import firewall
+        from tools.autoflash.errors import Abort
+        said = []
+        with contextlib.ExitStack() as stack:
+            for patch in (mock.patch.object(prompts, "require_word", return_value=True),
+                          mock.patch.object(firewall, "choose_port", return_value=8088),
+                          mock.patch.object(firewall, "ensure_firewall"),
+                          mock.patch.object(safety_locks, "lifted"), mock.patch.object(safety_locks, "say_lock_back"),
+                          mock.patch.object(prompts, "UNATTENDED", unattended), *patches.values()):
+                stack.enter_context(patch)
+            stack.enter_context(learned(MINIR4.wrapper_model, "ESP32D0WD"))
+            sent = stack.enter_context(mock.patch.object(
+                hostsys, "run_tool", side_effect=lambda *a, **k: said.append(tails[len(said)]) or 1))
+            stack.enter_context(mock.patch.object(
+                output, "tool_said", side_effect=lambda text: any(text in line for line in said[-1])))
+            stack.enter_context(mock.patch.object(
+                output, "tool_problems", side_effect=lambda: [line for line in said[-1] if "ERROR" in line]))
+            stack.enter_context(mock.patch.object(readout_espressif, "find_bridge",
+                                                  side_effect=AssertionError("waited for a reader never coming")))
+            with self.assertRaises(Abort) as stopped:
+                readout_espressif.read_out(self.ctx, readout_espressif.chips.ESP32, MINIR4.wrapper_model, "1.2.0",
+                                          "1000abcdef")
+        self.assertIsNone(self.ctx.state.input(readout.STATE_KEY))
+        return stopped.exception, sent
+
+    def test_a_reader_turned_down_busy_is_not_waited_for(self):
+        # The command went out, and the device turned it down at once, busy
+        # with an update cut off part way: it fetches nothing, yet the run
+        # waited two minutes for a reader and then put it down to no delivery.
+        from tools.autoflash.routes import arrival
+        busy = ["ERROR: Cloud rejected upgrade command: error 410", "Unique firmware bytes served: 0/1,024",
+                "Device did not connect; no firmware bytes were transferred."]
+        stopped, sent = self.sent_failing(busy)
+        self.assertEqual(str(stopped), arrival.BUSY)
+        sent.assert_called_once()
+
+    def test_a_reader_turned_down_busy_is_sent_again_once_switched_off_and_on(self):
+        # As the Beken readout and a conversion: switched off and on, sent again.
+        from tools.autoflash.routes import arrival
+        busy = ["ERROR: Cloud rejected upgrade command: error 410"]
+        cycled = mock.patch.object(arrival, "power_cycle")
+        stopped, sent = self.sent_failing(busy, busy, unattended=False, power_cycle=cycled,
+                                          online=mock.patch.object(arrival, "online_in_ewelink",
+                                                                   side_effect=[True, False]))
+        self.assertEqual(str(stopped), arrival.BUSY)
+        self.assertEqual(sent.call_count, 2)
+
+    def test_a_reader_never_fetched_is_not_waited_for(self):
+        # The device never reached this computer to ask for the reader - a
+        # firewall, say: none is coming, and the firewall is told about, as
+        # the Beken readout and a conversion's installer tell it.
+        from tools.autoflash import firewall
+        from tools.autoflash.errors import StoppedPartWay
+        never = ["Unique firmware bytes served: 0/1,024", "Device did not connect; no firmware bytes were transferred."]
+        with mock.patch.object(firewall, "firewall_hint", return_value=["a firewall hint"]):
+            stopped, _ = self.sent_failing(never)
+        self.assertIsInstance(stopped, StoppedPartWay)
+        self.assertIn("never reached this computer", str(stopped))
+        prompts.section.assert_called_once_with("The firmware was not delivered", ["a firewall hint"])
+
     def test_a_reader_asked_spoilt_is_sent_spoilt_once(self):
         # --simulate-bad-image readout, as the fault suite's badimage-once: Sonoff's
         # updater refuses it, and the next run sends it whole.

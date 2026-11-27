@@ -28,10 +28,11 @@ from typing import Any, TYPE_CHECKING
 
 from tools.autoflash import errors, firewall, hostsys, names, output, records, prompts, readout, runs, safety_locks
 from tools.autoflash import setup_network
-from tools.autoflash.errors import Abort, NothingWritten
+from tools.autoflash.errors import Abort, NothingWritten, StoppedPartWay
+from tools.autoflash.routes import arrival
 from tools.autoflash.routes.espressif import identity, images, installer
 from tools.autoflash.runs import ROOT
-from tools.espressif import build_vendor_ota, chips, device_facts, dump_stock_flash, flashmap, scrub
+from tools.espressif import build_vendor_ota, chips, device_facts, dump_stock_flash, flashmap, scrub, serve_tasmota_ota
 from tools.ewelink import ota_push
 from tools.ewelink.get_device_key import CALLS
 
@@ -153,25 +154,45 @@ def read_out(ctx: Context, chip: chips.Chip, name: str, version: str, device_id:
         output.say("The reader is on the device already, from a readout stopped part way.")
         ctx.state.set_input(readout.STATE_KEY, "sent")
         return read_through(ctx, device_ip)
-    with safety_locks.lifted(ROOT, "RECOVERY_LOCK"), CALLS.run():
-        code = hostsys.run_tool(hostsys.python_script(
-            "tools/espressif/serve_tasmota_ota.py",
-            "--listen-ip", ctx.listen_ip(), "--listen-port", str(port),
-            "--device-ip", ctx.state.input("device_ip"), "--firmware", str(wrapped),
-            "--email", ctx.email(), "--region", ctx.ewelink_region(), "--expected-current-version", version,
-            "--device-id", device_id,
-            "--i-understand-stock-has-no-automatic-rollback", "--readout-model", name, unbuffered=True),
-            interactive=True, env=ctx.helper_env())
-    safety_locks.say_lock_back(ROOT, "RECOVERY_LOCK")
-    if code != 0 and output.tool_said(installer.BRIDGE_NOT_SENT):
-        # Refused before the command went out - the device reporting another
-        # version than when it was looked at, say: no reader is coming, so
-        # none is waited for, nor its network joined, as the Beken readout
-        # stops (readout_beken).
-        said = [line.removeprefix("ERROR: ") for line in output.tool_problems()
-                if installer.BRIDGE_NOT_SENT not in line]
-        raise NothingWritten(f"the readout firmware was not sent: {'; '.join(said) or 'eWeLink did not take it'}"
-                             f". {ota_push.NOT_SENT}")
+    while True:
+        with safety_locks.lifted(ROOT, "RECOVERY_LOCK"), CALLS.run():
+            code = hostsys.run_tool(hostsys.python_script(
+                "tools/espressif/serve_tasmota_ota.py",
+                "--listen-ip", ctx.listen_ip(), "--listen-port", str(port),
+                "--device-ip", ctx.state.input("device_ip"), "--firmware", str(wrapped),
+                "--email", ctx.email(), "--region", ctx.ewelink_region(), "--expected-current-version", version,
+                "--device-id", device_id,
+                "--i-understand-stock-has-no-automatic-rollback", "--readout-model", name, unbuffered=True),
+                interactive=True, env=ctx.helper_env())
+        safety_locks.say_lock_back(ROOT, "RECOVERY_LOCK")
+        if code != 0 and output.tool_said(installer.BRIDGE_NOT_SENT):
+            # Refused before the command went out - the device reporting another
+            # version than when it was looked at, say: no reader is coming, so
+            # none is waited for, nor its network joined, as the Beken readout
+            # stops (readout_beken).
+            said = [line.removeprefix("ERROR: ") for line in output.tool_problems()
+                    if installer.BRIDGE_NOT_SENT not in line]
+            raise NothingWritten(f"the readout firmware was not sent: {'; '.join(said) or 'eWeLink did not take it'}"
+                                 f". {ota_push.NOT_SENT}")
+        if code == 0 or not output.tool_said(f"error {ota_push.BUSY}"):
+            break
+        # Turned down as it was asked: it fetches nothing, so no reader is
+        # waited for. As the Beken readout: switched off and on, sent again.
+        if prompts.UNATTENDED:
+            raise Abort(arrival.BUSY)
+        arrival.power_cycle(ctx, "The firmware was turned down", arrival.BUSY_LINES, "send it again")
+        if not arrival.online_in_ewelink(ctx, device_id):
+            raise Abort(arrival.BUSY)
+    if code != 0 and output.tool_said(serve_tasmota_ota.NEVER_ASKED):
+        # It asked for none of it - eWeLink's command turned down, or the
+        # device never reached this computer: no reader is coming, as the
+        # Beken readout stops (firewall.never_fetched).
+        said = [line.removeprefix("ERROR: ") for line in output.tool_problems() if line.startswith("ERROR: ")]
+        if said:
+            raise StoppedPartWay(readout.STOPPED_PART_WAY.format(served=0, size=wrapped.stat().st_size,
+                                                                 why="; ".join(said)))
+        prompts.section("The firmware was not delivered", firewall.firewall_hint(ctx))
+        raise StoppedPartWay(readout.FETCHED_NONE.format(size=wrapped.stat().st_size))
     ctx.state.set_input(readout.STATE_KEY, "sent")
     return read_through(ctx, find_bridge(ctx, sent=code == 0))
 

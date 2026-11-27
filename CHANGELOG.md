@@ -34,6 +34,12 @@ check.
   Beken readout does. Before, it waited two minutes for a reader that was
   not coming, asked for its network to be joined, and ended saying the
   device had gone back to its Sonoff firmware.
+- A readout of an Espressif device that turns its reader down, busy with an
+  update cut off part way, or never asks for it - a firewall in the way,
+  say - stops at once as a Beken readout does: one turned down busy is
+  switched off and on and sent again, and one never asked for is put down to
+  the firewall. Before, it waited two minutes for a reader that was not
+  coming.
 
 ## 3.3.0
 

@@ -124,16 +124,12 @@ def deliver_readout(ctx: Context, name: str, version: str, device: dict[str, Any
         if not arrival.online_in_ewelink(ctx, device["deviceid"]):
             raise Abort(arrival.BUSY)
     if firewall.never_fetched(ctx, delivered):
-        raise StoppedPartWay(
-            f"the device fetched 0 of {len(container):,} bytes: it never reached this computer to ask for "
-            "them. It keeps its Sonoff firmware: run the readout again once it can, as said above")
+        raise StoppedPartWay(readout.FETCHED_NONE.format(size=len(container)))
     if not delivered.complete:
         # A power cut or the Wi-Fi going part way, as a conversion's B2
         # (stock.py): the device keeps Sonoff's firmware.
-        raise StoppedPartWay(
-            f"the delivery stopped part way: the device fetched {delivered.bytes_served:,} of "
-            f"{len(container):,} bytes ({delivered.error or 'it stopped asking'}). It keeps its Sonoff firmware: "
-            "switch it off and on, wait until it shows online in the eWeLink app, then run the readout again")
+        raise StoppedPartWay(readout.STOPPED_PART_WAY.format(served=delivered.bytes_served, size=len(container),
+                                                             why=delivered.error or "it stopped asking"))
     ctx.state.set_input("readout_sent", True)
     output.say("    The device has the whole image; its bootloader installs it as it restarts.")
 

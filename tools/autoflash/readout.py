@@ -224,6 +224,14 @@ SWITCH_OFF_AND_ON = "Switch the device off and on once more: it then starts its 
 # Said by either family's readout when eWeLink has not shown the device online
 # again in the time waited.
 NOT_ONLINE_YET = "If the eWeLink app doesn't show it yet, switch it off and on once more."
+# Either family's readout stopped as the reader was sent: the device fetched
+# `served` of its `size` bytes and stopped, or was turned down (`why`) - or
+# fetched none, never reaching this computer.
+STOPPED_PART_WAY = ("the delivery stopped part way: the device fetched {served:,} of {size:,} bytes ({why}). It "
+                    "keeps its Sonoff firmware: switch it off and on, wait until it shows online in the eWeLink "
+                    "app, then run the readout again")
+FETCHED_NONE = ("the device fetched 0 of {size:,} bytes: it never reached this computer to ask for them. It keeps "
+                "its Sonoff firmware: run the readout again once it can, as said above")
 
 @dataclass
 class Became:
