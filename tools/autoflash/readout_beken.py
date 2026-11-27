@@ -29,7 +29,8 @@ import json
 import time
 from typing import Any, TYPE_CHECKING
 
-from tools.autoflash import errors, firewall, hostsys, openbeken, output, records, prompts, readout, runs, safety_locks
+from tools.autoflash import (errors, firewall, hostsys, openbeken, output, records, prompts, readout, restart, runs,
+                             safety_locks)
 from tools.autoflash.errors import Abort, NothingWritten, StoppedPartWay
 from tools.autoflash.routes import arrival
 from tools.autoflash.routes.beken import images, onward
@@ -227,10 +228,12 @@ def wait_for_sonoff(ctx: Context, device_id: str, wait: float = SONOFF_WAIT, hos
     Whether it did; the readout is kept and sent either way. Time spent
     waiting for a turn in the fault suite is not counted (own_time). With
     `host`, where the readout firmware answered: its answering there still
-    (READOUT_GONE_BY) ends the wait at once, the reader again standing in for
-    Sonoff's firmware (readout.REPLACED)."""
+    (READOUT_GONE_BY), or again once gone (restart.Gone), ends the wait at
+    once, the reader again standing in for Sonoff's firmware
+    (readout.REPLACED)."""
     started = own_time()
-    answered = refused = gone = False
+    answered = refused = False
+    gone = restart.Gone()
     with output.working("Waiting for Sonoff's firmware to start and rejoin eWeLink..."):
         while own_time() - started < wait:
             answered = bool(device_id) and arrival.answering(ctx, device_id)[2]
@@ -238,8 +241,8 @@ def wait_for_sonoff(ctx: Context, device_id: str, wait: float = SONOFF_WAIT, hos
                 break
             if host:
                 on_readout = openbeken.is_readout(host)
-                gone = gone or not on_readout
-                if on_readout and (gone or own_time() - started >= READOUT_GONE_BY):
+                went = gone.seen(on_readout)
+                if on_readout and (went or own_time() - started >= READOUT_GONE_BY):
                     refused = True
                     break
             output.progress(f"waiting for eWeLink to show the device online... {own_time() - started:.0f}s")

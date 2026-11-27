@@ -1280,7 +1280,7 @@ class StalledUploadTests(unittest.TestCase):
             if not restart_answers:
                 raise OSError("not answering")
 
-        answering = iter([True, True, False] * 10)  # gone a few seconds after "Restart 1"
+        answering = iter([True, True, False, False] * 10)  # gone a few seconds after "Restart 1"
 
         def reachable(timeout=None):
             events.append("reachable")
