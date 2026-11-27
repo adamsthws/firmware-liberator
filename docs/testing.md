@@ -895,9 +895,11 @@ Sonoff's firmware at the end (FAIL-NOT-SONOFF).
 from the copy's record and its results in a folder of their own
 (`suite-stub-sonoff-th-elite`, say), with the device's own step lengths.
 On any device but the S60,
-the runs of earlier releases and `update>esphome` are left out. The TH Elite
-has 1,298 scenarios, its helper starting in `ota_1`; the BASICR4, its helper
-starting there too, with its fctry and its table at 0xC000 to write back,
+the runs of earlier releases and `update>esphome` are left out, and
+`update>tasmota` too until `firmware.json` pins a Tasmota release before the
+current one for its chip (`fault_suite.routes_out`). The TH Elite has 1,244
+scenarios, its helper starting in `ota_1`; the BASICR4, its helper starting
+there too, with its fctry and its table at 0xC000 to write back,
 1,288.
 
 **Which slot Sonoff's firmware runs from** shapes the routes. On the S60's
@@ -951,7 +953,8 @@ than your checkout installs: run `prep` again after a firmware change.
 current release. For Tasmota it puts the previous release that `firmware.json`
 pins, fetched from Tasmota's releases, in the app slot of the device `prep`
 saved on Tasmota. For ESPHome it converts a device with the tool as an
-earlier release of this project shipped it.
+earlier release of this project shipped it. It makes only the devices of the
+update routes your device lists, and says why it skips each other.
 
 **On another MAC.** To see names made from the MAC follow it, run the suite
 on a test copy of a backed-up device with another MAC, given to `--device`,
