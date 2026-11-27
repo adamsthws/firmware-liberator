@@ -54,6 +54,7 @@ class RestartTests(unittest.TestCase):
         return device
 
     def run_restart(self, device, running, back=(None, "x")):
+        # What it runs, then gone for its restart, then `back`.
         with mock.patch.object(detect, "identify", side_effect=[running, *back]), \
                 mock.patch.object(restart.time, "sleep"), mock.patch.object(output, "say"):
             return restart.restart(device.host)
@@ -86,13 +87,26 @@ class RestartTests(unittest.TestCase):
     def test_it_waits_for_the_device_to_go_before_looking_for_it_back(self):
         device = self.serve("mover")
         seen = []
-        answers = iter(["mover", "mover"])
-        with mock.patch.object(detect, "identify", side_effect=lambda host: seen.append("looked") or next(answers)), \
+        # What it runs, then still up for its answer, then gone, then back.
+        answers = iter(["mover", "mover", None, "mover"])
+        with mock.patch.object(detect, "identify",
+                               side_effect=lambda host, **_: seen.append("looked") or next(answers)), \
                 mock.patch.object(restart.time, "sleep", side_effect=lambda s: seen.append(s)), \
                 mock.patch.object(output, "say"):
             self.assertTrue(restart.restart(device.host))
-        # Asked what it runs, then a pause - it answers before it restarts - then looked for.
-        self.assertEqual(seen, ["looked", 5.0, "looked"])
+        self.assertEqual(seen, ["looked", "looked", 1.0, "looked", "looked"])
+
+    def test_one_still_answering_as_it_was_is_not_taken_as_restarted(self):
+        device = self.serve("mover")
+        clock = [0.0]
+        with mock.patch.object(detect, "identify", return_value="mover"), \
+                mock.patch.object(restart.time, "monotonic", side_effect=lambda: clock[0]), \
+                mock.patch.object(restart.time, "sleep", side_effect=lambda s: clock.__setitem__(0, clock[0] + s)), \
+                mock.patch.object(output, "say"), mock.patch.object(output, "log_only") as logged:
+            self.assertFalse(restart.restart(device.host))
+        self.assertEqual(clock[0], restart.GONE_WITHIN, "given its time to go, no longer")
+        self.assertIn("still answered", logged.call_args.args[0])
+
 
     def test_openbeken_by_its_own(self):
         with mock.patch.object(detect, "identify", return_value="interim"), \
@@ -116,6 +130,20 @@ class RestartTests(unittest.TestCase):
         # Nor one silent the whole wait.
         with mock.patch.object(restart.time, "monotonic", side_effect=[0, 0, 60, 119, 120]):
             self.assertIs(self.run_restart(device, "mover", back=(None, None, None)), False)
+
+
+class UntilGoneTests(unittest.TestCase):
+    def test_whether_it_went_within_the_time(self):
+        clock = [0.0]
+        with mock.patch.object(restart.time, "monotonic", side_effect=lambda: clock[0]), \
+                mock.patch.object(restart.time, "sleep", side_effect=lambda s: clock.__setitem__(0, clock[0] + s)):
+            answers = iter([True, True, False])
+            self.assertTrue(restart.until_gone(lambda: next(answers)))
+            self.assertEqual(clock[0], 2.0)
+            clock[0] = 0.0
+            self.assertFalse(restart.until_gone(lambda: True, within=5.0))
+            self.assertEqual(clock[0], 5.0)
+            self.assertTrue(restart.until_gone(lambda: False, within=0.0), "gone already")
 
 
 if __name__ == "__main__":

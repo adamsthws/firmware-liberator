@@ -53,6 +53,10 @@ check.
   tells you to switch the device off and on while that network is there to
   join: only once nothing of the device has been heard for a while, on your
   Wi-Fi or in the air.
+- A device the tool restarts itself, when a stage it sent again is still not
+  taken, counts as restarted only once it has gone and come back. Before, a
+  device still answering five seconds after it said it would restart was
+  taken for one restarted, and the stage sent to it again as it went.
 
 ## 3.3.0
 

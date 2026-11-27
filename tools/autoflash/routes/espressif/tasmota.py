@@ -23,6 +23,7 @@ from tools.autoflash import (
     output,
     phases,
     prompts,
+    restart,
     runs,
     safety_locks,
     unlock,
@@ -305,14 +306,12 @@ def upload_to_startup_firmware(ctx: Context, app: Path) -> str:
                 # Safe at this stage: it starts the startup firmware again.
                 with output.asking_to_switch_now():
                     output.tell("    The device is not answering: switch it off and on - it is safe now.")
-            restart = time.monotonic()
-            # Gone first: the restart comes some seconds after its answer, and
-            # the old start still answering is no sign of the new one (seen in
-            # the fault suite: the upload sent again went to a device about to go).
-            gone_by = time.monotonic() + 30
-            while time.monotonic() < gone_by and device.reachable(timeout=2.0):
-                time.sleep(1)
-            if not recovery_firmware_up(ctx, restart, within=300):
+            asked_at = time.monotonic()
+            # Gone first (restart.until_gone): seen in the fault suite, the
+            # upload sent again went to a device about to go. One that never
+            # went is looked for all the same: its startup firmware answering is what counts.
+            restart.until_gone(lambda: device.reachable(timeout=2.0))
+            if not recovery_firmware_up(ctx, asked_at, within=300):
                 raise Abort("the startup firmware did not come back after the upload stopped") from exc
             continue
         seconds = round(time.monotonic() - started, 1)
