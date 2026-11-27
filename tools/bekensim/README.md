@@ -242,6 +242,10 @@ counterpart of one of that emulator's patches.
   frame no peer hears completed unacknowledged (`RETRY_LIMIT_REACHED`), so
   the firmware notices its access point gone. The home network's peer is
   the one `--wifi-security` sets (0022).
+- **`0029-beken-radio-bridged-to-host-tap-devices`** (Python's 0005):
+  `--net-tap` and `--own-tap` for the Beken backend, which opens both and
+  attaches its peers on them (`attach_wifi_peer_on`). The station's MAC is
+  one value for every backend (`own_network_station_mac`, `tapnet.h`).
 
 ## Changing the fork
 
