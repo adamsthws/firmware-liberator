@@ -17,7 +17,6 @@ from unittest import mock
 
 from tools.repo import emulator_instances, remote_tree
 
-REAL_RUN = subprocess.run   # kept: tests patch subprocess.run
 
 
 class NameTests(unittest.TestCase):
@@ -405,48 +404,80 @@ class BackupTests(unittest.TestCase):
         self.copied()
         self.assertEqual((copy / "device.json").read_text(encoding="utf-8"), "mine")
 
-    def test_removing_the_tree_keeps_a_backup_it_holds_the_only_copy_of(self):
+    def test_removing_the_tree_deletes_all_of_it_and_leaves_a_linked_original(self):
         copy = self.copied()
-        made_there = copy.parent / "12-34-56-ab-cd-01/sonoff-backup/flash.bin"
-        made_there.parent.mkdir(parents=True)
-        made_there.write_bytes(b"made in the tree")
         (copy.parents[2] / "run.log").write_text("output", encoding="utf-8")
         done = self.there(remote_tree.REMOVE, remote_tree.tree("t"))
         self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertTrue(made_there.exists())
-        self.assertIn(str(made_there.relative_to(self.home)), done.stdout)
-        self.assertFalse((copy / "sonoff-backup").exists(), "a linked backup's link goes")
+        self.assertFalse((self.home / remote_tree.tree("t")).exists())
         self.assertEqual((self.source / "sonoff-backup/flash.bin").read_bytes(), b"stock")
-        self.assertFalse((copy.parents[2] / "run.log").exists())
 
-    def test_removing_the_tree_deletes_an_emulated_devices_backup(self):
-        # Those, each the only copy, were left on the machines for good: the
-        # backups the tool took in an emulator, the saved starts', and the
-        # test devices made from public dumps.
+    def removal(self):
+        """remove() of tree t run against this home, the scripts as there."""
+        there = self.there
+
+        class Local(remote_tree.Remote):
+            def text(self, script, *args, doing=""):
+                if script == "hostname":
+                    return "another-machine"
+                return there(script, *args).stdout
+
+        captures = tempfile.TemporaryDirectory()
+        self.addCleanup(captures.cleanup)
+        with mock.patch.object(remote_tree, "captures", return_value=Path(captures.name)), \
+                mock.patch.object(remote_tree, "fetch"), mock.patch("builtins.print"):
+            remote_tree.remove(Local("other", None), "t", fetch_first=True)
+        return Path(captures.name)
+
+    def test_an_emulated_devices_backup_is_deleted_with_the_tree_and_copied_nowhere(self):
+        self.copied()
+        tree = self.home / remote_tree.tree("t")
+        (tree / "captures/devices/12-34-56-ab-cd-ef/sonoff-backup/flash.bin").unlink()
+        emulated = tree / "captures/emulation/state-81/work/captures/devices/12-34-56-e3-2d-01/sonoff-backup/flash.bin"
+        emulated.parent.mkdir(parents=True)
+        emulated.write_bytes(b"emulated")
+        kept = self.removal()
+        self.assertFalse(tree.exists())
+        self.assertEqual(list(kept.rglob("flash.bin")), [], "nothing copied home")
+
+    def test_a_real_devices_backup_stops_the_removal_and_nothing_is_deleted(self):
+        copy = self.copied()
+        with self.assertRaisesRegex(SystemExit, "12-34-56-ab-cd-ef/sonoff-backup"):
+            self.removal()
+        self.assertEqual((copy / "sonoff-backup/flash.bin").read_bytes(), b"stock")
+
+    def backups(self, tree="t"):
+        done = self.there(remote_tree.BACKUPS, remote_tree.tree(tree))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return done.stdout.split()
+
+    def test_only_a_real_devices_backup_is_listed(self):
+        # An emulator's own folders, the saved starts' and the test devices
+        # made from public dumps are emulated; so is a partial backup there.
         self.copied()
         captures = self.home / remote_tree.tree("t") / "captures"
         emulated = [captures / "emulation/state-81/work/captures/devices/12-34-56-e3-2d-01/sonoff-backup/flash.bin",
-                    captures / "emulation/saved/start/captures/devices/12-34-56-e3-2d-01/sonoff-backup/flash.bin",
+                    captures / "emulation/saved/start/captures/devices/12-34-56-e3-2d-01/partial-backup/a.bin",
                     captures / "emulation/beken/state-1/work/captures/devices/12-34-56-e3-2d-09/sonoff-backup/a.rbl",
                     captures / "devices/12-34-56-e3-2d-01/sonoff-backup/flash.bin"]
-        real = captures / "devices/12-34-56-ab-cd-01/sonoff-backup/flash.bin"
+        real = captures / "devices/12-34-56-ab-cd-01/partial-backup/flash.bin"
         for path in (*emulated, real):
             path.parent.mkdir(parents=True)
             path.write_bytes(b"a backup")
-            path.chmod(0o400)
         (captures / "devices/12-34-56-e3-2d-01/device.json").write_text(
             '{\n  "mac": "12:34:56:e3:2d:01",\n  "test_copy_of": "https://example.com/dump.bin"\n}\n', encoding="utf-8")
         (real.parents[1] / "device.json").write_text('{"mac": "12:34:56:ab:cd:01", "test_copy_of": ""}',
                                                      encoding="utf-8")
-        done = self.there(remote_tree.REMOVE, remote_tree.tree("t"))
-        self.assertEqual(done.returncode, 0, done.stderr)
-        for path in emulated:
-            with self.subTest(path=path):
-                self.assertFalse(path.exists())
-        self.assertTrue(real.exists(), "a backup not an emulated device's is kept")
-        self.assertEqual(done.stdout.count("sonoff-backup/"), 1, done.stdout)
-        self.assertEqual(sorted(p.name for p in (self.home / remote_tree.tree("t")).rglob("*") if p.is_file()),
-                         ["flash.bin"])
+        self.assertEqual(sorted(self.backups()), sorted([
+            str(real.parent.relative_to(self.home)),
+            "autoflash-trees/t/captures/devices/12-34-56-ab-cd-ef/sonoff-backup"]))
+
+    def test_a_device_with_no_record_is_real_and_an_empty_backup_folder_is_nothing(self):
+        copy = self.copied()  # a real device's: device.json says no test copy
+        self.assertEqual(self.backups(), [str(copy.relative_to(self.home) / "sonoff-backup")])
+        (copy / "sonoff-backup/flash.bin").unlink()
+        self.assertEqual(self.backups(), [])
+        self.assertEqual(self.backups("none"), [], "no tree")
 
     @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "root deletes what it cannot write")
     def test_a_tree_not_wholly_deleted_says_so(self):
@@ -588,13 +619,14 @@ class RemoveTests(unittest.TestCase):
         self.addCleanup(patch.stop)
         self.steps = []
         steps = self.steps
+        steps_real = self.real = [""]   # what BACKUPS answers: no real device's backup
 
         class There(remote_tree.Remote):
             def text(self, script, *args, doing=""):
                 if script == "hostname":
                     return "another-machine"
                 if script == remote_tree.BACKUPS:
-                    return ""   # no backup to bring home
+                    return steps_real[0]
                 steps.append("remove" if script == remote_tree.REMOVE else script)
                 return "removed"
 
@@ -616,6 +648,22 @@ class RemoveTests(unittest.TestCase):
         self.assertFalse(remote_tree.kept("host", "t").exists())
         sealed = list(remote_tree.kept("host", "t").parent.glob("host-t-*/results.jsonl"))
         self.assertEqual(len(sealed), 1, "what was fetched is kept apart from a later tree of the same name")
+
+    def test_a_real_devices_backup_stops_the_removal_with_nothing_fetched_or_deleted(self):
+        self.real[0] = "autoflash-trees/t/captures/devices/12-34-56-ab-cd-01/sonoff-backup\n"
+        with mock.patch.object(remote_tree, "fetch", side_effect=self.fetched), mock.patch("builtins.print"), \
+                self.assertRaises(SystemExit) as refused:
+            remote_tree.remove(self.remote, "t", fetch_first=True)
+        self.assertIn("12-34-56-ab-cd-01/sonoff-backup", str(refused.exception))
+        self.assertEqual(self.steps, [], "not fetched, not deleted")
+
+    def test_no_backup_is_copied_home_when_the_tree_goes(self):
+        with mock.patch.object(remote_tree, "fetch"), mock.patch("builtins.print"), \
+                mock.patch.object(subprocess, "run") as ran:
+            remote_tree.remove(self.remote, "t", fetch_first=True)
+        ran.assert_not_called()
+        self.assertEqual(self.steps, ["remove"])
+        self.assertEqual(list(remote_tree.kept("host", "t").parent.glob("*-backups-*")), [])
 
     def test_a_fetch_that_fails_leaves_the_tree(self):
         with mock.patch.object(remote_tree, "fetch", side_effect=SystemExit("rsync failed")), \
@@ -657,157 +705,6 @@ class ThisMachineTests(unittest.TestCase):
             remote_tree.remove(Alias("some-alias", None), "t", fetch_first=True)
         self.assertIn("this machine", str(refused.exception))
         self.assertEqual(calls, ["hostname"], "nothing was fetched, copied or deleted")
-
-
-@unittest.skipUnless(shutil.which("rsync") and shutil.which("sh"), "needs sh and rsync")
-class BringBackupsHomeTests(unittest.TestCase):
-    """The device backups a tree holds are copied home, checked, before it goes."""
-
-    def setUp(self):
-        temp = tempfile.TemporaryDirectory()
-        self.addCleanup(temp.cleanup)
-        self.home = Path(temp.name, "there")
-        self.here = Path(temp.name, "here")
-        self.home.mkdir()
-        self.tree = self.home / remote_tree.tree("t")
-        self.mine = self.tree / "captures/devices/12-34-56-ab-cd-01"
-        for folder, name in (("sonoff-backup", "flash.bin"), ("partial-backup", "part.bin")):
-            (self.mine / folder).mkdir(parents=True)
-            (self.mine / folder / name).write_bytes(folder.encode())
-        home = self.home
-
-        class Local(remote_tree.Remote):
-            # The other machine is a folder of this one's: the scripts run as
-            # there, rsync with no ssh.
-            def text(self, script, *args, doing=""):
-                return subprocess.run(["sh", "-c", script, "-", *args], cwd=home, capture_output=True, text=True,
-                                      env={**os.environ, "HOME": str(home)}, check=True).stdout
-
-            def run(self, script, *args, stdin=None, **kwargs):
-                return subprocess.run(["sh", "-c", script, "-", *args], cwd=home, input=stdin, capture_output=True,
-                                      env={**os.environ, "HOME": str(home)}, check=True)
-
-        self.remote = Local("other", None)
-
-    def local_rsync(self, argv, **kwargs):
-        # rsync -a -e RSH --files-from=- HOST:DIR/ DEST/, as rsync with no host.
-        argv = [a for i, a in enumerate(argv) if a != "-e" and argv[i - 1] != "-e"]
-        argv = [a.split(":", 1)[1] if a.startswith("other:") else a for a in argv]
-        argv[argv.index(f"{remote_tree.tree('t')}/")] = f"{self.home}/{remote_tree.tree('t')}/"
-        return REAL_RUN(argv, **kwargs)
-
-    def test_each_backup_file_arrives_with_its_sha256_checked(self):
-        real = REAL_RUN
-        with mock.patch.object(subprocess, "run", side_effect=lambda argv, **kw: (
-                self.local_rsync(argv, **kw) if argv[0] == "rsync" else real(argv, **kw))):
-            homed = remote_tree.bring_backups_home(self.remote, "t", self.here / "backups")
-        self.assertEqual(len(homed), 2)
-        copy = self.here / "backups/captures/devices/12-34-56-ab-cd-01"
-        self.assertEqual((copy / "sonoff-backup/flash.bin").read_bytes(), b"sonoff-backup")
-        self.assertEqual((copy / "partial-backup/part.bin").read_bytes(), b"partial-backup")
-
-    def test_a_file_that_arrives_wrong_stops_everything_before_a_deletion(self):
-        real = REAL_RUN
-
-        def rsync_then_damage(argv, **kw):
-            done = self.local_rsync(argv, **kw) if argv[0] == "rsync" else real(argv, **kw)
-            if argv[0] == "rsync":
-                (self.here / "backups/captures/devices/12-34-56-ab-cd-01/sonoff-backup/flash.bin").write_bytes(b"bad")
-            return done
-
-        with mock.patch.object(subprocess, "run", side_effect=rsync_then_damage), \
-                self.assertRaises(SystemExit) as refused:
-            remote_tree.bring_backups_home(self.remote, "t", self.here / "backups")
-        self.assertIn("did not arrive whole", str(refused.exception))
-        self.assertTrue((self.mine / "sonoff-backup/flash.bin").exists())
-
-    def bring(self, folder):
-        real = REAL_RUN
-        with mock.patch.object(subprocess, "run", side_effect=lambda argv, **kw: (
-                self.local_rsync(argv, **kw) if argv[0] == "rsync" else real(argv, **kw))):
-            return remote_tree.bring_backups_home(self.remote, "t", self.here / folder)
-
-    def emulated(self):
-        folder = self.tree / "captures/emulation/state-1/work/captures/devices/12-34-56-e3-2d-01/sonoff-backup"
-        folder.mkdir(parents=True)
-        (folder / "flash.bin").write_bytes(b"emulated")
-        return "captures/emulation/state-1/work/captures/devices/12-34-56-e3-2d-01/sonoff-backup/flash.bin"
-
-    def test_an_emulated_devices_backup_and_a_linked_one_are_brought_too(self):
-        os.link(self.mine / "sonoff-backup/flash.bin", self.home / "original")
-        emulated = self.emulated()
-        copy = self.tree / "captures/devices/12-34-56-e3-2d-02"
-        (copy / "sonoff-backup").mkdir(parents=True)
-        (copy / "sonoff-backup/flash.bin").write_bytes(b"copy")
-        (copy / "device.json").write_text('{"test_copy_of": "12:34:56:ab:cd:01"}', encoding="utf-8")
-        homed = self.bring("backups")
-        self.assertEqual(len(homed), 4)
-        self.assertEqual((self.here / "backups" / emulated).read_bytes(), b"emulated")
-        self.assertEqual((self.here / "backups/captures/devices/12-34-56-e3-2d-02/sonoff-backup/flash.bin")
-                         .read_bytes(), b"copy")
-        self.assertEqual((self.here / "backups/captures/devices/12-34-56-ab-cd-01/sonoff-backup/flash.bin")
-                         .read_bytes(), b"sonoff-backup")
-
-    def keep_earlier(self, content=b"sonoff-backup"):
-        earlier = self.here / "other-t-backups-1/captures/devices/12-34-56-ab-cd-01/sonoff-backup/flash.bin"
-        earlier.parent.mkdir(parents=True)
-        earlier.write_bytes(content)
-
-    def test_a_file_already_kept_with_the_same_sha256_is_not_copied_again(self):
-        self.keep_earlier()
-        homed = self.bring("other-t-backups-2")
-        self.assertEqual(len(homed), 2, "still reported, to be deleted: it is kept")
-        self.assertFalse((self.here / "other-t-backups-2/captures/devices/12-34-56-ab-cd-01/sonoff-backup").exists())
-        self.assertTrue((self.here / "other-t-backups-2/captures/devices/12-34-56-ab-cd-01/partial-backup/part.bin")
-                        .is_file())
-
-    def test_a_file_changed_since_it_was_kept_is_copied(self):
-        self.keep_earlier(b"an older one")
-        self.bring("other-t-backups-2")
-        self.assertEqual((self.here / "other-t-backups-2/captures/devices/12-34-56-ab-cd-01/sonoff-backup/flash.bin")
-                         .read_bytes(), b"sonoff-backup")
-
-    def test_one_kept_at_another_path_is_not_a_match(self):
-        self.keep_earlier()
-        (self.mine / "sonoff-backup/flash.bin").rename(self.mine / "sonoff-backup/other.bin")
-        self.bring("other-t-backups-2")
-        self.assertTrue((self.here / "other-t-backups-2/captures/devices/12-34-56-ab-cd-01/sonoff-backup/other.bin")
-                        .is_file())
-
-    def test_a_listed_backup_that_arrives_wrong_stops_the_removal_with_nothing_deleted(self):
-        self.emulated()
-        real = REAL_RUN
-        homes = []
-
-        def damaged(argv, **kw):
-            if argv[0] != "rsync":
-                return real(argv, **kw)
-            done = self.local_rsync(argv, **kw)
-            homes.append(Path(argv[-1]))
-            (homes[0] / "captures/emulation/state-1/work/captures/devices/12-34-56-e3-2d-01/"
-             "sonoff-backup/flash.bin").write_bytes(b"bad")
-            return done
-
-        with mock.patch.object(subprocess, "run", side_effect=damaged), \
-                mock.patch.object(remote_tree, "kept", return_value=self.here / "other-t-x"), \
-                mock.patch.object(remote_tree.socket, "gethostname", return_value="elsewhere"), \
-                mock.patch.object(remote_tree, "fetch"), mock.patch("builtins.print"), \
-                self.assertRaisesRegex(SystemExit, "did not arrive whole"):
-            remote_tree.remove(self.remote, "t", False)
-        self.assertEqual(len(list(self.tree.rglob("*.bin"))), 3)
-
-    def test_only_what_was_brought_home_is_deleted(self):
-        brought = self.mine / "sonoff-backup/flash.bin"
-        other = self.tree / "captures/devices/12-34-56-ab-cd-02/sonoff-backup/flash.bin"
-        other.parent.mkdir(parents=True)
-        other.write_bytes(b"not brought")
-        listed = f"{brought.relative_to(self.home)}\n"
-        self.remote.run('cat > "$1.homed"', remote_tree.tree("t"), stdin=listed.encode())
-        done = self.remote.text(remote_tree.REMOVE, remote_tree.tree("t"))
-        self.assertFalse(brought.exists())
-        self.assertTrue(other.exists())
-        self.assertIn(str(other.relative_to(self.home)), done)
-        self.assertFalse((self.home / (remote_tree.tree("t") + ".homed")).exists())
 
 
 class UsageTests(unittest.TestCase):
