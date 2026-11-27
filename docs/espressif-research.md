@@ -926,6 +926,31 @@ The app checks the model stored in the device against the names it holds
 (`ERROR FORMAT:fields device_model no match`), so the build to give a device
 is its own model's: the ESP8266 emulator's S26 runs the S26's.
 
+An ESP8266 device keeps its settings and its factory record as JSON, each in
+a sector of its own, twice: the settings (`staSsid`, `staPwd`, the dispatch
+address `distorHost` and `distorPort`, the LAN key `lanPwd`, its own
+network's name `sapSsid`, ...) at `0x78000` and `0x79000`, the factory
+record (`deviceid`, `factory_apikey`, `sta_mac`, `sap_mac`, `device_model`,
+`uiid`) at `0xF9000` and `0xFA000`. It reads the second copy where that is
+sound, else the first: with both sound but holding different networks, the
+S26's 3.8.2 joined the second's in the emulator, and with the second spoilt,
+the first's. A sector holds a 1, the CRC-16/KERMIT of
+the body, the body's length, then the body: the JSON, PKCS#7-padded and
+encrypted AES-256-CBC with a zero IV under a key every device's firmware
+carries in its data, then a 0. The S26's 3.8.2 and the S20's carry the same
+key. `tools/espressif/emulator/esp8266/stores.py` reads and writes them,
+finding the key in the app. A device not yet paired has a network in
+`staSsid` but no `distorHost`, and starts in SmartConfig; given a dispatch
+address, it joins its network and dials it.
+
+Paired, 3.8.2 asks `eu-disp.coolkit.cc` on port 443 over TLS 1.2, its
+pinned `ca-17727.cer` (712 bytes) the trust anchor, offering RSA key
+exchange only (`0x003d`, `0x0035`, `0x003c`, `0x002f`, and RSA-PSK suites):
+a stand-in cloud's certificate must be RSA. With no answer it tries four
+times, then also a fixed address of its own, leaves the network and joins
+it again, over and over. It also enters modem sleep once joined
+(`pm open,type:2`).
+
 `tools/ewelink/firmware_name.py` uses this at stage 5, reading only the file's
 first bytes. Where eWeLink offers nothing, it falls back on the names in public
 update files' filenames

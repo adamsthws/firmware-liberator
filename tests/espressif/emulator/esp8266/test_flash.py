@@ -1,14 +1,24 @@
 """The ESP8266 emulator's flash, built from a donor's dump and an app: the
-app in user1, the donor's identity made up. Synthetic files: nothing fetched."""
+app in user1, the donor's identity made up, its home Wi-Fi the emulator's.
+Synthetic files: nothing fetched."""
 
 import unittest
 from unittest import mock
 
-from tools.espressif.emulator.esp8266 import flash
+from tests.espressif.emulator.esp8266.test_stores import KEY, app
+from tools.espressif.emulator import public_dump, rewrite_nvs
+from tools.espressif.emulator.esp8266 import flash, stores
 
 # A made-up donor identity (leak-scan-allow's, a maker's prefix, so its soft
 # AP's MAC differs from it as a real one's does), replaced by another.
 DONOR_MAC = bytes.fromhex("58cf79010203")
+# Its made-up stores: a device id, key and LAN key in their real shapes.
+DONOR_ID, DONOR_KEY, DONOR_LAN = "1000abcdef", "00000000-1111-2222-3333-444444444444", \
+    "12345678-1234-4abc-8def-123456789abc"
+FACTORY = {"device_model": "PSF-B01-GL", "deviceid": DONOR_ID, "factory_apikey": DONOR_KEY,
+           "sta_mac": "58:cf:79:01:02:03", "sap_mac": "5a:cf:79:01:02:03", "uiid": 1}
+SETTINGS = {"staSsid": "donor-net", "staPwd": "donor-password", "sapSsid": f"ITEAD-{DONOR_ID}",
+            "distorHost": "", "distorPort": 0, "lanPwd": DONOR_LAN, "otaFlag": 1}
 
 
 def donor(mac: bytes = DONOR_MAC, live: int = 0) -> bytes:
@@ -18,7 +28,10 @@ def donor(mac: bytes = DONOR_MAC, live: int = 0) -> bytes:
     out[0:4] = b"\xe9\x03\x03\x20"                       # boot.bin's header
     out[flash.USER1:flash.USER1 + 8] = b"\xea\x04\x00\x01" + b"old!"   # the donor's own app
     out[0x6F000:0x6F004] = b"tail"                     # the end of the donor's app
-    out[0x78000:0x78004] = b"\x01\xe9\xad\x20"           # its first store, kept
+    for at in stores.SETTINGS:
+        out[at:at + stores.SECTOR] = stores.written(SETTINGS, KEY)
+    for at in stores.FACTORY:
+        out[at:at + stores.SECTOR] = stores.written(FACTORY, KEY)
     for at in flash.PARAMS:
         out[at + flash.PARAMS_STATION_MAC:at + flash.PARAMS_STATION_MAC + 6] = mac
         name = f"ESP_{mac[3:].hex().upper()}\0".encode()
@@ -29,7 +42,7 @@ def donor(mac: bytes = DONOR_MAC, live: int = 0) -> bytes:
     return bytes(out)
 
 
-APP = b"\xea\x04\x00\x01" + b"new app " * 100
+APP = app() + b"new app " * 100
 
 
 class BuiltTests(unittest.TestCase):
@@ -40,7 +53,6 @@ class BuiltTests(unittest.TestCase):
         self.assertEqual(out[flash.USER1 + len(APP):flash.USER1 + flash.SLOT_LIMIT],
                          b"\xff" * (flash.SLOT_LIMIT - len(APP)))
         self.assertEqual(out[:4], b"\xe9\x03\x03\x20")
-        self.assertEqual(out[0x78000:0x78004], b"\x01\xe9\xad\x20")
 
     def test_the_donors_identity_is_made_up_throughout(self):
         made_up = flash.made_up_mac()
@@ -53,6 +65,27 @@ class BuiltTests(unittest.TestCase):
         self.assertIn(f"ESP_{made_up[3:].hex().upper()}\0".encode(), out)
         self.assertEqual(out[0x80010:0x80016], bytes([made_up[0] | 2]) + made_up[1:])
         self.assertEqual(flash.donor_mac(out), made_up)
+
+    def test_the_stores_are_made_up_and_on_the_emulators_wifi(self):
+        out = flash.built(donor(), APP)
+        made_up = flash.made_up()
+        for at in stores.FACTORY:
+            factory = stores.read(out[at:at + stores.SECTOR], KEY)
+            self.assertEqual((factory["deviceid"], factory["factory_apikey"], factory["sta_mac"]),
+                             (made_up.deviceid, made_up.apikey, made_up.mac))
+            self.assertEqual((factory["device_model"], factory["uiid"]), ("PSF-B01-GL", 1))   # kept
+        for at in stores.SETTINGS:
+            settings = stores.read(out[at:at + stores.SECTOR], KEY)
+            self.assertEqual((settings["staSsid"], settings["staPwd"]), public_dump.HOME_WIFI)
+            self.assertEqual((settings["distorHost"], settings["distorPort"]), rewrite_nvs.DISPATCH)
+            self.assertEqual(settings["sapSsid"], f"ITEAD-{made_up.deviceid}")
+            self.assertEqual((settings["lanPwd"], settings["otaFlag"]), (made_up.apikey, 1))
+
+    def test_a_copy_of_the_donors_identity_left_stops_it(self):
+        other = bytearray(donor())
+        other[0x90000:0x90000 + len(DONOR_ID)] = DONOR_ID.encode()
+        with self.assertRaisesRegex(SystemExit, "identity is left"):
+            flash.built(bytes(other), APP)
 
     def test_the_made_up_mac_is_nobodys(self):
         made_up = flash.made_up_mac()
@@ -83,6 +116,11 @@ class BuiltTests(unittest.TestCase):
 
 
 class MainTests(unittest.TestCase):
+    def test_it_says_the_home_wifi(self):
+        with mock.patch("builtins.print") as printed:
+            self.assertEqual(flash.main(["--home-wifi"]), 0)
+        printed.assert_called_once_with("\n".join(public_dump.HOME_WIFI))
+
     def test_it_writes_the_built_flash_from_the_fetched_files(self):
         import tempfile
         from pathlib import Path
