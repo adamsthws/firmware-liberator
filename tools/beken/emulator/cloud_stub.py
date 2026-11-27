@@ -27,8 +27,6 @@ import ssl
 import sys
 import threading
 from pathlib import Path
-from types import SimpleNamespace
-
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent)]   # the emulator's modules, and the Beken tools
 sys.path.insert(0, str(HERE.parents[1] / "ewelink" / "stub_cloud"))
@@ -41,6 +39,7 @@ import stub_server as ss  # noqa: E402
 
 sys.path.insert(0, str(HERE.parents[2]))
 from tools.autoflash import kinds  # noqa: E402
+from tools.ewelink.stub_cloud.update import Update  # noqa: E402
 
 # The S61's region of its own data, where the factory record keeps its MAC.
 REGION = 0x3E0000
@@ -96,7 +95,7 @@ def device(flash: Path, state: Path) -> dict:
     return record
 
 
-def offered(flash: Path, state: Path, model: str) -> SimpleNamespace | None:
+def offered(flash: Path, state: Path, model: str) -> Update | None:
     """The update file the stub offers the device, as eWeLink offers a real one
     its official file (query_ota.latest_offer): the device's own stock app as the
     RBL its bootloader applies, in the FOTA container its updater takes, named
@@ -115,7 +114,7 @@ def offered(flash: Path, state: Path, model: str) -> SimpleNamespace | None:
             return None
         kept.write_bytes(fota_wrap.wrap(image, name=kind.wrapper_model, version=version))
         kept_version.write_text(version + "\n", encoding="utf-8")
-    return SimpleNamespace(version=kept_version.read_text(encoding="utf-8").strip(), data=kept.read_bytes())
+    return Update(kept_version.read_text(encoding="utf-8").strip(), kept.read_bytes())
 
 
 def remember(stub: ss.Stub, path: Path, model: str = "") -> None:

@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import argparse
 import sys
-from dataclasses import dataclass
 from pathlib import Path
 
 if __package__ in (None, ""):
@@ -30,14 +29,7 @@ from tools.autoflash import kinds  # noqa: E402
 from tools.espressif import build_vendor_ota, flashmap  # noqa: E402
 from tools.espressif.emulator import patch_stock  # noqa: E402
 from tools.ewelink.stub_cloud.device_identity import frame_params  # noqa: E402
-
-FILE_NAME = "user1.bin"
-
-
-@dataclass(frozen=True)
-class Update:
-    version: str
-    data: bytes
+from tools.ewelink.stub_cloud.update import FILE_NAME, OTHER_SLOT_NAME, Update  # noqa: E402,F401
 
 
 def version_tuple(version: str) -> tuple[int, ...]:
@@ -88,6 +80,17 @@ def read(path: Path) -> Update | None:
         return None
     version = data[2:10].split(b"\0", 1)[0].decode("ascii", "replace")
     return Update(version, data) if version_tuple(version) else None
+
+
+def read_slots(directory: Path) -> Update | None:
+    """An ESP8266's update as esp8266-emu.sh offer puts it in `directory`: its
+    user1.bin and user2.bin, and the version they are in `version`; None
+    where it holds none."""
+    try:
+        version = (directory / "version").read_text(encoding="utf-8").strip()
+        return Update(version, (directory / FILE_NAME).read_bytes(), (directory / OTHER_SLOT_NAME).read_bytes())
+    except OSError:
+        return None
 
 
 def main(argv: list[str] | None = None) -> int:

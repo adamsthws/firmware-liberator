@@ -29,7 +29,11 @@ One TLS socket on `:443` wears every hat, routed by request:
                           firmware, as eWeLink offers the latest (firmware.py).
   GET  /ota/rom/<token>/user1.bin
                           that firmware, at a link of eWeLink's shape, to any
-                          request naming a device id, as eWeLink serves it.
+                          request naming a device id, as eWeLink serves it;
+                          a Range asked for as a 206 of it. An ESP8266's update
+                          (--update-dir) is two files, user1.bin and user2.bin
+                          beside it, linked over plain http (--file-base): its
+                          updater fetches nothing else.
 
 Stdlib only, so it runs under the emulator image's plain python3. Every message
 is logged with secret values redacted, so one run is also the capture that pins
@@ -278,10 +282,14 @@ def _timestamp(when: dt.datetime) -> str:
 class Stub:
     def __init__(self, iot_host: str, iot_port: int, hb_interval: int, device: dict | None = None,
                  update=None, iot_domain: str = "", others: list[dict] | None = None,
-                 reported_file: Path | None = None):
+                 reported_file: Path | None = None, file_base: str = ""):
         self.iot_host = iot_host
         self.iot_domain = iot_domain or iot_host
-        self.update = update  # firmware.Update the OTA query offers, or None
+        # The firmware.Update the OTA query offers, or None; or what reads it
+        # each time it is asked for, for one offered while the stub runs.
+        self.update = update
+        # Where the offered files' links point: eWeLink's own are https.
+        self.file_base = file_base or f"https://{iot_host}"
         self.iot_port = iot_port
         self.hb_interval = hb_interval
         self.device = device  # the account-API view of this device, or None
@@ -304,6 +312,14 @@ class Stub:
             except (OSError, ValueError):
                 self.reported = {}
         self.access_token: str | None = None  # the last sign-in's, which ended the one before
+
+    @property
+    def update(self):
+        return self._update() if callable(self._update) else self._update
+
+    @update.setter
+    def update(self, value) -> None:
+        self._update = value
 
     def silence_limit(self) -> float:
         """How long a device may say nothing, not even a ping, and be online."""
@@ -454,21 +470,27 @@ class Stub:
             item["itemData"]["productModel"] = other["productModel"]
         return item
 
-    def ota_path(self) -> str:
-        """Where the offered file is, as eWeLink's links are: a release's token,
-        then the file's name. eWeLink's token is random; this one is the file's
-        MD5, 32 letters and digits too, so it is the same every run and for
-        every device offered that file."""
-        from tools.ewelink.stub_cloud.firmware import FILE_NAME
-        token = hashlib.md5(self.update.data if self.update else b"", usedforsecurity=False).hexdigest()
-        return f"/ota/rom/{token}/{FILE_NAME}"
+    def ota_path(self, name: str = "", update=None) -> str:
+        """Where the offered file `name` (default user1.bin) is, as eWeLink's
+        links are: a release's token, then the file's name. eWeLink's token is
+        random; this one is the first file's MD5, 32 letters and digits too, so
+        it is the same every run and for every device offered that file. Of
+        `update`, the caller's, where it has read one: an --update-dir update
+        is read each time it is asked for, so a request reads it once, and its
+        link and its file then agree."""
+        from tools.ewelink.stub_cloud.update import FILE_NAME
+        if update is None:
+            update = self.update
+        token = hashlib.md5(update.data if update else b"", usedforsecurity=False).hexdigest()
+        return f"/ota/rom/{token}/{name or FILE_NAME}"
 
     def ota_query(self, body: bytes = b"") -> dict:
         """What eWeLink offers: nothing to a device asking with its own version
         (the conversion only reads this; it delivers firmware over LAN), and the
         device's own firmware to one asking with an older one, as query_ota's
         latest_offer does."""
-        from tools.ewelink.stub_cloud.firmware import FILE_NAME, version_tuple
+        from tools.ewelink.stub_cloud.firmware import version_tuple
+        update = self.update
         try:
             asked = json.loads(body).get("deviceInfoList") or [] if body else []
         except (ValueError, AttributeError):
@@ -476,12 +498,13 @@ class Stub:
         offers = []
         mine = (self.account_device() or {}).get("deviceid")
         for info in asked if isinstance(asked, list) else []:
-            if (self.update and isinstance(info, dict) and info.get("deviceid") == mine
-                    and version_tuple(str(info.get("version", ""))) < version_tuple(self.update.version)):
-                offers.append({"deviceid": mine, "model": info.get("model"), "version": self.update.version,
-                               "binList": [{"name": FILE_NAME, "downloadUrl":
-                                            f"https://{self.iot_host}{self.ota_path()}",
-                                            "digest": hashlib.sha256(self.update.data).hexdigest()}]})
+            if (update and isinstance(info, dict) and info.get("deviceid") == mine
+                    and version_tuple(str(info.get("version", ""))) < version_tuple(update.version)):
+                offers.append({"deviceid": mine, "model": info.get("model"), "version": update.version,
+                               "binList": [{"name": name,
+                                            "downloadUrl": f"{self.file_base}{self.ota_path(name, update)}",
+                                            "digest": hashlib.sha256(data).hexdigest()}
+                                           for name, data in update.files().items()]})
         return {"error": 0, "data": {"otaInfoList": offers}}
 
     def ota_file(self, path: str, query: str) -> bytes | None:
@@ -489,9 +512,10 @@ class Stub:
         server checks only that there is an id, not whose it is, and the
         website's API fetches with a made-up one (website/api/offered.js)."""
         import urllib.parse
-        if self.update is None or path != self.ota_path() or not urllib.parse.parse_qs(query).get("deviceid"):
+        update = self.update
+        if update is None or not urllib.parse.parse_qs(query).get("deviceid"):
             return None
-        return self.update.data
+        return next((data for name, data in update.files().items() if path == self.ota_path(name, update)), None)
 
     def ws_reply(self, msg: dict) -> dict | None:
         """The IoT-channel answer to one device message, or None to stay quiet."""
@@ -506,6 +530,13 @@ class Stub:
         if action in ("register", "userOnline"):
             # The heartbeat config the device waits for before it is "online".
             base["config"] = {"hb": 1, "hbInterval": self.hb_interval}
+            # A register is answered with the key of the account the device is
+            # paired to, as eWeLink answers it: Sonoff's ESP8266 firmware sends
+            # its own and takes no answer with that one in it. The ESP32's and
+            # the S61's send the account's, or the stub knows no other.
+            account = (self.device or {}).get("apikey")
+            if action == "register" and account:
+                base["apikey"] = account
             return base
         if action == "date":
             base["date"] = _timestamp(dt.datetime.now(dt.timezone.utc))
@@ -561,9 +592,28 @@ class Handler(socketserver.BaseRequestHandler):
         elif path == "/v2/device/ota/query":
             self._serve_signed_in(sock, headers, lambda: self.stub.ota_query(body), peer, "OTA query")
         elif path.startswith("/ota/"):
-            data = self.stub.ota_file(path, query)
-            log(peer, "OTA file ->", f"{len(data)} bytes" if data else "refused")
-            self._send_http(sock, 200 if data else 404, data or b"", "application/octet-stream")
+            # A range asked for over HTTP/1.1 keeps the connection open for the
+            # next, as eWeLink's file server does: the ESP8266's updater asks
+            # for each on the same one, and one closed under it costs it seconds
+            # a range. Anything else is answered and closed, as before.
+            while True:
+                keep = (request_line.endswith(" HTTP/1.1") and "range" in headers
+                        and headers.get("connection", "").lower() != "close")
+                keep = self._serve_file(sock, self.stub.ota_file(path, query), headers.get("range", ""), peer,
+                                        keep)
+                try:
+                    header = self._read_headers(sock) if keep else None
+                except (ConnectionError, ssl.SSLError, OSError):
+                    header = None
+                if header is None:
+                    return
+                request_line, headers, _ = header
+                parts = request_line.split(" ")
+                path, _, query = (parts[1] if len(parts) > 1 else "").partition("?")
+                log(peer, "->", request_line)
+                if not (request_line.startswith("GET ") and path.startswith("/ota/")):
+                    self._send_http(sock, 404, b"", "text/plain")
+                    return
         else:
             self._send_http(sock, 404, b"", "text/plain")
 
@@ -593,12 +643,40 @@ class Handler(socketserver.BaseRequestHandler):
             body += chunk
         return request_line, headers, bytes(body)
 
-    def _send_http(self, sock, status: int, body: bytes, ctype: str) -> None:
-        reason = {200: "OK", 404: "Not Found"}.get(status, "OK")
+    def _serve_file(self, sock, data: bytes | None, ranged: str, peer: str, keep: bool = False) -> bool:
+        """An offered file, or the one range of it asked for, as eWeLink's
+        file server answers: the ESP8266's updater asks for its file a range
+        at a time, and takes only a 206 with its Content-Range. Whether the
+        connection is kept open: never after a refusal."""
+        from tools.ewelink.ota_push import parse_single_range
+        if not data:
+            log(peer, "OTA file -> refused")
+            self._send_http(sock, 404, b"", "application/octet-stream")
+            return False
+        if ranged:
+            try:
+                lo, hi = parse_single_range(ranged, len(data))
+            except ValueError:
+                log(peer, "OTA file -> range refused:", ranged)
+                self._send_http(sock, 416, b"", "application/octet-stream",
+                                {"Content-Range": f"bytes */{len(data)}"})
+                return False
+            log(peer, f"OTA file -> bytes {lo}-{hi} of {len(data)}")
+            self._send_http(sock, 206, data[lo:hi + 1], "application/octet-stream",
+                            {"Content-Range": f"bytes {lo}-{hi}/{len(data)}"}, keep)
+            return keep
+        log(peer, "OTA file ->", f"{len(data)} bytes")
+        self._send_http(sock, 200, data, "application/octet-stream")
+        return False
+
+    def _send_http(self, sock, status: int, body: bytes, ctype: str, extra: dict[str, str] | None = None,
+                   keep: bool = False) -> None:
+        reason = {200: "OK", 206: "Partial Content", 404: "Not Found", 416: "Range Not Satisfiable"}.get(status, "OK")
         head = (f"HTTP/1.1 {status} {reason}\r\n"
                 f"Content-Type: {ctype}\r\n"
-                f"Content-Length: {len(body)}\r\n"
-                "Connection: close\r\n\r\n").encode("latin1")
+                + "".join(f"{name}: {value}\r\n" for name, value in (extra or {}).items())
+                + f"Content-Length: {len(body)}\r\n"
+                + f"Connection: {'keep-alive' if keep else 'close'}\r\n\r\n").encode("latin1")
         sock.sendall(head + body)
 
     def _serve_json(self, sock, response: dict, peer: str, what: str) -> None:
@@ -808,6 +886,12 @@ def main(argv: list[str] | None = None) -> int:
                              "devicekey, model, ...) for the tool-facing API")
     parser.add_argument("--firmware", type=Path, default=Path("/state/stub-firmware.bin"),
                         help="the update file the OTA query offers, as emu.sh makes it (firmware.py)")
+    parser.add_argument("--update-dir", type=Path, default=None,
+                        help="an ESP8266's update instead of --firmware: user1.bin, user2.bin and version in "
+                             "the directory, as esp8266-emu.sh offer puts them, read as they are asked for")
+    parser.add_argument("--file-base", default="",
+                        help="where the offered files' links point (default https://IOT-HOST): an ESP8266's "
+                             "updater fetches http:// alone")
     parser.add_argument("--others-json", type=Path, default=Path("/state/stub-others.json"),
                         help="the account's other devices, none emulated, as emu.sh copies them from "
                              "AUTOFLASH_EMU_STUB_OTHERS: a JSON list (Stub.other_item); none if missing")
@@ -820,16 +904,22 @@ def main(argv: list[str] | None = None) -> int:
     others = json.loads(args.others_json.read_text(encoding="utf-8")) if args.others_json.is_file() else []
     if others:
         log(f"the account's other devices: {len(others)}, none emulated")
-    try:
-        from tools.ewelink.stub_cloud.firmware import read
-        update = read(args.firmware)
-    except Exception as exc:  # noqa: BLE001 - the stub serves the rest without it
-        log("the firmware to offer could not be read:", exc)
-        update = None
-    log(f"offering the device's own firmware, {update.version}, to a query with an older version" if update
-        else "no firmware to offer")
+    if args.update_dir:
+        from tools.ewelink.stub_cloud.firmware import read_slots
+        directory = args.update_dir
+        update = lambda: read_slots(directory)  # noqa: E731
+        log(f"offering the update in {directory} when there is one there")
+    else:
+        try:
+            from tools.ewelink.stub_cloud.firmware import read
+            update = read(args.firmware)
+        except Exception as exc:  # noqa: BLE001 - the stub serves the rest without it
+            log("the firmware to offer could not be read:", exc)
+            update = None
+        log(f"offering the device's own firmware, {update.version}, to a query with an older version" if update
+            else "no firmware to offer")
     Handler.stub = Stub(args.iot_host, args.iot_port, args.hb_interval, device, update, args.iot_domain, others,
-                        args.reported_json)
+                        args.reported_json, args.file_base)
     servers = listeners(parser, args)
     log(f"stub listening on {args.bind}:{args.port} ({'plaintext' if args.plain else 'TLS'})"
         + (f" and {args.plain_bind}:{args.plain_port} (plaintext)" if args.plain_bind else "")

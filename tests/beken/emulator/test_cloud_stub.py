@@ -150,7 +150,8 @@ class StubOfferTests(unittest.TestCase):
 
     def test_the_device_asking_as_one_behind_is_offered_it_and_given_it(self):
         import stub_server
-        update = SimpleNamespace(version="1.0.2", data=b"the fota")
+        from tools.ewelink.stub_cloud.firmware import Update
+        update = Update("1.0.2", b"the fota")
         stub = stub_server.Stub("192.0.2.1", 443, 10, {"model": "SN-BK7238-S61-01"}, update)
         stub.heard({"action": "register", "deviceid": "1000abcdef", "apikey": "made-up"})
         asked = json.dumps({"deviceInfoList": [{"deviceid": "1000abcdef", "model": "SN-BK7238-S61-01",

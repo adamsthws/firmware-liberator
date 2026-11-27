@@ -305,8 +305,10 @@ client cannot stop the rest.
 - **`POST /dispatch/device`** (the device) answers with itself as the IoT
   server: `IP` numeric, `domain` a name.
 - **`GET /api/ws`** is a minimal RFC 6455 server, pings answered. A device's
-  `register` gets its `d_seq` back with the heartbeat `config`; `date` the
-  date; a `query` naming `TZ` the time zone (UTC); `update` and anything else
+  `register` gets its `d_seq` back with the heartbeat `config`, and the key
+  of the account the device is paired to where the account record names one
+  (Sonoff's ESP8266 firmware registers with its own and takes no answer with
+  that in it); `date` the date; a `query` naming `TZ` the time zone (UTC); `update` and anything else
   `error:0`. A device silent for longer than twice the heartbeat and 15 s is
   offline.
 - **`GET /dispatch/app`** (the tool) gives the same server for the app side.
@@ -332,7 +334,12 @@ client cannot stop the rest.
   letters and digits as eWeLink's random one is, so the link is the same each
   run and for every device offered that file. As at eWeLink, any request
   naming a device id is given the file, whoever's the id: the website's API
-  fetches a file whose link a readout sent with a made-up one.
+  fetches a file whose link a readout sent with a made-up one. A `Range` is
+  answered with a `206` and its `Content-Range`, over HTTP/1.1 the
+  connection kept open for the next; anything else is answered and closed. An ESP8266's update (`--update-dir`, as
+  `esp8266-emu.sh upgrade` puts it there) is two files, `user1.bin` and
+  `user2.bin` at the same token, linked over plain http (`--file-base`), as
+  its updater fetches nothing else.
 
 **The account record** is what makes the tool behave as it does against
 eWeLink. Its identity is read from the booted dump by
