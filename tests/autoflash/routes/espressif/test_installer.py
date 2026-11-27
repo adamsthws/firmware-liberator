@@ -329,7 +329,7 @@ class WaitForBridgeTests(unittest.TestCase):
     """While waiting for the bridge's own network, a late join of the home one
     must still be noticed: the bridge then never raises its own."""
 
-    def wait(self, addresses, pages, timeout=60.0, gone_back=None, answering=True, told=None):
+    def wait(self, addresses, pages, timeout=60.0, gone_back=None, answering=True, told=None, in_the_air=()):
         from types import SimpleNamespace
         from unittest import mock
 
@@ -341,6 +341,7 @@ class WaitForBridgeTests(unittest.TestCase):
              mock.patch.object(time, "monotonic", side_effect=lambda: next(clock)), \
              mock.patch.object(time, "sleep"), \
              mock.patch.object(hostsys, "ping_ok", return_value=answering), \
+             mock.patch.object(prompts, "scan_wifi_ssids", return_value=list(in_the_air)), \
              mock.patch.object(output, "tell", side_effect=lambda line: (told if told is not None else []).append(line)), \
              mock.patch.object(output, "say"):
             return installer.wait_for_bridge(ctx, "autoflash-recovery-CDEF", timeout=timeout,
@@ -371,6 +372,15 @@ class WaitForBridgeTests(unittest.TestCase):
         with self.assertRaises(errors.Abort):
             self.wait([None] * 500, {}, timeout=400.0, answering=True, told=told)
         self.assertNotIn("switch it off and on", " ".join(told))  # something is there
+
+    def test_the_installers_own_network_in_the_air_is_never_told_to_switch_it_off_and_on(self):
+        # Fine on its own network, waiting to be joined: nothing answers at its
+        # home address, and it needs no restart.
+        told = []
+        with self.assertRaises(errors.Abort):
+            self.wait([None] * 500, {}, timeout=400.0, answering=False, told=told,
+                      in_the_air=("Home-2G", "autoflash-recovery-CDEF"))
+        self.assertNotIn("No answer from the device", " ".join(told))
 
     def test_neither_in_time_stops_with_a_reason(self):
         with self.assertRaisesRegex(errors.Abort, "did not appear on your network"):
