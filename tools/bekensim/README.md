@@ -133,8 +133,7 @@ function in `eagle.rom.addr.v6.ld`.
 - **`0012-esp-control-port`**: `--control PORT` takes a command a line on
   `127.0.0.1:PORT`, the commands `src/device_control.h` lists. The server
   and the commands are chip-neutral (`DeviceControl`, which a backend
-  answers), for the Beken backend to take later; until then it refuses
-  `--control`.
+  answers); the Beken backend takes them from 0030.
 - **`0027-emulators-own-lines-in-a-net-log`**: `--net-log FILE` appends the
   emulator's own lines (`[WIFI]`, `[NET]`, `[CONTROL]`, `[EMU_PC]` and the
   rest) to FILE, each with the wall's time, in place of printing them among
@@ -246,6 +245,11 @@ counterpart of one of that emulator's patches.
   `--net-tap` and `--own-tap` for the Beken backend, which opens both and
   attaches its peers on them (`attach_wifi_peer_on`). The station's MAC is
   one value for every backend (`own_network_station_mac`, `tapnet.h`).
+- **`0030-beken-control-port-and-held-clock`**: `--control` and
+  `--hold-clock` for the Beken backend, the commands answered by
+  `BekenDevice` (`beken/beken_device.h`) at each slow tick. The hold is one
+  class for both backends (`wall_clock.h`), the ESP backend's rule moved
+  there unchanged.
 
 ## Changing the fork
 
