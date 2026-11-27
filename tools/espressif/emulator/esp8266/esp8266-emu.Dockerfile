@@ -19,11 +19,12 @@ COPY patches/ /patches/
 RUN cd /src && for p in /patches/*.patch; do patch -s -p1 --fuzz=0 < "$p"; done \
     && make -j"$(nproc)" bekensim unittests >/dev/null
 
-# python3: the device's side (flash.py and what drives a device), standard
-# library only.
+# python3: the device's side, standard library only. iproute2, iptables and
+# dnsmasq are the device's home router on its Docker network, as the Beken
+# emulator's are (tools/repo/device-net.sh, which both run).
 FROM ubuntu:24.04
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-        python3 \
+        python3 iproute2 iptables dnsmasq \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=build /src/bekensim /src/unittests /opt/bekensim/
 # AUTOFLASH_EMULATED: every run on the emulator's computer is one, however it

@@ -1,0 +1,407 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Adam Matthews <52178922+adamsthws@users.noreply.github.com>
+Date: Fri, 27 Nov 2026 00:34:32 +0000
+Subject: [PATCH] esp: the router and the device's clock on the control port
+
+The fault suites switch the home router off and on, change its password,
+and need a device whose time runs no faster than the wall's: its
+firmware's timeouts (a retry, safe mode, a lease) must last as long as
+on a real one. bekensim's clock is its count of instructions, and it
+skips the firmware's idle waits, so idle it runs far ahead of the wall.
+
+- router off: the home access point (the first peer) off the air.
+- router on [PASSWORD]: back on; with a password, it is changed first, as
+  a router's, so every device on it must join again with it
+  (WifiPeer::set_passphrase, chip-neutral).
+- clock hold, clock free: held, the device's time is never ahead of the
+  wall's from that moment, the run sleeping while it would be; after a
+  busy stretch behind, it catches up a second at most, the rest lost, as
+  the Beken emulator's device.py holds its own (CATCH_UP). --hold-clock
+  holds it from the start.
+
+Both are DeviceControl's commands, chip-neutral: a backend gives the
+access point as DeviceControl::Device::router() (one WifiPeer, as the
+Beken backend's single peer can too) and holds its clock as asked.
+
+Run by hand on an ESP8266_RTOS_SDK v3.4 station bridged to a TAP device:
+held, its time stayed behind the wall's (3 s in 14 while busy joining);
+the router off and back on, the access point deauthenticated the station
+it had forgotten (reason 7). The peer's self-tests take a password
+changed while off the air: a station on the old one gets no message 3.
+---
+ src/beken/beken_backend.cpp   |  4 ++--
+ src/cli.cpp                   | 10 +++++++---
+ src/device_control.cpp        | 21 ++++++++++++++++++++-
+ src/device_control.h          |  9 +++++++++
+ src/emulator_options.h        |  3 ++-
+ src/esp/esp_backend.cpp       | 33 ++++++++++++++++++++++++++++++++-
+ src/wifipeer.cpp              | 31 +++++++++++++++++++++++++++++++
+ src/wifipeer.h                |  3 +++
+ tests/test_device_control.cpp | 31 ++++++++++++++++++++++++++++---
+ 9 files changed, 134 insertions(+), 11 deletions(-)
+
+diff --git a/src/beken/beken_backend.cpp b/src/beken/beken_backend.cpp
+index 32b3803..963c3b4 100644
+--- a/src/beken/beken_backend.cpp
++++ b/src/beken/beken_backend.cpp
+@@ -72,8 +72,8 @@ EmulatorBackend *build_beken_backend(const std::string &path, const BuildOptions
+         return 0;
+     }
+     if (!options.flash_persist.empty() || !options.flash_journal.empty() || !options.cut_at.empty() ||
+-        options.control_port >= 0 || !options.net_tap.empty() || !options.own_tap.empty()) {
+-        if (err) *err = "--flash-persist, --flash-journal, --cut-at, --control, --net-tap and --own-tap are not supported by the Beken backend yet.";
++        options.control_port >= 0 || !options.net_tap.empty() || !options.own_tap.empty() || options.hold_clock) {
++        if (err) *err = "--flash-persist, --flash-journal, --cut-at, --control, --net-tap, --own-tap and --hold-clock are not supported by the Beken backend yet.";
+         return 0;
+     }
+     BekenEmulator *machine = build_emulator(path, options, key, err, log, save_decrypted, exception_type);
+diff --git a/src/cli.cpp b/src/cli.cpp
+index 320f266..0066e96 100644
+--- a/src/cli.cpp
++++ b/src/cli.cpp
+@@ -41,7 +41,7 @@ enum ActId {
+     A_BLE_CORE, A_WIFI, A_WIFI_PEER, A_WIFI_SSID, A_WIFI_PASS, A_WIFI_CHANNEL, A_WIFI_MAC,
+     A_NET_FORWARD, A_NET_OUT, A_NET_HTTP_GET, A_MQTT_PUBLISH, A_PCAP_IP, A_PCAP, A_SNAPSHOT_SAVE,
+     A_SNAPSHOT_AT, A_SNAPSHOT_LOAD, A_GPIO_INPUT, A_ADC, A_DEEP_SLEEP_WAKE, A_KEY, A_CHIP, A_ROM,
+-    A_XTAL_MHZ, A_PSRAM_MB, A_FLASH_PERSIST, A_FLASH_JOURNAL, A_CUT_AT, A_CONTROL, A_NET_TAP, A_OWN_TAP, A_COUNT
++    A_XTAL_MHZ, A_PSRAM_MB, A_FLASH_PERSIST, A_FLASH_JOURNAL, A_CUT_AT, A_CONTROL, A_NET_TAP, A_OWN_TAP, A_HOLD_CLOCK, A_COUNT
+ };
+ enum Kind { K_HELP, K_TRUE, K_STORE, K_APPEND, K_POS };
+ enum Type { T_STR, T_INT, T_PC };
+@@ -247,8 +247,8 @@ void build_parser()
+         "the cut leaves it, and the run ends (ESP). E.g. --cut-at erase:0x0.");
+     add(A_CONTROL, "--control", 0, K_STORE, T_INT, "PORT",
+         "Take commands, a line each, on 127.0.0.1:PORT (0 picks a free port, "
+-        "logged as [CONTROL]): status, gpio PIN 0|1|-, outputs, cut-at "
+-        "KIND:ADDRESS[:N], power off (ESP).");
++        "logged as [CONTROL]): the commands src/device_control.h lists; an unknown one is "
++        "answered with their names (ESP).");
+     add(A_NET_TAP, "--net-tap", 0, K_STORE, T_STR, "IFACE",
+         "Bridge the Wi-Fi peer's network to the host's existing TAP device IFACE instead of the "
+         "built-in one: the device is then a station on the host's network, given its address by "
+@@ -256,6 +256,9 @@ void build_parser()
+     add(A_OWN_TAP, "--own-tap", 0, K_STORE, T_STR, "IFACE",
+         "Put a second peer on the air, a station (02:53:36:30:00:02) that joins the network the "
+         "device raises, its traffic on the host's TAP device IFACE (ESP; Linux).");
++    add(A_HOLD_CLOCK, "--hold-clock", 0, K_TRUE, T_STR, 0,
++        "Hold the device's time to the wall's from the start: never ahead of it, as the control "
++        "port's clock hold (ESP).");
+ }
+ 
+ /* ------------------------------------------------- textwrap / formatter */
+@@ -1356,6 +1359,7 @@ int cli_main(int argc, char **argv)
+     opt.cut_at = ns.str[A_CUT_AT];
+     opt.net_tap = ns.str[A_NET_TAP];
+     opt.own_tap = ns.str[A_OWN_TAP];
++    opt.hold_clock = ns.flag[A_HOLD_CLOCK];
+     if (!opt.net_tap.empty() && (!ns.list[A_NET_FORWARD].empty() || ns.flag[A_NET_OUT] || !ns.list[A_NET_HTTP_GET].empty()
+                                  || !ns.list[A_MQTT_PUBLISH].empty() || !ns.str[A_PCAP_IP].empty()))
+         return value_error("--net-tap puts the device on the host's network: --net-forward, --net-out, "
+diff --git a/src/device_control.cpp b/src/device_control.cpp
+index ba74c1f..62ee98b 100644
+--- a/src/device_control.cpp
++++ b/src/device_control.cpp
+@@ -1,4 +1,5 @@
+ #include "device_control.h"
++#include "wifipeer.h"
+ 
+ std::string DeviceControl::control(const std::string &line)
+ {
+@@ -28,9 +29,27 @@ std::string DeviceControl::control(const std::string &line)
+         std::string error;
+         return device_.flash_store().cut_at(w[1], &error) ? "ok" : "error " + error;
+     }
++    if (w[0] == "router" && (w.size() == 2 || (w.size() == 3 && w[1] == "on"))) {
++        WifiPeer *router = device_.router();
++        if (!router) return "error no access point on the air (--wifi-peer ap)";
++        if (w[1] == "off") { router->set_on_air(false); return "ok"; }
++        if (w[1] != "on") return "error router off|on [PASSWORD]";
++        if (w.size() == 3) {
++            if (w[2].size() < 8 || w[2].size() > 63) return "error a WPA2 password is 8 to 63 characters";
++            router->set_on_air(false);
++            router->set_passphrase(w[2]);
++        }
++        router->set_on_air(true);
++        return "ok";
++    }
++    if (w[0] == "clock" && w.size() == 2 && (w[1] == "hold" || w[1] == "free")) {
++        device_.hold_clock(w[1] == "hold");
++        return "ok";
++    }
+     if (w[0] == "power" && w.size() == 2 && w[1] == "off") {
+         device_.power_off();
+         return "ok";
+     }
+-    return "error unknown command: status, gpio PIN 0|1|-, outputs, cut-at KIND:ADDRESS[:N], power off";
++    return "error unknown command: status, gpio PIN 0|1|-, outputs, cut-at KIND:ADDRESS[:N], "
++           "router off|on [PASSWORD], clock hold|free, power off";
+ }
+diff --git a/src/device_control.h b/src/device_control.h
+index febdfc6..b2eb811 100644
+--- a/src/device_control.h
++++ b/src/device_control.h
+@@ -3,6 +3,8 @@
+ #include "control.h"
+ #include "flash_store.h"
+ 
++class WifiPeer;
++
+ /* The control port's commands (control.h), whatever the chip: each line
+  * parsed and answered here, what it does to the device asked of the backend
+  * running it. This list is the commands' one description:
+@@ -13,6 +15,10 @@
+  *                             high, and those whose output is on
+  *   cut-at KIND:ADDRESS[:N]   the power cut at that flash write, as --cut-at
+  *                             (flash_store.h)
++ *   router off|on [PASSWORD]  the home access point switched off, or on again;
++ *                             with a password, its password changed, every
++ *                             device on it made to join again
++ *   clock hold|free           the device's time held to the wall's, or let run
+  *   power off                 the run ended ([POWER] off), its flash as it is */
+ class DeviceControl : public ControlServer::Handler {
+ public:
+@@ -27,6 +33,9 @@ public:
+         /* false for no such pin. */
+         virtual bool output(unsigned pin, bool &high, bool &enabled) = 0;
+         virtual FlashStore &flash_store() = 0;
++        /* The home access point on the air (wifipeer.h), or 0 for none. */
++        virtual WifiPeer *router() = 0;
++        virtual void hold_clock(bool hold) = 0;
+         virtual void power_off() = 0;
+     };
+     explicit DeviceControl(Device &device) : device_(device) {}
+diff --git a/src/emulator_options.h b/src/emulator_options.h
+index 30d35b2..a500234 100644
+--- a/src/emulator_options.h
++++ b/src/emulator_options.h
+@@ -34,13 +34,14 @@ struct BuildOptions {
+     int control_port;           /* -1 none; 0 a free one */
+     std::string net_tap;        /* the home peer's network: this host TAP device */
+     std::string own_tap;        /* a station on the device's own network, on this TAP device */
++    bool hold_clock;            /* the device's time held to the wall's from the start */
+     std::map<int, int> adc_inputs;
+     StrList deep_sleep_wakes;
+     BuildOptions()
+         : chip("BK7231"), xtal_mhz(0), psram_mb(0), with_boot(false), only_uart(false), uart1_hex(false),
+           uart1_rx_delay(CONSOLE_RX_HOLDOFF_INSNS), uart1_rx_delay_set(false),
+           tuyamcu(false), tuyamcu_raw(false), xvr_selfclear(false), ble_core(-1), wifi(false),
+-          control_port(-1) {}
++          control_port(-1), hold_clock(false) {}
+ };
+ 
+ #endif
+diff --git a/src/esp/esp_backend.cpp b/src/esp/esp_backend.cpp
+index 46288b0..d47be7a 100644
+--- a/src/esp/esp_backend.cpp
++++ b/src/esp/esp_backend.cpp
+@@ -11,6 +11,10 @@
+ #include <set>
+ 
+ namespace {
++/* After a busy stretch, the held clock catches up this much of the wall's at
++ * most (the Beken emulator's device.py CATCH_UP). */
++const u64 CLOCK_CATCH_UP_US = 1000000;
++
+ class EspBackend : public EmulatorBackend, private DeviceControl::Device {
+     struct AirBridge : public Esp8266WifiDma::Air {
+         EspBackend *owner;
+@@ -36,6 +40,20 @@ class EspBackend : public EmulatorBackend, private DeviceControl::Device {
+     WifiAir wifi_air_;
+     /* The peers' networks on host TAP devices (--net-tap, --own-tap), owned. */
+     TapNet *home_tap_, *own_tap_;
++    /* The device's time held to the wall's (clock hold): never ahead of it,
++     * and after a busy stretch behind, catching up a second at most, the rest
++     * lost, as a chip would never have lost it. */
++    bool hold_clock_;
++    double wall_origin_;
++    u64 clock_lost_us_;
++    void hold_to_wall() {
++        if (!hold_clock_) return;
++        const u64 device = machine_.elapsed_us();
++        const u64 wall = (u64)((mono_time() - wall_origin_) * 1e6);
++        const u64 ref = wall > clock_lost_us_ ? wall - clock_lost_us_ : 0;
++        if (device > ref) sleep_ms((int)std::min<u64>((device - ref) / 1000 + 1, 50));
++        else if (ref - device > CLOCK_CATCH_UP_US) clock_lost_us_ += ref - device - CLOCK_CATCH_UP_US;
++    }
+     netstack::EthPcap *ip_pcap_;
+     tuyamcu::Slave *tuyamcu_;
+     bool uart_at_line_start_;
+@@ -58,6 +76,17 @@ class EspBackend : public EmulatorBackend, private DeviceControl::Device {
+         net_log("[POWER] off");
+         stop();
+     }
++    WifiPeer *router() { return wifi_air_.empty() ? 0 : wifi_air_.peer(0); }
++    void hold_clock(bool hold) {
++        if (hold && !hold_clock_) {
++            wall_origin_ = mono_time();
++            clock_lost_us_ = 0;
++            const u64 device = machine_.elapsed_us();
++            /* From now on: the wall's time as the device's is now. */
++            wall_origin_ -= device / 1e6;
++        }
++        hold_clock_ = hold;
++    }
+ 
+     void net_log(const std::string &msg) {
+         Bytes data = Bytes(msg) + "\n";
+@@ -152,7 +181,7 @@ public:
+     explicit EspBackend(const BuildOptions &options)
+         : machine_(options.chip == "ESP32" ? esp::CHIP_ESP32 : esp::CHIP_ESP8266),
+           options_(options), stopping_(0), paused_(0), result_(XTENSA_OK), sink_(0), sink_context_(0),
+-          home_tap_(0), own_tap_(0), ip_pcap_(0), tuyamcu_(0), uart_at_line_start_(true), device_control_(*this) {
++          home_tap_(0), own_tap_(0), hold_clock_(false), wall_origin_(0), clock_lost_us_(0), ip_pcap_(0), tuyamcu_(0), uart_at_line_start_(true), device_control_(*this) {
+         backend_info(options.chip, info_);
+         sent_[0] = sent_[1] = sent_[2] = 0;
+         air_.owner = this;
+@@ -180,6 +209,7 @@ public:
+             return false;
+         if (!options_.net_tap.empty() && !(home_tap_ = TapNet::open(options_.net_tap, err))) return false;
+         if (!options_.own_tap.empty() && !(own_tap_ = TapNet::open(options_.own_tap, err))) return false;
++        if (options_.hold_clock) { hold_clock_ = true; wall_origin_ = mono_time(); }
+         if (options_.control_port >= 0) {
+             if (!control_server_.listen(options_.control_port, err)) return false;
+             net_log(strf("[CONTROL] 127.0.0.1:%d", control_server_.port()));
+@@ -229,6 +259,7 @@ public:
+             if ((machine_.instructions() & 1023) == 0 || result_ == XTENSA_WAIT || paused) {
+                 apply_inputs();
+                 control_server_.poll(device_control_);
++                hold_to_wall();
+                 publish_status();
+             }
+             if (paused) {
+diff --git a/src/wifipeer.cpp b/src/wifipeer.cpp
+index f0f1225..aaa0e8c 100644
+--- a/src/wifipeer.cpp
++++ b/src/wifipeer.cpp
+@@ -613,6 +613,10 @@ void WifiPeer::set_on_air(bool on) {
+     d->active_role = role; d->have_active = have;
+ }
+ bool WifiPeer::on_air() const { return d->on_air; }
++void WifiPeer::set_passphrase(const std::string &passphrase) {
++    d->passphrase = passphrase; d->have_pass = !passphrase.empty();
++    d->log(passphrase.empty() ? std::string("[WIFI] the network is open now") : std::string("[WIFI] the network has a new password"));
++}
+ bool WifiPeer::hears(const Bytes &address) const {
+     return d->on_air && (address == d->mac || address == d->ap_bssid);
+ }
+@@ -1016,6 +1020,33 @@ int wifipeer_selftests() {
+         WPCHECK(out.size() == sent + 2, "and again a second later");
+     }
+ 
++    printf("== a router's password changed ==\n");
++    {
++        u64 t = 0;
++        std::vector<Bytes> out;
++        FakeNet wnet;
++        WifiPeer ap(st_mac("02:00:00:00:00:08"), &wnet, st_inject, &out, 0, 0, "ap", "HomeNet", 1, "", st_now, &t,
++                    0, "secret123");
++        WifiPeer::Impl *A = ap.d;
++        const Bytes sta = st_mac("12:34:56:ab:cd:08");
++        ap.set_on_air(false);
++        ap.set_passphrase("another-one");
++        ap.set_on_air(true);
++        ap.on_device_tx(A->mgmt(MGMT_AUTH, A->mac, sta, A->mac, st_h3(0, 1, 0)));
++        ap.on_device_tx(A->mgmt(MGMT_ASSOC_REQ, A->mac, sta, A->mac, le16(0x0421) + le16(10) +
++                        ie(IE_SSID, Bytes("HomeNet")) + ie(IE_RATES, RATES) + ie(wpa2::IE_RSN, wpa2::RSN_IE_BODY())));
++        wpa2::EapolKey m1 = wpa2::parse_eapol_key(sl(out.back(), 32, out.back().size()));
++        WPCHECK(m1.valid && m1.ack, "a station joining after it gets message 1");
++        Bytes kck, kek, tk, snonce(32, '\x11');
++        wpa2::ptk(wpa2::pmk(Bytes("secret123"), Bytes("HomeNet")), A->ap_bssid, sta, m1.nonce, snonce, kck, kek, tk);
++        size_t sent = out.size();
++        ap.on_device_tx(A->data_frame(A->mac, sta, A->mac, SNAP + Bytes("\x88\x8e", 2) +
++                        wpa2::build_eapol_key(0x010a, m1.replay, snonce, Bytes(), &kck), true));
++        WPCHECK(out.size() == sent, "a station with the old password gets no message 3");
++        ap.set_passphrase("");
++        WPCHECK(!A->have_pass, "and with none, the network is open");
++    }
++
+     printf("\nAll %d Wi-Fi peer self-tests passed.\n", g_wp_checks);
+     return g_wp_failed ? -1 : g_wp_checks;
+ }
+diff --git a/src/wifipeer.h b/src/wifipeer.h
+index 06f22e9..dfcb824 100644
+--- a/src/wifipeer.h
++++ b/src/wifipeer.h
+@@ -80,6 +80,9 @@ public:
+      * role and its network; back on, a station joins it again. */
+     void set_on_air(bool on);
+     bool on_air() const;
++    /* The network's password from now on (empty: open), as a router's
++     * changed; links already made stand until the peer is off the air. */
++    void set_passphrase(const std::string &passphrase);
+     /* Whether this peer's radio acknowledges a frame sent to `address`: its
+      * own, or its network's as an access point, while on the air. */
+     bool hears(const Bytes &address) const;
+diff --git a/tests/test_device_control.cpp b/tests/test_device_control.cpp
+index e5f5237..e9e863e 100644
+--- a/tests/test_device_control.cpp
++++ b/tests/test_device_control.cpp
+@@ -1,4 +1,5 @@
+ #include "device_control.h"
++#include "wifipeer.h"
+ #include <stdio.h>
+ 
+ /* The control port's commands, whatever the chip: each parsed and answered,
+@@ -9,9 +10,10 @@ int checks;
+ 
+ struct Fake : public DeviceControl::Device {
+     int pin, level;
+-    bool off;
++    bool held, off;
+     FlashStore store;
+-    Fake() : pin(-9), level(-9), off(false) {}
++    WifiPeer *ap;
++    Fake() : pin(-9), level(-9), held(false), off(false), ap(0) {}
+     unsigned long long instructions() { return 1234; }
+     unsigned long long elapsed_us() { return 5678; }
+     unsigned resets() { return 2; }
+@@ -22,6 +24,8 @@ struct Fake : public DeviceControl::Device {
+         return true;
+     }
+     FlashStore &flash_store() { return store; }
++    WifiPeer *router() { return ap; }
++    void hold_clock(bool hold) { held = hold; }
+     void power_off() { off = true; }
+ };
+ 
+@@ -37,6 +41,9 @@ bool answered()
+     CHECK(control.control("outputs") == "ok high=0x1000 enabled=0x3000");
+     CHECK(control.control("cut-at erase:0x1000") == "ok");
+     CHECK(control.control("cut-at write:0x1000").find("error --cut-at takes") == 0);
++    CHECK(control.control("router off") == "error no access point on the air (--wifi-peer ap)");
++    CHECK(control.control("clock hold") == "ok" && device.held);
++    CHECK(control.control("clock free") == "ok" && !device.held);
+     CHECK(control.control("power off") == "ok" && device.off);
+     CHECK(control.control("reboot").find("error unknown command") == 0);
+     /* A line of spaces alone is no command, not a word read past the end. */
+@@ -44,11 +51,29 @@ bool answered()
+     CHECK(control.control("") == "error no command");
+     return true;
+ }
++
++void nothing(void *, const Bytes &, int) {}
++
++bool router()
++{
++    /* Whichever backend's: the one peer the device's home access point is. */
++    Fake device;
++    WifiPeer ap(Bytes("\x02\x00\x00\x00\x00\x01", 6), (netstack::NetStack *)0, nothing, 0, 0, 0,
++                "ap", "home-wifi", 1, "", 0, 0, 0, "made-up-password");
++    device.ap = &ap;
++    DeviceControl control(device);
++    CHECK(control.control("router off") == "ok" && !ap.on_air());
++    CHECK(control.control("router on short") == "error a WPA2 password is 8 to 63 characters");
++    CHECK(control.control("router on another-password") == "ok" && ap.on_air());
++    CHECK(control.control("router up") == "error router off|on [PASSWORD]");
++    ap.close();
++    return true;
++}
+ }
+ 
+ int device_control_tests()
+ {
+     checks = 0;
+-    if (!answered()) return -1;
++    if (!answered() || !router()) return -1;
+     return checks;
+ }

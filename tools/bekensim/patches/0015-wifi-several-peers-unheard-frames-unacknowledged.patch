@@ -1,0 +1,385 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Adam Matthews <52178922+adamsthws@users.noreply.github.com>
+Date: Thu, 26 Nov 2026 21:21:23 +0000
+Subject: [PATCH] wifi: several peers on the air at once, and what none hears
+ unacknowledged
+
+A device that cannot join its home network raises its own while it goes
+on trying the home one, so its home access point and a station on its own
+network are on the air at once; and a router switched off must look so to
+the device. The Python emulator's patches carry both (several peers, and
+unheard frames unacknowledged); this is their port, chip-neutral, for
+every backend:
+
+- WifiAir holds every peer: each hears every frame the device sends and is
+  ticked, reset and closed with the rest. It says whether a frame was
+  acknowledged: a group frame needs none, a unicast one only by a peer on
+  the air whose address it is sent to (WifiPeer::hears), so a device sees
+  its frames to a router that is off go unacknowledged.
+- A station peer takes only its own network's frames (by BSSID), not the
+  device's frames to another peer, and takes a network silent for 3 s as
+  gone, looking for one again. It drops a frame carrying its own source
+  address, as a real station does: an access point sends a station's group
+  frames out again to every station, the sender too, and handed back to a
+  host's bridge behind the station they taught it the station's address on
+  the wrong port, so the device's replies to it never arrived.
+- set_on_air(false) takes a peer off the air: it hears and sends nothing
+  and forgets its links, keeping its role and network. Back on, an
+  access point answers data from a station it no longer knows with
+  deauthentication, reason 7, at most once a second, as a real one does
+  after a restart.
+- set_joining(false): a station hears the network but does not join it,
+  leaving with a deauthentication, reason 3, as a computer does.
+
+The peer's self-tests run two peers side by side, the loss of a network,
+leaving, an access point off the air and back on, and a station's own
+frame sent back to it.
+---
+ src/wifipeer.cpp | 176 +++++++++++++++++++++++++++++++++++++++++++++--
+ src/wifipeer.h   |  37 ++++++++++
+ 2 files changed, 207 insertions(+), 6 deletions(-)
+
+diff --git a/src/wifipeer.cpp b/src/wifipeer.cpp
+index 7fb477f..f0f1225 100644
+--- a/src/wifipeer.cpp
++++ b/src/wifipeer.cpp
+@@ -76,7 +76,7 @@ void Pcap80211::close() { if (f_) fclose(f_); f_ = 0; }
+ bool Pcap80211::is_open() const { return f_ != 0; }
+ 
+ /* ------------------------------------------------------------- WifiPeer::Impl */
+-struct Bss { bool valid; Bytes bssid; std::string ssid; int channel; int caps; bool privacy; Bytes rsn; bool has_rsn; int bint; Bss() : valid(false) {} };
++struct Bss { bool valid; Bytes bssid; std::string ssid; int channel; int caps; bool privacy; Bytes rsn; bool has_rsn; int bint; u64 seen_us; Bss() : valid(false), seen_us(0) {} };
+ struct Station { std::string state; int aid; bool encrypted; Station() : aid(0), encrypted(false) {} };
+ struct OutItem { u64 release_us; Bytes frame; int decr; };
+ 
+@@ -99,6 +99,13 @@ private:
+ };
+ 
+ static const u64 M1_RESEND_US = 1000000;
++/* A station that has heard no beacon from its access point for this long takes
++ * it as gone, as a real one does: it looks for a network again. */
++static const u64 BEACON_LOSS_US = 3000000;
++/* An access point tells a station it does not know that sends it data so -
++ * deauthentication, reason 7 (a class 3 frame from a station not associated),
++ * as after its restart - at most this often, as a real one does not flood it. */
++static const u64 DEAUTH_EVERY_US = 1000000;
+ static const unsigned M1_SENDS = 4;
+ struct WifiPeer::Impl {
+     Bytes mac;
+@@ -128,6 +135,13 @@ struct WifiPeer::Impl {
+     std::set<std::string> skipped_factory;
+     u64 latency_us;
+     std::vector<OutItem> outq;
++    /* STA role: whether to join the network it hears (set_joining). Off, it
++     * still hears its beacons, as a computer lists a network it is not on. */
++    bool joining;
++    /* Off the air (set_on_air), the peer hears nothing and sends nothing: an
++     * access point switched off, the device's network out of range. */
++    bool on_air;
++    std::map<Bytes, u64> deauthed;   /* AP role: station -> when it was last told */
+ 
+     void log(const std::string &m) { if (logfn) logfn(log_ctx, m); }
+     u64 now() { return nowfn ? nowfn(now_ctx) : 0; }
+@@ -185,6 +199,7 @@ Bytes WifiPeer::Impl::data_frame(const Bytes &da, const Bytes &sa, const Bytes &
+     return le16(fc) + le16(0) + a1 + a2 + a3 + le16(seqf()) + payload;
+ }
+ void WifiPeer::Impl::send_eth(const Bytes &eth) {
++    if (!on_air) return;
+     Bytes dst = eth.substr(0, 6), src = eth.substr(6, 6), etype = eth.substr(12, 2);
+     Bytes payload = Bytes(LLC_SNAP, 6) + etype + eth.substr(14);
+     if (active_role == "sta") {
+@@ -223,7 +238,10 @@ void WifiPeer::Impl::on_mgmt(int subtype, u16 fc, const Bytes &frame) {
+     Bytes body = frame.substr(24);
+     if (subtype == MGMT_BEACON || subtype == MGMT_PROBE_RESP) {
+         pick_role("sta", std::string("it sends ") + (subtype == MGMT_BEACON ? "beacons" : "probe responses"));
+-        if (active_role == "sta") sta_learn_bss(sa, bssid, body, subtype);
++        if (active_role == "sta") {
++            if (bss.valid && bssid == bss.bssid) bss.seen_us = now();
++            else sta_learn_bss(sa, bssid, body, subtype);
++        }
+         return;
+     }
+     if (subtype == MGMT_PROBE_REQ) pick_role("ap", "it probes for networks");
+@@ -245,6 +263,7 @@ void WifiPeer::Impl::sta_learn_bss(const Bytes &sa, const Bytes &bssid, const By
+         /* `ch[0] if ch else self.channel`: an empty DS element falls back too */
+         bss.valid = true; bss.bssid = bssid; bss.ssid = ssidv; bss.channel = !ch.empty() ? (u8)ch[0] : channel;
+         bss.caps = caps; bss.privacy = (caps & 0x10) != 0; bss.rsn = rsn; bss.has_rsn = has_rsn; bss.bint = bint;
++        bss.seen_us = now();
+         log(strf("[WIFI] found BSS '%s' %s ch %d%s", ssidv.c_str(), mac2str(bssid).c_str(), bss.channel, bss.privacy ? " (privacy)" : " (open)"));
+         if (bss.privacy) log("[WIFI] the device's AP requires a cipher; this peer only joins open networks");
+         else { sta_state = "AUTH"; sta_next_us = now() + 50000; }
+@@ -252,7 +271,9 @@ void WifiPeer::Impl::sta_learn_bss(const Bytes &sa, const Bytes &bssid, const By
+ }
+ void WifiPeer::Impl::sta_mgmt(int subtype, const Bytes &da, const Bytes &sa, const Bytes &bssid, const Bytes &body) {
+     (void)sa;
+-    if (!bss.valid || da != mac) return;
++    /* Only what the network joined sends this station: the device's frames to
++     * another peer on the air (an access point it joins) are not ours. */
++    if (!bss.valid || da != mac || bssid != bss.bssid) return;
+     if (subtype == MGMT_AUTH && body.size() >= 6) {
+         int seqn = rdle16(body, 2), status = rdle16(body, 4);
+         if (seqn == 2 && status == 0 && sta_state == "AUTH") {
+@@ -284,8 +305,13 @@ void WifiPeer::Impl::sta_probe() {
+     send(mgmt(MGMT_PROBE_REQ, BCAST6(), mac, BCAST6(), body));
+ }
+ void WifiPeer::Impl::sta_tick(u64 nowv) {
++    if (bss.valid && nowv > bss.seen_us && nowv - bss.seen_us > BEACON_LOSS_US) {
++        log(strf("[WIFI] lost BSS '%s': no beacon for %d s", bss.ssid.c_str(), (int)(BEACON_LOSS_US / 1000000)));
++        bss = Bss(); sta_state = "SCAN"; aid = 0;
++        if (net) net->device_reset(nowv);
++    }
+     if (!bss.valid) { if (nowv >= sta_next_us) { sta_probe(); sta_next_us = nowv + 1000000; } return; }
+-    if (sta_state == "AUTH" && nowv >= sta_next_us) { sta_auth(); sta_tries++; sta_next_us = nowv + 1000000; }
++    if (sta_state == "AUTH" && joining && nowv >= sta_next_us) { sta_auth(); sta_tries++; sta_next_us = nowv + 1000000; }
+     else if (sta_state == "ASSOC" && nowv >= sta_next_us + 1000000) { sta_assoc(); sta_next_us = nowv; }
+ }
+ void WifiPeer::Impl::eapol_to(const Bytes &sta, const Bytes &payload) {
+@@ -427,11 +453,28 @@ void WifiPeer::Impl::on_data(int subtype, u16 fc, const Bytes &frame) {
+         if (!to_ds) return;
+         sa = a2; da = a3;
+         std::map<Bytes, Station>::iterator sit = stations.find(a2);
+-        if (sit == stations.end() || sit->second.state != "ASSOC") return;
++        if (sit == stations.end() || sit->second.state != "ASSOC") {
++            /* Data from a station this access point does not know - one joined
++             * before it restarted, say: told so, so it joins again, as on a
++             * real network, rather than sending into nothing. */
++            u64 nowv = now();
++            std::map<Bytes, u64>::iterator told = deauthed.find(a2);
++            if (a1 == ap_bssid && (told == deauthed.end() || nowv - told->second >= DEAUTH_EVERY_US)) {
++                deauthed[a2] = nowv;
++                log("[WIFI] data from " + mac2str(a2) + ", not associated: deauthenticated (reason 7)");
++                send(mgmt(MGMT_DEAUTH, a2, ap_bssid, ap_bssid, le16(7)));
++            }
++            return;
++        }
+     } else if (active_role == "sta") {
+-        if (!from_ds) return;
++        if (!from_ds || !bss.valid || a2 != bss.bssid) return;
+         da = a1; sa = a3;
+         if (da != mac && !((u8)da[0] & 1)) return;
++        /* An access point sends a station's group frames out again to every
++         * station, the sender too; a station drops one carrying its own source
++         * address, as a real one does, or a bridge behind it learns its own
++         * address on the wrong side. */
++        if (sa == mac) return;
+     } else return;
+     Bytes body = frame.substr(hl);
+     if (body.substr(0, 6) != Bytes(LLC_SNAP, 6)) return;
+@@ -466,6 +509,7 @@ void WifiPeer::init(const Bytes &mac, WifiNet *wnet, bool own_wnet, InjectFn inj
+                     const std::string &passphrase, const Bytes &bssid, Pcap80211 *shared_pcap) {
+     d = new Impl();
+     d->mac = mac; d->net = wnet; d->own_net = own_wnet;
++    d->joining = true; d->on_air = true;
+     d->stats_tx = 0; d->stats_rx = 0;
+     d->inject = inject; d->inject_ctx = inject_ctx;
+     d->logfn = log; d->log_ctx = log_ctx;
+@@ -494,6 +538,7 @@ WifiPeer::~WifiPeer() {
+     }
+ }
+ void WifiPeer::on_device_tx(const Bytes &frame) {
++    if (!d->on_air) return;
+     d->stats_rx++;
+     if (d->pcap) d->pcap->write(frame, d->now());
+     if (frame.size() < 24) return;
+@@ -521,6 +566,10 @@ void WifiPeer::prime_session_for_test(const Bytes &sta, u64 queued_release_us) {
+ void WifiPeer::tick(u64 insns) {
+     (void)insns;
+     u64 now = d->now();
++    if (!d->on_air) {
++        if (d->net) d->net->tick(now);   /* what the network sends is lost (send_eth) */
++        return;
++    }
+     d->release(now);
+     if (d->active_role == "sta") d->sta_tick(now);
+     else if (d->active_role == "ap") d->ap_tick(now);
+@@ -545,6 +594,46 @@ void WifiPeer::device_reset(bool have_now, u64 now_us) {
+     if (d->net) d->net->device_reset(now);
+ }
+ 
++void WifiPeer::set_joining(bool on) {
++    if (on == d->joining) return;
++    d->joining = on;
++    if (!on && d->bss.valid && (d->sta_state == "ASSOC" || d->sta_state == "RUN")) {
++        d->send(d->mgmt(MGMT_DEAUTH, d->bss.bssid, d->mac, d->bss.bssid, le16(3)));
++        d->log("[WIFI] left '" + d->bss.ssid + "'");
++        d->sta_state = "AUTH"; d->aid = 0;
++        if (d->net) d->net->device_reset(d->now());
++    }
++}
++void WifiPeer::set_on_air(bool on) {
++    if (on == d->on_air) return;
++    d->on_air = on;
++    d->log(strf("[WIFI] %s %s the air", d->have_ssid ? d->ssid.c_str() : mac2str(d->mac).c_str(), on ? "back on" : "off"));
++    std::string role = d->active_role; bool have = d->have_active;
++    device_reset(false, 0);
++    d->active_role = role; d->have_active = have;
++}
++bool WifiPeer::on_air() const { return d->on_air; }
++bool WifiPeer::hears(const Bytes &address) const {
++    return d->on_air && (address == d->mac || address == d->ap_bssid);
++}
++
++/* ------------------------------------------------------------- WifiAir */
++WifiAir::~WifiAir() { for (size_t i = 0; i < peers_.size(); ++i) delete peers_[i]; }
++void WifiAir::add(WifiPeer *peer) { peers_.push_back(peer); }
++bool WifiAir::on_device_tx(const Bytes &frame) {
++    for (size_t i = 0; i < peers_.size(); ++i) peers_[i]->on_device_tx(frame);
++    /* A group frame needs no acknowledgement; a unicast one is acknowledged
++     * only by a peer on the air whose address it is sent to, as a radio
++     * acknowledges what is addressed to it. */
++    if (frame.size() < 10 || ((u8)frame[4] & 1)) return true;
++    const Bytes receiver = frame.substr(4, 6);
++    for (size_t i = 0; i < peers_.size(); ++i) if (peers_[i]->hears(receiver)) return true;
++    return false;
++}
++void WifiAir::tick(u64 insns) { for (size_t i = 0; i < peers_.size(); ++i) peers_[i]->tick(insns); }
++void WifiAir::device_reset(bool have_now, u64 now_us) { for (size_t i = 0; i < peers_.size(); ++i) peers_[i]->device_reset(have_now, now_us); }
++void WifiAir::close() { for (size_t i = 0; i < peers_.size(); ++i) peers_[i]->close(); }
++
+ /* ---------------------------------------------------------------------------
+  * Self-tests: port of src/wifipeer.py _run_selftests().
+  * ------------------------------------------------------------------------- */
+@@ -646,6 +735,13 @@ int wifipeer_selftests() {
+     p.on_device_tx(down);
+     WPCHECK(!net.frames.empty() && net.frames.back() == P->mac + dev + Bytes("\x08\x00", 2) + Bytes("IPDATA"),
+             "FromDS data frame -> Ethernet into the IP stack");
++    {
++        const size_t before = net.frames.size();
++        p.on_device_tx(P->data_frame(BC, P->mac, dev, SNAP + Bytes("\x08\x06", 2) + Bytes(28, '\0'), false));
++        WPCHECK(net.frames.size() == before, "its own group frame, sent out again by the access point, is dropped");
++        p.on_device_tx(P->data_frame(BC, dev, dev, SNAP + Bytes("\x08\x06", 2) + Bytes(28, '\0'), false));
++        WPCHECK(net.frames.size() == before + 1, "another's is taken");
++    }
+ 
+     printf("== AP role: device probes and joins ==\n");
+     std::vector<Bytes> sent2, sent3, sent4;
+@@ -852,6 +948,74 @@ int wifipeer_selftests() {
+         WPCHECK(Eapol::of(out, SNAP).size() == 5, "and message 1 is sent no more");
+     }
+ 
++    printf("== several peers on the air at once ==\n");
++    {
++        u64 t = 0;
++        std::vector<Bytes> out;
++        FakeNet home_net, own_net;
++        WifiAir air;
++        WifiPeer *home = new WifiPeer(st_mac("02:00:00:00:00:07"), &home_net, st_inject, &out, 0, 0, "ap", "HomeNet", 1,
++                                      "", st_now, &t, 0, "");
++        WifiPeer *station = new WifiPeer(st_mac("02:53:36:30:00:02"), &own_net, st_inject, &out, 0, 0, "sta", "", 1,
++                                         "", st_now, &t, 0, "");
++        air.add(home); air.add(station);
++        WifiPeer::Impl *H = home->d, *S = station->d;
++        const Bytes dev = st_mac("12:34:56:ab:cd:07"), dev_ap = st_mac("16:34:56:ab:cd:07");
++        /* The device joins the home network... */
++        WPCHECK(air.on_device_tx(H->mgmt(MGMT_AUTH, H->mac, dev, H->mac, st_h3(0, 1, 0))),
++                "a frame to the home access point is acknowledged");
++        air.on_device_tx(H->mgmt(MGMT_ASSOC_REQ, H->mac, dev, H->mac, le16(0x0421) + le16(10) +
++                         ie(IE_SSID, Bytes("HomeNet")) + ie(IE_RATES, RATES)));
++        WPCHECK(home_net.up_set && home_net.up == dev, "and is associated to it");
++        /* ...while its own network's beacon reaches the station, which joins it. */
++        Bytes beacon = S->mgmt(MGMT_BEACON, BC, dev_ap, dev_ap, st_fixed(0, 100, 0x0401) + ie(IE_SSID, Bytes("OwnNet")) +
++                               ie(IE_RATES, RATES));
++        WPCHECK(air.on_device_tx(beacon), "a beacon, to the group, needs no acknowledgement");
++        t = 60000; air.tick(0);
++        WPCHECK(S->sta_state == "AUTH" && st_last_is(out, MGMT_AUTH), "the station hears the device's network and joins it");
++        WPCHECK(H->stations.size() == 1, "the home access point takes no part");
++        /* The device's frames to its home access point are not the station's. */
++        size_t sent = out.size();
++        air.on_device_tx(H->mgmt(MGMT_AUTH, S->mac, H->mac, H->mac, st_h3(0, 2, 0)));
++        WPCHECK(S->sta_state == "AUTH" && out.size() == sent, "an answer from another BSSID is not the station's");
++        air.on_device_tx(S->mgmt(MGMT_AUTH, S->mac, dev_ap, dev_ap, st_h3(0, 2, 0)));
++        WPCHECK(S->sta_state == "ASSOC", "its own network's answer is");
++        WPCHECK(!air.on_device_tx(S->mgmt(MGMT_ACTION, st_mac("02:11:22:33:44:55"), dev, dev, Bytes("\x03", 1))),
++                "a frame to an address no peer has goes unacknowledged");
++        /* Silent for 3 s, the device's network is gone. */
++        t = 60000 + 3000001; air.tick(0);
++        WPCHECK(!S->bss.valid && S->sta_state == "SCAN", "no beacon for 3 s: the station looks for a network again");
++        /* Leaving: a station told to stop joining sends no authentication. */
++        air.on_device_tx(beacon);
++        station->set_joining(false);
++        sent = out.size();
++        t += 2000000; air.tick(0);
++        bool auth_sent = false;
++        for (size_t i = sent; i < out.size(); ++i) if (st_subtype(out[i]) == MGMT_AUTH && sl(out[i], 10, 16) == S->mac) auth_sent = true;
++        WPCHECK(!auth_sent, "a station not joining hears the network but does not authenticate");
++        /* The home access point off the air: nothing heard, nothing sent. */
++        home->set_on_air(false);
++        WPCHECK(!home->on_air() && H->stations.empty(), "off the air, the access point forgets its stations");
++        sent = out.size();
++        t += 1000000; air.tick(0);
++        bool beaconed = false;
++        for (size_t i = sent; i < out.size(); ++i) if (st_subtype(out[i]) == MGMT_BEACON && sl(out[i], 10, 16) == H->mac) beaconed = true;
++        WPCHECK(!beaconed, "and sends no beacon");
++        Bytes data = H->data_frame(H->mac, dev, H->mac, SNAP + Bytes("\x08\x00", 2) + Bytes("ping", 4), true);
++        WPCHECK(!air.on_device_tx(data), "a frame to it goes unacknowledged, as to a router switched off");
++        /* Back on: the device, still sending as if joined, is told it is not. */
++        home->set_on_air(true);
++        sent = out.size();
++        air.on_device_tx(data);
++        WPCHECK(out.size() == sent + 1 && st_subtype(out.back()) == MGMT_DEAUTH && sl(out.back(), 24, 26) == le16(7),
++                "back on, data from the station it forgot is answered with deauthentication, reason 7");
++        air.on_device_tx(data);
++        WPCHECK(out.size() == sent + 1, "at most once a second");
++        t += 1000000;
++        air.on_device_tx(data);
++        WPCHECK(out.size() == sent + 2, "and again a second later");
++    }
++
+     printf("\nAll %d Wi-Fi peer self-tests passed.\n", g_wp_checks);
+     return g_wp_failed ? -1 : g_wp_checks;
+ }
+diff --git a/src/wifipeer.h b/src/wifipeer.h
+index 3dbfac1..06f22e9 100644
+--- a/src/wifipeer.h
++++ b/src/wifipeer.h
+@@ -71,6 +71,18 @@ public:
+     void device_reset(bool have_now, u64 now_us);
+     /* Ethernet frame from the IP stack onto the air (Python send_eth) */
+     void send_eth(const Bytes &eth);
++    /* As a station, join the network it hears (on), or leave it with a
++     * deauthentication (reason 3), as a computer leaving does, and only hear
++     * it from then on (off). On by default. */
++    void set_joining(bool on);
++    /* The peer off the air (an access point switched off, a network out of
++     * range): it hears and sends nothing, and forgets its links, keeping its
++     * role and its network; back on, a station joins it again. */
++    void set_on_air(bool on);
++    bool on_air() const;
++    /* Whether this peer's radio acknowledges a frame sent to `address`: its
++     * own, or its network's as an access point, while on the air. */
++    bool hears(const Bytes &address) const;
+ 
+     /* Python self.stats {"tx","rx"} and self.events [(name, now_us)] */
+     u64 stats_tx() const;
+@@ -98,6 +110,31 @@ private:
+     friend int wifipeer_selftests();
+ };
+ 
++/* Every peer on the air at once: the device's home access point, and a
++ * station on the device's own network. Each hears every frame the device
++ * sends, takes what is its, and is ticked, reset and closed with the rest.
++ * Owns the peers. */
++class WifiAir {
++public:
++    WifiAir() {}
++    ~WifiAir();
++    void add(WifiPeer *peer);
++    /* A frame the device sent, to each peer; whether it was acknowledged: a
++     * group frame needs none, a unicast one is acknowledged only by a peer on
++     * the air whose address it is sent to (WifiPeer::hears). */
++    bool on_device_tx(const Bytes &frame);
++    void tick(u64 insns);
++    void device_reset(bool have_now, u64 now_us);
++    void close();
++    bool empty() const { return peers_.empty(); }
++    size_t size() const { return peers_.size(); }
++    WifiPeer *peer(size_t i) const { return peers_[i]; }
++private:
++    WifiAir(const WifiAir &);
++    WifiAir &operator=(const WifiAir &);
++    std::vector<WifiPeer *> peers_;
++};
++
+ int wifipeer_selftests();
+ 
+ #endif

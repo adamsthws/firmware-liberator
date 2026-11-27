@@ -1,0 +1,224 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Adam Matthews <52178922+adamsthws@users.noreply.github.com>
+Date: Thu, 26 Nov 2026 21:17:53 +0000
+Subject: [PATCH] esp8266: CCMP frames through the MAC
+
+Once joined to a WPA2 network, an ESP8266 sends and takes its data
+frames through the MAC's CCMP engine. The model had none: each frame the
+SDK handed it to encrypt was refused ("encrypted Wi-Fi TX exchange is
+not implemented"), so the station sent no data at all (the SDK's
+"E:AC 1" for a queue that never completes); and a frame the peer sent in
+the clear on an encrypted link was dropped by the SDK, its lease never
+taken.
+
+- Sending: the SDK writes the CCMP header (8 bytes after the MAC header,
+  ExtIV set) and leaves 8 bytes at the end for the MIC. The hardware's
+  part is done as the Beken MAC model does its own: the frame goes on the
+  air as what it carries, the header and the MIC's room dropped and
+  Protected cleared, as the peer, which keeps the link's keys, takes it.
+  A protected frame without a CCMP header is refused.
+- Receiving: a frame the peer's CCMP link carried (its decryption result,
+  which the ESP backend now passes on instead of dropping) is delivered as
+  the MAC delivers one it has decrypted: Protected set, a CCMP header with
+  a rising PN, and the MIC's 8 bytes at the end. The SDK's ccmp_decap
+  checks the PN against replay and strips both. A group-addressed frame
+  carries key id 1, the group key's as the handshake gave it, and a PN of
+  its own: with key id 0 the SDK found no key, and its lease, broadcast,
+  was never seen.
+
+With this and the handshake's fixes, an ESP8266_RTOS_SDK v3.4 station
+joins a WPA2 access point and takes its lease over the encrypted link.
+---
+ src/esp/esp_backend.cpp                 |  4 +-
+ src/esp8266/esp8266_wifi_dma.cpp        | 36 ++++++++++++++--
+ src/esp8266/esp8266_wifi_dma.h          |  4 +-
+ tests/esp8266/test_esp8266_wifi_dma.cpp | 56 +++++++++++++++++++++++++
+ 4 files changed, 94 insertions(+), 6 deletions(-)
+
+diff --git a/src/esp/esp_backend.cpp b/src/esp/esp_backend.cpp
+index e9b7c5b..c044214 100644
+--- a/src/esp/esp_backend.cpp
++++ b/src/esp/esp_backend.cpp
+@@ -2,6 +2,7 @@
+ #include "esp/esp_machine.h"
+ #include "netstack.h"
+ #include "wifipeer.h"
++#include "wpa2.h"
+ #include "tuyamcu.h"
+ #include "platform.h"
+ #include "control.h"
+@@ -71,9 +72,10 @@ class EspBackend : public EmulatorBackend, private DeviceControl::Device {
+         out_write(data);
+         out_flush();
+     }
+-    static void wifi_inject(void *ctx, const Bytes &frame, int) {
++    static void wifi_inject(void *ctx, const Bytes &frame, int decr) {
+         EspBackend *b = (EspBackend *)ctx;
+         Esp8266WifiDma::RxInfo info;
++        info.decrypted = decr == (int)wpa2::DECR_CCMP_SUCCESS;
+         info.rate = 11;
+         info.channel = 1;
+         info.rssi_dbm = -40;
+diff --git a/src/esp8266/esp8266_wifi_dma.cpp b/src/esp8266/esp8266_wifi_dma.cpp
+index 925af3f..8351c33 100644
+--- a/src/esp8266/esp8266_wifi_dma.cpp
++++ b/src/esp8266/esp8266_wifi_dma.cpp
+@@ -74,7 +74,7 @@ Esp8266WifiDma::Esp8266WifiDma(XtensaBus &bus):bus_(bus),air_(0),ack_timeout_us_
+ void Esp8266WifiDma::reset()
+ {
+     stage_=IDLE;queue_.clear();completed_.clear();deadline_=transmissions_=0;pending_events_=0;
+-    rx_pending_=rx_reported_=false;rx_cursor_=rx_eof_=rx_next_=0;
++    rx_pending_=rx_reported_=false;rx_cursor_=rx_eof_=rx_next_=0;rx_pn_=rx_group_pn_=0;
+     rx_deadline_=rx_timestamp_=receptions_=0;rx_writes_.clear();rx_error_.clear();
+ }
+ bool Esp8266WifiDma::read(const Registers &regs,u32 address,u32 &value)const
+@@ -147,7 +147,20 @@ bool Esp8266WifiDma::capture(const Registers &regs,unsigned queue,u32 control,
+         descriptor=next;
+     }
+     if((u8(pending.frame.bytes[0])&3)!=0)return fail(error,"unsupported Wi-Fi MAC protocol version");
+-    if(u8(pending.frame.bytes[1])&0x40)return fail(error,"encrypted Wi-Fi TX exchange is not implemented");
++    if(u8(pending.frame.bytes[1])&0x40) {
++        /* The SDK hands the MAC a CCMP frame for it to encrypt: the CCMP
++         * header written (8 bytes after the MAC header, ExtIV set), the body
++         * in the clear, 8 bytes left at the end for the MIC. The hardware's
++         * part is done as the Beken MAC model does its own: the frame goes on
++         * the air as what it carries, the header and MIC space dropped, as
++         * the virtual peer, which keeps the link's keys, takes it. */
++        const unsigned header=(u8(pending.frame.bytes[0])&0x80)?26:24;
++        Bytes &frame=pending.frame.bytes;
++        if(frame.size()<header+16 || !(u8(frame[header+3])&0x20))
++            return fail(error,"encrypted Wi-Fi TX frame without its CCMP header");
++        frame=frame.substr(0,header)+frame.substr(header+8,frame.size()-header-16);
++        frame[1]=char(u8(frame[1])&~0x40);
++    }
+     const unsigned type=(u8(pending.frame.bytes[0])>>2)&3,subtype=u8(pending.frame.bytes[0])>>4;
+     const bool no_response=type==1 && (subtype==12 || subtype==13); // CTS and ACK
+     pending.frame.ack_requested=policy==1 && !(u8(pending.frame.bytes[4])&1) && !no_response;
+@@ -320,12 +333,27 @@ Esp8266WifiDma::ReceiveResult Esp8266WifiDma::prepare_receive(const Registers &r
+     /* This bounded model supports explicit comparator matches. It does not
+      * invent disabled-comparator wildcard or promiscuous-policy behavior. */
+     if(!matches)return RX_FILTERED;
++    /* A frame the peer's CCMP link carried in the clear is delivered as the
++     * MAC delivers one it has decrypted: Protected set, its CCMP header (the
++     * PN rising, its key id the group key's, 1, for a group address, as the
++     * handshake gave it), and its MIC's 8 bytes at the end, which the SDK's
++     * ccmp_decap strips after checking the PN against replay. */
++    Bytes framed=frame;
++    if(info.decrypted) {
++        const bool group=(u8(frame[4])&1)!=0;
++        u64 pn=group?++rx_group_pn_:++rx_pn_;
++        Bytes ccmp;ccmp+=char(pn);ccmp+=char(pn>>8);ccmp+='\0';ccmp+=char(0x20|(group?0x40:0));
++        for(int i=2;i<6;++i)ccmp+=char(pn>>(8*i));
++        framed=frame.substr(0,header)+ccmp+frame.substr(header)+Bytes(8,'\0');
++        framed[1]=char(u8(framed[1])|0x40);
++    }
++    const Bytes &frame_out=framed;
+     Bytes payload;
+     append_word(payload,u32(u8(info.rssi_dbm+96))|(info.rate<<8)|
+-        ((u8(frame[4])&1)?1u<<12:0)|(u32(frame.size()+4)<<16)|matches);
++        ((u8(frame[4])&1)?1u<<12:0)|(u32(frame_out.size()+4)<<16)|matches);
+     append_word(payload,0); // legacy PHY, no HT or aggregation metadata
+     append_word(payload,(info.channel<<16)|(u32(u8(info.noise_floor_dbm))<<24));
+-    payload+=frame;append_word(payload,crc32(frame));
++    payload+=frame_out;append_word(payload,crc32(frame_out));
+ 
+     std::vector<RxPiece> pieces;
+     std::set<u32> visited;
+diff --git a/src/esp8266/esp8266_wifi_dma.h b/src/esp8266/esp8266_wifi_dma.h
+index d7064d8..910e6e4 100644
+--- a/src/esp8266/esp8266_wifi_dma.h
++++ b/src/esp8266/esp8266_wifi_dma.h
+@@ -13,9 +13,10 @@ public:
+     enum ReceiveResult { RX_ACCEPTED, RX_DISABLED, RX_FILTERED, RX_BUSY,
+                          RX_NO_BUFFER, RX_INVALID };
+     struct RxInfo {
+-        RxInfo():rate(0),channel(1),rssi_dbm(-42),noise_floor_dbm(-96){}
++        RxInfo():rate(0),channel(1),rssi_dbm(-42),noise_floor_dbm(-96),decrypted(false){}
+         unsigned rate,channel;
+         int rssi_dbm,noise_floor_dbm;
++        bool decrypted; /* in the clear on the air, as the peer's CCMP link decrypted it */
+     };
+     struct Frame {
+         Frame():queue(0),rate(0),descriptor(0),ack_requested(false),
+@@ -79,6 +80,7 @@ private:
+     u64 deadline_,transmissions_;
+     u32 pending_events_;
+     bool rx_pending_,rx_reported_;
++    u64 rx_pn_,rx_group_pn_;
+     u32 rx_cursor_,rx_eof_,rx_next_;
+     u64 rx_deadline_,rx_timestamp_,receptions_;
+     std::vector<RxWrite> rx_writes_;
+diff --git a/tests/esp8266/test_esp8266_wifi_dma.cpp b/tests/esp8266/test_esp8266_wifi_dma.cpp
+index d59ccf5..b0cbec0 100644
+--- a/tests/esp8266/test_esp8266_wifi_dma.cpp
++++ b/tests/esp8266/test_esp8266_wifi_dma.cpp
+@@ -256,6 +256,61 @@ int receive_tests()
+     return checks;
+ }
+ }
++/* CCMP through the MAC: the SDK hands it a frame to encrypt, with its CCMP
++ * header written and room for the MIC; the hardware's part done, the frame
++ * goes on the air as what it carries, as the peer, which keeps the link's
++ * keys, takes it. And a frame the peer's link carried is delivered as the
++ * MAC delivers one it has decrypted. */
++int ccmp_tests()
++{
++    int checks=0;
++#define CC_CHECK(x) do{++checks;if(!(x)){printf("[FAIL] ESP8266 Wi-Fi CCMP line %d: %s\n",__LINE__,#x);return -1;}}while(0)
++    DmaRam ram;Esp8266WifiDma dma(ram);Esp8266WifiDma::Registers regs;std::string error;AckPeer peer;
++    dma.set_air(&peer);
++    Bytes header(24,'\0');header[0]=0x08;header[1]=0x41;     // data, ToDS, Protected
++    for(unsigned i=0;i<6;++i){header[4+i]=char(2+i);header[10+i]=char(0x20+i);header[16+i]=char(2+i);}
++    const Bytes ccmp=H("0100002000000000"),body=Bytes("\xaa\xaa\x03\x00\x00\x00\x08\x00",8)+Bytes("payload!");
++    const Bytes frame=header+ccmp+body+Bytes(8,'\x77');
++    ram.memory.replace(0x10000,frame.size(),frame);
++    ram.descriptor(0x3ffe8000,0x3fff0000,(unsigned)frame.size(),0);
++    regs[0x3ff20dc0]=0;regs[0x3ff20dc8]=(u32)frame.size()|(11u<<12);
++    CC_CHECK(dma.write(regs,0x3ff20dc4,0xc1028000,0,&error)==Esp8266WifiDma::ACCEPTED);
++    u64 ticks=0;CC_CHECK(dma.next_event_ticks(0,ticks));dma.advance(regs,ticks);
++    Bytes air=header+body;air[1]=0x01;
++    CC_CHECK(peer.count==1 && peer.bytes==air);
++    /* A protected frame with no CCMP header is refused, not sent. */
++    dma.reset();regs.clear();
++    Bytes bare=header+Bytes(8,'\0')+body+Bytes(8,'\0');
++    ram.memory.replace(0x10000,bare.size(),bare);
++    ram.descriptor(0x3ffe8000,0x3fff0000,(unsigned)bare.size(),0);
++    regs[0x3ff20dc0]=0;regs[0x3ff20dc8]=(u32)bare.size()|(11u<<12);
++    CC_CHECK(dma.write(regs,0x3ff20dc4,0xc1028000,0,&error)==Esp8266WifiDma::REJECTED);
++    CC_CHECK(error=="encrypted Wi-Fi TX frame without its CCMP header" && peer.count==1);
++
++    /* Received: Protected, its CCMP header with a rising PN, its MIC's room. */
++    dma.reset();Bytes rx=receive_setup(ram,regs);
++    ram.descriptor(0x3ffe8000,0x3fff0000,80,0x3ffe8010,false);
++    rx[0]=0x08;rx[1]=0x02;rx+=body;                          // data from the AP to 02:00:00:00:00:01
++    Esp8266WifiDma::RxInfo info;info.rate=11;info.decrypted=true;
++    for(u64 pn=1;pn<=2;++pn) {
++        u64 now=pn*100000;
++        CC_CHECK(dma.receive(regs,rx,info,now,&error)==Esp8266WifiDma::RX_ACCEPTED);
++        CC_CHECK(dma.next_event_ticks(now,ticks));dma.advance(regs,now+ticks);
++        Bytes expect=rx.substr(0,24)+Bytes(1,char(pn))+H("00002000000000")+body+Bytes(8,'\0');expect[1]=0x42;
++        CC_CHECK(ram.memory.substr(0x1000c,expect.size())==expect);
++        esp8266_wdev::write(regs,0x3ff20c24,1u<<8);dma.acknowledge(regs,1u<<8,now+ticks);
++        ram.descriptor(0x3ffe8000,0x3fff0000,80,0x3ffe8010,false);regs[0x3ff20008]=0x3ffe8000;
++        dma.write(regs,0x3ff20008,0x3ffe8000,now+ticks,&error);
++    }
++    /* A group address: the group key's id, 1, and a PN of its own. */
++    Bytes group=rx;for(unsigned i=0;i<6;++i)group[4+i]=char(0xff);
++    for(unsigned i=0;i<6;++i)group[10+i]=char(i==0?2:i==5?3:0); // from the BSSID the comparator holds
++    CC_CHECK(dma.receive(regs,group,info,500000,&error)==Esp8266WifiDma::RX_ACCEPTED);
++    CC_CHECK(dma.next_event_ticks(500000,ticks));dma.advance(regs,500000+ticks);
++    CC_CHECK(ram.memory.substr(0x1000c+24,8)==H("0100006000000000"));
++    return checks;
++}
++
+ int esp8266_wifi_dma_tests()
+ {
+     int checks=0;
+@@ -422,6 +477,7 @@ int esp8266_wifi_dma_tests()
+ #endif
+ #undef CHECK
+     const int receive_checks=receive_tests();if(receive_checks<0)return -1;checks+=receive_checks;
++    const int ccmp_checks=ccmp_tests();if(ccmp_checks<0)return -1;checks+=ccmp_checks;
+     return checks;
+ }
+ #ifdef ESP8266_WIFI_DMA_TEST_MAIN

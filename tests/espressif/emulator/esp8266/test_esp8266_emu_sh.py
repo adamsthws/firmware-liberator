@@ -14,8 +14,14 @@ SCRIPT = ROOT / "tools" / "espressif" / "emulator" / "esp8266" / "esp8266-emu.sh
 IMAGE_SH = ROOT / "tools" / "espressif" / "emulator" / "esp8266" / "image.sh"
 
 FAKE_DOCKER = """#!/bin/bash
-# The image is labelled with the checkout's tag; every other call is recorded.
+# The image is labelled with the checkout's tag, and the device's network is
+# there, laid out as a home network; every other call is recorded.
 if [ "$1" = image ] && [ "$2" = inspect ]; then echo "$FAKE_TAG"; exit 0; fi
+case "$*" in
+    *IPRange*) echo 198.18.61.128/25; exit 0 ;;
+    *Subnet*) echo 198.18.61.0/24; exit 0 ;;
+    *'len .Containers'*) echo 0; exit 0 ;;
+esac
 printf '%s\\n' "$*" >> "$FAKE_LOG"
 """
 
@@ -33,8 +39,10 @@ class Esp8266EmuTests(unittest.TestCase):
         docker.chmod(0o755)
         self.log = self.folder / "docker.log"
         tag = subprocess.run(["bash", str(IMAGE_SH), "tag"], check=True, capture_output=True, text=True).stdout.strip()
-        self.env = {**{k: v for k, v in os.environ.items() if k != "EMU_MAX_INSNS"}, "PATH": f"{bin_dir}:{os.environ['PATH']}", "FAKE_TAG": tag,
-                    "FAKE_LOG": str(self.log), "AUTOFLASH_CAPTURES": str(self.folder / "captures")}
+        self.captures = self.folder / "captures"
+        self.env = {**{k: v for k, v in os.environ.items() if k != "EMU_MAX_INSNS"},
+                    "PATH": f"{bin_dir}:{os.environ['PATH']}", "FAKE_TAG": tag, "FAKE_LOG": str(self.log),
+                    "AUTOFLASH_CAPTURES": str(self.captures)}
         # A flash to run, under the checkout as the container sees only that.
         self.inside = Path(tempfile.mkdtemp(dir=ROOT, prefix=".test-esp8266-emu-"))
         self.addCleanup(shutil.rmtree, self.inside)
@@ -57,6 +65,33 @@ class Esp8266EmuTests(unittest.TestCase):
                                        f"-v {ROOT}:/work -w /work autoflash-esp8266-emu bekensim {work} "
                                        f"-chip ESP8266 --with-boot --only-uart --control 0"])
 
+    def test_a_device_starts_on_its_home_network_from_its_kept_flash(self):
+        done = self.emu("--instance", "4", "device", str(self.flash))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        state = self.captures / "emulation" / "esp8266" / "state-4"
+        self.assertEqual((state / "flash.bin").read_bytes(), self.flash.read_bytes())
+        run = next(line for line in self.runs() if line.startswith("run -d"))
+        for part in ("--name autoflash-esp8266-emu-4 --network autoflash-esp8266-emu-4 --cap-add NET_ADMIN "
+                     "--device /dev/net/tun", f"-v {ROOT}:/work:ro", f"-v {state}:/state",
+                     "-e DEVICE_FAMILY=esp8266", "-e DEVICE_FLASH=/state/flash.bin",
+                     "-e DEVICE_SSID=home-wifi", "-e DEVICE_PASSWORD=made-up-password",
+                     "--entrypoint bash autoflash-esp8266-emu /work/tools/repo/device-net.sh"):
+            self.assertIn(part, run)
+        self.assertIn("its router at 198.18.61.1", done.stderr)
+        # Started again, it carries on from the flash it kept, not the one given.
+        (state / "flash.bin").write_bytes(b"written by the device")
+        self.assertEqual(self.emu("--instance", "4", "device", str(self.flash)).returncode, 0)
+        self.assertEqual((state / "flash.bin").read_bytes(), b"written by the device")
+        # --fresh: the device as new.
+        self.assertEqual(self.emu("--instance", "4", "--fresh", "device", str(self.flash)).returncode, 0)
+        self.assertEqual((state / "flash.bin").read_bytes(), self.flash.read_bytes())
+
+    def test_a_command_goes_to_the_running_devices_control_port(self):
+        self.assertEqual(self.emu("--instance", "4", "control", "router", "off").returncode, 0)
+        recorded = "\n".join(self.runs())   # its program has lines of its own
+        self.assertTrue(recorded.startswith("exec -i autoflash-esp8266-emu-4 python3 -I -c "), recorded)
+        self.assertTrue(recorded.endswith(" 7000 router off"), recorded)
+
     def test_a_limit_on_the_runs_length_is_passed_on(self):
         self.env["EMU_MAX_INSNS"] = "1000"
         self.assertEqual(self.emu("run", str(self.flash)).returncode, 0)
@@ -66,7 +101,8 @@ class Esp8266EmuTests(unittest.TestCase):
         self.assertEqual(self.emu("--instance", "3", "run", str(self.flash)).returncode, 0)
         self.assertIn("--name autoflash-esp8266-emu-3 ", self.runs()[0])
         self.assertEqual(self.emu("--instance", "3", "stop").returncode, 0)
-        self.assertEqual(self.runs()[1], "stop autoflash-esp8266-emu-3")
+        self.assertEqual(self.runs()[1], "stop -t 30 autoflash-esp8266-emu-3")
+        self.assertIn("network rm autoflash-esp8266-emu-3", self.runs())
         for wrong in ("0", "100", "x"):
             with self.subTest(instance=wrong):
                 done = self.emu("--instance", wrong, "run", str(self.flash))

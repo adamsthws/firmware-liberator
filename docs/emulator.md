@@ -959,10 +959,10 @@ only to its relay switching, not to a meter seeing it.
 `tools/espressif/emulator/esp8266/` runs ESP8266 Sonoff devices' firmware
 under bekensim, the C++ rewrite of BekenEmulator, with
 [this project's patches](../tools/bekensim/README.md). It is being built, and
-does not convert a device yet: it boots a device's flash, from boot.bin to
-the firmware's Wi-Fi, on no network. The chip's mask ROM is Espressif's and
-not published, so the emulator does what each of its functions does instead
-of running it: no ROM image is needed.
+does not convert a device yet: a device joins its home Wi-Fi and reaches its
+router, but nothing there answers as eWeLink. The chip's mask ROM is
+Espressif's and not published, so the emulator does what each of its
+functions does instead of running it: no ROM image is needed.
 
 ### What you need (ESP8266)
 
@@ -975,30 +975,38 @@ of running it: no ROM image is needed.
 
 ```sh
 tools/espressif/emulator/esp8266/esp8266-emu.sh flash        # a Sonoff S26 on 3.8.2, into captures/emulation/esp8266/flash.bin
-tools/espressif/emulator/esp8266/esp8266-emu.sh run          # boot it, its serial log on your terminal; Ctrl-C ends it
-tools/espressif/emulator/esp8266/esp8266-emu.sh run --flash-persist --control 0   # keep what it writes; handle it as it runs
-tools/espressif/emulator/esp8266/esp8266-emu.sh run captures/your-flash.bin      # any 1 MB ESP8266 flash under this checkout
+tools/espressif/emulator/esp8266/esp8266-emu.sh device       # it as a device on a home Wi-Fi of its own
+tools/espressif/emulator/esp8266/esp8266-emu.sh control status
+tools/espressif/emulator/esp8266/esp8266-emu.sh control router off
+tools/espressif/emulator/esp8266/esp8266-emu.sh --fresh device   # the device as new, from the test flash again
+tools/espressif/emulator/esp8266/esp8266-emu.sh --instance 2 device captures/your-flash.bin   # a second device beside the first
+tools/espressif/emulator/esp8266/esp8266-emu.sh run          # a flash booted on no network, its serial log on your terminal
 tools/espressif/emulator/esp8266/esp8266-emu.sh test         # the emulator's own unit tests
 tools/espressif/emulator/esp8266/esp8266-emu.sh stop
 ```
 
 `esp8266-emu.sh` with no argument lists the rest. Its options are spelt as
-the other emulators': `--rebuild`, and `--instance N` (1-99) for another
-device beside the first.
+the other emulators': `--fresh`, `--rebuild`, and `--instance N` (1-99) for
+another device beside the first, on a network of its own.
 
-With `--control 0`, the run logs `[CONTROL] 127.0.0.1:PORT`: a line sent
-there is answered by one line. `status`, `gpio PIN 0|1|-` (a button pressed,
-let go), `outputs` (the relay), `cut-at erase|program:ADDRESS[:N]` (the power
-cut at that write) and `power off`
-([more](../tools/espressif/emulator/esp8266/README.md#handling-it-while-it-runs)).
+A device runs as the Beken emulator's does: on a Docker network of its own,
+its router `.1` in its container giving it its address, its home Wi-Fi a
+WPA2 network on the air. Its serial log and flash are in
+`captures/emulation/esp8266/state/` (`state-N`). `esp8266-emu.sh control`
+sends it a command, answered by a line: a button pressed, the relay read,
+the power cut at a write, the router switched off or its password changed,
+the clock held
+([the commands](../tools/espressif/emulator/esp8266/README.md#handling-it-while-it-runs)).
 
 ### Known gaps (ESP8266)
 
-- **No network.** The device's radio joins an access point bekensim's own
-  network gives it (`--wifi --wifi-peer ap --wifi-ssid NAME`), but nothing
-  else on your computer can reach it yet, so no stub, no tool, no conversion.
-- **The donor's own stores are as published.** The test flash's MAC is made
-  up; its device id and key, in stores the firmware keeps encrypted, are
-  not yet.
+- **No eWeLink yet.** The device looks for its dispatch address and opens TLS
+  to the router, where nothing answers as eWeLink: its firmware tries again
+  and again, leaving its network and joining it each time.
+- **No computer yet.** `beken-emu.sh computer` has no ESP8266 counterpart, so
+  no tool runs against the device.
+- **No power-save buffering.** A station that sleeps between beacons misses
+  what its access point sends it then
+  ([more](../tools/espressif/emulator/esp8266/README.md#known-gaps)).
 - **One device.** The S26's public dump; FlashDumps' others (the Mini R2,
   POW R2, TH and Dual R2) are not tried yet, and no S20 dump is published.
