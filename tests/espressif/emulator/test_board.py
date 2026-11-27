@@ -495,6 +495,13 @@ class EndTests(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertNotIn("killed", done.stderr)
 
+    @unittest.skipUnless(sys.platform == "linux", "transparent huge pages are Linux's")
+    def test_qemu_starts_with_transparent_huge_pages_off(self):
+        # On a computer set to "always" they backed QEMU's sparsely touched heap
+        # 2 MB at a time, over 100 MB more than a classic ESP32's run needed.
+        done = self.end("import ctypes, sys; sys.exit(ctypes.CDLL(None).prctl(42, 0, 0, 0, 0))")
+        self.assertEqual(done.returncode, 1, done.stderr)
+
 
 class EarlierReleaseTests(unittest.TestCase):
     def test_it_starts_under_an_earlier_releases_tool(self):
