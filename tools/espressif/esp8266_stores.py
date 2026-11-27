@@ -1,7 +1,8 @@
 """The stores Sonoff's ESP8266 firmware keeps in flash, read and written as it
 does (3.8.2, read from its code in docs/espressif-research.md's update path).
 
-Each store is a sector holding one record, kept twice, one sector apart:
+Each store is a sector holding one record, kept twice, one sector apart,
+the second read where it holds a sound record, else the first (`current`):
 
     byte 0       1, a record is there
     bytes 1-2    the CRC-16/KERMIT of the body (polynomial 0x1021, from 0,
@@ -25,7 +26,7 @@ import struct
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from tools.beken import aes  # noqa: E402
 
@@ -85,6 +86,19 @@ def find_key(app: bytes, sector: bytes) -> bytes:
             if aes.decrypt_block(aes.expand_key(key), first).startswith(b'{"'):
                 return key
     raise ValueError("the app holds no key its stores decrypt under")
+
+
+def current(flash: bytes, copies: tuple[int, int]) -> bytes:
+    """The sector of a store's two `copies` that the firmware reads: the
+    second where its record is sound, else the first. Seen in the emulator
+    on 3.8.2: with both sound, holding different networks, it joined the
+    second's; with the second spoilt, the first's."""
+    second = flash[copies[1]:copies[1] + SECTOR]
+    try:
+        _body(second)
+    except ValueError:
+        return flash[copies[0]:copies[0] + SECTOR]
+    return second
 
 
 def read(sector: bytes, key: bytes) -> dict:
