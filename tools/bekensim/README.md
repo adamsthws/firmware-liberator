@@ -228,6 +228,10 @@ counterpart of one of that emulator's patches.
   keeps the device's, and a meter counting pulses over a second of it reads
   true. Twelve self-test cases that hang on timing alone are re-recorded,
   each with why.
+- **`0026-self-test-known-failures-reported-as-known`** (Python's 0009):
+  the two cases the new timing fails, on firmware races (the Zengge ZJ21412
+  bulb, the Dreo fan), are named in `tests/testcase_moved.cpp` with why.
+  They still run; the run fails only on another case.
 
 ## Changing the fork
 
