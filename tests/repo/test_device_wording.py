@@ -24,6 +24,7 @@ THEIRS = [
     r"emulator-public-plugs", r"public-plugs-(?:[0-9a-f]{12}|<hash>)\.tar\.xz",   # a release already published
     r"kitchen-plug",                                      # a name someone gave theirs
     r"usb_plug_wake", r"SCTRL_USB_PLUG_WAKEUP",            # bekensim's, after a chip's register
+    r"Tuya plug auto-models BLE",                          # a self-test case of bekensim's, by its name
     r"[\"'`“][Pp]lugs?[\"'`”]",                           # the word itself, spoken of
 ]
 # A cable is unplugged, and a lamp plugged in; a wall switch is neither.

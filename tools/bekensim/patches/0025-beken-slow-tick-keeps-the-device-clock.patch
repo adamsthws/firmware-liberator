@@ -1,0 +1,235 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Adam Matthews <52178922+adamsthws@users.noreply.github.com>
+Date: Fri, 27 Nov 2026 13:11:26 +0000
+Subject: [PATCH] beken: keep the slow tick on the device clock
+
+The slow tick restarted its count from the chunk it was raised in, so what
+that chunk overshot its period by was lost. A chunk steps insn_count by
+1000 in one state, but by 420 (ARM to Thumb) or 2381 (Thumb to ARM) where
+it crosses between them, as one taking or leaving an interrupt does. The
+guest's RTOS tick, Timer 3's fixed tick raised here, then ran 5-9% slow
+against insn_count, the clock the rest of the device keeps, and a meter
+counting pulses over a second of the guest's time read that much high, as
+the Python emulator's patch 0008 found (20 November 2026). The C++ port
+kept the same count.
+
+Each tick is now due SLOW_TICK_INSNS after the last was due. A step is
+always shorter than a period, so one is raised each period; the idle skip
+already aims at last_slow + SLOW_TICK_INSNS. test_a_slow_tick_each_period
+(test_timers.cpp) fails without it: the crossing chunks lose ticks.
+
+Firmware now gets about 5% fewer instructions per millisecond of its own
+time, and twelve of upstream's self-tests hang on that alone. Each is
+re-recorded in tests/testcase_moved.cpp with why beside it, as the Python
+suite's were:
+
+- the CC8000 A19 and A60 bulbs print a tick=179 or 180 where they printed
+  172 or 173;
+- two Zengge lights print their BRMT task's start some 60 and 75 ms later;
+- the BIM8774 socket has 48 more bytes free at device_init;
+- in the Tuya device left in factory mode, the CB3S IR module, the TH01
+  sensor, the Gledopto controller and the two T1 wall switches, a line
+  comes out cut by another task's, so each looks for one printed intact
+  beside it that says the same. The CB3S IR module's case also looks for
+  the peer authenticating it: wifi_stat:1, its last line before, now comes
+  first, and the run ends at its last line, before the frame its capture is
+  checked for.
+
+Two more fail on firmware races the new timing exposes, Zengge ZJ21412
+and the Dreo fan, as in the Python suite; the next patch marks them known.
+---
+ src/beken/emulator_mmio3.cpp       |  5 ++++
+ src/beken/emulator_run.cpp         |  8 ++++-
+ tests/beken/test_gpio_emulator.cpp | 24 +++++++++++++++
+ tests/beken/test_timers.cpp        | 34 +++++++++++++++++++++
+ tests/testcase_moved.cpp           | 47 ++++++++++++++++++++++++++++++
+ 5 files changed, 117 insertions(+), 1 deletion(-)
+
+diff --git a/src/beken/emulator_mmio3.cpp b/src/beken/emulator_mmio3.cpp
+index 97617d9..340fc6f 100644
+--- a/src/beken/emulator_mmio3.cpp
++++ b/src/beken/emulator_mmio3.cpp
+@@ -815,6 +815,11 @@ bool BekenEmulator::load_snapshot(const std::string &path, std::string *err)
+         restore_legacy_gpio_state();
+     }
+     state.insn_count = insn_count;
++    /* Without the state section the slow tick's count is not restored: it is
++     * due a period from here, not one a period after a tick long before,
++     * which would raise one at every pacing boundary until caught up. */
++    if (!have_state)
++        state.last_slow = insn_count;
+     /* Host-side events are outside snapshots: a press queued before the load
+      * must not leak into the restored device on its next pacing boundary. */
+     {
+diff --git a/src/beken/emulator_run.cpp b/src/beken/emulator_run.cpp
+index 06b8f33..a281a94 100644
+--- a/src/beken/emulator_run.cpp
++++ b/src/beken/emulator_run.cpp
+@@ -270,8 +270,14 @@ void BekenEmulator::pacing_inner()
+     apply_gpio_events();
+     sync_gpio_irq();
+ 
++    /* Each slow tick is due SLOW_TICK_INSNS after the last was due, not after
++     * the chunk it was raised in: a chunk crossing between ARM and Thumb steps
++     * the clock by 420 or 2381, not 1000, and counting from its end dropped
++     * what it overshot by. The fixed RTOS tick raised here then ran 5% slow
++     * against insn_count, which the rest of the device keeps, and up to 9%
++     * under a stream of interrupts, each entered and left by such a crossing. */
+     if (state.insn_count - state.last_slow >= SLOW_TICK_INSNS) {
+-        state.last_slow = state.insn_count;
++        state.last_slow += SLOW_TICK_INSNS;
+         if (!state.uart_at_line_start)
+             out_flush();
+         if (meter_cf_pin_ >= 0 || meter_cf1_pin_ >= 0) {
+diff --git a/tests/beken/test_gpio_emulator.cpp b/tests/beken/test_gpio_emulator.cpp
+index 80b1b89..22f9bdc 100644
+--- a/tests/beken/test_gpio_emulator.cpp
++++ b/tests/beken/test_gpio_emulator.cpp
+@@ -209,6 +209,29 @@ static bool test_legacy_extended_snapshot_migration()
+     return true;
+ }
+ 
++/* A snapshot without its state section restores no slow tick: the next is
++ * due a period from where it resumes, not a burst of them (this project's). */
++static bool test_legacy_snapshot_keeps_the_slow_tick()
++{
++    BekenEmulator *e = make_emulator(true);
++    e->state.insn_count = 50 * SLOW_TICK_INSNS + 123;
++    std::string path = make_temp_file("pytests_legacy_tick_", ".snap");
++    A::save_snapshot(*e, path);
++    Bytes blob;
++    read_file(path, blob);
++    write_file(path, blob.substr(0, snapshot_prefix_size(*e)));
++    BekenEmulator *f = make_emulator(true);
++    std::string err;
++    bool loaded = f->load_snapshot(path, &err);
++    remove_file(path);
++    PT_CHECK(loaded, "legacy snapshot loads: " + err);
++    PT_CHECK(f->state.insn_count == 50 * SLOW_TICK_INSNS + 123, "it resumes at its count");
++    PT_CHECK(f->state.insn_count - f->state.last_slow < SLOW_TICK_INSNS, "the next slow tick a period from there");
++    delete f;
++    delete e;
++    return true;
++}
++
+ /* A snapshot is not loaded over a flash kept in a file (--flash-persist):
+  * its flash would be written into the file mixed with what it held (this
+  * project's). */
+@@ -329,6 +352,7 @@ int gpio_emulator_tests()
+         {"test_extended_bank_and_snapshot_payload", test_extended_bank_and_snapshot_payload},
+         {"test_legacy_extended_snapshot_migration", test_legacy_extended_snapshot_migration},
+         {"test_snapshot_refused_over_a_kept_flash", test_snapshot_refused_over_a_kept_flash},
++        {"test_legacy_snapshot_keeps_the_slow_tick", test_legacy_snapshot_keeps_the_slow_tick},
+         {"test_extended_peripheral_decode_uses_logical_pins", test_extended_peripheral_decode_uses_logical_pins},
+         {"test_close_network_detaches_peer_callback", test_close_network_detaches_peer_callback},
+     };
+diff --git a/tests/beken/test_timers.cpp b/tests/beken/test_timers.cpp
+index 4c31cef..dc4bc49 100644
+--- a/tests/beken/test_timers.cpp
++++ b/tests/beken/test_timers.cpp
+@@ -196,6 +196,39 @@ static bool test_other_chips_keep_the_fixed_tick()
+     return true;
+ }
+ 
++/* The slow tick, which raises the fixed RTOS tick, keeps the device clock:
++ * one tick each SLOW_TICK_INSNS of insn_count, however the chunks step it
++ * (this project's, as the Python emulator's tests/slow_tick.py). */
++static bool ticks_each_period(const u64 *steps, int n, int rounds)
++{
++    BekenEmulator *emu = make_emu("BK7231N");
++    int raised = 0;
++    for (int r = 0; r < rounds; r++)
++        for (int i = 0; i < n; i++) {
++            step(*emu, steps[i]);
++            if (emu->state.timer3_5_ctl & STATUS0) {
++                raised++;
++                emu->state.timer3_5_ctl &= ~STATUS0;
++            }
++        }
++    u64 periods = emu->state.insn_count / SLOW_TICK_INSNS;
++    delete emu;
++    return (u64)raised == periods;
++}
++
++static bool test_a_slow_tick_each_period()
++{
++    const u64 whole[1] = {1000};
++    PT_CHECK(ticks_each_period(whole, 1, 10000), "a tick each period of whole chunks");
++    /* A chunk ending in the other state than it began in steps the clock by
++     * 420 (ARM to Thumb) or 2381 (Thumb to ARM), as one taking an interrupt or
++     * returning from it does: what a tick lands past its period counts
++     * towards the next, not lost. */
++    const u64 crossing[7] = {1000, 420, 2381, 1000, 1000, 420, 1000};
++    PT_CHECK(ticks_each_period(crossing, 7, 2000), "a tick each period when chunks cross between ARM and Thumb");
++    return true;
++}
++
+ int timers_tests()
+ {
+     pt_checks = 0;
+@@ -213,6 +246,7 @@ int timers_tests()
+         {"test_next_timer_due_bounds_idle_skipping", test_next_timer_due_bounds_idle_skipping},
+         {"test_bk7238_timer0_follows_its_period", test_bk7238_timer0_follows_its_period},
+         {"test_other_chips_keep_the_fixed_tick", test_other_chips_keep_the_fixed_tick},
++        {"test_a_slow_tick_each_period", test_a_slow_tick_each_period},
+     };
+     int n = (int)(sizeof(tests) / sizeof(tests[0]));
+     for (int i = 0; i < n; i++) {
+diff --git a/tests/testcase_moved.cpp b/tests/testcase_moved.cpp
+index 564e6b7..4dbc81a 100644
+--- a/tests/testcase_moved.cpp
++++ b/tests/testcase_moved.cpp
+@@ -8,6 +8,53 @@
+ namespace {
+ 
+ const Rerecord RERECORDED[] = {
++    /* Under the slow tick that keeps the device clock (each tick due a period
++     * after the last was due), firmware gets about 5% fewer instructions a
++     * millisecond of its own time; these hang on that alone, as the Python
++     * suite's did. */
++    /* Another task's line prints into the start of the banner. */
++    {"BK7231N Tuya plug auto-models BLE and enters factory mode",
++     "< TUYA IOT SDK V:2.3.3 BS:40.00_PT:2.2_LAN:3.4_CAD:1.0.5_CD:1.0.0 >",
++     "IOT SDK V:2.3.3 BS:40.00_PT:2.2_LAN:3.4_CAD:1.0.5_CD:1.0.0 >"},
++    /* The app's own version line and BLE_STACK_OK come out cut by other
++     * tasks' lines; the SDK banner and the platform's STACK INIT OK, printed
++     * beside them, survive. And wifi_stat:1, the last line it looked for,
++     * now comes before the peer authenticates it, so the run, which ends at
++     * its last line, ended before the authentication frame its capture is
++     * checked for: the peer's own line marks it. */
++    {"BK7231N Tuya CB3S IR module reaches production-monitor endpoint",
++     "oem_bk7231n_irbox_mol_ty:1.2.1", "< TUYA IOT SDK V:2.3.1 BS:40.00_PT:2.2_LAN:3.3_CAD:1.0.3_CD:1.0.0 >"},
++    {"BK7231N Tuya CB3S IR module reaches production-monitor endpoint",
++     "gapm_cmp_evt:BLE_STACK_OK", "[PLATFORM NOTICE]STACK INIT OK"},
++    {"BK7231N Tuya CB3S IR module reaches production-monitor endpoint", 0, "authenticated (open system)"},
++    /* main starts 7 ticks later. */
++    {"BK7231U Arnoo AiDot RGBW A19 bulb (Leedarson CC8000 2.0.4.51) enters Wi-Fi monitor pairing",
++     "enter [cc8000::V2.3.72::V2.04.51] main ok ; tick=172", "enter [cc8000::V2.3.72::V2.04.51] main ok ; tick=179"},
++    {"BK7231U Arnoo Winees AiDot RGBW A60 bulb (Leedarson CC8000 2.0.3.47) hosts SmartLight-5783 AP and answers ping",
++     "enter [cc8000::V2.2.18::V2.03.47] main ok ; tick=173", "enter [cc8000::V2.2.18::V2.03.47] main ok ; tick=180"},
++    {"BK7231U Arnoo Winees AiDot RGBW A60 bulb (Leedarson CC8000 2.0.4.51) stays in Wi-Fi monitor pairing",
++     "enter [cc8000::V2.3.72::V2.04.51] main ok ; tick=172", "enter [cc8000::V2.3.72::V2.04.51] main ok ; tick=179"},
++    /* The line's start comes out cut by another task's (tkl_ethernetif_init);
++     * the id it gives survives. */
++    {"BK7238 Gledopto GL-SPI-206W SPI LED controller (TuyaOS 3.11.11) configures SPI pads and fast-connects",
++     "device_id=0x21128000", "ice_id=0x21128000"},
++    /* Their BRMT task starts some 60 and 75 ms later. */
++    {"BK7238 Zengge ZJ21413 Symphony USB SPI LED (OS 8.42.4, 20240423) configures SPI and advertises IOTWF8A9",
++     "D(BRMT) (2408) task init success", "D(BRMT) (2470) task init success"},
++    {"BK7238 Zengge Ledytech XGD-NZ-002 WB43-M5 V1.1 (OS 9.7.1, 20250107) configures PWM/SPI and advertises IOTWF829",
++     "D(BRMT) (2588) task init success", "D(BRMT) (2664) task init success"},
++    /* 48 more bytes are free at device_init. */
++    {"BK7231T Tuya BIM8774 16A 3500W metering socket (WB2S, 1.3.5) boots dltj energy app and BLE",
++     "device_init ok  free_mem_size:67376", "device_init ok  free_mem_size:67424"},
++    /* Wakeup_GetEvent's own line comes out cut; this one says the same. */
++    {"BK7231N Tuya TH01 TempHum Sensor (CBU, 1.1.17) enters 3600s deep sleep and wakes via RTC timer",
++     "Wakeup_GetEvent is:0", "g_dev_ctl.wake_event is:0"},
++    /* rwnxl_init's [FUNC] line comes out cut by another task's; the IP
++     * revision it prints next survives. */
++    {"BK7238 Tuya wall touch switch 1G (T1, 1.1.4) boots TuyaOS and initializes Wi-Fi",
++     "[FUNC]rwnxl_init", "IP Rev: 431458e2"},
++    {"BK7238 Tuya wall touch switch 2G (T1, 1.1.4) boots TuyaOS and initializes Wi-Fi",
++     "[FUNC]rwnxl_init", "IP Rev: 431458e2"},
+     {0, 0, 0}
+ };
+ 
