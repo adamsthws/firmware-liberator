@@ -53,9 +53,13 @@ check.
   not join (no network of that name, or a password refused) and asks again,
   or carries on through the installer's network. Joined where your computer
   cannot reach it, as on a guest network, the installer takes the details
-  back and raises its own network again, and the tool says so. WPA3 networks are joined too. You can type them on the
-  installer's own page instead, and the tool then waits for it on your Wi-Fi
-  the same way. A readout's reader is given them the same way.
+  back and raises its own network again, and the tool says so. WPA3 networks
+  are joined too. Where your Wi-Fi offers WPA3 alone and the firmware the
+  device goes to is not known to join such a network (Tasmota, for one), the
+  tool says so before anything of that firmware is written, and what to do:
+  let your router accept WPA2 too, or choose a firmware that joins it. You
+  can type them on the installer's own page instead, and the tool then waits
+  for it on your Wi-Fi the same way. A readout's reader is given them the same way.
   The installer keeps them in its memory only, and the password never goes
   into the run's log or its report.
 - A device left on the installer can go back to Sonoff's firmware: the

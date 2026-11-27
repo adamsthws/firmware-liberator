@@ -375,6 +375,17 @@ class InstallTests(BekenHelperTestCase):
         with mock.patch.object(images, source, return_value=(image, "9.9.9")):
             return step(self.ctx)
 
+    def test_a_network_offering_wpa3_alone_stops_a_firmware_not_known_to_join_it(self):
+        # Before anything of it is written, the record among it.
+        self.device.home = "home network: joined 192.0.2.50 (wpa3-only)\n"
+        for step, firmware in ((helper.step_esphome_install, "esphome"), (helper.step_openbeken_install, "openbeken")):
+            with self.subTest(firmware=firmware):
+                self.ctx.state.set_input("firmware", firmware)
+                with self.assertRaisesRegex(errors.Abort, "offers WPA3 alone, which .* is not known to join"), \
+                        mock.patch.object(images, "image", return_value=(beken_image(), "9.9.9")):
+                    step(self.ctx)
+                self.assertEqual(self.device.writes, [])
+
     def test_each_firmware_goes_into_the_slot_its_header_last_then_the_installer_restarts(self):
         image = beken_image()
         for step, firmware in ((helper.step_esphome_install, "esphome"), (helper.step_openbeken_install, "openbeken"),
