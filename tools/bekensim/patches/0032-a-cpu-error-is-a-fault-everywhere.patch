@@ -1,0 +1,113 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Adam Matthews <52178922+adamsthws@users.noreply.github.com>
+Date: Fri, 27 Nov 2026 16:17:26 +0000
+Subject: [PATCH] emulator: a run whose CPU stopped on an error ends as a
+ fault, on any chip
+
+A Beken run that met an instruction its CPU cannot run, or a model's
+error, printed upstream's "[!] Emulation finished with error" line and
+ended with exit status 0, where an ESP run's fault ends with 1. What
+drives an emulated device - a fault suite, a supervisor starting it again
+- reads the exit status: a run whose firmware crashed must never end as a
+success.
+
+run_outcome (emulator_backend.h) now takes every backend's fault alike:
+its diagnostic printed once, "[!] " and the line, and exit status 1. The
+Beken run keeps upstream's words in its diagnostic and no longer prints
+the line itself. None of upstream's self-tests reads either the line or
+the exit status, so upstream's behaviour needs no flag of its own.
+
+The Beken case in test_backends.cpp (an erased flash run to its first
+instruction) fails without it.
+---
+ src/beken/emulator_run.cpp | 11 ++++-------
+ src/emulator_backend.cpp   |  2 +-
+ src/emulator_backend.h     |  7 +++----
+ tests/test_backends.cpp    | 12 ++++++++++++
+ 4 files changed, 20 insertions(+), 12 deletions(-)
+
+diff --git a/src/beken/emulator_run.cpp b/src/beken/emulator_run.cpp
+index 382fcfc..008476c 100644
+--- a/src/beken/emulator_run.cpp
++++ b/src/beken/emulator_run.cpp
+@@ -879,11 +879,9 @@ void BekenEmulator::run()
+          * ValueError for a pin out of range) - report it and finish normally. */
+         u32 epc = cpu_.reg_read(REG_PC);
+         u32 ecpsr = cpu_.reg_read(REG_CPSR);
+-        const char *kind = dynamic_cast<const std::invalid_argument *>(&e) ? "ValueError" : "RuntimeError";
+-        run_error = strf("%s: %s (pc 0x%08x)", kind, e.what(), epc);
++        /* Printed by run_outcome, as every backend's fault is. */
++        run_error = strf("Emulation finished with python error: %s. PC: 0x%08x, CPSR: 0x%08x", e.what(), epc, ecpsr);
+         has_run_error = true;
+-        out_write(strf("\n[!] Emulation finished with python error: %s. PC: 0x%08x, CPSR: 0x%08x\n",
+-                       e.what(), epc, ecpsr));
+     }
+ 
+     signal(SIGINT, prev_sigint == SIG_ERR ? SIG_DFL : prev_sigint);
+@@ -897,10 +895,9 @@ void BekenEmulator::run()
+     u32 cpsr = cpu_.reg_read(REG_CPSR);
+     double elapsed = mono_time() - start_time;
+     if (!cpu_.error().empty() && !has_run_error) {
+-        run_error = strf("%s at pc 0x%08x", cpu_.error().c_str(), pc);
++        /* Printed by run_outcome, as every backend's fault is. */
++        run_error = strf("Emulation finished with error: %s. PC: 0x%08x, CPSR: 0x%08x", cpu_.error().c_str(), pc, cpsr);
+         has_run_error = true;
+-        out_write(strf("\n[!] Emulation finished with error: %s. PC: 0x%08x, CPSR: 0x%08x\n",
+-                       cpu_.error().c_str(), pc, cpsr));
+     }
+     out_write(strf("Emulation finished. PC: 0x%08x, CPSR: 0x%08x (T-bit: %u)\n", pc, cpsr, (cpsr & 0x20) >> 5));
+     out_write(strf("Time taken: %.2f seconds.\n", elapsed));
+diff --git a/src/emulator_backend.cpp b/src/emulator_backend.cpp
+index 78fa4ad..58e7ce8 100644
+--- a/src/emulator_backend.cpp
++++ b/src/emulator_backend.cpp
+@@ -78,7 +78,7 @@ int run_outcome(EmulatorBackend &backend, std::string *report)
+         if (report) *report = "\n[!] " + status.power_cut + "\n";
+         return 1;
+     }
+-    if (status.faulted && !backend.beken()) {
++    if (status.faulted) {
+         if (report) *report = "\n[!] " + status.diagnostic + "\n";
+         return 1;
+     }
+diff --git a/src/emulator_backend.h b/src/emulator_backend.h
+index 9f68a20..f039eff 100644
+--- a/src/emulator_backend.h
++++ b/src/emulator_backend.h
+@@ -72,10 +72,9 @@ public:
+ 
+ /* How a run ended, the same for every backend: its exit status, and the
+  * line to print for it (REPORT, empty when there is none). A power cut ends
+- * it with 1 and the store's reason, on any chip; a fault an ESP backend
+- * stopped on, with 1 and its diagnostic. A Beken run's own errors are
+- * printed by the run as upstream prints them, and it ends with 0, as
+- * upstream's does. */
++ * it with 1 and the store's reason; a fault the CPU stopped on - an
++ * instruction it cannot run, a model's error - with 1 and its diagnostic:
++ * a run whose firmware crashed never ends as a success. */
+ int run_outcome(EmulatorBackend &backend, std::string *report);
+ 
+ StrList backend_chip_names();
+diff --git a/tests/test_backends.cpp b/tests/test_backends.cpp
+index 735bbeb..d570895 100644
+--- a/tests/test_backends.cpp
++++ b/tests/test_backends.cpp
+@@ -297,6 +297,18 @@ int backend_tests()
+     CHECK(backend->setup(&error));
+     CHECK(!backend->status().faulted);
+     CHECK(!backend->status().elapsed_us_known);
++    /* Its flash erased, the CPU meets an instruction it cannot run: the run
++     * ends as a fault, exit 1 with its line, as an ESP run's does - never as
++     * a success. */
++    {
++        Bytes beken_serial;
++        backend->set_uart_sink(capture_uart, &beken_serial);
++        backend->run();
++        std::string crashed;
++        CHECK(backend->status().faulted);
++        CHECK(run_outcome(*backend, &crashed) == 1 && contains(crashed, "\n[!] Emulation finished with error: ")
++              && contains(crashed, ". PC: 0x"));
++    }
+     delete backend;
+ 
+     /* --net-log: the emulator's own lines to a file of their own, apart from
