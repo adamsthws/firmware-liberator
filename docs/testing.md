@@ -1091,6 +1091,14 @@ MINIR4, read out found on its own network, 372 MB uncapped, at the edge of
 its 350 MB cap, so its cap was raised (`memory` in
 `tools/espressif/emulator/emu.sh`).
 
+The sweep is one path on every system. On Windows, in the [Windows
+emulator](emulator.md#windows-from-linux), with ARP captured on Windows' side
+of the link, a datagram an address set off the same three asks, about a second
+apart, as a ping had; the device showed in `arp -a`, and `join.DeviceFinder`
+found it from a stale address. A /24 took 2.75 s, against 7-8 s with a ping
+each, most of it spent starting the pings. macOS is not tested: what it does
+was read from its kernel's source (the comment above `SWEEP_BATCH`).
+
 #### Still open (Espressif)
 
 - **An update command ignored.** Now and then the stock device, back on

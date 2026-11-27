@@ -370,8 +370,8 @@ its own with its own MAC (02:53:36:30:00:02).
   [`board.py`](#the-devices-board-boardpy), which serves its serial ports and
   power meter.
 - **Only ARP requests for the device reach it** (a `tc` filter on `tap0`, in
-  `entrypoint.sh`). When the device does not answer, the tool pings every
-  address on the network, and that burst of ARP requests stopped the fork's
+  `entrypoint.sh`). When the device does not answer, the tool sweeps the
+  network, setting off an ARP request for every address, and that burst stopped the fork's
   Wi-Fi receiving for good: the device kept sending but heard nothing until
   restarted. A real device ignores requests for other addresses anyway.
   `wifi-root readdress` moves the filter to the new address.

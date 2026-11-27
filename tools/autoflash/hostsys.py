@@ -12,7 +12,6 @@ and never sees or stores a password itself.
 from __future__ import annotations
 
 import base64
-import concurrent.futures
 import getpass
 import hashlib
 import http.client
@@ -750,22 +749,29 @@ def mac_of(address: str) -> str | None:
     return neighbour_table().get(address)
 
 
-# Linux asks for an address's MAC (ARP) at 0, 1 and 2 s, then gives up, whether
-# or not what set it asking is still there: a sweep read sooner misses a device
-# that did not hear the first ask - a device's Wi-Fi asleep, or a broadcast lost
-# on the air.
+# Linux and Windows ask for an address's MAC (ARP) at about 0, 1 and 2 s, then
+# give up, whether or not what set them asking is still there: a sweep read
+# sooner misses a device that did not hear the first ask - a device's Wi-Fi
+# asleep, or a broadcast lost on the air. macOS asks once a packet (xnu's
+# arp_lookup_ip, bsd/netinet/in_arp.c, asks again only for a later packet), as
+# it did for the single ping a sweep sent before.
 ARP_TRIES_END = 2.5
 # The widest a sweep goes: a /22, 1022 addresses, about 5 s. A wider network -
 # a /16 is 65,534 addresses - is swept across the /22 around the address; a
 # device further off is found only once this computer knows it, or by its address.
 SWEEP_WIDEST = 22
 SWEEP_READ_EVERY = 1.0   # seconds between reads of the neighbour cache during a sweep
-# On Linux a sweep sets ARP asking with one UDP datagram an address, no ping
-# process each: 256 pings at once took some 100 MB for a moment, enough to put
-# a small computer, or an emulator's capped container, out of memory. The
+# A sweep sets ARP asking with one UDP datagram an address, on every system,
+# no ping process each: 256 pings at once took some 100 MB for a moment on
+# Linux, enough to put a small computer, or an emulator's capped container, out
+# of memory, and Windows took 6.5 s just to start a /24's, the sweep 7-8 s. The
 # datagrams go in batches of SWEEP_BATCH, SWEEP_BATCH_GAP seconds apart, so the
 # network's air is not handed a whole network's ARP broadcasts at once: a /24
-# is sent in about 0.1 s, so the sweep still ends ARP_TRIES_END after it began.
+# is sent in about 0.2 s, so the sweep ends ARP_TRIES_END after it began.
+# Measured on Linux and on Windows (Server 2025, in the emulator: the same
+# three asks an address as a ping's, the device in `arp -a`). macOS is not
+# tested, only read from xnu's source: a datagram to an address with no MAC is
+# held and asked for as a ping's echo is, and sendto succeeds.
 SWEEP_BATCH = 32
 SWEEP_BATCH_GAP = 0.01
 SWEEP_PORT = 9   # discard: nothing is meant to answer; the ARP ask is all that matters
@@ -782,7 +788,7 @@ def network_of(address: str, lan: dict[str, int]) -> ipaddress.IPv4Network:
     return ipaddress.ip_network(f"{address}/24", strict=False)
 
 
-def sweep(subnet_of: str | Iterable[str], timeout: int = 1) -> dict[str, str]:
+def sweep(subnet_of: str | Iterable[str]) -> dict[str, str]:
     """Ask every address on the network of `subnet_of` - an address, or
     several, one for each network - once, to fill the neighbour cache, and
     return what it held while the sweep ran ({ip: mac}). Each network is swept
@@ -803,20 +809,14 @@ def sweep(subnet_of: str | Iterable[str], timeout: int = 1) -> dict[str, str]:
     watcher = threading.Thread(target=watch, daemon=True)
     watcher.start()
     try:
-        if IS_LINUX:
-            # A datagram to an address with no MAC known starts ARP's asks
-            # before sendto returns; then until the last address's last ask
-            # has had its answer.
-            for start in range(0, len(hosts), SWEEP_BATCH):
-                if start:
-                    time.sleep(SWEEP_BATCH_GAP)
-                _ask_arp([str(host) for host in hosts[start:start + SWEEP_BATCH]])
-            time.sleep(ARP_TRIES_END)
-        else:
-            # A ping each, as before: whether a datagram sets Windows and
-            # macOS asking alike is not tested there.
-            with concurrent.futures.ThreadPoolExecutor(max_workers=min(64 * len(networks), 256)) as pool:
-                list(pool.map(lambda host: ping_ok(str(host), timeout), hosts))
+        # A datagram to an address with no MAC known starts ARP's asks before
+        # sendto returns; then until the last address's last ask has had its
+        # answer.
+        for start in range(0, len(hosts), SWEEP_BATCH):
+            if start:
+                time.sleep(SWEEP_BATCH_GAP)
+            _ask_arp([str(host) for host in hosts[start:start + SWEEP_BATCH]])
+        time.sleep(ARP_TRIES_END)
     finally:
         done.set()
         watcher.join()
