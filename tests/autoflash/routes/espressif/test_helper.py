@@ -54,6 +54,16 @@ class HelperTestCase(unittest.TestCase):
 
 class HelperRouteTests(HelperTestCase):
 
+    def test_a_network_offering_wpa3_alone_stops_tasmota_before_anything_is_written(self):
+        # The helper joins it; Tasmota's prebuilt Wi-Fi has no WPA3 (wifi_security.py).
+        self.device.home = "home network: joined 192.0.2.50 (wpa3-only)\n"
+        with self.assertRaisesRegex(Abort, "offers WPA3 alone, which Tasmota on the Sonoff S60 cannot join"):
+            helper.step_bootloader(self.ctx)
+        self.assertEqual(self.device.writes, [])
+        self.ctx.state.set_input("firmware", "esphome")   # which joins it
+        helper.step_bootloader(self.ctx)
+        self.assertNotEqual(self.device.writes, [])
+
     def test_the_bootloader_is_written_whole_where_the_chip_looks_for_it(self):
         helper.step_bootloader(self.ctx)
         bootloader = images.published_bootloader(chips.ESP32C3)

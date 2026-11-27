@@ -24,7 +24,7 @@ import time
 from typing import Any, Callable, TYPE_CHECKING
 
 from tools.autoflash import device, esphome, kinds, motor, names, output, plans, prompts, records, run_record
-from tools.autoflash import helper_protocol, setup_network, tasmota_settings
+from tools.autoflash import helper_protocol, setup_network, tasmota_settings, wifi_security
 from tools.autoflash.state import PENDING
 from tools.autoflash import errors
 from tools.autoflash.errors import Abort
@@ -64,7 +64,9 @@ def reach(ctx: Context, replace: bool = True) -> Helper:
     (installer.reach_bridge). An installer too old to write is replaced by
     this release's (replace_earlier_installer) where `replace` and this
     computer holds the device's backup, and aborts otherwise; so does a
-    device that answers as something else. Its writes are sent spoilt
+    device that answers as something else, and so does a network the
+    firmware the run goes to cannot join (wifi_security.require_joinable),
+    before anything of it is written. Its writes are sent spoilt
     where a test asks for this step's (images.as_sent): the helper refuses
     them, and they are sent again. A Tasmota found instead (reach_bridge's
     `tasmota`) is an earlier release's interim, which this route never
@@ -84,6 +86,7 @@ def reach(ctx: Context, replace: bool = True) -> Helper:
         return replace_earlier_installer(ctx, host)
     if host != setup_network.SETUP_HOST:
         ctx.state.set_input("device_ip", host)
+    wifi_security.require_joinable(ctx, helper)
     return helper
 
 

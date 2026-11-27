@@ -315,6 +315,17 @@ On an Espressif device the installer is looked for in the same way: if
 Sonoff's firmware answers again instead, the tool sends the installer again
 by itself.
 
+**"Your Wi-Fi offers WPA3 alone, which ... cannot join"**
+
+The installer joined your Wi-Fi, or tried to, and found it offers WPA3
+alone, with no WPA2 beside it. Some firmware the tool installs cannot join
+such a network, or nobody has yet seen it do so
+(`tools/autoflash/wifi_security.py` says which, and why), and once installed
+it would never answer. The tool stops before writing any of it, with the
+device on its installer. Set your router to accept WPA2 as well (often called
+WPA2/WPA3, or transition mode) and run again, or choose a firmware the
+message says joins it.
+
 **"Device model is ..., not one this tool converts"**
 
 Another Sonoff on the same account answered, and the tool stopped before

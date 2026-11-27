@@ -517,6 +517,13 @@ def back_to_usual_wifi() -> None:
 GIVEN_WAIT = 60.0
 # Details given at most this many times while someone is there to type others.
 GIVE_ROUNDS = 3
+# What the installer's reasons a try did not join mean to the person, where
+# its own words (helper_protocol.GIVEN_*) do not say what to do.
+WHY_NOT_JOINED = {
+    helper_protocol.GIVEN_WPA3_ONLY: "it offers WPA3 alone, which the installer cannot join; set your router to "
+                                     "accept WPA2 too (often called WPA2/WPA3 or transition mode), or give it "
+                                     "another network",
+}
 
 
 def wifi_to_give(ctx: Context) -> tuple[str, str] | None:
@@ -638,7 +645,7 @@ def give_installer_wifi(ctx: Context, network: str, gone_back: Callable[[], bool
                 given = helper.given() or helper_protocol.GIVEN_NOT_JOINED
             except (HelperError, Refused):
                 given = helper_protocol.GIVEN_NOT_JOINED
-            why = given.partition(": ")[2] or "it did not say why"
+            why = WHY_NOT_JOINED.get(given) or given.partition(": ")[2] or "it did not say why"
         output.tell(f"    The installer is not on {named}: {why}.")
         if prompts.UNATTENDED or round_ == GIVE_ROUNDS:
             break

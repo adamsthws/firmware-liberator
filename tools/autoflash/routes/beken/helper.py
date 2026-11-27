@@ -23,7 +23,7 @@ import time
 from typing import Any, Callable, TYPE_CHECKING
 
 from tools.autoflash import esphome, helper_protocol, kinds, openbeken, output, plans, records, run_record
-from tools.autoflash import setup_network
+from tools.autoflash import setup_network, wifi_security
 from tools.autoflash.errors import Abort
 from tools.autoflash.helper_protocol import Helper
 from tools.autoflash.routes import arrival
@@ -77,7 +77,9 @@ def reach(ctx: Context) -> Helper:
     device's, or on its own network once this computer has joined it, given
     the Wi-Fi there where it can be (installer.reach_bridge, as on every
     Espressif route). One too old to write stops the run: no earlier
-    installer runs on a Beken device."""
+    installer runs on a Beken device. So does a network the firmware the run
+    goes to cannot join (wifi_security.require_joinable), before anything of
+    it is written."""
     host = installer.reach_bridge(ctx)
     helper = Helper(host)
     try:
@@ -88,6 +90,7 @@ def reach(ctx: Context) -> Helper:
         raise Abort(f"the installer at {host} is an earlier release's, which cannot write")
     if host != setup_network.SETUP_HOST:
         ctx.state.set_input("device_ip", host)
+    wifi_security.require_joinable(ctx, helper)
     return helper
 
 
