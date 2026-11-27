@@ -150,7 +150,7 @@ class WaitForRoomTests(unittest.TestCase):
         self.assertEqual(bash("wait_for_room 250", self.proc(300, 0.5)).stderr, "")
 
     def test_each_emulator_says_what_it_needs(self):
-        for script, needs in (("tools/espressif/emulator/emu.sh", "room=250; [ \"$chip\" = esp32 ] && room=350"),
+        for script, needs in (("tools/espressif/emulator/emu.sh", "room=250"),
                               ("tools/beken/emulator/beken-emu.sh", "wait_for_room 350")):
             self.assertIn(needs, (ROOT / script).read_text(encoding="utf-8"), script)
 

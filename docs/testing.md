@@ -1088,8 +1088,12 @@ SIGKILL`), and the sweep starts no process an address (`SWEEP_BATCH` in
 `tools/autoflash/hostsys.py`). Measured since, page cache aside, an S60
 found on its own network held at most 216 MB under its 256 MB cap; a
 MINIR4, read out found on its own network, 372 MB uncapped, at the edge of
-its 350 MB cap, so its cap was raised (`memory` in
-`tools/espressif/emulator/emu.sh`).
+its 350 MB cap. Most of that was transparent huge pages, which the test
+computers set to `always`: with QEMU kept off them (`board.py`) the same
+readout held 234 to 272 MB, and an S60's 207 MB. The caps and the room an
+emulator waits for are set from that (`memory` and `room` in
+`tools/espressif/emulator/emu.sh`), not yet measured through a whole
+conversion.
 
 The sweep is one path on every system. On Windows, in the [Windows
 emulator](emulator.md#windows-from-linux), with ARP captured on Windows' side
