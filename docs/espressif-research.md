@@ -953,6 +953,37 @@ it again, over and over. It also enters modem sleep once joined
 null-data frame, and wakes with another without it, never with a PS-Poll,
 so what the access point holds for it while it dozes reaches it as it wakes.
 
+Seen against the local stub in the ESP8266 emulator (3.8.2 for the S26):
+
+- **Its CA slot** is the name `ca-17727.cer` in 32 bytes, the DER's length
+  (a 16-bit word), then the DER, in a slot that size in the app's flash
+  part; the firmware keeps the same three in its sector at `0x7F000`. The
+  app's last word is the SDK's CRC-32 over the rest (`gen_appbin.py`), so an
+  app changed is sealed again. `flash.py --trust-ca` puts the stub's RSA CA
+  there.
+- **Its dispatch** is `POST /dispatch/device`, its body
+  `{"accept":"ws;%u","version":%u,"ts":%u,"deviceid":...,"apikey":...,"model":...,"romVersion":...}`;
+  of the answer it reads `IP` and `port`, not `domain`.
+- **It registers with its own key** (`factory_apikey`) as `apikey`, and takes
+  an answer only carrying the key of the account it is paired to
+  (`userApikey` in its settings), as eWeLink's answer does: one echoing its
+  own key it does not take, and it sends `register` again every second or
+  two. Taken, it sends `update`, `date` and `query` (`TZ`, `timers`) and
+  stays online, its connection held across its modem sleep.
+- **An `upgrade` command** is answered by an `update` of
+  `{"only_device":{"ota":"start"}}`, not by an answer naming the command.
+  It fetches its other slot's file in 4,096-byte ranges, asking for each on
+  the same connection: one closed after each range costs it seconds a range,
+  and a download taking minutes fails part way (it leaves its network,
+  joins again and answers the command with error 404). Kept open, the 449 KB
+  file came in about two minutes in the emulator.
+- **What it installs** may be an ESP8266_RTOS_SDK v3 app: the SDK's
+  `CONFIG_ESP8266_OTA_FROM_OLD` file (its bootloader at `0x1000`, partition
+  table at `0x5000`, app at `0x7000`, one file for either slot, ending with
+  the SDK's CRC-32). Written to user2 and started there by boot_v1.7, its
+  bootloader copies itself, the table and the app down to `0x1000` and
+  starts the app.
+
 `tools/ewelink/firmware_name.py` uses this at stage 5, reading only the file's
 first bytes. Where eWeLink offers nothing, it falls back on the names in public
 update files' filenames

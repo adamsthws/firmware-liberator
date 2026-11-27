@@ -2,7 +2,14 @@
 app in user1, the donor's identity made up, its home Wi-Fi the emulator's.
 Synthetic files: nothing fetched."""
 
+import ast
+import base64
+import json
+import struct
+import tempfile
 import unittest
+import zlib
+from pathlib import Path
 from unittest import mock
 
 from tests.espressif.emulator.esp8266.test_stores import KEY, app
@@ -18,7 +25,7 @@ DONOR_ID, DONOR_KEY, DONOR_LAN = "1000abcdef", "00000000-1111-2222-3333-44444444
 FACTORY = {"device_model": "PSF-B01-GL", "deviceid": DONOR_ID, "factory_apikey": DONOR_KEY,
            "sta_mac": "58:cf:79:01:02:03", "sap_mac": "5a:cf:79:01:02:03", "uiid": 1}
 SETTINGS = {"staSsid": "donor-net", "staPwd": "donor-password", "sapSsid": f"ITEAD-{DONOR_ID}",
-            "distorHost": "", "distorPort": 0, "lanPwd": DONOR_LAN, "otaFlag": 1}
+            "distorHost": "", "distorPort": 0, "lanPwd": DONOR_LAN, "otaFlag": 1, "userApikey": ""}
 
 
 def donor(mac: bytes = DONOR_MAC, live: int = 0) -> bytes:
@@ -43,6 +50,23 @@ def donor(mac: bytes = DONOR_MAC, live: int = 0) -> bytes:
 
 
 APP = app() + b"new app " * 100
+# eWeLink's CA as 3.8.2 holds it, a stand-in: its name, its length, its DER
+# (only its organisation's name matters here) in a slot that size.
+COOLKIT_DER = b"0\x82 O=coolkit, CN=coolkit.cn " + b"\x01" * 40
+CA_APP = APP + flash.CA_NAME + struct.pack("<H", len(COOLKIT_DER)) + COOLKIT_DER + b"\0\0rest" + b"crc!"
+STUB_DER = b"0\x82 O=Autoflash stub " + b"\x02" * 12   # 34 + 32: two short of a word
+
+
+def pem(der: bytes) -> bytes:
+    return b"-----BEGIN CERTIFICATE-----\n" + base64.encodebytes(der) + b"-----END CERTIFICATE-----\n"
+
+
+def gen_appbin_crc(data: bytes) -> int:
+    """The last word of a user bin as the NONOS SDK's gen_appbin.py writes it:
+    Python 2's signed crc32, less one when negative, else plus one."""
+    crc = zlib.crc32(data)
+    signed = crc - (1 << 32) if crc & 0x80000000 else crc
+    return (abs(signed) - 1 if signed < 0 else signed + 1) & 0xFFFFFFFF
 
 
 class BuiltTests(unittest.TestCase):
@@ -80,6 +104,37 @@ class BuiltTests(unittest.TestCase):
             self.assertEqual((settings["distorHost"], settings["distorPort"]), rewrite_nvs.DISPATCH)
             self.assertEqual(settings["sapSsid"], f"ITEAD-{made_up.deviceid}")
             self.assertEqual((settings["lanPwd"], settings["otaFlag"]), (made_up.apikey, 1))
+            self.assertEqual(settings["userApikey"], flash.account_key(made_up))   # paired, to a made-up account
+            self.assertNotEqual(settings["userApikey"], made_up.apikey)
+
+    def test_a_donors_account_is_made_up_too(self):
+        other = bytearray(donor())
+        for at in stores.SETTINGS:
+            other[at:at + stores.SECTOR] = stores.written({**SETTINGS, "userApikey": DONOR_LAN.replace("1234", "4321")}, KEY)
+        out = flash.built(bytes(other), APP)
+        self.assertNotIn(DONOR_LAN.replace("1234", "4321").encode(), out)
+
+    def test_the_stubs_record_of_it_is_read_from_its_stores(self):
+        made_up = flash.made_up()
+        self.assertEqual(flash.stub_device(flash.built(donor(), APP)),
+                         {"deviceid": made_up.deviceid, "apikey": flash.account_key(made_up),
+                          "devicekey": made_up.apikey, "model": "PSF-B01-GL", "uiid": 1, "staMac": made_up.mac,
+                          "name": "ESP8266 (stub)"})
+
+    def test_a_flash_with_no_sonoff_app_has_no_record_and_says_so(self):
+        for slot in (b"\xff" * 16, b"\xe9" + APP[1:], APP):       # erased, another app, no key
+            out = bytearray(flash.built(donor(), APP))
+            out[flash.USER1:flash.USER1 + flash.SLOT_LIMIT] = slot.ljust(flash.SLOT_LIMIT, b"\xff")
+            if slot is APP:
+                out[stores.SETTINGS[0]:stores.SETTINGS[0] + stores.SECTOR] = stores.written(SETTINGS, b"\x01" * 16)
+            with self.subTest(slot=slot[:4]), self.assertRaisesRegex(flash.NoSonoffApp, "no Sonoff app"):
+                flash.stub_device(bytes(out))
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder, "flash.bin")
+            path.write_bytes(b"\xff" * flash.FLASH_SIZE)
+            with mock.patch("sys.stderr"):
+                self.assertEqual(flash.main(["--stub-device", str(path)]), flash.NO_SONOFF_APP)
+            self.assertEqual(flash.NO_SONOFF_APP, 3)                    # as esp8266-emu.sh reads it
 
     def test_a_copy_of_the_donors_identity_left_stops_it(self):
         other = bytearray(donor())
@@ -115,6 +170,54 @@ class BuiltTests(unittest.TestCase):
             flash.built(donor()[:0x80000], APP)
 
 
+class TrustTests(unittest.TestCase):
+    def test_the_stubs_ca_takes_ewelinks_slot_and_the_app_is_sealed_again(self):
+        out = flash.trusting(CA_APP, pem(STUB_DER))
+        at = out.find(flash.CA_NAME)
+        self.assertEqual(at, CA_APP.find(flash.CA_NAME))
+        self.assertEqual(struct.unpack_from("<H", out, at + 32)[0], len(STUB_DER))
+        self.assertEqual(out[at + 34:at + 34 + len(COOLKIT_DER)], STUB_DER.ljust(len(COOLKIT_DER), b"\0"))
+        self.assertEqual(len(out), len(CA_APP))
+        self.assertEqual(out[at + 34 + len(COOLKIT_DER):-4], b"\0\0rest")      # what follows, kept
+        self.assertEqual(struct.unpack("<I", out[-4:])[0], gen_appbin_crc(out[:-4]))
+
+    def test_the_seal_is_the_sdks_both_ways_round(self):
+        for data in (b"a", b"abc", bytes(range(256)) * 9):
+            self.assertEqual(struct.unpack("<I", flash.sealed(data + b"crc!")[-4:])[0], gen_appbin_crc(data))
+
+    def test_ewelinks_own_or_too_big_a_ca_or_no_slot_is_refused(self):
+        with self.assertRaisesRegex(SystemExit, "eWeLink's"):
+            flash.trusting(CA_APP, pem(COOLKIT_DER))
+        with self.assertRaisesRegex(SystemExit, "more than"):
+            flash.trusting(CA_APP, pem(STUB_DER * 10))
+        with self.assertRaisesRegex(SystemExit, "one ca-17727.cer"):
+            flash.trusting(APP, pem(STUB_DER))
+        with self.assertRaisesRegex(SystemExit, "not eWeLink's CA"):
+            flash.trusting(CA_APP.replace(b"coolkit", b"someone"), pem(STUB_DER))
+        with self.assertRaisesRegex(SystemExit, "one PEM"):
+            flash.trusting(CA_APP, pem(STUB_DER) * 2)
+
+    def test_the_stubs_device_trusts_it_in_the_app_and_its_copy_and_dials_it(self):
+        out = flash.built(donor(), CA_APP, ca_pem=pem(STUB_DER))
+        app = flash.trusting(CA_APP, pem(STUB_DER))
+        self.assertEqual(out[flash.USER1:flash.USER1 + len(app)], app)
+        copy = out[flash.CA_SECTOR:flash.CA_SECTOR + stores.SECTOR]
+        record = flash.CA_NAME + struct.pack("<H", len(STUB_DER)) + STUB_DER
+        self.assertEqual(copy[:len(record)], record)
+        self.assertEqual(copy[len(record):len(record) + 2], b"\0\0")      # to a word
+        self.assertEqual(set(copy[len(record) + 2:]), {0xFF})
+        for at in stores.SETTINGS:
+            settings = stores.read(out[at:at + stores.SECTOR], KEY)
+            self.assertEqual((settings["distorHost"], settings["distorPort"]), flash.STUB_DISPATCH)
+
+    def test_the_stubs_dispatch_name_is_make_cas(self):
+        source = Path(flash.ROOT, "tools/ewelink/stub_cloud/make_ca.py").read_text(encoding="utf-8")
+        names = {node.targets[0].id: node.value.value for node in ast.parse(source).body
+                 if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant)
+                 and isinstance(node.targets[0], ast.Name)}
+        self.assertEqual(flash.STUB_DISPATCH[0], names["DISP_HOST"])
+
+
 class MainTests(unittest.TestCase):
     def test_it_says_the_home_wifi(self):
         with mock.patch("builtins.print") as printed:
@@ -131,6 +234,28 @@ class MainTests(unittest.TestCase):
             out = Path(directory) / "esp8266" / "flash.bin"
             self.assertEqual(flash.main([str(out)]), 0)
             self.assertEqual(out.read_bytes(), flash.built(donor(), APP))
+
+    def test_it_says_the_stubs_record(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory, mock.patch("builtins.print") as printed:
+            path = Path(directory) / "flash.bin"
+            path.write_bytes(flash.built(donor(), APP))
+            self.assertEqual(flash.main(["--stub-device", str(path)]), 0)
+        self.assertEqual(json.loads(printed.call_args.args[0])["deviceid"], flash.made_up().deviceid)
+
+    def test_with_trust_ca_it_writes_the_stubs_device(self):
+        import tempfile
+        fetched = {flash.DONOR.file: donor(), flash.STOCK_USER1.file: CA_APP}
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.object(flash.public_dump, "fetched", side_effect=lambda f: fetched[f.file]), \
+                mock.patch("sys.stdout"):
+            ca = Path(directory) / "ca.crt"
+            ca.write_bytes(pem(STUB_DER))
+            out = Path(directory) / "flash.bin"
+            self.assertEqual(flash.main(["--trust-ca", str(ca), str(out)]), 0)
+            self.assertEqual(out.read_bytes(), flash.built(donor(), CA_APP, ca_pem=pem(STUB_DER)))
+            with mock.patch("sys.stderr"):
+                self.assertEqual(flash.main(["--trust-ca"]), 2)
 
     def test_the_pinned_files_are_flashdumps_at_public_dumps_commit(self):
         for published in (flash.DONOR, flash.STOCK_USER1):

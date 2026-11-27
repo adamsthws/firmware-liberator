@@ -10,14 +10,17 @@
 #   esp8266-emu.sh flash [OUT]
 #                     the flash a test boots, built from files fetched where
 #                     they are published (flash.py): a Sonoff S26 on 3.8.2, its
-#                     identity made up, on the emulator's home Wi-Fi, into
-#                     captures/emulation/esp8266/flash.bin (or OUT, under this
-#                     checkout)
+#                     identity made up, on the emulator's home Wi-Fi, its
+#                     eWeLink the local stub, whose CA (make_ca.py --rsa, made
+#                     once into captures/emulation/esp8266/stub-cloud/) it
+#                     trusts, into captures/emulation/esp8266/flash.bin (or
+#                     OUT, under this checkout)
 #   esp8266-emu.sh device [FLASH]
 #                     a device on a home Wi-Fi of its own, the Docker network
 #                     autoflash-esp8266-emu, until stopped: its radio bridged
 #                     there, a WPA2 access point on the air, and its router .1 -
-#                     DHCP and DNS - in its container, as the Beken emulator's
+#                     DHCP, DNS and eWeLink, the local stub (stub_server.py) -
+#                     in its container, as the Beken emulator's
 #                     (tools/repo/device-net.sh, which both run). It
 #                     starts from FLASH (default the test flash), copied into
 #                     captures/emulation/esp8266/state/ the first time; its
@@ -28,6 +31,14 @@
 #                     a command to the running device (its bekensim --control
 #                     port), its answer printed: one of those bekensim's
 #                     src/device_control.h lists (tools/bekensim/README.md)
+#   esp8266-emu.sh upgrade USER1 USER2 VERSION
+#                     an update offered the running device at its stub, as
+#                     eWeLink offers one: USER1 and USER2, files linked for
+#                     each app slot (the same file where it is one for both,
+#                     as ESP8266_RTOS_SDK's v2_to_v3), named VERSION; then sent
+#                     it as the app sends it (upgrade.py), and the device's
+#                     answer printed. It fetches its other slot's file from the
+#                     stub, installs it and restarts on it
 #   esp8266-emu.sh run [FLASH] [ARGS...]
 #                     boot FLASH (default the test flash, a path under this
 #                     checkout) from its loader, on no network, until it stops
@@ -50,7 +61,8 @@
 # The image is ensured first: as it is, or pulled, or built where it is not
 # published (image.sh says how). AUTOFLASH_ESP8266_EMU_IMAGE names the image
 # (default autoflash-esp8266-emu), AUTOFLASH_ESP8266_EMU_NETWORK the device's
-# network, kept by stop, and image.sh's own variables where to get the image;
+# network, kept by stop, AUTOFLASH_PY the Python the stub's CA is made with,
+# and image.sh's own variables where to get the image;
 # EMU_MAX_INSNS, when set, ends a run after that many instructions.
 # Everything runs as your own user, with this checkout at /work, so what it
 # writes there is yours.
@@ -65,6 +77,11 @@ IMAGE=${AUTOFLASH_ESP8266_EMU_IMAGE:-autoflash-esp8266-emu}
 # names, as for the tool (records.CAPTURES).
 EMU=${AUTOFLASH_CAPTURES:-$ROOT/captures}/emulation/esp8266
 FLASH=$EMU/flash.bin
+# The stub's CA, which the test flash trusts, made once and kept: a new one
+# means a new flash. make_ca.py needs `cryptography`: the Python AUTOFLASH_PY
+# names has it, by default this checkout's .venv's.
+STUB_CA=$EMU/stub-cloud
+PY=${AUTOFLASH_PY:-$ROOT/.venv/bin/python}
 # The device's control port, inside its container: its own loopback.
 CONTROL_PORT=7000
 # The firmware upstream's suites tuya_config_dump, image_loader and gpio_button
@@ -120,6 +137,13 @@ in_checkout() {
 
 ensure() { "$HERE/image.sh" ensure "$IMAGE" $rebuild; }
 
+needs_cryptography() {
+    "$PY" -c 'import cryptography' 2>/dev/null && return
+    echo "The stub's CA is made with the cryptography package, in $(dirname "$(dirname "$PY")"):" >&2
+    echo "    $PY -m pip install --require-hashes --no-deps -r $ROOT/requirements/ci.txt" >&2
+    exit 1
+}
+
 # The test firmware, fetched once into FIRMWARES.
 test_firmwares() {
     local name missing=()
@@ -150,7 +174,9 @@ case "$command" in
         # image has no network.
         [ $# -le 1 ] || usage
         in_checkout "${1:-$FLASH}" >/dev/null
-        python3 -I "$HERE/flash.py" "${1:-$FLASH}" ;;
+        needs_cryptography
+        "$PY" -I "$ROOT/tools/ewelink/stub_cloud/make_ca.py" --out-dir "$STUB_CA" --rsa >/dev/null
+        python3 -I "$HERE/flash.py" --trust-ca "$STUB_CA/ca.crt" "${1:-$FLASH}" ;;
     device)
         [ $# -le 1 ] || usage
         from=${1:-$FLASH}
@@ -164,8 +190,32 @@ case "$command" in
             [ -f "$from" ] || { echo "$from: no such flash (esp8266-emu.sh flash builds the test one)" >&2; exit 2; }
             cp "$from" "$STATE/flash.bin"
         fi
+        # Its record at the stub, as the account holds it: read once, from the
+        # Sonoff firmware it first starts on. A flash with none (one already
+        # converted: flash.py's NO_SONOFF_APP, 3) has no record, and the stub
+        # knows the device as it registers, if it does. Anything else stops it.
+        if [ ! -f "$STATE/stub-device.json" ]; then
+            read_status=0
+            python3 -I "$HERE/flash.py" --stub-device "$STATE/flash.bin" > "$STATE/stub-device.json.part" \
+                2>> "$STATE/stub.log" || read_status=$?
+            case $read_status in
+                0) mv "$STATE/stub-device.json.part" "$STATE/stub-device.json" ;;
+                3) rm -f "$STATE/stub-device.json.part" ;;
+                *) rm -f "$STATE/stub-device.json.part"
+                   echo "$DEVICE: its record at the stub could not be read from its flash (flash.py --stub-device);" \
+                       "${STATE#"$ROOT"/}/stub.log says why" >&2
+                   exit 1 ;;
+            esac
+        fi
         mapfile -t home < <(python3 -I "$HERE/flash.py" --home-wifi)
         ensure; home_network
+        # The stub's leaf, for this network's router, under the CA the flash trusts.
+        needs_cryptography
+        [ -f "$STUB_CA/ca.crt" ] || { echo "$STUB_CA: no CA (esp8266-emu.sh flash makes it)" >&2; exit 2; }
+        mkdir -p "$STATE/stub-cloud"
+        cp "$STUB_CA/ca.crt" "$STUB_CA/ca.key" "$STATE/stub-cloud/"
+        "$PY" -I "$ROOT/tools/ewelink/stub_cloud/make_ca.py" --out-dir "$STATE/stub-cloud" --rsa \
+            --router-ip "$(home_network_subnet).1" >/dev/null
         docker run -d --rm --init --name "$DEVICE" --network "$NETWORK" --cap-add NET_ADMIN --device /dev/net/tun \
             -v "$ROOT:/work:ro" -v "$STATE:/state" \
             -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" -e DEVICE_FAMILY=esp8266 \
@@ -183,6 +233,19 @@ with socket.create_connection(("127.0.0.1", int(sys.argv[1])), timeout=10) as s:
     answer = s.makefile().readline().strip()
 print(answer)
 sys.exit(0 if answer.startswith("ok") else 1)' "$CONTROL_PORT" "$@" ;;
+    upgrade)
+        [ $# -eq 3 ] || usage
+        for file in "$1" "$2"; do [ -f "$file" ] || { echo "$file: no such file" >&2; exit 2; }; done
+        # The version last, as the stub reads the three: whole, or not at all.
+        mkdir -p "$STATE/stub-update"
+        rm -f "$STATE/stub-update/version"
+        cp "$1" "$STATE/stub-update/user1.bin"
+        cp "$2" "$STATE/stub-update/user2.bin"
+        echo "$3" > "$STATE/stub-update/version"
+        # OpenSSL as make_ca.py sets it, to trust the stub's RSA-1024 CA.
+        docker exec -u "$(id -u):$(id -g)" -e OPENSSL_CONF=/state/stub-cloud/openssl.cnf "$DEVICE" \
+            python3 -I /work/tools/espressif/emulator/esp8266/upgrade.py \
+            "$(home_network_subnet).1" /state/stub-cloud/ca.crt ;;
     run)
         flash=$FLASH
         if [ $# -gt 0 ] && [ "${1#-}" = "$1" ]; then flash=$1; shift; fi
