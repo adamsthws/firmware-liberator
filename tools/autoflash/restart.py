@@ -21,6 +21,7 @@ from __future__ import annotations
 import time
 import urllib.error
 import urllib.request
+from typing import Callable
 
 from tools.autoflash import detect, openbeken, output
 from tools.autoflash.device import Device, DeviceError
@@ -30,6 +31,9 @@ OPENBEKEN = {"openbeken", "interim", "readout"}
 MOVER = {"mover"}
 # How long a device restarted is given to answer again.
 BACK_WAIT = 120.0
+# How long a device asked to restart is given to go: it answers first, and
+# restarts some seconds after.
+GONE_WITHIN = 30.0
 
 
 def ask(host: str, running: str) -> bool:
@@ -61,10 +65,26 @@ def restart(host: str) -> bool:
     if running not in TASMOTA | MOVER or not ask(host, running):
         return False
     output.say(f"    Restarting the device ({detect.NAMES.get(running, running)})...")
-    time.sleep(5.0)   # it answers before it restarts
+    if not until_gone(lambda: detect.identify(host, timeout=2.0) is not None):
+        output.log_only(f"    It still answered {GONE_WITHIN:.0f}s after it said it would restart.")
+        return False
     deadline = time.monotonic() + BACK_WAIT
     while time.monotonic() < deadline:
         if detect.identify(host) is not None:
             return True
         time.sleep(3.0)
     return False
+
+
+def until_gone(answers: Callable[[], bool], within: float = GONE_WITHIN) -> bool:
+    """Wait for a device asked to restart to stop answering (`answers`, asked
+    every second): whether it went within `within` seconds. It answers
+    before it restarts, so until it has gone, its old start answering is no
+    sign of the new one."""
+    deadline = time.monotonic() + within
+    while True:
+        if not answers():
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(1.0)
