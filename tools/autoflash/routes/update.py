@@ -237,8 +237,7 @@ def confirmed_by(ctx: Context, name: str, old: str, new: str, confirm: float, wa
         time.sleep(CONFIRM_POLL)
         now = release(ctx)
         if now == old:
-            raise Abort(f"the device went back to {name} {old}: the update did not hold. Running the same "
-                        "command again sends it again")
+            raise Abort(went_back(name, old))
         if now != new:
             if lost_since is None:
                 output.say(f"    The device stopped answering before {name} {new} had confirmed itself;")
@@ -271,12 +270,24 @@ def wait_for_update(ctx: Context, wait: float = 180.0, confirm: float = 0.0) -> 
     CONFIRM_POLL seconds, for `confirm` seconds on end. One it did not answer
     may have restarted (a power cut, say) before it had confirmed it: the time
     starts again once it answers, so done is never said of a device not seen to
-    have kept it."""
+    have kept it. A firmware sent its update whole (PUSHED) that answers with
+    its old release once it has gone has taken the update back, and stops the
+    run then, not at the end of the wait."""
     old, new = versions(ctx)
-    name = detect.NAMES[runs.run_firmware(ctx.state)]
+    firmware = runs.run_firmware(ctx.state)
+    name = detect.NAMES[firmware]
     output.say(f"Waiting for the device to start {name} {new} and join your Wi-Fi...")
     started = time.monotonic()
-    join.wait_for(ctx, lambda _host: release(ctx) == new, f"{name} {new}", timeout=wait)
+    gone = False
+
+    def started_new(_host: str) -> bool:
+        nonlocal gone
+        now = release(ctx)
+        gone = gone or now is None
+        if gone and now == old and firmware in PUSHED:
+            raise Abort(went_back(name, old))
+        return now == new
+    join.wait_for(ctx, started_new, f"{name} {new}", timeout=wait)
     seconds = round(time.monotonic() - started, 1)
     if confirm:
         output.say("    Waiting a minute while it confirms itself, so a power cut now")
@@ -284,3 +295,17 @@ def wait_for_update(ctx: Context, wait: float = 180.0, confirm: float = 0.0) -> 
         confirmed_by(ctx, name, old, new, confirm, wait)
     output.say(f"    {name} {new} answered after {seconds:.0f}s.")
     return {"seconds": seconds, "from": old, "to": new}
+
+
+# The firmware whose update the run sends whole before wait_for_update begins
+# (ESPHome's own update service): it restarts as it has it, so its old release
+# answering once it has gone is the update taken back. Tasmota and OpenBeken
+# fetch theirs themselves, answering with the old release, or not at all,
+# while they do.
+PUSHED = {"esphome"}
+
+
+def went_back(name: str, old: str) -> str:
+    """Why a run stops where the device is back on its `old` release."""
+    return (f"the device went back to {name} {old}: the update did not hold. Running the same "
+            "command again sends it again")

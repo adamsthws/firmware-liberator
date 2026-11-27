@@ -57,6 +57,10 @@ check.
   taken, counts as restarted only once it has gone and come back. Before, a
   device still answering five seconds after it said it would restart was
   taken for one restarted, and the stage sent to it again as it went.
+- An ESPHome update the device takes back as it restarts - its new release
+  failing to start, say - stops the run as soon as the device answers with
+  its old release again, saying so. Before, the run waited the whole three
+  minutes for a release that was not coming.
 
 ## 3.3.0
 
