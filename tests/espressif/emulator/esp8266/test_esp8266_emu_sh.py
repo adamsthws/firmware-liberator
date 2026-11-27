@@ -105,6 +105,7 @@ class Esp8266EmuTests(unittest.TestCase):
                      "--entrypoint bash autoflash-esp8266-emu /work/tools/repo/device-net.sh"):
             self.assertIn(part, run)
         self.assertIn("its router at 198.18.61.1", done.stderr)
+        self.assertNotIn("DEVICE_WIFI_SECURITY", run)            # WPA2, bekensim's default
         # Its stub's leaf, for that router, under the CA its flash trusts.
         self.assertEqual((state / "stub-cloud" / "ca.crt").read_text(encoding="utf-8"), "ca.crt")
         self.assertIn(f"py -I {ROOT}/tools/ewelink/stub_cloud/make_ca.py --out-dir {state}/stub-cloud --rsa "
@@ -230,6 +231,16 @@ class Esp8266EmuTests(unittest.TestCase):
         self.assertFalse((state / "stub-device.json").exists())
         self.assertFalse((state / "stub-device.json.part").exists())
         self.assertFalse(any(line.startswith("run -d") for line in self.runs()))
+
+    def test_a_devices_home_access_point_advertises_the_kind_given(self):
+        self.flash.write_bytes(built())
+        done = self.emu("--instance", "4", "--wifi-security", "mixed", "device", str(self.flash))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        run = next(line for line in self.runs() if line.startswith("run -d"))
+        self.assertIn("-e DEVICE_WIFI_SECURITY=mixed", run)
+        done = self.emu("--instance", "4", "--wifi-security", "open", "device", str(self.flash))
+        self.assertEqual(done.returncode, 2)
+        self.assertIn("wpa2, mixed or wpa3 (the home Wi-Fi has a password)", done.stderr)
 
     def test_a_device_with_no_ca_made_is_refused(self):
         shutil.rmtree(self.ca)

@@ -157,6 +157,20 @@ backend refuses their options until it does.
   written as ESP8266_RTOS_SDK's `esp_efuse_mac_get_default` reads them, the
   high half's CRC-8 valid. Upstream's fixed words carry none, so such an app
   logged `High MAC CRC error` and every device had one MAC.
+- **`0022-wifi-ap-security-kinds`**: `--wifi-security open|wpa2|mixed|wpa3`
+  (and the control port's `router security KIND`), what the access point's
+  beacons and probe responses advertise in their RSN element: PSK; PSK and
+  SAE, management frame protection capable; SAE only, protection required.
+  Only PSK is joined: SAE authentication, and a PSK association on WPA3
+  only, are refused, as a station without SAE finds them. Message 3 of the
+  handshake carries the beacons' RSN element. A kind holds while it fits the
+  password (open takes it away; a password given later makes it WPA2), and
+  a change on the control port makes every device join again.
+  The beacons and probe responses are a typical 2.4 GHz router's, in the
+  standard's order: the network's name (`--wifi-ssid`, 1 to 32 bytes),
+  rates, DS parameter set, TIM, country, ERP, extended rates, RSN, then HT
+  capabilities and operation, so a long name takes the RSN element past the
+  112 bytes an ESP8266 SDK's promiscuous callback is given of a frame.
 
 ## Changing the fork
 

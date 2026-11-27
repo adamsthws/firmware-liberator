@@ -59,6 +59,13 @@
 #                     (state-N/), so tests run side by side
 #   --rebuild         rebuild the image first
 #   --fresh           with device: the device as new, its state deleted
+#   --wifi-security KIND
+#                     with device: what its home access point advertises in its
+#                     beacons, wpa2 (the default), mixed (WPA2 and WPA3) or wpa3
+#                     (SAE only, which the device cannot join): bekensim's
+#                     --wifi-security kinds that take the home Wi-Fi's password.
+#                     `control router security KIND` changes it while it runs,
+#                     the device made to join again
 #
 # The image is ensured first: as it is, or pulled, or built where it is not
 # published (image.sh says how). AUTOFLASH_ESP8266_EMU_IMAGE names the image
@@ -96,13 +103,19 @@ pin() { sed -n "s/^$1 //p" "$ROOT/tools/bekensim/UPSTREAM"; }
 FIRMWARES=$EMU/firmwares
 
 usage() { sed -n "2,$(($(grep -n '^set -euo pipefail' "$0" | cut -d: -f1)-1))p" "$0" | sed 's/^# \{0,1\}//'; exit 2; }
-rebuild="" instance="" fresh=0
+rebuild="" instance="" fresh=0 security=""
 while [ $# -gt 0 ]; do
     case "$1" in
     --instance) [ $# -ge 2 ] || { echo "--instance needs a number, 1-99" >&2; exit 2; }; instance=$2; shift ;;
     --instance=*) instance=${1#--instance=} ;;
     --rebuild) rebuild=--rebuild ;;
     --fresh) fresh=1 ;;
+    --wifi-security)
+        [ $# -ge 2 ] || { echo "--wifi-security needs a kind: wpa2, mixed or wpa3" >&2; exit 2; }
+        case "$2" in wpa2|mixed|wpa3) security=$2 ;;
+            *) echo "--wifi-security $2: wpa2, mixed or wpa3 (the home Wi-Fi has a password)" >&2; exit 2 ;;
+        esac
+        shift ;;
     -h|--help) usage ;;
     -*) echo "unknown option $1" >&2; usage ;;
     *) break ;;
@@ -235,6 +248,7 @@ case "$command" in
             -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" -e DEVICE_FAMILY=esp8266 \
             -e DEVICE_FLASH=/state/flash.bin -e DEVICE_SSID="${home[0]}" -e DEVICE_PASSWORD="${home[1]}" \
             -e DEVICE_CONTROL_PORT="$CONTROL_PORT" -e DEVICE_OTP_MAC="$(otp_mac)" \
+            ${security:+-e DEVICE_WIFI_SECURITY="$security"} \
             --entrypoint bash "$IMAGE" /work/tools/repo/device-net.sh >/dev/null
         echo "The device is starting as $DEVICE on $NETWORK, its router at $(home_network_subnet).1; its serial output is in" >&2
         echo "${STATE#"$ROOT"/}/serial.log; esp8266-emu.sh${instance:+ --instance $instance} stop ends it." >&2 ;;

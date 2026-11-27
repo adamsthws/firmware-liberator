@@ -19,7 +19,7 @@ class DeviceNetRouterTests(unittest.TestCase):
     network, the device's pool where Docker hands out nothing, and every
     connection the device makes off the network sent to the stub there."""
 
-    def commands(self, address="198.18.61.130/24", then=None, esp8266=None, record=True):
+    def commands(self, address="198.18.61.130/24", then=None, esp8266=None, record=True, security=None):
         with tempfile.TemporaryDirectory() as tmp:
             calls = Path(tmp, "calls")
             state = Path(tmp, "state")
@@ -51,7 +51,8 @@ class DeviceNetRouterTests(unittest.TestCase):
                                        **({"DEVICE_FAMILY": "esp8266", "DEVICE_FLASH": "/state/flash.bin",
                                            "DEVICE_SSID": "home-wifi", "DEVICE_PASSWORD": "made-up-password",
                                            "DEVICE_CONTROL_PORT": "7000", "DEVICE_OTP_MAC": "12:34:56:e3:8e:04",
-                                           "FAKE_STUB": esp8266}
+                                           "FAKE_STUB": esp8266,
+                                           **({"DEVICE_WIFI_SECURITY": security} if security else {})}
                                           if esp8266 else {})})
             if then is not None:
                 Path(tmp, "run", "leases").write_text("1 12:34:56:ab:cd:ef 198.18.61.50 device *\n", encoding="utf-8")
@@ -116,6 +117,14 @@ class DeviceNetRouterTests(unittest.TestCase):
         self.assertLess(stub, asked)
         self.assertLess(asked, device)
         self.assertIn("--otp-mac 12:34:56:e3:8e:04", lines[device])
+        self.assertNotIn("--wifi-security", lines[device])        # WPA2, bekensim's own default
+
+    def test_an_esp8266_devices_access_point_advertises_the_kind_given(self):
+        done, calls = self.commands(esp8266="answers", security="wpa3")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        device = next(line for line in calls.splitlines() if line.startswith("setpriv") and "bekensim" in line)
+        self.assertIn("--wifi-pass made-up-password --net-tap", device)
+        self.assertIn("--wifi-security wpa3", device)
 
     def test_an_esp8266_devices_stub_takes_the_record_there_is(self):
         _, calls = self.commands(esp8266="answers")
