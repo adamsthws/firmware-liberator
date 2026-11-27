@@ -1,0 +1,725 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Adam Matthews <52178922+adamsthws@users.noreply.github.com>
+Date: Fri, 27 Nov 2026 12:47:33 +0000
+Subject: [PATCH] beken: the flash through the shared store, and its size as
+ the bootloader reads it
+
+The stock rt_ota bootloader of a BK7238 (Sonoff's S61) applies an update
+from its download slot to its own flash, and a device carries on from the
+flash its firmware left. Three things were missing on the Beken backend:
+
+- REG_FLASH's RDID result (0x803010) read 0. The bootloader derives the
+  flash's size from it, 2 << ((id & 0xff) - 1), so the size was 0 and
+  every write it made failed its (addr + len <= size) check and was
+  skipped, its apply logging success. It now reads a JEDEC id whose
+  capacity byte is the backing image's (0x16 for 4 MiB), maker and type
+  EON's (0x1c70), which its chip table knows. Only in a run that starts at
+  the bootloader (--with-boot): an app's flash driver given an id
+  configures the flash, and the instructions that takes moved 31 of
+  upstream's self-tests, none of which start there. The Python emulator's
+  patch 0003 had it only under a flag its device runs set.
+- The flash outside the emulator. Each program and erase is now reported
+  to the store every backend shares (flash_store.h), as the ESP backend
+  reports its own: --flash-persist, --flash-journal and --cut-at work for
+  Beken chips. A power cut ends the run, and how a run ended is now one
+  report for every backend (run_outcome, emulator_backend.h): a cut prints
+  "[!] power cut at ..." and exits 1, on either chip; an ESP fault, as
+  before. A Beken run's own errors are printed and end with 0, as
+  upstream's do. A snapshot is not loaded over a kept flash: its flash
+  would go into the dump file mixed with what it held.
+- The CPU's view of the flash. It is loaded once at setup, where a chip
+  reads its flash live through the controller's 32+2 CRC framing, so after
+  an apply the bootloader's hash check and its jump to the new app read the
+  bytes from before. Each change the store is told of is also mirrored
+  into that view, de-striped, for the striped window the CPU maps. This
+  stays the Beken backend's own: the store writes a file and knows nothing
+  of a chip's memory, and an ESP chip reads its flash bytes where they are
+  kept. It moved none of upstream's self-tests. With a code key the view
+  holds the code decrypted and the flash holds it encrypted, so a write is
+  not mirrored there, and a run with a key from the bootloader is refused. Where the framing starts is
+  found once, as the flash is loaded: an erased first block no longer
+  shows it.
+
+With them the S61's bootloader installs an RBL staged in its download
+slot, its hash check passes, it erases the slot's start and starts the new
+app; the app partition the run leaves in the dump file is byte for byte the
+Python emulator's. test_flash_writes_reach_the_mapped_flash and
+test_flash_changes_reach_the_store (test_image_loader.cpp),
+beken_flash_options (test_backends.cpp: the options through
+build_backend, a wrong-size file refused, a cut's outcome) and
+test_snapshot_refused_over_a_kept_flash (test_gpio_emulator.cpp) fail
+without it.
+---
+ src/beken/beken_backend.cpp        |  21 ++++--
+ src/beken/emulator.cpp             |  85 ++++++++++++++++++++---
+ src/beken/emulator.h               |  35 ++++++++++
+ src/beken/emulator_build.cpp       |  14 ++++
+ src/beken/emulator_mmio3.cpp       |  12 ++++
+ src/cli.cpp                        |   6 +-
+ src/emulator_backend.cpp           |  15 +++++
+ src/emulator_backend.h             |  11 +++
+ src/esp/esp_backend.cpp            |   4 +-
+ tests/beken/pytests.h              |   1 +
+ tests/beken/test_gpio_emulator.cpp |  26 ++++++++
+ tests/beken/test_image_loader.cpp  | 104 +++++++++++++++++++++++++++++
+ tests/test_backends.cpp            |  69 +++++++++++++++++++
+ 13 files changed, 386 insertions(+), 17 deletions(-)
+
+diff --git a/src/beken/beken_backend.cpp b/src/beken/beken_backend.cpp
+index bc3f48b..76fa449 100644
+--- a/src/beken/beken_backend.cpp
++++ b/src/beken/beken_backend.cpp
+@@ -29,6 +29,8 @@ public:
+         out.instructions = machine_->state.insn_count;
+         out.faulted = machine_->has_run_error;
+         out.diagnostic = machine_->run_error;
++        if (machine_->flash_store().cut())
++            out.power_cut = machine_->flash_store().cut_reason();
+         return out;
+     }
+     void trace_pc(u32 address) { machine_->trace_pc(address); }
+@@ -73,12 +75,23 @@ EmulatorBackend *build_beken_backend(const std::string &path, const BuildOptions
+         if (err) *err = "--psram-mb is not supported by the Beken backend.";
+         return 0;
+     }
+-    if (!options.flash_persist.empty() || !options.flash_journal.empty() || !options.cut_at.empty() ||
+-        options.control_port >= 0 || !options.net_tap.empty() || !options.own_tap.empty() || options.hold_clock ||
++    if (options.control_port >= 0 || !options.net_tap.empty() || !options.own_tap.empty() || options.hold_clock ||
+         !options.otp_mac.empty()) {
+-        if (err) *err = "--flash-persist, --flash-journal, --cut-at, --control, --net-tap, --own-tap, --hold-clock and --otp-mac are not supported by the Beken backend yet.";
++        if (err) *err = "--control, --net-tap, --own-tap, --hold-clock and --otp-mac are not supported by the Beken backend yet.";
+         return 0;
+     }
+     BekenEmulator *machine = build_emulator(path, options, key, err, log, save_decrypted, exception_type);
+-    return machine ? new BekenBackend(machine) : 0;
++    if (!machine)
++        return 0;
++    /* The flash outside the emulator, as the ESP backend keeps its own
++     * (flash_store.h): the dump file is the physical flash, written back as
++     * the firmware writes it. */
++    FlashStore &store = machine->flash_store();
++    if ((!options.flash_persist.empty() && !machine->keep_flash(options.flash_persist, err)) ||
++        (!options.flash_journal.empty() && !store.journal(options.flash_journal, err)) ||
++        (!options.cut_at.empty() && !store.cut_at(options.cut_at, err))) {
++        delete machine;
++        return 0;
++    }
++    return new BekenBackend(machine);
+ }
+diff --git a/src/beken/emulator.cpp b/src/beken/emulator.cpp
+index c4bb438..3fc1ec3 100644
+--- a/src/beken/emulator.cpp
++++ b/src/beken/emulator.cpp
+@@ -2,6 +2,7 @@
+ #include "beken/periph.h"
+ #include "beken/blecore.h"
+ #include "beken/wifimac.h"
++#include "beken/beken_crypto.h"
+ #include "wifipeer.h"
+ #include "netstack.h"
+ 
+@@ -147,6 +148,10 @@ BekenEmulator::BekenEmulator(const Bytes &raw_flash, const Bytes &bootloader, co
+     deep_sleep_wake_queue_ = opt.deep_sleep_wakes;
+     if (have_physical_)
+         physical_flash_ = *physical_flash;
++    stripe_off_ = have_physical_ ? detect_stripe_offset(physical_flash_) : -1;
++    flash_id_answered_ = opt.with_boot;
++    mirror_writes_ = true;
++    flash_kept_ = false;
+ 
+     flash_uid_ = Bytes("BP12637\x07\x00\xb9#'C\x01\xf0x", 16);
+     {
+@@ -383,11 +388,15 @@ void BekenEmulator::flash_program(u32 addr, const std::vector<u32> &words)
+     for (size_t i = 0; i < words.size(); i++)
+         data += p32le(words[i]);
+     u32 base = addr & ~0x1Fu;
+-    for (size_t i = 0; i < data.size(); i++) {
+-        u32 pos = base + (u32)i;
+-        if (pos < buf.size())
+-            buf[pos] = (char)((u8)buf[pos] & (u8)data[i]);
+-    }
++    if (base >= buf.size())
++        return;
++    FlashChange change;
++    change.start = base;
++    change.length = data.size() < buf.size() - base ? data.size() : buf.size() - base;
++    change.before = buf.substr(base, change.length);
++    for (size_t i = 0; i < change.length; i++)
++        buf[base + i] = (char)((u8)buf[base + i] & (u8)data[i]);
++    flash_changed(change);
+ }
+ 
+ void BekenEmulator::flash_program_page(u32 addr, const Bytes &data)
+@@ -396,12 +405,16 @@ void BekenEmulator::flash_program_page(u32 addr, const Bytes &data)
+         return;
+     Bytes &buf = flash_backing();
+     u32 base = addr & ~0xFFu;
++    if (base >= buf.size())
++        return;
+     size_t n = data.size() < 256 ? data.size() : 256;
+-    for (size_t i = 0; i < n; i++) {
+-        u32 pos = base + (u32)i;
+-        if (pos < buf.size())
+-            buf[pos] = (char)((u8)buf[pos] & (u8)data[i]);
+-    }
++    FlashChange change;
++    change.start = base;
++    change.length = n < buf.size() - base ? n : buf.size() - base;
++    change.before = buf.substr(base, change.length);
++    for (size_t i = 0; i < change.length; i++)
++        buf[base + i] = (char)((u8)buf[base + i] & (u8)data[i]);
++    flash_changed(change);
+ }
+ 
+ void BekenEmulator::flash_erase(u32 addr, u32 size)
+@@ -411,8 +424,60 @@ void BekenEmulator::flash_erase(u32 addr, u32 size)
+     u32 end = start + size;
+     if (end > buf.size())
+         end = (u32)buf.size();
++    if (end <= start)
++        return;
++    FlashChange change;
++    change.erase = true;
++    change.start = start;
++    change.length = end - start;
++    change.before = buf.substr(start, change.length);
+     for (u32 i = start; i < end; i++)
+         buf[i] = (char)0xFF;
++    flash_changed(change);
++}
++
++void BekenEmulator::flash_changed(const FlashChange &change)
++{
++    if (flash_store_.changed(flash_backing(), change))
++        stop();   /* the power cut at it: the run ends there (run_outcome reports it) */
++    mirror_xip((u32)change.start, (u32)change.length);
++}
++
++/* A JEDEC id the stock rt_ota bootloader takes: it derives the flash's size as
++ * 2 << ((id & 0xff) - 1), so the capacity byte is the backing image's (0x16
++ * for 4 MiB), and EON's maker and type (0x1c70) are in its chip table.
++ * Unanswered, the register read 0: the size was 0, so every write the
++ * bootloader made failed its (addr + len <= size) check and was skipped, and
++ * an OTA apply logged success having written nothing. */
++u32 BekenEmulator::flash_jedec_id() const
++{
++    size_t size = have_physical_ ? physical_flash_.size() : raw_flash_.size();
++    u32 capacity = 1;
++    while (((size_t)2 << capacity) <= size)
++        capacity++;
++    return 0x001c7000u | (capacity & 0xFF);
++}
++
++/* What is programmed or erased in the flash, mirrored into the CPU's view of
++ * it, de-striped. A chip reads its flash live through the controller's 32+2
++ * CRC framing; here the mapped flash is loaded once at setup, so after an
++ * apply the bootloader's hash check and its jump to the new app read the
++ * bytes from before it. Only the striped window the CPU maps (logical
++ * offsets below FLASH_SIZE) is mirrored; the data partitions lie above it. */
++void BekenEmulator::mirror_xip(u32 addr, u32 len)
++{
++    const int off = stripe_off_;
++    if (!mirror_writes_ || off < 0 || !len || addr + len <= (u32)off)
++        return;
++    const Bytes &buf = physical_flash_;
++    u32 first = addr < (u32)off ? 0 : (addr - (u32)off) / 34;
++    u32 last = (addr + len - 1 - (u32)off) / 34;
++    for (u32 k = first; k <= last; k++) {
++        u32 p = (u32)off + 34 * k, logical = 32 * k;
++        if (logical + 32 > FLASH_SIZE || p + 32 > buf.size())
++            return;
++        mem_.write_bytes(FLASH_BASE + logical, buf.substr(p, 32));
++    }
+ }
+ 
+ bool BekenEmulator::range_mapped(u32 addr, u32 len)
+diff --git a/src/beken/emulator.h b/src/beken/emulator.h
+index 98cfd10..a7db5e5 100644
+--- a/src/beken/emulator.h
++++ b/src/beken/emulator.h
+@@ -14,6 +14,7 @@
+ #include "tuyamcu.h"
+ #include "beken/beken_crypto.h"
+ #include "emulator_options.h"
++#include "flash_store.h"
+ 
+ /* Forward declarations for the optional peripheral models. */
+ class BleCore;
+@@ -300,6 +301,18 @@ public:
+     void set_pcap_ip(const std::string &path);
+ 
+     Memory &memory() { return mem_; }
++    /* The flash outside the emulator: kept, journalled, cut (flash_store.h). */
++    FlashStore &flash_store() { return flash_store_; }
++    size_t flash_size() const { return have_physical_ ? physical_flash_.size() : raw_flash_.size(); }
++    /* What is written is not mirrored into the CPU's view: it holds the code
++     * decrypted with a key, and the flash holds it encrypted. */
++    void keep_mapped_flash_as_loaded() { mirror_writes_ = false; }
++    /* The flash written back to PATH as it changes (FlashStore::keep). */
++    bool keep_flash(const std::string &path, std::string *err)
++    {
++        flash_kept_ = flash_store_.keep(path, flash_size(), err);
++        return flash_kept_;
++    }
+     ArmCpu &cpu() { return cpu_; }
+     void set_exception_vector_base(u32 v) { exception_vector_base_ = v; }
+ 
+@@ -325,6 +338,21 @@ private:
+     ArmCpu cpu_;
+     Bytes raw_flash_, bootloader_, app_, physical_flash_;
+     bool have_physical_;
++    /* Where the physical flash's 32+2 CRC framing starts (0 or 2), or -1, found
++     * once as loaded: an erased first block no longer shows it. */
++    int stripe_off_;
++    /* Whether REG_FLASH answers the flash's JEDEC id (flash_jedec_id): in a
++     * run that starts at the bootloader (--with-boot), which may apply an
++     * update. Upstream's own cases start at the app and keep their
++     * behaviour: an app's flash driver given an id configures the flash, and
++     * the instructions that takes move its tasks' timing (31 of the
++     * self-tests). */
++    bool flash_id_answered_;
++    FlashStore flash_store_;
++    /* Whether a write is mirrored into the CPU's view (mirror_xip): not when
++     * that view holds the code decrypted with a key. */
++    bool mirror_writes_;
++    bool flash_kept_;   /* keep_flash: a snapshot's flash would be written into the file mixed */
+     Bytes flash_uid_;
+     Bytes flash_page0_;
+     u32 flash_page0_word0_;
+@@ -440,6 +468,13 @@ private:
+      * raise UC_ERR_*_UNMAPPED */
+     bool range_mapped(u32 addr, u32 len);
+     Bytes &flash_backing();
++    /* The flash's JEDEC id as REG_FLASH's RDID result gives it, and the
++     * CPU's memory-mapped view of the flash kept to what is written. */
++    u32 flash_jedec_id() const;
++    void mirror_xip(u32 addr, u32 len);
++    /* After each program and erase: the store told (flash_store.h), and the
++     * CPU's view of the flash kept to it. */
++    void flash_changed(const FlashChange &change);
+     u32 cold_vector_base();
+     void find_idle_task();
+     bool idle_step_to_open(u32 &pc, u32 &thumb, u32 cpsr, u32 lo, u32 hi);
+diff --git a/src/beken/emulator_build.cpp b/src/beken/emulator_build.cpp
+index 03484c4..8ab09e2 100644
+--- a/src/beken/emulator_build.cpp
++++ b/src/beken/emulator_build.cpp
+@@ -124,6 +124,18 @@ BekenEmulator *build_emulator(const std::string &dump_path, const BuildOptions &
+         opt.uart1_rx_delay = opt.tuyamcu ? 0 : CONSOLE_RX_HOLDOFF_INSNS;
+         opt.uart1_rx_delay_set = true;
+     }
++    /* With a code key the CPU's view holds the bootloader and app decrypted,
++     * and the flash holds them encrypted: what a write puts in the flash
++     * cannot be shown to the CPU as it reads it (mirror_xip), and an update
++     * the bootloader applies would be seen as written, still encrypted. So a
++     * run with a key keeps the view as loaded, and one that starts at the
++     * bootloader is refused. */
++    if (key && key->has && opt.with_boot) {
++        if (err)
++            *err = "-key with --with-boot: the bootloader reads the flash decrypted, and what it writes there "
++                   "cannot be shown to it decrypted; run a decrypted dump from its bootloader, or this one from its app.";
++        return 0;
++    }
+     /* check_tuyamcu_pid: the MCU sends the product id as ASCII on the wire */
+     if (!opt.tuyamcu_pid.empty() && !py_isascii(opt.tuyamcu_pid)) {
+         if (err)
+@@ -142,6 +154,8 @@ BekenEmulator *build_emulator(const std::string &dump_path, const BuildOptions &
+     }
+     if (vector_base != 0)
+         emu->set_exception_vector_base(vector_base);
++    if (key && key->has)
++        emu->keep_mapped_flash_as_loaded();
+     (void)have_physical;
+     return emu;
+ }
+diff --git a/src/beken/emulator_mmio3.cpp b/src/beken/emulator_mmio3.cpp
+index e3d158f..97617d9 100644
+--- a/src/beken/emulator_mmio3.cpp
++++ b/src/beken/emulator_mmio3.cpp
+@@ -50,6 +50,10 @@ void BekenEmulator::mmio_read(u32 address, int size)
+         W(address, state.pending_irqs & state.icu_int_enable);
+         return;
+     }
++    if (address == 0x00803010 && flash_id_answered_) { /* REG_FLASH_RDID_DATA_FLASH */
++        W(address, flash_jedec_id());
++        return;
++    }
+     if (address == 0x00803008) {
+         u32 word_addr = flash_state_.addr + (u32)flash_state_.read_idx * 4;
+         flash_state_.read_idx++;
+@@ -723,6 +727,14 @@ void BekenEmulator::restore_legacy_gpio_state()
+ 
+ bool BekenEmulator::load_snapshot(const std::string &path, std::string *err)
+ {
++    /* A snapshot brings its own flash, which the next write would put into
++     * the kept file a change at a time, beside what the file held. */
++    if (flash_kept_) {
++        if (err)
++            *err = "--snapshot-load with --flash-persist: the snapshot's flash would be written into the dump "
++                   "file a change at a time, mixed with what it holds; load it without --flash-persist.";
++        return false;
++    }
+     Bytes blob;
+     if (!read_file(path, blob) || blob.size() < 8 || blob.compare(0, 8, "BKSNAP01") != 0) {
+         if (err)
+diff --git a/src/cli.cpp b/src/cli.cpp
+index 81c1297..ed3cd3d 100644
+--- a/src/cli.cpp
++++ b/src/cli.cpp
+@@ -1515,5 +1515,9 @@ int cli_main(int argc, char **argv)
+     backend->run(true);
+     signal(SIGINT, SIG_DFL);
+     g_running = 0;
+-    return !emu && backend->status().faulted ? 1 : 0;
++    std::string report;
++    const int status = run_outcome(*backend, &report);
++    if (!report.empty())
++        out_write(report);
++    return status;
+ }
+diff --git a/src/emulator_backend.cpp b/src/emulator_backend.cpp
+index 9728285..78fa4ad 100644
+--- a/src/emulator_backend.cpp
++++ b/src/emulator_backend.cpp
+@@ -69,3 +69,18 @@ EmulatorBackend *build_backend(const std::string &path, const BuildOptions &opti
+     normalized.chip = info.chip;
+     return builder(path, normalized, key, err, log, save_decrypted, exception_type);
+ }
++
++int run_outcome(EmulatorBackend &backend, std::string *report)
++{
++    const BackendStatus status = backend.status();
++    if (report) report->clear();
++    if (!status.power_cut.empty()) {
++        if (report) *report = "\n[!] " + status.power_cut + "\n";
++        return 1;
++    }
++    if (status.faulted && !backend.beken()) {
++        if (report) *report = "\n[!] " + status.diagnostic + "\n";
++        return 1;
++    }
++    return 0;
++}
+diff --git a/src/emulator_backend.h b/src/emulator_backend.h
+index 4db73e2..9f68a20 100644
+--- a/src/emulator_backend.h
++++ b/src/emulator_backend.h
+@@ -30,6 +30,9 @@ struct BackendStatus {
+     bool elapsed_us_known;
+     bool faulted;
+     std::string diagnostic;
++    /* The power cut at a flash write (--cut-at, flash_store.h): its reason,
++     * or empty while the power is on. */
++    std::string power_cut;
+     std::map<int, Gpio> gpio;
+     BackendStatus() : pc(0), instructions(0), elapsed_us(0), elapsed_us_known(false), faulted(false) {}
+ };
+@@ -67,6 +70,14 @@ public:
+     virtual BekenEmulator *beken() { return 0; }
+ };
+ 
++/* How a run ended, the same for every backend: its exit status, and the
++ * line to print for it (REPORT, empty when there is none). A power cut ends
++ * it with 1 and the store's reason, on any chip; a fault an ESP backend
++ * stopped on, with 1 and its diagnostic. A Beken run's own errors are
++ * printed by the run as upstream prints them, and it ends with 0, as
++ * upstream's does. */
++int run_outcome(EmulatorBackend &backend, std::string *report);
++
+ StrList backend_chip_names();
+ bool backend_info(const std::string &chip, BackendInfo &info);
+ EmulatorBackend *build_backend(const std::string &path, const BuildOptions &options,
+diff --git a/src/esp/esp_backend.cpp b/src/esp/esp_backend.cpp
+index 41cc3d8..a5164d1 100644
+--- a/src/esp/esp_backend.cpp
++++ b/src/esp/esp_backend.cpp
+@@ -138,6 +138,8 @@ class EspBackend : public EmulatorBackend, private DeviceControl::Device {
+         out.elapsed_us_known = true;
+         out.faulted = result_ != XTENSA_OK && result_ != XTENSA_WAIT;
+         out.diagnostic = machine_.diagnostic();
++        if (machine_.flash_store().cut())
++            out.power_cut = machine_.flash_store().cut_reason();
+         if (out.faulted && out.diagnostic.empty())
+             out.diagnostic = strf("%s execution stopped (result %d) at PC 0x%08x, instruction 0x%06x",
+                 info_.chip.c_str(), (int)result_, out.pc, machine_.cpu(machine_.active_core()).last_instruction());
+@@ -297,8 +299,6 @@ public:
+         flush_uart();
+         publish_status();
+         BackendStatus current = status();
+-        if (current.faulted)
+-            out_write("\n[!] " + current.diagnostic + "\n");
+         if (env_has("EMU_REPORT"))
+             out_write(strf("[EMU_INSNS] %llu\n", (unsigned long long)current.instructions));
+         if (!options_.only_uart)
+diff --git a/tests/beken/pytests.h b/tests/beken/pytests.h
+index b38d063..e6543b3 100644
+--- a/tests/beken/pytests.h
++++ b/tests/beken/pytests.h
+@@ -52,6 +52,7 @@ struct PyTestAccess {
+     }
+     static int gdma_channel(E &e, u32 offset) { return e.gdma_channel(offset); }
+     static void pacing(E &e) { e.pacing(); }
++    static bool stopping(E &e) { return atomic_get(&e.stopping_) != 0; }
+     static bool next_timer_due(E &e, const SimState &state, u64 &due)
+     {
+         due = e.next_timer_due(state);
+diff --git a/tests/beken/test_gpio_emulator.cpp b/tests/beken/test_gpio_emulator.cpp
+index e37ff68..80b1b89 100644
+--- a/tests/beken/test_gpio_emulator.cpp
++++ b/tests/beken/test_gpio_emulator.cpp
+@@ -209,6 +209,31 @@ static bool test_legacy_extended_snapshot_migration()
+     return true;
+ }
+ 
++/* A snapshot is not loaded over a flash kept in a file (--flash-persist):
++ * its flash would be written into the file mixed with what it held (this
++ * project's). */
++static bool test_snapshot_refused_over_a_kept_flash()
++{
++    BekenEmulator *e = make_emulator(true);
++    std::string snapshot = make_temp_file("pytests_kept_", ".snap");
++    A::save_snapshot(*e, snapshot);
++    BekenEmulator *f = make_emulator(true);
++    std::string dump = make_temp_file("pytests_kept_", ".bin");
++    write_file(dump, A::physical_flash(*f).empty() ? A::raw_flash(*f) : A::physical_flash(*f));
++    std::string err;
++    PT_CHECK(f->keep_flash(dump, &err), "the flash kept: " + err);
++    PT_CHECK(!f->load_snapshot(snapshot, &err) && err.find("--snapshot-load with --flash-persist") == 0,
++             "a snapshot load refused: " + err);
++    BekenEmulator *g = make_emulator(true);
++    PT_CHECK(g->load_snapshot(snapshot, &err), "and loaded where the flash is not kept: " + err);
++    remove_file(snapshot);
++    remove_file(dump);
++    delete g;
++    delete f;
++    delete e;
++    return true;
++}
++
+ static bool test_extended_peripheral_decode_uses_logical_pins()
+ {
+     std::map<int, u32> raw;
+@@ -303,6 +328,7 @@ int gpio_emulator_tests()
+         {"test_interrupt_register_hooks_and_icu_line", test_interrupt_register_hooks_and_icu_line},
+         {"test_extended_bank_and_snapshot_payload", test_extended_bank_and_snapshot_payload},
+         {"test_legacy_extended_snapshot_migration", test_legacy_extended_snapshot_migration},
++        {"test_snapshot_refused_over_a_kept_flash", test_snapshot_refused_over_a_kept_flash},
+         {"test_extended_peripheral_decode_uses_logical_pins", test_extended_peripheral_decode_uses_logical_pins},
+         {"test_close_network_detaches_peer_callback", test_close_network_detaches_peer_callback},
+     };
+diff --git a/tests/beken/test_image_loader.cpp b/tests/beken/test_image_loader.cpp
+index ded2efe..9126563 100644
+--- a/tests/beken/test_image_loader.cpp
++++ b/tests/beken/test_image_loader.cpp
+@@ -275,6 +275,108 @@ static bool test_flash_size()
+     return true;
+ }
+ 
++/* What the stock rt_ota bootloader needs to apply an update to its own flash
++ * (this project's, not a port of a Python test): in a run that starts at the
++ * bootloader, REG_FLASH's RDID result gives the flash's size; and in any run,
++ * what is programmed or erased reaches the CPU's memory-mapped view of it,
++ * de-striped. */
++static bool test_flash_writes_reach_the_mapped_flash()
++{
++    const size_t MiB = 1024 * 1024;
++    Bytes logical(3 * MiB, (char)0xFF);
++    for (size_t i = 0; i < logical.size(); i++)
++        logical[i] = (char)(i * 7);
++    std::string err;
++    BekenEmulator *app = build_from_bytes(crc_encode(logical), chip_opts("BK7238"), 0, &err);
++    PT_CHECK(app != 0, "a CRC-framed BK7238 image builds: " + err);
++    app->setup();
++    app->mmio_read(0x00803010, 4);
++    PT_CHECK(app->memory().phys_read(0x00803010, 4) == 0, "started at the app: RDID unanswered, as upstream");
++    delete app;
++
++    BekenEmulator *emu = build_from_bytes(crc_encode(logical), chip_opts("BK7238", -1, true), 0, &err);
++    PT_CHECK(emu != 0, "a CRC-framed BK7238 image builds from its bootloader: " + err);
++    emu->setup();
++    PT_CHECK(A::physical_flash(*emu).size() == 4 * MiB, "its physical flash is 4 MiB");
++    emu->mmio_read(0x00803010, 4);
++    PT_CHECK(emu->memory().phys_read(0x00803010, 4) == 0x001c7016u, "RDID: EON, 2 << (0x16 - 1) = 4 MiB");
++
++    /* Block 16 (logical 0x200) is physical 0x220, page aligned. */
++    A::flash_erase(*emu, 0, 0x1000);
++    PT_CHECK(emu->memory().phys_read(0x200, 4) == 0xFFFFFFFFu, "an erase is seen in the mapped flash");
++    PT_CHECK(emu->memory().phys_read(0xF00, 4) == 0xFFFFFFFFu, "the whole sector's blocks, de-striped");
++    const u32 words[8] = {0x11111111u, 0x22222222u, 0x33333333u, 0x44444444u,
++                          0x55555555u, 0x66666666u, 0x77777777u, 0x88888888u};
++    A::flash_program(*emu, 0x220, words, 8);
++    PT_CHECK(emu->memory().phys_read(0x200, 4) == 0x11111111u && emu->memory().phys_read(0x21C, 4) == 0x88888888u,
++             "a program is seen in the mapped flash at its logical address");
++    PT_CHECK(emu->memory().phys_read(0x220, 4) == 0xFFFFFFFFu, "and not at its physical one");
++    u32 untouched = 0x1000 / 34 * 32 + 64;
++    PT_CHECK(emu->memory().phys_read(untouched, 1) == (u8)(untouched * 7), "beyond the sector, the flash as it was");
++    delete emu;
++
++    /* With a code key the CPU's view holds the code decrypted: a write is
++     * not mirrored into it, and a run from the bootloader is refused. */
++    KeyCoefs key;
++    key.has = true;
++    PT_CHECK(raises(crc_encode(logical), chip_opts("BK7238", -1, true), &key, "-key with --with-boot"),
++             "-key with --with-boot is refused");
++    BekenEmulator *keyed = build_from_bytes(crc_encode(logical), chip_opts("BK7238"), &key, &err);
++    PT_CHECK(keyed != 0, "a keyed run from its app builds: " + err);
++    keyed->setup();
++    u32 before = keyed->memory().phys_read(0x200, 4);
++    A::flash_erase(*keyed, 0, 0x1000);
++    PT_CHECK(keyed->memory().phys_read(0x200, 4) == before, "with a key, the CPU's view as loaded");
++    delete keyed;
++    return true;
++}
++
++/* The Beken flash outside the emulator, through the store every backend
++ * shares (flash_store.h; this project's): each change written back to the
++ * dump file, journalled, and the power cut at a chosen one ending the run. */
++static bool test_flash_changes_reach_the_store()
++{
++    const size_t MiB = 1024 * 1024;
++    Bytes logical(3 * MiB, (char)0x5A);
++    std::string path = make_temp_file("pytests_store_", ".bin");
++    std::string journal = make_temp_file("pytests_store_", ".log");
++    BuildOptions opt = chip_opts("BK7238", -1, true);
++    opt.only_uart = true;
++    std::string err;
++    write_file(path, crc_encode(logical));
++    BekenEmulator *emu = build_emulator(path, opt, 0, &err, 0, false);
++    PT_CHECK(emu != 0, "a CRC-framed BK7238 image builds: " + err);
++    Bytes physical = A::physical_flash(*emu);
++    write_file(path, physical);
++    PT_CHECK(emu->flash_store().keep(path, emu->flash_size(), &err), "the store keeps the dump file: " + err);
++    PT_CHECK(emu->flash_store().journal(journal, &err), "and journals to another: " + err);
++    PT_CHECK(emu->flash_store().cut_at("program:0x2000", &err), "the power cut armed: " + err);
++    emu->setup();
++
++    A::flash_erase(*emu, 0x1000, 0x1000);
++    Bytes kept;
++    PT_CHECK(read_file(path, kept) && kept.substr(0x1000, 0x1000) == Bytes(0x1000, (char)0xFF),
++             "an erase is written back to the dump file");
++    const u32 words[8] = {0, 0, 0, 0, 0, 0, 0, 0};
++    A::flash_program(*emu, 0x1000, words, 8);
++    PT_CHECK(read_file(path, kept) && kept.substr(0x1000, 32) == Bytes(32, '\0'), "a program too");
++    PT_CHECK(!emu->flash_store().cut() && !A::stopping(*emu), "the run goes on");
++    A::flash_program(*emu, 0x2000, words, 8);
++    PT_CHECK(emu->flash_store().cut() && emu->flash_store().cut_reason() == "power cut at program 0x002000 (change #3)",
++             "the power cut at the program armed, with the reason the run reports: " + emu->flash_store().cut_reason());
++    PT_CHECK(A::stopping(*emu), "and the run ends there");
++    PT_CHECK(!emu->has_run_error, "no error of the run's");
++    PT_CHECK(read_file(path, kept) && kept.substr(0x2000, 16) == Bytes(16, '\0')
++             && kept.substr(0x2010, 16) == physical.substr(0x2010, 16), "cut half way, as the store cuts it");
++    Bytes lines;
++    PT_CHECK(read_file(journal, lines) && lines.find("#3 program 0x002000 32 power cut half way") != Bytes::npos,
++             "each change journalled");
++    delete emu;
++    remove_file(path);
++    remove_file(journal);
++    return true;
++}
++
+ static bool layout_is(BekenEmulator *emu, const char *layout)
+ {
+     return emu && A::blecore(*emu) && A::blecore(*emu)->layout == layout;
+@@ -395,6 +497,8 @@ int image_loader_tests()
+         {"test_full_image_precedence_and_false_positive_guard", test_full_image_precedence_and_false_positive_guard},
+         {"test_flash_size", test_flash_size},
+         {"test_ble_core_selection", test_ble_core_selection},
++        {"test_flash_writes_reach_the_mapped_flash", test_flash_writes_reach_the_mapped_flash},
++        {"test_flash_changes_reach_the_store", test_flash_changes_reach_the_store},
+     };
+     int n = (int)(sizeof(tests) / sizeof(tests[0]));
+     for (int i = 0; i < n; i++) {
+diff --git a/tests/test_backends.cpp b/tests/test_backends.cpp
+index 91d888c..b037f75 100644
+--- a/tests/test_backends.cpp
++++ b/tests/test_backends.cpp
+@@ -2,6 +2,7 @@
+ #include "beken/emulator.h"
+ #include "platform.h"
+ #include "esp/esp_test_images.h"
++#include "beken/beken_crypto.h"
+ #include <stdio.h>
+ 
+ namespace {
+@@ -71,6 +72,73 @@ Bytes clock_wait_image(bool esp32)
+ }
+ }
+ 
++/* A BK7238 flash, CRC-framed as the chip keeps it: LOGICAL bytes of data. */
++Bytes framed_flash(size_t logical, char fill)
++{
++    Bytes data(logical, fill), framed;
++    for (size_t at = 0; at + 32 <= data.size(); at += 32) {
++        Bytes block = data.substr(at, 32);
++        const u16 crc = crc16(block, 0xFFFF);
++        framed += block;
++        framed += (char)(crc >> 8);
++        framed += (char)(crc & 0xff);
++    }
++    return framed;
++}
++
++/* A page program through the BK7238's flash controller, as firmware makes it:
++ * eight words, then the operation (12, page program) at ADDRESS. */
++void beken_program(BekenEmulator &emu, u32 address, u32 word)
++{
++    for (int i = 0; i < 8; ++i) emu.mmio_write(0x00803004, 4, word);
++    emu.mmio_write(0x00803000, 4, (12u << 24) | address);
++}
++
++/* The Beken backend's flash options through build_backend, as the command
++ * line gives them (flash_store.h), and how a run the power was cut in ends
++ * (run_outcome), the same as an ESP run's. */
++bool beken_flash_options(int &checks)
++{
++#define CHECK(c) do { ++checks; if (!(c)) { printf("[FAIL] backends:%d: %s\n", __LINE__, #c); return false; } } while (0)
++    BuildOptions options;
++    options.chip = "BK7238";
++    options.only_uart = true;
++    options.with_boot = true;
++    std::string error;
++    std::string path = make_temp_file("backend_beken_flash_", ".bin");
++    std::string journal = make_temp_file("backend_beken_flash_", ".log");
++    CHECK(write_file(path, framed_flash(0x3C0000, (char)0x5a)));   /* 0x3FC000 framed, the 4 MiB flash */
++    Bytes was;
++    CHECK(read_file(path, was) && was.size() == 0x3FC000);
++    options.flash_persist = path;
++    EmulatorBackend *refused = build_backend(path, options, 0, &error);
++    CHECK(!refused && contains(error, "is not the size of the flash"));   /* the dump is padded to 4 MiB */
++    CHECK(write_file(path, was + Bytes(0x400000 - was.size(), (char)0xff)));
++    options.flash_journal = journal;
++    options.cut_at = "program:0x2000";
++    EmulatorBackend *backend = build_backend(path, options, 0, &error);
++    CHECK(backend != 0 && backend->beken() != 0);
++    CHECK(backend->setup(&error));
++    std::string report;
++    CHECK(run_outcome(*backend, &report) == 0 && report.empty());
++    beken_program(*backend->beken(), 0x1000, 0);
++    Bytes kept;
++    CHECK(read_file(path, kept) && kept.substr(0x1000, 32) == Bytes(32, '\0'));   /* written back to the dump */
++    CHECK(backend->status().power_cut.empty() && run_outcome(*backend, &report) == 0);
++    beken_program(*backend->beken(), 0x2000, 0);
++    CHECK(backend->status().power_cut == "power cut at program 0x002000 (change #2)");
++    CHECK(run_outcome(*backend, &report) == 1 && report == "\n[!] power cut at program 0x002000 (change #2)\n");
++    CHECK(!backend->status().faulted);   /* a cut is no fault of the run's */
++    Bytes lines;
++    CHECK(read_file(journal, lines) && contains(lines, "#1 program 0x001000 32\n")
++          && contains(lines, "#2 program 0x002000 32 power cut half way\n"));
++    delete backend;
++    remove_file(path);
++    remove_file(journal);
++#undef CHECK
++    return true;
++}
++
+ int backend_tests()
+ {
+     int checks = 0;
+@@ -222,6 +290,7 @@ int backend_tests()
+         CHECK(clock.elapsed_us_known && clock.elapsed_us == 1000000);
+         delete backend;
+     }
++    CHECK(beken_flash_options(checks));
+ #undef CHECK
+     return checks;
+ }
