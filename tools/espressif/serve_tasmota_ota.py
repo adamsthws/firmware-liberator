@@ -42,6 +42,11 @@ def is_bridge(firmware: bytes, chip_id: int) -> bool:
     return app is not None and hashlib.sha256(firmware[WRAPPER_SIZE:]).digest() == hashlib.sha256(app).digest()
 
 
+# What it says when the device asked for none of the file: the tool then
+# waits for nothing to arrive (readout_espressif).
+NEVER_ASKED = "Device did not connect; no firmware bytes were transferred."
+
+
 def report_failure(exc: BaseException, sent: bool) -> None:
     print(f"ERROR: {exc}", file=sys.stderr)
     if not sent:
@@ -169,7 +174,7 @@ def main():
         return 1
     print(f"\nUnique firmware bytes served: {delivered.bytes_served:,}/{len(firmware):,}")
     if not delivered.sent or delivered.bytes_served == 0:
-        print("Device did not connect; no firmware bytes were transferred.")
+        print(NEVER_ASKED)
     elif not delivered.complete:
         print("WARNING: the device did not request every firmware byte.")
     return 0 if delivered.error is None and delivered.complete else 1
