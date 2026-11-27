@@ -953,9 +953,12 @@ only to its relay switching, not to a meter seeing it.
   its config names - not that those are the device's.
 - **A Linux computer only.** `beken-emu.sh computer` is a Linux container; the
   Espressif emulator's [Windows](#on-windows) set-up has no Beken counterpart yet.
-- **WPA2 alone.** The home access point's other security kinds (mixed, WPA3,
-  `esp8266-emu.sh --wifi-security`) are bekensim's, and a Beken device still
-  runs on BekenEmulator's own engine, whose access point has none.
+- **WPA2 alone, by default.** The home access point's other security kinds
+  (mixed, WPA3) are bekensim's: `beken-emu.sh --wifi-security KIND device`
+  has them on the bekensim engine (`AUTOFLASH_BEKEN_EMU_ENGINE=bekensim`,
+  [its gaps](../tools/beken/emulator/README.md#the-bekensim-engine)), and
+  the default engine, BekenEmulator's own, refuses it: its access point has
+  none.
 
 ## The ESP8266 emulator
 

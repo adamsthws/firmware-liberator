@@ -25,7 +25,8 @@
 # eWeLink, is the family's DEVICE_FAMILY names: beken (the default; its stub
 # tools/beken/emulator/cloud_stub.py, its device device.py on the Python
 # emulator, or device_bekensim.py on bekensim where DEVICE_ENGINE is
-# bekensim), or esp8266
+# bekensim, its access point advertising DEVICE_WIFI_SECURITY where that is
+# set, as an esp8266 device's), or esp8266
 # (tools/espressif/emulator/esp8266/esp8266-emu.sh), whose device is bekensim
 # on DEVICE_FLASH, joining the home Wi-Fi DEVICE_SSID with DEVICE_PASSWORD,
 # handled on its control port DEVICE_CONTROL_PORT, its chip's MAC
@@ -90,7 +91,14 @@ as_you() { setpriv --reuid="$HOST_UID" --regid="$HOST_GID" --clear-groups env HO
 case "${DEVICE_FAMILY:-beken}" in
 beken)
     supervisor=/work/tools/beken/emulator/device.py
+    security=()
     [ "${DEVICE_ENGINE:-python}" = python ] || supervisor=/work/tools/beken/emulator/device_bekensim.py
+    if [ -n "${DEVICE_WIFI_SECURITY:-}" ]; then
+        [ "${DEVICE_ENGINE:-python}" = bekensim ] || {
+            echo "device-net: DEVICE_WIFI_SECURITY is the bekensim engine's: device.py's access point advertises WPA2 alone" >&2
+            exit 2; }
+        security=(--wifi-security "$DEVICE_WIFI_SECURITY")
+    fi
     as_you python "$supervisor" --state "$STATE" --prepare
     # The stub binds the router's ports 80 and 443, so it runs as root; what it
     # makes in the state directory is yours.
@@ -102,7 +110,8 @@ beken)
     echo "The device's router, and its eWeLink, is $router." >&2
 
     exec setpriv --reuid="$HOST_UID" --regid="$HOST_GID" --clear-groups \
-        env HOME=/tmp python "$supervisor" --state "$STATE" --own-tap tap1 >> "$STATE/serial.log" 2>&1 ;;
+        env HOME=/tmp python "$supervisor" --state "$STATE" --own-tap tap1 ${security[@]+"${security[@]}"} \
+        >> "$STATE/serial.log" 2>&1 ;;
 esp8266)
     : "${DEVICE_FLASH:?}" "${DEVICE_SSID:?}" "${DEVICE_PASSWORD:?}" "${DEVICE_CONTROL_PORT:?}" "${DEVICE_OTP_MAC:?}"
     # The stub binds the router's ports 80 and 443, so it runs as root: TLS

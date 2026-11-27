@@ -115,12 +115,7 @@ while [ $# -gt 0 ]; do
     --instance=*) instance=${1#--instance=} ;;
     --rebuild) rebuild=--rebuild ;;
     --fresh) fresh=1 ;;
-    --wifi-security)
-        [ $# -ge 2 ] || { echo "--wifi-security needs a kind: wpa2, mixed or wpa3" >&2; exit 2; }
-        case "$2" in wpa2|mixed|wpa3) security=$2 ;;
-            *) echo "--wifi-security $2: wpa2, mixed or wpa3 (the home Wi-Fi has a password)" >&2; exit 2 ;;
-        esac
-        shift ;;
+    --wifi-security) security=$(wifi_security_kind "${2:-}") || exit 2; shift ;;
     -h|--help) usage ;;
     -*) echo "unknown option $1" >&2; usage ;;
     *) break ;;
@@ -133,6 +128,7 @@ if [ -n "$instance" ]; then
         || { echo "--instance takes 1-99" >&2; exit 2; }
 fi
 [ "$fresh" = 0 ] || [ "$1" = device ] || { echo "--fresh is for device" >&2; exit 2; }
+[ -z "$security" ] || [ "$1" = device ] || { echo "--wifi-security is for device" >&2; exit 2; }
 DEVICE=autoflash-esp8266-emu${instance:+-$instance}
 STATE=$EMU/state${instance:+-$instance}
 # This instance's test flash, made for its chip (flash.py instance_out).

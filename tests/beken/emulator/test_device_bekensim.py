@@ -92,6 +92,14 @@ class DeviceBekensimTests(unittest.TestCase):
             self.assertEqual([command[i + 1] for i, word in enumerate(command) if word == "--trace-pc"],
                              ["0x10000", "0x29c3c"])
 
+    def test_its_home_access_point_advertises_the_kind_given(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            module = self.module()
+            emulated = module.Device(Path(tmp), "tap0", "tap1", wifi_security="mixed")
+            command = emulated.command(1)
+            self.assertEqual(command[command.index("--wifi-security") + 1], "mixed")
+            self.assertNotIn("--wifi-security", module.Device(Path(tmp), "tap0").command(1))
+
     def test_its_time_runs_free_where_asked(self):
         with tempfile.TemporaryDirectory() as tmp:
             module, emulated = self.emulated(tmp)
@@ -162,17 +170,22 @@ class DeviceBekensimTests(unittest.TestCase):
             self.assertEqual(emulated.control.asked, [])
             self.assertNotIn("--own-tap", emulated.command(1))
 
-    def boot(self, tmp, boot, control=None, **power):
+    def boot(self, tmp, boot, control=None, unanswered=False, **power):
+        """One boot of BOOT, its control port CONTROL, or one that never
+        answers (`unanswered`, Control raising as it does then)."""
         module, emulated = self.emulated(tmp)
         control = control or FakeControl()
         if power:
             (Path(tmp) / "power").write_text(power["power"], encoding="utf-8")
+        answers = {"side_effect": OSError("bekensim ended before its control port answered")} if unanswered \
+            else {"return_value": control}
         with mock.patch.object(module.subprocess, "Popen", return_value=boot), \
-                mock.patch.object(module, "Control", return_value=control), \
+                mock.patch.object(module, "Control", **answers), \
                 mock.patch.object(module, "free_port", return_value=4321), \
                 mock.patch.object(module.device, "LOOK_EVERY", 0), \
                 mock.patch.object(module.time, "sleep"), \
                 mock.patch("builtins.print") as printed:
+            self.printed = printed.call_args_list
             emulated.run_once()
         return control, [call.args[0] for call in printed.call_args_list]
 
@@ -195,6 +208,22 @@ class DeviceBekensimTests(unittest.TestCase):
             self.assertEqual(said, ["[device] switched off; its flash is kept"])
             self.assertIn("power off", control.asked)
             self.assertTrue(control.closed)
+
+    def test_options_bekensim_refuses_end_the_device_saying_so(self):
+        # A --wifi-security kind it has none of, say: passed through as given,
+        # bekensim's own check its only one (wifi_security_kind, before it).
+        with tempfile.TemporaryDirectory() as tmp:
+            module = self.module()
+            with mock.patch.object(module, "Device") as made:
+                self.assertEqual(module.main(["--state", tmp, "--wifi-security", "wep", "--prepare"]), 0)
+            made.assert_called_once_with(Path(tmp), "tap0", None, "wep")
+            emulated = module.Device(Path(tmp), "tap0", "tap1", wifi_security="wep")
+            command = emulated.command(1)
+            self.assertEqual(command[command.index("--wifi-security") + 1], "wep")
+            with self.assertRaises(SystemExit) as ended:
+                self.boot(tmp, FakeBoot(ends_after=0, returncode=1), unanswered=True)
+            self.assertEqual(ended.exception.code, 2)
+            self.assertIn("bekensim refused how it was started (exit status 1)", str(self.printed))
 
     def test_a_control_port_lost_ends_the_boot_and_says_why(self):
         with tempfile.TemporaryDirectory() as tmp:

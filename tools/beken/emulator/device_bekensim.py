@@ -62,13 +62,15 @@ def free_port() -> int:
 class Control:
     """bekensim's control port: a command a line, its answer a line."""
 
-    def __init__(self, port: int, within: float = 10.0):
+    def __init__(self, port: int, process: subprocess.Popen, within: float = 10.0):
         deadline = time.monotonic() + within
         while True:
             try:
                 self.sock = socket.create_connection(("127.0.0.1", port), 1)
                 break
             except OSError:
+                if process.poll() is not None:
+                    raise OSError("bekensim ended before its control port answered") from None
                 if time.monotonic() > deadline:
                     raise
                 time.sleep(0.05)
@@ -90,8 +92,9 @@ class Control:
 class Device(device.Device):
     """device.Device's state folder, its device bekensim on a control port."""
 
-    def __init__(self, state: Path, tap: str, own_tap: str | None = None):
+    def __init__(self, state: Path, tap: str, own_tap: str | None = None, wifi_security: str | None = None):
         super().__init__(state, tap, own_tap)
+        self.wifi_security = wifi_security   # what the home access point advertises (--wifi-security)
         self.control: Control | None = None
         self.process: subprocess.Popen | None = None   # the boot's bekensim
 
@@ -104,6 +107,8 @@ class Device(device.Device):
                    "--net-log", str(self.state / "net.log"), "--control", str(port), "--end-at-reset"]
         if self.own_tap:
             command += ["--own-tap", self.own_tap]
+        if self.wifi_security:
+            command += ["--wifi-security", self.wifi_security]
         if device.WALL_CLOCK:
             command.append("--hold-clock")
         for address in filter(None, os.environ.get("DEVICE_TRACE", "").split(",")):
@@ -149,12 +154,19 @@ class Device(device.Device):
         self.air.mkdir(exist_ok=True)
         boot = self.process = subprocess.Popen(self.command(port), stdin=subprocess.DEVNULL)
         try:
-            self.control = Control(port)
+            self.control = Control(port, boot)
             if self.own_tap:   # the MAC the computer takes there, as bekensim gives its station
                 device.write(self.air / "station", self.station_says()["mac"] + "\n")
             self.follow_router()
             why = self.watch()
         except OSError as exc:   # its control port gone: the boot has ended
+            if self.control is None and boot.poll() is not None:
+                # Never answered: bekensim refused its options, its reason the
+                # line before (a --wifi-security kind it has none of, say).
+                self.stop_boot(boot)
+                print("[device] bekensim refused how it was started (exit status %d): the line above says why"
+                      % boot.returncode, flush=True)
+                raise SystemExit(2) from None
             why = {None: "lost (%s)" % exc, RESET: "restarted"}.get(boot.poll(), "halted")
         finally:
             self.stop_boot(boot)
@@ -194,8 +206,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--tap", default="tap0")
     parser.add_argument("--own-tap", help="a station on the device's own network, its traffic on this TAP device")
     parser.add_argument("--prepare", action="store_true", help="only make the flash, the first time")
+    parser.add_argument("--wifi-security", metavar="KIND",
+                        help="what the home access point advertises: bekensim's --wifi-security, which checks it")
     args = parser.parse_args(argv)
-    emulated = Device(args.state, args.tap, args.own_tap)
+    emulated = Device(args.state, args.tap, args.own_tap, args.wifi_security)
     if args.prepare:
         emulated.prepare()
         return 0

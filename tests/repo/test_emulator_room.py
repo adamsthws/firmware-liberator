@@ -121,6 +121,29 @@ class CopyCheckoutTests(unittest.TestCase):
 
 
 @unittest.skipIf(shutil.which("bash") is None, "no bash")
+class WifiSecurityKindTests(unittest.TestCase):
+    """wifi_security_kind, the one check of an emulated device's
+    --wifi-security for both emulators (bekensim refuses any other)."""
+
+    def test_each_kind_with_a_password_is_itself(self):
+        for kind in ("wpa2", "mixed", "wpa3"):
+            done = bash(f"wifi_security_kind {kind}")
+            self.assertEqual((done.returncode, done.stdout, done.stderr), (0, kind + "\n", ""), kind)
+
+    def test_none_given_is_refused(self):
+        done = bash("wifi_security_kind ''")
+        self.assertEqual((done.returncode, done.stdout), (2, ""))
+        self.assertIn("--wifi-security needs a kind: wpa2, mixed or wpa3", done.stderr)
+
+    def test_any_other_is_refused_open_too(self):
+        for kind in ("open", "wep", "WPA2"):
+            done = bash(f"wifi_security_kind {kind}")
+            self.assertEqual((done.returncode, done.stdout), (2, ""), kind)
+            self.assertIn(f"--wifi-security {kind}: wpa2, mixed or wpa3 (the home Wi-Fi has a password)",
+                          done.stderr)
+
+
+@unittest.skipIf(shutil.which("bash") is None, "no bash")
 class WaitForRoomTests(unittest.TestCase):
     def proc(self, free_mb, load):
         temp = tempfile.TemporaryDirectory()

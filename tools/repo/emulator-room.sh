@@ -176,6 +176,17 @@ emulator_stats_after() {
         >/dev/null 2>&1 &
 }
 
+# wifi_security_kind KIND - KIND, an emulated device's --wifi-security: what
+# its home access point advertises, bekensim's --wifi-security kinds that take
+# the home Wi-Fi's password (wpa2, mixed, wpa3); or why it is not one, status 2.
+wifi_security_kind() {
+    case "${1:-}" in
+        wpa2|mixed|wpa3) echo "$1" ;;
+        "") echo "--wifi-security needs a kind: wpa2, mixed or wpa3" >&2; return 2 ;;
+        *) echo "--wifi-security $1: wpa2, mixed or wpa3 (the home Wi-Fi has a password)" >&2; return 2 ;;
+    esac
+}
+
 # home_network_subnet - the first three numbers of $NETWORK's subnet (198.18.61,
 # say).
 # shellcheck disable=SC2153  # NETWORK is the caller's

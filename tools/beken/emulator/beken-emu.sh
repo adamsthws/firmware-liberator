@@ -83,6 +83,9 @@
 #   --fresh                   with device: the device as new - it and the computers on its
 #                             Wi-Fi stopped, its state (flash, runs, captures) deleted -
 #                             started again on Sonoff's firmware from the dump
+#   --wifi-security KIND      with device, on the bekensim engine: what its home access point
+#                             advertises, wpa2 (the default), mixed (WPA2 and WPA3) or wpa3
+#                             (SAE only, which a device cannot join), as esp8266-emu.sh's
 #
 # The image is ensured first, by python, run, device, computer and test: as it
 # is, or pulled, or built where it is not published (image.sh, which says how).
@@ -127,7 +130,7 @@ RUNS=$IMAGE
 DEVICE=autoflash-beken-emu NETWORK=autoflash-beken-emu STATE=state UI_PORT=8200
 
 usage() { sed -n "2,$(($(grep -n '^set -euo pipefail' "$0" | cut -d: -f1)-1))p" "$0" | sed 's/^# \{0,1\}//'; exit 2; }
-rebuild="" fresh=0 api=1 instance=""
+rebuild="" fresh=0 api=1 instance="" security=""
 while [ $# -gt 0 ]; do
     case "$1" in
     --instance) [ $# -ge 2 ] || { echo "--instance needs a number, 1-99" >&2; exit 2; }; instance=$2; shift ;;
@@ -135,6 +138,7 @@ while [ $# -gt 0 ]; do
     --rebuild) rebuild=--rebuild ;;
     --fresh) fresh=1 ;;
     --no-api) api=0 ;;
+    --wifi-security) security=$(wifi_security_kind "${2:-}") || exit 2; shift ;;
     --*) usage ;;
     *) break ;;
     esac
@@ -145,6 +149,10 @@ if [ -n "$instance" ]; then
     DEVICE=$DEVICE-$instance NETWORK=$NETWORK-$instance STATE=$STATE-$instance UI_PORT=$((UI_PORT + instance))
 fi
 [ "$fresh" = 0 ] || [ "${1:-}" = device ] || { echo "--fresh is for device" >&2; exit 2; }
+[ -z "$security" ] || [ "${1:-}" = device ] || { echo "--wifi-security is for device" >&2; exit 2; }
+[ -z "$security" ] || [ "$ENGINE" = bekensim ] || {
+    echo "--wifi-security is the bekensim engine's (AUTOFLASH_BEKEN_EMU_ENGINE=bekensim): the Python emulator's access point advertises WPA2 alone" >&2
+    exit 2; }
 # One this tool made is its to remove (stop); one a caller names is theirs.
 # shellcheck disable=SC2034  # read by home_network_stop
 if [ -z "${AUTOFLASH_BEKEN_EMU_NETWORK:-}" ]; then OWN_NETWORK=1; else OWN_NETWORK=0; fi
@@ -305,7 +313,8 @@ case "${1:-}" in
             -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" -e DEVICE_TRACE="${DEVICE_TRACE:-}" \
             -e DEVICE_WALL_CLOCK="${DEVICE_WALL_CLOCK:-}" \
             -e AUTOFLASH_BEKEN_EMU_FLASH_DEVICE="${AUTOFLASH_BEKEN_EMU_FLASH_DEVICE:-}" -e DEVICE_ENGINE="$ENGINE" \
-            ${home_wifi[@]+"${home_wifi[@]}"} --entrypoint bash "$RUNS" /work/tools/repo/device-net.sh >/dev/null
+            ${security:+-e DEVICE_WIFI_SECURITY="$security"} ${home_wifi[@]+"${home_wifi[@]}"} \
+            --entrypoint bash "$RUNS" /work/tools/repo/device-net.sh >/dev/null
         echo "The device is starting as $DEVICE on $NETWORK, its router at $(home_network_subnet).1; its serial output is in" >&2
         echo "${DEVICE_STATE#"$ROOT"/}/serial.log; docker stop $DEVICE ends it." >&2
         # A run needs the device in its account, which the stub only has once

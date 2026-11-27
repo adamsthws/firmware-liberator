@@ -399,9 +399,39 @@ class OptionTests(unittest.TestCase):
                 image_sh.chmod(0o755)
             Path(tmp, "captures/emulation/beken/firmwares").mkdir(parents=True)
             Path(tmp, "captures/emulation/beken/firmwares/OpenBK7238_QIO_1.18.300.bin").touch()
+            Path(tmp, "captures/emulation/beken/firmwares/Sonoff_S61s_EUPlug_WBBK_01P_V1.3.bin").touch()
             Path(tmp, "captures/dump.bin").touch()
-        with mock.patch.dict(os.environ, {"AUTOFLASH_BEKEN_EMU_ENGINE": engine}):
+            # Its home network there already, laid out as home_network makes it.
+            Path(tmp, "bin", "docker").write_text(
+                '#!/bin/sh\necho "$*" >> %s\ncase "$*" in\n'
+                '  *IPRange*) echo 198.18.61.128/25 ;;\n  *Subnet*) echo 198.18.61.0/24 ;;\nesac\n' % Path(tmp, "calls"),
+                encoding="utf-8")
+        # The computer's room not waited for (wait_for_room).
+        with mock.patch.dict(os.environ, {"AUTOFLASH_BEKEN_EMU_ENGINE": engine,
+                                          "AUTOFLASH_EMULATOR_MEMINFO": "/nonexistent"}):
             return self.run_script(*args, before=before)
+
+    def test_its_home_access_point_advertises_the_kind_given_on_bekensim(self):
+        done, calls = self.run_engine("bekensim", "--wifi-security", "mixed", "device")
+        run = next(line for line in calls.splitlines() if line.startswith("run -d"))
+        self.assertIn("-e DEVICE_WIFI_SECURITY=mixed", run)
+        done, calls = self.run_engine("bekensim", "device")
+        self.assertNotIn("DEVICE_WIFI_SECURITY", next(line for line in calls.splitlines() if line.startswith("run -d")))
+        done, calls = self.run_engine("bekensim", "--wifi-security", "open", "device")
+        self.assertEqual((done.returncode, calls), (2, ""))
+        self.assertIn("wpa2, mixed or wpa3 (the home Wi-Fi has a password)", done.stderr)
+
+    def test_another_kind_is_for_device_alone(self):
+        # As --fresh is: elsewhere it would be quietly ignored.
+        for args in (("router", "off"), ("power", "on"), ("ui",)):
+            done, calls = self.run_engine("bekensim", "--wifi-security", "mixed", *args)
+            self.assertEqual((done.returncode, calls), (2, ""), args)
+            self.assertIn("--wifi-security is for device", done.stderr)
+
+    def test_the_python_engine_refuses_another_kind(self):
+        done, calls = self.run_engine("python", "--wifi-security", "wpa3", "device")
+        self.assertEqual((done.returncode, calls), (2, ""))
+        self.assertIn("--wifi-security is the bekensim engine's", done.stderr)
 
     def test_run_is_bekensim_on_the_dump_under_its_engine(self):
         done, calls = self.run_engine("bekensim", "run", "captures/dump.bin", "--trace-pc", "0x10000")
