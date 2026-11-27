@@ -105,10 +105,11 @@ class RoundTripTests(unittest.TestCase):
                 mock.patch.object(rb, "read_whole_flash", side_effect=lambda ctx, host: order.append("read") or b"\xff" * rb.WHOLE_FLASH), \
                 mock.patch.object(rb.records, "save_beken_backup", return_value=(None, False)), \
                 mock.patch.object(rb, "revert_to_sonoff", side_effect=lambda *a: order.append("revert")), \
-                mock.patch.object(rb, "wait_for_sonoff", side_effect=lambda ctx, did: order.append("sonoff") or True), \
+                mock.patch.object(rb, "wait_for_sonoff",
+                                  side_effect=lambda ctx, did, host: order.append(("sonoff", host)) or True), \
                 mock.patch.object(rb.readout, "restoring", side_effect=lambda: order.append("restoring stage")):
             flash, info, back = rb.read_out(self.ctx, "FWSW-01-S61-BK7238", "1.0.2", self.device, self.found)
-        self.assertEqual(order, ["deliver", "wait", "read", "restoring stage", "revert", "sonoff"])
+        self.assertEqual(order, ["deliver", "wait", "read", "restoring stage", "revert", ("sonoff", "192.0.2.60")])
         self.assertEqual((len(flash), info, back), (rb.WHOLE_FLASH, {"openbeken": "obk", "chipset": "BK7238"}, True))
 
     def test_the_record_says_the_reader_stands_in_for_sonoff_until_it_is_fetched_back(self):
@@ -189,6 +190,49 @@ class WaitForOpenBekenTests(unittest.TestCase):
         asked.assert_not_called()
 
 
+class WaitForSonoffTests(unittest.TestCase):
+    def wait(self, readout_answers, online=False, wait=rb.SONOFF_WAIT):
+        """`readout_answers`: whether the readout firmware answers, in turn; the
+        last, from then on. Time passes only as the wait sleeps."""
+        self.ctx = a_ctx()
+        clock = [0.0]
+        said = list(readout_answers)
+        self.told = []
+        with mock.patch.object(rb, "own_time", side_effect=lambda: clock[0]), \
+                mock.patch.object(rb.time, "sleep", side_effect=lambda s: clock.__setitem__(0, clock[0] + s)), \
+                mock.patch.object(rb.arrival, "answering", return_value=(None, None, online)), \
+                mock.patch.object(rb.openbeken, "is_readout",
+                                  side_effect=lambda host: said.pop(0) if len(said) > 1 else said[0]), \
+                mock.patch.object(rb.output, "tell", side_effect=self.told.append), \
+                mock.patch.object(rb.output, "say"), mock.patch.object(rb.output, "event"):
+            back = rb.wait_for_sonoff(self.ctx, "1000abcdef", wait=wait, host="192.0.2.60")
+        return back, clock[0]
+
+    def test_the_readout_firmware_back_once_gone_ends_the_wait_saying_so(self):
+        # Its bootloader turned Sonoff's image down, and started it again.
+        back, waited = self.wait([True, False, True])
+        self.assertFalse(back)
+        self.assertEqual(waited, 20.0, "not the whole wait")
+        self.assertEqual(self.told, [f"    {rb.STILL_ON_READOUT}"])
+        self.assertEqual(self.ctx.state.input(rb.readout.STATE_KEY), rb.readout.REPLACED)
+
+    def test_the_readout_firmware_never_gone_ends_the_wait_once_it_had_time_to_go(self):
+        back, waited = self.wait([True])
+        self.assertFalse(back)
+        self.assertEqual(waited, rb.READOUT_GONE_BY)
+        self.assertEqual(self.told, [f"    {rb.STILL_ON_READOUT}"])
+
+    def test_a_device_on_neither_is_waited_for_and_told_to_be_switched_off_and_on(self):
+        back, waited = self.wait([False])
+        self.assertFalse(back)
+        self.assertGreaterEqual(waited, rb.SONOFF_WAIT)
+        self.assertEqual(self.told, [f"    {rb.readout.NOT_ONLINE_YET}"])
+        self.assertIsNone(self.ctx.state.input(rb.readout.STATE_KEY))
+
+    def test_one_online_again_is_back(self):
+        self.assertEqual(self.wait([True], online=True), (True, 0.0))
+
+
 class PutBackTests(unittest.TestCase):
     """A device a readout stopped part way left on the readout firmware: its
     Sonoff firmware put back by the next run."""
@@ -213,8 +257,17 @@ class PutBackTests(unittest.TestCase):
             said = rb.put_back(self.ctx, "192.0.2.60")
         asked.assert_not_called()
         self.assertEqual(rb.revert_to_sonoff.call_args.args[1:], ("192.0.2.60", self.found))
-        rb.wait_for_sonoff.assert_called_once_with(self.ctx, "1000abcdef")
+        rb.wait_for_sonoff.assert_called_once_with(self.ctx, "1000abcdef", host="192.0.2.60")
         self.assertIn("Sonoff's firmware 1.0.2 is back", said)
+
+    def test_one_still_on_the_readout_firmware_is_said_to_be(self):
+        rb.wait_for_sonoff.return_value = False
+        with mock.patch.object(rb, "saved_stock", return_value=self.found), \
+                mock.patch.object(rb.openbeken, "is_readout", return_value=True):
+            self.assertEqual(rb.put_back(self.ctx, "192.0.2.60"), rb.STILL_ON_READOUT)
+        with mock.patch.object(rb, "saved_stock", return_value=self.found), \
+                mock.patch.object(rb.openbeken, "is_readout", return_value=False):
+            self.assertIn("eWeLink has not shown it online", rb.put_back(self.ctx, "192.0.2.60"))
 
     def test_else_from_the_file_ewelink_offers_it(self):
         from tools.autoflash import account

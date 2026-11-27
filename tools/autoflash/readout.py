@@ -221,6 +221,17 @@ class Batch:
 
 # What a device not back on its Sonoff firmware still needs, said as the run ends.
 SWITCH_OFF_AND_ON = "Switch the device off and on once more: it then starts its Sonoff firmware again."
+# ... and a Beken device whose reader still stands in for Sonoff's firmware
+# (REPLACED), which switched off and on starts the reader again.
+RUN_AGAIN = "Run the readout again: it puts Sonoff's firmware back on the device."
+
+
+def still_to_do(ctx: Context, back: bool) -> str:
+    """What a device read out still needs, said as the run ends: nothing
+    where its Sonoff firmware answered again."""
+    if back:
+        return ""
+    return RUN_AGAIN if ctx.state.input(STATE_KEY) == REPLACED else SWITCH_OFF_AND_ON
 # Said by either family's readout when eWeLink has not shown the device online
 # again in the time waited.
 NOT_ONLINE_YET = "If the eWeLink app doesn't show it yet, switch it off and on once more."
@@ -864,7 +875,7 @@ def offer(ctx: Context, manifest: dict[str, Any], files: dict[str, bytes] | None
         output.say(f"    Not sent from a test run: kept in {runs.display_path(path)}.")
         ended = became(ctx)
         ended.outcome, ended.detail = KEPT, "a test run"
-        return "" if back else SWITCH_OFF_AND_ON
+        return still_to_do(ctx, back)
     return sent(ctx, data, url, path, back)
 
 
@@ -905,7 +916,7 @@ def sent(ctx: Context, data: bytes, url: str, path: Path, back: bool) -> str:
     ended.outcome, ended.detail = (UNNEEDED, "") if reference == ENOUGH else (ACCEPTED, reference)
     signup.sent_readout(ended.detail)
     output.log_only(f"    The readout: {ended.outcome}" + (f", reference {reference}." if ended.detail else "."))
-    return "" if back else SWITCH_OFF_AND_ON
+    return still_to_do(ctx, back)
 
 
 def sent_in_batch(ctx: Context, data: bytes, device: dict[str, Any], back: bool) -> str:
@@ -934,8 +945,9 @@ def sent_in_batch(ctx: Context, data: bytes, device: dict[str, Any], back: bool)
             signup.sent_readout(ended.detail)
             output.log_only(f"    {ended.name}'s readout: {ended.outcome}"
                             + (f", reference {reference}." if ended.detail else "."))
-    if not back:
-        todo.append(f"{ended.name}: {SWITCH_OFF_AND_ON[0].lower()}{SWITCH_OFF_AND_ON[1:]}")
+    needed = still_to_do(ctx, back)
+    if needed:
+        todo.append(f"{ended.name}: {needed[0].lower()}{needed[1:]}")
     return "\n".join(todo)
 
 

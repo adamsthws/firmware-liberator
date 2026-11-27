@@ -213,17 +213,35 @@ def revert_to_sonoff(ctx: Context, host: str, found: Stock) -> None:
                          unstick=lambda: openbeken.restart(host))
 
 
-def wait_for_sonoff(ctx: Context, device_id: str, wait: float = SONOFF_WAIT) -> bool:
+# The readout firmware answering this long after it was told to put Sonoff's
+# firmware back, or answering again once it had gone, was not replaced: it
+# never restarted, or the bootloader turned Sonoff's image down and started
+# it again. Fetching the image and restarting take well under this.
+READOUT_GONE_BY = 60.0
+STILL_ON_READOUT = ("The readout firmware is still on the device: Sonoff's firmware was not installed. Its "
+                    "data is read; run the readout again to put Sonoff's firmware back.")
+
+
+def wait_for_sonoff(ctx: Context, device_id: str, wait: float = SONOFF_WAIT, host: str | None = None) -> bool:
     """Wait for Sonoff's firmware to start and show online in eWeLink again.
     Whether it did; the readout is kept and sent either way. Time spent
-    waiting for a turn in the fault suite is not counted (own_time)."""
+    waiting for a turn in the fault suite is not counted (own_time). With
+    `host`, where the readout firmware answered: its answering there still
+    (READOUT_GONE_BY) ends the wait at once, the reader again standing in for
+    Sonoff's firmware (readout.REPLACED)."""
     started = own_time()
-    answered = False
+    answered = refused = gone = False
     with output.working("Waiting for Sonoff's firmware to start and rejoin eWeLink..."):
         while own_time() - started < wait:
             answered = bool(device_id) and arrival.answering(ctx, device_id)[2]
             if answered:
                 break
+            if host:
+                on_readout = openbeken.is_readout(host)
+                gone = gone or not on_readout
+                if on_readout and (gone or own_time() - started >= READOUT_GONE_BY):
+                    refused = True
+                    break
             output.progress(f"waiting for eWeLink to show the device online... {own_time() - started:.0f}s")
             time.sleep(10)
     if answered:
@@ -232,7 +250,11 @@ def wait_for_sonoff(ctx: Context, device_id: str, wait: float = SONOFF_WAIT) -> 
         output.say(f"    eWeLink shows the device online again after {round(own_time() - started)}s.")
         return True
     output.progress_clear()
-    output.tell(f"    {readout.NOT_ONLINE_YET}")
+    if refused:
+        ctx.state.set_input(readout.STATE_KEY, readout.REPLACED)
+        output.tell(f"    {STILL_ON_READOUT}")
+    else:
+        output.tell(f"    {readout.NOT_ONLINE_YET}")
     return False
 
 
@@ -274,7 +296,7 @@ def read_out(ctx: Context, name: str, version: str, device: dict[str, Any],
     readout.restoring()
     revert_to_sonoff(ctx, host, found)
     ctx.state.set_input(readout.STATE_KEY, "read")
-    back = wait_for_sonoff(ctx, device["deviceid"])
+    back = wait_for_sonoff(ctx, device["deviceid"], host=host)
     return flash, {"openbeken": str(info.get("build") or ""), "chipset": str(info.get("chipset") or "")}, back
 
 
@@ -331,8 +353,10 @@ def put_back(ctx: Context, host: str) -> str:
         raise Abort("the device is on the readout firmware, and its Sonoff firmware was found neither with a "
                     "backup on this computer nor in what eWeLink offers it")
     revert_to_sonoff(ctx, host, found)
-    if device_id and wait_for_sonoff(ctx, device_id):
+    if device_id and wait_for_sonoff(ctx, device_id, host=host):
         return (f"Sonoff's firmware {found.version} is back on the device. To send in its readout, "
                 "run the readout again.")
+    if openbeken.is_readout(host):
+        return STILL_ON_READOUT
     return (f"Sonoff's firmware {found.version} was put back on the device, but eWeLink has not shown it online "
             "yet: switch it off and on.")
