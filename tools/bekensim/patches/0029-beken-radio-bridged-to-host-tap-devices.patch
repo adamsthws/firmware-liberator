@@ -1,0 +1,275 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Adam Matthews <52178922+adamsthws@users.noreply.github.com>
+Date: Fri, 27 Nov 2026 16:04:57 +0000
+Subject: [PATCH] beken: the device's radio bridged to host TAP devices
+
+A Beken device on the emulators' own home network needs its Wi-Fi peer's
+network to be the host's, not the built-in one, as the Python emulator's
+patch 0005 made it and as the ESP backend has it from 0016: --net-tap
+IFACE puts the home access point's network on that TAP device, the device
+then a station on the host's network, its address from the host's DHCP
+server; --own-tap IFACE adds a station beside it that joins the network
+the device raises of its own, its traffic on that TAP device.
+
+The backend opens both and keeps them for the run; the emulator attaches a
+peer on any WifiNet (attach_wifi_peer_on). The station's MAC is one value
+for every backend (own_network_station_mac, tapnet.h), the one the ESP
+backend gave it.
+
+test_a_peer_on_a_tap_device (test_gpio_emulator.cpp) and the backend's
+TAP refusal (beken_flash_options, test_backends.cpp) fail without it.
+---
+ src/beken/beken_backend.cpp        | 32 ++++++++++++++++++++++--------
+ src/beken/emulator.h               |  9 ++++++++-
+ src/beken/emulator_build.cpp       | 19 ++++++++++++++++++
+ src/esp/esp_backend.cpp            |  2 +-
+ src/tapnet.h                       |  4 ++++
+ tests/beken/test_gpio_emulator.cpp | 24 ++++++++++++++++++++++
+ tests/test_backends.cpp            | 13 ++++++++++++
+ 7 files changed, 93 insertions(+), 10 deletions(-)
+
+diff --git a/src/beken/beken_backend.cpp b/src/beken/beken_backend.cpp
+index fd3ec91..7a912c0 100644
+--- a/src/beken/beken_backend.cpp
++++ b/src/beken/beken_backend.cpp
+@@ -1,16 +1,24 @@
+ #include "emulator_backend.h"
+ #include "beken/emulator.h"
+ #include "net_log.h"
++#include "tapnet.h"
+ 
+ namespace {
+ class BekenBackend : public EmulatorBackend {
+     BekenEmulator *machine_;
+     BackendInfo info_;
+     NetLog net_log_;
++    /* The peers' networks on host TAP devices (--net-tap, --own-tap), owned. */
++    TapNet *home_tap_, *own_tap_;
+ public:
+     explicit BekenBackend(BekenEmulator *machine)
+-        : machine_(machine) { backend_info(machine->chip->name, info_); }
+-    ~BekenBackend() { machine_->close_network(); delete machine_; }
++        : machine_(machine), home_tap_(0), own_tap_(0) { backend_info(machine->chip->name, info_); }
++    ~BekenBackend() { machine_->close_network(); delete machine_; delete home_tap_; delete own_tap_; }
++    bool open_taps(const BuildOptions &options, std::string *err) {
++        if (!options.net_tap.empty() && !(home_tap_ = TapNet::open(options.net_tap, err))) return false;
++        if (!options.own_tap.empty() && !(own_tap_ = TapNet::open(options.own_tap, err))) return false;
++        return true;
++    }
+     const BackendInfo &info() const { return info_; }
+     bool setup(std::string *err) {
+         if (machine_->flash_empty()) {
+@@ -59,8 +67,17 @@ public:
+                           const std::string &pcap, const StrList &http_gets,
+                           const std::vector<std::pair<std::string, Bytes> > &mqtt_pubs,
+                           const std::vector<Bytes> &tls_psks, bool tuya_legacy_identity_psk) {
+-        machine_->attach_wifi_peer(role, ssid, channel, peer_mac, passphrase, forwards, net_out,
+-                                   pcap, http_gets, mqtt_pubs, tls_psks, tuya_legacy_identity_psk);
++        if (home_tap_) {
++            machine_->net_log("[NET] the device's Ethernet is bridged to the host's TAP device");
++            machine_->attach_wifi_peer_on(home_tap_, role, ssid, channel, peer_mac, passphrase, pcap);
++        } else {
++            machine_->attach_wifi_peer(role, ssid, channel, peer_mac, passphrase, forwards, net_out,
++                                       pcap, http_gets, mqtt_pubs, tls_psks, tuya_legacy_identity_psk);
++        }
++        /* A station on the device's own network, when it raises one: a
++         * computer that can join it, its traffic on the host's TAP device. */
++        if (own_tap_)
++            machine_->attach_wifi_peer_on(own_tap_, "sta", "", channel, own_network_station_mac(), "", "");
+     }
+     WifiPeer *wifi_peer() { return machine_->home_peer(); }
+     void set_pcap_ip(const std::string &path) { machine_->set_pcap_ip(path); }
+@@ -83,9 +100,8 @@ EmulatorBackend *build_beken_backend(const std::string &path, const BuildOptions
+         if (err) *err = "--psram-mb is not supported by the Beken backend.";
+         return 0;
+     }
+-    if (options.control_port >= 0 || !options.net_tap.empty() || !options.own_tap.empty() || options.hold_clock ||
+-        !options.otp_mac.empty()) {
+-        if (err) *err = "--control, --net-tap, --own-tap, --hold-clock and --otp-mac are not supported by the Beken backend yet.";
++    if (options.control_port >= 0 || options.hold_clock || !options.otp_mac.empty()) {
++        if (err) *err = "--control, --hold-clock and --otp-mac are not supported by the Beken backend yet.";
+         return 0;
+     }
+     BekenEmulator *machine = build_emulator(path, options, key, err, log, save_decrypted, exception_type);
+@@ -102,7 +118,7 @@ EmulatorBackend *build_beken_backend(const std::string &path, const BuildOptions
+         return 0;
+     }
+     BekenBackend *backend = new BekenBackend(machine);
+-    if (!options.net_log.empty() && !backend->log_to(options.net_log, err)) {
++    if ((!options.net_log.empty() && !backend->log_to(options.net_log, err)) || !backend->open_taps(options, err)) {
+         delete backend;
+         return 0;
+     }
+diff --git a/src/beken/emulator.h b/src/beken/emulator.h
+index 287a7fb..9be4cd5 100644
+--- a/src/beken/emulator.h
++++ b/src/beken/emulator.h
+@@ -21,6 +21,7 @@ class BleCore;
+ class MacHw;
+ class WifiPeer;
+ class WifiAir;
++class WifiNet;
+ struct TxInfo;
+ namespace netstack {
+ class NetStack;
+@@ -298,7 +299,13 @@ public:
+                                const std::string &pcap, const StrList &http_gets,
+                                const std::vector<std::pair<std::string, Bytes> > &mqtt_pubs,
+                                const std::vector<Bytes> &tls_psks, bool tuya_legacy_identity_psk);
++    /* The same, its network NET rather than the built-in one: a host TAP
++     * device (tapnet.h), which the caller keeps and closes after this. */
++    WifiPeer *attach_wifi_peer_on(WifiNet *net, const std::string &role, const std::string &ssid, int channel,
++                                  const Bytes &peer_mac, const std::string &passphrase, const std::string &pcap);
+     void close_network();
++    /* One of the emulator's own lines: to the net sink, else the console. */
++    void net_log(const std::string &msg);
+     void set_pcap_ip(const std::string &path);
+     /* The home network's peer (the first attached), or 0. */
+     WifiPeer *home_peer() const { return wifi_peer_; }
+@@ -441,7 +448,6 @@ private:
+ 
+     /* helpers */
+     void print_line(const std::string &s); /* _print */
+-    void net_log(const std::string &msg);
+     void uart_write(const Bytes &data);
+     void note_uart_tx(int port, u8 b);
+     void pacing();       /* pacing_inner + the EMU_MAX_INSNS cap */
+@@ -525,6 +531,7 @@ private:
+     /* Wi-Fi peer <-> MAC <-> IP-stack callback trampolines (ctx = this). */
+     static const u64 NET_LATENCY_US = 3000;
+     static bool wifi_on_tx(void *ctx, const Bytes &frame, const TxInfo &info);
++    WifiPeer *on_the_air(WifiPeer *peer);
+     static void wifi_inject(void *ctx, const Bytes &frame, int decr);
+     static void wifi_net_log(void *ctx, const std::string &msg);
+     static u64 wifi_now_us(void *ctx);
+diff --git a/src/beken/emulator_build.cpp b/src/beken/emulator_build.cpp
+index 79aa7e3..54592f1 100644
+--- a/src/beken/emulator_build.cpp
++++ b/src/beken/emulator_build.cpp
+@@ -229,6 +229,25 @@ WifiPeer *BekenEmulator::attach_wifi_peer(const std::string &role, const std::st
+                                   &BekenEmulator::wifi_net_log, this, role.empty() ? "auto" : role,
+                                   ssid, channel, pcap, &BekenEmulator::wifi_now_us, this,
+                                   NET_LATENCY_US, passphrase);
++    return on_the_air(peer);
++}
++
++WifiPeer *BekenEmulator::attach_wifi_peer_on(WifiNet *net, const std::string &role, const std::string &ssid,
++                                             int channel, const Bytes &peer_mac, const std::string &passphrase,
++                                             const std::string &pcap)
++{
++    if (!wifimac_)
++        return 0;
++    Bytes mac = peer_mac.empty() ? Bytes("\x02\x00\x00\x00\x00\x01", 6) : peer_mac;
++    WifiPeer *peer = new WifiPeer(mac, net, &BekenEmulator::wifi_inject, this, &BekenEmulator::wifi_net_log, this,
++                                  role.empty() ? "auto" : role, ssid, channel, pcap, &BekenEmulator::wifi_now_us,
++                                  this, NET_LATENCY_US, passphrase);
++    return on_the_air(peer);
++}
++
++/* PEER on the air beside any already there; the first is the home network's. */
++WifiPeer *BekenEmulator::on_the_air(WifiPeer *peer)
++{
+     wifimac_->on_tx = &BekenEmulator::wifi_on_tx;
+     wifimac_->on_tx_ctx = this;
+     if (!wifi_air_)
+diff --git a/src/esp/esp_backend.cpp b/src/esp/esp_backend.cpp
+index e9fff2e..d2fbfe9 100644
+--- a/src/esp/esp_backend.cpp
++++ b/src/esp/esp_backend.cpp
+@@ -375,7 +375,7 @@ public:
+         if (own_tap_) {
+             /* A station on the device's own network, when it raises one: a
+              * computer that can join it, its traffic on the host's TAP device. */
+-            wifi_air_.add(new WifiPeer(Bytes("\x02\x53\x36\x30\x00\x02", 6), own_tap_, &EspBackend::wifi_inject, this,
++            wifi_air_.add(new WifiPeer(own_network_station_mac(), own_tap_, &EspBackend::wifi_inject, this,
+                                        &EspBackend::wifi_net_log, this, "sta", "", channel, "",
+                                        &EspBackend::wifi_now_us, this, 0, ""));
+         }
+diff --git a/src/tapnet.h b/src/tapnet.h
+index aac0af7..aff404f 100644
+--- a/src/tapnet.h
++++ b/src/tapnet.h
+@@ -52,6 +52,10 @@ private:
+     u64 to_host_, to_device_, dropped_;
+ };
+ 
++/* The station on a device's own network (--own-tap), every backend's: the
++ * MAC the computer joining that network takes. */
++inline Bytes own_network_station_mac() { return Bytes("\x02\x53\x36\x30\x00\x02", 6); }
++
+ int tapnet_tests();
+ 
+ #endif
+diff --git a/tests/beken/test_gpio_emulator.cpp b/tests/beken/test_gpio_emulator.cpp
+index c960e02..b2efe59 100644
+--- a/tests/beken/test_gpio_emulator.cpp
++++ b/tests/beken/test_gpio_emulator.cpp
+@@ -9,6 +9,10 @@
+  * C++ snapshot round trip (save_snapshot -> load_snapshot), and the legacy
+  * pre-GpioModel snapshot is a C++ snapshot without its state section. */
+ #include "beken/pytests.h"
++#include "tapnet.h"
++
++#include <sys/socket.h>
++#include <unistd.h>
+ #include "beken/periph.h"
+ #include "beken/wifimac.h"
+ #include "wifipeer.h"
+@@ -350,6 +354,25 @@ static bool test_several_peers_and_frames_nobody_hears()
+     return true;
+ }
+ 
++/* A peer whose network is a host TAP device (tapnet.h; this project's):
++ * the home network's, behind no built-in network. */
++static bool test_a_peer_on_a_tap_device()
++{
++    int fds[2];
++    PT_CHECK(socketpair(AF_UNIX, SOCK_DGRAM, 0, fds) == 0, "a datagram pair stands in for the TAP device");
++    TapNet *tap = new TapNet(fds[0], "tap-test");
++    BekenEmulator *e = make_emulator(false, true);
++    WifiPeer *peer = e->attach_wifi_peer_on(tap, "ap", "HomeNet", 1, Bytes(), "", "");
++    PT_CHECK(peer && A::wifi_peer(*e) == peer && peer->net == 0, "the home peer, on the TAP device");
++    WifiPeer *station = e->attach_wifi_peer_on(tap, "sta", "", 1, own_network_station_mac(), "", "");
++    PT_CHECK(station && A::wifi_peer(*e) == peer, "a station beside it");
++    e->close_network();
++    delete e;
++    delete tap;
++    close(fds[1]);
++    return true;
++}
++
+ static bool test_close_network_detaches_peer_callback()
+ {
+     /* Python fakes the peer and the MAC; here a real peer is attached and
+@@ -385,6 +408,7 @@ int gpio_emulator_tests()
+         {"test_legacy_snapshot_keeps_the_slow_tick", test_legacy_snapshot_keeps_the_slow_tick},
+         {"test_extended_peripheral_decode_uses_logical_pins", test_extended_peripheral_decode_uses_logical_pins},
+         {"test_close_network_detaches_peer_callback", test_close_network_detaches_peer_callback},
++        {"test_a_peer_on_a_tap_device", test_a_peer_on_a_tap_device},
+         {"test_several_peers_and_frames_nobody_hears", test_several_peers_and_frames_nobody_hears},
+     };
+     int n = (int)(sizeof(tests) / sizeof(tests[0]));
+diff --git a/tests/test_backends.cpp b/tests/test_backends.cpp
+index 3ef817e..0a4e4da 100644
+--- a/tests/test_backends.cpp
++++ b/tests/test_backends.cpp
+@@ -135,6 +135,19 @@ bool beken_flash_options(int &checks)
+     CHECK(read_file(journal, lines) && contains(lines, "#1 program 0x001000 32\n")
+           && contains(lines, "#2 program 0x002000 32 power cut half way\n"));
+     delete backend;
++
++    /* The peers' networks on host TAP devices: one that is not there is
++     * refused with why, as the ESP backend refuses it. */
++    options.flash_persist.clear();
++    options.flash_journal.clear();
++    options.cut_at.clear();
++    options.net_tap = "autoflash-no-such-tap";
++    CHECK(!build_backend(path, options, 0, &error) && (contains(error, "TAP device autoflash-no-such-tap")
++          || contains(error, "/dev/net/tun")));
++    options.net_tap.clear();
++    options.own_tap = "autoflash-no-such-tap";
++    CHECK(!build_backend(path, options, 0, &error) && (contains(error, "TAP device autoflash-no-such-tap")
++          || contains(error, "/dev/net/tun")));
+     remove_file(path);
+     remove_file(journal);
+ #undef CHECK
