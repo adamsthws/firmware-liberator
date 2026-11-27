@@ -18,7 +18,7 @@ import re
 from typing import Any, TYPE_CHECKING
 
 from tools.autoflash import __version__, failures, hostsys, interrupt, kinds, openbeken, records, routes, runs
-from tools.autoflash import prompts, report
+from tools.autoflash import helper_protocol, prompts, report, wifi_security
 from tools.autoflash.routes import arrival
 from tools.espressif import identity_check, layouts as espressif_layouts
 from tools.ewelink.firmware_name import A_NAME
@@ -408,6 +408,7 @@ def payload(ctx: Context, report_id: str, seconds: float, resumed: bool, ending:
         "back_after_power_cycle": back,
         "offers": offers_info(ctx),
         "table_refused": table_refused(state),
+        "home_wifi": home_wifi(state, kind),
         "stock_check": stock_check(state.input(arrival.STOCK_CHECK)),
         # Whether the identity in the backup C3 took could be rebuilt from the
         # account record, as outcomes alone (identity.check_backup).
@@ -429,6 +430,23 @@ def table_refused(state: Any) -> dict[str, str] | None:
     if not (isinstance(sha, str) and re.fullmatch(r"[0-9a-f]{64}", sha) and at in TABLE_PLACES):
         return None
     return {"sha256": sha, "at": at}
+
+
+def home_wifi(state: Any, kind: kinds.Kind | None) -> dict[str, Any] | None:
+    """What the helper said the device's network asks to join (one of
+    helper_protocol.SECURITIES, or wifi_security.UNKNOWN), on which chip,
+    and whether the run was refused for it (wifi_security.require_joinable):
+    None for a run that never asked, as one that ran no helper. Never the
+    network's name. The firmware it was refused for is the report's own."""
+    found = state.input(wifi_security.HOME_WIFI) or {}
+    security, refused = found.get("security"), found.get("refused")
+    if kind is None or security not in HOME_WIFI_SECURITIES or not isinstance(refused, bool):
+        return None
+    return {"security": security, "chip": kind.chip, "refused": refused}
+
+
+# What home_wifi says of a network's security.
+HOME_WIFI_SECURITIES = (*helper_protocol.SECURITIES, wifi_security.UNKNOWN)
 
 
 def offers_info(ctx: Context) -> dict[str, Any]:

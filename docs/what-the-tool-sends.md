@@ -42,6 +42,12 @@ stages people choose to stop at, and which devices people want supported next: s
   out as the tool expects), or the one in Sonoff's update file for it, a
   hash of that table and where it was read, so the project hears of it: a
   table is the same on every device of a model, so it says nothing of yours.
+- **What your Wi-Fi asks to join**, as the tool's installer found it: its
+  security as a word (`wpa2`, `wpa2/wpa3`, `wpa3-only`, `unknown` and the
+  like), the device's chip, and whether the run stopped because the firmware
+  you chose is not known to join a network offering WPA3 alone. Never the
+  network's name or password. It tells the project how many people such a
+  network holds back, and on which chip.
 - **The conversion:** the firmware it went from and to, whether a backup of
   Sonoff's firmware was taken, whether the power meter kept its calibration,
   and, going back to Sonoff's firmware, where the eWeLink identity came from

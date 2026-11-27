@@ -135,6 +135,9 @@ const COLUMNS = (report, hash, day, held) => {
     // The partition table the run refused (alerts.js tells the maintainer of a new one).
     table_refused_sha256: report.table_refused?.sha256 ?? null, table_refused_at: report.table_refused?.at ?? null,
     identity_check_platform: report.identity_check?.platform ?? null,
+    // What the helper said the home network asks (alerts.js tells the maintainer of runs refused for it).
+    home_wifi_security: report.home_wifi?.security ?? null, home_wifi_chip: report.home_wifi?.chip ?? null,
+    home_wifi_refused: flag(report.home_wifi?.refused ?? null),
     quarantined: Number(held !== null),
   };
 };

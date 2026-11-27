@@ -17,6 +17,7 @@ const WRITTEN = {
   "0004_report_details_as_columns.sql": "feb5a113fa27832bc8dcc06cf51688f568d92aec7a846a072a30e65df231f570",
   "0005_released_reports.sql": "c66629f23b60d8876128ac038d45262ac1fadf6ebd03fb5b3a8b68ba11b76b9a",
   "0006_identity_checks.sql": "b4bfd6076c75e32df4885abe56de10c7abeb3d5a922268b3fa70005f6ae26a89",
+  "0007_home_wifi.sql": "54ca44921993c9a91f20d3ef4f482301446c41a71952ac803ef68bd49136cb5a",
 };
 
 test("the migrations are numbered one after another, from 0001", () => {
@@ -97,6 +98,18 @@ test("migration 0006 keeps every report, with no identity check, and takes check
   [{ id: "run", identity_check_platform: null }, { id: "readout", identity_check_platform: null }]);
   db.db.exec("INSERT INTO identity_checks VALUES ('run', 'frame_params.deviceid', 'yes')");
   assert.deepEqual(all("SELECT * FROM identity_checks"), [{ id: "run", field: "frame_params.deviceid", outcome: "yes" }]);
+});
+
+test("migration 0007 keeps every report, with no home network said", () => {
+  const db = d1({ migrated: false });
+  migrate(db, migrations().slice(0, 6));
+  const needed = db.db.prepare(`SELECT name, type FROM pragma_table_info('reports')
+    WHERE "notnull" AND dflt_value IS NULL AND name != 'id'`).all();
+  db.db.prepare(`INSERT INTO reports (id, ${needed.map((column) => column.name).join(", ")})
+    VALUES ('run', ${needed.map((column) => (column.type === "INTEGER" ? "0" : "'x'")).join(", ")})`).run();
+  migrate(db, ["0007_home_wifi.sql"]);
+  assert.deepEqual({ ...db.db.prepare("SELECT id, home_wifi_security, home_wifi_chip, home_wifi_refused FROM reports")
+    .get() }, { id: "run", home_wifi_security: null, home_wifi_chip: null, home_wifi_refused: null });
 });
 
 test("a database is ready only once it has the newest migration", async () => {

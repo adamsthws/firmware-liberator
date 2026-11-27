@@ -208,9 +208,15 @@ def schema() -> dict[str, Any]:
             # its SHA-256, and where it was read.
             "table_refused": nullable(record({"sha256": string("^[0-9a-f]{64}$", 64),
                                               "at": words(*report_data.TABLE_PLACES)})),
+            # What the helper said the device's network asks to join, the
+            # chip, and whether the run was refused for it
+            # (report_data.home_wifi): sent from 4.0.0.
+            "home_wifi": nullable(record({"security": words(*report_data.HOME_WIFI_SECURITIES),
+                                          "chip": words(*sorted({kind.chip for kind in kinds.EVERY})),
+                                          "refused": {"type": "boolean"}})),
             "stock_check": stock_check,
             "identity_check": identity,
-        }, optional=("offers", "table_refused", "stock_check", "identity_check")),
+        }, optional=("offers", "table_refused", "home_wifi", "stock_check", "identity_check")),
     }
 
 

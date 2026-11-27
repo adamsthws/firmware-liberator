@@ -15,6 +15,23 @@ from tools.repo import release_notes, update_firmware as uf
 ROOT = Path(__file__).resolve().parents[2]
 
 
+class SavePinsTests(unittest.TestCase):
+    def test_a_pin_moved_past_the_wpa3_tables_check_is_said(self):
+        pins = json.loads(uf.FIRMWARE_JSON.read_text(encoding="utf-8"))
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "firmware.json"
+            with mock.patch.object(uf, "FIRMWARE_JSON", path), mock.patch("builtins.print") as printed:
+                uf.save_pins(pins)
+                printed.assert_not_called()
+                pins["espressif"]["esp32"]["tasmota"]["version"] = "16.1.0"
+                uf.save_pins(pins)
+            self.assertEqual(json.loads(path.read_text(encoding="utf-8")), pins)
+        said = [call.args[0] for call in printed.call_args_list]
+        self.assertEqual(len(said), 1, said)
+        self.assertTrue(said[0].startswith("WPA3: Tasmota on the esp32: the WPA3 table"), said[0])
+        self.assertIn("check the entry again", said[0])
+
+
 class IncludedFilesTests(unittest.TestCase):
     def test_a_configs_includes_are_listed(self):
         config = "esphome:\n  name: x\n  includes:\n    - a.h\n    - b.h\n  on_boot:\n    - priority: 1\n"

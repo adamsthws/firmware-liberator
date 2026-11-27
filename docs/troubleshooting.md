@@ -318,13 +318,19 @@ by itself.
 **"Your Wi-Fi offers WPA3 alone, which ... cannot join"**
 
 The installer joined your Wi-Fi, or tried to, and found it offers WPA3
-alone, with no WPA2 beside it. Some firmware the tool installs cannot join
-such a network, or nobody has yet seen it do so
+alone, with no WPA2 beside it. A router in transition mode, offering WPA2
+and WPA3, is not this, whatever its link with the installer uses. Some
+firmware the tool installs cannot join such a network
 (`tools/autoflash/wifi_security.py` says which, and why), and once installed
 it would never answer. The tool stops before writing any of it, with the
 device on its installer. Set your router to accept WPA2 as well (often called
 WPA2/WPA3, or transition mode) and run again, or choose a firmware the
-message says joins it.
+message says joins it: run again from Sonoff's firmware, the tool asks which
+firmware again; from another, run again with `--new`.
+
+Where nobody has yet seen the firmware join such a network (on a Beken
+device, either), the tool says so and asks whether to go on, no being the
+answer if you just press Enter; a run with `--unattended` stops.
 
 **"Device model is ..., not one this tool converts"**
 
