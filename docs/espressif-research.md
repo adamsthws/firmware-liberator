@@ -998,6 +998,113 @@ start at `0x18`. An NSPanel file has 3 names, an SPM 2. A Beken file has the
 same wrapper inside its
 [FOTA container](beken-research.md#the-fota-download-container).
 
+## Starting an app at any link (ESP8266)
+
+Seen in the ESP8266 emulator, with Sonoff's boot_v1.7 from the S26's dump
+and a throw-away ESP8266_RTOS_SDK v3.4 station (not the helper) packed in
+the `ea` format (`tools/espressif/esp8266_image.py`):
+
+- **boot.bin starts an RTOS v3 app at user1 (0x1000) and user2 (0x81000)**
+  in normal mode, and at another address (0xA6000 was tried) in enhanced
+  mode (`tools/espressif/esp8266_boot.py` sets both). The app's entry is a
+  shim: boot.bin leaves no address in `a2` and the flash cache off, so it
+  turns the cache on (the ROM's `Cache_Read_Enable(0, 0, 1)`, the first
+  megabyte mapped), reads the magic at its own link and calls the SDK's
+  `call_start_cpu` with the `e9` part's address. Without that call the
+  emulator stops at its first read of its own flash (`flash cache
+  disabled`), which the chip could not read either.
+- **Who turns the flash cache on:** the chip starts with it off, and
+  Sonoff's boot.bin and Arduino's eboot load what they start through SPI
+  reads, never turning it on. Sonoff's 3.8.2 (from user1) and Tasmota each
+  call `Cache_Read_Enable(0, 0, 1)` first thing, from their own IRAM. The RTOS
+  SDK v3.4 bootloader sets the cache's register itself before it starts its
+  app, which then calls the ROM's `Cache_Read_Disable` and `Cache_Read_Enable`
+  around each flash write. All four boot in the emulator, its cache off
+  until then.
+- **Its third argument is the cache's size** (ESP8266_RTOS_SDK's
+  `SOC_CACHE_SIZE`: 1 for 32 KB, 0 for 16 KB). The NONOS firmwares' 1 fits
+  their 32 KB of IRAM. The throw-away shim's `(0, 0, 1)` chose 32 KB for an
+  RTOS v3.4 app built for 16 KB, whose heap runs to 0x4010C000: on the chip
+  the cache takes 0x40108000 to 0x4010BFFF from under it. The emulator now
+  stops at the first access there (`IRAM 0x40108000-0x4010bfff is the flash
+  cache's`); the helper's entry passes `SOC_CACHE_SIZE`.
+- **The IROM block is the `e9` file's bytes from 16 on**, the headers between
+  its flash segments kept: esptool's segments are mapped in place, so the
+  second one's data lies 8 bytes past the address its header names. Taken
+  as segments and joined, every string was 4 or 8 bytes off. The block is
+  padded so the `e9` part starts 16-aligned, as gen_appbin.py's are.
+- **Building it:** each link is a build of its own, the app's own objects
+  rebuilt too (`APP_OFFSET` is also a C macro). Assertions disabled
+  (`ASSERTIONS_DISABLE`) take the SDK's start-up with them: its
+  `assert(xTaskCreate(...))` is compiled out, and nothing runs; `SILENT`
+  keeps it. With no NVS partition `esp_mac_init` fails unless NVS is
+  stubbed, opens succeeding and reads finding nothing: the MAC then comes
+  from the OTP. Kconfig switches, SAE compiled out and that stub: 290 KB.
+- **An image that will not load** (a spoilt magic) is tried four times in
+  all, counted `5a5a5a01`, `5a5a5a02`, then "reboot to try backup bin":
+  in normal mode the other user slot starts, in enhanced mode the fallback
+  address.
+- **The flag choosing the live parameter copy is its first byte**: 0 names
+  the first copy, anything else the second, so an erased flag names the
+  second (0xFE000 on 1 MB). A change writes the copy not live, erases the
+  flag's sector, then writes the flag word. Its commit point depends on the
+  direction. From the second copy to the first (flag 1 to 0) it is the
+  flag's first byte written 0: a cut half way through the word, that byte
+  already 0, starts the new copy, which is whole by then. From the first to
+  the second (0 to 1) it is the erase: the erased flag already names the new
+  copy. Both directions were cut (below).
+- **Tasmota's shape:** from 0xA6000, `tasmota.bin` 16.0.0 (full) written
+  from 0x2000 on, then its 0x1000 sector, then sector 0 with its first 8
+  bytes last: eboot starts Tasmota, which takes the OTP's MAC. From user2
+  the full image cannot be written so: it reaches 0xA2DB0, over user2.
+  `tasmota-lite.bin` 16.0.0 (519,376 B, to 0x7ECD0) can, the same way, with
+  only boot.bin's normal mode under it: the route for a boot.bin not known.
+- **eboot's copy rewrites sector 0 first.** Tasmota's own update ends in
+  one: it stages the new image, leaves eboot a command in RTC memory (copy
+  it to 0x0, Arduino's `eboot_command.h`) and restarts. eboot then erases
+  and writes each sector from 0x0 up, its own first, prints `@cp:0` and
+  starts what it copied, inflating a `.bin.gz` as it goes. Tasmota lite
+  16.0.0 updated itself so to `tasmota.bin.gz` 16.0.0 from the router
+  (`Upgrade 1`): staged from 0x88000 to 0xFA8A0, the journal shows sector 0
+  erased and written before any other, and the full build started, the
+  flash then equal to `tasmota.bin`. A way back from Tasmota through its
+  own update therefore has a window from its start: a power cut takes the
+  command with RTC memory, and what is left until the copy ends starts
+  nothing.
+
+Power cut at each write ([cut-at](../tools/espressif/emulator/esp8266/README.md#handling-it-while-it-runs)),
+then started again:
+
+| Moving | Cut at | What starts |
+|---|---|---|
+| user2 to user1, flag 1 to 0 | a body block | user2 |
+| | the other parameter copy, half written | user2 |
+| | the flag sector erased | user2 (the erased flag names the second copy, the old one) |
+| | the flag word, half written | user1 (the new copy) |
+| user1 to 0xA6000, flag 1 to 0 | a body block | user1 |
+| | the other parameter copy | user1 |
+| | the flag word, half written | 0xA6000 |
+| user1 to 0xA6000, flag 0 to 1 | the other parameter copy, half written | user1 |
+| | the flag sector erased | 0xA6000 (the erased flag names the second copy, the new one) |
+| | the flag word, half written | 0xA6000 |
+| 0xA6000 to Tasmota | 0x1000 erased | 0xA6000 |
+| | a body block | 0xA6000 |
+| | the 0x1000 sector, half written | 0xA6000 |
+| | sector 0 erased | nothing: the brick window |
+| | sector 0's body, half written | nothing |
+| | sector 0's first 8 bytes, half written | nothing |
+| user2 to Tasmota lite | 0x1000 erased | user2 |
+| | a body block | user2 |
+| | the 0x1000 sector, half written | user2 |
+| | sector 0 erased | nothing: the brick window |
+| | sector 0's body, half written | nothing |
+| | sector 0's first 8 bytes, half written | nothing |
+| Tasmota lite to full, eboot's copy to 0x0 | sector 0 erased, its first write | nothing |
+| | the 0x1000 sector, half written | nothing: eboot restarts over and over, its command gone |
+
+Until sector 0, boot.bin still starts the app the parameters name, whatever
+is half written at 0x1000: it checks only the image it starts.
+
 ## What a backup logs
 
 `tools/espressif/device_facts.py` logs the chip and its revision, secure boot,
