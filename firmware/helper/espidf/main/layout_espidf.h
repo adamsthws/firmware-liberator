@@ -19,4 +19,11 @@
 /* One entry of the partition table: sizeof(esp_partition_info_t). */
 #define TABLE_ENTRY_SIZE 32
 
+/* Whether a POST /restart?into=`at` may go ahead (plat_start_into): the
+ * core's one link (core_one_link_start_into), and not where the boot
+ * selection names the other app slot, `other` at `other_at` (NULL for none),
+ * holding a copy of this helper, which a restart would start instead.  Why
+ * not in `why`. */
+bool layout_start_into(uint32_t at, bool new_table, const char *other, uint32_t other_at, char *why, size_t room);
+
 #endif

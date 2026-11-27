@@ -51,10 +51,10 @@ PROGRAMS = {
     "http_tests": ([TESTS / "http_tests.c", CORE / "helper_http_sockets.c"], [CORE]),
 }
 # A platform short of room, as helper_core.h lets one be built: the core's own
-# SHA-256, a smaller write and stacks of its own, and what may be left out
-# left out.
+# SHA-256, a smaller write and stacks of its own, what may be left out left
+# out, and a Wi-Fi of its own that joins no network offering WPA3 alone.
 SMALL_PLATFORM = ["-DHELPER_OWN_SHA256=1", "-DWRITE_LIMIT=0x2000", "-DSERVER_STACK=4096", "-DWATCH_STACK=2560",
-                  "-DRESTART_STACK=1536", "-DHELPER_RESTART_AGAIN=0", "-DHELPER_PAGE=0"]
+                  "-DRESTART_STACK=1536", "-DHELPER_RESTART_AGAIN=0", "-DHELPER_PAGE=0", "-DHELPER_JOINS_WPA3=0"]
 HTTP_FLAGS = ["-DTIMEOUT_S=3", "-DPEER_CLOSES_WITHIN_S=1", "-DHEAD_WITHIN_S=2", "-DDRAIN_WITHIN_S=4",
               "-DLISTEN_ON=INADDR_LOOPBACK"]
 FLAGS = ["-std=c99", "-D_DEFAULT_SOURCE", "-Wall", "-Wextra", "-Werror", "-pthread", "-g", f"-I{TESTS}"]
@@ -130,6 +130,10 @@ class HelperCoreTests(unittest.TestCase):
 
     def test_the_core_as_a_platform_short_of_room_builds_it(self):
         self.passes(self.built("core_tests", *SMALL_PLATFORM), TESTS / "core_tests.c", str(self.work))
+
+    def test_the_core_on_flash_of_another_size(self):
+        # FAKE_FLASH_SIZE, for a chip with more flash or less (the default 4 MiB's layouts fit 8 MiB).
+        self.passes(self.built("core_tests", "-DFAKE_FLASH_SIZE=0x800000"), TESTS / "core_tests.c", str(self.work))
 
     def test_the_core_on_a_bk7238s_layout(self):
         self.passes(self.built("beken_tests"), TESTS / "beken_tests.c", str(self.work))

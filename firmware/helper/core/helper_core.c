@@ -21,8 +21,8 @@
  * Before any restart of its own away from it it erases that sector and reads
  * it back clear (clear_wifi_sector): the firmware it starts never finds the
  * password left behind, and a helper the bootloader falls back to raises its
- * own network.  A restart into itself again (again=1) keeps it, as a power
- * cut does.
+ * own network.  A restart into itself again (again=1, or into= one of its own
+ * links) keeps it, as a power cut does.
  *
  * What each chip makes of the flash - its bootloader, its table, what starts
  * next - is its platform's (helper_platform.h); nothing here names a chip.
@@ -97,8 +97,16 @@ static volatile bool s_have_home;
 static wifi_details_t s_given_config;
 static volatile bool s_try_given;
 typedef enum { GIVEN_NONE, GIVEN_TRYING, GIVEN_JOINED, GIVEN_NOT_FOUND, GIVEN_REFUSED, GIVEN_NO_ADDRESS,
-               GIVEN_FAILED, GIVEN_UNHEARD } given_t;
+               GIVEN_FAILED, GIVEN_UNHEARD, GIVEN_WPA3_ONLY } given_t;
 static volatile given_t s_given;
+/* What the network given asks to join, as the try found it, joined or not
+ * (network_security). */
+static volatile wifi_security_t s_given_security;
+/* What the home network asks, found by a scan the first time /status is
+ * asked once it is joined, and kept until the station is set to join again
+ * (join_home): SECURITY_UNKNOWN until then. */
+static volatile wifi_security_t s_home_security;
+static volatile bool s_home_scanned;
 /* Details given that joined and nothing has reached the helper through yet
  * (GIVEN_UNHEARD_MS), and the home network's before them, to go back to. */
 static volatile bool s_given_unheard;
@@ -288,7 +296,13 @@ static bool read_range(hp_req *req, uint32_t *at, uint32_t *length, uint32_t *si
     }
     char query[96];
     uint32_t from = 0, count = *size;
-    if (hp_query(req, query, sizeof(query)) == 0) {
+    const int got = hp_query(req, query, sizeof(query));
+    if (got == HP_QUERY_CUT) {
+        hp_status(req, STATUS_MALFORMED);
+        send_text(req, "A range is at= and len=, in bytes.\n");
+        return false; /* never the whole flash for a range cut short */
+    }
+    if (got == 0) {
         char none[2];
         bool has_at = query_value(query, "at", none, sizeof(none)) != QUERY_NONE;
         bool has_len = query_value(query, "len", none, sizeof(none)) != QUERY_NONE;
@@ -371,8 +385,68 @@ static const char *given_text(void)
     case GIVEN_NO_ADDRESS: return "not joined: the network gave no address";
     case GIVEN_FAILED: return "not joined";
     case GIVEN_UNHEARD: return "not joined: it joined, but nothing reached it there, as on a guest network";
+    case GIVEN_WPA3_ONLY: return "not joined: it offers WPA3 alone, which this helper cannot join";
     default: return NULL;
     }
+}
+
+/* A network's security as /status says it, after what came of it, "(...)";
+ * NULL where it is not known.  The computer goes by these words
+ * (helper_protocol.SECURITIES; a test keeps them alike). */
+static const char *security_text(wifi_security_t security)
+{
+    switch (security) {
+    case SECURITY_OPEN: return "open";
+    case SECURITY_WEP: return "wep";
+    case SECURITY_WPA: return "wpa";
+    case SECURITY_WPA2: return "wpa2";
+    case SECURITY_WPA2_WPA3: return "wpa2/wpa3";
+    case SECURITY_WPA3: return "wpa3-only";
+    default: return NULL;
+    }
+}
+
+/* What a network asks, from what each of its access points asks: the least of
+ * them, as a station that can join any of them joins one that asks least.
+ * A network some of whose access points offer WPA3 and others WPA2 is in
+ * transition mode as a whole, WPA2 or WPA3 (SECURITY_WPA2_WPA3), and WPA3
+ * alone only where every one asks it.  SECURITY_UNKNOWN where none is told. */
+static wifi_security_t least_security(const wifi_security_t *found, int count)
+{
+    wifi_security_t least = SECURITY_UNKNOWN;
+    bool wpa3 = false;
+    for (int i = 0; i < count; i++) {
+        if (found[i] == SECURITY_UNKNOWN) {
+            continue;
+        }
+        wpa3 = wpa3 || found[i] >= SECURITY_WPA2_WPA3;
+        if (least == SECURITY_UNKNOWN || found[i] < least) {
+            least = found[i];
+        }
+    }
+    return least == SECURITY_WPA2 && wpa3 ? SECURITY_WPA2_WPA3 : least;
+}
+
+/* The access points of a home network a scan keeps, the rest left: a home
+ * network has a few at most. */
+#define SCAN_MOST 8
+
+/* What the network `network` names asks, from a scan for it (plat_wifi_scan),
+ * joined or not: never the joined link's own security, which on a router in
+ * transition mode says SAE, what was negotiated. */
+static wifi_security_t network_security(const wifi_details_t *network)
+{
+    wifi_security_t found[SCAN_MOST];
+    const int count = plat_wifi_scan(network, found, SCAN_MOST);
+    return least_security(found, count < 0 ? 0 : count > SCAN_MOST ? SCAN_MOST : count);
+}
+
+/* The station set to join `details`, as the home network: what that network
+ * asks is scanned for again once it is joined (s_home_scanned). */
+static void join_home(const wifi_details_t *details)
+{
+    s_home_scanned = false;
+    plat_wifi_home(details);
 }
 
 #if HELPER_PAGE
@@ -389,14 +463,30 @@ static const char INDEX_WIFI[] =
     "<input name=password type=password placeholder=Password maxlength=64> "
     "<button>Join it</button></form><p>";
 
+/* The same in words, for the page, after "the network asks for ". */
+static const char *security_words(wifi_security_t security)
+{
+    switch (security) {
+    case SECURITY_OPEN: return "no password";
+    case SECURITY_WEP: return "WEP";
+    case SECURITY_WPA: return "WPA";
+    case SECURITY_WPA2: return "WPA2";
+    case SECURITY_WPA2_WPA3: return "WPA2 or WPA3";
+    case SECURITY_WPA3: return "WPA3 alone";
+    default: return NULL;
+    }
+}
+
 static int root_handler(hp_req *req)
 {
     hp_type(req, "text/html");
     hp_header(req, "Cache-Control", "no-store");
     const char *given = given_text();
+    const char *security = given != NULL && s_given != GIVEN_TRYING ? security_words(s_given_security) : NULL;
     const char *parts[] = {INDEX_HEAD, plat_page_fallback(), INDEX_WIFI,
                            given != NULL ? "The last details given: " : "", given != NULL ? given : "",
-                           plat_page_form()};
+                           security != NULL ? "; the network asks for " : "", security != NULL ? security : "",
+                           given != NULL ? "." : "", plat_page_form()};
     for (size_t i = 0; i < sizeof(parts) / sizeof(parts[0]); i++) {
         if (parts[i][0] == 0) {
             continue; /* a chunk of nothing ends the answer */
@@ -457,28 +547,41 @@ static int info_handler(hp_req *req)
     return hp_send(req, info.text, info.used < info.room ? info.used : info.room);
 }
 
-/* Plain-text state for the host: which networks the bridge is on, and what
- * the last Wi-Fi details given came to.  No Wi-Fi name or password. */
-static int status_handler(hp_req *req)
+/* Plain-text state for the host, into `body` (`room` bytes, cut short where
+ * it does not fit): which networks the bridge is on, and what the last Wi-Fi
+ * details given came to.  No Wi-Fi name or password. */
+static void status_text(char *body, size_t room)
 {
-    char body[256];
+    info_t status = {.text = body, .used = 0, .room = room};
     uint32_t ip = plat_wifi_ip();
-    int used;
     if (ip != 0) {
+        if (!s_home_scanned) {
+            s_home_security = network_security(&s_sta_config);
+            s_home_scanned = true;
+        }
         const uint8_t *octet = (const uint8_t *)&ip;
-        used = snprintf(body, sizeof(body), BRIDGE_NAME "\nhome network: joined %d.%d.%d.%d\n", octet[0], octet[1],
-                        octet[2], octet[3]);
+        const char *security = security_text(s_home_security);
+        core_info_add(&status, BRIDGE_NAME "\nhome network: joined %d.%d.%d.%d%s%s%s\n", octet[0], octet[1],
+                      octet[2], octet[3], security != NULL ? " (" : "", security != NULL ? security : "",
+                      security != NULL ? ")" : "");
     } else {
-        used = snprintf(body, sizeof(body), BRIDGE_NAME "\nhome network: %s\n",
-                        plat_wifi_trying() ? "joining" : "not joined");
+        core_info_add(&status, BRIDGE_NAME "\nhome network: %s\n", plat_wifi_trying() ? "joining" : "not joined");
     }
     const char *given = given_text();
     if (given != NULL) {
-        used += snprintf(body + used, sizeof(body) - used, "wifi given: %s\n", given);
+        const char *security = s_given != GIVEN_TRYING ? security_text(s_given_security) : NULL;
+        core_info_add(&status, "wifi given: %s%s%s%s\n", given, security != NULL ? " (" : "",
+                      security != NULL ? security : "", security != NULL ? ")" : "");
     }
     if (!plat_has_fallback()) {
-        snprintf(body + used, sizeof(body) - used, "fallback: none - nothing but this helper would start\n");
+        core_info_add(&status, "fallback: none - nothing but this helper would start\n");
     }
+}
+
+static int status_handler(hp_req *req)
+{
+    char body[320];
+    status_text(body, sizeof(body));
     hp_type(req, "text/plain");
     hp_header(req, "Cache-Control", "no-store");
     return send_text(req, body);
@@ -736,20 +839,53 @@ bool core_restart_soon(void)
     return plat_task("restart", RESTART_STACK, delayed_restart);
 }
 
-/* Whether the query says again=1: a restart as switching the device off and
- * on would make, whatever starts next (restart_handler).  It names nothing
- * to start, so a restart into a slot or link named in the query, should a
- * platform need one, is a key of its own beside it. */
-static bool restart_again(hp_req *req)
+/* What a POST /restart asks for (restart_handler): plain, the next start
+ * whatever it is; again=1, as switching the device off and on would, what a
+ * power cut would start; or into=<address>, this helper's link that begins
+ * there, which the platform starts (plat_start_into).  again=1 is the link it
+ * runs from, as a power cycle has it: a Beken bootloader trying a whole image
+ * in the slot again among it, which into= never is. */
+typedef enum { RESTART_PLAIN, RESTART_AGAIN, RESTART_INTO, RESTART_MALFORMED } restart_t;
+
+static restart_t restart_asked(hp_req *req, uint32_t *into)
 {
 #if HELPER_RESTART_AGAIN
-    char query[32], value[4];
-    return hp_query(req, query, sizeof(query)) == 0 && query_value(query, "again", value, sizeof(value)) == QUERY_FOUND &&
-           strcmp(value, "1") == 0;
+    char query[48], value[4];
+    const int got = hp_query(req, query, sizeof(query));
+    if (got == HP_QUERY_CUT) {
+        return RESTART_MALFORMED; /* into= may be in what was cut: never taken for a plain restart */
+    }
+    if (got != 0) {
+        return RESTART_PLAIN;
+    }
+    if (query_value(query, "into", value, sizeof(value)) != QUERY_NONE) {
+        return query_number(query, "into", into) ? RESTART_INTO : RESTART_MALFORMED;
+    }
+    return query_value(query, "again", value, sizeof(value)) == QUERY_FOUND && strcmp(value, "1") == 0
+               ? RESTART_AGAIN
+               : RESTART_PLAIN;
 #else
     (void)req; /* left out of this platform's build: refused as plain POST /restart is */
-    return false;
+    (void)into;
+    return RESTART_PLAIN;
 #endif
+}
+
+bool core_one_link_start_into(uint32_t at, bool new_table, char *why, size_t room)
+{
+    uint32_t own_start, own_end;
+    plat_own_image(&own_start, &own_end);
+    if (new_table) {
+        snprintf(why, room, "The partition table is another than this helper started on, and it chooses what "
+                 "starts: not restarting.\n");
+        return false;
+    }
+    if (at != own_start) {
+        snprintf(why, room, "This helper starts only at 0x%08lx, where it runs: not restarting.\n",
+                 (unsigned long)own_start);
+        return false;
+    }
+    return true;
 }
 
 static int restart_handler(hp_req *req)
@@ -764,22 +900,35 @@ static int restart_handler(hp_req *req)
      * device not taking a step can start it afresh unasked: what starts is
      * what a power cut would start - this helper again, or on a Beken device
      * the bootloader trying a whole image in the slot again - and nothing of
-     * the run's record is written, so it is never taken for leaving.  Where
-     * that is this helper again, its Wi-Fi sector is kept, as a power cut
-     * keeps it, and it rejoins the network with it: only a restart away from
-     * the helper erases it. */
+     * the run's record is written, so it is never taken for leaving.  With
+     * into=, a link of this helper's own, which the platform checks it starts,
+     * and nothing else would.  Where what starts is this helper, its Wi-Fi
+     * sector is kept, as a power cut keeps it, and it rejoins the network with
+     * it: only a restart away from the helper erases it. */
     const char *label = NULL;
-    uint32_t next_at = 0;
+    uint32_t next_at = 0, into = 0;
     const bool next = plat_next_start(&label, &next_at);
     char table[65];
     const bool new_table = s_start_table[0] != 0 && flash_digest(plat_table_at(), SECTOR, table) &&
                            strcmp(table, s_start_table) != 0;
-    const bool again = restart_again(req);
-    if (!next && !new_table && !again) {
+    const restart_t asked = restart_asked(req, &into);
+    if (asked == RESTART_MALFORMED) {
+        return core_refuse(req, STATUS_MALFORMED, "A restart into a link is into=, its address: not restarting.\n");
+    }
+    char why[160];
+    if (asked == RESTART_INTO && next) {
+        return core_refuse(req, STATUS_UNSAFE, "The next start is %s at 0x%08lx, not this helper: not restarting.\n",
+                           label, (unsigned long)next_at);
+    }
+    if (asked == RESTART_INTO && !plat_start_into(into, new_table, why, sizeof(why))) {
+        return core_refuse(req, STATUS_UNSAFE, "%s", why);
+    }
+    if (asked == RESTART_PLAIN && !next && !new_table) {
         hp_status(req, STATUS_UNSAFE);
         return send_text(req, "The next start would be this bridge again: not restarting.\n");
     }
-    if ((next || new_table) && !core_clear_wifi_sector()) {
+    const bool away = asked != RESTART_INTO && (next || new_table);
+    if (away && !core_clear_wifi_sector()) {
         hp_status(req, STATUS_FAILED);
         return send_text(req, "The Wi-Fi details did not clear: not restarting.\n");
     }
@@ -788,7 +937,9 @@ static int restart_handler(hp_req *req)
         return send_text(req, "Could not begin the restart: not restarting.\n");
     }
     char body[96];
-    if (again) {
+    if (asked == RESTART_INTO) {
+        snprintf(body, sizeof(body), "Restarting into this helper at 0x%08lx.\n", (unsigned long)into);
+    } else if (asked == RESTART_AGAIN) {
         snprintf(body, sizeof(body), "Restarting, as switching the device off and on would.\n");
     } else if (new_table) {
         snprintf(body, sizeof(body), "Restarting on the new partition table.\n");
@@ -902,7 +1053,7 @@ static bool try_given(bool home_after)
     s_try_given = false;
     plat_unlock();
     log_info("trying the Wi-Fi details given");
-    plat_wifi_home(&details);
+    join_home(&details);
     if (joined_within(GIVEN_TRY_MS)) {
         s_before_config = s_sta_config;
         s_had_home = s_have_home;
@@ -910,17 +1061,22 @@ static bool try_given(bool home_after)
         s_given_unheard = true;
         s_sta_config = details;
         s_have_home = true;
+        s_given_security = s_home_security = network_security(&details);
+        s_home_scanned = true;
         s_given = GIVEN_JOINED;
         memset(&details, 0, sizeof(details));
         log_info("joined with the Wi-Fi details given");
         return true;
     }
-    memset(&details, 0, sizeof(details));
     const uint8_t reason = plat_wifi_reason();
-    s_given = given_failure(reason);
+    /* Found by a scan, the try stopped: so the computer learns what the network
+     * asks even of details that did not join. */
+    s_given_security = network_security(&details);
+    memset(&details, 0, sizeof(details));
+    s_given = !HELPER_JOINS_WPA3 && s_given_security == SECURITY_WPA3 ? GIVEN_WPA3_ONLY : given_failure(reason);
     if (home_after) {
         log_warn("the Wi-Fi details given did not join (reason %u); the home network again", reason);
-        plat_wifi_home(&s_sta_config);
+        join_home(&s_sta_config);
     } else {
         log_warn("the Wi-Fi details given did not join (reason %u); the bridge's own again", reason);
         own_network();
@@ -947,6 +1103,7 @@ static void station_watch(void *unused)
             if (s_given_unheard) {
                 s_given_unheard = false;
                 s_sta_config = s_before_config;
+                s_home_scanned = false;
                 s_have_home = s_had_home;
                 memset(&s_before_config, 0, sizeof(s_before_config));
                 s_given = GIVEN_UNHEARD;
@@ -968,7 +1125,7 @@ static void station_watch(void *unused)
                 continue; /* nothing to try, or someone is using the bridge's own network */
             }
             log_info("nobody on the bridge's own network; trying the home network again");
-            plat_wifi_home(&s_sta_config);
+            join_home(&s_sta_config);
             if (joined_within(HOME_RETRY_FOR_MS)) {
                 log_info("back on the home network; the bridge's own is down");
                 break; /* watch it again, as at start-up */
@@ -1020,6 +1177,7 @@ static int wifi_handler(hp_req *req)
         memcpy(s_given_config.ssid, ssid, ssid_len);
         memcpy(s_given_config.password, password, password_len);
         s_given = GIVEN_TRYING;
+        s_given_security = SECURITY_UNKNOWN;
         s_try_given = taken = true;
     }
     plat_unlock();

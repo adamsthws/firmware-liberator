@@ -278,7 +278,56 @@ bool plat_wifi_own_joined(void)
     return s_own && s_own_joined > 0;
 }
 
+/* LibreTiny's auth modes (the SDK's security types, as LibreTiny maps them:
+ * a WPA3 one alone or with WPA2 - its beken-72xx securityTypeToAuthMode has
+ * no other, no WPA3 of the longer hash as ESP-IDF's EXT_PSK) as the core says
+ * them; enterprise and WAPI unknown, as no firmware the computer installs is
+ * given those. */
+static wifi_security_t security_of(WiFiAuthMode mode)
+{
+    switch (mode) {
+    case WIFI_AUTH_OPEN: return SECURITY_OPEN;
+    case WIFI_AUTH_WEP: return SECURITY_WEP;
+    case WIFI_AUTH_WPA:
+    case WIFI_AUTH_WPA_PSK: return SECURITY_WPA;
+    case WIFI_AUTH_WPA2:
+    case WIFI_AUTH_WPA2_PSK:
+    case WIFI_AUTH_WPA_WPA2_PSK: return SECURITY_WPA2;
+    case WIFI_AUTH_WPA2_WPA3_PSK: return SECURITY_WPA2_WPA3;
+    case WIFI_AUTH_WPA3_PSK: return SECURITY_WPA3;
+    default: return SECURITY_UNKNOWN;
+    }
+}
+
+/* A blocking scan (WiFi.scanNetworks), those of the name kept.  Not joined,
+ * the station's try is stopped first, as on ESP-IDF; joined, the link stays
+ * up. */
+int plat_wifi_scan(const wifi_details_t *network, wifi_security_t *found, int most)
+{
+    if (s_ip == 0) {
+        s_trying = false;
+        WiFi.disconnect();
+    }
+    char ssid[sizeof(network->ssid) + 1] = {0};
+    memcpy(ssid, network->ssid, sizeof(network->ssid));
+    int kept = 0;
+    const int16_t count = WiFi.scanNetworks(false);
+    for (int16_t i = 0; i < count && kept < most; i++) {
+        if (WiFi.SSID(i) == ssid) {
+            found[kept++] = security_of(WiFi.encryptionType(i));
+        }
+    }
+    WiFi.scanDelete();
+    return kept;
+}
+
 /* ---- the system ---- */
+
+/* One link, where it runs in place, as the core's (core_one_link_start_into). */
+bool plat_start_into(uint32_t at, bool new_table, char *why, size_t room)
+{
+    return core_one_link_start_into(at, new_table, why, room);
+}
 
 int64_t plat_uptime_us(void)
 {

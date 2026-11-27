@@ -48,6 +48,8 @@ static void reset(void)
     memset(&s_before_config, 0, sizeof(s_before_config));
     s_have_home = s_try_given = s_given_unheard = s_heard = s_had_home = false;
     s_given = GIVEN_NONE;
+    s_given_security = s_home_security = SECURITY_UNKNOWN;
+    s_home_scanned = false;
     s_start_table[0] = 0;
     s_given_yet = s_heard_yet = false;
 }

@@ -15,8 +15,10 @@ typedef struct hp_req hp_req;
 /* hp_recv's answer where nothing came within the server's receive timeout. */
 #define HP_TIMEOUT (-3)
 
-/* The query after "?", whole: 0, or -1 where there is none or it does not
- * fit `room` (then truncated). */
+/* The query after "?", whole: 0; -1 where there is none; HP_QUERY_CUT where
+ * it does not fit `room` (then truncated), which a handler never takes for
+ * none. */
+#define HP_QUERY_CUT (-2)
 int hp_query(hp_req *req, char *text, size_t room);
 /* The body's length, from its Content-Length. */
 size_t hp_body_length(hp_req *req);

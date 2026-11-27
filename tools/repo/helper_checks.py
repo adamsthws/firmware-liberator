@@ -78,7 +78,8 @@ class Device:
 def protocol_checks(device: Device, check: Check, *, table_at: int, free_at: int, own_start: int) -> str:
     """The checks every chip's helper passes, whatever its layout: reads, the
     refusals of a write badly formed or planned for another table, its bytes
-    checked, written once and read back, erased; `free_at`, two sectors
+    checked, written once and read back, erased, and of a restart into what is
+    no link of its own; `free_at`, two sectors
     any write may reach, and the table's sector where the layout says.  The
     table's SHA-256, as a write names it."""
     code, page = device.ask("/")
@@ -134,6 +135,14 @@ def protocol_checks(device: Device, check: Check, *, table_at: int, free_at: int
     check("an erase not whole sectors refused", device.erase(free_at, 0x800, table)[0] == helper_protocol.UNSAFE, b"")
     check("an erase badly formed refused",
           device.ask(f"/erase?at={free_at:#x}&table={table}", b"")[0] == helper_protocol.MALFORMED, b"")
+    _, status = device.ask("/status")
+    home = helper_protocol.status_line(status.decode("utf-8", "replace"), helper_protocol.HOME)
+    check(f"/status says what the network it is on asks, where it can tell ({home[1] if home else 'no line'})",
+          home is not None and home[0].startswith("joined "), status)
+    code, said = device.ask(f"/restart?into={own_start + plans.SECTOR:#x}", b"")
+    check("a restart into what is no link of its own refused", code == helper_protocol.UNSAFE, said)
+    code, said = device.ask("/restart?into=ota_0", b"")
+    check("a restart into a link badly named refused", code == helper_protocol.MALFORMED, said)
     return table
 
 

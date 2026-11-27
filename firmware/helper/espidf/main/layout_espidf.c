@@ -47,3 +47,16 @@ bool plat_vital(uint32_t at)
 {
     return at < TABLE_END;
 }
+
+bool layout_start_into(uint32_t at, bool new_table, const char *other, uint32_t other_at, char *why, size_t room)
+{
+    if (!core_one_link_start_into(at, new_table, why, room)) {
+        return false;
+    }
+    if (other != NULL) {
+        snprintf(why, room, "The next start is %s at 0x%08lx, a copy of this helper: not restarting.\n", other,
+                 (unsigned long)other_at);
+        return false;
+    }
+    return true;
+}

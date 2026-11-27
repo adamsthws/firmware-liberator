@@ -281,6 +281,17 @@ bool plat_next_start(const char **label, uint32_t *at)
     return true;
 }
 
+/* One link, the slot it runs from, as the core's (core_one_link_start_into);
+ * and, there being two app slots here, not where the boot selection names the
+ * other, holding a copy of this helper (POST /update of itself), which a
+ * restart would start instead (layout_start_into). */
+bool plat_start_into(uint32_t at, bool new_table, char *why, size_t room)
+{
+    const esp_partition_t *boot = esp_ota_get_boot_partition();
+    const bool other = boot != NULL && boot->address != s_running->address && app_verifies(boot);
+    return layout_start_into(at, new_table, other ? boot->label : NULL, other ? boot->address : 0, why, room);
+}
+
 const char *plat_page_fallback(void)
 {
     return fallback_slot() != NULL ? INDEX_FALLBACK : INDEX_NO_FALLBACK;
@@ -898,6 +909,52 @@ bool plat_wifi_own_joined(void)
 {
     wifi_sta_list_t joined = {0};
     return esp_wifi_ap_get_sta_list(&joined) == ESP_OK && joined.num > 0;
+}
+
+/* ESP-IDF's auth modes as the core says them; the enterprise ones, WAPI's and
+ * OWE's unknown, as no firmware the computer installs is given those.  WPA3's
+ * EXT_PSK modes (SAE with the longer hash, or both) are WPA3 alone too: no
+ * WPA2 beside them. */
+static wifi_security_t security_of(wifi_auth_mode_t mode)
+{
+    switch (mode) {
+    case WIFI_AUTH_OPEN: return SECURITY_OPEN;
+    case WIFI_AUTH_WEP: return SECURITY_WEP;
+    case WIFI_AUTH_WPA_PSK: return SECURITY_WPA;
+    case WIFI_AUTH_WPA2_PSK:
+    case WIFI_AUTH_WPA_WPA2_PSK: return SECURITY_WPA2;
+    case WIFI_AUTH_WPA2_WPA3_PSK: return SECURITY_WPA2_WPA3;
+    case WIFI_AUTH_WPA3_PSK:
+    case WIFI_AUTH_WPA3_EXT_PSK:
+    case WIFI_AUTH_WPA3_EXT_PSK_MIXED_MODE: return SECURITY_WPA3;
+    default: return SECURITY_UNKNOWN;
+    }
+}
+
+/* What a scan finds, kept static, out of the calling task's small stack. */
+static wifi_ap_record_t s_scanned[8];
+
+/* A blocking scan for the name.  Not joined, the station's try is stopped
+ * first: a scan is refused while it connects.  Joined, it scans beside the
+ * link, which stays up. */
+int plat_wifi_scan(const wifi_details_t *network, wifi_security_t *found, int most)
+{
+    if (s_sta_ip == 0) {
+        s_sta_trying = false;
+        esp_wifi_disconnect();
+    }
+    uint8_t ssid[sizeof(network->ssid) + 1] = {0};
+    memcpy(ssid, network->ssid, sizeof(network->ssid));
+    const wifi_scan_config_t config = {.ssid = ssid};
+    uint16_t count = sizeof(s_scanned) / sizeof(s_scanned[0]);
+    if (esp_wifi_scan_start(&config, true) != ESP_OK || esp_wifi_scan_get_ap_records(&count, s_scanned) != ESP_OK) {
+        return 0;
+    }
+    int kept = 0;
+    for (uint16_t i = 0; i < count && kept < most; i++) {
+        found[kept++] = security_of(s_scanned[i].authmode);
+    }
+    return kept;
 }
 
 /* ---- the system ---- */

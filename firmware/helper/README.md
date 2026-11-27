@@ -327,6 +327,22 @@ step it sent again and again restarts it so, once, and sends that step afresh
 (`tools/autoflash/restart.py`), where it would otherwise ask you to switch the
 device off and on.
 
+`POST /restart?into=<address>` is the same restart named by where it starts:
+a link of the helper's own, which the platform checks is what starts next
+(`plat_start_into`), and refused (409) otherwise - another firmware starting
+next, or an address that is no link of the helper's. Its Wi-Fi sector is kept,
+as for any restart into the helper itself. ESP-IDF's helper and LibreTiny's
+each have one link, the one they run from (`core_one_link_start_into`), so
+`into=` names that alone, on the table it started on; ESP-IDF's also refuses
+where its boot selection names a copy of itself in the other slot, which would
+start instead (`layout_start_into`, in `layout_espidf.c` for the host tests to
+try). A query too long to read whole is refused (400), never taken for a plain
+restart, as a range read's is never taken for the whole flash. A platform with links at more than one address starts the one
+named (`helper_protocol.Helper.restart_into_link`). `again=1` stays as it was:
+what a power cut would start, a whole Beken image in the slot among it, which
+`into=` never names. Both are left out together where a platform sets
+`HELPER_RESTART_AGAIN` to 0.
+
 **The run's record of itself.** The computer keeps a small record of the run
 on the device - the kind, the firmware it goes to, its options, whether a
 backup was taken (`tools/autoflash/run_record.py`) - so a computer with no
@@ -386,7 +402,29 @@ what came of them on a line `wifi given: ` (`trying`, `joined`, or `not
 joined` with why: no network of that name, refused as the password may be
 wrong, no address given, nothing reached it there), and the page says the
 same, declaring UTF-8 so that a name typed on it comes as the computer would
-send it. A leave of its own (`WIFI_REASON_ASSOC_LEAVE`, Wi-Fi stopped to
+send it.
+
+What a network asks to join follows in brackets (`security_text`): `open`,
+`wep`, `wpa`, `wpa2`, `wpa2/wpa3`, or `wpa3-only` for WPA3 alone, after the
+home network's address (`home network: joined 192.168.99.50 (wpa2)`) and
+after what details given came to (`wifi given: not joined: refused, the
+password may be wrong (wpa3-only)`), and nothing where the platform cannot
+tell. It comes from a scan for the network's name (`plat_wifi_scan`), never
+from the link joined, which says what was negotiated - SAE, on a router in
+transition mode - not what the network asks: the core takes the least any of
+its access points asks (`least_security`), so one offering WPA2 or WPA3, or
+one WPA2 beside another WPA3 alone, is `wpa2/wpa3`, and `wpa3-only` only
+where every one asks it. Joined, the scan is made the first time `/status`
+is asked, the link kept up, and kept until the station is set to join again;
+a try that did not join stops the station and scans, so it is said even of
+details that never joined. The page says it in words ("the network asks for
+WPA3 alone"). The helper decides nothing by it: some firmware the computer
+installs cannot join a network offering WPA3 alone, and the computer refuses
+it before anything of it is written (`tools/autoflash/wifi_security.py`, its
+table and the evidence beside it). A platform whose own Wi-Fi cannot join one
+sets `HELPER_JOINS_WPA3` to 0, and a try of such a network then says so
+(`not joined: it offers WPA3 alone, which this helper cannot join`), as its
+station's own reason would not. A leave of its own (`WIFI_REASON_ASSOC_LEAVE`, Wi-Fi stopped to
 change networks) is no reason a try did not join: its event can come late. The details are kept in memory only, never in flash
 (before the backup nothing of Sonoff's may change), so a restart forgets
 them and the computer gives them again; neither the name nor the password is
@@ -439,9 +477,12 @@ writes no more than; the stacks of the core's tasks (`SERVER_STACK`,
 `WATCH_STACK`, `RESTART_STACK`); `HELPER_OWN_SHA256`, the core's own small
 SHA-256 (`core/helper_own_sha256.c`) in place of mbedTLS's, which both
 builds already link; and what a platform short of room may leave out,
-`HELPER_RESTART_AGAIN` (`POST /restart?again=1`) and `HELPER_PAGE` (the
-page at `/`: the computer knows the helper by `/status`'s first line, page
-or none, `setup_network.helper_answers`). The host tests build the core once as such a platform would.
+`HELPER_RESTART_AGAIN` (`POST /restart?again=1` and `?into=`) and
+`HELPER_PAGE` (the page at `/`: the computer knows the helper by `/status`'s
+first line, page or none, `setup_network.helper_answers`); and
+`HELPER_JOINS_WPA3`, 0 where its own Wi-Fi joins no network offering WPA3
+alone. The host tests build the core once as such a platform would, and once
+on a made-up flash of another size (`FAKE_FLASH_SIZE`).
 
 **One HTTP server, the core's own** (`core/helper_http_sockets.c`, over
 lwIP's sockets), on every chip. LibreTiny's WebServer reads a body whole into

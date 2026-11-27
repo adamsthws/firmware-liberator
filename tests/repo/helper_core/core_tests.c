@@ -75,13 +75,30 @@ static void test_a_form_value_is_decoded(void)
 
 /* ---- reading ---- */
 
+/* The header a read's answer says the flash's size in. */
+static const char *flash_size_header(void)
+{
+    static char header[40];
+    snprintf(header, sizeof(header), "X-Flash-Size: %d\n", FAKE_FLASH_SIZE);
+    return header;
+}
+
+/* A query for `length` bytes `back` bytes before the flash's end (past it,
+ * where `back` is negative). */
+static const char *near_the_end(long back, uint32_t length)
+{
+    static char query[48];
+    snprintf(query, sizeof(query), "at=0x%lx&len=0x%lx", (long)FAKE_FLASH_SIZE - back, (unsigned long)length);
+    return query;
+}
+
 static void test_a_range_is_read_as_the_flash_holds_it(void)
 {
     CHECK(get(flash_handler, "at=0x8000&len=0x1000") == 0);
     CHECK(answered("200") && s_req.ended);
     CHECK(s_req.answer_length == SECTOR && memcmp(s_req.answer, fake_flash + 0x8000, SECTOR) == 0);
     CHECK(strcmp(s_req.type, "application/octet-stream") == 0);
-    CHECK(strstr(s_req.headers, "X-Flash-Size: 4194304\n") != NULL);
+    CHECK(strstr(s_req.headers, flash_size_header()) != NULL);
     CHECK(strstr(s_req.headers, "Cache-Control: no-store\n") != NULL);
     /* len alone reads from 0. */
     CHECK(get(flash_handler, "len=0x10") == 0 && answered("200") && memcmp(s_req.answer, fake_flash, 16) == 0);
@@ -89,11 +106,11 @@ static void test_a_range_is_read_as_the_flash_holds_it(void)
 
 static void test_a_range_outside_the_flash_or_badly_formed_is_refused(void)
 {
-    get(flash_handler, "at=0x3ff000&len=0x2000");
+    get(flash_handler, near_the_end(SECTOR, 0x2000));
     CHECK(answered(STATUS_OUTSIDE) && strcmp(said(), "That range is outside the flash.\n") == 0);
-    get(flash_handler, "at=0x800000&len=0x10");
+    get(flash_handler, near_the_end(-FAKE_FLASH_SIZE, 0x10));
     CHECK(answered(STATUS_OUTSIDE));
-    get(flash_sha256_handler, "at=0x400000&len=0x1");
+    get(flash_sha256_handler, near_the_end(0, 1));
     CHECK(answered(STATUS_OUTSIDE));
     get(flash_handler, "at=0x1000");
     CHECK(answered(STATUS_MALFORMED) && strcmp(said(), "A range is at= and len=, in bytes.\n") == 0);
@@ -109,7 +126,7 @@ static void test_a_range_is_hashed_on_the_device(void)
     char expected[66];
     snprintf(expected, sizeof(expected), "%s\n", sha_of(fake_flash + 0x100000, 0x2000));
     CHECK(strcmp(said(), expected) == 0);
-    CHECK(strstr(s_req.headers, "X-Flash-Size: 4194304\n") != NULL);
+    CHECK(strstr(s_req.headers, flash_size_header()) != NULL);
     /* No range: the whole chip. */
     get(flash_sha256_handler, NULL);
     snprintf(expected, sizeof(expected), "%s\n", sha_of(fake_flash, FAKE_FLASH_SIZE));
@@ -210,9 +227,9 @@ static void test_a_write_is_whole_sectors_inside_the_flash(void)
     const size_t length = pattern();
     write_at(0x100800, s_data, length, false);
     CHECK(answered(STATUS_UNSAFE) && strstr(said(), "is not whole sectors inside the flash") != NULL);
-    write_at(0x3FF000, s_data, length, false);
+    write_at(FAKE_FLASH_SIZE - SECTOR, s_data, length, false);
     CHECK(answered(STATUS_UNSAFE));
-    write_at(0x800000, s_data, length, false);
+    write_at(2 * FAKE_FLASH_SIZE, s_data, length, false);
     CHECK(answered(STATUS_UNSAFE));
     write_at(0xFFFFF000, s_data, length, false);
     CHECK(answered(STATUS_UNSAFE));
@@ -457,6 +474,21 @@ static void test_what_the_platform_leaves_out_or_sizes_is_as_it_says(void)
     CHECK(answered("200") && memcmp(fake_flash + 0x100000, s_data, WRITE_LIMIT) == 0);
 }
 
+/* The made-up flash is as large as the build makes it (FAKE_FLASH_SIZE): its
+ * last sector read, and none past it. */
+static void test_the_flash_is_the_size_it_is_built_with(void)
+{
+    uint32_t size = 0;
+    CHECK(plat_flash_size(&size) && size == FAKE_FLASH_SIZE);
+    char query[48];
+    snprintf(query, sizeof(query), "at=0x%x&len=0x1000", FAKE_FLASH_SIZE - SECTOR);
+    get(flash_sha256_handler, query);
+    CHECK(answered("200"));
+    snprintf(query, sizeof(query), "at=0x%x&len=0x1000", FAKE_FLASH_SIZE);
+    get(flash_sha256_handler, query);
+    CHECK(answered(STATUS_OUTSIDE));
+}
+
 /* ---- restarting ---- */
 
 static void test_a_restart_into_this_helper_again_is_refused(void)
@@ -515,6 +547,65 @@ static void test_a_restart_asked_again_goes_ahead_into_this_helper(void)
     get(restart_handler, "again=1");
     CHECK(answered(STATUS_FAILED) && strcmp(said(), "The Wi-Fi details did not clear: not restarting.\n") == 0);
     CHECK(fake.task_count == 0);
+}
+
+/* into=, a link of this helper's own: the one it runs from on these
+ * platforms, which it starts where nothing else would; its Wi-Fi sector kept,
+ * as the restart is not away from the helper. */
+static void test_a_restart_into_its_own_link_keeps_the_wifi_sector(void)
+{
+    uint8_t sector[SECTOR];
+    CHECK(load_sector("wifi-home.bin", sector));
+    memcpy(fake_flash + fake.own_end, sector, SECTOR);
+    core_start();
+    fake.next = false;
+    fake.task_count = 0;
+    get(restart_handler, "into=0x210000");
+#if !HELPER_RESTART_AGAIN
+    /* Left out of the build: refused as plain POST /restart is, nothing cleared. */
+    CHECK(answered(STATUS_UNSAFE) && fake.task_count == 0 && !clear(fake.own_end, SECTOR));
+    return;
+#endif
+    CHECK(answered("200") && strcmp(said(), "Restarting into this helper at 0x00210000.\n") == 0);
+    CHECK(fake.task_count == 1 && strcmp(fake.tasks[0], "restart") == 0);
+    CHECK(memcmp(fake_flash + fake.own_end, sector, SECTOR) == 0 && !fake_logged("Wi-Fi details cleared"));
+    /* Its sector failing to erase is no matter, as with again=1. */
+    fake.task_count = 0;
+    fake.erase_fails_at = fake.own_end;
+    get(restart_handler, "into=2162688");
+    CHECK(answered("200") && fake.task_count == 1);
+}
+
+/* Refused, nothing cleared or begun: an address that is no link of its own,
+ * one that is not a number, where another firmware starts next, and on a
+ * table other than the one it started on. */
+static void test_a_restart_into_anything_else_is_refused(void)
+{
+#if !HELPER_RESTART_AGAIN
+    return; /* left out of the build (test_a_restart_into_its_own_link_keeps_the_wifi_sector) */
+#endif
+    uint8_t sector[SECTOR];
+    CHECK(load_sector("wifi-home.bin", sector));
+    memcpy(fake_flash + fake.own_end, sector, SECTOR);
+    core_start();
+    fake.next = false;
+    fake.task_count = 0;
+    get(restart_handler, "into=0x20000");
+    CHECK(answered(STATUS_UNSAFE) &&
+          strcmp(said(), "This helper starts only at 0x00210000, where it runs: not restarting.\n") == 0);
+    get(restart_handler, "into=ota_0");
+    CHECK(answered(STATUS_MALFORMED));
+    get(restart_handler, "into=");
+    CHECK(answered(STATUS_MALFORMED));
+    fake.next = true;
+    get(restart_handler, "into=0x210000");
+    CHECK(answered(STATUS_UNSAFE) &&
+          strcmp(said(), "The next start is ota_0 at 0x00020000, not this helper: not restarting.\n") == 0);
+    fake.next = false;
+    fake_flash[fake.table_at + 0x40] ^= 0xFF;
+    get(restart_handler, "into=0x210000");
+    CHECK(answered(STATUS_UNSAFE) && strstr(said(), "The partition table is another than this helper started on") == said());
+    CHECK(fake.task_count == 0 && memcmp(fake_flash + fake.own_end, sector, SECTOR) == 0);
 }
 
 static void test_a_restart_on_a_new_table_goes_ahead(void)
@@ -604,11 +695,26 @@ static void test_a_wifi_sector_that_does_not_check_is_none(void)
 
 static void test_status_says_its_networks_and_the_details_given(void)
 {
+    fake.has_stock = true;
+    fake.stock = details("Home-2G", "a made-up password");
     core_start();
     fake.ip = fake.address;
     get(status_handler, NULL);
-    CHECK(answered("200") && strcmp(said(), "bridge " BRIDGE_VERSION "\nhome network: joined 192.168.99.50\n") == 0);
+    CHECK(answered("200") &&
+          strcmp(said(), "bridge " BRIDGE_VERSION "\nhome network: joined 192.168.99.50 (wpa2)\n") == 0);
     CHECK(strcmp(s_req.type, "text/plain") == 0 && strstr(s_req.headers, "Cache-Control: no-store\n") != NULL);
+    /* What the network asks, where the platform can tell, as the computer
+     * reads it: else nothing after the address. */
+    const struct { wifi_security_t security; const char *said; } securities[] = {
+        {SECURITY_OPEN, " (open)\n"}, {SECURITY_WEP, " (wep)\n"}, {SECURITY_WPA, " (wpa)\n"},
+        {SECURITY_WPA2_WPA3, " (wpa2/wpa3)\n"}, {SECURITY_WPA3, " (wpa3-only)\n"}, {SECURITY_UNKNOWN, ".50\n"},
+    };
+    for (size_t i = 0; i < sizeof(securities) / sizeof(securities[0]); i++) {
+        fake.security = securities[i].security;
+        s_home_scanned = false; /* joined again */
+        get(status_handler, NULL);
+        CHECK(strstr(said(), securities[i].said) != NULL);
+    }
     fake.ip = 0;
     fake.trying = true;
     get(status_handler, NULL);
@@ -620,6 +726,18 @@ static void test_status_says_its_networks_and_the_details_given(void)
     CHECK(strcmp(said(), "bridge " BRIDGE_VERSION "\nhome network: not joined\n"
                          "wifi given: not joined: refused, the password may be wrong\n"
                          "fallback: none - nothing but this helper would start\n") == 0);
+    /* What the network given asks, found by the try's scan, joined or not. */
+    s_given_security = SECURITY_WPA3;
+    get(status_handler, NULL);
+    CHECK(strstr(said(), "\nwifi given: not joined: refused, the password may be wrong (wpa3-only)\n") != NULL);
+    s_given = GIVEN_WPA3_ONLY;
+    get(status_handler, NULL);
+    CHECK(strstr(said(), "\nwifi given: not joined: it offers WPA3 alone, which this helper cannot join (wpa3-only)\n")
+          != NULL);
+    /* Not while they are being tried. */
+    s_given = GIVEN_TRYING;
+    get(status_handler, NULL);
+    CHECK(strstr(said(), "\nwifi given: trying\n") != NULL);
 }
 
 static void test_info_puts_the_cores_lines_between_the_platforms(void)
@@ -627,11 +745,11 @@ static void test_info_puts_the_cores_lines_between_the_platforms(void)
     get(info_handler, NULL);
     char expected[512];
     snprintf(expected, sizeof(expected),
-             "bridge " BRIDGE_VERSION "\nchip: fake\nflash size: 4194304\npartition table: 0x8000\n"
+             "bridge " BRIDGE_VERSION "\nchip: fake\nflash size: %d\npartition table: 0x8000\n"
              "partition table sha256: %s\nown image: 0x210000 to 0x2b0000\n"
              "write limit: %d\nrun record: 0x2b2000\n"
              "running slot: ota_1 at 0x210000, 0x1f0000 bytes\n",
-             table_sha(), WRITE_LIMIT);
+             FAKE_FLASH_SIZE, table_sha(), WRITE_LIMIT);
     CHECK(answered("200") && strcmp(said(), expected) == 0);
     /* No room past the image for the record: none. */
     fake.slot_end = fake.own_end + 2 * SECTOR + RUN_RECORD_SIZE - SECTOR;
@@ -661,7 +779,18 @@ static void test_the_page_says_what_starts_and_what_came_of_the_details(void)
     const char *page = said();
     CHECK(strncmp(page, INDEX_HEAD, strlen(INDEX_HEAD)) == 0 && strstr(page, "<meta charset=utf-8>") != NULL);
     CHECK(strstr(page, "<p>fallback</p>" "<h2>Your Wi-Fi</h2>") != NULL);
-    CHECK(strstr(page, "<button>Join it</button></form><p>The last details given: joined<p>form</p>") != NULL);
+    CHECK(strstr(page, "<button>Join it</button></form><p>The last details given: joined.<p>form</p>") != NULL);
+    /* Details that did not join, and what the network asks, in words. */
+    s_given = GIVEN_WPA3_ONLY;
+    s_given_security = SECURITY_WPA3;
+    get(root_handler, NULL);
+    CHECK(strstr(said(), "<p>The last details given: not joined: it offers WPA3 alone, which this helper cannot "
+                         "join; the network asks for WPA3 alone.<p>form</p>") != NULL);
+    s_given = GIVEN_REFUSED;
+    s_given_security = SECURITY_WPA2_WPA3;
+    get(root_handler, NULL);
+    CHECK(strstr(said(), "<p>The last details given: not joined: refused, the password may be wrong; the network "
+                         "asks for WPA2 or WPA3.<p>") != NULL);
 #endif
 }
 
@@ -777,7 +906,8 @@ static void test_details_given_that_do_not_join_say_why(void)
 {
     const struct { const char *body, *said; } tries[] = {
         {"ssid=Nowhere&password=", "wifi given: not joined: no network of that name\n"},
-        {"ssid=Home-2G&password=not+the+password", "wifi given: not joined: refused, the password may be wrong\n"},
+        {"ssid=Home-2G&password=not+the+password",
+         "wifi given: not joined: refused, the password may be wrong (wpa2)\n"},
     };
     for (size_t i = 0; i < 2; i++) {
         reset();
@@ -786,6 +916,7 @@ static void test_details_given_that_do_not_join_say_why(void)
         fake_run_watch(40000000, give_at_5_s);
         get(status_handler, NULL);
         CHECK(strstr(said(), tries[i].said) != NULL);
+        CHECK(fake.scans == 1); /* what the network asks found by a scan, the try stopped */
         CHECK(fake.owns == 1 && fake.own); /* its own network again */
         CHECK(fake_logged("I trying the Wi-Fi details given\n"));
         CHECK(fake_logged("; the bridge's own again\n") && !fake_logged("password"));
@@ -822,8 +953,44 @@ static void test_details_given_that_join_are_kept_once_heard_there(void)
     s_give = "ssid=Home-2G&password=a+made-up+password";
     fake_run_watch(300000000, heard_at_30_s);
     get(status_handler, NULL);
-    CHECK(strcmp(said(), "bridge " BRIDGE_VERSION "\nhome network: joined 192.168.99.50\nwifi given: joined\n") == 0);
-    CHECK(s_have_home && fake.owns == 0 && fake_logged("I joined with the Wi-Fi details given\n"));
+    CHECK(strcmp(said(), "bridge " BRIDGE_VERSION "\nhome network: joined 192.168.99.50 (wpa2)\n"
+                         "wifi given: joined (wpa2)\n") == 0);
+    /* What it asks scanned for once, as it joined: /status keeps it. */
+    CHECK(s_have_home && fake.owns == 0 && fake.scans == 1 && fake_logged("I joined with the Wi-Fi details given\n"));
+}
+
+/* A network that offers WPA3 alone: said for what it is, joined or not; and
+ * where this helper's own Wi-Fi cannot join one (HELPER_JOINS_WPA3 0), that
+ * is the reason a try did not join, whatever the station said. */
+static void test_details_given_say_what_the_network_asks(void)
+{
+    fake.security = SECURITY_WPA3;
+    core_start();
+    s_give = "ssid=Home-2G&password=not+the+password";
+    fake_run_watch(40000000, give_at_5_s);
+    get(status_handler, NULL);
+#if HELPER_JOINS_WPA3
+    CHECK(strstr(said(), "\nwifi given: not joined: refused, the password may be wrong (wpa3-only)\n") != NULL);
+#else
+    CHECK(strstr(said(), "\nwifi given: not joined: it offers WPA3 alone, which this helper cannot join "
+                         "(wpa3-only)\n") != NULL);
+#endif
+    /* Joined, with WPA3 alone. */
+    reset();
+    fake.security = SECURITY_WPA3;
+    core_start();
+    s_give = "ssid=Home-2G&password=a+made-up+password";
+    fake_run_watch(300000000, heard_at_30_s);
+    get(status_handler, NULL);
+    CHECK(strstr(said(), "\nhome network: joined 192.168.99.50 (wpa3-only)\nwifi given: joined (wpa3-only)\n") != NULL);
+    /* Mixed: never the reason. */
+    reset();
+    fake.security = SECURITY_WPA2_WPA3;
+    core_start();
+    s_give = "ssid=Home-2G&password=not+the+password";
+    fake_run_watch(40000000, give_at_5_s);
+    get(status_handler, NULL);
+    CHECK(strstr(said(), "\nwifi given: not joined: refused, the password may be wrong (wpa2/wpa3)\n") != NULL);
 }
 
 static void test_details_given_that_join_unheard_are_taken_back(void)
@@ -832,10 +999,110 @@ static void test_details_given_that_join_unheard_are_taken_back(void)
     s_give = "ssid=Home-2G&password=a+made-up+password";
     fake_run_watch(120000000, give_at_5_s);
     get(status_handler, NULL);
-    CHECK(strstr(said(), "wifi given: not joined: it joined, but nothing reached it there, as on a guest network\n")
-          != NULL);
+    CHECK(strstr(said(), "wifi given: not joined: it joined, but nothing reached it there, as on a guest network "
+                         "(wpa2)\n") != NULL);
     CHECK(!s_have_home && fake.owns == 1 && fake.own);
     CHECK(fake_logged("W nothing reached the bridge with the Wi-Fi details given; the bridge's own again\n"));
+}
+
+/* A network in transition mode - one access point offering WPA2 or WPA3, or
+ * one WPA2 and another WPA3 alone, of the one name - is WPA2 or WPA3, never
+ * WPA3 alone: the firmware the run goes to joins it with WPA2.  What every
+ * access point asks, the least of them, never what the link negotiated. */
+static void test_a_network_in_transition_mode_is_never_wpa3_alone(void)
+{
+    const wifi_security_t one_mixed[] = {SECURITY_WPA2_WPA3}, wpa2_and_wpa3[] = {SECURITY_WPA3, SECURITY_WPA2};
+    const wifi_security_t wpa3_alone[] = {SECURITY_WPA3, SECURITY_UNKNOWN, SECURITY_WPA3};
+    const wifi_security_t open_and_wpa3[] = {SECURITY_WPA3, SECURITY_OPEN}, none[] = {SECURITY_UNKNOWN};
+    CHECK(least_security(one_mixed, 1) == SECURITY_WPA2_WPA3);
+    CHECK(least_security(wpa2_and_wpa3, 2) == SECURITY_WPA2_WPA3);
+    CHECK(least_security(wpa3_alone, 3) == SECURITY_WPA3);
+    CHECK(least_security(open_and_wpa3, 2) == SECURITY_OPEN);
+    CHECK(least_security(none, 1) == SECURITY_UNKNOWN && least_security(none, 0) == SECURITY_UNKNOWN);
+    /* Joined, by a scan for the home network's name, the link kept up. */
+    fake.has_stock = true;
+    fake.stock = details("Home-2G", "a made-up password");
+    fake.security = SECURITY_WPA3;
+    fake.others[0] = SECURITY_WPA2;
+    fake.other_count = 1;
+    core_start();
+    fake.ip = fake.address;
+    get(status_handler, NULL);
+    CHECK(strstr(said(), "\nhome network: joined 192.168.99.50 (wpa2/wpa3)\n") != NULL);
+    CHECK(fake.scans == 1 && fake.ip == fake.address);
+    get(status_handler, NULL);
+    CHECK(fake.scans == 1); /* kept for this join */
+    /* Every access point WPA3 alone: so said, once joined again. */
+    fake.others[0] = SECURITY_WPA3;
+    join_home(&s_sta_config);
+    fake.ip = fake.address;
+    get(status_handler, NULL);
+    CHECK(strstr(said(), "\nhome network: joined 192.168.99.50 (wpa3-only)\n") != NULL && fake.scans == 2);
+    /* Details given that do not join, scanned for alike. */
+    reset();
+    fake.security = SECURITY_WPA2_WPA3;
+    core_start();
+    s_give = "ssid=Home-2G&password=not+the+password";
+    fake_run_watch(40000000, give_at_5_s);
+    get(status_handler, NULL);
+    CHECK(strstr(said(), "\nwifi given: not joined: refused, the password may be wrong (wpa2/wpa3)\n") != NULL);
+}
+
+/* /status cut short where it would not fit its room, never past it. */
+static void test_status_longer_than_its_room_is_cut_short(void)
+{
+    fake.fallback = false;
+    s_given = GIVEN_UNHEARD;
+    s_given_security = SECURITY_WPA2_WPA3;
+    static char body[512]; /* room for all the summing could reach past 48 */
+    memset(body, 'x', sizeof(body));
+    status_text(body, 48);
+    CHECK(strlen(body) == 47 && strncmp(body, "bridge " BRIDGE_VERSION "\nhome network: not joined\n", 30) == 0);
+    for (size_t i = 48; i < sizeof(body); i++) {
+        CHECK(body[i] == 'x'); /* nothing past its room */
+    }
+    /* Room for all of it: whole. */
+    char whole[320];
+    status_text(whole, sizeof(whole));
+    CHECK(strstr(whole, "as on a guest network (wpa2/wpa3)\nfallback: none - nothing but this helper would start\n")
+          != NULL);
+}
+
+/* A restart whose query does not fit is refused, never taken for a plain
+ * restart: into= may be in what was cut. */
+static void test_a_restart_whose_query_is_cut_short_is_refused(void)
+{
+#if !HELPER_RESTART_AGAIN
+    return; /* left out of the build (test_a_restart_into_its_own_link_keeps_the_wifi_sector) */
+#endif
+    core_start();
+    fake.next = true;
+    fake.task_count = 0;
+    get(restart_handler, "pad=0123456789012345678901234567890123456789&into=0x210000");
+    CHECK(answered(STATUS_MALFORMED) && fake.task_count == 0);
+}
+
+/* A range read whose query does not fit is refused, never the whole flash. */
+static void test_a_range_whose_query_is_cut_short_is_refused(void)
+{
+    get(flash_handler, "pad=0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567"
+                       "89&at=0&len=4");
+    CHECK(answered(STATUS_MALFORMED) && s_req.answer_length < 100);
+}
+
+/* ESP-IDF's restart into a link (layout_start_into): the core's one link,
+ * and refused where the boot selection names its other slot, holding a copy
+ * of this helper, which a restart would start instead. */
+static void test_esp_idfs_restart_into_a_link_is_refused_where_its_copy_starts_next(void)
+{
+    char why[160] = "";
+    CHECK(layout_start_into(fake.own_start, false, NULL, 0, why, sizeof(why)));
+    CHECK(!layout_start_into(fake.own_start, false, "ota_0", 0x10000, why, sizeof(why)) &&
+          strcmp(why, "The next start is ota_0 at 0x00010000, a copy of this helper: not restarting.\n") == 0);
+    CHECK(!layout_start_into(0x20000, false, NULL, 0, why, sizeof(why)) &&
+          strstr(why, "This helper starts only at 0x00210000") == why);
+    CHECK(!layout_start_into(fake.own_start, true, NULL, 0, why, sizeof(why)) &&
+          strstr(why, "The partition table is another") == why);
 }
 
 /* ---- the run ---- */
@@ -866,7 +1133,10 @@ static const struct test TESTS[] = {
     TEST(test_a_restart_into_this_helper_again_is_refused),
     TEST(test_the_cores_own_sha256_is_fips_180_4s),
     TEST(test_what_the_platform_leaves_out_or_sizes_is_as_it_says),
+    TEST(test_the_flash_is_the_size_it_is_built_with),
     TEST(test_a_restart_asked_again_goes_ahead_into_this_helper),
+    TEST(test_a_restart_into_its_own_link_keeps_the_wifi_sector),
+    TEST(test_a_restart_into_anything_else_is_refused),
     TEST(test_a_restart_on_a_new_table_goes_ahead),
     TEST(test_a_restart_clears_the_wifi_sector_first),
     TEST(test_the_wifi_sector_a_move_sends_is_joined),
@@ -886,6 +1156,12 @@ static const struct test TESTS[] = {
     TEST(test_details_given_that_do_not_join_on_the_home_network_go_back_to_it),
     TEST(test_details_given_that_join_are_kept_once_heard_there),
     TEST(test_details_given_that_join_unheard_are_taken_back),
+    TEST(test_details_given_say_what_the_network_asks),
+    TEST(test_a_network_in_transition_mode_is_never_wpa3_alone),
+    TEST(test_status_longer_than_its_room_is_cut_short),
+    TEST(test_a_restart_whose_query_is_cut_short_is_refused),
+    TEST(test_a_range_whose_query_is_cut_short_is_refused),
+    TEST(test_esp_idfs_restart_into_a_link_is_refused_where_its_copy_starts_next),
 };
 
 int main(int argc, char **argv)

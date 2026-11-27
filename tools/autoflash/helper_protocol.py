@@ -21,7 +21,8 @@ the helper writes it, reads it back and refuses what is unsafe:
   (GIVEN).
 - GET /info, /efuse, /status and POST /restart, as before, with
   /restart?again=1 a restart as a power cycle would make, whatever starts
-  next; and POST /update, a
+  next, and /restart?into= one into a link of the helper's own, which it
+  checks it starts; and POST /update, a
   whole app image into the other slot, as the bridge always took. /info also
   says, on every chip, the most a write may hold ("write limit", which the
   chip's memory sets) and where the run's record goes ("run record").
@@ -70,6 +71,17 @@ REFUSALS = (MALFORMED, UNSAFE, OUTSIDE)
 # test keeps both alike).
 GIVEN = "wifi given: "
 GIVEN_TRYING, GIVEN_JOINED, GIVEN_NOT_JOINED = "trying", "joined", "not joined"
+# Not joined as the network offers WPA3 alone, which the helper's own Wi-Fi
+# does not join: said only by a helper built so (HELPER_JOINS_WPA3 0).
+GIVEN_WPA3_ONLY = "not joined: it offers WPA3 alone, which this helper cannot join"
+# What a network asks to join, as the helper's scan found it (security_text in
+# helper_core.c; a test keeps both alike): after the home network's address,
+# and after what details given came to, in brackets; nothing where the helper
+# cannot tell. WPA3_ONLY is the one some firmware cannot join
+# (tools/autoflash/wifi_security.py).
+SECURITIES = ("open", "wep", "wpa", "wpa2", "wpa2/wpa3", "wpa3-only")
+WPA3_ONLY = "wpa3-only"
+HOME = "home network: "
 # The helper is on the device's network, not the internet: no proxy set on
 # this computer may take its requests (as setup_network's).
 _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -106,6 +118,24 @@ def classified(code: int, said: str) -> Exception:
     if 400 <= code < 500:
         return Refused(said)
     return HelperError(said)
+
+
+def with_security(said: str) -> tuple[str, str | None]:
+    """A /status line's words after its name, and the security in brackets
+    after them (SECURITIES), None where it says none."""
+    words, bracket, rest = said.rpartition(" (")
+    if bracket and rest.endswith(")") and rest[:-1] in SECURITIES:
+        return words, rest[:-1]
+    return said, None
+
+
+def status_line(status: str, name: str) -> tuple[str, str | None] | None:
+    """The line of /status beginning `name` (HOME, GIVEN): its words and its
+    security (with_security); None where there is none."""
+    for line in status.splitlines():
+        if line.startswith(name):
+            return with_security(line[len(name):].strip())
+    return None
 
 
 def version_of(first_line: str) -> tuple[int, ...] | None:
@@ -263,11 +293,22 @@ class Helper:
 
     def given(self, tries: int = TRIES) -> str | None:
         """What the last Wi-Fi details given came to (GIVEN_*, a reason after
-        GIVEN_NOT_JOINED), from /status; None where none were given."""
-        for line in self._text("/status", tries=tries).splitlines():
-            if line.startswith(GIVEN):
-                return line[len(GIVEN):].strip()
-        return None
+        GIVEN_NOT_JOINED), from /status, without the network's security;
+        None where none were given."""
+        found = status_line(self._text("/status", tries=tries), GIVEN)
+        return found[0] if found else None
+
+    def securities(self, tries: int = TRIES) -> tuple[str | None, str | None]:
+        """What the network the helper is joined to asks, and - where it is
+        joined to none - what the last network given asked, joined or not,
+        from /status (SECURITIES); None for each it cannot tell. Joined, the
+        network it is on is the one the firmware to come is given, whatever
+        an earlier try of other details found."""
+        status = self._text("/status", tries=tries)
+        home, given = status_line(status, HOME), status_line(status, GIVEN)
+        joined = bool(home and home[0].startswith("joined"))
+        return (home[1] if joined else None,
+                given[1] if given and given[0] != GIVEN_TRYING and not joined else None)
 
     def give_wifi(self, ssid: str, password: str) -> str:
         """Wi-Fi details for the helper to join, sent once: it answers before it
@@ -354,6 +395,13 @@ class Helper:
         wrote, so the caller writes nothing of the run's record. Sent once,
         as restart()."""
         return self._text("/restart?again=1", b"", tries=1)
+
+    def restart_into_link(self, at: int) -> str:
+        """A restart into the helper's own link that begins at `at`, which it
+        refuses where that is not what would start: its Wi-Fi sector kept, as
+        the restart is not away from it, so the caller writes nothing of the
+        run's record. Sent once, as restart()."""
+        return self._text(f"/restart?into={at:#x}", b"", tries=1)
 
     # ----------------------------------------------------------------- plans
     def run(self, plan: plans.Plan, *, progress: Callable[[int, int], None] | None = None,

@@ -86,6 +86,7 @@ class StandIn:
         self.spoil_next = False
         self.restart_answer = 200
         self.given = ""        # what /status says of Wi-Fi details given, a line or nothing
+        self.home = "home network: joined 192.0.2.50\n"   # and of the home network
         self.wifi: list[bytes] = []   # each POST /wifi body
         self.mac = "12:34:56:ab:cd:ef"
         self.app0 = False   # running from Tasmota's app0, on Tasmota's table
@@ -221,7 +222,7 @@ def serve(stand_in: StandIn) -> tuple[http.server.HTTPServer, str]:
                 return None
             if path == "/status":
                 fallback = b"" if stand_in.fallback() is not None else b"fallback: none - nothing but this helper would start\n"
-                return self.answer(200, b"bridge 5.0.0\nhome network: joined 192.0.2.50\n" + stand_in.given.encode()
+                return self.answer(200, b"bridge 5.0.0\n" + stand_in.home.encode() + stand_in.given.encode()
                                    + fallback)
             if path == "/efuse":
                 efuse = stand_in.efuse()
@@ -808,6 +809,15 @@ class AnswersTests(StandInTestCase):
             self.helper.restart()
         self.assertEqual(self.posts("/restart"), 2)
 
+    def test_a_restart_into_a_link_names_its_address_and_is_asked_once(self):
+        with mock.patch.object(self.helper, "_request", return_value=b"Restarting\n") as asked:
+            self.helper.restart_into_link(0x210000)
+        asked.assert_called_once_with("/restart?into=0x210000", b"", 1)
+        self.device.fail.append(("/restart", 0))
+        with self.assertRaises(NoAnswer):
+            self.helper.restart_into_link(0x210000)
+        self.assertEqual(self.posts("/restart"), 1)
+
     def test_any_status_is_one_kind_or_another(self):
         self.assertIsInstance(helper_protocol.classified(418, "x"), Refused)
         self.assertIsInstance(helper_protocol.classified(499, "x"), Refused)
@@ -849,6 +859,30 @@ class GivenWifiTests(StandInTestCase):
                             "not joined: no network of that name")):
             self.device.given = line
             self.assertEqual(self.helper.given(), said)
+
+    def test_what_the_network_asks_is_read_from_its_status_and_never_taken_for_what_came_of_them(self):
+        self.assertEqual(self.helper.securities(), (None, None))
+        for home, given, found, said in (
+                ("home network: joined 192.0.2.50 (wpa3-only)\n", "wifi given: joined (wpa3-only)\n",
+                 ("wpa3-only", None), helper_protocol.GIVEN_JOINED),
+                ("home network: not joined\n", "wifi given: not joined: refused, the password may be wrong (wpa2)\n",
+                 (None, "wpa2"), "not joined: refused, the password may be wrong"),
+                ("home network: joined 192.0.2.50 (wpa2/wpa3)\n", "wifi given: trying\n",
+                 ("wpa2/wpa3", None), helper_protocol.GIVEN_TRYING),
+                ("home network: not joined\n", f"wifi given: {helper_protocol.GIVEN_WPA3_ONLY} (wpa3-only)\n",
+                 (None, "wpa3-only"), helper_protocol.GIVEN_WPA3_ONLY),
+                # Joined, a network given before and not joined is none of the run's.
+                ("home network: joined 192.0.2.50 (wpa2)\n", "wifi given: not joined: refused, the password may "
+                 "be wrong (wpa3-only)\n", ("wpa2", None), "not joined: refused, the password may be wrong"),
+                ("home network: joined 192.0.2.50\n", "wifi given: not joined: no network of that name (wpa3-only)\n",
+                 (None, None), "not joined: no network of that name"),
+                # Brackets of another kind are words, not a security.
+                ("home network: joined 192.0.2.50\n", "wifi given: not joined (later)\n",
+                 (None, None), "not joined (later)")):
+            with self.subTest(given=given):
+                self.device.home, self.device.given = home, given
+                self.assertEqual(self.helper.securities(), found)
+                self.assertEqual(self.helper.given(), said)
 
 
 class SharedWithTheHelperTests(unittest.TestCase):
@@ -957,7 +991,17 @@ class SharedWithTheHelperTests(unittest.TestCase):
         said = re.findall(r'return "([^"]+)";', body)
         self.assertEqual(said[:2], [helper_protocol.GIVEN_TRYING, helper_protocol.GIVEN_JOINED])
         self.assertTrue(all(word.startswith(helper_protocol.GIVEN_NOT_JOINED) for word in said[2:]), said)
-        self.assertIn(f'"{helper_protocol.GIVEN}%s\\n"', self.source)
+        self.assertIn(helper_protocol.GIVEN_WPA3_ONLY, said)
+        self.assertIn(f'"{helper_protocol.GIVEN}%s%s%s%s\\n", given,', self.source)
+        self.assertIn('{"/wifi", true, wifi_handler}', self.source)   # POST
+
+    def test_what_a_network_asks(self):
+        # security_text's words, in brackets after the lines they follow.
+        body = re.search(r"^static const char \*security_text\(wifi_security_t security\)\n\{(.*?)^\}$", self.source,
+                         re.MULTILINE | re.DOTALL).group(1)
+        self.assertEqual(tuple(re.findall(r'return "([^"]+)";', body)), helper_protocol.SECURITIES)
+        self.assertIn(helper_protocol.WPA3_ONLY, helper_protocol.SECURITIES)
+        self.assertIn(f'"\\n{helper_protocol.HOME}joined %d.%d.%d.%d%s%s%s\\n"', self.source)
         self.assertIn('{"/wifi", true, wifi_handler}', self.source)   # POST
 
 

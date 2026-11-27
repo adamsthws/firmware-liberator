@@ -55,14 +55,24 @@
 #define HELPER_OWN_SHA256 0
 #endif
 /* What a platform short of room may leave out, each 1 unless it sets it to
- * 0: POST /restart?again=1 (restart_handler), and the page at / with its
- * Wi-Fi form (root_handler), without which this computer knows the helper
- * by /status alone. */
+ * 0: POST /restart?again=1 and ?into= (restart_handler), and the page at /
+ * with its Wi-Fi form (root_handler), without which this computer knows the
+ * helper by /status alone. */
 #ifndef HELPER_RESTART_AGAIN
 #define HELPER_RESTART_AGAIN 1
 #endif
 #ifndef HELPER_PAGE
 #define HELPER_PAGE 1
+#endif
+/* Whether this helper's own Wi-Fi joins a network that offers WPA3 alone:
+ * ESP-IDF's and LibreTiny's do, their supplicants built with SAE.  A
+ * platform whose does not sets it to 0, and a try of details given that does
+ * not join such a network says so (GIVEN_WPA3_ONLY), as the station's own
+ * reason would not.  Which firmware a device goes to joins one is the
+ * computer's to judge (tools/autoflash/wifi_security.py), from the security
+ * /status says. */
+#ifndef HELPER_JOINS_WPA3
+#define HELPER_JOINS_WPA3 1
 #endif
 /* The run's record of itself (tools/autoflash/run_record.py's SIZE, a test
  * keeping them equal): where it goes is the platform's (plat_record_at),
@@ -145,5 +155,9 @@ bool core_reads_back(uint32_t at, const uint8_t *data, uint32_t length);
 bool core_clear_wifi_sector(void);
 /* A restart begun, once the answer has had time to go. */
 bool core_restart_soon(void);
+/* plat_start_into for a platform whose helper has one link, the one it runs
+ * from (ESP-IDF's, LibreTiny's): `at` its own image's start, on the table it
+ * started on; else false, the reason in `why`. */
+bool core_one_link_start_into(uint32_t at, bool new_table, char *why, size_t room);
 
 #endif
