@@ -1046,13 +1046,23 @@ class SweepTests(unittest.TestCase):
         for system in SYSTEMS:
             with self.subTest(system=system):
                 _, slept, _ = self.sweep("10.0.0.2", system)
-                self.assertEqual(slept, [hostsys.SWEEP_BATCH_GAP] * 7 + [hostsys.ARP_TRIES_END])
+                gaps = -(-254 // hostsys.SWEEP_BATCH) - 1
+                self.assertEqual(slept, [hostsys.SWEEP_BATCH_GAP] * gaps + [hostsys.ARP_TRIES_END])
         self.assertGreater(hostsys.ARP_TRIES_END, 2)
 
-    def test_a_24_is_asked_in_well_under_a_ping_timeout_on_every_system(self):
+    def test_the_asks_go_no_faster_than_the_air_takes_them(self):
+        # 32 at a time, 3,200 a second, an emulated S61 lost the first asks of
+        # each burst, its own among them: found by 4 of 8 sweeps, against 8 of 8
+        # at 400 a second, or with a ping each.
+        _, slept, _ = self.sweep("10.0.0.2")
+        sending = sum(slept[:-1])
+        self.assertGreaterEqual(sending, (254 - self.batches[-1]) / 400)
+
+    def test_a_24_is_asked_within_a_ping_timeout_on_every_system(self):
         # Every address pinged at once ended ARP_TRIES_END after its pings'
         # start, which 254 processes took a few tenths of a second to reach:
-        # the batches, timed here with ARP's wait left out, must take no longer.
+        # the batches, timed here with ARP's wait left out, take under a
+        # ping's own timeout more.
         for system in SYSTEMS:
             linux, windows, mac = on_system(system)
             with self.subTest(system=system), linux, windows, mac, \
@@ -1064,7 +1074,7 @@ class SweepTests(unittest.TestCase):
                 began = time.monotonic()
                 hostsys.sweep("10.0.0.2")
                 took = time.monotonic() - began
-                self.assertLess(took, 0.25)
+                self.assertLess(took, 1.0)
 
     def test_what_was_seen_counts_though_the_table_dropped_it_since(self):
         # The kernel drops entries not renewed for 5 s once its table is full:

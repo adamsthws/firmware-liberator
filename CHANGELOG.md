@@ -25,9 +25,9 @@ check.
   could not be had, not the public dump alone.
 - Looking for a device across your network no longer starts a ping for
   every address - some 250 programs, every half minute while it looks - but
-  sends each address one small packet, a few dozen at a time, from the tool
+  sends each address one small packet, a few at a time, from the tool
   itself, the same way on Linux, Windows and macOS. It takes no longer, and
-  on Windows a third of the time it took.
+  on Windows under half the time it took.
 - A readout of an Espressif device whose reader eWeLink was never asked to
   deliver - refused before the command went out, the device's version
   changed since it was looked at, say - stops at once and says why, as a

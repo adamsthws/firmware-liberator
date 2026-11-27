@@ -765,14 +765,19 @@ SWEEP_READ_EVERY = 1.0   # seconds between reads of the neighbour cache during a
 # no ping process each: 256 pings at once took some 100 MB for a moment on
 # Linux, enough to put a small computer, or an emulator's capped container, out
 # of memory, and Windows took 6.5 s just to start a /24's, the sweep 7-8 s. The
-# datagrams go in batches of SWEEP_BATCH, SWEEP_BATCH_GAP seconds apart, so the
-# network's air is not handed a whole network's ARP broadcasts at once: a /24
-# is sent in about 0.2 s, so the sweep ends ARP_TRIES_END after it began.
+# datagrams go in batches of SWEEP_BATCH, SWEEP_BATCH_GAP seconds apart: some
+# 400 asks a second, under the one a millisecond Wi-Fi carries a broadcast at
+# its basic rate, so neither the access point nor the device is handed more
+# than the air takes. A /24 is sent in about 0.65 s, a /22 in 2.6. Each
+# address's three asks come a second apart, so each comes in the same place in
+# a burst: 32 at a time (3,200 a second), an emulated S61 lost the first of
+# each burst once its receive queue was full, and the sweep missed it at .51
+# in 4 of 8; 4 at a time, never in 8, as in 8 of 8 with a ping each.
 # Measured on Linux and on Windows (Server 2025, in the emulator: the same
 # three asks an address as a ping's, the device in `arp -a`). macOS is not
 # tested, only read from xnu's source: a datagram to an address with no MAC is
 # held and asked for as a ping's echo is, and sendto succeeds.
-SWEEP_BATCH = 32
+SWEEP_BATCH = 4
 SWEEP_BATCH_GAP = 0.01
 SWEEP_PORT = 9   # discard: nothing is meant to answer; the ARP ask is all that matters
 
