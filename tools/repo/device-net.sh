@@ -18,15 +18,18 @@
 # the home one): a station on the air joins it (--own-tap), its traffic on
 # tap1, bridged into a VXLAN tunnel to the computers on the Docker network
 # (tools/beken/emulator/computer/own-network.sh), where `wifi join` takes a
-# computer onto it. Nothing here has an address there: the device is that network's router.
+# computer onto it. Nothing here has an address there: the device is that
+# network's router.
 #
 # The network is every emulator's; what runs on it, the device and its
 # eWeLink, is the family's DEVICE_FAMILY names: beken (the default; its stub
-# tools/beken/emulator/cloud_stub.py), or esp8266, whose device is bekensim on DEVICE_FLASH, joining the home Wi-Fi
-# DEVICE_SSID with DEVICE_PASSWORD, handled on its control port
-# DEVICE_CONTROL_PORT (tools/espressif/emulator/esp8266/esp8266-emu.sh), its
-# eWeLink the stub itself (tools/ewelink/stub_cloud/stub_server.py) under the
-# leaf esp8266-emu.sh issued into the state's stub-cloud/.
+# tools/beken/emulator/cloud_stub.py), or esp8266
+# (tools/espressif/emulator/esp8266/esp8266-emu.sh), whose device is bekensim
+# on DEVICE_FLASH, joining the home Wi-Fi DEVICE_SSID with DEVICE_PASSWORD,
+# handled on its control port DEVICE_CONTROL_PORT, its chip's MAC
+# DEVICE_OTP_MAC; its eWeLink the stub itself
+# (tools/ewelink/stub_cloud/stub_server.py) under the leaf esp8266-emu.sh
+# issued into the state's stub-cloud/.
 set -euo pipefail
 
 : "${HOST_UID:?}" "${HOST_GID:?}"
@@ -96,7 +99,7 @@ beken)
     exec setpriv --reuid="$HOST_UID" --regid="$HOST_GID" --clear-groups \
         env HOME=/tmp python /work/tools/beken/emulator/device.py --state "$STATE" --own-tap tap1 >> "$STATE/serial.log" 2>&1 ;;
 esp8266)
-    : "${DEVICE_FLASH:?}" "${DEVICE_SSID:?}" "${DEVICE_PASSWORD:?}" "${DEVICE_CONTROL_PORT:?}"
+    : "${DEVICE_FLASH:?}" "${DEVICE_SSID:?}" "${DEVICE_PASSWORD:?}" "${DEVICE_CONTROL_PORT:?}" "${DEVICE_OTP_MAC:?}"
     # The stub binds the router's ports 80 and 443, so it runs as root: TLS
     # on 443, as 3.8.2 dials its dispatch and its IoT channel; plaintext on 80,
     # where it offers the update esp8266-emu.sh upgrade puts in stub-update/
@@ -129,11 +132,12 @@ esp8266)
     echo "The device's router, and its eWeLink, is $router." >&2
     # Its home access point and a station on its own network on the air, each
     # bridged here; its flash kept as it writes it, each write journalled; its
-    # time the wall's.
+    # time the wall's; its chip's own MAC its instance's.
     exec setpriv --reuid="$HOST_UID" --regid="$HOST_GID" --clear-groups env HOME=/tmp \
         bekensim "$DEVICE_FLASH" -chip ESP8266 --with-boot --only-uart --flash-persist \
         --flash-journal "$STATE/flash.journal" --wifi --wifi-peer ap --wifi-ssid "$DEVICE_SSID" \
         --wifi-pass "$DEVICE_PASSWORD" --net-tap tap0 --own-tap tap1 --control "$DEVICE_CONTROL_PORT" --hold-clock \
+        --otp-mac "$DEVICE_OTP_MAC" \
         >> "$STATE/serial.log" 2>&1 ;;
 *)
     echo "device-net: DEVICE_FAMILY is beken or esp8266, not $DEVICE_FAMILY" >&2

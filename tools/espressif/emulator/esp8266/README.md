@@ -46,6 +46,13 @@ takes an update through it, but no tool runs against it yet.
   `captures/emulation/esp8266/state/flash.bin` (`state-N` with `--instance
   N`), as it writes it (`--flash-persist`), each write in `flash.journal`
   there; its serial output in `serial.log`.
+- **Its chip's own MAC**, in its OTP, is made up for its instance
+  (`flash.otp_mac`, `--otp-mac`), its CRCs valid, so an ESP8266_RTOS_SDK app
+  takes it and each device is a chip of its own. It is the MAC its flash
+  holds, as on a real device: `esp8266-emu.sh --instance N flash` builds
+  instance N's (`flash-N.bin`), from the one made-up identity
+  (`flash.made_up`), and `device` refuses a Sonoff flash made for another
+  instance's chip.
 - **Its time is the wall's** (`--hold-clock`): never ahead of it. bekensim's
   clock is its count of instructions, and it skips the firmware's idle
   waits, so idle it would run far ahead.
@@ -67,11 +74,11 @@ devices'. Nothing of Sonoff's or of the donor's is in this repository:
   slot erased.
 - **Its stores** are read and written as the firmware does (`stores.py`),
   under the key the app carries, found in it.
-- **Its identity is made up** throughout, as `public_dump.py`'s donors' is:
-  the MAC in the SDK's parameters (the one the firmware puts on the air) and
-  the access point's name made from it; in the factory record, the device
-  id, key and MACs; in the settings, the LAN key and the device's own
-  network's name. A copy left anywhere in the flash stops `flash.py`.
+- **Its identity is made up** throughout, as `public_dump.py`'s donors' is,
+  for its instance: the MAC in the SDK's parameters and the access point's
+  name made from it; in the factory record, the device id, key and MACs; in
+  the settings, the LAN key and the device's own network's name. A copy left
+  anywhere in the flash stops `flash.py`.
 - **It starts as a device paired and online would:** its settings name the
   emulator's home Wi-Fi, an account (`flash.account_key`), and a dispatch
   address, not the donor's network, and not none.
@@ -119,8 +126,6 @@ a laptop. What 3.8.2 needs of its cloud and how it takes an update is in
 
 - **The donor's own network** (its `sapSsid`) is raised only in pairing
   mode, which the test flash does not start in.
-- **No MAC in the chip's OTP** that an ESP8266_RTOS_SDK app takes: it says
-  `High MAC CRC error` and uses a default one, the same for every device.
 - **No update file of ours is built here yet.** The RTOS station above was
   built with ESP8266_RTOS_SDK v3.4 and packed as its v2_to_v3 file by hand:
   the SDK's own packer, pack_fw.py in its tools, is Python 2.

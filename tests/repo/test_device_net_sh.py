@@ -50,7 +50,8 @@ class DeviceNetRouterTests(unittest.TestCase):
                                        "HOST_UID": "1000", "HOST_GID": "1000",
                                        **({"DEVICE_FAMILY": "esp8266", "DEVICE_FLASH": "/state/flash.bin",
                                            "DEVICE_SSID": "home-wifi", "DEVICE_PASSWORD": "made-up-password",
-                                           "DEVICE_CONTROL_PORT": "7000", "FAKE_STUB": esp8266}
+                                           "DEVICE_CONTROL_PORT": "7000", "DEVICE_OTP_MAC": "12:34:56:e3:8e:04",
+                                           "FAKE_STUB": esp8266}
                                           if esp8266 else {})})
             if then is not None:
                 Path(tmp, "run", "leases").write_text("1 12:34:56:ab:cd:ef 198.18.61.50 device *\n", encoding="utf-8")
@@ -114,6 +115,7 @@ class DeviceNetRouterTests(unittest.TestCase):
         device = next(i for i, line in enumerate(lines) if line.startswith("setpriv") and "bekensim" in line)
         self.assertLess(stub, asked)
         self.assertLess(asked, device)
+        self.assertIn("--otp-mac 12:34:56:e3:8e:04", lines[device])
 
     def test_an_esp8266_devices_stub_takes_the_record_there_is(self):
         _, calls = self.commands(esp8266="answers")

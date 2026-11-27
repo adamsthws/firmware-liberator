@@ -982,7 +982,8 @@ tools/espressif/emulator/esp8266/esp8266-emu.sh control status
 tools/espressif/emulator/esp8266/esp8266-emu.sh control router off
 tools/espressif/emulator/esp8266/esp8266-emu.sh upgrade user1.bin user2.bin 9.0.0   # an update offered and sent, as eWeLink's app sends one
 tools/espressif/emulator/esp8266/esp8266-emu.sh --fresh device   # the device as new, from the test flash again
-tools/espressif/emulator/esp8266/esp8266-emu.sh --instance 2 device captures/your-flash.bin   # a second device beside the first
+tools/espressif/emulator/esp8266/esp8266-emu.sh --instance 2 flash    # a second device's flash, made for its chip, into flash-2.bin
+tools/espressif/emulator/esp8266/esp8266-emu.sh --instance 2 device   # it beside the first
 tools/espressif/emulator/esp8266/esp8266-emu.sh run          # a flash booted on no network, its serial log on your terminal
 tools/espressif/emulator/esp8266/esp8266-emu.sh test         # the emulator's own unit tests
 tools/espressif/emulator/esp8266/esp8266-emu.sh stop
@@ -990,7 +991,10 @@ tools/espressif/emulator/esp8266/esp8266-emu.sh stop
 
 `esp8266-emu.sh` with no argument lists the rest. Its options are spelt as
 the other emulators': `--fresh`, `--rebuild`, and `--instance N` (1-99) for
-another device beside the first, on a network of its own.
+another device beside the first, on a network of its own. Each instance's
+chip has a MAC of its own, which its flash holds too, as a real device's
+does: `--instance N flash` builds instance N's, and `device` refuses a
+Sonoff flash made for another instance's chip.
 
 A device runs as the Beken emulator's does: on a Docker network of its own,
 its router `.1` in its container giving it its address and answering as
