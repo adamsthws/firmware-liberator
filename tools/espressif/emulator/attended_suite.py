@@ -40,7 +40,9 @@ encryption key LOCKED_KEY; and with "updates", taking only encrypted
 updates); ["partition wizard", KB] (its Tasmota's table resized as Tasmota's
 Partition Wizard does, the filesystem KB long and over the Sonoff identity's
 sector, which a file's data fills: partition_wizard.py). An answer is typed at its question only (unattended_run.Answer);
-one `optional` need not be asked. An answer's `shows`: lines on the screen
+one `optional` need not be asked. A `when` names a conversion's stage by its
+step, "Stage +{stage:H1} - ", for the number the tool shows it with
+(stage_of), never a number a route's steps can move. An answer's `shows`: lines on the screen
 each time it is typed, for what leaves the screen before the run ends - why
 the answer before it was not taken, say; its `never`: lines not on it then,
 for what an earlier answer should have taken off. In place of `type`, an
@@ -314,15 +316,48 @@ def with_shared(answers: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [*answers, *(dict(answer) for answer in SHARED_ANSWERS if answer["when"] not in own)]
 
 
+# A conversion's stage named in a `when` by its step ("Stage +{stage:H1} - "):
+# the number the tool's stage line shows for it (routes.stage_number), so an
+# answer goes with its stage wherever a route's steps put it.
+STAGE_OF = re.compile(r"\{stage:(\w+)\}")
+
+
+def stage_of(family: str, scenario: dict[str, Any], step: str) -> int:
+    """The number of `step`'s stage on the scenario's run: the same on every
+    route of its family's from the firmware it starts on that takes the step,
+    or it is no one stage (ValueError)."""
+    from tools.autoflash import routes
+    module = routes.FAMILIES[family]
+    source = firmware_at_start(scenario) or "sonoff"
+    numbers = set()
+    for firmware in module.FIRMWARES:
+        try:
+            names = [name for name, _, _ in routes.steps_for(firmware, source, module)]
+        except ValueError:
+            continue
+        if step in names:
+            numbers.add(names.index(step) + 1)
+    if len(numbers) != 1:
+        raise ValueError(f"{step} is stage {sorted(numbers) or 'none'} of the routes from {source}, not one stage")
+    return numbers.pop()
+
+
+def with_stages(family: str, scenario: dict[str, Any], answers: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """`answers`, each stage a `when` names by its step given its number (STAGE_OF)."""
+    return [{**answer, "when": STAGE_OF.sub(lambda found: str(stage_of(family, scenario, found.group(1))),
+                                            answer["when"])} if "when" in answer else answer for answer in answers]
+
+
 def scenarios() -> dict[str, tuple[str, dict[str, Any]]]:
     """Every scenario, by name: its family's, and what its file says, each
-    run's answers with the shared ones (with_shared)."""
+    run's answers with the shared ones (with_shared), its stages numbered
+    (with_stages)."""
     found = {}
     for family, folder in SCENARIOS.items():
         for path in sorted(folder.glob("*.json")):
             scenario = json.loads(path.read_text(encoding="utf-8"))
             for run in (scenario, *([scenario["again"]] if "again" in scenario else [])):
-                run["answers"] = with_shared(run.get("answers", []))
+                run["answers"] = with_stages(family, scenario, with_shared(run.get("answers", [])))
             found[path.stem] = (family, scenario)
     return found
 

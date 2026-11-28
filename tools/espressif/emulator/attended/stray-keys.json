@@ -24,17 +24,17 @@
    ]
   },
   {
-   "when": "Stage +5 - .* +- Underway",
+   "when": "Stage +{stage:A2} - .* +- Underway",
    "type": "zq\u001b[A\u001b[B\u001b[C\u001b[D\u001b[H\u001b[F\u001bOP\t\u001b[5~\u007f",
    "anywhere": true
   },
   {
-   "when": "Stage +9 - .* +- Underway",
+   "when": "Stage +{stage:S1} - .* +- Underway",
    "type": "zq\u001b[A\u001b[B\u001b[C\u001b[D\u001b[H\u001b[F\u001bOP\t\u001b[5~\u007f\r",
    "anywhere": true
   },
   {
-   "when": "Stage +15 - .* +- Underway",
+   "when": "Stage +{stage:H1} - .* +- Underway",
    "type": "zq\u001b[A\u001b[B\u001b[C\u001b[D\u001b[H\u001b[F\u001bOP\t\u001b[5~\u007f",
    "anywhere": true
   },

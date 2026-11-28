@@ -1931,6 +1931,14 @@ reworded is changed there once. A scenario that answers one of those
 questions itself, by the same `"when"`, is answered its own way alone: the
 shared answer is left out, so its own count or checks hold.
 
+**Stages by their step.** An answer waiting for a conversion's stage names it
+by its step, as `"Stage +{stage:H1} - .* +- Underway"`: the suite gives it the
+number the tool's stage line shows for that step (`attended_suite.stage_of`),
+the same on every route from the firmware the scenario starts on that takes
+it, so an answer stays with its stage when a route gains or loses steps. One
+that waited for stage 15 by its number went unused once the route to
+Tasmota came down to 12 stages.
+
 A run is made to fail
 as a refused image fails it, for its failed ending to be seen, with the
 run's option `--simulate-bad-image STEP[:N]`: the image step STEP sends,
