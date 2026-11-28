@@ -883,6 +883,32 @@ class ScenarioTests(unittest.TestCase):
 
 
 
+class RefusedImageTests(unittest.TestCase):
+    """The scenarios whose run the installer's refusals fail (--simulate-bad-image STEP:N)."""
+
+    def refusals(self, name):
+        args = attended_suite.scenarios()[name][1]["args"]
+        return int(args[args.index("--simulate-bad-image") + 1].partition(":")[2])
+
+    def test_a_run_tried_again_is_refused_as_often_as_a_run_tries(self):
+        # Each block tried TRIES times, in each of the stage's ATTEMPTS: so
+        # many refusals fail the first run, and the run carried on converts.
+        from tools.autoflash import helper_protocol, runner
+        self.assertEqual(self.refusals("failed-then-tried-again"), helper_protocol.TRIES * runner.ATTEMPTS)
+        self.assertGreater(self.refusals("installer-refuses-tasmota-fails"), helper_protocol.TRIES * runner.ATTEMPTS)
+
+    def test_a_run_tried_again_failed_first(self):
+        # What next offers the device again only after a run that failed.
+        answer = next(answer for answer in attended_suite.scenarios()["failed-then-tried-again"][1]["answers"]
+                      if answer["when"] == "What next")
+        screen = Path(__file__).parents[2].joinpath("autoflash/end_screens/conversion-failed-what-next.txt")
+        converted = Path(__file__).parents[2].joinpath("autoflash/end_screens/conversion-what-next.txt")
+        for wanted in answer["shows"]:
+            self.assertRegex(screen.read_text(encoding="utf-8"), re.compile(wanted, re.M))
+        self.assertFalse(all(re.search(wanted, converted.read_text(encoding="utf-8"), re.M)
+                             for wanted in answer["shows"]))
+
+
 class StageTests(unittest.TestCase):
     def test_a_stage_named_by_its_step_has_the_number_the_tool_shows_it_with(self):
         # Seen: stray-keys waited for Stage 15, the route since cut to 12.
