@@ -262,6 +262,10 @@ counterpart of one of that emulator's patches.
   run ending where the chip resets, exit status 3, for what runs the device
   to start the next boot as a run of its own, as a power cycle's. The ESP
   backend refuses it: an ESP chip restarts in its run (0006).
+- **`0038-beken-bk7238-temperature-sensor-converts`** (Python's 0010): a
+  conversion on SARADC channel 7, the BK7238's temperature sensor, answers
+  as an external channel's does. Unanswered, the SDK's read waited 3 s, and
+  OpenBeken's timer task with it: its button-reading quick tick never ran.
 
 ### The firmware's hooks (both chips)
 
