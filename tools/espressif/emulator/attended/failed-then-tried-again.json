@@ -1,5 +1,5 @@
 {
- "about": "From Sonoff's firmware to Tasmota, the installer refusing its own copy of itself sent to it once (simulated): the run fails, then What next tries the device again, which carries on from where it stopped and converts it",
+ "about": "From Sonoff's firmware to ESPHome, the installer refusing the ESPHome it is sent, each block spoilt on its way (simulated) nine times: the three tries at a block in each of the three a run makes at the stage, so the run fails, then What next tries the device again, which carries on from where it stopped and converts it",
  "covers": [
   "from-sonoff",
   "image-refused",
@@ -9,7 +9,7 @@
  "minutes": 40,
  "args": [
   "--simulate-bad-image",
-  "S1"
+  "I1:9"
  ],
  "answers": [
   {
@@ -21,8 +21,14 @@
    ]
   },
   {
+   "when": "Press any key",
+   "type": "x",
+   "times": 2,
+   "optional": true
+  },
+  {
    "when": "Which firmware should the device have",
-   "type": "1\r",
+   "type": "2\r",
    "never": [
     "^ *-- You'll need:$"
    ]
@@ -37,7 +43,10 @@
   },
   {
    "when": "What next",
-   "type": "1\r"
+   "type": "1\r",
+   "shows": [
+    "^ *1\\. Try this device again$"
+   ]
   },
   {
    "when": "What next",

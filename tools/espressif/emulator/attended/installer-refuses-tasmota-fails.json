@@ -1,5 +1,5 @@
 {
- "about": "From Sonoff's firmware to Tasmota in a window 80 wide, the installer refusing its own copy of itself sent to it as it moves to where Safeboot does not go (simulated): the run fails, its report then the way to open an issue, the report on the clipboard",
+ "about": "From Sonoff's firmware to Tasmota in a window 80 wide, the installer refusing every write of Tasmota's safeboot and layout it is sent, each spoilt on its way (simulated, more times than a run sends them): the run fails, its report then the way to open an issue, the report on the clipboard",
  "covers": [
   "from-sonoff",
   "narrow-window",
@@ -10,7 +10,7 @@
  "minutes": 40,
  "args": [
   "--simulate-bad-image",
-  "S1"
+  "S1:99"
  ],
  "answers": [
   {
@@ -45,7 +45,7 @@
   "exit": 1,
   "result": "Stopped at stage",
   "shows": [
-   "^ *FAILED: the bridge refused the image",
+   "^ *FAILED: ",
    "^ *If it should not have stopped, please open an issue here:$",
    "^ *This report is on your clipboard\\.$",
    "^ *This run's log:$"

@@ -1943,8 +1943,15 @@ A run is made to fail
 as a refused image fails it, for its failed ending to be seen, with the
 run's option `--simulate-bad-image STEP[:N]`: the image step STEP sends,
 spoilt the first N times - an S61's at B2, J2 or O1, refused by its
-bootloader; an S60's at S1, Safeboot or the helper's copy of itself, refused by the
-installer.
+bootloader; an S60's at S1 or I1, each write of Safeboot, Tasmota's layout or
+ESPHome refused by the installer, and at X3 or L2 the installer itself,
+refused by ESPHome or Tasmota's safeboot. The installer refuses a spoilt
+write and it is sent again at once, up to three times, and the stage is tried
+three times, so a run sent fewer than nine spoilt goes on and converts: to
+fail, a scenario spoils more than a run sends (`S1:99`), and to fail then
+convert when tried again, exactly as many (`I1:9`). Only where the installer
+moves itself first (Sonoff's firmware in `ota_1`) is its copy of itself at S1
+refused whole, failing the run at once, so no scenario counts on that move.
 Each runs on an emulator of its own, `--workers` at once, the longest first,
 an S61's beside an S60's (no more than the computer has cores for, as for every suite,
 `cpu_load.EMULATOR_CORES`).
