@@ -3351,5 +3351,161 @@ class ReaddressTests(unittest.TestCase):
         self.assertTrue(fs.not_fired(sc, {**moved, "not_applied": ["wifi-root"]}, True))
 
 
+
+class SpreadTests(unittest.TestCase):
+    """One list across devices that share it (spread)."""
+
+    def spread(self, *of, moves=lambda known=False: False):
+        """What spread writes for devices of the kinds `of` - each a kind, or
+        (kind, its test copy) - by each, their helpers moving as `moves`
+        says (helper_moves): each file's ids, and what it says."""
+        devices = {f"12:34:56:ab:cd:{n:02x}": each if isinstance(each, tuple) else (each, "")
+                   for n, each in enumerate(of)}
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.object(fs, "device_kind", side_effect=lambda mac: devices[mac][0]), \
+                mock.patch.object(fs, "device_copy", side_effect=lambda mac: devices[mac][1] if mac else ""), \
+                mock.patch.object(fs, "helper_moves", side_effect=moves), \
+                mock.patch.object(fs.scenario_times, "times", return_value={}), \
+                mock.patch.object(fs, "OUT", Path(directory, "suite-stub")):
+            said = fs.spread(list(devices), where=Path(directory))
+            files = {each: fs.scenario_times.read_ids(Path(directory, f"{fs.device_out(fs.OUT, mac, devices[mac][0]).name}.txt"))
+                     for mac, each in zip(devices, of)}
+        return files, said
+
+    def listed(self, kind):
+        with mock.patch.object(fs, "DEVICE", kind), mock.patch.object(fs, "ROUTES", fs.routes_for(kind)), \
+                mock.patch.object(fs, "helper_moves", return_value=False):
+            return [sc["id"] for sc in fs.scenarios()]
+
+    def test_each_scenario_devices_share_is_run_once_and_their_own_by_each(self):
+        # Seen: the classic ESP32s each listed the same 1,244, all run on each.
+        pow_elite, powct, th_elite = kinds.SONOFF_POW_ELITE, kinds.SONOFF_POWCT, kinds.SONOFF_TH_ELITE
+        files, said = self.spread(pow_elite, powct, th_elite)
+        every = self.listed(pow_elite)
+        self.assertEqual(every, self.listed(powct))
+        self.assertEqual(sorted({i for ids in files.values() for i in ids}), sorted(every))
+        self.assertLess(sum(map(len, files.values())), 3 * len(every))
+        def runs(i, *among):
+            return sum(i in files[kind] for kind in among)
+        # Where its Sonoff firmware has a part, or its own build: every device.
+        # Carried on elsewhere back to Sonoff, with no backup there, the
+        # device's Sonoff firmware is put together again, as nobackup>sonoff's.
+        for own in ("sonoff>tasmota:C2:outage-30", "sonoff>tasmota:C3:deviceoff-1", "esphome>sonoff:R2:outage-30",
+                    "sonoff>readout:start:none-unattended", "nobackup>sonoff:R1:outage-30",
+                    *(f"{route}:{step}:crash-1-then-elsewhere" for route in ("tasmota>sonoff", "esphome>sonoff")
+                      for step in ("D5", "R1")),
+                    "esphome>esphome:start:safemode-ten", "tasmota>tasmota:start:notemplate-generic"):
+            self.assertEqual(runs(own, pow_elite, powct, th_elite), 3, own)
+        # On the device's layout: once a layout (the POW Elite's and the POWCT's alike).
+        # A switch refused on Tasmota's layout goes to ESPHome, onto the
+        # device's own layout.
+        for laid in ("sonoff>tasmota:S1:outage-30", "installer>sonoff:R1rest@after:deviceoff-1",
+                     "tasmota>esphome:L2:outage-30", "nobackup>sonoff:S1sb@during:deviceoff-1-putback-rewrite",
+                     *(f"{route}:{step}:cancel-switch" for route, step in (
+                         ("sonoff>tasmota", "F2"), ("esphome>tasmota", "F4"), ("sonoff>tasmota", "H1")))):
+            self.assertEqual((runs(laid, pow_elite, powct), runs(laid, th_elite)), (1, 1), laid)
+        # On Tasmota's layout, on a route that stays there: once a chip.
+        for tasmota in ("sonoff>tasmota:F2:outage-30", "esphome>tasmota:F4rs@named:deviceoff-1"):
+            self.assertEqual(runs(tasmota, pow_elite, powct, th_elite), 1, tasmota)
+        self.assertTrue(all("its own" in line for line in said))
+
+    def test_devices_the_tool_takes_another_path_for_share_nothing(self):
+        # A motor's mode is asked of every firmware a run finds; a BASICR4
+        # keeps its identity in its backup alone, on a layout of its own.
+        for pair in ((kinds.SONOFF_TH_ELITE, kinds.SONOFF_DUALR3), (kinds.SONOFF_S60, kinds.SONOFF_BASICR4)):
+            with self.subTest(pair=[kind.key for kind in pair]):
+                files, _ = self.spread(*pair)
+                for kind in pair:
+                    self.assertEqual(files[kind], self.listed(kind))
+
+    def test_a_motor_set_up_another_way_shares_nothing(self):
+        # The tool carries a motor's mode across (motor.drives): the DualR3
+        # in relay mode and each set up for a motor take each their own path.
+        dualr3 = kinds.SONOFF_DUALR3
+        files, _ = self.spread(dualr3, (dualr3, "motor"), (dualr3, "calibrated"))
+        for each in files.values():
+            self.assertEqual(each, self.listed(dualr3))
+
+    def test_every_field_of_a_kind_is_on_the_path_or_says_why_not(self):
+        # Seen: calibrated_as_s60 changes F4's, U6's and I2's work, and was in no key.
+        import dataclasses
+        fields = [field.name for field in dataclasses.fields(kinds.Kind)]
+        for field in fields:
+            with self.subTest(field=field):
+                self.assertEqual([field in fs.PATH_FIELDS, field in fs.OFF_THE_PATH, field == "layout"].count(True), 1)
+        self.assertLessEqual(set(fs.PATH_FIELDS) | set(fs.OFF_THE_PATH), set(fields))
+        self.assertTrue(all(fs.OFF_THE_PATH.values()))
+
+    def test_every_scenario_is_named_in_one_class_alone(self):
+        # A scenario no class names is the device's own, never shared by
+        # default; one named in none, or in two, is held here.
+        for kind in (k for k in kinds.EVERY if k.family == "espressif"):
+            for moves in (False, True):
+                with mock.patch.object(fs, "DEVICE", kind), mock.patch.object(fs, "ROUTES", fs.routes_for(kind)), \
+                        mock.patch.object(fs, "helper_moves", return_value=moves):
+                    for sc in fs.scenarios():
+                        with self.subTest(kind=kind.key, id=sc["id"]):
+                            self.assertEqual(len(fs.share_classes(sc)), 1, fs.share_classes(sc))
+
+    def test_devices_whose_helpers_start_apart_share_nothing_of_their_layout(self):
+        # The POW Elite's and the POWCT's tables are alike; here the POWCT's
+        # helper starts in ota_0 and moves, the POW Elite's does not.
+        pow_elite, powct = kinds.SONOFF_POW_ELITE, kinds.SONOFF_POWCT
+        files, _ = self.spread(pow_elite, powct, moves=lambda known=False: fs.DEVICE is powct)
+        for laid in ("sonoff>tasmota:S1:outage-30", "installer>sonoff:R1rest@after:deviceoff-1"):
+            self.assertEqual([laid in files[kind] for kind in (pow_elite, powct)], [True, True], laid)
+        self.assertEqual(sum("sonoff>tasmota:F2:outage-30" in ids for ids in files.values()), 1)
+
+    def test_a_device_with_no_start_past_d5_is_refused(self):
+        # Without it, whether its helper moves would be guessed.
+        mac = "12:34:56:ab:cd:01"
+        with tempfile.TemporaryDirectory() as emu, mock.patch.object(fs, "EMU", Path(emu)), \
+                mock.patch.object(fs, "STUB_CLOUD", True), \
+                mock.patch.object(fs, "device_kind", return_value=kinds.SONOFF_POW_ELITE), \
+                mock.patch.object(fs, "device_copy", return_value=""):
+            with self.assertRaisesRegex(ValueError, rf"^{mac}: no stub-suite-afterD5-tasmota saved.* first$"):
+                fs.spread([mac], where=Path(emu))
+            # Made for the real cloud alone, which a stub batch would refuse.
+            real = Path(emu, "saved/suite-afterD5-tasmota/flash.bin")
+            real.parent.mkdir(parents=True)
+            real.write_bytes(b"")
+            with self.assertRaisesRegex(ValueError, r"prep --stub-cloud first \(only suite-afterD5-tasmota is, "
+                                                    r"the real cloud's\)"):
+                fs.spread([mac], where=Path(emu))
+            self.assertTrue(fs.STUB_CLOUD)
+
+    def test_a_scenario_named_in_no_class_is_the_devices_own(self):
+        with mock.patch.object(fs, "DEVICE", kinds.SONOFF_POW_ELITE):
+            self.assertIsNone(fs.share_key({"route": "sonoff>tasmota", "step": "S1", "fault": "new", "arg": 1}, False))
+            self.assertIsNotNone(fs.share_key({"route": "sonoff>tasmota", "step": "S1", "fault": "crash", "arg": 1},
+                                              False))
+
+    def test_spread_takes_its_devices_as_devices_and_each_once(self):
+        for argv in (["spread"], ["--device", "12:34:56:ab:cd:ef", "spread"], ["spread", "all.txt", "--devices", "x"]):
+            with self.subTest(argv=argv), mock.patch.object(fs.sys, "argv", ["fault_suite.py", *argv]), \
+                    mock.patch("sys.stderr"), self.assertRaises(SystemExit):
+                fs.main()
+        with self.assertRaisesRegex(ValueError, "each device once"):
+            fs.spread(["12:34:56:ab:cd:ef", "12:34:56:ab:cd:ef"])
+
+    def test_spread_deals_by_the_times_of_other_machines_too(self):
+        argv = ["fault_suite.py", "spread", "--devices", "12:34:56:ab:cd:01", "--times-from", "second/"]
+        with mock.patch.object(fs.sys, "argv", argv), mock.patch.object(fs, "spread", return_value=[]) as spread, \
+                mock.patch.dict(fs.os.environ), mock.patch.object(fs, "TUNER", fs.TUNER), \
+                mock.patch.object(fs, "DEVICE", fs.DEVICE), mock.patch.object(fs, "ROUTES", fs.ROUTES), \
+                mock.patch.object(fs, "MAC", fs.MAC), mock.patch.object(fs, "OUT", fs.OUT), \
+                mock.patch.object(fs, "RESULTS", fs.RESULTS), mock.patch.object(fs, "LOGS", fs.LOGS), \
+                mock.patch.object(fs, "FIRST", fs.FIRST), mock.patch.object(fs, "STUB_CLOUD", fs.STUB_CLOUD):
+            fs.main()
+        self.assertEqual(spread.call_args.kwargs["times_from"], [Path("second/")])
+        with mock.patch.object(fs, "device_kind", return_value=kinds.SONOFF_POW_ELITE), \
+                mock.patch.object(fs, "device_copy", return_value=""), \
+                mock.patch.object(fs, "helper_moves", return_value=False), \
+                mock.patch.object(fs.scenario_times, "times", return_value={}) as times, \
+                tempfile.TemporaryDirectory() as directory:
+            fs.spread(["12:34:56:ab:cd:01"], where=Path(directory), times_from=[Path("second/")])
+        self.assertEqual(times.call_args.args[-1], Path("second/"))
+
+
 if __name__ == "__main__":
     unittest.main()

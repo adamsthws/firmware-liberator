@@ -905,6 +905,79 @@ scenarios, its helper starting in `ota_1`; the BASICR4, its helper starting
 there too, with its fctry and its table at 0xC000 to write back and no
 `nobackup>sonoff`, 1,236.
 
+**One list across devices.** Devices of a chip list many of the same
+scenarios - the four classic ESP32s ready now list the same 1,244 - and most
+of those run the same code of the tool's on the same flash on each, so give
+the same verdict on each. `spread` makes each device's list with every
+scenario they share in one list alone, dealt out longest first to the device
+with least to do, and the rest left with their device:
+
+```sh
+tools/espressif/emulator/fault_suite.py --stub-cloud spread \
+    --devices 12:34:56:e3:2d:01 12:34:56:e3:2d:03 12:34:56:e3:2d:02 12:34:56:e3:2d:07
+tools/espressif/emulator/fault_suite.py --device=12:34:56:e3:2d:01 --stub-cloud \
+    batch suite-stub-sonoff-pow-elite.txt   # and each other device its own file
+```
+
+It writes one file a device in the current folder, named for the device's
+results folder (`suite-stub-sonoff-pow-elite.txt`), and says how many of the
+device's scenarios are in it and how many are its own alone; `spread quick`
+does the same for a routine run's. Each scenario's length is as long as it
+took here, and in each other machine's suite folders copied here that
+`--times-from` names, as for `share`. A scenario run on one device is in that
+device's results only. What a scenario turns on decides whether it is shared
+(`fault_suite.share_classes`): it is the device's own unless its step and its
+fault are both named as shared, so a scenario added later runs on every
+device until it is named, and a unit test holds every scenario to one class
+alone:
+
+- **The device's own**, in every device's list: wherever its Sonoff firmware
+  has a part - eWeLink's send and the backup (C2, C3), a readout, Sonoff's
+  firmware starting again (R2), or put together with no backup
+  (`nobackup>sonoff`, and the way back to it carried on on another computer,
+  `-then-elsewhere`) - as each device's firmware is its own; and what a
+  person does to the firmware it went to, its own ESPHome build or Tasmota
+  template (`lostapp`, `notemplate`, `bootloop`, `safemode`, `ownbuild`).
+  Each device's end-of-run checks, of its relays and meter, are held on
+  these: the 307 a classic ESP32 keeps convert it to every firmware and back.
+- **Its layout**, shared by devices with the same partition table and the
+  helper starting in the same slot, which each device's start past D5 says
+  (`spread` refuses a device with none saved for the cloud it is run for, so
+  `prep` each first): the helper's writes, the backup's and
+  each firmware's place in the flash - D5, S1, I1, I2, L2, X3, R1, T2, U1 and
+  U2. The POW Elite and the POWCT share these; the TH Elite's table is its
+  own. On a route from Sonoff's firmware, a cut at D5, or in S1 or I1 before
+  Sonoff's firmware is written over, leaves that firmware the next start: it
+  starts, and is sent the installer again through eWeLink, as at C3fb. Each
+  device's own C3fb scenarios hold that part of its Sonoff firmware's, so
+  these are shared all the same.
+- **Tasmota's layout**, which S1 writes alike on every device of the chip,
+  Tasmota being the chip's own: F2, F4, H1, U5 and U6 on a route that ends on
+  Tasmota. A switch refused at one of them (`cancel-switch`) is shared by the
+  device's layout instead: run again with `--new` to ESPHome, it moves onto
+  the device's own layout (`plans.onto_sonoff_layout`).
+
+Those last two are shared only where the tool takes the same path for each
+device (`fault_suite.device_path`): the same chip, and alike in keeping its
+Sonoff identity in its backup alone (`Kind.ais_sdk`), in having a motor
+mode, which the tool asks of every Tasmota and ESPHome a run finds
+(`Kind.motor_mode`, `motor.note_running`), and in its meter calibrated as
+the S60's, by Tasmota at F4 and U6 and given to ESPHome at I2
+(`Kind.calibrated_as_s60`); and a DualR3's test copy set up to drive a motor
+(`public_dump.MOTOR_COPIES`) takes a path of its own, the motor carried
+across. Every other field of `Kind` says why it changes nothing of the path
+(`fault_suite.OFF_THE_PATH`), and a unit test fails on a field in neither.
+So the DualR3 shares nothing and runs all of its list, in relay mode or
+driving a motor, and the S60 and the BASICR4 share nothing either: 1,349
+and 1,236, of which 317 and 255 are their own. Spread across the POW Elite,
+POWCT, TH Elite and DualR3, the four lists of 1,244 come to about 771, 773,
+1,061 and 1,244 (the dealing goes by each scenario's length): 3,849 runs
+instead of 4,976, and with the DualR3's motor copy beside them, 5,093
+instead of 6,220.
+
+The Beken suite runs one device, the S61 (`check` runs the Basic Gen5 apart),
+so it has no list to spread.
+
 **Which slot Sonoff's firmware runs from** shapes the routes. On the S60's
 public dump (`public_dump.DUMPS`, its test copy `12:34:56:e3:2d:f0`) it runs
 from `ota_1`, its boot selection at its second sequence, as after an update

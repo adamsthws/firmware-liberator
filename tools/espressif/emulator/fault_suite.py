@@ -6,6 +6,11 @@ device, every fault - on emulators side by side, on one machine or several
     fault_suite.py --device MAC prep        the starting devices (needs the cloud)
     fault_suite.py list                   every scenario, and whether it needs the cloud
     fault_suite.py list quick             those of a routine run (QUICK_OUTAGES)
+    fault_suite.py spread [quick] --devices MAC MAC ... [--times-from DIR ...]
+                                          each device's list, written here as
+                                          <its results folder>.txt, every scenario
+                                          the devices share (share_key) in one alone,
+                                          by how long each took here and in each DIR
     fault_suite.py --device MAC batch [FILE]
                                           the scenarios in FILE (one id a line; every
                                           scenario without), skipping those passed,
@@ -4159,16 +4164,40 @@ def helper_slots(flash, layout):
             == HELPER_PROJECT]
 
 
-def helper_moves():
+def past_d5_flash():
+    """The flash of the device under test's saved start past D5, the one the
+    Tasmota route's scenarios start from (AFTER_CLOUD)."""
+    return EMU / "saved" / saved(AFTER_CLOUD["sonoff>tasmota"][0]) / "flash.bin"
+
+
+def helper_moves(known=False):
     """Whether the helper moves itself into ota_1 at S1 (S1self) on the device
     under test: where it starts in ota_0, beside Sonoff's firmware run from
-    ota_1, as on the S60's first test copy - by the saved start past D5 the
-    Tasmota route's scenarios start from. Where there is none yet, as any
-    device might."""
-    flash = EMU / "saved" / saved(AFTER_CLOUD["sonoff>tasmota"][0]) / "flash.bin"
+    ota_1, as on the S60's first test copy - by its saved start past D5.
+    Where there is none yet, as any device might; with `known`, none is
+    refused (ValueError), naming the start to make."""
+    flash = past_d5_flash()
     if not flash.exists():
+        if known:
+            raise ValueError(no_past_d5(flash))
         return True
     return helper_slots(flash.read_bytes(), espressif_images.layout_of(DEVICE)) == [0]
+
+
+def no_past_d5(flash):
+    """Why there is no knowing whether the helper moves, `flash` not saved:
+    which start to make, and where only the other cloud's is."""
+    global STUB_CLOUD
+    STUB_CLOUD = not STUB_CLOUD
+    try:
+        other = past_d5_flash()
+    finally:
+        STUB_CLOUD = not STUB_CLOUD
+    said = (f"{MAC}: no {flash.parent.name} saved, its start past D5, which says whether its helper moves: "
+            f"make it with prep{' --stub-cloud' if STUB_CLOUD else ''} first")
+    if other.exists():
+        said += f" (only {other.parent.name} is, the {'real' if STUB_CLOUD else 'stub'} cloud's)"
+    return said
 
 
 def helper_started(flash_path):
@@ -4242,9 +4271,179 @@ def listing(quick=False):
         print(sc["id"], kind_of(sc))
 
 
+# -- one list across devices that share it (spread) -------------------------
+# Two devices of a chip whose scenario runs the same code of the tool's on
+# the same flash give it the same verdict: run on one, it says what it would
+# on the other. A scenario is the device's own, run on every device, unless
+# it is named as one of those shared below (share_classes); a test holds
+# every scenario to exactly one of the three, so one added later is never
+# shared by default.
+# - the device's own: its Sonoff firmware, which differs from device to
+#   device, where it has a part (sonoff_firmware_acts), and what a person
+#   does to the firmware it was converted to, its own build or template
+#   (OWN_FIRMWARE_FAULTS). Each device's end-of-run checks, of its relays and
+#   meter, are held on these too.
+# - on Tasmota's layout, which S1 writes alike on every device of a chip and
+#   Tasmota is the chip's: the steps there (ON_TASMOTA_LAYOUT), on a route
+#   that ends on Tasmota. But for the switch refused there (cancel-switch):
+#   run again with --new to ESPHome, it moves onto the device's own layout
+#   (plans.onto_sonoff_layout), so is shared as the device's layout's.
+# - the device's layout: the helper's writes, the backup's and each
+#   firmware's place in it (ON_DEVICE_LAYOUT), by the layout's table and the
+#   slot the helper starts in (helper_moves). On a route from Sonoff's
+#   firmware, a cut at D5, or in S1 or I1 before Sonoff's firmware is written
+#   over, leaves that firmware the next start, and it starts and is sent the
+#   installer again through eWeLink, as at C3fb: that part of Sonoff's
+#   firmware's is held by each device's own C3fb scenarios, so these are
+#   shared all the same.
+# The last two only with a fault named shared (SHARED_FAULTS), and only
+# between devices the tool takes the same path for (device_path).
+ON_TASMOTA_LAYOUT = {"F2", "F4", "H1", "U5", "U6"}
+ON_DEVICE_LAYOUT = {"D5", "S1", "I1", "I2", "L2", "X3", "R1", "T2", "U1", "U2"}
+OWN_FIRMWARE_FAULTS = {"lostapp", "notemplate", "bootloop", "safemode", "ownbuild"}
+SHARED_FAULTS = {"outage", "deviceoff", "crash", "pcoff", "hangup", "sleep", "weak", "corrupt", "ctrlc", "cancel",
+                 "second", "double", "readdress", "fallback", "badimage", "blips", "lossy", "recordfail", "nohook",
+                 "seven"}
+
+
+# Of a device's kind, what the tool's path through a shared scenario turns
+# on, each field of Kind's in one of these: the kind's family and chip (its
+# routes, chip and Tasmota); its Sonoff identity kept only in its backup
+# (ais_sdk: what is written back, and what is refused); a motor mode, asked
+# of each firmware a run finds (motor.note_running); and its meter
+# calibrated as the S60's, by Tasmota at F4 and U6
+# (tasmota.calibrate_tasmota_meter) and given to ESPHome at I2
+# (arrived.calibrate_esphome_meter). The layout is the device layout's key
+# alone (share_key): Tasmota's is the chip's.
+PATH_FIELDS = ("family", "chip", "ais_sdk", "motor_mode", "calibrated_as_s60")
+# And each field that changes nothing of it, and why.
+OFF_THE_PATH = {
+    "key": "names the kind: what the tool picks by it - its ESPHome build, the installer's file name - is "
+           "written by the same code; the S60's own branches (kind is SONOFF_S60) go with calibrated_as_s60, "
+           "the S60's alone",
+    "ecosystem": "eWeLink's on every kind: no code asks it",
+    "name": "words the tool says", "maker": "words the tool says", "short": "words the tool says",
+    "product": "tells the kind in the account, before any step: the suite's stub names each device's own",
+    "product_model_decides": "tells the kind apart from another of its stock model in the account, before any "
+                             "step: the suite's stub names each device's product (device_product)",
+    "example_product_model": "the product the suite's stub names where the device's record has none",
+    "stock_model": "what the stock updater is sent and eWeLink told: C2 and the readouts, each device's own",
+    "wrapper_model": "what the installer is wrapped for, sent through eWeLink at C2: each device's own",
+    "tasmota_gpio": "the wiring F4's template gives, sent by the same commands; the template's check is the "
+                    "end of a run's (BAD-TEMPLATE), held on each device's own",
+    "esphome_legacy_setup_prefix": "knows an ESPHome of a release before this one, which only the S60's "
+                                   "legacy and update>esphome scenarios start from",
+    "esphome_legacy_prefix": "knows an ESPHome of a release before this one, as esphome_legacy_setup_prefix",
+    "esphome_legacy_friendly_name": "knows an ESPHome of a release before this one, as "
+                                    "esphome_legacy_setup_prefix",
+    "has_meter": "the end-of-run check and the report alone (report_data, fault_verdicts)",
+    "has_relay": "the end-of-run check and the report alone (report.checks_apply)",
+    "sensors": "the end-of-run check and the report alone (report.checks_apply)",
+    "openbeken_revert": "a Beken device's alone",
+    "psram_mb": "the emulator's alone (emu.sh), for Sonoff's firmware to start",
+    "adc_readings": "the emulator's alone (emu.sh), for Sonoff's firmware to start",
+}
+
+
+def device_path():
+    """What of the device under test (DEVICE, MAC) the tool's path through a
+    shared scenario turns on: its kind's PATH_FIELDS, and on a kind with a
+    motor mode how its test copy is set up, relays or a motor and how it
+    drives it (public_dump.MOTOR_COPIES), which the tool carries across
+    (motor.drives)."""
+    return (*(getattr(DEVICE, field) for field in PATH_FIELDS), device_copy(MAC) if DEVICE.motor_mode else "")
+
+
+def sonoff_firmware_acts(sc):
+    """Whether the device's own Sonoff firmware has a part in `sc`: eWeLink's
+    send, the backup and a readout (needs_cloud), the firmware started again
+    (R2), or put together for the device with no backup: on nobackup>sonoff,
+    but where Tasmota is put back instead, and on the way back to it carried
+    on elsewhere, on a computer with no backup of it (ELSEWHERE_STEPS)."""
+    return (needs_cloud(sc) or STEP_OF.get(sc["step"], sc["step"]) == "R2"
+            or (sc["route"] in NO_BACKUP_ROUTES and not sc.get("putback"))
+            or (sc.get("then") == ELSEWHERE and sc["route"].partition(">")[2] == "sonoff"))
+
+
+def share_classes(sc):
+    """The classes `sc` falls into (the notes above spread): ["own"] where it
+    is the device's own; else each shared class it is named in, "tasmota"
+    and "layout". One alone, for every scenario, or a test fails; share_key
+    takes any other answer for the device's own."""
+    if sonoff_firmware_acts(sc) or sc["fault"] in OWN_FIRMWARE_FAULTS:
+        return ["own"]
+    if sc["fault"] not in SHARED_FAULTS:
+        return []
+    step = STEP_OF.get(sc["step"], sc["step"])
+    switch = (sc["fault"], sc["arg"]) == ("cancel", "switch")
+    tasmota = step in ON_TASMOTA_LAYOUT and sc["route"].partition(">")[2] == "tasmota"
+    return ([*(["tasmota"] if tasmota and not switch else []),
+             *(["layout"] if step in ON_DEVICE_LAYOUT or (tasmota and switch) else [])])
+
+
+def share_key(sc, moves):
+    """What of the device under test (DEVICE) the outcome of `sc` turns on,
+    as a key two devices share it by (scenario_times.spread): None where it
+    is the device's alone (share_classes). `moves`: whether its helper moves
+    (helper_moves)."""
+    found = share_classes(sc)
+    path = device_path()
+    if found == ["tasmota"]:
+        return ("tasmota", *path)
+    if found == ["layout"]:
+        return ("layout", *path, DEVICE.layout, moves)
+    return None
+
+
+def spread(macs, quick=False, where=Path("."), times_from=()):
+    """The scenarios of the devices `macs` names, each its own list as
+    `list` gives it (`quick`, a routine run's), those they share (share_key)
+    dealt out among them, the longest first - as long as each took here and
+    in `times_from` (suite_times) - so each is run once: written in `where`,
+    one file a device, named for its results folder. What to say of each."""
+    global MAC, DEVICE, ROUTES
+    if len(set(macs)) != len(macs):
+        raise ValueError("each device once")
+    lists, files = {}, {}
+    was = MAC, DEVICE, ROUTES
+    try:
+        for mac in macs:
+            MAC, DEVICE = mac, device_kind(mac)
+            ROUTES = routes_for(DEVICE)
+            moves = helper_moves(known=True)
+            lists[mac] = [(sc, share_key(sc, moves)) for sc in scenarios(quick)]
+            files[mac] = where / f"{device_out(OUT, mac, DEVICE).name}.txt"
+    finally:
+        MAC, DEVICE, ROUTES = was
+    dealt = scenario_times.spread(lists, suite_times(times_from))
+    said = []
+    for mac, scs in dealt.items():
+        files[mac].write_text("".join(f"{sc['id']} {kind_of(sc)}\n" for sc in scs), encoding="utf-8")
+        own = sum(key is None for _, key in lists[mac])
+        said.append(f"{files[mac]}: {len(scs)} of its {len(lists[mac])} scenarios, {own} its own")
+    return said
+
+
+def device_out(out, mac, kind):
+    """Where the results of `mac`, a device of `kind`, go: beside the S60's
+    (`out`), in a folder of their own, as another test copy's do beside its
+    kind's first: its scenarios share the S60's names, not their passes."""
+    if kind is not kinds.SONOFF_S60:
+        out = out.with_name(f"{out.name}-{kind.key}")
+    if device_copy(mac):
+        out = out.with_name(f"{out.name}-{device_copy(mac)}")
+    return out
+
+
 def suite_roots():
     """This suite's folders here, and those kept from other machines."""
     return [EMU, *scenario_times.kept(EMU)]
+
+
+def suite_times(times_from=()):
+    """How long each scenario took (scenario_times.times): in this suite's
+    folders, and in `times_from`, other machines' copied here (--times-from)."""
+    return scenario_times.times(*suite_roots(), *times_from)
 
 
 def found():
@@ -4272,14 +4471,18 @@ def main():
     parser.add_argument("--stub-cloud", action="store_true",
                         help="each emulator serves its own local eWeLink stub (offline, fully "
                              "parallel, no cloud lock); the default uses the real cloud")
-    parser.add_argument("command", choices=["prep", "prep-update", "list", "batch", "report", "found", "share"])
+    parser.add_argument("command", choices=["prep", "prep-update", "list", "spread", "batch", "report", "found",
+                                            "share"])
     parser.add_argument("file", nargs="?", help="batch: the scenario ids to run (else all); share: those to "
-                        "share out; list: quick, for a routine run's")
+                        "share out; list, spread: quick, for a routine run's")
+    parser.add_argument("--devices", nargs="+", metavar="MAC",
+                        help="spread: the devices whose lists to make, each scenario they share run by one")
     parser.add_argument("workers", nargs="*", type=int,
                         help="share: how many emulators each machine runs, one number a machine")
     emulator_instances.add_first_instance(parser, commands="prep, prep-update, batch")
     parser.add_argument("--times-from", action="append", default=[], type=Path, metavar="DIR",
-                        help="share: another machine's suite folders, copied here, for how long its scenarios took")
+                        help="share, spread: another machine's suite folders, copied here, for how long its "
+                             "scenarios took")
     args = parser.parse_args()
     FIRST = args.first_instance
     if args.command == "share":
@@ -4287,7 +4490,7 @@ def main():
             parser.error("share needs the ids file and each machine's emulators: share all.txt 4 4 6")
         try:
             for line in scenario_times.write_shares(args.file, args.workers, scenarios(),
-                                                    scenario_times.times(*suite_roots(), *args.times_from)):
+                                                    suite_times(args.times_from)):
                 print(line)
         except ValueError as exc:
             parser.error(str(exc))
@@ -4306,15 +4509,19 @@ def main():
     TUNER = Tuner()
     ROUTES = routes_for(DEVICE)
     if "AUTOFLASH_EMU_SUITE_DIR" not in os.environ:
-        # Its scenarios share the S60's names, not their passes; and another
-        # test copy's share its kind's first copy's.
-        if DEVICE is not kinds.SONOFF_S60:
-            OUT = OUT.with_name(f"{OUT.name}-{DEVICE.key}")
-        if device_copy(MAC):
-            OUT = OUT.with_name(f"{OUT.name}-{device_copy(MAC)}")
+        OUT = device_out(OUT, MAC, DEVICE)
         RESULTS, LOGS = OUT / "results.jsonl", OUT / "logs"
-    if args.command == "list" and args.file not in (None, "quick"):
-        parser.error("list takes only quick")
+    if args.command in ("list", "spread") and args.file not in (None, "quick"):
+        parser.error(f"{args.command} takes only quick")
+    if args.command == "spread":
+        if not args.devices or args.device:
+            parser.error("spread takes the devices as --devices MAC MAC ..., not --device")
+        try:
+            for line in spread(args.devices, args.file == "quick", times_from=args.times_from):
+                print(line)
+        except ValueError as exc:
+            parser.error(str(exc))
+        return
     {"prep": prep, "prep-update": prep_update, "list": lambda: listing(args.file == "quick"), "report": report, "found": found,
      "batch": lambda: batch(args.file)}[args.command]()
 

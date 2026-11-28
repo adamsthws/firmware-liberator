@@ -96,6 +96,25 @@ class ShareTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             scenario_times.shares([{"id": "a"}], {}, [2, 0])
 
+    def test_a_scenario_devices_share_is_run_once_and_their_own_by_each(self):
+        took = {"own": 900, "a": 600, "b": 500, "c": 400, "d": 100}
+        # Listed in no order of length, and dealt the longest first.
+        both = [({"id": "own"}, None), *(({"id": i}, ("chip", "layout")) for i in "cdab")]
+        found = scenario_times.spread({"one": both, "two": both}, took)
+        self.assertEqual([[sc["id"] for sc in found[device]] for device in ("one", "two")],
+                         [["own", "d", "a"], ["own", "c", "b"]])   # 1600 s and 1800 s
+
+    def test_a_scenario_listed_under_another_key_is_run_by_each_key_once(self):
+        found = scenario_times.spread({"one": [({"id": "a"}, "dual-ota")], "two": [({"id": "a"}, "th-elite")],
+                                       "three": [({"id": "a"}, "dual-ota")]}, {})
+        self.assertEqual({device: [sc["id"] for sc in scs] for device, scs in found.items()},
+                         {"one": ["a"], "two": ["a"], "three": []})
+
+    def test_a_scenario_one_device_alone_lists_stays_with_it(self):
+        found = scenario_times.spread({"one": [({"id": "a"}, "k")], "two": [({"id": "b"}, "k"), ({"id": "a"}, "j")]}, {})
+        self.assertEqual({device: [sc["id"] for sc in scs] for device, scs in found.items()},
+                         {"one": ["a"], "two": ["b", "a"]})
+
     def test_the_shares_are_written_beside_the_ids_and_said(self):
         with tempfile.TemporaryDirectory() as directory:
             ids = Path(directory) / "all.txt"
