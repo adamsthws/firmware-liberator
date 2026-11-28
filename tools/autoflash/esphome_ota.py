@@ -1,4 +1,5 @@
-"""ESPHome's own update protocol (port 3232), as its espota2.py speaks it.
+"""ESPHome's own update protocol (on each chip family's port: PORTS), as its
+espota2.py speaks it.
 
 Only what the run needs: an update, with the device's update password if it
 has one, of an app (written by ESPHome into its other app slot, which it then
@@ -32,9 +33,19 @@ from dataclasses import dataclass
 
 from . import noise
 
-PORT = 3232
-# Where ESPHome serves it on LibreTiny - a Beken device's ESPHome, the S61's.
-LIBRETINY_PORT = 8892
+# Where ESPHome serves it, by chip family (kinds.Kind.family): 3232 on an
+# ESP32; 8266 on an ESP8266, its esp8266 platform's own default; 8892 on
+# LibreTiny, a Beken device's ESPHome, the S61's. Every caller asks here, by
+# its device's family (port_for), or asks each (detect.py, before the kind is
+# known): one that took an ESP32's for every device asked an S20 where
+# nothing answers.
+PORTS = {"espressif": 3232, "esp8266": 8266, "beken": 8892}
+
+
+def port_for(family: str) -> int:
+    """Where ESPHome's update service is on a device of chip `family`."""
+    return PORTS[family]
+
 
 APP = 0x00
 PARTITION_TABLE = 0x01
@@ -278,7 +289,7 @@ def _authenticate(sock: socket.socket, password: str | None) -> None:
         raise OTAError(f"the password: {ERRORS.get(answer, f'unexpected answer 0x{answer:02X}')}")
 
 
-def probe(host: str, *, port: int = PORT, timeout: float = 4.0) -> Offer | None:
+def probe(host: str, *, port: int, timeout: float = 4.0) -> Offer | None:
     """What ESPHome's update service at `host` offers, or None if none answers.
 
     The device drops a session left at this point by itself.
@@ -295,7 +306,7 @@ def probe(host: str, *, port: int = PORT, timeout: float = 4.0) -> Offer | None:
 NOTHING, PASSWORD, KEY = "", "password", "key"
 
 
-def wants(host: str, password: str | None = None, key: bytes | None = None, *, port: int = PORT,
+def wants(host: str, password: str | None = None, key: bytes | None = None, *, port: int,
           timeout: float = 5.0) -> str | None:
     """What ESPHome's update service at `host` wants for an update that
     `password` and `key` (its API encryption key, 32 bytes) are not: NOTHING,
@@ -321,7 +332,7 @@ def wants(host: str, password: str | None = None, key: bytes | None = None, *, p
         return None
 
 
-def upload(host: str, data: bytes, *, kind: int = APP, port: int = PORT,
+def upload(host: str, data: bytes, *, port: int, kind: int = APP,
            timeout: float = 10.0, progress=None, password: str | None = None,
            key: bytes | None = None) -> None:
     """Send `data` as an update of `kind` - encrypted with `key`, the device's

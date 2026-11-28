@@ -678,7 +678,8 @@ def prepare(n: int, scenario: dict[str, Any], folder: Path, log, mac: str) -> bo
             target = ROOT / f"captures/emulation/state-{n}/work/locked.ota.bin"
             shutil.copyfile(image, target)
             said = in_container(n, f"from tools.autoflash import esphome_ota; esphome_ota.upload('{DEVICE}', "
-                                "open('locked.ota.bin', 'rb').read()); print('sent')")
+                                "open('locked.ota.bin', 'rb').read(), port=esphome_ota.port_for('espressif')); "
+                                "print('sent')")
             target.unlink(missing_ok=True)
             log.write(f"PREP locked esphome ({value}): {said}\n")
             # A minute on its new release, or a power cut takes the device back to the one it had.

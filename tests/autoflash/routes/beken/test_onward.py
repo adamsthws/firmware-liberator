@@ -10,7 +10,7 @@ from unittest import mock
 
 from tests.autoflash.test_openbeken import FakeOpenBeken
 from tests.autoflash.routes.beken.test_beken import a_context
-from tools.autoflash import errors, failures, handover, openbeken, report, routes, state
+from tools.autoflash import errors, failures, handover, openbeken, report, routes, state, unlock
 from tools.autoflash.routes import beken, update
 from tools.autoflash.routes.beken import images, onward
 from tools.beken import uf2
@@ -139,7 +139,7 @@ class OnwardTests(unittest.TestCase):
             image, version = images.image(ctx, "openbeken")
             data, what = sent.call_args.args[1], sent.call_args.args[2]
             self.assertEqual(uf2.image_in(data), ("download", image))
-            self.assertEqual(sent.call_args.kwargs["port"], 8892)
+            self.assertEqual(unlock.esphome_port(ctx), 8892)   # where it is sent: LibreTiny's
             self.assertEqual((result["seconds"], result["version"]), (4.0, version))
             self.assertIn(version, what)
             with mock.patch.object(images, "stock_rbl", return_value=(b"RBL stock", "1.0.2")), \
@@ -159,7 +159,7 @@ class OnwardTests(unittest.TestCase):
                 result = onward.step_esphome_update(ctx)
             image, version = images.image(ctx, "esphome")
             self.assertEqual(uf2.image_in(sent.call_args.args[1]), ("download", image))
-            self.assertEqual(sent.call_args.kwargs["port"], 8892)
+            self.assertEqual(unlock.esphome_port(ctx), 8892)   # where it is sent: LibreTiny's
             self.assertEqual(result["version"], version)
 
     def test_the_go_ahead_comes_first(self):

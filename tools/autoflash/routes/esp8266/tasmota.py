@@ -50,7 +50,7 @@ from tools.autoflash.routes.esp8266 import helper, images
 from tools.autoflash.routes.espressif import helper as espressif_helper, tasmota as espressif_tasmota
 from tools.autoflash.routes.helper_steps import facts, found_running, reach, said_cut_off
 from tools.autoflash.runs import ROOT
-from tools.espressif import chips, esp8266_boot, esp8266_tasmota, tasmota_release
+from tools.espressif import chips, esp8266_boot, esp8266_seal, esp8266_tasmota, tasmota_release
 
 if TYPE_CHECKING:
     from tools.autoflash.context import Context
@@ -191,11 +191,9 @@ SETTINGS_SLOTS = tuple(tasmota_release.ESP8266_SETTINGS_AT - n * SECTOR for n in
 # What W1 never clears, whatever it holds, a checksum that matches or not:
 # the installer's tail (its run's record and Wi-Fi sector, from
 # images.RECORD_AT) and Sonoff's chip seal, which binds the backup to its chip
-# (docs/espressif-research.md, "The chip seal"). By address, not by content:
-# a record of this run's that happened to pass Tasmota's checksum is still
-# this run's.
-CHIP_SEAL = 0xF8000
-NEVER_CLEARED = (*range(images.RECORD_AT, CHIP_SEAL, SECTOR), CHIP_SEAL)
+# (esp8266_seal.AT). By address, not by content: a record of this run's that
+# happened to pass Tasmota's checksum is still this run's.
+NEVER_CLEARED = (*range(images.RECORD_AT, esp8266_seal.AT, SECTOR), esp8266_seal.AT)
 
 
 def stale_settings(installer: Helper) -> tuple[int, ...]:

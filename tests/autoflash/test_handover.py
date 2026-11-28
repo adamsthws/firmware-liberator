@@ -84,7 +84,8 @@ class LostUpdateTests(unittest.TestCase):
 
     def send(self, *outcomes):
         from types import SimpleNamespace
-        ctx = SimpleNamespace(state=SimpleNamespace(input=lambda key: "192.0.2.50"),
+        inputs = {"device_ip": "192.0.2.50", "device_kind": "sonoff-s60"}
+        ctx = SimpleNamespace(state=SimpleNamespace(input=inputs.get),
                               esphome_password=None, esphome_key=None)
         with mock.patch.object(handover.esphome_ota, "upload", side_effect=outcomes) as upload, \
                 mock.patch.object(handover, "wait_out_lost_update") as waited, \

@@ -906,7 +906,7 @@ class OwnBuildScenarioTests(unittest.TestCase):
         outcome, runs, notes, upload = self.outcome(["own", "own", "published"])
         self.assertEqual((outcome["verdict"], outcome["route"]), ("PASS", "outdated>esphome"))
         self.assertEqual(runs, [(), ("--replace-own-build",)])
-        self.assertEqual(upload.call_args.kwargs["port"], fault_suite.esphome_ota.LIBRETINY_PORT)
+        self.assertEqual(upload.call_args.kwargs["port"], 8892)
         self.assertTrue(notes["refused"])
 
     def test_not_said_to_be_its_own_fails(self):

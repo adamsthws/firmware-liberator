@@ -108,7 +108,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO))
-from tools.autoflash import kinds, motor, output, records  # noqa: E402
+from tools.autoflash import esphome_ota, kinds, motor, output, records  # noqa: E402
 from tools.autoflash.output import CTRL_C_LOGGED  # noqa: E402
 from tools.autoflash.report import SONOFF_IDENTITY  # noqa: E402
 from tools.repo import batch_workers, cpu_load, disk_space, emulator_instances, emulator_stats, fault_points, fault_status, fault_verdicts, fault_yield, own_build, prune_captures, scenario_times  # noqa: E402
@@ -191,7 +191,6 @@ DEVICE_CMD = "/opt/autoflash-emu/bin/device"
 # without the stub's OpenSSL settings its certificate is not trusted.
 STUB_ENV = {"AUTOFLASH_EWELINK_API_BASE": "https://apia.autoflash-stub.test",
             "SSL_CERT_FILE": "/run/autoflash-emu/stub-ca-bundle.pem", "OPENSSL_CONF": "/stub-cloud/openssl.cnf"}
-ESPHOME_OTA_PORT = 3232
 MAX_RUNS = 4
 TOOL = "tools/autoflash/cli.py"
 HELPERS = ("serve_tasmota_ota.py",)
@@ -3133,13 +3132,13 @@ class Scenario:
         results[-1] = (results[-1][0], self.screen_result())
         if "nothing to convert" not in results[-1][1]:
             return self.finish(results, "NOT-FIRED")
-        cuts = 0
+        cuts, service = 0, esphome_ota.port_for(DEVICE.family)
         while True:
             deadline, open_now = time.time() + 50, set()
-            while time.time() < deadline and ESPHOME_OTA_PORT not in open_now:
+            while time.time() < deadline and service not in open_now:
                 time.sleep(0.5)
-                open_now = self.ports_open(ESPHOME_OTA_PORT, 80)
-            if ESPHOME_OTA_PORT not in open_now:
+                open_now = self.ports_open(service, 80)
+            if service not in open_now:
                 self.say(f"SAFEMODE: ESPHome did not answer within 50 s of starting ({cuts} cuts)")
                 return self.finish(results, "NOT-FIRED")
             time.sleep(2)
@@ -3193,7 +3192,7 @@ class Scenario:
                 "kind, motor = kinds.find(sys.argv[2]), sys.argv[3] == 'motor'\n"
                 "image, built = own_build.espressif(images.image_for(*esphome.api_wifi_details(sys.argv[1]), "
                 "kind=kind, motor=motor), images.image_pin(kind, motor)['built'])\n"
-                "esphome_ota.upload(sys.argv[1], image, timeout=30)\n"
+                "esphome_ota.upload(sys.argv[1], image, port=esphome_ota.port_for(kind.family), timeout=30)\n"
                 "print(json.dumps(built))")
         # Made from the build the device was given: a motor copy's is the motor's.
         own = self.in_computer(code, self.address(), DEVICE.key, "motor" if drives_motor() else "relays",

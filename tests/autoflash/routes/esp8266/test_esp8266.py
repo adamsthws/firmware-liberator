@@ -2,6 +2,7 @@
 what the runner is told of them."""
 import unittest
 
+from tools.autoflash import errors, failures
 from tools.autoflash.routes import esp8266
 
 
@@ -27,15 +28,22 @@ class RouteTests(unittest.TestCase):
         self.assertEqual(esp8266.published_version(kinds.SONOFF_S20, "esphome"),
                          esp8266.espressif_images.image_pin(kinds.SONOFF_S20)["version"])
 
-    def test_there_is_no_route_from_a_converted_device_yet(self):
-        self.assertEqual(esp8266.SOURCES, ("sonoff",))
-        with self.assertRaises(ValueError):
-            esp8266.steps_for("tasmota", "esphome")
+    def test_from_a_converted_device_back_to_sonoff_through_the_installer_and_no_move_yet(self):
+        self.assertEqual(esp8266.SOURCES, ("sonoff", "tasmota", "esphome"))
+        self.assertEqual([step for step, _, _ in esp8266.steps_for("sonoff", "tasmota")], ["L2", "R1", "R2"])
+        self.assertEqual([step for step, _, _ in esp8266.steps_for("sonoff", "esphome")], ["X3", "R1", "R2"])
+        self.assertEqual(esp8266.steps_for("esphome", "tasmota"), [esp8266.MOVE_NOT_BUILT])
+        self.assertEqual(esp8266.steps_for("tasmota", "esphome"), [esp8266.MOVE_NOT_BUILT])
+        with self.assertRaisesRegex(errors.NothingWritten, "not built yet") as stopped:
+            esp8266.step_move_not_built(None)
+        self.assertEqual(failures.class_of(stopped.exception), "unsupported-device")
         self.assertEqual(esp8266.steps_for("tasmota", "tasmota"), [])
 
     def test_what_writes_and_what_only_reads(self):
-        self.assertEqual(esp8266.DESTRUCTIVE_STEPS, {"B2", "L1", "W1", "W2", "F4", "I1"})
-        steps = {step for firmware in esp8266.FIRMWARES for step, _, _ in esp8266.steps_for(firmware)}
+        self.assertEqual(esp8266.DESTRUCTIVE_STEPS, {"B2", "L1", "W1", "W2", "F4", "I1", "L2", "X3", "R1"})
+        steps = {step for source in esp8266.SOURCES for firmware in esp8266.FIRMWARES
+                 for step, _, _ in (esp8266.steps_for(firmware, source) if firmware != "sonoff" or source != "sonoff"
+                                    else [])}
         self.assertEqual(esp8266.READ_ONLY_STEPS & steps, {"A5", "B1"})
         self.assertEqual(steps - set(esp8266.STAGE_NAMES), set())
         self.assertEqual(steps - set(esp8266.PLAIN_DESCRIPTION), set())

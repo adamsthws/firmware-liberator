@@ -26,7 +26,9 @@ check.
   every device. Its route to ESPHome is built too: this project's ESPHome,
   written by the installer with your Wi-Fi in it, from its high link, or,
   where boot.bin is not one known, from Sonoff's second app slot, below
-  which ESPHome ends, as Tasmota lite is written.
+  which ESPHome ends, as Tasmota lite is written. And
+  back to Sonoff's firmware from either, from the backup taken first, which
+  is refused where it was not read from the same chip.
 - A run's report on an ESP8266 device converted to Tasmota (so far only the
   S20's, in the emulator) says which way Tasmota went on - written whole, or
   by way of Tasmota lite - why, and how much room the full Tasmota left in

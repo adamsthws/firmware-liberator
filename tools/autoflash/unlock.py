@@ -10,7 +10,7 @@ import time
 from dataclasses import dataclass
 from typing import Any, Callable, TYPE_CHECKING
 
-from tools.autoflash import detect, device, esphome, esphome_ota, noise, output, prompts, runs
+from tools.autoflash import detect, device, esphome, esphome_ota, kinds, noise, output, prompts, runs
 from tools.autoflash.device import NeedsPassword
 from tools.autoflash.errors import Abort
 
@@ -168,10 +168,17 @@ def api_key_check(host: str, key: bytes) -> bool | None:
     return None if access is None else access == esphome.API_KEY
 
 
-def esphome_update_check(host: str, password: str | None, key: bytes | None) -> bool | None:
-    """For secret_or_retry: whether ESPHome's updates at `host` still want
-    more than `password` and `key`."""
-    wants = esphome_ota.wants(host, password, key)
+def esphome_port(ctx: Context) -> int:
+    """Where ESPHome's update service is on the run's device: its kind's chip
+    family's port (esphome_ota.port_for) - an ESP32's 3232, an ESP8266's
+    8266, LibreTiny's 8892."""
+    return esphome_ota.port_for(kinds.of_run(ctx.state).family)
+
+
+def esphome_update_check(host: str, password: str | None, key: bytes | None, port: int) -> bool | None:
+    """For secret_or_retry: whether ESPHome's updates at `host` (on `port`)
+    still want more than `password` and `key`."""
+    wants = esphome_ota.wants(host, password, key, port=port)
     return None if wants is None else wants != esphome_ota.NOTHING
 
 
@@ -180,23 +187,24 @@ def ask_esphome_password(ctx: Context, host: str) -> None:
     not have: typed, each try checked on the device, or none once its owner has
     removed it - or, from an ESPHome that takes encrypted updates too, its
     API encryption key, with which it asks for no password.  Held in memory
-    for this run only."""
+    for this run only.  Asked on its update service's port (esphome_port)."""
     wrong = bool(ctx.esphome_password)
     if prompts.UNATTENDED:
         raise Abort(f"{esphome_ota.NeedsPassword(wrong)}: {ESPHOME_PASSWORD_HINT}")
-    offer = esphome_ota.probe(host)
+    port = esphome_port(ctx)
+    offer = esphome_ota.probe(host, port=port)
     keyed = bool(offer and offer.encryption)
     secrets = [Secret("update password", typed_secret("ESPHome update password", "esphome-password"),
-                      lambda password: esphome_update_check(host, password, None))]
+                      lambda password: esphome_update_check(host, password, None, port))]
     if keyed:
-        secrets.append(esphome_key_secret(lambda key: esphome_update_check(host, None, key)))
+        secrets.append(esphome_key_secret(lambda key: esphome_update_check(host, None, key, port)))
     secret, value = secret_or_retry("ESPHome's update password", [
         f"ESPHome on the device at {host} has an update password.",
         *(["The one given is not it."] if wrong else []),
         "Type it, or remove 'password:' under 'ota:' in its YAML, re-flash, and",
         "try again without one.",
         *(["Its API encryption key (key: under api: encryption:) does instead."] if keyed else []),
-    ], secrets, lambda: esphome_update_check(host, None, None),
+    ], secrets, lambda: esphome_update_check(host, None, None, port),
         still="ESPHome there still has an update password.")
     if secret is not None and secret.kind == "API encryption key":
         ctx.esphome_key = noise.decode_key(value)
@@ -209,7 +217,8 @@ def ask_esphome_key(ctx: Context, host: str, *, wifi: bool = False) -> bool:
     on the device: for its updates, when it takes only encrypted ones - or none,
     once its owner has removed that - or, `wifi`, to unlock its API, which then
     gives its Wi-Fi details (they are typed otherwise).  Held in memory for
-    this run only.  Returns whether it was given."""
+    this run only.  Returns whether it was given.  Its updates asked on
+    their port (esphome_port)."""
     wrong = ctx.esphome_key is not None
     if prompts.UNATTENDED:
         if wifi:
@@ -223,24 +232,25 @@ def ask_esphome_key(ctx: Context, host: str, *, wifi: bool = False) -> bool:
         ], [esphome_key_secret(lambda key: api_key_check(host, key))],
             lambda: False, still="", last="Type the Wi-Fi details instead")
     else:
+        port = esphome_port(ctx)
         secret, value = secret_or_retry("ESPHome's encrypted updates", [
             f"ESPHome on the device at {host} takes only encrypted updates.",
             *(["The key given is not it."] if wrong else []),
             "Type its API key (key: under api: encryption:), or remove encryption:",
             "under ota:, re-flash, and try again.",
-        ], [esphome_key_secret(lambda key: esphome_update_check(host, ctx.esphome_password, key))],
-            lambda: wants_key(host, ctx.esphome_password),
+        ], [esphome_key_secret(lambda key: esphome_update_check(host, ctx.esphome_password, key, port))],
+            lambda: wants_key(host, ctx.esphome_password, port),
             still="ESPHome there still takes only encrypted updates.")
     ctx.esphome_key = noise.decode_key(value) if secret is not None else None
-    if not wifi and secret is None and esphome_update_check(host, ctx.esphome_password, None) is True:
+    if not wifi and secret is None and esphome_update_check(host, ctx.esphome_password, None, port) is True:
         ask_esphome_password(ctx, host)  # encryption: gone, an update password put instead
     return ctx.esphome_key is not None
 
 
-def wants_key(host: str, password: str | None) -> bool | None:
-    """Whether ESPHome's updates at `host` still want a key (they take only
-    encrypted ones); None when it does not answer."""
-    wants = esphome_ota.wants(host, password, None)
+def wants_key(host: str, password: str | None, port: int) -> bool | None:
+    """Whether ESPHome's updates at `host` (on `port`) still want a key (they
+    take only encrypted ones); None when it does not answer."""
+    wants = esphome_ota.wants(host, password, None, port=port)
     return None if wants is None else wants == esphome_ota.KEY
 
 
@@ -304,12 +314,12 @@ def unlock_esphome(ctx: Context) -> None:
     one (or its key, which does instead where it takes encrypted updates
     too), or its key, when it takes only encrypted updates.  Each given
     (--esphome-ota-password, --esphome-api-key, or their AUTOFLASH_ names), or
-    asked for."""
+    asked for.  All on its update service's port (esphome_port)."""
     host = ctx.state.input("device_ip")
     if not host:
         return
     check_esphome_key(ctx, host)
-    wants = esphome_ota.wants(host, ctx.esphome_password, ctx.esphome_key)
+    wants = esphome_ota.wants(host, ctx.esphome_password, ctx.esphome_key, port=esphome_port(ctx))
     if wants == esphome_ota.KEY:
         ask_esphome_key(ctx, host)
     elif wants == esphome_ota.PASSWORD:

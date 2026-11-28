@@ -649,3 +649,42 @@ def esp8266_eboot_image(name: str, title: str, image: bytes, settings: bytes | N
                 steps=[*(Erase(at, SECTOR) for at in clear), *first, *written, *last, Write("eboot", 0, whole=True)],
                 blobs={**blobs, **({} if settings is None else {"settings": settings}), "eboot": image[:SECTOR]},
                 commits_at=0, new_table_at=0, flash_size=flash_size).check()
+
+
+def esp8266_restore(name: str, title: str, backup: bytes, ranges: list[tuple[int, int]], head_at: int,
+                    table_sha256: str, *, flash_size: int) -> Plan:
+    """An ESP8266's own backup written back over `ranges` (start, end), by the
+    helper running from a link none of them reaches: what Sonoff's firmware
+    needs, its app in the slot whose first sector is `head_at` complete
+    last (app_steps' rule: that sector cleared first and written once all
+    the rest is), its commit. The helper sends only what is not right yet.
+    Neither sector 0 nor the SDK's parameters are among `ranges`: each is a
+    plan of its own (esp8266_boot_bin, esp8266_selecting), as each decides
+    what starts."""
+    if len(backup) != flash_size:
+        raise PlanError(f"{title}: the backup is not the whole flash")
+    if not any(start <= head_at < end for start, end in ranges):
+        raise PlanError(f"{title}: its app's first sector at 0x{head_at:x} is not written back")
+    steps: list = [Erase(head_at, SECTOR)]
+    for start, end in ranges:
+        if start < SECTOR or end > flash_size or start % SECTOR or end % SECTOR or start >= end:
+            raise PlanError(f"{title}: 0x{start:x} to 0x{end:x} is not whole sectors past sector 0")
+        for low, high in ((start, min(end, head_at)), (max(start, head_at + SECTOR), end)):
+            if low < high:
+                steps.append(Write("backup", low, low, high - low))
+    steps.append(Write(head(name), head_at))
+    return Plan(name=name, title=title, table_sha256=table_sha256, steps=steps,
+                blobs={"backup": backup, head(name): backup[head_at:head_at + SECTOR]}, commits_at=head_at,
+                flash_size=flash_size).check()
+
+
+def esp8266_boot_bin(name: str, title: str, sector0: bytes, table_sha256: str, *, flash_size: int) -> Plan:
+    """An ESP8266's sector 0 written whole, its first bytes last
+    (plat_write_last): Sonoff's boot.bin back from its backup over eboot,
+    the table made new. Until it, eboot starts what is at 0x1000; after it,
+    boot.bin starts what the boot parameter names. The brick window: a power
+    cut while it is written leaves nothing that starts."""
+    if len(sector0) != SECTOR or sector0[0] != E9:
+        raise PlanError(f"{title} is not a loader's sector")
+    return Plan(name=name, title=title, table_sha256=table_sha256, steps=[Write(name, 0, whole=True)],
+                blobs={name: sector0}, commits_at=0, new_table_at=0, flash_size=flash_size).check()

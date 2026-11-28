@@ -20,6 +20,7 @@ from there (option A).
 
 from __future__ import annotations
 
+import re
 import time
 from typing import Any, Callable, TYPE_CHECKING
 
@@ -211,6 +212,21 @@ def flash_facts(flash: bytes, size: int) -> dict[str, Any]:
             "images": [f"0x{slot:x}" for slot in (esp8266_boot.USER1, at.user2) if flash[slot] == 0xEA]}
 
 
+def chip_ids(host: str) -> dict[str, str]:
+    """The chip id and flash id the installer at `host` says (/info,
+    plat_info_chip), as B4 keeps them in the backup's manifest ("chip_id",
+    "flash_id"): what Sonoff's chip seal binds the backup to, which the way
+    back holds it to before anything is sent (routes/esp8266/sonoff.py).
+    Private, as the backup is: the chip id is the MAC's last three bytes.
+    Empty of any it does not say."""
+    try:
+        info = Helper(host).info()
+    except (helper_protocol.HelperError, helper_protocol.Refused):
+        return {}
+    return {line.replace(" ", "_"): info[line] for line in ("chip id", "flash id")
+            if re.fullmatch(r"0x[0-9a-f]{6}", info.get(line, ""))}
+
+
 def chip_mac(host: str) -> str | None:
     """The chip's own MAC, as the installer at `host` answers with it: the
     station MAC from the chip's OTP (plat_mac; the helper sets no other), as
@@ -259,7 +275,8 @@ def back_up_stock(ctx: Context, host: str) -> str:
     if hasattr(ctx, "file_under_device"):
         ctx.file_under_device(mac)  # if B1 could not tell its MAC
     kind = kinds.of_run(ctx.state)
-    out, _ = records.save_esp8266_backup(mac, flash, found, ctx.state.input("stock_version"), kind=kind.name)
+    out, _ = records.save_esp8266_backup(mac, flash, {**found, **chip_ids(host)}, ctx.state.input("stock_version"),
+                                         kind=kind.name)
     ctx.state.set_input("stock_backup", runs.display_path(out))
     note_boot(ctx, flash[:SECTOR])
     output.say(f"    {len(flash):,} bytes, byte for byte the device's by its own SHA-256; boot.bin "
@@ -431,7 +448,8 @@ def started_at(ctx: Context, links: set[int]) -> tuple[Helper, int]:
 
 
 def move(ctx: Context, helper: Helper, info: dict[str, str], name: str, link: images.Link, end: int,
-         naming: Callable[[bytes], bytes], wifi: tuple[str, str]) -> None:
+         naming: Callable[[bytes], bytes], wifi: tuple[str, str],
+         then: Callable[[Helper], plans.Plan] | None = None) -> None:
     """The helper's `link` written beside the one it runs from, its Wi-Fi
     sector with it (plans.esp8266_link: complete last), then the boot
     parameter `naming` makes of the live copy live (plans.esp8266_selecting:
@@ -440,7 +458,9 @@ def move(ctx: Context, helper: Helper, info: dict[str, str], name: str, link: im
     between the two: writing the link, the helper made its own the next
     start first (plat_before_write), which may have made the other copy
     live. Its Wi-Fi sector is kept, as the restart is not away from the
-    helper."""
+    helper. `then`, where given, makes a last plan to run before the
+    restart, from the helper as the parameter left it: boot.bin back in
+    sector 0, on the way back under eboot (routes/esp8266/sonoff.py)."""
     layout = layout_of(ctx)
     title = f"the installer's {name} link"
     try:
@@ -459,6 +479,12 @@ def move(ctx: Context, helper: Helper, info: dict[str, str], name: str, link: im
     except (plans.PlanError, ValueError) as exc:
         raise Abort(f"the installer's {name} link cannot be used: {exc}") from exc
     helper_steps.run_plan(ctx, helper, selecting)
+    if then is not None:
+        try:
+            last = then(helper)
+        except plans.PlanError as exc:
+            raise Abort(f"the installer's {name} link cannot be used: {exc}") from exc
+        helper_steps.run_plan(ctx, helper, last)
     output.event("phase", phase=f"{name}-restart")
     try:
         helper.restart_into_link(link.at)

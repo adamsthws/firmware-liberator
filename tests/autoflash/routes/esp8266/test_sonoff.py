@@ -1,0 +1,338 @@
+"""Back to Sonoff's firmware on an ESP8266 (routes/esp8266/sonoff.py): the
+backup held to the device's chip, then written back by the installer started
+by eboot, boot.bin last (R1). Against the ESP8266 helper's stand-in of
+test_helper.py, after a made-up conversion; made-up images throughout."""
+import json
+import unittest
+from unittest import mock
+
+from tests.autoflash.routes.esp8266.test_helper import LAYOUT, RECORD_AT, Esp8266HelperTestCase, boot_bin
+from tests.autoflash.routes.esp8266.test_stock import MAC
+from tests.espressif.test_esp8266_stores import KEY, app
+from tools.autoflash import errors, helper_protocol, plans, records
+from tools.autoflash.routes import arrival
+from tools.autoflash.routes.esp8266 import helper, images, sonoff
+from tools.espressif import esp8266_boot, esp8266_seal
+
+SECTOR = plans.SECTOR
+FLASH_ID = 0x1440EF
+EBOOT = bytes([0xE9, 1, 0, 0x20]) + (0x4010F45C).to_bytes(4, "little") + b"\x77" * (SECTOR - 8)
+TAIL = (images.RECORD_AT, images.TAIL_END - SECTOR)   # the record: the Wi-Fi sector is the backup's
+# The network the installer joins (the backup's own, test_esp8266_stores's
+# made-up one), and where eboot's copy of the installer ends: the Wi-Fi sector
+# Tasmota's update put past it.
+PASSWORD = b"made-up-password"
+E9_END = 0x40000
+
+
+def seal(chip: int, flash: int) -> bytes:
+    sector = bytearray(b"\x5a" * SECTOR)
+    for at, byte in zip(esp8266_seal.OFFSETS, (chip ^ flash).to_bytes(4, "big")):
+        sector[at] = byte
+    return bytes(sector)
+
+
+class SonoffBackTestCase(Esp8266HelperTestCase):
+    """A device converted, its backup kept at B4 first: Sonoff's firmware in
+    user1 and the installer in user2, as Sonoff's updater left them on a
+    fresh device (or, `stock_in_user2`, the other way round), its seal made
+    for its chip."""
+    stock_in_user2 = False
+
+    def setUp(self):
+        super().setUp()
+        flash = self.device.flash
+        flash[esp8266_seal.AT:esp8266_seal.AT + SECTOR] = seal(esp8266_seal.chip_id(MAC), FLASH_ID)
+        if self.stock_in_user2:
+            stock = app(KEY)
+            flash[0x1000:0x1000 + len(stock)] = b"\xff" * len(stock)
+            flash[0x81000:0x81000 + len(stock)] = stock
+            for copy in LAYOUT.params:
+                flash[copy:copy + 8] = esp8266_boot.normal(bytes(flash[copy:copy + SECTOR]), user2=True)[:8]
+            self.device.running = 0x1000
+            flash[0x1000:0x1002] = b"\xea\x04"
+        self.device.chip_line = f"chip id: 0x{esp8266_seal.chip_id(MAC):06x}\nflash id: 0x{FLASH_ID:06x}\n"
+        original_info, original_put, original_end = self.device.info, self.device.put, self.device.own_end
+        self.device.info = lambda: original_info() + self.device.chip_line
+        helper.step_backup(self.ctx)
+        self.backup = bytes(records.find_backup(MAC).directory.joinpath("flash.bin").read_bytes())
+        # Then converted: eboot in sector 0, then (as Tasmota's update left it)
+        # the installer started by eboot at 0x1000, its Wi-Fi in the sector
+        # past it, the seal and the tail written over by Tasmota's settings.
+        flash[:SECTOR] = EBOOT
+        flash[0x1000:E9_END] = b"\xe9" + b"\x66" * (E9_END - 0x1000 - 1)
+        flash[E9_END:E9_END + SECTOR] = helper_protocol.wifi_sector("home-wifi", PASSWORD.decode())
+        flash[0xF5000:0xFB000] = b"\x33" * 0x6000
+        self.device.running = 0x1000
+        # Started by eboot, its own image ends at that Wi-Fi sector (own_end
+        # in layout_esp8266.c).
+        self.device.own_end = lambda: E9_END if self.under_eboot() and self.device.running == 0x1000 \
+            else original_end()
+        # Whether a power cut now would leave the device on Sonoff's firmware,
+        # its boot.bin and its app's first sector back: then no password may
+        # be left in the flash, as no restart of the installer's clears it.
+        self.leaks: list[int] = []
+
+        def info() -> str:
+            loader = "eboot" if self.under_eboot() else "boot.bin"
+            return original_info().replace("bootloader: 0x0 boot.bin", f"bootloader: 0x0 {loader}") \
+                + self.device.chip_line
+
+        def put(at: int, data: bytes) -> None:
+            if self.under_eboot():   # under eboot nothing is pinned
+                flash[at:at + len(data)] = data
+            else:
+                original_put(at, data)
+            head = sonoff.stock_slot(self.backup)
+            if flash[:SECTOR] == self.backup[:SECTOR] and flash[head:head + SECTOR] == \
+                    self.backup[head:head + SECTOR] and PASSWORD in flash:
+                self.leaks.append(at)
+        self.device.info, self.device.put = info, put
+        patch = mock.patch.object(arrival, "sonoff_answers", return_value=False)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def manifest(self):
+        return records.find_backup(MAC).directory / records.ESP8266_MANIFEST
+
+    def rewrite(self, flash: bytes, drop: tuple[str, ...] = (), keep_sha256: bool = False, **change: str) -> None:
+        """The backup's flash and manifest as `flash`, its manifest's SHA-256
+        that of `flash` unless `keep_sha256`, less `drop`, with `change`."""
+        directory = records.find_backup(MAC).directory
+        manifest = json.loads(self.manifest().read_text())
+        if not keep_sha256:
+            manifest["sha256"] = plans.sha256(flash)
+        manifest = {key: value for key, value in {**manifest, **change}.items() if key not in drop}
+        for path, data in ((directory / "flash.bin", flash), (self.manifest(), json.dumps(manifest).encode())):
+            path.chmod(0o600)
+            path.write_bytes(data)
+
+    def under_eboot(self) -> bool:
+        return bytes(self.device.flash[4:8]) == EBOOT[4:8]
+
+    def live(self) -> bytes:
+        at = self.device.live()
+        return bytes(self.device.flash[at:at + SECTOR])
+
+    def assert_as_the_backup_but(self, *kept: tuple[int, int]) -> None:
+        """The flash as the backup holds it but for `kept` (the installer's own
+        image, the tail) and the SDK's parameters, whose live copy is the
+        backup's."""
+        flash = bytes(self.device.flash)
+        for at in range(0, LAYOUT.params[0], SECTOR):
+            if not any(start <= at < end for start, end in kept):
+                self.assertEqual(flash[at:at + SECTOR], self.backup[at:at + SECTOR], f"0x{at:x}")
+        live = esp8266_boot.live_params(self.backup)
+        self.assertEqual(self.live(), self.backup[live:live + SECTOR])
+
+
+class FromUser1Tests(SonoffBackTestCase):
+    def test_the_installer_moves_to_user2_then_writes_the_backup_back_boot_bin_before_the_rest(self):
+        result = sonoff.step_sonoff_back(self.ctx)
+        self.assertEqual(result["stock_in"], "0x1000")
+        self.assertEqual(self.device.restarts, [0x81000], "into user2, under boot.bin, then onto Sonoff's")
+        user2 = len(plans.padded(self.files[images.USER2]))
+        self.assert_as_the_backup_but((0x81000, 0x81000 + user2), TAIL)
+        # boot.bin went back before the restart into user2, and the rest from there.
+        writes = [at for at, _, _ in self.device.writes]
+        self.assertLess(writes.index(0), writes.index(0x2000))
+        self.assertEqual(self.ctx.state.data["captures"]["R1.identity"], "backup")
+
+    def test_no_password_is_left_once_sonoffs_firmware_would_start(self):
+        # Its app's first sector written back, a restart of the installer's
+        # selects it (layout_startup): the tail's Wi-Fi sector, which the
+        # installer in user2 joined with, is the backup's before that.
+        sonoff.step_sonoff_back(self.ctx)
+        self.assertEqual(self.leaks, [])
+        self.assertNotIn(PASSWORD, bytes(self.device.flash))
+
+
+    def test_done_again_with_sonoffs_firmware_back_it_writes_nothing(self):
+        # A power cut after its last write: the device starts Sonoff's firmware,
+        # seen once it answers, which may take a while.
+        answers = iter([False, True])
+        writes = len(self.device.writes)
+        with mock.patch.object(arrival, "sonoff_answers", side_effect=lambda ctx, host: next(answers)), \
+                mock.patch("tools.autoflash.routes.espressif.installer.bridge_answers", return_value=False), \
+                mock.patch.object(sonoff.time, "sleep"):
+            self.assertEqual(sonoff.step_sonoff_back(self.ctx), {"already_back": True})
+        self.assertEqual(len(self.device.writes), writes)
+
+
+class FromUser2Tests(SonoffBackTestCase):
+    stock_in_user2 = True
+
+    def test_from_eboot_it_writes_all_but_its_own_image_then_the_parameter_then_boot_bin_last(self):
+        sonoff.step_sonoff_back(self.ctx)
+        self.assertEqual(self.device.restarts, [], "no move: it runs where the backup holds the installer")
+        self.assert_as_the_backup_but((0x1000, E9_END), TAIL)
+        writes = [at for at, _, _ in self.device.writes if not RECORD_AT <= at < images.TAIL_END]
+        self.assertEqual(writes[-1], 0, "boot.bin last of all")
+
+    def test_no_password_is_left_once_boot_bin_is_back(self):
+        # The Wi-Fi sector past eboot's copy of the installer is written back
+        # with the rest of the backup, before boot.bin, which starts Sonoff's.
+        sonoff.step_sonoff_back(self.ctx)
+        self.assertEqual(self.leaks, [])
+        self.assertNotIn(PASSWORD, bytes(self.device.flash))
+
+
+class RefusalTests(SonoffBackTestCase):
+    def test_a_backup_sealed_for_another_chip_or_flash_is_refused_nothing_written(self):
+        for line in (f"chip id: 0x{esp8266_seal.chip_id(MAC) ^ 1:06x}\nflash id: 0x{FLASH_ID:06x}\n",
+                     f"chip id: 0x{esp8266_seal.chip_id(MAC):06x}\nflash id: 0x1440c8\n"):
+            with self.subTest(line=line):
+                self.device.chip_line = line
+                before = bytes(self.device.flash)
+                with self.assertRaisesRegex(errors.Abort, "chip seal was not made for this device's chip"):
+                    sonoff.step_sonoff_back(self.ctx)
+                self.assertEqual(bytes(self.device.flash), before)
+
+    def test_before_sending_the_backup_is_held_to_the_chip_and_flash_ids_kept_with_it(self):
+        manifest = json.loads(self.manifest().read_text())
+        self.assertEqual((manifest["chip_id"], manifest["flash_id"]), ("0xabcdef", f"0x{FLASH_ID:06x}"))
+        self.assertEqual(sonoff.checked_before_sending(self.ctx, lambda: None), self.backup)
+        # Sealed for chips whose ids share the MAC's fourth byte alone (as
+        # 12:34:56:ab:00:01's does): its flash chip's capacity byte matches.
+        for chip in (0xAB0001, 0xAB12F4):
+            with self.subTest(chip=f"0x{chip:06x}"):
+                flash = bytearray(self.backup)
+                flash[esp8266_seal.AT:esp8266_seal.AT + SECTOR] = seal(chip, FLASH_ID)
+                self.rewrite(bytes(flash))
+                with self.assertRaisesRegex(errors.NothingWritten, "chip seal was not made for this device's chip"):
+                    sonoff.checked_before_sending(self.ctx, lambda: None)
+
+    def test_a_backup_kept_without_its_flash_id_is_held_to_the_one_the_firmware_says(self):
+        self.rewrite(self.backup, drop=("flash_id",))
+        self.assertEqual(sonoff.checked_before_sending(self.ctx, lambda: FLASH_ID), self.backup)
+        with self.assertRaisesRegex(errors.NothingWritten, "chip seal was not made"):
+            sonoff.checked_before_sending(self.ctx, lambda: 0x1440C8)
+        with self.assertRaisesRegex(errors.NothingWritten, "flash chip's id was not kept with it"):
+            sonoff.checked_before_sending(self.ctx, lambda: None)
+
+    def test_tasmota_says_its_flash_chips_id_in_status_4(self):
+        self.ctx.device = mock.Mock()
+        self.ctx.device.command.return_value = {"StatusMEM": {"FlashChipId": "1440EF", "FlashSize": 1024}}
+        self.assertEqual(sonoff.tasmota_flash_id(self.ctx), 0x1440EF)
+        self.ctx.device.command.assert_called_once_with("Status 4")
+        for said in ({"StatusMEM": {}}, {}, "", {"StatusMEM": {"FlashChipId": "none"}}):
+            with self.subTest(said=said):
+                self.ctx.device.command.return_value = said
+                self.assertIsNone(sonoff.tasmota_flash_id(self.ctx))
+
+    def test_a_backup_kept_for_another_chip_is_refused(self):
+        self.rewrite(self.backup, chip_id="0xab0001")
+        with self.assertRaisesRegex(errors.NothingWritten, "taken from another chip"):
+            sonoff.checked_before_sending(self.ctx, lambda: None)
+
+    def test_a_backup_not_as_its_manifest_says_is_refused(self):
+        spoilt = bytearray(self.backup)
+        spoilt[0x50000] ^= 1
+        for flash, change in ((bytes(spoilt), {}), (self.backup, {"mac": "12:34:56:ab:00:01"})):
+            with self.subTest(change=change or "a byte of the flash"):
+                self.rewrite(flash, keep_sha256=True, **change)
+                with self.assertRaisesRegex(errors.NothingWritten, "not as its manifest says"):
+                    sonoff.backup_of(self.ctx)
+
+    def test_a_backup_whose_parameter_names_the_installer_is_refused(self):
+        flash = bytearray(self.backup)
+        installer = bytearray(b"\xea\x04" + b"\x00" * 0x200)
+        installer[0x40:0x44] = (0xABCD5432).to_bytes(4, "little")
+        installer[0x40 + 48:0x40 + 48 + 7] = b"helper\0"
+        flash[LAYOUT.user2:LAYOUT.user2 + len(installer)] = installer
+        live = esp8266_boot.live_params(self.backup)
+        flash[live:live + 8] = esp8266_boot.normal(bytes(flash[live:live + SECTOR]), user2=True)[:8]
+        with self.assertRaisesRegex(errors.NothingWritten, "names the installer"):
+            sonoff.stock_slot(bytes(flash))
+        self.assertEqual(sonoff.stock_slot(self.backup), 0x1000)
+
+    def test_with_no_backup_nothing_is_sent_and_it_says_why(self):
+        with mock.patch.object(records, "find_backup", return_value=None), \
+                self.assertRaisesRegex(errors.NothingWritten, "no way back to without"):
+            sonoff.checked_before_sending(self.ctx, lambda: None)
+        from tools.autoflash.routes import esp8266
+        with self.assertRaisesRegex(errors.NothingWritten, "bound to its chip"):
+            esp8266.sonoff_without_backup(self.ctx, "tasmota")
+
+
+class FromTasmotaTests(SonoffBackTestCase):
+    """L2: the installer sent to Tasmota's update page once the backup is held
+    to the device, Tasmota answering Status 4 with its flash chip's id."""
+
+    def setUp(self):
+        super().setUp()
+        self.ctx.device = mock.Mock()
+        self.ctx.device.command.return_value = {"StatusMEM": {"FlashChipId": f"{FLASH_ID:06X}"}}
+        for patch in (mock.patch.object(sonoff, "installer_running", return_value=None),
+                      mock.patch.object(sonoff.handover, "consent_to_leave"),
+                      mock.patch.object(sonoff, "installer_image", return_value=b"image"),
+                      mock.patch.object(sonoff.tasmota, "official", return_value=EBOOT),
+                      mock.patch.object(sonoff, "answered", return_value={"installer_at": "0x1000"})):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_a_backup_kept_without_its_flash_id_is_held_to_tasmotas(self):
+        self.rewrite(self.backup, drop=("flash_id",))
+        self.assertEqual(sonoff.step_helper_from_tasmota(self.ctx), {"installer_at": "0x1000"})
+        self.ctx.device.upload_image.assert_called_once()
+        self.ctx.device.command.return_value = {"StatusMEM": {"FlashChipId": "1440C8"}}
+        self.ctx.device.upload_image.reset_mock()
+        with self.assertRaisesRegex(errors.NothingWritten, "chip seal was not made"):
+            sonoff.step_helper_from_tasmota(self.ctx)
+        self.ctx.device.upload_image.assert_not_called()
+
+    def test_no_room_for_the_installer_is_said_with_what_to_do(self):
+        self.ctx.device.upload_image.side_effect = sonoff.UploadRefused("Not enough space")
+        with self.assertRaisesRegex(errors.Abort, "Not enough space.*tasmota-minimal.bin.gz.*run this again"):
+            sonoff.step_helper_from_tasmota(self.ctx)
+
+
+class FromESPHomeTests(SonoffBackTestCase):
+    """X3: the installer sent to ESPHome as its own update, on the port
+    ESPHome's update service has on an ESP8266, 8266 - not an ESP32's 3232,
+    where nothing answers."""
+
+    def setUp(self):
+        super().setUp()
+        self.ctx.state.set_input("device_ip", "192.0.2.50")
+        self.ports = []
+        for patch in (mock.patch.object(sonoff, "installer_running", return_value=None),
+                      mock.patch.object(sonoff.handover, "consent_to_leave"),
+                      mock.patch.object(sonoff, "installer_image", return_value=b"image"),
+                      mock.patch.object(sonoff.espressif_images, "published_image", return_value=EBOOT),
+                      mock.patch.object(sonoff, "answered", return_value={"installer_at": "0x1000"}),
+                      mock.patch.object(sonoff.esphome_ota, "probe",
+                                        side_effect=lambda host, **kw: self.ports.append(kw.get("port")) or "offer"),
+                      mock.patch.object(sonoff.join, "wait_for", side_effect=lambda ctx, check, what: check("192.0.2.50"))):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_it_asks_and_sends_on_the_esp8266s_update_port(self):
+        with mock.patch.object(sonoff.unlock, "unlock_esphome") as unlocked, \
+                mock.patch.object(sonoff.handover, "send_as_esphome_update", return_value=3.9) as sent:
+            self.assertEqual(sonoff.step_helper_from_esphome(self.ctx), {"installer_at": "0x1000", "seconds": 3.9})
+        self.assertEqual(self.ports, [8266])
+        unlocked.assert_called_once_with(self.ctx)
+        sent.assert_called_once_with(self.ctx, b"image", "the installer")
+        self.assertEqual(sonoff.unlock.esphome_port(self.ctx), 8266)   # where both ask and send
+
+
+class RangesTests(unittest.TestCase):
+    def test_all_but_its_own_image_and_the_tail_to_the_parameters(self):
+        # The tail's Wi-Fi sector among them, written before Sonoff's app is
+        # whole: the record alone is the installer's.
+        self.assertEqual(sonoff.restore_ranges((0x81000, 0xD1000), 0xFD000),
+                         [(0x1000, 0x81000), (0xD1000, 0xF5000), (0xF7000, 0xFD000)])
+        self.assertEqual(sonoff.restore_ranges((0x1000, 0x4B000), 0xFD000),
+                         [(0x4B000, 0xF5000), (0xF7000, 0xFD000)])
+
+    def test_boot_bin_is_a_plan_of_its_own_the_table_made_new(self):
+        plan = plans.esp8266_boot_bin("boot_bin", "Sonoff's boot.bin", boot_bin(), "t" * 64, flash_size=0x100000)
+        self.assertEqual((plan.steps, plan.commits_at, plan.new_table_at), ([plans.Write("boot_bin", 0, whole=True)],
+                                                                            0, 0))
+        with self.assertRaises(plans.PlanError):
+            plans.esp8266_boot_bin("boot_bin", "x", b"\xff" * SECTOR, "t" * 64, flash_size=0x100000)
+
+
+if __name__ == "__main__":
+    unittest.main()

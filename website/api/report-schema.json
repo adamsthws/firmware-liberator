@@ -32,7 +32,7 @@
     ],
     [
       "unsupported-device",
-      "which this tool does not convert yet|not set up as a device this tool converts"
+      "which this tool does not convert yet|not set up as a device this tool converts|between Tasmota and ESPHome is not built"
     ],
     [
       "device-busy",
@@ -48,7 +48,7 @@
     ],
     [
       "backup",
-      "backup cannot be written back|backup could not be read|no backup of|found neither with a backup|Sonoff's firmware cannot be put back|--simulate-backup-failure"
+      "backup cannot be written back|backup could not be read|no backup of|found neither with a backup|Sonoff's firmware cannot be put back|--simulate-backup-failure|names no Sonoff firmware in a user slot|the backup is held to|chip seal was not made|where it cannot write Sonoff's firmware back|not the device's whole flash|not as its manifest says|names the installer, not Sonoff's|taken from another chip|flash chip's id was not kept"
     ],
     [
       "identity",
@@ -108,7 +108,7 @@
     ],
     [
       "preparation",
-      "cannot be used|could not be prepared|cannot be prepared|could not be set up for|past the installer's high link|cannot be installed on this device|the ESPHome image ends past|has no known place on|ESPHome cannot be written"
+      "cannot be used|could not be prepared|cannot be prepared|could not be set up for|the installer's build has no|past the installer's high link|cannot be installed on this device|the ESPHome image ends past|has no known place on|ESPHome cannot be written"
     ],
     [
       "device-not-found",
