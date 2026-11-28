@@ -1297,7 +1297,8 @@ its own. Anything it cannot delete it names, and fails.
 Everything is kept in `captures/emulation/suite/`: the results
 (`results.jsonl`, a row a scenario run, its verdict under `verdict` as both
 suites write it; a Beken row from before 2026-11-19 has it under `result`,
-which every reader still takes: `fault_verdicts.verdict`), and in `logs/` a folder for each scenario, laid out as the
+which every reader still takes: `fault_verdicts.verdict`; a Beken row
+also says the engine and image it ran on, `engine` and `image`), and in `logs/` a folder for each scenario, laid out as the
 Beken suite's (`fault_verdicts.scenario_folder`):
 
 - `tool.log`: what the suite did and each run's last screen;

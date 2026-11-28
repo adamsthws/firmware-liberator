@@ -218,13 +218,34 @@ def firmware(device: str) -> dict[str, str]:
     return found
 
 
-@functools.cache
+# A family whose emulator runs on either of two engines while it moves from
+# one to the other: the setting that chooses (as its emulator's script reads
+# it, empty the default), the default, and each other engine's image.sh.
+ENGINES = {"beken": ("AUTOFLASH_BEKEN_EMU_ENGINE", "python", {"bekensim": "tools/bekensim/image.sh"})}
+
+
+def engine(family: str) -> str | None:
+    """The engine `family`'s emulator runs on here (ENGINES); None for a
+    family with only one."""
+    if family not in ENGINES:
+        return None
+    setting, default, _ = ENGINES[family]
+    return os.environ.get(setting) or default
+
+
 def image(family: str) -> str | None:
     """The tag of `family`'s emulator image as this checkout builds it
-    (tools/<family>/emulator/image.sh tag, a hash of what it is built from):
-    so runs before and after a change to the emulator can be told apart."""
+    (tools/<family>/emulator/image.sh tag, a hash of what it is built from;
+    on another engine, that engine's image.sh's): so runs before and after a
+    change to the emulator, or on each engine, can be told apart."""
+    others = ENGINES[family][2] if family in ENGINES else {}
+    return _tag(others.get(engine(family) or "", f"tools/{family}/emulator/image.sh"))
+
+
+@functools.cache
+def _tag(script: str) -> str | None:
     try:
-        tag = subprocess.run([str(ROOT / "tools" / family / "emulator" / "image.sh"), "tag"], capture_output=True,
+        tag = subprocess.run([str(ROOT / script), "tag"], capture_output=True,
                              text=True, timeout=30, check=True).stdout.strip()
     except (OSError, subprocess.SubprocessError):
         return None
