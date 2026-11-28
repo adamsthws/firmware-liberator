@@ -1,0 +1,449 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Adam Matthews <52178922+adamsthws@users.noreply.github.com>
+Date: Fri, 27 Nov 2026 23:40:08 +0000
+Subject: [PATCH] board: a BL0937 power meter on the load its relay switches
+
+Sonoff's S61 measures its load with a BL0937, which reports by pulses: CF
+at a rate that is the power, CF1 at one that is the voltage while SEL is
+driven high and the current while it is low. The Python emulator's
+board.py drives them; bekensim had no meter, so a firmware read nothing.
+
+src/meter.h's Board is that meter, read from a JSON file of the board
+(--board, a later patch): its pins, the load, and what one hertz of each
+output measures, its calibration, kept by whatever writes the file. Each
+cycle is one short low pulse between two chunks of the firmware's
+instructions, given only once the firmware has taken the interrupt the
+last one raised, else it is lost to it; a cycle not given is owed, so a
+second's count is right, at most as many as the file's backlog_seconds of
+its rate and backlog_cycles allow. As board.py's, whose numbers they are:
+the file carries them, so the two engines' meters have one source. It
+holds the board's low inputs too, names every pin it uses, and says when
+an output may pulse, so the idle loop is not skipped past one. A board
+whose backlog_cycles is below 1, or whose backlog_seconds is not above 0,
+is refused with that reason: under one cycle owed, an output never pulses.
+
+Chip-neutral: MeterPins is one chip's GPIO and pulse capture.
+
+test_meter.cpp's checks fail without it.
+---
+ Makefile             |   2 +
+ src/meter.cpp        | 134 ++++++++++++++++++++++++++++++++++++++
+ src/meter.h          |  68 +++++++++++++++++++
+ tests/test_meter.cpp | 151 +++++++++++++++++++++++++++++++++++++++++++
+ tests/unittests.cpp  |   2 +
+ 5 files changed, 357 insertions(+)
+ create mode 100644 src/meter.cpp
+ create mode 100644 src/meter.h
+ create mode 100644 tests/test_meter.cpp
+
+diff --git a/Makefile b/Makefile
+index 755cabd..8c831e0 100644
+--- a/Makefile
++++ b/Makefile
+@@ -135,6 +135,7 @@ LIB_SRC := \
+     src/crypto_prims.cpp \
+     src/json.cpp \
+     src/hooks.cpp \
++    src/meter.cpp \
+     src/tuyamcu.cpp \
+     src/wpa2.cpp \
+     src/wifipeer.cpp \
+@@ -189,6 +190,7 @@ UNIT_SRC := \
+     tests/test_control.cpp \
+     tests/test_device_control.cpp \
+     tests/test_hooks.cpp \
++    tests/test_meter.cpp \
+     tests/test_testcase_moved.cpp \
+     tests/testcase_moved.cpp \
+     tests/testcase_data.cpp \
+diff --git a/src/meter.cpp b/src/meter.cpp
+new file mode 100644
+index 0000000..9a2d3cf
+--- /dev/null
++++ b/src/meter.cpp
+@@ -0,0 +1,134 @@
++#include "meter.h"
++#include "json.h"
++#include <math.h>
++
++Board::Board()
++    : relay_(-1), sel_(-1), cf_(-1), cf1_(-1), watts_per_hz_(0), volts_per_hz_(0), amps_per_hz_(0), volts_(0),
++      watts_(0), backlog_seconds_(0), backlog_cycles_(0), started_(false), timed_(false), at_(0), owed_cf_(0), owed_cf1_(0), sel_high_(-1)
++{
++}
++
++bool Board::load_file(const std::string &path, std::string *error)
++{
++    Bytes text;
++    if (!read_file(path, text)) {
++        if (error) *error = "cannot read " + path;
++        return false;
++    }
++    return load(text, error);
++}
++
++bool Board::load(const std::string &text, std::string *error)
++{
++    static const char *PINS[] = {"relay", "sel", "cf", "cf1", 0};
++    static const char *RATES[] = {"watts_per_hz", "volts_per_hz", "amps_per_hz", "volts", "watts",
++                                  "backlog_seconds", "backlog_cycles", 0};
++    JsonValue doc;
++    std::string why;
++    if (!json_parse(text, doc) || !doc.is_obj()) why = "not a JSON object";
++    for (size_t m = 0; why.empty() && m < doc.members().size(); m++) {
++        const std::string &key = doc.members()[m].first;
++        const JsonValue &v = doc.members()[m].second;
++        bool known = key == "low";
++        for (int k = 0; PINS[k]; k++) known = known || key == PINS[k];
++        for (int k = 0; RATES[k]; k++) known = known || key == RATES[k];
++        if (!known) why = "no such field " + key;
++        else if (key == "low") {
++            for (size_t i = 0; i < v.arr().size(); i++)
++                if (!v.arr()[i].is_int() || v.arr()[i].as_int() < 0) why = "low is not a list of pins";
++            if (!v.is_arr()) why = "low is not a list of pins";
++        } else if (!v.is_null() && !(v.is_number() && v.as_real() >= 0))
++            why = key + " is not a number";
++    }
++    const bool meter = why.empty() && doc.has("cf") && !doc.get("cf").is_null();
++    for (int k = 0; meter && why.empty() && RATES[k]; k++)
++        if (!doc.get(RATES[k]).is_number() || (k < 3 && doc.get(RATES[k]).as_real() <= 0))
++            why = std::string("a meter needs ") + RATES[k];
++    for (int k = 0; meter && PINS[k]; k++)
++        if (!doc.get(PINS[k]).is_int()) why = std::string("a meter needs its ") + PINS[k] + " pin";
++    /* A backlog under one cycle never owes one, so its output never pulses;
++     * one of no time owes a fast output too few. */
++    if (meter && why.empty() && doc.get("backlog_cycles").as_real() < 1)
++        why = "backlog_cycles is below 1: an output would never pulse";
++    if (meter && why.empty() && doc.get("backlog_seconds").as_real() <= 0)
++        why = "backlog_seconds is not above 0";
++    if (!why.empty()) {
++        if (error) *error = why;
++        return false;
++    }
++    Board made;
++    if (meter) {
++        made.relay_ = (int)doc.get("relay").as_int();
++        made.sel_ = (int)doc.get("sel").as_int();
++        made.cf_ = (int)doc.get("cf").as_int();
++        made.cf1_ = (int)doc.get("cf1").as_int();
++        made.watts_per_hz_ = doc.get("watts_per_hz").as_real();
++        made.volts_per_hz_ = doc.get("volts_per_hz").as_real();
++        made.amps_per_hz_ = doc.get("amps_per_hz").as_real();
++        made.volts_ = doc.get("volts").as_real();
++        made.watts_ = doc.get("watts").as_real();
++        made.backlog_seconds_ = doc.get("backlog_seconds").as_real();
++        made.backlog_cycles_ = doc.get("backlog_cycles").as_real();
++    }
++    for (size_t i = 0; i < doc.get("low").arr().size(); i++) made.low_.push_back((int)doc.get("low").arr()[i].as_int());
++    *this = made;
++    return true;
++}
++
++std::vector<int> Board::pins() const
++{
++    std::vector<int> all(low_);
++    if (has_meter()) {
++        const int meter[] = {relay_, sel_, cf_, cf1_};
++        all.insert(all.end(), meter, meter + 4);
++    }
++    return all;
++}
++
++double Board::cf_hz(bool relay_on) const
++{
++    return relay_on ? watts_ / watts_per_hz_ : 0.0;
++}
++
++double Board::cf1_hz(bool relay_on, bool sel_high) const
++{
++    if (sel_high) return volts_ / volts_per_hz_;   /* measured on the supply side: there either way */
++    return relay_on ? watts_ / volts_ / amps_per_hz_ : 0.0;
++}
++
++void Board::tick(double seconds, MeterPins &pins)
++{
++    if (!started_) {
++        started_ = true;
++        for (size_t i = 0; i < low_.size(); i++) pins.hold_low(low_[i]);
++    }
++    if (!has_meter()) return;
++    const bool relay_on = pins.driven_high(relay_), sel_high = pins.driven_high(sel_);
++    if ((int)sel_high != sel_high_) {
++        /* CF1 measures the other quantity now: what it owed of the last is not given. */
++        sel_high_ = sel_high;
++        owed_cf1_ -= floor(owed_cf1_);
++    }
++    const double elapsed = timed_ && seconds > at_ ? seconds - at_ : 0.0;
++    timed_ = true;
++    at_ = seconds;
++    const double hz[2] = {cf_hz(relay_on), cf1_hz(relay_on, sel_high)};
++    double *owed[2] = {&owed_cf_, &owed_cf1_};
++    const int pin[2] = {cf_, cf1_};
++    for (int k = 0; k < 2; k++) {
++        const double most = hz[k] * backlog_seconds_ > backlog_cycles_ ? hz[k] * backlog_seconds_ : backlog_cycles_;
++        *owed[k] = *owed[k] + hz[k] * elapsed < most ? *owed[k] + hz[k] * elapsed : most;
++    }
++    for (int k = 0; k < 2; k++)
++        if (*owed[k] >= 1 && pins.taken(pin[k])) {
++            *owed[k] -= 1;
++            pins.pulse(pin[k], hz[k]);
++        }
++}
++
++bool Board::pulsing(MeterPins &pins) const
++{
++    if (!has_meter()) return false;
++    const bool relay_on = pins.driven_high(relay_), sel_high = pins.driven_high(sel_);
++    return cf_hz(relay_on) > 0 || cf1_hz(relay_on, sel_high) > 0 || owed_cf_ >= 1 || owed_cf1_ >= 1;
++}
+diff --git a/src/meter.h b/src/meter.h
+new file mode 100644
+index 0000000..00fd981
+--- /dev/null
++++ b/src/meter.h
+@@ -0,0 +1,68 @@
++#ifndef BK_METER_H
++#define BK_METER_H
++#include "common.h"
++
++/* The board around a device's chip, as --board FILE has it (JSON): a power
++ * meter, a BL0937, on a load the relay switches, and the inputs the board
++ * holds low while nothing presses them. What the firmware reads is the
++ * board's calibration, which whatever writes the file keeps (the Beken
++ * emulator's board.py), so a firmware that applies it reads the load as it
++ * is. So is how many cycles of each output may be owed the firmware at most:
++ * backlog_seconds of its rate (above 0), but never fewer than backlog_cycles
++ * (at least 1). Made-up numbers, as an example:
++ *
++ *   {"relay": 26, "sel": 24, "cf": 8, "cf1": 6, "watts_per_hz": 0.05,
++ *    "volts_per_hz": 0.125, "amps_per_hz": 0.0005, "volts": 230, "watts": 100,
++ *    "backlog_seconds": 0.25, "backlog_cycles": 2, "low": [1]}
++ *
++ * The BL0937 reports by pulses: CF at a rate that is the power, CF1 at a rate
++ * that is the voltage while SEL is driven high and the current while it is
++ * low. Each is one short low pulse, given between two chunks of the
++ * firmware's instructions, only once the firmware has taken the interrupt
++ * the last one latched, else it would be lost to it: in an emulator a
++ * firmware's stretches with interrupts off last far longer than on the chip.
++ * A cycle not given yet is owed, so the count over a second is right; at
++ * most the backlog's worth. The relay and the meter pins are optional: a
++ * board with no meter (cf absent) only holds its low inputs.
++ *
++ * Chip-neutral: MeterPins is one chip's GPIO and pulse capture. */
++class MeterPins {
++public:
++    virtual ~MeterPins() {}
++    /* Whether the firmware drives PIN high. */
++    virtual bool driven_high(int pin) = 0;
++    /* Whether the firmware has taken the interrupt PIN's last pulse raised. */
++    virtual bool taken(int pin) = 0;
++    /* One short low pulse on PIN, an output running at HZ. */
++    virtual void pulse(int pin, double hz) = 0;
++    virtual void hold_low(int pin) = 0;
++};
++
++class Board {
++public:
++    Board();
++    bool load(const std::string &text, std::string *error);
++    bool load_file(const std::string &path, std::string *error);
++    bool has_meter() const { return cf_ >= 0; }
++    /* Every pin the board names: its meter's and its low inputs. */
++    std::vector<int> pins() const;
++    /* Each output's rate (Hz), the relay and SEL as given. */
++    double cf_hz(bool relay_on) const;
++    double cf1_hz(bool relay_on, bool sel_high) const;
++    /* Between two chunks, the device's time SECONDS: the low inputs held
++     * the first time, and each output pulsed that the firmware is ready
++     * for and owed a cycle. */
++    void tick(double seconds, MeterPins &pins);
++    /* Whether an output may pulse before the next tick: the idle loop is
++     * not skipped past it, which would lose it. */
++    bool pulsing(MeterPins &pins) const;
++
++private:
++    int relay_, sel_, cf_, cf1_;
++    double watts_per_hz_, volts_per_hz_, amps_per_hz_, volts_, watts_, backlog_seconds_, backlog_cycles_;
++    std::vector<int> low_;
++    bool started_, timed_;
++    double at_, owed_cf_, owed_cf1_;
++    int sel_high_;   /* -1 until first seen */
++};
++#endif
+diff --git a/tests/test_meter.cpp b/tests/test_meter.cpp
+new file mode 100644
+index 0000000..2e80299
+--- /dev/null
++++ b/tests/test_meter.cpp
+@@ -0,0 +1,151 @@
++#include "meter.h"
++#include <map>
++#include <math.h>
++#include <stdio.h>
++
++/* The board's BL0937 (meter.h) on made-up pins: its rates as its calibration
++ * gives them, a pulse only once the last is taken, a backlog it keeps, and
++ * the inputs it holds low. */
++namespace {
++int checks;
++#define CHECK(x) do { ++checks; if (!(x)) { printf("[FAIL] meter %s:%d: %s\n",__FILE__,__LINE__,#x); return false; } } while(0)
++
++struct Pins : public MeterPins {
++    std::map<int, bool> high;
++    std::map<int, int> pulses;
++    std::vector<int> held_low;
++    bool ready;
++    Pins() : ready(true) {}
++    bool driven_high(int pin) { return high[pin]; }
++    bool taken(int) { return ready; }
++    void pulse(int pin, double) { pulses[pin]++; }
++    void hold_low(int pin) { held_low.push_back(pin); }
++};
++
++/* 2000 Hz of CF for 100 W, 1840 Hz of CF1 for 230 V, 869.57 Hz for 0.435 A;
++ * a quarter second of each owed at most, two cycles at least. */
++const char *S61 = "{\"relay\": 26, \"sel\": 24, \"cf\": 8, \"cf1\": 6, \"watts_per_hz\": 0.05, \"volts_per_hz\": 0.125,"
++                  " \"amps_per_hz\": 0.0005, \"volts\": 230, \"watts\": 100, \"backlog_seconds\": 0.25,"
++                  " \"backlog_cycles\": 2}";
++
++bool refused(const std::string &text, const std::string &said)
++{
++    Board board;
++    std::string error;
++    return !board.load(text, &error) && error.find(said) != std::string::npos;
++}
++
++bool read()
++{
++    CHECK(refused("[]", "not a JSON object"));
++    CHECK(refused("{\"relays\": 26}", "no such field relays"));
++    CHECK(refused("{\"cf\": 8, \"cf1\": 6, \"sel\": 24, \"relay\": 26, \"watts_per_hz\": 1, \"volts_per_hz\": 1,"
++                  " \"volts\": 230, \"watts\": 100}", "a meter needs amps_per_hz"));
++    CHECK(refused("{\"cf\": 8, \"cf1\": 6, \"sel\": 24, \"relay\": 26, \"watts_per_hz\": 1, \"volts_per_hz\": 1,"
++                  " \"amps_per_hz\": 1, \"volts\": 230, \"watts\": 100}", "a meter needs backlog_seconds"));
++    /* A backlog under one cycle would never owe one: the output never pulses. */
++    CHECK(refused("{\"cf\": 8, \"cf1\": 6, \"sel\": 24, \"relay\": 26, \"watts_per_hz\": 1, \"volts_per_hz\": 1,"
++                  " \"amps_per_hz\": 1, \"volts\": 230, \"watts\": 100, \"backlog_seconds\": 0.25,"
++                  " \"backlog_cycles\": 0.5}", "backlog_cycles is below 1"));
++    CHECK(refused("{\"cf\": 8, \"cf1\": 6, \"sel\": 24, \"relay\": 26, \"watts_per_hz\": 1, \"volts_per_hz\": 1,"
++                  " \"amps_per_hz\": 1, \"volts\": 230, \"watts\": 100, \"backlog_seconds\": 0,"
++                  " \"backlog_cycles\": 2}", "backlog_seconds is not above 0"));
++    CHECK(refused("{\"low\": 1}", "low is not a list of pins"));
++    CHECK(refused("{\"watts\": \"100\"}", "watts is not a number"));
++    Board board;
++    std::string error;
++    CHECK(board.load(S61, &error) && board.has_meter());
++    std::vector<int> pins = board.pins();
++    CHECK(pins.size() == 4 && pins[0] == 26 && pins[1] == 24 && pins[2] == 8 && pins[3] == 6);
++    CHECK(fabs(board.cf_hz(true) - 2000) < 1e-6 && board.cf_hz(false) == 0);
++    CHECK(fabs(board.cf1_hz(false, true) - 1840) < 1e-6);   /* the voltage, the relay off too */
++    CHECK(fabs(board.cf1_hz(true, false) - 100.0 / 230 / 0.0005) < 1e-6 && board.cf1_hz(false, false) == 0);
++    return true;
++}
++
++bool a_second_of_pulses()
++{
++    /* A tick each 0.2 ms, as the emulator's chunks: a second's pulses are
++     * the rates', the firmware taking each at once. */
++    Board board;
++    CHECK(board.load(S61, 0));
++    Pins pins;
++    pins.high[26] = pins.high[24] = true;
++    for (int i = 0; i <= 5000; i++) board.tick(i * 0.0002, pins);
++    CHECK(abs(pins.pulses[8] - 2000) <= 1 && abs(pins.pulses[6] - 1840) <= 1);
++    CHECK(board.pulsing(pins));
++    pins.high[26] = pins.high[24] = false;   /* off, the current measured: nothing to give */
++    for (int i = 5001; i <= 7000; i++) board.tick(i * 0.0002, pins);
++    const int cf = pins.pulses[8], cf1 = pins.pulses[6];
++    for (int i = 7001; i <= 8000; i++) board.tick(i * 0.0002, pins);
++    CHECK(pins.pulses[8] == cf && pins.pulses[6] == cf1 && !board.pulsing(pins));
++    return true;
++}
++
++bool owed_until_taken()
++{
++    /* Interrupts off for a second: nothing given, a quarter second of each
++     * rate owed, then given a pulse a tick as the firmware takes them. */
++    Board board;
++    CHECK(board.load(S61, 0));
++    Pins pins;
++    pins.high[26] = pins.high[24] = true;
++    pins.ready = false;
++    for (int i = 0; i <= 5000; i++) board.tick(i * 0.0002, pins);
++    CHECK(pins.pulses[8] == 0);
++    pins.ready = true;
++    board.tick(1.0, pins);
++    CHECK(pins.pulses[8] == 1 && pins.pulses[6] == 1);
++    for (int i = 1; i <= 1000; i++) board.tick(1.0, pins);   /* no time passing: the backlog alone */
++    CHECK(pins.pulses[8] == 500 && pins.pulses[6] == 460);
++    /* SEL switched: what CF1 owed of the voltage is not given as current. */
++    pins.ready = false;
++    board.tick(1.1, pins);
++    pins.high[24] = false;
++    board.tick(1.1, pins);
++    pins.ready = true;
++    const int cf1 = pins.pulses[6];
++    for (int i = 0; i < 100; i++) board.tick(1.1, pins);
++    CHECK(pins.pulses[6] == cf1);
++    return true;
++}
++
++bool the_backlog_the_files()
++{
++    /* A tenth of a second owed at most, or 300 cycles: the file's numbers,
++     * not the emulator's. */
++    Board board;
++    std::string text(S61);
++    text.replace(text.find("0.25"), 4, "0.10");
++    text.replace(text.find("\"backlog_cycles\": 2"), 19, "\"backlog_cycles\": 300");
++    CHECK(board.load(text, 0));
++    Pins pins;
++    pins.high[26] = pins.high[24] = true;
++    pins.ready = false;
++    for (int i = 0; i <= 5000; i++) board.tick(i * 0.0002, pins);
++    pins.ready = true;
++    for (int i = 0; i < 1000; i++) board.tick(1.0, pins);
++    CHECK(pins.pulses[8] == 300 && pins.pulses[6] == 300);   /* 2000 and 1840 Hz: 200 and 184, but 300 at least */
++    return true;
++}
++
++bool low_inputs_alone()
++{
++    Board board;
++    CHECK(board.load("{\"low\": [1]}", 0) && !board.has_meter());
++    CHECK(board.pins().size() == 1 && board.pins()[0] == 1);
++    Pins pins;
++    board.tick(0, pins);
++    board.tick(1, pins);
++    CHECK(pins.held_low.size() == 1 && pins.held_low[0] == 1 && pins.pulses.empty() && !board.pulsing(pins));
++    return true;
++}
++}
++
++int meter_tests()
++{
++    checks = 0;
++    if (!read() || !a_second_of_pulses() || !owed_until_taken() || !the_backlog_the_files() || !low_inputs_alone())
++        return -1;
++    return checks;
++}
+diff --git a/tests/unittests.cpp b/tests/unittests.cpp
+index 439b992..6fe69d1 100644
+--- a/tests/unittests.cpp
++++ b/tests/unittests.cpp
+@@ -54,6 +54,7 @@ int esp_rx_backlog_tests();
+ int control_tests();
+ int device_control_tests();
+ int hooks_tests();
++int meter_tests();
+ int tapnet_tests();
+ int esp_aes_tests();
+ int esp_cache_fault_tests();
+@@ -110,6 +111,7 @@ int main(int argc, char **argv)
+         {"control", control_tests},
+         {"device_control", device_control_tests},
+         {"hooks", hooks_tests},
++        {"meter", meter_tests},
+         {"tapnet", tapnet_tests},
+         {"esp_aes", esp_aes_tests},
+         {"esp_cache_faults", esp_cache_fault_tests},

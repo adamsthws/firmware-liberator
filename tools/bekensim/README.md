@@ -277,6 +277,18 @@ counterpart of one of that emulator's patches.
   port's `hooks`, `hooks load PATH` and `hooks clear [ID]`. The ESP backend
   refuses `--hooks` until an Xtensa CPU's hands are written.
 
+### The board (both chips)
+
+- **`0036-board-a-bl0937-meter`**: a BL0937 power meter on the load its
+  relay switches (`src/meter.h`), read from a board file: each output's
+  cycles as short low pulses between chunks, given only once the firmware
+  has taken the last one's interrupt, as many owed at most as the file's
+  backlog allows (a `backlog_cycles` under 1, or a `backlog_seconds` not
+  above 0, refused); the board's low inputs held. Its calibration and
+  backlog are the file's, kept by whatever writes it (the Beken emulator's
+  `board.py`, whose own meter uses the same numbers). Chip-neutral:
+  `MeterPins` is one chip's GPIO.
+
 ## Changing the fork
 
 Extract the archive (`captures/emulation/cache/bekenemulator-<commit>.tar.xz`)
