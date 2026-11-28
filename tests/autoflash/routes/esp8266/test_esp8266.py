@@ -6,11 +6,23 @@ from tools.autoflash.routes import esp8266
 
 
 class RouteTests(unittest.TestCase):
-    def test_from_sonoff_it_goes_through_the_installer_and_stops_where_writing_the_firmware_is_not_built(self):
-        for firmware in esp8266.FIRMWARES:
-            with self.subTest(firmware=firmware):
-                self.assertEqual([step for step, _, _ in esp8266.steps_for(firmware, "sonoff")],
-                                 ["B1", "B2", "N1", "B4", "L1", "W0"])
+    def test_to_tasmota_it_goes_through_the_installer_and_on_to_tasmota_set_up(self):
+        self.assertEqual([step for step, _, _ in esp8266.steps_for("tasmota", "sonoff")],
+                         ["A5", "B1", "B2", "N1", "B4", "L1", "W1", "W2", "F4"])
+        self.assertIs(dict((step, run) for step, _, run in esp8266.steps_for("tasmota"))["F4"],
+                      esp8266.tasmota.step_configure, "set up as every Tasmota the tool installs, then lite's "
+                      "SetOption65 undone (test_tasmota.ConfigureTests)")
+
+    def test_to_esphome_it_stops_where_writing_it_is_not_built(self):
+        self.assertEqual([step for step, _, _ in esp8266.steps_for("esphome", "sonoff")],
+                         ["B1", "B2", "N1", "B4", "L1", "W0"])
+
+    def test_the_tasmota_it_installs_is_the_release_pinned_for_the_esp8266(self):
+        from tools.autoflash import kinds
+        from tools.espressif import chips
+        self.assertEqual(esp8266.published_version(kinds.SONOFF_S20, "tasmota"),
+                         chips.ESP8266.pin("tasmota")["version"])
+        self.assertIsNone(esp8266.published_version(kinds.SONOFF_S20, "esphome"))
 
     def test_there_is_no_route_from_a_converted_device_yet(self):
         self.assertEqual(esp8266.SOURCES, ("sonoff",))
@@ -19,8 +31,11 @@ class RouteTests(unittest.TestCase):
         self.assertEqual(esp8266.steps_for("tasmota", "tasmota"), [])
 
     def test_what_writes_and_what_only_reads(self):
-        self.assertEqual(esp8266.DESTRUCTIVE_STEPS, {"B2", "L1"})
-        self.assertLessEqual(esp8266.READ_ONLY_STEPS & {"B1", "B2", "N1", "B4", "L1", "W0"}, {"B1"})
+        self.assertEqual(esp8266.DESTRUCTIVE_STEPS, {"B2", "L1", "W1", "W2", "F4"})
+        steps = {step for firmware in esp8266.FIRMWARES for step, _, _ in esp8266.steps_for(firmware)}
+        self.assertEqual(esp8266.READ_ONLY_STEPS & steps, {"A5", "B1"})
+        self.assertEqual(steps - set(esp8266.STAGE_NAMES), set())
+        self.assertEqual(steps - set(esp8266.PLAIN_DESCRIPTION), set())
         self.assertIn(esp8266.POINT_OF_NO_RETURN, esp8266.ATTEMPTED_EVIDENCE)
 
 

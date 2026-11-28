@@ -116,12 +116,14 @@ def openbeken_release(ctx: Context) -> str | None:
 
 def tasmota_release(ctx: Context) -> str | None:
     """The release of official Tasmota the device runs, as its version says
-    (16.0.0(release-tasmota32)) - or None: anyone's own build, or its
-    safeboot.  NoAnswer where nothing gives a version."""
+    (16.0.0(release-tasmota32) on an ESP32 or ESP32-C3, 16.0.0(release-tasmota)
+    on an ESP8266, the builds the tool installs) - or None: anyone's own
+    build, its safeboot, or an ESP8266's lite build part way.  NoAnswer where
+    nothing gives a version."""
     version = ctx.device.firmware_version()
     if not version:
         raise NoAnswer("Tasmota did not answer")
-    found = re.fullmatch(r"(\d+(?:\.\d+)+)\s*\(release-tasmota32\)", version)
+    found = re.fullmatch(r"(\d+(?:\.\d+)+)\s*\(release-tasmota(?:32)?\)", version)
     return found.group(1) if found else None
 
 

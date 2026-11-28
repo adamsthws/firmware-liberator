@@ -104,6 +104,11 @@ class ReleaseAskedTests(unittest.TestCase):
             self.assertIsNone(update.openbeken_release(self.ctx("openbeken")))
         self.assertIsNone(update.tasmota_release(self.ctx("tasmota", "16.0.0(someone-own)")))
 
+    def test_official_tasmota_is_read_on_each_chip_but_an_esp8266s_lite_part_way(self):
+        for version in ("16.0.0(release-tasmota32)", "16.0.0(release-tasmota)"):
+            self.assertEqual(update.tasmota_release(self.ctx("tasmota", version)), "16.0.0", version)
+        self.assertIsNone(update.tasmota_release(self.ctx("tasmota", "16.0.0(release-lite)")))
+
     def test_a_silent_device_is_offered_no_update_and_shows_no_release(self):
         ctx = self.ctx("tasmota")
         self.assertIsNone(update.earlier_release(ctx, "tasmota", "16.0.0"))

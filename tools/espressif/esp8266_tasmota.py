@@ -35,6 +35,12 @@ TASMOTA_POWER_CYCLE_TIME = 8
 # update came through whole (docs/espressif-research.md): it holds unless
 # more than 21 ticks are lost before the erase, at boot, when the loop is
 # not yet busy.
+#
+# The route turns the erase off besides (SetOption65 in lite's settings
+# record, tasmota_settings.no_power_cycle_reset), which removes the race at
+# its cause; the wait stays as the safety net for a lite that did not start
+# on that record - one whose settings the person changed, or that took
+# another's from the flash - and costs a run some 20 s at most.
 UPDATE_EARLIEST_UPTIMESEC = 30
 
 

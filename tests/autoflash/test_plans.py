@@ -845,5 +845,51 @@ class Esp8266LinkTests(unittest.TestCase):
         with self.assertRaisesRegex(plans.PlanError, "^the installer at user1 is not one boot.bin starts$"):
             self.plan(esp8266_flash(), installable=installable)
 
+
+def eboot_image(size: int, fill: int) -> bytes:
+    """A made-up image as Tasmota's tasmota.bin is laid out: eboot's sector, then an app at 0x1000."""
+    image = bytearray([fill]) * size
+    image[0], image[SECTOR] = plans.E9, plans.E9
+    return bytes(image)
+
+
+class Esp8266EbootImageTests(unittest.TestCase):
+    """plans.esp8266_eboot_image: firmware an ESP8266 runs under Arduino's
+    eboot (Tasmota's), written by the helper from the link it runs from."""
+    IMAGE = eboot_image(0x6000, 1)
+    END = 0xAD000   # a helper's high link
+
+    def plan(self, image=IMAGE, end=END, clear=()):
+        return plans.esp8266_eboot_image("tasmota", "official Tasmota", image, b"S" * SECTOR, 0xFB000, end, "t" * 64,
+                                         flash_size=0x100000, clear=clear)
+
+    def test_the_app_complete_last_then_eboots_sector_last_of_all(self):
+        plan = self.plan()
+        self.assertEqual([(type(step).__name__, step.address) for step in plan.steps],
+                         [("Erase", 0x1000), ("Write", 0x2000), ("Write", 0xFB000), ("Write", 0x1000),
+                          ("Write", 0)])
+        self.assertEqual((plan.commits_at, plan.new_table_at), (0, 0))
+        self.assertTrue(plan.steps[-1].whole)
+        self.assertEqual(plan.blobs["eboot"], self.IMAGE[:SECTOR])
+        self.assertEqual(plan.blobs[plans.head("tasmota")], self.IMAGE[SECTOR:2 * SECTOR])
+        body = plan.steps[1]
+        self.assertEqual(plan.blobs[body.blob][body.start:], self.IMAGE[2 * SECTOR:])
+
+    def test_a_sector_to_clear_is_erased_before_anything_is_written(self):
+        plan = self.plan(clear=(0xF4000, 0xF9000))
+        self.assertEqual([(type(step).__name__, step.address) for step in plan.steps[:3]],
+                         [("Erase", 0xF4000), ("Erase", 0xF9000), ("Erase", 0x1000)])
+        self.assertEqual(plan.steps[-1], plans.Write("eboot", 0, whole=True))
+
+    def test_one_past_where_the_helper_runs_or_not_eboots_is_refused(self):
+        with self.assertRaisesRegex(plans.PlanError, "ends at 0x6000, past 0x5000"):
+            self.plan(end=0x5000)
+        for image in (b"\xea" + self.IMAGE[1:], self.IMAGE[:SECTOR] + b"\xea" + self.IMAGE[SECTOR + 1:],
+                      self.IMAGE[:2 * SECTOR]):
+            with self.subTest(image=image[:2].hex()), \
+                    self.assertRaisesRegex(plans.PlanError, "^official Tasmota is not eboot's sector then an app"):
+                self.plan(image=image)
+
+
 if __name__ == "__main__":
     unittest.main()

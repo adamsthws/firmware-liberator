@@ -6,12 +6,23 @@
 
 ## Where it stops
 
-The tool's route for it is half built. In the ESP8266 emulator, on the S20's
-own Sonoff 3.8.2, it sends the installer through eWeLink, Sonoff's own
-updater installs it, the installer backs up the whole flash, and it moves to
-the link the firmware is written from where boot.bin is one known to start
-it there ([research](research.md#the-route-in-the-emulator)). Writing Tasmota
-or ESPHome is not built yet. No real one has been converted.
+The tool's route to Tasmota is built; ESPHome and the way back to Sonoff's
+firmware are not yet. In the ESP8266 emulator, on the S20's own Sonoff 3.8.2,
+it sends the installer through eWeLink, Sonoff's own updater installs it,
+the installer backs up the whole flash, moves to the link the firmware is
+written from where boot.bin is one known to start it there, and writes
+official Tasmota: the full build from there, or Tasmota lite, which then
+updates itself to the full build, where boot.bin is one the tool does not
+know. Tasmota joins your Wi-Fi and is set up as on every device
+([research](research.md#the-route-in-the-emulator)). No real one has been
+converted.
+
+A power cut at the wrong moment leaves the device unable to start, to be
+written again over a serial connection: once, for a second or two, as the
+installer writes Tasmota's first sector; and by way of Tasmota lite once
+more, for the few seconds Tasmota's bootloader takes to copy the full build
+over lite ([the power-cut table](../../docs/espressif-research.md#starting-an-app-at-any-link-esp8266)).
+A cut at any other time is carried on from by running the tool again.
 
 ## The device
 
@@ -35,8 +46,13 @@ Pins from Tasmota's own Sonoff S2X module, which the Tasmota template in
 ## Files
 
 - **Tasmota**: the official release, given the template in
-  [`tools/autoflash/kinds.py`](../../tools/autoflash/kinds.py), once its route
-  is built.
+  [`tools/autoflash/kinds.py`](../../tools/autoflash/kinds.py): Tasmota's own
+  Sonoff S2X module's pins, which in 16.0.0 are its Sonoff Basic template's
+  (`tasmota_template.h`), so its base, Sonoff Basic, is the module's own. The
+  full build is written raw from the installer's high link; where it does
+  not fit there, or boot.bin is not one the tool knows, Tasmota lite goes on
+  first and takes the full build as its own update
+  ([`routes/esp8266/tasmota.py`](../../tools/autoflash/routes/esp8266/tasmota.py)).
 - **ESPHome**: none yet.
 - **Flash layout**: Sonoff's 1 MB one under boot.bin, two app slots of
   512 KB; the tool reads where each part is from the device and the

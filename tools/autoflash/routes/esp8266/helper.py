@@ -128,7 +128,8 @@ def step_installer_check(ctx: Context) -> dict[str, Any]:
 
 # Every step that writes over Sonoff's firmware: once one has begun, there is
 # no backup of it to take. Each begins only once backed_up_or_waived says so.
-AFTER_BACKUP = ("L1",)
+# W1 writes Tasmota over user1 where L1 wrote nothing (option A).
+AFTER_BACKUP = ("L1", "W1")
 # The backup outcomes (records.BACKUP_OUTCOMES) after which a step may write
 # over Sonoff's firmware: a backup kept, this run or before; none wanted
 # (--no-backup); or one of those steps begun already, past this check.
@@ -530,9 +531,10 @@ def step_link(ctx: Context) -> dict[str, Any]:
 
 
 def step_not_built(ctx: Context) -> dict[str, Any]:
-    """W0 - where the firmware chosen would be written: not built yet on the
-    ESP8266, so the run stops here, the device left on the installer where
-    L1 put it, backed up, for a later release to carry on."""
+    """W0 - where the firmware chosen would be written: ESPHome, not built yet
+    on the ESP8266 (Tasmota is: routes/esp8266/tasmota.py), so the run stops
+    here, the device left on the installer where L1 put it, backed up, for
+    a later release to carry on."""
     from tools.autoflash import routes   # the routes import this module
     chosen = (ctx.state.input(BOOT) or {}).get("plan")
     raise Abort(f"writing {routes.FIRMWARES[runs.run_firmware(ctx.state)]} on an ESP8266, which this tool does not "

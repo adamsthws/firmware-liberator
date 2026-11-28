@@ -9,9 +9,13 @@ record (N1); backs the whole flash up (B4); and moves to the link the
 firmware to come is written from, its high one where boot.bin is one the
 probe was run on, else staying where it is (L1, routes/esp8266/helper.py).
 
-Writing the firmware chosen is not built yet: a run stops there (W0), the
-device left on the installer, backed up. Until it is, the S20 is a kind not
-ready yet (devices/status.json), run only in the emulator.
+To Tasmota, the installer then writes official Tasmota raw, eboot last of
+all, directly from its high link or by way of Tasmota lite, which takes the
+full build as its own update (W1, W2), and it is set up as every Tasmota
+the tool installs (F4): routes/esp8266/tasmota.py. Writing ESPHome is not
+built yet: a run to it stops at W0, the device left on the installer,
+backed up. Until the rest is, the S20 is a kind not ready yet
+(devices/status.json), run only in the emulator.
 """
 
 from __future__ import annotations
@@ -20,7 +24,7 @@ from typing import Any, Callable, TYPE_CHECKING
 
 from tools.autoflash import kinds
 from tools.autoflash.routes import helper_steps
-from tools.autoflash.routes.esp8266 import helper, stock
+from tools.autoflash.routes.esp8266 import helper, stock, tasmota
 
 if TYPE_CHECKING:
     from tools.autoflash.context import Context
@@ -39,14 +43,15 @@ SOURCES = ("sonoff",)
 POINT_OF_NO_RETURN = "B2"
 # The steps a dry run goes through (--dry-run): those that only read, before
 # the first that writes.
-READ_ONLY_STEPS = {"A0", "A1", "A3", "B1"}
+READ_ONLY_STEPS = {"A0", "A1", "A3", "A5", "B1"}
 RESUME_CHECK = None
 
 
 def published_version(kind: kinds.Kind, firmware: str) -> str | None:
-    """The release of `firmware` this tool installs on a device of `kind`: none
-    is published for the ESP8266 yet."""
-    return None
+    """The release of `firmware` this tool installs on a device of `kind`: the
+    official Tasmota it pins for the ESP8266; no ESPHome is published for it
+    yet."""
+    return str(tasmota.CHIP.pin("tasmota")["version"]) if firmware == "tasmota" else None
 
 
 STOCK_STEPS: Steps = [
@@ -61,6 +66,16 @@ INSTALLER_STEPS: Steps = [
     ("L1", "The installer at the link the firmware is written from", helper.step_link),
 ]
 NOT_BUILT_STEP = ("W0", "The firmware chosen, through the installer", helper.step_not_built)
+# To Tasmota: its files first, while nothing is written; then, once the
+# installer is placed, Tasmota written by it, started - through lite where
+# the route goes that way - and set up as every Tasmota the tool installs
+# (F4, the Espressif route's, then lite's one setting of its own undone).
+TASMOTA_FILES_STEP = ("A5", "Official Tasmota's files, fetched and checked", tasmota.step_files)
+TASMOTA_STEPS: Steps = [
+    ("W1", "Official Tasmota, written by the installer", tasmota.step_write),
+    ("W2", "Tasmota started, and the full build", tasmota.step_started),
+    ("F4", "Wi-Fi, SaveData and the device's template", tasmota.step_configure),
+]
 
 
 def steps_for(firmware: str, source: str = "sonoff") -> Steps:
@@ -69,21 +84,25 @@ def steps_for(firmware: str, source: str = "sonoff") -> Steps:
     if firmware == source:
         return []
     if source == "sonoff":
+        if firmware == "tasmota":
+            return [TASMOTA_FILES_STEP] + STOCK_STEPS + INSTALLER_STEPS + TASMOTA_STEPS
         return STOCK_STEPS + INSTALLER_STEPS + [NOT_BUILT_STEP]
     raise ValueError(f"no route from {source}")
 
 
 # The steps that write to the device.
-DESTRUCTIVE_STEPS = {"B2", "L1"}
+DESTRUCTIVE_STEPS = {"B2", "L1", "W1", "W2", "F4"}
 # The steps tried again by themselves when they fail for a reason that may
 # pass: each only reads, or waits - or, L1, writes only what is not right
-# yet, its parameter last, and finds where the installer runs first.
-RETRY_STEPS = {"B1", "N1", "B4", "L1"}
+# yet, its parameter last, and finds where the installer runs first; W1
+# writes only what is not right yet, and finds Tasmota there once it is;
+# W2 waits, and sends lite the full build again; F4 as on every route.
+RETRY_STEPS = {"B1", "N1", "B4", "L1", "W1", "W2", "F4"}
 # No Tasmota here to lose its settings and raise a network of its own.
 ERASED_CHECK_STEPS: set[str] = set()
 # The steps whose transfers go through the installer, which raises its own
 # network once off the home one a while, as on every family. By their handler.
-OWN_NETWORK_STEPS = {helper.step_installer_check, helper.step_backup, helper.step_link}
+OWN_NETWORK_STEPS = {helper.step_installer_check, helper.step_backup, helper.step_link, tasmota.step_write}
 STAGE_NAMES = {
     "B1": "Querying Sonoff firmware",
     "B2": "Sending installer firmware",
@@ -91,6 +110,10 @@ STAGE_NAMES = {
     "B4": "Backing up Sonoff firmware",
     "L1": "Placing the installer",
     "W0": "Writing the firmware",
+    "A5": "Validating local files",
+    "W1": "Installing Tasmota",
+    "W2": "Starting Tasmota",
+    "F4": "Configuring Tasmota",
 }
 # Where a shared step means something else on the way to another firmware.
 TARGET_STAGE_NAMES: dict[str, dict[str, str]] = {}
@@ -103,6 +126,11 @@ PLAIN_DESCRIPTION = {
     "L1": "moves the installer to where it leaves the most room for the firmware to come, where the device's "
           "bootloader allows",
     "W0": "would write the firmware chosen: not built yet for this device, so the run stops here",
+    "A5": "fetches official Tasmota's files for this device and checks each before anything is touched",
+    "W1": "has the installer write official Tasmota, every block checked, then restart into it",
+    "W2": "checks the device has started Tasmota and joined your Wi-Fi; by way of Tasmota lite, it has lite "
+          "update itself to the full Tasmota",
+    "F4": "sets up Wi-Fi, saves settings and applies the device's template",
 }
 # What a step cut off part way may have left: the device says, by what it
 # answers as. L1 has none: done again, it finds where the installer runs.

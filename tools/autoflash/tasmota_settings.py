@@ -43,6 +43,8 @@ IPV4_DEFAULTS = bytes([0, 0, 0, 0, 192, 168, 1, 1, 255, 255, 255, 0, 192, 168, 1
 WIFI_CHANNEL = 0xF09             # last channel, used for a quick reconnect
 WIFI_BSSID = 0xF0A               # last access point's address (6 bytes)
 CONFIG_VERSION = 0xF36           # chip family; Tasmota refuses a restore otherwise
+FLAG3 = 0x3A0                    # SOBitfield3: SetOption50 to 81
+NO_POWER_CYCLE_RESET = 1 << 15   # SetOption65: no settings reset after quick power cycles
 FLAG5 = 0xFB4                    # SOBitfield5: SetOption114 to 145
 WIFI_NO_SLEEP = 1 << 13          # SetOption127: Wi-Fi never in modem sleep
 ESP32C3 = 4
@@ -162,6 +164,18 @@ def problems(settings: bytes, config_version: int = ESP32C3) -> list[str]:
     return found
 
 
+def taken(sector: bytes) -> bool:
+    """Whether Tasmota on an ESP8266, reading `sector` for its settings as it
+    starts, takes it for a record (SettingsLoad): its checksum, neither all
+    0 nor all 1 bits, that of the rest. Taken, the one with the highest
+    save_flag of all it reads is loaded, and one whose cfg_holder is not
+    CFG_HOLDER then starts Tasmota on its defaults, with no Wi-Fi."""
+    if len(sector) != SIZE:
+        return False
+    crc = struct.unpack_from("<I", sector, CRC32)[0]
+    return crc not in (0, 0xFFFFFFFF) and crc == crc32(sector[:CRC32])
+
+
 def make_template(settings: bytes) -> bytes:
     """Strip everything that identifies a network: Wi-Fi, last AP, addresses (DHCP on)."""
     record = settings
@@ -207,6 +221,20 @@ def awake(template: bytes) -> bytes:
     _require_size(template)
     flags = struct.unpack_from("<I", template, FLAG5)[0] | WIFI_NO_SLEEP
     return with_crc(template[:FLAG5] + struct.pack("<I", flags) + template[FLAG5 + 4:])
+
+
+def no_power_cycle_reset(template: bytes) -> bytes:
+    """The template with Tasmota's quick-power-cycle reset turned off
+    (SetOption65 1), as Tasmota lite on an ESP8266 is given it: there the
+    counter's sector lies where Tasmota's own update stages its new image,
+    and the erase it makes 8 s after each start would take a sector of that
+    image with it (tools/espressif/esp8266_tasmota.py). With it off,
+    UpdateQuickPowerCycle returns before touching its sector (settings.ino,
+    16.0.0). F4 puts Tasmota's default back on the full build.
+    """
+    _require_size(template)
+    flags = struct.unpack_from("<I", template, FLAG3)[0] | NO_POWER_CYCLE_RESET
+    return with_crc(template[:FLAG3] + struct.pack("<I", flags) + template[FLAG3 + 4:])
 
 
 def _require_size(settings: bytes) -> None:
