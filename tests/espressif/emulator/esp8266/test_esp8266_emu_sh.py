@@ -22,7 +22,7 @@ def built(instance: int = 4) -> bytes:
 
 ROOT = Path(__file__).resolve().parents[4]
 SCRIPT = ROOT / "tools" / "espressif" / "emulator" / "esp8266" / "esp8266-emu.sh"
-IMAGE_SH = ROOT / "tools" / "espressif" / "emulator" / "esp8266" / "image.sh"
+IMAGE_SH = ROOT / "tools" / "bekensim" / "image.sh"
 
 FAKE_DOCKER = """#!/bin/bash
 # The image is labelled with the checkout's tag, and the device's network is
@@ -86,7 +86,7 @@ class Esp8266EmuTests(unittest.TestCase):
         user = f"{os.getuid()}:{os.getgid()}"
         work = f"/work/{self.flash.relative_to(ROOT)}"
         self.assertEqual(self.runs(), [f"run --rm --init --name autoflash-esp8266-emu --network none -u {user} "
-                                       f"-v {ROOT}:/work -w /work autoflash-esp8266-emu bekensim {work} "
+                                       f"-v {ROOT}:/work -w /work autoflash-bekensim-emu bekensim {work} "
                                        f"-chip ESP8266 --with-boot --only-uart --otp-mac 12:34:56:e3:8e:00 "
                                        "--control 0"])
 
@@ -102,7 +102,7 @@ class Esp8266EmuTests(unittest.TestCase):
                      "-e DEVICE_FAMILY=esp8266", "-e DEVICE_FLASH=/state/flash.bin",
                      "-e DEVICE_SSID=home-wifi", "-e DEVICE_PASSWORD=made-up-password",
                      "-e DEVICE_OTP_MAC=12:34:56:e3:8e:04",
-                     "--entrypoint bash autoflash-esp8266-emu /work/tools/repo/device-net.sh"):
+                     "--entrypoint bash autoflash-bekensim-emu /work/tools/repo/device-net.sh"):
             self.assertIn(part, run)
         self.assertIn("its router at 198.18.61.1", done.stderr)
         self.assertNotIn("DEVICE_WIFI_SECURITY", run)            # WPA2, bekensim's default
@@ -183,7 +183,7 @@ class Esp8266EmuTests(unittest.TestCase):
         done = self.emu("test", "esp8266_rom")
         self.assertEqual(done.returncode, 0, done.stderr)
         run = self.runs()[0]
-        self.assertIn(f"-w /work -v {firmwares}:/firmwares:ro autoflash-esp8266-emu unittests esp8266_rom",
+        self.assertIn(f"-w /work -v {firmwares}:/firmwares:ro autoflash-bekensim-emu unittests esp8266_rom",
                       run)
 
     def test_test_fetches_the_firmware_missing_from_upstream_first(self):

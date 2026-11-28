@@ -969,8 +969,10 @@ functions does instead of running it: no ROM image is needed.
 
 ### What you need (ESP8266)
 
-- **Docker.** Each command first pulls the emulator's image, or builds it
-  where it is not published.
+- **Docker.** Each command first pulls the emulator's image,
+  `autoflash-bekensim-emu` ([tools/bekensim/](../tools/bekensim/README.md#the-image),
+  the one the Beken emulator's bekensim engine runs too), or builds it where
+  it is not published.
 - **No firmware of your own.** `esp8266-emu.sh flash` builds the flash a test
   boots from files others publish ([how](../tools/espressif/emulator/esp8266/README.md#the-flash-it-boots)).
 - **`cryptography` in this checkout's `.venv`**, as for the
