@@ -8,7 +8,7 @@
 #
 #   tools/espressif/emulator/esp8266/esp8266-emu.sh [--instance N] [--rebuild] [--fresh] COMMAND [ARGS...]
 #
-#   esp8266-emu.sh flash [OUT]
+#   esp8266-emu.sh flash [--app USER1] [OUT]
 #                     the flash a test boots, built from files fetched where
 #                     they are published (flash.py): a Sonoff S26 on 3.8.2, its
 #                     identity made up for this instance, its chip's MAC its
@@ -16,7 +16,10 @@
 #                     local stub, whose CA (make_ca.py --rsa, made once into
 #                     captures/emulation/esp8266/stub-cloud/) it trusts, into
 #                     captures/emulation/esp8266/flash.bin (flash-N.bin for
-#                     --instance N; or OUT, under this checkout)
+#                     --instance N; or OUT, under this checkout). --app USER1:
+#                     that Sonoff app in user1 instead, another model's (an
+#                     S20's 3.8.2, say), its factory record naming the model
+#                     it names
 #   esp8266-emu.sh device [FLASH]
 #                     a device on a home Wi-Fi of its own, the Docker network
 #                     autoflash-esp8266-emu, until stopped: its radio bridged
@@ -194,11 +197,17 @@ case "$command" in
     flash)
         # On this computer, as the Beken emulator's dump is fetched: the
         # image has no network.
+        app=()
+        if [ "${1:-}" = --app ]; then
+            [ $# -ge 2 ] && [ -f "$2" ] || { echo "--app needs a Sonoff app's file, linked for user1" >&2; exit 2; }
+            app=(--app "$2"); shift 2
+        fi
         [ $# -le 1 ] || usage
         in_checkout "${1:-$FLASH}" >/dev/null
         needs_cryptography
         "$PY" -I "$ROOT/tools/ewelink/stub_cloud/make_ca.py" --out-dir "$STUB_CA" --rsa >/dev/null
-        python3 -I "$HERE/flash.py" --instance "${instance:-0}" --trust-ca "$STUB_CA/ca.crt" "${1:-$FLASH}" ;;
+        python3 -I "$HERE/flash.py" --instance "${instance:-0}" ${app[@]+"${app[@]}"} \
+            --trust-ca "$STUB_CA/ca.crt" "${1:-$FLASH}" ;;
     device)
         [ $# -le 1 ] || usage
         from=${1:-$FLASH}

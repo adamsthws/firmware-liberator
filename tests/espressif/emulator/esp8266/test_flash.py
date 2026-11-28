@@ -25,6 +25,9 @@ DONOR_ID, DONOR_KEY, DONOR_LAN = "1000abcdef", "00000000-1111-2222-3333-44444444
     "12345678-1234-4abc-8def-123456789abc"
 FACTORY = {"device_model": "PSF-B01-GL", "deviceid": DONOR_ID, "factory_apikey": DONOR_KEY,
            "sta_mac": "58:cf:79:01:02:03", "sap_mac": "5a:cf:79:01:02:03", "uiid": 1}
+# The flash chip the donor's chip seal was made with: a made-up 1 MB one's
+# JEDEC id, not the emulated flash's.
+DONOR_FLASH_ID = 0x1440C8
 SETTINGS = {"staSsid": "donor-net", "staPwd": "donor-password", "sapSsid": f"ITEAD-{DONOR_ID}",
             "distorHost": "", "distorPort": 0, "lanPwd": DONOR_LAN, "otaFlag": 1, "userApikey": ""}
 
@@ -47,7 +50,15 @@ def donor(mac: bytes = DONOR_MAC, live: int = 0) -> bytes:
     out[esp8266_boot.layout(out).flag] = 0 if live == 0 else 1
     # The soft AP's MAC too, elsewhere, as the stores might hold it.
     out[0x80010:0x80016] = bytes([mac[0] | 2]) + mac[1:]
+    # Its chip seal: filler, and the word for its chip and its flash.
+    out[flash.CHIP_SEAL:flash.CHIP_SEAL + stores.SECTOR] = bytes(range(256)) * 16
+    for at, byte in zip(flash.CHIP_SEAL_AT, (int.from_bytes(mac[3:], "big") ^ DONOR_FLASH_ID).to_bytes(4, "big")):
+        out[flash.CHIP_SEAL + at] = byte
     return bytes(out)
+
+
+def seal_word(out: bytes) -> int:
+    return int.from_bytes(bytes(out[flash.CHIP_SEAL + at] for at in flash.CHIP_SEAL_AT), "big")
 
 
 APP = app() + b"new app " * 100
@@ -144,6 +155,32 @@ class BuiltTests(unittest.TestCase):
             self.assertNotIn(dump.mac, {flash.made_up(n).mac for n in range(256)})
             self.assertNotIn(dump.deviceid, {flash.made_up(n).deviceid for n in range(256)})
 
+    def test_the_chip_seal_is_made_for_its_made_up_chip_and_the_emulated_flash(self):
+        # Sonoff's S20 3.8.2 spins at start until its watchdog restarts it
+        # unless the seal is its chip's and its flash's.
+        out = flash.built(donor(), APP, flash.made_up(7))
+        self.assertEqual(seal_word(out), 0xe38e07 ^ flash.EMULATED_FLASH_ID)
+        self.assertEqual(flash.EMULATED_FLASH_ID, 0x1440EF)       # bekensim's 1 MB flash, a Winbond's
+        filler = bytearray(bytes(range(256)) * 16)
+        for at in flash.CHIP_SEAL_AT:
+            filler[at] = out[flash.CHIP_SEAL + at]
+        self.assertEqual(out[flash.CHIP_SEAL:flash.CHIP_SEAL + stores.SECTOR], bytes(filler))   # the rest kept
+
+    def test_a_chip_seal_not_where_expected_stops_it(self):
+        other = bytearray(donor())
+        other[flash.CHIP_SEAL + flash.CHIP_SEAL_AT[1]] ^= 0x40      # not a 1 MB flash's id with the donor's chip's
+        with self.assertRaisesRegex(SystemExit, "chip seal .* not anonymised"):
+            flash.built(bytes(other), APP)
+
+    def test_the_factory_record_names_a_model_the_app_names(self):
+        s20 = APP + b"PSA-B01-GL\0\0ITA-GZ1-GL\0\0"
+        for user1, model in ((s20, "PSA-B01-GL"), (APP + b"\0PSF-B01-GL\0\0", "PSF-B01-GL"), (APP, "PSF-B01-GL")):
+            out = flash.built(donor(), user1)
+            with self.subTest(model=model):
+                for at in stores.FACTORY:
+                    self.assertEqual(stores.read(out[at:at + stores.SECTOR], KEY)["device_model"], model)
+        self.assertEqual(flash.app_models(s20), ["PSA-B01-GL", "ITA-GZ1-GL"])
+
     def test_the_live_copy_is_read(self):
         both = bytearray(donor(live=1))
         first = esp8266_boot.layout(both).params[0] + esp8266_boot.PARAMS_STATION_MAC
@@ -222,13 +259,14 @@ class OtpMacTests(unittest.TestCase):
 
     def test_an_instances_flash_holds_its_chips_mac(self):
         # As on a real device: the MAC the chip's OTP holds is the one its
-        # flash's stores and SDK parameters hold.
+        # flash's stores and SDK parameters hold, and its chip seal's.
         for n in (0, 4, 99):
             out = flash.built(donor(), APP, flash.made_up(n))
             otp = flash.otp_mac(n)
             with self.subTest(instance=n):
                 self.assertEqual(flash.stub_device(out)["staMac"], otp)
                 self.assertEqual(flash.donor_mac(out).hex(":"), otp)
+                self.assertEqual(seal_word(out), int(otp.replace(":", "")[6:], 16) ^ flash.EMULATED_FLASH_ID)
 
     def test_it_says_an_instances(self):
         with mock.patch("builtins.print") as printed:
@@ -283,6 +321,20 @@ class MainTests(unittest.TestCase):
             out = Path(directory) / "esp8266" / "flash-3.bin"
             self.assertEqual(out.read_bytes(), flash.built(donor(), APP, flash.made_up(3)))
 
+    def test_it_writes_an_instances_flash_with_the_app_given(self):
+        import tempfile
+        s20 = APP + b"PSA-B01-GL\0\0ITA-GZ1-GL\0\0"
+        fetched = {flash.DONOR.file: donor()}
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.object(flash.public_dump, "fetched", side_effect=lambda f: fetched[f.file]), \
+                mock.patch.object(flash, "OUT", Path(directory) / "esp8266" / "flash.bin"), \
+                mock.patch("sys.stdout"):
+            app = Path(directory) / "user1.bin"
+            app.write_bytes(s20)
+            self.assertEqual(flash.main(["--instance", "3", "--app", str(app)]), 0)
+            out = Path(directory) / "esp8266" / "flash-3.bin"
+            self.assertEqual(out.read_bytes(), flash.built(donor(), s20, flash.made_up(3)))
+
     def test_with_trust_ca_it_writes_the_stubs_device(self):
         import tempfile
         fetched = {flash.DONOR.file: donor(), flash.STOCK_USER1.file: CA_APP}
@@ -321,17 +373,17 @@ class MainTests(unittest.TestCase):
         for option in ("--help", "-h"):
             status, out, _ = self.main_writing_nothing([option])
             self.assertEqual(status, 0, option)
-            self.assertIn("flash.py [--instance N] --trust-ca CA [OUT]", out)
+            self.assertIn("flash.py [--instance N] [--app USER1] --trust-ca CA [OUT]", out)
 
     def test_an_option_is_never_taken_for_the_flash_to_write(self):
         for args in (["--otp-mac"], ["--stub-device"], ["--otp-mac", "x"], ["--trust-ca", "ca.crt", "--help"],
                      ["--trust-ca", "ca.crt", "-o"], ["--home-wifi", "out.bin"], ["--flash"], ["-"],
                      ["--instance"], ["--instance", "x"], ["--instance", "256"], ["--instance", "1", "--instance", "2"],
-                     ["--stub-device", "f.bin", "--instance"],
+                     ["--app"], ["--app", "--instance", "1"], ["--stub-device", "f.bin", "--instance"],
                      ["--stub-device", "f.bin", "x"]):
             status, _, err = self.main_writing_nothing(args)
             self.assertEqual(status, 2, args)
-            self.assertIn("flash.py [--instance N] --trust-ca CA [OUT]", err)
+            self.assertIn("flash.py [--instance N] [--app USER1] --trust-ca CA [OUT]", err)
 
     def test_the_pinned_files_are_flashdumps_at_public_dumps_commit(self):
         for published in (flash.DONOR, flash.STOCK_USER1):

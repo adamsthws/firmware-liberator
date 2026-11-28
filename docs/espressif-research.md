@@ -921,10 +921,40 @@ One version is more than one build. Sonoff's 3.8.2 for the S20 (452,580
 bytes a half) and the 3.8.2 FlashDumps publishes for the Basic R2 and the S26
 (`FWSW-0185`, 452,612 bytes) are the same source built minutes apart on 1
 September 2025, as their build stamps show: the S20's names `PSA-B01-GL` and
-`ITA-GZ1-GL`, the S26's `PSF-B01-GL`, and nothing else in their text differs.
-The app checks the model stored in the device against the names it holds
+`ITA-GZ1-GL`, the S26's `PSF-B01-GL`, and their code differs too: the
+S20's checks the device's [chip seal](#the-chip-seal-esp8266) as it starts,
+the S26's does not. The app
+checks the model stored in the device against the names it holds
 (`ERROR FORMAT:fields device_model no match`), so the build to give a device
-is its own model's: the ESP8266 emulator's S26 runs the S26's.
+is its own model's: the ESP8266 emulator's S26 runs the S26's, and its S20
+the S20's (`flash.py --app`), its factory record naming `PSA-B01-GL`.
+
+### The chip seal (ESP8266)
+
+Sonoff's ESP8266 firmware keeps a sector at `0xF8000` that binds the flash to
+its chip, read in the S20's 3.8.2 and found in the S26's dump (seen 28
+November 2026). Its bytes 7, 170, 1700 and 1709 (`0x6A4`, `0x6AD`) hold, high
+byte first, a word: the chip id (`system_get_chip_id`, the OTP MAC's last
+three bytes) XOR the flash chip's JEDEC id as `spi_flash_get_id` answers it
+(capacity, type, maker: `0x14xxxx` for 1 MB). The rest of the sector is
+filler. The S26's dump holds its own chip's word, a 1 MB flash's id under its
+MAC.
+
+- **The S20's 3.8.2 checks it at start**, right after printing `factory?`:
+  on a mismatch it spins (`j .`, at `0x402307fe` in its user1 build) until
+  the SDK's software watchdog restarts it, and it never gets to its Wi-Fi.
+  Each restart is the same: boot.bin, `jump to run user1`, `factory?` three
+  times, a restart about 250 million instructions in, with the SDK's
+  exception frame (`exccause 4`, reason 3, a soft watchdog reset) naming that
+  loop.
+- **The S26's 3.8.2 checks it only later**, on one path, and starts either
+  way; Sonoff's 3.5.1 on the S26's dump has the same check.
+
+So an S20's flash runs only on its own chip and flash chip: written to
+another module, a backup of it does not start Sonoff's 3.8.2 until the seal
+is made again for that chip. The emulator's flash builder makes the seal for
+the emulated chip (its OTP MAC) and bekensim's flash (`0x1440EF`), as
+`flash.py`'s `chip_sealed`.
 
 An ESP8266 device keeps its settings and its factory record as JSON, each in
 a sector of its own, twice: the settings (`staSsid`, `staPwd`, the dispatch

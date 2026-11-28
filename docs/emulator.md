@@ -989,6 +989,7 @@ tools/espressif/emulator/esp8266/esp8266-emu.sh upgrade user1.bin user2.bin 9.0.
 tools/espressif/emulator/esp8266/esp8266-emu.sh --fresh device   # the device as new, from the test flash again
 tools/espressif/emulator/esp8266/esp8266-emu.sh --instance 2 flash    # a second device's flash, made for its chip, into flash-2.bin
 tools/espressif/emulator/esp8266/esp8266-emu.sh --instance 2 device   # it beside the first
+tools/espressif/emulator/esp8266/esp8266-emu.sh flash --app captures/s20-user1.bin   # another model's Sonoff app (an S20's 3.8.2) in place of the S26's
 tools/espressif/emulator/esp8266/esp8266-emu.sh run          # a flash booted on no network, its serial log on your terminal
 tools/espressif/emulator/esp8266/esp8266-emu.sh test         # the emulator's own unit tests
 tools/espressif/emulator/esp8266/esp8266-emu.sh stop
@@ -1025,4 +1026,5 @@ kind.
 - **No computer yet.** `beken-emu.sh computer` has no ESP8266 counterpart, so
   no tool runs against the device.
 - **One device.** The S26's public dump; FlashDumps' others (the Mini R2,
-  POW R2, TH and Dual R2) are not tried yet, and no S20 dump is published.
+  POW R2, TH and Dual R2) are not tried yet, and no S20 dump is published
+  (its 3.8.2 runs on the S26's, `flash --app`).

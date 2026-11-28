@@ -72,15 +72,21 @@ devices'. Nothing of Sonoff's or of the donor's is in this repository:
   SDK's parameters at the top. It ran 3.5.1 from user1, waiting to be paired.
 - **The app** in its user1 slot is Sonoff's 3.8.2 for its model
   (`PSF-B01-GL`), from FlashDumps' published update files, the rest of the
-  slot erased.
+  slot erased. `--app USER1` (`esp8266-emu.sh flash --app`) writes another
+  model's Sonoff app there instead, such as the S20's 3.8.2 an eWeLink offer
+  gives (not published, so not fetched), and the factory record names the
+  model that app names (`PSA-B01-GL`).
 - **Its stores** are read and written as the firmware does
   (`tools/espressif/esp8266_stores.py`, shared with the tool side),
   under the key the app carries, found in it.
 - **Its identity is made up** throughout, as `public_dump.py`'s donors' is,
   for its instance: the MAC in the SDK's parameters and the access point's
   name made from it; in the factory record, the device id, key and MACs; in
-  the settings, the LAN key and the device's own network's name. A copy left
-  anywhere in the flash stops `flash.py`.
+  the settings, the LAN key and the device's own network's name; and the
+  word in its [chip seal](../../../../docs/espressif-research.md#the-chip-seal-esp8266)
+  at `0xF8000`, made for the emulated chip and bekensim's flash, without
+  which the S20's 3.8.2 spins at start until its watchdog restarts it. A copy
+  left anywhere in the flash stops `flash.py`.
 - **It starts as a device paired and online would:** its settings name the
   emulator's home Wi-Fi, an account (`flash.account_key`), and a dispatch
   address, not the donor's network, and not none.
@@ -97,9 +103,11 @@ On the patches as they are now (26 November 2026):
 | Firmware | Gets to |
 |---|---|
 | Sonoff's 3.8.2 on the test flash, as `esp8266-emu.sh device` | joins the WPA2 home Wi-Fi on its TAP device, takes a lease, dispatches and registers at the stub, sends `update`, `date` and `query`, and holds its WebSocket with its modem sleep on (5 minutes and more watched) |
+| The S20's own 3.8.2, as `esp8266-emu.sh flash --app` builds it | the same: joins the WPA2 home Wi-Fi, registers at the stub as `PSA-B01-GL`, its `chipid` its MAC's, and sends `update`, `date` and `query` (28 November 2026) |
 | The same, sent an update by `esp8266-emu.sh upgrade` | fetches its other slot's file (110 ranges, about 15 s), restarts on user2, and runs what it took |
 | An ESP8266_RTOS_SDK v3.4 station packed as the SDK's v2_to_v3 file, taken so | its bootloader started from user2 copies it down to `0x1000` (`Pack V3 firmware successfully`), restarts, runs the app from `0x7000`, joins the home Wi-Fi and takes a lease |
 | An ESP8266_RTOS_SDK v3.4 station, on the same home network, beside it | joins it, takes its lease, answers a ping from the router |
+| ESPHome 2026.10.0 for the S20 (Arduino's core 3.1.2, NONOS SDK 2.2.2-dev), eboot at `0x0` and the published image at `0x1000`, its Wi-Fi set to the home network | joins the WPA2 home Wi-Fi (the four-way handshake through the ROM's `rijndaelKeySetupDec` and `aes_decrypt`), takes a lease, announces itself over mDNS, and its web server answers `GET /` with `200 OK` (28 November 2026) |
 | Tasmota 16.0.0 lite, written raw (eboot at `0x0`) over the S26 flash, its top sectors kept | `Project tasmota - Tasmota Version 16.0.0(release-lite)`, `WIF: WifiManager active for 3 minutes`, `HTP: Web server active ... 192.168.4.1`: its own access point, with no Wi-Fi set |
 | An ESP8266_RTOS_SDK v3.4 HTTP server, on bekensim's built-in network | answers `GET /hello` with `200 OK` |
 
