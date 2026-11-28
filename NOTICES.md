@@ -104,10 +104,11 @@ LibreTiny's build makes, packed by ltchiptool (MIT) at the version
 
 ## Data files
 
-`artifacts/tasmota-settings-template-15.6.0.0.bin` and
-`artifacts/tasmota-settings-template-esp32-15.6.0.0.bin` are Tasmota 15.6.0's
-default settings for the ESP32-C3 and the classic ESP32, with no network
-details in them, captured from a running Tasmota.
+`artifacts/tasmota-settings-template-15.6.0.0.bin`,
+`artifacts/tasmota-settings-template-esp32-15.6.0.0.bin` and
+`artifacts/tasmota-settings-template-esp8266-15.6.0.0.bin` are Tasmota 15.6.0's
+default settings for the ESP32-C3, the classic ESP32 and the ESP8266, with no
+network details in them, captured from a running Tasmota.
 
 `artifacts/sonoff-s60-partition-table.bin`,
 `artifacts/sonoff-nspanel-partition-table.bin`,

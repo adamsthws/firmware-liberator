@@ -132,6 +132,11 @@
             "sha256": "d683e7cfa76a686c2b387c29655461435e2634f02175783b83e5ca37d29cdbb3"
           }
         }
+      },
+      "settings_template": {
+        "file": "artifacts/tasmota-settings-template-esp8266-15.6.0.0.bin",
+        "size": 4096,
+        "sha256": "422c94fc004b311a5536f930eed9b8b0889298c66648c4f7185ccfd4f6ca2b78"
       }
     },
     "sonoff-s60": {

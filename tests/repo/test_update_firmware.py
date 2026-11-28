@@ -831,5 +831,43 @@ class Esp8266TasmotaTests(unittest.TestCase):
         self.assertEqual(uf.CHIP_FAMILY["esp8266"], "espressif")
 
 
+class SettingsTemplateTests(unittest.TestCase):
+    """A chip's settings template from the record its Tasmota saved as it first
+    started (settings_template): its network taken out, published under its
+    chip's name, refused for another chip family or release. Made-up records."""
+
+    def record(self, config_version: int, version: int | None = None) -> bytes:
+        from tools.autoflash import tasmota_settings as ts
+        record = bytearray(ts.SIZE)
+        record[0:2] = ts.CFG_HOLDER.to_bytes(2, "little")
+        record[8:12] = (version or ts.TEMPLATE_VERSION).to_bytes(4, "little")
+        record[ts.CONFIG_VERSION] = config_version
+        return ts.with_text(ts.with_crc(bytes(record)), ts.SET_STASSID1, "home-wifi")
+
+    def publish(self, record: bytes, chip):
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch.object(uf, "FIRMWARE_BUILD_CACHE", Path(folder)), \
+                mock.patch.object(uf, "publish") as published:
+            (Path(folder) / f"template-{chip.key}.bin").write_bytes(record)
+            uf.settings_template({"espressif": {}}, chip)
+        return published.call_args.args
+
+    def test_the_esp8266s_is_published_under_its_name_with_no_network(self):
+        from tools.autoflash import tasmota_settings as ts
+        from tools.espressif import chips
+        section, key, name, template, _ = self.publish(self.record(0), chips.ESP8266)
+        self.assertEqual((key, name), ("settings_template", "artifacts/tasmota-settings-template-esp8266-15.6.0.0.bin"))
+        self.assertEqual(ts.text(template, ts.SET_STASSID1), "")
+        self.assertEqual(ts.problems(template, chips.ESP8266.config_version), [])
+        self.assertIs(uf.ESP8266_PARTS["template"], uf.esp8266_template)
+
+    def test_a_record_of_another_chip_family_or_release_is_refused(self):
+        from tools.espressif import chips
+        with self.assertRaisesRegex(uf.UpdateError, "not usable: it is for chip family 1"):
+            self.publish(self.record(1), chips.ESP8266)
+        with self.assertRaisesRegex(uf.UpdateError, "not usable: it is from Tasmota 16.0.0.0"):
+            self.publish(self.record(0, 0x10000000), chips.ESP8266)
+
+
 if __name__ == "__main__":
     unittest.main()
