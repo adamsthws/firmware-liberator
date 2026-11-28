@@ -263,6 +263,21 @@ class StockTests(unittest.TestCase):
         emu.run(0.1)                      # never taken: nothing more is captured
         self.assertEqual(emu.state.gpio_hw.pulses[S61.cf1], 1)
 
+    def test_a_cycle_owed_as_the_relay_goes_off_is_given_with_no_period_latched(self):
+        # CF owed while the firmware had not taken the last capture, then the
+        # relay off: the pulse is given, but CF runs at 0 Hz now, so it has no
+        # period to latch, nor an interrupt to raise (the fork's beken_board.cpp).
+        emu = self.stock(relay_on=True, sel_high=True)
+        emu.run(0.05)                                  # the first capture latched, never taken
+        latched = emu.mu.words[board.PWMN_BASE + 0x40 + 0x28]
+        given = emu.state.gpio_hw.pulses[S61.cf]
+        emu.config[S61.relay] = OUTPUT_LOW
+        emu.state.pwmn_stat = 0                        # taken now
+        emu.run(0.001)
+        self.assertGreater(emu.state.gpio_hw.pulses[S61.cf], given)   # what was owed
+        self.assertEqual(emu.mu.words[board.PWMN_BASE + 0x40 + 0x28], latched)
+        self.assertEqual(emu.state.pwmn_stat >> 2 & 1, 0)
+
     def test_a_channel_not_capturing_is_left_alone(self):
         emu = attached(sel_high=True)
         emu.mu.words[board.PWMN_BASE] = 1 | 1 << 3 | 1 << 4    # driving a PWM output instead
