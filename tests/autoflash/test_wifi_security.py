@@ -170,6 +170,9 @@ class ChoiceForgottenTests(unittest.TestCase):
         for step in ("A0", "A1", "A3", "A5", "A2", "C2", "C3"):
             self.state.mark(step, DONE)
         self.ctx = SimpleNamespace(state=self.state, running_step="D5", firmware_given=None, firmware_choice=None)
+        # The route tables step_choose's apply_target leaves behind are the
+        # test's to put back.
+        self.addCleanup(routes.apply_target, "tasmota", "sonoff")
 
     def refuse(self):
         helper = mock.Mock(securities=mock.Mock(return_value=("wpa3-only", None)))
