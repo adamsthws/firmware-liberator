@@ -1202,6 +1202,41 @@ flash (size map 2, the one layout tried), with a parameter of its own
 version (`PROBE_TESTED`, `start_plan`); any other, or none readable, gets
 option A.
 
+## Reading a network's security on the ESP8266
+
+The ESP8266 helper (`firmware/helper/esp8266/`) says what the home network
+asks for from what its access points advertise. Two ways were tried in the
+ESP8266 emulator, on ESP8266_RTOS_SDK v3.4, against an access point
+advertising WPA2, mixed (WPA2 and WPA3) and WPA3 alone:
+
+- **The SDK's scan** (`wifi_ap_record_t.authmode`) tells WPA3 apart only when
+  SAE is built in. With `CONFIG_ESP8266_WIFI_ENABLE_WPA3_SAE=n`, as the
+  helper is built, it reported `WIFI_AUTH_WPA2_PSK` for all three. With SAE
+  built in it reported `WIFI_AUTH_WPA2_PSK`, `WIFI_AUTH_WPA2_WPA3_PSK` and
+  `WIFI_AUTH_WPA3_PSK`, but the image was 67 KB larger (361,648 bytes
+  against 294,784): the high link would start at 0x9D000, below full
+  Tasmota's end.
+- **The beacon's RSN element**, heard in promiscuous mode, reads all three,
+  and open, apart. The SDK passes a promiscuous callback at most 112 bytes
+  of a frame (`wifi_promiscuous_pkt_t`). In the order the standard gives a
+  beacon's elements, the RSN element follows the name, the rates, the
+  channel, the TIM, the country, the ERP and the extended rates; with the
+  smallest of each, it ends 96 bytes plus the name's length into the frame
+  for WPA2 or WPA3 alone, 100 plus it for WPA2/WPA3. It is whole for a name
+  of up to 16 or 12 characters, and less where a router sends more before
+  it. The emulator's access point sends the elements a router does, a
+  country among them ([patch 0022](../tools/bekensim/patches/0022-wifi-ap-security-kinds.patch)):
+  named `home-wifi`, its WPA2 and mixed frames are 161 and 165 bytes, the
+  RSN element at byte 83 and whole; named with 30 characters, the RSN
+  element is at byte 104 and cut
+  ([its README](../tools/espressif/emulator/esp8266/README.md#known-gaps)).
+
+So the helper reads the RSN element, and one cut short is unknown. On the
+ESP8266 that is safe: the helper joins with what the finals join with
+(WPA2-PSK at most, no SAE, no protected management frames), so its having
+joined proves the final can, and the reading only gives the reason
+(`firmware/helper/esp8266/README.md`).
+
 ## What a backup logs
 
 `tools/espressif/device_facts.py` logs the chip and its revision, secure boot,

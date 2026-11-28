@@ -1,0 +1,19 @@
+ldgen: mapping entries in a fixed order
+
+A mapping's entries are a set of (object, symbol, scheme) tuples, the
+symbol often None, whose hash follows its address before Python 3.12: the
+linker script listed objects in another order each run, and the same
+sources linked different bytes.  Sorted, they link the same.
+
+--- a/tools/ldgen/generation.py
++++ b/tools/ldgen/generation.py
+@@ -336,7 +336,8 @@
+         for mapping in self.mappings.values():
+             archive = mapping.archive
+             mapping_rules = all_mapping_rules[archive]
+-            for (obj, symbol, scheme_name) in mapping.entries:
++            # A set of tuples holding None: its order changes from run to run.
++            for (obj, symbol, scheme_name) in sorted(mapping.entries, key=lambda e: tuple(x or "" for x in e)):
+                 try:
+                     if not (obj == Mapping.MAPPING_ALL_OBJECTS and symbol is None and
+                             scheme_name == GenerationModel.DEFAULT_SCHEME):

@@ -1,0 +1,63 @@
+wpa_supplicant: built without hostapd, for an open access point
+
+The supplicant registers six access-point callbacks with net80211, which
+pull wpa_auth.c, wpa_auth_ie.c, ap_config.c and esp_hostap.c (about 11 KB).
+net80211 calls wpa_ap_init only for a WPA, WPA2 or WPA/WPA2 access point;
+the helper's own network is open, so its hostapd state stays NULL, and the
+stubs answer as the real callbacks do with it NULL. A protected access point
+would come up without keys: the helper never makes one.
+
+--- a/component.mk
++++ b/component.mk
+@@ -35,7 +35,7 @@
+     src/esp_supplicant/esp_scan.o
+ endif
+ 
+-CFLAGS += -DCONFIG_DPP -DCONFIG_IEEE80211W -DESP_SUPPLICANT -DIEEE8021X_EAPOL -DEAP_PEER_METHOD -DEAP_TLS -DEAP_TTLS -DEAP_PEAP -DEAP_MSCHAPv2 -DUSE_WPA2_TASK -DCONFIG_WPS2 -DCONFIG_WPS_PIN -DUSE_WPS_TASK -DESPRESSIF_USE -DESP8266_WORKAROUND -DCONFIG_ECC -DCONFIG_WNM -D__ets__ -Wno-strict-aliasing
++CFLAGS += -DESP_SUPPLICANT_NO_HOSTAP -DCONFIG_DPP -DCONFIG_IEEE80211W -DESP_SUPPLICANT -DIEEE8021X_EAPOL -DEAP_PEER_METHOD -DEAP_TLS -DEAP_TTLS -DEAP_PEAP -DEAP_MSCHAPv2 -DUSE_WPA2_TASK -DCONFIG_WPS2 -DCONFIG_WPS_PIN -DUSE_WPS_TASK -DESPRESSIF_USE -DESP8266_WORKAROUND -DCONFIG_ECC -DCONFIG_WNM -D__ets__ -Wno-strict-aliasing
+ 
+ src/crypto/crypto_ops.o: CFLAGS += -Wno-cast-function-type 
+ 
+--- a/src/esp_supplicant/esp_wpa_main.c
++++ b/src/esp_supplicant/esp_wpa_main.c
+@@ -208,6 +208,15 @@
+ }
+ #endif
+ 
++#ifdef ESP_SUPPLICANT_NO_HOSTAP
++static bool open_ap_join(void **sm, uint8_t *bssid, uint8_t *wpa_ie, uint8_t wpa_ie_len) { return sm && bssid && wpa_ie; }
++static bool open_ap_remove(void *sm) { return false; }
++static uint8_t *open_ap_get_wpa_ie(uint8_t *ie_len) { return NULL; }
++static bool open_ap_rx_eapol(void *hapd_data, void *sm_data, u8 *data, size_t data_len) { return false; }
++static void *open_ap_init(void) { return NULL; }
++static bool open_ap_deinit(void *data) { return true; }
++#endif
++
+ int esp_supplicant_init(void)
+ {
+     struct wpa_funcs *wpa_cb;
+@@ -224,12 +233,24 @@
+     wpa_cb->wpa_sta_disconnected_cb = wpa_sta_disconnected_cb;
+     wpa_cb->wpa_sta_in_4way_handshake = wpa_sta_in_4way_handshake;
+ 
++#ifdef ESP_SUPPLICANT_NO_HOSTAP
++    /* An open AP only: net80211 calls wpa_ap_init for WPA/WPA2 AP modes
++     * alone, so the hostapd private stays NULL, and these answer as the
++     * real callbacks do with it NULL. */
++    wpa_cb->wpa_ap_join       = open_ap_join;
++    wpa_cb->wpa_ap_remove     = open_ap_remove;
++    wpa_cb->wpa_ap_get_wpa_ie = open_ap_get_wpa_ie;
++    wpa_cb->wpa_ap_rx_eapol   = open_ap_rx_eapol;
++    wpa_cb->wpa_ap_init       = open_ap_init;
++    wpa_cb->wpa_ap_deinit     = open_ap_deinit;
++#else
+     wpa_cb->wpa_ap_join       = wpa_ap_join;
+     wpa_cb->wpa_ap_remove     = wpa_ap_remove;
+     wpa_cb->wpa_ap_get_wpa_ie = wpa_ap_get_wpa_ie;
+     wpa_cb->wpa_ap_rx_eapol   = wpa_ap_rx_eapol;
+     wpa_cb->wpa_ap_init       = hostap_init;
+     wpa_cb->wpa_ap_deinit     = hostap_deinit;
++#endif
+ 
+     wpa_cb->wpa_config_parse_string  = wpa_config_parse_string;
+     wpa_cb->wpa_parse_wpa_ie  = wpa_parse_wpa_ie_wrapper;
