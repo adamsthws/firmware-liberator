@@ -11,7 +11,7 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
-from typing import Any, Callable, TYPE_CHECKING
+from typing import Any, Callable, TYPE_CHECKING, TypeVar
 
 from tools.espressif import build_vendor_ota, chips, device_facts, dump_stock_flash, flashmap, layouts
 from tools.autoflash import (
@@ -884,6 +884,64 @@ def sonoff_whole_in(ctx: Context, host: str, flash: bytes) -> bool:
     return helper.sonoff_whole_by(flash[at:at + run_record.SIZE])
 
 
+Read = TypeVar("Read")
+
+
+def read_in_rounds(ctx: Context, host: str, read: Callable[[str, dict[int, bytes]], Read],
+                   step: str, *, carry_on_unattended: bool = True) -> tuple[str, Read] | str:
+    """A backup read by `read(host, kept)`: tried twice a round, the installer
+    reached afresh before each try after the first (reach_bridge), and after
+    BACKUP_ROUNDS rounds the person asked whether to go on without one
+    (backup_failed); `kept`, the ranges read so far over every try, which
+    `read` fills. The installer's address and what was read; else how the
+    backup went, a records.BACKUP_OUTCOMES key: "unreadable" for an installer
+    that cannot read, "failed" where the run goes on without one. Every
+    family whose backup is the last read before Sonoff's firmware is written
+    over reads it so; `step` names its tries for the report. Without
+    `carry_on_unattended`, an unattended run is not answered for: "failed"
+    comes back unasked, for the caller to stop at (an ESP8266, which has no
+    way back without its backup)."""
+    first = True
+    rounds = reads = 0
+    kept: dict[int, bytes] = {}   # the ranges read so far, over every try
+    while True:
+        problem = ""
+        for _ in range(2):
+            reads += 1
+            ctx.state.capture(f"{step}.attempts", reads)   # its retries, for the report, as B4's are
+            if not first:
+                # Read where the installer is now: when the home network goes
+                # it raises its own, where it is read once this computer has
+                # joined that - not again at the address it had (seen in the
+                # fault suite: both reads timed out there, and an unattended
+                # run went on without a backup).
+                host = reach_bridge(ctx)
+            first = False
+            try:
+                return host, read(host, kept)
+            except urllib.error.HTTPError as exc:
+                if exc.code == 404:
+                    # A bridge from before 4.4.2, given with --bridge.
+                    output.say("    This installer cannot read the device's memory, so no backup is kept.")
+                    return "unreadable"
+                problem = str(exc)
+            except OSError as exc:  # a short transfer included
+                problem = str(exc)
+            output.say(f"    The backup did not come through: {problem}")
+        rounds += 1
+        if rounds < BACKUP_ROUNDS:
+            output.say("    Trying the backup again...")
+            continue
+        rounds = 0
+        if prompts.UNATTENDED and not carry_on_unattended:
+            return "failed"
+        if backup_failed(problem) == BACKUP_RETRY:
+            output.say("    Trying the backup again...")
+            continue
+        output.say("    Carrying on without a backup.")
+        return "failed"
+
+
 def back_up_stock(ctx: Context, host: str) -> str:
     """Keep the device's whole flash, Sonoff firmware and all, before anything writes over it.
 
@@ -895,47 +953,10 @@ def back_up_stock(ctx: Context, host: str) -> str:
     known = ctx.state.input("device_mac")
     output.event("phase", phase="backup")
     output.say("Backing up the device's Sonoff firmware - about a minute...")
-    first = True
-    rounds = reads = 0
-    kept: dict[int, bytes] = {}   # the ranges read so far, over every try
-    while True:
-        problem = ""
-        for _ in range(2):
-            reads += 1
-            ctx.state.capture("C3.attempts", reads)   # its retries, for the report, as B4's are
-            if not first:
-                # Read where the installer is now: when the home network goes
-                # it raises its own, where it is read once this computer has
-                # joined that - not again at the address it had (seen in the
-                # fault suite: both reads timed out there, and an unattended
-                # run went on without a backup).
-                host = reach_bridge(ctx)
-            first = False
-            try:
-                flash, efuse, report = read_for_backup(host, kept)
-                break
-            except urllib.error.HTTPError as exc:
-                if exc.code == 404:
-                    # A bridge from before 4.4.2, given with --bridge.
-                    output.say("    This installer cannot read the device's memory, so no backup is kept.")
-                    return "unreadable"
-                problem = str(exc)
-            except OSError as exc:  # a short transfer included
-                problem = str(exc)
-            output.say(f"    The backup did not come through: {problem}")
-        else:
-            rounds += 1
-            if rounds < BACKUP_ROUNDS:
-                output.say("    Trying the backup again...")
-                continue
-            rounds = 0
-            if backup_failed(problem) == BACKUP_RETRY:
-                output.say("    Trying the backup again...")
-                continue
-            output.say("    Carrying on without a backup.")
-            return "failed"
-        break
-
+    read = read_in_rounds(ctx, host, read_for_backup, "C3")
+    if isinstance(read, str):
+        return read
+    host, (flash, efuse, report) = read
     mac = records.mac_from_efuse(efuse)
     if known and records.folder_name(known) != records.folder_name(mac):
         output.say(f"    The network reported {known} for the device; its chip says {mac}, which is used.")
