@@ -194,8 +194,8 @@ copy of what is shared.
 - `tools/espressif/` and `tools/beken/` hold each chip family's tooling, its
   emulator in `emulator/` (the ESP8266's in `tools/espressif/emulator/esp8266/`).
 - `tools/bekensim/` is the emulator the ESP8266's is built on, and the Beken
-  one is to move to: its pin and this project's patches, kept apart from both
-  families as both use it.
+  one is to move to: its pin, this project's patches and its image
+  (`autoflash-bekensim-emu`), kept apart from both families as both use it.
 - `tools/ewelink/` talks to eWeLink whatever the chip; its `stub_cloud/` is
   the stand-in both emulators use.
 - `devices/<device>/` holds what is one device's alone: its sheet, ESPHome

@@ -1,11 +1,13 @@
-# The ESP8266 emulator in one container: bekensim (openshwprojects'
-# BekenEmulator, its C++ rewrite), unmodified upstream at the commit
-# tools/bekensim/UPSTREAM pins, with tools/bekensim/patches/ applied. Build it
-# with image.sh (esp8266-emu.sh runs it), never by hand: it downloads the
-# source archive, checks it and labels the image.
+# bekensim in one container: openshwprojects' BekenEmulator, its C++ rewrite,
+# unmodified upstream at the commit tools/bekensim/UPSTREAM pins, with
+# tools/bekensim/patches/ applied. One image for both chips run on it: the
+# ESP8266 emulator's devices and the Beken emulator's on its bekensim engine.
+# Build it with image.sh (esp8266-emu.sh and beken-emu.sh run it), never by
+# hand: it downloads the source archive, checks it and labels the image.
 # No firmware and no ROM is in the image: the ESP8266's mask ROM is emulated
 # (tools/bekensim/README.md), and a device's flash is built at run time from
-# files fetched where they are published (flash.py), then mounted in.
+# files fetched where they are published (an ESP8266's by flash.py, a Beken's
+# by beken-emu.sh), then mounted in.
 FROM ubuntu:24.04 AS build
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         g++ make patch xz-utils \

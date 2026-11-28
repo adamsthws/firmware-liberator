@@ -6,17 +6,38 @@ chips, no libraries beyond the C++ standard library. The ESP8266 emulator
 ([tools/espressif/emulator/esp8266/](../espressif/emulator/esp8266/README.md))
 is built on it, and the Beken emulator is to move to it from upstream's Python
 one ([why not yet](../beken/emulator/README.md#upstreams-c-rewrite)). So its
-pin and this project's patches are here, apart from both families.
+pin, this project's patches and its image are here, apart from both families.
+
+## The image
+
+`autoflash-bekensim-emu` (`image.sh`, `bekensim-emu.Dockerfile`) is one image
+for both chips: the ESP8266 emulator's `esp8266-emu.sh` runs it, and so does
+the Beken emulator's bekensim engine. Its tag hashes `UPSTREAM`, `patches/`
+and the Dockerfile; it is built by the script every emulator image shares
+([tools/repo/emulator_image.sh](../repo/emulator_image.sh)) and published by
+`bekensim-emulator-image.yml`. Besides bekensim it holds only what a device's
+container and a computer beside it run: Python's standard library, the home
+router (iproute2, iptables, dnsmasq), and for a Beken device openssl,
+ca-certificates, ping and busybox's udhcpc. No firmware and no ROM is in it.
+
+The image is published only once its source release ([the pin](#the-pin)) is,
+and that waits while the patches are offered upstream. Until then the workflow
+builds nothing and passes, saying so in its summary, and a computer builds the
+image itself from the archive `image.sh source captures/emulation/cache` makes.
+To publish it, make the archive with `image.sh source DIR` and publish it as
+the release `image.sh release` names
+(`gh release create "$(tools/bekensim/image.sh release)" DIR/<archive>`), then
+run the workflow (`gh workflow run bekensim-emulator-image.yml`).
 
 ## The pin
 
 `UPSTREAM` pins upstream at one commit, as the archive this repository's
 release `emulator-source-bekenemulator-<commit>` holds: a `git archive` of
 that commit without upstream's `firmwares/`, which `image.sh source` makes
-again byte for byte. The ESP8266 emulator's `image.sh` downloads it once into
+again byte for byte. `image.sh` downloads it once into
 `captures/emulation/cache/`, checks it against the SHA-256 `UPSTREAM` pins,
-and builds its image from it with the patches applied, as the other emulators'
-images are built ([tools/repo/emulator_image.sh](../repo/emulator_image.sh)).
+and builds the image from it with the patches applied, as the other emulators'
+images are built.
 Releases are immutable: a new pin is a new archive on a new release.
 
 ## The patches (`patches/*.patch`)

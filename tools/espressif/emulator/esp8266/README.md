@@ -8,12 +8,13 @@ takes an update through it, but no tool runs against it yet.
 ## How it fits together
 
 - **The emulator** is bekensim, with this project's patches
-  ([tools/bekensim/](../../../bekensim/README.md)), in the image
-  `autoflash-esp8266-emu` (`image.sh`, `esp8266-emu.Dockerfile`). Its tag
-  hashes `tools/bekensim/UPSTREAM` and `patches/` and the Dockerfile. It is
-  built by the script every emulator image shares
+  ([tools/bekensim/](../../../bekensim/README.md)), in its image
+  `autoflash-bekensim-emu` (`tools/bekensim/image.sh`,
+  `bekensim-emu.Dockerfile`), the one the Beken emulator's bekensim engine
+  runs too. Its tag hashes `tools/bekensim/UPSTREAM` and `patches/` and the
+  Dockerfile. It is built by the script every emulator image shares
   ([tools/repo/emulator_image.sh](../../../repo/emulator_image.sh)), and
-  published by `esp8266-emulator-image.yml`.
+  published by `bekensim-emulator-image.yml`.
 - **The chip's mask ROM is emulated**, function by function, so no ROM image
   is needed or fetched.
 - **The device** is `bekensim FLASH -chip ESP8266 --with-boot`: the flash's

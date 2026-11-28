@@ -16,15 +16,14 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-# Each image's own folder: its image.sh, and its Dockerfile and script named
-# after it.
+# Each image's own folder: its image.sh, its Dockerfile named after it, its
+# pin (UPSTREAM) and its patches. bekensim's is the ESP8266 emulator's and the
+# Beken emulator's bekensim engine's, so it is kept apart from both families.
 EMULATORS = {"espressif": ROOT / "tools/espressif/emulator", "beken": ROOT / "tools/beken/emulator",
-             "esp8266": ROOT / "tools/espressif/emulator/esp8266"}
-# Where each keeps its pin (UPSTREAM) and its patches: its own folder, but
-# for the ESP8266 image, whose emulator (bekensim) is the one the Beken work
-# is to move to, kept apart for both.
-SOURCES = {**EMULATORS, "esp8266": ROOT / "tools/bekensim"}
-# What a change to an image's tag can be in: its folder and its sources, and
+             "bekensim": ROOT / "tools/bekensim"}
+# The ESP8266 emulator's script, which runs bekensim's image.
+ESP8266_EMU = ROOT / "tools/espressif/emulator/esp8266"
+# What a change to an image's tag can be in: its folder, and
 # the one script the newer images share.
 SHARED_IMAGE_SCRIPT = ROOT / "tools/repo/emulator_image.sh"
 PIN_FIELDS = ("repo", "commit", "archive", "sha256")
@@ -90,7 +89,7 @@ class BekenRewriteNoteTests(unittest.TestCase):
 class NextImageTests(unittest.TestCase):
     def test_each_upstream_pin_is_in_the_one_form(self):
         """repo, commit, archive and sha256 in UPSTREAM, and nowhere else."""
-        for family, folder in SOURCES.items():
+        for family, folder in EMULATORS.items():
             with self.subTest(family=family):
                 self.assertEqual(tuple(upstream(folder)), PIN_FIELDS, "UPSTREAM: image.sh pin writes it")
                 self.assertRegex(upstream(folder)["commit"], r"^[0-9a-f]{40}$")
@@ -103,7 +102,7 @@ class NextImageTests(unittest.TestCase):
         for family, folder in EMULATORS.items():
             with self.subTest(family=family):
                 release = image_sh(folder, "release")
-                pin = upstream(SOURCES[family])
+                pin = upstream(EMULATORS[family])
                 if family == "beken" and release == "emulator-source-beken-d9a3772":
                     self.assertEqual(pin["sha256"], "f4e3169f0b240e1978febafe2bb8452c5f6f8727ebb8ff4ac36c18a890588abf",
                                      "the pin moved: take the earlier release's name out of image.sh")
@@ -113,14 +112,17 @@ class NextImageTests(unittest.TestCase):
 
     def test_each_emulators_files_are_named_after_its_image(self):
         """emu.sh and emu.Dockerfile for autoflash-emu, beken-emu.sh and
-        beken-emu.Dockerfile for autoflash-beken-emu."""
+        beken-emu.Dockerfile for autoflash-beken-emu, bekensim-emu.Dockerfile
+        for autoflash-bekensim-emu, which esp8266-emu.sh runs for its chip."""
         beken = EMULATORS["beken"]
         self.assertTrue((beken / "beken-emu.sh").is_file())
         self.assertTrue((beken / "beken-emu.Dockerfile").is_file())
         self.assertTrue((EMULATORS["espressif"] / "emu.sh").is_file())
         self.assertTrue((EMULATORS["espressif"] / "emu.Dockerfile").is_file())
-        self.assertTrue((EMULATORS["esp8266"] / "esp8266-emu.sh").is_file())
-        self.assertTrue((EMULATORS["esp8266"] / "esp8266-emu.Dockerfile").is_file())
+        self.assertTrue((EMULATORS["bekensim"] / "bekensim-emu.Dockerfile").is_file())
+        self.assertTrue((ESP8266_EMU / "esp8266-emu.sh").is_file())
+        self.assertEqual(sorted(path.name for path in ESP8266_EMU.glob("*Dockerfile")), [],
+                         "the ESP8266 emulator runs bekensim's image: tools/bekensim/")
         self.assertEqual(sorted(path.name for path in beken.glob("bk-emu*")), [])
         hashed = [beken / "UPSTREAM", beken / "requirements.txt", beken / "beken-emu.Dockerfile",
                   *sorted((beken / "patches").glob("*.patch"))]
@@ -141,7 +143,7 @@ class NextImageTests(unittest.TestCase):
         from tools.autoflash import hostsys
         self.assertIn("AUTOFLASH_EMULATED", hostsys.EMULATOR_MARKS)
         for dockerfile in (EMULATORS["espressif"] / "emu.Dockerfile", EMULATORS["beken"] / "beken-emu.Dockerfile",
-                           EMULATORS["esp8266"] / "esp8266-emu.Dockerfile"):
+                           EMULATORS["bekensim"] / "bekensim-emu.Dockerfile"):
             with self.subTest(dockerfile=dockerfile.name):
                 text = dockerfile.read_text(encoding="utf-8")
                 final = text[text.rindex("\nFROM "):]   # the image's own stage, not a build stage before it
@@ -158,7 +160,7 @@ class NextImageTests(unittest.TestCase):
 
     def test_each_patch_is_named_alike(self):
         """NNNN-what-it-does.patch, numbered in the order they are applied."""
-        for family, folder in SOURCES.items():
+        for family, folder in EMULATORS.items():
             with self.subTest(family=family):
                 names = sorted(path.name for path in (folder / "patches").glob("*.patch"))
                 self.assertTrue(names)
@@ -169,7 +171,7 @@ class NextImageTests(unittest.TestCase):
 # The workflow that publishes each family's image for every tag a push brings.
 IMAGE_WORKFLOWS = {"espressif": ROOT / ".github/workflows/emulator-image.yml",
                    "beken": ROOT / ".github/workflows/beken-emulator-image.yml",
-                   "esp8266": ROOT / ".github/workflows/esp8266-emulator-image.yml"}
+                   "bekensim": ROOT / ".github/workflows/bekensim-emulator-image.yml"}
 
 
 def push_paths(workflow: Path) -> list[str]:
@@ -191,15 +193,11 @@ def unpublished_inputs(family: str, paths: list[str]) -> list[str]:
     file of each top-level entry is changed, in a copy of what git tracks."""
     folder = EMULATORS[family]
     relative = folder.relative_to(ROOT).as_posix()
-    folders = sorted({relative, SOURCES[family].relative_to(ROOT).as_posix()})
+    folders = [relative]
     shared = SHARED_IMAGE_SCRIPT.relative_to(ROOT).as_posix()
     tracked = subprocess.run(["git", "ls-files", "-z", "--", *folders, shared], cwd=ROOT, check=True,
                              capture_output=True, text=True).stdout.split("\0")
-    # Another image's own folder inside this one's (the ESP8266 image's in
-    # the Espressif emulator's) is that image's, not this one's.
-    others = [f"{other.relative_to(ROOT).as_posix()}/" for name, other in EMULATORS.items()
-              if name != family and other.is_relative_to(folder)]
-    tracked = [name for name in tracked if name and not any(name.startswith(other) for other in others)]
+    tracked = [name for name in tracked if name]
     with tempfile.TemporaryDirectory() as directory:
         for name in tracked:
             (Path(directory) / name).parent.mkdir(parents=True, exist_ok=True)
@@ -239,6 +237,57 @@ class PublishedOnPushTests(unittest.TestCase):
     def test_an_input_left_out_is_found(self):
         paths = [path for path in push_paths(IMAGE_WORKFLOWS["beken"]) if not path.endswith("/UPSTREAM")]
         self.assertEqual(unpublished_inputs("beken", paths), ["tools/beken/emulator/UPSTREAM"])
+
+
+def run_block(workflow: Path) -> str:
+    """The script of the workflow's one run: step."""
+    text = workflow.read_text(encoding="utf-8")
+    block = re.search(r"(?m)^ {8}run: \|\n((?: {10}.*\n|\n)+)", text)
+    return "".join(line[10:] + "\n" for line in block.group(1).splitlines())
+
+
+@unittest.skipUnless(shutil.which("bash") and shutil.which("sha256sum"), "needs bash and sha256sum")
+class UnpublishedSourceTests(unittest.TestCase):
+    """bekensim's source release is published only once its patches are offered
+    upstream: until then a push builds nothing and does not fail, and any
+    other answer about the release than "not found" still fails it."""
+
+    def run_workflow(self, gh_says: str, gh_status: int) -> tuple[subprocess.CompletedProcess, str, str]:
+        directory = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, directory)
+        calls, summary = directory / "calls", directory / "summary"
+        for tool, says, status in (("gh", gh_says, gh_status), ("docker", "", 0)):
+            stand_in = directory / tool
+            stand_in.write_text(f'#!/bin/bash\necho "{tool} $*" >> "{calls}"\n'
+                                f'[ -z "{says}" ] || echo "{says}" >&2\nexit {status}\n')
+            stand_in.chmod(0o755)
+        env = {"PATH": f"{directory}:/usr/bin:/bin", "GH_TOKEN": "made-up", "GITHUB_ACTOR": "someone",
+               "GITHUB_REPOSITORY": "someone/fork", "GITHUB_REPOSITORY_OWNER": "someone",
+               "GITHUB_STEP_SUMMARY": str(summary)}
+        result = subprocess.run(["bash", "-e", "-c", run_block(IMAGE_WORKFLOWS["bekensim"])], cwd=ROOT, env=env,
+                                capture_output=True, text=True)
+        read = lambda path: path.read_text(encoding="utf-8") if path.exists() else ""  # noqa: E731
+        return result, read(calls), read(summary)
+
+    def test_an_unpublished_source_release_builds_nothing_and_passes(self):
+        result, calls, summary = self.run_workflow("release not found", 1)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        release = image_sh(EMULATORS["bekensim"], "release")
+        self.assertEqual(calls, f"gh release view {release} -R someone/fork --json tagName\n")
+        self.assertIn(f"The source release {release} isn't published yet; the image is built once it is.", summary)
+
+    def test_any_other_answer_about_the_release_fails(self):
+        result, calls, summary = self.run_workflow("HTTP 401: Bad credentials", 1)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Bad credentials", result.stderr)
+        self.assertNotIn("docker", calls)
+        self.assertEqual(summary, "")
+
+    def test_a_published_source_release_goes_on_to_the_image(self):
+        result, calls, _ = self.run_workflow("", 0)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        tag = image_sh(EMULATORS["bekensim"], "tag")
+        self.assertIn(f"docker manifest inspect ghcr.io/someone/autoflash-bekensim-emu:{tag}", calls)
 
 
 @unittest.skipUnless(shutil.which("bash") and shutil.which("sha256sum"), "needs bash and sha256sum")

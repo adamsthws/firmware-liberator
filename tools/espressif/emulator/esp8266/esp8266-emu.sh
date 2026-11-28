@@ -1,9 +1,10 @@
 #!/bin/bash
 # The ESP8266 emulator: bekensim with this project's patches
-# (tools/bekensim/), as a container image - built from the source archive this
-# repository's release emulator-source-bekenemulator-<commit> holds, or pulled
-# where it is published (image.sh). Its mask ROM is emulated, so no ROM image is
-# needed, and no firmware is in the image or this repository.
+# (tools/bekensim/), in its container image, autoflash-bekensim-emu - built
+# from the source archive this repository's release
+# emulator-source-bekenemulator-<commit> holds, or pulled where it is
+# published (tools/bekensim/image.sh). Its mask ROM is emulated, so no ROM
+# image is needed, and no firmware is in the image or this repository.
 #
 #   tools/espressif/emulator/esp8266/esp8266-emu.sh [--instance N] [--rebuild] [--fresh] COMMAND [ARGS...]
 #
@@ -68,8 +69,9 @@
 #                     the device made to join again
 #
 # The image is ensured first: as it is, or pulled, or built where it is not
-# published (image.sh says how). AUTOFLASH_ESP8266_EMU_IMAGE names the image
-# (default autoflash-esp8266-emu), AUTOFLASH_ESP8266_EMU_NETWORK the device's
+# published (tools/bekensim/image.sh says how). AUTOFLASH_BEKENSIM_EMU_IMAGE
+# names the image (default autoflash-bekensim-emu, which the Beken emulator's
+# bekensim engine runs too), AUTOFLASH_ESP8266_EMU_NETWORK the device's
 # network, kept by stop, AUTOFLASH_PY the Python the stub's CA is made with,
 # and image.sh's own variables where to get the image;
 # EMU_MAX_INSNS, when set, ends a run after that many instructions.
@@ -81,7 +83,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/../../../.." && pwd)
 # shellcheck source=/dev/null
 . "$ROOT/tools/repo/emulator-room.sh"
-IMAGE=${AUTOFLASH_ESP8266_EMU_IMAGE:-autoflash-esp8266-emu}
+IMAGE=${AUTOFLASH_BEKENSIM_EMU_IMAGE:-autoflash-bekensim-emu}
 # Where its flash and devices are: captures/, or the folder AUTOFLASH_CAPTURES
 # names, as for the tool (records.CAPTURES).
 EMU=${AUTOFLASH_CAPTURES:-$ROOT/captures}/emulation/esp8266
@@ -151,7 +153,7 @@ in_checkout() {
     esac
 }
 
-ensure() { "$HERE/image.sh" ensure "$IMAGE" $rebuild; }
+ensure() { "$ROOT/tools/bekensim/image.sh" ensure "$IMAGE" $rebuild; }
 
 # The chip's own MAC in its OTP, made up for this instance, its flash's too
 # (flash.py otp_mac).
