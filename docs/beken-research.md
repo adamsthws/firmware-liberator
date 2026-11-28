@@ -1243,6 +1243,27 @@ update service answered after each start:
   suite's `safemode-ten` starts the tool as soon as it sees safe mode, to find
   it there.
 
+### OpenBeken's meter on bekensim
+
+OpenBeken's BL0937 driver (`drv_bl0937.c`) switches SEL once a second, from
+its 1 s timer, and keeps the last SEL-high window's pulse count (`res_v`) as a
+global; each second it divides that count by the window just ended
+(`ticksElapsed`), whichever quantity that window measured. So the voltage it
+reports is true only while consecutive windows are equally long. On bekensim
+they are not: read every 0.6 s with the relay off, OpenBeken said 229.9-231.9
+V, with a dip lasting one window every few seconds (222.6, 223.0, 219.2 V; in
+the fault suite's end-of-run check, 212-214 V twice). An instrumented bekensim
+showed the board's side exact: in each SEL-high window it gave 1794 Hz times
+the window's length, and nothing was discarded at any switch. The windows were
+0.83-1.05 s of the device's time: Timer 3, the RTOS tick, raised while the
+last was still pending, merged 1-23 ticks a window into one (each window was
+500 ticks taken plus those), and every 15 s one window came 30-170 ms short.
+Each dip is the ratio: 1739 pulses over a 1.0043 s window is 222.1 V (seen
+223.0), 1797 over 1.0503 s is 219.4 V (seen 219.2). It is the emulated RTOS
+tick, not the meter, and on a chip whose tick is never late the windows match.
+The Python engine read 229.5-231.0 V in four single reads; it was not sampled
+as closely (found 28 November 2026).
+
 ## What a backup logs
 
 The backup is taken at B4, through OpenBeken, once the first conversion has put it
@@ -1401,6 +1422,15 @@ Timer 5's status. Raised on every tick, as the Python tools raise it, it resets
 the device by its watchdog there. So the bekensim engine's hooks
 (`tools/beken/emulator/stock_hooks.py`) leave Timer 5 alone; the button's long
 press, which needs `bk_timer`'s thread, is still to be tried on bekensim.
+
+That thread does more than the button: it drives the BL0937's SEL (P24) and
+reads the meter's PWM captures. Without it, on bekensim, the firmware confirms
+a switch sent through eWeLink yet writes no GPIO after boot, and reports 0 V,
+0 A and 0 W. With Timer 5 raised at its own programmed period, as the fork
+raises Timers 0 to 2, the thread ran, SEL was driven and the captures taken,
+but the firmware then never finished a TLS handshake with the stub: each
+connection ended before a request (found 28 November 2026). So on bekensim
+Sonoff's firmware still runs without it.
 
 **A press.** The emulator models `0x802B00` as PWM output only: it keeps the
 capture and PWM interrupt-status bits 30 and 31 in `state.pwmn_stat` (overlaid

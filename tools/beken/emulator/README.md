@@ -143,10 +143,41 @@ suites pass on bekensim with the same verdicts.
   `hooks` counts each. Timer 5's kick is not among them: on bekensim the
   firmware joins without it, and its status forced each tick reset the
   device by its watchdog.
-- **Not yet:** the board (the BL0937, the button) is not on the device,
-  which comes next; and the CPU stops at each hook's address by a linear
-  scan of the watched addresses, about 6% slower than none, where a bitmap
-  of them would test one bit. What a caller sees differs meanwhile:
+- **The board:** bekensim's own meter (`--board`, its `src/meter.h`), from
+  `DIR/board.json`, which the supervisor writes from `board.spec`: the same
+  pins, load, calibration and backlog as `board.py` gives the Python
+  emulator, each pulse given once the last is taken, on the GPIO or where a
+  PWM channel captures it. The buttons file is followed every `POLL` on a
+  control connection of the supervisor's own, each pin named driven low
+  (`gpio PIN 0`) and let go (`gpio PIN -`). In `fault_suite.py check`'s
+  ways (28 November 2026) OpenBeken read 229.5-230.6 V and 99.9-100.1 W
+  with the relay on, 0 W off; ESPHome 230.5-230.7 V and 100.1-100.8 W on,
+  230.4-230.6 V and 0 W off; asked on their pages, 0.43-0.44 A and the
+  energy rising as 100 W does; each press of the button switched the relay.
+  Without the fork's patch 0038 OpenBeken's button switched nothing, as on
+  the Python engine before its 0010.
+- **Not yet:**
+  - OpenBeken's voltage dips for a second every few seconds (212-223 V
+    seen, 230 V otherwise), either way it is reached: its driver divides
+    one window's pulses by the next window's length, and on bekensim
+    OpenBeken's 1 s windows are 0.83-1.05 s long, as Timer 3, its RTOS
+    tick, merges ticks raised while the last is pending and jumps every
+    15 s. The meter's pulses are exact
+    ([docs/beken-research.md](../../../docs/beken-research.md#openbekens-meter-on-bekensim)).
+    The check passes (0 W off).
+  - Sonoff's firmware reads nothing of the meter, 0 V and 0 W (230.22 V and
+    100 W on the Python engine), and its relay's pin stays as it set it at
+    boot: its `bk_timer` thread, woken by Timer 5, which bekensim does not
+    raise (its hooks, above), never runs. Given Timer 5 at its period, the
+    thread drove SEL and took the meter's pulses, but the firmware then
+    never finished a TLS handshake with the stub. The suites' verdicts do
+    not read it: the end-of-run check leaves out the meter of a run back to
+    Sonoff's firmware (`fault_verdicts.checks_problem`).
+  - The CPU stops at each hook's address by a linear scan of the watched
+    addresses, about 6% slower than none, where a bitmap of them would test
+    one bit.
+
+  What a caller sees differs meanwhile:
   - `DEVICE_TRACE` logs the first call at each address to `net.log`
     (`[EMU_PC]`), not each call, with its arguments, to the serial output
     (`[trace]`);

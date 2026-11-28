@@ -18,6 +18,9 @@ import stage_apply  # noqa: E402
 import stock_cloud  # noqa: E402
 
 SSID, PASSWORD = stock_cloud.SSID, stock_cloud.PW
+# Whose board it is (board.py): the dump's, or the device's whose flash it
+# starts from (AUTOFLASH_BEKEN_EMU_FLASH_DEVICE, beken-emu.sh).
+KIND = os.environ.get("AUTOFLASH_BEKEN_EMU_FLASH_DEVICE") or "sonoff-s61"
 # The home access point's MAC.
 PEER_MAC = b"\x02\x00\x00\x00\x00\x01"
 # The device's time held to the wall's (DEVICE_WALL_CLOCK=0 lets it run
