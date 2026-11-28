@@ -882,5 +882,65 @@ class ScenarioTests(unittest.TestCase):
                 self.assertEqual(json.loads(json.dumps(scenario)), scenario)
 
 
+
+class LockedBuildTests(unittest.TestCase):
+    def built_from(self, variant):
+        """What the build of the locked ESPHome reads (build_locked): its
+        config and every file that includes, as the build names them."""
+        from tools.autoflash import imprint
+        from tools.repo import update_firmware
+        read = []
+
+        def build(_, config_path, version, workdir, beside=None):
+            folder = beside or config_path.parent
+            text = config_path.read_text(encoding="utf-8")
+            read.append(text)
+            read.extend((folder / name).read_text(encoding="utf-8") for name in update_firmware.included(text))
+            return b"app", b"bootloader"
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.object(attended_suite, "RESULTS", Path(directory)), \
+                mock.patch.object(update_firmware, "build", side_effect=build), \
+                mock.patch.object(imprint, "imprint", side_effect=lambda app, *_: app):
+            built = attended_suite.build_locked(variant)
+            self.assertEqual(built.read_bytes(), b"app")
+        return "\n".join(read)
+
+    def test_the_locked_esphome_is_built_with_its_login_key_and_encrypted_updates(self):
+        # Seen: its page answered 200, not 401, the web login and the
+        # updates' encryption having moved to devices/shared-esphome/, where
+        # the build's edits of the device's config alone never reached.
+        login, key = "username: admin\n    password: test-login-1", attended_suite.LOCKED_KEY
+        for variant, encrypted in (("login", False), ("login and updates", True)):
+            with self.subTest(variant=variant):
+                read = self.built_from(variant)
+                self.assertIn(login, read)
+                self.assertIn(f'encryption:\n    key: "{key}"', read)
+                self.assertEqual("- platform: esphome\n    encryption: {}" in read, encrypted)
+
+    def test_a_kept_build_is_taken_again_only_if_made_from_the_same(self):
+        # Seen: the unlocked build kept under the release's name was taken again.
+        from tools.autoflash import imprint
+        from tools.repo import update_firmware
+        builder = attended_suite.locked_builder()
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.object(attended_suite, "RESULTS", Path(directory)), \
+                mock.patch.object(update_firmware, "build", return_value=(b"app", b"bootloader")) as build, \
+                mock.patch.object(imprint, "imprint", side_effect=lambda app, *_: app):
+            kept = attended_suite.build_locked("login")
+            self.assertEqual(attended_suite.build_locked("login"), kept)
+            self.assertEqual(build.call_count, 1)
+            for change in (mock.patch.object(attended_suite, "locked_builder", return_value=builder + "-another"),
+                           mock.patch.object(attended_suite, "LOCKED_WIFI", ("AnotherWifi", ""))):
+                with self.subTest(change=change), change:
+                    self.assertNotEqual(attended_suite.build_locked("login"), kept)
+            self.assertEqual(build.call_count, 3)
+
+    def test_a_lock_with_nowhere_to_go_stops_the_build(self):
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.object(attended_suite, "LOCKED_EDITS", (("\nnot_there:\n", "x", False),)), \
+                self.assertRaisesRegex(ValueError, "no not_there:"):
+            attended_suite.locked_sources("login", Path(directory, "source"))
+
+
 if __name__ == "__main__":
     unittest.main()
