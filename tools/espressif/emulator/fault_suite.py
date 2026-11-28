@@ -115,6 +115,7 @@ from tools.espressif.emulator.patch_stock import holds_rsa_ca, trusts  # noqa: E
 from tools.espressif.tasmota_release import OFFICIAL_TASMOTA_VERSION  # noqa: E402
 from tools.autoflash.routes import espressif as espressif_routes  # noqa: E402
 from tools.autoflash.routes.espressif import images as espressif_images  # noqa: E402
+from tools.autoflash.routes.espressif import identity as espressif_identity  # noqa: E402
 from tools.autoflash.routes.espressif.helper import EARLIER_RUN  # noqa: E402
 EMU = REPO / "captures/emulation"
 OUT = Path(os.environ.get("AUTOFLASH_EMU_SUITE_DIR", EMU / "suite"))
@@ -251,6 +252,10 @@ S60_ONLY_ROUTES = {"update>esphome"}
 # Starts on the Tasmota release firmware.json pins before this one for the chip,
 # which it has only once its pin has moved (update_firmware.py).
 EARLIER_TASMOTA_ROUTES = {"update>tasmota"}
+# Back to Sonoff's firmware with no backup on this computer, which the tool
+# refuses before anything is written on a device whose identity only its
+# backup holds (Kind.ais_sdk: sonoff.sonoff_without_backup), so R1 never comes.
+NO_BACKUP_ROUTES = {"nobackup>sonoff"}
 
 
 def device_kind(mac):
@@ -274,13 +279,18 @@ def routes_for(kind):
 
 def routes_out(kind):
     """The routes of ROUTES `kind` cannot take, each with why: a scenario of
-    one would have no device to start from (prep_update)."""
+    one would have no device to start from (prep_update), or the tool stops
+    before its first step (NO_BACKUP_ROUTES), so every point of it would be
+    NOT-REACHED."""
     out = {}
     if kind is not kinds.SONOFF_S60:
         out.update(dict.fromkeys(S60_ONLY_ROUTES, f"{EARLIER_RELEASE}, which it starts from, knew only the S60"))
     if not earlier_tasmota_pins(kind):
         out.update(dict.fromkeys(EARLIER_TASMOTA_ROUTES,
                                  f"firmware.json pins no Tasmota release before this one for the {kind.chip}"))
+    if kind.ais_sdk:
+        out.update(dict.fromkeys(NO_BACKUP_ROUTES, f"with no backup the tool stops before writing anything: "
+                                                   f"{espressif_identity.AIS_SDK}"))
     return out
 
 
@@ -4118,7 +4128,7 @@ def prep():
     stopped just after C2 (the installer sent, before the backup) for each;
     and one of those carried on as far as AFTER_CLOUD says (D5), starting the
     helper, so the steps after need no cloud; and the one on Tasmota with no
-    backup."""
+    backup, where the device's routes have it (routes_for)."""
     for target in ("tasmota", "esphome"):
         make_start(ROUTES[f"{target}>sonoff"][0], ["--fresh", "--", "--firmware", target])
         (converted_start(target) / "firmware.json").write_text(json.dumps(installs(target)), encoding="utf-8")
@@ -4127,7 +4137,12 @@ def prep():
         save, after = AFTER_CLOUD[f"sonoff>{target}"]
         make_start(save, [f"--from={saved(stock)}", "--", "--firmware", target], stop_after=after)
         helper_started(EMU / "saved" / saved(save) / "flash.bin")
-    no_backup_start()
+    out = routes_out(DEVICE)
+    for route in sorted(NO_BACKUP_ROUTES):
+        if route in out:
+            print(f"{route} skipped: {out[route]}", flush=True)
+        else:
+            no_backup_start()
     prune_captures.suggest()
 
 
