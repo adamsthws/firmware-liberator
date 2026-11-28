@@ -960,6 +960,77 @@ only to its relay switching, not to a meter seeing it.
   the default engine, BekenEmulator's own, refuses it: its access point has
   none.
 
+### The parity gate (Beken)
+
+The Python engine stays the default until the Beken suites give each
+scenario the same verdict on bekensim, or a better one whose cause is
+explained; any worse verdict, a brick or a FAIL-UNEXPECTED on bekensim, or
+a scenario that tested nothing on either engine, blocks the move. For the fault suite, that is
+one batch on each engine, compared:
+
+```sh
+tools/repo/remote_tree.py HOST send gate
+tools/repo/remote_tree.py HOST prep gate beken                # once, on the default engine
+tools/repo/remote_tree.py HOST run gate --family beken --emulators 1 -- \
+    env AUTOFLASH_BEKEN_IMAGE=autoflash-beken-emu-gate-earlier \
+    tools/beken/emulator/fault_suite.py prep-update --first-instance {first}   # once: the update scenarios'
+tools/repo/remote_tree.py HOST run gate --family beken --emulators 3 -- \
+    env AUTOFLASH_BEKEN_EMU_WORKERS=3 AUTOFLASH_BEKEN_EMU_SUITE_DIR=captures/emulation/beken/suite-python \
+    tools/beken/emulator/fault_suite.py batch --first-instance {first}
+tools/repo/remote_tree.py HOST run gate --family beken --emulators 3 -- \
+    env AUTOFLASH_BEKEN_EMU_ENGINE=bekensim AUTOFLASH_BEKEN_EMU_WORKERS=3 \
+    AUTOFLASH_BEKEN_EMU_SUITE_DIR=captures/emulation/beken/suite-bekensim \
+    tools/beken/emulator/fault_suite.py batch --first-instance {first}
+tools/repo/remote_tree.py HOST fetch gate
+tools/repo/fault_compare.py captures/emulation/kept/HOST-gate/beken/suite-python \
+    captures/emulation/kept/HOST-gate/beken/suite-bekensim --explained explained.txt
+```
+
+- **The same inputs.** One tree, so one checkout and one list (`batch`
+  with no file runs every scenario; give both the same file for part of
+  it); one prep and one prep-update, made on the default engine, so both
+  start from the same saved devices (without prep-update, the update
+  scenarios test nothing on either); and the same number of emulators, one a core. Each engine
+  has a results folder of its own: a batch runs only what its folder has
+  not passed. The two can run side by side on one machine, `--emulators`
+  half its cores each.
+- **The earlier release's image of its own.** prep-update runs the earlier
+  release's suite, whose `bk-emu.sh` names its image `AUTOFLASH_BEKEN_IMAGE`
+  (default `autoflash-beken-emu`). Unset, it tags the shared
+  `autoflash-beken-emu` as its own, under any other suite on that machine;
+  named, it leaves that alone, as `AUTOFLASH_BEKEN_EMU_IMAGE` and
+  `AUTOFLASH_BEKENSIM_EMU_IMAGE` do for the two engines' images.
+- **Across machines,** each takes a share of the ids: a file of its own,
+  copied into its tree (`scp shard.txt HOST:autoflash-trees/gate/`) and
+  given to both batches there (`batch shard.txt`), after that machine's own
+  prep and prep-update. `fault_compare.py` reads every `results.jsonl` under
+  a folder as one side, so each machine's `suite-python/results.jsonl`,
+  copied into one folder (`A/HOST/results.jsonl`), and its
+  `suite-bekensim/` into another, compare as one run.
+- **No seeds.** Each fault lands at a point the run and the device show, not
+  at random. Only the `weak` faults drop packets at random (`tc netem`), so
+  they are the likeliest to differ by chance.
+- **The table.** `fault_compare.py` prints each scenario's verdict on each
+  side (A the reference, B the new engine), the engine and image each side's
+  rows name, and a judgement: only on one side; not comparable, where either
+  side tested nothing (`fault_verdicts.TESTED_NOTHING`: NOT-REACHED,
+  NOT-FIRED and the like, or a HARNESS-ERROR); otherwise by
+  `fault_verdicts.VERDICT_ORDER`, same, better, worse or differs (another
+  verdict of the same rank). A BRICK or FAIL-UNEXPECTED on B
+  (`fault_verdicts.NEVER_ACCEPTED`) blocks whatever A shows, one A had too
+  included: "same, blocks: BRICK on B". It flags a FAIL-UNEXPECTED or a
+  bricked device on either side, and a scenario whose rows on one side
+  varied. It exits 1 for anything worse, differing, not comparable, on one
+  side only or never accepted on B that `--explained` does not name (a
+  scenario id and its reason a line).
+- **A difference is run twice more** on both engines, its ids in a file
+  given to `batch FILE` with fresh results folders. One that flips is
+  intermittent, listed apart; one that stays is fixed, or explained.
+
+Any two runs of a suite whose results are `results.jsonl` rows with an `id`
+and a `verdict` compare the same way: the attended suite's, or the
+Espressif fault suite's before and after a change of emulator.
+
 ## The ESP8266 emulator
 
 `tools/espressif/emulator/esp8266/` runs ESP8266 Sonoff devices' firmware

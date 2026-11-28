@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Two runs of a fault suite compared scenario by scenario: a parity gate's
 table, for a change that should move no verdict, such as an emulator moving
-to another engine. Any chip family, any engine: it reads only the results
-the suites write.
+to another engine (docs/emulator.md#the-parity-gate-beken). Any chip
+family, any engine: it reads only the results the suites write.
 
     tools/repo/fault_compare.py A B [--explained FILE]
 
