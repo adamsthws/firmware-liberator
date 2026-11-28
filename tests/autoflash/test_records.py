@@ -147,6 +147,37 @@ class DeviceLayoutTests(unittest.TestCase):
         self.assertEqual(described[copied], f"{copied}  (test copy of {converted}, Sonoff 1.2.0, backed up 2026-11-05)")
         self.assertEqual(described[converted], f'{converted}  Sonoff BASICR4  ("Kettle", Sonoff 1.2.0, backed up 2026-11-05)')
 
+    def test_an_esp8266_devices_whole_flash_is_kept_once_and_found_as_its_backup(self):
+        mac = "12:34:56:ab:cd:05"
+        flash = bytes(range(256)) * 0x1000
+        self.assertIsNone(records.find_backup(mac))
+        with mock.patch.object(records.time, "strftime", return_value="2026-11-28"):
+            first, saved = records.save_esp8266_backup(mac, flash, {"boot_version": "1.7(5d6f877)"}, "3.8.2",
+                                                       kind="Sonoff S20")
+        self.assertTrue(saved)
+        found = records.find_backup(mac)
+        self.assertEqual((found.family, found.version, found.directory), ("esp8266", "3.8.2", first))
+        self.assertEqual((first / "flash.bin").read_bytes(), flash)
+        manifest = json.loads((first / records.ESP8266_MANIFEST).read_text(encoding="utf-8"))
+        self.assertEqual((manifest["size"], manifest["boot_version"], manifest["mac"]),
+                         (len(flash), "1.7(5d6f877)", mac))
+        readme = (first / "README.txt").read_text()
+        self.assertIn("Sonoff S20 with MAC address 12:34:56:ab:cd:05", readme)
+        # The run's record is in the flash's tail by the time it is read.
+        self.assertIn("but the run's record the installer had written in its tail", " ".join(readme.split()))
+        if sys.platform != "win32":
+            self.assertEqual((first / "flash.bin").stat().st_mode & 0o777, 0o400)
+        # Never made again: the first is the original.
+        again, saved = records.save_esp8266_backup(mac, bytes(len(flash)), {}, "3.8.2")
+        self.assertFalse(saved)
+        self.assertEqual(((again / "flash.bin").read_bytes()), flash)
+
+    def test_an_esp8266_flash_without_its_manifest_is_no_backup(self):
+        part = records.backup_dir("12:34:56:ab:cd:06")
+        part.mkdir(parents=True)
+        (part / "flash.bin").write_bytes(b"F")
+        self.assertIsNone(records.find_backup("12:34:56:ab:cd:06"))
+
     def test_a_beken_devices_own_data_runs_to_the_end_of_its_4_mb(self):
         start, size = records.BEKEN_REGION
         self.assertEqual((start, start + size), (0x3E0000, 4 * 1024 * 1024))

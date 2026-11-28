@@ -270,11 +270,17 @@ BEKEN_BACKUP_BIN = "config-0x3e0000.bin"
 BEKEN_MANIFEST = "backup.json"
 
 
+# An ESP8266 device's backup: its whole flash and what it holds. It has no
+# eFuses to read: its MAC is in the flash, in the SDK's parameters.
+ESP8266_MANIFEST = BEKEN_MANIFEST
+
+
 @dataclass(frozen=True)
 class Backup:
     """One device's Sonoff backup, as the emulator and later runs see it: an
-    Espressif device's whole flash and eFuses, or a Beken device's own data with
-    Sonoff's firmware beside it (`family`)."""
+    Espressif device's whole flash and eFuses, a Beken device's own data with
+    Sonoff's firmware beside it, or an ESP8266 device's whole flash
+    (`family`)."""
     mac: str
     directory: Path
     version: str
@@ -310,6 +316,8 @@ def find_backup(mac: str) -> Backup | None:
         family = "espressif"
     elif (directory / BEKEN_BACKUP_BIN).is_file() and (directory / BEKEN_MANIFEST).is_file():
         family = "beken"
+    elif (directory / "flash.bin").is_file() and (directory / ESP8266_MANIFEST).is_file():
+        family = "esp8266"
     else:
         return None
     record = read_device(mac)
@@ -566,6 +574,65 @@ def save_beken_backup(mac: str, region: bytes, stock: bytes | None, stock_versio
     _write_read_only(staging / BEKEN_MANIFEST, (json.dumps(manifest, indent=2) + "\n").encode())
     date = date or time.strftime("%Y-%m-%d")
     readme = BEKEN_README.format(kind=kind, mac=mac, date=date, version=stock_version or "(unknown version)")
+    _write_read_only(staging / "README.txt", readme.encode())
+    staging.rename(directory)  # whole or not at all: a backup is only ever seen complete
+    remember_device(mac, stock_version=stock_version or None, backed_up=date)
+    return directory, True
+
+
+ESP8266_README = """\
+The Sonoff firmware of the {kind} with MAC address {mac}, as the tool
+read it on {date}, before anything replaced it but the run's record the
+installer had written in its tail (at 0xF5000, past every app). It was
+running Sonoff {version}.
+
+  flash.bin    the device's whole flash chip: Sonoff's boot.bin, its
+               firmware, its settings, its eWeLink device id and keys, its
+               radio calibration and the SDK's parameters
+  backup.json  what this is: its size, hashes, when, and boot.bin's version
+
+This is the original: nothing rewrites it, and the files are read-only. Keep
+it private. flash.bin holds your Wi-Fi password and the device's eWeLink keys.
+It belongs to this device only - the MAC above is on no other.
+
+One of its two app slots holds the conversion's installer, which Sonoff's
+updater wrote there before this was read: the device starts its Sonoff
+firmware from the other.
+
+Going back to the Sonoff firmware without the tool
+  Write flash.bin back over USB-serial. That means opening the device and
+  wiring a 3.3 V USB-serial adapter to its chip - never while the device is
+  connected to the mains. Then, with the chip held in its download mode:
+
+      esptool.py write_flash 0x0 flash.bin
+"""
+
+
+def save_esp8266_backup(mac: str, flash: bytes, facts: dict[str, Any], stock_version: str | None, *,
+                        kind: str = "device", date: str | None = None) -> tuple[Path, bool]:
+    """Keep an ESP8266 device's whole flash as its Sonoff backup, as
+    save_backup keeps an Espressif one's, with `facts` (what was checked of
+    it: its boot.bin, which slot runs Sonoff's firmware) in its manifest;
+    `kind`, what the device is called in the README.
+
+    Returns where it is, and whether it was saved now: a device that has one
+    already keeps it, whatever was read this time. Filed under `mac`, the
+    chip's own as the installer answers with it (from its OTP; the chip has
+    no eFuses to read it from), as the Espressif route files a backup under
+    its chip's; never the SDK parameters' station MAC the flash holds.
+    """
+    directory = backup_dir(mac)
+    if find_backup(mac) is not None:
+        return directory, False
+    directory.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    staging = Path(tempfile.mkdtemp(prefix=f".{BACKUP}.", dir=directory.parent))
+    manifest = {"device": kind, "mac": mac, "taken": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                "source": "the installer's GET /flash, each range checked against its /flash-sha256",
+                "size": len(flash), "sha256": hashlib.sha256(flash).hexdigest(), **facts}
+    _write_read_only(staging / "flash.bin", flash)
+    _write_read_only(staging / ESP8266_MANIFEST, (json.dumps(manifest, indent=2) + "\n").encode())
+    date = date or time.strftime("%Y-%m-%d")
+    readme = ESP8266_README.format(kind=kind, mac=mac, date=date, version=stock_version or "(unknown version)")
     _write_read_only(staging / "README.txt", readme.encode())
     staging.rename(directory)  # whole or not at all: a backup is only ever seen complete
     remember_device(mac, stock_version=stock_version or None, backed_up=date)
