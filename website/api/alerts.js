@@ -22,7 +22,10 @@
 // a model and firmware: nothing of a sender. And yesterday's runs refused
 // for a home network offering WPA3 alone, by chip and firmware: how many are
 // held back by an entry of tools/autoflash/wifi_security.py JOINS_WPA3_ONLY
-// that is not known, or no.
+// that is not known, or no. And each ESP8266 boot.bin left on option A for a
+// reason the probe gave no answer to (not run on it, a parameter or layout it
+// was not run on, or a fall back to user1), first reported so yesterday: one to
+// try in the emulator next.
 import { read } from "./counters.js";
 import { DOWNLOADS_STALE_NIGHTS, TOKEN_FIX } from "./downloads.js";
 import { SUPPRESSED, failedOn, sendMail } from "./mail.js";
@@ -129,7 +132,38 @@ export async function alertLines(db, today, limits) {
   }
   lines.push(...await refusedTableLines(db, yesterday));
   lines.push(...await wpa3RefusalLines(db, yesterday));
+  lines.push(...await bootLeftLines(db, yesterday));
   return lines;
+}
+
+// Each reason an ESP8266 run's boot.bin was left on option A
+// (tools/autoflash/routes/esp8266/helper.py REASONS, all but "probed"), as the
+// nightly email words it; a test holds it to the report's schema.
+export const BOOT_LEFT = {
+  "unlisted": "the probe was not run on",
+  "parameter": "with a boot parameter not of its own version",
+  "layout": "on a flash not laid out as the probe was run on",
+  "fell-back": "that fell back to user1, its high link not loaded,",
+};
+
+// Each ESP8266 boot.bin left on option A (a report's esp8266_boot,
+// reports.js), first reported so `yesterday` by people's runs alone: told once
+// for each reason, with its version and hash, so it can be tried in the
+// emulator and listed. A new layout or parameter form is worth knowing of
+// too, and a fall back on one listed most of all.
+async function bootLeftLines(db, yesterday) {
+  const reasons = Object.keys(BOOT_LEFT);
+  const { results } = await db.prepare(`SELECT esp8266_boot_sha256 AS sha256, esp8266_boot_reason AS reason,
+      group_concat(DISTINCT esp8266_boot_version) AS versions, count(*) AS n
+    FROM reports
+    WHERE esp8266_boot_reason IN (${reasons.map(() => "?").join(", ")}) AND tag = 'user' AND quarantined = 0
+    GROUP BY esp8266_boot_sha256, esp8266_boot_reason
+    HAVING min(day) = ?
+    ORDER BY esp8266_boot_sha256, esp8266_boot_reason`).bind(...reasons, yesterday).all();
+  return results.map((row) => `An ESP8266 boot.bin ${BOOT_LEFT[row.reason]} was first reported on ${yesterday}: `
+    + `${row.versions ? `version ${row.versions.split(",").sort().join(", ")}` : "no version"}, its SHA-256 `
+    + `${row.sha256}, ${row.n} ${row.n === 1 ? "report" : "reports"}. Its devices stay on option A until it is tried `
+    + "in the emulator and listed in PROBE_TESTED (tools/espressif/esp8266_boot.py).");
 }
 
 // Yesterday's runs refused for a network offering WPA3 alone (a report's

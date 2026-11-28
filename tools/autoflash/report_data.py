@@ -409,6 +409,7 @@ def payload(ctx: Context, report_id: str, seconds: float, resumed: bool, ending:
         "offers": offers_info(ctx),
         "table_refused": table_refused(state),
         "home_wifi": home_wifi(state, kind),
+        "esp8266_boot": esp8266_boot(state),
         "stock_check": stock_check(state.input(arrival.STOCK_CHECK)),
         # Whether the identity in the backup C3 took could be rebuilt from the
         # account record, as outcomes alone (identity.check_backup).
@@ -447,6 +448,31 @@ def home_wifi(state: Any, kind: kinds.Kind | None) -> dict[str, Any] | None:
 
 # What home_wifi says of a network's security.
 HOME_WIFI_SECURITIES = (*helper_protocol.SECURITIES, wifi_security.UNKNOWN)
+
+
+def esp8266_boot(state: Any) -> dict[str, Any] | None:
+    """What an ESP8266 run found of the device's boot.bin, and which way it
+    went on from it (routes/esp8266/helper.BOOT): boot.bin's version as it
+    prints it, None where it holds none; the SHA-256 esp8266_boot.PROBE_TESTED
+    knows a boot.bin by; and the plan (esp8266_helper.PLANS) and why
+    (esp8266_helper.REASONS), None before the run chose. None for a run that
+    read no boot.bin. A boot.bin is Sonoff's or Espressif's, the same on every
+    device that has it, so it says nothing of the device's owner; an unknown
+    one counted tells the project which to try next."""
+    from tools.autoflash.routes.esp8266 import helper as esp8266_helper   # it builds on the routes
+    found = state.input(esp8266_helper.BOOT) or {}
+    sha256, version = found.get("sha256"), found.get("version")
+    if not isinstance(sha256, str) or not re.fullmatch(r"[0-9a-f]{64}", sha256):
+        return None
+    return {"version": version if isinstance(version, str) and BOOT_VERSION.fullmatch(version) else None,
+            "sha256": sha256,
+            "plan": found.get("plan") if found.get("plan") in esp8266_helper.PLANS else None,
+            "reason": found.get("reason") if found.get("reason") in esp8266_helper.REASONS else None}
+
+
+# A boot.bin's version as esp8266_boot.boot_version reads it ("1.7(5d6f877)"),
+# sent only where it is printable and short.
+BOOT_VERSION = re.compile(r"[ -~]{1,32}")
 
 
 def offers_info(ctx: Context) -> dict[str, Any]:

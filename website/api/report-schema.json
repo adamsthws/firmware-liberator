@@ -1332,6 +1332,59 @@
       ],
       "additionalProperties": false
     },
+    "esp8266_boot": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "version": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[ -~]{1,32}$",
+          "maxLength": 32
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "maxLength": 64
+        },
+        "plan": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "high",
+            "option-a",
+            null
+          ]
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "probed",
+            "fell-back",
+            "unlisted",
+            "parameter",
+            "layout",
+            null
+          ]
+        }
+      },
+      "required": [
+        "version",
+        "sha256",
+        "plan",
+        "reason"
+      ],
+      "additionalProperties": false
+    },
     "stock_check": {
       "type": [
         "string",

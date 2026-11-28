@@ -310,6 +310,26 @@ python3 tools/repo/database.py "SELECT home_wifi_chip, firmware, home_wifi_secur
   GROUP BY 1, 2, 3 ORDER BY runs DESC"
 ```
 
+### An ESP8266 boot.bin left on option A
+
+On an ESP8266 device the tool reads its boot.bin, which starts the firmware,
+and moves its installer to the high link only on one the probe was run on
+(`PROBE_TESTED` in `tools/espressif/esp8266_boot.py`); any other gets option
+A. Its report carries what it found (`esp8266_boot`, in the columns
+`esp8266_boot_version`, `esp8266_boot_sha256`, `esp8266_boot_plan` and
+`esp8266_boot_reason`, `REASONS` in `tools/autoflash/routes/esp8266/helper.py`
+saying each reason); nothing from a run on another chip, nor from 3.3.1 or
+before. The nightly email tells of each boot.bin left on option A for a
+reason the probe gave no answer to - not run on it, a boot parameter or a
+layout it was not run on, or a fall back to user1 - the night after it is
+first reported so (`api/alerts.js`): one to try in the emulator and list.
+
+```sh
+python3 tools/repo/database.py "SELECT esp8266_boot_version, esp8266_boot_sha256, esp8266_boot_plan,
+  esp8266_boot_reason, count(*) AS runs FROM reports WHERE esp8266_boot_sha256 IS NOT NULL AND tag = 'user'
+  GROUP BY 1, 2, 3, 4 ORDER BY runs DESC"
+```
+
 ### Adding a Worker
 
 The deploy token can only be given a Worker that already exists, so a new

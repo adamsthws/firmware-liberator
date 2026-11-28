@@ -138,6 +138,9 @@ const COLUMNS = (report, hash, day, held) => {
     // What the helper said the home network asks (alerts.js tells the maintainer of runs refused for it).
     home_wifi_security: report.home_wifi?.security ?? null, home_wifi_chip: report.home_wifi?.chip ?? null,
     home_wifi_refused: flag(report.home_wifi?.refused ?? null),
+    // What an ESP8266 run found of boot.bin (alerts.js tells the maintainer of one left on option A).
+    esp8266_boot_version: report.esp8266_boot?.version ?? null, esp8266_boot_sha256: report.esp8266_boot?.sha256 ?? null,
+    esp8266_boot_plan: report.esp8266_boot?.plan ?? null, esp8266_boot_reason: report.esp8266_boot?.reason ?? null,
     quarantined: Number(held !== null),
   };
 };
