@@ -433,6 +433,18 @@ class BatchResultTests(unittest.TestCase):
                 self.assertTrue(fault_suite.all_passed(str(ids)))
             self.assertEqual(json.loads(results.read_text(encoding="utf-8").splitlines()[-1])["verdict"], "PASS")
 
+    def test_a_result_says_which_engine_and_image_ran_it(self):
+        # What a parity gate's comparison (tools/repo/fault_compare.py) says of each side.
+        with tempfile.TemporaryDirectory() as temp:
+            results = Path(temp) / "results.jsonl"
+            with mock.patch.object(fault_suite, "RESULTS", results), \
+                    mock.patch.dict(fault_suite.os.environ, {"AUTOFLASH_BEKEN_EMU_ENGINE": "bekensim"}), \
+                    mock.patch.object(fault_suite.emulator_stats, "image", return_value="0123abcd") as image:
+                fault_suite.record({"id": "b"}, {"verdict": "PASS", "runs": 1})
+            row = json.loads(results.read_text(encoding="utf-8"))
+            self.assertEqual((row["engine"], row["image"]), ("bekensim", "0123abcd"))
+            image.assert_called_with("beken")
+
     def test_share_writes_each_machines_share(self):
         from unittest import mock
         with tempfile.TemporaryDirectory() as directory:

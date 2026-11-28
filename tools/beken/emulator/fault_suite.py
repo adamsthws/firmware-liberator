@@ -2097,7 +2097,11 @@ def all_passed(ids_file: str | None = None) -> bool:
 
 
 def record(sc: dict, outcome: dict) -> None:
+    # With the engine and image it ran on, which a parity gate's comparison
+    # of two batches says (tools/repo/fault_compare.py).
     fault_verdicts.append_row(RESULTS, {"id": sc["id"], "at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                                        "engine": emulator_stats.engine("beken"),
+                                        "image": emulator_stats.image("beken"),
                                         fault_verdicts.POINTS: True, **outcome})
 
 
