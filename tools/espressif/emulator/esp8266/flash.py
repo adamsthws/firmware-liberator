@@ -315,6 +315,9 @@ def instance_of(given: dict[str, str]) -> int | None:
 
 def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
+    if args in (["-h"], ["--help"]):
+        print(__doc__)
+        return 0
     if args == ["--home-wifi"]:
         print("\n".join(public_dump.HOME_WIFI))
         return 0
@@ -336,6 +339,8 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(device))
             return 0
     parsed = options(args, ("--instance", "--trust-ca"))
+    # What is left is OUT alone. An option there is a mistake, never the name
+    # of the flash to write.
     if not parsed or len(parsed[1]) > 1 or instance_of(parsed[0]) is None:
         print(__doc__, file=sys.stderr)
         return 2

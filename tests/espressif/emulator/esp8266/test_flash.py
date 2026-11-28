@@ -297,6 +297,42 @@ class MainTests(unittest.TestCase):
             with mock.patch("sys.stderr"):
                 self.assertEqual(flash.main(["--trust-ca"]), 2)
 
+    def main_writing_nothing(self, args: list[str]) -> tuple[int, str, str]:
+        """flash.main(args) in an empty folder, nothing fetched: its exit
+        status and what it printed, once it is shown to have written nothing."""
+        import contextlib
+        import io
+        import os
+        out, err = io.StringIO(), io.StringIO()
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.object(flash.public_dump, "fetched", side_effect=AssertionError("fetched")), \
+                mock.patch.object(flash, "OUT", Path(directory) / "default" / "flash.bin"), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            before = os.getcwd()
+            os.chdir(directory)
+            try:
+                status = flash.main(args)
+            finally:
+                os.chdir(before)
+            self.assertEqual(list(Path(directory).iterdir()), [], args)
+        return status, out.getvalue(), err.getvalue()
+
+    def test_help_prints_its_usage_and_writes_nothing(self):
+        for option in ("--help", "-h"):
+            status, out, _ = self.main_writing_nothing([option])
+            self.assertEqual(status, 0, option)
+            self.assertIn("flash.py [--instance N] --trust-ca CA [OUT]", out)
+
+    def test_an_option_is_never_taken_for_the_flash_to_write(self):
+        for args in (["--otp-mac"], ["--stub-device"], ["--otp-mac", "x"], ["--trust-ca", "ca.crt", "--help"],
+                     ["--trust-ca", "ca.crt", "-o"], ["--home-wifi", "out.bin"], ["--flash"], ["-"],
+                     ["--instance"], ["--instance", "x"], ["--instance", "256"], ["--instance", "1", "--instance", "2"],
+                     ["--stub-device", "f.bin", "--instance"],
+                     ["--stub-device", "f.bin", "x"]):
+            status, _, err = self.main_writing_nothing(args)
+            self.assertEqual(status, 2, args)
+            self.assertIn("flash.py [--instance N] --trust-ca CA [OUT]", err)
+
     def test_the_pinned_files_are_flashdumps_at_public_dumps_commit(self):
         for published in (flash.DONOR, flash.STOCK_USER1):
             self.assertIn(flash.public_dump.COMMIT, published.url)
