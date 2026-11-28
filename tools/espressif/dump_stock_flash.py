@@ -271,22 +271,22 @@ def read_range(helper: helper_protocol.Helper, at: int, length: int) -> bytes:
 
 
 def read_ranges(helper: helper_protocol.Helper, kept: dict[int, bytes],
-                progress: Callable[[int, int], None] | None = None) -> bytes:
-    """The whole flash from `helper`, range by range, those in `kept` (at ->
-    bytes, from a read cut off before) not read again, and each range read
-    added to it."""
+                progress: Callable[[int, int], None] | None = None, step: int = RANGE) -> bytes:
+    """The whole flash from `helper`, range by range (`step` bytes each), those
+    in `kept` (at -> bytes, from a read cut off before) not read again, and
+    each range read added to it."""
     try:
         size = int(helper.info().get("flash size", "0"))
     except (helper_protocol.HelperError, helper_protocol.Refused, ValueError) as exc:
         raise IncompleteDump(f"the helper did not say its flash size: {exc}") from exc
     if not size:
         raise IncompleteDump("the helper did not say its flash size")
-    for at in range(0, size, RANGE):
+    for at in range(0, size, step):
         if at not in kept:
-            kept[at] = read_range(helper, at, min(RANGE, size - at))
+            kept[at] = read_range(helper, at, min(step, size - at))
         if progress:
-            progress(min(at + RANGE, size), size)
-    return b"".join(kept[at] for at in range(0, size, RANGE))
+            progress(min(at + step, size), size)
+    return b"".join(kept[at] for at in range(0, size, step))
 
 
 def read_dump(host: str, progress: Callable[[int, int], None] | None = None,
