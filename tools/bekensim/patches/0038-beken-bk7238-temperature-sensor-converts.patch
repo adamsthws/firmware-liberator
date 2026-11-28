@@ -1,0 +1,100 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Adam Matthews <52178922+adamsthws@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 00:02:43 +0000
+Subject: [PATCH] beken: the BK7238's temperature sensor converts
+
+A conversion on SARADC channel 7, the BK7238's temperature sensor (the
+SDK's ADC_TEMP_SENSER_CHANNEL), filled no FIFO and raised no interrupt,
+as on every channel from 7 up that no input is set for. The SDK's
+temp_single_get_current_temperature waits for that interrupt 1 s at a
+time, three times, so every call took 3 s of the device's time.
+
+OpenBeken calls it from its 1 s FreeRTOS software timer, so the timer
+task stayed in that callback, overdue and run again, and the 25 ms quick
+tick that reads its buttons never ran: on a Sonoff S61 its button never
+toggled its relay, and its once-a-second line came every 3 s. The Python
+emulator's patch 0010 found and fixed it; this is its port.
+
+The channel now converts as an external one does, at the default sample:
+only the BK7238's channel 7. Upstream's self-tests are as they were.
+
+test_the_bk7238_temperature_sensor_converts (test_gpio_emulator.cpp)
+fails without it.
+---
+ src/beken/emulator_mmio2.cpp       | 10 ++++++++-
+ tests/beken/test_gpio_emulator.cpp | 34 ++++++++++++++++++++++++++++++
+ 2 files changed, 43 insertions(+), 1 deletion(-)
+
+diff --git a/src/beken/emulator_mmio2.cpp b/src/beken/emulator_mmio2.cpp
+index 25748f0..e551ccb 100644
+--- a/src/beken/emulator_mmio2.cpp
++++ b/src/beken/emulator_mmio2.cpp
+@@ -905,7 +905,15 @@ void BekenEmulator::mmio_write_regs(u32 address, int size, u32 value)
+                 ScopedLock lk(adc_lock_);
+                 custom_ch = adc_inputs.count(ch) != 0;
+             }
+-            if (ch < 7 || custom_ch) {
++            /* The BK7238's temperature sensor (channel 7, the SDK's
++             * ADC_TEMP_SENSER_CHANNEL) converts as an external channel does.
++             * Left unanswered, temp_single_get_current_temperature waited out
++             * its semaphore three times, 3 s, and OpenBeken, which calls it
++             * from its 1 s FreeRTOS software timer, kept the timer task in
++             * that callback: the 25 ms quick tick that reads its buttons never
++             * ran again (the Python image's patch 0010). */
++            const bool temperature = ch == 7 && strcmp(chip->name, "BK7238") == 0;
++            if (ch < 7 || custom_ch || temperature) {
+                 if (state.saradc_pending == 0)
+                     state.saradc_pending = 32;
+             }
+diff --git a/tests/beken/test_gpio_emulator.cpp b/tests/beken/test_gpio_emulator.cpp
+index e2b1a21..8f12d28 100644
+--- a/tests/beken/test_gpio_emulator.cpp
++++ b/tests/beken/test_gpio_emulator.cpp
+@@ -436,6 +436,39 @@ static bool test_close_network_detaches_peer_callback()
+     return true;
+ }
+ 
++/* The BK7238's temperature sensor answers (the Python image's 0010): a
++ * conversion on SARADC channel 7 fills the FIFO and raises the SARADC
++ * interrupt by the next slow tick, as one on an external channel does, so the
++ * SDK's temperature read does not wait out its semaphore three times, 3 s,
++ * holding OpenBeken's timer task and with it the quick tick that reads its
++ * buttons. TSSI, channel 8, still stays silent. */
++static bool saradc_converts(int channel)
++{
++    BuildOptions opt;
++    opt.chip = "BK7238";
++    opt.only_uart = true;
++    BekenEmulator *e = new BekenEmulator(Bytes(0x1000, (char)0xFF), Bytes(), Bytes(), opt, pt_chip("BK7238"), 0);
++    e->net_sink = quiet_sink;
++    e->setup();
++    e->state.icu_int_enable |= 1u << 11;
++    wr(*e, 0x00802C08, (u32)channel);
++    wr(*e, 0x00802C0C, 0x14008);
++    const bool pending = e->state.saradc_pending > 0;
++    e->state.insn_count += SLOW_TICK_INSNS;
++    A::pacing(*e);
++    const bool raised = (e->state.pending_irqs & (1u << 11)) != 0;
++    delete e;
++    return pending && raised;
++}
++
++static bool test_the_bk7238_temperature_sensor_converts()
++{
++    PT_CHECK(saradc_converts(7), "the temperature channel converts");
++    PT_CHECK(saradc_converts(3), "an external channel converts as before");
++    PT_CHECK(!saradc_converts(8), "an unmodelled internal channel stays silent");
++    return true;
++}
++
+ /* The board's meter (--board, meter.h) on a Beken chip: its outputs as the
+  * firmware drives the relay and SEL pins, a CF pulse where a PWM channel
+  * captures it latching the count of its period and the channel's interrupt,
+@@ -548,6 +581,7 @@ int gpio_emulator_tests()
+         const char *name;
+         bool (*fn)();
+     } tests[] = {
++        {"test_the_bk7238_temperature_sensor_converts", test_the_bk7238_temperature_sensor_converts},
+         {"test_the_boards_meter_on_a_beken_chip", test_the_boards_meter_on_a_beken_chip},
+         {"test_hooks_on_the_arm_cpu", test_hooks_on_the_arm_cpu},
+         {"test_pin_routing_and_queued_drive", test_pin_routing_and_queued_drive},
