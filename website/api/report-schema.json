@@ -1385,6 +1385,40 @@
       ],
       "additionalProperties": false
     },
+    "esp8266_tasmota": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "route": {
+          "type": "string",
+          "enum": [
+            "direct",
+            "via-lite"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "fits",
+            "option-a",
+            "outgrown"
+          ]
+        },
+        "room": {
+          "type": "integer",
+          "minimum": -1048576,
+          "maximum": 1048576
+        }
+      },
+      "required": [
+        "route",
+        "reason",
+        "room"
+      ],
+      "additionalProperties": false
+    },
     "stock_check": {
       "type": [
         "string",

@@ -24,6 +24,11 @@ check.
   Tasmota written from there - or, where boot.bin is not one known, Tasmota
   lite, which then updates itself to the full Tasmota - and set up as on
   every device. ESPHome comes later.
+- A run's report on an ESP8266 device converted to Tasmota (so far only the
+  S20's, in the emulator) says which way Tasmota went on - written whole, or
+  by way of Tasmota lite - why, and how much room the full Tasmota left in
+  front of the installer: the same on every device, so nothing of yours
+  ([what the tool sends](docs/what-the-tool-sends.md)).
 - A device a readout was cut off from, still on the readout's firmware, is
   looked for again for a short while, as one a conversion left is, before a
   run takes it to run Sonoff's firmware. Before, one missed look on the

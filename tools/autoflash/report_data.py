@@ -410,6 +410,7 @@ def payload(ctx: Context, report_id: str, seconds: float, resumed: bool, ending:
         "table_refused": table_refused(state),
         "home_wifi": home_wifi(state, kind),
         "esp8266_boot": esp8266_boot(state),
+        "esp8266_tasmota": esp8266_tasmota(state),
         "stock_check": stock_check(state.input(arrival.STOCK_CHECK)),
         # Whether the identity in the backup C3 took could be rebuilt from the
         # account record, as outcomes alone (identity.check_backup).
@@ -473,6 +474,29 @@ def esp8266_boot(state: Any) -> dict[str, Any] | None:
 # A boot.bin's version as esp8266_boot.boot_version reads it ("1.7(5d6f877)"),
 # sent only where it is printable and short.
 BOOT_VERSION = re.compile(r"[ -~]{1,32}")
+
+
+def esp8266_tasmota(state: Any) -> dict[str, Any] | None:
+    """Which way an ESP8266 run took official Tasmota on
+    (routes/esp8266/tasmota.ROUTE): the route, "direct" from the installer's
+    high link or "via-lite" (one of ROUTES), why (one of REASONS), and how
+    many bytes in front of the high link the full build ends, negative
+    where it ends past it (within ROOM_MOST either way). None for a run
+    that wrote no Tasmota on an ESP8266. Every device has the same figures
+    for one release of the tool and of Tasmota: nothing of its owner's. A
+    full build outgrowing the high link shows here before it goes past it."""
+    from tools.autoflash.routes.esp8266 import tasmota as esp8266_tasmota_route   # it builds on the routes
+    found = state.input(esp8266_tasmota_route.ROUTE) or {}
+    room = found.get("room")
+    if (found.get("route") not in esp8266_tasmota_route.ROUTES or found.get("reason") not in esp8266_tasmota_route.REASONS
+            or not isinstance(room, int) or isinstance(room, bool) or abs(room) > ROOM_MOST):
+        return None
+    return {"route": found["route"], "reason": found["reason"], "room": room}
+
+
+# The most the room Tasmota has in front of the high link can be, either way:
+# an ESP8266's 1 MB flash.
+ROOM_MOST = 0x100000
 
 
 def offers_info(ctx: Context) -> dict[str, Any]:

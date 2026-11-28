@@ -25,7 +25,9 @@
 // that is not known, or no. And each ESP8266 boot.bin left on option A for a
 // reason the probe gave no answer to (not run on it, a parameter or layout it
 // was not run on, or a fall back to user1), first reported so yesterday: one to
-// try in the emulator next.
+// try in the emulator next. And each way ESP8266 runs took official Tasmota
+// through lite, first reported yesterday: a full build outgrowing the
+// installer's high link before every run goes that way.
 import { read } from "./counters.js";
 import { DOWNLOADS_STALE_NIGHTS, TOKEN_FIX } from "./downloads.js";
 import { SUPPRESSED, failedOn, sendMail } from "./mail.js";
@@ -133,7 +135,38 @@ export async function alertLines(db, today, limits) {
   lines.push(...await refusedTableLines(db, yesterday));
   lines.push(...await wpa3RefusalLines(db, yesterday));
   lines.push(...await bootLeftLines(db, yesterday));
+  lines.push(...await viaLiteLines(db, yesterday));
   return lines;
+}
+
+// Each reason an ESP8266 run took official Tasmota through lite
+// (tools/autoflash/routes/esp8266/tasmota.py REASONS, all but "fits"), as the
+// nightly email words it, and what to do; a test holds it to the report's schema.
+export const VIA_LITE = {
+  "outgrown": "the full build ending past the installer's high link. Every run from the high link goes so until "
+    + "the link is placed lower (firmware/helper/esp8266/build.sh places it) or the installer is made smaller.",
+  "option-a": "their installer left on option A by their boot.bin, which is named in a line of its own only the "
+    + "night after it is first reported.",
+};
+
+// Each way ESP8266 runs took official Tasmota through lite (a report's
+// esp8266_tasmota, reports.js), first reported so `yesterday` by people's runs
+// alone: told once for each reason and room, so a new release of Tasmota or
+// of the installer outgrowing the high link is told the night after its first
+// run, with how far past it the full build ends.
+async function viaLiteLines(db, yesterday) {
+  const reasons = Object.keys(VIA_LITE);
+  const { results } = await db.prepare(`SELECT esp8266_tasmota_reason AS reason, esp8266_tasmota_room AS room,
+      count(*) AS n
+    FROM reports
+    WHERE esp8266_tasmota_route = 'via-lite' AND esp8266_tasmota_reason IN (${reasons.map(() => "?").join(", ")})
+      AND tag = 'user' AND quarantined = 0
+    GROUP BY esp8266_tasmota_reason, esp8266_tasmota_room
+    HAVING min(day) = ?
+    ORDER BY esp8266_tasmota_reason DESC, esp8266_tasmota_room`).bind(...reasons, yesterday).all();
+  return results.map((row) => `${row.n} ESP8266 ${row.n === 1 ? "run" : "runs"} took official Tasmota through lite, `
+    + `first reported on ${yesterday}, the full build ending ${Math.abs(row.room).toLocaleString("en")} bytes `
+    + `${row.room < 0 ? "past" : "in front of"} the installer's high link: ${VIA_LITE[row.reason]}`);
 }
 
 // Each reason an ESP8266 run's boot.bin was left on option A

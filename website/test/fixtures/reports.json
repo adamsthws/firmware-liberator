@@ -159,7 +159,8 @@
       "begun_on": null, "back_after_power_cycle": null,
       "home_wifi": {"security": "wpa2", "chip": "esp8266", "refused": false},
       "esp8266_boot": {"version": "1.6", "sha256": "a0aa2ad9027d24235d2cd50b19f387c072d1e2f63126c4ad976aeaa4324f3063",
-        "plan": "option-a", "reason": "unlisted"}
+        "plan": "option-a", "reason": "unlisted"},
+      "esp8266_tasmota": {"route": "via-lite", "reason": "option-a", "room": 40960}
     }
   ],
   "invalid": [
@@ -218,6 +219,9 @@
     {"why": "a boot.bin's plan no word names", "set": {"esp8266_boot": {"version": "1.7", "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "plan": "c1", "reason": "probed"}}},
     {"why": "a boot.bin's hash not 64 hex digits", "set": {"esp8266_boot": {"version": "1.7", "sha256": "0123456789ABCDEF", "plan": null, "reason": null}}},
     {"why": "a boot.bin's version that is no printable text", "set": {"esp8266_boot": {"version": "1.7\n", "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "plan": null, "reason": null}}},
+    {"why": "a way to Tasmota no word names", "set": {"esp8266_tasmota": {"route": "c1", "reason": "fits", "room": 0}}},
+    {"why": "the room in front of the high link as text", "set": {"esp8266_tasmota": {"route": "direct", "reason": "fits", "room": "40960"}}},
+    {"why": "a room larger than an ESP8266's flash", "set": {"esp8266_tasmota": {"route": "direct", "reason": "fits", "room": 1048577}}},
     {"why": "a check of Sonoff's firmware no word names", "set": {"stock_check": "sonoff answers"}},
     {"why": "a check of Sonoff's firmware as true or false", "set": {"stock_check": true}},
     {"why": "an identity check's value, not its outcome", "set": {"identity_check": {"platform": "esf",

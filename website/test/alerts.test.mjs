@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { alert, alertLines, BOOT_LEFT, STORE_WARN } from "../api/alerts.js";
+import { alert, alertLines, BOOT_LEFT, STORE_WARN, VIA_LITE } from "../api/alerts.js";
 import { DOWNLOADS_STALE_NIGHTS, TOKEN_FIX } from "../api/downloads.js";
 import { LIST_JUMP, LIST_STALE_DAYS } from "../api/networks.js";
 import { OFFER_FETCH_ALERT_DAYS } from "../api/offered.js";
@@ -353,4 +353,38 @@ test("an ESP8266 boot.bin left on option A for any reason the probe gave no answ
   // Every reason the report may give but the probe's own, worded.
   const reasons = schema.properties.esp8266_boot.properties.reason.enum;
   assert.deepEqual(Object.keys(BOOT_LEFT).sort(), reasons.filter((reason) => reason && reason !== "probed").sort());
+});
+
+// A run's report of how an ESP8266 took Tasmota on, kept as the API keeps one, on `day`.
+let liteRuns = 0;
+async function tasmotaReported(bindings, day, { route = "via-lite", reason = "outgrown", room = -4096, held = null,
+  ...changes } = {}) {
+  liteRuns += 1;
+  const made = { ...REFUSED, table_refused: null, family: "esp8266", device: "sonoff-s20", model: "S20", ...changes,
+    id: `t${liteRuns.toString(16).padStart(15, "0")}`, esp8266_tasmota: { route, reason, room } };
+  await bindings.DB.batch(writes(bindings.DB, made, null, day, held));
+}
+
+test("ESP8266 runs taking Tasmota through lite are told the night after each way is first reported", async () => {
+  const bindings = env();
+  await tasmotaReported(bindings, "2026-11-09");
+  await tasmotaReported(bindings, "2026-11-09");
+  await tasmotaReported(bindings, "2026-11-09", { reason: "option-a", room: 40960 });
+  await tasmotaReported(bindings, "2026-11-09", { route: "direct", reason: "fits", room: 40960 });   // not told
+  await tasmotaReported(bindings, "2026-11-09", { room: -8192, tag: "dev" });
+  await tasmotaReported(bindings, "2026-11-09", { room: -12288, held: "words no run of the tool's would write" });
+  assert.deepEqual(await alertLines(bindings.DB, TODAY, LIMITS), [
+    "2 ESP8266 runs took official Tasmota through lite, first reported on 2026-11-09, the full build ending 4,096 "
+      + "bytes past the installer's high link: the full build ending past the installer's high link. Every run from "
+      + "the high link goes so until the link is placed lower (firmware/helper/esp8266/build.sh places it) or the "
+      + "installer is made smaller.",
+    "1 ESP8266 run took official Tasmota through lite, first reported on 2026-11-09, the full build ending 40,960 "
+      + "bytes in front of the installer's high link: their installer left on option A by their boot.bin, which is "
+      + "named in a line of its own only the night after it is first reported.",
+  ]);
+  await tasmotaReported(bindings, "2026-11-10");
+  assert.deepEqual(await alertLines(bindings.DB, "2026-11-11", LIMITS), [], "told once");
+  // Every reason the report may give for going through lite, worded.
+  const reasons = schema.properties.esp8266_tasmota.properties.reason.enum;
+  assert.deepEqual(Object.keys(VIA_LITE).sort(), reasons.filter((reason) => reason !== "fits").sort());
 });

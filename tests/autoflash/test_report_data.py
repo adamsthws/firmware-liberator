@@ -138,6 +138,22 @@ class PayloadTests(RouteTestCase):
             sent = self.payload(ctx)["esp8266_boot"]
             self.assertTrue(sent is None or None in (sent["plan"], sent["version"]), spoilt)
 
+    def test_which_way_an_esp8266_run_took_tasmota_is_sent_with_why_and_the_room_left(self):
+        from tools.autoflash.routes.esp8266 import tasmota as esp8266_tasmota
+        ctx = self.ctx(firmware="tasmota", device_kind="sonoff-s20")
+        self.assertIsNone(self.payload(ctx)["esp8266_tasmota"], "none written")
+        for found in ({"route": "direct", "reason": "fits", "room": 40960},
+                      {"route": "via-lite", "reason": "outgrown", "room": -4096},
+                      {"route": "via-lite", "reason": "option-a", "room": 40960}):
+            ctx.state.set_input(esp8266_tasmota.ROUTE, found)
+            self.assertEqual(self.payload(ctx)["esp8266_tasmota"], found)
+        for spoilt in ({"route": "c1", "reason": "fits", "room": 1}, {"route": "direct", "reason": "x", "room": 1},
+                       {"route": "direct", "reason": "fits", "room": "40960"},
+                       {"route": "direct", "reason": "fits", "room": True},
+                       {"route": "direct", "reason": "fits", "room": 0x100001}):
+            ctx.state.set_input(esp8266_tasmota.ROUTE, spoilt)
+            self.assertIsNone(self.payload(ctx)["esp8266_tasmota"], spoilt)
+
     def test_what_the_check_of_sonoffs_firmware_found_is_sent_as_its_word_and_null_where_none_ran(self):
         from tools.autoflash.routes import arrival
         ctx = self.ctx(device_kind="sonoff-s61")
