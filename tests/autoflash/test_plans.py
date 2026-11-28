@@ -726,5 +726,124 @@ class BekenDownloadSlotTests(unittest.TestCase):
                                 installable=any_image)
 
 
+
+def esp8266_flash(flag=0):
+    """A made-up 1 MB ESP8266 flash under boot_v1.7 (size map 2), its live
+    parameters naming user2 in normal mode, where the helper runs."""
+    from tools.espressif import esp8266_boot
+    flash = bytearray(b"\xff" * 0x100000)
+    flash[0:4] = b"\xe9\x02\x00\x20"
+    at = esp8266_boot.layout_of(2)
+    for copy in at.params:
+        flash[copy:copy + SECTOR] = esp8266_boot.normal(bytes([0, 0x87]) + bytes(SECTOR - 2), user2=True)
+    flash[at.flag:at.flag + 4] = bytes([flag, 0, 0, 0])
+    return flash
+
+
+def carried_out(flash, plan, until=None):
+    """`flash` as `plan` leaves it, each sector in turn, stopped after `until` of them."""
+    done = 0
+    for step in plan.steps:
+        if isinstance(step, plans.Erase):
+            data = b"\xff" * step.length
+        else:
+            start, length = plan.span(step)
+            data = plans.padded(plan.blobs[step.blob][start:start + length])
+        for offset in range(0, len(data), SECTOR):
+            if until is not None and done == until:
+                return flash
+            flash[step.address + offset:step.address + offset + SECTOR] = data[offset:offset + SECTOR]
+            done += 1
+    return flash
+
+
+class Esp8266LinkTests(unittest.TestCase):
+    """plans.esp8266_link and esp8266_selecting: a link of the ESP8266 helper
+    beside the one it runs from, its first sector last; then, a plan of its
+    own made from the parameters as that leaves them, the boot parameter
+    naming it, the flag last of all."""
+    IMAGE = b"\xea\x04" + bytes(range(256)) * 0x30
+
+    def plan(self, flash, installable=any_image, **kwargs):
+        """The plan that writes user1 from user2."""
+        return plans.esp8266_link("user1", "the installer at user1", self.IMAGE, 0x1000, 0x51000, "ab" * 32,
+                                  installable=installable, flash_size=0x100000, **kwargs)
+
+    def selecting(self, flash):
+        """The plan that names user1, from `flash`'s parameters as they are."""
+        from tools.espressif import esp8266_boot
+        at = esp8266_boot.layout_of(2)
+        now = bytes(flash[at.params[0]:at.flag + SECTOR])
+        live = esp8266_boot.live_params(bytes(flash))
+        param = esp8266_boot.normal(bytes(flash[live:live + SECTOR]), user2=False)
+        return plans.esp8266_selecting("user1_start", "the boot parameter naming user1", at.params[0], now, param,
+                                       "ab" * 32, flash_size=0x100000)
+
+    def test_the_head_is_last_of_the_link_and_the_flag_last_of_the_parameters(self):
+        plan = self.plan(esp8266_flash(), wifi=(0xF7000, b"\x01" * SECTOR))
+        self.assertEqual(plan.steps, [
+            plans.Write("wifi", 0xF7000, whole=True), plans.Erase(0x1000, SECTOR), plans.Write("user1", 0x2000, SECTOR),
+            plans.Write("user1_head", 0x1000)])
+        self.assertEqual((plan.commits_at, plan.new_table_at, plan.flash_size), (0x1000, None, 0x100000))
+        selecting = self.selecting(esp8266_flash())
+        self.assertEqual(selecting.steps, [plans.Write("parameters", 0xFE000, whole=True),
+                                           plans.Write("parameter_flag", 0xFF000, whole=True)])
+        self.assertEqual((selecting.commits_at, selecting.new_table_at), (0xFF000, None))
+        self.assertEqual(selecting.blobs["parameter_flag"], b"\x01\0\0\0" + b"\xff" * (SECTOR - 4))
+
+    def test_the_copy_the_flag_does_not_name_is_the_one_written(self):
+        for flag, written, named in ((0, 0xFE000, 1), (0xFF, 0xFD000, 0), (1, 0xFD000, 0)):
+            with self.subTest(flag=flag):
+                plan = self.selecting(esp8266_flash(flag))
+                self.assertEqual(plan.steps[-2].address, written)
+                self.assertEqual(plan.blobs["parameter_flag"][0], named)
+
+    def test_cut_after_any_sector_the_device_starts_the_link_it_ran_or_the_new_one_whole(self):
+        from tools.espressif import esp8266_boot
+        at = esp8266_boot.layout_of(2)
+        plan = self.plan(esp8266_flash())
+        total = 1 + plan.blocks()   # the erase, then each sector written
+        for until in range(total + 1):
+            with self.subTest(until=until):
+                flash = carried_out(esp8266_flash(), plan, until)
+                live = esp8266_boot.live_params(bytes(flash))
+                self.assertEqual(esp8266_boot.chosen(bytes(flash[live:live + 8]), at).start, 0x81000,
+                                 "the link it runs from, until the parameters name the new one")
+                if until < total:
+                    self.assertNotEqual(bytes(flash[0x1000:0x1000 + SECTOR]), self.IMAGE[:SECTOR],
+                                        "no whole image at user1 until its head is written")
+        flash = carried_out(esp8266_flash(), plan, total)
+        selecting = self.selecting(flash)
+        for until in range(selecting.blocks() + 1):
+            with self.subTest(selecting=until):
+                done = carried_out(bytearray(flash), selecting, until)
+                live = esp8266_boot.live_params(bytes(done))
+                started = esp8266_boot.chosen(bytes(done[live:live + 8]), at).start
+                self.assertEqual(started, 0x1000 if until == selecting.blocks() else 0x81000)
+        self.assertEqual(bytes(flash[0x1000:0x1000 + len(self.IMAGE)]), self.IMAGE)
+
+    def test_it_is_refused_where_it_reaches_what_it_must_end_before_or_past_the_flash(self):
+        from tools.espressif import esp8266_boot
+        at = esp8266_boot.layout_of(2)
+        with self.assertRaisesRegex(plans.PlanError, "does not fit at 0x1000, in front of 0x2000"):
+            plans.esp8266_link("user1", "the installer", self.IMAGE, 0x1000, 0x2000, "ab" * 32,
+                               installable=any_image, flash_size=0x100000)
+        with self.assertRaisesRegex(plans.PlanError, "outside the 512 KiB flash"):
+            plans.esp8266_link("user1", "the installer", self.IMAGE, 0x7F000, 0xFF000, "ab" * 32,
+                               installable=any_image, flash_size=0x80000)
+        flash = esp8266_flash()
+        with self.assertRaisesRegex(plans.PlanError, "outside the 512 KiB flash"):
+            plans.esp8266_selecting("user1_start", "the boot parameter", at.params[0],
+                                    bytes(flash[at.params[0]:]), bytes(SECTOR), "ab" * 32, flash_size=0x80000)
+        with self.assertRaisesRegex(plans.PlanError, "two copies and a flag"):
+            plans.esp8266_selecting("user1_start", "the boot parameter", at.params[0], bytes(SECTOR), bytes(SECTOR),
+                                    "ab" * 32, flash_size=0x100000)
+
+    def test_the_familys_check_comes_first(self):
+        def installable(title, image):
+            raise plans.PlanError(f"{title} is not one boot.bin starts")
+        with self.assertRaisesRegex(plans.PlanError, "^the installer at user1 is not one boot.bin starts$"):
+            self.plan(esp8266_flash(), installable=installable)
+
 if __name__ == "__main__":
     unittest.main()

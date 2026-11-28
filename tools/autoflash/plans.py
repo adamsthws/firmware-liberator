@@ -43,6 +43,14 @@ family's slot whose image's header, written last, is what makes the device
 start it; each family checks its image as its own loader will (Beken's:
 routes/beken/images.installable).
 
+An ESP8266 device keeps the rule by the same app_steps (esp8266_link): the
+helper writes its next link beside the one it runs from, that link's first
+sector last, and only then the boot parameter that names it, in the SDK's
+parameters, as the stock updater sets it - the copy the flag does not name
+written whole, then the flag naming it (esp8266_selecting). Until the flag
+the device starts the link the helper runs from; after it, the new one, and
+where that will not load, boot.bin goes back to the one it came from.
+
 Every plan is bounded by the flash of the device it is for (Plan.flash_size).
 """
 
@@ -542,3 +550,55 @@ def back_to_sonoff(backup: bytes, running: int, layout: Layout = SONOFF_DUAL_OTA
         blobs=blobs,
     ).check()
     return [first, second]
+
+
+def esp8266_selecting(name: str, title: str, at: int, now: bytes, param: bytes, table_sha256: str, *,
+                      flash_size: int) -> Plan:
+    """The plan that makes `param` an ESP8266's live SDK parameters - its
+    first bytes the boot parameter boot.bin starts by - given `now`, the
+    parameters as read from `at`: their two copies and the flag sector.
+    The copy the flag does not name is written whole, then the flag naming
+    it, as the SDK writes them and the helper refuses any other way
+    (plat_may_write in firmware/helper/esp8266/main/layout_esp8266.c): its
+    first byte 0 names the first copy, anything else the second, and its
+    first word is written last, the commit. A cut leaves the choice before or
+    the one after, never half of one.
+
+    A plan of its own, made from the parameters as they are once what it
+    names is written (esp8266_link): before a write over what is not its
+    own, the helper makes its own link the next start (plat_before_write),
+    which may make the other copy live, so one read before that write can
+    name the copy then live, which the helper refuses."""
+    if len(now) != 3 * SECTOR or len(param) != SECTOR:
+        raise PlanError("the SDK's parameters are two copies and a flag, a sector each")
+    other = 0 if now[2 * SECTOR] != 0 else 1
+    flag = bytes([other, 0, 0, 0]).ljust(SECTOR, b"\xff")
+    return Plan(name=name, title=title, table_sha256=table_sha256,
+                steps=[Write("parameters", at + other * SECTOR, whole=True),
+                       Write("parameter_flag", at + 2 * SECTOR, whole=True)],
+                blobs={"parameters": param, "parameter_flag": flag}, commits_at=at + 2 * SECTOR,
+                flash_size=flash_size).check()
+
+
+def esp8266_link(name: str, title: str, image: bytes, link: int, end: int, table_sha256: str, *,
+                 installable: Callable[[str, bytes], None], wifi: tuple[int, bytes] | None = None,
+                 flash_size: int) -> Plan:
+    """A link of the ESP8266 helper, `image`, written at `link` by the helper
+    running from another, complete last (app_steps): its first sector
+    cleared first and written last, the commit, before which the helper
+    hashes the rest again; the Wi-Fi sector it joins with before it where
+    one is given (`wifi`: where, and its bytes, as
+    helper_protocol.wifi_sector makes them). Nothing here makes the device
+    start it: esp8266_selecting does that after, from the parameters as this
+    plan leaves them. `end` is where what the image may not reach begins;
+    `installable` checks the image as boot.bin will (raising PlanError). The
+    restart into it is the caller's (POST /restart?into=)."""
+    installable(title, image)
+    if link + len(padded(image)) > end:
+        raise PlanError(f"{title} does not fit at 0x{link:x}, in front of 0x{end:x}")
+    first, last, blobs = app_steps(name, image, link)
+    head: list = []
+    if wifi is not None:
+        head, blobs["wifi"] = [Write("wifi", wifi[0], whole=True)], wifi[1]
+    return Plan(name=name, title=title, table_sha256=table_sha256, steps=[*head, *first, *last],
+                blobs=blobs, commits_at=link, flash_size=flash_size).check()
