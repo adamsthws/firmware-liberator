@@ -309,6 +309,12 @@ class RangedReadTests(unittest.TestCase):
         self.assertEqual(self.reads(), self.ranges)
         self.assertEqual(progress, [(dump_stock_flash.RANGE * n, FLASH_SIZE) for n in range(1, self.ranges + 1)])
 
+    def test_a_helper_that_takes_less_at_once_is_read_in_ranges_that_long(self):
+        from tools.autoflash.helper_protocol import Helper
+        image = dump_stock_flash.read_ranges(Helper(self.host), {}, step=0x10000)
+        self.assertEqual(image, bytes(flash()))
+        self.assertEqual(self.reads(), FLASH_SIZE // 0x10000)
+
     def test_a_range_kept_from_before_that_is_not_the_devices_now_is_found(self):
         kept = {0: b"\0" * dump_stock_flash.RANGE}   # read before the device changed
         with self.assertRaisesRegex(dump_stock_flash.IncompleteDump, "is not what is on the device"):
