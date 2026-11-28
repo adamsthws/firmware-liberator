@@ -1,6 +1,7 @@
 """The upgrade command sent again when a device has lost it."""
 
 import functools
+import hashlib
 import io
 import socket
 import struct
@@ -99,6 +100,75 @@ class DroppedRequestTests(unittest.TestCase):
         self.assertEqual(screen.getvalue(), "")
         self.assertEqual(len(said), 1)
         self.assertRegex(said[0], r"^  \[127\.0\.0\.1\] request dropped: ConnectionResetError")
+
+
+class FilePerNameTests(unittest.TestCase):
+    """An ESP8266 device is offered a file for each app slot, each linked for
+    its own, and fetches only the one for the slot it is not running from."""
+
+    def serve(self, files):
+        server = ota_push.FirmwareServer(("127.0.0.1", 0), files, "127.0.0.1", say=lambda _: None, live=False)
+        self.addCleanup(server.server_close)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.shutdown)
+        return server
+
+    def fetch(self, server, name):
+        before = server.bytes_served
+        with urllib.request.urlopen(f"http://127.0.0.1:{server.server_address[1]}/{name}", timeout=5) as answer:
+            body = answer.read()
+        # Counted once each piece is out, which can be just after it arrives here.
+        for _ in range(100):
+            if server.bytes_served == before + len(body):
+                break
+            time.sleep(0.01)
+        return body
+
+    def test_each_name_is_served_its_own_file(self):
+        server = self.serve({"user1.bin": b"1" * 64, "user2.bin": b"2" * 80})
+        self.assertEqual(self.fetch(server, "user2.bin"), b"2" * 80)
+        self.assertEqual(self.fetch(server, "user1.bin"), b"1" * 64)
+
+    def test_the_file_fetched_is_the_one_counted(self):
+        server = self.serve({"user1.bin": b"1" * 64, "user2.bin": b"2" * 80})
+        self.assertEqual(server.fetched(), (0, 80))
+        self.fetch(server, "user2.bin")
+        self.assertEqual(server.fetched(), (80, 80))
+        self.assertTrue(ota_push.fetched_whole(server))
+
+    def test_one_file_under_two_names_is_one_file(self):
+        # An ESP32 device's file, the same under user1.bin and user2.bin: a
+        # range asked by either name counts toward the same file.
+        server = self.serve({"user1.bin": bytes(range(64)), "user2.bin": bytes(range(64))})
+        self.fetch(server, "user1.bin")
+        self.assertEqual(server.fetched(), (64, 64))
+        self.assertEqual(ota_push.files_of(b"x", ("a.bin", "b.bin")), {"a.bin": b"x", "b.bin": b"x"})
+
+    def test_the_command_names_each_file_with_its_own_digest(self):
+        cloud = FakeCloud([])
+        device = {"deviceid": "1000000000", "apikey": "a", "online": True, "params": {"fwVersion": "3.8.2"},
+                  "extra": {"model": "M"}}
+        files = {"user1.bin": b"1" * 64, "user2.bin": b"2" * 80}
+        with mock.patch.object(ota_push, "get_devices", return_value=[device]), \
+                mock.patch.object(ota_push, "select_device", return_value=device), \
+                mock.patch.object(ota_push, "app_socket", return_value=cloud), \
+                mock.patch.object(ota_push, "wait_for_turn", return_value=False):
+            delivered = ota_push.deliver(
+                account=ota_push.Account(lambda: ("eu", {"at": "t"})), device_id="1000000000", firmware=files,
+                version="9", listen_ip="127.0.0.1", listen_port=0, device_ip="127.0.0.1", wait=0.3,
+                say=lambda _line: None, live=False)
+        entries = cloud.sent[0]["params"]["binList"]
+        self.assertEqual([entry["name"] for entry in entries], ["user1.bin", "user2.bin"])
+        self.assertEqual([entry["digest"] for entry in entries],
+                         [hashlib.sha256(files[name]).hexdigest() for name in ("user1.bin", "user2.bin")])
+        self.assertFalse(delivered.complete)
+        # Of the file it fetches; none fetched, the largest it may.
+        self.assertEqual((delivered.bytes_served, delivered.size), (0, 80))
+
+    def test_a_delivery_says_how_big_the_file_it_fetched_is(self):
+        server = self.serve({"user1.bin": b"1" * 64, "user2.bin": b"2" * 80})
+        self.fetch(server, "user1.bin")
+        self.assertEqual(server.fetched(), (64, 64), "user1.bin's, not the largest")
 
 
 class FakeCloud:

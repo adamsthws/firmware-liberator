@@ -9,7 +9,10 @@ be online, opens the cloud's WebSocket as the app does, serves the file to the
 device's address alone, sends the command and watches the delivery.  The file
 is whatever the device's updater takes - an ESP32-C3 app wrapped for the S60
 (tools/espressif/serve_tasmota_ota.py checks one), a FOTA container for the
-S61 (tools/beken/fota_wrap.py) - and is checked before it comes here.
+S61 (tools/beken/fota_wrap.py) - and is checked before it comes here.  An
+ESP8266 device is offered one file for each app slot, each linked for its own
+(user1.bin, user2.bin), and fetches the one for the slot it is not running
+from: a file per name.
 """
 
 from __future__ import annotations
@@ -25,7 +28,7 @@ import time
 import urllib.parse
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Mapping
 
 if __package__ in (None, ""):  # run as a script: the repository root, for `tools.`
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -75,7 +78,7 @@ class FirmwareHandler(http.server.BaseHTTPRequestHandler):
             self._empty_response(404)
             return
 
-        fw: bytes = self.server.firmware
+        fw: bytes = self.server.files[path.lstrip("/")]
         total = len(fw)
 
         range_hdr = self.headers.get("Range", "")
@@ -109,11 +112,11 @@ class FirmwareHandler(http.server.BaseHTTPRequestHandler):
             piece = chunk[start:start + PIECE]
             self.wfile.write(piece)
             self.server.bytes_served += len(piece)
-            self.server.served_ranges.append((lo + start, lo + start + len(piece) - 1))
+            self.server.served(fw).append((lo + start, lo + start + len(piece) - 1))
             self.server.last_asked = time.monotonic()
         self.connection.settimeout(self.timeout)
         if self.server.live:
-            unique = self.server.unique_bytes_served()
+            unique, total = self.server.fetched()
             sys.stdout.write(f"\r  Delivered {unique:,} of {total:,} bytes "
                              f"({100 * unique // total}%)   ")
             sys.stdout.flush()
@@ -128,16 +131,19 @@ class FirmwareServer(http.server.ThreadingHTTPServer):
     daemon_threads = True
     block_on_close = False
 
-    def __init__(self, addr, firmware: bytes, device_ip: str, say: Callable[[str], None] = print,
+    def __init__(self, addr, firmware: bytes | Mapping[str, bytes], device_ip: str, say: Callable[[str], None] = print,
                  names: tuple[str, ...] = ("user1.bin", "user2.bin"), live: bool | None = None):
         super().__init__(addr, FirmwareHandler)
-        self.firmware = firmware
-        # The file names it is served under: the stock updater's by default.
-        self.names = frozenset(names)
+        # The file served under each name: `firmware` under each of `names`
+        # (the stock updater's by default), or a file per name (files_of).
+        self.files = files_of(firmware, names)
+        self.names = frozenset(self.files)
         self.device_ip = device_ip
         self.say = say
         self.bytes_served = 0
-        self.served_ranges: list[tuple[int, int]] = []
+        # The ranges served of each file, by its bytes: one file under two
+        # names is one file fetched, whichever name each range was asked by.
+        self.ranges: dict[bytes, list[tuple[int, int]]] = {}
         self.last_asked = 0.0  # when the device last asked for or took anything
         # One updating progress line on a terminal; full per-request lines in
         # logs and tests, and to `say` whenever live is False (a caller that
@@ -157,18 +163,40 @@ class FirmwareServer(http.server.ThreadingHTTPServer):
             sys.stdout.write("\n")
             self.progress_shown = False
 
+    def served(self, file: bytes) -> list[tuple[int, int]]:
+        """The ranges of `file` served so far, to add to."""
+        return self.ranges.setdefault(file, [])
+
+    def fetched(self) -> tuple[int, int]:
+        """How many bytes of the file the device fetches have reached it, each
+        counted once, and that file's size: of the file most of has, where
+        there are several (each slot's)."""
+        return max(((covered(ranges), len(file)) for file, ranges in self.ranges.items()),
+                   default=(0, max(map(len, self.files.values()))))
+
     def unique_bytes_served(self) -> int:
-        if not self.served_ranges:
-            return 0
-        merged = 0
-        lo, hi = sorted(self.served_ranges)[0]
-        for next_lo, next_hi in sorted(self.served_ranges)[1:]:
-            if next_lo <= hi + 1:
-                hi = max(hi, next_hi)
-            else:
-                merged += hi - lo + 1
-                lo, hi = next_lo, next_hi
-        return merged + hi - lo + 1
+        return self.fetched()[0]
+
+
+def covered(ranges: list[tuple[int, int]]) -> int:
+    """How many bytes `ranges` (first, last) cover, each counted once."""
+    if not ranges:
+        return 0
+    merged = 0
+    lo, hi = sorted(ranges)[0]
+    for next_lo, next_hi in sorted(ranges)[1:]:
+        if next_lo <= hi + 1:
+            hi = max(hi, next_hi)
+        else:
+            merged += hi - lo + 1
+            lo, hi = next_lo, next_hi
+    return merged + hi - lo + 1
+
+
+def files_of(firmware: bytes | Mapping[str, bytes], names: tuple[str, ...]) -> dict[str, bytes]:
+    """The file served under each name: `firmware` under each of `names`, or,
+    given a file per name, those, each name the file it is served under."""
+    return dict(firmware) if isinstance(firmware, Mapping) else dict.fromkeys(names, firmware)
 
 
 def parse_single_range(value: str, total: int) -> tuple[int, int]:
@@ -303,24 +331,28 @@ def model_of(device: dict[str, Any]) -> str:
 @dataclass
 class Delivery:
     """How a send went: whether the command went out, whether every byte of the
-    file reached the device, how long it took, and what went wrong if it did."""
+    file reached the device, how long it took, and what went wrong if it did.
+    `size`: how big the file it fetched is (FirmwareServer.fetched), the
+    largest offered where it fetched none."""
     sent: bool = False
     complete: bool = False
     seconds: float = 0.0
     bytes_served: int = 0
+    size: int = 0
     error: str | None = None
     interrupted: bool = False
 
 
 def deliver(*, account: Account, device_id: str,
-            firmware: bytes, version: str, listen_ip: str, listen_port: int, device_ip: str,
+            firmware: bytes | Mapping[str, bytes], version: str, listen_ip: str, listen_port: int, device_ip: str,
             names: tuple[str, ...] = ("user1.bin", "user2.bin"), wait: float = 120.0,
             check_device: Callable[[dict[str, Any], str], None] | None = None,
             say: Callable[[str], None] = print, live: bool | None = None,
             event: Callable[..., None] | None = None,
             abandoned: Callable[[], bool] = lambda: False) -> Delivery:
     """Send `firmware` to the device `device_id` through eWeLink, as `version` of
-    its model.  `check_device(device, model)` may refuse the device (EwelinkError)
+    its model: one file under each of `names`, or a file per name, each with
+    its own SHA-256 (files_of), of which the device fetches one.  `check_device(device, model)` may refuse the device (EwelinkError)
     once eWeLink says what it is; nothing is sent before it has passed.
     `live`: the progress line on the terminal (FirmwareServer). `event(name,
     **fields)`: told as it starts serving ("phase", phase="serving") and as it
@@ -366,16 +398,18 @@ def deliver(*, account: Account, device_id: str,
             )
         ws = app_socket(region, session)
 
-        digest = hashlib.sha256(firmware).hexdigest()
-        server = FirmwareServer((listen_ip, listen_port), firmware, device_ip, say, names=names, live=live)
+        files = files_of(firmware, names)
+        digests = {name: hashlib.sha256(file).hexdigest() for name, file in files.items()}
+        server = FirmwareServer((listen_ip, listen_port), files, device_ip, say, live=live)
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         base_url = f"http://{listen_ip}:{listen_port}"
         if event is not None:
             event("phase", phase="serving")
-        say(f"Serving only {device_ip} at {' and '.join(f'{base_url}/{name}' for name in names)}")
-        say(f"SHA-256 (complete file): {digest}")
-        entries = [{"name": name, "downloadUrl": f"{base_url}/{name}", "digest": digest} for name in names]
+        say(f"Serving only {device_ip} at {' and '.join(f'{base_url}/{name}' for name in files)}")
+        for name, digest in digests.items():
+            say(f"SHA-256 of {name} (complete file): {digest}")
+        entries = [{"name": name, "downloadUrl": f"{base_url}/{name}", "digest": digests[name]} for name in files]
 
 
         def send_command(socket_to_cloud: WebSocket) -> str:
@@ -399,14 +433,14 @@ def deliver(*, account: Account, device_id: str,
         moved = MovedShare("firmware", event) if event is not None else None
         while time.monotonic() < deadline:
             if moved is not None:
-                moved(server.unique_bytes_served(), len(firmware))
+                moved(*server.fetched())
             if abandoned():
                 server.end_progress()
                 say("  The tool that started this has gone: stopped serving.")
                 break
             # Delivery is checked first.  A quiet cloud socket must never delay
             # the exit: every byte may already be on the device.
-            if server.unique_bytes_served() == len(firmware):
+            if fetched_whole(server):
                 if complete_at is None:
                     complete_at = time.monotonic()
                     server.end_progress()
@@ -466,7 +500,7 @@ def deliver(*, account: Account, device_id: str,
     except KeyboardInterrupt:
         # Ctrl-C after the whole image has been delivered is not a failure: the
         # device already has it and is rebooting.  Interrupting before that is.
-        if server is not None and server.unique_bytes_served() == len(firmware):
+        if server is not None and fetched_whole(server):
             say("\n  Interrupted after every byte was delivered; treating as complete.")
         else:
             result.interrupted = True
@@ -476,13 +510,21 @@ def deliver(*, account: Account, device_id: str,
     finally:
         if ws is not None:
             ws.close()
+        size = 0
         if server is not None:
-            result.bytes_served = server.unique_bytes_served()
+            result.bytes_served, size = server.fetched()
             server.end_progress()
             server.shutdown()
             server.server_close()
         if thread is not None:
             thread.join(timeout=3)
     result.seconds = round(time.monotonic() - started, 1)
-    result.complete = result.bytes_served == len(firmware) and len(firmware) > 0
+    result.size = size
+    result.complete = result.bytes_served == size and size > 0
     return result
+
+
+def fetched_whole(server: FirmwareServer) -> bool:
+    """Whether every byte of the file the device fetches has reached it."""
+    done, size = server.fetched()
+    return done == size > 0
