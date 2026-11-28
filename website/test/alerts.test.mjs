@@ -2,10 +2,11 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { alert, alertLines, STORE_WARN } from "../api/alerts.js";
+import { alert, alertLines, BOOT_LEFT, STORE_WARN } from "../api/alerts.js";
 import { DOWNLOADS_STALE_NIGHTS, TOKEN_FIX } from "../api/downloads.js";
 import { LIST_JUMP, LIST_STALE_DAYS } from "../api/networks.js";
 import { OFFER_FETCH_ALERT_DAYS } from "../api/offered.js";
+import schema from "../api/report-schema.json" with { type: "json" };
 import { writes } from "../api/reports.js";
 import worker from "../api/index.js";
 import { d1 } from "../api/local-d1.mjs";
@@ -303,3 +304,53 @@ test("runs refused for a network offering WPA3 alone are told the night after, c
       + "device can settle one not known."]);
     assert.deepEqual(await alertLines(bindings.DB, "2026-11-11", LIMITS), [], "none yesterday");
   });
+
+// A run's report of an ESP8266 boot.bin, kept as the API keeps one, on `day`.
+let bootRuns = 0;
+async function bootReported(bindings, day, { sha256 = "cd".repeat(32), version = "1.6", reason = "unlisted",
+  held = null, ...changes } = {}) {
+  bootRuns += 1;
+  const made = { ...REFUSED, table_refused: null, family: "esp8266", device: "sonoff-s20", model: "S20", ...changes,
+    id: `b${bootRuns.toString(16).padStart(15, "0")}`,
+    esp8266_boot: { version, sha256, plan: "option-a", reason } };
+  await bindings.DB.batch(writes(bindings.DB, made, null, day, held));
+}
+
+test("an ESP8266 boot.bin the probe was not run on is told the night after it is first reported", async () => {
+  const bindings = env();
+  await bootReported(bindings, "2026-11-09");
+  await bootReported(bindings, "2026-11-09");
+  await bootReported(bindings, "2026-11-09", { sha256: "ef".repeat(32), reason: "probed" });   // a listed one
+  await bootReported(bindings, "2026-11-09", { sha256: "12".repeat(32), tag: "dev" });
+  await bootReported(bindings, "2026-11-09", { sha256: "34".repeat(32), held: "words no run of the tool's would write" });
+  assert.deepEqual(await alertLines(bindings.DB, TODAY, LIMITS), ["An ESP8266 boot.bin the probe was not run on was "
+    + `first reported on 2026-11-09: version 1.6, its SHA-256 ${"cd".repeat(32)}, 2 reports. Its devices stay on `
+    + "option A until it is tried in the emulator and listed in PROBE_TESTED (tools/espressif/esp8266_boot.py)."]);
+  await bootReported(bindings, "2026-11-10");
+  assert.deepEqual(await alertLines(bindings.DB, "2026-11-11", LIMITS), [], "told once");
+});
+
+test("an ESP8266 boot.bin left on option A for any reason the probe gave no answer is told", async () => {
+  // A listed boot.bin is told again where it fell back, or met a parameter
+  // or layout the probe was not run on: each worth trying in the emulator.
+  const bindings = env();
+  await bootReported(bindings, "2026-11-09", { sha256: "ab".repeat(32), version: "1.7(5d6f877)", reason: "fell-back" });
+  await bootReported(bindings, "2026-11-09", { sha256: "ab".repeat(32), version: "1.7(5d6f877)", reason: "probed" });
+  await bootReported(bindings, "2026-11-09", { sha256: "ab".repeat(32), version: "1.7(5d6f877)",
+    reason: "parameter" });
+  await bootReported(bindings, "2026-11-09", { sha256: "ef".repeat(32), version: "1.5", reason: "layout" });
+  assert.deepEqual(await alertLines(bindings.DB, TODAY, LIMITS), [
+    `An ESP8266 boot.bin that fell back to user1, its high link not loaded, was first reported on 2026-11-09: `
+      + `version 1.7(5d6f877), its SHA-256 ${"ab".repeat(32)}, 1 report. Its devices stay on option A until it is `
+      + "tried in the emulator and listed in PROBE_TESTED (tools/espressif/esp8266_boot.py).",
+    `An ESP8266 boot.bin with a boot parameter not of its own version was first reported on 2026-11-09: version `
+      + `1.7(5d6f877), its SHA-256 ${"ab".repeat(32)}, 1 report. Its devices stay on option A until it is tried in `
+      + "the emulator and listed in PROBE_TESTED (tools/espressif/esp8266_boot.py).",
+    `An ESP8266 boot.bin on a flash not laid out as the probe was run on was first reported on 2026-11-09: version `
+      + `1.5, its SHA-256 ${"ef".repeat(32)}, 1 report. Its devices stay on option A until it is tried in the `
+      + "emulator and listed in PROBE_TESTED (tools/espressif/esp8266_boot.py).",
+  ]);
+  // Every reason the report may give but the probe's own, worded.
+  const reasons = schema.properties.esp8266_boot.properties.reason.enum;
+  assert.deepEqual(Object.keys(BOOT_LEFT).sort(), reasons.filter((reason) => reason && reason !== "probed").sort());
+});

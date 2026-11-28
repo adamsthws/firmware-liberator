@@ -32,6 +32,7 @@ sys.path.insert(0, str(ROOT))
 from tools.autoflash import (failures, join, kinds, offers, readout, records, report, report_data,  # noqa: E402
                              report_upload, routes)
 from tools.autoflash.routes import arrival  # noqa: E402
+from tools.autoflash.routes.esp8266 import helper as esp8266_helper  # noqa: E402
 from tools.espressif import identity_check  # noqa: E402
 
 PATH = ROOT / "website" / "api" / "report-schema.json"
@@ -214,9 +215,16 @@ def schema() -> dict[str, Any]:
             "home_wifi": nullable(record({"security": words(*report_data.HOME_WIFI_SECURITIES),
                                           "chip": words(*sorted({kind.chip for kind in kinds.EVERY})),
                                           "refused": {"type": "boolean"}})),
+            # What an ESP8266 run found of boot.bin, and which way it went on
+            # (report_data.esp8266_boot): sent from 4.0.0.
+            "esp8266_boot": nullable(record({
+                "version": nullable(string(f"^{report_data.BOOT_VERSION.pattern}$", 32)),
+                "sha256": string("^[0-9a-f]{64}$", 64),
+                "plan": nullable(words(*esp8266_helper.PLANS)),
+                "reason": nullable(words(*esp8266_helper.REASONS))})),
             "stock_check": stock_check,
             "identity_check": identity,
-        }, optional=("offers", "table_refused", "home_wifi", "stock_check", "identity_check")),
+        }, optional=("offers", "table_refused", "home_wifi", "esp8266_boot", "stock_check", "identity_check")),
     }
 
 

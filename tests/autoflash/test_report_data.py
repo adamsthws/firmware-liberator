@@ -123,6 +123,21 @@ class PayloadTests(RouteTestCase):
             ctx.state.set_input(wifi_security.HOME_WIFI, spoilt)
             self.assertIsNone(self.payload(ctx)["home_wifi"], spoilt)
 
+    def test_an_esp8266_runs_boot_bin_is_sent_with_the_plan_it_chose_and_why(self):
+        from tools.autoflash.routes.esp8266 import helper as esp8266_helper
+        ctx = self.ctx(firmware="tasmota", device_kind="sonoff-s20")
+        self.assertIsNone(self.payload(ctx)["esp8266_boot"], "none read")
+        found = {"version": "1.7(5d6f877)", "sha256": "ab" * 32, "plan": "option-a", "reason": "unlisted"}
+        ctx.state.set_input(esp8266_helper.BOOT, found)
+        self.assertEqual(self.payload(ctx, "failed", failure="not built")["esp8266_boot"], found)
+        ctx.state.set_input(esp8266_helper.BOOT, {**found, "plan": None, "reason": None, "version": None})
+        self.assertEqual(self.payload(ctx)["esp8266_boot"],
+                         {"version": None, "sha256": "ab" * 32, "plan": None, "reason": None})
+        for spoilt in ({**found, "sha256": "kitchen"}, {**found, "plan": "c1"}, {**found, "version": "1.7\n"}):
+            ctx.state.set_input(esp8266_helper.BOOT, spoilt)
+            sent = self.payload(ctx)["esp8266_boot"]
+            self.assertTrue(sent is None or None in (sent["plan"], sent["version"]), spoilt)
+
     def test_what_the_check_of_sonoffs_firmware_found_is_sent_as_its_word_and_null_where_none_ran(self):
         from tools.autoflash.routes import arrival
         ctx = self.ctx(device_kind="sonoff-s61")

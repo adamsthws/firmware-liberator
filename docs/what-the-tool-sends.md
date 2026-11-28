@@ -48,6 +48,11 @@ stages people choose to stop at, and which devices people want supported next: s
   you chose is not known to join a network offering WPA3 alone. Never the
   network's name or password. It tells the project how many people such a
   network holds back, and on which chip.
+- **On an ESP8266 device, its boot.bin**, the small program that starts its
+  firmware: the version it prints, a hash of it, and which way the conversion
+  went on from it and why. A boot.bin is the same on every device that has it,
+  so it says nothing of yours; one the tool does not know yet tells the
+  project which to try next.
 - **The conversion:** the firmware it went from and to, whether a backup of
   Sonoff's firmware was taken, whether the power meter kept its calibration,
   and, going back to Sonoff's firmware, where the eWeLink identity came from
