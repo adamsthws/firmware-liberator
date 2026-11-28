@@ -11,7 +11,7 @@ from unittest import mock
 from tests.beken import test_layouts
 from tests.autoflash.routes.beken.test_beken import a_context
 from tools.autoflash import errors, kinds, records
-from tools.autoflash.routes import public_copies
+from tools.autoflash.routes import helper_steps, public_copies
 from tools.autoflash.routes.beken import arrived, images, stock
 from tools.beken import fota_wrap, layouts, rbl
 from tools.ewelink import ota_push
@@ -93,8 +93,8 @@ class UntestedKindTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.use_official(test_layouts.FOUR_MB)
-        for patch in (mock.patch.object(stock.firewall, "choose_port", return_value=8088),
-                      mock.patch.object(stock.firewall, "ensure_firewall"),
+        for patch in (mock.patch.object(helper_steps.firewall, "choose_port", return_value=8088),
+                      mock.patch.object(helper_steps.firewall, "ensure_firewall"),
                       mock.patch.object(stock.account, "note_firmware_name", return_value=""),
                       mock.patch.object(stock, "offered_latest", return_value={}),
                       mock.patch.object(images, "latest_offer", return_value={"problem": "none offered here"}),

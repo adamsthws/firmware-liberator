@@ -19,11 +19,12 @@ converted firmwares take no helper (routes/beken/__init__.py says why).
 
 from __future__ import annotations
 
+import functools
 import time
 from typing import Any, Callable, TYPE_CHECKING
 
 from tools.autoflash import esphome, helper_protocol, kinds, openbeken, output, plans, records, run_record
-from tools.autoflash import setup_network, wifi_security
+from tools.autoflash import setup_network
 from tools.autoflash.errors import Abort
 from tools.autoflash.helper_protocol import Helper
 from tools.autoflash.routes import arrival
@@ -54,45 +55,9 @@ STARTS_WITHIN = arrived.ARRIVAL_WAIT
 GONE_BACK_EVERY = installer.GONE_BACK_EVERY
 
 
-def wait_for_installer(ctx: Context, wait: float = STARTS_WITHIN) -> None:
-    """The installer looked for on the home network, at the device's hardware
-    address, for as long as it can take to start after B2 (STARTS_WITHIN) -
-    or until this computer is on its own network, or the device is back on
-    Sonoff's firmware (installer.gone_back), its bootloader having refused
-    it: reach then sends it again. Not found, reach goes on to its own
-    network."""
-    started = time.monotonic()
-    while time.monotonic() - started < wait:
-        if installer.bridge_answers(setup_network.SETUP_HOST):
-            return
-        address = installer.bridge_on_home_network(ctx, timeout=GONE_BACK_EVERY)
-        if address:
-            ctx.set_device_ip(address)
-            return
-        if installer.gone_back(ctx):
-            return
-
-
-def reach(ctx: Context) -> Helper:
-    """The helper on the device: on the home network, its address kept as the
-    device's, or on its own network once this computer has joined it, given
-    the Wi-Fi there where it can be (installer.reach_bridge, as on every
-    Espressif route). One too old to write stops the run: no earlier
-    installer runs on a Beken device. So does a network the firmware the run
-    goes to cannot join (wifi_security.require_joinable), before anything of
-    it is written."""
-    host = installer.reach_bridge(ctx)
-    helper = Helper(host)
-    try:
-        writes = helper.writes()
-    except (helper_protocol.HelperError, helper_protocol.Refused) as exc:
-        raise Abort(f"the installer did not answer at {host}: {exc}") from exc
-    if not writes:
-        raise Abort(f"the installer at {host} is an earlier release's, which cannot write")
-    if host != setup_network.SETUP_HOST:
-        ctx.state.set_input("device_ip", host)
-    wifi_security.require_joinable(ctx, helper)
-    return helper
+# Found as every family's installer is (helper_steps.wait_for_installer, reach).
+wait_for_installer = functools.partial(helper_steps.wait_for_installer, wait=STARTS_WITHIN)
+reach = helper_steps.reach
 
 
 # ------------------------------------------------- the run's record of itself

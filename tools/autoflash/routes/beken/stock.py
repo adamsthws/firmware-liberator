@@ -7,23 +7,18 @@ untouched and writes the firmware chosen (routes/beken/helper.py).
 
 from __future__ import annotations
 
-import time
 from typing import Any, TYPE_CHECKING
 
-from tools.autoflash import account, detect, firewall, join, kinds, output, prompts, records, runs, testers
-from tools.autoflash.errors import Abort, StoppedPartWay
-from tools.autoflash.routes import arrival
+from tools.autoflash import account, join, kinds, output, prompts, runs
+from tools.autoflash.errors import Abort
+from tools.autoflash.routes import helper_steps
 from tools.autoflash.routes.beken import images
 from tools.beken import fota_wrap
-from tools.ewelink import ota_push
-from tools.ewelink.get_device_key import CALLS, EwelinkError
+from tools.ewelink.get_device_key import EwelinkError
 from tools.ewelink.query_ota import latest_offer, ota_identity
 
 if TYPE_CHECKING:
     from tools.autoflash.context import Context
-
-# The stock updater fetches the file in ranges, at its own pace: a few minutes.
-DELIVERY_WAIT = 300.0
 
 
 def note_official_file(ctx: Context, kind: kinds.Kind, reported_version: str) -> dict[str, Any]:
@@ -92,14 +87,12 @@ def offered_latest(ctx: Context, identity: dict[str, str]) -> dict[str, Any]:
 def step_push(ctx: Context) -> dict[str, Any]:
     """B2 - this tool's installer, sent to the device through eWeLink, on
     every route from Sonoff's firmware, as the Espressif route's C2 sends
-    its own.  The first write: once the device has it, its bootloader
-    replaces Sonoff's firmware on the next start, and there is no going back
-    but the way this tool offers (Sonoff's firmware written back by the
-    installer, from the backup or Sonoff's official file)."""
+    its own (helper_steps.send_installer).  The first write: once the device
+    has it, its bootloader replaces Sonoff's firmware on the next start, and
+    there is no going back but the way this tool offers (Sonoff's firmware
+    written back by the installer, from the backup or Sonoff's official
+    file)."""
     kind = kinds.of_run(ctx.state)
-    shown = images.INSTALLER_NAME
-    device_ip, stock_version = ctx.state.require("device_ip", "stock_version")
-    device = account.account_record(ctx)
     image, version = images.installer(kind)
     # The firmware the installer writes (N2, N3), checked now as the
     # Espressif route's A5 checks every file it sends: refused after this, it
@@ -107,95 +100,14 @@ def step_push(ctx: Context) -> dict[str, Any]:
     images.image(ctx, runs.run_firmware(ctx.state))
     container = fota_wrap.wrap(images.as_sent(ctx, "B2", image), name=kind.wrapper_model,
                                version=images.FOTA_VERSION)
-    listen_ip = ctx.listen_ip()
-    port = firewall.choose_port(ctx, "delivery_port", firewall.DELIVERY_PORTS, "the firmware")
-    firewall.ensure_firewall(ctx)
-    # Checked again here: nothing reaches the device but past this, a resumed run too.
-    images.official(kind, ctx)
-    if not getattr(ctx, "consented", False):  # once a run: not again when sent again (errors.GoBack)
-        mac = ctx.state.input("device_mac")
-        backup = records.find_backup(mac) if mac else None
-        # As C2 says it, of the backup B4 takes once the new firmware runs (arrived._back_up).
-        if getattr(getattr(ctx, "args", None), "no_backup", False):
-            kept = "No backup of its own data is kept (--no-backup)."
-        elif backup:
-            kept = f"Its own data is backed up already ({backup.taken or 'earlier'})."
-        else:
-            kept = "Its own data is backed up to this computer first, through the installer."
-        output.transient_begin()
-        prompts.warning_box("Before going on", [
-            "Its Sonoff firmware is replaced: the eWeLink app no longer controls it.",
-            prompts.DO_NOT_CUT_POWER,
-            kept,
-            "Only go ahead with a device you can afford to lose.",
-            *testers.notice(kind),
-        ])
-        prompts.require_word(prompts.CONSENT_WORD)
-        output.transient_end()  # agreed: the note and the question have done their job
-        ctx.consented = True
-
-    def check(found: dict[str, Any], model: str) -> None:
-        # Only the device A1 found, as it was at B1: another device on the
-        # account, or a device updated since, is never sent this.
-        if model != kind.stock_model:
-            raise EwelinkError(f"the device's model is {model}, not the {kind.name}'s {kind.stock_model}")
-        reported = str((found.get("params") or {}).get("fwVersion"))
-        if reported != stock_version:
-            raise EwelinkError(f"the device reports firmware {reported}, not the {stock_version} it reported at B1")
-
-    while True:
-        output.say(f"Sending {shown} {version} ({len(image):,} bytes; {len(container):,} wrapped) through eWeLink...")
-        started = time.monotonic()
-        with CALLS.run():
-            delivered = ota_push.deliver(
-                account=ctx.ewelink, device_id=device["deviceid"], firmware=container, version=images.FOTA_VERSION,
-                # One file, not the two an Espressif device is offered (one for each app
-                # slot): a Beken device has one app, which its bootloader replaces.
-                listen_ip=listen_ip, listen_port=port, device_ip=device_ip, names=("user1.bin",),
-                wait=DELIVERY_WAIT, check_device=check, say=output.say, live=False,
-                event=output.event)
-        if delivered.interrupted:
-            # Ctrl-C twice, or the window closed, part way: the run stops as
-            # asked (cli), the window's closing remembered - not a delivery
-            # that failed, with a switch off and on to do.
-            raise KeyboardInterrupt
-        if not delivered.sent:
-            raise Abort(f"the firmware was not sent: {delivered.error or 'eWeLink did not take the command'}. "
-                        f"{ota_push.NOT_SENT}")
-        if not ota_push.busy(delivered.error):
-            break
-        # Busy with an update cut off part way: switched off and on, then sent
-        # again, as the Espressif route's C2 does (installer.step_bridge).
-        if prompts.UNATTENDED:
-            raise Abort(arrival.BUSY)
-        arrival.power_cycle(ctx, "The firmware was turned down", arrival.BUSY_LINES, "send it again")
-        if not arrival.online_in_ewelink(ctx, device["deviceid"]):
-            raise Abort(arrival.BUSY)
-    if firewall.never_fetched(ctx, delivered):
-        raise StoppedPartWay(
-            f"the device fetched 0 of {len(container):,} bytes: it never reached this computer to ask for "
-            "them. It keeps its Sonoff firmware: try again once it can, as said above")
-    if not delivered.complete:
-        # Sent, and some of it may be on the device: the device says what it runs
-        # when the step is asked about (evidence_pushed). A power cut part way
-        # is the usual cause, not something unexpected.
-        raise StoppedPartWay(
-            f"the delivery stopped part way: the device fetched {delivered.bytes_served:,} of "
-            f"{len(container):,} bytes ({delivered.error or 'it stopped asking'}). It keeps its Sonoff firmware: "
-            "switch it off and on, wait until it shows online in the eWeLink app - a few minutes after a "
-            "delivery cut off - then try again")
-    seconds = round(time.monotonic() - started, 1)
-    output.say(f"    The device has the whole image after {seconds}s; its bootloader installs it as it restarts.")
-    return {"seconds": seconds, "firmware": images.INSTALLER, "version": version, "bytes": len(container)}
+    # One file, not the two an Espressif device is offered (one for each app
+    # slot): a Beken device has one app, which its bootloader replaces. Its
+    # official file checked again just before it goes, a resumed run too.
+    return {**helper_steps.send_installer(ctx, {"user1.bin": container}, version, announced=images.FOTA_VERSION,
+                                          sizes=f"{len(image):,} bytes; {len(container):,} wrapped",
+                                          recheck=lambda: images.official(kind, ctx)),
+            "firmware": images.INSTALLER, "bytes": len(container)}
 
 
-def evidence_pushed(ctx: Context) -> tuple[bool | None, str]:
-    """Whether a push cut off got through: the device answers as the installer
-    it was sent (it restarted into it), or as nothing this tool knows yet."""
-    host = ctx.state.input("device_ip")
-    running = detect.identify(host, timeout=3.0) if host else None
-    if running == images.INSTALLER:
-        return True, "The device answers as the installer: it was delivered and installed."
-    if running == "sonoff":
-        return False, "The device still answers as Sonoff's firmware: the delivery did not finish."
-    return None, "The device does not answer as the new firmware yet - it may still be installing it."
+# Whether a push cut off got through: the device answers as the installer.
+evidence_pushed = helper_steps.evidence_installer_sent

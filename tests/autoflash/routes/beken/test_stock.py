@@ -10,6 +10,7 @@ from unittest import mock
 
 from tests.autoflash.routes.beken.test_beken import a_context
 from tools.autoflash import detect, errors, failures, kinds, records
+from tools.autoflash.routes import arrival, helper_steps
 from tools.autoflash.routes.beken import images, stock
 from tools.beken import fota_wrap, layouts, rbl
 from tools.ewelink import ota_push
@@ -130,15 +131,16 @@ class FromStockTests(unittest.TestCase):
             def deliver(**kwargs):
                 sent.update(kwargs)
                 kwargs["check_device"](self.DEVICE, "SN-BK7238-S61-01")
-                return ota_push.Delivery(sent=True, complete=True, bytes_served=len(kwargs["firmware"]), seconds=9.5)
+                return ota_push.Delivery(sent=True, complete=True, bytes_served=len(kwargs["firmware"]["user1.bin"]),
+                                         seconds=9.5)
 
-            with mock.patch.object(stock.firewall, "choose_port", return_value=8088), \
-                    mock.patch.object(stock.firewall, "ensure_firewall") as opened, \
+            with mock.patch.object(helper_steps.firewall, "choose_port", return_value=8088), \
+                    mock.patch.object(helper_steps.firewall, "ensure_firewall") as opened, \
                     mock.patch.object(stock.prompts, "warning_box") as warned, \
                     mock.patch.object(stock.prompts, "require_word", return_value=True), \
                     mock.patch.object(stock.output, "say"), \
                     mock.patch.object(records, "DEVICES", Path(tmp) / "devices"), \
-                    mock.patch.object(stock.time, "monotonic", side_effect=[100.0, 109.54]), \
+                    mock.patch.object(helper_steps.time, "monotonic", side_effect=[100.0, 109.54]), \
                     mock.patch.object(ota_push, "deliver", side_effect=deliver):
                 result = stock.step_push(ctx)
             opened.assert_called_once_with(ctx)   # its port let through before the device asks
@@ -151,11 +153,12 @@ class FromStockTests(unittest.TestCase):
             # firmware chosen: it writes that one.
             image, version = images.installer(S61)
             self.assertEqual((result["firmware"], result["version"]), ("installer", version))
-            self.assertEqual(sent["firmware"], fota_wrap.wrap(image, name=S61.wrapper_model, version=images.FOTA_VERSION))
-            self.assertEqual(result["bytes"], len(sent["firmware"]))
+            # One file, fetched by the name the stock updater asks for.
+            self.assertEqual(sent["firmware"],
+                             {"user1.bin": fota_wrap.wrap(image, name=S61.wrapper_model, version=images.FOTA_VERSION)})
+            self.assertEqual(result["bytes"], len(sent["firmware"]["user1.bin"]))
             self.assertEqual((sent["device_id"], sent["device_ip"], sent["listen_ip"], sent["listen_port"]),
                              ("1001234abc", "127.0.0.1", "192.0.2.2", 8088))
-            self.assertEqual(sent["names"], ("user1.bin",))
             self.assertIs(sent["live"], False)   # what it fetches is logged, never drawn over the stage line
             # The device must be as it was at B1: another model, or firmware, is refused before sending.
             with self.assertRaisesRegex(EwelinkError, "1.0.3"):
@@ -175,7 +178,7 @@ class FromStockTests(unittest.TestCase):
                 return real(ctx, firmware)
             with mock.patch.object(images, "image", side_effect=image), \
                     mock.patch.object(ota_push, "deliver", side_effect=AssertionError("nothing sent")), \
-                    mock.patch.object(stock.firewall, "ensure_firewall"):
+                    mock.patch.object(helper_steps.firewall, "ensure_firewall"):
                 with self.assertRaisesRegex(errors.Abort, "esphome image is missing"):
                     stock.step_push(ctx)
 
@@ -189,11 +192,11 @@ class FromStockTests(unittest.TestCase):
 
                 def deliver(**kwargs):
                     sent.update(kwargs)
-                    return ota_push.Delivery(sent=True, complete=True, bytes_served=len(kwargs["firmware"]),
+                    return ota_push.Delivery(sent=True, complete=True, bytes_served=len(kwargs["firmware"]["user1.bin"]),
                                              seconds=9.5)
 
-                with mock.patch.object(stock.firewall, "choose_port", return_value=8088), \
-                        mock.patch.object(stock.firewall, "ensure_firewall"), \
+                with mock.patch.object(helper_steps.firewall, "choose_port", return_value=8088), \
+                        mock.patch.object(helper_steps.firewall, "ensure_firewall"), \
                         mock.patch.object(stock.prompts, "warning_box"), \
                         mock.patch.object(stock.prompts, "require_word", return_value=True), \
                         mock.patch.object(stock.output, "say") as said, \
@@ -202,7 +205,7 @@ class FromStockTests(unittest.TestCase):
                 image, version = images.installer(S61)
                 self.assertEqual(result["firmware"], "installer")
                 # The installer alone: no marker, no record after it (N1 writes that).
-                self.assertEqual(sent["firmware"][116:], image)
+                self.assertEqual(sent["firmware"]["user1.bin"][116:], image)
                 shown = " ".join(str(call.args[0]) for call in said.call_args_list)
                 self.assertIn(f"Sending the installer {version}", shown)
                 self.assertNotIn("openbeken", shown.lower())
@@ -273,8 +276,8 @@ class FromStockTests(unittest.TestCase):
             del ctx.consented   # the go-ahead not given yet in this run
             ctx.account_device = SimpleNamespace(device_id="1001234abc")
             ctx.account_devices = lambda: [self.DEVICE]
-            common = [mock.patch.object(stock.firewall, "choose_port", return_value=8088),
-                      mock.patch.object(stock.firewall, "ensure_firewall"),
+            common = [mock.patch.object(helper_steps.firewall, "choose_port", return_value=8088),
+                      mock.patch.object(helper_steps.firewall, "ensure_firewall"),
                       mock.patch.object(stock.prompts, "warning_box"), mock.patch.object(stock.output, "say")]
             for patch in common:
                 patch.start()
@@ -302,8 +305,8 @@ class FromStockTests(unittest.TestCase):
             # network - as C2 says, not a cut off that switching it off and on
             # mends (seen on users' runs, told to switch it off and on).
             with mock.patch.object(stock.prompts, "require_word", return_value=True), \
-                    mock.patch.object(stock.firewall, "firewall_hint", return_value=["the firewall"]), \
-                    mock.patch.object(stock.firewall.prompts, "section") as shown, \
+                    mock.patch.object(helper_steps.firewall, "firewall_hint", return_value=["the firewall"]), \
+                    mock.patch.object(helper_steps.firewall.prompts, "section") as shown, \
                     mock.patch.object(ota_push, "deliver",
                                       return_value=ota_push.Delivery(sent=True, complete=False, bytes_served=0)):
                 with self.assertRaisesRegex(errors.StoppedPartWay, "fetched 0 of .*never reached this computer") \
@@ -335,9 +338,9 @@ class FromStockTests(unittest.TestCase):
             whole = ota_push.Delivery(sent=True, complete=True, bytes_served=100, seconds=9.5)
             with mock.patch.object(stock.prompts, "require_word", return_value=True), \
                     mock.patch.object(ota_push, "deliver", side_effect=[refused, whole]) as sent, \
-                    mock.patch.object(stock.arrival.prompts, "section"), \
-                    mock.patch.object(stock.arrival.prompts, "ask_choice", return_value=0), \
-                    mock.patch.object(stock.arrival, "online_in_ewelink", return_value=True):
+                    mock.patch.object(arrival.prompts, "section"), \
+                    mock.patch.object(arrival.prompts, "ask_choice", return_value=0), \
+                    mock.patch.object(arrival, "online_in_ewelink", return_value=True):
                 self.assertIn("seconds", stock.step_push(ctx))
             self.assertEqual(sent.call_count, 2)
             self.assertEqual(ctx.state.input("power_cycles"), {"by hand": 1})
