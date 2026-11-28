@@ -331,14 +331,34 @@ def download(url: str) -> bytes:
     return hostsys.download(request, timeout=60, say=output.detail)
 
 
-def obtain(path: Path | None, url: str, destination: Path) -> bytes:
-    if path is not None:
-        data = path.read_bytes()
-        source = str(path.resolve())
-    else:
-        data = download(url)
-        source = url
-    destination.write_bytes(data)
+def obtain(path: Path | None, url: str, destination: Path, what: str | None = None,
+           pin: dict[str, Any] | None = None) -> bytes:
+    """An official file, the one fetch and check every route's take: from
+    `path` where one is given, else from `url`, kept at `destination`.
+    Where `pin` (firmware.json's) is given, one kept there as pinned already
+    is taken as it is, and one fetched that is not the file pinned is
+    refused and not kept; without it, the bundle's manifest checks it after
+    (validate_official). BundleError, saying `what` could not be had (the
+    destination's name by default), where it cannot be read or fetched."""
+    if pin is not None:
+        try:
+            kept = destination.read_bytes()
+        except OSError:
+            kept = b""
+        if as_pinned(kept, pin):
+            return kept
+    try:
+        data = path.read_bytes() if path is not None else download(url)
+    except OSError as exc:
+        what = what or destination.name
+        if isinstance(getattr(exc, "reason", None), ssl.SSLCertVerificationError):
+            raise BundleError(f"could not download {what}: " + INSPECTED.format(what="GitHub's")) from exc
+        raise BundleError(f"could not download {what}: {exc}") from exc
+    source = str(path.resolve()) if path is not None else url
+    if pin is not None and not as_pinned(data, pin):
+        raise BundleError(f"{destination.name} from {source} is not the file this release pins")
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    private_write(destination, data)
     output.detail(f"Pinned {destination.name}: {len(data):,} bytes from {source}")
     return data
 
@@ -401,15 +421,10 @@ def official_files(output_dir: Path, chip: chips.Chip, release: dict[str, Any] |
     safeboot_path = output_dir / f"{chip.tasmota_prefix}-safeboot.bin"
     app_path = output_dir / f"{chip.tasmota_prefix}.bin"
     urls = release_urls(release or tasmota_pin(chip))
-    try:
-        factory_bytes = obtain(factory, urls["factory"], factory_path)
-        safeboot_bytes = obtain(safeboot, urls["safeboot"], safeboot_path)
-        app_bytes = obtain(app, urls["app"], app_path)
-    except OSError as exc:
-        if isinstance(getattr(exc, "reason", None), ssl.SSLCertVerificationError):
-            raise BundleError("could not download the official release files: "
-                              + INSPECTED.format(what="GitHub's")) from exc
-        raise BundleError(f"could not download the official release files: {exc}") from exc
+    what = "the official release files"
+    factory_bytes = obtain(factory, urls["factory"], factory_path, what)
+    safeboot_bytes = obtain(safeboot, urls["safeboot"], safeboot_path, what)
+    app_bytes = obtain(app, urls["app"], app_path, what)
     try:
         images = {"safeboot": validate_native_image(safeboot_bytes, SAFEBOOT_SIZE, "Safeboot", chip),
                   "app": validate_native_image(app_bytes, APP0_SIZE, "normal Tasmota", chip)}
@@ -517,3 +532,37 @@ def validate_official(manifest_path: Path, current_only: bool = False) -> dict[s
     require_target_table(parse_partition_sector(artifact_bytes(manifest_path, manifest, "target_table")))
     return manifest
 
+
+
+# ----------------------------------------------------------------- the ESP8266
+# Official Tasmota's ESP8266 files, by their key in firmware.json: the full
+# build and the lite one, each a whole flash's start as Tasmota publishes it
+# (Arduino's eboot in its first sector, the app from 0x1000), and the full
+# build compressed, which lite takes as its own update to it. When each is
+# written: tools/autoflash/routes/esp8266/tasmota.py. They follow the release
+# the ESP32-C3's do (tools/repo/update_firmware.py), and are fetched from that
+# release's page into the ESP8266's bundle folder, never published here.
+ESP8266_FILES = {"app": "tasmota.bin", "lite": "tasmota-lite.bin", "update": "tasmota.bin.gz"}
+# Where Tasmota keeps its settings on a 1 MB ESP8266, the sector SettingsLoad
+# reads first: EEPROM_LOCATION, the 1 MB link's _EEPROM_start, 0xFB000
+# (tasmota/tasmota_support/settings.ino line 210 in 16.0.0, its flash map at
+# lines 157-185). Its own update stages a new image below it, from the end
+# of the app it runs (Arduino's Updater: the new image's size, rounded up to
+# a sector, below _FS_start, which on 1 MB is the same 0xFB000).
+ESP8266_SETTINGS_AT = 0xFB000
+
+
+def as_pinned(data: bytes, pin: dict[str, Any]) -> bool:
+    """Whether `data` is the file `pin` (firmware.json's) names, by its size and SHA-256."""
+    return len(data) == pin["size"] and sha256_bytes(data) == pin["sha256"]
+
+
+def pinned_file(chip: chips.Chip, name: str) -> bytes:
+    """One file of the official release pinned for `chip` (firmware.json's
+    `files`, by its key `name`), from its bundle folder on this computer
+    (Chip.bundle_file), fetched from the release's page where it is not
+    there, or not the file pinned; checked against the pin either way
+    (obtain). BundleError where it cannot be had."""
+    release = tasmota_pin(chip)
+    pin = release["files"][name]
+    return obtain(None, release_urls(release)[name], chip.bundle_file(pin["name"]), pin["name"], pin)

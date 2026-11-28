@@ -768,5 +768,68 @@ class BluetoothTests(unittest.TestCase):
         self.assertRegex(libretiny, r"\ncustom_options\.sys_config#h =\n(    \S+\n)*    CFG_SUPPORT_BLE=0\n")
 
 
+class Esp8266TasmotaTests(unittest.TestCase):
+    """Official Tasmota's ESP8266 files checked as the route writes them
+    (check_esp8266_tasmota). Made-up files of the right shapes."""
+
+    @staticmethod
+    def files(lite: int = 0x7E000, app: int = 0xA2000) -> dict[str, bytes]:
+        def image(size: int, fill: bytes) -> bytes:
+            body = bytearray(fill * size)
+            body[0], body[0x1000] = 0xE9, 0xE9
+            return bytes(body)
+        import gzip
+        full = image(app, b"\x01")
+        return {"app": full, "lite": image(lite, b"\x02"), "update": gzip.compress(full)}
+
+    def test_the_pinned_shapes_pass(self):
+        uf.check_esp8266_tasmota(self.files())
+
+    def test_lite_must_end_below_user2(self):
+        with self.assertRaisesRegex(uf.UpdateError, "past user2 at 0x81000"):
+            uf.check_esp8266_tasmota(self.files(lite=0x81001))
+
+    def test_each_image_is_eboot_then_an_app(self):
+        files = self.files()
+        files["lite"] = b"\xea" + files["lite"][1:]
+        with self.assertRaisesRegex(uf.UpdateError, "tasmota-lite.bin is not eboot's sector"):
+            uf.check_esp8266_tasmota(files)
+
+    def test_the_update_is_the_full_build_compressed(self):
+        files = self.files()
+        files["update"] = files["lite"]
+        with self.assertRaisesRegex(uf.UpdateError, "not gzip"):
+            uf.check_esp8266_tasmota(files)
+        import gzip
+        files["update"] = gzip.compress(files["lite"])
+        with self.assertRaisesRegex(uf.UpdateError, "is not tasmota.bin compressed"):
+            uf.check_esp8266_tasmota(files)
+
+    def test_lite_has_room_to_stage_the_update_before_its_settings(self):
+        import gzip
+        import random
+        files = self.files()
+        # A full build that does not compress: its update takes as much room as it.
+        noise = bytearray(random.Random(1).randbytes(0x7D000))
+        noise[0], noise[0x1000] = 0xE9, 0xE9
+        files["app"], files["update"] = bytes(noise), gzip.compress(bytes(noise))
+        with self.assertRaisesRegex(uf.UpdateError, "no room to stage tasmota.bin.gz"):
+            uf.check_esp8266_tasmota(files)
+
+    def test_it_follows_the_esp32c3s_release_and_pins_each_file(self):
+        files = self.files()
+        names = {f"https://github.com/arendst/Tasmota/releases/download/v16.0.0/{name}": files[key]
+                 for key, name in uf.ESP8266_FILES.items()}
+        pins = {"espressif": {"esp32c3": {"tasmota": {"version": "16.0.0", "tag": "v16.0.0", "commit": "c" * 40}}}}
+        with mock.patch.object(uf, "download", side_effect=names.__getitem__), mock.patch("builtins.print"):
+            uf.esp8266_tasmota(pins)
+        pinned = pins["espressif"]["esp8266"]["tasmota"]
+        self.assertEqual((pinned["version"], pinned["tag"], pinned["commit"]), ("16.0.0", "v16.0.0", "c" * 40))
+        self.assertEqual({key: (file["name"], file["size"]) for key, file in pinned["files"].items()},
+                         {key: (name, len(files[key])) for key, name in uf.ESP8266_FILES.items()})
+        self.assertIs(uf.OTHER_CHIPS_TASMOTA["esp8266"], uf.esp8266_tasmota)
+        self.assertEqual(uf.CHIP_FAMILY["esp8266"], "espressif")
+
+
 if __name__ == "__main__":
     unittest.main()

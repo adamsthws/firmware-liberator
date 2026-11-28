@@ -44,6 +44,12 @@
         the same for the BK7238: its bridge, built on LibreTiny from this
         repository's sources, the rt_ota image the stock updater installs
 
+    python3 tools/repo/update_firmware.py esp8266 [tasmota]
+        the same for the ESP8266: official Tasmota's ESP8266 files (its full
+        build, lite build and the full one compressed) pinned from the release
+        the ESP32-C3's are, each checked as the route writes it; the tasmota
+        command pins them with the rest
+
     python3 tools/repo/update_firmware.py retire
         take out of artifacts/ what no part publishes any more (RETIRED): each
         file, its pin, its SHA256SUMS line, its .gitignore exception and its
@@ -74,6 +80,7 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import datetime as dt
+import gzip
 import json
 import os
 import re
@@ -88,15 +95,18 @@ from typing import Any, Callable
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from tools.autoflash import imprint, kinds, records, run_record, tasmota_settings, wifi_security  # noqa: E402
+from tools.autoflash import imprint, kinds, plans, records, run_record, tasmota_settings, wifi_security  # noqa: E402
 from tools.autoflash.routes.espressif import helper, images  # noqa: E402
 from tools.espressif import build_vendor_ota, chips, layouts  # noqa: E402
 from tools.beken import layouts as beken_layouts, rbl, stock_app, uf2  # noqa: E402
 from tools.espressif.tasmota_release import (  # noqa: E402
     APP0_OFFSET,
     APP0_SIZE,
+    ESP8266_FILES,
+    ESP8266_SETTINGS_AT,
     SAFEBOOT_OFFSET,
     SAFEBOOT_SIZE,
+    SECTOR_SIZE,
     OFFICIAL_PARTITIONS,
     TABLE_OFFSET,
     TABLE_SIZE,
@@ -1236,23 +1246,74 @@ def in_builder(script: str, *volumes: str) -> None:
     docker("run", "--rm", *mounts, firmware_builder(), "sh", "-ec", script)
 
 
-def esp32_tasmota(pins: dict[str, Any]) -> None:
-    """Official Tasmota's ESP32 files, of the release the ESP32-C3's are pinned to."""
+def follow_esp32c3_tasmota(pins: dict[str, Any], chip: chips.Chip, names: dict[str, str],
+                           check: Callable[[dict[str, bytes]], None]) -> tuple[dict[str, Any], dict[str, bytes]]:
+    """Official Tasmota's files for `chip`, by their key in firmware.json and
+    their `names` on the release's page, of the release the ESP32-C3's are
+    pinned to: each fetched, all of them checked (`check`, UpdateError for
+    any that is not as the route takes it), then pinned in the chip's
+    section. The release and the files."""
     release = pins["espressif"]["esp32c3"]["tasmota"]
-    names = {"factory": "tasmota32.factory.bin", "safeboot": "tasmota32-safeboot.bin", "app": "tasmota32.bin"}
     base = f"https://github.com/{TASMOTA_REPO}/releases/download"
     files = {key: download(f"{base}/{release['tag']}/{name}") for key, name in names.items()}
-    check_tasmota_files(files, chips.ESP32)
-    section = espressif_section(pins, chips.ESP32.key)
+    check(files)
+    section = espressif_section(pins, chip.key)
     section["tasmota"] = {"version": release["version"], "tag": release["tag"], "commit": release["commit"],
                           "files": {key: {"name": names[key], "size": len(data), "sha256": sha256_bytes(data)}
                                     for key, data in files.items()}}
+    return release, files
+
+
+def esp32_tasmota(pins: dict[str, Any]) -> None:
+    """Official Tasmota's ESP32 files, of the release the ESP32-C3's are pinned to."""
+    names = {"factory": "tasmota32.factory.bin", "safeboot": "tasmota32-safeboot.bin", "app": "tasmota32.bin"}
+    release, _ = follow_esp32c3_tasmota(pins, chips.ESP32, names, lambda files: check_tasmota_files(files, chips.ESP32))
     print(f"  Tasmota {release['version']}: pinned")
+
+
+def check_esp8266_tasmota(files: dict[str, bytes]) -> None:
+    """Official Tasmota's ESP8266 files (tasmota_release.ESP8266_FILES) as the
+    route writes them (tools/autoflash/routes/esp8266/tasmota.py): the full
+    build and the lite one each eboot's sector, then the app at 0x1000;
+    the lite one ending below user2, where the installer runs for option A;
+    the update the full build compressed, and room for lite's own update to
+    stage it, between lite's end and Tasmota's settings. Where the full build
+    ends against the installer's high link is the run's to check: the link
+    is the installer build's (build.json)."""
+    from tools.espressif import esp8266_boot
+    for key in ("app", "lite"):
+        try:
+            plans.eboot_then_app(ESP8266_FILES[key], files[key])
+        except plans.PlanError as exc:
+            raise UpdateError(str(exc)) from exc
+    user2 = esp8266_boot.layout_of(esp8266_boot.PROBE_SIZE_MAP).user2
+    lite_end = -(-len(files["lite"]) // SECTOR_SIZE) * SECTOR_SIZE
+    if lite_end > user2:
+        raise UpdateError(f"{ESP8266_FILES['lite']} ends at 0x{lite_end:x}, past user2 at 0x{user2:x}, where the "
+                          "installer writes it from")
+    try:
+        inflated = gzip.decompress(files["update"])
+    except (OSError, EOFError) as exc:
+        raise UpdateError(f"{ESP8266_FILES['update']} is not gzip: {exc}") from exc
+    if inflated != files["app"]:
+        raise UpdateError(f"{ESP8266_FILES['update']} is not {ESP8266_FILES['app']} compressed")
+    staged = -(-len(files["update"]) // SECTOR_SIZE) * SECTOR_SIZE
+    if lite_end + staged > ESP8266_SETTINGS_AT:
+        raise UpdateError(f"{ESP8266_FILES['lite']} has no room to stage {ESP8266_FILES['update']} in front of its "
+                          f"settings at 0x{ESP8266_SETTINGS_AT:x}")
+
+
+def esp8266_tasmota(pins: dict[str, Any]) -> None:
+    """Official Tasmota's ESP8266 files, of the release the ESP32-C3's are
+    pinned to, checked as the route writes them (check_esp8266_tasmota)."""
+    release, files = follow_esp32c3_tasmota(pins, chips.ESP8266, ESP8266_FILES, check_esp8266_tasmota)
+    print(f"  Tasmota {release['version']}: pinned; the full build ends at 0x{len(files['app']):x}, which the "
+          "installer's high link must start past")
 
 
 # The Tasmota of each chip but the ESP32-C3's, by its section in firmware.json:
 # each follows the ESP32-C3's release when the tasmota command moves it.
-OTHER_CHIPS_TASMOTA = {"esp32": esp32_tasmota}
+OTHER_CHIPS_TASMOTA = {"esp32": esp32_tasmota, "esp8266": esp8266_tasmota}
 
 
 # Bluetooth is left out of every helper build: the tool never uses it, and on
@@ -1491,9 +1552,10 @@ ESP32_PARTS = {"tables": esp32_tables, "template": esp32_template, "tasmota": es
                "bootloader": esp32_bootloader}
 ESP32C3_PARTS = {"bridge": esp32c3_bridge}
 BK7238_PARTS = {"bridge": bk7238_bridge}
-CHIP_PARTS = {"esp32": ESP32_PARTS, "esp32c3": ESP32C3_PARTS, "bk7238": BK7238_PARTS}
+ESP8266_PARTS = {"tasmota": esp8266_tasmota}
+CHIP_PARTS = {"esp32": ESP32_PARTS, "esp32c3": ESP32C3_PARTS, "bk7238": BK7238_PARTS, "esp8266": ESP8266_PARTS}
 # Each chip's family, the part of firmware.json its pins are in.
-CHIP_FAMILY = {"esp32": "espressif", "esp32c3": "espressif", "bk7238": "beken"}
+CHIP_FAMILY = {"esp32": "espressif", "esp32c3": "espressif", "bk7238": "beken", "esp8266": "espressif"}
 
 
 def table_from(value: str) -> tuple[str, Path]:
@@ -2042,6 +2104,9 @@ def main(argv: list[str] | None = None) -> int:
     bk7238 = commands.add_parser("bk7238", help="what the BK7238's devices need beyond the other commands")
     bk7238.add_argument("parts", nargs="*", help=f"of {', '.join(BK7238_PARTS)} (default: all of them)")
     bk7238.set_defaults(run=command_chip, table_from=[])
+    esp8266 = commands.add_parser("esp8266", help="what the ESP8266's devices need beyond the other commands")
+    esp8266.add_argument("parts", nargs="*", help=f"of {', '.join(ESP8266_PARTS)} (default: all of them)")
+    esp8266.set_defaults(run=command_chip, table_from=[])
     commands.add_parser("retire", help="take out of artifacts/ what no part publishes any more").set_defaults(
         run=command_retire)
     openbeken = commands.add_parser("openbeken", help="build and publish OpenBeken for a Beken device")

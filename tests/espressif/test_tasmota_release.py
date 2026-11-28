@@ -155,5 +155,55 @@ class BuildOfficialTests(unittest.TestCase):
         self.assertFalse((self.out / "manifest.json").exists())
 
 
+class Esp8266FileTests(unittest.TestCase):
+    """The ESP8266's files of the release pinned (pinned_file): kept in its
+    bundle folder, fetched where missing or not as pinned. Made-up files."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.data = b"\xe9" + b"made-up tasmota" * 100
+        release = {"version": "16.0.0", "tag": "v16.0.0", "commit": "c" * 40,
+                   "files": {"app": {"name": "tasmota.bin", "size": len(self.data),
+                                     "sha256": hashlib.sha256(self.data).hexdigest()}}}
+        from tools.autoflash import records
+        for patch in (mock.patch.object(records, "CAPTURES", Path(directory.name)),
+                      mock.patch.object(migration, "tasmota_pin", return_value=release),
+                      mock.patch.object(migration.output, "detail")):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.path = chips.ESP8266.bundle_file("tasmota.bin")
+
+    def test_one_missing_is_fetched_from_the_releases_page_and_kept(self):
+        with mock.patch.object(migration, "download", return_value=self.data) as fetched:
+            self.assertEqual(migration.pinned_file(chips.ESP8266, "app"), self.data)
+        fetched.assert_called_once_with("https://github.com/arendst/Tasmota/releases/download/v16.0.0/tasmota.bin")
+        self.assertEqual(self.path.read_bytes(), self.data)
+        self.assertEqual(self.path.parent.name, "tasmota-esp8266")
+        with mock.patch.object(migration, "download", side_effect=AssertionError("not fetched again")):
+            self.assertEqual(migration.pinned_file(chips.ESP8266, "app"), self.data)
+
+    def test_one_kept_that_is_not_the_file_pinned_is_fetched_again(self):
+        self.path.parent.mkdir(parents=True)
+        self.path.write_bytes(self.data[:-1] + b"\0")
+        with mock.patch.object(migration, "download", return_value=self.data):
+            self.assertEqual(migration.pinned_file(chips.ESP8266, "app"), self.data)
+        self.assertEqual(self.path.read_bytes(), self.data)
+
+    def test_a_download_not_the_file_pinned_is_refused_and_not_kept(self):
+        with mock.patch.object(migration, "download", return_value=self.data + b"\0"), \
+                self.assertRaisesRegex(migration.BundleError, "not the file this release pins"):
+            migration.pinned_file(chips.ESP8266, "app")
+        self.assertFalse(self.path.exists())
+        with mock.patch.object(migration, "download", side_effect=OSError("made-up network failure")), \
+                self.assertRaisesRegex(migration.BundleError, "could not download tasmota.bin: made-up"):
+            migration.pinned_file(chips.ESP8266, "app")
+
+    def test_the_esp8266_is_a_chip_of_its_own_outside_the_espressif_routes(self):
+        self.assertIs(chips.of("esp8266"), chips.ESP8266)
+        self.assertNotIn(chips.ESP8266, chips.ALL)
+        self.assertEqual((chips.ESP8266.config_version, chips.ESP8266.chip_id), (0, None))
+
+
 if __name__ == "__main__":
     unittest.main()

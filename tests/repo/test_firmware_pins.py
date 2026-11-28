@@ -31,7 +31,8 @@ class LayoutTests(unittest.TestCase):
     """Each family's pins are kept alike: by what they belong to (a chip, which
     every device on it shares, or a device), then by firmware."""
 
-    FAMILIES = {"espressif": {chip.key for chip in chips.ALL}, "beken": {uf.READOUT_BUILD, *uf.BEKEN_CHIPS}}
+    FAMILIES = {"espressif": {chip.key for chip in (*chips.ALL, chips.ESP8266)},
+                "beken": {uf.READOUT_BUILD, *uf.BEKEN_CHIPS}}
 
     def test_firmware_json_holds_each_family_and_nothing_else(self):
         self.assertLessEqual(set(PINS) - {"about", "hold"}, set(self.FAMILIES))
@@ -177,6 +178,15 @@ class TasmotaPinTests(unittest.TestCase):
 
     def test_the_release_takes_the_record_the_conversion_writes(self):
         self.assertEqual(TASMOTA["cfg_holder"], tasmota_settings.CFG_HOLDER)
+
+    def test_the_esp8266s_files_are_of_the_esp32c3s_release(self):
+        from tools.espressif.tasmota_release import ESP8266_FILES, release_urls
+        esp8266 = ESPRESSIF[chips.ESP8266.key]["tasmota"]
+        self.assertEqual({key: esp8266[key] for key in ("version", "tag", "commit")},
+                         {key: TASMOTA[key] for key in ("version", "tag", "commit")})
+        self.assertEqual({key: file["name"] for key, file in esp8266["files"].items()}, ESP8266_FILES)
+        self.assertEqual(release_urls(esp8266)["app"],
+                         f"https://github.com/arendst/Tasmota/releases/download/{TASMOTA['tag']}/tasmota.bin")
 
 
 # ESPHome reads a current transformer as one from 2026.11.0 (esphome#7836,
