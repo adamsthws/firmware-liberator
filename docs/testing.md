@@ -537,7 +537,10 @@ official Tasmota updated from the release before; `update>esphome`, this
 project's ESPHome updated from as an earlier release of the tool installed
 it; and `nobackup>sonoff`, Tasmota to Sonoff on a computer with no backup,
 which puts Sonoff's firmware together with the identity the device kept and
-is faulted where it differs, at R1 and R2.
+is faulted where it differs, at R1 and R2. A device whose identity only its
+backup holds (a BASICR4: `Kind.ais_sdk`) has no `nobackup>sonoff`: there the
+tool stops before anything is written, as it should, so R1 never comes
+(`fault_suite.routes_out`).
 
 **Steps.** Each step that writes to or waits on the device, held to the
 tool's own by a unit test.
@@ -899,8 +902,8 @@ the runs of earlier releases and `update>esphome` are left out, and
 `update>tasmota` too until `firmware.json` pins a Tasmota release before the
 current one for its chip (`fault_suite.routes_out`). The TH Elite has 1,244
 scenarios, its helper starting in `ota_1`; the BASICR4, its helper starting
-there too, with its fctry and its table at 0xC000 to write back,
-1,288.
+there too, with its fctry and its table at 0xC000 to write back and no
+`nobackup>sonoff`, 1,236.
 
 **Which slot Sonoff's firmware runs from** shapes the routes. On the S60's
 public dump (`public_dump.DUMPS`, its test copy `12:34:56:e3:2d:f0`) it runs

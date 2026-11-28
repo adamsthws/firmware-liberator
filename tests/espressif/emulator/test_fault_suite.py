@@ -3119,6 +3119,37 @@ class DeviceRoutesTests(unittest.TestCase):
                     self.assertIn(f"{route} skipped: ", said)
         self.assertFalse(fs.earlier_tasmota_pins(kinds.SONOFF_POW_ELITE))   # the pins as this test takes them
 
+    def test_no_backup_routes_are_listed_only_where_the_tool_goes_back_without_one(self):
+        # Seen: on a BASICR4 every nobackup>sonoff scenario NOT-REACHED, the
+        # tool stopping before anything was written, as it does by design.
+        from types import SimpleNamespace
+        from tools.autoflash.errors import Abort
+        from tools.autoflash.routes.espressif import identity
+        for kind in (k for k in kinds.EVERY if k.family == "espressif"):
+            with self.subTest(kind=kind.key), mock.patch.object(kinds, "of_run", return_value=kind), \
+                    mock.patch.object(identity, "kept_in_sector", return_value=object()):
+                try:
+                    espressif.sonoff_without_backup(SimpleNamespace(state=None), "tasmota")
+                    goes_back = True
+                except Abort:
+                    goes_back = False
+                _, ids = self.routes_of(kind)
+                self.assertEqual(any(i.startswith("nobackup>") for i in ids), goes_back)
+                self.assertEqual("nobackup>sonoff" in fs.routes_out(kind), not goes_back)
+
+    def test_prep_makes_the_no_backup_start_only_where_the_device_has_its_route(self):
+        for kind, made in ((kinds.SONOFF_S60, True), (kinds.SONOFF_BASICR4, False)):
+            with self.subTest(kind=kind.key), mock.patch.object(fs, "DEVICE", kind), \
+                    mock.patch.object(fs, "ROUTES", fs.routes_for(kind)), \
+                    mock.patch.object(fs, "make_start"), mock.patch.object(fs, "helper_started"), \
+                    mock.patch.object(fs, "converted_start", return_value=Path(os.devnull)), \
+                    mock.patch.object(Path, "write_text"), mock.patch.object(fs.prune_captures, "suggest"), \
+                    mock.patch.object(fs, "no_backup_start") as no_backup, mock.patch("builtins.print") as said:
+                fs.prep()
+            self.assertEqual(no_backup.called, made)
+            self.assertEqual("nobackup>sonoff skipped: " in " ".join(str(c.args[0]) for c in said.call_args_list),
+                             not made)
+
     def test_the_identity_is_kept_on_each_route_that_keeps_it(self):
         _, ids = self.routes_of(kinds.SONOFF_S60)
         # On a move, the identity goes with the firmware's writes, as from
