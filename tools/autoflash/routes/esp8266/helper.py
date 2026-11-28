@@ -1,0 +1,541 @@
+"""Every ESP8266 route from Sonoff's firmware, carried out by the helper
+(firmware/helper/esp8266/), which Sonoff's own updater installs into the app
+slot it is not running from (B2): found on the Wi-Fi, or on its own network
+given the Wi-Fi there, and keeping the run's record (N1); the whole flash
+backed up before anything is written (B4); then, where boot.bin is one the
+probe was tried on, moved to its high link, which leaves the rest of the
+flash free for the firmware to come (L1).
+
+The ESP8266 difference: boot.bin, not a partition table, chooses what starts,
+by the boot parameter at the head of the SDK's parameters. Sonoff's firmware
+stays whole in its own slot until the first move writes over it, and the
+helper selects it again as it starts (layout_startup in
+firmware/helper/esp8266/main/layout_esp8266.c), so until then a power cycle
+brings Sonoff's firmware back. The high link is reached only through boot.bin's
+"enhanced" mode, known only from the versions the probe was run on
+(tools/espressif/esp8266_boot.py, start_plan): any other boot.bin keeps the
+helper where Sonoff's updater put it, and the firmware to come is written
+from there (option A).
+"""
+
+from __future__ import annotations
+
+import time
+from typing import Any, Callable, TYPE_CHECKING
+
+from tools.autoflash import (helper_protocol, hostsys, kinds, output, plans, prompts, records, run_record, runs,
+                             setup_network)
+from tools.autoflash.errors import Abort
+from tools.autoflash.helper_protocol import Helper
+from tools.autoflash.routes import helper_steps
+from tools.autoflash.routes.esp8266 import images
+from tools.autoflash.routes.helper_steps import facts, found_running, reach, said_cut_off
+from tools.autoflash.state import ATTEMPTED, DONE
+from tools.espressif import dump_stock_flash, esp8266_boot, esp8266_stores
+
+if TYPE_CHECKING:
+    from tools.autoflash.context import Context
+
+SECTOR = plans.SECTOR
+# How long the installer has to start once B2 has sent it, or once it
+# restarts into another link: boot.bin starting it, then its join of the
+# Wi-Fi - well under a minute in the emulator - with room for a slow router.
+# Only then is its own network looked for (installer.reach_bridge).
+STARTS_WITHIN = 180.0
+# What /info says sector 0 holds where it is boot.bin (plat_info_chip).
+BOOT_BIN = "0x0 boot.bin"
+# The most read from the helper at once: each range is checked against the
+# helper's hash of it, and one that fails is read again, costing no more than
+# this. Reads of 0x40000 come whole in the emulator.
+READ_RANGE = 0x8000
+# The run's record of what L1 found of boot.bin and chose, for its report
+# (report_data.esp8266_boot): boot.bin's version (None where it prints none)
+# and its sector 0's SHA-256 as esp8266_boot.sector_hash masks it; the plan,
+# one of PLANS, and why, one of REASONS.
+BOOT = "esp8266_boot"
+PLANS = ("high", "option-a")
+REASONS = {
+    # The probe started the high link: boot.bin reads enhanced mode.
+    "probed": "the probe found boot.bin starts the high link",
+    # The probe started the helper's own link: boot.bin fell back to it, its
+    # high link not loaded. Every boot.bin the probe runs on reads enhanced
+    # mode (docs/espressif-research.md), so not one read in normal mode.
+    "fell-back": "boot.bin fell back to user1, its high link not loaded in enhanced mode",
+    # boot.bin is not one the probe was run on, or none, by its version and hash.
+    "unlisted": "boot.bin is not one the probe was run on",
+    # Its boot parameter is not of its own version, which the probe keeps.
+    "parameter": "its boot parameter is not of boot.bin's own version",
+    # Not the flash layout the probe was run on (size map 2, 1 MB).
+    "layout": "its flash is not laid out as the probe was run on",
+}
+
+
+def layout_of(ctx: Context) -> esp8266_boot.Layout:
+    return images.LAYOUTS[kinds.of_run(ctx.state).layout]
+
+
+def keep_record(ctx: Context, helper: Helper, complete: bool = False) -> None:
+    """The run's record kept on the device (helper_steps.keep_record), in the
+    tail past every link, where /info says."""
+    helper_steps.keep_record(ctx, helper, layout_of(ctx).size, complete)
+
+
+def link_name(info: dict[str, str], line: str = "running slot") -> str:
+    """The link the helper says it runs from ("user2"), from /info; or with
+    `line` "fallback slot", the one Sonoff's firmware starts from after a
+    power cycle."""
+    return info.get(line, "").partition(" at ")[0] or "an unknown link"
+
+
+# ------------------------------------------------------------------- N1
+
+
+@said_cut_off
+def step_installer_check(ctx: Context) -> dict[str, Any]:
+    """N1 - the installer started and on the Wi-Fi, found as every family's
+    is (helper_steps.wait_for_installer, reach), its record of the run
+    written on it; then checked: this kind's chip, boot.bin in sector 0,
+    and running from one of its links. Where it said so, Sonoff's firmware
+    starts after a power cycle: the helper selected it again as it started,
+    and nothing has written over it."""
+    started = time.monotonic()
+    helper_steps.wait_for_installer(ctx, STARTS_WITHIN)
+    helper = reach(ctx)
+    info = helper.info()
+    kind = kinds.of_run(ctx.state)
+    chip = facts(info)[0]
+    if chip != kind.chip:
+        raise Abort(f"the installer did not answer as a device this tool converts: it is on a "
+                    f"{chip or 'chip it does not name'}, not the {kind.name}'s {kind.chip}")
+    if info.get("bootloader") != BOOT_BIN:
+        raise Abort("the device is not laid out as this tool expects: the installer says sector 0 holds no "
+                    "boot.bin, which every step after this needs. Nothing has been written: switch the device off "
+                    "and on to go back to its Sonoff firmware")
+    keep_record(ctx, helper)
+    version = helper_protocol.version_of(info.get("name", ""))
+    seconds = round(time.monotonic() - started, 1)
+    where = ("on its own network" if helper.host == setup_network.SETUP_HOST
+             else f"on your Wi-Fi at {helper.host}")
+    output.say(f"    The installer answered {where} after {seconds}s, from its {link_name(info)} link.")
+    back = helper_protocol.fallback_address(info) is not None
+    output.log_only(f"    After a power cycle the device starts {'its Sonoff firmware' if back else 'the installer'}.")
+    return {"seconds": seconds, "version": ".".join(map(str, version or ())), "link": link_name(info),
+            "sonoff_next": back, **({"sonoff_in": link_name(info, "fallback slot")} if back else {}),
+            **({"own_network": True} if helper.host == setup_network.SETUP_HOST else {})}
+
+
+# ------------------------------------------------------------------- B4
+
+# Every step that writes over Sonoff's firmware: once one has begun, there is
+# no backup of it to take. Each begins only once backed_up_or_waived says so.
+AFTER_BACKUP = ("L1",)
+# The backup outcomes (records.BACKUP_OUTCOMES) after which a step may write
+# over Sonoff's firmware: a backup kept, this run or before; none wanted
+# (--no-backup); or one of those steps begun already, past this check.
+WRITE_OVER_SONOFF = ("saved", "existing", "not wanted", "not taken")
+# Set where the person answered "Carry on without a backup" (installer.backup_failed).
+WITHOUT_BACKUP = "backup_waived"
+
+
+def backed_up_or_waived(ctx: Context) -> bool:
+    """Whether Sonoff's firmware may be written over: on an ESP8266 there is no
+    way back to it without the device's own backup, as the chip seal at
+    0xF8000 binds it to its chip (routes.esp8266.sonoff_without_backup gives
+    none). Only a backup kept, or the person's own choice to go without one:
+    --no-backup, or the answer at a backup that would not come."""
+    if ctx.state.input("backup_outcome") in WRITE_OVER_SONOFF or ctx.state.input(WITHOUT_BACKUP):
+        return True
+    return bool(getattr(getattr(ctx, "args", None), "no_backup", False))
+
+
+def stopped_without_backup(ctx: Context) -> Abort:
+    """The stop before anything writes over Sonoff's firmware with no backup of
+    it: where the installer is, and where Sonoff's firmware starts after a
+    power cycle, as N1 found it - the installer selected it again as it
+    started (layout_startup), and nothing has written over it since."""
+    found = (ctx.state.data.get("steps", {}).get("N1", {}).get("result") or {})
+    where = found.get("link", "its own link")
+    if found.get("sonoff_next"):
+        back = (f"The installer is in {where}, Sonoff's firmware untouched in {found.get('sonoff_in')}: switch the "
+                "device off and on to go back to it, or")
+    else:
+        back = (f"The installer is in {where}, Sonoff's firmware untouched, though the installer did not say it "
+                "starts after a power cycle:")
+    return Abort("its Sonoff firmware was not backed up, and an ESP8266 has no way back to it without its own "
+                 f"backup, so nothing was written over it. {back} run this again to try the backup again "
+                 "(--no-backup goes on without one)")
+
+
+def read_flash(host: str, kept: dict[int, bytes]) -> bytes:
+    """The whole flash from the installer at `host`, range by range, each
+    checked against the device's own hash of it, those in `kept` from a read
+    cut off before not read again (dump_stock_flash.read_ranges, as the
+    Espressif backup reads it), then the whole checked against the device's
+    hash of all of it."""
+    helper = Helper(host)
+    moved = output.MovedShare("backup")
+
+    def progress(done: int, total: int) -> None:
+        output.progress(f"backing up: {done // 1024:,} of {total // 1024:,} KiB")
+        moved(done, total)
+
+    try:
+        flash = dump_stock_flash.read_ranges(helper, kept, progress, READ_RANGE)
+        whole = helper.sha256(0, len(flash))
+    except (helper_protocol.HelperError, helper_protocol.Refused) as exc:
+        raise dump_stock_flash.IncompleteDump(str(exc)) from exc
+    finally:
+        output.progress_clear()
+    if plans.sha256(flash) != whole:
+        kept.clear()
+        raise dump_stock_flash.IncompleteDump("what arrived is not what is on the device, by its own SHA-256")
+    return flash
+
+
+def flash_facts(flash: bytes, size: int) -> dict[str, Any]:
+    """What a backup of an ESP8266 flash is checked for and keeps in its
+    manifest: boot.bin's version and hash (esp8266_boot.sector_hash), the
+    station MAC in the live SDK parameters, and which user slot holds an
+    image. ValueError for one not the layout's `size`: a read short of it,
+    by a wrong /info, lacks the chip seal at 0xF8000 that binds Sonoff's
+    firmware to the chip, and would be no way back."""
+    if len(flash) != size:
+        raise ValueError(f"{len(flash):,} bytes, not the {size:,} of this device's flash")
+    sector0 = flash[:SECTOR]
+    live = esp8266_boot.live_params(flash)
+    mac = flash[live + esp8266_boot.PARAMS_STATION_MAC:live + esp8266_boot.PARAMS_STATION_MAC + 6]
+    at = esp8266_boot.layout(flash)
+    return {"boot_version": esp8266_boot.boot_version(sector0), "boot_sha256": esp8266_boot.sector_hash(sector0),
+            "station_mac": ":".join(f"{byte:02x}" for byte in mac),
+            "images": [f"0x{slot:x}" for slot in (esp8266_boot.USER1, at.user2) if flash[slot] == 0xEA]}
+
+
+def chip_mac(host: str) -> str | None:
+    """The chip's own MAC, as the installer at `host` answers with it: the
+    station MAC from the chip's OTP (plat_mac; the helper sets no other), as
+    this computer's neighbour table has it. None on the installer's own
+    network, where it answers from its access point, whose MAC is not the
+    chip's, or where it is not known."""
+    if host == setup_network.SETUP_HOST:
+        return None
+    return hostsys.mac_of(host)
+
+
+def back_up_stock(ctx: Context, host: str) -> str:
+    """The device's whole flash, Sonoff's firmware and all, kept before
+    anything writes over it, as the Espressif route's C3 keeps it: read in
+    rounds, the person asked whether to go on without one where it will not
+    come (installer.read_in_rounds), and never written again once kept
+    (records.save_esp8266_backup). Returns how it went, a
+    records.BACKUP_OUTCOMES key."""
+    from tools.autoflash.routes.espressif import installer   # it builds on the shared steps
+    output.event("phase", phase="backup")
+    output.say("Backing up the device's Sonoff firmware - about a minute...")
+    # Unattended, a backup that will not come is not gone on without: the
+    # run stops before anything writes over Sonoff's firmware (step_backup).
+    read = installer.read_in_rounds(ctx, host, read_flash, "B4", carry_on_unattended=False)
+    if isinstance(read, str):
+        if read == "failed" and not prompts.UNATTENDED:
+            ctx.state.set_input(WITHOUT_BACKUP, True)   # "Carry on without a backup", the person's answer
+        return read
+    host, flash = read
+    try:
+        found = flash_facts(flash, layout_of(ctx).size)
+    except ValueError as exc:
+        output.tell(f"    The flash read is not laid out as an ESP8266 Sonoff's is ({exc}): it is not kept as a "
+                    "backup.")
+        return "failed"
+    # Filed under the chip's MAC, as the Espressif route files it (its
+    # eFuses'), never the SDK parameters' station MAC, which the flash may
+    # hold for another chip; eWeLink's where the chip's cannot be told.
+    known, chip = ctx.state.input("device_mac"), chip_mac(host)
+    mac = chip or known
+    if mac is None:
+        output.tell("    The device's MAC could not be told, so the flash read is not kept as a backup.")
+        return "failed"
+    if known and records.folder_name(known) != records.folder_name(mac):
+        output.say(f"    eWeLink reported {known} for the device; its chip says {mac}, which is used.")
+    if hasattr(ctx, "file_under_device"):
+        ctx.file_under_device(mac)  # if B1 could not tell its MAC
+    kind = kinds.of_run(ctx.state)
+    out, _ = records.save_esp8266_backup(mac, flash, found, ctx.state.input("stock_version"), kind=kind.name)
+    ctx.state.set_input("stock_backup", runs.display_path(out))
+    note_boot(ctx, flash[:SECTOR])
+    output.say(f"    {len(flash):,} bytes, byte for byte the device's by its own SHA-256; boot.bin "
+               f"{found['boot_version'] or '(no version)'}.")
+    output.say(f"    Saved in {runs.display_path(out)}, under {'its chip' if chip else 'eWeLink'}'s MAC (private: it "
+               "holds the")
+    output.say("    Wi-Fi password).")
+    return "saved"
+
+
+@said_cut_off
+def step_backup(ctx: Context) -> dict[str, Any]:
+    """B4 - the device's Sonoff firmware, kept whole before anything writes over
+    it (back_up_stock), the run's record written first, as C3 writes it, and
+    again once the backup is kept. Its stage is "skipped" when no backup could
+    be taken where the person chose to go on without one; otherwise the run
+    stops here, Sonoff's firmware untouched (backed_up_or_waived)."""
+    from tools.autoflash.routes.espressif import installer   # it builds on the shared steps
+    if any(ctx.state.status(step) in (DONE, ATTEMPTED) for step in AFTER_BACKUP):
+        output.say("    Its Sonoff firmware is written over already, so there is no backup to take.")
+        outcome = "not taken"
+    elif skip := installer.backup_not_needed(ctx):
+        outcome, message = skip
+        output.say(f"    {message}")
+    else:
+        helper = reach(ctx)
+        keep_record(ctx, helper)
+        outcome = back_up_stock(ctx, helper.host)
+    ctx.state.set_input("backup_outcome", outcome)
+    if outcome == "saved":
+        keep_record(ctx, reach(ctx))
+    if not backed_up_or_waived(ctx):
+        raise stopped_without_backup(ctx)
+    return {"outcome": outcome, "stage_outcome": records.BACKUP_OUTCOMES[outcome][0]}
+
+
+# ------------------------------------------------------------------- L1
+
+
+def note_boot(ctx: Context, sector0: bytes, plan: str | None = None, reason: str | None = None) -> None:
+    """What the run found of boot.bin, and where known what L1 chose and
+    why, kept for its report (BOOT)."""
+    kept = ctx.state.input(BOOT) or {}
+    ctx.state.set_input(BOOT, {"version": esp8266_boot.boot_version(sector0),
+                               "sha256": esp8266_boot.sector_hash(sector0),
+                               "plan": plan or kept.get("plan"), "reason": reason or kept.get("reason")})
+
+
+def not_probed(sector0: bytes, param: bytes) -> str | None:
+    """Why the probe is not run on this boot.bin, one of REASONS, where
+    esp8266_boot.start_plan says option A; None where it says to probe."""
+    if esp8266_boot.start_plan(sector0, param) == "probe":
+        return None
+    if len(sector0) == SECTOR and sector0[:1] == b"\xe9" and sector0[3] >> 4 != esp8266_boot.PROBE_SIZE_MAP:
+        return "layout"
+    if (esp8266_boot.boot_version(sector0), esp8266_boot.sector_hash(sector0)) not in esp8266_boot.PROBE_TESTED:
+        return "unlisted"
+    return "parameter"
+
+
+def live_copy(now: bytes) -> bytes:
+    """The live copy of the SDK's parameters, from the two copies and the flag
+    sector read together (the flag's first byte 0 names the first)."""
+    return now[:SECTOR] if now[2 * SECTOR] == 0 else now[SECTOR:2 * SECTOR]
+
+
+def wifi_sector_at(info: dict[str, str]) -> int:
+    """Where the helper reads the Wi-Fi it joins with first: the sector after
+    the run's record, in its tail (WIFI_SECTOR_AT in
+    firmware/helper/esp8266/main/layout_esp8266.h)."""
+    at = helper_protocol.record_place(info)
+    if at is None:
+        raise Abort("the installer did not say how its memory is laid out: where the run's record is, which its "
+                    "Wi-Fi sector follows")
+    return at + run_record.SIZE
+
+
+def from_wifi_sector(sector: bytes) -> tuple[str, str] | None:
+    """The network a Wi-Fi sector holds, where it is one helper_protocol.wifi_sector made."""
+    magic = helper_protocol.WIFI_MAGIC
+    if not sector.startswith(magic):
+        return None
+    name_length, secret_length = sector[len(magic)], sector[len(magic) + 1]
+    try:
+        details = (sector[helper_protocol.WIFI_SSID_AT:helper_protocol.WIFI_SSID_AT + name_length].decode("utf-8"),
+                   sector[helper_protocol.WIFI_PASSWORD_AT:helper_protocol.WIFI_PASSWORD_AT + secret_length]
+                   .decode("utf-8"))
+        return details if helper_protocol.wifi_sector(*details) == sector else None
+    except ValueError:   # UnicodeDecodeError among them
+        return None
+
+
+def stock_wifi(flash: bytes) -> tuple[str, str] | None:
+    """The network Sonoff's settings name, decrypted with the key in its app
+    (esp8266_stores), from whichever user slot holds it."""
+    sector = esp8266_stores.current(flash, esp8266_stores.SETTINGS)
+    for slot in (esp8266_boot.USER1, esp8266_boot.layout(flash).user2):
+        try:
+            settings = esp8266_stores.read(sector, esp8266_stores.find_key(flash[slot:slot + STOCK_SLOT], sector))
+        except ValueError:
+            continue
+        if settings.get("staSsid"):
+            return str(settings["staSsid"]), str(settings.get("staPwd") or "")
+    return None
+
+
+# Sonoff's app slot on a 1 MB flash, as far as its updater writes it.
+STOCK_SLOT = 0x73000
+
+
+def joined_wifi(ctx: Context, helper: Helper, info: dict[str, str]) -> tuple[str, str]:
+    """The network the helper joins with, for the Wi-Fi sector a move writes
+    so the next link joins it too (the high link reads no Sonoff settings):
+    the one given it this run, else the one its Wi-Fi sector holds already
+    (a move done before), else Sonoff's own from the backup, or read through
+    the helper while Sonoff's firmware is still whole. Never shown or logged."""
+    found = ctx.held_wifi()
+    if found is None:
+        found = from_wifi_sector(helper.read_checked(wifi_sector_at(info), SECTOR))
+    if found is None:
+        mac = ctx.state.input("device_mac")
+        backup = records.find_backup(mac) if mac else None
+        if backup is not None and backup.family == "esp8266":
+            found = stock_wifi((backup.directory / "flash.bin").read_bytes())
+    if found is None:
+        flash = bytearray(b"\xff" * layout_of(ctx).size)
+        flash[:SECTOR] = helper.read_checked(0, SECTOR)
+        for at, length in ((esp8266_boot.USER1, STOCK_SLOT), (layout_of(ctx).user2, STOCK_SLOT),
+                           (esp8266_stores.SETTINGS[0], 2 * SECTOR)):
+            flash[at:at + length] = b"".join(helper.read_checked(part, min(READ_RANGE, at + length - part))
+                                             for part in range(at, at + length, READ_RANGE))
+        found = stock_wifi(bytes(flash))
+    if found is None:
+        raise Abort("the name and password of the Wi-Fi the installer is on could not be told, so they cannot be "
+                    "given to its next link. Nothing has been written: run this again with --wifi to give them")
+    output.private(found[0], "wifi-name")
+    output.private(found[1], "wifi-password")
+    return found
+
+
+def link_of(host: str) -> int | None:
+    """Where the helper at `host` runs from, by /info; None where it does not answer."""
+    try:
+        return helper_protocol.slot_address(Helper(host, timeout=5.0).info())
+    except (helper_protocol.HelperError, helper_protocol.Refused):
+        return None
+
+
+def started_at(ctx: Context, links: set[int]) -> tuple[Helper, int]:
+    """The helper once it has restarted, and the link it came up at, one of
+    `links`: looked for on the home network by the device's hardware address
+    as long as it can take to start (STARTS_WITHIN), else reached as N1
+    reaches it, its own network included. One at any other link stops the
+    run."""
+    started = time.monotonic()
+    while time.monotonic() - started < STARTS_WITHIN:
+        if found_running(ctx, lambda host: link_of(host) in links):
+            break
+        output.progress(f"waiting for the installer to restart... {time.monotonic() - started:.0f}s")
+        time.sleep(3.0)
+    output.progress_clear()
+    helper = reach(ctx)
+    at = link_of(helper.host)
+    if at not in links:
+        raise Abort(f"the installer's move did not take: it came back running from "
+                    f"{f'0x{at:x}' if at is not None else 'nowhere it says'}, none of "
+                    f"{', '.join(f'0x{link:x}' for link in sorted(links))}")
+    return helper, at
+
+
+def move(ctx: Context, helper: Helper, info: dict[str, str], name: str, link: images.Link, end: int,
+         naming: Callable[[bytes], bytes], wifi: tuple[str, str]) -> None:
+    """The helper's `link` written beside the one it runs from, its Wi-Fi
+    sector with it (plans.esp8266_link: complete last), then the boot
+    parameter `naming` makes of the live copy live (plans.esp8266_selecting:
+    the flag the commit), and the helper restarted into it (POST
+    /restart?into=), which it checks it starts. The parameters are read
+    between the two: writing the link, the helper made its own the next
+    start first (plat_before_write), which may have made the other copy
+    live. Its Wi-Fi sector is kept, as the restart is not away from the
+    helper."""
+    layout = layout_of(ctx)
+    title = f"the installer's {name} link"
+    try:
+        plan = plans.esp8266_link(name, title, link.data, link.at, end, facts(info)[2],
+                                  installable=images.installable,
+                                  wifi=(wifi_sector_at(info), helper_protocol.wifi_sector(*wifi)),
+                                  flash_size=layout.size)
+    except plans.PlanError as exc:
+        raise Abort(f"the installer's {name} link cannot be used: {exc}") from exc
+    helper_steps.run_plan(ctx, helper, plan)
+    now = helper.read_checked(layout.params[0], 3 * SECTOR)
+    try:
+        selecting = plans.esp8266_selecting(f"{name}_start", f"the boot parameter naming {title}",
+                                            layout.params[0], now, naming(live_copy(now)), facts(info)[2],
+                                            flash_size=layout.size)
+    except (plans.PlanError, ValueError) as exc:
+        raise Abort(f"the installer's {name} link cannot be used: {exc}") from exc
+    helper_steps.run_plan(ctx, helper, selecting)
+    output.event("phase", phase=f"{name}-restart")
+    try:
+        helper.restart_into_link(link.at)
+    except helper_protocol.NoAnswer:
+        pass   # its answer lost as it restarts, maybe: what comes up says
+    except (helper_protocol.HelperError, helper_protocol.Refused) as exc:
+        raise Abort(f"the installer did not take the restart into its {name} link: {exc}") from exc
+
+
+@said_cut_off
+def step_link(ctx: Context) -> dict[str, Any]:
+    """L1 - the helper where the firmware to come is written from. Where
+    boot.bin is one the probe was run on (esp8266_boot.start_plan), it is
+    moved to its high link: from user2 first to user1, as the high link
+    overlaps user2, then from user1 to the high link with the probe's
+    parameter, which boot.bin reads in enhanced mode as the high link and in
+    normal mode as user1. Coming up at the high link proves enhanced mode,
+    the rest of the flash free for the firmware to come (C1); coming up at
+    user1 is boot.bin falling back to it, the high link not loaded. Any
+    other boot.bin is left as Sonoff's updater left it, the helper in its
+    slot and nothing written (option A). What was chosen, and why, goes
+    into the report (BOOT). Nothing is written without the backup, or the
+    person's choice to go without one (backed_up_or_waived)."""
+    if not backed_up_or_waived(ctx):
+        raise stopped_without_backup(ctx)
+    layout = layout_of(ctx)
+    found = images.build(layout)
+    high = found.links[images.HIGH]
+    helper = reach(ctx)
+    info = helper.info()
+    running = helper_protocol.slot_address(info)
+    sector0 = helper.read_checked(0, SECTOR)
+    if running not in (esp8266_boot.USER1, layout.user2, high.at):
+        raise Abort(f"the installer says it runs from {link_name(info)}, not one of this device's app slots: "
+                    "nothing was written")
+    if running == high.at:
+        plan, reason = "high", "probed"   # carried on: moved there already
+    elif (reason := not_probed(sector0, live_copy(helper.read_checked(layout.params[0], 3 * SECTOR)))) is not None:
+        plan = "option-a"
+    else:
+        wifi = joined_wifi(ctx, helper, info)
+        own_start, own_end = helper_protocol.own_image(info)
+        # Each user link may be as long as the one running is allowed (LINK_MOST
+        # in layout_esp8266.h, as /info's own image says); the high one ends
+        # before the run's record.
+        most = (own_end or 0) - (own_start or 0)
+        if running == layout.user2:
+            output.say("    Moving the installer to user1 first: its high link overlaps user2, where it runs.")
+            move(ctx, helper, info, "user1", found.links[images.USER1], esp8266_boot.USER1 + most,
+                 lambda live: esp8266_boot.normal(live, user2=False), wifi)
+            helper, running = started_at(ctx, {esp8266_boot.USER1})
+            info = helper.info()
+        output.say(f"    Probing boot.bin {esp8266_boot.boot_version(sector0)}: the installer's high link, which "
+                   "starts only in its enhanced mode.")
+        move(ctx, helper, info, "high", high, found.links_end,
+             lambda live: esp8266_boot.probe(sector0, live, esp8266_boot.USER1, high.at, layout), wifi)
+        helper, came_up = started_at(ctx, {esp8266_boot.USER1, high.at})
+        enhanced = esp8266_boot.probe_outcome(came_up, esp8266_boot.USER1, high.at)
+        plan, reason = ("high", "probed") if enhanced else ("option-a", "fell-back")
+        running = came_up
+    note_boot(ctx, sector0, plan, reason)
+    keep_record(ctx, helper)
+    output.say(f"    {'The installer runs from its high link' if plan == 'high' else 'Option A'}: "
+               f"{REASONS[reason]} (boot.bin {esp8266_boot.boot_version(sector0) or 'with no version'}).")
+    return {"plan": plan, "reason": reason, "link": f"0x{running:x}" if running is not None else None,
+            "boot_version": esp8266_boot.boot_version(sector0)}
+
+
+# ------------------------------------------------------------------- W0
+
+
+def step_not_built(ctx: Context) -> dict[str, Any]:
+    """W0 - where the firmware chosen would be written: not built yet on the
+    ESP8266, so the run stops here, the device left on the installer where
+    L1 put it, backed up, for a later release to carry on."""
+    from tools.autoflash import routes   # the routes import this module
+    chosen = (ctx.state.input(BOOT) or {}).get("plan")
+    raise Abort(f"writing {routes.FIRMWARES[runs.run_firmware(ctx.state)]} on an ESP8266, which this tool does not "
+                f"convert yet, is not built: the device stays on the installer "
+                f"({'its high link' if chosen == 'high' else 'option A'}), and a later release carries this run on "
+                "from here", failure="unsupported-device")

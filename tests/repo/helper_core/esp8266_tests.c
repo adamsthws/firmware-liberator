@@ -4,8 +4,9 @@
  * made-up device of fake_platform.h with a 1 MB flash: sector 0 boot.bin's
  * header, the SDK's parameters, and made-up ea images in the links.  Run by
  * tests/repo/test_esp8266_helper.py, as harness.h says; its fixtures there
- * are the boot parameters esp8266_boot.py reads (boot-vectors.bin) and a
- * 3.8.2-shaped app with its settings (stock-app.bin, stock-settings.bin).
+ * are the boot parameters esp8266_boot.py reads (boot-vectors.bin) and
+ * writes in normal mode (normal-vectors.bin), and a 3.8.2-shaped app with
+ * its settings (stock-app.bin, stock-settings.bin).
  */
 
 #include "helper_core.c"
@@ -113,6 +114,29 @@ static void test_the_boot_parameter_is_set_as_esp8266_boot_sets_it(void)
     CHECK(memcmp(param, "\xfc\x67\x00\x10\x00\x00\x60\x0a", BOOT_HEADER) == 0); /* esp8266_boot's test's */
     CHECK(layout_boot_normal(param, true));
     CHECK(param[0] == 0xFD && param[1] == 0xE7 && layout_boot_start(param) == LINK_USER2);
+}
+
+static void test_the_normal_mode_parameter_is_written_as_esp8266_boot_writes_it(void)
+{
+    /* Every version, in the form each is read in, or refused alike. */
+    char path[512];
+    snprintf(path, sizeof(path), "%s/normal-vectors.bin", s_fixtures);
+    FILE *file = fopen(path, "rb");
+    CHECK(file != NULL);
+    uint8_t vector[2 * BOOT_HEADER + 2];
+    int count = 0;
+    while (file != NULL && fread(vector, 1, sizeof(vector), file) == sizeof(vector)) {
+        uint8_t param[BOOT_HEADER];
+        memcpy(param, vector, BOOT_HEADER);
+        const bool written = layout_boot_normal(param, vector[BOOT_HEADER] != 0);
+        CHECK(written == (vector[BOOT_HEADER + 1] != 0));
+        CHECK(memcmp(param, vector + BOOT_HEADER + 2, BOOT_HEADER) == 0);
+        count++;
+    }
+    if (file != NULL) {
+        fclose(file);
+    }
+    CHECK(count == 128);
 }
 
 static void test_each_version_is_read_in_its_own_form(void)
@@ -721,6 +745,7 @@ static void test_info_says_the_links_and_the_boot_parameter(void)
 static const struct test TESTS[] = {
     TEST(test_the_boot_parameter_is_read_as_esp8266_boot_reads_it),
     TEST(test_the_boot_parameter_is_set_as_esp8266_boot_sets_it),
+    TEST(test_the_normal_mode_parameter_is_written_as_esp8266_boot_writes_it),
     TEST(test_boot_v1_2s_parameter_is_read_and_set_in_its_own_form),
     TEST(test_each_version_is_read_in_its_own_form),
     TEST(test_boot_v1_2s_slot_is_written_as_its_whole_nibble),

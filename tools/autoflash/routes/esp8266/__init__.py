@@ -1,0 +1,120 @@
+"""The ESP8266 routes (the Sonoff S20): every step of every direction built so
+far, and what the runner needs to know of each.
+
+From Sonoff's firmware every route goes through this tool's installer (the
+helper, firmware/helper/esp8266/), as on the Beken and Espressif routes:
+Sonoff's own updater installs it, sent through eWeLink (B2); it is found on
+the Wi-Fi, or on its own network given the Wi-Fi there, and keeps the run's
+record (N1); backs the whole flash up (B4); and moves to the link the
+firmware to come is written from, its high one where boot.bin is one the
+probe was run on, else staying where it is (L1, routes/esp8266/helper.py).
+
+Writing the firmware chosen is not built yet: a run stops there (W0), the
+device left on the installer, backed up. Until it is, the S20 is a kind not
+ready yet (devices/status.json), run only in the emulator.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Callable, TYPE_CHECKING
+
+from tools.autoflash import kinds
+from tools.autoflash.routes import helper_steps
+from tools.autoflash.routes.esp8266 import helper, stock
+
+if TYPE_CHECKING:
+    from tools.autoflash.context import Context
+
+Steps = list[tuple[str, str, Callable[["Context"], dict[str, Any]]]]
+
+# What a device of this family may run: the firmware a run installs, by its
+# key - the finals every ESP8266 firmware the tool reads joins with
+# (wifi_security.JOINS_WPA3_ONLY's ESP8266 entries).
+FIRMWARES = {"tasmota": "Tasmota", "esphome": "ESPHome"}
+# What a device of this family may be running when a run starts: Sonoff's
+# firmware alone so far. A run stopped part way is carried on by this
+# computer's record of it.
+SOURCES = ("sonoff",)
+# After this step the device no longer runs its Sonoff firmware.
+POINT_OF_NO_RETURN = "B2"
+# The steps a dry run goes through (--dry-run): those that only read, before
+# the first that writes.
+READ_ONLY_STEPS = {"A0", "A1", "A3", "B1"}
+RESUME_CHECK = None
+
+
+def published_version(kind: kinds.Kind, firmware: str) -> str | None:
+    """The release of `firmware` this tool installs on a device of `kind`: none
+    is published for the ESP8266 yet."""
+    return None
+
+
+STOCK_STEPS: Steps = [
+    ("B1", "What the device reports, through eWeLink", stock.step_identify),
+    ("B2", "The installer, sent through eWeLink", stock.step_push),
+]
+# Once the installer runs, it backs the device up and moves to the link the
+# firmware to come is written from, planned on this computer (helper.py).
+INSTALLER_STEPS: Steps = [
+    ("N1", "The installer started and on the Wi-Fi", helper.step_installer_check),
+    ("B4", "Back up the device's Sonoff firmware, through the installer", helper.step_backup),
+    ("L1", "The installer at the link the firmware is written from", helper.step_link),
+]
+NOT_BUILT_STEP = ("W0", "The firmware chosen, through the installer", helper.step_not_built)
+
+
+def steps_for(firmware: str, source: str = "sonoff") -> Steps:
+    """The steps from `source` firmware to `firmware` (none, if it is the same),
+    after the start every route shares (routes.steps_for)."""
+    if firmware == source:
+        return []
+    if source == "sonoff":
+        return STOCK_STEPS + INSTALLER_STEPS + [NOT_BUILT_STEP]
+    raise ValueError(f"no route from {source}")
+
+
+# The steps that write to the device.
+DESTRUCTIVE_STEPS = {"B2", "L1"}
+# The steps tried again by themselves when they fail for a reason that may
+# pass: each only reads, or waits - or, L1, writes only what is not right
+# yet, its parameter last, and finds where the installer runs first.
+RETRY_STEPS = {"B1", "N1", "B4", "L1"}
+# No Tasmota here to lose its settings and raise a network of its own.
+ERASED_CHECK_STEPS: set[str] = set()
+# The steps whose transfers go through the installer, which raises its own
+# network once off the home one a while, as on every family. By their handler.
+OWN_NETWORK_STEPS = {helper.step_installer_check, helper.step_backup, helper.step_link}
+STAGE_NAMES = {
+    "B1": "Querying Sonoff firmware",
+    "B2": "Sending installer firmware",
+    "N1": "Checking the installer",
+    "B4": "Backing up Sonoff firmware",
+    "L1": "Placing the installer",
+    "W0": "Writing the firmware",
+}
+# Where a shared step means something else on the way to another firmware.
+TARGET_STAGE_NAMES: dict[str, dict[str, str]] = {}
+PLAIN_DESCRIPTION = {
+    "B1": "asks eWeLink what model and firmware the device has",
+    "B2": "has the device's own updater fetch this tool's small installer and start it in place of its Sonoff "
+          "firmware",
+    "N1": "checks the device has started the installer and it is on your Wi-Fi, or on its own network",
+    "B4": "keeps a backup of the device's whole memory, Sonoff firmware and all, on this computer",
+    "L1": "moves the installer to where it leaves the most room for the firmware to come, where the device's "
+          "bootloader allows",
+    "W0": "would write the firmware chosen: not built yet for this device, so the run stops here",
+}
+# What a step cut off part way may have left: the device says, by what it
+# answers as. L1 has none: done again, it finds where the installer runs.
+ATTEMPTED_EVIDENCE: dict[str, Callable[["Context"], tuple[bool | None, str]]] = {
+    "B2": helper_steps.evidence_installer_sent,
+}
+STEP_VERIFIERS: dict[str, Callable[["Context"], tuple[bool, str]]] = {}
+# Going back to Sonoff's firmware is not built yet; when it is, it needs the
+# device's own backup, as an Espressif device's does.
+SONOFF_FROM_BACKUP = True
+
+
+def sonoff_without_backup(ctx: Context, source: str) -> str | None:
+    """What going back could use instead of the backup: nothing yet."""
+    return None

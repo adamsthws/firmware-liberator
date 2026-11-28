@@ -9,6 +9,8 @@ from tools.autoflash import kinds
 
 ROOT = Path(__file__).resolve().parents[2]
 ROW = re.compile(r"(?m)^\| Firmware name \| (.*) \|$")
+# What the row says of a kind whose update file has no wrapper to name it (the ESP8266's).
+NO_WRAPPER = "none: an ESP8266 update file has no wrapper"
 
 
 class FirmwareNameTests(unittest.TestCase):
@@ -16,7 +18,7 @@ class FirmwareNameTests(unittest.TestCase):
         for kind in kinds.EVERY:
             with self.subTest(kind=kind.key):
                 text = (ROOT / kind.folder / "README.md").read_text(encoding="utf-8")
-                self.assertEqual(ROW.findall(text), [f"`{kind.wrapper_model}`"])
+                self.assertEqual(ROW.findall(text), [f"`{kind.wrapper_model}`" if kind.wrapper_model else NO_WRAPPER])
 
     def test_it_is_in_the_devices_table_after_its_chip(self):
         for kind in kinds.EVERY:

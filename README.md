@@ -90,6 +90,7 @@ Until now, the established way to flash a device was to open it, perform some so
 | [![Status](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fadamsthws%2Ffirmware-liberator%2Fmain%2Fdevices%2Fstatus%2Fsonoff-m5-1c.json)](devices/sonoff-m5-1c/README.md) | [Sonoff M5 1-gang](devices/sonoff-m5-1c/README.md) | M5-1C |
 | [![Status](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fadamsthws%2Ffirmware-liberator%2Fmain%2Fdevices%2Fstatus%2Fsonoff-m5-2c.json)](devices/sonoff-m5-2c/README.md) | [Sonoff M5 2-gang](devices/sonoff-m5-2c/README.md) | M5-2C |
 | [![Status](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fadamsthws%2Ffirmware-liberator%2Fmain%2Fdevices%2Fstatus%2Fsonoff-m5-3c.json)](devices/sonoff-m5-3c/README.md) | [Sonoff M5 3-gang](devices/sonoff-m5-3c/README.md) | M5-3C |
+| [![Status](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fadamsthws%2Ffirmware-liberator%2Fmain%2Fdevices%2Fstatus%2Fsonoff-s20.json)](devices/sonoff-s20/README.md) | [Sonoff S20](devices/sonoff-s20/README.md) | S20 |
 
 > **Supported** = A real one has been converted and reported.
 

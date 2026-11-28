@@ -22,6 +22,7 @@ from pathlib import Path
 
 from tests.repo.test_helper_core import FLAGS, SANITIZERS, compiler, sanitized
 from tools.autoflash import helper_protocol
+from tools.autoflash.routes.esp8266 import images
 from tools.espressif import esp8266_boot, esp8266_image, esp8266_stores
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -53,6 +54,22 @@ def boot_vectors() -> bytes:
     for status in (0, 4):
         param = bytes([0xF8 | status, 0x67]) + (0x1000).to_bytes(3, "little") + (0xA6000).to_bytes(3, "little")
         out += param + struct.pack("<I", esp8266_boot.chosen(param, esp8266_boot.layout_of(2)).start)
+    return out
+
+
+def normal_vectors() -> bytes:
+    """Boot parameters of every version, each with what esp8266_boot.normal
+    writes to start user1 and user2: the parameter, user2, 1 and what it
+    wrote, or 0 and the parameter where it refuses the version."""
+    out = b""
+    for version in range(32):
+        for b0, b1 in ((0xFD, version), (0xF8, 0xE0 | version)):
+            param = bytes([b0, b1]) + b"\xff" * 6
+            for user2 in (False, True):
+                try:
+                    out += param + bytes([user2, 1]) + esp8266_boot.normal(param, user2)
+                except ValueError:
+                    out += param + bytes([user2, 0]) + param
     return out
 
 
@@ -90,6 +107,7 @@ class LayerTests(unittest.TestCase):
         self.addCleanup(work.cleanup)
         self.work = Path(work.name)
         (self.work / "boot-vectors.bin").write_bytes(boot_vectors())
+        (self.work / "normal-vectors.bin").write_bytes(normal_vectors())
         (self.work / "stock-app.bin").write_bytes(stock_app())
         settings = {"staSsid": HOME[0], "staPwd": HOME[1], "otaFlag": 1}
         (self.work / "stock-settings.bin").write_bytes(esp8266_stores.written(settings, KEY))
@@ -142,6 +160,8 @@ class LayoutAlikeTests(unittest.TestCase):
 
     def test_every_link_ends_where_the_record_begins(self):
         self.assertEqual(self.value("RECORD_AT"), pack.LINKS_END)
+        # As the tool checks a build before sending it (routes/esp8266/images.py).
+        self.assertEqual((self.value("RECORD_AT"), self.value("LINK_MOST")), (images.RECORD_AT, images.LINK_MOST))
         self.assertLessEqual(self.value("LINK_USER2") + self.value("LINK_MOST"), self.value("RECORD_AT"))
 
     def test_the_wifi_sector_is_the_one_the_tool_writes(self):

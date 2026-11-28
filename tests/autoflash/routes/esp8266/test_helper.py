@@ -1,0 +1,406 @@
+"""The ESP8266 route from Sonoff's firmware on the helper (N1, B4, L1, W0),
+against a stand-in for the ESP8266 helper: the stand-in of
+tests/autoflash/test_helper_protocol.py with its layer's rules
+(firmware/helper/esp8266/main/layout_esp8266.c) - sector 0 boot.bin, the
+SDK's parameters written a whole sector at a time and never the live copy,
+the run's record and Wi-Fi sector in the tail, and /restart?into= only into
+a link the boot parameter starts, where boot.bin then starts what it reads.
+A made-up device and made-up images throughout: no firmware is here."""
+import hashlib
+import json
+import unittest
+from unittest import mock
+
+from tests.autoflash.routes.esp8266.test_images import LINKS
+from tests.autoflash.routes.esp8266.test_stock import MAC, Esp8266TestCase
+from tests.autoflash.test_helper_protocol import StandIn, serve
+from tests.espressif.test_esp8266_stores import KEY, SETTINGS, app
+from tools.autoflash import errors, failures, helper_protocol, hostsys, output, plans, prompts, records, run_record
+from tools.autoflash.routes import helper_steps
+from tools.autoflash.routes.espressif import installer
+from tools.autoflash.routes.esp8266 import helper, images
+from tools.autoflash.state import DONE
+from tools.espressif import esp8266_boot, esp8266_stores
+
+SECTOR = plans.SECTOR
+LAYOUT = images.LAYOUTS["esp8266-1m"]
+RECORD_AT = 0xF5000
+VERSION = "1.7(made-up)"
+
+
+def boot_bin(version: str = VERSION, size_map: int = 2) -> bytes:
+    """A made-up sector 0 standing in for boot.bin: its header naming the
+    size map, and the version line it prints."""
+    sector = bytearray(b"\xff" * SECTOR)
+    sector[:4] = bytes([0xE9, 1, 0, size_map << 4])
+    line = esp8266_boot.BOOT_VERSION + version.encode() + b"\n"
+    sector[0x100:0x100 + len(line)] = line
+    return bytes(sector)
+
+
+TESTED = {(VERSION, esp8266_boot.sector_hash(boot_bin())): 7}
+
+
+class Esp8266StandIn(StandIn):
+    """A 1 MB ESP8266 under boot.bin, the helper running from user2 where
+    Sonoff's updater put it, Sonoff's 3.8.2 whole in user1 with its stores.
+    `enhanced`: whether boot.bin reads enhanced mode (one that does not reads
+    the probe's parameter as its normal mode)."""
+
+    def __init__(self, sector0: bytes = boot_bin()) -> None:
+        super().__init__()
+        self.chip = "esp8266"
+        self.flash = bytearray(b"\xff" * LAYOUT.size)
+        self.flash[:SECTOR] = sector0
+        stock = app(KEY)
+        self.flash[0x1000:0x1000 + len(stock)] = stock
+        for at in esp8266_stores.SETTINGS:
+            self.flash[at:at + SECTOR] = esp8266_stores.written(SETTINGS, KEY)
+        # Sonoff's user1 selected again, as the helper does as it starts
+        # (layout_startup), so a power cycle starts Sonoff's firmware.
+        param = esp8266_boot.normal(bytes([0, 0x87]) + bytes(SECTOR - 2), user2=False)
+        param = param[:0x492] + bytes.fromhex(MAC.replace(":", "")) + param[0x498:]
+        for copy in LAYOUT.params:
+            self.flash[copy:copy + SECTOR] = param
+        self.flash[LAYOUT.flag:LAYOUT.flag + 4] = bytes(4)
+        self.links = dict(LINKS)
+        self.running = LAYOUT.user2
+        self.flash[self.running:self.running + 2] = b"\xea\x04"
+        self.enhanced = True
+        self.restarts: list[int] = []
+        self.limit = SECTOR
+        self.erase_from = SECTOR   # sector 0, boot.bin, only ever written whole
+        self.home = "home network: joined 192.0.2.50 (wpa2)\n"
+
+    def table(self) -> str:
+        return hashlib.sha256(self.flash[:SECTOR]).hexdigest()
+
+    def live(self) -> int:
+        return LAYOUT.params[0] if self.flash[LAYOUT.flag] == 0 else LAYOUT.params[1]
+
+    def own_end(self) -> int:
+        return RECORD_AT if self.running == self.links["high.bin"] else self.running + 0x50000
+
+    def info(self) -> str:
+        name = {at: file.removesuffix(".bin") for file, at in self.links.items()}[self.running]
+        return (f"bridge 5.0.0\nchip: esp8266\nflash size: {len(self.flash)}\nbootloader: 0x0 boot.bin\n"
+                f"partition table: 0x0\npartition table sha256: {self.table()}\n"
+                f"own image: 0x{self.running:x} to 0x{self.own_end():x}\nwrite limit: {self.limit}\n"
+                f"run record: 0x{RECORD_AT:x}\nrunning slot: {name} at 0x{self.running:x}\n"
+                "fallback slot: none\n")
+
+    def efuse(self):
+        return None
+
+    def put(self, at: int, data: bytes) -> None:
+        if SECTOR <= at < RECORD_AT:
+            self.pin()
+        self.flash[at:at + len(data)] = data
+
+    def pin(self) -> None:
+        """Before a write over what is not its own, and not in its tail, the
+        helper's link made the next start (plat_before_write): a user link in
+        normal mode, the high one in enhanced mode falling back to itself,
+        written as a plan writes the parameters - the other copy, then the
+        flag naming it - where it does not already say so."""
+        live = self.live()
+        param = bytes(self.flash[live:live + SECTOR])
+        if self.running == self.links["high.bin"]:
+            pinned = esp8266_boot.enhanced(param, self.running, self.running)
+        else:
+            pinned = esp8266_boot.normal(param, user2=self.running == LAYOUT.user2)
+        if pinned[:8] == param[:8]:
+            return
+        other = LAYOUT.params[1] if live == LAYOUT.params[0] else LAYOUT.params[0]
+        self.flash[other:other + SECTOR] = pinned
+        self.flash[LAYOUT.flag:LAYOUT.flag + 4] = bytes([0 if other == LAYOUT.params[0] else 1, 0, 0, 0])
+
+    def refusal(self, at: int, length: int, whole: bool, table: str) -> str | None:
+        if at % SECTOR or not length or at + length > len(self.flash):
+            return "not whole sectors inside the flash"
+        if at < self.own_end() and self.running < at + length:
+            return "reaches this helper's own image"
+        if table != self.table():
+            return "the table is another"
+        if at >= LAYOUT.params[0] and (not whole or length != SECTOR or at == self.live()):
+            return "The SDK's parameters are written a sector at a time, whole, never the live copy."
+        return None
+
+    def restart_into(self, at: int) -> tuple[int, bytes]:
+        live = self.live()
+        param = bytes(self.flash[live:live + 8])
+        if esp8266_boot.chosen(param, LAYOUT).start != at or self.flash[at] != 0xEA:
+            return helper_protocol.UNSAFE, b"The boot parameter does not start that.\n"
+        if not self.enhanced:   # read in normal mode: the slot usr_bin names
+            param = bytes([param[0], param[1] | 0x80]) + param[2:]
+        self.running = esp8266_boot.chosen(param, LAYOUT).start
+        self.restarts.append(self.running)
+        return 200, b"Restarting.\n"
+
+
+class Esp8266HelperTestCase(Esp8266TestCase):
+    def setUp(self):
+        super().setUp()
+        self.serve(Esp8266StandIn())
+        for patch in (mock.patch.object(output, "say"), mock.patch.object(output, "tell"),
+                      mock.patch.object(output, "log_only"), mock.patch.object(output, "event"),
+                      mock.patch.object(output, "progress"), mock.patch.object(output, "progress_clear"),
+                      mock.patch.object(helper_protocol, "TRY_AGAIN_AFTER", 0),
+                      mock.patch.object(helper.time, "sleep"),
+                      mock.patch.object(esp8266_boot, "PROBE_TESTED", TESTED),
+                      mock.patch.object(installer, "reach_bridge", side_effect=lambda ctx, **_: self.host),
+                      mock.patch.object(helper_steps, "wait_for_installer"),
+                      # The stand-in answers on this computer: no neighbour to ask.
+                      mock.patch.object(hostsys, "mac_of", return_value=None)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.ctx = self.context(firmware="tasmota", stock_version="3.8.2")
+        self.ctx.finder = mock.Mock(poll=lambda: self.host)
+        self.ctx.set_device_ip = lambda address: self.ctx.state.set_input("device_ip", address)
+        self.ctx.held_wifi = lambda: None
+
+    def serve(self, device):
+        self.device = device
+        server, self.host = serve(device)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+
+
+class InstallerCheckTests(Esp8266HelperTestCase):
+    def test_n1_finds_it_on_its_link_and_writes_the_runs_record(self):
+        result = helper.step_installer_check(self.ctx)
+        self.assertEqual((result["version"], result["link"]), ("5.0.0", "user2"))
+        record = run_record.latest(bytes(self.device.flash[RECORD_AT:RECORD_AT + run_record.SIZE]))[2]
+        self.assertEqual(record.status, run_record.RUNNING)
+
+    def test_n1_refuses_another_chip_or_a_sector_0_not_boot_bin(self):
+        self.device.chip = "esp32"
+        with mock.patch.object(self.device, "info", lambda: Esp8266StandIn.info(self.device).replace(
+                "chip: esp8266", "chip: esp32")), self.assertRaisesRegex(errors.Abort, "not the Sonoff S20's esp8266"):
+            helper.step_installer_check(self.ctx)
+        with mock.patch.object(self.device, "info", lambda: Esp8266StandIn.info(self.device).replace(
+                "boot.bin", "eboot")), self.assertRaisesRegex(errors.Abort, "sector 0 holds no boot.bin"):
+            helper.step_installer_check(self.ctx)
+
+
+class BackupTests(Esp8266HelperTestCase):
+    def test_b4_keeps_the_whole_flash_once_with_what_boot_bin_is(self):
+        result = helper.step_backup(self.ctx)
+        self.assertEqual(result, {"outcome": "saved", "stage_outcome": "complete"})
+        kept = records.find_backup(MAC)
+        self.assertEqual(kept.family, "esp8266")
+        # As it was read: the run's record written after it, in the tail.
+        self.assertEqual((kept.directory / "flash.bin").read_bytes()[:RECORD_AT], bytes(self.device.flash[:RECORD_AT]))
+        manifest = json.loads((kept.directory / records.ESP8266_MANIFEST).read_text(encoding="utf-8"))
+        self.assertEqual((manifest["boot_version"], manifest["station_mac"], manifest["images"]),
+                         (VERSION, MAC, ["0x1000", "0x81000"]))
+        self.assertEqual(self.ctx.state.input(helper.BOOT),
+                         {"version": VERSION, "sha256": esp8266_boot.sector_hash(boot_bin()), "plan": None,
+                          "reason": None})
+        record = run_record.latest(bytes(self.device.flash[RECORD_AT:RECORD_AT + run_record.SIZE]))[2]
+        self.assertTrue(record.backup_taken)
+        # A run again reads nothing: the first backup is the original.
+        self.device.flash[0x1000] = 0
+        self.ctx.state.set_input("stock_backup", None)
+        self.assertEqual(helper.step_backup(self.ctx)["outcome"], "existing")
+        self.assertNotEqual((kept.directory / "flash.bin").read_bytes(), bytes(self.device.flash))
+
+    def test_b4_reads_no_more_than_the_helper_takes_at_once(self):
+        # Seen in the emulator: a read of 0x20000 bytes or more stalled part
+        # way and left the helper answering nothing.
+        from tools.espressif import dump_stock_flash
+        with mock.patch.object(dump_stock_flash, "read_range", wraps=dump_stock_flash.read_range) as read:
+            self.assertEqual(helper.step_backup(self.ctx)["outcome"], "saved")
+        self.assertEqual({call.args[2] for call in read.call_args_list}, {helper.READ_RANGE})
+        self.assertEqual(read.call_count, LAYOUT.size // helper.READ_RANGE)
+
+    def test_after_the_first_move_there_is_no_backup_to_take(self):
+        self.ctx.state.mark("L1", DONE)
+        self.assertEqual(helper.step_backup(self.ctx)["outcome"], "not taken")
+        self.assertIsNone(records.find_backup(MAC))
+
+    def test_a_flash_read_short_of_the_layouts_size_is_not_kept(self):
+        # A wrong /info size: what it reads lacks the chip seal at 0xF8000
+        # and the SDK's parameters, and would be no way back.
+        with self.assertRaisesRegex(ValueError, "524,288 bytes, not the 1,048,576"):
+            helper.flash_facts(bytes(self.device.flash[:0x80000]), LAYOUT.size)
+        with mock.patch.object(self.device, "info", lambda: Esp8266StandIn.info(self.device).replace(
+                f"flash size: {LAYOUT.size}", "flash size: 524288")), self.assertRaises(errors.Abort):
+            helper.step_backup(self.ctx)
+        self.assertEqual(self.ctx.state.input("backup_outcome"), "failed")
+        self.assertIsNone(records.find_backup(MAC))
+
+    def test_the_backup_is_filed_under_the_chips_mac_as_the_installer_answers_with_it(self):
+        chip = "12:34:56:00:00:01"
+        with mock.patch.object(hostsys, "mac_of", return_value=chip) as asked:
+            self.assertEqual(helper.step_backup(self.ctx)["outcome"], "saved")
+        asked.assert_called_once_with(self.host)
+        kept = records.find_backup(chip)
+        self.assertIsNotNone(kept)
+        self.assertIsNone(records.find_backup(MAC), "not eWeLink's, nor the SDK parameters' station MAC")
+        manifest = json.loads((kept.directory / records.ESP8266_MANIFEST).read_text(encoding="utf-8"))
+        self.assertEqual((manifest["mac"], manifest["station_mac"]), (chip, MAC))
+        said = " ".join(str(call.args[0]) for call in output.say.call_args_list)
+        self.assertIn(f"eWeLink reported {MAC} for the device; its chip says {chip}, which is used.", said)
+
+    def test_on_its_own_network_the_backup_is_filed_under_the_mac_ewelink_reported(self):
+        # Its own network's address answers from its access point, whose MAC
+        # is not the chip's: none is asked there.
+        with mock.patch.object(hostsys, "mac_of", return_value="12:34:56:00:00:02") as asked:
+            self.assertIsNone(helper.chip_mac(helper.setup_network.SETUP_HOST))
+            asked.assert_not_called()
+            self.assertEqual(helper.chip_mac(self.host), "12:34:56:00:00:02")
+        with mock.patch.object(helper, "chip_mac", return_value=None):
+            self.assertEqual(helper.step_backup(self.ctx)["outcome"], "saved")
+        self.assertIsNotNone(records.find_backup(MAC))
+
+
+class BackupNeededTests(Esp8266HelperTestCase):
+    """Nothing writes over Sonoff's firmware on an ESP8266 without its backup,
+    unless the person chose to go without one: the chip seal at 0xF8000 binds
+    it to its chip, and there is no other way back (sonoff_without_backup)."""
+
+    FALLBACK = "fallback slot: user1 at 0x1000\n"
+
+    def setUp(self):
+        super().setUp()
+        patch = mock.patch.object(self.device, "info", lambda: Esp8266StandIn.info(self.device).replace(
+            "fallback slot: none\n", self.FALLBACK))
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.ctx.state.mark("N1", DONE, result=helper.step_installer_check(self.ctx))
+
+    def failing_reads(self):
+        return mock.patch.object(helper, "read_flash", side_effect=OSError("made-up read failure"))
+
+    def test_unattended_a_failed_backup_stops_before_l1_sonoff_untouched(self):
+        with self.failing_reads(), mock.patch.object(prompts, "UNATTENDED", True), \
+                mock.patch.object(installer, "backup_failed", side_effect=AssertionError("not asked")), \
+                self.assertRaises(errors.Abort) as stopped:
+            helper.step_backup(self.ctx)
+        said = str(stopped.exception)
+        self.assertIn("The installer is in user2, Sonoff's firmware untouched in user1", said)
+        self.assertIn("switch the device off and on to go back to it", said)
+        self.assertIsNone(errors.TRANSIENT_RE.search(said), "not tried again as the network's")
+        self.assertEqual(self.ctx.state.input("backup_outcome"), "failed")
+        writes = len(self.device.writes)
+        with self.assertRaisesRegex(errors.Abort, "untouched in user1"):
+            helper.step_link(self.ctx)
+        self.assertEqual((len(self.device.writes), self.device.restarts), (writes, []), "no L1 plan ran")
+        self.assertEqual(self.device.running, LAYOUT.user2)
+
+    def test_a_failed_backup_with_no_choice_made_writes_nothing_at_l1(self):
+        self.ctx.state.set_input("backup_outcome", "failed")
+        writes = len(self.device.writes)
+        with self.assertRaisesRegex(errors.Abort, "no way back to it without its own backup"):
+            helper.step_link(self.ctx)
+        self.assertEqual((len(self.device.writes), self.device.restarts), (writes, []))
+
+    def test_attended_carry_on_without_a_backup_lets_l1_run(self):
+        with self.failing_reads(), mock.patch.object(installer, "backup_failed", return_value=installer.BACKUP_WITHOUT):
+            self.assertEqual(helper.step_backup(self.ctx)["outcome"], "failed")
+        self.assertEqual(helper.step_link(self.ctx)["plan"], "high")
+
+    def test_no_backup_lets_l1_run(self):
+        self.ctx.args.no_backup = True
+        self.assertEqual(helper.step_backup(self.ctx)["outcome"], "not wanted")
+        self.assertEqual(helper.step_link(self.ctx)["plan"], "high")
+        self.assertIsNone(records.find_backup(MAC))
+
+
+class LinkTests(Esp8266HelperTestCase):
+    def setUp(self):
+        super().setUp()
+        helper.step_backup(self.ctx)
+
+    def test_a_probed_boot_bin_takes_the_installer_to_its_high_link_through_user1(self):
+        result = helper.step_link(self.ctx)
+        high = LINKS["high.bin"]
+        self.assertEqual(self.device.restarts, [0x1000, high], "user1 first: the high link overlaps user2")
+        self.assertEqual((result["plan"], result["reason"], result["link"]), ("high", "probed", f"0x{high:x}"))
+        self.assertEqual(self.ctx.state.input(helper.BOOT)["plan"], "high")
+        for name, at in LINKS.items():
+            if name != "user2.bin":
+                data = (self.tmp / "build" / name).read_bytes()
+                self.assertEqual(bytes(self.device.flash[at:at + len(data)]), data, name)
+        # The network it joins with, from Sonoff's own settings in the backup, in its Wi-Fi sector.
+        wifi_at = RECORD_AT + run_record.SIZE
+        self.assertEqual(bytes(self.device.flash[wifi_at:wifi_at + SECTOR]),
+                         helper_protocol.wifi_sector(SETTINGS["staSsid"], SETTINGS["staPwd"]))
+        # The flag last of each move, after the copy it names.
+        flag = [index for index, (at, _, _) in enumerate(self.device.writes) if at == LAYOUT.flag]
+        self.assertEqual(len(flag), 2)
+        self.assertEqual(self.device.writes[-1][0], LAYOUT.flag)
+        # Done again, it finds the installer there already, and writes nothing.
+        writes = len(self.device.writes)
+        self.assertEqual(helper.step_link(self.ctx)["plan"], "high")
+        self.assertEqual(len(self.device.writes), writes)
+
+    def test_from_user1_it_goes_straight_to_the_high_link(self):
+        self.device.running = 0x1000
+        self.assertEqual(helper.step_link(self.ctx)["plan"], "high")
+        self.assertEqual(self.device.restarts, [LINKS["high.bin"]])
+
+    def test_a_boot_bin_that_falls_back_to_user1_is_option_a_said_so(self):
+        # Every boot.bin the probe runs on reads enhanced mode
+        # (docs/espressif-research.md): user1 coming up is its fallback, the
+        # high link not loaded.
+        self.device.enhanced = False
+        result = helper.step_link(self.ctx)
+        self.assertEqual((result["plan"], result["reason"]), ("option-a", "fell-back"))
+        self.assertIn("fell back to user1", helper.REASONS["fell-back"])
+        self.assertEqual(self.device.restarts, [0x1000, 0x1000])
+
+    def test_a_boot_bin_the_probe_was_not_run_on_is_option_a_and_nothing_is_written(self):
+        self.device.flash[:SECTOR] = boot_bin("1.7(unlisted)")
+        writes = len(self.device.writes)
+        result = helper.step_link(self.ctx)
+        self.assertEqual((result["plan"], result["reason"], result["link"]), ("option-a", "unlisted", "0x81000"))
+        self.assertEqual([at for at, _, _ in self.device.writes[writes:] if not RECORD_AT <= at < RECORD_AT + run_record.SIZE],
+                         [], "nothing but the run's record")
+        self.assertEqual(self.device.restarts, [])
+        boot = self.ctx.state.input(helper.BOOT)
+        self.assertEqual((boot["version"], boot["sha256"], boot["plan"], boot["reason"]),
+                         ("1.7(unlisted)", esp8266_boot.sector_hash(boot_bin("1.7(unlisted)")), "option-a",
+                          "unlisted"))
+
+    def test_why_the_probe_is_not_run(self):
+        param = esp8266_boot.normal(bytes([0, 0x87]) + bytes(6), user2=True)
+        self.assertIsNone(helper.not_probed(boot_bin(), param))
+        self.assertEqual(helper.not_probed(boot_bin("1.6"), param), "unlisted")
+        self.assertEqual(helper.not_probed(b"\xff" * SECTOR, param), "unlisted")
+        self.assertEqual(helper.not_probed(boot_bin(), bytes([4, 0x86]) + bytes(6)), "parameter")
+        self.assertEqual(helper.not_probed(boot_bin(size_map=4), param), "layout")
+        self.assertEqual(set(helper.REASONS), {"probed", "fell-back", "unlisted", "parameter", "layout"})
+
+
+class WifiTests(unittest.TestCase):
+    def test_a_wifi_sector_is_read_back_as_the_network_it_holds(self):
+        sector = helper_protocol.wifi_sector("home-wifi", "made-up-password")
+        self.assertEqual(helper.from_wifi_sector(sector), ("home-wifi", "made-up-password"))
+        self.assertIsNone(helper.from_wifi_sector(b"\xff" * SECTOR))
+        self.assertIsNone(helper.from_wifi_sector(sector[:-1] + b"\0"))
+
+    def test_sonoffs_network_is_read_from_its_settings_with_its_apps_key(self):
+        flash = bytearray(Esp8266StandIn().flash)
+        self.assertEqual(helper.stock_wifi(bytes(flash)), (SETTINGS["staSsid"], SETTINGS["staPwd"]))
+        flash[0x1000:0x2000] = b"\xff" * SECTOR
+        self.assertIsNone(helper.stock_wifi(bytes(flash)))
+
+    def test_the_wifi_sector_follows_the_runs_record(self):
+        self.assertEqual(helper.wifi_sector_at({"run record": "0xf5000"}), 0xF5000 + run_record.SIZE)
+        with self.assertRaisesRegex(errors.Abort, "how its memory is laid out"):
+            helper.wifi_sector_at({})
+
+
+class NotBuiltTests(Esp8266TestCase):
+    def test_w0_stops_the_run_saying_where_the_installer_is(self):
+        ctx = self.context(firmware="tasmota")
+        ctx.state.set_input(helper.BOOT, {"plan": "high"})
+        with self.assertRaisesRegex(errors.Abort, "the device stays on the installer \\(its high link\\)") as stopped:
+            helper.step_not_built(ctx)
+        self.assertEqual(failures.class_of(stopped.exception), "unsupported-device")
+
+
+if __name__ == "__main__":
+    unittest.main()

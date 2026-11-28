@@ -1,0 +1,73 @@
+"""From Sonoff's firmware on an ESP8266 device: what it reports of itself (B1),
+and this tool's installer sent to it through eWeLink (B2), Sonoff's own
+updater writing it into the app slot it is not running from and restarting
+into it. Sonoff's firmware stays whole in the other slot, and boot.bin goes
+back to it where the installer will not load.
+"""
+
+from __future__ import annotations
+
+from typing import Any, TYPE_CHECKING
+
+from tools.autoflash import account, join, kinds, prompts
+from tools.autoflash.errors import Abort
+from tools.autoflash.routes import helper_steps
+from tools.autoflash.routes.esp8266 import images
+from tools.ewelink.get_device_key import EwelinkError
+from tools.ewelink.query_ota import ota_identity
+
+if TYPE_CHECKING:
+    from tools.autoflash.context import Context
+
+
+def step_identify(ctx: Context) -> dict[str, Any]:
+    """B1 - what the device reports of itself, through eWeLink: its model and
+    firmware, which must be the kind's, as Beken's B1 asks. Unlike Beken's,
+    there is no official file to check first: an ESP8266 update file has no
+    wrapper or table to name what it is for, and what the device's flash
+    holds is read through the installer (B4)."""
+    device = account.account_record(ctx)
+    try:
+        identity = ota_identity(device)
+    except EwelinkError as exc:
+        raise Abort(str(exc)) from exc
+    product = str(device.get("productModel") or "").strip().upper()
+    kind = kinds.for_account(product, identity["model"])
+    if kind is None or kind.family != "esp8266":
+        raise Abort(f"the device is a {identity['model']}, which this tool does not convert yet. Nothing was written")
+    ctx.state.set_input("device_kind", kind.key)
+    ctx.state.set_input("stock_version", identity["version"])
+    ctx.state.set_input("product_model", product)
+    prompts.section("What the device reported", quiet=True, body=[
+        f"Model            {identity['model']}",
+        f"Product          {product or 'not given'}",
+        f"Firmware now     {identity['version']}",
+        "",
+        "The device fetches this tool's installer straight from this computer, as",
+        "its own updates come, and starts it in place of its Sonoff firmware; the",
+        "installer then backs the device up and writes the firmware chosen.",
+    ])
+    # Its Wi-Fi signal, as it last told eWeLink: read before anything is
+    # written, while moving it costs nothing, as every family reads it.
+    signal = account.account_signal(device)
+    join.note_signal(ctx, signal, [
+        "Nothing has been written yet. After the conversion the device has to",
+        "rejoin your Wi-Fi on its own; a weak signal makes that less certain."])
+    return {"stock_version": identity["version"], "model": identity["model"], "product": product,
+            "signal_dbm": signal}
+
+
+def step_push(ctx: Context) -> dict[str, Any]:
+    """B2 - this tool's installer, sent to the device through eWeLink as Beken's
+    B2 sends it (helper_steps.send_installer). The ESP8266 difference: the
+    stock updater is offered a file for each app slot, each linked for its
+    own, and fetches the one for the slot it is not running from - both from
+    the build, by its record (images.build)."""
+    layout = images.LAYOUTS[kinds.of_run(ctx.state).layout]
+    found = images.build(layout)
+    files = {name: found.links[name].data for name in (images.USER1, images.USER2)}
+    return helper_steps.send_installer(
+        ctx, files, found.version, announced=found.version,
+        sizes=f"{max(map(len, files.values())):,} bytes, one for each app slot",
+        # Read again just before it goes, a resumed run too: the build may have changed.
+        recheck=lambda: images.build(layout))

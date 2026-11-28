@@ -30,7 +30,7 @@ from typing import Any, Callable, NamedTuple, TYPE_CHECKING
 
 from tools.autoflash import account, detect, kinds, motor, output, records, prompts, runs
 from tools.autoflash.errors import Abort, Finished
-from tools.autoflash.routes import beken, espressif, update
+from tools.autoflash.routes import beken, esp8266, espressif, update
 from tools.autoflash.routes import source
 from tools.autoflash.state import RunState
 
@@ -43,7 +43,7 @@ Steps = list[tuple[str, str, Callable[["Context"], dict[str, Any]]]]
 WHICH_FIRMWARE = "Which firmware should the device have"
 
 # Each chip family's routes, by the name a kinds.Kind gives its family.
-FAMILIES: dict[str, ModuleType] = {"espressif": espressif, "beken": beken}
+FAMILIES: dict[str, ModuleType] = {"espressif": espressif, "beken": beken, "esp8266": esp8266}
 # What a run may install, every family's together: for the command line, and
 # for naming one.  Which a device can have is its family's FIRMWARES.
 FIRMWARES = {name: label for family in FAMILIES.values() for name, label in family.FIRMWARES.items()}

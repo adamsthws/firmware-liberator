@@ -206,14 +206,18 @@ class ChipFamilyTests(unittest.TestCase):
         its tooling's README, its emulator's, its research, and its part of the
         emulator page."""
         families = sorted({kind.family for kind in kinds.EVERY})
-        self.assertEqual(families, ["beken", "espressif"])
+        self.assertEqual(families, ["beken", "esp8266", "espressif"])
         page = EMULATOR_PAGE.read_text(encoding="utf-8")
+        # The ESP8266 is an Espressif chip: its tooling and research are
+        # Espressif's, its emulator one of its own beside the ESP32s'.
+        tooling = {"esp8266": ("espressif", "espressif/emulator/esp8266", "ESP8266")}
         for family in families:
             with self.subTest(family=family):
-                for name in (f"tools/{family}/README.md", f"tools/{family}/emulator/README.md",
-                             f"docs/{family}-research.md"):
+                folder, emulator, title = tooling.get(family, (family, f"{family}/emulator", family.capitalize()))
+                for name in (f"tools/{folder}/README.md", f"tools/{emulator}/README.md",
+                             f"docs/{folder}-research.md"):
                     self.assertTrue((ROOT / name).is_file(), name)
-                self.assertIn(f"\n## The {family.capitalize()} emulator\n", page)
+                self.assertIn(f"\n## The {title} emulator\n", page)
 
 # A test module named for what it holds rather than for one module of tools/:
 # a test across modules, or one whose subject lives elsewhere, each with why.

@@ -144,7 +144,7 @@ class FamilyTests(unittest.TestCase):
                     self.assertTrue(callable(family.sonoff_without_backup))
                 # Every step of every route has a name for its stage line and a plain description:
                 # from an earlier release of this tool's firmware, only to this one's.
-                kind = next(kind for kind in kinds.ALL if routes.FAMILIES[kind.family] is family)
+                kind = next(kind for kind in kinds.EVERY if routes.FAMILIES[kind.family] is family)
                 steps = {step for firmware in family.FIRMWARES for source in family.SOURCES
                          if source != "outdated" or family.published_version(kind, firmware)
                          for step, _, _ in family.steps_for(firmware, source)}

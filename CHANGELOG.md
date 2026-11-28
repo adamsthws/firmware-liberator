@@ -16,6 +16,12 @@ check.
 
 ## 4.0.0
 
+- The Sonoff S20, an ESP8266 smart plug, is listed, not supported yet, and
+  the tool turns it down. Its route is part built, for the emulator only: the
+  installer sent through eWeLink, which Sonoff's own updater installs, the
+  whole flash backed up, and the installer moved to its high link where the
+  device's boot.bin is one known to start it there. Writing Tasmota or
+  ESPHome comes later.
 - A device a readout was cut off from, still on the readout's firmware, is
   looked for again for a short while, as one a conversion left is, before a
   run takes it to run Sonoff's firmware. Before, one missed look on the

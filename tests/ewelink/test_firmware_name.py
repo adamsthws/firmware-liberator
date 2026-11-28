@@ -97,7 +97,8 @@ class ChipTests(unittest.TestCase):
     def test_every_kinds_name_implies_its_chip(self):
         expected = {"esp32c3": "ESP32C3", "esp32": "ESP32D0WD", "bk7238": "BK7238"}
         for kind in kinds.EVERY:
-            self.assertEqual(chip_of(kind.wrapper_model), expected[kind.chip], kind.key)
+            if kind.wrapper_model:   # an ESP8266 update file has none (kinds.SONOFF_S20)
+                self.assertEqual(chip_of(kind.wrapper_model), expected[kind.chip], kind.key)
 
     def test_the_main_chips_name_wherever_it_is_listed(self):
         self.assertEqual(main_name(["METERMCU-GD32F103RET6", "METERMAIN-ESP32D0WDV3"]), "METERMAIN-ESP32D0WDV3")

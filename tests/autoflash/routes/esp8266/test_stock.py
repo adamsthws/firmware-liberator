@@ -1,0 +1,113 @@
+"""From Sonoff's firmware on an ESP8266 device: what it reports through
+eWeLink (B1), and the installer sent to it, a file for each app slot (B2)."""
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from tests.autoflash.routes.beken.test_beken import MAC, a_context
+from tests.autoflash.routes.esp8266.test_images import write_build
+from tools.autoflash import errors, kinds, records
+from tools.autoflash.routes import helper_steps
+from tools.autoflash.routes.esp8266 import images, stock
+from tools.ewelink import ota_push
+
+S20 = kinds.SONOFF_S20
+
+
+class Esp8266TestCase(unittest.TestCase):
+    """The S20 taken as the emulator's runs take a kind not ready yet
+    (AUTOFLASH_NOT_READY_YET), its installer's build a made-up one."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.tmp = Path(directory.name)
+        (self.tmp / "build").mkdir()
+        self.files = write_build(self.tmp / "build")
+        for patch in (mock.patch.object(kinds, "ALL", kinds.EVERY),
+                      mock.patch.object(kinds.for_account, "__defaults__", (kinds.EVERY,)),
+                      mock.patch.dict(os.environ, {images.HELPER_BUILD: str(self.tmp / "build")}),
+                      mock.patch.object(records, "DEVICES", self.tmp / "devices"),
+                      mock.patch.object(records, "CAPTURES", self.tmp)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def context(self, **inputs):
+        return a_context(self.tmp, **{"device_kind": S20.key, **inputs})
+
+
+class FromStockTests(Esp8266TestCase):
+    DEVICE = {"deviceid": "1001234abc", "apikey": "k", "online": True, "productModel": "S20",
+              "extra": {"model": "PSA-B01-GL"}, "params": {"fwVersion": "3.8.2"}}
+
+    def test_b1_knows_the_s20_by_its_account_record(self):
+        ctx = self.context(device_kind=None)
+        ctx.account_devices = lambda: [self.DEVICE]
+        records.remember_device(MAC, ewelink_id="1001234abc")
+        with mock.patch.object(stock.prompts, "section"):
+            result = stock.step_identify(ctx)
+        self.assertEqual(result, {"stock_version": "3.8.2", "model": "PSA-B01-GL", "product": "S20",
+                                  "signal_dbm": None})
+        self.assertEqual([ctx.state.input(key) for key in ("device_kind", "stock_version", "product_model")],
+                         [S20.key, "3.8.2", "S20"])
+
+    def test_b1_turns_down_a_model_it_does_not_convert(self):
+        ctx = self.context(device_kind=None)
+        ctx.account_devices = lambda: [{**self.DEVICE, "productModel": "S26", "extra": {"model": "PSF-B01-GL"}}]
+        records.remember_device(MAC, ewelink_id="1001234abc")
+        with mock.patch.object(stock.prompts, "section"), \
+                self.assertRaisesRegex(errors.Abort, "PSF-B01-GL, which this tool does not convert yet"):
+            stock.step_identify(ctx)
+        self.assertIsNone(ctx.state.input("device_kind"))
+
+    def test_b2_offers_each_app_slot_its_own_link_through_ewelink(self):
+        ctx = self.context(stock_version="3.8.2")
+        ctx.account_device = mock.Mock(device_id="1001234abc")
+        ctx.account_devices = lambda: [self.DEVICE]
+        sent = {}
+
+        def deliver(**kwargs):
+            sent.update(kwargs)
+            kwargs["check_device"](self.DEVICE, "PSA-B01-GL")
+            return ota_push.Delivery(sent=True, complete=True, bytes_served=len(kwargs["firmware"]["user2.bin"]),
+                                     seconds=9.5)
+
+        with mock.patch.object(helper_steps.firewall, "choose_port", return_value=8088), \
+                mock.patch.object(helper_steps.firewall, "ensure_firewall"), \
+                mock.patch.object(helper_steps.output, "say"), \
+                mock.patch.object(ota_push, "deliver", side_effect=deliver), \
+                mock.patch.object(images, "build", wraps=images.build) as built:
+            result = stock.step_push(ctx)
+        # Each slot's link, as the build records it, under the name the updater fetches it by.
+        self.assertEqual(sent["firmware"], {"user1.bin": self.files[images.USER1],
+                                            "user2.bin": self.files[images.USER2]})
+        self.assertEqual(sent["version"], "5.0.0")
+        self.assertEqual((result["firmware"], result["version"], result["bytes"]),
+                         ("installer", "5.0.0", len(self.files[images.USER2])))
+        self.assertEqual(built.call_count, 2, "read, then read again just before it goes")
+
+    def test_b2_cut_off_says_how_much_of_the_file_it_fetched_came(self):
+        # Each slot's link may differ in size: the file fetched is the one said.
+        ctx = self.context(stock_version="3.8.2")
+        ctx.account_device = mock.Mock(device_id="1001234abc")
+        ctx.account_devices = lambda: [self.DEVICE]
+        cut = ota_push.Delivery(sent=True, complete=False, bytes_served=100, size=0x2000)
+        with mock.patch.object(helper_steps.firewall, "choose_port", return_value=8088), \
+                mock.patch.object(helper_steps.firewall, "ensure_firewall"), \
+                mock.patch.object(helper_steps.output, "say"), \
+                mock.patch.object(ota_push, "deliver", return_value=cut), \
+                self.assertRaisesRegex(errors.StoppedPartWay, "fetched 100 of 8,192 bytes"):
+            stock.step_push(ctx)
+
+    def test_b2_sends_nothing_from_a_build_that_is_not_its_record(self):
+        write_build(self.tmp / "build", spoil=images.USER1)
+        ctx = self.context(stock_version="3.8.2")
+        with mock.patch.object(ota_push, "deliver", side_effect=AssertionError("nothing sent")), \
+                self.assertRaisesRegex(errors.Abort, "user1.bin is not the file build.json records"):
+            stock.step_push(ctx)
+
+
+if __name__ == "__main__":
+    unittest.main()

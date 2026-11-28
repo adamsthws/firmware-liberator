@@ -21,7 +21,9 @@ and ESPHome's comment by the image made for it; every firmware part way
 through a conversion is the tool's own, the same for every kind.
 
 Espressif devices have one route (tools/autoflash/routes/espressif), whichever
-chip they have (tools/espressif/chips.py). Beken devices have another.
+chip they have (tools/espressif/chips.py). Beken devices have another, and
+ESP8266 devices a third (tools/autoflash/routes/esp8266): their flash is
+started by Sonoff's boot.bin, not ESP-IDF's partition table.
 docs/adding-a-device.md says how to add a kind.
 
 How far each kind is proven is kept in devices/status.json, alone: the READMEs'
@@ -130,8 +132,10 @@ class Kind:
     esphome_legacy_setup_prefix: str
     esphome_legacy_prefix: str
     # Its stock partition table, by key: tools/espressif/layouts.py's for an
-    # Espressif device, tools/beken/layouts.py's for a Beken one. These four
-    # have no default, so a new kind cannot take one meant for another.
+    # Espressif device, tools/beken/layouts.py's for a Beken one; for an
+    # ESP8266 one, which has none, its flash's layout under boot.bin
+    # (routes/esp8266/images.LAYOUTS). These four have no default, so a new
+    # kind cannot take one meant for another.
     layout: str
     # Whether it has a power meter: the report says how its calibration went,
     # and the end-of-run check reads it (report.check_hardware).
@@ -553,6 +557,36 @@ SONOFF_DUALR3 = Kind(
 )
 
 
+# An ESP8266 Sonoff on 3.8.2, 1 MB: devices/sonoff-s20/.
+SONOFF_S20 = Kind(
+    key="sonoff-s20",
+    family="esp8266",
+    chip="esp8266",
+    ecosystem="ewelink",
+    name="Sonoff S20",
+    maker="Sonoff",
+    short="S20",
+    product=re.compile(r"S20"),
+    # Its 3.8.2 build names this model (and ITA-GZ1-GL), and refuses a device
+    # whose factory record names another (docs/espressif-research.md).
+    stock_model="PSA-B01-GL",
+    # An ESP8266 update file has no wrapper: it starts with the chip's own
+    # image header, and nothing in it names the firmware.
+    wrapper_model="",
+    # Tasmota's own Sonoff S2X module (tasmota_template.h): button GPIO0,
+    # relay GPIO12, LED GPIO13 (inverted), GPIO1-3 free; an ESP8266 template
+    # lists GPIO0-5, 9, 10 and 12-17.
+    tasmota_gpio=(32, 1, 1, 1, 0, 0, 0, 0, 224, 320, 0, 0, 0, 0),
+    esphome_legacy_setup_prefix="",
+    esphome_legacy_prefix="",
+    layout="esp8266-1m",
+    has_meter=False,
+    has_relay=True,
+    sensors=(),
+    example_product_model="S20",
+)
+
+
 def _sonoff_m5(gang: int, gpio: tuple[int, ...]) -> Kind:
     """An M5 wall switch of so many gangs: one firmware, wired each its own way.
     Not the Matter ones, whose part numbers end in W: those are locked."""
@@ -589,7 +623,7 @@ SONOFF_M5_3C = _sonoff_m5(3, (33, 0, 0, 0, 32, 576, 0, 0, 0, 0, 0, 34, 0, 0, 0, 
 
 # Every kind, the S60 first.
 EVERY = (SONOFF_S60, SONOFF_S61, SONOFF_POW_ELITE, SONOFF_POWCT, SONOFF_TH_ELITE, SONOFF_DUALR3, SONOFF_BASIC_1GS,
-         SONOFF_NSPANEL, SONOFF_BASICR4, SONOFF_MINIR4, SONOFF_M5_1C, SONOFF_M5_2C, SONOFF_M5_3C)
+         SONOFF_NSPANEL, SONOFF_BASICR4, SONOFF_MINIR4, SONOFF_M5_1C, SONOFF_M5_2C, SONOFF_M5_3C, SONOFF_S20)
 # Every kind the tool converts.
 READY = tuple(kind for kind in EVERY if kind.ready)
 # Being worked on: not converted yet. For the emulator, this variable has the
