@@ -96,6 +96,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 from tools.autoflash import imprint, kinds, plans, records, run_record, tasmota_settings, wifi_security  # noqa: E402
+from tools.autoflash.errors import Abort  # noqa: E402
+from tools.autoflash.routes.esp8266 import images as esp8266_images  # noqa: E402
 from tools.autoflash.routes.espressif import helper, images  # noqa: E402
 from tools.espressif import build_vendor_ota, chips, layouts  # noqa: E402
 from tools.beken import layouts as beken_layouts, rbl, stock_app, uf2  # noqa: E402
@@ -756,7 +758,9 @@ def included(config: str) -> list[str]:
     return headers + list(dict.fromkeys(flow or plain for flow, plain in packages))
 
 
-def check_esphome_app(image: bytes, label: str, release: str, chip: chips.Chip = chips.ESP32C3) -> dict[str, str]:
+def check_imprintable(image: bytes, label: str, chip: chips.Chip) -> None:
+    """An app for `chip` (images.check_app), its Wi-Fi placeholders each found
+    once and writable, and no paths from the computer that built it."""
     try:
         images.check_app(image, label, chip)
         if not imprint.has_placeholders(image):
@@ -766,6 +770,10 @@ def check_esphome_app(image: bytes, label: str, release: str, chip: chips.Chip =
         raise UpdateError(str(exc)) from exc
     if imprint.find_build_paths(image):
         raise UpdateError(f"{label} holds paths from the computer that built it")
+
+
+def check_esphome_app(image: bytes, label: str, release: str, chip: chips.Chip = chips.ESP32C3) -> dict[str, str]:
+    check_imprintable(image, label, chip)
     described = app_description(image)
     if described["version"] != release:
         raise UpdateError(f"{label} says it is ESPHome {described['version']}, not {release}")
@@ -1770,7 +1778,7 @@ def esphome_command(kind: kinds.Kind) -> Callable[[argparse.Namespace], int] | N
         return command_esphome
     if kind.key in BEKEN_BUILDS:
         return command_esphome_beken
-    if kind.chip.startswith("esp32"):
+    if kind.chip.startswith("esp32") or kind.chip == chips.ESP8266.key:
         return command_esphome_kind
     return None
 
@@ -1803,9 +1811,64 @@ def command_esphome_every(args: argparse.Namespace) -> int:
     return 0
 
 
+# The Arduino core an ESP8266 build was made on, as its build file names the
+# core's folder (.esphome/arduino8266/frameworks/<version>/).
+ARDUINO_CORE = re.compile(r"/arduino8266/frameworks/([^/\s]+)/")
+
+
+def build_arduino(builder: str, config_path: Path, version: str, workdir: Path) -> tuple[bytes, str]:
+    """Build one ESP8266 config at this version on Arduino: the image its
+    build makes (firmware.bin: eboot, then the app from 0x1000), and the
+    version of the Arduino core it was built on."""
+    config = staged(config_path, version, workdir)
+    print(f"  building {config_path.name} {version} (minutes; a first build downloads the Arduino core)...")
+    docker("run", "--rm", "-u", f"{os.getuid()}:{os.getgid()}", "-e", "HOME=/config",
+           "-v", f"{workdir}:/config", builder, "compile", config_path.name)
+    name = re.search(r"^  name: (\S+)", config, re.MULTILINE).group(1)
+    out = workdir / ".esphome" / "build" / name / ".pioenvs" / name
+    cores = set(ARDUINO_CORE.findall((out / "build.ninja").read_text(encoding="utf-8")))
+    if len(cores) != 1:
+        raise UpdateError(f"the build names {len(cores)} Arduino cores, not one")
+    return (out / "firmware.bin").read_bytes(), cores.pop()
+
+
+def check_esp8266_esphome(image: bytes, label: str, needles: list[bytes]) -> None:
+    """An ESP8266's ESPHome as the installer writes it (images.check_app),
+    imprintable (check_imprintable), holding each of `needles` - what the
+    build was to put in it - as check_rbl holds a Beken one's: Arduino's app
+    has no ESP-IDF app description to say its version."""
+    check_imprintable(image, label, chips.ESP8266)
+    for needle in needles:
+        if needle not in image:
+            raise UpdateError(f"{label} does not hold {needle.decode('ascii', 'replace')!r}: not built as meant")
+
+
+def esp8266_room(kind: kinds.Kind, image: bytes, label: str) -> str:
+    """What `image` leaves in front of the installer's high link, which it is
+    written raw from: where the installer's build is named
+    (routes/esp8266/images.HELPER_BUILD), refused (UpdateError) when it ends
+    past it, as the route refuses it (plans.esp8266_eboot_image). The
+    installer is not published yet, so the route checks it again at run time."""
+    end = len(plans.padded(image))
+    if not os.environ.get(esp8266_images.HELPER_BUILD):
+        return (f"ends at 0x{end:x}; name the installer's build ({esp8266_images.HELPER_BUILD}) for the room in "
+                "front of its high link, which the route checks at run time")
+    try:
+        high = esp8266_images.build(esp8266_images.LAYOUTS[kind.layout]).links[esp8266_images.HIGH].at
+    except Abort as exc:
+        raise UpdateError(str(exc)) from exc
+    if end > high:
+        raise UpdateError(f"{label} ends at 0x{end:x}, past the installer's high link at 0x{high:x}, which it is "
+                          "written from")
+    return f"ends at 0x{end:x}, {high - end:,} bytes to spare in front of the installer's high link at 0x{high:x}"
+
+
 def command_esphome_kind(args: argparse.Namespace) -> int:
     """ESPHome for an Espressif device other than the S60, from its folder: each
-    of its configs (Kind.esphome_configs), at the one version."""
+    of its configs (Kind.esphome_configs), at the one version. An ESP8266's
+    is built on Arduino (build_arduino) and checked as what it is
+    (check_esp8266_esphome, esp8266_room); pinned with the Arduino core it
+    was built on where an ESP32's is with its ESP-IDF."""
     kind = kinds.find(args.device)
     chip = chips.of(kind.chip)
     release = stable_release(ESPHOME_REPO, args.version)["tag_name"]
@@ -1822,14 +1885,22 @@ def command_esphome_kind(args: argparse.Namespace) -> int:
     BUILD_CACHE.mkdir(parents=True, exist_ok=True)
     built = {}
     for key, name in kind.esphome_configs.items():
-        app, _bootloader = build(builder, ROOT / kind.folder / name, version, BUILD_CACHE)
-        built[key] = (app, check_esphome_app(app, f"the ESPHome built from {name}", release, chip))
+        label = f"the ESPHome built from {name}"
+        if chip is chips.ESP8266:
+            app, arduino = build_arduino(builder, ROOT / kind.folder / name, version, BUILD_CACHE)
+            check_esp8266_esphome(app, label, [version.encode("ascii"), kind.esphome_project.encode("ascii"),
+                                               release.encode("ascii"), b"autoflash_wifi"])
+            built[key] = (app, {"arduino": arduino})
+            print(f"  {key} {version}: {len(app):,} bytes, Arduino core {arduino}; {esp8266_room(kind, app, label)}")
+        else:
+            app, _bootloader = build(builder, ROOT / kind.folder / name, version, BUILD_CACHE)
+            built[key] = (app, {"esp_idf": check_esphome_app(app, label, release, chip)["esp_idf"]})
     if args.dry_run:
         print("\nBuilt and checked; nothing published (--dry-run).")
         return 0
     left = []
     for key, name in kind.esphome_configs.items():
-        app, described = built[key]
+        app, framework = built[key]
         config_path, current = ROOT / kind.folder / name, section.get(key, {})
         # esphome-sonoff-dualr3-imprintable-*, esphome-sonoff-dualr3-motor-imprintable-*
         file = f"artifacts/esphome-{kind.key}{key.removeprefix('esphome')}-imprintable-{version}.bin"
@@ -1839,7 +1910,7 @@ def command_esphome_kind(args: argparse.Namespace) -> int:
         config_path.write_text(as_built(config_path.read_text(encoding="utf-8"), version), encoding="utf-8")
         publish(section, key, file, app,
                 {"config": f"{kind.folder}/{name}", "version": version, "esphome": release,
-                 "esp_idf": described["esp_idf"], "builder": builder,
+                 **framework, "builder": builder,
                  **builds_record(app, "the ESPHome built", current, version)})
         save_pins(pins)
         write_texts(texts)

@@ -15,7 +15,7 @@ from tools.autoflash.state import RunState
 S60 = kinds.SONOFF_S60
 ROOT = Path(__file__).resolve().parents[2]
 # The kinds with no ESPHome config yet, and why: every other has one, ready or not.
-NO_ESPHOME_YET = {"sonoff-s20": "its ESPHome comes with the ESP8266 route's writing of the firmware, not built yet"}
+NO_ESPHOME_YET: dict[str, str] = {}
 
 
 class KnownByTests(unittest.TestCase):

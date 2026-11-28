@@ -27,6 +27,7 @@ is rebuilt and named. Earlier files are in `git log --all -- artifacts/`.
 | `esphome-sonoff-dualr3-imprintable-2026.10.0-4.bin` | ESPHome for the Dual R3, the same way | `bbb99356be084f6a7e93f55aa2e92cd71c942f1f8ac8fbb4cd8b7ffa101dc5bb` |
 | `esphome-sonoff-basicr4-imprintable-2026.10.0-1.bin` | ESPHome for the BASICR4, the same way | `b960159948d24dc4fb28dbe75ddb9a739af64ec2fc9c14ba53412f7f5e8249cd` |
 | `esphome-sonoff-dualr3-motor-imprintable-2026.10.0-4.bin` | ESPHome for a Dual R3 that drives a motor, from its `esphome-motor.yaml` | `7c21392de73225300a62400bf119330df0c19c012c0e63222d7bf79e3f38be53` |
+| `esphome-sonoff-s20-imprintable-2026.10.0-1.bin` | ESPHome for the S20, on an ESP8266: eboot then the app, as one image the installer writes raw from its high link | `68aae5b03708e8f245b099fb4412164531e0e824d5f044310ca9ede13fdb5fcf` |
 | `sonoff-s60-partition-table.bin` | [Sonoff's partition table](#sonoffs-partition-tables) of the S60, and of every device on its layout | `f63f66bbf23b9e291c7eb5dcf24be820190dacf4bf52af515d9664526a4f4daf` |
 | `sonoff-nspanel-partition-table.bin` | Sonoff's partition table of the NSPanel: the S60's without its unused `reserve` entry | `3c6436bcbd529015fcb3fd98565b7753199910b3dba30c9d6ccce77d08e09d70` |
 | `sonoff-th-elite-partition-table.bin` | Sonoff's partition table of the TH Elite, with a larger NVS and smaller app slots | `36d7dc76c5d2459ea174e48aaa19ff93dcb8130c43b124bba409d78b9c01c1b6` |
@@ -102,7 +103,10 @@ The S60's image is built from
 ESP-IDF 5.5.6, as `esphome compile sonoff_s60.yaml`, in ESPHome's own Docker
 image for that release (`firmware.json` pins it by digest), and the file
 published is `firmware.ota.bin`. Every other Espressif device's is built the
-same way from its own `esphome.yaml`. `2026.10.0-1` would be this project's
+same way from its own `esphome.yaml`, but the S20's: on an ESP8266, ESPHome
+builds on Arduino's core, and the file published is `firmware.bin`, Arduino's
+eboot in its first sector then the app, which is written whole from 0x0
+(`firmware.json` names the core). `2026.10.0-1` would be this project's
 first build on ESPHome 2026.10.0; OpenBeken's are numbered alike. To publish a
 new one, change the config and run `tools/repo/update_firmware.py esphome`.
 

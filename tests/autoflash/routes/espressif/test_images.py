@@ -97,6 +97,15 @@ class Esp8266AppTests(unittest.TestCase):
         with self.assertRaises(images.ImageError):
             images.check_app(self.image, "esphome.bin", chips.ESP32C3)
 
+    def test_the_s20s_published_image_is_taken_and_imprinted_as_it_is(self):
+        from tools.autoflash import imprint
+        from tools.espressif import esp8266_image
+        published = images.published_image(kinds.SONOFF_S20)
+        imprinted = images.image_for("Home", "a-password", kind=kinds.SONOFF_S20)
+        self.assertTrue(esp8266_image.intact(imprinted))
+        self.assertTrue(imprint.derived_from(imprinted, published))
+        self.assertEqual(imprint.imprinted_ssid(imprinted, published), "Home")
+
     def test_anything_else_with_eboots_magic_is_refused(self):
         other = bytearray(self.image)
         other[4:8] = (0x40080000).to_bytes(4, "little")   # eboot's entry an ESP32's

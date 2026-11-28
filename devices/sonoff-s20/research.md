@@ -109,3 +109,39 @@ emulator's, not the installer's: the RTOS SDK's NMI handler re-opens the
 MAC's interrupt just before it returns, and the emulator took a MAC event
 pending then at once, nested in that handler, and returned into its last
 instructions for ever. On the chip the event comes after the return.
+
+## ESPHome in the flash
+
+Read from ESPHome 2026.10.0's own image (the builder `firmware.json` pins)
+and a build of [`esphome.yaml`](esphome.yaml) in it (28 November 2026), not
+yet from a device running it.
+
+- **The image.** The build is on ESPHome's Arduino core for the ESP8266,
+  3.1.2-esphome.3, and its `firmware.bin` is the whole image from 0x0, as
+  Arduino's elf2bin.py makes it: eboot, an `e9` image padded to its
+  sector, then the app at 0x1000, an `e9` image of five segments, the
+  flash-mapped code first. The app's one-byte XOR, seeded 0xEF, covers every
+  segment, the flash-mapped one too; that segment's first two words (the
+  linker's `__crc_len` and `__crc_val`) count as zero in it, as elf2bin
+  writes them last: the image's length, and its CRC-32/MPEG-2 over the whole,
+  those words again as zero. eboot checks neither, only copies the app's RAM
+  segments in; `ESP.checkFlashCRC` checks the CRC. Both were made again from
+  the build's bytes to match. `tools/espressif/esp8266_image.py` repairs them
+  after the tool writes the Wi-Fi in.
+- **The placeholders** are in the app's last segment, its `.rodata` (loaded
+  into DRAM at 0x3FFE87F0): the Wi-Fi the tool writes is in the image as
+  written to flash, not in flash-mapped code.
+- **ESPHome's settings.** With `restore_from_flash: true`, ESPHome's ESP8266
+  preferences (`components/esp8266/preferences.cpp`) keep one sector at the
+  linker's `_SPIFFS_end`. The build links with `eagle.flash.1m.ld` (ESPHome's
+  `boards.py` for a 1 MB board, no filesystem), where `_SPIFFS_end`,
+  `_FS_start` and `_EEPROM_start` are all 0x402FB000: the sector at 0xFB000,
+  as the build's own `firmware.elf` says (`nm`). Without `restore_from_flash`
+  they are kept in RTC memory, which a power cut loses.
+- **ESPHome's own updates** (`components/ota/ota_backend_esp8266.cpp`) are
+  written in front of `_FS_start`, 0xFB000, from the top down, the length of
+  the update rounded up to a sector, then eboot copies them to 0x1000. An
+  update, far longer than the 0x6000 bytes from 0xF5000 to 0xFB000, so
+  writes over all of them: the installer's run record and Wi-Fi sector,
+  Sonoff's chip seal and its factory record. Nothing ESPHome runs reads
+  them; the tool's backup holds them.

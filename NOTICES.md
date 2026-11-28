@@ -35,6 +35,15 @@ same way, from the same release, each from its device's `esphome.yaml`, and
 `artifacts/esphome-sonoff-dualr3-motor-imprintable-2026.10.0-4.bin` from the
 Dual R3's `esphome-motor.yaml`.
 
+`artifacts/esphome-sonoff-s20-imprintable-2026.10.0-1.bin`, for the ESP8266,
+is built from the same release from the S20's `esphome.yaml`, on ESPHome's
+[Arduino core for the ESP8266](https://github.com/esphome-libs/arduino-esp8266)
+3.1.2-esphome.3 (GNU Lesser General Public License v2.1 or later) in place of
+ESP-IDF: it includes Arduino's eboot and Espressif's NONOS SDK, which keep
+their own notices and licences in that core's source, and the libraries
+ESPHome's build fetches for it, ESPAsyncTCP and ESPAsyncWebServer (GNU Lesser
+General Public License v3.0) and ArduinoJson (MIT).
+
 `artifacts/esphome-esp32-bootloader-1.2.0.bin`, the classic ESP32's
 bootloader, was built with ESPHome 2026.10.0 and ESP-IDF 5.5.6 from
 [`devices/esp32/bootloader.yaml`](devices/esp32/bootloader.yaml) (first from

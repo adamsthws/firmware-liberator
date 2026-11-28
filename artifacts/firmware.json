@@ -282,6 +282,20 @@
         "size": 940592,
         "sha256": "b960159948d24dc4fb28dbe75ddb9a739af64ec2fc9c14ba53412f7f5e8249cd"
       }
+    },
+    "sonoff-s20": {
+      "esphome": {
+        "file": "artifacts/esphome-sonoff-s20-imprintable-2026.10.0-1.bin",
+        "config": "devices/sonoff-s20/esphome.yaml",
+        "version": "2026.10.0-1",
+        "esphome": "2026.10.0",
+        "arduino": "3.1.2-esphome.3",
+        "builder": "ghcr.io/esphome/esphome:2026.10.0@sha256:1dff19a59070cdb523b76576cdc74d200f862d43c1407809088855920cf57145",
+        "built": "2026-11-28 09:23:03 +0000",
+        "earlier_builds": [],
+        "size": 453312,
+        "sha256": "68aae5b03708e8f245b099fb4412164531e0e824d5f044310ca9ede13fdb5fcf"
+      }
     }
   },
   "beken": {
