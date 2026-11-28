@@ -518,8 +518,9 @@ void core_info_add(info_t *info, const char *format, ...)
  * Read-only: nothing here writes flash or sets a pin, and no Wi-Fi details
  * or whole MAC are in it. A platform's plat_info_chip may still say what
  * identifies the chip - the ESP8266's chip id is its MAC's last three
- * bytes, said with its flash id - so the computer never sends /info on, or
- * logs it where it would leave the computer. */
+ * bytes, said with its flash id (firmware/helper/esp8266/README.md) - so
+ * the computer never sends /info on, or logs it where it would leave the
+ * computer. */
 static int info_handler(hp_req *req)
 {
     info_t info = {.text = core_buffer, .used = 0, .room = sizeof(core_buffer)};

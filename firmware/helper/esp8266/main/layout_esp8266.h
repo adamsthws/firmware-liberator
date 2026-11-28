@@ -68,10 +68,13 @@ typedef enum { LOADER_NONE, LOADER_BOOT_BIN, LOADER_EBOOT } loader_t;
 loader_t layout_loader(void);
 /* Whether `at` holds a whole ea image, and whether it is this helper. */
 bool layout_whole_ea(uint32_t at, bool *helper);
+/* The end of the e9 image at `at` (0: none whole before `limit`). */
+uint32_t layout_e9_end(uint32_t at, uint32_t limit);
 /* As the platform starts: the stock slot selected again, in stock's own
  * normal mode, where the parameters name this link and the other user slot
  * holds a whole Sonoff image, so a power cut before any write brings Sonoff
- * back. */
+ * back; started by eboot, its Wi-Fi sector found past its own image
+ * (plat_wifi_sector). */
 void layout_startup(void);
 /* plat_start_into's check (helper_platform.h). */
 bool layout_start_into(uint32_t at, bool new_table, char *why, size_t room);
