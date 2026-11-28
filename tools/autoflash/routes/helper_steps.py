@@ -1,10 +1,13 @@
-"""What every family's steps through the helper share: a plan carried out, its
-progress and its events; a restart into what it wrote; what the device says
-of itself for the run's record, and the record kept where the helper says
-(keep_record); the install of a firmware whose slot's header is written last
-(install: Beken's, and the ESP8266's to come); and the helper's errors said as
-the runner takes them. Each family's own steps are routes/espressif/helper.py's
-and routes/beken/helper.py's.
+"""What every family's steps through the helper share: the helper sent through
+eWeLink, where Sonoff's own updater installs it (send_installer: Beken's B2
+and the ESP8266's), then looked for and reached (wait_for_installer, reach);
+a plan carried out, its progress and its events; a restart into what it
+wrote; what the device says of itself for the run's record, and the record
+kept where the helper says (keep_record); the install of a firmware whose
+slot's header is written last (install: Beken's, and the ESP8266's to come);
+and the helper's errors said as the runner takes them. Each family's own
+steps are routes/espressif/helper.py's, routes/beken/helper.py's and
+routes/esp8266/helper.py's.
 """
 
 from __future__ import annotations
@@ -13,12 +16,179 @@ import functools
 import time
 from typing import Any, Callable, TYPE_CHECKING
 
-from tools.autoflash import errors, helper_protocol, output, plans, prompts, records, run_record, setup_network
-from tools.autoflash.errors import Abort
+from tools.autoflash import account, detect, errors, firewall, helper_protocol, kinds, output, plans, prompts, records
+from tools.autoflash import run_record, setup_network, testers, wifi_security
+from tools.autoflash.errors import Abort, StoppedPartWay
 from tools.autoflash.helper_protocol import Helper
+from tools.ewelink import ota_push
+from tools.ewelink.get_device_key import CALLS, EwelinkError
 
 if TYPE_CHECKING:
     from tools.autoflash.context import Context
+
+
+# ------------------------------------------- the helper sent through eWeLink
+
+# The stock updater fetches the file in ranges, at its own pace: a few minutes.
+DELIVERY_WAIT = 300.0
+# What the helper is called while Sonoff's firmware installs it (detect.identify's name for it).
+INSTALLER = "installer"
+
+
+def send_installer(ctx: Context, files: dict[str, bytes], version: str, *, announced: str, sizes: str,
+                   recheck: Callable[[], object] = lambda: None) -> dict[str, Any]:
+    """The helper sent to the device through eWeLink as Sonoff's firmware
+    takes any update (ota_push.deliver), its `files` by the names the stock
+    updater fetches them by - one for every slot (Beken), or one for each
+    (the ESP8266) - `version` the helper's own and `announced` what the
+    upgrade says it is; `sizes`, how big, for the line it goes with, and
+    `recheck`, what is checked once more just before anything reaches the
+    device, refusing it (a resumed run too). The first write: once the device
+    has it, it restarts into the helper, and there is no going back but the
+    way this tool offers. The go-ahead is asked once a run, as Espressif's C2
+    asks it; a device busy with an update cut off part way is switched off
+    and on, then sent it again."""
+    from tools.autoflash.routes import arrival   # it builds on this module
+    kind = kinds.of_run(ctx.state)
+    device_ip, stock_version = ctx.state.require("device_ip", "stock_version")
+    device = account.account_record(ctx)
+    listen_ip = ctx.listen_ip()
+    port = firewall.choose_port(ctx, "delivery_port", firewall.DELIVERY_PORTS, "the firmware")
+    firewall.ensure_firewall(ctx)
+    recheck()
+    if not getattr(ctx, "consented", False):  # once a run: not again when sent again (errors.GoBack)
+        mac = ctx.state.input("device_mac")
+        backup = records.find_backup(mac) if mac else None
+        # As C2 says it, of the backup the helper takes once it runs.
+        if getattr(getattr(ctx, "args", None), "no_backup", False):
+            kept = "No backup of its own data is kept (--no-backup)."
+        elif backup:
+            kept = f"Its own data is backed up already ({backup.taken or 'earlier'})."
+        else:
+            kept = "Its own data is backed up to this computer first, through the installer."
+        output.transient_begin()
+        prompts.warning_box("Before going on", [
+            "Its Sonoff firmware is replaced: the eWeLink app no longer controls it.",
+            prompts.DO_NOT_CUT_POWER,
+            kept,
+            "Only go ahead with a device you can afford to lose.",
+            *testers.notice(kind),
+        ])
+        prompts.require_word(prompts.CONSENT_WORD)
+        output.transient_end()  # agreed: the note and the question have done their job
+        ctx.consented = True
+
+    def check(found: dict[str, Any], model: str) -> None:
+        # Only the device A1 found, as it was at B1: another device on the
+        # account, or a device updated since, is never sent this.
+        if model != kind.stock_model:
+            raise EwelinkError(f"the device's model is {model}, not the {kind.name}'s {kind.stock_model}")
+        reported = str((found.get("params") or {}).get("fwVersion"))
+        if reported != stock_version:
+            raise EwelinkError(f"the device reports firmware {reported}, not the {stock_version} it reported at B1")
+
+    while True:
+        output.say(f"Sending the installer {version} ({sizes}) through eWeLink...")
+        started = time.monotonic()
+        with CALLS.run():
+            delivered = ota_push.deliver(
+                account=ctx.ewelink, device_id=device["deviceid"], firmware=files, version=announced,
+                listen_ip=listen_ip, listen_port=port, device_ip=device_ip, wait=DELIVERY_WAIT, check_device=check,
+                say=output.say, live=False, event=output.event)
+        if delivered.interrupted:
+            # Ctrl-C twice, or the window closed, part way: the run stops as
+            # asked (cli), the window's closing remembered - not a delivery
+            # that failed, with a switch off and on to do.
+            raise KeyboardInterrupt
+        if not delivered.sent:
+            raise Abort(f"the firmware was not sent: {delivered.error or 'eWeLink did not take the command'}. "
+                        f"{ota_push.NOT_SENT}")
+        if not ota_push.busy(delivered.error):
+            break
+        # Busy with an update cut off part way: switched off and on, then sent
+        # again, as the Espressif route's C2 does (installer.step_bridge).
+        if prompts.UNATTENDED:
+            raise Abort(arrival.BUSY)
+        arrival.power_cycle(ctx, "The firmware was turned down", arrival.BUSY_LINES, "send it again")
+        if not arrival.online_in_ewelink(ctx, device["deviceid"]):
+            raise Abort(arrival.BUSY)
+    # Of the file it fetched: each app slot's may be another size (an ESP8266's).
+    size = delivered.size or max(map(len, files.values()))
+    if firewall.never_fetched(ctx, delivered):
+        raise StoppedPartWay(
+            f"the device fetched 0 of {size:,} bytes: it never reached this computer to ask for "
+            "them. It keeps its Sonoff firmware: try again once it can, as said above")
+    if not delivered.complete:
+        # Sent, and some of it may be on the device: the device says what it runs
+        # when the step is asked about (evidence_installer_sent). A power cut part way
+        # is the usual cause, not something unexpected.
+        raise StoppedPartWay(
+            f"the delivery stopped part way: the device fetched {delivered.bytes_served:,} of "
+            f"{size:,} bytes ({delivered.error or 'it stopped asking'}). It keeps its Sonoff firmware: "
+            "switch it off and on, wait until it shows online in the eWeLink app - a few minutes after a "
+            "delivery cut off - then try again")
+    seconds = round(time.monotonic() - started, 1)
+    output.say(f"    The device has the whole image after {seconds}s; its bootloader installs it as it restarts.")
+    return {"seconds": seconds, "firmware": INSTALLER, "version": version, "bytes": delivered.bytes_served}
+
+
+def evidence_installer_sent(ctx: Context) -> tuple[bool | None, str]:
+    """Whether a send of the helper cut off got through: the device answers as
+    the installer it was sent (it restarted into it), or as nothing this tool
+    knows yet."""
+    host = ctx.state.input("device_ip")
+    running = detect.identify(host, timeout=3.0) if host else None
+    if running == INSTALLER:
+        return True, "The device answers as the installer: it was delivered and installed."
+    if running == "sonoff":
+        return False, "The device still answers as Sonoff's firmware: the delivery did not finish."
+    return None, "The device does not answer as the new firmware yet - it may still be installing it."
+
+
+def wait_for_installer(ctx: Context, wait: float) -> None:
+    """The installer looked for on the home network, at the device's hardware
+    address, for as long as it can take to start once sent (`wait`) - or
+    until this computer is on its own network, or the device is back on
+    Sonoff's firmware (installer.gone_back), its updater or bootloader having
+    refused it: reach then sends it again. Not found, reach goes on to its own
+    network."""
+    from tools.autoflash.routes.espressif import installer   # it builds on this module
+    started = time.monotonic()
+    while time.monotonic() - started < wait:
+        if installer.bridge_answers(setup_network.SETUP_HOST):
+            return
+        address = installer.bridge_on_home_network(ctx, timeout=installer.GONE_BACK_EVERY)
+        if address:
+            ctx.set_device_ip(address)
+            return
+        if installer.gone_back(ctx):
+            return
+
+
+def reach(ctx: Context) -> Helper:
+    """The helper on the device: on the home network, its address kept as the
+    device's, or on its own network once this computer has joined it, given
+    the Wi-Fi there where it can be (installer.reach_bridge, as on every
+    Espressif route). One too old to write stops the run: no earlier
+    installer runs on these devices. So does a network the firmware the run
+    goes to cannot join (wifi_security.require_joinable), before anything of
+    it is written."""
+    from tools.autoflash.routes.espressif import installer   # it builds on this module
+    host = installer.reach_bridge(ctx)
+    helper = Helper(host)
+    try:
+        writes = helper.writes()
+    except (helper_protocol.HelperError, helper_protocol.Refused) as exc:
+        raise Abort(f"the installer did not answer at {host}: {exc}") from exc
+    if not writes:
+        raise Abort(f"the installer at {host} is an earlier release's, which cannot write")
+    if host != setup_network.SETUP_HOST:
+        ctx.state.set_input("device_ip", host)
+    wifi_security.require_joinable(ctx, helper)
+    return helper
+
+
+# ------------------------------------------------------ the helper's steps
 
 
 def said_cut_off(step: Callable[[Context], dict[str, Any]]) -> Callable[[Context], dict[str, Any]]:
