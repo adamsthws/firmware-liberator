@@ -251,7 +251,11 @@ class Board:
 
     def captured(self, state, capture: Capture, hz: float) -> None:
         """The pulse as the channel latches it: the clock's count since the
-        last edge it captures (both edges in edge mode), and its interrupt."""
+        last edge it captures (both edges in edge mode), and its interrupt;
+        nothing for a cycle owed of an output stopped since (the relay
+        switched off), which has no period now."""
+        if hz <= 0:
+            return
         counts = PWM_CLOCK / capture.divider / hz / (2 if capture.mode == CAPTURE_MODES[-1] else 1)
         self.emu.mu.mem_write(PWMN_BASE + 0x40 * capture.group + 0x28 + 4 * capture.post,
                               min(round(counts), 0xFFFFFFFF).to_bytes(4, "little"))
