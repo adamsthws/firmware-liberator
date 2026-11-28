@@ -445,35 +445,75 @@ def sudo_forgets(n: int, stop: threading.Event) -> None:
         time.sleep(0.5)
 
 
+# What makes this project's ESPHome locked (build_locked), as (what it
+# follows, what goes after that, for "updates" alone): wherever in the
+# device's config or the shared files it includes (devices/shared-esphome/)
+# that is now - the device's own first.
+LOCKED_EDITS = (("\napi:\n", f'  encryption:\n    key: "{LOCKED_KEY}"\n', False),
+                ("\nweb_server:\n  version: 3\n",
+                 f"  auth:\n    username: {LOCKED_LOGIN[0]}\n    password: {LOCKED_LOGIN[1]}\n", False),
+                ("\nota:\n  - platform: esphome\n", "    encryption: {}\n", True))
+
+
+def locked_sources(variant: str, into: Path) -> Path:
+    """The S60's ESPHome config and the shared files it includes, copied into
+    `into` as they lie in devices/ and locked (LOCKED_EDITS); the config's
+    path. Each edit made where its line is, never left out: the web login
+    and the updates' encryption moved to the shared files, and edits made
+    to the device's config alone built an ESPHome with neither."""
+    shutil.rmtree(into, ignore_errors=True)
+    for folder in ("sonoff-s60", "shared-esphome"):
+        shutil.copytree(ROOT / "devices" / folder, into / folder)
+    config = into / "sonoff-s60/esphome.yaml"
+    files = [config, *sorted((into / "shared-esphome").glob("*.yaml"))]
+    for follows, edit, updates_only in LOCKED_EDITS:
+        if updates_only and "updates" not in variant:
+            continue
+        holder = next((path for path in files if follows in path.read_text(encoding="utf-8")), None)
+        if holder is None:
+            raise ValueError(f"no {follows.strip().splitlines()[0]} in the S60's ESPHome config or the shared "
+                             "files it includes to lock")
+        holder.write_text(holder.read_text(encoding="utf-8").replace(follows, follows + edit, 1), encoding="utf-8")
+    return config
+
+
+# The emulator's Wi-Fi, which the locked build has written in (imprint.imprint).
+LOCKED_WIFI = ("PICSimLabWifi", "")
+
+
+def locked_builder() -> str:
+    """The ESPHome builder image firmware.json pins for the S60's build."""
+    pins = json.loads((ROOT / "artifacts/firmware.json").read_text(encoding="utf-8"))
+    return next(entry["builder"] for entry in _entries(pins)
+                if entry.get("config") == "devices/sonoff-s60/esphome.yaml" and entry.get("builder"))
+
+
 def build_locked(variant: str) -> Path:
     """This project's S60 ESPHome with a web login and the made-up API key -
     taking only encrypted updates too, for "login and updates" - built as the
-    published one is, with the emulator's Wi-Fi written in. Kept in
-    captures/emulation/attended/ for the next run."""
+    published one is, with the emulator's Wi-Fi written in (locked_sources).
+    Kept in captures/emulation/attended/ for the next run, named for all it
+    was made from: its sources, the builder and what the imprint writes in."""
+    import hashlib
     from tools.autoflash import imprint
     from tools.repo import update_firmware
-    config = (ROOT / "devices/sonoff-s60/esphome.yaml").read_text(encoding="utf-8")
-    release = re.search(r'version: "(.+?)"', config).group(1)
-    built = RESULTS / f"locked-{variant.replace(' ', '-')}-{release}.ota.bin"
+    config = locked_sources(variant, RESULTS / "esphome-locked-source")
+    release = re.search(r'version: "(.+?)"', config.read_text(encoding="utf-8")).group(1)
+    image = locked_builder()
+    made_from = hashlib.sha256()
+    for part in (*(path.read_bytes() for path in sorted(config.parent.parent.rglob("*")) if path.is_file()),
+                 image.encode(), *(each.encode() for each in LOCKED_WIFI), Path(imprint.__file__).read_bytes()):
+        made_from.update(hashlib.sha256(part).digest())
+    built = RESULTS / f"locked-{variant.replace(' ', '-')}-{release}-{made_from.hexdigest()[:12]}.ota.bin"
     if built.exists():
         return built
-    config = config.replace("\napi:\n", f'\napi:\n  encryption:\n    key: "{LOCKED_KEY}"\n', 1)
-    config = config.replace("web_server:\n  version: 3\n", "web_server:\n  version: 3\n  auth:\n"
-                            f"    username: {LOCKED_LOGIN[0]}\n    password: {LOCKED_LOGIN[1]}\n", 1)
-    if "updates" in variant:
-        config = config.replace("ota:\n  - platform: esphome\n", "ota:\n  - platform: esphome\n    encryption: {}\n", 1)
-    pins = json.loads((ROOT / "artifacts/firmware.json").read_text(encoding="utf-8"))
-    image = next(entry["builder"] for entry in _entries(pins)
-                 if entry.get("config") == "devices/sonoff-s60/esphome.yaml" and entry.get("builder"))
     # On the disk, not in /tmp - its ESP-IDF is gigabytes, and a small /tmp
     # filled up - and kept, so the next build has it.
     work = RESULTS / "esphome-build"
     work.mkdir(parents=True, exist_ok=True)
-    path = work / "esphome.yaml"
-    path.write_text(config, encoding="utf-8")
-    app, _ = update_firmware.build(image.split("@")[0], path, release, work, beside=ROOT / "devices/sonoff-s60")
+    app, _ = update_firmware.build(image.split("@")[0], config, release, work)
     built.parent.mkdir(parents=True, exist_ok=True)
-    built.write_bytes(imprint.imprint(app, "PICSimLabWifi", ""))
+    built.write_bytes(imprint.imprint(app, *LOCKED_WIFI))
     return built
 
 
