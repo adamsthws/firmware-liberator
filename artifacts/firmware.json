@@ -110,6 +110,30 @@
         "sha256": "7c790d6d445756cf7124841136a676741fbad33020706a8dd477e3dc51fbef49"
       }
     },
+    "esp8266": {
+      "tasmota": {
+        "version": "16.0.0",
+        "tag": "v16.0.0",
+        "commit": "1c2173927cdf1be61759bcc3b064b9511a18e5d7",
+        "files": {
+          "app": {
+            "name": "tasmota.bin",
+            "size": 667056,
+            "sha256": "f928bbcd8cec62156a6165828844ff40c406b358c4dba9a4d445bd60056c9b14"
+          },
+          "lite": {
+            "name": "tasmota-lite.bin",
+            "size": 519376,
+            "sha256": "b84e2ed0b6b154344ec6939cde41e92591ac792f1c441d6e3b46342c060abbcd"
+          },
+          "update": {
+            "name": "tasmota.bin.gz",
+            "size": 469152,
+            "sha256": "d683e7cfa76a686c2b387c29655461435e2634f02175783b83e5ca37d29cdbb3"
+          }
+        }
+      }
+    },
     "sonoff-s60": {
       "esphome": {
         "file": "artifacts/esphome-sonoff-s60-imprintable-2026.10.0-4.bin",

@@ -602,3 +602,16 @@ def esp8266_link(name: str, title: str, image: bytes, link: int, end: int, table
         head, blobs["wifi"] = [Write("wifi", wifi[0], whole=True)], wifi[1]
     return Plan(name=name, title=title, table_sha256=table_sha256, steps=[*head, *first, *last],
                 blobs=blobs, commits_at=link, flash_size=flash_size).check()
+
+
+# An Arduino image's magic (esptool's ESP_IMAGE_MAGIC), which eboot's sector
+# and the app behind it each start with.
+E9 = 0xE9
+
+
+def eboot_then_app(title: str, image: bytes) -> None:
+    """`image` as Arduino's eboot runs one written raw (Tasmota's
+    tasmota.bin): eboot's sector, then an app at 0x1000, each starting with
+    E9. PlanError otherwise: written, eboot would start nothing."""
+    if len(image) <= 2 * SECTOR or image[0] != E9 or image[SECTOR] != E9:
+        raise PlanError(f"{title} is not eboot's sector then an app at 0x{SECTOR:x}")

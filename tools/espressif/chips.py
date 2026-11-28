@@ -23,7 +23,7 @@ FIRMWARE = json.loads((ROOT / "artifacts" / "firmware.json").read_text(encoding=
 class Chip:
     key: str             # as kinds.Kind.chip, and tasmota.arch() on the device
     label: str           # what a person calls it
-    chip_id: int         # in an ESP image's header
+    chip_id: int | None  # in an ESP image's header: none on the ESP8266, whose images name no chip
     bootloader_at: int   # where its ROM looks for the bootloader
     tasmota_prefix: str  # tasmota32c3.bin, tasmota32.bin
     bundle: str          # the firmware bundle's folder under captures/
@@ -62,11 +62,18 @@ class Chip:
 
 ESP32C3 = Chip("esp32c3", "ESP32-C3", 5, 0x0, "tasmota32c3", "safeboot-recovery-migration", 4)
 ESP32 = Chip("esp32", "ESP32", 0, 0x1000, "tasmota32", "safeboot-recovery-migration-esp32", 1)
+# The chips the Espressif route converts (tools/autoflash/routes/espressif/).
 ALL = (ESP32C3, ESP32)
+# The Sonoff S20's: no ESP-IDF image, bootloader or partition table, so a
+# route of its own (tools/autoflash/routes/esp8266/), not one of ALL. What it
+# shares with them is official Tasmota - its release, pinned in firmware.json
+# beside theirs, and the settings record Tasmota starts on, of its own chip
+# family (config_version 0) - fetched into a bundle folder of its own.
+ESP8266 = Chip("esp8266", "ESP8266", None, 0x0, "tasmota", "tasmota-esp8266", 0)
 
 
 def of(key: str) -> Chip:
-    for chip in ALL:
+    for chip in (*ALL, ESP8266):
         if chip.key == key:
             return chip
     raise ValueError(f"no such chip: {key}")

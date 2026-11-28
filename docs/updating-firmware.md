@@ -9,7 +9,7 @@ releases it [by itself](#by-itself). [By hand](#by-hand) takes the same steps.
 
 | Firmware | On the device | Follows | Pinned in |
 |---|---|---|---|
-| Official Tasmota: `tasmota32c3.bin`, `tasmota32c3-safeboot.bin` (and `tasmota32c3.factory.bin`, for its partition table); the classic ESP32's `tasmota32*.bin`, at the same release | for good | every Tasmota release | [`firmware.json`](../artifacts/firmware.json) |
+| Official Tasmota: `tasmota32c3.bin`, `tasmota32c3-safeboot.bin` (and `tasmota32c3.factory.bin`, for its partition table); the classic ESP32's `tasmota32*.bin` and the ESP8266's `tasmota.bin`, `tasmota-lite.bin` and `tasmota.bin.gz`, at the same release, fetched by a run, never published here | for good | every Tasmota release | [`firmware.json`](../artifacts/firmware.json) |
 | ESPHome for each device (`artifacts/esphome-*`) | for good | every ESPHome release, every device's built together (`esphome --every-device`) | `firmware.json` |
 | ESPHome's bootloader (`artifacts/esphome-*-bootloader-*.bin`) | for good | only when it has to change | `firmware.json` |
 | OpenBeken for each Beken device (`artifacts/openbeken-*.rbl`) | for good | every OpenBeken release, every Beken device's built together (`openbeken --every-device`), its scenarios run | `firmware.json` |
@@ -57,6 +57,13 @@ partition tables, each from a real device's sector, `--table-from`) and
 `esp32 bootloader` (ESPHome's bootloader, from
 [`devices/esp32/bootloader.yaml`](../devices/esp32/bootloader.yaml) with the
 builder pinned for it, kept only if it is the published one byte for byte).
+The ESP8266's is `esp8266 tasmota`: its official Tasmota files of the same
+release (the full build, the lite one and the full one compressed), each
+checked as the route writes it (`check_esp8266_tasmota`): eboot's sector
+then the app, lite ending below user2, the compressed file the full build,
+and room for lite's own update to stage it in front of its settings. Where
+the full build ends against the installer's high link is each run's check,
+as the link is the installer build's.
 
 **A part no longer published** is named in `RETIRED` in
 `tools/repo/update_firmware.py`: `python3 tools/repo/update_firmware.py retire`,
@@ -176,7 +183,7 @@ tag's commit, downloads its three ESP32-C3 files, and checks that:
   the tool builds have (`tools/autoflash/tasmota_settings.py`).
 
 Then it writes the release, its commit and each file's size and SHA-256 into
-`firmware.json`, the classic ESP32's files of that release with them.
+`firmware.json`, the classic ESP32's and the ESP8266's files of that release with them.
 `--dry-run` checks without writing.
 
 Where it stops:
