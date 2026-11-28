@@ -210,10 +210,10 @@ NOT_EVERYWHERE: dict[str, tuple[tuple[str, ...], str]] = {
     "not-sent": (("readout",), "a readout the website could not be sent, kept for later: a conversion sends none"),
     "update": (("conversion",), "a readout leaves the firmware it finds: there is nothing to update"),
     "back-to-sonoff": (("conversion",), "a readout puts Sonoff's firmware back itself, as a stage of its own"),
-    "back-to-sonoff-put-back": (("conversion", "espressif"),
-                                "--simulate-no-identity and --simulate-no-sonoff-firmware act on the S60's route "
-                                "alone; an S61 goes back to Sonoff from the image eWeLink offers, never from a "
-                                "backup (routes/beken SONOFF_FROM_BACKUP)"),
+    "back-to-sonoff-refused": (("conversion", "espressif"),
+                               "--simulate-no-identity and --simulate-no-sonoff-firmware act on the S60's route "
+                               "alone; an S61 goes back to Sonoff from the image eWeLink offers, never from a "
+                               "backup (routes/beken SONOFF_FROM_BACKUP)"),
     "image-refused": (("conversion",), "--simulate-bad-image spoils an image a conversion sends; a readout's "
                                        "reading program is none of them"),
     "kept-as-it-is": (("conversion", "espressif"), "only Tasmota is kept as it is (its meter checked) - any other "
