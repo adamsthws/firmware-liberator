@@ -1,0 +1,28 @@
+lwip: built without IGMP and the raw API
+
+Nothing joins a multicast group (mDNS is off) and nothing uses raw sockets
+(ping replies are icmp.c's): about 4 KB.
+
+--- a/port/esp8266/include/lwipopts.h
++++ b/port/esp8266/include/lwipopts.h
+@@ -236,7 +236,9 @@
+ /**
+  * LWIP_RAW==1: Enable application layer to hook into the IP layer itself.
+  */
+-#define LWIP_RAW                        1
++/* Built without the raw API: ping replies are icmp.c's, and nothing else
++ * uses it. */
++#define LWIP_RAW                        0
+ 
+ /*
+    ----------------------------------
+@@ -310,7 +312,8 @@
+ /**
+  * LWIP_IGMP==1: Turn on IGMP module.
+  */
+-#define LWIP_IGMP                       1
++/* Built without IGMP: nothing joins a multicast group (no mDNS). */
++#define LWIP_IGMP                       0
+ 
+ /*
+    ----------------------------------

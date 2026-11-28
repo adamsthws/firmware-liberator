@@ -41,6 +41,7 @@ struct fake {
     uint32_t spoil_at;
     int spoil_writes;
     uint32_t erase_fails_at;
+    uint32_t read_end; /* nonzero: a read ending past it is refused */
     bool tasks_fail;
     /* The stock firmware's Wi-Fi, where it saved some. */
     bool has_stock;

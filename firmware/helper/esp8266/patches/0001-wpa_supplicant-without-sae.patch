@@ -1,0 +1,33 @@
+wpa_supplicant: built without SAE (WPA3)
+
+The SDK's CONFIG_ESP8266_WIFI_ENABLE_WPA3_SAE=n leaves SAE in: the
+component's own CFLAGS set -DCONFIG_WPA3_SAE whatever it says, and
+esp_wpa_main.c calls esp_wpa3_free_sae_data() unconditionally, which pulls
+sae.o and with it about 46 KB of mbedTLS (bignum, ECP, ECDSA, PK, RSA). The
+flag goes, and the call is a no-op without SAE. The helper joins no network
+offering WPA3 alone, and says so (HELPER_JOINS_WPA3=0).
+
+--- a/component.mk
++++ b/component.mk
+@@ -35,7 +35,7 @@
+     src/esp_supplicant/esp_scan.o
+ endif
+ 
+-CFLAGS += -DCONFIG_DPP -DCONFIG_WPA3_SAE -DCONFIG_IEEE80211W -DESP_SUPPLICANT -DIEEE8021X_EAPOL -DEAP_PEER_METHOD -DEAP_TLS -DEAP_TTLS -DEAP_PEAP -DEAP_MSCHAPv2 -DUSE_WPA2_TASK -DCONFIG_WPS2 -DCONFIG_WPS_PIN -DUSE_WPS_TASK -DESPRESSIF_USE -DESP8266_WORKAROUND -DCONFIG_ECC -DCONFIG_WNM -D__ets__ -Wno-strict-aliasing
++CFLAGS += -DCONFIG_DPP -DCONFIG_IEEE80211W -DESP_SUPPLICANT -DIEEE8021X_EAPOL -DEAP_PEER_METHOD -DEAP_TLS -DEAP_TTLS -DEAP_PEAP -DEAP_MSCHAPv2 -DUSE_WPA2_TASK -DCONFIG_WPS2 -DCONFIG_WPS_PIN -DUSE_WPS_TASK -DESPRESSIF_USE -DESP8266_WORKAROUND -DCONFIG_ECC -DCONFIG_WNM -D__ets__ -Wno-strict-aliasing
+ 
+ src/crypto/crypto_ops.o: CFLAGS += -Wno-cast-function-type 
+ 
+--- a/src/esp_supplicant/esp_wpa3_i.h
++++ b/src/esp_supplicant/esp_wpa3_i.h
+@@ -25,6 +25,10 @@
+ 
+ #else /* CONFIG_WPA3_SAE */
+ 
++/* Built without SAE: nothing of it to free (esp_wpa_main.c calls this
++ * whatever the build). */
++static inline void esp_wpa3_free_sae_data(void) {}
++
+ static inline void esp_wifi_register_wpa3_cb(struct wpa_funcs *wpa_cb)
+ {
+     wpa_cb->wpa3_build_sae_msg = NULL;

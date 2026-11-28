@@ -80,7 +80,7 @@ bool plat_flash_size(uint32_t *size)
 
 bool plat_flash_read(uint32_t at, void *data, uint32_t length)
 {
-    if (!inside(at, length)) {
+    if (!inside(at, length) || (fake.read_end != 0 && at + length > fake.read_end)) {
         return false;
     }
     memcpy(data, fake_flash + at, length);
