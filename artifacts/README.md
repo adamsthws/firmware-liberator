@@ -17,6 +17,7 @@ is rebuilt and named. Earlier files are in `git log --all -- artifacts/`.
 | `autoflash-bridge-bk7238-5.0.0.rbl` | The bridge for a BK7238 on the Beken SDK's 4 MB table (the S61's), on LibreTiny: the rt_ota image the stock updater writes into the download slot and the bootloader installs | `5698158de48331f76ea3e9a54286a2fbe197dce57eaabf5a9ea614cda4e0aa60` |
 | `tasmota-settings-template-15.6.0.0.bin` | Tasmota's default settings with no Wi-Fi in them, which the run fills in on your computer for official Safeboot and Tasmota to start on, on an ESP32-C3 | `d63f03cb99540407037f36dc8155ec9b02d24425d3b02c52299713233e98f4a5` |
 | `tasmota-settings-template-esp32-15.6.0.0.bin` | The same for a classic ESP32 | `7c790d6d445756cf7124841136a676741fbad33020706a8dd477e3dc51fbef49` |
+| `tasmota-settings-template-esp8266-15.6.0.0.bin` | The same for an ESP8266, which the installer writes raw where Tasmota reads its settings first | `422c94fc004b311a5536f930eed9b8b0889298c66648c4f7185ccfd4f6ca2b78` |
 | `esphome-sonoff-s60-bootloader-1.2.0.bin` | [ESPHome's bootloader](#esphome-for-espressif-devices) for an ESP32-C3: it replaces Sonoff's when ESPHome is installed, so ESPHome can roll back an update that fails to start | `3792bb665916d69c410c9fd10f69d1a6968e61f2a9e4969829a1c49f9ea6f433` |
 | `esphome-esp32-bootloader-1.2.0.bin` | ESPHome's bootloader for a classic ESP32 | `b52ccf9f4602c83db673d44e84d391c44fed6d24329d4fefb9fc0d72a95a0d4f` |
 | `esphome-sonoff-s60-imprintable-2026.10.0-4.bin` | [ESPHome for the S60](#esphome-for-espressif-devices), installed instead of the final Tasmota when ESPHome is chosen, with placeholders for the device's Wi-Fi | `5472c9da167bb962778b1e1e1dda7459f98ff96b7fe0349b06d8c566ca003259` |
@@ -79,6 +80,10 @@ Each settings template is
 Tasmota 15.6.0's defaults, captured from a converted device with
 `tools/espressif/capture_tasmota_template.py` and tested on one with
 `--verify` (the classic ESP32's through `update_firmware.py esp32 template`).
+The ESP8266's is the record official Tasmota 15.6.0 saves at `0xFB000` as it
+first starts with no settings, its `tasmota.bin` alone on an emulated
+ESP8266's flash (`esp8266-emu.sh run` with `--flash-persist`), published
+through `update_firmware.py esp8266 template`.
 Its Wi-Fi names, passwords, last access point and addresses are blank or
 Tasmota's defaults. From Sonoff's firmware the run fills it in with your
 Wi-Fi, the device's name part way and `SetOption127`, and the installer

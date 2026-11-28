@@ -44,11 +44,11 @@
         the same for the BK7238: its bridge, built on LibreTiny from this
         repository's sources, the rt_ota image the stock updater installs
 
-    python3 tools/repo/update_firmware.py esp8266 [tasmota]
+    python3 tools/repo/update_firmware.py esp8266 [tasmota] [template]
         the same for the ESP8266: official Tasmota's ESP8266 files (its full
         build, lite build and the full one compressed) pinned from the release
-        the ESP32-C3's are, each checked as the route writes it; the tasmota
-        command pins them with the rest
+        the ESP32-C3's are, each checked as the route writes it, which the
+        tasmota command pins with the rest; and its settings template
 
     python3 tools/repo/update_firmware.py retire
         take out of artifacts/ what no part publishes any more (RETIRED): each
@@ -1473,17 +1473,37 @@ def esp32_bootloader(pins: dict[str, Any]) -> None:
     print(f"  {pin['file']} is this config's build byte for byte: kept, pinned to it")
 
 
+def settings_template(pins: dict[str, Any], chip: chips.Chip) -> None:
+    """`chip`'s settings template, from Tasmota's record as it starts with no
+    settings, kept in captures/firmware-build/template-<chip>.bin, with
+    nothing of any network left in it: published, and pinned in its chip's
+    section."""
+    record = (FIRMWARE_BUILD_CACHE / f"template-{chip.key}.bin").read_bytes()
+    template = tasmota_settings.make_template(record)
+    found = tasmota_settings.problems(template, chip.config_version)
+    if tasmota_settings.version(template) != tasmota_settings.TEMPLATE_VERSION:
+        found.append(f"it is from Tasmota {tasmota_settings.version_text(tasmota_settings.version(template))}, not "
+                     f"{tasmota_settings.version_text(tasmota_settings.TEMPLATE_VERSION)}")
+    if found:
+        raise UpdateError("the settings template is not usable: " + "; ".join(found))
+    name = tasmota_settings.template_path(ROOT, chip).relative_to(ROOT).as_posix()
+    publish(espressif_section(pins, chip.key), "settings_template", name, template, {})
+
+
 def esp32_template(pins: dict[str, Any]) -> None:
     """The ESP32's settings template: Tasmota's record as it starts with no
     settings, read from its /dl on an emulated device into
-    captures/firmware-build/ (docs/adding-a-device.md), with nothing of any network."""
-    record = (FIRMWARE_BUILD_CACHE / "template-esp32.bin").read_bytes()
-    template = tasmota_settings.make_template(record)
-    found = tasmota_settings.problems(template, chips.ESP32.config_version)
-    if found:
-        raise UpdateError("the settings template is not usable: " + "; ".join(found))
-    name = tasmota_settings.template_path(ROOT, chips.ESP32).relative_to(ROOT).as_posix()
-    publish(espressif_section(pins, chips.ESP32.key), "settings_template", name, template, {})
+    captures/firmware-build/ (docs/adding-a-device.md)."""
+    settings_template(pins, chips.ESP32)
+
+
+def esp8266_template(pins: dict[str, Any]) -> None:
+    """The ESP8266's settings template: the record official Tasmota of the
+    template's release (tasmota_settings.TEMPLATE_VERSION) saves at 0xFB000
+    as it first starts with no settings, its tasmota.bin alone on an
+    emulated ESP8266's flash (artifacts/README.md says how), copied into
+    captures/firmware-build/."""
+    settings_template(pins, chips.ESP8266)
 
 
 def real_table(data: bytes) -> bytes:
@@ -1552,7 +1572,7 @@ ESP32_PARTS = {"tables": esp32_tables, "template": esp32_template, "tasmota": es
                "bootloader": esp32_bootloader}
 ESP32C3_PARTS = {"bridge": esp32c3_bridge}
 BK7238_PARTS = {"bridge": bk7238_bridge}
-ESP8266_PARTS = {"tasmota": esp8266_tasmota}
+ESP8266_PARTS = {"tasmota": esp8266_tasmota, "template": esp8266_template}
 CHIP_PARTS = {"esp32": ESP32_PARTS, "esp32c3": ESP32C3_PARTS, "bk7238": BK7238_PARTS, "esp8266": ESP8266_PARTS}
 # Each chip's family, the part of firmware.json its pins are in.
 CHIP_FAMILY = {"esp32": "espressif", "esp32c3": "espressif", "bk7238": "beken", "esp8266": "espressif"}
