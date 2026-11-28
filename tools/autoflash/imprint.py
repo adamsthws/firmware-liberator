@@ -7,9 +7,11 @@ helper_protocol.with_wifi.)
 
 Instead the image is built once with padded placeholders in place of the network
 name and password, and this writes the real values into that reserved space. The
-result is a valid ESP32 application image: both integrity fields the bootloader
-checks - the one-byte XOR over segment data and the appended SHA-256 - are
-recalculated afterwards.
+result is as valid as the image was, its integrity fields recalculated
+afterwards: an ESP32's application image, the one-byte XOR over segment data
+and the appended SHA-256 the bootloader checks; an ESP8266's, eboot then the
+app (esp8266_image.eboot_then_app), the app's XOR and the CRC of the whole
+Arduino's tools gave it. Which it is is read from the image itself.
 
 Nothing here relaxes a check. The patched image is validated exactly as any
 downloaded artifact is, and the device still checks every block it writes.
@@ -21,8 +23,10 @@ import hashlib
 import re
 
 try:
+    from tools.espressif import esp8266_image
     from tools.espressif.analyze_vendor_ota import parse_esp_image
 except ModuleNotFoundError:  # running from inside tools/
+    import esp8266_image
     from analyze_vendor_ota import parse_esp_image
 
 
@@ -105,7 +109,10 @@ def read_c_string(image: bytes, offset: int) -> bytes:
 
 
 def repair_image(image: bytes) -> bytes:
-    """Recompute the two integrity fields the ESP32 bootloader verifies."""
+    """Recompute the image's integrity fields: an ESP8266's (esp8266_image),
+    or the two the ESP32 bootloader verifies."""
+    if esp8266_image.eboot_then_app(image):
+        return esp8266_image.repaired(image)
     report = parse_esp_image(image)
     patched = bytearray(image)
 
@@ -120,6 +127,22 @@ def repair_image(image: bytes) -> bytes:
         end = report["checksum_offset"] + 1
         patched[end : end + 32] = hashlib.sha256(bytes(patched[:end])).digest()
     return bytes(patched)
+
+
+def intact(image: bytes) -> bool:
+    """Whether the image's integrity fields are the ones its bytes give."""
+    if esp8266_image.eboot_then_app(image):
+        return esp8266_image.intact(image)
+    report = parse_esp_image(image)
+    return report["checksum_valid"] and report["sha256_valid"] is not False
+
+
+def integrity_fields(image: bytes) -> list[tuple[int, int]]:
+    """(offset, length) of each of the image's integrity fields."""
+    if esp8266_image.eboot_then_app(image):
+        return esp8266_image.integrity_fields(image)
+    report = parse_esp_image(image)
+    return [(report["checksum_offset"], 1), *([(report["checksum_offset"] + 1, 32)] if report["hash_appended"] else [])]
 
 
 def imprint(image: bytes, ssid: str, password: str) -> bytes:
@@ -151,8 +174,7 @@ def imprint(image: bytes, ssid: str, password: str) -> bytes:
     if read_c_string(result, password_at) != password.encode("utf-8"):
         raise ImprintError("the password the firmware would read is not the one given")
 
-    report = parse_esp_image(result)
-    if not report["checksum_valid"] or report["sha256_valid"] is False:
+    if not intact(result):
         raise ImprintError("the patched image failed its own validation")
     if len(result) != len(image):
         raise ImprintError("patching changed the image length")
@@ -229,13 +251,8 @@ def blank_variable_regions(image: bytes, regions: list[tuple[int, int]]) -> byte
     that cover them. Blanking those makes the rest directly comparable.
     """
     blanked = bytearray(image)
-    for at, length in regions:
+    for at, length in [*regions, *integrity_fields(image)]:
         blanked[at : at + length] = b"\0" * length
-    report = parse_esp_image(image)
-    blanked[report["checksum_offset"]] = 0
-    if report["hash_appended"]:
-        end = report["checksum_offset"] + 1
-        blanked[end : end + 32] = b"\0" * 32
     return bytes(blanked)
 
 

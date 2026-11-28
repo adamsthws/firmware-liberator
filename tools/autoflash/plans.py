@@ -67,11 +67,13 @@ try:
         HELPER_MOST, SONOFF_DUAL_OTA, TASMOTA_APP0, TASMOTA_NVS, TASMOTA_NVS_SIZE, TASMOTA_OTADATA,
         TASMOTA_SAFEBOOT, TASMOTA_TABLE_SHA256, Layout, tasmota_layout)
     from tools.espressif.sonoff_identity import SECTOR_AT as IDENTITY_AT
+    from tools.espressif import esp8266_image
 except ModuleNotFoundError:  # run as a script from tools/
     from layouts import (  # type: ignore[no-redef]
         HELPER_MOST, SONOFF_DUAL_OTA, TASMOTA_APP0, TASMOTA_NVS, TASMOTA_NVS_SIZE, TASMOTA_OTADATA,
         TASMOTA_SAFEBOOT, TASMOTA_TABLE_SHA256, Layout, tasmota_layout)
     from sonoff_identity import SECTOR_AT as IDENTITY_AT  # type: ignore[no-redef]
+    import esp8266_image  # type: ignore[no-redef]
 
 SECTOR = 0x1000
 # The layouts: Sonoff's, which the ESPHome route keeps, and Tasmota's (layouts.TASMOTA_*).
@@ -611,9 +613,10 @@ E9 = 0xE9
 
 def eboot_then_app(title: str, image: bytes) -> None:
     """`image` as Arduino's eboot runs one written raw (Tasmota's
-    tasmota.bin): eboot's sector, then an app at 0x1000, each starting with
-    E9. PlanError otherwise: written, eboot would start nothing."""
-    if len(image) <= 2 * SECTOR or image[0] != E9 or image[SECTOR] != E9:
+    tasmota.bin, ESPHome's firmware.bin): eboot's sector, then an app at
+    0x1000, as esp8266_image.eboot_then_app reads them. PlanError otherwise:
+    written, eboot would start nothing."""
+    if not esp8266_image.eboot_then_app(image):
         raise PlanError(f"{title} is not eboot's sector then an app at 0x{SECTOR:x}")
 
 

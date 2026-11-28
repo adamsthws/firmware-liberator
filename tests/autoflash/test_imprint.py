@@ -3,6 +3,7 @@ import struct
 import unittest
 from pathlib import Path
 
+from tools.espressif import esp8266_image
 from tools.espressif.analyze_vendor_ota import parse_esp_image
 from tools.autoflash.imprint import (
     FILLER,
@@ -212,6 +213,36 @@ class RealImageTests(unittest.TestCase):
         repaired = parse_esp_image(repair_image(bytes(image)))
         self.assertTrue(repaired["checksum_valid"])
         self.assertTrue(repaired["sha256_valid"])
+
+
+class Esp8266ImageTests(unittest.TestCase):
+    """An ESP8266's image, eboot then the app (Arduino's elf2bin), imprinted as
+    an ESP32's is: its app's checksum and the whole's CRC made again."""
+
+    def setUp(self):
+        from tests.espressif.test_esp8266_image import elf2bin
+        self.image = elf2bin(app_rodata=placeholder_payload())
+        self.assertTrue(esp8266_image.intact(self.image), "fixture image must start valid")
+
+    def test_credentials_are_written_and_the_image_stays_intact(self):
+        result = imprint(self.image, "Cloud Machine", "hunter2-hunter2")
+        self.assertTrue(esp8266_image.eboot_then_app(result))
+        self.assertTrue(esp8266_image.intact(result))
+        self.assertEqual(len(result), len(self.image))
+        self.assertEqual(imprinted_ssid(result, self.image), "Cloud Machine")
+        self.assertNotEqual(esp8266_image.integrity_fields(result), [])
+        self.assertNotEqual(result[esp8266_image.CRC_AT:esp8266_image.CRC_AT + 8],
+                            self.image[esp8266_image.CRC_AT:esp8266_image.CRC_AT + 8])
+
+    def test_repair_of_an_untouched_image_changes_nothing(self):
+        self.assertEqual(repair_image(self.image), self.image)
+
+    def test_an_imprinted_copy_is_derived_and_a_changed_one_is_not(self):
+        imprinted = imprint(self.image, "Home", "pw")
+        self.assertTrue(derived_from(imprinted, self.image))
+        tampered = bytearray(imprinted)
+        tampered[esp8266_image.parse(imprinted, esp8266_image.APP_AT).segments[1][1]] ^= 0xFF
+        self.assertFalse(derived_from(repair_image(bytes(tampered)), self.image))
 
 
 class DerivationTests(unittest.TestCase):
