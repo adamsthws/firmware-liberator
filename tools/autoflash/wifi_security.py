@@ -66,9 +66,14 @@ class Checked(NamedTuple):
 #   known. What settles it: a real BK7238 device on each, joined to a network
 #   offering SAE alone with management frames required (hostapd's
 #   ieee80211w=2), and to one in transition mode (ieee80211w=1).
-# - ESP8266 (Tasmota, ESPHome), for the routes to come: Arduino's NONOS SDK
-#   (esp8266/Arduino 3.1.2 tools/sdk/include/user_interface.h) has no WPA3 at
-#   all, and ESPHome's wifi says "ESP8266 does not support WPA3".
+# - Tasmota 16.0.0 on the ESP8266: built on Tasmota's own Arduino core 2.7.8
+#   (platform-espressif8266 2026.09.00's platform.json names
+#   framework-arduinoespressif8266 2.7.8, tasmota/Arduino), whose NONOS SDK's
+#   tools/sdk/include/user_interface.h has no WPA3 at all: its AUTH_MODE goes
+#   no further than AUTH_WPA_WPA2_PSK.
+# - ESPHome on the ESP8266, for the route to come: Arduino's NONOS SDK
+#   (esp8266/Arduino 3.1.2, the same header) has no WPA3 either, and
+#   ESPHome's wifi says "ESP8266 does not support WPA3".
 JOINS_WPA3_ONLY: dict[tuple[str, str], Checked] = {
     ("esphome", "esp32"): Checked(True, "esphome", "2026.10.0"),
     ("esphome", "esp32c3"): Checked(True, "esphome", "2026.10.0"),
@@ -77,7 +82,7 @@ JOINS_WPA3_ONLY: dict[tuple[str, str], Checked] = {
     ("esphome", "bk7238"): Checked(None, "libretiny", "1.13.0"),
     ("openbeken", "bk7238"): Checked(None, "version", "1.18.320"),
     ("esphome", "esp8266"): Checked(False, "arduino-esp8266", "3.1.2"),
-    ("tasmota", "esp8266"): Checked(False, "arduino-esp8266", "3.1.2"),
+    ("tasmota", "esp8266"): Checked(False, "version", "16.0.0"),
 }
 FIRMWARE_JSON = Path(__file__).resolve().parents[2] / "artifacts" / "firmware.json"
 # What each firmware is called, in what the person reads.
