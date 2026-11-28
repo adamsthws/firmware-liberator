@@ -883,6 +883,52 @@ class ScenarioTests(unittest.TestCase):
 
 
 
+class StageTests(unittest.TestCase):
+    def test_a_stage_named_by_its_step_has_the_number_the_tool_shows_it_with(self):
+        # Seen: stray-keys waited for Stage 15, the route since cut to 12.
+        from tools.autoflash import routes
+        steps = [name for name, _, _ in routes.steps_for("tasmota")]
+        self.assertEqual(attended_suite.stage_of("espressif", {"start": "fresh"}, "H1"), len(steps))
+        self.assertEqual(attended_suite.stage_of("espressif", {"start": "fresh"}, "A2"), steps.index("A2") + 1)
+        answers = attended_suite.with_stages("espressif", {"start": "fresh"},
+                                             [{"when": "Stage +{stage:H1} - .* +- Underway"}, {"power": "off"}])
+        self.assertEqual(answers, [{"when": f"Stage +{len(steps)} - .* +- Underway"}, {"power": "off"}])
+
+    def test_a_step_that_is_no_one_stage_is_refused(self):
+        # H1 is on no route of the S61's.
+        with self.assertRaisesRegex(ValueError, "not one stage"):
+            attended_suite.stage_of("beken", {"start": "fresh"}, "H1")
+
+    def test_a_step_at_another_stage_on_another_route_is_refused(self):
+        from tools.autoflash import routes
+        steps = {"tasmota": ["A1", "S1"], "esphome": ["A1", "A2", "S1"]}
+
+        def steps_for(firmware, source, module):
+            if firmware not in steps:
+                raise ValueError(firmware)
+            return [(name, None, None) for name in steps[firmware]]
+        with mock.patch.object(routes, "steps_for", side_effect=steps_for):
+            self.assertEqual(attended_suite.stage_of("espressif", {"start": "fresh"}, "A1"), 1)
+            with self.assertRaisesRegex(ValueError, r"S1 is stage \[2, 3\] .*not one stage"):
+                attended_suite.stage_of("espressif", {"start": "fresh"}, "S1")
+
+    def test_no_scenario_waits_for_a_stage_its_route_never_has(self):
+        from tools.autoflash import routes
+        for name, (family, scenario) in attended_suite.scenarios().items():
+            source = attended_suite.firmware_at_start(scenario) or "sonoff"
+            module = routes.FAMILIES[family]
+            most = max((len(routes.steps_for(firmware, source, module)) for firmware in module.FIRMWARES
+                        if firmware != source), default=0)
+            if scenario.get("command") == "readout":
+                continue   # its stages are the readout's (readout.STAGES)
+            for run in (scenario, scenario.get("again", {})):
+                for answer in run.get("answers", []):
+                    found = re.search(r"Stage \+(\d+) ", answer.get("when", ""))
+                    if found:
+                        with self.subTest(scenario=name, when=answer["when"]):
+                            self.assertLessEqual(int(found.group(1)), most)
+
+
 class LockedBuildTests(unittest.TestCase):
     def built_from(self, variant):
         """What the build of the locked ESPHome reads (build_locked): its
