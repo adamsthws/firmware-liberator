@@ -19,7 +19,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import statistics
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Hashable, Iterable
 from pathlib import Path
 from typing import Any
 
@@ -119,6 +119,34 @@ def shares(scenarios: Iterable[dict[str, Any]], took: dict[str, float], workers:
         found[machine].append(sc)
         load[machine] += length(sc)
     return [(share, load[n] / workers[n]) for n, share in enumerate(found)]
+
+
+def spread(lists: dict[str, list[tuple[dict[str, Any], Hashable | None]]], took: dict[str, float],
+           estimate: Callable[[dict[str, Any]], float] = fault_seconds) -> dict[str, list[dict[str, Any]]]:
+    """Several devices' lists made into one run of each scenario they share:
+    `lists` gives each device its scenarios, each with what of the device its
+    outcome turns on (None: the device's own, never shared). A scenario two
+    or more devices list under the same key is run by one of them, the
+    longest first, each to the device that would then have least to run;
+    the rest stay with their device. Each device's, in its list's order."""
+    length = lengths(took, estimate)
+    order = {device: n for n, device in enumerate(lists)}
+    found: dict[str, list[tuple[int, dict[str, Any]]]] = {device: [] for device in lists}
+    load = dict.fromkeys(lists, 0.0)
+    shared: dict[tuple[str, Hashable], list[tuple[str, int, dict[str, Any]]]] = {}
+    for device, scenarios in lists.items():
+        for n, (sc, key) in enumerate(scenarios):
+            if key is None:
+                found[device].append((n, sc))
+                load[device] += length(sc)
+            else:
+                shared.setdefault((sc["id"], key), []).append((device, n, sc))
+    for members in sorted(shared.values(), key=lambda members: -length(members[0][2])):
+        device, n, sc = min(members, key=lambda member: (load[member[0]], order[member[0]]))
+        found[device].append((n, sc))
+        load[device] += length(sc)
+    return {device: [sc for _, sc in sorted(scenarios, key=lambda each: each[0])]
+            for device, scenarios in found.items()}
 
 
 def read_ids(path: str | Path) -> list[str]:
