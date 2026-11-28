@@ -1507,7 +1507,7 @@ def safe_mode_scenario(instance: Instance, sc: dict, target: str, log: Path, not
     Safe mode lasts five minutes, the device's time held to the wall's
     (device.hold_to_wall): a run that found ESPHome itself again came too late
     (MISTIMED)."""
-    service = esphome_ota.LIBRETINY_PORT
+    service = esphome_ota.port_for("beken")
     for cuts in range(1, SAFE_MODE_CUTS + 1):
         instance.power("cycle")
         deadline = time.monotonic() + SAFE_MODE_ANSWERS
@@ -1563,7 +1563,7 @@ def own_build_scenario(instance: Instance, log: Path, notes: dict) -> dict:
     built, notes["calibration"] = esphome_now(instance)
     image, own = own_build.beken((REPO / pin["file"]).read_bytes(), pin["built"], f"esphome-{DEVICE.key}")
     try:
-        esphome_ota.upload(instance.lease(), image, port=esphome_ota.LIBRETINY_PORT, timeout=30)
+        esphome_ota.upload(instance.lease(), image, port=esphome_ota.port_for("beken"), timeout=30)
     except (OSError, esphome_ota.OTAError) as exc:
         notes["own_not_sent"] = str(exc)
         return dict(verdict="NOT-FIRED", runs=0)

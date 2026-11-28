@@ -19,15 +19,17 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
-from tools.autoflash import plans
+from tools.autoflash import plans, run_record
 from tools.autoflash.errors import Abort
 from tools.espressif import esp8266_boot, esp8266_image
 
 # Where the helper's build is: the folder build.sh wrote, holding build.json.
 HELPER_BUILD = "AUTOFLASH_ESP8266_HELPER_BUILD"
 RECORD = "build.json"
-# The links, by the file each is built into.
-USER1, USER2, HIGH = "user1.bin", "user2.bin", "high.bin"
+# The links, by the file each is built into; and user1's as eboot starts it,
+# an e9 image, which Tasmota or ESPHome takes as its own update on the way
+# back to Sonoff's firmware (routes/esp8266/sonoff.py).
+USER1, USER2, HIGH, USER1_E9 = "user1.bin", "user2.bin", "high.bin", "user1-e9.bin"
 # Each kind's flash, by its Kind.layout: the size map boot.bin reads from
 # sector 0's header, and with it where user2 and the SDK's parameters are.
 # Only the one the probe was run on (esp8266_boot.PROBE_SIZE_MAP), the S20's.
@@ -38,6 +40,8 @@ LAYOUTS = {"esp8266-1m": esp8266_boot.layout_of(esp8266_boot.PROBE_SIZE_MAP)}
 # high link starts.
 RECORD_AT = 0xF5000
 LINK_MOST = 0x50000
+# Where its tail - the record, then its Wi-Fi sector - ends (TAIL_END).
+TAIL_END = RECORD_AT + run_record.SIZE + plans.SECTOR
 
 
 @dataclass(frozen=True)
@@ -93,8 +97,8 @@ def build(layout: esp8266_boot.Layout) -> Build:
         version, links_end = str(record["version"]), int(record["links_end"], 16)
     except (OSError, ValueError, KeyError, TypeError) as exc:
         raise Abort(f"the ESP8266 installer's build in {folder} cannot be used: {exc}") from exc
-    found = Build(version, {name: links[name] for name in (USER1, USER2, HIGH) if name in links}, links_end)
-    if len(found.links) != 3:
+    found = Build(version, {name: links[name] for name in (USER1, USER2, HIGH, USER1_E9) if name in links}, links_end)
+    if not {USER1, USER2, HIGH} <= found.links.keys():
         raise Abort(f"the ESP8266 installer's build in {folder} cannot be used: it lacks a link, having "
                     f"{', '.join(links)}")
     if (found.links[USER1].at, found.links[USER2].at) != (esp8266_boot.USER1, layout.user2):
@@ -106,7 +110,7 @@ def build(layout: esp8266_boot.Layout) -> Build:
     if found.links[HIGH].at < esp8266_boot.USER1 + LINK_MOST:
         raise Abort(f"the ESP8266 installer's build cannot be used: its high link at 0x{found.links[HIGH].at:x} is "
                     f"not past user1's, which may reach 0x{esp8266_boot.USER1 + LINK_MOST:x}")
-    for link in found.links.values():
+    for link in (found.links[name] for name in (USER1, USER2, HIGH)):
         try:
             installable(link.file, link.data)
         except plans.PlanError as exc:

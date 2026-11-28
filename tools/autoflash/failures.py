@@ -57,7 +57,8 @@ PATTERNS = [(name, re.compile(pattern, re.IGNORECASE)) for name, pattern in (
     ("device-lost", r"connection to the device was lost"),
     ("weak-signal", r"weak Wi-Fi signal"),
     ("wifi-security", r"your Wi-Fi offers WPA3 alone"),
-    ("unsupported-device", r"which this tool does not convert yet|not set up as a device this tool converts"),
+    ("unsupported-device", r"which this tool does not convert yet|not set up as a device this tool converts"
+                           r"|between Tasmota and ESPHome is not built"),
     ("device-busy", r"busy with an update"),
     ("credentials", r"encryption key|encryption: line|has a password|password|NeedsPassword"),
     ("unsafe-state", r"refusing to start from an unsafe state|another run is converting this device"
@@ -66,7 +67,11 @@ PATTERNS = [(name, re.compile(pattern, re.IGNORECASE)) for name, pattern in (
                      r"|is running Tasmota, not Sonoff's firmware|so the installer has to be sent again"
                      r"|a record of its run in format|bootloader is not ESPHome's"),
     ("backup", r"backup cannot be written back|backup could not be read|no backup of|found neither with a backup"
-               r"|Sonoff's firmware cannot be put back|--simulate-backup-failure"),
+               r"|Sonoff's firmware cannot be put back|--simulate-backup-failure"
+               r"|names no Sonoff firmware in a user slot|the backup is held to|chip seal was not made"
+               r"|where it cannot write Sonoff's firmware back|not the device's whole flash"
+               r"|not as its manifest says|names the installer, not Sonoff's|taken from another chip"
+               r"|flash chip's id was not kept"),
     ("identity", r"identity cannot be kept"),
     ("integrity", r"checksums failed|do not check out|does not match the official firmware files|hash differs"
                   r"|is not the file firmware\.json pins"
@@ -114,6 +119,7 @@ PATTERNS = [(name, re.compile(pattern, re.IGNORECASE)) for name, pattern in (
                             r"|official update file for the .* is for |earlier release's, which cannot write"
                             r"|which the run before wrote whole"),
     ("preparation", r"cannot be used|could not be prepared|cannot be prepared|could not be set up for"
+                    r"|the installer's build has no"
                     r"|past the installer's high link|cannot be installed on this device"
                     r"|the ESPHome image ends past|has no known place on|ESPHome cannot be written"),
     ("device-not-found", r"nothing answers at|could not tell which device"),

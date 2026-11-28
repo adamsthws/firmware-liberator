@@ -45,11 +45,12 @@ def wait_out_lost_update() -> None:
     output.progress_clear()
 
 
-def send_as_esphome_update(ctx: Context, image: bytes, what: str, port: int = esphome_ota.PORT) -> float:
+def send_as_esphome_update(ctx: Context, image: bytes, what: str) -> float:
     """`image` as an ordinary ESPHome update, to the ESPHome (or the mover) at
-    the device's address, on `port` - ESPHome's own on an Espressif device,
-    LibreTiny's on a Beken one.  How long the sending took."""
+    the device's address, on its chip family's port (unlock.esphome_port).
+    How long the sending took."""
     host = ctx.state.input("device_ip")
+    port = unlock.esphome_port(ctx)
     started = time.monotonic()
 
     moved = output.MovedShare(what)

@@ -589,7 +589,9 @@ running Sonoff {version}.
   flash.bin    the device's whole flash chip: Sonoff's boot.bin, its
                firmware, its settings, its eWeLink device id and keys, its
                radio calibration and the SDK's parameters
-  backup.json  what this is: its size, hashes, when, and boot.bin's version
+  backup.json  what this is: its size, hashes, when, boot.bin's version, and
+               the chip's and flash chip's ids, which bind Sonoff's firmware to
+               them
 
 This is the original: nothing rewrites it, and the files are read-only. Keep
 it private. flash.bin holds your Wi-Fi password and the device's eWeLink keys.
@@ -612,8 +614,9 @@ def save_esp8266_backup(mac: str, flash: bytes, facts: dict[str, Any], stock_ver
                         kind: str = "device", date: str | None = None) -> tuple[Path, bool]:
     """Keep an ESP8266 device's whole flash as its Sonoff backup, as
     save_backup keeps an Espressif one's, with `facts` (what was checked of
-    it: its boot.bin, which slot runs Sonoff's firmware) in its manifest;
-    `kind`, what the device is called in the README.
+    it: its boot.bin, which slot runs Sonoff's firmware; and the chip id and
+    flash id the installer said, which the way back holds it to) in its
+    manifest; `kind`, what the device is called in the README.
 
     Returns where it is, and whether it was saved now: a device that has one
     already keeps it, whatever was read this time. Filed under `mac`, the

@@ -1,0 +1,431 @@
+"""Back to Sonoff's firmware on an ESP8266 the tool converted, from Tasmota or
+ESPHome, from the device's own backup (helper.step_backup's): the installer
+sent to the firmware the device runs as that firmware takes any update of
+its own, the Wi-Fi this run holds in a sector trailing it (L2, X3, as the
+Espressif route's moves send it); then the whole backup written back by the
+installer, boot.bin last of the writes that decide what starts (R1); then
+Sonoff's firmware found back in eWeLink (R2, routes/espressif/arrived.py).
+
+The ESP8266 difference, why each step is as it is:
+
+- **The installer goes in as an update.** Tasmota's and ESPHome's updates
+  end in eboot's copy of what they were sent over 0x0 (eboot rewrites
+  sector 0 on every copy, docs/espressif-research.md), so they are sent
+  an eboot sector (PINNED_EBOOT), then the installer's e9 image, which
+  eboot starts at 0x1000. A power cut while eboot copies leaves nothing
+  that starts: the first window, as every update of theirs has.
+- **The backup is bound to its chip.** Sonoff's firmware on the S20 runs
+  only where the chip seal at 0xF8000 matches the chip and the flash chip
+  (esp8266_seal). A backup is held to the device's MAC and the flash id kept
+  with it (or, from a backup kept before that, the one Tasmota says) before
+  anything is sent, and to the chip id and flash id the installer says
+  before anything is written: one made on another chip is refused
+  (seal_refusal). With no backup there is no way back
+  (routes.esp8266.sonoff_without_backup).
+- **boot.bin comes back in sector 0 over eboot, once**: the second window.
+  Until then eboot starts the installer at 0x1000; after it boot.bin starts
+  what the boot parameter names. The installer is never in the way of what
+  it writes back: it ends where the backup holds an installer of its own -
+  the user slot Sonoff's updater put the installer in at B2, which is the
+  one Sonoff's firmware is not in. Where that is user1, where eboot started
+  it, it writes the rest from there (one stage). Where it is user2, it goes
+  there first - its user2 link, the boot parameter naming it in the normal
+  mode every boot.bin reads, then boot.bin - and writes the rest from user2
+  (two stages). So the flash ends as the backup holds it, but for the
+  installer's own image where the backup holds the installer, and its tail
+  (the run's record and Wi-Fi sector).
+"""
+
+from __future__ import annotations
+
+import json
+import time
+from typing import Any, Callable, TYPE_CHECKING
+
+from tools.autoflash import errors, esphome_ota, handover, helper_protocol, join, kinds, output, plans
+from tools.autoflash import records, unlock
+from tools.autoflash.device import DeviceError, UploadRefused
+from tools.autoflash.errors import Abort, NothingWritten
+from tools.autoflash.helper_protocol import Helper
+from tools.autoflash.routes import arrival, helper_steps
+from tools.autoflash.routes.esp8266 import helper, images, tasmota
+from tools.autoflash.routes.espressif import images as espressif_images
+from tools.autoflash.routes.helper_steps import facts, reach, said_cut_off
+from tools.espressif import esp8266_boot, esp8266_seal
+
+if TYPE_CHECKING:
+    from tools.autoflash.context import Context
+
+SECTOR = plans.SECTOR
+# The boot parameter's bytes boot.bin reads, at the head of the live copy.
+BOOT_HEADER = 8
+# What /info says sector 0 holds once Tasmota or ESPHome ran (plat_info_chip).
+EBOOT = "0x0 eboot"
+# What the installer's file is called as Tasmota's update page is given it.
+HELPER_FILE = "autoflash-installer.bin"
+# Tasmota's upload of the installer, a few hundred KB over the Wi-Fi.
+UPLOAD_TIMEOUT = tasmota.UPLOAD_TIMEOUT
+# The eboot sector L2 and X3 send ahead of the installer: the pinned
+# official Tasmota's, or this project's ESPHome's - not read off the device,
+# which runs its own. Either is safe on any of them: what copies the upload
+# over 0x0 is the device's own eboot, as it does for every update (its
+# command in RTC memory, set by the firmware's own updater); the eboot sent
+# only starts the e9 image at 0x1000 afterwards, which every eboot does
+# alike, and nothing asks it to copy again - the installer writes the flash
+# itself, and R1 puts boot.bin back over it. Both are built for the S20's
+# 1 MB flash, and Arduino's updater writes the device's own flash mode into
+# the sector's header as it takes the upload.
+PINNED_EBOOT = "the pinned firmware's eboot"
+# Where Tasmota says its flash chip's id (Status 4, StatusMEM), the JEDEC id
+# as esp8266_seal reads it: "1440EF".
+TASMOTA_FLASH_ID = ("StatusMEM", "FlashChipId")
+# The helper's app description, as layout_whole_ea finds it (ESP-IDF's
+# esp_app_desc_t: its magic, then its project name 48 bytes on), which
+# Sonoff's own firmware has none of.
+APP_DESC_MAGIC = (0xABCD5432).to_bytes(4, "little")
+APP_DESC_PROJECT_AT = 48
+HELPER_PROJECT = b"helper\0"
+
+
+def kept_backup(ctx: Context) -> tuple[bytes, dict[str, Any]]:
+    """The device's whole flash as B4 kept it (records.save_esp8266_backup),
+    filed under its MAC, and its manifest: the flash as the manifest says
+    (its SHA-256, the MAC it was taken from), as Beken's backup_copy holds
+    its files to theirs. NothingWritten where this computer has none, or
+    none that is so: there is no way back without it."""
+    mac = ctx.state.input("device_mac")
+    found = records.find_backup(mac) if mac else None
+    if found is None or found.family != "esp8266":
+        raise NothingWritten("this computer has no backup of the device's Sonoff firmware, which an ESP8266 has no "
+                             "way back to without: a seal in its flash binds it to its chip. Nothing has been "
+                             "written: run this on the computer that converted it")
+    flash = (found.directory / "flash.bin").read_bytes()
+    try:
+        manifest = json.loads((found.directory / records.ESP8266_MANIFEST).read_text(encoding="utf-8"))
+        taken_from = records.folder_name(str(manifest.get("mac", "")))
+    except (OSError, ValueError, AttributeError):
+        manifest, taken_from = {}, None
+    if manifest.get("sha256") != plans.sha256(flash) or taken_from != records.folder_name(mac):
+        raise NothingWritten(f"the backup in {found.directory.name} is not as its manifest says it was taken (its "
+                             "SHA-256 or the MAC it was taken from differs), so it is not written back. Nothing "
+                             "has been written")
+    if len(flash) != helper.layout_of(ctx).size:
+        raise NothingWritten(f"the backup in {found.directory.name} is not the device's whole flash. Nothing has "
+                             "been written")
+    return flash, manifest
+
+
+def backup_of(ctx: Context) -> bytes:
+    """The device's whole flash as B4 kept it, checked (kept_backup)."""
+    return kept_backup(ctx)[0]
+
+
+def holds_installer(image: bytes) -> bool:
+    """Whether `image` is this tool's installer, by its app description."""
+    at = image.find(APP_DESC_MAGIC)
+    while at >= 0:
+        if image[at + APP_DESC_PROJECT_AT:at + APP_DESC_PROJECT_AT + len(HELPER_PROJECT)] == HELPER_PROJECT:
+            return True
+        at = image.find(APP_DESC_MAGIC, at + 1)
+    return False
+
+
+def stock_slot(flash: bytes) -> int:
+    """Where Sonoff's firmware is in the backup: the slot its boot parameter
+    names, as the installer selected it again as it started (layout_startup).
+    NothingWritten where it names neither user slot, or the one that holds
+    the installer: written back, the device would start the installer B2
+    sent, Sonoff's firmware nowhere it starts."""
+    at = esp8266_boot.live_params(flash)
+    layout = esp8266_boot.layout(flash)
+    start = esp8266_boot.chosen(flash[at:at + BOOT_HEADER], layout).start
+    if start not in (esp8266_boot.USER1, layout.user2) or flash[start] != 0xEA:
+        raise NothingWritten("the backup's boot parameter names no Sonoff firmware in a user slot. Nothing has been "
+                             "written")
+    if holds_installer(flash[start:start + helper.STOCK_SLOT]):
+        raise NothingWritten("the backup's boot parameter names the installer, not Sonoff's firmware: it was taken "
+                             "once the installer had been selected. Nothing has been written")
+    return start
+
+
+def seal_refusal(flash: bytes, chip: int, flash_id: int) -> str | None:
+    """Why the backup cannot go back on this chip, or None: its seal not made
+    for this chip id and flash id."""
+    if esp8266_seal.binds(flash[esp8266_seal.AT:esp8266_seal.AT + SECTOR], chip, flash_id):
+        return None
+    return ("the backup's chip seal was not made for this device's chip and flash, so Sonoff's firmware from it "
+            "would not start here")
+
+
+def kept_id(manifest: dict[str, Any], key: str) -> int | None:
+    """The chip id or flash id (key "chip_id", "flash_id") B4 kept with the
+    backup, as /info said it ("0x1440ef"); None where it kept none."""
+    try:
+        return int(str(manifest[key]), 16)
+    except (KeyError, ValueError):
+        return None
+
+
+def tasmota_flash_id(ctx: Context) -> int | None:
+    """The flash chip's id Tasmota says (Status 4), None where it says none."""
+    section, key = TASMOTA_FLASH_ID
+    try:
+        said = ctx.device.command("Status 4")
+        return int(str(said[section][key]), 16)
+    except (DeviceError, OSError, KeyError, TypeError, ValueError):
+        return None
+
+
+def chip_of(info: dict[str, str]) -> tuple[int, int]:
+    """The chip id and flash id the installer says (plat_info_chip)."""
+    try:
+        return int(info["chip id"], 16), int(info["flash id"], 16)
+    except (KeyError, ValueError):
+        raise Abort("the installer did not say its chip id and flash id, which the backup is held to. Nothing "
+                    "has been written") from None
+
+
+def installer_image(ctx: Context, eboot: bytes) -> bytes:
+    """What Tasmota or ESPHome is sent: `eboot`, the sector the device runs,
+    then the installer's e9 image eboot starts at 0x1000, the Wi-Fi this
+    run holds in the sector trailing it (helper_protocol.with_wifi), where
+    the installer started by eboot reads it. In memory only: it holds the
+    password."""
+    found = images.build(helper.layout_of(ctx))
+    if images.USER1_E9 not in found.links:
+        raise NothingWritten(f"the installer's build has no {images.USER1_E9}, which eboot starts. Nothing has "
+                             "been written")
+    ssid, password = ctx.wifi(why=["The installer, which takes the firmware's place, joins your Wi-Fi with it."])
+    try:
+        return helper_protocol.with_wifi(eboot + found.links[images.USER1_E9].data, ssid, password)
+    except ValueError as exc:
+        raise NothingWritten(f"the installer cannot be prepared: {exc}") from exc
+
+
+# What the device answers as while the run looks for it (first_answer).
+INSTALLER, SONOFF = "installer", "sonoff"
+
+
+def first_answer(ctx: Context, within: float, waiting: str, sonoff: bool = False) -> str | None:
+    """What the device answers as, looked for on the home network by its
+    hardware address for `within` seconds (once, with none): the installer
+    (INSTALLER), or with `sonoff` its Sonoff firmware (SONOFF); None where
+    it answers as neither by then. `waiting` is said while it looks."""
+    from tools.autoflash.routes.espressif import installer
+    began = time.monotonic()
+    try:
+        while True:
+            address = ctx.finder.poll()
+            if address and installer.bridge_answers(address):
+                return INSTALLER
+            if sonoff and address and arrival.sonoff_answers(ctx, address):
+                return SONOFF
+            if time.monotonic() - began >= within:
+                return None
+            output.progress(f"{waiting}... {time.monotonic() - began:.0f}s")
+            time.sleep(3)
+    finally:
+        output.progress_clear()
+
+
+def installer_running(ctx: Context) -> Helper | None:
+    """The installer, where the device runs it already (this step done again)."""
+    return reach(ctx) if first_answer(ctx, 0, "") == INSTALLER else None
+
+
+def checked_before_sending(ctx: Context, said_flash_id: Callable[[], int | None]) -> bytes:
+    """The backup, held to a Sonoff firmware in a user slot, and to the
+    device's chip before anything is sent, which would replace the firmware
+    that can say what chip it is on: the chip id the device's MAC makes and
+    the flash id kept with the backup (seal_refusal) - or, for a backup kept
+    before B4 kept it, the one the firmware says (`said_flash_id`, None
+    where it says none, and the backup is refused)."""
+    flash, manifest = kept_backup(ctx)
+    stock_slot(flash)
+    chip = esp8266_seal.chip_id(ctx.state.require("device_mac")[0])
+    if kept_id(manifest, "chip_id") not in (None, chip):
+        raise NothingWritten("the backup was taken from another chip than the one this device's MAC names, so it "
+                             "is not written back. Nothing has been written")
+    flash_id = kept_id(manifest, "flash_id")
+    if flash_id is None:
+        flash_id = said_flash_id()
+    if flash_id is None:
+        raise NothingWritten("the backup's flash chip's id was not kept with it (it was taken by an earlier version "
+                             "of this tool), and the firmware the device runs does not say it, so the backup cannot "
+                             "be held to this device's flash before the installer replaces that firmware. Nothing "
+                             "has been written")
+    why = seal_refusal(flash, chip, flash_id)
+    if why:
+        raise NothingWritten(f"{why}. Nothing has been written")
+    return flash
+
+
+def answered(ctx: Context) -> dict[str, Any]:
+    """The installer once it answers, eboot having copied it: its record of
+    the run written at once (helper.keep_record), looked for as long as
+    eboot's copy and its join can take (tasmota.STARTS_WITHIN, as a Tasmota
+    update's), then reached as N1 reaches it."""
+    time.sleep(5)   # what it was sent to restarts a moment after it answers
+    first_answer(ctx, tasmota.STARTS_WITHIN, "waiting for the installer to start")
+    found = reach(ctx)
+    info = found.info()
+    helper.keep_record(ctx, found)
+    return {"installer_at": f"0x{helper_protocol.slot_address(info) or 0:x}", "bootloader": info.get("bootloader")}
+
+
+# Said where Tasmota had too little room to stage the installer, about
+# 300 KB: a build larger than the official one this tool installs, which
+# leaves 360 KB. Tasmota minimal leaves the most.
+NO_ROOM = (". Its build leaves too little room to take the installer as an update: install Tasmota minimal "
+           "(tasmota-minimal.bin.gz) through its own Firmware Upgrade page, then run this again")
+
+
+def step_helper_from_tasmota(ctx: Context) -> dict[str, Any]:
+    """L2 - the installer uploaded to Tasmota's own update page, behind
+    Tasmota's eboot (installer_image), once the backup is held to the device
+    (checked_before_sending): eboot copies it over Tasmota and starts it.
+    The device found on the installer already (done again) is carried on."""
+    if installer_running(ctx) is not None:
+        output.say("The device runs the installer already.")
+        return {"already": True}
+    checked_before_sending(ctx, lambda: tasmota_flash_id(ctx))
+    handover.consent_to_leave(ctx, "Tasmota")
+    image = installer_image(ctx, tasmota.official("app")[:SECTOR])   # PINNED_EBOOT
+    output.event("phase", phase="installer-upload")
+    output.say("    Uploading the installer to Tasmota, as its own update...")
+    try:
+        ctx.device.upload_image(HELPER_FILE, image, timeout=UPLOAD_TIMEOUT)
+    except UploadRefused as exc:
+        raise Abort(f"Tasmota did not take the installer, refusing it ({exc.reason}): it runs as before"
+                    f"{NO_ROOM if 'space' in exc.reason.lower() else ''}") from exc
+    except errors.NETWORK_ERRORS as exc:
+        output.say(f"    The upload's answer did not come ({exc}): Tasmota may have taken it.")
+    return answered(ctx)
+
+
+def step_helper_from_esphome(ctx: Context) -> dict[str, Any]:
+    """X3 - the installer sent to ESPHome as an ordinary ESPHome update, behind
+    the eboot this project's ESPHome is built with (installer_image), once
+    the backup is held to the device: eboot copies it over ESPHome and
+    starts it, all on ESPHome's update port on an ESP8266 (unlock.esphome_port:
+    8266, not an ESP32's 3232). The device found on the installer already is
+    carried on."""
+    if installer_running(ctx) is not None:
+        output.say("The device runs the installer already.")
+        return {"already": True}
+    checked_before_sending(ctx, lambda: None)   # ESPHome says no flash id
+    port = unlock.esphome_port(ctx)
+    unlock.unlock_esphome(ctx)
+    handover.consent_to_leave(ctx, "ESPHome")
+    eboot = espressif_images.published_image(kinds.of_run(ctx.state))[:SECTOR]   # PINNED_EBOOT
+    image = installer_image(ctx, eboot)
+    try:
+        join.wait_for(ctx, lambda host: esphome_ota.probe(host, port=port), "ESPHome's update service")
+    except Abort as exc:
+        raise NothingWritten(str(exc)) from exc
+    output.event("phase", phase="installer-upload")
+    seconds = handover.send_as_esphome_update(ctx, image, "the installer")
+    output.say(f"    The installer sent in {seconds}s; the device restarts into it.")
+    return {**answered(ctx), "seconds": seconds}
+
+
+def restore_ranges(keep: tuple[int, int], end: int) -> list[tuple[int, int]]:
+    """What R1 writes back of the backup: from 0x1000 to `end`, the SDK's
+    parameters, but for `keep` (the installer's own image, where it runs;
+    started by eboot, up to the Wi-Fi sector past it, layout_esp8266.c's
+    own_end) and its run's record. Its Wi-Fi sectors, the tail's and the one
+    past eboot's copy of it, are written back with the rest, before
+    Sonoff's app is whole (esp8266_restore: its first sector last): from
+    then on a power cut leaves the device starting Sonoff's firmware, which
+    no restart of the installer's clears them for. A cut before that starts
+    the installer again, which joins through Sonoff's settings or raises its
+    own network."""
+    edges = sorted([keep, (images.RECORD_AT, images.TAIL_END - SECTOR)])
+    found, at = [], SECTOR
+    for start, stop in edges:
+        if at < start:
+            found.append((at, start))
+        at = max(at, stop)
+    found.append((at, end))
+    return found
+
+
+def selecting_plan(ctx: Context, installer: Helper, info: dict[str, str], name: str, param: bytes) -> plans.Plan:
+    """The plan that makes `param` the live boot parameter, from the
+    parameters as they are now (plans.esp8266_selecting)."""
+    layout = helper.layout_of(ctx)
+    now = installer.read_checked(layout.params[0], 3 * SECTOR)
+    return plans.esp8266_selecting(name, "the boot parameter", layout.params[0], now, param, facts(info)[2],
+                                   flash_size=layout.size)
+
+
+def sonoff_or_installer(ctx: Context) -> Helper | None:
+    """The installer, or None where the device runs Sonoff's firmware: R1
+    done again after a power cut, the device starting again as long as it
+    takes (helper.STARTS_WITHIN). Sonoff's firmware starts only once R1 has
+    written its app's first sector back and, under eboot, boot.bin - all it
+    needs written back before - so finding it is finding R1 done. Not found
+    either way, the installer is reached as N1 reaches it."""
+    if first_answer(ctx, helper.STARTS_WITHIN, "waiting for the device to start", sonoff=True) == SONOFF:
+        return None
+    return reach(ctx)
+
+
+@said_cut_off
+def step_sonoff_back(ctx: Context) -> dict[str, Any]:
+    """R1 - the device's own Sonoff firmware back from its backup, by the
+    installer, once the backup is held to the chip and flash it says
+    (seal_refusal): where it is user1 under eboot and Sonoff's firmware is
+    in user2, all of the backup but the installer's own image and tail, then
+    the backup's boot parameter, then boot.bin last, and the restart onto
+    it; where Sonoff's firmware is in user1, the installer first to user2
+    (its link, the parameter naming it, boot.bin, the restart into it), then
+    from there the rest and the backup's boot parameter, and the restart.
+    Each plan sends only what is not right yet, so done again it carries on
+    from where the installer is."""
+    installer = sonoff_or_installer(ctx)
+    if installer is None:
+        output.say("The device runs its Sonoff firmware again: it is written back.")
+        return {"already_back": True}
+    flash = backup_of(ctx)
+    stock = stock_slot(flash)
+    layout = helper.layout_of(ctx)
+    info = installer.info()
+    why = seal_refusal(flash, *chip_of(info))
+    if why:
+        raise Abort(f"{why}. Nothing has been written: the device stays on the installer", failure="backup")
+    ctx.state.capture("R1.identity", "backup")
+    running = helper_protocol.slot_address(info)
+    under_eboot = info.get("bootloader") == EBOOT
+    live = esp8266_boot.live_params(flash)
+    param = flash[live:live + SECTOR]
+    done: list[dict[str, Any]] = []
+    if under_eboot and stock == esp8266_boot.USER1:
+        found = images.build(layout)
+        output.say("    Moving the installer to user2 first: Sonoff's firmware goes back into user1, where it runs.")
+        helper.move(ctx, installer, info, "user2", found.links[images.USER2], layout.user2 + images.LINK_MOST,
+                    lambda now: esp8266_boot.normal(now, user2=True), helper.joined_wifi(ctx, installer, info),
+                    then=lambda moved: plans.esp8266_boot_bin("boot_bin", "Sonoff's boot.bin", flash[:SECTOR],
+                                                              facts(moved.info())[2], flash_size=layout.size))
+        installer, running = helper.started_at(ctx, {layout.user2})
+        info = installer.info()
+        under_eboot = False
+    if under_eboot != (running == esp8266_boot.USER1) or running == stock:
+        raise Abort(f"the installer runs from {helper.link_name(info)} on {info.get('bootloader', 'no loader')}, "
+                    "where it cannot write Sonoff's firmware back. Nothing more has been written")
+    try:
+        body = plans.esp8266_restore("sonoff", "Sonoff's firmware", flash,
+                                     restore_ranges(helper_protocol.own_image(info), layout.params[0]), stock, facts(info)[2],
+                                     flash_size=layout.size)
+    except plans.PlanError as exc:
+        raise Abort(f"the backup cannot be written back: {exc}") from exc
+    done.append(helper_steps.run_plan(ctx, installer, body))
+    info = installer.info()
+    last = selecting_plan(ctx, installer, info, "sonoff_start", param)
+    if under_eboot:
+        done.append(helper_steps.run_plan(ctx, installer, last))
+        info = installer.info()
+        last = plans.esp8266_boot_bin("boot_bin", "Sonoff's boot.bin", flash[:SECTOR], facts(info)[2],
+                                      flash_size=layout.size)
+    done.append(helper_steps.install(ctx, installer, last, "sonoff", "its Sonoff firmware"))
+    return {"plans": done, "stock_in": f"0x{stock:x}"}

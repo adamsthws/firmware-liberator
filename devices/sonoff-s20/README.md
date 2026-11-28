@@ -6,8 +6,8 @@
 
 ## Where it stops
 
-The tool's routes to Tasmota and to ESPHome are built, but not the way back
-to Sonoff's firmware. In the ESP8266 emulator, on the S20's own Sonoff 3.8.2,
+The tool's routes to Tasmota and to ESPHome, and the way back to Sonoff's
+firmware from either, are built. In the ESP8266 emulator, on the S20's own Sonoff 3.8.2,
 it sends the installer through eWeLink, Sonoff's own updater installs it,
 the installer backs up the whole flash, moves to the link the firmware is
 written from where boot.bin is one known to start it there, and writes
@@ -75,13 +75,20 @@ Pins from Tasmota's own Sonoff S2X module, which the Tasmota template in
   installer's build (`LAYOUTS` in
   [`tools/autoflash/routes/esp8266/images.py`](../../tools/autoflash/routes/esp8266/images.py)).
 - **Calibration**: none, as it has no meter.
-- **Back to Sonoff**: not built yet. The backup the tool takes first is the
-  device's whole flash, which a serial connection can write back. There is
-  no way back without it - a seal in the flash binds Sonoff's firmware to its
-  chip - so nothing writes over Sonoff's firmware until it is kept, or you
-  choose to go on without one (`--no-backup`, or the answer when it will not
-  come). An unattended run whose backup failed stops there, Sonoff's firmware
-  untouched.
+- **Back to Sonoff** (`--firmware sonoff` on a device the tool converted):
+  the installer goes in as Tasmota's or ESPHome's own update, and writes
+  back the backup the tool took first, the device's whole flash, boot.bin
+  last ([`routes/esp8266/sonoff.py`](../../tools/autoflash/routes/esp8266/sonoff.py)).
+  There is no way back without that backup - a seal in the flash binds
+  Sonoff's firmware to its chip, and the tool refuses a backup sealed for
+  another - so nothing writes over Sonoff's firmware until it is kept, or
+  you choose to go on without one (`--no-backup`, or the answer when it
+  will not come). An unattended run whose backup failed stops there,
+  Sonoff's firmware untouched. A power cut leaves the device unable to
+  start twice on the way back: while Tasmota's or ESPHome's bootloader
+  copies the installer over it, a few seconds, and as boot.bin goes back,
+  a second or two. Going between Tasmota and ESPHome is not built: go back
+  to Sonoff's firmware first.
 - **How it is converted**: through this tool's installer, as the other
   devices are, on the ESP8266's own route
   ([`tools/autoflash/routes/esp8266/`](../../tools/autoflash/routes/esp8266/__init__.py)).

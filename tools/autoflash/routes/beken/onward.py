@@ -14,7 +14,7 @@ import threading
 import time
 from typing import Any, Callable, TYPE_CHECKING
 
-from tools.autoflash import esphome, esphome_ota, firewall, handover, join, kinds, openbeken, output
+from tools.autoflash import esphome, firewall, handover, join, kinds, openbeken, output
 from tools.autoflash.errors import Abort, NothingWritten, StoppedPartWay
 from tools.autoflash.routes.beken import images
 from tools.beken import uf2
@@ -23,8 +23,6 @@ from tools.ewelink import ota_push
 if TYPE_CHECKING:
     from tools.autoflash.context import Context
 
-# ESPHome's OTA listens here on LibreTiny (3232 on an Espressif device).
-ESPHOME_OTA_PORT = esphome_ota.LIBRETINY_PORT
 # OpenBeken fetches an image in a minute or two; it then restarts by itself.
 FETCH_WAIT = 240.0
 # A device that has asked for nothing this long after being told to fetch is
@@ -198,7 +196,7 @@ def step_esphome_to_openbeken(ctx: Context) -> dict[str, Any]:
     kind = kinds.of_run(ctx.state)
     image, version = images.image(ctx, "openbeken")
     data = uf2.write(image, name=f"openbeken-{kind.key}", version=version)
-    seconds = handover.send_as_esphome_update(ctx, data, f"OpenBeken {version}", port=ESPHOME_OTA_PORT)
+    seconds = handover.send_as_esphome_update(ctx, data, f"OpenBeken {version}")
     return {"seconds": seconds, "version": version, "signal_dbm": signal}
 
 
@@ -209,7 +207,7 @@ def step_esphome_to_sonoff(ctx: Context) -> dict[str, Any]:
     kind = kinds.of_run(ctx.state)
     stock, version = images.stock_rbl(kind, ctx)
     data = uf2.write(stock, name="sonoff-stock", version=version)
-    seconds = handover.send_as_esphome_update(ctx, data, f"Sonoff's firmware {version}", port=ESPHOME_OTA_PORT)
+    seconds = handover.send_as_esphome_update(ctx, data, f"Sonoff's firmware {version}")
     return {"seconds": seconds, "version": version, "signal_dbm": signal}
 
 
@@ -220,7 +218,7 @@ def step_esphome_update(ctx: Context) -> dict[str, Any]:
     kind = kinds.of_run(ctx.state)
     image, version = images.image(ctx, "esphome")
     data = uf2.write(image, name=f"esphome-{kind.key}", version=version)
-    seconds = handover.send_as_esphome_update(ctx, data, f"ESPHome {version}", port=ESPHOME_OTA_PORT)
+    seconds = handover.send_as_esphome_update(ctx, data, f"ESPHome {version}")
     return {"seconds": seconds, "version": version}
 
 

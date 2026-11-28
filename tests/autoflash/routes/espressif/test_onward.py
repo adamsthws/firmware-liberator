@@ -67,7 +67,10 @@ class FromESPHomeTests(HelperSentTestCase):
         self.assertEqual(self.sent, [WITH_WIFI])
         onward.first_answer.assert_called_once_with(ctx, found, tasmota_layout=False)
         onward.started.assert_called_once_with(ctx, esphome.is_esphome)
-        join.wait_for.assert_called_once_with(ctx, onward.esphome_ota.probe, "ESPHome's update service")
+        join.wait_for.assert_called_once_with(ctx, mock.ANY, "ESPHome's update service")
+        with mock.patch.object(onward.esphome_ota, "probe", return_value="offer") as probe:
+            self.assertEqual(join.wait_for.call_args.args[1]("192.0.2.50"), "offer")
+        probe.assert_called_once_with("192.0.2.50", port=3232)   # an ESP32's: the run's kind's family
         esphome.signal.assert_called_once_with("192.0.2.50", None)
         self.assertEqual(result, {"layout": "first", "seconds": 3.9, "sends": 1})
         self.assertEqual(ctx.state.data["captures"]["X3.signal_dbm"], -58)

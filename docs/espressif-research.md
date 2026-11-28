@@ -1159,6 +1159,13 @@ then started again:
 | | sector 0's first 8 bytes, half written | nothing |
 | Tasmota lite to full, eboot's copy to 0x0 | sector 0 erased, its first write | nothing |
 | | the 0x1000 sector, half written | nothing: eboot restarts over and over, its command gone |
+| Tasmota back to Sonoff, eboot's copy of the installer | sector 0 erased | nothing |
+| | the installer's user2 link, a body block | the installer, under eboot, at 0x1000 |
+| | sector 0 erased, boot.bin going back | nothing: the brick window |
+| | the backup's body, from user2 | the installer in user2 |
+| | the last flag word, half written | Sonoff's firmware, whole |
+| | power off as the backup's boot parameter is written, Sonoff's app whole | the installer in user2, then Sonoff's firmware; no password left |
+| Tasmota back to Sonoff, Sonoff's firmware in user2 | the run's record after boot.bin, half written | Sonoff's firmware, whole; no password left |
 
 Until sector 0, boot.bin still starts the app the parameters name, whatever
 is half written at 0x1000: it checks only the image it starts.

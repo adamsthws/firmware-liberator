@@ -3,7 +3,7 @@ import base64
 import unittest
 from unittest import mock
 
-from tools.autoflash import errors, esphome, esphome_ota, handover, output, prompts, unlock
+from tools.autoflash import errors, esphome, esphome_ota, handover, kinds, output, prompts, unlock
 
 
 class NoAnswerTests(unittest.TestCase):
@@ -95,9 +95,13 @@ class EsphomeUpdatePasswordTests(unittest.TestCase):
             patch.start()
             self.addCleanup(patch.stop)
 
-    def ctx(self, password=None, key=None):
+    def ctx(self, password=None, key=None, kind="sonoff-s60"):
+        # A kind not ready yet (the S20) taken as the emulator's runs take it.
+        patch = mock.patch.object(kinds, "ALL", kinds.EVERY)
+        patch.start()
+        self.addCleanup(patch.stop)
         from types import SimpleNamespace
-        inputs = {"device_ip": "192.0.2.50"}
+        inputs = {"device_ip": "192.0.2.50", "device_kind": kind}
         state = SimpleNamespace(input=inputs.get, set_input=inputs.__setitem__, is_done=lambda step: False)
         return SimpleNamespace(state=state, esphome_password=password, esphome_key=key)
 
@@ -114,6 +118,27 @@ class EsphomeUpdatePasswordTests(unittest.TestCase):
         with mock.patch.object(esphome_ota, "upload") as upload:
             handover.send_as_esphome_update(ctx, b"image", "the startup firmware")
         self.assertEqual(upload.call_args.kwargs["password"], "s3cret-71")
+
+    def test_on_an_esp8266_every_question_goes_to_its_update_port(self):
+        # Its port from the run's kind, as every caller's: none is passed.
+        ctx = self.ctx(kind="sonoff-s20")
+        with mock.patch.object(prompts, "ask_choice", return_value=0), \
+                mock.patch.object(prompts, "ask_secret", side_effect=["not-it-9", "s3cret-71"]):
+            unlock.unlock_esphome(ctx)
+        self.assertEqual(ctx.esphome_password, "s3cret-71")
+        asked = esphome_ota.wants.call_args_list + esphome_ota.probe.call_args_list
+        self.assertTrue(asked)
+        self.assertEqual({call.kwargs.get("port") for call in asked}, {8266})
+        with mock.patch.object(esphome_ota, "upload") as upload:
+            handover.send_as_esphome_update(ctx, b"image", "the installer")
+        self.assertEqual(upload.call_args.kwargs["port"], 8266)
+
+    def test_on_each_family_its_own_update_port(self):
+        for kind, port in (("sonoff-s60", 3232), ("sonoff-s20", 8266), ("sonoff-s61", 8892)):
+            with self.subTest(kind=kind):
+                esphome_ota.wants.reset_mock()
+                unlock.unlock_esphome(self.ctx("s3cret-71", kind=kind))
+                self.assertEqual({call.kwargs.get("port") for call in esphome_ota.wants.call_args_list}, {port})
 
     def test_given_in_advance_it_is_not_asked(self):
         ctx = self.ctx("s3cret-71")  # AUTOFLASH_ESPHOME_OTA_PASSWORD, in .env or the environment

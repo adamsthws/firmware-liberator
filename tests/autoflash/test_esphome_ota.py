@@ -176,7 +176,14 @@ class FakeESPHome:
 class WireTests(unittest.TestCase):
     def test_its_bytes_are_espota2s(self):
         # Both ends here take them from the module: only this holds them to ESPHome's.
-        self.assertEqual((ota.PORT, ota.MAGIC), (3232, b"\x6c\x26\xf7\x5c\x45"))
+        self.assertEqual((ota.port_for("espressif"), ota.MAGIC), (3232, b"\x6c\x26\xf7\x5c\x45"))
+
+    def test_its_port_is_each_chip_familys_own(self):
+        # An ESP8266's ESPHome serves it on 8266, LibreTiny's on 8892: one table,
+        # for every family a kind names, that every caller asks.
+        from tools.autoflash import kinds
+        self.assertEqual((ota.port_for("esp8266"), ota.port_for("beken")), (8266, 8892))
+        self.assertEqual({kind.family for kind in kinds.EVERY} - set(ota.PORTS), set())
         self.assertEqual((ota.APP, ota.PARTITION_TABLE, ota.BOOTLOADER), (0, 1, 2))
         self.assertEqual((ota.OK, ota.REQUEST_AUTH, ota.REQUEST_SHA256_AUTH), (0x00, 0x01, 0x02))
         self.assertEqual((ota.AUTH_OK, ota.UPDATE_PREPARE_OK, ota.BIN_MD5_OK, ota.RECEIVE_OK, ota.UPDATE_END_OK,

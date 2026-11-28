@@ -161,3 +161,84 @@ yet from a device running it.
   it, eboot last, the installer untouched, and ESPHome joined the Wi-Fi,
   its checks passing, its relay and button working. The move from user1
   first is shown by the unit tests alone.
+
+## ESPHome and the way back in the emulator
+
+Seen in the ESP8266 emulator (28 November 2026), on the S20's own 3.8.2,
+online at the local stub, the tool run unattended:
+
+- **To ESPHome (A5, B1 to L1, I1, I2)**: on boot_v1.7, the installer at its
+  high link writes this project's ESPHome with the network it joined written
+  in, eboot's sector last; the flash then holds the published image with
+  only the Wi-Fi and its checks changed (`imprint.derived_from`). eboot
+  starts ESPHome, whose SDK (2.2.2-dev 38a443e, ESPHome's Arduino core)
+  joins the home Wi-Fi through the ROM's AES (`rijndaelKeySetupDec`,
+  `aes_decrypt`, which the emulator gained for it; Tasmota, on an older
+  SDK, never calls them), and I2 finds it there: `Checks: Pass`. Its page
+  answers, its relay switches over the network with GPIO12 following, and
+  its button (GPIO0) switches it each press. A power cut in ESPHome's body
+  (`program:0x40000`) starts the installer at its high link again, and the
+  tool run again writes on and ends with the same image, its checks
+  passing. A cut as I1 erases sector 0 (`erase:0x0`) leaves nothing that
+  starts (`invalid ESP image magic`): the one window.
+- **Back from ESPHome (X3, R1, R2)**: ESPHome's update service on an
+  ESP8266 is on port 8266, not an ESP32's 3232; X3 asks there (a run that
+  asked on 3232 stopped, nothing written, `ESPHome's update service did not
+  answer`). Finding the device asks there too (`esphome_ota.PORTS`, one port
+  per chip family): an S20's ESPHome in safe mode, or behind a web login,
+  answers only on 8266, and was not found as ESPHome at all
+  where only 3232 and 8892 were asked - shown by the unit tests, not yet
+  seen in the emulator. ESPHome takes the installer - eboot's sector, then
+  `user1-e9.bin`, the Wi-Fi past it - and stages it from the top down in
+  front of 0xFB000. Its eboot then copies it from 0x1000 only: the eboot
+  sent is the one already there, so sector 0 is not written. From then on
+  the way back is as from Tasmota, and Sonoff's 3.8.2 signs on at the stub
+  with its own device id and key (`Checks: Pass`). The flash then equals
+  the backup but where it does from Tasmota (Sonoff's stores at 0x78000 and
+  0x7C000, the installer's own region from 0xCA000, the run's record, the
+  other parameter copy), and holds the Wi-Fi password nowhere. Power cuts:
+  in eboot's copy (`program:0x20000`), eboot starts the half-copied image,
+  which crashes and restarts for ever - the first window; in the backup's
+  write (`program:0x40000`), boot.bin starts the installer in user2 again
+  and the run carried on ends as above, the password nowhere; as boot.bin
+  goes back over eboot (`erase:0x0`), nothing starts - the second.
+- **Between Tasmota and ESPHome (M0)**: either way the run stops before
+  anything is written, and the device goes on as it was, its checks
+  passing.
+- **Back from Tasmota (L2, R1, R2)**: Tasmota takes the installer - its own
+  eboot sector, then the installer's `user1-e9.bin`, the Wi-Fi in the sector
+  after it - through its upload page, and eboot copies it over Tasmota; the
+  installer, started by eboot at 0x1000, joins the home Wi-Fi with that
+  sector. The backup's seal matches the chip id and flash id it says. As
+  Sonoff's firmware was in user1, it moves to user2 (its link, the
+  parameter, then boot.bin over eboot) and restarts there, then writes the
+  rest of the backup back, Sonoff's app complete last, and the backup's
+  boot parameter. Sonoff's 3.8.2 starts from user1, signs on at the stub with
+  its own identity and is back in the account, its relay switched there
+  (`Checks: Pass`). The flash then equals the backup but for the
+  installer's user2 past its image (0xCA000 to 0xD1000, the high link's
+  leftovers, in the installer's own region, which it never writes), its
+  tail (0xF5000, the run's record), the parameters' other copy (the live
+  one is the backup's), and Sonoff's own stores at 0x78000 and 0x7C000,
+  which it wrote again as it ran.
+- **Power cuts on the way back from Tasmota** (each `cut-at` armed as the
+  phase it names began, the tool then run again without `--new`): in the
+  installer's user2 link (`program:0x90000`), the run carries on under eboot
+  and ends as above; in the backup's write from user2 (`program:0x40000`),
+  boot.bin starts the installer in user2 again, which writes on; in the
+  last flag word (`program:0xFF000`, half written), Sonoff's firmware starts,
+  whole, and the run carried on finds it so and checks it. As eboot copies
+  the installer over Tasmota (`erase:0x0`), and as boot.bin goes back over
+  eboot (`erase:0x0`), nothing starts: `invalid ESP image magic`, the two
+  windows the device page gives.
+- **No password left on the way back** (seen 28 November 2026, from Tasmota,
+  both slot cases): the backup keeps the chip id and flash id the installer
+  says, and the way back holds the backup to them before anything is sent.
+  Tasmota keeps your Wi-Fi password in its settings, in plain text (six
+  sectors from 0xF5000); after the way back the whole 1 MB holds it nowhere.
+  With Sonoff's firmware in user1, a power cut right after its app's first
+  sector is written back, as the boot parameter is written, leaves it
+  nowhere either: the tail's Wi-Fi sector is written back before that
+  sector. With Sonoff's firmware in user2, the way back is one stage from
+  eboot's 0x1000; the installer's own image there ends at the Wi-Fi sector
+  past it (0x4A000), which is written back with the rest, before boot.bin.

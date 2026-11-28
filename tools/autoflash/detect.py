@@ -42,7 +42,7 @@ NAMES = {
     # The readout OpenBeken (readout_beken), left by a readout stopped part way.
     "readout": "the readout firmware, left by a readout stopped part way",
     "midway": "a firmware part way through a conversion",
-    # A Beken device's ESPHome answering only its update service, its page not
+    # An ESP8266's or a Beken device's ESPHome answering only its update service, its page not
     # up: in safe mode, which routes/source.esphome_safe_mode waits out.
     "esphome-update": "ESPHome's update service alone, its page not up",
     "untemplated": "Tasmota without the device's template",
@@ -272,21 +272,22 @@ def tasmota(host: str, *, timeout: float = 3.0,
     return _tasmota(host, timeout, password)
 
 
-def esphome_update_service(host: str, timeout: float = 3.0) -> int | None:
-    """The port ESPHome's update service answers on at `host` - an Espressif
-    device's (esphome_ota.PORT) or a Beken device's, on LibreTiny
-    (esphome_ota.LIBRETINY_PORT) - or None where it answers on neither."""
-    for port in (esphome_ota.PORT, esphome_ota.LIBRETINY_PORT):
+def esphome_update_service(host: str, timeout: float = 3.0) -> str | None:
+    """The chip family whose port ESPHome's update service answers on at
+    `host` (esphome_ota.PORTS: an ESP32's, an ESP8266's, LibreTiny's on a
+    Beken device), each asked, the device's kind not known yet - or None
+    where it answers on none."""
+    for family, port in esphome_ota.PORTS.items():
         if esphome_ota.probe(host, port=port, timeout=timeout) is not None:
-            return port
+            return family
     return None
 
 
 def identify(host: str, *, timeout: float = 3.0, password: str | None = None,
              esphome_login: tuple[str, str] | None = None) -> str | None:
     """sonoff, tasmota, esphome, openbeken; interim, the interim firmware
-    part way to ESPHome; mover, startup or hub midway; esphome-update, a
-    Beken device's ESPHome answering only its update service; locked, a
+    part way to ESPHome; mover, startup or hub midway; esphome-update, an
+    ESP8266's or a Beken device's ESPHome answering only its update service; locked, a
     Tasmota whose web password `password` is not; esphome-login, an ESPHome
     whose web login `esphome_login` is not - or None if nothing known
     answers."""
@@ -309,12 +310,12 @@ def identify(host: str, *, timeout: float = 3.0, password: str | None = None,
             return "locked"
         if found:
             return found[0]
-    # Only ESPHome's update service: on an Espressif device the mover's, or
-    # its ESPHome in safe mode; on a Beken device, which has no mover, its
+    # Only ESPHome's update service: on an ESP32 the mover's, or its ESPHome
+    # in safe mode; on an ESP8266 or a Beken device, which have no mover, its
     # ESPHome's - in safe mode, or still starting.
     service = esphome_update_service(host, timeout)
     if service is not None:
-        return "mover" if service == esphome_ota.PORT else "esphome-update"
+        return "mover" if service == "espressif" else "esphome-update"
     if _port_open(host, SONOFF_LAN_PORT, timeout):
         return "sonoff"
     return None
@@ -376,12 +377,12 @@ def _ask_neighbours(seen: dict[str, str], known_macs: set[str], timeout: float, 
         if not _port_open(host, 80, timeout):
             # A mover before 1.2.0 has no web server, only ESPHome's update
             # service - as has any ESPHome built without one, or in safe mode:
-            # only a device this computer knows. On a Beken device's port, its
-            # ESPHome (identify).
+            # only a device this computer knows. On an ESP8266's port or a Beken
+            # device's, its ESPHome (identify).
             service = esphome_update_service(host, timeout) if hostsys.normalise_mac(mac) in known_macs else None
-            if service == esphome_ota.PORT:
+            if service == "espressif":
                 return Found(host, "midway", mac, "the mover")
-            if service == esphome_ota.LIBRETINY_PORT:
+            if service is not None:
                 return Found(host, "esphome-update", mac)
             return None
         found = _esphome(host, timeout, esphome_login)

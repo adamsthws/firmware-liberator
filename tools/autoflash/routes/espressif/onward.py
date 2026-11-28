@@ -182,7 +182,8 @@ def step_helper_from_esphome(ctx: Context) -> dict[str, Any]:
     image = helper_image(ctx, "ESPHome")
     for attempt in range(1, SENDS + 1):
         try:
-            join.wait_for(ctx, esphome_ota.probe, "ESPHome's update service")
+            join.wait_for(ctx, lambda host: esphome_ota.probe(host, port=unlock.esphome_port(ctx)),
+                          "ESPHome's update service")
         except Abort as exc:
             raise NothingWritten(str(exc)) from exc
         seconds = handover.send_as_esphome_update(ctx, images.as_sent(ctx, "X3", image), "the installer")
