@@ -1,0 +1,457 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Adam Matthews <52178922+adamsthws@users.noreply.github.com>
+Date: Fri, 27 Nov 2026 23:43:14 +0000
+Subject: [PATCH] beken: the board's meter on a Beken chip, from --board
+
+The board's BL0937 (0036) on a Beken chip, BekenMeterPins
+(beken_board.h): its relay and SEL as the GPIO registers leave them, a
+pulse driven on the pin's input as an external chip drives it, which
+OpenBeken and ESPHome count by the GPIO interrupt; and where a PWM channel
+captures that pin, as Sonoff's firmware times the BL0937's periods, the
+count it latches and its interrupt too, as the Python emulator's board.py
+gives them. A pulse is given only once the GPIO's or the channel's
+interrupt has been taken.
+
+The board runs first in each pacing, as board.py wraps _pacing, so its
+pulses raise their interrupts in that pacing's sync; and the idle loop is
+not skipped while one is due. --board FILE attaches it, a file in error
+refused with why, as is one naming a pin the chip has not got, which
+would otherwise stop the run when first driven (GpioModel::check_pin);
+the ESP backend refuses it, its pins not written yet.
+
+test_the_boards_meter_on_a_beken_chip (test_gpio_emulator.cpp) and
+--board (test_backends.cpp) fail without it.
+---
+ Makefile                           |  1 +
+ src/beken/beken_backend.cpp        |  7 +++
+ src/beken/beken_board.cpp          | 72 ++++++++++++++++++++++++++++++
+ src/beken/beken_board.h            | 26 +++++++++++
+ src/beken/emulator.cpp             | 26 +++++++++++
+ src/beken/emulator.h               |  8 ++++
+ src/beken/emulator_run.cpp         |  7 +++
+ src/cli.cpp                        |  6 ++-
+ src/emulator_options.h             |  1 +
+ src/esp/esp_backend.cpp            |  2 +
+ tests/beken/pytests.h              |  1 +
+ tests/beken/test_gpio_emulator.cpp | 40 +++++++++++++++++
+ tests/test_backends.cpp            |  8 ++++
+ 13 files changed, 204 insertions(+), 1 deletion(-)
+ create mode 100644 src/beken/beken_board.cpp
+ create mode 100644 src/beken/beken_board.h
+
+diff --git a/Makefile b/Makefile
+index 8c831e0..832320d 100644
+--- a/Makefile
++++ b/Makefile
+@@ -64,6 +64,7 @@ ARM_SRC := \
+ BEKEN_SRC := \
+     src/beken/chips.cpp \
+     src/beken/beken_hooks.cpp \
++    src/beken/beken_board.cpp \
+     src/beken/beken_crypto.cpp \
+     src/beken/gpio.cpp \
+     src/beken/periph.cpp \
+diff --git a/src/beken/beken_backend.cpp b/src/beken/beken_backend.cpp
+index 57f945f..12d1f1b 100644
+--- a/src/beken/beken_backend.cpp
++++ b/src/beken/beken_backend.cpp
+@@ -40,6 +40,13 @@ public:
+             }
+             machine_->hooks_changed();
+         }
++        if (!options.board.empty()) {
++            std::string why;
++            if (!machine_->attach_board(options.board, &why)) {
++                if (err) *err = "--board " + options.board + ": " + why;
++                return false;
++            }
++        }
+         if (options.hold_clock)
+             device_.clock().hold(true, 0);
+         if (options.control_port >= 0) {
+diff --git a/src/beken/beken_board.cpp b/src/beken/beken_board.cpp
+new file mode 100644
+index 0000000..3b44527
+--- /dev/null
++++ b/src/beken/beken_board.cpp
+@@ -0,0 +1,72 @@
++#include "beken/beken_board.h"
++#include "beken/emulator.h"
++
++namespace {
++/* The BK7238's PWM block (pwm_new: three groups of two channels, 0x40
++ * apart): each channel's pin, the modes that capture a pin's edges (rising,
++ * falling, both) and its clock before the group's divider
++ * (beken378/driver/pwm/pwm_bk7231n.h). */
++const u32 PWMN_BASE = 0x00802B00;
++const double PWM_CLOCK = 26000000.0;
++const int CAPTURE_BOTH_EDGES = 6;
++
++int pwm_channel(int pin)
++{
++    switch (pin) {
++    case 6: return 0;
++    case 7: return 1;
++    case 8: return 2;
++    case 9: return 3;
++    case 24: return 4;
++    case 26: return 5;
++    default: return -1;
++    }
++}
++}
++
++bool BekenMeterPins::driven_high(int pin)
++{
++    bool high = false, enabled = false;
++    return emu_.gpio_output((unsigned)pin, high, enabled) && high;
++}
++
++bool BekenMeterPins::capture(int pin, Capture &found)
++{
++    const int channel = pwm_channel(pin);
++    if (channel < 0) return false;
++    found.group = channel / 2;
++    found.post = channel % 2;
++    const u32 control = emu_.memory().phys_read(PWMN_BASE + 0x40 * found.group, 4);
++    found.mode = control >> 8 * found.post & 0x7;
++    found.interrupt = control >> (8 * found.post + 4) & 1;
++    found.divider = (int)(control >> 16 & 0xFF) + 1;
++    return found.mode >= 4 && found.mode <= CAPTURE_BOTH_EDGES && (control >> (8 * found.post + 3) & 1);
++}
++
++bool BekenMeterPins::taken(int pin)
++{
++    Capture c;
++    const bool pending = (emu_.state.gpio_hw.int_status >> pin & 1)
++                         || (capture(pin, c) && (emu_.state.pwmn_stat >> (2 * c.group + c.post) & 1));
++    return !pending;
++}
++
++void BekenMeterPins::pulse(int pin, double hz)
++{
++    const u32 config = emu_.gpio_config_word(pin);
++    emu_.state.gpio_hw.drive(pin, 0, config);
++    emu_.state.gpio_hw.drive(pin, 1, config);
++    Capture c;
++    if (!capture(pin, c) || hz <= 0) return;
++    /* The clock's count since the last edge it captures: both edges in edge mode. */
++    const double counts = PWM_CLOCK / c.divider / hz / (c.mode == CAPTURE_BOTH_EDGES ? 2 : 1);
++    const long long n = py_round(counts);
++    emu_.memory().phys_write(PWMN_BASE + 0x40 * c.group + 0x28 + 4 * c.post, 4,
++                             n > 0xFFFFFFFFLL ? 0xFFFFFFFFu : (u32)n);
++    if (c.interrupt) emu_.state.pwmn_stat |= 1u << (2 * c.group + c.post);
++}
++
++void BekenMeterPins::hold_low(int pin)
++{
++    emu_.set_gpio_input(pin, 0);
++}
+diff --git a/src/beken/beken_board.h b/src/beken/beken_board.h
+new file mode 100644
+index 0000000..cd8fc52
+--- /dev/null
++++ b/src/beken/beken_board.h
+@@ -0,0 +1,26 @@
++#ifndef BK_BEKEN_BOARD_H
++#define BK_BEKEN_BOARD_H
++#include "meter.h"
++
++class BekenEmulator;
++
++/* The board's meter (meter.h) on a Beken chip: its outputs as the GPIO
++ * registers leave them, a pulse driven on a pin's input as an external chip
++ * drives it (OpenBeken and ESPHome count them by the GPIO interrupt), and
++ * where a PWM channel captures that pin - as Sonoff's firmware times the
++ * BL0937's periods - the count it latches and its interrupt too, as the
++ * Python emulator's board.py gives them. */
++class BekenMeterPins : public MeterPins {
++public:
++    explicit BekenMeterPins(BekenEmulator &emu) : emu_(emu) {}
++    bool driven_high(int pin);
++    bool taken(int pin);
++    void pulse(int pin, double hz);
++    void hold_low(int pin);
++private:
++    /* The PWM channel capturing PIN's edges, if one is. */
++    struct Capture { int group, post, mode, interrupt, divider; };
++    bool capture(int pin, Capture &found);
++    BekenEmulator &emu_;
++};
++#endif
+diff --git a/src/beken/emulator.cpp b/src/beken/emulator.cpp
+index d93b97d..55e1f44 100644
+--- a/src/beken/emulator.cpp
++++ b/src/beken/emulator.cpp
+@@ -1,5 +1,6 @@
+ #include "beken/emulator.h"
+ #include "beken/beken_hooks.h"
++#include "beken/beken_board.h"
+ #include "beken/periph.h"
+ #include "beken/blecore.h"
+ #include "beken/wifimac.h"
+@@ -204,6 +205,8 @@ BekenEmulator::BekenEmulator(const Bytes &raw_flash, const Bytes &bootloader, co
+     idle_chunks_skipped_ = chunks_run_ = 0;
+     exc_epoch_ = 0;
+     hook_cpu_ = new ArmHookCpu(*this);
++    board_ = 0;
++    board_pins_ = 0;
+ 
+     /* Python's constructor default is CONSOLE_RX_HOLDOFF_INSNS whatever the
+      * peer; build_emulator is what drops it to 0 for a TuyaMCU run. */
+@@ -295,6 +298,8 @@ BekenEmulator::~BekenEmulator()
+ {
+     close_network();
+     delete hook_cpu_;
++    delete board_;
++    delete board_pins_;
+     delete tuyamcu_;
+     delete blecore_;
+     delete wifimac_;
+@@ -787,6 +792,27 @@ void BekenEmulator::hooks_changed()
+     sync_watches();
+ }
+ 
++bool BekenEmulator::attach_board(const std::string &path, std::string *err)
++{
++    Board *board = new Board();
++    if (!board->load_file(path, err)) {
++        delete board;
++        return false;
++    }
++    /* A pin the chip has not got would stop the run when first driven. */
++    const std::vector<int> pins = board->pins();
++    for (size_t i = 0; i < pins.size(); i++)
++        if (pins[i] >= gpio_pin_count) {
++            if (err) *err = strf("P%d is not one of the chip's (P0-P%d)", pins[i], gpio_pin_count - 1);
++            delete board;
++            return false;
++        }
++    delete board_;
++    board_ = board;
++    if (!board_pins_) board_pins_ = new BekenMeterPins(*this);
++    return true;
++}
++
+ void BekenEmulator::on_trace_pc_hit(u32 addr)
+ {
+     if (pc_trace_seen_.count(addr))
+diff --git a/src/beken/emulator.h b/src/beken/emulator.h
+index b8cbc0f..271d837 100644
+--- a/src/beken/emulator.h
++++ b/src/beken/emulator.h
+@@ -16,8 +16,10 @@
+ #include "emulator_options.h"
+ #include "flash_store.h"
+ #include "hooks.h"
++#include "meter.h"
+ 
+ class ArmHookCpu;
++class BekenMeterPins;
+ 
+ /* Forward declarations for the optional peripheral models. */
+ class BleCore;
+@@ -309,6 +311,9 @@ public:
+     void flow_changed() { exc_epoch_++; }
+     /* A line into the serial output, in order with the UART's. */
+     void serial_line(const std::string &msg);
++    /* The board around the chip (meter.h: --board FILE): its meter pulsed and
++     * its low inputs held between chunks, as the Python emulator's board.py. */
++    bool attach_board(const std::string &path, std::string *err);
+ 
+     /* wifi peer attach */
+     WifiPeer *attach_wifi_peer(const std::string &role, const std::string &ssid, int channel,
+@@ -470,6 +475,9 @@ private:
+ 
+     std::set<u32> pc_trace_addrs_;
+     ArmHookCpu *hook_cpu_;
++    Board *board_;
++    BekenMeterPins *board_pins_;
++    friend class BekenMeterPins;
+     /* The CPU's watched PCs: each traced one and each hook's. */
+     void sync_watches();
+     std::set<u32> pc_trace_seen_;
+diff --git a/src/beken/emulator_run.cpp b/src/beken/emulator_run.cpp
+index 4b95bcf..6af526c 100644
+--- a/src/beken/emulator_run.cpp
++++ b/src/beken/emulator_run.cpp
+@@ -2,6 +2,7 @@
+  * the chunked run loop with idle-skip, setup, run, and snapshots. Same class as
+  * emulator.cpp, split for file size. */
+ #include "beken/emulator.h"
++#include "beken/beken_board.h"
+ #include "beken/blecore.h"
+ #include "beken/wifimac.h"
+ #include "wifipeer.h"
+@@ -159,6 +160,8 @@ void BekenEmulator::uart_irqs_due(bool &u1, bool &u2)
+ 
+ bool BekenEmulator::fast_tick_idle()
+ {
++    if (board_ && board_->pulsing(*board_pins_))   /* skipped past, a pulse would be lost */
++        return false;
+     if (wifimac_ && wifimac_->busy())
+         return false;
+     bool u1, u2;
+@@ -241,6 +244,10 @@ void BekenEmulator::flush_report_periph()
+ 
+ void BekenEmulator::pacing()
+ {
++    /* The board first, as board.py wraps _pacing: its pulses then raise their
++     * interrupts in this pacing's sync. */
++    if (board_)
++        board_->tick((double)state.insn_count * SLOW_TICK_MS / 1000.0 / SLOW_TICK_INSNS, *board_pins_);
+     pacing_inner();
+     /* EMU_MAX_INSNS (the C++ twin of the differential runner's pywrap.py):
+      * stop right after the pacing call that crosses the cap - every pacing
+diff --git a/src/cli.cpp b/src/cli.cpp
+index 842c176..b5c6772 100644
+--- a/src/cli.cpp
++++ b/src/cli.cpp
+@@ -41,7 +41,7 @@ enum ActId {
+     A_BLE_CORE, A_WIFI, A_WIFI_PEER, A_WIFI_SSID, A_WIFI_PASS, A_WIFI_SECURITY, A_WIFI_CHANNEL, A_WIFI_MAC,
+     A_NET_FORWARD, A_NET_OUT, A_NET_HTTP_GET, A_MQTT_PUBLISH, A_PCAP_IP, A_PCAP, A_SNAPSHOT_SAVE,
+     A_SNAPSHOT_AT, A_SNAPSHOT_LOAD, A_GPIO_INPUT, A_ADC, A_DEEP_SLEEP_WAKE, A_KEY, A_CHIP, A_ROM,
+-    A_XTAL_MHZ, A_PSRAM_MB, A_FLASH_PERSIST, A_FLASH_JOURNAL, A_CUT_AT, A_CONTROL, A_NET_TAP, A_OWN_TAP, A_HOLD_CLOCK, A_OTP_MAC, A_NET_LOG, A_END_AT_RESET, A_HOOKS, A_COUNT
++    A_XTAL_MHZ, A_PSRAM_MB, A_FLASH_PERSIST, A_FLASH_JOURNAL, A_CUT_AT, A_CONTROL, A_NET_TAP, A_OWN_TAP, A_HOLD_CLOCK, A_OTP_MAC, A_NET_LOG, A_END_AT_RESET, A_HOOKS, A_BOARD, A_COUNT
+ };
+ enum Kind { K_HELP, K_TRUE, K_STORE, K_APPEND, K_POS };
+ enum Type { T_STR, T_INT, T_PC };
+@@ -279,6 +279,9 @@ void build_parser()
+     add(A_HOOKS, "--hooks", 0, K_STORE, T_STR, "FILE",
+         "The firmware's hooks: FILE's rules, each at an address and guarded by the code expected "
+         "there (src/hooks.h); the control port's hooks lists, loads and clears them (Beken).");
++    add(A_BOARD, "--board", 0, K_STORE, T_STR, "FILE",
++        "The board around the chip: FILE's power meter (a BL0937 on the load its relay switches) and "
++        "the inputs it holds low (src/meter.h; Beken).");
+ }
+ 
+ /* ------------------------------------------------- textwrap / formatter */
+@@ -1380,6 +1383,7 @@ int cli_main(int argc, char **argv)
+     opt.net_log = ns.str[A_NET_LOG];
+     opt.end_at_reset = ns.flag[A_END_AT_RESET];
+     opt.hooks = ns.str[A_HOOKS];
++    opt.board = ns.str[A_BOARD];
+     opt.net_tap = ns.str[A_NET_TAP];
+     opt.own_tap = ns.str[A_OWN_TAP];
+     opt.hold_clock = ns.flag[A_HOLD_CLOCK];
+diff --git a/src/emulator_options.h b/src/emulator_options.h
+index 4bb36fb..bf7f12e 100644
+--- a/src/emulator_options.h
++++ b/src/emulator_options.h
+@@ -38,6 +38,7 @@ struct BuildOptions {
+     bool hold_clock;            /* the device's time held to the wall's from the start */
+     bool end_at_reset;          /* the run ends where the chip resets (Beken) */
+     std::string hooks;          /* the firmware's hooks, a rules file (hooks.h; Beken) */
++    std::string board;          /* the board around the chip, its meter (meter.h; Beken) */
+     Bytes otp_mac;              /* the ESP8266's OTP MAC, 6 bytes; empty: upstream's */
+     std::map<int, int> adc_inputs;
+     StrList deep_sleep_wakes;
+diff --git a/src/esp/esp_backend.cpp b/src/esp/esp_backend.cpp
+index 8b9b37d..2960180 100644
+--- a/src/esp/esp_backend.cpp
++++ b/src/esp/esp_backend.cpp
+@@ -384,6 +384,8 @@ bool validate_options(const BuildOptions &options, const KeyCoefs *key, std::str
+     else if (options.end_at_reset) unsupported = "--end-at-reset is the Beken backend's: an ESP device restarts in its run.";
+     /* The engine is chip-neutral; an Xtensa CPU's hands (HookCpu) are not written yet. */
+     else if (!options.hooks.empty()) unsupported = "--hooks is the Beken backend's: an ESP CPU has no hands for them yet.";
++    /* The meter is chip-neutral; an ESP chip's pins (MeterPins) are not written yet. */
++    else if (!options.board.empty()) unsupported = "--board is the Beken backend's: an ESP chip has no pins for it yet.";
+     if (unsupported && err) *err = unsupported;
+     return unsupported == 0;
+ }
+diff --git a/tests/beken/pytests.h b/tests/beken/pytests.h
+index a788307..81457fa 100644
+--- a/tests/beken/pytests.h
++++ b/tests/beken/pytests.h
+@@ -53,6 +53,7 @@ struct PyTestAccess {
+     }
+     static int gdma_channel(E &e, u32 offset) { return e.gdma_channel(offset); }
+     static void pacing(E &e) { e.pacing(); }
++    static bool fast_tick_idle(E &e) { return e.fast_tick_idle(); }
+     static bool stopping(E &e) { return atomic_get(&e.stopping_) != 0; }
+     static bool next_timer_due(E &e, const SimState &state, u64 &due)
+     {
+diff --git a/tests/beken/test_gpio_emulator.cpp b/tests/beken/test_gpio_emulator.cpp
+index e65bff3..e2b1a21 100644
+--- a/tests/beken/test_gpio_emulator.cpp
++++ b/tests/beken/test_gpio_emulator.cpp
+@@ -9,6 +9,7 @@
+  * C++ snapshot round trip (save_snapshot -> load_snapshot), and the legacy
+  * pre-GpioModel snapshot is a C++ snapshot without its state section. */
+ #include "beken/pytests.h"
++#include "temp_file.h"
+ #include "tapnet.h"
+ #include "beken/beken_device.h"
+ 
+@@ -435,6 +436,44 @@ static bool test_close_network_detaches_peer_callback()
+     return true;
+ }
+ 
++/* The board's meter (--board, meter.h) on a Beken chip: its outputs as the
++ * firmware drives the relay and SEL pins, a CF pulse where a PWM channel
++ * captures it latching the count of its period and the channel's interrupt,
++ * as Sonoff's firmware times them, and no more until that is taken; the idle
++ * loop not skipped while a pulse is due. */
++static bool test_the_boards_meter_on_a_beken_chip()
++{
++    BekenEmulator *e = make_emulator();
++    const TempFile file("beken_board", ".json");
++    PT_CHECK(write_file(file.path(), Bytes("{\"relay\": 26, \"sel\": 24, \"cf\": 8, \"cf1\": 6, \"watts_per_hz\": 0.05,"
++                                           " \"volts_per_hz\": 0.125, \"amps_per_hz\": 0.0005, \"volts\": 230,"
++                                           " \"watts\": 100, \"backlog_seconds\": 0.25, \"backlog_cycles\": 2}")),
++             "the board file");
++    std::string error;
++    PT_CHECK(e->attach_board(file.path(), &error), error);
++    const TempFile wrong("beken_board_pin", ".json");
++    PT_CHECK(write_file(wrong.path(), Bytes("{\"low\": [1, 40]}")), "a board file naming P40");
++    PT_CHECK(!e->attach_board(wrong.path(), &error)
++             && error == strf("P40 is not one of the chip's (P0-P%d)", e->gpio_pin_count - 1), error);
++    PT_CHECK(!e->attach_board("/nowhere/board.json", &error) && error == "cannot read /nowhere/board.json", error);
++    wr(*e, GPIO_BASE + 26 * 4, 0x02);   /* the relay and SEL driven high */
++    wr(*e, GPIO_BASE + 24 * 4, 0x02);
++    e->memory().phys_write(0x00802B00 + 0x40, 4, 0x1C);   /* group 1's first channel (P8) captures rising edges */
++    A::pacing(*e);
++    e->state.insn_count += 5000;   /* 1 ms of the device's: two cycles of CF's 2 kHz */
++    A::pacing(*e);
++    PT_CHECK(e->memory().phys_read(0x00802B00 + 0x40 + 0x28, 4) == 13000, "26 MHz over 2 kHz latched");
++    PT_CHECK(e->state.pwmn_stat >> 2 & 1, "its interrupt raised");
++    const u32 latched = e->state.pwmn_stat;
++    e->memory().phys_write(0x00802B00 + 0x40 + 0x28, 4, 0);
++    A::pacing(*e);
++    PT_CHECK(e->memory().phys_read(0x00802B00 + 0x40 + 0x28, 4) == 0 && e->state.pwmn_stat == latched,
++             "no pulse while the last is not taken");
++    PT_CHECK(!A::fast_tick_idle(*e), "the idle loop not skipped past a pulse due");
++    delete e;
++    return true;
++}
++
+ /* The hooks on a Beken device's own CPU (beken_hooks.h), its code in RAM:
+  * each rule fires before the instruction at its address, a return goes to
+  * LR in its state, and a call runs its functions and comes back to where it
+@@ -509,6 +548,7 @@ int gpio_emulator_tests()
+         const char *name;
+         bool (*fn)();
+     } tests[] = {
++        {"test_the_boards_meter_on_a_beken_chip", test_the_boards_meter_on_a_beken_chip},
+         {"test_hooks_on_the_arm_cpu", test_hooks_on_the_arm_cpu},
+         {"test_pin_routing_and_queued_drive", test_pin_routing_and_queued_drive},
+         {"test_old_pwm_timer_status_uses_configured_channel", test_old_pwm_timer_status_uses_configured_channel},
+diff --git a/tests/test_backends.cpp b/tests/test_backends.cpp
+index 8e658d4..5c859ee 100644
+--- a/tests/test_backends.cpp
++++ b/tests/test_backends.cpp
+@@ -234,6 +234,14 @@ bool hook_files(int &checks)
+     options.chip = "ESP8266";
+     CHECK(write_file(path, esp_test::uart_image(false)));
+     CHECK(!build_backend(path, options, 0, &error) && contains(error, "--hooks is the Beken backend's"));
++    options.hooks.clear();
++    options.board = rules;   /* a rules file is no board: refused with why */
++    options.chip = "BK7238";
++    CHECK(write_file(path, framed_flash(0x3C0000, (char)0x5a)));
++    CHECK(!build_backend(path, options, 0, &error) && contains(error, "--board " + rules + ": no such field rules"));
++    options.chip = "ESP8266";
++    CHECK(write_file(path, esp_test::uart_image(false)));
++    CHECK(!build_backend(path, options, 0, &error) && contains(error, "--board is the Beken backend's"));
+     remove_file(path);
+     remove_file(rules);
+ #undef CHECK
