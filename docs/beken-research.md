@@ -1429,8 +1429,40 @@ a switch sent through eWeLink yet writes no GPIO after boot, and reports 0 V,
 0 A and 0 W. With Timer 5 raised at its own programmed period, as the fork
 raises Timers 0 to 2, the thread ran, SEL was driven and the captures taken,
 but the firmware then never finished a TLS handshake with the stub: each
-connection ended before a request (found 28 November 2026). So on bekensim
-Sonoff's firmware still runs without it.
+connection ended before a request (found 28 November 2026).
+
+Why: the emulated CPU runs the chip's code about ten times slower than the
+chip (5 million counted instructions a device second), and at its own 1 kHz
+the thread's 1000 interrupts a second took a fifth of the emulator's time
+where on the chip they take about 1%. The firmware's TLS handshake with its
+cloud, 16.9 s from ServerHello to ClientKeyExchange without Timer 5, then took
+21.8 s, past the 20 s its websocket's connect timer allows (20000 ms, read
+from the firmware's websocket context), and it closed each connection right
+after its ClientKeyExchange. The fork's patch 0039 counts Timer 5's period on
+the slow tick's grid, raised with Timer 3, missed periods merged, so the 1 ms
+Timer 5 is raised every 2 ms, as the Python emulator's hooks raised it. The
+handshake then takes about 18.7 s, the firmware comes online, and its meter
+reads 230.22 V, 0.43 A and 100.00 W with the relay on, as on the Python engine
+(found 28 November 2026). Two limits stay: 18.7 s against the firmware's 20 s
+is a thin margin that rests on the CPU model's speed; and `bk_timer` runs at
+half the chip's rate, so a long press the firmware times by it takes twice as
+long.
+
+**With the relay off it still reports 100 W, for a while.** Switched off
+through the stub's eWeLink, the firmware sent 230.22 V and 100.00 W when
+asked 6 s later, as the tool's relay check asks, and 0 W when asked 10 s or
+14 s later; the Python engine gave the same, both checked the same way (28
+November 2026). The relay's pin (P26) is driven and the board sees it: an
+instrumented bekensim showed P26 go low at each switch off and CF's pulses,
+75 a second with it on, stop with it. What lags is the firmware: its meter
+routine (`0x421e0`, on a 100-tick timer of `bk_timer`'s) keeps the last
+periods it captured until 40 of its runs pass with no current period, then
+zeroes the current, and the power with it
+([how it reads the meter](../devices/sonoff-s61/research.md#how-sonoffs-firmware-reads-the-meter)).
+Traced at `0x42250`, that came 8.2-8.4 s after each switch off, where 100 ms
+runs would take 4 s on the chip (inferred): `bk_timer` at half the chip's
+rate again. So the relay check's off reading of Sonoff's firmware is the last
+load's in the emulator, a limit of 0039's rate, not of the board.
 
 **A press.** The emulator models `0x802B00` as PWM output only: it keeps the
 capture and PWM interrupt-status bits 30 and 31 in `state.pwmn_stat` (overlaid
@@ -1818,8 +1850,9 @@ with `00 00 10 00 80 80 02 29`, then zeros.
 - **Timers 3 to 5 at their own periods.** Modelling each enabled channel's
   period, as the fork does for Timers 0 to 2, would raise Timer 5 (`bk_timer`)
   at its real rate without breaking the other BK7238 self-tests (Zengge's among
-  them), so the tools need not raise it by hand. On bekensim the cloud cycle
-  needs no Timer 5 ([above](#the-button)); the long press is still to be tried.
+  them), so the tools need not raise it by hand. On bekensim Timer 5 counts its
+  period on the slow tick, at half its 1 kHz ([above](#the-button)); the long
+  press is still to be tried there.
 - **Passing the integrity gate with a real id.** `spi_flash.py` already takes
   `uid=` (its comment that nothing needs the real value is wrong for the S61), but
   nothing reads a real device's flash id, so the gate is forced at `0x29c3c`.

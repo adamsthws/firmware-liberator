@@ -266,6 +266,25 @@ counterpart of one of that emulator's patches.
   conversion on SARADC channel 7, the BK7238's temperature sensor, answers
   as an external channel's does. Unanswered, the SDK's read waited 3 s, and
   OpenBeken's timer task with it: its button-reading quick tick never ran.
+- **`0039-beken-timer-5-counts-on-slow-tick`**: the BK7238's
+  Timer 5 counts its programmed period as Timers 0-2 do (0024), on the slow
+  tick's grid, raised with Timer 3's fixed tick, missed periods merged; Timer
+  4 is as it was (given its period, the Onforu floodlight case's PWM
+  readings moved). Sonoff's firmware runs its `bk_timer` thread on Timer 5,
+  1 ms: the thread drives the meter's SEL, takes its PWM captures and scans
+  the button. Never raised, the firmware read 0 V and 0 W. Raised at its
+  own 1 kHz, the thread cost a fifth of the emulator's time, as the emulated
+  CPU runs the chip's code about ten times slower than the chip, and the
+  firmware's TLS handshake with its cloud took 21.8 s, past the 20 s its
+  websocket's own connect timer allows: each connection closed before a
+  request. Now its handshake takes about 18.7 s, it comes online, and its
+  meter reads 230.22 V, 0.43 A and 100.00 W, as on the Python engine. Two
+  limits: 18.7 s against 20 s is a thin margin, resting on the CPU model's
+  speed, so a slower interpreter would lose the cloud again; and
+  `bk_timer` runs at 500 Hz, half the chip's rate, so what the firmware
+  times by it takes twice as long: a long press to be one, and, with the
+  relay off, the meter's 0 W, about 8.4 s after the switch
+  ([why](../beken/emulator/README.md#the-bekensim-engine)).
 
 ### The firmware's hooks (both chips)
 
