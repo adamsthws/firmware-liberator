@@ -47,9 +47,10 @@ class CheckedAgainstTests(unittest.TestCase):
 
     def test_every_pinned_firmware_is_followed_by_its_entry(self):
         # Each entry's field names what its chip's pins carry, but where the
-        # routes are still to come (the ESP8266's).
+        # route is still to come (ESPHome on the ESP8266). Tasmota on the
+        # ESP8266 is pinned with the rest, so its entry follows the release.
         for (firmware, chip), entry in wifi_security.JOINS_WPA3_ONLY.items():
-            if chip != "esp8266":
+            if (firmware, chip) != ("esphome", "esp8266"):
                 with self.subTest(firmware=firmware, chip=chip):
                     self.assertTrue(wifi_security.pinned(PINS, firmware, chip, entry.field))
 
