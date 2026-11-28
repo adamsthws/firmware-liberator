@@ -80,6 +80,10 @@ FAILED = device("Garage", "S60TPG", "1.2.0", readout.FAILED, REPORT_ID)
 # A readout run through the readout's own code (readout_run), in each chip
 # family: the kind, as eWeLink lists it, and the chip its firmware names.
 FAMILIES = {"espressif": (kinds.SONOFF_S60, "ESP32C3"), "beken": (kinds.SONOFF_S61, "BK7238")}
+# The families with no readout of their own yet, and why: an ESP8266 device's
+# whole flash is read only by a conversion's backup so far, so its readout is
+# what Sonoff's firmware and eWeLink say, as for any kind not supported.
+NO_READOUT_YET = {"esp8266": "its readout through the installer is not built"}
 UPLOAD = "https://example.invalid/v1/readout"
 WANTED = readout.Wanted(True)
 # How a readout run ends, each drawn in every family (readout_run's options),
@@ -380,7 +384,7 @@ class EndScreenTests(unittest.TestCase):
                          set(FAMILIES))
         # Every chip family the tool has, so a new one's readouts are drawn too.
         from tools.autoflash import routes
-        self.assertEqual(set(routes.FAMILIES), set(FAMILIES))
+        self.assertEqual(set(routes.FAMILIES), set(FAMILIES) | set(NO_READOUT_YET))
 
     def test_every_ending_kept_is_one_drawn_here(self):
         self.assertEqual(sorted(path.stem for path in SAVED.glob("*.txt")), sorted(self.ENDINGS))

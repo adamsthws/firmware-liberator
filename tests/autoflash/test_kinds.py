@@ -14,6 +14,8 @@ from tools.autoflash.state import RunState
 
 S60 = kinds.SONOFF_S60
 ROOT = Path(__file__).resolve().parents[2]
+# The kinds with no ESPHome config yet, and why: every other has one, ready or not.
+NO_ESPHOME_YET = {"sonoff-s20": "its ESPHome comes with the ESP8266 route's writing of the firmware, not built yet"}
 
 
 class KnownByTests(unittest.TestCase):
@@ -237,7 +239,7 @@ class NotReadyYetTests(unittest.TestCase):
     def test_the_tooling_that_works_on_them_still_finds_them(self):
         for kind in kinds.NOT_READY_YET:
             self.assertIs(kinds.find(kind.key), kind)
-            self.assertTrue((ROOT / kind.folder / "esphome.yaml").is_file(), kind.key)
+            self.assertEqual((ROOT / kind.folder / "esphome.yaml").is_file(), kind.key not in NO_ESPHOME_YET, kind.key)
             self.assertFalse(kind.ready)
 
     def test_the_emulator_can_ask_for_them(self):

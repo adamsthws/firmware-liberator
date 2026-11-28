@@ -13,7 +13,9 @@ from tools.ewelink import firmware_name
 
 class PublicCopiesTests(unittest.TestCase):
     def test_every_kind_has_one_naming_its_firmware(self):
-        for kind in kinds.EVERY:
+        # Not an ESP8266 kind: its update file has no wrapper, so no file is
+        # named for it, and its way back to Sonoff's firmware is not built.
+        for kind in (kind for kind in kinds.EVERY if kind.wrapper_model):
             with self.subTest(kind=kind.key):
                 name, digest = public_copies.COPIES[kind.key]
                 found = firmware_name.PUBLIC_FILE.fullmatch(name)

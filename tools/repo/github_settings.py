@@ -39,7 +39,8 @@ WEBSITE = "https://firmwareliberator.com/"
 # How the repository is found: its description, website and topics are what
 # GitHub's search and its pages show, in the words people search with.
 # tests/repo/test_github_settings.py fails until the topics name each maker,
-# chip, chip family and firmware the devices have.
+# chip, chip family and firmware the devices the tool converts have, and on
+# one only a device not converted yet has, which would advertise it early.
 TOPICS = ["beken", "bk7238", "esp32", "esp32-c3", "esphome", "espressif", "ewelink", "firmware", "flashing-tool",
           "home-assistant", "home-automation", "iot", "openbeken", "ota", "smart-plug", "smart-switch", "sonoff",
           "tasmota"]

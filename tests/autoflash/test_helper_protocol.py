@@ -91,6 +91,7 @@ class StandIn:
         self.mac = "12:34:56:ab:cd:ef"
         self.app0 = False   # running from Tasmota's app0, on Tasmota's table
         self.limit = plans.WHOLE_LIMIT   # the most a write may hold, as /info says
+        self.erase_from = TABLE_END   # nothing below is erased (plat_erase_from)
 
     def on_tasmotas_table(self, table: bytes) -> "StandIn":
         self.flash[plans.TABLE_ADDRESS:plans.TABLE_ADDRESS + len(table)] = table
@@ -157,6 +158,10 @@ class StandIn:
 
     def restart(self) -> tuple[int, bytes]:
         return self.restart_answer, b"Restarting.\n"
+
+    def restart_into(self, at: int) -> tuple[int, bytes]:
+        """POST /restart?into=: refused, as the ESP-IDF layer does (plat_start_into)."""
+        return helper_protocol.UNSAFE, b"This helper starts nothing by address.\n"
 
     def refusal(self, at: int, length: int, whole: bool, table: str) -> str | None:
         if at % SECTOR or not length or at + length > len(self.flash):
@@ -245,7 +250,7 @@ def serve(stand_in: StandIn) -> tuple[http.server.HTTPServer, str]:
                 return None
             if path == "/restart":
                 self.drain()
-                return self.answer(*stand_in.restart())
+                return self.answer(*(stand_in.restart_into(int(q["into"], 0)) if "into" in q else stand_in.restart()))
             if path == "/update":
                 stand_in.updates.append(self.rfile.read(int(self.headers.get("Content-Length", "0"))))
                 stand_in.others.discard(1 - stand_in.running)
@@ -270,7 +275,7 @@ def serve(stand_in: StandIn) -> tuple[http.server.HTTPServer, str]:
             if path == "/erase":
                 self.drain()
                 length = int(q["len"], 0)
-                why = stand_in.refusal(at, length, False, table) if at >= TABLE_END else "never below the table"
+                why = stand_in.refusal(at, length, False, table) if at >= stand_in.erase_from else "never below the table"
                 if why:
                     return self.answer(helper_protocol.UNSAFE, why.encode())
                 stand_in.put(at, b"\xff" * length)

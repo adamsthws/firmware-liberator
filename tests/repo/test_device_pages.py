@@ -20,6 +20,7 @@ TABLE_FIRST = ["Chip", "Firmware name", "Flash", "Stock model"]
 FILES = {
     "espressif": ["Tasmota", "ESPHome", "Flash layout", "Calibration", "Back to Sonoff", "How it is converted"],
     "beken": ["OpenBeken", "ESPHome", "Flash layout", "Calibration", "Back to Sonoff", "How it is converted"],
+    "esp8266": ["Tasmota", "ESPHome", "Flash layout", "Calibration", "Back to Sonoff", "How it is converted"],
 }
 # An esphome.md's sections: a section only one device needs goes after these.
 ESPHOME_FIRST = ["What it reports", "Adopted into Home Assistant", "Changing it"]

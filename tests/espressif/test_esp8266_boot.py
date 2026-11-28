@@ -76,6 +76,28 @@ class ChoiceTests(unittest.TestCase):
         self.assertEqual(boot.chosen(boot.normal(user2, user2=False), ONE_MB), boot.Choice(False, 0x1000, 0x81000))
         self.assertEqual(boot.chosen(user2, boot.layout_of(5)), boot.Choice(False, 0x101000, 0x1000))
 
+    def test_normal_mode_is_written_in_the_form_its_version_is_read_in(self):
+        # boot_v1.2's (2, or 0x1f as the SDK also writes): the slot in byte
+        # 0's whole low nibble, the rest kept. 3 to 7: usr_bin 0 or 1 with
+        # boot_status set, normal mode, as the stock updater leaves it.
+        for version in (2, 0x1F):
+            param = bytes([0xFD, version]) + STOCK[2:]
+            with self.subTest(version=version):
+                self.assertEqual(boot.normal(param, user2=False)[:2], bytes([0xF0, version]))
+                self.assertEqual(boot.normal(param, user2=True)[:2], bytes([0xF1, version]))
+                self.assertEqual(boot.normal(param, user2=True)[2:], param[2:])
+        for version in range(3, 8):
+            param = bytes([0xF8, 0x60 | version]) + STOCK[2:]
+            with self.subTest(version=version):
+                self.assertEqual(boot.normal(param, user2=False)[:2], bytes([0xFC, 0xE0 | version]))
+                self.assertEqual(boot.normal(param, user2=True)[:2], bytes([0xFD, 0xE0 | version]))
+
+    def test_normal_mode_is_never_written_in_a_version_whose_reading_is_not_known(self):
+        for version in (0, 1, 8, 0x1E):
+            param = bytes([0xFC, 0xE0 | version]) + STOCK[2:]
+            with self.subTest(version=version), self.assertRaisesRegex(ValueError, f"version {version}:"):
+                boot.normal(param, user2=False)
+
     def test_normal_mode_follows_port_c_for_each_usr_bin_and_status(self):
         # byte 0's low 3 bits (usr_bin, boot_status) -> the slot started.
         for low, start in ((0, 0x81000), (1, 0x1000), (2, 0x81000), (3, 0x81000),

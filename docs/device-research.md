@@ -33,6 +33,8 @@ What was found out about one device is kept with its files, in its
 - [Sonoff S61](../devices/sonoff-s61/research.md): its energy meter's
   calibration, its wiring, and what OpenBeken did on it in the emulator.
 - [Sonoff Basic Gen5](../devices/sonoff-basic-1gs/research.md): its flash size.
+- [Sonoff S20](../devices/sonoff-s20/research.md): its route, its own 3.8.2
+  and the helper's reads in the ESP8266 emulator.
 
 The emulators most of it was found with are described in
 [emulator.md](emulator.md) and

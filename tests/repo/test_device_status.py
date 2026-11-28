@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 from urllib.parse import quote
 
+from tests.autoflash.test_kinds import NO_ESPHOME_YET
 from tools.autoflash import kinds
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -47,7 +48,7 @@ class StatusFileTests(unittest.TestCase):
                 self.assertEqual(kind.folder, f"devices/{kind.key}")
                 self.assertTrue((ROOT / kind.folder / "README.md").is_file())
         folders = {path.parent.relative_to(ROOT).as_posix() for path in ROOT.glob("devices/**/esphome.yaml")}
-        self.assertEqual(folders, {kind.folder for kind in kinds.EVERY})
+        self.assertEqual(folders, {kind.folder for kind in kinds.EVERY if kind.key not in NO_ESPHOME_YET})
 
 
 class StatusTests(unittest.TestCase):

@@ -10,7 +10,7 @@ from types import SimpleNamespace
 from pathlib import Path
 from unittest import mock
 
-from tools.autoflash import cli, context, credentials, hostsys, interrupt, output, prompts, records, routes, runs
+from tools.autoflash import cli, context, credentials, hostsys, interrupt, kinds, output, prompts, records, routes, runs
 from tools.autoflash.routes.beken import images as beken_images
 from tools.autoflash.routes.espressif import identity, installer, sonoff_firmware
 from tools.autoflash.routes.espressif import images as espressif_images
@@ -837,13 +837,18 @@ class StageNumberTests(unittest.TestCase):
     it ran (routes.begin_stage) - on every route, at every stage, chosen or
     not.  Seen: "Stopped at stage 10" for a run that carried on at 9."""
 
-    KIND = {"espressif": "sonoff-s60", "beken": "sonoff-s61"}
+    KIND = {"espressif": "sonoff-s60", "beken": "sonoff-s61", "esp8266": "sonoff-s20"}
 
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
         self.addCleanup(routes.apply_target, "tasmota", "sonoff")
+        # A family's kinds not ready yet run as the emulator runs them
+        # (AUTOFLASH_NOT_READY_YET): the ESP8266's only kind is one.
+        patch = mock.patch.object(kinds, "ALL", kinds.EVERY)
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def carries_on_at(self, name, inputs, done):
         state = RunState.open(self.root / name)
@@ -888,7 +893,9 @@ class StageNumberTests(unittest.TestCase):
         # From Sonoff's firmware, found in eWeLink; from a converted device, the
         # prerequisites read: both carry on at "Choosing the firmware".
         for name, family in routes.FAMILIES.items():
-            for source, done in (("sonoff", ["A0", "A1"]), ("esphome", ["A0"])):
+            # From a converted device only in a family with routes from one.
+            starts = [("sonoff", ["A0", "A1"])] + ([("esphome", ["A0"])] if "esphome" in family.SOURCES else [])
+            for source, done in starts:
                 with self.subTest(family=name, source=source):
                     said = self.carries_on_at(f"{name}-{source}", {"device_kind": self.KIND[name], "source": source},
                                               done)

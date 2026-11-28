@@ -203,15 +203,21 @@ class GitHubSettingsTests(unittest.TestCase):
         run(fake, "apply")
         self.assertIn(("PATCH", "", {"homepage": gs.WEBSITE}), fake.sent)
 
-    def test_the_topics_name_each_maker_chip_family_and_firmware_the_devices_have(self):
+    def test_the_topics_name_each_maker_chip_family_and_firmware_the_devices_converted_have(self):
         import re
         from tools.autoflash import kinds, routes
-        self.assertLessEqual(len(gs.TOPICS), 20, "GitHub takes 20 topics at most")
-        wanted = {name for name in routes.FIRMWARES if name != "sonoff"}
-        for kind in kinds.EVERY:
+
+        def names(kind):
             # A topic as GitHub writes one: esp32c3 is esp32-c3.
-            wanted |= {kind.maker.lower(), kind.ecosystem, kind.family, re.sub(r"^esp32(?=.)", "esp32-", kind.chip)}
+            return {kind.maker.lower(), kind.ecosystem, kind.family, re.sub(r"^esp32(?=.)", "esp32-", kind.chip)}
+
+        self.assertLessEqual(len(gs.TOPICS), 20, "GitHub takes 20 topics at most")
+        wanted = {name for name in routes.FIRMWARES if name != "sonoff"}.union(*map(names, kinds.READY))
         self.assertLessEqual(wanted, set(gs.TOPICS))
+        # A topic only a device not converted yet has would advertise it: it
+        # comes with the device's support.
+        waiting = set().union(*map(names, kinds.NOT_READY_YET)) - wanted
+        self.assertEqual(waiting & set(gs.TOPICS), set())
 
     def test_topics_are_set_whatever_order_github_lists_them_in(self):
         fake = FakeGitHub()

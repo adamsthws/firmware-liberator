@@ -169,7 +169,8 @@
     "sonoff-minir4": "Sonoff MINI Extreme",
     "sonoff-m5-1c": "Sonoff M5 1-gang",
     "sonoff-m5-2c": "Sonoff M5 2-gang",
-    "sonoff-m5-3c": "Sonoff M5 3-gang"
+    "sonoff-m5-3c": "Sonoff M5 3-gang",
+    "sonoff-s20": "Sonoff S20"
   },
   "convertedKinds": [
     "sonoff-s60",
@@ -279,6 +280,7 @@
         "enum": [
           "espressif",
           "beken",
+          "esp8266",
           null
         ]
       },
@@ -301,6 +303,7 @@
           "sonoff-m5-1c",
           "sonoff-m5-2c",
           "sonoff-m5-3c",
+          "sonoff-s20",
           null
         ]
       },
@@ -718,6 +721,7 @@
       "enum": [
         "espressif",
         "beken",
+        "esp8266",
         null
       ]
     },
@@ -740,6 +744,7 @@
         "sonoff-m5-1c",
         "sonoff-m5-2c",
         "sonoff-m5-3c",
+        "sonoff-s20",
         null
       ]
     },
@@ -1312,7 +1317,8 @@
           "enum": [
             "bk7238",
             "esp32",
-            "esp32c3"
+            "esp32c3",
+            "esp8266"
           ]
         },
         "refused": {

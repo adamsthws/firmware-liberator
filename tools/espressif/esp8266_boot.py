@@ -153,12 +153,32 @@ def enhanced(param: bytes, start: int, back: int) -> bytes:
     return bytes(out) + param[8:]
 
 
+# The versions a boot parameter is written in, by the form each reads it in,
+# as the helper's layout_esp8266.c (boot_form) writes them: boot_v1.2's (2,
+# and 0x1f, which the SDK also writes), the slot in byte 0's whole low
+# nibble; and those the probe was run on (PROBE_TESTED), in the layout at the
+# top of this module.
+V12_VERSIONS = (2, 0x1F)
+BASE_VERSIONS = (3, 4, 5, 6, 7)
+
+
 def normal(param: bytes, user2: bool) -> bytes:
-    """`param` set to start user1, or user2, in normal mode, as the stock
-    updater leaves it: usr_bin 0 or 1, boot_status set."""
+    """`param` set to start user1, or user2, in normal mode, in the form its
+    own version reads, which it keeps: boot_v1.2's slot nibble, 0 or 1; for
+    3 to 7, usr_bin 0 or 1 with boot_status set and enhanced mode off, as the
+    stock updater leaves it, which each of them reads alike (port.c's rule
+    for version 4 differs only with neither set). Any other version is
+    refused: what its boot.bin would read is not known."""
+    version = param[1] & 0x1F
     out = bytearray(param[:8])
-    out[0] = (out[0] & ~7 & 0xFF) | (5 if user2 else 4)
-    out[1] |= 0x80
+    if version in V12_VERSIONS:
+        out[0] = (out[0] & 0xF0) | (1 if user2 else 0)
+    elif version in BASE_VERSIONS:
+        out[0] = (out[0] & ~7 & 0xFF) | (5 if user2 else 4)
+        out[1] |= 0x80
+    else:
+        raise ValueError(f"boot parameter version {version}: its normal mode is known only for "
+                         f"{', '.join(map(str, sorted((*V12_VERSIONS, *BASE_VERSIONS))))}")
     return bytes(out) + param[8:]
 
 

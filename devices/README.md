@@ -26,6 +26,7 @@ None has published firmware, and none has been converted for real.
 | [MINIR4](sonoff-minir4/README.md) | Readout wanted | It starts and is read out, with the factory and pair records it keeps; a conversion has not been tried yet | Trying a conversion in the emulator |
 | [NSPanel](sonoff-nspanel/README.md) | Not supported yet | It boots from a whole dump, then turns the installer down after the file's first 24 bytes, as it wants three records, the app and two screen images ([why](sonoff-nspanel/research.md#the-nspanel-wants-three-records)) | Genuine screen images and a real panel to prove the display path on, or another way in |
 | [M5 1-gang](sonoff-m5-1c/README.md), [2-gang](sonoff-m5-2c/README.md), [3-gang](sonoff-m5-3c/README.md) | Not supported yet | It goes quiet, and never starts its Wi-Fi | A whole dump of one that is not the locked Matter version |
+| [S20](sonoff-s20/README.md) | Not supported yet | Sonoff's 3.8.2 installs the installer, sent through eWeLink; it backs the flash up and moves to where the firmware is written from ([where it stops](sonoff-s20/README.md#where-it-stops)) | Writing Tasmota and ESPHome, the rest of the ESP8266 route |
 
 To work on one in the emulator, set `AUTOFLASH_NOT_READY_YET=1`, and build its
 ESPHome with `tools/repo/update_firmware.py esphome --device KEY`. A device

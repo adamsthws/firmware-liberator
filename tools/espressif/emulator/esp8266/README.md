@@ -3,7 +3,9 @@
 How the ESP8266 emulator is put together, for working on it. How to use it
 is in [docs/emulator.md](../../../../docs/emulator.md#the-esp8266-emulator).
 It is being built: today a device comes online at its eWeLink stub and
-takes an update through it, but no tool runs against it yet.
+takes an update through it, and the tool's ESP8266 route runs on it as far
+as it is built (to L1), from a computer started by hand on the device's
+network: there is no `esp8266-emu.sh computer` yet.
 
 ## How it fits together
 

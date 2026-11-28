@@ -67,7 +67,7 @@ class RouteScreenTests(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         state = RunState.open(Path(directory.name))
         # A device of the family, as A1 (or what it runs) identifies it.
-        state.set_input("device_kind", next(kind.key for kind in kinds.ALL if routes.FAMILIES[kind.family] is family))
+        state.set_input("device_kind", next(kind.key for kind in kinds.EVERY if routes.FAMILIES[kind.family] is family))
         ctx = SimpleNamespace(state=state, dry_run=False, research_bridge=False, go_back=None,
                               finished=False)
         steps = [step for step, _, _ in routes.steps_for(firmware, source, family)]
@@ -116,6 +116,9 @@ class RouteScreenTests(unittest.TestCase):
                     (routes, "settle_route", mock.Mock(return_value=(None, source))),
                     (routes, "route_source", mock.Mock(return_value=source)),
                     (routes, "family_of", mock.Mock(return_value=family)),
+                    # A family's kinds not ready yet run as the emulator runs them
+                    # (AUTOFLASH_NOT_READY_YET): the ESP8266's only kind is one.
+                    (kinds, "ALL", kinds.EVERY),
                     (routes, "apply_target", apply_target),
                     (join, "wait_while_device_busy", mock.Mock()),
                     (runner, "set_up_if_erased", mock.Mock(return_value=False)),
