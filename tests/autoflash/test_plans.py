@@ -2,6 +2,7 @@
 import struct
 import unittest
 
+from tests.espressif.test_esp8266_image import eboot_image
 from tools.autoflash import plans
 from tools.espressif import layouts
 from tools.espressif import tasmota_release
@@ -844,13 +845,6 @@ class Esp8266LinkTests(unittest.TestCase):
             raise plans.PlanError(f"{title} is not one boot.bin starts")
         with self.assertRaisesRegex(plans.PlanError, "^the installer at user1 is not one boot.bin starts$"):
             self.plan(esp8266_flash(), installable=installable)
-
-
-def eboot_image(size: int, fill: int) -> bytes:
-    """A made-up image as Tasmota's tasmota.bin is laid out: eboot's sector, then an app at 0x1000."""
-    image = bytearray([fill]) * size
-    image[0], image[SECTOR] = plans.E9, plans.E9
-    return bytes(image)
 
 
 class Esp8266EbootImageTests(unittest.TestCase):

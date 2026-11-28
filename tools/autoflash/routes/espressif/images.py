@@ -20,10 +20,10 @@ import struct
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from tools.autoflash import imprint, kinds, motor, output
+from tools.autoflash import imprint, kinds, motor, output, plans
 from tools.autoflash.errors import Abort
 from tools.autoflash.runs import ROOT
-from tools.espressif import chips, layouts
+from tools.espressif import chips, esp8266_image, layouts
 
 if TYPE_CHECKING:
     from tools.autoflash.context import Context
@@ -85,7 +85,11 @@ def as_sent(ctx: Context, step: str, image: bytes) -> bytes:
 
 
 def check_app(image: bytes, label: str, chip: chips.Chip = chips.ESP32C3) -> None:
-    """Refuse anything but an app for the device's chip that fits Sonoff's slot."""
+    """Refuse anything but an app for the device's chip that fits Sonoff's slot:
+    on an ESP8266, check_eboot_then_app's."""
+    if chip is chips.ESP8266:
+        check_eboot_then_app(image, label)
+        return
     if len(image) > SLOT_SIZE:
         raise ImageError(f"{label} is {len(image):,} bytes; the device's app slot holds {SLOT_SIZE:,}")
     if len(image) < 64 or image[0] != 0xE9:
@@ -101,6 +105,21 @@ def check_app(image: bytes, label: str, chip: chips.Chip = chips.ESP32C3) -> Non
     except ValueError as exc:
         raise ImageError(f"{label} is not a valid firmware image: {exc}") from exc
     if not report["checksum_valid"] or report["sha256_valid"] is False:
+        raise ImageError(f"{label} fails its own integrity check")
+
+
+def check_eboot_then_app(image: bytes, label: str) -> None:
+    """Refuse anything but an ESP8266's ESPHome as it is written raw: eboot's
+    sector, then the app (plans.eboot_then_app), both the ESP8266's and the
+    app's checksum and CRC intact (esp8266_image). Arduino's app has no
+    ESP-IDF app description to look for, and no slot: where it must end, in
+    front of the installer's high link, is the route's to check, from the
+    installer's build (routes/esp8266/)."""
+    try:
+        plans.eboot_then_app(label, image)
+    except plans.PlanError as exc:
+        raise ImageError(str(exc)) from exc
+    if not esp8266_image.intact(image):
         raise ImageError(f"{label} fails its own integrity check")
 
 

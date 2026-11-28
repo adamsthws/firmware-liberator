@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from tests.espressif.test_esp8266_image import eboot_image
 from tools.espressif import layouts
 from tools.espressif.emulator import public_dump
 from tools.repo import release_notes, update_firmware as uf
@@ -774,20 +775,16 @@ class Esp8266TasmotaTests(unittest.TestCase):
 
     @staticmethod
     def files(lite: int = 0x7E000, app: int = 0xA2000) -> dict[str, bytes]:
-        def image(size: int, fill: bytes) -> bytes:
-            body = bytearray(fill * size)
-            body[0], body[0x1000] = 0xE9, 0xE9
-            return bytes(body)
         import gzip
-        full = image(app, b"\x01")
-        return {"app": full, "lite": image(lite, b"\x02"), "update": gzip.compress(full)}
+        full = eboot_image(app, 1)
+        return {"app": full, "lite": eboot_image(lite, 2), "update": gzip.compress(full)}
 
     def test_the_pinned_shapes_pass(self):
         uf.check_esp8266_tasmota(self.files())
 
     def test_lite_must_end_below_user2(self):
         with self.assertRaisesRegex(uf.UpdateError, "past user2 at 0x81000"):
-            uf.check_esp8266_tasmota(self.files(lite=0x81001))
+            uf.check_esp8266_tasmota(self.files(lite=0x81010))
 
     def test_each_image_is_eboot_then_an_app(self):
         files = self.files()
@@ -810,8 +807,8 @@ class Esp8266TasmotaTests(unittest.TestCase):
         import random
         files = self.files()
         # A full build that does not compress: its update takes as much room as it.
-        noise = bytearray(random.Random(1).randbytes(0x7D000))
-        noise[0], noise[0x1000] = 0xE9, 0xE9
+        noise = bytearray(eboot_image(0x7E000, 0))
+        noise[0x1020:-16] = random.Random(1).randbytes(0x7E000 - 0x1020 - 16)
         files["app"], files["update"] = bytes(noise), gzip.compress(bytes(noise))
         with self.assertRaisesRegex(uf.UpdateError, "no room to stage tasmota.bin.gz"):
             uf.check_esp8266_tasmota(files)

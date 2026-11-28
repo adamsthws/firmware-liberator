@@ -7,6 +7,7 @@ from tests.autoflash.routes.espressif.test_espressif import RouteTestCase
 from tools.autoflash import kinds
 from tools.autoflash.routes import update
 from tools.autoflash.routes.espressif import images
+from tools.espressif import chips
 
 
 class MotorImageTests(RouteTestCase):
@@ -69,6 +70,38 @@ class BootloaderOrderTests(unittest.TestCase):
                 self.assertTrue(images.bootloader_newer(chip, "2" * 64))
                 for found in (pinned, "1" * 64, None):   # this one, Sonoff's or another's, or none known
                     self.assertFalse(images.bootloader_newer(chip, found))
+
+
+class Esp8266AppTests(unittest.TestCase):
+    """An ESP8266's ESPHome checked as what it is (images.check_app): eboot
+    then the app, intact, with no ESP-IDF app description to look for."""
+
+    def setUp(self):
+        from tests.autoflash.test_imprint import placeholder_payload
+        from tests.espressif.test_esp8266_image import elf2bin
+        self.image = elf2bin(app_rodata=placeholder_payload())
+
+    def test_eboot_then_an_intact_app_is_taken(self):
+        images.check_app(self.image, "esphome.bin", chips.ESP8266)
+
+    def test_one_not_intact_is_refused(self):
+        changed = bytearray(self.image)
+        changed[-40] ^= 0xFF
+        with self.assertRaisesRegex(images.ImageError, "fails its own integrity check"):
+            images.check_app(bytes(changed), "esphome.bin", chips.ESP8266)
+
+    def test_an_esp32_image_is_refused_for_it_and_it_for_an_esp32(self):
+        from tests.autoflash.test_imprint import build_image
+        with self.assertRaisesRegex(images.ImageError, "not eboot's sector then an app"):
+            images.check_app(build_image(b"x" * 0x3000), "esphome.bin", chips.ESP8266)
+        with self.assertRaises(images.ImageError):
+            images.check_app(self.image, "esphome.bin", chips.ESP32C3)
+
+    def test_anything_else_with_eboots_magic_is_refused(self):
+        other = bytearray(self.image)
+        other[4:8] = (0x40080000).to_bytes(4, "little")   # eboot's entry an ESP32's
+        with self.assertRaisesRegex(images.ImageError, "esphome.bin is not eboot's sector then an app"):
+            images.check_app(bytes(other), "esphome.bin", chips.ESP8266)
 
 
 if __name__ == "__main__":

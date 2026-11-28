@@ -10,6 +10,7 @@ from unittest import mock
 
 from tests.autoflash.routes.esp8266.test_helper import RECORD_AT, Esp8266HelperTestCase
 from tests.autoflash.routes.esp8266.test_images import LINKS
+from tests.espressif.test_esp8266_image import eboot_image
 from tests.espressif.test_esp8266_stores import SETTINGS
 from tools.autoflash import errors, join, names, plans, run_record, tasmota_settings
 from tools.autoflash import helper_protocol
@@ -18,13 +19,6 @@ from tools.espressif import esp8266_tasmota, tasmota_release
 
 SECTOR = plans.SECTOR
 HIGH = LINKS["high.bin"]
-
-
-def eboot_image(size: int, fill: int) -> bytes:
-    """A made-up image as tasmota.bin is laid out: eboot's sector, then an app at 0x1000."""
-    image = bytearray([fill]) * size
-    image[0], image[SECTOR] = 0xE9, 0xE9
-    return bytes(image)
 
 
 FILES = {"app": eboot_image(0x6000, 1), "lite": eboot_image(0x4000, 2), "update": b"made-up compressed full"}
