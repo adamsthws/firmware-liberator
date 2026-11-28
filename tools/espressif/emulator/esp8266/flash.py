@@ -2,7 +2,7 @@
 """The flash an emulated ESP8266 Sonoff boots, built at run time from files
 others publish: no Sonoff firmware, and no dump, is in this repository.
 
-    python3 tools/espressif/emulator/esp8266/flash.py [--instance N] [OUT]
+    python3 tools/espressif/emulator/esp8266/flash.py [--instance N] [--app USER1] [OUT]
 
 OUT (default captures/emulation/esp8266/flash.bin, flash-N.bin for instance
 N) is a Sonoff S26's whole 1 MB flash as it would be on 3.8.2: a public dump
@@ -11,7 +11,9 @@ parameters), with the 3.8.2 app for its model written over its user1 slot.
 Both come from FlashDumps, pinned by hash, the same repository and commit
 public_dump.py's ESP32 dumps come from. There is no public S20 dump yet; the
 S26's firmware is the same build family (3.8.2, another model string:
-PSF-B01-GL, which its stores name).
+PSF-B01-GL, which its stores name). --app USER1 writes that file into user1
+instead, another model's Sonoff app linked for it (an S20's 3.8.2, say): the
+factory record then names the model the app names.
 
 The donor is a stranger's device, so what identifies it is made up before
 the flash is written, as public_dump.py's donors are, and made for emulator
@@ -22,7 +24,9 @@ instance N (0 the first, made_up), whose chip's OTP holds the same MAC
   access-point name made from it (ESP_XXXXXX), wherever they are in the flash;
 - in its factory record (esp8266_stores.py): its device id, its key, its MACs;
 - in its settings: its LAN key, the account it is paired to (account_key),
-  and its own network's name, made from its device id.
+  and its own network's name, made from its device id;
+- the word its chip seal holds (0xF8000, chip_sealed): its chip id, the MAC's
+  last three bytes, with the emulated flash chip's JEDEC id.
 
 Its settings are given the emulator's home Wi-Fi (public_dump.HOME_WIFI) and
 eWeLink's dispatch address (rewrite_nvs.DISPATCH), so it starts as a device
@@ -30,7 +34,7 @@ paired and online would, not waiting to be paired. A copy of anything it
 replaced left anywhere in the flash stops it: rather no flash than a real
 identity.
 
-    python3 tools/espressif/emulator/esp8266/flash.py [--instance N] --trust-ca CA [OUT]
+    python3 tools/espressif/emulator/esp8266/flash.py [--instance N] [--app USER1] --trust-ca CA [OUT]
 
 makes it the local stub's device instead (tools/ewelink/stub_cloud): it
 trusts CA, an RSA one of make_ca.py's, in place of eWeLink's, and dials the
@@ -77,6 +81,18 @@ FLASH_SIZE = 0x100000
 # (the stock updater's limit, docs/espressif-research.md "The update path").
 USER1, SLOT_LIMIT = esp8266_boot.USER1, 0x73000
 AP_SSID = re.compile(rb"ESP_([0-9A-F]{6})\0")
+# The models a Sonoff app names, in its data: the S26's PSF-B01-GL, the S20's
+# PSA-B01-GL and ITA-GZ1-GL (docs/espressif-research.md "The update path").
+MODEL = re.compile(rb"([A-Z]{3}-[A-Z0-9]{3}-GL)\0")
+# The chip seal (docs/espressif-research.md "The chip seal (ESP8266)"): a sector written
+# at the factory, whose bytes at these offsets hold, high byte first, the
+# chip id (the MAC's last three bytes) XOR the flash chip's JEDEC id, as
+# spi_flash_get_id answers it (capacity, type, maker), for 1 MB 0x14xxxx.
+CHIP_SEAL = 0xF8000
+CHIP_SEAL_AT = (7, 170, 0x6A4, 0x6AD)
+# The JEDEC id bekensim's flash answers for 1 MB: a Winbond's (EF 40 14,
+# its src/esp/esp_spi.cpp).
+EMULATED_FLASH_ID = 0x1440EF
 # The CA 3.8.2 trusts: its name in 32 bytes, its length (u16), then its DER in
 # a slot that size, in the app; and the firmware's copy of the three, in a
 # sector of its own (docs/espressif-research.md "The stock firmware").
@@ -152,6 +168,31 @@ def otp_mac(instance: int = 0) -> str:
     return made_up(instance).mac
 
 
+def chip_id(mac: bytes) -> int:
+    """The chip id an ESP8266 reports (system_get_chip_id): its MAC's last
+    three bytes, read from its OTP."""
+    return int.from_bytes(mac[3:6], "big")
+
+
+def chip_sealed(flash: bytes, old: bytes, mac: bytes) -> bytes:
+    """The chip seal at CHIP_SEAL made again for the chip whose MAC is `mac`
+    and bekensim's flash, from the donor's, sealed for its chip (MAC `old`)
+    and its flash: the rest of the sector, filler, kept."""
+    seal = flash[CHIP_SEAL:CHIP_SEAL + stores.SECTOR]
+    word = int.from_bytes(bytes(seal[at] for at in CHIP_SEAL_AT), "big")
+    if word >> 24 or (word ^ chip_id(old)) >> 16 != EMULATED_FLASH_ID >> 16:
+        raise SystemExit("the donor's chip seal is not where flash.py expects it: not anonymised")
+    out = bytearray(flash)
+    for at, byte in zip(CHIP_SEAL_AT, (chip_id(mac) ^ EMULATED_FLASH_ID).to_bytes(4, "big")):
+        out[CHIP_SEAL + at] = byte
+    return bytes(out)
+
+
+def app_models(app: bytes) -> list[str]:
+    """The models a Sonoff app names, in its order."""
+    return [found.decode() for found in MODEL.findall(app)]
+
+
 def donor_mac(flash: bytes) -> bytes:
     """The donor's MAC, read from its SDK parameters, and checked against the
     access point's name the SDK made from it."""
@@ -165,9 +206,10 @@ def donor_mac(flash: bytes) -> bytes:
 
 def anonymised(flash: bytes, mac: bytes) -> bytes:
     """The donor's MAC, the soft AP's (its first byte with the local bit), and
-    the access point's name from it, replaced by `mac`'s throughout."""
+    the access point's name from it, replaced by `mac`'s throughout, and its
+    chip seal made for `mac`'s chip."""
     old = donor_mac(flash)
-    out = bytes(flash)
+    out = chip_sealed(flash, old, mac)
     for before, after in ((old, mac), (bytes([old[0] | 2]) + old[1:], bytes([mac[0] | 2]) + mac[1:]),
                           (f"ESP_{old[3:].hex().upper()}".encode(), f"ESP_{mac[3:].hex().upper()}".encode())):
         out = out.replace(before, after)
@@ -244,7 +286,8 @@ def with_stores(flash: bytes, app: bytes, identity: Identity,
                 dispatch: tuple[str, int] = rewrite_nvs.DISPATCH) -> bytes:
     """The donor's stores with its identity made up, the home Wi-Fi and the
     `dispatch` address in its settings: both copies of each, as the firmware
-    writes them."""
+    writes them. Its factory record names a model the app names, the first,
+    where it names others."""
     key = stores.find_key(app, stores.current(flash, stores.SETTINGS))
     settings = stores.read(stores.current(flash, stores.SETTINGS), key)
     factory = stores.read(stores.current(flash, stores.FACTORY), key)
@@ -255,6 +298,9 @@ def with_stores(flash: bytes, app: bytes, identity: Identity,
     replaced = {deviceid: identity.deviceid, factory["factory_apikey"]: identity.apikey,
                 factory["sta_mac"]: mac, factory["sap_mac"]: ap_mac, settings["lanPwd"]: identity.apikey}
     factory = {k: replaced.get(v, v) if isinstance(v, str) else v for k, v in factory.items()}
+    models = app_models(app)
+    if models and factory["device_model"] not in models:
+        factory["device_model"] = models[0]
     # Its own network's name is made from its device id (ITEAD-<deviceid>).
     settings = {k: v.replace(deviceid, identity.deviceid) if isinstance(v, str) else v for k, v in settings.items()}
     if settings.get("userApikey"):
@@ -338,7 +384,7 @@ def main(argv: list[str] | None = None) -> int:
                 return OTHER_INSTANCE
             print(json.dumps(device))
             return 0
-    parsed = options(args, ("--instance", "--trust-ca"))
+    parsed = options(args, ("--instance", "--app", "--trust-ca"))
     # What is left is OUT alone. An option there is a mistake, never the name
     # of the flash to write.
     if not parsed or len(parsed[1]) > 1 or instance_of(parsed[0]) is None:
@@ -347,8 +393,9 @@ def main(argv: list[str] | None = None) -> int:
     given, rest = parsed
     instance = instance_of(given)
     ca_pem = Path(given["--trust-ca"]).read_bytes() if "--trust-ca" in given else None
+    app = Path(given["--app"]).read_bytes() if "--app" in given else public_dump.fetched(STOCK_USER1)
     out = Path(rest[0]) if rest else instance_out(instance)
-    flash = built(public_dump.fetched(DONOR), public_dump.fetched(STOCK_USER1), made_up(instance), ca_pem=ca_pem)
+    flash = built(public_dump.fetched(DONOR), app, made_up(instance), ca_pem=ca_pem)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_bytes(flash)
     print(out)

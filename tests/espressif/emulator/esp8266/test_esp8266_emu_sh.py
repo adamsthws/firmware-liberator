@@ -260,13 +260,18 @@ class Esp8266EmuTests(unittest.TestCase):
         self.assertEqual(self.runs(), [f"py -I {ROOT}/tools/ewelink/stub_cloud/make_ca.py --out-dir {self.ca} --rsa",
                                        f"python3 -I {SCRIPT.parent}/flash.py --instance 0 --trust-ca {self.ca}/ca.crt "
                                        f"{out}"])
-        # Another instance's, by default its own.
+        # Another instance's, by default its own, and another Sonoff app's.
+        app = self.inside / "user1.bin"
+        app.write_bytes(b"\xea")
         self.env["AUTOFLASH_CAPTURES"] = str(self.inside / "captures")
         ca = self.inside / "captures" / "emulation" / "esp8266" / "stub-cloud"
-        done = self.emu("--instance", "2", "flash")
+        done = self.emu("--instance", "2", "flash", "--app", str(app))
         self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertEqual(self.runs()[-1], f"python3 -I {SCRIPT.parent}/flash.py --instance 2 "
+        self.assertEqual(self.runs()[-1], f"python3 -I {SCRIPT.parent}/flash.py --instance 2 --app {app} "
                                           f"--trust-ca {ca}/ca.crt {ca.parent}/flash-2.bin")
+        done = self.emu("flash", "--app", str(self.inside / "none.bin"))
+        self.assertEqual(done.returncode, 2)
+        self.assertIn("--app needs a Sonoff app's file", done.stderr)
 
     def test_upgrade_offers_the_files_and_sends_the_command(self):
         one, two = self.inside / "one.bin", self.inside / "two.bin"

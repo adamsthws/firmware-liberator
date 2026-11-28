@@ -53,9 +53,9 @@ port's in test_control.cpp), which `esp8266-emu.sh test` runs with the rest.
 The ROM is Espressif's, and Espressif publishes no ESP8266 ROM image
 (`esp-rom-elfs` has none), so none is fetched. Upstream already emulated about
 a hundred of its functions, each at the address the SDKs link it to
-(`eagle.rom.addr.v6.ld`). These add what three firmwares needed to get from
-boot.bin to their Wi-Fi: Sonoff's 3.8.2 (NONOS SDK 2.2), Tasmota 16.0.0
-(Arduino's core on NONOS 2.2.x) and an ESP8266_RTOS_SDK v3.4 app. The
+(`eagle.rom.addr.v6.ld`). These add what four firmwares needed to get from
+their loader to their Wi-Fi: Sonoff's 3.8.2 (NONOS SDK 2.2), Tasmota 16.0.0
+and ESPHome (Arduino's core on NONOS 2.2.x) and an ESP8266_RTOS_SDK v3.4 app. The
 emulation lives in `src/esp8266/esp8266_rom.cpp`. Its entry points of its
 own, where a guest's calls come back to, sit from `0x4000f000`, where the ROM
 has no code.
