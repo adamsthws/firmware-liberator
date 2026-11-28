@@ -86,10 +86,23 @@ const char *plat_page_form(void)
            "upload here.</p>";
 }
 
+/* The SDK's own (its spi_flash component), which no public header declares: the flash
+ * chip's JEDEC id, as NONOS's spi_flash_get_id answers it (capacity, type,
+ * maker). */
+extern uint32_t spi_flash_get_id(void);
+
 void plat_info_chip(info_t *info)
 {
     const loader_t loader = layout_loader();
     core_info_add(info, "chip: esp8266\n");
+    /* What Sonoff's chip seal at 0xF8000 binds its flash to: the chip id
+     * (system_get_chip_id, the OTP MAC's last three bytes) XOR the flash id
+     * (docs/espressif-research.md, "The chip seal"), which the way back holds
+     * a backup to before writing it (tools/espressif/esp8266_seal.py). */
+    uint8_t mac[6];
+    plat_mac(mac);
+    core_info_add(info, "chip id: 0x%06lx\n", (unsigned long)((uint32_t)mac[3] << 16 | mac[4] << 8 | mac[5]));
+    core_info_add(info, "flash id: 0x%06lx\n", (unsigned long)(spi_flash_get_id() & 0xFFFFFF));
     core_info_add(info, "flash size: %lu\n", (unsigned long)FLASH_SIZE_8266);
     core_info_add(info, "flash chip size: %lu\n", (unsigned long)spi_flash_get_chip_size());
     core_info_add(info, "psram: none, this chip cannot have it\n");

@@ -288,9 +288,26 @@ uint32_t plat_table_at(void)
     return 0;
 }
 
+/* Where this helper reads the network it joins first, and clears it as it
+ * leaves: in the tail (WIFI_SECTOR_AT), where a move between links writes it;
+ * started by eboot, the first sector past its own image, where a move sends
+ * it trailing the image as Tasmota or ESPHome takes it as an update
+ * (helper_protocol.with_wifi), as on every other family - that upload lands
+ * from 0x1000 alone, the tail out of its reach (layout_startup). */
+static uint32_t s_wifi_at = WIFI_SECTOR_AT;
+
+/* A link's own image: the high one's up to the run's record, a user link's
+ * LINK_MOST long - but started by eboot, only up to its Wi-Fi sector, the
+ * sector past its e9 image (layout_startup).  The way back to Sonoff's
+ * firmware writes the backup from there on (tools/autoflash/routes/esp8266/
+ * sonoff.py, restore_ranges), that sector among it, so no password is left
+ * there should a power cut end the run before its restart clears it. */
 static uint32_t own_end(uint32_t link)
 {
-    return link == LINK_HIGH ? RECORD_AT : link + LINK_MOST;
+    if (link == LINK_HIGH) {
+        return RECORD_AT;
+    }
+    return s_wifi_at != WIFI_SECTOR_AT ? s_wifi_at : link + LINK_MOST;
 }
 
 void plat_own_image(uint32_t *start, uint32_t *end)
@@ -308,7 +325,7 @@ bool plat_tail(uint32_t *start, uint32_t *end)
 
 bool plat_wifi_sector(uint32_t *at)
 {
-    *at = WIFI_SECTOR_AT;
+    *at = s_wifi_at;
     return true;
 }
 
@@ -448,8 +465,40 @@ bool layout_start_into(uint32_t at, bool new_table, char *why, size_t room)
     return true;
 }
 
+/* The end of the e9 image at `at`, as esptool ends one: its header, its
+ * segments, then the checksum byte ending a 16-byte line; 0 where it is no
+ * whole e9 image before `limit`. */
+uint32_t layout_e9_end(uint32_t at, uint32_t limit)
+{
+    uint8_t head[8];
+    if (!plat_flash_read(at, head, sizeof(head)) || head[0] != IMAGE_E9) {
+        return 0;
+    }
+    uint32_t cursor = 8;
+    for (int segment = 0; segment < head[1]; segment++) {
+        uint8_t header[8];
+        if (at + cursor + 8 > limit || !plat_flash_read(at + cursor, header, sizeof(header))) {
+            return 0;
+        }
+        const uint32_t length = le32(header + 4);
+        if (length > limit - at - cursor - 8) {
+            return 0;
+        }
+        cursor += 8 + length;
+    }
+    cursor = (cursor + 16) & ~15u;
+    return at + cursor <= limit ? at + cursor : 0;
+}
+
 void layout_startup(void)
 {
+    if (layout_loader() == LOADER_EBOOT && layout_running == LINK_USER1) {
+        const uint32_t end = layout_e9_end(LINK_USER1, LINK_USER1 + LINK_MOST - SECTOR);
+        if (end != 0) {
+            s_wifi_at = (end + SECTOR - 1) & ~(uint32_t)(SECTOR - 1);
+        }
+        return;
+    }
     if (layout_loader() != LOADER_BOOT_BIN || (layout_running != LINK_USER1 && layout_running != LINK_USER2)) {
         return;
     }

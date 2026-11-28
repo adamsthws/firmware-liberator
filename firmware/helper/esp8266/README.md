@@ -13,7 +13,22 @@ source is linked three times:
 The places are in `main/layout_esp8266.h`, checked against
 `tools/espressif/esp8266_boot.py` by `tests/repo/test_esp8266_helper.py`.
 The run's record and the Wi-Fi sector the tool writes sit between
-`RECORD_AT` and `TAIL_END`, where no link reaches. The high link has no
+`RECORD_AT` and `TAIL_END`, where no link reaches. Started by eboot -
+`user1-e9.bin`, sent to Tasmota or ESPHome as their own update on the way
+back to Sonoff's firmware - it reads its Wi-Fi in the first sector past its
+image instead, where that upload puts it, as the helper does on the other
+families (`layout_startup`), and its own image ends there: the way back writes
+the backup over that sector with the rest, so a power cut after Sonoff's
+firmware is whole again leaves no password in it. `/info` says the chip id and
+the flash chip's id, which Sonoff's chip seal binds its flash to.
+
+**An ESP8266's `/info` is identifying.** Its chip id is the last three bytes
+of the chip's MAC address, and with the flash id it is what Sonoff's chip
+seal is made from, unlike the core's promise that `/info` holds no identity
+(`info_handler`). The computer keeps both only beside the device's backup, in
+its private folder (the backup's manifest); never send `/info`, or either
+line of it, anywhere it would leave the computer - a report, a log that is
+shared, an upload - or log it where it is shared. The high link has no
 stock-settings reader: by the time it runs, Sonoff's settings are already in
 the run's record, and leaving it out is what lets the link start a sector
 lower and leave Tasmota more room.

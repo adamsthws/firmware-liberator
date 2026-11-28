@@ -79,6 +79,7 @@ static void sonoff_with_helper(uint32_t running)
     memset(fake_flash + PARAMS_FLAG + 1, 0, 3);
     layout_running = running;
     s_known = false;
+    s_wifi_at = WIFI_SECTOR_AT;
     ea_image(running == LINK_USER2 ? LINK_USER1 : LINK_USER2, NULL, 0x1000);
     ea_image(running, "helper", 0x1000);
 }
@@ -731,6 +732,56 @@ static void test_the_wifi_sector_is_read_at_start(void)
     CHECK(fake.started && fake.started_home && memcmp(fake.home.ssid, "Home-2G", 8) == 0);
 }
 
+static void test_started_by_eboot_its_wifi_sector_is_the_first_past_its_image(void)
+{
+    /* As a move sends it through Tasmota's or ESPHome's update: eboot in
+     * sector 0, this helper's e9 image at 0x1000 (two segments, 0x5010 bytes
+     * in all with the checksum's line), the network in the sector after it. */
+    sonoff_with_helper(LINK_USER1);
+    put_le32(fake_flash + 4, 0x4010F45C); /* eboot's entry */
+    memset(fake_flash + LINK_USER1, 0, 0x6000);
+    fake_flash[LINK_USER1] = IMAGE_E9;
+    fake_flash[LINK_USER1 + 1] = 2;
+    put_le32(fake_flash + LINK_USER1 + 8 + 4, 0x4000);
+    put_le32(fake_flash + LINK_USER1 + 8 + 8 + 0x4000 + 4, 0xFF0);
+    CHECK(layout_e9_end(LINK_USER1, LINK_USER1 + LINK_MOST) == LINK_USER1 + 0x5010);
+    uint8_t sector[SECTOR];
+    CHECK(load_sector("wifi-home.bin", sector));
+    memcpy(fake_flash + LINK_USER1 + 0x6000, sector, SECTOR);
+    layout_startup();
+    uint32_t at;
+    CHECK(plat_wifi_sector(&at) && at == LINK_USER1 + 0x6000);
+    core_start();
+    CHECK(fake.started && fake.started_home && memcmp(fake.home.ssid, "Home-2G", 8) == 0);
+    /* Its own image ends where that sector begins, not LINK_MOST on: the way
+     * back writes the backup over the sector, so a cut after Sonoff's
+     * firmware is whole leaves no password there, though no restart cleared
+     * it. */
+    uint32_t start, end;
+    plat_own_image(&start, &end);
+    CHECK(start == LINK_USER1 && end == LINK_USER1 + 0x6000);
+    get(info_handler, NULL);
+    CHECK(strstr(said(), "own image: 0x1000 to 0x7000\n") != NULL);
+    erase_at(LINK_USER1 + 0x6000, SECTOR);
+    CHECK(answered("200") && clear(LINK_USER1 + 0x6000, SECTOR));
+    memcpy(fake_flash + LINK_USER1 + 0x6000, sector, SECTOR);
+    /* Leaving, it clears that sector, not the tail's. */
+    CHECK(core_clear_wifi_sector() && clear(LINK_USER1 + 0x6000, SECTOR));
+    /* Started by boot.bin, the tail's, as a move between links writes it. */
+    sonoff_with_helper(LINK_USER1);
+    layout_startup();
+    CHECK(plat_wifi_sector(&at) && at == WIFI_SECTOR_AT);
+    /* An image that runs on past where a user link may: the tail's. */
+    sonoff_with_helper(LINK_USER1);
+    put_le32(fake_flash + 4, 0x4010F45C);
+    fake_flash[LINK_USER1] = IMAGE_E9;
+    fake_flash[LINK_USER1 + 1] = 1;
+    put_le32(fake_flash + LINK_USER1 + 8 + 4, LINK_MOST);
+    CHECK(layout_e9_end(LINK_USER1, LINK_USER1 + LINK_MOST) == 0);
+    layout_startup();
+    CHECK(plat_wifi_sector(&at) && at == WIFI_SECTOR_AT);
+}
+
 static void test_info_says_the_links_and_the_boot_parameter(void)
 {
     sonoff_with_helper(LINK_USER2);
@@ -776,6 +827,7 @@ static const struct test TESTS[] = {
     TEST(test_a_routers_beacon_with_a_long_name_reads_its_cut_rsn_element_as_unknown),
     TEST(test_a_write_in_the_tail_needs_no_pin_and_one_over_sonoff_does),
     TEST(test_the_wifi_sector_is_read_at_start),
+    TEST(test_started_by_eboot_its_wifi_sector_is_the_first_past_its_image),
     TEST(test_info_says_the_links_and_the_boot_parameter),
 };
 
