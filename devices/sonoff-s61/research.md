@@ -66,7 +66,7 @@ Each firmware reads them back:
 |---|---|---|
 | OpenBeken | 230.8-231.0 V, 99.9-101.4 W | 230.4-231.0 V, 0 W |
 | ESPHome | 230.1-230.4 V, 100.1-100.8 W | 229.9-230.9 V, 0 W |
-| Sonoff's | 230.22 V, 0.43 A, 100.00 W | 230.22 V and nothing else |
+| Sonoff's | 230.22 V, 0.43 A, 100.00 W | 230.22 V; 100.00 W read 6 s after the switch, 0 W 10 s after ([why](#how-sonoffs-firmware-reads-the-meter)) |
 
 OpenBeken and ESPHome count pulses over a second of the firmware's own clock,
 Sonoff's firmware times each period by the chip's: the first two read true only
@@ -111,6 +111,17 @@ driver, `bl0937b` (its ops at `0x1657e4`: open `0x41f64`, the measurement
   over 26) and a frequency, then applies the formula above (the doubles 1.1,
   1000, 94638, 2040, 15397, 1.21 and 1721506 sit in its literal pool), and
   zeroes current and power below 3 mA.
+- **A quantity with no period lately is zeroed** by the meter's routine
+  `0x421e0`, which a timer of the `bk_timer` thread's runs (its entry beside
+  the routine at `0x13557c` gives 100 there, read as 100 of the thread's 1 ms
+  ticks). With SEL low, 40 runs with no CF1 period zero the current's and
+  switch SEL; with SEL high, 20 zero the voltage's; 80 with no CF period zero
+  the power's. As the measurement zeroes the power with a current below 3 mA,
+  the power reads 0 W once the current's runs are up: on the chip 4 s after
+  the relay goes off, if the timer is 100 ms there (inferred, not seen on a
+  real device). Seen in the emulator (28 November 2026, both engines, the trace
+  at `0x42250` and `0x4226c`): every 8.2-8.4 s of the device's time with no
+  current, as its `bk_timer` runs at half the chip's rate there.
 - **To the cloud** it reports `voltage` (0.01 V), `current` (0.01 A) and
   `power` (0.01 W) with its other parameters, and again while the app asks for
   readings (`uiActive`).

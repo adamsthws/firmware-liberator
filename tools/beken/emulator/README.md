@@ -140,9 +140,9 @@ suites pass on bekensim with the same verdicts.
   was made from: the gate, the Wi-Fi EasyFlash gives, the trust anchor, the
   cloud dialled as a paired device dials it, and the `[device] the app
   starts: ...` line. They are in `DIR/hooks.json`, and the control port's
-  `hooks` counts each. Timer 5's kick is not among them: on bekensim the
-  firmware joins without it, and its status forced each tick reset the
-  device by its watchdog.
+  `hooks` counts each. Timer 5's kick is not among them: the fork raises
+  Timer 5 on the slow tick itself (its 0039), and its status forced each
+  tick reset the device by its watchdog.
 - **The board:** bekensim's own meter (`--board`, its `src/meter.h`), from
   `DIR/board.json`, which the supervisor writes from `board.spec`: the same
   pins, load, calibration and backlog as `board.py` gives the Python
@@ -165,13 +165,17 @@ suites pass on bekensim with the same verdicts.
     15 s. The meter's pulses are exact
     ([docs/beken-research.md](../../../docs/beken-research.md#openbekens-meter-on-bekensim)).
     The check passes (0 W off).
-  - Sonoff's firmware reads nothing of the meter, 0 V and 0 W (230.22 V and
-    100 W on the Python engine), and its relay's pin stays as it set it at
-    boot: its `bk_timer` thread, woken by Timer 5, which bekensim does not
-    raise (its hooks, above), never runs. Given Timer 5 at its period, the
-    thread drove SEL and took the meter's pulses, but the firmware then
-    never finished a TLS handshake with the stub. The suites' verdicts do
-    not read it: the end-of-run check leaves out the meter of a run back to
+  - Sonoff's firmware reads its meter as on the Python engine (230.22 V,
+    0.43 A, 100.00 W), its `bk_timer` thread woken by Timer 5 at 500 Hz
+    (the fork's 0039), but with three limits: its TLS handshake with the
+    stub takes about 18.7 s of the 20 s its websocket allows, a margin
+    resting on the emulated CPU's speed; a long press it times by
+    `bk_timer` takes twice as long; and with the relay off it reports the
+    last load's 100 W for about 8.4 s, where the chip's would be 4 s
+    (inferred), so the check's off reading, 6 s after the switch, is
+    100 W, on the Python engine too, whose Timer 5 is raised as often. The
+    relay's pin is driven and seen: the meter's pulses stop as it goes
+    off. The suites' verdicts still leave out the meter of a run back to
     Sonoff's firmware (`fault_verdicts.checks_problem`).
   - The CPU stops at each hook's address by a linear scan of the watched
     addresses, about 6% slower than none, where a bitmap of them would test
@@ -454,11 +458,18 @@ itself is run: changing it needs no new image.
 - **What the firmwares read**, in each way of `fault_suite.py check` (the
   end-of-run check, with the cloud stub): OpenBeken 230.8-231.0 V and
   99.9-101.4 W with the relay on, 230.4-231.0 V and 0 W off; ESPHome
-  230.1-230.4 V and 100.1-100.8 W on, 229.9-230.9 V and 0 W off; Sonoff's firmware 230.22 V, 0.43 A and 100.00 W on (switched through
-  the stub's eWeLink, and asked for readings as the app asks, `uiActive`),
-  230.22 V and nothing off. OpenBeken and ESPHome count pulses over a second
-  of the firmware's own clock, so they read true only while it keeps the
-  device's time: before patch [0008](#the-fork-patchespatch) it ran 8.4% slow
+  230.1-230.4 V and 100.1-100.8 W on, 229.9-230.9 V and 0 W off; Sonoff's
+  firmware 230.22 V, 0.43 A and 100.00 W on (switched through the stub's
+  eWeLink, and asked for readings as the app asks, `uiActive`); off,
+  230.22 V and still 100.00 W read 6 s after the switch, as the check
+  reads it, and 0 W 10 s after. The firmware zeroes the current, and the
+  power with it, once its meter routine has run 40 times with no current
+  period, about 8.4 s here, as its `bk_timer` runs at half the chip's rate
+  ([how](../../../devices/sonoff-s61/research.md#how-sonoffs-firmware-reads-the-meter);
+  28 November 2026, both engines alike). OpenBeken and ESPHome count
+  pulses over a second of the firmware's own clock, so they read true only
+  while it keeps the device's time: before patch
+  [0008](#the-fork-patchespatch) it ran 8.4% slow
   in the voltage's windows and 4.7% in the current's, and they read 245-250 V
   and 103-108 W (ESPHome a power factor of 0.94-0.98). Sonoff's firmware times
   the pulses' periods by the chip's clock and read the same before and after.

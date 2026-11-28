@@ -16,8 +16,8 @@ from, so it keeps still under any other firmware the device is converted to.
 - app-start: "[device] the app starts: Sonoff's firmware", or another
   firmware's line where none of them is there.
 
-Timer 5's kick is not here: on bekensim Sonoff's firmware joins without it,
-and its every-tick status reset the device by its watchdog.
+Timer 5's kick is not here: bekensim raises Timer 5 on the slow tick itself
+(the fork's 0039), and its every-tick status reset the device by its watchdog.
 
 The rules are made for each app this boot can start: the one there, and one
 staged in the download slot, which the bootloader installs first.

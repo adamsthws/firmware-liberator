@@ -1,0 +1,194 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Adam Matthews <52178922+adamsthws@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 03:09:37 +0000
+Subject: [PATCH] beken: the BK7238's Timer 5 counts its period on the slow
+ tick
+
+Sonoff's S61 firmware runs its bk_timer thread, which drives the BL0937
+meter's SEL pin, takes its PWM captures and scans the button, on Timer 5:
+32 counts of the 32 kHz clock, 1 ms. The emulator never raised Timer 5, so
+the thread never ran and the firmware reported 0 V and 0 W.
+
+Raised at its own 1 ms, the thread woke 1000 times a second, each in a
+timer interrupt of its own between Timer 3's fixed ticks: 1380 timer
+interrupts a second where there were 650. This emulator runs the chip's
+code about ten times slower than the chip does (5 million counted
+instructions a device second, a Thumb one counted 0.42), so what costs
+the chip about 1% of its time took a fifth of the emulator's. The
+firmware's TLS handshake with its cloud, 16.9 s from ServerHello to
+ClientKeyExchange without Timer 5, took 21.8 s, past the 20 s its
+websocket's connect timer allows (20000 ms, read from the firmware's
+websocket context), and it closed each connection right after its
+ClientKeyExchange, before ChangeCipherSpec: the stub saw each end before
+a request.
+
+Timer 5 now counts its period as Timers 0-2 do (0024), on the slow tick's
+grid, where Timer 3's fixed tick is raised: a period shorter than a slow
+tick is one, a counter of 0's too, missed periods coalesce, and the status
+is raised in the interrupt Timer 3's takes. So Sonoff's Timer 5 is raised
+once a slow tick, as the Python emulator's hooks raised it; its handshake
+takes 18.7 s, it comes online, and its meter reads 230.22 V, 0.43 A and
+100.00 W with the relay on, as on the Python engine. Timer 3 keeps the
+fixed tick. Timer 4 is as it was: given its period, the Onforu floodlight
+case's PWM readings moved. The BK7231 family's timers are as they were.
+
+test_bk7238_timer5_counts_on_the_slow_tick (test_timers.cpp) fails
+without it.
+---
+ src/beken/chips.h            | 11 +++++--
+ src/beken/emulator_mmio2.cpp | 27 ++++++++++++++++-
+ tests/beken/test_timers.cpp  | 57 ++++++++++++++++++++++++++++++++++++
+ 3 files changed, 92 insertions(+), 3 deletions(-)
+
+diff --git a/src/beken/chips.h b/src/beken/chips.h
+index badc8f5..66a22d8 100644
+--- a/src/beken/chips.h
++++ b/src/beken/chips.h
+@@ -59,8 +59,15 @@ struct Chip {
+     bool is_saradc_v3() const { return saradc && saradc[0] == 'v' && saradc[1] == '3'; }
+     bool is_timer_v1() const { return !is_timer_v2(); }
+     bool is_timer_v2() const { return timer && timer[0] == 'v' && timer[1] == '2'; }
+-    /* Whether timer `idx` (0-5) fires at its programmed period. */
+-    bool timer_counts(int idx) const { return is_timer_v2() || (timer0_2_periods && idx < 3); }
++    /* Whether timer `idx` (0-5) fires at its programmed period. On the
++     * BK7238 that is the 26 MHz group and Timer 5, on the slow tick's grid
++     * (BekenEmulator::timer_period); Timer 3 keeps the fixed tick, and
++     * Timer 4 is as it was: given its period, the Onforu floodlight case's
++     * PWM readings moved. */
++    bool timer_counts(int idx) const { return is_timer_v2() || (timer0_2_periods && (idx < 3 || idx == 5)); }
++    /* Whether timer `idx` counts on the slow tick's grid, where Timer 3's
++     * fixed tick is raised: the 32 kHz group of a timer v1 chip. */
++    bool timer_on_slow_tick(int idx) const { return !is_timer_v2() && idx >= 3; }
+ };
+ 
+ const Chip &default_chip();
+diff --git a/src/beken/emulator_mmio2.cpp b/src/beken/emulator_mmio2.cpp
+index e551ccb..6c86002 100644
+--- a/src/beken/emulator_mmio2.cpp
++++ b/src/beken/emulator_mmio2.cpp
+@@ -1077,9 +1077,27 @@ u64 BekenEmulator::timer_period(const SimState &s, int idx) const
+     u64 divider = ((ctl >> 3) & 0xF) + 1;
+     u64 source_hz = bank ? 32000ULL : 26000000ULL;
+     u64 p = (u64)s.hw_timer_counter[idx] * divider * TIMER_INSNS_PER_SEC / source_hz;
++    /* The 32 kHz group of a timer v1 chip counts in slow ticks, the grid
++     * Timer 3's fixed tick is raised on, as the Python emulator raised
++     * Timer 5: a period shorter than one is one, its status raised in the
++     * interrupt Timer 3's takes. At its own 1 ms, Sonoff's S61 firmware's
++     * bk_timer thread (Timer 5) took a fifth of this emulator's CPU, which
++     * runs the chip's code about ten times slower than the chip does, and
++     * its TLS handshake ran past the 20 s its cloud connection allows. */
++    if (chip->timer_on_slow_tick(idx)) {
++        p = (p + SLOW_TICK_INSNS - 1) / SLOW_TICK_INSNS * SLOW_TICK_INSNS;
++        return p < SLOW_TICK_INSNS ? SLOW_TICK_INSNS : p;
++    }
+     return p < 1 ? 1 : p;
+ }
+ 
++/* When timer `idx`, enabled now, is first due: a period on, or for one on
++ * the slow tick's grid, a period after the last slow tick was due. */
++static u64 first_due(const SimState &s, u64 period, bool on_slow_tick)
++{
++    return (on_slow_tick ? s.last_slow : s.insn_count) + period;
++}
++
+ void BekenEmulator::timer_enable_changed(SimState &s, int bank, u32 old_enable, u32 new_ctl)
+ {
+     u32 enable = new_ctl & 0x7;
+@@ -1089,7 +1107,7 @@ void BekenEmulator::timer_enable_changed(SimState &s, int bank, u32 old_enable,
+             continue;
+         if (enable & (1u << n)) {
+             if (!(old_enable & (1u << n)))
+-                s.hw_timer_due[idx] = s.insn_count + timer_period(s, idx);
++                s.hw_timer_due[idx] = first_due(s, timer_period(s, idx), chip->timer_on_slow_tick(idx));
+         } else {
+             s.hw_timer_due[idx] = 0;
+         }
+@@ -1109,6 +1127,13 @@ void BekenEmulator::tick_hw_timers(SimState &s)
+         else
+             s.timer3_5_ctl |= status;
+         u64 period = timer_period(s, idx);
++        if (chip->timer_on_slow_tick(idx)) {
++            /* Missed periods coalesce, the next kept on the grid. */
++            while (due <= now)
++                due += period;
++            s.hw_timer_due[idx] = due;
++            continue;
++        }
+         s.hw_timer_due[idx] = (due + period > now) ? (due + period) : (now + period);
+     }
+ }
+diff --git a/tests/beken/test_timers.cpp b/tests/beken/test_timers.cpp
+index dc4bc49..abd14a9 100644
+--- a/tests/beken/test_timers.cpp
++++ b/tests/beken/test_timers.cpp
+@@ -180,6 +180,62 @@ static bool test_bk7238_timer0_follows_its_period()
+     return true;
+ }
+ 
++/* The BK7238's Timer 5 counts its period on the slow tick's grid, raised
++ * with Timer 3's fixed tick, no finer: Sonoff's S61 firmware runs its
++ * bk_timer thread (the BL0937 meter, the button) on it at 1 ms, and at that
++ * rate its TLS handshake ran past its cloud connection's 20 s. Timer 4 is as
++ * it was. Each status is taken and acknowledged as bk_timer_isr does. */
++static int bk7238_raises(u32 counter_at, u32 count, u32 enable, u32 status, int &with_tick)
++{
++    BekenEmulator *emu = make_emu("BK7238");
++    wr(*emu, counter_at, count);
++    wr(*emu, BANK1_CTL, enable);
++    int raised = 0;
++    with_tick = 0;
++    for (u64 i = 0; i < SECOND / 1000; i++) {
++        step(*emu, 1000);
++        u32 ctl = ctl_of(*emu, 1);
++        if (ctl & status) {
++            raised++;
++            if (ctl & STATUS0)
++                with_tick++;
++        }
++        if (ctl & (0x7u << 7))
++            wr(*emu, BANK1_CTL, enable | (ctl & (0x7u << 7)));
++    }
++    delete emu;
++    return raised;
++}
++
++static bool test_bk7238_timer5_counts_on_the_slow_tick()
++{
++    int with_tick = 0;
++    /* Sonoff's: 32 counts of the 32 kHz clock, 1 ms, Timers 3-5 enabled. */
++    int raised = bk7238_raises(BANK1_COUNTER + 8, 32, 0x7, 1u << 9, with_tick);
++    PT_CHECK(raised == (int)(SECOND / SLOW_TICK_INSNS), "BK7238: Timer 5 at 1 ms raised once a slow tick");
++    PT_CHECK(with_tick == raised, "BK7238: Timer 5 raised with Timer 3's fixed tick");
++    /* A period of several slow ticks keeps it: 20 ms, 50 a second. */
++    raised = bk7238_raises(BANK1_COUNTER + 8, 640, 0x4, 1u << 9, with_tick);
++    PT_CHECK(raised == 50, "BK7238: Timer 5 at 20 ms raised 50 times a second");
++    /* A counter of 0 is a period shorter than a slow tick, so one: raised
++     * once a slow tick, and never due before the next, which would keep the
++     * idle loop from skipping. */
++    raised = bk7238_raises(BANK1_COUNTER + 8, 0, 0x4, 1u << 9, with_tick);
++    PT_CHECK(raised == (int)(SECOND / SLOW_TICK_INSNS), "BK7238: Timer 5 at counter 0 raised once a slow tick");
++    BekenEmulator *emu = make_emu("BK7238");
++    wr(*emu, BANK1_COUNTER + 8, 0);
++    wr(*emu, BANK1_CTL, 0x4);
++    step(*emu, SLOW_TICK_INSNS + 1);
++    u64 due = 0;
++    PT_CHECK(A::next_timer_due(*emu, emu->state, due) && due == emu->state.last_slow + SLOW_TICK_INSNS,
++             "BK7238: Timer 5 at counter 0 next due at the next slow tick");
++    delete emu;
++    /* Timer 4, Sonoff's at 1 s, is never raised. */
++    raised = bk7238_raises(BANK1_COUNTER + 4, 0x7d00, 0x2, 1u << 8, with_tick);
++    PT_CHECK(raised == 0, "BK7238: Timer 4 not raised");
++    return true;
++}
++
+ static bool test_other_chips_keep_the_fixed_tick()
+ {
+     const char *names[3] = {"BK7231", "BK7231N", "BK7238"};
+@@ -245,6 +301,7 @@ int timers_tests()
+         {"test_acknowledged_status_drops_the_interrupt", test_acknowledged_status_drops_the_interrupt},
+         {"test_next_timer_due_bounds_idle_skipping", test_next_timer_due_bounds_idle_skipping},
+         {"test_bk7238_timer0_follows_its_period", test_bk7238_timer0_follows_its_period},
++        {"test_bk7238_timer5_counts_on_the_slow_tick", test_bk7238_timer5_counts_on_the_slow_tick},
+         {"test_other_chips_keep_the_fixed_tick", test_other_chips_keep_the_fixed_tick},
+         {"test_a_slow_tick_each_period", test_a_slow_tick_each_period},
+     };
