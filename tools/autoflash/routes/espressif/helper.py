@@ -742,24 +742,31 @@ def into_other_slot(ctx: Context, helper: Helper, layout: Layout, why: str) -> H
         time.sleep(5)
 
 
-def tasmota_settings_nvs(ctx: Context) -> bytes:
-    """Tasmota's settings, as an NVS partition for Tasmota's layout: the
-    template of its defaults (tasmota_settings), with the Wi-Fi, the name every
+def tasmota_settings_record(ctx: Context, chip: chips.Chip, wifi: tuple[str, str]) -> bytes:
+    """Tasmota's settings record for a device of `chip`: the template of its
+    defaults (tasmota_settings), with the Wi-Fi `wifi`, the name every
     firmware part way goes by (names.our_setup_network) and its radio kept
-    awake (SetOption127). Official Safeboot joins the Wi-Fi with them, and
-    official Tasmota starts on them; F4 then gives it its own name and
-    template. Built in memory, never written to disk: it holds the password."""
-    chip = images.chip_of(kinds.of_run(ctx.state))
+    awake (SetOption127). Tasmota joins the Wi-Fi with it, and starts on it;
+    F4 then gives it its own name and template. Built in memory, never
+    written to disk: it holds the password. Each family writes it where its
+    Tasmota reads it: here in an NVS (tasmota_settings_nvs), on an ESP8266
+    raw (routes/esp8266/tasmota.py)."""
     template, reason = tasmota_settings.load_template(ROOT, chip)
     if template is None:
         raise Abort(f"Tasmota's settings cannot be prepared: {reason}. Nothing has been written")
-    ssid, password = ctx.wifi()
     try:
-        record = tasmota_settings.fill(tasmota_settings.named(tasmota_settings.awake(template),
-                                                              names.our_setup_network(ctx)), ssid, password)
+        return tasmota_settings.fill(tasmota_settings.named(tasmota_settings.awake(template),
+                                                            names.our_setup_network(ctx)), *wifi)
     except tasmota_settings.SettingsError as exc:
         raise Abort(f"Tasmota's settings cannot be prepared with your Wi-Fi: {exc}. Nothing has been "
                     "written") from exc
+
+
+def tasmota_settings_nvs(ctx: Context) -> bytes:
+    """Tasmota's settings, as an NVS partition for Tasmota's layout, with the
+    run's Wi-Fi (tasmota_settings_record): official Safeboot joins the Wi-Fi
+    with them, and official Tasmota starts on them."""
+    record = tasmota_settings_record(ctx, images.chip_of(kinds.of_run(ctx.state)), ctx.wifi())
     return tasmota_settings.nvs(record, plans.TASMOTA_NVS_SIZE)
 
 

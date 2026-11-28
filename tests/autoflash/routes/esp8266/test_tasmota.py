@@ -1,0 +1,303 @@
+"""Official Tasmota on an ESP8266 from the installer (routes/esp8266/tasmota.py):
+its files fetched first (A5), written by the installer, eboot last (W1),
+started, through lite to the full build where it goes that way (W2).
+Against the ESP8266 helper's stand-in of test_helper.py; made-up images and
+a made-up settings template throughout: no firmware is here."""
+import struct
+import unittest
+from types import SimpleNamespace
+from unittest import mock
+
+from tests.autoflash.routes.esp8266.test_helper import RECORD_AT, Esp8266HelperTestCase
+from tests.autoflash.routes.esp8266.test_images import LINKS
+from tests.espressif.test_esp8266_stores import SETTINGS
+from tools.autoflash import errors, join, names, plans, run_record, tasmota_settings
+from tools.autoflash import helper_protocol
+from tools.autoflash.routes.esp8266 import helper, tasmota
+from tools.espressif import esp8266_tasmota, tasmota_release
+
+SECTOR = plans.SECTOR
+HIGH = LINKS["high.bin"]
+
+
+def eboot_image(size: int, fill: int) -> bytes:
+    """A made-up image as tasmota.bin is laid out: eboot's sector, then an app at 0x1000."""
+    image = bytearray([fill]) * size
+    image[0], image[SECTOR] = 0xE9, 0xE9
+    return bytes(image)
+
+
+FILES = {"app": eboot_image(0x6000, 1), "lite": eboot_image(0x4000, 2), "update": b"made-up compressed full"}
+
+
+def a_template() -> bytes:
+    """A made-up settings template Tasmota takes: its holder, an ESP8266's
+    chip family, an empty text pool, its checksum."""
+    record = bytearray(tasmota_settings.SIZE)
+    struct.pack_into("<H", record, 0, tasmota_settings.CFG_HOLDER)
+    struct.pack_into("<I", record, 8, tasmota_settings.TEMPLATE_VERSION)
+    return tasmota_settings.with_crc(bytes(record))
+
+
+class TasmotaTestCase(Esp8266HelperTestCase):
+    def setUp(self):
+        super().setUp()
+        for patch in (mock.patch.object(tasmota_release, "pinned_file", side_effect=lambda chip, name: FILES[name]),
+                      mock.patch.object(tasmota_settings, "load_template", return_value=(a_template(), "")),
+                      mock.patch.object(tasmota, "tasmota_at", return_value=False)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        helper.step_backup(self.ctx)
+
+    def on(self, link: int, plan: str, reason: str = "probed") -> None:
+        """The installer where L1 left it."""
+        self.device.running = link
+        self.device.flash[link:link + 2] = b"\xea\x04"
+        self.ctx.state.set_input(helper.BOOT, {"plan": plan, "reason": reason})
+
+    def written(self, at: int, length: int) -> bytes:
+        return bytes(self.device.flash[at:at + length])
+
+
+class RouteTests(unittest.TestCase):
+    def test_direct_only_from_the_high_link_with_the_full_build_ending_by_it(self):
+        self.assertEqual(tasmota.route_for("high", HIGH - SECTOR + 1, HIGH), ("direct", "fits"))
+        self.assertEqual(tasmota.route_for("high", HIGH, HIGH), ("direct", "fits"))
+        self.assertEqual(tasmota.route_for("high", HIGH + 1, HIGH), ("via-lite", "outgrown"))
+        self.assertEqual(tasmota.route_for("option-a", 0x1000, HIGH), ("via-lite", "option-a"))
+        self.assertEqual(tasmota.route_for(None, 0x1000, HIGH), ("via-lite", "option-a"))
+        self.assertEqual(set(tasmota.REASONS), {"fits", "option-a", "outgrown"})
+
+
+class FilesTests(TasmotaTestCase):
+    def test_a5_has_each_file_and_the_template_before_anything_is_written(self):
+        result = tasmota.step_files(self.ctx)
+        self.assertEqual(result["sizes"], {name: len(data) for name, data in FILES.items()})
+        with mock.patch.object(tasmota_release, "pinned_file", side_effect=tasmota_release.BundleError("made-up")), \
+                self.assertRaisesRegex(errors.Abort, "could not be fetched: made-up"):
+            tasmota.step_files(self.ctx)
+        with mock.patch.object(tasmota_settings, "load_template", return_value=(None, "none captured")), \
+                self.assertRaisesRegex(errors.Abort, "none captured"):
+            tasmota.step_files(self.ctx)
+
+
+class WriteTests(TasmotaTestCase):
+    def test_from_the_high_link_the_full_build_is_written_eboot_last(self):
+        self.on(HIGH, "high")
+        writes = len(self.device.writes)
+        result = tasmota.step_write(self.ctx)
+        image = FILES["app"]
+        self.assertEqual(self.written(0, len(image)), image)
+        self.assertEqual((result["route"], result["reason"], result["room"]), ("direct", "fits", HIGH - len(image)))
+        self.assertEqual(self.ctx.state.input(tasmota.ROUTE), {"route": "direct", "reason": "fits",
+                                                               "room": HIGH - len(image)})
+        # Its settings: the network the installer joins with, Sonoff's own here.
+        settings = self.written(tasmota_release.ESP8266_SETTINGS_AT, SECTOR)
+        self.assertEqual([tasmota_settings.text(settings, index) for index in (tasmota_settings.SET_STASSID1,
+                                                                                tasmota_settings.SET_STAPWD1)],
+                         [SETTINGS["staSsid"], SETTINGS["staPwd"]])
+        # The name every firmware part way goes by, and its radio kept awake,
+        # each read from the record written; the full build keeps Tasmota's
+        # quick-power-cycle reset, which only lite is given off.
+        self.assertEqual(tasmota_settings.text(settings, tasmota_settings.SET_HOSTNAME),
+                         names.our_setup_network(self.ctx))
+        self.assertTrue(struct.unpack_from("<I", settings, tasmota_settings.FLAG5)[0] & tasmota_settings.WIFI_NO_SLEEP)
+        self.assertFalse(struct.unpack_from("<I", settings, tasmota_settings.FLAG3)[0]
+                         & tasmota_settings.NO_POWER_CYCLE_RESET)
+        self.assertEqual(tasmota_settings.problems(settings, 0), [])
+        order = [at for at, _, _ in self.device.writes[writes:] if not RECORD_AT <= at < RECORD_AT + run_record.SIZE]
+        self.assertEqual(order[-1], 0, "eboot's sector last of all")
+        self.assertLess(order.index(tasmota_release.ESP8266_SETTINGS_AT), order.index(0x1000), "settings before the app's head")
+        self.assertEqual(self.written(HIGH, 2), b"\xea\x04", "the installer untouched")
+        record = run_record.latest(self.written(RECORD_AT, run_record.SIZE))[2]
+        self.assertEqual(record.status, run_record.COMPLETE)
+
+    def test_option_a_writes_lite_below_user2_where_the_installer_runs(self):
+        self.on(0x81000, "option-a", "unlisted")
+        stock = self.written(0x81000, 0x3000)
+        result = tasmota.step_write(self.ctx)
+        self.assertEqual((result["route"], result["reason"]), ("via-lite", "option-a"))
+        self.assertEqual(self.written(0, len(FILES["lite"])), FILES["lite"])
+        self.assertEqual(self.written(0x81000, 0x3000), stock)
+        self.assertEqual(self.device.restarts, [])
+        # Lite's record: its quick-power-cycle reset off (SetOption65 1), so
+        # the erase it makes 8 s after starting never runs over its update.
+        settings = self.written(tasmota_release.ESP8266_SETTINGS_AT, SECTOR)
+        self.assertTrue(struct.unpack_from("<I", settings, tasmota_settings.FLAG3)[0]
+                        & tasmota_settings.NO_POWER_CYCLE_RESET)
+        self.assertEqual(tasmota_settings.problems(settings, 0), [])
+        self.assertEqual(tasmota_settings.text(settings, tasmota_settings.SET_STASSID1), SETTINGS["staSsid"])
+
+    def test_from_user1_the_installer_moves_to_user2_first(self):
+        self.on(0x1000, "option-a", "fell-back")
+        result = tasmota.step_write(self.ctx)
+        self.assertEqual(self.device.restarts, [0x81000])
+        self.assertEqual(result["route"], "via-lite")
+        self.assertEqual(self.written(0, len(FILES["lite"])), FILES["lite"])
+
+    def test_a_full_build_past_the_high_link_goes_by_way_of_lite_and_says_so(self):
+        self.on(HIGH, "high")
+        big = eboot_image(HIGH + SECTOR, 3)
+        with mock.patch.dict(FILES, app=big):
+            result = tasmota.step_write(self.ctx)
+        self.assertEqual((result["route"], result["reason"], result["room"]), ("via-lite", "outgrown", -SECTOR))
+        self.assertEqual(self.written(0, len(FILES["lite"])), FILES["lite"])
+
+    def test_done_again_once_tasmota_answers_it_writes_nothing(self):
+        self.on(HIGH, "high")
+        writes = len(self.device.writes)
+        with mock.patch.object(tasmota, "tasmota_at", return_value=True):
+            self.assertEqual(tasmota.step_write(self.ctx), {"already_written": True})
+        self.assertEqual(len(self.device.writes), writes)
+
+    def test_nothing_is_written_over_sonoffs_firmware_without_its_backup(self):
+        self.on(0x81000, "option-a", "unlisted")
+        self.ctx.state.set_input("backup_outcome", "failed")
+        writes = len(self.device.writes)
+        with self.assertRaisesRegex(errors.Abort, "no way back to it without its own backup"):
+            tasmota.step_write(self.ctx)
+        self.assertEqual(len(self.device.writes), writes)
+
+    def test_from_user1_nothing_moves_or_is_written_without_the_backup(self):
+        self.on(0x1000, "option-a", "fell-back")
+        self.ctx.state.set_input("backup_outcome", "failed")
+        before = bytes(self.device.flash)
+        with self.assertRaisesRegex(errors.Abort, "no way back to it without its own backup"):
+            tasmota.step_write(self.ctx)
+        self.assertEqual((bytes(self.device.flash), self.device.restarts, self.device.running),
+                         (before, [], 0x1000), "no user2 link, parameter or restart")
+
+    def test_an_earlier_tasmotas_settings_are_cleared_and_nothing_else_there(self):
+        # A whole record of an earlier Tasmota at 0xF9000, its save count
+        # past W1's: Tasmota would start on it, not on W1's.
+        self.on(HIGH, "high")
+        earlier = bytearray(a_template())
+        struct.pack_into("<I", earlier, 4, 40)   # save_flag
+        self.device.flash[0xF9000:0xFA000] = tasmota_settings.with_crc(bytes(earlier))
+        # Beside it what is no record: a made-up seal at 0xF8000, one whose
+        # checksum does not match at 0xF4000.
+        self.device.flash[0xF8000:0xF9000] = b"made-up chip seal".ljust(SECTOR, b"\0")
+        broken = bytearray(a_template())
+        broken[100] ^= 1
+        self.device.flash[0xF4000:0xF5000] = broken
+        # The installer's tail (its run's record, which W1 writes, and its
+        # Wi-Fi sector) is its own: the rest is left as it was.
+        kept = {at: self.written(at, SECTOR) for at in (0xF4000, 0xF8000, 0xFA000)}
+        said = []
+        with mock.patch.object(tasmota.output, "say", side_effect=said.append):
+            tasmota.step_write(self.ctx)
+        self.assertEqual(self.written(0xF9000, SECTOR), b"\xff" * SECTOR)
+        self.assertEqual({at: self.written(at, SECTOR) for at in kept}, kept)
+        self.assertIn("    Clearing an earlier Tasmota's settings at 0xf9000, which Tasmota would start on instead.",
+                      said)
+        self.assertEqual(tasmota.stale_settings(helper_protocol.Helper(self.host)), (), "none left")
+        # SettingsLoad's slots on 1 MB: its EEPROM sector, then 0xFA000 down to 0xF4000.
+        self.assertEqual(tasmota.SETTINGS_SLOTS, tuple(range(0xFB000, 0xF3000, -SECTOR)))
+
+    def test_the_installers_tail_and_the_chip_seal_are_never_cleared(self):
+        # Records Tasmota would take, by their checksum, in the installer's
+        # tail (0xF5000 to 0xF8000) and the chip seal's sector: cleared by
+        # address never, whatever they hold; one at 0xF4000 is.
+        self.on(HIGH, "high")
+        earlier = bytearray(a_template())
+        struct.pack_into("<I", earlier, 4, 40)   # save_flag
+        record = tasmota_settings.with_crc(bytes(earlier))
+        for at in (0xF4000, *tasmota.NEVER_CLEARED):
+            self.device.flash[at:at + SECTOR] = record
+        self.assertEqual(tasmota.stale_settings(helper_protocol.Helper(self.host)), (0xF4000,))
+        self.assertEqual(tasmota.NEVER_CLEARED, (0xF5000, 0xF6000, 0xF7000, 0xF8000))
+
+    def test_direct_but_not_at_the_high_link_is_refused(self):
+        self.on(0x81000, "high")
+        with self.assertRaisesRegex(errors.Abort, "not its high link"):
+            tasmota.step_write(self.ctx)
+
+
+class ConfigureTests(unittest.TestCase):
+    """F4 on the ESP8266: the Espressif route's, then Tasmota's default
+    quick-power-cycle reset back, which lite's record turned off."""
+
+    def setUp(self):
+        self.sent = []
+        self.answer = {"SetOption65": "OFF"}
+        device = SimpleNamespace(command=lambda text, timeout=None: self.sent.append(text) or self.answer)
+        self.ctx = SimpleNamespace(device=device)
+
+    def test_it_sets_up_as_every_tasmota_then_restores_setoption65(self):
+        with mock.patch.object(tasmota.espressif_tasmota, "step_configure",
+                               side_effect=lambda ctx: self.sent.append("F4") or {"template": "applied"}):
+            result = tasmota.step_configure(self.ctx)
+        self.assertEqual(self.sent, ["F4", "SetOption65 0"])
+        self.assertEqual(result, {"template": "applied", "power_cycle_reset": "default"})
+
+    def test_one_that_does_not_answer_stops_the_step_to_be_done_again(self):
+        def silent(text, timeout=None):
+            raise OSError("made-up timeout")
+        self.ctx.device.command = silent
+        with mock.patch.object(tasmota.espressif_tasmota, "step_configure", return_value={}), \
+                self.assertRaisesRegex(errors.Abort, "has not answered on your Wi-Fi .*made-up timeout.*safe to do"):
+            tasmota.step_configure(self.ctx)
+
+    def test_one_not_taken_stops_the_step_to_be_done_again(self):
+        self.answer = {"SetOption65": "ON"}
+        with mock.patch.object(tasmota.espressif_tasmota, "step_configure", return_value={}), \
+                self.assertRaisesRegex(errors.Abort, "safe to do this step again"):
+            tasmota.step_configure(self.ctx)
+
+
+class FakeTasmota:
+    """Tasmota answering as `build`, its uptime going on by the sleeps taken;
+    lite given the update upload restarts on the full build."""
+
+    def __init__(self, build: str, uptime: int = 40):
+        self.build, self.uptime, self.uploads, self.host = build, uptime, [], "192.0.2.50"
+
+    def firmware_version(self):
+        return f"16.0.0(release-{self.build})"
+
+    def uptime_seconds(self):
+        return self.uptime
+
+    def upload_image(self, name, image, timeout):
+        self.uploads.append((name, image, self.uptime))
+        self.build, self.uptime = "tasmota", 1
+
+
+class StartedTests(unittest.TestCase):
+    def setUp(self):
+        self.device = FakeTasmota("lite", uptime=12)
+        state = SimpleNamespace(input={"device_ip": "192.0.2.50"}.get)
+        self.ctx = SimpleNamespace(device=self.device, state=state, finder=SimpleNamespace(poll=lambda: "192.0.2.50"))
+        for patch in (mock.patch.object(tasmota_release, "pinned_file", side_effect=lambda chip, name: FILES[name]),
+                      # One time.sleep, the route's and join.wait_for's: the device's uptime goes on by it.
+                      mock.patch.object(tasmota.time, "sleep", side_effect=self.slept),
+                      mock.patch.object(tasmota.output, "say"), mock.patch.object(tasmota.output, "event")):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def slept(self, seconds):
+        self.device.uptime += seconds
+
+    def test_lite_takes_the_full_build_once_its_power_cycle_erase_has_passed(self):
+        result = tasmota.step_started(self.ctx)
+        self.assertEqual(self.device.uploads, [("tasmota.bin.gz", FILES["update"],
+                                                esp8266_tasmota.UPDATE_EARLIEST_UPTIMESEC)])
+        self.assertEqual((result["started"], result["waited"]), ("lite", esp8266_tasmota.UPDATE_EARLIEST_UPTIMESEC - 12))
+        self.assertEqual(self.device.build, "tasmota")
+
+    def test_the_full_build_already_is_left_as_it_is(self):
+        self.device.build = "tasmota"
+        self.assertEqual(tasmota.step_started(self.ctx)["started"], "tasmota")
+        self.assertEqual(self.device.uploads, [])
+
+    def test_one_on_its_own_network_is_given_the_wifi_there_then_waited_for(self):
+        self.device.build = "tasmota"
+        up = join.OwnNetworkUp("Tasmota", "tasmota-ABCDEF-1234")
+        with mock.patch.object(join, "wait_for", side_effect=[up, "tasmota"]), \
+                mock.patch.object(join, "configure_device_wifi") as given, mock.patch.object(tasmota.output, "tell"):
+            self.assertEqual(tasmota.step_started(self.ctx)["started"], "tasmota")
+        given.assert_called_once_with(self.ctx, "tasmota-ABCDEF-1234", join.NOT_JOINED)
+
+
+if __name__ == "__main__":
+    unittest.main()

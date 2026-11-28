@@ -27,6 +27,25 @@ def default_record(texts=DEFAULT_TEXTS) -> bytes:
 
 
 class SettingsRecordTests(unittest.TestCase):
+    def test_a_record_is_taken_by_its_checksum_alone_as_settingsload_takes_one(self):
+        record = default_record()
+        self.assertTrue(ts.taken(record))
+        other = bytearray(record)
+        struct.pack_into("<H", other, 0, ts.CFG_HOLDER + 1)   # another build's holder: taken, then defaults
+        self.assertTrue(ts.taken(ts.with_crc(bytes(other))))
+        other[200] ^= 1
+        self.assertFalse(ts.taken(bytes(other)))
+        self.assertFalse(ts.taken(b"\xff" * ts.SIZE))
+        self.assertFalse(ts.taken(bytes(ts.SIZE)), "a checksum of 0 is never taken")
+        self.assertFalse(ts.taken(record[:-1]))
+
+    def test_the_quick_power_cycle_reset_is_turned_off_alone(self):
+        record = default_record()
+        off = ts.no_power_cycle_reset(record)
+        self.assertEqual(struct.unpack_from("<I", off, ts.FLAG3)[0], 1 << 15)   # SetOption65, flag3 bit 15
+        self.assertEqual(ts.problems(off), [])
+        self.assertEqual([index for index in range(ts.SIZE - 4) if off[index] != record[index]], [ts.FLAG3 + 1])
+
     def test_a_backup_decodes_to_the_record_and_back(self):
         record = default_record()
         self.assertEqual(ts.decode_backup(ts.encode_backup(record)), record)
@@ -163,6 +182,14 @@ class PinnedReleaseTests(unittest.TestCase):
             self.assertFalse(struct.unpack_from("<I", template, ts.FLAG5)[0] & ts.WIFI_NO_SLEEP, chip.key)
             self.assertTrue(struct.unpack_from("<I", ts.awake(template), ts.FLAG5)[0] & ts.WIFI_NO_SLEEP)
             self.assertEqual(ts.problems(ts.awake(template), chip.config_version), [])
+
+    def test_the_esp8266s_template_keeps_tasmotas_quick_power_cycle_reset(self):
+        # As captured, SetOption65 off: the reset on, Tasmota's default, which
+        # lite is given off (no_power_cycle_reset) and F4 puts back.
+        template = ts.template_path(ROOT, chips.ESP8266).read_bytes()
+        self.assertFalse(struct.unpack_from("<I", template, ts.FLAG3)[0] & ts.NO_POWER_CYCLE_RESET)
+        self.assertTrue(struct.unpack_from("<I", ts.no_power_cycle_reset(template), ts.FLAG3)[0]
+                        & ts.NO_POWER_CYCLE_RESET)
 
     def test_a_template_missing_or_of_another_release_is_not_used(self):
         with tempfile.TemporaryDirectory() as directory:

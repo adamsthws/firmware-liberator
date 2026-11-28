@@ -1,0 +1,326 @@
+"""Official Tasmota on an ESP8266, from the installer where L1 left it
+(routes/esp8266/helper.py): its files fetched and checked first (A5);
+written raw by the installer, eboot last of all (W1); started, and on the
+way through lite, its own update to the full build (W2); then set up as
+every Tasmota the tool installs is (F4, routes/espressif/tasmota.py).
+
+Tasmota is published to be written raw on an ESP8266: tasmota.bin is
+Arduino's eboot in its first sector, then the app from 0x1000, which eboot
+starts. So the installer writes it below the link it runs from, the app
+complete last and sector 0 - until then Sonoff's boot.bin, after it eboot -
+last of all (plans.esp8266_eboot_image). Two ways, by where the installer
+is and how big the full build is (route_for):
+
+- **direct** (C1): the installer at its high link, which boot.bin reached
+  in its enhanced mode, and the full build ending below it: written whole.
+- **via-lite** (option A): anywhere else - a boot.bin the probe was not run
+  on, which left the installer in its user slot, or a full build grown past
+  the high link - tasmota-lite.bin, which ends below user2, is written
+  instead; lite then takes the full build, compressed, as its own update,
+  once its quick-power-cycle erase has passed (esp8266_tasmota.update_wait).
+  The installer in user1 (a device Sonoff's own update left running from
+  user2, or a probe boot.bin fell back from) is in lite's way: it moves to
+  user2 first, in the normal mode every boot.bin reads, over Sonoff's
+  firmware there, which the backup holds.
+
+A power cut bricks the device in one short window either way: from sector
+0's erase to its last write, at the end of W1, nothing starts. Option A has
+a second: lite's own update ends in eboot's copy of the full build over
+0x0..0xA3000, inflated as it goes, which erases sector 0 first and keeps its
+command in RTC memory - a cut in those seconds takes the command with it,
+and what is left starts nothing (docs/espressif-research.md, the power-cut
+table). Lite is given SetOption65 (settings_record), so its quick-power-cycle
+erase, inside where the update is staged, never runs; F4 (step_configure)
+puts Tasmota's default back on the full build.
+
+Which way a run went, and why, goes into its report (ROUTE): a full build
+outgrowing the high link shows there before anyone's device needs it.
+"""
+
+from __future__ import annotations
+
+import time
+from typing import Any, TYPE_CHECKING
+
+from tools.autoflash import device as tasmota_device, helper_protocol, join, names, output, plans, setup_network, tasmota_settings
+from tools.autoflash.errors import Abort
+from tools.autoflash.helper_protocol import Helper
+from tools.autoflash.routes import helper_steps
+from tools.autoflash.routes.esp8266 import helper, images
+from tools.autoflash.routes.espressif import helper as espressif_helper, tasmota as espressif_tasmota
+from tools.autoflash.routes.helper_steps import facts, found_running, reach, said_cut_off
+from tools.autoflash.runs import ROOT
+from tools.espressif import chips, esp8266_boot, esp8266_tasmota, tasmota_release
+
+if TYPE_CHECKING:
+    from tools.autoflash.context import Context
+
+SECTOR = plans.SECTOR
+CHIP = chips.ESP8266
+# The run's record of which way Tasmota went on, for its report
+# (report_data.esp8266_tasmota): the route, one of ROUTES; why, one of
+# REASONS; and how far in front of the installer's high link the full build
+# ends (negative where it runs past it).
+ROUTE = "esp8266_tasmota"
+ROUTES = ("direct", "via-lite")
+REASONS = {
+    # The installer at its high link, the full build ending below it.
+    "fits": "the full build fits below the installer's high link",
+    # L1 left the installer where Sonoff's updater put it (option A).
+    "option-a": "the installer is not at its high link (option A)",
+    # The full build ends past the high link: the high link is the build's to
+    # move down, the helper's to shrink, before every run goes this way.
+    "outgrown": "the full build ends past the installer's high link",
+}
+
+
+def route_for(plan: str | None, full: int, high: int) -> tuple[str, str]:
+    """Which way Tasmota goes on, one of ROUTES, and why, one of REASONS:
+    direct only from the high link (`plan`, L1's, "high"), the full build
+    (`full` bytes, written whole sectors from 0) ending by it (`high`)."""
+    if plan != "high":
+        return "via-lite", "option-a"
+    if len(plans.padded(b"\0" * full)) > high:
+        return "via-lite", "outgrown"
+    return "direct", "fits"
+
+
+def official(name: str) -> bytes:
+    """One of official Tasmota's ESP8266 files of the release pinned
+    (tasmota_release.ESP8266_FILES' keys), fetched and checked
+    (tasmota_release.pinned_file)."""
+    try:
+        return tasmota_release.pinned_file(CHIP, name)
+    except tasmota_release.BundleError as exc:
+        raise Abort(f"official Tasmota's files could not be fetched: {exc}. Nothing more has been written") from exc
+
+
+def step_files(ctx: Context) -> dict[str, Any]:
+    """A5 - official Tasmota's ESP8266 files of the release pinned, each
+    fetched into the ESP8266's bundle folder and checked, and its settings
+    template, before anything is written: a run that cannot have them stops
+    while the device still runs its Sonoff firmware."""
+    sizes = {name: len(official(name)) for name in tasmota_release.ESP8266_FILES}
+    template, reason = tasmota_settings.load_template(ROOT, CHIP)
+    if template is None:
+        raise Abort(f"Tasmota's settings cannot be prepared: {reason}. Nothing has been written")
+    output.say(f"    Official Tasmota {tasmota_release.tasmota_pin(CHIP)['version']} for the ESP8266: "
+               + ", ".join(f"{tasmota_release.ESP8266_FILES[name]} {size:,} bytes" for name, size in sizes.items())
+               + ", each as pinned.")
+    return {"sizes": sizes}
+
+
+def tasmota_at(host: str) -> bool:
+    """Whether Tasmota answers at `host`: its own page, not the installer's."""
+    return setup_network.is_tasmota_page(setup_network.page(host, timeout=3.0))
+
+
+def into_user2(ctx: Context, installer: Helper, info: dict[str, str], found: images.Build) -> Helper:
+    """The installer moved from user1 to user2, where Tasmota lite is not
+    written: its user2 link beside it, then the boot parameter naming it in
+    normal mode, which every boot.bin reads (helper.move), and the restart
+    into it, seen to come up there."""
+    layout = helper.layout_of(ctx)
+    start, end = helper_protocol.own_image(info)
+    output.say("    Moving the installer to user2 first: Tasmota lite is written over user1, where it runs.")
+    helper.move(ctx, installer, info, "user2", found.links[images.USER2], layout.user2 + (end or 0) - (start or 0),
+                lambda live: esp8266_boot.normal(live, user2=True), helper.joined_wifi(ctx, installer, info))
+    return helper.started_at(ctx, {layout.user2})[0]
+
+
+@said_cut_off
+def step_write(ctx: Context) -> dict[str, Any]:
+    """W1 - official Tasmota written by the installer below the link it runs
+    from (route_for: the full build from the high link, else lite), with
+    the settings it starts on - the network the installer joined, as every
+    final firmware the tool installs is given, the name every firmware part
+    way goes by, its radio kept awake, and for lite SetOption65 - at
+    Tasmota's settings place, any record an earlier Tasmota left where
+    Tasmota would read it instead cleared first (stale_settings); the
+    app complete last and eboot's sector 0 last of all
+    (plans.esp8266_eboot_image), the run's record complete, then the
+    installer's restart, after which eboot starts Tasmota. Done again
+    before that sector, it writes only what is not right yet; once Tasmota
+    answers, nothing. Nothing is written over Sonoff's firmware without the
+    backup, or the person's choice to go without one."""
+    if found_running(ctx, tasmota_at):
+        output.say("The device already runs Tasmota; there is nothing to write again.")
+        return {"already_written": True}
+    if not helper.backed_up_or_waived(ctx):
+        raise helper.stopped_without_backup(ctx)
+    found = images.build(helper.layout_of(ctx))
+    high = found.links[images.HIGH].at
+    full = official("app")
+    route, reason = route_for((ctx.state.input(helper.BOOT) or {}).get("plan"), len(full), high)
+    room = high - len(plans.padded(full))
+    ctx.state.set_input(ROUTE, {"route": route, "reason": reason, "room": room})
+    installer = reach(ctx)
+    info = installer.info()
+    running = helper_protocol.slot_address(info)
+    if route == "direct" and running != high:
+        raise Abort(f"the device is not laid out as this tool expects: the installer runs from "
+                    f"{helper.link_name(info)}, not its high link, which the full Tasmota is written from. Nothing of "
+                    "Tasmota has been written: run this again with --new")
+    if running == esp8266_boot.USER1:
+        installer = into_user2(ctx, installer, info, found)
+        info = installer.info()
+        running = helper_protocol.slot_address(info)
+    image, title = (full, "official Tasmota") if route == "direct" else (official("lite"), "official Tasmota lite")
+    output.say(f"    {title[0].upper()}{title[1:]}, as {'it fits' if route == 'direct' else 'the route goes'}: "
+               f"{REASONS[reason]}.")
+    stale = stale_settings(installer)
+    if stale:
+        output.say(f"    Clearing an earlier Tasmota's settings at {', '.join(f'0x{at:x}' for at in stale)}, which "
+                   "Tasmota would start on instead.")
+    try:
+        plan = plans.esp8266_eboot_image("tasmota", title, image,
+                                         settings_record(ctx, installer, info, lite=route != "direct"),
+                                         tasmota_release.ESP8266_SETTINGS_AT, running, facts(info)[2],
+                                         flash_size=helper.layout_of(ctx).size, clear=stale)
+    except plans.PlanError as exc:
+        raise Abort(f"{title} cannot be written: {exc}. Nothing of it has been written") from exc
+    done = helper_steps.install(ctx, installer, plan, "tasmota", "Tasmota")
+    return {**done, "route": route, "reason": reason, "room": room, "image": len(image)}
+
+
+def settings_record(ctx: Context, installer: Helper, info: dict[str, str], lite: bool = False) -> bytes:
+    """Tasmota's settings record for the ESP8266, as the Espressif route
+    builds it (espressif_helper.tasmota_settings_record), given the network
+    the installer joined (helper.joined_wifi): written raw where Tasmota
+    reads its settings first, not in an NVS. For `lite`, its quick-power-
+    cycle reset off too (tasmota_settings.no_power_cycle_reset), so the erase
+    it makes would not take a sector of its own update. Built in memory: it
+    holds the password."""
+    record = espressif_helper.tasmota_settings_record(ctx, CHIP, helper.joined_wifi(ctx, installer, info))
+    return tasmota_settings.no_power_cycle_reset(record) if lite else record
+
+
+# Every sector Tasmota on a 1 MB ESP8266 reads for its settings as it starts
+# (SettingsLoad, tasmota_support/settings.ino in 16.0.0): its EEPROM sector,
+# ESP8266_SETTINGS_AT, where W1 writes the record, then SETTINGS_LOCATION
+# (0xFA000) and the CFG_ROTATES - 1 below it, to 0xF4000. It takes the one
+# with the highest save_flag of those it finds whole.
+SETTINGS_SLOTS = tuple(tasmota_release.ESP8266_SETTINGS_AT - n * SECTOR for n in range(8))
+# What W1 never clears, whatever it holds, a checksum that matches or not:
+# the installer's tail (its run's record and Wi-Fi sector, from
+# images.RECORD_AT) and Sonoff's chip seal, which binds the backup to its chip
+# (docs/espressif-research.md, "The chip seal"). By address, not by content:
+# a record of this run's that happened to pass Tasmota's checksum is still
+# this run's.
+CHIP_SEAL = 0xF8000
+NEVER_CLEARED = (*range(images.RECORD_AT, CHIP_SEAL, SECTOR), CHIP_SEAL)
+
+
+def stale_settings(installer: Helper) -> tuple[int, ...]:
+    """Where, below the record W1 writes, the flash holds a settings record
+    Tasmota takes (tasmota_settings.taken): an earlier Tasmota's, which it
+    would start on in place of W1's if its save count were higher. Those
+    are cleared in W1's plan; nothing else there is, and never, whatever it
+    holds, the installer's tail or the chip seal (NEVER_CLEARED). The
+    backup holds all of it."""
+    first = SETTINGS_SLOTS[-1]
+    found = installer.read_checked(first, SETTINGS_SLOTS[0] + SECTOR - first)
+    return tuple(at for at in sorted(SETTINGS_SLOTS[1:])
+                 if at not in NEVER_CLEARED and tasmota_settings.taken(found[at - first:at - first + SECTOR]))
+
+
+# How long Tasmota, its installer restarted, may take to answer on the home
+# network: eboot starting it, then its join of the Wi-Fi with the record W1
+# wrote, well under a minute in the emulator; and after its own update, the
+# copy eboot makes of it first (about 80 sectors) too.
+STARTS_WITHIN = 300.0
+# Tasmota's build, as its version names it: 16.0.0(release-lite), or the
+# full one's 16.0.0(release-tasmota).
+LITE, FULL = "lite", "tasmota"
+# How long lite's own update may take to arrive: a 459 KB upload over the
+# Wi-Fi, which Tasmota writes as it comes.
+UPLOAD_TIMEOUT = 600.0
+
+
+def build_of(ctx: Context) -> str | None:
+    """Which official build the device runs (LITE, FULL), by its version;
+    None where it answers none of them, or not at all."""
+    try:
+        version = ctx.device.firmware_version()
+    except (tasmota_device.DeviceError, OSError):
+        return None
+    _, _, build = version.partition("(release-")
+    build = build.partition(")")[0]
+    return build if build in (LITE, FULL) else None
+
+
+def answering(ctx: Context, builds: tuple[str, ...], what: str) -> str:
+    """The build, of `builds`, once the device answers running it on the
+    home network (join.wait_for); a Tasmota that raised its own network,
+    not joining, given the Wi-Fi there, as F4 gives it
+    (join.configure_device_wifi), and waited for again."""
+    while True:
+        try:
+            return join.wait_for(ctx, lambda _host: (build if (build := build_of(ctx)) in builds else None), what,
+                                 timeout=STARTS_WITHIN, own_network=names.setup_networks(ctx))
+        except join.OwnNetworkUp as up:
+            output.tell(f"    {what} didn't join your Wi-Fi: setting it up via its network.")
+            join.configure_device_wifi(ctx, up.network, join.NOT_JOINED)
+
+
+def update_to_full(ctx: Context) -> float:
+    """Tasmota lite's own update to the full build: tasmota.bin.gz uploaded
+    to its page, as any Tasmota takes an update by hand, once its uptime
+    says its quick-power-cycle erase, inside where the update is staged, has
+    passed (esp8266_tasmota.update_wait: the safety net beside the
+    SetOption65 its record has); then the full build answering,
+    eboot having copied it over lite. How long it waited first."""
+    waited = 0.0
+    while (left := esp8266_tasmota.update_wait(ctx.device.uptime_seconds() or 0)) > 0:
+        output.say(f"    Waiting {left:.0f}s first: Tasmota lite clears a sector its update is staged over "
+                   f"{esp8266_tasmota.TASMOTA_POWER_CYCLE_TIME}s after it starts.")
+        time.sleep(left)
+        waited += left
+    update = official("update")
+    output.event("phase", phase="tasmota-update")
+    output.say("    Uploading the full Tasmota to Tasmota lite, as its own update...")
+    try:
+        ctx.device.upload_image(tasmota_release.ESP8266_FILES["update"], update, timeout=UPLOAD_TIMEOUT)
+    except tasmota_device.UploadRefused as exc:
+        raise Abort(f"the full Tasmota was not uploaded: Tasmota lite refused it ({exc.reason}). It keeps running "
+                    "lite: run this again to send it again") from exc
+    answering(ctx, (FULL,), "the full Tasmota")
+    return waited
+
+
+def step_configure(ctx: Context) -> dict[str, Any]:
+    """F4 - set up as every Tasmota the tool installs (the Espressif route's
+    step_configure), then Tasmota's default quick-power-cycle reset back
+    (SetOption65 0), which lite's record turned off (settings_record): the
+    full build runs now, its own update done."""
+    result = espressif_tasmota.step_configure(ctx)
+    try:
+        answer = ctx.device.command(f"SetOption65 {POWER_CYCLE_RESET_DEFAULT}",
+                                    timeout=espressif_tasmota.SLOW_COMMAND)
+    except (tasmota_device.DeviceError, OSError) as exc:
+        raise Abort(f"Tasmota has not answered on your Wi-Fi to the command putting its quick-power-cycle reset "
+                    f"back ({exc}); it is safe to do this step again") from exc
+    if not isinstance(answer, dict) or answer.get("SetOption65") not in ("OFF", "0", 0):
+        raise Abort(f"Tasmota did not take its quick-power-cycle reset back ({answer}); it is safe to do this step "
+                    "again")
+    return {**result, "power_cycle_reset": "default"}
+
+
+# Tasmota's own SetOption65, APP_DISABLE_POWERCYCLE in my_user_config.h:
+# false, the reset after quick power cycles on.
+POWER_CYCLE_RESET_DEFAULT = 0
+
+
+def step_started(ctx: Context) -> dict[str, Any]:
+    """W2 - Tasmota started and on the Wi-Fi; on the way through lite, then its
+    own update to the full build (update_to_full). Done again, it finds the
+    full build already, or lite, which it updates."""
+    started = time.monotonic()
+    build = answering(ctx, (LITE, FULL), "Tasmota")
+    result: dict[str, Any] = {"seconds": round(time.monotonic() - started, 1), "started": build}
+    if build == LITE:
+        result["waited"] = update_to_full(ctx)
+    output.say(f"    The full Tasmota answered at {ctx.device.host} "
+               f"({ctx.device.firmware_version()}).")
+    return result
+

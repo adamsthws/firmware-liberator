@@ -23,6 +23,66 @@ local eWeLink stub, the tool run unattended:
   probe was not run on. Nothing is written; the installer stays in user2,
   and the report says `plan` `option-a`, `reason` `unlisted`.
 
+- **W1 to F4, on boot_v1.7 (C1)**: from its high link the installer writes
+  official Tasmota 16.0.0's `tasmota.bin` raw, its app complete last, its
+  settings at `0xFB000` (Tasmota's `EEPROM_LOCATION`) and eboot's sector 0
+  last of all, then restarts. eboot starts Tasmota, which says `CFG: Loaded
+  from flash at FB, Count 1`, joins the home Wi-Fi with the network the
+  installer joined, and is set up as on every device (F4): template
+  `Sonoff-S20`, module 0, named `tasmota-<last three MAC bytes>`,
+  `SetOption127` and `SaveData` on. The relay switches (the report's
+  `Checks: Pass`, `Release: 16.0.0, as installed`), GPIO12 follows it, and
+  the button (GPIO0, pressed through the control port) switches it each
+  press. The full build ends at `0xA3000`, 40,960 bytes in front of the high
+  link at `0xAD000`: the report says `direct`, `fits`, room 40960.
+- **W1 to F4, on the boot.bin the probe was not run on (option A)**: from
+  user2 the installer writes `tasmota-lite.bin` the same way. Lite starts on
+  the settings, joins the Wi-Fi, and once its uptime passes
+  `UPDATE_EARLIEST_UPTIMESEC` (the run waited 21 s) takes `tasmota.bin.gz`
+  through its upload page: `UPL: Successful 469152 bytes`, eboot's copy
+  (`@cp:0`), and the full build starts, its settings kept. Then as above; the
+  report says `via-lite`, `option-a`, room 40960.
+- **A power cut in W1's body** (`cut-at program:0x40000` as W1 began): boot.bin
+  starts the installer at its high link again (`enhance boot mode, jump to
+  run bin @ ad000`), the tool run again does W1 again, sending only what was
+  not right yet, and the run ends as above, its checks passing.
+- **A power cut as sector 0 is erased** (`cut-at erase:0x0`): see
+  [the power-cut table](../../docs/espressif-research.md#starting-an-app-at-any-link-esp8266),
+  sector 0 erased: nothing starts. On C1 that is the one window, from sector
+  0's erase to its last write at the end of W1, about a second.
+- **Power cuts at C1's other writes** (each `cut-at` as W1 began, the tool
+  then run again without `--new`): in the settings record (`program:0xFB800`,
+  half written), in the app's `0x1000` sector (`program:0x1800`), boot.bin
+  starts the installer at its high link again and W1 sends only what is not
+  right yet. In sector 0's first 8 bytes (`program:0x0`, half written:
+  `e9 01 03 20` and no entry point), nothing starts: the ROM finds no entry
+  point it can run. That is the end of the one window.
+- **From user1, Sonoff's own update having left it on user2**: on a 3.8.2
+  running from user2 (updated there by the stub, as eWeLink updates it),
+  Sonoff's updater puts the installer in user1; on a boot.bin the probe was
+  not run on, W1 moves it to user2 first - its user2 link, then the
+  parameter naming it in normal mode (`jump to run user2 @ 81000`) - and
+  writes lite from `0x0` to `0x7F000`. Cut in the user2 link's body
+  (`program:0x90000`), at the parameter step, in the flag's first word
+  (`program:0xFF000`, half written), and between the restart into user2 and
+  lite's first write (power off), the tool run again carries the run on each
+  time, and it ends on the full 16.0.0, its checks passing. The parameter
+  copy itself is never written on this way: the copy the flag does not name
+  holds the very parameter already (Sonoff's own, naming user2), so the
+  plan sends only the flag. The backup holds Sonoff's user2 byte for byte.
+- **Option A's second window**: lite's own update ends in eboot's copy of
+  the full build over `0x0`..`0xA3000`, inflated as it goes, which erases
+  sector 0 first and keeps its command in RTC memory. A power cut in those
+  seconds takes the command with it, and what is left starts nothing (the
+  power-cut table's last rows). Lite is given `SetOption65 1` in its settings
+  record, so its quick-power-cycle erase at `0xF3000`, inside where the
+  update is staged, never runs; F4 sends `SetOption65 0`, Tasmota's default,
+  to the full build. Seen: lite and the full build after its update log no
+  `QPC:` line, where before lite logged `QPC: Reset` as it started; after F4
+  the full build counts again. A cut as eboot's copy erased sector 0
+  (`cut-at erase:0x0` as W2 began, after `@cp:`) left nothing that starts:
+  `invalid ESP image magic`.
+
 Each move is two plans: the link, then the boot parameter naming it, read
 from the device between them. Writing the link, the installer first makes
 its own link the next start (`plat_before_write` in
