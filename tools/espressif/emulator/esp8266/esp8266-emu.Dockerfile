@@ -19,12 +19,18 @@ COPY patches/ /patches/
 RUN cd /src && for p in /patches/*.patch; do patch -s -p1 --fuzz=0 < "$p"; done \
     && make -j"$(nproc)" bekensim unittests >/dev/null
 
-# python3: the device's side, standard library only. iproute2, iptables and
-# dnsmasq are the device's home router on its Docker network, as the Beken
-# emulator's are (tools/repo/device-net.sh, which both run).
+# python3: the device's side, standard library only, also as python, the name
+# tools/repo/device-net.sh and the Beken computer (computer.sh) run it by.
+# iproute2, iptables and dnsmasq are the device's home router on its Docker
+# network, as the Beken emulator's are (tools/repo/device-net.sh, which both
+# run). For a Beken device on bekensim (tools/beken/emulator/): openssl, with
+# which its stub makes its CA and leaf (stock_cloud.py); ca-certificates, the
+# system's roots its computer trusts beside the stub's CA (computer.sh); ping,
+# the sweep the tool makes for the device; busybox, its udhcpc, the address a
+# computer takes on the device's own network (wifi join).
 FROM ubuntu:24.04
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-        python3 iproute2 iptables dnsmasq \
+        python3 python-is-python3 iproute2 iptables dnsmasq openssl ca-certificates iputils-ping busybox \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=build /src/bekensim /src/unittests /opt/bekensim/
 # AUTOFLASH_EMULATED: every run on the emulator's computer is one, however it
