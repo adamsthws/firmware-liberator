@@ -146,6 +146,35 @@ class WiringTests(unittest.TestCase):
         self.assertEqual(emu._pacing.__name__, "_pacing")
 
 
+class BoardFileTests(unittest.TestCase):
+    """The board as bekensim reads it (--board, its src/meter.h): the same
+    pins, load and calibration as the Python emulator's, from WIRING alone,
+    and the backlog its meter keeps, from this file alone."""
+
+    def test_the_s61s_meter_and_its_calibration(self):
+        self.assertEqual(board.spec("sonoff-s61"), {
+            "relay": 26, "sel": 24, "cf": 8, "cf1": 6, "watts_per_hz": S61.watts_per_hz,
+            "volts_per_hz": S61.volts_per_hz, "amps_per_hz": S61.amps_per_hz, "volts": 230.0, "watts": 100.0,
+            "backlog_seconds": board.BACKLOG, "backlog_cycles": board.BACKLOG_CYCLES, "low": []})
+
+    def test_the_backlog_is_the_python_engines_own(self):
+        with mock.patch.object(board, "BACKLOG", 0.5), mock.patch.object(board, "BACKLOG_CYCLES", 3.0):
+            made = board.spec("sonoff-s61")
+            self.assertEqual((made["backlog_seconds"], made["backlog_cycles"]), (0.5, 3.0))
+            emu = attached(sel_high=False, masked=lambda chunk: True)
+            emu.run(1.0)
+            emu.masked = lambda chunk: False
+            _, cf1 = emu.run(1.0)
+            self.assertLessEqual(cf1, round(100 / 230 / S61.amps_per_hz * 1.5) + 1)
+            self.assertGreater(cf1, round(100 / 230 / S61.amps_per_hz * 1.25) + 1)
+
+    def test_a_board_with_no_meter_holds_its_low_inputs_alone(self):
+        self.assertEqual(board.spec("sonoff-basic-1gs"), {"relay": 26, "low": [1]})
+
+    def test_a_kind_with_no_board_gets_none(self):
+        self.assertIsNone(board.spec("sonoff-s60"))
+
+
 class MeterTests(unittest.TestCase):
     """The meter as OpenBeken reads it (drv_bl0937.c): falling edges counted
     for a second, times its calibration."""

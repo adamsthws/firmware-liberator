@@ -24,8 +24,9 @@ DIR/hooks.json holds (--hooks), made afresh for each boot from its flash
 (stock_hooks.py), as device.py's StockHooks help it; they say which app
 starts, as device.py does.
 
-Not yet as device.py: its board (the meter, the button) is not on it, the
-move's next step (the Beken emulator's README).
+Its board is bekensim's meter (--board), from DIR/board.json, which this
+writes from board.spec, the same calibration as device.py's board; its
+buttons, DIR/buttons, are pressed on the control port every POLL.
 """
 from __future__ import annotations
 
@@ -36,13 +37,16 @@ import signal
 import socket
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path[:0] = [str(HERE)]
+sys.path[:0] = [str(HERE), str(HERE.parents[2])]   # the emulator's modules, the checkout
+import board  # noqa: E402  (the board's wiring and calibration)
 import device_state  # noqa: E402  (the state folder's rules: the flash, power, router)
 import stock_hooks  # noqa: E402
+from tools.repo import emulator_buttons  # noqa: E402
 
 BEKENSIM = os.environ.get("BEKENSIM", "bekensim")
 # The home access point's MAC (device_state.PEER_MAC).
@@ -99,6 +103,7 @@ class Device(device_state.Device):
     def __init__(self, state: Path, tap: str, own_tap: str | None = None, wifi_security: str | None = None):
         super().__init__(state, tap, own_tap)
         self.hooks_path = state / "hooks.json"
+        self.board_path = state / "board.json"
         self.wifi_security = wifi_security   # what the home access point advertises (--wifi-security)
         self.control: Control | None = None
         self.process: subprocess.Popen | None = None   # the boot's bekensim
@@ -115,6 +120,8 @@ class Device(device_state.Device):
         if self.wifi_security:
             command += ["--wifi-security", self.wifi_security]
         command += ["--hooks", str(self.hooks_path)]
+        if self.board_path.exists():
+            command += ["--board", str(self.board_path)]
         if device_state.WALL_CLOCK:
             command.append("--hold-clock")
         for address in filter(None, os.environ.get("DEVICE_TRACE", "").split(",")):
@@ -160,6 +167,43 @@ class Device(device_state.Device):
             self.netlog.append(stock_hooks.NO_HELP % why)
         device_state.write(self.hooks_path, json.dumps(made, indent=1) + "\n")
 
+    def write_board(self) -> None:
+        """DIR/board.json: the board of the device's kind (board.spec), its
+        meter calibrated as on the Python engine; none for a kind with none."""
+        made = board.spec(device_state.KIND)
+        if made is None:
+            self.board_path.unlink(missing_ok=True)
+        else:
+            device_state.write(self.board_path, json.dumps(made, indent=1) + "\n")
+
+    def follow_buttons(self, control: Control, follower: emulator_buttons.Follower, now: float) -> None:
+        """The buttons file's pins pressed and let go on the control port, as
+        board.py presses them on the Python engine: driven low, then let go."""
+        follower.follow(now, lambda pin: control.ask("gpio %d 0" % pin), lambda pin: control.ask("gpio %d -" % pin))
+
+    def press_buttons(self, port: int, boot: subprocess.Popen, done: threading.Event) -> None:
+        """The buttons followed every POLL, on a control connection of their
+        own, for as long as the boot runs; a pin named as it starts held from
+        its start."""
+        try:
+            control = Control(port, boot)
+        except OSError:
+            return
+        follower = emulator_buttons.Follower(self.state / emulator_buttons.FILE)
+        try:
+            while not done.is_set() and boot.poll() is None:
+                self.follow_buttons(control, follower, time.monotonic())
+                done.wait(emulator_buttons.POLL)
+        except OSError:
+            pass
+        finally:
+            control.close()
+
+    def start_buttons(self, port: int, boot: subprocess.Popen) -> threading.Event:
+        done = threading.Event()
+        threading.Thread(target=self.press_buttons, args=(port, boot, done), daemon=True).start()
+        return done
+
     def run_once(self) -> None:
         """One boot, until the firmware restarts, the power goes off or the
         container stops; the flash kept as it was left (--flash-persist)."""
@@ -167,9 +211,12 @@ class Device(device_state.Device):
         self.router_was = self.joins_was = None
         self.air.mkdir(exist_ok=True)
         self.write_hooks()
+        self.write_board()
         boot = self.process = subprocess.Popen(self.command(port), stdin=subprocess.DEVNULL)
+        buttons = None
         try:
             self.control = Control(port, boot)
+            buttons = self.start_buttons(port, boot)
             if self.own_tap:   # the MAC the computer takes there, as bekensim gives its station
                 device_state.write(self.air / "station", self.station_says()["mac"] + "\n")
             self.follow_router()
@@ -184,6 +231,8 @@ class Device(device_state.Device):
                 raise SystemExit(2) from None
             why = {None: "lost (%s)" % exc, RESET: "restarted"}.get(boot.poll(), "halted")
         finally:
+            if buttons is not None:
+                buttons.set()
             self.stop_boot(boot)
             self.control = self.process = None
         (self.air / "network").unlink(missing_ok=True)

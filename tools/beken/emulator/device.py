@@ -68,12 +68,9 @@ from src.main import build_emulator  # noqa: E402
 from unicorn import UC_HOOK_CODE  # noqa: E402
 from unicorn.arm_const import UC_ARM_REG_LR, UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3  # noqa: E402
 
-from device_state import CLOCK_LOG_EVERY, PASSWORD, PEER_MAC, SSID, WALL_CLOCK, write  # noqa: E402,F401
+from device_state import CLOCK_LOG_EVERY, KIND, PASSWORD, PEER_MAC, SSID, WALL_CLOCK, write  # noqa: E402,F401
 
 APP_ENTRY = stock_points.APP_BASE
-# Whose board it is (board.py): the dump's, or the device's whose flash it
-# starts from (AUTOFLASH_BEKEN_EMU_FLASH_DEVICE, beken-emu.sh).
-KIND = os.environ.get("AUTOFLASH_BEKEN_EMU_FLASH_DEVICE") or "sonoff-s61"
 # The computer's Wi-Fi on the device's own network: the station's MAC, which the
 # computer's end of that network takes (DIR/air/station).
 STATION_MAC = b"\x02\x00\x00\x00\x00\x02"

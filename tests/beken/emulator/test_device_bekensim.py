@@ -1,8 +1,10 @@
 """device_bekensim.py, the emulated Beken device on bekensim."""
 
 import json
+import socket
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -114,6 +116,101 @@ class DeviceBekensimTests(unittest.TestCase):
             command = emulated.command(1)
             self.assertEqual(command[command.index("--hooks") + 1], str(Path(tmp) / "hooks.json"))
 
+    def test_each_boot_has_its_boards_meter(self):
+        # board.py's wiring and calibration for the kind it runs (the S61's
+        # unless AUTOFLASH_BEKEN_EMU_FLASH_DEVICE says), as device.py's.
+        with tempfile.TemporaryDirectory() as tmp:
+            module, emulated = self.emulated(tmp)
+            emulated.write_board()
+            self.assertEqual(json.loads((Path(tmp) / "board.json").read_text(encoding="utf-8")),
+                             module.board.spec("sonoff-s61"))
+            command = emulated.command(1)
+            self.assertEqual(command[command.index("--board") + 1], str(Path(tmp) / "board.json"))
+            with mock.patch.object(module.device_state, "KIND", "sonoff-s60"):
+                (Path(tmp) / "board.json").unlink()
+                emulated.write_board()
+                self.assertFalse((Path(tmp) / "board.json").exists())
+                self.assertNotIn("--board", emulated.command(1))
+
+    def test_its_buttons_pressed_as_the_file_holds_them(self):
+        # Over the control port, as board.py presses them on the Python engine.
+        with tempfile.TemporaryDirectory() as tmp:
+            module, emulated = self.emulated(tmp)
+            control = FakeControl()
+            follower = module.emulator_buttons.Follower(Path(tmp) / "buttons")
+            (Path(tmp) / "buttons").write_text("9\n", encoding="utf-8")
+            emulated.follow_buttons(control, follower, 100.0)
+            (Path(tmp) / "buttons").write_text("", encoding="utf-8")
+            emulated.follow_buttons(control, follower, 100.01)   # within POLL: not looked at
+            emulated.follow_buttons(control, follower, 100.1)
+            self.assertEqual(control.asked, ["gpio 9 0", "gpio 9 -"])
+
+    def listening(self):
+        """A control port of a bekensim's: listening, to be accepted."""
+        server = socket.create_server(("127.0.0.1", 0))
+        server.settimeout(5)
+        self.addCleanup(server.close)
+        return server, server.getsockname()[1]
+
+    def closed_by_the_thread(self, conn, closes):
+        """Whether the thread closed its connection: its Control's close(),
+        not a socket the garbage collector happened to close."""
+        conn.settimeout(5)
+        with conn:
+            return conn.recv(64) == b"" and closes == [True]
+
+    def counting_closes(self, module):
+        closes = []
+
+        class Counted(module.Control):
+            def close(self):
+                closes.append(True)
+                super().close()
+        patched = mock.patch.object(module, "Control", Counted)
+        patched.start()
+        self.addCleanup(patched.stop)
+        return closes
+
+    def test_the_buttons_thread_stops_when_its_boot_is_done_and_closes_its_connection(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            module, emulated = self.emulated(tmp)
+            closes = self.counting_closes(module)
+            server, port = self.listening()
+            done = emulated.start_buttons(port, FakeBoot())
+            conn, _ = server.accept()
+            done.set()
+            self.assertTrue(self.closed_by_the_thread(conn, closes))
+
+    def test_or_when_bekensim_ends(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            module, emulated = self.emulated(tmp)
+            closes = self.counting_closes(module)
+            server, port = self.listening()
+            done = emulated.start_buttons(port, FakeBoot(ends_after=3))
+            conn, _ = server.accept()
+            self.assertTrue(self.closed_by_the_thread(conn, closes))
+            self.assertFalse(done.is_set(), "ended by itself")
+
+    def test_a_control_port_never_answering_or_lost_ends_the_thread_quietly(self):
+        # Neither raises out of the thread: the boot's own watch says why it ended.
+        with tempfile.TemporaryDirectory() as tmp:
+            module, emulated = self.emulated(tmp)
+            raised = []
+            with mock.patch.object(threading, "excepthook", raised.append):
+                thread = threading.Thread(target=emulated.press_buttons,
+                                          args=(module.free_port(), FakeBoot(ends_after=0), threading.Event()))   # bekensim gone
+                thread.start()
+                thread.join(5)
+                self.assertFalse(thread.is_alive())
+                server, port = self.listening()   # answering, then gone as a button is pressed
+                (Path(tmp) / "buttons").write_text("9\n", encoding="utf-8")
+                thread = threading.Thread(target=emulated.press_buttons, args=(port, FakeBoot(), threading.Event()))
+                thread.start()
+                server.accept()[0].close()
+                thread.join(5)
+                self.assertFalse(thread.is_alive())
+            self.assertEqual(raised, [])
+
     def test_its_time_runs_free_where_asked(self):
         with tempfile.TemporaryDirectory() as tmp:
             module, emulated = self.emulated(tmp)
@@ -195,6 +292,8 @@ class DeviceBekensimTests(unittest.TestCase):
             else {"return_value": control}
         with mock.patch.object(module.subprocess, "Popen", return_value=boot), \
                 mock.patch.object(emulated, "write_hooks"), \
+                mock.patch.object(emulated, "write_board"), \
+                mock.patch.object(emulated, "start_buttons", return_value=module.threading.Event()), \
                 mock.patch.object(module, "Control", **answers), \
                 mock.patch.object(module, "free_port", return_value=4321), \
                 mock.patch.object(module.device_state, "LOOK_EVERY", 0), \

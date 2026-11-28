@@ -2,9 +2,11 @@
 S61 its power meter, a BL0937, which measures a load while the relay that
 switches it is on.
 
-device.py attaches it to the emulator it builds (`attach`). It runs from the
-checkout's copy in the container (/work), as device.py does, so changing it
-needs no new image.
+device.py attaches it to the emulator it builds (`attach`); on the bekensim
+engine the fork's own meter runs it, from the file device_bekensim.py writes
+from `spec`, the same wiring and calibration. It runs from the checkout's copy
+in the container (/work), as device.py does, so changing it needs no new
+image.
 
 The BL0937 reports by pulses, on two of the chip's GPIOs: CF at a rate that
 is the power, CF1 at a rate that is the voltage while SEL is driven high and
@@ -100,6 +102,22 @@ def inputs(kind: str) -> dict[str, tuple[int, ...]]:
     return {"buttons": wiring.buttons if wiring else (), "switches": ()}
 
 
+def spec(kind: str, load: Load = LOAD) -> dict | None:
+    """The board of the device `kind` as bekensim reads it (--board, its
+    src/meter.h): the same pins, load and calibration as `attach` gives the
+    Python emulator, and the same backlog; its relay and low inputs alone on
+    a board with no meter. None for a kind with no board here."""
+    wiring = WIRING.get(kind)
+    if wiring is None:
+        return None
+    if wiring.cf is None:
+        return {"relay": wiring.relay, "low": list(wiring.low)}
+    return {"relay": wiring.relay, "sel": wiring.sel, "cf": wiring.cf, "cf1": wiring.cf1,
+            "watts_per_hz": wiring.watts_per_hz, "volts_per_hz": wiring.volts_per_hz,
+            "amps_per_hz": wiring.amps_per_hz, "volts": load.volts, "watts": load.watts,
+            "backlog_seconds": BACKLOG, "backlog_cycles": BACKLOG_CYCLES, "low": list(wiring.low)}
+
+
 def driven_high(config: int) -> bool:
     """Whether a GPIO config word drives its pin high: the output driver on
     (bit 3 clear: it disables it) and the level, bit 1, set."""
@@ -128,8 +146,11 @@ class Bl0937:
         return {name: hz * elapsed for name, hz in self.rates(relay_on, sel_high).items()}
 
 
-# The most cycles an output keeps owing the firmware, in seconds of its rate.
+# The most cycles an output keeps owing the firmware, in seconds of its rate,
+# but never fewer than BACKLOG_CYCLES. The bekensim engine's meter has them
+# from the board file (spec), not a copy of its own.
 BACKLOG = 0.25
+BACKLOG_CYCLES = 2.0
 
 # The BK7238's PWM block (pwm_new: three groups of two channels, 0x40 apart),
 # which can capture a pin's edges instead of driving it: each channel's pin,
@@ -223,7 +244,7 @@ class Board:
             self.owed["cf1"] -= int(self.owed["cf1"])
         rates = self.meter.rates(relay_on, sel_high)
         for name, cycles in self.meter.cycles(state.insn_count * self.seconds_per_insn, relay_on, sel_high).items():
-            self.owed[name] = min(self.owed[name] + cycles, max(2.0, rates[name] * BACKLOG))
+            self.owed[name] = min(self.owed[name] + cycles, max(BACKLOG_CYCLES, rates[name] * BACKLOG))
         for name, pin in self.pins().items():
             capture = self.capture(pin)
             taken = not (state.gpio_hw.int_status >> pin & 1
