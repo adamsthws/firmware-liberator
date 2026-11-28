@@ -145,6 +145,9 @@ const COLUMNS = (report, hash, day, held) => {
     esp8266_tasmota_route: report.esp8266_tasmota?.route ?? null,
     esp8266_tasmota_reason: report.esp8266_tasmota?.reason ?? null,
     esp8266_tasmota_room: report.esp8266_tasmota?.room ?? null,
+    // Where an ESP8266's ESPHome was written from, and the room it left in front of that link.
+    esp8266_esphome_route: report.esp8266_esphome?.route ?? null,
+    esp8266_esphome_room: report.esp8266_esphome?.room ?? null,
     quarantined: Number(held !== null),
   };
 };

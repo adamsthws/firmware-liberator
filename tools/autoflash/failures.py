@@ -113,7 +113,9 @@ PATTERNS = [(name, re.compile(pattern, re.IGNORECASE)) for name, pattern in (
                             r"|metadata just written|redirected .* too many times"
                             r"|official update file for the .* is for |earlier release's, which cannot write"
                             r"|which the run before wrote whole"),
-    ("preparation", r"cannot be used|could not be prepared|cannot be prepared|could not be set up for"),
+    ("preparation", r"cannot be used|could not be prepared|cannot be prepared|could not be set up for"
+                    r"|past the installer's high link|cannot be installed on this device"
+                    r"|the ESPHome image ends past|has no known place on|ESPHome cannot be written"),
     ("device-not-found", r"nothing answers at|could not tell which device"),
     ("device-no-answer", r"did not answer within|did not restart within|did not answer\b"),
 )]

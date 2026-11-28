@@ -6,20 +6,23 @@
 
 ## Where it stops
 
-The tool's route to Tasmota is built; its ESPHome is built and published,
-but not the route that installs it, nor the way back to Sonoff's firmware. In the ESP8266 emulator, on the S20's own Sonoff 3.8.2,
+The tool's routes to Tasmota and to ESPHome are built, but not the way back
+to Sonoff's firmware. In the ESP8266 emulator, on the S20's own Sonoff 3.8.2,
 it sends the installer through eWeLink, Sonoff's own updater installs it,
 the installer backs up the whole flash, moves to the link the firmware is
 written from where boot.bin is one known to start it there, and writes
 official Tasmota: the full build from there, or Tasmota lite, which then
 updates itself to the full build, where boot.bin is one the tool does not
-know. Tasmota joins your Wi-Fi and is set up as on every device
+know; or this project's ESPHome from there. Where boot.bin is one the tool
+does not know, ESPHome is written from Sonoff's second app slot instead, as
+Tasmota lite is. Tasmota and ESPHome join
+your Wi-Fi, and Tasmota is set up as on every device
 ([research](research.md#the-route-in-the-emulator)). No real one has been
 converted.
 
 A power cut at the wrong moment leaves the device unable to start, to be
 written again over a serial connection: once, for a second or two, as the
-installer writes Tasmota's first sector; and by way of Tasmota lite once
+installer writes Tasmota's or ESPHome's first sector; and by way of Tasmota lite once
 more, for the few seconds Tasmota's bootloader takes to copy the full build
 over lite ([the power-cut table](../../docs/espressif-research.md#starting-an-app-at-any-link-esp8266)).
 A cut at any other time is carried on from by running the tool again.
@@ -54,9 +57,19 @@ Pins from Tasmota's own Sonoff S2X module, which the Tasmota template in
   first and takes the full build as its own update
   ([`routes/esp8266/tasmota.py`](../../tools/autoflash/routes/esp8266/tasmota.py)).
 - **ESPHome**: [`esphome.yaml`](esphome.yaml), built on Arduino's core into
-  one image, eboot then the app, which the installer is to write raw from
-  its high link, as it writes Tasmota; what it reports, and where it sits in
-  the flash, in [`esphome.md`](esphome.md).
+  one image, eboot then the app, which the installer writes raw, as it
+  writes Tasmota, your Wi-Fi written into it
+  ([`routes/esp8266/esphome.py`](../../tools/autoflash/routes/esp8266/esphome.py)):
+  from its high link, or, where boot.bin is not one the tool knows, from
+  Sonoff's second app slot (user2, 0x81000), below which this project's
+  453,312-byte ESPHome ends, as Tasmota lite does; the installer moves
+  there first where it runs from the first slot. There is no ESPHome lite,
+  so an ESPHome that would end past user2, or leave its own update too
+  little room, is refused before the installer is sent. What it reports,
+  and where it sits in the flash, in [`esphome.md`](esphome.md). ESPHome cannot
+  follow through Tasmota's own update page: official Tasmota leaves 360,448
+  bytes to stage an update in, under this project's 453,312-byte ESPHome,
+  which holds no Wi-Fi until the tool writes yours into it.
 - **Flash layout**: Sonoff's 1 MB one under boot.bin, two app slots of
   512 KB; the tool reads where each part is from the device and the
   installer's build (`LAYOUTS` in

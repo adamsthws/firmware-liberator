@@ -15,7 +15,7 @@ from tests.autoflash.routes.esp8266.test_images import LINKS
 from tests.autoflash.routes.esp8266.test_stock import MAC, Esp8266TestCase
 from tests.autoflash.test_helper_protocol import StandIn, serve
 from tests.espressif.test_esp8266_stores import KEY, SETTINGS, app
-from tools.autoflash import errors, failures, helper_protocol, hostsys, output, plans, prompts, records, run_record
+from tools.autoflash import errors, helper_protocol, hostsys, output, plans, prompts, records, run_record
 from tools.autoflash.routes import helper_steps
 from tools.autoflash.routes.espressif import installer
 from tools.autoflash.routes.esp8266 import helper, images
@@ -391,15 +391,6 @@ class WifiTests(unittest.TestCase):
         self.assertEqual(helper.wifi_sector_at({"run record": "0xf5000"}), 0xF5000 + run_record.SIZE)
         with self.assertRaisesRegex(errors.Abort, "how its memory is laid out"):
             helper.wifi_sector_at({})
-
-
-class NotBuiltTests(Esp8266TestCase):
-    def test_w0_stops_the_run_saying_where_the_installer_is(self):
-        ctx = self.context(firmware="tasmota")
-        ctx.state.set_input(helper.BOOT, {"plan": "high"})
-        with self.assertRaisesRegex(errors.Abort, "the device stays on the installer \\(its high link\\)") as stopped:
-            helper.step_not_built(ctx)
-        self.assertEqual(failures.class_of(stopped.exception), "unsupported-device")
 
 
 if __name__ == "__main__":

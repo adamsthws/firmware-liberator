@@ -1844,23 +1844,35 @@ def check_esp8266_esphome(image: bytes, label: str, needles: list[bytes]) -> Non
 
 
 def esp8266_room(kind: kinds.Kind, image: bytes, label: str) -> str:
-    """What `image` leaves in front of the installer's high link, which it is
-    written raw from: where the installer's build is named
-    (routes/esp8266/images.HELPER_BUILD), refused (UpdateError) when it ends
-    past it, as the route refuses it (plans.esp8266_eboot_image). The
-    installer is not published yet, so the route checks it again at run time."""
+    """What `image` leaves in front of the links the installer writes it raw
+    from, as the route checks it at A5 (routes/esp8266/esphome.py): beside
+    an update of its own the same size (esphome.update_room), and, where
+    the installer's build is named (routes/esp8266/images.HELPER_BUILD), in
+    front of the lower of user2's start and the high link
+    (esphome.lowest_link); refused (UpdateError) where either is too little.
+    The installer is not published yet, so the route checks it again at run
+    time."""
+    from tools.autoflash.routes.esp8266 import esphome as esp8266_esphome   # it builds on the routes
     end = len(plans.padded(image))
-    if not os.environ.get(esp8266_images.HELPER_BUILD):
-        return (f"ends at 0x{end:x}; name the installer's build ({esp8266_images.HELPER_BUILD}) for the room in "
-                "front of its high link, which the route checks at run time")
+    layout = esp8266_images.LAYOUTS[kind.layout]
     try:
-        high = esp8266_images.build(esp8266_images.LAYOUTS[kind.layout]).links[esp8266_images.HIGH].at
+        spare = esp8266_esphome.update_room(layout.size, image)
     except Abort as exc:
         raise UpdateError(str(exc)) from exc
-    if end > high:
-        raise UpdateError(f"{label} ends at 0x{end:x}, past the installer's high link at 0x{high:x}, which it is "
-                          "written from")
-    return f"ends at 0x{end:x}, {high - end:,} bytes to spare in front of the installer's high link at 0x{high:x}"
+    if spare < 0:
+        raise UpdateError(f"{label} ends at 0x{end:x}, too far for an update of its own the same size, staged in "
+                          f"front of 0x{esp8266_esphome.UPDATE_END[layout.size]:x}")
+    beside = f"{spare:,} bytes spare beside an update of its own"
+    if not os.environ.get(esp8266_images.HELPER_BUILD):
+        return (f"ends at 0x{end:x}, {beside}; name the installer's build ({esp8266_images.HELPER_BUILD}) for the "
+                "room in front of the links it is written from, which the route checks at run time")
+    try:
+        link, name = esp8266_esphome.lowest_link(esp8266_images.build(layout))
+    except Abort as exc:
+        raise UpdateError(str(exc)) from exc
+    if end > link:
+        raise UpdateError(f"{label} ends at 0x{end:x}, past {name} at 0x{link:x}, which it may be written from")
+    return f"ends at 0x{end:x}, {link - end:,} bytes to spare in front of {name} at 0x{link:x}, {beside}"
 
 
 def command_esphome_kind(args: argparse.Namespace) -> int:

@@ -108,7 +108,7 @@
     ],
     [
       "preparation",
-      "cannot be used|could not be prepared|cannot be prepared|could not be set up for"
+      "cannot be used|could not be prepared|cannot be prepared|could not be set up for|past the installer's high link|cannot be installed on this device|the ESPHome image ends past|has no known place on|ESPHome cannot be written"
     ],
     [
       "device-not-found",
@@ -1415,6 +1415,35 @@
       "required": [
         "route",
         "reason",
+        "room"
+      ],
+      "additionalProperties": false
+    },
+    "esp8266_esphome": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "route": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "high",
+            "user2",
+            null
+          ]
+        },
+        "room": {
+          "type": "integer",
+          "minimum": -1048576,
+          "maximum": 1048576
+        }
+      },
+      "required": [
+        "route",
         "room"
       ],
       "additionalProperties": false

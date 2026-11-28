@@ -144,4 +144,20 @@ yet from a device running it.
   update, far longer than the 0x6000 bytes from 0xF5000 to 0xFB000, so
   writes over all of them: the installer's run record and Wi-Fi sector,
   Sonoff's chip seal and its factory record. Nothing ESPHome runs reads
-  them; the tool's backup holds them.
+  them; the tool's backup holds them. ESPHome refuses an update that would
+  start below the end of the app running, both rounded up to a sector
+  (`OTA_RESPONSE_ERROR_ESP8266_NOT_ENOUGH_SPACE`, in that file's `begin`),
+  so the flash in front of 0xFB000 must hold the app and the update: an app
+  the same size as the next update ends by 0x7D000. This project's 453,312
+  bytes end at 0x6F000 and leave 0x1D000 (118,784 bytes) spare beside one.
+- **Where it is written from.** The image ends at 0x6EAC0, below user2
+  (0x81000) as well as the installer's high link (0xAD000), so it is written
+  from either, as Tasmota lite (519 KB, ending at 0x7F000) is written from
+  user2: from the high link where boot.bin is one the probe was run on, else
+  from user2 (option A), the installer moved there first from user1.
+  Seen in the emulator (28 November 2026, the S20's 3.8.2, its boot.bin's
+  version changed so the tool does not know it): L1 left the installer in
+  user2, I1 wrote ESPHome from there with 73,728 bytes to spare in front of
+  it, eboot last, the installer untouched, and ESPHome joined the Wi-Fi,
+  its checks passing, its relay and button working. The move from user1
+  first is shown by the unit tests alone.

@@ -869,6 +869,14 @@ class Esp8266EbootImageTests(unittest.TestCase):
         body = plan.steps[1]
         self.assertEqual(plan.blobs[body.blob][body.start:], self.IMAGE[2 * SECTOR:])
 
+    def test_without_settings_none_is_written(self):
+        # ESPHome, its Wi-Fi in its image.
+        plan = plans.esp8266_eboot_image("esphome", "ESPHome", self.IMAGE, None, None, self.END, "t" * 64,
+                                         flash_size=0x100000)
+        self.assertEqual([(type(step).__name__, step.address) for step in plan.steps],
+                         [("Erase", 0x1000), ("Write", 0x2000), ("Write", 0x1000), ("Write", 0)])
+        self.assertNotIn("settings", plan.blobs)
+
     def test_a_sector_to_clear_is_erased_before_anything_is_written(self):
         plan = self.plan(clear=(0xF4000, 0xF9000))
         self.assertEqual([(type(step).__name__, step.address) for step in plan.steps[:3]],

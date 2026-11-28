@@ -3,8 +3,7 @@
 [`esphome.yaml`](esphome.yaml) is the ESPHome a conversion will install, built
 and published in [`artifacts/`](../../artifacts/README.md) as the other
 devices' are, with placeholders the tool writes your Wi-Fi into in memory. The
-tool does not convert this device yet ([why](README.md#where-it-stops)): the
-route that installs it is being built.
+tool does not convert this device yet ([why](README.md#where-it-stops)).
 
 ## What it reports
 
@@ -32,7 +31,10 @@ and the two `AUTOFLASH-IMPRINT-` placeholders: the tool uses each
 
 On the S20's 1 MB, ESPHome is one image from the start of the flash:
 Arduino's eboot in the first sector, then the app, which the installer
-writes raw from its high link and must end in front of it (`esp8266_room` in
+writes raw from its high link, or from user2 (0x81000) where boot.bin is one
+the tool does not know, and so must end in front of user2; and in front of
+0xFB000 it must leave room for an update of its own the same size
+(`esp8266_room` in
 [`tools/repo/update_firmware.py`](../../tools/repo/update_firmware.py) says
 the room left when it is built). Past the app, its build (`board: esp01_1m`)
 has no filesystem: ESPHome's settings, the relay's state among them, take
