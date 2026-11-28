@@ -141,6 +141,10 @@ const COLUMNS = (report, hash, day, held) => {
     // What an ESP8266 run found of boot.bin (alerts.js tells the maintainer of one left on option A).
     esp8266_boot_version: report.esp8266_boot?.version ?? null, esp8266_boot_sha256: report.esp8266_boot?.sha256 ?? null,
     esp8266_boot_plan: report.esp8266_boot?.plan ?? null, esp8266_boot_reason: report.esp8266_boot?.reason ?? null,
+    // Which way an ESP8266 run took Tasmota on (alerts.js tells the maintainer of one through lite).
+    esp8266_tasmota_route: report.esp8266_tasmota?.route ?? null,
+    esp8266_tasmota_reason: report.esp8266_tasmota?.reason ?? null,
+    esp8266_tasmota_room: report.esp8266_tasmota?.room ?? null,
     quarantined: Number(held !== null),
   };
 };

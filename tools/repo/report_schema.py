@@ -32,7 +32,7 @@ sys.path.insert(0, str(ROOT))
 from tools.autoflash import (failures, join, kinds, offers, readout, records, report, report_data,  # noqa: E402
                              report_upload, routes)
 from tools.autoflash.routes import arrival  # noqa: E402
-from tools.autoflash.routes.esp8266 import helper as esp8266_helper  # noqa: E402
+from tools.autoflash.routes.esp8266 import helper as esp8266_helper, tasmota as esp8266_tasmota  # noqa: E402
 from tools.espressif import identity_check  # noqa: E402
 
 PATH = ROOT / "website" / "api" / "report-schema.json"
@@ -222,9 +222,16 @@ def schema() -> dict[str, Any]:
                 "sha256": string("^[0-9a-f]{64}$", 64),
                 "plan": nullable(words(*esp8266_helper.PLANS)),
                 "reason": nullable(words(*esp8266_helper.REASONS))})),
+            # Which way an ESP8266 run took official Tasmota on
+            # (report_data.esp8266_tasmota): sent from 4.0.0.
+            "esp8266_tasmota": nullable(record({
+                "route": words(*esp8266_tasmota.ROUTES),
+                "reason": words(*esp8266_tasmota.REASONS),
+                "room": {"type": "integer", "minimum": -report_data.ROOM_MOST, "maximum": report_data.ROOM_MOST}})),
             "stock_check": stock_check,
             "identity_check": identity,
-        }, optional=("offers", "table_refused", "home_wifi", "esp8266_boot", "stock_check", "identity_check")),
+        }, optional=("offers", "table_refused", "home_wifi", "esp8266_boot", "esp8266_tasmota", "stock_check",
+                    "identity_check")),
     }
 
 

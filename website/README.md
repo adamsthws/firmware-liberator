@@ -330,6 +330,26 @@ python3 tools/repo/database.py "SELECT esp8266_boot_version, esp8266_boot_sha256
   GROUP BY 1, 2, 3, 4 ORDER BY runs DESC"
 ```
 
+### An ESP8266's Tasmota through lite
+
+On an ESP8266 device the installer writes the full official Tasmota from its
+high link where it fits below it; otherwise, or where boot.bin left the
+installer on option A, it writes Tasmota lite, which then takes the full
+build as its own update (`tools/autoflash/routes/esp8266/tasmota.py`). Its
+report says which way and why (`esp8266_tasmota`, in the columns
+`esp8266_tasmota_route`, `esp8266_tasmota_reason` and
+`esp8266_tasmota_room`, the bytes the full build leaves in front of the high
+link, negative past it); nothing from a run on another chip, nor from 3.3.1
+or before. The nightly email tells of each way through lite, by reason and
+room, the night after it is first reported (`api/alerts.js`): a full build
+outgrowing the high link first of all.
+
+```sh
+python3 tools/repo/database.py "SELECT esp8266_tasmota_route, esp8266_tasmota_reason, esp8266_tasmota_room,
+  count(*) AS runs FROM reports WHERE esp8266_tasmota_route IS NOT NULL AND tag = 'user'
+  GROUP BY 1, 2, 3 ORDER BY runs DESC"
+```
+
 ### Adding a Worker
 
 The deploy token can only be given a Worker that already exists, so a new

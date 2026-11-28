@@ -53,6 +53,12 @@ stages people choose to stop at, and which devices people want supported next: s
   went on from it and why. A boot.bin is the same on every device that has it,
   so it says nothing of yours; one the tool does not know yet tells the
   project which to try next.
+- **On an ESP8266 device converted to Tasmota, which way Tasmota went on**:
+  written whole, or by way of Tasmota lite, which then updates itself to
+  the full build; why; and how much room the full build leaves in front of
+  the installer. These are the same on every device for one release of the
+  tool and of Tasmota, so they say nothing of yours; they tell the project
+  when Tasmota is outgrowing the room it is given.
 - **The conversion:** the firmware it went from and to, whether a backup of
   Sonoff's firmware was taken, whether the power meter kept its calibration,
   and, going back to Sonoff's firmware, where the eWeLink identity came from
