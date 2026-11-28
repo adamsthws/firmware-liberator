@@ -288,6 +288,12 @@ counterpart of one of that emulator's patches.
   backlog are the file's, kept by whatever writes it (the Beken emulator's
   `board.py`, whose own meter uses the same numbers). Chip-neutral:
   `MeterPins` is one chip's GPIO.
+- **`0037-beken-board-meter-on-a-beken-chip`**: a Beken chip's pins for it
+  (`beken_board.h`), where a PWM channel captures a pin the count of its
+  period latched and its interrupt, `--board FILE`, the board run first in
+  each pacing and the idle loop not skipped while a pulse is due; a board
+  naming a pin the chip has not got is refused. The ESP backend refuses
+  `--board` until its pins are written.
 
 ## Changing the fork
 
