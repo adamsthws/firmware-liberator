@@ -468,6 +468,21 @@ def move(ctx: Context, helper: Helper, info: dict[str, str], name: str, link: im
         raise Abort(f"the installer did not take the restart into its {name} link: {exc}") from exc
 
 
+def into_user2(ctx: Context, installer: Helper, info: dict[str, str], found: images.Build, what: str) -> Helper:
+    """The installer moved from user1 to user2 where L1 left it in user1
+    (option A), as `what` - Tasmota lite, or ESPHome - is written from
+    sector 0 over user1, below user2: its user2 link beside it, then the boot
+    parameter naming it in normal mode, which every boot.bin reads (move),
+    and the restart into it, seen to come up there. The caller has the
+    backup, or the person's choice to go without one, first: this writes over
+    Sonoff's firmware in user2."""
+    layout = layout_of(ctx)
+    start, end = helper_protocol.own_image(info)
+    output.say(f"    Moving the installer to user2 first: {what} is written over user1, where it runs.")
+    move(ctx, installer, info, "user2", found.links[images.USER2], layout.user2 + (end or 0) - (start or 0),
+         lambda live: esp8266_boot.normal(live, user2=True), joined_wifi(ctx, installer, info))
+    return started_at(ctx, {layout.user2})[0]
+
 @said_cut_off
 def step_link(ctx: Context) -> dict[str, Any]:
     """L1 - the helper where the firmware to come is written from. Where
@@ -525,19 +540,3 @@ def step_link(ctx: Context) -> dict[str, Any]:
                f"{REASONS[reason]} (boot.bin {esp8266_boot.boot_version(sector0) or 'with no version'}).")
     return {"plan": plan, "reason": reason, "link": f"0x{running:x}" if running is not None else None,
             "boot_version": esp8266_boot.boot_version(sector0)}
-
-
-# ------------------------------------------------------------------- W0
-
-
-def step_not_built(ctx: Context) -> dict[str, Any]:
-    """W0 - where the firmware chosen would be written: ESPHome, not built yet
-    on the ESP8266 (Tasmota is: routes/esp8266/tasmota.py), so the run stops
-    here, the device left on the installer where L1 put it, backed up, for
-    a later release to carry on."""
-    from tools.autoflash import routes   # the routes import this module
-    chosen = (ctx.state.input(BOOT) or {}).get("plan")
-    raise Abort(f"writing {routes.FIRMWARES[runs.run_firmware(ctx.state)]} on an ESP8266, which this tool does not "
-                f"convert yet, is not built: the device stays on the installer "
-                f"({'its high link' if chosen == 'high' else 'option A'}), and a later release carries this run on "
-                "from here", failure="unsupported-device")

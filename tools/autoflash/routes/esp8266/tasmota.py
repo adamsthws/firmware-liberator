@@ -115,19 +115,6 @@ def tasmota_at(host: str) -> bool:
     return setup_network.is_tasmota_page(setup_network.page(host, timeout=3.0))
 
 
-def into_user2(ctx: Context, installer: Helper, info: dict[str, str], found: images.Build) -> Helper:
-    """The installer moved from user1 to user2, where Tasmota lite is not
-    written: its user2 link beside it, then the boot parameter naming it in
-    normal mode, which every boot.bin reads (helper.move), and the restart
-    into it, seen to come up there."""
-    layout = helper.layout_of(ctx)
-    start, end = helper_protocol.own_image(info)
-    output.say("    Moving the installer to user2 first: Tasmota lite is written over user1, where it runs.")
-    helper.move(ctx, installer, info, "user2", found.links[images.USER2], layout.user2 + (end or 0) - (start or 0),
-                lambda live: esp8266_boot.normal(live, user2=True), helper.joined_wifi(ctx, installer, info))
-    return helper.started_at(ctx, {layout.user2})[0]
-
-
 @said_cut_off
 def step_write(ctx: Context) -> dict[str, Any]:
     """W1 - official Tasmota written by the installer below the link it runs
@@ -162,7 +149,7 @@ def step_write(ctx: Context) -> dict[str, Any]:
                     f"{helper.link_name(info)}, not its high link, which the full Tasmota is written from. Nothing of "
                     "Tasmota has been written: run this again with --new")
     if running == esp8266_boot.USER1:
-        installer = into_user2(ctx, installer, info, found)
+        installer = helper.into_user2(ctx, installer, info, found, "Tasmota lite")
         info = installer.info()
         running = helper_protocol.slot_address(info)
     image, title = (full, "official Tasmota") if route == "direct" else (official("lite"), "official Tasmota lite")

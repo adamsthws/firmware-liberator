@@ -59,6 +59,11 @@ stages people choose to stop at, and which devices people want supported next: s
   the installer. These are the same on every device for one release of the
   tool and of Tasmota, so they say nothing of yours; they tell the project
   when Tasmota is outgrowing the room it is given.
+- **On an ESP8266 device converted to ESPHome, where the installer wrote
+  ESPHome from and how much room it leaves** in front of the installer:
+  its high link, or Sonoff's second app slot where boot.bin is not one the
+  tool knows. The same on every device for one release of the tool and one
+  boot.bin, so nothing of yours.
 - **The conversion:** the firmware it went from and to, whether a backup of
   Sonoff's firmware was taken, whether the power meter kept its calibration,
   and, going back to Sonoff's firmware, where the eWeLink identity came from

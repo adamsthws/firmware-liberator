@@ -883,20 +883,34 @@ class Esp8266ESPHomeTests(unittest.TestCase):
                                  (b"the image", "3.1.2-esphome.3"))
             self.assertIn("compile", docker.call_args.args)
 
-    def room(self, high: int, size: int) -> str:
+    def room(self, size: int, user2: int = 0x81000, high: int = 0xAD000) -> str:
         from tools.autoflash.routes.esp8266 import images as esp8266_images
-        found = esp8266_images.Build("5.0.0", {esp8266_images.HIGH: esp8266_images.Link("high.bin", high, b"")}, 0xF5000)
+        found = esp8266_images.Build("5.0.0", {esp8266_images.USER2: esp8266_images.Link("user2.bin", user2, b""),
+                                               esp8266_images.HIGH: esp8266_images.Link("high.bin", high, b"")},
+                                     0xF5000)
         with mock.patch.dict(uf.os.environ, {esp8266_images.HELPER_BUILD: "/a/build"}), \
                 mock.patch.object(esp8266_images, "build", return_value=found):
             return uf.esp8266_room(uf.kinds.SONOFF_S20, b"x" * size, "the build")
 
-    def test_the_room_in_front_of_the_installers_high_link_is_said(self):
-        self.assertIn("4,096 bytes to spare in front of the installer's high link at 0xad000",
-                      self.room(0xAD000, 0xAC000))
+    def test_the_room_in_front_of_user2_and_beside_its_own_update_is_said(self):
+        said = self.room(0x6E000)
+        self.assertIn("77,824 bytes to spare in front of user2's start at 0x81000", said)
+        self.assertIn(f"{0xFB000 - 2 * 0x6E000:,} bytes spare beside an update of its own", said)
 
-    def test_one_that_ends_past_the_high_link_is_refused(self):
-        with self.assertRaisesRegex(uf.UpdateError, "ends at 0xae000, past the installer's high link at 0xad000"):
-            self.room(0xAD000, 0xAD001)
+    def test_the_high_link_is_held_to_where_it_is_the_lower(self):
+        self.assertIn("4,096 bytes to spare in front of the installer's high link at 0x70000",
+                      self.room(0x6F000, high=0x70000))
+
+    def test_one_that_ends_past_user2_is_refused(self):
+        from tools.autoflash.routes.esp8266 import esphome as esp8266_esphome
+        # On 1 MB its own update binds first; past user2 alone with more room for it.
+        with mock.patch.dict(esp8266_esphome.UPDATE_END, {0x100000: 0x200000}), \
+                self.assertRaisesRegex(uf.UpdateError, "ends at 0x82000, past user2's start at 0x81000"):
+            self.room(0x81001, high=0x200000)
+
+    def test_one_its_own_update_would_not_fit_beside_is_refused(self):
+        with self.assertRaisesRegex(uf.UpdateError, "ends at 0x7e000, too far for an update of its own.*0xfb000"):
+            self.room(0x7D001)
 
     def test_with_no_installers_build_named_the_route_checks_the_room(self):
         from tools.autoflash.routes.esp8266 import images as esp8266_images

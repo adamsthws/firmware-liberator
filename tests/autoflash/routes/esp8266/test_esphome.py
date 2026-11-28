@@ -1,0 +1,149 @@
+"""This project's ESPHome on an ESP8266 from the installer
+(routes/esp8266/esphome.py): its image checked first (A5), held to end below
+user2 and to leave room for its own update, then written by the installer
+from its high link, or from user2 where L1 left it in its slot (option A),
+the Wi-Fi in it, eboot last (I1). Against the ESP8266 helper's stand-in of
+test_helper.py, with a made-up image built as Arduino's elf2bin builds one:
+no firmware is here."""
+import unittest
+from unittest import mock
+
+from tests.autoflash.routes.esp8266.test_helper import RECORD_AT
+from tests.autoflash.routes.esp8266.test_images import LINKS
+from tests.autoflash.routes.esp8266.test_tasmota import TasmotaTestCase
+from tests.autoflash.test_imprint import placeholder_payload
+from tests.espressif.test_esp8266_image import elf2bin
+from tools.autoflash import errors, failures, imprint, plans, run_record
+from tools.autoflash.routes.esp8266 import esphome
+from tools.autoflash.routes.espressif import images as espressif_images
+from tests.espressif.test_esp8266_stores import SETTINGS
+
+SECTOR = plans.SECTOR
+HIGH = LINKS["high.bin"]
+USER2 = LINKS["user2.bin"]
+IMAGE = elf2bin(app_rodata=placeholder_payload())
+
+
+class EsphomeTestCase(TasmotaTestCase):
+    def setUp(self):
+        super().setUp()
+        self.ctx.esphome_firmware = None
+        for patch in (mock.patch.object(espressif_images, "published_image", return_value=IMAGE),
+                      mock.patch.object(esphome.esphome, "is_esphome", return_value=False)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+
+class FilesTests(EsphomeTestCase):
+    def test_a5_checks_the_image_and_keeps_the_room_it_leaves_in_front_of_user2(self):
+        result = esphome.step_files(self.ctx)
+        room = USER2 - len(plans.padded(IMAGE))
+        self.assertEqual(result, {"size": len(IMAGE), "room": room})
+        self.assertEqual(self.ctx.state.input(esphome.ROOM), {"route": None, "room": room},
+                         "user2's start, the lower of the links it may be written from, which L1 has not chosen yet")
+
+    def test_a5_refuses_an_image_ending_past_user2_before_anything_is_sent(self):
+        big = IMAGE + bytes(USER2)
+        writes = len(self.device.writes)
+        with mock.patch.object(espressif_images, "published_image", return_value=big), \
+                self.assertRaisesRegex(errors.Abort, "past user2's start at 0x81000.*Nothing has been written") as stopped:
+            esphome.step_files(self.ctx)
+        self.assertEqual(failures.class_of(stopped.exception), "preparation")
+        self.assertLess(self.ctx.state.input(esphome.ROOM)["room"], 0, "the report says by how much")
+        self.assertEqual(len(self.device.writes), writes)
+
+    def test_a5_refuses_an_image_its_own_update_would_not_fit_beside(self):
+        # Below user2, but ESPHome's own update, staged from 0xFB000 down,
+        # would reach into it: 0x7E000 twice is past 0xFB000.
+        big = IMAGE + bytes(0x7E000 - len(IMAGE))
+        writes = len(self.device.writes)
+        with mock.patch.object(espressif_images, "published_image", return_value=big), \
+                self.assertRaisesRegex(errors.Abort, "its own update.*0xfb000.*Nothing has been written"):
+            esphome.step_files(self.ctx)
+        self.assertGreater(self.ctx.state.input(esphome.ROOM)["room"], 0, "it fits below user2 itself")
+        self.assertEqual(len(self.device.writes), writes)
+
+    def test_a5_takes_the_largest_image_its_own_update_still_fits_beside(self):
+        most = esphome.UPDATE_END[0x100000] // 2 // SECTOR * SECTOR
+        with mock.patch.object(espressif_images, "published_image", return_value=IMAGE + bytes(most - len(IMAGE))):
+            self.assertEqual(esphome.step_files(self.ctx)["room"], USER2 - most)
+
+    def test_a5_refuses_an_image_eboot_would_not_start(self):
+        with mock.patch.object(espressif_images, "published_image",
+                               side_effect=espressif_images.ImageError("made-up")), \
+                self.assertRaisesRegex(errors.Abort, "cannot be used: made-up. Nothing has been written"):
+            esphome.step_files(self.ctx)
+
+
+class WriteTests(EsphomeTestCase):
+    def test_from_the_high_link_esphome_is_written_its_wifi_in_it_eboot_last(self):
+        self.on(HIGH, "high")
+        writes = len(self.device.writes)
+        result = esphome.step_write(self.ctx)
+        written = self.written(0, len(IMAGE))
+        self.assertTrue(imprint.derived_from(written, IMAGE), "the image, nothing but the Wi-Fi changed")
+        self.assertEqual((imprint.imprinted_ssid(written, IMAGE), imprint.imprinted_password(written, IMAGE)),
+                         (SETTINGS["staSsid"], SETTINGS["staPwd"]), "the network the installer joined")
+        order = [at for at, _, _ in self.device.writes[writes:] if not RECORD_AT <= at < RECORD_AT + run_record.SIZE]
+        self.assertEqual(order[-1], 0, "eboot's sector last of all")
+        self.assertNotIn(0xFB000, order, "no settings record: its Wi-Fi is in the image")
+        self.assertEqual(self.written(HIGH, 2), b"\xea\x04", "the installer untouched")
+        self.assertEqual(run_record.latest(self.written(RECORD_AT, run_record.SIZE))[2].status, run_record.COMPLETE)
+        self.assertEqual(result["size"], len(IMAGE))
+        self.assertEqual(self.ctx.state.input(esphome.ROOM), {"route": "high", "room": HIGH - len(plans.padded(IMAGE))})
+
+    def test_done_again_once_esphome_answers_it_writes_nothing(self):
+        self.on(HIGH, "high")
+        writes = len(self.device.writes)
+        with mock.patch.object(esphome.esphome, "is_esphome", return_value=True):
+            self.assertEqual(esphome.step_write(self.ctx), {"already_installed": True})
+        self.assertEqual(len(self.device.writes), writes)
+
+    def test_option_a_writes_esphome_below_user2_where_the_installer_runs(self):
+        self.on(USER2, "option-a", "unlisted")
+        installer = self.written(USER2, 0x3000)
+        result = esphome.step_write(self.ctx)
+        written = self.written(0, len(IMAGE))
+        self.assertTrue(imprint.derived_from(written, IMAGE), "the image, nothing but the Wi-Fi changed")
+        self.assertEqual(imprint.imprinted_ssid(written, IMAGE), SETTINGS["staSsid"])
+        self.assertEqual(self.written(USER2, 0x3000), installer, "the installer untouched")
+        self.assertEqual(self.device.restarts, [], "no move: it is written from where the installer runs")
+        self.assertEqual(self.ctx.state.input(esphome.ROOM),
+                         {"route": "user2", "room": USER2 - len(plans.padded(IMAGE))})
+        self.assertEqual(run_record.latest(self.written(RECORD_AT, run_record.SIZE))[2].status, run_record.COMPLETE)
+        self.assertEqual(result["route"], "user2")
+
+    def test_from_user1_the_installer_moves_to_user2_first_then_writes_esphome(self):
+        self.on(0x1000, "option-a", "fell-back")
+        result = esphome.step_write(self.ctx)
+        self.assertEqual(self.device.restarts, [USER2], "moved, in normal mode, as on the way to Tasmota lite")
+        self.assertTrue(imprint.derived_from(self.written(0, len(IMAGE)), IMAGE))
+        self.assertEqual(result["route"], "user2")
+
+    def test_from_user1_nothing_moves_or_is_written_without_the_backup(self):
+        self.on(0x1000, "option-a", "fell-back")
+        self.ctx.state.set_input("backup_outcome", "failed")
+        before = bytes(self.device.flash)
+        with self.assertRaisesRegex(errors.Abort, "no way back to it without its own backup"):
+            esphome.step_write(self.ctx)
+        self.assertEqual((bytes(self.device.flash), self.device.restarts, self.device.running),
+                         (before, [], 0x1000), "no user2 link, parameter or restart")
+
+    def test_high_planned_but_not_at_the_high_link_is_refused_nothing_written(self):
+        self.on(USER2, "high")
+        before = bytes(self.device.flash)
+        with self.assertRaisesRegex(errors.Abort, "not laid out as this tool expects.*--new"):
+            esphome.step_write(self.ctx)
+        self.assertEqual(bytes(self.device.flash), before)
+
+    def test_nothing_is_written_without_the_backup(self):
+        self.on(HIGH, "high")
+        self.ctx.state.set_input("backup_outcome", "failed")
+        writes = len(self.device.writes)
+        with self.assertRaisesRegex(errors.Abort, "no way back to it without its own backup"):
+            esphome.step_write(self.ctx)
+        self.assertEqual(len(self.device.writes), writes)
+
+
+if __name__ == "__main__":
+    unittest.main()

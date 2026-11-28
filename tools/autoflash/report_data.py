@@ -411,6 +411,7 @@ def payload(ctx: Context, report_id: str, seconds: float, resumed: bool, ending:
         "home_wifi": home_wifi(state, kind),
         "esp8266_boot": esp8266_boot(state),
         "esp8266_tasmota": esp8266_tasmota(state),
+        "esp8266_esphome": esp8266_esphome(state),
         "stock_check": stock_check(state.input(arrival.STOCK_CHECK)),
         # Whether the identity in the backup C3 took could be rebuilt from the
         # account record, as outcomes alone (identity.check_backup).
@@ -497,6 +498,24 @@ def esp8266_tasmota(state: Any) -> dict[str, Any] | None:
 # The most the room Tasmota has in front of the high link can be, either way:
 # an ESP8266's 1 MB flash.
 ROOM_MOST = 0x100000
+
+
+def esp8266_esphome(state: Any) -> dict[str, Any] | None:
+    """Where this project's ESPHome was written from on an ESP8266, one of
+    routes/esp8266/esphome.ROUTES (None where the run was refused at A5,
+    before L1 chose), and how many bytes in front of that link it ends
+    (esphome.ROOM; at A5, in front of user2), negative past it, where the
+    run was refused (within ROOM_MOST either way), as esp8266_tasmota's room
+    says Tasmota's. None for a run that checked no ESPHome. The same on
+    every device for one release of the tool: nothing of its owner's."""
+    from tools.autoflash.routes.esp8266 import esphome as esp8266_esphome_route   # it builds on the routes
+    found = state.input(esp8266_esphome_route.ROOM) or {}
+    route, room = found.get("route"), found.get("room")
+    if "route" not in found or (route is not None and route not in esp8266_esphome_route.ROUTES):
+        return None
+    if not isinstance(room, int) or isinstance(room, bool) or abs(room) > ROOM_MOST:
+        return None
+    return {"route": route, "room": room}
 
 
 def offers_info(ctx: Context) -> dict[str, Any]:

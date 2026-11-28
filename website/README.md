@@ -350,6 +350,24 @@ python3 tools/repo/database.py "SELECT esp8266_tasmota_route, esp8266_tasmota_re
   GROUP BY 1, 2, 3 ORDER BY runs DESC"
 ```
 
+### An ESP8266's ESPHome and the room it leaves
+
+On an ESP8266 device the installer writes this project's ESPHome from its
+high link, or, where L1 left it in a user slot (option A), from user2, below
+which ESPHome ends; a run whose ESPHome would end past user2, or leave its
+own update too little room, is refused before the installer is sent
+(`tools/autoflash/routes/esp8266/esphome.py`). Its report says which link it
+was written from (`esp8266_esphome`, in the column `esp8266_esphome_route`:
+`high` or `user2`, NULL where it was refused first) and how many bytes
+ESPHome leaves in front of it (`esp8266_esphome_room`, in front of user2 for
+one refused first, negative past it); nothing from a run on another chip,
+nor from 3.3.1 or before.
+
+```sh
+python3 tools/repo/database.py "SELECT esp8266_esphome_route, esp8266_esphome_room, count(*) AS runs FROM reports
+  WHERE esp8266_esphome_room IS NOT NULL AND tag = 'user' GROUP BY 1, 2 ORDER BY runs DESC"
+```
+
 ### Adding a Worker
 
 The deploy token can only be given a Worker that already exists, so a new

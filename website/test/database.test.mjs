@@ -20,6 +20,7 @@ const WRITTEN = {
   "0007_home_wifi.sql": "54ca44921993c9a91f20d3ef4f482301446c41a71952ac803ef68bd49136cb5a",
   "0008_esp8266_boot.sql": "0c833cafa08d8cd2f0330972b77a46709fccf816ed42cbd46de18539c1aae9ff",
   "0009_esp8266_tasmota.sql": "3ffe7c092683210aaf0a98047cad89bc3d02229688449dbe352533a2816b8671",
+  "0010_esp8266_esphome.sql": "d06e7bd4b61dc3dd2ea2b487ae7b87589e53977a5bb5f2a85c3cca89be7420d8",
 };
 
 test("the migrations are numbered one after another, from 0001", () => {
@@ -167,6 +168,18 @@ test("migration 0009 keeps every report, with no way to Tasmota said", () => {
   assert.deepEqual({ ...db.db.prepare(`SELECT id, esp8266_tasmota_route, esp8266_tasmota_reason, esp8266_tasmota_room
     FROM reports`).get() }, { id: "run", esp8266_tasmota_route: null, esp8266_tasmota_reason: null,
     esp8266_tasmota_room: null });
+});
+
+test("migration 0010 keeps every report, with no ESPHome route or room said", () => {
+  const db = d1({ migrated: false });
+  migrate(db, migrations().slice(0, 9));
+  const needed = db.db.prepare(`SELECT name, type FROM pragma_table_info('reports')
+    WHERE "notnull" AND dflt_value IS NULL AND name != 'id'`).all();
+  db.db.prepare(`INSERT INTO reports (id, ${needed.map((column) => column.name).join(", ")})
+    VALUES ('run', ${needed.map((column) => (column.type === "INTEGER" ? "0" : "'x'")).join(", ")})`).run();
+  migrate(db, ["0010_esp8266_esphome.sql"]);
+  assert.deepEqual({ ...db.db.prepare("SELECT id, esp8266_esphome_route, esp8266_esphome_room FROM reports").get() },
+    { id: "run", esp8266_esphome_route: null, esp8266_esphome_room: null });
 });
 
 test("a database is ready only once it has the newest migration", async () => {
