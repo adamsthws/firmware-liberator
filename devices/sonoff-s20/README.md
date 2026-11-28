@@ -6,8 +6,8 @@
 
 ## Where it stops
 
-The tool's route to Tasmota is built; ESPHome and the way back to Sonoff's
-firmware are not yet. In the ESP8266 emulator, on the S20's own Sonoff 3.8.2,
+The tool's route to Tasmota is built; its ESPHome is built and published,
+but not the route that installs it, nor the way back to Sonoff's firmware. In the ESP8266 emulator, on the S20's own Sonoff 3.8.2,
 it sends the installer through eWeLink, Sonoff's own updater installs it,
 the installer backs up the whole flash, moves to the link the firmware is
 written from where boot.bin is one known to start it there, and writes
@@ -53,7 +53,10 @@ Pins from Tasmota's own Sonoff S2X module, which the Tasmota template in
   not fit there, or boot.bin is not one the tool knows, Tasmota lite goes on
   first and takes the full build as its own update
   ([`routes/esp8266/tasmota.py`](../../tools/autoflash/routes/esp8266/tasmota.py)).
-- **ESPHome**: none yet.
+- **ESPHome**: [`esphome.yaml`](esphome.yaml), built on Arduino's core into
+  one image, eboot then the app, which the installer is to write raw from
+  its high link, as it writes Tasmota; what it reports, and where it sits in
+  the flash, in [`esphome.md`](esphome.md).
 - **Flash layout**: Sonoff's 1 MB one under boot.bin, two app slots of
   512 KB; the tool reads where each part is from the device and the
   installer's build (`LAYOUTS` in

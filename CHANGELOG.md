@@ -23,7 +23,8 @@ check.
   where the device's boot.bin is one known to start it there, then official
   Tasmota written from there - or, where boot.bin is not one known, Tasmota
   lite, which then updates itself to the full Tasmota - and set up as on
-  every device. ESPHome comes later.
+  every device. Its ESPHome is built and published; the route that
+  installs it comes later.
 - A run's report on an ESP8266 device converted to Tasmota (so far only the
   S20's, in the emulator) says which way Tasmota went on - written whole, or
   by way of Tasmota lite - why, and how much room the full Tasmota left in

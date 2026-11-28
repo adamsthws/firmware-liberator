@@ -828,6 +828,126 @@ class Esp8266TasmotaTests(unittest.TestCase):
         self.assertEqual(uf.CHIP_FAMILY["esp8266"], "espressif")
 
 
+class Esp8266ESPHomeTests(unittest.TestCase):
+    """The S20's ESPHome, on an ESP8266: built on Arduino (build_arduino),
+    checked as what it is (check_esp8266_esphome) and against the installer's
+    high link where its build is named, and published as the other Espressif
+    devices' are, in a made-up checkout."""
+
+    RELEASE = "2099.1.0"
+    VERSION = f"{RELEASE}-1"
+    PROJECT = "liberator.sonoff-s20"
+
+    def image(self, extra: bytes = b"") -> bytes:
+        from tests.autoflash.test_imprint import placeholder_payload
+        from tests.espressif.test_esp8266_image import elf2bin
+        return elf2bin(app_rodata=placeholder_payload() + f"{self.VERSION}\0{self.PROJECT}\0{self.RELEASE}\0"
+                       "autoflash_wifi\0 2099-01-02 00:00:00 +0000\0".encode() + extra)
+
+    def test_it_is_built_by_the_command_of_the_other_espressif_devices(self):
+        self.assertIs(uf.esphome_command(uf.kinds.SONOFF_S20), uf.command_esphome_kind)
+
+    def test_a_build_as_meant_passes(self):
+        uf.check_esp8266_esphome(self.image(), "the build", [self.VERSION.encode(), self.PROJECT.encode()])
+
+    def test_what_the_build_was_to_hold_is_held(self):
+        with self.assertRaisesRegex(uf.UpdateError, "does not hold 'liberator.other'"):
+            uf.check_esp8266_esphome(self.image(), "the build", [b"liberator.other"])
+
+    def test_one_with_the_builders_paths_or_no_placeholders_is_refused(self):
+        with self.assertRaisesRegex(uf.UpdateError, "paths from the computer"):
+            uf.check_esp8266_esphome(self.image(b"/home/someone/x.cpp\0"), "the build", [])
+        from tests.espressif.test_esp8266_image import elf2bin
+        with self.assertRaisesRegex(uf.UpdateError, "no untouched Wi-Fi placeholders"):
+            uf.check_esp8266_esphome(elf2bin(), "the build", [])
+
+    def test_one_not_intact_is_refused(self):
+        changed = bytearray(self.image())
+        changed[-40] ^= 0xFF
+        with self.assertRaisesRegex(uf.UpdateError, "fails its own integrity check"):
+            uf.check_esp8266_esphome(bytes(changed), "the build", [])
+
+    def test_its_build_is_read_from_arduinos_output_with_the_cores_version(self):
+        with tempfile.TemporaryDirectory() as folder:
+            workdir, config = Path(folder), Path(folder) / "devices" / "esphome.yaml"
+            config.parent.mkdir()
+            config.write_text('esphome:\n  name: esphome\n  project:\n    name: x\n    version: "1"\n', encoding="utf-8")
+            out = workdir / ".esphome" / "build" / "esphome" / ".pioenvs" / "esphome"
+            out.mkdir(parents=True)
+            (out / "firmware.bin").write_bytes(b"the image")
+            (out / "build.ninja").write_text("cc -I/config/.esphome/arduino8266/frameworks/3.1.2-esphome.3/cores "
+                                             "-I/config/.esphome/arduino8266/frameworks/3.1.2-esphome.3/tools\n",
+                                             encoding="utf-8")
+            with mock.patch.object(uf, "docker") as docker, mock.patch("builtins.print"):
+                self.assertEqual(uf.build_arduino("esphome@sha256:d", config, "2099.1.0-1", workdir),
+                                 (b"the image", "3.1.2-esphome.3"))
+            self.assertIn("compile", docker.call_args.args)
+
+    def room(self, high: int, size: int) -> str:
+        from tools.autoflash.routes.esp8266 import images as esp8266_images
+        found = esp8266_images.Build("5.0.0", {esp8266_images.HIGH: esp8266_images.Link("high.bin", high, b"")}, 0xF5000)
+        with mock.patch.dict(uf.os.environ, {esp8266_images.HELPER_BUILD: "/a/build"}), \
+                mock.patch.object(esp8266_images, "build", return_value=found):
+            return uf.esp8266_room(uf.kinds.SONOFF_S20, b"x" * size, "the build")
+
+    def test_the_room_in_front_of_the_installers_high_link_is_said(self):
+        self.assertIn("4,096 bytes to spare in front of the installer's high link at 0xad000",
+                      self.room(0xAD000, 0xAC000))
+
+    def test_one_that_ends_past_the_high_link_is_refused(self):
+        with self.assertRaisesRegex(uf.UpdateError, "ends at 0xae000, past the installer's high link at 0xad000"):
+            self.room(0xAD000, 0xAD001)
+
+    def test_with_no_installers_build_named_the_route_checks_the_room(self):
+        from tools.autoflash.routes.esp8266 import images as esp8266_images
+        with mock.patch.dict(uf.os.environ, {}, clear=True):
+            said = uf.esp8266_room(uf.kinds.SONOFF_S20, b"x" * 0x1000, "the build")
+        self.assertIn(esp8266_images.HELPER_BUILD, said)
+
+    def test_it_is_published_as_the_other_espressif_devices_are(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "artifacts").mkdir()
+            (root / "devices" / "sonoff-s20").mkdir(parents=True)
+            (root / "devices" / "sonoff-s20" / "esphome.yaml").write_text(
+                'esphome:\n  name: esphome\n  project:\n    name: liberator.sonoff-s20\n    version: "0"\n'
+                "dashboard_import:\n  package_import_url: github://someone/repo/devices/sonoff-s20/esphome.yaml@v2.0.0\n",
+                encoding="utf-8")
+            (root / "artifacts" / "firmware.json").write_text(json.dumps({"espressif": {}}), encoding="utf-8")
+            for name in ("SHA256SUMS", "README.md"):
+                (root / "artifacts" / name).write_text("", encoding="utf-8")
+            (root / ".gitignore").write_text("!artifacts/firmware.json\n", encoding="utf-8")
+            (root / "CHANGELOG.md").write_text("# Changelog\n\n## 3.0.0\n\n- First.\n", encoding="utf-8")
+            image = self.image()
+            with mock.patch.multiple(uf, ROOT=root, FIRMWARE_JSON=root / "artifacts" / "firmware.json",
+                                     SHA256SUMS=root / "artifacts" / "SHA256SUMS", GITIGNORE=root / ".gitignore",
+                                     BUILD_CACHE=root / "build", CHANGELOG=root / "CHANGELOG.md"), \
+                    mock.patch.object(uf, "released", return_value=False), \
+                    mock.patch.object(uf, "published_by_a_release", return_value=False), \
+                    mock.patch.object(uf, "stable_release", return_value={"tag_name": self.RELEASE}), \
+                    mock.patch.object(uf, "esphome_builder", return_value="esphome@sha256:d"), \
+                    mock.patch.object(uf, "check_esphome_internals"), \
+                    mock.patch.object(uf, "build_arduino", return_value=(image, "3.1.2-esphome.3")) as built, \
+                    mock.patch.object(uf, "build") as esp_idf_build, \
+                    mock.patch.object(uf.shutil, "which", return_value="/usr/bin/docker"), \
+                    mock.patch("builtins.print"):
+                self.assertEqual(uf.main(["esphome", self.RELEASE, "--device", "sonoff-s20", "--no-docs"]), 0)
+            esp_idf_build.assert_not_called()
+            self.assertEqual(built.call_args.args[1:3], (root / "devices/sonoff-s20/esphome.yaml", self.VERSION))
+            pin = json.loads((root / "artifacts" / "firmware.json").read_text(encoding="utf-8"))["espressif"]["sonoff-s20"]["esphome"]
+            file = f"artifacts/esphome-sonoff-s20-imprintable-{self.VERSION}.bin"
+            self.assertEqual((pin["file"], pin["version"], pin["esphome"], pin["arduino"], pin["config"]),
+                             (file, self.VERSION, self.RELEASE, "3.1.2-esphome.3", "devices/sonoff-s20/esphome.yaml"))
+            self.assertNotIn("esp_idf", pin)
+            self.assertEqual(pin["built"], "2099-01-02 00:00:00 +0000")
+            self.assertEqual((root / file).read_bytes(), image)
+            self.assertIn(f"{pin['sha256']}  {Path(file).name}", (root / "artifacts" / "SHA256SUMS").read_text(encoding="utf-8"))
+            self.assertIn(f"!{file}\n", (root / ".gitignore").read_text(encoding="utf-8"))
+            config = (root / "devices" / "sonoff-s20" / "esphome.yaml").read_text(encoding="utf-8")
+            self.assertIn(f'version: "{self.VERSION}"', config)
+            self.assertIn("esphome.yaml@v3.0.0\n", config)
+
+
 class SettingsTemplateTests(unittest.TestCase):
     """A chip's settings template from the record its Tasmota saved as it first
     started (settings_template): its network taken out, published under its
