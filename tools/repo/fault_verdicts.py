@@ -266,6 +266,33 @@ RUN_MARK = "--- "
 REPORT_RESULT = re.compile(r"Result:\s+(\S.*?)(?:\s{2,}|$)", re.M)
 # What a run says, with no report, of a device already on the firmware asked for.
 NOTHING_TO_CONVERT = "there is nothing to convert"
+# What the run carrying on one stopped by its window being closed says of it
+# (cli.py's note on a run stopped with a step still to do).
+WINDOW_CLOSED = "when its window was closed"
+# What a run that has done its last step says, above its report (runner.py).
+RUN_DONE = re.compile(r"\b(?:Conversion|Update) complete!")
+
+
+def window_note_missing(texts: list[str]) -> bool:
+    """hangup: whether the runs after the window was closed (`texts`, each
+    run's words, oldest first) never said why the last one stopped
+    (FAIL-NO-NOTE). Not where it closed once the run had ended - after
+    "Update complete!", say: the tool says it only of a run with a step
+    still to do, and the last run, finding nothing to convert, carried
+    nothing on. Only where the run before it shows it had ended, though: a
+    run stopped part way, then taken for nothing to convert, has dropped
+    what it had still to do, and says nothing of it either."""
+    if len(texts) > 1 and NOTHING_TO_CONVERT in re.sub(r"\s+", " ", texts[-1]) and ended(texts[-2]):
+        return False
+    return WINDOW_CLOSED not in re.sub(r"\s+", " ", "".join(texts))
+
+
+def ended(text: str) -> bool:
+    """Whether a run (`text`, its words) ended before it was stopped: it said
+    it was done ("Update complete!") or its report said Converted."""
+    clean = re.sub(r"\x1b\[[0-9;]*m", "", text)
+    found = REPORT_RESULT.findall(clean)
+    return RUN_DONE.search(clean) is not None or bool(found) and converted(found[-1].strip())
 
 
 def run_result(log: str) -> str:

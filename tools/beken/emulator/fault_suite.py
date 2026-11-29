@@ -1239,7 +1239,7 @@ def handling_verdict(sc: dict, notes: dict, ok: bool, runs: int, texts: Callable
     # The next run must say why the last one stopped, carrying it on: a
     # readout is never carried on (readout.py), so says nothing of it.
     if (fault == "hangup" and sc.get("route", "").split(">")[-1] not in READOUTS
-            and "when its window was closed" not in re.sub(r"\s+", " ", "".join(texts()))):
+            and fault_verdicts.window_note_missing(texts())):
         return "FAIL-NO-NOTE"
     if fault == "second" and not notes.get("second_refused"):
         return "FAIL-NOT-REFUSED"
