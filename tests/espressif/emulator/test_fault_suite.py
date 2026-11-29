@@ -1057,6 +1057,29 @@ class ScenarioTests(unittest.TestCase):
         self.assertEqual(fs.expected_backup_line({"route": "nobackup>esphome"}),
                          records.BACKUP_OUTCOMES["not taken"][1])
 
+    def test_a_run_begun_again_with_no_backup_here_reports_the_partial_backup_it_read(self):
+        # Seen in the fault suite: nobackup>sonoff:R1:cancel-new failed for
+        # "Partial": the --new run, from the installer, read the device (C3)
+        # and kept what was still its own.
+        cancelled = {"route": "nobackup>sonoff", "fault": "cancel", "arg": "new"}
+        self.assertEqual(fs.expected_backup_line(cancelled, read=True), records.BACKUP_OUTCOMES["partial"][1])
+        self.assertEqual(fs.expected_backup_line(cancelled), records.BACKUP_OUTCOMES["not taken"][1])
+        # One the suite backed up never reads it again: its backup is there.
+        self.assertEqual(fs.expected_backup_line({"route": "tasmota>sonoff"}, read=True),
+                         records.BACKUP_OUTCOMES["existing"][1])
+        with tempfile.TemporaryDirectory() as tmp:
+            runs = [Path(tmp) / name for name in ("1", "2")]
+            for run in runs:
+                run.mkdir()
+            (runs[0] / output.EVENTS).write_text(json.dumps({"event": "phase", "phase": "backup"}) + "\n",
+                                                 encoding="utf-8")
+            (runs[1] / output.EVENTS).write_text(json.dumps({"event": "began", "step": "R1"}) + "\n",
+                                                 encoding="utf-8")
+            logs = [(1.0, runs[0] / "run.log", ""), (2.0, runs[1] / "run.log", "")]
+            self.assertFalse(fs.backup_read(logs), "an earlier run's backup")
+            self.assertTrue(fs.backup_read(logs[:1]))
+            self.assertFalse(fs.backup_read([]))
+
     def test_a_move_to_sonoff_carried_on_elsewhere_asks_where_sonoff_keeps_its_own_records(self):
         # A BASICR4's identity is in its backup on the first computer alone:
         # the run stops, asking, never put back on another firmware by itself.
@@ -2326,7 +2349,8 @@ class EndChecksTests(unittest.TestCase):
 
     def verdict(self, checks, relay=None, target="sonoff", route="esphome>sonoff",
                 result="Converted", runs="--- a run\n", fault="deviceoff", arg=1, step="R1", release=None,
-                meter="On: 230 V, 100 W; off: 0 V, 0 W", serial="", then=None, backup=False, logged="", putback=None):
+                meter="On: 230 V, 100 W; off: 0 V, 0 W", serial="", then=None, backup=False, logged="", putback=None,
+                events=()):
         # Back on Sonoff's the relay is switched through eWeLink; on any other
         # firmware the S60's emulated meter confirms it.
         relay = relay or ("Switches (through eWeLink)" if target == "sonoff" else "Switches (meter confirms)")
@@ -2338,6 +2362,8 @@ class EndChecksTests(unittest.TestCase):
                            f"[10:00:01]     Relay: {relay}\n[10:00:01]     Power meter: {meter}\n"
                            f"[10:00:02]     Checks passed: {checks}\n{logged}"
                            "[10:00:03] === run ended ===\n", encoding="utf-8")
+            (run.parent / output.EVENTS).write_text("".join(json.dumps(item) + "\n" for item in events),
+                                                    encoding="utf-8")
             (tmp / "state/logs").mkdir(parents=True)
             (tmp / "state/logs/uart.log").write_text(serial, encoding="utf-8")
             log = tmp / "scenario.log"
@@ -2360,6 +2386,13 @@ class EndChecksTests(unittest.TestCase):
 
     def test_a_run_whose_relay_switched_passes(self):
         self.assertEqual(self.verdict("True")["verdict"], "PASS")
+
+    def test_the_backup_line_of_a_run_begun_again_follows_its_backup_read(self):
+        partial = f"--- a run\n    Backup:   Partial\n    Identity: {fs.SONOFF_IDENTITY['kept']}\n"
+        new = dict(route="nobackup>sonoff", step="R1", runs=partial)
+        self.assertEqual(self.verdict("True", events=[{"event": "phase", "phase": "backup"}], **new)["verdict"],
+                         "PASS")
+        self.assertEqual(self.verdict("True", **new)["verdict"], "FAIL-BACKUP-LINE")
 
     def test_tasmota_missing_is_put_back_on_the_way_to_tasmota_and_gone_through_on_the_others(self):
         # Seen: tasmota>sonoff and tasmota>esphome FAIL-NOT-PUT-BACK, though

@@ -631,14 +631,19 @@ ONLY_THERE = re.compile(r"\s+".join(map(re.escape, "only in its backup, on the c
 UNATTENDED_STOP = "An unattended run cannot answer this"
 
 
-def expected_backup_line(sc):
-    """What the last run's report must say of the backup: what this computer
-    kept of a move carried on here from another (records.save_partial_backup),
-    none where the suite took none, else the backup taken before the fault."""
-    if sc.get("then") == ELSEWHERE:
+def expected_backup_line(sc, read=False):
+    """What the last run's report must say of the backup. A run that reads
+    the device for one (`read`: its "backup" phase) once Sonoff's firmware is
+    written over keeps only what is still the device's (installer.py,
+    records.save_partial_backup), Partial: a move carried on here from
+    another computer, or, where the suite took no backup, a run begun again
+    (--new) from the installer, whose route reads one (C3). Otherwise none
+    where the suite took none, else the backup taken before the fault."""
+    nobackup = sc["route"].startswith("nobackup>")
+    if sc.get("then") == ELSEWHERE or (nobackup and read):
         outcome = "partial"
     else:
-        outcome = "not taken" if sc["route"].startswith("nobackup>") else "existing"
+        outcome = "not taken" if nobackup else "existing"
     return records.BACKUP_OUTCOMES[outcome][1]
 
 # Readouts (cli.py readout, unattended, docs/readouts.md) of a device fresh from
@@ -1623,6 +1628,13 @@ def run_logs(state):
         except FileNotFoundError:
             pass
     return sorted(found, key=lambda f: f[0])
+
+
+def backup_read(logs):
+    """Whether the last of a scenario's runs (`logs`, as run_logs gives them)
+    read the device for a backup: its "backup" phase (installer.back_up_stock)."""
+    return bool(logs) and any(item.get("event") == "phase" and item.get("phase") == "backup"
+                              for item in output.events(logs[-1][1].parent))
 
 
 def run_asks(log, text):
@@ -3725,7 +3737,7 @@ class Scenario:
                 special = "FAIL-CHECKS"  # its relay did not switch, or was never checked
             elif converted and template_bad:
                 special = "BAD-TEMPLATE"  # a Tasmota that switches nothing
-            elif converted and backup_line and backup_line != expected_backup_line(sc):
+            elif converted and backup_line and backup_line != expected_backup_line(sc, backup_read(logs)):
                 special = "FAIL-BACKUP-LINE"  # not the backup this computer holds
             elif converted and no_backup and identity is not None and not kept_identity_reported(identity):
                 special = "FAIL-IDENTITY"  # not the identity the device kept
