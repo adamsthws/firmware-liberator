@@ -1,5 +1,6 @@
 """The report of a run: what it says of the firmware and the identity, and
 the hardware check through ESPHome."""
+import itertools
 import os
 import platform
 import sys
@@ -180,8 +181,57 @@ class EndingTests(RouteTestCase):
         self.assertEqual(result["Relay"], "could not be checked")
         self.assertIn("    Relay: Could not be checked", [c.args[0] for c in said.call_args_list])
 
+    def esphome_gone(self, back_after):
+        """An ESPHome device on, gone from the first switch until its relay has been
+        asked `back_after` more times (None: never back): its requests then
+        give None, as esphome._request's do, and the check's result."""
+        relay = {"on": True, "gone": False, "asked": 0}
+
+        def state(host):
+            if relay["gone"]:
+                relay["asked"] += 1
+                if back_after is not None and relay["asked"] > back_after:
+                    relay["gone"] = False
+            return None if relay["gone"] else relay["on"]
+
+        def switch(host, on):
+            if not relay["gone"] and relay["asked"] == 0:
+                relay["gone"] = True   # the outage begins with the first switch
+            if relay["gone"]:
+                return False
+            relay["on"] = on
+            return state(host) is on
+
+        def meter(host):
+            return {} if relay["gone"] else \
+                {"Voltage": 236.0, "Power": 50.0} if relay["on"] else {"Voltage": 236.0, "Power": 0.0}
+
+        clock = {"now": 0.0}
+        with mock.patch.object(report.time, "sleep", side_effect=lambda seconds: clock.update(now=clock["now"] + seconds)), \
+                mock.patch.object(report.time, "monotonic", side_effect=lambda: clock["now"]), \
+                mock.patch.object(esphome, "relay", side_effect=state), \
+                mock.patch.object(esphome, "switch_relay", side_effect=switch), \
+                mock.patch.object(esphome, "meter", side_effect=meter), \
+                mock.patch.object(output, "say") as said:
+            result = report.check_esphome_hardware(self.ctx(firmware="esphome"))
+        return result, relay, clock["now"], [c.args[0] for c in said.call_args_list]
+
+    def test_an_esphome_gone_part_way_through_is_waited_for_not_said_not_to_switch(self):
+        # Its switch gave False while the device was gone: "did not switch", a
+        # fault in the hardware it does not have.
+        result, relay, _, said = self.esphome_gone(back_after=10)
+        self.assertEqual(result["Relay"], "switches (meter confirms)")
+        self.assertTrue(relay["on"], "left as it was found")
+        self.assertIn("    The device answered again after 45s.", said)
+
+    def test_an_esphome_gone_for_good_part_way_through_is_not_checked_after_one_wait(self):
+        result, _, took, said = self.esphome_gone(back_after=None)
+        self.assertEqual(result["Relay"], "could not be checked")
+        self.assertLess(took, 2 * report.ANSWER_WAIT)
+        self.assertIn("    The device did not answer the check within 240s.", said)
+
     def test_a_device_still_starting_as_the_run_ends_is_checked_once_it_answers(self):
-        answers = iter([None, None, False])   # still starting, then answering: off
+        answers = itertools.chain([None, None], itertools.repeat(False))   # still starting, then answering: off
         with mock.patch.object(report, "METER_SETTLE", 0), mock.patch.object(report.time, "sleep"), \
                 mock.patch.object(esphome, "relay", side_effect=lambda host: next(answers)), \
                 mock.patch.object(esphome, "switch_relay", return_value=True) as switched, \
@@ -399,6 +449,71 @@ class CheckHardwareTests(unittest.TestCase):
         ctx, _, _ = self.ctx({"ON": {}, "OFF": {}})
         with mock.patch.object(prompts, "ask_yes_no", side_effect=AssertionError("asked")):
             self.run_check(ctx)
+
+    def test_a_device_gone_part_way_through_is_waited_for_again_and_checked(self):
+        # Seen in the fault suite: an outage of 120 s on a BASICR4 as its
+        # check began, every try at a switch lost, "could not be checked".
+        ctx, sent, state = self.ctx({"ON": {"Voltage": 240, "Power": 3}, "OFF": {"Voltage": 0, "Power": 0}},
+                                    start="OFF")
+        answers = ctx.device.command
+        gone = {"after": 2}
+        waits = []
+
+        def command(text, timeout=None):
+            if len(sent) >= gone["after"] and len(waits) < 2:   # back once waited for again
+                sent.append(f"lost {text}")
+                raise OSError("timed out")
+            return answers(text, timeout)
+
+        def wait_reachable(timeout):
+            waits.append(timeout)
+            return 120.0
+        ctx.device = SimpleNamespace(command=command, wait_reachable=wait_reachable)
+        result = self.run_check(ctx)
+        self.assertEqual(result["Relay"], "switches (meter confirms)")
+        self.assertEqual(waits, [report.ANSWER_WAIT, report.ANSWER_WAIT])   # before the check, and once gone
+        self.assertEqual(state["power"], "OFF")
+
+    def test_a_device_gone_for_good_part_way_through_is_waited_for_once(self):
+        # Each switch and reading is tried three times: a wait for every try
+        # kept a device gone for good some 12 minutes before "not checked".
+        ctx, sent, _ = self.ctx({"ON": {"Voltage": 240, "Power": 3}, "OFF": {"Voltage": 0, "Power": 0}})
+        answers = ctx.device.command
+        waits = []
+
+        def command(text, timeout=None):
+            if len(sent) >= 1:
+                raise OSError("timed out")
+            return answers(text, timeout)
+
+        def wait_reachable(timeout):
+            waits.append(timeout)
+            if len(waits) > 1:
+                raise report.DeviceError(f"192.0.2.50 did not answer within {timeout:.0f}s")
+            return 0.0
+        ctx.device = SimpleNamespace(command=command, wait_reachable=wait_reachable)
+        with mock.patch.object(time, "sleep"), mock.patch.object(output, "say") as said:
+            result = report.check_hardware(ctx)
+        self.assertEqual(result["Relay"], "could not be checked")
+        self.assertEqual(len(waits), 2)   # before the check, and once gone
+        self.assertIn("    The device did not answer the check within 240s.", [c.args[0] for c in said.call_args_list])
+
+    def test_a_reply_lost_for_a_moment_says_nothing_of_a_wait(self):
+        ctx, sent, _ = self.ctx({"ON": {"Voltage": 240, "Power": 3}, "OFF": {"Voltage": 0, "Power": 0}})
+        answers = ctx.device.command
+        lost = []
+
+        def command(text, timeout=None):
+            if len(sent) == 2 and not lost:
+                lost.append(text)
+                raise OSError("timed out")
+            return answers(text, timeout)
+        ctx.device = SimpleNamespace(command=command, wait_reachable=lambda timeout: 0.2)
+        with mock.patch.object(time, "sleep"), mock.patch.object(output, "say") as said:
+            result = report.check_hardware(ctx)
+        self.assertTrue(lost)
+        self.assertEqual(result["Relay"], "switches (meter confirms)")
+        self.assertFalse([c.args[0] for c in said.call_args_list if "answered again" in c.args[0]])
 
     def test_a_device_that_stops_answering_is_reported_not_raised(self):
         ctx = SimpleNamespace(state=A_RUN, device=SimpleNamespace(command=mock.Mock(side_effect=OSError("refused")),
