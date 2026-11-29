@@ -91,6 +91,22 @@ class WatchTests(unittest.TestCase):
         self.assertEqual(watch.poll(), "reached")
         self.assertIsNotNone(watch.serial_at_first)
 
+    def test_where_the_point_began_is_its_byte_in_serial_output_that_is_not_utf8(self):
+        # Seen: ESPHome's commands to a DualR3's or POWCT's CSE7761 on UART0,
+        # each byte not UTF-8 counted as three, put the point past the write
+        # it began at, and the cut was taken for one before it (MISTIMED).
+        self.run_.said("ESP-ROM:esp32c3-api1-20210207")
+        watch = self.run_.watch([{"serial": "APP: ready"}])
+        meter = bytes([0xA5, 0xFA, 0x8F, 0xC1]) * 15
+        with open(self.run_.serial, "ab") as serial:
+            serial.write(meter + "\nchip at 41\u00b0C\nAPP: ready\n".encode("utf-8"))
+        self.run_.said(HELPER + "writing 0x10000+0x1000")
+        self.assertEqual(watch.poll(), "reached")
+        written = self.run_.serial.read_bytes()
+        self.assertEqual(watch.serial_at_first, written.index(b"APP: ready") + len(b"APP: ready"))
+        self.assertEqual(fault_points.where_cut(written[watch.serial_at_first:].decode("utf-8", "replace")),
+                         "during")
+
     def test_a_share_the_device_says_on_its_serial_port(self):
         watch = self.run_.watch([{"serial_moved": r"COMMIT: copied (\d+)/(\d+) bytes", "percent": 40}])
         self.run_.said("AUTOFLASH COMMIT: copied 65536/815104 bytes")

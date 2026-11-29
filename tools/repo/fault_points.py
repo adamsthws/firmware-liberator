@@ -61,13 +61,17 @@ def run_files(captures: str, name: str) -> list[str]:
 
 class Stream:
     """What a set of files has added since the watch began: text, or (events)
-    JSON lines, each kept once even where a run is filed again elsewhere."""
+    JSON lines, each kept once even where a run is filed again elsewhere.
+    Text is read as `encoding`: the device's serial output as Latin-1, one
+    character a byte, so a place in it is the place in its file (Watch's
+    serial_offset), whatever bytes that are not UTF-8 it holds."""
 
     def __init__(self, paths, events: bool = False, since: float = 0.0, start: dict | None = None,
-                 source=None):
+                 source=None, encoding: str = "utf-8"):
         self.paths = paths            # a callable listing the files
         self.source = source          # or one giving the events themselves, as they grow
         self.events = events
+        self.encoding = encoding
         self.since = since
         self.offsets = dict(start or {})
         self.seen: set[str] = set()
@@ -111,7 +115,7 @@ class Stream:
                         self.items.append(item)
             else:
                 self.offsets[path] = self.offsets.get(path, 0) + len(data)
-                self.text += data.decode("utf-8", "replace")
+                self.text += data.decode(self.encoding, "replace")
 
 
 def matches(mark: dict, item: dict) -> bool:
@@ -182,7 +186,12 @@ class Watch:
             "events": Stream(lambda: run_files(captures, "events.jsonl") if captures else [], events=True,
                              since=since, source=events_of),
             "said": Stream(lambda: run_files(captures, "run.log") if captures else [], start=said_start),
-            "serial": Stream(lambda: [serial] if serial else [], start={serial: serial_from} if serial else {}),
+            # Not UTF-8 alone: seen, ESPHome's commands to a CSE7761 meter on
+            # UART0 of a DualR3 or POWCT, each byte not UTF-8 counted as the
+            # three of its replacement, which put the point past the write it
+            # began at (MISTIMED, "before").
+            "serial": Stream(lambda: [serial] if serial else [], start={serial: serial_from} if serial else {},
+                             encoding="latin-1"),
         }
         self.serial_from = serial_from or 0
         self.cursors = {name: 0 for name in self.streams}
@@ -197,8 +206,9 @@ class Watch:
         return round(time.time() - events[-1], 3) if events and events[-1] else None
 
     def serial_offset(self, chars: int) -> int:
-        """The serial log's byte offset `chars` characters into what was read."""
-        return self.serial_from + len(self.streams["serial"].text[:chars].encode("utf-8"))
+        """The serial log's byte offset `chars` characters into what was read
+        (Latin-1: a character a byte)."""
+        return self.serial_from + chars
 
     def poll(self) -> str:
         before = {name: stream.size() for name, stream in self.streams.items()}
