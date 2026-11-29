@@ -2074,6 +2074,97 @@ class WorkingTests(OutputTestCase):
             text, log = self.run_with(screen, False, body)
         return seen[0], rendered(text), log
 
+    def ctrl_c_while_working(self, then, early=False):
+        """The screens while the report is put together, a first Ctrl-C
+        pressed - once its line is drawn, or before (`early`): its notice
+        drawn, and a note said; then the report done at once (`then`
+        "said"), or the notice drawn again under the note first ("drawn"),
+        and its seconds up ("lapsed"). And the screen once the report is
+        done."""
+        from tools.autoflash import interrupt
+        self.addCleanup(interrupt._state.update, dict(interrupt._state))
+        interrupt._state.update(first=None, asking=0, deferring=0, deferred=False)
+        clock = [100.0]
+
+        def body():
+            with mock.patch("shutil.get_terminal_size", return_value=os.terminal_size((100, 40))), \
+                    mock.patch.object(interrupt.sys, "stderr", screen):
+                output.show("Conversion complete!")
+                with output.working("Generating your report..."):
+                    if not early:
+                        clock[0] += output.WORKING_AFTER
+                        output._tick()
+                    interrupt._on_interrupt(signal.SIGINT, None)
+                    output._tick()
+                    seen.append(rendered(screen.getvalue()))
+                    output.tell("    Relay: Switches")
+                    if then != "said":
+                        output._tick()
+                        seen.append(rendered(screen.getvalue()))
+                    if then == "lapsed":
+                        clock[0] += interrupt.GRACE
+                        output._tick()
+                        seen.append(rendered(screen.getvalue()))
+                output.tell("")
+                output.show("Please share how it went!")
+
+        seen = []
+        screen = FakeTerminal()
+        with mock.patch.object(output, "_tick_forever"), mock.patch.object(output, "colour_ok", return_value=True), \
+                mock.patch.object(output.time, "monotonic", side_effect=lambda: clock[0]):
+            text, _ = self.run_with(screen, False, body)
+        return seen, rendered(text)
+
+    def test_a_ctrl_c_notice_while_the_report_is_put_together_goes_with_its_wait(self):
+        # Seen in the fault suite: a Ctrl-C during the report left "! Are you
+        # sure?" and its line on the final screen, with two blank rows.
+        from tools.autoflash import interrupt
+        notice = ["", interrupt.NOTICE_TITLE, f"Press Ctrl-C again within {interrupt.GRACE:.0f} seconds to stop now."]
+        for then, early in (("said", False), ("drawn", False), ("lapsed", False), ("said", True), ("lapsed", True)):
+            # `early`: pressed before the report's line was drawn, which the
+            # notice then draws at once (seen written into the rows instead).
+            with self.subTest(then=then, early=early):
+                seen, after = self.ctrl_c_while_working(then, early)
+                self.assertEqual(seen[0][-3:], notice, "\n".join(seen[0]))
+                self.assertRegex(seen[0][-4], r"^Generating your report\.\.\. [|/\\-]$")
+                if then != "said":
+                    self.assertEqual(seen[1][-3:], notice, "\n".join(seen[1]))   # drawn again under the note
+                    self.assertIn("Relay: Switches", seen[1])
+                if then == "lapsed":
+                    self.assertFalse([row for row in seen[2] if "Ctrl-C" in row or "sure" in row], seen[2])
+                    self.assertRegex(seen[2][-1], r"^Generating your report")
+                self.assertEqual(after, ["Conversion complete!", "", "Relay: Switches", "",
+                                         "Please share how it went!"])
+
+    def test_a_second_ctrl_c_while_the_report_is_put_together_leaves_no_notice(self):
+        from tools.autoflash import interrupt
+        self.addCleanup(interrupt._state.update, dict(interrupt._state))
+        interrupt._state.update(first=None, asking=0, deferring=0, deferred=False)
+        clock = [100.0]
+        seen = []
+
+        def body():
+            with mock.patch("shutil.get_terminal_size", return_value=os.terminal_size((100, 40))), \
+                    mock.patch.object(interrupt.sys, "stderr", screen):
+                output.show("Conversion complete!")
+                with self.assertRaises(KeyboardInterrupt):
+                    with output.working("Generating your report..."):
+                        clock[0] += output.WORKING_AFTER
+                        output._tick()
+                        interrupt._on_interrupt(signal.SIGINT, None)
+                        output._tick()
+                        seen.append(rendered(screen.getvalue()))
+                        clock[0] += 1
+                        interrupt._on_interrupt(signal.SIGINT, None)
+                output.show("Stopped.")
+
+        screen = FakeTerminal()
+        with mock.patch.object(output, "_tick_forever"), mock.patch.object(output, "colour_ok", return_value=True), \
+                mock.patch.object(output.time, "monotonic", side_effect=lambda: clock[0]):
+            text, _ = self.run_with(screen, False, body)
+        self.assertIn(interrupt.NOTICE_TITLE, seen[0])
+        self.assertEqual(rendered(text), ["Conversion complete!", "", "Stopped."])
+
     def test_the_report_being_put_together_is_shown_then_taken_away(self):
         during, after, log = self.drawn_by(output.WORKING_AFTER)
         self.assertEqual(during[-2], "")   # a blank row above

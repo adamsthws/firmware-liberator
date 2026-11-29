@@ -239,6 +239,10 @@ check.
   a minute or two, say - and carries on once it is back. Before, only a
   device gone as the check began was waited for, and one gone part way was
   reported as could not be checked.
+- A first Ctrl-C while your report is put together shows its "Are you
+  sure?" under the report's line, as it does under a stage's, and takes it
+  away when its seconds are up or the report is done. Before, it stayed
+  on the screen after the run, among blank rows.
 
 ## 3.3.0
 
