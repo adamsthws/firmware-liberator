@@ -52,6 +52,35 @@ test("a migration that only makes tables can be run again harmlessly", () => {
   }
 });
 
+test("a database migrated before takes only the migrations it has not had, as D1 does", () => {
+  const db = d1({ migrated: false });
+  migrate(db, migrations().slice(0, 4));
+  // 0004 adds columns, which a second run of it refuses: the database kept in
+  // a file (local.mjs's api.sqlite) is migrated again at each start.
+  migrate(db);
+  assert.deepEqual(db.db.prepare("SELECT name FROM d1_migrations ORDER BY id").all().map((row) => row.name),
+    migrations());
+});
+
+test("a database whose migrations are not the first of the files is refused, as cloudflare_settings.py refuses it", () => {
+  const db = d1({ migrated: false });
+  migrate(db, migrations().slice(0, 2));
+  db.db.prepare("UPDATE d1_migrations SET name = '0002_renamed.sql' WHERE name = ?").run(migrations()[1]);
+  assert.throws(() => migrate(db), /not the first of/);
+  assert.deepEqual(db.db.prepare("SELECT name FROM d1_migrations ORDER BY id").all().map((row) => row.name),
+    [migrations()[0], "0002_renamed.sql"], "nothing more run");
+});
+
+test("a migration that fails says its own error, though SQLite has rolled it back already", () => {
+  const db = d1({ migrated: false });
+  migrate(db, migrations().slice(0, 1));
+  // RAISE(ROLLBACK) ends the transaction itself, so migrate's own ROLLBACK
+  // finds none: "cannot rollback - no transaction is active".
+  db.db.exec(`CREATE TRIGGER refused BEFORE INSERT ON d1_migrations
+    BEGIN SELECT RAISE(ROLLBACK, 'the migration failed here'); END`);
+  assert.throws(() => migrate(db), /the migration failed here/);
+});
+
 test("what migration 0003 kept in tables of their own is in its report's columns, and the tables gone", () => {
   const db = d1({ migrated: false });
   migrate(db, migrations().slice(0, 3));
