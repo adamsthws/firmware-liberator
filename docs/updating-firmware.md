@@ -436,3 +436,8 @@ must build that again, a bundle of the same release. It reads the app back again
 usual, and says so: `firmware.json` keeps each release pinned before
 (`earlier`) by its files, and `update_firmware.py tasmota` adds the one it
 replaces.
+
+A bundle is built again too where its table is not the one this version
+writes: one made by a version before the device's Sonoff identity was kept
+(2.3.0's, seen in the fault suite) holds Tasmota's own table, which has no
+sector for the identity (`tasmota_release.require_target_table`).

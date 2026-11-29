@@ -190,16 +190,19 @@ def require_exact_partitions(
         raise ValueError(f"partition entries differ\nactual={actual!r}\nexpected={wanted!r}")
 
 
-def require_tasmota_table(report: dict[str, Any]) -> None:
-    """A Tasmota table this tool converts to: the one with the identity's sector,
-    or Tasmota's own, which a run begun before that sector, or a device converted
-    by an earlier version, has. Either, with the reviewed bytes."""
-    for entries, sha256 in ((TARGET_PARTITIONS, TARGET_TABLE_SHA256), (OFFICIAL_PARTITIONS, OFFICIAL_TABLE_SHA256)):
-        if tuple(partition_tuple(entry) for entry in report["entries"]) == tuple(entries):
-            if report["sha256"] != sha256:
-                raise ValueError("target table differs from the reviewed official sector")
-            return
+def require_target_table(report: dict[str, Any]) -> None:
+    """The table this tool converts to, with the identity's sector, as a
+    bundle must hold it: the one S1 writes and H1 checks, with the reviewed
+    bytes. A bundle an earlier version made (2.3.0's, before the identity was
+    kept) holds Tasmota's own, which this version cannot use: A5 builds the
+    bundle again (bundle.step_check). A device converted onto Tasmota's own
+    is still taken as converted (H1, layouts.TASMOTA_TABLES)."""
+    if tuple(partition_tuple(entry) for entry in report["entries"]) == OFFICIAL_PARTITIONS:
+        raise ValueError("its table is Tasmota's own, without the sector that keeps the device's Sonoff "
+                         "identity, as an earlier version made it")
     require_exact_partitions(report, TARGET_PARTITIONS)
+    if report["sha256"] != TARGET_TABLE_SHA256:
+        raise ValueError("target table differs from the reviewed one")
 
 
 def partition_sector(entries: Iterable[tuple[str, int, int, int, int, int]]) -> bytes:
@@ -511,6 +514,6 @@ def validate_official(manifest_path: Path, current_only: bool = False) -> dict[s
     require_official_artifacts(manifest, current_only=current_only)
     for name in (*OFFICIAL_FILES, "target_table"):
         artifact_bytes(manifest_path, manifest, name)
-    require_tasmota_table(parse_partition_sector(artifact_bytes(manifest_path, manifest, "target_table")))
+    require_target_table(parse_partition_sector(artifact_bytes(manifest_path, manifest, "target_table")))
     return manifest
 
