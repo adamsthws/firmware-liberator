@@ -87,14 +87,39 @@ export function d1({ migrated = true, file = ":memory:" } = {}) {
   return binding;
 }
 
-// Every migration, recorded in d1_migrations as tools/repo/cloudflare_settings.py
-// and wrangler record them.
+// Each migration not yet in d1_migrations, recorded there with it, skipping
+// those it records as tools/repo/cloudflare_settings.py and wrangler do: a
+// database kept in a file (local.mjs's api.sqlite) is brought up to date at
+// each start, and a migration that changes tables (0004's ADD COLUMN) cannot be
+// run twice. Like cloudflare_settings.py, it refuses a database whose
+// migrations are not the first of the files: one was changed, removed or
+// renamed after it was run. Here each runs in a transaction of its own, so one
+// that fails leaves nothing behind; over the API the real database's are not
+// atomic (api/database.js).
 export function migrate(binding, names = migrations()) {
   binding.db.exec(`CREATE TABLE IF NOT EXISTS d1_migrations (
     id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE,
     applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL)`);
-  for (const name of names) {
-    binding.db.exec(migration(name));
-    binding.db.prepare("INSERT OR IGNORE INTO d1_migrations (name) VALUES (?)").run(name);
+  const applied = binding.db.prepare("SELECT name FROM d1_migrations ORDER BY id").all().map((row) => row.name);
+  const files = migrations();
+  if (applied.some((name, index) => name !== files[index])) {
+    throw new Error(`the database has the migrations ${applied.join(", ")}, which are not the first of `
+      + `${files.join(", ")}: a migration was changed, removed or renamed after it was run`);
+  }
+  for (const name of names.filter((name) => !applied.includes(name))) {
+    binding.db.exec("BEGIN");
+    try {
+      binding.db.exec(migration(name));
+      binding.db.prepare("INSERT INTO d1_migrations (name) VALUES (?)").run(name);
+      binding.db.exec("COMMIT");
+    } catch (error) {
+      try {
+        binding.db.exec("ROLLBACK");
+      } catch {
+        // Already rolled back by SQLite (no transaction is active): the
+        // migration's own error is the one to see.
+      }
+      throw error;
+    }
   }
 }
