@@ -1161,6 +1161,16 @@ class ScenarioTests(unittest.TestCase):
             ids = {sc["id"] for sc in fs.scenarios()}
         self.assertFalse([i for i in ids if ":I1id" in i or ":S1id" in i])
 
+    def test_u6_is_faulted_only_where_it_calibrates_tasmotas_meter(self):
+        # Seen: update>tasmota:U6 on a BASICR4, U6 over as it began, its
+        # faults landing on the run's report.
+        for kind, faulted in ((kinds.SONOFF_BASICR4, False), (kinds.SONOFF_S60, True)):
+            with self.subTest(kind.key), mock.patch.object(fs, "DEVICE", kind), \
+                    mock.patch.object(fs, "ROUTES", fs.routes_for(kind)):
+                steps = {sc["step"] for sc in fs.scenarios() if sc["route"] == "update>tasmota"}
+            self.assertIn("U5", steps)
+            self.assertEqual("U6" in steps, faulted)
+
     def test_a_cut_after_a_write_is_after_it_though_the_next_has_begun(self):
         # Seen: installer>sonoff:R1rest@after MISTIMED on a BASICR4, the
         # table's one-sector write at 0xC000 begun as the power went.

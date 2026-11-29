@@ -544,7 +544,10 @@ which puts Sonoff's firmware together with the identity the device kept and
 is faulted where it differs, at R1 and R2. A device whose identity only its
 backup holds (a BASICR4: `Kind.ais_sdk`) has no `nobackup>sonoff`: there the
 tool stops before anything is written, as it should, so R1 never comes
-(`fault_suite.routes_out`).
+(`fault_suite.routes_out`). U6 is faulted only on a device whose meter
+Tasmota calibrates there (`fault_suite.step_applies`): on any other it is
+over as it begins, U5 having seen the new release rejoin, so a fault "in" it
+lands on the run's report.
 
 **Steps.** Each step that writes to or waits on the device, held to the
 tool's own by a unit test.

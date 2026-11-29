@@ -906,10 +906,20 @@ def step_faults(step, quick=False):
     return faults
 
 
+def step_applies(step):
+    """Whether `step` has a moment on the device under test for a fault to
+    land in. U6 waits for the release U5 saw rejoin already, then checks
+    Tasmota's meter, which it skips on a device whose meter Tasmota does not
+    calibrate (tasmota.calibrate_tasmota_meter, Kind.calibrated_as_s60): seen
+    on the BASICR4, U6 over as it began, and a fault "in" it landing on the
+    run's report."""
+    return step != "U6" or DEVICE.calibrated_as_s60
+
+
 def scenarios(quick=False):
     """Every scenario; `quick`, a routine run's (step_faults)."""
     for route, (_, target, steps) in ROUTES.items():
-        for step in steps:
+        for step in filter(step_applies, steps):
             faults = step_faults(step, quick) + ([("cancel", "switch")] if target in OTHER and step != "C3fb" else [])
             for fault, arg in faults:
                 yield dict(id=sid(route, step, fault, arg), route=route, step=step, fault=fault, arg=arg, at=40)
