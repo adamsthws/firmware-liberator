@@ -342,6 +342,10 @@ before it:
   reset and it restarts, the helper's lines as each write begins, as each sector of the bootloader or
   the partition table is erased, and as it is done
   (`firmware/helper/core/helper_core.c`), and Sonoff's firmware starting.
+  It is not all text: seen in the emulator, ESPHome's commands to the Dual
+  R3's and the POWCT's CSE7761 meter come out in the serial log too, bytes
+  that are not UTF-8. The suites read it one character a byte
+  (`fault_points.Stream`), so where a point began is the byte it began at.
 - **The run's log**, for a run of an earlier release, which writes no events.
 - **The backup's stop and its read on** (`backup-stopped`, `backup-resumed`),
   and the installer given the Wi-Fi on its own network (`give-wifi`,
