@@ -1331,7 +1331,7 @@ above):
 | BAD-NAME | the device went by a name it never should ([made from its MAC](device-names.md)), at home or as a network of its own, or did not end under its converted name; every name it had is kept with the result |
 | FAIL-SCREEN | a run of your checkout's tool left on screen what a stage should have taken away (below) |
 | FAIL-ASKED-AGAIN | a run asked for the go-ahead twice, as a step that retried itself once did |
-| FAIL-BACKUP-LINE | a run from a converted device reported no Sonoff backup though its converting run took one, or reported one on a computer without |
+| FAIL-BACKUP-LINE | a run from a converted device reported no Sonoff backup though its converting run took one, or reported one on a computer without; a run that read the device for one once Sonoff's firmware was written over (carried on elsewhere, or begun again with `--new` on a computer without) must report Partial |
 | FAIL-IDENTITY | a run back to Sonoff with no backup did not report the identity as the device's own |
 | LEFTOVER | converted, but the run left a firewall rule, a helper or the tool itself running |
 | HARNESS-ERROR | the suite itself failed: its error is kept with the result |
