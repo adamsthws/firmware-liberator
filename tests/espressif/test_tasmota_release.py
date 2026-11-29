@@ -42,20 +42,50 @@ class TargetTableTests(unittest.TestCase):
 
 
 class TasmotaTableTests(unittest.TestCase):
-    """A bundle's table (validate_official) is either Tasmota table this tool
-    converts to: a device converted before the identity's sector was added
-    has Tasmota's own."""
+    """A bundle's table (validate_official) is the one this tool converts to,
+    with the identity's sector: S1 writes it and H1 checks it."""
 
-    def test_either_reviewed_table_is_taken(self):
-        for partitions in (migration.TARGET_PARTITIONS, migration.OFFICIAL_PARTITIONS):
-            with self.subTest(entries=len(partitions)):
-                migration.require_tasmota_table(migration.parse_partition_sector(partition_sector(partitions)))
+    def test_the_table_with_the_identitys_sector_is_taken(self):
+        migration.require_target_table(migration.parse_partition_sector(
+            migration.target_table(partition_sector(migration.OFFICIAL_PARTITIONS))))
+
+    def test_tasmotas_own_as_an_earlier_version_kept_it_is_refused(self):
+        with self.assertRaisesRegex(ValueError, "Tasmota's own, without the sector"):
+            migration.require_target_table(migration.parse_partition_sector(
+                partition_sector(migration.OFFICIAL_PARTITIONS)))
 
     def test_any_other_is_refused(self):
         changed = tuple(entry if entry[0] != "spiffs" else (*entry[:4], 0x040000, 0)
-                        for entry in migration.OFFICIAL_PARTITIONS)
+                        for entry in migration.TARGET_PARTITIONS)
         with self.assertRaisesRegex(ValueError, "partition entries differ"):
-            migration.require_tasmota_table(migration.parse_partition_sector(partition_sector(changed)))
+            migration.require_target_table(migration.parse_partition_sector(partition_sector(changed)))
+
+    def test_a_bundle_made_by_2_3_0_is_one_this_version_cannot_use(self):
+        # Seen in the fault suite: update>esphome:U1:cancel-switch, a device
+        # converted by 2.3.0 run to Tasmota, stopped at S1 ("not the Tasmota
+        # layout this tool converts to") on every run, A5 having taken the
+        # bundle 2.3.0 made, its table Tasmota's own. Made-up official files,
+        # pinned as the real ones are.
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            files = {"factory": b"factory", "safeboot": b"safeboot", "app": b"app",
+                     "target_table": partition_sector(migration.OFFICIAL_PARTITIONS)}
+            for name, data in files.items():
+                (folder / name).write_bytes(data)
+            manifest = {"schema": 1, "chip": chips.ESP32C3.key, "official_release": migration.official_release(),
+                        "artifacts": {name: migration.artifact_record(name, data, name) for name, data in files.items()}}
+            (folder / "manifest.json").write_text(migration.json.dumps(manifest), encoding="utf-8")
+            pins = {name: {"size": len(files[name]), "sha256": migration.sha256_bytes(files[name])}
+                    for name in migration.OFFICIAL_FILES}
+            with mock.patch.object(migration, "official_pins", return_value=pins):
+                with self.assertRaisesRegex(ValueError, "Tasmota's own"):
+                    migration.validate_official(folder / "manifest.json", current_only=True)
+                files["target_table"] = migration.target_table(files["target_table"])
+                (folder / "target_table").write_bytes(files["target_table"])
+                manifest["artifacts"]["target_table"] = migration.artifact_record("target_table", files["target_table"],
+                                                                                  "target_table")
+                (folder / "manifest.json").write_text(migration.json.dumps(manifest), encoding="utf-8")
+                self.assertEqual(migration.validate_official(folder / "manifest.json", current_only=True), manifest)
 
 
 class DownloadTests(unittest.TestCase):
