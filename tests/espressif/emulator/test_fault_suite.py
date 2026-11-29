@@ -1198,6 +1198,22 @@ class ScenarioTests(unittest.TestCase):
         sc.sc = dict(sc.sc, fault="hangup", arg="continue")
         self.assertEqual(sc.handling_problem([cut, converted], True), "FAIL-NOT-STOPPED")
 
+    def test_a_window_closed_once_the_run_had_ended_needs_no_note_and_one_closed_part_way_does(self):
+        # Seen: update>tasmota:U6:hangup-continue on a BASICR4, its window
+        # closed after "Update complete!", FAIL-NO-NOTE; a run stopped part way
+        # and then taken for nothing to convert must still fail.
+        sc = fs.Scenario(24, {"id": "x", "route": "tasmota>update", "step": "U6", "fault": "hangup",
+                              "arg": "continue", "at": 40}, "/dev/null")
+        sc.set_up_runs = 0
+        stopped, nothing = (1, "no report (exit 1)"), (0, "Converted (already: nothing to convert)")
+        said = "The device already runs Tasmota: there is nothing to convert."
+        for first, verdict in (("Stage 9 - Underway\nUpdate complete!", None),
+                               ("Stage 9 - Underway", "FAIL-NO-NOTE")):
+            with self.subTest(first), mock.patch.object(fs, "run_logs", return_value=[
+                    (1.0, Path("captures/devices/x/runs/1/run.log"), first),
+                    (2.0, Path("captures/devices/x/runs/2/run.log"), said)]):
+                self.assertEqual(sc.handling_problem([stopped, nothing], True), verdict)
+
     def test_a_start_mark_may_be_any_of_its_events(self):
         self.assertEqual(fs.start_mark("R1sel"), {"any": [{"event": "phase", "phase": "sonoff_rest-otadata"},
                                                           {"event": "phase", "phase": "sonoff_rest-erase"}]})

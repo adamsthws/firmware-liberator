@@ -3793,8 +3793,8 @@ class Scenario:
         if fault == "hangup" and ran == 1:
             return "FAIL-NOT-STOPPED"
         # Said as an unfinished conversion is offered back: a readout never is.
-        if fault == "hangup" and not is_readout(self.sc["route"]) and "when its window was closed" not in re.sub(
-                r"\s+", " ", "".join(t for _, _, t in run_logs(self.state))):
+        if fault == "hangup" and not is_readout(self.sc["route"]) and fault_verdicts.window_note_missing(
+                [t for _, _, t in run_logs(self.state)]):
             return "FAIL-NO-NOTE"  # the next run must say why the last one stopped
         if fault == "second" and not self.notes.get("second_refused"):
             return "FAIL-NOT-REFUSED"

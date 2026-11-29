@@ -2115,6 +2115,12 @@ class HandlingVerdictTests(unittest.TestCase):
         self.assertEqual(self.verdict("hangup", "continue"), "FAIL-NOT-STOPPED")
         self.assertEqual(self.verdict("hangup", "continue", runs=2), "FAIL-NO-NOTE")
         self.assertIsNone(self.verdict("hangup", "continue", runs=2, texts=["it stopped when its window\n was closed"]))
+        # Closed once the run had ended, the next finds nothing to convert;
+        # closed part way, a run that then finds nothing to convert still fails.
+        nothing = "The device already runs ESPHome: there is nothing to convert."
+        self.assertIsNone(self.verdict("hangup", "continue", runs=2, texts=["Conversion complete!", nothing]))
+        self.assertEqual(self.verdict("hangup", "continue", runs=2, texts=["Stage 6 - Underway", nothing]),
+                         "FAIL-NO-NOTE")
         # A readout is never carried on, so the next says nothing of the last.
         self.assertIsNone(fault_suite.handling_verdict({"fault": "hangup", "arg": "continue",
                                                         "route": "sonoff>readout"}, {}, True, 2, list))

@@ -565,6 +565,45 @@ class WaitsTests(unittest.TestCase):
         self.assertEqual(fault_verdicts.waits([], since=0), [])
 
 
+class WindowNoteTests(unittest.TestCase):
+    """hangup: the run after the window was closed says why the last stopped,
+    as the tool says it, where there was something to carry on."""
+
+    def test_the_note_is_in_the_tools_own_words(self):
+        cli = Path(__file__).resolve().parents[2] / "tools/autoflash/cli.py"
+        self.assertIn(f'"{fault_verdicts.WINDOW_CLOSED}"', cli.read_text(encoding="utf-8"))
+
+    def test_a_run_carried_on_must_say_why_the_last_stopped(self):
+        self.assertTrue(fault_verdicts.window_note_missing(["Stage 9 - Underway", "Stage 10 - Complete"]))
+        self.assertFalse(fault_verdicts.window_note_missing(["", "the device (stopped 10:00 today, carries on at "
+                                                                 "stage 9, when its window\n was closed)"]))
+
+    def test_one_closed_once_the_run_had_ended_has_nothing_to_carry_on(self):
+        # Seen in the fault suite: update>tasmota:U6:hangup-continue on a
+        # BASICR4, its window closed after "Update complete!", FAIL-NO-NOTE.
+        nothing = "The device already runs Tasmota: there is nothing\nto convert."
+        self.assertFalse(fault_verdicts.window_note_missing(["Stage 9 - Underway\nUpdate complete!", nothing]))
+        self.assertFalse(fault_verdicts.window_note_missing(["Liberator: 3.3.0\nResult:  Converted   ", nothing]))
+        self.assertTrue(fault_verdicts.window_note_missing(
+            ["The device already runs Tasmota: there is nothing to convert.", "Stage 9 - Underway"]))
+
+    def test_one_closed_part_way_then_taken_for_nothing_to_convert_still_needs_the_note(self):
+        # The device already on the firmware asked for, its run stopped with
+        # a step still to do: dropping that run and finding nothing to convert
+        # says nothing of the window either, and must not pass for it.
+        nothing = "The device already runs Tasmota: there is nothing to convert."
+        for stopped in ("Stage 9 - Underway", "Result:  Stopped at stage 9   "):
+            with self.subTest(stopped):
+                self.assertTrue(fault_verdicts.window_note_missing([stopped, nothing]))
+        self.assertTrue(fault_verdicts.window_note_missing([nothing]))
+
+    def test_a_run_done_is_said_in_the_tools_own_words(self):
+        runner = (Path(__file__).resolve().parents[2] / "tools/autoflash/runner.py").read_text(encoding="utf-8")
+        for said in ("Update complete!", "Conversion complete!"):
+            self.assertIn(f'"{said}"', runner)
+            self.assertTrue(fault_verdicts.RUN_DONE.search(said))
+
+
 class RunResultTests(unittest.TestCase):
     """How both suites read the last run in a scenario's log, and judge a device converted."""
 

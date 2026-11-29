@@ -564,7 +564,7 @@ tool's own by a unit test.
 | `pcoff` | the computer off for 30 s or 2 minutes, then its run started again |
 | `ctrlc-once` | Ctrl-C once, which must not stop the run (FAIL-STOPPED) |
 | `cancel` | Ctrl-C twice, then carrying on (`continue`), starting again from the beginning (`new`, the tool's `--new`), or choosing the other firmware (`switch`) |
-| `hangup` | the terminal window closed: the run must stop (FAIL-NOT-STOPPED), and the next must say why the last one stopped (FAIL-NO-NOTE) |
+| `hangup` | the terminal window closed: the run must stop (FAIL-NOT-STOPPED), and the next must say why the last one stopped (FAIL-NO-NOTE), unless the window closed once the run had ended - its log says it was complete, or its report Converted - and the next finds nothing to convert |
 | `corrupt` | a packet changed on its way, its checksum made good, so only the tool's and the device's own checks can tell; not at R2 (which only sees that Sonoff's firmware takes a connection) or U2 (which asks ESPHome its version and waits), as neither sends anything to change |
 | `diskfull` | the disk filling during the backup (C3): the run must never go on without all of it (FAIL-BAD-BACKUP) |
 | `fallback` | the device falls back to its own setup network and the person joins it unasked: the run must find it there and carry on |
