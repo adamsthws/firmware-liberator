@@ -873,7 +873,7 @@ def working(text: str, wait: str | None = None):
             if shown:
                 _s.working = None
                 if _s.working_drawn and _s.live and not _s.live_is_stage:
-                    sys.stdout.write("\r" + " " * _s.live + "\r")
+                    sys.stdout.write(_clear_notice() + "\r" + " " * _s.live + "\r")
                     sys.stdout.flush()
                     _s.live = 0
             if hinted:
@@ -1166,10 +1166,13 @@ def _tick_forever() -> None:
 
 
 def _notice_drawn() -> bool:
-    """Whether the ticker draws a Ctrl-C notice now: read from the signal
-    handler, so without the lock the interrupted code may hold."""
-    return (_s.concise and _s.ticker is not None and _s.stage is not None and not _s.paused
-            and not _s.held and not _s.blocks)
+    """Whether the ticker draws a Ctrl-C notice now: under the stage under
+    way's line, or a wait's outside any stage (working: the report being put
+    together, say) - drawn at once for it, not after WORKING_AFTER - and
+    takes it away again once it lapses. Read from the signal handler, so
+    without the lock the interrupted code may hold."""
+    return (_s.concise and _s.ticker is not None and not _s.paused and not _s.held and not _s.blocks
+            and (_s.stage is not None or _s.working is not None))
 
 
 def _notice_rows() -> list[str]:
@@ -1317,7 +1320,9 @@ def _hint_rows() -> list[str]:
 
 
 def _draw_working() -> None:
-    if time.monotonic() - _s.working_started < WORKING_AFTER:
+    # A first Ctrl-C's notice draws it at once: written into the rows instead
+    # (_notice_text), it would stay there after the wait.
+    if time.monotonic() - _s.working_started < WORKING_AFTER and not interrupt.notice():
         return
     if not _s.working_drawn:
         _break()
@@ -1327,9 +1332,16 @@ def _draw_working() -> None:
     frames = spinner_frames()
     spinner = frames[int((time.monotonic() - _s.working_started) / SPIN_EVERY) % len(frames)]
     line = _clip(f"{MARGIN}{_s.working} {spinner} ")
-    sys.stdout.write("\r" + line + " " * max(0, _s.live - len(line)))
+    # A first Ctrl-C's notice under it while it lasts, as under a stage's line
+    # (_draw_stage): seen, written into the rows during the report instead, it
+    # stayed on the final screen, with the blank rows around it.
+    rows = _notice_rows() if _s.draws_notice else []
+    notice = "".join(f"\n{row}\x1b[K" for row in rows) + (f"\x1b[{len(rows)}A\r" + line if rows else "")
+    clear = _clear_notice() if len(rows) < _s.notice_rows else ""
+    sys.stdout.write(clear + "\r" + line + " " * max(0, _s.live - len(line)) + notice)
     sys.stdout.flush()
     _s.live, _s.live_is_stage = len(line), False
+    _s.notice_rows = len(rows)
 
 
 def _clear_notice() -> str:
@@ -1410,7 +1422,7 @@ def _break() -> None:
             _s.after_stage = True
             _s.after_blank = False
         else:
-            sys.stdout.write("\r" + " " * _s.live + "\r")
+            sys.stdout.write(_clear_notice() + "\r" + " " * _s.live + "\r")
         sys.stdout.flush()
         _s.live = 0
 
