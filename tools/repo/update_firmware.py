@@ -788,6 +788,18 @@ def build_libretiny(builder: str, config_path: Path, version: str, workdir: Path
     (its layout) the build used, and the LibreTiny version."""
     config = as_built(config_path.read_text(encoding="utf-8"), version)
     (workdir / config_path.name).write_text(config, encoding="utf-8")
+
+    # Copy local external components into the Docker build directory.
+    local_components = config_path.parent / "components"
+    if local_components.is_dir():
+        import shutil
+        shutil.copytree(
+            local_components,
+            workdir / "components",
+            dirs_exist_ok=True,
+        )
+        print("  Copied local external components")
+
     print(f"  building {config_path.name} {version} (minutes; a first build downloads LibreTiny and its SDK)...")
     docker("run", "--rm", "-u", f"{os.getuid()}:{os.getgid()}", "-e", "HOME=/config",
            "-v", f"{workdir}:/config", builder, "compile", config_path.name)
