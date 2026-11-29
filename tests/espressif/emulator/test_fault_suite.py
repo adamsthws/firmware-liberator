@@ -2350,7 +2350,7 @@ class EndChecksTests(unittest.TestCase):
     def verdict(self, checks, relay=None, target="sonoff", route="esphome>sonoff",
                 result="Converted", runs="--- a run\n", fault="deviceoff", arg=1, step="R1", release=None,
                 meter="On: 230 V, 100 W; off: 0 V, 0 W", serial="", then=None, backup=False, logged="", putback=None,
-                events=()):
+                events=(), notes=None, now=(None, None)):
         # Back on Sonoff's the relay is switched through eWeLink; on any other
         # firmware the S60's emulated meter confirms it.
         relay = relay or ("Switches (through eWeLink)" if target == "sonoff" else "Switches (meter confirms)")
@@ -2376,7 +2376,9 @@ class EndChecksTests(unittest.TestCase):
             if backup:
                 (run.parents[2] / "sonoff-backup").mkdir()
             sc.memory = mock.Mock(note=mock.Mock(return_value={}))
+            sc.notes.update(notes or {})
             with mock.patch.object(fs, "RESULTS", tmp / "results.jsonl"), mock.patch.object(fs, "LOGS", tmp / "logs"), \
+                    mock.patch.object(sc, "esphome_now", return_value=now), \
                     mock.patch.object(fs, "sh"), mock.patch.object(sc, "leftovers", return_value=[]), \
                     mock.patch.object(sc, "names_seen", return_value=([], [])), \
                     mock.patch.object(sc, "dhcp_log", return_value=""), \
@@ -2386,6 +2388,13 @@ class EndChecksTests(unittest.TestCase):
 
     def test_a_run_whose_relay_switched_passes(self):
         self.assertEqual(self.verdict("True")["verdict"], "PASS")
+
+    def test_a_build_of_its_own_must_end_on_the_build_the_tool_gives_the_device(self):
+        own = {"own": "own", "refused": True, "refused_built": "own", "calibration": "c"}
+        with mock.patch.object(fs, "published_build", return_value="the motor's"):
+            self.assertEqual(self.verdict("True", target="esphome", route="esphome>esphome", step="start",
+                                          fault="ownbuild", arg="replaced", notes=own,
+                                          now=("the motor's", "c"))["verdict"], "PASS")
 
     def test_the_backup_line_of_a_run_begun_again_follows_its_backup_read(self):
         partial = f"--- a run\n    Backup:   Partial\n    Identity: {fs.SONOFF_IDENTITY['kept']}\n"
@@ -2561,7 +2570,7 @@ class OwnBuildTests(unittest.TestCase):
         with mock.patch.object(sc, "run_tool", return_value=0) as run, \
                 mock.patch.object(sc, "screen_result", return_value="Converted (already: nothing to convert)"), \
                 mock.patch.object(sc, "address", return_value="192.0.2.50"), \
-                mock.patch.object(sc, "in_computer", return_value=own), \
+                mock.patch.object(sc, "in_computer", return_value=own) as self.asked, \
                 mock.patch.object(sc, "esphome_now", side_effect=lambda: (next(builds), "stock store")), \
                 mock.patch.object(sc, "last_said", return_value=said), mock.patch.object(fs.time, "sleep"), \
                 mock.patch.object(fs.time, "time", side_effect=itertools.count(0, 10)), \
@@ -2582,6 +2591,30 @@ class OwnBuildTests(unittest.TestCase):
         sc, run, again, finish = self.go("2026-11-10 16:55:44 +0000", ["published"] * 100)
         self.assertEqual(finish.call_args.args[1], "NOT-FIRED")
         self.assertEqual(run.call_count, 1)
+
+    def test_a_motor_copys_own_build_is_made_from_and_replaced_by_the_motors(self):
+        # Seen: ownbuild-replaced FAIL-NOT-REPLACED on the Dual R3's motor
+        # copy, its own build made from the relays' build, then held to it,
+        # where --replace-own-build rightly put the motor's back.
+        dualr3 = kinds.find("sonoff-dualr3")
+        for drives, wanted in ((True, "motor"), (False, "relays")):
+            with self.subTest(drives=drives), mock.patch.object(fs, "DEVICE", dualr3), \
+                    mock.patch.object(fs, "drives_motor", return_value=drives):
+                self.go(None, ["published"])
+                self.assertEqual(self.asked.call_args.args[-1], wanted)
+                self.assertEqual(fs.published_build(), fs.espressif_images.image_pin(dualr3, drives)["built"])
+        self.assertNotEqual(*(fs.espressif_images.image_pin(dualr3, motor)["built"] for motor in (True, False)))
+
+    def test_a_device_drives_a_motor_as_its_sonoff_backup_says(self):
+        dualr3 = kinds.find("sonoff-dualr3")
+        with tempfile.NamedTemporaryFile() as flash, mock.patch.object(fs, "backup_flash", return_value=Path(flash.name)):
+            for settings, drives in (({"deviceMode": 2}, True), ({"deviceMode": fs.motor.SONOFF_RELAYS}, False),
+                                     (None, False)):
+                with self.subTest(settings=settings), mock.patch.object(fs, "DEVICE", dualr3), \
+                        mock.patch.object(fs.motor, "sonoff_settings", return_value=settings):
+                    self.assertIs(fs.drives_motor(), drives)
+            with mock.patch.object(fs, "DEVICE", kinds.SONOFF_S60):
+                self.assertFalse(fs.drives_motor())
 
     def test_the_end_is_judged_by_the_shared_own_build_problem(self):
         notes = {"own": "b", "refused": True, "refused_built": "b", "built_now": "b",

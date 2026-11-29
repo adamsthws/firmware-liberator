@@ -108,7 +108,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO))
-from tools.autoflash import kinds, output, records  # noqa: E402
+from tools.autoflash import kinds, motor, output, records  # noqa: E402
 from tools.autoflash.output import CTRL_C_LOGGED  # noqa: E402
 from tools.autoflash.report import SONOFF_IDENTITY  # noqa: E402
 from tools.repo import batch_workers, cpu_load, disk_space, emulator_instances, emulator_stats, fault_points, fault_status, fault_verdicts, fault_yield, own_build, prune_captures, scenario_times  # noqa: E402
@@ -3127,12 +3127,14 @@ class Scenario:
         code = ("from tools.autoflash import esphome, esphome_ota, kinds\n"
                 "from tools.autoflash.routes.espressif import images\n"
                 "from tools.repo import own_build\n"
-                "kind = kinds.find(sys.argv[2])\n"
+                "kind, motor = kinds.find(sys.argv[2]), sys.argv[3] == 'motor'\n"
                 "image, built = own_build.espressif(images.image_for(*esphome.api_wifi_details(sys.argv[1]), "
-                "kind=kind), images.image_pin(kind)['built'])\n"
+                "kind=kind, motor=motor), images.image_pin(kind, motor)['built'])\n"
                 "esphome_ota.upload(sys.argv[1], image, timeout=30)\n"
                 "print(json.dumps(built))")
-        own = self.in_computer(code, self.address(), DEVICE.key, timeout=600)
+        # Made from the build the device was given: a motor copy's is the motor's.
+        own = self.in_computer(code, self.address(), DEVICE.key, "motor" if drives_motor() else "relays",
+                               timeout=600)
         deadline = time.time() + 180
         while own and built != own and time.time() < deadline:
             time.sleep(5)
@@ -3717,7 +3719,7 @@ class Scenario:
             elif fault == "safemode" and "ESPHome in safe mode" not in ours:
                 special = "FAIL-TAKEN-FOR-PART-WAY"  # taken for an earlier release's run part way
             elif fault == "ownbuild" and (own_problem := own_build.problem(
-                    self.notes, espressif_images.image_pin(DEVICE)["built"])):
+                    self.notes, published_build())):
                 special = own_problem
             elif fault == "notemplate" and not converted_from_untemplated:
                 special = "FAIL-NOT-UNTEMPLATED"  # taken for something else
@@ -4084,12 +4086,34 @@ def stale_starts(todo):
     return stale
 
 
+def backup_flash():
+    """The device under test's Sonoff backup in this checkout's captures: its flash."""
+    return fault_verdicts.records_under(REPO) / MAC.replace(":", "-").lower() / "sonoff-backup/flash.bin"
+
+
+def drives_motor():
+    """Whether the device under test drives a motor, as the tool tells it from
+    its Sonoff backup (motor.drives): the ESPHome it is given is then the
+    motor's (images.image_pin's `motor`)."""
+    if not DEVICE.motor_mode:
+        return False
+    try:
+        return bool(motor.sonoff_motor(motor.sonoff_settings(backup_flash().read_bytes())))
+    except (OSError, ValueError, KeyError):
+        return False
+
+
+def published_build():
+    """When the ESPHome the tool gives the device under test was built, as
+    firmware.json pins it: what ownbuild-replaced must end on."""
+    return espressif_images.image_pin(DEVICE, drives_motor())["built"]
+
+
 def stub_ca():
     """The CA the stub serves this device, as emu.sh chooses it: an RSA one for
     a firmware trusting eWeLink's RSA CA. None while it is not made yet."""
-    source = fault_verdicts.records_under(REPO) / MAC.replace(":", "-").lower() / "sonoff-backup/flash.bin"
     try:
-        rsa = holds_rsa_ca(source.read_bytes())
+        rsa = holds_rsa_ca(backup_flash().read_bytes())
         return (EMU / ("stub-cloud-rsa" if rsa else "stub-cloud") / "ca.crt").read_bytes()
     except (OSError, ValueError):
         return None
