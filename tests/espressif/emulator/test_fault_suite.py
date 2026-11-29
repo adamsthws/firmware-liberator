@@ -1326,6 +1326,25 @@ class ScenarioTests(unittest.TestCase):
         self.assertEqual(image[0x20000], 0xE9)  # the app, in the first slot
         self.assertIn("tasmota>esphome:start:lostapp-factory", {sc["id"] for sc in fs.scenarios()})
 
+    def test_the_emulator_started_again_has_no_api_and_a_failed_start_is_the_harnesss(self):
+        # Seen: lostapp-factory NOT-FIRED on every device, emu.sh's own API
+        # refusing the database an earlier readout left in the state, and
+        # emu.sh exiting with nothing said.
+        sc = fs.Scenario(24, {"id": "x", "route": "tasmota>sonoff", "step": "start", "fault": "lostapp",
+                              "arg": "factory", "at": "start"}, "/dev/null")
+        with mock.patch.object(fs, "sh", return_value=mock.Mock(returncode=0, stdout="", stderr="")) as sh:
+            sc.switch_on()
+        self.assertIn("--no-api", sh.call_args.args)
+        self.assertIn("--instance=24", sh.call_args.args)
+        failed = mock.Mock(returncode=1, stdout="", stderr="duplicate column name: question")
+        with mock.patch.object(fs, "sh", return_value=failed), \
+                self.assertRaisesRegex(RuntimeError, "exited 1: duplicate column name: question"):
+            sc.switch_on()
+
+    def test_tasmota_put_back_is_told_by_the_tools_own_line(self):
+        code = (Path(__file__).resolve().parents[3] / "tools/autoflash/routes/espressif/tasmota.py")
+        self.assertIn(fs.TASMOTA_UPLOADED, code.read_text(encoding="utf-8"))
+
     def test_a_legacy_run_goes_without_firmware_and_the_next_with_it(self):
         with tempfile.TemporaryDirectory() as tree:
             (Path(tree) / "tools").mkdir()
@@ -2341,6 +2360,22 @@ class EndChecksTests(unittest.TestCase):
 
     def test_a_run_whose_relay_switched_passes(self):
         self.assertEqual(self.verdict("True")["verdict"], "PASS")
+
+    def test_tasmota_missing_is_put_back_on_the_way_to_tasmota_and_gone_through_on_the_others(self):
+        # Seen: tasmota>sonoff and tasmota>esphome FAIL-NOT-PUT-BACK, though
+        # the installer went through the safeboot (L2) and converted them.
+        uploaded = f"[10:00:02] {fs.TASMOTA_UPLOADED} in 30.1s\n"
+        lost = dict(fault="lostapp", step="start")
+        for target in ("sonoff", "esphome"):
+            with self.subTest(target):
+                self.assertEqual(self.verdict("True", target=target, route=f"tasmota>{target}", arg="factory",
+                                              **lost)["verdict"], "PASS")
+        self.assertEqual(self.verdict("True", target="tasmota", route="tasmota>tasmota", arg="factory",
+                                      **lost)["verdict"], "FAIL-NOT-PUT-BACK")
+        self.assertEqual(self.verdict("True", target="tasmota", route="tasmota>tasmota", arg="factory",
+                                      logged=uploaded, **lost)["verdict"], "PASS")
+        self.assertEqual(self.verdict("True", target="tasmota", route="tasmota>tasmota", arg="switched",
+                                      logged=uploaded, **lost)["verdict"], "FAIL-REPLACED")
 
     def elsewhere(self, said, backup=True, logged=""):
         return self.verdict("True", target="esphome", route="sonoff>esphome", step="D5", fault="crash",

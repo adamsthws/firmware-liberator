@@ -753,8 +753,13 @@ the three firmwares:
   (bootloader, partition table and app, for a serial flasher) is uploaded
   through Tasmota's page, as a person who once asked about it had done.
   Tasmota switches to its safeboot for a file that big, the safeboot writes
-  it over Tasmota, and the device starts the safeboot from then on. The tool
-  must put Tasmota back (FAIL-NOT-PUT-BACK). In `lostapp-switched` the device
+  it over Tasmota, and the device starts the safeboot from then on. Run to
+  Tasmota, the tool must put Tasmota back (FAIL-NOT-PUT-BACK); run to ESPHome
+  or Sonoff's firmware, it sends its installer through the safeboot as from
+  any Tasmota, and must convert the device. The suite writes the image over
+  Tasmota itself, with the emulator off, as a real safeboot would: the one
+  in the emulator was seen to say the upload worked and write nothing. In
+  `lostapp-switched` the device
   is only switched to its safeboot, Tasmota unharmed, and must be started
   again, never written over (FAIL-REPLACED).
 - **Without its template** (`notemplate-generic`). The saved Tasmota is given

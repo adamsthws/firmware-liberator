@@ -1930,6 +1930,26 @@ FIRED_NOTE = {("ownnet", "cut"): "cut_after_upload", ("ownnet", "dropupload"): "
               ("ownbuild", "replaced"): "own"}
 
 
+# Official Tasmota uploaded to its safeboot (tasmota.py's upload, as T1 and F2 make it).
+TASMOTA_UPLOADED = "Official Tasmota (app0) uploaded"
+
+
+def lostapp_problem(arg, target, logs):
+    """lostapp: what the runs since the device was left on Tasmota's safeboot
+    (`logs`) did wrong, or None. Its own Tasmota, there all along
+    (lostapp-switched), is never written over with Tasmota again
+    (FAIL-REPLACED). Tasmota missing (lostapp-factory), a run to Tasmota puts
+    it back (T1, else FAIL-NOT-PUT-BACK); a run to ESPHome or Sonoff's
+    firmware sends the installer through the safeboot instead (L2), and is
+    judged by whether it converted."""
+    uploaded = TASMOTA_UPLOADED in logs
+    if arg == "switched" and uploaded:
+        return "FAIL-REPLACED"
+    if arg == "factory" and target == "tasmota" and not uploaded:
+        return "FAIL-NOT-PUT-BACK"
+    return None
+
+
 def given_problem(sc, notes):
     """ownnet-given: the run gave the installer the Wi-Fi on its own network,
     but the installer never joined with it (FAIL-NOT-JOINED). A run that never
@@ -2850,18 +2870,18 @@ class Scenario:
                            f"{device}/u2?fsz={factory.stat().st_size}", timeout=320).stdout
             self.notes["upload_page"] = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", page))[-300:]
             self.say(f"LOSTAPP: it answered: {self.notes['upload_page'][-120:]}")
-            # The emulated Tasmota 15.6.0 safeboot says the upload worked and
-            # writes nothing (app0 is unchanged after it); a real one
-            # writes the image over Tasmota as it arrives, and checks it only
-            # at the end. That, as it is on such a device: the device off, the
-            # image where Tasmota was, and on again.
+            # Seen with Tasmota 15.6.0's safeboot in the emulator: it says the
+            # upload worked and writes nothing (app0 unchanged after it); a
+            # real one writes the image over Tasmota as it arrives, and checks
+            # it only at the end. That, as it is on such a device, whichever
+            # safeboot the emulator runs: the device off, the image where
+            # Tasmota was, and on again.
             sh("docker", "stop", name(self.n), timeout=120)
             with open(self.state / "flash.bin", "r+b") as flash:
                 flash.seek(APP0_OFFSET)
                 flash.write(factory.read_bytes())
             self.say("LOSTAPP: off; the image written over Tasmota (app0), as a real safeboot does; on again")
-            sh(str(REPO / "tools/espressif/emulator/emu.sh"), *(["--stub-cloud"] if STUB_CLOUD else ["--cloud", "--yes"]),
-               "--detach", f"--device={MAC}", f"--instance={self.n}", timeout=300)
+            self.switch_on()
         else:
             self.say("LOSTAPP: switched off and on")
             self.ex(DEVICE_CMD, "restart")
@@ -2872,6 +2892,20 @@ class Scenario:
         self.notes["stuck_on_safeboot"] = True
         results[-1] = (results[-1][0], "on Tasmota's safeboot, Tasmota missing")
         return self.again(results, self.target, [])
+
+    def switch_on(self):
+        """The emulator started again on its device's flash as it is, as
+        unattended-test.sh starts it: detached, with no API of emu.sh's own,
+        which would outlive the scenario (each run starts its own). Raises,
+        with what emu.sh said, where it does not start: the scenario is then
+        the harness's error, not a fault that never fired."""
+        started = sh(str(REPO / "tools/espressif/emulator/emu.sh"),
+                     *(["--stub-cloud"] if STUB_CLOUD else ["--cloud", "--yes"]),
+                     "--detach", "--no-api", f"--device={MAC}", f"--instance={self.n}", timeout=300)
+        if started.returncode:
+            said = (started.stdout + started.stderr).strip()[-2000:]
+            self.say(f"HARNESS: emu.sh exited {started.returncode} starting the emulator again: {said}")
+            raise RuntimeError(f"emu.sh exited {started.returncode}: {said}")
 
     def address(self):
         """The device's address on the home network, as its router gave it:
@@ -3637,10 +3671,9 @@ class Scenario:
                 special = "FAIL-UNEXPECTED"
             elif (problem := self.handling_problem(results, converted)) and problem == "NO-TRAFFIC":
                 special = problem
-            elif fault == "lostapp" and (arg == "switched") == ("Official Tasmota (app0) uploaded" in "".join(
-                    t for m, _, t in run_logs(self.state) if m >= self.started)):  # not the saved device's own
-                # Its own Tasmota, there all along, written over - or none there, not put back.
-                special = "FAIL-REPLACED" if arg == "switched" else "FAIL-NOT-PUT-BACK"
+            elif fault == "lostapp" and (problem := lostapp_problem(arg, self.target, "".join(
+                    t for m, _, t in run_logs(self.state) if m >= self.started))):  # not the saved device's own
+                special = problem
             elif fault in ("blips", "lossy") and converted and (self.runs_since_set_up(results) > 1 or any(
                     "That may have been the network - trying again" in t
                     for m, _, t in run_logs(self.state) if m >= self.started)):
