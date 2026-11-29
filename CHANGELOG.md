@@ -230,6 +230,15 @@ check.
 - A conversion whose command to fetch the installer eWeLink turned down, for
   any reason but a device busy with an update, says so and to try again in a
   few minutes. Before, it put that down to this computer's firewall.
+- The end-of-run check of a device on ESPHome waits for it, as on Tasmota
+  and OpenBeken below, when it stops answering part way through. Before, its
+  relay was reported as did not switch. On any of them, a device that does
+  not come back within 4 minutes is reported as could not be checked.
+- The end-of-run check of a device on Tasmota or OpenBeken waits for the
+  device again when it stops answering part way through - its Wi-Fi gone for
+  a minute or two, say - and carries on once it is back. Before, only a
+  device gone as the check began was waited for, and one gone part way was
+  reported as could not be checked.
 
 ## 3.3.0
 

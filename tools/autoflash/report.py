@@ -531,27 +531,59 @@ def checking(metered: bool) -> str:
     return "Checking the relay and power meter..." if metered else "Checking the relay..."
 
 
+class Unanswered(Exception):
+    """The device did not answer a check's wait for it (answer_wait): the check
+    ends there, not checked, as no switch or reading tried again catches it."""
+
+
+def answer_wait(wait: Callable[[], float]) -> None:
+    """Wait for a device gone from the end-of-run check, as it began or part
+    way through: `wait()` blocks until the device answers, for ANSWER_WAIT at
+    most, and gives the seconds it took, or raises DeviceError. A wait that
+    times out raises Unanswered, so a device gone for good is waited for once
+    in a check, not again for every try at each switch and reading."""
+    try:
+        waited = wait()
+    except DeviceError as exc:
+        raise Unanswered(str(exc)) from exc
+    if waited >= 1:
+        output.say(f"    The device answered again after {waited:.0f}s.")
+
+
 def check_hardware(ctx: Context) -> dict[str, str]:
     """Switch the relay to the other state and back - two switches - reading the
     meter after each, so one reading is with it on and one with it off.
 
     Whatever is plugged into the device is switched for a few seconds, without
     asking: the run has just finished, and the device ends as it started. A device
-    that lost power or its Wi-Fi as the run ended is waited for first.
+    that lost power or its Wi-Fi as the run ended is waited for first, and one
+    that stops answering part way through is waited for again (answer_wait),
+    its command then sent again: each reads or sets a state, so is harmless
+    sent twice. A wait that times out ends the check, not checked.
     """
     device = ctx.device
+
+    def answers() -> None:
+        answer_wait(lambda: device.wait_reachable(timeout=ANSWER_WAIT))
+
+    def command(text: str) -> Any:
+        try:
+            return device.command(text)
+        except (DeviceError, OSError):
+            answers()
+            return device.command(text)
 
     def state(reply: Any) -> str:
         # POWER, or POWER1 on a template with more than one relay.
         return str(reply.get("POWER", reply.get("POWER1", ""))).upper() if isinstance(reply, dict) else ""
 
     def switch(on: bool) -> bool:
-        return state(device.command(f"Power {'ON' if on else 'OFF'}")) == ("ON" if on else "OFF")
+        return state(command(f"Power {'ON' if on else 'OFF'}")) == ("ON" if on else "OFF")
 
     metered = has_meter(ctx)
 
     def energy() -> dict[str, Any] | None:
-        status = device.command("Status 10")
+        status = command("Status 10")
         found = status.get("StatusSNS", {}).get("ENERGY") if isinstance(status, dict) else None
         return found if isinstance(found, dict) else None
 
@@ -563,14 +595,15 @@ def check_hardware(ctx: Context) -> dict[str, str]:
 
     output.say(checking(metered))
     try:
-        waited = device.wait_reachable(timeout=ANSWER_WAIT)
-        if waited >= 1:
-            output.say(f"    The device answered again after {waited:.0f}s.")
-        was_on = state(device.command("Power")) == "ON"
+        answers()
+        was_on = state(command("Power")) == "ON"
         switched = switched_to(lambda: switch(not was_on))
         first = meter(off=was_on)
         restored = switched_to(lambda: switch(was_on))
         second = meter(off=not was_on)
+    except Unanswered:
+        output.say(f"    The device did not answer the check within {ANSWER_WAIT:.0f}s.")
+        return said(UNCHECKED, metered)
     except (DeviceError, OSError, ValueError) as exc:
         output.say(f"    The device did not answer the check: {exc}")
         return said(UNCHECKED, metered)
@@ -598,29 +631,48 @@ def said(result: dict[str, str], metered: bool = True) -> dict[str, str]:
 
 
 def check_esphome_hardware(ctx: Context) -> dict[str, str]:
-    """check_hardware's two switches and two readings, through ESPHome's web API."""
+    """check_hardware's two switches and two readings, through ESPHome's web
+    API. Its requests give None, not an error, from a device gone: a switch
+    or reading that comes to nothing while the relay gives no state either
+    is the device gone, waited for as check_hardware's is (answer_wait), and
+    tried again once it is back - not a relay that did not switch."""
     host = ctx.state.input("device_ip")
     metered = has_meter(ctx)
     output.say(checking(metered))
-    started = time.monotonic()
-    was_on = esphome.relay(host)
-    while was_on is None and time.monotonic() - started < ANSWER_WAIT:   # still starting, perhaps
-        time.sleep(5)
-        was_on = esphome.relay(host)
-    if was_on is None:
-        output.say(f"    The device did not answer the check within {ANSWER_WAIT:.0f}s.")
-        return said(UNCHECKED, metered)
+    found: dict[str, bool] = {}
+
+    def relay_answers() -> float:
+        started = time.monotonic()
+        while (state := esphome.relay(host)) is None:   # still starting, perhaps, or gone
+            if time.monotonic() - started >= ANSWER_WAIT:
+                raise DeviceError(f"{host} did not answer within {ANSWER_WAIT:.0f}s")
+            time.sleep(5)
+        found["relay"] = state
+        return time.monotonic() - started
+
+    def answering(call: Callable[[], Any]) -> Any:
+        result = call()
+        if not result and esphome.relay(host) is None:
+            answer_wait(relay_answers)
+            result = call()
+        return result
 
     def meter(off: bool) -> dict[str, Any] | None:
         if not metered:
             return None
         time.sleep(METER_SETTLE)
-        read = lambda: read_again(lambda: esphome.meter(host) or None)   # noqa: E731
+        read = lambda: read_again(lambda: answering(lambda: esphome.meter(host)) or None)   # noqa: E731
         return settled_off(read) if off else read()
-    switched = switched_to(lambda: esphome.switch_relay(host, not was_on))
-    first = meter(off=was_on)
-    restored = switched_to(lambda: esphome.switch_relay(host, was_on))
-    second = meter(off=not was_on)
+    try:
+        answer_wait(relay_answers)
+        was_on = found["relay"]
+        switched = switched_to(lambda: answering(lambda: esphome.switch_relay(host, not was_on)))
+        first = meter(off=was_on)
+        restored = switched_to(lambda: answering(lambda: esphome.switch_relay(host, was_on)))
+        second = meter(off=not was_on)
+    except Unanswered:
+        output.say(f"    The device did not answer the check within {ANSWER_WAIT:.0f}s.")
+        return said(UNCHECKED, metered)
     on, off = (second, first) if was_on else (first, second)
     return said(describe_hardware(switched, restored, on, off, metered))
 
