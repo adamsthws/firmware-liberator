@@ -278,8 +278,11 @@ again**: keep a copy of `captures/devices/` somewhere safe.
 | `emulation/legacy/`, `emulation/cache/`, `emulation/stub-cloud/` | earlier releases' trees, the QEMU fork's source, the cloud stub's own CA | the suite, `emu.sh` (a new CA means the saved stub devices are made again) |
 
 `python3 tools/repo/prune_captures.py` lists what can be made again and has
-not been used for a while, and removes it with `--delete`. It never removes a
-backup. `--trees FOLDER` does the same for the old checkouts of this
+not been used for a while, and removes it with `--delete`. It never touches a
+device's original backup (`captures/devices/`) or a readout
+(`captures/flash-readout/`), and removes another backup, in an emulator's
+folders, only where it is a copy of the original, each file the same by its
+SHA-256. `--trees FOLDER` does the same for the old checkouts of this
 repository in FOLDER, and `--images` for old emulator images
 ([testing.md](testing.md#the-fault-suites)).
 
