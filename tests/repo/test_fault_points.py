@@ -174,6 +174,67 @@ class WatchTests(unittest.TestCase):
                          "event began (step R2) then 40% moved then serial 'APP: Restarting'")
 
 
+class MovingAgainTests(unittest.TestCase):
+    """A double's second fault: the transfer the first landed in, moving again
+    by data that moved after the first was over (moving_again)."""
+
+    BACK = 1000.0
+
+    def reached(self, events, before=990.0):
+        mark = fault_points.moving_again(events, before, self.BACK)
+        watch = fault_points.Watch([mark], None, since=self.BACK, events_of=lambda: events)
+        return watch.poll()
+
+    def test_the_transfer_the_first_landed_in_told_moving_after_the_fault(self):
+        events = [{"at": 980.0, "event": "moved", "what": "esphome", "percent": 40},
+                  {"at": 1010.0, "event": "moved", "what": "esphome", "percent": 45}]
+        self.assertEqual(self.reached(events), "reached")
+
+    def test_a_share_told_just_after_the_fault_may_be_of_data_from_before_it(self):
+        # Seen: onward's fetch counts what the device asked for, and tells it
+        # at its next look, up to output.MOVED_POLL later: told 0.3 s after
+        # the device was back, the share was of what it fetched before the
+        # cut, and the second came in OpenBeken's start, nothing fetched again.
+        from tools.autoflash import output
+        events = [{"at": 980.0, "event": "moved", "what": "esphome", "percent": 40},
+                  {"at": self.BACK + 0.3, "event": "moved", "what": "esphome", "percent": 45}]
+        self.assertEqual(self.reached(events), "waiting")
+        for told in (self.BACK + output.MOVED_POLL, self.BACK + 2 * output.MOVED_POLL):
+            events[1]["at"] = told
+            self.assertEqual(self.reached(events), "waiting", told)
+        events[1]["at"] = self.BACK + 2 * output.MOVED_POLL + 0.1
+        self.assertEqual(self.reached(events), "reached")
+
+    def test_another_transfer_told_as_the_fault_lasted_is_not_the_one_it_landed_in(self):
+        # A readout's reader's own download, past the share, as the device
+        # was off: its moving again is not the read going on.
+        events = [{"at": 980.0, "event": "moved", "what": "read", "percent": 40},
+                  {"at": 995.0, "event": "moved", "what": "download", "percent": 90}]
+        self.assertEqual(fault_points.moving_again(events, 990.0, self.BACK)["what"], "read")
+        events.append({"at": 1010.0, "event": "moved", "what": "download", "percent": 95})
+        self.assertEqual(self.reached(events), "waiting")
+        events.append({"at": 1011.0, "event": "moved", "what": "read", "percent": 5})
+        self.assertEqual(self.reached(events), "reached")   # read again from its start, say
+
+    def test_with_nothing_moved_before_any_transfer_counts(self):
+        mark = fault_points.moving_again([], 990.0, self.BACK)
+        self.assertNotIn("what", mark)
+        self.assertEqual(self.reached([{"at": 1010.0, "event": "moved", "what": "x", "percent": 5}]), "reached")
+
+    def test_an_event_mark_after_a_moment(self):
+        mark = {"event": "phase", "phase": "template", "after": 1000.0}
+        self.assertFalse(fault_points.matches(mark, {"at": 999.0, "event": "phase", "phase": "template"}))
+        self.assertTrue(fault_points.matches(mark, {"at": 1001.0, "event": "phase", "phase": "template"}))
+        self.assertTrue(fault_points.describe([mark]).startswith("event phase (phase template) after "))
+
+    def test_a_moved_mark_after_a_moment_says_so(self):
+        # In a NOT-REACHED's notes: only data told after the moment counted.
+        mark = fault_points.moving_again([{"at": 980.0, "event": "moved", "what": "esphome", "percent": 40}],
+                                         990.0, self.BACK)
+        self.assertRegex(fault_points.describe([mark]), r"^0% of esphome moved after \d\d:\d\d:\d\d$")
+        self.assertRegex(fault_points.describe([{"moved": 0, "after": self.BACK}]), r"^0% moved after ")
+
+
 class InEmulatorTests(unittest.TestCase):
     """The watch run by the emulator's own Python, acting at its point itself."""
 

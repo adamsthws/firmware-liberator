@@ -317,6 +317,12 @@ def event(name: str, **fields: object) -> None:
 
 # How finely a transfer's share is told (moved): in steps of this many percent.
 MOVED_STEP = 5
+# How often a transfer counted by looking, not as it goes, is looked at
+# (routes/beken/onward.serve_to_device: what the device has fetched so far):
+# its "moved" event may come up to this long after the data it tells of
+# moved. A fault suite that wants data moved after a moment counts only a
+# share told later than that (tools/repo/fault_points.moving_again).
+MOVED_POLL = 2.0
 
 
 class MovedShare:

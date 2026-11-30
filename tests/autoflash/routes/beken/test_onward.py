@@ -10,7 +10,7 @@ from unittest import mock
 
 from tests.autoflash.test_openbeken import FakeOpenBeken
 from tests.autoflash.routes.beken.test_beken import a_context
-from tools.autoflash import errors, failures, handover, openbeken, report, routes, state, unlock
+from tools.autoflash import errors, failures, handover, openbeken, output, report, routes, state, unlock
 from tools.autoflash.routes import beken, update
 from tools.autoflash.routes.beken import images, onward
 from tools.beken import uf2
@@ -203,7 +203,10 @@ class ServeToDeviceTests(unittest.TestCase):
             def server_close(self):
                 test.closed.append("close")
 
+        self.pauses = []
+
         def sleep(seconds):
+            self.pauses.append(seconds)
             self.clock += seconds
 
         def monotonic():
@@ -255,6 +258,14 @@ class ServeToDeviceTests(unittest.TestCase):
         # A device that asks within FIRST_BYTE_WAIT is not restarted.
         self.assertEqual(self.serve([0] * 5 + [5]), 10.0)
         self.unstick.assert_not_called()
+
+    def test_what_the_device_fetched_is_looked_at_as_often_as_the_fault_suites_count_on(self):
+        # A share is told at the next look: a fault suite counts data as
+        # moved after a moment only from a share told later than this past
+        # it (fault_points.moving_again), so the two are one constant.
+        with mock.patch.object(output, "MOVED_POLL", 0.25):   # by the constant's name, not its value
+            self.serve([1, 2, 5])
+        self.assertEqual(set(self.pauses), {0.25})
 
     def test_a_device_part_way_through_is_never_restarted(self):
         self.serve([1] * 30 + [5])

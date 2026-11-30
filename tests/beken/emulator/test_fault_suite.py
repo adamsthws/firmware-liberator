@@ -934,68 +934,174 @@ class OwnBuildScenarioTests(unittest.TestCase):
 
 
 class DoubleCutTests(unittest.TestCase):
-    """A double's second cut as the run under way sends its command again."""
+    """A double's second fault, in the run under way, as its step's data moves
+    again after the first (second_cut)."""
 
-    def cut(self, looks_at, ended_after=None, arg="deviceoff-1"):
-        """`looks_at`: the run's events at each look, as (name, fields) lists."""
+    def cut(self, before, after, ended_after=None, arg="deviceoff-1", step="N2", ends=None, during=(), stale=()):
+        """`before`, the run's events up to the first fault; `during`, those
+        as it lasted; `stale`, those told just after it was over, of data
+        counted before it (onward's fetch, output.MOVED_POLL); `after`, those
+        once it is over, each as (name, fields)."""
         from unittest import mock
-        seen = iter(looks_at)
-        last = [[]]
-
-        def last_events():
-            last[0] = next(seen, last[0])
-            return happened(*last[0])
+        now = time.time()
+        earlier = ([dict(item, at=now - 10) for item in happened(*before)]
+                   + [dict(item, at=now - 2) for item in happened(*during)])
+        later = ([dict(item, at=now + 0.3) for item in happened(*stale)]
+                 + [dict(item, at=now + 3600) for item in happened(*after)])
         looks = [0]
 
-        def poll():
+        def last_events():
             looks[0] += 1
+            return earlier if looks[0] == 1 else earlier + later
+
+        def poll():
             return 0 if ended_after is not None and looks[0] > ended_after else None
         instance = SimpleNamespace(last_events=last_events, state=Path("/nonexistent"))
         notes = {}
-        sc = {"route": "sonoff>openbeken", "step": "B2", "at": 40, "fault": "double", "arg": arg}
+        sc = {"route": "sonoff>openbeken", "step": step, "at": 40, "fault": "double", "arg": arg}
         with mock.patch.object(fault_suite, "inject") as injected, mock.patch.object(fault_suite.time, "sleep"):
-            done = fault_suite.cut_as_sent_again(instance, SimpleNamespace(poll=poll), sc, notes)
+            done = fault_suite.second_cut(instance, SimpleNamespace(poll=poll), sc, notes, now - 5,
+                                          ends or {"event": "done", "step": step})
         return done, notes, injected
 
-    def test_the_second_cut_comes_as_the_same_run_sends_again(self):
-        # Seen: once the sender sent a lost command again itself, the first run
-        # converted, no run again came, and every double was NOT-FIRED.
-        sent = [("began", {"step": "B2"}), ("phase", {"phase": "serving"})]
-        again = sent + [("resent", {"attempt": 2}), ("moved", {"what": "firmware", "percent": 40})]
-        done, notes, injected = self.cut([sent, sent, again])
+    FIRST = [("began", {"step": "N2"}), ("moved", {"what": "esphome", "percent": 40})]
+
+    def test_the_second_comes_as_the_data_moves_again_with_nothing_sent_again(self):
+        # Seen: the installer's write rode out the first cut, nothing sent
+        # again, and the step was over before a resend waited for a minute
+        # would have been given up: no second cut, NOT-FIRED.
+        done, notes, injected = self.cut(self.FIRST, [("moved", {"what": "esphome", "percent": 45}),
+                                                      ("done", {"step": "N2"})])
         self.assertTrue(done)
         self.assertTrue(notes["second_cut"])
         injected.assert_called_once()
+        self.assertEqual(injected.call_args.args[1:3], ("deviceoff", 1))
 
-    def test_one_ridden_out_with_nothing_sent_again_gets_the_second_as_the_step_goes_on(self):
-        # Seen: an outage at B2, the device fetching on - no command sent again,
-        # the run converted, and the double was NOT-FIRED.
-        from unittest import mock
-        with mock.patch.object(fault_suite, "RESENT_WITHIN", 0.2):
-            done, notes, injected = self.cut([[("began", {"step": "B2"})]])
+    def test_one_sent_again_gets_the_second_as_it_is_fetched_again(self):
+        first = [("began", {"step": "B2"}), ("moved", {"what": "firmware", "percent": 40})]
+        done, notes, injected = self.cut(first, [("resent", {"attempt": 2}),
+                                                 ("moved", {"what": "firmware", "percent": 5})], step="B2")
         self.assertTrue(done)
-        self.assertTrue(notes["second_cut"])
         injected.assert_called_once()
 
-    def test_an_outage_twice_running_needs_nothing_sent_again(self):
-        # Not an earlier transfer's share: from the step's own start.
-        earlier = ("moved", {"what": "firmware", "percent": fault_suite.DOUBLE_AT})
-        done, notes, injected = self.cut([[earlier, ("began", {"step": "B2"}),
-                                           ("moved", {"percent": fault_suite.DOUBLE_AT})]], arg="outage-30")
+    def test_an_outage_gets_the_second_as_the_device_fetches_on(self):
+        done, _, injected = self.cut(self.FIRST, [("moved", {"what": "esphome", "percent": 45})], arg="outage-30")
         self.assertTrue(done)
-        done, _, _ = self.cut([[earlier, ("began", {"step": "B2"}), ("done", {"step": "B2"})]], arg="outage-30")
-        self.assertFalse(done)
-        injected.assert_called_once()
         self.assertEqual(injected.call_args.args[1:3], ("outage", 30))
-        done, _, injected = self.cut([[("began", {"step": "B2"}), ("done", {"step": "B2"})]], arg="outage-30")
-        self.assertFalse(done)   # the step over before it: left to a run that tries it again
+
+    def test_another_transfer_moving_is_not_the_step_going_on(self):
+        # Seen: a readout's reader's own download taking the second at once,
+        # the device still off.
+        first = [("phase", {"phase": "read"}), ("moved", {"what": "read", "percent": 40})]
+        done, _, injected = self.cut(first, [("moved", {"what": "download", "percent": 90}),
+                                             ("phase", {"phase": "back"})],
+                                     step="read", ends={"event": "phase", "phase": "back"})
+        self.assertFalse(done)
         injected.assert_not_called()
 
-    def test_a_run_that_ends_without_sending_again_leaves_it_to_the_next(self):
-        done, notes, injected = self.cut([[("began", {"step": "B2"})]], ended_after=3)
+    def test_moved_before_the_first_was_over_is_not_the_step_going_on(self):
+        # A share told as the power went, say: from the moment it is back.
+        done, _, injected = self.cut(self.FIRST, [("done", {"step": "N2"})],
+                                     during=[("moved", {"what": "esphome", "percent": 45})])
+        self.assertFalse(done)
+        injected.assert_not_called()
+
+    def test_a_share_told_just_after_the_fault_of_data_from_before_it_is_not_the_step_going_on(self):
+        # Seen at openbeken>esphome:O1:double-deviceoff-1: onward's fetch
+        # tells what the device fetched at its next look, 2 s on, and the
+        # share it fetched before the cut, told 0.3 s into OpenBeken's start,
+        # took the second though nothing had been fetched again.
+        first = [("began", {"step": "O1"}), ("moved", {"what": "ESPHome", "percent": 40})]
+        done, notes, injected = self.cut(first, [("done", {"step": "O1"})], step="O1",
+                                         stale=[("moved", {"what": "ESPHome", "percent": 45})])
         self.assertFalse(done)
         self.assertNotIn("second_cut", notes)
         injected.assert_not_called()
+        # Fetched again, and told later: the step going on.
+        done, _, injected = self.cut(first, [("moved", {"what": "ESPHome", "percent": 50})], step="O1",
+                                     stale=[("moved", {"what": "ESPHome", "percent": 45})])
+        self.assertTrue(done)
+
+    def test_another_transfer_told_as_the_first_lasted_is_not_the_one_it_landed_in(self):
+        # The reader's own download, its share told as the device was off:
+        # not the transfer the first landed in, whose moving again counts.
+        first = [("phase", {"phase": "read"}), ("moved", {"what": "read", "percent": 40})]
+        done, _, injected = self.cut(first, [("moved", {"what": "download", "percent": 95}),
+                                             ("phase", {"phase": "back"})],
+                                     during=[("moved", {"what": "download", "percent": 90})],
+                                     step="read", ends={"event": "phase", "phase": "back"})
+        self.assertFalse(done)
+        injected.assert_not_called()
+
+    def test_the_step_over_first_leaves_it_to_the_next_run(self):
+        done, notes, injected = self.cut(self.FIRST, [("done", {"step": "N2"})])
+        self.assertFalse(done)
+        self.assertNotIn("second_cut", notes)
+        injected.assert_not_called()
+
+    def test_the_step_done_as_the_first_lasted_leaves_it_to_the_next_run(self):
+        # Its end told before the first was over is looked for too: data told
+        # moving after is not the step going on.
+        done, notes, injected = self.cut(self.FIRST, [("moved", {"what": "esphome", "percent": 45})],
+                                         during=[("done", {"step": "N2"})])
+        self.assertFalse(done)
+        self.assertNotIn("second_cut", notes)
+        injected.assert_not_called()
+
+    def test_data_told_moving_after_the_run_ended_is_not_its_step_going_on(self):
+        # Both in one look, the run's end told first: the share is not this
+        # run's step going on, and the second would land after its run.
+        done, notes, injected = self.cut(self.FIRST, [("ended", {}), ("moved", {"what": "esphome", "percent": 45})])
+        self.assertFalse(done)
+        self.assertNotIn("second_cut", notes)
+        injected.assert_not_called()
+
+    def test_a_run_that_ends_first_leaves_it_to_the_next(self):
+        done, notes, injected = self.cut(self.FIRST, [], ended_after=3)
+        self.assertFalse(done)
+        self.assertNotIn("second_cut", notes)
+        injected.assert_not_called()
+
+
+class DoubleStepTests(unittest.TestCase):
+    """A double at a conversion's step: its second looked for in the run under
+    way until the step ends (second_cut), else brought in the run after."""
+
+    def outcome(self, brought):
+        from unittest import mock
+        sc = {"id": "x", "route": "sonoff>esphome", "step": "N2", "fault": "double", "arg": "deviceoff-1", "at": 40}
+        order = []
+        instance = SimpleNamespace(tool=lambda *a, **k: order.append("run") or SimpleNamespace(poll=lambda: None),
+                                   last_state=lambda: {}, last_log=lambda: "", runs=lambda: [], run_texts=list,
+                                   last_events=list)
+        converted = iter([False, True])
+
+        def second(instance, run, sc, notes, cut_at, ends):
+            order.append(("second_cut", ends))
+            if brought:
+                notes["second_cut"] = True
+            return brought
+        with mock.patch.object(fault_suite, "wait_for_step", return_value=True), \
+                mock.patch.object(fault_suite, "at_point", return_value="reached"), \
+                mock.patch.object(fault_suite, "inject", side_effect=lambda *a, **k: order.append("fault")), \
+                mock.patch.object(fault_suite, "second_cut", side_effect=second), \
+                mock.patch.object(fault_suite, "finish"), mock.patch.object(fault_suite, "recover"), \
+                mock.patch.object(fault_suite.time, "sleep"), \
+                mock.patch.object(fault_suite, "converted", side_effect=lambda log: next(converted, True)):
+            notes = {}
+            outcome = fault_suite.step_scenario(instance, sc, "esphome", Path("tool.log"), notes)
+        return outcome, order, notes
+
+    def test_the_second_is_looked_for_in_the_run_under_way_until_its_step_is_done(self):
+        outcome, order, notes = self.outcome(brought=True)
+        self.assertEqual(order, ["run", "fault", ("second_cut", {"event": "done", "step": "N2"}), "run"])
+        self.assertTrue(notes["second_cut"])
+        self.assertEqual(outcome["verdict"], "PASS")
+
+    def test_the_step_over_first_the_run_after_brings_it(self):
+        outcome, order, notes = self.outcome(brought=False)
+        self.assertEqual(order, ["run", "fault", ("second_cut", {"event": "done", "step": "N2"}), "run", "fault"])
+        self.assertTrue(notes["second_cut"])
 
 
 class LeaseTests(unittest.TestCase):
@@ -1839,7 +1945,7 @@ class ReadoutScenarioTests(unittest.TestCase):
                 (instance.runs()[0].parent / fault_suite.READOUT).write_bytes(b"whole")
             return SimpleNamespace(wait=lambda timeout=None: 0)
         instance.tool = run
-        with mock.patch.object(fault_suite, "finish"), mock.patch.object(fault_suite, "wait_for", return_value=True), \
+        with mock.patch.object(fault_suite, "finish"), \
                 mock.patch.object(fault_suite, "at_point", side_effect=lambda *a, **k: self.reached), \
                 mock.patch.object(fault_suite, "inject"), mock.patch.object(fault_suite, "recover"), \
                 mock.patch.object(fault_suite, "settle"), mock.patch.object(fault_suite.time, "sleep"), \
@@ -1900,6 +2006,36 @@ class ReadoutScenarioTests(unittest.TestCase):
                 fault_suite.readout_scenario(instance, sc, Path("tool.log"), notes)
         self.assertEqual(injected.call_count, 2)
         self.assertEqual(happened_in_order[:4], ["readout", "fault", "readout", "fault"])   # the second in the next
+        self.assertTrue(notes["second_cut"])
+
+    def test_a_doubles_second_is_looked_for_in_the_read_until_it_ends(self):
+        # The read's end, the phase the read ends with: not its start, nor
+        # another phase's (a second looked for past it would land elsewhere).
+        from unittest import mock
+        sc = dict(self.SC, fault="double", arg="outage-30")
+        with tempfile.TemporaryDirectory() as tmp:
+            instance = self.instance(tmp)
+            instance.tool = lambda target, log, **options: SimpleNamespace(wait=lambda timeout=None: 0,
+                                                                           poll=lambda: None)
+
+            def brought(instance, run, sc, notes, cut_at, ends):
+                notes["second_cut"] = True
+                return True
+            with mock.patch.object(fault_suite, "finish"), \
+                    mock.patch.object(fault_suite, "at_point", return_value="reached"), \
+                    mock.patch.object(fault_suite, "inject") as injected, \
+                    mock.patch.object(fault_suite, "second_cut", side_effect=brought) as second, \
+                    mock.patch.object(fault_suite, "recover"), mock.patch.object(fault_suite, "settle"), \
+                    mock.patch.object(fault_suite.time, "sleep"), \
+                    mock.patch.object(fault_suite, "sonoff_works", return_value=True), \
+                    mock.patch.object(fault_suite.fault_verdicts, "readout_problems",
+                                      side_effect=[["no info.txt"], [], [], []]):
+                notes = {}
+                fault_suite.readout_scenario(instance, sc, Path("tool.log"), notes)
+        second.assert_called_once()
+        self.assertEqual(second.call_args.args[5], {"event": "phase", "phase": fault_suite.READOUT_PHASES["read"][1]})
+        self.assertEqual(second.call_args.args[5], {"event": "phase", "phase": "read-done"})
+        self.assertEqual(injected.call_count, 1)   # brought in the read: none in the run after
         self.assertTrue(notes["second_cut"])
 
     def test_a_point_that_never_came_is_not_reached(self):

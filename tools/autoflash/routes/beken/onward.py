@@ -105,7 +105,7 @@ def serve_to_device(ctx: Context, image: bytes, what: str, fetch: Callable[[str]
                 started = asked = time.monotonic()
             output.progress(f"the device is fetching {what}: {100 * served // len(image)}%")
             moved(served, len(image))
-            time.sleep(2)
+            time.sleep(output.MOVED_POLL)
         else:
             raise StoppedPartWay(
                 f"the delivery stopped part way: the device fetched {server.unique_bytes_served():,} of "

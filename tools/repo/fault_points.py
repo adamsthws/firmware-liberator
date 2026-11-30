@@ -20,6 +20,9 @@ A point is a list of marks, each looked for after the one before it:
                                         and total, at N% or more
     {"any": [MARK, ...]}                whichever of these comes first
 
+An event mark, or a moved one, with "after": EPOCH matches only an event told
+later than that (moving_again).
+
 and `unless`, marks that, seen before the point is reached, mean it never
 came where it was looked for (the step ended first): the fault is then
 not brought at all, and the scenario says what it waited for (NOT-REACHED),
@@ -120,11 +123,31 @@ class Stream:
 
 def matches(mark: dict, item: dict) -> bool:
     """Whether an event matches an event mark, or a moved one."""
+    if "after" in mark and item.get("at", 0) <= mark["after"]:
+        return False
     if "moved" in mark:
         return (item.get("event") == "moved" and item.get("percent", -1) >= mark["moved"]
                 and mark.get("what", item.get("what")) == item.get("what"))
     return item.get("event") == mark["event"] and all(
-        item.get(key) == value for key, value in mark.items() if key != "event")
+        item.get(key) == value for key, value in mark.items() if key not in ("event", "after"))
+
+
+def moving_again(events: list[dict], before: float, back: float) -> dict:
+    """A mark for a step's data moving again once a fault is over (a double's
+    second fault, in both fault suites): the transfer that had moved last by
+    `before`, when the fault came - the one a fault at a share of a step's
+    data landed in, not another (seen: a readout's reader's own download,
+    past the share, taking the second at once, the device still off) - told
+    as moving after `back`, when the fault was over, by more than
+    output.MOVED_POLL and as long again besides for a busy computer: a share
+    counted by looking is told at the next look, so one told sooner may be of
+    data that moved before the fault (seen: the second power cut 0.3 s into
+    OpenBeken's start, at an O1 whose device had fetched nothing again). The
+    suites' own, never the emulator's: it needs the tool's code."""
+    from tools.autoflash.output import MOVED_POLL
+    moved = [item for item in events if item.get("event") == "moved" and item.get("at", 0) <= before]
+    what = moved[-1].get("what") if moved else None
+    return {"moved": 0, **({"what": what} if what else {}), "after": round(back + 2 * MOVED_POLL, 3)}
 
 
 def find(mark: dict, streams: dict, cursors: dict):
@@ -156,11 +179,14 @@ def describe(marks: list) -> str:
     def one(mark):
         if "any" in mark:
             return " or ".join(one(each) for each in mark["any"])
+        later = (f" after {time.strftime('%H:%M:%S', time.localtime(mark['after']))}" if "after" in mark
+                 else "")
         if "moved" in mark:
-            return f"{mark['moved']}% of {mark['what']} moved" if "what" in mark else f"{mark['moved']}% moved"
+            moved = f"{mark['moved']}% of {mark['what']} moved" if "what" in mark else f"{mark['moved']}% moved"
+            return moved + later
         if "event" in mark:
-            fields = ", ".join(f"{key} {value}" for key, value in mark.items() if key != "event")
-            return f"event {mark['event']}" + (f" ({fields})" if fields else "")
+            fields = ", ".join(f"{key} {value}" for key, value in mark.items() if key not in ("event", "after"))
+            return f"event {mark['event']}" + (f" ({fields})" if fields else "") + later
         if "serial_moved" in mark:
             return f"serial {mark['serial_moved']!r} at {mark['percent']}%"
         return f"{'serial' if 'serial' in mark else 'log'} {mark.get('serial') or mark.get('said')!r}"
