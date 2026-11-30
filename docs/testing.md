@@ -483,7 +483,10 @@ Both suites run a batch the same way:
 
   A checkout unchanged for `TREE_DAYS` is cleared down to its backups, its
   suites' `results.jsonl` (for `batch`'s times and `found`), its devices'
-  records, its `.env` and its git repository. One an emulator runs from, one a
+  records, its readouts (`captures/flash-readout/`), its `.env` and its git
+  repository. A backup goes only where it is a copy of a device's original in
+  this checkout's `captures/devices/<mac>/`, every file the same by its
+  SHA-256, as in `captures/`. One an emulator runs from, one a
   suite claims instances for, and one where git shows changes not committed
   are left alone. So is every git worktree (a checkout made with `git worktree
   add`): its repository keeps a record of it, so clearing its folder would

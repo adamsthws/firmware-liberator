@@ -25,14 +25,20 @@ An emulator image (EMULATOR_IMAGES) goes when no container uses it and it was
 built from neither family's current files (image.sh tag) in this checkout, in
 one a suite claims instances for, or in a recent one in FOLDER.
 
-A backup anywhere is kept, as a device's stock backup cannot be made again
-(AGENTS.md); so are the starting devices prep saved, the public dumps and
-everything not listed. An emulator running keeps its state.
+A backup is kept, as a device's original backup cannot be made again
+(AGENTS.md), unless it is a copy of the original here (duplicate): in a
+device's folder, each of its files the same, by its SHA-256, as that
+device's in this checkout's captures/devices/<mac>/, which is never touched,
+nor is captures/flash-readout/, in any checkout. So are kept the starting
+devices prep saved, the public dumps and everything not listed. An emulator
+running keeps its state.
 """
 
 from __future__ import annotations
 
 import argparse
+import functools
+import hashlib
 import json
 import os
 import stat
@@ -46,7 +52,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from tools.autoflash.records import BACKUP, CAPTURES  # noqa: E402
+from tools.autoflash.records import BACKUP, CAPTURES, MAC_RE, PARTIAL, folder_name  # noqa: E402
 from tools.repo import emulator_instances  # noqa: E402
 
 # What may go, by its path in captures/, and what it is.
@@ -79,10 +85,15 @@ CHECKOUT_MARK = Path("tools/autoflash/__init__.py")
 
 # What a cleared checkout keeps besides its backups: what each suite's runs
 # found, wherever it is (small); and, at these paths in it, its git repository,
-# so no commit is lost, its .env, never changed (AGENTS.md), and its devices'
-# records, never made again.
+# so no commit is lost, its .env, never changed (AGENTS.md), its devices'
+# records, never made again, and its readouts, where a backup's safety copy is
+# kept.
 KEPT_IN_TREES = ("results.jsonl",)
-KEPT_AT_THE_TOP = (".git", ".env", "captures/devices")
+KEPT_AT_THE_TOP = (".git", ".env", "captures/devices", "captures/flash-readout")
+
+# In this checkout's captures/, the originals and their safety copies: never
+# touched, nor taken for a copy of themselves.
+ORIGINALS = ("devices", "flash-readout")
 
 # The emulator images, by repository name: emu.sh's and beken-emu.sh's
 # default, and the published ones (ghcr.io/adamsthws/...). One named after
@@ -100,9 +111,55 @@ LABEL = "autoflash.built-from"
 HINT_AT = 1 << 30
 
 
-def protected(path: Path) -> bool:
-    """A backup, wherever it is: never removed."""
-    return any("backup" in part.lower() for part in path.parts)
+def protected(base: Path, relative: Path) -> bool:
+    """Whether `relative`, a path in `base`, is in a backup (a folder named
+    for one) that is no duplicate: never removed."""
+    for depth, part in enumerate(relative.parts):
+        if "backup" in part.lower():
+            return not duplicate(base.joinpath(*relative.parts[:depth + 1]))
+    return False
+
+
+def sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for block in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+@functools.lru_cache(maxsize=None)
+def duplicate(folder: Path) -> bool:
+    """Whether backup `folder` is a copy of a device's original here, made for
+    testing and deleted when done (AGENTS.md): a sonoff-backup* or
+    partial-backup* folder in a folder named for the device's MAC, its every
+    file the same, by its SHA-256, as that device's sonoff-backup (or
+    partial-backup) in this checkout's captures/devices/. Never one in
+    ORIGINALS, nor a folder with a link in it, nor one with no files."""
+    name = folder.name.lower()
+    kind = BACKUP if name.startswith(BACKUP) else PARTIAL if name.startswith(PARTIAL) else None
+    if kind is None or not MAC_RE.match(folder.parent.name) or folder.is_symlink() or not folder.is_dir():
+        return False
+    real = folder.resolve()
+    if any(real == top or top in real.parents for top in (CAPTURES.resolve() / each for each in ORIGINALS)):
+        return False
+    original = CAPTURES / "devices" / folder_name(folder.parent.name) / kind
+    files = 0
+    for directory, dirs, names in os.walk(folder):
+        for each in names + dirs:
+            path = Path(directory, each)
+            if path.is_symlink():
+                return False
+            if each in dirs:
+                continue
+            match = original / path.relative_to(folder)
+            try:
+                if match.is_symlink() or not match.is_file() or sha256(match) != sha256(path):
+                    return False
+            except OSError:
+                return False
+            files += 1
+    return files > 0
 
 
 def docker(*args: str) -> str | None:
@@ -244,28 +301,33 @@ def in_captures(days: float) -> tuple[list[Item], list[str]]:
             continue
 
         def kept(relative: Path, path: Path = path) -> bool:
-            return protected(path.relative_to(CAPTURES) / relative)
+            return protected(path, relative)
         items.append(Item(str(path.relative_to(CAPTURES)), what, size(path, kept),
                           lambda path=path, kept=kept: remove(path, kept)))
     return items, notes
 
 
-def kept_in_tree(relative: Path) -> bool:
-    return any(kept_here(relative.parts[:n], part) for n, part in enumerate(relative.parts))
+def kept_in_tree(tree: Path, relative: Path) -> bool:
+    return any(kept_here(tree, relative.parts[:n], part) for n, part in enumerate(relative.parts))
 
 
-def kept_here(folder: tuple[str, ...], name: str) -> bool:
-    """Whether `name` in `folder` (parts of a path in a checkout) is kept,
-    where nothing above it is."""
-    return "backup" in name.lower() or name in KEPT_IN_TREES or (*folder, name) in TOPS
+def kept_here(tree: Path, folder: tuple[str, ...], name: str) -> bool:
+    """Whether `name` in `folder` (parts of a path in checkout `tree`) is kept,
+    where nothing above it is: a backup but a duplicate, what KEPT_IN_TREES
+    and KEPT_AT_THE_TOP name."""
+    if "backup" in name.lower():
+        return not duplicate(tree.joinpath(*folder, name))
+    return name in KEPT_IN_TREES or (*folder, name) in TOPS
 
 
 TOPS = {Path(top).parts for top in KEPT_AT_THE_TOP}
 
 
 def backups(tree: Path) -> int:
-    """The backup folders in `tree`, not following links."""
-    return sum(dirs.count(BACKUP) for _directory, dirs, _files in os.walk(tree))
+    """The backup folders in `tree` a clearing keeps (all but duplicates
+    outside KEPT_AT_THE_TOP), not following links."""
+    return sum(kept_in_tree(tree, Path(directory, name).relative_to(tree))
+               for directory, dirs, _files in os.walk(tree) for name in dirs if name == BACKUP)
 
 
 def checkouts(folder: Path) -> list[Path]:
@@ -337,7 +399,7 @@ def unchanged(tree: Path, cutoff: float) -> tuple[float, int] | None:
         newest = max(newest, changed)
         for entry in entries:
             if entry.is_dir(follow_symlinks=False):
-                folders.append((entry.path, (*parts, entry.name), kept or kept_here(parts, entry.name)))
+                folders.append((entry.path, (*parts, entry.name), kept or kept_here(tree, parts, entry.name)))
                 continue
             try:
                 info = entry.stat(follow_symlinks=False)
@@ -346,7 +408,7 @@ def unchanged(tree: Path, cutoff: float) -> tuple[float, int] | None:
             if info.st_mtime > cutoff:
                 return None
             newest = max(newest, info.st_mtime)
-            if not (kept or kept_here(parts, entry.name)):
+            if not (kept or kept_here(tree, parts, entry.name)):
                 freeable += info.st_size
     return newest, freeable
 
@@ -394,7 +456,7 @@ def old_trees(folder: Path, days: float, docker_says: list[dict] | None,
 
 
 def clear_tree(tree: Path, count: int) -> tuple[int, int]:
-    freed, refused = remove(tree, kept_in_tree)
+    freed, refused = remove(tree, functools.partial(kept_in_tree, tree))
     if backups(tree) != count:   # never: kept_in_tree keeps each
         raise SystemExit(f"{tree} held {count} backups and now {backups(tree)}: stop and look")
     return freed, refused
@@ -463,6 +525,7 @@ def plan(days: float | None, trees: Path | None, images: bool,
          enough: float = float("inf")) -> tuple[list[Item], list[str]]:
     """Everything that may go, or what is found once it is `enough`; and the
     notes on what is left alone."""
+    duplicate.cache_clear()   # backups as they are now, not as an earlier plan found them
     items, notes = in_captures(DAYS if days is None else days)
     if sum(item.bytes for item in items) >= enough:
         return items, notes
@@ -518,7 +581,8 @@ def main(argv: list[str] | None = None) -> int:
             total += item.bytes
             print(f"would go {human(item.bytes):>9}  {item.name}  ({item.what})")
     print(f"{'Freed' if args.delete else 'Would free'} {human(total)}"
-          + ("" if args.delete else ": --delete removes it") + ". Backups are kept wherever they are.")
+          + ("" if args.delete else ": --delete removes it")
+          + ". Backups are kept, but for copies of the original in captures/devices/.")
     return 0
 
 

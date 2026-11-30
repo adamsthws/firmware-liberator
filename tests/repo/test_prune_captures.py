@@ -56,12 +56,48 @@ class PruneTests(unittest.TestCase):
         for path in made:
             self.assertFalse(path.exists(), path)
 
-    def test_a_backup_is_kept_wherever_it_is(self):
+    def test_a_backup_with_no_original_here_is_kept(self):
         backup = self.make("emulation/state-3/work/captures/devices/12-34-56-ab-cd-ef/sonoff-backup/flash.bin")
         other = self.make("emulation/state-3/flash.bin")
         self.run_it("--delete")
         self.assertTrue(backup.exists())
         self.assertFalse(other.exists())
+
+    def test_a_copy_of_a_devices_original_backup_goes_and_the_original_stays(self):
+        # A duplicate made for testing is deleted when done (AGENTS.md).
+        original = [self.make("devices/12-34-56-ab-cd-ef/sonoff-backup/flash.bin"),
+                    self.make("devices/12-34-56-ab-cd-ef/partial-backup/settings-0x9000.bin"),
+                    self.make("flash-readout/run-1/flash.bin")]
+        copies = [self.make("emulation/state-3/work/captures/devices/12-34-56-ab-cd-ef/sonoff-backup/flash.bin"),
+                  self.make("emulation/beken/state/work/captures/devices/12-34-56-ab-cd-ef/partial-backup/"
+                            "settings-0x9000.bin")]
+        self.assertIn("would go", self.run_it())
+        self.assertTrue(all(path.exists() for path in copies), "without --delete")
+        self.run_it("--delete")
+        for path in copies:
+            self.assertFalse(path.exists(), path)
+        for path in original:
+            self.assertTrue(path.exists(), path)
+
+    def test_a_backup_unlike_its_original_or_with_none_stays(self):
+        # Where the original is missing or differs, the copy may be the only good one.
+        self.make("devices/12-34-56-ab-cd-ef/sonoff-backup/flash.bin")
+        differs = self.make("emulation/state-3/work/captures/devices/12-34-56-ab-cd-ef/sonoff-backup/flash.bin")
+        differs.write_text("y" * 100, encoding="utf-8")
+        more = self.make("emulation/state-4/work/captures/devices/12-34-56-ab-cd-ef/sonoff-backup/flash.bin")
+        extra = self.make("emulation/state-4/work/captures/devices/12-34-56-ab-cd-ef/sonoff-backup/efuse.bin")
+        none = self.make("emulation/state-5/work/captures/devices/12-34-56-ab-cd-01/sonoff-backup/flash.bin")
+        loose = self.make("emulation/state-6/work/sonoff-backup/flash.bin")
+        for path in (differs, more, extra, none, loose):
+            os.utime(path, (time.time() - 30 * 86400,) * 2)
+        self.run_it("--delete")
+        for path in (differs, more, extra, none, loose):
+            self.assertTrue(path.exists(), path)
+
+    def test_an_original_and_its_safety_copy_are_never_a_duplicate(self):
+        for folder in ("devices/12-34-56-ab-cd-ef/sonoff-backup", "flash-readout/12-34-56-ab-cd-ef/sonoff-backup"):
+            self.make(f"{folder}/flash.bin")
+            self.assertFalse(prune.duplicate(self.captures / folder), folder)
 
     def test_what_is_not_listed_is_never_touched(self):
         kept = [self.make("devices/12-34-56-ab-cd-ef/sonoff-backup/flash.bin"), self.make("emulation/saved/suite-esphome/flash.bin"),
@@ -170,6 +206,18 @@ class TreeTests(unittest.TestCase):
         for path in kept:
             self.assertTrue(path.exists(), path)
         self.assertEqual(prune.backups(self.folder / "old"), 2)
+
+    def test_an_old_checkouts_copy_of_an_original_here_goes(self):
+        self.tree("old")
+        original = self.make("ours/captures/devices/12-34-56-ab-cd-ef/sonoff-backup/flash.bin")
+        copy = self.make("old/captures/emulation/state-3/work/captures/devices/12-34-56-ab-cd-ef/sonoff-backup/flash.bin")
+        kept = [self.make("old/captures/devices/12-34-56-ab-cd-ef/sonoff-backup/flash.bin"),
+                self.make("old/captures/flash-readout/run-1/flash.bin")]
+        self.assertIn("down to its 1 backup,", self.run_it())
+        self.run_it("--delete")
+        self.assertFalse(copy.exists())
+        for path in (original, *kept):
+            self.assertTrue(path.exists(), path)
 
     def test_a_link_goes_and_what_it_points_to_stays(self):
         elsewhere = self.make("elsewhere/captures/emulation/saved/x/flash.bin")

@@ -298,7 +298,8 @@ backup.
   worktrees.
 - **Its device's state stays between runs.** `tools/repo/prune_captures.py`
   lists what of it, and of the suites' logs and build caches, has gone unused
-  for two weeks, and `--delete` removes it, keeping any backup. With `--images`
+  for two weeks, and `--delete` removes it, keeping any backup but a copy of
+  the device's original in `captures/devices/`, the same by its SHA-256. With `--images`
   it lists the emulator images left by earlier checkouts too: those no
   container uses, built from files no checkout in use holds now (each
   family's `image.sh tag`). Each is pulled or built again when a checkout
