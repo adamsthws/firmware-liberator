@@ -43,26 +43,22 @@ The set-up is a CloudSession, which cloud_push.py builds on to push an
 `upgrade` once the device is online.
 """
 
-import base64
-import json
 import os
 import re
 import ssl
 import struct
-import subprocess
 import sys
 import tempfile
 import threading
 import time
 import types
 from pathlib import Path
-from urllib.parse import urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools" / "beken"))   # the Beken tools
-sys.path.insert(0, str(Path(__file__).resolve().parent))   # home_wifi, beside it
 ROOT = Path(os.environ.get("BK_EMU_ROOT", "/opt/beken-emulator"))
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools" / "ewelink" / "stub_cloud"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))   # stock_cloud, beside it
 from src.main import build_emulator  # noqa: E402
 from unicorn import UC_HOOK_CODE  # noqa: E402
 from unicorn.arm_const import (  # noqa: E402
@@ -83,78 +79,21 @@ from unicorn.arm_const import (  # noqa: E402
     UC_ARM_REG_R8,
     UC_ARM_REG_R9,
     UC_ARM_REG_SP)
-import home_wifi  # noqa: E402
 import stock_points  # noqa: E402
 import stub_server as ss  # noqa: E402
 
 
-class _Compact:   # the S61's embedded JSON parser rejects whitespace between tokens
-    @staticmethod
-    def dumps(obj, *a, **k): return json.dumps(obj, separators=(",", ":"))
-    loads = staticmethod(json.loads)
+from stock_cloud import (  # noqa: E402,F401  (cloud_online's users had them here)
+    COOLKIT_CN, DISPATCH_IP, DISPATCH_PORT, DUMP, FORCE_AT, HB, LONGEST_PEM, PEM_READ_AT_MOST, PW, SSID, WS_PORT,
+    compact_json, dialling_here, is_coolkit, make_certs)
 
-
-ss.json = _Compact()
-
-DUMP = os.environ.get("AUTOFLASH_BEKEN_EMU_DUMP", str(ROOT/"firmwares/Sonoff_S61s_EUPlug_WBBK_01P_V1.3.bin"))
-SECS = float(os.environ.get("SECS", "85")); FORCE_AT = float(os.environ.get("FORCE_AT", "34"))
-HB = int(os.environ.get("HB", "10"))
-SSID = os.environ.get("SSID", home_wifi.SSID).encode(); PW = os.environ.get("PASS", home_wifi.PASSWORD).encode()
+compact_json(ss)
+_make_certs, _is_coolkit = make_certs, is_coolkit
+SECS = float(os.environ.get("SECS", "85"))
 TIMER5 = 1 << 9
-COOLKIT_CN = b"CoolKit Root CA ECC"   # the baked-in trust anchor's subject CN, inside its DER
-
-# The dispatch server the firmware dials by default (Points.dispatch_url): a placeholder
-# public IP, so it routes off the device's subnet to the gateway (not loopback,
-# which the device's own stack would keep). We leave the context untouched and
-# redirect this target to the stub below, so nothing reaches the real address.
-DISPATCH_IP, DISPATCH_PORT = "8.8.8.8", 80
-WS_PORT = 443   # device-facing port dispatch hands back for the IoT WebSocket
 REGS = [UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_R4, UC_ARM_REG_R5,
         UC_ARM_REG_R6, UC_ARM_REG_R7, UC_ARM_REG_R8, UC_ARM_REG_R9, UC_ARM_REG_R10, UC_ARM_REG_R11,
         UC_ARM_REG_R12, UC_ARM_REG_SP, UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_CPSR]
-_PEM_B, _PEM_E = b"-----BEGIN CERTIFICATE-----", b"-----END CERTIFICATE-----"
-
-
-# --- our own CA + the stub's leaf: the trust-anchor swap material (EC P-256) ---
-# Regenerated each run into a temp dir: the swap is applied at runtime, so the CA
-# need not persist (unlike the S60, whose firmware is patched once to trust it).
-def _make_certs(d, ip):
-    ca_key, ca_crt = d/"ca.key", d/"ca.crt"
-    lf_key, lf_crt, lf_csr = d/"leaf.key", d/"leaf.crt", d/"leaf.csr"
-    ext = d/"leaf.ext"; ext.write_text(
-        "subjectAltName=DNS:%s,IP:%s\nextendedKeyUsage=serverAuth\n"
-        "basicConstraints=critical,CA:FALSE\n" % (ip, ip), encoding="utf-8")
-    run = lambda *a: subprocess.run(a, check=True, capture_output=True)
-    run("openssl", "ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", str(ca_key))
-    run("openssl", "req", "-x509", "-new", "-key", str(ca_key), "-sha256", "-days", "36500",
-        "-subj", "/O=Autoflash stub/CN=Autoflash stub root CA",
-        "-addext", "basicConstraints=critical,CA:TRUE",
-        "-addext", "keyUsage=critical,keyCertSign,cRLSign", "-out", str(ca_crt))
-    run("openssl", "ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", str(lf_key))
-    run("openssl", "req", "-new", "-key", str(lf_key), "-subj", "/CN=%s" % ip, "-out", str(lf_csr))
-    run("openssl", "x509", "-req", "-in", str(lf_csr), "-CA", str(ca_crt), "-CAkey", str(ca_key),
-        "-CAcreateserial", "-days", "36500", "-sha256", "-extfile", str(ext), "-out", str(lf_crt))
-    return ca_crt.read_bytes(), str(lf_crt), str(lf_key)
-
-
-def _is_coolkit(buf):
-    i = buf.find(_PEM_B); j = buf.find(_PEM_E, i)
-    if i < 0 or j < 0:
-        return False
-    try:
-        der = base64.b64decode(buf[i+len(_PEM_B):j].replace(b"\r", b"").replace(b"\n", b""))
-    except Exception:
-        return False
-    return COOLKIT_CN in der
-
-
-def dialling_here(points):
-    """`points`, if the firmware's dispatch URL is the address the relay redirects."""
-    dialled = urlsplit(points.dispatch_url)
-    if (dialled.hostname, dialled.port) != (DISPATCH_IP, DISPATCH_PORT):
-        raise stock_points.PointError("dispatch_url", "the firmware dials %s, and the relay here redirects %s:%d"
-                                      % (points.dispatch_url, DISPATCH_IP, DISPATCH_PORT))
-    return points
 
 
 class StockHooks:
@@ -225,9 +164,9 @@ class StockHooks:
         # other cert parse untouched. The firmware passes len incl. the NUL terminator.
         def trust(m, a, s, u):
             r1 = mu.reg_read(UC_ARM_REG_R1); r2 = mu.reg_read(UC_ARM_REG_R2)
-            if r1 == 0 or not (0 < r2 <= 8192):
+            if r1 == 0 or not (0 < r2 <= LONGEST_PEM):
                 return
-            if not _is_coolkit(self._read(r1, min(r2, 4096))):
+            if not is_coolkit(self._read(r1, min(r2, PEM_READ_AT_MOST))):
                 return
             repl = (self._our_ca if self._our_ca.endswith(b"\n") else self._our_ca + b"\n") + b"\x00"
             if len(repl) > r2:   # must fit the firmware's buffer; our EC CA PEM does
