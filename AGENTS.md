@@ -9,8 +9,13 @@ only what an assistant needs besides.
 - **Never read or change `.env`.** **`captures/` is private.**
 - **Examples use made-up identifiers**, never a real device's, network's or
   account's: [which](CONTRIBUTING.md#keeping-private-things-out).
-- **A device's stock Sonoff backup cannot be made again**: never overwrite,
-  move or delete one.
+- **A device's original Sonoff backup cannot be made again**: the first the
+  tool took, filed in `captures/devices/<mac>/sonoff-backup/`, and the copies
+  kept to safeguard it (`captures/flash-readout/`, a sealed copy elsewhere):
+  never overwrite, move or delete one. Copies made for testing - on test
+  machines, in emulators' folders, in `captures/emulation/` - are deleted when
+  done, once the original is checked whole: the same SHA-256 as the copy, or
+  as the original's recorded checksums.
 
 ## Real devices and the emulator
 
