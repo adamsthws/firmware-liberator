@@ -653,6 +653,59 @@ def done(row: dict) -> bool:
     fault brought at its point (POINTS)."""
     return verdict(row) in DONE and bool(row.get(POINTS))
 
+# Every suite's verdicts from best to worst, a rank of equals each, for
+# comparing one scenario's verdicts on two runs of a suite (fault_compare.py,
+# a parity gate's): a pass; a scenario a batch takes as done without one
+# (NO-TRAFFIC, and EXPECTED-BRICK, a cut inside the bootloader's write); the
+# tool failing; failing in a way it did not foresee; the device left unable to
+# start. Worst of all, a scenario that tested nothing: its fault never
+# brought; or the suite's own error, with which an emulator killed for its
+# memory cap (OOM-KILLED, and OOM-CAP-TOO-LOW a second time) ranks - what
+# followed the kill was the cap's doing as much as the fault's, so the run
+# says nothing of the tool. A change of emulator that stops a fault landing
+# hides whatever it would have found, so it never passes for better than a
+# failure. A verdict not named here (a new FAIL-..., LEFTOVER, BAD-NAME)
+# ranks as a failure.
+VERDICT_ORDER = (
+    ("PASS",),
+    ("NO-TRAFFIC", "EXPECTED-BRICK"),
+    ("FAIL",),
+    ("FAIL-UNEXPECTED",),
+    ("BRICK",),
+    ("NOT-REACHED", "MISTIMED", "NOT-FIRED", "NO-STEP", "NO-INTERNET", "NOT-READY"),
+    ("HARNESS-ERROR", "ERROR", "OOM-KILLED", "OOM-CAP-TOO-LOW"),
+)
+_RANKS = {name: rank for rank, names in enumerate(VERDICT_ORDER) for name in names}
+
+# What a parity gate never lets pass unexplained, whatever the order says of
+# the change: a FAIL-UNEXPECTED or a bricked device on the new run, even one
+# the reference run had too (a brick is never acceptable); and a scenario that
+# tested nothing on either run - its fault never brought, the suite's own
+# error, or its emulator killed for its memory cap (OOM-KILLED, and
+# OOM-CAP-TOO-LOW, which a batch takes as done only because running it again
+# would have it killed again) - for there is then nothing to compare
+# (fault_compare.py).
+NEVER_ACCEPTED = frozenset({"FAIL-UNEXPECTED", "BRICK"})
+TESTED_NOTHING = frozenset({"NOT-REACHED", "MISTIMED", "NOT-FIRED", "NO-STEP", "NO-INTERNET", "NOT-READY",
+                            "HARNESS-ERROR", "ERROR", "OOM-KILLED", "OOM-CAP-TOO-LOW"})
+
+
+def _head(said: str) -> str:
+    return str(said).split(":", 1)[0].strip().upper()
+
+
+def verdict_rank(said: str) -> int:
+    """Where a verdict stands in VERDICT_ORDER (0 best), by its first word
+    ("FAIL-SCREEN: shown twice" ranks as FAIL-SCREEN); one not named there
+    ranks as FAIL."""
+    return _RANKS.get(_head(said), _RANKS["FAIL"])
+
+
+def verdict_in(said: str | None, names: frozenset[str]) -> bool:
+    """Whether a verdict, by its first word, is one of `names`
+    (NEVER_ACCEPTED, TESTED_NOTHING); None is in none."""
+    return said is not None and _head(said) in names
+
 
 def rows(results: Path) -> list[dict]:
     """A suite's results file's rows (JSON lines), in the order written, each

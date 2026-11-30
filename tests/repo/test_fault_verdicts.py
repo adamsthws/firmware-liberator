@@ -1031,6 +1031,51 @@ class ReportLabelTests(unittest.TestCase):
             "[10:00:02]     Setup network: No                      Checks:   Pass\n", "tasmota"))
 
 
+class VerdictOrderTests(unittest.TestCase):
+    def test_verdicts_rank_from_a_pass_to_a_scenario_that_tested_nothing(self):
+        ranked = ["PASS", "NO-TRAFFIC", "FAIL-SCREEN", "FAIL-UNEXPECTED", "BRICK", "NOT-FIRED", "HARNESS-ERROR"]
+        ranks = [fault_verdicts.verdict_rank(verdict) for verdict in ranked]
+        self.assertEqual(ranks, sorted(ranks))
+        self.assertEqual(len(set(ranks)), len(ranks))
+
+    def test_a_verdict_not_in_the_order_ranks_as_a_failure(self):
+        self.assertEqual(fault_verdicts.verdict_rank("FAIL-SOMETHING-NEW"), fault_verdicts.verdict_rank("FAIL"))
+        self.assertEqual(fault_verdicts.verdict_rank("LEFTOVER"), fault_verdicts.verdict_rank("FAIL"))
+        self.assertEqual(fault_verdicts.verdict_rank("FAIL-SCREEN: shown twice"),
+                         fault_verdicts.verdict_rank("FAIL-SCREEN"))
+
+    def test_the_gate_sets_name_verdicts_in_the_order_and_never_overlap(self):
+        named = {name for names in fault_verdicts.VERDICT_ORDER for name in names}
+        self.assertEqual(fault_verdicts.NEVER_ACCEPTED, {"BRICK", "FAIL-UNEXPECTED"})
+        self.assertLessEqual(fault_verdicts.NEVER_ACCEPTED | fault_verdicts.TESTED_NOTHING, named)
+        self.assertFalse(fault_verdicts.NEVER_ACCEPTED & fault_verdicts.TESTED_NOTHING)
+        for name in ("NOT-REACHED", "MISTIMED", "NOT-FIRED", "NO-STEP", "NO-INTERNET", "NOT-READY",
+                     "HARNESS-ERROR", "ERROR", "OOM-KILLED", "OOM-CAP-TOO-LOW"):
+            self.assertIn(name, fault_verdicts.TESTED_NOTHING)
+
+    def test_an_emulator_killed_for_its_memory_cap_tested_nothing(self):
+        # What followed the kill was the cap's doing: no better than the
+        # suite's own error, and never taken for a failure of the tool's.
+        for name in ("OOM-KILLED", "OOM-CAP-TOO-LOW"):
+            self.assertEqual(fault_verdicts.verdict_rank(name), fault_verdicts.verdict_rank("HARNESS-ERROR"))
+            self.assertGreater(fault_verdicts.verdict_rank(name), fault_verdicts.verdict_rank("BRICK"))
+            self.assertTrue(fault_verdicts.verdict_in(name, fault_verdicts.TESTED_NOTHING))
+            self.assertFalse(fault_verdicts.verdict_in(name, fault_verdicts.NEVER_ACCEPTED))
+
+    def test_a_verdict_is_in_a_gate_set_by_its_first_word(self):
+        self.assertTrue(fault_verdicts.verdict_in("BRICK: no boot", fault_verdicts.NEVER_ACCEPTED))
+        self.assertTrue(fault_verdicts.verdict_in("not-fired", fault_verdicts.TESTED_NOTHING))
+        self.assertFalse(fault_verdicts.verdict_in("EXPECTED-BRICK", fault_verdicts.NEVER_ACCEPTED))
+        self.assertFalse(fault_verdicts.verdict_in(None, fault_verdicts.TESTED_NOTHING))
+
+    def test_the_done_verdicts_rank_with_a_pass_or_just_after(self):
+        # But for one done only because a run again would test nothing again
+        # (OOM-CAP-TOO-LOW, waiting for its cap to be raised).
+        for verdict in fault_verdicts.DONE - fault_verdicts.TESTED_NOTHING:
+            self.assertLessEqual(fault_verdicts.verdict_rank(verdict), fault_verdicts.verdict_rank("NO-TRAFFIC"))
+        self.assertEqual(fault_verdicts.DONE & fault_verdicts.TESTED_NOTHING, {"OOM-CAP-TOO-LOW"})
+
+
 class DoneTests(unittest.TestCase):
     def test_a_pass_from_before_faults_came_at_points_is_run_again(self):
         # Timed by a share of a step's usual length, it may have landed
