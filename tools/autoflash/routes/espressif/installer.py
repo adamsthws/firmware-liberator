@@ -35,6 +35,7 @@ from tools.autoflash import (
     safety_locks,
     setup_network,
     testers,
+    wifi_security,
 )
 from tools.autoflash.device import DeviceError
 from tools.autoflash.errors import Abort
@@ -377,7 +378,9 @@ def join_bridge(ctx: Context, *, tasmota: bool = False) -> str:
 
         found = wait_for_bridge(ctx, bridge.split()[0], gone_back=back, tasmota=tasmota)
         if found is None:
-            found = give_installer_wifi(ctx, bridge.split()[0], gone_back=back) or setup_network.SETUP_HOST
+            found = give_installer_wifi(ctx, bridge.split()[0], gone_back=back,
+                                        stops=lambda helper: wifi_security.stops_for(ctx, helper)) \
+                or setup_network.SETUP_HOST
         if found != BACK_ON_SONOFF:
             return found
         # Back on Sonoff's firmware, the bridge's network has gone with it:
@@ -583,7 +586,8 @@ def given_on_its_page(host: str) -> bool:
 ON_ITS_PAGE = "the Wi-Fi typed on its page"
 
 
-def give_installer_wifi(ctx: Context, network: str, gone_back: Callable[[], bool] | None = None) -> str | None:
+def give_installer_wifi(ctx: Context, network: str, gone_back: Callable[[], bool] | None = None,
+                        stops: Callable[[Helper], bool] = lambda helper: False) -> str | None:
     """The installer on its own network, this computer joined to it, given the
     home Wi-Fi to join (POST /wifi, helper_protocol.Helper.give_wifi): its
     address on the home network once it has joined, or None to carry on
@@ -599,7 +603,11 @@ def give_installer_wifi(ctx: Context, network: str, gone_back: Callable[[], bool
     for the caller to send it again or stop - restarted as it tries the
     details, the installer gives the device back to it (seen in the
     emulator), and the wait would go on for ever. The details are kept in
-    memory only, and the password never shown or logged."""
+    memory only, and the password never shown or logged. None joined, it
+    says it carries on through the installer's own network, unless the run
+    is to stop as soon as it reaches the installer (`stops`, given the
+    installer): a conversion to a firmware that cannot join the network
+    either (wifi_security.stops_for), whose reason is said next."""
     helper = Helper(setup_network.SETUP_HOST)
     try:
         if not helper.writes():
@@ -627,7 +635,10 @@ def give_installer_wifi(ctx: Context, network: str, gone_back: Callable[[], bool
             except Refused as exc:
                 why = f"it refused them ({exc})"
             except HelperError as exc:
-                output.tell(f"    The installer did not take them ({exc}): carrying on through its own network.")
+                # A later round's, the run maybe to stop for what an earlier
+                # one learned (WPA3 alone, say): as at the end.
+                output.tell(f"    The installer did not take them ({exc})"
+                            + ("." if stops(helper) else ": carrying on through its own network."))
                 return None
         if why is None:
             back_to_usual_wifi()
@@ -653,7 +664,8 @@ def give_installer_wifi(ctx: Context, network: str, gone_back: Callable[[], bool
         if prompts.UNATTENDED or round_ == GIVE_ROUNDS:
             break
         details = ask_wifi_to_give()
-    output.tell("    Carrying on through the installer's own network.")
+    if not stops(helper):
+        output.tell("    Carrying on through the installer's own network.")
     return None
 
 

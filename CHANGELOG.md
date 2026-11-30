@@ -267,6 +267,10 @@ check.
   sure?" under the report's line, as it does under a stage's, and takes it
   away when its seconds are up or the report is done. Before, it stayed
   on the screen after the run, among blank rows.
+- An installer that cannot join your Wi-Fi - WPA3 alone, say - no longer
+  says the run carries on through its own network when the firmware you
+  chose cannot, or is not known to, join that Wi-Fi either, and the run is
+  about to stop for it.
 
 ## 3.3.0
 

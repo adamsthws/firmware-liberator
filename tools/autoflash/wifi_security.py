@@ -245,6 +245,29 @@ def forget_choice(ctx: Context, firmware: str) -> None:
     output.log_only(f"    {NAMES[firmware]} forgotten as the run's firmware: the next run asks again.")
 
 
+def judged(ctx: Context, helper: Helper) -> tuple[kinds.Kind, str, str | None, str | None]:
+    """The run's kind and firmware, what the network the helper is on asks -
+    or, where it is on none, the last it was given - and why that firmware
+    cannot be given it (refusal), None where nothing is in the way."""
+    kind = kinds.of_run(ctx.state)
+    firmware = runs.run_firmware(ctx.state)
+    try:
+        home, given = helper.securities()
+    except (helper_protocol.HelperError, helper_protocol.Refused):
+        home = given = None
+    said = home or given
+    return kind, firmware, said, refusal(firmware, kind.chip, said, kind.name, runs.run_source(ctx.state))
+
+
+def stops_for(ctx: Context, helper: Helper) -> bool:
+    """Whether require_joinable will stop the run once the helper is reached,
+    asking nobody: its firmware known not to join the network, or not known
+    to with nobody there to go on all the same. Where someone is there to
+    ask, it is not yet known."""
+    kind, firmware, said, why = judged(ctx, helper)
+    return why is not None and (joins(firmware, kind.chip, said) is False or prompts.UNATTENDED)
+
+
 def require_joinable(ctx: Context, helper: Helper) -> None:
     """Stop the run, before anything of the firmware it goes to is written,
     where the network the helper is on - or, where it is on none, the last it
@@ -256,14 +279,7 @@ def require_joinable(ctx: Context, helper: Helper) -> None:
     firmware choice is forgotten where nothing of it is written
     (forget_choice). What the helper said, and whether the run stops for it,
     is kept for the run's report (HOME_WIFI)."""
-    kind = kinds.of_run(ctx.state)
-    firmware = runs.run_firmware(ctx.state)
-    try:
-        home, given = helper.securities()
-    except (helper_protocol.HelperError, helper_protocol.Refused):
-        home = given = None
-    said = home or given
-    why = refusal(firmware, kind.chip, said, kind.name, runs.run_source(ctx.state))
+    kind, firmware, said, why = judged(ctx, helper)
     if why and joins(firmware, kind.chip, said) is None and go_on_unknown(firmware, kind.name, said):
         why = None
     ctx.state.set_input(HOME_WIFI, {"security": said or UNKNOWN, "refused": why is not None})
