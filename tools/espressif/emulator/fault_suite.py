@@ -615,14 +615,31 @@ def backup_restarted(events):
                                           for item in events)
 
 
-def asks_instead(sc):
-    """Whether a move to Sonoff's firmware carried on elsewhere must stop,
-    asking: the device's Sonoff firmware keeps its identity in records of its
-    own (Kind.ais_sdk), which only its backup, left on the first computer,
-    holds, and the run never switches firmware for the person
-    (sonoff.put_back, ONLY_THERE): finish there, or choose here."""
+# A move carried on elsewhere that must stop, asking (elsewhere_end).
+ASKS = "asks"
+
+
+def elsewhere_end(sc):
+    """How a scenario carried on elsewhere must end: on its route's firmware,
+    or, for a move to Sonoff's firmware of a device whose Sonoff firmware
+    keeps its identity in records of its own (Kind.ais_sdk), which only its
+    backup, left on the first computer, holds - as sonoff.put_back goes, in
+    its order - back on ESPHome, restarted into it while it is still whole
+    beside the installer (cut before R1 wrote over it), else stopped, asking
+    (ASKS): the run never switches firmware for the person (ONLY_THERE):
+    finish there, or choose here."""
     came_from, _, target = sc["route"].partition(">")
-    return sc.get("then") == ELSEWHERE and target == "sonoff" and DEVICE.ais_sdk and came_from in ("esphome", "tasmota")
+    if not (sc.get("then") == ELSEWHERE and target == "sonoff" and DEVICE.ais_sdk
+            and came_from in ("esphome", "tasmota")):
+        return target
+    if came_from == "esphome" and STEP_OF.get(sc["step"], sc["step"]) == "D5":   # before R1 writes over it
+        return "esphome"
+    return ASKS
+
+
+def asks_instead(sc):
+    """Whether a move carried on elsewhere must stop, asking (elsewhere_end)."""
+    return elsewhere_end(sc) == ASKS
 
 
 # What the run carried on says as it stops, asking (asks_instead): words of
@@ -2701,7 +2718,8 @@ class Scenario:
                 last = Path(self.log).read_text(encoding="utf-8", errors="replace").split("--- ")[-1]
                 return self.finish(results, "PASS" if ONLY_THERE.search(last) and UNATTENDED_STOP in last
                                    else "FAIL-NOT-ASKED")
-            return self.again(results, self.target, [], firmware=False)
+            # Carried on by its record: given no firmware, it ends where elsewhere_end says.
+            return self.again(results, elsewhere_end(sc), [], firmware=False)
         target = OTHER.get(self.target, self.target) if (fault, arg) == ("cancel", "switch") else self.target
         extra = ["--new"] if (fault, arg) == ("cancel", "new") else []
         return self.again(results, target, extra, first_fault)
@@ -3715,7 +3733,7 @@ class Scenario:
                     # The screens since, and the runs' own logs: every run here is one since.
                     Path(self.log).read_bytes()[self.elsewhere_from:].decode("utf-8", "replace")
                     + "".join(text for _, _, text in run_logs(self.state)),
-                    self.target, fault_verdicts.records_under(self.state / "work"), sc["step"])):
+                    target_final, fault_verdicts.records_under(self.state / "work"), sc["step"])):
                 special = elsewhere   # asked, not carried on by its record, another firmware, or no backup
             elif sc["route"] == "installer>sonoff" and converted and (parts := self.sonoff_not_whole()):
                 self.notes["not_whole"] = parts

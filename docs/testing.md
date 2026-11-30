@@ -683,9 +683,11 @@ Tasmota put back where Sonoff's firmware cannot be put together
 begins and as the helper restarts into it), or, Sonoff's settings over the
 safeboot already, its safeboot and settings written again
 (`plans.tasmota_under_helper`, cut at each write: `PUT_BACK_WRITES`). Carried on from another computer, a BASICR4's move
-to Sonoff's firmware must stop, asking (`asks_instead`): its identity is in
+to Sonoff's firmware must stop, asking (`elsewhere_end`): its identity is in
 its backup on the first computer alone, and no firmware is switched for the
-person.
+person. A move from ESPHome cut before R1 is the exception, as the tool's
+`sonoff.put_back` has it: ESPHome is still whole beside the installer, and
+the run must restart into it.
 
 A cut inside the bootloader's few sectors, or inside Tasmota's table's one
 sector, is a moment no order of writes can make safe: there the cut during

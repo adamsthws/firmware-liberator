@@ -1093,6 +1093,24 @@ class ScenarioTests(unittest.TestCase):
         wrapped = textwrap.fill(sonoff.ONLY_THERE, 60)
         self.assertRegex(wrapped, fs.ONLY_THERE)
 
+    def test_a_move_from_esphome_carried_on_elsewhere_goes_back_to_esphome_while_it_is_whole(self):
+        # Seen: esphome>sonoff:D5:crash-1-then-elsewhere FAIL-NOT-ASKED on a
+        # BASICR4: cut before R1, ESPHome was still whole beside the
+        # installer, and the run rightly restarted into it (sonoff.put_back).
+        ends = {}
+        with mock.patch.object(fs, "DEVICE", kinds.SONOFF_BASICR4):
+            for sc in fs.elsewhere_scenarios():
+                if sc["route"].endswith(">sonoff"):
+                    ends[sc["route"], sc["step"]] = fs.elsewhere_end(sc)
+            self.assertEqual(ends, {("esphome>sonoff", "D5"): "esphome", ("esphome>sonoff", "R1"): fs.ASKS,
+                                    ("tasmota>sonoff", "D5"): fs.ASKS, ("tasmota>sonoff", "R1"): fs.ASKS})
+            # A step after R1's start (R2, should one be cut there) has
+            # written over ESPHome already: it asks.
+            self.assertEqual(fs.elsewhere_end({"route": "esphome>sonoff", "step": "R2", "then": fs.ELSEWHERE}), fs.ASKS)
+        with mock.patch.object(fs, "DEVICE", kinds.SONOFF_S60):
+            self.assertEqual({fs.elsewhere_end(sc) for sc in fs.elsewhere_scenarios() if sc["route"].endswith(">sonoff")},
+                             {"sonoff"})
+
     def test_the_own_network_faults_act_on_the_runs_events(self):
         # They waited on words in a section the run shows quietly.
         sc = fs.Scenario(24, {"id": "x", "route": "sonoff>esphome", "step": "C3", "fault": "ownnet",
@@ -1587,6 +1605,20 @@ class ScenarioTests(unittest.TestCase):
                 self.assertEqual(sc.go_watched(), "judged")
             self.assertEqual(taken.called, elsewhere)
             self.assertEqual(again.call_args.kwargs.get("firmware", True), not elsewhere)
+
+    def test_a_move_carried_on_elsewhere_is_run_on_to_where_it_must_end(self):
+        sc = fs.Scenario(24, {"id": "x", "route": "esphome>sonoff", "step": "D5", "fault": "crash", "arg": 1,
+                              "at": 40, "then": fs.ELSEWHERE}, "/dev/null")
+
+        def fired(*args, **kwargs):
+            sc.fired = 1.0
+        with mock.patch.object(fs, "DEVICE", kinds.SONOFF_BASICR4), mock.patch.object(sc, "inject", side_effect=fired), \
+                mock.patch.object(sc, "run_tool", return_value=1), \
+                mock.patch.object(sc, "screen_result", return_value="no report"), \
+                mock.patch.object(sc, "elsewhere"), mock.patch.object(sc, "again", return_value="judged") as again, \
+                mock.patch.object(fs.time, "sleep"):
+            sc.go_watched()
+        self.assertEqual(again.call_args.args[1], "esphome")
 
     def test_the_advice_beside_a_question_is_followed_though_the_screen_lost_it(self):
         # sonoff>esphome:C2:cancel-switch: eWeLink showed the device offline after
@@ -2390,7 +2422,7 @@ class EndChecksTests(unittest.TestCase):
     def verdict(self, checks, relay=None, target="sonoff", route="esphome>sonoff",
                 result="Converted", runs="--- a run\n", fault="deviceoff", arg=1, step="R1", release=None,
                 meter="On: 230 V, 100 W; off: 0 V, 0 W", serial="", then=None, backup=False, logged="", putback=None,
-                events=(), notes=None, now=(None, None)):
+                events=(), notes=None, now=(None, None), final=None):
         # Back on Sonoff's the relay is switched through eWeLink; on any other
         # firmware the S60's emulated meter confirms it.
         relay = relay or ("Switches (through eWeLink)" if target == "sonoff" else "Switches (meter confirms)")
@@ -2412,6 +2444,8 @@ class EndChecksTests(unittest.TestCase):
                                   "fault": fault, "arg": arg, "at": 40, **({"then": then} if then else {}),
                                   **({"putback": putback} if putback else {})}, log)
             sc.state, sc.target, sc.started = tmp / "state", target, 0
+            if final:
+                sc.target_final = final   # as again() leaves it
             sc.elsewhere_from = len(b"--- a run\n")
             if backup:
                 (run.parents[2] / "sonoff-backup").mkdir()
@@ -2469,6 +2503,14 @@ class EndChecksTests(unittest.TestCase):
         # on the TH Elite, the run carried on and converted).
         logged = f"[10:00:02]     {fs.fault_verdicts.CARRIED_BY_RECORD}: to ESPHome\n"
         self.assertEqual(self.elsewhere("    Firmware:   ESPHome", logged=logged), "PASS")
+
+    def test_carried_on_elsewhere_and_put_back_on_esphome_is_held_to_esphome(self):
+        carried = f"    {fs.fault_verdicts.CARRIED_BY_RECORD}: to Sonoff's firmware\n    Firmware:   ESPHome\n"
+        put_back = dict(target="sonoff", relay="Switches (meter confirms)", route="esphome>sonoff", step="D5",
+                        fault="crash", then=fs.ELSEWHERE,
+                        backup=True, runs=f"--- a run\n--- carried on\n{carried}\n")
+        self.assertEqual(self.verdict("True", final="esphome", **put_back)["verdict"], "PASS")
+        self.assertEqual(self.verdict("True", **put_back)["verdict"], "FAIL-WRONG-FIRMWARE")
 
     def test_carried_on_elsewhere_by_its_record_to_its_firmware_with_a_backup_passes(self):
         carried = f"    {fs.fault_verdicts.CARRIED_BY_RECORD}: to ESPHome\n    Firmware:   ESPHome\n"
