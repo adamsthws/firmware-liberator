@@ -281,6 +281,16 @@ EARLIER_FIRMWARES = "captures/emulation/beken-firmwares"
 EARLIER_SAVED = "captures/emulation/s61/saved"
 # Where its prep chooses its instance: always 1, as it takes no --first-instance.
 EARLIER_PREP_INSTANCE = "instance = Instance(1)"
+# The emulator image its own bk-emu.sh builds or tags, named for it
+# (AUTOFLASH_BEKEN_IMAGE, that script's setting): left to its default, the
+# shared autoflash-beken-emu, it moves that tag to its own older image under
+# every other suite on the machine (seen on a test machine).
+EARLIER_IMAGE = f"autoflash-beken-emu-{EARLIER_RELEASE}"
+# The Docker network its emulator makes for instance N, which its prep leaves
+# behind (seen twice on a test machine): removed once it is done.
+EARLIER_NETWORK = "autoflash-beken-{n}"
+# How long its --rm containers may take to go once stopped.
+EARLIER_NETWORK_EMPTY_WITHIN = 10
 # The outages as the Espressif suite's, each length where it can lead somewhere
 # the others do not: within the tool's shortest timeouts, past them, and long
 # enough for ESPHome to raise its own network (a minute or two).
@@ -2198,7 +2208,7 @@ def prep_update(first: int = 1) -> None:
     EARLIER_RELEASE converts them, which no run of this checkout can make. That
     release's own suite makes them, from its tagged files, on instance `first`:
     in its tree, its folders are named as that release names them (v2.3.0's
-    after the S61)."""
+    after the S61), and its emulator image of its own (EARLIER_IMAGE)."""
     emulator_instances.take("beken", first)
     tree = folders.LEGACY / EARLIER_RELEASE
     folders.clear(tree)
@@ -2208,7 +2218,11 @@ def prep_update(first: int = 1) -> None:
     shutil.copytree(folders.FIRMWARES, tree / EARLIER_FIRMWARES)
     earlier_on(tree / "tools/beken/emulator/fault_suite.py", first)
     try:
-        subprocess.run([str(tree / "tools/beken/emulator/fault_suite.py"), "prep"], check=True)
+        try:
+            subprocess.run([str(tree / "tools/beken/emulator/fault_suite.py"), "prep"], check=True,
+                           env={**os.environ, "AUTOFLASH_BEKEN_IMAGE": EARLIER_IMAGE})
+        finally:
+            remove_earlier_network(first)
         for firmware in ("openbeken", "esphome"):
             kept = SAVED / f"outdated-{firmware}"
             folders.clear(kept)
@@ -2216,6 +2230,24 @@ def prep_update(first: int = 1) -> None:
             print(f"saved the device on {EARLIER_RELEASE}'s {firmware} in {kept}", flush=True)
     finally:
         folders.clear(tree)
+
+
+def remove_earlier_network(n: int) -> None:
+    """EARLIER_RELEASE's Docker network for instance `n`, which its prep
+    leaves behind, removed by its exact name - once nothing is attached to
+    it, as this checkout's own is (emulator-room.sh home_network_stop): one
+    still in use is left as it is."""
+    network = EARLIER_NETWORK.format(n=n)
+    for look in range(EARLIER_NETWORK_EMPTY_WITHIN + 1):
+        attached = subprocess.run(["docker", "network", "inspect", "-f", "{{len .Containers}}", network],
+                                  capture_output=True, text=True)
+        if attached.returncode:
+            return   # not there
+        if attached.stdout.strip() == "0":
+            subprocess.run(["docker", "network", "rm", network], capture_output=True)
+            return
+        if look < EARLIER_NETWORK_EMPTY_WITHIN:
+            time.sleep(1)   # its --rm containers take a moment to go
 
 
 def earlier_on(suite: Path, first: int) -> None:

@@ -375,6 +375,71 @@ class PrepUpdateTests(unittest.TestCase):
         cleared.assert_not_called()
         ran.assert_not_called()
 
+    def test_the_earlier_releases_prep_never_moves_the_shared_image_tag(self):
+        # Seen: left to its default, that release's bk-emu.sh tagged the shared
+        # autoflash-beken-emu as its own older image, under every other suite.
+        def run(command, **options):
+            return SimpleNamespace(stdout=b"", returncode=0)
+        with mock.patch.dict(fault_suite.os.environ, {"AUTOFLASH_BEKEN_IMAGE": "autoflash-beken-emu"}), \
+                mock.patch.object(fault_suite.subprocess, "run", side_effect=run) as ran, \
+                mock.patch.object(fault_suite.folders, "clear"), mock.patch.object(fault_suite, "earlier_on"), \
+                mock.patch.object(fault_suite.shutil, "copytree"), mock.patch.object(fault_suite, "print", create=True), \
+                mock.patch.object(fault_suite.Path, "mkdir"), mock.patch.object(fault_suite, "remove_earlier_network"):
+            fault_suite.prep_update(81)
+        prep = [call for call in ran.call_args_list if call.args[0][-1:] == ["prep"]]
+        self.assertEqual(len(prep), 1)
+        image = prep[0].kwargs["env"]["AUTOFLASH_BEKEN_IMAGE"]
+        self.assertEqual(image, f"autoflash-beken-emu-{fault_suite.EARLIER_RELEASE}")
+        self.assertNotEqual(image.split(":")[0], "autoflash-beken-emu")
+
+    def docker_network(self, attached, prep_fails=False):
+        """prep_update(81), docker stubbed: the earlier release's network
+        there with `attached` containers at each look (None: not there). The
+        docker commands run on networks, and whether prep_update raised."""
+        looks = list(attached)
+        networks = []
+
+        def run(command, **options):
+            if command[:2] == ["docker", "network"]:
+                networks.append(command)
+                if command[2] == "inspect":
+                    now = looks.pop(0) if len(looks) > 1 else looks[0]
+                    return SimpleNamespace(stdout="" if now is None else f"{now}\n",
+                                           returncode=1 if now is None else 0)
+                return SimpleNamespace(stdout="", returncode=0)
+            if command[-1:] == ["prep"] and prep_fails:
+                raise fault_suite.subprocess.CalledProcessError(1, command)
+            return SimpleNamespace(stdout=b"", returncode=0)
+        raised = False
+        with mock.patch.object(fault_suite.subprocess, "run", side_effect=run), \
+                mock.patch.object(fault_suite.folders, "clear"), mock.patch.object(fault_suite, "earlier_on"), \
+                mock.patch.object(fault_suite.shutil, "copytree"), mock.patch.object(fault_suite, "print", create=True), \
+                mock.patch.object(fault_suite.Path, "mkdir"), mock.patch.object(fault_suite.time, "sleep"):
+            try:
+                fault_suite.prep_update(81)
+            except fault_suite.subprocess.CalledProcessError:
+                raised = True
+        return networks, raised
+
+    def test_the_earlier_releases_network_is_removed_once_nothing_is_on_it(self):
+        # Seen twice on a test machine: v2.3.0's prep left autoflash-beken-81 behind.
+        removed = ["docker", "network", "rm", "autoflash-beken-81"]
+        networks, _ = self.docker_network([0])
+        self.assertEqual(networks[-1], removed)
+        self.assertTrue(all(command[-1] == "autoflash-beken-81" for command in networks))   # by its exact name
+        # Its containers still going a moment: removed once they are gone.
+        networks, _ = self.docker_network([2, 1, 0])
+        self.assertEqual((networks[-1], len(networks)), (removed, 4))
+        # Even where its prep failed.
+        networks, raised = self.docker_network([0], prep_fails=True)
+        self.assertEqual((networks[-1], raised), (removed, True))
+
+    def test_the_earlier_releases_network_in_use_or_gone_is_left_alone(self):
+        for attached in ([1], [None]):
+            networks, _ = self.docker_network(attached)
+            self.assertTrue(networks, attached)
+            self.assertFalse([command for command in networks if command[2] == "rm"], attached)
+
     def test_the_earlier_releases_prep_runs_on_the_instance_given(self):
         # That release's prep, as it chooses its instance (EARLIER_PREP_INSTANCE).
         with tempfile.TemporaryDirectory() as tmp:
