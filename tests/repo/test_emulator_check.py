@@ -761,17 +761,21 @@ class InputsCheckTests(unittest.TestCase):
             with self.subTest(firmware=firmware):
                 self.assertIsNone(self.problem(firmware, Board(lambda pin, held: 1 if held else None, 1), s60))
 
-    def test_openbekens_press_is_held_past_its_debounce(self):
+    def test_openbekens_and_tasmotas_press_is_held_past_its_debounce(self):
         held = []
         board = Board(lambda pin, now: 1 if now else None, 1)
         board.buttons.press = lambda pin, seconds=check.emulator_buttons.PRESS: held.append(seconds)
-        device = self.device("openbeken", board)
-        device.relay_becomes = lambda n, wanted=None: False if wanted is None else None
-        with mock.patch.object(check.time, "sleep"):
-            device.inputs_problem(board.buttons, {"buttons": (9,), "switches": ()})
-        self.assertEqual(held, [check.HELD["openbeken"]])
-        self.assertGreater(check.HELD["openbeken"], 0.075 + 0.025, "its debounce and a tick")
-        held.clear()
+        # Each firmware's debounce and how often it looks (s).
+        for firmware, debounce in (("openbeken", 0.075 + 0.025), ("tasmota", 0.05 + 0.05)):
+            with self.subTest(firmware):
+                device = self.device(firmware, board)
+                device.relay_becomes = lambda n, wanted=None: False if wanted is None else None
+                with mock.patch.object(check.time, "sleep"):
+                    device.inputs_problem(board.buttons, {"buttons": (9,), "switches": ()})
+                self.assertEqual(held, [check.HELD[firmware]])
+                # Seen: the POWCT's Tasmota missed every 0.1 s press.
+                self.assertGreater(check.HELD[firmware], 2 * debounce, "its debounce and a look, twice over")
+                held.clear()
         device = self.device("esphome", board)
         device.relay_becomes = lambda n, wanted=None: False if wanted is None else None
         with mock.patch.object(check.time, "sleep"):
@@ -781,6 +785,21 @@ class InputsCheckTests(unittest.TestCase):
     def test_a_button_that_switches_nothing_fails(self):
         found = self.problem("esphome", Board(lambda pin, held: None, 1), {"buttons": (9,), "switches": ()})
         self.assertEqual(found, "relay 1 stayed off with its button pressed (GPIO9)")
+
+    def test_a_press_tasmota_missed_says_how_long_its_loops_take(self):
+        # Tasmota acts on a press only from its loop, which lasts its Sleep or its
+        # work: LoadAvg is 100 x the work over Sleep (tasmota.ino's loop()).
+        board = Board(lambda pin, held: None, 1)
+        device = self.device("tasmota", board)
+        power = device.tasmota
+        for state, said in (({"Sleep": 50, "LoadAvg": 220}, " (Tasmota's LoadAvg 220: loops of about 110 ms)"),
+                            (None, "")):
+            with self.subTest(state):
+                device.tasmota = lambda command: ({"StatusSTS": state} if state else {}) \
+                    if command == "Status 11" else power(command)
+                with mock.patch.object(check.time, "sleep"), mock.patch.object(check.emulator_buttons.time, "sleep"):
+                    found = device.inputs_problem(board.buttons, {"buttons": (9,), "switches": ()})
+                self.assertEqual(found, "relay 1 stayed off with its button pressed (GPIO9)" + said)
 
     def test_each_wall_switch_toggles_its_own_relay_each_change(self):
         dualr3 = {"buttons": (0,), "switches": (32, 33)}
@@ -887,13 +906,14 @@ class MotorInputsTests(unittest.TestCase):
     OUTPUTS = {"open": (True, False), "close": (False, True)}
     PUSH, HOLD, ONE = check.motor_setup.PUSH_BUTTONS, check.motor_setup.HOLD_TO_RUN, check.motor_setup.ONE_BUTTON
 
-    def problem(self, motor, drives=None, wanted=check.motor_setup.DEFAULT, firmware="esphome"):
+    def problem(self, motor, drives=None, wanted=check.motor_setup.DEFAULT, firmware="esphome", board=None, state=None):
         device = check.MotorDevice("127.0.0.1:8081", firmware)
         drives = drives or self.OUTPUTS
         device.moving = lambda: motor.moving
         device.driving = lambda way: drives[way] if motor.moving == way else f"the motor did not start to {way}"
         device.settled = lambda: (False, False) if motor.moving is None else drives[motor.moving]
-        board = Board(motor.react)
+        device.tasmota = lambda command: {"StatusSTS": state} if command == "Status 11" and state else {}
+        board = board or Board(motor.react)
         with mock.patch.object(check.time, "sleep"), mock.patch.object(check, "STARTS_WITHIN", 0):
             return device.inputs_problem(board.buttons, {"buttons": (0,), "switches": (32, 33)}, wanted)
 
@@ -944,6 +964,24 @@ class MotorInputsTests(unittest.TestCase):
     def test_a_button_that_does_nothing_fails(self):
         self.assertEqual(self.problem(SwitchedMotor(self.PUSH, button=False), wanted=self.setup(self.PUSH)),
                          "its button (GPIO0) pressed: the motor did not start")
+
+    def test_its_button_is_held_as_long_as_its_firmware_needs(self):
+        # Seen: the POWCT's Tasmota missed every 0.1 s press (HELD).
+        for firmware in ("tasmota", "esphome"):
+            with self.subTest(firmware):
+                motor, held = SwitchedMotor(self.PUSH), []
+                board = Board(motor.react)
+                press = board.buttons.press
+                board.buttons.press = lambda pin, seconds=check.emulator_buttons.PRESS: \
+                    held.append(seconds) or press(pin, seconds)
+                self.assertIsNone(self.problem(motor, wanted=self.setup(self.PUSH), firmware=firmware, board=board))
+                self.assertEqual(held, [check.HELD.get(firmware, check.emulator_buttons.PRESS)] * 2)
+
+    def test_a_press_tasmota_missed_says_how_long_its_loops_take(self):
+        found = self.problem(SwitchedMotor(self.PUSH, button=False), wanted=self.setup(self.PUSH), firmware="tasmota",
+                             state={"Sleep": 50, "LoadAvg": 240})
+        self.assertEqual(found, "its button (GPIO0) pressed: the motor did not start "
+                                "(Tasmota's LoadAvg 240: loops of about 120 ms)")
 
     def test_they_are_pressed_once_the_motor_checks_have_passed(self):
         # The travel the motor checks set first, for their reads while it moves.

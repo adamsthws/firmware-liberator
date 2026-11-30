@@ -561,6 +561,17 @@ switches are is its board's `inputs()`
 on every firmware a check ends on: the button toggles the relay, each wall
 switch its own relay each time it changes, and on a Dual R3 in motor mode (`--motor`) wall switch 1 opens and 2 closes,
 each stopping the motor when opened again, and the button starts and stops it.
+A press is held as long as each firmware needs to see it (`HELD` in
+`tools/repo/emulator_check.py` says why for each): the POWCT's Tasmota missed
+every 0.1 s press in the emulator, where the other devices' Tasmota took
+them, so Tasmota's presses are held as long as a finger's. Tasmota reads its
+buttons every 10 ms, but acts on them only once a loop, and a loop lasts as
+long as its work once that passes its 50 ms Sleep. Its `LoadAvg` says how
+long that is: 100 times a loop's work over its Sleep, so 200 means loops of
+about 100 ms. The check's failure for a press Tasmota missed gives it
+(`Status 11`), and Tasmota's `STATE` telemetry carries it every TelePeriod
+(5 minutes by default), in the device's serial output (`uart.log`) where
+Tasmota logs there.
 
 ### On Windows
 

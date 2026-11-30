@@ -497,8 +497,19 @@ BETWEEN_PRESSES = 1.5
 # once it has held 75 ms across them (BTN_DEBOUNCE_MS); in the Beken emulator
 # a press of 80 ms of the device's time switched the relay and one of 50 ms
 # did not, so a 0.1 s press, a little shorter in the device's time while it
-# is busy, now and then went unseen. Its long press starts at 1 s.
-HELD = {"openbeken": 0.3}
+# is busy, now and then went unseen. Its long press starts at 1 s. Tasmota
+# samples a button every 10 ms on a timer (ButtonProbe) and takes a level once
+# it has held for its ButtonDebounce, 50 ms by default, both ways: a 0.1 s
+# press reads as pressed for about 0.1 s. But it acts on that reading only
+# from its loop (ButtonHandler), and with dynamic Sleep 50 a loop lasts 50 ms
+# or its work, whichever is longer: once a loop's work passes about 100 ms, a
+# 0.1 s press can fall between two looks. The POWCT is the only device with
+# both a display (TM1621) and a CSE7761 meter, and its Tasmota in the
+# emulator missed every 0.1 s press, in two runs, where the other devices'
+# took it. As OpenBeken's, a press as long as a finger's; its long press
+# starts at 4 s (SetOption32). A press Tasmota misses says its LoadAvg
+# (tasmota_load), how long its loops take.
+HELD = {"openbeken": 0.3, "tasmota": 0.3}
 # How long a wall switch pressed as a push-button is held before it is let go
 # (s): long enough to see that the motor waits for it to be let go.
 SWITCH_HELD = 1.0
@@ -533,6 +544,25 @@ class Device:
         except ValueError:
             return {}
         return found if isinstance(found, dict) else {}
+
+    def press(self, buttons: emulator_buttons.Buttons, pin: int) -> None:
+        """The button on `pin` pressed and let go, held as long as the
+        firmware needs to see it (HELD)."""
+        buttons.press(pin, HELD.get(self.firmware, emulator_buttons.PRESS))
+
+    def tasmota_load(self) -> str:
+        """On Tasmota, how long its loops take, said after a press it did not
+        act on: its LoadAvg (Status 11, as its STATE telemetry gives it each
+        TelePeriod) is a running average of 100 x a loop's work over its Sleep,
+        so 200 at Sleep 50 is loops of about 100 ms, long enough to miss a
+        0.1 s press (HELD). "" elsewhere, or where it does not answer."""
+        if self.firmware != "tasmota":
+            return ""
+        state = self.tasmota("Status 11").get("StatusSTS")
+        load, sleep = (state.get("LoadAvg"), state.get("Sleep")) if isinstance(state, dict) else (None, None)
+        if not isinstance(load, int) or not isinstance(sleep, int) or sleep <= 0:
+            return ""
+        return f" (Tasmota's LoadAvg {load}: loops of about {load * sleep / 100:.0f} ms)"
 
     def answers(self, within: float = BACK_WITHIN) -> bool:
         started = time.monotonic()
@@ -583,13 +613,14 @@ class Device:
             if before is None:
                 return f"relay {relay} could not be read before {what}"
             if how == "press":
-                buttons.press(pin, HELD.get(self.firmware, emulator_buttons.PRESS))
+                self.press(buttons, pin)
             else:
                 {"close": buttons.hold, "open": buttons.release}[how](pin)
             after = self.relay_becomes(relay, not before)
             if after is None or after == before:
                 found = "could not be read" if after is None else f"stayed {'on' if before else 'off'}"
-                return f"relay {relay} {found} with {what} (GPIO{pin})"
+                load = self.tasmota_load() if how == "press" and after == before else ""
+                return f"relay {relay} {found} with {what} (GPIO{pin}){load}"
             time.sleep(BETWEEN_PRESSES)
         return None
 
@@ -744,14 +775,14 @@ class MotorDevice(Device):
             return problem
         pin = pins["buttons"][0]
         self.note("the button pressed")
-        buttons.press(pin)
+        self.press(buttons, pin)
         way = self.starts()
         found = self.driving(way) if way else "the motor did not start"
         if isinstance(found, str) or found not in ((True, False), (False, True)):
-            return f"its button (GPIO{pin}) pressed: {found}"
+            return f"its button (GPIO{pin}) pressed: {found}{self.tasmota_load() if not way else ''}"
         time.sleep(BETWEEN_PRESSES)
         self.note("the button pressed again")
-        buttons.press(pin)
+        self.press(buttons, pin)
         problem = self.stops()
         return f"its button pressed again: {problem}" if problem else None
 
