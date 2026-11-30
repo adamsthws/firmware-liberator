@@ -233,6 +233,43 @@ class RequireJoinableTests(unittest.TestCase):
         asked.assert_not_called()
 
 
+class StopsForTests(unittest.TestCase):
+    """Whether require_joinable will stop the run, told before it is reached
+    (installer.give_installer_wifi), asking nobody and keeping nothing."""
+
+    setUp = RequireJoinableTests.setUp
+
+    def stops(self, firmware: str, securities, kind: str = "sonoff-s60") -> bool:
+        self.state.set_input("device_kind", kind)
+        self.state.set_input("firmware", firmware)
+        self.state.set_input("source", "sonoff")
+        helper = mock.Mock(securities=mock.Mock(side_effect=securities if isinstance(securities, Exception)
+                                                else lambda: securities))
+        with mock.patch.object(wifi_security.prompts, "ask_yes_no") as asked, \
+                mock.patch.object(wifi_security.prompts, "warning_box") as warned:
+            stops = wifi_security.stops_for(self.ctx, helper)
+        asked.assert_not_called()
+        warned.assert_not_called()
+        self.assertIsNone(self.state.input(wifi_security.HOME_WIFI))
+        return stops
+
+    def test_a_firmware_known_not_to_join_stops(self):
+        prompts.UNATTENDED = False
+        self.assertTrue(self.stops("tasmota", (None, "wpa3-only")))
+
+    def test_one_that_joins_or_nothing_said_goes_on(self):
+        self.assertFalse(self.stops("esphome", (None, "wpa3-only")))
+        self.assertFalse(self.stops("tasmota", (None, None)))
+        self.assertFalse(self.stops("tasmota", helper_protocol.NoAnswer("gone")))
+        self.assertFalse(self.stops("sonoff", (None, "wpa3-only")))
+
+    def test_one_not_known_to_join_stops_only_with_nobody_to_ask(self):
+        prompts.UNATTENDED = True
+        self.assertTrue(self.stops("openbeken", (None, "wpa3-only"), kind="sonoff-s61"))
+        prompts.UNATTENDED = False
+        self.assertFalse(self.stops("openbeken", (None, "wpa3-only"), kind="sonoff-s61"))
+
+
 class ChoiceForgottenTests(unittest.TestCase):
     """A refusal writes nothing of the firmware: the next run asks which."""
 

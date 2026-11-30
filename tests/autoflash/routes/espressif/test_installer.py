@@ -446,6 +446,11 @@ class OwnNetworkJoinedTests(unittest.TestCase):
             found = installer.join_bridge(ctx)
         self.assertEqual(gave.call_args.args, (ctx, "autoflash-recovery-CDEF"))
         self.assertTrue(callable(gave.call_args.kwargs["gone_back"]))   # its own wait looks for it gone back too
+        # Whether the run stops once it reaches the installer, asked as
+        # require_joinable decides it: for the run's firmware.
+        with mock.patch.object(installer.wifi_security, "stops_for", return_value=True) as stops_for:
+            self.assertTrue(gave.call_args.kwargs["stops"]("the helper"))
+        stops_for.assert_called_once_with(ctx, "the helper")
         return found, inputs
 
     def test_the_bridges_own_network_asked_for_is_recorded_as_the_installer_not_joining(self):
@@ -495,7 +500,8 @@ class GiveInstallerWifiTests(unittest.TestCase):
                 raise answer
             return answer
 
-    def give(self, helper, *, held=None, env=None, home=(None,), back=(None,), typed=(), unattended=True):
+    def give(self, helper, *, held=None, env=None, home=(None,), back=(None,), typed=(), unattended=True,
+             stops=None):
         from types import SimpleNamespace
         remembered = []
         ctx = SimpleNamespace(held_wifi=lambda: held, remember_wifi=lambda *a: remembered.append(a))
@@ -510,7 +516,8 @@ class GiveInstallerWifiTests(unittest.TestCase):
              mock.patch.object(installer, "back_to_usual_wifi") as went_home, \
              mock.patch.object(output, "tell") as told, mock.patch.object(output, "say") as said, \
              mock.patch.object(output, "private"), mock.patch.object(output, "event"):
-            found = installer.give_installer_wifi(ctx, "autoflash-recovery-CDEF")
+            found = installer.give_installer_wifi(ctx, "autoflash-recovery-CDEF",
+                                                  **({"stops": stops} if stops else {}))
         self.told = [str(call.args[0]) for call in told.call_args_list + said.call_args_list]
         return found, remembered, asked.call_count, rejoin.call_count, went_home.call_count
 
@@ -624,6 +631,39 @@ class GiveInstallerWifiTests(unittest.TestCase):
         self.assertIn("    The installer is not on 'Home-2G': it offers WPA3 alone, which the installer cannot "
                       "join; set your router to accept WPA2 too (often called WPA2/WPA3 or transition mode), or "
                       "give it another network.", self.told)
+
+    def test_not_joined_where_the_run_stops_for_that_network_it_does_not_say_it_carries_on(self):
+        # Seen: "Carrying on through the installer's own network." just
+        # before the run stopped, the firmware unable to join WPA3 alone
+        # either (wifi_security.require_joinable): its reason comes next.
+        from tools.autoflash import helper_protocol
+        helper = self.Helper([None], given=(helper_protocol.GIVEN_WPA3_ONLY,))
+        asked = []
+        found, *_ = self.give(helper, held=("Home-2G", "a secret"), stops=lambda h: asked.append(h) or True)
+        self.assertIsNone(found)
+        self.assertEqual(asked, [helper])
+        self.assertTrue(any("it offers WPA3 alone" in line for line in self.told))
+        self.assertFalse(any("Carrying on" in line for line in self.told), self.told)
+        # A firmware that joins it, the run going on: said.
+        self.give(self.Helper([None], given=(helper_protocol.GIVEN_WPA3_ONLY,)), held=("Home-2G", "a secret"),
+                  stops=lambda h: False)
+        self.assertIn("    Carrying on through the installer's own network.", self.told)
+
+    def test_details_typed_again_not_taken_where_the_run_stops_it_does_not_say_it_carries_on(self):
+        # Attended: the first round learned WPA3 alone, the second's details
+        # never reached the installer (HelperError). The run stops for the
+        # first's all the same, so nothing carries on there either.
+        from tools.autoflash import helper_protocol
+        for stops, carries_on in ((True, False), (False, True)):
+            with self.subTest(stops=stops):
+                helper = self.Helper([None, helper_protocol.HelperError("gone")],
+                                     given=(helper_protocol.GIVEN_WPA3_ONLY,))
+                found, *_ = self.give(helper, held=("Home-2G", "a secret"), typed=(("Home-2G", "again"),),
+                                      unattended=False, stops=lambda h: stops)
+                self.assertIsNone(found)
+                taken = [line for line in self.told if "did not take them" in line]
+                self.assertEqual(len(taken), 1, self.told)
+                self.assertEqual(any("carrying on" in line.lower() for line in self.told), carries_on, self.told)
 
     def test_not_joined_as_its_network_requires_protected_management_frames_it_says_what_to_do(self):
         # A helper whose own Wi-Fi joins no such network (HELPER_JOINS_PMF 0).
