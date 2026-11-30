@@ -61,8 +61,8 @@
       "bridge": {
         "file": "artifacts/autoflash-bridge-esp32c3-5.0.0.ota",
         "version": "5.0.0",
-        "size": 669252,
-        "sha256": "52db17b4434101b6940ad6957e0a7bce0a5d6618a06fb07d634a99af2c8cc5b7"
+        "size": 669556,
+        "sha256": "e21819930600358d9ad942ed9dea0111bd0d169b0c8fe24c5e38b0fa2f5b3308"
       }
     },
     "esp32": {
@@ -101,8 +101,8 @@
       "bridge": {
         "file": "artifacts/autoflash-bridge-esp32-5.0.0.bin",
         "version": "5.0.0",
-        "size": 639840,
-        "sha256": "535cee8274b1237f7dfcae97a4e80517becfdbe381bdf3b461ab37669a1500f3"
+        "size": 640112,
+        "sha256": "ce0a4275012e246d08b49485f3b56a4fddd1aceadad827951240017d06f42279"
       },
       "settings_template": {
         "file": "artifacts/tasmota-settings-template-esp32-15.6.0.0.bin",
@@ -400,8 +400,8 @@
         "version": "5.0.0",
         "libretiny": "1.13.0",
         "ltchiptool": "4.15.0",
-        "size": 375712,
-        "sha256": "5698158de48331f76ea3e9a54286a2fbe197dce57eaabf5a9ea614cda4e0aa60"
+        "size": 375888,
+        "sha256": "836e7801ce7ff9d5b75bdfca207525d8b76ebcc51d0150d0844859d65343c13e"
       }
     }
   }
