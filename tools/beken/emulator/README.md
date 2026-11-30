@@ -114,9 +114,13 @@ stays on it.
 
 `AUTOFLASH_BEKEN_EMU_ENGINE=bekensim` runs `beken-emu.sh device` on
 bekensim instead, the rest as it is: every command, option, state file and
-line the tools read. The Python emulator stays the default until the Beken
-suites pass on bekensim with the same verdicts
-([the parity gate](../../../docs/emulator.md#the-parity-gate-beken)).
+line the tools read. The fault suite passed
+[the parity gate](../../../docs/emulator.md#the-parity-gate-beken) on it:
+of 753 scenarios, 750 the same, 1 better and 2 suite races explained. The
+Python emulator stays the default until
+[bekensim's source release](../../bekensim/README.md#the-pin) is published,
+as bekensim's image cannot be built without that archive; then bekensim
+becomes the default, and the Python engine retires.
 
 - **The image** is bekensim's own, `autoflash-bekensim-emu`, which the
   ESP8266 emulator runs too

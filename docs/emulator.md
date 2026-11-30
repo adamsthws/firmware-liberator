@@ -1031,6 +1031,18 @@ Any two runs of a suite whose results are `results.jsonl` rows with an `id`
 and a `verdict` compare the same way: the attended suite's, or the
 Espressif fault suite's before and after a change of emulator.
 
+**The fault suite passed the gate** (2026-11-30): of its 753 scenarios, 750
+gave the same verdict on both engines, 1 a better one on bekensim
+(`installer>sonoff:N4:ctrlc-apart`, FAIL-STOPPED on the Python engine, PASS
+on bekensim), and 2 tested nothing on one side, explained: a race of the
+suite's own, seen on both engines, where a `double-deviceoff` scenario's
+second cut is not fired because its step ends within `RESENT_WITHIN` (60 s)
+with nothing sent again. Each flipped when run again. Nothing blocked.
+bekensim becomes the default, and the Python engine retires, once
+[bekensim's source release](../tools/bekensim/README.md#the-pin) is
+published: until then its image cannot be built on a computer that does not
+already hold the source archive.
+
 ## The ESP8266 emulator
 
 `tools/espressif/emulator/esp8266/` runs ESP8266 Sonoff devices' firmware
