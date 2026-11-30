@@ -160,6 +160,12 @@ class Kind:
     # The external RAM (MB, as QEMU's -m takes it) its stock firmware stops
     # without at start-up: only the emulator asks.
     psram_mb: int = 0
+    # What its Sonoff firmware says on its serial port once it has started, as a
+    # regular expression: only the emulator's suites ask (fault_suite.py, as
+    # a readout puts the firmware back). By default the S60's, which the
+    # classic ESP32s' say too: its build time, its cloud connection, its
+    # address.
+    sonoff_started: str = r"\[BUILD TIME\]|colinkTcp|tmp ip = "
     # What its board's analog inputs read at rest, as the emulator's ADC takes them
     # (QEMU property, raw 12-bit sample), where stock firmware acts on one: only
     # the emulator asks.
@@ -484,6 +490,10 @@ SONOFF_BASICR4 = Kind(
     # This reads about 1 V, as such a divider does at room temperature.
     adc_readings=(("adc1_ch3", 2700),),
     ais_sdk=True,
+    # Seen in the emulator: Sonoff's ais SDK asks "factory?" on its serial
+    # port, and with no answer says "normal mode" and starts
+    # (docs/espressif-research.md), then nothing more there.
+    sonoff_started=r"normal mode",
 )
 
 SONOFF_MINIR4 = Kind(

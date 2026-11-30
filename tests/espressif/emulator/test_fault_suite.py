@@ -1161,6 +1161,20 @@ class ScenarioTests(unittest.TestCase):
             ids = {sc["id"] for sc in fs.scenarios()}
         self.assertFalse([i for i in ids if ":I1id" in i or ":S1id" in i])
 
+    def test_sonoff_put_back_after_a_readout_is_seen_starting_as_its_kind_says(self):
+        # Seen: sonoff>readout:back NOT-REACHED on a BASICR4, whose Sonoff
+        # firmware says none of the S60's lines, but "normal mode".
+        basicr4 = "I (950) app: factory?\nI (1950) app: normal mode\n"
+        s60 = "[BUILD TIME] Oct 10 2025\n"
+        for kind, said in ((kinds.SONOFF_BASICR4, basicr4), (kinds.SONOFF_S60, s60)):
+            with self.subTest(kind.key), mock.patch.object(fs, "DEVICE", kind):
+                marks, _ = fs.point("back", 40)
+                self.assertRegex(said, marks[-1]["serial"])
+                self.assertEqual({m.lastgroup for m in fs.boots().finditer(said)}, {"sonoff"})
+        self.assertNotRegex(basicr4, kinds.SONOFF_S60.sonoff_started)
+        with mock.patch.object(fs, "DEVICE", kinds.SONOFF_BASICR4):
+            self.assertEqual([m.lastgroup for m in fs.boots().finditer("I (1) autoflash_bridge: up\n")], ["bridge"])
+
     def test_u6_is_faulted_only_where_it_calibrates_tasmotas_meter(self):
         # Seen: update>tasmota:U6 on a BASICR4, U6 over as it began, its
         # faults landing on the run's report.
