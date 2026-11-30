@@ -1654,6 +1654,34 @@ def carried_over(root):
     return found
 
 
+# The emulator container's own memory events (cgroup v2, as it sees them).
+# Docker on cgroup v1 has no such file: there a kill is counted only from the
+# serial output of a container started again (oom_kills_said), and said once
+# a batch (MEMORY_EVENTS_UNREAD).
+MEMORY_EVENTS = "/sys/fs/cgroup/memory.events"
+MEMORY_EVENTS_UNREAD = threading.Event()
+# The verdict of a scenario OOM-KILLED a second time: its cap is too low for
+# it, and a batch running it again would only have it killed again.
+OOM_AGAIN = "OOM-CAP-TOO-LOW"
+# The board's note of QEMU killed from outside (board.killed), then the
+# device-supervisor's line that it restarted itself: no power cut, which says
+# "powered off" (fault_points.power_off, `device off`).
+KILLED_UNCUT = re.compile(r"QEMU was killed by SIGKILL[^\n]*\n(?:(?!=====)[^\n]*\n)*===== device restarted itself")
+
+
+def oom_kills_counted(events):
+    """The kills for a memory cap a container's memory.events counts: None
+    where it gave no count, as on cgroup v1, which has no such file."""
+    found = re.search(r"^oom_kill (\d+)$", events or "", re.M)
+    return int(found.group(1)) if found else None
+
+
+def oom_kills_said(serial):
+    """QEMU killed with no power cut, as the device's serial output says it:
+    over the container's memory cap, the board's note says, most likely."""
+    return len(KILLED_UNCUT.findall(serial))
+
+
 def run_logs(state):
     found = []
     for log in fault_verdicts.records_under(state / "work").glob("*/runs/*/run.log"):
@@ -3835,10 +3863,37 @@ class Scenario:
                 # The bootloader finding no table (a cut inside the table's write).
                 or "Failed to verify partition table" in tail or bootloader_never_ran(tail))
 
+    def oom_kills(self):
+        """How often the kernel killed a process of the emulator's for its
+        memory cap (emu.sh) in this scenario: as its container's memory
+        events count them (MEMORY_EVENTS), and, for a container started
+        again since, as the board said of QEMU killed with no power cut
+        (oom_kills_said); the more of the two. A cap reached is not a kill:
+        page cache, which the kernel takes back first, fills it too.
+        Memory events unread (cgroup v1) are noted, and said once a batch."""
+        counted = oom_kills_counted(self.ex("cat", MEMORY_EVENTS).stdout)
+        if counted is None:
+            self.notes["memory_events"] = "unread: kills for the memory cap counted from the serial output alone"
+            if not MEMORY_EVENTS_UNREAD.is_set():
+                MEMORY_EVENTS_UNREAD.set()
+                print(f"The emulators' {MEMORY_EVENTS} cannot be read (Docker on cgroup v1?): a process killed "
+                      "for the memory cap is seen only where QEMU was, from the serial output.", flush=True)
+        return max(counted or 0, oom_kills_said(self.serial_text()))
+
     def keep(self, results, verdict, left):
         """The scenario's row, written to the results, and its runs' logs and
         what a failure leaves kept in its folder; its emulator stopped."""
         sc = self.sc
+        if killed := self.oom_kills():
+            # Whatever followed was the cap's doing as much as the fault's: run
+            # again - unless it was killed before too, where the cap is too low
+            # for it, and a batch would only run it into the cap again.
+            self.notes["oom_kills"], self.notes["verdict_before_oom"] = killed, verdict
+            verdict = OOM_AGAIN if any(row["id"] == sc["id"] and row[fault_verdicts.VERDICT] in ("OOM-KILLED", OOM_AGAIN)
+                                       for row in fault_verdicts.rows(RESULTS)) else "OOM-KILLED"
+            if verdict == OOM_AGAIN:
+                self.notes["oom"] = ("killed for its memory cap a second time: the cap (memory in emu.sh) is too "
+                                     "low for this scenario")
         since = getattr(self, "started", self.created)
         runs = [log for mtime, log, _ in run_logs(self.state) if mtime >= since]
         self.notes["waits"] = fault_verdicts.waits((item for log in runs for item in output.events(log.parent)),
