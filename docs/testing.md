@@ -1593,11 +1593,18 @@ Ctrl-C (`ctrlc`). Where ESPHome raises its own network when it cannot join
 output (`fallback`, `FAULT_POINTS`): the run sends ESPHome the
 Wi-Fi details through that network, a stand-in person joining it as the run
 says to and going back after, as the Espressif suite's does. At the steps that write, also a power
-cut and a kill at 10% and at 90% of the data, a power cut and another as the
-tool sends the step again, at the same share of what it sends again, or an
-outage and another as the device fetches on, at 80% (`double`,
-`DOUBLE_AT`), and the router giving the device a new address once the step
-is done (`readdress`).
+cut and a kill at 10% and at 90% of the data, a power cut or an outage and
+another in the same run as soon as the step's data moves again after it -
+the device back and written to, or fetching what the tool sent it again, or
+fetching on (`double`, `second_cut`): not as the tool sends again, which a
+step riding the first out may never do, nor after a time. Only a share of
+the transfer the first landed in counts, told later than a look of the
+tool's after the first was over (`fault_points.moving_again`,
+`output.MOVED_POLL`): a share counted by looking, as OpenBeken's fetch is,
+is told at the next look, so one told sooner may be of data that moved
+before the cut. Where the step or the run ends first, the next run gets the
+second at the scenario's point. And the router giving the device a new
+address once the step is done (`readdress`).
 
 **The tool's own handling, and the network spoilt**, as the Espressif suite
 tries them, at the steps that write (`OWN_HANDLING`, `NETWORK`): Ctrl-C twice,
@@ -1611,8 +1618,8 @@ the computer asleep for 10 minutes (`sleep`, its container paused and off the
 Wi-Fi), or off the Wi-Fi for 30 s or 2 minutes (`pcoff`); one packet in ten
 lost for a minute (`weak`), a packet changed with its checksum made good
 (`corrupt`, NO-TRAFFIC where none passed, which a batch does not run again, as
-on the Espressif suite: `fault_verdicts.DONE`), and an outage twice running, as the
-device fetches on (`double-outage`). The signals go to the tool itself, not the
+on the Espressif suite: `fault_verdicts.DONE`), and a power cut or an outage
+and another as the step's data moves again (`double`, above). The signals go to the tool itself, not the
 recorder around it. And at B2, the eWeLink account signed in to again beside
 the run (`token-login`); at B4, the backup, the run's files held to 1 MB for a
 minute as a disk filling (`diskfull`): the run must never go on without the

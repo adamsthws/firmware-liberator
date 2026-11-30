@@ -1037,7 +1037,12 @@ gave the same verdict on both engines, 1 a better one on bekensim
 on bekensim), and 2 tested nothing on one side, explained: a race of the
 suite's own, seen on both engines, where a `double-deviceoff` scenario's
 second cut is not fired because its step ends within `RESENT_WITHIN` (60 s)
-with nothing sent again. Each flipped when run again. Nothing blocked.
+with nothing sent again. Each flipped when run again. Nothing blocked. The
+race is rarer since: the second cut comes as the step's data moves again
+([`second_cut`](testing.md#the-fault-suites)), never waiting for a resend.
+It can still miss where the step ends within about two of the tool's looks
+at a transfer (`output.MOVED_POLL`) of the device coming back: the next run
+then brings the second, and where there is none, the scenario is NOT-FIRED.
 bekensim becomes the default, and the Python engine retires, once
 [bekensim's source release](../tools/bekensim/README.md#the-pin) is
 published: until then its image cannot be built on a computer that does not

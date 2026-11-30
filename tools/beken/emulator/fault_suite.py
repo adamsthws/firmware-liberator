@@ -61,8 +61,8 @@ off for 150 s (fallback), the person joining that network as the run says to
 (Person); at N1, the router off until the run gives the installer the Wi-Fi on
 its own network (ownnet-given); the installer's writes cut before,
 during and after each part (WRITE_PARTS: write_point); at the steps that write, a power cut and
-another as the tool sends it again (double: in the same run, if it sends its
-command again itself), and the router giving the device
+another in the same run as the step's data moves again (double: second_cut),
+and the router giving the device
 a new address once the step is done (readdress); and at each route's
 "apply", the device switched off 10, 50 or 90% of the way through its
 bootloader writing the new firmware in - timed off the device's own output.
@@ -320,15 +320,8 @@ OWN_HANDLING = [("cancel", "continue"), ("cancel", "new"), ("ctrlc", "apart"), (
 # suite's: one packet in ten lost for a minute (weak); a packet changed, its
 # checksum made good, so only the tool's and the device's own checks can tell
 # (corrupt, NO-TRAFFIC where none was); a power cut, or an outage, then
-# another as the tool sends again, or twice running as the device fetches on (double).
+# another as the step's data moves again after it (double: second_cut).
 NETWORK = [("weak", 60), ("corrupt", "once"), ("double", "deviceoff-1"), ("double", "outage-30")]
-# How long a double waits for the run to send its command again before the
-# second fault comes anyway, the step still under way (cut_as_sent_again): a
-# limit; the second then comes as the step's data goes on (DOUBLE_AT).
-RESENT_WITHIN = 60
-# Where a double's second fault lands, the run riding out the first: once
-# this much of the step's data has moved.
-DOUBLE_AT = 80
 # Where Ctrl-C twice can switch to the other firmware (cancel-switch); and
 # what a run says, refusing to switch part way, to start again with --new.
 OTHER = {"openbeken": "esphome", "esphome": "openbeken"}
@@ -1248,15 +1241,6 @@ def handling_verdict(sc: dict, notes: dict, ok: bool, runs: int, texts: Callable
     return None
 
 
-def wait_for(run: subprocess.Popen, seen: Callable[[], bool], limit: float = RUN_LIMIT) -> bool:
-    deadline = time.monotonic() + limit
-    while time.monotonic() < deadline and run.poll() is None:
-        if seen():
-            return True
-        time.sleep(0.5)
-    return False
-
-
 def finish(run: subprocess.Popen, instance: Instance) -> None:
     try:
         run.wait(timeout=RUN_LIMIT)
@@ -1593,30 +1577,28 @@ def own_build_scenario(instance: Instance, log: Path, notes: dict) -> dict:
     return dict(verdict=own_build.problem(notes, pin["built"]) or "PASS", runs=runs, route=OWN_BUILD_JUDGED_AS)
 
 
-def cut_as_sent_again(instance: Instance, run: subprocess.Popen, sc: dict, notes: dict) -> bool:
-    """A double's second cut, as the run under way sends its command again: one
-    that does converts by itself, and no run again would get the cut. One that
-    rides the first out with nothing sent again - an outage, the device
-    fetching on - gets the second as the step goes on, twice running, as the
-    Espressif suite's double is."""
-    def resent() -> int:   # the command sent again (tools/ewelink/ota_push, output.EVENTS)
-        return sum(item["event"] == "resent" for item in instance.last_events())
-    # The run under way, its events from its start: none before the watch to leave out.
-    before, since = resent(), 0.0
-    done = {"event": "done", "step": sc["step"]}
-    if doubled(sc)[0] == "outage":
-        # The device fetches on through an outage, needing nothing sent again:
-        # the second as the step's data goes on (DOUBLE_AT).
-        # From the step's start: the run's events from its own, where an
-        # earlier step's transfer went past DOUBLE_AT too.
-        if at_point(instance, [{"event": "began", "step": sc["step"]}, {"moved": DOUBLE_AT}], [done], run,
-                    since) != "reached":
-            return False
-    elif wait_for(run, lambda: resent() > before, limit=RESENT_WITHIN):
-        # Sent again: at the same share of what is sent again.
-        if at_point(instance, [{"event": "resent"}, {"moved": sc["at"]}], [done], run, since) != "reached":
-            return False
-    elif run.poll() is not None or happened(instance, "done", step=sc["step"]):
+def second_cut(instance: Instance, run: subprocess.Popen, sc: dict, notes: dict, cut_at: float, ends: dict) -> bool:
+    """A double's second fault, in the run under way, as its step goes on
+    after the first: once the transfer the first landed in moves again
+    (fault_points.moving_again), looked for from the moment the first fault
+    is over - the device back and written to again, or fetching what the run
+    sent it again, or fetching on once the network is back. Not a resend
+    waited for, nor a time: a step riding the first out may send nothing
+    again (the installer's writes, N2 to N4, never do), and its data then
+    moves on regardless (seen: a step over within a minute, nothing sent
+    again, the second never brought, NOT-FIRED). `cut_at` is when the first
+    came; `ends`, the event the step ends with. Where the step or the run
+    ends first, nothing of it moving again, the next run gets the second at
+    the scenario's point. Whether it was brought."""
+    back = time.time()
+    marks = [fault_points.moving_again(instance.last_events(), cut_at, back)]
+    # The step's end looked for from the first fault on: one told as it lasted
+    # ends the step too. The mark itself only after it (`after`). The run's
+    # end as well, in the order told: the watch's own look for it comes only
+    # once the mark is not there, so a mark told after it would be taken.
+    if (at_point(instance, marks, [ends, {"event": "ended"}], run, cut_at) != "reached"
+            or run.poll() is not None):
+        # Not once the run has ended (seen: its computer gone, the fault not applied).
         return False
     inject(instance, *doubled(sc), notes)
     notes["second_cut"] = True
@@ -1778,13 +1760,14 @@ def step_scenario(instance: Instance, sc: dict, target: str, log: Path, notes: d
     else:
         notes["point"] = fault_points.describe(marks)
         fault, arg = doubled(sc) if sc["fault"] == "double" else (sc["fault"], sc["arg"])
+        cut_at = time.time()
         inject(instance, fault, arg, notes, target=target,
                ended=lambda: happened(instance, "done", step=sc["step"]) or run.poll() is not None)
         if fault == "crash":
             run.wait(timeout=60)
             time.sleep(arg)
         if sc["fault"] == "double":
-            cut_as_sent_again(instance, run, sc, notes)
+            second_cut(instance, run, sc, notes, cut_at, {"event": "done", "step": sc["step"]})
     finish(run, instance)
     elsewhere = sc.get("then") == ELSEWHERE
     if elsewhere:
@@ -1942,21 +1925,14 @@ def readout_scenario(instance: Instance, sc: dict, log: Path, notes: dict) -> di
             inject(instance, "diskfull", sc["arg"], notes)
         else:
             fault, arg = doubled(sc) if second else (sc["fault"], sc["arg"])
+            cut_at = time.time()
             inject(instance, fault, arg, notes, target="readout",
                    ended=lambda: happened(instance, "phase", phase=ends) or run.poll() is not None)
             if fault == "crash":
                 run.wait(timeout=60)
                 time.sleep(arg)
-            # From the read's start (seen: matched the reader's own download
-            # past DOUBLE_AT, and the second came at once, the device still off).
-            if second and at_point(instance, [{"event": "phase", "phase": "read"}, {"moved": DOUBLE_AT}],
-                                   [{"event": "phase", "phase": ends}], run, started) == "reached" \
-                    and run.poll() is None:
-                # Ridden out, the read going on: the second, twice running.
-                # Not once the run has ended (seen: its computer gone, the
-                # fault not applied): the next readout gets it.
-                inject(instance, fault, arg, notes)
-                notes["second_cut"], second = True, False
+            if second and second_cut(instance, run, sc, notes, cut_at, {"event": "phase", "phase": ends}):
+                second = False   # ridden out, the read going on: the second, twice running
     finish(run, instance)
     if spoil:   # the reading firmware sent spoilt, as asked (images.as_sent)
         notes["spoilt"] = bool((instance.last_state().get("captures") or {}).get("readout.spoilt"))
