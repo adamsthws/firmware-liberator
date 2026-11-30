@@ -60,19 +60,20 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent), str(HERE.parents[2])]   # the emulator's modules, the Beken tools, the checkout
 import board  # noqa: E402
 import cloud_online  # noqa: E402  (needs the emulator image)
-import stage_apply  # noqa: E402
+import device_state  # noqa: E402
+import stock_hooks  # noqa: E402
 import stock_points  # noqa: E402
 from src.emulator import SLOW_TICK_INSNS, SLOW_TICK_MS  # noqa: E402  (the device's clock)
 from src.main import build_emulator  # noqa: E402
 from unicorn import UC_HOOK_CODE  # noqa: E402
 from unicorn.arm_const import UC_ARM_REG_LR, UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3  # noqa: E402
 
-SSID, PASSWORD = cloud_online.SSID, cloud_online.PW
+from device_state import CLOCK_LOG_EVERY, PASSWORD, PEER_MAC, SSID, WALL_CLOCK, write  # noqa: E402,F401
+
 APP_ENTRY = stock_points.APP_BASE
 # Whose board it is (board.py): the dump's, or the device's whose flash it
 # starts from (AUTOFLASH_BEKEN_EMU_FLASH_DEVICE, beken-emu.sh).
 KIND = os.environ.get("AUTOFLASH_BEKEN_EMU_FLASH_DEVICE") or "sonoff-s61"
-PEER_MAC = b"\x02\x00\x00\x00\x00\x01"
 # The computer's Wi-Fi on the device's own network: the station's MAC, which the
 # computer's end of that network takes (DIR/air/station).
 STATION_MAC = b"\x02\x00\x00\x00\x00\x02"
@@ -81,19 +82,13 @@ STATION_MAC = b"\x02\x00\x00\x00\x00\x02"
 # Busy, the emulated CPU runs slower than the chip; idle, the emulator skips
 # the firmware's idle loop, and its time ran up to five times the wall's while
 # the firmware waited: ESPHome's five minutes of safe mode were over in one.
-# So it is held to the wall's (DEVICE_WALL_CLOCK=0 lets it run free, to compare):
-# never ahead of it, and once behind, after a busy stretch, catching up no more
-# than CATCH_UP seconds, as a chip's would not have fallen behind at all.
-WALL_CLOCK = os.environ.get("DEVICE_WALL_CLOCK", "") != "0"
+# So it is held to the wall's (WALL_CLOCK): never ahead of it, and once behind,
+# after a busy stretch, catching up no more than CATCH_UP seconds, as a chip's
+# would not have fallen behind at all.
 CATCH_UP = 1.0
 # The least the device's time is held back by at once, in seconds: a sleep
 # for each 0.2 ms chunk would cost more than the chunk.
 HOLD_AT_LEAST = 0.01
-# How often net.log has the device's time beside the wall's, in wall seconds.
-CLOCK_LOG_EVERY = 60.0
-# How often a boot is looked at (its power, its router, the air, a restart),
-# in seconds.
-LOOK_EVERY = 0.5
 
 
 def trace(mu, address: int) -> None:
@@ -142,132 +137,15 @@ def hold_to_wall(emu, seconds_per_insn: float, log, hold: bool = True, clock=tim
     emu._pacing = paced
 
 
-class NetLog:
-    """The emulator's Wi-Fi and network lines, to a file as they come, each
-    timed: kept in memory, a long run's grew without end."""
-
-    def __init__(self, path: Path):
-        self.file = open(path, "a", encoding="utf-8", buffering=1)
-
-    def append(self, line: object) -> None:
-        self.file.write("%s %s\n" % (time.strftime("%H:%M:%S"), line))
-
-
-def write(path: Path, text: str) -> None:
-    """`path` holding `text`, whole for any reader at any moment."""
-    part = path.with_suffix(".part")
-    part.write_text(text, encoding="utf-8")
-    os.replace(part, path)
-
-
-class Device:
-    """The device's state folder and what it follows there, for both engines:
-    this one's on the Python emulator, and device_bekensim.py's, which gives
-    the hooks (switch_router to device_seconds) its own way."""
+class Device(device_state.Device):
+    """The device on the Python emulator, in-process."""
 
     def __init__(self, state: Path, tap: str, own_tap: str | None = None):
-        self.state, self.tap, self.own_tap = state, tap, own_tap
-        self.flash_path = state / "flash.bin"
-        self.power_path = state / "power"
-        self.router_path = state / "router"
-        self.air = state / "air"
+        super().__init__(state, tap, own_tap)
         self.home = self.station = None   # the access point, and the station on the device's own network
         self.emu = self.thread = None     # the boot running, and its thread
         self.resets = 0                   # its emulator's resets as it started
-        self.router_was: tuple[bool, str] | None = None
-        self.joins_path = state / "joins"
-        self.joins_was: str | None = None
-        self.stopping = False
-        self.netlog = NetLog(state / "net.log")
 
-    def prepare(self) -> None:
-        """The flash, the first time: the dump with the Wi-Fi in its store."""
-        if self.flash_path.exists():
-            return
-        flash = bytearray(Path(cloud_online.DUMP).read_bytes())
-        stage_apply.stage(flash, None, {"wifi-ssid": SSID, "wifi-pass": PASSWORD})
-        part = self.flash_path.with_suffix(".part")
-        part.write_bytes(flash)
-        os.replace(part, self.flash_path)
-
-    def powered(self) -> bool:
-        try:
-            return self.power_path.read_text(encoding="utf-8").strip() != "off"
-        except OSError:
-            return True
-
-    def router(self) -> tuple[bool, str]:
-        """Whether the home Wi-Fi's access point is on, and its password."""
-        try:
-            words = self.router_path.read_text(encoding="utf-8").split(maxsplit=1)
-        except OSError:
-            words = []
-        on = not words or words[0] != "off"
-        return on, (words[1].strip() if on and len(words) > 1 else PASSWORD.decode())
-
-    def follow_router(self) -> None:
-        """The access point as DIR/router has it, once the boot has it on the
-        air: off the air, or on with its password (switch_router)."""
-        now = self.router()
-        if now == self.router_was:
-            return
-        on, password = now
-        if self.router_was is not None:
-            print("[device] the home Wi-Fi is %s" % (("on, its password " + repr(password)) if on else "off"),
-                  flush=True)
-        self.switch_router(on, password, self.router_was is not None and on and password != self.router_was[1])
-        if on:
-            write(self.air / "home", SSID.decode() + "\n")
-        else:
-            (self.air / "home").unlink(missing_ok=True)
-        self.router_was = now
-
-    def follow_air(self) -> None:
-        """DIR/air/network: the device's own network's name while the station
-        hears it, and gone when it does not; and the station on it while the
-        computer is (DIR/joins), joined afresh each time the computer joins."""
-        if not self.own_tap:
-            return
-        try:
-            joins = self.joins_path.read_text(encoding="utf-8")
-        except OSError:
-            joins = ""
-        if joins != self.joins_was:
-            self.station_join(joins.startswith("join"), self.joins_was is not None)
-        self.joins_was = joins
-        heard = self.heard()
-        network = self.air / "network"
-        if heard:
-            write(network, heard + "\n")
-        else:
-            network.unlink(missing_ok=True)
-
-    def watch(self) -> str:
-        """Why the boot ends, looked at every LOOK_EVERY seconds once the router
-        and the air are followed: stopped, switched off, restarted or halted,
-        the first of them that holds, in that order. (An engine whose device
-        has gone may raise OSError following them: device_bekensim.py's.)"""
-        logged = started = time.monotonic()
-        while True:
-            time.sleep(LOOK_EVERY)
-            self.follow_router()
-            self.follow_air()
-            if self.stopping:
-                return "stopped"
-            if not self.powered():
-                return "switched off"
-            if self.reset_seen():
-                return "restarted"
-            if not self.still_running():
-                return "halted"
-            if time.monotonic() - logged >= CLOCK_LOG_EVERY:
-                logged = time.monotonic()
-                seconds = self.device_seconds()
-                if seconds is not None:
-                    self.netlog.append("[clock] the device's time %.1f s, the wall's %.1f s"
-                                       % (seconds, logged - started))
-
-    # Each engine's own: here the Python emulator's, in-process.
 
     def switch_router(self, on: bool, password: str, renewed: bool) -> None:
         """The access point on the air with `password`, or off it. A new one
@@ -296,11 +174,6 @@ class Device:
     def still_running(self) -> bool:
         return self.thread.is_alive()
 
-    def device_seconds(self) -> float | None:
-        """The device's time, for the [clock] line; None where the engine logs
-        it itself (hold_to_wall, here)."""
-        return None
-
     def save(self, emu) -> None:
         flash = bytes(emu.physical_flash if emu.physical_flash is not None else emu.raw_flash)
         part = self.flash_path.with_suffix(".part")
@@ -313,7 +186,7 @@ class Device:
         try:
             return stock_points.find(stock_points.app_of_flash(flash))
         except stock_points.PointError as exc:
-            self.netlog.append("[device] no help for this app: %s" % exc)
+            self.netlog.append(stock_hooks.NO_HELP % exc)
             return None
 
     def boot(self):
@@ -343,7 +216,7 @@ class Device:
             if hooks.active:
                 hooks.attach(points)
                 hooks.boot()
-            print("[device] the app starts: %s" % ("Sonoff's firmware" if hooks.active else "another firmware"),
+            print(stock_hooks.STARTS_SONOFF if hooks.active else stock_hooks.STARTS_OTHER,
                   flush=True)
         emu.mu.hook_add(UC_HOOK_CODE, app_starts, None, APP_ENTRY, APP_ENTRY)
         for address in filter(None, os.environ.get("DEVICE_TRACE", "").split(",")):
@@ -367,14 +240,6 @@ class Device:
         print("[device] %s; its flash is kept" % why, flush=True)
         if why == "halted":
             time.sleep(5)   # not round again at once, should it halt at every boot
-
-    def run(self) -> None:
-        self.prepare()
-        while not self.stopping:
-            if not self.powered():
-                time.sleep(0.5)
-                continue
-            self.run_once()
 
 
 def main(argv: list[str] | None = None) -> int:

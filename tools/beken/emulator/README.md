@@ -132,12 +132,21 @@ suites pass on bekensim with the same verdicts.
   joining it while the computer is on it (`station`); the power. A restart
   the firmware asks for ends the run (`--end-at-reset`, exit status 3), and
   the next boot is a run of its own, from the bootloader, as device.py's is.
-- **Not yet:** Sonoff's firmware is not helped online (the stock hooks), and
-  the board (the BL0937, the button) is not on the device. Both come next;
-  until then it is for firmware that needs neither, as the BK7238 helper
-  does. What a caller sees differs meanwhile:
-  - no `[device] the app starts: ...` line, which comes with the stock
-    hooks;
+- **Sonoff's firmware online:** the hooks `cloud_online.StockHooks` puts on
+  the Python emulator are rules bekensim reads (`--hooks`, its
+  `src/hooks.h`), which `stock_hooks.py` makes for each boot from the
+  places `stock_points.find` finds in each stock app it can start (the one
+  there, and one staged in the download slot), each guarded by the code it
+  was made from: the gate, the Wi-Fi EasyFlash gives, the trust anchor, the
+  cloud dialled as a paired device dials it, and the `[device] the app
+  starts: ...` line. They are in `DIR/hooks.json`, and the control port's
+  `hooks` counts each. Timer 5's kick is not among them: on bekensim the
+  firmware joins without it, and its status forced each tick reset the
+  device by its watchdog.
+- **Not yet:** the board (the BL0937, the button) is not on the device,
+  which comes next; and the CPU stops at each hook's address by a linear
+  scan of the watched addresses, about 6% slower than none, where a bitmap
+  of them would test one bit. What a caller sees differs meanwhile:
   - `DEVICE_TRACE` logs the first call at each address to `net.log`
     (`[EMU_PC]`), not each call, with its arguments, to the serial output
     (`[trace]`);

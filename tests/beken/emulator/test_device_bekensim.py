@@ -1,10 +1,10 @@
 """device_bekensim.py, the emulated Beken device on bekensim."""
 
+import json
 import sys
 import tempfile
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
 from unittest import mock
 
 HERE = Path(__file__).resolve()
@@ -57,17 +57,14 @@ class DeviceBekensimTests(unittest.TestCase):
     """The supervisor's own decisions (tools/beken/emulator/device_bekensim.py)."""
 
     def module(self):
-        fakes = {"cloud_online": SimpleNamespace(SSID=b"net", PW=b"password"), "src": SimpleNamespace(),
-                 "src.emulator": SimpleNamespace(SLOW_TICK_INSNS=10000, SLOW_TICK_MS=2),
-                 "src.main": SimpleNamespace(build_emulator=None), "unicorn": SimpleNamespace(UC_HOOK_CODE=4),
-                 "unicorn.arm_const": SimpleNamespace(UC_ARM_REG_LR=14, UC_ARM_REG_R0=0, UC_ARM_REG_R1=1,
-                                                      UC_ARM_REG_R2=2, UC_ARM_REG_R3=3)}
-        with mock.patch.dict(sys.modules, fakes):
-            for name in ("device", "device_bekensim"):
+        # None of the Python emulator: device_state and stock_cloud alone.
+        fakes = {"cloud_online": None, "device": None, "src": None, "unicorn": None}
+        with mock.patch.dict(sys.modules, fakes), mock.patch.dict("os.environ", {"SSID": "net", "PASS": "password"}):
+            for name in ("device_state", "device_bekensim", "stock_hooks", "stock_cloud"):
                 sys.modules.pop(name, None)
             import device_bekensim
         self.addCleanup(sys.modules.pop, "device_bekensim", None)
-        self.addCleanup(sys.modules.pop, "device", None)
+        self.addCleanup(sys.modules.pop, "device_state", None)
         return device_bekensim
 
     def emulated(self, tmp, own_tap="tap1"):
@@ -100,10 +97,27 @@ class DeviceBekensimTests(unittest.TestCase):
             self.assertEqual(command[command.index("--wifi-security") + 1], "mixed")
             self.assertNotIn("--wifi-security", module.Device(Path(tmp), "tap0").command(1))
 
+    def test_each_boot_has_the_hooks_its_flash_needs(self):
+        # Made afresh from the flash as this boot starts it (stock_hooks.py),
+        # the stub's CA the trust anchor.
+        with tempfile.TemporaryDirectory() as tmp:
+            module, emulated = self.emulated(tmp)
+            (Path(tmp) / "flash.bin").write_bytes(b"the flash")
+            (Path(tmp) / "ca.crt").write_bytes(b"the stub's CA")
+            with mock.patch.object(module.stock_hooks, "hook_file",
+                                   return_value=({"rules": []}, ["gate: not found"])) as made:
+                emulated.write_hooks()
+            made.assert_called_once_with(b"the flash", ca_pem=b"the stub's CA")
+            self.assertIn(" [device] no help for this app: gate: not found\n",
+                          (Path(tmp) / "net.log").read_text(encoding="utf-8"), "why it gets none, as device.py says")
+            self.assertEqual(json.loads((Path(tmp) / "hooks.json").read_text(encoding="utf-8")), {"rules": []})
+            command = emulated.command(1)
+            self.assertEqual(command[command.index("--hooks") + 1], str(Path(tmp) / "hooks.json"))
+
     def test_its_time_runs_free_where_asked(self):
         with tempfile.TemporaryDirectory() as tmp:
             module, emulated = self.emulated(tmp)
-            with mock.patch.object(module.device, "WALL_CLOCK", False):
+            with mock.patch.object(module.device_state, "WALL_CLOCK", False):
                 self.assertNotIn("--hold-clock", emulated.command(1))
 
     def test_the_router_follows_its_file(self):
@@ -142,7 +156,7 @@ class DeviceBekensimTests(unittest.TestCase):
         # so the two cannot drift apart.
         module = self.module()
         for name in ("follow_router", "follow_air", "watch"):
-            self.assertIn(name, vars(module.device.Device), name)
+            self.assertIn(name, vars(module.device_state.Device), name)
             self.assertNotIn(name, vars(module.Device), name)
 
     def test_the_station_joins_while_the_computer_does_and_says_what_it_hears(self):
@@ -180,9 +194,10 @@ class DeviceBekensimTests(unittest.TestCase):
         answers = {"side_effect": OSError("bekensim ended before its control port answered")} if unanswered \
             else {"return_value": control}
         with mock.patch.object(module.subprocess, "Popen", return_value=boot), \
+                mock.patch.object(emulated, "write_hooks"), \
                 mock.patch.object(module, "Control", **answers), \
                 mock.patch.object(module, "free_port", return_value=4321), \
-                mock.patch.object(module.device, "LOOK_EVERY", 0), \
+                mock.patch.object(module.device_state, "LOOK_EVERY", 0), \
                 mock.patch.object(module.time, "sleep"), \
                 mock.patch("builtins.print") as printed:
             self.printed = printed.call_args_list

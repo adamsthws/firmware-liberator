@@ -17,10 +17,12 @@ class DeviceTests(unittest.TestCase):
                  "src.main": SimpleNamespace(build_emulator=None), "unicorn": SimpleNamespace(UC_HOOK_CODE=4),
                  "unicorn.arm_const": SimpleNamespace(UC_ARM_REG_LR=14, UC_ARM_REG_R0=0, UC_ARM_REG_R1=1,
                                                       UC_ARM_REG_R2=2, UC_ARM_REG_R3=3)}
-        with mock.patch.dict(sys.modules, fakes):
-            sys.modules.pop("device", None)
+        with mock.patch.dict(sys.modules, fakes), mock.patch.dict("os.environ", {"SSID": "net", "PASS": "password"}):
+            for name in ("device", "device_state", "stock_cloud", "stock_hooks"):
+                sys.modules.pop(name, None)
             import device
         self.addCleanup(sys.modules.pop, "device", None)
+        self.addCleanup(sys.modules.pop, "device_state", None)
         return device
 
     def device(self, tmp):
@@ -125,7 +127,7 @@ class DeviceTests(unittest.TestCase):
                 device.stopping = stopping
                 device.emu, device.resets = SimpleNamespace(reset_count=1 if reset else 0), 0
                 device.thread = SimpleNamespace(is_alive=lambda alive=alive: alive)
-                with mock.patch.object(self.loaded, "LOOK_EVERY", 0):
+                with mock.patch.object(self.loaded.device_state, "LOOK_EVERY", 0):
                     self.assertEqual(device.watch(), why)
 
     def test_the_power_switch(self):

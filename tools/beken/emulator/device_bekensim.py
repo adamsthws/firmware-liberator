@@ -19,15 +19,18 @@ station on the device's own network (--own-tap) hears it, its name in
 DIR/air/network, and joins it only while the computer is on it (DIR/joins),
 afresh each time. Its time is the wall's (--hold-clock) unless
 DEVICE_WALL_CLOCK=0. DEVICE_TRACE=ADDR,ADDR logs the first call at each to
-net.log ([EMU_PC]).
+net.log ([EMU_PC]). Sonoff's firmware is helped online by the hooks
+DIR/hooks.json holds (--hooks), made afresh for each boot from its flash
+(stock_hooks.py), as device.py's StockHooks help it; they say which app
+starts, as device.py does.
 
-Not yet as device.py: Sonoff's firmware is not helped online
-(cloud_online.StockHooks), and its board (the meter, the button) is not on
-it; both are the move's next steps (the Beken emulator's README).
+Not yet as device.py: its board (the meter, the button) is not on it, the
+move's next step (the Beken emulator's README).
 """
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import signal
 import socket
@@ -38,11 +41,12 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE)]
-import device  # noqa: E402  (the state folder's rules: the flash, power, router; needs the emulator image)
+import device_state  # noqa: E402  (the state folder's rules: the flash, power, router)
+import stock_hooks  # noqa: E402
 
 BEKENSIM = os.environ.get("BEKENSIM", "bekensim")
-# The home access point's MAC, as device.py gives it (PEER_MAC).
-HOME_MAC = ":".join("%02x" % b for b in device.PEER_MAC)
+# The home access point's MAC (device_state.PEER_MAC).
+HOME_MAC = ":".join("%02x" % b for b in device_state.PEER_MAC)
 # How long a boot is given to end once switched off, in seconds.
 STOPS_WITHIN = 10.0
 # bekensim's exit status for a run that ended where the chip reset
@@ -89,11 +93,12 @@ class Control:
         self.sock.close()
 
 
-class Device(device.Device):
-    """device.Device's state folder, its device bekensim on a control port."""
+class Device(device_state.Device):
+    """device_state.Device's state folder, its device bekensim on a control port."""
 
     def __init__(self, state: Path, tap: str, own_tap: str | None = None, wifi_security: str | None = None):
         super().__init__(state, tap, own_tap)
+        self.hooks_path = state / "hooks.json"
         self.wifi_security = wifi_security   # what the home access point advertises (--wifi-security)
         self.control: Control | None = None
         self.process: subprocess.Popen | None = None   # the boot's bekensim
@@ -102,20 +107,21 @@ class Device(device.Device):
         """The boot's bekensim, as the device's state has it now."""
         _, password = self.router()
         command = [BEKENSIM, str(self.flash_path), "-chip", "BK7238", "--with-boot", "--only-uart",
-                   "--wifi-peer", "ap", "--wifi-ssid", device.SSID.decode(), "--wifi-pass", password,
+                   "--wifi-peer", "ap", "--wifi-ssid", device_state.SSID.decode(), "--wifi-pass", password,
                    "--wifi-mac", HOME_MAC, "--net-tap", self.tap, "--flash-persist",
                    "--net-log", str(self.state / "net.log"), "--control", str(port), "--end-at-reset"]
         if self.own_tap:
             command += ["--own-tap", self.own_tap]
         if self.wifi_security:
             command += ["--wifi-security", self.wifi_security]
-        if device.WALL_CLOCK:
+        command += ["--hooks", str(self.hooks_path)]
+        if device_state.WALL_CLOCK:
             command.append("--hold-clock")
         for address in filter(None, os.environ.get("DEVICE_TRACE", "").split(",")):
             command += ["--trace-pc", "0x" + address.removeprefix("0x")]
         return command
 
-    # device.Device's hooks, on bekensim's control port.
+    # device_state.Device's hooks, on bekensim's control port.
 
     def switch_router(self, on: bool, password: str, renewed: bool) -> None:
         """The access point on the air, with `password`, or off it: the
@@ -146,17 +152,26 @@ class Device(device.Device):
     def still_running(self) -> bool:
         return self.process.poll() is None
 
+    def write_hooks(self) -> None:
+        """DIR/hooks.json: the hooks Sonoff's firmware needs, for each stock
+        app this boot can start (stock_hooks.py), the stub's CA its trust."""
+        made, misses = stock_hooks.hook_file(self.flash_path.read_bytes(), ca_pem=(self.state / "ca.crt").read_bytes())
+        for why in misses:
+            self.netlog.append(stock_hooks.NO_HELP % why)
+        device_state.write(self.hooks_path, json.dumps(made, indent=1) + "\n")
+
     def run_once(self) -> None:
         """One boot, until the firmware restarts, the power goes off or the
         container stops; the flash kept as it was left (--flash-persist)."""
         port = free_port()
         self.router_was = self.joins_was = None
         self.air.mkdir(exist_ok=True)
+        self.write_hooks()
         boot = self.process = subprocess.Popen(self.command(port), stdin=subprocess.DEVNULL)
         try:
             self.control = Control(port, boot)
             if self.own_tap:   # the MAC the computer takes there, as bekensim gives its station
-                device.write(self.air / "station", self.station_says()["mac"] + "\n")
+                device_state.write(self.air / "station", self.station_says()["mac"] + "\n")
             self.follow_router()
             why = self.watch()
         except OSError as exc:   # its control port gone: the boot has ended

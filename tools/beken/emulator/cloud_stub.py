@@ -31,11 +31,13 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent)]   # the emulator's modules, and the Beken tools
 sys.path.insert(0, str(HERE.parents[1] / "ewelink" / "stub_cloud"))
 import backup  # noqa: E402
-import cloud_online  # noqa: E402  (its compact JSON and certificates; needs the emulator image)
 import fota_wrap  # noqa: E402
 import stock_app  # noqa: E402
+import stock_cloud  # noqa: E402  (its compact JSON and certificates)
 import stock_points  # noqa: E402
 import stub_server as ss  # noqa: E402
+
+stock_cloud.compact_json(ss)
 
 sys.path.insert(0, str(HERE.parents[2]))
 from tools.autoflash import kinds  # noqa: E402
@@ -58,7 +60,7 @@ def certificates(state: Path, address: str) -> tuple[Path, Path]:
     if not (current and leaf.exists() and key.exists() and (state / "ca.crt").exists()):
         made = state / "certs.part"
         made.mkdir(exist_ok=True)
-        cloud_online._make_certs(made, address)
+        stock_cloud.make_certs(made, address)
         for name in ("ca.crt", "leaf.crt", "leaf.key"):
             os.replace(made / name, state / name)
         shutil.rmtree(made)

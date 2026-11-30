@@ -1394,6 +1394,14 @@ the thread wakes, the scan runs hundreds of times and the hold is timed
 raising every enabled channel in `_pacing` (as the BK7252 path does) breaks 3
 other BK7238 self-tests that drive Timers 4 and 5 at their own rates.
 
+**On bekensim, no Timer 5 to raise.** In the C++ emulator (`tools/bekensim/`)
+Sonoff's firmware joins the home Wi-Fi, comes online at the stub and takes an
+update with its gate, its Wi-Fi and its trust anchor answered alone: no raise of
+Timer 5's status. Raised on every tick, as the Python tools raise it, it resets
+the device by its watchdog there. So the bekensim engine's hooks
+(`tools/beken/emulator/stock_hooks.py`) leave Timer 5 alone; the button's long
+press, which needs `bk_timer`'s thread, is still to be tried on bekensim.
+
 **A press.** The emulator models `0x802B00` as PWM output only: it keeps the
 capture and PWM interrupt-status bits 30 and 31 in `state.pwmn_stat` (overlaid
 on reads, write-1-to-clear, driving ICU bit 9) and sets them from PWM activity,
@@ -1780,7 +1788,8 @@ with `00 00 10 00 80 80 02 29`, then zeros.
 - **Timers 3 to 5 at their own periods.** Modelling each enabled channel's
   period, as the fork does for Timers 0 to 2, would raise Timer 5 (`bk_timer`)
   at its real rate without breaking the other BK7238 self-tests (Zengge's among
-  them), so the tools need not raise it by hand.
+  them), so the tools need not raise it by hand. On bekensim the cloud cycle
+  needs no Timer 5 ([above](#the-button)); the long press is still to be tried.
 - **Passing the integrity gate with a real id.** `spi_flash.py` already takes
   `uid=` (its comment that nothing needs the real value is wrong for the S61), but
   nothing reads a real device's flash id, so the gate is forced at `0x29c3c`.
