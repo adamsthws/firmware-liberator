@@ -650,7 +650,7 @@ def expected_backup_line(sc, read=False):
 # Sonoff's firmware. Their phases are no steps of the tool's: each starts and
 # ends at what the run says. The faults where each matters most: in the read,
 # 40% of it read; and in putting Sonoff's firmware back, as its Sonoff
-# firmware starts (SONOFF_STARTS): the bridge restarting the device into it,
+# firmware starts (Kind.sonoff_started): the bridge restarting the device into it,
 # or the person switching it off and on where the bridge will not.
 BACK = r"Restarting it into its Sonoff firmware|Read\. Now put it back on its Sonoff firmware"
 STARTS.update({"read": r"Reading the device's memory", "back": BACK})
@@ -804,8 +804,6 @@ READDRESS_NOT_AT = {"U5": "U6 after it only asks Tasmota its version",
 # the step is done (its "done", or ENDS_AT), or the point never came in it
 # (NOT-REACHED). Steps, and parts of steps, that move no data are found by
 # what marks them instead (NAMED_POINTS), each after the step's start.
-# Sonoff's firmware starting, in its serial output (as BOOTS knows it).
-SONOFF_STARTS = r"\[BUILD TIME\]|colinkTcp|tmp ip = "
 # The device's template taken, as Tasmota's serial output says it.
 TASMOTA_TEMPLATE_TAKEN = r'RESULT = \{"Module":\{"0":'
 NAMED_POINTS = {
@@ -824,8 +822,6 @@ NAMED_POINTS = {
     # Tasmota has taken it, and as it restarts to save it.
     ("F4tp", "sent"): [], ("F4tp", "taken"): [{"serial": TASMOTA_TEMPLATE_TAKEN}],
     ("F4tp", "restarting"): [{"serial": r"APP: Restarting"}],
-    # Sonoff's firmware put back after a readout: as it starts.
-    ("back", 40): [{"serial": SONOFF_STARTS}],
     # A move from Tasmota handed back to its safeboot (PUT_BACK_POINTS): as
     # T2 begins, and as the helper restarts into the safeboot.
     ("T2", "start"): [], ("T2", "handback"): [{"event": "phase", "phase": "hand-back"}],
@@ -873,6 +869,10 @@ def point(step, at):
             # request or two, sooner than a cut can come: as D5 begins.
             return [{"event": "began", "step": "D5"}], [end]
         return [start, *HELPER_POINTS[at]], [end]
+    if (step, at) == ("back", 40):
+        # Sonoff's firmware put back after a readout: as it starts, as the
+        # device's kind says it does (Kind.sonoff_started).
+        return [start, {"serial": DEVICE.sonoff_started}], [end]
     if (step, at) in NAMED_POINTS:
         return [start, *NAMED_POINTS[(step, at)]], [end]
     if step in MOVES_OR_NOT:
@@ -1554,8 +1554,15 @@ class Tuner:
 
 
 TUNER = Tuner()
-BOOTS = re.compile(r"(?P<sonoff>\[BUILD TIME\]|colinkTcp|tmp ip = )|(?P<bridge>autoflash_bridge)|"
-                   r"(?P<tasmota>Project tasmota)|(?P<esphome>\[I\]\[app)")
+
+
+def boots():
+    """Each firmware's start in the device's serial output, by name: Sonoff's
+    as the device's kind says it (Kind.sonoff_started)."""
+    return re.compile(rf"(?P<sonoff>{DEVICE.sonoff_started})|(?P<bridge>autoflash_bridge)|"
+                      r"(?P<tasmota>Project tasmota)|(?P<esphome>\[I\]\[app)")
+
+
 INTENT = re.compile(rf"\] (?:A1|A2|C2)  |(?i:{re.escape(SAID['installer_again'])})")
 HOLD_AT_MOST = 240.0
 # The line each run of the tool starts its log with (and ends it with "=== run ended ===").
@@ -1922,10 +1929,10 @@ class DeviceMonitor:
                     break
                 try:
                     with open(uart, encoding="utf-8", errors="replace") as f:
-                        f.seek(pos); boots = f.read(); pos = f.tell()
+                        f.seek(pos); said = f.read(); pos = f.tell()
                 except FileNotFoundError:
-                    boots = ""  # a fresh device's emulator, given its turn before it has started
-                if any(m.lastgroup != "sonoff" for m in BOOTS.finditer(boots)):
+                    said = ""  # a fresh device's emulator, given its turn before it has started
+                if any(m.lastgroup != "sonoff" for m in boots().finditer(said)):
                     break
                 self.stop.wait(0.5)
         finally:
@@ -4421,6 +4428,7 @@ OFF_THE_PATH = {
     "openbeken_revert": "a Beken device's alone",
     "psram_mb": "the emulator's alone (emu.sh), for Sonoff's firmware to start",
     "adc_readings": "the emulator's alone (emu.sh), for Sonoff's firmware to start",
+    "sonoff_started": "the suite's alone: where it sees Sonoff's firmware start (boots, a readout's back)",
 }
 
 

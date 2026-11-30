@@ -200,7 +200,9 @@ not listed by address. The scripts are in `tools/espressif/emulator/`, except
 | Chip revision (ESP32-C3) | taken from the app's header, or its bootloader refuses to start it | `public_dump.py` |
 
 Set `psram_mb` on the kind if its stock firmware stops at start-up without its
-external RAM.
+external RAM, and `sonoff_started` if its stock firmware says something other
+than the S60's lines once it has started: the fault suite waits for it there,
+as a readout puts Sonoff's firmware back.
 
 ### What a run tells you (Espressif)
 
