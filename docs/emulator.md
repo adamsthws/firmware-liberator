@@ -972,7 +972,6 @@ one batch on each engine, compared:
 tools/repo/remote_tree.py HOST send gate
 tools/repo/remote_tree.py HOST prep gate beken                # once, on the default engine
 tools/repo/remote_tree.py HOST run gate --family beken --emulators 1 -- \
-    env AUTOFLASH_BEKEN_IMAGE=autoflash-beken-emu-gate-earlier \
     tools/beken/emulator/fault_suite.py prep-update --first-instance {first}   # once: the update scenarios'
 tools/repo/remote_tree.py HOST run gate --family beken --emulators 3 -- \
     env AUTOFLASH_BEKEN_EMU_WORKERS=3 AUTOFLASH_BEKEN_EMU_SUITE_DIR=captures/emulation/beken/suite-python \
@@ -996,10 +995,14 @@ tools/repo/fault_compare.py captures/emulation/kept/HOST-gate/beken/suite-python
   half its cores each.
 - **The earlier release's image of its own.** prep-update runs the earlier
   release's suite, whose `bk-emu.sh` names its image `AUTOFLASH_BEKEN_IMAGE`
-  (default `autoflash-beken-emu`). Unset, it tags the shared
-  `autoflash-beken-emu` as its own, under any other suite on that machine;
-  named, it leaves that alone, as `AUTOFLASH_BEKEN_EMU_IMAGE` and
-  `AUTOFLASH_BEKENSIM_EMU_IMAGE` do for the two engines' images.
+  (default `autoflash-beken-emu`, the shared one): prep-update always names
+  it for that release (`autoflash-beken-emu-v2.3.0`, `EARLIER_IMAGE`), so it
+  never moves the shared tag under another suite on that machine. That
+  image is one more on the machine: `prune_captures.py` takes it, as any
+  emulator image, once no container uses it and it was built from files no
+  checkout in use holds now. That release's prep leaves its Docker network
+  (`autoflash-beken-N`) behind; prep-update removes it by that name once
+  the prep is over, if nothing is attached to it (`remove_earlier_network`).
 - **Across machines,** each takes a share of the ids: a file of its own,
   copied into its tree (`scp shard.txt HOST:autoflash-trees/gate/`) and
   given to both batches there (`batch shard.txt`), after that machine's own

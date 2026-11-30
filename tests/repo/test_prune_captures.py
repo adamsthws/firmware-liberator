@@ -420,6 +420,11 @@ class ImageTests(unittest.TestCase):
             self.run_it()
         self.assertIn(in_use, prune.current_tags.call_args.args[0])
 
+    def test_the_beken_prep_updates_image_of_its_own_is_one_too(self):
+        # Named for the earlier release (docs/emulator.md): pruned as any.
+        from tools.beken.emulator.fault_suite import EARLIER_IMAGE
+        self.assertTrue(prune.emulator_image([f"{EARLIER_IMAGE}:latest"]))
+
 
 
 class CurrentTagsTests(unittest.TestCase):
