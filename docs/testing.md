@@ -1233,10 +1233,12 @@ tools/repo/remote_tree.py HOST remove try                # fetched first, then d
 
 `remove` first looks at every `sonoff-backup*` and `partial-backup*` folder
 the tree holds. The emulators' (`captures/emulation/`) and test copies'
-(`device.json`'s `test_copy_of`) are deleted with the tree and copied nowhere;
-one of any other device stops the removal, naming it, before anything is
-fetched or deleted: a real device's backup is never deleted on that machine,
-and should never be there, so you decide what becomes of it.
+(`device.json`'s `test_copy_of`) are deleted with the tree and copied nowhere.
+So is a real device's, a copy made for testing, but only once each of its
+files has the same SHA-256 as the original's on your computer, in
+`captures/devices/<mac>/`. Where the original is missing or differs, the copy
+there may be the only good one: the removal stops before anything is fetched
+or deleted, naming what is missing, and you decide what becomes of it.
 It works on another machine only: a host that is this one, by name or by
 what it answers, is refused.
 
@@ -1252,7 +1254,7 @@ tracks made in the tree undone, and finishes what a send cut off part way
 left: a tree that is no whole git checkout is made anew, and a `.venv` never
 finished made again. A tree that is no whole checkout but holds `captures/`
 or a device's backup is left as it is, and `send` says to `remove` it first,
-which refuses where a real device's backup is in it. A command that fails there shows
+which checks any real device's backup in it as above. A command that fails there shows
 the end of what it printed, and what it was doing.
 
 `devices` links each device's backup from where it is kept there rather than

@@ -1,9 +1,11 @@
 """A tree of this repository on another machine (tools/repo/remote_tree.py):
 what is sent, the instances a command is given, what is fetched before a
-tree is removed, and that a real device's backup outlives the tree. The scripts it runs there are run here, in a home folder
-of the test's own."""
+tree is removed, and that a real device's backup there goes with the tree
+only where this computer holds its original. The scripts it runs there are
+run here, in a home folder of the test's own."""
 
 import contextlib
+import hashlib
 import io
 import os
 import shutil
@@ -412,8 +414,10 @@ class BackupTests(unittest.TestCase):
         self.assertFalse((self.home / remote_tree.tree("t")).exists())
         self.assertEqual((self.source / "sonoff-backup/flash.bin").read_bytes(), b"stock")
 
-    def removal(self):
-        """remove() of tree t run against this home, the scripts as there."""
+    def removal(self, originals=None):
+        """remove() of tree t run against this home, the scripts as there;
+        this computer's captures/ holding `originals`, each file's path in
+        it to its bytes. Returns that captures/."""
         there = self.there
 
         class Local(remote_tree.Remote):
@@ -424,6 +428,9 @@ class BackupTests(unittest.TestCase):
 
         captures = tempfile.TemporaryDirectory()
         self.addCleanup(captures.cleanup)
+        for path, data in (originals or {}).items():
+            (Path(captures.name) / path).parent.mkdir(parents=True, exist_ok=True)
+            (Path(captures.name) / path).write_bytes(data)
         with mock.patch.object(remote_tree, "captures", return_value=Path(captures.name)), \
                 mock.patch.object(remote_tree, "fetch"), mock.patch("builtins.print"):
             remote_tree.remove(Local("other", None), "t", fetch_first=True)
@@ -440,16 +447,56 @@ class BackupTests(unittest.TestCase):
         self.assertFalse(tree.exists())
         self.assertEqual(list(kept.rglob("flash.bin")), [], "nothing copied home")
 
-    def test_a_real_devices_backup_stops_the_removal_and_nothing_is_deleted(self):
+    def test_a_real_devices_backup_whose_original_is_here_goes_with_the_tree(self):
+        # A duplicate made for testing: the original on this computer is
+        # the same, byte for byte.
+        self.copied()
+        tree = self.home / remote_tree.tree("t")
+        partial = tree / "captures/devices/12-34-56-ab-cd-ef/partial-backup/settings-0x9000.bin"
+        partial.parent.mkdir()
+        partial.write_bytes(b"settings")
+        self.removal({"devices/12-34-56-ab-cd-ef/sonoff-backup/flash.bin": b"stock",
+                      "devices/12-34-56-ab-cd-ef/partial-backup/settings-0x9000.bin": b"settings"})
+        self.assertFalse(tree.exists())
+        self.assertEqual((self.source / "sonoff-backup/flash.bin").read_bytes(), b"stock", "a link, not the original")
+
+    def test_a_real_devices_backup_whose_original_is_missing_stops_the_removal_and_nothing_is_deleted(self):
         copy = self.copied()
-        with self.assertRaisesRegex(SystemExit, "12-34-56-ab-cd-ef/sonoff-backup"):
-            self.removal()
+        for originals in ({}, {"devices/12-34-56-ab-cd-ef/device.json": b"{}"},
+                          {"devices/12-34-56-ab-cd-ef/partial-backup/flash.bin": b"stock"}):
+            with self.subTest(originals=originals), self.assertRaises(SystemExit) as refused:
+                self.removal(originals)
+            self.assertIn("12-34-56-ab-cd-ef/sonoff-backup/flash.bin: no ", str(refused.exception))
+            self.assertIn("devices/12-34-56-ab-cd-ef/sonoff-backup/flash.bin here", str(refused.exception))
+            self.assertEqual((copy / "sonoff-backup/flash.bin").read_bytes(), b"stock")
+
+    def test_a_real_devices_backup_whose_original_differs_stops_the_removal_and_nothing_is_deleted(self):
+        # The copy there may be the only good one.
+        copy = self.copied()
+        with self.assertRaises(SystemExit) as refused:
+            self.removal({"devices/12-34-56-ab-cd-ef/sonoff-backup/flash.bin": b"stocK"})
+        self.assertIn("12-34-56-ab-cd-ef/sonoff-backup/flash.bin here differs", str(refused.exception))
         self.assertEqual((copy / "sonoff-backup/flash.bin").read_bytes(), b"stock")
+
+    def test_a_backup_in_no_devices_folder_stops_the_removal(self):
+        self.copied()
+        loose = self.home / remote_tree.tree("t") / "old/sonoff-backup/flash.bin"
+        loose.parent.mkdir(parents=True)
+        loose.write_bytes(b"stock")
+        with self.assertRaisesRegex(SystemExit, "old/sonoff-backup: in no device's folder"):
+            self.removal({"devices/12-34-56-ab-cd-ef/sonoff-backup/flash.bin": b"stock"})
+        self.assertEqual(loose.read_bytes(), b"stock")
+
+    def test_each_file_is_listed_with_its_sha256(self):
+        copy = self.copied()
+        self.assertEqual(self.there(remote_tree.BACKUPS, remote_tree.tree("t")).stdout,
+                         f"{copy.relative_to(self.home)}/sonoff-backup\t{hashlib.sha256(b'stock').hexdigest()}"
+                         "\tflash.bin\n")
 
     def backups(self, tree="t"):
         done = self.there(remote_tree.BACKUPS, remote_tree.tree(tree))
         self.assertEqual(done.returncode, 0, done.stderr)
-        return done.stdout.split()
+        return sorted({line.split("\t")[0] for line in done.stdout.splitlines()})
 
     def test_only_a_real_devices_backup_is_listed(self):
         # An emulator's own folders, the saved starts' and the test devices
@@ -649,8 +696,8 @@ class RemoveTests(unittest.TestCase):
         sealed = list(remote_tree.kept("host", "t").parent.glob("host-t-*/results.jsonl"))
         self.assertEqual(len(sealed), 1, "what was fetched is kept apart from a later tree of the same name")
 
-    def test_a_real_devices_backup_stops_the_removal_with_nothing_fetched_or_deleted(self):
-        self.real[0] = "autoflash-trees/t/captures/devices/12-34-56-ab-cd-01/sonoff-backup\n"
+    def test_a_real_devices_backup_with_no_original_here_stops_the_removal_with_nothing_fetched_or_deleted(self):
+        self.real[0] = "autoflash-trees/t/captures/devices/12-34-56-ab-cd-01/sonoff-backup\tabc\tflash.bin\n"
         with mock.patch.object(remote_tree, "fetch", side_effect=self.fetched), mock.patch("builtins.print"), \
                 self.assertRaises(SystemExit) as refused:
             remote_tree.remove(self.remote, "t", fetch_first=True)

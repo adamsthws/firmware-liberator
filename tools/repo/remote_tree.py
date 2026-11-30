@@ -3,7 +3,7 @@
 sent from a branch here, its own devices and saved starts made once, a
 command run in it on emulator instances no other suite there holds, its
 results brought back, and the tree removed - never another's tree borrowed,
-nor a device's backup lost.
+nor the only good copy of a device's backup lost.
 
     tools/repo/remote_tree.py HOST send NAME [REF]
     tools/repo/remote_tree.py HOST devices NAME --from DIR MAC...
@@ -38,17 +38,21 @@ it), and the commands' output beside it in runs/; not the backups, images and
 saved starts the next prep makes again. `remove` fetches first (--no-fetch
 for a tree with nothing worth keeping), then deletes the tree and its ref,
 and moves what was fetched to HOST-NAME-<when removed>/. Backups the emulators
-made (captures/emulation/, test copies) are deleted with it, copied nowhere. First
-it looks at every sonoff-backup* and partial-backup* folder in the tree
-(BACKUPS): one of a device that is neither emulated nor a test copy
-(device.json's test_copy_of) stops the removal before anything is fetched or
-deleted, naming it. A real device's backup is never deleted on that machine
-and never should be there: you decide what becomes of it. Only a machine other
-than this one is ever touched (Remote): nothing here deletes on this one."""
+made (captures/emulation/, test copies) are deleted with it, copied nowhere.
+So is a real device's backup there - one of a device neither emulated nor a
+test copy (device.json's test_copy_of), wherever it is in the tree (BACKUPS):
+a duplicate made for testing, whose original is this computer's
+captures/devices/<mac>/ (AGENTS.md). But first, before anything is fetched or
+deleted, each such backup's files are checked against that original's, by
+their SHA-256 (unmatched): where the original is missing or differs, the copy
+there may be the only good one, and the removal stops, naming what is
+missing. Only a machine other than this one is ever touched (Remote): nothing
+here deletes on this one."""
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import os
 import shlex
 import socket
@@ -204,8 +208,8 @@ if ! whole; then
     if [ -e "$tree" ]; then
         if [ -e "$tree/captures" ] || find "$tree" -name sonoff-backup | grep -q .; then
             echo "$tree is no whole git checkout, and holds captures/ or a device's backup: remove it" \
-                 "(tools/repo/remote_tree.py $3 remove ${tree##*/}), which refuses where a real device's" \
-                 "backup is in it, then send again" >&2
+                 "(tools/repo/remote_tree.py $3 remove ${tree##*/}), which first checks this computer holds" \
+                 "the original of any real device's backup in it, then send again" >&2
             exit 1
         fi
         echo "$tree was no whole git checkout: made anew"
@@ -248,22 +252,69 @@ echo "$tree removed"
 """
 
 
-# Run there: the sonoff-backup* and partial-backup* folders of tree $1 that
-# hold files and belong to a real device, one a line: all but those in an
-# emulator's own folders (captures/emulation/: the backups the tool takes
-# there are of the device the emulator runs, saved starts too) and those of
-# the test devices the emulator's tooling makes from public dumps or as
-# copies (device.json's test_copy_of: public_dump.py, copy_device.py).
+# Run there: the files of the sonoff-backup* and partial-backup* folders of
+# tree $1 that belong to a real device, a line each: its folder, its SHA-256
+# and its path in the folder, tab-separated. All but those in an emulator's
+# own folders (captures/emulation/: the backups the tool takes there are of
+# the device the emulator runs, saved starts too) and those of the test
+# devices the emulator's tooling makes from public dumps or as copies
+# (device.json's test_copy_of: public_dump.py, copy_device.py).
 BACKUPS = r"""set -u
 tree=$1
 [ -d "$tree" ] || exit 0
+sha() { sha256sum 2>/dev/null || shasum -a 256; }
 find "$tree" -xdev -type d \( -name 'sonoff-backup*' -o -name 'partial-backup*' \) \
         ! -path "$tree/captures/emulation/*" 2>/dev/null |
 while IFS= read -r folder; do
-    find "$folder" -type f | grep -q . || continue
-    grep -qs '"test_copy_of": *"[^"]' "${folder%/*}/device.json" || printf '%s\n' "$folder"
+    grep -qs '"test_copy_of": *"[^"]' "${folder%/*}/device.json" && continue
+    find "$folder" -type f | while IFS= read -r file; do
+        printf '%s\t%s\t%s\n' "$folder" "$(sha < "$file" | cut -d' ' -f1)" "${file#"$folder"/}"
+    done
 done
 """
+
+
+def original(folder: str) -> Path | None:
+    """The original on this computer of the real device's backup in `folder`
+    there: captures/devices/<mac>/sonoff-backup (or partial-backup), the
+    device's MAC being the folder's parent's name. None where it names no
+    device."""
+    there = Path(folder)
+    if not records.MAC_RE.match(there.parent.name):
+        return None
+    kind = records.PARTIAL if there.name.startswith(records.PARTIAL) else records.BACKUP
+    return captures() / "devices" / records.folder_name(there.parent.name) / kind
+
+
+def sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for block in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def unmatched(listing: str) -> tuple[list[str], int]:
+    """What BACKUPS listed there that this computer's originals do not hold
+    byte for byte, a line each; and how many backup folders were listed."""
+    folders: dict[str, list[tuple[str, str]]] = {}
+    for line in listing.splitlines():
+        if line:
+            folder, digest, name = line.split("\t", 2)
+            folders.setdefault(folder, []).append((name, digest))
+    missing = []
+    for folder, files in folders.items():
+        here = original(folder)
+        if here is None:
+            missing.append(f"{folder}: in no device's folder, so with no original here to match")
+            continue
+        for name, digest in files:
+            path = here / name
+            if not path.is_file():
+                missing.append(f"{folder}/{name}: no {path} here")
+            elif sha256(path) != digest:
+                missing.append(f"{folder}/{name}: {path} here differs")
+    return missing, len(folders)
 
 
 # Run there: device $3's folder from $1, a captures/devices folder, copied
@@ -447,13 +498,17 @@ def remove(remote: Remote, name: str, fetch_first: bool) -> None:
     removed, so that a tree of the same name later starts a folder of its own."""
     if remote.text("hostname").strip().lower() == socket.gethostname().lower():
         raise SystemExit(f"{remote.host} answers as this machine: trees are removed only on another")
-    real = remote.text(BACKUPS, tree(name), doing="looking for a real device's backup").split("\n")
-    real = [path for path in real if path]
-    if real:
-        listed = "".join(f"\n  {remote.host}:{path}" for path in real)
-        raise SystemExit(f"{remote.host}:~/{tree(name)} holds a real device's backup, never deleted there:{listed}\n"
-                         "copy it home if it is wanted (rsync) and delete it yourself, then remove again: "
-                         "nothing was fetched or deleted")
+    listing = remote.text(BACKUPS, tree(name), doing="looking for a real device's backup")
+    missing, copies = unmatched(listing)
+    if missing:
+        listed = "".join(f"\n  {remote.host}:{line}" for line in missing)
+        raise SystemExit(f"{remote.host}:~/{tree(name)} holds a real device's backup whose original is not here "
+                         f"as it is there, so it may be the only good copy:{listed}\n"
+                         f"copy it home (rsync) and file it as {captures()}/devices/<mac>/, or delete it "
+                         "yourself, then remove again: nothing was fetched or deleted")
+    if copies:
+        print(f"{copies} real device's backup{'s' if copies != 1 else ''} there, each a copy of the original here: "
+              "deleted with the tree")
     if fetch_first:
         fetch(remote, name)
     when = time.strftime("%Y%m%dT%H%M%S")
@@ -496,7 +551,7 @@ def main(argv: list[str] | None = None) -> int:
     one = commands.add_parser("fetch", help="the results brought back")
     one.add_argument("name")
     one = commands.add_parser("remove", help="the tree fetched, then deleted, unless it holds a real "
-                                             "device's backup")
+                                             "device's backup whose original is not here")
     one.add_argument("name")
     one.add_argument("--no-fetch", dest="fetch", action="store_false",
                      help="not fetched first: a tree whose runs left nothing worth keeping")
