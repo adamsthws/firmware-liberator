@@ -81,14 +81,18 @@ check.
   router accept WPA2 too, or run again and choose a firmware that joins it,
   which the tool then asks for. Where nobody has seen the firmware join one
   (on a Beken device), it asks whether to go on, no by default, and an
-  unattended run stops. You
+  unattended run stops. On an ESP8266 device, a network that requires
+  protected management frames (PMF, or 802.11w) is refused too: neither
+  firmware nor the installer joins one, so the installer says so at once
+  rather than trying, and the tool stops before writing either, asking you to
+  set the router's protected management frames to optional. You
   can type them on the installer's own page instead, and the tool then waits
   for it on your Wi-Fi the same way. A readout's reader is given them the same way.
   The installer keeps them in its memory only, and the password never goes
   into the run's log or its report. The report says what your Wi-Fi asks to
-  join as a word (`wpa2/wpa3`, `wpa3-only` and the like, never its name), the
-  chip, and whether the run stopped for it, so the project hears how many
-  such networks hold people back.
+  join as a word (`wpa2/wpa3`, `wpa2-pmf`, `wpa3-only` and the like, never
+  its name), the chip, and whether the run stopped for it, so the project
+  hears how many such networks hold people back.
 - A device left on the installer can go back to Sonoff's firmware: the
   installer restarts into it where it is there as its backup has it, or
   writes it back from its backup first, its firmware made whole only after

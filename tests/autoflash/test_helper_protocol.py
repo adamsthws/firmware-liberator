@@ -876,6 +876,10 @@ class GivenWifiTests(StandInTestCase):
                  ("wpa2/wpa3", None), helper_protocol.GIVEN_TRYING),
                 ("home network: not joined\n", f"wifi given: {helper_protocol.GIVEN_WPA3_ONLY} (wpa3-only)\n",
                  (None, "wpa3-only"), helper_protocol.GIVEN_WPA3_ONLY),
+                ("home network: joined 192.0.2.50 (wpa2-pmf)\n", "wifi given: joined (wpa2-pmf)\n",
+                 ("wpa2-pmf", None), helper_protocol.GIVEN_JOINED),
+                ("home network: not joined\n", f"wifi given: {helper_protocol.GIVEN_PMF_REQUIRED} (wpa2-pmf)\n",
+                 (None, "wpa2-pmf"), helper_protocol.GIVEN_PMF_REQUIRED),
                 # Joined, a network given before and not joined is none of the run's.
                 ("home network: joined 192.0.2.50 (wpa2)\n", "wifi given: not joined: refused, the password may "
                  "be wrong (wpa3-only)\n", ("wpa2", None), "not joined: refused, the password may be wrong"),
@@ -997,15 +1001,24 @@ class SharedWithTheHelperTests(unittest.TestCase):
         self.assertEqual(said[:2], [helper_protocol.GIVEN_TRYING, helper_protocol.GIVEN_JOINED])
         self.assertTrue(all(word.startswith(helper_protocol.GIVEN_NOT_JOINED) for word in said[2:]), said)
         self.assertIn(helper_protocol.GIVEN_WPA3_ONLY, said)
+        self.assertIn(helper_protocol.GIVEN_PMF_REQUIRED, said)
         self.assertIn(f'"{helper_protocol.GIVEN}%s%s%s%s\\n", given,', self.source)
         self.assertIn('{"/wifi", true, wifi_handler}', self.source)   # POST
 
     def test_what_a_network_asks(self):
         # security_text's words, in brackets after the lines they follow.
-        body = re.search(r"^static const char \*security_text\(wifi_security_t security\)\n\{(.*?)^\}$", self.source,
+        body = re.search(r"^const char \*core_security_text\(wifi_security_t security\)\n\{(.*?)^\}$", self.source,
                          re.MULTILINE | re.DOTALL).group(1)
         self.assertEqual(tuple(re.findall(r'return "([^"]+)";', body)), helper_protocol.SECURITIES)
         self.assertIn(helper_protocol.WPA3_ONLY, helper_protocol.SECURITIES)
+        self.assertIn(helper_protocol.WPA2_PMF, helper_protocol.SECURITIES)
+        # SECURITIES is least first, as security_rank ranks the kinds: the
+        # kinds in the order core_security_text names them, ranked 1 up.
+        named = re.findall(r"case (SECURITY_\w+): return", body)
+        ranks = re.search(r"^static int security_rank\(wifi_security_t security\)\n\{(.*?)^\}$", self.source,
+                          re.MULTILINE | re.DOTALL).group(1)
+        self.assertEqual(re.findall(r"case (SECURITY_\w+): return (\d+);", ranks),
+                         [(kind, str(rank)) for rank, kind in enumerate(named, 1)])
         self.assertIn(f'"\\n{helper_protocol.HOME}joined %d.%d.%d.%d%s%s%s\\n"', self.source)
         self.assertIn('{"/wifi", true, wifi_handler}', self.source)   # POST
 

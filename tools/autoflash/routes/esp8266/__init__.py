@@ -45,7 +45,7 @@ Steps = list[tuple[str, str, Callable[["Context"], dict[str, Any]]]]
 
 # What a device of this family may run: the firmware a run installs, by its
 # key - the finals every ESP8266 firmware the tool reads joins with
-# (wifi_security.JOINS_WPA3_ONLY's ESP8266 entries).
+# (wifi_security.JOINS' ESP8266 entries).
 FIRMWARES = {"tasmota": "Tasmota", "esphome": "ESPHome", "sonoff": "Sonoff"}
 # What a device of this family may be running when a run starts: Sonoff's
 # firmware, or the Tasmota or ESPHome a run of this tool's put on it. A run

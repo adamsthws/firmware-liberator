@@ -707,7 +707,8 @@ static void test_status_says_its_networks_and_the_details_given(void)
      * reads it: else nothing after the address. */
     const struct { wifi_security_t security; const char *said; } securities[] = {
         {SECURITY_OPEN, " (open)\n"}, {SECURITY_WEP, " (wep)\n"}, {SECURITY_WPA, " (wpa)\n"},
-        {SECURITY_WPA2_WPA3, " (wpa2/wpa3)\n"}, {SECURITY_WPA3, " (wpa3-only)\n"}, {SECURITY_UNKNOWN, ".50\n"},
+        {SECURITY_WPA2_WPA3, " (wpa2/wpa3)\n"}, {SECURITY_WPA2_PMF, " (wpa2-pmf)\n"}, {SECURITY_WPA3, " (wpa3-only)\n"},
+        {SECURITY_UNKNOWN, ".50\n"},
     };
     for (size_t i = 0; i < sizeof(securities) / sizeof(securities[0]); i++) {
         fake.security = securities[i].security;
@@ -734,6 +735,11 @@ static void test_status_says_its_networks_and_the_details_given(void)
     get(status_handler, NULL);
     CHECK(strstr(said(), "\nwifi given: not joined: it offers WPA3 alone, which this helper cannot join (wpa3-only)\n")
           != NULL);
+    s_given = GIVEN_PMF_REQUIRED;
+    s_given_security = SECURITY_WPA2_PMF;
+    get(status_handler, NULL);
+    CHECK(strstr(said(), "\nwifi given: not joined: it requires protected management frames, which this helper "
+                         "cannot join (wpa2-pmf)\n") != NULL);
     /* Not while they are being tried. */
     s_given = GIVEN_TRYING;
     get(status_handler, NULL);
@@ -791,6 +797,12 @@ static void test_the_page_says_what_starts_and_what_came_of_the_details(void)
     get(root_handler, NULL);
     CHECK(strstr(said(), "<p>The last details given: not joined: refused, the password may be wrong; the network "
                          "asks for WPA2 or WPA3.<p>") != NULL);
+    s_given = GIVEN_PMF_REQUIRED;
+    s_given_security = SECURITY_WPA2_PMF;
+    get(root_handler, NULL);
+    CHECK(strstr(said(), "<p>The last details given: not joined: it requires protected management frames, which "
+                         "this helper cannot join; the network asks for WPA2 with protected management frames "
+                         "required.<p>") != NULL);
 #endif
 }
 
@@ -863,6 +875,12 @@ static void test_wifi_details_cut_off_are_not_tried(void)
 
 /* ---- the station watched ---- */
 
+/* Where this helper cannot join every kind of network, what each start of the
+ * station to join of itself adds (cannot_join): one scan, answered from the
+ * survey made as the station was set to join (fake.surveys_first), its try
+ * going on. */
+#define CHECKED (JOINS_EVERY_KIND ? 0 : 1)
+
 static void router_off_at_10_s_back_at_100(void)
 {
     fake.router_up = !(fake.now_us >= 10000000 && fake.now_us < 100000000);
@@ -880,6 +898,20 @@ static void test_the_home_network_lost_raises_its_own_then_is_tried_again(void)
     CHECK(fake_logged("I nobody on the bridge's own network; trying the home network again\n"));
     CHECK(fake_logged("I back on the home network; the bridge's own is down\n"));
     CHECK(fake.owns == 1 && fake.homes == 1 && fake.ip == fake.address);
+    CHECK(fake.surveys == 2 * CHECKED); /* at start-up and on the retry, one each */
+}
+
+/* Joining at start-up, the network is surveyed once, where the platform
+ * surveys at all: the core's scan answered from that survey, the station's try
+ * neither stopped nor begun again. */
+static void test_the_home_network_at_start_up_is_surveyed_once(void)
+{
+    fake.has_stock = true;
+    fake.stock = details("Home-2G", "a made-up password");
+    core_start();
+    fake_run_watch(9000000, NULL);
+    CHECK(fake.ip == fake.address && fake.owns == 0 && fake.homes == 0);
+    CHECK(fake.scans == CHECKED && fake.surveys == CHECKED);
 }
 
 static void test_the_home_network_is_not_tried_while_someone_is_on_its_own(void)
@@ -916,7 +948,7 @@ static void test_details_given_that_do_not_join_say_why(void)
         fake_run_watch(40000000, give_at_5_s);
         get(status_handler, NULL);
         CHECK(strstr(said(), tries[i].said) != NULL);
-        CHECK(fake.scans == 1); /* what the network asks found by a scan, the try stopped */
+        CHECK(fake.scans == 1 + CHECKED); /* what the network asks found by a scan, the try stopped */
         CHECK(fake.owns == 1 && fake.own); /* its own network again */
         CHECK(fake_logged("I trying the Wi-Fi details given\n"));
         CHECK(fake_logged("; the bridge's own again\n") && !fake_logged("password"));
@@ -956,7 +988,8 @@ static void test_details_given_that_join_are_kept_once_heard_there(void)
     CHECK(strcmp(said(), "bridge " BRIDGE_VERSION "\nhome network: joined 192.168.99.50 (wpa2)\n"
                          "wifi given: joined (wpa2)\n") == 0);
     /* What it asks scanned for once, as it joined: /status keeps it. */
-    CHECK(s_have_home && fake.owns == 0 && fake.scans == 1 && fake_logged("I joined with the Wi-Fi details given\n"));
+    CHECK(s_have_home && fake.owns == 0 && fake.scans == 1 + CHECKED && fake.surveys == CHECKED &&
+          fake.homes == 1 && fake_logged("I joined with the Wi-Fi details given\n"));
 }
 
 /* A network that offers WPA3 alone: said for what it is, joined or not; and
@@ -975,14 +1008,19 @@ static void test_details_given_say_what_the_network_asks(void)
     CHECK(strstr(said(), "\nwifi given: not joined: it offers WPA3 alone, which this helper cannot join "
                          "(wpa3-only)\n") != NULL);
 #endif
-    /* Joined, with WPA3 alone. */
+    /* Joined, with WPA3 alone, where this helper joins it. */
     reset();
     fake.security = SECURITY_WPA3;
     core_start();
     s_give = "ssid=Home-2G&password=a+made-up+password";
     fake_run_watch(300000000, heard_at_30_s);
     get(status_handler, NULL);
+#if HELPER_JOINS_WPA3
     CHECK(strstr(said(), "\nhome network: joined 192.168.99.50 (wpa3-only)\nwifi given: joined (wpa3-only)\n") != NULL);
+#else
+    CHECK(strstr(said(), "\nhome network: not joined\nwifi given: not joined: it offers WPA3 alone, which this "
+                         "helper cannot join (wpa3-only)\n") != NULL);
+#endif
     /* Mixed: never the reason. */
     reset();
     fake.security = SECURITY_WPA2_WPA3;
@@ -1019,6 +1057,23 @@ static void test_a_network_in_transition_mode_is_never_wpa3_alone(void)
     CHECK(least_security(wpa3_alone, 3) == SECURITY_WPA3);
     CHECK(least_security(open_and_wpa3, 2) == SECURITY_OPEN);
     CHECK(least_security(none, 1) == SECURITY_UNKNOWN && least_security(none, 0) == SECURITY_UNKNOWN);
+    /* Protected management frames required ask more than transition mode,
+     * less than WPA3 alone, and make no transition mode beside WPA2: by
+     * security_rank, never the kinds' values. */
+    const wifi_security_t wpa2_and_pmf[] = {SECURITY_WPA2_PMF, SECURITY_WPA2};
+    const wifi_security_t pmf_and_wpa3[] = {SECURITY_WPA3, SECURITY_WPA2_PMF};
+    const wifi_security_t mixed_and_pmf[] = {SECURITY_WPA2_PMF, SECURITY_WPA2_WPA3};
+    const wifi_security_t wpa2_pmf_and_wpa3[] = {SECURITY_WPA2_PMF, SECURITY_WPA3, SECURITY_WPA2};
+    const wifi_security_t unknown_and_pmf[] = {SECURITY_UNKNOWN, SECURITY_WPA2_PMF};
+    CHECK(least_security(wpa2_and_pmf, 2) == SECURITY_WPA2);
+    CHECK(least_security(pmf_and_wpa3, 2) == SECURITY_WPA2_PMF);
+    CHECK(least_security(mixed_and_pmf, 2) == SECURITY_WPA2_WPA3);
+    CHECK(least_security(wpa2_pmf_and_wpa3, 3) == SECURITY_WPA2_WPA3);
+    CHECK(least_security(unknown_and_pmf, 2) == SECURITY_WPA2_PMF);
+    const wifi_security_t beyond[] = {(wifi_security_t)(SECURITY_WPA2_PMF + 1), SECURITY_WPA2};
+    CHECK(least_security(beyond, 2) == SECURITY_WPA2); /* a value no kind has: not known */
+    CHECK(core_security_text(beyond[0]) == NULL && core_security_text(SECURITY_UNKNOWN) == NULL);
+    CHECK(core_security_text((wifi_security_t)-1) == NULL);
     /* Joined, by a scan for the home network's name, the link kept up. */
     fake.has_stock = true;
     fake.stock = details("Home-2G", "a made-up password");
@@ -1046,6 +1101,207 @@ static void test_a_network_in_transition_mode_is_never_wpa3_alone(void)
     fake_run_watch(40000000, give_at_5_s);
     get(status_handler, NULL);
     CHECK(strstr(said(), "\nwifi given: not joined: refused, the password may be wrong (wpa2/wpa3)\n") != NULL);
+}
+
+/* An RSN element's body, into `out`: version `version`, CCMP for the group and
+ * pairwise, then `count` key managements (each 00-0F-AC's suite of that type,
+ * or 00-50-F2's where above 0xff), then the capabilities `caps` where it is
+ * not negative.  Its length. */
+static size_t rsn_body(uint8_t *out, int version, int caps, int count, ...)
+{
+    static const uint8_t ccmp[] = {0x00, 0x0f, 0xac, 4};
+    size_t n = 0;
+    out[n++] = (uint8_t)version;
+    out[n++] = 0;
+    memcpy(out + n, ccmp, 4);
+    n += 4;
+    out[n++] = 1;
+    out[n++] = 0;
+    memcpy(out + n, ccmp, 4);
+    n += 4;
+    out[n++] = (uint8_t)count;
+    out[n++] = 0;
+    va_list akms;
+    va_start(akms, count);
+    for (int i = 0; i < count; i++) {
+        const int type = va_arg(akms, int);
+        memcpy(out + n, type > 0xff ? "\x00\x50\xf2" : "\x00\x0f\xac", 3);
+        out[n + 3] = (uint8_t)type;
+        n += 4;
+    }
+    va_end(akms);
+    if (caps >= 0) {
+        out[n++] = (uint8_t)caps;
+        out[n++] = (uint8_t)(caps >> 8);
+    }
+    return n;
+}
+
+#define MFPC 0x80
+#define MFPR 0x40
+
+static void test_an_rsn_element_says_what_a_network_asks(void)
+{
+    uint8_t b[64];
+    /* PSK; with protected management frames capable, required, or required
+     * alone (MFPR without MFPC counts as required). */
+    CHECK(core_rsn_security(b, rsn_body(b, 1, 0, 1, 2)) == SECURITY_WPA2);
+    CHECK(core_rsn_security(b, rsn_body(b, 1, MFPC, 1, 2)) == SECURITY_WPA2);
+    CHECK(core_rsn_security(b, rsn_body(b, 1, MFPC | MFPR, 1, 2)) == SECURITY_WPA2_PMF);
+    CHECK(core_rsn_security(b, rsn_body(b, 1, MFPR, 1, 2)) == SECURITY_WPA2_PMF);
+    /* PSK and SAE: transition mode, unless management frames are required,
+     * when a station joins by PSK with them. */
+    CHECK(core_rsn_security(b, rsn_body(b, 1, MFPC, 2, 2, 8)) == SECURITY_WPA2_WPA3);
+    CHECK(core_rsn_security(b, rsn_body(b, 1, MFPC | MFPR, 2, 2, 8)) == SECURITY_WPA2_PMF);
+    CHECK(core_rsn_security(b, rsn_body(b, 1, MFPC, 2, 2, 24)) == SECURITY_WPA2_WPA3);
+    /* SAE alone, whatever the capabilities; SAE-EXT-KEY; SAE with FT beside. */
+    CHECK(core_rsn_security(b, rsn_body(b, 1, MFPC | MFPR, 1, 8)) == SECURITY_WPA3);
+    CHECK(core_rsn_security(b, rsn_body(b, 1, 0, 1, 8)) == SECURITY_WPA3);
+    CHECK(core_rsn_security(b, rsn_body(b, 1, MFPC | MFPR, 1, 24)) == SECURITY_WPA3);
+    CHECK(core_rsn_security(b, rsn_body(b, 1, MFPC | MFPR, 2, 8, 9)) == SECURITY_WPA3);
+    CHECK(core_rsn_security(b, rsn_body(b, 1, MFPC | MFPR, 2, 24, 25)) == SECURITY_WPA3);
+    /* PSK with its FT and SHA-256 forms beside it: PSK. */
+    CHECK(core_rsn_security(b, rsn_body(b, 1, 0, 3, 2, 4, 6)) == SECURITY_WPA2);
+    CHECK(core_rsn_security(b, rsn_body(b, 1, MFPC | MFPR, 2, 6, 2)) == SECURITY_WPA2_PMF);
+    /* PSK's FT or SHA-256 form alone, management frames required: that
+     * decides it. */
+    CHECK(core_rsn_security(b, rsn_body(b, 1, MFPC | MFPR, 1, 6)) == SECURITY_WPA2_PMF);
+    CHECK(core_rsn_security(b, rsn_body(b, 1, MFPR, 1, 4)) == SECURITY_WPA2_PMF);
+    CHECK(core_rsn_security(b, rsn_body(b, 1, MFPC | MFPR, 2, 4, 6)) == SECURITY_WPA2_PMF);
+    /* FT or SHA-256 alone without, 802.1X, OWE, none, or PSK under another
+     * OUI: not known. */
+    CHECK(core_rsn_security(b, rsn_body(b, 1, MFPC, 1, 6)) == SECURITY_UNKNOWN);
+    CHECK(core_rsn_security(b, rsn_body(b, 1, 0, 1, 4)) == SECURITY_UNKNOWN);
+    CHECK(core_rsn_security(b, rsn_body(b, 1, MFPC | MFPR, 2, 1, 5)) == SECURITY_UNKNOWN);
+    CHECK(core_rsn_security(b, rsn_body(b, 1, MFPC | MFPR, 1, 9)) == SECURITY_UNKNOWN);
+    CHECK(core_rsn_security(b, rsn_body(b, 1, MFPC | MFPR, 1, 25)) == SECURITY_UNKNOWN);
+    CHECK(core_rsn_security(b, rsn_body(b, 1, 0, 1, 1)) == SECURITY_UNKNOWN);
+    CHECK(core_rsn_security(b, rsn_body(b, 1, MFPC | MFPR, 1, 18)) == SECURITY_UNKNOWN);
+    CHECK(core_rsn_security(b, rsn_body(b, 1, 0, 0)) == SECURITY_UNKNOWN);
+    CHECK(core_rsn_security(b, rsn_body(b, 1, 0, 1, 0x102)) == SECURITY_UNKNOWN);
+    /* Another version. */
+    CHECK(core_rsn_security(b, rsn_body(b, 2, 0, 1, 2)) == SECURITY_UNKNOWN);
+    /* Cut anywhere before its key managements end: not known. */
+    const size_t akms_end = rsn_body(b, 1, -1, 2, 8, 2);
+    for (size_t cut = 0; cut < akms_end; cut++) {
+        CHECK(core_rsn_security(b, cut) == SECURITY_UNKNOWN);
+    }
+    /* No capabilities, or one byte of them: as none required. */
+    CHECK(core_rsn_security(b, rsn_body(b, 1, MFPC | MFPR, 2, 8, 2) - 2) == SECURITY_WPA2_WPA3);
+    CHECK(core_rsn_security(b, rsn_body(b, 1, MFPC | MFPR, 1, 2) - 1) == SECURITY_WPA2);
+    /* More pairwise ciphers, and what follows the capabilities, as read. */
+    const uint8_t two_pairwise[] = {1, 0, 0, 0x0f, 0xac, 4, 2, 0, 0, 0x0f, 0xac, 4, 0, 0x0f, 0xac, 2,
+                                    1, 0, 0, 0x0f, 0xac, 2, 0xc0, 0, 0, 0, 0, 0x0f, 0xac, 6};
+    CHECK(core_rsn_security(two_pairwise, sizeof(two_pairwise)) == SECURITY_WPA2_PMF);
+}
+
+static void test_an_element_is_found_only_whole(void)
+{
+    const uint8_t elements[] = {0, 4, 'H', 'o', 'm', 'e', 221, 0, 7, 1, 0xaa, 7, 1, 0xbb, 48, 3, 1, 0, 9};
+    size_t size = 99;
+    const uint8_t *found = core_element(elements, sizeof(elements), 48, &size);
+    CHECK(found == elements + 16 && size == 3);
+    CHECK(core_element(elements, sizeof(elements), 221, &size) == elements + 8 && size == 0);
+    CHECK(core_element(elements, sizeof(elements), 7, &size) == elements + 10 && size == 1); /* the first */
+    CHECK(core_element(elements, sizeof(elements), 50, &size) == NULL);
+    /* Cut inside the last, or inside an element before the one looked for. */
+    CHECK(core_element(elements, sizeof(elements) - 1, 48, &size) == NULL);
+    CHECK(core_element(elements, 5, 221, &size) == NULL);
+    CHECK(core_element(elements, 0, 0, &size) == NULL && core_element(elements, 1, 0, &size) == NULL);
+}
+
+/* When the helper's own network was first raised again (plat_wifi_own), by
+ * the clock's next tick. */
+static int64_t s_own_again_us;
+
+static void give_at_5_s_and_time_its_own(void)
+{
+    give_at_5_s();
+    if (fake.owns > 0 && s_own_again_us == 0) {
+        s_own_again_us = fake.now_us;
+    }
+}
+
+/* Details given for a network this helper cannot join (HELPER_JOINS_WPA3 or
+ * HELPER_JOINS_PMF 0) are said within a scan, its own network back at once,
+ * not after the try's whole GIVEN_TRY_MS; one it can is tried as ever, and so
+ * is one whose scan tells nothing. */
+static void test_details_given_for_a_network_this_helper_cannot_join_are_said_at_once(void)
+{
+    const struct { wifi_security_t security; const char *said, *logged; } kinds[] = {
+        {SECURITY_WPA3, "\nwifi given: not joined: it offers WPA3 alone, which this helper cannot join (wpa3-only)\n",
+         "W the network given asks wpa3-only, which this helper cannot join: not tried\n"},
+        {SECURITY_WPA2_PMF, "\nwifi given: not joined: it requires protected management frames, which this helper "
+         "cannot join (wpa2-pmf)\n", "W the network given asks wpa2-pmf, which this helper cannot join: not tried\n"},
+    };
+    for (size_t i = 0; i < sizeof(kinds) / sizeof(kinds[0]); i++) {
+        reset();
+        s_own_again_us = 0;
+        fake.security = kinds[i].security;
+        core_start();
+        s_give = "ssid=Home-2G&password=a+made-up+password";
+        fake_run_watch(60000000, give_at_5_s_and_time_its_own);
+        get(status_handler, NULL);
+        if (unjoinable(kinds[i].security) == GIVEN_NONE) {
+            CHECK(strstr(said(), "\nwifi given: joined (") != NULL && fake.scans == 1 && fake.owns == 0);
+            continue;
+        }
+        CHECK(strstr(said(), kinds[i].said) != NULL);
+        CHECK(s_own_again_us > 0 && s_own_again_us <= 10000000); /* given at 5 s */
+        CHECK(fake.scans == 1 && fake.homes == 1 && fake.owns == 1 && fake.ip == 0);
+        CHECK(fake_logged(kinds[i].logged) && !fake_logged("made-up"));
+    }
+    /* A scan that tells nothing: tried, the whole time. */
+    reset();
+    s_own_again_us = 0;
+    fake.security = SECURITY_UNKNOWN;
+    core_start();
+    s_give = "ssid=Home-2G&password=not+the+password";
+    fake_run_watch(60000000, give_at_5_s_and_time_its_own);
+    get(status_handler, NULL);
+    CHECK(strstr(said(), "\nwifi given: not joined: refused, the password may be wrong\n") != NULL);
+    CHECK(s_own_again_us >= 5000000 + GIVEN_AFTER_MS * 1000 + GIVEN_TRY_MS * 1000);
+    CHECK(fake.scans == 1 + CHECKED);
+}
+
+static void wpa2_too_at_250_s(void)
+{
+    if (fake.now_us >= 250000000) {
+        fake.security = SECURITY_WPA2_WPA3;
+    }
+}
+
+/* A home network this helper cannot join raises its own network at start-up
+ * at once, not after STA_WINDOW_MS; each retry from its own is one scan,
+ * which still finds a router since set to what the helper joins. */
+static void test_a_home_network_this_helper_cannot_join_raises_its_own_at_once(void)
+{
+    const struct { wifi_security_t security; const char *text; } kinds[] = {
+        {SECURITY_WPA3, "wpa3-only"}, {SECURITY_WPA2_PMF, "wpa2-pmf"}};
+    for (size_t i = 0; i < sizeof(kinds) / sizeof(kinds[0]); i++) {
+        reset();
+        fake.has_stock = true;
+        fake.stock = details("Home-2G", "a made-up password");
+        fake.security = kinds[i].security;
+        core_start();
+        fake_run_watch(400000000, wpa2_too_at_250_s);
+        if (unjoinable(kinds[i].security) == GIVEN_NONE) {
+            CHECK(fake.ip == fake.address && fake.owns == 0 && fake.scans == 0 && fake.homes == 0);
+            continue;
+        }
+        char line[160];
+        snprintf(line, sizeof(line), "W the home network asks %s, which this helper cannot join; raising the "
+                 "bridge's own\n", kinds[i].text);
+        CHECK(fake_logged(line));
+        snprintf(line, sizeof(line), "W the home network still asks %s, which this helper cannot join; the "
+                 "bridge's own again\n", kinds[i].text);
+        CHECK(fake_logged(line));
+        CHECK(fake_logged("I back on the home network; the bridge's own is down\n"));
+        /* Raised at start-up and after the first retry, each one scan; the
+         * second retry, the router changed, joined. */
+        CHECK(fake.owns == 2 && fake.scans == 3 && fake.surveys == 3 && fake.homes == 2 && fake.ip == fake.address);
+        CHECK(!fake_logged("W no address on the home network"));
+    }
 }
 
 /* /status cut short where it would not fit its room, never past it. */
@@ -1151,6 +1407,7 @@ static const struct test TESTS[] = {
     TEST(test_wifi_details_are_utf8_and_an_open_network_has_no_password),
     TEST(test_wifi_details_cut_off_are_not_tried),
     TEST(test_the_home_network_lost_raises_its_own_then_is_tried_again),
+    TEST(test_the_home_network_at_start_up_is_surveyed_once),
     TEST(test_the_home_network_is_not_tried_while_someone_is_on_its_own),
     TEST(test_details_given_that_do_not_join_say_why),
     TEST(test_details_given_that_do_not_join_on_the_home_network_go_back_to_it),
@@ -1158,6 +1415,10 @@ static const struct test TESTS[] = {
     TEST(test_details_given_that_join_unheard_are_taken_back),
     TEST(test_details_given_say_what_the_network_asks),
     TEST(test_a_network_in_transition_mode_is_never_wpa3_alone),
+    TEST(test_an_rsn_element_says_what_a_network_asks),
+    TEST(test_an_element_is_found_only_whole),
+    TEST(test_details_given_for_a_network_this_helper_cannot_join_are_said_at_once),
+    TEST(test_a_home_network_this_helper_cannot_join_raises_its_own_at_once),
     TEST(test_status_longer_than_its_room_is_cut_short),
     TEST(test_a_restart_whose_query_is_cut_short_is_refused),
     TEST(test_a_range_whose_query_is_cut_short_is_refused),

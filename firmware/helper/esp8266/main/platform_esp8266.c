@@ -44,6 +44,10 @@
 #define BEACON_WAIT_MS 250
 /* The access points a scan for one name keeps: a home network has a few. */
 #define SCAN_MOST 6
+/* How long a survey answers a scan before joining in its stead: the core asks
+ * as soon as plat_wifi_home has surveyed (helper_core.c's cannot_join), and a
+ * survey of its own would stop the try and take seconds more. */
+#define SURVEY_FRESH_MS 5000
 
 /* ---- the flash ---- */
 
@@ -207,6 +211,9 @@ static struct {
     wifi_security_t security;
 } s_surveyed[SCAN_MOST];
 static int s_surveyed_count;
+/* The name surveyed, and when the survey ended (plat_uptime_us). */
+static uint8_t s_surveyed_ssid[32];
+static int64_t s_surveyed_at;
 
 /* A blocking scan for the name, into `scanned`; how many it found. */
 static uint16_t scan_for(const wifi_details_t *network, wifi_ap_record_t *scanned)
@@ -240,22 +247,36 @@ static void survey(const wifi_details_t *network)
         esp_wifi_set_promiscuous(false);
         memcpy(s_surveyed[s_surveyed_count].bssid, scanned[i].bssid, 6);
         s_surveyed[s_surveyed_count++].security = s_heard;
-        log_info("an access point of the network asks %s", layout_security_name(s_heard));
+        const char *text = core_security_text(s_heard);
+        log_info("an access point of the network asks %s", text != NULL ? text : "what it cannot tell");
     }
     esp_wifi_set_promiscuous_rx_cb(NULL);
+    memcpy(s_surveyed_ssid, network->ssid, sizeof(s_surveyed_ssid));
+    s_surveyed_at = esp_timer_get_time();
 }
 
-/* Not joined, the station's try stopped and the network surveyed afresh.
- * Joined, it stays joined: a scan says which access points of the name are
- * there, each what its beacon said when it was last surveyed, before the
- * station joined (one not heard then, unknown). */
+/* Whether the station is trying to join `network` and surveyed it as it began
+ * to (plat_wifi_home), within SURVEY_FRESH_MS. */
+static bool surveyed_lately(const wifi_details_t *network)
+{
+    return s_trying && s_surveyed_at != 0 && esp_timer_get_time() - s_surveyed_at < SURVEY_FRESH_MS * 1000LL &&
+           memcmp(s_surveyed_ssid, network->ssid, sizeof(s_surveyed_ssid)) == 0;
+}
+
+/* Not joined, from the survey made as the station began to try the network,
+ * where that was moments ago, the try going on; else the try stopped and the
+ * network surveyed afresh.  Joined, it stays joined: a scan says which access
+ * points of the name are there, each what its beacon said when it was last
+ * surveyed, before the station joined (one not heard then, unknown). */
 int plat_wifi_scan(const wifi_details_t *network, wifi_security_t *found, int most)
 {
     int kept = 0;
     if (s_ip == 0) {
-        s_trying = false;
-        esp_wifi_disconnect();
-        survey(network);
+        if (!surveyed_lately(network)) {
+            s_trying = false;
+            esp_wifi_disconnect();
+            survey(network);
+        }
         for (int i = 0; i < s_surveyed_count && kept < most; i++) {
             found[kept++] = s_surveyed[i].security;
         }

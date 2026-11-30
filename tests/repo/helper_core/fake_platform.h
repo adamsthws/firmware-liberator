@@ -21,6 +21,7 @@
 #endif
 #define FAKE_LOG_SIZE 16384
 #define FAKE_WRITES 64
+#define FAKE_SURVEY_FRESH_US 5000000
 
 extern uint8_t fake_flash[FAKE_FLASH_SIZE];
 
@@ -58,6 +59,15 @@ struct fake {
     wifi_security_t others[3]; /* and what each other of the same name asks */
     int other_count;
     int scans;                /* plat_wifi_scan's, each stopping the station's try where not joined */
+    /* Set, the radio is surveyed as the station is set to join, as the
+     * ESP8266's is (its beacons heard before it joins), and a scan before
+     * joining is answered from that survey while its try goes on and
+     * FAKE_SURVEY_FRESH_US has not passed, else surveyed afresh: surveys
+     * counts them, and when and what the last one was. */
+    bool surveys_first;
+    int surveys;
+    int64_t surveyed_at;
+    char surveyed[33];
     int64_t join_at;
     int homes, owns, own_joined;
     wifi_details_t home; /* the last details tried */

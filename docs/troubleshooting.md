@@ -332,6 +332,18 @@ Where nobody has yet seen the firmware join such a network (on a Beken
 device, either), the tool says so and asks whether to go on, no being the
 answer if you just press Enter; a run with `--unattended` stops.
 
+**"Your Wi-Fi requires protected management frames (PMF, or 802.11w), which ... cannot join"**
+
+The installer found that your Wi-Fi turns away any device that does not
+protect its management frames (802.11w), a setting many routers call PMF or
+"management frame protection" with the choices disabled, optional (or
+capable) and required. On an ESP8266 device neither the installer nor the
+firmware the tool installs can join such a network: the installer says so at
+once rather than trying, and the tool stops before writing any firmware. Set
+your router's protected management frames to optional rather than required,
+which lets devices that have them use them, and run again. Every firmware the
+tool installs on an ESP32, ESP32-C3 or BK7238 device joins such a network.
+
 **"Device model is ..., not one this tool converts"**
 
 Another Sonoff on the same account answered, and the tool stopped before

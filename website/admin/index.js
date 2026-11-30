@@ -458,7 +458,8 @@ const IDENTITY_CHECKS = `SELECT coalesce(r.model, r.device, '') AS model, r.plat
   GROUP BY 1, 2, 3 ORDER BY 1, 2, 3`;
 // What the helper said people's home networks ask to join (api/migrations/0007),
 // by chip and security: how many runs, and how many were refused for it, a
-// firmware not known to join a network offering WPA3 alone. Your own testing,
+// firmware not known to join a network asking it (WPA3 alone, or protected
+// management frames required). Your own testing,
 // the emulator's included, and held reports left out.
 const HOME_WIFI = `SELECT home_wifi_chip AS chip, home_wifi_security AS security, count(*) AS runs,
     sum(home_wifi_refused) AS refused
@@ -700,9 +701,9 @@ export async function page(env, who, now, fetcher = fetch, live = false) {
       data.identity, "None yet.")
       + `</section>`,
     `<section class="card" id="home-wifi"><h2>Home Wi-Fi security</h2><p class="sub">What the installer found
-      people's Wi-Fi asks to join, by chip: how many runs, and how many were refused for a network offering WPA3
-      alone that the firmware chosen is not known to join (tools/autoflash/wifi_security.py). Your own testing
-      left out.</p>`
+      people's Wi-Fi asks to join, by chip: how many runs, and how many were refused for a security the firmware
+      chosen is not known to join, WPA3 alone or protected management frames required
+      (tools/autoflash/wifi_security.py). Your own testing left out.</p>`
       + table([["Chip", "chip"], ["Security", "security"], ["Runs", "runs", "number"], ["Refused", "refused", "number"]],
         data.homeWifi, "None yet.")
       + `</section>`,

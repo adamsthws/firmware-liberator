@@ -134,7 +134,7 @@
       "firmware_name": null, "firmware_name_expected": null,
       "begun_on": null, "back_after_power_cycle": null,
       "table_refused": {"sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "at": "0xc000"},
-      "home_wifi": {"security": "wpa2/wpa3", "chip": "esp32", "refused": false},
+      "home_wifi": {"security": "wpa2-pmf", "chip": "esp32", "refused": false},
       "stock_check": "sonoff-answers",
       "identity_check": {"platform": "esf", "fields": {"frame_params.deviceid": "yes", "frame_params.apikey": "yes",
         "frame_params.encrypt_key": "missing", "data_backups.apikey": "no", "productId.present": "yes",

@@ -276,32 +276,34 @@ test("a table refused on a kind the tool does not convert, by the maintainer, or
     assert.deepEqual(await alertLines(bindings.DB, TODAY, LIMITS), []);
   });
 
-// A run's report refused for a network offering WPA3 alone, kept as the API
-// keeps one, on `day`.
-let wpa3Runs = 0;
-async function wpa3Refused(bindings, day, { chip = "esp32c3", firmware = "tasmota", refused = true, held = null,
-  ...changes } = {}) {
-  wpa3Runs += 1;
-  const made = { ...REFUSED, table_refused: null, ...changes, firmware, id: `f${wpa3Runs.toString(16).padStart(15, "0")}`,
-    home_wifi: { security: "wpa3-only", chip, refused } };
+// A run's report refused for its network's security, kept as the API keeps
+// one, on `day`.
+let wifiRuns = 0;
+async function wifiRefused(bindings, day, { chip = "esp32c3", firmware = "tasmota", security = "wpa3-only",
+  refused = true, held = null, ...changes } = {}) {
+  wifiRuns += 1;
+  const made = { ...REFUSED, table_refused: null, ...changes, firmware, id: `f${wifiRuns.toString(16).padStart(15, "0")}`,
+    home_wifi: { security, chip, refused } };
   await bindings.DB.batch(writes(bindings.DB, made, null, day, held));
 }
 
-test("runs refused for a network offering WPA3 alone are told the night after, counted by chip and firmware",
+test("runs refused for their Wi-Fi's security are told the night after, counted by chip, firmware and security",
   async () => {
     const bindings = env();
-    await wpa3Refused(bindings, "2026-11-09");
-    await wpa3Refused(bindings, "2026-11-09");
-    await wpa3Refused(bindings, "2026-11-09", { chip: "bk7238", firmware: "openbeken", family: "beken",
+    await wifiRefused(bindings, "2026-11-09");
+    await wifiRefused(bindings, "2026-11-09");
+    await wifiRefused(bindings, "2026-11-09", { chip: "bk7238", firmware: "openbeken", family: "beken",
       device: "sonoff-s61", model: "S61" });
-    await wpa3Refused(bindings, "2026-11-09", { refused: false, firmware: "esphome" });   // joined, not refused
-    await wpa3Refused(bindings, "2026-11-09", { tag: "dev" });
-    await wpa3Refused(bindings, "2026-11-09", { held: "words no run of the tool's would write" });
-    await wpa3Refused(bindings, "2026-11-08");
-    assert.deepEqual(await alertLines(bindings.DB, TODAY, LIMITS), ["3 runs were refused on 2026-11-09 for a Wi-Fi "
-      + "offering WPA3 alone: 2 on the esp32c3 to tasmota, 1 on the bk7238 to openbeken. Each firmware that cannot "
-      + "join one, or is not known to, is in tools/autoflash/wifi_security.py (JOINS_WPA3_ONLY); a test on a real "
-      + "device can settle one not known."]);
+    await wifiRefused(bindings, "2026-11-09", { chip: "esp8266", firmware: "tasmota", security: "wpa2-pmf",
+      family: "esp8266", device: "sonoff-s20", model: "S20" });
+    await wifiRefused(bindings, "2026-11-09", { refused: false, firmware: "esphome" });   // joined, not refused
+    await wifiRefused(bindings, "2026-11-09", { tag: "dev" });
+    await wifiRefused(bindings, "2026-11-09", { held: "words no run of the tool's would write" });
+    await wifiRefused(bindings, "2026-11-08");
+    assert.deepEqual(await alertLines(bindings.DB, TODAY, LIMITS), ["4 runs were refused on 2026-11-09 for their "
+      + "Wi-Fi's security: 2 on the esp32c3 to tasmota (wpa3-only), 1 on the bk7238 to openbeken (wpa3-only), 1 on "
+      + "the esp8266 to tasmota (wpa2-pmf). Each firmware that cannot join a network asking it, or is not known to, "
+      + "is in tools/autoflash/wifi_security.py (JOINS); a test on a real device can settle one not known."]);
     assert.deepEqual(await alertLines(bindings.DB, "2026-11-11", LIMITS), [], "none yesterday");
   });
 

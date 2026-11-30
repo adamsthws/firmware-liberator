@@ -74,13 +74,18 @@ GIVEN_TRYING, GIVEN_JOINED, GIVEN_NOT_JOINED = "trying", "joined", "not joined"
 # Not joined as the network offers WPA3 alone, which the helper's own Wi-Fi
 # does not join: said only by a helper built so (HELPER_JOINS_WPA3 0).
 GIVEN_WPA3_ONLY = "not joined: it offers WPA3 alone, which this helper cannot join"
-# What a network asks to join, as the helper's scan found it (security_text in
-# helper_core.c; a test keeps both alike): after the home network's address,
-# and after what details given came to, in brackets; nothing where the helper
-# cannot tell. WPA3_ONLY is the one some firmware cannot join
+# Not joined as the network requires protected management frames, which the
+# helper's own Wi-Fi does not join: said only by a helper built so
+# (HELPER_JOINS_PMF 0).
+GIVEN_PMF_REQUIRED = "not joined: it requires protected management frames, which this helper cannot join"
+# What a network asks to join, as the helper's scan found it
+# (core_security_text in helper_core.c; a test keeps both alike), least first
+# (its security_rank): after the home network's address, and after what
+# details given came to, in brackets; nothing where the helper cannot tell.
+# WPA2_PMF and WPA3_ONLY are those some firmware cannot join
 # (tools/autoflash/wifi_security.py).
-SECURITIES = ("open", "wep", "wpa", "wpa2", "wpa2/wpa3", "wpa3-only")
-WPA3_ONLY = "wpa3-only"
+SECURITIES = ("open", "wep", "wpa", "wpa2", "wpa2/wpa3", "wpa2-pmf", "wpa3-only")
+WPA2_PMF, WPA3_ONLY = "wpa2-pmf", "wpa3-only"
 HOME = "home network: "
 # The helper is on the device's network, not the internet: no proxy set on
 # this computer may take its requests (as setup_network's).

@@ -83,25 +83,15 @@ bool layout_start_into(uint32_t at, bool new_table, char *why, size_t room);
 bool layout_stock_wifi(wifi_details_t *details);
 bool stock_wifi_from(uint32_t settings_at, uint32_t app_at, uint32_t app_length, wifi_details_t *details);
 
-/* PSK alone with protected management frames required (MFPR): neither this
- * helper (its pmf_cfg zero) nor an ESP8266 final joins it.  To be replaced,
- * at the rebase onto FW Helper's tip, by the core's own kind for it
- * (wpa2-pmf); until then unknown, which the core's least_security skips. */
-#define LAYOUT_SECURITY_WPA2_PMF SECURITY_UNKNOWN
-
 /* What a network's beacon or probe response says it asks of a station: its
- * information elements, from the RSN element (key managements, management
- * frame protection) and the privacy bit of its capabilities.  `cut` where
+ * information elements, from the RSN element (read by the core's
+ * core_rsn_security), WPA's vendor element and the privacy bit of its
+ * capabilities.  `cut` where
  * the elements heard stop short of the frame's end (the SDK passes 112
  * bytes of a frame at most): with no RSN element among them, unknown, or
  * open where the privacy bit is clear and an element the standard puts after
  * the RSN element's place (HT capabilities, say) was heard whole. */
 wifi_security_t layout_security(const uint8_t *elements, size_t length, uint16_t capabilities, bool cut);
-
-/* A kind of network's name in the log, by a switch over the kinds, never by
- * indexing with the kind's number: a kind the core adds is "unknown" here
- * until the layer names it. */
-const char *layout_security_name(wifi_security_t security);
 
 /* A management frame's header, then a beacon's (or probe response's)
  * timestamp, interval and capabilities, then its elements. */

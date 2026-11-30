@@ -523,6 +523,9 @@ WHY_NOT_JOINED = {
     helper_protocol.GIVEN_WPA3_ONLY: "it offers WPA3 alone, which the installer cannot join; set your router to "
                                      "accept WPA2 too (often called WPA2/WPA3 or transition mode), or give it "
                                      "another network",
+    helper_protocol.GIVEN_PMF_REQUIRED: "it requires protected management frames, which the installer cannot "
+                                        "join; set your router's protected management frames (PMF, or 802.11w) "
+                                        "to optional rather than required, or give it another network",
 }
 
 

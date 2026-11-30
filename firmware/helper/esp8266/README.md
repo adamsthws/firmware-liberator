@@ -91,27 +91,33 @@ patches are applied by `build.sh` to copies of the SDK's `wpa_supplicant` and
 The helper must never join a network the final firmware cannot. On the
 ESP8266 every final (Tasmota and ESPHome, on the NONOS SDK through Arduino)
 joins with WPA2-PSK at most: no SAE and no protected management frames. The
-helper is built to the same (`HELPER_JOINS_WPA3=0` in `main/component.mk`,
-SAE out, `pmf_cfg` left zero), so its having joined a network proves the
-final can join it again, and where it cannot join, the run never reaches the
-final's write. The security the helper reads is then only the reason given,
-and unknown is safe. That holds only while the helper gains no ability the
-final lacks, which `tests/repo/test_esp8266_helper.py` checks.
+helper is built to the same (`HELPER_JOINS_WPA3=0` and `HELPER_JOINS_PMF=0`
+in `main/component.mk`, SAE out, `pmf_cfg` left zero), so its having joined a
+network proves the final can join it again, and where it cannot join, the
+run never reaches the final's write. The security the helper reads is then
+only the reason given, and unknown is safe. That holds only while the helper
+gains no ability the final lacks, which `tests/repo/test_esp8266_helper.py`
+checks.
 
 The core asks `plat_wifi_scan` for each access point's security and joins
-only where it can. The helper reads it from the access point's beacon
-(`layout_security`, host-tested): the RSN element's key managements and
-whether protected management frames are required.
+only where it can: a network it cannot join is said at once, after one scan,
+and never tried. The helper reads it from the access point's beacon
+(`layout_security`, host-tested): its own walk over the elements finds the
+RSN element, which the core reads (`core_rsn_security`: its key managements
+and whether protected management frames are required), and WPA's vendor
+element and the privacy bit where there is none.
 
 - **Not the SDK's scan.** Its `authmode` tells WPA3 apart only when SAE is
   built in: in the emulator, with SAE compiled out as here, it reports
   WPA2-PSK for WPA2, mixed and WPA3-only networks alike; with SAE built in,
   WPA2, WPA2/WPA3 and WPA3 as they are, but the image is 67 KB larger and
   no longer fits below the record at the high link.
-- **Listened to before joining.** Beacons are read in promiscuous mode,
-  which drops a joined station's link, so the helper surveys before it joins
-  and keeps what it found per access point; a scan once joined looks each
-  one up there.
+- **Listened to before joining, once a join.** Beacons are read in
+  promiscuous mode, which drops a joined station's link, so the helper
+  surveys as it sets the station to join (`plat_wifi_home`) and keeps what it
+  found per access point. The core's scan just after is answered from that
+  survey, the station's try going on (`SURVEY_FRESH_MS`), so a join costs one
+  survey; a scan once joined looks each access point up there.
 - **112 bytes of each beacon.** The SDK passes a promiscuous callback at
   most 112 bytes of a frame. In the order the standard gives a beacon's
   elements, the RSN element follows the name, the rates, the channel, the
@@ -141,6 +147,6 @@ whether protected management frames are required.
   helper drops those four bytes before reading the elements: read as an
   element, they ended the elements part way, and an open network, whose
   beacon has no RSN element to stop at first, read as unknown.
-- **PSK requiring protected management frames** is a kind of its own: the
-  helper (its `pmf_cfg` left zero) cannot join it. It is
-  `LAYOUT_SECURITY_WPA2_PMF` until the core has a kind for it.
+- **PSK requiring protected management frames** is a kind of its own,
+  `wpa2-pmf`, SAE beside it or not: the helper (its `pmf_cfg` left zero)
+  cannot join it.

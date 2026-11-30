@@ -17,7 +17,7 @@ const WRITTEN = {
   "0004_report_details_as_columns.sql": "feb5a113fa27832bc8dcc06cf51688f568d92aec7a846a072a30e65df231f570",
   "0005_released_reports.sql": "c66629f23b60d8876128ac038d45262ac1fadf6ebd03fb5b3a8b68ba11b76b9a",
   "0006_identity_checks.sql": "b4bfd6076c75e32df4885abe56de10c7abeb3d5a922268b3fa70005f6ae26a89",
-  "0007_home_wifi.sql": "54ca44921993c9a91f20d3ef4f482301446c41a71952ac803ef68bd49136cb5a",
+  "0007_home_wifi.sql": "db4cdeb156db28d9eae1eeafe1a2efb17b75b9af7d1065f5741897149c6da85d",
   "0008_esp8266_boot.sql": "0c833cafa08d8cd2f0330972b77a46709fccf816ed42cbd46de18539c1aae9ff",
   "0009_esp8266_tasmota.sql": "3ffe7c092683210aaf0a98047cad89bc3d02229688449dbe352533a2816b8671",
   "0010_esp8266_esphome.sql": "d06e7bd4b61dc3dd2ea2b487ae7b87589e53977a5bb5f2a85c3cca89be7420d8",

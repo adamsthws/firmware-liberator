@@ -32,7 +32,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tools.autoflash import helper_protocol, records
+from tools.autoflash import helper_protocol, records, wifi_security
 from tools.beken import fal, layouts, uf2
 from tools.espressif import chips
 
@@ -54,7 +54,8 @@ PROGRAMS = {
 # SHA-256, a smaller write and stacks of its own, what may be left out left
 # out, and a Wi-Fi of its own that joins no network offering WPA3 alone.
 SMALL_PLATFORM = ["-DHELPER_OWN_SHA256=1", "-DWRITE_LIMIT=0x2000", "-DSERVER_STACK=4096", "-DWATCH_STACK=2560",
-                  "-DRESTART_STACK=1536", "-DHELPER_RESTART_AGAIN=0", "-DHELPER_PAGE=0", "-DHELPER_JOINS_WPA3=0"]
+                  "-DRESTART_STACK=1536", "-DHELPER_RESTART_AGAIN=0", "-DHELPER_PAGE=0", "-DHELPER_JOINS_WPA3=0",
+                  "-DHELPER_JOINS_PMF=0"]
 HTTP_FLAGS = ["-DTIMEOUT_S=3", "-DPEER_CLOSES_WITHIN_S=1", "-DHEAD_WITHIN_S=2", "-DDRAIN_WITHIN_S=4",
               "-DLISTEN_ON=INADDR_LOOPBACK"]
 FLAGS = ["-std=c99", "-D_DEFAULT_SOURCE", "-Wall", "-Wextra", "-Werror", "-pthread", "-g", f"-I{TESTS}"]
@@ -191,6 +192,48 @@ class BekenLayoutAlikeTests(unittest.TestCase):
         self.assertEqual(flash["download"],
                          (self.value("DOWNLOAD_AT"), self.value("DOWNLOAD_END") - self.value("DOWNLOAD_AT")))
         self.assertEqual(max(at + length for at, length in flash.values()), layouts.BEKEN_4M.flash_size)
+
+
+# Whether each chip's helper reads protected management frames required
+# (MFPR) from an access point's RSN element as it scans (plat_wifi_scan's
+# contract, firmware/helper/core/helper_platform.h). ESP-IDF's and LibreTiny's
+# scan results have no MFPR (docs/beken-research.md says why the SDK's own
+# cannot stand in on the BK7238); the ESP8266's reads every beacon.
+READS_MFPR = {"esp32": False, "esp32c3": False, "bk7238": False, "esp8266": True}
+# Where each chip's helper build sets its defines.
+BUILDS = {"esp32": ("espidf/CMakeLists.txt", "espidf/main/CMakeLists.txt", "espidf/platformio.ini"),
+          "esp32c3": ("espidf/CMakeLists.txt", "espidf/main/CMakeLists.txt", "espidf/platformio.ini"),
+          "bk7238": ("libretiny/platformio.ini",),
+          "esp8266": ("esp8266/main/component.mk", "esp8266/Makefile")}
+
+
+class SecurityContractTests(unittest.TestCase):
+    """A helper that cannot read MFPR says a network requiring protected
+    management frames is wpa2 or wpa2/wpa3: so the run goes on, which is
+    right only where the helper and every final on the chip join one."""
+
+    def test_every_chip_the_table_names_says_whether_its_helper_reads_mfpr(self):
+        self.assertEqual({chip for _, chip in wifi_security.JOINS}, set(READS_MFPR))
+        self.assertEqual(set(BUILDS), set(READS_MFPR))
+
+    def test_a_helper_that_cannot_read_mfpr_and_every_final_on_its_chip_join_such_a_network(self):
+        for chip, reads in READS_MFPR.items():
+            if reads:
+                continue
+            with self.subTest(chip=chip):
+                build = "\n".join((ROOT / "firmware/helper" / path).read_text(encoding="utf-8")
+                                  for path in BUILDS[chip])
+                self.assertNotRegex(build, r"HELPER_JOINS_PMF\W*0")
+                finals = [key for key, entry in wifi_security.JOINS.items() if key[1] == chip]
+                self.assertTrue(finals)
+                self.assertEqual([key for key in finals if wifi_security.JOINS[key].pmf_required is not True], [])
+
+    def test_the_build_that_joins_no_such_network_is_one_whose_helper_reads_mfpr(self):
+        for chip, files in BUILDS.items():
+            build = "\n".join((ROOT / "firmware/helper" / path).read_text(encoding="utf-8") for path in files)
+            if re.search(r"HELPER_JOINS_PMF=0", build):
+                with self.subTest(chip=chip):
+                    self.assertTrue(READS_MFPR[chip])
 
 
 class SourceTests(unittest.TestCase):

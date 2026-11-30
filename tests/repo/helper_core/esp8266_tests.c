@@ -457,9 +457,10 @@ static void test_each_kind_of_network_is_read_from_its_rsn_element(void)
     CHECK(layout_security(buffer, elements(buffer, wpa2, sizeof(wpa2)), 0x0431, false) == SECURITY_WPA2);
     CHECK(layout_security(buffer, elements(buffer, mixed, sizeof(mixed)), 0x0431, false) == SECURITY_WPA2_WPA3);
     CHECK(layout_security(buffer, elements(buffer, wpa3, sizeof(wpa3)), 0x0431, false) == SECURITY_WPA3);
-    /* Offering both but requiring protected management frames, which no
-     * station without them meets: WPA3 to one. */
-    CHECK(layout_security(buffer, elements(buffer, mixed_required, sizeof(mixed_required)), 0x0431, false) == SECURITY_WPA3);
+    /* Offering both but requiring protected management frames: joined by PSK
+     * with them, which a station without SAE may have. */
+    CHECK(layout_security(buffer, elements(buffer, mixed_required, sizeof(mixed_required)), 0x0431, false) ==
+          SECURITY_WPA2_PMF);
     /* WPA's vendor element alone. */
     const uint8_t wpa[] = {0, 4, 'H', 'o', 'm', 'e', 221, 6, 0x00, 0x50, 0xf2, 0x01, 1, 0};
     CHECK(layout_security(wpa, sizeof(wpa), 0x0431, false) == SECURITY_WPA);
@@ -471,27 +472,19 @@ static void test_each_kind_of_network_is_read_from_its_rsn_element(void)
 
 static void test_protected_management_frames_required_with_psk_alone_is_its_own_kind(void)
 {
-    static const uint8_t required[] = {1, 0, 0, 0x0f, 0xac, 4, 1, 0, 0, 0x0f, 0xac, 4, 1, 0, 0, 0x0f, 0xac, 6, 0xc0, 0};
+    static const uint8_t required[] = {1, 0, 0, 0x0f, 0xac, 4, 1, 0, 0, 0x0f, 0xac, 4, 1, 0, 0, 0x0f, 0xac, 2, 0xc0, 0};
     static const uint8_t capable[] = {1, 0, 0, 0x0f, 0xac, 4, 1, 0, 0, 0x0f, 0xac, 4, 1, 0, 0, 0x0f, 0xac, 2, 0x80, 0};
+    /* PSK-SHA256 alone: management frames required decide it; without, a
+     * handshake no layer knows its station does. */
+    static const uint8_t sha256[] = {1, 0, 0, 0x0f, 0xac, 4, 1, 0, 0, 0x0f, 0xac, 4, 1, 0, 0, 0x0f, 0xac, 6, 0xc0, 0};
+    static const uint8_t sha256_capable[] = {1, 0, 0, 0x0f, 0xac, 4, 1, 0, 0, 0x0f, 0xac, 4, 1, 0, 0, 0x0f, 0xac, 6,
+                                             0x80, 0};
     uint8_t buffer[64];
-    CHECK(layout_security(buffer, elements(buffer, required, sizeof(required)), 0x0431, false) ==
-          LAYOUT_SECURITY_WPA2_PMF);
+    CHECK(layout_security(buffer, elements(buffer, required, sizeof(required)), 0x0431, false) == SECURITY_WPA2_PMF);
     CHECK(layout_security(buffer, elements(buffer, capable, sizeof(capable)), 0x0431, false) == SECURITY_WPA2);
-}
-
-static void test_each_kind_of_network_is_named_by_its_kind_not_its_number(void)
-{
-    /* Named by a switch, never by indexing a table with the kind: a kind the
-     * core adds after these is named unknown until the layer names it. */
-    CHECK(strcmp(layout_security_name(SECURITY_UNKNOWN), "unknown") == 0);
-    CHECK(strcmp(layout_security_name(SECURITY_OPEN), "open") == 0);
-    CHECK(strcmp(layout_security_name(SECURITY_WEP), "wep") == 0);
-    CHECK(strcmp(layout_security_name(SECURITY_WPA), "wpa") == 0);
-    CHECK(strcmp(layout_security_name(SECURITY_WPA2), "wpa2") == 0);
-    CHECK(strcmp(layout_security_name(SECURITY_WPA2_WPA3), "wpa2/wpa3") == 0);
-    CHECK(strcmp(layout_security_name(SECURITY_WPA3), "wpa3") == 0);
-    CHECK(strcmp(layout_security_name((wifi_security_t)(SECURITY_WPA3 + 1)), "unknown") == 0);
-    CHECK(strcmp(layout_security_name((wifi_security_t)-1), "unknown") == 0);
+    CHECK(layout_security(buffer, elements(buffer, sha256, sizeof(sha256)), 0x0431, false) == SECURITY_WPA2_PMF);
+    CHECK(layout_security(buffer, elements(buffer, sha256_capable, sizeof(sha256_capable)), 0x0431, false) ==
+          SECURITY_UNKNOWN);
 }
 
 static void test_elements_cut_short_are_read_by_the_privacy_bit(void)
@@ -818,7 +811,6 @@ static const struct test TESTS[] = {
     TEST(test_sonoffs_wifi_is_read_with_the_key_in_its_app),
     TEST(test_each_kind_of_network_is_read_from_its_rsn_element),
     TEST(test_protected_management_frames_required_with_psk_alone_is_its_own_kind),
-    TEST(test_each_kind_of_network_is_named_by_its_kind_not_its_number),
     TEST(test_elements_cut_short_are_read_by_the_privacy_bit),
     TEST(test_a_heard_beacons_fcs_is_not_read_as_an_element),
     TEST(test_a_heard_beacon_ending_by_byte_112_is_whole),
