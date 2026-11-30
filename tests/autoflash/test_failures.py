@@ -131,6 +131,10 @@ class ClassifyTests(unittest.TestCase):
             for source in ("sonoff", "esphome"):
                 said = wifi_security.refusal(firmware, chip, helper_protocol.WPA3_ONLY, device, source)
                 self.assertEqual(failures.classify(said), "wifi-security", said)
+        # Every kind of network refused, in its own words.
+        for security in wifi_security.ASKS:
+            said = wifi_security.refusal("tasmota", "esp8266", security, "Sonoff S20")
+            self.assertEqual(failures.classify(said), "wifi-security", said)
 
     def test_an_upload_to_the_bridge_cut_off_is_an_upload_cut(self) -> None:
         # Seen in reports: D1's upload timed out, or the pipe broke, and was "other".

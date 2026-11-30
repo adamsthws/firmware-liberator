@@ -352,12 +352,12 @@ Each passage is found and rewritten, and if one is not found nothing is
 changed; `--no-docs` leaves them all to be written by hand. The README's
 badges read `firmware.json` on `main`, and change by themselves.
 
-**Whether each firmware joins a network offering WPA3 alone** is a table,
-`JOINS_WPA3_ONLY` in
+**Whether each firmware joins a network offering WPA3 alone, and one
+requiring protected management frames,** is a table, `JOINS` in
 [`tools/autoflash/wifi_security.py`](../tools/autoflash/wifi_security.py),
-each entry with the evidence beside it and the release it was read for. A pin
-moved past that release - a new Tasmota, ESPHome, LibreTiny or OpenBeken - is
-said as the update writes `firmware.json` (`WPA3: ...`), and
+each entry with both columns, the evidence beside it and the release it was
+read for. A pin moved past that release - a new Tasmota, ESPHome, LibreTiny or
+OpenBeken - is said as the update writes `firmware.json` (`Wi-Fi: ...`), and
 `tests/autoflash/test_wifi_security.py` fails until the entry is read again
 for the new release and that release recorded in it. A firmware that joins
 one where it did not, or no longer does, changes what the tool refuses.

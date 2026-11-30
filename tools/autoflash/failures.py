@@ -20,7 +20,8 @@ CLASSES = {
     "device-lost": "the connection to the device was reset, cut off or timed out mid-request",
     "device-busy": "the device turned firmware down, busy with an update cut off",
     "weak-signal": "stopped for the device's weak Wi-Fi signal",
-    "wifi-security": "the home Wi-Fi offers WPA3 alone, which the firmware chosen cannot join or is not known to",
+    "wifi-security": "the home Wi-Fi asks what the firmware chosen cannot join, or is not known to (WPA3 alone, or "
+                     "protected management frames required)",
     "network-join": "this computer or the device did not join a network in time",
     "computer-network": "this computer's address, ports or firewall kept it from the device",
     "unsupported-device": "a device this tool does not convert yet",
@@ -56,7 +57,8 @@ PATTERNS = [(name, re.compile(pattern, re.IGNORECASE)) for name, pattern in (
     ("no-room", r"has no room to save"),
     ("device-lost", r"connection to the device was lost"),
     ("weak-signal", r"weak Wi-Fi signal"),
-    ("wifi-security", r"your Wi-Fi offers WPA3 alone"),
+    # wifi_security.ASKS' words, each (a test keeps them alike)
+    ("wifi-security", r"your Wi-Fi offers WPA3 alone|your Wi-Fi requires protected management frames"),
     ("unsupported-device", r"which this tool does not convert yet|not set up as a device this tool converts"
                            r"|between Tasmota and ESPHome is not built"),
     ("device-busy", r"busy with an update"),

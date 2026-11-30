@@ -28,7 +28,7 @@
     ],
     [
       "wifi-security",
-      "your Wi-Fi offers WPA3 alone"
+      "your Wi-Fi offers WPA3 alone|your Wi-Fi requires protected management frames"
     ],
     [
       "unsupported-device",
@@ -125,7 +125,7 @@
     "device-lost": "the connection to the device was reset, cut off or timed out mid-request",
     "device-busy": "the device turned firmware down, busy with an update cut off",
     "weak-signal": "stopped for the device's weak Wi-Fi signal",
-    "wifi-security": "the home Wi-Fi offers WPA3 alone, which the firmware chosen cannot join or is not known to",
+    "wifi-security": "the home Wi-Fi asks what the firmware chosen cannot join, or is not known to (WPA3 alone, or protected management frames required)",
     "network-join": "this computer or the device did not join a network in time",
     "computer-network": "this computer's address, ports or firewall kept it from the device",
     "unsupported-device": "a device this tool does not convert yet",
@@ -1308,6 +1308,7 @@
             "wpa",
             "wpa2",
             "wpa2/wpa3",
+            "wpa2-pmf",
             "wpa3-only",
             "unknown"
           ]

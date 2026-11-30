@@ -1,5 +1,6 @@
-"""wifi_security: which firmware joins a network offering WPA3 alone, and the
-run stopped before writing one that does not."""
+"""wifi_security: which firmware joins a network offering WPA3 alone, or one
+requiring protected management frames, and the run stopped before writing one
+that does not."""
 
 from __future__ import annotations
 
@@ -27,14 +28,39 @@ class TableTests(unittest.TestCase):
             for firmware in families[kind.family]:
                 if firmware != "sonoff":
                     with self.subTest(kind=kind.key, firmware=firmware):
-                        self.assertIn((firmware, kind.chip), wifi_security.JOINS_WPA3_ONLY)
+                        self.assertIn((firmware, kind.chip), wifi_security.JOINS)
                         self.assertIn(firmware, wifi_security.NAMES)
 
+    def test_every_column_is_true_false_or_not_known(self):
+        for key, entry in wifi_security.JOINS.items():
+            for column in wifi_security.NEEDS.values():
+                with self.subTest(entry=key, column=column):
+                    self.assertIn(getattr(entry, column), (True, False, None))
+
+    def test_a_firmware_that_joins_wpa3_alone_joins_with_protected_management_frames(self):
+        # SAE requires them (802.11-2024 12.4), so the kinds form a line.
+        for key, entry in wifi_security.JOINS.items():
+            if entry.wpa3_only:
+                with self.subTest(entry=key):
+                    self.assertIs(entry.pmf_required, True)
+
+    def test_each_security_a_firmware_may_not_join_has_its_column_and_its_words(self):
+        self.assertLessEqual(set(wifi_security.NEEDS), set(helper_protocol.SECURITIES))
+        self.assertEqual(set(wifi_security.NEEDS), set(wifi_security.ASKS))
+        self.assertLessEqual(set(wifi_security.NEEDS.values()), set(wifi_security.Checked._fields))
+
     def test_not_known_is_none(self):
-        self.assertTrue(wifi_security.joins_wpa3_only("esphome", "esp32c3"))
-        self.assertIs(wifi_security.joins_wpa3_only("tasmota", "esp32c3"), False)
-        self.assertIsNone(wifi_security.joins_wpa3_only("openbeken", "bk7238"))
-        self.assertIsNone(wifi_security.joins_wpa3_only("esphome", "a chip never seen"))
+        wpa3, pmf = helper_protocol.WPA3_ONLY, helper_protocol.WPA2_PMF
+        self.assertTrue(wifi_security.joins("esphome", "esp32c3", wpa3))
+        self.assertIs(wifi_security.joins("tasmota", "esp32c3", wpa3), False)
+        self.assertIs(wifi_security.joins("tasmota", "esp32c3", pmf), True)
+        self.assertIsNone(wifi_security.joins("openbeken", "bk7238", wpa3))
+        self.assertIs(wifi_security.joins("openbeken", "bk7238", pmf), True)
+        self.assertIs(wifi_security.joins("tasmota", "esp8266", pmf), False)
+        self.assertIsNone(wifi_security.joins("esphome", "a chip never seen", wpa3))
+        # Nothing beyond WPA2 asked: every firmware joins it, in the table or not.
+        for security in (None, "wpa2", "wpa2/wpa3", "open", "something new"):
+            self.assertIs(wifi_security.joins("esphome", "a chip never seen", security), True)
 
 
 class CheckedAgainstTests(unittest.TestCase):
@@ -43,13 +69,13 @@ class CheckedAgainstTests(unittest.TestCase):
 
     def test_every_entry_was_checked_against_the_release_firmware_json_pins(self):
         self.assertEqual(wifi_security.unchecked(PINS), [],
-                         "a pin moved past what the WPA3 table was checked against: check each entry named again")
+                         "a pin moved past what the Wi-Fi table was checked against: check each entry named again")
 
     def test_every_pinned_firmware_is_followed_by_its_entry(self):
         # Each entry's field names what its chip's pins carry, but where the
         # route is still to come (ESPHome on the ESP8266). Tasmota on the
         # ESP8266 is pinned with the rest, so its entry follows the release.
-        for (firmware, chip), entry in wifi_security.JOINS_WPA3_ONLY.items():
+        for (firmware, chip), entry in wifi_security.JOINS.items():
             if (firmware, chip) != ("esphome", "esp8266"):
                 with self.subTest(firmware=firmware, chip=chip):
                     self.assertTrue(wifi_security.pinned(PINS, firmware, chip, entry.field))
@@ -60,7 +86,7 @@ class CheckedAgainstTests(unittest.TestCase):
         moved["beken"]["sonoff-s61"]["openbeken"]["version"] = "1.18.321-1"
         said = wifi_security.unchecked(moved)
         self.assertEqual(len(said), 2, said)
-        self.assertIn("Tasmota on the esp32c3: the WPA3 table (tools/autoflash/wifi_security.py, JOINS_WPA3_ONLY) "
+        self.assertIn("Tasmota on the esp32c3: the Wi-Fi table (tools/autoflash/wifi_security.py, JOINS) "
                       "was checked against version 16.0.0, and artifacts/firmware.json now pins 16.1.0", said[0])
         self.assertIn("OpenBeken on the bk7238", said[1])
         # A build of this project's of the same release is no new release.
@@ -69,13 +95,16 @@ class CheckedAgainstTests(unittest.TestCase):
 
 
 class RefusalTests(unittest.TestCase):
-    def test_only_wpa3_alone_is_in_the_way_of_a_firmware_that_cannot_join_it(self):
-        for security in (None, *helper_protocol.SECURITIES):
-            with self.subTest(security=security):
-                refused = wifi_security.refusal("tasmota", "esp32c3", security, "Sonoff S60")
-                self.assertEqual(refused is not None, security == helper_protocol.WPA3_ONLY)
+    def test_a_refusal_comes_where_the_security_needs_what_the_table_does_not_say_is_joined(self):
+        for (firmware, chip), entry in wifi_security.JOINS.items():
+            for security in (None, wifi_security.UNKNOWN, *helper_protocol.SECURITIES):
+                with self.subTest(firmware=firmware, chip=chip, security=security):
+                    refused = wifi_security.refusal(firmware, chip, security, "a device")
+                    needs = wifi_security.NEEDS.get(security)
+                    self.assertEqual(refused is not None, needs is not None and getattr(entry, needs) is not True)
         self.assertIsNone(wifi_security.refusal("esphome", "esp32c3", helper_protocol.WPA3_ONLY, "Sonoff S60"))
         self.assertIsNone(wifi_security.refusal("sonoff", "esp32c3", helper_protocol.WPA3_ONLY, "Sonoff S60"))
+        self.assertIsNone(wifi_security.refusal("sonoff", "esp8266", helper_protocol.WPA2_PMF, "Sonoff S20"))
 
     def test_it_says_why_and_what_to_do(self):
         self.assertEqual(
@@ -90,6 +119,21 @@ class RefusalTests(unittest.TestCase):
         said = wifi_security.refusal("openbeken", "bk7238", helper_protocol.WPA3_ONLY, "Sonoff S61")
         self.assertIn("which OpenBeken on the Sonoff S61 is not known to join", said)
         self.assertNotIn("choose", said)   # none on the BK7238 is known to
+
+    def test_protected_management_frames_required_are_said_in_their_own_words(self):
+        self.assertEqual(
+            wifi_security.refusal("tasmota", "esp8266", helper_protocol.WPA2_PMF, "Sonoff S20"),
+            "your Wi-Fi requires protected management frames (PMF, or 802.11w), which Tasmota on the Sonoff S20 "
+            "cannot join. Nothing of Tasmota has been written, and the device stays on its installer. Set your "
+            "router's protected management frames to optional rather than required and run this again")
+        # Every firmware on the ESP32-C3 joins one: nothing in the way.
+        self.assertIsNone(wifi_security.refusal("tasmota", "esp32c3", helper_protocol.WPA2_PMF, "Sonoff S60"))
+
+    def test_others_are_those_on_the_chip_that_join_that_kind(self):
+        with mock.patch.dict(wifi_security.JOINS, {
+                ("tasmota", "esp32c3"): wifi_security.Checked(False, False, "version", "16.0.0")}):
+            said = wifi_security.refusal("tasmota", "esp32c3", helper_protocol.WPA2_PMF, "Sonoff S60")
+        self.assertTrue(said.endswith("; or run this again and choose ESPHome, which joins it"), said)
 
 
 class RequireJoinableTests(unittest.TestCase):
@@ -151,6 +195,36 @@ class RequireJoinableTests(unittest.TestCase):
         prompts.UNATTENDED = True
         with mock.patch.object(prompts.output, "show"), self.assertRaisesRegex(Abort, "is not known to join"):
             self.check("esphome", ("wpa3-only", None), kind="sonoff-s61")
+
+    def test_each_kind_not_known_is_asked_about_in_its_own_words(self):
+        prompts.UNATTENDED = False
+        unknown = {key: entry._replace(pmf_required=None) for key, entry in wifi_security.JOINS.items()}
+        for security, title in ((helper_protocol.WPA3_ONLY, "Your Wi-Fi offers WPA3 alone"),
+                                (helper_protocol.WPA2_PMF, "Your Wi-Fi requires protected management frames (PMF, "
+                                                           "or 802.11w)")):
+            with self.subTest(security=security), mock.patch.dict(wifi_security.JOINS, unknown), \
+                    mock.patch.object(wifi_security.prompts, "ask_yes_no", return_value=False) as asked, \
+                    mock.patch.object(wifi_security.prompts, "warning_box") as warned, \
+                    self.assertRaisesRegex(Abort, "is not known to join"):
+                self.check("openbeken", (security, None), kind="sonoff-s61")
+            self.assertEqual(warned.call_args.args[0], title)
+            self.assertEqual(warned.call_args.args[1][-1], f"{wifi_security.ASKS[security].fix} avoids it.")
+            asked.assert_called_once_with("Go on with OpenBeken all the same", default=False)
+        # Unattended, the same refuses without asking anyone.
+        prompts.UNATTENDED = True
+        with mock.patch.dict(wifi_security.JOINS, unknown), mock.patch.object(prompts.output, "show"), \
+                self.assertRaisesRegex(Abort, "requires protected management frames"):
+            self.check("openbeken", (helper_protocol.WPA2_PMF, None), kind="sonoff-s61")
+        self.assertEqual(self.state.input(wifi_security.HOME_WIFI), {"security": "wpa2-pmf", "refused": True})
+
+    def test_protected_management_frames_required_go_on_where_the_firmware_joins_them(self):
+        self.assertEqual(self.check("openbeken", ("wpa2-pmf", None), kind="sonoff-s61"),
+                         {"security": "wpa2-pmf", "refused": False})
+        self.assertEqual(self.check("tasmota", ("wpa2-pmf", None)), {"security": "wpa2-pmf", "refused": False})
+        # The S20 not yet among the kinds a run identifies: given as found.
+        with mock.patch.object(wifi_security.kinds, "of_run", return_value=kinds.SONOFF_S20), \
+                self.assertRaisesRegex(Abort, "requires protected management frames"):
+            self.check("esphome", (None, "wpa2-pmf"))
 
     def test_one_known_not_to_join_is_refused_without_asking(self):
         prompts.UNATTENDED = False

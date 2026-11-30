@@ -292,11 +292,13 @@ test("the view counts the home networks' security by chip, and the runs refused 
   await offered(db, "2026-11-09", {}, wifi("wpa3-only", true));
   await offered(db, "2026-11-09", {}, wifi("wpa3-only", false));
   await offered(db, "2026-11-09", {}, wifi("wpa2/wpa3", false));
+  await offered(db, "2026-11-09", {}, wifi("wpa2-pmf", false));
   await offered(db, "2026-11-09", {}, { ...wifi("wpa3-only", true), tag: "dev" });   // your own testing
   const section = await view();
   const row = (chip, security, runs, refused) => `<tr><td>${chip}</td><td>${security}</td>`
     + `<td class="number">${runs}</td><td class="number">${refused}</td></tr>`;
-  for (const expected of [row("esp32c3", "wpa2/wpa3", 1, 0), row("esp32c3", "wpa3-only", 2, 1)]) {
+  for (const expected of [row("esp32c3", "wpa2/wpa3", 1, 0), row("esp32c3", "wpa2-pmf", 1, 0),
+    row("esp32c3", "wpa3-only", 2, 1)]) {
     assert.ok(section.includes(expected), `${expected}\n${section}`);
   }
 });

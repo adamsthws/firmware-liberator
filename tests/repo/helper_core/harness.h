@@ -40,6 +40,7 @@ static void check(bool passed, const char *what, int line)
 static void reset(void)
 {
     fake_reset();
+    fake.surveys_first = !JOINS_EVERY_KIND; /* as the ESP8266's, the one such platform */
     memset(s_block, 0, sizeof(s_block));
     memset(s_read, 0, sizeof(s_read));
     memset(s_name, 0, sizeof(s_name));

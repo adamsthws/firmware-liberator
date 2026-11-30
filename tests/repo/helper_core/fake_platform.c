@@ -164,8 +164,20 @@ static bool joins(const wifi_details_t *details)
            strncmp((const char *)details->password, fake.password, sizeof(details->password)) == 0;
 }
 
+/* The radio surveyed for `network`, where it is so (surveys_first). */
+static void survey(const wifi_details_t *network)
+{
+    fake.surveys++;
+    fake.surveyed_at = fake.now_us;
+    memset(fake.surveyed, 0, sizeof(fake.surveyed));
+    memcpy(fake.surveyed, network->ssid, sizeof(network->ssid));
+}
+
 static void station(const wifi_details_t *home)
 {
+    if (fake.surveys_first) {
+        survey(home);
+    }
     fake.home = *home;
     fake.own = false;
     fake.trying = true;
@@ -235,9 +247,15 @@ bool plat_wifi_own_joined(void)
 int plat_wifi_scan(const wifi_details_t *network, wifi_security_t *found, int most)
 {
     fake.scans++;
-    if (fake.ip == 0) {
+    const bool surveyed_lately = fake.surveys_first && fake.trying && fake.surveys > 0 &&
+                                 fake.now_us - fake.surveyed_at < FAKE_SURVEY_FRESH_US &&
+                                 strncmp(fake.surveyed, (const char *)network->ssid, sizeof(network->ssid)) == 0;
+    if (fake.ip == 0 && !surveyed_lately) {
         fake.trying = false;
         fake.join_at = 0;
+        if (fake.surveys_first) {
+            survey(network);
+        }
     }
     if (strncmp((const char *)network->ssid, fake.network, sizeof(network->ssid)) != 0 || !fake.router_up) {
         return 0;

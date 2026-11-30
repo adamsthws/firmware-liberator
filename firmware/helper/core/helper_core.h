@@ -74,6 +74,16 @@
 #ifndef HELPER_JOINS_WPA3
 #define HELPER_JOINS_WPA3 1
 #endif
+/* Whether this helper's own Wi-Fi joins a network that requires protected
+ * management frames (PMF, 802.11w): ESP-IDF's and LibreTiny's do, their
+ * supplicants offering them on every join.  A platform whose does not sets it
+ * to 0, as HELPER_JOINS_WPA3, and a try of such a network then says so
+ * (GIVEN_PMF_REQUIRED).  Where either is 0, the core scans a network before
+ * it tries it, and one it cannot join is said at once, not tried
+ * (helper_core.c's cannot_join). */
+#ifndef HELPER_JOINS_PMF
+#define HELPER_JOINS_PMF 1
+#endif
 /* The run's record of itself (tools/autoflash/run_record.py's SIZE, a test
  * keeping them equal): where it goes is the platform's (plat_record_at),
  * and /info says it. */

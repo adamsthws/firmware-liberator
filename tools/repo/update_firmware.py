@@ -219,12 +219,12 @@ def load_pins() -> dict[str, Any]:
 
 
 def save_pins(pins: dict[str, Any]) -> None:
-    """firmware.json written, and each entry of the WPA3 table its pins have
+    """firmware.json written, and each entry of the Wi-Fi table its pins have
     moved past said (wifi_security.unchecked): a test fails until it is
     checked again."""
     FIRMWARE_JSON.write_text(json.dumps(pins, indent=2) + "\n", encoding="utf-8")
     for line in wifi_security.unchecked(pins):
-        print(f"WPA3: {line}")
+        print(f"Wi-Fi: {line}")
 
 
 def github(path: str) -> Any:

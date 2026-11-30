@@ -97,7 +97,7 @@ static volatile bool s_have_home;
 static wifi_details_t s_given_config;
 static volatile bool s_try_given;
 typedef enum { GIVEN_NONE, GIVEN_TRYING, GIVEN_JOINED, GIVEN_NOT_FOUND, GIVEN_REFUSED, GIVEN_NO_ADDRESS,
-               GIVEN_FAILED, GIVEN_UNHEARD, GIVEN_WPA3_ONLY } given_t;
+               GIVEN_FAILED, GIVEN_UNHEARD, GIVEN_WPA3_ONLY, GIVEN_PMF_REQUIRED } given_t;
 static volatile given_t s_given;
 /* What the network given asks to join, as the try found it, joined or not
  * (network_security). */
@@ -386,6 +386,8 @@ static const char *given_text(void)
     case GIVEN_FAILED: return "not joined";
     case GIVEN_UNHEARD: return "not joined: it joined, but nothing reached it there, as on a guest network";
     case GIVEN_WPA3_ONLY: return "not joined: it offers WPA3 alone, which this helper cannot join";
+    case GIVEN_PMF_REQUIRED:
+        return "not joined: it requires protected management frames, which this helper cannot join";
     default: return NULL;
     }
 }
@@ -393,7 +395,7 @@ static const char *given_text(void)
 /* A network's security as /status says it, after what came of it, "(...)";
  * NULL where it is not known.  The computer goes by these words
  * (helper_protocol.SECURITIES; a test keeps them alike). */
-static const char *security_text(wifi_security_t security)
+const char *core_security_text(wifi_security_t security)
 {
     switch (security) {
     case SECURITY_OPEN: return "open";
@@ -401,8 +403,25 @@ static const char *security_text(wifi_security_t security)
     case SECURITY_WPA: return "wpa";
     case SECURITY_WPA2: return "wpa2";
     case SECURITY_WPA2_WPA3: return "wpa2/wpa3";
+    case SECURITY_WPA2_PMF: return "wpa2-pmf";
     case SECURITY_WPA3: return "wpa3-only";
     default: return NULL;
+    }
+}
+
+/* How much each kind asks of a station, least first, 0 for not known: by a
+ * switch, as the enum's values are in the order the kinds were added. */
+static int security_rank(wifi_security_t security)
+{
+    switch (security) {
+    case SECURITY_OPEN: return 1;
+    case SECURITY_WEP: return 2;
+    case SECURITY_WPA: return 3;
+    case SECURITY_WPA2: return 4;
+    case SECURITY_WPA2_WPA3: return 5;
+    case SECURITY_WPA2_PMF: return 6;
+    case SECURITY_WPA3: return 7;
+    default: return 0;
     }
 }
 
@@ -410,21 +429,99 @@ static const char *security_text(wifi_security_t security)
  * them, as a station that can join any of them joins one that asks least.
  * A network some of whose access points offer WPA3 and others WPA2 is in
  * transition mode as a whole, WPA2 or WPA3 (SECURITY_WPA2_WPA3), and WPA3
- * alone only where every one asks it.  SECURITY_UNKNOWN where none is told. */
+ * alone only where every one asks it.  One that requires protected management
+ * frames is no transition mode: SAE beside it or not, it is not told apart.
+ * SECURITY_UNKNOWN where none is told. */
 static wifi_security_t least_security(const wifi_security_t *found, int count)
 {
     wifi_security_t least = SECURITY_UNKNOWN;
-    bool wpa3 = false;
+    bool sae = false;
     for (int i = 0; i < count; i++) {
-        if (found[i] == SECURITY_UNKNOWN) {
+        if (security_rank(found[i]) == 0) {
             continue;
         }
-        wpa3 = wpa3 || found[i] >= SECURITY_WPA2_WPA3;
-        if (least == SECURITY_UNKNOWN || found[i] < least) {
+        sae = sae || found[i] == SECURITY_WPA2_WPA3 || found[i] == SECURITY_WPA3;
+        if (least == SECURITY_UNKNOWN || security_rank(found[i]) < security_rank(least)) {
             least = found[i];
         }
     }
-    return least == SECURITY_WPA2 && wpa3 ? SECURITY_WPA2_WPA3 : least;
+    return least == SECURITY_WPA2 && sae ? SECURITY_WPA2_WPA3 : least;
+}
+
+/* ---- an access point's elements, as a platform's scan passes them ---- */
+
+const uint8_t *core_element(const uint8_t *elements, size_t length, uint8_t id, size_t *size)
+{
+    for (size_t at = 0; at + 2 <= length && at + 2 + elements[at + 1] <= length; at += 2 + elements[at + 1]) {
+        if (elements[at] == id) {
+            *size = elements[at + 1];
+            return elements + at + 2;
+        }
+    }
+    return NULL;
+}
+
+/* The key managements of an RSN element (802.11-2024 9.4.2.23.3, the AKM
+ * suite selectors under 00-0F-AC) that say a station joins by PSK or SAE: PSK
+ * 2, and SAE 8 or, with a group-dependent hash, 24 (SAE-EXT-KEY, as
+ * hostapd's WPA_KEY_MGMT_SAE_EXT_KEY).  Their FT and SHA-256 forms (PSK's 4
+ * and 6, SAE's 9 and 25) count only beside them, as a router offers them:
+ * alone, a station would have to do FT or the SHA-256 handshake, which no
+ * layer knows it does - so they are passed over, as 802.1X's and OWE's.  But
+ * for PSK's alone with management frame protection required: that decides
+ * it, a station needing PMF to join it whatever else it does. */
+static const uint8_t RSN_OUI[3] = {0x00, 0x0f, 0xac};
+#define RSN_VERSION 1
+#define AKM_PSK 2
+#define AKM_FT_PSK 4
+#define AKM_PSK_SHA256 6
+#define AKM_SAE 8
+#define AKM_SAE_EXT_KEY 24
+/* Management frame protection required, in the RSN capabilities: it counts
+ * whether capable (bit 7) is set beside it or not, as hostapd takes it. */
+#define RSN_MFPR 0x0040
+
+/* Read strictly: unknown where the version is not 1, where the element stops
+ * anywhere before its key managements end, or where it offers neither PSK
+ * nor SAE (802.1X, OWE, FT or SHA-256 alone, but PSK's with MFPR, which is
+ * wpa2-pmf).  Capabilities cut off, or not
+ * there, are read as no MFPR, as the standard's default. */
+wifi_security_t core_rsn_security(const uint8_t *rsn, size_t length)
+{
+    /* version, group cipher, then the pairwise ciphers and the key
+     * managements, each a count and as many suites */
+    size_t at = 2 + 4;
+    if (length < at + 2 || (rsn[0] | rsn[1] << 8) != RSN_VERSION) {
+        return SECURITY_UNKNOWN;
+    }
+    at += 2 + 4 * (size_t)(rsn[at] | rsn[at + 1] << 8);
+    if (length < at + 2) {
+        return SECURITY_UNKNOWN;
+    }
+    const size_t managements = (size_t)(rsn[at] | rsn[at + 1] << 8);
+    at += 2;
+    if (length < at + 4 * managements) {
+        return SECURITY_UNKNOWN;
+    }
+    bool psk = false, psk_form = false, sae = false;
+    for (size_t i = 0; i < managements; i++, at += 4) {
+        if (memcmp(rsn + at, RSN_OUI, sizeof(RSN_OUI)) == 0) {
+            psk = psk || rsn[at + 3] == AKM_PSK;
+            psk_form = psk_form || rsn[at + 3] == AKM_FT_PSK || rsn[at + 3] == AKM_PSK_SHA256;
+            sae = sae || rsn[at + 3] == AKM_SAE || rsn[at + 3] == AKM_SAE_EXT_KEY;
+        }
+    }
+    const bool required = length >= at + 2 && ((rsn[at] | rsn[at + 1] << 8) & RSN_MFPR) != 0;
+    if (!psk && !sae) {
+        return psk_form && required ? SECURITY_WPA2_PMF : SECURITY_UNKNOWN;
+    }
+    if (!psk) {
+        return SECURITY_WPA3;
+    }
+    if (required) {
+        return SECURITY_WPA2_PMF;
+    }
+    return sae ? SECURITY_WPA2_WPA3 : SECURITY_WPA2;
 }
 
 /* The access points of a home network a scan keeps, the rest left: a home
@@ -447,6 +544,52 @@ static void join_home(const wifi_details_t *details)
 {
     s_home_scanned = false;
     plat_wifi_home(details);
+}
+
+/* Whether this helper's own Wi-Fi joins every kind of network: ESP-IDF's and
+ * LibreTiny's do, and for them cannot_join folds away. */
+#define JOINS_EVERY_KIND (HELPER_JOINS_WPA3 && HELPER_JOINS_PMF)
+
+/* What this helper's own Wi-Fi cannot join, by what a network asks: why not,
+ * GIVEN_NONE where it can. */
+static given_t unjoinable(wifi_security_t security)
+{
+    if (!HELPER_JOINS_WPA3 && security == SECURITY_WPA3) {
+        return GIVEN_WPA3_ONLY;
+    }
+    if (!HELPER_JOINS_PMF && security == SECURITY_WPA2_PMF) {
+        return GIVEN_PMF_REQUIRED;
+    }
+    return GIVEN_NONE;
+}
+
+/* With the station just set to join `details`, where this helper cannot join
+ * every kind of network: what the network asks scanned for at once (into
+ * `security`), and the try begun again where it can join it and the scan
+ * stopped it - not where the platform answered from the survey it made as it
+ * set the station to join, the try going on (the ESP8266's).  Why it cannot,
+ * GIVEN_NONE where it can or has joined meanwhile.  So a
+ * network it cannot join is said within a scan, not after a try's whole
+ * time, and the helper's own network is not dropped for it longer.  Used
+ * where the station starts to join of itself: details given (try_given), the
+ * home network at start-up (station_watch's first pass) and on the retries
+ * from its own; never on the way back to the home network after details
+ * given did not join, as that network was joined before. */
+static given_t cannot_join(const wifi_details_t *details, wifi_security_t *security)
+{
+    *security = SECURITY_UNKNOWN;
+    if (JOINS_EVERY_KIND) {
+        return GIVEN_NONE;
+    }
+    *security = network_security(details);
+    if (plat_wifi_ip() != 0) {
+        return GIVEN_NONE;
+    }
+    const given_t cannot = unjoinable(*security);
+    if (cannot == GIVEN_NONE && !plat_wifi_trying()) {
+        join_home(details);
+    }
+    return cannot;
 }
 
 #if HELPER_PAGE
@@ -472,6 +615,7 @@ static const char *security_words(wifi_security_t security)
     case SECURITY_WPA: return "WPA";
     case SECURITY_WPA2: return "WPA2";
     case SECURITY_WPA2_WPA3: return "WPA2 or WPA3";
+    case SECURITY_WPA2_PMF: return "WPA2 with protected management frames required";
     case SECURITY_WPA3: return "WPA3 alone";
     default: return NULL;
     }
@@ -561,7 +705,7 @@ static void status_text(char *body, size_t room)
             s_home_scanned = true;
         }
         const uint8_t *octet = (const uint8_t *)&ip;
-        const char *security = security_text(s_home_security);
+        const char *security = core_security_text(s_home_security);
         core_info_add(&status, BRIDGE_NAME "\nhome network: joined %d.%d.%d.%d%s%s%s\n", octet[0], octet[1],
                       octet[2], octet[3], security != NULL ? " (" : "", security != NULL ? security : "",
                       security != NULL ? ")" : "");
@@ -570,7 +714,7 @@ static void status_text(char *body, size_t room)
     }
     const char *given = given_text();
     if (given != NULL) {
-        const char *security = s_given != GIVEN_TRYING ? security_text(s_given_security) : NULL;
+        const char *security = s_given != GIVEN_TRYING ? core_security_text(s_given_security) : NULL;
         core_info_add(&status, "wifi given: %s%s%s%s\n", given, security != NULL ? " (" : "",
                       security != NULL ? security : "", security != NULL ? ")" : "");
     }
@@ -1055,7 +1199,9 @@ static bool try_given(bool home_after)
     plat_unlock();
     log_info("trying the Wi-Fi details given");
     join_home(&details);
-    if (joined_within(GIVEN_TRY_MS)) {
+    wifi_security_t security;
+    given_t cannot = cannot_join(&details, &security);
+    if (cannot == GIVEN_NONE && joined_within(GIVEN_TRY_MS)) {
         s_before_config = s_sta_config;
         s_had_home = s_have_home;
         s_heard = false;
@@ -1070,11 +1216,19 @@ static bool try_given(bool home_after)
         return true;
     }
     const uint8_t reason = plat_wifi_reason();
-    /* Found by a scan, the try stopped: so the computer learns what the network
-     * asks even of details that did not join. */
-    s_given_security = network_security(&details);
+    if (cannot == GIVEN_NONE) {
+        /* Found by a scan, the try stopped: so the computer learns what the
+         * network asks even of details that did not join - and where the scan
+         * before it could not tell, why. */
+        security = network_security(&details);
+        cannot = unjoinable(security);
+    } else {
+        log_warn("the network given asks %s, which this helper cannot join: not tried",
+                 core_security_text(security));
+    }
     memset(&details, 0, sizeof(details));
-    s_given = !HELPER_JOINS_WPA3 && s_given_security == SECURITY_WPA3 ? GIVEN_WPA3_ONLY : given_failure(reason);
+    s_given_security = security;
+    s_given = cannot != GIVEN_NONE ? cannot : given_failure(reason);
     if (home_after) {
         log_warn("the Wi-Fi details given did not join (reason %u); the home network again", reason);
         join_home(&s_sta_config);
@@ -1088,20 +1242,31 @@ static bool try_given(bool home_after)
 static void station_watch(void *unused)
 {
     (void)unused;
+    /* The home network the station started to join (plat_wifi_start): one this
+     * helper cannot join raises its own network at once, not after
+     * STA_WINDOW_MS. */
+    wifi_security_t security;
+    given_t cannot = s_have_home ? cannot_join(&s_sta_config, &security) : GIVEN_NONE;
     for (;;) {
         if (s_have_home) {
             uint32_t without = 0, unheard = 0;
-            while (!s_try_given && without < STA_WINDOW_MS && !(s_given_unheard && unheard >= GIVEN_UNHEARD_MS)) {
+            while (cannot == GIVEN_NONE && !s_try_given && without < STA_WINDOW_MS &&
+                   !(s_given_unheard && unheard >= GIVEN_UNHEARD_MS)) {
                 plat_sleep_ms(1000);
                 without = plat_wifi_ip() != 0 ? 0 : without + 1000;
                 s_given_unheard = s_given_unheard && !s_heard;
                 unheard += 1000;
             }
             if (s_try_given) {
+                cannot = GIVEN_NONE;
                 try_given(true);
                 continue;
             }
-            if (s_given_unheard) {
+            if (cannot != GIVEN_NONE) {
+                cannot = GIVEN_NONE;
+                log_warn("the home network asks %s, which this helper cannot join; raising the bridge's own",
+                         core_security_text(security));
+            } else if (s_given_unheard) {
                 s_given_unheard = false;
                 s_sta_config = s_before_config;
                 s_home_scanned = false;
@@ -1127,11 +1292,15 @@ static void station_watch(void *unused)
             }
             log_info("nobody on the bridge's own network; trying the home network again");
             join_home(&s_sta_config);
-            if (joined_within(HOME_RETRY_FOR_MS)) {
+            if (cannot_join(&s_sta_config, &security) != GIVEN_NONE) {
+                log_warn("the home network still asks %s, which this helper cannot join; the bridge's own again",
+                         core_security_text(security));
+            } else if (joined_within(HOME_RETRY_FOR_MS)) {
                 log_info("back on the home network; the bridge's own is down");
-                break; /* watch it again, as at start-up */
+                break; /* watch it again, as on its first pass */
+            } else {
+                log_warn("still no home network; the bridge's own again");
             }
-            log_warn("still no home network; the bridge's own again");
             own_network();
         }
     }

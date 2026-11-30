@@ -43,9 +43,10 @@ stages people choose to stop at, and which devices people want supported next: s
   hash of that table and where it was read, so the project hears of it: a
   table is the same on every device of a model, so it says nothing of yours.
 - **What your Wi-Fi asks to join**, as the tool's installer found it: its
-  security as a word (`wpa2`, `wpa2/wpa3`, `wpa3-only`, `unknown` and the
-  like), the device's chip, and whether the run stopped because the firmware
-  you chose is not known to join a network offering WPA3 alone. Never the
+  security as a word (`wpa2`, `wpa2/wpa3`, `wpa2-pmf`, `wpa3-only`,
+  `unknown` and the like), the device's chip, and whether the run stopped
+  because the firmware you chose is not known to join such a network: one
+  offering WPA3 alone, or requiring protected management frames. Never the
   network's name or password. It tells the project how many people such a
   network holds back, and on which chip.
 - **On an ESP8266 device, its boot.bin**, the small program that starts its

@@ -20,12 +20,13 @@
 // table may be wrong, or a new batch laid out otherwise, and its owners stop
 // before anything is written. A table's hash is the same on every device of
 // a model and firmware: nothing of a sender. And yesterday's runs refused
-// for a home network offering WPA3 alone, by chip and firmware: how many are
-// held back by an entry of tools/autoflash/wifi_security.py JOINS_WPA3_ONLY
-// that is not known, or no. And each ESP8266 boot.bin left on option A for a
-// reason the probe gave no answer to (not run on it, a parameter or layout it
-// was not run on, or a fall back to user1), first reported so yesterday: one to
-// try in the emulator next. And each way ESP8266 runs took official Tasmota
+// for their home network's security (WPA3 alone, or protected management
+// frames required), by chip, firmware and security: how many are held back by
+// an entry of tools/autoflash/wifi_security.py JOINS that is not known, or
+// no. And each ESP8266 boot.bin left on option A for a reason the probe gave
+// no answer to (not run on it, a parameter or layout it was not run on, or a
+// fall back to user1), first reported so yesterday: one to try in the
+// emulator next. And each way ESP8266 runs took official Tasmota
 // through lite, first reported yesterday: a full build outgrowing the
 // installer's high link before every run goes that way.
 import { read } from "./counters.js";
@@ -133,7 +134,7 @@ export async function alertLines(db, today, limits) {
       + "\"files\" in website/api/wrangler.jsonc, and tools send the files again (.github/readouts.md).");
   }
   lines.push(...await refusedTableLines(db, yesterday));
-  lines.push(...await wpa3RefusalLines(db, yesterday));
+  lines.push(...await wifiSecurityRefusalLines(db, yesterday));
   lines.push(...await bootLeftLines(db, yesterday));
   lines.push(...await viaLiteLines(db, yesterday));
   return lines;
@@ -199,22 +200,24 @@ async function bootLeftLines(db, yesterday) {
     + "in the emulator and listed in PROBE_TESTED (tools/espressif/esp8266_boot.py).");
 }
 
-// Yesterday's runs refused for a network offering WPA3 alone (a report's
-// home_wifi, reports.js), by people's runs alone, as one line counting them
-// by chip and firmware: told each night there were any.
-async function wpa3RefusalLines(db, yesterday) {
-  const { results } = await db.prepare(`SELECT home_wifi_chip AS chip, firmware, count(*) AS n
+// Yesterday's runs refused for their Wi-Fi's security (a report's home_wifi,
+// reports.js), by people's runs alone, as one line counting them by chip,
+// firmware and security: told each night there were any.
+async function wifiSecurityRefusalLines(db, yesterday) {
+  const { results } = await db.prepare(`SELECT home_wifi_chip AS chip, firmware, home_wifi_security AS security,
+      count(*) AS n
     FROM reports
     WHERE day = ? AND home_wifi_refused = 1 AND tag = 'user' AND quarantined = 0
-    GROUP BY home_wifi_chip, firmware ORDER BY n DESC, chip, firmware`).bind(yesterday).all();
+    GROUP BY home_wifi_chip, firmware, home_wifi_security ORDER BY n DESC, chip, firmware, security`)
+    .bind(yesterday).all();
   if (!results.length) {
     return [];
   }
   const runs = results.reduce((sum, row) => sum + row.n, 0);
-  return [`${runs} ${runs === 1 ? "run was" : "runs were"} refused on ${yesterday} for a Wi-Fi offering WPA3 alone: `
-    + `${results.map((row) => `${row.n} on the ${row.chip} to ${row.firmware}`).join(", ")}. Each firmware that `
-    + "cannot join one, or is not known to, is in tools/autoflash/wifi_security.py (JOINS_WPA3_ONLY); a test on a "
-    + "real device can settle one not known."];
+  return [`${runs} ${runs === 1 ? "run was" : "runs were"} refused on ${yesterday} for their Wi-Fi's security: `
+    + `${results.map((row) => `${row.n} on the ${row.chip} to ${row.firmware} (${row.security})`).join(", ")}. `
+    + "Each firmware that cannot join a network asking it, or is not known to, is in "
+    + "tools/autoflash/wifi_security.py (JOINS); a test on a real device can settle one not known."];
 }
 
 // Each table first refused `yesterday` on a kind the tool converts, by

@@ -21,7 +21,7 @@ import zlib
 from pathlib import Path
 
 from tests.repo.test_helper_core import FLAGS, SANITIZERS, compiler, sanitized
-from tools.autoflash import helper_protocol
+from tools.autoflash import helper_protocol, wifi_security
 from tools.autoflash.routes.esp8266 import images
 from tools.espressif import esp8266_boot, esp8266_image, esp8266_stores
 
@@ -32,7 +32,8 @@ LAYER = ROOT / "firmware/helper/esp8266"
 # The layer as main/component.mk builds it, on a 1 MB fake flash, its high
 # link a place the build might give it.
 DEFINES = ["-DFAKE_FLASH_SIZE=0x100000", "-DWRITE_LIMIT=0x1000", "-DHELPER_OWN_SHA256=1", "-DSERVER_STACK=4096",
-           "-DWATCH_STACK=2560", "-DRESTART_STACK=1536", "-DHELPER_JOINS_WPA3=0", "-DLINK_HIGH=0xAD000",
+           "-DWATCH_STACK=2560", "-DRESTART_STACK=1536", "-DHELPER_JOINS_WPA3=0", "-DHELPER_JOINS_PMF=0",
+           "-DLINK_HIGH=0xAD000",
            "-DHELPER_STOCK=1"]
 # A made-up key and the network 3.8.2's settings hold under it.
 KEY = bytes(range(0x40, 0x60))
@@ -195,6 +196,19 @@ class WifiAbilityTests(unittest.TestCase):
         self.assertEqual(re.findall(r"^CONFIG_\w*(?:WPA3|SAE|PMF|ENTERPRISE|WPS)\w*=y", self.config, re.MULTILINE), [])
         self.assertTrue((LAYER / "patches/0001-wpa_supplicant-without-sae.patch").exists())
         self.assertIn("-DHELPER_JOINS_WPA3=0", (LAYER / "main/component.mk").read_text(encoding="utf-8"))
+
+    def test_the_build_says_it_joins_no_network_requiring_protected_management_frames(self):
+        # The core then says such a network at once (GIVEN_PMF_REQUIRED), and
+        # never tries it.
+        self.assertIn("-DHELPER_JOINS_PMF=0", (LAYER / "main/component.mk").read_text(encoding="utf-8"))
+        self.assertIn("-DHELPER_JOINS_PMF=0", DEFINES)
+
+    def test_the_helper_joins_what_the_finals_join_and_no_more(self):
+        # Every ESP8266 final joins neither, as the helper is built.
+        for (firmware, chip), entry in wifi_security.JOINS.items():
+            if chip == "esp8266":
+                with self.subTest(firmware=firmware):
+                    self.assertEqual((entry.wpa3_only, entry.pmf_required), (False, False))
 
     def test_the_station_asks_for_no_protected_management_frames_or_more_than_wpa2(self):
         self.assertNotIn("pmf_cfg", self.source)

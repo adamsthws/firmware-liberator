@@ -107,18 +107,52 @@ bool plat_wifi_own_joined(void);
 /* What an access point asks of a station to join it, as a scan finds it
  * (/status says what a network asks, from every access point of its name -
  * the core's network_security - the computer judging by it whether the
- * firmware a device goes to can join: tools/autoflash/wifi_security.py).
- * SECURITY_WPA3 is WPA3 alone, SECURITY_WPA2_WPA3 either; SECURITY_UNKNOWN
- * what the platform cannot tell (enterprise, WAPI, OWE). */
+ * firmware a device goes to can join: tools/autoflash/wifi_security.py):
+ *   SECURITY_WPA2      PSK (WPA2, or WPA/WPA2), protected management frames
+ *                      not required, no SAE;
+ *   SECURITY_WPA2_WPA3 PSK and SAE (transition mode), management frames not
+ *                      required: a station without SAE joins it by PSK;
+ *   SECURITY_WPA2_PMF  PSK, protected management frames required (MFPR), SAE
+ *                      beside it or not: a station with them joins it by PSK;
+ *   SECURITY_WPA3      SAE alone: a station needs SAE, and so PMF;
+ *   SECURITY_UNKNOWN   what the platform cannot tell (enterprise, WAPI, OWE,
+ *                      an element cut short).
+ * SECURITY_WPA2_PMF was added after SECURITY_WPA3, so the values are no
+ * order: what each asks, least first, is the core's security_rank, and
+ * nothing indexes a table by a value. */
 typedef enum { SECURITY_UNKNOWN, SECURITY_OPEN, SECURITY_WEP, SECURITY_WPA, SECURITY_WPA2, SECURITY_WPA2_WPA3,
-               SECURITY_WPA3 } wifi_security_t;
+               SECURITY_WPA3, SECURITY_WPA2_PMF } wifi_security_t;
 /* A blocking scan for the access points named as `network` is: what each
  * asks, into `found`, at most `most` of them; how many.  Where the station
  * is trying to join and has not, its try is stopped first (a scan is refused
- * while it connects); joined, it stays joined.  Never the joined link's own
- * security, which says what was negotiated (SAE on a router in transition
- * mode), not what the network asks. */
+ * while it connects), unless the platform answers from a survey of that
+ * network it made moments before, as it set the station to join it: the try
+ * then goes on, and plat_wifi_trying says so.  Joined, it stays joined.
+ * - MFPR is read where the platform can read it without leaving its link:
+ *   on the ESP8266 from its survey of each access point's beacon (by BSSID).
+ * - A platform that cannot read it says the SDK's kind (SECURITY_WPA2 or
+ *   SECURITY_WPA2_WPA3) for a network that requires it: ESP-IDF's and
+ *   LibreTiny's, whose scan results have no MFPR.
+ *   That is allowed only where its helper joins such a network
+ *   (HELPER_JOINS_PMF 1) and every final on its chips does
+ *   (wifi_security.JOINS' pmf_required; tests/repo/test_helper_core.py holds
+ *   both to READS_MFPR).
+ * - Never the joined link's own security, which says what was negotiated
+ *   (SAE on a router in transition mode), not what the network asks. */
 int plat_wifi_scan(const wifi_details_t *network, wifi_security_t *found, int most);
+
+/* ---- what the core reads for a platform's scan ---- */
+/* What an RSN element asks, from its body (`rsn`, `length` bytes: what
+ * follows its ID and length): SECURITY_WPA2, SECURITY_WPA2_WPA3,
+ * SECURITY_WPA2_PMF or SECURITY_WPA3, else SECURITY_UNKNOWN. */
+wifi_security_t core_rsn_security(const uint8_t *rsn, size_t length);
+/* The body of the first element `id` among `elements` (a beacon's or probe
+ * response's, after its fixed fields) that is whole there, its size in
+ * `size`; NULL where none is, or the elements are cut before one. */
+const uint8_t *core_element(const uint8_t *elements, size_t length, uint8_t id, size_t *size);
+/* A security as /status says it ("wpa2-pmf"), for a layer's log too; NULL
+ * for SECURITY_UNKNOWN. */
+const char *core_security_text(wifi_security_t security);
 
 /* ---- the system ---- */
 /* Time since start, in microseconds. */

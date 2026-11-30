@@ -1,6 +1,7 @@
 """Whether the firmware a device goes to can join its Wi-Fi: a network that
-offers WPA3 alone (WPA3-Personal, SAE, with no WPA2 beside it) is one some
-firmware cannot join, though the installer (the helper) joins it. The helper
+offers WPA3 alone (WPA3-Personal, SAE, with no WPA2 beside it), or one that
+requires protected management frames (PMF, 802.11w), is one some firmware
+cannot join, though the installer (the helper) may join it. The helper
 says what the network it is on, or was given, asks (/status, read by
 helper_protocol.Helper.securities); this decides, from the one table below,
 before anything of that firmware is written, on every path the Wi-Fi comes
@@ -24,65 +25,100 @@ if TYPE_CHECKING:
     from tools.autoflash.helper_protocol import Helper
 
 class Checked(NamedTuple):
-    """One entry of JOINS_WPA3_ONLY: whether the firmware joins a network
-    offering WPA3 alone, and the release that was read for it - the field of
-    its firmware.json pin that names that release, and its version - so an
-    entry is read again when the pin moves past it (unchecked)."""
-    joins: bool | None
+    """One entry of JOINS: whether the firmware joins a network offering WPA3
+    alone, and one requiring protected management frames - True, False, or
+    None not known - and the release that was read for it: the field of its
+    firmware.json pin that names that release, and its version, so an entry
+    is read again when the pin moves past it (unchecked)."""
+    wpa3_only: bool | None
+    pmf_required: bool | None
     field: str
     version: str
 
 
 # Whether each firmware the tool installs joins a network offering WPA3 alone,
-# by (firmware, chip): True it does, False it does not, None not known - which
-# an attended run asks about and an unattended one refuses (require_joinable)
-# - each with the release read for it (Checked). Sonoff's own firmware is not here: going
-# back to it, it joins the network it saved, as before. Evidence, read
-# 2026-11-27:
+# and one requiring protected management frames, by (firmware, chip): True it
+# does, False it does not, None not known - which an attended run asks about
+# and an unattended one refuses (require_joinable) - each with the release
+# read for it (Checked). A firmware that joins WPA3 alone joins with protected
+# management frames, as SAE requires them. Sonoff's own firmware is not here:
+# going back to it, it joins the network it saved, as before. Evidence, read
+# 2026-11-27 (WPA3) and 2026-11-30 (PMF):
 #
 # - ESPHome 2026.10.0 on ESP32 and ESP32-C3 (framework esp-idf, its
 #   "recommended" ESP-IDF 5.5.6: esphome/components/esp32/__init__.py):
 #   ESP-IDF's components/esp_wifi/Kconfig at v5.5.6 has ESP_WIFI_ENABLE_WPA3_SAE
 #   "default y", and ESPHome sets no sdkconfig option against it; its
 #   wifi_component_esp_idf.cpp takes WPA2 as the least (threshold.authmode
-#   WIFI_AUTH_WPA2_PSK, which a WPA3 network passes) with PMF capable. Its
-#   docs (components/wifi): min_auth_mode "WPA2 - Allows WPA2 and WPA3
-#   networks". It never sets sae_pwe_h2e, so it uses hunt-and-peck alone: a
-#   network asking for hash-to-element alone (as on 6 GHz) would refuse it,
-#   which no 2.4 GHz home network the device stays on asks.
+#   WIFI_AUTH_WPA2_PSK, which a WPA3 network passes) with PMF capable
+#   (pmf_cfg.capable true, required false), which a network requiring them
+#   takes. Its docs (components/wifi): min_auth_mode "WPA2 - Allows WPA2 and
+#   WPA3 networks". It never sets sae_pwe_h2e, so it uses hunt-and-peck
+#   alone: a network asking for hash-to-element alone (as on 6 GHz) would
+#   refuse it, which no 2.4 GHz home network the device stays on asks.
 # - Tasmota 16.0.0 on ESP32 and ESP32-C3: built on Tasmota's arduino-esp32
 #   3.3.12 libraries (platform-espressif32 2026.09.50, ESP-IDF 5.5.5), whose
 #   esp32/sdkconfig and esp32c3/sdkconfig say
 #   "# CONFIG_ESP_WIFI_ENABLE_WPA3_SAE is not set": SAE is compiled out of the
-#   prebuilt Wi-Fi, which no Tasmota build can put back.
+#   prebuilt Wi-Fi, which no Tasmota build can put back. Protected management
+#   frames are not: ESP-IDF 5.5's wpa_supplicant defines CONFIG_IEEE80211W
+#   whatever the configuration, its Kconfig has no option to leave them out,
+#   and a station always offers them ("Device will always connect in PMF mode
+#   if other device also advertises PMF capability", wifi_pmf_config_t);
+#   seen in the field on PMF-required networks.
 # - ESPHome on LibreTiny 1.13.0 and OpenBeken 1.18.320 on the BK7238: both link
 #   the Beken SDK's libsupplicant_bk7238.a and librwnx_bk7238.a (the same
-#   files), built with CFG_WPA3 1 (LibreTiny's
+#   files), built with CFG_WPA3 1 and CFG_IEEE80211W 1 (LibreTiny's
 #   cores/beken-7238/base/config/sys_config.h, OpenBeken's sdk
-#   sys_config_bk7238.h), holding sae.o; read disassembled, every join offers
-#   SAE beside PSK, SAE preferred, protected management frames optional. But
-#   no join of such a network has been seen on air, and the Beken emulator's
-#   access point does neither SAE nor protected management frames, so not
-#   known. What settles it: a real BK7238 device on each, joined to a network
-#   offering SAE alone with management frames required (hostapd's
-#   ieee80211w=2), and to one in transition mode (ieee80211w=1).
+#   sys_config_bk7238.h). Protected management frames: every join offers them
+#   (wpa_config_set_network_defaults' ieee80211w 1), the IGTK and BIP are
+#   handled by the supplicant, the driver and the MAC (mfp.o, mfp_bip.o), and
+#   in the Beken emulator, against an access point requiring them, both
+#   joined, took an IGTK, got an address, ignored an unprotected
+#   deauthentication and obeyed a protected one (docs/beken-research.md,
+#   "Protected management frames and WPA3"): yes, on the binary and the
+#   emulator, not yet on air. WPA3 alone: sae.o is there, and in the
+#   emulator both send a well-formed SAE commit, but no exchange has
+#   completed, so not known. What settles it: a real BK7238 device on each,
+#   joined to a network offering SAE alone (hostapd's wpa_key_mgmt=SAE,
+#   ieee80211w=2), and to one in transition mode (ieee80211w=1), which both
+#   join by SAE alone, never falling back to PSK.
 # - Tasmota 16.0.0 on the ESP8266: built on Tasmota's own Arduino core 2.7.8
 #   (platform-espressif8266 2026.09.00's platform.json names
 #   framework-arduinoespressif8266 2.7.8, tasmota/Arduino), whose NONOS SDK's
 #   tools/sdk/include/user_interface.h has no WPA3 at all: its AUTH_MODE goes
-#   no further than AUTH_WPA_WPA2_PSK.
-# - ESPHome on the ESP8266, for the route to come: Arduino's NONOS SDK
-#   (esp8266/Arduino 3.1.2, the same header) has no WPA3 either, and
-#   ESPHome's wifi says "ESP8266 does not support WPA3".
-JOINS_WPA3_ONLY: dict[tuple[str, str], Checked] = {
-    ("esphome", "esp32"): Checked(True, "esphome", "2026.10.0"),
-    ("esphome", "esp32c3"): Checked(True, "esphome", "2026.10.0"),
-    ("tasmota", "esp32"): Checked(False, "version", "16.0.0"),
-    ("tasmota", "esp32c3"): Checked(False, "version", "16.0.0"),
-    ("esphome", "bk7238"): Checked(None, "libretiny", "1.13.0"),
-    ("openbeken", "bk7238"): Checked(None, "version", "1.18.320"),
-    ("esphome", "esp8266"): Checked(False, "arduino-esp8266", "3.1.2"),
-    ("tasmota", "esp8266"): Checked(False, "version", "16.0.0"),
+#   no further than AUTH_WPA_WPA2_PSK, and its struct station_config no PMF.
+# - ESPHome on the ESP8266: Arduino's NONOS SDK (esp8266/Arduino 3.1.2, the
+#   same header) has no WPA3 either, and ESPHome's wifi says "ESP8266 does not
+#   support WPA3". Neither SDK's station supplicant has IGTK or BIP code: the
+#   only management frame protection in them is the access point's.
+JOINS: dict[tuple[str, str], Checked] = {
+    ("esphome", "esp32"): Checked(True, True, "esphome", "2026.10.0"),
+    ("esphome", "esp32c3"): Checked(True, True, "esphome", "2026.10.0"),
+    ("tasmota", "esp32"): Checked(False, True, "version", "16.0.0"),
+    ("tasmota", "esp32c3"): Checked(False, True, "version", "16.0.0"),
+    ("esphome", "bk7238"): Checked(None, True, "libretiny", "1.13.0"),
+    ("openbeken", "bk7238"): Checked(None, True, "version", "1.18.320"),
+    ("esphome", "esp8266"): Checked(False, False, "arduino-esp8266", "3.1.2"),
+    ("tasmota", "esp8266"): Checked(False, False, "version", "16.0.0"),
+}
+# Which of JOINS' columns each security a network may ask needs
+# (helper_protocol.SECURITIES); any other asks nothing beyond WPA2.
+NEEDS = {helper_protocol.WPA3_ONLY: "wpa3_only", helper_protocol.WPA2_PMF: "pmf_required"}
+
+
+class Asks(NamedTuple):
+    """What a security asks, said for the person: after "your Wi-Fi ", and
+    what to set on the router so that every firmware joins it."""
+    words: str
+    fix: str
+
+
+ASKS = {
+    helper_protocol.WPA3_ONLY: Asks("offers WPA3 alone", "Set your router to accept WPA2 too (often called WPA2/WPA3 "
+                                    "or transition mode)"),
+    helper_protocol.WPA2_PMF: Asks("requires protected management frames (PMF, or 802.11w)",
+                                   "Set your router's protected management frames to optional rather than required"),
 }
 FIRMWARE_JSON = Path(__file__).resolve().parents[2] / "artifacts" / "firmware.json"
 # What each firmware is called, in what the person reads.
@@ -94,11 +130,14 @@ HOME_WIFI = "home_wifi"
 UNKNOWN = "unknown"
 
 
-def joins_wpa3_only(firmware: str, chip: str) -> bool | None:
-    """Whether `firmware` on `chip` joins a network that offers WPA3 alone:
-    None where that is not known, or the table has no entry."""
-    entry = JOINS_WPA3_ONLY.get((firmware, chip))
-    return entry.joins if entry else None
+def joins(firmware: str, chip: str, security: str | None) -> bool | None:
+    """Whether `firmware` on `chip` joins a network that asks `security`: True
+    where it asks nothing beyond WPA2 (NEEDS); None where that is not known,
+    or the table has no entry."""
+    if security not in NEEDS:
+        return True
+    entry = JOINS.get((firmware, chip))
+    return getattr(entry, NEEDS[security]) if entry else None
 
 
 def _release(version: str) -> tuple[int, ...]:
@@ -122,17 +161,17 @@ def pinned(pins: dict[str, Any], firmware: str, chip: str, field: str) -> set[st
 
 
 def unchecked(pins: dict[str, Any] | None = None) -> list[str]:
-    """What the WPA3 table says of a release older than firmware.json (`pins`,
+    """What the Wi-Fi table says of a release older than firmware.json (`pins`,
     else the file's) now pins: each such entry, said for whoever moved the pin,
     to be read again before the table is trusted for it."""
     if pins is None:
         pins = json.loads(FIRMWARE_JSON.read_text(encoding="utf-8"))
     said = []
-    for (firmware, chip), entry in JOINS_WPA3_ONLY.items():
+    for (firmware, chip), entry in JOINS.items():
         for version in sorted(pinned(pins, firmware, chip, entry.field)):
             if _release(version) > _release(entry.version):
-                said.append(f"{NAMES[firmware]} on the {chip}: the WPA3 table (tools/autoflash/wifi_security.py, "
-                            f"JOINS_WPA3_ONLY) was checked against {entry.field} {entry.version}, and "
+                said.append(f"{NAMES[firmware]} on the {chip}: the Wi-Fi table (tools/autoflash/wifi_security.py, "
+                            f"JOINS) was checked against {entry.field} {entry.version}, and "
                             f"artifacts/firmware.json now pins {version}: check the entry again, then record "
                             f"{version} in it.")
     return said
@@ -145,32 +184,33 @@ def refusal(firmware: str, chip: str, security: str | None, device: str, source:
     known among it. What to do next depends on where the run began
     (`source`): from Sonoff's firmware the run asks for the firmware again
     (forget_choice), from another it is begun again with --new."""
-    joins = joins_wpa3_only(firmware, chip)
-    if firmware not in NAMES or security != helper_protocol.WPA3_ONLY or joins:
+    joined = joins(firmware, chip, security)
+    if firmware not in NAMES or joined:
         return None
-    others = [NAMES[other] for (other, on), entry in JOINS_WPA3_ONLY.items() if on == chip and entry.joins]
+    asks = ASKS[security]
+    others = [NAMES[other] for (other, on) in JOINS if on == chip and joins(other, chip, security)]
     again = "run this again" if source == "sonoff" else "run this again with --new"
-    return (f"your Wi-Fi offers WPA3 alone, which {NAMES[firmware]} on the {device} "
-            f"{'cannot join' if joins is False else 'is not known to join'}. Nothing of {NAMES[firmware]} has "
-            "been written, and the device stays on its installer. Set your router to accept WPA2 too (often "
-            "called WPA2/WPA3 or transition mode) and run this again"
+    return (f"your Wi-Fi {asks.words}, which {NAMES[firmware]} on the {device} "
+            f"{'cannot join' if joined is False else 'is not known to join'}. Nothing of {NAMES[firmware]} has "
+            f"been written, and the device stays on its installer. {asks.fix} and run this again"
             + (f"; or {again} and choose {' or '.join(others)}, which joins it" if others else ""))
 
 
 # The question an attended run asks where the firmware is not known to join
-# a network offering WPA3 alone (Checked.joins None): no is the default, so an
-# unattended run takes it and stops (prompts.ask_yes_no).
+# the network (JOINS' column None): no is the default, so an unattended run
+# takes it and stops (prompts.ask_yes_no).
 NOT_KNOWN = "Go on with {firmware} all the same"
 
 
-def go_on_unknown(firmware: str, device: str) -> bool:
+def go_on_unknown(firmware: str, device: str, security: str) -> bool:
     """Whether the person goes on with `firmware`, not known to join a network
-    offering WPA3 alone: warned, and asked, no the default."""
-    prompts.warning_box("Your Wi-Fi offers WPA3 alone", [
+    that asks `security` (one of ASKS): warned, and asked, no the default."""
+    asks = ASKS[security]
+    prompts.warning_box(f"Your Wi-Fi {asks.words}", [
         f"Nobody has yet seen {NAMES[firmware]} on the {device} join such a network.",
         "If it cannot, the device will not answer once it is installed, and",
-        "may need a serial cable. Setting your router to accept WPA2 too",
-        "(WPA2/WPA3, or transition mode) avoids it.",
+        "may need a serial cable.",
+        f"{asks.fix} avoids it.",
     ])
     return prompts.ask_yes_no(NOT_KNOWN.format(firmware=NAMES[firmware]), default=False)
 
@@ -208,9 +248,10 @@ def forget_choice(ctx: Context, firmware: str) -> None:
 def require_joinable(ctx: Context, helper: Helper) -> None:
     """Stop the run, before anything of the firmware it goes to is written,
     where the network the helper is on - or, where it is on none, the last it
-    was given, joined or not - offers WPA3 alone and that firmware cannot
-    join one (refusal). Where it is not known to (Checked.joins None), an
-    attended run warns and asks, no the default; an unattended run stops. A
+    was given, joined or not - asks what that firmware cannot join (refusal):
+    WPA3 alone, or protected management frames required. Where it is not
+    known to (JOINS' column None), an attended run warns and asks, no the
+    default; an unattended run stops. A
     helper that says nothing of either is let go on. Stopped, the run's
     firmware choice is forgotten where nothing of it is written
     (forget_choice). What the helper said, and whether the run stops for it,
@@ -223,7 +264,7 @@ def require_joinable(ctx: Context, helper: Helper) -> None:
         home = given = None
     said = home or given
     why = refusal(firmware, kind.chip, said, kind.name, runs.run_source(ctx.state))
-    if why and joins_wpa3_only(firmware, kind.chip) is None and go_on_unknown(firmware, kind.name):
+    if why and joins(firmware, kind.chip, said) is None and go_on_unknown(firmware, kind.name, said):
         why = None
     ctx.state.set_input(HOME_WIFI, {"security": said or UNKNOWN, "refused": why is not None})
     if why:

@@ -936,7 +936,11 @@ static wifi_ap_record_t s_scanned[8];
 
 /* A blocking scan for the name.  Not joined, the station's try is stopped
  * first: a scan is refused while it connects.  Joined, it scans beside the
- * link, which stays up. */
+ * link, which stays up.  ESP-IDF's scan records have no MFPR, and no public
+ * call gives a scanned access point's RSN element, so a network requiring
+ * protected management frames reads as its auth mode says, WPA2 or
+ * WPA2/WPA3 (helper_platform.h allows it: this helper and every final on an
+ * ESP32 or ESP32-C3 join one). */
 int plat_wifi_scan(const wifi_details_t *network, wifi_security_t *found, int most)
 {
     if (s_sta_ip == 0) {

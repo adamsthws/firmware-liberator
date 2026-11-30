@@ -1116,6 +1116,104 @@ from each final firmware to the other as before:
   the helper as `tools/beken/fal.py` reads it, its download partition
   `0x286000+0x15A000`, the layout's.
 
+### Protected management frames and WPA3
+
+Whether OpenBeken 1.18.320 and ESPHome 2026.10.0 (LibreTiny 1.13.0) on the
+BK7238 join a network that requires protected management frames (PMF,
+802.11w: RSN capabilities MFPC and MFPR, `0x00C0`), or one offering WPA3
+alone (SAE). The tool goes by the answer before it writes either
+(`JOINS` in `tools/autoflash/wifi_security.py`): PMF required, yes for both;
+WPA3 alone, not known, so an attended run asks and an unattended one stops.
+Nothing here ran on a real device.
+
+**Both link the same prebuilt Wi-Fi.** OpenBeken (its SDK submodule, building
+with the SDK's `sys_config_bk7238.h`) and LibreTiny (which takes
+`framework-beken-bdk` 3.0.78 for the BK7238, not the 3.0.33 its
+`platform.json` names) link byte-identical `libsupplicant_bk7238.a` (the
+wpa_supplicant 2.9 port) and `librwnx_bk7238.a`; neither builds the
+supplicant from source. Both configurations set `CFG_WPA3 1` and
+`CFG_IEEE80211W 1`, which give the supplicant `CONFIG_SAE` and
+`CONFIG_IEEE80211W`.
+
+**PMF, read in the blobs:**
+
+- **Every join offers MFPC.** `wpa_config_set_network_defaults` stores 1
+  (optional) in the network's `ieee80211w`, `wpas_get_ssid_pmf` returns it as
+  it is, and `wpa_gen_wpa_ie` sets MFPC in the association's RSN element from
+  it, with the group management cipher after it; `wlan_sta_set` sets no PMF
+  field, so nothing on either final's path changes the default
+  (disassembled `config.o`, `wpa_supplicant.o`, `wpa_ie.o`).
+- **The IGTK and BIP are handled end to end.** The supplicant has
+  `ieee80211w_set_keys` and the IGTK KDE; the driver glue maps the IGTK to
+  "BIP", which `hostapd_intf.c` installs as AES-CMAC under `CFG_MFP` (set
+  from `CFG_IEEE80211W`), and `wpa_send_assoc_req` asks the MAC for
+  `MFP_IN_USE`. The MAC library has `mfp.o` (robust frames, protection,
+  MIC) and `mfp_bip.o` (BIP in software), and SA Query (`sme_sa_query_rx`).
+
+**PMF, seen in the emulator.** An access point that advertises `0x00C0`
+and BIP and refuses a station without MFPC (status 31), made by changing
+about 60 lines of the Python Beken emulator's access point for the
+experiment (not kept), with an IGTK in message 3 of the four-way
+handshake, and, 20 s after it, one deauthentication:
+
+| | OpenBeken | ESPHome |
+|---|---|---|
+| Association | MFPC 1, MFPR 0, BIP-CMAC-128; accepted | the same |
+| Handshake with an IGTK | completes (`hapd_intf_add_key BIP`) | completes |
+| Address | leased, answers pings | leased |
+| Plain deauthentication, SA Query not answered | ignored; five SA Query requests about 205 ms apart, then it leaves (reason 2), as wpa_supplicant does | not run |
+| Plain deauthentication, SA Query answered | one request; stays joined | the same |
+| Protected deauthentication | obeyed, joins again | obeyed, joins again |
+
+On the unchanged WPA2 network both associate with MFPC 1, MFPR 0: they
+offer PMF to an access point that does not ask for it. A protected
+management frame has to reach the firmware as the MAC leaves it, its 8-byte
+CCMP header and room for the MIC still there: delivered without them,
+OpenBeken ignored the deauthentication and ESPHome's watchdog restarted the
+device just after the SA Query response, which is the emulator's model, not
+the firmware (inferred). What no emulator shows is the radio, and the MAC's
+own CCMP on robust frames.
+
+**WPA3 alone: not known.** `sae.o`, `dragonfly.o` and `sme.o`'s SAE commit
+are in the library, and the SAE strings in both firmwares. Against the
+bekensim access point, which advertises SAE but runs none (it refuses SAE
+authentication, status 13), both send a well-formed commit (group 19, 98
+bytes: hunting and pecking, not hash-to-element) and never get further:
+OpenBeken tries again some 30 times in 33 s, ESPHome three times and gives
+up ("Too many disconnect events"). No exchange has completed, on air or in
+an emulator.
+
+**Transition mode depends on SAE too.** On a network offering PSK and SAE,
+both finals choose SAE, and refused, keep to SAE for 30 s and more, never
+falling back to PSK (seen in bekensim, `--wifi-security mixed`). So joining
+a router in transition mode rests on SAE working on the real chip, as WPA3
+alone does. The tool still lets a run go on to either final on such a
+network: SAE is compiled in and starts as it should, and transition mode is
+common enough that refusing it would stop many runs on an unproven doubt. A
+real device settles it ([still open](#questions-still-open)).
+
+**What settles the rest**, in the emulator: an access point requiring PMF
+in bekensim (shared by its ESP8266 and Beken backends), and then SAE itself
+(P-256, hunting and pecking, the AKM 8 handshake) in its access point, with
+the standard's test vectors. On a device: a real S61 on each final against
+hostapd, networks `wpa_key_mgmt=WPA-PSK` with `ieee80211w=2`,
+`WPA-PSK SAE` with `ieee80211w=2`, `SAE` with `ieee80211w=2`, and
+`WPA-PSK SAE` with `ieee80211w=1`.
+
+**The helper reads what a network asks from LibreTiny's scan**, whose
+security type has no MFPR, so a network requiring PMF reads as `wpa2` or
+`wpa2/wpa3` there: allowed, as both finals join one. The SDK's own scan
+results, each access point's elements after it (`sr_get_scan_results`),
+cannot stand in, as read in the SDK's source. The BK7238 build
+(`CFG_WPA_CTRL_IFACE 1`) has its supplicant copy and release them
+(`wpa_hostapd_release_scan_rst`) before LibreTiny's scan-done handler runs,
+so they are gone by then; and any found there would be a newer scan's, which
+taking and releasing them would free from under the supplicant (their count
+0, 1, then 0 again). Where MFPR is wanted, the place to read it is the
+supplicant's own table of access points (`wpa_bss_get_bssid`,
+`wpa_bss_get_ie`), not the scan-done callback, whose one slot LibreTiny
+takes for its own.
+
 ### ESPHome in safe mode
 
 ESPHome's `safe_mode`, which the S61's ESPHome has with its defaults (ten
@@ -1650,6 +1748,12 @@ with `00 00 10 00 80 80 02 29`, then zeros.
 
 ## Questions still open
 
+- **Whether the finals join WPA3 alone, and transition mode, on a real
+  device.** Both send a well-formed SAE commit, and on a transition-mode
+  network use SAE alone; no SAE exchange has completed anywhere. A real S61
+  on each final against hostapd's four networks
+  ([above](#protected-management-frames-and-wpa3)) settles it, PMF required
+  among them, which so far rests on the blobs and the emulator.
 - **Whether a real device answers as the emulator does:** `/api/flash` returning
   raw flash on a Beken device, and stock's checks of a rebuilt image. No real
   Beken device has been converted.

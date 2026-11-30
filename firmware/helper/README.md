@@ -404,8 +404,10 @@ wrong, no address given, nothing reached it there), and the page says the
 same, declaring UTF-8 so that a name typed on it comes as the computer would
 send it.
 
-What a network asks to join follows in brackets (`security_text`): `open`,
-`wep`, `wpa`, `wpa2`, `wpa2/wpa3`, or `wpa3-only` for WPA3 alone, after the
+What a network asks to join follows in brackets (`core_security_text`):
+`open`, `wep`, `wpa`, `wpa2`, `wpa2/wpa3`, `wpa2-pmf` for WPA2 with protected
+management frames required (SAE beside it or not), or `wpa3-only` for WPA3
+alone, after the
 home network's address (`home network: joined 192.168.99.50 (wpa2)`) and
 after what details given came to (`wifi given: not joined: refused, the
 password may be wrong (wpa3-only)`), and nothing where the platform cannot
@@ -414,28 +416,42 @@ from the link joined, which says what was negotiated - SAE, on a router in
 transition mode - not what the network asks: the core takes the least any of
 its access points asks (`least_security`), so one offering WPA2 or WPA3, or
 one WPA2 beside another WPA3 alone, is `wpa2/wpa3`, and `wpa3-only` only
-where every one asks it. Joined, the scan is made the first time `/status`
-is asked, the link kept up, and kept until the station is set to join again;
+where every one asks it; one requiring protected management frames ranks
+between them (`security_rank`, never the kinds' values). An access point's RSN
+element is read by one function in the core for every layer that can see it
+(`core_rsn_security`, strictly: anything it cannot be sure of is nothing):
+the ESP8266's from its beacons. ESP-IDF's and LibreTiny's scans give no RSN
+element, so there a network requiring protected management frames reads as
+`wpa2` or `wpa2/wpa3`, which `plat_wifi_scan`'s contract in
+`core/helper_platform.h` allows only where the helper and every final on its
+chips join one. Joined, the scan is made the first time `/status` is asked,
+the link kept up, and kept until the station is set to join again;
 a try that did not join stops the station and scans, so it is said even of
 details that never joined. The page says it in words ("the network asks for
 WPA3 alone"). The helper decides nothing by it: some firmware the computer
 installs cannot join a network offering WPA3 alone, and the computer refuses
 it before anything of it is written (`tools/autoflash/wifi_security.py`, its
 table and the evidence beside it). A platform whose own Wi-Fi cannot join one
-sets `HELPER_JOINS_WPA3` to 0, and a try of such a network then says so
-(`not joined: it offers WPA3 alone, which this helper cannot join`), as its
-station's own reason would not. A leave of its own (`WIFI_REASON_ASSOC_LEAVE`, Wi-Fi stopped to
-change networks) is no reason a try did not join: its event can come late. The details are kept in memory only, never in flash
-(before the backup nothing of Sonoff's may change), so a restart forgets
-them and the computer gives them again; neither the name nor the password is
-logged or sent back. It tries them on one radio, its own network down
-meanwhile, as 4.4.1 found the two together unreliable; so the computer learns
-what came of them by finding the helper on the home network, or back on its
-own and reading `/status` there. The helper still raises its own network
-after `STA_WINDOW_MS` without an address on the home network, and tries the
-home network again every `HOME_RETRY_EVERY_MS` while nobody is joined to it:
-the tool joins it within that time and goes on through it or gives it the
-Wi-Fi, so neither needs changing.
+sets `HELPER_JOINS_WPA3` to 0, and one whose own Wi-Fi cannot join a network
+requiring protected management frames sets `HELPER_JOINS_PMF` to 0. Such a
+helper scans a network as it starts to join it - details given, the home
+network at start-up, each retry from its own network - and one it cannot join
+is said at once and not tried (`not joined: it offers WPA3 alone, which this
+helper cannot join`, or `it requires protected management frames`), its own
+network back after one scan rather than a whole try, as its station's own
+reason would not say why (`cannot_join`). A leave of its own
+(`WIFI_REASON_ASSOC_LEAVE`, Wi-Fi stopped to change networks) is no reason a
+try did not join: its event can come late. The details are kept in memory
+only, never in flash (before the backup nothing of Sonoff's may change), so a
+restart forgets them and the computer gives them again; neither the name nor
+the password is logged or sent back. It tries them on one radio, its own
+network down meanwhile, as 4.4.1 found the two together unreliable; so the
+computer learns what came of them by finding the helper on the home network,
+or back on its own and reading `/status` there. The helper still raises its
+own network after `STA_WINDOW_MS` without an address on the home network, and
+tries the home network again every `HOME_RETRY_EVERY_MS` while nobody is
+joined to it: the tool joins it within that time and goes on through it or
+gives it the Wi-Fi, so neither needs changing.
 
 5.0.0 is built for size (`sdkconfig.defaults`: `-Os`, logs at warnings but its
 own, no IPv6 or enterprise Wi-Fi, no IRAM speed-ups, newlib's small printf),
@@ -480,9 +496,10 @@ builds already link; and what a platform short of room may leave out,
 `HELPER_RESTART_AGAIN` (`POST /restart?again=1` and `?into=`) and
 `HELPER_PAGE` (the page at `/`: the computer knows the helper by `/status`'s
 first line, page or none, `setup_network.helper_answers`); and
-`HELPER_JOINS_WPA3`, 0 where its own Wi-Fi joins no network offering WPA3
-alone. The host tests build the core once as such a platform would, and once
-on a made-up flash of another size (`FAKE_FLASH_SIZE`).
+`HELPER_JOINS_WPA3` and `HELPER_JOINS_PMF`, 0 where its own Wi-Fi joins no
+network offering WPA3 alone, or none requiring protected management frames.
+The host tests build the core once as such a platform would, and once on a
+made-up flash of another size (`FAKE_FLASH_SIZE`).
 
 **One HTTP server, the core's own** (`core/helper_http_sockets.c`, over
 lwIP's sockets), on every chip. LibreTiny's WebServer reads a body whole into

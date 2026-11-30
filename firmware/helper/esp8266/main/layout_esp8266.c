@@ -570,7 +570,6 @@ void plat_info_slots(info_t *info)
 #define ELEMENT_RSN 48
 #define ELEMENT_VENDOR 221
 #define CAPABILITY_PRIVACY 0x0010
-#define RSN_MFP_REQUIRED 0x0040
 
 /* Whether the element at `at`, cut off by the end of what was heard, is one
  * that says a network is protected: an RSN element, or a vendor element
@@ -597,46 +596,9 @@ wifi_security_t layout_security(const uint8_t *elements, size_t length, uint16_t
         if (id == ELEMENT_VENDOR && size >= 4 && memcmp(body, "\x00\x50\xf2\x01", 4) == 0) {
             wpa = true;
         }
-        if (id != ELEMENT_RSN || size < 2) {
-            continue;
+        if (id == ELEMENT_RSN) {
+            return core_rsn_security(body, size);
         }
-        /* version, group cipher, pairwise ciphers, key managements, then the
-         * capabilities */
-        size_t cursor = 2 + 4;
-        if (cursor + 2 > size) {
-            return SECURITY_UNKNOWN;
-        }
-        cursor += 2 + 4 * (size_t)(body[cursor] | body[cursor + 1] << 8);
-        if (cursor + 2 > size) {
-            return SECURITY_UNKNOWN;
-        }
-        const size_t managements = (size_t)(body[cursor] | body[cursor + 1] << 8);
-        cursor += 2;
-        bool psk = false, sae = false;
-        for (size_t i = 0; i < managements && cursor + 4 <= size; i++, cursor += 4) {
-            if (memcmp(body + cursor, "\x00\x0f\xac", 3) != 0) {
-                continue;
-            }
-            const uint8_t type = body[cursor + 3];
-            psk = psk || type == 2 || type == 4 || type == 6; /* PSK, FT-PSK, PSK-SHA256 */
-            sae = sae || type == 8 || type == 9;              /* SAE, FT-SAE */
-        }
-        const uint16_t rsn_caps = cursor + 2 <= size ? (uint16_t)(body[cursor] | body[cursor + 1] << 8) : 0;
-        const bool required = (rsn_caps & RSN_MFP_REQUIRED) != 0;
-        /* Offering SAE and requiring protected management frames, it takes
-         * no station without them, as it takes none without SAE: WPA3 to
-         * one that has neither.  PSK alone, requiring them, is a kind of its
-         * own: no ESP8266 firmware joins it. */
-        if (sae && (!psk || required)) {
-            return SECURITY_WPA3;
-        }
-        if (sae) {
-            return SECURITY_WPA2_WPA3;
-        }
-        if (psk && required) {
-            return LAYOUT_SECURITY_WPA2_PMF;
-        }
-        return psk ? SECURITY_WPA2 : SECURITY_UNKNOWN;
     }
     /* No RSN element whole in what was heard.  The privacy bit, in the fixed
      * fields and so always heard, is set for WEP, any WPA, RSN or OWE, and
@@ -657,26 +619,6 @@ wifi_security_t layout_security(const uint8_t *elements, size_t length, uint16_t
         return SECURITY_OPEN;
     }
     return short_of_end ? SECURITY_UNKNOWN : SECURITY_WEP;
-}
-
-const char *layout_security_name(wifi_security_t security)
-{
-    switch (security) {
-    case SECURITY_OPEN:
-        return "open";
-    case SECURITY_WEP:
-        return "wep";
-    case SECURITY_WPA:
-        return "wpa";
-    case SECURITY_WPA2:
-        return "wpa2";
-    case SECURITY_WPA2_WPA3:
-        return "wpa2/wpa3";
-    case SECURITY_WPA3:
-        return "wpa3";
-    default:
-        return "unknown";
-    }
 }
 
 /* The frame check sequence the rx_ctrl length counts after the frame: the

@@ -29,7 +29,7 @@ class SavePinsTests(unittest.TestCase):
             self.assertEqual(json.loads(path.read_text(encoding="utf-8")), pins)
         said = [call.args[0] for call in printed.call_args_list]
         self.assertEqual(len(said), 1, said)
-        self.assertTrue(said[0].startswith("WPA3: Tasmota on the esp32: the WPA3 table"), said[0])
+        self.assertTrue(said[0].startswith("Wi-Fi: Tasmota on the esp32: the Wi-Fi table"), said[0])
         self.assertIn("check the entry again", said[0])
 
 

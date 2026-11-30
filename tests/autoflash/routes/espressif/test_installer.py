@@ -625,6 +625,16 @@ class GiveInstallerWifiTests(unittest.TestCase):
                       "join; set your router to accept WPA2 too (often called WPA2/WPA3 or transition mode), or "
                       "give it another network.", self.told)
 
+    def test_not_joined_as_its_network_requires_protected_management_frames_it_says_what_to_do(self):
+        # A helper whose own Wi-Fi joins no such network (HELPER_JOINS_PMF 0).
+        from tools.autoflash import helper_protocol
+        helper = self.Helper([None], given=(helper_protocol.GIVEN_PMF_REQUIRED,))
+        found, *_ = self.give(helper, held=("Home-2G", "a secret"))
+        self.assertIsNone(found)
+        self.assertIn("    The installer is not on 'Home-2G': it requires protected management frames, which the "
+                      "installer cannot join; set your router's protected management frames (PMF, or 802.11w) to "
+                      "optional rather than required, or give it another network.", self.told)
+
     def test_joined_late_it_is_found_as_this_computer_waits_to_join_its_network(self):
         found, *_ = self.give(self.Helper([None]), held=("Home-2G", "a secret"), back=("192.0.2.53",))
         self.assertEqual(found, "192.0.2.53")
