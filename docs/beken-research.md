@@ -1060,10 +1060,11 @@ build and the emulator showed:
   (esphome/esphome#18646's bug). So the helper, as every ESPHome build for the
   BK7238 (ESPHome's libretiny component), is built with `CFG_SUPPORT_BLE=0`
   (`custom_options.sys_config#h`), and its image is 148 KB smaller for it.
-- **Its rt_ota image is 372,672 bytes**, 545,284 raw (520,416 and 752,268
-  with BLE), with 154 KB of the chip's 256 KiB of RAM taken by its static data,
-  the 64 KiB write block among it. The download slot holds 1,409,024 bytes
-  before the run's record in its last two sectors, so 1,036,352 are to spare
+- **Its rt_ota image is 375,888 bytes** at 5.0.0 (372,672 when first built,
+  545,284 raw then, and 520,416 and 752,268 with BLE), with 154 KB of the
+  chip's 256 KiB of RAM taken by its static data, the 64 KiB write block among
+  it. The download slot holds 1,409,024 bytes before the run's record in its
+  last two sectors, so 1,033,136 are to spare
   (`update_firmware.py bk7238 bridge` says it as it builds); Sonoff's own
   app, as `stock_app.stock_rbl` packs it from the public dump, is 949,104 (its
   own LZMA image 828,864), the largest image a route puts there.
