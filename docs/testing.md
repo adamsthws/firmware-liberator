@@ -1339,6 +1339,8 @@ above):
 | FAIL-BACKUP-LINE | a run from a converted device reported no Sonoff backup though its converting run took one, or reported one on a computer without; a run that read the device for one once Sonoff's firmware was written over (carried on elsewhere, or begun again with `--new` on a computer without) must report Partial |
 | FAIL-IDENTITY | a run back to Sonoff with no backup did not report the identity as the device's own |
 | LEFTOVER | converted, but the run left a firewall rule, a helper or the tool itself running |
+| OOM-KILLED | the kernel killed a process of the emulator's for its memory cap (`emu.sh`), as its container's memory events count it, or QEMU was killed with no power cut, as the board says on its serial port: whatever followed proves nothing of the fault, so a batch runs it again; the verdict it would have had is in its notes. An Espressif emulator at its cap is not one killed: page cache fills the cap too, and the kernel takes it back first. On Docker with cgroup v1 the container has no memory events, so a kill is seen only where QEMU was killed in a container started again, from its serial output; a batch says so once, and each scenario's notes say `memory_events` unread |
+| OOM-CAP-TOO-LOW | OOM-KILLED a second time: the cap is too low for this scenario, so a batch takes it as done rather than run it into the cap every time. Raise `memory` in `emu.sh` for its chip, or set `AUTOFLASH_EMU_MEMORY` for a batch, and take its rows out of `results.jsonl` for a batch to run it again |
 | HARNESS-ERROR | the suite itself failed: its error is kept with the result |
 
 **FAIL-CHECKS.** `Checks: False` in the report means the relay did not switch

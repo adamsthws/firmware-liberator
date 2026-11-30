@@ -15,6 +15,8 @@ from tools.autoflash.routes import espressif
 from tools.espressif.emulator import fault_suite as fs
 
 MAC = "12:34:56:ab:cd:ef"
+# A command in the emulator that answered nothing, as sh() gives it.
+ANSWERED = mock.Mock(returncode=0, stdout="", stderr="")
 
 
 class NameProblemTests(unittest.TestCase):
@@ -2373,7 +2375,7 @@ class KeptLogsTests(unittest.TestCase):
         sc.carried = {fs.fault_verdicts.filed_as(run): len(self.EARLIER), fs.fault_verdicts.filed_as(run.parent / "events.jsonl"): len(self.SAVED_EVENTS)}
         sc.memory = mock.Mock(note=mock.Mock(return_value={}))
         with mock.patch.object(fs, "RESULTS", tmp / "results.jsonl"), mock.patch.object(fs, "LOGS", tmp / "logs"), \
-                mock.patch.object(fs, "sh"), mock.patch.object(sc, "leftovers", return_value=[]), \
+                mock.patch.object(fs, "sh", return_value=ANSWERED), mock.patch.object(sc, "leftovers", return_value=[]), \
                 mock.patch.object(sc, "names_seen", return_value=([], [])), \
                 mock.patch.object(sc, "dhcp_log", return_value="DHCPACK(tap0) 192.168.60.50 12:34:56:ab:cd:ef\n"), \
                 mock.patch.object(sc, "template_ok", return_value=True), \
@@ -2422,7 +2424,7 @@ class EndChecksTests(unittest.TestCase):
     def verdict(self, checks, relay=None, target="sonoff", route="esphome>sonoff",
                 result="Converted", runs="--- a run\n", fault="deviceoff", arg=1, step="R1", release=None,
                 meter="On: 230 V, 100 W; off: 0 V, 0 W", serial="", then=None, backup=False, logged="", putback=None,
-                events=(), notes=None, now=(None, None), final=None):
+                events=(), notes=None, now=(None, None), final=None, memory_events="oom_kill 0\n", earlier=()):
         # Back on Sonoff's the relay is switched through eWeLink; on any other
         # firmware the S60's emulated meter confirms it.
         relay = relay or ("Switches (through eWeLink)" if target == "sonoff" else "Switches (meter confirms)")
@@ -2451,14 +2453,54 @@ class EndChecksTests(unittest.TestCase):
                 (run.parents[2] / "sonoff-backup").mkdir()
             sc.memory = mock.Mock(note=mock.Mock(return_value={}))
             sc.notes.update(notes or {})
+            (tmp / "results.jsonl").write_text("".join(json.dumps(dict(sc.sc, verdict=verdict)) + "\n"
+                                                       for verdict in earlier), encoding="utf-8")
             with mock.patch.object(fs, "RESULTS", tmp / "results.jsonl"), mock.patch.object(fs, "LOGS", tmp / "logs"), \
                     mock.patch.object(sc, "esphome_now", return_value=now), \
-                    mock.patch.object(fs, "sh"), mock.patch.object(sc, "leftovers", return_value=[]), \
+                    mock.patch.object(fs, "sh", return_value=mock.Mock(returncode=0, stdout=memory_events, stderr="")), \
+                    mock.patch.object(sc, "leftovers", return_value=[]), \
                     mock.patch.object(sc, "names_seen", return_value=([], [])), \
                     mock.patch.object(sc, "dhcp_log", return_value=""), \
                     mock.patch.object(sc, "template_ok", return_value=True), \
                     mock.patch.object(sc, "release_of", return_value=release):
                 return sc.finish([(0, result)], None)
+
+    def test_a_scenario_whose_emulator_was_killed_for_its_memory_cap_is_said_so(self):
+        # Seen: C3 containers at their 256 MiB cap in three D5w@inside runs,
+        # which a cap reached alone does not show were killed.
+        killed = "low 0\nhigh 0\nmax 12\noom 1\noom_kill 1\n"
+        row = self.verdict("True", memory_events=killed)
+        self.assertEqual((row["verdict"], row["notes"]["oom_kills"], row["notes"]["verdict_before_oom"]),
+                         ("OOM-KILLED", 1, "PASS"))
+        self.assertEqual(self.verdict("True", memory_events="max 12\noom 0\noom_kill 0\n")["verdict"], "PASS")
+        # A container started again since: QEMU killed with no power cut, as its serial output says.
+        said = ("board: QEMU was killed by SIGKILL, not a restart of the device's own: the container over its "
+                "memory cap (emu.sh), most likely\n===== device restarted itself 2026-11-29 10:00:00 =====\n")
+        self.assertEqual(self.verdict("True", serial=said)["verdict"], "OOM-KILLED")
+        cut = said.replace("restarted itself", "powered off")
+        self.assertEqual(self.verdict("True", serial=cut)["verdict"], "PASS")
+
+    def test_one_killed_for_its_cap_again_says_the_cap_is_too_low_and_is_not_run_again(self):
+        # Run again in every batch, one that always reaches its cap would never settle.
+        killed = "oom_kill 1\n"
+        self.assertEqual(self.verdict("True", memory_events=killed, earlier=["FAIL"])["verdict"], "OOM-KILLED")
+        row = self.verdict("True", memory_events=killed, earlier=["OOM-KILLED", "FAIL"])
+        self.assertEqual((row["verdict"], row["notes"]["verdict_before_oom"]), (fs.OOM_AGAIN, "PASS"))
+        self.assertIn("too low", row["notes"]["oom"])
+        self.assertTrue(fs.fault_verdicts.done(row))
+        self.assertEqual(self.verdict("True", memory_events=killed, earlier=["OOM-KILLED"])["verdict"], fs.OOM_AGAIN)
+        self.assertEqual(self.verdict("True", earlier=["OOM-KILLED"])["verdict"], "PASS")
+
+    def test_memory_events_that_cannot_be_read_are_said_once_and_noted(self):
+        # Docker on cgroup v1: no memory.events, so no kill would be counted.
+        fs.MEMORY_EVENTS_UNREAD.clear()
+        with mock.patch("builtins.print") as printed:
+            rows = [self.verdict("True", memory_events=""), self.verdict("True", memory_events="")]
+        self.assertEqual([row["verdict"] for row in rows], ["PASS", "PASS"])
+        self.assertIn("unread", rows[1]["notes"]["memory_events"])
+        said = [c.args[0] for c in printed.call_args_list if fs.MEMORY_EVENTS in str(c.args[0])]
+        self.assertEqual(len(said), 1)
+        self.assertNotIn("memory_events", self.verdict("True")["notes"])
 
     def test_a_run_whose_relay_switched_passes(self):
         self.assertEqual(self.verdict("True")["verdict"], "PASS")

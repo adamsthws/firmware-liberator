@@ -637,8 +637,11 @@ def verdict(row: dict) -> str:
 # The verdicts a batch takes as done, and does not run again: a pass, a
 # packet to change that the step never sent (NO-TRAFFIC), which a run again
 # would find the same, and a device left unable to start by a cut its flash
-# shows landed inside the bootloader's or the table's write (EXPECTED-BRICK).
-DONE = frozenset({"PASS", "NO-TRAFFIC", "EXPECTED-BRICK"})
+# shows landed inside the bootloader's or the table's write (EXPECTED-BRICK);
+# and an Espressif emulator killed for its memory cap a second time
+# (OOM-CAP-TOO-LOW), which a batch would only run into its cap again: it waits
+# for someone to raise the cap.
+DONE = frozenset({"PASS", "NO-TRAFFIC", "EXPECTED-BRICK", "OOM-CAP-TOO-LOW"})
 # A row's mark that its fault was brought at a point of its run
 # (tools/repo/fault_points.py): a row without, from before, had it timed by a
 # share of the step's usual length, and is not taken as done (done).
