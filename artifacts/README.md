@@ -12,8 +12,8 @@ is rebuilt and named. Earlier files are in `git log --all -- artifacts/`.
 
 | File | Purpose | SHA-256 |
 |---|---|---|
-| `autoflash-bridge-esp32c3-5.0.0.ota` | [The bridge](#the-bridge) for an ESP32-C3, wrapped for the stock updater with the S60's model | `e21819930600358d9ad942ed9dea0111bd0d169b0c8fe24c5e38b0fa2f5b3308` |
-| `autoflash-bridge-esp32-5.0.0.bin` | The bridge for a classic ESP32, as a plain app the run wraps for each device's model | `ce0a4275012e246d08b49485f3b56a4fddd1aceadad827951240017d06f42279` |
+| `autoflash-bridge-esp32c3-5.0.0.ota` | [The bridge](#the-bridge) for an ESP32-C3, wrapped for the stock updater with the S60's model | `8c9b344c9ed9cfc78aeefcd1660eb40fa739199a9ad3feffc8f71fb1e6f7ec8f` |
+| `autoflash-bridge-esp32-5.0.0.bin` | The bridge for a classic ESP32, as a plain app the run wraps for each device's model | `38b17063450a24d796d5c8dd5a0fa258fc44e4ee55e8d380c8b152e91bdc4bad` |
 | `autoflash-bridge-bk7238-5.0.0.rbl` | The bridge for a BK7238 on the Beken SDK's 4 MB table (the S61's), on LibreTiny: the rt_ota image the stock updater writes into the download slot and the bootloader installs | `836e7801ce7ff9d5b75bdfca207525d8b76ebcc51d0150d0844859d65343c13e` |
 | `autoflash-bridge-esp8266-5.0.0-user1.bin` | The bridge for an ESP8266 (the S20's), linked to run from Sonoff's first app slot: the `ea` image Sonoff's own updater writes there when the device runs from the second | `2097b3b00147162d382c60f5627b1efd42b1e481147c1c7d12a0f4b930080c4a` |
 | `autoflash-bridge-esp8266-5.0.0-user2.bin` | The same, linked to run from the second app slot, written there when the device runs from the first | `b2fd42649c9331ab576fef73fbfd3a576295df0ec6357bb4614d27dccefe7997` |

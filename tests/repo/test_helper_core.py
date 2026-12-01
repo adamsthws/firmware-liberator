@@ -290,6 +290,16 @@ class SourceTests(unittest.TestCase):
         self.assertNotIn("esp_http_server", cmake)
         self.assertNotRegex((ESPIDF.parent / "sdkconfig.defaults").read_text(encoding="utf-8"), r"(?m)^CONFIG_HTTPD_")
 
+    def test_each_familys_station_joins_the_strongest_access_point(self):
+        # ESP-IDF's default fast scan joins the first access point of the name
+        # it hears; LibreTiny's, given no channel or BSSID, leaves the choice
+        # to the SDK's supplicant, which ranks them by signal.
+        espidf = (ESPIDF / "platform_espidf.c").read_text(encoding="utf-8")
+        self.assertIn("s_station.sta.scan_method = WIFI_ALL_CHANNEL_SCAN;", espidf)
+        self.assertIn("s_station.sta.sort_method = WIFI_CONNECT_AP_BY_SIGNAL;", espidf)
+        libretiny = (LIBRETINY / "src/platform_libretiny.cpp").read_text(encoding="utf-8")
+        self.assertRegex(libretiny, r"WiFi\.begin\(ssid, password\[0\] != 0 \? password : NULL\);")
+
 
 if __name__ == "__main__":
     unittest.main()
