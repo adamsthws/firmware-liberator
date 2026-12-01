@@ -79,6 +79,11 @@ PINNED_EBOOT = "the pinned firmware's eboot"
 # Where Tasmota says its flash chip's id (Status 4, StatusMEM), the JEDEC id
 # as esp8266_seal reads it: "1440EF".
 TASMOTA_FLASH_ID = ("StatusMEM", "FlashChipId")
+# Where Tasmota says its free sketch space in KB (Status 4, StatusMEM):
+# ESP.getFreeSketchSpace() / 1024, from the app's end rounded up to a sector
+# to esp8266_tasmota.UPLOAD_END, so a whole number of KB (seen: 352 on the
+# pinned 16.0.0, 280 on tasmota-sensors).
+TASMOTA_FREE = ("StatusMEM", "Free")
 # The helper's app description, as layout_whole_ea finds it (ESP-IDF's
 # esp_app_desc_t: its magic, then its project name 48 bytes on), which
 # Sonoff's own firmware has none of.
@@ -174,6 +179,19 @@ def tasmota_flash_id(ctx: Context) -> int | None:
         return int(str(said[section][key]), 16)
     except (DeviceError, OSError, KeyError, TypeError, ValueError):
         return None
+
+
+def tasmota_upload_room(ctx: Context) -> int | None:
+    """The most bytes Tasmota's web page takes as an update, from the free
+    sketch space it says (Status 4, TASMOTA_FREE) less its spare sector
+    (esp8266_tasmota.upload_room's, from the app's size); None where it
+    says none."""
+    section, key = TASMOTA_FREE
+    try:
+        free = int(ctx.device.command("Status 4")[section][key])
+    except (DeviceError, OSError, KeyError, TypeError, ValueError):
+        return None
+    return free * 1024 - esp8266_tasmota.UPLOAD_GAP
 
 
 def chip_of(info: dict[str, str]) -> tuple[int, int]:
@@ -304,16 +322,37 @@ def installer_room_refusal(app_size: int, upload: int = INSTALLER_MOST) -> str |
 # Said where Tasmota refused the last send, after a restart, "Not enough
 # space": too little room to stage the installer, 307,200 bytes - a build
 # over 716,800 bytes, larger than the official 16.0.0 this tool installs,
-# which leaves 356,352 (esp8266_tasmota.upload_room). Tasmota minimal's
-# update fits where the build is up to 757,760 bytes, and the installer then
-# fits above minimal. The last send's words alone: the words
-# are also those of an upload error latched by one cut part way
-# (docs/espressif-research.md), which lives in RAM, so the restart before
-# the last send clears it, and an earlier send's, before that restart, says
-# nothing of the room. Only likely all the same.
-NO_ROOM = (". Refused so after a restart too, its build likely leaves too little room to take the installer as an "
-           "update: install Tasmota minimal (tasmota-minimal.bin.gz) through its own Firmware Upgrade page, then "
-           "run this again")
+# which leaves 356,352 (esp8266_tasmota.upload_room). The room is read from
+# Tasmota (tasmota_upload_room); where it is enough, the words are not the
+# room's, and nothing more is said. The way out is Tasmota's own update from
+# the official build's URL: unlike an upload, it falls back to Tasmota
+# minimal by itself where the build is too big, then takes the official
+# build, which leaves the installer room. Seen in the emulator from
+# tasmota-sensors; plain HTTP, as ESP8266 Tasmota fetches no https URL
+# (ROOM_DOCS). It cannot help a build leaving less room than minimal's
+# 263,670 bytes, over about 761,000 bytes: no official 1 MB build is. The
+# last send's words alone: the words are also those of an upload error
+# latched by one cut part way, which lives in RAM, so the restart before the
+# last send clears it, and an earlier send's, before that restart, says
+# nothing of the room.
+OFFICIAL_OTA_URL = "http://ota.tasmota.com/tasmota/release/tasmota.bin.gz"
+
+
+def no_room(room: int | None, needed: int) -> str:
+    """What is added to L2's stop where Tasmota said "Not enough space" on
+    the last send: the room it has for an update (tasmota_upload_room, None
+    where it said none) and the `needed` bytes of the installer, then what
+    to do; nothing where the room is enough."""
+    if room is not None and room >= needed:
+        return ""
+    if room is None:
+        why = "Its build likely leaves too little room for the installer"
+    else:
+        why = (f"Its build leaves {room:,} bytes for an update through its upload page; the installer "
+               f"needs {needed:,}")
+    return (f". {why}. On Tasmota's Firmware Upgrade page, under Use web server, set OTA Url to "
+            f"{OFFICIAL_OTA_URL} and press Start upgrade: Tasmota takes its minimal build first if it must, then "
+            "the official one. Then run this again")
 
 
 def step_helper_from_tasmota(ctx: Context) -> dict[str, Any]:
@@ -342,9 +381,9 @@ def step_helper_from_tasmota(ctx: Context) -> dict[str, Any]:
             ctx.device.upload_image(HELPER_FILE, image, timeout=UPLOAD_TIMEOUT)
         except UploadRefused as exc:
             if attempt == SENDS:
+                advice = no_room(tasmota_upload_room(ctx), len(image)) if "space" in exc.reason.lower() else ""
                 raise Abort(f"Tasmota did not take the installer, sent {SENDS} times, refusing it the last "
-                            f"({exc.reason}): it runs as before{NO_ROOM if 'space' in exc.reason.lower() else ''}") \
-                    from exc
+                            f"({exc.reason}): it runs as before{advice}") from exc
             output.tell(f"    Tasmota refused the installer ({exc.reason}): restarting it and sending again "
                         f"({attempt + 1} of {SENDS}).")
             tasmota.restart_tasmota(ctx, "the installer")

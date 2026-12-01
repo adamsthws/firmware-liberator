@@ -3,16 +3,17 @@ backup held to the device's chip, then written back by the installer started
 by eboot, boot.bin last (R1). Against the ESP8266 helper's stand-in of
 test_helper.py, after a made-up conversion; made-up images throughout."""
 import json
+import re
 import unittest
 from unittest import mock
 
 from tests.autoflash.routes.esp8266.test_helper import LAYOUT, RECORD_AT, Esp8266HelperTestCase, boot_bin
 from tests.autoflash.routes.esp8266.test_stock import MAC
 from tests.espressif.test_esp8266_stores import KEY, app
-from tools.autoflash import errors, helper_protocol, plans, records
+from tools.autoflash import errors, failures, helper_protocol, plans, records
 from tools.autoflash.routes import arrival
 from tools.autoflash.routes.esp8266 import helper, images, sonoff
-from tools.espressif import esp8266_boot, esp8266_seal
+from tools.espressif import esp8266_boot, esp8266_seal, esp8266_tasmota
 
 SECTOR = plans.SECTOR
 FLASH_ID = 0x1440EF
@@ -350,13 +351,59 @@ class FromTasmotaTests(SonoffBackTestCase):
                           "    Tasmota refused the installer (Upload buffer miscompare): restarting it and sending "
                           "again (3 of 3)."])
 
-    def test_no_room_for_the_installer_is_said_with_what_to_do_once_the_last_send_is_refused(self):
-        # "Not enough space" on the first send may be a latched error; still
-        # said after the restarts, the build likely leaves too little room.
-        result, *_ = self.restarted([sonoff.UploadRefused("Not enough space")] * sonoff.SENDS)
-        self.assertRegex(str(result), "Not enough space.*after a restart too.*likely.*tasmota-minimal.bin.gz"
-                                      ".*run this again")
+    def no_room_stop(self, free: int | None, image: int = 307_200) -> str:
+        """The run's stop where every send is refused "Not enough space",
+        Tasmota saying `free` KB in Status 4 (None: not saying it), the
+        installer `image` bytes long."""
+        said = {"FlashChipId": f"{FLASH_ID:06X}"} | ({} if free is None else {"Free": free})
+        self.ctx.device.command.return_value = {"StatusMEM": said}
+        self.ctx.device.upload_image.reset_mock()
+        with mock.patch.object(sonoff, "installer_image", return_value=bytes(image)):
+            result, *_ = self.restarted([sonoff.UploadRefused("Not enough space")] * sonoff.SENDS)
+        self.assertIsInstance(result, errors.Abort)
         self.assertEqual(self.ctx.device.upload_image.call_count, sonoff.SENDS)
+        return str(result)
+
+    def test_no_room_says_the_room_and_the_installers_size_then_tasmotas_own_update(self):
+        # tasmota-sensors 16.0.0 in the emulator: Status 4 Free 280, a
+        # 307,200-byte upload refused "Not enough space"; its own update from
+        # the official URL took minimal, then the official build.
+        stop = self.no_room_stop(280)
+        self.assertEqual(stop, "Tasmota did not take the installer, sent 3 times, refusing it the last (Not enough "
+                               "space): it runs as before. Its build leaves 282,624 bytes for an update through its "
+                               "upload page; the installer needs 307,200. On Tasmota's Firmware Upgrade page, under "
+                               "Use web server, set OTA Url to http://ota.tasmota.com/tasmota/release/tasmota.bin.gz "
+                               "and press Start upgrade: Tasmota takes its minimal build first if it must, then the "
+                               "official one. Then run this again")
+        self.ctx.device.command.assert_called_with("Status 4")
+        self.assertEqual(failures.classify(stop), "not-taken")
+
+    def test_no_room_unsaid_is_only_likely(self):
+        stop = self.no_room_stop(None)
+        self.assertRegex(stop, "it runs as before\\. Its build likely leaves too little room for the installer\\. "
+                               "On Tasmota's Firmware Upgrade page, under Use web server, set OTA Url to "
+                               + re.escape(sonoff.OFFICIAL_OTA_URL) + " .*Then run this again$")
+
+    def test_no_room_is_not_said_where_tasmota_has_the_room(self):
+        # The pinned 16.0.0 says 352 KB, 356,352 bytes for an upload: "Not
+        # enough space" there is not the room's (a failed flash write says it too).
+        self.assertEqual(self.no_room_stop(352), "Tasmota did not take the installer, sent 3 times, refusing it "
+                                                 "the last (Not enough space): it runs as before")
+        self.assertIn(sonoff.OFFICIAL_OTA_URL, self.no_room_stop(352, image=356_353))
+
+    def test_the_room_is_tasmotas_free_sketch_space_less_its_spare_sector(self):
+        # Free is getFreeSketchSpace() / 1024: the room upload_room gives the
+        # app's size, as in the emulator (16.0.0: 352; sensors: 280).
+        for app_size, free in ((667_056, 352), (739_088, 280)):
+            with self.subTest(app_size=app_size):
+                self.ctx.device.command.return_value = {"StatusMEM": {"Free": free}}
+                self.assertEqual(sonoff.tasmota_upload_room(self.ctx), esp8266_tasmota.upload_room(app_size))
+        for said in ({}, {"StatusMEM": {}}, {"StatusMEM": {"Free": "?"}}, None):
+            with self.subTest(said=said):
+                self.ctx.device.command.return_value = said
+                self.assertIsNone(sonoff.tasmota_upload_room(self.ctx))
+        self.ctx.device.command.side_effect = sonoff.DeviceError("no answer")
+        self.assertIsNone(sonoff.tasmota_upload_room(self.ctx))
 
     def test_no_room_is_judged_by_the_last_send_alone(self):
         # The first send's words, before any restart, may be a latched
@@ -368,7 +415,7 @@ class FromTasmotaTests(SonoffBackTestCase):
                 result, *_ = self.restarted([sonoff.UploadRefused(first)]
                                             + [sonoff.UploadRefused(last)] * (sonoff.SENDS - 1))
                 self.assertIsInstance(result, errors.Abort)
-                self.assertEqual("tasmota-minimal.bin.gz" in str(result), advised, str(result))
+                self.assertEqual(sonoff.OFFICIAL_OTA_URL in str(result), advised, str(result))
 
     def test_not_back_from_its_restart_the_run_stops_saying_it_runs_as_before(self):
         self.ctx.device.upload_image.side_effect = sonoff.UploadRefused("Not enough space")

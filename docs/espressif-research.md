@@ -1105,7 +1105,8 @@ same wrapper inside its
 On the way back from Tasmota to Sonoff's firmware, L2 uploads the installer
 to the web page of the Tasmota your device runs
 (`sonoff.step_helper_from_tasmota`). Whether it fits depends on how big
-that Tasmota is. Read from the source, not yet seen on a device:
+that Tasmota is. Read from the source, and seen in the ESP8266 emulator
+([below](#tasmotas-own-update-from-a-build-too-big-esp8266)):
 
 - **Where an upload is staged.** Tasmota 16.0.0 begins a web upload with
   `Update.begin((ESP.getFreeSketchSpace() - 0x1000) & ~0xFFF)`
@@ -1139,11 +1140,21 @@ that Tasmota is. Read from the source, not yet seen on a device:
   | `tasmota-sensors.bin` | 739,088 | 282,624 | refused |
   | `tasmota-zbbridge.bin` | 791,408 | 229,376 | refused |
 
-- **What L2 says when refused.** On a refusal after a restart it suggests
-  Tasmota minimal (`sonoff.NO_ROOM`): `tasmota-minimal.bin.gz` (263,670
-  bytes) fits above a build of up to 757,760 bytes, such as sensors, and
-  the installer fits above minimal with 339,968 to spare. It does not help
-  above that (zbbridge).
+  `tasmota-zbbridge.bin` is a 2 MB build (its header's size nibble 3), for
+  the Sonoff ZBBridge, not built for a 1 MB device: in the emulator, on 1 MB,
+  it never started, its SDK repeating `[E]sec 1fd error` (its settings
+  sector at 0x1FD000, past the flash's end). sensors is the largest official
+  1 MB build.
+
+- **What L2 says when refused.** On "Not enough space" after a restart it
+  reads the room from Tasmota's Status 4 (`StatusMEM.Free`, in KB, is
+  `ESP.getFreeSketchSpace() / 1024`, `support_command.ino` line 1035; the
+  room is that less 0x1000), says it beside the installer's size, and
+  points to Tasmota's own update from the official build's URL
+  (`sonoff.no_room`); where the room is enough, the words were not the
+  room's, and it says nothing more. Uploading `tasmota-minimal.bin.gz`
+  through the page, the earlier advice, fits above a build of up to 757,760
+  bytes only, and needs the file fetched by hand.
 - **A gzip installer would be the better fallback.** Compressed, the
   installer is about 212 KB (estimated: user1's `e9` image alone gzips to
   209,732 bytes), so it fits above a build of up to about 811,000 bytes,
@@ -1159,6 +1170,55 @@ that Tasmota is. Read from the source, not yet seen on a device:
   keep the wait for the quick-power-cycle erase (`until_update_safe`) before
   each send, since a gzip installer above a large build stages across
   0xF3000.
+
+#### Tasmota's own update from a build too big (ESP8266)
+
+Tasmota's `Upgrade` (on its Firmware Upgrade page, under "Use web server",
+the "OTA Url" field and "Start upgrade") falls back to Tasmota minimal by
+itself where the build it fetches does not fit (`support_tasmota.ino`
+lines 1403-1520 in 16.0.0): refused for room (`HTTP_UE_TOO_LESS_SPACE`), it
+sets `RtcSettings.ota_loader` and tries again with the minimal file's URL,
+made from the OTA URL by replacing the file name from its last `-`, or its
+extension, with `-minimal` (`tasmota.bin.gz` becomes
+`tasmota-minimal.bin.gz`, `tasmota-sensors.bin.gz` the same). Minimal,
+started, finds `ota_loader` still set in RTC memory (`OTA: Propagating
+upload`, line 1664) and fetches the OTA URL itself. Its `Upgrade` stages
+top-down, so a fetched file fits where its length, rounded up to a sector,
+is at most the free sketch space, `Free` × 1024, with no spare sector.
+
+Seen in the ESP8266 emulator (1 December 2026), official 16.0.0 builds on
+the S26 test flash at 1 MB, the files served over plain HTTP from the
+device's router under `/tasmota/release/`, as ota.tasmota.com lays them out,
+by the name `ota.tasmota.com` (its DNS answers every name with the router),
+on port 8000:
+
+- From `tasmota-sensors` (Status 4 `Free` 280: room for an upload 282,624),
+  a 307,200-byte upload, the installer's size, was refused "Not enough
+  space" (`UPL:` 11 s in). `Upgrade 1` with the OTA URL
+  `.../tasmota/release/tasmota.bin.gz`: `UPL: .../tasmota.bin.gz`, then 2 s
+  later `UPL: .../tasmota-minimal.bin.gz`, `Upgrade: Successful.
+  Restarting`, eboot's copy (`@cp:0`), `Tasmota Version
+  16.0.0(release-minimal)`, `OTA: Propagating upload`, `UPL:
+  .../tasmota.bin.gz`, a copy again, and `16.0.0(release-tasmota)`, its
+  settings kept (`CFG: Loaded from flash at FB`, the same Wi-Fi and name).
+  About 2 minutes from `Upgrade 1` to the official build answering, two
+  restarts, the web page answering on minimal between them. Then `Free`
+  352, and the same 307,200-byte upload was taken (`UPL: Successful 307200
+  bytes`). The same from the pinned `tasmota.bin` to `tasmota-sensors.bin.gz`
+  and to `tasmota-zbbridge.bin.gz`: minimal first, then the build asked for.
+- The minimal file is fetched from the same server, beside the one asked
+  for: a local server must offer `tasmota-minimal.bin.gz` too. The device
+  needs nothing else from the internet.
+- `https://ota.tasmota.com/...` fails at once, six tries then `Upgrade:
+  Failed HTTP error: connection lost`: ESP8266 Tasmota fetches over plain
+  HTTP only (`WiFiClient`, line 1505). Its default OTA URL is
+  `http://ota.tasmota.com/tasmota/release/tasmota.bin.gz` (Status shows
+  it), the URL `sonoff.no_room` names (`sonoff.OFFICIAL_OTA_URL`).
+- Read from the source, not seen: where even `tasmota-minimal.bin.gz`
+  (263,670 bytes, 266,240 rounded) does not fit, a build leaving `Free`
+  under 260 KB (over about 761,000 bytes; no official 1 MB build), the
+  update fails and nothing changes; such a build needs a smaller Tasmota
+  written over serial.
 
 It is not built: the pinned Tasmota leaves the installer room, and the
 route installs only that one. It is to be built if a bump of the pinned
