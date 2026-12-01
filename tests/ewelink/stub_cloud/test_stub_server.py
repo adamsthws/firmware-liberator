@@ -559,5 +559,73 @@ class SilentDeviceTests(unittest.TestCase):
         theirs.close()
 
 
+class HandshakeTimeTests(unittest.TestCase):
+    """Each TLS handshake's time, accept to done, logged in the device's own
+    seconds where the stub has its clock: the margin of a firmware's connect
+    timer (fault_verdicts.handshake_margin)."""
+
+    def handshake(self, device, fails=False):
+        handler = stub_server.Handler.__new__(stub_server.Handler)
+        handler.stub = stub_server.Stub("192.0.2.1", 443, 10)
+        handler.stub.device_seconds = device
+        sock = mock.Mock()
+        sock.do_handshake.side_effect = OSError("closed") if fails else None
+        said = []
+        with mock.patch.object(stub_server, "log", lambda *parts: said.append(" ".join(map(str, parts)))), \
+                mock.patch.object(stub_server.time, "monotonic", side_effect=[100.0, 100.5]):
+            if fails:
+                with self.assertRaises(OSError):
+                    handler._handshake(sock, "192.0.2.50:1025")
+            else:
+                handler._handshake(sock, "192.0.2.50:1025")
+        return said
+
+    def test_timed_by_the_devices_clock_where_it_answers(self):
+        times = iter([10.0, 18.7])
+        self.assertEqual(self.handshake(lambda: next(times)), ["192.0.2.50:1025 TLS handshake 8.7 s of the device's time"])
+
+    def test_timed_by_the_wall_without_it_or_where_it_does_not_answer_both_times(self):
+        self.assertEqual(self.handshake(None), ["192.0.2.50:1025 TLS handshake 0.5 s of the wall's time"])
+        times = iter([10.0, None])
+        self.assertEqual(self.handshake(lambda: next(times)), ["192.0.2.50:1025 TLS handshake 0.5 s of the wall's time"])
+        times = iter([10.0, 2.0])   # the device restarted: its time began again
+        self.assertEqual(self.handshake(lambda: next(times)), ["192.0.2.50:1025 TLS handshake 0.5 s of the wall's time"])
+
+    def test_one_that_fails_says_how_long_it_went_on(self):
+        times = iter([10.0, 31.9])
+        self.assertEqual(self.handshake(lambda: next(times), fails=True),
+                         ["192.0.2.50:1025 TLS handshake ended after 21.9 s of the device's time"])
+
+    def test_the_line_is_read_back_as_logged(self):
+        said = []
+        with mock.patch("builtins.print", lambda *parts, **_: said.append(" ".join(map(str, parts)))):
+            stub_server.log("192.0.2.50:1025", stub_server.HANDSHAKE.format(seconds=8.7, clock="device"))
+            stub_server.log("192.0.2.50:1026", stub_server.HANDSHAKE_ENDED.format(seconds=21.9, clock="wall"))
+        found = [m.groupdict() for m in stub_server.HANDSHAKE_LINE.finditer("\n".join(said))]
+        self.assertEqual(found, [{"peer": "192.0.2.50", "ended": None, "seconds": "8.7", "clock": "device"},
+                                 {"peer": "192.0.2.50", "ended": "ended after ", "seconds": "21.9", "clock": "wall"}])
+
+    def test_the_devices_clock_is_its_control_ports_status(self):
+        import socket
+        with socket.socket() as control:
+            control.bind(("127.0.0.1", 0))
+            control.listen()
+            port = control.getsockname()[1]
+
+            def answer():
+                conn, _ = control.accept()
+                with conn:
+                    asked = conn.makefile("r", encoding="utf-8").readline()
+                    conn.sendall(b"ok instructions=99 us=18700000 resets=0\n" if asked == "status\n" else b"error\n")
+            serving = threading.Thread(target=answer)
+            serving.start()
+            self.assertEqual(stub_server.device_clock(lambda: port)(), 18.7)
+            serving.join(10)
+            # The port held, answering nothing more: no answer is no time.
+            with mock.patch.object(stub_server, "DEVICE_TIME_WITHIN", 0.2):
+                self.assertIsNone(stub_server.device_clock(lambda: port)())
+        self.assertIsNone(stub_server.device_clock(lambda: None)())
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -51,7 +51,9 @@ that each run left one line a stage on its screen, none of a try that
 failed (FAIL-SCREEN if not), that a device converted to OpenBeken or ESPHome
 runs this checkout's release of it (FAIL-NOT-LATEST if not), and that no run
 met an error the tool did not see coming, though the next converted
-(FAIL-UNEXPECTED if one did, as the Espressif suite has it).
+(FAIL-UNEXPECTED if one did, as the Espressif suite has it), and that the
+device's TLS handshakes with the stub keep their margin of the 20 s its
+firmware allows (FAIL-HANDSHAKE-SLOW if not: fault_verdicts.handshake_margin).
 
 The faults: the device switched off for 1 or 30 s (deviceoff), the network
 gone - the router off - for 5, 15, 30, 120 or 180 s (outage), as the
@@ -1395,6 +1397,25 @@ def run_scenario(instance: Instance, sc: dict) -> dict:
         if screen:
             outcome = dict(outcome, verdict="FAIL-SCREEN")
             notes["screen"] = screen
+    # The device's TLS handshakes with the stub against its firmware's 20 s:
+    # those it ended past the margin count too, and a warning where a later
+    # try finished.
+    # The Espressif suite has no such check: its devices' handshakes run on
+    # QEMU, timed by the wall, and their firmware's limit is not known.
+    handshakes = fault_verdicts.handshakes(instance.stub_said().decode("utf-8", "replace"))
+    if handshakes:
+        notes["handshakes"] = handshakes
+        warning, failure = fault_verdicts.handshake_margin(handshakes)
+        if warning:
+            notes["handshake_warning"] = warning
+        # A device never online (a plain FAIL) with every handshake ended past
+        # the margin is a CPU too slow: say so; another class of failure stands.
+        if failure and outcome["verdict"] in ("PASS", "FAIL"):
+            outcome = dict(outcome, verdict=fault_verdicts.HANDSHAKE_SLOW)
+            notes["handshake_slow"] = failure
+        wall = fault_verdicts.handshake_wall_note(handshakes)
+        if wall:
+            notes["handshake_wall"] = wall
     fault_verdicts.keep_runs(instance.runs(), folder)
     fault_verdicts.keep_dhcp_log(instance.dhcp_log(), folder)
     if log.exists():   # every run's recording: what each stage showed on the way

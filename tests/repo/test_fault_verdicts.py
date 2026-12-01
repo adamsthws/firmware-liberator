@@ -14,6 +14,7 @@ from pathlib import Path
 
 from tools.autoflash import kinds, readout, report, report_upload
 from tools.ewelink.offered_firmware import Offered
+from tools.ewelink.stub_cloud import stub_server
 from tools.repo import fault_verdicts
 
 
@@ -178,6 +179,84 @@ def kept(family, flash=FLASH, files=None, updates=OFFERED, matches=True, **manif
     flash_entry = {"size": len(flash), "sha256": "ab"} | ({"matches_device": matches} if family == "espressif" else {})
     return readout.package({"format": 1, "read": True, "flash": flash_entry, **manifest},
                            whole if files is None else files, updates)
+
+
+def stub_log(*lines):
+    """A stub's log as stub_server.log writes it: each line its time first."""
+    return "".join(f"10:00:0{n}.000 {line}\n" for n, line in enumerate(lines))
+
+
+class HandshakeTests(unittest.TestCase):
+    DEVICE, COMPUTER = "192.168.60.50", "192.168.60.20"
+
+    def said(self, peer, seconds, clock="device", ended=False):
+        text = stub_server.HANDSHAKE_ENDED if ended else stub_server.HANDSHAKE
+        return f"{peer}:4{len(peer)} " + text.format(seconds=seconds, clock=clock)
+
+    def test_the_devices_are_those_from_the_address_that_asked_its_dispatch(self):
+        log = stub_log(f"{self.DEVICE}:1025 -> GET /dispatch/device HTTP/1.1",
+                       self.said(self.DEVICE, 8.7), self.said(self.COMPUTER, 0.0),
+                       self.said(self.DEVICE, 9.1), self.said(self.DEVICE, 30.0, "wall", ended=True))
+        self.assertEqual(fault_verdicts.handshakes(log), {"finished": 2, "ended": 1, "clock": "wall",
+                                                          "shortest": 8.7, "longest": 9.1, "wall": 1})
+        self.assertIsNone(fault_verdicts.handshakes(stub_log(self.said(self.COMPUTER, 0.1))), "the tool's alone")
+        # An ESP8266 POSTs its dispatch, over TLS: its first handshake is before it.
+        log = stub_log(self.said(self.DEVICE, 0.3), f"{self.DEVICE}:1025 -> POST /dispatch/device HTTP/1.1")
+        self.assertEqual(fault_verdicts.handshakes(log)["shortest"], 0.3)
+        self.assertIsNone(fault_verdicts.handshakes(""))
+
+    def test_its_quickest_finished_handshake_is_judged_against_the_firmwares_20_s(self):
+        def margin(*seconds, ended=()):
+            log = stub_log(f"{self.DEVICE}:1025 -> POST /dispatch/device HTTP/1.1",
+                           *(self.said(self.DEVICE, s) for s in seconds),
+                           *(self.said(self.DEVICE, s, ended=True) for s in ended))
+            return fault_verdicts.handshake_margin(fault_verdicts.handshakes(log))
+        self.assertEqual(margin(8.7, 18.0), (None, None), "an outage slowed one")
+        self.assertEqual(margin(12.0), (None, None))
+        warning, failure = margin(12.1)
+        self.assertIsNone(failure)
+        self.assertIn("12.1 s of the device's time", warning)
+        self.assertEqual(margin(16.0)[1], None)
+        warning, failure = margin(16.1, 18.7)
+        self.assertIsNone(warning)
+        self.assertIn("16.1 s", failure)
+        self.assertEqual(margin(ended=(12.9,)), (None, None), "short of the line: the run's own verdict says why")
+        self.assertEqual(fault_verdicts.handshake_margin(None), (None, None))
+        self.assertTrue(fault_verdicts.HANDSHAKE_WARN < fault_verdicts.HANDSHAKE_FAIL < 20)
+
+
+    def seen(self, *finished, ended=(), wall=()):
+        """handshakes() of a log with these device-timed handshakes finished and
+        ended, and these wall-timed (finished) ones."""
+        return fault_verdicts.handshakes(stub_log(
+            f"{self.DEVICE}:1025 -> POST /dispatch/device HTTP/1.1",
+            *(self.said(self.DEVICE, s) for s in finished),
+            *(self.said(self.DEVICE, s, ended=True) for s in ended),
+            *(self.said(self.DEVICE, s, "wall") for s in wall)))
+
+    def test_an_ended_handshake_past_the_fail_line_is_slow_too(self):
+        """Every handshake ending at about 20 s is a CPU too slow, not a device never online."""
+        warning, failure = fault_verdicts.handshake_margin(self.seen(ended=(19.8, 20.1)))
+        self.assertIsNone(warning)
+        self.assertIn("20.1 s", failure)
+        self.assertEqual(fault_verdicts.handshake_margin(self.seen(ended=(15.9,))), (None, None), "short of it")
+        self.assertIsNotNone(fault_verdicts.handshake_margin(self.seen(ended=(16.0,)))[1])
+
+    def test_a_slow_ended_try_warns_though_a_later_one_finished(self):
+        warning, failure = fault_verdicts.handshake_margin(self.seen(8.9, ended=(19.8,)))
+        self.assertIsNone(failure)
+        self.assertIn("19.8 s", warning)
+
+    def test_wall_timed_handshakes_are_left_out_of_the_verdict(self):
+        """A failed status read falls back to the wall's seconds, longer than the device's on a loaded host."""
+        seen = self.seen(8.9, wall=(25.0,))
+        self.assertEqual((seen["shortest"], seen["longest"], seen["wall"]), (8.9, 8.9, 1))
+        self.assertEqual(fault_verdicts.handshake_margin(seen), (None, None))
+        only = self.seen(wall=(25.0,))
+        self.assertEqual(fault_verdicts.handshake_margin(only), (None, None))
+        self.assertIn("1 handshake", fault_verdicts.handshake_wall_note(only))
+        self.assertIsNone(fault_verdicts.handshake_wall_note(self.seen(8.9)))
+        self.assertIsNone(fault_verdicts.handshake_wall_note(None))
 
 
 class RunEventsTests(unittest.TestCase):

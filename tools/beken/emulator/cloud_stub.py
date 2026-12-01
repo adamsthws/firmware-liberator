@@ -31,6 +31,7 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent)]   # the emulator's modules, and the Beken tools
 sys.path.insert(0, str(HERE.parents[1] / "ewelink" / "stub_cloud"))
 import backup  # noqa: E402
+import device_state  # noqa: E402
 import fota_wrap  # noqa: E402
 import stock_app  # noqa: E402
 import stock_cloud  # noqa: E402  (its compact JSON and certificates)
@@ -140,6 +141,15 @@ def remember(stub: ss.Stub, path: Path, model: str = "") -> None:
     stub.heard = heard_and_kept
 
 
+def control_port(state: Path) -> int | None:
+    """The running boot's control port, as device_bekensim.py names it in
+    `state` (device_state.CONTROL_PORT); None between boots."""
+    try:
+        return int((state / device_state.CONTROL_PORT).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
 def others_in(state: Path) -> list[dict]:
     """The account's other devices, none of them emulated, the stub lists beside
     this one: those AUTOFLASH_EMU_STUB_OTHERS names, copied into `state` by
@@ -163,6 +173,7 @@ def main(argv: list[str] | None = None) -> int:
         ss.log(f"the account's other devices: {len(others)}, none emulated")
     ss.log(f"offering {update.version} as the latest firmware" if update else "offering no firmware")
     remember(stub, args.state / "stub-reported.json", record["model"])
+    stub.device_seconds = ss.device_clock(lambda: control_port(args.state))
     # The S61 parses the port as a string; the tool takes either.
     stub.dispatch_response = lambda: {"error": 0, "reason": "", "IP": args.bind, "domain": args.bind,
                                       "port": "443"}

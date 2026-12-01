@@ -163,10 +163,10 @@ class EndChecksTests(unittest.TestCase):
     """A converted device passes only if the report's end-of-run checks did."""
 
     def result(self, checks, screen=None, release=None, relay=None, kind=None, outcome=None, said="", kept=None,
-               events=(), went=None):
+               events=(), went=None, stub="ws <- the stub's\n", route="sonoff>openbeken", verdict="PASS"):
         """The scenario's outcome; `kept`, a list given, gets what its folder kept."""
         from unittest import mock
-        sc = {"id": "sonoff>openbeken:B2:deviceoff-1", "route": "sonoff>openbeken", "step": "B2",
+        sc = {"id": f"{route}:B2:deviceoff-1", "route": route, "step": "B2",
               "fault": "deviceoff", "arg": 1, "at": 40}
         relay = relay or ("Switches (meter confirms)" if checks == "True" else "Did not switch")
         log = (f"[10:00:00] === run started, tool version 2.3.0 ===\n[10:00:01]     Relay: {relay}\n"
@@ -175,14 +175,14 @@ class EndChecksTests(unittest.TestCase):
         def step_scenario(instance, sc, target, tool_log, notes):
             if screen is not None:
                 tool_log.write_text(screen, encoding="utf-8")   # what the run printed
-            return {"verdict": "PASS", "runs": 1, **({"route": went} if went else {})}
+            return {"verdict": verdict, "runs": 1, **({"route": went} if went else {})}
         with tempfile.TemporaryDirectory() as tmp:
             run = Path(tmp, "work/runs/1/run.log")
             write_events(run.parent, ("run", {}), ("began", {"step": "B2"}), *events)
             run.write_text(log, encoding="utf-8")
             (Path(tmp) / "flash.bin").write_bytes(b"\xff" * 0x400000)
             (Path(tmp) / "serial.log").write_text("the device's own\n", encoding="utf-8")
-            (Path(tmp) / "stub.log").write_text("ws <- the stub's\n", encoding="utf-8")
+            (Path(tmp) / "stub.log").write_text(stub, encoding="utf-8")
             device = SimpleNamespace(reset=lambda start: None, account=lambda sc, folder: None, stop=lambda: None,
                                      start=lambda firmware: True, runs=lambda: [run],
                                      all_events=lambda: output.events(run.parent),
@@ -190,14 +190,15 @@ class EndChecksTests(unittest.TestCase):
                                    dhcp_names=lambda: ["autoflash-recovery-CDEF", "openbeken-cdef"], last_log=lambda: log, state=Path(tmp),
                                    dhcp_log=lambda: "DHCPACK(br0) 198.18.62.51 12:34:56:ab:cd:ef openbeken-cdef\n",
                                    last_outcome=lambda since: outcome, run_texts=lambda: [said + log],
+                                   stub_said=lambda: (Path(tmp) / "stub.log").read_bytes(),
                                    last_state=lambda: {"inputs": {"device_kind": kind}} if kind else {})
-            latest = fault_suite.LATEST["openbeken"]
+            latest = fault_suite.LATEST.get(route.split(">")[1])
             with mock.patch.object(fault_suite, "OUT", Path(tmp)), mock.patch.object(fault_suite, "MemoryWatch"), \
                     mock.patch.object(fault_suite, "step_scenario", side_effect=step_scenario), \
                     mock.patch.object(fault_suite, "release_of", return_value=release or latest):
                 outcome = fault_suite.run_scenario(device, sc)
             if kept is not None:
-                folder = Path(tmp, "logs/sonoff-openbeken_B2_deviceoff-1")
+                folder = Path(tmp, f"logs/{route.replace('>', '-')}_B2_deviceoff-1")
                 kept.extend(sorted((path.name, path.read_text(encoding="utf-8")) for path in folder.iterdir()
                                    if path.name.startswith(("run-", "dhcp", "serial", "stub"))))
                 kept.extend(("evidence", str(path.relative_to(folder))) for path in sorted(folder.rglob("*"))
@@ -314,6 +315,45 @@ class EndChecksTests(unittest.TestCase):
         # A run that stopped before it knew the kind: held to the S61's meter.
         self.assertEqual(fault_suite.meter_demand({}), fault_verdicts.CONFIRMS)
         self.assertEqual(fault_suite.meter_demand({"inputs": {}}), fault_verdicts.CONFIRMS)
+
+    def test_its_tls_handshakes_keep_their_margin_of_the_firmwares_20_s(self):
+        def stub(*seconds):
+            return "".join(["10:00:00.000 198.18.62.51:1025 -> GET /dispatch/device HTTP/1.1\n",
+                            *(f"10:00:0{n}.000 198.18.62.51:{1026 + n} TLS handshake {s} s of the device's time\n"
+                              for n, s in enumerate(seconds))])
+        outcome = self.result("True", stub=stub(8.7, 9.0))
+        self.assertEqual(outcome["verdict"], "PASS")
+        self.assertEqual(outcome["notes"]["handshakes"],
+                         {"finished": 2, "ended": 0, "clock": "device", "shortest": 8.7, "longest": 9.0})
+        self.assertNotIn("handshake_warning", outcome["notes"])
+        outcome = self.result("True", stub=stub(13.0))
+        self.assertEqual(outcome["verdict"], "PASS")
+        self.assertIn("13.0 s", outcome["notes"]["handshake_warning"])
+        outcome = self.result("True", stub=stub(18.7))
+        self.assertEqual(outcome["verdict"], fault_verdicts.HANDSHAKE_SLOW)
+        self.assertIn("18.7 s", outcome["notes"]["handshake_slow"])
+        self.assertEqual(self.result("False", stub=stub(18.7))["verdict"], "FAIL-CHECKS", "its own failure first")
+        self.assertNotIn("handshakes", self.result("True")["notes"])
+
+    def test_handshakes_all_ended_slow_name_the_cause_of_a_device_never_online(self):
+        def stub(*lines):
+            return "".join(["10:00:00.000 198.18.62.51:1025 -> GET /dispatch/device HTTP/1.1\n", *(
+                f"10:00:0{n}.000 198.18.62.51:{1026 + n} TLS handshake {line} s of the {clock}'s time\n"
+                for n, (line, clock) in enumerate(lines))])
+        slow = stub(("ended after 20.3", "device"))
+        outcome = self.result("True", stub=slow, verdict="FAIL")
+        self.assertEqual(outcome["verdict"], fault_verdicts.HANDSHAKE_SLOW)
+        self.assertIn("20.3 s", outcome["notes"]["handshake_slow"])
+        self.assertEqual(self.result("True", stub=stub(("ended after 5.0", "device")), verdict="FAIL")["verdict"], "FAIL")
+        self.assertEqual(self.result("True", stub=slow, verdict="BRICK")["verdict"], "BRICK", "another class stands")
+        # A slow try then a fast one: converted, warned.
+        outcome = self.result("True", stub=stub(("ended after 19.0", "device"), ("8.9", "device")))
+        self.assertEqual(outcome["verdict"], "PASS")
+        self.assertIn("19.0 s", outcome["notes"]["handshake_warning"])
+        # Wall-timed: noted, never judged.
+        outcome = self.result("True", stub=stub(("25.0", "wall")))
+        self.assertEqual(outcome["verdict"], "PASS")
+        self.assertIn("wall", outcome["notes"]["handshake_wall"])
 
     def test_one_whose_checks_failed_is_its_own_failure_saying_what_they_found(self):
         outcome = self.result("False")
@@ -1826,7 +1866,7 @@ class ReadoutAllTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             device = SimpleNamespace(reset=lambda start: None, account=lambda sc, folder: None,
                                      start=lambda firmware: True, runs=lambda: [], state=Path(tmp),
-                                     all_events=list, run_texts=lambda: [], dhcp_log=lambda: "",
+                                     all_events=list, run_texts=lambda: [], dhcp_log=lambda: "", stub_said=bytes,
                                      dhcp_names=mock.Mock(side_effect=AssertionError("a conversion's check")))
             with mock.patch.object(fault_suite, "OUT", Path(tmp)), mock.patch.object(fault_suite, "MemoryWatch"), \
                     mock.patch.object(fault_suite, "Person"), \

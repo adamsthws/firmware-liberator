@@ -22,6 +22,7 @@ from pathlib import Path
 
 from tools.autoflash import kinds, output, report, report_upload
 from tools.espressif.emulator import board as espressif_board
+from tools.ewelink.stub_cloud import stub_server
 from tools.repo import unattended_run
 
 
@@ -277,6 +278,81 @@ def checks_problem(log: str, firmware: str, meter: str | None = None, outcome: d
     if meter == READS and not has_readings(read):
         return f"the meter had no readings; {said}"
     return None
+
+
+# An emulated device's TLS handshakes with the stub against the 20 s Sonoff's
+# S61 firmware gives its websocket to connect, handshake included (its connect
+# timer, 20,000 ms): past HANDSHAKE_WARN, 60 % of it, the notes say so; past
+# HANDSHAKE_FAIL, 80 %, the run fails (FAIL-HANDSHAKE-SLOW), naming the margin
+# a device that never comes online would otherwise leave unsaid. In the
+# device's own time (the stub's log, stub_server.HANDSHAKE), and by its
+# shortest finished handshake in the run: the emulated CPU's speed slows every
+# one alike, where a fault (an outage, packets dropped, the device switched
+# off) slows only those it falls on.
+HANDSHAKE_WARN, HANDSHAKE_FAIL = 12.0, 16.0
+HANDSHAKE_SLOW = "FAIL-HANDSHAKE-SLOW"
+# The device's own requests in a stub's log: its dispatch, which the tool
+# never asks, so its address is the device's. The S61 GETs it, an ESP8266
+# POSTs it.
+DISPATCHED = re.compile(r"^\S+ (?P<peer>[\d.]+):\d+ -> (?:GET|POST) /dispatch/device ", re.M)
+
+
+def handshakes(stub_log: str) -> dict | None:
+    """The emulated device's TLS handshakes in a stub's log (`stub_log`, a
+    scenario's): how many finished and ended, the shortest and longest of the
+    finished ones timed by the device's clock, how many ended unfinished and
+    how many of those past HANDSHAKE_FAIL (`slow_ended`, the longest
+    `slowest_ended`), and `wall`, how many were timed by the wall's clock
+    instead (the stub could not read the device's): those are noted but never
+    judged, the wall's seconds on a loaded host being longer than the
+    device's. None for none finished or ended. The device is whatever asked
+    for its dispatch."""
+    device = set(DISPATCHED.findall(stub_log))
+    said = [found for found in stub_server.HANDSHAKE_LINE.finditer(stub_log) if found["peer"] in device]
+    if not said:
+        return None
+    timed = [found for found in said if found["clock"] == "device"]
+    finished = [float(found["seconds"]) for found in timed if not found["ended"]]
+    slow_ended = [float(found["seconds"]) for found in timed
+                  if found["ended"] and float(found["seconds"]) >= HANDSHAKE_FAIL]
+    seen = {"finished": sum(1 for found in said if not found["ended"]),
+            "ended": sum(1 for found in said if found["ended"]),
+            "clock": "device" if len(timed) == len(said) else "wall"}
+    if finished:
+        seen.update(shortest=min(finished), longest=max(finished))
+    if slow_ended:
+        seen.update(slow_ended=len(slow_ended), slowest_ended=max(slow_ended))
+    if len(timed) < len(said):
+        seen["wall"] = len(said) - len(timed)
+    return seen
+
+
+def handshake_margin(seen: dict | None) -> tuple[str | None, str | None]:
+    """What `seen` (handshakes) says of the margin: a warning, a failure, each
+    None where there is none. By the quickest finished handshake: a warning
+    past HANDSHAKE_WARN, a failure past HANDSHAKE_FAIL. A handshake that ended
+    after HANDSHAKE_FAIL or more is a failure where none finished (the device
+    never came online, and a CPU too slow is why), a warning where a later one
+    did. Only the device's own clock judges."""
+    seen = seen or {}
+    shortest, slow = seen.get("shortest"), seen.get("slow_ended")
+    ended = (f"{slow} TLS handshake{'s' * (slow > 1)} ended after {seen['slowest_ended']:.1f} s at most of the "
+             f"device's time, of the 20 s Sonoff's firmware allows") if slow else None
+    if shortest is None:
+        return None, ended
+    if shortest <= HANDSHAKE_WARN:
+        return ended, None
+    said = (f"the device's quickest TLS handshake took {shortest:.1f} s of the {seen['clock']}'s time, "
+            f"of the 20 s Sonoff's firmware allows")
+    return (ended or said, None) if shortest <= HANDSHAKE_FAIL else (ended, said)
+
+
+def handshake_wall_note(seen: dict | None) -> str | None:
+    """A note of the handshakes `seen` (handshakes) could only time by the
+    wall's clock and left out of the verdict; None for none."""
+    wall = (seen or {}).get("wall")
+    return (f"{wall} handshake{'s' * (wall > 1)} timed by the wall's clock (the device's time could not be read), "
+            f"left out of the verdict") if wall else None
 
 
 # How each suite's log of a scenario (its tool.log) starts each run of the

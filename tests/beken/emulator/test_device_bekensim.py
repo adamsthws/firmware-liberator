@@ -309,6 +309,20 @@ class DeviceBekensimTests(unittest.TestCase):
             # The MAC the station takes, as bekensim's control port says it.
             self.assertEqual((Path(tmp) / "air" / "station").read_text(encoding="utf-8"), "02:53:36:30:00:09\n")
 
+    def test_its_control_port_is_named_in_the_state_folder_while_it_runs(self):
+        """Where the stub asks the device's time (cloud_stub.control_port)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            named = []
+
+            class Noting(FakeControl):
+                def ask(self, command):
+                    path = Path(tmp) / "control-port"
+                    named.append(path.read_text(encoding="utf-8") if path.exists() else None)
+                    return super().ask(command)
+            self.boot(tmp, FakeBoot(ends_after=2, returncode=3), control=Noting())
+            self.assertEqual(set(named), {"4321\n"})
+            self.assertFalse((Path(tmp) / "control-port").exists(), "gone with its boot")
+
     def test_a_crash_is_a_halt(self):
         with tempfile.TemporaryDirectory() as tmp:
             control, said = self.boot(tmp, FakeBoot(ends_after=1, returncode=1))
