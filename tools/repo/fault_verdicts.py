@@ -88,7 +88,13 @@ CONFIRMS, READS = "confirms the switch", "has readings"
 # 400, on every run back to it (esphome>sonoff and tasmota>sonoff at R2, 1
 # December 2026), so the check says its meter "not checked": the firmware's
 # answer, not the emulated meter's. The POW Elite and the POWCT are held to
-# theirs: their meters read right there.
+# theirs: their meters read right there. Both have been seen to lose the
+# reading after the switch off all the same ("off: no reading"): Sonoff's
+# firmware sent it and closed its websocket before answering the request,
+# about 21 s after opening it, and the stub answered 504 (the POWCT 1 run in
+# 3; the POW Elite 3 runs in 4 on a test machine running other emulators
+# beside it, and none in 2 alone; 1 December 2026). Such a run fails its checks;
+# run it again.
 SONOFF_METER_LEFT_OUT = frozenset({("espressif", "sonoff-s60"), ("espressif", "sonoff-dualr3")})
 
 
