@@ -62,6 +62,10 @@ With `--unattended`:
   does not show finished.
 - A yes/no question takes its cautious default: a weak Wi-Fi signal, for
   one, stops the run.
+- An Espressif device's Sonoff backup that cannot be read stops the run
+  before anything is written over Sonoff's firmware, where a person could
+  choose to go on without one (`--no-backup` goes on without a backup). A
+  Beken device's run goes on, as the device keeps what its backup holds.
 - Any other question stops the run, saying which: two devices answering,
   say, or Wi-Fi details that cannot be read off the device.
 

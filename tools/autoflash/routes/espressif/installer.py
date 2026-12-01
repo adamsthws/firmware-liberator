@@ -819,6 +819,10 @@ def backup_not_needed(ctx: Context) -> tuple[str, str] | None:
 # Rounds of two reads at the backup before the person is asked what now: the
 # reads only read, so another round is safe, and is what they would choose.
 BACKUP_ROUNDS = 2
+# Rounds more, at most, while each reads on further than the one before: a
+# backup that gets somewhere every round - cut off now and then on a weak
+# signal, say - goes on from where it stopped, so it is not given up on.
+BACKUP_ROUNDS_READING_ON = 4
 # Testing only (run --simulate-backup-failure): how many backup reads still
 # to fail.  Every round's (2 * BACKUP_ROUNDS), so the menu that follows can be tried.
 SIMULATED_BACKUP_FAILURES = 0
@@ -857,25 +861,37 @@ def read_for_backup(host: str, kept: dict[int, bytes]) -> tuple[bytes, bytes, di
         output.progress_clear()
 
 
-def backup_failed(problem: str) -> int:
-    """Ask what to do about a backup that failed twice: BACKUP_RETRY or
-    BACKUP_WITHOUT; Quit stops the run, which carries on from here next time."""
+def backup_failed(problem: str, failed: int) -> int:
+    """Ask what to do about a backup whose last `failed` reads failed:
+    BACKUP_RETRY or BACKUP_WITHOUT; Quit stops the run, which carries on from
+    here next time. Never asked of an unattended run, which stops instead
+    (read_in_rounds)."""
     options = ["Try again", "Carry on without a backup"]
     output.transient_begin()
     prompts.section("The Sonoff firmware could not be backed up", [
-        f"Reading the device's memory failed {2 * BACKUP_ROUNDS} times: {problem}.",
+        f"Reading the device's memory failed {failed} times: {problem}.",
         "Carrying on without one is possible, but not recommended.",
     ])
-    if prompts.UNATTENDED:
-        prompts.answered_unattended("What now", options[BACKUP_WITHOUT])
-        choice = BACKUP_WITHOUT
-    else:
-        choice = prompts.ask_choice("What now", options, help_lines=[
-            "q leaves the device on the installer: run this again to carry on from",
-            "here, or switch the device off and on to go back to Sonoff.",
-        ])
+    choice = prompts.ask_choice("What now", options, help_lines=[
+        "q leaves the device on the installer: run this again to carry on from",
+        "here, or switch the device off and on to go back to Sonoff.",
+    ])
     output.transient_end()
     return choice
+
+
+def stopped_without_backup(ctx: Context) -> Abort:
+    """An unattended run's stop at a backup that would not come
+    (read_in_rounds), before anything is written over Sonoff's firmware: a
+    Sonoff backup cannot be made again once it is, so only the person
+    chooses to go on without one (--no-backup, or their answer at
+    backup_failed). Where the device came from Sonoff's firmware, a power
+    cycle starts it again, as the installer selected it as it started."""
+    back = (", or switch the device off and on to go back to Sonoff's firmware"
+            if run_record.came_from_of(ctx.state) in (None, "sonoff") else "")
+    return Abort("the Sonoff backup could not be read, and an unattended run never goes on without one, so "
+                 f"nothing was written over the device's firmware: run this again to try the backup again{back} "
+                 "(--no-backup goes on without a backup)")
 
 
 def sonoff_whole_in(ctx: Context, host: str, flash: bytes) -> bool:
@@ -903,24 +919,25 @@ Read = TypeVar("Read")
 
 
 def read_in_rounds(ctx: Context, host: str, read: Callable[[str, dict[int, bytes]], Read],
-                   step: str, *, carry_on_unattended: bool = True) -> tuple[str, Read] | str:
+                   step: str) -> tuple[str, Read] | str:
     """A backup read by `read(host, kept)`: tried twice a round, the installer
     reached afresh before each try after the first (reach_bridge), and after
-    BACKUP_ROUNDS rounds the person asked whether to go on without one
-    (backup_failed); `kept`, the ranges read so far over every try, which
+    BACKUP_ROUNDS rounds - more while each reads on further
+    (BACKUP_ROUNDS_READING_ON) - the person asked whether to go on without
+    one (backup_failed); `kept`, the ranges read so far over every try, which
     `read` fills. The installer's address and what was read; else how the
     backup went, a records.BACKUP_OUTCOMES key: "unreadable" for an installer
-    that cannot read, "failed" where the run goes on without one. Every
-    family whose backup is the last read before Sonoff's firmware is written
-    over reads it so; `step` names its tries for the report. Without
-    `carry_on_unattended`, an unattended run is not answered for: "failed"
-    comes back unasked, for the caller to stop at (an ESP8266, which has no
-    way back without its backup)."""
+    that cannot read, "failed" where the person chose to go on without one,
+    or, unasked, for an unattended run, which the caller stops at
+    (stopped_without_backup): nobody chose to. Every family whose backup is
+    the last read before Sonoff's firmware is written over reads it so;
+    `step` names its tries for the report."""
     first = True
-    rounds = reads = 0
+    rounds = reads = failed = reading_on = 0
     kept: dict[int, bytes] = {}   # the ranges read so far, over every try
     while True:
         problem = ""
+        before = len(kept)
         for _ in range(2):
             reads += 1
             ctx.state.capture(f"{step}.attempts", reads)   # its retries, for the report, as B4's are
@@ -942,15 +959,21 @@ def read_in_rounds(ctx: Context, host: str, read: Callable[[str, dict[int, bytes
                 problem = str(exc)
             except OSError as exc:  # a short transfer included
                 problem = str(exc)
+            failed += 1
             output.say(f"    The backup did not come through: {problem}")
+        if len(kept) > before and reading_on < BACKUP_ROUNDS_READING_ON:
+            reading_on += 1
+            output.say("    Trying the backup again, on from where it stopped...")
+            continue
         rounds += 1
         if rounds < BACKUP_ROUNDS:
             output.say("    Trying the backup again...")
             continue
-        rounds = 0
-        if prompts.UNATTENDED and not carry_on_unattended:
+        rounds = reading_on = 0
+        if prompts.UNATTENDED:
             return "failed"
-        if backup_failed(problem) == BACKUP_RETRY:
+        if backup_failed(problem, failed) == BACKUP_RETRY:
+            failed = 0
             output.say("    Trying the backup again...")
             continue
         output.say("    Carrying on without a backup.")
@@ -962,13 +985,16 @@ def back_up_stock(ctx: Context, host: str) -> str:
 
     The bridge only reads it.  Taken automatically, under the consent typed at
     C2; if it fails the person decides whether to carry on without one, and an
-    unattended run carries on.  Returns how it went: a devices.BACKUP_OUTCOMES key.
-    The caller, step_backup, has already asked backup_not_needed.
+    unattended run stops (stopped_without_backup).  Returns how it went: a
+    records.BACKUP_OUTCOMES key.  The caller, step_backup, has already asked
+    backup_not_needed.
     """
     known = ctx.state.input("device_mac")
     output.event("phase", phase="backup")
     output.say("Backing up the device's Sonoff firmware - about a minute...")
     read = read_in_rounds(ctx, host, read_for_backup, "C3")
+    if read == "failed" and prompts.UNATTENDED:
+        raise stopped_without_backup(ctx)
     if isinstance(read, str):
         return read
     host, (flash, efuse, report) = read
