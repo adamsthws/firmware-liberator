@@ -1720,9 +1720,10 @@ class RunAllTests(unittest.TestCase):
         # account's, from before, and the firewall rule this computer opened,
         # removed as the run ends, are the run's.
         from tools.autoflash.routes.esp8266 import helper as esp8266_helper
+        from tools.autoflash.routes.espressif import installer
         own = {"device_ip": "192.0.2.77", "device_kind": "sonoff-s20", readout.STATE_KEY: "read",
                readout_espressif.BRIDGE_HOST: "192.0.2.77", "stock_backup": "captures/devices/x/sonoff-backup",
-               "backup_outcome": "failed", esp8266_helper.WITHOUT_BACKUP: True,
+               "backup_outcome": "failed", installer.WITHOUT_BACKUP: True,
                esp8266_helper.BOOT: {"version": "1.7", "plan": None}, "power_cycles": 1}
         rule = [{"tool": "ufw", "port": 8088}]
         self.ctx.state.set_input("web_user", "someone")

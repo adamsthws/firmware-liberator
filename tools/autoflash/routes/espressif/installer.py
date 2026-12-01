@@ -758,7 +758,9 @@ def require_known_layout(ctx: Context) -> None:
 def step_backup(ctx: Context) -> dict[str, Any]:
     """C3 - the device's Sonoff firmware, kept whole, before anything writes over it.
     Its stage is "skipped" when no backup could be taken, as the conversion
-    does not need one."""
+    does not need one; but a backup that would not come is gone on without
+    only by the person's choice: unattended, the run stops here, as B4's
+    does, its outcome recorded (stopped_without_backup)."""
     if any(ctx.state.status(step) in (DONE, ATTEMPTED) for step in AFTER_BACKUP):
         output.say("    Its Sonoff firmware is written over already, so there is no backup to take.")
         outcome = "not taken"
@@ -775,11 +777,25 @@ def step_backup(ctx: Context) -> dict[str, Any]:
             # writes it, reaching the installer anyway.
             keep_record(ctx, host)
             outcome = back_up_stock(ctx, host)
+            if outcome == "failed" and not waived_backup(ctx):
+                ctx.state.set_input("backup_outcome", outcome)   # as B4 leaves it
+                raise stopped_without_backup(UNATTENDED_NEVER_WITHOUT, sonoff_next(ctx))
         require_known_layout(ctx)
     ctx.state.set_input("backup_outcome", outcome)
     if outcome == "saved":
         keep_record(ctx, reach_bridge(ctx))
     return {"outcome": outcome, "stage_outcome": records.BACKUP_OUTCOMES[outcome][0]}
+
+
+def sonoff_next(ctx: Context) -> bool:
+    """Whether the installer says a power cycle starts Sonoff's firmware: its
+    fallback holds it (helper.fallback_is_sonoff). False where it does not
+    answer, as after a backup that would not come it may not."""
+    from tools.autoflash.routes.espressif import helper   # it builds on this module
+    try:
+        return helper.fallback_is_sonoff(Helper(reach_bridge(ctx)))
+    except (HelperError, Refused, OSError, Abort):
+        return False
 
 
 def keep_record(ctx: Context, host: str) -> None:
@@ -880,18 +896,32 @@ def backup_failed(problem: str, failed: int) -> int:
     return choice
 
 
-def stopped_without_backup(ctx: Context) -> Abort:
-    """An unattended run's stop at a backup that would not come
-    (read_in_rounds), before anything is written over Sonoff's firmware: a
-    Sonoff backup cannot be made again once it is, so only the person
-    chooses to go on without one (--no-backup, or their answer at
-    backup_failed). Where the device came from Sonoff's firmware, a power
-    cycle starts it again, as the installer selected it as it started."""
-    back = (", or switch the device off and on to go back to Sonoff's firmware"
-            if run_record.came_from_of(ctx.state) in (None, "sonoff") else "")
-    return Abort("the Sonoff backup could not be read, and an unattended run never goes on without one, so "
-                 f"nothing was written over the device's firmware: run this again to try the backup again{back} "
-                 "(--no-backup goes on without a backup)")
+# Set where the person answered "Carry on without a backup" (backup_failed):
+# their choice, which an unattended run never makes.
+WITHOUT_BACKUP = "backup_waived"
+
+
+def stopped_without_backup(why: str, sonoff_next: bool) -> Abort:
+    """Every family's stop at a Sonoff backup not read, before anything is
+    written over Sonoff's firmware (C3, B4): `why` the run does not go on
+    without one. A power cycle is offered back to Sonoff's firmware only
+    where the installer says it is what the device starts next
+    (`sonoff_next`: its fallback, which it selected as it started)."""
+    back = "switch the device off and on to go back to Sonoff's firmware, or " if sonoff_next else ""
+    return Abort(f"the Sonoff backup could not be read, and {why}, so nothing was written over Sonoff's "
+                 f"firmware: {back}run this again to try the backup again (--no-backup goes on without one)")
+
+
+# Why an unattended run stops at a backup that will not come, on every family:
+# a Sonoff backup cannot be made again once its firmware is written over, so
+# only the person chooses to go without one (--no-backup, or backup_failed).
+UNATTENDED_NEVER_WITHOUT = "an unattended run never goes on without one"
+
+
+def waived_backup(ctx: Context) -> bool:
+    """Whether the person chose to go on without a backup: --no-backup, or
+    their answer at one that would not come (WITHOUT_BACKUP)."""
+    return bool(ctx.state.input(WITHOUT_BACKUP) or getattr(getattr(ctx, "args", None), "no_backup", False))
 
 
 def sonoff_whole_in(ctx: Context, host: str, flash: bytes) -> bool:
@@ -927,9 +957,10 @@ def read_in_rounds(ctx: Context, host: str, read: Callable[[str, dict[int, bytes
     one (backup_failed); `kept`, the ranges read so far over every try, which
     `read` fills. The installer's address and what was read; else how the
     backup went, a records.BACKUP_OUTCOMES key: "unreadable" for an installer
-    that cannot read, "failed" where the person chose to go on without one,
-    or, unasked, for an unattended run, which the caller stops at
-    (stopped_without_backup): nobody chose to. Every family whose backup is
+    that cannot read, "failed" where the person chose to go on without one
+    (WITHOUT_BACKUP set), or, unasked, for an unattended run, which the
+    caller stops at once it has recorded it (stopped_without_backup): nobody
+    chose to. Every family whose backup is
     the last read before Sonoff's firmware is written over reads it so;
     `step` names its tries for the report."""
     first = True
@@ -977,6 +1008,7 @@ def read_in_rounds(ctx: Context, host: str, read: Callable[[str, dict[int, bytes
             output.say("    Trying the backup again...")
             continue
         output.say("    Carrying on without a backup.")
+        ctx.state.set_input(WITHOUT_BACKUP, True)
         return "failed"
 
 
@@ -985,7 +1017,7 @@ def back_up_stock(ctx: Context, host: str) -> str:
 
     The bridge only reads it.  Taken automatically, under the consent typed at
     C2; if it fails the person decides whether to carry on without one, and an
-    unattended run stops (stopped_without_backup).  Returns how it went: a
+    unattended run stops once it is recorded (step_backup).  Returns how it went: a
     records.BACKUP_OUTCOMES key.  The caller, step_backup, has already asked
     backup_not_needed.
     """
@@ -993,8 +1025,6 @@ def back_up_stock(ctx: Context, host: str) -> str:
     output.event("phase", phase="backup")
     output.say("Backing up the device's Sonoff firmware - about a minute...")
     read = read_in_rounds(ctx, host, read_for_backup, "C3")
-    if read == "failed" and prompts.UNATTENDED:
-        raise stopped_without_backup(ctx)
     if isinstance(read, str):
         return read
     host, (flash, efuse, report) = read

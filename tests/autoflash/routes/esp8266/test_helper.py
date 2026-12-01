@@ -279,12 +279,15 @@ class BackupNeededTests(Esp8266HelperTestCase):
                 self.assertRaises(errors.Abort) as stopped:
             helper.step_backup(self.ctx)
         said = str(stopped.exception)
-        self.assertIn("The installer is in user2, Sonoff's firmware untouched in user1", said)
-        self.assertIn("switch the device off and on to go back to it", said)
+        # Every family's stop (installer.stopped_without_backup): a power
+        # cycle offered, as N1 found Sonoff's firmware the installer's fallback.
+        self.assertEqual(said, str(installer.stopped_without_backup(helper.NO_WAY_BACK, True)))
+        self.assertIn("switch the device off and on to go back to Sonoff's firmware", said)
         self.assertIsNone(errors.TRANSIENT_RE.search(said), "not tried again as the network's")
         self.assertEqual(self.ctx.state.input("backup_outcome"), "failed")
+        self.assertIsNone(self.ctx.state.input(installer.WITHOUT_BACKUP), "nobody chose to go on without")
         writes = len(self.device.writes)
-        with self.assertRaisesRegex(errors.Abort, "untouched in user1"):
+        with self.assertRaisesRegex(errors.Abort, "switch the device off and on"):
             helper.step_link(self.ctx)
         self.assertEqual((len(self.device.writes), self.device.restarts), (writes, []), "no L1 plan ran")
         self.assertEqual(self.device.running, LAYOUT.user2)
