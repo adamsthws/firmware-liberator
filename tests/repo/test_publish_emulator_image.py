@@ -117,22 +117,32 @@ echo "image.sh $*" >> {self.calls}
 
 class WorkflowTests(unittest.TestCase):
     """Each image's workflow builds on a runner of every processor ARCHES
-    names, natively, then makes the tag."""
+    names, natively, then makes the tag: the jobs held once, in the workflow
+    each calls with its image."""
 
+    PUBLISH = ".github/workflows/emulator-image-publish.yml"
     WORKFLOWS = {"autoflash-emu": (".github/workflows/emulator-image.yml", "tools/espressif/emulator/image.sh"),
                  "autoflash-bekensim-emu": (".github/workflows/bekensim-emulator-image.yml", "tools/bekensim/image.sh")}
 
     def test_each_processor_is_built_on_its_own_runner_then_tagged(self):
+        text = (ROOT / self.PUBLISH).read_text(encoding="utf-8")
+        arches = re.findall(r"- arch: (\w+)\n\s+runner: (\S+)", text)
+        self.assertEqual(arches, [("amd64", "ubuntu-24.04"), ("arm64", "ubuntu-24.04-arm")])
+        self.assertEqual(tuple(arch for arch, _ in arches), publish.ARCHES)
+        self.assertIn('publish_emulator_image.py build "$IMAGE_SH" "$IMAGE_NAME" "$ARCH"', text)
+        self.assertIn('publish_emulator_image.py merge "$IMAGE_SH" "$IMAGE_NAME"\n', text)
+        self.assertIn("needs: image", text)
+        self.assertNotIn("--platform", text)
+
+    def test_each_image_is_published_through_them_alone(self):
         for name, (workflow, image_sh) in self.WORKFLOWS.items():
             with self.subTest(workflow=workflow):
                 text = (ROOT / workflow).read_text(encoding="utf-8")
-                arches = re.findall(r"- arch: (\w+)\n\s+runner: (\S+)", text)
-                self.assertEqual(arches, [("amd64", "ubuntu-24.04"), ("arm64", "ubuntu-24.04-arm")])
-                self.assertEqual(tuple(arch for arch, _ in arches), publish.ARCHES)
-                self.assertIn(f"publish_emulator_image.py build {image_sh} {name} \"$ARCH\"", text)
-                self.assertIn(f"publish_emulator_image.py merge {image_sh} {name}\n", text)
-                self.assertIn("needs: image", text)
-                self.assertNotIn("--platform", text)
+                self.assertIn(f"uses: ./{self.PUBLISH}\n", text)
+                self.assertIn(f"image-sh: {image_sh}\n", text)
+                self.assertIn(f"image-name: {name}\n", text)
+                self.assertIn(f"      - {self.PUBLISH}\n", text, "a change to the jobs publishes again")
+                self.assertNotIn("runs-on:", text, "a job of its own")
 
     def test_the_image_scripts_let_docker_pick_the_processor(self):
         for script in ("tools/espressif/emulator/image.sh", "tools/repo/emulator_image.sh"):

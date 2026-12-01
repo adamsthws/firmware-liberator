@@ -120,9 +120,11 @@ class NextImageTests(unittest.TestCase):
                 self.assertEqual([name[:4] for name in names], [f"{n:04d}" for n in range(1, len(names) + 1)])
 
 
-# The workflow that publishes each family's image for every tag a push brings.
+# The workflow that publishes each family's image for every tag a push brings,
+# each through the one that holds the jobs (PUBLISH_WORKFLOW).
 IMAGE_WORKFLOWS = {"espressif": ROOT / ".github/workflows/emulator-image.yml",
                    "bekensim": ROOT / ".github/workflows/bekensim-emulator-image.yml"}
+PUBLISH_WORKFLOW = ROOT / ".github/workflows/emulator-image-publish.yml"
 
 
 def push_paths(workflow: Path) -> list[str]:
@@ -217,10 +219,13 @@ class UnpublishedSourceTests(unittest.TestCase):
                                 ' "platform": {"architecture": "amd64", "os": "linux"}}}\'\n'
                                 f'exit {status}\n')
             stand_in.chmod(0o755)
+        # As bekensim-emulator-image.yml gives them.
         env = {"PATH": f"{directory}:/usr/bin:/bin", "GH_TOKEN": "made-up", "GITHUB_ACTOR": "someone",
                "GITHUB_REPOSITORY": "someone/fork", "GITHUB_REPOSITORY_OWNER": "someone",
-               "GITHUB_STEP_SUMMARY": str(summary), "GITHUB_OUTPUT": str(directory / "output"), "ARCH": "amd64"}
-        result = subprocess.run(["bash", "-e", "-c", run_block(IMAGE_WORKFLOWS["bekensim"])], cwd=ROOT, env=env,
+               "GITHUB_STEP_SUMMARY": str(summary), "GITHUB_OUTPUT": str(directory / "output"), "ARCH": "amd64",
+               "IMAGE_SH": "tools/bekensim/image.sh", "IMAGE_NAME": "autoflash-bekensim-emu",
+               "SOURCE_RELEASE": "true"}
+        result = subprocess.run(["bash", "-e", "-c", run_block(PUBLISH_WORKFLOW)], cwd=ROOT, env=env,
                                 capture_output=True, text=True)
         read = lambda path: path.read_text(encoding="utf-8") if path.exists() else ""  # noqa: E731
         return result, read(calls), read(summary)
