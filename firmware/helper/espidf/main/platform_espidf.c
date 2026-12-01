@@ -744,15 +744,13 @@ bool plat_stock_wifi(wifi_details_t *details)
         } ssid;
         char password[65];
         size_t ssid_size = sizeof(ssid), password_size = sizeof(password);
-        if (nvs_get_blob(handle, "sta.ssid", &ssid, &ssid_size) == ESP_OK &&
-            ssid_size == sizeof(ssid) && ssid.len > 0 && ssid.len <= 32 &&
-            nvs_get_blob(handle, "sta.pswd", password, &password_size) == ESP_OK &&
-            password_size <= sizeof(password)) {
-            memcpy(details->ssid, ssid.ssid, ssid.len);
-            password[sizeof(password) - 1] = 0;
-            strlcpy((char *)details->password, password, sizeof(details->password));
-            found = true;
-        }
+        /* A 64-character password, which may fill its field, kept whole
+         * (layout_wifi_details), as the pair record's is. */
+        found = nvs_get_blob(handle, "sta.ssid", &ssid, &ssid_size) == ESP_OK && ssid_size == sizeof(ssid) &&
+                ssid.len <= sizeof(ssid.ssid) &&
+                nvs_get_blob(handle, "sta.pswd", password, &password_size) == ESP_OK &&
+                password_size <= sizeof(password) &&
+                layout_wifi_details(details, ssid.ssid, ssid.len, password, strnlen(password, password_size));
         memset(password, 0, sizeof(password));
         nvs_close(handle);
     }
