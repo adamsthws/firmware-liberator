@@ -343,6 +343,63 @@ class NetworkRaceTests(unittest.TestCase):
 
 
 @unittest.skipIf(shutil.which("bash") is None, "no bash")
+class ReadIntoTests(unittest.TestCase):
+    """read_into, the scripts' one way to read lines or NUL-separated items
+    into an array, as bash 3.2 has no mapfile."""
+
+    def items(self, given, end=None):
+        delimiter = "" if end is None else f" {end}"
+        done = bash(f'got=(); read_into got{delimiter} < <(printf "{given}"); '
+                    'printf "%s\\n" "${#got[@]}" ${got[@]+"${got[@]}"}')
+        self.assertEqual(done.returncode, 0, done.stderr)
+        count, *got = done.stdout.split("\n")[:-1]
+        self.assertEqual(int(count), len(got))
+        return got
+
+    def test_lines_the_last_whether_or_not_it_ends(self):
+        self.assertEqual(self.items("a b\\n\\nc"), ["a b", "", "c"])
+        self.assertEqual(self.items("a\\nb\\n"), ["a", "b"])
+
+    def test_nul_separated(self):
+        self.assertEqual(self.items("a b\\0c\\0d", end="''"), ["a b", "c", "d"])
+
+    def test_nothing_is_none(self):
+        self.assertEqual(self.items(""), [])
+
+    def test_every_script_reads_into_an_array_so(self):
+        # One idiom, the shared one: no loop of its own appending to an array.
+        for script in (SCRIPT, ROOT / "tools/beken/emulator/beken-emu.sh",
+                       ROOT / "tools/espressif/emulator/esp8266/esp8266-emu.sh",
+                       ROOT / "tools/espressif/emulator/emu.sh", ROOT / "tools/espressif/emulator/unattended-test.sh"):
+            text = script.read_text(encoding="utf-8")
+            self.assertNotRegex(text, r"while IFS= read[^;]*; do \w+\+=\(", script.name)
+
+
+@unittest.skipIf(shutil.which("bash") is None, "no bash")
+class ReadableFilesTests(unittest.TestCase):
+    """readable_files: of the files listed, those a tar of them can take, as
+    GNU tar's --ignore-failed-read, which macOS's tar lacks, passed over the
+    rest (website/scripts/preview.sh)."""
+
+    def test_one_gone_or_unreadable_is_left_out_and_a_link_kept(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "kept").write_text("x\n", encoding="utf-8")
+            Path(tmp, "link").symlink_to("nowhere")
+            Path(tmp, "locked").write_text("x\n", encoding="utf-8")
+            Path(tmp, "locked").chmod(0)
+            done = bash(f'printf "kept\\0gone\\0link\\0locked\\0" | readable_files "{tmp}"')
+            Path(tmp, "locked").chmod(0o600)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        kept = done.stdout.split("\0")[:-1]
+        # Root reads whatever its mode says.
+        self.assertEqual(kept, ["kept", "link"] + (["locked"] if os.geteuid() == 0 else []))
+
+    def test_the_preview_tars_only_those(self):
+        preview = (ROOT / "website/scripts/preview.sh").read_text(encoding="utf-8")
+        self.assertIn('checkout_files "$ROOT" | readable_files "$ROOT" | tar', preview)
+
+
+@unittest.skipIf(shutil.which("bash") is None, "no bash")
 class StopTests(unittest.TestCase):
     """home_network_stop ends everything on the device's network, then removes
     that network by its exact name, when the tool made it and none is attached."""
@@ -377,3 +434,11 @@ class StopTests(unittest.TestCase):
         calls = self.run_stop(attached=0, own=0)
         self.assertIn("stop -t 30 abc", calls)
         self.assertFalse([c for c in calls if c.startswith("network rm")])
+
+    def test_the_beken_emulators_fresh_start_stops_its_network_so(self):
+        # The same first steps, shared (stop_network_containers), not a copy.
+        beken = (ROOT / "tools/beken/emulator/beken-emu.sh").read_text(encoding="utf-8")
+        self.assertIn("stop_network_containers", beken)
+        for script in (SCRIPT, ROOT / "tools/beken/emulator/beken-emu.sh"):
+            self.assertEqual(script.read_text(encoding="utf-8").count('docker ps -q --filter "network=$NETWORK"'),
+                             1 if script == SCRIPT else 0, script.name)

@@ -29,9 +29,12 @@ each classic ESP32 device gets is in
 ### What you need (Espressif)
 
 - **Docker,** on Linux, macOS, or Windows through WSL 2. Everything runs in
-  containers; nothing is installed on the host. The scripts need only the
-  bash and tools macOS comes with: `tools/repo/portable_shell.py` keeps them
-  to those, and the tests run them under macOS's bash, 3.2.
+  containers; nothing is installed on the host. The scripts keep to what
+  macOS's bash 3.2 and BSD tools have: `tools/repo/portable_shell.py` lints
+  them for what those lack, and the tests run each script's help and
+  argument checks, and the functions they share, under bash 3.2 in its
+  official image. BSD's sed, grep, find, mktemp and tar were tried on them
+  once, by hand.
 - **A Sonoff backup of a stock device** ([below](#the-backup-it-runs)).
 - **The NVS partition generator** (and `cryptography`, for the cloud stub)
   in the repository's `.venv`, as the workflows pin them:

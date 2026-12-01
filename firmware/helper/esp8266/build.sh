@@ -20,10 +20,10 @@ IMAGE=autoflash-esp8266-helper-build
 if [ "${1:-}" != --inside ]; then
     [ $# = 1 ] || { echo "usage: $0 OUT" >&2; exit 2; }
     OUT=$(python3 -I -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$1")
-    # The image's tag: what it is made of (macOS's shasum where it has no sha256sum).
-    sha256=sha256sum; command -v sha256sum >/dev/null || sha256="shasum -a 256"  # portable-shell: ok
-    # shellcheck disable=SC2086  # the command and its options
-    tag=$(cat "$HERE/build.Dockerfile" "$HERE/patches/0004-ldgen-in-a-fixed-order.patch" | $sha256 | cut -c1-12)
+    # shellcheck source=SCRIPTDIR/../../../tools/repo/emulator-room.sh
+    . "$ROOT/tools/repo/emulator-room.sh"   # sha256_lines, macOS's shasum where it has no sha256sum
+    # The image's tag: what it is made of.
+    tag=$(cat "$HERE/build.Dockerfile" "$HERE/patches/0004-ldgen-in-a-fixed-order.patch" | sha256_lines | cut -c1-12)
     docker image inspect "$IMAGE:$tag" >/dev/null 2>&1 \
         || docker build -q -t "$IMAGE:$tag" -f "$HERE/build.Dockerfile" "$HERE" >/dev/null
     mkdir -p "$OUT"

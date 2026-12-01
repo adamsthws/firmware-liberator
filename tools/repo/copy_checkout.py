@@ -39,8 +39,6 @@ def same_attributes(path: bytes, of: os.stat_result, exact_time: bool = False) -
         pass   # a group this user is not in, as rsync, which leaves it
     if not stat.S_ISLNK(of.st_mode):
         os.chmod(path, stat.S_IMODE(of.st_mode))
-    if stat.S_ISLNK(of.st_mode) and os.utime not in os.supports_follow_symlinks:
-        return
     now = os.lstat(path)
     if exact_time or now.st_mtime_ns // 10**9 != of.st_mtime_ns // 10**9:
         os.utime(path, ns=(now.st_atime_ns, of.st_mtime_ns), follow_symlinks=False)

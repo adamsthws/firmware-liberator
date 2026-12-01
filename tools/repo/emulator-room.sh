@@ -3,7 +3,7 @@
 # tools/espressif/emulator/unattended-test.sh, tools/beken/emulator/beken-emu.sh,
 # tools/espressif/emulator/esp8266/esp8266-emu.sh and
 # tools/espressif/emulator/windows-test.sh; and by website/scripts/preview.sh,
-# for checkout_files and LOCAL_API_IMAGE.
+# for checkout_files, readable_files and LOCAL_API_IMAGE.
 
 # fetch_published REPO COMMIT DEST PATTERN... - the files a git repository publishes
 # at COMMIT whose paths match the sparse-checkout PATTERNs, into DEST by their
@@ -28,10 +28,32 @@ fetch_published() {
     rm -rf "$work"
 }
 
+# read_into NAME [DELIMITER] - each line of its input (each item ending in
+# DELIMITER, '' for NUL), the last whether or not it ends so, added to the
+# array NAME: mapfile's, which macOS's bash 3.2 lacks.
+read_into() {
+    local read_into_item read_into_end=$'\n'
+    [ $# -lt 2 ] || read_into_end=$2
+    while IFS= read -r -d "$read_into_end" read_into_item || [ -n "$read_into_item" ]; do
+        eval "$1+=(\"\$read_into_item\")"
+    done
+}
+
 # checkout_files SRC - the files git tracks or would in SRC, NUL-separated: what an
 # emulated computer's copy of the checkout holds.
 checkout_files() {
     git -C "$1" ls-files -z --cached --others --exclude-standard
+}
+
+# readable_files ROOT - of the files under ROOT named on its input, NUL-separated
+# (checkout_files'), those still there and readable, a link as a link: one
+# deleted since it was listed, or one that cannot be read, would stop a tar of
+# them, which GNU tar's --ignore-failed-read, not in macOS's, passed over.
+readable_files() {
+    local file
+    while IFS= read -r -d '' file; do
+        if [ -r "$1/$file" ] || [ -L "$1/$file" ]; then printf '%s\0' "$file"; fi
+    done
 }
 
 # sha256_lines [FILE...] - sha256sum's lines, of each FILE or of what it reads:
@@ -43,8 +65,8 @@ sha256_lines() {
 # sha256_each - sha256_lines of the files named on its input, NUL-separated, as
 # xargs -0 sha256sum gives them (none named: the empty input's).
 sha256_each() {
-    local file files=()
-    while IFS= read -r -d '' file; do files+=("$file"); done
+    local files=()
+    read_into files ''
     if [ ${#files[@]} -eq 0 ]; then sha256_lines < /dev/null; else sha256_lines ${files[@]+"${files[@]}"}; fi
 }
 
@@ -253,14 +275,21 @@ for candidate in [f"198.18.{n}.0/24" for n in range(61, 128)] + [f"172.31.{n}.0/
     exit 1
 }
 
+# stop_network_containers - everything on the device's network, $NETWORK, where
+# there is one, stopped: the device and any computer's run.
+stop_network_containers() {
+    local running=()
+    docker network inspect "$NETWORK" >/dev/null 2>&1 || return 0
+    read_into running < <(docker ps -q --filter "network=$NETWORK")
+    [ ${#running[@]} -eq 0 ] || docker stop -t 30 ${running[@]+"${running[@]}"} >/dev/null
+}
+
 # home_network_stop - everything on the device's network, $NETWORK, stopped,
 # then the network itself removed by its exact name, if the tool made it
 # ($OWN_NETWORK 1) and no container is attached.
 home_network_stop() {
     docker network inspect "$NETWORK" >/dev/null 2>&1 || return 0
-    local running=() id
-    while IFS= read -r id || [ -n "$id" ]; do running+=("$id"); done < <(docker ps -q --filter "network=$NETWORK")
-    [ ${#running[@]} -eq 0 ] || docker stop -t 30 ${running[@]+"${running[@]}"} >/dev/null
+    stop_network_containers
     [ "$OWN_NETWORK" = 1 ] || return 0
     # --rm containers take a moment to go.
     for _ in 1 2 3 4 5 6 7 8 9 10; do
