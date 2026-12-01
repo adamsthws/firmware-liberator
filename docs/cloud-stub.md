@@ -704,7 +704,7 @@ found in the emulator
   carry a `dNSName` SAN for the address dialled and a serverAuth EKU.
 - It has no CA in flash to swap. It builds its CoolKit CA in RAM, so the
   stub's CA is put in where the firmware loads that root, at
-  `mbedtls_x509_crt_parse` (`cloud_online.StockHooks`). No check in its
+  `mbedtls_x509_crt_parse` (`stock_hooks.py`'s `trust-anchor` rule). No check in its
   verify path is changed, only which root it trusts, and only while Sonoff's
   firmware is the one that starts.
 
@@ -749,13 +749,13 @@ which keeps its own copy in its folder. By hand:
 python3 -I -B tools/beken/emulator/cloud_stub.py --state DIR --bind ADDRESS --flash DIR/flash.bin
 ```
 
-`cloud_online.py`, the research run that first brought the S61 ONLINE, stands
-the same server up on loopback instead, with `--plain` dispatch
-([tools/beken/README.md](../tools/beken/README.md#driving-the-emulator)).
+`cloud_online.py`, the research run that first brought the S61 ONLINE on the
+Python emulator, stood the same server up on loopback instead, with `--plain`
+dispatch ([tools/beken/README.md](../tools/beken/README.md#the-research-drivers-archived)).
 
 ### What has been shown
 
-`cloud_online.py`'s log shows the handshake: dispatch accepted, the CA
+`cloud_online.py`'s log showed the handshake: dispatch accepted, the CA
 swapped once, the WebSocket open, `register`, and ONLINE with heartbeats
 ([the log](beken-research.md#the-handshake-to-online)). Each
 official file of the S61's generation comes ONLINE on it too
@@ -765,6 +765,6 @@ official file of the S61's generation comes ONLINE on it too
 
 `tools/beken/emulator/cloud_stub.py` (the stub, on
 `tools/ewelink/stub_cloud/stub_server.py`), `device-net.sh` (the router:
-DHCP, DNS, the redirect to the stub, and the stub's start) and
-`cloud_online.py` (the trust-anchor swap, the compact JSON and the
-certificates).
+DHCP, DNS, the redirect to the stub, and the stub's start),
+`tools/beken/emulator/stock_cloud.py` (the compact JSON and the certificates)
+and `tools/beken/emulator/stock_hooks.py` (the trust-anchor swap).

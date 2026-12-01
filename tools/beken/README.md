@@ -4,38 +4,19 @@ The tooling for Beken (BK72xx) devices, worked out on the Sonoff S61. This page
 says what each script is for and how to run it; what was found with them is in
 [docs/beken-research.md](../../docs/beken-research.md). The tool's own Beken
 route (`tools/autoflash/routes/beken/`) imports the format modules
-([below](#conversion-and-config-migration)). The rest drive the
-**BekenEmulator** with this project's patches, or analyse a firmware image
-statically. The pairing experiments (AirKiss replay, BLE provisioning, the
-button and pairing drives) are in
-[archive/s61-research/](../../archive/s61-research/): no conversion needs them.
+([below](#conversion-and-config-migration)). The rest analyse a firmware image
+statically, or run the emulator ([emulator/](emulator/README.md); how to use
+it is in [docs/emulator.md](../../docs/emulator.md#the-beken-emulator)). The
+drivers that worked out how Sonoff's firmware comes online and takes an
+update, and the pairing experiments (AirKiss replay, BLE provisioning, the
+button and pairing drives), are in
+[archive/s61-research/](../../archive/s61-research/): no conversion needs them
+([below](#the-research-drivers-archived)).
 
-How to use the emulator is in
-[docs/emulator.md](../../docs/emulator.md#the-beken-emulator), and how it works
-in [emulator/](emulator/README.md). Its `beken-emu.sh python` runs a tool in
-its container, with this checkout at `/work`:
-
-```sh
-tools/beken/emulator/beken-emu.sh python tools/beken/emulator/integrity_gate.py
-```
-
-In the container the emulator is at `/opt/beken-emulator`, the tools' default
-`BK_EMU_ROOT`, and the fetched dump is their default `AUTOFLASH_BEKEN_EMU_DUMP`.
-The image's Python has `capstone`, so the static tools run there too. Only
-`decomp.py` needs `angr`, which goes into a virtual environment of your own,
-never the system's Python.
-
-The examples below run from `tools/beken`. The static tools are given as
-`python3 TOOL.py`, on your computer with `capstone` or in the container with
-`emulator/beken-emu.sh python` in place of `python3`. The emulator drivers run
-only in the container, so theirs are written out. A driver's settings (its
-`Env` below) go after `python`, before the script, as `NAME=VALUE`, and
-nothing else of your environment reaches the container, so a variable set in
-your shell for something else changes no driver:
-
-```sh
-emulator/beken-emu.sh python DISPATCH= SECS=90 emulator/cloud_dial.py
-```
+The examples below run from `tools/beken`, as `python3 TOOL.py` on your
+computer. The disassembling tools need `capstone`, and `decomp.py` needs
+`angr`: put them in a virtual environment of your own, never the system's
+Python.
 
 ## Static analysis
 
@@ -89,18 +70,24 @@ point the other tools at it.
   | `lan_publish` | called straight before `start_cloud`, starting by reading a flag beside `cloud_flag` |
   | `dispatch_url`, `url_offset` | the plain `http://` URL in the function that checks `cloud_flag`; its field in the structure that function fills |
 
-## Driving the emulator
+## The research drivers (archived)
 
-The conversion path's drivers are in [emulator/](emulator/); the pairing
-experiments are in [archive/s61-research/](../../archive/s61-research/) and run
-from there, in the container as the drivers do: their examples' `python3` is
-`../../tools/beken/emulator/beken-emu.sh python` there. The addresses quoted
-are those of the S61's firmware 1.0.2; the current drivers find theirs with
-`stock_points.py`. Each driver works only
-inside the emulator, on a dump (the public one, or one of your own device):
-none is ever written to or run on a real device.
+These drove upstream's earlier, Python emulator, through its Unicorn hooks,
+before the Beken emulator moved to bekensim
+([why](emulator/README.md#the-python-engine-retired)); what they found is in
+[the Beken research](../../docs/beken-research.md), and what the emulator still
+needs of it, the help Sonoff's firmware is given to come online, is
+`emulator/stock_hooks.py`'s rules. They are kept in
+[archive/s61-research/](../../archive/s61-research/) for their reasoning, and
+ran only in that emulator's container (an earlier checkout's `beken-emu.sh
+python`, as the commands below give them, a driver's settings, its `Env`, as
+`NAME=VALUE` before the script). The addresses quoted are those of the S61's
+firmware 1.0.2; the conversion path's drivers found theirs with
+`stock_points.py`. Each worked only inside the emulator, on a dump (the public
+one, or one of your own device): none was ever written to or run on a real
+device.
 
-### The conversion path
+### The conversion path (archived)
 
 - **`integrity_gate.py`** lets the stock firmware start its app layer. Under
   emulation the `app` task otherwise hangs in a factory integrity self-check:
@@ -111,7 +98,7 @@ none is ever written to or run on a real device.
   real hardware. The firmware then starts the app framework by itself:
   `key_add` registers the button (pins 0 and 2), the provisioned check runs
   and `ais_appfw_task` is created.
-  `emulator/beken-emu.sh python emulator/integrity_gate.py`
+  `beken-emu.sh python integrity_gate.py`
 
 - **`seed_join.py`** puts the emulated device on a network the way a
   provisioned one joins. It hooks the firmware's own `ef_get_env_blob`
@@ -122,7 +109,7 @@ none is ever written to or run on a real device.
   which gives it 192.168.1.100**. It clears the integrity gate too: with the
   gate in place, seeded credentials leave the device idle. Env
   `SSID`/`PASS`/`CH`/`SECS`.
-  `emulator/beken-emu.sh python emulator/seed_join.py`
+  `beken-emu.sh python seed_join.py`
 
 - **`cloud_dial.py`** makes the emulated device dial the **eWeLink (CoolKit)
   cloud**. Left alone after the join, the device does **Matter** (`_matterc`):
@@ -141,7 +128,7 @@ none is ever written to or run on a real device.
   account or device but your own. A dump of a device bound to an account would
   add only a faithful server and device secret. Env
   `DISPATCH`/`SSID`/`PASS`/`SECS`/`FORCE_AT`.
-  `emulator/beken-emu.sh python emulator/cloud_dial.py`
+  `beken-emu.sh python cloud_dial.py`
 
 - **`cloud_online.py`** completes the cloud cycle: the device reaches
   **ONLINE**, then sends heartbeats. It runs the CoolKit stub
@@ -164,7 +151,7 @@ none is ever written to or run on a real device.
 
   Env `SSID`/`PASS`/`SECS`/`FORCE_AT`/`HB`. Its set-up is a `CloudSession`,
   which `cloud_push.py` builds on.
-  `emulator/beken-emu.sh python emulator/cloud_online.py`
+  `beken-emu.sh python cloud_online.py`
 
 - **`cloud_push.py`** runs a whole S61 conversion the way the tool would drive
   one. The device comes online against the stub (`cloud_online.CloudSession`)
@@ -175,18 +162,18 @@ none is ever written to or run on a real device.
   applies it on the next boot and the new firmware starts. The Wi-Fi is first
   written into a copy of the dump's EasyFlash store, so the new firmware finds
   it as on a provisioned device.
-  `emulator/beken-emu.sh python emulator/cloud_push.py image.rbl out.bin --apply`
+  `beken-emu.sh python cloud_push.py image.rbl out.bin --apply`
   (env `SECS`, `APPLY_SECS`)
 
-- **`stage_apply.py`** is the apply half of a conversion, or of a reversion,
-  in one command. It stages an rt_ota `.rbl` (OpenBeken's, the ESPHome
+- **`stage_apply_boot.py`** is the apply half of a conversion, or of a reversion,
+  in one command, on `emulator/stage_apply.py`'s staging. It stages an rt_ota `.rbl` (OpenBeken's, the ESPHome
   build's, or the repackaged stock app's) in the download slot of a copy of a
   dump, seeds test Wi-Fi credentials in its EasyFlash store, and boots the
   stock bootloader over it with the emulator modelling the flash writes. The
   flash as the run leaves it is saved, so that
   `beken-emu.sh run OUT --wifi --wifi-peer ap ...` can show the installed
   firmware start afresh and join.
-  `emulator/beken-emu.sh python emulator/stage_apply.py dump.bin image.rbl out.bin`
+  `beken-emu.sh python stage_apply_boot.py dump.bin image.rbl out.bin`
   (env `SECS`, `SSID`, `PASS`, `SEED=0`)
 
 ### The pairing experiments (archived)

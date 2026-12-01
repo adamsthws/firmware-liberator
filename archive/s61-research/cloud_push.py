@@ -5,7 +5,7 @@ the stub pushes it an `upgrade` for a firmware image, and the device downloads i
 and stages it in its download slot - then, with --apply, the stock bootloader
 applies it on the next boot and the new firmware starts.
 
-    beken-emu.sh python [NAME=VALUE...] tools/beken/emulator/cloud_push.py IMAGE.rbl OUT.bin [--apply]
+    beken-emu.sh python [NAME=VALUE...] archive/s61-research/cloud_push.py IMAGE.rbl OUT.bin [--apply]
     (settings: SECS=400, the most the push may take; APPLY_SECS=120 for the apply; SSID, PASS)
 
 IMAGE is an rt_ota .rbl: OpenBeken's 4 MB-table build, the ESPHome (LibreTiny)
@@ -37,10 +37,12 @@ import threading
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path[:0] = [str(HERE), str(HERE.parent)]   # the emulator's modules, and the Beken tools
+sys.path[:0] = [str(HERE), str(HERE.parents[1] / "tools" / "beken" / "emulator"),
+                 str(HERE.parents[1] / "tools" / "beken")]   # the drivers beside it, the emulator's modules, the Beken tools
 import cloud_online  # noqa: E402  (the emulator, in its container)
 import fota_wrap  # noqa: E402
 import stage_apply  # noqa: E402
+import stage_apply_boot  # noqa: E402
 
 OTA_PORT = 8080   # the firmware server's port at the placeholder address
 
@@ -108,7 +110,7 @@ def main(argv: list[str] | None = None) -> int:
         os._exit(1)
     if args.apply:
         print("=== the next boot: the stock bootloader applies it ===", flush=True)
-        stage_apply.boot(args.out, float(os.environ.get("APPLY_SECS", "120")))
+        stage_apply_boot.boot(args.out, float(os.environ.get("APPLY_SECS", "120")))
     os._exit(0)
 
 

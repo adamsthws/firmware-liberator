@@ -2,8 +2,8 @@
 """A proxy in front of the emulated device's web page - OpenBeken's or ESPHome's -
 so a browser can use it (beken-emu.sh ui).
 
-Why it is needed: the emulated device runs the real firmware on lwIP, but under
-Unicorn, far slower than a chip. OpenBeken answers every request with
+Why it is needed: the emulated device runs the real firmware on lwIP, but in an
+emulator, far slower than a chip. OpenBeken answers every request with
 `Connection: close`, so each one leaves a TCP connection in TIME_WAIT on the
 device, and lwIP has room for only a few; on the emulator's slow clock they take
 a long while to clear. A browser opens several connections at once and the page

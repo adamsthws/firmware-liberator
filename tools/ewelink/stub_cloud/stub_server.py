@@ -47,7 +47,7 @@ With `--plain` it serves plaintext HTTP/WS instead of TLS and needs no cert. An
 emulated Beken device's dispatch is plaintext (its factory dispatch URL is
 `http://...:80`); its IoT WebSocket is still `wss://` and verifies the server
 cert, so a run serves dispatch plaintext and the IoT channel over TLS and swaps
-the firmware's trust anchor. See tools/beken/emulator/cloud_online.py.
+the firmware's trust anchor. See tools/beken/emulator/cloud_stub.py and stock_hooks.py.
 
 With `--plain-bind ADDRESS` it serves plaintext HTTP there too (`--plain-port`,
 80 by default), as eWeLink serves its files, with no CA to trust: the Espressif

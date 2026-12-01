@@ -57,7 +57,12 @@ def stock_rbl(dump: bytes) -> tuple[bytes, str]:
 
 
 def unstripe(physical: bytes) -> bytes:
-    """Drop the 2-byte CRC after every 32 data bytes."""
+    """Drop the 2-byte CRC after every 32 data bytes.
+
+    A trailing partial block (fewer than 34 bytes, a dump cut short) is
+    dropped, not refused or kept: it has no complete data and CRC to check,
+    and the callers read a dump's logical image at fixed addresses, which the
+    whole blocks before it already give."""
     out = bytearray()
     step = STRIPE_DATA + STRIPE_CRC
     for i in range(0, len(physical) - step + 1, step):

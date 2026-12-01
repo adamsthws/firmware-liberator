@@ -240,7 +240,7 @@ A node's format, checked against real nodes:
 As the region is raw, nodes can be written in place: valid `wifi-ssid` and
 `wifi-pass` nodes appended to the write sector (`0x3e3000`) parse with the
 right CRC, and the firmware finds them as on a provisioned device
-(`ef40.provision`, which `stage_apply.py` and `cloud_push.py` use). In the
+(`ef40.provision`, which the emulated device's flash is made with, `stage_apply.stage`). In the
 emulator the firmware reads them only once it is past
 [the integrity gate](#the-flash-uid-integrity-gate).
 
@@ -374,7 +374,7 @@ and it goes wherever `ctx+0x5f` points.
 
 Seeding the stored credentials puts the emulated device on a network for real,
 in the end state a real provisioning reaches, without the BLE exchange an
-emulator with no radio cannot do. [`seed_join.py`](../tools/beken/emulator/seed_join.py)
+emulator with no radio cannot do. [`seed_join.py`](../archive/s61-research/seed_join.py)
 hooks the firmware's own `ef_get_env_blob` (`0x12f438`) to return a chosen network
 name and passphrase for `wifi-ssid` and `wifi-pass`, and attaches the fork's peer
 as a WPA2-PSK access point with the same credentials. The device then runs its
@@ -391,7 +391,7 @@ eWeLink cloud, whose link is created only once the device is eWeLink-paired.
 
 Calling the start-cloud handler (`0x2c204`) once Wi-Fi is up stands in for
 pairing succeeding, and makes the device dial the eWeLink cloud for real.
-[`cloud_dial.py`](../tools/beken/emulator/cloud_dial.py) seeds the credentials,
+[`cloud_dial.py`](../archive/s61-research/cloud_dial.py) seeds the credentials,
 waits for the join and the DHCP lease, then calls the handler. The device opens
 a TCP connection to its dispatch server and sends CoolKit's
 `GET /dispatch/device`, retrying with a backoff: the genuine first step of
@@ -418,7 +418,7 @@ that calls the handler ([BLE](#ble) says how far the pairing itself can be drive
 ### The handshake to ONLINE
 
 Past the dial, the handshake completes against a local stub and the device
-reaches ONLINE. [`cloud_online.py`](../tools/beken/emulator/cloud_online.py)
+reaches ONLINE. [`cloud_online.py`](../archive/s61-research/cloud_online.py)
 drives it against the CoolKit stub
 ([`tools/ewelink/stub_cloud/stub_server.py`](../tools/ewelink/stub_cloud/stub_server.py),
 with its `--plain` dispatch mode). Nothing leaves your computer: the network
@@ -456,8 +456,7 @@ it: a `dNSName` SAN for the address dialled (an `iPAddress` SAN alone is not
 matched against the name the firmware verifies, and it sends the SNI `8.8.8.8`),
 and a serverAuth EKU.
 
-`tools/beken/emulator/beken-emu.sh python tools/beken/emulator/cloud_online.py`
-shows the whole sequence:
+[`cloud_online.py`](../archive/s61-research/cloud_online.py), on the Python emulator, showed the whole sequence:
 
 ```
 dispatch -> {"error":0,...,"domain":"8.8.8.8","port":"443"}   (accepted)
@@ -623,7 +622,7 @@ proprietary on-chip hash: all can be computed when the image is built.
 Whether a device takes a third-party image is the bootloader's decision; the
 FOTA container is only how the image arrives. So the quickest test stages an
 RBL straight into a copy of a dump, header at `0x286000` and body after it, and
-boots that ([`stage_apply.py`](../tools/beken/emulator/stage_apply.py)).
+boots that ([`stage_apply_boot.py`](../archive/s61-research/stage_apply_boot.py), on the Python emulator).
 
 On boot the bootloader runs `ota_main`, `rt_ota_check_upgrade`,
 `rt_ota_upgrade` and `copy_fw_from_dl_part`. (It lives in the bootloader
@@ -703,7 +702,7 @@ performs the whole apply itself
 ([how](../tools/beken/emulator/README.md#the-emulator-performs-the-whole-ota-apply)).
 Sent the cloud's way instead, in its FOTA container after a pushed `upgrade`,
 the same image is staged byte for byte and applied on the restart
-([`cloud_push.py`](../tools/beken/emulator/cloud_push.py)).
+([`cloud_push.py`](../archive/s61-research/cloud_push.py)).
 
 ### A power cut while it updates
 
@@ -728,7 +727,7 @@ interruption finds one of two things, both of them safe:
 
 Seen in the emulator with the real bootloader and the flash writes modelled
 ([how](../tools/beken/emulator/README.md#the-emulator-performs-the-whole-ota-apply)),
-`stage_apply.py`'s `SECS` cutting the power: the S61's OpenBeken update cut
+`stage_apply_boot.py`'s `SECS` cutting the power, on the Python emulator: the S61's OpenBeken update cut
 in its erase and at 26 %, 76 % and 100 % of its write; its ESPHome update at
 53 %; and downloads of 2 %, 50 % and 99 % of the OpenBeken update. Each came
 back as above. The bootloader (`0x0`) and the settings and identity regions
@@ -1285,8 +1284,10 @@ explained below or above: the flash chip's Unique ID ([Boot](#boot)), a pass of
 [the integrity gate](#the-flash-uid-integrity-gate), the Wi-Fi credentials
 ([seeding](#joining-wi-fi-by-seeding-the-credentials)),
 [the pairing-success call](#the-cloud-dial) and
-[the trust anchor](#the-handshake-to-online). `cloud_online.StockHooks` puts them
-in, with a raise of Timer 5 ([the button](#the-button)). The rest of this part
+[the trust anchor](#the-handshake-to-online). On the Python emulator
+`cloud_online.StockHooks` put them in, with a raise of Timer 5
+([the button](#the-button)); on bekensim they are rules
+(`tools/beken/emulator/stock_hooks.py`), and Timer 5 is the emulator's own. The rest of this part
 is how the firmware starts and pairs, and how far each pairing route goes with
 no radio.
 
@@ -1351,7 +1352,7 @@ dump does not hold (the config's `secureCertSha256` and
 `chip-factory.uniqueId*` do not match what the check wants), so the emulator
 passes only if given the real device's id, or with the result forced.
 
-[`integrity_gate.py`](../tools/beken/emulator/integrity_gate.py) forces it: the
+[`integrity_gate.py`](../archive/s61-research/integrity_gate.py) forces it: the
 `memcmp` result at `0x29c3c` reads "equal", as on real hardware. Within about
 3.5 s, with nothing else called, `key_add` registers the button on GPIO pins 0
 and 2, the provisioned check (`0x48cc4`) runs, and `ais_appfw_task` is
@@ -1770,13 +1771,12 @@ and `0x12f438`), reached from CHIP's `DriveStationState`, `0x73b28`.
 
 The tools, and how each is run, are in
 [`tools/beken/`](../tools/beken/README.md): the static analysis on the logical
-image (`unstripe.py`, `disasm.py`, `xref.py`, `strxref.py`, `decomp.py`), the
-emulator drivers (`cloud_push.py --apply` runs a whole conversion,
-`stage_apply.py` the apply alone, a reversion's too) and the formats
-(`stock_app.py`, `rbl.py`, `uf2.py`, `backup.py`). Those of the pairing
-experiments are in `archive/s61-research/`. The emulator's tools take their
-paths from the env `BK_EMU_ROOT` and `AUTOFLASH_BEKEN_EMU_DUMP`. The methods
-behind the findings:
+image (`unstripe.py`, `disasm.py`, `xref.py`, `strxref.py`, `decomp.py`) and the
+formats (`stock_app.py`, `rbl.py`, `uf2.py`, `backup.py`). The research drivers,
+which ran on upstream's earlier Python emulator (`cloud_push.py --apply` a whole
+conversion, `stage_apply_boot.py` the apply alone, a reversion's too), and the
+pairing experiments are in `archive/s61-research/`. The methods behind the
+findings, most of them on that emulator:
 
 - **Running a dump:** `src/main.py <dump> --with-boot -chip BK7238 --only-uart
   --wifi-peer auto` (peer roles: `auto`, or `ap --wifi-ssid <x> --wifi-pass <y>`;

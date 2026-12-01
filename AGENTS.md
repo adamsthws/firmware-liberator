@@ -25,9 +25,9 @@ only what an assistant needs besides.
   more at once than there are cores, or they fail falsely ([more](docs/emulator.md)).
 - **Each emulator image's tag hashes** (`image.sh tag`)
   `tools/espressif/emulator/`'s `container/`, `patches/`, `emu.Dockerfile` and
-  `UPSTREAM`, `tools/beken/emulator/`'s `UPSTREAM`, `requirements.txt`,
-  `patches/` and `beken-emu.Dockerfile`, and `tools/bekensim/`'s `UPSTREAM`,
-  `patches/` and `bekensim-emu.Dockerfile`: any change, a comment included, means a new image everywhere. Change them only for the emulator's sake;
+  `UPSTREAM`, and `tools/bekensim/`'s `UPSTREAM`, `patches/` and
+  `bekensim-emu.Dockerfile` (the ESP8266 and Beken emulators' image): any
+  change, a comment included, means a new image everywhere. Change them only for the emulator's sake;
   `tests/repo/test_emulator_images.py` says what else goes with the next.
 
 ## Git

@@ -20,7 +20,7 @@ class CloudStubTests(unittest.TestCase):
                 Path(folder, name).write_text(address, encoding="utf-8")
             return b"", "", ""
 
-        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(sys.modules, {"cloud_online": None}):
+        with tempfile.TemporaryDirectory() as tmp:
             sys.modules.pop("cloud_stub", None)
             import cloud_stub
             patched = mock.patch.object(cloud_stub.stock_cloud, "make_certs", make_certs)
@@ -35,14 +35,12 @@ class CloudStubTests(unittest.TestCase):
             self.assertEqual(leaf.read_text(encoding="utf-8"), "198.18.63.1")
 
 
-class NoUnicornTests(unittest.TestCase):
-    def test_the_stub_needs_none_of_the_python_emulator_and_speaks_compact_json(self):
-        # cloud_online (Unicorn) refused: the bekensim engine's image has none.
-        with mock.patch.dict(sys.modules, {"cloud_online": None}):
-            sys.modules.pop("cloud_stub", None)
-            import cloud_stub
-            self.addCleanup(sys.modules.pop, "cloud_stub", None)
-            self.assertEqual(cloud_stub.ss.json.dumps({"error": 0, "a": [1, 2]}), '{"error":0,"a":[1,2]}')
+class CompactJsonTests(unittest.TestCase):
+    def test_the_stub_speaks_compact_json(self):
+        sys.modules.pop("cloud_stub", None)
+        import cloud_stub
+        self.addCleanup(sys.modules.pop, "cloud_stub", None)
+        self.assertEqual(cloud_stub.ss.json.dumps({"error": 0, "a": [1, 2]}), '{"error":0,"a":[1,2]}')
 
 
 class OtherDevicesTests(unittest.TestCase):
@@ -50,8 +48,7 @@ class OtherDevicesTests(unittest.TestCase):
         # As the Espressif emulator's stub lists them (emu.sh): a readout of
         # every device meets the same account in either family.
         from tools.ewelink.stub_cloud import accounts
-        with tempfile.TemporaryDirectory() as tmp, \
-                mock.patch.dict(sys.modules, {"cloud_online": None}):
+        with tempfile.TemporaryDirectory() as tmp:
             sys.modules.pop("cloud_stub", None)
             import cloud_stub
             self.assertEqual(cloud_stub.others_in(Path(tmp)), [])
@@ -61,8 +58,7 @@ class OtherDevicesTests(unittest.TestCase):
 
 class StubMemoryTests(unittest.TestCase):
     def test_what_a_device_said_of_itself_is_kept_across_a_restart(self):
-        with tempfile.TemporaryDirectory() as tmp, \
-                mock.patch.dict(sys.modules, {"cloud_online": None}):
+        with tempfile.TemporaryDirectory() as tmp:
             sys.modules.pop("cloud_stub", None)
             import cloud_stub
             import stub_server
@@ -81,9 +77,6 @@ class StubModelTests(unittest.TestCase):
     gives the model of the firmware it started on."""
 
     def setUp(self):
-        patched = mock.patch.dict(sys.modules, {"cloud_online": None})
-        patched.start()
-        self.addCleanup(patched.stop)
         sys.modules.pop("cloud_stub", None)
         import cloud_stub
         self.stub = cloud_stub
@@ -128,9 +121,6 @@ class StubOfferTests(unittest.TestCase):
     with no backup fetches. Made once, from the stock firmware it first started."""
 
     def setUp(self):
-        patched = mock.patch.dict(sys.modules, {"cloud_online": None})
-        patched.start()
-        self.addCleanup(patched.stop)
         sys.modules.pop("cloud_stub", None)
         import cloud_stub
         self.stub = cloud_stub

@@ -1,10 +1,8 @@
-"""What Sonoff's S61 firmware is helped online with, on either Beken emulator
-engine: the home Wi-Fi it is given, when its cloud is started, the trust
-anchor it holds and the stub's own CA, the dispatch address it dials, and the
-stub's compact JSON. Standard library only (and openssl's command, for the
-CA), so the bekensim engine's supervisor, its hooks (stock_hooks.py) and the
-device's stub (cloud_stub.py) need none of the Python emulator's Unicorn;
-cloud_online.py, the Python engine's hooks, takes them from here.
+"""What Sonoff's S61 firmware is helped online with in the Beken emulator: the
+home Wi-Fi it is given, when its cloud is started, the trust anchor it holds
+and the stub's own CA, the dispatch address it dials, and the stub's compact
+JSON. Standard library only (and openssl's command, for the CA), for the
+device's supervisor, its hooks (stock_hooks.py) and its stub (cloud_stub.py).
 """
 from __future__ import annotations
 
@@ -22,8 +20,8 @@ sys.path.insert(0, str(HERE))   # home_wifi, beside it
 import home_wifi  # noqa: E402
 import stock_points  # noqa: E402
 
-ROOT = Path(os.environ.get("BK_EMU_ROOT", "/opt/beken-emulator"))
-DUMP = os.environ.get("AUTOFLASH_BEKEN_EMU_DUMP", str(ROOT/"firmwares/Sonoff_S61s_EUPlug_WBBK_01P_V1.3.bin"))
+# The dump a new device starts from, as beken-emu.sh mounts it in the container.
+DUMP = os.environ.get("AUTOFLASH_BEKEN_EMU_DUMP", "/opt/beken-emulator/firmwares/Sonoff_S61s_EUPlug_WBBK_01P_V1.3.bin")
 # The pairing-success trigger, this many seconds into the app's run.
 FORCE_AT = float(os.environ.get("FORCE_AT", "34"))
 HB = int(os.environ.get("HB", "10"))

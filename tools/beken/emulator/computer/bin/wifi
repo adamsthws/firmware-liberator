@@ -51,7 +51,7 @@ join)
         exit 1
     fi
     joined && home
-    # Chosen from the menu, a network is joined afresh (device.py follow_air);
+    # Chosen from the menu, a network is joined afresh (device_state.py follow_air);
     # in place, as the file is mounted.
     if [ -e "$JOINS" ]; then echo "join $(date +%s.%N)" > "$JOINS"; fi
     ip -4 route show default > "$RUN/routes"
