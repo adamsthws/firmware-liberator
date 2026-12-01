@@ -513,13 +513,16 @@ SONOFF_MINIR4 = Kind(
     # Read from its official update file (tools/espressif/emulator/public_dump.py).
     stock_model="SN-ESP32D0-MINIR4-01",
     wrapper_model="FWSW-E32R4-MINIR4-ESP32D0WDR2V3",
-    psram_mb=2,  # the R2 in its chip's name
+    # The R2 in its firmware's name. Real ones' packages have none, but in the
+    # emulator its stock firmware seldom starts without it
+    # (docs/espressif-research.md#sonoffs-ais-sdk).
+    psram_mb=2,
     # Blakadder's template: button GPIO0, LED GPIO19, relay GPIO26, wall switch GPIO27.
     tasmota_gpio=(32, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 576, 0, 0, 0, 0, 0, 0, 224, 160, 0, 0, 0, 0, 0, 0,
                   0, 0, 0, 0, 0, 0),
     esphome_legacy_setup_prefix="",
     esphome_legacy_prefix="",
-    # The S60's, by the table published from a real one (devices/sonoff-minir4/).
+    # The S60's: real ones' tables are the S60's, byte for byte (devices/sonoff-minir4/).
     layout="sonoff-dual-ota",
     has_meter=False,
     has_relay=True,

@@ -131,6 +131,8 @@ class ReadoutTests(unittest.TestCase):
         self.assertEqual(self.events, [])
         warned = " ".join(prompts.warning_box.call_args.args[1])
         self.assertIn("spare firmware slot", warned)
+        # A kind the tool does not convert yet: its reader has not run on a real one.
+        self.assertIn("New to this tool", warned)
 
     def test_a_reader_left_by_a_readout_stopped_part_way_is_read_through(self):
         self.run_it(self.reading(answers=True))

@@ -4,20 +4,29 @@
 
 [![Status](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fadamsthws%2Ffirmware-liberator%2Fmain%2Fdevices%2Fstatus%2Fsonoff-minir4.json)](README.md)
 
-## Where it stops
+## Testing
 
-Its stock firmware starts in the emulator and comes online as a paired one does.
-It runs there on another device's flash, as no dump of one is published, with
-the factory and pair records a paired one has: its firmware is Sonoff's newer
-"ais" SDK ([research](../../docs/espressif-research.md#sonoffs-ais-sdk)). A
-conversion has not been tried on it yet.
+**For real:** real ones on Sonoff's firmware 1.2.0 were converted to ESPHome
+over the air and reported
+([issue #24](https://github.com/adamsthws/firmware-liberator/issues/24)): the
+stock updater took the installer, the interim Tasmota started under Sonoff's
+bootloader, ESPHome's bootloader went in, and ESPHome started and passed the
+tool's checks, the relay's among them. Readouts of three real ones, on 1.0.1
+and 1.2.0, showed their flash and chip ([below](#the-device)).
 
-**A readout is safe, and wanted** ([`docs/readouts.md`](../../docs/readouts.md)):
-its partition table is the S60's (published from a real one by
-[smeso/esp32-ptm216b](https://github.com/smeso/esp32-ptm216b)), so the bridge
-runs on it as on an S60, only reads, and puts it back on Sonoff's firmware. The
-copy sent in has the Wi-Fi password and eWeLink identity taken out of the records
-this firmware keeps them in.
+**In the emulator:** it converts to Tasmota and to ESPHome, each then to the
+other, and from each back to Sonoff's firmware. There eWeLink's public update
+file for it (1.2.0) runs on another device's flash laid out as its own, as no
+whole dump of one is published, with the factory and pair records a paired one
+has: its firmware is Sonoff's newer "ais" SDK
+([research](../../docs/espressif-research.md#sonoffs-ais-sdk)). Its button and
+wall switch can be pressed there: on Tasmota and on ESPHome each switched the
+relay. Its firmware 1.0.1, which keeps a shorter pair record, converts there
+too.
+
+**Worth checking:** whether the LED works on yours, and, on a MINIR4 still on
+1.0.1, that the installer joins your network by itself (`joined the home
+network` in the run's log).
 
 ## The device
 
@@ -26,16 +35,18 @@ locked.
 
 | | |
 |---|---|
-| Chip | ESP32 |
+| Chip | ESP32, revision 3.1 on the three read out. Its firmware's name says ESP32-D0WDR2, with PSRAM in its package, but their eFuses say ESP32-D0WD, with none ([research](../../docs/espressif-research.md#sonoffs-ais-sdk)) |
 | Firmware name | `FWSW-E32R4-MINIR4-ESP32D0WDR2V3` |
-| Flash | not known |
-| Stock model | `SN-ESP32D0-MINIR4-01`, 1.2.0 in the public file; eWeLink's product model says which device it is |
+| Flash | 4 MB: flash ids 0xC84016 and 0xC46016 on those read out |
+| Stock model | `SN-ESP32D0-MINIR4-01`: 1.2.0 in the public file, 1.0.1 and 1.2.0 on real ones; eWeLink's product model says which device it is |
 | Relay | GPIO26 |
 | LED | GPIO19, inverted |
 | Button | GPIO0, active low |
 | Wall switch | GPIO27 |
 
-Pins from [Blakadder's template](https://templates.blakadder.com/sonoff_MINIR4.html).
+Pins from [Blakadder's template](https://templates.blakadder.com/sonoff_MINIR4.html),
+which agrees with ESPHome's device page for the "Sonoff Mini R4 Extreme".
+Pins checked on a real one: the relay, through ESPHome.
 
 ## Files
 
@@ -43,14 +54,18 @@ Pins from [Blakadder's template](https://templates.blakadder.com/sonoff_MINIR4.h
   [`tools/autoflash/kinds.py`](../../tools/autoflash/kinds.py).
 - **ESPHome**: [`esphome.yaml`](esphome.yaml); [`esphome.md`](esphome.md) says
   what it reports.
-- **Flash layout**: the S60's, by the table published from a real one; a device
-  laid out otherwise stops the run before anything is written.
+- **Flash layout**: the S60's: the table read out of three real ones is the
+  S60's, byte for byte
+  ([`artifacts/sonoff-s60-partition-table.bin`](../../artifacts/README.md)). A
+  device laid out otherwise stops the run before anything is written.
 - **Calibration**: none, as it has no meter.
 - **Back to Sonoff**: the tool writes back the device's own backup, taken before
-  anything of Sonoff's is written over; without it, Sonoff's official firmware for
-  it, with the identity the device keeps or your eWeLink account holds
-  ([how](../../docs/what-happens.md#changing-firmware-later)).
-- **How it is converted**: not yet ([where it stops](#where-it-stops)). The route
-  is the S60's ([`docs/what-happens.md`](../../docs/what-happens.md)), with the
-  firmware for its chip. [`docs/adding-a-device.md`](../../docs/adding-a-device.md)
-  says how a device is added.
+  anything of Sonoff's is written over. Without it, it cannot: its firmware
+  keeps its eWeLink identity in records of its own, which the tool keeps
+  nowhere else, so keep the backup the run makes.
+- **How it is converted**: as the S60 is ([`docs/what-happens.md`](../../docs/what-happens.md)),
+  with the firmware for its chip. Its firmware keeps your Wi-Fi only in its
+  pair record, not where ESP-IDF keeps it, so the installer reads it from
+  there to join your network by itself
+  ([research](../../docs/espressif-research.md#sonoffs-ais-sdk)).
+  [`docs/adding-a-device.md`](../../docs/adding-a-device.md) says how a device is added.
