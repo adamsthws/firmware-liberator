@@ -236,6 +236,10 @@ online at the local stub, the tool run unattended:
   running app and sets eboot's copy only for a whole one, so Tasmota starts
   again as it was. Only "Not enough space" on the last send, after a
   restart, is taken for a build with too little room for the installer.
+  Every upload to a running Tasmota waits `until_update_safe`, L2's first
+  send too: a Tasmota switched on just before the run, or back from a power
+  cut, answers some 4 s after it starts, before its quick-power-cycle erase
+  at 8 s, inside where the installer is staged.
 - **Power cuts on the way back from Tasmota** (each `cut-at` armed as the
   phase it names began, the tool then run again without `--new`): in the
   installer's user2 link (`program:0x90000`), the run carries on under eboot

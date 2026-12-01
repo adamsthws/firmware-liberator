@@ -294,14 +294,19 @@ def step_helper_from_tasmota(ctx: Context) -> dict[str, Any]:
     (checked_before_sending): eboot copies it over Tasmota and starts it.
     Refused with sends left, Tasmota is restarted (tasmota.restart_tasmota)
     and sent it again, as the Espressif route's L2 restarts the safeboot;
-    refused on the last send, the run stops, Tasmota running as before. The
-    device found on the installer already (done again) is carried on."""
+    refused on the last send, the run stops, Tasmota running as before.
+    Every send, the first too, waits until Tasmota's quick-power-cycle erase
+    has passed (tasmota.until_update_safe): a Tasmota just switched on, or
+    back from a power cut, answers some 4 s after it starts, before the
+    erase. The device found on the installer already (done again) is
+    carried on."""
     if installer_running(ctx) is not None:
         output.say("The device runs the installer already.")
         return {"already": True}
     checked_before_sending(ctx, lambda: tasmota_flash_id(ctx))
     handover.consent_to_leave(ctx, "Tasmota")
     image = installer_image(ctx, tasmota.official("app")[:SECTOR])   # PINNED_EBOOT
+    tasmota.until_update_safe(ctx)
     output.event("phase", phase="installer-upload")
     for attempt in range(1, SENDS + 1):
         output.say("    Uploading the installer to Tasmota, as its own update...")
