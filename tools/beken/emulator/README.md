@@ -209,9 +209,11 @@ writes from `board.spec` for the device's kind.
   asked on their pages, 0.43-0.44 A and the energy rising as 100 W does.
   Sonoff's firmware reads 230.22 V, 0.43 A and 100.00 W on (switched through
   the stub's eWeLink, and asked for readings as the app asks, `uiActive`);
-  off, still 100.00 W 6 s after the switch, as the check reads it, and 0 W
+  off, still 100.00 W 6 s after the switch, as the check first asks, and 0 W
   about 8.4 s after, as its `bk_timer` runs at half the chip's rate
-  ([how](../../../devices/sonoff-s61/research.md#how-sonoffs-firmware-reads-the-meter)).
+  ([how](../../../devices/sonoff-s61/research.md#how-sonoffs-firmware-reads-the-meter));
+  the check asks again while a reading does not show the switch
+  (`tools/autoflash/meter_check.py`).
   The suites' verdicts leave out the meter of a run back to Sonoff's firmware
   (`fault_verdicts.checks_problem`).
 - **OpenBeken's voltage dips** for a second every few seconds (212-223 V seen,

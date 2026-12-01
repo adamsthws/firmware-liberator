@@ -3,6 +3,7 @@ import unittest
 from unittest import mock
 
 from tests.ewelink.test_get_device_key import taking_turns
+from tools.autoflash import meter_check
 from tools.ewelink import get_device_key, relay
 
 
@@ -75,14 +76,16 @@ def cloud_api(behind):
     return api_json
 
 
-def asked_of(device, record=RECORD, ask=relay.check_relay, sockets=None, **more):
-    """`ask` asked of `device`, or of `sockets` one connection at a time."""
+def asked_of(device, record=RECORD, ask=relay.check_relay, sockets=None, clock=None, **more):
+    """`ask` asked of `device`, or of `sockets` one connection at a time; on
+    `clock`'s time where given (Clock), else with the meter read at once."""
     if ask is relay.check_relay:
         more.setdefault("say", lambda *a: None)
     connect = {"side_effect": sockets} if sockets else {"return_value": device}
     account = relay.Account(lambda: ("eu", {"at": "t", "user": {"apikey": "a"}}))
-    with mock.patch.object(relay, "get_devices", return_value=[record]), \
-            mock.patch.object(relay, "READING_SETTLE", 0), \
+    timing = (mock.patch.multiple(relay.time, sleep=clock.sleep, monotonic=clock.monotonic) if clock
+              else mock.patch.object(meter_check, "READING_SETTLE", 0))
+    with mock.patch.object(relay, "get_devices", return_value=[record]), timing, \
             mock.patch.object(relay, "api_json", cloud_api(sockets or [device])), \
             mock.patch.object(relay.WebSocket, "connect", **connect):
         return ask(account=account, device_id="1000abcdef", **more)
@@ -280,6 +283,96 @@ class RelayTests(unittest.TestCase):
         self.assertEqual(relay.switch_params({"switch": "on"}, False), {"switch": "off"})
         self.assertIsNone(relay.relay_state({"fwVersion": "1.3.0"}))
 
+
+class Clock:
+    """Time that passes only as it is slept."""
+
+    def __init__(self):
+        self.now, self.slept = 0.0, []
+
+    def sleep(self, seconds):
+        self.slept.append(seconds)
+        self.now += seconds
+
+    def monotonic(self):
+        return self.now
+
+
+class Lagging(Device):
+    """A meter on the live side reporting the relay as it was `lag` seconds
+    before it is asked, a `load` drawn while it is on: Sonoff's S61 firmware in
+    the emulator still reads 100 W about 8.4 s after a switch off. `asks`, how
+    long after the last switch each reading was asked for. `stuck`, a meter
+    that reads the load whatever the relay does."""
+
+    def __init__(self, clock, lag, load=100.0, on=False, stuck=False):
+        super().__init__(meter=True)
+        self.clock, self.lag, self.load, self.on, self.stuck = clock, lag, load, on, stuck
+        self.was, self.switched_at, self.asks = on, -1e9, []
+
+    def send_json(self, value):
+        before = self.on
+        super().send_json(value)
+        if self.on != before:
+            self.was, self.switched_at = before, self.clock.now
+
+    def set_params(self, params):
+        self.set_over_api.append(params)
+        since = self.clock.now - self.switched_at
+        self.asks.append(since)
+        drawn = self.stuck or (self.on if since >= self.lag else self.was)
+        self.pending.append({"userAgent": "device", "action": "update", "deviceid": "1000abcdef",
+                             "params": {"voltage": 23022, "power": round(self.load * 100) if drawn else 0}})
+        return 0
+
+
+ON_RECORD = {**RECORD, "params": {"switches": [{"outlet": 0, "switch": "on"}]}}
+
+
+class MeterRereadTests(unittest.TestCase):
+    """A reading that does not show the switch yet is asked for again, until
+    about READING_MOST after it (meter_check.settled)."""
+
+    def test_a_reading_that_drops_on_the_second_ask_confirms_the_switch(self):
+        clock = Clock()
+        device = Lagging(clock, lag=meter_check.READING_SETTLE + 1, on=True)
+        checked = asked_of(device, ON_RECORD, clock=clock)
+        self.assertEqual((checked.on["Power"], checked.off["Power"]), (100.0, 0.0))
+        self.assertTrue(meter_check.shows_switch(checked.on, checked.off))
+        settle, gap = meter_check.READING_SETTLE, meter_check.READING_GAP
+        self.assertEqual(device.asks, [settle, settle + gap] * 2)
+
+    def test_a_reading_that_never_drops_is_given_up_near_the_bound(self):
+        clock = Clock()
+        device = Lagging(clock, lag=0, on=True, stuck=True)
+        checked = asked_of(device, ON_RECORD, clock=clock)
+        self.assertEqual(checked.off["Power"], 100.0)
+        off_asks = device.asks[:-1]   # the last, after the switch back on, shows it at once
+        self.assertEqual(len(off_asks), 3)
+        self.assertGreater(off_asks[-1], meter_check.READING_MOST - meter_check.READING_GAP)
+        self.assertLessEqual(off_asks[-1], meter_check.READING_MOST)
+        from tools.autoflash import report
+        self.assertEqual(report.describe_hardware(True, True, checked.on, checked.off)["Relay"],
+                         "switches (meter unchanged)")
+
+    def test_a_fast_device_is_asked_once_after_each_switch(self):
+        clock = Clock()
+        device = Lagging(clock, lag=0)
+        checked = asked_of(device, clock=clock)
+        self.assertTrue(meter_check.shows_switch(checked.on, checked.off))
+        self.assertEqual(device.asks, [meter_check.READING_SETTLE] * 2)
+        self.assertEqual(clock.slept, [meter_check.READING_SETTLE] * 2)
+
+    def test_a_device_drawing_nothing_is_not_read_until_the_bound(self):
+        # Its voltage on the live side and no load: nothing it reads can show
+        # the switch, so it is asked again UNSURE_TRIES times at most.
+        clock = Clock()
+        device = Lagging(clock, lag=0, load=0.0)
+        checked = asked_of(device, clock=clock)
+        self.assertEqual(checked.on, {"Voltage": 230.22, "Power": 0.0})
+        settle, gap = meter_check.READING_SETTLE, meter_check.READING_GAP
+        self.assertEqual(device.asks, [settle + gap * n for n in range(1 + meter_check.UNSURE_TRIES)] + [settle])
+        self.assertLess(max(device.asks), meter_check.READING_MOST)
 
 
 class TurnTests(unittest.TestCase):

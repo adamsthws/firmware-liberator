@@ -1,0 +1,103 @@
+"""A device's meter read after its relay is switched, and what the readings
+show: the one definition the relay checks use both to decide when a reading
+has caught up with the switch (settled) and to say whether the meter
+confirms it (shows_switch) - autoflash's report through Tasmota's, ESPHome's
+and OpenBeken's own APIs, and tools/ewelink/relay through eWeLink for a
+device back on Sonoff's firmware.  It imports nothing of either, so both
+import it.
+"""
+
+from __future__ import annotations
+
+import time
+from typing import Any, Callable
+
+MAINS_VOLTS, DEAD_VOLTS = 90.0, 20.0     # clearly live / clearly switched off
+LOAD_WATTS, IDLE_WATTS = 1.0, 0.5        # a load drawn / nothing drawn
+# How long after a switch the meter is first read (seconds): long enough for
+# the CSE7766 and Tasmota's energy driver to report a new reading. With every
+# relay off Tasmota keeps its last reading until its energy watchdog zeroes it,
+# after 4 s without one, on a 1 s tick: 5 s.
+READING_SETTLE = 6.0
+# A reading that does not show the switch yet is asked for again this far
+# apart, until about this long after the switch (seconds). A meter may report
+# the state before the switch for a while: the last pulse in ESPHome's 2 s
+# window (3.3 W, one BL0937 pulse at 106 W, then 0 W, seen in the Beken fault
+# suite), so the gap is one window and more; and Sonoff's S61 firmware 100 W
+# until about 8.4 s after a switch off in the emulator, whose bk_timer runs at
+# half the chip's rate (docs/beken-research.md). A device whose first reading
+# shows the switch is read once.
+READING_GAP, READING_MOST = 3.0, 12.0
+# How many times a reading is asked for again when nothing read in the check
+# says the meter can show the switch: no load seen drawn, no voltage seen
+# dead - a device with nothing plugged in, its meter perhaps on the live side,
+# whose reading would never change.
+UNSURE_TRIES = 1
+
+
+def meter_number(reading: dict[str, Any] | None, key: str) -> float | None:
+    value = (reading or {}).get(key)
+    # Tasmota gives a device with two channels each as a list (the Dual
+    # R3's Power): the first is Relay 1's, the one switched.
+    if isinstance(value, list) and value:
+        value = value[0]
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
+def shows(reading: dict[str, Any] | None, on: bool) -> tuple[bool, bool]:
+    """Whether `reading`'s voltage, and its power, is that of a relay on (live
+    mains, a load drawn) or, `on` False, off (no voltage, nothing drawn): each
+    False where the reading lacks it."""
+    volts, watts = meter_number(reading, "Voltage"), meter_number(reading, "Power")
+    if on:
+        return volts is not None and volts >= MAINS_VOLTS, watts is not None and watts >= LOAD_WATTS
+    return volts is not None and volts < DEAD_VOLTS, watts is not None and watts < IDLE_WATTS
+
+
+def shows_switch(on: dict[str, Any] | None, off: dict[str, Any] | None) -> bool:
+    """Whether the readings with the relay on and with it off prove it really
+    switches: the voltage live then dead, where the meter is on the switched
+    side, or a load drawn then nothing."""
+    (v_on, p_on), (v_off, p_off) = shows(on, True), shows(off, False)
+    return v_on and v_off or p_on and p_off
+
+
+def settled(read: Callable[[], dict[str, Any] | None], on: bool,
+            seen: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """The meter's reading after the relay has just been switched on (`on`) or
+    off: `read()` READING_SETTLE after the switch, asked again every
+    READING_GAP while it does not show the switch yet, until about
+    READING_MOST after it. `seen` holds every reading taken in the check so
+    far, both switches', and gains these.
+
+    A reading shows the switch off when it reads nothing drawn or no voltage:
+    one still from before the switch would carry the load's power. It shows
+    the switch on when it reads a load drawn, or a live voltage once a dead one
+    has been seen in the check (the meter is on the switched side). These are
+    shows_switch's thresholds, which then judge the two readings.
+
+    A reading that does not show it yet is asked for again up to the bound
+    only where the meter can show it: a load or a dead voltage seen in the
+    check, this reading's included. Where neither has been seen - nothing
+    plugged in, the meter perhaps on the live side, so neither quantity would
+    change - it is asked for again UNSURE_TRIES times at most, and the
+    reading still unchanged is the meter's answer. No reading (None) ends it:
+    the device sent none.
+    """
+    started = time.monotonic()
+    time.sleep(READING_SETTLE)
+    found = read()
+    tries = 0
+    while found is not None:
+        seen.append(found)
+        volts, watts = shows(found, on)
+        if watts or (volts and (not on or any(shows(one, False)[0] for one in seen))):
+            break
+        sure = any(shows(one, True)[1] or shows(one, False)[0] for one in seen)
+        tries += 1
+        if (tries > (READING_MOST - READING_SETTLE) // READING_GAP or not sure and tries > UNSURE_TRIES
+                or time.monotonic() - started >= READING_MOST):
+            break
+        time.sleep(READING_GAP)
+        found = read() or found
+    return found

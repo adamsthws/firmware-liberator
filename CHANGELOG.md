@@ -16,6 +16,12 @@ check.
 
 ## 4.0.0
 
+- The relay check waits for the meter to show the switch: where a reading
+  still shows the state from before it, the meter is read again for a few
+  seconds more, rather than the report saying the meter did not change. A
+  meter that shows the switch at once is read once, as before, and one with
+  nothing plugged in is not kept waiting. This holds for every firmware the
+  check reads, Sonoff's own through eWeLink included.
 - The Sonoff S20, an ESP8266 smart plug, is listed, not converted yet: the
   tool turns a conversion of it down. Its route to Tasmota is built, for the emulator
   only: the installer sent through eWeLink, which Sonoff's own updater

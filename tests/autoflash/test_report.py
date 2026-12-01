@@ -11,7 +11,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from tests.autoflash.routes.espressif.test_espressif import RouteTestCase
-from tools.autoflash import esphome, hostsys, join, output, prompts, report
+from tools.autoflash import esphome, hostsys, join, meter_check, output, prompts, report
 from tools.autoflash.state import DONE
 
 # A run's state, as the relay check reads its kind from: the S60's, with a meter.
@@ -160,7 +160,7 @@ class EndingTests(RouteTestCase):
         self.assertEqual(result, {"Relay": "switches (meter confirms)",
                                   "Power meter": "on: 236 V, 0 W; off: 0 V, 0 W"})
         # Each reading once the meter has settled after its switch.
-        self.assertEqual(done, [False, report.METER_SETTLE, "read", True, report.METER_SETTLE, "read"])
+        self.assertEqual(done, [False, meter_check.READING_SETTLE, "read", True, meter_check.READING_SETTLE, "read"])
 
     def test_an_esphome_with_no_meter_has_its_relay_checked_alone(self):
         with mock.patch.object(report.time, "sleep") as slept, \
@@ -232,7 +232,7 @@ class EndingTests(RouteTestCase):
 
     def test_a_device_still_starting_as_the_run_ends_is_checked_once_it_answers(self):
         answers = itertools.chain([None, None], itertools.repeat(False))   # still starting, then answering: off
-        with mock.patch.object(report, "METER_SETTLE", 0), mock.patch.object(report.time, "sleep"), \
+        with mock.patch.object(meter_check, "READING_SETTLE", 0), mock.patch.object(report.time, "sleep"), \
                 mock.patch.object(esphome, "relay", side_effect=lambda host: next(answers)), \
                 mock.patch.object(esphome, "switch_relay", return_value=True) as switched, \
                 mock.patch.object(esphome, "meter", return_value={}):
@@ -329,14 +329,14 @@ class DescribeHardwareTests(unittest.TestCase):
 
     def test_proof_needs_mains_with_it_on_and_next_to_none_with_it_off(self):
         for on, off, confirms in (
-                ({"Voltage": report.MAINS_VOLTS}, {"Voltage": report.DEAD_VOLTS - 0.1}, True),
-                ({"Voltage": report.MAINS_VOLTS - 0.1}, {"Voltage": 0}, False),   # too low to be mains
-                ({"Voltage": 230}, {"Voltage": report.DEAD_VOLTS}, False),        # not clearly off
+                ({"Voltage": meter_check.MAINS_VOLTS}, {"Voltage": meter_check.DEAD_VOLTS - 0.1}, True),
+                ({"Voltage": meter_check.MAINS_VOLTS - 0.1}, {"Voltage": 0}, False),   # too low to be mains
+                ({"Voltage": 230}, {"Voltage": meter_check.DEAD_VOLTS}, False),        # not clearly off
                 ({"Voltage": 230}, {"Voltage": 25}, False),
                 ({"Voltage": 110}, {"Voltage": 0}, True),                          # 110 V mains
-                ({"Power": report.LOAD_WATTS}, {"Power": report.IDLE_WATTS - 0.1}, True),
-                ({"Power": report.LOAD_WATTS - 0.1}, {"Power": 0}, False),
-                ({"Power": 40}, {"Power": report.IDLE_WATTS}, False),
+                ({"Power": meter_check.LOAD_WATTS}, {"Power": meter_check.IDLE_WATTS - 0.1}, True),
+                ({"Power": meter_check.LOAD_WATTS - 0.1}, {"Power": 0}, False),
+                ({"Power": 40}, {"Power": meter_check.IDLE_WATTS}, False),
                 ({"Power": 40}, {"Power": 0.6}, False),
                 ({"Power": 2}, {"Power": 0}, True)):                                  # a phone charger
             with self.subTest(on=on, off=off):
@@ -942,12 +942,6 @@ class SwitchTriedAgainTests(unittest.TestCase):
                                                                         {"Voltage": 245.3, "Power": 0.0}]), \
                 mock.patch.object(report.time, "sleep"):
             self.assertEqual(report.check_esphome_hardware(ctx)["Relay"], report.METER_CONFIRMS)
-
-    def test_a_meter_that_never_drops_is_not_read_for_ever(self):
-        readings = []
-        with mock.patch.object(report.time, "sleep"):
-            found = report.settled_off(lambda: readings.append(1) or {"Power": 100.0})
-        self.assertEqual((found, len(readings)), ({"Power": 100.0}, 1 + report.OFF_TRIES))
 
     def test_esphomes_check_says_the_relay_switched_after_a_lost_reply(self):
         from types import SimpleNamespace
