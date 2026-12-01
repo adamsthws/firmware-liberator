@@ -222,9 +222,14 @@ without it went out as `ESP_ABCDEF` first, none of 8 with it, and the setup
 page still worked. That is a change to Tasmota
 ([#25169](https://github.com/arendst/Tasmota/pull/25169), merged into
 `development` on 22 October 2026, after 16.0.0), so it reaches devices only
-with a Tasmota release that has it. Until then a computer can list that
+with a Tasmota release that has it: on 1 December 2026 the latest was still
+16.0.0, the one the tool installs. Until then a computer can list that
 name for a minute after, and the tool never takes it over the real one
-(`find_ssid()`).
+(`find_ssid()`). The tool goes on looking for it after that too: a device
+keeps whichever Tasmota it was converted to, or one a person put on it. The
+Espressif fault suite allows the name only as a network, and only on a
+device that ran Tasmota (`name_problems`), so any other firmware that went
+out under it would fail its scenario.
 
 ## Old names
 
