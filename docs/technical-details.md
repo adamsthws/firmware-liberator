@@ -303,7 +303,7 @@ again**: keep a copy of `captures/devices/` somewhere safe.
 | `settings.json`, `.autoflash-current`, `.safety-locks/` | the eWeLink email offered next time, and the region it signs in to, the run in progress, the locks' state | the next run |
 | `esphome-build/`, `firmware-build/`, `openbeken-build/` | build caches, for `update_firmware.py` | its next build |
 | `emulation/state*/`, `emulation/beken/state*/` | each emulator's device and computer | the emulator, from the backup |
-| `emulation/saved/` | devices kept part way (`--save`), the fault suite's and the public ones | `fault_suite.py prep`, `public_devices.py make` |
+| `emulation/saved/` | devices kept part way (`--save`), the fault suite's (each named for its device, `<start>@<kind>-<last four of the MAC>`) and the public ones | `fault_suite.py prep`, `public_devices.py make` |
 | `emulation/suite*/`, `emulation/public-devices/` | the fault suite's results and logs, the public devices' | their next run; what they found is in [testing.md](testing.md) |
 | `emulation/legacy/`, `emulation/cache/`, `emulation/stub-cloud/` | earlier releases' trees, the QEMU fork's source, the cloud stub's own CA | the suite, `emu.sh` (a new CA means the saved stub devices are made again) |
 

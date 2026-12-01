@@ -113,8 +113,8 @@ afresh would stop the other run's device. Sonoff's firmware restarts by itself o
 it has an update, in the emulator as on a real device
 (tools/beken/emulator/README.md).
 
-Results: captures/emulation/beken/suite/results.jsonl (AUTOFLASH_BEKEN_EMU_SUITE_DIR
-for another folder), and each scenario's run
+Results: captures/emulation/beken/suite/results.jsonl (another kind's in
+suite-<its key>/, AUTOFLASH_BEKEN_EMU_SUITE_DIR for another folder), and each scenario's run
 logs and the device's serial output beside it, with what a failure leaves (its
 run records, in evidence/), as the Espressif suite's; a scenario run again keeps its
 earlier attempts' beside them, numbered (logs/<scenario>.1 the first). A fault that never happened is
@@ -150,13 +150,19 @@ from tools.autoflash.routes.beken import images as beken_images  # noqa: E402
 from tools.beken import backup, layouts  # noqa: E402
 from tools.beken.emulator import folders  # noqa: E402
 from tools.ewelink.stub_cloud import accounts  # noqa: E402
-from tools.repo import batch_workers, cpu_load, disk_space, emulator_instances, emulator_stats, fault_points, fault_status, fault_verdicts, fault_yield, own_build, prune_captures, scenario_times  # noqa: E402
+from tools.repo import batch_workers, cpu_load, disk_space, emulator_instances, emulator_stats, fault_points, fault_status, fault_verdicts, fault_yield, own_build, prune_captures, saved_starts, scenario_times  # noqa: E402
 from tools.repo.earlier_attempts import keep_earlier  # noqa: E402
 from tools.repo.memory_pressure import MemoryWatch  # noqa: E402
 
 BK_EMU = REPO / "tools/beken/emulator/beken-emu.sh"
+# The kind of device the suite emulates: an S61, from its public dump. Another
+# Beken device's flash (AUTOFLASH_BEKEN_EMU_FLASH) is said by
+# AUTOFLASH_BEKEN_EMU_FLASH_DEVICE, its key, which its emulator stats are of.
+DEVICE = kinds.SONOFF_S61
+STATS_DEVICE = kinds.find(os.environ.get("AUTOFLASH_BEKEN_EMU_FLASH_DEVICE")) or DEVICE
 SAVED = folders.SAVED
-OUT = Path(os.environ.get("AUTOFLASH_BEKEN_EMU_SUITE_DIR", folders.SUITE))
+# Another device's results and prep logs beside the S61's, as the Espressif suite's are.
+OUT = Path(os.environ.get("AUTOFLASH_BEKEN_EMU_SUITE_DIR") or saved_starts.results(folders.SUITE, STATS_DEVICE, DEVICE))
 RESULTS = OUT / "results.jsonl"
 # A made-up eWeLink account: the device's eWeLink is the local stub, which takes any.
 # And the emulated home Wi-Fi's details (home_wifi.py's), for a run sending
@@ -268,11 +274,6 @@ def point(step: str, at, fault: str | None = None) -> tuple[list, list]:
         return ([{"event": "phase", "phase": begins}, {"moved": at}], [{"event": "phase", "phase": ends}])
     began, done = {"event": "began", "step": step}, {"event": "done", "step": step}
     return ([began] if step in STILL_STEPS else [began, {"moved": at}]), [done]
-# The kind of device the suite emulates: an S61, from its public dump. Another
-# Beken device's flash (AUTOFLASH_BEKEN_EMU_FLASH) is said by
-# AUTOFLASH_BEKEN_EMU_FLASH_DEVICE, its key, which its emulator stats are of.
-DEVICE = kinds.SONOFF_S61
-STATS_DEVICE = kinds.find(os.environ.get("AUTOFLASH_BEKEN_EMU_FLASH_DEVICE")) or DEVICE
 # The release of each firmware a converted device must end on: this checkout's
 # (FAIL-NOT-LATEST) - after an update from an earlier release's, too.
 LATEST = {firmware: beken.published_version(DEVICE, firmware) for firmware in ("openbeken", "esphome")}
@@ -663,7 +664,7 @@ class Instance:
         self.stop()
         folders.clear(self.state)
         if start != "sonoff":
-            shutil.copytree(SAVED / start, self.state)
+            shutil.copytree(saved(start), self.state)
         (self.state / "work/captures").mkdir(parents=True, exist_ok=True)
         (self.state / "work/captures/tool.env").write_text(ACCOUNT, encoding="utf-8")
         self.before = {fault_verdicts.filed_as(path) for path in self.all_runs()}
@@ -1259,6 +1260,16 @@ def finish(run: subprocess.Popen, instance: Instance) -> None:
         run.wait(timeout=RUN_LIMIT)
     except subprocess.TimeoutExpired:
         subprocess.run(["docker", "kill", instance.computer], capture_output=True)
+
+
+# Every saved device prep and prep-update make (start_of's), before saved() keys them.
+STARTS = ("installer", "openbeken", "esphome", "outdated-openbeken", "outdated-esphome")
+
+
+def saved(start: str) -> Path:
+    """Where a saved device is kept: the device's own, by its kind
+    (saved_starts.name), as the Espressif suite's are by its kind and MAC."""
+    return SAVED / saved_starts.name(start, STATS_DEVICE)
 
 
 def start_of(route: str) -> str:
@@ -2112,6 +2123,7 @@ def record(sc: dict, outcome: dict) -> None:
 
 
 def batch(ids_file: str | None = None, first: int = 1) -> None:
+    saved_starts.refuse_named_before(SAVED, STARTS, STATS_DEVICE)
     every = {sc["id"]: sc for sc in scenarios()}
     wanted = scenario_times.read_ids(ids_file) if ids_file else list(every)
     earlier = fault_verdicts.latest(RESULTS)   # those run here before: a re-run's pass rate is apart (emulator_stats)
@@ -2218,9 +2230,9 @@ def prep(first: int = 1) -> None:
 
 def save(instance: Instance, firmware: str) -> None:
     instance.stop()
-    folders.clear(SAVED / firmware)
-    shutil.copytree(instance.state, SAVED / firmware, ignore=keep_for_saving)
-    print(f"saved the device on {firmware} in {SAVED / firmware}", flush=True)
+    folders.clear(saved(firmware))
+    shutil.copytree(instance.state, saved(firmware), ignore=keep_for_saving)
+    print(f"saved the device on {firmware} in {saved(firmware)}", flush=True)
 
 
 def prep_update(first: int = 1) -> None:
@@ -2244,7 +2256,7 @@ def prep_update(first: int = 1) -> None:
         finally:
             remove_earlier_network(first)
         for firmware in ("openbeken", "esphome"):
-            kept = SAVED / f"outdated-{firmware}"
+            kept = saved(f"outdated-{firmware}")
             folders.clear(kept)
             shutil.copytree(tree / EARLIER_SAVED / firmware, kept)
             print(f"saved the device on {EARLIER_RELEASE}'s {firmware} in {kept}", flush=True)

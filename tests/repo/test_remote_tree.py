@@ -362,6 +362,13 @@ class InstanceTests(unittest.TestCase):
         free.assert_not_called()
         self.assertIn("--first-instance 81 ", command)
 
+    def test_a_second_devices_prep_in_one_tree_is_made_too(self):
+        # Each device's saved starts are its own (saved_starts): the first
+        # device's prep once counted as every device's.
+        markers = {remote_tree.prepped("espressif", mac) for mac in ("12:34:56:e3:2d:01", "12:34:56:e3:2d:07")}
+        self.assertEqual(markers, {".prepped-espressif-12-34-56-e3-2d-01", ".prepped-espressif-12-34-56-e3-2d-07"})
+        self.assertEqual(remote_tree.prepped("beken", None), ".prepped-beken")
+
     def test_each_family_has_a_prep(self):
         for family, command in remote_tree.PREP.items():
             with self.subTest(family=family):

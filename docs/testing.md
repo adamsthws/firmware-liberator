@@ -1037,8 +1037,8 @@ does, and the update at C2 writes the installer over it.
 
 Run the suite on either copy by its MAC. Its results are kept apart, in a
 folder named for the copy (`suite-stub-ota0`, from `test_copy` in its
-`device.json`), and its saved starting devices too (their names end in its
-MAC's last four digits, `-2df1`, once the first copy has its own):
+`device.json`), and its saved starting devices too, as every device's are
+(`@sonoff-s60-2df1`, [below](#running-it-espressif)):
 
 ```sh
 python3 tools/espressif/emulator/public_dump.py --copy ota0 sonoff-s60
@@ -1062,6 +1062,20 @@ tools/espressif/emulator/fault_suite.py report
 `batch` refuses a converted starting device `prep` made with other firmware
 than your checkout installs: run `prep` again after a firmware change.
 
+**Each device's own starting devices.** `prep` saves each starting device in
+`captures/emulation/saved/` under a name of the device's own: the start, then
+`@`, the device's kind and its MAC's last four digits
+(`stub-suite-tasmota@sonoff-dualr3-2d07`). The Beken suite names its own the
+same way, by the kind alone (`openbeken@sonoff-s61`), as it runs one device
+of each kind; both take the name from `tools/repo/saved_starts.py`. So
+devices of other kinds, and other test copies of one kind, can be prepared
+and run in one tree, side by side, each from its own. A starting device saved
+under the name before (`stub-suite-tasmota`, or with the MAC's last four
+digits after it) is not used: that name was the one two devices' preps could
+both take, so what it holds may be another device's. `batch` refuses to start
+while the device has one of those and not its own: run `prep` again, and
+`prep-update` for an update's device.
+
 `prep-update` makes the devices the update scenarios (`update>tasmota`,
 `update>esphome`) start from, which no run can, as the tool installs only the
 current release. For Tasmota it puts the previous release that `firmware.json`
@@ -1072,8 +1086,8 @@ update routes your device lists, and says why it skips each other.
 
 **On another MAC.** To see names made from the MAC follow it, run the suite
 on a test copy of a backed-up device with another MAC, given to `--device`,
-with saved starting devices of its own (the MAC's last four digits follow the
-name). A copy runs against the stub only: the real eWeLink drops a copy as
+with saved starting devices of its own (named for its MAC, as every
+device's are). A copy runs against the stub only: the real eWeLink drops a copy as
 soon as it registers with a MAC eWeLink's record lacks, so it is never seen
 online.
 
@@ -1247,7 +1261,7 @@ or `--ssh-config FILE`:
 ```sh
 tools/repo/remote_tree.py HOST send try                  # this branch, only what it lacks sent
 tools/repo/remote_tree.py HOST devices try --from SOMEWHERE/captures/devices 12:34:56:ab:cd:ef
-tools/repo/remote_tree.py HOST prep try espressif --device 12:34:56:ab:cd:ef   # once
+tools/repo/remote_tree.py HOST prep try espressif --device 12:34:56:ab:cd:ef   # once a device
     # (--first-instance N: on N, not the first free one, clear of another session's)
 tools/repo/remote_tree.py HOST run try --family espressif --emulators 4 -- \
     tools/espressif/emulator/fault_suite.py --stub-cloud --first-instance {first} batch all.txt.2
@@ -1793,6 +1807,13 @@ tools/beken/emulator/fault_suite.py report
 `--first-instance N` on `prep`, `prep-update` and `batch` numbers the
 emulators from N, as on the Espressif suite, to keep clear of another run on the same computer
 ([several at once](emulator.md#several-at-once)).
+
+`prep` saves the starting devices in `captures/emulation/beken/saved/`, each
+named for the device's kind (`esphome@sonoff-s61`), as the Espressif suite's
+are ([each device's own](#running-it-espressif)); `batch` refuses one under the
+name before (`esphome`): run `prep` again. Another kind's results and prep
+logs go beside the S61's, in `suite-<its key>/`, unless
+`AUTOFLASH_BEKEN_EMU_SUITE_DIR` says where.
 
 `prep-update` makes the update scenarios' devices through the earlier
 release's own suite, which takes no `--first-instance`: its prep is made to

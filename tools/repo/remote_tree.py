@@ -26,7 +26,7 @@ venv module.
 folder on that machine, into the tree's, each backup's files as hard links:
 the backup is not copied twice nor ever written, and removing the tree
 leaves it where it was. `prep` runs the family's fault-suite prep once
-(again after --again), on the first free emulator instance or N, where
+for each device (again after --again), on the first free emulator instance or N, where
 others are kept clear of. `run` starts COMMAND in the tree, `{first}` in it
 the first of N free emulator instances (emulator_instances), and waits for
 it unless --detach; its output is in ~/autoflash-trees/NAME.runs/ there.
@@ -84,8 +84,15 @@ PREP = {
 # How many emulators each prep runs at once.
 PREP_EMULATORS = {"espressif": 1, "beken": 1}
 
-# A file a tree's prep made, so it is made once.
-PREPPED = ".prepped-{family}"
+# A file a tree's prep made, so it is made once: for each device, whose
+# saved starts are its own (saved_starts), so a second device's prep in one
+# tree is made too.
+PREPPED = ".prepped-{family}{device}"
+
+
+def prepped(family: str, device: str | None) -> str:
+    """The file a tree's prep of `family`'s `device` (a MAC, or none) leaves."""
+    return PREPPED.format(family=family, device=f"-{device.replace(':', '-').lower()}" if device else "")
 
 # What a fetch brings back of the tree's captures/emulation/, laid out as it
 # is there (rsync's filter, the first rule a path matches deciding): every
@@ -567,13 +574,13 @@ def main(argv: list[str] | None = None) -> int:
     elif args.command == "prep":
         if args.family == "espressif" and not args.device:
             parser.error("prep espressif needs --device MAC")
-        marker = f"{tree(args.name)}/{PREPPED.format(family=args.family)}"
-        if not args.again and remote.run(f"[ -f {marker} ]", check=False).returncode == 0:
+        marker = prepped(args.family, args.device)
+        if not args.again and remote.run(f"[ -f {tree(args.name)}/{marker} ]", check=False).returncode == 0:
             print(f"{args.family} saved starts already made in {args.name} (--again to make them anew)")
             return 0
         first = args.first_instance or free(remote, args.name, args.family, PREP_EMULATORS[args.family])
         command = PREP[args.family].format(device=args.device, first=first)
-        return run(remote, args.name, f"{command} && touch {PREPPED.format(family=args.family)}", detach=False)
+        return run(remote, args.name, f"{command} && touch {marker}", detach=False)
     elif args.command == "run":
         if not cmd:
             parser.error("run needs a command, after --")

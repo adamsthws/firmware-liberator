@@ -185,7 +185,7 @@ def side_by_side(jobs: list) -> list:
 def command_make(args: argparse.Namespace) -> int:
     os.environ["AUTOFLASH_EMU_STUB_CLOUD"] = "1"
     from tools.espressif.emulator import fault_suite as fs
-    fs.STUB_CLOUD, fs.MAC = True, args.device
+    fs.STUB_CLOUD, fs.MAC, fs.DEVICE = True, args.device, fs.device_kind(args.device)
     jobs, made = [], []
     for (firmware, (step, public)), instance in zip(STARTS.items(), args.instances):
         # Saved before the step it stops after: past the cloud (AFTER_CLOUD), or
