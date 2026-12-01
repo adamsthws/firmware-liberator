@@ -1282,6 +1282,25 @@ class ScenarioTests(unittest.TestCase):
             found = sc.watch([{"event": "began", "step": "R2"}], [], fs.threading.Event(), 0.0)
         self.assertEqual((found["state"], len(tries)), ("reached", 2))
 
+    def test_a_power_cut_watch_whose_output_is_lost_switches_the_device_on(self):
+        # Whether it cut the power is unknown, and nothing else would switch
+        # the device on again: the scenario judged on a device left off.
+        sc = fs.Scenario(24, {"id": "x", "route": "tasmota>sonoff", "step": "R2", "fault": "deviceoff",
+                              "arg": 1, "at": 40}, "/dev/null")
+
+        def popen(*args, **kwargs):
+            def communicate(timeout=None):
+                if timeout:
+                    raise fs.subprocess.TimeoutExpired("docker", timeout)
+                return "", ""
+            return mock.Mock(poll=lambda: 0, communicate=communicate)
+        for action, switched in (("power-off", True), ("kill", False), (None, False)):
+            with mock.patch.object(fs.subprocess, "Popen", side_effect=popen), mock.patch.object(sc, "say"), \
+                    mock.patch.object(sc, "ex") as ex:
+                found = sc.watch([{"event": "began", "step": "R2"}], [], fs.threading.Event(), 0.0, action)
+            self.assertEqual(found["state"], "failed")
+            self.assertEqual(mock.call(fs.DEVICE_CMD, "on") in ex.call_args_list, switched, action)
+
     def test_a_backup_cut_part_way_is_judged_by_the_runs_events(self):
         stopped = {"event": "phase", "phase": "backup-stopped", "stopped_at": 0x80000}
         resumed = {"event": "phase", "phase": "backup-resumed"}

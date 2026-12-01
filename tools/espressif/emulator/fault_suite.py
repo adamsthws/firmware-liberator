@@ -2283,6 +2283,11 @@ class Scenario:
             return json.loads(out.strip().splitlines()[-1])
         except (IndexError, ValueError):
             self.say(f"POINT: the watch failed: {(err or out).strip()[-300:]}")
+            if action == "power-off":
+                # Its output lost (the wait above given up, say), whether it
+                # cut the power is unknown, and nothing after switches the
+                # device on again: switched on here, which is nothing to one on.
+                self.ex(DEVICE_CMD, "on")
             return {"state": "failed", "found": [], "serial_at_first": None}
 
     def inject(self, since, headers, stop, fault, arg, first=True, step=None, at=None):
