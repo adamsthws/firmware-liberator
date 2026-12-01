@@ -813,6 +813,16 @@ class Esp8266TasmotaTests(unittest.TestCase):
         with self.assertRaisesRegex(uf.UpdateError, "no room to stage tasmota.bin.gz"):
             uf.check_esp8266_tasmota(files)
 
+    def test_the_full_build_must_leave_the_installer_room(self):
+        from tools.autoflash.routes.esp8266 import sonoff
+        from tools.espressif import esp8266_tasmota
+        # The longest build that leaves INSTALLER_MOST, and a sector more.
+        app = esp8266_tasmota.UPLOAD_END - esp8266_tasmota.UPLOAD_GAP - sonoff.INSTALLER_MOST
+        uf.check_esp8266_tasmota(self.files(app=app))
+        with self.assertRaisesRegex(uf.UpdateError, r"^tasmota.bin: .* short of the installer's .*: see "
+                                    r"docs/espressif-research.md, 'Room for an upload to Tasmota \(ESP8266\)'"):
+            uf.check_esp8266_tasmota(self.files(app=app + 16))
+
     def test_it_follows_the_esp32c3s_release_and_pins_each_file(self):
         files = self.files()
         names = {f"https://github.com/arendst/Tasmota/releases/download/v16.0.0/{name}": files[key]

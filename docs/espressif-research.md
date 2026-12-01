@@ -289,7 +289,8 @@ webserver and updater are the full build's, and the restart keeps its
 code, and maps both a failed `Update.begin` and a failed `Update.write` to
 "Not enough space", so at L2 only a refusal that says so on the last send,
 after a restart, which clears an error latched in RAM, is taken for a build
-too big to stage the installer;
+too big to stage the installer
+([room for an upload](#room-for-an-upload-to-tasmota-esp8266));
 W2 gives no such advice, the room lite leaves the full build being the
 official build's, seen to fit. Read
 from the Tasmota fork of the Arduino core it is built with (2.7.8, its
@@ -1099,6 +1100,74 @@ start at `0x18`. An NSPanel file has 3 names, an SPM 2. A Beken file has the
 same wrapper inside its
 [FOTA container](beken-research.md#the-fota-download-container).
 
+### Room for an upload to Tasmota (ESP8266)
+
+On the way back from Tasmota to Sonoff's firmware, L2 uploads the installer
+to the web page of the Tasmota your device runs
+(`sonoff.step_helper_from_tasmota`). Whether it fits depends on how big
+that Tasmota is. Read from the source, not yet seen on a device:
+
+- **Where an upload is staged.** Tasmota 16.0.0 begins a web upload with
+  `Update.begin((ESP.getFreeSketchSpace() - 0x1000) & ~0xFFF)`
+  (`xdrv_01_9_webserver.ino` line 3681). In the Arduino core it is built
+  with (2.7.4's `Updater.cpp` lines 120-143, `Esp.cpp` line 616) that
+  stages the upload from a sector past the running app's end, rounded up to
+  a sector, up to `_FS_start`, 0xFB000 on 1 MB (no file system: its
+  settings' sector). `Update.write` refuses more than that, and Tasmota
+  says "Not enough space". `Upgrade`, Tasmota's update over HTTP, stages
+  top-down instead, ending at 0xFB000, as lite's `Upgrade 1` to the full
+  build was seen to ([eboot's copy](#starting-an-app-at-any-link-esp8266)).
+- **The rule.** An upload fits if its length is at most
+  0xFB000 − round_up(app end, 0x1000) − 0x1000
+  (`esp8266_tasmota.upload_room`). The compressed bytes are staged, as
+  sent: eboot inflates a `.bin.gz` as it copies.
+- **The numbers.** The installer's upload (eboot's sector, user1's `e9`
+  image padded, the Wi-Fi sector) is 307,200 bytes for helper 5.0.0, and
+  at most 331,776 (`sonoff.INSTALLER_MOST`: past that the installer would
+  not find its Wi-Fi sector). The pinned `tasmota.bin` 16.0.0 (667,056
+  bytes) leaves 356,352: 49,152 to spare for today's installer, 24,576 for
+  the longest. The raw installer is refused by a build over 716,800 bytes.
+  Of the official 16.0.0 builds, by their release assets' sizes:
+
+  | Build | Bytes | Room for an upload | The installer (307,200) |
+  |---|---|---|---|
+  | `tasmota-minimal.bin` | 373,376 | 647,168 | fits |
+  | `tasmota-display.bin` | 628,160 | 393,216 | fits |
+  | `tasmota-knx.bin` | 663,472 | 360,448 | fits |
+  | `tasmota.bin` (pinned) | 667,056 | 356,352 | fits |
+  | `tasmota-ir.bin` | 682,768 | 339,968 | fits |
+  | `tasmota-sensors.bin` | 739,088 | 282,624 | refused |
+  | `tasmota-zbbridge.bin` | 791,408 | 229,376 | refused |
+
+- **What L2 says when refused.** On a refusal after a restart it suggests
+  Tasmota minimal (`sonoff.NO_ROOM`): `tasmota-minimal.bin.gz` (263,670
+  bytes) fits above a build of up to 757,760 bytes, such as sensors, and
+  the installer fits above minimal with 339,968 to spare. It does not help
+  above that (zbbridge).
+- **A gzip installer would be the better fallback.** Compressed, the
+  installer is about 212 KB (estimated: user1's `e9` image alone gzips to
+  209,732 bytes), so it fits above a build of up to about 811,000 bytes,
+  sensors and zbbridge included. Since `tasmota-minimal.bin.gz` is larger,
+  minimal never fits where the gzip installer does not, and minimal adds a
+  second time eboot copies over sector 0 - a second window in which a
+  power cut leaves nothing that starts. The gzip installer adds none: it is
+  inflated in the copy that happens anyway.
+- **Before building it,** two checks: the eboot that inflates is your
+  device's own, from the Tasmota it runs, not the one L2 sends
+  (`PINNED_EBOOT`), so confirm every eboot of the Tasmota versions the route
+  accepts inflates (core 2.7.x's does), sending raw where one cannot; and
+  keep the wait for the quick-power-cycle erase (`until_update_safe`) before
+  each send, since a gzip installer above a large build stages across
+  0xF3000.
+
+It is not built: the pinned Tasmota leaves the installer room, and the
+route installs only that one. It is to be built if a bump of the pinned
+Tasmota, or reports from devices on larger builds, show the need. A unit
+test holds the pin to it (`tests/repo/test_firmware_pins.py`,
+`Esp8266InstallerRoomTests`), with a warning when less than 16 KB would be
+left to spare, and `tools/repo/update_firmware.py esp8266` refuses a bump
+that leaves too little room.
+
 ## Starting an app at any link (ESP8266)
 
 Seen in the ESP8266 emulator, with Sonoff's boot_v1.7 from the S26's dump
@@ -1175,8 +1244,9 @@ the `ea` format (`tools/espressif/esp8266_image.py`):
 - **Tasmota's power-cycle counter lies in that staging area.** Its flash
   map (`tasmota/tasmota_support/settings.ino`, "Next 32k is overwritten by
   OTA") puts the counter at `SETTINGS_LOCATION - CFG_ROTATES`, 0xF3000 on
-  1 MB, below its settings, and the update stages up to the last of them
-  (0xFB000). A boot it counts writes 4 bytes there as it starts, and at
+  1 MB, below its settings, and an update can be staged across it:
+  `Upgrade` stages down from the last of them (0xFB000), a web upload up
+  from the running app's end ([room for an upload](#room-for-an-upload-to-tasmota-esp8266)). A boot it counts writes 4 bytes there as it starts, and at
   `POWER_CYCLE_TIME` (8 s, `tasmota/include/tasmota.h` line 216) of uptime
   `UpdateQuickPowerCycle(false)` (settings.ino line 240, called from
   `support_tasmota.ino` line 1136) erases the sector. Once an update has

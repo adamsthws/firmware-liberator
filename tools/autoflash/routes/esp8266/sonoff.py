@@ -51,7 +51,7 @@ from tools.autoflash.routes import arrival, helper_steps
 from tools.autoflash.routes.esp8266 import helper, images, tasmota
 from tools.autoflash.routes.espressif import images as espressif_images
 from tools.autoflash.routes.helper_steps import facts, reach, said_cut_off
-from tools.espressif import esp8266_boot, esp8266_seal
+from tools.espressif import esp8266_boot, esp8266_seal, esp8266_tasmota
 
 if TYPE_CHECKING:
     from tools.autoflash.context import Context
@@ -275,10 +275,38 @@ def answered(ctx: Context) -> dict[str, Any]:
 
 # Tries at sending the installer to Tasmota (tasmota.SENDS).
 SENDS = tasmota.SENDS
+# The most L2 uploads (installer_image): eboot's sector, then user1's e9
+# image, which the installer reads its Wi-Fi past only where it ends a
+# sector short of LINK_MOST (the helper's layout_startup), then that Wi-Fi
+# sector. The installer is not published yet, so L2's room is held to this
+# bound (installer_room_refusal); a build is 307,200 bytes.
+INSTALLER_MOST = SECTOR + images.LINK_MOST
+# Room the pinned Tasmota is to leave past INSTALLER_MOST, so a bump that
+# nearly fills it is noticed before one that does not fit
+# (tests/repo/test_firmware_pins.py).
+INSTALLER_ROOM_MARGIN = 0x4000
+# Where to read on when the pinned Tasmota leaves the installer too little room.
+ROOM_DOCS = "docs/espressif-research.md, 'Room for an upload to Tasmota (ESP8266)'"
+
+
+def installer_room_refusal(app_size: int, upload: int = INSTALLER_MOST) -> str | None:
+    """Why a Tasmota whose image is `app_size` bytes leaves too little room
+    for an `upload` of the installer to its web page (esp8266_tasmota.upload_room),
+    or None where it fits: the guard on the Tasmota this project pins."""
+    room = esp8266_tasmota.upload_room(app_size)
+    if upload <= room:
+        return None
+    return (f"Tasmota's {app_size:,}-byte build leaves {room:,} bytes for an upload to its web page, "
+            f"{upload - room:,} short of the installer's {upload:,} that L2 sends it: see {ROOM_DOCS}: gzip the "
+            "installer at L2, or keep the previous Tasmota")
+
+
 # Said where Tasmota refused the last send, after a restart, "Not enough
-# space": too little room to stage the installer, about 300 KB - a build
-# larger than the official one this tool installs, which leaves 360 KB.
-# Tasmota minimal leaves the most. The last send's words alone: the words
+# space": too little room to stage the installer, 307,200 bytes - a build
+# over 716,800 bytes, larger than the official 16.0.0 this tool installs,
+# which leaves 356,352 (esp8266_tasmota.upload_room). Tasmota minimal's
+# update fits where the build is up to 757,760 bytes, and the installer then
+# fits above minimal. The last send's words alone: the words
 # are also those of an upload error latched by one cut part way
 # (docs/espressif-research.md), which lives in RAM, so the restart before
 # the last send clears it, and an earlier send's, before that restart, says
