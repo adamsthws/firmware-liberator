@@ -1,0 +1,223 @@
+"""A readout of an ESP8266 device (the S20): the installer sent beside Sonoff's
+firmware as the conversion's B2 sends it, found, checked and read as N1 and
+B4 do, nothing written on the device but by Sonoff's own updater, the device
+restarted into Sonoff's firmware, and the copy anonymised before it is sent."""
+import json
+import unittest
+from unittest import mock
+
+from tests.autoflash.test_readout import record, start_run
+from tests.espressif.test_esp8266_scrub import IDENTITY, device, identity_left
+from tools.autoflash import account, kinds, prompts, readout, readout_esp8266, readout_espressif
+from tools.autoflash.errors import Abort
+from tools.autoflash.routes import helper_steps
+from tools.autoflash.routes.esp8266 import helper, images, stock
+from tools.espressif import esp8266_boot, esp8266_scrub
+from tools.ewelink import firmware_name
+
+S20 = kinds.SONOFF_S20
+AS_S20 = account.Asked("3.8.2", S20.stock_model, "S20", [], {}, "1000abcdef")
+DEVICE = record("S20", S20.stock_model)
+LAYOUT = images.LAYOUTS[S20.layout]
+FLASH = device()
+INFO = {"name": "autoflash helper 5.0.0", "chip": "esp8266", "chip id": "0x0e8e07", "flash id": "0x1440ef",
+        "bootloader": helper.BOOT_BIN, "running slot": f"user2 at 0x{LAYOUT.user2:x}"}
+PARAMS = LAYOUT.params[0]
+
+
+# Sonoff's boot.bin 1.7's boot parameter, as a real S26's public dump holds it.
+BOOT_V17 = bytes.fromhex("fce7ffffffffffff")
+
+
+def naming(flash: bytes, user2: bool) -> bytes:
+    """`flash` with its live boot parameter, boot_v1.7's, naming user1, or
+    user2, in the normal mode Sonoff's updater and the installer write."""
+    out = bytearray(flash)
+    live = esp8266_boot.live_params(flash)
+    out[live:live + 8] = esp8266_boot.normal(BOOT_V17, user2=user2)
+    return bytes(out)
+
+
+# As the installer leaves it, Sonoff's firmware chosen for the next start.
+READ = naming(FLASH, user2=False)
+
+
+class ReadoutTests(unittest.TestCase):
+    def setUp(self):
+        start_run(self)
+        for patch in (mock.patch.object(account, "ask_account", return_value=AS_S20),
+                      mock.patch.dict(kinds.STATUSES, {S20.key: kinds.Status.READOUT_WANTED}),
+                      # An ESP8266 update file names no firmware: nothing is learned from it.
+                      mock.patch.object(firmware_name, "learn", return_value=(None, [])),
+                      mock.patch.object(images, "build")):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.events = []
+
+    def reading(self, *, answers: bool = False, flash: bytes = READ):
+        """The device's side stood in for: the installer sent, found at
+        192.0.2.78, saying INFO, its flash read and kept, and the device back
+        on Sonoff's firmware - each noted in self.events, in order."""
+        def note(name, value=None):
+            return lambda *args, **kwargs: self.events.append(name) or value
+        # The device's flash as the installer reads it now, and its plans
+        # written into it, each noted.
+        self.device = bytearray(flash)
+        self.consented = []
+
+        def run_plan(ctx, installer, plan):
+            self.events.append(plan.name)
+            for step in plan.steps:
+                self.device[step.address:step.address + len(plan.blobs[step.blob])] = plan.blobs[step.blob]
+            return {}
+
+        def push(ctx):
+            self.consented.append(ctx.consented)
+            self.events.append("sent")
+            return {}
+        helper_now = mock.Mock(info=mock.Mock(return_value=INFO),
+                               read_checked=lambda at, length: bytes(self.device[at:at + length]))
+        return [mock.patch.object(prompts, "require_word", return_value=True),
+                mock.patch.object(readout_espressif.installer, "bridge_answers", return_value=answers),
+                mock.patch.object(stock, "step_push", side_effect=push),
+                mock.patch.object(helper_steps, "run_plan", side_effect=run_plan),
+                mock.patch.object(readout_espressif, "find_bridge", side_effect=note("found", "192.0.2.78")),
+                mock.patch.object(readout_esp8266, "Helper", return_value=helper_now),
+                mock.patch.object(helper, "read_flash", side_effect=note("read", flash)),
+                mock.patch.object(helper, "keep_backup", side_effect=note("kept", "saved")),
+                mock.patch.object(helper, "keep_record", side_effect=note("record written")),
+                mock.patch.object(readout_espressif, "back_on_sonoff", side_effect=note("back", True)),
+                mock.patch.object(readout, "offer", return_value="done")]
+
+    def run_it(self, patches):
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+        return readout.run(self.ctx, DEVICE)
+
+    def test_it_is_read_in_full_and_sent_anonymised(self):
+        self.assertEqual(self.run_it(self.reading()), "done")
+        self.assertEqual(self.events, ["sent", "found", "read", "kept", "back"])
+        manifest, files = readout.offer.call_args.args[1:3]
+        self.assertEqual((manifest["read"], manifest["chip"], manifest["firmware_name"], manifest["layout"]),
+                         (True, "ESP8266", "", S20.layout))
+        self.assertEqual(manifest["flash"]["size"], len(READ))
+        self.assertTrue(manifest["flash"]["matches_device"])
+        self.assertEqual(manifest["firmware"]["apps"], sorted(manifest["firmware"]["apps"]))
+        self.assertEqual(len(manifest["firmware"]["apps"]), 1)    # Sonoff's, not the installer's beside it
+        self.assertGreater(manifest["anonymised"], 0)
+        self.assertEqual(identity_left(files["flash.bin"]), [])
+        # What the installer said, but never the chip or flash id, which are the MAC's.
+        self.assertEqual(json.loads(files["info.txt"]), {"installer": "5.0.0", "chip": "esp8266"})
+        self.assertNotIn(IDENTITY.deviceid, json.dumps(manifest))
+        self.assertTrue(readout.became(self.ctx).whole)
+        self.assertEqual(self.ctx.state.input(readout.STATE_KEY), "sent")
+
+    def test_nothing_is_written_on_the_device_but_by_sonoffs_updater(self):
+        # The installer's run record is the conversion's: a readout keeps none.
+        self.run_it(self.reading())
+        self.assertNotIn("record written", self.events)
+        self.assertEqual(readout_espressif.find_bridge.call_args.kwargs,
+                         {"sent": True, "starts_within": helper.STARTS_WITHIN})
+        # The readout's own go-ahead, so not the conversion's warning again as
+        # it is sent; and only then, never another device's or a conversion's.
+        self.assertEqual((self.consented, self.ctx.consented), ([True], False))
+
+    def test_nothing_is_sent_without_proceed(self):
+        patches = self.reading()
+        patches[0] = mock.patch.object(prompts, "require_word", side_effect=prompts.Declined("q"))
+        with self.assertRaises(prompts.Declined):
+            self.run_it(patches)
+        self.assertEqual(self.events, [])
+        warned = " ".join(prompts.warning_box.call_args.args[1])
+        self.assertIn("spare firmware slot", warned)
+
+    def test_a_reader_left_by_a_readout_stopped_part_way_is_read_through(self):
+        self.run_it(self.reading(answers=True))
+        self.assertEqual(self.events, ["read", "kept", "back"])
+
+    def test_a_scrub_that_misses_anything_sends_nothing_once_the_device_is_back(self):
+        with mock.patch.object(esp8266_scrub, "scrub", side_effect=esp8266_scrub.Missed("the copy still holds x")):
+            with self.assertRaisesRegex(Abort, "so it was not sent: the copy still holds x"):
+                self.run_it(self.reading())
+        self.assertEqual(self.events[-1], "back")
+        readout.offer.assert_not_called()
+
+    def test_a_scrub_that_cannot_prepare_the_copy_sends_nothing_and_says_so(self):
+        with mock.patch.object(esp8266_scrub, "scrub", side_effect=ValueError("not PKCS#7 padded")):
+            with self.assertRaisesRegex(Abort, "could not be prepared, so it was not sent: not PKCS#7 padded") as raised:
+                self.run_it(self.reading())
+        self.assertEqual(raised.exception.failure, "preparation")
+        readout.offer.assert_not_called()
+
+    def test_sonoffs_firmware_named_next_is_checked_and_left_as_it_is(self):
+        self.run_it(self.reading(flash=naming(FLASH, user2=False)))
+        self.assertEqual(self.events, ["sent", "found", "read", "kept", "back"])
+
+    def test_the_installer_named_next_is_put_right_before_the_restart(self):
+        # Sonoff's updater switched to user2, then the power was cut before
+        # the installer chose Sonoff's firmware again as it started.
+        self.run_it(self.reading(flash=naming(FLASH, user2=True)))
+        self.assertEqual(self.events, ["sent", "found", "read", "kept", "sonoff_start", "back"])
+        live = esp8266_boot.live_params(bytes(self.device))
+        self.assertEqual(esp8266_boot.chosen(bytes(self.device[live:live + 8]), LAYOUT).start, esp8266_boot.USER1)
+
+    def test_one_that_cannot_be_put_right_is_not_restarted(self):
+        odd = bytearray(naming(FLASH, user2=True))
+        live = esp8266_boot.live_params(FLASH)
+        odd[live + 1] = (odd[live + 1] & 0xE0) | 0x10   # a boot parameter version not known
+        with self.assertRaisesRegex(Abort, "not restarted: it stays on this tool's installer"):
+            self.run_it(self.reading(flash=bytes(odd)))
+        self.assertNotIn("back", self.events)
+        readout.offer.assert_not_called()
+
+    def test_one_whose_sonoff_firmware_is_not_whole_is_not_restarted(self):
+        cut = bytearray(naming(FLASH, user2=True))
+        cut[esp8266_boot.USER1 + 0x1000:esp8266_boot.USER1 + 0x2000] = b"\xff" * 0x1000
+        cut[esp8266_boot.USER1:esp8266_boot.USER1 + 2] = b"\xff\xff"
+        with self.assertRaisesRegex(Abort, "no Sonoff firmware whole in user1"):
+            self.run_it(self.reading(flash=bytes(cut)))
+        self.assertEqual(self.events, ["sent", "found", "read", "kept"])
+
+    def test_a_write_that_does_not_take_is_not_restarted_either(self):
+        patches = self.reading(flash=naming(FLASH, user2=True))
+        patches[3] = mock.patch.object(helper_steps, "run_plan", return_value={})   # written, but not there
+        with self.assertRaisesRegex(Abort, "still names the installer"):
+            self.run_it(patches)
+        self.assertNotIn("back", self.events)
+
+    def test_with_no_installer_to_send_it_is_read_only_as_far_as_ewelink_tells(self):
+        images.build.side_effect = Abort("no installer image is published for the ESP8266 yet")
+        self.run_it(self.reading())
+        self.assertEqual(self.events, [])
+        manifest, files = readout.offer.call_args.args[1:3]
+        self.assertEqual((manifest["read"], files), (False, None))
+        said = " ".join(str(call.args) for call in readout_esp8266.output.say.call_args_list)
+        self.assertIn(readout_esp8266.cannot(None), said)
+
+    def test_a_readout_wanted_kind_only(self):
+        with mock.patch.dict(kinds.STATUSES, {S20.key: kinds.Status.NOT_SUPPORTED}):
+            self.run_it(self.reading())
+        self.assertEqual(self.events, [])
+        self.assertFalse(readout.offer.call_args.args[1]["read"])
+
+
+class FirmwareTests(unittest.TestCase):
+    def test_what_readouts_share_is_boot_bin_and_sonoffs_app_not_the_owners_settings(self):
+        other = bytearray(FLASH)
+        other[0x78000:0x7A000] = FLASH[0xF9000:0xFB000]   # another device's stores, say
+        mine, theirs = readout_esp8266.firmware_of(FLASH), readout_esp8266.firmware_of(bytes(FLASH))
+        self.assertEqual(mine, theirs)
+        self.assertEqual(mine["boot"]["sha256"], esp8266_boot.sector_hash(FLASH[:0x1000]))
+
+    def test_the_layout_is_the_installers_and_its_name_none(self):
+        with mock.patch.object(images, "build"):
+            self.assertEqual(readout_esp8266.reads(None, []), LAYOUT)
+        learned = readout_esp8266.learned_of(S20)
+        self.assertEqual((learned.name, learned.chip), ("", "ESP8266"))
+        self.assertTrue(readout.whole_readout(mock.Mock(status=kinds.Status.READOUT_WANTED, wrapper_model=""),
+                                              learned))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -24,23 +24,53 @@ from __future__ import annotations
 import hashlib
 import json
 import time
-from typing import Any, TYPE_CHECKING
+from typing import Any, Callable, TypeVar, TYPE_CHECKING
 
-from tools.autoflash import errors, firewall, hostsys, names, output, records, prompts, readout, runs, safety_locks
+from tools.autoflash import errors, firewall, hostsys, kinds, names, output, records, prompts, readout, runs
+from tools.autoflash import safety_locks
 from tools.autoflash import setup_network
 from tools.autoflash.errors import Abort, NothingWritten, StoppedPartWay
 from tools.autoflash.routes import arrival
 from tools.autoflash.routes.espressif import identity, images, installer
 from tools.autoflash.runs import ROOT
 from tools.espressif import build_vendor_ota, chips, device_facts, dump_stock_flash, flashmap, scrub, serve_tasmota_ota
-from tools.ewelink import ota_push
+from tools.ewelink import firmware_name, ota_push
 from tools.ewelink.get_device_key import CALLS
 
 if TYPE_CHECKING:
     from tools.autoflash.context import Context
 
+T = TypeVar("T")
+
 # The chips the bridge runs on, as a firmware name says them (firmware_name.chip_of).
 BRIDGE_CHIPS = {"ESP32C3": chips.ESP32C3, "ESP32D0WD": chips.ESP32}
+# What a readout must download of the firmware eWeLink offers (readout.Reader):
+# nothing, as Sonoff's firmware stays where it is.
+FETCHES_OFFERED = False
+
+
+def learned_of(kind: kinds.Kind) -> firmware_name.Learned:
+    """The firmware name a listed kind's own firmware has, where eWeLink's
+    file does not say it: the one a conversion sends it under."""
+    return firmware_name.Learned(kind.wrapper_model, firmware_name.chip_of(kind.wrapper_model),
+                                 "this tool's list of devices")
+
+
+def reads(learned: firmware_name.Learned, updates: list) -> chips.Chip | None:
+    """The chip the bridge is sent for, by the firmware name; None where
+    there is no bridge for it."""
+    return BRIDGE_CHIPS.get(learned.chip)
+
+
+def cannot(learned: firmware_name.Learned) -> str:
+    """Why a device of a kind read in full, but for which reads finds
+    nothing, is not read."""
+    return f"there is no bridge for its chip ({learned.chip or 'not named'}) yet"
+
+
+def answers(host: str) -> bool:
+    """Whether a reader a readout stopped part way left answers at `host`."""
+    return installer.bridge_answers(host)
 READ_TRIES = 3
 # Where the bridge was read through: on the home network, or its own.
 BRIDGE_HOST = "readout_bridge"
@@ -121,18 +151,14 @@ def table_sha256(flash: bytes) -> str | None:
         return None
 
 
-def read_out(ctx: Context, chip: chips.Chip, name: str, version: str, device_id: str, *,
-             known: bool = False, skippable: bool = False) -> tuple[bytes, bytes, bytes | None, dict]:
-    """Send the bridge to the account's device `device_id`, wait for it, and
-    read the whole flash through it. `known`: a kind the tool converts, which the bridge has run on before."""
-    app = chip.bridge_app()
-    wrapped = ctx.dir / "autoflash-bridge-readout.ota"
-    wrapped.write_bytes(images.as_sent(ctx, "readout", build_vendor_ota.build_wrapper(
-        app, version=build_vendor_ota.app_version(app), model=name)))
+def agreed(*, known: bool, skippable: bool) -> None:
+    """The person's go-ahead before a reader goes in beside Sonoff's
+    firmware: an Espressif device's, and an ESP8266's (readout_esp8266).
+    NothingWritten where one of several is skipped. No word against a power
+    cut here, as the Beken readout has: the reader goes in the spare
+    firmware slot, and the device starts Sonoff's again whenever it is
+    switched off and on, part way or not."""
     output.transient_begin()
-    # No word against a power cut here, as the Beken readout has: the reader
-    # goes in the spare firmware slot, and the device starts Sonoff's again
-    # whenever it is switched off and on, part way or not.
     prompts.warning_box("Before going on", [
         "Only reads the device; its Sonoff firmware, settings and pairing stay.",
         "A small reader goes in its spare firmware slot, replacing what is there.",
@@ -144,6 +170,17 @@ def read_out(ctx: Context, chip: chips.Chip, name: str, version: str, device_id:
     if not prompts.require_word(prompts.CONSENT_WORD, skip=skippable):
         raise NothingWritten("skipped as asked, nothing was sent to it")
     output.transient_end()
+
+
+def read_out(ctx: Context, chip: chips.Chip, name: str, version: str, device_id: str, *,
+             known: bool = False, skippable: bool = False) -> tuple[bytes, bytes, bytes | None, dict]:
+    """Send the bridge to the account's device `device_id`, wait for it, and
+    read the whole flash through it. `known`: a kind the tool converts, which the bridge has run on before."""
+    app = chip.bridge_app()
+    wrapped = ctx.dir / "autoflash-bridge-readout.ota"
+    wrapped.write_bytes(images.as_sent(ctx, "readout", build_vendor_ota.build_wrapper(
+        app, version=build_vendor_ota.app_version(app), model=name)))
+    agreed(known=known, skippable=skippable)
     port = firewall.choose_port(ctx, "delivery_port", firewall.DELIVERY_PORTS, "the firmware")
     # Before anything else: a rule a run stopped part way left is taken over
     # here, and removed as this run ends.
@@ -199,6 +236,18 @@ def read_out(ctx: Context, chip: chips.Chip, name: str, version: str, device_id:
 
 def read_through(ctx: Context, host: str) -> tuple[bytes, bytes, bytes | None, dict]:
     """The whole flash, efuses and what the bridge at `host` says of the chip."""
+    moved = output.MovedShare("read")
+    flash, efuse, report = read_tried(ctx, host, lambda at: dump_stock_flash.read_dump(at, moved))
+    for line in dump_stock_flash.summary(report):
+        output.log_only(f"    {line}")
+    return flash, efuse, dump_stock_flash.read_info(host), report
+
+
+def read_tried(ctx: Context, host: str, read: Callable[[str], T]) -> T:
+    """read(host), the device's memory read through the reader there, tried
+    READ_TRIES times: an Espressif device's, and an ESP8266's
+    (readout_esp8266). Abort where none comes through, saying the device
+    starts Sonoff's firmware again when switched off and on."""
     ctx.state.set_input(BRIDGE_HOST, host)   # where it is restarted from, once read
     problem = ""
     # Its start an event, which the fault suites time a fault in the read
@@ -208,27 +257,21 @@ def read_through(ctx: Context, host: str) -> tuple[bytes, bytes, bytes | None, d
     with output.working("Reading the device's memory - about a minute..."):
         for _ in range(READ_TRIES):
             try:
-                flash, efuse, report = dump_stock_flash.read_dump(host, output.MovedShare("read"))
-                break
+                return read(host)
             except OSError as exc:
                 output.log_only(f"    The read: {type(exc).__name__}: {exc}")
                 problem = errors.plainly(exc, "the device", errors.CHECK_DEVICE)
                 output.say(f"    The read did not come through: {problem}")
-        else:
-            flash = None
-    if flash is None:
-        raise Abort(f"the device's memory could not be read: {problem}. Switch it off and on: it starts "
-                    "its Sonoff firmware again")
-    for line in dump_stock_flash.summary(report):
-        output.log_only(f"    {line}")
-    return flash, efuse, dump_stock_flash.read_info(host), report
+    raise Abort(f"the device's memory could not be read: {problem}. Switch it off and on: it starts "
+                "its Sonoff firmware again")
 
 
-def find_bridge(ctx: Context, *, sent: bool) -> str:
-    """Where the bridge answers: on the home network, or on its own once this
-    computer has joined it. Abort if the device went back to Sonoff instead."""
+def find_bridge(ctx: Context, *, sent: bool, starts_within: float = 120.0) -> str:
+    """Where the bridge answers: on the home network, looked for there for
+    `starts_within` seconds, or on its own once this computer has joined it.
+    Abort if the device went back to Sonoff instead."""
     output.say("Waiting for it to start...")
-    address = installer.bridge_on_home_network(ctx, timeout=120.0)
+    address = installer.bridge_on_home_network(ctx, timeout=starts_within)
     if address:
         return address
     if installer.bridge_answers(setup_network.SETUP_HOST):

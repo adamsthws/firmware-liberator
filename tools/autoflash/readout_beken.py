@@ -52,6 +52,35 @@ SONOFF_WAIT = 300.0
 REVERT_URL_NAME = onward.IMAGE_NAME   # firmware.rbl
 
 
+# What a readout must download of the firmware eWeLink offers (readout.Reader):
+# every file, the website's held ones too, as Sonoff's firmware is put back
+# from it.
+FETCHES_OFFERED = True
+
+
+def learned_of(kind) -> None:
+    """None: a Beken device's firmware name is learned from the file eWeLink
+    offers it alone, which its readout needs whole anyway (reads)."""
+    return None
+
+
+def reads(learned, updates) -> Stock | None:
+    """The device's own Sonoff firmware, from the files eWeLink offers it
+    (stock_from_offered), to put back once read; None where none qualifies."""
+    return stock_from_offered(updates)
+
+
+def cannot(learned) -> str:
+    """Why a device of a kind read in full, but for which reads finds
+    nothing, is not read."""
+    return "its stock firmware could not be read from the file eWeLink offers it"
+
+
+def answers(host: str) -> bool:
+    """Whether a reader a readout stopped part way left answers at `host`."""
+    return openbeken.is_readout(host)
+
+
 class Stock:
     """The device's own Sonoff firmware, from the file eWeLink offers it: the
     rt_ota RBL its bootloader applies, and the 4 MB table that file holds."""
@@ -306,12 +335,15 @@ def read_out(ctx: Context, name: str, version: str, device: dict[str, Any],
     return flash, {"openbeken": str(info.get("build") or ""), "chipset": str(info.get("chipset") or "")}, back
 
 
-def read_and_anonymise(ctx: Context, manifest: dict[str, Any], name: str, version: str, device: dict[str, Any],
-                       found: Stock, *, skippable: bool = False) -> tuple[dict[str, bytes], bool]:
+def read_and_anonymise(ctx: Context, manifest: dict[str, Any], found: Stock, name: str, version: str,
+                       device: dict[str, Any], *, known: bool = False,
+                       skippable: bool = False) -> tuple[dict[str, bytes], bool]:
     """Read the device's whole flash through the readout OpenBeken, putting
     Sonoff's firmware back (read_out), and anonymise it. The files to offer,
     and whether the device answered as Sonoff's firmware again. `skippable`:
-    one device of several, which its question may pass by."""
+    one device of several, which its question may pass by. `known` changes
+    nothing: the reader stands in for Sonoff's firmware on any Beken device,
+    so its warning is the same."""
     manifest["layout"] = found.layout.key
     flash, info, back = read_out(ctx, name, version, device, found, skippable=skippable)
     manifest["read"] = True

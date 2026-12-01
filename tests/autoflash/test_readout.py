@@ -508,11 +508,27 @@ class LocateTests(unittest.TestCase):
             self.assertIn("another device", check("192.0.2.1")[0])
         self.discover.assert_not_called()
 
-    def test_a_beken_device_is_known_by_its_product_model_alone(self):
-        # An account record with no firmware model in it: the product says the chip family.
+    def test_a_devices_family_is_known_by_its_product_model_alone(self):
+        # An account record with no firmware model in it: the product says the
+        # chip family, for a kind not converted yet too (the S20's).
         from tools.autoflash import kinds
-        self.assertTrue(readout.is_beken({"productModel": kinds.SONOFF_S61.example_product_model}))
-        self.assertFalse(readout.is_beken(DEVICE))
+        self.assertEqual(readout.family_of({"productModel": kinds.SONOFF_S61.example_product_model}), "beken")
+        self.assertEqual(readout.family_of({"productModel": kinds.SONOFF_S20.example_product_model}), "esp8266")
+        self.assertEqual(readout.family_of(DEVICE), "espressif")
+
+    def test_a_stock_models_chip_says_its_family(self):
+        self.assertEqual([readout.family_of({"extra": {"model": model}}) for model in
+                          ("SN-BK7238-NEW-01", "SN-ESP8266-NEW-01", "SN-ESP32C3-NEW-01")],
+                         ["beken", "esp8266", "espressif"])
+
+    def test_each_family_has_one_reader_of_the_same_calls(self):
+        from tools.autoflash import routes
+        self.assertEqual(set(readout.READERS), set(routes.FAMILIES))
+        for family, reader in readout.READERS.items():
+            for call in ("learned_of", "reads", "cannot", "answers", "read_and_anonymise"):
+                with self.subTest(family, call=call):
+                    self.assertTrue(callable(getattr(reader, call)))
+            self.assertIsInstance(reader.FETCHES_OFFERED, bool)
 
     def test_an_espressif_device_is_found_by_its_hardware_address_with_no_lan_control(self):
         device = {**DEVICE, "params": {"staMac": "12:34:56:AB:CD:EF"}}
@@ -938,9 +954,9 @@ class RunTests(unittest.TestCase):
                 mock.patch.object(readout, "offer", return_value="done"):
             readout.run(self.ctx, record("BASICR4", basicr4.stock_model))
             self.assertEqual(firmware_name.learn.call_args.args[0], offers["offers"])
-        self.assertEqual({key: self.ctx.state.input(key) for key in readout.DEVICE_KEYS[:5]}, {
-            "device_ip": "192.0.2.77", "device_mac": "12:34:56:ab:cd:ef", "stock_version": "1.0.0",
-            "product_model": "BASICR4", readout.STATE_KEY: "started"})
+        kept = {"device_ip": "192.0.2.77", "device_mac": "12:34:56:ab:cd:ef", "stock_version": "1.0.0",
+                "product_model": "BASICR4", readout.STATE_KEY: "started"}
+        self.assertEqual({key: self.ctx.state.input(key) for key in kept}, kept)
         records.remember_device.assert_called_once_with(
             "12:34:56:ab:cd:ef", ewelink_name="Hall light", ewelink_id="1000abcdef", model="BASICR4")
 
@@ -1697,16 +1713,30 @@ class RunAllTests(unittest.TestCase):
         self.assertEqual(said, "sent")   # Porch's, run as stubbed
 
     def test_nothing_of_one_device_is_taken_for_the_next(self):
+        # What a device's readout sets, the conversion's steps it reuses
+        # among them (an ESP8266's: its backup, boot.bin, the person's
+        # choice to go on without a backup), is none of the next's; the
+        # account's, from before, and the firewall rule this computer opened,
+        # removed as the run ends, are the run's.
+        from tools.autoflash.routes.esp8266 import helper as esp8266_helper
+        own = {"device_ip": "192.0.2.77", "device_kind": "sonoff-s20", readout.STATE_KEY: "read",
+               readout_espressif.BRIDGE_HOST: "192.0.2.77", "stock_backup": "captures/devices/x/sonoff-backup",
+               "backup_outcome": "failed", esp8266_helper.WITHOUT_BACKUP: True,
+               esp8266_helper.BOOT: {"version": "1.7", "plan": None}, "power_cycles": 1}
+        rule = [{"tool": "ufw", "port": 8088}]
+        self.ctx.state.set_input("web_user", "someone")
         seen = []
 
         def each(ctx, device, batch):
-            seen.append(ctx.state.input("device_ip"))
-            ctx.state.set_input("device_ip", "192.0.2.77")
-            ctx.state.set_input(readout_espressif.BRIDGE_HOST, "192.0.2.77")
+            seen.append(({key: ctx.state.input(key) for key in own}, ctx.state.input("firewall_rules"),
+                         ctx.state.input("web_user")))
+            for key, value in own.items():
+                ctx.state.set_input(key, value)
+            ctx.state.set_input("firewall_rules", rule)
             return "sent"
         with mock.patch.object(readout, "run", side_effect=each):
             readout.run_all(self.ctx, [DEVICE, self.other])
-        self.assertEqual(seen, [None, None])
+        self.assertEqual(seen, [(dict.fromkeys(own), None, "someone"), (dict.fromkeys(own), rule, "someone")])
 
     def test_the_run_stays_where_it_is_and_a_device_written_to_is_held(self):
         from tools.autoflash import kinds
