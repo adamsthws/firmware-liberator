@@ -6,6 +6,15 @@
 
 ## Testing
 
+**For real:** two Dual R3s, PCB v1.x with the CSE7761 meter, went from
+Sonoff's firmware to ESPHome over the air with release 3.3.0, as their owner
+reported, each passing the tool's end-of-run checks. Both then took an ESPHome
+build of the owner's own, which switched both relays and read the meter on
+both channels, about 239 V. Sonoff's settings had one in motor mode: the tool
+read that from its backup and installed the motor build, a cover with its two
+outputs interlocked ([a motor](#a-motor)). Another went from Sonoff's
+firmware to Tasmota with release 3.3.0, as its run's report showed.
+
 **In the emulator:** it converts from eWeLink's public firmware for it, put on
 the TH Elite's flash, as no dump of a real one is published, with its own
 settings in relay mode
@@ -19,8 +28,8 @@ Its firmware (1.6.1) reports its Wi-Fi MAC to the cloud (`staMac`) as 12 hex
 digits with no separators, as the emulator's stand-in for eWeLink saw: the
 tool finds the device on your network by that MAC, written either way.
 
-**Worth checking:** whether both relays, the wall switches, the button and the
-LED work, and which meter chip yours has. On a motor,
+**Worth checking:** a unit with the BL0930 meter, made since September 2021,
+and whether the wall switches, the button and the LED work. On a motor,
 [these checks](#checking-it-on-your-motor) cover what the conversion carries
 across.
 
@@ -33,7 +42,7 @@ Sonoff's two-channel inline switch with a power meter.
 | Chip | ESP32 |
 | Firmware name | `FWSWES-E32DR3-DUALR3-ESP32D0WDV3` |
 | Flash | not known |
-| Stock model | not known: eWeLink's product model alone says which device it is |
+| Stock model | not known as its own: its firmware (1.6.1) calls itself `E32-2SW-P0`, as a real one showed, a name other devices' firmware shares, so eWeLink's product model alone says which device it is |
 | Relays | GPIO27, GPIO14 |
 | LED | GPIO13, inverted |
 | Power meter | CSE7761: TX GPIO25, RX GPIO26, 38400 baud, even parity; a BL0930 on units since September 2021 |

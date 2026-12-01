@@ -54,6 +54,11 @@ check.
   its hardware addresses taken out, and is searched for each of them in
   every form before it goes: one with anything left is not sent
   ([readouts](docs/readouts.md#what-is-taken-out)).
+- The Sonoff Dual R3 is now **Supported**: two real ones, with the CSE7761
+  meter, were converted to ESPHome and reported, one in motor mode, which the
+  tool carried across, and another to Tasmota. The go-ahead before a run's
+  first write no longer says it is not yet proven
+  ([its page](devices/sonoff-dualr3/README.md#testing)).
 - A run's report on an ESP8266 device converted to Tasmota (so far only the
   S20's, in the emulator) says which way Tasmota went on - written whole, or
   by way of Tasmota lite - why, and how much room the full Tasmota left in
