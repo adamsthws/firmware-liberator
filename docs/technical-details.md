@@ -161,6 +161,31 @@ each firmware it installs keeps the radio awake:
 The emulators do not model a radio's sleep, so they show only that nothing
 else changed; `SetOption127` reads back as `ON` on a converted Tasmota.
 
+## Joining the strongest access point
+
+Where your Wi-Fi has several access points under one name, Tasmota joins the
+one it joined last each time it starts, by its BSSID, however far it now is.
+With `SetOption56` on, it scans as it starts and joins the strongest of them
+instead. The tool turns it on as it sets up official Tasmota (F4), after the
+template and name, on every chip (`join.tasmota_scan_at_start`).
+
+With `SetOption56` on, Tasmota joins only a network its scan finds, and its
+scan leaves out a hidden network: on one, it would never join again, nor
+could you reach it to turn the setting off. So the tool first asks Tasmota
+for a scan of its own (its `WifiScan` command, the same scan from the same
+place) and turns the setting on only where your Wi-Fi is in it. On a hidden
+network, or where the scan gives no answer, the setting stays off, and the
+run's log says why. A Tasmota you installed yourself, given only its
+template, keeps the setting you chose, as it does `SetOption127`.
+
+If you hide your Wi-Fi's name later, turn the setting off first, with
+`SetOption56 0` in Tasmota's console.
+
+In the emulator, `SetOption56` reads back as `ON` on a converted Tasmota,
+which then joins the strongest access point as it starts, and stays `OFF`
+where its scan was made to miss the network
+([the research notes](espressif-research.md#setoption56-and-a-hidden-network)).
+
 ## Your Sonoff backup
 
 Before a conversion writes over Sonoff's firmware it keeps a copy, under the

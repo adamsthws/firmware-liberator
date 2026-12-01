@@ -390,11 +390,16 @@ def wait_for_official(ctx: Context) -> str:
 
 def step_configure(ctx: Context) -> dict[str, Any]:
     """F3/F4 - Wi-Fi, settings persistence and the device's template; then a
-    device that drives a motor set up for it, and the meter calibrated, which
-    the template's reset put back to the chip's own."""
+    device that drives a motor set up for it, the meter calibrated, which
+    the template's reset put back to the chip's own, and, where its own scan
+    finds the network, set to join the strongest access point as it starts.
+    A Tasmota in use given its template keeps that setting as its owner
+    chose, as it does WIFI_AWAKE."""
     result = configure_tasmota(ctx)
     result.update(motor.set_up_tasmota(ctx))
     result["meter"] = calibrate_tasmota_meter(ctx)
+    if runs.run_source(ctx.state) != "untemplated":
+        result["scan_at_start"] = join.tasmota_scan_at_start(ctx)
     return result
 
 

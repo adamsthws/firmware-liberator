@@ -346,6 +346,11 @@ check.
   strongest access point (`SetOption56`, put back as it was after), and reads
   the signal again before asking. Tasmota so set never joins a hidden
   network, so it is restarted only where its own scan finds your Wi-Fi.
+- Official Tasmota, once set up, joins the strongest access point of your
+  Wi-Fi each time it starts, rather than the one it joined last
+  (`SetOption56`), where its own scan finds your Wi-Fi: on a hidden network
+  the setting stays off, as Tasmota with it on would never join. A Tasmota
+  you installed yourself keeps the setting you chose.
 
 ## 3.3.0
 

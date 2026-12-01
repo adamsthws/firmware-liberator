@@ -163,6 +163,41 @@ class TasmotaNetworkVisibleTests(TasmotaScanTestCase):
         self.assertEqual(join.tasmota_network_visible(self.device), (False, "it did not say which Wi-Fi it is on"))
 
 
+class TasmotaScanAtStartTests(TasmotaScanTestCase):
+    """F4 turns SetOption56 on, so the Tasmota joins the strongest access
+    point as it starts, only where its own scan finds the network."""
+
+    def test_on_where_its_network_is_visible(self):
+        self.assertTrue(join.tasmota_scan_at_start(self.ctx))
+        self.assertEqual(self.option, "ON")
+        self.assertIn("SetOption56 1", self.sent)
+
+    def test_left_off_on_a_hidden_network_and_said_in_the_log_only(self):
+        self.scan[-1] = {"WiFiScan": {"NET1": {"SSId": "Neighbour"}}}
+        self.assertFalse(join.tasmota_scan_at_start(self.ctx))
+        self.assertEqual(self.option, "OFF")
+        self.assertNotIn("SetOption56 1", self.sent)
+        self.assertTrue(any("left off" in line for line in self.logged))
+        output.say.assert_not_called()
+
+    def test_left_off_where_the_scan_fails(self):
+        self.scan[1:] = [OSError("timed out")] * 1000
+        clock = [0.0]
+        time.sleep.side_effect = lambda seconds: clock.__setitem__(0, clock[0] + seconds)
+        with mock.patch.object(time, "monotonic", side_effect=lambda: clock[0]):
+            self.assertFalse(join.tasmota_scan_at_start(self.ctx))
+        self.assertEqual(self.option, "OFF")
+
+    def test_one_on_already_is_not_scanned(self):
+        self.option = "ON"
+        self.assertTrue(join.tasmota_scan_at_start(self.ctx))
+        self.assertEqual(self.sent, ["SetOption56"])
+
+    def test_one_not_answering_is_left_as_it_was(self):
+        self.device.command = mock.Mock(side_effect=OSError("timed out"))
+        self.assertFalse(join.tasmota_scan_at_start(self.ctx))
+
+
 class TasmotaRejoinTests(TasmotaScanTestCase):
     """Tasmota keeps to the access point it joined last, even restarted, unless
     SetOption56 has it scan for the strongest as it starts - turned on for the

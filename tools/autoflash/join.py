@@ -406,6 +406,30 @@ def tasmota_option_on(device: device.Device, option: str, value: int | None = No
     return str(answer[option]).upper() not in ("OFF", "0")
 
 
+def tasmota_scan_at_start(ctx: Context) -> bool:
+    """TASMOTA_SCAN_AT_START turned on in a Tasmota the tool set up, so it joins
+    the strongest access point each time it starts - where its own scan finds
+    the network; left as it is, and why said in run.log, where not.  Whether
+    it is on."""
+    device = ctx.device
+    try:
+        on = tasmota_option_on(device, TASMOTA_SCAN_AT_START)
+        if on:
+            return True
+        if on is not None:
+            visible, seen = tasmota_network_visible(device)
+            if not visible:
+                output.log_only(f"    {TASMOTA_SCAN_AT_START} left off: {seen}.")
+                return False
+            on = tasmota_option_on(device, TASMOTA_SCAN_AT_START, 1)
+    except (DeviceError, OSError) as exc:
+        output.log_only(f"    {TASMOTA_SCAN_AT_START} left as it was: {exc}.")
+        return False
+    output.log_only(f"    {TASMOTA_SCAN_AT_START} "
+                    + ("on: it joins the strongest access point as it starts." if on else "did not turn on."))
+    return bool(on)
+
+
 def tasmota_rejoin(ctx: Context) -> int | None:
     """Tasmota restarted to join the strongest access point (note_signal's
     `rejoin`), TASMOTA_SCAN_AT_START on for the restart - where its own scan
