@@ -801,6 +801,21 @@ OWN_HANDLING = [("second", "run"), ("ctrlc", "countdown"), ("ctrlc", "apart")]
 OWN_HANDLING_STEPS = CRITICAL | {"C2"}
 TIMING_FAULTS = [("deviceoff", 1), ("outage", 30), ("crash", 1)]
 DOUBLE_FAULTS = [("double", "deviceoff-1"), ("double", "outage-30")]
+# A double's second fault comes in the run under way as the step's data moves
+# again after the first (second_cut, fault_points.moving_again); at a step
+# that moves none, as the step goes on to this. F4, cut as Tasmota resets its
+# settings: a cut before the save takes the hook (at_next_save) with it, and
+# the tool then sends the template (tasmota.give_template), the second as it
+# does. Not the template's "by save" phase, told only once it is seen in
+# place, as F4 ends: a first cut after the save leaves nothing of F4 to cut.
+AGAIN_AT = {"F4": {"event": "phase", "phase": "template", "by": "commands"}}
+# Doubles with no second moment in their step, left out as READDRESS_NOT_AT's
+# are, and why. An outage leaves the device on, so the save it restarts into
+# keeps the hook: F4's work is done as the outage lasts, and once it is over
+# the tool only reads that back (template_in_place, half a second of
+# commands, seen) before F4 ends; it sends nothing for a second to cut.
+DOUBLE_NOT_AT = {("F4", "outage-30"): "Tasmota takes its template at the save during the outage, and F4 only "
+                                      "reads it back after"}
 # And at those, the router giving the device another address once the step is
 # done, as a home router may (wifi-root readdress; the Beken suite's
 # readdress): the device takes it when it next starts, in a later step, and
@@ -944,7 +959,8 @@ def scenarios(quick=False):
                     for fault, arg in TIMING_FAULTS:
                         yield dict(id=sid(route, step, fault, arg, at), route=route, step=step,
                                    fault=fault, arg=arg, at=at)
-                for fault, arg in DOUBLE_FAULTS + (AFTER_STEP_FAULTS if step not in READDRESS_NOT_AT else []):
+                doubles = [(fault, arg) for fault, arg in DOUBLE_FAULTS if (step, arg) not in DOUBLE_NOT_AT]
+                for fault, arg in doubles + (AFTER_STEP_FAULTS if step not in READDRESS_NOT_AT else []):
                     yield dict(id=sid(route, step, fault, arg), route=route, step=step, fault=fault, arg=arg, at=40)
             if step == "C3":
                 yield dict(id=sid(route, step, "diskfull", "once"), route=route, step=step,
@@ -2275,6 +2291,9 @@ class Scenario:
         (not_reached), the fault not brought. Whether it was brought."""
         step = step or self.sc["step"]
         at = self.sc["at"] if at is None else at
+        double = fault == "double"
+        if double:
+            fault, arg = fault_verdicts.doubled(arg)
         if fault == "legacy":
             # An earlier release's run, which writes no events: as the step begins.
             marks, unless = [{"said": STARTS.get(step, rf"\] {step}  ")}], []
@@ -2306,10 +2325,68 @@ class Scenario:
             self.point_serial = found.get("serial_at_first")
             self.point_flash = (found.get("flash_first"), found.get("flash_cut"))
             self.notes["lag"] = found.get("lag")
+        if double and not first and not self.second_now(stop, action):
+            return False   # the run after's, at the scenario's point
         self.say(f"FAULT {fault} {arg} at {step}@{at}: {' then '.join(found['found'])}")
         self.fault(fault, arg, since, headers, acted=action is not None)
         self.say("FAULT done")
+        if double and first:
+            self.second_cut(headers, stop, fault, arg, step, at)
         return True
+
+    def second_cut(self, headers, stop, fault, arg, step, at):
+        """A double's second fault, in the run under way, as the Beken suite's:
+        once the transfer the first landed in moves again, told after the
+        first was over (fault_points.moving_again) - the device back and
+        written to again, or sent it again - or, at a step that moves no
+        data, as it goes on to AGAIN_AT. Until the step ends or the run does
+        (seen: 173 of 210 doubles passed in one run, the second kept for a run
+        after that never came, so one fault was all they tried); then the
+        next run brings it at the scenario's point (again). Whether it was
+        brought."""
+        back = time.time()
+        if "moved" in point(step, at)[0][-1]:
+            mark = fault_points.moving_again(self.scenario_events(), self.fired, back)
+        elif step in AGAIN_AT:
+            mark = {**AGAIN_AT[step], "after": back}
+        else:
+            return False
+        action = "power-off" if fault == "deviceoff" else None
+        # The step's end looked for from the first fault on: one told as it
+        # lasted ends the step too. The mark itself only after it (`after`).
+        # The run's end as well, in the order told: the watch's own look for
+        # it comes only once the mark is not there, so a mark told after it
+        # (the next run's) would be taken.
+        found = self.watch([mark], [end_mark(step), {"event": "ended"}], stop, self.fired, action,
+                           (*HELPERS, TOOL))
+        if found["state"] != "reached":
+            self.say(f"SECOND: not in this run ({found['state']}): {fault_points.describe([mark])}")
+            return False
+        if not self.second_now(stop, action):
+            return False
+        self.say(f"FAULT {fault} {arg} again at {step}: {' then '.join(found['found'])}")
+        self.fault(fault, arg, back, headers, acted=action is not None)
+        self.say("FAULT done")
+        return True
+
+    def second_now(self, stop, action):
+        """Whether a double's second fault, its point just reached, is brought
+        now. Not once its run has ended (`stop`), as the Beken suite's is not:
+        it would land in the next run - unless the watch cut the power at the
+        point itself (`action`), which the fault then ends. Noted (SECOND_CUT)
+        before it comes, not once it is over: a run that ends inside a 30 s
+        outage is followed by the next at once, and that one would bring a
+        third."""
+        if stop.is_set() and action is None:
+            self.say("SECOND: its run had ended as its point came: not brought")
+            return False
+        self.notes[fault_verdicts.SECOND_CUT] = True
+        return True
+
+    def scenario_events(self):
+        """Every event (output.EVENTS) of the scenario's runs so far, oldest
+        run first."""
+        return [item for _, log, _ in run_logs(self.state) for item in output.events(log.parent)]
 
     def ctrl_c_lines(self):
         """In every run log the device has: a saved device's carries on from the Ctrl-C
@@ -2722,8 +2799,7 @@ class Scenario:
             source, self.target, _ = ROUTES[route]
             source = saved_after_cloud(route, step) or source
         fault, arg = sc["fault"], sc["arg"]
-        first_fault = ((arg.split("-")[0], int(arg.split("-")[1])) if fault == "double" else
-                       ("deviceoff", 1) if (fault, arg) == ("nohook", "cut") else (fault, arg))
+        first_fault = ("deviceoff", 1) if (fault, arg) == ("nohook", "cut") else (fault, arg)
         stop = threading.Event()
         since = time.time()
         injector = threading.Thread(target=self.inject, args=(since, None, stop, *first_fault), daemon=True)
@@ -2749,7 +2825,7 @@ class Scenario:
             return self.again(results, elsewhere_end(sc), [], firmware=False)
         target = OTHER.get(self.target, self.target) if (fault, arg) == ("cancel", "switch") else self.target
         extra = ["--new"] if (fault, arg) == ("cancel", "new") else []
-        return self.again(results, target, extra, first_fault)
+        return self.again(results, target, extra)
 
     def go_back_to_sonoff(self):
         """The way back to Sonoff's firmware from the installer (installer>sonoff):
@@ -2787,7 +2863,7 @@ class Scenario:
             return self.finish(results, self.unfired())
         if fault == "crash":
             time.sleep(arg)
-        return self.again(results, "sonoff", [], (fault, arg))
+        return self.again(results, "sonoff", [])
 
     def go_putback(self):
         """Tasmota put back where Sonoff's firmware cannot be put together
@@ -2829,7 +2905,7 @@ class Scenario:
             return self.finish(results, self.unfired())
         if fault == "crash":
             time.sleep(arg)
-        return self.again(results, "tasmota", [], (fault, arg), firmware=False)
+        return self.again(results, "tasmota", [], firmware=False)
 
     def sonoff_not_whole(self):
         """What of Sonoff's firmware the device does not hold as this
@@ -3228,11 +3304,10 @@ class Scenario:
             return self.go_readout_converted()
         self.target = "sonoff"   # what the device must end on, by name too
         fault, arg = sc["fault"], sc["arg"]
-        first_fault = (arg.split("-")[0], int(arg.split("-")[1])) if fault == "double" else (fault, arg)
         stop = threading.Event()
         injector = None
         if fault not in ("none", "badimage"):
-            injector = threading.Thread(target=self.inject, daemon=True, args=(time.time(), None, stop, *first_fault))
+            injector = threading.Thread(target=self.inject, daemon=True, args=(time.time(), None, stop, fault, arg))
             injector.start()
         spoil = ["--simulate-bad-image", "readout"] if fault == "badimage" else []
         results = [(self.run_tool("readout", spoil, fresh=True), None)]
@@ -3267,10 +3342,10 @@ class Scenario:
                 if self.readout_done():
                     break  # read already: it only had to be put back
             again = threading.Event()
-            if fault == "double" and self.runs_since_set_up(results) == 1:
-                # The same fault again, in the run that recovers from the first.
+            if fault == "double" and not self.notes.get(fault_verdicts.SECOND_CUT):
+                # The second, not brought in the run before: as this one reads again.
                 threading.Thread(target=self.inject, daemon=True, args=(
-                    time.time(), None, again, *first_fault, False)).start()
+                    time.time(), None, again, fault, arg, False)).start()
             results.append((self.run_tool("readout", extra), None))
             results[-1] = (results[-1][0], self.readout_result())
             again.set()
@@ -3524,6 +3599,8 @@ class Scenario:
                 special = "FAIL-SCREEN"
             elif left:
                 special = "LEFTOVER"
+            elif fault_verdicts.one_fault_of_two(self.sc["fault"], self.notes):
+                special = "NOT-FIRED"  # only where nothing failed: a failure stands
         return self.keep(results, special or "PASS", left)
 
     def until_page(self, path, words, limit):
@@ -3569,7 +3646,7 @@ class Scenario:
             return fault_verdicts.advised_to_switch(fault_verdicts.last_run_events(events))
         return bool(SWITCH_ADVICE.search(self.last_said()))
 
-    def again(self, results, target, extra, first_fault=None, code=None, firmware=True):
+    def again(self, results, target, extra, code=None, firmware=True):
         """The tool run again, as a person would - switching the device off and
         on, or joining its own network, where the run says to - until the device
         is converted, or MAX_RUNS runs in all. `code`: the first of them from
@@ -3590,10 +3667,11 @@ class Scenario:
                 self.notes["needs_join"] = True
                 break
             stop2 = threading.Event()
-            if fault == "double" and self.runs_since_set_up(results) == 1:
-                # The same fault again, in the run that recovers from the first.
+            if fault == "double" and not self.notes.get(fault_verdicts.SECOND_CUT):
+                # The second, not brought in the run before (second_cut): at
+                # the scenario's point, as this one gets there again.
                 threading.Thread(target=self.inject, args=(time.time(), self.headers_now(), stop2,
-                                                           *first_fault, False), daemon=True).start()
+                                                           fault, arg, False), daemon=True).start()
             results.append((self.run_tool(target, extra, code=code, firmware=firmware), None))
             results[-1] = (results[-1][0], self.screen_result())
             stop2.set()
@@ -3814,6 +3892,8 @@ class Scenario:
                 special = "FAIL-SCREEN"  # a stage's output left behind once it moved on
             elif left and converted:
                 special = "LEFTOVER"
+            elif converted and fault_verdicts.one_fault_of_two(fault, self.notes):
+                special = "NOT-FIRED"  # only where nothing failed: a failure stands
         # Every setup network can be joined (lcgamboa/qemu #15,
         # and the bridge's open since 4.4.3): none is beyond the emulator.
         # Looked at once: the device restarting over and over writes on.

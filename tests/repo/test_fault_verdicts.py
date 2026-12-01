@@ -201,6 +201,17 @@ class RunEventsTests(unittest.TestCase):
         self.assertFalse(fault_verdicts.advised_to_switch(self.events("run", "began", "switch-now")))
 
 
+class DoubleTests(unittest.TestCase):
+    def test_a_double_whose_second_never_came_tried_one_fault(self):
+        self.assertTrue(fault_verdicts.one_fault_of_two("double", {}))
+        self.assertFalse(fault_verdicts.one_fault_of_two("double", {fault_verdicts.SECOND_CUT: True}))
+        self.assertFalse(fault_verdicts.one_fault_of_two("deviceoff", {}))   # one fault is all it is
+
+    def test_each_of_a_doubles_faults_is_its_arg(self):
+        self.assertEqual(fault_verdicts.doubled("deviceoff-1"), ("deviceoff", 1))
+        self.assertEqual(fault_verdicts.doubled("outage-30"), ("outage", 30))
+
+
 class SwitchingTests(unittest.TestCase):
     """Both fault suites' person switching the device off and on as a run asks."""
 

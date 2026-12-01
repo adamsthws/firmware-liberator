@@ -1132,27 +1132,31 @@ class DoubleStepTests(unittest.TestCase):
     """A double at a conversion's step: its second looked for in the run under
     way until the step ends (second_cut), else brought in the run after."""
 
-    def outcome(self, brought):
+    def outcome(self, brought, later="reached", converts=True):
+        """The scenario's outcome, its second brought in the run under way or
+        not; `later`, its point in the run after; `converts`, whether a run
+        after the first converts it."""
         from unittest import mock
         sc = {"id": "x", "route": "sonoff>esphome", "step": "N2", "fault": "double", "arg": "deviceoff-1", "at": 40}
         order = []
         instance = SimpleNamespace(tool=lambda *a, **k: order.append("run") or SimpleNamespace(poll=lambda: None),
                                    last_state=lambda: {}, last_log=lambda: "", runs=lambda: [], run_texts=list,
                                    last_events=list)
-        converted = iter([False, True])
+        converted = iter([False, True] if converts else [])
 
         def second(instance, run, sc, notes, cut_at, ends):
             order.append(("second_cut", ends))
             if brought:
                 notes["second_cut"] = True
             return brought
+        points = iter(["reached"])
         with mock.patch.object(fault_suite, "wait_for_step", return_value=True), \
-                mock.patch.object(fault_suite, "at_point", return_value="reached"), \
+                mock.patch.object(fault_suite, "at_point", side_effect=lambda *a, **k: next(points, later)), \
                 mock.patch.object(fault_suite, "inject", side_effect=lambda *a, **k: order.append("fault")), \
                 mock.patch.object(fault_suite, "second_cut", side_effect=second), \
                 mock.patch.object(fault_suite, "finish"), mock.patch.object(fault_suite, "recover"), \
                 mock.patch.object(fault_suite.time, "sleep"), \
-                mock.patch.object(fault_suite, "converted", side_effect=lambda log: next(converted, True)):
+                mock.patch.object(fault_suite, "converted", side_effect=lambda log: next(converted, converts)):
             notes = {}
             outcome = fault_suite.step_scenario(instance, sc, "esphome", Path("tool.log"), notes)
         return outcome, order, notes
@@ -1167,6 +1171,24 @@ class DoubleStepTests(unittest.TestCase):
         outcome, order, notes = self.outcome(brought=False)
         self.assertEqual(order, ["run", "fault", ("second_cut", {"event": "done", "step": "N2"}), "run", "fault"])
         self.assertTrue(notes["second_cut"])
+
+    def test_a_second_never_come_is_not_fired_unless_the_run_failed(self):
+        # It tried one fault, not two; a failure stands all the same.
+        from unittest import mock
+        outcome, _, notes = self.outcome(brought=False, later="missed")
+        self.assertNotIn("second_cut", notes)
+        self.assertEqual(outcome["verdict"], "NOT-FIRED")
+        with mock.patch.object(fault_suite, "handling_verdict", return_value="FAIL-STOPPED"):
+            self.assertEqual(self.outcome(brought=False, later="missed")[0]["verdict"], "FAIL-STOPPED")
+
+    def test_a_second_never_come_in_a_run_that_never_converted_is_a_failure(self):
+        # Nothing the tool's handling got wrong, and still never converted:
+        # one fault tried, not two, but a failure stands.
+        from unittest import mock
+        with mock.patch.object(fault_suite, "handling_verdict", return_value=None):
+            outcome, _, notes = self.outcome(brought=False, later="missed", converts=False)
+        self.assertNotIn("second_cut", notes)
+        self.assertEqual(outcome["verdict"], "FAIL")
 
 
 class LeaseTests(unittest.TestCase):
@@ -1446,8 +1468,9 @@ class FaultAppliedTests(unittest.TestCase):
     def test_what_never_happened_proves_nothing(self):
         self.assertFalse(fault_suite.not_fired("deviceoff", {}))
         self.assertTrue(fault_suite.not_fired("deviceoff", {"not_applied": ["x"]}))
-        self.assertTrue(fault_suite.not_fired("double", {}))
-        self.assertFalse(fault_suite.not_fired("double", {"second_cut": True}))
+        # A double's second never come is judged once all else has passed
+        # (fault_verdicts.one_fault_of_two): a failure stands.
+        self.assertFalse(fault_suite.not_fired("double", {}))
         self.assertTrue(fault_suite.not_fired("readdress", {"moved_from": "a", "moved_to": "a"}))
         self.assertTrue(fault_suite.not_fired("readdress", {"moved_from": "", "moved_to": "a"}))
         self.assertFalse(fault_suite.not_fired("readdress", {"moved_from": "a", "moved_to": "b"}))
@@ -1999,8 +2022,10 @@ class ReadoutScenarioTests(unittest.TestCase):
                                last_events=list, stub_said=lambda: b"", run_texts=list,
                                tool=lambda target, log, **options: SimpleNamespace(target=target))
 
-    def outcome(self, sc, instance, kept_after=None, works=True):
+    def outcome(self, sc, instance, kept_after=None, works=True, later=None):
+        """`later`: the point in the runs after the first, where not as in it."""
         from unittest import mock
+        points = iter([self.reached])
         notes = {}
         tools = []
 
@@ -2011,8 +2036,10 @@ class ReadoutScenarioTests(unittest.TestCase):
             return SimpleNamespace(wait=lambda timeout=None: 0)
         instance.tool = run
         with mock.patch.object(fault_suite, "finish"), \
-                mock.patch.object(fault_suite, "at_point", side_effect=lambda *a, **k: self.reached), \
+                mock.patch.object(fault_suite, "at_point",
+                                  side_effect=lambda *a, **k: next(points, later or self.reached)), \
                 mock.patch.object(fault_suite, "inject"), mock.patch.object(fault_suite, "recover"), \
+                mock.patch.object(fault_suite, "second_cut", return_value=False), \
                 mock.patch.object(fault_suite, "settle"), mock.patch.object(fault_suite.time, "sleep"), \
                 mock.patch.object(fault_suite, "sonoff_works", return_value=works), \
                 mock.patch.object(fault_suite.fault_verdicts, "readout_problems",
@@ -2045,6 +2072,20 @@ class ReadoutScenarioTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             self.assertEqual(self.outcome(self.SC, self.instance(tmp), kept_after=1, works=False)[0]["verdict"],
                              "FAIL-NOT-SONOFF")
+
+    def test_a_double_whose_second_never_came_is_not_fired_unless_the_readout_failed(self):
+        # It tried one fault, not two. A first that lost the readout, or left
+        # the device off Sonoff's firmware, says so all the same.
+        sc = dict(self.SC, fault="double", arg="outage-30")
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(self.outcome(sc, self.instance(tmp), kept_after=1)[0]["verdict"], "NOT-FIRED")
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(self.outcome(sc, self.instance(tmp), kept_after=1, works=False)[0]["verdict"],
+                             "FAIL-NOT-SONOFF")
+        with tempfile.TemporaryDirectory() as tmp:
+            outcome, _, notes = self.outcome(sc, self.instance(tmp, kept=b"part"), later="missed")
+        self.assertNotIn("second_cut", notes)
+        self.assertEqual(outcome["verdict"], "FAIL-READOUT")
 
     def test_a_doubles_second_waits_for_a_run_still_going(self):
         # Brought once the first run had ended, its computer gone: not applied,

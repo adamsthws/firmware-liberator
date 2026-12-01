@@ -616,9 +616,23 @@ settings. At the riskiest steps (`CRITICAL`: where a firmware is replaced,
 or a layout or firmware written) a 1 s power cut, a 30 s
 outage and a crash also at 10% and 90% of the data (F4: as it starts, and as
 it sends the template, `@start` and `@template`), and a power cut or an
-outage twice running (`double`), the second in the run after, at the same
-point. A changed packet (`corrupt`) is sent from the step's start until one
-has been changed, or the step is done (NO-TRAFFIC). There too,
+outage followed by a second one in the same run as soon as the step's data
+moves again (`double`, `second_cut`), as in the Beken suite: once the device
+is back and being written to, or has been sent the data again. Only the
+transfer the first fault landed in counts, and only data the tool reports
+as moving a little after the device is back (`fault_points.moving_again`,
+`output.MOVED_POLL`). F4 moves no data, so its second fault comes as the
+tool sends Tasmota its template (`AGAIN_AT`), after a power cut. Not after an
+outage, which leaves the device on: Tasmota takes its template at the save
+it restarts into during the outage, and F4 only reads it back once the
+outage is over, so there is no second moment to cut (`DOUBLE_NOT_AT`; seen:
+NOT-FIRED 6 of 6, F4 done 2 s after the outage). If the step or the run ends
+first, the next run brings the second fault at the scenario's point. A
+double whose second fault never came has tested only one fault, so it is
+NOT-FIRED in both suites, unless the run failed in some other way, which
+then stands (`fault_verdicts.one_fault_of_two`). A changed packet
+(`corrupt`) is sent from the step's start until one has been changed, or
+the step is done (NO-TRAFFIC). There too,
 and in a readout's read, the router gives the device another address once the
 step is done (`readdress`, as the Beken suite's: `wifi-root readdress`): the
 device takes it when it next starts, and the tool must find it there by its
@@ -1598,12 +1612,15 @@ another in the same run as soon as the step's data moves again after it -
 the device back and written to, or fetching what the tool sent it again, or
 fetching on (`double`, `second_cut`): not as the tool sends again, which a
 step riding the first out may never do, nor after a time. Only a share of
-the transfer the first landed in counts, told later than a look of the
-tool's after the first was over (`fault_points.moving_again`,
-`output.MOVED_POLL`): a share counted by looking, as OpenBeken's fetch is,
-is told at the next look, so one told sooner may be of data that moved
-before the cut. Where the step or the run ends first, the next run gets the
-second at the scenario's point. And the router giving the device a new
+the transfer the first fault landed in counts, and only data the tool
+reports as moving a little after the device is back
+(`fault_points.moving_again`, `output.MOVED_POLL`): the tool checks
+OpenBeken's fetch at intervals and reports what moved at its next check,
+so a share reported sooner may be of data that moved before the cut. If
+the step or the run ends first, the next run brings the second fault at the
+scenario's point, as in the Espressif suite, and a double whose second
+fault never came is NOT-FIRED in both, unless the run failed in some other
+way (`fault_verdicts.one_fault_of_two`). And the router giving the device a new
 address once the step is done (`readdress`).
 
 **The tool's own handling, and the network spoilt**, as the Espressif suite

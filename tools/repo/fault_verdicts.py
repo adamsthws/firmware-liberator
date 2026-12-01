@@ -130,6 +130,29 @@ def last_run_events(events: list[dict]) -> list[dict]:
     return events[starts[-1]:] if starts else events
 
 
+# A double's note that its second fault came (both fault suites' second_cut,
+# or the run after's).
+SECOND_CUT = "second_cut"
+
+
+def one_fault_of_two(fault: str, notes: dict) -> bool:
+    """Whether a double ("double": a power cut or an outage, then another as
+    the step goes on) had its first fault alone, the second never come: it
+    tried what a one-off fault does, so it proves nothing of two (NOT-FIRED,
+    in both fault suites) - asked only where nothing else failed, as a first
+    that bricked the device or lost a readout says so. Seen: 173 of 210
+    Espressif doubles passed in one run, their second, kept for the run
+    after, never brought."""
+    return fault == "double" and not notes.get(SECOND_CUT)
+
+
+def doubled(arg: str) -> tuple[str, int]:
+    """A double's fault, each time, from its arg (both fault suites):
+    "deviceoff-1" a 1 s power cut, "outage-30" a 30 s outage."""
+    fault, length = arg.rsplit("-", 1)
+    return fault, int(length)
+
+
 def advised_to_switch(events: list[dict]) -> bool:
     """Whether a run's events (output.EVENTS) end with advice to switch the
     device off and on: since its last step began - as it stopped, not in a step

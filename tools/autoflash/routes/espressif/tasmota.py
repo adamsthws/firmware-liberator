@@ -474,7 +474,8 @@ def configure_tasmota(ctx: Context) -> dict[str, Any]:
         back_after_reset(ctx, booted, uptime)
         device = ctx.device
         if hooked and template_in_place(device, template, hostname):
-            output.event("phase", phase="template")
+            # Told once it is seen in place: Tasmota took it at the save, unseen.
+            output.event("phase", phase="template", by="save")
             output.say(f"Template applied as {json.loads(template)['NAME']}"
                 + (f", and named {hostname}" if hostname else ""))
             return {"template": "applied", "wifi_route": route, "restarts": 1}
@@ -512,7 +513,8 @@ def give_template(device: device.Device, template: str, hostname: str | None, *,
     awake = f"{WIFI_AWAKE}; " if named else ""
     device.command(f"Backlog {names}{awake}Module2 0; Module 0",
                    timeout=SLOW_COMMAND)
-    output.event("phase", phase="template")
+    # As it is given, before the restart that keeps it.
+    output.event("phase", phase="template", by="commands")
     output.say(f"Template applied as {json.loads(template)['NAME']}"
         + (f", and named {hostname}" if hostname else "") + "; the device restarts")
     device.wait_for_reboot(timeout=180, started_at=booted, before=uptime)
