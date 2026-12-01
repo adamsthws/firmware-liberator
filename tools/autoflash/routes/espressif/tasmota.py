@@ -446,7 +446,7 @@ def configure_tasmota(ctx: Context) -> dict[str, Any]:
         device = ctx.device
         device.wait_reachable(timeout=300)
     template = kinds.of_run(ctx.state).tasmota_template()
-    hostname = names.final_name(ctx, "tasmota")
+    hostname = names.final_name(ctx, names.TASMOTA_PREFIX)
     if template_in_place(device, template, hostname):
         # Tried again after the device took the template but its answer was slow
         # (a busy device): resetting again would only restart it again.
@@ -635,7 +635,7 @@ def step_verify(ctx: Context) -> dict[str, Any]:
     output.say("")
     output.say(f"All {'four' if len(expected) == 4 else 'three'} regions match the pinned artifacts.")
     template = kinds.of_run(ctx.state).tasmota_template()
-    hostname = names.final_name(ctx, "tasmota")
+    hostname = names.final_name(ctx, names.TASMOTA_PREFIX)
     if not template_in_place(device, template, hostname):
         if template_in_place(device, template, hostname, fallback=False):
             # Converted by an earlier version: the fallback alone, no restart.

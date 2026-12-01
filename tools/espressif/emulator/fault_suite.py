@@ -108,7 +108,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO))
-from tools.autoflash import esphome_ota, kinds, motor, output, records  # noqa: E402
+from tools.autoflash import esphome_ota, kinds, motor, names as device_names, output, records  # noqa: E402
 from tools.autoflash.output import CTRL_C_LOGGED  # noqa: E402
 from tools.autoflash.report import SONOFF_IDENTITY  # noqa: E402
 from tools.repo import batch_workers, cpu_load, disk_space, emulator_instances, emulator_stats, fault_points, fault_status, fault_verdicts, fault_yield, own_build, prune_captures, scenario_times  # noqa: E402
@@ -4028,25 +4028,23 @@ def earlier_release_run(header):
 def name_problems(names, networks, target):
     """The names (DHCP) and networks the device had that this device should never
     have, and - when the last name is not the converted device's - that name.
-    A device's names are made from its MAC (docs/device-names.md); those of
-    earlier releases are allowed, for a device saved by one."""
+    A device's names are made from its MAC (docs/device-names.md,
+    tools/autoflash/names.py); those of earlier releases are allowed, for a
+    device saved by one."""
     raw = (MAC or "").replace(":", "").replace("-", "").lower()
     if len(raw) != 12:
         return [], None
-    two, three = raw[-4:].upper(), raw[-6:]
-    # ESP-IDF's default access point name: from the access-point MAC (the
-    # Wi-Fi MAC plus one) on an ESP32-C3, from the Wi-Fi MAC on a classic ESP32.
-    ap = f"{(int(raw, 16) + (DEVICE.chip != 'esp32')) & 0xFFFFFFFFFFFF:012X}"[-6:]
-    allowed = {"espressif", f"autoflash-recovery-{two}", f"tasmota-{three}", f"esphome-{three}", f"ESP_{ap}",
-               f"Sonoff-Setup-{two}", f"sonoff-s60-{three}", "s60-ota-bridge", f"sonoff-s60-mover-{three}",
-               f"S60-OTA-Bridge-{two}"}
+    tasmota, esphome = (device_names.converted_name(MAC, prefix)
+                        for prefix in (device_names.TASMOTA_PREFIX, device_names.ESPHOME_PREFIX))
+    allowed = {"espressif", device_names.interim_name(MAC), tasmota, esphome,
+               device_names.default_network(MAC, DEVICE.chip),
+               *device_names.legacy_names(MAC, DEVICE)}
     # Tasmota's own (its settings erased, or set up by 1.2.0), and 1.2.0's
-    # Safeboot's, four decimal digits of no fixed rule - and official Tasmota's
-    # after that Safeboot, until 1.2.0's F4: its saved name had a format in it
-    # (s60-recovery-%04d), which Tasmota takes for its own (artifacts/README.md).
-    numbered = re.compile(rf"^((tasmota-{three.upper()}|s60-recovery)-|x)\d{{4}}$")
+    # Safeboot's: four decimal digits of no fixed rule.
+    prefixes = "|".join(map(re.escape, device_names.numbered_prefixes(MAC)))
+    numbered = re.compile(rf"^({prefixes})\d{{4}}$")
     unknown = [n for n in dict.fromkeys(names + networks) if n not in allowed and not numbered.match(n)]
-    converted = {"tasmota": f"tasmota-{three}", "esphome": f"esphome-{three}", "sonoff": "espressif"}.get(target)
+    converted = {"tasmota": tasmota, "esphome": esphome, "sonoff": "espressif"}.get(target)
     final = names[-1] if names and converted and names[-1] != converted else None
     return unknown, final
 

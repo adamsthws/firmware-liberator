@@ -20,7 +20,7 @@ import sys
 import time
 from typing import Callable, Iterable, Mapping, Sequence
 
-from . import hostsys, interrupt, output
+from . import hostsys, interrupt, names, output
 
 
 class QuitRun(SystemExit):
@@ -1058,11 +1058,11 @@ def scan_wifi_ssids(timeout: float = 20.0) -> list[str]:
     return hostsys.wifi_ssids(timeout=timeout)
 
 
-# ESP-IDF's own name for a network a firmware is still naming: Tasmota turns
+# The radio's own name for a network a firmware is still naming: Tasmota turns
 # its setup network on, then names it (WifiManagerBegin), and for that moment
-# it goes out as ESP_ and its access-point MAC (ESP_ABCDF0); a computer can
-# list it for a minute after, beside the network's real name.
-PROVISIONAL_PREFIX = "ESP_"
+# it goes out under it (names.default_network: ESP_ABCDF0 on an ESP32-C3); a
+# computer can list it for a minute after, beside the network's real name.
+PROVISIONAL_PREFIX = names.DEFAULT_NETWORK_PREFIX
 PROVISIONAL_SETTLE = 5.0
 
 

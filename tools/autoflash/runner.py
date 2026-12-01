@@ -283,12 +283,12 @@ def set_up_if_erased(ctx: Context, step: str) -> bool:
     network = prompts.find_ssid(names.setup_networks(ctx), timeout=10)
     if not network:
         return False
-    # A Tasmota starting up shows a network for a moment - ESP_ and its
-    # access-point MAC - before it is on the Wi-Fi.  Seen in the fault suite:
-    # one a step had just restarted onto the Wi-Fi was taken for one that lost
-    # its settings, and the run waited 15 minutes for a network gone at once.  So
-    # it is given the time to start; not answering then, with its network
-    # still there, it has lost them.
+    # A Tasmota starting up shows a network for a moment - the radio's
+    # default name (names.default_network) - before it is on the Wi-Fi.
+    # Seen in the fault suite: one a step had just restarted onto the Wi-Fi
+    # was taken for one that lost its settings, and the run waited 15
+    # minutes for a network gone at once.  So it is given the time to start;
+    # not answering then, with its network still there, it has lost them.
     if ctx.state.input("device_ip") and answers_within(ctx.device, ERASED_SETTLE):
         return False
     network = prompts.find_ssid(names.setup_networks(ctx), timeout=10)
@@ -301,7 +301,7 @@ def set_up_if_erased(ctx: Context, step: str) -> bool:
         device = ctx.device
         device.wait_reachable(timeout=120)
         template = kinds.of_run(ctx.state).tasmota_template()
-        if not tasmota.template_in_place(device, template, names.final_name(ctx, "tasmota")):
+        if not tasmota.template_in_place(device, template, names.final_name(ctx, names.TASMOTA_PREFIX)):
             output.tell("    Its template went with its settings: Tasmota is set up again.")
             ctx.state.capture("F4.again_after_erase", True)
             tasmota.step_configure(ctx)

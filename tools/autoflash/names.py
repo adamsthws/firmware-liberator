@@ -24,10 +24,22 @@ SETUP_SSID_PREFIX = "autoflash-recovery-"
 LEGACY_SETUP_PREFIX = "Sonoff-Setup-"
 LEGACY_BRIDGE_PREFIX = "S60-OTA-Bridge"
 LEGACY_BRIDGE_PASSWORD = "s60-ota-bridge"
+# The hostnames an earlier installer and the first movers asked DHCP for,
+# the movers' with the last three bytes of the MAC.
+LEGACY_BRIDGE_HOSTNAME = "s60-ota-bridge"
 LEGACY_MOVER_PREFIX = "sonoff-s60-mover-"
-TASMOTA_AP_PREFIX = "tasmota-"
+# 1.2.0's Safeboot's name, and official Tasmota's after that Safeboot until
+# 1.2.0's F4: its saved name had a format in it (s60-recovery-%04d), which
+# Tasmota takes for its own (artifacts/README.md).  Each with four decimal
+# digits of no fixed rule after it, as Tasmota's own (tasmota_own_prefix).
+LEGACY_NUMBERED_PREFIXES = ("s60-recovery-", "x")
+# Official Tasmota's own name, and its network's, once the tool has named it.
+TASMOTA_PREFIX = "tasmota-"
 # The final ESPHome's own name, and its network's (devices/sonoff-s60/esphome.yaml).
 ESPHOME_PREFIX = "esphome-"
+# A Beken device's OpenBeken, named by the tool's driver
+# (tools/beken/openbeken/drv_autoflash.c, autoflash_set_names).
+OPENBEKEN_PREFIX = "openbeken-"
 # The radio's default name for its own network, which a firmware that turns
 # that on before naming it goes out under for a moment (default_network).
 DEFAULT_NETWORK_PREFIX = "ESP_"
@@ -37,6 +49,55 @@ def _mac_tail(mac: str, add: int = 0) -> str:
     """The last three bytes of `mac` (plus `add`), as six hex digits."""
     value = int(hostsys.normalise_mac(mac).replace(":", ""), 16) + add
     return f"{value & 0xFFFFFF:06X}"
+
+
+def interim_name(mac: str) -> str:
+    """The name every firmware of this project part way through a conversion
+    goes by, on the home network and for its own: autoflash-recovery- and
+    the last two bytes of the device's Wi-Fi MAC, upper case
+    (autoflash-recovery-CDEF).  The helper makes the same in its core
+    (BRIDGE_NAME_FORMAT in firmware/helper/core/helper_core.c)."""
+    return f"{SETUP_SSID_PREFIX}{_mac_tail(mac)[-4:]}"
+
+
+def converted_name(mac: str, prefix: str) -> str:
+    """The name a converted device goes by, and its own network: its
+    firmware's prefix (TASMOTA_PREFIX, ESPHOME_PREFIX, OPENBEKEN_PREFIX) and
+    the last three bytes of its Wi-Fi MAC, lower case (tasmota-abcdef,
+    esphome-abcdef, openbeken-abcdef)."""
+    return f"{prefix}{_mac_tail(mac).lower()}"
+
+
+def tasmota_own_prefix(mac: str) -> str:
+    """What Tasmota's own name for the device starts with, where its
+    settings are gone: tasmota- and the last three bytes of its Wi-Fi MAC,
+    upper case, then four decimal digits (tasmota-ABCDEF-1234)."""
+    return f"{TASMOTA_PREFIX}{_mac_tail(mac)}-"
+
+
+def legacy_names(mac: str, kind: kinds.Kind) -> frozenset[str]:
+    """Every name, as a network or a hostname, that a firmware of an earlier
+    release gave a device of `kind`, for one a run of an older checkout left
+    on it: the installer's and the movers' (Sonoff-Setup-CDEF,
+    S60-OTA-Bridge-CDEF, s60-ota-bridge, sonoff-s60-mover-abcdef) and the
+    kind's earlier ESPHome builds' (esphome_networks).  1.2.0's numbered
+    names are numbered_prefixes'."""
+    tail = _mac_tail(mac)
+    two, three = tail[-4:], tail.lower()
+    found = {f"{LEGACY_SETUP_PREFIX}{two}", f"{LEGACY_BRIDGE_PREFIX}-{two}", LEGACY_BRIDGE_HOSTNAME,
+             f"{LEGACY_MOVER_PREFIX}{three}"}
+    if kind.esphome_legacy_setup_prefix:
+        found.add(f"{kind.esphome_legacy_setup_prefix}{two}")
+    if kind.esphome_legacy_prefix:
+        found.add(f"{kind.esphome_legacy_prefix}{three}")
+    return frozenset(found)
+
+
+def numbered_prefixes(mac: str) -> tuple[str, ...]:
+    """The names the device can have with four decimal digits after them:
+    Tasmota's own (tasmota_own_prefix), and an earlier release's
+    (LEGACY_NUMBERED_PREFIXES)."""
+    return (tasmota_own_prefix(mac), *LEGACY_NUMBERED_PREFIXES)
 
 
 def default_network(mac: str, chip: str) -> str:
@@ -55,13 +116,12 @@ def default_network(mac: str, chip: str) -> str:
     return f"{DEFAULT_NETWORK_PREFIX}{_mac_tail(mac, chips.of(chip).default_network_from_ap_mac)}"
 
 
-def final_name(ctx: "Context", firmware: str) -> str | None:
+def final_name(ctx: "Context", prefix: str) -> str | None:
     """The name official Tasmota or ESPHome has once converted, for every kind
-    of device: the firmware's and the last three bytes of the device's MAC
-    (tasmota-abcdef, esphome-abcdef) - its own network's too.  None when the
-    MAC is not known."""
+    of device (converted_name) - its own network's too.  None when the MAC is
+    not known."""
     mac = ctx.state.input("device_mac")
-    return f"{firmware}-{_mac_tail(mac).lower()}" if mac else None
+    return converted_name(mac, prefix) if mac else None
 
 
 def setup_networks(ctx: "Context") -> tuple[str, ...]:
@@ -80,8 +140,8 @@ def setup_networks(ctx: "Context") -> tuple[str, ...]:
     """
     mac = ctx.state.input("device_mac")
     if not mac:
-        return (TASMOTA_AP_PREFIX,)
-    return (final_name(ctx, "tasmota"), f"{TASMOTA_AP_PREFIX}{_mac_tail(mac)}-", _default_network(ctx, mac))
+        return (TASMOTA_PREFIX,)
+    return (final_name(ctx, TASMOTA_PREFIX), tasmota_own_prefix(mac), _default_network(ctx, mac))
 
 
 def _default_network(ctx: "Context", mac: str) -> str:
@@ -94,13 +154,13 @@ def setup_network_hint(ctx: "Context") -> str:
     mac = ctx.state.input("device_mac")
     if not mac:
         return "tasmota-xxxxxx or tasmota-XXXXXX-NNNN"
-    return f"{final_name(ctx, 'tasmota')}, tasmota-{_mac_tail(mac)}-NNNN, or {_default_network(ctx, mac)}"
+    return f"{final_name(ctx, TASMOTA_PREFIX)}, {tasmota_own_prefix(mac)}NNNN, or {_default_network(ctx, mac)}"
 
 
 def note_setup_network(ctx: "Context", network: str) -> None:
     """Keep the device's name, from its setup network - only when that is
     Tasmota's own name for it, which its router shows too, not ESP-IDF's."""
-    if network.startswith(TASMOTA_AP_PREFIX):
+    if network.startswith(TASMOTA_PREFIX):
         ctx.state.set_input("device_name", network)
 
 
@@ -113,8 +173,9 @@ def named(ctx: "Context", prefix: str) -> str:
 
 def our_setup_network(ctx: "Context") -> str:
     """This device's name, and its network's, while it runs firmware of this
-    project part way through a conversion (autoflash-recovery-CDEF)."""
-    return named(ctx, SETUP_SSID_PREFIX)
+    project part way through a conversion (interim_name)."""
+    mac = ctx.state.input("device_mac")
+    return interim_name(mac) if mac else f"{SETUP_SSID_PREFIX}XXXX"
 
 
 def our_setup_networks(ctx: "Context", *legacy: str) -> tuple[str, ...]:
@@ -150,7 +211,7 @@ def esphome_networks(ctx: "Context") -> tuple[str, ...]:
         legacy += (named(ctx, kind.esphome_legacy_setup_prefix) if mac else kind.esphome_legacy_setup_prefix,)
     if kind.esphome_legacy_prefix:
         legacy += (kind.esphome_legacy_prefix,)
-    return (final_name(ctx, "esphome") or ESPHOME_PREFIX, *legacy)
+    return (final_name(ctx, ESPHOME_PREFIX) or ESPHOME_PREFIX, *legacy)
 
 
 def mover_network_hint(ctx: "Context") -> str:
@@ -160,4 +221,4 @@ def mover_network_hint(ctx: "Context") -> str:
 
 def esphome_network_hint(ctx: "Context") -> str:
     """ESPHome's own network."""
-    return final_name(ctx, "esphome") or f"{ESPHOME_PREFIX}xxxxxx"
+    return final_name(ctx, ESPHOME_PREFIX) or f"{ESPHOME_PREFIX}xxxxxx"

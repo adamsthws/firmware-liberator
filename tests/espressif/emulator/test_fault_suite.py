@@ -43,6 +43,8 @@ class NameProblemTests(unittest.TestCase):
             with self.subTest(kind=kind.key), mock.patch.object(fs, "DEVICE", kind):
                 self.assertEqual(fs.name_problems(["tasmota-abcdef"], [ok], "tasmota"), ([], None))
                 self.assertEqual(fs.name_problems(["tasmota-abcdef"], [wrong], "tasmota"), ([wrong], None))
+                # Its names, as the tool makes them (tools/autoflash/names.py).
+                self.assertEqual(fs.device_names.default_network(MAC, kind.chip), ok)
 
     def test_a_name_this_device_should_never_have(self):
         unknown, _ = fs.name_problems(["autoflash-recovery-1234", "tasmota-abcdef"], ["tasmota"], "tasmota")
@@ -57,6 +59,15 @@ class NameProblemTests(unittest.TestCase):
                  "tasmota-abcdef"]
         self.assertEqual(fs.name_problems(names, ["Sonoff-Setup-CDEF", "S60-OTA-Bridge-CDEF"], "tasmota"),
                          ([], None))
+
+    def test_earlier_releases_names_are_the_tools(self):
+        # Taken from tools/autoflash/names.py, never written out again here:
+        # a name it no longer gives is one the device should never have.
+        with mock.patch.object(fs.device_names, "legacy_names", return_value=frozenset({"made-up-legacy"})), \
+                mock.patch.object(fs.device_names, "numbered_prefixes", return_value=("made-up-",)):
+            self.assertEqual(fs.name_problems(["made-up-legacy", "made-up-0042", "Sonoff-Setup-CDEF",
+                                               "s60-recovery-0042", "tasmota-abcdef"], [], "tasmota"),
+                             (["Sonoff-Setup-CDEF", "s60-recovery-0042"], None))
 
 
 class TunerTests(unittest.TestCase):
