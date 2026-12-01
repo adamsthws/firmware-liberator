@@ -23,8 +23,8 @@ b960159948d24dc4fb28dbe75ddb9a739af64ec2fc9c14ba53412f7f5e8249cd  esphome-sonoff
 836e7801ce7ff9d5b75bdfca207525d8b76ebcc51d0150d0844859d65343c13e  autoflash-bridge-bk7238-5.0.0.rbl
 422c94fc004b311a5536f930eed9b8b0889298c66648c4f7185ccfd4f6ca2b78  tasmota-settings-template-esp8266-15.6.0.0.bin
 68aae5b03708e8f245b099fb4412164531e0e824d5f044310ca9ede13fdb5fcf  esphome-sonoff-s20-imprintable-2026.10.0-1.bin
-2097b3b00147162d382c60f5627b1efd42b1e481147c1c7d12a0f4b930080c4a  autoflash-bridge-esp8266-5.0.0-user1.bin
-b2fd42649c9331ab576fef73fbfd3a576295df0ec6357bb4614d27dccefe7997  autoflash-bridge-esp8266-5.0.0-user2.bin
-49af88da6ca6d101fb57314b646f10ebd137b202fb3f733c3fe3264aafea684e  autoflash-bridge-esp8266-5.0.0-high.bin
-93206ad26acf921ac5b63e23aa1ccebfe63f367d6fd9000ccc205b90003e0d7d  autoflash-bridge-esp8266-5.0.0-user1-e9.bin
+2d26619260c78b3ccbe4d79510e6ecce7da44321252ef07f4db8185d085ce72e  autoflash-bridge-esp8266-5.0.0-user1.bin
+c6491d85b8e96faccca7d8157b506f7db97f5724d7d433d116057b6802bfe35b  autoflash-bridge-esp8266-5.0.0-user2.bin
+d882ec7fa696b62e4aee1f075d34b9e106e935f7ac9ae133af2fbdf830ddfb83  autoflash-bridge-esp8266-5.0.0-high.bin
+b0599b08cbe46ace5a1f1d86689311ab62522840f8b8b491e8daaca8539967fa  autoflash-bridge-esp8266-5.0.0-user1-e9.bin
 c3ff9bbb1fed8492ccc02061a83c78617503fa89d201e739f2e029eb5b4b76c1  esphome-sonoff-minir4-imprintable-2026.10.0-1.bin
