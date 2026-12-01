@@ -288,7 +288,10 @@ two sectors further on, past one left for the erase an upload of the helper
 makes past its image (`esp_ota_begin`): it holds nothing private and is
 kept. Neither the details nor the sector are ever logged.
 
-The stock Wi-Fi is read, before the backup, from a copy of the NVS partition
+The stock Wi-Fi is read, before the backup, from ESP-IDF's own place
+(`nvs.net80211`), or where that holds none, from the pair record of Sonoff's
+ais firmware, the MINIR4's and the BASICR4's, which keeps it there alone
+(`layout_ais_pair_wifi`). Either is read from a copy of the NVS partition
 marked read-only: `nvs_flash_init` tidies an NVS as it loads it (a
 half-written entry erased, a page being freed finished), which would change
 the stock settings before they are backed up; on the read-only copy each such

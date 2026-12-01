@@ -22,6 +22,14 @@ check.
   meter that shows the switch at once is read once, as before, and one with
   nothing plugged in is not kept waiting. This holds for every firmware the
   check reads, Sonoff's own through eWeLink included.
+- On the MINIR4 and the BASICR4, whose Sonoff firmware keeps your Wi-Fi only
+  in its own pair record, not where ESP-IDF keeps it, the installer (bridge
+  5.0.0) now reads it from there and joins your network by itself, where it
+  raised its own network and you had to join it by hand. A MINIR4 still on
+  Sonoff's 1.0.1, whose record is shorter, is read too.
+- A readout of a MINIR4 on Sonoff's 1.0.1 keeps its pair record with only
+  your Wi-Fi's name and password taken out, where the whole record was
+  blanked as one of a layout not known.
 - The Sonoff S20, an ESP8266 smart plug, is listed, not converted yet: the
   tool turns a conversion of it down. Its route to Tasmota is built, for the emulator
   only: the installer sent through eWeLink, which Sonoff's own updater

@@ -145,11 +145,12 @@ class Identity(unittest.TestCase):
 
 def donor_rows(update: public_dump.Update) -> dict[tuple[str, str], str]:
     """The settings `update`'s test copy is given on a donor: (space, key) to value."""
-    names = {1: "frame_params", 2: "user_usual", 3: "user_unusual"}
+    names = {1: "frame_params", 2: "user_usual", 3: "user_unusual", 4: "nvs.net80211"}
     values = {(1, "content"): mock.Mock(kind=0x48, data=b'{"uiid":181,"deviceid":"1000000001","apikey":"'
                                         + b"a" * 36 + b'","model":"DONOR"}'),
               (2, "content"): mock.Mock(kind=0x48, data=b'{"init":"true","startup0":2,"chl0state":2}'),
-              (3, "content"): mock.Mock(kind=0x48, data=b'{"init":"true","finalUserApikey":"' + b"c" * 36 + b'"}')}
+              (3, "content"): mock.Mock(kind=0x48, data=b'{"init":"true","finalUserApikey":"' + b"c" * 36 + b'"}'),
+              (4, "sta.ssid"): mock.Mock(kind=0x42, data=struct.pack("<I", 5) + b"donor".ljust(32, b"\0"))}
     rows: list[tuple[str, str, str, str]] = []
     with mock.patch.object(public_dump.flashmap, "nvs", return_value=mock.Mock(offset=0x9000, size=0x3000)), \
             mock.patch.object(public_dump, "parse", return_value=(names, values)), \
@@ -163,6 +164,17 @@ def donor_rows(update: public_dump.Update) -> dict[tuple[str, str], str]:
             space = key
         else:
             out[space, key] = bytes.fromhex(value).decode() if encoding == "hex2bin" else value
+    return out
+
+
+def pair_rows(update: public_dump.Update) -> list[tuple[str, str, str]]:
+    """The ais SDK's records `update`'s test copy is given: (space, key, value)."""
+    space, out = "", []
+    for key, kind, _, value in public_dump.ais_rows(update):
+        if kind == "namespace":
+            space = key
+        else:
+            out.append((space, key, value))
     return out
 
 
@@ -183,6 +195,22 @@ class OwnSettings(unittest.TestCase):
         rows = donor_rows(public_dump.Update("u.bin", "0" * 64, 0xAC, "donor", "OWN"))
         self.assertIn('"chl0state":2', rows["user_usual", "content"])
         self.assertIn('"uiid":181', rows["frame_params", "content"])
+
+    def test_the_donors_wifi_stays_where_its_firmware_keeps_it(self):
+        rows = donor_rows(public_dump.Update("u.bin", "0" * 64, 0xAC, "donor", "OWN"))
+        self.assertIn(("nvs.net80211", "sta.ssid"), rows)
+
+    def test_a_device_on_the_ais_sdk_has_its_wifi_in_its_pair_record_alone(self):
+        # As a real MINIR4's NVS: nothing in nvs.net80211, which the installer
+        # would join from without reading the pair record.
+        for key in ("sonoff-basicr4", "sonoff-minir4"):
+            with self.subTest(key=key):
+                update = public_dump.UPDATES[key]
+                self.assertFalse(any(space == "nvs.net80211" for space, _ in donor_rows(update)))
+                rows = dict(((space, key), value) for space, key, value in pair_rows(update))
+                record = bytes.fromhex(rows["pair", "info"])
+                self.assertEqual(ais_records.text(record, ais_records.pair_fields(record), "ssid").decode(),
+                                 public_dump.HOME_WIFI[0])
 
     def test_the_dualr3_starts_as_a_dualr3_in_relay_mode(self):
         # Its firmware runs as a motor (deviceMode 2) when it finds no

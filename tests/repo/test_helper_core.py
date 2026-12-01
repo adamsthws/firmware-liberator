@@ -3,10 +3,11 @@ a made-up device, and its C tests run (tests/repo/helper_core/):
 
 - core_tests.c, with an Espressif chip's layout and the ESP-IDF layout rules
   it is built with: its refusals, its write and erase rules, its hash checks,
-  form decoding, the Wi-Fi sector as helper_protocol.wifi_sector makes it, and
-  the station watched; built once for each place an Espressif chip's
-  bootloader may be, and once as a platform short of room builds it
-  (SMALL_PLATFORM);
+  form decoding, the Wi-Fi sector as helper_protocol.wifi_sector makes it,
+  the Wi-Fi in Sonoff's ais pair records as tools/espressif/ais_records.py
+  lays them out, and the station watched; built once for each place an
+  Espressif chip's bootloader may be, and once as a platform short of room
+  builds it (SMALL_PLATFORM);
 - beken_tests.c, with a BK7238's layout as the helper is built with it
   (firmware/helper/libretiny/src/layout_libretiny.c): only the download slot
   written, the bootloader's FAL table named, a whole RBL what starts next;
@@ -26,6 +27,7 @@ import importlib.util
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -34,7 +36,7 @@ from pathlib import Path
 
 from tools.autoflash import helper_protocol, records, wifi_security
 from tools.beken import fal, layouts, uf2
-from tools.espressif import chips
+from tools.espressif import ais_records, chips
 
 ROOT = Path(__file__).resolve().parents[2]
 TESTS = ROOT / "tests/repo/helper_core"
@@ -66,6 +68,22 @@ SANITIZER_FLAGS = ["-fno-omit-frame-pointer", "-fno-sanitize-recover=all"]
 # The Wi-Fi sectors the tests read, as a move sends them: (file, name, password).
 SECTORS = (("wifi-home.bin", "Home-2G", "a made-up password"), ("wifi-open.bin", "Cafe", ""),
            ("wifi-full.bin", "abcdefghijklmnopqrstuvwxyz012345", "0123456789" * 6 + "0123"))
+# The pair records of Sonoff's ais firmware the tests read, of each layout
+# ais_records knows: (file, version, size, name, password).
+PAIRS = (("pair-1.bin", 1, 142, "Home-2G", "a made-up password"),
+         ("pair-1-short.bin", 1, 110, "Home-2G", "a made-up password"),
+         ("pair-2.bin", 2, 176, "Home-2G", "a made-up password"),
+         ("pair-1-full.bin", 1, 142, *SECTORS[2][1:]), ("pair-2-full.bin", 2, 176, *SECTORS[2][1:]),
+         ("pair-1-short-full.bin", 1, 110, SECTORS[2][1], "0123456789" * 3 + "01"),
+         ("pair-2-open.bin", 2, 176, "Cafe", ""))
+
+
+def pair_record(version: int, size: int, ssid: str, password: str) -> bytes:
+    """A pair record of `version` and `size`, as ais_records lays it out,
+    holding this network and made-up dispatch details."""
+    assert (version, size) in ais_records.PAIR_LAYOUTS
+    empty = struct.pack("<HH", ais_records.MAGIC, version).ljust(size, b"\0")
+    return ais_records.pair_with(empty, 443, host="dispatch.example", ssid=ssid, password=password)
 
 
 def compiler() -> list[str] | None:
@@ -94,6 +112,8 @@ class HelperCoreTests(unittest.TestCase):
         self.work = Path(work.name)
         for name, ssid, password in SECTORS:
             (self.work / name).write_bytes(helper_protocol.wifi_sector(ssid, password))
+        for name, version, size, ssid, password in PAIRS:
+            (self.work / name).write_bytes(pair_record(version, size, ssid, password))
 
     def built(self, name: str, *defines: str) -> Path:
         sources, headers = PROGRAMS[name]
@@ -145,6 +165,22 @@ class HelperCoreTests(unittest.TestCase):
     def test_the_cores_own_http_server_as_a_platform_short_of_room_builds_it(self):
         # Its drain cap is the platform's write (DRAIN_MOST, WRITE_LIMIT).
         self.passes(self.built("http_tests", *HTTP_FLAGS, *SMALL_PLATFORM), TESTS / "http_tests.c")
+
+
+class AisPairLayoutsAlikeTests(unittest.TestCase):
+    """The helper's pair record layouts (layout_espidf.c) are ais_records'."""
+
+    def test_each_layout_is_ais_records(self):
+        source = (ESPIDF / "layout_espidf.c").read_text(encoding="utf-8")
+        table = re.search(r"AIS_PAIR_LAYOUTS\[\] = \{(.*?)\n\};", source, re.DOTALL).group(1)
+        found = {(int(version), int(size)): (int(ssid), int(password), int(room))
+                 for version, size, ssid, password, room in re.findall(r"\{(\d+), (\d+), (\d+), (\d+), (\d+)\}", table)}
+        expected = {key: (fields["ssid"][0], *fields["password"])
+                    for key, fields in ais_records.PAIR_LAYOUTS.items()}
+        self.assertEqual(found, expected)
+        self.assertTrue(all(fields["ssid"][1] == 33 for fields in ais_records.PAIR_LAYOUTS.values()))
+        self.assertEqual(int(defines(ESPIDF / "layout_espidf.h")["AIS_PAIR_MOST"]),
+                         max(size for _, size in ais_records.PAIR_LAYOUTS))
 
 
 def defines(path: Path) -> dict[str, str]:

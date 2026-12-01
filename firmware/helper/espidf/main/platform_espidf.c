@@ -118,6 +118,11 @@
  * (../../core/helper_http_sockets.c), answering as esp_http_server did, which
  * the helper no longer links: /update and /efuse are this layer's routes in
  * its table.
+ *
+ * Still 5.0.0: where nvs.net80211 holds no Wi-Fi, the stock Wi-Fi is read
+ * from the pair record of Sonoff's ais firmware (the MINIR4's, the
+ * BASICR4's), read-only too: a real MINIR4 keeps it there alone, and 4.4.7
+ * raised its own network on one.
  */
 
 #include <stdarg.h>
@@ -749,6 +754,18 @@ bool plat_stock_wifi(wifi_details_t *details)
         }
         memset(password, 0, sizeof(password));
         nvs_close(handle);
+    }
+    /* Sonoff's ais firmware keeps its Wi-Fi in its pair record instead
+     * (layout_ais_pair_wifi). */
+    if (!found && nvs_open("pair", NVS_READONLY, &handle) == ESP_OK) {
+        uint8_t record[AIS_PAIR_MOST];
+        size_t size = sizeof(record);
+        found = nvs_get_blob(handle, "info", record, &size) == ESP_OK && layout_ais_pair_wifi(record, size, details);
+        memset(record, 0, sizeof(record));
+        nvs_close(handle);
+        if (found) {
+            log_info("stock Wi-Fi read from the ais pair record");
+        }
     }
     nvs_flash_deinit_partition(NVS_DEFAULT_PART_NAME);
     return found;

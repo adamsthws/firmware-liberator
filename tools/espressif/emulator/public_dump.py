@@ -250,6 +250,11 @@ def identities(frame: dict, dump: Dump) -> dict[bytes, bytes]:
 
 # Of a donor's settings, what is not its own alone.
 KEPT_SPACES = {"frame_params", "nvs.net80211", "phy", "misc", "data_backups", "user_usual", "user_unusual"}
+# Of those, what a device on Sonoff's ais SDK does not have: a real MINIR4's
+# NVS held no Wi-Fi in ESP-IDF's nvs.net80211, only in its pair record
+# (ais_rows). Kept, the donor's network there let the installer join without
+# reading the pair record, which hid that it could not.
+AIS_KEPT_SPACES = KEPT_SPACES - {"nvs.net80211"}
 
 def factory_record(update: Update) -> bytes:
     """The record a device of `update`'s kind would have been given at the
@@ -301,9 +306,10 @@ def anonymised(flash: bytes, dump: "Dump | Update", stock_model: str | None = No
         replaced[frame["model"].encode()] = stock_model.encode()
     if uiid:
         replaced[f'"uiid":{frame["uiid"]}'.encode()] = f'"uiid":{uiid}'.encode()
+    kept = AIS_KEPT_SPACES if getattr(dump, "ais_sdk", False) else KEPT_SPACES
     rows: list[tuple[str, str, str, str]] = []
     for space in sorted({space for space, _ in values}):
-        if stock_model and names[space] not in KEPT_SPACES:
+        if stock_model and names[space] not in kept:
             continue
         rows.append((names[space], "namespace", "", ""))
         for (_, key), value in sorted(item for item in values.items() if item[0][0] == space):
