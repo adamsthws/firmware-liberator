@@ -41,7 +41,15 @@ local eWeLink stub, the tool run unattended:
   `UPDATE_EARLIEST_UPTIMESEC` (the run waited 21 s) takes `tasmota.bin.gz`
   through its upload page: `UPL: Successful 469152 bytes`, eboot's copy
   (`@cp:0`), and the full build starts, its settings kept. Then as above; the
-  report says `via-lite`, `option-a`, room 40960.
+  report says `via-lite`, `option-a`, room 40960. Lite refusing its update -
+  as Tasmota refuses an upload after one cut part way, "Not enough space" or
+  "Upload aborted" (docs/espressif-research.md, inferred from the source, not
+  seen here) - is restarted and, once its quick-power-cycle erase has passed,
+  sent it again, up to three times in all, as the way back's L2 is (below):
+  the update is staged above lite, in the free space past its end (`0x88000`
+  to `0xFA8A0`, docs/espressif-research.md), the restart changes neither
+  that nor lite's `SetOption65 1`, and eboot's copy is set only for a whole
+  image, so lite starts again as it was.
 - **A power cut in W1's body** (`cut-at program:0x40000` as W1 began): boot.bin
   starts the installer at its high link again (`enhance boot mode, jump to
   run bin @ ad000`), the tool run again does W1 again, sending only what was

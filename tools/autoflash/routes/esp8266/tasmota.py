@@ -248,19 +248,71 @@ def answering(ctx: Context, builds: tuple[str, ...], what: str) -> str:
             join.configure_device_wifi(ctx, up.network, join.NOT_JOINED)
 
 
+# How long until_update_safe waits at most: Tasmota, answering, says an
+# uptime past the erase within UPDATE_EARLIEST_UPTIMESEC of the first ask;
+# one that says none, or starts again and again, would be waited for forever.
+SAFE_WITHIN = 4 * esp8266_tasmota.UPDATE_EARLIEST_UPTIMESEC
+
+
+def uptime_of(ctx: Context) -> int | None:
+    """The uptime Tasmota says, None where it says none or does not answer."""
+    try:
+        return ctx.device.uptime_seconds()
+    except (tasmota_device.DeviceError, OSError):
+        return None
+
+
 def until_update_safe(ctx: Context) -> float:
     """Until Tasmota's quick-power-cycle erase, inside where its update is
-    staged, has passed, by the uptime it says (esp8266_tasmota.update_wait):
-    how long it waited. Every upload of an update to a Tasmota that may have
-    just started waits for it: one staged past that sector before the erase
-    comes is copied over the app with the sector erased."""
+    staged, has passed, by the uptime it says (esp8266_tasmota.update_wait;
+    none said, the whole wait): how long it waited. Every upload of an
+    update to a Tasmota that may have just started waits for it: one staged
+    past that sector before the erase comes is copied over the app with the
+    sector erased. Not said within SAFE_WITHIN, the run stops, nothing sent."""
     waited = 0.0
-    while (left := esp8266_tasmota.update_wait(ctx.device.uptime_seconds() or 0)) > 0:
+    while (left := esp8266_tasmota.update_wait(uptime_of(ctx) or 0)) > 0:
+        if waited >= SAFE_WITHIN:
+            raise Abort(f"Tasmota did not answer with an uptime past {esp8266_tasmota.UPDATE_EARLIEST_UPTIMESEC}s "
+                        f"within {SAFE_WITHIN / 60:.0f} minutes, which an upload to it waits for: nothing was sent "
+                        "to it, and running this tool again sends it again")
         output.say(f"    Waiting {left:.0f}s first: Tasmota clears a sector its update is staged over "
                    f"{esp8266_tasmota.TASMOTA_POWER_CYCLE_TIME}s after it starts.")
         time.sleep(left)
         waited += left
     return waited
+
+
+# Tries at sending an update to Tasmota - lite's full build here, the
+# installer at the way back's L2 (sonoff.py) - as the Espressif route's L2
+# sends the helper (onward.SENDS). Every refusal counts: neither sends again
+# after a send whose answer was lost, so no refusal follows a cut within a
+# step's count, as those the Espressif L2 leaves uncounted do
+# (onward.UNCOUNTED_AT_MOST).
+SENDS = espressif_tasmota.UPLOAD_ATTEMPTS
+
+
+def restart_tasmota(ctx: Context, sending: str) -> None:
+    """Tasmota restarted after it refused an upload, `sending`, and answering
+    again once its quick-power-cycle erase has passed (until_update_safe): an
+    upload of Tasmota's cut part way leaves the next refused, "Not enough
+    space" or "Upload aborted" (docs/espressif-research.md); that refusal
+    clears it, and the restart makes sure. Safe: Arduino's updater stages an
+    upload above the running app and sets eboot's copy only once a whole one
+    is taken, so the device, restarted or switched off and on, starts the
+    same Tasmota - lite, or the full build."""
+    espressif_tasmota.restart_after_upload(ctx)
+
+    def back(_host: str) -> bool:
+        try:
+            return ctx.device.uptime_seconds() is not None
+        except (tasmota_device.DeviceError, OSError):
+            return False
+    try:
+        join.wait_for(ctx, back, "Tasmota", timeout=STARTS_WITHIN)
+    except Abort as exc:
+        raise Abort(f"Tasmota did not answer within {STARTS_WITHIN / 60:.0f} minutes of its restart: it runs as "
+                    f"before once it does, and running this tool again sends {sending} again") from exc
+    until_update_safe(ctx)
 
 
 def update_to_full(ctx: Context) -> float:
@@ -269,18 +321,28 @@ def update_to_full(ctx: Context) -> float:
     says its quick-power-cycle erase, inside where the update is staged, has
     passed (esp8266_tasmota.update_wait: the safety net beside the
     SetOption65 its record has); then the full build answering,
-    eboot having copied it over lite. How long it waited first."""
+    eboot having copied it over lite. Refused with sends left, lite is
+    restarted (restart_tasmota) and sent it again; refused on the last
+    send, the run stops, lite running as before. How long it waited first."""
     waited = until_update_safe(ctx)
     update = official("update")
     output.event("phase", phase="tasmota-update")
-    output.say("    Uploading the full Tasmota to Tasmota lite, as its own update...")
-    try:
-        ctx.device.upload_image(tasmota_release.ESP8266_FILES["update"], update, timeout=UPLOAD_TIMEOUT)
-    except tasmota_device.UploadRefused as exc:
-        raise Abort(f"the full Tasmota was not uploaded: Tasmota lite refused it ({exc.reason}). It keeps running "
-                    "lite: run this again to send it again") from exc
-    answering(ctx, (FULL,), "the full Tasmota")
-    return waited
+    for attempt in range(1, SENDS + 1):
+        output.say("    Uploading the full Tasmota to Tasmota lite, as its own update...")
+        try:
+            ctx.device.upload_image(tasmota_release.ESP8266_FILES["update"], update, timeout=UPLOAD_TIMEOUT)
+        except tasmota_device.UploadRefused as exc:
+            if attempt == SENDS:
+                raise Abort(f"Tasmota lite did not take the full Tasmota, sent {SENDS} times, refusing it the last "
+                            f"({exc.reason}): it keeps running lite, and running this tool again sends it again") \
+                    from exc
+            output.tell(f"    Tasmota lite refused the full Tasmota ({exc.reason}): restarting it and sending again "
+                        f"({attempt + 1} of {SENDS}).")
+            restart_tasmota(ctx, "the full Tasmota")
+            continue
+        answering(ctx, (FULL,), "the full Tasmota")
+        return waited
+    raise AssertionError("unreachable")
 
 
 def step_configure(ctx: Context) -> dict[str, Any]:
