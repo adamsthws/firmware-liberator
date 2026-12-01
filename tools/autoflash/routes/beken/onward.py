@@ -131,7 +131,8 @@ def read_signal(ctx: Context, leaving: str) -> int | None:
               else esphome.signal(host, ctx.esphome_key) if host else None)
     return join.note_signal(ctx, signal, [
         "Nothing has been written yet. After the change the device has to",
-        "rejoin your Wi-Fi on its own; a weak signal makes that less certain."])
+        "rejoin your Wi-Fi on its own; a weak signal makes that less certain."],
+        firmware="openbeken" if leaving == "OpenBeken" else "esphome")
 
 
 def step_openbeken_to_esphome(ctx: Context) -> dict[str, Any]:

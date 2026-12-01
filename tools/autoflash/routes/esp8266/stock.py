@@ -52,7 +52,7 @@ def step_identify(ctx: Context) -> dict[str, Any]:
     signal = account.account_signal(device)
     join.note_signal(ctx, signal, [
         "Nothing has been written yet. After the conversion the device has to",
-        "rejoin your Wi-Fi on its own; a weak signal makes that less certain."])
+        "rejoin your Wi-Fi on its own; a weak signal makes that less certain."], firmware="sonoff")
     return {"stock_version": identity["version"], "model": identity["model"], "product": product,
             "signal_dbm": signal}
 

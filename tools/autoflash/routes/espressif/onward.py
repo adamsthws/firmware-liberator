@@ -172,7 +172,7 @@ def step_helper_from_esphome(ctx: Context) -> dict[str, Any]:
         ctx, esphome.signal(host, ctx.esphome_key) if host else None, [
             "Nothing has been written yet. From here the device restarts several",
             "times, and each time it has to rejoin your Wi-Fi on its own; a weak",
-            "signal makes that less certain."]))
+            "signal makes that less certain."], firmware="esphome"))
     handover.consent_to_leave(ctx, "ESPHome")
     image = helper_image(ctx, "ESPHome")
     found, record = resend.to_esphome(ctx, image, lambda: started(ctx, esphome.is_esphome))
@@ -229,7 +229,7 @@ def step_helper_from_tasmota(ctx: Context) -> dict[str, Any]:
     signal = None if ctx.device.is_safeboot() else join.note_signal(ctx, join.device_signal(ctx.device), [
         "From here the installer, and each firmware after it, has to join",
         "your Wi-Fi on its own, and a weak signal makes that less certain."],
-        rejoin=lambda: join.tasmota_rejoin(ctx))
+        rejoin=lambda: join.tasmota_rejoin(ctx), firmware="tasmota")
     if tasmota_layout_fits(ctx) is False:
         raise NothingWritten(f"{NOT_A_TASMOTA_LAYOUT}, and nothing has been written")
     handover.consent_to_leave(ctx, "Tasmota")
