@@ -813,6 +813,25 @@ class Esp8266TasmotaTests(unittest.TestCase):
         with self.assertRaisesRegex(uf.UpdateError, "no room to stage tasmota.bin.gz"):
             uf.check_esp8266_tasmota(files)
 
+    def test_lites_web_page_stages_the_update_a_sector_past_lites_end(self):
+        import gzip
+        from tools.espressif import esp8266_tasmota
+        files = self.files(lite=0x81000)
+        room = esp8266_tasmota.upload_room(0x81000)
+        # A full build that does not compress (stored), its update a byte past
+        # the room: it would fit only without Tasmota's sector short of free space.
+        app = room - 0x1000
+        while len(gzip.compress(eboot_image(app, 0), compresslevel=0)) <= room:
+            app += 16
+        files["app"] = eboot_image(app, 0)
+        files["update"] = gzip.compress(files["app"], compresslevel=0)
+        self.assertLessEqual(len(files["update"]), room + 0x1000)
+        with self.assertRaisesRegex(uf.UpdateError, "no room to stage tasmota.bin.gz"):
+            uf.check_esp8266_tasmota(files)
+        files["app"] = eboot_image(app - 16, 0)
+        files["update"] = gzip.compress(files["app"], compresslevel=0)
+        uf.check_esp8266_tasmota(files)
+
     def test_the_full_build_must_leave_the_installer_room(self):
         from tools.autoflash.routes.esp8266 import sonoff
         from tools.espressif import esp8266_tasmota

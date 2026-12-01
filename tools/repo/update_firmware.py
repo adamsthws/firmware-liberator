@@ -1284,14 +1284,14 @@ def check_esp8266_tasmota(files: dict[str, bytes]) -> None:
     route writes them (tools/autoflash/routes/esp8266/tasmota.py): the full
     build and the lite one each eboot's sector, then the app at 0x1000;
     the lite one ending below user2, where the installer runs for option A;
-    the update the full build compressed, and room for lite's own update to
-    stage it, between lite's end and Tasmota's settings; and room for the
+    the update the full build compressed, and room for lite's web page to
+    stage it (esp8266_tasmota.upload_room); and room for the
     installer, which L2 uploads to the full build on the way back to
     Sonoff's firmware (sonoff.installer_room_refusal). Where the full build
     ends against the installer's high link is the run's to check: the link
     is the installer build's (build.json)."""
     from tools.autoflash.routes.esp8266 import sonoff   # it builds on the routes
-    from tools.espressif import esp8266_boot
+    from tools.espressif import esp8266_boot, esp8266_tasmota
     for key in ("app", "lite"):
         try:
             plans.eboot_then_app(ESP8266_FILES[key], files[key])
@@ -1308,8 +1308,7 @@ def check_esp8266_tasmota(files: dict[str, bytes]) -> None:
         raise UpdateError(f"{ESP8266_FILES['update']} is not gzip: {exc}") from exc
     if inflated != files["app"]:
         raise UpdateError(f"{ESP8266_FILES['update']} is not {ESP8266_FILES['app']} compressed")
-    staged = -(-len(files["update"]) // SECTOR_SIZE) * SECTOR_SIZE
-    if lite_end + staged > ESP8266_SETTINGS_AT:
+    if len(files["update"]) > esp8266_tasmota.upload_room(len(files["lite"])):
         raise UpdateError(f"{ESP8266_FILES['lite']} has no room to stage {ESP8266_FILES['update']} in front of its "
                           f"settings at 0x{ESP8266_SETTINGS_AT:x}")
     refusal = sonoff.installer_room_refusal(len(files["app"]))
