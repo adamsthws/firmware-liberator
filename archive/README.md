@@ -33,6 +33,20 @@ feature set trimmed to fit the old layout, and the early-fallback patch. Kept
 for the template, which is still the correct one for this hardware, and as the
 provenance of the images in `artifacts/`.
 
+## `s61-research/`
+
+The drivers that worked out, on upstream's earlier BekenEmulator (Python, on
+Unicorn), how the Sonoff S61's firmware passes its integrity gate, joins a
+network, dials and comes online at the eWeLink stub, and takes an update
+(`integrity_gate.py`, `seed_join.py`, `cloud_dial.py`, `cloud_online.py`,
+`cloud_push.py`, `stage_apply_boot.py`), and the pairing experiments (AirKiss
+replay, BLE provisioning, the button and pairing drives). The Beken emulator
+now runs on bekensim, where the help they found is given as data
+(`tools/beken/emulator/stock_hooks.py`), so these no longer run: they need
+that emulator's image, which an earlier checkout builds. What each did is in
+[tools/beken/README.md](../tools/beken/README.md#the-research-drivers-archived),
+and what they found in [docs/beken-research.md](../docs/beken-research.md).
+
 ## `tests/`
 
 Tests for the archived tools, moved with them so the main suite stays about the

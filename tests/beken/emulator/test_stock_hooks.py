@@ -21,9 +21,7 @@ APP = bytes(range(256)) * 16   # 4 KiB, its bytes their offsets' low byte
 
 class StockHooksTests(unittest.TestCase):
     def module(self):
-        # The Python emulator's cloud_online refused: none of it is needed.
-        with mock.patch.dict(sys.modules, {"cloud_online": None}), \
-                mock.patch.dict("os.environ", {"SSID": "AutoflashNet", "PASS": "autoflash1234", "FORCE_AT": "34"}):
+        with mock.patch.dict("os.environ", {"SSID": "AutoflashNet", "PASS": "autoflash1234", "FORCE_AT": "34"}):
             for name in ("stock_hooks", "stock_cloud"):
                 sys.modules.pop(name, None)
             import stock_hooks

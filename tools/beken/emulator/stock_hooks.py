@@ -1,8 +1,9 @@
 """The hooks Sonoff's S61 firmware needs of bekensim to come online, as the
-rules file bekensim reads (--hooks; tools/bekensim/'s src/hooks.h): what
-cloud_online.StockHooks puts on the Python emulator, at the places
-stock_points.find finds in the app, each rule guarded by the code it was made
-from, so it keeps still under any other firmware the device is converted to.
+rules file bekensim reads (--hooks; tools/bekensim/'s src/hooks.h), at the
+places stock_points.find finds in the app, each rule guarded by the code it
+was made from, so it keeps still under any other firmware the device is
+converted to. They are what the research drivers once put on the Python
+emulator through Unicorn (archive/s61-research/cloud_online.py's StockHooks).
 
 - gate: the integrity gate's compare said equal (its r0 0);
 - wifi-ssid, wifi-pass: EasyFlash's read answered with the home Wi-Fi, as a
@@ -12,7 +13,7 @@ from, so it keeps still under any other firmware the device is converted to.
   replaced by the stub's CA;
 - cloud-prep, pair-trigger: FORCE_AT seconds into a boot, the cloud's flag
   set, then the two calls a device makes once paired by a phone;
-- cloud-start: counted, as StockHooks' dial counter;
+- cloud-start: counted, each time the cloud is dialled;
 - app-start: "[device] the app starts: Sonoff's firmware", or another
   firmware's line where none of them is there.
 
@@ -44,7 +45,7 @@ from tools.beken import rbl  # noqa: E402
 CODE_BYTES = 8
 STARTS_SONOFF = "[device] the app starts: Sonoff's firmware"
 STARTS_OTHER = "[device] the app starts: another firmware"
-# An app stock_points finds no place in, and why (device.py's line too).
+# An app stock_points finds no place in, and why.
 NO_HELP = "[device] no help for this app: %s"
 
 

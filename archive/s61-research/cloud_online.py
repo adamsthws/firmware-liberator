@@ -37,7 +37,7 @@ firmware runs then, its LAN service published (the mDNS record the tool's local
 discovery finds) and the cloud started. Where all of this is in the firmware is
 found in the firmware itself (stock_points.py).
 
-  tools/beken/emulator/beken-emu.sh python tools/beken/emulator/cloud_online.py
+  tools/beken/emulator/beken-emu.sh python archive/s61-research/cloud_online.py
 
 The set-up is a CloudSession, which cloud_push.py builds on to push an
 `upgrade` once the device is online.
@@ -54,11 +54,11 @@ import time
 import types
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools" / "beken"))   # the Beken tools
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools" / "beken"))   # the Beken tools
 ROOT = Path(os.environ.get("BK_EMU_ROOT", "/opt/beken-emulator"))
 sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools" / "ewelink" / "stub_cloud"))
-sys.path.insert(0, str(Path(__file__).resolve().parent))   # stock_cloud, beside it
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools" / "ewelink" / "stub_cloud"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools" / "beken" / "emulator"))   # stock_cloud
 from src.main import build_emulator  # noqa: E402
 from unicorn import UC_HOOK_CODE  # noqa: E402
 from unicorn.arm_const import (  # noqa: E402
@@ -104,8 +104,8 @@ class StockHooks:
 
     They go in at `points` (stock_points.find), given here or to `attach`
     before that app runs. Each acts only while `active`: another firmware the
-    device is converted to runs other code there (tools/beken/emulator/device.py turns them
-    off when it starts one). `boot()` starts the clock for the trigger again,
+    device is converted to runs other code there (the Python engine's device.py turned them
+    off when it started one). `boot()` starts the clock for the trigger again,
     as each boot of the device needs."""
 
     def __init__(self, emu, ssid, password, ca_pem, force_at, netlog, points=None):

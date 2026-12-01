@@ -95,15 +95,25 @@ KEPT_AT_THE_TOP = (".git", ".env", "captures/devices", "captures/flash-readout")
 # touched, nor taken for a copy of themselves.
 ORIGINALS = ("devices", "flash-readout")
 
-# The emulator images, by repository name: emu.sh's and beken-emu.sh's
-# default, bekensim's (tools/bekensim/), and the published ones (ghcr.io/adamsthws/...). One named after
-# them (AUTOFLASH_EMU_IMAGE=autoflash-emu-stub, say) counts too; any other
-# image, such as the Windows one, is never touched.
-EMULATOR_IMAGES = ("autoflash-emu", "autoflash-beken-emu", "autoflash-bekensim-emu")
+# The emulator images, by repository name: emu.sh's default, bekensim's
+# (tools/bekensim/, which esp8266-emu.sh and beken-emu.sh run), and the
+# published ones (ghcr.io/adamsthws/...). One named after them
+# (AUTOFLASH_EMU_IMAGE=autoflash-emu-stub, say) counts too; any other image,
+# such as the Windows one, is never touched. autoflash-beken-emu was the Beken
+# emulator's own, on the Python engine bekensim replaced: what is left of it
+# goes, as no checkout here builds it now, and so does the one the Beken fault
+# suite's prep-update builds an earlier release's suite into
+# (fault_suite.EARLIER_IMAGE), once no container uses it - prep-update builds
+# it again.
+EMULATOR_IMAGES = ("autoflash-emu", "autoflash-bekensim-emu", "autoflash-beken-emu")
 
-# Each family's image.sh, whose `tag` is the hash an image built from that
+# Each image's image.sh, whose `tag` is the hash an image built from that
 # checkout's files is labelled with (LABEL).
-IMAGE_SH = ("tools/espressif/emulator/image.sh", "tools/beken/emulator/image.sh", "tools/bekensim/image.sh")
+IMAGE_SH = ("tools/espressif/emulator/image.sh", "tools/bekensim/image.sh")
+# The image.sh of an image this checkout no longer builds: asked only in
+# another checkout in use that has it, so an earlier checkout's image is kept
+# while it is in use.
+RETIRED_IMAGE_SH = ("tools/beken/emulator/image.sh",)
 LABEL = "autoflash.built-from"
 
 # Above this much to free in old checkouts, images and captures/, a suite's
@@ -463,11 +473,13 @@ def clear_tree(tree: Path, count: int) -> tuple[int, int]:
 
 
 def current_tags(trees: list[Path]) -> set[str] | None:
-    """The hash each family's image.sh gives in each of `trees`; None where
-    this checkout's own cannot say."""
+    """The hash each image's image.sh gives in each of `trees` (IMAGE_SH, and
+    in another checkout RETIRED_IMAGE_SH where it has one); None where this
+    checkout's own cannot say."""
     tags = set()
     for tree in trees:
-        for script in IMAGE_SH:
+        retired = [script for script in RETIRED_IMAGE_SH if tree != ROOT and (tree / script).is_file()]
+        for script in (*IMAGE_SH, *retired):
             try:
                 done = subprocess.run([str(tree / script), "tag"], capture_output=True, text=True,
                                       timeout=60, check=False)

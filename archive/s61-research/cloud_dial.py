@@ -46,9 +46,9 @@ request the device sent, as the netstack logged it
 (`[NET] TCP <device> <-> <server>:80 sends: HTTP GET /dispatch/device ...`),
 retried with backoff.
 
-  tools/beken/emulator/beken-emu.sh python tools/beken/emulator/cloud_dial.py              # local stub (default)
-  tools/beken/emulator/beken-emu.sh python DISPATCH= tools/beken/emulator/cloud_dial.py    # factory placeholder
-  tools/beken/emulator/beken-emu.sh python DISPATCH=http://192.0.2.1:80 tools/beken/emulator/cloud_dial.py
+  tools/beken/emulator/beken-emu.sh python archive/s61-research/cloud_dial.py              # local stub (default)
+  tools/beken/emulator/beken-emu.sh python DISPATCH= archive/s61-research/cloud_dial.py    # factory placeholder
+  tools/beken/emulator/beken-emu.sh python DISPATCH=http://192.0.2.1:80 archive/s61-research/cloud_dial.py
 """
 import os
 import sys
@@ -59,7 +59,7 @@ import collections
 import re
 import types
 from pathlib import Path
-sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools" / "beken"))   # the Beken tools
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools" / "beken"))   # the Beken tools
 import stock_points  # noqa: E402
 ROOT = Path(os.environ.get("BK_EMU_ROOT", "/opt/beken-emulator")); sys.path.insert(0, str(ROOT))
 from src.main import build_emulator  # noqa: E402

@@ -430,8 +430,7 @@ release is ready. Merging that to `main` publishes the release
 (`.github/workflows/release.yml`), with the firmware files attached, once the
 tests, lint and leak scan pass on `main` again. An emulator image needs
 nothing of you: a push that changes what one is built from starts its
-workflow (`emulator-image.yml`, `beken-emulator-image.yml`,
-`bekensim-emulator-image.yml`), which publishes
+workflow (`emulator-image.yml`, `bekensim-emulator-image.yml`), which publishes
 the new tag (`image.sh tag`) unless it is published already, and the
 emulator check the release waits on waits for it.
 

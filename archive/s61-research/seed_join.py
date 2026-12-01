@@ -21,8 +21,8 @@ This is the integrity-gate bypass plus the credential injection; no other
 intervention, each at the place found in the firmware (stock_points.py). Requires
 the BekenEmulator fork.
 
-  tools/beken/emulator/beken-emu.sh python tools/beken/emulator/seed_join.py
-  tools/beken/emulator/beken-emu.sh python SSID=MyNet PASS=mypassword CH=6 SECS=40 tools/beken/emulator/seed_join.py
+  tools/beken/emulator/beken-emu.sh python archive/s61-research/seed_join.py
+  tools/beken/emulator/beken-emu.sh python SSID=MyNet PASS=mypassword CH=6 SECS=40 archive/s61-research/seed_join.py
 
 A device on a network the tool can reach is `beken-emu.sh device` (device.py).
 """
@@ -36,7 +36,7 @@ import re
 import types
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools" / "beken"))   # the Beken tools
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools" / "beken"))   # the Beken tools
 import stock_points  # noqa: E402
 
 ROOT = Path(os.environ.get("BK_EMU_ROOT", "/opt/beken-emulator")); sys.path.insert(0, str(ROOT))

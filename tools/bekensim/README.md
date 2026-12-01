@@ -311,7 +311,7 @@ the counterpart of one of that emulator's patches where it had one.
   backlog allows (a `backlog_cycles` under 1, or a `backlog_seconds` not
   above 0, refused); the board's low inputs held. Its calibration and
   backlog are the file's, kept by whatever writes it (the Beken emulator's
-  `board.py`, whose own meter uses the same numbers). Chip-neutral:
+  `board.py`). Chip-neutral:
   `MeterPins` is one chip's GPIO.
 - **`0037-beken-board-meter-on-a-beken-chip`**: a Beken chip's pins for it
   (`beken_board.h`), where a PWM channel captures a pin the count of its

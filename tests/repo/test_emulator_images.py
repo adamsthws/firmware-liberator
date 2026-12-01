@@ -19,8 +19,9 @@ ROOT = Path(__file__).resolve().parents[2]
 # Each image's own folder: its image.sh, its Dockerfile named after it, its
 # pin (UPSTREAM) and its patches. bekensim's is the ESP8266 emulator's and the
 # Beken emulator's, so it is kept apart from both families.
-EMULATORS = {"espressif": ROOT / "tools/espressif/emulator", "beken": ROOT / "tools/beken/emulator",
-             "bekensim": ROOT / "tools/bekensim"}
+EMULATORS = {"espressif": ROOT / "tools/espressif/emulator", "bekensim": ROOT / "tools/bekensim"}
+# The Beken emulator's own folder, which builds no image of its own.
+BEKEN = ROOT / "tools/beken/emulator"
 # The ESP8266 emulator's script, which runs bekensim's image.
 ESP8266_EMU = ROOT / "tools/espressif/emulator/esp8266"
 # What a change to an image's tag can be in: its folder, and
@@ -56,42 +57,33 @@ class NextImageTests(unittest.TestCase):
         self.assertNotRegex(dockerfile, r"(?m)^ARG QEMU_SOURCE_SHA256=", "pinned twice: UPSTREAM is the pin")
 
     def test_each_source_release_is_named_after_its_upstream_project(self):
-        """emulator-source-<the archive's project>-<commit>: the Beken one's was
-        named after the family, and keeps that name for the archive it holds."""
+        """emulator-source-<the archive's project>-<commit>."""
         for family, folder in EMULATORS.items():
             with self.subTest(family=family):
                 release = image_sh(folder, "release")
                 pin = upstream(EMULATORS[family])
-                if family == "beken" and release == "emulator-source-beken-d9a3772":
-                    self.assertEqual(pin["sha256"], "f4e3169f0b240e1978febafe2bb8452c5f6f8727ebb8ff4ac36c18a890588abf",
-                                     "the pin moved: take the earlier release's name out of image.sh")
-                    continue
                 archive = pin.get("archive", "qemu-")
                 self.assertRegex(release, rf"^emulator-source-{re.escape(archive.split('-')[0])}-[0-9a-f]{{7}}$")
 
     def test_each_emulators_files_are_named_after_its_image(self):
-        """emu.sh and emu.Dockerfile for autoflash-emu, beken-emu.sh and
-        beken-emu.Dockerfile for autoflash-beken-emu, bekensim-emu.Dockerfile
-        for autoflash-bekensim-emu, which esp8266-emu.sh runs for its chip."""
-        beken = EMULATORS["beken"]
-        self.assertTrue((beken / "beken-emu.sh").is_file())
-        self.assertTrue((beken / "beken-emu.Dockerfile").is_file())
+        """emu.sh and emu.Dockerfile for autoflash-emu, bekensim-emu.Dockerfile
+        for autoflash-bekensim-emu, which esp8266-emu.sh and beken-emu.sh run
+        for their chips: neither builds an image of its own."""
         self.assertTrue((EMULATORS["espressif"] / "emu.sh").is_file())
         self.assertTrue((EMULATORS["espressif"] / "emu.Dockerfile").is_file())
         self.assertTrue((EMULATORS["bekensim"] / "bekensim-emu.Dockerfile").is_file())
-        self.assertTrue((ESP8266_EMU / "esp8266-emu.sh").is_file())
-        self.assertEqual(sorted(path.name for path in ESP8266_EMU.glob("*Dockerfile")), [],
-                         "the ESP8266 emulator runs bekensim's image: tools/bekensim/")
-        self.assertEqual(sorted(path.name for path in beken.glob("bk-emu*")), [])
-        hashed = [beken / "UPSTREAM", beken / "requirements.txt", beken / "beken-emu.Dockerfile",
-                  *sorted((beken / "patches").glob("*.patch"))]
-        self.assertEqual([path.name for path in hashed if "bk-emu" in path.read_text(encoding="utf-8")], [],
-                         "names the script by its earlier name: beken-emu.sh")
+        for folder in (ESP8266_EMU, BEKEN):
+            with self.subTest(folder=folder.name):
+                self.assertTrue(list(folder.glob("*-emu.sh")))
+                self.assertEqual([path.name for path in folder.iterdir()
+                                  if path.name.endswith("Dockerfile") or path.name in ("UPSTREAM", "image.sh", "patches")],
+                                 [], "it runs bekensim's image: tools/bekensim/")
+        self.assertEqual(sorted(path.name for path in BEKEN.glob("bk-emu*")), [])
 
     def test_the_espressif_image_speaks_utf8(self):
         """Its tmux session is the terminal a run is watched in: with no UTF-8
         locale the tmux client draws the spinner's braille as a still _.  The
-        Beken emulator has no tmux, and Python writes UTF-8 without a locale."""
+        bekensim's has no tmux, and Python writes UTF-8 without a locale."""
         dockerfile = (EMULATORS["espressif"] / "emu.Dockerfile").read_text(encoding="utf-8")
         self.assertRegex(dockerfile, r"(?m)^ENV .*\bLANG=C\.UTF-8\b")
 
@@ -101,8 +93,7 @@ class NextImageTests(unittest.TestCase):
         never reaches the project's website (hostsys.emulated, urlopen)."""
         from tools.autoflash import hostsys
         self.assertIn("AUTOFLASH_EMULATED", hostsys.EMULATOR_MARKS)
-        for dockerfile in (EMULATORS["espressif"] / "emu.Dockerfile", EMULATORS["beken"] / "beken-emu.Dockerfile",
-                           EMULATORS["bekensim"] / "bekensim-emu.Dockerfile"):
+        for dockerfile in (EMULATORS["espressif"] / "emu.Dockerfile", EMULATORS["bekensim"] / "bekensim-emu.Dockerfile"):
             with self.subTest(dockerfile=dockerfile.name):
                 text = dockerfile.read_text(encoding="utf-8")
                 final = text[text.rindex("\nFROM "):]   # the image's own stage, not a build stage before it
@@ -129,7 +120,6 @@ class NextImageTests(unittest.TestCase):
 
 # The workflow that publishes each family's image for every tag a push brings.
 IMAGE_WORKFLOWS = {"espressif": ROOT / ".github/workflows/emulator-image.yml",
-                   "beken": ROOT / ".github/workflows/beken-emulator-image.yml",
                    "bekensim": ROOT / ".github/workflows/bekensim-emulator-image.yml"}
 
 
@@ -194,8 +184,8 @@ class PublishedOnPushTests(unittest.TestCase):
                                  f"add it to {workflow.name}'s push paths")
 
     def test_an_input_left_out_is_found(self):
-        paths = [path for path in push_paths(IMAGE_WORKFLOWS["beken"]) if not path.endswith("/UPSTREAM")]
-        self.assertEqual(unpublished_inputs("beken", paths), ["tools/beken/emulator/UPSTREAM"])
+        paths = [path for path in push_paths(IMAGE_WORKFLOWS["bekensim"]) if not path.endswith("/UPSTREAM")]
+        self.assertEqual(unpublished_inputs("bekensim", paths), ["tools/bekensim/UPSTREAM"])
 
 
 def run_block(workflow: Path) -> str:
@@ -278,13 +268,6 @@ class PinHelperTests(unittest.TestCase):
         self.assertRegex((folder / "emu.Dockerfile").read_text(encoding="utf-8"), r"(?m)^ARG QEMU_SOURCE_SHA256$")
         self.assertEqual(image_sh(folder, "release"), "emulator-source-qemu-1234567")
         self.assertNotEqual(image_sh(folder, "tag"), before)
-
-    def test_a_new_beken_pin_names_its_release_after_upstream(self):
-        folder = self.copy("beken", ("image.sh", "UPSTREAM", "requirements.txt", "beken-emu.Dockerfile", "patches"))
-        self.assertEqual(image_sh(folder, "release"), "emulator-source-beken-d9a3772")
-        text = (folder / "UPSTREAM").read_text(encoding="utf-8")
-        (folder / "UPSTREAM").write_text(re.sub(r"(?m)^sha256 .*$", "sha256 " + "0" * 64, text), encoding="utf-8")
-        self.assertEqual(image_sh(folder, "release"), "emulator-source-bekenemulator-d9a3772")
 
 
 if __name__ == "__main__":

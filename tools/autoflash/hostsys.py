@@ -47,7 +47,7 @@ IS_LINUX = SYSTEM == "Linux"
 MAC_RE = re.compile(r"([0-9a-fA-F]{1,2}[:-]){5}[0-9a-fA-F]{1,2}")
 
 # What marks a run as in an emulator: AUTOFLASH_EMULATED, set by each
-# emulator's own image (emu.Dockerfile, beken-emu.Dockerfile), so every run in
+# emulator's own image (emu.Dockerfile, bekensim-emu.Dockerfile), so every run in
 # one is marked however it was started; and what each chip family's emulator
 # gives the computer the tool runs on there: the Espressif one, where your
 # browser reaches the device's page (emu.sh); the Beken one, the device's

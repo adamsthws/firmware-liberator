@@ -2,7 +2,7 @@
 """Find the places in a BK7238 eWeLink app where the emulator has to help it.
 
 The stock firmware needs a few things of the emulator to come online
-(cloud_online.StockHooks), each at a place in its code, and those places move
+(tools/beken/emulator/stock_hooks.py), each at a place in its code, and those places move
 with every build. So they are found in the app itself, by what the code there
 refers to, as patch_stock.py finds Bluetooth's start-up on an ESP32. A point
 that cannot be found, or that more than one place could be, is an error naming

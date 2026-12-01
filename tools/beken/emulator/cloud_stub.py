@@ -8,7 +8,7 @@ beken-emu.sh device runs it (device-net.sh).
 Dispatch is plaintext on :80, as the S61's factory dispatch URL is; the IoT
 WebSocket and the account API are TLS on :443, under a CA of our own made once
 into DIR (ca.crt, with the leaf beside it), which the device is made to trust
-(cloud_online.StockHooks' trust-anchor swap) and the tool is given
+(stock_hooks.py's trust-anchor swap) and the tool is given
 (SSL_CERT_FILE). The device's identity is what it says as it registers; its
 hardware address, which eWeLink's record carries, is read from its flash.
 

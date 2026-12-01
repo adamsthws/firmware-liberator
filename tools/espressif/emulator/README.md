@@ -89,8 +89,8 @@ release, deleted on 2026-10-29, cannot have its name used again.) To move it,
 make the archive of the fork at the new commit, with its subprojects, as
 `qemu-lcgamboa-<commit>.tar.xz`; `image.sh pin ARCHIVE COMMIT` writes the pin
 into `UPSTREAM` (repo, commit, archive, SHA-256) and says the release to
-publish it as. The [Beken emulator's image](../../beken/emulator/README.md#the-image)
-is kept the same way.
+publish it as. [bekensim's image](../../bekensim/README.md#the-pin), which the
+ESP8266 and Beken emulators run, is kept the same way.
 
 ## What is changed, and why
 

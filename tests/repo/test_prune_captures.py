@@ -441,10 +441,10 @@ class CurrentTagsTests(unittest.TestCase):
             path.chmod(0o755)
         return self.folder / name
 
-    def test_each_familys_in_each_checkout(self):
-        ours, other = self.tree("ours", "a", "b", "e"), self.tree("other", "c", "d", "f")
+    def test_each_images_in_each_checkout(self):
+        ours, other = self.tree("ours", "a", "b"), self.tree("other", "c", "d")
         with mock.patch.object(prune, "ROOT", ours):
-            self.assertEqual(prune.current_tags([ours, other]), {"a", "b", "c", "d", "e", "f"})
+            self.assertEqual(prune.current_tags([ours, other]), {"a", "b", "c", "d"})
 
     def test_unknown_where_this_checkouts_cannot_say(self):
         ours = self.tree("ours", "a")
@@ -452,9 +452,20 @@ class CurrentTagsTests(unittest.TestCase):
             self.assertIsNone(prune.current_tags([ours]))
 
     def test_another_checkout_that_cannot_say_adds_none(self):
-        ours, other = self.tree("ours", "a", "b", "e"), self.folder / "gone"
+        ours, other = self.tree("ours", "a", "b"), self.folder / "gone"
         with mock.patch.object(prune, "ROOT", ours):
-            self.assertEqual(prune.current_tags([ours, other]), {"a", "b", "e"})
+            self.assertEqual(prune.current_tags([ours, other]), {"a", "b"})
+
+    def test_an_earlier_checkout_in_use_keeps_the_retired_beken_image(self):
+        # One from before bekensim, still running the Python engine's image.
+        ours, other = self.tree("ours", "a", "b"), self.tree("other", "c", "d")
+        for script in prune.RETIRED_IMAGE_SH:
+            (other / script).parent.mkdir(parents=True, exist_ok=True)
+            (other / script).write_text("#!/bin/sh\n[ \"$1\" = tag ] && echo old\n", encoding="utf-8")
+            (other / script).chmod(0o755)
+        with mock.patch.object(prune, "ROOT", ours):
+            self.assertEqual(prune.current_tags([ours, other]), {"a", "b", "c", "d", "old"})
+            self.assertEqual(prune.current_tags([ours]), {"a", "b"}, "not asked here, where it is gone")
 
     def test_bekensims_image_is_current_too(self):
         # Its label is tools/bekensim/image.sh's tag, neither family's: unknown
