@@ -258,7 +258,7 @@ def back_up_stock(ctx: Context, host: str) -> str:
     output.say("Backing up the device's Sonoff firmware - about a minute...")
     # Unattended, a backup that will not come is not gone on without: the
     # run stops before anything writes over Sonoff's firmware (step_backup).
-    read = installer.read_in_rounds(ctx, host, read_flash, "B4", carry_on_unattended=False)
+    read = installer.read_in_rounds(ctx, host, read_flash, "B4")
     if isinstance(read, str):
         if read == "failed" and not prompts.UNATTENDED:
             ctx.state.set_input(WITHOUT_BACKUP, True)   # "Carry on without a backup", the person's answer

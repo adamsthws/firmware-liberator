@@ -818,7 +818,7 @@ class StockBackupTests(unittest.TestCase):
         with mock.patch.object(dump_stock_flash, "read_dump", side_effect=read), \
              mock.patch.object(installer, "reach_bridge", return_value=self.reached), \
              mock.patch.object(prompts, "ask_choice", side_effect=ask), \
-             mock.patch.object(prompts, "section"), \
+             mock.patch.object(prompts, "section") as self.section, \
              mock.patch.object(output, "say"):
             installer.back_up_stock(self.ctx, "192.0.2.51")
         return asked
@@ -937,12 +937,69 @@ class StockBackupTests(unittest.TestCase):
         self.back_up(self.failing() + [self.dump], answers=(0,))
         self.assertIn("stock_backup", self.inputs)
 
-    def test_an_unattended_run_carries_on_without(self):
-        from tools.autoflash import prompts
+    def test_an_unattended_run_stops_rather_than_go_on_without(self):
+        # A Sonoff backup cannot be made again once its firmware is written
+        # over: only the person chooses to go on without one (issue #26).
+        from tools.autoflash import errors
         with mock.patch.object(prompts, "UNATTENDED", True), \
-             mock.patch.object(prompts, "answered_unattended"):
-            self.assertEqual(self.back_up(self.failing(), answers=()), [])
+                self.assertRaises(errors.Abort) as stopped:
+            self.back_up(self.failing(), answers=())
+        said = str(stopped.exception)
         self.assertNotIn("stock_backup", self.inputs)
+        self.assertNotIn("backup_outcome", self.inputs)
+        self.assertIn("run this again to try the backup again", said)
+        self.assertIn("switch the device off and on to go back to Sonoff's firmware", said)
+        self.assertIsNone(errors.TRANSIENT_RE.search(said), "not tried again as the network's")
+        from tools.autoflash import failures
+        self.assertEqual(failures.classify(said), "backup")
+
+    def test_unattended_from_a_move_it_says_nothing_of_a_power_cycle(self):
+        # A move's installer starts again after one, not Sonoff's firmware.
+        from tools.autoflash import errors, run_record
+        self.inputs[run_record.CAME_FROM] = "tasmota"
+        with mock.patch.object(prompts, "UNATTENDED", True), \
+                self.assertRaises(errors.Abort) as stopped:
+            self.back_up(self.failing(), answers=())
+        self.assertNotIn("off and on", str(stopped.exception))
+
+    def test_unattended_the_stage_stops_before_the_layout_is_judged(self):
+        from tools.autoflash import errors
+        self.ctx.state.status = lambda step: "pending"
+        with mock.patch.object(installer, "reach_bridge", return_value="192.0.2.51"), \
+             mock.patch.object(dump_stock_flash, "read_dump", side_effect=OSError("timed out")), \
+             mock.patch.object(prompts, "UNATTENDED", True), \
+             mock.patch.object(prompts, "ask_choice", side_effect=AssertionError("not asked")), \
+             mock.patch.object(output, "say"), self.assertRaises(errors.Abort):
+            installer.step_backup(self.ctx)
+        self.layout_checked.assert_not_called()
+        self.assertNotIn("backup_outcome", self.inputs)
+
+    def test_rounds_that_read_on_further_are_not_counted(self):
+        # Each try goes on from where the last stopped (kept): a backup that
+        # gets somewhere every round, as on a weak signal, is not given up on.
+        def reads_on(at):
+            def read(kept):
+                kept[at] = b"range"
+                return OSError(f"cut off after 0x{at:x}")
+            return read
+        on = [reads_on(n) for n in range(2 * installer.BACKUP_ROUNDS_READING_ON)]
+        self.assertEqual(self.back_up(on + [self.dump]), [])
+        self.assertIn("stock_backup", self.inputs)
+
+    def test_but_only_so_many(self):
+        def reads_on(at):
+            def read(kept):
+                kept[at] = b"range"
+                return OSError("cut off")
+            return read
+        endless = [reads_on(n) for n in range(2 * (installer.BACKUP_ROUNDS_READING_ON + installer.BACKUP_ROUNDS))]
+        (options,) = self.back_up(endless)
+        self.assertEqual(options, ["Try again", "Carry on without a backup"])
+        self.assertEqual(len(self.read_from), len(endless))
+
+    def test_the_question_says_how_many_reads_failed(self):
+        self.back_up(self.failing())
+        self.assertIn(f"failed {2 * installer.BACKUP_ROUNDS} times", self.section.call_args.args[1][0])
 
     def test_a_simulated_failure_fails_until_the_question_only(self):
         with mock.patch.object(installer, "SIMULATED_BACKUP_FAILURES", 2 * installer.BACKUP_ROUNDS):

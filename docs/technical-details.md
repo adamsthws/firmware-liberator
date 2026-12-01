@@ -211,12 +211,17 @@ The backup holds:
 
 Like every stage, the backup shows as one line on screen; what it found (the
 partitions, the Sonoff version, where it was kept) is in the run's log, and on
-screen with `--verbose`. After two failed reads the run says the conversion
-can go on without a backup, though that is not recommended, and offers to try
-again, carry on without one, or quit. Quitting leaves the device on the
-installer, to carry on from there next time or go back to Sonoff with a power
-cycle. Carrying on, as an unattended run does, marks the stage "Skipped", in
-green: the conversion is not affected. The test report says whether the
+screen with `--verbose`. A read cut off goes on from where it stopped, and
+the reads are tried again by themselves, for longer while each gets further
+(`BACKUP_ROUNDS` and `BACKUP_ROUNDS_READING_ON` in
+`tools/autoflash/routes/espressif/installer.py`). Then the run says the
+conversion can go on without a backup, though that is not recommended, and
+offers to try again, carry on without one, or quit. Quitting leaves the device
+on the installer, to carry on from there next time or go back to Sonoff with a
+power cycle. Carrying on marks the stage "Skipped", in green: the conversion is
+not affected. An unattended run never carries on without one: a Sonoff backup
+cannot be made again once the firmware is written over, so it stops there, as
+quitting does, and says what to do. The test report says whether the
 backup completed, failed or was not taken, never where it is or which device
 it came from.
 
