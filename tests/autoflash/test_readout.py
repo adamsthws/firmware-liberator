@@ -926,8 +926,9 @@ class RunTests(unittest.TestCase):
     def test_a_kind_wanting_a_readout_is_read_in_full(self):
         from tools.autoflash import kinds
         minir4 = kinds.SONOFF_MINIR4
-        self.assertIs(minir4.status, kinds.Status.READOUT_WANTED)
-        sent, _ = self.read("MINIR4", minir4.stock_model, minir4.wrapper_model, "ESP32D0WD")
+        # As the MINIR4 was until a real one was converted.
+        with mock.patch.dict(kinds.STATUSES, {minir4.key: kinds.Status.READOUT_WANTED}):
+            sent, _ = self.read("MINIR4", minir4.stock_model, minir4.wrapper_model, "ESP32D0WD")
         self.assertIsNotNone(sent)
 
     def test_a_listed_product_under_another_firmware_name_is_sent_nothing(self):

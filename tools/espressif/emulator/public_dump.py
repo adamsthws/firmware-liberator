@@ -134,7 +134,7 @@ class Table:
 # NVS partitions for Matter and fctry before and after it empty,
 # esp_secure_cert blank and flagged encrypted (flags 1), which ESP-IDF ignores
 # with flash encryption off, as it is on these.
-# The MINIR4's has not been read; its firmware runs on its donor's table.
+# The MINIR4's, read from real ones, is the S60's; here it runs on its donor's.
 # Its fctry, the Matter SDK's factory data, holds made-up values here, for
 # going back to Sonoff's firmware to be seen to put it back as it was: another
 # BASICR4 may have data there, and Tasmota's filesystem covers it.

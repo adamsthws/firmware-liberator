@@ -61,7 +61,7 @@ class FromStockTests(unittest.TestCase):
                              [S61.key, "1.0.2", "S61STPF"])
             # Another model on the account is never the device: by its product
             # model, or its firmware's, as A2 tells an Espressif one.
-            ctx.account_devices = lambda: [dict(self.DEVICE, productModel="MINIR4", extra={"model": "SN-ESP32-MINIR4"})]
+            ctx.account_devices = lambda: [dict(self.DEVICE, productModel="NSPANEL", extra={"model": "SN-ESP32-NSPANEL"})]
             with mock.patch.object(records, "DEVICES", devices_dir), mock.patch.object(records, "CAPTURES", Path(tmp)):
                 with self.assertRaisesRegex(errors.Abort, "does not convert"):
                     stock.step_identify(ctx)

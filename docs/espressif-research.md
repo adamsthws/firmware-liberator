@@ -22,7 +22,7 @@ in [legal.md](legal.md#studying-and-emulating-the-firmware).
 | Dual R3 | ESP32 | TH style | `FWSWES-E32DR3-DUALR3-ESP32D0WDV3` | update file, on the TH Elite's flash | converts both ways |
 | NSPanel | ESP32 + PSRAM | S60 style, no `reserve` | `FWPNL-E32NSP-NSPANEL-ESP32D0WDV3` | whole dump | boots; rejects a one-record file at the header ([why](../devices/sonoff-nspanel/research.md#the-nspanel-wants-three-records)) |
 | BASICR4 | ESP32-C3 | its own ([below](#flash-and-layouts)), table at 0xC000 | `FWSW-E32R4-BASICR4-ESP32C3` | update file, on the S60's flash laid out on a real one's table | converts both ways, and back ([how](#converting-a-table-at-0xc000)) |
-| MINIR4 | ESP32 + PSRAM | S60 style | `FWSW-E32R4-MINIR4-ESP32D0WDR2V3` | update file | starts with the ais SDK's records and is read out ([below](#sonoffs-ais-sdk)); a conversion not tried yet |
+| MINIR4 | ESP32 (+ PSRAM, by its firmware's name) | S60 style | `FWSW-E32R4-MINIR4-ESP32D0WDR2V3` | update file | converts both ways, and back; 1.0.1's pair record too ([below](#sonoffs-ais-sdk)) |
 | M5 1C, 2C, 3C (not Matter) | ESP32 | unknown | `FWSWES-E32T5-T5-ESP32D0WDV3` | update file | goes quiet, never starts its Wi-Fi |
 
 The stock model a firmware gives itself is `E32-MSW-NX` on the NSPanel,
@@ -78,7 +78,8 @@ These layouts were seen on real units:
 [the Dual R3's boot log](https://community.home-assistant.io/t/help-with-flashing-sonoff-dual-r3-please/297547?page=2)
 (stock by its labels and IDF 4.1, though the poster does not say it was never
 flashed),
-[the MINIR4's layout](https://github.com/smeso/esp32-ptm216b) and
+[the MINIR4's layout](https://github.com/smeso/esp32-ptm216b) (since read out
+of three real ones, on 1.0.1 and 1.2.0: the S60's table, byte for byte) and
 [the MINI-D's boot log](https://community.home-assistant.io/t/can-you-flash-a-sonoff-mini-d/932312).
 No stock table was found for the BASICR4, the non-Matter M5 or the Dual R3
 Lite.
@@ -900,6 +901,18 @@ needs:
   [`kinds.py`](../tools/autoflash/kinds.py)) and every emulated ESP32-C3 the
   calibration real ones carry
   ([how](../tools/espressif/emulator/README.md#the-fork-patchespatch)).
+- **The MINIR4 and PSRAM.** Its firmware's name ends in `ESP32D0WDR2V3`,
+  an ESP32 with 2 MB of PSRAM in its package, and its app is built for
+  PSRAM (`firmware_findings` flags it). The three real ones read out say
+  otherwise: each an ESP32 revision 3.1 whose eFuses give the package as
+  D0WD, with no PSRAM in it; a PSRAM chip of its own on the board was not
+  looked for. On those, the installer, the interim Tasmota of a conversion
+  and ESPHome all ran as on any device. In the emulator, its 1.2.0 started
+  with no PSRAM given once in 13 starts, each other one restarting itself
+  just after `User App Startup`, so its kind keeps `psram_mb`. Tasmota there,
+  given that PSRAM, wrote its flash with no `Cache disabled but cached memory
+  region accessed` panic, which another build of the emulator showed on
+  every flash write.
 - **Flash size, and other Sonoff ESP32-C3 builds.** By their image headers the
   BASICR4's, S60's and MINIR4's apps are all for 4 MB of flash (the BASICR4's
   at 80 MHz, the S60's at 40 MHz), so the table did not move for a larger

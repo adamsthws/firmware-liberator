@@ -22,6 +22,10 @@ check.
   meter that shows the switch at once is read once, as before, and one with
   nothing plugged in is not kept waiting. This holds for every firmware the
   check reads, Sonoff's own through eWeLink included.
+- The Sonoff MINIR4 (MINI Extreme) is now **Supported**: real ones have been
+  converted to ESPHome over the air and reported, and in the emulator it
+  converts to Tasmota or ESPHome, from either to the other, and back to
+  Sonoff's firmware from its backup.
 - On the MINIR4 and the BASICR4, whose Sonoff firmware keeps your Wi-Fi only
   in its own pair record, not where ESP-IDF keeps it, the installer (bridge
   5.0.0) now reads it from there and joins your network by itself, where it

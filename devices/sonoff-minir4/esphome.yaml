@@ -7,8 +7,8 @@
 # devices/shared-esphome/, which Home Assistant fetches with this config when it
 # adopts the device (dashboard_import) and builds it there.
 #
-# Its pins are as published (devices/sonoff-minir4/README.md says where). It has run in
-# the emulator only, which has no relay or other hardware to see.
+# Its pins are as published (devices/sonoff-minir4/README.md says where). On a
+# real one converted to it, the tool's relay check passed.
 
 esphome:
   # Named as every firmware the conversion installs is, whatever the device.
@@ -18,7 +18,7 @@ esphome:
   name_add_mac_suffix: true
   project:
     name: liberator.sonoff-minir4
-    version: "1.0.0"
+    version: "2026.10.0-1"
   on_boot:
     # Tasmota holds its output pins through a software restart, and the install
     # ends with one: release them before anything drives them.

@@ -29,10 +29,10 @@ class ProductModelTests(unittest.TestCase):
 
     def test_a_kind_not_ready_yet_is_served_too(self):
         # The emulator runs one to work on it, and reads it out as a person would.
-        self.assertFalse(kinds.SONOFF_MINIR4.ready)
+        self.assertFalse(kinds.SONOFF_NSPANEL.ready)
         with mock.patch.object(device_identity, "frame_params", return_value=dict(self.FRAME)):
-            device = device_identity.identity(b"", "apikey", product_model="MINIR4")
-        self.assertEqual((device["productModel"], device["name"]), ("MINIR4", "MINIR4 (stub)"))
+            device = device_identity.identity(b"", "apikey", product_model="NSPANEL")
+        self.assertEqual((device["productModel"], device["name"]), ("NSPANEL", "NSPanel (stub)"))
 
     def test_another_kinds_product_model_is_refused(self):
         with mock.patch.object(device_identity, "frame_params", return_value=dict(self.FRAME)):

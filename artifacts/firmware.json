@@ -327,6 +327,20 @@
         "size": 453312,
         "sha256": "68aae5b03708e8f245b099fb4412164531e0e824d5f044310ca9ede13fdb5fcf"
       }
+    },
+    "sonoff-minir4": {
+      "esphome": {
+        "file": "artifacts/esphome-sonoff-minir4-imprintable-2026.10.0-1.bin",
+        "config": "devices/sonoff-minir4/esphome.yaml",
+        "version": "2026.10.0-1",
+        "esphome": "2026.10.0",
+        "esp_idf": "5.5.6",
+        "builder": "ghcr.io/esphome/esphome:2026.10.0@sha256:1dff19a59070cdb523b76576cdc74d200f862d43c1407809088855920cf57145",
+        "built": "2026-12-01 15:18:46 +0000",
+        "earlier_builds": [],
+        "size": 883712,
+        "sha256": "c3ff9bbb1fed8492ccc02061a83c78617503fa89d201e739f2e029eb5b4b76c1"
+      }
     }
   },
   "beken": {

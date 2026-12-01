@@ -11,8 +11,7 @@ from tests.espressif.test_scrub import flash as wifi_flash
 from tools.autoflash import account, hostsys, kinds, output, records, prompts, readout, readout_espressif, safety_locks
 from tools.espressif import flashmap
 
-# A kind a whole readout is for (Readout wanted) that the tool does not convert:
-# the bridge has never run on a real one.
+# A kind a whole readout is for, through the bridge.
 MINIR4 = kinds.SONOFF_MINIR4
 AS_MINIR4 = account.Asked("1.2.0", MINIR4.stock_model, "MINIR4", [], {}, "1000abcdef")
 DEVICE = record("MINIR4", MINIR4.stock_model)
@@ -32,8 +31,10 @@ class BridgeTests(unittest.TestCase):
             with self.assertRaises(prompts.Declined):
                 readout.run(self.ctx, DEVICE)
         sent.assert_not_called()
+        # The bridge has run on a real one, as on every kind the tool converts.
         warned = " ".join(prompts.warning_box.call_args.args[1])
-        self.assertIn("New to this tool", warned)
+        self.assertIn("spare firmware slot", warned)
+        self.assertNotIn("New to this tool", warned)
 
     def test_proceed_sends_the_bridge_wrapped_as_its_firmware_name(self):
         from tools.autoflash import firewall

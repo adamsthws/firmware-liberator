@@ -180,7 +180,8 @@
     "sonoff-th-elite",
     "sonoff-dualr3",
     "sonoff-basic-1gs",
-    "sonoff-basicr4"
+    "sonoff-basicr4",
+    "sonoff-minir4"
   ],
   "readout": {
     "type": "object",
