@@ -14,6 +14,8 @@ fixes.
   Tasmota, arduino-esp32, ESPEasy, LibreTiny
 - [Firmware updates that never gave up](#firmware-updates-that-never-gave-up) -
   arduino-esp32, ESP-IDF, Tasmota
+- [An ESP8266 update that survives a power cut](#an-esp8266-update-that-survives-a-power-cut) -
+  ESP8266 Arduino core
 - [A build failure, followed to its root](#a-build-failure-followed-to-its-root) -
   LibreTiny, SCons
 - [The emulator's Wi-Fi](#the-emulators-wi-fi) - QEMU (lcgamboa's fork)
@@ -77,6 +79,22 @@ found two more bugs:
 **Related:** the endless retry had been reported before, in ESP-IDF issue
 [#6364](https://github.com/espressif/esp-idf/issues/6364), which was closed
 without it being fixed.
+
+<br>
+
+## An ESP8266 update that survives a power cut
+
+On an ESP8266, eboot copies a staged update over the running firmware, and
+keeps its copy command only in RTC memory. A power cut during that copy
+leaves a device that does not start until it is flashed over serial. The
+emulator showed every cut during the copy doing so. The fix keeps the
+command, and each sector's progress, in a journal in flash, so the copy
+resumes after a power cut.
+
+| Project | Pull request | Status | What it fixes |
+|---|---|---|---|
+| ESP8266 Arduino core | [#9353](https://github.com/esp8266/Arduino/pull/9353) | ![state](https://img.shields.io/github/pulls/detail/state/esp8266/Arduino/9353?label=) | eboot kept its 5 KB of buffers on the stack; as globals it is 208 bytes smaller, room the next fix uses |
+| ESP8266 Arduino core | [#9354](https://github.com/esp8266/Arduino/pull/9354) | ![state](https://img.shields.io/github/pulls/detail/state/esp8266/Arduino/9354?label=) | eboot's copy of an update was lost to a power cut; a journal in flash now lets it resume (fixes [#905](https://github.com/esp8266/Arduino/issues/905)) |
 
 <br>
 
