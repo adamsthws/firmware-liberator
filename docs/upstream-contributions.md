@@ -20,6 +20,7 @@ fixes.
 - [The emulator's classic ESP32](#the-emulators-classic-esp32) - QEMU (lcgamboa's fork, Espressif)
 - [OpenBeken on a 4 MB BK7238](#openbeken-on-a-4-mb-bk7238) - OpenBeken,
   beken_freertos_sdk
+- [The Beken emulator](#the-beken-emulator) - BekenEmulator
 - [A Beken device on ESPHome giving up an address it still uses](#a-beken-device-on-esphome-giving-up-an-address-it-still-uses) -
   LibreTiny, ESPHome
 - [A Beken device on ESPHome the builder never offers to adopt](#a-beken-device-on-esphome-the-builder-never-offers-to-adopt) -
@@ -187,6 +188,27 @@ the same day, as bekensim, which the Beken emulator now runs: this project's
 fixes to the Python emulator are ported to it
 ([tools/bekensim/](../tools/bekensim/README.md#the-patches-patchespatch);
 [why it moved](../tools/beken/emulator/README.md#the-python-engine-retired)).
+
+<br>
+
+## The Beken emulator
+
+The Beken and ESP8266 emulators run on [bekensim](../tools/bekensim/README.md),
+the BekenEmulator's C++ engine, with this project's patches. The first three
+offered back, each found running real firmware on it:
+
+| Project | Pull request | Status | What it fixes |
+|---|---|---|---|
+| BekenEmulator | [#3](https://github.com/openshwprojects/BekenEmulator/pull/3) | ![state](https://img.shields.io/github/pulls/detail/state/openshwprojects/BekenEmulator/3?label=) | The build failed on g++ 13; and the ESP8266 ROM services Sonoff's stock firmware, Tasmota and ESPHome call were missing (MD5, AES and RC4 for Wi-Fi, `roundup2`, two UART helpers) or printed every number as noughts (the digit tables) |
+| BekenEmulator | [#4](https://github.com/openshwprojects/BekenEmulator/pull/4) | ![state](https://img.shields.io/github/pulls/detail/state/openshwprojects/BekenEmulator/4?label=) | On a BK7238, LibreTiny's tick never came (Timers 0-2 had no periods), the temperature sensor never converted, so OpenBeken's buttons starved, and Sonoff's meter read nothing (Timer 5 never raised) |
+| BekenEmulator | [#5](https://github.com/openshwprojects/BekenEmulator/pull/5) | ![state](https://img.shields.io/github/pulls/detail/state/openshwprojects/BekenEmulator/5?label=) | An emulated WPA2 access point sent the handshake's first message once, so an ESP8266 RTOS SDK station that missed it never joined: it is resent as hostapd does |
+
+The emulator carries them as patches until its pin moves past the merge:
+#3 as `0001`, `0004`'s MD5, AES and RC4, `0008`, `0010` and `0019`; #4 as
+`0024`'s BK7238 timers, `0038` and `0039`; #5 as `0013`'s resend. Its
+`0025`, the slow tick keeping the device's clock, is held back: with it two
+of upstream's self-test cases stall
+([more](../tools/bekensim/README.md#the-patches-patchespatch)).
 
 <br>
 
