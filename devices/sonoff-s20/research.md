@@ -100,6 +100,42 @@ makes the other parameter copy live. A parameter planned from a read made
 before that would name the copy that is then live, which the installer
 refuses. It did so in the emulator.
 
+## A readout in the emulator
+
+Seen on 1 December 2026, the S20's own 3.8.2 on the ESP8266 emulator, online
+at its stub, the tool's readout run unattended on a computer on its network
+and sending to the API's own code beside it
+([`tools/autoflash/readout_esp8266.py`](../../tools/autoflash/readout_esp8266.py)):
+
+- **The way in and out.** Sonoff's updater took the installer into user2 in
+  18 s and started it (`jump to run user2 @ 81000`). The tool found it on the
+  Wi-Fi, read the whole flash, kept it as the backup, then asked the
+  installer to restart: boot.bin started Sonoff's 3.8.2 from user1 again, as
+  the installer had chosen as it started, and it dispatched and registered
+  at the stub with its own device id and key 8 s later. The readout was sent
+  and taken (`201`).
+- **What it wrote.** Compared with the flash before, Sonoff's app in user1,
+  the chip seal, the factory record and the installer's tail at 0xF5000 were
+  unchanged. Only user2 (the installer, written by Sonoff's own updater),
+  the SDK's parameters at 0xFD000 and 0xFF000 (the boot parameter) and
+  Sonoff's own stores from 0x78000, which its firmware writes again each
+  time it starts, differed. A readout writes no run's record on the device,
+  as a conversion's N1 does.
+- **The SDK's own Wi-Fi.** Sonoff's 3.8.2 kept no network in the SDK's
+  parameters: after it had joined the emulator's network, their station
+  fields were as in the public S26 dump, which had never been given one -
+  its name and password 0s, its BSSID erased. It joins with its own
+  settings' network alone. The scrub takes out any the SDK keeps all the
+  same (`SDK_STATION` and `SDK_SAVED`, their layout from a reading of the
+  SDK's, not seen holding one), as another firmware run before may have
+  left one there.
+- **What was sent.** The copy held none of the device's made-up identity -
+  its device id, keys, account key, home Wi-Fi name and password, MAC in any
+  form, or the password's PMK - in the clear, in any encoding, or in any
+  store decrypted under the app's key, and its chip seal no longer bound the
+  emulated chip (`tools/espressif/esp8266_scrub.py`). The flash before held
+  the MAC in the clear, and every one of them in its stores.
+
 ## Its own 3.8.2 in the emulator
 
 The S20's build checks the device's

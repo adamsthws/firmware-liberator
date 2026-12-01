@@ -115,6 +115,14 @@ For a listed device, what the tool does depends on its chip:
   update). It reads the whole memory, which the tool keeps on your computer
   as the device's Sonoff backup, then asks you to switch the device off and
   on, and waits for its Sonoff firmware to answer.
+- **ESP8266** (the S20): the tool's installer goes in the second firmware
+  slot, as the device's own Sonoff updates do, losing only what that held.
+  It reads the whole memory, which the tool keeps on your computer as the
+  device's Sonoff backup. The tool then checks that the device will start
+  its Sonoff firmware next, and sets that where it would not, restarts the
+  device and waits for its Sonoff firmware to answer. Where it cannot set
+  that, it does not restart the device, and says what to do. This is shown
+  in the emulator.
 - **Beken BK7238** (the S61): with only one firmware slot, a small program
   replaces the Sonoff firmware for a few minutes, switching nothing on the
   device. It reads the whole memory, which the tool keeps on your computer,
@@ -129,10 +137,14 @@ eWeLink pairing.
 
 If a readout stops part way - Ctrl-C, say - the tool says how to get Sonoff's
 firmware back. On an ESP32 device, switch it off and on: the reading program
-sits beside Sonoff's firmware, which starts again. On a Beken device the
-program stands in its place, so switching it off and on starts the program
-again: run the readout again instead, and it finishes and puts Sonoff's
-firmware back.
+sits beside Sonoff's firmware, which starts again. On an ESP8266 device the
+installer chooses Sonoff's firmware for the next start as it starts, so
+switching it off and on starts Sonoff's firmware again too - unless the
+power was cut just as the installer arrived; if the installer starts
+instead, run the readout again, and it finishes and makes sure Sonoff's
+firmware starts. On a Beken device the program stands in its place, so
+switching it off and on starts the program again: run the readout again
+instead, and it finishes and puts Sonoff's firmware back.
 
 ## What is taken out
 
@@ -143,6 +155,15 @@ computer:
   settings name them, along with every other copy of them in the memory.
 - **The device's eWeLink identity** (its device id and keys) is replaced
   everywhere by made-up values of the same shape.
+- **On an ESP8266 device**, its hardware addresses and your router's, any
+  network the chip's own Wi-Fi settings keep, the run record a conversion
+  may have left, and the seal binding its memory to its chip, which holds
+  part of its address, are replaced or cleared too, as is any part of its
+  settings the tool cannot read,
+  and the copy is searched for every one of those values in every form the
+  tool knows: a copy it finds any of them left in is not sent
+  ([`tools/espressif/esp8266_scrub.py`](../tools/espressif/esp8266_scrub.py)
+  says what is taken out, and why).
 
 Sonoff's firmware itself, code Sonoff publishes, is left as it is, and so is a
 password a firmware keeps where the tool does not know to look; the readout is
@@ -158,14 +179,14 @@ eWeLink.
 
 A readout is one file, `readout.tar`, holding:
 
-| File | What | ESP32 | Beken |
-|---|---|---|---|
-| `manifest.json` | what eWeLink and the device said they are (model, firmware version, chip), the tool's version, how many things were taken out, whether the device's identity could be rebuilt from your account as yes-or-no outcomes alone ([the identity check](what-the-tool-sends.md#the-identity-check)), and your contact if you gave one | yes | yes |
-| `flash.bin.xz` | the whole memory, anonymised, compressed | yes | yes |
-| `efuse.bin.xz` | the chip's fixed settings (its eFuses), as the reading program saw them, compressed | yes | |
-| `info.txt` | what the reading program said about the device | yes | yes |
-| `report.json` | the check of the memory read: its partitions and hashes | yes | |
-| `offered/<name>` | each file of the firmware eWeLink offers the device, as eWeLink serves it; when the website asks for links, only those whose link is of a shape the tool does not know, and `manifest.json` lists the rest by link. `manifest.json` names a file's link of another shape beside it, as [above](#a-link-of-another-shape) | yes | yes |
+| File | What | ESP32 | ESP8266 | Beken |
+|---|---|---|---|---|
+| `manifest.json` | what eWeLink and the device said they are (model, firmware version, chip), the tool's version, how many things were taken out, whether the device's identity could be rebuilt from your account as yes-or-no outcomes alone ([the identity check](what-the-tool-sends.md#the-identity-check)), and your contact if you gave one | yes | yes | yes |
+| `flash.bin.xz` | the whole memory, anonymised, compressed | yes | yes | yes |
+| `efuse.bin.xz` | the chip's fixed settings (its eFuses), as the reading program saw them, compressed | yes | | |
+| `info.txt` | what the reading program said about the device, never its chip's or memory's id | yes | yes | yes |
+| `report.json` | the check of the memory read: its partitions and hashes | yes | | |
+| `offered/<name>` | each file of the firmware eWeLink offers the device, as eWeLink serves it; when the website asks for links, only those whose link is of a shape the tool does not know, and `manifest.json` lists the rest by link. `manifest.json` names a file's link of another shape beside it, as [above](#a-link-of-another-shape) | yes | yes | yes |
 
 A device whose memory was not read has only the manifest and the offered
 firmware. Sent as links, it is not a file at all: the device's model, the

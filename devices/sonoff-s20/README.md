@@ -20,6 +20,19 @@ your Wi-Fi, and Tasmota is set up as on every device
 ([research](research.md#the-route-in-the-emulator)). No real one has been
 converted.
 
+**A readout is safe, and wanted** ([`docs/readouts.md`](../../docs/readouts.md)):
+the tool's installer goes into the S20's spare app slot through Sonoff's own
+updater, as Sonoff's updates do, reads the whole flash, checks the device
+will start its Sonoff firmware next (choosing it again where it would not),
+and restarts it into it, settings and pairing kept: shown in the
+emulator on the S20's own 3.8.2, the device back online at its eWeLink stub
+([how](research.md#a-readout-in-the-emulator)). The copy sent in has the
+Wi-Fi, the eWeLink identity and the MACs taken out of everything the
+firmware keeps them in, and the chip seal made again for a made-up MAC
+([`tools/espressif/esp8266_scrub.py`](../../tools/espressif/esp8266_scrub.py)).
+Until this project publishes the ESP8266 installer, a readout of a real S20
+sends what it and eWeLink say, and the firmware eWeLink offers it.
+
 A power cut at the wrong moment leaves the device unable to start, to be
 written again over a serial connection: once, for a second or two, as the
 installer writes Tasmota's or ESPHome's first sector; and by way of Tasmota lite once

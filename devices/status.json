@@ -12,5 +12,5 @@
   "sonoff-m5-1c": "not-supported",
   "sonoff-m5-2c": "not-supported",
   "sonoff-m5-3c": "not-supported",
-  "sonoff-s20": "not-supported"
+  "sonoff-s20": "readout-wanted"
 }
