@@ -570,6 +570,30 @@ class Device:
             time.sleep(poll)
         raise DeviceError(f"{self.host} did not answer within {timeout:.0f}s")
 
+    def boot_changed(self, since: float, started_at: str | None = None,
+                     before: int | None = None) -> bool:
+        """Whether the device, answering, has started again since `since` (a
+        time.monotonic()), when it was on the boot `started_at` with the
+        uptime `before` - either None where it did not say: another boot, an
+        uptime gone backwards, or one shorter than the time since.  Raises
+        DeviceError or OSError where it does not answer."""
+        if started_at is not None:
+            current = self.started_at()
+            if current is not None and current != started_at:
+                return True
+        # Read before asking, so a slow answer cannot make the device look
+        # younger than it is.
+        asked = time.monotonic()
+        now = self.uptime_seconds()
+        if now is None:
+            return False
+        # Up for less time than has passed since: it has started again since.
+        # The uptime alone misses that on a device with no clock when a
+        # settings reset brought its boot count back to the same number and
+        # it first answers with its uptime already past `before` - held up by
+        # the request the restart cut off, say.
+        return now + 2 < asked - since or (before is not None and now < before)
+
     def wait_for_reboot(
         self,
         timeout: float = 240.0,
@@ -579,10 +603,10 @@ class Device:
     ) -> float:
         """Wait for the device to restart.  Returns seconds waited.
 
-        A restart is confirmed by uptime going backwards, or by an uptime
-        shorter than the wait so far, not by catching the device offline
-        between two pings - a reboot can easily complete inside one polling
-        gap, and then nothing looks like it happened.
+        A restart is confirmed by its boot or uptime (boot_changed), not by
+        catching the device offline between two pings - a reboot can easily
+        complete inside one polling gap, and then nothing looks like it
+        happened.
         """
         started = time.monotonic()
         deadline = started + timeout
@@ -593,38 +617,15 @@ class Device:
                 seen_offline = True
                 self._followed()   # back on another address: asked there next
                 continue
-            if started_at is not None:
-                try:
-                    current = self.started_at()
-                except (DeviceError, urllib.error.URLError, OSError):
-                    continue
-                if current is not None and current != started_at:
+            try:
+                if self.boot_changed(started, started_at, before):
                     time.sleep(settle)
                     return time.monotonic() - started
-            # Read before asking, so a slow answer cannot make the device look
-            # younger than it is.
-            asked = time.monotonic()
-            try:
+                if before is not None or started_at is not None:
+                    continue  # same boot as before: keep waiting
                 now = self.uptime_seconds()
             except (DeviceError, urllib.error.URLError, OSError):
                 continue  # restarting as it was asked, say
-            if now is not None and now + 2 < asked - started:
-                # Up for less time than this wait has lasted: it has started
-                # again since.  The checks below miss that on a device with no
-                # clock when a settings reset brought its boot count back to
-                # the same number and it first answers with its uptime
-                # already past `before` - held up by the request the restart
-                # cut off, say.
-                time.sleep(settle)
-                return time.monotonic() - started
-            if before is not None:
-                # The reliable signal: the device's clock went backwards.
-                if now is not None and now < before:
-                    time.sleep(settle)
-                    return time.monotonic() - started
-                continue
-            if started_at is not None:
-                continue  # same boot as before the upload: keep waiting
             # No baseline to compare against.  Fall back to having seen it go
             # away, or to a low uptime, rather than returning on the first
             # successful poll - which would prove nothing at all.

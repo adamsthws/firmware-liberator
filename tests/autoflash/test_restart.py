@@ -7,6 +7,7 @@ import unittest
 from unittest import mock
 
 from tools.autoflash import detect, output, restart
+from tools.autoflash.device import DeviceError
 
 
 class Device(http.server.ThreadingHTTPServer):
@@ -78,12 +79,62 @@ class RestartTests(unittest.TestCase):
         device = self.serve("mover", restarts=False)
         self.assertFalse(self.run_restart(device, "mover"))
 
+    def tasmota(self, looks, back=True):
+        """A Tasmota restarted, its `looks` after asking: each (whether it
+        answered, whether on another boot); `back`, whether it then answers
+        within BACK_WAIT. What restart.restart said, the Tasmota, and the
+        time it took."""
+        clock = [0.0]
+        tasmota = mock.Mock(host="192.0.2.77")
+        tasmota.command.return_value = {"Restart": "Restarting"}
+        tasmota.started_at.return_value, tasmota.uptime_seconds.return_value = "#3", 300
+        seen = iter(looks)
+        now = [None]
+
+        def reachable(timeout=None):
+            now[0] = next(seen, (True, False))
+            return now[0][0]
+        tasmota.reachable.side_effect = reachable
+        tasmota.boot_changed.side_effect = lambda since, *boot: now[0][1]
+        if not back:
+            tasmota.wait_reachable.side_effect = DeviceError("192.0.2.77 did not answer within 120s")
+        with mock.patch.object(restart, "Device", return_value=tasmota), \
+                mock.patch.object(detect, "identify", return_value="tasmota"), \
+                mock.patch.object(restart.time, "monotonic", side_effect=lambda: clock[0]), \
+                mock.patch.object(restart.time, "sleep", side_effect=lambda s: clock.__setitem__(0, clock[0] + s)), \
+                mock.patch.object(output, "say"), mock.patch.object(output, "log_only"):
+            return restart.restart("192.0.2.77"), tasmota, clock[0]
+
     def test_tasmota_and_its_safeboot_are_restarted_by_command(self):
         for running in ("tasmota", "hub", "startup"):
-            with self.subTest(running):
-                device = self.serve("tasmota")
-                self.assertTrue(self.run_restart(device, running))
-                self.assertTrue(any("Restart" in path for _, path in device.asked))
+            with self.subTest(running), mock.patch.object(restart, "Device") as made, \
+                    mock.patch.object(detect, "identify", return_value=running), \
+                    mock.patch.object(restart.time, "sleep"), mock.patch.object(output, "say"):
+                tasmota = made.return_value
+                tasmota.command.return_value = {"Restart": "Restarting"}
+                tasmota.reachable.side_effect = [True, False, False]
+                self.assertTrue(restart.restart("192.0.2.77"))
+                tasmota.command.assert_called_once_with("Restart 1", timeout=10)
+                tasmota.wait_reachable.assert_called_once_with(timeout=restart.BACK_WAIT)
+
+    def test_a_tasmota_back_within_seconds_is_told_by_its_boot(self):
+        # Back between two looks, it never misses two in a row: its boot,
+        # read before it was asked, says it restarted (the rejoin in the
+        # emulator, 4.5 s).
+        said, tasmota, took = self.tasmota([(True, False), (False, False), (True, True)])
+        self.assertTrue(said)
+        self.assertEqual(took, 2.0)
+        tasmota.boot_changed.assert_called_with(0.0, "#3", 300)
+
+    def test_a_tasmota_on_the_same_boot_is_not_taken_as_restarted(self):
+        said, tasmota, took = self.tasmota([(True, False), (False, False), (True, False)])
+        self.assertFalse(said)
+        self.assertEqual(took, restart.GONE_WITHIN)
+        tasmota.wait_reachable.assert_not_called()
+
+    def test_a_tasmota_restarted_but_not_back_is_not_taken_as_restarted(self):
+        said, _, _ = self.tasmota([(False, False), (False, False)], back=False)
+        self.assertFalse(said)
 
     def test_a_tasmota_that_does_not_say_it_restarts_is_not_waited_for(self):
         for said in ({"Command": "Unknown"}, "Restart"):
@@ -182,6 +233,34 @@ class UntilGoneTests(unittest.TestCase):
                 mock.patch.object(restart.time, "sleep", side_effect=lambda s: clock.__setitem__(0, clock[0] + s)):
             answers = iter([True, False, True, False, True, True, True])
             self.assertFalse(restart.until_gone(lambda: next(answers), within=5.0))
+
+
+class UntilRestartedTests(unittest.TestCase):
+    """A Tasmota asked to restart has once it has gone, or answers on another
+    boot: one look missed, on the same boot, is neither."""
+
+    def test_a_look_missed_on_the_same_boot_is_not_a_restart(self):
+        clock = [0.0]
+        tasmota = mock.Mock()
+        tasmota.reachable.side_effect = [True, False, True, False, True, True]
+        tasmota.boot_changed.return_value = False
+        with mock.patch.object(restart.time, "monotonic", side_effect=lambda: clock[0]), \
+                mock.patch.object(restart.time, "sleep", side_effect=lambda s: clock.__setitem__(0, clock[0] + s)):
+            self.assertFalse(restart.until_restarted(tasmota, ("#3", 300), within=5.0))
+
+    def test_a_boot_unread_is_taken_as_still_going(self):
+        tasmota = mock.Mock()
+        tasmota.reachable.side_effect = [True, False, False]
+        tasmota.boot_changed.side_effect = DeviceError("timed out")
+        with mock.patch.object(restart.time, "sleep"):
+            self.assertTrue(restart.until_restarted(tasmota, (None, None)))
+
+    def test_its_boot_read_before_asking(self):
+        tasmota = mock.Mock()
+        tasmota.started_at.return_value, tasmota.uptime_seconds.return_value = "#3", 300
+        self.assertEqual(restart.boot_of(tasmota), ("#3", 300))
+        tasmota.started_at.side_effect = OSError("timed out")
+        self.assertEqual(restart.boot_of(tasmota), (None, None))
 
 
 class GoneTests(unittest.TestCase):

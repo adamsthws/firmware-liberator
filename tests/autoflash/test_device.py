@@ -480,6 +480,33 @@ class BootIdentityTests(unittest.TestCase):
         self.assertIsNone(device.uptime_of(None))
 
 
+class BootChangedTests(unittest.TestCase):
+    """boot_changed: whether a device answering is on a later boot than the one
+    it said, told by its boot, its uptime gone back, or an uptime shorter
+    than the time since - one back within seconds is never taken for the
+    same boot."""
+
+    def changed(self, since_ago, uptime, boot="#3", started_at="#3", before=None):
+        client = Device("192.0.2.50")
+        with mock.patch.object(client, "uptime_seconds", return_value=uptime), \
+                mock.patch.object(client, "started_at", return_value=boot), \
+                mock.patch.object(device.time, "monotonic", return_value=1000.0):
+            return client.boot_changed(1000.0 - since_ago, started_at, before)
+
+    def test_another_boot_is_a_restart(self):
+        self.assertTrue(self.changed(5, 400, boot="#4"))
+
+    def test_an_uptime_gone_back_is_a_restart(self):
+        self.assertTrue(self.changed(5, 30, started_at=None, before=300))
+
+    def test_an_uptime_shorter_than_the_time_since_is_a_restart(self):
+        self.assertTrue(self.changed(20, 6, started_at=None))
+
+    def test_the_same_boot_is_not(self):
+        self.assertFalse(self.changed(5, 305, before=300))
+        self.assertFalse(self.changed(5, None, boot=None, started_at=None))
+
+
 class AtNextSaveTests(unittest.TestCase):
     """The Berry driver that puts commands in as Tasmota saves before a restart."""
 

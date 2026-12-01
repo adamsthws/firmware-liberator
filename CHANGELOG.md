@@ -360,13 +360,15 @@ check.
   someone at the keyboard still asks. The backup is also tried again by
   itself for longer while each try gets further than the last, as each goes
   on from where the one before stopped.
-- A weak Wi-Fi signal's message now says to switch the device off and on
-  after moving it: until it starts again it stays on the access point it
-  joined, however far, where several share your Wi-Fi's name. Leaving
-  Tasmota, the tool first restarts it itself, set for that start to join the
-  strongest access point (`SetOption56`, put back as it was after), and reads
-  the signal again before asking. Tasmota so set never joins a hidden
-  network, so it is restarted only where its own scan finds your Wi-Fi.
+- A weak Wi-Fi signal's message now says what helps on the firmware the
+  device runs: until it starts again it stays on the access point it joined,
+  however far, where several share your Wi-Fi's name, so after moving it,
+  switch it off and on. Leaving Tasmota, which rejoins the access point it
+  joined last however it starts, the tool first restarts it itself, set for
+  that start to join the strongest access point (`SetOption56`, put back as
+  it was once Tasmota answers again), and reads the signal again before
+  asking. Tasmota so set never joins a hidden network, so it is restarted
+  only where its own scan finds your Wi-Fi.
 - Official Tasmota, once set up, joins the strongest access point of your
   Wi-Fi each time it starts, rather than the one it joined last
   (`SetOption56`), where its own scan finds your Wi-Fi: on a hidden network

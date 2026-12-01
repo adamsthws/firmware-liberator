@@ -133,7 +133,8 @@ class FromTasmotaTests(HelperSentTestCase):
         ctx.device = SimpleNamespace(is_safeboot=lambda: safeboot, upload_image=uploaded,
                                      sha_region=mock.Mock(return_value=table),
                                      read_region=mock.Mock(return_value=sector),
-                                     command=mock.Mock(return_value={}))
+                                     command=mock.Mock(return_value={}),
+                                     started_at=lambda: "#3", uptime_seconds=lambda: 300)
         return ctx
 
     def test_switched_to_its_safeboot_it_takes_the_helper_written_in(self):
@@ -154,7 +155,7 @@ class FromTasmotaTests(HelperSentTestCase):
         ctx = self.ctx()
         self.started = [SimpleNamespace(name="the helper")]
         with mock.patch.object(join, "device_signal", return_value=-89), \
-                mock.patch.object(join, "tasmota_rejoin", return_value=-61) as rejoined:
+                mock.patch.object(onward.tasmota, "rejoin", return_value=-61) as rejoined:
             result = onward.step_helper_from_tasmota(ctx)
         rejoined.assert_called_once_with(ctx)
         self.assertEqual(result["signal_dbm"], -61)
@@ -296,7 +297,7 @@ class FromTasmotaTests(HelperSentTestCase):
         ctx.device.reachable = mock.Mock(return_value=False)
         with mock.patch.object(join, "device_signal", return_value=None), \
                 mock.patch.object(tasmota, "safeboot_up", return_value=False), \
-                mock.patch.object(tasmota.restart, "until_gone"), \
+                mock.patch.object(tasmota.restart, "until_restarted"), \
                 self.assertRaisesRegex(errors.Abort, "the safeboot did not come back after the upload was refused\\. "
                                                      "The device runs Tasmota's safeboot, and the Tasmota it holds "
                                                      "may be partly"):

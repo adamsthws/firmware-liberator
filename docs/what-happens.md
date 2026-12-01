@@ -618,14 +618,19 @@ neither, the run goes on without a reading.
 
 A device moved nearer an access point stays on the one it joined, however
 far, until it starts again: where your Wi-Fi has several access points under
-one name, switch it off and on after moving it. Tasmota, which even then
-joins the one it joined last, is restarted by the tool itself at a weak
-reading, set for that start to scan for the strongest (`TASMOTA_SCAN_AT_START`
-in `tools/autoflash/join.py`, which says why the other firmware are not), and
-read again before you are asked. A Tasmota set so joins only a network its
-scan finds, and that scan leaves out a hidden one, so the tool first asks
+one name, the message at a weak reading says what helps on the firmware the
+device runs (`WEAK_SIGNAL_MOVE` in `tools/autoflash/join.py`). ESPHome
+switched off and on joins the strongest; Sonoff's firmware and OpenBeken look
+for your Wi-Fi afresh, though whether they choose the strongest is not known.
+Tasmota joins the one it joined last however it starts, so the tool restarts
+it itself at a weak reading, set for that start to scan for the strongest
+(`SCAN_AT_START` in `tools/autoflash/routes/espressif/tasmota.py`), and reads
+the signal again before you are asked. A Tasmota set so joins only a network
+its scan finds, and that scan leaves out a hidden one, so the tool first asks
 Tasmota for a scan of its own: where your Wi-Fi is not in it, Tasmota is not
-restarted, and you are asked as for any other firmware. The Tasmota the tool
+restarted, and you are asked as for any other firmware. Where the tool turned
+the setting on for that restart it turns it off again once Tasmota answers;
+if it cannot, it says so. The Tasmota the tool
 installs keeps that setting on where its scan finds your Wi-Fi
 ([technical details](technical-details.md#joining-the-strongest-access-point)).
 

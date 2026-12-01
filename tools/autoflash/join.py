@@ -38,9 +38,9 @@ WEAK_SIGNAL_MOVE = {
     "esphome": ("If you can, move it nearer an access point,",
                 "then switch it off and on so it joins the strongest, and run this again."),
     # Tasmota joins the access point it joined last however it starts
-    # (TASMOTA_SCAN_AT_START): switching it off and on gains nothing. Run
-    # again, the tool restarts it to join the strongest, where Tasmota's own
-    # scan finds your Wi-Fi (tasmota_rejoin).
+    # (routes/espressif/tasmota.py, SCAN_AT_START): switching it off and on
+    # gains nothing. Run again, the tool restarts it to join the strongest,
+    # where Tasmota's own scan finds your Wi-Fi (tasmota.rejoin).
     "tasmota": ("If you can, move it nearer an access point,",
                 "then run this again: the tool restarts it to join the strongest,",
                 "unless your Wi-Fi's name is hidden."),
@@ -343,144 +343,6 @@ def note_signal(ctx: Context, signal: int | None, then: list[str],
                 output.say(f"Wi-Fi signal at the device, on the strongest access point: {again} dBm.")
                 signal = again
         warn_if_weak_signal(ctx, signal, then, firmware)
-    return signal
-
-
-# Tasmota's setting that has it scan for the strongest access point of your
-# Wi-Fi as it starts: without it, it joins the one it joined last, by its
-# BSSID, even after a restart (WifiBegin's "LastUsed", support_wifi.ino).
-# Only Tasmota is made to rejoin so (tasmota_rejoin). Sonoff's firmware has no
-# restart the tool can ask for (restart.py); nor has this project's ESPHome,
-# which from 2026.1 looks for a stronger access point by itself for a while
-# after it joins (post_connect_roaming). Whether OpenBeken restarted joins the
-# strongest is not known: it lets the Wi-Fi SDK choose, or, with its fast
-# connect on, joins the one it saved. Each of them is asked about instead,
-# told to switch it off and on (WEAK_SIGNAL_MOVE).
-#
-# With it on, Tasmota joins only a network its start-up scan finds, and never
-# tries one by name (WifiCheckIp); that scan leaves out a hidden network
-# (WiFi.scanNetworks(true), its show_hidden off), so on one it would never
-# join again, nor be reachable to turn it off. So it is turned on only where
-# Tasmota's own scan (tasmota_network_visible) finds the network.
-TASMOTA_SCAN_AT_START = "SetOption56"
-
-# Tasmota's WifiScan makes the same scan, from the same place, by the same
-# call (WifiBeginAfterScan): a network it lists, the start-up scan finds too.
-# "WifiScan 1" starts it ("Busy" while its start-up or 44-minute scan runs),
-# and "WifiScan" asks for it: "Scanning" until it is done, a step a second,
-# then the networks, strongest first, or "No networks found". Given up after
-# this long, in seconds.
-TASMOTA_SCAN_WAIT = 30.0
-TASMOTA_SCAN_POLL = 2.0
-# How long Tasmota restarted to rejoin is given to start again, and to answer.
-TASMOTA_RESTART_WAIT = 180.0
-
-
-def tasmota_network_visible(device: device.Device) -> tuple[bool, str]:
-    """Whether the Wi-Fi the Tasmota on `device` is joined to shows in its own
-    scan (TASMOTA_SCAN_WAIT), and what was seen, for run.log."""
-    try:
-        status = device.command("Status 11")
-        wifi = status.get("StatusSTS", {}).get("Wifi", {}) if isinstance(status, dict) else {}
-        ssid = wifi.get("SSId") if isinstance(wifi, dict) else None
-        if not (isinstance(ssid, str) and ssid):
-            return False, "it did not say which Wi-Fi it is on"
-        started = time.monotonic()
-        asked = "WifiScan 1"
-        while time.monotonic() - started < TASMOTA_SCAN_WAIT:
-            try:
-                answer = device.command(asked)
-            except (DeviceError, OSError):
-                answer = None  # a request lost while the radio scans: asked again
-            scan = answer.get("WiFiScan") if isinstance(answer, dict) else None
-            if scan == "Scanning":
-                asked = "WifiScan"
-            elif isinstance(scan, dict):
-                found = {net.get("SSId") for net in scan.values() if isinstance(net, dict)}
-                if ssid in found:
-                    return True, "its network shows in its own scan"
-                return False, f"its network is not in its own scan of {len(found)} (hidden?)"
-            elif scan == "No networks found":
-                return False, "its own scan found no networks"
-            elif isinstance(scan, str):
-                asked = "WifiScan 1"  # "Busy", or "Not Started" again (restarted): started anew
-            elif answer is not None:
-                return False, f"its scan answered {answer!r}"
-            time.sleep(TASMOTA_SCAN_POLL)
-        return False, f"its scan gave no result within {TASMOTA_SCAN_WAIT:.0f} s"
-    except (DeviceError, OSError) as exc:
-        return False, f"it did not answer ({exc})"
-
-
-def tasmota_option_on(device: device.Device, option: str, value: int | None = None) -> bool | None:
-    """Whether a Tasmota SetOption is on - once set to `value`, where given -
-    or None where it does not say."""
-    answer = device.command(option if value is None else f"{option} {value}")
-    if not isinstance(answer, dict) or option not in answer:
-        return None
-    return str(answer[option]).upper() not in ("OFF", "0")
-
-
-def tasmota_scan_at_start(ctx: Context) -> bool:
-    """TASMOTA_SCAN_AT_START turned on in a Tasmota the tool set up, so it joins
-    the strongest access point each time it starts - where its own scan finds
-    the network; left as it is, and why said in run.log, where not.  Whether
-    it is on."""
-    device = ctx.device
-    try:
-        on = tasmota_option_on(device, TASMOTA_SCAN_AT_START)
-        if on:
-            return True
-        if on is not None:
-            visible, seen = tasmota_network_visible(device)
-            if not visible:
-                output.log_only(f"    {TASMOTA_SCAN_AT_START} left off: {seen}.")
-                return False
-            on = tasmota_option_on(device, TASMOTA_SCAN_AT_START, 1)
-    except (DeviceError, OSError) as exc:
-        output.log_only(f"    {TASMOTA_SCAN_AT_START} left as it was: {exc}.")
-        return False
-    output.log_only(f"    {TASMOTA_SCAN_AT_START} "
-                    + ("on: it joins the strongest access point as it starts." if on else "did not turn on."))
-    return bool(on)
-
-
-def tasmota_rejoin(ctx: Context) -> int | None:
-    """Tasmota restarted to join the strongest access point (note_signal's
-    `rejoin`), TASMOTA_SCAN_AT_START on for the restart - where its own scan
-    finds the network - and put back off after only if it was off: Tasmota
-    keeps the access point it joined for its next start.  Its signal then,
-    or None where it did not restart or say."""
-    try:
-        on = tasmota_option_on(ctx.device, TASMOTA_SCAN_AT_START)
-        if on is None:
-            return None
-        if not on:
-            visible, seen = tasmota_network_visible(ctx.device)
-            if not visible:
-                output.log_only(f"    Not restarted to join the strongest access point: {seen}.")
-                return None
-            ctx.device.command(f"{TASMOTA_SCAN_AT_START} 1")
-    except (DeviceError, OSError):
-        return None
-    output.say("    The signal is weak: restarting Tasmota to join the strongest access point.")
-    signal = None
-    try:
-        # Its restart told by its uptime, as F4's: back within seconds, it can
-        # be missed between two looks (restart.restart's, which took a seen
-        # restart for none in the emulator).
-        booted, uptime = ctx.device.started_at(), ctx.device.uptime_seconds()
-        ctx.device.command("Restart 1")
-        ctx.device.wait_for_reboot(timeout=TASMOTA_RESTART_WAIT, started_at=booted, before=uptime)
-        ctx.device.wait_reachable(timeout=TASMOTA_RESTART_WAIT)
-        signal = device_signal(ctx.device)
-    except (DeviceError, OSError) as exc:
-        output.log_only(f"    Tasmota was not seen back from its restart ({exc}).")
-    if not on:
-        try:
-            ctx.device.command(f"{TASMOTA_SCAN_AT_START} 0")
-        except (DeviceError, OSError) as exc:
-            output.log_only(f"    {TASMOTA_SCAN_AT_START} was not put back off ({exc}).")
     return signal
 
 
