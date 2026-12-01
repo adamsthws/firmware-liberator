@@ -494,6 +494,38 @@ computer with and without the flag made Safeboot answer `WifiNoSleep` ON and
 OFF; that the radio then stays out of modem sleep rests on the source, as the
 emulator does not model power saving.
 
+### SetOption56 and a hidden network
+
+Read in Tasmota 16.0.0's source (commit `1c2173927cdf`; 15.6.0's is the same
+here), for the ESP32 and the ESP8266 alike, as `support_wifi.ino` serves
+both. With `SetOption56` on (`flag3.use_wifi_scan`) and no BSSID set,
+`WifiCheckIp` never calls `WifiBegin` by the network's name: it only starts
+a scan (`Wifi.scan_state = 1`), and `WifiBeginAfterScan` joins the strongest
+access point whose SSID matches one Tasmota has, or nothing. The scan is
+`WiFi.scanNetworks(true)`, and both Arduino cores' `show_hidden` defaults to
+false, so a hidden network is never in it: Tasmota on one with the option on
+rescans for ever, and cannot be reached to turn it off. Its `WifiScan`
+command makes the same call from the same function (`scan_state` 6 to 8),
+so a network `WifiScan` lists is one the start-up scan finds too.
+`WifiScan 1` starts it, answering `Scanning`, or `Busy` while another scan
+runs; `WifiScan` answers `Scanning` until it is done, a step a second, then
+the networks, strongest first, keys `NET1`... with `SSId`, or
+`No networks found`, for about a minute before the results are dropped. A
+reply nearing Tasmota's response buffer is cut short, so on a crowded band
+a weak network may be missing from the list. `join.tasmota_network_visible`
+reads it so; a network not listed is taken as hidden, which leaves
+`SetOption56` off.
+
+Seen in the Espressif emulator, on an S60 converted to Tasmota 16.0.0:
+`WifiScan` answered `Scanning` twice, two seconds apart, then listed the
+emulator's three open access points, its own network among them; restarted
+with `SetOption56` on, Tasmota logged `Connecting to AP1 ... (Strongest)`
+4.5 s into its start and joined, where without it it had logged no BSSId.
+With the access points switched off as its scan started (`device router
+off`), `WifiScan` answered `No networks found`, and the tool left the
+setting off. The emulator cannot hide a network's name, so a hidden network
+itself rests on the source.
+
 ### Tasmota's layout written by the helper
 
 From release 4.0.0, from Sonoff's firmware to Tasmota, the helper writes

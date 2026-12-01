@@ -322,6 +322,13 @@ check.
   someone at the keyboard still asks. The backup is also tried again by
   itself for longer while each try gets further than the last, as each goes
   on from where the one before stopped.
+- A weak Wi-Fi signal's message now says to switch the device off and on
+  after moving it: until it starts again it stays on the access point it
+  joined, however far, where several share your Wi-Fi's name. Leaving
+  Tasmota, the tool first restarts it itself, set for that start to join the
+  strongest access point (`SetOption56`, put back as it was after), and reads
+  the signal again before asking. Tasmota so set never joins a hidden
+  network, so it is restarted only where its own scan finds your Wi-Fi.
 
 ## 3.3.0
 

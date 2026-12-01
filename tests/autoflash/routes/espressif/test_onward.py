@@ -149,6 +149,16 @@ class FromTasmotaTests(HelperSentTestCase):
         self.assertEqual(result, {"layout": "first", "sends": 1, "signal_dbm": -60})
         handover.consent_to_leave.assert_called_once_with(ctx, "Tasmota")
 
+    def test_a_weak_signal_is_read_again_once_tasmota_has_rejoined(self):
+        # It stays on the access point it joined, however far (issue #26).
+        ctx = self.ctx()
+        self.started = [SimpleNamespace(name="the helper")]
+        with mock.patch.object(join, "device_signal", return_value=-89), \
+                mock.patch.object(join, "tasmota_rejoin", return_value=-61) as rejoined:
+            result = onward.step_helper_from_tasmota(ctx)
+        rejoined.assert_called_once_with(ctx)
+        self.assertEqual(result["signal_dbm"], -61)
+
     def test_a_tasmota_on_another_layout_is_left_as_it_is(self):
         # Its safeboot where Tasmota's app0 is: said plainly, nothing written.
         ctx = self.ctx(table="0" * 64, sector=tasmota_table_with(safeboot_at=0x20000))

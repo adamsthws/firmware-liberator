@@ -112,8 +112,8 @@ each new firmware reads them from there.
 Each new firmware has to join your Wi-Fi again, which a weak signal makes
 less certain. So the tool reads the signal as early as the device can report
 it, and again later ([on a converted device](#the-wi-fi-signal)). Below
--75 dBm it suggests moving the device nearer your router and asks, once in a
-run, whether to carry on; the run's report gives the lowest reading.
+-75 dBm it suggests moving the device nearer an access point and asks, once
+in a run, whether to carry on; the run's report gives the lowest reading.
 
 ## The run, step by step
 
@@ -615,6 +615,17 @@ its Wi-Fi signal sensor, which this project's ESPHome has, or else from what
 it prints of its configuration when asked through its native API (encrypted,
 with its key, where it has one). On an Espressif device whose ESPHome gives
 neither, the run goes on without a reading.
+
+A device moved nearer an access point stays on the one it joined, however
+far, until it starts again: where your Wi-Fi has several access points under
+one name, switch it off and on after moving it. Tasmota, which even then
+joins the one it joined last, is restarted by the tool itself at a weak
+reading, set for that start to scan for the strongest (`TASMOTA_SCAN_AT_START`
+in `tools/autoflash/join.py`, which says why the other firmware are not), and
+read again before you are asked. A Tasmota set so joins only a network its
+scan finds, and that scan leaves out a hidden one, so the tool first asks
+Tasmota for a scan of its own: where your Wi-Fi is not in it, Tasmota is not
+restarted, and you are asked as for any other firmware.
 
 ## Safety, and why you can believe the checks
 
