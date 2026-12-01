@@ -55,9 +55,11 @@ are lost ([Tasmota's own names](#tasmotas-own-names)).
 ### The installer (bridge)
 
 - [`firmware/helper/core/helper_core.c`](../firmware/helper/core/helper_core.c):
-  `BRIDGE_NAME_FORMAT` (`"autoflash-recovery-%02X%02X"`, from
-  `esp_read_mac(..., ESP_MAC_WIFI_STA)` in the ESP-IDF layer), used for the hostname and the
-  network. The page title, which the tool recognises the installer by, is in
+  `BRIDGE_NAME_FORMAT` (`"autoflash-recovery-%02X%02X"`), from each layer's
+  `plat_mac` (`esp_read_mac(..., ESP_MAC_WIFI_STA)` on ESP-IDF and the
+  ESP8266, `lt_get_device_mac` on LibreTiny), used for the hostname and the
+  network, on every chip. `tests/autoflash/test_names.py` holds it to
+  `interim_name()`, as it does OpenBeken's driver's to `converted_name()`. The page title, which the tool recognises the installer by, is in
   `INDEX_HEAD` ("Autoflash bridge"), and the project and log tag are
   `autoflash_bridge` (`firmware/helper/espidf/`).
 - Tasmota's settings, which official Safeboot and Tasmota start on, are
@@ -89,8 +91,8 @@ are lost ([Tasmota's own names](#tasmotas-own-names)).
   (`Reset 4`), which would name it Tasmota's way. Just before the reset it
   puts in a Berry driver, `Device.at_next_save()` in
   [`tools/autoflash/device.py`](../tools/autoflash/device.py), whose
-  `save_before_restart` gives the final name (`final_name(ctx, "tasmota")`:
-  `TASMOTA_AP_PREFIX` and the MAC's last six hex digits), the template and
+  `save_before_restart` gives the final name (`final_name(ctx, TASMOTA_PREFIX)`:
+  `TASMOTA_PREFIX` and the MAC's last six hex digits), the template and
   `Module 0` as the reset's restart saves the rebuilt defaults:
   one restart, and no other name in between. Should that not take, the same
   goes in after the reset (`Backlog Hostname ...; Module 0`), costing a
@@ -130,10 +132,15 @@ are lost ([Tasmota's own names](#tasmotas-own-names)).
 
 All in [`tools/autoflash/names.py`](../tools/autoflash/names.py) unless said:
 
+- `interim_name()`, `converted_name()`, `default_network()`,
+  `tasmota_own_prefix()`, and `legacy_names()` and `numbered_prefixes()` for
+  [the old names](#old-names): every name made from a MAC, which the tool and
+  both fault suites take, so none keeps a copy of its own.
 - `SETUP_SSID_PREFIX` (`autoflash-recovery-`), `named()` and
   `our_setup_network()`: the interim name.
-- `final_name(ctx, firmware)`: `tasmota-abcdef`, `esphome-abcdef`; F4 gives
-  Tasmota's the device name too (`DeviceName`).
+- `final_name(ctx, prefix)`: `tasmota-abcdef`, `esphome-abcdef`, from
+  `TASMOTA_PREFIX` and `ESPHOME_PREFIX`; F4 gives Tasmota's the device name
+  too (`DeviceName`).
 - `bridge_networks()`: the interim name and the old ones; `mover_networks()`
   the same for the mover of an earlier release, so a device left on it is
   recognised.
@@ -226,8 +233,9 @@ it had then, so the tool still looks for every one: `Sonoff-Setup-XXXX` (the own
 networks of the first installers, movers and ESPHome builds),
 `S60-OTA-Bridge-XXXX` with the password `s60-ota-bridge` (earlier installers), `s60-ota-bridge` and `sonoff-s60-mover-xxxxxx` (hostnames),
 `sonoff-s60-xxxxxx` (the first ESPHome builds), the "S60 OTA Bridge" page, the
-`S60-IMPRINT-` placeholders and the `s60_wifi` action. If you rename again,
-add today's names to these lists rather than replacing them.
+`S60-IMPRINT-` placeholders and the `s60_wifi` action. The names among them
+made from a MAC are `legacy_names()`'s. If you rename again, add today's names
+to these lists rather than replacing them.
 
 ## Renaming: the checklist
 

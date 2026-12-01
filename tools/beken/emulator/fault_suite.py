@@ -140,7 +140,7 @@ REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO))
 from tools.autoflash import output  # noqa: E402
 from tools.autoflash.output import CTRL_C_LOGGED  # noqa: E402
-from tools.autoflash import esphome, esphome_ota, helper_protocol, kinds, openbeken, plans, records  # noqa: E402
+from tools.autoflash import esphome, esphome_ota, helper_protocol, kinds, names as device_names, openbeken, plans, records  # noqa: E402
 from tools.autoflash import run_record  # noqa: E402
 from tools.autoflash.routes.helper_steps import facts  # noqa: E402
 from tools.autoflash.routes import beken  # noqa: E402
@@ -380,9 +380,11 @@ SAFE_MODE_ANSWERS = 55.0     # seconds its update service has to answer after a 
 OWN_BUILD_ROUTE = "esphome>esphome"
 OWN_BUILD_JUDGED_AS = "outdated>esphome"
 OWN_BUILD_STARTS = 400.0     # seconds for the device to start its build of its own, the bootloader writing it in
-# The name a device asks its router's DHCP for, by its firmware.
+# The name a device asks its router's DHCP for, by its firmware: each made as
+# the tool makes it (tools/autoflash/names.py), as the Espressif suite's are.
 DHCP_NAME = re.compile(r"DHCPACK\(\S+\) \S+ \S+ (\S+)")
-NAME_PREFIX = {"installer": "autoflash-recovery-", "openbeken": "openbeken-", "esphome": "esphome-"}
+NAME_PREFIX = {"installer": device_names.SETUP_SSID_PREFIX, "openbeken": device_names.OPENBEKEN_PREFIX,
+               "esphome": device_names.ESPHOME_PREFIX}
 # A new OpenBeken build's check: each thing this project's driver and patches
 # do on it, once - its Wi-Fi and settings taken from Sonoff's on its first
 # start (K1 after N3), fetching ESPHome (O1), and Sonoff's firmware through

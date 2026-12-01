@@ -287,7 +287,7 @@ def name_with_the_wifi(ctx: Context) -> None:
     current = net.get("Hostname") if isinstance(net, dict) else None
     if not (isinstance(current, str) and TASMOTA_DEFAULT_NAME_RE.match(current)):
         return
-    name = names.final_name(ctx, "tasmota") if ctx.state.is_done("F4") else names.our_setup_network(ctx)
+    name = names.final_name(ctx, names.TASMOTA_PREFIX) if ctx.state.is_done("F4") else names.our_setup_network(ctx)
     if client.at_next_save([f"Hostname {name}"]):
         output.say(f"    It lost its name with its settings ({current}): it is {name} again once it has the Wi-Fi.")
 

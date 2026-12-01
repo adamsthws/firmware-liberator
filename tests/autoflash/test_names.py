@@ -1,5 +1,6 @@
 """What a device's networks are called (tools/autoflash/names.py): its own setup
 network, and the names a person finds it by."""
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -28,8 +29,8 @@ class NamesTests(SetupNetworkTestCase):
         self.assertEqual(names.setup_networks(self.ctx()), ("tasmota-abcdef", "tasmota-ABCDEF-", "ESP_ABCDF0"))
         self.assertEqual(names.setup_network_hint(self.ctx()),
                          "tasmota-abcdef, tasmota-ABCDEF-NNNN, or ESP_ABCDF0")
-        self.assertEqual(names.final_name(self.ctx(), "tasmota"), "tasmota-abcdef")
-        self.assertEqual(names.final_name(self.ctx(), "esphome"), "esphome-abcdef")
+        self.assertEqual(names.final_name(self.ctx(), names.TASMOTA_PREFIX), "tasmota-abcdef")
+        self.assertEqual(names.final_name(self.ctx(), names.ESPHOME_PREFIX), "esphome-abcdef")
         # Every firmware of this project's part way through: one name, from
         # the last two bytes of the device's own MAC.
         self.assertEqual(names.our_setup_network(self.ctx()), "autoflash-recovery-CDEF")
@@ -86,6 +87,49 @@ class NamesTests(SetupNetworkTestCase):
         self.assertEqual(names.bridge_networks(self.ctx(mac=None)),
                          ("autoflash-recovery-", "Sonoff-Setup-", "S60-OTA-Bridge"))
         self.assertEqual(names.esphome_networks(self.ctx(mac=None)), ("esphome-", "Sonoff-Setup-", "sonoff-s60-"))
+
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+class OneNamingSourceTests(unittest.TestCase):
+    """The names made from a MAC alone, which the tool, the suites and the
+    firmware this project builds all go by."""
+
+    MAC = "12:34:56:ab:cd:ef"
+    OCTETS = (0x12, 0x34, 0x56, 0xAB, 0xCD, 0xEF)
+
+    def test_the_names_from_a_mac(self):
+        self.assertEqual(names.interim_name(self.MAC), "autoflash-recovery-CDEF")
+        self.assertEqual(names.converted_name("12-34-56-AB-CD-EF", names.TASMOTA_PREFIX), "tasmota-abcdef")
+        self.assertEqual(names.converted_name(self.MAC, names.OPENBEKEN_PREFIX), "openbeken-abcdef")
+        for chip, wanted in (("esp32c3", "ESP_ABCDF0"), ("esp32", "ESP_ABCDEF"), ("esp8266", "ESP_ABCDEF")):
+            with self.subTest(chip=chip):
+                self.assertEqual(names.default_network(self.MAC, chip), wanted)
+
+    def test_the_names_of_earlier_releases(self):
+        # The installer's and the movers', on every kind; the first ESPHome
+        # builds' only on the S60, the one kind that had them.
+        earlier = {"Sonoff-Setup-CDEF", "S60-OTA-Bridge-CDEF", "s60-ota-bridge", "sonoff-s60-mover-abcdef"}
+        self.assertEqual(names.legacy_names(self.MAC, kinds.SONOFF_S60), {*earlier, "sonoff-s60-abcdef"})
+        self.assertEqual(names.legacy_names(self.MAC, kinds.SONOFF_POW_ELITE), earlier)
+        self.assertEqual(names.numbered_prefixes(self.MAC), ("tasmota-ABCDEF-", "s60-recovery-", "x"))
+
+    def format_in(self, path: str, pattern: str) -> str:
+        found = re.search(pattern, (ROOT / path).read_text(encoding="utf-8"))
+        self.assertIsNotNone(found, f"{pattern} in {path}")
+        return found.group(1)
+
+    def test_the_helper_names_itself_as_the_tool_looks_for_it(self):
+        # One core for every chip's helper: its name, from the last two bytes.
+        name_format = self.format_in("firmware/helper/core/helper_core.c", r'#define BRIDGE_NAME_FORMAT "([^"]+)"')
+        self.assertEqual(name_format % self.OCTETS[4:], names.interim_name(self.MAC))
+
+    def test_openbeken_names_itself_as_the_tool_says(self):
+        name_format = self.format_in("tools/beken/openbeken/drv_autoflash.c",
+                                     r'snprintf\(name, sizeof\(name\), "([^"]+)", mac\[3\], mac\[4\], mac\[5\]\)')
+        self.assertEqual(name_format % self.OCTETS[3:], names.converted_name(self.MAC, names.OPENBEKEN_PREFIX))
+        self.assertTrue(name_format.startswith(names.OPENBEKEN_PREFIX))
 
 
 if __name__ == "__main__":
