@@ -16,7 +16,8 @@ for both chips: the ESP8266 emulator's `esp8266-emu.sh` runs it, and so does
 the Beken emulator's `beken-emu.sh`. Its tag hashes `UPSTREAM`, `patches/`
 and the Dockerfile; it is built by the script every emulator image shares
 ([tools/repo/emulator_image.sh](../repo/emulator_image.sh)) and published by
-`bekensim-emulator-image.yml`. Besides bekensim it holds only what a device's
+`bekensim-emulator-image.yml`, for x86-64 and ARM under one tag, as the
+Espressif emulator's ([its image](../espressif/emulator/README.md#the-image)). Besides bekensim it holds only what a device's
 container and a computer beside it run: Python's standard library, the home
 router (iproute2, iptables, dnsmasq), and for a Beken device openssl,
 ca-certificates, ping and busybox's udhcpc. No firmware and no ROM is in it.

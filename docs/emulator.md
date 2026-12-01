@@ -84,7 +84,7 @@ real device off before using `--cloud`.
 
 | | The emulator alone | With Windows beside it ("Windows from Linux") |
 |---|---|---|
-| Processor | any 64-bit one Docker runs on | x86-64 with hardware virtualisation (AMD-V/SVM or Intel VT-x) switched on in the firmware, so Linux has `/dev/kvm` |
+| Processor | any 64-bit one Docker runs on: the images are published for x86-64 and ARM, so an Apple Silicon Mac runs its own, not one under translation | x86-64 with hardware virtualisation (AMD-V/SVM or Intel VT-x) switched on in the firmware, so Linux has `/dev/kvm` |
 | Memory | the emulator's cap (`memory` in `tools/espressif/emulator/emu.sh`, by chip) | 3.3 GB at most: Windows 2 GB, QEMU and the disk tools 1 GB, an ESP32-C3's emulator's cap. An 8 GB laptop with a desktop open manages it |
 | Processors | 2, the emulator's cap | 2 more for Windows (caps, shared with everything else, not set aside) |
 | Disk | about 0.5 GB: the image, and the device's state under `captures/emulation/state/` | about 30 GB free while Windows installs; then about 21 GB: the ISO 8.2 GB, the layers 10.8, 0.9 and 0.4 GB, the images 0.8 GB |

@@ -356,6 +356,12 @@ check.
   stopped at an empty list of options or at the copy of the checkout. On
   macOS, `emu.sh` keeps the computer awake while you are in it
   (`caffeinate`), as it does on Linux.
+- The emulators' images are published for ARM (arm64) as well as x86-64,
+  under the same tags: an Apple Silicon Mac, or another ARM computer, pulls
+  its own and runs it natively, where it ran the x86-64 one under
+  translation - too slowly for a classic ESP32, which stopped at its memory
+  cap. An image already there for another processor is pulled again for
+  this computer's, or built here where none is published for it.
 
 ## 3.3.0
 

@@ -26,9 +26,13 @@ SCRIPT = ROOT / "tools" / "espressif" / "emulator" / "esp8266" / "esp8266-emu.sh
 IMAGE_SH = ROOT / "tools" / "bekensim" / "image.sh"
 
 FAKE_DOCKER = """#!/bin/bash
-# The image is labelled with the checkout's tag, and the device's network is
-# there, laid out as a home network; every other call is recorded.
-if [ "$1" = image ] && [ "$2" = inspect ]; then echo "$FAKE_TAG"; exit 0; fi
+# The image is labelled with the checkout's tag, made for the processor Docker
+# runs, and the device's network is there, laid out as a home network; every
+# other call is recorded.
+case "$*" in
+    "version -f {{.Server.Arch}}"|"image inspect -f {{.Architecture}} "*) echo amd64; exit 0 ;;
+    "image inspect "*) echo "$FAKE_TAG"; exit 0 ;;
+esac
 case "$*" in
     *IPRange*) echo 198.18.61.128/25; exit 0 ;;
     *Subnet*) echo 198.18.61.0/24; exit 0 ;;
@@ -43,8 +47,7 @@ printf 'py %s\\n' "$*" >> "$FAKE_LOG"
 """
 
 
-@unittest.skipUnless(shutil.which("bash") and shutil.which("sha256sum") and shutil.which("realpath"),
-                     "needs bash, sha256sum and realpath")
+@unittest.skipUnless(shutil.which("bash") and shutil.which("sha256sum"), "needs bash and sha256sum")
 class Esp8266EmuTests(unittest.TestCase):
     def setUp(self):
         self.folder = Path(tempfile.mkdtemp())

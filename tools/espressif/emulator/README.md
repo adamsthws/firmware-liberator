@@ -68,10 +68,15 @@ together and what it changes, for working on it. How to use it is in
 The image is labelled with a hash (`image.sh tag`) of `emu.Dockerfile`,
 `UPSTREAM`, `patches/` and `container/`, so any change to them, a comment
 included, is a new image for everyone. The `emulator-image` workflow publishes
-each as `ghcr.io/adamsthws/autoflash-emu:<that hash>`; `emu.sh` pulls that,
-builds only where it is not published (`AUTOFLASH_EMU_NO_PULL=1`, or
-`--rebuild`, always builds), and runs only an image labelled with its own
-checkout's hash.
+each as `ghcr.io/adamsthws/autoflash-emu:<that hash>`, built natively for x86-64
+and for ARM (amd64 and arm64, `ARCHES` in `tools/repo/publish_emulator_image.py`)
+on a runner of each, under that one tag; `emu.sh` pulls that, and Docker takes
+the computer's own. It builds only where none is published for its processor
+(`AUTOFLASH_EMU_NO_PULL=1`, or `--rebuild`, always builds), and runs only an
+image labelled with its own checkout's hash and made for its processor: one
+for another would run under translation, far slower where it runs at all
+(reported from an Apple Silicon Mac: a classic ESP32 stopped at its memory
+cap, and with more memory its Tasmota panicked at start-up).
 
 It is built from the fork's source at the commit `UPSTREAM` pins (`64aed50`),
 with the subprojects its build fetches, as an archive on the release named after
