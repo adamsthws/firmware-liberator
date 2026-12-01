@@ -260,11 +260,7 @@ case "${1:-}" in
         if [ "$fresh" = 1 ]; then
             # Everything on its Wi-Fi first - the device and any computer's run - so
             # nothing writes its state while it goes.
-            if docker network inspect "$NETWORK" >/dev/null 2>&1; then
-                running=()
-                while IFS= read -r id || [ -n "$id" ]; do running+=("$id"); done < <(docker ps -q --filter "network=$NETWORK")
-                [ ${#running[@]} -eq 0 ] || docker stop -t 30 ${running[@]+"${running[@]}"} >/dev/null
-            fi
+            stop_network_containers
             case "$DEVICE_STATE" in "$EMU"/beken/state*) rm -rf "$DEVICE_STATE" ;; esac
             echo "$DEVICE is new: its state is gone; it starts again from the dump." >&2
         fi

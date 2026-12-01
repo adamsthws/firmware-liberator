@@ -149,6 +149,14 @@ expect 0 "docker stop -t 30 abc def" cat "$T/calls"
 printf 'one\n' > "$T/one"; printf 'two\n' > "$T/two"
 expect 0 "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  -" room sha256_each < /dev/null
 expect 0 "$(cd "$T" && sha256sum one two)" room eval 'cd "$T" && printf "one\0two\0" | sha256_each'
+expect 0 "3:a b||c" room eval 'got=(); read_into got < <(printf "a b\n\nc"); echo "${#got[@]}:${got[0]}|${got[1]}|${got[2]}"'
+expect 0 "2:a|b" room eval 'got=(); read_into got "" < <(printf "a\0b\0"); echo "${#got[@]}:${got[0]}|${got[1]}"'
+expect 0 "0:" room eval 'got=(); read_into got < /dev/null; echo "${#got[@]}:"'
+mkdir -p "$T/files"; : > "$T/files/kept"; ln -s nowhere "$T/files/link"
+expect 0 "kept,link," room eval 'printf "kept\0gone\0link\0" | readable_files "$T/files" | tr "\0" ,'
+: > "$T/calls"; printf 'abc\n' > "$T/running"
+expect 0 "" room eval 'NETWORK=net; stop_network_containers'
+expect 0 "docker stop -t 30 abc" cat "$T/calls"
 
 # A script's container started with nothing to add: no terminal, no options.
 : > "$T/calls"

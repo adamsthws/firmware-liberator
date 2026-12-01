@@ -242,7 +242,7 @@ case "$command" in
             esac
         fi
         home=()
-        while IFS= read -r line || [ -n "$line" ]; do home+=("$line"); done < <(python3 -I "$HERE/flash.py" --home-wifi)
+        read_into home < <(python3 -I "$HERE/flash.py" --home-wifi)
         ensure; home_network
         # The stub's leaf, for this network's router, under the CA the flash trusts.
         needs_cryptography
