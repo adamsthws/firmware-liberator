@@ -15,6 +15,11 @@ has left), Sonoff's own copy (frame_params "ssid") and every other copy. The
 soft AP's name (ap.ssid) is the device's own setup network, not the owner's,
 and the identity below already takes the device id out of it.
 
+A name or password is starred in its own field - an entry, a record's
+field, Sonoff's copy - whatever its length (star_field); only one of
+MIN_LEN or more is looked for anywhere else, as a shorter one turns up by
+chance in bytes that are not it.
+
 Sonoff's ais SDK (the BASICR4's and MINIR4's firmware) keeps the network's
 name and password in its pair record instead (tools/espressif/ais_records.py),
 and they go the same way, as do the name and password of every older copy of
@@ -185,9 +190,10 @@ def _name(value: bytes) -> bool:
 
 
 def _password(value: bytes) -> bool:
-    """Whether `value` can be a Wi-Fi password: printable, of WPA's lengths (or
-    WEP's shorter ones), not one byte over and over. An entry that was never
-    given one holds erased flash, 0xFF, found everywhere else as well."""
+    """Whether `value`, a password taken out of its own field, is looked for
+    everywhere else too: printable, of WPA's lengths (or WEP's shorter ones,
+    MIN_LEN at least), not one byte over and over, so it is not found by
+    chance in bytes that are not it."""
     return MIN_LEN <= len(value) <= 64 and all(0x20 <= byte < 0x7F for byte in value) and len(set(value)) > 1
 
 
@@ -201,10 +207,9 @@ def wifi(flash: bytes) -> tuple[bytes, int]:
     blanked = 0
     for _, key, at, length in _all_entries(flash):
         if key in TEXT_KEYS:
-            value = bytes(out[at : at + length]).split(b"\0", 1)[0]
-            if _password(value):
+            value = star_field(out, at, length)
+            if value:
                 secrets.add(value)
-                out[at : at + len(value)] = b"*" * len(value)
                 blanked += 1
         elif key in KEY_KEYS:
             out[at : at + length] = bytes(length)
@@ -223,18 +228,21 @@ def wifi(flash: bytes) -> tuple[bytes, int]:
         if layout is None:
             continue
         for field, kept in (("password", secrets), ("ssid", station)):
-            value = ais_records.text(flash[at : at + length], layout, field)
-            if (_password if field == "password" else _name)(value):
+            place, size = layout[field]
+            value = star_field(out, at + place, size)
+            if value:
                 kept.add(value)
                 names.update([value] if field == "ssid" else [])
-                place = at + layout[field][0]
-                out[place : place + len(value)] = b"*" * len(value)
                 blanked += 1
     blanked += _blank_unknown_ais(flash, out, "pair")
-    for found in FRAME_PASSWD.finditer(flash):
-        if _password(found.group(1)):
-            secrets.add(found.group(1))
     apps = _apps(flash)
+    # Sonoff's own copy of the password, however short.
+    for found in FRAME_PASSWD.finditer(flash):
+        password, (begin, end) = found.group(1), found.span(1)
+        if password and not any(begin in app for app in apps):
+            secrets.add(password)
+            out[begin:end] = b"*" * (end - begin)
+            blanked += 1
     # Sonoff's own copy of the network's name, however short.
     for found in FRAME_SSID.finditer(flash):
         name, (begin, end) = found.group(1), found.span(1)
@@ -245,7 +253,9 @@ def wifi(flash: bytes) -> tuple[bytes, int]:
             blanked += 1
     # A password's PMK is its network name's too: one kept elsewhere is found by it.
     keys = {hashlib.pbkdf2_hmac("sha1", secret, name, 4096, 32) for secret in secrets for name in names}
-    for secret in sorted(secrets | {json.dumps(s.decode("utf-8", "replace"))[1:-1].encode() for s in secrets},
+    # Every other copy of each password: only one looked for safely (_password).
+    swept = {secret for secret in secrets if _password(secret)}
+    for secret in sorted(swept | {json.dumps(s.decode("utf-8", "replace"))[1:-1].encode() for s in swept},
                          key=len, reverse=True):
         blanked += replace_all(out, secret, b"*" * len(secret), apps)
     # Every other copy of the network's name: one of MIN_LEN or more, as a
