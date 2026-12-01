@@ -49,7 +49,7 @@ from tools.autoflash.errors import Abort, NothingWritten
 from tools.autoflash.helper_protocol import Helper
 from tools.autoflash.routes import arrival, helper_steps
 from tools.autoflash.routes.esp8266 import helper, images, tasmota
-from tools.autoflash.routes.espressif import images as espressif_images
+from tools.autoflash.routes.espressif import images as espressif_images, tasmota as espressif_tasmota
 from tools.autoflash.routes.helper_steps import facts, reach, said_cut_off
 from tools.espressif import esp8266_boot, esp8266_seal
 
@@ -273,18 +273,53 @@ def answered(ctx: Context) -> dict[str, Any]:
     return {"installer_at": f"0x{helper_protocol.slot_address(info) or 0:x}", "bootloader": info.get("bootloader")}
 
 
-# Said where Tasmota had too little room to stage the installer, about
-# 300 KB: a build larger than the official one this tool installs, which
-# leaves 360 KB. Tasmota minimal leaves the most.
-NO_ROOM = (". Its build leaves too little room to take the installer as an update: install Tasmota minimal "
-           "(tasmota-minimal.bin.gz) through its own Firmware Upgrade page, then run this again")
+# Tries at sending the installer to Tasmota, as the Espressif route's L2
+# sends the helper (onward.SENDS).
+SENDS = espressif_tasmota.UPLOAD_ATTEMPTS
+# Said where Tasmota refused the last send, after a restart, "Not enough
+# space": too little room to stage the installer, about 300 KB - a build
+# larger than the official one this tool installs, which leaves 360 KB.
+# Tasmota minimal leaves the most. The last send's words alone: the words
+# are also those of an upload error latched by one cut part way
+# (docs/espressif-research.md), which lives in RAM, so the restart before
+# the last send clears it, and an earlier send's, before that restart, says
+# nothing of the room. Only likely all the same.
+NO_ROOM = (". Refused so after a restart too, its build likely leaves too little room to take the installer as an "
+           "update: install Tasmota minimal (tasmota-minimal.bin.gz) through its own Firmware Upgrade page, then "
+           "run this again")
+
+
+def restart_tasmota(ctx: Context) -> None:
+    """Tasmota restarted after it refused the installer, and answering again
+    once its quick-power-cycle erase has passed (tasmota.until_update_safe):
+    an upload of Tasmota's cut part way leaves the next refused, "Not enough
+    space" (docs/espressif-research.md); that refusal clears it, and the
+    restart makes sure. Safe: Arduino's updater stages an upload above the
+    running app and sets eboot's copy only once a whole one is taken, so the
+    device, restarted or switched off and on, starts the same Tasmota."""
+    espressif_tasmota.restart_after_upload(ctx)
+
+    def back(_host: str) -> bool:
+        try:
+            return ctx.device.uptime_seconds() is not None
+        except (DeviceError, OSError):
+            return False
+    try:
+        join.wait_for(ctx, back, "Tasmota", timeout=tasmota.STARTS_WITHIN)
+    except Abort as exc:
+        raise Abort(f"Tasmota did not answer within {tasmota.STARTS_WITHIN / 60:.0f} minutes of its restart: it "
+                    "runs as before once it does, and running this tool again sends the installer again") from exc
+    tasmota.until_update_safe(ctx)
 
 
 def step_helper_from_tasmota(ctx: Context) -> dict[str, Any]:
     """L2 - the installer uploaded to Tasmota's own update page, behind
     Tasmota's eboot (installer_image), once the backup is held to the device
     (checked_before_sending): eboot copies it over Tasmota and starts it.
-    The device found on the installer already (done again) is carried on."""
+    Refused with sends left, Tasmota is restarted (restart_tasmota) and sent
+    it again, as the Espressif route's L2 restarts the safeboot; refused on
+    the last send, the run stops, Tasmota running as before. The device
+    found on the installer already (done again) is carried on."""
     if installer_running(ctx) is not None:
         output.say("The device runs the installer already.")
         return {"already": True}
@@ -292,15 +327,23 @@ def step_helper_from_tasmota(ctx: Context) -> dict[str, Any]:
     handover.consent_to_leave(ctx, "Tasmota")
     image = installer_image(ctx, tasmota.official("app")[:SECTOR])   # PINNED_EBOOT
     output.event("phase", phase="installer-upload")
-    output.say("    Uploading the installer to Tasmota, as its own update...")
-    try:
-        ctx.device.upload_image(HELPER_FILE, image, timeout=UPLOAD_TIMEOUT)
-    except UploadRefused as exc:
-        raise Abort(f"Tasmota did not take the installer, refusing it ({exc.reason}): it runs as before"
-                    f"{NO_ROOM if 'space' in exc.reason.lower() else ''}") from exc
-    except errors.NETWORK_ERRORS as exc:
-        output.say(f"    The upload's answer did not come ({exc}): Tasmota may have taken it.")
-    return answered(ctx)
+    for attempt in range(1, SENDS + 1):
+        output.say("    Uploading the installer to Tasmota, as its own update...")
+        try:
+            ctx.device.upload_image(HELPER_FILE, image, timeout=UPLOAD_TIMEOUT)
+        except UploadRefused as exc:
+            if attempt == SENDS:
+                raise Abort(f"Tasmota did not take the installer, sent {SENDS} times, refusing it the last "
+                            f"({exc.reason}): it runs as before{NO_ROOM if 'space' in exc.reason.lower() else ''}") \
+                    from exc
+            output.tell(f"    Tasmota refused the installer ({exc.reason}): restarting it and sending again "
+                        f"({attempt + 1} of {SENDS}).")
+            restart_tasmota(ctx)
+            continue
+        except errors.NETWORK_ERRORS as exc:
+            output.say(f"    The upload's answer did not come ({exc}): Tasmota may have taken it.")
+        return answered(ctx)
+    raise AssertionError("unreachable")
 
 
 def step_helper_from_esphome(ctx: Context) -> dict[str, Any]:

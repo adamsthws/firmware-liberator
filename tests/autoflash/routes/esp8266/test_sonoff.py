@@ -281,10 +281,89 @@ class FromTasmotaTests(SonoffBackTestCase):
             sonoff.step_helper_from_tasmota(self.ctx)
         self.ctx.device.upload_image.assert_not_called()
 
-    def test_no_room_for_the_installer_is_said_with_what_to_do(self):
+    def restarted(self, refusals: list, uptimes: list | None = None):
+        """step_helper_from_tasmota with the uploads raising `refusals` in
+        turn (None: taken), every one after them taken; Tasmota restarted
+        for each refusal but the last send's, its uptime then `uptimes` in
+        turn. What it returned or raised, the restarts and the sleeps."""
+        self.ctx.device.upload_image.side_effect = list(refusals) + [None] * sonoff.SENDS
+        self.ctx.device.uptime_seconds.side_effect = list(uptimes or []) + [100] * 10
+        self.sent_by = []   # how many sends there were as the erase was waited for
+        self.ctx.state.set_input("device_ip", "192.0.2.50")
+        with mock.patch.object(sonoff.espressif_tasmota, "restart_after_upload") as restarts, \
+                mock.patch.object(sonoff.time, "sleep") as sleeps, \
+                mock.patch.object(sonoff.tasmota.time, "sleep", side_effect=lambda _seconds: self.sent_by.append(
+                    self.ctx.device.upload_image.call_count)) as waits, \
+                mock.patch.object(sonoff.output, "tell") as told:
+            try:
+                result = sonoff.step_helper_from_tasmota(self.ctx)
+            except errors.Abort as exc:
+                result = exc
+        return result, restarts, sleeps.call_args_list + waits.call_args_list, \
+            [str(c.args[0]) for c in told.call_args_list]
+
+    def test_refused_it_is_restarted_and_sent_again(self):
+        # Seen in the emulator on the Espressif route's L2: an upload cut
+        # part way leaves the next refused, "Not enough space", a latched
+        # error and no build too big (docs/espressif-research.md).
+        result, restarts, _, told = self.restarted([sonoff.UploadRefused("Not enough space")])
+        self.assertEqual(result, {"installer_at": "0x1000"})
+        restarts.assert_called_once_with(self.ctx)
+        self.assertEqual(self.ctx.device.upload_image.call_count, 2)
+        self.assertIn("    Tasmota refused the installer (Not enough space): restarting it and sending again "
+                      "(2 of 3).", told)
+
+    def test_sent_again_only_once_its_power_cycle_erase_has_passed(self):
+        # Restarted, Tasmota erases a sector inside where the upload is
+        # staged at POWER_CYCLE_TIME of uptime (esp8266_tasmota): an upload
+        # staged past it before then is copied over the app, damaged.
+        # Its uptime as it is found back (3 s), then as the wait asks (4 s).
+        result, _, slept, _ = self.restarted([sonoff.UploadRefused("Not enough space")], uptimes=[3, 4])
+        self.assertEqual(result, {"installer_at": "0x1000"})
+        self.assertIn(mock.call(sonoff.tasmota.esp8266_tasmota.UPDATE_EARLIEST_UPTIMESEC - 4), slept)
+        self.assertEqual(self.sent_by, [1])
+        self.assertEqual(self.ctx.device.upload_image.call_count, 2)
+
+    def test_refused_every_time_the_run_stops_saying_it_runs_as_before(self):
+        result, restarts, _, told = self.restarted([sonoff.UploadRefused("Upload buffer miscompare")] * sonoff.SENDS)
+        self.assertIsInstance(result, errors.Abort)
+        self.assertRegex(str(result), "^Tasmota did not take the installer, sent 3 times, refusing it the last "
+                                      "\\(Upload buffer miscompare\\): it runs as before$")
+        self.assertEqual(self.ctx.device.upload_image.call_count, sonoff.SENDS)
+        self.assertEqual(restarts.call_count, sonoff.SENDS - 1)
+        self.assertEqual([t for t in told if "sending again" in t],
+                         ["    Tasmota refused the installer (Upload buffer miscompare): restarting it and sending "
+                          "again (2 of 3).",
+                          "    Tasmota refused the installer (Upload buffer miscompare): restarting it and sending "
+                          "again (3 of 3)."])
+
+    def test_no_room_for_the_installer_is_said_with_what_to_do_once_the_last_send_is_refused(self):
+        # "Not enough space" on the first send may be a latched error; still
+        # said after the restarts, the build likely leaves too little room.
+        result, *_ = self.restarted([sonoff.UploadRefused("Not enough space")] * sonoff.SENDS)
+        self.assertRegex(str(result), "Not enough space.*after a restart too.*likely.*tasmota-minimal.bin.gz"
+                                      ".*run this again")
+        self.assertEqual(self.ctx.device.upload_image.call_count, sonoff.SENDS)
+
+    def test_no_room_is_judged_by_the_last_send_alone(self):
+        # The first send's words, before any restart, may be a latched
+        # error's, whatever they are; the last send's, after a restart, are not.
+        for first, last, advised in (("Upload aborted", "Not enough space", True),
+                                     ("Not enough space", "Upload aborted", False)):
+            with self.subTest(first=first, last=last):
+                self.ctx.device.upload_image.reset_mock()
+                result, *_ = self.restarted([sonoff.UploadRefused(first)]
+                                            + [sonoff.UploadRefused(last)] * (sonoff.SENDS - 1))
+                self.assertIsInstance(result, errors.Abort)
+                self.assertEqual("tasmota-minimal.bin.gz" in str(result), advised, str(result))
+
+    def test_not_back_from_its_restart_the_run_stops_saying_it_runs_as_before(self):
         self.ctx.device.upload_image.side_effect = sonoff.UploadRefused("Not enough space")
-        with self.assertRaisesRegex(errors.Abort, "Not enough space.*tasmota-minimal.bin.gz.*run this again"):
+        with mock.patch.object(sonoff.espressif_tasmota, "restart_after_upload"), \
+                mock.patch.object(sonoff.join, "wait_for", side_effect=errors.Abort("Tasmota did not answer")), \
+                self.assertRaisesRegex(errors.Abort, "of its restart: it runs as before once it does"):
             sonoff.step_helper_from_tasmota(self.ctx)
+        self.ctx.device.upload_image.assert_called_once()
 
 
 class FromESPHomeTests(SonoffBackTestCase):

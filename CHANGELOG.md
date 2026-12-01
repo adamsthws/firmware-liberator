@@ -28,7 +28,9 @@ check.
   where boot.bin is not one known, from Sonoff's second app slot, below
   which ESPHome ends, as Tasmota lite is written. And
   back to Sonoff's firmware from either, from the backup taken first, which
-  is refused where it was not read from the same chip.
+  is refused where it was not read from the same chip; when Tasmota refuses
+  the installer, it is restarted and the installer sent again, up to three
+  times in all.
 - A run's report on an ESP8266 device converted to Tasmota (so far only the
   S20's, in the emulator) says which way Tasmota went on - written whole, or
   by way of Tasmota lite - why, and how much room the full Tasmota left in

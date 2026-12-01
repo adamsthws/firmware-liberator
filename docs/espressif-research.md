@@ -277,9 +277,25 @@ The tool restarts the safeboot (`Restart 1`, `tasmota.restart_safeboot`)
 and sends again on any refusal, within its three sends - official Tasmota
 at F2, the helper at L2 (`onward.upload_to_safeboot`) - so a refusal of
 this kind costs a restart, and only a refusal on the last send stops the
-run. The ESP8266's L2, which uploads the installer to Tasmota itself
-(`routes/esp8266/sonoff.py`), still stops on the first refusal, and takes
-"Not enough space" for a build too big to stage it. A fix upstream could
+run. The ESP8266's L2, which uploads the installer to the Tasmota itself
+the device runs (`sonoff.step_helper_from_tasmota` in
+`routes/esp8266/sonoff.py`), does the same: refused, Tasmota is restarted
+(`sonoff.restart_tasmota`) and, once its quick-power-cycle erase has passed
+(`tasmota.until_update_safe`), sent the installer again. Its webserver is the
+same code, and maps both a failed `Update.begin` and a failed `Update.write`
+to "Not enough space", so only a refusal that says so on the last send,
+after a restart, which clears an error latched in RAM, is taken for a build
+too big to stage the installer. Read
+from the Tasmota fork of the Arduino core it is built with (2.7.8, its
+`Updater.cpp` and `eboot.c` the same as core 2.7.4's), the restart is safe:
+`UpdaterClass::begin` stages an upload in the free space above the running
+app (lines 128-176) and refuses while one is begun (lines 77-82); eboot's
+copy command is written only by `UpdaterClass::end` for a whole image that
+checks out (lines 297-308), and a cut or refused upload's `end()` (lines
+216-221) or error (`_setError`, line 543) clears what was begun; with no
+command, eboot starts the app at 0x1000 as before (`eboot.c` lines 213-222
+and 254-256). So the device, restarted or switched off and on, runs the
+same Tasmota. A fix upstream could
 clear `Web.upload_error` as an upload starts, before that early return, and
 not let the Referer check skip the abort clean-up; not offered yet.
 

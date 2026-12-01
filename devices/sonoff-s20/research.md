@@ -220,7 +220,14 @@ online at the local stub, the tool run unattended:
   leftovers, in the installer's own region, which it never writes), its
   tail (0xF5000, the run's record), the parameters' other copy (the live
   one is the backup's), and Sonoff's own stores at 0x78000 and 0x7C000,
-  which it wrote again as it ran.
+  which it wrote again as it ran. Tasmota refusing the installer - as it
+  refuses the upload after one cut part way, saying "Not enough space"
+  (docs/espressif-research.md, inferred from the source, not seen here) - is
+  restarted and, once its quick-power-cycle erase has passed, sent it again,
+  up to three times in all: Arduino's updater stages the upload above the
+  running app and sets eboot's copy only for a whole one, so Tasmota starts
+  again as it was. Only "Not enough space" on the last send, after a
+  restart, is taken for a build with too little room for the installer.
 - **Power cuts on the way back from Tasmota** (each `cut-at` armed as the
   phase it names began, the tool then run again without `--new`): in the
   installer's user2 link (`program:0x90000`), the run carries on under eboot
