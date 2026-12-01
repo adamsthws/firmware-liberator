@@ -263,6 +263,7 @@ class FromTasmotaTests(SonoffBackTestCase):
         super().setUp()
         self.ctx.device = mock.Mock()
         self.ctx.device.command.return_value = {"StatusMEM": {"FlashChipId": f"{FLASH_ID:06X}"}}
+        self.ctx.device.uptime_seconds.return_value = 100   # up a while: past its quick-power-cycle erase
         for patch in (mock.patch.object(sonoff, "installer_running", return_value=None),
                       mock.patch.object(sonoff.handover, "consent_to_leave"),
                       mock.patch.object(sonoff, "installer_image", return_value=b"image"),
@@ -317,12 +318,24 @@ class FromTasmotaTests(SonoffBackTestCase):
         # Restarted, Tasmota erases a sector inside where the upload is
         # staged at POWER_CYCLE_TIME of uptime (esp8266_tasmota): an upload
         # staged past it before then is copied over the app, damaged.
-        # Its uptime as it is found back (3 s), then as the wait asks (4 s).
-        result, _, slept, _ = self.restarted([sonoff.UploadRefused("Not enough space")], uptimes=[3, 4])
+        # Its uptime before the first send (up a while), as it is found back
+        # (3 s), then as the wait asks (4 s).
+        result, _, slept, _ = self.restarted([sonoff.UploadRefused("Not enough space")], uptimes=[100, 3, 4])
         self.assertEqual(result, {"installer_at": "0x1000"})
         self.assertIn(mock.call(sonoff.tasmota.esp8266_tasmota.UPDATE_EARLIEST_UPTIMESEC - 4), slept)
         self.assertEqual(self.sent_by, [1])
         self.assertEqual(self.ctx.device.upload_image.call_count, 2)
+
+    def test_the_first_send_too_waits_for_its_power_cycle_erase(self):
+        # Switched on, or back from a power cut, just before the run: Tasmota
+        # answers some 4 s after it starts, its erase at 8 s inside where the
+        # installer is staged - copied over Tasmota damaged, nothing starts.
+        result, restarts, slept, _ = self.restarted([], uptimes=[4, 30])
+        self.assertEqual(result, {"installer_at": "0x1000"})
+        restarts.assert_not_called()
+        self.assertEqual(slept, [mock.call(sonoff.tasmota.esp8266_tasmota.UPDATE_EARLIEST_UPTIMESEC - 4)])
+        self.assertEqual(self.sent_by, [0])
+        self.ctx.device.upload_image.assert_called_once()
 
     def test_refused_every_time_the_run_stops_saying_it_runs_as_before(self):
         result, restarts, _, told = self.restarted([sonoff.UploadRefused("Upload buffer miscompare")] * sonoff.SENDS)

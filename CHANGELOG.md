@@ -31,7 +31,8 @@ check.
   is refused where it was not read from the same chip. When Tasmota refuses
   an upload - the full Tasmota sent to lite, or the installer on the way
   back - it is restarted and the upload sent again, up to three times in
-  all.
+  all; every upload to Tasmota waits until it has been up 30 seconds, past
+  the moment it clears part of the memory the upload goes into.
 - A run's report on an ESP8266 device converted to Tasmota (so far only the
   S20's, in the emulator) says which way Tasmota went on - written whole, or
   by way of Tasmota lite - why, and how much room the full Tasmota left in
