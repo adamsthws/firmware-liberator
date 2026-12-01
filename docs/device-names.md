@@ -164,9 +164,8 @@ All in [`tools/autoflash/names.py`](../tools/autoflash/names.py) unless said:
 - `final_name(ctx, prefix)`: `tasmota-abcdef`, `esphome-abcdef`, from
   `TASMOTA_PREFIX` and `ESPHOME_PREFIX`; F4 gives Tasmota's the device name
   too (`DeviceName`).
-- `bridge_networks()`: the interim name and the old ones; `mover_networks()`
-  the same for the mover of an earlier release, so a device left on it is
-  recognised.
+- `bridge_networks()`: the interim name and the installer's old ones, so a
+  device left on an earlier release's is recognised.
 - `setup_networks()`, `setup_network_hint()`: a Tasmota's own network -
   `tasmota-abcdef`, Tasmota's own `tasmota-ABCDEF-` and `ESP_ABCDF0`
   (`ESP_ABCDEF` on a classic ESP32 and an ESP8266: `default_network()`). Not

@@ -195,11 +195,6 @@ def bridge_networks(ctx: "Context") -> tuple[str, ...]:
     return our_setup_networks(ctx, legacy_setup_network(ctx), LEGACY_BRIDGE_PREFIX)
 
 
-def mover_networks(ctx: "Context") -> tuple[str, ...]:
-    """The mover's own network, by every name it has had."""
-    return our_setup_networks(ctx, legacy_setup_network(ctx), LEGACY_MOVER_PREFIX)
-
-
 def esphome_networks(ctx: "Context") -> tuple[str, ...]:
     """ESPHome's own network, once installed - its name (esphome-abcdef) -
     and the names an earlier build of this kind of device's gave it.  A kind
@@ -212,11 +207,6 @@ def esphome_networks(ctx: "Context") -> tuple[str, ...]:
     if kind.esphome_legacy_prefix:
         legacy += (kind.esphome_legacy_prefix,)
     return (final_name(ctx, ESPHOME_PREFIX) or ESPHOME_PREFIX, *legacy)
-
-
-def mover_network_hint(ctx: "Context") -> str:
-    """The mover's own network."""
-    return our_setup_network(ctx)
 
 
 def esphome_network_hint(ctx: "Context") -> str:

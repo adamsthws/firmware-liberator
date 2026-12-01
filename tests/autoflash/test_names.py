@@ -34,13 +34,9 @@ class NamesTests(SetupNetworkTestCase):
         # Every firmware of this project's part way through: one name, from
         # the last two bytes of the device's own MAC.
         self.assertEqual(names.our_setup_network(self.ctx()), "autoflash-recovery-CDEF")
-        self.assertEqual(names.mover_network_hint(self.ctx()), "autoflash-recovery-CDEF")
-        # And by the names they had before: the installer before 4.4.4 and
-        # 4.4.3, the first movers.
+        # And by the names it had before: the installer before 4.4.4 and 4.4.3.
         self.assertEqual(names.bridge_networks(self.ctx()),
                          ("autoflash-recovery-CDEF", "Sonoff-Setup-CDEF", "S60-OTA-Bridge"))
-        self.assertEqual(names.mover_networks(self.ctx()),
-                         ("autoflash-recovery-CDEF", "Sonoff-Setup-CDEF", "sonoff-s60-mover-"))
         # ESPHome's has its name, as Tasmota's; and the names 1.1.0's and
         # earlier builds' had.
         self.assertEqual(names.esphome_network_hint(self.ctx()), "esphome-abcdef")
