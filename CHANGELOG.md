@@ -32,7 +32,11 @@ check.
   an upload - the full Tasmota sent to lite, or the installer on the way
   back - it is restarted and the upload sent again, up to three times in
   all; every upload to Tasmota waits until it has been up 30 seconds, past
-  the moment it clears part of the memory the upload goes into.
+  the moment it clears part of the memory the upload goes into. Where the
+  Tasmota you run is too big to take the installer, the run says how much
+  room it has and how much the installer needs, and to update it first to
+  the official Tasmota through its own Firmware Upgrade page, by its OTA
+  URL, which takes Tasmota minimal on the way by itself if it must.
 - A run's report on an ESP8266 device converted to Tasmota (so far only the
   S20's, in the emulator) says which way Tasmota went on - written whole, or
   by way of Tasmota lite - why, and how much room the full Tasmota left in
