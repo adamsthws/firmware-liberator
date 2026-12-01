@@ -57,6 +57,18 @@ device left on it by those names. On its own network, with no proven Wi-Fi,
 where 4.4.3 refused them (409): Tasmota then starts named
 `autoflash-recovery-XXXX` and makes its own network by that name.
 
+The name is made once, in the core (`BRIDGE_NAME_FORMAT`, from each layer's
+`plat_mac`: the chip's own Wi-Fi MAC), and every layer gives its network
+that name before turning it on: ESP-IDF's and the ESP8266's set the access
+point's settings and only then start the radio, and LibreTiny's raises it
+with its name in one `softAP()`. So it never goes out under the chip's
+default name (`ESP_XXXXXX`) first, as Tasmota's setup network does
+([docs/device-names.md](../../docs/device-names.md#tasmotas-own-names)). On
+ESP-IDF this is seen in the emulator, on an ESP32-C3 and a classic ESP32:
+every network the helper raised there carried its name from its first beacon.
+`tests/autoflash/test_names.py` holds the core's format to the name the tool
+looks for.
+
 Bridge 4.4.5 adds the read-only `GET /info`, for the run's log: what a backup
 cannot hold, as plain `name: value` lines after the bridge's name. It writes
 nothing, sets no pin, and holds no Wi-Fi details, MAC or other identity.

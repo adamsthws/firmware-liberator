@@ -31,6 +31,9 @@ is made from it.
 | A Beken device, converted | OpenBeken | `openbeken-abcdef` | set by the tool's OpenBeken driver at its first start |
 | A Beken device, B2-N2 or B2-N3 | the installer (bridge 5.0.0, the helper, on LibreTiny) | `autoflash-recovery-CDEF` | compiled in, from the MAC at boot, as on an Espressif device |
 | A Beken device, converted | ESPHome | `esphome-abcdef` | compiled in, as an Espressif device's |
+| An ESP8266 device, B2-W1 (L2-R1 on the way back) | the installer (bridge 5.0.0, the helper, on the ESP8266 RTOS SDK) | `autoflash-recovery-CDEF` | compiled in, from the MAC at boot, as on an ESP32 |
+| An ESP8266 device, W1-F4 | official Tasmota (lite, then the full build) | `autoflash-recovery-CDEF` | in the settings W1 writes, built as S1's are |
+| An ESP8266 device, after F4 | official Tasmota, converted | `tasmota-abcdef` | F4, as on an ESP32 |
 
 Every converted device's name is its firmware's and the MAC's last three
 bytes, in lower case, and its name inside the firmware is the same: Tasmota's
@@ -45,6 +48,26 @@ Tasmota and to ESPHome, and on between the two: each firmware's hostname
 in the DHCP log and in Tasmota's own `Hostname`, ESPHome's own network
 with the Wi-Fi off, and its mDNS name (`esphome-abcdef.local`). Converted
 Tasmota answers no mDNS: its release builds leave mDNS out.
+
+Seen again at the end of November 2026, with the helper as every
+Espressif route's interim firmware: the fault suites' full runs on the same
+four, the BASICR4 and the S60 - thousands of scenarios, from Sonoff's
+firmware, back to it, between Tasmota and ESPHome, and through each
+firmware's own network - each record every hostname the device asked DHCP
+for and every network it put out. Each was one of the names above, made from
+that device's MAC, apart from Tasmota's own names where its settings were
+lost (below) and an earlier release's where a scenario starts from one. The
+helper's own network went out under its name from its first beacon every
+time, on the C3 and the classic ESP32 alike: it is named before the radio
+is turned on ([its README](../firmware/helper/README.md)). Tried once more
+on 1 December 2026 on the S60 and the TH Elite, five scenarios each through
+the helper's and Tasmota's own networks: every network the helper put out
+was `autoflash-recovery-CDEF` from its first beacon, and `ESP_` went out
+only as Tasmota's setup network started, its settings erased. The Beken suite's
+runs, which record the hostnames, show the same of the helper on LibreTiny,
+OpenBeken and ESPHome, and `wlan0`, Sonoff's own, before. The ESP8266's
+names come from the same core, functions and settings; its emulator logs
+neither a hostname nor a network.
 
 The tool still recognises the names an earlier release used
 ([Old names](#old-names)) and those Tasmota gives itself where its settings
