@@ -218,16 +218,15 @@ offered back, each found running real firmware on it:
 | Project | Pull request | Status | What it fixes |
 |---|---|---|---|
 | BekenEmulator | [#3](https://github.com/openshwprojects/BekenEmulator/pull/3) | ![state](https://img.shields.io/github/pulls/detail/state/openshwprojects/BekenEmulator/3?label=) | The build failed on g++ 13; and the ESP8266 ROM services Sonoff's stock firmware, Tasmota and ESPHome call were missing (MD5, AES and RC4 for Wi-Fi, `roundup2`, two UART helpers) or printed every number as noughts (the digit tables) |
-| BekenEmulator | [#4](https://github.com/openshwprojects/BekenEmulator/pull/4) | ![state](https://img.shields.io/github/pulls/detail/state/openshwprojects/BekenEmulator/4?label=) | On a BK7238, LibreTiny's tick never came (Timers 0-2 had no periods), the temperature sensor never converted, so OpenBeken's buttons starved, and Sonoff's meter read nothing (Timer 5 never raised) |
+| BekenEmulator | [#4](https://github.com/openshwprojects/BekenEmulator/pull/4) | ![state](https://img.shields.io/github/pulls/detail/state/openshwprojects/BekenEmulator/4?label=) | On a BK7238, LibreTiny's tick never came (Timers 0-2 had no periods), the temperature sensor never converted, so OpenBeken's buttons starved, and Sonoff's meter read nothing (Timer 5 never raised); Timer 5 now runs at 1 kHz on a BK7238 CPU at twice the clock, so Sonoff's handshake has room to spare |
 | BekenEmulator | [#5](https://github.com/openshwprojects/BekenEmulator/pull/5) | ![state](https://img.shields.io/github/pulls/detail/state/openshwprojects/BekenEmulator/5?label=) | An emulated WPA2 access point sent the handshake's first message once, so an ESP8266 RTOS SDK station that missed it never joined: it is resent as hostapd does |
 
 The emulator carries them as patches until its pin moves past the merge:
 #3 as `0001`, `0004`'s MD5, AES and RC4, `0008`, `0010` and `0019`; #4 as
-`0024`'s BK7238 timers, `0038`, and an earlier form of `0040`, Timer 5
-raised on the slow tick at half its rate, which `0039`'s faster clock and
-`0040`'s Timer 5 at its own period have since replaced here; #5 as `0013`'s
-resend. Its
-`0025`, the slow tick keeping the device's clock, is held back: with it two
+`0024`'s BK7238 timers, `0038`, `0039` (the BK7238's CPU at twice the
+clock) and `0040` (Timer 5 at its own period), which replaced its first
+form, Timer 5 on the slow tick at half its rate, on 1 December 2026; #5 as
+`0013`'s resend. Its `0025`, the slow tick keeping the device's clock, is held back: with it two
 of upstream's self-test cases stall
 ([more](../tools/bekensim/README.md#the-patches-patchespatch)).
 
