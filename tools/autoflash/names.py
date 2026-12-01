@@ -28,12 +28,31 @@ LEGACY_MOVER_PREFIX = "sonoff-s60-mover-"
 TASMOTA_AP_PREFIX = "tasmota-"
 # The final ESPHome's own name, and its network's (devices/sonoff-s60/esphome.yaml).
 ESPHOME_PREFIX = "esphome-"
+# The radio's default name for its own network, which a firmware that turns
+# that on before naming it goes out under for a moment (default_network).
+DEFAULT_NETWORK_PREFIX = "ESP_"
 
 
 def _mac_tail(mac: str, add: int = 0) -> str:
     """The last three bytes of `mac` (plus `add`), as six hex digits."""
     value = int(hostsys.normalise_mac(mac).replace(":", ""), 16) + add
     return f"{value & 0xFFFFFF:06X}"
+
+
+def default_network(mac: str, chip: str) -> str:
+    """The radio's default name for the device's own network on `chip` (as
+    kinds.Kind.chip): ESP_ and the last three bytes of a MAC.  On an
+    ESP32-C3 the access point's, one more than the Wi-Fi MAC (ESP_ABCDF0:
+    its Chip's default_network_from_ap_mac); on a classic ESP32 the Wi-Fi
+    MAC itself (ESP_ABCDEF), both seen in the emulator as Tasmota's network
+    started; on an ESP8266 the Wi-Fi MAC's too, the name its SDK's
+    parameters hold (ESP_ABCDEF): its access point's MAC differs from that
+    only in the first byte."""
+    # Not imported with this module: the emulator's serial-log redactor takes
+    # it in (through prompts) from a copy of tools/ alone, and chips reads
+    # artifacts/firmware.json as it is imported.
+    from tools.espressif import chips
+    return f"{DEFAULT_NETWORK_PREFIX}{_mac_tail(mac, chips.of(chip).default_network_from_ap_mac)}"
 
 
 def final_name(ctx: "Context", firmware: str) -> str | None:
@@ -66,10 +85,8 @@ def setup_networks(ctx: "Context") -> tuple[str, ...]:
 
 
 def _default_network(ctx: "Context", mac: str) -> str:
-    """ESP-IDF's default name for the device's network: ESP_ and the MAC of its
-    hotspot, one more than the device's (ESP_ABCDF0), on an ESP32-C3; ESP_ and
-    the device's own MAC (ESP_ABCDEF) on a classic ESP32."""
-    return f"ESP_{_mac_tail(mac, kinds.of_run(ctx.state).chip != 'esp32')}"
+    """The radio's default name for this device's network (default_network)."""
+    return default_network(mac, kinds.of_run(ctx.state).chip)
 
 
 def setup_network_hint(ctx: "Context") -> str:
