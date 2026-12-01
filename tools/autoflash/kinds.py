@@ -695,8 +695,11 @@ class UnknownKind(Abort):
 def recorded(state) -> Kind | None:
     """The kind a run recorded once something identified its device (`state`:
     its RunState) - eWeLink, its stock firmware, or what its firmware says -
-    or None before then."""
-    return by_key(state.input("device_kind"))
+    or None before then. One the tool converts, or one a readout reads in
+    full (Status.reads_out): an ESP8266 device's reader is the conversion's
+    own steps (readout_esp8266.py), which go by the kind recorded."""
+    key = state.input("device_kind")
+    return by_key(key) or next((kind for kind in EVERY if kind.key == key and kind.status.reads_out), None)
 
 
 def of_run(state) -> Kind:

@@ -14,6 +14,11 @@ from tools.autoflash.hostsys import FirewallRule
 if TYPE_CHECKING:
     from tools.autoflash.context import Context
 
+# What the run's record keeps of this computer's firewall: the rules opened,
+# closed as the run ends (close_firewall_rules), how that went, and the port
+# served on. The run's own, never one device's: a readout of several devices
+# keeps them from one to the next (readout.run_all).
+INPUTS = ("firewall_rules", "firewall_outcome", "delivery_port")
 # Ports the bridge may be served on, in order of preference.  The upgrade
 # command names whichever is chosen, and the device fetches from that port:
 # 8088 matches the vendor OTA port, but the research probe was served on

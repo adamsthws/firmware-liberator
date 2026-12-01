@@ -91,6 +91,23 @@ def link_name(info: dict[str, str], line: str = "running slot") -> str:
 # ------------------------------------------------------------------- N1
 
 
+def checked(ctx: Context, helper: Helper) -> dict[str, str]:
+    """What the installer says of itself (/info), held to the run's kind:
+    its chip, and boot.bin in sector 0. Abort otherwise, nothing written. N1
+    checks it so, and a readout before it reads anything (readout_esp8266)."""
+    info = helper.info()
+    kind = kinds.of_run(ctx.state)
+    chip = facts(info)[0]
+    if chip != kind.chip:
+        raise Abort(f"the installer did not answer as a device this tool converts: it is on a "
+                    f"{chip or 'chip it does not name'}, not the {kind.name}'s {kind.chip}")
+    if info.get("bootloader") != BOOT_BIN:
+        raise Abort("the device is not laid out as this tool expects: the installer says sector 0 holds no "
+                    "boot.bin, which every step after this needs. Nothing has been written: switch the device off "
+                    "and on to go back to its Sonoff firmware")
+    return info
+
+
 @said_cut_off
 def step_installer_check(ctx: Context) -> dict[str, Any]:
     """N1 - the installer started and on the Wi-Fi, found as every family's
@@ -102,16 +119,7 @@ def step_installer_check(ctx: Context) -> dict[str, Any]:
     started = time.monotonic()
     helper_steps.wait_for_installer(ctx, STARTS_WITHIN)
     helper = reach(ctx)
-    info = helper.info()
-    kind = kinds.of_run(ctx.state)
-    chip = facts(info)[0]
-    if chip != kind.chip:
-        raise Abort(f"the installer did not answer as a device this tool converts: it is on a "
-                    f"{chip or 'chip it does not name'}, not the {kind.name}'s {kind.chip}")
-    if info.get("bootloader") != BOOT_BIN:
-        raise Abort("the device is not laid out as this tool expects: the installer says sector 0 holds no "
-                    "boot.bin, which every step after this needs. Nothing has been written: switch the device off "
-                    "and on to go back to its Sonoff firmware")
+    info = checked(ctx, helper)
     keep_record(ctx, helper)
     version = helper_protocol.version_of(info.get("name", ""))
     seconds = round(time.monotonic() - started, 1)
@@ -256,6 +264,16 @@ def back_up_stock(ctx: Context, host: str) -> str:
             ctx.state.set_input(WITHOUT_BACKUP, True)   # "Carry on without a backup", the person's answer
         return read
     host, flash = read
+    return keep_backup(ctx, host, flash)
+
+
+def keep_backup(ctx: Context, host: str, flash: bytes) -> str:
+    """The device's whole `flash`, read through the installer at `host`, kept
+    as its Sonoff backup where it is laid out as an ESP8266 Sonoff's is and
+    its MAC can be told, never over one kept already
+    (records.save_esp8266_backup): B4's, and a readout's (readout_esp8266).
+    How it went, a records.BACKUP_OUTCOMES key: "saved" (or kept from
+    before), else "failed"."""
     try:
         found = flash_facts(flash, layout_of(ctx).size)
     except ValueError as exc:

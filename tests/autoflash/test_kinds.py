@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from tools.autoflash import kinds
@@ -162,6 +163,14 @@ class RunTests(unittest.TestCase):
         self.assertIsNone(kinds.recorded(state))
         with self.assertRaisesRegex(kinds.UnknownKind, "could not tell which device.*nothing was written"):
             kinds.of_run(state)
+
+    def test_a_kind_read_in_full_is_one_a_run_may_record_and_one_turned_down_is_not(self):
+        # An ESP8266 device's readout goes by the conversion's own steps.
+        state = self.state()
+        state.set_input("device_kind", kinds.SONOFF_S20.key)
+        for status, found in ((kinds.Status.READOUT_WANTED, kinds.SONOFF_S20), (kinds.Status.NOT_SUPPORTED, None)):
+            with self.subTest(status), mock.patch.dict(kinds.STATUSES, {kinds.SONOFF_S20.key: status}):
+                self.assertIs(kinds.recorded(state), found)
 
 
 class ConversionTests(unittest.TestCase):

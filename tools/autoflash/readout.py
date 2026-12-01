@@ -8,10 +8,13 @@ device. A device the tool has not seen, or one on another firmware now,
 gets that alone. The second reads its whole memory, and only on a listed kind
 whose status says it is proven not to leave the device unable to start (kinds.Status.reads_out), under the firmware
 name that kind's own firmware has: an Espressif device through the bridge,
-which leaves Sonoff's firmware where it is (readout_espressif.py); a Beken
-device through a readout OpenBeken, which puts Sonoff's firmware back
-(readout_beken.py). Either way the copy is anonymised before anything is sent,
-and the device is left on its Sonoff firmware.
+which leaves Sonoff's firmware where it is (readout_espressif.py); an ESP8266
+device through this tool's installer, beside Sonoff's firmware in the same
+way (readout_esp8266.py); a Beken device through a readout OpenBeken, which
+puts Sonoff's firmware back (readout_beken.py). Each family's reader is one
+Reader, chosen by the device's chip family (READERS). Either way the copy is
+anonymised before anything is sent, and the device is left on its Sonoff
+firmware.
 
 This is what both share: the device found in the eWeLink account and on the
 network, what it reports, and the readout packed, offered and sent - for one
@@ -22,6 +25,7 @@ enough readouts of.
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import io
 import json
@@ -36,10 +40,12 @@ import urllib.error
 from dataclasses import dataclass
 import urllib.request
 from pathlib import Path
-from typing import Any, Callable, Iterable, TYPE_CHECKING
+from typing import Any, Callable, Iterable, Protocol, TYPE_CHECKING
 
 from tools.autoflash import __version__, account, detect, hostsys, kinds, output, records, prompts, runs
-from tools.autoflash import errors, failures, openbeken, proof_of_work, readout_beken, readout_espressif, report, report_upload, signup
+from tools.autoflash import errors, failures, firewall, proof_of_work, readout_beken, readout_esp8266, readout_espressif
+from tools.autoflash import report
+from tools.autoflash import report_upload, signup
 from tools.autoflash.errors import Abort, Finished, NothingWritten
 from tools.autoflash.routes import arrival
 # How a device's readout ended (Became.outcome): its report's result, sent as
@@ -91,10 +97,6 @@ REPLACED = "replaced"
 # The values of STATE_KEY from which a device may be left on this tool's firmware:
 # an Espressif device's reader sent, a Beken device's in place of Sonoff's.
 WROTE = ("sent", REPLACED)
-# What the run's record keeps of the one device being read out, with
-# readout_espressif.BRIDGE_HOST: cleared before the next, when every device is
-# read out in one run.
-DEVICE_KEYS = ("device_ip", "device_mac", "stock_version", "product_model", STATE_KEY, "readout_sent")
 
 
 # The stage lines a readout may show on screen, in order, as a conversion shows
@@ -434,15 +436,59 @@ def device_at(address: str, devices: list[dict[str, Any]]) -> dict[str, Any]:
     return match[0]
 
 
-def is_beken(device: dict[str, Any]) -> bool:
-    """Whether the account's record of `device` names a Beken chip, by its
-    model, before anything is read: its readout (readout_beken) finds what
-    the device runs itself."""
+class Reader(Protocol):
+    """A chip family's whole readout (readout_espressif, readout_esp8266,
+    readout_beken), each the same calls, so a readout treats the families
+    alike. Where they differ, each says why beside it."""
+
+    # Whether a whole readout downloads every file eWeLink offers, held by the
+    # website or not: a Beken device's puts Sonoff's firmware back from it.
+    FETCHES_OFFERED: bool
+
+    def learned_of(self, kind: kinds.Kind) -> firmware_name.Learned | None:
+        """The firmware name a listed kind's own firmware has, where eWeLink's
+        file did not say it; None to go by eWeLink's alone."""
+
+    def reads(self, learned: firmware_name.Learned, updates: list[offered_firmware.Offered]) -> Any:
+        """What reading the device needs - the bridge's chip, the Sonoff
+        firmware to put back, the installer's layout - or None where it
+        cannot be read here."""
+
+    def cannot(self, learned: firmware_name.Learned) -> str:
+        """Why it cannot, where reads gave None."""
+
+    def answers(self, host: str) -> bool:
+        """Whether the reader a readout stopped part way left answers at `host`."""
+
+    def read_and_anonymise(self, ctx: Context, manifest: dict[str, Any], found: Any, name: str, version: str,
+                           device: dict[str, Any], *, known: bool = False,
+                           skippable: bool = False) -> tuple[dict[str, bytes], bool]:
+        """The device read, put back on Sonoff's firmware and anonymised: the
+        files to offer, and whether Sonoff's firmware answered again."""
+
+
+# Each chip family's reader, by the family a kinds.Kind names.
+READERS: dict[str, Reader] = {"espressif": readout_espressif, "esp8266": readout_esp8266, "beken": readout_beken}
+# The family a chip's name says (firmware_name.chip_of, STOCK_MODEL's chip),
+# by its start: any other is Espressif's.
+CHIP_FAMILIES = (("BK", "beken"), ("ESP8266", "esp8266"))
+
+
+def chip_family(chip: str) -> str:
+    """The family of the chip a firmware name or stock model says."""
+    return next((family for start, family in CHIP_FAMILIES if chip.startswith(start)), "espressif")
+
+
+def family_of(device: dict[str, Any]) -> str:
+    """The chip family the account's record of `device` names, by its model,
+    before anything is read: its stock model's chip (SN-BK7238-...), else
+    the kind listed for it, ready or not, else Espressif's."""
     model = str((device.get("extra") or {}).get("model") or device.get("productModel") or "")
     stock_chip = firmware_name.STOCK_MODEL.match(model)
-    known = kinds.for_account(str(device.get("productModel") or ""), model)
-    return (stock_chip is not None and stock_chip.group("chip").startswith("BK")) or (
-        known is not None and known.family == "beken")
+    if stock_chip is not None:
+        return chip_family(stock_chip.group("chip"))
+    known = kinds.for_account(str(device.get("productModel") or ""), model, among=kinds.EVERY)
+    return known.family if known is not None else "espressif"
 
 
 def record_mac(device: dict[str, Any]) -> str | None:
@@ -628,10 +674,9 @@ def _run(ctx: Context, device: dict[str, Any], address: str | None, batch: Batch
     known = kinds.for_account(asked.product, asked.model)
     # Ready or not: a readout's second stage is for any kind listed whose status allows it.
     listed = kinds.for_account(asked.product, asked.model, among=kinds.EVERY)
-    if learned is None and listed is not None and listed.status.reads_out and listed.family == "espressif":
-        # A kind the tool converts: its own name for it, as a conversion sends.
-        learned = firmware_name.Learned(listed.wrapper_model, firmware_name.chip_of(listed.wrapper_model),
-                                        "this tool's list of devices")
+    if learned is None and listed is not None and listed.status.reads_out:
+        # A kind the tool knows: its own name for it, as a conversion sends.
+        learned = READERS[listed.family].learned_of(listed)
     ctx.state.set_input("stock_version", asked.version)
     ctx.state.set_input("product_model", asked.product)
     whole = not converted and whole_readout(listed, learned)
@@ -674,9 +719,10 @@ def _run(ctx: Context, device: dict[str, Any], address: str | None, batch: Batch
     }
     # The firmware eWeLink offers it as well: often another version than the
     # one it runs, so two to test against. Nothing is sent to the device for it.
-    # Those the website holds already are left out - but for a Beken device read
-    # in full, which needs Sonoff's own to put back.
-    beken_whole = bool(learned and whole and learned.chip.startswith("BK"))
+    # Those the website holds already are left out - but by a reader that
+    # needs them (Reader.FETCHES_OFFERED: a Beken device's puts Sonoff's own back).
+    reader = READERS[chip_family(learned.chip)] if learned else None
+    fetches = bool(reader and whole and reader.FETCHES_OFFERED)
     # Where the website takes links, it is sent each file's link in place of
     # the file, which it fetches itself: a first stage to /offers
     # (sent_links), a whole readout in its manifest. Only links of the shape
@@ -697,16 +743,16 @@ def _run(ctx: Context, device: dict[str, Any], address: str | None, batch: Batch
     linked = [item for item in offered_firmware.links(offers) if item["sha256"] not in answer.held] if links else []
     by_link = {item["sha256"] for item in linked}
     updates, problems = [], []
-    if not links or beken_whole or unlinked:
+    if not links or fetches or unlinked:
         with output.working("Downloading the firmware eWeLink offers it..."):
             updates, problems = offered_firmware.fetch(
-                offers, asked.deviceid, skip=frozenset() if beken_whole else answer.held | by_link)
+                offers, asked.deviceid, skip=frozenset() if fetches else answer.held | by_link)
     for problem in problems:
         output.log_only(f"    Offered firmware: {problem}")
     sent = [item for item in updates
-            if item.sha256 not in by_link and not (beken_whole and item.sha256 in answer.held)]
+            if item.sha256 not in by_link and not (fetches and item.sha256 in answer.held)]
     # Each file sent named by its place in the readout, which the website
-    # checks it against; each held already, fetched for a Beken device or not,
+    # checks it against; each held already, fetched for a reader or not,
     # by its SHA-256 alone; each sent as a link by its path.
     manifest["offered"] = [{"file": f"offered/{item.name}", "version": item.version, "size": len(item.data),
                             "sha256": item.sha256, **({"url": review[item.sha256]} if item.sha256 in review else {})}
@@ -718,21 +764,14 @@ def _run(ctx: Context, device: dict[str, Any], address: str | None, batch: Batch
                              "link": item["path"]} for item in linked]
     if linked or any("url" in item for item in manifest["offered"]):
         manifest["cloud"] = CLOUD
-    chip = readout_espressif.BRIDGE_CHIPS.get(learned.chip) if learned and whole else None
-    beken_stock = (readout_beken.stock_from_offered(updates)
-                   if learned and whole and learned.chip.startswith("BK") else None)
-    if chip is not None or beken_stock is not None:
+    found = reader.reads(learned, updates) if reader and whole else None
+    if found is not None:
         begin("read")
+        files, back = reader.read_and_anonymise(ctx, manifest, found, learned.name, asked.version, device,
+                                                known=known is not None, skippable=batch is not None)
     else:
         skip("read")
         skip("restore")
-    if chip is not None:
-        files, back = readout_espressif.read_and_anonymise(ctx, manifest, chip, learned.name, asked.version, device,
-                                                           known=known is not None, skippable=batch is not None)
-    elif beken_stock is not None:
-        files, back = readout_beken.read_and_anonymise(ctx, manifest, learned.name, asked.version, device,
-                                                       beken_stock, skippable=batch is not None)
-    else:
         if converted:
             why = f"it runs {detect.NAMES[converted]} now, not Sonoff's firmware"
         elif learned is None:
@@ -740,10 +779,8 @@ def _run(ctx: Context, device: dict[str, Any], address: str | None, batch: Batch
         elif not whole:
             why = ("this tool has not proven a full readout safe on this device yet, so nothing is "
                    "sent to it: this readout is what it and eWeLink say, and the firmware eWeLink offers it")
-        elif learned.chip.startswith("BK"):
-            why = "its stock firmware could not be read from the file eWeLink offers it"
         else:
-            why = f"there is no bridge for its chip ({learned.chip or 'not named'}) yet"
+            why = reader.cannot(learned)
         output.say(f"    Its memory cannot be read from here: {why}. The readout still helps.")
         manifest["read"] = ctx.readout.whole = False
         begin("save")
@@ -768,9 +805,9 @@ def runs_now(device: dict[str, Any], ip: str) -> str | None:
     """The firmware other than Sonoff's that `device` answers at `ip` with, as
     detect.NAMES has it (account.already_converting), or None for Sonoff's.
     Not asked of a reading program a readout stopped part way left on it -
-    the bridge, or a Beken device's readout OpenBeken - whose readout
-    carries on (readout_espressif, readout_beken)."""
-    if (openbeken.is_readout(ip) if is_beken(device) else readout_espressif.installer.bridge_answers(ip)):
+    the bridge or installer, or a Beken device's readout OpenBeken - whose
+    readout carries on (Reader.answers)."""
+    if READERS[family_of(device)].answers(ip):
         return None
     try:
         account.already_converting(ip)
@@ -1334,10 +1371,10 @@ def run_all(ctx: Context, devices: list[dict[str, Any]]) -> str:
     it may need seeing to."""
     ordered = sorted(devices, key=reads_out)
     todo = []
+    account_only = copy.deepcopy(ctx.state.data["inputs"])
     for number, device in enumerate(ordered, 1):
         output.tell(f"Reading out {describe(device)} ({number} of {len(ordered)})...")
-        for key in (*DEVICE_KEYS, readout_espressif.BRIDGE_HOST):
-            ctx.state.set_input(key, None)
+        as_before(ctx, account_only)
         left = ordered[number:]
         try:
             said = run(ctx, device, batch=Batch())
@@ -1363,6 +1400,19 @@ def run_all(ctx: Context, devices: list[dict[str, Any]]) -> str:
             if said:
                 todo.append(said)
     return "\n".join(todo)
+
+
+def as_before(ctx: Context, inputs: dict[str, Any]) -> None:
+    """The run's record given back the `inputs` it held before the first
+    device's readout, for the next: whatever a device's readout set - where
+    it is, its kind, how far it got, and what the conversion's steps it
+    reuses set (an ESP8266's backup, boot.bin, the person's choice to go on
+    without a backup) - is that device's, never the next's. Only this
+    computer's firewall (firewall.INPUTS) is the run's, kept: its rules are
+    removed as the run ends."""
+    now = ctx.state.data["inputs"]
+    ctx.state.data["inputs"] = {**copy.deepcopy(inputs), **{key: now[key] for key in firewall.INPUTS if key in now}}
+    ctx.state.save()
 
 
 def from_run(ctx: Context, devices: list[dict[str, Any]]) -> None:
