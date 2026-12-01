@@ -46,6 +46,10 @@ LAYOUTS = {"esp8266-1m": esp8266_boot.layout_of(esp8266_boot.PROBE_SIZE_MAP)}
 # high link starts.
 RECORD_AT = 0xF5000
 LINK_MOST = 0x50000
+# The longest user1's e9 image may be: started by eboot, the installer reads
+# its Wi-Fi from the sector past that image only where it ends a sector short
+# of LINK_MOST (the helper's layout_startup), so it is sent no longer.
+E9_MOST = LINK_MOST - plans.SECTOR
 # Where its tail - the record, then its Wi-Fi sector - ends (TAIL_END).
 TAIL_END = RECORD_AT + run_record.SIZE + plans.SECTOR
 
@@ -119,7 +123,8 @@ def checked(record: dict, path_of: Callable[[str], Path], pinned_by: str, layout
     `path_of` its name and checked against the record (`pinned_by` names it)
     and as boot.bin takes it (installable), user1's and user2's links the
     layout's slots, the links ending before the run's record (RECORD_AT) and
-    the high one past user1's helper (LINK_MOST): refused (Abort) otherwise,
+    the high one past user1's helper (LINK_MOST), user1's e9 image no longer
+    than E9_MOST: refused (Abort) otherwise,
     before anything is sent. `what` names the build in a refusal."""
     try:
         links = {}
@@ -144,6 +149,10 @@ def checked(record: dict, path_of: Callable[[str], Path], pinned_by: str, layout
     if found.links[HIGH].at < esp8266_boot.USER1 + LINK_MOST:
         raise Abort(f"the ESP8266 installer's {what} cannot be used: its high link at 0x{found.links[HIGH].at:x} is "
                     f"not past user1's, which may reach 0x{esp8266_boot.USER1 + LINK_MOST:x}")
+    e9 = found.links.get(USER1_E9)
+    if e9 and len(e9.data) > E9_MOST:
+        raise Abort(f"the ESP8266 installer's {what} cannot be used: its {USER1_E9} is {len(e9.data):,} bytes, over "
+                    f"the {E9_MOST:,} past which the installer eboot starts would not find its Wi-Fi sector")
     for link in (found.links[name] for name in (USER1, USER2, HIGH)):
         try:
             installable(link.file, link.data)

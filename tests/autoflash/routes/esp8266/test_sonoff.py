@@ -475,27 +475,40 @@ class RangesTests(unittest.TestCase):
 
 
 class InstallerRoomTests(unittest.TestCase):
-    """What L2 sends is held to INSTALLER_MOST, which the pinned Tasmota must
-    leave room for (tests/repo/test_firmware_pins.py)."""
+    """What L2 sends, measured from a build (installer_upload_size) as
+    installer_image makes it, which the pinned Tasmota must leave room for
+    (tests/repo/test_firmware_pins.py)."""
 
-    def test_the_longest_installer_l2_sends_is_installer_most(self):
-        # user1's e9 image at its longest, ending a sector short of LINK_MOST,
-        # past which the installer would not find its Wi-Fi sector.
-        e9 = b"\xe9" * (images.LINK_MOST - SECTOR)
-        found = images.Build("0", {images.USER1_E9: images.Link(images.USER1_E9, 0x1000, e9)}, images.RECORD_AT)
+    @staticmethod
+    def build(e9: int) -> images.Build:
+        data = b"\xe9" * e9
+        return images.Build("0", {images.USER1_E9: images.Link(images.USER1_E9, 0x1000, data)}, images.RECORD_AT)
+
+    def test_its_size_is_the_length_of_what_installer_image_sends(self):
         ctx = mock.Mock()
         ctx.wifi.return_value = ("made-up-network", "made-up-password")
-        with mock.patch.object(helper, "layout_of"), mock.patch.object(images, "build", return_value=found):
-            self.assertEqual(len(sonoff.installer_image(ctx, EBOOT)), sonoff.INSTALLER_MOST)
+        for e9, upload in ((296_288, 307_200), (images.E9_MOST, SECTOR + images.LINK_MOST), (1, 3 * SECTOR)):
+            found = self.build(e9)
+            with self.subTest(e9=e9), mock.patch.object(helper, "layout_of"), \
+                    mock.patch.object(images, "build", return_value=found):
+                self.assertEqual(sonoff.installer_upload_size(found), upload)
+                self.assertEqual(len(sonoff.installer_image(ctx, EBOOT)), upload)
+
+    def test_a_build_without_user1s_e9_image_has_no_size(self):
+        found = images.Build("0", {}, images.RECORD_AT)
+        with self.assertRaisesRegex(errors.NothingWritten, "has no user1-e9.bin"):
+            sonoff.installer_upload_size(found)
 
     def test_a_build_leaving_too_little_room_is_named_with_both_sizes_and_the_shortfall(self):
-        self.assertIsNone(sonoff.installer_room_refusal(667_056))   # 16.0.0's: 356,352 bytes of room
-        refusal = sonoff.installer_room_refusal(739_088)            # tasmota-sensors 16.0.0: 282,624
+        self.assertIsNone(sonoff.installer_room_refusal(667_056, 307_200))   # 16.0.0's: 356,352 bytes of room
+        refusal = sonoff.installer_room_refusal(739_088, 307_200)            # tasmota-sensors 16.0.0: 282,624
         self.assertIn("282,624 bytes", refusal)
-        self.assertIn(f"{sonoff.INSTALLER_MOST - 282_624:,} short of the installer's {sonoff.INSTALLER_MOST:,}",
-                      refusal)
+        self.assertIn("24,576 short of the installer's 307,200", refusal)
         self.assertIn(sonoff.ROOM_DOCS, refusal)
-        self.assertIsNone(sonoff.installer_room_refusal(739_088, upload=212_000))   # gzip'd, it would fit
+        self.assertIsNone(sonoff.installer_room_refusal(739_088, 212_000))   # gzip'd, it would fit
+        self.assertIsNone(sonoff.installer_room_refusal(667_056, 356_352))   # exactly the room
+        self.assertIsNotNone(sonoff.installer_room_refusal(667_056, 356_353))
+
 
 if __name__ == "__main__":
     unittest.main()

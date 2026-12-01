@@ -1123,11 +1123,14 @@ that Tasmota is. Read from the source, and seen in the ESP8266 emulator
   (`esp8266_tasmota.upload_room`). The compressed bytes are staged, as
   sent: eboot inflates a `.bin.gz` as it copies.
 - **The numbers.** The installer's upload (eboot's sector, user1's `e9`
-  image padded, the Wi-Fi sector) is 307,200 bytes for helper 5.0.0, and
-  at most 331,776 (`sonoff.INSTALLER_MOST`: past that the installer would
-  not find its Wi-Fi sector). The pinned `tasmota.bin` 16.0.0 (667,056
-  bytes) leaves 356,352: 49,152 to spare for today's installer, 24,576 for
-  the longest. The raw installer is refused by a build over 716,800 bytes.
+  image padded to a sector, the Wi-Fi sector; `sonoff.installer_upload_size`)
+  is 307,200 bytes for the pinned installer 5.0.0, whose `e9` image is
+  296,288 bytes. An `e9` image may be at most 323,584 bytes
+  (`images.E9_MOST`: past that the installer would not find its Wi-Fi
+  sector, and its build is refused), an upload of 331,776. The pinned
+  `tasmota.bin` 16.0.0 (667,056 bytes) leaves 356,352: 49,152 to spare
+  for the pinned installer. The raw installer is refused by a build over
+  716,800 bytes.
   Of the official 16.0.0 builds, by their release assets' sizes:
 
   | Build | Bytes | Room for an upload | The installer (307,200) |
@@ -1220,13 +1223,16 @@ on port 8000:
   update fails and nothing changes; such a build needs a smaller Tasmota
   written over serial.
 
-It is not built: the pinned Tasmota leaves the installer room, and the
-route installs only that one. It is to be built if a bump of the pinned
-Tasmota, or reports from devices on larger builds, show the need. A unit
-test holds the pin to it (`tests/repo/test_firmware_pins.py`,
-`Esp8266InstallerRoomTests`), with a warning when less than 16 KB would be
-left to spare, and `tools/repo/update_firmware.py esp8266` refuses a bump
-that leaves too little room.
+It is not built: the pinned Tasmota leaves the pinned installer room, and
+the route installs only that one. It is to be built if a bump of either
+pin, or reports from devices on larger builds, show the need. A unit test
+holds each pin to the other (`tests/repo/test_firmware_pins.py`,
+`Esp8266InstallerRoomTests`: the installer as a run reads it, from
+`artifacts/`), failing when less than 16 KB would be left to spare, and
+`tools/repo/update_firmware.py` refuses a bump of either that leaves too
+little room: `esp8266 tasmota` a Tasmota leaving too little for the pinned
+installer, `esp8266 bridge` an installer that no longer fits above the
+pinned Tasmota.
 
 ## Starting an app at any link (ESP8266)
 

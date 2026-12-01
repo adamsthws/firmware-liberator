@@ -62,7 +62,11 @@ The ESP8266's is `esp8266 tasmota`: its official Tasmota files of the same
 release (the full build, the lite one and the full one compressed), each
 checked as the route writes it (`check_esp8266_tasmota`): eboot's sector
 then the app, lite ending below user2, the compressed file the full build,
-and room for lite's own update to stage it in front of its settings. Where
+room for lite's own update to stage it in front of its settings, and room
+above the full build for the pinned installer's upload on the way back to
+Sonoff's firmware; `esp8266 bridge` refuses, the other way round, an
+installer whose upload no longer fits above the pinned Tasmota
+([why](espressif-research.md#room-for-an-upload-to-tasmota-esp8266)). Where
 the full build ends against the installer's high link is each run's check,
 as the link is the installer build's.
 

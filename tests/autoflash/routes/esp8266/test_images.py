@@ -23,12 +23,16 @@ def link_image(fill: int, size: int = 0x3000) -> bytes:
 LINKS = {images.USER1: 0x1000, images.USER2: 0x81000, images.HIGH: 0xAD000}
 
 
-def write_build(folder: Path, links=LINKS, spoil=None, links_end: int = 0xF5000) -> dict[str, bytes]:
+def write_build(folder: Path, links=LINKS, spoil=None, links_end: int = 0xF5000,
+                e9: int | None = None) -> dict[str, bytes]:
     """A build as build.sh writes it into `folder`; `spoil`, a file whose bytes
-    then differ from its record."""
+    then differ from its record; `e9`, the length of a made-up user1's e9
+    image to build too."""
     files, record = {}, {"version": "5.0.0", "links_end": f"0x{links_end:x}", "files": []}
+    if e9 is not None:
+        links = {**links, images.USER1_E9: 0x1000}
     for number, (name, at) in enumerate(links.items(), 1):
-        files[name] = link_image(number)
+        files[name] = b"\xe9" * e9 if name == images.USER1_E9 else link_image(number)
         record["files"].append({"file": name, "link": f"0x{at:x}", "size": len(files[name]),
                                 "sha256": hashlib.sha256(files[name]).hexdigest()})
         (folder / name).write_bytes(files[name] if name != spoil else files[name][:-1] + b"\0")
@@ -78,6 +82,15 @@ class BuildTests(unittest.TestCase):
             images.build(LAYOUT)
         write_build(self.folder, links={**LINKS, images.HIGH: 0x1000 + images.LINK_MOST})
         self.assertEqual(images.build(LAYOUT).links[images.HIGH].at, 0x51000)
+
+    def test_a_user1_e9_image_past_which_the_installer_would_not_find_its_wifi_is_refused(self):
+        # Started by eboot, the installer reads its Wi-Fi from the sector past
+        # its e9 image only where that ends a sector short of LINK_MOST.
+        write_build(self.folder, e9=images.LINK_MOST - plans.SECTOR + 1)
+        with self.assertRaisesRegex(errors.Abort, "user1-e9.bin is 323,585 bytes, over the 323,584 past which"):
+            images.build(LAYOUT)
+        write_build(self.folder, e9=images.LINK_MOST - plans.SECTOR)
+        self.assertEqual(len(images.build(LAYOUT).links[images.USER1_E9].data), images.E9_MOST)
 
     def test_a_build_lacking_a_link_or_unread_is_refused(self):
         write_build(self.folder, links={images.USER1: 0x1000, images.USER2: 0x81000})
