@@ -28,6 +28,10 @@ class Chip:
     tasmota_prefix: str  # tasmota32c3.bin, tasmota32.bin
     bundle: str          # the firmware bundle's folder under captures/
     config_version: int  # Tasmota's settings: its chip family
+    # Whether the radio's default name for its own network (ESP_ABCDF0) is
+    # made from the access point's MAC, the Wi-Fi MAC plus one, not from the
+    # Wi-Fi MAC itself (names.default_network).
+    default_network_from_ap_mac: bool = False
 
     @property
     def pins(self) -> dict[str, Any]:
@@ -60,7 +64,8 @@ class Chip:
         return data[WRAPPER_SIZE:] if pin["file"].endswith(".ota") else data
 
 
-ESP32C3 = Chip("esp32c3", "ESP32-C3", 5, 0x0, "tasmota32c3", "safeboot-recovery-migration", 4)
+ESP32C3 = Chip("esp32c3", "ESP32-C3", 5, 0x0, "tasmota32c3", "safeboot-recovery-migration", 4,
+               default_network_from_ap_mac=True)
 ESP32 = Chip("esp32", "ESP32", 0, 0x1000, "tasmota32", "safeboot-recovery-migration-esp32", 1)
 # The chips the Espressif route converts (tools/autoflash/routes/espressif/).
 ALL = (ESP32C3, ESP32)
