@@ -7,8 +7,11 @@ the helper's version, and each file's link, size and SHA-256. Every place
 and size is read from that record, and each file is checked against it and
 as boot.bin will take it, before anything is sent.
 
-The build is not published in artifacts/ yet: a run is told where one is by
-HELPER_BUILD, as a kind still being worked on is run only in the emulator.
+A run sends the build published in artifacts/, each file checked against
+firmware.json, which pins it under espressif.esp8266.bridge as build.json
+records it (tools/repo/update_firmware.py esp8266 bridge). HELPER_BUILD names
+a build of your own instead, as build.sh wrote it, for working on the helper
+before it is published.
 """
 
 from __future__ import annotations
@@ -18,12 +21,15 @@ import json
 import os
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Callable
 
 from tools.autoflash import plans, run_record
 from tools.autoflash.errors import Abort
-from tools.espressif import esp8266_boot, esp8266_image
+from tools.autoflash.runs import ROOT
+from tools.espressif import chips, esp8266_boot, esp8266_image
 
-# Where the helper's build is: the folder build.sh wrote, holding build.json.
+# A build of your own to send in place of the published one: the folder
+# build.sh wrote, holding build.json.
 HELPER_BUILD = "AUTOFLASH_ESP8266_HELPER_BUILD"
 RECORD = "build.json"
 # The links, by the file each is built into; and user1's as eboot starts it,
@@ -76,39 +82,67 @@ def installable(title: str, image: bytes) -> None:
 
 
 def build(layout: esp8266_boot.Layout) -> Build:
-    """The helper's build HELPER_BUILD names, every file checked against its
-    record and as boot.bin takes it (installable), user1's and user2's links
-    the layout's slots, the links ending before the run's record (RECORD_AT)
-    and the high one past user1's helper (LINK_MOST): refused (Abort)
-    otherwise, before anything is sent."""
+    """The helper's build: the one HELPER_BUILD names, or else the one
+    published (published). Checked as checked says: refused (Abort) before
+    anything is sent where it is not as it must be."""
     where = os.environ.get(HELPER_BUILD)
     if not where:
-        raise Abort(f"no installer image is published for the ESP8266 yet: set {HELPER_BUILD} to the folder "
-                    "firmware/helper/esp8266/build.sh wrote")
+        return published(layout)
     folder = Path(where)
     try:
         record = json.loads((folder / RECORD).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise Abort(f"the ESP8266 installer's build in {folder} cannot be used: {exc}") from exc
+    return checked(record, lambda name: folder / name, RECORD, layout, f"build in {folder}")
+
+
+def published(layout: esp8266_boot.Layout) -> Build:
+    """The build published in artifacts/, as firmware.json pins it: its
+    record, each file's link, size and SHA-256, under the ESP8266's bridge."""
+    pin = chips.ESP8266.pins.get("bridge")
+    if not pin:
+        raise Abort(f"no installer image is published for the ESP8266 (artifacts/firmware.json): set {HELPER_BUILD} "
+                    "to the folder firmware/helper/esp8266/build.sh wrote")
+    try:
+        record = {"version": pin["version"], "links_end": pin["links_end"],
+                  "files": [{"file": name, **{key: entry[key] for key in ("link", "size", "sha256")}}
+                            for name, entry in pin["files"].items()]}
+    except (KeyError, TypeError, AttributeError) as exc:
+        raise Abort(f"artifacts/firmware.json's ESP8266 installer cannot be used: no {exc}") from exc
+    return checked(record, lambda name: ROOT / pin["files"][name]["file"], "firmware.json", layout,
+                   "published build")
+
+
+def checked(record: dict, path_of: Callable[[str], Path], pinned_by: str, layout: esp8266_boot.Layout,
+            what: str) -> Build:
+    """The build `record` (build.json's form) says, each file read from
+    `path_of` its name and checked against the record (`pinned_by` names it)
+    and as boot.bin takes it (installable), user1's and user2's links the
+    layout's slots, the links ending before the run's record (RECORD_AT) and
+    the high one past user1's helper (LINK_MOST): refused (Abort) otherwise,
+    before anything is sent. `what` names the build in a refusal."""
+    try:
         links = {}
         for entry in record["files"]:
-            data = (folder / entry["file"]).read_bytes()
+            data = path_of(entry["file"]).read_bytes()
             if len(data) != entry["size"] or hashlib.sha256(data).hexdigest() != entry["sha256"]:
-                raise Abort(f"{entry['file']} is not the file {RECORD} records: refusing to send it")
+                raise Abort(f"{entry['file']} is not the file {pinned_by} records: refusing to send it")
             links[entry["file"]] = Link(entry["file"], int(entry["link"], 16), data)
         version, links_end = str(record["version"]), int(record["links_end"], 16)
     except (OSError, ValueError, KeyError, TypeError) as exc:
-        raise Abort(f"the ESP8266 installer's build in {folder} cannot be used: {exc}") from exc
+        raise Abort(f"the ESP8266 installer's {what} cannot be used: {exc}") from exc
     found = Build(version, {name: links[name] for name in (USER1, USER2, HIGH, USER1_E9) if name in links}, links_end)
     if not {USER1, USER2, HIGH} <= found.links.keys():
-        raise Abort(f"the ESP8266 installer's build in {folder} cannot be used: it lacks a link, having "
+        raise Abort(f"the ESP8266 installer's {what} cannot be used: it lacks a link, having "
                     f"{', '.join(links)}")
     if (found.links[USER1].at, found.links[USER2].at) != (esp8266_boot.USER1, layout.user2):
-        raise Abort("the ESP8266 installer's build cannot be used: its user links are not where Sonoff's updater "
+        raise Abort(f"the ESP8266 installer's {what} cannot be used: its user links are not where Sonoff's updater "
                     "writes them")
     if found.links_end > RECORD_AT:
-        raise Abort(f"the ESP8266 installer's build cannot be used: its links end at 0x{found.links_end:x}, past "
+        raise Abort(f"the ESP8266 installer's {what} cannot be used: its links end at 0x{found.links_end:x}, past "
                     f"the run's record at 0x{RECORD_AT:x}")
     if found.links[HIGH].at < esp8266_boot.USER1 + LINK_MOST:
-        raise Abort(f"the ESP8266 installer's build cannot be used: its high link at 0x{found.links[HIGH].at:x} is "
+        raise Abort(f"the ESP8266 installer's {what} cannot be used: its high link at 0x{found.links[HIGH].at:x} is "
                     f"not past user1's, which may reach 0x{esp8266_boot.USER1 + LINK_MOST:x}")
     for link in (found.links[name] for name in (USER1, USER2, HIGH)):
         try:

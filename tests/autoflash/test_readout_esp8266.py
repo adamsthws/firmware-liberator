@@ -187,7 +187,7 @@ class ReadoutTests(unittest.TestCase):
         self.assertNotIn("back", self.events)
 
     def test_with_no_installer_to_send_it_is_read_only_as_far_as_ewelink_tells(self):
-        images.build.side_effect = Abort("no installer image is published for the ESP8266 yet")
+        images.build.side_effect = Abort("user2.bin is not the file firmware.json records: refusing to send it")
         self.run_it(self.reading())
         self.assertEqual(self.events, [])
         manifest, files = readout.offer.call_args.args[1:3]
@@ -217,6 +217,12 @@ class FirmwareTests(unittest.TestCase):
         self.assertEqual((learned.name, learned.chip), ("", "ESP8266"))
         self.assertTrue(readout.whole_readout(mock.Mock(status=kinds.Status.READOUT_WANTED, wrapper_model=""),
                                               learned))
+
+    def test_with_no_build_of_its_own_named_a_real_s20_is_read_in_full_by_the_published_installer(self):
+        # Nothing set: the installer published in artifacts/ is what is sent.
+        import os
+        with mock.patch.dict(os.environ, {images.HELPER_BUILD: ""}):
+            self.assertEqual(readout_esp8266.reads(readout_esp8266.learned_of(S20), []), LAYOUT)
 
 
 if __name__ == "__main__":

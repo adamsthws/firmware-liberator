@@ -137,6 +137,37 @@
         "file": "artifacts/tasmota-settings-template-esp8266-15.6.0.0.bin",
         "size": 4096,
         "sha256": "422c94fc004b311a5536f930eed9b8b0889298c66648c4f7185ccfd4f6ca2b78"
+      },
+      "bridge": {
+        "version": "5.0.0",
+        "links_end": "0xf5000",
+        "rtos_sdk": "89a3f254b63819035f65d9c5dcdae8864f1a6a8a",
+        "files": {
+          "user1.bin": {
+            "file": "artifacts/autoflash-bridge-esp8266-5.0.0-user1.bin",
+            "link": "0x1000",
+            "size": 296276,
+            "sha256": "2097b3b00147162d382c60f5627b1efd42b1e481147c1c7d12a0f4b930080c4a"
+          },
+          "user2.bin": {
+            "file": "artifacts/autoflash-bridge-esp8266-5.0.0-user2.bin",
+            "link": "0x81000",
+            "size": 296276,
+            "sha256": "b2fd42649c9331ab576fef73fbfd3a576295df0ec6357bb4614d27dccefe7997"
+          },
+          "high.bin": {
+            "file": "artifacts/autoflash-bridge-esp8266-5.0.0-high.bin",
+            "link": "0xad000",
+            "size": 294436,
+            "sha256": "49af88da6ca6d101fb57314b646f10ebd137b202fb3f733c3fe3264aafea684e"
+          },
+          "user1-e9.bin": {
+            "file": "artifacts/autoflash-bridge-esp8266-5.0.0-user1-e9.bin",
+            "link": "0x1000",
+            "size": 296288,
+            "sha256": "93206ad26acf921ac5b63e23aa1ccebfe63f367d6fd9000ccc205b90003e0d7d"
+          }
+        }
       }
     },
     "sonoff-s60": {

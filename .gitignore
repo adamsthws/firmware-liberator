@@ -61,6 +61,10 @@ __pycache__/
 !artifacts/autoflash-bridge-bk7238-5.0.0.rbl
 !artifacts/tasmota-settings-template-esp8266-15.6.0.0.bin
 !artifacts/esphome-sonoff-s20-imprintable-2026.10.0-1.bin
+!artifacts/autoflash-bridge-esp8266-5.0.0-user1.bin
+!artifacts/autoflash-bridge-esp8266-5.0.0-user2.bin
+!artifacts/autoflash-bridge-esp8266-5.0.0-high.bin
+!artifacts/autoflash-bridge-esp8266-5.0.0-user1-e9.bin
 
 # Answers for unattended runs: the eWeLink password, perhaps sudo's (see .env.example).
 .env

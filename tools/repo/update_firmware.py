@@ -44,11 +44,13 @@
         the same for the BK7238: its bridge, built on LibreTiny from this
         repository's sources, the rt_ota image the stock updater installs
 
-    python3 tools/repo/update_firmware.py esp8266 [tasmota] [template]
+    python3 tools/repo/update_firmware.py esp8266 [tasmota] [template] [bridge]
         the same for the ESP8266: official Tasmota's ESP8266 files (its full
         build, lite build and the full one compressed) pinned from the release
         the ESP32-C3's are, each checked as the route writes it, which the
-        tasmota command pins with the rest; and its settings template
+        tasmota command pins with the rest; its settings template; and its
+        bridge, the installer, built on the RTOS SDK from this repository's
+        sources (firmware/helper/esp8266/build.sh), each of its links
 
     python3 tools/repo/update_firmware.py retire
         take out of artifacts/ what no part publishes any more (RETIRED): each
@@ -1289,7 +1291,7 @@ def check_esp8266_tasmota(files: dict[str, bytes]) -> None:
     installer, which L2 uploads to the full build on the way back to
     Sonoff's firmware (sonoff.installer_room_refusal). Where the full build
     ends against the installer's high link is the run's to check: the link
-    is the installer build's (build.json)."""
+    is the installer build's (its pin, or a build of your own)."""
     from tools.autoflash.routes.esp8266 import sonoff   # it builds on the routes
     from tools.espressif import esp8266_boot, esp8266_tasmota
     for key in ("app", "lite"):
@@ -1411,6 +1413,48 @@ def bridge_version() -> str:
     """The one version both families' helpers carry (core/helper_core.h)."""
     header = (BRIDGE_SOURCE / "core/helper_core.h").read_text(encoding="utf-8")
     return re.search(r'^#define BRIDGE_VERSION "([^"]+)"$', header, re.MULTILINE).group(1)
+
+
+# The helper on the ESP8266: one source linked three times, and user1's link
+# as eboot starts it, each a file of its own (routes/esp8266/images.py), built
+# by firmware/helper/esp8266/build.sh in its own image on the RTOS SDK at the
+# commit its Dockerfile pins, the same bytes whenever it is made. Pinned under
+# the chip's "bridge" as the build records them (build.json), each file under
+# "files" by its name in the build, published named by the rule with that
+# name's stem after the version.
+ESP8266_BRIDGE_BUILD = ROOT / "firmware/helper/esp8266/build.sh"
+ESP8266_SDK = re.compile(r"^ARG SDK_COMMIT=([0-9a-f]{40})$", re.MULTILINE)
+
+
+def esp8266_bridge(pins: dict[str, Any]) -> None:
+    """The installer eWeLink's update sends an ESP8266 device, which Sonoff's
+    updater writes into the app slot it is not running from: every link,
+    checked as a run checks it before sending it (images.checked)."""
+    chip = chips.ESP8266
+    out = FIRMWARE_BUILD_CACHE / f"bridge-{chip.key}"
+    shutil.rmtree(out, ignore_errors=True)
+    print(f"  building the {chip.label} bridge (minutes; a first build makes its image)...")
+    done = subprocess.run([str(ESP8266_BRIDGE_BUILD), str(out)], capture_output=True, text=True, check=False)
+    if done.returncode:
+        raise UpdateError(f"the {chip.label} bridge did not build:\n{done.stdout[-2000:]}{done.stderr[-2000:]}")
+    try:
+        record = json.loads((out / esp8266_images.RECORD).read_text(encoding="utf-8"))
+        found = esp8266_images.checked(record, lambda name: out / name, esp8266_images.RECORD,
+                                       esp8266_images.LAYOUTS["esp8266-1m"], f"build in {out}")
+    except (OSError, ValueError, Abort) as exc:
+        raise UpdateError(str(exc)) from exc
+    if found.version != bridge_version():
+        raise UpdateError(f"the {chip.label} bridge says {found.version}, not the core's {bridge_version()}")
+    sdk = ESP8266_SDK.search((ESP8266_BRIDGE_BUILD.parent / "build.Dockerfile").read_text(encoding="utf-8")).group(1)
+    section = espressif_section(pins, chip.key)
+    files = dict(section.get("bridge", {}).get("files", {}))
+    for name, link in found.links.items():
+        publish(files, name, chip_file(chip, "bridge", version=found.version, suffix=f"-{name}"), link.data,
+                {"link": f"0x{link.at:x}"})
+    section["bridge"] = {"version": found.version, "links_end": f"0x{found.links_end:x}", "rtos_sdk": sdk,
+                         "files": files}
+    high = found.links[esp8266_images.HIGH]
+    print(f"  bridge {found.version}: its high link at 0x{high.at:x}, {len(high.data):,} bytes")
 
 
 def linked_at_the_app(firmware: bytes) -> bool:
@@ -1591,7 +1635,7 @@ ESP32_PARTS = {"tables": esp32_tables, "template": esp32_template, "tasmota": es
                "bootloader": esp32_bootloader}
 ESP32C3_PARTS = {"bridge": esp32c3_bridge}
 BK7238_PARTS = {"bridge": bk7238_bridge}
-ESP8266_PARTS = {"tasmota": esp8266_tasmota, "template": esp8266_template}
+ESP8266_PARTS = {"tasmota": esp8266_tasmota, "template": esp8266_template, "bridge": esp8266_bridge}
 CHIP_PARTS = {"esp32": ESP32_PARTS, "esp32c3": ESP32C3_PARTS, "bk7238": BK7238_PARTS, "esp8266": ESP8266_PARTS}
 # Each chip's family, the part of firmware.json its pins are in.
 CHIP_FAMILY = {"esp32": "espressif", "esp32c3": "espressif", "bk7238": "beken", "esp8266": "espressif"}
@@ -1736,9 +1780,12 @@ def command_chip(args: argparse.Namespace) -> int:
 
 def file_pins(sections: dict[str, Any]) -> list[dict[str, Any]]:
     """Each pin of firmware.json's sections (by owner, then key) that names a
-    file and its SHA-256: a source's hash alone is none."""
-    return [pin for section in sections.values() for pin in section.values()
-            if isinstance(pin, dict) and {"file", "sha256"} <= pin.keys()]
+    file and its SHA-256, and each such file of a pin of several (its
+    "files", as the ESP8266's bridge's links): a source's hash alone is
+    none, nor official Tasmota's files, fetched by name."""
+    pins = [pin for section in sections.values() for pin in section.values() if isinstance(pin, dict)]
+    return [entry for pin in pins for entry in (pin, *pin.get("files", {}).values())
+            if isinstance(entry, dict) and {"file", "sha256"} <= entry.keys()]
 
 
 def with_pinned_hashes(readme: str, sections: dict[str, Any]) -> str:
@@ -1857,12 +1904,11 @@ def check_esp8266_esphome(image: bytes, label: str, needles: list[bytes]) -> Non
 def esp8266_room(kind: kinds.Kind, image: bytes, label: str) -> str:
     """What `image` leaves in front of the links the installer writes it raw
     from, as the route checks it at A5 (routes/esp8266/esphome.py): beside
-    an update of its own the same size (esphome.update_room), and, where
-    the installer's build is named (routes/esp8266/images.HELPER_BUILD), in
-    front of the lower of user2's start and the high link
-    (esphome.lowest_link); refused (UpdateError) where either is too little.
-    The installer is not published yet, so the route checks it again at run
-    time."""
+    an update of its own the same size (esphome.update_room), and in front
+    of the lower of user2's start and the published installer's high link
+    (esphome.lowest_link; a build of your own where
+    routes/esp8266/images.HELPER_BUILD names one); refused (UpdateError)
+    where either is too little."""
     from tools.autoflash.routes.esp8266 import esphome as esp8266_esphome   # it builds on the routes
     end = len(plans.padded(image))
     layout = esp8266_images.LAYOUTS[kind.layout]
@@ -1874,9 +1920,6 @@ def esp8266_room(kind: kinds.Kind, image: bytes, label: str) -> str:
         raise UpdateError(f"{label} ends at 0x{end:x}, too far for an update of its own the same size, staged in "
                           f"front of 0x{esp8266_esphome.UPDATE_END[layout.size]:x}")
     beside = f"{spare:,} bytes spare beside an update of its own"
-    if not os.environ.get(esp8266_images.HELPER_BUILD):
-        return (f"ends at 0x{end:x}, {beside}; name the installer's build ({esp8266_images.HELPER_BUILD}) for the "
-                "room in front of the links it is written from, which the route checks at run time")
     try:
         link, name = esp8266_esphome.lowest_link(esp8266_images.build(layout))
     except Abort as exc:
@@ -2245,7 +2288,8 @@ def main(argv: list[str] | None = None) -> int:
         args.run = command_esphome_every
     elif args.command == "esphome" and args.device:
         args.run = command_esphome_beken if args.device in BEKEN_BUILDS else command_esphome_kind
-    if shutil.which("docker") is None and args.command in ("esphome", "openbeken", "esp32", "esp32c3", "bk7238"):
+    if shutil.which("docker") is None and args.command in ("esphome", "openbeken", "esp32", "esp32c3", "bk7238",
+                                                           "esp8266"):
         print("Firmware is built in Docker images: Docker is needed.", file=sys.stderr)
         return 2
     try:

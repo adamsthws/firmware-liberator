@@ -72,8 +72,10 @@ ALL = (ESP32C3, ESP32)
 # The Sonoff S20's: no ESP-IDF image, bootloader or partition table, so a
 # route of its own (tools/autoflash/routes/esp8266/), not one of ALL. What it
 # shares with them is official Tasmota - its release, pinned in firmware.json
-# beside theirs, and the settings record Tasmota starts on, of its own chip
-# family (config_version 0) - fetched into a bundle folder of its own.
+# beside theirs, the settings record Tasmota starts on, of its own chip
+# family (config_version 0) - fetched into a bundle folder of its own - and
+# the bridge, pinned as theirs is but a file for each of its links
+# (routes/esp8266/images.py).
 ESP8266 = Chip("esp8266", "ESP8266", None, 0x0, "tasmota", "tasmota-esp8266", 0)
 
 
