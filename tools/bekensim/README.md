@@ -242,9 +242,15 @@ the counterpart of one of that emulator's patches where it had one.
   true. Twelve self-test cases that hang on timing alone are re-recorded,
   each with why.
 - **`0026-self-test-known-failures-reported-as-known`** (Python's 0009):
-  the two cases the new timing fails, on firmware races (the Zengge ZJ21412
-  bulb, the Dreo fan), are named in `tests/testcase_moved.cpp` with why.
-  They still run; the run fails only on another case.
+  the two cases the new timing fails (the Zengge ZJ21412 bulb, the Dreo
+  fan) are named in `tests/testcase_moved.cpp` with why. They still run;
+  the run fails only on another case. Both pass with `EMU_IDLE_SKIP=0`
+  (checked 1 December 2026), so the cause is likely the emulator's, not
+  the firmware's alone: with idle skipping, every tick lands at the same
+  phase, which something phase-sensitive - most likely the BLE core's
+  model, which both cases run - trips over. Turning off only the BLE
+  sleep-clock correction fixed the fan, not the bulb. Not offered upstream
+  until that is found.
 - **`0028-beken-several-peers-unheard-frames-unacknowledged`** (Python's
   0006 and 0007): the Beken backend on the shared air (`WifiAir`, 0015):
   each peer attached beside the first, the home network's; and a unicast
