@@ -832,11 +832,11 @@ class Esp8266TasmotaTests(unittest.TestCase):
         files["update"] = gzip.compress(files["app"], compresslevel=0)
         uf.check_esp8266_tasmota(files)
 
-    def test_the_full_build_must_leave_the_installer_room(self):
+    def test_the_full_build_must_leave_the_pinned_installer_room(self):
         from tools.autoflash.routes.esp8266 import sonoff
         from tools.espressif import esp8266_tasmota
-        # The longest build that leaves INSTALLER_MOST, and a sector more.
-        app = esp8266_tasmota.UPLOAD_END - esp8266_tasmota.UPLOAD_GAP - sonoff.INSTALLER_MOST
+        # The longest build that leaves the pinned installer's upload, and a sector more.
+        app = esp8266_tasmota.UPLOAD_END - esp8266_tasmota.UPLOAD_GAP - sonoff.pinned_installer_upload_size()
         uf.check_esp8266_tasmota(self.files(app=app))
         with self.assertRaisesRegex(uf.UpdateError, r"^tasmota.bin: .* short of the installer's .*: see "
                                     r"docs/espressif-research.md, 'Room for an upload to Tasmota \(ESP8266\)'"):
@@ -995,20 +995,24 @@ class Esp8266BridgeTests(unittest.TestCase):
     each link published and pinned under the chip's bridge as the build
     records it. Made-up images; build.sh is not run."""
 
-    def publish(self, version: str = "5.0.0") -> tuple[Path, dict]:
+    def publish(self, version: str = "5.0.0", e9: int | None = 296_288, app: int = 667_056) -> tuple[Path, dict]:
+        """`e9`, the length of the build's user1-e9.bin; `app`, of the pinned
+        Tasmota's full build (16.0.0's, leaving 356,352 bytes for an upload)."""
         from tests.autoflash.routes.esp8266.test_images import write_build
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         root = Path(folder.name)
         (root / "artifacts").mkdir()
-        (root / "artifacts" / "firmware.json").write_text(json.dumps({"espressif": {}}), encoding="utf-8")
+        tasmota = {"version": "16.0.0", "files": {"app": {"name": "tasmota.bin", "size": app}}}
+        (root / "artifacts" / "firmware.json").write_text(json.dumps({"espressif": {"esp8266": {"tasmota": tasmota}}}),
+                                                          encoding="utf-8")
         (root / "artifacts" / "SHA256SUMS").write_text("", encoding="utf-8")
         (root / ".gitignore").write_text("!artifacts/firmware.json\n", encoding="utf-8")
 
         def build(command, **_kwargs):
             out = Path(command[1])
             out.mkdir(parents=True)
-            self.files = write_build(out)
+            self.files = write_build(out, e9=e9)
             record = json.loads((out / "build.json").read_text(encoding="utf-8"))
             (out / "build.json").write_text(json.dumps({**record, "version": version}), encoding="utf-8")
             return subprocess.CompletedProcess(command, 0, "", "")
@@ -1041,6 +1045,25 @@ class Esp8266BridgeTests(unittest.TestCase):
     def test_a_build_at_another_version_than_the_cores_is_refused(self):
         with self.assertRaisesRegex(uf.UpdateError, "says 5.0.1, not the core's 5.0.0"):
             self.publish(version="5.0.1")
+
+    def test_a_build_whose_upload_at_l2_the_pinned_tasmota_leaves_no_room_for_is_refused(self):
+        # tasmota-sensors 16.0.0 leaves 282,624 bytes; the upload is eboot's
+        # sector, the e9 image padded to a sector, then the Wi-Fi sector.
+        self.publish(e9=282_624 - 2 * 4096, app=739_088)
+        with self.assertRaisesRegex(uf.UpdateError, r"^the ESP8266 bridge 5.0.0: Tasmota's 739,088-byte build "
+                                    r"leaves 282,624 bytes .* 4,096 short of the installer's 286,720 .*: see "
+                                    r"docs/espressif-research.md, 'Room for an upload to Tasmota \(ESP8266\)'"):
+            self.publish(e9=282_624 - 2 * 4096 + 1, app=739_088)
+
+    def test_a_build_without_user1s_e9_image_is_refused(self):
+        with self.assertRaisesRegex(uf.UpdateError, "has no user1-e9.bin"):
+            self.publish(e9=None)
+
+    def test_a_build_whose_e9_image_is_past_where_the_installer_finds_its_wifi_is_refused(self):
+        from tools.autoflash.routes.esp8266 import images
+        self.publish(e9=images.E9_MOST, app=0)
+        with self.assertRaisesRegex(uf.UpdateError, "user1-e9.bin is 323,585 bytes, over the 323,584"):
+            self.publish(e9=images.E9_MOST + 1, app=0)
 
 
 class SettingsTemplateTests(unittest.TestCase):

@@ -1281,17 +1281,37 @@ def esp32_tasmota(pins: dict[str, Any]) -> None:
     print(f"  Tasmota {release['version']}: pinned")
 
 
+def esp8266_installer_spare(app_size: int, upload: int, what: str) -> int:
+    """The bytes the full Tasmota build of `app_size` bytes leaves to spare
+    past the installer's `upload` at L2 (sonoff.installer_room_refusal),
+    which each must leave the other at a bump of either; refused
+    (UpdateError, `what` naming the file bumped) where it leaves too little."""
+    from tools.autoflash.routes.esp8266 import sonoff   # it builds on the routes
+    from tools.espressif import esp8266_tasmota
+    refusal = sonoff.installer_room_refusal(app_size, upload)
+    if refusal:
+        raise UpdateError(f"{what}: {refusal}")
+    return esp8266_tasmota.upload_room(app_size) - upload
+
+
+def say_esp8266_installer_spare(spare: int) -> None:
+    from tools.autoflash.routes.esp8266 import sonoff   # it builds on the routes
+    print(f"  It leaves the installer {spare:,} bytes spare at L2"
+          + (f", under {sonoff.INSTALLER_ROOM_MARGIN:,}: the unit tests will say so; see {sonoff.ROOM_DOCS}"
+             if spare < sonoff.INSTALLER_ROOM_MARGIN else ""))
+
+
 def check_esp8266_tasmota(files: dict[str, bytes]) -> None:
     """Official Tasmota's ESP8266 files (tasmota_release.ESP8266_FILES) as the
     route writes them (tools/autoflash/routes/esp8266/tasmota.py): the full
     build and the lite one each eboot's sector, then the app at 0x1000;
     the lite one ending below user2, where the installer runs for option A;
     the update the full build compressed, and room for lite's web page to
-    stage it (esp8266_tasmota.upload_room); and room for the
+    stage it (esp8266_tasmota.upload_room); and room for the pinned
     installer, which L2 uploads to the full build on the way back to
-    Sonoff's firmware (sonoff.installer_room_refusal). Where the full build
-    ends against the installer's high link is the run's to check: the link
-    is the installer build's (its pin, or a build of your own)."""
+    Sonoff's firmware (esp8266_installer_spare). Where the full build ends
+    against the installer's high link is the run's to check: the link is
+    the installer build's (its pin, or a build of your own)."""
     from tools.autoflash.routes.esp8266 import sonoff   # it builds on the routes
     from tools.espressif import esp8266_boot, esp8266_tasmota
     for key in ("app", "lite"):
@@ -1313,23 +1333,22 @@ def check_esp8266_tasmota(files: dict[str, bytes]) -> None:
     if len(files["update"]) > esp8266_tasmota.upload_room(len(files["lite"])):
         raise UpdateError(f"{ESP8266_FILES['lite']} has no room to stage {ESP8266_FILES['update']} in front of its "
                           f"settings at 0x{ESP8266_SETTINGS_AT:x}")
-    refusal = sonoff.installer_room_refusal(len(files["app"]))
-    if refusal:
-        raise UpdateError(f"{ESP8266_FILES['app']}: {refusal}")
+    try:
+        upload = sonoff.pinned_installer_upload_size()
+    except Abort as exc:
+        raise UpdateError(str(exc)) from exc
+    esp8266_installer_spare(len(files["app"]), upload, ESP8266_FILES["app"])
 
 
 def esp8266_tasmota(pins: dict[str, Any]) -> None:
     """Official Tasmota's ESP8266 files, of the release the ESP32-C3's are
     pinned to, checked as the route writes them (check_esp8266_tasmota)."""
     from tools.autoflash.routes.esp8266 import sonoff   # it builds on the routes
-    from tools.espressif import esp8266_tasmota
     release, files = follow_esp32c3_tasmota(pins, chips.ESP8266, ESP8266_FILES, check_esp8266_tasmota)
     print(f"  Tasmota {release['version']}: pinned; the full build ends at 0x{len(files['app']):x}, which the "
           "installer's high link must start past")
-    spare = esp8266_tasmota.upload_room(len(files["app"])) - sonoff.INSTALLER_MOST
-    print(f"  It leaves the installer {spare:,} bytes spare at L2"
-          + (f", under {sonoff.INSTALLER_ROOM_MARGIN:,}: the unit tests will say so; see {sonoff.ROOM_DOCS}"
-             if spare < sonoff.INSTALLER_ROOM_MARGIN else ""))
+    say_esp8266_installer_spare(esp8266_installer_spare(len(files["app"]), sonoff.pinned_installer_upload_size(),
+                                                        ESP8266_FILES["app"]))
 
 
 # The Tasmota of each chip but the ESP32-C3's, by its section in firmware.json:
@@ -1429,7 +1448,9 @@ ESP8266_SDK = re.compile(r"^ARG SDK_COMMIT=([0-9a-f]{40})$", re.MULTILINE)
 def esp8266_bridge(pins: dict[str, Any]) -> None:
     """The installer eWeLink's update sends an ESP8266 device, which Sonoff's
     updater writes into the app slot it is not running from: every link,
-    checked as a run checks it before sending it (images.checked)."""
+    checked as a run checks it before sending it (images.checked), and its
+    upload at L2 above the pinned Tasmota (esp8266_installer_spare)."""
+    from tools.autoflash.routes.esp8266 import sonoff   # it builds on the routes
     chip = chips.ESP8266
     out = FIRMWARE_BUILD_CACHE / f"bridge-{chip.key}"
     shutil.rmtree(out, ignore_errors=True)
@@ -1445,8 +1466,15 @@ def esp8266_bridge(pins: dict[str, Any]) -> None:
         raise UpdateError(str(exc)) from exc
     if found.version != bridge_version():
         raise UpdateError(f"the {chip.label} bridge says {found.version}, not the core's {bridge_version()}")
-    sdk = ESP8266_SDK.search((ESP8266_BRIDGE_BUILD.parent / "build.Dockerfile").read_text(encoding="utf-8")).group(1)
+    try:
+        upload = sonoff.installer_upload_size(found)
+    except Abort as exc:
+        raise UpdateError(str(exc)) from exc
     section = espressif_section(pins, chip.key)
+    tasmota = section.get("tasmota")
+    what = f"the {chip.label} bridge {found.version}"
+    spare = esp8266_installer_spare(tasmota["files"]["app"]["size"], upload, what) if tasmota else None
+    sdk = ESP8266_SDK.search((ESP8266_BRIDGE_BUILD.parent / "build.Dockerfile").read_text(encoding="utf-8")).group(1)
     files = dict(section.get("bridge", {}).get("files", {}))
     for name, link in found.links.items():
         publish(files, name, chip_file(chip, "bridge", version=found.version, suffix=f"-{name}"), link.data,
@@ -1455,6 +1483,8 @@ def esp8266_bridge(pins: dict[str, Any]) -> None:
                          "files": files}
     high = found.links[esp8266_images.HIGH]
     print(f"  bridge {found.version}: its high link at 0x{high.at:x}, {len(high.data):,} bytes")
+    if spare is not None:
+        say_esp8266_installer_spare(spare)
 
 
 def linked_at_the_app(firmware: bytes) -> bool:

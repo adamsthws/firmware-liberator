@@ -228,29 +228,35 @@ class Esp8266InstallerPinTests(unittest.TestCase):
 
 
 class Esp8266InstallerRoomTests(unittest.TestCase):
-    """The way back from Tasmota to Sonoff's firmware (L2) uploads the
-    installer to the Tasmota this project pinned, which must leave it room
-    (routes/esp8266/sonoff.installer_room_refusal): a Tasmota bump that
+    """The way back from Tasmota to Sonoff's firmware (L2) uploads the pinned
+    installer, as a run reads it (routes/esp8266/images.published), to the
+    Tasmota this project pinned, which must leave it room
+    (routes/esp8266/sonoff.installer_room_refusal): a bump of either that
     leaves too little fails here, before a device does."""
 
     APP = ESPRESSIF[chips.ESP8266.key]["tasmota"]["files"]["app"]["size"]
 
-    def test_the_pinned_tasmota_leaves_the_installer_room(self):
+    def upload(self) -> int:
         from tools.autoflash.routes.esp8266 import sonoff
-        refusal = sonoff.installer_room_refusal(self.APP)
+        return sonoff.pinned_installer_upload_size()
+
+    def test_the_pinned_tasmota_leaves_the_pinned_installer_room(self):
+        from tools.autoflash.routes.esp8266 import sonoff
+        refusal = sonoff.installer_room_refusal(self.APP, self.upload())
         self.assertIsNone(refusal, refusal)
 
-    def test_the_pinned_tasmota_leaves_the_installer_room_to_spare(self):
+    def test_the_pinned_tasmota_leaves_the_pinned_installer_room_to_spare(self):
         # The warning: room to spare under INSTALLER_ROOM_MARGIN is not yet a
         # failure at L2, but the next bump may be.
         from tools.autoflash.routes.esp8266 import sonoff
         from tools.espressif import esp8266_tasmota
-        spare = esp8266_tasmota.upload_room(self.APP) - sonoff.INSTALLER_MOST
+        upload = self.upload()
+        spare = esp8266_tasmota.upload_room(self.APP) - upload
         self.assertGreaterEqual(
             spare, sonoff.INSTALLER_ROOM_MARGIN,
-            f"the pinned Tasmota ({self.APP:,} bytes) leaves the installer only {spare:,} bytes to spare at L2, under "
-            f"{sonoff.INSTALLER_ROOM_MARGIN:,}, the margin kept so a bump that nearly fills it is noticed; see "
-            f"{sonoff.ROOM_DOCS}")
+            f"the pinned Tasmota ({self.APP:,} bytes) leaves the pinned installer's {upload:,}-byte upload only "
+            f"{spare:,} bytes to spare at L2, under {sonoff.INSTALLER_ROOM_MARGIN:,}, the margin kept so a bump "
+            f"that nearly fills it is noticed; see {sonoff.ROOM_DOCS}")
 
 
 # ESPHome reads a current transformer as one from 2026.11.0 (esphome#7836,

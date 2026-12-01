@@ -206,18 +206,43 @@ def chip_of(info: dict[str, str]) -> tuple[int, int]:
 def installer_image(ctx: Context, eboot: bytes) -> bytes:
     """What Tasmota or ESPHome is sent: `eboot`, the sector the device runs,
     then the installer's e9 image eboot starts at 0x1000, the Wi-Fi this
-    run holds in the sector trailing it (helper_protocol.with_wifi), where
-    the installer started by eboot reads it. In memory only: it holds the
-    password."""
-    found = images.build(helper.layout_of(ctx))
+    run holds in the sector trailing it (installer_upload). In memory only:
+    it holds the password."""
+    e9 = installer_e9(images.build(helper.layout_of(ctx)))
+    ssid, password = ctx.wifi(why=["The installer, which takes the firmware's place, joins your Wi-Fi with it."])
+    return installer_upload(eboot, e9, ssid, password)
+
+
+def installer_e9(found: images.Build) -> bytes:
+    """The installer's e9 image in `found`, which eboot starts at 0x1000;
+    NothingWritten where the build has none."""
     if images.USER1_E9 not in found.links:
         raise NothingWritten(f"the installer's build has no {images.USER1_E9}, which eboot starts. Nothing has "
                              "been written")
-    ssid, password = ctx.wifi(why=["The installer, which takes the firmware's place, joins your Wi-Fi with it."])
+    return found.links[images.USER1_E9].data
+
+
+def installer_upload(eboot: bytes, e9: bytes, ssid: str, password: str) -> bytes:
+    """`eboot`, then `e9` padded to a sector, then the Wi-Fi sector
+    (helper_protocol.with_wifi), where the installer started by eboot reads
+    it: what L2 and X3 upload."""
     try:
-        return helper_protocol.with_wifi(eboot + found.links[images.USER1_E9].data, ssid, password)
+        return helper_protocol.with_wifi(eboot + e9, ssid, password)
     except ValueError as exc:
         raise NothingWritten(f"the installer cannot be prepared: {exc}") from exc
+
+
+def installer_upload_size(found: images.Build) -> int:
+    """How many bytes L2 uploads with the installer build `found`: the
+    length of installer_upload's, an eboot sector and made-up Wi-Fi in place
+    of the device's (they do not change its length)."""
+    return len(installer_upload(bytes(SECTOR), installer_e9(found), "made-up-network", ""))
+
+
+def pinned_installer_upload_size() -> int:
+    """installer_upload_size of the build a run sends, the one published in
+    artifacts/ (images.published): Abort where it cannot be used."""
+    return installer_upload_size(images.published(images.LAYOUTS["esp8266-1m"]))
 
 
 # What the device answers as while the run looks for it (first_answer).
@@ -293,31 +318,25 @@ def answered(ctx: Context) -> dict[str, Any]:
 
 # Tries at sending the installer to Tasmota (tasmota.SENDS).
 SENDS = tasmota.SENDS
-# The most L2 uploads (installer_image): eboot's sector, then user1's e9
-# image, which the installer reads its Wi-Fi past only where it ends a
-# sector short of LINK_MOST (the helper's layout_startup), then that Wi-Fi
-# sector. L2's room is held to this bound, not the published build's size,
-# so a rebuilt installer never outgrows a pinned Tasmota
-# (installer_room_refusal); 5.0.0's upload is 307,200 bytes.
-INSTALLER_MOST = SECTOR + images.LINK_MOST
-# Room the pinned Tasmota is to leave past INSTALLER_MOST, so a bump that
-# nearly fills it is noticed before one that does not fit
-# (tests/repo/test_firmware_pins.py).
+# Room the pinned Tasmota is to leave past the pinned installer's upload
+# (pinned_installer_upload_size), so a bump of either that nearly fills it
+# is noticed before one that does not fit (tests/repo/test_firmware_pins.py).
 INSTALLER_ROOM_MARGIN = 0x4000
 # Where to read on when the pinned Tasmota leaves the installer too little room.
 ROOM_DOCS = "docs/espressif-research.md, 'Room for an upload to Tasmota (ESP8266)'"
 
 
-def installer_room_refusal(app_size: int, upload: int = INSTALLER_MOST) -> str | None:
+def installer_room_refusal(app_size: int, upload: int) -> str | None:
     """Why a Tasmota whose image is `app_size` bytes leaves too little room
-    for an `upload` of the installer to its web page (esp8266_tasmota.upload_room),
-    or None where it fits: the guard on the Tasmota this project pins."""
+    for the installer's `upload` (installer_upload_size) to its web page
+    (esp8266_tasmota.upload_room), or None where it fits: the guard on the
+    Tasmota and the installer this project pins, each held to the other."""
     room = esp8266_tasmota.upload_room(app_size)
     if upload <= room:
         return None
     return (f"Tasmota's {app_size:,}-byte build leaves {room:,} bytes for an upload to its web page, "
             f"{upload - room:,} short of the installer's {upload:,} that L2 sends it: see {ROOM_DOCS}: gzip the "
-            "installer at L2, or keep the previous Tasmota")
+            "installer at L2, or keep the previous Tasmota or installer")
 
 
 # Said where Tasmota refused the last send, after a restart, "Not enough
