@@ -122,9 +122,13 @@ check.
   on with it on every move, whatever bootloader the device had. Leaving
   Tasmota, the next firmware and Sonoff's layout are written in one go, the
   table last, so a TH Elite, Dual R3 or BASICR4 no longer passes through a
-  temporary layout. Every device an earlier release finished on ESPHome or
-  Tasmota moves this way, as does one on ESPHome or Tasmota another tool put
-  there, on the layouts this tool knows. A move stopped part way carries on,
+  temporary layout. When Tasmota's safeboot refuses the installer - as it
+  does the upload after one cut part way, saying "Not enough space" - it is
+  restarted and the installer sent again, up to three times in all, a
+  refusal straight after a cut upload not counted among them. Every
+  device an earlier release finished on ESPHome or Tasmota moves this way,
+  as does one on ESPHome or Tasmota another tool put there, on the layouts
+  this tool knows. A move stopped part way carries on,
   from this computer or another, as a conversion does; with no backup on
   this computer, going back to Sonoff's firmware uses the identity the
   installer reads off the device, or your eWeLink account's record of it,

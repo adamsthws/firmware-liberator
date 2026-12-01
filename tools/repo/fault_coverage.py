@@ -35,9 +35,10 @@ NOT_EVERYWHERE: dict[str, tuple[tuple[str, ...], str]] = {
     "badimage-restart": (("conversion", "beken"), "the run restarting the device to send a refused image afresh, "
                                                   "past its own sends (runner.GO_BACK_LIMIT): no Espressif step is "
                                                   "sent back to (errors.GoBack) - the helper refuses a spoilt block "
-                                                  "or copy of itself at once and is sent it again (S1, I1), and an "
-                                                  "image ESPHome's update or Tasmota's safeboot refuses is sent again "
-                                                  "or stops the run there (X3, L2) - and a readout's refused reader "
+                                                  "or copy of itself at once and is sent it again (S1, I1), an image "
+                                                  "Tasmota's safeboot refuses is sent again from a restart of it "
+                                                  "within the run (L2), and one ESPHome's update refuses stops the "
+                                                  "run there (X3) - and a readout's refused reader "
                                                   "ends it on either family, the device on Sonoff's firmware; the "
                                                   "next sends it again (badimage-once)"),
     "bootloop-fallback": (("conversion", "espressif"), f"Tasmota's boot-loop module: {TASMOTA}; {FIRST_STAGE}"),

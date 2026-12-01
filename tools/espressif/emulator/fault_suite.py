@@ -783,8 +783,10 @@ FALLBACK_STEPS = {"C3", "S1", "X3", "L2", "I2"}
 # (S1), whose block the helper refuses and is sent again at once; on S1 the
 # helper's copy of itself, where it moves first, which it refuses whole; and
 # the helper itself as a move sends it (X3, L2), which ESPHome's update or
-# Tasmota's safeboot refuses whole (badimage-once), the run stopping there or
-# sending it again. As the Beken suite's, the image is spoilt in the first run.
+# Tasmota's safeboot refuses whole (badimage-once): from ESPHome the run stops
+# there and the next sends it again; from Tasmota the run restarts the
+# safeboot and sends it again itself (onward.upload_to_safeboot). As the
+# Beken suite's, the image is spoilt in the first run.
 BAD_IMAGE_STEPS = {"S1", "I1", "X3", "L2"}
 # Faults just begun and nearly done at the riskiest steps - 10% and 90% of
 # their data moved - and two in a row there: where a firmware is replaced

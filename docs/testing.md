@@ -578,7 +578,7 @@ tool's own by a unit test.
 | `diskfull` | the disk filling during the backup (C3): the run must never go on without all of it (FAIL-BAD-BACKUP) |
 | `fallback` | the device falls back to its own setup network and the person joins it unasked: the run must find it there and carry on |
 | `token-login` | at C2, the eWeLink account signed in to again beside the run: each login ends the one before |
-| `badimage-once` | at S1, the helper's copy of itself sent spoilt where it moves first (`--simulate-bad-image S1`), which it refuses whole, and the run sends it again, whole (`helper.upload_helper`); else, at S1 and I1, a block of Safeboot or ESPHome sent spoilt, which the helper refuses by its hash and the run sends again at once (NOT-FIRED if it was never sent spoilt) |
+| `badimage-once` | at S1, the helper's copy of itself sent spoilt where it moves first (`--simulate-bad-image S1`), which it refuses whole, and the run sends it again, whole (`helper.upload_helper`); else, at S1 and I1, a block of Safeboot or ESPHome sent spoilt, which the helper refuses by its hash and the run sends again at once; at X3 and L2, the helper as a move sends it, which ESPHome's update refuses whole, the run stopping there and the next sending it again, and Tasmota's safeboot refuses whole, the run restarting the safeboot and sending it again (`onward.upload_to_safeboot`) (NOT-FIRED if it was never sent spoilt) |
 
 A device that loses the home network raises its own at C3, S1, X3 and L2
 (the installer, after 45 s; at X3 and L2 as it starts, sent from ESPHome or

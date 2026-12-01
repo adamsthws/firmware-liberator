@@ -191,7 +191,8 @@ def step_helper_from_esphome(ctx: Context) -> dict[str, Any]:
         found = started(ctx, esphome.is_esphome)
         if found is not None:
             return first_answer(ctx, found, tasmota_layout=False) | {"seconds": seconds, "sends": attempt}
-        output.tell(f"    ESPHome is back without taking it: sending it again ({attempt + 1} of {SENDS}).")
+        if attempt < SENDS:
+            output.tell(f"    ESPHome is back without taking it: sending it again ({attempt + 1} of {SENDS}).")
     raise Abort(f"ESPHome did not take the installer, sent {SENDS} times. It runs as it did before")
 
 
@@ -214,17 +215,65 @@ def tasmota_layout_fits(ctx: Context) -> bool | None:
         raise NothingWritten(f"Tasmota did not say how its memory is laid out ({exc})") from exc
 
 
-def upload_to_safeboot(ctx: Context, image: bytes) -> None:
+# Said where the safeboot stops short of starting the installer: what an
+# upload cut part way left - app0's Tasmota partly written over - as true as
+# one refused whole, which writes nothing.
+SAFEBOOT_LEFT = ("The device runs Tasmota's safeboot, and the Tasmota it holds may be partly written over: "
+                 "running this tool again sends the installer again, or the safeboot's own page takes an image "
+                 "of Tasmota's")
+
+
+# What an upload to Tasmota's safeboot came to (upload_to_safeboot): taken,
+# its answer lost - cut part way, or taken as it went - or refused, the
+# safeboot restarted for the next.
+TAKEN, CUT, REFUSED = "taken", "cut", "refused"
+# Refusals of the helper that do not count against SENDS, at most, in one
+# step: each the send straight after one whose answer was lost, which may
+# have been cut part way and so latched the refusal (docs/espressif-research.md)
+# - that cut's after-effect, which the refusal clears, not a failure of its
+# own. One per cut, and at most this many, so cuts and refusals without end
+# still stop, after SENDS + UNCOUNTED_AT_MOST uploads at most.
+UNCOUNTED_AT_MOST = SENDS - 1
+
+
+def sent_times(uncounted: int) -> str:
+    """How many times the helper was sent, said as the run stops: SENDS, and
+    the refusals after a cut not counted (`uncounted`) beside them."""
+    return f"sent {SENDS} times" + (f" and refused {uncounted} more after a cut, not counted" if uncounted else "")
+
+
+def upload_to_safeboot(ctx: Context, image: bytes, attempt: int, after_cut: bool = False,
+                       uncounted: int = 0) -> str:
     """The helper uploaded to Tasmota's safeboot, which writes it into app0
-    and restarts into it once it is whole: refused, or cut off, the safeboot
-    stays as it was, Tasmota no longer in app0 where it went part way."""
+    and restarts into it once it is whole: what came of it (TAKEN, CUT,
+    REFUSED), `attempt` the send it counts as. One it refused
+    (UploadRefused), with tries left, it is restarted for
+    (tasmota.restart_safeboot), as F2 does: an upload of Tasmota's cut part
+    way leaves the next refused, "Not enough space" (docs/espressif-research.md);
+    that refusal clears it, and the restart makes sure. `after_cut`: this
+    send follows one cut, and a refusal of it, the cut's, is not counted
+    (UNCOUNTED_AT_MOST), the same send counted again after the restart.
+    Refused on the last try otherwise, the run stops, saying how many were
+    not counted before (`uncounted`)."""
     try:
         ctx.device.upload_image(HELPER_FILE, image, timeout=tasmota.UPLOAD_STALL)
     except UploadRefused as exc:
-        raise Abort(f"Tasmota's safeboot did not take the installer, refusing it ({exc.reason}): it runs as "
-                    "before, and its page takes Tasmota back") from exc
+        if after_cut:
+            output.tell(f"    Tasmota's safeboot refused the installer ({exc.reason}), as it does the send after "
+                        f"one cut part way: not counting that send, restarting it and sending again "
+                        f"({attempt} of {SENDS}).")
+        elif attempt == SENDS:
+            raise Abort(f"Tasmota's safeboot did not take the installer, {sent_times(uncounted)}, refusing it "
+                        f"the last ({exc.reason}). {SAFEBOOT_LEFT}") from exc
+        else:
+            output.tell(f"    Tasmota's safeboot refused the installer ({exc.reason}): restarting it and sending "
+                        f"again ({attempt + 1} of {SENDS}).")
+        tasmota.restart_safeboot(ctx, exc, SAFEBOOT_LEFT)
+        return REFUSED
     except errors.NETWORK_ERRORS as exc:
         output.say(f"    The upload's answer did not come ({exc}): the safeboot may have taken it.")
+        return CUT
+    return TAKEN
 
 
 def step_helper_from_tasmota(ctx: Context) -> dict[str, Any]:
@@ -238,7 +287,8 @@ def step_helper_from_tasmota(ctx: Context) -> dict[str, Any]:
     moves rely on where Tasmota's does - asked of Tasmota before anything is
     written (tasmota_layout_fits); a device on its safeboot already (a try
     cut off, or Tasmota missing) is asked once the helper runs, which hands
-    it back to the safeboot on any other (first_answer)."""
+    it back to the safeboot on any other (first_answer). Sent up to SENDS
+    times, a refusal straight after a cut not counted (UNCOUNTED_AT_MOST)."""
     found = helper_running(ctx)
     if found is not None:
         output.say("The device runs the installer already.")
@@ -250,10 +300,18 @@ def step_helper_from_tasmota(ctx: Context) -> dict[str, Any]:
         raise NothingWritten(f"{NOT_A_TASMOTA_LAYOUT}, and nothing has been written")
     handover.consent_to_leave(ctx, "Tasmota")
     image = helper_image(ctx, "Tasmota")
-    for attempt in range(1, SENDS + 1):
+    attempt, uncounted, outcome = 1, 0, TAKEN
+    while True:
         tasmota.to_safeboot(ctx)
         output.say("    Uploading the installer to Tasmota's safeboot...")
-        upload_to_safeboot(ctx, images.as_sent(ctx, "L2", image))
+        after_cut = outcome == CUT and uncounted < UNCOUNTED_AT_MOST
+        outcome = upload_to_safeboot(ctx, images.as_sent(ctx, "L2", image), attempt, after_cut, uncounted)
+        if outcome == REFUSED:
+            if after_cut:
+                uncounted += 1
+            else:
+                attempt += 1
+            continue
 
         def on_safeboot(address: str) -> bool:
             return device.Device(address, timeout=4).is_safeboot()
@@ -261,9 +319,10 @@ def step_helper_from_tasmota(ctx: Context) -> dict[str, Any]:
         found = started(ctx, on_safeboot)
         if found is not None:
             return first_answer(ctx, found, tasmota_layout=True) | {"sends": attempt, "signal_dbm": signal}
-        output.tell(f"    Still on the safeboot: sending the installer again ({attempt + 1} of {SENDS}).")
-    raise Abort(f"Tasmota's safeboot did not take the installer, sent {SENDS} times. Its own page takes "
-                "Tasmota back")
+        if attempt == SENDS:
+            raise Abort(f"Tasmota's safeboot did not take the installer, {sent_times(uncounted)}. {SAFEBOOT_LEFT}")
+        attempt += 1
+        output.tell(f"    Still on the safeboot: sending the installer again ({attempt} of {SENDS}).")
 
 
 def written_bootloader(ctx: Context) -> str | None:

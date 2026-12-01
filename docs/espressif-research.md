@@ -248,6 +248,51 @@ wherever its app0 is, it clears the table's own boot selection and restarts
 into the safeboot, which the bootloader then starts; with one, it runs on, and
 its page takes an image of Tasmota's into that slot.
 
+**An upload cut part way leaves the next refused.** Seen in the emulator
+(`tasmota>esphome:L2:double-outage-30`): with the home network cut twice
+while the helper was uploaded to Tasmota's safeboot, the next upload was
+refused, "Not enough space", although the helper fits `app0`; the run after
+it converted with no restart in between. Read from Tasmota 16.0.0's
+`tasmota/tasmota_xdrv_driver/xdrv_01_9_webserver.ino` (inferred, not traced
+on a device), the cause is a latched upload error, so real devices are
+affected too, Tasmota's own app as well as its safeboot:
+
+1. `HandleUploadLoop` (line 3545) returns at once when
+   `HttpCheckPriviledgedAccess` fails. Its Referer check (lines 787-807)
+   matches the Referer against the device's own address, which, off its
+   Wi-Fi, is no longer the one the upload names, so the cut upload's
+   abort clean-up (line 3798: `Update.end()`) never runs and the update
+   stays begun.
+2. The next upload's first block calls `Update.begin` (line 3682), which
+   fails as one is running, and sets `Web.upload_error = 2`, "Not enough
+   space". A cut connection with the Wi-Fi kept likely latches 7, "Upload
+   aborted", the same way (line 3797).
+3. The error is cleared only by `HandleUploadDone` (line 3504), which a cut
+   upload never reaches, or by `UPLOAD_FILE_START` (line 3571), which comes
+   after the early return for an error already set (line 3553). So the next
+   upload is refused at once with that error; that refusal clears it, and
+   its `Update.end()` (line 3555) the update begun.
+
+The tool restarts the safeboot (`Restart 1`, `tasmota.restart_safeboot`)
+and sends again on any refusal, within its three sends - official Tasmota
+at F2, the helper at L2 (`onward.upload_to_safeboot`) - so a refusal of
+this kind costs a restart, and only a refusal on the last send stops the
+run. The ESP8266's L2, which uploads the installer to Tasmota itself
+(`routes/esp8266/sonoff.py`), still stops on the first refusal, and takes
+"Not enough space" for a build too big to stage it. A fix upstream could
+clear `Web.upload_error` as an upload starts, before that early return, and
+not let the Referer check skip the abort clean-up; not offered yet.
+
+At the Espressif route's L2 a refusal straight after a send whose answer was
+lost - an upload cut part way, as far as the tool can tell - is not counted
+among its three sends (`onward.UNCOUNTED_AT_MOST`): it is that cut's
+after-effect, not a failure of its own. Seen in the emulator, one cut at L2
+otherwise spent all three: the cut send, the refusal it latched, and the send
+taken. Only one refusal per cut goes uncounted, and at most two in a step,
+so cuts and refusals without end still stop, after five uploads at most; the
+lines that say "sending again (2 of 3)" give the count with the refusal
+left out, and say it was.
+
 **The Wi-Fi it is sent.** The helper's image is the published one, byte for
 byte, on every device, so the computer can tell it by its SHA-256
 (`onward.published_helper`). The Wi-Fi a move gives it goes in the sector
