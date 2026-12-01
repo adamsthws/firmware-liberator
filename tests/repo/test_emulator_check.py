@@ -70,6 +70,12 @@ class WhichDevicesTests(unittest.TestCase):
         for path in ("tools/beken/rbl.py", "tools/beken/rebuild_dump.py"):
             self.assertEqual(keys([path]), {"sonoff-s61", "sonoff-basic-1gs"}, path)
 
+    def test_bekensim_checks_every_beken_device_which_runs_on_it(self):
+        self.assertEqual(keys(["tools/bekensim/patches/0001-esp8266-dma-includes-cstdio.patch"]),
+                         {"sonoff-s61", "sonoff-basic-1gs"})
+        self.assertEqual({job["image_name"] for job in check.jobs(None) if job["family"] == "beken"},
+                         {"autoflash-bekensim-emu"})
+
     def test_one_devices_config_checks_that_device(self):
         self.assertEqual(keys(["devices/sonoff-powct/esphome.yaml"]), {"sonoff-powct"})
 

@@ -60,7 +60,7 @@ import stage_apply  # noqa: E402  (the slot's staging, as the device's stock upd
 BK_EMU = ROOT / "tools/beken/emulator/beken-emu.sh"
 PINS = json.loads((ROOT / "artifacts/firmware.json").read_text(encoding="utf-8"))
 DUMP = folders.FIRMWARES / "Sonoff_S61s_EUPlug_WBBK_01P_V1.3.bin"
-# The device's home Wi-Fi, as device.py puts it on the air.
+# The device's home Wi-Fi, as device_bekensim.py puts it on the air.
 HOME_SSID, HOME_PASSWORD = home_wifi.SSID, home_wifi.PASSWORD
 # The layout (firmware/helper/libretiny/src/layout_libretiny.h).
 BOOTLOADER_END, APP_AT, DOWNLOAD_AT, DOWNLOAD_END = 0x11000, 0x11000, 0x286000, 0x3E0000
@@ -140,7 +140,7 @@ class Emulated:
                                    text=True).stdout.strip())
 
     def stop(self) -> None:
-        """Switched off: its flash kept as it was left (device.py)."""
+        """Switched off: its flash kept as it was left (device_bekensim.py)."""
         subprocess.run(["docker", "stop", "-t", "30", self.name], capture_output=True)
         if self.started is not None:
             self.started.wait(60)

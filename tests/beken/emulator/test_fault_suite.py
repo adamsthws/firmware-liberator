@@ -503,7 +503,6 @@ class BatchResultTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             results = Path(temp) / "results.jsonl"
             with mock.patch.object(fault_suite, "RESULTS", results), \
-                    mock.patch.dict(fault_suite.os.environ, {"AUTOFLASH_BEKEN_EMU_ENGINE": "bekensim"}), \
                     mock.patch.object(fault_suite.emulator_stats, "image", return_value="0123abcd") as image:
                 fault_suite.record({"id": "b"}, {"verdict": "PASS", "runs": 1})
             row = json.loads(results.read_text(encoding="utf-8"))

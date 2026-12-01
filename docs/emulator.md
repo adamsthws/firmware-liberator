@@ -819,8 +819,10 @@ keep one open with `emu.sh --detach`.
 ## The Beken emulator
 
 `tools/beken/emulator/` runs the conversion against an emulated Sonoff Beken
-device: [BekenEmulator](https://github.com/openshwprojects/BekenEmulator) with
-this project's patches, as a container image. It boots the public S61s dump,
+device: bekensim, the C++ emulator of
+[BekenEmulator](https://github.com/openshwprojects/BekenEmulator), with this
+project's patches ([tools/bekensim/](../tools/bekensim/README.md)), in the
+container image the ESP8266 emulator runs too. It boots the public S61s dump,
 or a whole flash you give it, and runs Sonoff's firmware onto its Wi-Fi and
 eWeLink as a real device would.
 
@@ -830,21 +832,19 @@ eWeLink as a real device would.
   it is not published.
 - **No firmware of your own.** None is in the image or this repository.
   `beken-emu.sh dump`, which the tools run first, fetches the public S61s dump
-  from upstream's repository into `captures/emulation/beken/firmwares/`, and
-  `beken-emu.sh test` fetches upstream's other devices' dumps there too (about
-  280 MB). That directory is mounted at the emulator's `firmwares/`, and the
-  checkout at `/work`, as your own user; give a tool there a dump of your own
-  by its path under `captures/`.
+  from upstream's repository into `captures/emulation/beken/firmwares/`. That
+  directory is mounted in the container, and the checkout at `/work`, as your
+  own user; give a tool there a dump of your own by its path under
+  `captures/`.
 
 ### Using it (Beken)
 
 The tools in `tools/beken` run in its container:
 
 ```sh
-tools/beken/emulator/beken-emu.sh python tools/beken/emulator/seed_join.py
-tools/beken/emulator/beken-emu.sh python SSID=MyNet SECS=60 tools/beken/emulator/seed_join.py   # its settings
-tools/beken/emulator/beken-emu.sh run captures/your-dump.bin --wifi-peer auto
-tools/beken/emulator/beken-emu.sh test -k "Sonoff 4MB"    # upstream's self-tests, under the patches
+tools/beken/emulator/beken-emu.sh python tools/beken/ef40_dump.py captures/your-dump.bin
+tools/beken/emulator/beken-emu.sh run captures/your-dump.bin    # the dump on its own, on no network
+tools/beken/emulator/beken-emu.sh test                     # bekensim's own tests, under the patches
 tools/beken/emulator/beken-emu.sh device                     # the S61s dump as a device, on a home Wi-Fi of its own
 tools/beken/emulator/beken-emu.sh computer tools/autoflash/cli.py run   # the tool, on that Wi-Fi
 tools/beken/emulator/beken-emu.sh power cycle              # the device switched off and on
@@ -853,6 +853,7 @@ tools/beken/emulator/beken-emu.sh --fresh device            # the device as new,
 tools/beken/emulator/beken-emu.sh ui                       # OpenBeken's page, at http://127.0.0.1:8200/
 tools/beken/emulator/beken-emu.sh --rebuild device           # rebuild the image first
 tools/beken/emulator/beken-emu.sh --instance 2 device        # a second device beside the first
+tools/beken/emulator/beken-emu.sh --wifi-security wpa3 device   # its home Wi-Fi WPA3 alone, which it cannot join
 ```
 
 `beken-emu.sh` with no argument lists the rest. Its options are spelt as
@@ -953,96 +954,39 @@ only to its relay switching, not to a meter seeing it.
   its config names - not that those are the device's.
 - **A Linux computer only.** `beken-emu.sh computer` is a Linux container; the
   Espressif emulator's [Windows](#on-windows) set-up has no Beken counterpart yet.
-- **WPA2 alone, by default.** The home access point's other security kinds
-  (mixed, WPA3) are bekensim's: `beken-emu.sh --wifi-security KIND device`
-  has them on the bekensim engine (`AUTOFLASH_BEKEN_EMU_ENGINE=bekensim`,
-  [its gaps](../tools/beken/emulator/README.md#the-bekensim-engine)), and
-  the default engine, BekenEmulator's own, refuses it: its access point has
-  none.
 
 ### The parity gate (Beken)
 
-The Python engine stays the default until the Beken suites give each
-scenario the same verdict on bekensim, or a better one whose cause is
-explained; any worse verdict, a brick or a FAIL-UNEXPECTED on bekensim, or
-a scenario that tested nothing on either engine, blocks the move. For the fault suite, that is
-one batch on each engine, compared:
+The Beken emulator ran on upstream's earlier, Python emulator until bekensim
+replaced it
+([why, and what changed](../tools/beken/emulator/README.md#the-python-engine-retired)).
+bekensim took over only once the Beken fault suite gave each scenario the
+same verdict on it, or a better one whose cause was explained: one batch on
+each engine, from one checkout, one list, one prep and one prep-update, the
+same number of emulators, each engine's results in a folder of its own, then
+compared with `tools/repo/fault_compare.py`:
 
 ```sh
-tools/repo/remote_tree.py HOST send gate
-tools/repo/remote_tree.py HOST prep gate beken                # once, on the default engine
-tools/repo/remote_tree.py HOST run gate --family beken --emulators 1 -- \
-    tools/beken/emulator/fault_suite.py prep-update --first-instance {first}   # once: the update scenarios'
-tools/repo/remote_tree.py HOST run gate --family beken --emulators 3 -- \
-    env AUTOFLASH_BEKEN_EMU_WORKERS=3 AUTOFLASH_BEKEN_EMU_SUITE_DIR=captures/emulation/beken/suite-python \
-    tools/beken/emulator/fault_suite.py batch --first-instance {first}
-tools/repo/remote_tree.py HOST run gate --family beken --emulators 3 -- \
-    env AUTOFLASH_BEKEN_EMU_ENGINE=bekensim AUTOFLASH_BEKEN_EMU_WORKERS=3 \
-    AUTOFLASH_BEKEN_EMU_SUITE_DIR=captures/emulation/beken/suite-bekensim \
-    tools/beken/emulator/fault_suite.py batch --first-instance {first}
-tools/repo/remote_tree.py HOST fetch gate
-tools/repo/fault_compare.py captures/emulation/kept/HOST-gate/beken/suite-python \
-    captures/emulation/kept/HOST-gate/beken/suite-bekensim --explained explained.txt
+tools/repo/fault_compare.py A/suite-python B/suite-bekensim --explained explained.txt
 ```
 
-- **The same inputs.** One tree, so one checkout and one list (`batch`
-  with no file runs every scenario; give both the same file for part of
-  it); one prep and one prep-update, made on the default engine, so both
-  start from the same saved devices (without prep-update, the update
-  scenarios test nothing on either); and the same number of emulators, one a core. Each engine
-  has a results folder of its own: a batch runs only what its folder has
-  not passed. The two can run side by side on one machine, `--emulators`
-  half its cores each.
-- **The earlier release's image of its own.** prep-update runs the earlier
-  release's suite, whose `bk-emu.sh` names its image `AUTOFLASH_BEKEN_IMAGE`
-  (default `autoflash-beken-emu`, the shared one): prep-update always names
-  it for that release (`autoflash-beken-emu-v2.3.0`, `EARLIER_IMAGE`), so it
-  never moves the shared tag under another suite on that machine. That
-  image is one more on the machine: `prune_captures.py` takes it, as any
-  emulator image, once no container uses it and it was built from files no
-  checkout in use holds now. That release's prep leaves its Docker network
-  (`autoflash-beken-N`) behind; prep-update removes it by that name once
-  the prep is over, if nothing is attached to it (`remove_earlier_network`).
-- **Across machines,** each takes a share of the ids: a file of its own,
-  copied into its tree (`scp shard.txt HOST:autoflash-trees/gate/`) and
-  given to both batches there (`batch shard.txt`), after that machine's own
-  prep and prep-update. `fault_compare.py` reads every `results.jsonl` under
-  a folder as one side, so each machine's `suite-python/results.jsonl`,
-  copied into one folder (`A/HOST/results.jsonl`), and its
-  `suite-bekensim/` into another, compare as one run.
-- **The same suite.** Both sides run one checkout's fault suite, or a
-  difference may be the suite's and not the engine's. Results recorded
-  before a double's second cut came in the same run, and before a double
-  whose second never came was NOT-FIRED (`fault_verdicts.one_fault_of_two`),
-  compare badly with any since: doubles that passed on one cut then are
-  NOT-FIRED now - most of the Espressif suite's, compared before and after
-  a change of emulator.
-- **No seeds.** Each fault lands at a point the run and the device show, not
-  at random. Only the `weak` faults drop packets at random (`tc netem`), so
-  they are the likeliest to differ by chance.
-- **The table.** `fault_compare.py` prints each scenario's verdict on each
-  side (A the reference, B the new engine), the engine and image each side's
-  rows name, and a judgement: only on one side; not comparable, where either
-  side tested nothing (`fault_verdicts.TESTED_NOTHING`: NOT-REACHED,
-  NOT-FIRED and the like, or a HARNESS-ERROR); otherwise by
-  `fault_verdicts.VERDICT_ORDER`, same, better, worse or differs (another
-  verdict of the same rank). A BRICK or FAIL-UNEXPECTED on B
-  (`fault_verdicts.NEVER_ACCEPTED`) blocks whatever A shows, one A had too
-  included: "same, blocks: BRICK on B". It flags a FAIL-UNEXPECTED or a
-  bricked device on either side, and a scenario whose rows on one side
-  varied. It exits 1 for anything worse, differing, not comparable, on one
-  side only or never accepted on B that `--explained` does not name (a
-  scenario id and its reason a line).
-- **A difference is run twice more** on both engines, its ids in a file
-  given to `batch FILE` with fresh results folders. One that flips is
-  intermittent, listed apart; one that stays is fixed, or explained.
+`fault_compare.py` prints each scenario's verdict on each side (A the
+reference, B the new engine), the engine and image each side's rows name
+(`engine`, `image`), and a judgement: only on one side; not comparable, where
+either side tested nothing (`fault_verdicts.TESTED_NOTHING`); otherwise by
+`fault_verdicts.VERDICT_ORDER`, same, better, worse or differs. A BRICK or
+FAIL-UNEXPECTED on B (`fault_verdicts.NEVER_ACCEPTED`) blocks whatever A
+shows. It exits 1 for anything worse, differing, not comparable, on one side
+only or never accepted on B that `--explained` does not name (a scenario id
+and its reason a line). It reads every `results.jsonl` under a folder as one
+side, so several machines' shares compare as one run. Any two runs of a
+suite whose results are `results.jsonl` rows with an `id` and a `verdict`
+compare the same way: the attended suite's, or the Espressif fault suite's
+before and after a change of emulator, as long as both ran one checkout's
+suite.
 
-Any two runs of a suite whose results are `results.jsonl` rows with an `id`
-and a `verdict` compare the same way: the attended suite's, or the
-Espressif fault suite's before and after a change of emulator.
-
-**The fault suite passed the gate** (2026-11-30): of its 753 scenarios, 750
-gave the same verdict on both engines, 1 a better one on bekensim
+**The fault suite passed it** (2026-11-30): of its 753 scenarios, 750 gave
+the same verdict on both engines, 1 a better one on bekensim
 (`installer>sonoff:N4:ctrlc-apart`, FAIL-STOPPED on the Python engine, PASS
 on bekensim), and 2 tested nothing on one side, explained: a race of the
 suite's own, seen on both engines, where a `double-deviceoff` scenario's
@@ -1053,10 +997,18 @@ race is rarer since: the second cut comes as the step's data moves again
 It can still miss where the step ends within about two of the tool's looks
 at a transfer (`output.MOVED_POLL`) of the device coming back: the next run
 then brings the second, and where there is none, the scenario is NOT-FIRED.
-bekensim becomes the default, and the Python engine retires, once
-[bekensim's source release](../tools/bekensim/README.md#the-pin) is
-published: until then its image cannot be built on a computer that does not
-already hold the source archive.
+Once [bekensim's source release](../tools/bekensim/README.md#the-pin) was
+published, so its image could be built anywhere, the Python engine was
+retired.
+
+The update scenarios still run an earlier release's suite, on that release's
+own Python emulator: `fault_suite.py prep-update` names its image for that
+release (`EARLIER_IMAGE`, `autoflash-beken-emu-v2.3.0`), built by that
+release's `bk-emu.sh` (whose setting for it is `AUTOFLASH_BEKEN_IMAGE`) from
+the source release it pins, and removes the Docker network its prep leaves
+(`autoflash-beken-N`, `remove_earlier_network`). `prune_captures.py` takes
+that image, as any emulator image, once no container uses it and it was
+built from files no checkout in use holds now.
 
 ## The ESP8266 emulator
 
@@ -1074,7 +1026,7 @@ functions does instead of running it: no ROM image is needed.
 
 - **Docker.** Each command first pulls the emulator's image,
   `autoflash-bekensim-emu` ([tools/bekensim/](../tools/bekensim/README.md#the-image),
-  the one the Beken emulator's bekensim engine runs too), or builds it where
+  the one the Beken emulator runs too), or builds it where
   it is not published.
 - **No firmware of your own.** `esp8266-emu.sh flash` builds the flash a test
   boots from files others publish ([how](../tools/espressif/emulator/esp8266/README.md#the-flash-it-boots)).

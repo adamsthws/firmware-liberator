@@ -12,8 +12,7 @@ network: there is no `esp8266-emu.sh computer` yet.
 - **The emulator** is bekensim, with this project's patches
   ([tools/bekensim/](../../../bekensim/README.md)), in its image
   `autoflash-bekensim-emu` (`tools/bekensim/image.sh`,
-  `bekensim-emu.Dockerfile`), the one the Beken emulator's bekensim engine
-  runs too. Its tag hashes `tools/bekensim/UPSTREAM` and `patches/` and the
+  `bekensim-emu.Dockerfile`), the one the Beken emulator runs too. Its tag hashes `tools/bekensim/UPSTREAM` and `patches/` and the
   Dockerfile. It is built by the script every emulator image shares
   ([tools/repo/emulator_image.sh](../../../repo/emulator_image.sh)), and
   published by `bekensim-emulator-image.yml`.

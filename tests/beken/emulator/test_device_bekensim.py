@@ -59,9 +59,7 @@ class DeviceBekensimTests(unittest.TestCase):
     """The supervisor's own decisions (tools/beken/emulator/device_bekensim.py)."""
 
     def module(self):
-        # None of the Python emulator: device_state and stock_cloud alone.
-        fakes = {"cloud_online": None, "device": None, "src": None, "unicorn": None}
-        with mock.patch.dict(sys.modules, fakes), mock.patch.dict("os.environ", {"SSID": "net", "PASS": "password"}):
+        with mock.patch.dict("os.environ", {"SSID": "net", "PASS": "password"}):
             for name in ("device_state", "device_bekensim", "stock_hooks", "stock_cloud"):
                 sys.modules.pop(name, None)
             import device_bekensim
@@ -111,14 +109,14 @@ class DeviceBekensimTests(unittest.TestCase):
                 emulated.write_hooks()
             made.assert_called_once_with(b"the flash", ca_pem=b"the stub's CA")
             self.assertIn(" [device] no help for this app: gate: not found\n",
-                          (Path(tmp) / "net.log").read_text(encoding="utf-8"), "why it gets none, as device.py says")
+                          (Path(tmp) / "net.log").read_text(encoding="utf-8"), "why it gets none, as device_bekensim.py says")
             self.assertEqual(json.loads((Path(tmp) / "hooks.json").read_text(encoding="utf-8")), {"rules": []})
             command = emulated.command(1)
             self.assertEqual(command[command.index("--hooks") + 1], str(Path(tmp) / "hooks.json"))
 
     def test_each_boot_has_its_boards_meter(self):
         # board.py's wiring and calibration for the kind it runs (the S61's
-        # unless AUTOFLASH_BEKEN_EMU_FLASH_DEVICE says), as device.py's.
+        # unless AUTOFLASH_BEKEN_EMU_FLASH_DEVICE says), as device_bekensim.py's.
         with tempfile.TemporaryDirectory() as tmp:
             module, emulated = self.emulated(tmp)
             emulated.write_board()
@@ -133,7 +131,7 @@ class DeviceBekensimTests(unittest.TestCase):
                 self.assertNotIn("--board", emulated.command(1))
 
     def test_its_buttons_pressed_as_the_file_holds_them(self):
-        # Over the control port, as board.py presses them on the Python engine.
+        # Over the control port, as board.py presses them.
         with tempfile.TemporaryDirectory() as tmp:
             module, emulated = self.emulated(tmp)
             control = FakeControl()
@@ -235,9 +233,9 @@ class DeviceBekensimTests(unittest.TestCase):
             emulated.follow_router()
             self.assertEqual(emulated.control.asked[-1], "router on a-new-password")
 
-    def test_a_router_switched_on_again_has_its_starting_password_as_on_the_python_engine(self):
+    def test_a_router_switched_on_again_has_its_starting_password(self):
         # bekensim's plain `router on` keeps the last password it was given, where
-        # DIR/router's plain "on" is the router as it began (device.Device.router).
+        # DIR/router's plain "on" is the router as it began (device_state.Device.router).
         with tempfile.TemporaryDirectory() as tmp:
             module, emulated = self.emulated(tmp)
             emulated.control = FakeControl()
@@ -248,9 +246,9 @@ class DeviceBekensimTests(unittest.TestCase):
             self.assertEqual(emulated.control.asked,
                              ["router on another-password", "router off", "router on password"])
 
-    def test_what_the_device_follows_is_the_python_engines_own(self):
-        # One loop for both engines (device.Device), each with its own hooks,
-        # so the two cannot drift apart.
+    def test_what_the_device_follows_is_device_states(self):
+        # The state folder's loop (device_state.Device), bekensim's control
+        # port its hooks.
         module = self.module()
         for name in ("follow_router", "follow_air", "watch"):
             self.assertIn(name, vars(module.device_state.Device), name)

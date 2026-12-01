@@ -157,7 +157,7 @@ SAVED = folders.SAVED
 OUT = Path(os.environ.get("AUTOFLASH_BEKEN_EMU_SUITE_DIR", folders.SUITE))
 RESULTS = OUT / "results.jsonl"
 # A made-up eWeLink account: the device's eWeLink is the local stub, which takes any.
-# And the emulated home Wi-Fi's details (cloud_online's), for a run sending
+# And the emulated home Wi-Fi's details (home_wifi.py's), for a run sending
 # them to ESPHome through its own network: given in advance, as for a run nobody
 # sits through.
 ACCOUNT = ("EWELINK_EMAIL=someone@example.invalid\nEWELINK_PASSWORD=made-up-password\n"
@@ -632,7 +632,7 @@ class Instance:
                               timeout=timeout, check=check)
 
     def stop(self) -> None:
-        # Long enough for the device to keep its flash as it stops (device.py).
+        # Long enough for the device to keep its flash as it stops (device_bekensim.py).
         for name in (self.computer, self.device):
             subprocess.run(["docker", "stop", "-t", "30", name], capture_output=True)
         # The API beside it (beken-emu.sh computer) goes too: its watcher would
@@ -887,7 +887,7 @@ def must(notes: dict, *command: str, **options) -> subprocess.CompletedProcess:
     return done
 
 
-# What the device says once it has really stopped (device.py): the switch itself is
+# What the device says once it has really stopped (device_bekensim.py): the switch itself is
 # only a file written, which says nothing of whether the device saw it.
 SWITCHED_OFF = b"[device] switched off"
 
@@ -1664,7 +1664,7 @@ def plant_record(host: str, sc: dict) -> tuple[int, run_record.Record]:
 
 def device_record(instance: Instance, at: int) -> run_record.Record | None:
     """The run's record the device's flash holds at `at`, as it was left at
-    its last start (device.py saves it each time): None for none."""
+    its last start (bekensim keeps it as the firmware writes it): None for none."""
     try:
         with open(instance.state / "flash.bin", "rb") as flash:
             flash.seek(at)
@@ -2079,8 +2079,9 @@ def all_passed(ids_file: str | None = None) -> bool:
 
 
 def record(sc: dict, outcome: dict) -> None:
-    # With the engine and image it ran on, which a parity gate's comparison
-    # of two batches says (tools/repo/fault_compare.py).
+    # With the engine and image it ran on, which a comparison of two batches
+    # says (tools/repo/fault_compare.py): a batch kept from before bekensim
+    # says python.
     fault_verdicts.append_row(RESULTS, {"id": sc["id"], "at": time.strftime("%Y-%m-%dT%H:%M:%S"),
                                         "engine": emulator_stats.engine("beken"),
                                         "image": emulator_stats.image("beken"),
@@ -2325,7 +2326,7 @@ def inputs_problem(instance: Instance, firmware: str) -> str | None:
 
 def board_inputs(kind: kinds.Kind) -> dict[str, tuple[int, ...]]:
     """The buttons and wall switches on `kind`'s emulated board (board.py,
-    which device.py runs its flash on): none for a kind with no board there."""
+    which device_bekensim.py gives bekensim): none for a kind with no board there."""
     from tools.beken.emulator import board
     return board.inputs(kind.key)
 

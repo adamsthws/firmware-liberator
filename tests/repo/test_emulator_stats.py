@@ -145,24 +145,16 @@ class EmulatorStatsTests(unittest.TestCase):
         self.assertIn('tier: (v) => ' + " || ".join(f'v === "{name}"' for name in emulator_stats.TIERS), fields)
 
     def test_a_run_names_its_familys_emulator_image_as_image_sh_tags_it(self):
-        for family in ("espressif", "beken"):
-            tag = subprocess.run([str(ROOT / "tools" / family / "emulator" / "image.sh"), "tag"], capture_output=True,
-                                 text=True, check=True).stdout.strip()
+        # The Beken emulator's image is bekensim's.
+        for family, script in (("espressif", "tools/espressif/emulator/image.sh"), ("beken", "tools/bekensim/image.sh")):
+            tag = subprocess.run([str(ROOT / script), "tag"], capture_output=True, text=True, check=True).stdout.strip()
+            self.assertEqual(emulator_stats.image(family), tag)
             self.assertEqual(emulator_stats.run_row(**run_args(family=family))["image"], tag)
         self.assertIsNone(emulator_stats.image("no-such-family"))
 
-    def test_a_beken_run_on_bekensim_names_bekensims_image(self):
-        tag = subprocess.run([str(ROOT / "tools/bekensim/image.sh"), "tag"], capture_output=True, text=True,
-                             check=True).stdout.strip()
-        with mock.patch.dict(os.environ, {"AUTOFLASH_BEKEN_EMU_ENGINE": "bekensim"}):
-            self.assertEqual(emulator_stats.engine("beken"), "bekensim")
-            self.assertEqual(emulator_stats.image("beken"), tag)
-            self.assertEqual(emulator_stats.run_row(**run_args(family="beken"))["image"], tag)
-        # Unset or empty, as beken-emu.sh takes it: the default.
-        with mock.patch.dict(os.environ, {"AUTOFLASH_BEKEN_EMU_ENGINE": ""}):
-            self.assertEqual(emulator_stats.engine("beken"), "python")
-            self.assertNotEqual(emulator_stats.image("beken"), tag)
-        self.assertIsNone(emulator_stats.engine("espressif"), "a family on one engine names none")
+    def test_a_beken_run_names_its_engine_bekensim(self):
+        self.assertEqual(emulator_stats.engine("beken"), "bekensim")
+        self.assertIsNone(emulator_stats.engine("espressif"), "a family that has only had one engine names none")
 
     def test_a_fault_run_carries_its_faults_argument_and_its_runs_results(self):
         with mock.patch.object(emulator_stats, "record") as kept:

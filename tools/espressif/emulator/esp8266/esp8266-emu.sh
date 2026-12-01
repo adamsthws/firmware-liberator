@@ -73,8 +73,8 @@
 #
 # The image is ensured first: as it is, or pulled, or built where it is not
 # published (tools/bekensim/image.sh says how). AUTOFLASH_BEKENSIM_EMU_IMAGE
-# names the image (default autoflash-bekensim-emu, which the Beken emulator's
-# bekensim engine runs too), AUTOFLASH_ESP8266_EMU_NETWORK the device's
+# names the image (default autoflash-bekensim-emu, which the Beken emulator
+# runs too), AUTOFLASH_ESP8266_EMU_NETWORK the device's
 # network, kept by stop, AUTOFLASH_PY the Python the stub's CA is made with,
 # and image.sh's own variables where to get the image;
 # EMU_MAX_INSNS, when set, ends a run after that many instructions.

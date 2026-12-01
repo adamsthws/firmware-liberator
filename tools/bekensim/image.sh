@@ -3,8 +3,8 @@
 # bekensim's image, autoflash-bekensim-emu: bekensim (the C++ BekenEmulator,
 # openshwprojects) at the commit UPSTREAM pins, with patches/ applied. One
 # image for each chip run on it: the ESP8266 emulator
-# (tools/espressif/emulator/esp8266/esp8266-emu.sh) and the Beken emulator's
-# bekensim engine. What it is built from, and getting it, is
+# (tools/espressif/emulator/esp8266/esp8266-emu.sh) and the Beken emulator
+# (tools/beken/emulator/beken-emu.sh). What it is built from, and getting it, is
 # tools/repo/emulator_image.sh's, as for every emulator image:
 #
 #   tools/bekensim/image.sh tag|build IMAGE|pull IMAGE|ensure IMAGE [--rebuild]|release|source [DIR]

@@ -194,7 +194,7 @@ ONE_FAMILY_KEYS = {
                           "a device the Beken fault suite's prep saved instead (`start`)"),
     "home_wifi": ("beken", "the Espressif emulator's home Wi-Fi is its QEMU's own, its name fixed "
                            "(PICSimLabWifi, lcgamboa's fork); the Beken emulator's access point is this project's, "
-                           "named as it starts (cloud_online.SSID)"),
+                           "named as it starts (home_wifi.SSID)"),
 }
 
 # Each scenario names the situations it covers (`covers`). Every situation one
@@ -223,7 +223,7 @@ NOT_EVERYWHERE: dict[str, tuple[tuple[str, ...], str]] = {
                                                      "prep, in the S60's emulator alone; OpenBeken has no web "
                                                      "password, and a readout of a converted device sends it "
                                                      "nothing"),
-    "sudo-asked-again": (("espressif",), "the S61's emulated computer has no sudo (beken-emu.Dockerfile), so it "
+    "sudo-asked-again": (("espressif",), "the S61's emulated computer has no sudo (bekensim-emu.Dockerfile), so it "
                                          "is never asked for"),
     "wifi-typed": (("conversion", "espressif"), "an S61's Wi-Fi details are typed whether --wifi is given or not "
                                                 "(context.py), and a readout sends a device none"),

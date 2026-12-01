@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""The emulated Beken device on bekensim, the emulator the Beken emulator is
-moving to (tools/bekensim/): what device.py is on the Python emulator, the
-same state folder and the same lines, for beken-emu.sh device's bekensim
-engine (AUTOFLASH_BEKEN_EMU_ENGINE=bekensim).
+"""The emulated Beken device on bekensim (tools/bekensim/): on until switched
+off, through every firmware it is converted to and back, as beken-emu.sh
+device runs it (tools/repo/device-net.sh); its state folder's rules are
+device_state.py's.
 
     python device_bekensim.py --state DIR [--tap tap0] [--own-tap tap1]
 
 bekensim runs the device, a process a boot: its flash is DIR/flash.bin,
 written back as the firmware writes it (--flash-persist), its own lines
 DIR/net.log (--net-log) and its serial output this process's, DIR/serial.log.
-This drives it on its control port (--control, the fork's device_control.h)
-as device.py drives its emulator in-process: DIR/power switched off ends the
+This drives it on its control port (--control, the fork's device_control.h):
+DIR/power switched off ends the
 boot and the flash stays as it is; a restart the firmware asks for ends it
 too (--end-at-reset, exit status 3), and the next boot starts from the
 bootloader, as on a real device; the
@@ -21,12 +21,11 @@ afresh each time. Its time is the wall's (--hold-clock) unless
 DEVICE_WALL_CLOCK=0. DEVICE_TRACE=ADDR,ADDR logs the first call at each to
 net.log ([EMU_PC]). Sonoff's firmware is helped online by the hooks
 DIR/hooks.json holds (--hooks), made afresh for each boot from its flash
-(stock_hooks.py), as device.py's StockHooks help it; they say which app
-starts, as device.py does.
+(stock_hooks.py); they say which app starts.
 
 Its board is bekensim's meter (--board), from DIR/board.json, which this
-writes from board.spec, the same calibration as device.py's board; its
-buttons, DIR/buttons, are pressed on the control port every POLL.
+writes from board.spec; its buttons, DIR/buttons, are pressed on the control
+port every POLL.
 """
 from __future__ import annotations
 
@@ -169,7 +168,7 @@ class Device(device_state.Device):
 
     def write_board(self) -> None:
         """DIR/board.json: the board of the device's kind (board.spec), its
-        meter calibrated as on the Python engine; none for a kind with none."""
+        meter calibrated as the dump's factory trim; none for a kind with none."""
         made = board.spec(device_state.KIND)
         if made is None:
             self.board_path.unlink(missing_ok=True)
@@ -177,8 +176,8 @@ class Device(device_state.Device):
             device_state.write(self.board_path, json.dumps(made, indent=1) + "\n")
 
     def follow_buttons(self, control: Control, follower: emulator_buttons.Follower, now: float) -> None:
-        """The buttons file's pins pressed and let go on the control port, as
-        board.py presses them on the Python engine: driven low, then let go."""
+        """The buttons file's pins pressed and let go on the control port:
+        driven low, then let go."""
         follower.follow(now, lambda pin: control.ask("gpio %d 0" % pin), lambda pin: control.ask("gpio %d -" % pin))
 
     def press_buttons(self, port: int, boot: subprocess.Popen, done: threading.Event) -> None:
