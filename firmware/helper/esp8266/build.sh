@@ -19,9 +19,11 @@ IMAGE=autoflash-esp8266-helper-build
 
 if [ "${1:-}" != --inside ]; then
     [ $# = 1 ] || { echo "usage: $0 OUT" >&2; exit 2; }
-    OUT=$(realpath -m -- "$1")
-    # The image's tag: what it is made of.
-    tag=$(cat "$HERE/build.Dockerfile" "$HERE/patches/0004-ldgen-in-a-fixed-order.patch" | sha256sum | cut -c1-12)
+    OUT=$(python3 -I -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$1")
+    # The image's tag: what it is made of (macOS's shasum where it has no sha256sum).
+    sha256=sha256sum; command -v sha256sum >/dev/null || sha256="shasum -a 256"  # portable-shell: ok
+    # shellcheck disable=SC2086  # the command and its options
+    tag=$(cat "$HERE/build.Dockerfile" "$HERE/patches/0004-ldgen-in-a-fixed-order.patch" | $sha256 | cut -c1-12)
     docker image inspect "$IMAGE:$tag" >/dev/null 2>&1 \
         || docker build -q -t "$IMAGE:$tag" -f "$HERE/build.Dockerfile" "$HERE" >/dev/null
     mkdir -p "$OUT"
@@ -52,7 +54,9 @@ make defconfig >/dev/null
 # One link: LINK_HIGH known, its image at APP_OFFSET, the stock reader in or
 # out; esptool's e9 image to $5, its map to OUT but for the measure's.
 link() {
-    make -s -j"$(nproc)" BUILD_DIR_BASE="/tmp/b/build-$1" APP_OFFSET="$2" APP_SIZE=0x50000 LINK_HIGH="$3" \
+    local jobs
+    jobs=$(nproc)  # portable-shell: ok - in the build image
+    make -s -j"$jobs" BUILD_DIR_BASE="/tmp/b/build-$1" APP_OFFSET="$2" APP_SIZE=0x50000 LINK_HIGH="$3" \
         HELPER_STOCK="$4" app >"/tmp/b/$1.log" 2>&1 || { tail -40 "/tmp/b/$1.log"; exit 1; }
     cp "/tmp/b/build-$1/helper.bin" "$5"
     [ "$1" = measure ] || cp "/tmp/b/build-$1/helper.map" "/out/$1.map"

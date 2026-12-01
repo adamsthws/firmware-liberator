@@ -20,7 +20,7 @@ def bash(command, env=None, timeout=60):
                           timeout=timeout, env={**os.environ, **(env or {})})
 
 
-@unittest.skipIf(shutil.which("bash") is None or shutil.which("rsync") is None, "no bash or rsync")
+@unittest.skipIf(shutil.which("bash") is None or shutil.which("git") is None, "no bash or git")
 class CopyCheckoutTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -89,6 +89,43 @@ class CopyCheckoutTests(unittest.TestCase):
         self.assertNotEqual(done.returncode, 0)
         self.assertIn("left as it was", done.stderr)
         self.assertEqual(sorted(path.relative_to(self.dest) for path in self.dest.rglob("*")), before)
+
+    def test_each_file_keeps_its_mode_and_time_and_a_link_stays_a_link(self):
+        script = self.src / "tools" / "run.py"
+        script.chmod(0o750)
+        os.utime(script, ns=(0, 1_600_000_000_123_456_789))
+        (self.src / "tools" / "alias.py").symlink_to("run.py")
+        self.copy()
+        copied = (self.dest / "tools" / "run.py").stat()
+        self.assertEqual((copied.st_mode & 0o777, copied.st_mtime_ns), (0o750, 1_600_000_000_123_456_789))
+        self.assertEqual(os.readlink(self.dest / "tools" / "alias.py"), "run.py")
+
+    def test_a_file_git_lists_that_is_gone_is_passed_over_and_its_copy_kept(self):
+        self.copy()
+        (self.src / "tools" / "run.py").unlink()   # deleted, not yet committed: git still lists it
+        self.copy()
+        self.assertEqual((self.dest / "tools" / "run.py").read_text(encoding="utf-8"), "tracked\n")
+
+    def test_one_the_same_size_and_time_is_left_as_it_is_as_rsync_leaves_it(self):
+        self.copy()
+        copy = self.dest / "tools" / "run.py"
+        copy.write_text("TRACKED\n", encoding="utf-8")   # the same size
+        os.utime(copy, ns=(0, (self.src / "tools" / "run.py").stat().st_mtime_ns))
+        self.copy()
+        self.assertEqual(copy.read_text(encoding="utf-8"), "TRACKED\n")
+        (self.src / "tools" / "run.py").write_text("changed\n", encoding="utf-8")
+        os.utime(self.src / "tools" / "run.py", ns=(0, 1_700_000_000_000_000_000))
+        self.copy()
+        self.assertEqual(copy.read_text(encoding="utf-8"), "changed\n")
+
+    def test_what_stands_in_the_way_of_a_folder_or_a_file_goes(self):
+        (self.dest / "tools").parent.mkdir(parents=True, exist_ok=True)
+        (self.dest / "tools").write_text("a file where a folder goes\n", encoding="utf-8")
+        (self.dest / "new.py").symlink_to("elsewhere")
+        self.copy()
+        self.assertTrue((self.dest / "tools" / "run.py").is_file())
+        self.assertFalse((self.dest / "new.py").is_symlink())
+        self.assertEqual((self.dest / "new.py").read_text(encoding="utf-8"), "not yet added\n")
 
     def test_neither_emulator_copies_any_other_way(self):
         for script in ("tools/espressif/emulator/emu.sh", "tools/beken/emulator/beken-emu.sh"):
@@ -264,12 +301,12 @@ class FetchPublishedTests(unittest.TestCase):
             self.assertEqual(done.returncode, 0, done.stderr)
             self.assertEqual(sorted(p.name for p in dest.iterdir()), ["a.bin", "b.bin"])
             self.assertEqual((dest / "b.bin").read_text(encoding="utf-8"), "kept")
-            self.assertEqual(list(Path(temp).glob("dest.*.part")), [])
+            self.assertEqual(list(Path(temp).glob("dest.part.*")), [])
             # A commit not there: it fails, leaving nothing half fetched.
             done = bash(f"fetch_published file://{repo} {'0' * 40} {dest} /firmwares/c.bin")
             self.assertNotEqual(done.returncode, 0)
             self.assertFalse((dest / "c.bin").exists())
-            self.assertEqual(list(Path(temp).glob("dest.*.part")), [])
+            self.assertEqual(list(Path(temp).glob("dest.part.*")), [])
 
 
 @unittest.skipIf(shutil.which("bash") is None, "no bash")

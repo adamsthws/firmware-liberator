@@ -145,7 +145,7 @@ NETWORK_VARIABLE=AUTOFLASH_ESP8266_EMU_NETWORK
 # A path under this checkout, as the container sees it.
 in_checkout() {
     local path
-    path=$(realpath -m "$1")
+    path=$(python3 -I -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$1")
     case "$path" in
         "$ROOT"/*) echo "/work/${path#"$ROOT"/}" ;;
         *) echo "$1: not under this checkout ($ROOT)" >&2; exit 2 ;;
@@ -168,10 +168,10 @@ needs_cryptography() {
 # The test firmware, fetched once into FIRMWARES.
 test_firmwares() {
     local name missing=()
-    for name in "${TEST_FIRMWARES[@]}"; do [ -f "$FIRMWARES/$name" ] || missing+=("/firmwares/$name"); done
+    for name in ${TEST_FIRMWARES[@]+"${TEST_FIRMWARES[@]}"}; do [ -f "$FIRMWARES/$name" ] || missing+=("/firmwares/$name"); done
     [ ${#missing[@]} -eq 0 ] && return 0
     echo "Fetching the firmware upstream's suites read from $(pin repo)..." >&2
-    fetch_published "$(pin repo)" "$(pin commit)" "$FIRMWARES" "${missing[@]}"
+    fetch_published "$(pin repo)" "$(pin commit)" "$FIRMWARES" ${missing[@]+"${missing[@]}"}
 }
 
 # In the image, as your user, this checkout at /work, on no network;
@@ -182,7 +182,7 @@ in_image() {
     [ -t 0 ] && [ -t 1 ] && tty=(-it)
     # bekensim's own limit on a run's length, when you set it.
     [ -z "${EMU_MAX_INSNS:-}" ] || env=(-e "EMU_MAX_INSNS=$EMU_MAX_INSNS")
-    docker run --rm --init "${tty[@]}" "${env[@]}" --name "$DEVICE" --network none \
+    docker run --rm --init ${tty[@]+"${tty[@]}"} ${env[@]+"${env[@]}"} --name "$DEVICE" --network none \
         -u "$(id -u):$(id -g)" -v "$ROOT:/work" -w /work ${IN_IMAGE_OPTIONS[@]+"${IN_IMAGE_OPTIONS[@]}"} \
         "$IMAGE" "$@"
 }
@@ -241,7 +241,8 @@ case "$command" in
                    exit 1 ;;
             esac
         fi
-        mapfile -t home < <(python3 -I "$HERE/flash.py" --home-wifi)
+        home=()
+        while IFS= read -r line || [ -n "$line" ]; do home+=("$line"); done < <(python3 -I "$HERE/flash.py" --home-wifi)
         ensure; home_network
         # The stub's leaf, for this network's router, under the CA the flash trusts.
         needs_cryptography

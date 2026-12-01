@@ -503,7 +503,7 @@ class EveryFamilyTests(unittest.TestCase):
         # Where the tool starts in an emulator: the run's container is given the mark from the
         # suite's environment (docker's -e NAME, nothing where there is none).
         unattended = (ROOT / "tools/espressif/emulator/unattended-test.sh").read_text(encoding="utf-8")
-        run = unattended[unattended.index('"${as_you[@]}" -e AUTOFLASH_EMULATOR_URL'):]
+        run = unattended[unattended.index('${as_you[@]+"${as_you[@]}"} -e AUTOFLASH_EMULATOR_URL'):]
         self.assertIn(f"-e {mark} ", run.split("|| status=$?")[0])
         beken = (ROOT / "tools/beken/emulator/beken-emu.sh").read_text(encoding="utf-8")
         self.assertIn(f"-e {mark}\n", beken.split("CONTAINER_OPTIONS=(", 1)[1].split("--entrypoint bash)")[0])

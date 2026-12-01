@@ -93,7 +93,7 @@ while [ $# -gt 0 ]; do
     --size=*) size=${1#--size=} ;;
     --answers=*) answers_file=$(cd "$(dirname "${1#--answers=}")" && pwd)/$(basename "${1#--answers=}") ;;
     --) shift; run_args=("$@"); break ;;
-    *) sed -n '2,/^set -euo/{/^#/p}' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+    *) sed -n '2,/^set -euo/{/^#/p;}' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
     esac
     shift
 done
@@ -121,9 +121,9 @@ fi
 if [ "$public" = 1 ]; then
     :
 elif [ "$stub" = 1 ]; then
-    emu_args=(--stub-cloud "${emu_args[@]}")
+    emu_args=(--stub-cloud ${emu_args[@]+"${emu_args[@]}"})
 else
-    emu_args=(--cloud --yes "${emu_args[@]}")
+    emu_args=(--cloud --yes ${emu_args[@]+"${emu_args[@]}"})
     [ -s "$ROOT/.env" ] || { echo "No .env with the eWeLink account - see docs/unattended.md" >&2; exit 1; }
 fi
 
@@ -159,7 +159,7 @@ fi
 # One left running (--keep) is carried on with as it is - the device, its network
 # and the computer's firewall - as a person running the tool again would find them.
 # Not one running the other way, against the real cloud or the stub.
-if [ -z "$from" ] && [[ " ${emu_args[*]} " != *" --fresh "* ]] && \
+if [ -z "$from" ] && [[ " ${emu_args[*]-} " != *" --fresh "* ]] && \
         [ -n "$(docker ps -q -f "name=^$NAME\$")" ]; then
     running=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$NAME" | sed -n 's/^STUB_CLOUD=//p')
     if [ "${running:-0}" != "$stub" ]; then
@@ -168,9 +168,9 @@ if [ -z "$from" ] && [[ " ${emu_args[*]} " != *" --fresh "* ]] && \
         exit 1
     fi
 fi
-if [ -n "$from" ] || [[ " ${emu_args[*]} " == *" --fresh "* ]] || \
+if [ -n "$from" ] || [[ " ${emu_args[*]-} " == *" --fresh "* ]] || \
         [ -z "$(docker ps -q -f "name=^$NAME\$")" ]; then
-    "$ROOT/tools/espressif/emulator/emu.sh" "${emu_args[@]}" >/dev/null
+    "$ROOT/tools/espressif/emulator/emu.sh" ${emu_args[@]+"${emu_args[@]}"} >/dev/null
 fi
 # The API's own code (emulator-room.sh's local_api_start), this run's alone:
 # not the one emu.sh would start, which outlives the run.
@@ -198,7 +198,7 @@ keep_device() {
 
 as_you=(docker exec -u "$(id -u):$(id -g)" -w /work)
 waited=0
-until "${as_you[@]}" "$NAME" tmux has-session -t autoflash >/dev/null 2>&1; do
+until ${as_you[@]+"${as_you[@]}"} "$NAME" tmux has-session -t autoflash >/dev/null 2>&1; do
     [ $((waited += 2)) -le 120 ] || { echo "The emulator did not start within 120s." >&2; exit 1; }
     sleep 2
 done
@@ -265,7 +265,7 @@ if [ -n "$answers_file" ]; then
 fi
 how=unattended
 [ -n "$answers_file" ] && how="as a person would, answered from $(basename "$answers_file")"
-if [[ " ${driver_args[*]} " == *" --command readout "* ]]; then
+if [[ " ${driver_args[*]-} " == *" --command readout "* ]]; then
     echo "The emulated device is up; reading it out $how..."
 else
     echo "The emulated device is up; converting it $how..."
@@ -278,16 +278,16 @@ answers=/tmp/autoflash-unattended.env
 if [ "$public" = 1 ]; then
     # None: a public device is past eWeLink, and nothing of this computer's
     # (its .env, its account) may reach a run that is kept as public.
-    "${as_you[@]}" "$NAME" sh -c "umask 077 && : > $answers"
+    ${as_you[@]+"${as_you[@]}"} "$NAME" sh -c "umask 077 && : > $answers"
 elif [ "$stub" = 1 ] && [ -n "$answers_file" ]; then
     # None: a run sat through types its sign-in at the tool's questions, as a
     # person does (and as the Beken emulator's attended runs do); the stub
     # takes any account.
-    "${as_you[@]}" "$NAME" sh -c "umask 077 && : > $answers"
+    ${as_you[@]+"${as_you[@]}"} "$NAME" sh -c "umask 077 && : > $answers"
 elif [ "$stub" = 1 ]; then
     # A placeholder account: the stub answers the account API and ignores it.
     printf 'EWELINK_EMAIL=%s\nEWELINK_PASSWORD=%s\n' stub@autoflash-stub.test stub \
-        | "${as_you[@]}" -i "$NAME" sh -c "umask 077 && cat > $answers"
+        | ${as_you[@]+"${as_you[@]}"} -i "$NAME" sh -c "umask 077 && cat > $answers"
 else
     # The account only. Not the Wi-Fi in it, if any, nor a device's password,
     # web login or key: those are your real network's and devices', and the
@@ -295,7 +295,7 @@ else
     # Sonoff backup, which no run needs, nor anything else kept there: a
     # name the tool does not know stops the run.
     grep '^ *\(export \)\?EWELINK_' "$ROOT/.env" \
-        | "${as_you[@]}" -i "$NAME" sh -c "umask 077 && cat > $answers"
+        | ${as_you[@]+"${as_you[@]}"} -i "$NAME" sh -c "umask 077 && cat > $answers"
 fi
 [ "$keep" = 1 ] && trap 'stop_api; docker exec "$NAME" rm -f "$answers" 2>/dev/null || true' EXIT
 
@@ -327,14 +327,14 @@ stub_env+=(-e AUTOFLASH_READOUT_URL="${AUTOFLASH_READOUT_URL:-}")
 # The emulator's Wi-Fi, for a run from an ESPHome that cannot say what it is
 # (one of this project's first builds); and the emulated device's passwords,
 # for one given one to test with, as this script's environment has them.
-"${as_you[@]}" -e AUTOFLASH_EMULATOR_URL="http://localhost:$PORT" -e AUTOFLASH_EMULATOR_SUDO_PASSWORD=autoflash \
-    "${stub_env[@]}" "${legacy_env[@]}" -e AUTOFLASH_WIFI_SSID=PICSimLabWifi -e AUTOFLASH_EMULATOR_COUNTDOWN="${AUTOFLASH_EMULATOR_COUNTDOWN:-}" \
+${as_you[@]+"${as_you[@]}"} -e AUTOFLASH_EMULATOR_URL="http://localhost:$PORT" -e AUTOFLASH_EMULATOR_SUDO_PASSWORD=autoflash \
+    ${stub_env[@]+"${stub_env[@]}"} ${legacy_env[@]+"${legacy_env[@]}"} -e AUTOFLASH_WIFI_SSID=PICSimLabWifi -e AUTOFLASH_EMULATOR_COUNTDOWN="${AUTOFLASH_EMULATOR_COUNTDOWN:-}" \
     -e AUTOFLASH_EMULATOR_NO_AT_SAVE="${AUTOFLASH_EMULATOR_NO_AT_SAVE:-}" -e AUTOFLASH_EMULATOR_CLOUD_TURN="${AUTOFLASH_EMULATOR_CLOUD_TURN:-}" \
     -e AUTOFLASH_TASMOTA_PASSWORD="${AUTOFLASH_TASMOTA_PASSWORD:-}" -e AUTOFLASH_ESPHOME_OTA_PASSWORD="${AUTOFLASH_ESPHOME_OTA_PASSWORD:-}" \
     -e AUTOFLASH_ESPHOME_WEB_USER="${AUTOFLASH_ESPHOME_WEB_USER:-}" -e AUTOFLASH_ESPHOME_WEB_PASSWORD="${AUTOFLASH_ESPHOME_WEB_PASSWORD:-}" \
     -e AUTOFLASH_ESPHOME_API_KEY="${AUTOFLASH_ESPHOME_API_KEY:-}" \
-    -e AUTOFLASH_EMU_SUITE -e HOME=/tmp "$NAME" /opt/venv/bin/python "$driver" --size "$size" "${driver_args[@]}" \
-    --save "captures/unattended/$stamp" -- --env-file "$answers" "${run_args[@]}" || status=$?
+    -e AUTOFLASH_EMU_SUITE -e HOME=/tmp "$NAME" /opt/venv/bin/python "$driver" --size "$size" ${driver_args[@]+"${driver_args[@]}"} \
+    --save "captures/unattended/$stamp" -- --env-file "$answers" ${run_args[@]+"${run_args[@]}"} || status=$?
 
 stop_api
 # The run sent if it was started by hand, now: with --keep its emulator runs

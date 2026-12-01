@@ -13,7 +13,7 @@ fetch_published() {
     local repo=$1 commit=$2 dest=$3 work f
     shift 3
     mkdir -p "$dest"
-    work=$(mktemp -d "$dest.XXXXXX.part")
+    work=$(mktemp -d "$dest.part.XXXXXX")
     git init -q "$work"
     git -C "$work" remote add origin "$repo"
     git -C "$work" sparse-checkout set --no-cone "$@"
@@ -34,12 +34,26 @@ checkout_files() {
     git -C "$1" ls-files -z --cached --others --exclude-standard
 }
 
+# sha256_lines [FILE...] - sha256sum's lines, of each FILE or of what it reads:
+# from macOS's shasum where there is no sha256sum, which prints them alike.
+sha256_lines() {
+    if command -v sha256sum >/dev/null; then sha256sum "$@"; else shasum -a 256 "$@"; fi  # portable-shell: ok
+}
+
+# sha256_each - sha256_lines of the files named on its input, NUL-separated, as
+# xargs -0 sha256sum gives them (none named: the empty input's).
+sha256_each() {
+    local file files=()
+    while IFS= read -r -d '' file; do files+=("$file"); done
+    if [ ${#files[@]} -eq 0 ]; then sha256_lines < /dev/null; else sha256_lines ${files[@]+"${files[@]}"}; fi
+}
+
 # copy_checkout SRC DEST - the files git tracks or would (git ls-files: ignored ones
 # left out, wherever the rule is: .gitignore, .git/info/exclude, the user's own), as
 # the emulated computer's copy of the checkout. What SRC no longer has goes from
-# DEST, but for the copy's own captures/, .venv/ and .python/.
+# DEST, but for the copy's own captures/, .venv/ and .python/ (copy_checkout.py).
 copy_checkout() {
-    local src=$1 dest=$2 list
+    local src=$1 dest=$2 list status=0
     list=$(mktemp)
     # A list git could not give, or an empty one, would empty the copy: stop instead.
     if ! checkout_files "$src" > "$list" || [ ! -s "$list" ]; then
@@ -47,26 +61,9 @@ copy_checkout() {
         rm -f "$list"
         return 1
     fi
-    mkdir -p "$dest"
-    rsync -a --from0 --files-from="$list" --ignore-missing-args "$src/" "$dest/"
-    LC_ALL=C sort -z "$list" > "$list.src"
-    # The checkout's top-level names, in a file: grep -q on a pipe stops its writer
-    # early, which under pipefail reads as no match, and a folder the checkout has went.
-    sed -z 's#/.*##' "$list.src" | LC_ALL=C sort -zu > "$list.tops"
-    # A top-level folder the checkout has nothing in goes whole, made writable first:
-    # an old copy's read-only toolchain would refuse a file at a time.
-    local top
-    while IFS= read -r -d '' top; do
-        case $top in captures | .venv | .python) continue ;; esac
-        if ! grep -qzxF -- "$top" "$list.tops"; then
-            chmod -R u+w "$dest/$top" 2>/dev/null || true
-            rm -rf "${dest:?}/$top" || echo "Could not remove $dest/$top: remove it by hand" >&2
-        fi
-    done < <(find "$dest" -mindepth 1 -maxdepth 1 -printf '%f\0')
-    (cd "$dest" && find . \( -path ./captures -o -path ./.venv -o -path ./.python \) -prune \
-        -o \( -type f -o -type l \) -print0) | sed -z 's#^\./##' | LC_ALL=C sort -z > "$list.dest"
-    LC_ALL=C comm -z -23 "$list.dest" "$list.src" | (cd "$dest" && xargs -0 -r rm -f --) || true
-    rm -f "$list" "$list.src" "$list.dest" "$list.tops"
+    python3 -I "$(dirname "${BASH_SOURCE[0]}")/copy_checkout.py" "$src" "$dest" "$list" || status=$?
+    rm -f "$list"
+    return "$status"
 }
 
 # wait_for_room MB - until this computer has MB free and the cores for one more
@@ -77,10 +74,10 @@ copy_checkout() {
 # so. Where /proc says nothing (macOS), it does not wait. Both emulators wait
 # here, so its variables are AUTOFLASH_EMULATOR_, neither one's own.
 wait_for_room() {
-    local meminfo=${AUTOFLASH_EMULATOR_MEMINFO:-/proc/meminfo} loadavg=${AUTOFLASH_EMULATOR_LOADAVG:-/proc/loadavg}
+    local meminfo=${AUTOFLASH_EMULATOR_MEMINFO:-/proc/meminfo} loadavg=${AUTOFLASH_EMULATOR_LOADAVG:-/proc/loadavg}  # portable-shell: ok
     local need=${AUTOFLASH_EMULATOR_MIN_FREE_MB:-${1:?wait_for_room needs the MB this emulator needs}} limit=${AUTOFLASH_EMULATOR_ROOM_WAIT:-600} waited=0 cores free load
     [ -r "$meminfo" ] && [ -r "$loadavg" ] || return 0
-    cores=$(nproc 2>/dev/null || echo 1)
+    cores=$(nproc 2>/dev/null || echo 1)  # portable-shell: ok - Linux's, as /proc is
     while :; do
         free=$(awk '/^MemAvailable:/ {print int($2 / 1024)}' "$meminfo")
         load=$(cut -d' ' -f1 "$loadavg")
@@ -212,7 +209,9 @@ home_network() {
     fi
     local subnet attempt
     for attempt in 1 2 3 4 5 6 7 8; do
-        subnet=$( { ip -4 route 2>/dev/null | awk '{print $1}'
+        # This computer's routes, where it has ip: not macOS, whose Docker's
+        # networks are in Docker Desktop's own VM, apart from them.
+        subnet=$( { ip -4 route 2>/dev/null | awk '{print $1}'  # portable-shell: ok
                     docker network ls -q | xargs docker network inspect \
                         -f '{{range .IPAM.Config}}{{println .Subnet}}{{end}}' 2>/dev/null; } | python3 -I -c '
 import ipaddress, sys
@@ -240,8 +239,9 @@ for candidate in [f"198.18.{n}.0/24" for n in range(61, 128)] + [f"172.31.{n}.0/
 # ($OWN_NETWORK 1) and no container is attached.
 home_network_stop() {
     docker network inspect "$NETWORK" >/dev/null 2>&1 || return 0
-    mapfile -t running < <(docker ps -q --filter "network=$NETWORK")
-    [ ${#running[@]} -eq 0 ] || docker stop -t 30 "${running[@]}" >/dev/null
+    local running=() id
+    while IFS= read -r id || [ -n "$id" ]; do running+=("$id"); done < <(docker ps -q --filter "network=$NETWORK")
+    [ ${#running[@]} -eq 0 ] || docker stop -t 30 ${running[@]+"${running[@]}"} >/dev/null
     [ "$OWN_NETWORK" = 1 ] || return 0
     # --rm containers take a moment to go.
     for _ in 1 2 3 4 5 6 7 8 9 10; do

@@ -205,7 +205,7 @@ container() {
     if [[ " ${CONTAINER_OPTIONS[*]-} " != *" --entrypoint "* ]]; then
         entry=(--entrypoint python)
     fi
-    exec docker run --rm -i "${tty[@]}" ${entry[@]+"${entry[@]}"} ${CONTAINER_OPTIONS[@]+"${CONTAINER_OPTIONS[@]}"} \
+    exec docker run --rm -i ${tty[@]+"${tty[@]}"} ${entry[@]+"${entry[@]}"} ${CONTAINER_OPTIONS[@]+"${CONTAINER_OPTIONS[@]}"} \
         --user "${CONTAINER_USER:-$(id -u):$(id -g)}" \
         -v "${WORK:-$ROOT}:/work" -v "$FIRMWARES:/opt/beken-emulator/firmwares:ro" \
         -e AUTOFLASH_BEKEN_EMU_DUMP="/opt/beken-emulator/firmwares/$PUBLIC_DUMP" \
@@ -261,8 +261,9 @@ case "${1:-}" in
             # Everything on its Wi-Fi first - the device and any computer's run - so
             # nothing writes its state while it goes.
             if docker network inspect "$NETWORK" >/dev/null 2>&1; then
-                mapfile -t running < <(docker ps -q --filter "network=$NETWORK")
-                [ ${#running[@]} -eq 0 ] || docker stop -t 30 "${running[@]}" >/dev/null
+                running=()
+                while IFS= read -r id || [ -n "$id" ]; do running+=("$id"); done < <(docker ps -q --filter "network=$NETWORK")
+                [ ${#running[@]} -eq 0 ] || docker stop -t 30 ${running[@]+"${running[@]}"} >/dev/null
             fi
             case "$DEVICE_STATE" in "$EMU"/beken/state*) rm -rf "$DEVICE_STATE" ;; esac
             echo "$DEVICE is new: its state is gone; it starts again from the dump." >&2

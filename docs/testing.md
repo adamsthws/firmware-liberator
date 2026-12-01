@@ -223,12 +223,13 @@ every file.
 | newer python | Python | what came in a Python newer than the oldest the tool runs on and is easy to use out of habit - `TestCase.enterContext`, `tomllib`, `typing.Self`, `except*` - which a newer Python runs without a word; the list is in `tools/repo/newer_python.py` |
 | [ruff](https://docs.astral.sh/ruff/) | Python (`.ruff.toml`) | undefined or unused names, likely bugs, a text file opened without `encoding=`, syntax newer than Python 3.10 |
 | [shellcheck](https://www.shellcheck.net/) | shell scripts | unquoted expansions, mistakes in tests and traps, what `sh` does not have |
+| portable shell | the shell scripts that run on your computer, not only in a container or on Linux | what macOS's bash 3.2 and BSD tools do not have, which Linux runs without a word: `mapfile`, an array that may be empty expanded under `set -u`, GNU `sed -z`, `find -printf`, `rsync --ignore-missing-args`, `sha256sum`; the list, and the scripts left out, are in `tools/repo/portable_shell.py`. `tests/repo/test_portable_shell.py` runs the scripts' help, argument checks and shared functions under bash 3.2 (Docker) |
 | [actionlint](https://github.com/rhysd/actionlint) | the workflows | wrong keys, expressions and types; shellcheck on each `run:` script |
 | [zizmor](https://docs.zizmor.sh/) | the workflows, `dependabot.yml` | what an attacker could use: write access a job does not need, a value expanded into a script, a token left in the checkout; with `GH_TOKEN` set (the workflow sets it), a pinned commit that is not the action's own, or a version with an advisory |
 | [PSScriptAnalyzer](https://learn.microsoft.com/powershell/utility-modules/psscriptanalyzer/overview) | PowerShell (`PSScriptAnalyzerSettings.psd1`) | syntax Windows PowerShell 5.1 does not have, which every Windows runs `tools/windows-start.ps1` with; likely mistakes |
 | `esphome config` | the ESPHome configs `firmware.json` builds, and the examples in [home-assistant-adoption.md](home-assistant-adoption.md) | what ESPHome would refuse to build, checked by the ESPHome image the next build uses (Docker) |
 
-`compile` and `newer python` need only Python; ruff, shellcheck, actionlint and
+`compile`, `newer python` and `portable shell` need only Python; ruff, shellcheck, actionlint and
 zizmor come from `requirements/lint.txt`, pinned with their hashes.
 The other two are installed apart ([setting up](../CONTRIBUTING.md#setting-up)):
 PSScriptAnalyzer with

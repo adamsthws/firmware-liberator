@@ -100,7 +100,7 @@ class AccountTests(unittest.TestCase):
         given = re.search(r'(?m)^elif \[ "\$stub" = 1 \] && \[ -n "\$answers_file" \]; then\n(?:    #.*\n)*(.*)\n',
                           self.text)
         self.assertIsNotNone(given, "a branch for a stub run with --answers")
-        self.assertEqual(given.group(1).strip(), '"${as_you[@]}" "$NAME" sh -c "umask 077 && : > $answers"')
+        self.assertEqual(given.group(1).strip(), '${as_you[@]+"${as_you[@]}"} "$NAME" sh -c "umask 077 && : > $answers"')
         # Before the stub's placeholder account, which an unattended run is given.
         self.assertLess(given.start(), self.text.index("printf 'EWELINK_EMAIL=%s"))
 

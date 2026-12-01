@@ -17,6 +17,8 @@ Each linter is handed the files of its kind:
                   compiles and tests without a word
     ruff          Python (.ruff.toml)
     shellcheck    shell scripts: *.sh, and files starting #!/bin/sh or bash
+    portable shell  the shell scripts that run on your computer: what macOS's
+                  bash 3.2 and BSD tools lack (tools/repo/portable_shell.py)
     actionlint    the workflows (with shellcheck on their scripts)
     zizmor        the workflows and dependabot.yml, for what an attacker could use;
                   with GH_TOKEN set, also against GitHub (a pinned commit is the
@@ -57,6 +59,10 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Iterable
+
+if __package__ in (None, ""):   # run as a script: tools.repo from the checkout's top
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from tools.repo import portable_shell  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 # Where the hook's Python is, and the repository's .venv: the linters it installs.
@@ -169,6 +175,8 @@ LINTERS = [
            lambda files: ["shellcheck", *files], "shellcheck"),
     Linter("shellcheck", lambda path: shell(path) and CONTAINER in path.parents,
            lambda files: ["shellcheck", "--exclude=SC1091,SC2154", *files], "shellcheck"),
+    Linter("portable shell", lambda path: shell(path) and portable_shell.host_side(path),
+           lambda files: [sys.executable, "-m", "tools.repo.portable_shell", *files], sys.executable),
     Linter("actionlint", workflow, lambda files: ["actionlint", *files], "actionlint"),
     Linter("zizmor", lambda path: workflow(path) or path == Path(".github/dependabot.yml"),
            lambda files: ["zizmor", "--quiet", *([] if os.environ.get("GH_TOKEN") else ["--offline"]), *files],

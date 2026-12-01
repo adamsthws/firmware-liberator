@@ -193,10 +193,10 @@ class ApiTests(unittest.TestCase):
 
     def test_the_api_starts_beside_it_before_it_and_goes_with_it(self):
         start = self.text.index('local_api_start "$NAME-api" "$NETWORK" "$STATE/api"')
-        self.assertLess(start, self.text.index('exec "${awake[@]}" docker run'))
+        self.assertLess(start, self.text.index('exec ${awake[@]+"${awake[@]}"} docker run'))
         self.assertIn('local_api_goes_with "$NAME" "$NAME-api"', self.text)
         self.assertIn('api_env=(-e AUTOFLASH_READOUT_URL="$LOCAL_API_READOUT_URL")', self.text)
-        self.assertIn('-e AUTOFLASH_EMULATOR_URL="http://localhost:$PORT" "${api_env[@]}"', self.text)
+        self.assertIn('-e AUTOFLASH_EMULATOR_URL="http://localhost:$PORT" ${api_env[@]+"${api_env[@]}"}', self.text)
 
     def test_the_api_fetches_offered_files_from_the_stub_by_this_containers_name(self):
         # entrypoint.sh serves them in plaintext on the Docker network, where

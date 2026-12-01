@@ -51,6 +51,8 @@
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+# shellcheck source=/dev/null
+. "$ROOT/tools/repo/emulator-room.sh"
 CACHE=$ROOT/captures/emulation/cache
 : "${IMAGE_TITLE:?}" "${IMAGE_BASE:?}" "${IMAGE_UPSTREAM:?}" "${IMAGE_ARCHIVED:?}" "${IMAGE_PREFIX:?}" \
   "${IMAGE_DOCKERFILE:?}" "${IMAGE_PUBLISHED:?}" "${IMAGE_ENV:?}"
@@ -78,11 +80,11 @@ ARCHIVE_URL=$(overridden SOURCE_URL)
 ARCHIVE_URL=${ARCHIVE_URL:-https://github.com/adamsthws/firmware-liberator/releases/download/$RELEASE/$ARCHIVE}
 
 tag() {
-    (cd "$IMAGE_BASE" && find "${IMAGE_INPUTS[@]}" -type f -print0 \
-        | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -c1-16)
+    (cd "$IMAGE_BASE" && find ${IMAGE_INPUTS[@]+"${IMAGE_INPUTS[@]}"} -type f -print0 \
+        | LC_ALL=C sort -z | sha256_each | sha256_lines | cut -c1-16)
 }
 
-sha256() { sha256sum < "$1" | cut -c1-64; }
+sha256() { sha256_lines < "$1" | cut -c1-64; }
 
 # The archive, downloaded once and checked.
 archive() {
@@ -90,7 +92,7 @@ archive() {
     mkdir -p "$CACHE"
     if [ ! -f "$cache" ] || [ "$(sha256 "$cache")" != "$ARCHIVE_SHA256" ]; then
         echo "Downloading $IMAGE_TITLE's source ($ARCHIVE)..." >&2
-        part=$(mktemp "$cache.XXXXXX.part")
+        part=$(mktemp "$cache.part.XXXXXX")
         curl -fsSL --retry 3 -o "$part" "$ARCHIVE_URL" \
             || { rm -f "$part"; echo "Could not download $ARCHIVE_URL" >&2; exit 1; }
         mv "$part" "$cache"
@@ -108,7 +110,7 @@ build() {
     local source item
     source=$(archive)
     context=$(mktemp -d)
-    for item in "$IMAGE_DOCKERFILE" "${IMAGE_CONTEXT[@]}"; do
+    for item in "$IMAGE_DOCKERFILE" ${IMAGE_CONTEXT[@]+"${IMAGE_CONTEXT[@]}"}; do
         cp -r "$IMAGE_BASE/$item" "$context/"
     done
     cp "$source" "$context/upstream.tar.xz"
@@ -141,7 +143,7 @@ ensure() {
     if command -v flock >/dev/null; then
         mkdir -p "$CACHE"
         exec 9>"$CACHE/$(basename "$IMAGE_PUBLISHED").lock"
-        flock 9
+        flock 9  # portable-shell: ok - where there is one
     fi
     if [ "$rebuild" != --rebuild ] && labelled "$image"; then
         return 0
