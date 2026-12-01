@@ -348,7 +348,9 @@ On a device with a relay, every run that converts it, on either chip family,
 ends by switching the relay to the other state and back (the first relay, on
 a device with several), through the firmware now on it: Tasmota, OpenBeken or
 ESPHome, or eWeLink for Sonoff's own. On a device with a power meter, the meter
-is read after each switch. Whatever is plugged in is switched for a few
+is read after each switch, and read again for a few seconds more while its
+reading has not caught up with the switch: some meters report the state
+before it for a while. Whatever is plugged in is switched for a few
 seconds, and the device ends as it started.
 
 A Dual R3 that drives a motor is not switched: over and back, the motor

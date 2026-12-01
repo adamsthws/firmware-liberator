@@ -17,6 +17,7 @@ from typing import Any, Callable, TYPE_CHECKING
 from tools.autoflash import (__version__, esphome, hostsys, join, kinds, motor, output, records, report_upload, routes,
                              runs, testers)
 from tools.autoflash.device import DeviceError
+from tools.autoflash.meter_check import meter_number, settled, shows_switch
 from tools.autoflash.runs import ROOT
 from tools.ewelink import relay as ewelink_relay
 from tools.ewelink.get_device_key import CALLS, cloud_turn, own_time
@@ -397,10 +398,6 @@ def report_screen(fields: list[tuple[str, str]], columns: int | None = None,
     return lines + rows_under(width)
 
 
-# Long enough for the CSE7766 and Tasmota's energy driver to report a new
-# reading. With every relay off Tasmota keeps its last reading until its energy
-# watchdog zeroes it, after 4 s without one, on a 1 s tick: 5 s.
-METER_SETTLE = 6.0
 # Each switch of the check is tried this often, this many seconds apart, until
 # the relay reads as asked: a reply lost as the device's Wi-Fi blinks - ESPHome
 # taking its own network down once it has joined yours - is not a relay that
@@ -449,37 +446,6 @@ ONLINE_WAIT = 180.0
 # starting, or waiting out a router's restart of up to three minutes and then
 # rejoining (seconds).
 ANSWER_WAIT = 240.0
-MAINS_VOLTS, DEAD_VOLTS = 90.0, 20.0     # clearly live / clearly switched off
-LOAD_WATTS, IDLE_WATTS = 1.0, 0.5
-# A reading as the relay has just gone off may still count the last pulse from
-# before: 3.3 W, one BL0937 pulse at 106 W in ESPHome's 2 s window, the next
-# reading 0 W (seen in the Beken fault suite). Not idle, it is read this often
-# more, this far apart (one window and more), before it is the meter's answer.
-OFF_TRIES, OFF_PAUSE = 2, 3.0
-
-
-def meter_number(reading: dict[str, Any] | None, key: str) -> float | None:
-    value = (reading or {}).get(key)
-    # Tasmota gives a device with two channels each as a list (the Dual
-    # R3's Power): the first is Relay 1's, the one switched.
-    if isinstance(value, list) and value:
-        value = value[0]
-    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
-
-
-def settled_off(read: Callable[[], dict[str, Any] | None]) -> dict[str, Any] | None:
-    """The meter's reading with the relay off: `read()`, taken again
-    (OFF_TRIES) while it still shows a load, as a pulse from before the
-    switch may be counted in the first; a meter that never drops is still
-    the meter's answer."""
-    found = read()
-    for _ in range(OFF_TRIES):
-        watts = meter_number(found, "Power")
-        if watts is None or watts < IDLE_WATTS:
-            break
-        time.sleep(OFF_PAUSE)
-        found = read() or found
-    return found
 
 
 def describe_hardware(switched: bool, restored: bool,
@@ -490,7 +456,8 @@ def describe_hardware(switched: bool, restored: bool,
 
     The relay answering both commands proves the firmware drives it; a reading
     that drops when it is off - the voltage, where the meter is on the switched
-    side, or the power of whatever is plugged in - proves it really switches.
+    side, or the power of whatever is plugged in - proves it really switches
+    (meter_check.shows_switch).
     """
     def reading(values: dict[str, Any] | None) -> str:
         volts, watts = meter_number(values, "Voltage"), meter_number(values, "Power")
@@ -500,15 +467,11 @@ def describe_hardware(switched: bool, restored: bool,
             f"{volts:g} V" if volts is not None else "",
             f"{watts:g} W" if watts is not None else "") if part)
 
-    v_on, v_off = meter_number(on, "Voltage"), meter_number(off, "Voltage")
-    p_on, p_off = meter_number(on, "Power"), meter_number(off, "Power")
-    seen = ((v_on is not None and v_off is not None and v_on >= MAINS_VOLTS and v_off < DEAD_VOLTS)
-            or (p_on is not None and p_off is not None and p_on >= LOAD_WATTS and p_off < IDLE_WATTS))
     if not (switched and restored):
         relay = DID_NOT_SWITCH
     elif not metered:
         return {"Relay": RELAY_SWITCHES}
-    elif seen:
+    elif shows_switch(on, off):
         relay = METER_CONFIRMS
     else:
         relay = "switches (meter unchanged)"
@@ -587,11 +550,10 @@ def check_hardware(ctx: Context) -> dict[str, str]:
         found = status.get("StatusSNS", {}).get("ENERGY") if isinstance(status, dict) else None
         return found if isinstance(found, dict) else None
 
+    seen: list[dict[str, Any]] = []
+
     def meter(off: bool) -> dict[str, Any] | None:
-        if not metered:
-            return None
-        time.sleep(METER_SETTLE)
-        return settled_off(lambda: read_again(energy)) if off else read_again(energy)
+        return settled(lambda: read_again(energy), not off, seen) if metered else None
 
     output.say(checking(metered))
     try:
@@ -657,12 +619,11 @@ def check_esphome_hardware(ctx: Context) -> dict[str, str]:
             result = call()
         return result
 
+    seen: list[dict[str, Any]] = []
+
     def meter(off: bool) -> dict[str, Any] | None:
-        if not metered:
-            return None
-        time.sleep(METER_SETTLE)
         read = lambda: read_again(lambda: answering(lambda: esphome.meter(host)) or None)   # noqa: E731
-        return settled_off(read) if off else read()
+        return settled(read, not off, seen) if metered else None
     try:
         answer_wait(relay_answers)
         was_on = found["relay"]

@@ -1453,7 +1453,7 @@ long.
 
 **With the relay off it still reports 100 W, for a while.** Switched off
 through the stub's eWeLink, the firmware sent 230.22 V and 100.00 W when
-asked 6 s later, as the tool's relay check asks, and 0 W when asked 10 s or
+asked 6 s later, as the tool's relay check first asks, and 0 W when asked 10 s or
 14 s later; the Python engine gave the same, both checked the same way (28
 November 2026). The relay's pin (P26) is driven and the board sees it: an
 instrumented bekensim showed P26 go low at each switch off and CF's pulses,
@@ -1464,8 +1464,10 @@ zeroes the current, and the power with it
 ([how it reads the meter](../devices/sonoff-s61/research.md#how-sonoffs-firmware-reads-the-meter)).
 Traced at `0x42250`, that came 8.2-8.4 s after each switch off, where 100 ms
 runs would take 4 s on the chip (inferred): `bk_timer` at half the chip's
-rate again. So the relay check's off reading of Sonoff's firmware is the last
-load's in the emulator, a limit of 0039's rate, not of the board.
+rate again. So the relay check's first off reading of Sonoff's firmware is
+the last load's in the emulator, a limit of 0039's rate, not of the board; the
+check asks again while a reading does not show the switch
+(`tools/autoflash/meter_check.py`).
 
 **A press.** The emulator models `0x802B00` as PWM output only: it keeps the
 capture and PWM interrupt-status bits 30 and 31 in `state.pwmn_stat` (overlaid

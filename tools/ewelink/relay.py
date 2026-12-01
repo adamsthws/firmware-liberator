@@ -23,6 +23,7 @@ import socket
 import time
 from typing import Any, Callable, NamedTuple
 
+from tools.autoflash.meter_check import settled
 from tools.ewelink.get_device_key import (API, APP_ID, TOKEN_REFUSED, Account, EwelinkError, SessionEnded, api_json,
                                           cloud_turn, get_devices, in_turn, select_device)
 from tools.ewelink.probe_ota_command import WS_DISPATCH, nonce
@@ -39,9 +40,6 @@ RESTORE_WAIT = 60.0
 # passes on (the DualR3's to uiActive, seen on the stub only, which answers
 # ask_readings with it). eWeLink's own for a device not there is 504.
 REFUSED = 400
-# How long after a switch the meter is read, for it to have measured the new
-# state: as autoflash's report waits before reading Tasmota's (seconds).
-READING_SETTLE = 6.0
 # How long a device asked for its readings may take to send them (seconds).
 READING_WAIT = 10.0
 # How long the app asks a device to keep sending its readings, as it asks as
@@ -241,7 +239,8 @@ def answers(*, account: Account, device_id: str) -> bool | None:
 def check_relay(*, account: Account, device_id: str,
                 say: Callable[[str], None] = print) -> RelayCheck | None:
     """Switch the device's relay to the other state and back, reading its meter
-    after each confirmed switch: whether each switch was confirmed, and the
+    after each confirmed switch, again while it does not show the switch yet
+    (meter_check.settled): whether each switch was confirmed, and the
     readings, or None when it could not be tried (eWeLink not reached, the
     device offline, or no relay state in its record). One turn for all of it
     (cloud_turn)."""
@@ -255,12 +254,12 @@ def check_relay(*, account: Account, device_id: str,
                     f"({'it is offline' if was_on is not None else 'its record gives no relay state'}).")
                 return None
             ws = app_socket(region, session)
+            seen: list[dict[str, Any]] = []
 
             def switched_and_read(on: bool) -> tuple[bool, dict[str, float] | None]:
                 if not switch(ws, device, on):
                     return False, None
-                time.sleep(READING_SETTLE)
-                return True, read_meter(ws, region, session, device)
+                return True, settled(lambda: read_meter(ws, region, session, device), on, seen)
             try:
                 switched, first = switched_and_read(not was_on)
                 restored, second = switched_and_read(was_on)
