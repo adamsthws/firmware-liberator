@@ -4037,13 +4037,21 @@ def name_problems(names, networks, target):
     tasmota, esphome = (device_names.converted_name(MAC, prefix)
                         for prefix in (device_names.TASMOTA_PREFIX, device_names.ESPHOME_PREFIX))
     allowed = {"espressif", device_names.interim_name(MAC), tasmota, esphome,
-               device_names.default_network(MAC, DEVICE.chip),
                *device_names.legacy_names(MAC, DEVICE)}
     # Tasmota's own (its settings erased, or set up by 1.2.0), and 1.2.0's
     # Safeboot's: four decimal digits of no fixed rule.
     prefixes = "|".join(map(re.escape, device_names.numbered_prefixes(MAC)))
     numbered = re.compile(rf"^({prefixes})\d{{4}}$")
-    unknown = [n for n in dict.fromkeys(names + networks) if n not in allowed and not numbered.match(n)]
+    # The radio's default network name, which official Tasmota's setup network
+    # goes out under for a moment as it starts (Tasmota #25169, not in the
+    # release the tool installs): a network, never a hostname, and only where
+    # the device ran Tasmota - nothing else this project installs names its
+    # network after turning it on (seen: never on the helper).
+    ran_tasmota = any(n == tasmota or numbered.match(n) for n in names + networks)
+    default = device_names.default_network(MAC, DEVICE.chip)
+    unknown = [n for n in dict.fromkeys(names + networks)
+               if n not in allowed and not numbered.match(n)
+               and not (n == default and n not in names and ran_tasmota)]
     converted = {"tasmota": tasmota, "esphome": esphome, "sonoff": "espressif"}.get(target)
     final = names[-1] if names and converted and names[-1] != converted else None
     return unknown, final

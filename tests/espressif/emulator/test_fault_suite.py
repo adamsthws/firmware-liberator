@@ -46,6 +46,22 @@ class NameProblemTests(unittest.TestCase):
                 # Its names, as the tool makes them (tools/autoflash/names.py).
                 self.assertEqual(fs.device_names.default_network(MAC, kind.chip), ok)
 
+    def test_the_default_network_name_only_from_tasmota(self):
+        # Official Tasmota's setup network goes out under the radio's default
+        # name for a moment (Tasmota #25169); nothing else the tool installs
+        # does, so on a device that never ran Tasmota, or as a hostname, it
+        # is a name the device should never have had.
+        self.assertEqual(fs.name_problems(["esphome-abcdef", "autoflash-recovery-CDEF", "espressif"],
+                                          ["ESP_ABCDF0", "autoflash-recovery-CDEF"], "sonoff"), (["ESP_ABCDF0"], None))
+        self.assertEqual(fs.name_problems(["espressif", "ESP_ABCDF0", "autoflash-recovery-CDEF", "tasmota-abcdef"],
+                                          [], "tasmota"), (["ESP_ABCDF0"], None))
+        self.assertEqual(fs.name_problems(["esphome-abcdef", "autoflash-recovery-CDEF", "tasmota-abcdef"],
+                                          ["ESP_ABCDF0", "tasmota-ABCDEF-1234"], "tasmota"), ([], None))
+        # A hostname as well as a network, on a device that ran Tasmota: still a
+        # hostname.
+        self.assertEqual(fs.name_problems(["espressif", "ESP_ABCDF0", "tasmota-abcdef"],
+                                          ["ESP_ABCDF0"], "tasmota"), (["ESP_ABCDF0"], None))
+
     def test_a_name_this_device_should_never_have(self):
         unknown, _ = fs.name_problems(["autoflash-recovery-1234", "tasmota-abcdef"], ["tasmota"], "tasmota")
         self.assertEqual(unknown, ["autoflash-recovery-1234", "tasmota"])
