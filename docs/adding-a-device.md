@@ -61,7 +61,9 @@ with the file, or if a README says a status in words.
 
 **When a report comes in** of a real one converted, change its line in
 `devices/status.json` to `supported` and run `tools/repo/device_status.py`. That
-changes what the tool does and every badge.
+changes what the tool does and every badge. The device's line in
+`website/public/llms.txt`, written by hand, says its status in words too:
+`tests/repo/test_site.py` fails until it agrees.
 
 ### Its pages
 
