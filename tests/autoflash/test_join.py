@@ -27,56 +27,66 @@ class WeakSignalTests(unittest.TestCase):
     def test_a_weak_signal_needs_a_deliberate_yes(self):
         with mock.patch.object(prompts, "ask_yes_no", return_value=False), \
                 self.assertRaisesRegex(errors.Abort, "weak Wi-Fi signal"):
-            join.note_signal(self.ctx, -82, ["then"])
+            join.note_signal(self.ctx, -82, ["then"], firmware="sonoff")
         with mock.patch.object(prompts, "ask_yes_no", return_value=True):
-            self.assertEqual(join.note_signal(self.ctx, -82, ["then"]), -82)
+            self.assertEqual(join.note_signal(self.ctx, -82, ["then"], firmware="sonoff"), -82)
 
     def test_weak_is_below_minus_75_dbm(self):
         with mock.patch.object(prompts, "ask_yes_no", return_value=True) as asked:
-            join.warn_if_weak_signal(self.ctx, -75, ["then"])
+            join.warn_if_weak_signal(self.ctx, -75, ["then"], "sonoff")
             asked.assert_not_called()
-            join.warn_if_weak_signal(self.ctx, -76, ["then"])
+            join.warn_if_weak_signal(self.ctx, -76, ["then"], "sonoff")
             asked.assert_called_once()
 
     def test_an_unattended_run_stops_at_a_weak_signal(self):
         with mock.patch.object(prompts, "UNATTENDED", True), mock.patch.object(prompts, "answered_unattended"), \
                 self.assertRaisesRegex(errors.Abort, "weak Wi-Fi signal"):
-            join.warn_if_weak_signal(self.ctx, -82, ["then"])
+            join.warn_if_weak_signal(self.ctx, -82, ["then"], "sonoff")
 
     def test_no_reading_is_no_question(self):
         with mock.patch.object(prompts, "ask_yes_no") as asked:
-            self.assertIsNone(join.note_signal(self.ctx, None, ["then"]))
+            self.assertIsNone(join.note_signal(self.ctx, None, ["then"], firmware="sonoff"))
         asked.assert_not_called()
 
-    def test_it_says_to_switch_the_device_off_and_on_after_moving_it(self):
+    def test_it_says_what_helps_on_the_firmware_it_runs(self):
         # Moved, it stays on the far access point it joined (issue #26).
-        with mock.patch.object(prompts, "ask_yes_no", return_value=True):
-            join.warn_if_weak_signal(self.ctx, -89, ["then"])
-        (lines,) = [call.args[1] for call in prompts.section.call_args_list]
-        self.assertEqual(lines, [f"It reports -89 dBm. {join.WEAK_SIGNAL_MOVE[0]}", *join.WEAK_SIGNAL_MOVE[1:]])
-        self.assertIn("switch it off and on", " ".join(join.WEAK_SIGNAL_MOVE))
-        self.assertLessEqual(max(map(len, lines)), 76, "a row the screen would wrap")
+        for firmware, move in join.WEAK_SIGNAL_MOVE.items():
+            with self.subTest(firmware), mock.patch.object(prompts, "ask_yes_no", return_value=True):
+                prompts.section.reset_mock()
+                join.warn_if_weak_signal(self.ctx, -89, ["then"], firmware)
+                (lines,) = [call.args[1] for call in prompts.section.call_args_list]
+                self.assertEqual(lines, [f"It reports -89 dBm. {move[0]}", *move[1:]])
+                self.assertLessEqual(max(map(len, lines)), 76, "a row the screen would wrap")
+
+    def test_switching_off_and_on_is_advised_only_where_it_helps(self):
+        # Tasmota rejoins the access point it joined last however it starts;
+        # only ESPHome is known to choose the strongest.
+        said = {firmware: " ".join(move) for firmware, move in join.WEAK_SIGNAL_MOVE.items()}
+        self.assertNotIn("switch it off and on", said["tasmota"])
+        for firmware in ("esphome", "sonoff", "openbeken"):
+            self.assertIn("switch it off and on", said[firmware])
+        self.assertEqual([firmware for firmware, text in said.items() if "joins the strongest" in text], ["esphome"])
 
     def test_a_weak_reading_is_read_again_once_rejoined(self):
         rejoin = mock.Mock(return_value=-60)
         with mock.patch.object(prompts, "ask_yes_no") as asked:
-            self.assertEqual(join.note_signal(self.ctx, -89, ["then"], rejoin=rejoin), -60)
+            self.assertEqual(join.note_signal(self.ctx, -89, ["then"], rejoin=rejoin, firmware="tasmota"), -60)
         rejoin.assert_called_once_with()
         asked.assert_not_called()
 
     def test_still_weak_once_rejoined_it_is_asked_about(self):
         with mock.patch.object(prompts, "ask_yes_no", return_value=False) as asked, \
                 self.assertRaisesRegex(errors.Abort, "weak Wi-Fi signal"):
-            join.note_signal(self.ctx, -89, ["then"], rejoin=lambda: -94)
+            join.note_signal(self.ctx, -89, ["then"], rejoin=lambda: -94, firmware="tasmota")
         asked.assert_called_once()
         with mock.patch.object(prompts, "ask_yes_no", return_value=True):
-            self.assertEqual(join.note_signal(self.ctx, -89, ["then"], rejoin=lambda: None), -89)
+            self.assertEqual(join.note_signal(self.ctx, -89, ["then"], rejoin=lambda: None, firmware="tasmota"), -89)
 
     def test_a_good_or_agreed_signal_is_not_rejoined(self):
         rejoin = mock.Mock(return_value=-50)
-        join.note_signal(self.ctx, -60, ["then"], rejoin=rejoin)
+        join.note_signal(self.ctx, -60, ["then"], rejoin=rejoin, firmware="tasmota")
         agreed = SimpleNamespace(state=SimpleNamespace(input=lambda key: key == "weak_signal_agreed"))
-        join.note_signal(agreed, -89, ["then"], rejoin=rejoin)
+        join.note_signal(agreed, -89, ["then"], rejoin=rejoin, firmware="tasmota")
         rejoin.assert_not_called()
 
 

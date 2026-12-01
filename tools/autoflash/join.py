@@ -27,11 +27,31 @@ if TYPE_CHECKING:
 
 # Below this a device may struggle to rejoin on its own after a restart.
 WEAK_SIGNAL_DBM = -75
-# What to do about a weak signal, the same for every firmware: a device moved
-# stays on the access point it joined, however far, until it starts again
-# (issue #26), and a run stopped for its signal reads it again from the start.
-WEAK_SIGNAL_MOVE = ("If you can, move it nearer an access point,",
-                    "then switch it off and on so it joins the nearest, and run this again.")
+# What to do about a weak signal, by the firmware that reads it (detect's
+# names): a device moved stays on the access point it joined, however far,
+# until it starts again (issue #26), and a run stopped for its signal reads it
+# again from the start. Only what each firmware is known to do is promised.
+WEAK_SIGNAL_MOVE = {
+    # ESPHome scans as it starts and joins the strongest access point of
+    # those that match (its wifi component sorts them by signal), unless set
+    # to fast_connect, as this project's configs are not.
+    "esphome": ("If you can, move it nearer an access point,",
+                "then switch it off and on so it joins the strongest, and run this again."),
+    # Tasmota joins the access point it joined last however it starts
+    # (TASMOTA_SCAN_AT_START): switching it off and on gains nothing. Run
+    # again, the tool restarts it to join the strongest, where Tasmota's own
+    # scan finds your Wi-Fi (tasmota_rejoin).
+    "tasmota": ("If you can, move it nearer an access point,",
+                "then run this again: the tool restarts it to join the strongest,",
+                "unless your Wi-Fi's name is hidden."),
+    # Sonoff's firmware and OpenBeken: started again, each looks for your
+    # Wi-Fi afresh, but whether it joins the strongest access point is not
+    # known (OpenBeken's fast connect joins the one it saved).
+    "sonoff": ("If you can, move it nearer an access point,",
+               "then switch it off and on, so it looks for your Wi-Fi afresh,",
+               "and run this again."),
+}
+WEAK_SIGNAL_MOVE["openbeken"] = WEAK_SIGNAL_MOVE["sonoff"]
 
 
 class DeviceFinder:
@@ -309,11 +329,12 @@ def weak(signal: Any) -> bool:
 
 
 def note_signal(ctx: Context, signal: int | None, then: list[str],
-                rejoin: Callable[[], int | None] | None = None) -> int | None:
-    """Say a reading of the device's Wi-Fi signal, and ask about a weak one.
-    `rejoin`, where the firmware has a way: a weak reading is read again
-    once it has joined the strongest access point by itself, before anyone
-    is asked - a device stays on the one it joined, far or not."""
+                rejoin: Callable[[], int | None] | None = None, *, firmware: str) -> int | None:
+    """Say a reading of the device's Wi-Fi signal, as `firmware` (a key of
+    WEAK_SIGNAL_MOVE) reports it, and ask about a weak one. `rejoin`, where
+    the firmware has a way: a weak reading is read again once it has joined
+    the strongest access point by itself, before anyone is asked - a device
+    stays on the one it joined, far or not."""
     if signal is not None:
         output.say(f"Wi-Fi signal at the device: {signal} dBm.")
         if rejoin and weak(signal) and not ctx.state.input("weak_signal_agreed"):
@@ -321,7 +342,7 @@ def note_signal(ctx: Context, signal: int | None, then: list[str],
             if again is not None:
                 output.say(f"Wi-Fi signal at the device, on the strongest access point: {again} dBm.")
                 signal = again
-        warn_if_weak_signal(ctx, signal, then)
+        warn_if_weak_signal(ctx, signal, then, firmware)
     return signal
 
 
@@ -463,18 +484,20 @@ def tasmota_rejoin(ctx: Context) -> int | None:
     return signal
 
 
-def warn_if_weak_signal(ctx: Context, signal: Any, then: list[str]) -> None:
-    """A weak signal, asked about before going on; `then` says what has to join
-    the Wi-Fi on its own afterwards.  Asked once a run: a weak signal agreed to
-    is not asked about again at the next reading."""
+def warn_if_weak_signal(ctx: Context, signal: Any, then: list[str], firmware: str) -> None:
+    """A weak signal, asked about before going on, with what to do about it on
+    `firmware` (WEAK_SIGNAL_MOVE); `then` says what has to join the Wi-Fi on
+    its own afterwards.  Asked once a run: a weak signal agreed to is not
+    asked about again at the next reading."""
     if not weak(signal):
         return
     if ctx.state.input("weak_signal_agreed"):
         output.say("    The signal is still weak; carrying on, as agreed.")
         return
+    move = WEAK_SIGNAL_MOVE[firmware]
     output.transient_begin()
     prompts.section("The device's Wi-Fi signal is weak", [
-        f"It reports {signal} dBm. {WEAK_SIGNAL_MOVE[0]}", *WEAK_SIGNAL_MOVE[1:],
+        f"It reports {signal} dBm. {move[0]}", *move[1:],
     ])
     output.log_only(" ".join(then))
     if not prompts.ask_yes_no("Carry on anyway", default=False):

@@ -61,7 +61,7 @@ class OnwardTests(unittest.TestCase):
             ctx = a_context(tmp, device_ip="192.0.2.50", firmware="esphome", source="openbeken")
             ctx.device = SimpleNamespace(command=lambda cmd: {"StatusSTS": {"Wifi": {"Signal": -85}}})
             with mock.patch.object(onward.join, "warn_if_weak_signal",
-                                   side_effect=lambda ctx, signal, then: order.append(("weak?", signal))), \
+                                   side_effect=lambda ctx, signal, then, firmware: order.append(("weak?", signal, firmware))), \
                     mock.patch.object(onward.handover, "consent_to_leave",
                                       side_effect=lambda ctx, what: order.append(("go-ahead", what))), \
                     mock.patch.object(onward, "serve_to_device", return_value=1.0), \
@@ -71,7 +71,8 @@ class OnwardTests(unittest.TestCase):
                 with mock.patch.object(onward.esphome, "signal", return_value=-70), \
                         mock.patch.object(onward.handover, "send_as_esphome_update", return_value=1.0):
                     self.assertEqual(onward.step_esphome_to_openbeken(ctx)["signal_dbm"], -70)
-        self.assertEqual(order, [("weak?", -85), ("go-ahead", "OpenBeken"), ("weak?", -70), ("go-ahead", "ESPHome")])
+        self.assertEqual(order, [("weak?", -85, "openbeken"), ("go-ahead", "OpenBeken"),
+                                 ("weak?", -70, "esphome"), ("go-ahead", "ESPHome")])
 
     def test_openbeken_fetches_esphome_by_url(self):
         with tempfile.TemporaryDirectory() as tmp:

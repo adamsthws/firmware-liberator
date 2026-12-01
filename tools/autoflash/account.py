@@ -573,7 +573,7 @@ def step_discover(ctx: Context) -> dict[str, Any]:
     signal = join.note_signal(ctx, account_signal(record), [
         "Nothing has been written yet. The conversion restarts the device",
         "several times, and each time it has to rejoin your Wi-Fi on its own;",
-        "a weak signal makes that less certain."])
+        "a weak signal makes that less certain."], firmware="sonoff")
     ctx.state.set_input("stock_version", version)
     ctx.state.set_input("product_model", product)
     return {"stock_version": version, "update_offered": bool(endpoints), "model": model,
