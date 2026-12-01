@@ -173,13 +173,13 @@ class EmulatorStatsTests(unittest.TestCase):
         self.assertIs(kept.call_args.kwargs["rerun"], True)
 
     def test_each_device_has_the_firmware_the_checkout_installs_on_it(self):
-        # The S20 has none published yet: its route stops on the installer.
-        for kind in (kind for kind in kinds.EVERY if kind is not kinds.SONOFF_S20):
+        for kind in kinds.EVERY:
             firmware = emulator_stats.firmware(kind.key)
             self.assertTrue(firmware, kind.key)
             self.assertLessEqual(len(firmware), 16, "the admin view takes at most 16")
         self.assertIn("tasmota", emulator_stats.firmware("sonoff-s60"))
         self.assertIn("openbeken", emulator_stats.firmware("sonoff-s61"))
+        self.assertIn("bridge", emulator_stats.firmware("sonoff-s20"))
 
     def test_a_run_is_waiting_to_be_sent_as_soon_as_it_is_kept(self):
         with mock.patch.object(emulator_stats.threading, "Thread") as thread:
