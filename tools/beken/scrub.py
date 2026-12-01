@@ -25,7 +25,7 @@ import re
 import struct
 import zlib
 
-from tools.espressif.scrub import made_up
+from tools.espressif.scrub import made_up, replace_all
 
 # The settings stores at the top of a 4 MB BK7238's flash (docs/beken-research.md):
 # the factory TLV, OpenBeken's settings, the EF40 app store and the system store.
@@ -56,20 +56,6 @@ def _nodes(flash: bytes):
 
 def _reseal(out: bytearray, at: int, value: int, value_len: int) -> None:
     struct.pack_into("<I", out, at + 8, zlib.crc32(bytes(out[at + 12:value + value_len])) & 0xFFFFFFFF)
-
-
-def _in_firmware(at: int) -> bool:
-    return any(at in area for area in FIRMWARE)
-
-
-def _replace_all(out: bytearray, old: bytes, new: bytes) -> int:
-    count, at = 0, out.find(old)
-    while at >= 0 and old:
-        if not _in_firmware(at):
-            out[at:at + len(old)] = new
-            count += 1
-        at = out.find(old, at + len(old))
-    return count
 
 
 def scrub(flash: bytes) -> tuple[bytes, int]:
@@ -115,7 +101,7 @@ def scrub(flash: bytes) -> tuple[bytes, int]:
         _reseal(out, at, value, length)
         changed += 1
     for old in sorted(secrets, key=len, reverse=True):
-        changed += _replace_all(out, old, secrets[old])
+        changed += replace_all(out, old, secrets[old], list(FIRMWARE))
     for at, _name, value, length in _nodes(bytes(out)):
         if bytes(out[value:value + length]) != flash[value:value + length]:
             _reseal(out, at, value, length)

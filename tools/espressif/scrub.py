@@ -59,6 +59,11 @@ FRAME_PASSWD = re.compile(rb'"passwd"\s*:\s*"((?:[^"\\]|\\.)*)"')
 FRAME_SSID = re.compile(rb'"ssid"\s*:\s*"((?:[^"\\]|\\.)*)"')
 IDENTITY = ("deviceid", "apikey", "encrypt_key", "devicekey")
 FACTORY_IDENTITY = ("deviceid", "factory_apikey")
+# The shortest value looked for across the whole flash (replace_all, and the
+# ESP8266 scrub's search after): a shorter one turns up by chance in bytes
+# that are not it, which would be spoilt, and found again everywhere. A value
+# read from a field of its own is taken out there whatever its length
+# (star_field), so only its copies elsewhere need this long.
 MIN_LEN = 4
 
 
@@ -109,14 +114,32 @@ def _apps(flash: bytes) -> list[range]:
         return []
 
 
-def _replace_all(out: bytearray, old: bytes, new: bytes, apps: list[range]) -> int:
+def replace_all(out: bytearray, old: bytes, new: bytes, kept: list[range]) -> int:
+    """Every copy of `old` in `out` made `new`, of its length, but those
+    starting in `kept` (the firmware's own code); how many were. Every
+    family's scrub replaces so (tools/beken/scrub.py, esp8266_scrub.py)."""
     count, at = 0, out.find(old)
     while at >= 0 and old:
-        if not any(at in app for app in apps):
+        if not any(at in area for area in kept):
             out[at : at + len(old)] = new
             count += 1
         at = out.find(old, at + len(old))
     return count
+
+
+def star_field(out: bytearray, at: int, size: int, length: int | None = None) -> bytes:
+    """The text in the field of `size` bytes at `at` - its first `length`
+    bytes where that is given and fits, else up to its first 0 - starred in
+    `out` whatever its length, and returned: b"" where the field holds none
+    (0s, or erased flash, 0xFF, as a field never given a value holds). Every
+    family's scrub takes a Wi-Fi value out of its own field so
+    (esp8266_scrub.py)."""
+    field = bytes(out[at : at + size])
+    text = field[:length] if length and length <= size else field.split(b"\0", 1)[0]
+    if not text.strip(b"\xff"):
+        return b""
+    out[at : at + len(text)] = b"*" * len(text)
+    return text
 
 
 def _reseal(before: bytes, out: bytearray) -> None:
@@ -224,14 +247,14 @@ def wifi(flash: bytes) -> tuple[bytes, int]:
     keys = {hashlib.pbkdf2_hmac("sha1", secret, name, 4096, 32) for secret in secrets for name in names}
     for secret in sorted(secrets | {json.dumps(s.decode("utf-8", "replace"))[1:-1].encode() for s in secrets},
                          key=len, reverse=True):
-        blanked += _replace_all(out, secret, b"*" * len(secret), apps)
+        blanked += replace_all(out, secret, b"*" * len(secret), apps)
     # Every other copy of the network's name: one of MIN_LEN or more, as a
     # shorter one would be found in unrelated bytes too.
     for name in sorted(station, key=len, reverse=True):
         if len(name) >= MIN_LEN:
-            blanked += _replace_all(out, name, b"*" * len(name), apps)
+            blanked += replace_all(out, name, b"*" * len(name), apps)
     for key in keys:
-        blanked += _replace_all(out, key, bytes(len(key)), apps)
+        blanked += replace_all(out, key, bytes(len(key)), apps)
     _reseal(flash, out)
     return bytes(out), blanked
 
@@ -264,7 +287,7 @@ def identity(flash: bytes) -> tuple[bytes, int]:
     replaced = 0
     apps = _apps(flash)
     for value in sorted(values, key=len, reverse=True):
-        replaced += _replace_all(out, value.encode(), made_up(value).encode(), apps)
+        replaced += replace_all(out, value.encode(), made_up(value).encode(), apps)
     for _, _, at, length in _all_entries(flash):
         if ais_records.is_factory(flash[at : at + length]) and out[at : at + length] != flash[at : at + length]:
             out[at : at + length] = ais_records.resealed(bytes(out[at : at + length]))
