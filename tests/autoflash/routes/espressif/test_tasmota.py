@@ -14,6 +14,7 @@ from tests.autoflash.routes.espressif.test_espressif import RouteTestCase
 from tools.autoflash import detect, errors, join, kinds, names, output, prompts, routes, runs
 from tools.autoflash.routes import espressif, resend, update
 from tools.autoflash.routes.espressif import evidence, tasmota
+from tools.autoflash.device import DeviceError
 from tools.autoflash.state import RunState
 from tools.espressif.tasmota_release import OFFICIAL_TASMOTA_VERSION, BundleError
 
@@ -464,21 +465,23 @@ class MotorSetUpTests(unittest.TestCase):
     its relays interlocked as Tasmota's shutter, off at power-on
     (tools/autoflash/motor.py), before the meter is calibrated; last, the
     device set to join the strongest access point as it starts, where its
-    own scan finds the network (join.tasmota_scan_at_start)."""
+    own scan finds the network (tasmota.scan_at_start)."""
 
     def configure(self, source):
         from types import SimpleNamespace
         from unittest import mock
         order = []
-        ctx = SimpleNamespace(state=SimpleNamespace(input=lambda key: source if key == "source" else None))
+        ctx = SimpleNamespace(state=SimpleNamespace(input=lambda key: source if key == "source" else None),
+                              device=None)
         with mock.patch.object(tasmota, "configure_tasmota",
                                side_effect=lambda ctx: order.append("template") or {"template": "applied"}), \
                 mock.patch.object(tasmota.motor, "set_up_tasmota",
                                   side_effect=lambda ctx: order.append("motor") or {"motor": "set up"}), \
                 mock.patch.object(tasmota, "calibrate_tasmota_meter",
                                   side_effect=lambda ctx: order.append("meter") or {"changed": False}), \
-                mock.patch.object(tasmota.join, "tasmota_scan_at_start",
-                                  side_effect=lambda ctx: order.append("scan") or True):
+                mock.patch.object(tasmota, "scan_at_start",
+                                  side_effect=lambda device: order.append("scan")
+                                  or tasmota.ScanAtStart(False, True, True)):
             return order, tasmota.step_configure(ctx)
 
     def test_after_the_template_and_before_the_meter(self):
@@ -492,6 +495,238 @@ class MotorSetUpTests(unittest.TestCase):
         order, result = self.configure("untemplated")
         self.assertEqual(order, ["template", "motor", "meter"])
         self.assertNotIn("scan_at_start", result)
+
+
+class TasmotaScanTestCase(unittest.TestCase):
+    """A Tasmota answering the commands the scan and SetOption56 take: on the
+    Wi-Fi ExampleNet, which its own scan (WifiScan) lists as `self.scan`."""
+
+    def setUp(self):
+        sleep = mock.patch.object(time, "sleep")
+        sleep.start()
+        self.addCleanup(sleep.stop)
+        self.sent = []
+        self.option = "OFF"
+        self.scan = [{"WiFiScan": "Scanning"}, {"WiFiScan": "Scanning"},
+                     {"WiFiScan": {"NET1": {"SSId": "Neighbour"}, "NET2": {"SSId": "ExampleNet"}}}]
+        self.device = SimpleNamespace(host="192.0.2.50", command=self.command)
+
+    def command(self, text, timeout=None):
+        self.sent.append(text)
+        if text.startswith("SetOption56"):
+            if text != "SetOption56":
+                self.option = "ON" if text.endswith(" 1") else "OFF"
+            return {"SetOption56": self.option}
+        if text == "Status 11":
+            return {"StatusSTS": {"Wifi": {"SSId": "ExampleNet", "Signal": -58}}}
+        if text.startswith("WifiScan"):
+            answer = self.scan.pop(0)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+        return {}
+
+    def scans(self):
+        return [text for text in self.sent if text.startswith("WifiScan")]
+
+
+class NetworkVisibleTests(TasmotaScanTestCase):
+    """Tasmota's own scan, as its start-up scan with SetOption56 sees: a hidden
+    network is not in it."""
+
+    def test_a_network_in_its_scan_is_visible(self):
+        self.assertEqual(tasmota.network_visible(self.device), (True, "its network shows in its own scan"))
+        self.assertEqual(self.scans(), ["WifiScan 1", "WifiScan", "WifiScan"])
+
+    def test_a_hidden_network_is_not(self):
+        self.scan[-1] = {"WiFiScan": {"NET1": {"SSId": "Neighbour"}, "NET2": {"SSId": ""}}}
+        visible, seen = tasmota.network_visible(self.device)
+        self.assertFalse(visible)
+        self.assertIn("hidden", seen)
+
+    def test_no_networks_found_is_not(self):
+        self.scan[-1] = {"WiFiScan": "No networks found"}
+        self.assertEqual(tasmota.network_visible(self.device), (False, "its own scan found no networks"))
+
+    def test_a_scan_already_running_is_waited_out_then_started(self):
+        self.scan[:0] = [{"WiFiScan": "Busy"}]
+        self.assertTrue(tasmota.network_visible(self.device)[0])
+        self.assertEqual(self.scans(), ["WifiScan 1", "WifiScan 1", "WifiScan", "WifiScan"])
+
+    def test_a_request_lost_while_it_scans_is_asked_again(self):
+        self.scan[1:1] = [OSError("timed out")]
+        self.assertTrue(tasmota.network_visible(self.device)[0])
+
+    def test_a_tasmota_without_the_command_is_not(self):
+        self.scan[0] = {"Command": "Unknown"}
+        self.assertFalse(tasmota.network_visible(self.device)[0])
+
+    def test_a_scan_never_done_is_given_up(self):
+        clock = [0.0]
+        self.scan = [{"WiFiScan": "Scanning"}] * 1000
+        time.sleep.side_effect = lambda seconds: clock.__setitem__(0, clock[0] + seconds)
+        with mock.patch.object(time, "monotonic", side_effect=lambda: clock[0]):
+            visible, seen = tasmota.network_visible(self.device)
+        self.assertFalse(visible)
+        self.assertIn("no result", seen)
+
+    def test_one_not_saying_its_network_is_not(self):
+        self.device.command = lambda text, timeout=None: {"StatusSTS": {"Wifi": {}}}
+        self.assertEqual(tasmota.network_visible(self.device), (False, "it did not say which Wi-Fi it is on"))
+
+
+class OptionOnTests(TasmotaScanTestCase):
+    """A SetOption read, or set and read from Tasmota's answer."""
+
+    def test_read_and_set(self):
+        self.assertIs(tasmota.option_on(self.device, "SetOption56"), False)
+        self.assertIs(tasmota.option_on(self.device, "SetOption56", 1), True)
+        self.assertEqual(self.sent, ["SetOption56", "SetOption56 1"])
+
+    def test_an_answer_without_it_says_nothing(self):
+        self.device.command = lambda text, timeout=None: {"Command": "Unknown"}
+        self.assertIsNone(tasmota.option_on(self.device, "SetOption56"))
+
+
+class ScanAtStartTests(TasmotaScanTestCase):
+    """SetOption56 turned on, so Tasmota joins the strongest access point as it
+    starts, only where its own scan finds the network."""
+
+    def setUp(self):
+        super().setUp()
+        self.logged = []
+        for patch in (mock.patch.object(output, "log_only", side_effect=self.logged.append),
+                      mock.patch.object(output, "say")):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_on_where_its_network_is_visible(self):
+        found = tasmota.scan_at_start(self.device)
+        self.assertEqual(found, tasmota.ScanAtStart(False, True, True))
+        self.assertEqual(self.option, "ON")
+        self.assertTrue(found.rejoins and found.turned_on)
+
+    def test_left_off_on_a_hidden_network_and_said_in_the_log_only(self):
+        self.scan[-1] = {"WiFiScan": {"NET1": {"SSId": "Neighbour"}}}
+        found = tasmota.scan_at_start(self.device)
+        self.assertEqual(found, tasmota.ScanAtStart(False, False, False))
+        self.assertFalse(found.rejoins)
+        self.assertNotIn("SetOption56 1", self.sent)
+        self.assertTrue(any("left off" in line for line in self.logged))
+        output.say.assert_not_called()
+
+    def test_left_off_where_the_scan_fails(self):
+        self.scan[1:] = [OSError("timed out")] * 1000
+        clock = [0.0]
+        time.sleep.side_effect = lambda seconds: clock.__setitem__(0, clock[0] + seconds)
+        with mock.patch.object(time, "monotonic", side_effect=lambda: clock[0]):
+            self.assertFalse(tasmota.scan_at_start(self.device).on)
+        self.assertEqual(self.option, "OFF")
+
+    def test_one_on_already_is_left_on_and_said_whether_it_rejoins(self):
+        self.option = "ON"
+        self.assertEqual(tasmota.scan_at_start(self.device), tasmota.ScanAtStart(True, True, True))
+        self.scan = [{"WiFiScan": {"NET1": {"SSId": "Neighbour"}}}]
+        found = tasmota.scan_at_start(self.device)
+        self.assertEqual((found.on, found.rejoins), (True, False))
+        self.assertNotIn("SetOption56 1", self.sent)
+
+    def test_an_answer_lost_as_it_is_set_is_read_back(self):
+        # Taken all the same: not logged as off, nor left on unknown.
+        answers = {"SetOption56 1": OSError("timed out")}
+        command = self.command
+
+        def lossy(text, timeout=None):
+            reply = command(text, timeout)
+            if text in answers:
+                raise answers.pop(text)
+            return reply
+        self.device.command = lossy
+        self.assertEqual(tasmota.scan_at_start(self.device), tasmota.ScanAtStart(False, True, True))
+        self.assertEqual(self.sent[-2:], ["SetOption56 1", "SetOption56"])
+        self.assertIn("on: it joins the strongest access point as it starts.", self.logged[-1])
+
+
+class RejoinTests(TasmotaScanTestCase):
+    """Tasmota keeps to the access point it joined last, even restarted, unless
+    SetOption56 has it scan for the strongest as it starts: restarted with it
+    on only where its own scan finds the network, and put back off after
+    only where the rejoin turned it on, once Tasmota answers."""
+
+    def setUp(self):
+        super().setUp()
+        self.back, self.late = True, False
+        self.reachable = True
+        self.captured = {}
+        self.ctx = SimpleNamespace(device=self.device,
+                                   state=SimpleNamespace(capture=self.captured.__setitem__))
+        self.device.wait_reachable = self.wait_reachable
+        for patch in (mock.patch.object(output, "log_only"), mock.patch.object(output, "say"),
+                      mock.patch.object(output, "tell"),
+                      mock.patch.object(tasmota.restart, "restart_tasmota", side_effect=self.restart)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def restart(self, device, wait=None, saying=""):
+        self.sent.append("restart")
+        self.reachable = self.back or self.late
+        return self.back
+
+    def wait_reachable(self, timeout=None, poll=None):
+        if not self.reachable:
+            raise DeviceError("192.0.2.50 did not answer within 60s")
+        return 0.0
+
+    def sent_but_reads(self):
+        return [text for text in self.sent if not text.startswith(("WifiScan", "Status"))]
+
+    def test_it_scans_as_it_restarts_then_the_option_is_put_back(self):
+        self.assertEqual(tasmota.rejoin(self.ctx), -58)
+        self.assertEqual(self.sent_but_reads(),
+                         ["SetOption56", "SetOption56 1", "restart", "SetOption56 0", "SetOption56"])
+        self.assertEqual(self.option, "OFF")
+        self.assertEqual(self.captured, {})
+
+    def test_one_that_scans_already_is_restarted_and_left_as_it_is(self):
+        # As F4 leaves a Tasmota the tool set up: never turned off.
+        self.option = "ON"
+        self.assertEqual(tasmota.rejoin(self.ctx), -58)
+        self.assertEqual(self.sent_but_reads(), ["SetOption56", "restart"])
+        self.assertEqual(self.option, "ON")
+
+    def test_on_a_hidden_network_it_is_not_restarted(self):
+        # It would scan at the start, never find the network, and not return.
+        self.scan[-1] = {"WiFiScan": {"NET1": {"SSId": "Neighbour"}}}
+        self.assertIsNone(tasmota.rejoin(self.ctx))
+        self.assertNotIn("restart", self.sent)
+        self.assertNotIn("SetOption56 1", self.sent)
+        self.assertEqual(self.option, "OFF")
+
+    def test_on_a_hidden_network_one_that_scans_already_is_not_restarted_either(self):
+        # Joined by its BSSID, say: restarted, it would scan, and never find it.
+        self.option = "ON"
+        self.scan[-1] = {"WiFiScan": {"NET1": {"SSId": "Neighbour"}}}
+        self.assertIsNone(tasmota.rejoin(self.ctx))
+        self.assertNotIn("restart", self.sent)
+        self.assertNotIn("Restart 1", self.sent)
+
+    def test_one_back_late_from_its_restart_is_put_back_once_it_answers(self):
+        self.back, self.late = False, True   # answering again within PUT_BACK_WAIT
+        self.assertIsNone(tasmota.rejoin(self.ctx))
+        self.assertEqual(self.sent_but_reads()[-3:], ["restart", "SetOption56 0", "SetOption56"])
+        self.assertEqual(self.option, "OFF")
+
+    def test_one_not_back_is_not_sent_the_restore_and_it_is_said(self):
+        self.back = False
+        self.assertIsNone(tasmota.rejoin(self.ctx))
+        self.assertEqual(self.sent_but_reads()[-1], "restart")
+        self.assertEqual(self.captured, {"scan_at_start_left_on": True})
+        self.assertIn("keeps SetOption56 on", output.tell.call_args.args[0])
+
+    def test_one_not_answering_is_not_restarted(self):
+        self.device.command = mock.Mock(side_effect=OSError("timed out"))
+        self.assertIsNone(tasmota.rejoin(self.ctx))
+        self.assertNotIn("restart", self.sent)
 
 
 class OfficialTasmotaSeenTests(unittest.TestCase):
@@ -639,8 +874,11 @@ class StalledUploadTests(unittest.TestCase):
             events.append("reachable")
             return next(answering)
 
+        # Its boot not said, as a safeboot's may not be: told by its going.
         ctx = SimpleNamespace(device=SimpleNamespace(upload_firmware=upload_firmware, command=command,
-                                                     reachable=reachable))
+                                                     reachable=reachable, started_at=lambda: None,
+                                                     uptime_seconds=lambda: None,
+                                                     boot_changed=lambda since, *boot: False))
         with mock.patch.object(tasmota, "safeboot_up", return_value=back), \
              mock.patch.object(tasmota, "upload_or_prompt_by_hand", return_value="manual") as by_hand, \
              mock.patch.object(time, "sleep"), \

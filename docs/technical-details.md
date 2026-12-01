@@ -167,7 +167,8 @@ Where your Wi-Fi has several access points under one name, Tasmota joins the
 one it joined last each time it starts, by its BSSID, however far it now is.
 With `SetOption56` on, it scans as it starts and joins the strongest of them
 instead. The tool turns it on as it sets up official Tasmota (F4), after the
-template and name, on every chip (`join.tasmota_scan_at_start`).
+template and name, on every chip (`scan_at_start` in
+`tools/autoflash/routes/espressif/tasmota.py`).
 
 With `SetOption56` on, Tasmota joins only a network its scan finds, and its
 scan leaves out a hidden network: on one, it would never join again, nor

@@ -535,9 +535,9 @@ runs; `WifiScan` answers `Scanning` until it is done, a step a second, then
 the networks, strongest first, keys `NET1`... with `SSId`, or
 `No networks found`, for about a minute before the results are dropped. A
 reply nearing Tasmota's response buffer is cut short, so on a crowded band
-a weak network may be missing from the list. `join.tasmota_network_visible`
-reads it so; a network not listed is taken as hidden, which leaves
-`SetOption56` off.
+a weak network may be missing from the list. `network_visible` in
+`tools/autoflash/routes/espressif/tasmota.py` reads it so; a network not
+listed is taken as hidden, which leaves `SetOption56` off.
 
 Seen in the Espressif emulator, on an S60 converted to Tasmota 16.0.0:
 `WifiScan` answered `Scanning` twice, two seconds apart, then listed the
