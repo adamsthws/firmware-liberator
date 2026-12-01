@@ -21,5 +21,15 @@ class UpdateWaitTests(unittest.TestCase):
             self.assertEqual(tasmota.update_wait(uptimesec), 0)
 
 
+class UploadRoomTests(unittest.TestCase):
+    def test_an_upload_has_from_a_sector_past_the_apps_end_to_fs_start(self):
+        # Official 16.0.0 builds (docs/espressif-research.md): tasmota.bin
+        # ends at 0xA3000 rounded, tasmota-minimal.bin at 0x5C000.
+        self.assertEqual(tasmota.upload_room(667_056), 356_352)
+        self.assertEqual(tasmota.upload_room(373_376), 647_168)
+        self.assertEqual(tasmota.upload_room(0xA3000), 356_352)
+        self.assertEqual(tasmota.upload_room(0xA3001), 356_352 - 0x1000)
+
+
 if __name__ == "__main__":
     unittest.main()

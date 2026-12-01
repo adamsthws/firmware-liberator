@@ -1285,9 +1285,12 @@ def check_esp8266_tasmota(files: dict[str, bytes]) -> None:
     build and the lite one each eboot's sector, then the app at 0x1000;
     the lite one ending below user2, where the installer runs for option A;
     the update the full build compressed, and room for lite's own update to
-    stage it, between lite's end and Tasmota's settings. Where the full build
+    stage it, between lite's end and Tasmota's settings; and room for the
+    installer, which L2 uploads to the full build on the way back to
+    Sonoff's firmware (sonoff.installer_room_refusal). Where the full build
     ends against the installer's high link is the run's to check: the link
     is the installer build's (build.json)."""
+    from tools.autoflash.routes.esp8266 import sonoff   # it builds on the routes
     from tools.espressif import esp8266_boot
     for key in ("app", "lite"):
         try:
@@ -1309,14 +1312,23 @@ def check_esp8266_tasmota(files: dict[str, bytes]) -> None:
     if lite_end + staged > ESP8266_SETTINGS_AT:
         raise UpdateError(f"{ESP8266_FILES['lite']} has no room to stage {ESP8266_FILES['update']} in front of its "
                           f"settings at 0x{ESP8266_SETTINGS_AT:x}")
+    refusal = sonoff.installer_room_refusal(len(files["app"]))
+    if refusal:
+        raise UpdateError(f"{ESP8266_FILES['app']}: {refusal}")
 
 
 def esp8266_tasmota(pins: dict[str, Any]) -> None:
     """Official Tasmota's ESP8266 files, of the release the ESP32-C3's are
     pinned to, checked as the route writes them (check_esp8266_tasmota)."""
+    from tools.autoflash.routes.esp8266 import sonoff   # it builds on the routes
+    from tools.espressif import esp8266_tasmota
     release, files = follow_esp32c3_tasmota(pins, chips.ESP8266, ESP8266_FILES, check_esp8266_tasmota)
     print(f"  Tasmota {release['version']}: pinned; the full build ends at 0x{len(files['app']):x}, which the "
           "installer's high link must start past")
+    spare = esp8266_tasmota.upload_room(len(files["app"])) - sonoff.INSTALLER_MOST
+    print(f"  It leaves the installer {spare:,} bytes spare at L2"
+          + (f", under {sonoff.INSTALLER_ROOM_MARGIN:,}: the unit tests will say so; see {sonoff.ROOM_DOCS}"
+             if spare < sonoff.INSTALLER_ROOM_MARGIN else ""))
 
 
 # The Tasmota of each chip but the ESP32-C3's, by its section in firmware.json:
