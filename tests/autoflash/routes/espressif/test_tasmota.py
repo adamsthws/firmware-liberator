@@ -462,20 +462,36 @@ class ConfigureStepTests(unittest.TestCase):
 class MotorSetUpTests(unittest.TestCase):
     """F4 sets up a device that drives a motor once its template is in place:
     its relays interlocked as Tasmota's shutter, off at power-on
-    (tools/autoflash/motor.py), before the meter is calibrated."""
+    (tools/autoflash/motor.py), before the meter is calibrated; last, the
+    device set to join the strongest access point as it starts, where its
+    own scan finds the network (join.tasmota_scan_at_start)."""
 
-    def test_after_the_template_and_before_the_meter(self):
+    def configure(self, source):
+        from types import SimpleNamespace
         from unittest import mock
         order = []
+        ctx = SimpleNamespace(state=SimpleNamespace(input=lambda key: source if key == "source" else None))
         with mock.patch.object(tasmota, "configure_tasmota",
                                side_effect=lambda ctx: order.append("template") or {"template": "applied"}), \
                 mock.patch.object(tasmota.motor, "set_up_tasmota",
                                   side_effect=lambda ctx: order.append("motor") or {"motor": "set up"}), \
                 mock.patch.object(tasmota, "calibrate_tasmota_meter",
-                                  side_effect=lambda ctx: order.append("meter") or {"changed": False}):
-            result = tasmota.step_configure(object())
-        self.assertEqual(order, ["template", "motor", "meter"])
+                                  side_effect=lambda ctx: order.append("meter") or {"changed": False}), \
+                mock.patch.object(tasmota.join, "tasmota_scan_at_start",
+                                  side_effect=lambda ctx: order.append("scan") or True):
+            return order, tasmota.step_configure(ctx)
+
+    def test_after_the_template_and_before_the_meter(self):
+        order, result = self.configure("sonoff")
+        self.assertEqual(order, ["template", "motor", "meter", "scan"])
         self.assertEqual(result["motor"], "set up")
+        self.assertIs(result["scan_at_start"], True)
+
+    def test_a_tasmota_in_use_keeps_its_owners_scan_setting(self):
+        # As it keeps SetOption127 (WIFI_AWAKE).
+        order, result = self.configure("untemplated")
+        self.assertEqual(order, ["template", "motor", "meter"])
+        self.assertNotIn("scan_at_start", result)
 
 
 class OfficialTasmotaSeenTests(unittest.TestCase):

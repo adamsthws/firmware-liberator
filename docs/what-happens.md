@@ -625,7 +625,9 @@ in `tools/autoflash/join.py`, which says why the other firmware are not), and
 read again before you are asked. A Tasmota set so joins only a network its
 scan finds, and that scan leaves out a hidden one, so the tool first asks
 Tasmota for a scan of its own: where your Wi-Fi is not in it, Tasmota is not
-restarted, and you are asked as for any other firmware.
+restarted, and you are asked as for any other firmware. The Tasmota the tool
+installs keeps that setting on where its scan finds your Wi-Fi
+([technical details](technical-details.md#joining-the-strongest-access-point)).
 
 ## Safety, and why you can believe the checks
 
