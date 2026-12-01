@@ -362,6 +362,15 @@ check.
   translation - too slowly for a classic ESP32, which stopped at its memory
   cap. An image already there for another processor is pulled again for
   this computer's, or built here where none is published for it.
+- Putting a Beken device back on Sonoff's firmware, where the device's own
+  updater refuses the firmware and the installer starts again, the tool now
+  sees it however soon the installer is back, and sends the firmware again by
+  itself. Before, an installer back within a few seconds was missed: the run
+  said "Sonoff's firmware answered on your Wi-Fi" when it had not, waited four
+  minutes, and stopped, asking you to try again. A device answering on your
+  Wi-Fi as nothing the tool knows is now taken for Sonoff's firmware only
+  once it still does a moment later, on every chip family, as a firmware
+  starting answers so too for a moment.
 
 ## 3.3.0
 

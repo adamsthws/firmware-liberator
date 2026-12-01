@@ -15,6 +15,7 @@ from tests.autoflash.routes.beken.test_beken import a_context
 from tools.autoflash import detect, errors, kinds, openbeken, records, state
 from tools.autoflash.routes import arrival, beken
 from tools.autoflash.routes.beken import arrived, images
+from tools.autoflash.routes.espressif import installer
 
 
 MAC = "12:34:56:ab:cd:ef"
@@ -522,10 +523,144 @@ class ArrivedTests(unittest.TestCase):
             ctx.account_devices = mock.Mock(side_effect=AssertionError("eWeLink not asked"))
             with mock.patch.object(arrival.output, "tell"):
                 self.assertEqual(self.k3_waiting(ctx, tmp)["confirmed_by"], "nothing answering")
-            # Answering at its hardware address, as nothing it ran: back, at once.
+            # Answering at its hardware address, as nothing it ran: back, once
+            # it still does a look later.
             ctx.finder = SimpleNamespace(poll=lambda: "192.0.2.50")
             self.assertEqual(self.k3_waiting(ctx, tmp)["confirmed_by"], "your Wi-Fi")
-            self.slept.assert_not_called()
+            self.slept.assert_called_once_with(arrival.SONOFF_LOOK_EVERY)
+
+
+class RestartingDevice:
+    """K3's device on a fake clock, the installer asked to restart into
+    Sonoff's firmware (N4): still up until `restart_at`, then down until
+    `back_at`; then, `then`, the installer again - its bootloader refused the
+    image - or Sonoff's firmware with LAN Control off. Either answers at its
+    hardware address as nothing known (`half_up` seconds) before its pages
+    are up. identify's probes each wait out their 3 s with the device down,
+    18 s in all; closed ports answer at once."""
+
+    def __init__(self, back_at, then="installer", restart_at=2.0, half_up=4.0, online_at=None):
+        self.now = self.start = 50_000.0
+        self.restart_at, self.back_at, self.then, self.half_up = restart_at, back_at, then, half_up
+        self.online_at = online_at
+
+    def t(self):
+        return self.now - self.start
+
+    def running(self):
+        t = self.t()
+        if t < self.restart_at:
+            return "installer"
+        if t < self.back_at:
+            return "down"
+        return "starting" if t < self.back_at + self.half_up else self.then
+
+    def identify(self, _host, timeout=3.0):
+        running = self.running()
+        self.now += 18.0 if running == "down" else 1.0
+        return running if running == "installer" else None
+
+    def bridge_answers(self, _host):
+        running = self.running()
+        self.now += 2.0 if running == "down" else 0.1
+        return running == "installer"
+
+    def poll(self):
+        return None if self.running() == "down" else "192.0.2.50"
+
+    def sleep(self, seconds):
+        self.now += seconds
+
+    def devices(self):
+        online = self.online_at is not None and self.t() >= self.online_at and self.running() == "sonoff"
+        return [{"deviceid": "1001234abc", "online": online}]
+
+
+class K3RefusedTests(unittest.TestCase):
+    """K3 after N4: the installer starting again - the stock bootloader having
+    refused the image - is seen however soon it is back, and nothing but
+    Sonoff's firmware is taken for it. Seen in the emulator at twice its old
+    clock: the installer back within one identify, said to be Sonoff's
+    firmware, the run stopping after four minutes."""
+
+    def k3(self, tmp, device, *, ewelink_id="1001234abc"):
+        ctx = a_context(tmp, device_ip="192.0.2.50", firmware="sonoff", source="installer")
+        ctx.state.mark("N4", state.DONE)
+        ctx.ewelink = mock.sentinel.account
+        ctx.finder = SimpleNamespace(poll=device.poll)
+        ctx.account_devices = device.devices
+        said = []
+        with mock.patch.object(records, "DEVICES", Path(tmp) / "devices"), \
+                mock.patch.object(detect, "identify", side_effect=device.identify), \
+                mock.patch.object(installer, "bridge_answers", side_effect=device.bridge_answers), \
+                mock.patch.object(arrival.ewelink_relay, "answers", return_value=True), \
+                mock.patch.object(arrival.time, "monotonic", side_effect=lambda: device.now), \
+                mock.patch.object(arrival.time, "sleep", side_effect=device.sleep), \
+                mock.patch.object(arrival.prompts, "UNATTENDED", True), \
+                mock.patch.object(arrival.output, "say", side_effect=lambda line, *a, **k: said.append(line)), \
+                mock.patch.object(arrival.output, "progress"), mock.patch.object(arrival.output, "progress_clear"), \
+                mock.patch.object(arrival.output, "tell"):
+            if ewelink_id:
+                records.remember_device(MAC, ewelink_id=ewelink_id)
+            try:
+                return arrived.step_sonoff_check(ctx), said
+            finally:
+                self.said = said
+
+    def assert_sonoff_never_said(self):
+        self.assertFalse([line for line in self.said if "Sonoff's firmware answered" in line], self.said)
+
+    def test_an_installer_back_within_one_identify_sends_the_run_back_to_n4(self):
+        # As the emulator: up a moment after K3 starts, back 22 s later.
+        with tempfile.TemporaryDirectory() as tmp:
+            device = RestartingDevice(back_at=20.0)
+            with self.assertRaises(errors.GoBack) as back:
+                self.k3(tmp, device)
+            self.assertEqual(back.exception.step, "N4")
+            self.assertLess(device.t(), 60)
+            self.assert_sonoff_never_said()
+
+    def test_an_installer_back_by_the_end_of_any_identify_is_seen(self):
+        for back_at in (3.0, 10.0, 15.0, 25.0, 31.0, 45.0):
+            with self.subTest(back_at=back_at), tempfile.TemporaryDirectory() as tmp:
+                with self.assertRaises(errors.GoBack):
+                    self.k3(tmp, RestartingDevice(back_at=back_at))
+                self.assert_sonoff_never_said()
+
+    def test_nothing_known_answering_is_not_sonoffs_while_the_installer_answers(self):
+        # identify None (the installer's page slow, say) while its bridge
+        # answers: the installer, never seen to go, not Sonoff's firmware.
+        with tempfile.TemporaryDirectory() as tmp:
+            device = RestartingDevice(back_at=0.0, restart_at=10_000.0)
+            with mock.patch.object(RestartingDevice, "identify", lambda self, _host, timeout=3.0: self.sleep(1.0)):
+                with self.assertRaisesRegex(errors.Abort, "has not come back"):
+                    self.k3(tmp, device)
+            self.assert_sonoff_never_said()
+
+    def test_sonoffs_firmware_really_back_is_found(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            device = RestartingDevice(back_at=20.0, then="sonoff", online_at=60.0)
+            result, said = self.k3(tmp, device)
+            self.assertEqual(result["confirmed_by"], "eWeLink")
+            # On the Wi-Fi from the first look that found it, at the end of the
+            # identify that began as the installer went (some 4.5 s).
+            self.assertEqual(result["on_wifi_after"], 22.5)
+            self.assertIn("    Sonoff's firmware answered on your Wi-Fi after 22s.", said)
+        # Without its eWeLink id, the Wi-Fi alone says, once it stays so.
+        with tempfile.TemporaryDirectory() as tmp:
+            device = RestartingDevice(back_at=20.0, then="sonoff")
+            result, said = self.k3(tmp, device, ewelink_id="")
+            self.assertEqual(result, {"seconds": 22.5, "confirmed_by": "your Wi-Fi"})
+            self.assertGreater(device.t(), 30, "taken for Sonoff's only a look later")
+
+    def test_an_installer_seen_gone_then_back_sends_the_run_back_as_before(self):
+        # The old clock: the outage seen between two looks.
+        with tempfile.TemporaryDirectory() as tmp:
+            device = RestartingDevice(back_at=37.0, restart_at=0.0)
+            with self.assertRaises(errors.GoBack) as back:
+                self.k3(tmp, device)
+            self.assertEqual(back.exception.step, "N4")
+            self.assert_sonoff_never_said()
 
 
 if __name__ == "__main__":

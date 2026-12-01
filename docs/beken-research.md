@@ -662,6 +662,20 @@ Seen in the emulator with the stock bootloader
 group); so a spoilt image the CRCs miss costs nothing but the start it was
 meant for.
 
+**The installer is back fast.** Refusing Sonoff's own firmware (N4) in the
+emulator, the installer answers again 22 to 37 s after the restart the tool
+asked of it, by how fast the emulated chip's clock runs, and a real chip is
+faster still. On the way back it first answers at the
+device's hardware address with no page up, as Sonoff's firmware with LAN
+Control off does. So the tool waits for the installer to stop answering
+before it looks for the firmware it wrote, asks after the installer on
+either side of each look's probes (some 18 s with the device down), and
+takes a device answering as nothing known for Sonoff's firmware only once it
+still does a look later (`StartedAgain` and `back_on_sonoff` in
+[`routes/arrival.py`](../tools/autoflash/routes/arrival.py)). Before, an
+installer back within one look's probes was missed and taken for Sonoff's
+firmware.
+
 Compression is chosen by the algorithm's compression nibble. The SDK's
 decompressor is an LZMA-family range coder, and a genuine OpenBeken release RBL
 (gzip, nibble `1`, where the stock app uses `4`) decompresses on the stock

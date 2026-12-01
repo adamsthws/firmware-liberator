@@ -502,11 +502,6 @@ class StartedAgainTests(unittest.TestCase):
     """K1 and K2 after the installer's restart: one that answers again, having
     gone, did not take what it wrote; one still to restart did nothing yet."""
 
-    def test_only_an_installer_back_after_going_started_again(self):
-        started_again = arrived.StartedAgain()
-        with mock.patch.object(installer, "bridge_answers", side_effect=[True, False, False, True]):
-            self.assertEqual([started_again("192.0.2.50") for _ in range(4)], [False, False, False, True])
-
     def test_k2_after_n2_goes_back_to_it_when_the_installer_starts_again(self):
         from tests.autoflash.routes.beken.test_beken import a_context
         with tempfile.TemporaryDirectory() as tmp:
@@ -514,6 +509,7 @@ class StartedAgainTests(unittest.TestCase):
             ctx.state.mark("N2", DONE)
             with mock.patch.object(esphome, "is_esphome", return_value=False), \
                     mock.patch.object(installer, "bridge_answers", side_effect=[True, False, True]), \
+                    mock.patch.object(arrival.time, "sleep"), \
                     mock.patch.object(arrived.join, "wait_for",
                                       side_effect=lambda ctx, check, *a, **k: [check("h") for _ in range(3)]), \
                     mock.patch.object(output, "say"), self.assertRaises(errors.GoBack) as back:
