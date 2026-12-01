@@ -49,26 +49,6 @@ if TYPE_CHECKING:
     from tools.autoflash.context import Context
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 # An upload making no progress for this long has stalled: official Tasmota takes
 # well under a minute, even on a busy device.
 UPLOAD_STALL = 120.0
@@ -95,24 +75,37 @@ def upload_to_safeboot(ctx: Context, app: Path) -> str:
                              else f"The upload stopped ({exc})")
             output.tell(f"    {what_happened}; restarting the device and trying again "
                  f"(attempt {attempt + 1} of {UPLOAD_ATTEMPTS}).")
-            try:
-                device.command("Restart 1", timeout=10)
-            except (DeviceError, OSError):
-                # Safe at this stage: it starts the safeboot again.
-                with output.asking_to_switch_now():
-                    output.tell("    The device is not answering: switch it off and on - it is safe now.")
-            asked_at = time.monotonic()
-            # Gone first (restart.until_gone): seen in the fault suite, the
-            # upload sent again went to a device about to go. One that never
-            # went is looked for all the same: its safeboot answering is what counts.
-            restart.until_gone(lambda: device.reachable(timeout=2.0))
-            if not safeboot_up(ctx, asked_at, within=300):
-                raise Abort("the safeboot did not come back after the upload stopped") from exc
+            restart_safeboot(ctx, exc)
             continue
         seconds = round(time.monotonic() - started, 1)
         output.say(f"Official Tasmota (app0) uploaded in {seconds}s")
         return f"http:{seconds}s"
     raise AssertionError("unreachable")
+
+
+def restart_safeboot(ctx: Context, after: BaseException, left: str = "") -> None:
+    """The safeboot restarted (Restart 1) after an upload it refused or that
+    stopped (`after`), and answering again; where it does not come back the
+    run stops, saying `left`, what the device holds, after it. An upload of
+    Tasmota's left part way can leave the next refused, and that refusal
+    clears it (docs/espressif-research.md): the restart makes sure nothing
+    of either is left. Safe at that stage: until a whole image is taken, the
+    device starts the safeboot again."""
+    device = ctx.device
+    try:
+        device.command("Restart 1", timeout=10)
+    except (DeviceError, OSError):
+        with output.asking_to_switch_now():
+            output.tell("    The device is not answering: switch it off and on - it is safe now.")
+    asked_at = time.monotonic()
+    # Gone first (restart.until_gone): seen in the fault suite, the
+    # upload sent again went to a device about to go. One that never
+    # went is looked for all the same: its safeboot answering is what counts.
+    restart.until_gone(lambda: device.reachable(timeout=2.0))
+    if not safeboot_up(ctx, asked_at, within=300):
+        what = "was refused" if isinstance(after, UploadRefused) else "stopped"
+        raise Abort(f"the safeboot did not come back after the upload {what}{f'. {left}' if left else ''}") \
+            from after
 
 
 def safeboot_up(ctx: Context, started: float, *, within: float,
