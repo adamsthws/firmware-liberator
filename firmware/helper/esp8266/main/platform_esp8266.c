@@ -313,6 +313,11 @@ void plat_wifi_home(const wifi_details_t *home)
     memset(&s_config, 0, sizeof(s_config));
     memcpy(s_config.sta.ssid, home->ssid, sizeof(home->ssid));
     memcpy(s_config.sta.password, home->password, sizeof(home->password));
+    /* Every channel scanned and the strongest of the network's access points
+     * joined, as on ESP-IDF (station_for): the SDK's default fast scan joins
+     * the first it hears, which in a home with several can be a far one. */
+    s_config.sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
+    s_config.sta.sort_method = WIFI_CONNECT_AP_BY_SIGNAL;
     esp_wifi_set_config(ESP_IF_WIFI_STA, &s_config);
     memset(&s_config, 0, sizeof(s_config));
     tcpip_adapter_set_hostname(TCPIP_ADAPTER_IF_STA, s_name);

@@ -147,25 +147,25 @@
             "file": "artifacts/autoflash-bridge-esp8266-5.0.0-user1.bin",
             "link": "0x1000",
             "size": 296276,
-            "sha256": "2097b3b00147162d382c60f5627b1efd42b1e481147c1c7d12a0f4b930080c4a"
+            "sha256": "2d26619260c78b3ccbe4d79510e6ecce7da44321252ef07f4db8185d085ce72e"
           },
           "user2.bin": {
             "file": "artifacts/autoflash-bridge-esp8266-5.0.0-user2.bin",
             "link": "0x81000",
             "size": 296276,
-            "sha256": "b2fd42649c9331ab576fef73fbfd3a576295df0ec6357bb4614d27dccefe7997"
+            "sha256": "c6491d85b8e96faccca7d8157b506f7db97f5724d7d433d116057b6802bfe35b"
           },
           "high.bin": {
             "file": "artifacts/autoflash-bridge-esp8266-5.0.0-high.bin",
             "link": "0xad000",
             "size": 294436,
-            "sha256": "49af88da6ca6d101fb57314b646f10ebd137b202fb3f733c3fe3264aafea684e"
+            "sha256": "d882ec7fa696b62e4aee1f075d34b9e106e935f7ac9ae133af2fbdf830ddfb83"
           },
           "user1-e9.bin": {
             "file": "artifacts/autoflash-bridge-esp8266-5.0.0-user1-e9.bin",
             "link": "0x1000",
             "size": 296288,
-            "sha256": "93206ad26acf921ac5b63e23aa1ccebfe63f367d6fd9000ccc205b90003e0d7d"
+            "sha256": "b0599b08cbe46ace5a1f1d86689311ab62522840f8b8b491e8daaca8539967fa"
           }
         }
       }

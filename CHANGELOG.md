@@ -37,11 +37,12 @@ check.
   5.0.0) now reads it from there and joins your network by itself, where it
   raised its own network and you had to join it by hand. A MINIR4 still on
   Sonoff's 1.0.1, whose record is shorter, is read too.
-- The installer (bridge 5.0.0) on an ESP32 or ESP32-C3 joins the strongest
-  access point of your network, every channel scanned, where it joined the
-  first it heard: in a home with several access points of one name, your
-  device could join a far one, too weak to finish the conversion. On the
-  BK7238 the choice is its SDK's, which already ranks them by signal.
+- The installer (bridge 5.0.0) on an ESP32, ESP32-C3 or ESP8266 joins the
+  strongest access point of your network, every channel scanned, where it
+  joined the first it heard: in a home with several access points of one
+  name, your device could join a far one, too weak to finish the
+  conversion. On the BK7238 the choice is its SDK's, which already ranks
+  them by signal.
 - A readout of a MINIR4 on Sonoff's 1.0.1 keeps its pair record with only
   your Wi-Fi's name and password taken out, where the whole record was
   blanked as one of a layout not known.
