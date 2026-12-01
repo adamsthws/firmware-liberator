@@ -295,6 +295,11 @@ check.
   says the run carries on through its own network when the firmware you
   chose cannot, or is not known to, join that Wi-Fi either, and the run is
   about to stop for it.
+- A readout of an ESP32 device takes your Wi-Fi password out of its settings
+  however short it is, and out of Sonoff's own copy of the settings in place.
+  Before, a password of fewer than four characters was left in the copy sent,
+  as were one with a character outside plain ASCII and one of a single
+  character over and over.
 
 ## 3.3.0
 

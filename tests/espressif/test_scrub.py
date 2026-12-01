@@ -75,6 +75,17 @@ class ScrubTests(unittest.TestCase):
         self.assertIn(ssid_blob(b"**"), out)
         self.assertNotIn(ssid_blob(b"Hm"), out)
 
+    def test_a_short_password_is_taken_out_of_its_fields_too(self):
+        # Too short to look for anywhere else (scrub.MIN_LEN), but in a field
+        # of its own it is taken out whatever its length.
+        nvs = page([entry(0, 0x01, "nvs.net80211", data=b"\x01"), entry(0, 0x01, "frame_params", data=b"\x02"),
+                    *variable(1, 0x21, "sta.pswd", b"pw1\0"),
+                    *variable(2, 0x21, "content", b'{"ssid":"Hm","passwd":"pw1","deviceid":"1000abcdef"}\0')])
+        out, _ = scrub.wifi((b"\xff" * scrub.NVS_OFFSET + nvs).ljust(0x40000, b"\xff"))
+        self.assertNotIn(b"pw1", out)
+        self.assertIn(b'"passwd":"***"', out)
+        self.assertEqual(bad_checksums(out, size=0x10000), [])
+
     def test_a_flash_with_no_settings_is_returned_as_it_was(self):
         blank = b"\xff" * 0x20000
         self.assertEqual(scrub.wifi(blank), (blank, 0))
@@ -149,6 +160,13 @@ class AisTests(unittest.TestCase):
         for secret in (NOW, BEFORE, SSID, OLD_SSID):
             self.assertNotIn(secret, out, secret)
         self.assertIn(b"eu-disp.coolkit.cc", out)  # where its cloud is: eWeLink's, nobody's own
+
+    def test_a_short_password_of_a_pair_record_is_taken_out_too(self):
+        nvs = page([entry(0, 0x01, "pair", data=b"\x01"),
+                    *variable(1, 0x41, "info", ais_records.pair_record("Hm", "pw1", "eu-disp.coolkit.cc", 443))])
+        out, _ = scrub.wifi((b"\xff" * scrub.NVS_OFFSET + nvs).ljust(0x40000, b"\xff"))
+        self.assertNotIn(b"pw1", out)
+        self.assertNotIn(b"Hm\0", out)
 
     def test_the_identity_in_the_factory_record_is_made_up_and_sealed_again(self):
         out, _ = scrub.identity(ais_flash())
