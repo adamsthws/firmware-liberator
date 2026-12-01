@@ -19,7 +19,7 @@ You start it by pasting one line into a terminal; the front page has the line fo
 - [Sonoff M5 1-gang](https://firmwareliberator.com/devices/sonoff-m5-1c): Not supported yet. A wall switch: model M5-1C, not the Matter version, whose part number ends in W.
 - [Sonoff M5 2-gang](https://firmwareliberator.com/devices/sonoff-m5-2c): Not supported yet. A wall switch: model M5-2C, not the Matter version, whose part number ends in W.
 - [Sonoff M5 3-gang](https://firmwareliberator.com/devices/sonoff-m5-3c): Not supported yet. A wall switch: model M5-3C, not the Matter version, whose part number ends in W.
-- [Sonoff S20](https://firmwareliberator.com/devices/sonoff-s20): Not supported yet. A smart plug on an ESP8266: model S20, its Sonoff firmware PSA-B01-GL.
+- [Sonoff S20](https://firmwareliberator.com/devices/sonoff-s20): Readout wanted. A smart plug on an ESP8266: model S20, its Sonoff firmware PSA-B01-GL.
 
 ## Start here
 

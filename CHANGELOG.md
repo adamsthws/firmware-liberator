@@ -16,8 +16,8 @@ check.
 
 ## 4.0.0
 
-- The Sonoff S20, an ESP8266 smart plug, is listed, not supported yet, and
-  the tool turns it down. Its route to Tasmota is built, for the emulator
+- The Sonoff S20, an ESP8266 smart plug, is listed, not converted yet: the
+  tool turns a conversion of it down. Its route to Tasmota is built, for the emulator
   only: the installer sent through eWeLink, which Sonoff's own updater
   installs, the whole flash backed up, the installer moved to its high link
   where the device's boot.bin is one known to start it there, then official
@@ -37,6 +37,18 @@ check.
   room it has and how much the installer needs, and to update it first to
   the official Tasmota through its own Firmware Upgrade page, by its OTA
   URL, which takes Tasmota minimal on the way by itself if it must.
+- The Sonoff S20 is now **Readout wanted**: a readout reads it out in full,
+  as it does the MINIR4, wherever this project's installer for its chip can
+  be had - the emulator, until it is published; otherwise it sends what the
+  device and eWeLink say. The installer goes into its spare firmware slot
+  through Sonoff's own updater, reads the whole memory, keeps it on your
+  computer as the device's backup, checks the device will start its Sonoff
+  firmware next - setting it so where it would not - and restarts it into
+  it; where that cannot be set, the device is not restarted, and the tool
+  says what to do. The copy sent has your Wi-Fi, the device's eWeLink identity and
+  its hardware addresses taken out, and is searched for each of them in
+  every form before it goes: one with anything left is not sent
+  ([readouts](docs/readouts.md#what-is-taken-out)).
 - A run's report on an ESP8266 device converted to Tasmota (so far only the
   S20's, in the emulator) says which way Tasmota went on - written whole, or
   by way of Tasmota lite - why, and how much room the full Tasmota left in

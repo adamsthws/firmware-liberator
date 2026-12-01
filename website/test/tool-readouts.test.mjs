@@ -38,17 +38,20 @@ server.serve_forever()
 
 // The tool's own code, one step a run: "sends" (website_sends), "offer" and
 // "nameless" (an_offer and send_offers, the latter a device eWeLink names no
-// product model of), "wanted" (ask_wanted, a whole readout's question), and
+// product model of), "wanted" (ask_wanted, a whole readout's question),
 // "whole" (readout.run of an S60 read in full: the device, eWeLink and the
-// read stood in for, the question, packing and sending its own). The last
+// read stood in for, the question, packing and sending its own), and
+// "esp8266" (the same of an S20: its installer's read of a flash the ESP8266
+// emulator's builder makes stood in for, its scrub its own). The last
 // line it prints is what it came to, as JSON.
 const RUN = `
 import json, sys, tempfile
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
-from tools.autoflash import account, hostsys, kinds, openbeken, output, prompts, readout, readout_espressif
-from tools.autoflash import records, report_upload, runs
+from tools.autoflash import account, hostsys, kinds, openbeken, output, prompts, readout, readout_esp8266
+from tools.autoflash import readout_espressif, records, report_upload, runs
+from tools.autoflash.routes.esp8266 import images
 from tools.autoflash.report_data import device_hash
 from tools.autoflash.state import RunState
 from tools.ewelink import firmware_name
@@ -77,6 +80,17 @@ else:
               "extra": {"model": S60.stock_model, "uiid": 190}, "params": {"fwVersion": VERSION, "staMac": MAC}}
     asked = account.Asked(VERSION, S60.stock_model, "S60TPF", [], {"offers": offers}, "1000abcdef")
     flash = {"flash.bin": bytes(0x400000), "efuse.bin": bytes(124), "info.txt": b"bridge\\n", "report.json": b"{}"}
+    if step == "esp8266":
+        from tests.espressif.test_esp8266_scrub import device as s20_flash
+        S20 = kinds.SONOFF_S20
+        device = {**device, "productModel": "S20", "extra": {"model": S20.stock_model, "uiid": 1}}
+        asked = account.Asked("3.8.2", S20.stock_model, "S20", [], {"offers": offers}, "1000abcdef")
+        for patch in (mock.patch.object(images, "build"),
+                      mock.patch.object(readout_esp8266, "read_out",
+                                        return_value=(s20_flash(), {"installer": "5.0.0", "chip": "esp8266"})),
+                      mock.patch.object(readout_espressif, "back_on_sonoff", return_value=True),
+                      mock.patch.object(firmware_name, "learn", return_value=(None, []))):
+            patch.start()
 
     def read(ctx, manifest, *_args, **_kwargs):
         """The device's memory read, as readout_espressif marks a manifest that holds it."""
@@ -89,9 +103,10 @@ else:
                   mock.patch.object(account, "already_converting", return_value=None),
                   mock.patch.object(account, "ask_account", return_value=asked),
                   mock.patch.object(hostsys, "mac_of", return_value=MAC),
-                  mock.patch.object(firmware_name, "learn",
-                                    return_value=(firmware_name.Learned(S60.wrapper_model, "ESP32C3", "eWeLink"), [])),
-                  mock.patch.object(readout_espressif, "read_and_anonymise", read),
+                  *([] if step == "esp8266" else [
+                      mock.patch.object(firmware_name, "learn",
+                                        return_value=(firmware_name.Learned(S60.wrapper_model, "ESP32C3", "eWeLink"), [])),
+                      mock.patch.object(readout_espressif, "read_and_anonymise", read)]),
                   mock.patch.object(records, "remember_device"), mock.patch.object(runs, "file_device"),
                   mock.patch.object(report_upload, "begin_readout"), mock.patch.object(report_upload, "send_readout"),
                   mock.patch.object(prompts, "section"), mock.patch.object(output, "say"),
@@ -164,6 +179,17 @@ test("a sender's offers are taken, then its own whole readout of the device is w
       assert.deepEqual(run("nameless"), { sends: "links", results: [["taken", ""]] }, "a product model of -");
       assert.deepEqual(run("wanted"), { wanted: true, why: "", held: [sha], send: "links" });
       const whole = run("whole");
+      assert.deepEqual({ ...whole, reference: whole.reference.replace(/-[0-9a-f]{12}$/, "-ID") },
+        { said: "", outcome: "accepted", reference: `${new Date().toISOString().slice(0, 10)}-ID`, whole: true,
+          kept: [] });
+      assert.match(requests(folder), /POST \/v1\/readout \d+ -> 201 \{"id":/);
+    });
+  });
+
+test("an ESP8266 device's whole readout, anonymised by its own scrub, is taken as the others' are",
+  { skip: NO_PYTHON }, async () => {
+    await withApi(async ({ run, folder }) => {
+      const whole = run("esp8266");
       assert.deepEqual({ ...whole, reference: whole.reference.replace(/-[0-9a-f]{12}$/, "-ID") },
         { said: "", outcome: "accepted", reference: `${new Date().toISOString().slice(0, 10)}-ID`, whole: true,
           kept: [] });

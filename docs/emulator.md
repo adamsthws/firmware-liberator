@@ -1016,8 +1016,8 @@ built from files no checkout in use holds now.
 under bekensim, the C++ rewrite of BekenEmulator, with
 [this project's patches](../tools/bekensim/README.md). It is being built, and
 does not convert a device yet: a device comes online at its own eWeLink
-stub and takes an update through it, and the tool's ESP8266 route runs on it
-as far as it is built, from a computer you start by hand on the device's
+stub and takes an update through it, and the tool's ESP8266 route and its
+readout run on it, from a computer you start by hand on the device's
 network ([Known gaps](#known-gaps-esp8266)). The chip's mask ROM is
 Espressif's and not published, so the emulator does what each of its
 functions does instead of running it: no ROM image is needed.
