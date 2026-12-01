@@ -1,0 +1,101 @@
+# What each emulator image's workflow does (emulator-image.yml,
+# bekensim-emulator-image.yml), held once: the image built for each
+# processor (tools/repo/publish_emulator_image.py's ARCHES) natively, on a
+# runner of that kind, unless it is published already, then the hash's tag
+# made over them all, which an Apple Silicon Mac pulls its own image from.
+name: Emulator image, published
+
+on:
+  workflow_call:
+    inputs:
+      image-sh:
+        description: The image's script, which gives its tag and builds it
+        type: string
+        required: true
+      image-name:
+        description: The image's name under ghcr.io/<owner>/
+        type: string
+        required: true
+      build-minutes:
+        description: How long one processor's build may take
+        type: number
+        required: true
+      source-release:
+        description: Whether it is built only once its source release (IMAGE_SH release) is published
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    name: image (${{ matrix.arch }})
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
+    timeout-minutes: ${{ inputs.build-minutes }}
+    outputs:
+      source: ${{ steps.source.outputs.published }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and publish it for this processor, unless it is published already or its source is not
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARCH: ${{ matrix.arch }}
+          IMAGE_SH: ${{ inputs.image-sh }}
+          IMAGE_NAME: ${{ inputs.image-name }}
+          SOURCE_RELEASE: ${{ inputs.source-release }}
+        run: |
+          # A source release is published once its patches are offered
+          # upstream; until then there is nothing to build, and no failure.
+          if [ "$SOURCE_RELEASE" = true ]; then
+              release=$("$IMAGE_SH" release)
+              if ! error=$(gh release view "$release" -R "$GITHUB_REPOSITORY" --json tagName 2>&1 >/dev/null); then
+                  if [ "$error" = "release not found" ]; then
+                      echo "The source release $release isn't published yet; the image is built once it is." \
+                          | tee -a "$GITHUB_STEP_SUMMARY"
+                      echo "published=no" >> "$GITHUB_OUTPUT"
+                      exit 0
+                  fi
+                  echo "$error" >&2
+                  exit 1
+              fi
+          fi
+          echo "published=yes" >> "$GITHUB_OUTPUT"
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          time python3 -I tools/repo/publish_emulator_image.py build "$IMAGE_SH" "$IMAGE_NAME" "$ARCH"
+
+  # The hash's tag, once each processor's image is there: what computers pull,
+  # and what the emulator's check waits for.
+  tag:
+    needs: image
+    if: ${{ needs.image.outputs.source == 'yes' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: One tag for every processor's image
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE_SH: ${{ inputs.image-sh }}
+          IMAGE_NAME: ${{ inputs.image-name }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          python3 -I tools/repo/publish_emulator_image.py merge "$IMAGE_SH" "$IMAGE_NAME"

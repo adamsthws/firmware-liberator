@@ -2,10 +2,8 @@
 # (tools/espressif/emulator/image.sh tag) and published as
 # ghcr.io/<owner>/autoflash-emu:<that hash>: computers and runners pull it
 # rather than build QEMU themselves (emu.sh), and only one labelled with the
-# hash of their own checkout's emulator. It is built for each processor
-# (tools/repo/publish_emulator_image.py's ARCHES) natively, on a runner of
-# that kind, and the hash's tag holds them all: an Apple Silicon Mac pulls
-# its own, not one it would run under translation.
+# hash of their own checkout's emulator. It is built for each processor, and
+# the hash's tag holds them all (emulator-image-publish.yml).
 name: Emulator image
 
 on:
@@ -18,6 +16,7 @@ on:
       - tools/espressif/emulator/image.sh
       - tools/repo/publish_emulator_image.py
       - .github/workflows/emulator-image.yml
+      - .github/workflows/emulator-image-publish.yml
   workflow_dispatch:
   workflow_call:
 
@@ -28,48 +27,12 @@ concurrency:
   group: emulator-image-${{ github.ref }}
 
 jobs:
-  image:
-    name: image (${{ matrix.arch }})
-    strategy:
-      matrix:
-        include:
-          - arch: amd64
-            runner: ubuntu-24.04
-          - arch: arm64
-            runner: ubuntu-24.04-arm
-    runs-on: ${{ matrix.runner }}
+  publish:
     permissions:
       contents: read
       packages: write
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Build and publish it for this processor, unless it is published already
-        env:
-          GH_TOKEN: ${{ github.token }}
-          ARCH: ${{ matrix.arch }}
-        run: |
-          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          time python3 -I tools/repo/publish_emulator_image.py build tools/espressif/emulator/image.sh autoflash-emu "$ARCH"
-
-  # The hash's tag, once each processor's image is there: what computers pull,
-  # and what the emulator's check waits for.
-  tag:
-    needs: image
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      packages: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: One tag for every processor's image
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          python3 -I tools/repo/publish_emulator_image.py merge tools/espressif/emulator/image.sh autoflash-emu
+    uses: ./.github/workflows/emulator-image-publish.yml
+    with:
+      image-sh: tools/espressif/emulator/image.sh
+      image-name: autoflash-emu
+      build-minutes: 90
