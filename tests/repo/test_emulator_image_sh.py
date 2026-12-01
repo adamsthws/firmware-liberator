@@ -4,6 +4,7 @@ upstream, on an image made up for the test and an upstream of its own on disk.
 Nothing is built, pulled or downloaded."""
 
 import hashlib
+import os
 import shutil
 import subprocess
 import tempfile
@@ -111,6 +112,61 @@ IMAGE_ENV=MADE_UP_EMU
         done = self.image_sh("tag", pin="commit 1234\n")
         self.assertEqual(done.returncode, 2)
         self.assertIn("needs repo and commit", done.stderr)
+
+    def docker_says(self, local_arch: str, pulled_arch: str, here: str = "arm64") -> Path:
+        """Docker a stand-in, on a computer whose Docker runs HERE's images: the
+        image already there is LOCAL_ARCH's, one pulled PULLED_ARCH's, each
+        labelled with the tag. What it was asked goes to the file returned."""
+        tag = self.image_sh("tag", pin=f"repo x\ncommit {self.commit}\narchive a.tar.xz\nsha256 ab\n").stdout.strip()
+        calls = self.folder / "calls"
+        bin_dir = self.folder / "bin"
+        bin_dir.mkdir()
+        (bin_dir / "docker").write_text(f"""#!/bin/sh
+echo "$*" >> {calls}
+case "$*" in
+  "version -f {{{{.Server.Arch}}}}") echo {here} ;;
+  *"autoflash.built-from"*) echo {tag} ;;
+  "image inspect -f {{{{.Architecture}}}} ghcr.io/"*) echo {pulled_arch} ;;
+  "image inspect -f {{{{.Architecture}}}} "*) echo {local_arch} ;;
+esac
+""", encoding="utf-8")
+        (bin_dir / "docker").chmod(0o755)
+        return calls
+
+    def run_with_docker(self, *args: str) -> subprocess.CompletedProcess:
+        """image.sh ARGS, with the shared scripts copied into a tree of the
+        test's own, so the lock ensure takes is in its captures/, not this
+        checkout's."""
+        tree = self.folder / "tree" / "tools" / "repo"
+        tree.mkdir(parents=True)
+        for script in (SCRIPT, ROOT / "tools" / "repo" / "emulator-room.sh"):
+            shutil.copyfile(script, tree / script.name)
+        caller = self.folder / "image.sh"
+        caller.write_text(caller.read_text(encoding="utf-8").replace(str(SCRIPT), str(tree / SCRIPT.name)),
+                          encoding="utf-8")
+        return subprocess.run(["bash", str(caller), *args], capture_output=True, text=True, timeout=60,
+                              env={**os.environ, "PATH": f"{self.folder / 'bin'}:{os.environ['PATH']}"})
+
+    def test_an_image_for_this_processor_is_used_as_it_is(self):
+        calls = self.docker_says(local_arch="arm64", pulled_arch="arm64")
+        done = self.run_with_docker("ensure", "made-up-emu")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertNotIn("pull", calls.read_text(encoding="utf-8"))
+
+    def test_one_for_another_processor_is_pulled_again_for_this_ones(self):
+        calls = self.docker_says(local_arch="amd64", pulled_arch="arm64")
+        done = self.run_with_docker("ensure", "made-up-emu")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        tag = self.image_sh("tag").stdout.strip()
+        self.assertIn(f"pull -q ghcr.io/example/made-up-emu:{tag}", calls.read_text(encoding="utf-8"))
+        self.assertIn(f"tag ghcr.io/example/made-up-emu:{tag} made-up-emu", calls.read_text(encoding="utf-8"))
+
+    def test_a_published_one_for_another_processor_alone_is_not_used(self):
+        calls = self.docker_says(local_arch="amd64", pulled_arch="amd64")
+        done = self.run_with_docker("pull", "made-up-emu")
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("is not for this computer's processor: built here instead", done.stderr)
+        self.assertNotIn(" made-up-emu\n", calls.read_text(encoding="utf-8"))   # never tagged as the image
 
     def test_with_no_command_it_says_what_it_does(self):
         done = self.image_sh(pin=f"repo x\ncommit {self.commit}\narchive a.tar.xz\nsha256 ab\n")

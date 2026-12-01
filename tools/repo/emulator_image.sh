@@ -130,12 +130,17 @@ pull() {
         echo "$published is not labelled $want: not used" >&2
         return 1
     fi
+    if ! native_image "$published"; then
+        echo "$published is not for this computer's processor: built here instead" >&2
+        return 1
+    fi
     docker tag "$published" "$1"
     echo "Using $IMAGE_TITLE's published image ($published)." >&2
 }
 
 labelled() {
-    [ "$(docker image inspect -f '{{index .Config.Labels "autoflash.built-from"}}' "$1" 2>/dev/null)" = "$(tag)" ]
+    [ "$(docker image inspect -f '{{index .Config.Labels "autoflash.built-from"}}' "$1" 2>/dev/null)" = "$(tag)" ] \
+        && native_image "$1"
 }
 
 ensure() {

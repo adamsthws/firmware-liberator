@@ -192,7 +192,7 @@ class PublishedOnPushTests(unittest.TestCase):
 
 
 def run_block(workflow: Path) -> str:
-    """The script of the workflow's one run: step."""
+    """The script of the workflow's first run: step, its image job's."""
     text = workflow.read_text(encoding="utf-8")
     block = re.search(r"(?m)^ {8}run: \|\n((?: {10}.*\n|\n)+)", text)
     return "".join(line[10:] + "\n" for line in block.group(1).splitlines())
@@ -211,11 +211,15 @@ class UnpublishedSourceTests(unittest.TestCase):
         for tool, says, status in (("gh", gh_says, gh_status), ("docker", "", 0)):
             stand_in = directory / tool
             stand_in.write_text(f'#!/bin/bash\necho "{tool} $*" >> "{calls}"\n'
-                                f'[ -z "{says}" ] || echo "{says}" >&2\nexit {status}\n')
+                                f'[ -z "{says}" ] || echo "{says}" >&2\n'
+                                # Published already, for this runner's processor.
+                                '[ "$1 $2" != "manifest inspect" ] || echo \'{"Descriptor": {"digest": "sha256:a",'
+                                ' "platform": {"architecture": "amd64", "os": "linux"}}}\'\n'
+                                f'exit {status}\n')
             stand_in.chmod(0o755)
         env = {"PATH": f"{directory}:/usr/bin:/bin", "GH_TOKEN": "made-up", "GITHUB_ACTOR": "someone",
                "GITHUB_REPOSITORY": "someone/fork", "GITHUB_REPOSITORY_OWNER": "someone",
-               "GITHUB_STEP_SUMMARY": str(summary)}
+               "GITHUB_STEP_SUMMARY": str(summary), "GITHUB_OUTPUT": str(directory / "output"), "ARCH": "amd64"}
         result = subprocess.run(["bash", "-e", "-c", run_block(IMAGE_WORKFLOWS["bekensim"])], cwd=ROOT, env=env,
                                 capture_output=True, text=True)
         read = lambda path: path.read_text(encoding="utf-8") if path.exists() else ""  # noqa: E731
@@ -239,7 +243,8 @@ class UnpublishedSourceTests(unittest.TestCase):
         result, calls, _ = self.run_workflow("", 0)
         self.assertEqual(result.returncode, 0, result.stderr)
         tag = image_sh(EMULATORS["bekensim"], "tag")
-        self.assertIn(f"docker manifest inspect ghcr.io/someone/autoflash-bekensim-emu:{tag}", calls)
+        self.assertIn(f"docker manifest inspect --verbose ghcr.io/someone/autoflash-bekensim-emu:{tag}", calls)
+        self.assertNotIn("docker push", calls)
 
 
 @unittest.skipUnless(shutil.which("bash") and shutil.which("sha256sum"), "needs bash and sha256sum")

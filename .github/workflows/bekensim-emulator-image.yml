@@ -3,7 +3,10 @@
 # (tools/bekensim/image.sh tag) and published as
 # ghcr.io/<owner>/autoflash-bekensim-emu:<that hash>: computers and runners
 # pull it rather than build it themselves (esp8266-emu.sh, beken-emu.sh), and
-# only one labelled with the hash of their own checkout's emulator.
+# only one labelled with the hash of their own checkout's emulator. It is
+# built for each processor (tools/repo/publish_emulator_image.py's ARCHES)
+# natively, on a runner of that kind, and the hash's tag holds them all, as
+# the Espressif emulator's (emulator-image.yml).
 name: bekensim emulator image
 
 on:
@@ -12,6 +15,7 @@ on:
       - tools/bekensim/bekensim-emu.Dockerfile
       - tools/bekensim/image.sh
       - tools/repo/emulator_image.sh
+      - tools/repo/publish_emulator_image.py
       - tools/bekensim/UPSTREAM
       - tools/bekensim/patches/**
       - .github/workflows/bekensim-emulator-image.yml
@@ -20,22 +24,36 @@ on:
 
 permissions:
   contents: read
-  packages: write
 
 concurrency:
   group: bekensim-emulator-image-${{ github.ref }}
 
 jobs:
   image:
-    runs-on: ubuntu-24.04
+    name: image (${{ matrix.arch }})
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
     timeout-minutes: 30
+    outputs:
+      source: ${{ steps.source.outputs.published }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Build and publish it, unless it is published already or its source is not
+      - name: Build and publish it for this processor, unless it is published already or its source is not
+        id: source
         env:
           GH_TOKEN: ${{ github.token }}
+          ARCH: ${{ matrix.arch }}
         run: |
           # The source release is published once its patches are offered
           # upstream; until then there is nothing to build, and no failure.
@@ -44,18 +62,33 @@ jobs:
               if [ "$error" = "release not found" ]; then
                   echo "The source release $release isn't published yet; the image is built once it is." \
                       | tee -a "$GITHUB_STEP_SUMMARY"
+                  echo "published=no" >> "$GITHUB_OUTPUT"
                   exit 0
               fi
               echo "$error" >&2
               exit 1
           fi
-          tag=$(tools/bekensim/image.sh tag)
-          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/autoflash-bekensim-emu:$tag"
+          echo "published=yes" >> "$GITHUB_OUTPUT"
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          if docker manifest inspect "$image" >/dev/null 2>&1; then
-              echo "$image is published already"
-              exit 0
-          fi
-          time tools/bekensim/image.sh build "$image"
-          docker push "$image"
-          echo "Published $image" >> "$GITHUB_STEP_SUMMARY"
+          time python3 -I tools/repo/publish_emulator_image.py build tools/bekensim/image.sh autoflash-bekensim-emu "$ARCH"
+
+  # The hash's tag, once each processor's image is there: what computers pull,
+  # and what the emulator's check waits for.
+  tag:
+    needs: image
+    if: ${{ needs.image.outputs.source == 'yes' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: One tag for every processor's image
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          python3 -I tools/repo/publish_emulator_image.py merge tools/bekensim/image.sh autoflash-bekensim-emu

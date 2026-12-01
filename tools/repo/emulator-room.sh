@@ -48,6 +48,16 @@ sha256_each() {
     if [ ${#files[@]} -eq 0 ]; then sha256_lines < /dev/null; else sha256_lines ${files[@]+"${files[@]}"}; fi
 }
 
+# native_image IMAGE - whether IMAGE is for the processor Docker runs here. One
+# for another (amd64 on an Apple Silicon Mac, where a tag was published before
+# it was published for both) runs under translation, far slower where it runs
+# at all: the image scripts build one here instead.
+native_image() {
+    local here
+    here=$(docker version -f '{{.Server.Arch}}' 2>/dev/null) || return 1
+    [ -n "$here" ] && [ "$(docker image inspect -f '{{.Architecture}}' "$1" 2>/dev/null)" = "$here" ]
+}
+
 # copy_checkout SRC DEST - the files git tracks or would (git ls-files: ignored ones
 # left out, wherever the rule is: .gitignore, .git/info/exclude, the user's own), as
 # the emulated computer's copy of the checkout. What SRC no longer has goes from
