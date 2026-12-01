@@ -29,7 +29,9 @@ each classic ESP32 device gets is in
 ### What you need (Espressif)
 
 - **Docker,** on Linux, macOS, or Windows through WSL 2. Everything runs in
-  containers; nothing is installed on the host.
+  containers; nothing is installed on the host. The scripts need only the
+  bash and tools macOS comes with: `tools/repo/portable_shell.py` keeps them
+  to those, and the tests run them under macOS's bash, 3.2.
 - **A Sonoff backup of a stock device** ([below](#the-backup-it-runs)).
 - **The NVS partition generator** (and `cryptography`, for the cloud stub)
   in the repository's `.venv`, as the workflows pin them:
@@ -124,9 +126,10 @@ the kept ISO.
 
 `windows-test.sh`, and `emu.sh` while you are in it, keep the computer from
 sleeping, as an install or a conversion cut off half way has to start again.
-They hold a lock (`systemd-inhibit`) and change no setting, so the lock goes
-however they exit. A flat battery cannot be held off, so on a laptop running
-on its battery `windows-test.sh` tells you to put it on mains power.
+They hold a lock (`systemd-inhibit`; on macOS, `emu.sh` runs under
+`caffeinate`) and change no setting, so the lock goes however they exit. A
+flat battery cannot be held off, so on a laptop running on its battery
+`windows-test.sh` tells you to put it on mains power.
 
 ### Using it (Espressif)
 

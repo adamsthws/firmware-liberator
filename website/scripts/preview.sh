@@ -34,6 +34,9 @@ docker create --init --rm --name "$NAME" -p "127.0.0.1:$SITE_PORT:$SITE_PORT" -p
         echo 'The admin view: http://localhost:$ADMIN_PORT/'
         exec npx astro preview --host 0.0.0.0 --port $SITE_PORT" >/dev/null
 trap 'docker rm -f "$NAME" >/dev/null 2>&1 || true' EXIT
-# The files git tracks or would, over the image's packages.
-checkout_files "$ROOT" | tar -C "$ROOT" --null -T - --ignore-failed-read -c 2>/dev/null | docker cp -q - "$NAME:/repo"
+# The files git tracks or would, over the image's packages: those still there,
+# as one deleted since git listed it would stop tar.
+checkout_files "$ROOT" | while IFS= read -r -d '' file; do
+    if [ -e "$ROOT/$file" ] || [ -L "$ROOT/$file" ]; then printf '%s\0' "$file"; fi
+done | tar -c -f - -C "$ROOT" --null -T - 2>/dev/null | docker cp -q - "$NAME:/repo"
 docker start -a "$NAME"

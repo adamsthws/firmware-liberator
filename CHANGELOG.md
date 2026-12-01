@@ -351,6 +351,11 @@ check.
   (`SetOption56`), where its own scan finds your Wi-Fi: on a hidden network
   the setting stays off, as Tasmota with it on would never join. A Tasmota
   you installed yourself keeps the setting you chose.
+- The emulators' scripts no longer need bash 4.4, GNU's rsync or GNU's
+  sed: they keep to the bash 3.2 and tools macOS comes with, where they
+  stopped at an empty list of options or at the copy of the checkout. On
+  macOS, `emu.sh` keeps the computer awake while you are in it
+  (`caffeinate`), as it does on Linux.
 
 ## 3.3.0
 

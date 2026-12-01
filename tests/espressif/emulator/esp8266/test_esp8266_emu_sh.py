@@ -6,6 +6,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -258,9 +259,11 @@ class Esp8266EmuTests(unittest.TestCase):
         self.assertIn("no CA (esp8266-emu.sh flash makes it)", done.stderr)
 
     def test_flash_makes_the_ca_and_a_flash_trusting_it(self):
-        # flash.py, which fetches its files, recorded and not run.
+        # flash.py, which fetches its files, recorded and not run; the
+        # script's own one-liners (a path resolved) run.
         python3 = Path(self.env["PATH"].split(":")[0]) / "python3"
-        python3.write_text("#!/bin/bash\nprintf 'python3 %s\\n' \"$*\" >> \"$FAKE_LOG\"\n", encoding="utf-8")
+        python3.write_text(f"#!/bin/bash\ncase \"$1 $2\" in \"-I -c\") exec {sys.executable} \"$@\" ;; esac\n"
+                           "printf 'python3 %s\\n' \"$*\" >> \"$FAKE_LOG\"\n", encoding="utf-8")
         python3.chmod(0o755)
         out = self.inside / "built.bin"
         done = self.emu("flash", str(out))

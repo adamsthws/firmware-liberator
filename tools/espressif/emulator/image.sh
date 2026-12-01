@@ -31,6 +31,8 @@
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
+# shellcheck source=/dev/null
+. "$ROOT/tools/repo/emulator-room.sh"
 EMU=$ROOT/captures/emulation
 PUBLISHED=${AUTOFLASH_EMU_PUBLISHED:-ghcr.io/adamsthws/autoflash-emu}
 
@@ -40,8 +42,8 @@ tag() {
     # UPSTREAM is among them once the pin is there (pin_source).
     local inputs=(emu.Dockerfile patches container)
     [ ! -f "$HERE/UPSTREAM" ] || inputs+=(UPSTREAM)
-    (cd "$HERE" && find "${inputs[@]}" -type f -print0 \
-        | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -c1-16)
+    (cd "$HERE" && find ${inputs[@]+"${inputs[@]}"} -type f -print0 \
+        | LC_ALL=C sort -z | sha256_each | sha256_lines | cut -c1-16)
 }
 
 # The QEMU fork's source: from this repository's release
@@ -69,15 +71,15 @@ qemu_source() {
     local want=$QEMU_SHA256 cache=$EMU/cache/$QEMU_SOURCE
     [ -n "$want" ] || return 0   # a Dockerfile that fetches the source itself
     mkdir -p "$EMU/cache"
-    if [ ! -f "$cache" ] || [ "$(sha256sum < "$cache" | cut -c1-64)" != "$want" ]; then
+    if [ ! -f "$cache" ] || [ "$(sha256_lines < "$cache" | cut -c1-64)" != "$want" ]; then
         echo "Downloading the emulator's QEMU source ($QEMU_SOURCE, about 33 MB)..." >&2
         local part
-        part=$(mktemp "$cache.XXXXXX.part")
+        part=$(mktemp "$cache.part.XXXXXX")
         curl -fsSL --retry 3 -o "$part" "$QEMU_SOURCE_URL" \
             || { rm -f "$part"; echo "Could not download $QEMU_SOURCE_URL" >&2; exit 1; }
         mv "$part" "$cache"
     fi
-    if [ "$(sha256sum < "$cache" | cut -c1-64)" != "$want" ]; then
+    if [ "$(sha256_lines < "$cache" | cut -c1-64)" != "$want" ]; then
         echo "$cache is not the source the emulator pins; delete it and run this again" >&2
         exit 1
     fi
@@ -119,7 +121,7 @@ ensure() {
     if command -v flock >/dev/null; then
         mkdir -p "$EMU/cache"
         exec 9>"$EMU/cache/image.lock"
-        flock 9
+        flock 9  # portable-shell: ok - where there is one
     fi
     if [ "$rebuild" != --rebuild ] && labelled "$image"; then
         return 0
@@ -136,7 +138,7 @@ pin_source() {
     [ -f "$archive" ] && [[ $commit =~ ^[0-9a-f]{40}$ ]] \
         || { echo "pin needs the archive made and the fork's full commit hash" >&2; exit 2; }
     name=$(basename "$archive")
-    sha=$(sha256sum < "$archive" | cut -c1-64)
+    sha=$(sha256_lines < "$archive" | cut -c1-64)
     {
         echo "# The QEMU fork the emulator is built from: lcgamboa/qemu at this commit, with"
         echo "# the subprojects its build fetches, as the archive this repository's release"

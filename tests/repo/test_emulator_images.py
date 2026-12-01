@@ -27,6 +27,8 @@ ESP8266_EMU = ROOT / "tools/espressif/emulator/esp8266"
 # What a change to an image's tag can be in: its folder, and
 # the one script the newer images share.
 SHARED_IMAGE_SCRIPT = ROOT / "tools/repo/emulator_image.sh"
+# What every image.sh sources besides: the emulators' shared shell (its sha256_lines).
+ROOM_SCRIPT = ROOT / "tools/repo/emulator-room.sh"
 PIN_FIELDS = ("repo", "commit", "archive", "sha256")
 # A patch: its place in the order, then a few lowercase words saying what it does.
 PATCH_NAME = re.compile(r"^\d{4}(-[a-z0-9]+){1,7}\.patch$")
@@ -144,7 +146,8 @@ def unpublished_inputs(family: str, paths: list[str]) -> list[str]:
     relative = folder.relative_to(ROOT).as_posix()
     folders = [relative]
     shared = SHARED_IMAGE_SCRIPT.relative_to(ROOT).as_posix()
-    tracked = subprocess.run(["git", "ls-files", "-z", "--", *folders, shared], cwd=ROOT, check=True,
+    room = ROOM_SCRIPT.relative_to(ROOT).as_posix()
+    tracked = subprocess.run(["git", "ls-files", "-z", "--", *folders, shared, room], cwd=ROOT, check=True,
                              capture_output=True, text=True).stdout.split("\0")
     tracked = [name for name in tracked if name]
     with tempfile.TemporaryDirectory() as directory:
@@ -251,6 +254,8 @@ class PinHelperTests(unittest.TestCase):
         for name in names:
             source = EMULATORS[family] / name
             (shutil.copytree if source.is_dir() else shutil.copyfile)(source, folder / name)
+        (Path(directory.name) / "tools" / "repo").mkdir()
+        shutil.copyfile(ROOM_SCRIPT, Path(directory.name) / "tools" / "repo" / ROOM_SCRIPT.name)
         return folder
 
     def test_the_espressif_pin_moves_into_upstream(self):

@@ -244,7 +244,7 @@ class ComputerHandOverTests(unittest.TestCase):
 def checkout(tmp):
     """What beken-emu.sh needs of this checkout, copied under `tmp`."""
     for name in ("tools/beken/emulator/beken-emu.sh", "tools/beken/emulator/folders.py",
-                 "tools/bekensim/UPSTREAM", "tools/repo/emulator-room.sh"):
+                 "tools/bekensim/UPSTREAM", "tools/repo/emulator-room.sh", "tools/repo/copy_checkout.py"):
         Path(tmp, name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / name, Path(tmp, name))
     # Its image there already: image.sh a stand-in.
@@ -454,8 +454,7 @@ class OptionTests(unittest.TestCase):
             self.assertEqual((done.returncode, calls), (0, asked), done.stderr)
 
 
-@unittest.skipIf(shutil.which("bash") is None or shutil.which("rsync") is None or shutil.which("git") is None,
-                 "no bash, rsync or git")
+@unittest.skipIf(shutil.which("bash") is None or shutil.which("git") is None, "no bash or git")
 class ComputerApiTests(unittest.TestCase):
     """The computer's readouts go to the API's own code in a container beside
     the device, one a device, so both sides of a readout are seen here; with

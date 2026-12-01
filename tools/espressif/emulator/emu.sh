@@ -71,7 +71,7 @@ while [ $# -gt 0 ]; do
     --no-firewall) firewall=0 ;;
     --windows) windows=1 ;;
     --no-api) api=0 ;;
-    *) sed -n '2,/^set -euo/{/^#/p}' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+    *) sed -n '2,/^set -euo/{/^#/p;}' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
     esac
     shift
 done
@@ -230,7 +230,7 @@ fi
 # older checkout never runs unseen. AUTOFLASH_EMU_NO_PULL=1 always builds.
 ensure=(ensure "$IMAGE")
 [ "$rebuild" = 0 ] || ensure+=(--rebuild)
-"$ROOT/tools/espressif/emulator/image.sh" "${ensure[@]}"
+"$ROOT/tools/espressif/emulator/image.sh" ${ensure[@]+"${ensure[@]}"}
 
 # -- the device's flash and eFuses ---------------------------------------------
 if [ "$fresh" = 1 ]; then
@@ -261,9 +261,9 @@ if [ ! -f "$STATE/flash.bin" ]; then
         nvs_args=(--dis-server disp.autoflash-stub.test --dis-port 443)
         patch_args=(--trust-ca "$STUB_CA/ca.crt")
     fi
-    "$PY" -I "$ROOT/tools/espressif/emulator/rewrite_nvs.py" "$SRC/flash.bin" "$STATE/wifi-flash.bin" "${nvs_args[@]}" \
+    "$PY" -I "$ROOT/tools/espressif/emulator/rewrite_nvs.py" "$SRC/flash.bin" "$STATE/wifi-flash.bin" ${nvs_args[@]+"${nvs_args[@]}"} \
         2>&1 | grep -v 'absolute path given' >/dev/null
-    "$PY" -I "$ROOT/tools/espressif/emulator/patch_stock.py" "$STATE/wifi-flash.bin" "$STATE/flash.bin" "${patch_args[@]}" >/dev/null
+    "$PY" -I "$ROOT/tools/espressif/emulator/patch_stock.py" "$STATE/wifi-flash.bin" "$STATE/flash.bin" ${patch_args[@]+"${patch_args[@]}"} >/dev/null
     rm -f "$STATE/wifi-flash.bin"
     echo "$mode" > "$STATE/.flash-mode"
 fi
@@ -284,7 +284,7 @@ fi
 # Copied by content: the backup's files are read-only, and a copy would be too.
 # An ESP32-C3's file is padded to what the fork expects of it; an ESP32's is whole.
 rm -f "$STATE/efuse.bin" && cat "$SRC/efuse.bin" > "$STATE/efuse.bin"
-[ "$chip" = esp32 ] || truncate -s 1024 "$STATE/efuse.bin"
+[ "$chip" = esp32 ] || "$PY" -I -c 'import os, sys; os.truncate(sys.argv[1], 1024)' "$STATE/efuse.bin"
 chmod 0600 "$STATE"/*.bin
 
 # -- the "computer": a copy of this repository ---------------------------------
@@ -337,10 +337,13 @@ qemu_binary=qemu-system-riscv32; [ "$chip" = esp32 ] && qemu_binary=qemu-system-
 stubvol=()
 [ "$stub" = 1 ] && stubvol=(-v "$STUB_CA:/stub-cloud:ro")
 # Awake while you are in it, so a conversion is not cut off by sleep: a lock
-# held only while this runs (systemd-inhibit), changing no setting.
+# held only while this runs (systemd-inhibit; on macOS, caffeinate), changing
+# no setting.
 awake=()
-if [ "$tty" = -it ] && systemd-inhibit --what=sleep:idle true 2>/dev/null; then
-    awake=(systemd-inhibit --what=sleep:idle --who="Autoflash emulator" --why="the emulated device's conversion" --mode=block)
+if [ "$tty" = -it ] && systemd-inhibit --what=sleep:idle true 2>/dev/null; then  # portable-shell: ok
+    awake=(systemd-inhibit --what=sleep:idle --who="Autoflash emulator" --why="the emulated device's conversion" --mode=block)  # portable-shell: ok
+elif [ "$tty" = -it ] && command -v caffeinate >/dev/null; then
+    awake=(caffeinate -i -s)
 fi
 # Capped (--memory, below): through a whole conversion on an ESP32-C3 the
 # device, its router and the tool peaked at about 150 MB between them.
@@ -352,7 +355,7 @@ fi
 # shared the default bridge, and Windows' container joins it (windows-test.sh).
 NETWORK=${AUTOFLASH_EMU_NETWORK:-autoflash-emu}
 if ! docker network inspect "$NETWORK" >/dev/null 2>&1; then
-    subnet=$( { ip -4 route 2>/dev/null | awk '{print $1}'
+    subnet=$( { ip -4 route 2>/dev/null | awk '{print $1}'  # portable-shell: ok - none on macOS (home_network)
                 docker network ls -q | xargs docker network inspect \
                     -f '{{range .IPAM.Config}}{{println .Subnet}}{{end}}' 2>/dev/null; } | "$PY" -I -c '
 import ipaddress, sys
@@ -431,14 +434,14 @@ fi
 said_cloud=none; [ "$cloud" = 1 ] && said_cloud=real; [ "$stub" = 1 ] && said_cloud=stub
 printf '{"family": "espressif", "device": "%s", "cloud": "%s"}\n' "$kind" "$said_cloud" > "$STATE/emulator-stats.json"
 emulator_stats_after "$STATE" "$NAME"
-exec "${awake[@]}" docker run --rm $tty --name "$NAME" --hostname autoflash-emu-computer \
+exec ${awake[@]+"${awake[@]}"} docker run --rm $tty --name "$NAME" --hostname autoflash-emu-computer \
     --memory "${AUTOFLASH_EMU_MEMORY:-$memory}" --cpus "${AUTOFLASH_EMU_CPUS:-2}" \
     --network "$NETWORK" --cap-add NET_ADMIN --device /dev/net/tun \
     --sysctl net.ipv4.ip_forward="$(( cloud || windows ))" \
-    "${publish[@]}" "${dev[@]}" \
-    -v "$STATE:/state" -v "$SRC/flash.bin:/secrets/stock-flash.bin:ro" "${stubvol[@]}" \
+    ${publish[@]+"${publish[@]}"} ${dev[@]+"${dev[@]}"} \
+    -v "$STATE:/state" -v "$SRC/flash.bin:/secrets/stock-flash.bin:ro" ${stubvol[@]+"${stubvol[@]}"} \
     -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" -e DEVICE_MAC="$mac" -e CHIP="$chip" -e PSRAM="$psram" -e ADC="$adc" \
     -e DEVICE_KIND="$kind" -e CLOUD="$cloud" -e PCAP="$pcap" -e FIREWALL="$firewall" -e WINDOWS="$windows" \
     -e STUB_CLOUD="$stub" -e STUB_CLOUD_DIR="$STUB_DIR" -e STUB_PRODUCT_MODEL="$product" \
-    -e AUTOFLASH_EMULATOR_URL="http://localhost:$PORT" "${api_env[@]}" \
+    -e AUTOFLASH_EMULATOR_URL="http://localhost:$PORT" ${api_env[@]+"${api_env[@]}"} \
     "$IMAGE"
