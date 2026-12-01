@@ -82,6 +82,18 @@ static const struct {
     {2, 176, 71, 104, 65},
 };
 
+bool layout_wifi_details(wifi_details_t *details, const void *ssid, size_t ssid_length, const void *password,
+                         size_t password_length)
+{
+    if (ssid_length == 0 || ssid_length > sizeof(details->ssid) || password_length > sizeof(details->password)) {
+        return false;
+    }
+    memset(details, 0, sizeof(*details));
+    memcpy(details->ssid, ssid, ssid_length);
+    memcpy(details->password, password, password_length);
+    return true;
+}
+
 bool layout_ais_pair_wifi(const uint8_t *record, size_t size, wifi_details_t *details)
 {
     if (size < 4 || (record[0] | record[1] << 8) != AIS_MAGIC) {
@@ -94,16 +106,10 @@ bool layout_ais_pair_wifi(const uint8_t *record, size_t size, wifi_details_t *de
         }
         const char *ssid = (const char *)record + AIS_PAIR_LAYOUTS[i].ssid_at;
         const char *password = (const char *)record + AIS_PAIR_LAYOUTS[i].password_at;
-        const size_t ssid_length = strnlen(ssid, AIS_SSID_ROOM);
         const size_t password_length = strnlen(password, AIS_PAIR_LAYOUTS[i].password_room);
-        if (ssid_length == 0 || ssid_length > sizeof(details->ssid) ||
-            password_length == AIS_PAIR_LAYOUTS[i].password_room || password_length > sizeof(details->password)) {
-            return false;
-        }
-        memset(details, 0, sizeof(*details));
-        memcpy(details->ssid, ssid, ssid_length);
-        memcpy(details->password, password, password_length);
-        return true;
+        /* A password filling its room has no end: not the record's text. */
+        return password_length < AIS_PAIR_LAYOUTS[i].password_room &&
+               layout_wifi_details(details, ssid, strnlen(ssid, AIS_SSID_ROOM), password, password_length);
     }
     return false;
 }
