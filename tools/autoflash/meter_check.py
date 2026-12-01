@@ -24,9 +24,9 @@ READING_SETTLE = 6.0
 # the state before the switch for a while: the last pulse in ESPHome's 2 s
 # window (3.3 W, one BL0937 pulse at 106 W, then 0 W, seen in the Beken fault
 # suite), so the gap is one window and more; and Sonoff's S61 firmware 100 W
-# until about 8.4 s after a switch off in the emulator, whose bk_timer runs at
-# half the chip's rate (docs/beken-research.md). A device whose first reading
-# shows the switch is read once.
+# until about 5 s after a switch off in the emulator, and 4 s on a chip
+# (inferred: docs/beken-research.md). A device whose first reading shows the
+# switch is read once.
 READING_GAP, READING_MOST = 3.0, 12.0
 # How many times a reading is asked for again when nothing read in the check
 # says the meter can show the switch: no load seen drawn, no voltage seen

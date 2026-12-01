@@ -205,7 +205,10 @@ offered back, each found running real firmware on it:
 
 The emulator carries them as patches until its pin moves past the merge:
 #3 as `0001`, `0004`'s MD5, AES and RC4, `0008`, `0010` and `0019`; #4 as
-`0024`'s BK7238 timers, `0038` and `0039`; #5 as `0013`'s resend. Its
+`0024`'s BK7238 timers, `0038`, and an earlier form of `0040`, Timer 5
+raised on the slow tick at half its rate, which `0039`'s faster clock and
+`0040`'s Timer 5 at its own period have since replaced here; #5 as `0013`'s
+resend. Its
 `0025`, the slow tick keeping the device's clock, is held back: with it two
 of upstream's self-test cases stall
 ([more](../tools/bekensim/README.md#the-patches-patchespatch)).

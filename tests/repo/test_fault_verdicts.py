@@ -56,9 +56,12 @@ class EndChecksTests(unittest.TestCase):
                              "Power meter: No readings")
         confirms = run_log("    Relay: Switches (meter confirms)", "    Checks passed: True")
         self.assertIsNone(fault_verdicts.checks_problem(confirms, "openbeken", fault_verdicts.CONFIRMS))
-        # Back on Sonoff's firmware the relay is switched through eWeLink, and no meter is read.
-        through = run_log("    Relay: Switches (through eWeLink)", "    Checks passed: True")
-        self.assertIsNone(fault_verdicts.checks_problem(through, "sonoff", fault_verdicts.CONFIRMS))
+        # Back on Sonoff's firmware the relay is switched, and the meter read, through
+        # eWeLink: held to the switch as on the others.
+        self.assertIsNone(fault_verdicts.checks_problem(confirms, "sonoff", fault_verdicts.CONFIRMS))
+        self.assertEqual(fault_verdicts.checks_problem(unchanged, "sonoff", fault_verdicts.CONFIRMS),
+                         "the meter did not confirm the switch; Relay: Switches (meter unchanged); "
+                         "Power meter: No readings")
 
     def test_a_device_that_drives_a_motor_is_not_switched_so_its_meter_shows_no_switch(self):
         # report.check_motor: over and back, the motor would run both ways.
@@ -120,6 +123,22 @@ class EndChecksTests(unittest.TestCase):
             else:
                 self.assertEqual(demand, fault_verdicts.CONFIRMS, kind.key)
         self.assertIsNone(fault_verdicts.meter_demand(None))
+
+    def test_the_meter_back_on_sonoffs_firmware_is_left_out_only_where_a_family_says(self):
+        """SONOFF_METER_LEFT_OUT: the Espressif emulator's, not the Beken's."""
+        self.assertEqual(fault_verdicts.meter_demand(kinds.SONOFF_S61, "sonoff", "beken"), fault_verdicts.CONFIRMS)
+        self.assertEqual(fault_verdicts.meter_demand(kinds.SONOFF_S61, "sonoff"), fault_verdicts.CONFIRMS)
+        self.assertIsNone(fault_verdicts.meter_demand(kinds.SONOFF_S60, "sonoff", "espressif"))
+        # The Dual R3's Sonoff firmware refuses to be asked for its readings.
+        self.assertIsNone(fault_verdicts.meter_demand(kinds.SONOFF_DUALR3, "sonoff", "espressif"))
+        self.assertEqual(fault_verdicts.meter_demand(kinds.SONOFF_DUALR3, "esphome", "espressif"),
+                         fault_verdicts.CONFIRMS)
+        # The other Espressif meters are held to it.
+        self.assertEqual(fault_verdicts.meter_demand(kinds.SONOFF_POW_ELITE, "sonoff", "espressif"),
+                         fault_verdicts.CONFIRMS)
+        self.assertEqual(fault_verdicts.meter_demand(kinds.SONOFF_POWCT, "sonoff", "espressif"), fault_verdicts.READS)
+        self.assertEqual(fault_verdicts.meter_demand(kinds.SONOFF_S60, "tasmota", "espressif"), fault_verdicts.CONFIRMS)
+        self.assertEqual(fault_verdicts.meter_demand(kinds.SONOFF_POWCT, "esphome", "espressif"), fault_verdicts.READS)
 
     def test_a_run_that_kept_its_checks_is_judged_by_them_not_its_words(self):
         reported = run_log("    Relay: Switches (meter confirms)", "    Checks passed: Pass",

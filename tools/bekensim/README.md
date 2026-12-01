@@ -245,13 +245,14 @@ the counterpart of one of that emulator's patches where it had one.
 - **`0026-self-test-known-failures-reported-as-known`** (Python's 0009):
   the two cases the new timing fails (the Zengge ZJ21412 bulb, the Dreo
   fan) are named in `tests/testcase_moved.cpp` with why. They still run;
-  the run fails only on another case. Both pass with `EMU_IDLE_SKIP=0`
-  (checked 1 December 2026), so the cause is likely the emulator's, not
-  the firmware's alone: with idle skipping, every tick lands at the same
-  phase, which something phase-sensitive - most likely the BLE core's
-  model, which both cases run - trips over. Turning off only the BLE
-  sleep-clock correction fixed the fan, not the bulb. Not offered upstream
-  until that is found.
+  the run fails only on another case. Both passed with `EMU_IDLE_SKIP=0`
+  (checked 1 December 2026), and both pass with every chip's CPU at 1.5 or
+  twice the model's clock (0039) with idle skipping on: so they look
+  sensitive to any change of timing, the BLE core's model most likely,
+  which both cases run, rather than to idle skipping alone. Turning off
+  only the BLE sleep-clock correction fixed the fan, not the bulb. The
+  bulb, a BK7238, passes since 0039 and is no longer named. Not offered
+  upstream until the fan's is found.
 - **`0028-beken-several-peers-unheard-frames-unacknowledged`** (Python's
   0006 and 0007): the Beken backend on the shared air (`WifiAir`, 0015):
   each peer attached beside the first, the home network's; and a unicast
@@ -275,25 +276,40 @@ the counterpart of one of that emulator's patches where it had one.
   conversion on SARADC channel 7, the BK7238's temperature sensor, answers
   as an external channel's does. Unanswered, the SDK's read waited 3 s, and
   OpenBeken's timer task with it: its button-reading quick tick never ran.
-- **`0039-beken-timer-5-counts-on-slow-tick`**: the BK7238's
-  Timer 5 counts its programmed period as Timers 0-2 do (0024), on the slow
-  tick's grid, raised with Timer 3's fixed tick, missed periods merged; Timer
-  4 is as it was (given its period, the Onforu floodlight case's PWM
+- **`0039-beken-bk7238-cpu-at-twice-the-clock`**: the BK7238's CPU runs
+  at twice the model's clock (`Chip::cpu_speed`): an ARM instruction counts
+  0.5 device units, a Thumb one 0.21, so a 0.2 ms chunk runs twice the
+  instructions; every device time (the slow tick, the timers, the UART, the
+  radio, the meter) is kept in units and is as it was. The model's clock runs
+  a chip's code about ten times slower than the chip, so firmware that costs
+  a chip 1-2 % of its time costs the emulator a fifth: Sonoff's S61
+  firmware, its `bk_timer` thread at its own 1 ms (0040), took 21.9 s over
+  the TLS handshake its websocket's connect timer allows 20 s. At twice the
+  clock it takes 8.7 s (8.9-9.0 s as the stub times it, accept to done);
+  the stub logs each handshake's time and the fault suites judge it
+  ([the margin](../beken/emulator/README.md#the-tls-handshakes-margin)).
+  The other chips keep the model's clock: at twice it, upstream's
+  self-tests moved BK7231M, BK7231N and BK7231T cases in behaviour. On the
+  BK7238 two cases' boot times move (re-recorded) and the Zengge ZJ21412
+  bulb's known failure passes. Running twice the instructions, an idle
+  device costs its host about a fifth of a core held to the wall, and a
+  busy one needs about 24 million Thumb instructions a device second, where
+  the engine was measured running 37-47 million a second.
+- **`0040-beken-timer-5-counts-its-period`**: the BK7238's Timer 5 counts
+  its programmed period as Timers 0-2 do (0024), each its own interrupt;
+  Timer 4 is as it was (given its period, the Onforu floodlight case's PWM
   readings moved). Sonoff's firmware runs its `bk_timer` thread on Timer 5,
   1 ms: the thread drives the meter's SEL, takes its PWM captures and scans
-  the button. Never raised, the firmware read 0 V and 0 W. Raised at its
-  own 1 kHz, the thread cost a fifth of the emulator's time, as the emulated
-  CPU runs the chip's code about ten times slower than the chip, and the
-  firmware's TLS handshake with its cloud took 21.8 s, past the 20 s its
-  websocket's own connect timer allows: each connection closed before a
-  request. Now its handshake takes about 18.7 s, it comes online, and its
-  meter reads 230.22 V, 0.43 A and 100.00 W, as on the Python engine. Two
-  limits: 18.7 s against 20 s is a thin margin, resting on the CPU model's
-  speed, so a slower interpreter would lose the cloud again; and
-  `bk_timer` runs at 500 Hz, half the chip's rate, so what the firmware
-  times by it takes twice as long: a long press to be one, and, with the
-  relay off, the meter's 0 W, about 8.4 s after the switch
-  ([why](../beken/emulator/README.md#the-devices-board-boardpy)).
+  the button. Never raised, the firmware read 0 V and 0 W. Now it reads
+  230.22 V, 0.43 A and 100.00 W with the relay on, and what the firmware
+  times by `bk_timer` takes the chip's time: with the relay off, its meter
+  reads 0 W about 5 s after the switch, as a chip's would (4 s, inferred
+  from the firmware: [why](../beken/emulator/README.md#the-devices-board-boardpy)).
+  Raised once a slow tick instead, at 500 Hz, it took 8.4 s, and a long
+  press twice its time. Each tick costs the firmware about 1,080 device
+  units of its own work (the interrupt's entry and dispatch, the switch to
+  the thread and back, the thread's timers), so it comes after 0039.
+  Upstream's self-tests are as they were.
 
 ### The firmware's hooks (both chips)
 

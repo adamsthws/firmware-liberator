@@ -184,8 +184,15 @@ class Device:
         return None
     def run(self) -> None:
         self.prepare()
+        ended = None   # how the last boot ended, as run_once said it
         while not self.stopping:
             if not self.powered():
+                if ended not in (None, "switched off"):
+                    # Switched off as the boot ended by itself - the firmware
+                    # restarting, as ESPHome does once updated: off all the
+                    # same, and said, as the fault suites wait for it.
+                    print("[device] switched off; its flash is kept", flush=True)
+                ended = "switched off"
                 time.sleep(0.5)
                 continue
-            self.run_once()
+            ended = self.run_once()
