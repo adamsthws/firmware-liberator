@@ -1010,6 +1010,13 @@ tools/repo/fault_compare.py captures/emulation/kept/HOST-gate/beken/suite-python
   a folder as one side, so each machine's `suite-python/results.jsonl`,
   copied into one folder (`A/HOST/results.jsonl`), and its
   `suite-bekensim/` into another, compare as one run.
+- **The same suite.** Both sides run one checkout's fault suite, or a
+  difference may be the suite's and not the engine's. Results recorded
+  before a double's second cut came in the same run, and before a double
+  whose second never came was NOT-FIRED (`fault_verdicts.one_fault_of_two`),
+  compare badly with any since: doubles that passed on one cut then are
+  NOT-FIRED now - most of the Espressif suite's, compared before and after
+  a change of emulator.
 - **No seeds.** Each fault lands at a point the run and the device show, not
   at random. Only the `weak` faults drop packets at random (`tc netem`), so
   they are the likeliest to differ by chance.

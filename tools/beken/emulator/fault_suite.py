@@ -1218,7 +1218,6 @@ def not_fired(fault: str, notes: dict) -> bool:
     return bool(notes.get("not_applied")
                 or (fault == "fallback" and not notes.get("joined_own_network"))
                 or (fault == "ownnet" and not notes.get("wifi_given"))
-                or (fault == "double" and not notes.get("second_cut"))
                 or (fault == "readdress" and not (notes.get("moved_from") and notes.get("moved_to")
                                                   and notes["moved_from"] != notes["moved_to"]))
                 or (fault in ("ctrlc", "cancel") and not notes.get("ctrlc_seen"))
@@ -1610,16 +1609,9 @@ def second_cut(instance: Instance, run: subprocess.Popen, sc: dict, notes: dict,
             or run.poll() is not None):
         # Not once the run has ended (seen: its computer gone, the fault not applied).
         return False
-    inject(instance, *doubled(sc), notes)
-    notes["second_cut"] = True
+    notes[fault_verdicts.SECOND_CUT] = True
+    inject(instance, *fault_verdicts.doubled(sc["arg"]), notes)
     return True
-
-
-def doubled(sc: dict) -> tuple[str, int]:
-    """A double's fault, each time: "deviceoff-1" a 1 s power cut, "outage-30"
-    a 30 s outage."""
-    fault, length = sc["arg"].rsplit("-", 1)
-    return fault, int(length)
 
 
 def backup_whole(instance: Instance) -> bool:
@@ -1769,7 +1761,7 @@ def step_scenario(instance: Instance, sc: dict, target: str, log: Path, notes: d
         readdress(instance, notes)
     else:
         notes["point"] = fault_points.describe(marks)
-        fault, arg = doubled(sc) if sc["fault"] == "double" else (sc["fault"], sc["arg"])
+        fault, arg = fault_verdicts.doubled(sc["arg"]) if sc["fault"] == "double" else (sc["fault"], sc["arg"])
         cut_at = time.time()
         inject(instance, fault, arg, notes, target=target,
                ended=lambda: happened(instance, "done", step=sc["step"]) or run.poll() is not None)
@@ -1799,7 +1791,7 @@ def step_scenario(instance: Instance, sc: dict, target: str, log: Path, notes: d
     route = route_after(sc["route"], (sc["fault"], sc["arg"]) == ("cancel", "switch"))
     target = route.split(">")[1]
     afresh = (sc["fault"], sc["arg"]) == ("cancel", "new")
-    second = sc["fault"] == "double" and not notes.get("second_cut")
+    second = sc["fault"] == "double" and not notes.get(fault_verdicts.SECOND_CUT)
     runs = 1
     while not converted(log) and runs <= RECOVERY_RUNS:
         recover(instance, target, notes)
@@ -1807,9 +1799,8 @@ def step_scenario(instance: Instance, sc: dict, target: str, log: Path, notes: d
         run = instance.tool(target, log, new=afresh, firmware=not elsewhere)
         if second and at_point(instance, *scenario_point(sc), run, again_since) == "reached":
             # The second fault, as the tool sends the step again.
-            inject(instance, *doubled(sc), notes)
-            notes["second_cut"] = True
-            second = False
+            notes[fault_verdicts.SECOND_CUT], second = True, False
+            inject(instance, *fault_verdicts.doubled(sc["arg"]), notes)
         finish(run, instance)
         runs += 1
         # A switch to the other firmware part way is refused, the run saying to
@@ -1837,6 +1828,8 @@ def step_scenario(instance: Instance, sc: dict, target: str, log: Path, notes: d
                                                  sc["step"])
     if wrong:
         return dict(verdict=wrong, runs=runs, route=route)
+    if ok and fault_verdicts.one_fault_of_two(sc["fault"], notes):
+        return dict(verdict="NOT-FIRED", runs=runs, route=route)   # only where nothing failed: a failure stands
     return dict(verdict="PASS" if ok else "FAIL", runs=runs, route=route)
 
 
@@ -1934,7 +1927,7 @@ def readout_scenario(instance: Instance, sc: dict, log: Path, notes: dict) -> di
         elif sc["fault"] == "diskfull":
             inject(instance, "diskfull", sc["arg"], notes)
         else:
-            fault, arg = doubled(sc) if second else (sc["fault"], sc["arg"])
+            fault, arg = fault_verdicts.doubled(sc["arg"]) if second else (sc["fault"], sc["arg"])
             cut_at = time.time()
             inject(instance, fault, arg, notes, target="readout",
                    ended=lambda: happened(instance, "phase", phase=ends) or run.poll() is not None)
@@ -1960,8 +1953,8 @@ def readout_scenario(instance: Instance, sc: dict, log: Path, notes: dict) -> di
         if second and again == "readout" and at_point(instance, *point("read", sc["at"]), run,
                                                       again_since) == "reached":
             # A double's second fault: as the next readout reads again.
-            inject(instance, *doubled(sc), notes)
-            notes["second_cut"], second = True, False
+            notes[fault_verdicts.SECOND_CUT], second = True, False
+            inject(instance, *fault_verdicts.doubled(sc["arg"]), notes)
         finish(run, instance)
         runs += 1
     if sc["fault"] == "readdress":
@@ -1979,7 +1972,10 @@ def readout_scenario(instance: Instance, sc: dict, log: Path, notes: dict) -> di
         # No whole readout kept; or sent, the API's verdict (api_problems).
         first = notes["readout"][0].split(":")[0]
         return dict(verdict=first if sent and first.startswith("FAIL-") else "FAIL-READOUT", runs=runs)
-    return dict(verdict="PASS" if sonoff_works(instance) else "FAIL-NOT-SONOFF", runs=runs)
+    if not sonoff_works(instance):
+        return dict(verdict="FAIL-NOT-SONOFF", runs=runs)
+    # Only where nothing failed: a failure stands.
+    return dict(verdict="NOT-FIRED" if fault_verdicts.one_fault_of_two(sc["fault"], notes) else "PASS", runs=runs)
 
 
 def api_run(instance: Instance, log: Path, number: int, since: int, code: int, sc: dict) -> dict:

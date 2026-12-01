@@ -53,7 +53,9 @@ CTRL_C_LOGGED = "Ctrl-C pressed"
 #   began    a step began (step); done: it ended done; again: a later step found it
 #            had not taken, and it is done again (step, restarted: the device first)
 #   phase    a point within a step or readout that has no step of its own (phase:
-#            PHASES; and each helper plan step's "<plan>-<what it writes>")
+#            PHASES; and each helper plan step's "<plan>-<what it writes>"; the
+#            template's by: "commands" as the tool sends it, "save" once Tasmota
+#            is seen to have taken it at its save)
 #   resent   the upgrade command sent again, the device not having asked for its
 #            firmware (attempt; tools/ewelink/ota_push.py)
 #   moved    a share of a transfer has gone between this computer and the device,

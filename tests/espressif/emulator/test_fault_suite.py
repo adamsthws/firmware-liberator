@@ -6,6 +6,8 @@ import json
 import os
 import tempfile
 import textwrap
+import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -838,6 +840,245 @@ class ScaledBatchTests(unittest.TestCase):
         todo = fs.queue.Queue()
         with mock.patch.object(fs.time, "sleep", side_effect=AssertionError("waited")):
             fs.worker(5, todo, None, room=lambda n: False)
+
+
+class DoubleTests(unittest.TestCase):
+    """A double: a power cut or an outage, then another in the same run as the
+    step's data moves again after it (second_cut), as the Beken suite's -
+    else in the run after, at the scenario's point (again)."""
+
+    def scenario(self, step="S1", arg="deviceoff-1", route="sonoff>tasmota"):
+        sc = fs.Scenario(24, {"id": "x", "route": route, "step": step, "fault": "double", "arg": arg, "at": 40},
+                         "/dev/null")
+        sc.started = 0
+        return sc
+
+    def inject(self, sc, watched, first=True):
+        """inject, its watches answering `watched` in turn: the faults
+        brought, and each watch's (marks, unless, since, action)."""
+        watches, faults = [], []
+
+        def watch(marks, unless, stop, since, action=None, patterns=(), **_):
+            watches.append((marks, unless, since, action))
+            return {"state": watched.pop(0), "found": ["here"]}
+        with mock.patch.object(sc, "watch", side_effect=watch), mock.patch.object(sc, "say"), \
+                mock.patch.object(sc, "fault", side_effect=lambda fault, arg, *a, **k: faults.append((fault, arg))), \
+                mock.patch.object(sc, "ctrl_c_lines", return_value=0), \
+                mock.patch.object(sc, "scenario_events", return_value=[
+                    {"at": 1.0, "event": "moved", "what": "tasmota", "percent": 40}]):
+            brought = sc.inject(time.time(), None, fs.threading.Event(), "double", sc.sc["arg"], first)
+        return brought, faults, watches
+
+    def test_the_second_comes_in_the_same_run_as_the_steps_data_moves_again(self):
+        sc = self.scenario()
+        brought, faults, watches = self.inject(sc, ["reached", "reached"])
+        self.assertTrue(brought)
+        self.assertEqual(faults, [("deviceoff", 1), ("deviceoff", 1)])
+        self.assertTrue(sc.notes[fs.fault_verdicts.SECOND_CUT])
+        (first, _, _, _), (again, unless, since, action) = watches
+        self.assertEqual(first, fs.point("S1", 40)[0])
+        # The transfer the first landed in, told after it was over, until the step ends.
+        self.assertEqual(again[0]["what"], "tasmota")
+        self.assertGreaterEqual(again[0]["after"], sc.fired + 2 * output.MOVED_POLL - 0.001)   # rounded
+        self.assertEqual(unless, [fs.end_mark("S1"), {"event": "ended"}])
+        # The step's end looked for from the first fault on: one told as it
+        # lasted ends the step too (the mark itself only after it).
+        self.assertEqual(since, sc.fired)
+        self.assertEqual(action, "power-off")   # cut at once, in the emulator, as the first
+
+    def test_the_transfer_is_the_one_moving_as_the_first_came_not_as_it_ended(self):
+        # Another moving as the first lasted (a reader's own download, say)
+        # is not the one it landed in (fault_points.moving_again).
+        sc = self.scenario()
+        with mock.patch.object(fs.fault_points, "moving_again", wraps=fs.fault_points.moving_again) as chosen:
+            self.inject(sc, ["reached", "reached"])
+        events, before, back = chosen.call_args.args
+        self.assertEqual(before, sc.fired)
+        self.assertGreaterEqual(back, before)
+
+    def test_the_events_looked_at_are_every_run_of_the_scenarios(self):
+        sc = self.scenario()
+        with tempfile.TemporaryDirectory() as tmp:
+            logs = []
+            for n, what in ((1, "backup"), (2, "tasmota")):
+                folder = Path(tmp, str(n))
+                folder.mkdir()
+                (folder / "events.jsonl").write_text(json.dumps(
+                    {"at": float(n), "event": "moved", "what": what, "percent": 40}) + "\n", encoding="utf-8")
+                logs.append((float(n), folder / "run.log", ""))
+            with mock.patch.object(fs, "run_logs", return_value=logs):
+                self.assertEqual([item["what"] for item in sc.scenario_events()], ["backup", "tasmota"])
+
+    def test_data_told_moving_after_the_run_ended_is_not_its_step_going_on(self):
+        # Seen in one look: the run's end, then a share told after it (the
+        # next run's) - the second would land after its run. The order told
+        # decides: a share told before the end is still the step's.
+        sc = self.scenario()
+        _, _, watches = self.inject(sc, ["reached", "reached"])
+        again, unless, _, _ = watches[1]
+        moved = {"event": "moved", "what": "tasmota", "percent": 45, "at": again[0]["after"] + 1}
+        ended = {"event": "ended", "at": again[0]["after"] + 2}
+        for told, state in (([ended, moved], "missed"), ([moved, ended], "reached")):
+            watch = fs.fault_points.Watch(again, None, since=0.0, unless=unless, events_of=lambda: told)
+            self.assertEqual(watch.poll(), state)
+
+    def test_an_outage_twice_in_the_same_run(self):
+        sc = self.scenario(arg="outage-30")
+        brought, faults, watches = self.inject(sc, ["reached", "reached"])
+        self.assertEqual(faults, [("outage", 30), ("outage", 30)])
+        self.assertIsNone(watches[1][3])
+
+    def test_the_step_over_first_leaves_the_second_to_the_run_after(self):
+        sc = self.scenario()
+        brought, faults, _ = self.inject(sc, ["reached", "missed"])
+        self.assertTrue(brought)   # the first came: the scenario's fault fired
+        self.assertEqual(faults, [("deviceoff", 1)])
+        self.assertNotIn(fs.fault_verdicts.SECOND_CUT, sc.notes)
+        # The run after brings it at the scenario's point, and says so.
+        brought, faults, watches = self.inject(sc, ["reached"], first=False)
+        self.assertEqual((brought, faults), (True, [("deviceoff", 1)]))
+        self.assertEqual(watches[0][0], fs.point("S1", 40)[0])
+        self.assertTrue(sc.notes[fs.fault_verdicts.SECOND_CUT])
+
+    def test_a_first_that_never_came_brings_no_second(self):
+        sc = self.scenario()
+        brought, faults, watches = self.inject(sc, ["missed"])
+        self.assertEqual((brought, faults, len(watches)), (False, [], 1))
+        self.assertNotIn(fs.fault_verdicts.SECOND_CUT, sc.notes)
+
+    def test_at_f4_which_moves_no_data_the_second_comes_as_it_gives_the_template(self):
+        sc = self.scenario(step="F4")
+        brought, faults, watches = self.inject(sc, ["reached", "reached"])
+        self.assertEqual(len(faults), 2)
+        (again,) = watches[1][0]
+        self.assertEqual({key: value for key, value in again.items() if key != "after"}, fs.AGAIN_AT["F4"])
+        self.assertGreaterEqual(again["after"], sc.fired)
+        # As the tool sends the template (give_template), not as F4 ends
+        # having seen the one Tasmota took at its save: that is told only
+        # once it is in place, F4's work over.
+        sent = {"at": again["after"] + 1, "event": "phase", "phase": "template", "by": "commands"}
+        self.assertTrue(fs.fault_points.matches(again, sent))
+        self.assertFalse(fs.fault_points.matches(again, {**sent, "by": "save"}))
+
+    def test_a_second_whose_run_ended_as_its_point_came_is_not_brought(self):
+        # It would land in the next run: as the Beken suite's, refused. A
+        # power cut the watch made at the point itself is ended all the same.
+        for arg, faults_wanted in (("outage-30", 1), ("deviceoff-1", 2)):
+            sc = self.scenario(arg=arg)
+            stop = fs.threading.Event()
+            faults = []
+
+            def watch(marks, unless, stop_, since, action=None, patterns=(), **_):
+                if len(faults) == 1:
+                    stop.set()   # the run over as the second's point came
+                return {"state": "reached", "found": ["here"]}
+
+            def fault(fault, arg, *a, **k):
+                faults.append((fault, arg))
+            with self.subTest(arg=arg), mock.patch.object(sc, "watch", side_effect=watch), \
+                    mock.patch.object(sc, "say"), mock.patch.object(sc, "fault", side_effect=fault), \
+                    mock.patch.object(sc, "ctrl_c_lines", return_value=0), \
+                    mock.patch.object(sc, "scenario_events", return_value=[]):
+                sc.inject(time.time(), None, stop, "double", arg)
+                self.assertEqual(len(faults), faults_wanted)
+                self.assertEqual(fs.fault_verdicts.SECOND_CUT in sc.notes, faults_wanted == 2)
+            # The run after's too.
+            sc = self.scenario(arg=arg)
+            stop = fs.threading.Event()
+            stop.set()
+            with self.subTest(arg=arg, run="after"), \
+                    mock.patch.object(sc, "watch", return_value={"state": "reached", "found": ["here"]}), \
+                    mock.patch.object(sc, "say"), mock.patch.object(sc, "fault") as brought:
+                self.assertEqual(sc.inject(time.time(), None, stop, "double", arg, False), faults_wanted == 2)
+                self.assertEqual(brought.called, faults_wanted == 2)
+
+    def test_a_run_that_ends_while_the_run_afters_second_lasts_brings_no_third(self):
+        # The run after's second, a 30 s outage: the run ends inside it, the
+        # next starts at once, and must not bring the second again.
+        sc = self.scenario(arg="outage-30")
+        sc.target = "tasmota"
+        begun, release = fs.threading.Event(), fs.threading.Event()
+        faults, threads = [], []
+
+        def fault(fault, arg, *a, **k):
+            faults.append((fault, arg))
+            begun.set()
+            release.wait(10)
+
+        def run_tool(*a, **k):
+            begun.wait(10)   # the run ends as the outage lasts
+            return 0
+
+        class Thread(threading.Thread):
+            def __init__(self, *a, **k):
+                super().__init__(*a, **k)
+                threads.append(self)
+        screens = iter(["Stopped at stage", "Stopped at stage", "Converted"])
+        try:
+            with mock.patch.object(fs.threading, "Thread", Thread), \
+                    mock.patch.object(sc, "watch", return_value={"state": "reached", "found": ["here"]}), \
+                    mock.patch.object(sc, "fault", side_effect=fault), mock.patch.object(sc, "say"), \
+                    mock.patch.object(sc, "run_tool", side_effect=run_tool), \
+                    mock.patch.object(sc, "screen_result", side_effect=lambda: next(screens)), \
+                    mock.patch.object(sc, "advised_to_switch", return_value=False), \
+                    mock.patch.object(sc, "headers_now", return_value=0), \
+                    mock.patch.object(sc, "last_said", return_value=""), mock.patch.object(sc, "finish"), \
+                    mock.patch.object(fs.Path, "read_text", return_value=""):
+                sc.again([(1, "Stopped at stage")], "tasmota", [])
+        finally:
+            release.set()
+            for thread in threads:
+                thread.join(10)
+        self.assertEqual(len(threads), 1)
+        self.assertEqual(faults, [("outage", 30)])
+        self.assertTrue(sc.notes[fs.fault_verdicts.SECOND_CUT])
+
+    def test_each_double_has_a_way_to_its_second_in_the_same_run(self):
+        # By data moving again, or a mark where its step moves none.
+        steps = {sc["step"] for sc in fs.scenarios() if sc["fault"] == "double"}
+        self.assertEqual(steps, {"R1", "X3", "S1", "F4", "F2", "L2", "read", "U5"})
+        for step in steps:
+            self.assertTrue("moved" in fs.point(step, 40)[0][-1] or step in fs.AGAIN_AT, step)
+
+    def test_no_outage_twice_at_f4_whose_save_comes_in_the_first(self):
+        # Seen: 6 of 6 NOT-FIRED, the hook kept through the outage and the
+        # template taken at the save, F4 done 2 s after it was over. A power
+        # cut loses the hook, so the tool sends the template: tried still.
+        ids = {sc["id"] for sc in fs.scenarios()}
+        for route in ("sonoff>tasmota", "esphome>tasmota"):
+            self.assertNotIn(fs.sid(route, "F4", "double", "outage-30"), ids)
+            self.assertIn(fs.sid(route, "F4", "double", "deviceoff-1"), ids)
+            self.assertIn(fs.sid(route, "S1", "double", "outage-30"), ids)
+        doubles = {arg for _, arg in fs.DOUBLE_FAULTS}
+        for step, arg in fs.DOUBLE_NOT_AT:
+            self.assertIn(arg, doubles)
+            self.assertIn(step, fs.CRITICAL)
+
+    def test_the_run_after_brings_the_second_only_where_it_was_not_brought(self):
+        for brought, runs_injecting in ((False, 1), (True, 0)):
+            sc = self.scenario()
+            sc.target = "tasmota"
+            if brought:
+                sc.notes[fs.fault_verdicts.SECOND_CUT] = True
+            with self.subTest(brought=brought), mock.patch.object(fs.threading, "Thread") as thread, \
+                    mock.patch.object(sc, "run_tool", return_value=0), mock.patch.object(sc, "finish"), \
+                    mock.patch.object(sc, "screen_result", return_value="Converted"), \
+                    mock.patch.object(sc, "advised_to_switch", return_value=False), \
+                    mock.patch.object(sc, "headers_now", return_value=0), \
+                    mock.patch.object(sc, "last_said", return_value=""), \
+                    mock.patch.object(fs.Path, "read_text", return_value=""):
+                sc.again([(1, "Stopped at stage")], "tasmota", [])
+            self.assertEqual(thread.call_count, runs_injecting)
+            if runs_injecting:
+                self.assertEqual(thread.call_args.kwargs["args"][-3:], ("double", "deviceoff-1", False))
+
+    def test_a_double_handed_on_by_name_brings_its_faults(self):
+        # The way back from the installer (installer>sonoff) hands the
+        # scenario's fault on as it is: "double" was taken for the fault
+        # itself, which brought nothing at all.
+        sc = self.scenario(step="R1", route="installer>sonoff")
+        brought, faults, _ = self.inject(sc, ["reached", "reached"])
+        self.assertEqual(faults, [("deviceoff", 1), ("deviceoff", 1)])
 
 
 class ScenarioTests(unittest.TestCase):
@@ -2247,6 +2488,7 @@ class ScenarioTests(unittest.TestCase):
     def test_a_failure_stands_though_its_fault_never_happened(self):
         self.assertFalse(fs.not_fired({"fault": "outage", "arg": 60}, {"not_applied": ["x"]}, False))
 
+
     def test_a_saved_device_is_made_with_no_api_beside_it(self):
         # A conversion sends no readout: an API beside it would be a container for nothing.
         import inspect
@@ -2464,6 +2706,23 @@ class EndChecksTests(unittest.TestCase):
                     mock.patch.object(sc, "template_ok", return_value=True), \
                     mock.patch.object(sc, "release_of", return_value=release):
                 return sc.finish([(0, result)], None)
+
+    def test_a_double_whose_second_never_came_is_not_fired_unless_it_failed(self):
+        # Seen: 173 of 210 doubles passed in one run, the second never
+        # brought, and nothing said so: it tried one fault, not two. The
+        # Beken suite's rule, shared; a failure stands.
+        double = {"fault": "double", "arg": "deviceoff-1"}
+        self.assertEqual(self.verdict("True", **double)["verdict"], "NOT-FIRED")
+        self.assertEqual(self.verdict("True", notes={fs.fault_verdicts.SECOND_CUT: True}, **double)["verdict"],
+                         "PASS")
+        self.assertEqual(self.verdict("False", **double)["verdict"], "FAIL-CHECKS")
+        self.assertFalse(fs.not_fired(double, {}, True))   # judged once all else has passed
+
+    def test_a_double_whose_second_never_came_and_never_converted_is_a_failure(self):
+        # One fault tried, not two - but the device never converted: that
+        # stands, a brick or a failure, never NOT-FIRED.
+        double = {"fault": "double", "arg": "deviceoff-1"}
+        self.assertIn(self.verdict("True", result="Failed", **double)["verdict"], ("BRICK", "FAIL"))
 
     def test_a_scenario_whose_emulator_was_killed_for_its_memory_cap_is_said_so(self):
         # Seen: C3 containers at their 256 MiB cap in three D5w@inside runs,
@@ -2924,8 +3183,9 @@ class ReadoutScenarioTests(unittest.TestCase):
             sc.go_readout()
         self.assertEqual(finish.call_args.args[1], "NOT-FIRED")
 
-    def verdict(self, route="sonoff>readout", kept=(), firmware="sonoff", left=(), **notes):
-        sc = self.scenario(route=route)
+    def verdict(self, route="sonoff>readout", kept=(), firmware="sonoff", left=(), fault="crash", arg=1,
+                bricked=False, **notes):
+        sc = self.scenario(route=route, fault=fault, arg=arg)
         sc.target = "sonoff" if route == "sonoff>readout" else "tasmota"
         sc.memory = mock.Mock(note=mock.Mock(return_value={}))
         sc.notes.update(notes)
@@ -2933,9 +3193,21 @@ class ReadoutScenarioTests(unittest.TestCase):
                 mock.patch.object(sc, "names_seen", return_value=([], [])), \
                 mock.patch.object(sc, "readout_kept", return_value=None if kept is None else list(kept)), \
                 mock.patch.object(sc, "firmware_now", return_value=firmware), \
-                mock.patch.object(sc, "bricked", return_value=False), mock.patch.object(fs, "run_logs", return_value=[]), \
+                mock.patch.object(sc, "bricked", return_value=bricked), mock.patch.object(fs, "run_logs", return_value=[]), \
                 mock.patch.object(sc, "keep", side_effect=lambda results, verdict, left: verdict):
             return sc.finish_readout([(0, "Readout kept, not sent")], None)
+
+    def test_a_double_whose_second_never_came_is_not_fired_unless_the_readout_failed(self):
+        # Seen: 173 of 210 doubles passed in one run, the second never
+        # brought, and nothing said so: it tried one fault, not two. A first
+        # that bricked the device or lost the readout says so all the same.
+        double = {"fault": "double", "arg": "outage-30"}
+        self.assertEqual(self.verdict(**double), "NOT-FIRED")
+        self.assertEqual(self.verdict(**double, **{fs.fault_verdicts.SECOND_CUT: True}), "PASS")
+        self.assertEqual(self.verdict(kept=["no efuse.bin.xz"], **double), "FAIL-READOUT")
+        self.assertEqual(self.verdict(firmware="installer", **double), "FAIL-NOT-SONOFF")
+        self.assertEqual(self.verdict(firmware="installer", bricked=True, **double), "BRICK")
+        self.assertEqual(self.verdict(left=["firewall rule"], **double), "LEFTOVER")
 
     def test_a_whole_readout_kept_and_the_device_back_on_sonoff_passes(self):
         self.assertEqual(self.verdict(), "PASS")
@@ -3008,19 +3280,22 @@ class ReadoutScenarioTests(unittest.TestCase):
         for key, value in fs.STUB_ENV.items():
             self.assertIn(f"{key}={value}", script)
 
-    def test_two_faults_running_come_again_in_the_run_after(self):
-        sc = self.scenario(fault="double", arg="outage-30")
-        sc.fired = 1.0
-        with mock.patch.object(fs.threading, "Thread") as thread, mock.patch.object(fs.time, "sleep"), \
-                mock.patch.object(sc, "run_tool", side_effect=[1, 0]), \
-                mock.patch.object(sc, "readout_result", return_value="no readout"), \
-                mock.patch.object(sc, "readout_done", side_effect=[False, True]), \
-                mock.patch.object(sc, "advised_to_switch", return_value=False), \
-                mock.patch.object(sc, "finish_readout"):
-            sc.go_readout()
-        injected = [c.kwargs["args"][-3:] if c.kwargs["args"][-1] is False else c.kwargs["args"][-2:]
-                    for c in thread.call_args_list]
-        self.assertEqual(injected, [("outage", 30), ("outage", 30, False)])
+    def test_two_faults_running_the_second_not_brought_in_the_read_comes_in_the_run_after(self):
+        for brought, injected in ((False, [("double", "outage-30"), ("double", "outage-30", False)]),
+                                  (True, [("double", "outage-30")])):
+            sc = self.scenario(fault="double", arg="outage-30")
+            sc.fired = 1.0
+            if brought:   # in the first run's read (second_cut)
+                sc.notes[fs.fault_verdicts.SECOND_CUT] = True
+            with self.subTest(brought=brought), mock.patch.object(fs.threading, "Thread") as thread, \
+                    mock.patch.object(fs.time, "sleep"), mock.patch.object(sc, "run_tool", side_effect=[1, 0]), \
+                    mock.patch.object(sc, "readout_result", return_value="no readout"), \
+                    mock.patch.object(sc, "readout_done", side_effect=[False, True]), \
+                    mock.patch.object(sc, "advised_to_switch", return_value=False), \
+                    mock.patch.object(sc, "finish_readout"):
+                sc.go_readout()
+                self.assertEqual([c.kwargs["args"][-3:] if c.kwargs["args"][-1] is False else c.kwargs["args"][-2:]
+                                  for c in thread.call_args_list], injected)
 
     def test_a_reader_sent_spoilt_is_refused_then_sent_whole(self):
         # badimage-once: the first run's reader spoilt (Sonoff's updater refuses

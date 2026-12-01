@@ -142,8 +142,11 @@ def moving_again(events: list[dict], before: float, back: float) -> dict:
     output.MOVED_POLL and as long again besides for a busy computer: a share
     counted by looking is told at the next look, so one told sooner may be of
     data that moved before the fault (seen: the second power cut 0.3 s into
-    OpenBeken's start, at an O1 whose device had fetched nothing again). The
-    suites' own, never the emulator's: it needs the tool's code."""
+    OpenBeken's start, at an O1 whose device had fetched nothing again).
+    Both suites take the same wait, though an Espressif transfer is told as
+    it goes: one rule for both, and the second lands at most that much later
+    in the transfer. The suites' own, never the emulator's: it needs the
+    tool's code."""
     from tools.autoflash.output import MOVED_POLL
     moved = [item for item in events if item.get("event") == "moved" and item.get("at", 0) <= before]
     what = moved[-1].get("what") if moved else None

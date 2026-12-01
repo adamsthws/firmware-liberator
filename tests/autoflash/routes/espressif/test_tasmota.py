@@ -356,11 +356,15 @@ class ConfigureStepTests(unittest.TestCase):
                                  wait_for_reboot=lambda **kwargs: events.append(("restarted", kwargs)),
                                  wait_reachable=lambda **_: events.append("answers"),
                                  command=lambda c, timeout=None: events.append(c) or answers.get(c))
-        with mock.patch.object(output, "say"):
+        with mock.patch.object(output, "say"), mock.patch.object(
+                output, "event", side_effect=lambda name, **fields: events.append((name, fields))):
             tasmota.give_template(device, template, None)
         backlog = events.index("Backlog Module2 0; Module 0")
-        self.assertEqual(events[backlog + 1:backlog + 4],
-                         [("restarted", {"timeout": 180, "started_at": "t", "before": 10}), "answers", "Template"])
+        # Told as it is sent, before the restart that keeps it: where a
+        # double's second comes at F4 (the Espressif fault suite's AGAIN_AT).
+        self.assertEqual(events[backlog + 1:backlog + 5],
+                         [("phase", {"phase": "template", "by": "commands"}),
+                          ("restarted", {"timeout": 180, "started_at": "t", "before": 10}), "answers", "Template"])
 
     def test_a_template_not_kept_stops_the_step(self):
         # Seen: a run completed on a device left with no template, which
@@ -405,8 +409,12 @@ class ConfigureStepTests(unittest.TestCase):
         ctx = SimpleNamespace(finder=SimpleNamespace(poll=lambda: "192.0.2.51"), device=device,
                               state=SimpleNamespace(input=inputs.get))
         with mock.patch.object(output, "say"), mock.patch.object(tasmota, "back_after_reset") as back, \
-             mock.patch.object(tasmota, "calibrate_tasmota_meter", return_value={"changed": True}):
+             mock.patch.object(tasmota, "calibrate_tasmota_meter", return_value={"changed": True}), \
+             mock.patch.object(output, "event") as told:
             result = tasmota.step_configure(ctx)
+        # The template told as taken at the save once seen in place: not as
+        # the tool sends one (give_template), where a double's second comes.
+        self.assertEqual(told.call_args_list[-1], mock.call("phase", phase="template", by="save"))
         self.assertEqual(result["meter"], {"changed": True})   # calibrated after the reset, for the report
         self.assertEqual(hooked, [["Hostname tasmota-abcdef", "DeviceName tasmota-abcdef", "SetOption127 1",
                                    f"Template {template}", "Module2 0", "Module 0"]])
