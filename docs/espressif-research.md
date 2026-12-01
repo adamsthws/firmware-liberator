@@ -279,13 +279,19 @@ at F2, the helper at L2 (`onward.upload_to_safeboot`) - so a refusal of
 this kind costs a restart, and only a refusal on the last send stops the
 run. The ESP8266's L2, which uploads the installer to the Tasmota itself
 the device runs (`sonoff.step_helper_from_tasmota` in
-`routes/esp8266/sonoff.py`), does the same: refused, Tasmota is restarted
-(`sonoff.restart_tasmota`) and, once its quick-power-cycle erase has passed
-(`tasmota.until_update_safe`), sent the installer again. Its webserver is the
-same code, and maps both a failed `Update.begin` and a failed `Update.write`
-to "Not enough space", so only a refusal that says so on the last send,
+`routes/esp8266/sonoff.py`), and its W2, Tasmota lite's update of itself to
+the full build (`tasmota.update_to_full` in `routes/esp8266/tasmota.py`), do
+the same: refused, Tasmota is restarted (`tasmota.restart_tasmota`) and,
+once its quick-power-cycle erase has passed (`tasmota.until_update_safe`),
+sent the upload again; W2's last refusal leaves lite running. Lite's
+webserver and updater are the full build's, and the restart keeps its
+`SetOption65 1` (the S20's device page). The webserver is the safeboot's
+code, and maps both a failed `Update.begin` and a failed `Update.write` to
+"Not enough space", so at L2 only a refusal that says so on the last send,
 after a restart, which clears an error latched in RAM, is taken for a build
-too big to stage the installer. Read
+too big to stage the installer;
+W2 gives no such advice, the room lite leaves the full build being the
+official build's, seen to fit. Read
 from the Tasmota fork of the Arduino core it is built with (2.7.8, its
 `Updater.cpp` and `eboot.c` the same as core 2.7.4's), the restart is safe:
 `UpdaterClass::begin` stages an upload in the free space above the running
@@ -307,7 +313,11 @@ otherwise spent all three: the cut send, the refusal it latched, and the send
 taken. Only one refusal per cut goes uncounted, and at most two in a step,
 so cuts and refusals without end still stop, after five uploads at most; the
 lines that say "sending again (2 of 3)" give the count with the refusal
-left out, and say it was.
+left out, and say it was. The ESP8266's L2 and W2 count every refusal: they
+never send again after a send whose answer was lost - L2 waits for the
+installer it may have started, and the run stops if it never comes; at W2 the
+lost answer ends the step, and the step done again counts afresh - so no
+refusal follows a cut within a step's count.
 
 **The Wi-Fi it is sent.** The helper's image is the published one, byte for
 byte, on every device, so the computer can tell it by its SHA-256

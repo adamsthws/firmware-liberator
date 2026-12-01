@@ -290,17 +290,17 @@ class FromTasmotaTests(SonoffBackTestCase):
         self.ctx.device.uptime_seconds.side_effect = list(uptimes or []) + [100] * 10
         self.sent_by = []   # how many sends there were as the erase was waited for
         self.ctx.state.set_input("device_ip", "192.0.2.50")
-        with mock.patch.object(sonoff.espressif_tasmota, "restart_after_upload") as restarts, \
-                mock.patch.object(sonoff.time, "sleep") as sleeps, \
-                mock.patch.object(sonoff.tasmota.time, "sleep", side_effect=lambda _seconds: self.sent_by.append(
-                    self.ctx.device.upload_image.call_count)) as waits, \
+        # sonoff.time and sonoff.tasmota.time are the one time module: one patch.
+        self.assertIs(sonoff.time, sonoff.tasmota.time)
+        with mock.patch.object(sonoff.tasmota.espressif_tasmota, "restart_after_upload") as restarts, \
+                mock.patch.object(sonoff.time, "sleep", side_effect=lambda _seconds: self.sent_by.append(
+                    self.ctx.device.upload_image.call_count)) as sleeps, \
                 mock.patch.object(sonoff.output, "tell") as told:
             try:
                 result = sonoff.step_helper_from_tasmota(self.ctx)
             except errors.Abort as exc:
                 result = exc
-        return result, restarts, sleeps.call_args_list + waits.call_args_list, \
-            [str(c.args[0]) for c in told.call_args_list]
+        return result, restarts, sleeps.call_args_list, [str(c.args[0]) for c in told.call_args_list]
 
     def test_refused_it_is_restarted_and_sent_again(self):
         # Seen in the emulator on the Espressif route's L2: an upload cut
@@ -359,7 +359,7 @@ class FromTasmotaTests(SonoffBackTestCase):
 
     def test_not_back_from_its_restart_the_run_stops_saying_it_runs_as_before(self):
         self.ctx.device.upload_image.side_effect = sonoff.UploadRefused("Not enough space")
-        with mock.patch.object(sonoff.espressif_tasmota, "restart_after_upload"), \
+        with mock.patch.object(sonoff.tasmota.espressif_tasmota, "restart_after_upload"), \
                 mock.patch.object(sonoff.join, "wait_for", side_effect=errors.Abort("Tasmota did not answer")), \
                 self.assertRaisesRegex(errors.Abort, "of its restart: it runs as before once it does"):
             sonoff.step_helper_from_tasmota(self.ctx)
