@@ -248,6 +248,21 @@ def answering(ctx: Context, builds: tuple[str, ...], what: str) -> str:
             join.configure_device_wifi(ctx, up.network, join.NOT_JOINED)
 
 
+def until_update_safe(ctx: Context) -> float:
+    """Until Tasmota's quick-power-cycle erase, inside where its update is
+    staged, has passed, by the uptime it says (esp8266_tasmota.update_wait):
+    how long it waited. Every upload of an update to a Tasmota that may have
+    just started waits for it: one staged past that sector before the erase
+    comes is copied over the app with the sector erased."""
+    waited = 0.0
+    while (left := esp8266_tasmota.update_wait(ctx.device.uptime_seconds() or 0)) > 0:
+        output.say(f"    Waiting {left:.0f}s first: Tasmota clears a sector its update is staged over "
+                   f"{esp8266_tasmota.TASMOTA_POWER_CYCLE_TIME}s after it starts.")
+        time.sleep(left)
+        waited += left
+    return waited
+
+
 def update_to_full(ctx: Context) -> float:
     """Tasmota lite's own update to the full build: tasmota.bin.gz uploaded
     to its page, as any Tasmota takes an update by hand, once its uptime
@@ -255,12 +270,7 @@ def update_to_full(ctx: Context) -> float:
     passed (esp8266_tasmota.update_wait: the safety net beside the
     SetOption65 its record has); then the full build answering,
     eboot having copied it over lite. How long it waited first."""
-    waited = 0.0
-    while (left := esp8266_tasmota.update_wait(ctx.device.uptime_seconds() or 0)) > 0:
-        output.say(f"    Waiting {left:.0f}s first: Tasmota lite clears a sector its update is staged over "
-                   f"{esp8266_tasmota.TASMOTA_POWER_CYCLE_TIME}s after it starts.")
-        time.sleep(left)
-        waited += left
+    waited = until_update_safe(ctx)
     update = official("update")
     output.event("phase", phase="tasmota-update")
     output.say("    Uploading the full Tasmota to Tasmota lite, as its own update...")
