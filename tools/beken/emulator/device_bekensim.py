@@ -213,8 +213,10 @@ class Device(device_state.Device):
         self.write_board()
         boot = self.process = subprocess.Popen(self.command(port), stdin=subprocess.DEVNULL)
         buttons = None
+        control_port = self.state / device_state.CONTROL_PORT
         try:
             self.control = Control(port, boot)
+            device_state.write(control_port, "%d\n" % port)
             buttons = self.start_buttons(port, boot)
             if self.own_tap:   # the MAC the computer takes there, as bekensim gives its station
                 device_state.write(self.air / "station", self.station_says()["mac"] + "\n")
@@ -230,6 +232,7 @@ class Device(device_state.Device):
                 raise SystemExit(2) from None
             why = {None: "lost (%s)" % exc, RESET: "restarted"}.get(boot.poll(), "halted")
         finally:
+            control_port.unlink(missing_ok=True)
             if buttons is not None:
                 buttons.set()
             self.stop_boot(boot)

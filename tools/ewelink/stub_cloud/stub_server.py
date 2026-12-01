@@ -69,7 +69,10 @@ import ssl
 import struct
 import sys
 import queue
+import re
 import threading
+import time
+from collections.abc import Callable
 from pathlib import Path
 
 if __package__ in (None, ""):  # run as a script, isolated: the repository root, for `tools.`
@@ -97,6 +100,55 @@ def wire(message: object) -> bytes:
 def log(*parts: object) -> None:
     ts = dt.datetime.now().strftime("%H:%M:%S.%f")[:-3]
     print(ts, *parts, flush=True)
+
+
+# Each TLS handshake's time, accept to done, as the log says it: in the
+# device's own seconds where the stub is given its clock (Stub.device_seconds,
+# an emulated device's), else the wall's. A firmware's connect timer runs on
+# the device's time: Sonoff's S61's allows its websocket 20 s, handshake
+# included. A handshake that fails says how long it went on, then why
+# (Handler.handle).
+HANDSHAKE = "TLS handshake {seconds:.1f} s of the {clock}'s time"
+HANDSHAKE_ENDED = "TLS handshake ended after {seconds:.1f} s of the {clock}'s time"
+HANDSHAKE_LINE = re.compile(r"^\S+ (?P<peer>[\d.]+):\d+ TLS handshake (?P<ended>ended after )?"
+                            r"(?P<seconds>[\d.]+) s of the (?P<clock>device|wall)'s time", re.M)
+# The status line an emulator's control port answers (bekensim's
+# device_control.cpp: `status`), whose us= is the device's time since it was
+# switched on, and how long the stub waits for it.
+DEVICE_TIME = re.compile(r"\bus=(\d+)\b")
+DEVICE_TIME_WITHIN = 1.0
+
+
+def device_clock(port: Callable[[], int | None]) -> Callable[[], float | None]:
+    """The device's time in seconds, as the emulator's control port on this
+    machine's loopback, at `port()`, answers it; None where there is no port
+    or it does not answer (the device between boots, say)."""
+    def seconds() -> float | None:
+        number = port()
+        if not number:
+            return None
+        try:
+            with socket.create_connection(("127.0.0.1", number), DEVICE_TIME_WITHIN) as control:
+                control.settimeout(DEVICE_TIME_WITHIN)
+                control.sendall(b"status\n")
+                answer = control.makefile("r", encoding="utf-8", newline="\n").readline()
+        except (OSError, ValueError):
+            return None
+        found = DEVICE_TIME.search(answer)
+        return int(found.group(1)) / 1e6 if found else None
+    return seconds
+
+
+def handshake_said(begun: tuple[float, float | None], done: tuple[float, float | None], ended: bool = False) -> str:
+    """What the log says of a handshake from `begun` to `done`, each the wall's
+    time and the device's (None where it was not read): in the device's
+    seconds where both were read, it having run on, else the wall's."""
+    (wall_begun, device_begun), (wall_done, device_done) = begun, done
+    if device_begun is not None and device_done is not None and device_done >= device_begun:
+        seconds, clock = device_done - device_begun, "device"
+    else:
+        seconds, clock = wall_done - wall_begun, "wall"
+    return (HANDSHAKE_ENDED if ended else HANDSHAKE).format(seconds=seconds, clock=clock)
 
 
 def redacted(value: object) -> object:
@@ -292,6 +344,9 @@ class Stub:
         self.file_base = file_base or f"https://{iot_host}"
         self.iot_port = iot_port
         self.hb_interval = hb_interval
+        # The device's own time in seconds, or None (device_clock), each TLS
+        # handshake timed by it; None, timed by the wall's.
+        self.device_seconds: Callable[[], float | None] | None = None
         self.device = device  # the account-API view of this device, or None
         # The account's other devices, none of them emulated: listed as eWeLink
         # lists an account's every device, offered no firmware, never online.
@@ -566,7 +621,7 @@ class Handler(socketserver.BaseRequestHandler):
         sock.settimeout(REQUEST_TIMEOUT)
         try:
             if isinstance(sock, ssl.SSLSocket):
-                sock.do_handshake()
+                self._handshake(sock, peer)
             header = self._read_headers(sock)
         except (ConnectionError, ssl.SSLError, OSError) as exc:
             log(peer, "connection ended before a request:", exc)
@@ -616,6 +671,19 @@ class Handler(socketserver.BaseRequestHandler):
                     return
         else:
             self._send_http(sock, 404, b"", "text/plain")
+
+    def _now(self) -> tuple[float, float | None]:
+        return time.monotonic(), self.stub.device_seconds() if self.stub.device_seconds else None
+
+    def _handshake(self, sock: ssl.SSLSocket, peer: str) -> None:
+        """The TLS handshake, its time from the accept logged (HANDSHAKE)."""
+        begun = self._now()
+        try:
+            sock.do_handshake()
+        except (ConnectionError, ssl.SSLError, OSError):
+            log(peer, handshake_said(begun, self._now(), ended=True))
+            raise
+        log(peer, handshake_said(begun, self._now()))
 
     def _read_headers(self, sock):
         buf = bytearray()
@@ -895,6 +963,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--others-json", type=Path, default=Path("/state/stub-others.json"),
                         help="the account's other devices, none emulated, as emu.sh copies them from "
                              "AUTOFLASH_EMU_STUB_OTHERS: a JSON list (Stub.other_item); none if missing")
+    parser.add_argument("--device-control", type=int, metavar="PORT",
+                        help="the emulated device's control port on this machine's loopback, whose time "
+                             "each TLS handshake is timed by (device_clock); the wall's without it")
     parser.add_argument("--reported-json", type=Path, default=Path("/state/stub-reported.json"),
                         help="what each device has reported, kept as eWeLink keeps its record of it "
                              "(unattended-test.sh keeps it with a device it saves)")
@@ -920,6 +991,9 @@ def main(argv: list[str] | None = None) -> int:
             else "no firmware to offer")
     Handler.stub = Stub(args.iot_host, args.iot_port, args.hb_interval, device, update, args.iot_domain, others,
                         args.reported_json, args.file_base)
+    if args.device_control:
+        port = args.device_control
+        Handler.stub.device_seconds = device_clock(lambda: port)
     servers = listeners(parser, args)
     log(f"stub listening on {args.bind}:{args.port} ({'plaintext' if args.plain else 'TLS'})"
         + (f" and {args.plain_bind}:{args.plain_port} (plaintext)" if args.plain_bind else "")

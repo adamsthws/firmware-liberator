@@ -25,6 +25,10 @@ PEER_MAC = b"\x02\x00\x00\x00\x00\x01"
 # The device's time held to the wall's (DEVICE_WALL_CLOCK=0 lets it run
 # free, to compare): bekensim's --hold-clock.
 WALL_CLOCK = os.environ.get("DEVICE_WALL_CLOCK", "") != "0"
+# The state folder's file naming the boot's control port, while it runs:
+# where the stub asks the device's time (cloud_stub.py), each TLS handshake
+# timed by it.
+CONTROL_PORT = "control-port"
 # How often net.log has the device's time beside the wall's, in wall seconds.
 CLOCK_LOG_EVERY = 60.0
 # How often a boot is looked at (its power, its router, the air, a restart),

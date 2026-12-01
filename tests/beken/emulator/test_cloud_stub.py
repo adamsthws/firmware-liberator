@@ -35,6 +35,21 @@ class CloudStubTests(unittest.TestCase):
             self.assertEqual(leaf.read_text(encoding="utf-8"), "198.18.63.1")
 
 
+class ControlPortTests(unittest.TestCase):
+    def test_the_running_boots_control_port_is_read_where_the_device_names_it(self):
+        """device_bekensim.py names it each boot (device_state.CONTROL_PORT);
+        the stub asks the device's time there (stub_server.device_clock)."""
+        sys.modules.pop("cloud_stub", None)
+        import cloud_stub
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp)
+            self.assertIsNone(cloud_stub.control_port(state), "between boots")
+            (state / cloud_stub.device_state.CONTROL_PORT).write_text("4321\n", encoding="utf-8")
+            self.assertEqual(cloud_stub.control_port(state), 4321)
+            (state / cloud_stub.device_state.CONTROL_PORT).write_text("", encoding="utf-8")
+            self.assertIsNone(cloud_stub.control_port(state))
+
+
 class CompactJsonTests(unittest.TestCase):
     def test_the_stub_speaks_compact_json(self):
         sys.modules.pop("cloud_stub", None)

@@ -76,6 +76,26 @@ its watchdog. How each was found is in
 scripts that found them on the Python emulator are in
 [archive/s61-research/](../../../archive/s61-research/).
 
+### The TLS handshake's margin
+
+Sonoff's firmware gives its websocket 20 s to connect, its TLS handshake with
+the stub included (its connect timer, 20,000 ms of its own clock), and on the
+emulated CPU that handshake is far slower than on a chip. So the stub logs
+each handshake's time, from accepting the connection to the handshake done,
+in the device's own seconds (`stub.log`: `TLS handshake 8.9 s of the
+device's time`), asked of bekensim's control port, whose number the device
+puts in the state's `control-port` for each boot. The fault suite checks the
+device's own-clock handshakes in each scenario against the 20 s
+(`fault_verdicts.handshake_margin`): FAIL-HANDSHAKE-SLOW where the quickest
+finished one took over 16 s, or where the run failed (a plain FAIL) and every
+handshake ended after 16 s or more; a note where the quickest took over 12 s,
+or any try ended after 16 s or more though a later one finished. A handshake
+the stub could only time by the wall's clock (it could not read the device's)
+is noted and never judged
+([docs/testing.md](../../../docs/testing.md#the-beken-fault-suite)), so a
+change that slows the emulated CPU is named as that, not as a device that
+never came online.
+
 ## What it models
 
 - **The base** is bekensim's own ARM interpreter running the BK7238's

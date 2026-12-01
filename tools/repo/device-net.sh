@@ -117,7 +117,7 @@ esp8266)
     python3 -I -B /work/tools/ewelink/stub_cloud/stub_server.py --bind "$router" --iot-host "$router" \
         --cert "$STATE/stub-cloud/server.crt" --key "$STATE/stub-cloud/server.key" --plain-bind "$router" \
         ${record[@]+"${record[@]}"} --update-dir "$STATE/stub-update" --file-base "http://$router" \
-        --others-json "$STATE/stub-others.json" \
+        --others-json "$STATE/stub-others.json" --device-control "$DEVICE_CONTROL_PORT" \
         --reported-json "$STATE/stub-reported.json" >> "$STATE/stub.log" 2>&1 &
     stub=$!
     touch "$STATE/serial.log" "$STATE/stub.log"
