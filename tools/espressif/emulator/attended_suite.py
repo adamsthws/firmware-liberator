@@ -9,8 +9,9 @@ A scenario is a JSON file in tools/espressif/emulator/attended/ (an S60's,
 in the Espressif emulator) or tools/beken/emulator/attended/ (an S61's):
 
     {"about": "what it shows", "covers": [situation, ...],
-     "start": "fresh" | a saved device (unattended-test.sh --from; on an S61,
-              one the Beken fault suite's prep saved, folders.SAVED),
+     "start": "fresh" | a device the fault suite's prep saved, as it names it
+              before keying it by the device (saved_start: unattended-test.sh
+              --from; on an S61, the Beken fault suite's, folders.SAVED),
      "prep": [...], "args": [...], "size": "100x40", "minutes": 30,
      "answers": [{"when": regex, "type": keys, "times": n, "optional": bool,
                   "shows": [regex, ...], "never": [regex, ...]}, ...],
@@ -159,7 +160,7 @@ from tools.beken.emulator import folders  # noqa: E402
 from tools.espressif.emulator import partition_wizard  # noqa: E402
 from tools.ewelink.stub_cloud import accounts  # noqa: E402
 from tools.repo import (cpu_load, disk_space, emulator_instances, emulator_stats, fault_verdicts,  # noqa: E402
-                        scenario_times, suite_coverage, unattended_run)
+                        saved_starts, scenario_times, suite_coverage, unattended_run)
 
 SCENARIOS = {"espressif": ROOT / "tools/espressif/emulator/attended",
              "beken": ROOT / "tools/beken/emulator/attended"}
@@ -640,7 +641,7 @@ def prepare(n: int, scenario: dict[str, Any], folder: Path, log, mac: str) -> bo
     what `prep` does to the device. False when that could not be done."""
     start = scenario.get("start", "fresh")
     actions = [action for action in scenario.get("prep", []) if action != "sudo forgets"]
-    first = ["--fresh"] if start == "fresh" else [f"--from={start}"]
+    first = ["--fresh"] if start == "fresh" else [f"--from={saved_start('espressif', start, mac)}"]
     if not actions:
         return True   # its run starts it, from where it says
     if actions[0][0] == "convert":
@@ -715,7 +716,7 @@ def run_espressif(n: int, name: str, scenario: dict[str, Any], folder: Path, mac
             return 125, None
         start = scenario.get("start", "fresh")
         first = [] if scenario.get("prep") and any(a != "sudo forgets" for a in scenario["prep"]) else (
-            ["--fresh"] if start == "fresh" else [f"--from={start}"])
+            ["--fresh"] if start == "fresh" else [f"--from={saved_start('espressif', start, mac)}"])
         stop = threading.Event()
         if "sudo forgets" in scenario.get("prep", []):
             threading.Thread(target=sudo_forgets, args=(n, stop), daemon=True).start()
@@ -791,7 +792,7 @@ def run_beken(n: int, name: str, scenario: dict[str, Any], folder: Path, mac: st
         else:
             stop_beken(n)
             folders.clear(state)
-            shutil.copytree(folders.SAVED / start, state)
+            shutil.copytree(folders.SAVED / saved_start("beken", start, mac), state)
             subprocess.call([str(BEKEN_EMU), "--instance", str(n), "device"], stdout=log,
                             stderr=subprocess.STDOUT, timeout=1200, env=environment)
             if not beken_ready(n, state):
@@ -950,6 +951,13 @@ def judged(scenario: dict[str, Any], folder: Path, code: int, recording: Path | 
                  result.read_text(encoding="utf-8").strip() if result.exists() else None,
                  copied.read_text(encoding="utf-8") if copied.exists() else "",
                  int(stopped.read_text(encoding="utf-8")) if stopped.exists() else None)
+
+
+def saved_start(family: str, start: str, mac: str | None) -> str:
+    """The saved device `start` (a scenario's) of the device a family's
+    scenarios run on, as its fault suite's prep names it (saved_starts.name):
+    an Espressif one by its kind and MAC, a Beken one by its kind."""
+    return saved_starts.name(start, device_of(family, mac), mac if family == "espressif" else None)
 
 
 def device_of(family: str, mac: str | None) -> kinds.Kind:

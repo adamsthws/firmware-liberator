@@ -51,7 +51,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from tools.autoflash import records  # noqa: E402
+from tools.autoflash import kinds, records  # noqa: E402
 
 # The Home Assistant release the check runs, the one devices/*/esphome.md name
 # as tried: moved on by hand, with them, when a newer one is tried. The
@@ -477,12 +477,18 @@ class Espressif:
     def start(self) -> None:
         # A run from the saved start, which leaves the emulator up (--keep), as
         # the device it was saved from: emu.sh asks which where there are several.
-        from tools.repo import fault_verdicts
+        from tools.repo import fault_verdicts, saved_starts
         saved = records.CAPTURES / "emulation/saved" / self.start_from
+        if saved_starts.SEPARATOR not in self.start_from:
+            # The suite's start, of whichever S60 prep saved it for (saved_starts.name).
+            found = saved_starts.of_kind(saved.parent, self.start_from, kinds.SONOFF_S60)
+            if len(found) != 1:
+                raise Failed(f"{len(found)} S60s have {self.start_from} saved: name one with --from")
+            saved = found[0]
         devices = [d.name for d in fault_verdicts.records_under(saved).iterdir() if d.name != "unidentified"]
         if len(devices) != 1:
             raise Failed(f"{saved} is not one device's saved start")
-        self.run(f"--from={self.start_from}", f"--device={devices[0].replace('-', ':')}", "--", "--firmware", "esphome",
+        self.run(f"--from={saved.name}", f"--device={devices[0].replace('-', ':')}", "--", "--firmware", "esphome",
                  log="start.log")
         if not docker("ps", "-q", "-f", f"name=^{self.name}$"):
             raise Failed(f"{self.name} did not start: see {self.out / 'start.log'}")

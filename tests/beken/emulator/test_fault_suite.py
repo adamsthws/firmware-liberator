@@ -2489,6 +2489,20 @@ class CancelRunsTests(unittest.TestCase):
 
 
 class PrepTests(unittest.TestCase):
+    def test_two_kinds_prepped_in_one_tree_keep_their_own_saved_devices(self):
+        # As two Espressif kinds' preps in one tree once took the same names:
+        # an S61's and a Basic 1GS's device on OpenBeken, each kept.
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(fault_suite, "SAVED", Path(tmp, "saved")):
+            for kind in (fault_suite.kinds.SONOFF_S61, fault_suite.kinds.SONOFF_BASIC_1GS):
+                state = Path(tmp, kind.key)
+                (state / "flash.bin").parent.mkdir(parents=True)
+                (state / "flash.bin").write_text(kind.key, encoding="utf-8")
+                instance = SimpleNamespace(state=state, stop=lambda: None)
+                with mock.patch.object(fault_suite, "STATS_DEVICE", kind), mock.patch("builtins.print"):
+                    fault_suite.save(instance, "openbeken")
+            kept = sorted((path / "flash.bin").read_text(encoding="utf-8") for path in Path(tmp, "saved").iterdir())
+        self.assertEqual(kept, sorted([fault_suite.kinds.SONOFF_S61.key, fault_suite.kinds.SONOFF_BASIC_1GS.key]))
+
     def test_prep_says_how_to_clear_old_trees_and_images(self):
         # As the Espressif suite's prep does: one line, where there is much to clear.
         import inspect

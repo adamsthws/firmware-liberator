@@ -111,7 +111,7 @@ sys.path.insert(0, str(REPO))
 from tools.autoflash import esphome_ota, kinds, motor, names as device_names, output, records  # noqa: E402
 from tools.autoflash.output import CTRL_C_LOGGED  # noqa: E402
 from tools.autoflash.report import SONOFF_IDENTITY  # noqa: E402
-from tools.repo import batch_workers, cpu_load, disk_space, emulator_instances, emulator_stats, fault_points, fault_status, fault_verdicts, fault_yield, own_build, prune_captures, scenario_times  # noqa: E402
+from tools.repo import batch_workers, cpu_load, disk_space, emulator_instances, emulator_stats, fault_points, fault_status, fault_verdicts, fault_yield, own_build, prune_captures, saved_starts, scenario_times  # noqa: E402
 from tools.repo.earlier_attempts import keep_earlier  # noqa: E402
 from tools.ewelink.stub_cloud.accounts import ACCOUNTS  # noqa: E402
 from tools.repo.memory_pressure import LOW_MEMORY_KB, MemoryWatch, memory_now  # noqa: E402
@@ -159,18 +159,24 @@ FIRST = 1
 
 
 def saved(name):
-    """A saved starting device's name. A stub run's are kept apart from the real
-    cloud's: their flash is the other kind (emu.sh), so each would be refused,
-    or replaced, by a batch of the other. Each device has its own (a test copy
-    under another MAC: tools/espressif/emulator/copy_device.py): one saved from another
-    device - its run records filed under that device's MAC - is that device's, and
-    this one's goes beside it, its MAC's last four digits after the name."""
-    base = f"stub-{name}" if STUB_CLOUD else name
-    devices_saved = fault_verdicts.records_under(EMU / "saved" / base)
-    owners = {d.name for d in devices_saved.iterdir() if d.name != "unidentified"} if devices_saved.is_dir() else set()
-    if MAC and owners and MAC.replace(":", "-").lower() not in owners:
-        return f"{base}-{MAC.replace(':', '').lower()[-4:]}"
-    return base
+    """A saved starting device's name: the device's own, by its kind and MAC
+    (saved_starts.name), as the Beken suite's are by its kind. A stub run's
+    are kept apart from the real cloud's: their flash is the other kind
+    (emu.sh), so each would be refused, or replaced, by a batch of the other."""
+    return saved_starts.name(f"stub-{name}" if STUB_CLOUD else name, DEVICE, MAC)
+
+
+def every_start():
+    """Every saved starting device of the device's routes, as prep and
+    prep-update name it before saved() keys it."""
+    return sorted({route_of[0] for route_of in ROUTES.values()} | {save for save, _ in AFTER_CLOUD.values()})
+
+
+def refuse_named_before():
+    """A batch stopped where the device's saved starts are only under the
+    names before they were kept per device (saved_starts.named_before)."""
+    saved_starts.refuse_named_before(EMU / "saved", [f"stub-{start}" if STUB_CLOUD else start
+                                                     for start in every_start()], DEVICE, MAC)
 
 
 MAC = None  # --device: the backed-up device the emulators run copies of
@@ -4167,6 +4173,7 @@ def batch(ids_file=None):
     done = {i for i, row in earlier.items() if fault_verdicts.done(row)}
     cloud, anywhere = queue.Queue(), queue.Queue()
     ids = scenario_times.read_ids(ids_file) if ids_file else list(known)
+    refuse_named_before()
     stale = stale_starts(known[i] for i in ids if i not in done)
     if stale:
         raise SystemExit(f"Saved devices not on the firmware this checkout installs: {', '.join(stale)}. Run prep.")
@@ -4310,11 +4317,7 @@ def untrusting_starts():
     (unknown_ca), never comes online, and its scenario fails its checks."""
     pem = stub_ca()
     found = []
-    last4 = MAC.replace(":", "").lower()[-4:]
-    for kept in sorted((EMU / "saved").glob("stub-*")):
-        name = kept.name.removeprefix("stub-").removesuffix(f"-{last4}")
-        if saved(name) != kept.name:
-            continue   # another device's
+    for kept in sorted((EMU / "saved").glob(f"stub-*{saved_starts.SEPARATOR}{saved_starts.device(DEVICE, MAC)}")):
         for flash in [kept / "flash.bin", *fault_verdicts.records_under(kept).glob("*/sonoff-backup/flash.bin")]:
             try:
                 trusted = trusts(flash.read_bytes(), pem)
@@ -4681,11 +4684,7 @@ def device_out(out, mac, kind):
     """Where the results of `mac`, a device of `kind`, go: beside the S60's
     (`out`), in a folder of their own, as another test copy's do beside its
     kind's first: its scenarios share the S60's names, not their passes."""
-    if kind is not kinds.SONOFF_S60:
-        out = out.with_name(f"{out.name}-{kind.key}")
-    if device_copy(mac):
-        out = out.with_name(f"{out.name}-{device_copy(mac)}")
-    return out
+    return saved_starts.results(out, kind, kinds.SONOFF_S60, device_copy(mac))
 
 
 def suite_roots():

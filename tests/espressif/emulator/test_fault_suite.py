@@ -388,15 +388,17 @@ class SavedDeviceTests(unittest.TestCase):
                 (emu / name).mkdir(parents=True)
                 (emu / name / "ca.crt").write_bytes(pem)
             for name, files in saved.items():
+                name = name if "@" in name else f"{name}@sonoff-s60-cdef"
                 for path, flash in files.items():
                     (emu / "saved" / name / path).parent.mkdir(parents=True, exist_ok=True)
                     (emu / "saved" / name / path).write_bytes(flash)
             with mock.patch.object(fs, "EMU", emu), mock.patch.object(fs, "REPO", repo), \
                     mock.patch.object(fs, "MAC", "12:34:56:ab:cd:ef"), mock.patch.object(fs, "STUB_CLOUD", True), \
+                    mock.patch.object(fs, "DEVICE", kinds.SONOFF_S60), \
                     mock.patch.object(fs, "holds_rsa_ca", side_effect=lambda flash: flash == b"rsa"), \
                     mock.patch.object(fs, "trusts", side_effect=lambda flash, pem:
                                       None if b"sonoff" not in flash else pem is not None and pem in flash):
-                return fs.untrusting_starts()
+                return [name.removesuffix("@sonoff-s60-cdef") for name in fs.untrusting_starts()]
 
     def test_a_saved_device_trusting_a_stub_ca_made_before_the_one_there_now_is_found(self):
         # Seen: the stub's RSA CA made again the day after the S60's saved devices,
@@ -426,7 +428,7 @@ class SavedDeviceTests(unittest.TestCase):
     def test_another_devices_and_the_real_clouds_saved_devices_are_left_out(self):
         backup = "captures/devices/{}/sonoff-backup/flash.bin"
         saved = {"stub-suite-tasmota": {backup.format("12-34-56-ab-cd-ef"): b"sonoff EC"},
-                 "stub-suite-tasmota-2d01": {backup.format("12-34-56-e3-2d-01"): b"sonoff OLD"},
+                 "stub-suite-tasmota@sonoff-pow-elite-2d01": {backup.format("12-34-56-e3-2d-01"): b"sonoff OLD"},
                  "suite-tasmota": {backup.format("12-34-56-ab-cd-ef"): b"sonoff COOLKIT"}}
         self.assertEqual(self.untrusting(saved, False, {"stub-cloud": b"EC"}), [])
 
@@ -712,22 +714,50 @@ class SavedDeviceTests(unittest.TestCase):
         self.assertTrue(fs.prepared("     Result:               Converted\nExit code 0", None, False))
         self.assertTrue(fs.prepared("Stage  7 - Backing up Sonoff firmware - Stopped", "C2", True))
 
-    def saved_as(self, owner, mac):
-        with tempfile.TemporaryDirectory() as emu:
-            if owner:
-                (Path(emu) / "saved/stub-suite-tasmota/captures/devices" / owner).mkdir(parents=True)
-            with mock.patch.object(fs, "EMU", Path(emu)), mock.patch.object(fs, "STUB_CLOUD", True), \
-                 mock.patch.object(fs, "MAC", mac):
-                return fs.saved("suite-tasmota")
+    def saved_as(self, mac, kind=kinds.SONOFF_S60, stub=True):
+        with mock.patch.object(fs, "STUB_CLOUD", stub), mock.patch.object(fs, "MAC", mac), \
+                mock.patch.object(fs, "DEVICE", kind):
+            return fs.saved("suite-tasmota")
 
-    def test_the_device_that_saved_it_has_it(self):
-        self.assertEqual(self.saved_as("12-34-56-ab-cd-ef", MAC), "stub-suite-tasmota")
+    def test_a_saved_device_is_named_for_its_kind_and_mac(self):
+        self.assertEqual(self.saved_as(MAC), "stub-suite-tasmota@sonoff-s60-cdef")
+        self.assertEqual(self.saved_as("12:34:56:00:11:22"), "stub-suite-tasmota@sonoff-s60-1122")
+        self.assertEqual(self.saved_as(MAC, stub=False), "suite-tasmota@sonoff-s60-cdef")
+        self.assertEqual(self.saved_as(None), "stub-suite-tasmota@sonoff-s60")
 
-    def test_another_device_has_its_own_beside_it(self):
-        self.assertEqual(self.saved_as("12-34-56-ab-cd-ef", "12:34:56:00:11:22"), "stub-suite-tasmota-1122")
+    def test_its_name_is_fixed_before_anything_is_saved(self):
+        # Once chosen by whose records were saved there: a device's name
+        # changed as another's prep saved, and two side by side took one.
+        with tempfile.TemporaryDirectory() as emu, mock.patch.object(fs, "EMU", Path(emu)):
+            before = self.saved_as("12:34:56:00:11:22")
+            (Path(emu) / "saved" / before / "captures/devices/12-34-56-ab-cd-ef").mkdir(parents=True)
+            self.assertEqual(self.saved_as("12:34:56:00:11:22"), before)
 
-    def test_one_not_saved_yet_is_the_first_devices(self):
-        self.assertEqual(self.saved_as(None, MAC), "stub-suite-tasmota")
+    def test_a_batch_refuses_starts_saved_under_the_names_before(self):
+        # Under those names one device's could be another's: prep again.
+        for old in ("stub-suite-esphome", "stub-suite-esphome-cdef"):
+            with self.subTest(old=old), tempfile.TemporaryDirectory() as emu, \
+                    mock.patch.object(fs, "EMU", Path(emu)), mock.patch.object(fs, "STUB_CLOUD", True), \
+                    mock.patch.object(fs, "MAC", MAC), mock.patch.object(fs, "DEVICE", kinds.SONOFF_S60), \
+                    mock.patch.object(fs, "scenarios", return_value=[]), mock.patch.object(fs, "LOGS", Path(emu)), \
+                    mock.patch.object(fs, "worker", side_effect=AssertionError("a scenario was run")):
+                (Path(emu) / "saved" / old).mkdir(parents=True)
+                with self.assertRaisesRegex(SystemExit, rf"as before.*{old}\. .*Run prep again"):
+                    fs.batch()
+                # Made again under the new name, the old one is let be.
+                (Path(emu) / "saved" / fs.saved("suite-esphome")).mkdir()
+                fs.refuse_named_before()
+
+    def test_two_kinds_prepped_in_one_tree_take_names_of_their_own(self):
+        # Seen: a POW Elite's and a Dual R3's prep side by side in one tree both
+        # took stub-suite-tasmota, neither having saved yet as the other chose.
+        with tempfile.TemporaryDirectory() as emu, mock.patch.object(fs, "EMU", Path(emu)), \
+                mock.patch.object(fs, "STUB_CLOUD", True):
+            names = set()
+            for mac, kind in (("12:34:56:e3:2d:01", kinds.SONOFF_POW_ELITE), ("12:34:56:e3:2d:07", kinds.SONOFF_DUALR3)):
+                with mock.patch.object(fs, "MAC", mac), mock.patch.object(fs, "DEVICE", kind):
+                    names.add(fs.saved("suite-tasmota"))
+        self.assertEqual(len(names), 2, names)
 
 
 class RunWordsTests(unittest.TestCase):
@@ -3646,7 +3676,7 @@ class DeviceRoutesTests(unittest.TestCase):
             start.mkdir(parents=True)
             (start / "flash.bin").write_bytes(bytes(fs.APP0_OFFSET + 16))
             fs.prep_update()
-            saved = sorted(path.name for path in (Path(emu) / "saved").iterdir() if path != start)
+            saved = sorted(path.name.split("@")[0] for path in (Path(emu) / "saved").iterdir() if path != start)
         return saved + made, " ".join(str(call.args[0]) for call in said.call_args_list)
 
     def test_prep_update_makes_only_the_update_starts_a_device_has(self):
@@ -4009,14 +4039,15 @@ class SpreadTests(unittest.TestCase):
                 mock.patch.object(fs, "STUB_CLOUD", True), \
                 mock.patch.object(fs, "device_kind", return_value=kinds.SONOFF_POW_ELITE), \
                 mock.patch.object(fs, "device_copy", return_value=""):
-            with self.assertRaisesRegex(ValueError, rf"^{mac}: no stub-suite-afterD5-tasmota saved.* first$"):
+            with self.assertRaisesRegex(ValueError, rf"^{mac}: no stub-suite-afterD5-tasmota@sonoff-pow-elite-cd01 "
+                                                    rf"saved.* first$"):
                 fs.spread([mac], where=Path(emu))
             # Made for the real cloud alone, which a stub batch would refuse.
-            real = Path(emu, "saved/suite-afterD5-tasmota/flash.bin")
+            real = Path(emu, "saved/suite-afterD5-tasmota@sonoff-pow-elite-cd01/flash.bin")
             real.parent.mkdir(parents=True)
             real.write_bytes(b"")
-            with self.assertRaisesRegex(ValueError, r"prep --stub-cloud first \(only suite-afterD5-tasmota is, "
-                                                    r"the real cloud's\)"):
+            with self.assertRaisesRegex(ValueError, r"prep --stub-cloud first \(only "
+                                                    r"suite-afterD5-tasmota@sonoff-pow-elite-cd01 is, the real cloud's\)"):
                 fs.spread([mac], where=Path(emu))
             self.assertTrue(fs.STUB_CLOUD)
 
