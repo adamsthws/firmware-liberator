@@ -219,6 +219,9 @@ void plat_wifi_home(const wifi_details_t *home)
     WiFi.mode(WIFI_MODE_STA);
     WiFi.setHostname(s_name);
     WiFi.setSleep(false); /* the radio kept awake, as on ESP-IDF */
+    /* No channel and no BSSID: the SDK's supplicant scans every channel and
+     * joins the strongest of the network's access points
+     * (wpa_scan_result_compar), as ESP-IDF's layer asks of its own. */
     WiFi.begin(ssid, password[0] != 0 ? password : NULL);
     memset(password, 0, sizeof(password));
 }

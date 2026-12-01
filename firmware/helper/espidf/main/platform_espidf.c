@@ -122,7 +122,8 @@
  * Still 5.0.0: where nvs.net80211 holds no Wi-Fi, the stock Wi-Fi is read
  * from the pair record of Sonoff's ais firmware (the MINIR4's, the
  * BASICR4's), read-only too: a real MINIR4 keeps it there alone, and 4.4.7
- * raised its own network on one.
+ * raised its own network on one.  And the station joins the strongest of the
+ * home network's access points, every channel scanned: station_for.
  */
 
 #include <stdarg.h>
@@ -809,8 +810,11 @@ static esp_err_t start_station(void)
 }
 
 /* The station's configuration for `home`, protected management frames taken
- * where the network offers them.  Kept static, out of the calling task's
- * stack, and cleared once Wi-Fi has its own copy. */
+ * where the network offers them.  Every channel scanned and the strongest of
+ * the network's access points joined: ESP-IDF's default fast scan joins the
+ * first it hears, which in a home with several can be a far one, too weak to
+ * carry a conversion.  Kept static, out of the calling task's stack, and
+ * cleared once Wi-Fi has its own copy. */
 static wifi_config_t s_station;
 
 static wifi_config_t *station_for(const wifi_details_t *home)
@@ -820,6 +824,8 @@ static wifi_config_t *station_for(const wifi_details_t *home)
     memcpy(s_station.sta.password, home->password, sizeof(s_station.sta.password));
     s_station.sta.pmf_cfg.capable = true;
     s_station.sta.pmf_cfg.required = false;
+    s_station.sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
+    s_station.sta.sort_method = WIFI_CONNECT_AP_BY_SIGNAL;
     return &s_station;
 }
 
