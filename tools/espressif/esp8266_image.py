@@ -87,6 +87,24 @@ def parse(image: bytes, at: int) -> E9Image:
     return E9Image(at, entry, tuple(segments), checksum_at)
 
 
+# An `ea` image's header: ea 04, the flash mode and size, the entry point, 0,
+# and the IROM block's length.
+EA_HEADER = 16
+
+
+def ea_size(flash: bytes, at: int = 0) -> int:
+    """How long the `ea` image at `at` in `flash` is: its header, its IROM
+    block, its `e9` image to its checksum's line, and the CRC word `sealed`
+    ends it with. ValueError where no `ea` image is there whole."""
+    if flash[at:at + 2] != b"\xea\x04" or len(flash) < at + EA_HEADER:
+        raise ValueError(f"no ea image at 0x{at:x}")
+    irom = struct.unpack_from("<I", flash, at + 12)[0]
+    end = parse(flash, at + EA_HEADER + irom).checksum_at + 1 + 4
+    if end > len(flash):
+        raise ValueError(f"the ea image at 0x{at:x} runs past its end")
+    return end - at
+
+
 def eboot_then_app(image: bytes) -> bool:
     """Whether `image` is Arduino's: eboot in the first sector, the app at
     APP_AT, both starting in the ESP8266's IRAM, and nothing past the app's

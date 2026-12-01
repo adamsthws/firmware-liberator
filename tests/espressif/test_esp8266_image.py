@@ -73,6 +73,27 @@ def esp32_image(entry: int, chip_id: int) -> bytes:
     return body.ljust((len(body) // 16 + 1) * 16, b"\0")
 
 
+def ea_image(irom: bytes = b"\x11" * 0x40) -> bytes:
+    """A user bin as the NONOS SDK's gen_appbin.py makes it: the `ea` header,
+    the IROM block, an `e9` image of the RAM segments, and the CRC word."""
+    header = b"\xea\x04\x00\x20" + struct.pack("<III", 0x40100004, 0, len(irom))
+    return esp8266_image.sealed(header + irom + write_bin(0x40100004, [(IRAM, b"\x44" * 20)]) + b"crc!")
+
+
+class EaSizeTests(unittest.TestCase):
+    def test_its_size_runs_to_its_crc_word_wherever_it_is(self):
+        image = ea_image()
+        for at in (0, 0x1000):
+            flash = b"\xff" * at + image + b"\xff" * 64
+            self.assertEqual(esp8266_image.ea_size(flash, at), len(image))
+
+    def test_none_there_or_one_cut_short_is_refused(self):
+        image = ea_image()
+        for flash in (b"\xff" * 64, b"\xe9" + image[1:], image[:-2]):
+            with self.subTest(flash=flash[:4]), self.assertRaises(ValueError):
+                esp8266_image.ea_size(flash)
+
+
 class SealedTests(unittest.TestCase):
     def test_the_seal_is_the_sdks_both_ways_round(self):
         for data in (b"a", b"abc", bytes(range(256)) * 9):

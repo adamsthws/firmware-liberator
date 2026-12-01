@@ -1,0 +1,271 @@
+"""esp8266_scrub.py: an ESP8266 Sonoff's flash, with a made-up identity built
+in by the emulator's own flash builder (from the synthetic donor its tests
+use), anonymised before it is sent - and searched for that identity in
+every form it could be kept in. Synthetic files: nothing fetched."""
+
+import base64
+import hashlib
+import json
+import unittest
+from unittest import mock
+
+from tests.espressif.emulator.esp8266.test_flash import APP, donor
+from tests.espressif.test_esp8266_image import ea_image
+from tests.espressif.test_esp8266_stores import KEY
+from tools.autoflash import helper_protocol, names, run_record
+from tools.beken import aes
+from tools.autoflash.routes.esp8266 import images
+from tools.espressif import esp8266_boot, esp8266_scrub as scrub, esp8266_seal, esp8266_stores as stores
+from tools.espressif.emulator.esp8266 import flash as emulator_flash
+
+# The emulator's made-up identity for its instance 7, its account's key and
+# its home Wi-Fi: what the copy must not hold.
+IDENTITY = emulator_flash.made_up(7)
+MAC = bytes.fromhex(IDENTITY.mac.replace(":", ""))
+SSID, PASSWORD = emulator_flash.public_dump.HOME_WIFI
+ROUTER = "12:34:56:0f:0e:0d"
+ACCOUNT = emulator_flash.account_key(IDENTITY)
+# A stale copy of the settings, marked gone, from a network before.
+OLD_SSID, OLD_PASSWORD = "older-network", "older-made-up-password"
+FLASH_ID = emulator_flash.EMULATED_FLASH_ID
+
+
+def device() -> bytes:
+    """A Sonoff S20's flash as the emulator builds it, for instance 7, and
+    what else a device's flash may hold: its router's MAC in its settings,
+    a stale record, the helper's run record and Wi-Fi sector, the helper in
+    user2, the PMK in the SDK's parameters, and copies of the identity in
+    other forms where nothing names them."""
+    out = bytearray(emulator_flash.built(donor(), APP, IDENTITY))
+    settings = stores.read(stores.current(bytes(out), stores.SETTINGS), KEY)
+    settings.update(staBssid=ROUTER, staBssidSet=1, sapPwd="12345678", timers=[{"name": f"lamp {IDENTITY.deviceid}"}],
+                    counter=48271)
+    for at in stores.SETTINGS:
+        out[at:at + stores.SECTOR] = stores.written(settings, KEY)
+    stale = bytearray(stores.written({**settings, "staSsid": OLD_SSID, "staPwd": OLD_PASSWORD}, KEY))
+    stale[0] = 0
+    out[0x7B000:0x7C000] = stale
+    user2 = esp8266_boot.layout(bytes(out)).user2
+    helper = ea_image()
+    out[user2:user2 + len(helper)] = helper
+    record = run_record.Record(kind="sonoff-s20", firmware="tasmota", chip="esp8266", flash_size=0x100000,
+                               mac_sha256=run_record.mac_sha256(IDENTITY.mac), run="r", begun="b")
+    out[images.RECORD_AT:images.RECORD_AT + run_record.SECTOR] = run_record.encode(record, 1)
+    wifi = helper_protocol.wifi_sector(SSID, PASSWORD)
+    out[images.TAIL_END - len(wifi):images.TAIL_END] = wifi
+    pmk = hashlib.pbkdf2_hmac("sha1", PASSWORD.encode(), SSID.encode(), 4096, 32)
+    params = esp8266_boot.live_params(bytes(out))
+    out[params + 0x100:params + 0x120] = pmk
+    extra = (IDENTITY.mac.upper().encode() + b" " + base64.b64encode(IDENTITY.deviceid.encode()) + b" "
+             + IDENTITY.apikey.encode().hex().encode() + b" " + MAC[::-1])
+    out[0x7A100:0x7A100 + len(extra)] = extra
+    return bytes(out)
+
+
+def forms_of(value: str) -> list[bytes]:
+    raw = value.encode()
+    return [raw, raw.hex().encode(), raw.hex().upper().encode(), base64.b64encode(raw),
+            json.dumps(value)[1:-1].encode()]
+
+
+def identity_left(flash: bytes) -> list[str]:
+    """Every form of the made-up identity `flash` holds outside the app in
+    user1, which is Sonoff's published code."""
+    app = range(esp8266_boot.USER1, esp8266_boot.USER1 + len(APP))
+    def found(needle: bytes) -> bool:
+        at = flash.find(needle)
+        while at >= 0:
+            if at not in app:
+                return True
+            at = flash.find(needle, at + 1)
+        return False
+    values = [IDENTITY.deviceid, IDENTITY.apikey, ACCOUNT, SSID, PASSWORD, OLD_SSID, OLD_PASSWORD]
+    left = [value for value in values if any(map(found, forms_of(value)))]
+    for mac in (IDENTITY.mac, ROUTER):
+        raw = bytes.fromhex(mac.replace(":", ""))
+        texts = {mac, mac.upper(), mac.replace(":", "-"), mac.replace(":", ""), mac.replace(":", "").upper(),
+                 mac.replace(":", "")[6:], mac.replace(":", "")[6:].upper()}
+        if any(map(found, [raw, raw[::-1], bytes([raw[0] | 2]) + raw[1:], *(t.encode() for t in texts),
+                           run_record.mac_sha256(mac).encode()])):
+            left.append(mac)
+    if found(hashlib.pbkdf2_hmac("sha1", PASSWORD.encode(), SSID.encode(), 4096, 32)):
+        left.append("the PMK")
+    return left + [f"a record's {value}" for value in values + [IDENTITY.mac, ROUTER]
+                   if any(value.encode() in plain for plain in decrypted(flash))]
+
+
+def decrypted(flash: bytes) -> list[bytes]:
+    """Every sector's body decrypted under the stores' key, whatever its
+    header says: the AES form of anything a record held."""
+    out = []
+    for at in range(0, len(flash), stores.SECTOR):
+        _, _, length = stores.HEADER.unpack_from(flash, at)
+        if 16 <= length < stores.SECTOR and not length % 16:
+            body = flash[at + stores.HEADER.size:at + stores.HEADER.size + length]
+            out.append(_plain(body))
+    return out
+
+
+def _plain(body: bytes) -> bytes:
+    try:
+        return aes.cbc_decrypt(KEY, stores.IV, body)
+    except ValueError:
+        return b""
+
+
+class ScrubTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.before = device()
+        cls.after, cls.changed = scrub.scrub(cls.before, macs=[IDENTITY.mac], values=[IDENTITY.deviceid])
+
+    def test_the_device_holds_its_identity_before(self):
+        self.assertEqual(identity_left(self.before), [
+            IDENTITY.deviceid, IDENTITY.apikey, SSID, PASSWORD, IDENTITY.mac, "the PMK",
+            *(f"a record's {value}" for value in (IDENTITY.deviceid, IDENTITY.apikey, ACCOUNT, SSID, PASSWORD,
+                                                  OLD_SSID, OLD_PASSWORD, IDENTITY.mac, ROUTER))])
+
+    def test_none_of_its_identity_is_left_in_any_form(self):
+        self.assertEqual(identity_left(self.after), [])
+        self.assertGreater(self.changed, 10)
+
+    def test_its_stores_still_read_made_up_and_its_crcs_hold(self):
+        for copies in (stores.SETTINGS, stores.FACTORY):
+            for at in copies:
+                self.assertEqual(stores.current(self.after, (at, at)), self.after[at:at + stores.SECTOR])
+        settings = stores.read(self.after[0x79000:0x7A000], KEY)
+        factory = stores.read(self.after[0xFA000:0xFB000], KEY)
+        made = scrub.MADE_UP_MAC
+        self.assertEqual((factory["deviceid"], factory["sta_mac"], factory["device_model"]),
+                         ("1000000000", made, "PSF-B01-GL"))
+        self.assertEqual((settings["staSsid"], settings["staPwd"]), ("*" * len(SSID), "*" * len(PASSWORD)))
+        self.assertEqual((settings["staBssid"], settings["sapSsid"]), (scrub.MADE_UP_ROUTER, "ITEAD-1000000000"))
+        self.assertEqual(settings["distorHost"], emulator_flash.rewrite_nvs.DISPATCH[0])   # eWeLink's, kept
+        self.assertEqual(settings["timers"], [{"name": "l000 0000000000"}])   # a field not known: made up
+        self.assertEqual(settings["counter"], 40000)   # a number not known: made up, still a number
+        self.assertEqual(settings["sapPwd"], scrub.SETUP_PASSWORD)
+
+    def test_a_stale_record_is_erased_and_the_helpers_tail_cleared(self):
+        self.assertEqual(self.after[0x7B000:0x7C000], b"\xff" * 0x1000)
+        self.assertEqual(self.after[images.RECORD_AT:images.TAIL_END], b"\xff" * (images.TAIL_END - images.RECORD_AT))
+
+    def test_the_seal_is_made_for_the_made_up_mac_and_the_same_flash_chip(self):
+        sector = self.after[esp8266_seal.AT:esp8266_seal.AT + 0x1000]
+        self.assertTrue(esp8266_seal.binds(sector, esp8266_seal.chip_id(scrub.MADE_UP_MAC), FLASH_ID))
+        before = self.before[esp8266_seal.AT:esp8266_seal.AT + 0x1000]
+        self.assertEqual([a for a, (x, y) in enumerate(zip(before, sector)) if x != y],
+                         [at for at in esp8266_seal.OFFSETS if before[at] != sector[at]])
+
+    def test_the_params_hold_the_made_up_mac_and_the_boot_parameter_is_kept(self):
+        made = bytes.fromhex(scrub.MADE_UP_MAC.replace(":", ""))
+        for at in esp8266_boot.layout(self.after).params:
+            place = at + esp8266_boot.PARAMS_STATION_MAC
+            self.assertEqual(self.after[place:place + 6], made)
+            self.assertEqual(self.after[at:at + 8], self.before[at:at + 8])
+        self.assertIn(names.default_network(scrub.MADE_UP_MAC, "esp8266").encode(), self.after)
+
+    def test_the_apps_and_boot_bin_are_untouched(self):
+        user2 = esp8266_boot.layout(self.before).user2
+        for at, size in ((0, 0x1000), (esp8266_boot.USER1, len(APP)), (user2, len(ea_image()))):
+            self.assertEqual(self.after[at:at + size], self.before[at:at + size])
+
+    def test_a_seal_that_does_not_decode_has_its_word_zeroed(self):
+        odd = bytearray(self.before)
+        odd[esp8266_seal.AT + esp8266_seal.OFFSETS[0]] = 0x7F
+        out, _ = scrub.scrub(bytes(odd))
+        self.assertEqual(esp8266_seal.word(out[esp8266_seal.AT:esp8266_seal.AT + 0x1000]), 0)
+
+    def test_a_field_missed_stops_it_loudly_naming_what_not_its_value(self):
+        # Nothing replaced past the stores: the search after finds each copy left.
+        with mock.patch.object(scrub, "replace_all", return_value=0):
+            with self.assertRaises(scrub.Missed) as raised:
+                scrub.scrub(self.before)
+        self.assertIn("deviceid", str(raised.exception))
+        self.assertIn("a MAC", str(raised.exception))
+        self.assertNotIn(IDENTITY.deviceid, str(raised.exception))
+        with mock.patch.object(scrub, "_seal", return_value=0), self.assertRaisesRegex(scrub.Missed, "chip seal"):
+            scrub.scrub(self.before)
+
+    def test_stores_it_cannot_read_stop_it(self):
+        without = bytearray(self.before)
+        without[esp8266_boot.USER1:esp8266_boot.USER1 + len(APP)] = b"\xff" * len(APP)
+        with self.assertRaisesRegex(scrub.Missed, "key"):
+            scrub.scrub(bytes(without))
+
+
+# The SDK's own Wi-Fi, another network than the stores': the station's, with
+# its BSSID and PMK, and two the SDK keeps besides, one with a name and a
+# password too short to look for anywhere else.
+SDK_SSID, SDK_PASSWORD, SDK_ROUTER = b"sdk-own-network", b"sdk-made-up-secret", "12:34:56:0a:0b:0c"
+SAVED = ((b"saved-network", b"saved-made-up-pw"), (b"Hm", b"pw1"))
+
+
+def with_sdk_wifi(flash: bytes) -> bytes:
+    """`flash` with the SDK's Wi-Fi in both parameter copies, as NONOS SDK 2.x
+    keeps it (esp8266_scrub.SDK_STATION, SDK_SAVED)."""
+    out = bytearray(flash)
+    station, *saved = (scrub.SDK_STATION, *scrub.SDK_SAVED)
+    pmk = hashlib.pbkdf2_hmac("sha1", SDK_PASSWORD, SDK_SSID, 4096, 32)
+    for params in esp8266_boot.layout(flash).params:
+        for network, (name, password) in zip((station, *saved), ((SDK_SSID, SDK_PASSWORD), *SAVED)):
+            out[params + network.length:params + network.length + 4] = len(name).to_bytes(4, "little")
+            out[params + network.name:params + network.name + 32] = name.ljust(32, b"\0")
+            out[params + network.password:params + network.password + 64] = password.ljust(64, b"\0")
+        out[params + scrub.SDK_BSSID - 1:params + scrub.SDK_BSSID + 6] = b"\1" + bytes.fromhex(SDK_ROUTER.replace(":", ""))
+        out[params + scrub.SDK_PMK:params + scrub.SDK_PMK + 32] = pmk
+    return bytes(out)
+
+
+class SdkWifiTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.before = with_sdk_wifi(device())
+        cls.after, _ = scrub.scrub(cls.before)
+
+    def test_the_sdks_own_network_is_taken_out_wherever_it_is(self):
+        pmk = hashlib.pbkdf2_hmac("sha1", SDK_PASSWORD, SDK_SSID, 4096, 32)
+        router = bytes.fromhex(SDK_ROUTER.replace(":", ""))
+        for value in (SDK_SSID, SDK_PASSWORD, *SAVED[0], pmk, router):
+            self.assertEqual((value in self.before, value in self.after), (True, False), value)
+
+    def test_its_fields_are_starred_whatever_their_length(self):
+        for params in esp8266_boot.layout(self.after).params:
+            for network, (name, password) in zip(scrub.SDK_SAVED, SAVED):
+                at = params + network.name
+                self.assertEqual(self.after[at:at + 32], (b"*" * len(name)).ljust(32, b"\0"))
+                at = params + network.password
+                self.assertEqual(self.after[at:at + 64], (b"*" * len(password)).ljust(64, b"\0"))
+            self.assertEqual(self.after[params + scrub.SDK_PMK:params + scrub.SDK_PMK + 32], bytes(32))
+
+    def test_an_sdk_network_left_stops_it(self):
+        with mock.patch.object(scrub, "_sdk_wifi", return_value=0), self.assertRaisesRegex(scrub.Missed, "SDK"):
+            scrub.scrub(self.before)
+
+
+class StoreAreaTests(unittest.TestCase):
+    def test_a_store_sector_it_cannot_read_is_erased(self):
+        odd = bytearray(device())
+        odd[0x78000:0x78010] = b"\x01\x00\x00" + b"not a record" + b"\0"   # a header that is no record's
+        other = bytes(range(100, 132))   # a record under a key the app does not carry
+        odd[0xF9000:0xFA000] = stores.written({"deviceid": IDENTITY.deviceid}, other)
+        out, _ = scrub.scrub(bytes(odd))
+        for at in (0x78000, 0xF9000):
+            self.assertEqual(out[at:at + stores.SECTOR], b"\xff" * stores.SECTOR, hex(at))
+
+    def test_a_store_sector_left_unread_stops_it(self):
+        flash = device()
+        out = bytearray(scrub.scrub(flash)[0])
+        out[0xFA000:0xFA010] = b"\x07" * 16
+        self.assertIn("a store at 0xfa000 that does not read",
+                      scrub.leftovers(bytes(out), flash, scrub.Taken(), KEY, scrub.apps(flash)))
+
+
+class FormsTests(unittest.TestCase):
+    def test_one_macs_forms_replace_anothers_one_for_one(self):
+        old, new = scrub.mac_forms(MAC), scrub.mac_forms(bytes(6))
+        self.assertEqual([len(form) for form in old], [len(form) for form in new])
+        self.assertIn(IDENTITY.mac.upper().replace(":", "-").encode(), old)
+
+
+if __name__ == "__main__":
+    unittest.main()
