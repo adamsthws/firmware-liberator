@@ -1,11 +1,13 @@
 /*
  * The rules of an Espressif chip's layout the helper's core asks of its
  * platform (helper_platform.h): what may be written below the end of the
- * partition table, and how.  Apart from the rest of the platform, with
- * nothing of ESP-IDF's but sdkconfig, so the host tests try them as built.
+ * partition table, and how; and where Sonoff's "ais" firmware keeps its
+ * Wi-Fi.  Apart from the rest of the platform, with nothing of ESP-IDF's but
+ * sdkconfig, so the host tests try them as built.
  */
 
 #include <stdio.h>
+#include <string.h>
 
 #include "helper_platform.h"
 #include "layout_espidf.h"
@@ -59,4 +61,49 @@ bool layout_start_into(uint32_t at, bool new_table, const char *other, uint32_t 
         return false;
     }
     return true;
+}
+
+/* Sonoff's "ais" firmware keeps the network it was paired with in its pair
+ * record (namespace "pair", blob "info"): three real MINIR4s' NVS had no
+ * nvs.net80211 at all.  The record is the magic 0x55AA and a version, then
+ * NUL-padded text at that layout's places: each layout's version and size,
+ * and where its SSID (33 bytes) and password are and the password's room,
+ * as tools/espressif/ais_records.py's PAIR_LAYOUTS has them
+ * (tests/repo/test_helper_core.py holds the two alike): the BASICR4 1.1.0's
+ * version 1, the MINIR4 1.0.1's shorter one, the MINIR4 1.2.0's version 2. */
+#define AIS_MAGIC 0x55AA
+#define AIS_SSID_ROOM 33
+static const struct {
+    uint16_t version;
+    size_t size, ssid_at, password_at, password_room;
+} AIS_PAIR_LAYOUTS[] = {
+    {1, 142, 38, 71, 65},
+    {1, 110, 38, 71, 33},
+    {2, 176, 71, 104, 65},
+};
+
+bool layout_ais_pair_wifi(const uint8_t *record, size_t size, wifi_details_t *details)
+{
+    if (size < 4 || (record[0] | record[1] << 8) != AIS_MAGIC) {
+        return false;
+    }
+    const uint16_t version = (uint16_t)(record[2] | record[3] << 8);
+    for (size_t i = 0; i < sizeof(AIS_PAIR_LAYOUTS) / sizeof(AIS_PAIR_LAYOUTS[0]); i++) {
+        if (AIS_PAIR_LAYOUTS[i].version != version || AIS_PAIR_LAYOUTS[i].size != size) {
+            continue;
+        }
+        const char *ssid = (const char *)record + AIS_PAIR_LAYOUTS[i].ssid_at;
+        const char *password = (const char *)record + AIS_PAIR_LAYOUTS[i].password_at;
+        const size_t ssid_length = strnlen(ssid, AIS_SSID_ROOM);
+        const size_t password_length = strnlen(password, AIS_PAIR_LAYOUTS[i].password_room);
+        if (ssid_length == 0 || ssid_length > sizeof(details->ssid) ||
+            password_length == AIS_PAIR_LAYOUTS[i].password_room || password_length > sizeof(details->password)) {
+            return false;
+        }
+        memset(details, 0, sizeof(*details));
+        memcpy(details->ssid, ssid, ssid_length);
+        memcpy(details->password, password, password_length);
+        return true;
+    }
+    return false;
 }

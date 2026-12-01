@@ -1361,6 +1361,93 @@ static void test_esp_idfs_restart_into_a_link_is_refused_where_its_copy_starts_n
           strstr(why, "The partition table is another") == why);
 }
 
+/* ---- the stock Wi-Fi of Sonoff's ais firmware ---- */
+
+/* A pair record made by tools/espressif/ais_records.py, from the fixtures:
+ * its size, 0 where it is not there. */
+static size_t load_pair(const char *name, uint8_t record[AIS_PAIR_MOST + 1])
+{
+    char path[512];
+    snprintf(path, sizeof(path), "%s/%s", s_fixtures, name);
+    FILE *file = fopen(path, "rb");
+    if (file == NULL) {
+        return 0;
+    }
+    size_t read = fread(record, 1, AIS_PAIR_MOST + 1, file);
+    fclose(file);
+    return read;
+}
+
+/* Each layout's record gives the network it holds, with no NUL needed in
+ * details where a field is full. */
+static void test_an_ais_pair_record_of_each_layout_gives_its_wifi(void)
+{
+    const char *names[] = {"pair-1.bin", "pair-1-short.bin", "pair-2.bin", "pair-1-full.bin", "pair-2-full.bin",
+                           "pair-1-short-full.bin", "pair-2-open.bin"};
+    const wifi_details_t expected[] = {
+        details("Home-2G", "a made-up password"),
+        details("Home-2G", "a made-up password"),
+        details("Home-2G", "a made-up password"),
+        details("abcdefghijklmnopqrstuvwxyz012345", "0123456789012345678901234567890123456789012345678901234567890123"),
+        details("abcdefghijklmnopqrstuvwxyz012345", "0123456789012345678901234567890123456789012345678901234567890123"),
+        details("abcdefghijklmnopqrstuvwxyz012345", "01234567890123456789012345678901"),
+        details("Cafe", ""),
+    };
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+        uint8_t record[AIS_PAIR_MOST + 1];
+        size_t size = load_pair(names[i], record);
+        wifi_details_t found;
+        memset(&found, 0xA5, sizeof(found));
+        CHECK(size > 0 && layout_ais_pair_wifi(record, size, &found) &&
+              memcmp(&found, &expected[i], sizeof(found)) == 0);
+    }
+}
+
+/* Anything but a record of a layout known, its version and size, naming a
+ * network whose fields fit, gives nothing and leaves the details as they
+ * were. */
+static void test_an_ais_pair_record_that_does_not_check_gives_nothing(void)
+{
+    uint8_t one[AIS_PAIR_MOST + 1], two[AIS_PAIR_MOST + 1], short_one[AIS_PAIR_MOST + 1];
+    const size_t one_size = load_pair("pair-1-full.bin", one), two_size = load_pair("pair-2-full.bin", two);
+    const size_t short_size = load_pair("pair-1-short-full.bin", short_one);
+    CHECK(one_size == 142 && two_size == AIS_PAIR_MOST && short_size == 110);
+    const wifi_details_t untouched = details("Stock-net", "the stock password");
+    wifi_details_t found = untouched;
+    uint8_t record[AIS_PAIR_MOST + 1];
+
+    CHECK(!layout_ais_pair_wifi(two, 0, &found) && !layout_ais_pair_wifi(two, 3, &found));
+    CHECK(!layout_ais_pair_wifi(two, two_size - 1, &found));
+    memcpy(record, two, two_size);
+    record[two_size] = 0;
+    CHECK(!layout_ais_pair_wifi(record, two_size + 1, &found));
+    memcpy(record, two, two_size);
+    record[0] ^= 1; /* the magic */
+    CHECK(!layout_ais_pair_wifi(record, two_size, &found));
+    memcpy(record, two, two_size);
+    record[2] = 1; /* version 1 at version 2's size */
+    CHECK(!layout_ais_pair_wifi(record, two_size, &found));
+    memcpy(record, one, one_size);
+    record[2] = 3; /* a version not known */
+    CHECK(!layout_ais_pair_wifi(record, one_size, &found));
+    memcpy(record, two, two_size);
+    memset(record + 71, 0, 33); /* no network named: not paired */
+    CHECK(!layout_ais_pair_wifi(record, two_size, &found));
+    memcpy(record, two, two_size);
+    record[71 + 32] = 'x'; /* an SSID of 33 bytes */
+    CHECK(!layout_ais_pair_wifi(record, two_size, &found));
+    memcpy(record, one, one_size);
+    record[71 + 64] = 'x'; /* a password of 65 bytes */
+    CHECK(!layout_ais_pair_wifi(record, one_size, &found));
+    memcpy(record, short_one, short_size);
+    record[71 + 32] = 'x'; /* a password of 33 bytes, in the shorter version 1 */
+    CHECK(!layout_ais_pair_wifi(record, short_size, &found));
+    memcpy(record, short_one, short_size);
+    record[2] = 2; /* version 2 at the shorter version 1's size */
+    CHECK(!layout_ais_pair_wifi(record, short_size, &found));
+    CHECK(memcmp(&found, &untouched, sizeof(found)) == 0);
+}
+
 /* ---- the run ---- */
 
 static const struct test TESTS[] = {
@@ -1423,6 +1510,8 @@ static const struct test TESTS[] = {
     TEST(test_a_restart_whose_query_is_cut_short_is_refused),
     TEST(test_a_range_whose_query_is_cut_short_is_refused),
     TEST(test_esp_idfs_restart_into_a_link_is_refused_where_its_copy_starts_next),
+    TEST(test_an_ais_pair_record_of_each_layout_gives_its_wifi),
+    TEST(test_an_ais_pair_record_that_does_not_check_gives_nothing),
 };
 
 int main(int argc, char **argv)

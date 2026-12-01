@@ -186,6 +186,17 @@ class AisTests(unittest.TestCase):
         self.assertNotIn(NOW, out)
         self.assertNotIn(SSID, out)
 
+    def test_the_minir4_1_0_1s_shorter_pair_record_loses_its_password_and_name_too(self):
+        # Its version 1, of 110 bytes: starred field by field, where it was
+        # once blanked whole as a version not known.
+        record = ais_records.pair_with(b"\xaa\x55\x01\x00" + bytes(106), 443, host="eu-disp.coolkit.cc",
+                                       ssid=SSID.decode(), password=NOW.decode())
+        nvs = page([entry(0, 0x01, "pair", data=b"\x01"), *variable(1, 0x41, "info", record)])
+        out, _ = scrub.wifi((b"\xff" * scrub.NVS_OFFSET + nvs).ljust(0x40000, b"\xff"))
+        self.assertNotIn(NOW, out)
+        self.assertNotIn(SSID, out)
+        self.assertIn(b"eu-disp.coolkit.cc", out)
+
     def test_a_record_of_a_version_not_known_here_is_blanked_whole(self):
         # Version 3 of either record: nothing says where its secrets are.
         record = b"\xaa\x55\x03\x00" + b"\xbb\x01" + b"some-host.example" + NOW + SSID + AIS_KEY.encode()

@@ -13,7 +13,10 @@ Each starts with the magic and version aisFactoryLoadInfo and aisPairLoadInfo
 check, and holds NUL-padded text at fixed places. The MINIR4's 1.2.0 writes its
 pair record again as version 2, with room for a longer host, where the
 BASICR4's 1.1.0 keeps version 1: its SSID's and password's places were seen in
-an emulated one, given a version 1 record holding a made-up password.
+an emulated one, given a version 1 record holding a made-up password. The
+MINIR4's 1.0.1 keeps a shorter version 1, of 110 bytes, its password given 33
+bytes where the BASICR4's has 65 (docs/espressif-research.md#sonoffs-ais-sdk
+says how each was seen).
 """
 
 from __future__ import annotations
@@ -34,9 +37,13 @@ FACTORY_DIGEST = 146  # 32 bytes, to the end
 PAIR_SIZE = 142
 PAIR_PORT = 4  # u16
 PAIR_FIELDS = {"host": (6, 32), "ssid": (38, 33), "password": (71, 65)}
-# Each version's size and fields: version 1's above, which is the one written.
-PAIR_LAYOUTS = {1: (PAIR_SIZE, PAIR_FIELDS),
-                2: (176, {"host": (6, 65), "ssid": (71, 33), "password": (104, 65)})}
+# Each layout's fields, by its version and size: the BASICR4's version 1
+# above, which is the one written; the MINIR4 1.0.1's version 1; and the
+# MINIR4 1.2.0's version 2. firmware/helper/espidf/main/layout_espidf.c's
+# AIS_PAIR_LAYOUTS holds the same (tests/repo/test_helper_core.py).
+PAIR_LAYOUTS = {(1, PAIR_SIZE): PAIR_FIELDS,
+                (1, 110): {"host": (6, 32), "ssid": (38, 33), "password": (71, 33)},
+                (2, 176): {"host": (6, 65), "ssid": (71, 33), "password": (104, 65)}}
 
 
 def is_factory(data: bytes) -> bool:
@@ -44,12 +51,11 @@ def is_factory(data: bytes) -> bool:
 
 
 def pair_fields(data: bytes) -> dict[str, tuple[int, int]] | None:
-    """Where a pair record of either version holds each field; None for
+    """Where a pair record of a layout known holds each field; None for
     anything else."""
     if len(data) < 4 or struct.unpack_from("<H", data)[0] != MAGIC:
         return None
-    size, fields = PAIR_LAYOUTS.get(struct.unpack_from("<H", data, 2)[0], (0, {}))
-    return fields if len(data) == size else None
+    return PAIR_LAYOUTS.get((struct.unpack_from("<H", data, 2)[0], len(data)))
 
 
 def is_pair(data: bytes) -> bool:
@@ -98,7 +104,7 @@ def resealed(record: bytes) -> bytes:
 
 
 def pair_with(record: bytes, port: int | None = None, **fields: str) -> bytes:
-    """A pair record, of whichever version it is, with these fields changed."""
+    """A pair record, of whichever layout it is, with these fields changed."""
     layout = pair_fields(record)
     if layout is None:
         raise ValueError("not a pair record")

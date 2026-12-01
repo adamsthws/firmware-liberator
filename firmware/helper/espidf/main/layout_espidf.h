@@ -26,4 +26,13 @@
  * not in `why`. */
 bool layout_start_into(uint32_t at, bool new_table, const char *other, uint32_t other_at, char *why, size_t room);
 
+/* The most a pair record of Sonoff's "ais" firmware holds (its version 2). */
+#define AIS_PAIR_MOST 176
+/* plat_stock_wifi where nvs.net80211 holds none: the Wi-Fi in the pair record
+ * (`size` bytes) of Sonoff's "ais" firmware, the BASICR4's and the MINIR4's,
+ * which keeps it there alone.  False, and `details` untouched, for anything
+ * but a record of a layout known, its version and size, with a network
+ * named. */
+bool layout_ais_pair_wifi(const uint8_t *record, size_t size, wifi_details_t *details);
+
 #endif

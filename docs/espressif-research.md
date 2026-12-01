@@ -806,14 +806,14 @@ needs:
   with, which makes it paired, and where it finds eWeLink. Two versions are
   known:
 
-  | Field | Version 1: 142 bytes (the BASICR4's 1.1.0) | Version 2: 176 bytes (the MINIR4's 1.2.0) |
-  |---|---|---|
-  | magic, version | 0, 2 + 2 | 0, 2 + 2 |
-  | dispatch port | 4, u16 | 4, u16 |
-  | dispatch host | 6, 32 | 6, 65 |
-  | SSID | 38, 33 | 71, 33 |
-  | password | 71, 65 | 104, 65 |
-  | not read | 136, 6 | 169, 7 |
+  | Field | Version 1: 142 bytes (the BASICR4's 1.1.0) | Version 1: 110 bytes (the MINIR4's 1.0.1) | Version 2: 176 bytes (the MINIR4's 1.2.0) |
+  |---|---|---|---|
+  | magic, version | 0, 2 + 2 | 0, 2 + 2 | 0, 2 + 2 |
+  | dispatch port | 4, u16 | 4, u16 | 4, u16 |
+  | dispatch host | 6, 32 | 6, 32 | 6, 65 |
+  | SSID | 38, 33 | 38, 33 | 71, 33 |
+  | password | 71, 65 | 71, 33 | 104, 65 |
+  | not read | 136, 6 | 104, 6 | 169, 7 |
 
   Version 1's places were read from the BASICR4's code (`aisPairLoadInfo`, and
   the cloud connection and Wi-Fi join that read the record). Version 2's come
@@ -825,6 +825,32 @@ needs:
   only one over 64 characters could show whether the field runs on into the
   7 bytes after it, which were 0. The scrub also removes every copy of the
   password in ESP-IDF's own `nvs.net80211`.
+
+  The MINIR4's 1.0.1 keeps a version 1 of its own, 110 bytes, seen in a real
+  one's readout. Its places were seen in the emulator, its firmware taken
+  from that readout onto a test copy with a made-up identity. 1.0.1 joined
+  the emulator's network named at 38 and came online through the host at 6
+  and port at 4; with a 5-character password at 71 it never joined that
+  open network, and with 71 empty it did. 1.2.0, which eWeLink offers such
+  a device, takes the record too: given 110 bytes of version 1, each byte
+  different, it wrote version 2 with the SSID from 38, the password from 71,
+  and the 6 bytes after its password from 104 on, so the password has 33 bytes (a
+  password of up to 32 characters) and 6 bytes follow it, as the size says.
+
+  **The pair record is where the network is, and nowhere else.** Three real
+  MINIR4s, read out on 1.0.1 and 1.2.0, had no `nvs.net80211` at all, where
+  ESP-IDF keeps a station's network and where the installer looked for it,
+  so bridge 4.4.7 raised its own network on them. The helper (5.0.0) reads
+  the pair record, of each layout above, where `nvs.net80211` holds no
+  network (`layout_ais_pair_wifi` in
+  [`layout_espidf.c`](../firmware/helper/espidf/main/layout_espidf.c)): with
+  that change, a real MINIR4's installer joined its home network by itself.
+  The BASICR4's firmware is the same SDK, its record version 1, and is read
+  the same way. The emulator's test copies of both keep the network in the
+  pair record alone, without their donor's `nvs.net80211`
+  ([`public_dump.py`](../tools/espressif/emulator/public_dump.py)), so that
+  their conversions go through it, as the helper's serial log shows
+  (`stock Wi-Fi read from the ais pair record`).
 - **It boots in normal mode only when nobody answers** the `factory?` it sends
   three times on its serial port with `factory!`, as a production jig would.
 - **Its settings' namespaces** share only `phy` with the S60's: `factory`,
