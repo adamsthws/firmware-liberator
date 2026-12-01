@@ -407,9 +407,11 @@ EOF
 # kernel takes back first), and some 15% more: an ESP32-C3's, an S60 found on
 # its own network, 216 MB; a classic ESP32's, dual-core, a MINIR4 read out
 # found on its own network, 272 MB with QEMU off transparent huge pages
-# (board.py), 403 MB before. Not yet measured through a whole conversion with
-# huge pages off: a run killed over its cap says so in its log.
-memory=256m; [ "$chip" = esp32 ] && memory=320m
+# (board.py), 403 MB before. Through a full fault run with huge pages off a
+# classic ESP32's container peaked at 300 MB, so its cap is 400 MB, room for
+# a run that needs more than any measured; a run killed over its cap says so
+# in its log.
+memory=256m; [ "$chip" = esp32 ] && memory=400m
 # What one needs free to start: a C3 was measured at 146 MB with its computer
 # through a conversion, a classic ESP32 at 249 MB with huge pages on, plus 100
 # for the C3; the classic ESP32 the same, as huge pages off took its readout
