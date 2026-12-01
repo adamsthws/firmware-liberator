@@ -296,8 +296,9 @@ SENDS = tasmota.SENDS
 # The most L2 uploads (installer_image): eboot's sector, then user1's e9
 # image, which the installer reads its Wi-Fi past only where it ends a
 # sector short of LINK_MOST (the helper's layout_startup), then that Wi-Fi
-# sector. The installer is not published yet, so L2's room is held to this
-# bound (installer_room_refusal); a build is 307,200 bytes.
+# sector. L2's room is held to this bound, not the published build's size,
+# so a rebuilt installer never outgrows a pinned Tasmota
+# (installer_room_refusal); 5.0.0's upload is 307,200 bytes.
 INSTALLER_MOST = SECTOR + images.LINK_MOST
 # Room the pinned Tasmota is to leave past INSTALLER_MOST, so a bump that
 # nearly fills it is noticed before one that does not fit

@@ -51,6 +51,12 @@ high one goes, and `pack.py` writes `OUT`:
 - each link's linker map.
 
 Built twice from the same sources, `build.json` is the same.
+`tools/repo/update_firmware.py esp8266 bridge` runs `build.sh`, checks the
+build as a run does, and publishes each file in `artifacts/`, pinned in
+`firmware.json` as `build.json` records it; a run sends that published build.
+To try a build of your own in the emulator, set
+`AUTOFLASH_ESP8266_HELPER_BUILD` to its `OUT` folder, and the run sends it
+instead.
 
 `main/entry_esp8266.c` is the image's entry: it turns the flash cache on
 (`Cache_Read_Enable`) before the SDK's start-up reads anything from flash,

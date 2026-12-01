@@ -941,11 +941,10 @@ class Esp8266ESPHomeTests(unittest.TestCase):
         with self.assertRaisesRegex(uf.UpdateError, "ends at 0x7e000, too far for an update of its own.*0xfb000"):
             self.room(0x7D001)
 
-    def test_with_no_installers_build_named_the_route_checks_the_room(self):
-        from tools.autoflash.routes.esp8266 import images as esp8266_images
+    def test_with_no_installers_build_named_the_published_ones_links_are_held_to(self):
         with mock.patch.dict(uf.os.environ, {}, clear=True):
             said = uf.esp8266_room(uf.kinds.SONOFF_S20, b"x" * 0x1000, "the build")
-        self.assertIn(esp8266_images.HELPER_BUILD, said)
+        self.assertIn("bytes to spare in front of user2's start at 0x81000", said)
 
     def test_it_is_published_as_the_other_espressif_devices_are(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -989,6 +988,59 @@ class Esp8266ESPHomeTests(unittest.TestCase):
             config = (root / "devices" / "sonoff-s20" / "esphome.yaml").read_text(encoding="utf-8")
             self.assertIn(f'version: "{self.VERSION}"', config)
             self.assertIn("esphome.yaml@v3.0.0\n", config)
+
+
+class Esp8266BridgeTests(unittest.TestCase):
+    """`esp8266 bridge`: build.sh's build checked as a run checks it, then
+    each link published and pinned under the chip's bridge as the build
+    records it. Made-up images; build.sh is not run."""
+
+    def publish(self, version: str = "5.0.0") -> tuple[Path, dict]:
+        from tests.autoflash.routes.esp8266.test_images import write_build
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        root = Path(folder.name)
+        (root / "artifacts").mkdir()
+        (root / "artifacts" / "firmware.json").write_text(json.dumps({"espressif": {}}), encoding="utf-8")
+        (root / "artifacts" / "SHA256SUMS").write_text("", encoding="utf-8")
+        (root / ".gitignore").write_text("!artifacts/firmware.json\n", encoding="utf-8")
+
+        def build(command, **_kwargs):
+            out = Path(command[1])
+            out.mkdir(parents=True)
+            self.files = write_build(out)
+            record = json.loads((out / "build.json").read_text(encoding="utf-8"))
+            (out / "build.json").write_text(json.dumps({**record, "version": version}), encoding="utf-8")
+            return subprocess.CompletedProcess(command, 0, "", "")
+
+        with mock.patch.multiple(uf, ROOT=root, FIRMWARE_JSON=root / "artifacts" / "firmware.json",
+                                 SHA256SUMS=root / "artifacts" / "SHA256SUMS", GITIGNORE=root / ".gitignore",
+                                 FIRMWARE_BUILD_CACHE=root / "build"), \
+                mock.patch.object(uf.subprocess, "run", side_effect=build), \
+                mock.patch.object(uf, "bridge_version", return_value="5.0.0"), \
+                mock.patch("builtins.print"):
+            pins = uf.load_pins()
+            uf.esp8266_bridge(pins)
+        return root, pins
+
+    def test_each_link_is_published_and_pinned_as_its_build_records_it(self):
+        root, pins = self.publish()
+        pin = pins["espressif"]["esp8266"]["bridge"]
+        self.assertEqual((pin["version"], pin["links_end"]), ("5.0.0", "0xf5000"))
+        self.assertRegex(pin["rtos_sdk"], r"^[0-9a-f]{40}$")
+        sums = (root / "artifacts" / "SHA256SUMS").read_text(encoding="utf-8")
+        for name, data in self.files.items():
+            entry = pin["files"][name]
+            self.assertEqual(entry["file"], f"artifacts/autoflash-bridge-esp8266-5.0.0-{name}")
+            self.assertEqual((root / entry["file"]).read_bytes(), data)
+            self.assertIn(f"{entry['sha256']}  {Path(entry['file']).name}\n", sums)
+            self.assertIn(f"!{entry['file']}\n", (root / ".gitignore").read_text(encoding="utf-8"))
+        self.assertEqual(pin["files"]["high.bin"]["link"], "0xad000")
+        self.assertEqual(len(uf.file_pins(pins["espressif"])), len(self.files))
+
+    def test_a_build_at_another_version_than_the_cores_is_refused(self):
+        with self.assertRaisesRegex(uf.UpdateError, "says 5.0.1, not the core's 5.0.0"):
+            self.publish(version="5.0.1")
 
 
 class SettingsTemplateTests(unittest.TestCase):

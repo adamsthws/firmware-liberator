@@ -38,9 +38,8 @@ check.
   the official Tasmota through its own Firmware Upgrade page, by its OTA
   URL, which takes Tasmota minimal on the way by itself if it must.
 - The Sonoff S20 is now **Readout wanted**: a readout reads it out in full,
-  as it does the MINIR4, wherever this project's installer for its chip can
-  be had - the emulator, until it is published; otherwise it sends what the
-  device and eWeLink say. The installer goes into its spare firmware slot
+  as it does the MINIR4, through this project's installer for its chip,
+  published with the tool. The installer goes into its spare firmware slot
   through Sonoff's own updater, reads the whole memory, keeps it on your
   computer as the device's backup, checks the device will start its Sonoff
   firmware next - setting it so where it would not - and restarts it into
@@ -56,6 +55,10 @@ check.
   wrote ESPHome from and how much room it left there: the same on every
   device, so nothing of yours
   ([what the tool sends](docs/what-the-tool-sends.md)).
+- This project's installer for the ESP8266 (bridge 5.0.0) is published with
+  the tool, as every other chip's is, and checked against the published
+  file's hash before anything is sent: a readout of an S20 sends it. The
+  tool still turns a conversion of the S20 down.
 - A device a readout was cut off from, still on the readout's firmware, is
   looked for again for a short while, as one a conversion left is, before a
   run takes it to run Sonoff's firmware. Before, one missed look on the

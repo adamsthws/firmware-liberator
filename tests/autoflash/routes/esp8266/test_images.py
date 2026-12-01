@@ -10,7 +10,7 @@ from unittest import mock
 
 from tools.autoflash import errors, plans
 from tools.autoflash.routes.esp8266 import images
-from tools.espressif import esp8266_boot, esp8266_image
+from tools.espressif import chips, esp8266_boot, esp8266_image
 
 LAYOUT = images.LAYOUTS["esp8266-1m"]
 
@@ -87,8 +87,29 @@ class BuildTests(unittest.TestCase):
         with self.assertRaisesRegex(errors.Abort, "cannot be used"):
             images.build(LAYOUT)
 
-    def test_with_no_build_named_it_says_how_to_make_one(self):
+    def test_with_no_build_named_the_published_one_is_read_by_its_pin(self):
+        files = write_build(self.folder)
+        record = json.loads((self.folder / images.RECORD).read_text(encoding="utf-8"))
+        pin = {"version": "5.0.0", "links_end": "0xf5000",
+               "files": {entry["file"]: {"file": f"artifacts/x-{entry['file']}",
+                                         **{key: entry[key] for key in ("link", "size", "sha256")}}
+                         for entry in record["files"]}}
+        (self.folder / "artifacts").mkdir()
+        for name, data in files.items():
+            (self.folder / "artifacts" / f"x-{name}").write_bytes(data)
         with mock.patch.dict(os.environ, {images.HELPER_BUILD: ""}), \
+                mock.patch.dict(chips.FIRMWARE["espressif"]["esp8266"], {"bridge": pin}), \
+                mock.patch.object(images, "ROOT", self.folder):
+            found = images.build(LAYOUT)
+            self.assertEqual({name: link.data for name, link in found.links.items()}, files)
+            (self.folder / "artifacts" / f"x-{images.HIGH}").write_bytes(b"\xea\x04 another")
+            with self.assertRaisesRegex(errors.Abort, "high.bin is not the file firmware.json records"):
+                images.build(LAYOUT)
+
+    def test_with_none_named_or_published_it_says_how_to_make_one(self):
+        esp8266 = {key: pin for key, pin in chips.FIRMWARE["espressif"]["esp8266"].items() if key != "bridge"}
+        with mock.patch.dict(os.environ, {images.HELPER_BUILD: ""}), \
+                mock.patch.dict(chips.FIRMWARE["espressif"], {"esp8266": esp8266}), \
                 self.assertRaisesRegex(errors.Abort, "firmware/helper/esp8266/build.sh"):
             images.build(LAYOUT)
 

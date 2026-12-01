@@ -111,6 +111,19 @@ BK7238, built from `firmware/helper/` on
 LibreTiny's build makes, packed by ltchiptool (MIT) at the version
 `firmware/helper/libretiny/python-pins.txt` pins.
 
+`artifacts/autoflash-bridge-esp8266-5.0.0-user1.bin`,
+`artifacts/autoflash-bridge-esp8266-5.0.0-user2.bin`,
+`artifacts/autoflash-bridge-esp8266-5.0.0-high.bin` and
+`artifacts/autoflash-bridge-esp8266-5.0.0-user1-e9.bin` are the same firmware
+for the ESP8266, built from `firmware/helper/` on Espressif's
+[ESP8266_RTOS_SDK](https://github.com/espressif/ESP8266_RTOS_SDK) (Apache
+License 2.0) at the commit `firmware/helper/esp8266/build.Dockerfile` pins,
+with its esp-2020r3 toolchain. They include the SDK's lwIP and
+wpa_supplicant (BSD licences), changed by the patches in
+`firmware/helper/esp8266/patches/`, and its Wi-Fi and PHY libraries, which
+Espressif publishes as binaries in the SDK; each keeps its own notice and
+licence in the SDK's source at that commit.
+
 ## Data files
 
 `artifacts/tasmota-settings-template-15.6.0.0.bin`,

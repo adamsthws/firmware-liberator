@@ -115,8 +115,9 @@ class FileNameTests(unittest.TestCase):
         """Each file published, and what it belongs to: where firmware.json pins
         it, or for those pinned in the code, what the code takes it for."""
         from tools.espressif import layouts
-        found = {Path(pin["file"]).name: owner for family in ("espressif", "beken")
-                 for owner, section in PINS[family].items() for pin in section.values() if "file" in pin}
+        found = {Path(entry["file"]).name: owner for family in ("espressif", "beken")
+                 for owner, section in PINS[family].items() for pin in section.values()
+                 for entry in (pin, *pin.get("files", {}).values()) if "file" in entry}
         for chip in chips.ALL:
             found.setdefault(tasmota_settings.template_path(ROOT, chip).name, chip.key)
         found.setdefault(Path(layouts.SONOFF_DUAL_OTA.table_file).name, kinds.SONOFF_S60.key)
@@ -187,6 +188,43 @@ class TasmotaPinTests(unittest.TestCase):
         self.assertEqual({key: file["name"] for key, file in esp8266["files"].items()}, ESP8266_FILES)
         self.assertEqual(release_urls(esp8266)["app"],
                          f"https://github.com/arendst/Tasmota/releases/download/{TASMOTA['tag']}/tasmota.bin")
+
+
+class Esp8266InstallerPinTests(unittest.TestCase):
+    """The ESP8266's installer, published as its build records it: each link a
+    file of its own, under the chip's bridge, at the one version both
+    families' helpers carry, and what a run sends with no build of its own
+    named."""
+
+    PIN = ESPRESSIF[chips.ESP8266.key]["bridge"]
+
+    def test_each_link_is_the_file_pinned_and_in_sha256sums_named_by_the_rule(self):
+        from tools.autoflash.routes.esp8266 import images
+        sums = (ROOT / "artifacts" / "SHA256SUMS").read_text(encoding="utf-8").splitlines()
+        self.assertEqual(set(self.PIN["files"]), {images.USER1, images.USER2, images.HIGH, images.USER1_E9})
+        for name, entry in self.PIN["files"].items():
+            data = (ROOT / entry["file"]).read_bytes()
+            self.assertEqual((len(data), sha256_bytes(data)), (entry["size"], entry["sha256"]), name)
+            self.assertIn(f"{entry['sha256']}  {Path(entry['file']).name}", sums)
+            self.assertEqual(entry["file"], uf.chip_file(chips.ESP8266, "bridge", version=self.PIN["version"],
+                                                         suffix=f"-{name}"))
+
+    def test_it_carries_the_cores_version_and_the_sdk_its_image_pins(self):
+        self.assertEqual(self.PIN["version"], uf.bridge_version())
+        dockerfile = (ROOT / "firmware/helper/esp8266/build.Dockerfile").read_text(encoding="utf-8")
+        self.assertEqual(uf.ESP8266_SDK.search(dockerfile).group(1), self.PIN["rtos_sdk"])
+        for entry in self.PIN["files"].values():
+            self.assertIn(f"bridge {self.PIN['version']}\n".encode(), (ROOT / entry["file"]).read_bytes())
+
+    def test_a_run_sends_the_published_build_with_none_of_its_own_named(self):
+        import os
+        from unittest import mock
+        from tools.autoflash.routes.esp8266 import images
+        with mock.patch.dict(os.environ, {images.HELPER_BUILD: ""}):
+            found = images.build(images.LAYOUTS["esp8266-1m"])
+        self.assertEqual(found.version, self.PIN["version"])
+        self.assertEqual({name: (f"0x{link.at:x}", sha256_bytes(link.data)) for name, link in found.links.items()},
+                         {name: (entry["link"], entry["sha256"]) for name, entry in self.PIN["files"].items()})
 
 
 class Esp8266InstallerRoomTests(unittest.TestCase):

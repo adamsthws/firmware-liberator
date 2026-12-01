@@ -245,6 +245,15 @@ class NotReadyYetTests(unittest.TestCase):
             self.assertIsNone(kinds.by_key(kind.key))
             self.assertIsNone(kinds.for_account(kind.example_product_model, kind.stock_model))
 
+    def test_an_installer_published_for_its_chip_does_not_make_one_converted(self):
+        # Only its status (devices/status.json) does: the S20's installer is
+        # published for its readout while its conversion is not offered.
+        from tools.espressif import chips
+        self.assertIn("bridge", chips.ESP8266.pins)
+        self.assertFalse(kinds.SONOFF_S20.status.converts)
+        self.assertIn(kinds.SONOFF_S20, kinds.NOT_READY_YET)
+        self.assertIsNone(kinds.for_account(kinds.SONOFF_S20.example_product_model, kinds.SONOFF_S20.stock_model))
+
     def test_the_tooling_that_works_on_them_still_finds_them(self):
         for kind in kinds.NOT_READY_YET:
             self.assertIs(kinds.find(kind.key), kind)

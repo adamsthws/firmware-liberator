@@ -15,6 +15,10 @@ is rebuilt and named. Earlier files are in `git log --all -- artifacts/`.
 | `autoflash-bridge-esp32c3-5.0.0.ota` | [The bridge](#the-bridge) for an ESP32-C3, wrapped for the stock updater with the S60's model | `e21819930600358d9ad942ed9dea0111bd0d169b0c8fe24c5e38b0fa2f5b3308` |
 | `autoflash-bridge-esp32-5.0.0.bin` | The bridge for a classic ESP32, as a plain app the run wraps for each device's model | `ce0a4275012e246d08b49485f3b56a4fddd1aceadad827951240017d06f42279` |
 | `autoflash-bridge-bk7238-5.0.0.rbl` | The bridge for a BK7238 on the Beken SDK's 4 MB table (the S61's), on LibreTiny: the rt_ota image the stock updater writes into the download slot and the bootloader installs | `836e7801ce7ff9d5b75bdfca207525d8b76ebcc51d0150d0844859d65343c13e` |
+| `autoflash-bridge-esp8266-5.0.0-user1.bin` | The bridge for an ESP8266 (the S20's), linked to run from Sonoff's first app slot: the `ea` image Sonoff's own updater writes there when the device runs from the second | `2097b3b00147162d382c60f5627b1efd42b1e481147c1c7d12a0f4b930080c4a` |
+| `autoflash-bridge-esp8266-5.0.0-user2.bin` | The same, linked to run from the second app slot, written there when the device runs from the first | `b2fd42649c9331ab576fef73fbfd3a576295df0ec6357bb4614d27dccefe7997` |
+| `autoflash-bridge-esp8266-5.0.0-high.bin` | The same, linked as high in memory as it fits, where it moves itself to leave Tasmota or ESPHome the room below | `49af88da6ca6d101fb57314b646f10ebd137b202fb3f733c3fe3264aafea684e` |
+| `autoflash-bridge-esp8266-5.0.0-user1-e9.bin` | The first slot's link as eboot starts it, which Tasmota or ESPHome takes as its own update on the way back to Sonoff's firmware | `93206ad26acf921ac5b63e23aa1ccebfe63f367d6fd9000ccc205b90003e0d7d` |
 | `tasmota-settings-template-15.6.0.0.bin` | Tasmota's default settings with no Wi-Fi in them, which the run fills in on your computer for official Safeboot and Tasmota to start on, on an ESP32-C3 | `d63f03cb99540407037f36dc8155ec9b02d24425d3b02c52299713233e98f4a5` |
 | `tasmota-settings-template-esp32-15.6.0.0.bin` | The same for a classic ESP32 | `7c790d6d445756cf7124841136a676741fbad33020706a8dd477e3dc51fbef49` |
 | `tasmota-settings-template-esp8266-15.6.0.0.bin` | The same for an ESP8266, which the installer writes raw where Tasmota reads its settings first | `422c94fc004b311a5536f930eed9b8b0889298c66648c4f7185ccfd4f6ca2b78` |
@@ -65,13 +69,21 @@ S61's images are sent. The stock 1.2.0 updater does not compare versions (a
 device on 1.2.0 took bridge v5 wrapped as `9.9.9`), but a later Sonoff
 firmware might refuse anything older than itself, so the version must stay
 above every Sonoff release, in at most seven characters.
-`tools/repo/update_firmware.py esp32c3 bridge`, `esp32 bridge` and `bk7238
-bridge` build and publish each chip's. The BK7238's is not wrapped: eWeLink's
+`tools/repo/update_firmware.py esp32c3 bridge`, `esp32 bridge`, `bk7238
+bridge` and `esp8266 bridge` build and publish each chip's. The BK7238's is not wrapped: eWeLink's
 update sends it in CoolKit's FOTA container, made as the S61's other images
 are sent; its RBL header names it `bridge`'s version, with no build time, so
 a build is the same bytes whenever it is made. It writes only the download
 slot, answers no `/update` or `/efuse`, and has no Wi-Fi sector of its own
-([what differs, and why](../firmware/helper/README.md#each-familys-layer)). Up to 4.4.5 the file named the S60
+([what differs, and why](../firmware/helper/README.md#each-familys-layer)).
+The ESP8266's is built on Espressif's ESP8266_RTOS_SDK, the commit
+`firmware.json` pins (`rtos_sdk`), by `firmware/helper/esp8266/build.sh`,
+and is the same bytes whenever it is made. It is one source linked to run
+from each place it may start, a file for each: `firmware.json` pins each
+with the address it is linked for (`link`), which the run checks it against
+before sending any. Sonoff's updater takes the file for its spare slot
+unwrapped, as eWeLink sends it ([the
+build](../firmware/helper/esp8266/README.md)). Up to 4.4.5 the file named the S60
 (`autoflash-bridge-sonoff-s60-*.ota`); the run still recognises a device left
 on an earlier bridge ([old names](../docs/device-names.md#old-names)).
 

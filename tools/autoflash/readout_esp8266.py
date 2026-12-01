@@ -90,8 +90,9 @@ def reads(learned: firmware_name.Learned, updates: list) -> esp8266_boot.Layout 
 
 def cannot(learned: firmware_name.Learned) -> str:
     """Why a device of a kind read in full, but for which reads finds
-    nothing, is not read."""
-    return "this tool's installer for its chip (ESP8266) is not published yet"
+    nothing, is not read: the published installer could not be used (the
+    log says why: a file missing, or not the one firmware.json pins)."""
+    return "this tool's installer for its chip (ESP8266) could not be used"
 
 
 def answers(host: str) -> bool:

@@ -47,10 +47,11 @@ the same in both, which the update checks.
 **The bridge** changes only when its source in `firmware/helper` does, as a new
 version. `python3 tools/repo/update_firmware.py esp32c3 bridge` publishes the
 ESP32-C3's, wrapped for the S60's stock updater, `esp32 bridge` the
-classic ESP32's, and `bk7238 bridge` the BK7238's, which a Beken device's
+classic ESP32's, `bk7238 bridge` the BK7238's, which a Beken device's
 stock updater takes as it took the interim OpenBeken of releases before
-4.0.0. Each is built in Docker and replaces the file before it in
-`artifacts/`. The classic ESP32's other parts are `esp32 tasmota` (its
+4.0.0, and `esp8266 bridge` the ESP8266's, a file for each of its links
+(`firmware/helper/esp8266/build.sh`). Each is built in Docker and replaces
+the files before it in `artifacts/`. The classic ESP32's other parts are `esp32 tasmota` (its
 official Tasmota files, pinned from the release the ESP32-C3's are),
 `esp32 template` (its settings template), `esp32 tables` (Sonoff's
 partition tables, each from a real device's sector, `--table-from`) and
