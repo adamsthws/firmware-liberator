@@ -177,8 +177,9 @@ def _back_up(ctx: Context, mac: str, read: Callable[[Callable[[int, int], None]]
         region = _read_region_with_retries(ctx, read, answers)
     except OSError as exc:
         output.progress_clear()
-        # Not asked about, as an Espressif backup that fails is: a Beken device
-        # keeps this data.
+        # Not asked about, unlike a Sonoff backup on an Espressif device that
+        # fails (asked, or an unattended run stopped: installer.read_in_rounds):
+        # a Beken device keeps this data, so going on loses none of it.
         output.tell(f"    The device's data could not be read ({exc}); going on without a backup. "
                     "The device keeps it.")
         output.say("    A later run that installs OpenBeken, or starts from it, tries the backup again.")

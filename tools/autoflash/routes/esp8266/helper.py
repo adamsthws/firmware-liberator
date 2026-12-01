@@ -24,7 +24,7 @@ import re
 import time
 from typing import Any, Callable, TYPE_CHECKING
 
-from tools.autoflash import (helper_protocol, hostsys, kinds, output, plans, prompts, records, run_record, runs,
+from tools.autoflash import (helper_protocol, hostsys, kinds, output, plans, records, run_record, runs,
                              setup_network)
 from tools.autoflash.errors import Abort
 from tools.autoflash.helper_protocol import Helper
@@ -143,37 +143,32 @@ AFTER_BACKUP = ("L1", "W1")
 # over Sonoff's firmware: a backup kept, this run or before; none wanted
 # (--no-backup); or one of those steps begun already, past this check.
 WRITE_OVER_SONOFF = ("saved", "existing", "not wanted", "not taken")
-# Set where the person answered "Carry on without a backup" (installer.backup_failed).
-WITHOUT_BACKUP = "backup_waived"
+# Why an ESP8266 stops without its backup, attended or not: there is no way
+# back to Sonoff's firmware without the device's own backup, as the chip seal
+# at 0xF8000 binds it to its chip (routes.esp8266.sonoff_without_backup gives
+# none). Where the Espressif route would go on - an installer that cannot
+# read, say - this one stops too.
+NO_WAY_BACK = "an ESP8266 has no way back to it without its own backup"
 
 
 def backed_up_or_waived(ctx: Context) -> bool:
-    """Whether Sonoff's firmware may be written over: on an ESP8266 there is no
-    way back to it without the device's own backup, as the chip seal at
-    0xF8000 binds it to its chip (routes.esp8266.sonoff_without_backup gives
-    none). Only a backup kept, or the person's own choice to go without one:
-    --no-backup, or the answer at a backup that would not come."""
-    if ctx.state.input("backup_outcome") in WRITE_OVER_SONOFF or ctx.state.input(WITHOUT_BACKUP):
-        return True
-    return bool(getattr(getattr(ctx, "args", None), "no_backup", False))
+    """Whether Sonoff's firmware may be written over (NO_WAY_BACK): only a
+    backup kept, or the person's own choice to go without one
+    (installer.waived_backup)."""
+    from tools.autoflash.routes.espressif import installer   # it builds on the shared steps
+    return ctx.state.input("backup_outcome") in WRITE_OVER_SONOFF or installer.waived_backup(ctx)
 
 
 def stopped_without_backup(ctx: Context) -> Abort:
     """The stop before anything writes over Sonoff's firmware with no backup of
-    it: where the installer is, and where Sonoff's firmware starts after a
-    power cycle, as N1 found it - the installer selected it again as it
-    started (layout_startup), and nothing has written over it since."""
+    it (installer.stopped_without_backup, every family's): a power cycle
+    offered back to it where the installer said at N1 that Sonoff's firmware
+    is its fallback - selected again as it started (layout_startup), and
+    nothing has written over it since. N1's word, not the installer's now:
+    L1 and W1 stop here too, before reaching it."""
+    from tools.autoflash.routes.espressif import installer   # it builds on the shared steps
     found = (ctx.state.data.get("steps", {}).get("N1", {}).get("result") or {})
-    where = found.get("link", "its own link")
-    if found.get("sonoff_next"):
-        back = (f"The installer is in {where}, Sonoff's firmware untouched in {found.get('sonoff_in')}: switch the "
-                "device off and on to go back to it, or")
-    else:
-        back = (f"The installer is in {where}, Sonoff's firmware untouched, though the installer did not say it "
-                "starts after a power cycle:")
-    return Abort("its Sonoff firmware was not backed up, and an ESP8266 has no way back to it without its own "
-                 f"backup, so nothing was written over it. {back} run this again to try the backup again "
-                 "(--no-backup goes on without one)")
+    return installer.stopped_without_backup(NO_WAY_BACK, bool(found.get("sonoff_next")))
 
 
 def read_flash(host: str, kept: dict[int, bytes]) -> bytes:
@@ -260,8 +255,6 @@ def back_up_stock(ctx: Context, host: str) -> str:
     # run stops before anything writes over Sonoff's firmware (step_backup).
     read = installer.read_in_rounds(ctx, host, read_flash, "B4")
     if isinstance(read, str):
-        if read == "failed" and not prompts.UNATTENDED:
-            ctx.state.set_input(WITHOUT_BACKUP, True)   # "Carry on without a backup", the person's answer
         return read
     host, flash = read
     return keep_backup(ctx, host, flash)

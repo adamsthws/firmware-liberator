@@ -937,42 +937,59 @@ class StockBackupTests(unittest.TestCase):
         self.back_up(self.failing() + [self.dump], answers=(0,))
         self.assertIn("stock_backup", self.inputs)
 
-    def test_an_unattended_run_stops_rather_than_go_on_without(self):
-        # A Sonoff backup cannot be made again once its firmware is written
-        # over: only the person chooses to go on without one (issue #26).
-        from tools.autoflash import errors
-        with mock.patch.object(prompts, "UNATTENDED", True), \
-                self.assertRaises(errors.Abort) as stopped:
-            self.back_up(self.failing(), answers=())
-        said = str(stopped.exception)
-        self.assertNotIn("stock_backup", self.inputs)
-        self.assertNotIn("backup_outcome", self.inputs)
-        self.assertIn("run this again to try the backup again", said)
-        self.assertIn("switch the device off and on to go back to Sonoff's firmware", said)
-        self.assertIsNone(errors.TRANSIENT_RE.search(said), "not tried again as the network's")
-        from tools.autoflash import failures
-        self.assertEqual(failures.classify(said), "backup")
-
-    def test_unattended_from_a_move_it_says_nothing_of_a_power_cycle(self):
-        # A move's installer starts again after one, not Sonoff's firmware.
-        from tools.autoflash import errors, run_record
-        self.inputs[run_record.CAME_FROM] = "tasmota"
-        with mock.patch.object(prompts, "UNATTENDED", True), \
-                self.assertRaises(errors.Abort) as stopped:
-            self.back_up(self.failing(), answers=())
-        self.assertNotIn("off and on", str(stopped.exception))
-
-    def test_unattended_the_stage_stops_before_the_layout_is_judged(self):
+    def stopped_unattended(self, sonoff_next=True):
+        """C3 run unattended on a backup that will not come: the stop."""
         from tools.autoflash import errors
         self.ctx.state.status = lambda step: "pending"
         with mock.patch.object(installer, "reach_bridge", return_value="192.0.2.51"), \
              mock.patch.object(dump_stock_flash, "read_dump", side_effect=OSError("timed out")), \
+             mock.patch.object(installer, "sonoff_next", return_value=sonoff_next), \
              mock.patch.object(prompts, "UNATTENDED", True), \
              mock.patch.object(prompts, "ask_choice", side_effect=AssertionError("not asked")), \
-             mock.patch.object(output, "say"), self.assertRaises(errors.Abort):
+             mock.patch.object(output, "say"), self.assertRaises(errors.Abort) as stopped:
             installer.step_backup(self.ctx)
+        return str(stopped.exception)
+
+    def test_an_unattended_run_stops_rather_than_go_on_without(self):
+        # A Sonoff backup cannot be made again once its firmware is written
+        # over: only the person chooses to go on without one (issue #26).
+        from tools.autoflash import errors, failures
+        said = self.stopped_unattended()
+        self.assertNotIn("stock_backup", self.inputs)
+        self.assertEqual(said, str(installer.stopped_without_backup(installer.UNATTENDED_NEVER_WITHOUT, True)))
+        self.assertIn("run this again to try the backup again", said)
+        self.assertIn("switch the device off and on to go back to Sonoff's firmware", said)
+        self.assertIsNone(errors.TRANSIENT_RE.search(said), "not tried again as the network's")
+        self.assertEqual(failures.classify(said), "backup")
+
+    def test_it_leaves_the_run_as_b4_does(self):
+        # The outcome recorded, and no choice of the person's: the same run
+        # state as an ESP8266's stop at B4.
+        self.stopped_unattended()
+        self.assertEqual(self.inputs["backup_outcome"], "failed")
+        self.assertNotIn(installer.WITHOUT_BACKUP, self.inputs)
+
+    def test_a_power_cycle_is_offered_only_where_the_installer_says_sonoff_starts_next(self):
+        # A move's installer, say, falls back to itself, not Sonoff's firmware.
+        self.assertNotIn("off and on", self.stopped_unattended(sonoff_next=False))
+
+    def test_unattended_the_stage_stops_before_the_layout_is_judged(self):
+        self.stopped_unattended()
         self.layout_checked.assert_not_called()
-        self.assertNotIn("backup_outcome", self.inputs)
+
+    def test_the_persons_choice_to_go_without_is_kept_and_not_stopped_at(self):
+        self.ctx.state.status = lambda step: "pending"
+        with mock.patch.object(installer, "reach_bridge", return_value="192.0.2.51"):
+            self.back_up(self.failing(), answers=(1,))
+        self.assertTrue(self.inputs[installer.WITHOUT_BACKUP])
+        self.assertTrue(installer.waived_backup(self.ctx))
+
+    def test_sonoff_next_is_the_installers_fallback(self):
+        from tools.autoflash.routes.espressif import helper
+        with mock.patch.object(installer, "reach_bridge", return_value="192.0.2.51"), \
+                mock.patch.object(helper, "fallback_is_sonoff", side_effect=[True, OSError("timed out")]):
+            self.assertTrue(installer.sonoff_next(self.ctx))
+            self.assertFalse(installer.sonoff_next(self.ctx), "not answering: no promise")
 
     def test_rounds_that_read_on_further_are_not_counted(self):
         # Each try goes on from where the last stopped (kept): a backup that
