@@ -69,9 +69,12 @@ from tools.repo import cpu_load, emulator_buttons, emulator_instances, emulator_
 EMULATORS = {
     "espressif": {"image_workflow": "emulator-image.yml", "image_tag": "tools/espressif/emulator/image.sh tag",
                   "image_name": "autoflash-emu", "published_variable": "AUTOFLASH_EMU_PUBLISHED"},
-    "beken": {"image_workflow": "beken-emulator-image.yml", "image_tag": "tools/beken/emulator/image.sh tag",
-              "image_name": "autoflash-beken-emu", "published_variable": "AUTOFLASH_BEKEN_EMU_PUBLISHED"},
+    "beken": {"image_workflow": "bekensim-emulator-image.yml", "image_tag": "tools/bekensim/image.sh tag",
+              "image_name": "autoflash-bekensim-emu", "published_variable": "AUTOFLASH_BEKENSIM_EMU_PUBLISHED"},
 }
+# The emulator a family's devices run on, where it is kept outside the
+# family's folder: the Beken emulator's is bekensim.
+ENGINE_FOLDERS = {"beken": ("tools/bekensim/",)}
 # What every device's conversion runs on, whichever changed: devices/shared-esphome/
 # is in every device's ESPHome.
 SHARED = ("tools/autoflash/", "tools/ewelink/", "devices/shared-esphome/", "tools/repo/emulator_check.py", "artifacts/",
@@ -100,7 +103,8 @@ def affected(kind: kinds.Kind, changed: list[str]) -> bool:
     """Whether a change to these paths could change how `kind` converts."""
     family = family_of(kind)
     # A chip's folder holds what every device on it shares.
-    own = (f"devices/{kind.key}/", f"devices/{kind.chip}/", f"tools/{family}/", *SHARED)
+    own = (f"devices/{kind.key}/", f"devices/{kind.chip}/", f"tools/{family}/", *ENGINE_FOLDERS.get(family, ()),
+           *SHARED)
     return any(path.startswith(own) for path in changed)
 
 

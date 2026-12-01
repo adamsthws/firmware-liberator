@@ -1418,10 +1418,12 @@ other BK7238 self-tests that drive Timers 4 and 5 at their own rates.
 **On bekensim, no Timer 5 to raise.** In the C++ emulator (`tools/bekensim/`)
 Sonoff's firmware joins the home Wi-Fi, comes online at the stub and takes an
 update with its gate, its Wi-Fi and its trust anchor answered alone: no raise of
-Timer 5's status. Raised on every tick, as the Python tools raise it, it resets
-the device by its watchdog there. So the bekensim engine's hooks
-(`tools/beken/emulator/stock_hooks.py`) leave Timer 5 alone; the button's long
-press, which needs `bk_timer`'s thread, is still to be tried on bekensim.
+Timer 5's status. Raised on every tick, as the Python emulator's tools raised
+it, it resets the device by its watchdog there. So the hooks
+(`tools/beken/emulator/stock_hooks.py`) leave Timer 5 alone, and bekensim
+raises Timer 5 on its slow tick itself (its patch 0039): `bk_timer`'s thread
+runs at half the chip's rate, so a long press of the button, which it times,
+takes twice as long there.
 
 That thread does more than the button: it drives the BL0937's SEL (P24) and
 reads the meter's PWM captures. Without it, on bekensim, the firmware confirms

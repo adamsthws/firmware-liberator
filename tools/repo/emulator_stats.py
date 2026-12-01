@@ -218,28 +218,28 @@ def firmware(device: str) -> dict[str, str]:
     return found
 
 
-# A family whose emulator runs on either of two engines while it moves from
-# one to the other: the setting that chooses (as its emulator's script reads
-# it, empty the default), the default, and each other engine's image.sh.
-ENGINES = {"beken": ("AUTOFLASH_BEKEN_EMU_ENGINE", "python", {"bekensim": "tools/bekensim/image.sh"})}
+# Where a family's emulator image is built from another folder than its own
+# (tools/<family>/emulator/): the Beken emulator runs on bekensim's image.
+IMAGE_SH = {"beken": "tools/bekensim/image.sh"}
+# The engine a family's emulator runs on, where its runs have been on more
+# than one: the Beken emulator's ran on the Python BekenEmulator ("python")
+# until bekensim replaced it, and a results row names its engine so a
+# comparison of two batches says which each ran on (tools/repo/fault_compare.py).
+ENGINES = {"beken": "bekensim"}
 
 
 def engine(family: str) -> str | None:
-    """The engine `family`'s emulator runs on here (ENGINES); None for a
-    family with only one."""
-    if family not in ENGINES:
-        return None
-    setting, default, _ = ENGINES[family]
-    return os.environ.get(setting) or default
+    """The engine `family`'s emulator runs on (ENGINES); None for a family
+    that has only ever had one."""
+    return ENGINES.get(family)
 
 
 def image(family: str) -> str | None:
-    """The tag of `family`'s emulator image as this checkout builds it
-    (tools/<family>/emulator/image.sh tag, a hash of what it is built from;
-    on another engine, that engine's image.sh's): so runs before and after a
-    change to the emulator, or on each engine, can be told apart."""
-    others = ENGINES[family][2] if family in ENGINES else {}
-    return _tag(others.get(engine(family) or "", f"tools/{family}/emulator/image.sh"))
+    """The tag of `family`'s emulator image as this checkout builds it (its
+    image.sh's tag, a hash of what it is built from: IMAGE_SH, or
+    tools/<family>/emulator/image.sh): so runs before and after a change to
+    the emulator can be told apart."""
+    return _tag(IMAGE_SH.get(family, f"tools/{family}/emulator/image.sh"))
 
 
 @functools.cache

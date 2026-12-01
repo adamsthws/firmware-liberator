@@ -1,9 +1,8 @@
 """The emulated Beken device's state folder, and what a boot of it follows
-there, whichever engine runs it: its flash, its power switch, its home
-Wi-Fi's router, the station on its own network, and why a boot ends.
-device.py's Device runs it on the Python emulator, device_bekensim.py's on
-bekensim; each gives the hooks at the end of Device its own way. Standard
-library only: no emulator here.
+there: its flash, its power switch, its home Wi-Fi's router, the station on
+its own network, and why a boot ends. device_bekensim.py's Device runs it on
+bekensim, giving the hooks at the end of Device on bekensim's control port.
+Standard library only: no emulator here.
 """
 from __future__ import annotations
 
@@ -24,7 +23,7 @@ KIND = os.environ.get("AUTOFLASH_BEKEN_EMU_FLASH_DEVICE") or "sonoff-s61"
 # The home access point's MAC.
 PEER_MAC = b"\x02\x00\x00\x00\x00\x01"
 # The device's time held to the wall's (DEVICE_WALL_CLOCK=0 lets it run
-# free, to compare): device.py's hold_to_wall, bekensim's --hold-clock.
+# free, to compare): bekensim's --hold-clock.
 WALL_CLOCK = os.environ.get("DEVICE_WALL_CLOCK", "") != "0"
 # How often net.log has the device's time beside the wall's, in wall seconds.
 CLOCK_LOG_EVERY = 60.0
@@ -52,10 +51,8 @@ def write(path: Path, text: str) -> None:
 
 
 class Device:
-    """The device's state folder and what it follows there, for both engines:
-    device.py's on the Python emulator, and device_bekensim.py's, which give
-    the hooks at the end their own way."""
-
+    """The device's state folder and what it follows there; the hooks at the
+    end are the emulator's (device_bekensim.py)."""
 
     def __init__(self, state: Path, tap: str, own_tap: str | None = None):
         self.state, self.tap, self.own_tap = state, tap, own_tap
@@ -134,8 +131,8 @@ class Device:
     def watch(self) -> str:
         """Why the boot ends, looked at every LOOK_EVERY seconds once the router
         and the air are followed: stopped, switched off, restarted or halted,
-        the first of them that holds, in that order. (An engine whose device
-        has gone may raise OSError following them: device_bekensim.py's.)"""
+        the first of them that holds, in that order. (device_bekensim.py's
+        hooks raise OSError following them once bekensim has gone.)"""
         logged = started = time.monotonic()
         while True:
             time.sleep(LOOK_EVERY)
@@ -156,7 +153,7 @@ class Device:
                     self.netlog.append("[clock] the device's time %.1f s, the wall's %.1f s"
                                        % (seconds, logged - started))
 
-    # Each engine's own.
+    # The emulator's own (device_bekensim.py).
 
     def switch_router(self, on: bool, password: str, renewed: bool) -> None:
         """The access point on the air with `password`, or off it; `renewed`,
@@ -178,8 +175,8 @@ class Device:
         raise NotImplementedError
 
     def device_seconds(self) -> float | None:
-        """The device's time, for the [clock] line; None where the engine logs
-        it itself (hold_to_wall, here)."""
+        """The device's time, for the [clock] line; None where the emulator
+        logs it itself."""
         return None
     def run(self) -> None:
         self.prepare()

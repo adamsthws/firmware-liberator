@@ -193,8 +193,8 @@ copy of what is shared.
   runs it); `tools/repo/` is the repository's own plumbing.
 - `tools/espressif/` and `tools/beken/` hold each chip family's tooling, its
   emulator in `emulator/` (the ESP8266's in `tools/espressif/emulator/esp8266/`).
-- `tools/bekensim/` is the emulator the ESP8266's is built on, and the Beken
-  one is to move to: its pin, this project's patches and its image
+- `tools/bekensim/` is the emulator the ESP8266's and the Beken one are
+  built on: its pin, this project's patches and its image
   (`autoflash-bekensim-emu`), kept apart from both families as both use it.
 - `tools/ewelink/` talks to eWeLink whatever the chip; its `stub_cloud/` is
   the stand-in both emulators use.

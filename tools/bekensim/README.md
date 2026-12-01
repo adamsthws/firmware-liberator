@@ -4,15 +4,16 @@ bekensim is [BekenEmulator](https://github.com/openshwprojects/BekenEmulator)'s
 C++ rewrite: its own ARM, Thumb and Xtensa interpreters, Beken and Espressif
 chips, no libraries beyond the C++ standard library. The ESP8266 emulator
 ([tools/espressif/emulator/esp8266/](../espressif/emulator/esp8266/README.md))
-is built on it, and the Beken emulator is to move to it from upstream's Python
-one ([why not yet](../beken/emulator/README.md#upstreams-c-rewrite)). So its
-pin, this project's patches and its image are here, apart from both families.
+and the Beken emulator ([tools/beken/emulator/](../beken/emulator/README.md))
+are built on it, the Beken one since it replaced upstream's Python emulator
+([why](../beken/emulator/README.md#the-python-engine-retired)). So its pin,
+this project's patches and its image are here, apart from both families.
 
 ## The image
 
 `autoflash-bekensim-emu` (`image.sh`, `bekensim-emu.Dockerfile`) is one image
 for both chips: the ESP8266 emulator's `esp8266-emu.sh` runs it, and so does
-the Beken emulator's bekensim engine. Its tag hashes `UPSTREAM`, `patches/`
+the Beken emulator's `beken-emu.sh`. Its tag hashes `UPSTREAM`, `patches/`
 and the Dockerfile; it is built by the script every emulator image shares
 ([tools/repo/emulator_image.sh](../repo/emulator_image.sh)) and published by
 `bekensim-emulator-image.yml`. Besides bekensim it holds only what a device's
@@ -20,14 +21,16 @@ container and a computer beside it run: Python's standard library, the home
 router (iproute2, iptables, dnsmasq), and for a Beken device openssl,
 ca-certificates, ping and busybox's udhcpc. No firmware and no ROM is in it.
 
-The image is published only once its source release ([the pin](#the-pin)) is,
-and that waits while the patches are offered upstream. Until then the workflow
-builds nothing and passes, saying so in its summary, and a computer builds the
-image itself from the archive `image.sh source captures/emulation/cache` makes.
-To publish it, make the archive with `image.sh source DIR` and publish it as
-the release `image.sh release` names
-(`gh release create "$(tools/bekensim/image.sh release)" DIR/<archive>`), then
-run the workflow (`gh workflow run bekensim-emulator-image.yml`).
+Its source release ([the pin](#the-pin)) is published, so the workflow
+builds and publishes the image for each tag pushed, and any computer can
+build it, downloading the archive. A new pin's release is published before
+the pin is pushed: until it is, the workflow builds nothing and passes,
+saying so in its summary, and a computer builds the image only from the
+archive `image.sh source captures/emulation/cache` makes. To publish it,
+make the archive with `image.sh source DIR` and publish it as the release
+`image.sh release` names
+(`gh release create "$(tools/bekensim/image.sh release)" DIR/<archive>`),
+then run the workflow (`gh workflow run bekensim-emulator-image.yml`).
 
 ## The pin
 
@@ -150,9 +153,8 @@ function in `eagle.rom.addr.v6.ld`.
 ### The air and the network (both chips)
 
 The Python emulator's patches 0005-0007 (a TAP device, several peers,
-unheard frames) are ported here, chip-neutral, so the Beken image takes
-them as it is when it moves; the ESP backend uses them, and the Beken
-backend from 0028 and 0029.
+unheard frames) are ported here, chip-neutral: the ESP backend uses them,
+and the Beken backend from 0028 and 0029.
 
 - **`0013-wifi-handshake-as-an-ap-runs-it`**: message 1 of the four-way
   handshake sent again, a second apart, four times (an ESP8266 station drops
@@ -206,9 +208,9 @@ backend from 0028 and 0029.
 
 ### The Beken chip (BK7238)
 
-What the Beken emulator needs to move here from upstream's Python
-emulator ([why](../beken/emulator/README.md#upstreams-c-rewrite)), each the
-counterpart of one of that emulator's patches.
+What the Beken emulator needed to move here from upstream's Python
+emulator ([why](../beken/emulator/README.md#the-python-engine-retired)), each
+the counterpart of one of that emulator's patches where it had one.
 
 - **`0023-beken-flash-through-the-store-size-answered`** (Python's
   0003): the stock bootloader applies an update to its own flash. Each
@@ -284,7 +286,7 @@ counterpart of one of that emulator's patches.
   `bk_timer` runs at 500 Hz, half the chip's rate, so what the firmware
   times by it takes twice as long: a long press to be one, and, with the
   relay off, the meter's 0 W, about 8.4 s after the switch
-  ([why](../beken/emulator/README.md#the-bekensim-engine)).
+  ([why](../beken/emulator/README.md#the-devices-board-boardpy)).
 
 ### The firmware's hooks (both chips)
 
