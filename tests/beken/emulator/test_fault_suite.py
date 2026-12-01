@@ -316,6 +316,13 @@ class EndChecksTests(unittest.TestCase):
         self.assertEqual(fault_suite.meter_demand({}), fault_verdicts.CONFIRMS)
         self.assertEqual(fault_suite.meter_demand({"inputs": {}}), fault_verdicts.CONFIRMS)
 
+    def test_back_on_sonoffs_firmware_its_meter_must_confirm_the_switch_too(self):
+        """Read through the stub's eWeLink: the S61's firmware reads 0 W about
+        5 s after a switch off since bekensim's Timer 5 counts its period."""
+        unchanged = "Switches (meter unchanged)"
+        self.assertEqual(self.result("True", relay=unchanged, route="openbeken>sonoff")["verdict"], "FAIL-CHECKS")
+        self.assertEqual(self.result("True", route="openbeken>sonoff")["verdict"], "PASS")
+
     def test_its_tls_handshakes_keep_their_margin_of_the_firmwares_20_s(self):
         def stub(*seconds):
             return "".join(["10:00:00.000 198.18.62.51:1025 -> GET /dispatch/device HTTP/1.1\n",

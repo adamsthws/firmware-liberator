@@ -3809,7 +3809,8 @@ class Scenario:
                     or REPORT_IDENTITY.findall(last_run)
                     if "nothing to convert" not in results[-1][1] else None)
         outcomes = fault_verdicts.run_outcomes(self.state / "work/captures", self.started)
-        checks = (fault_verdicts.checks_problem(logs[-1][2], target_final, fault_verdicts.meter_demand(DEVICE),
+        checks = (fault_verdicts.checks_problem(logs[-1][2], target_final,
+                                                fault_verdicts.meter_demand(DEVICE, target_final, "espressif"),
                                                 outcomes[-1] if outcomes else None,
                                                 fault_verdicts.known_miss(DEVICE, target_final, self.serial_text()))
                   if converted and logs else None)

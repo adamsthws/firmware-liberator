@@ -77,14 +77,31 @@ PASSING = {"tasmota": PASSED, "esphome": PASSED, "openbeken": PASSED, "sonoff": 
 CONFIRMS, READS = "confirms the switch", "has readings"
 
 
-def meter_demand(kind: kinds.Kind | None) -> str | None:
+# The (chip family, kind) pairs whose emulator leaves the meter out of a run
+# back to Sonoff's firmware, where the check reads it through the stub's
+# eWeLink. The Beken emulator's S61 reads it as a chip does since bekensim's
+# Timer 5 counts its period (its 0040): 0 W about 5 s after a switch off. The
+# Espressif emulator's S60 on Sonoff's firmware has been seen reading 0 V
+# and 0 W with the relay on (a run of 19 November 2026), so its suites do not
+# hold it to the switch until that is looked into. The Dual R3's Sonoff
+# firmware answers the request for its readings (relay.ask_readings) with
+# 400, on every run back to it (esphome>sonoff and tasmota>sonoff at R2, 1
+# December 2026), so the check says its meter "not checked": the firmware's
+# answer, not the emulated meter's. The POW Elite and the POWCT are held to
+# theirs: their meters read right there.
+SONOFF_METER_LEFT_OUT = frozenset({("espressif", "sonoff-s60"), ("espressif", "sonoff-dualr3")})
+
+
+def meter_demand(kind: kinds.Kind | None, firmware: str | None = None, family: str | None = None) -> str | None:
     """What a run's check of a device of `kind` must find of its meter
-    (CONFIRMS or READS); None for a kind with no meter, or none known.
+    (CONFIRMS or READS); None for a kind with no meter, or none known, or on
+    Sonoff's `firmware` in a `family` that leaves that kind's out there
+    (SONOFF_METER_LEFT_OUT).
 
     A Dual R3 with a BL0930 reads nothing on a real device, but the emulator
     gives it the CSE7761 its template wires, so it is held to confirming the
     switch as any other."""
-    if kind is None or not kind.has_meter:
+    if kind is None or not kind.has_meter or (firmware == "sonoff" and (family, kind.key) in SONOFF_METER_LEFT_OUT):
         return None
     # The POWCT's clamp is on the cable it measures, not behind its relay.
     return READS if kind.key in espressif_board.CLAMPS else CONFIRMS
@@ -242,7 +259,7 @@ def checks_problem(log: str, firmware: str, meter: str | None = None, outcome: d
     switch". None when they passed, or the run gave no report (a device already
     on the firmware asked for has nothing to check). `meter`: what the check
     must also find of the emulated device's meter (meter_demand), where it
-    reads one - on every firmware but Sonoff's.
+    reads one.
 
     Read from the run's own outcome (`outcome`, its last line of
     fault_verdicts.run_outcomes, which a run that reported wrote as it did),
@@ -270,7 +287,7 @@ def checks_problem(log: str, firmware: str, meter: str | None = None, outcome: d
         return f"Checks passed: {answer}; {said}"
     # A device that drives a motor is not switched (report.check_motor), so
     # its meter has no switch to show.
-    if meter is None or firmware == "sonoff" or (relay or "").lower() == report.MOTOR_MODE:
+    if meter is None or (relay or "").lower() == report.MOTOR_MODE:
         return None
     said += f"; Power meter: {read or 'not said'}" + (f"\n    {miss}" if miss else "")
     if meter == CONFIRMS and not confirms:

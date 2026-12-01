@@ -17,8 +17,8 @@ emulator through Unicorn (archive/s61-research/cloud_online.py's StockHooks).
 - app-start: "[device] the app starts: Sonoff's firmware", or another
   firmware's line where none of them is there.
 
-Timer 5's kick is not here: bekensim raises Timer 5 on the slow tick itself
-(the fork's 0039), and its every-tick status reset the device by its watchdog.
+Timer 5's kick is not here: bekensim's Timer 5 counts its own period (the
+fork's 0040), and its every-tick status reset the device by its watchdog.
 
 The rules are made for each app this boot can start: the one there, and one
 staged in the download slot, which the bootloader installs first.

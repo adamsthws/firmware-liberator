@@ -1,0 +1,290 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Adam Matthews <52178922+adamsthws@users.noreply.github.com>
+Date: Tue, 1 Dec 2026 16:00:00 +0000
+Subject: [PATCH] beken: the BK7238's CPU runs at twice the model's clock
+
+The emulated CPU counts 1 device unit an ARM instruction and 0.42 a Thumb
+one, 5 million units a device second: it runs a chip's code about ten
+times slower than the chip does. Sonoff's S61 firmware runs its bk_timer
+thread (the BL0937 meter's SEL and captures, the button) on Timer 5 at
+1 ms, and each of its ticks costs about 1,080 units of the firmware's own
+work: the interrupt's entry and dispatch, FreeRTOS's switch to the thread
+and back, the thread's timers. At the model's clock that is a fifth of
+the device's time, and the firmware's TLS handshake with its cloud took
+21.9 s, past the 20 s its websocket's connect timer allows.
+
+Each chip now has a CPU speed (Chip::cpu_speed), how many times the
+model's clock it runs; an executed instruction counts 1/cpu_speed of its
+units (BekenEmulator::insn_units), so a 0.2 ms chunk runs that many times
+the instructions. Every device time - the slow tick, the timers, the
+UART, the radio, the meter - is kept in units and is as it was. The
+BK7238's is 2 (ARM 0.5, Thumb 0.21), still about five times slower than
+a chip. With Timer 5 at its own 1 ms, Sonoff's handshake then takes
+8.7 s; from 1.5 (12.0 s) and 2.5 (6.7 s, predicted) 2 is the middle:
+the handshake under half its timeout, a host at 1.5-2 times what it
+needs. The other chips keep the model's clock: at twice it, upstream's
+self-tests moved BK7231M, BK7231N and BK7231T cases in behaviour (BLE
+advertising, an RTC wake, a snapshot's resume).
+
+On the BK7238 two of upstream's cases print an earlier boot time, and
+are re-recorded in tests/testcase_moved.cpp: the Zengge ZJ21413's and
+XGD-NZ-002's BRMT task starts at 1742 and 1782 ms. The Zengge ZJ21412
+bulb, a known failure (it asked to advertise before its BLE host was
+ready), now advertises, in four runs of four, so it is no longer listed.
+
+test_cpu_speed (test_chips.cpp) fails without it.
+---
+ src/beken/chips.cpp        | 25 +++++++++++++++++++------
+ src/beken/chips.h          |  3 +++
+ src/beken/emulator.h       |  5 +++++
+ src/beken/emulator_run.cpp | 26 ++++++++++++++++----------
+ tests/beken/test_chips.cpp | 27 +++++++++++++++++++++++++++
+ tests/testcase_moved.cpp   | 24 ++++++++++++------------
+ 6 files changed, 82 insertions(+), 28 deletions(-)
+
+diff --git a/src/beken/chips.cpp b/src/beken/chips.cpp
+index e62d369..3db6fba 100644
+--- a/src/beken/chips.cpp
++++ b/src/beken/chips.cpp
+@@ -11,7 +11,8 @@ static const Chip CHIP_BK7231 = {
+     0x00400000u, 1 * MIB,
+     0, 0,
+     "v1", "v1", "v1", "v1", "v2", "", "v1", "v1",
+-    false, false, false, false
++    false, false, false, false,
++    1
+ };
+ 
+ static const Chip CHIP_BK7231U = {
+@@ -22,7 +23,8 @@ static const Chip CHIP_BK7231U = {
+     0x00400000u, 1 * MIB,
+     0, 0,
+     "v1", "v1", "v1", "v1", "v2", "", "v1", "v1",
+-    false, false, false, false
++    false, false, false, false,
++    1
+ };
+ 
+ static const Chip CHIP_BK7231N = {
+@@ -33,7 +35,8 @@ static const Chip CHIP_BK7231N = {
+     0x00400000u, 1 * MIB,
+     0, 0,
+     "v1", "v1", "v1", "v1", "v2", "", "v1", "v1",
+-    false, false, false, false
++    false, false, false, false,
++    1
+ };
+ 
+ static const Chip CHIP_BK7238 = {
+@@ -48,7 +51,15 @@ static const Chip CHIP_BK7238 = {
+      * (ESPHome, this project's helper) keeps its FreeRTOS tick on Timer 0,
+      * which never fired, so the first delay() never returned. Timer 3, where
+      * the stock SDK and OpenBeken keep theirs, keeps the fixed tick. */
+-    false, false, false, true
++    false, false, false, true,
++    /* Its CPU at twice the model's clock (ARM 0.5 device units an
++     * instruction, Thumb 0.21): the model runs a chip's code about ten times
++     * slower than the chip, and Sonoff's S61 firmware, its bk_timer thread
++     * raised at its own 1 ms (Timer 5), then took 21.9 s over the TLS
++     * handshake its websocket's connect timer allows 20 s; at twice the
++     * clock it takes 8.7 s. The other chips keep the model's clock: at twice
++     * it, upstream's self-tests moved cases of theirs in behaviour. */
++    2
+ };
+ 
+ static const Chip CHIP_BK7252 = {
+@@ -59,7 +70,8 @@ static const Chip CHIP_BK7252 = {
+     0x00400000u, 1 * MIB,
+     0x00900000u, 0x40000u,
+     "", "v1", "v1", "v1", "v1", "v1", "v2", "v2",
+-    false, true, true, false
++    false, true, true, false,
++    1
+ };
+ 
+ static const Chip CHIP_BK7252N = {
+@@ -70,7 +82,8 @@ static const Chip CHIP_BK7252N = {
+     0x00400000u, 1 * MIB,
+     0, 0,
+     "v1", "v2", "v2", "v2", "v1", "v1", "v3", "v1",
+-    true, true, false, false
++    true, true, false, false,
++    1
+ };
+ 
+ static const Chip *const ALL_CHIPS[] = {
+diff --git a/src/beken/chips.h b/src/beken/chips.h
+index badc8f5..0c0b09c 100644
+--- a/src/beken/chips.h
++++ b/src/beken/chips.h
+@@ -41,6 +41,9 @@ struct Chip {
+     bool usb_plug_wake;         /* SCTRL_USB_PLUG_WAKEUP reports 5V present */
+     bool timer0_2_periods;      /* timer v1 whose 26 MHz group (Timers 0-2) counts to
+                                  * its programmed periods */
++    int cpu_speed;              /* how many times the model's clock the CPU runs:
++                                 * an executed instruction counts 1/cpu_speed of
++                                 * its device units (BekenEmulator::insn_units) */
+ 
+     int app_only_cpu() const
+     {
+diff --git a/src/beken/emulator.h b/src/beken/emulator.h
+index 271d837..3fab762 100644
+--- a/src/beken/emulator.h
++++ b/src/beken/emulator.h
+@@ -336,6 +336,11 @@ public:
+     /* The device's time since it was switched on, in microseconds of its own
+      * clock (SLOW_TICK_MS a SLOW_TICK_INSNS), across its resets. */
+     u64 elapsed_us() const { return (network_insn_offset_ + state.insn_count) * (SLOW_TICK_MS * 1000) / SLOW_TICK_INSNS; }
++    /* The device units an executed instruction counts, in Thumb or ARM
++     * state, at the chip's CPU speed (Chip::cpu_speed); and so how many
++     * instructions a chunk of chunk_device_insns_ units runs. */
++    double insn_units(bool thumb) const;
++    u64 chunk_insns(bool thumb) const;
+     /* Whether PIN is driven high, and whether its output driver is on (its
+      * config word's bit 3 clear: it disables it; bit 1 the level); false
+      * for no such pin. */
+diff --git a/src/beken/emulator_run.cpp b/src/beken/emulator_run.cpp
+index 6af526c..28671c9 100644
+--- a/src/beken/emulator_run.cpp
++++ b/src/beken/emulator_run.cpp
+@@ -35,9 +35,22 @@ static const u64 IDLE_MAX_SKIP = 50;
+ static const u64 IDLE_STEP_INSNS = 8;
+ static const u64 IDLE_STEP_TRIES = 64;
+ static const u64 IDLE_SCAN_INSNS = 10000000;
++/* The device units an executed instruction counts at the model's clock
++ * (Chip::cpu_speed 1): 5 million a device second. */
+ static const double CHUNK_SCALE_ARM = 1.0;
+ static const double CHUNK_SCALE_THUMB = 0.42;
+ 
++double BekenEmulator::insn_units(bool thumb) const
++{
++    return (thumb ? CHUNK_SCALE_THUMB : CHUNK_SCALE_ARM) / chip->cpu_speed;
++}
++
++u64 BekenEmulator::chunk_insns(bool thumb) const
++{
++    u64 n = (u64)py_round(chunk_device_insns_ / insn_units(thumb));
++    return n < 1 ? 1 : n;
++}
++
+ /* -------------------------------------------------------------- interrupts */
+ void BekenEmulator::ensure_vector_page()
+ {
+@@ -507,7 +520,7 @@ bool BekenEmulator::idle_step_to_open(u32 &pc, u32 &thumb, u32 cpsr, u32 lo, u32
+         if (!(((mode == 0x1F) || (mode == 0x13)) && lo <= sp && sp < hi))
+             break;
+     }
+-    state.insn_count += (u64)(real_arm * CHUNK_SCALE_ARM + real_thumb * CHUNK_SCALE_THUMB);
++    state.insn_count += (u64)(real_arm * insn_units(false) + real_thumb * insn_units(true));
+     state.last_pc = pc;
+     return ready;
+ }
+@@ -551,16 +564,9 @@ bool BekenEmulator::skip_idle(u64 step)
+ 
+ void BekenEmulator::run_chunked(u32 start)
+ {
+-    u64 device_step = chunk_device_insns_;
+-    u64 chunk_for[2];
+-    chunk_for[0] = (u64)py_round(device_step / CHUNK_SCALE_ARM);
+-    if (chunk_for[0] < 1)
+-        chunk_for[0] = 1;
+-    chunk_for[1] = (u64)py_round(device_step / CHUNK_SCALE_THUMB);
+-    if (chunk_for[1] < 1)
+-        chunk_for[1] = 1;
++    u64 chunk_for[2] = {chunk_insns(false), chunk_insns(true)};
+     u64 step_for[2][2];
+-    double scales[2] = {CHUNK_SCALE_ARM, CHUNK_SCALE_THUMB};
++    double scales[2] = {insn_units(false), insn_units(true)};
+     for (int entry = 0; entry < 2; entry++)
+         for (int e2 = 0; e2 < 2; e2++) {
+             step_for[entry][e2] = (u64)(chunk_for[entry] * scales[e2]);
+diff --git a/tests/beken/test_chips.cpp b/tests/beken/test_chips.cpp
+index 0825ca4..1337bd2 100644
+--- a/tests/beken/test_chips.cpp
++++ b/tests/beken/test_chips.cpp
+@@ -329,6 +329,32 @@ static bool test_usb_plug_wake()
+     return true;
+ }
+ 
++/* The BK7238's CPU runs at twice the model's clock: a chunk of 0.2 ms of
++ * device time runs twice the instructions, each counting half the units.
++ * The others keep the model's. The device's own times, kept in units, are
++ * as they were: ten ARM chunks are a slow tick on every chip. */
++static bool test_cpu_speed()
++{
++    for (int i = 0; i < 6; i++) {
++        const char *name = OLD_IDS[i].name;
++        bool twice = std::string(name) == "BK7238";
++        BekenEmulator *emu = make_emu(name);
++        emu->setup();
++        PT_CHECK(emu->chunk_insns(false) == (twice ? 2000u : 1000u), name);
++        PT_CHECK(emu->chunk_insns(true) == (twice ? 4762u : 2381u), name);
++        PT_CHECK(emu->insn_units(false) == (twice ? 0.5 : 1.0), name);
++        PT_CHECK(emu->insn_units(true) == (twice ? 0.21 : 0.42), name);
++        u64 last = emu->state.last_slow;
++        for (int c = 0; c < 10; c++) {
++            emu->state.insn_count += (u64)(emu->chunk_insns(false) * emu->insn_units(false));
++            A::pacing(*emu);
++        }
++        PT_CHECK(emu->state.last_slow == last + SLOW_TICK_INSNS, name);
++        delete emu;
++    }
++    return true;
++}
++
+ static bool test_snapshot_rejects_old()
+ {
+     BekenEmulator *emu_a = make_emu("BK7252");
+@@ -372,6 +398,7 @@ int chips_tests()
+         {"test_audio_block", test_audio_block},
+         {"test_i2c_v2", test_i2c_v2},
+         {"test_usb_plug_wake", test_usb_plug_wake},
++        {"test_cpu_speed", test_cpu_speed},
+         {"test_snapshot_rejects_old", test_snapshot_rejects_old},
+     };
+     int n = (int)(sizeof(tests) / sizeof(tests[0]));
+diff --git a/tests/testcase_moved.cpp b/tests/testcase_moved.cpp
+index d70da3d..64f6e0e 100644
+--- a/tests/testcase_moved.cpp
++++ b/tests/testcase_moved.cpp
+@@ -38,11 +38,14 @@ const Rerecord RERECORDED[] = {
+      * the id it gives survives. */
+     {"BK7238 Gledopto GL-SPI-206W SPI LED controller (TuyaOS 3.11.11) configures SPI pads and fast-connects",
+      "device_id=0x21128000", "ice_id=0x21128000"},
+-    /* Their BRMT task starts some 60 and 75 ms later. */
++    /* Their BRMT task starts some 670 and 810 ms sooner: the BK7238's CPU
++     * runs at twice the model's clock (Chip::cpu_speed), so the boot's work
++     * before it takes less of the device's time. Under the slow tick alone,
++     * at the model's clock, it started some 60 and 75 ms later. */
+     {"BK7238 Zengge ZJ21413 Symphony USB SPI LED (OS 8.42.4, 20240423) configures SPI and advertises IOTWF8A9",
+-     "D(BRMT) (2408) task init success", "D(BRMT) (2470) task init success"},
++     "D(BRMT) (2408) task init success", "D(BRMT) (1742) task init success"},
+     {"BK7238 Zengge Ledytech XGD-NZ-002 WB43-M5 V1.1 (OS 9.7.1, 20250107) configures PWM/SPI and advertises IOTWF829",
+-     "D(BRMT) (2588) task init success", "D(BRMT) (2664) task init success"},
++     "D(BRMT) (2588) task init success", "D(BRMT) (1782) task init success"},
+     /* 48 more bytes are free at device_init. */
+     {"BK7231T Tuya BIM8774 16A 3500W metering socket (WB2S, 1.3.5) boots dltj energy app and BLE",
+      "device_init ok  free_mem_size:67376", "device_init ok  free_mem_size:67424"},
+@@ -67,16 +70,13 @@ const Unasserted UNASSERTED[] = {
+     {0, 0}
+ };
+ 
+-/* Both are firmware races the emulated CPU's slow clock exposes, as in the
+- * Python suite under the same slow tick (SLOW_TICK_INSNS a SLOW_TICK_MS, where
+- * a chip runs twenty times as many), and turn on where the RTOS tick falls
+- * against the firmware's instructions. */
++/* A firmware race the emulated CPU's slow clock exposes, as in the Python
++ * suite under the same slow tick (SLOW_TICK_INSNS a SLOW_TICK_MS, where a
++ * chip runs twenty times as many), turning on where the RTOS tick falls
++ * against the firmware's instructions. The Zengge ZJ21412 bulb's was another
++ * (its app asked to advertise before the BLE host was ready, and never
++ * again); it advertises with the BK7238's CPU at twice the model's clock. */
+ const KnownFailure KNOWN_FAILURES[] = {
+-    /* Its app asks for its advertisement before the BLE host is ready ("ble
+-     * is not ready", "actv[0] is not created") and never asks again. Given
+-     * 10,500 instructions a tick it advertises; given 10,000 it does not. */
+-    {"BK7238 Zengge ZJ21412 BP101 RGBCCT bulb (BP5758D I2C, 20240425) boots OS 8.43.0 and calibrates",
+-     "a firmware race: its app asks to advertise before the BLE host is ready, and never again"},
+     /* After Soft_AP_start it stalls and its watchdog restarts it, again and
+      * again (19 times in 30 s). */
+     {"BL2028N Dreo fan clears BLE gate and serves its pairing AP",

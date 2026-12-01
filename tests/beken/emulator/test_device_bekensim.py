@@ -335,6 +335,38 @@ class DeviceBekensimTests(unittest.TestCase):
             self.assertIn("power off", control.asked)
             self.assertTrue(control.closed)
 
+    def test_switched_off_as_it_restarts_is_said(self):
+        """Power off landing as the firmware restarts (ESPHome, once updated):
+        the boot ends as restarted, the device stays off, and that is said, as
+        the fault suites wait for it (fault_suite.cut_power) - a cut that fired
+        was once judged NOT-FIRED. Said once, and not for a device off from
+        the start."""
+        with tempfile.TemporaryDirectory() as tmp:
+            module, emulated = self.emulated(tmp)
+            power = Path(tmp) / "power"
+            power.write_text("off\n", encoding="utf-8")
+
+            def boot():
+                power.write_text("off\n", encoding="utf-8")   # written just after it ended
+                return "restarted"
+
+            sleeps = []
+
+            def sleep(_):
+                sleeps.append(1)
+                if len(sleeps) == 2:
+                    power.write_text("on\n", encoding="utf-8")
+                if len(sleeps) == 5:
+                    emulated.stopping = True
+            with mock.patch.object(emulated, "prepare"), \
+                    mock.patch.object(emulated, "run_once", side_effect=boot) as booted, \
+                    mock.patch.object(module.device_state.time, "sleep", side_effect=sleep), \
+                    mock.patch("builtins.print") as printed:
+                emulated.run()
+            self.assertEqual(booted.call_count, 1)
+            self.assertEqual([call.args[0] for call in printed.call_args_list],
+                             ["[device] switched off; its flash is kept"])
+
     def test_options_bekensim_refuses_end_the_device_saying_so(self):
         # A --wifi-security kind it has none of, say: passed through as given,
         # bekensim's own check its only one (wifi_security_kind, before it).

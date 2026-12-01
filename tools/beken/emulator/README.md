@@ -36,7 +36,11 @@ for working on it. How to use it is in
   output to `serial.log`. It drives each boot on bekensim's control port
   (`--control`): the router switched off and on and given a new password, the
   station on the device's own network joining it while the computer is on it
-  (`station`), the buttons, and the power.
+  (`station`), the buttons, and the power. Each boot's end goes to
+  `serial.log` as `[device] restarted`, `switched off`, `halted` or `stopped`;
+  power switched off just as the firmware restarts (ESPHome once updated)
+  ends the boot as restarted, and `switched off` follows it, as the fault
+  suites wait for that line before they count a cut as made.
 - **Its time is the wall's** (bekensim's `--hold-clock`). An emulator's clock
   is its count of instructions: busy, the emulated CPU runs slower than the
   chip, and idle it skips the firmware's idle loop, so its time ran ahead of
@@ -69,9 +73,9 @@ by the code it was made from, so it keeps still under any other firmware: the
 integrity gate, the Wi-Fi EasyFlash gives, the trust anchor, the cloud dialled
 as a paired device dials it, and the `[device] the app starts: ...` line. They
 are in the state's `hooks.json`, and the control port's `hooks` counts each.
-Timer 5's kick is not among them: bekensim raises Timer 5 on the slow tick
-itself (its patch 0039), and its status forced each tick reset the device by
-its watchdog. How each was found is in
+Timer 5's kick is not among them: bekensim's Timer 5 counts its own period
+(its patch 0040), and its status forced each tick reset the device by its
+watchdog. How each was found is in
 [docs/beken-research.md](../../../docs/beken-research.md); the research
 scripts that found them on the Python emulator are in
 [archive/s61-research/](../../../archive/s61-research/).
@@ -80,7 +84,9 @@ scripts that found them on the Python emulator are in
 
 Sonoff's firmware gives its websocket 20 s to connect, its TLS handshake with
 the stub included (its connect timer, 20,000 ms of its own clock), and on the
-emulated CPU that handshake is far slower than on a chip. So the stub logs
+emulated CPU that handshake is far slower than on a chip: bekensim runs the
+BK7238 at twice its model's clock for it (its patch 0039), where it takes
+8.9-9.0 s. So the stub logs
 each handshake's time, from accepting the connection to the handshake done,
 in the device's own seconds (`stub.log`: `TLS handshake 8.9 s of the
 device's time`), asked of bekensim's control port, whose number the device
@@ -229,13 +235,12 @@ writes from `board.spec` for the device's kind.
   asked on their pages, 0.43-0.44 A and the energy rising as 100 W does.
   Sonoff's firmware reads 230.22 V, 0.43 A and 100.00 W on (switched through
   the stub's eWeLink, and asked for readings as the app asks, `uiActive`);
-  off, still 100.00 W 6 s after the switch, as the check first asks, and 0 W
-  about 8.4 s after, as its `bk_timer` runs at half the chip's rate
+  off, 0 W about 5 s after the switch, as its `bk_timer` runs at its own
+  1 ms (bekensim's 0040), so the check's first reading, 6 s after, shows it
   ([how](../../../devices/sonoff-s61/research.md#how-sonoffs-firmware-reads-the-meter));
   the check asks again while a reading does not show the switch
-  (`tools/autoflash/meter_check.py`).
-  The suites' verdicts leave out the meter of a run back to Sonoff's firmware
-  (`fault_verdicts.checks_problem`).
+  (`tools/autoflash/meter_check.py`). The suites hold it to the switch as they
+  do the others (`fault_verdicts.meter_demand`).
 - **OpenBeken's voltage dips** for a second every few seconds (212-223 V seen,
   230 V otherwise): its driver divides one window's pulses by the next
   window's length, and OpenBeken's 1 s windows are 0.83-1.05 s long, as Timer
@@ -263,8 +268,7 @@ writes from `board.spec` for the device's kind.
   `BTN_DEBOUNCE_MS`): a press held 80 ms of the device's time switched the
   relay, one held 50 ms did not, so the check holds a press longer there than
   a quick one (`HELD`, [emulator_check.py](../../repo/emulator_check.py)).
-  Sonoff's firmware times a long press by `bk_timer`, so one takes twice as
-  long as on the chip.
+  Sonoff's firmware times a long press by `bk_timer`, at its own 1 ms.
 - **Not modelled:** the chip's pulse shape and width (only the rate counts),
   or a pulse's timing within a 0.2 ms chunk.
 

@@ -119,9 +119,12 @@ driver, `bl0937b` (its ops at `0x1657e4`: open `0x41f64`, the measurement
   the power's. As the measurement zeroes the power with a current below 3 mA,
   the power reads 0 W once the current's runs are up: on the chip 4 s after
   the relay goes off, if the timer is 100 ms there (inferred, not seen on a
-  real device). Seen in the emulator (28 November 2026, both engines, the trace
-  at `0x42250` and `0x4226c`): every 8.2-8.4 s of the device's time with no
-  current, as its `bk_timer` runs at half the chip's rate there.
+  real device). Seen in the emulator (1 December 2026, the relay switched off
+  through the stub's eWeLink and the meter read every 0.8 s or so): 100 W
+  still 4.4-4.5 s after the switch, 0 W at 5.1-5.3 s, three times alike, with
+  its `bk_timer` at its own 1 ms. Before, with
+  `bk_timer` raised at half that rate, it was 8.2-8.4 s (28 November 2026, the
+  trace at `0x42250` and `0x4226c`).
 - **To the cloud** it reports `voltage` (0.01 V), `current` (0.01 A) and
   `power` (0.01 W) with its other parameters, and again while the app asks for
   readings (`uiActive`).

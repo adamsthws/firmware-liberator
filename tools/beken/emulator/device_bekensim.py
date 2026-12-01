@@ -203,9 +203,10 @@ class Device(device_state.Device):
         threading.Thread(target=self.press_buttons, args=(port, boot, done), daemon=True).start()
         return done
 
-    def run_once(self) -> None:
+    def run_once(self) -> str:
         """One boot, until the firmware restarts, the power goes off or the
-        container stops; the flash kept as it was left (--flash-persist)."""
+        container stops; the flash kept as it was left (--flash-persist). How
+        it ended, as said."""
         port = free_port()
         self.router_was = self.joins_was = None
         self.air.mkdir(exist_ok=True)
@@ -241,6 +242,7 @@ class Device(device_state.Device):
         print("[device] %s; its flash is kept" % why, flush=True)
         if why == "halted":
             time.sleep(5)   # not round again at once, should it halt at every boot
+        return why
 
     def status(self) -> dict[str, str]:
         answer = self.control.ask("status") if self.control else ""

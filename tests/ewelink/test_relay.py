@@ -301,7 +301,7 @@ class Clock:
 class Lagging(Device):
     """A meter on the live side reporting the relay as it was `lag` seconds
     before it is asked, a `load` drawn while it is on: Sonoff's S61 firmware in
-    the emulator still reads 100 W about 8.4 s after a switch off. `asks`, how
+    the emulator still reads 100 W about 5 s after a switch off. `asks`, how
     long after the last switch each reading was asked for. `stuck`, a meter
     that reads the load whatever the relay does."""
 
