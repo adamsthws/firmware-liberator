@@ -9,6 +9,7 @@ from unittest import mock
 from tests.autoflash.routes.beken.test_beken import a_context
 from tools.autoflash import detect, errors, kinds, records
 from tools.autoflash.routes import arrival
+from tools.autoflash.routes.espressif import installer
 from tools.ewelink import get_device_key
 from tests.ewelink.test_get_device_key import queued_turns, taking_turns
 
@@ -212,6 +213,27 @@ class AnsweringTests(unittest.TestCase):
         with taking_turns() as asked, mock.patch.object(arrival.ewelink_relay, "answers", side_effect=answers):
             self.assertEqual(arrival.answering(ctx, "1001234abc")[1:], (True, True))
         self.assertEqual((asked, within), (["command"], [True, True]))
+
+
+class StartedAgainTests(unittest.TestCase):
+    """The installer after its restart into what it wrote: one that answers
+    again, having gone, did not take it; one still to restart did nothing yet."""
+
+    def test_only_an_installer_back_after_going_started_again(self):
+        # Asked first, it waits for the installer to go: then back, it started again.
+        started_again = arrival.StartedAgain()
+        with mock.patch.object(installer, "bridge_answers", side_effect=[True, False, False, True]), \
+                mock.patch.object(arrival.time, "sleep") as slept:
+            self.assertEqual([started_again("192.0.2.50") for _ in range(3)], [False, False, True])
+        slept.assert_called_once_with(arrival.GOES_ASKED_EVERY)
+        # One that never goes is not waited for past GOES_WITHIN, nor said to have started again.
+        started_again = arrival.StartedAgain()
+        clock = iter(range(0, 1000, 10))
+        with mock.patch.object(installer, "bridge_answers", return_value=True), \
+                mock.patch.object(arrival.time, "sleep"), \
+                mock.patch.object(arrival.time, "monotonic", side_effect=lambda: next(clock)):
+            self.assertEqual([started_again("192.0.2.50") for _ in range(2)], [False, False])
+            self.assertTrue(started_again.answering)
 
 
 class BackOnSonoffTests(unittest.TestCase):

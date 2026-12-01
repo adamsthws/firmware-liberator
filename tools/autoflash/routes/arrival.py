@@ -73,6 +73,62 @@ class NotTaken(Exception):
     was sent was not installed, and will not be by waiting."""
 
 
+# How long the installer, asked to restart into what it wrote, may go on
+# answering before it is taken not to have gone (StartedAgain): it goes within
+# a moment of the ask, or where the ask failed, once the person switches the
+# device off and on. Asked this often meanwhile.
+GOES_WITHIN = 30.0
+GOES_ASKED_EVERY = 0.5
+
+
+def installer_answers(host: str) -> bool:
+    """Whether the installer answers at `host` (installer.bridge_answers)."""
+    from tools.autoflash.routes.espressif import installer   # it builds on this module
+    return installer.bridge_answers(host)
+
+
+class StartedAgain:
+    """Whether the installer, restarted into what it wrote (the Beken route's
+    N2, N3, N4), has started again instead - the stock bootloader refused the
+    image (one whose firmware is not its header's hash, say): it answers at
+    `host` after not answering, the device having restarted. Before that it
+    is only still to restart.
+
+    The first time it is asked, it waits for the installer to stop answering
+    (GOES_WITHIN), so the outage is seen however soon it ends: an installer
+    back within the seconds between two looks was missed, and taken for the
+    new firmware (seen in the emulator at its faster clock). `answering` is
+    what the last time it was asked found, for a caller that must not take
+    the device for anything else meanwhile."""
+
+    def __init__(self) -> None:
+        self.gone = False
+        self.watched = False
+        self.answering = False
+
+    def __call__(self, host: str) -> bool:
+        if not self.watched:
+            self.watched = True
+            self.gone = self._goes(host)
+            self.answering = not self.gone
+            return False
+        self.answering = installer_answers(host)
+        if self.answering:
+            return self.gone
+        self.gone = True
+        return False
+
+    @staticmethod
+    def _goes(host: str) -> bool:
+        """Whether the installer stops answering at `host` within GOES_WITHIN."""
+        began = time.monotonic()
+        while installer_answers(host):
+            if time.monotonic() - began >= GOES_WITHIN:
+                return False
+            time.sleep(GOES_ASKED_EVERY)
+        return True
+
+
 def waiting_for(what: str) -> str:
     """What a wait for `what` (a firmware's name) to answer on the device says
     while it lasts (until_back)."""
@@ -289,37 +345,62 @@ def still_on_sonoff(ctx: Context) -> bool | None:
 
 
 def back_on_sonoff(ctx: Context, leaving: tuple[str, ...] = (), wait: float = SONOFF_WAIT, *,
-                   sent_by: str | None = None, not_taken: Callable[[str], bool] | None = None) -> dict[str, Any]:
+                   sent_by: str | None = None, not_taken: StartedAgain | None = None) -> dict[str, Any]:
     """The device on Sonoff's firmware again (R2, K3): on the Wi-Fi it was on,
     and shown online in eWeLink, answering there - so not online still from
     before it left.  Where its eWeLink id is not known here, the Wi-Fi alone
     says.  Seen on the Wi-Fi but never in eWeLink, the person is told its
     network may keep it from the internet.  Still answering as one of
-    `leaving`, the firmware it was to leave, Sonoff's was not installed.
+    `leaving`, the firmware it was to leave, Sonoff's was not installed; and
+    with `not_taken`, the installer that wrote it started again instead.
     Time spent waiting for a turn in the fault suite is not counted
-    (own_time)."""
+    (own_time).
+
+    Answering at its hardware address as nothing known (on_wifi) is Sonoff's
+    firmware with LAN Control off only once it stays so from one look to the
+    next, nothing else answering at either: a firmware starting - the
+    installer again, its bootloader having refused the image - answers so
+    for a moment too, before its pages are up (seen in the emulator)."""
     device_id = str(records.read_device(ctx.state.input("device_mac") or "").get("ewelink_id") or "")
+
+    def started_again(host: str | None) -> None:
+        if host and not_taken is not None and not_taken(host):
+            raise NotTaken
 
     def look(_restarted: bool) -> dict[str, Any]:
         started = own_time()
         seen: float | None = None   # when it first answered on the Wi-Fi
+        unknown: float | None = None   # when it began to answer there as nothing known, not yet taken for Sonoff's
         reached = False   # eWeLink answered this computer at all
         while own_time() - started < wait:
             ctx.finder.poll()   # where it is now, if it moved
             host = ctx.state.input("device_ip")
+            # The installer asked on either side of identify, whose probes
+            # take some 18 s with the device down: one back within them is
+            # seen all the same.
+            started_again(host)
             running = detect.identify(host, timeout=3.0) if host else None
-            if host and not_taken is not None and not_taken(host):
-                raise NotTaken
+            started_again(host)
             if running in leaving:
+                unknown = None
                 output.progress(f"the device still runs the firmware it is leaving... "
                                 f"{own_time() - started:.0f}s")
             else:
-                if seen is None and on_wifi(ctx, running):
-                    seen = own_time()
-                    output.progress_clear()
-                    output.say(f"    Sonoff's firmware answered on your Wi-Fi after {seen - started:.0f}s.")
-                    if not device_id:
-                        return {"seconds": round(seen - started, 1), "confirmed_by": "your Wi-Fi"}
+                if seen is None:
+                    if running == "sonoff":
+                        seen = own_time()
+                    elif on_wifi(ctx, running) and not (not_taken is not None and not_taken.answering):
+                        if unknown is None:
+                            unknown = own_time()
+                        else:
+                            seen = unknown
+                    else:
+                        unknown = None
+                    if seen is not None:
+                        output.progress_clear()
+                        output.say(f"    Sonoff's firmware answered on your Wi-Fi after {seen - started:.0f}s.")
+                        if not device_id:
+                            return {"seconds": round(seen - started, 1), "confirmed_by": "your Wi-Fi"}
                 devices, online, answered = answering(ctx, device_id) if device_id else (None, False, False)
                 reached = reached or devices is not None
                 if answered:

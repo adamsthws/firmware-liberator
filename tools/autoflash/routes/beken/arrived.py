@@ -16,9 +16,8 @@ from typing import Any, Callable, TYPE_CHECKING
 from tools.autoflash import esphome, join, kinds, names, openbeken, output, records, runs
 from tools.autoflash.errors import Abort
 from tools.autoflash.routes import arrival
-from tools.autoflash.routes.arrival import NotBack, NotTaken, until_back
+from tools.autoflash.routes.arrival import NotBack, NotTaken, StartedAgain, until_back
 from tools.autoflash.routes.beken import images
-from tools.autoflash.routes.espressif import installer
 from tools.beken import backup
 
 if TYPE_CHECKING:
@@ -294,23 +293,6 @@ def step_esphome_check(ctx: Context, wait: float = ARRIVAL_WAIT) -> dict[str, An
     calibration = esphome.calibration_state(host)
     output.say(f"    ESPHome answered after {seconds}s; its meter calibration: {calibration or 'not said'}.")
     return {"seconds": seconds, "calibration": calibration, **found}
-
-
-class StartedAgain:
-    """Whether the installer, restarted into what it wrote (N2, N3), has
-    started again instead - the stock bootloader refused the image (one
-    whose firmware is not its header's hash, say): it answers at `host`
-    after not answering, the device having restarted. Before that it is
-    only still to restart."""
-
-    def __init__(self) -> None:
-        self.gone = False
-
-    def __call__(self, host: str) -> bool:
-        if installer.bridge_answers(host):
-            return self.gone
-        self.gone = True
-        return False
 
 
 def step_sonoff_check(ctx: Context, wait: float = arrival.SONOFF_WAIT) -> dict[str, Any]:
