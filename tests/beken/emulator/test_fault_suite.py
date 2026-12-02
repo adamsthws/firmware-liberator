@@ -203,7 +203,8 @@ class EndChecksTests(unittest.TestCase):
             (Path(tmp) / "flash.bin").write_bytes(b"\xff" * 0x400000)
             (Path(tmp) / "serial.log").write_text("the device's own\n", encoding="utf-8")
             (Path(tmp) / "stub.log").write_text(stub, encoding="utf-8")
-            device = SimpleNamespace(reset=lambda start: None, account=lambda sc, folder: None, stop=lambda: None,
+            device = SimpleNamespace(kind=fault_suite.STATS_DEVICE,
+                                     reset=lambda start: None, account=lambda sc, folder: None, stop=lambda: None,
                                      start=lambda firmware: True, runs=lambda: [run],
                                      all_events=lambda: output.events(run.parent),
                                      records=lambda: run.parents[2],
@@ -943,6 +944,33 @@ class CheckTests(unittest.TestCase):
                                                      "sonoff>esphome")
         self.assertEqual(status, 1)
         self.assertIn("FAIL  sonoff>esphome, its button: relay 1 stayed off with its button pressed", said)
+
+    def test_another_emulators_device_on_bekensim_is_checked_through_its_own_names(self):
+        # The ESP8266 emulator's (tools/espressif/emulator/esp8266/check.py): its
+        # Instance, logs, kind, names, meter and button, this check's steps.
+        import io
+        import types
+        from contextlib import redirect_stdout
+        from unittest import mock
+        from tools.autoflash import kinds
+        log = "[10:00:00] === run started ===\n[10:00:02]     Checks passed: True\n"
+        device = mock.Mock(all_runs=list, last_state=dict, name_problems=mock.Mock(return_value=[]),
+                           last_log=lambda: log)
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(fault_suite, "converted", return_value=True), \
+                mock.patch.object(fault_suite.emulator_stats, "check_run") as recorded, \
+                redirect_stdout(io.StringIO()) as out:
+            suite = types.SimpleNamespace(
+                Instance=mock.Mock(return_value=device), OUT=Path(tmp), STATS_DEVICE=kinds.SONOFF_S20,
+                meter_demand=mock.Mock(return_value=None),
+                board_inputs=lambda kind: {"buttons": (0,), "switches": ()},
+                inputs_problem=mock.Mock(return_value=None))
+            self.assertEqual(fault_suite.check_way(5, ("sonoff>tasmota", "tasmota>sonoff"), suite=suite), 0)
+            self.assertEqual(device.tool.call_args_list[0].args[:2], ("tasmota", Path(tmp, "check-sonoff-tasmota.log")))
+        suite.Instance.assert_called_once_with(5)
+        self.assertEqual([call.args for call in device.name_problems.call_args_list], [("tasmota",), ("sonoff",)])
+        self.assertEqual([call.args[1] for call in suite.inputs_problem.call_args_list], ["tasmota", "sonoff"])
+        self.assertEqual({call.kwargs["device"] for call in recorded.call_args_list}, {"sonoff-s20"})
+        self.assertIn("PASS  tasmota>sonoff, its button: each press switched its relay", out.getvalue())
 
     def test_the_button_pressed_is_the_one_on_the_board_of_the_device_emulated(self):
         from tools.autoflash import kinds

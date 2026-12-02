@@ -356,7 +356,10 @@ As the Beken emulator's: the computer is the same, its env file the copy's
 `captures/tool.env`, and `--instance N` to every command runs several side by
 side. The S20's own 3.8.2, not published, is the app the first command
 writes over the test flash's ([why](emulator.md#using-it-esp8266)). There is
-no ESP8266 fault suite yet.
+no ESP8266 fault suite yet; its check, `AUTOFLASH_ESP8266_EMU_APP=FILE
+tools/repo/emulator_check.py sonoff-s20`, runs the Beken suite's `check` on
+it (`tools/espressif/emulator/esp8266/check.py`), its logs in
+`captures/emulation/device-check/sonoff-s20/`.
 
 ## The fault suites
 
@@ -1928,7 +1931,10 @@ computer, which it claims while it runs. It is what `tools/repo/emulator_check.p
 device: the S61 from its public dump, the Basic Gen5 from a flash rebuilt
 from that dump and the Basic Gen5's official file, each with its logs in
 `captures/emulation/device-check/DEVICE/`. Checks started at once on one
-computer each take their own emulators.
+computer each take their own emulators. The ESP8266 emulator's device is
+checked by the same `check`, given its own (`check_way`'s `suite`):
+`tools/espressif/emulator/esp8266/check.py`, which `emulator_check.py
+sonoff-s20` runs.
 
 Each emulated S61 takes a core, so two workers suit a laptop. Sonoff's
 firmware restarts by itself once it has its update, in the emulator as on a

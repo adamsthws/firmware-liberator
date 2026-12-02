@@ -136,6 +136,37 @@ and sending to the API's own code beside it
   emulated chip (`tools/espressif/esp8266_scrub.py`). The flash before held
   the MAC in the clear, and every one of them in its stores.
 
+## The emulator check
+
+`tools/repo/emulator_check.py sonoff-s20`
+([check.py](../../tools/espressif/emulator/esp8266/check.py)) passed on
+2 December 2026, on the S20's own 3.8.2 from an eWeLink offer
+(`AUTOFLASH_ESP8266_EMU_APP`), its two ways side by side on two emulators,
+in about 14 minutes: from Sonoff's firmware to ESPHome and back, and to
+Tasmota and back, each run converting at its first try, its names and
+end-of-run checks right, and the device's button switching its relay on
+every firmware it ended on, Sonoff's 3.8.2 too (read from GPIO12).
+
+What it took to get there, each seen in the emulator that day:
+
+- **The S26's 3.8.2 cannot stand in.** On the emulator's test flash, its
+  own app, which calls itself `PSF-B01-GL`, and its account naming its
+  product S20, both ways stopped at B2: "the device's model is PSF-B01-GL,
+  not the Sonoff S20's PSA-B01-GL", nothing sent. The check runs the S20's
+  own app, which is not published, so it needs a copy.
+- **The button's pin must idle high.** bekensim reads an ESP8266 pin let go,
+  or never driven, as low, whatever pull-up the firmware sets: Tasmota and
+  Sonoff's 3.8.2 took no press of a button let go so. Pressed from a pin
+  driven high, both switched the relay. The ESP8266 emulator's board now
+  holds GPIO0 high from power-on and lets a button go to high, as the S20's
+  pull-up does ([the emulator's known gaps](../../tools/espressif/emulator/esp8266/README.md#known-gaps)).
+- **Tasmota takes no press for its first half minute there.** Its LoadAvg
+  rose from 134 at 7 s to 1341 at 27 s, then fell to 19 (its Sleep's own)
+  from 34 s on; presses of 0.3 s and of 1 s before then switched nothing,
+  and every one after did. The check waits for its LoadAvg to settle before
+  it presses. What Tasmota is busy with then is not known; nothing in its
+  log says.
+
 ## Its own 3.8.2 in the emulator
 
 The S20's build checks the device's

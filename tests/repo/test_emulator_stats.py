@@ -487,7 +487,9 @@ class EveryFamilyTests(unittest.TestCase):
     def test_every_familys_final_firmware_check_records_each_conversion(self):
         from tools.repo import emulator_check
         where = {"espressif": ["tools/repo/emulator_check.py", "tools/espressif/emulator/public_devices.py"],
-                 "beken": ["tools/beken/emulator/fault_suite.py"]}
+                 "beken": ["tools/beken/emulator/fault_suite.py"],
+                 # Through the Beken suite's check (check_way), which records them.
+                 "esp8266": ["tools/beken/emulator/fault_suite.py"]}
         self.assertEqual(set(where), set(emulator_check.EMULATORS), "a new family's check records its runs too")
         for files in where.values():
             for name in files:
@@ -517,6 +519,7 @@ class EveryFamilyTests(unittest.TestCase):
                             ("tools/beken/emulator/fault_suite.py", '"fault"'),
                             ("tools/espressif/emulator/attended_suite.py", '"attended"'),
                             ("tools/repo/emulator_check.py", '"check"'),
+                            ("tools/espressif/emulator/esp8266/check.py", '"check"'),
                             ("tools/espressif/emulator/public_devices.py", '"check"')):
             source = (ROOT / name).read_text(encoding="utf-8")
             main = source[source.index("\ndef main("):]
