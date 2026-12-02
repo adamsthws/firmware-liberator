@@ -466,6 +466,9 @@ def _ask_neighbours(seen: dict[str, str], known_macs: set[str], timeout: float, 
             return Found(host, "midway", mac, "a Tasmota safeboot")
         return Found(host, "tasmota" if found[0] == "tasmota" else "midway", mac, found[1], found[2])
 
+    # Each worker asks one neighbour, at its own address: what openbeken and
+    # device keep for each address (the password given, whether it was
+    # refused for want of it) is never touched by two at once.
     with concurrent.futures.ThreadPoolExecutor(max_workers=32) as pool:
         results = list(pool.map(ask, neighbours.items()))
     return sorted((found for found in results if found), key=lambda f: tuple(
