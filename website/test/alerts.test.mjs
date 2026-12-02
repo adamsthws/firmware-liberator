@@ -267,10 +267,15 @@ test("a table refused on a kind the tool converts is told the night after it is 
       /^A partition table was refused on the Sonoff S61 \(model S61\).*: 1 report, .* read from Sonoff's update file\./);
   });
 
+// A kind no status will ever make converted: a real one not converted yet
+// would be told once it is, and fail this test for a change it never made.
+const UNCONVERTED = "sonoff-never-converted";
+
 test("a table refused on a kind the tool does not convert, by the maintainer, or held for review is not told",
   async () => {
+    assert.ok(!schema.convertedKinds.includes(UNCONVERTED));
     const bindings = env();
-    await refused(bindings, "2026-11-09", { device: "sonoff-minir4", model: "MINIR4" });
+    await refused(bindings, "2026-11-09", { device: UNCONVERTED, model: "NEVER" });
     await refused(bindings, "2026-11-09", { tag: "dev" });
     await refused(bindings, "2026-11-09", { held: "words no run of the tool's would write" });
     assert.deepEqual(await alertLines(bindings.DB, TODAY, LIMITS), []);
