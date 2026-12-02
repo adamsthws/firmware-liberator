@@ -475,6 +475,9 @@ check.
   device it was converting, whatever that device ran: Tasmota without a
   password and Sonoff's own firmware were sent it too. ESPHome behind its
   web login, which asks in the same words as Tasmota, is never sent it.
+- A readout of a Beken device, waiting for its readout firmware to answer,
+  says "Waiting for the readout firmware", where it said "Waiting for The
+  readout firmware".
 
 ## 3.3.0
 

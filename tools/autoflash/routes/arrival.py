@@ -163,9 +163,12 @@ class StartedAgain:
 
 
 def waiting_for(what: str) -> str:
-    """What a wait for `what` (a firmware's name) to answer on the device says
-    while it lasts (until_back)."""
-    return f"Waiting for {what} to start on the device and answer - it can take a few minutes"
+    """The line shown while until_back waits for `what`, a firmware's name,
+    to answer on the device. A name written to begin a sentence ("The
+    readout firmware", as until_back's other lines use it) is put in lower
+    case here, as it falls mid-sentence."""
+    named = "the" + what[3:] if what.startswith("The ") else what
+    return f"Waiting for {named} to start on the device and answer - it can take a few minutes"
 
 
 def until_back(ctx: Context, look: Callable[[bool], T], what: str, advice: str,
