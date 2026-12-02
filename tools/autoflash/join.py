@@ -10,6 +10,7 @@ from typing import Any, Callable, TYPE_CHECKING
 
 from tools.autoflash import (
     device,
+    esphome,
     hostsys,
     interrupt,
     names,
@@ -322,6 +323,14 @@ def device_signal(device: device.Device) -> int | None:
     wifi = status.get("StatusSTS", {}).get("Wifi", {}) if isinstance(status, dict) else {}
     signal = wifi.get("Signal")
     return signal if isinstance(signal, int) else None
+
+
+def esphome_device_signal(ctx: Context) -> int | None:
+    """The Wi-Fi signal in dBm that the ESPHome on the run's device reports
+    (esphome.signal, with its key), or None when it does not say, or the
+    device's address is not known."""
+    host = ctx.state.input("device_ip")
+    return esphome.signal(host, ctx.esphome_key) if host else None
 
 
 def weak(signal: Any) -> bool:

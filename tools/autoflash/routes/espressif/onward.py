@@ -150,6 +150,21 @@ def published_helper(ctx: Context, found: Helper) -> bool:
     return start is not None and found.sha256(start, len(published)) == plans.sha256(published)
 
 
+def esphome_signal(ctx: Context) -> int | None:
+    """The Wi-Fi signal the ESPHome being left reports, said and kept in the
+    run's record, and a weak one asked about: X3 on every route from ESPHome,
+    once its password or key is in hand (unlock.unlock_esphome), before
+    anything is written. The earliest reading of a run from ESPHome: from
+    its Wi-Fi signal sensor (ours has one), else from its native API; None
+    where neither gives it, and the run goes on."""
+    signal = join.note_signal(ctx, join.esphome_device_signal(ctx), [
+        "Nothing has been written yet. From here the device restarts several",
+        "times, and each time it has to rejoin your Wi-Fi on its own; a weak",
+        "signal makes that less certain."], firmware="esphome")
+    ctx.state.capture("X3.signal_dbm", signal)
+    return signal
+
+
 def step_helper_from_esphome(ctx: Context) -> dict[str, Any]:
     """X3 - the helper sent to ESPHome as an ordinary ESPHome update, the
     Wi-Fi sent trailing it: ESPHome writes it into the slot it does not run from,
@@ -164,15 +179,8 @@ def step_helper_from_esphome(ctx: Context) -> dict[str, Any]:
     if found is not None:
         output.say("The device runs the installer already.")
         return first_answer(ctx, found, tasmota_layout=False) | {"already": True}
-    host = ctx.state.input("device_ip")
     unlock.unlock_esphome(ctx)
-    # The earliest reading of a run from ESPHome, before anything is written:
-    # from its Wi-Fi signal sensor (ours has one), else from its native API.
-    ctx.state.capture("X3.signal_dbm", join.note_signal(
-        ctx, esphome.signal(host, ctx.esphome_key) if host else None, [
-            "Nothing has been written yet. From here the device restarts several",
-            "times, and each time it has to rejoin your Wi-Fi on its own; a weak",
-            "signal makes that less certain."], firmware="esphome"))
+    esphome_signal(ctx)
     handover.consent_to_leave(ctx, "ESPHome")
     image = helper_image(ctx, "ESPHome")
     found, record = resend.to_esphome(ctx, image, lambda: started(ctx, esphome.is_esphome))

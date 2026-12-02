@@ -505,17 +505,23 @@ class FromESPHomeTests(SonoffBackTestCase):
                       mock.patch.object(handover.esphome_ota, "probe",
                                         side_effect=lambda host, **kw: self.ports.append(kw.get("port")) or "offer"),
                       mock.patch.object(handover.join, "wait_for",
-                                        side_effect=lambda ctx, check, what: check("192.0.2.50"))):
+                                        side_effect=lambda ctx, check, what: check("192.0.2.50")),
+                      mock.patch.object(sonoff.onward.esphome, "signal", return_value=-58)):
             patch.start()
             self.addCleanup(patch.stop)
 
     def test_it_asks_and_sends_on_the_esp8266s_update_port(self):
         with mock.patch.object(sonoff.unlock, "unlock_esphome") as unlocked, \
                 mock.patch.object(sonoff.handover, "send_as_esphome_update", return_value=3.9) as sent:
-            self.assertEqual(sonoff.step_helper_from_esphome(self.ctx), {"installer_at": "0x1000", "seconds": 3.9,
-                                                                         "sends": 1})
+            self.assertEqual(sonoff.step_helper_from_esphome(self.ctx),
+                             {"installer_at": "0x1000", "seconds": 3.9, "sends": 1})
         self.assertEqual(self.ports, [8266])
         unlocked.assert_called_once_with(self.ctx)
+        # Its signal read and kept as the Espressif route's X3 reads and keeps
+        # it (onward.esphome_signal), in the run's record once, not again
+        # from the step's result.
+        sonoff.onward.esphome.signal.assert_called_once_with("192.0.2.50", None)
+        self.assertEqual(self.ctx.state.data["captures"]["X3.signal_dbm"], -58)
         sent.assert_called_once_with(self.ctx, b"image", "the installer")
         self.assertEqual(sonoff.unlock.esphome_port(self.ctx), 8266)   # where both ask and send
         sonoff.answered.assert_called_once_with(self.ctx, sonoff.esphome.is_esphome)
@@ -545,6 +551,17 @@ class FromESPHomeTests(SonoffBackTestCase):
                                                      "as it did before$"):
             sonoff.step_helper_from_esphome(self.ctx)
         self.assertEqual(sent.call_count, resend.SENDS)
+
+    def test_a_weak_signal_is_asked_about_before_anything_is_sent(self):
+        sonoff.onward.esphome.signal.return_value = -82
+        with mock.patch.object(sonoff.unlock, "unlock_esphome"), \
+                mock.patch.object(sonoff.handover, "send_as_esphome_update") as sent, \
+                mock.patch.object(join.prompts, "section"), \
+                mock.patch.object(join.prompts, "ask_yes_no", return_value=False), \
+                self.assertRaisesRegex(errors.Abort, "weak Wi-Fi signal"):
+            sonoff.step_helper_from_esphome(self.ctx)
+        sonoff.handover.consent_to_leave.assert_not_called()
+        sent.assert_not_called()
 
 
 class AnsweredTests(SonoffBackTestCase):

@@ -64,11 +64,13 @@ check.
   all, as it is where the upload's answer is lost and Tasmota still runs as
   it did a minute on; every upload to Tasmota waits until it has been up
   30 seconds, past the moment it clears part of the memory the upload goes
-  into. Where the
-  Tasmota you run is too big to take the installer, the run says how much
-  room it has and how much the installer needs, and to update it first to
-  the official Tasmota through its own Firmware Upgrade page, by its OTA
-  URL, which takes Tasmota minimal on the way by itself if it must.
+  into. Leaving ESPHome, as leaving Tasmota, the tool reads your device's
+  Wi-Fi signal first and asks about a weak one before anything is written:
+  the same check it makes on an ESP32 or Beken device. Where the Tasmota
+  you run is too big to take the installer, the run says how much room it
+  has and how much the installer needs, and to update it first to the
+  official Tasmota through its own Firmware Upgrade page, by its OTA URL,
+  which takes Tasmota minimal on the way by itself if it must.
 - The Sonoff S20 is now **Readout wanted**: a readout reads it out in full,
   as it does the MINIR4, through this project's installer for its chip,
   published with the tool. The installer goes into its spare firmware slot
