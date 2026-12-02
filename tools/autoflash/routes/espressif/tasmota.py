@@ -100,9 +100,9 @@ def restart_after_upload(ctx: Context) -> float:
     asked_at = time.monotonic()
     # Gone, or back on another boot, first (restart.until_restarted): seen in
     # the fault suite, the upload sent again went to a device about to go.
-    # One that never went is looked for all the same: its answering again is
-    # what counts.
-    restart.until_restarted(device, boot)
+    # One that never went is looked for all the same: its answering again,
+    # which the caller waits for, is what counts.
+    restart.until_restarted(device, boot, back=None)
     return asked_at
 
 
@@ -430,13 +430,12 @@ def option_on(device: device.Device, option: str, value: int | None = None) -> b
         return None
     return str(answer[option]).upper() not in ("OFF", "0")
 
+
 def network_visible(device: device.Device) -> tuple[bool, str]:
     """Whether the Wi-Fi the Tasmota on `device` is joined to shows in its
     own scan (SCAN_WAIT), and what was seen, for run.log."""
     try:
-        status = device.command("Status 11")
-        wifi = status.get("StatusSTS", {}).get("Wifi", {}) if isinstance(status, dict) else {}
-        ssid = wifi.get("SSId") if isinstance(wifi, dict) else None
+        ssid = device.wifi_status().get("SSId")
         if not (isinstance(ssid, str) and ssid):
             return False, "it did not say which Wi-Fi it is on"
         started = time.monotonic()
@@ -466,11 +465,10 @@ def network_visible(device: device.Device) -> tuple[bool, str]:
         return False, f"it did not answer ({exc})"
 
 
-
 class ScanAtStart(NamedTuple):
-    """SCAN_AT_START as scan_at_start found and left it: on before (None
-    where Tasmota did not say), whether Tasmota's own scan finds its
-    network, and on now."""
+    """SCAN_AT_START as scan_at_start found and left it: on before, whether
+    Tasmota's own scan finds its network, and on now - None where Tasmota
+    did not say, as when its answer to being set is lost."""
 
     was_on: bool | None
     visible: bool
@@ -478,7 +476,9 @@ class ScanAtStart(NamedTuple):
 
     @property
     def turned_on(self) -> bool:
-        return self.on is True and self.was_on is False
+        """Whether scan_at_start turned it on - or may have, where Tasmota
+        did not say after it was set: either way, put back off by a rejoin."""
+        return self.was_on is False and self.visible and self.on is not False
 
     @property
     def rejoins(self) -> bool:
@@ -498,32 +498,40 @@ def scan_at_start(device: device.Device) -> ScanAtStart:
     if not visible or was:
         output.log_only(f"    {SCAN_AT_START} left {'on' if was else 'off'}: {seen}.")
         return ScanAtStart(was, visible, was)
-    try:
-        on = option_on(device, SCAN_AT_START, 1)
-    except (DeviceError, OSError):
-        on = None
-    if on is None:
-        on = option_on(device, SCAN_AT_START)   # its answer lost: taken all the same, maybe
-    output.log_only(f"    {SCAN_AT_START} "
-                    + ("on: it joins the strongest access point as it starts." if on else "did not turn on."))
+    on = None
+    for asked in (1, None):   # its answer lost: taken all the same, maybe, so read back
+        try:
+            on = option_on(device, SCAN_AT_START, asked)
+        except (DeviceError, OSError):
+            on = None
+        if on is not None:
+            break
+    output.log_only(f"    {SCAN_AT_START} " + {
+        True: "on: it joins the strongest access point as it starts.",
+        False: "did not turn on.",
+        None: "may be on: Tasmota did not say once it was set."}[on])
     return ScanAtStart(False, True, on)
 
 
-def rejoin(ctx: Context) -> int | None:
+def rejoin(ctx: Context) -> join.Rejoined:
     """Tasmota restarted to join the strongest access point (join.note_signal's
     `rejoin`), SCAN_AT_START on for the restart - only where its own scan finds
     the network, before any restart - and put back off after where this
-    turned it on: Tasmota keeps the access point it joined for its next start.
-    Its signal then, or None where it did not restart or say."""
+    turned it on, or may have: Tasmota keeps the access point it joined for
+    its next start. Its signal then, and what helps should it be weak
+    (join.WEAK_SIGNAL_MOVE)."""
     device = ctx.device
     try:
         found = scan_at_start(device)
     except (DeviceError, OSError) as exc:
         output.log_only(f"    Not restarted to join the strongest access point: it stopped answering ({exc}).")
-        return None
+        return join.Rejoined(None, "tasmota")
     if not found.rejoins:
         output.log_only("    Not restarted to join the strongest access point.")
-        return None
+        if found.turned_on:
+            put_back_off(ctx, True, sure=False)
+        return join.Rejoined(None, "tasmota-unseen" if found.was_on is not None and not found.visible
+                             else "tasmota")
     back = restart.restart_tasmota(
         device, wait=REJOIN_WAIT,
         saying="    The signal is weak: restarting Tasmota to join the strongest access point.")
@@ -532,26 +540,29 @@ def rejoin(ctx: Context) -> int | None:
     signal = join.device_signal(device) if back else None
     if found.turned_on:
         put_back_off(ctx, back)
-    return signal
+    return join.Rejoined(signal, "tasmota" if signal is None else "tasmota-rejoined")
 
 
-def put_back_off(ctx: Context, back: bool) -> None:
+def put_back_off(ctx: Context, back: bool, sure: bool = True) -> None:
     """SCAN_AT_START put back off once Tasmota answers (`back` from its
     restart, or within PUT_BACK_WAIT); where it cannot be, said on the screen
-    and in the run's record, as Tasmota keeps it on."""
+    and in the run's record, as Tasmota keeps it on - or may (not `sure`,
+    where it did not say once it was set)."""
     device = ctx.device
     try:
         if not back:
             device.wait_reachable(timeout=PUT_BACK_WAIT)
         device.command(f"{SCAN_AT_START} 0")
-        if option_on(device, SCAN_AT_START) is False:
+        now = option_on(device, SCAN_AT_START)
+        if now is False:
             return
-        problem = "it still reads as on"
+        problem = "it still reads as on" if now else "it did not say it is off"
     except (DeviceError, OSError) as exc:
         problem = f"it did not answer ({exc})"
     output.log_only(f"    {SCAN_AT_START} was not put back off: {problem}.")
-    output.tell(f"    Tasmota keeps {SCAN_AT_START} on: it joins the strongest access point as it starts. "
-                f"If you hide your Wi-Fi's name, turn it off first ({SCAN_AT_START} 0 in its console).")
+    output.tell(f"    Tasmota {'keeps' if sure else 'may keep'} {SCAN_AT_START} on: it joins the strongest access "
+                f"point as it starts. If you hide your Wi-Fi's name, turn it off first ({SCAN_AT_START} 0 in its "
+                "console).")
     ctx.state.capture("scan_at_start_left_on", True)
 
 
@@ -582,7 +593,8 @@ def step_configure(ctx: Context) -> dict[str, Any]:
     result["meter"] = calibrate_tasmota_meter(ctx)
     if runs.run_source(ctx.state) != "untemplated":
         try:
-            result["scan_at_start"] = bool(scan_at_start(ctx.device).on)
+            # True, False, or None where Tasmota did not say once it was set.
+            result["scan_at_start"] = scan_at_start(ctx.device).on
         except (DeviceError, OSError) as exc:
             output.log_only(f"    {SCAN_AT_START} left as it was: {exc}.")
             result["scan_at_start"] = False

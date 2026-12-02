@@ -175,9 +175,7 @@ def read_wifi_from_device(ctx: "Context") -> tuple[str, str] | None:
     for attempt in range(1, WIFI_READ_TRIES + 1):
         try:
             device = ctx.device
-            status = device.command("Status 11")
-            wifi = status.get("StatusSTS", {}).get("Wifi", {}) if isinstance(status, dict) else {}
-            connected = wifi.get("SSId")
+            connected = device.wifi_status().get("SSId")
             if not connected:
                 return unreadable("it did not say which network it is on")
             record = tasmota_settings.decode_backup(device.download_settings())

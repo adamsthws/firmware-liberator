@@ -155,7 +155,8 @@ class FromTasmotaTests(HelperSentTestCase):
         ctx = self.ctx()
         self.started = [SimpleNamespace(name="the helper")]
         with mock.patch.object(join, "device_signal", return_value=-89), \
-                mock.patch.object(onward.tasmota, "rejoin", return_value=-61) as rejoined:
+                mock.patch.object(onward.tasmota, "rejoin",
+                                  return_value=join.Rejoined(-61, "tasmota-rejoined")) as rejoined:
             result = onward.step_helper_from_tasmota(ctx)
         rejoined.assert_called_once_with(ctx)
         self.assertEqual(result["signal_dbm"], -61)

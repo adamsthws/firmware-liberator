@@ -209,6 +209,25 @@ def uptime_of(text: Any) -> int | None:
     return ((days * 24 + hours) * 60 + minutes) * 60 + seconds
 
 
+def restarted_since(since: float, asked: float, started_at: str | None, before: int | None,
+                    current: str | None, now: int | None) -> bool:
+    """Whether a Tasmota on the boot `started_at` with the uptime `before`
+    when `since` (a time.monotonic()), saying the boot `current` and the
+    uptime `now` when `asked`, has started again since: another boot, an
+    uptime gone backwards, or one shorter than the time since.  Each None
+    where it did not say."""
+    if started_at is not None and current is not None and current != started_at:
+        return True
+    if now is None:
+        return False
+    # Up for less time than has passed since: it has started again since.
+    # The uptime alone misses that on a device with no clock when a settings
+    # reset brought its boot count back to the same number and it first
+    # answers with its uptime already past `before` - held up by the request
+    # the restart cut off, say.
+    return now + 2 < asked - since or (before is not None and now < before)
+
+
 class Device:
     def __init__(
         self,
@@ -480,13 +499,22 @@ class Device:
             version = (version + " (safeboot)").strip()
         return version
 
-    def uptime_seconds(self) -> int | None:
+    def status_sts(self) -> dict[str, Any]:
+        """Tasmota's state now (Status 11's StatusSTS) - its uptime and its
+        Wi-Fi among it - or {} where it does not say."""
         status = self.command("Status 11")
-        if isinstance(status, dict):
-            value = status.get("StatusSTS", {}).get("UptimeSec")
-            if isinstance(value, int):
-                return value
-        return None
+        sts = status.get("StatusSTS") if isinstance(status, dict) else None
+        return sts if isinstance(sts, dict) else {}
+
+    def wifi_status(self) -> dict[str, Any]:
+        """The Wi-Fi Tasmota is on as it says it (StatusSTS's Wifi: its SSId,
+        Signal and so on), or {} where it does not say."""
+        wifi = self.status_sts().get("Wifi")
+        return wifi if isinstance(wifi, dict) else {}
+
+    def uptime_seconds(self) -> int | None:
+        value = self.status_sts().get("UptimeSec")
+        return value if isinstance(value, int) else None
 
     def started_at(self) -> str | None:
         """Which boot this is: the device's own boot time and boot count.
@@ -502,17 +530,25 @@ class Device:
         for one the device took and booted).  So that long is waited for first.
         """
         for _ in range(2):
-            status = self.command("Status 1")
-            if not isinstance(status, dict):
-                return None
-            uptime = uptime_of(status.get("StatusPRM", {}).get("Uptime"))
+            boot, uptime = self.boot()
             if uptime is None or uptime >= BOOT_COUNTED_AFTER:
                 break
             time.sleep(BOOT_COUNTED_AFTER - uptime)
-        prm = status.get("StatusPRM", {})
-        if prm.get("StartupUTC") or prm.get("BootCount") is not None:
-            return f"{prm.get('StartupUTC')}#{prm.get('BootCount')}"
-        return None
+        return boot
+
+    def boot(self, timeout: float | None = None) -> tuple[str | None, int | None]:
+        """Which boot this is, as started_at says it, and the uptime, from one
+        Status 1, read at once: a boot not counted yet reads as the one before
+        it (started_at waits for that), so it is only compared with one read
+        by started_at, as boot_changed does.  Each None where it does not
+        say."""
+        status = self.command("Status 1", timeout=timeout)
+        prm = status.get("StatusPRM") if isinstance(status, dict) else None
+        if not isinstance(prm, dict):
+            return None, None
+        boot = (f"{prm.get('StartupUTC')}#{prm.get('BootCount')}"
+                if prm.get("StartupUTC") or prm.get("BootCount") is not None else None)
+        return boot, uptime_of(prm.get("Uptime"))
 
     def is_safeboot(self) -> bool:
         if "safeboot" in self.firmware_version().lower():
@@ -571,28 +607,15 @@ class Device:
         raise DeviceError(f"{self.host} did not answer within {timeout:.0f}s")
 
     def boot_changed(self, since: float, started_at: str | None = None,
-                     before: int | None = None) -> bool:
+                     before: int | None = None, timeout: float | None = None) -> bool:
         """Whether the device, answering, has started again since `since` (a
-        time.monotonic()), when it was on the boot `started_at` with the
-        uptime `before` - either None where it did not say: another boot, an
-        uptime gone backwards, or one shorter than the time since.  Raises
+        time.monotonic()), when it was on the boot `started_at` (as
+        started_at read it) with the uptime `before` - either None where it
+        did not say: another boot, an uptime gone backwards, or one shorter
+        than the time since.  One request, never waited on (boot).  Raises
         DeviceError or OSError where it does not answer."""
-        if started_at is not None:
-            current = self.started_at()
-            if current is not None and current != started_at:
-                return True
-        # Read before asking, so a slow answer cannot make the device look
-        # younger than it is.
         asked = time.monotonic()
-        now = self.uptime_seconds()
-        if now is None:
-            return False
-        # Up for less time than has passed since: it has started again since.
-        # The uptime alone misses that on a device with no clock when a
-        # settings reset brought its boot count back to the same number and
-        # it first answers with its uptime already past `before` - held up by
-        # the request the restart cut off, say.
-        return now + 2 < asked - since or (before is not None and now < before)
+        return restarted_since(since, asked, started_at, before, *self.boot(timeout))
 
     def wait_for_reboot(
         self,
@@ -603,29 +626,32 @@ class Device:
     ) -> float:
         """Wait for the device to restart.  Returns seconds waited.
 
-        A restart is confirmed by its boot or uptime (boot_changed), not by
+        A restart is confirmed by its boot or uptime (restarted_since), not by
         catching the device offline between two pings - a reboot can easily
         complete inside one polling gap, and then nothing looks like it
-        happened.
+        happened.  One request a look (boot), which tells it offline too.
         """
         started = time.monotonic()
         deadline = started + timeout
         seen_offline = False
         while time.monotonic() < deadline:
             time.sleep(3.0)
-            if not self.reachable(timeout=2.0):
+            # Read before asking, so a slow answer cannot make the device look
+            # younger than it is.
+            asked = time.monotonic()
+            try:
+                current, now = self.boot(timeout=2.0)
+            except (DeviceError, urllib.error.HTTPError, http.client.HTTPException):
+                continue  # it answered without saying: restarting as it was asked, say
+            except (urllib.error.URLError, OSError):
                 seen_offline = True
                 self._followed()   # back on another address: asked there next
                 continue
-            try:
-                if self.boot_changed(started, started_at, before):
-                    time.sleep(settle)
-                    return time.monotonic() - started
-                if before is not None or started_at is not None:
-                    continue  # same boot as before: keep waiting
-                now = self.uptime_seconds()
-            except (DeviceError, urllib.error.URLError, OSError):
-                continue  # restarting as it was asked, say
+            if restarted_since(started, asked, started_at, before, current, now):
+                time.sleep(settle)
+                return time.monotonic() - started
+            if before is not None or started_at is not None:
+                continue  # same boot as before: keep waiting
             # No baseline to compare against.  Fall back to having seen it go
             # away, or to a low uptime, rather than returning on the first
             # successful poll - which would prove nothing at all.

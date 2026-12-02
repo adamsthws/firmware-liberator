@@ -55,20 +55,21 @@ class WeakSignalTests(unittest.TestCase):
                 prompts.section.reset_mock()
                 join.warn_if_weak_signal(self.ctx, -89, ["then"], firmware)
                 (lines,) = [call.args[1] for call in prompts.section.call_args_list]
-                self.assertEqual(lines, [f"It reports -89 dBm. {move[0]}", *move[1:]])
+                self.assertEqual(lines, [f"It reports -89 dBm. {join.WEAK_SIGNAL_NEARER}", *move])
                 self.assertLessEqual(max(map(len, lines)), 76, "a row the screen would wrap")
 
     def test_switching_off_and_on_is_advised_only_where_it_helps(self):
         # Tasmota rejoins the access point it joined last however it starts;
         # only ESPHome is known to choose the strongest.
         said = {firmware: " ".join(move) for firmware, move in join.WEAK_SIGNAL_MOVE.items()}
-        self.assertNotIn("switch it off and on", said["tasmota"])
+        for advice in ("tasmota", "tasmota-rejoined", "tasmota-unseen"):
+            self.assertNotIn("switch it off and on", said[advice])
         for firmware in ("esphome", "sonoff", "openbeken"):
             self.assertIn("switch it off and on", said[firmware])
         self.assertEqual([firmware for firmware, text in said.items() if "joins the strongest" in text], ["esphome"])
 
     def test_a_weak_reading_is_read_again_once_rejoined(self):
-        rejoin = mock.Mock(return_value=-60)
+        rejoin = mock.Mock(return_value=join.Rejoined(-60, "tasmota-rejoined"))
         with mock.patch.object(prompts, "ask_yes_no") as asked:
             self.assertEqual(join.note_signal(self.ctx, -89, ["then"], rejoin=rejoin, firmware="tasmota"), -60)
         rejoin.assert_called_once_with()
@@ -77,13 +78,40 @@ class WeakSignalTests(unittest.TestCase):
     def test_still_weak_once_rejoined_it_is_asked_about(self):
         with mock.patch.object(prompts, "ask_yes_no", return_value=False) as asked, \
                 self.assertRaisesRegex(errors.Abort, "weak Wi-Fi signal"):
-            join.note_signal(self.ctx, -89, ["then"], rejoin=lambda: -94, firmware="tasmota")
+            join.note_signal(self.ctx, -89, ["then"], rejoin=lambda: join.Rejoined(-94, "tasmota-rejoined"),
+                             firmware="tasmota")
         asked.assert_called_once()
         with mock.patch.object(prompts, "ask_yes_no", return_value=True):
-            self.assertEqual(join.note_signal(self.ctx, -89, ["then"], rejoin=lambda: None, firmware="tasmota"), -89)
+            self.assertEqual(join.note_signal(self.ctx, -89, ["then"], rejoin=lambda: join.Rejoined(None, "tasmota"),
+                                              firmware="tasmota"), -89)
+
+    def advice(self, rejoined):
+        """What the weak signal's question says once the rejoin came to `rejoined`."""
+        prompts.section.reset_mock()
+        with mock.patch.object(prompts, "ask_yes_no", return_value=True):
+            join.note_signal(self.ctx, -89, ["then"], rejoin=lambda: rejoined, firmware="tasmota")
+        (lines,) = [call.args[1] for call in prompts.section.call_args_list]
+        return lines[1:]
+
+    def test_still_weak_once_rejoined_it_says_so_not_to_run_again_for_a_rejoin(self):
+        # Restarted onto the strongest it finds: running again for a restart
+        # gains nothing; moving it does.
+        self.assertEqual(self.advice(join.Rejoined(-88, "tasmota-rejoined")),
+                         list(join.WEAK_SIGNAL_MOVE["tasmota-rejoined"]))
+
+    def test_not_rejoined_as_its_scan_misses_the_network_it_says_why(self):
+        self.assertEqual(self.advice(join.Rejoined(None, "tasmota-unseen")),
+                         list(join.WEAK_SIGNAL_MOVE["tasmota-unseen"]))
+        self.assertEqual(self.advice(join.Rejoined(None, "tasmota")), list(join.WEAK_SIGNAL_MOVE["tasmota"]))
+
+    def test_the_advice_starts_alike_whatever_the_firmware(self):
+        # Held once: WEAK_SIGNAL_NEARER.
+        for firmware, move in join.WEAK_SIGNAL_MOVE.items():
+            with self.subTest(firmware):
+                self.assertFalse(any("move it nearer" in line for line in move))
 
     def test_a_good_or_agreed_signal_is_not_rejoined(self):
-        rejoin = mock.Mock(return_value=-50)
+        rejoin = mock.Mock(return_value=join.Rejoined(-50, "tasmota-rejoined"))
         join.note_signal(self.ctx, -60, ["then"], rejoin=rejoin, firmware="tasmota")
         agreed = SimpleNamespace(state=SimpleNamespace(input=lambda key: key == "weak_signal_agreed"))
         join.note_signal(agreed, -89, ["then"], rejoin=rejoin, firmware="tasmota")

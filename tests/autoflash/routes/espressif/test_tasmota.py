@@ -467,7 +467,7 @@ class MotorSetUpTests(unittest.TestCase):
     device set to join the strongest access point as it starts, where its
     own scan finds the network (tasmota.scan_at_start)."""
 
-    def configure(self, source):
+    def configure(self, source, on=True):
         from types import SimpleNamespace
         from unittest import mock
         order = []
@@ -481,7 +481,7 @@ class MotorSetUpTests(unittest.TestCase):
                                   side_effect=lambda ctx: order.append("meter") or {"changed": False}), \
                 mock.patch.object(tasmota, "scan_at_start",
                                   side_effect=lambda device: order.append("scan")
-                                  or tasmota.ScanAtStart(False, True, True)):
+                                  or tasmota.ScanAtStart(False, True, on)):
             return order, tasmota.step_configure(ctx)
 
     def test_after_the_template_and_before_the_meter(self):
@@ -489,6 +489,10 @@ class MotorSetUpTests(unittest.TestCase):
         self.assertEqual(order, ["template", "motor", "meter", "scan"])
         self.assertEqual(result["motor"], "set up")
         self.assertIs(result["scan_at_start"], True)
+
+    def test_one_not_saying_once_it_was_set_is_recorded_as_unknown(self):
+        # Not "left as it was": it may be on.
+        self.assertIsNone(self.configure("sonoff", on=None)[1]["scan_at_start"])
 
     def test_a_tasmota_in_use_keeps_its_owners_scan_setting(self):
         # As it keeps SetOption127 (WIFI_AWAKE).
@@ -509,7 +513,7 @@ class TasmotaScanTestCase(unittest.TestCase):
         self.option = "OFF"
         self.scan = [{"WiFiScan": "Scanning"}, {"WiFiScan": "Scanning"},
                      {"WiFiScan": {"NET1": {"SSId": "Neighbour"}, "NET2": {"SSId": "ExampleNet"}}}]
-        self.device = SimpleNamespace(host="192.0.2.50", command=self.command)
+        self.device = SimpleNamespace(host="192.0.2.50", command=self.command, wifi_status=self.wifi_status)
 
     def command(self, text, timeout=None):
         self.sent.append(text)
@@ -517,14 +521,31 @@ class TasmotaScanTestCase(unittest.TestCase):
             if text != "SetOption56":
                 self.option = "ON" if text.endswith(" 1") else "OFF"
             return {"SetOption56": self.option}
-        if text == "Status 11":
-            return {"StatusSTS": {"Wifi": {"SSId": "ExampleNet", "Signal": -58}}}
         if text.startswith("WifiScan"):
             answer = self.scan.pop(0)
             if isinstance(answer, Exception):
                 raise answer
             return answer
         return {}
+
+    def lose_after_set(self, lost):
+        """The answers to SetOption56 1 and the `lost` - 1 commands after it
+        lost, each taken all the same."""
+        command, left = self.command, [None]
+
+        def lossy(text, timeout=None):
+            reply = command(text, timeout)
+            if text == "SetOption56 1":
+                left[0] = lost
+            if left[0]:
+                left[0] -= 1
+                raise OSError("timed out")
+            return reply
+        self.device.command = lossy
+
+    def wifi_status(self):
+        self.sent.append("Status 11")
+        return {"SSId": "ExampleNet", "Signal": -58}
 
     def scans(self):
         return [text for text in self.sent if text.startswith("WifiScan")]
@@ -571,7 +592,7 @@ class NetworkVisibleTests(TasmotaScanTestCase):
         self.assertIn("no result", seen)
 
     def test_one_not_saying_its_network_is_not(self):
-        self.device.command = lambda text, timeout=None: {"StatusSTS": {"Wifi": {}}}
+        self.device.wifi_status = lambda: {}
         self.assertEqual(tasmota.network_visible(self.device), (False, "it did not say which Wi-Fi it is on"))
 
 
@@ -646,6 +667,15 @@ class ScanAtStartTests(TasmotaScanTestCase):
         self.assertEqual(self.sent[-2:], ["SetOption56 1", "SetOption56"])
         self.assertIn("on: it joins the strongest access point as it starts.", self.logged[-1])
 
+    def test_its_read_back_lost_too_it_is_unconfirmed(self):
+        # Never taken as off, nor raised: on, maybe (turned_on, so put back).
+        self.lose_after_set(2)
+        found = tasmota.scan_at_start(self.device)
+        self.assertEqual(found, tasmota.ScanAtStart(False, True, None))
+        self.assertTrue(found.turned_on)
+        self.assertFalse(found.rejoins)
+        self.assertIn("may be on", self.logged[-1])
+
 
 class RejoinTests(TasmotaScanTestCase):
     """Tasmota keeps to the access point it joined last, even restarted, unless
@@ -681,7 +711,7 @@ class RejoinTests(TasmotaScanTestCase):
         return [text for text in self.sent if not text.startswith(("WifiScan", "Status"))]
 
     def test_it_scans_as_it_restarts_then_the_option_is_put_back(self):
-        self.assertEqual(tasmota.rejoin(self.ctx), -58)
+        self.assertEqual(tasmota.rejoin(self.ctx), join.Rejoined(-58, "tasmota-rejoined"))
         self.assertEqual(self.sent_but_reads(),
                          ["SetOption56", "SetOption56 1", "restart", "SetOption56 0", "SetOption56"])
         self.assertEqual(self.option, "OFF")
@@ -690,14 +720,15 @@ class RejoinTests(TasmotaScanTestCase):
     def test_one_that_scans_already_is_restarted_and_left_as_it_is(self):
         # As F4 leaves a Tasmota the tool set up: never turned off.
         self.option = "ON"
-        self.assertEqual(tasmota.rejoin(self.ctx), -58)
+        self.assertEqual(tasmota.rejoin(self.ctx), join.Rejoined(-58, "tasmota-rejoined"))
         self.assertEqual(self.sent_but_reads(), ["SetOption56", "restart"])
         self.assertEqual(self.option, "ON")
 
     def test_on_a_hidden_network_it_is_not_restarted(self):
         # It would scan at the start, never find the network, and not return.
         self.scan[-1] = {"WiFiScan": {"NET1": {"SSId": "Neighbour"}}}
-        self.assertIsNone(tasmota.rejoin(self.ctx))
+        # The advice then says why it was not (join.WEAK_SIGNAL_MOVE).
+        self.assertEqual(tasmota.rejoin(self.ctx), join.Rejoined(None, "tasmota-unseen"))
         self.assertNotIn("restart", self.sent)
         self.assertNotIn("SetOption56 1", self.sent)
         self.assertEqual(self.option, "OFF")
@@ -706,27 +737,43 @@ class RejoinTests(TasmotaScanTestCase):
         # Joined by its BSSID, say: restarted, it would scan, and never find it.
         self.option = "ON"
         self.scan[-1] = {"WiFiScan": {"NET1": {"SSId": "Neighbour"}}}
-        self.assertIsNone(tasmota.rejoin(self.ctx))
+        self.assertEqual(tasmota.rejoin(self.ctx), join.Rejoined(None, "tasmota-unseen"))
         self.assertNotIn("restart", self.sent)
         self.assertNotIn("Restart 1", self.sent)
 
     def test_one_back_late_from_its_restart_is_put_back_once_it_answers(self):
         self.back, self.late = False, True   # answering again within PUT_BACK_WAIT
-        self.assertIsNone(tasmota.rejoin(self.ctx))
+        self.assertEqual(tasmota.rejoin(self.ctx), join.Rejoined(None, "tasmota"))
         self.assertEqual(self.sent_but_reads()[-3:], ["restart", "SetOption56 0", "SetOption56"])
         self.assertEqual(self.option, "OFF")
 
     def test_one_not_back_is_not_sent_the_restore_and_it_is_said(self):
         self.back = False
-        self.assertIsNone(tasmota.rejoin(self.ctx))
+        self.assertEqual(tasmota.rejoin(self.ctx), join.Rejoined(None, "tasmota"))
         self.assertEqual(self.sent_but_reads()[-1], "restart")
         self.assertEqual(self.captured, {"scan_at_start_left_on": True})
         self.assertIn("keeps SetOption56 on", output.tell.call_args.args[0])
 
     def test_one_not_answering_is_not_restarted(self):
         self.device.command = mock.Mock(side_effect=OSError("timed out"))
-        self.assertIsNone(tasmota.rejoin(self.ctx))
+        self.assertEqual(tasmota.rejoin(self.ctx), join.Rejoined(None, "tasmota"))
         self.assertNotIn("restart", self.sent)
+
+    def test_one_that_may_have_taken_the_option_is_put_back_off_unrestarted(self):
+        # Its answers to SetOption56 1 and to the read-back lost: on, maybe -
+        # not restarted on it, but put back off all the same.
+        self.lose_after_set(2)
+        self.assertEqual(tasmota.rejoin(self.ctx), join.Rejoined(None, "tasmota"))
+        self.assertNotIn("restart", self.sent)
+        self.assertEqual(self.sent_but_reads()[-3:], ["SetOption56", "SetOption56 0", "SetOption56"])
+        self.assertEqual(self.option, "OFF")
+        self.assertEqual(self.captured, {})
+
+    def test_one_that_may_have_taken_it_and_then_says_nothing_is_said_to_maybe_keep_it(self):
+        self.lose_after_set(1000)
+        self.assertEqual(tasmota.rejoin(self.ctx), join.Rejoined(None, "tasmota"))
+        self.assertEqual(self.captured, {"scan_at_start_left_on": True})
+        self.assertIn("may keep SetOption56 on", output.tell.call_args.args[0])
 
 
 class OfficialTasmotaSeenTests(unittest.TestCase):
@@ -878,7 +925,7 @@ class StalledUploadTests(unittest.TestCase):
         ctx = SimpleNamespace(device=SimpleNamespace(upload_firmware=upload_firmware, command=command,
                                                      reachable=reachable, started_at=lambda: None,
                                                      uptime_seconds=lambda: None,
-                                                     boot_changed=lambda since, *boot: False))
+                                                     boot_changed=lambda since, *boot, timeout=None: False))
         with mock.patch.object(tasmota, "safeboot_up", return_value=back), \
              mock.patch.object(tasmota, "upload_or_prompt_by_hand", return_value="manual") as by_hand, \
              mock.patch.object(time, "sleep"), \
