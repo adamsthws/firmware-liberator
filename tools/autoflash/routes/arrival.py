@@ -358,9 +358,10 @@ def back_on_sonoff(ctx: Context, leaving: tuple[str, ...] = (), wait: float = SO
 
     Answering at its hardware address as nothing known (on_wifi) is Sonoff's
     firmware with LAN Control off only once it stays so from one look to the
-    next, nothing else answering at either: a firmware starting - the
-    installer again, its bootloader having refused the image - answers so
-    for a moment too, before its pages are up (seen in the emulator)."""
+    next, the installer answering at neither, whichever route wrote it: a
+    firmware starting - the installer again, its bootloader having refused
+    the image - answers so for a moment too, before its pages are up (seen
+    in the emulator)."""
     device_id = str(records.read_device(ctx.state.input("device_mac") or "").get("ewelink_id") or "")
 
     def started_again(host: str | None) -> None:
@@ -389,7 +390,7 @@ def back_on_sonoff(ctx: Context, leaving: tuple[str, ...] = (), wait: float = SO
                 if seen is None:
                     if running == "sonoff":
                         seen = own_time()
-                    elif on_wifi(ctx, running) and not (not_taken is not None and not_taken.answering):
+                    elif on_wifi(ctx, running) and not (host and installer_answers(host)):
                         if unknown is None:
                             unknown = own_time()
                         else:
