@@ -29,7 +29,7 @@ from tools.autoflash import (
     unlock,
     wifi,
 )
-from tools.autoflash.device import DeviceError, UploadRefused
+from tools.autoflash.device import DeviceError, NeedsPassword, UploadRefused
 from tools.autoflash.errors import Abort
 from tools.autoflash.routes import resend, update
 from tools.autoflash.routes.espressif import bundle
@@ -531,16 +531,22 @@ def rejoin(ctx: Context) -> join.Rejoined:
         if found.turned_on:
             put_back_off(ctx, True, sure=False)
         return join.Rejoined(None, "tasmota-unseen" if found.was_on is not None and not found.visible
-                             else "tasmota")
-    back = restart.restart_tasmota(
-        device, wait=REJOIN_WAIT,
-        saying="    The signal is weak: restarting Tasmota to join the strongest access point.")
+                             else "tasmota-unconfirmed")
+    try:
+        back = restart.restart_tasmota(
+            device, wait=REJOIN_WAIT,
+            saying="    The signal is weak: restarting Tasmota to join the strongest access point.")
+    except BaseException:
+        # Stopped part way (Ctrl-C, say): put back at once, never waited for.
+        if found.turned_on:
+            put_back_off(ctx, True)
+        raise
     if not back:
         output.log_only("    Tasmota was not seen back from its restart.")
     signal = join.device_signal(device) if back else None
     if found.turned_on:
         put_back_off(ctx, back)
-    return join.Rejoined(signal, "tasmota" if signal is None else "tasmota-rejoined")
+    return join.Rejoined(signal, "tasmota-rejoined" if back else "tasmota-not-back")
 
 
 def put_back_off(ctx: Context, back: bool, sure: bool = True) -> None:
@@ -571,7 +577,12 @@ def signal_leaving(ctx: Context) -> int | None:
     asked about once Tasmota has joined the strongest access point where it
     can (rejoin): L2 on every route from Tasmota, before anything is
     written. None where it says none - Tasmota minimal has no Status command
-    - and the run goes on, as it does where ESPHome says none."""
+    - and the run goes on, as it does where ESPHome says none; None, unread,
+    from Tasmota's safeboot, which has no Wi-Fi status to give, nor a
+    restart that would join the strongest."""
+    if ctx.device.is_safeboot():
+        output.log_only("    The device runs Tasmota's safeboot: its Wi-Fi signal is not checked.")
+        return None
     signal = join.device_signal(ctx.device)
     if signal is None:
         output.log_only("    Tasmota did not say its Wi-Fi signal (Status 11): it is not checked.")
@@ -741,6 +752,8 @@ def back_after_reset(ctx: Context, booted: str | None, uptime: int | None) -> No
         device.wait_for_reboot(timeout=180, started_at=booted, before=uptime)
         device.wait_reachable(timeout=120)
         return
+    except NeedsPassword:
+        raise   # back, asking for a password: no setup network to look for
     except DeviceError:
         pass
     setup = prompts.find_ssid(names.setup_networks(ctx), timeout=30)

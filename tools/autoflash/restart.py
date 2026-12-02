@@ -35,7 +35,7 @@ import urllib.request
 from typing import Callable
 
 from tools.autoflash import detect, helper_protocol, openbeken, output
-from tools.autoflash.device import Device, DeviceError
+from tools.autoflash.device import Device, DeviceError, Gone
 
 TASMOTA = {"tasmota", "hub", "startup"}
 OPENBEKEN = {"openbeken", "interim", "readout"}
@@ -46,24 +46,6 @@ BACK_WAIT = 120.0
 # How long a device asked to restart is given to go: it answers first, and
 # restarts some seconds after.
 GONE_WITHIN = 30.0
-# How many looks in a row a device must miss to have gone: one answer lost is
-# as often the network as a restart.
-GONE_AFTER = 2
-
-
-class Gone:
-    """Whether a device that was answering has gone, from each look at it in
-    turn (seen): once it has missed GONE_AFTER in a row, and from then on. A
-    look it answered between two misses starts the count again."""
-
-    def __init__(self, after: int = GONE_AFTER) -> None:
-        self.after, self.missed, self.gone = after, 0, False
-
-    def seen(self, answered: bool) -> bool:
-        """Whether it has gone, now that it `answered` this look or not."""
-        self.missed = 0 if answered else self.missed + 1
-        self.gone = self.gone or self.missed >= self.after
-        return self.gone
 
 
 def ask(host: str, running: str, device: Device | None = None) -> bool:
@@ -168,19 +150,22 @@ def until_restarted(device: Device, boot: Boot, within: float = GONE_WITHIN,
     seconds to go and `back` to answer, wherever it is then: whether it did.
     Where `boot` says which boot it was on, only another boot counts
     (Device.wait_for_reboot) - one back within seconds answers at every look,
-    and two looks lost on the same boot are a Wi-Fi blip, not a restart.
-    Where it does not, its going (until_gone, or an uptime shorter than the
-    wait) and answering again. With `back` None, only until it has gone or
-    answers on another boot: for a caller that waits for it back on its own
-    terms (restart_after_upload), which a blip taken for a restart costs no
-    more than a look."""
+    and two looks lost on the same boot are a Wi-Fi blip, not a restart - and
+    one that answered every look on that boot for `within` seconds never
+    went: given up then, not waited for the `back` too. Where it does not,
+    its going (until_gone, or an uptime shorter than the wait) and answering
+    again: with nothing to tell its boot by, GONE_AFTER looks lost in a row
+    are taken for a restart, a blip that long too. With `back` None, only
+    until it has gone or answers on another boot: for a caller that waits
+    for it back on its own terms (restart_after_upload), which a blip taken
+    for a restart costs no more than a look."""
     if back is not None and boot != (None, None):
         try:
-            device.wait_for_reboot(timeout=within + back, settle=0, started_at=boot[0], before=boot[1])
+            device.wait_for_reboot(timeout=within + back, settle=0, started_at=boot[0], before=boot[1],
+                                   within=within)
             return True
-        except DeviceError:
-            output.log_only(f"    It was not seen on another boot within {within + back:.0f}s of being asked "
-                            "to restart.")
+        except DeviceError as exc:
+            output.log_only(f"    It was not seen on another boot ({exc}).")
             return False
     since = time.monotonic()
 
@@ -207,7 +192,10 @@ def until_gone(answers: Callable[[], bool], within: float = GONE_WITHIN,
     every second): whether it went within `within` seconds, missing GONE_AFTER
     looks in a row (Gone), or, with `restarted`, answered having restarted
     already. It answers before it restarts, so until it has gone, its old
-    start answering is no sign of the new one."""
+    start answering is no sign of the new one. Its limit: where nothing else
+    says the device restarted - the mover and the helper say nothing of their
+    boot, nor a Tasmota whose boot was not read - one cut off by a Wi-Fi blip
+    as long is taken for gone too."""
     deadline = time.monotonic() + within
     gone = Gone()
     while True:

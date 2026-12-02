@@ -234,7 +234,7 @@ def step_helper_from_tasmota(ctx: Context) -> dict[str, Any]:
     if found is not None:
         output.say("The device runs the installer already.")
         return first_answer(ctx, found, tasmota_layout=True) | {"already": True}
-    signal = None if ctx.device.is_safeboot() else tasmota.signal_leaving(ctx)
+    signal = tasmota.signal_leaving(ctx)
     if tasmota_layout_fits(ctx) is False:
         raise NothingWritten(f"{NOT_A_TASMOTA_LAYOUT}, and nothing has been written")
     handover.consent_to_leave(ctx, "Tasmota")

@@ -266,6 +266,7 @@ class FromTasmotaTests(SonoffBackTestCase):
         self.ctx.device = mock.Mock()
         self.ctx.device.command.return_value = {"StatusMEM": {"FlashChipId": f"{FLASH_ID:06X}"}}
         self.ctx.device.uptime_seconds.return_value = 100   # up a while: past its quick-power-cycle erase
+        self.ctx.device.is_safeboot.return_value = False
         for patch in (mock.patch.object(sonoff, "installer_running", return_value=None),
                       mock.patch.object(sonoff.handover, "consent_to_leave"),
                       mock.patch.object(sonoff, "installer_image", return_value=b"image"),
@@ -342,6 +343,16 @@ class FromTasmotaTests(SonoffBackTestCase):
         rejoined.assert_not_called()
         logged.assert_any_call("    Tasmota did not say its Wi-Fi signal (Status 11): it is not checked.")
         self.ctx.device.upload_image.assert_called_once()
+
+    def test_on_a_safeboot_the_signal_is_not_read(self):
+        # As the Espressif route's L2 leaves it (tasmota.signal_leaving): a
+        # safeboot has no Wi-Fi status, nor a restart onto the strongest.
+        self.answering(-89)
+        self.ctx.device.is_safeboot.return_value = True
+        with mock.patch.object(sonoff.espressif_tasmota, "rejoin") as rejoined:
+            self.assertEqual(sonoff.step_helper_from_tasmota(self.ctx)["signal_dbm"], None)
+        rejoined.assert_not_called()
+        self.ctx.device.wifi_status.assert_not_called()
 
     def restarted(self, refusals: list, uptimes: list | None = None):
         """step_helper_from_tasmota with the uploads raising `refusals` in

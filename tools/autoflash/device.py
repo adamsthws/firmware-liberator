@@ -209,6 +209,26 @@ def uptime_of(text: Any) -> int | None:
     return ((days * 24 + hours) * 60 + minutes) * 60 + seconds
 
 
+# How many looks in a row a device must miss to have gone: one answer lost is
+# as often the network as a restart.
+GONE_AFTER = 2
+
+
+class Gone:
+    """Whether a device that was answering has gone, from each look at it in
+    turn (seen): once it has missed GONE_AFTER in a row, and from then on. A
+    look it answered between two misses starts the count again."""
+
+    def __init__(self, after: int = GONE_AFTER) -> None:
+        self.after, self.missed, self.gone = after, 0, False
+
+    def seen(self, answered: bool) -> bool:
+        """Whether it has gone, now that it `answered` this look or not."""
+        self.missed = 0 if answered else self.missed + 1
+        self.gone = self.gone or self.missed >= self.after
+        return self.gone
+
+
 def restarted_since(since: float, asked: float, started_at: str | None, before: int | None,
                     current: str | None, now: int | None) -> bool:
     """Whether a Tasmota on the boot `started_at` with the uptime `before`
@@ -623,6 +643,7 @@ class Device:
         settle: float = 5.0,
         before: int | None = None,
         started_at: str | None = None,
+        within: float | None = None,
     ) -> float:
         """Wait for the device to restart.  Returns seconds waited.
 
@@ -630,10 +651,20 @@ class Device:
         catching the device offline between two pings - a reboot can easily
         complete inside one polling gap, and then nothing looks like it
         happened.  One request a look (boot), which tells it offline too.
+        With `within`, given up once that long has passed with every look
+        answered on the same boot, none missed: it never went.
+
+        With no boot nor uptime from before (`started_at`, `before`), only an
+        uptime shorter than the wait counts, or, where it says no uptime, its
+        going (Gone: GONE_AFTER looks missed in a row) and answering again -
+        never one look lost, as often the network, nor a low uptime alone, as
+        a device started a moment before the wait has.  Raises NeedsPassword
+        at once: waiting brings no password.
         """
         started = time.monotonic()
         deadline = started + timeout
-        seen_offline = False
+        gone = Gone()
+        stayed = True   # every look answered, on the same boot
         while time.monotonic() < deadline:
             time.sleep(3.0)
             # Read before asking, so a slow answer cannot make the device look
@@ -641,27 +672,30 @@ class Device:
             asked = time.monotonic()
             try:
                 current, now = self.boot(timeout=2.0)
+            except NeedsPassword:
+                raise
             except (DeviceError, urllib.error.HTTPError, http.client.HTTPException):
+                gone.seen(True)
+                stayed = False
                 continue  # it answered without saying: restarting as it was asked, say
             except (urllib.error.URLError, OSError):
-                seen_offline = True
+                gone.seen(False)
+                stayed = False
                 self._followed()   # back on another address: asked there next
                 continue
-            if restarted_since(started, asked, started_at, before, current, now):
+            gone.seen(True)
+            if restarted_since(started, asked, started_at, before, current, now) or (
+                    before is None and started_at is None and now is None and gone.gone):
                 time.sleep(settle)
                 return time.monotonic() - started
-            if before is not None or started_at is not None:
-                continue  # same boot as before: keep waiting
-            # No baseline to compare against.  Fall back to having seen it go
-            # away, or to a low uptime, rather than returning on the first
-            # successful poll - which would prove nothing at all.
-            if seen_offline or (now is not None and now < 60):
-                time.sleep(settle)
-                return time.monotonic() - started
+            if within is not None and stayed and time.monotonic() - started >= within:
+                raise DeviceError(f"{self.host} did not restart: it answered on the same boot at every look "
+                                  f"for {within:.0f}s")
         raise DeviceError(
             f"{self.host} did not restart within {timeout:.0f}s "
             + (f"(uptime never reset below {before}s)" if before is not None
-               else "(it never said how long it had been up)")
+               else "(still on the boot it was on)" if started_at is not None
+               else "(nothing it said showed a restart)")
         )
 
     # -- firmware upload ----------------------------------------------------

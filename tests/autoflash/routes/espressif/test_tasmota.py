@@ -743,13 +743,13 @@ class RejoinTests(TasmotaScanTestCase):
 
     def test_one_back_late_from_its_restart_is_put_back_once_it_answers(self):
         self.back, self.late = False, True   # answering again within PUT_BACK_WAIT
-        self.assertEqual(tasmota.rejoin(self.ctx), join.Rejoined(None, "tasmota"))
+        self.assertEqual(tasmota.rejoin(self.ctx), join.Rejoined(None, "tasmota-not-back"))
         self.assertEqual(self.sent_but_reads()[-3:], ["restart", "SetOption56 0", "SetOption56"])
         self.assertEqual(self.option, "OFF")
 
     def test_one_not_back_is_not_sent_the_restore_and_it_is_said(self):
         self.back = False
-        self.assertEqual(tasmota.rejoin(self.ctx), join.Rejoined(None, "tasmota"))
+        self.assertEqual(tasmota.rejoin(self.ctx), join.Rejoined(None, "tasmota-not-back"))
         self.assertEqual(self.sent_but_reads()[-1], "restart")
         self.assertEqual(self.captured, {"scan_at_start_left_on": True})
         self.assertIn("keeps SetOption56 on", output.tell.call_args.args[0])
@@ -763,7 +763,7 @@ class RejoinTests(TasmotaScanTestCase):
         # Its answers to SetOption56 1 and to the read-back lost: on, maybe -
         # not restarted on it, but put back off all the same.
         self.lose_after_set(2)
-        self.assertEqual(tasmota.rejoin(self.ctx), join.Rejoined(None, "tasmota"))
+        self.assertEqual(tasmota.rejoin(self.ctx), join.Rejoined(None, "tasmota-unconfirmed"))
         self.assertNotIn("restart", self.sent)
         self.assertEqual(self.sent_but_reads()[-3:], ["SetOption56", "SetOption56 0", "SetOption56"])
         self.assertEqual(self.option, "OFF")
@@ -771,9 +771,39 @@ class RejoinTests(TasmotaScanTestCase):
 
     def test_one_that_may_have_taken_it_and_then_says_nothing_is_said_to_maybe_keep_it(self):
         self.lose_after_set(1000)
-        self.assertEqual(tasmota.rejoin(self.ctx), join.Rejoined(None, "tasmota"))
+        self.assertEqual(tasmota.rejoin(self.ctx), join.Rejoined(None, "tasmota-unconfirmed"))
         self.assertEqual(self.captured, {"scan_at_start_left_on": True})
         self.assertIn("may keep SetOption56 on", output.tell.call_args.args[0])
+
+    def test_one_that_would_not_take_the_option_is_not_restarted_and_it_is_said(self):
+        self.device.command = lambda text, timeout=None: (
+            self.command(text, timeout) if text != "SetOption56 1" else {"SetOption56": "OFF"})
+        self.assertEqual(tasmota.rejoin(self.ctx), join.Rejoined(None, "tasmota-unconfirmed"))
+        self.assertNotIn("restart", self.sent)
+
+    def test_stopped_as_it_restarts_the_option_is_put_back_at_once(self):
+        # Ctrl-C during the restart: put back off, not waited for, and the
+        # stop carried on.
+        def stopped(device, wait=None, saying=""):
+            self.sent.append("restart")
+            raise KeyboardInterrupt
+        with mock.patch.object(tasmota.restart, "restart_tasmota", side_effect=stopped):
+            with self.assertRaises(KeyboardInterrupt):
+                tasmota.rejoin(self.ctx)
+        self.assertEqual(self.sent_but_reads()[-3:], ["restart", "SetOption56 0", "SetOption56"])
+        self.assertEqual(self.option, "OFF")
+        self.assertEqual(self.captured, {})
+
+    def test_stopped_as_it_restarts_and_not_answering_it_is_said_to_keep_it(self):
+        def stopped(device, wait=None, saying=""):
+            self.device.command = mock.Mock(side_effect=OSError("timed out"))
+            raise KeyboardInterrupt
+        self.device.wait_reachable = mock.Mock(side_effect=AssertionError("waited for"))
+        with mock.patch.object(tasmota.restart, "restart_tasmota", side_effect=stopped):
+            with self.assertRaises(KeyboardInterrupt):
+                tasmota.rejoin(self.ctx)
+        self.assertEqual(self.captured, {"scan_at_start_left_on": True})
+        self.assertIn("keeps SetOption56 on", output.tell.call_args.args[0])
 
 
 class OfficialTasmotaSeenTests(unittest.TestCase):
@@ -856,12 +886,14 @@ class BackAfterResetTests(unittest.TestCase):
     defaults: cut off in the second before, it comes back on its own setup
     network, and is set up through that rather than the run failing."""
 
-    def back(self, reboot_ok, setup):
+    def back(self, reboot_ok, setup, refused=None):
         from types import SimpleNamespace
         from unittest import mock
         from tools.autoflash.device import DeviceError
 
         def wait_for_reboot(**kwargs):
+            if refused:
+                raise refused
             if not reboot_ok:
                 raise DeviceError("192.168.60.50 did not restart within 180s")
             return 5.0
@@ -892,6 +924,11 @@ class BackAfterResetTests(unittest.TestCase):
         outcome, _, configured = self.back(False, None)
         self.assertIn("switch it off and on", outcome)
         self.assertIsNone(configured)
+
+    def test_back_asking_for_a_password_says_so_looking_no_further(self):
+        from tools.autoflash.device import NeedsPassword
+        with self.assertRaises(NeedsPassword):
+            self.back(False, "tasmota-ABCDEF-1234", refused=NeedsPassword("192.168.60.50", False))
 
 
 class StalledUploadTests(unittest.TestCase):

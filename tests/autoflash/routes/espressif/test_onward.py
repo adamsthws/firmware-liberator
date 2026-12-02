@@ -183,7 +183,9 @@ class FromTasmotaTests(HelperSentTestCase):
         # Its layout is Tasmota's: only Tasmota's layout has its safeboot.
         ctx = self.ctx(safeboot=True)
         self.started = [SimpleNamespace(name="the helper")]
-        self.assertEqual(onward.step_helper_from_tasmota(ctx)["signal_dbm"], None)
+        with mock.patch.object(join, "device_signal") as read:
+            self.assertEqual(onward.step_helper_from_tasmota(ctx)["signal_dbm"], None)
+        read.assert_not_called()   # a safeboot has no Wi-Fi status (tasmota.signal_leaving)
         ctx.device.sha_region.assert_not_called()
         self.assertEqual(len(self.uploads), 1)
 
