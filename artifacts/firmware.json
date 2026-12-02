@@ -189,7 +189,8 @@
           "2026-11-20 12:42:56 +0000"
         ],
         "size": 972096,
-        "sha256": "5472c9da167bb962778b1e1e1dda7459f98ff96b7fe0349b06d8c566ca003259"
+        "sha256": "5472c9da167bb962778b1e1e1dda7459f98ff96b7fe0349b06d8c566ca003259",
+        "inputs_sha256": "60d89c639c9e9342083df0bc6fd5df8e6c3927582232e2fb456ac02b8644a24a"
       }
     },
     "sonoff-pow-elite": {
@@ -208,7 +209,8 @@
           "2026-11-20 12:41:40 +0000"
         ],
         "size": 904096,
-        "sha256": "c5f0069823b8f5fa686856afcd9b89c0fa5ceb6f28d31512d0c6e2f4403b9471"
+        "sha256": "c5f0069823b8f5fa686856afcd9b89c0fa5ceb6f28d31512d0c6e2f4403b9471",
+        "inputs_sha256": "0dea6de76c21b16c5e7c2a8ae9ea0b618d9ee3a3bf2e212862ba476cb1494f7f"
       }
     },
     "sonoff-powct": {
@@ -228,7 +230,8 @@
           "2026-11-20 12:44:23 +0000"
         ],
         "size": 901968,
-        "sha256": "561bb066b6c9bd6eb3415b67076753722a0f3f7a1d64974be2c613e13fec6cad"
+        "sha256": "561bb066b6c9bd6eb3415b67076753722a0f3f7a1d64974be2c613e13fec6cad",
+        "inputs_sha256": "c04725529559ca43d54e201e3e45e983e6846ffdfe47b8a5c26b8e5fc8f6521f"
       }
     },
     "sonoff-th-elite": {
@@ -271,7 +274,8 @@
           "2026-11-20 20:19:59 +0000"
         ],
         "size": 906192,
-        "sha256": "bbb99356be084f6a7e93f55aa2e92cd71c942f1f8ac8fbb4cd8b7ffa101dc5bb"
+        "sha256": "bbb99356be084f6a7e93f55aa2e92cd71c942f1f8ac8fbb4cd8b7ffa101dc5bb",
+        "inputs_sha256": "7b0c4457570cf976c6482abee14718e8e6fca9ae8e15feff302e4a9bc2daeee7"
       },
       "esphome-motor": {
         "file": "artifacts/esphome-sonoff-dualr3-motor-imprintable-2026.10.0-4.bin",
@@ -285,7 +289,8 @@
           "2026-11-20 20:22:24 +0000"
         ],
         "size": 910176,
-        "sha256": "7c21392de73225300a62400bf119330df0c19c012c0e63222d7bf79e3f38be53"
+        "sha256": "7c21392de73225300a62400bf119330df0c19c012c0e63222d7bf79e3f38be53",
+        "inputs_sha256": "9b713d63d4f7ef5523ad6faf1a36353f543271954e823ce95a3298bd8011248f"
       }
     },
     "sonoff-nspanel": {
@@ -311,7 +316,8 @@
         "built": "2026-11-23 19:32:10 +0000",
         "earlier_builds": [],
         "size": 940592,
-        "sha256": "b960159948d24dc4fb28dbe75ddb9a739af64ec2fc9c14ba53412f7f5e8249cd"
+        "sha256": "b960159948d24dc4fb28dbe75ddb9a739af64ec2fc9c14ba53412f7f5e8249cd",
+        "inputs_sha256": "0e5ea0ae970b20a6dc525ce9f22e93485662970bc78d79e7b8343cbd0df4b8d1"
       }
     },
     "sonoff-s20": {
@@ -339,7 +345,8 @@
         "built": "2026-12-01 15:18:46 +0000",
         "earlier_builds": [],
         "size": 883712,
-        "sha256": "c3ff9bbb1fed8492ccc02061a83c78617503fa89d201e739f2e029eb5b4b76c1"
+        "sha256": "c3ff9bbb1fed8492ccc02061a83c78617503fa89d201e739f2e029eb5b4b76c1",
+        "inputs_sha256": "f86c7bce527f84a39402a5a4ae10e11a1c1fd48d9b4d3ee4d57d130205b9e7eb"
       }
     }
   },
@@ -379,7 +386,8 @@
           "2026-11-10 15:56:18 +0000"
         ],
         "size": 507920,
-        "sha256": "583ce81572f81be40882765bcdf07be0f03dbaa1f0c81dfa9f130861d05ed091"
+        "sha256": "583ce81572f81be40882765bcdf07be0f03dbaa1f0c81dfa9f130861d05ed091",
+        "inputs_sha256": "fae17b26924eabcafad3cb73cf72202ebc5cd04e28b2a3f26666dc9b723bdcd4"
       }
     },
     "sonoff-basic-1gs": {
@@ -415,7 +423,8 @@
           "2026-11-10 15:59:22 +0000"
         ],
         "size": 499072,
-        "sha256": "7de065a559b8814d9d064764040c4ff97d8e415e881b828f7fa5cee1f35abcc9"
+        "sha256": "7de065a559b8814d9d064764040c4ff97d8e415e881b828f7fa5cee1f35abcc9",
+        "inputs_sha256": "2b11cfdf716c48bff47e986cad451a6b7b598a9d5eac354dd630a33b93a1ecd1"
       }
     },
     "readout": {

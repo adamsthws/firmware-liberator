@@ -2,6 +2,7 @@
 import argparse
 import dataclasses
 import json
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -59,6 +60,19 @@ class IncludedFilesTests(unittest.TestCase):
     def test_a_package_included_whole_is_a_file_to_copy_too(self):
         self.assertEqual(uf.included("packages:\n  base: !include ../shared-esphome/base.yaml\n"),
                          ["../shared-esphome/base.yaml"])
+
+    def test_a_config_with_crlf_line_endings_includes_its_files_too(self):
+        crlf = "esphome:\r\n  includes:\r\n    - ../r.h\r\npackages:\r\n  base: !include ../shared/b.yaml\r\n"
+        self.assertEqual(uf.included(crlf), ["../r.h", "../shared/b.yaml"])
+        self.assertEqual(uf.included("a: !include {file: x.yaml, vars: {}}\r\n"), ["x.yaml"])
+
+    def test_a_build_copies_the_files_a_crlf_config_and_a_crlf_shared_file_include(self):
+        config = 'esphome:\r\n  name: device\r\n  project:\r\n    version: "1.0.0"\r\n  includes:\r\n    - ../r.h\r\n' \
+                 'packages:\r\n  base: !include ../shared/b.yaml\r\n'
+        given = self.build_with(config, {"r.h": "hdr", "shared/b.yaml": "x:\r\n  includes:\r\n    - c.h\r\n",
+                                         "shared/c.h": "deep"})
+        self.assertEqual((given["r.h"], given["c.h"]), ("hdr", "deep"))
+        self.assertIn("!include b.yaml", given["esphome.yaml"])
 
     def build_with(self, config: str, files: dict[str, str]):
         """build() of `config`, in devices/chip/ with `files` (paths from
@@ -135,6 +149,133 @@ class IncludedFilesTests(unittest.TestCase):
     def test_one_not_there_stops_the_build(self):
         with self.assertRaisesRegex(uf.UpdateError, r"includes \.\./r\.h, which is not there"):
             self.build_with(self.CONFIG, {})
+
+
+class BuildInputsTests(unittest.TestCase):
+    """The fingerprint of what an ESPHome build was made from, and the check
+    that a pinned build is of the configs in the tree."""
+
+    CONFIG = ("esphome:\n  name: x\n  project:\n    name: p\n    version: \"1-1\"\n  includes:\n    - h.h\n"
+              "dashboard_import:\n  package_import_url: github://o/r/devices/a/esphome.yaml@v1.0.0\n"
+              "packages:\n  base: !include ../shared/base.yaml\n")
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.write("devices/a/esphome.yaml", self.CONFIG)
+        self.write("devices/a/h.h", "int a;\n")
+        self.write("devices/shared/base.yaml", "packages:\n  wifi: !include wifi.yaml\n")
+        self.write("devices/shared/wifi.yaml", "esphome:\n  includes:\n    - ef.h\n")
+        self.write("devices/shared/ef.h", "int ef;\n")
+
+    def write(self, name, text):
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(text.encode("utf-8"))
+
+    def fingerprint(self):
+        return uf.inputs_fingerprint(self.root / "devices/a/esphome.yaml", self.root)
+
+    def test_it_is_the_same_whatever_the_line_endings(self):
+        before = self.fingerprint()
+        for name in ("devices/a/esphome.yaml", "devices/a/h.h", "devices/shared/base.yaml"):
+            path = self.root / name
+            path.write_bytes(path.read_bytes().replace(b"\n", b"\r\n"))
+        self.assertEqual(self.fingerprint(), before)
+
+    def test_it_does_not_change_with_the_version_or_the_release_adopted_from(self):
+        before = self.fingerprint()
+        self.write("devices/a/esphome.yaml", self.CONFIG.replace('"1-1"', '"2-3"').replace("@v1.0.0", "@v2.0.0"))
+        self.assertEqual(self.fingerprint(), before)
+
+    def test_it_changes_with_the_config_and_a_header_it_includes(self):
+        before = self.fingerprint()
+        self.write("devices/a/h.h", "int b;\n")
+        header = self.fingerprint()
+        self.write("devices/a/esphome.yaml", self.CONFIG + "logger:\n")
+        self.assertEqual(len({before, header, self.fingerprint()}), 3)
+
+    def test_it_changes_with_an_included_shared_file_and_what_that_includes(self):
+        before = self.fingerprint()
+        self.write("devices/shared/base.yaml", "packages:\n  wifi: !include wifi.yaml\n# more\n")
+        shared = self.fingerprint()
+        self.write("devices/shared/ef.h", "int ef2;\n")   # a header of a package of a package
+        self.assertEqual(len({before, shared, self.fingerprint()}), 3)
+
+    def test_what_a_build_records_is_the_staged_bytes_not_a_file_edited_since(self):
+        before = self.fingerprint()
+        with tempfile.TemporaryDirectory() as work:
+            uf.staged(self.root / "devices/a/esphome.yaml", "1-1", Path(work))
+            self.write("devices/shared/ef.h", "int edited_during_the_build;\n")   # the minutes in Docker
+            recorded = uf.inputs_record("devices/a/esphome.yaml", self.root)["inputs_sha256"]
+            self.assertEqual(recorded, before)
+            self.assertNotEqual(recorded, self.fingerprint())   # the tree's check calls it stale
+            self.assertEqual((Path(work) / "ef.h").read_text(encoding="utf-8"), "int ef;\n")
+
+    def test_a_config_not_staged_here_has_no_inputs_to_record(self):
+        uf.STAGED_READS.clear()
+        with self.assertRaisesRegex(uf.UpdateError, "not staged"):
+            uf.inputs_record("devices/a/esphome.yaml", self.root)
+
+    def test_it_is_the_same_wherever_the_tree_is(self):
+        before = self.fingerprint()
+        with tempfile.TemporaryDirectory() as other:
+            shutil.copytree(self.root / "devices", Path(other) / "devices")
+            self.assertEqual(uf.inputs_fingerprint(Path(other) / "devices/a/esphome.yaml", Path(other)), before)
+
+    def test_an_include_that_is_not_there_is_said(self):
+        (self.root / "devices/shared/ef.h").unlink()
+        with self.assertRaisesRegex(uf.UpdateError, "ef.h, which is not there"):
+            self.fingerprint()
+
+    def pins(self, **pin):
+        return {"espressif": {"sonoff-a": {"esphome": {"config": "devices/a/esphome.yaml", "version": "1-1",
+                                                       "esphome": "2026.10.0", **pin}}}}
+
+    def test_a_build_of_the_trees_inputs_is_not_stale_and_one_before_a_change_is(self):
+        pins = self.pins(inputs_sha256=self.fingerprint())
+        self.assertEqual(uf.stale_inputs(pins, self.root), {})
+        self.write("devices/shared/ef.h", "int changed;\n")
+        stale = uf.stale_inputs(pins, self.root)
+        self.assertEqual(list(stale), ["python3 tools/repo/update_firmware.py esphome 2026.10.0 --device sonoff-a"])
+        self.assertIn("devices/a/esphome.yaml (1-1)", stale[next(iter(stale))][0])
+
+    def test_a_build_with_no_fingerprint_is_stale(self):
+        stale = uf.stale_inputs(self.pins(), self.root)
+        self.assertIn("records no fingerprint", next(iter(stale.values()))[0])
+
+    def test_the_s60s_command_names_no_device_and_a_devices_two_configs_share_one_command(self):
+        build = {"config": "devices/a/esphome.yaml", "version": "1-1", "esphome": "2026.10.0"}
+        pins = {"espressif": {"sonoff-s60": {"esphome": build},
+                              "sonoff-b": {"esphome": build, "esphome-motor": build}}}
+        stale = uf.stale_inputs(pins, self.root)
+        self.assertEqual(sorted(stale), ["python3 tools/repo/update_firmware.py esphome 2026.10.0",
+                                         "python3 tools/repo/update_firmware.py esphome 2026.10.0 --device sonoff-b"])
+        self.assertEqual(len(stale["python3 tools/repo/update_firmware.py esphome 2026.10.0 --device sonoff-b"]), 2)
+
+    def run_command(self, pins, warn):
+        with mock.patch.object(uf, "load_pins", return_value=pins), mock.patch.object(uf, "ROOT", self.root), \
+                mock.patch("builtins.print") as printed:
+            code = uf.command_inputs(argparse.Namespace(warn=warn))
+        return code, "\n".join(str(call.args[0]) for call in printed.call_args_list)
+
+    def test_the_check_names_each_stale_device_and_its_command_and_fails_unless_warning(self):
+        code, said = self.run_command(self.pins(), warn=False)
+        self.assertEqual(code, 1)
+        self.assertIn("devices/a/esphome.yaml (1-1)", said)
+        self.assertIn("rebuild: python3 tools/repo/update_firmware.py esphome 2026.10.0 --device sonoff-a", said)
+        self.assertEqual(self.run_command(self.pins(), warn=True)[0], 0)
+        self.assertEqual(self.run_command(self.pins(inputs_sha256=self.fingerprint()), warn=False)[0], 0)
+
+    def test_each_pinned_esphome_build_is_found_and_a_fingerprint_is_a_sha256(self):
+        builds = [(owner, key) for _family, owner, key, _pin in uf.esphome_pins(uf.load_pins())]
+        for owner in ("sonoff-s60", "sonoff-s61", "sonoff-dualr3", "sonoff-basic-1gs"):
+            self.assertIn((owner, "esphome"), builds)
+        self.assertIn(("sonoff-dualr3", "esphome-motor"), builds)
+        for _family, owner, key, pin in uf.esphome_pins(uf.load_pins()):
+            if "inputs_sha256" in pin:   # a build that predates it has none, and is stale until rebuilt
+                self.assertRegex(pin["inputs_sha256"], "^[0-9a-f]{64}$", (owner, key))
 
 
 class ChipRowsTests(unittest.TestCase):
@@ -396,6 +537,7 @@ class ESPHomeRebuildTests(unittest.TestCase):
                             ("esphome_builder", "esphome@sha256:d"), ("check_esphome_internals", None),
                             ("build", (f"app {self.BUILT}".encode(), b"bootloader")),
                             ("check_esphome_app", {"esp_idf": "5.5.9"}),
+                            ("inputs_record", {"inputs_sha256": "0" * 64}),   # builds stood in for: none staged
                             ("build_libretiny", (image, board, "9.9.9")), ("check_rbl", image)):
             mock.patch.object(uf, name, return_value=value).start()
         mock.patch.object(uf.shutil, "which", return_value="/usr/bin/docker").start()
@@ -972,6 +1114,7 @@ class Esp8266ESPHomeTests(unittest.TestCase):
                     mock.patch.object(uf, "check_esphome_internals"), \
                     mock.patch.object(uf, "build_arduino", return_value=(image, "3.1.2-esphome.3")) as built, \
                     mock.patch.object(uf, "build") as esp_idf_build, \
+                    mock.patch.object(uf, "inputs_record", return_value={"inputs_sha256": "0" * 64}), \
                     mock.patch.object(uf.shutil, "which", return_value="/usr/bin/docker"), \
                     mock.patch("builtins.print"):
                 self.assertEqual(uf.main(["esphome", self.RELEASE, "--device", "sonoff-s20", "--no-docs"]), 0)

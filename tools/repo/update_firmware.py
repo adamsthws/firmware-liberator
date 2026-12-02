@@ -5,6 +5,12 @@
         what firmware.json pins, against each project's latest stable release;
         exits 1 when either is behind
 
+    python3 tools/repo/update_firmware.py inputs [--warn]
+        that each pinned ESPHome build was made from the configs in the tree
+        (and the files they include); names each that was not, with the command
+        that builds it again; exits 1 if there is one, unless --warn. The
+        release workflow runs it
+
     python3 tools/repo/update_firmware.py due [--today YYYY-MM-DD]
         the release of each project now due by the settled-release rule
         (SETTLE_DAYS below), as JSON: what the firmware-update workflow takes
@@ -83,6 +89,7 @@ import argparse
 import dataclasses
 import datetime as dt
 import gzip
+import hashlib
 import json
 import os
 import re
@@ -714,13 +721,22 @@ def staged(config_path: Path, version: str, workdir: Path, beside: Path | None =
     """The config at this version, written into `workdir` with the files it
     includes beside it, for either family's build. Its includes are named from
     `beside`, the folder the config is in unless given."""
-    config = beside_it(as_built(config_path.read_text(encoding="utf-8"), version),
-                       config_path.name, beside or config_path.parent, workdir)
+    raw = config_path.read_bytes()
+    reads = {Path(os.path.normpath(config_path)): raw}
+    config = beside_it(as_built(raw.decode("utf-8").replace("\r\n", "\n"), version),
+                       config_path.name, beside or config_path.parent, workdir, reads)
     (workdir / config_path.name).write_text(config, encoding="utf-8")
+    STAGED_READS[Path(os.path.normpath(config_path))] = reads
     return config
 
 
-def beside_it(text: str, label: str, folder: Path, workdir: Path) -> str:
+# The bytes each config's latest staging read from the tree (every file, by
+# path), which inputs_record fingerprints: the build is of these, whatever
+# the tree holds by the time it is published.
+STAGED_READS: dict[Path, dict[Path, bytes]] = {}
+
+
+def beside_it(text: str, label: str, folder: Path, workdir: Path, reads: dict[Path, bytes] | None = None) -> str:
     """`text`, a config or a file it includes, with each file it includes -
     named from `folder`, shared ones up in devices/ (devices/shared-esphome/) - copied into `workdir` under its own name, and named
     so; a shared file's own includes the same way."""
@@ -729,8 +745,12 @@ def beside_it(text: str, label: str, folder: Path, workdir: Path) -> str:
         if not source.is_file():
             raise UpdateError(f"{label} includes {name}, which is not there")
         copied = source.read_bytes()
+        if reads is not None:
+            reads[Path(os.path.normpath(source))] = copied
         if source.suffix == ".yaml":
-            copied = beside_it(copied.decode("utf-8"), source.name, source.parent, workdir).encode("utf-8")
+            # Line endings alike, so a CRLF file's includes are found and renamed.
+            copied = beside_it(copied.decode("utf-8").replace("\r\n", "\n"), source.name, source.parent, workdir,
+                               reads).encode("utf-8")
         (workdir / source.name).write_bytes(copied)
         text = (text.replace(f"    - {name}\n", f"    - {source.name}\n")
                 .replace(f"!include {{file: {name},", f"!include {{file: {source.name},")
@@ -754,10 +774,117 @@ def included(config: str) -> list[str]:
     """The files an ESPHome config reads besides itself: those its esphome:
     includes: names, but a system header in angle brackets (<nvs.h>), which
     the build's own paths give; then each its packages include, once."""
+    config = config.replace("\r\n", "\n")
     found = re.search(r"^  includes:\n((?:    - .+\n)+)", config, re.MULTILINE)
     headers = re.findall(r"^    - ([^<\s]\S*)", found.group(1), re.MULTILINE) if found else []
     packages = re.findall(r"!include (?:\{file: ([^\s,}]+),|([^\s{}]+)$)", config, re.MULTILINE)
     return headers + list(dict.fromkeys(flow or plain for flow, plain in packages))
+
+
+# -- what an ESPHome build was made from ------------------------------------------
+# A device's pin records a fingerprint of its build's inputs (`inputs_sha256`),
+# and `inputs` compares it with the tree: a config, or a file it includes, that
+# changed after the build is a release whose firmware is not the config Home
+# Assistant adopts. docs/updating-firmware.md says where that fails.
+
+
+def input_files(config: Path, root: Path = ROOT) -> list[Path]:
+    """The config and every file a build of it reads from the tree, whatever
+    the depth: the packages it includes and the headers its `includes:` names,
+    those of an included package too. Sorted, so no order of the config's
+    lines changes the list; paths under `root`."""
+    found: dict[Path, None] = {}
+
+    def add(path: Path, label: str) -> None:
+        if path in found:
+            return
+        if not path.is_file():
+            raise UpdateError(f"{label} includes {path.relative_to(root).as_posix()}, which is not there")
+        found[path] = None
+        if path.suffix == ".yaml":
+            for name in included(path.read_text(encoding="utf-8")):
+                add(Path(os.path.normpath(path.parent / name)), path.name)
+
+    add(Path(os.path.normpath(config)), config.name)
+    return sorted(found)
+
+
+def normalised_input(raw: bytes, suffix: str) -> bytes:
+    """A file as it counts toward the fingerprint: its line endings alike, and
+    in a config the two lines every build rewrites (`project: version`, which
+    the build raises, and the release `package_import_url` names, which the
+    weekly update moves in every config alike) left blank."""
+    text = raw.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
+    if suffix == ".yaml":
+        text = ADOPTION_RELEASE.sub(lambda match: match.group(1), PROJECT_VERSION.sub(
+            lambda match: match.group(1) + match.group(3), text, count=1))
+    return text.encode("utf-8")
+
+
+def inputs_fingerprint(config: Path, root: Path = ROOT) -> str:
+    """The SHA-256 of what a build of `config` reads (input_files), each file's
+    path under `root` with its normalised contents."""
+    return fingerprint_of({path: path.read_bytes() for path in input_files(config, root)}, root)
+
+
+def fingerprint_of(files: dict[Path, bytes], root: Path = ROOT) -> str:
+    """The fingerprint of these files (path under `root`, bytes), as read."""
+    digest = hashlib.sha256()
+    for path in sorted(files):
+        content = normalised_input(files[path], path.suffix)
+        digest.update(f"{path.relative_to(root).as_posix()}\0{len(content)}\0".encode("utf-8") + content)
+    return digest.hexdigest()
+
+
+def inputs_record(config: str, root: Path = ROOT) -> dict[str, str]:
+    """What a pin records of its build's inputs: `config` is its path under
+    `root`. It is the fingerprint of the bytes the build was staged from
+    (staged), not of the tree now, which an edit during the build may have moved."""
+    reads = STAGED_READS.get(Path(os.path.normpath(root / config)))
+    if reads is None:
+        raise UpdateError(f"{config} was not staged for a build here, so its inputs are not known")
+    return {"inputs_sha256": fingerprint_of(reads, root)}
+
+
+def esphome_pins(pins: dict[str, Any]) -> list[tuple[str, str, str, dict[str, Any]]]:
+    """Each ESPHome build firmware.json pins: (family, device, key, pin)."""
+    return [(family, owner, key, pin) for family in ("espressif", "beken")
+            for owner, section in pins.get(family, {}).items()
+            for key, pin in section.items() if key.startswith("esphome") and "config" in pin]
+
+
+def rebuild_command(family: str, owner: str, pin: dict[str, Any]) -> str:
+    """The command that builds a device's ESPHome again with the release it is pinned to."""
+    command = f"python3 tools/repo/update_firmware.py esphome {pin['esphome']}"
+    return command if (family, owner) == ("espressif", kinds.SONOFF_S60.key) else f"{command} --device {owner}"
+
+
+def stale_inputs(pins: dict[str, Any], root: Path = ROOT) -> dict[str, list[str]]:
+    """Each device whose ESPHome was built from inputs other than the tree's,
+    or with no fingerprint recorded, by the command that builds it again:
+    that command's lines say which configs and why."""
+    stale: dict[str, list[str]] = {}
+    for family, owner, _key, pin in esphome_pins(pins):
+        recorded, now = pin.get("inputs_sha256"), inputs_fingerprint(root / pin["config"], root)
+        if recorded != now:
+            why = "records no fingerprint of its inputs" if recorded is None else "was built from other inputs"
+            stale.setdefault(rebuild_command(family, owner, pin), []).append(f"{pin['config']} ({pin['version']}) {why}")
+    return stale
+
+
+def command_inputs(args: argparse.Namespace) -> int:
+    """Say which pinned ESPHome builds are out of date with the tree's configs;
+    fail, unless --warn, if any is."""
+    stale = stale_inputs(load_pins(), ROOT)
+    if not stale:
+        print("Every pinned ESPHome build was made from the configs in the tree.")
+        return 0
+    print("These ESPHome builds are not of the configs in the tree, which Home Assistant adopts from:")
+    for command, reasons in stale.items():
+        for reason in reasons:
+            print(f"  {reason}")
+        print(f"    rebuild: {command}")
+    return 0 if args.warn else 1
 
 
 def check_imprintable(image: bytes, label: str, chip: chips.Chip) -> None:
@@ -895,6 +1022,7 @@ def command_esphome(args: argparse.Namespace) -> int:
         publish(sections[key], ESPHOME_BUILDS[key][2], ESPHOME_BUILDS[key][1].format(version=version), app,
                 {"config": ESPHOME_BUILDS[key][0], "version": version, "esphome": release,
                  "esp_idf": described["esp_idf"], "builder": builder,
+                 **inputs_record(ESPHOME_BUILDS[key][0]),
                  **(builds_record(app, "the ESPHome built", old_image, version) if key == "image" else {})})
     version, _app, bootloader, described = built["image"]
     if args.new_bootloader and new_bootloader:
@@ -1215,7 +1343,8 @@ def command_esphome_beken(args: argparse.Namespace) -> int:
     (ROOT / config_path).write_text(as_built(config, version), encoding="utf-8")
     publish(section, "esphome", new["file"], image,
             {"config": config_path, "version": version, "esphome": release, "libretiny": libretiny,
-             "builder": builder, **builds_record(firmware, "the ESPHome built", section.get("esphome", {}), version)})
+             "builder": builder, **inputs_record(config_path),
+             **builds_record(firmware, "the ESPHome built", section.get("esphome", {}), version)})
     save_pins(pins)
     write_texts(texts)
     adopt_every_config_from_the_release()
@@ -2006,7 +2135,7 @@ def command_esphome_kind(args: argparse.Namespace) -> int:
         config_path.write_text(as_built(config_path.read_text(encoding="utf-8"), version), encoding="utf-8")
         publish(section, key, file, app,
                 {"config": f"{kind.folder}/{name}", "version": version, "esphome": release,
-                 **framework, "builder": builder,
+                 **framework, "builder": builder, **inputs_record(f"{kind.folder}/{name}"),
                  **builds_record(app, "the ESPHome built", current, version)})
         save_pins(pins)
         write_texts(texts)
@@ -2251,6 +2380,10 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("check", help="pinned against latest").set_defaults(run=command_check)
+    inputs = commands.add_parser("inputs", help="that each pinned ESPHome build was made from the configs in the "
+                                                "tree; fails if one was not (the release gate)")
+    inputs.add_argument("--warn", action="store_true", help="say so, but exit 0")
+    inputs.set_defaults(run=command_inputs)
     publishable = commands.add_parser("publishable", help="that HEAD is an update to push on BASE: "
                                                           "one commit, changing only what an update does")
     publishable.add_argument("base")
