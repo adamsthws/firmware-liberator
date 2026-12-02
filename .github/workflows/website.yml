@@ -3,7 +3,9 @@
 # website/wrangler.jsonc describes; and the API Worker
 # (website/api/wrangler.jsonc) and the admin view's (website/admin/), each in
 # a job of its own, so no deploy holds up or breaks another. A pull request builds and tests only, so one
-# that breaks either shows before it is merged.
+# that breaks either shows before it is merged: the build job is a check main
+# requires (tools/repo/github_settings.py), so it runs on every pull request,
+# never filtered by path, and keeps its name.
 #
 # The deploy job's environment, website, takes only main (set by
 # tools/repo/github_settings.py) and holds CLOUDFLARE_WORKERS_DEPLOY_TOKEN.

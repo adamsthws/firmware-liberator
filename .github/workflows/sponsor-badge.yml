@@ -62,6 +62,6 @@ jobs:
               --body "GitHub changed its Public Sponsor achievement badge: this takes the new one, $URL, into docs/PublicSponsor.png, which the README shows. Made by the [sponsor-badge workflow]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)."
           # A pull request opened with this workflow's token starts no workflow
           # (GitHub's rule), so the checks main requires are started on its branch.
-          for workflow in lint.yml leak-scan.yml emulator-check.yml; do
+          for workflow in lint.yml leak-scan.yml emulator-check.yml website.yml; do
               gh workflow run "$workflow" --ref "$BRANCH"
           done

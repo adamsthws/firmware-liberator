@@ -133,9 +133,9 @@ if it is one commit on `main` that changes nothing but the firmware, its pins,
 the devices' configs and pages, the notes and the version line
 (`update_firmware.py publishable`), and the leak scan finds nothing in it. A
 pull request opened with a workflow's own token starts no workflow, so this
-one starts the lint, leak-scan and emulator-check workflows on its branch, and
-the checks `main` requires, every device's emulator check among them, are
-there.
+one starts the lint, leak-scan, emulator-check and website workflows on its
+branch, and the checks `main` requires, every device's emulator check among
+them, are there.
 
 A pull request whose tests passed **merges itself after a wait, which is the
 release**, unless it is labelled `hold`; it says the date (`MERGE_AFTER_DAYS`

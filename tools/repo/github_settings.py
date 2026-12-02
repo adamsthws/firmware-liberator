@@ -132,9 +132,13 @@ ENVIRONMENT_SECRETS = {
 }
 
 MAIN = {"ref_name": {"include": ["~DEFAULT_BRANCH"], "exclude": []}}
-# The checks main requires: jobs of the unit tests and emulator, leak-scan
-# and lint workflows.
-REQUIRED_CHECKS = ["unit (Python 3.12)", "unit (Python 3.10)", "emulator", "scan", "lint"]
+# The checks main requires: jobs of the unit tests and emulator, leak-scan,
+# lint and website workflows, each named as GitHub reports it (a job's
+# `name:`, else its id), and that name no other job's. Each such workflow runs
+# on every pull request, with no path filter, or one it skipped would wait for
+# it for ever; and a workflow that opens or updates a pull request with its own
+# token, which starts no workflow, starts each on that branch itself.
+REQUIRED_CHECKS = ["unit (Python 3.12)", "unit (Python 3.10)", "emulator", "scan", "lint", "build"]
 
 
 def checks_ruleset(names: list[str]) -> dict[str, Any]:
