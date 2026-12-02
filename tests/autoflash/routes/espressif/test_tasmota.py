@@ -760,9 +760,10 @@ class RejoinTests(TasmotaScanTestCase):
         self.assertEqual(self.captured, {"scan_at_start_left_on": True})
         self.assertIn("keeps SetOption56 on", output.tell.call_args.args[0])
 
-    def test_one_not_answering_is_not_restarted(self):
+    def test_one_not_answering_is_not_restarted_and_it_is_said(self):
+        # Not the promise of a restart run again: none was made this time.
         self.device.command = mock.Mock(side_effect=OSError("timed out"))
-        self.assertEqual(tasmota.rejoin(self.ctx), join.Rejoined(None, "tasmota"))
+        self.assertEqual(tasmota.rejoin(self.ctx), join.Rejoined(None, "tasmota-unanswered"))
         self.assertNotIn("restart", self.sent)
 
     def test_one_that_may_have_taken_the_option_is_put_back_off_unrestarted(self):
@@ -793,12 +794,18 @@ class RejoinTests(TasmotaScanTestCase):
         def stopped(device, wait=None, saying=""):
             self.sent.append("restart")
             raise KeyboardInterrupt
+        asked = []
+        command = self.device.command
+        self.device.command = lambda text, timeout=None: asked.append(timeout) or command(text, timeout)
         with mock.patch.object(tasmota.restart, "restart_tasmota", side_effect=stopped):
             with self.assertRaises(KeyboardInterrupt):
                 tasmota.rejoin(self.ctx)
         self.assertEqual(self.sent_but_reads()[-3:], ["restart", "SetOption56 0", "SetOption56"])
         self.assertEqual(self.option, "OFF")
         self.assertEqual(self.captured, {})
+        # Each given a few seconds, not the device's own time: the stop is
+        # not held up by a device that does not answer.
+        self.assertEqual(asked[-2:], [tasmota.STOPPED_WAIT] * 2)
 
     def test_stopped_as_it_restarts_and_not_answering_it_is_said_to_keep_it(self):
         def stopped(device, wait=None, saying=""):
