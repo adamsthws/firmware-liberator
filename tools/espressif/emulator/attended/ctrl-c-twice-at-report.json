@@ -1,0 +1,64 @@
+{
+ "about": "Ctrl-C twice as the report is put together after a conversion: the checks at the end cut short, the run still converted, its report made, never said to be stopped",
+ "covers": [
+  "from-converted",
+  "ctrl-c-twice-at-report"
+ ],
+ "start": "stub-suite-tasmota",
+ "hold_report": true,
+ "answers": [
+  {
+   "when": "Press any key",
+   "type": "x",
+   "shows": [
+    "^ *-- You'll need:$",
+    "^ *- Keep the device powered and this computer on \\(don't interrupt it\\)\\.$"
+   ]
+  },
+  {
+   "when": "Which firmware should the device have",
+   "type": "2\r",
+   "never": [
+    "^ *-- You'll need:$"
+   ]
+  },
+  {
+   "when": "Type .+ to go ahead",
+   "type": "PROCEED\r",
+   "times": 3
+  },
+  {
+   "when": "What next",
+   "type": "q\r"
+  },
+  {
+   "when": "Generating your report",
+   "type": "\u0003",
+   "anywhere": true
+  },
+  {
+   "when": "Press Ctrl-C again within",
+   "type": "\u0003",
+   "anywhere": true,
+   "shows": [
+    "^ *Generating your report",
+    "^ *! Are you sure\\?$"
+   ]
+  }
+ ],
+ "expect": {
+  "exit": 0,
+  "result": "Converted",
+  "shows": [
+   "^ *Conversion complete!$",
+   "^ *Ctrl-C: the checks at the end were cut short\\. The device is converted\\.$"
+  ],
+  "never": [
+   "Stopped with Ctrl-C"
+  ],
+  "gone": [
+   "Are you sure\\?",
+   "Press Ctrl-C again within"
+  ]
+ }
+}

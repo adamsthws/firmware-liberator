@@ -2056,7 +2056,10 @@ is put together, as it begins, until a Ctrl-C comes (`"hold_report": true`,
 `hostsys.emulator_hook`), which is otherwise over before a key typed at it
 lands: so a Ctrl-C typed there lands in it, and its notice is seen drawn
 under the wait and gone from the screen the run ends on
-(`ctrl-c-at-report`, in every cell). Or it can be a readout in a made-up
+(`ctrl-c-at-report`, in every cell); and a second Ctrl-C typed under that
+notice cuts the wait short, the run still ending as it worked, its report
+made and never said to be stopped (`ctrl-c-twice-at-report`, in every
+cell). Or it can be a readout in a made-up
 account the stub lists beside the device (`"account"`, one of
 `tools/ewelink/stub_cloud/accounts.py`'s): of every device (`"args":
 ["--all"]`), or of the one chosen at the menu of the account's devices

@@ -335,8 +335,9 @@ def end(ctx: Context, said: str, failed: bool = False) -> None:
     done = readouts(ctx)
     # Made before anything of it is said, a wait shown while it is, as a
     # conversion's report is (report.invite_report).
-    with report.generating():
-        fields, devices = report_fields(done), report_devices(done)
+    # A second Ctrl-C there cuts nothing that matters: made again after it.
+    made = report.generating(lambda: (report_fields(done), report_devices(done)))
+    fields, devices = made or (report_fields(done), report_devices(done))
     output.tell("")
     # How it ended, above the report, as a conversion's says: one that failed
     # has its FAILED line above already, even with a device read before it.

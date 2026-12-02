@@ -1052,8 +1052,7 @@ class GeneratingTests(unittest.TestCase):
                 mock.patch.object(output, "working") as working:
             if report.HOLD_REPORT not in environment:
                 os.environ.pop(report.HOLD_REPORT, None)
-            with report.generating():
-                pass
+            self.assertEqual(report.generating(lambda: "made"), "made")
         working.assert_called_once_with("Generating your report...")
         return clock["now"]
 
@@ -1087,9 +1086,42 @@ class GeneratingTests(unittest.TestCase):
                 mock.patch.object(report.time, "sleep", side_effect=lambda s: clock.update(now=clock["now"] + s)), \
                 mock.patch.object(report.interrupt, "pending", return_value=False), \
                 mock.patch.object(output, "working"):
-            with report.generating():
-                made_at = clock["now"]
+            made_at = report.generating(lambda: clock["now"])
         self.assertAlmostEqual(made_at, 30, delta=0.2)
+
+    def test_a_second_ctrl_c_cuts_it_short_and_ends_it_as_any_wait(self):
+        # Seen as the review's: one in the end-of-run checks ended a run that
+        # had converted as one stopped part way.
+        def stopped():
+            raise KeyboardInterrupt
+        with mock.patch.object(output, "working"), mock.patch.object(output, "log_only") as logged:
+            self.assertIsNone(report.generating(stopped))
+        self.assertIn("cut short", logged.call_args.args[0])
+
+    def test_the_window_closed_still_stops_at_once(self):
+        def closed():
+            raise KeyboardInterrupt
+        with mock.patch.object(output, "working"), mock.patch.object(report.interrupt, "window_closed",
+                                                                      return_value=True):
+            with self.assertRaises(KeyboardInterrupt):
+                report.generating(closed)
+
+
+class ChecksCutShortTests(RouteTestCase):
+    """A second Ctrl-C in a converted run's end-of-run checks: the run stays
+    converted, its report made, the checks said to be cut short."""
+
+    def test_the_run_stays_converted_its_report_made(self):
+        ctx = self.ctx(firmware="esphome")
+        with mock.patch.object(report, "end_of_run_checks", side_effect=KeyboardInterrupt), \
+                mock.patch.object(report.report_upload, "send") as sent, \
+                mock.patch.object(report, "offer_report") as offered, mock.patch.object(report, "hold_out_hat"), \
+                mock.patch.object(output, "tell") as told:
+            report.invite_report(ctx, 441, False)
+        self.assertIn(report.CHECKS_CUT_SHORT, [call.args[0] for call in told.call_args_list])
+        self.assertEqual(sent.call_args.args[1], "converted")
+        fields = dict(offered.call_args.args[1])
+        self.assertEqual(fields["Result"], "Converted")
 
 
 if __name__ == "__main__":

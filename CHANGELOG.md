@@ -337,6 +337,12 @@ check.
   you are no longer asked about it at "What next", with a countdown of 30
   seconds first that stayed on the screen above the question. Ctrl-C or q
   there stops at once, as before.
+- Ctrl-C twice while your report is put together, after a conversion or a
+  readout that worked, no longer ends the run as one stopped part way
+  ("Stopped with Ctrl-C. Running again is safe") with no report: it cuts
+  the checks at the end short, says so, and the run ends converted, its
+  report shown. A Ctrl-C as the tool tidies up after a run that stopped
+  still closes its log.
 - An installer that cannot join your Wi-Fi - WPA3 alone, say - no longer
   says the run carries on through its own network when the firmware you
   chose cannot, or is not known to, join that Wi-Fi either, and the run is

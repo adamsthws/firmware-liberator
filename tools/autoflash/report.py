@@ -12,9 +12,8 @@ import re
 import sys
 import textwrap
 import time
-from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Callable, TYPE_CHECKING
+from typing import Any, Callable, TYPE_CHECKING, TypeVar
 
 from tools.autoflash import (__version__, esphome, hostsys, interrupt, join, kinds, motor, output, records,
                              report_upload, routes, runs, testers)
@@ -28,6 +27,9 @@ from tools.autoflash.routes import update
 if TYPE_CHECKING:
     from tools.autoflash.context import Context
     from tools.autoflash.state import RunState
+
+# What a report's wait makes (generating).
+T = TypeVar("T")
 
 # Where a run that failed is told to open an issue: the repository's issues,
 # by a short address of the website's, one line on the screen
@@ -880,22 +882,38 @@ def hold_report_for() -> float:
     return min(hold, HOLD_REPORT_MOST) if math.isfinite(hold) and hold > 0 else 0.0
 
 
-@contextmanager
-def generating():
+def generating(make: Callable[[], T]) -> T | None:
     """The wait while a report is put together, a conversion's or a
-    readout's: "Generating your report...", as output.working shows it. In
-    an emulator given HOLD_REPORT alone, it holds as it begins until a first
-    Ctrl-C comes, then HOLD_AFTER_CTRL_C longer, or HOLD_REPORT seconds
+    readout's: "Generating your report...", as output.working shows it,
+    while `make` makes what it needs - the end-of-run checks, say - which it
+    returns. A second Ctrl-C there cuts the wait short, and None is returned:
+    the run has done what it was for, so it ends as it would, its report
+    made all the same, not as a run stopped part way. Not where the window
+    was closed: that stops at once, as anywhere.
+
+    In an emulator given HOLD_REPORT alone, it holds as it begins until a
+    first Ctrl-C comes, then HOLD_AFTER_CTRL_C longer, or HOLD_REPORT seconds
     without one, so that Ctrl-C lands as the end-of-run checks would take it;
     elsewhere nothing is held."""
-    with output.working("Generating your report..."):
-        hold = hold_report_for()
-        until = time.monotonic() + hold
-        while time.monotonic() < until and not interrupt.pending():
-            time.sleep(0.1)
-        if hold and interrupt.pending():
-            time.sleep(HOLD_AFTER_CTRL_C)
-        yield
+    try:
+        with output.working("Generating your report..."):
+            hold = hold_report_for()
+            until = time.monotonic() + hold
+            while time.monotonic() < until and not interrupt.pending():
+                time.sleep(0.1)
+            if hold and interrupt.pending():
+                time.sleep(HOLD_AFTER_CTRL_C)
+            return make()
+    except KeyboardInterrupt:
+        if interrupt.window_closed():
+            raise
+        output.log_only("Ctrl-C again as the report was put together: what it waited for was cut short.")
+        return None
+
+
+# Said where a second Ctrl-C cut a conversion's end-of-run checks short
+# (generating): the device is converted, its relay and meter not checked.
+CHECKS_CUT_SHORT = "Ctrl-C: the checks at the end were cut short. The device is converted."
 
 
 def invite_report(ctx: Context, seconds: float, resumed: bool) -> None:
@@ -904,9 +922,11 @@ def invite_report(ctx: Context, seconds: float, resumed: bool) -> None:
     mac = ctx.state.input("device_mac")
     if mac and records.MAC_RE.match(mac) and report_data.converted_to_another(ctx):
         records.number_conversion(mac)   # whether a report is sent or not, so the count stays true
-    with generating():
-        hardware = end_of_run_checks(ctx)
-        fields = report_fields(ctx, hardware, result=run_result(ctx, "converted"))
+    hardware = generating(lambda: end_of_run_checks(ctx))
+    if hardware is None:
+        output.tell(CHECKS_CUT_SHORT)
+        hardware = {}
+    fields = report_fields(ctx, hardware, result=run_result(ctx, "converted"))
     report_upload.send(ctx, "converted", seconds, resumed, hardware)
     offer_report(ctx, fields)
     hold_out_hat()

@@ -1961,6 +1961,13 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(shown[-1][0][0], report.SPONSORS_URL)
         self.assertFalse([line for line in text if "Readout saved in" in line])
 
+    def test_a_second_ctrl_c_as_its_report_is_made_ends_it_all_the_same(self):
+        # report.generating cut short: the report made after it, complete.
+        with mock.patch.object(report, "generating", return_value=None):
+            shown = self.shown_by_end(self.DONE)
+        self.assertIn("Readout complete!", shown)
+        self.assertTrue(any(line.lstrip().startswith("Liberator:") for line in shown))
+
 
 class OfferTests(unittest.TestCase):
     def offer(self, url="http://127.0.0.1:9/readout"):
