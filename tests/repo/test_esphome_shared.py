@@ -229,14 +229,15 @@ class MeterTests(unittest.TestCase):
                     self.assertEqual(re.findall(r"(?m)^    update_interval: (\S+)$", meter.group(2)), ["2s"])
                     self.assertNotIn("throttle_average", meter.group(2))
 
-    def test_its_defaults_send_each_2_s_reading_every_change_and_the_energy_every_5_s(self):
-        # 1900ms, not 2s: a throttle passes a reading once the interval has
-        # passed since the last, and a 2 s reading can come a few ms early,
-        # which 2s would hold back, the next sent 4 s after the last.
+    def test_its_defaults_send_each_2_s_reading_with_the_deltas_off_and_the_energy_every_5_s(self):
+        # 1s, not 2s: a throttle passes a reading once the interval has
+        # passed since the last, and a 2 s reading can come up to about a
+        # tenth of a second early, which 2s would hold back, the next sent 4 s
+        # after the last. The deltas are "1e9", off: no real change reaches it.
         shared = (SHARED / "meter-report.yaml").read_text(encoding="utf-8")
         self.assertEqual(re.findall(r"(?m)^  (\w+): (.+)$", shared),
-                         [("meter_report_interval", "1900ms"), ("power_report_delta", '"0"'),
-                          ("current_report_delta", '"0"'), ("voltage_report_delta", '"0"'),
+                         [("meter_report_interval", "1s"), ("power_report_delta", '"1e9"'),
+                          ("current_report_delta", '"1e9"'), ("voltage_report_delta", '"1e9"'),
                           ("energy_report_interval", "5s")])
 
     def test_every_reading_is_sent_as_meter_report_says_last(self):
