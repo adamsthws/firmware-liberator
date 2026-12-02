@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from tests.autoflash.test_names import SetupNetworkTestCase
-from tools.autoflash import device, errors, hostsys, join, output, prompts, routes, setup_network
+from tools.autoflash import device, errors, hostsys, join, output, prompts, report_data, routes, setup_network
 from tools.autoflash.state import DONE, RunState
 
 
@@ -59,6 +59,16 @@ class WeakSignalTests(unittest.TestCase):
         self.assertEqual(question, "What now")
         self.assertEqual(asked.call_args.kwargs["name"], "What now, with the device's Wi-Fi signal too weak")
         self.assertEqual(self.agreed, {})
+
+    def test_q_at_the_question_is_reported_as_weak_signal_not_other(self):
+        with mock.patch.object(prompts, "UNATTENDED", False), \
+                mock.patch.object(prompts, "discard_typed_ahead"), mock.patch.object(prompts, "_emit"), \
+                mock.patch.object(output, "tell"), mock.patch.object(output, "answered"), \
+                mock.patch.object(output, "question", return_value=""), \
+                mock.patch.object(prompts, "_read_answer", return_value="q"), \
+                self.assertRaises(prompts.QuitRun) as stopped:
+            self.note(VERY_WEAK)
+        self.assertEqual(report_data.question_word(prompts.stopped_at(stopped.exception)), "weak-signal")
 
     def test_proceed_anyway_goes_on_and_is_not_asked_again_in_the_run(self):
         with self.choose("Proceed anyway"):

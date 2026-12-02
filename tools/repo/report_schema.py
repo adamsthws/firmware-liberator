@@ -11,6 +11,10 @@ The Worker turns away any report it does not fit (website/api/report-schema.js);
 tests/repo/test_report_schema.py fails while the file is not current. A list
 of words only ever grows: a word the tool no longer sends stays allowed,
 as an earlier version of the tool still in use may send it.
+A word added reaches the API before any tool sends it: the Worker turns away
+a report with a word it does not know, and the tool forgets one turned away.
+The release workflow sees to it, releasing a tool only once the API
+answering is its own commit's (website/README.md, Checking a deploy).
 
 JSON Schema's words, but only these, which both validate() here and the
 Worker's know: type, enum, pattern (the whole value), maxLength, minimum,
