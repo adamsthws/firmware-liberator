@@ -12,9 +12,10 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path[:0] = [str(HERE), str(HERE.parent)]   # the emulator's modules, the Beken tools
+sys.path[:0] = [str(HERE), str(HERE.parent), str(HERE.parents[2])]   # the emulator's modules, the Beken tools, the checkout
 import stage_apply  # noqa: E402
 import stock_cloud  # noqa: E402
+from tools.repo import access_point  # noqa: E402  (the record of the networks it put out)
 
 SSID, PASSWORD = stock_cloud.SSID, stock_cloud.PW
 # Whose board it is (board.py): the dump's, or the device's whose flash it
@@ -64,6 +65,7 @@ class Device:
         self.power_path = state / "power"
         self.router_path = state / "router"
         self.air = state / "air"
+        self.networks = access_point.NetworksPutOut.for_state(state)
         self.router_was: tuple[bool, str] | None = None
         self.joins_path = state / "joins"
         self.joins_was: str | None = None
@@ -114,8 +116,11 @@ class Device:
 
     def follow_air(self) -> None:
         """DIR/air/network: the device's own network's name while the station
-        hears it, and gone when it does not; and the station on it while the
-        computer is (DIR/joins), joined afresh each time the computer joins."""
+        hears it, and gone when it does not; DIR/air/networks_put_out, each
+        network it put out that the station heard since the emulator started
+        (access_point.NetworksPutOut); and
+        the station on it while the computer is (DIR/joins), joined afresh
+        each time the computer joins."""
         if not self.own_tap:
             return
         try:
@@ -126,6 +131,7 @@ class Device:
             self.station_join(joins.startswith("join"), self.joins_was is not None)
         self.joins_was = joins
         heard = self.heard()
+        self.networks.heard(heard)
         network = self.air / "network"
         if heard:
             write(network, heard + "\n")
@@ -136,7 +142,13 @@ class Device:
         """Why the boot ends, looked at every LOOK_EVERY seconds once the router
         and the air are followed: stopped, switched off, restarted or halted,
         the first of them that holds, in that order. (device_bekensim.py's
-        hooks raise OSError following them once bekensim has gone.)"""
+        hooks raise OSError following them once bekensim has gone.) Each look
+        follows the air before it asks why the boot would end, so the last
+        look before a boot is stopped hears what came on the air since the
+        one before: a boot switched off or stopped runs until run_once stops
+        it, and its station still hears a network then (bekensim's holds one
+        3 s after its last beacon). A boot that ends by itself has taken its
+        station with it."""
         logged = started = time.monotonic()
         while True:
             time.sleep(LOOK_EVERY)
@@ -184,6 +196,8 @@ class Device:
         return None
     def run(self) -> None:
         self.prepare()
+        # The networks put out, as long as the router's DHCP log: from this start.
+        self.networks.clear()
         ended = None   # how the last boot ended, as run_once said it
         while not self.stopping:
             if not self.powered():

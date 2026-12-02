@@ -102,10 +102,13 @@ person does until a whole readout.tar is kept and the device works on Sonoff's
 firmware; and of a device on OpenBeken, which must read its first stage alone.
 
 The routes from the installer start from a device a run to ESPHome left
-there, found by a new run. A converted device is also checked by the names
-it asked DHCP for, as the Espressif suite's is (fault_verdicts.name_problems,
-BAD-NAME): never a name not made from its MAC, its firmware's own at the end,
-and through the installer autoflash-recovery-CDEF there.
+there, found by a new run. At the end of every scenario, as in the
+Espressif suite (fault_verdicts.names_judged), the names the device asked
+DHCP for and the networks it put out as its station heard them
+(access_point.NetworksPutOut) are kept and judged, BAD-NAME where nothing
+else failed: never a name not made from its MAC; a converted device's
+firmware's own at the end; and where a run went through the installer, as
+the run recorded its route, autoflash-recovery-CDEF there.
 
 Each emulator is a device of its own (beken-emu.sh --instance N: autoflash-beken-emu-N),
 AUTOFLASH_BEKEN_EMU_WORKERS of them at once (default 2: each takes a core, and the
@@ -156,7 +159,7 @@ from tools.autoflash.routes.beken import images as beken_images  # noqa: E402
 from tools.beken import backup, layouts  # noqa: E402
 from tools.beken.emulator import folders  # noqa: E402
 from tools.ewelink.stub_cloud import accounts  # noqa: E402
-from tools.repo import batch_workers, cpu_load, disk_space, emulator_instances, emulator_stats, fault_points, fault_status, fault_verdicts, fault_yield, own_build, prune_captures, saved_starts, scenario_times  # noqa: E402
+from tools.repo import access_point, batch_workers, cpu_load, disk_space, emulator_instances, emulator_stats, fault_points, fault_status, fault_verdicts, fault_yield, own_build, prune_captures, saved_starts, scenario_times  # noqa: E402
 from tools.repo.earlier_attempts import keep_earlier  # noqa: E402
 from tools.repo.memory_pressure import MemoryWatch  # noqa: E402
 
@@ -579,22 +582,6 @@ def readout_scenarios() -> list[dict]:
             *(one(READOUT_ALL, step, fault, arg) | {"account": "mixed"} for step, fault, arg in READOUT_ALL_FAULTS)]
 
 
-def route_steps(route: str) -> list[str]:
-    """Every step a run of `route` records, after the start all routes share."""
-    source, target = route.split(">")
-    return [step for step, _, _ in beken.steps_for(target, source)]
-
-
-def name_problems(route: str, names: list[str], mac: str | None) -> list[str]:
-    """What a device converted on `route` shows wrong of the names it asked
-    DHCP for, in order, as every suite judges them
-    (fault_verdicts.name_problems): through the installer (N1) by its
-    interim name too. Not its networks: bekensim keeps only the one on the
-    air now, not each it put out."""
-    return fault_verdicts.name_problems(mac, STATS_DEVICE, names, [], route.split(">")[1],
-                                        interim="N1" in route_steps(route))
-
-
 def converted(log: Path) -> bool:
     """Whether the last run in a scenario's log (tool.log, each run after a
     fault_verdicts.RUN_MARK line) ended with the device converted, as the
@@ -708,6 +695,22 @@ class Instance:
         """The names the device asked its router's DHCP for, in order, repeats
         folded (fault_verdicts.dhcp_names): none where its MAC is unread."""
         return fault_verdicts.dhcp_names(self.dhcp_log(), self.mac())
+
+    def networks(self) -> list[str]:
+        """The networks the device put out since its emulator started, as its
+        station heard them, in order, repeats folded
+        (access_point.NetworksPutOut, kept by device_state.py)."""
+        return fault_verdicts.folded(access_point.NetworksPutOut.for_state(self.state).read())
+
+    def name_problems(self, target: str, notes: dict | None = None) -> list[str]:
+        """What is wrong of the names the device asked DHCP for and the
+        networks it put out, kept in `notes`, as every suite judges them at a
+        scenario's end (fault_verdicts.names_judged): at the end `target`'s,
+        and where one of this scenario's runs went through the installer, as
+        the run recorded its route, by its interim name too."""
+        return fault_verdicts.names_judged({} if notes is None else notes, self.mac(), STATS_DEVICE,
+                                           self.dhcp_names(), self.networks(), target,
+                                           [log.parent for log in self.runs()])
 
     def lease(self) -> str | None:
         """The device's address: its lease, or - released while it goes on
@@ -1436,18 +1439,18 @@ def run_scenario(instance: Instance, sc: dict) -> dict:
         # coming is a bug, whatever the fault, though the next run converts.
         outcome = dict(outcome, verdict="FAIL-UNEXPECTED")
     release = release_of(instance, target) if outcome["verdict"] == "PASS" and target in LATEST else None
-    if outcome["verdict"] == "PASS" and target not in READOUTS:
-        names = instance.dhcp_names()
-        notes["names"] = names
-        problems = name_problems(route, names, instance.mac())
-        if problems:
-            # As the Espressif suite: a name it should never have, or not its
-            # converted one at the end (docs/device-names.md).
-            outcome = dict(outcome, verdict="BAD-NAME")
-            notes["bad_names"] = problems
+    # As the Espressif suite, at the end of every scenario, kept in its notes;
+    # BAD-NAME where nothing else failed - a device converted, or read out: a
+    # name it should never have, or not its converted one at the end
+    # (docs/device-names.md).
+    problems = instance.name_problems(target, notes)
+    if outcome["verdict"] == "PASS" and problems:
+        outcome = dict(outcome, verdict="BAD-NAME")
+        notes["bad_names"] = problems
+    if outcome["verdict"] in ("PASS", "BAD-NAME") and target not in READOUTS:
         checks = fault_verdicts.checks_problem(instance.last_log(), target, meter_demand(instance.last_state(), target),
                                                instance.last_outcome(began))
-        if checks and not problems:
+        if checks and outcome["verdict"] == "PASS":
             outcome = dict(outcome, verdict="FAIL-CHECKS")
             notes["checks"] = checks
         if target in LATEST and release != LATEST[target] and outcome["verdict"] == "PASS":
@@ -2377,7 +2380,7 @@ def check_way(n: int, routes: tuple[str, ...]) -> int:
                     instance.power("cycle")
                     instance.ready(target)
             problems = [] if converted(log) else ["not converted"]
-            problems += name_problems(route, instance.dhcp_names(), instance.mac())
+            problems += instance.name_problems(target)
             checks = fault_verdicts.checks_problem(instance.last_log(), target, meter_demand(instance.last_state(), target),
                                                    instance.last_outcome(started))
             if checks:

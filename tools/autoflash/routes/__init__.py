@@ -156,6 +156,35 @@ def steps_for(firmware: str | None, source: str = "sonoff", family: ModuleType =
     return START + (family.steps_for(firmware, source) if firmware else [])
 
 
+def through_installer(firmware: str, source: str = "sonoff", family: ModuleType = espressif) -> bool:
+    """Whether the route from `source` - as route_source settles it, so an
+    update a newer bootloader sends through the helper is
+    update.THROUGH_HELPER's, and a put-back update.PUT_BACK's - to
+    `firmware` on a device of `family` runs this tool's installer (the
+    helper), which goes by the interim name (names.interim_name) on the home
+    network and for its own: any of its steps one whose transfers go through
+    it (the family's OWN_NETWORK_STEPS). False for a firmware not the
+    family's (a readout) or a route it does not have (steps_for's
+    ValueError): none that runs it. The fault suites ask it of each run
+    (run_through_installer)."""
+    if firmware not in family.FIRMWARES:
+        return False
+    try:
+        steps = family.steps_for(firmware, source)
+    except ValueError:
+        return False
+    return any(handler in family.OWN_NETWORK_STEPS for _, _, handler in steps)
+
+
+def run_through_installer(state: RunState, family: ModuleType | None = None) -> bool:
+    """Whether a run (`state`) took a route through the installer
+    (through_installer): its firmware from the source the runner settled
+    (route_source), on a device of `family` (by default its kind's,
+    family_of). False before it chose a firmware: no route yet."""
+    firmware = state.input("firmware")
+    return firmware is not None and through_installer(firmware, route_source(state), family or family_of(state))
+
+
 def update_available(ctx: Context) -> str | None:
     """What `status` says of an update for the run's device, or None: none, or
     the device not answering.  It only asks: nothing is recorded."""

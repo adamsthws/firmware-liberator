@@ -3476,9 +3476,7 @@ class Scenario:
         429, as its limit was never reached."""
         self.ended = True
         left = self.leftovers()
-        names, networks = self.names_seen()
-        self.notes["names"], self.notes["networks"] = names, networks
-        bad_names = fault_verdicts.name_problems(MAC, DEVICE, names, networks, self.target)
+        bad_names = self.name_problems(self.target)
         self.notes["memory"] = self.memory.note()
         self.notes["runs"] = judged
         problems = [problem for run in judged for problem in run["problems"]]
@@ -3588,9 +3586,7 @@ class Scenario:
         working Sonoff firmware, or for one of a converted device, the device as it was."""
         self.ended = True
         left = self.leftovers()
-        names, networks = self.names_seen()
-        self.notes["names"], self.notes["networks"] = names, networks
-        bad_names = fault_verdicts.name_problems(MAC, DEVICE, names, networks, self.target)
+        bad_names = self.name_problems(self.target)
         self.notes["memory"] = self.memory.note()
         converted = self.sc["route"] != "sonoff>readout"
         if not converted:
@@ -3722,13 +3718,22 @@ class Scenario:
 
     def names_seen(self):
         """The names the device went by on the home network (DHCP, in order,
-        repeats folded) and the networks it put out (its serial log)."""
+        repeats folded) and the networks it put out (its serial log: the
+        fork's station joining each as it comes on the air, as
+        access_point.NetworksPutOut keeps them on bekensim), repeats folded."""
         # By its MAC: a readdress gives it another address part way.
-        names, networks = fault_verdicts.dhcp_names(self.dhcp_log(), MAC), []
-        for network in re.findall(r"esp32_wifi: guest SoftAP (\S+) up", self.serial_text()):
-            if not networks or networks[-1] != network:
-                networks.append(network)
-        return names, networks
+        return (fault_verdicts.dhcp_names(self.dhcp_log(), MAC),
+                fault_verdicts.folded(re.findall(r"esp32_wifi: guest SoftAP (\S+) up", self.serial_text())))
+
+    def name_problems(self, target):
+        """What is wrong of the device's names (names_seen), kept in its
+        notes, as every suite judges them at a scenario's end
+        (fault_verdicts.names_judged): at the end `target`'s, and where one
+        of its runs went through the installer, as the run recorded its
+        route, by its interim name too."""
+        names, networks = self.names_seen()
+        runs = [log.parent for made, log, _ in run_logs(self.state) if made >= self.started]
+        return fault_verdicts.names_judged(self.notes, MAC, DEVICE, names, networks, target, runs)
 
     def serial_text(self, since=None):
         """The device's serial output in this scenario, or from byte `since`;
@@ -3779,10 +3784,7 @@ class Scenario:
         converted = fault_verdicts.converted(results[-1][1])
         fault, arg = sc["fault"], sc["arg"]
         left = self.leftovers()
-        names, networks = self.names_seen()
-        self.notes["names"], self.notes["networks"] = names, networks
-        bad_names = fault_verdicts.name_problems(MAC, DEVICE, names, networks,
-                                                 getattr(self, "target_final", self.target))
+        bad_names = self.name_problems(getattr(self, "target_final", self.target))
         self.notes["memory"] = self.memory.note()
         ours = re.sub(r"\s+", " ", "".join(self.ours(p, t) for m, p, t in run_logs(self.state)
                                            if m >= self.started))

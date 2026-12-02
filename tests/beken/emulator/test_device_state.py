@@ -86,6 +86,40 @@ class DeviceStateTests(unittest.TestCase):
                 with mock.patch.object(self.loaded, "LOOK_EVERY", 0):
                     self.assertEqual(device.watch(), why)
 
+    def test_the_networks_put_out_kept_from_the_emulators_start(self):
+        # As long as its router's DHCP log, which starts afresh with the
+        # emulator: a saved device's copy, or an earlier start's, never judged.
+        with tempfile.TemporaryDirectory() as tmp:
+            device = self.device(tmp)
+            device.air.mkdir()
+            (device.air / "networks_put_out").write_text("openbeken-abcdef\n", encoding="utf-8")
+            device.stopping = True
+            with mock.patch.object(device, "prepare"), mock.patch.object(device, "run_once", create=True) as run_once:
+                device.run()
+            run_once.assert_not_called()
+            self.assertEqual(device.networks.read(), [])
+            device.heard = lambda: "autoflash-recovery-CDEF"
+            device.follow_air()
+            self.assertEqual(device.networks.read(), ["autoflash-recovery-CDEF"])
+            self.assertEqual((device.air / "network").read_text(encoding="utf-8"), "autoflash-recovery-CDEF\n")
+
+    def test_a_network_up_as_the_device_is_switched_off_is_heard_by_the_last_look(self):
+        # It comes on the air and the power goes off between two looks: the
+        # look that ends the boot hears it first, while the boot still runs.
+        with tempfile.TemporaryDirectory() as tmp:
+            device = self.device(tmp)
+            device.air.mkdir()
+            (Path(tmp) / "power").write_text("on", encoding="utf-8")
+            on_air = []
+            device.heard = lambda: on_air[-1] if on_air else None
+
+            def between_looks(seconds):
+                on_air.append("autoflash-recovery-CDEF")
+                (Path(tmp) / "power").write_text("off", encoding="utf-8")
+            with mock.patch.object(self.loaded.time, "sleep", side_effect=between_looks):
+                self.assertEqual(device.watch(), "switched off")
+            self.assertEqual(device.networks.read(), ["autoflash-recovery-CDEF"])
+
 
 if __name__ == "__main__":
     unittest.main()

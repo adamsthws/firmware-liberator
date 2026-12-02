@@ -15,6 +15,7 @@ from unittest import mock
 
 from tools.autoflash import kinds, output, records
 from tools.autoflash.routes import espressif
+from tools.autoflash.state import RunState
 from tools.espressif.emulator import fault_suite as fs
 
 MAC = "12:34:56:ab:cd:ef"
@@ -4053,6 +4054,65 @@ class EndCheckScenarioTests(unittest.TestCase):
                 self.assertEqual(fs.point(sc["step"], sc["at"]), fs.fault_points.end_check())
                 self.assertEqual(fs.share_classes(sc), ["own"])   # the device's own relay and meter
                 self.assertEqual(fs.kind_of(sc), "any")
+
+
+class NameTests(unittest.TestCase):
+    """The device's names judged as every suite judges them at a scenario's
+    end (fault_verdicts.names_judged, its own tests there): here, which
+    routes ran the installer, as each of the scenario's runs recorded its
+    route, as the Beken suite asks (routes.run_through_installer)."""
+
+    def judged(self, route, names, networks=(), target=None, source=None, **inputs):
+        """Scenario.name_problems' verdict on `route`, its one run recorded
+        as the tool records it: from `source` (by default the route's first
+        part), to the route's firmware, any other `inputs` too."""
+        sc = fs.Scenario(24, {"id": "x", "route": route, "step": "D5", "fault": "deviceoff", "arg": 1, "at": 40}, "log")
+        sc.started = 0
+        firmware = route.split(">")[1]
+        with tempfile.TemporaryDirectory() as tmp:
+            state = RunState.open(Path(tmp) / "runs" / "1")
+            for key, value in {"device_kind": "sonoff-s60", "source": source or route.split(">")[0],
+                               "firmware": firmware, **inputs}.items():
+                state.set_input(key, value)
+            with mock.patch.object(sc, "names_seen", return_value=(list(names), list(networks))), \
+                    mock.patch.object(fs, "run_logs", return_value=[(1.0, state.path.parent / "run.log", "")]), \
+                    mock.patch.object(fs, "MAC", MAC):
+                problems = sc.name_problems(target or firmware)
+        self.assertEqual((sc.notes["names"], sc.notes["networks"]), (list(names), list(networks)))
+        return problems
+
+    def test_through_the_installer_by_its_interim_name(self):
+        missing = ["never asked DHCP as autoflash-recovery-CDEF, the interim firmware's name"]
+        for route, source, before, after in (("sonoff>tasmota", None, "espressif", "tasmota-abcdef"),
+                                             ("tasmota>esphome", None, "tasmota-abcdef", "esphome-abcdef"),
+                                             ("esphome>sonoff", None, "esphome-abcdef", "espressif"),
+                                             ("nobackup>sonoff", "tasmota", "tasmota-abcdef", "espressif")):
+            with self.subTest(route=route):
+                self.assertEqual(self.judged(route, [before, "autoflash-recovery-CDEF", after], source=source), [])
+                self.assertEqual(self.judged(route, [before, after], ["autoflash-recovery-CDEF"], source=source),
+                                 missing)
+        # The installer's way back: the device on it from the start.
+        self.assertEqual(self.judged("installer>sonoff", ["autoflash-recovery-CDEF", "espressif"]), [])
+        self.assertEqual(self.judged("installer>sonoff", ["espressif"]), missing)
+        # An update a newer bootloader sends through the helper, as the run recorded it.
+        self.assertEqual(self.judged("update>esphome", ["esphome-abcdef"], source="outdated",
+                                     update_bootloader=True), missing)
+
+    def test_routes_without_it_ask_nothing_of_it(self):
+        self.assertEqual(self.judged("update>esphome", ["esphome-abcdef"], source="outdated",
+                                     update_bootloader=False), [])
+        self.assertEqual(self.judged("update>tasmota", ["tasmota-abcdef"], source="outdated"), [])
+        # A readout ends on the firmware it began on.
+        self.assertEqual(self.judged("sonoff>readout", ["espressif"], target="sonoff"), [])
+        # Converted, then the same firmware again (tasmota>tasmota, a lost app put back).
+        self.assertEqual(self.judged("tasmota>tasmota", ["tasmota-abcdef"]), [])
+
+    def test_the_networks_it_put_out_from_its_serial_log_repeats_folded(self):
+        sc = fs.Scenario(24, {"id": "x", "route": "sonoff>tasmota"}, "log")
+        serial = ("esp32_wifi: guest SoftAP autoflash-recovery-CDEF up\n"
+                  "esp32_wifi: guest SoftAP autoflash-recovery-CDEF up\nesp32_wifi: guest SoftAP ESP_ABCDF0 up\n")
+        with mock.patch.object(sc, "dhcp_log", return_value=""), mock.patch.object(sc, "serial_text", return_value=serial):
+            self.assertEqual(sc.names_seen(), ([], ["autoflash-recovery-CDEF", "ESP_ABCDF0"]))
 
 
 if __name__ == "__main__":

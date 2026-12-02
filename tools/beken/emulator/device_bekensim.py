@@ -240,6 +240,7 @@ class Device(device_state.Device):
             self.stop_boot(boot)
             self.control = self._access_points = self.process = None
         (self.air / "network").unlink(missing_ok=True)
+        self.networks.heard(None)   # off the air with the boot
         print("[device] %s; its flash is kept" % why, flush=True)
         if why == "halted":
             time.sleep(5)   # not round again at once, should it halt at every boot

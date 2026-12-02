@@ -283,6 +283,10 @@ class DeviceBekensimTests(unittest.TestCase):
             emulated.follow_air()
             self.assertEqual(emulated.control.asked[-1], "station", "the same join: not asked again")
             self.assertFalse((emulated.air / "network").exists(), "nothing heard: no network")
+            # Each network it put out, kept though it is gone again
+            # (access_point.NetworksPutOut), for the fault suite to judge.
+            self.assertEqual(emulated.networks.read(), ["autoflash-recovery-1EC8"])
+            self.assertEqual(emulated.networks.path, emulated.air / "networks_put_out")
 
     def test_no_station_without_its_tap(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -311,8 +315,22 @@ class DeviceBekensimTests(unittest.TestCase):
                 mock.patch.object(module.time, "sleep"), \
                 mock.patch("builtins.print") as printed:
             self.printed = printed.call_args_list
+            self.emulated_device = emulated
             emulated.run_once()
         return control, [call.args[0] for call in printed.call_args_list]
+
+    def test_a_boot_ends_with_nothing_on_the_air(self):
+        # Its network heard as it ran, then off the air with it: kept once, and
+        # kept again should the next boot put it out once more.
+        with tempfile.TemporaryDirectory() as tmp:
+            heard = FakeControl("ok joining=0 mac=02:53:36:30:00:09 network=autoflash-recovery-1EC8")
+            self.boot(tmp, FakeBoot(ends_after=2, returncode=3), heard)
+            networks = self.emulated_device.networks
+            self.assertEqual(networks.read(), ["autoflash-recovery-1EC8"])
+            self.assertIsNone(networks.last)
+            self.assertFalse((Path(tmp) / "air" / "network").exists())
+            networks.heard("autoflash-recovery-1EC8")
+            self.assertEqual(networks.read(), ["autoflash-recovery-1EC8"] * 2)
 
     def test_a_restart_ends_the_boot_and_says_so(self):
         with tempfile.TemporaryDirectory() as tmp:

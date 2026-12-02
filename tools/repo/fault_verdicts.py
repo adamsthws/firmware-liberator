@@ -992,31 +992,70 @@ def dhcp_names(dhcp_log: str, mac: str | None) -> list[str]:
     DHCP for, in order, repeats folded. None without its MAC: another
     device's - the computer's, say - would be taken for its own."""
     mac = known_mac(mac)
-    names: list[str] = []
-    for given_to, name in DHCP_NAMED.findall(dhcp_log):
-        if mac and known_mac(given_to) == mac and (not names or names[-1] != name):
-            names.append(name)
-    return names
+    return folded(name for given_to, name in DHCP_NAMED.findall(dhcp_log) if mac and known_mac(given_to) == mac)
+
+
+def folded(names: Iterable[str]) -> list[str]:
+    """`names` in order, each repeat in a row folded into one: the names a
+    device asked DHCP for, and the networks it put out, as name_problems
+    takes them."""
+    out: list[str] = []
+    for name in names:
+        if not out or out[-1] != name:
+            out.append(name)
+    return out
+
+
+def names_judged(notes: dict, mac: str | None, kind: kinds.Kind, names: list[str], networks: list[str],
+                 target: str, runs: Iterable[Path] = ()) -> list[str]:
+    """The step both families' suites take at the end of every scenario,
+    whatever its outcome: the device's names and networks kept in its
+    `notes`, and what is wrong of them (name_problems). Each suite then gives
+    BAD-NAME where nothing else failed and the device was converted, or read
+    out."""
+    notes["names"], notes["networks"] = names, networks
+    return name_problems(mac, kind, names, networks, target, runs)
+
+
+def ran_installer(runs: Iterable[Path], kind: kinds.Kind) -> bool:
+    """Whether any of a scenario's runs (each its run folder, where its
+    autoflash-state.json is) took a route through the installer, settled as
+    the runner settles it (routes.run_through_installer, on `kind`'s
+    family): from what the run recorded - an update a newer bootloader sent
+    through the helper, a move put back or handed back - not from the
+    scenario's name. A run whose record is gone or unread took none."""
+    from tools.autoflash import routes   # the routes build on much this module stands apart from
+    from tools.autoflash.state import RunState
+    family = routes.FAMILIES[kind.family]
+    for run in runs:
+        try:
+            if routes.run_through_installer(RunState(Path(run) / "autoflash-state.json"), family):
+                return True
+        except (OSError, ValueError):
+            continue
+    return False
 
 
 def name_problems(mac: str | None, kind: kinds.Kind, names: list[str], networks: list[str],
-                  target: str, interim: bool = False) -> list[str]:
+                  target: str, runs: Iterable[Path] = ()) -> list[str]:
     """What is wrong of a device's names, by both families' suites alike
     (BAD-NAME): of those a device of `kind` asked DHCP for (`names`, in
-    order) and the networks it put out, each it should never have; on a
-    route through this project's interim firmware (`interim`, as the suite's
-    own steps say), not ever by its name there; and at the end not by that
-    of the firmware the run is judged on (`target`), or by no name at all. A
+    order) and the networks it put out (`networks`, in order: the record
+    its emulator's access point side keeps), each it should never have;
+    where any of the scenario's `runs` took a route through this project's
+    installer (ran_installer), not ever by its name there; and at the end
+    not by that of the firmware the run is judged on (`target`), or by no
+    name at all. A
     device's names are made from its MAC (docs/device-names.md,
     tools/autoflash/names.py): the interim firmware's, each firmware of its
     family's at the end of a conversion, Sonoff's own, and those of earlier
     releases, for a device saved by one. Without its MAC none can be judged,
     which is a problem of its own."""
-    from tools.autoflash.routes import FAMILIES   # the routes build on much this module stands apart from
+    from tools.autoflash import routes   # the routes build on much this module stands apart from
     mac = known_mac(mac)
     if not mac:
         return ["its MAC unknown, so none of its names judged"]
-    family = FAMILIES[kind.family].FIRMWARES
+    family = routes.FAMILIES[kind.family].FIRMWARES
     own = {firmware: device_names.firmware_name(mac, firmware, kind.family) for firmware in family}
     interim_name = device_names.interim_name(mac)
     allowed = {interim_name, *filter(None, own.values()), *device_names.legacy_names(mac, kind)}
@@ -1036,7 +1075,7 @@ def name_problems(mac: str | None, kind: kinds.Kind, names: list[str], networks:
     ran_tasmota = any(n == own.get("tasmota") or numbered(n) for n in names + networks)
     problems = [f"a name it should never have: {n}" for n in dict.fromkeys(names + networks)
                 if n not in allowed and not numbered(n) and not (n == default and n not in names and ran_tasmota)]
-    if interim and interim_name not in names:
+    if interim_name not in names and ran_installer(runs, kind):
         problems.append(f"never asked DHCP as {interim_name}, the interim firmware's name")
     converted = own.get(target)
     if converted and (not names or names[-1] != converted):
