@@ -13,7 +13,7 @@ JUDGE = ROOT / "tools/repo/unattended_run.py"
 # The judge's parts: called from the judge alone.
 PARTS = {"stage_problems", "end_problems", "repeated_rows"}
 # The suites that judge a screen, and what each calls to.
-SUITES = {"tools/espressif/emulator/attended_suite.py": "screen_problems",
+SUITES = {"tools/repo/attended_suite.py": "screen_problems",
           "tools/espressif/emulator/fault_suite.py": "screen_problems",
           "tools/beken/emulator/fault_suite.py": "screen_problems",
           "tools/repo/fault_verdicts.py": "screen_problems"}

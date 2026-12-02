@@ -5,6 +5,7 @@
   "ctrl-c-carried-on"
  ],
  "start": "fresh",
+ "minutes": 60,
  "answers": [
   {
    "when": "Press any key",

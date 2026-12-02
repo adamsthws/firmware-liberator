@@ -5,6 +5,7 @@
   "ctrl-c-twice-at-report"
  ],
  "start": "fresh",
+ "minutes": 60,
  "hold_report": true,
  "answers": [
   {

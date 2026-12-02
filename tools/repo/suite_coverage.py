@@ -55,8 +55,7 @@ def gaps(suite: Suite, cells: dict[str, set[Cell]]) -> dict[str, set[Cell]]:
 
 
 def suites() -> list[Suite]:
-    from tools.espressif.emulator import attended_suite
-    from tools.repo import fault_coverage
+    from tools.repo import attended_suite, fault_coverage
     return [attended_suite.SUITE, fault_coverage.SUITE]
 
 

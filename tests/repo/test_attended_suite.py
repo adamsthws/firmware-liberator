@@ -1,7 +1,9 @@
-"""The attended runs (tools/espressif/emulator/attended_suite.py): each
-scenario's answers still answer questions the tool asks, and a run is judged
+"""The attended runs' harness (tools/repo/attended_suite.py): each
+scenario's answers still answer questions the tool asks, a run is judged
 from its recording as it should be - here with recordings made up, as a
-terminal would have them."""
+terminal would have them - and both families' engines are driven alike.
+Each engine's own: tests/espressif/emulator/test_attended_engine.py,
+tests/beken/emulator/test_attended_engine.py."""
 import ast
 import io
 import itertools
@@ -15,10 +17,11 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-from tools.espressif.emulator import attended_suite
-from tools.repo import suite_coverage
+from tools.beken.emulator import attended_engine as beken_engine
+from tools.espressif.emulator import attended_engine as espressif_engine
+from tools.repo import attended_common, attended_suite, saved_starts, suite_coverage
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = Path(__file__).resolve().parents[2]
 HINT = "\x1b[2m(q to quit)\x1b[0m"
 _DEVICES = []
 
@@ -30,7 +33,7 @@ def setUpModule():
     under a made-up MAC, its public dump not fetched."""
     from tools.autoflash import kinds
     from tools.beken.emulator import fault_suite as beken_suite
-    _DEVICES[:] = [mock.patch.object(attended_suite.saved_starts, "device_kind", return_value=kinds.SONOFF_S60),
+    _DEVICES[:] = [mock.patch.object(saved_starts, "device_kind", return_value=kinds.SONOFF_S60),
                    mock.patch.object(beken_suite, "device_mac", return_value="12:34:56:ab:cd:ef")]
     for patch in _DEVICES:
         patch.start()
@@ -207,7 +210,7 @@ class JudgeTests(unittest.TestCase):
         scenario = {"answers": [{"when": "Account", "type": "x\r", "optional": True, "shows": ["Hint"],
                                  "never": ["Hint"]}]}
         with tempfile.TemporaryDirectory() as folder:
-            given = json.loads(attended_suite.run_answers(scenario, Path(folder)).read_text(encoding="utf-8"))
+            given = json.loads(attended_common.run_answers(scenario, Path(folder)).read_text(encoding="utf-8"))
         self.assertEqual(given, [{"when": "Account", "type": "x\r"}])
 
     def test_a_line_the_scenario_never_wants_is_found_at_an_answer_or_at_the_end(self):
@@ -228,31 +231,15 @@ class JudgeTests(unittest.TestCase):
 
 
 class RunTests(unittest.TestCase):
-    def test_a_beken_device_from_a_saved_state_is_waited_for_until_it_is_up(self):
-        import tempfile
-        from types import SimpleNamespace
-        with tempfile.TemporaryDirectory() as tmp:
-            leases = iter(["", "", "1 2 198.18.61.50 openbeken-cdef *"])
-            with mock.patch.object(attended_suite, "docker", side_effect=lambda *a: SimpleNamespace(
-                    stdout=next(leases, "1 2 198.18.61.50 x *"))), mock.patch.object(attended_suite.time, "sleep"):
-                self.assertFalse(attended_suite.beken_ready(61, Path(tmp), wait=0.05))   # no CA yet
-                Path(tmp, "ca.crt").write_text("ca", encoding="utf-8")
-                self.assertTrue(attended_suite.beken_ready(61, Path(tmp)))
-
     def test_two_batches_begun_the_same_second_have_a_results_folder_each(self):
         # Seen: an S61 batch and an S60 one started together, and the second
         # stopped at once on the first's folder (FileExistsError).
         import datetime
         import tempfile
-        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(attended_suite, "RESULTS", Path(tmp)):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(attended_common, "RESULTS", Path(tmp)):
             now = datetime.datetime(2026, 11, 17, 23, 43, 9)
             first, second = attended_suite.new_results(now), attended_suite.new_results(now)
         self.assertEqual((first.name, second.name), ("20261117-234309", "20261117-234309-2"))
-
-    def test_a_readout_scenario_runs_a_readout(self):
-        command = attended_suite.wrapper(61, {"command": "readout"}, "--", "--new", mac="12:34:56:ab:cd:ef")
-        self.assertIn("--readout", command[:command.index("--")])
-        self.assertNotIn("--readout", attended_suite.wrapper(61, {}, mac="12:34:56:ab:cd:ef"))
 
     def test_the_api_has_enough_of_the_devices_product_where_the_scenario_says(self):
         from unittest import mock
@@ -267,7 +254,7 @@ class RunTests(unittest.TestCase):
     def test_the_api_takes_links_where_the_scenario_says_and_files_otherwise_in_either_family(self):
         with mock.patch("tools.autoflash.records.read_device", return_value={}), \
                 mock.patch.dict("os.environ", {"AUTOFLASH_LOCAL_OFFERED_SEND": "links"}):
-            for family in attended_suite.SCENARIOS:
+            for family in attended_suite.ENGINES:
                 with self.subTest(family=family):
                     self.assertEqual(attended_suite.run_environment({"api_links": True}, family, None)
                                      ["AUTOFLASH_LOCAL_OFFERED_SEND"], "links")
@@ -277,21 +264,11 @@ class RunTests(unittest.TestCase):
     def test_an_api_links_scenarios_wanted_is_held_for_its_offer_and_no_other_scenarios_in_either_family(self):
         with mock.patch("tools.autoflash.records.read_device", return_value={}), \
                 mock.patch.dict("os.environ", {"AUTOFLASH_LOCAL_WANTED_AFTER_OFFER": "99"}):
-            for family in attended_suite.SCENARIOS:
+            for family in attended_suite.ENGINES:
                 with self.subTest(family=family):
                     self.assertEqual(attended_suite.run_environment({"api_links": True}, family, None)
                                      ["AUTOFLASH_LOCAL_WANTED_AFTER_OFFER"], str(attended_suite.WANTED_AFTER_OFFER))
                     self.assertNotIn("AUTOFLASH_LOCAL_WANTED_AFTER_OFFER", attended_suite.run_environment({}, family, None))
-
-    def test_a_home_wifi_named_is_the_beken_devices_and_none_named_its_own(self):
-        # beken-emu.sh device names its access point so; never as this
-        # computer's environment happens to.
-        with mock.patch.dict("os.environ", {"AUTOFLASH_BEKEN_EMU_HOME_WIFI": "Left over"}):
-            self.assertEqual(attended_suite.run_environment({"home_wifi": "Café ☕ Wi-Fi"}, "beken", None)
-                             ["AUTOFLASH_BEKEN_EMU_HOME_WIFI"], "Café ☕ Wi-Fi")
-            self.assertNotIn("AUTOFLASH_BEKEN_EMU_HOME_WIFI", attended_suite.run_environment({}, "beken", None))
-        script = (ROOT / "tools/beken/emulator/beken-emu.sh").read_text(encoding="utf-8")
-        self.assertIn('-e "SSID=$AUTOFLASH_BEKEN_EMU_HOME_WIFI"', script)
 
     def test_the_report_held_for_a_ctrl_c_where_the_scenario_says_in_either_family(self):
         # Never as this computer's environment happens to; and passed into
@@ -299,7 +276,7 @@ class RunTests(unittest.TestCase):
         from tools.autoflash import report
         with mock.patch("tools.autoflash.records.read_device", return_value={}), \
                 mock.patch.dict("os.environ", {report.HOLD_REPORT: "9"}):
-            for family in attended_suite.SCENARIOS:
+            for family in attended_suite.ENGINES:
                 with self.subTest(family=family):
                     self.assertEqual(attended_suite.run_environment({"hold_report": True}, family, None)
                                      [report.HOLD_REPORT], str(attended_suite.HOLD_REPORT_FOR))
@@ -321,18 +298,17 @@ class RunTests(unittest.TestCase):
         with mock.patch("tools.autoflash.records.read_device", return_value={}):
             self.assertEqual(attended_suite.run_environment(scenario, "espressif", "12:34:56:ab:cd:ef")["AUTOFLASH_READOUT_URL"],
                              attended_suite.API_DOWN)
-        command = attended_suite.wrapper(61, scenario, "--", "--new", mac="12:34:56:ab:cd:ef")
-        self.assertIn("--no-api", command[:command.index("--")])
+        self.assertEqual(attended_common.api_options(scenario), ["--no-api"])
         self.assertEqual(attended_suite.api_environment({"command": "readout"}), {})
-        self.assertNotIn("--no-api", attended_suite.wrapper(61, {"command": "readout"}, mac="12:34:56:ab:cd:ef"))
+        self.assertEqual(attended_common.api_options({"command": "readout"}), [])
 
     def test_an_accounts_other_devices_reach_either_familys_stub(self):
         import json
         import tempfile
         from tools.ewelink.stub_cloud import accounts
-        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(attended_suite, "RESULTS", Path(tmp)), \
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(attended_common, "RESULTS", Path(tmp)), \
                 mock.patch("tools.autoflash.records.read_device", return_value={}):
-            for family in attended_suite.SCENARIOS:
+            for family in attended_suite.ENGINES:
                 with self.subTest(family=family):
                     environment = attended_suite.run_environment({"account": "mixed"}, family, None)
                     listed = Path(environment["AUTOFLASH_EMU_STUB_OTHERS"])
@@ -353,44 +329,20 @@ class RunTests(unittest.TestCase):
 
 
 
-class PrepTests(unittest.TestCase):
-    def test_the_run_quit_for_prep_answers_the_question_it_ends_with(self):
-        # Seen: it waited at the email question as it ended, eight minutes,
-        # until its --timeout, before every scenario with a prep.
-        asked = "Get an email as more devices are supported? [Y/n] (q to quit): "
-        self.assertTrue(any(re.search(answer["when"], asked) for answer in attended_suite.QUIT_FIRST))
-
-    def test_a_partition_wizard_on_no_tasmota_layout_fails_the_prep_as_any_other(self):
-        # Seen by review: its ValueError went up and ended the whole suite.
-        import io
-        with tempfile.TemporaryDirectory() as folder, \
-                mock.patch.object(attended_suite.subprocess, "call", return_value=0), \
-                mock.patch.object(attended_suite, "docker"), \
-                mock.patch.object(attended_suite, "state_of", return_value=Path(folder)), \
-                mock.patch.object(attended_suite.partition_wizard, "apply",
-                                  side_effect=ValueError("the device is not on a Tasmota layout")):
-            log = io.StringIO()
-            done = attended_suite.prepare(81, {"prep": [["partition wizard", 64]]}, Path(folder), log,
-                                          "12:34:56:ab:cd:ef")
-        self.assertIs(done, False)
-        self.assertIn("PREP partition wizard: the device is not on a Tasmota layout", log.getvalue())
-
-
-class BekenAgainTests(unittest.TestCase):
-    """An S61's scenario can be run again on the device as its first run left
-    it, as an S60's can (run_again): its device left running for that, and
-    stopped once it is done, or not needed."""
+class AgainTests(unittest.TestCase):
+    """A scenario can be run again on the device as its first run left it, in
+    either family (Engine.run_again): an S61's device left running for that,
+    and stopped once it is done, or not needed."""
 
     def run_one(self, first_passes):
         calls = []
         scenario = {"answers": [], "expect": {}, "again": {"answers": [], "expect": {}}}
         with tempfile.TemporaryDirectory() as results, \
-                mock.patch.object(attended_suite, "run_beken", lambda *a: calls.append("first") or (0, Path("r"))), \
-                mock.patch.object(attended_suite, "run_again_beken",
-                                  lambda *a: calls.append("again") or (0, Path("r"))), \
+                mock.patch.object(beken_engine, "run", lambda *a: calls.append("first") or (0, Path("r"))), \
+                mock.patch.object(beken_engine, "run_again", lambda *a: calls.append("again") or (0, Path("r"))), \
                 mock.patch.object(attended_suite, "judged", return_value=[] if first_passes else ["FAIL-RESULT: x"]), \
                 mock.patch.object(attended_suite, "readout_verdicts", return_value=[]), \
-                mock.patch.object(attended_suite, "stop_beken", lambda n: calls.append("stopped")), \
+                mock.patch.object(beken_engine, "stop", lambda n: calls.append("stopped")), \
                 mock.patch.object(attended_suite.emulator_stats, "attended_run"):
             attended_suite.run_one(61, "s61-x", "beken", scenario, Path(results), None)
         return calls
@@ -400,18 +352,6 @@ class BekenAgainTests(unittest.TestCase):
 
     def test_a_first_run_that_failed_is_not_run_again_and_its_device_is_stopped(self):
         self.assertEqual(self.run_one(False), ["first", "stopped"])
-
-    def test_the_device_is_left_running_only_for_an_again(self):
-        stopped = []
-        with mock.patch.object(attended_suite.subprocess, "call"), \
-                mock.patch.object(attended_suite, "beken_computer", return_value=(0, Path("r"))), \
-                mock.patch.object(attended_suite, "stop_beken", stopped.append), \
-                tempfile.TemporaryDirectory() as folder:
-            attended_suite.run_beken(61, "s61-x", {"answers": [], "again": {"answers": []}}, Path(folder), None)
-            self.assertEqual(stopped, [])
-            attended_suite.run_beken(61, "s61-x", {"answers": []}, Path(folder), None)
-            self.assertEqual(stopped, [61])
-
 
 class ReadoutVerdictTests(unittest.TestCase):
     """A readout's other side, after its run: what the API beside the emulator
@@ -518,15 +458,15 @@ class ReadoutVerdictTests(unittest.TestCase):
                 with open(state / "api/requests.log", "a", encoding="utf-8") as log:
                     log.write("z" * 80)
                 return 0, Path(tmp)
-            with mock.patch.object(attended_suite, "state_of", return_value=state), \
-                    mock.patch.object(attended_suite, "run_beken", side_effect=first), \
-                    mock.patch.object(attended_suite, "run_again_beken", side_effect=again), \
+            with mock.patch.object(beken_engine, "state", return_value=state), \
+                    mock.patch.object(beken_engine, "run", side_effect=first), \
+                    mock.patch.object(beken_engine, "run_again", side_effect=again), \
                     mock.patch.object(attended_suite, "judged", return_value=[]), \
                     mock.patch.object(attended_suite, "readout_verdicts",
                                       side_effect=lambda *a, **k: asked.append(k.get("asked", a[8] if len(a) > 8 else 0))
                                       or []), \
                     mock.patch.object(attended_suite.emulator_stats, "attended_run"), \
-                    mock.patch.object(attended_suite, "stop_beken"):   # never this computer's instance 61
+                    mock.patch.object(beken_engine, "stop"):   # never this computer's instance 61
                 attended_suite.run_one(61, "x", "beken", scenario, Path(tmp, "results"), None)
         self.assertEqual(asked, [0, 120])
 
@@ -625,8 +565,8 @@ class InstanceTests(unittest.TestCase):
         for kind, cores, short in ((attended_suite.kinds.SONOFF_DUALR3, 4, True), (attended_suite.kinds.SONOFF_S60, 4, False),
                                    (attended_suite.kinds.SONOFF_DUALR3, 6, False)):
             with self.subTest(kind=kind.key, cores=cores), redirect_stdout(io.StringIO()) as said, \
-                    mock.patch.object(attended_suite, "device_of", lambda family, mac, kind=kind:
-                                      kind if family == "espressif" else attended_suite.kinds.SONOFF_S61), \
+                    mock.patch.object(espressif_engine, "device", return_value=kind), \
+                    mock.patch.object(beken_engine, "device", return_value=attended_suite.kinds.SONOFF_S61), \
                     mock.patch.object(attended_suite.cpu_load.os, "cpu_count", return_value=cores), \
                     mock.patch.object(attended_suite, "run_one", return_value="PASS"), \
                     mock.patch.object(attended_suite.emulator_instances, "running", return_value=set()):
@@ -710,10 +650,11 @@ class BatchTests(unittest.TestCase):
         self.assertEqual(screen.getvalue().count("batch stopped before its end: disk full"), 1)
 
     def test_a_scenarios_run_is_recorded_in_its_batch_as_it_ends(self):
-        with mock.patch.object(attended_suite, "run_espressif", return_value=(1, Path("r"))), \
+        with mock.patch.object(espressif_engine, "run", return_value=(1, Path("r"))), \
+                mock.patch.object(espressif_engine, "stop"), \
                 mock.patch.object(attended_suite, "judged", return_value=["FAIL-RESULT: exit 1"]), \
                 mock.patch.object(attended_suite, "readout_verdicts", return_value=[]), \
-                mock.patch.object(attended_suite, "product_of", return_value="S60"), \
+                mock.patch.object(espressif_engine, "product", return_value="S60"), \
                 mock.patch.object(attended_suite.time, "monotonic", side_effect=itertools.count(0, 30)), \
                 mock.patch.object(attended_suite.emulator_stats, "attended_run") as stats:
             line = attended_suite.run_one(61, "a", "espressif", {"answers": []}, self.results, None, rerun=True)
@@ -762,7 +703,7 @@ class BatchTests(unittest.TestCase):
     def test_times_come_from_every_batch_here_and_those_kept_from_other_machines(self):
         emulation = self.results.parent.parent
         (emulation / "kept" / "second" / "attended").mkdir(parents=True)
-        with mock.patch.object(attended_suite, "RESULTS", self.results.parent):
+        with mock.patch.object(attended_common, "RESULTS", self.results.parent):
             self.assertEqual(attended_suite.suite_roots(),
                              [emulation / "attended", emulation / "kept" / "second" / "attended"])
 
@@ -799,8 +740,8 @@ class SharedAnswerTests(unittest.TestCase):
                  prompts.GO_AHEAD.format("PROCEED"), context.WHICH_ACCOUNT, context.EWELINK_ACCOUNT,
                  context.EWELINK_PASSWORD.format("someone@example.invalid"), cli.WHAT_NEXT, signup.QUESTION]
         shared = [answer["when"] for answer in attended_suite.SHARED_ANSWERS[:len(shown)]]
-        for folder in attended_suite.SCENARIOS.values():
-            for path in sorted(folder.glob("*.json")):
+        for family in attended_suite.ENGINES:
+            for path in sorted(attended_suite.engine(family).SCENARIOS.glob("*.json")):
                 scenario = json.loads(path.read_text(encoding="utf-8"))
                 for run in (scenario, *([scenario["again"]] if "again" in scenario else [])):
                     for answer in run.get("answers", []):
@@ -828,8 +769,8 @@ class SharedAnswerTests(unittest.TestCase):
 
     def test_no_scenario_file_copies_one(self):
         # A copy would hold the old words when a question is reworded.
-        for folder in attended_suite.SCENARIOS.values():
-            for path in sorted(folder.glob("*.json")):
+        for family in attended_suite.ENGINES:
+            for path in sorted(attended_suite.engine(family).SCENARIOS.glob("*.json")):
                 scenario = json.loads(path.read_text(encoding="utf-8"))
                 for run in (scenario, *([scenario["again"]] if "again" in scenario else [])):
                     own = run.get("answers", [])
@@ -888,30 +829,77 @@ class ScenarioTests(unittest.TestCase):
         # tests/repo/test_suite_coverage.py.
         self.assertEqual(attended_suite.cell("beken", {"command": "readout"}), ("readout", "beken"))
         self.assertEqual(attended_suite.cell("espressif", {}), ("conversion", "espressif"))
-        self.assertEqual(set(attended_suite.SCENARIOS), set(suite_coverage.FAMILIES))
+        # A family's engine is registered by its name, in every place one is.
+        from tools.autoflash import routes
+        self.assertEqual(set(attended_suite.ENGINES), set(suite_coverage.FAMILIES))
+        for family, engine in attended_suite.ENGINES.items():
+            with self.subTest(family=family):
+                self.assertEqual(engine.__name__, f"tools.{family}.emulator.attended_engine")
+                self.assertIn(family, routes.FAMILIES)   # its stages (stage_of)
 
     def test_a_key_one_family_alone_takes_is_said_by_that_familys_scenarios_alone(self):
         for name, (family, scenario) in attended_suite.scenarios().items():
             for key in scenario:
-                if key in attended_suite.ONE_FAMILY_KEYS:
+                if key in attended_suite.one_family_keys():
                     with self.subTest(scenario=name, key=key):
-                        self.assertEqual(family, attended_suite.ONE_FAMILY_KEYS[key][0])
+                        self.assertEqual(family, attended_suite.one_family_keys()[key][0])
 
-    def test_both_families_runners_take_a_scenarios_settings_from_one_place(self):
-        # So a setting - api_enough, api_down, again, start - reaches both.
-        import ast
-        tree = ast.parse(Path(attended_suite.__file__).read_text(encoding="utf-8"))
-        calls = {node.name: {call.func.id for call in ast.walk(node)
-                             if isinstance(call, ast.Call) and isinstance(call.func, ast.Name)}
-                 for node in tree.body if isinstance(node, ast.FunctionDef)}
-        self.assertIn("api_options", calls["wrapper"])
-        self.assertIn("api_options", calls["beken_computer"])
-        for runner, shared in (("run_espressif", {"run_environment", "wrapper"}),
-                               ("run_again", {"run_environment", "wrapper"}),
-                               ("run_beken", {"run_environment", "beken_computer"}),
-                               ("run_again_beken", {"run_environment", "beken_computer"})):
-            with self.subTest(runner=runner):
-                self.assertLessEqual(shared, calls[runner])
+    def test_both_families_engines_take_a_scenarios_settings_from_one_place(self):
+        # So a setting - api_enough, api_down, again, start - reaches both:
+        # each engine's runs are given their environment by the harness
+        # (run_environment, in run_one), never make their own, and take their
+        # answers, and the command that starts the tool its options, from
+        # attended_common.
+        import inspect
+        self.assertEqual(inspect.getsource(attended_suite.run_one).count("run_environment("), 2)
+        for family, starts in (("espressif", "wrapper"), ("beken", "computer")):
+            module = attended_suite.engine(family)
+            source = Path(module.__file__).read_text(encoding="utf-8")
+            self.assertNotIn("os.environ", source, family)
+            tree = ast.parse(source)
+            calls = {node.name: {call.func.attr if isinstance(call.func, ast.Attribute) else call.func.id
+                                 for call in ast.walk(node) if isinstance(call, ast.Call)
+                                 and isinstance(call.func, (ast.Name, ast.Attribute))}
+                     for node in tree.body if isinstance(node, ast.FunctionDef)}
+            with self.subTest(family=family):
+                self.assertIn("api_options", calls[starts])
+                for runner in ("run", "run_again"):
+                    self.assertLessEqual({"run_answers", starts}, calls[runner], runner)
+
+    def test_every_engine_offers_what_the_harness_asks_of_one_as_it_asks_it(self):
+        import inspect
+        methods = {name: method for name, method in vars(attended_suite.Engine).items()
+                   if inspect.isfunction(method) and not name.startswith("_")}
+        for family, module in attended_suite.ENGINES.items():
+            with self.subTest(family=family):
+                self.assertEqual({name for name in attended_suite.Engine.__annotations__
+                                  if not hasattr(module, name)}, set())
+                for name, method in methods.items():
+                    wanted, offered = inspect.signature(method), inspect.signature(getattr(module, name))
+                    self.assertEqual([(each.name, each.annotation, each.kind) for each in offered.parameters.values()],
+                                     [(each.name, each.annotation, each.kind)
+                                      for each in list(wanted.parameters.values())[1:]], name)
+                    self.assertEqual(offered.return_annotation, wanted.return_annotation, name)
+
+    def test_each_engines_own_keys_are_its_alone_and_what_it_sets_on_a_run_is_of_them(self):
+        shared, own = set(attended_suite.SHARED_KEYS), set()
+        for family, module in attended_suite.ENGINES.items():
+            with self.subTest(family=family):
+                self.assertFalse(set(module.OWN_KEYS) & (shared | own))
+                self.assertLessEqual(set(module.KEY_VARIABLES), set(module.OWN_KEYS))
+                own |= set(module.OWN_KEYS)
+        self.assertEqual(set(attended_suite.KEYS), shared | own)
+
+    def test_a_key_two_engines_or_every_family_claim_is_refused(self):
+        for claimed in ("prep", "about"):
+            with self.subTest(key=claimed), mock.patch.object(beken_engine, "OWN_KEYS", {claimed: "why"}), \
+                    self.assertRaisesRegex(ValueError, claimed):
+                attended_suite.one_family_keys()
+
+    def test_every_scenarios_folder_is_a_registered_engines(self):
+        # One beside an engine not in ENGINES would never be run, and none would say so.
+        folders = {path for path in (ROOT / "tools").glob("**/attended") if path.is_dir()}
+        self.assertEqual(folders, {module.SCENARIOS for module in attended_suite.ENGINES.values()})
 
     def test_every_scenario_says_what_it_shows_and_how_it_ends(self):
         for name, (_, scenario) in attended_suite.scenarios().items():
@@ -950,8 +938,8 @@ class RefusedImageTests(unittest.TestCase):
         # What next offers the device again only after a run that failed.
         answer = next(answer for answer in attended_suite.scenarios()["failed-then-tried-again"][1]["answers"]
                       if answer["when"] == "What next")
-        screen = Path(__file__).parents[2].joinpath("autoflash/end_screens/conversion-failed-what-next.txt")
-        converted = Path(__file__).parents[2].joinpath("autoflash/end_screens/conversion-what-next.txt")
+        screen = ROOT.joinpath("tests/autoflash/end_screens/conversion-failed-what-next.txt")
+        converted = ROOT.joinpath("tests/autoflash/end_screens/conversion-what-next.txt")
         for wanted in answer["shows"]:
             self.assertRegex(screen.read_text(encoding="utf-8"), re.compile(wanted, re.M))
         self.assertFalse(all(re.search(wanted, converted.read_text(encoding="utf-8"), re.M)
@@ -1004,63 +992,6 @@ class StageTests(unittest.TestCase):
                             self.assertLessEqual(int(found.group(1)), most)
 
 
-class LockedBuildTests(unittest.TestCase):
-    def built_from(self, variant):
-        """What the build of the locked ESPHome reads (build_locked): its
-        config and every file that includes, as the build names them."""
-        from tools.autoflash import imprint
-        from tools.repo import update_firmware
-        read = []
-
-        def build(_, config_path, version, workdir, beside=None):
-            folder = beside or config_path.parent
-            text = config_path.read_text(encoding="utf-8")
-            read.append(text)
-            read.extend((folder / name).read_text(encoding="utf-8") for name in update_firmware.included(text))
-            return b"app", b"bootloader"
-        with tempfile.TemporaryDirectory() as directory, \
-                mock.patch.object(attended_suite, "RESULTS", Path(directory)), \
-                mock.patch.object(update_firmware, "build", side_effect=build), \
-                mock.patch.object(imprint, "imprint", side_effect=lambda app, *_: app):
-            built = attended_suite.build_locked(variant)
-            self.assertEqual(built.read_bytes(), b"app")
-        return "\n".join(read)
-
-    def test_the_locked_esphome_is_built_with_its_login_key_and_encrypted_updates(self):
-        # Seen: its page answered 200, not 401, the web login and the
-        # updates' encryption having moved to devices/shared-esphome/, where
-        # the build's edits of the device's config alone never reached.
-        login, key = "username: admin\n    password: test-login-1", attended_suite.LOCKED_KEY
-        for variant, encrypted in (("login", False), ("login and updates", True)):
-            with self.subTest(variant=variant):
-                read = self.built_from(variant)
-                self.assertIn(login, read)
-                self.assertIn(f'encryption:\n    key: "{key}"', read)
-                self.assertEqual("- platform: esphome\n    encryption: {}" in read, encrypted)
-
-    def test_a_kept_build_is_taken_again_only_if_made_from_the_same(self):
-        # Seen: the unlocked build kept under the release's name was taken again.
-        from tools.autoflash import imprint
-        from tools.repo import update_firmware
-        builder = attended_suite.locked_builder()
-        with tempfile.TemporaryDirectory() as directory, \
-                mock.patch.object(attended_suite, "RESULTS", Path(directory)), \
-                mock.patch.object(update_firmware, "build", return_value=(b"app", b"bootloader")) as build, \
-                mock.patch.object(imprint, "imprint", side_effect=lambda app, *_: app):
-            kept = attended_suite.build_locked("login")
-            self.assertEqual(attended_suite.build_locked("login"), kept)
-            self.assertEqual(build.call_count, 1)
-            for change in (mock.patch.object(attended_suite, "locked_builder", return_value=builder + "-another"),
-                           mock.patch.object(attended_suite, "LOCKED_WIFI", ("AnotherWifi", ""))):
-                with self.subTest(change=change), change:
-                    self.assertNotEqual(attended_suite.build_locked("login"), kept)
-            self.assertEqual(build.call_count, 3)
-
-    def test_a_lock_with_nowhere_to_go_stops_the_build(self):
-        with tempfile.TemporaryDirectory() as directory, \
-                mock.patch.object(attended_suite, "LOCKED_EDITS", (("\nnot_there:\n", "x", False),)), \
-                self.assertRaisesRegex(ValueError, "no not_there:"):
-            attended_suite.locked_sources("login", Path(directory, "source"))
 
 
 if __name__ == "__main__":
