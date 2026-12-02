@@ -88,3 +88,8 @@ website/node_modules/
 website/dist/
 website/.astro/
 website/.wrangler/
+
+# Claude Code: its project settings (the hooks in .claude/settings.json) are
+# shared; each person's own settings and its worktrees are not.
+.claude/settings.local.json
+.claude/worktrees/

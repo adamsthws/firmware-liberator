@@ -19,6 +19,9 @@ Each linter is handed the files of its kind:
     shellcheck    shell scripts: *.sh, and files starting #!/bin/sh or bash
     portable shell  the shell scripts that run on your computer: what macOS's
                   bash 3.2 and BSD tools lack (tools/repo/portable_shell.py)
+    self-matching  shell scripts and Python: a pgrep -f or pkill -f whose
+                  pattern matches the shell running it, so that it finds itself
+                  (tools/repo/self_matching.py)
     actionlint    the workflows (with shellcheck on their scripts)
     zizmor        the workflows and dependabot.yml, for what an attacker could use;
                   with GH_TOKEN set, also against GitHub (a pinned commit is the
@@ -177,6 +180,8 @@ LINTERS = [
            lambda files: ["shellcheck", "--exclude=SC1091,SC2154", *files], "shellcheck"),
     Linter("portable shell", lambda path: shell(path) and portable_shell.host_side(path),
            lambda files: [sys.executable, "-m", "tools.repo.portable_shell", *files], sys.executable),
+    Linter("self-matching", lambda path: python(path) or shell(path),
+           lambda files: [sys.executable, "-m", "tools.repo.self_matching", *files], sys.executable),
     Linter("actionlint", workflow, lambda files: ["actionlint", *files], "actionlint"),
     Linter("zizmor", lambda path: workflow(path) or path == Path(".github/dependabot.yml"),
            lambda files: ["zizmor", "--quiet", *([] if os.environ.get("GH_TOKEN") else ["--offline"]), *files],

@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "guard=\"$CLAUDE_PROJECT_DIR/tools/repo/claude_bash_guard.py\"; [ ! -r \"$guard\" ] || exec python3 \"$guard\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
