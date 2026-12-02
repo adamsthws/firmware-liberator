@@ -62,7 +62,7 @@
         "file": "artifacts/autoflash-bridge-esp32c3-5.0.0.ota",
         "version": "5.0.0",
         "size": 670164,
-        "sha256": "e8467f9b0079890ea188075af642589b10a81c4c389907c74bba88119ada999a"
+        "sha256": "6eb905ea4eb384e1dde0f7c7cdbe1c51f266ffca631a180ed72118e1b50504ce"
       }
     },
     "esp32": {
@@ -101,8 +101,8 @@
       "bridge": {
         "file": "artifacts/autoflash-bridge-esp32-5.0.0.bin",
         "version": "5.0.0",
-        "size": 640592,
-        "sha256": "47019151b1fe0a29b48ec52914a8ddef37fad884958fc3720e7ab8eda6b3d0bd"
+        "size": 640608,
+        "sha256": "3f8e08ac766faf6c2afafe95c6aa86325e2b0233868142f9e42b2482a2074cf2"
       },
       "settings_template": {
         "file": "artifacts/tasmota-settings-template-esp32-15.6.0.0.bin",
@@ -146,26 +146,26 @@
           "user1.bin": {
             "file": "artifacts/autoflash-bridge-esp8266-5.0.0-user1.bin",
             "link": "0x1000",
-            "size": 296276,
-            "sha256": "2d26619260c78b3ccbe4d79510e6ecce7da44321252ef07f4db8185d085ce72e"
+            "size": 296372,
+            "sha256": "fac135abef3dbf72c0738ce25f4534a594eeda1a5c9a0fb128de382baa1f5ef5"
           },
           "user2.bin": {
             "file": "artifacts/autoflash-bridge-esp8266-5.0.0-user2.bin",
             "link": "0x81000",
-            "size": 296276,
-            "sha256": "c6491d85b8e96faccca7d8157b506f7db97f5724d7d433d116057b6802bfe35b"
+            "size": 296372,
+            "sha256": "d2d3879852ad7f9d535dcf727c168d72ba817d623d3bd5c6f785669c850825d8"
           },
           "high.bin": {
             "file": "artifacts/autoflash-bridge-esp8266-5.0.0-high.bin",
             "link": "0xad000",
             "size": 294436,
-            "sha256": "d882ec7fa696b62e4aee1f075d34b9e106e935f7ac9ae133af2fbdf830ddfb83"
+            "sha256": "02a04179ddeca1ce76306002c36b7fbea350809c1ad65bde497c89d0c87bda26"
           },
           "user1-e9.bin": {
             "file": "artifacts/autoflash-bridge-esp8266-5.0.0-user1-e9.bin",
             "link": "0x1000",
-            "size": 296288,
-            "sha256": "b0599b08cbe46ace5a1f1d86689311ab62522840f8b8b491e8daaca8539967fa"
+            "size": 296384,
+            "sha256": "1e9e5f420d94099df8375e9ed406a170fb97712034046385e34673c1abc8aca0"
           }
         }
       }
@@ -445,8 +445,8 @@
         "version": "5.0.0",
         "libretiny": "1.13.0",
         "ltchiptool": "4.15.0",
-        "size": 375888,
-        "sha256": "836e7801ce7ff9d5b75bdfca207525d8b76ebcc51d0150d0844859d65343c13e"
+        "size": 375872,
+        "sha256": "88de65ff63bdf0135cfc28304d84b4fda14707f5db502f319fa7bc318ca5e498"
       }
     }
   }

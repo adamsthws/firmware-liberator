@@ -12,13 +12,13 @@ is rebuilt and named. Earlier files are in `git log --all -- artifacts/`.
 
 | File | Purpose | SHA-256 |
 |---|---|---|
-| `autoflash-bridge-esp32c3-5.0.0.ota` | [The bridge](#the-bridge) for an ESP32-C3, wrapped for the stock updater with the S60's model | `e8467f9b0079890ea188075af642589b10a81c4c389907c74bba88119ada999a` |
-| `autoflash-bridge-esp32-5.0.0.bin` | The bridge for a classic ESP32, as a plain app the run wraps for each device's model | `47019151b1fe0a29b48ec52914a8ddef37fad884958fc3720e7ab8eda6b3d0bd` |
-| `autoflash-bridge-bk7238-5.0.0.rbl` | The bridge for a BK7238 on the Beken SDK's 4 MB table (the S61's), on LibreTiny: the rt_ota image the stock updater writes into the download slot and the bootloader installs | `836e7801ce7ff9d5b75bdfca207525d8b76ebcc51d0150d0844859d65343c13e` |
-| `autoflash-bridge-esp8266-5.0.0-user1.bin` | The bridge for an ESP8266 (the S20's), linked to run from Sonoff's first app slot: the `ea` image Sonoff's own updater writes there when the device runs from the second | `2d26619260c78b3ccbe4d79510e6ecce7da44321252ef07f4db8185d085ce72e` |
-| `autoflash-bridge-esp8266-5.0.0-user2.bin` | The same, linked to run from the second app slot, written there when the device runs from the first | `c6491d85b8e96faccca7d8157b506f7db97f5724d7d433d116057b6802bfe35b` |
-| `autoflash-bridge-esp8266-5.0.0-high.bin` | The same, linked as high in memory as it fits, where it moves itself to leave Tasmota or ESPHome the room below | `d882ec7fa696b62e4aee1f075d34b9e106e935f7ac9ae133af2fbdf830ddfb83` |
-| `autoflash-bridge-esp8266-5.0.0-user1-e9.bin` | The first slot's link as eboot starts it, which Tasmota or ESPHome takes as its own update on the way back to Sonoff's firmware | `b0599b08cbe46ace5a1f1d86689311ab62522840f8b8b491e8daaca8539967fa` |
+| `autoflash-bridge-esp32c3-5.0.0.ota` | [The bridge](#the-bridge) for an ESP32-C3, wrapped for the stock updater with the S60's model | `6eb905ea4eb384e1dde0f7c7cdbe1c51f266ffca631a180ed72118e1b50504ce` |
+| `autoflash-bridge-esp32-5.0.0.bin` | The bridge for a classic ESP32, as a plain app the run wraps for each device's model | `3f8e08ac766faf6c2afafe95c6aa86325e2b0233868142f9e42b2482a2074cf2` |
+| `autoflash-bridge-bk7238-5.0.0.rbl` | The bridge for a BK7238 on the Beken SDK's 4 MB table (the S61's), on LibreTiny: the rt_ota image the stock updater writes into the download slot and the bootloader installs | `88de65ff63bdf0135cfc28304d84b4fda14707f5db502f319fa7bc318ca5e498` |
+| `autoflash-bridge-esp8266-5.0.0-user1.bin` | The bridge for an ESP8266 (the S20's), linked to run from Sonoff's first app slot: the `ea` image Sonoff's own updater writes there when the device runs from the second | `fac135abef3dbf72c0738ce25f4534a594eeda1a5c9a0fb128de382baa1f5ef5` |
+| `autoflash-bridge-esp8266-5.0.0-user2.bin` | The same, linked to run from the second app slot, written there when the device runs from the first | `d2d3879852ad7f9d535dcf727c168d72ba817d623d3bd5c6f785669c850825d8` |
+| `autoflash-bridge-esp8266-5.0.0-high.bin` | The same, linked as high in memory as it fits, where it moves itself to leave Tasmota or ESPHome the room below | `02a04179ddeca1ce76306002c36b7fbea350809c1ad65bde497c89d0c87bda26` |
+| `autoflash-bridge-esp8266-5.0.0-user1-e9.bin` | The first slot's link as eboot starts it, which Tasmota or ESPHome takes as its own update on the way back to Sonoff's firmware | `1e9e5f420d94099df8375e9ed406a170fb97712034046385e34673c1abc8aca0` |
 | `tasmota-settings-template-15.6.0.0.bin` | Tasmota's default settings with no Wi-Fi in them, which the run fills in on your computer for official Safeboot and Tasmota to start on, on an ESP32-C3 | `d63f03cb99540407037f36dc8155ec9b02d24425d3b02c52299713233e98f4a5` |
 | `tasmota-settings-template-esp32-15.6.0.0.bin` | The same for a classic ESP32 | `7c790d6d445756cf7124841136a676741fbad33020706a8dd477e3dc51fbef49` |
 | `tasmota-settings-template-esp8266-15.6.0.0.bin` | The same for an ESP8266, which the installer writes raw where Tasmota reads its settings first | `422c94fc004b311a5536f930eed9b8b0889298c66648c4f7185ccfd4f6ca2b78` |
