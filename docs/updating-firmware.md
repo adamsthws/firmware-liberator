@@ -255,6 +255,45 @@ updates its line in `SHA256SUMS`, the config's version and `firmware.json`.
 `--dry-run` builds and checks, and publishes nothing. ESP-IDF and
 its tools are downloaded once, to `captures/esphome-build/`.
 
+**What a build was made from** is recorded too. Each ESPHome pin in
+`firmware.json` holds `inputs_sha256`: a SHA-256 over the device's config and
+every file the build reads from the repository, however deep: the shared
+files it `!include`s (`devices/shared-esphome/`), those files' own includes,
+and the headers its `includes:` names (`ef40.h`). Each file counts by its path
+and its contents with line endings alike, so neither the order of the files nor
+the system you build on changes it; the one thing left out of a config is what
+every build rewrites, its `project: version` and the release its
+`package_import_url` names. The same files are what Home Assistant fetches when
+a device is adopted, so a config changed after its build is a device that
+adopts one thing and runs another.
+
+```sh
+python3 tools/repo/update_firmware.py inputs         # fails, naming each stale build and the command that rebuilds it
+python3 tools/repo/update_firmware.py inputs --warn  # says so, exits 0
+```
+
+A build is **stale** when its fingerprint differs from the tree's, or when it
+has none. The fingerprint is of the bytes the build was staged from, at its
+start, so a file you edit while it builds does not count as built. Where each
+check runs, and what it does when a build is stale:
+
+| Where | When | Stale build |
+| --- | --- | --- |
+| The release workflow (`inputs`) | before it tags | fails |
+| The unit test (`tests/repo/test_firmware_pins.py`), in CI and on your machine | while the version in `tools/autoflash/__init__.py` is not tagged yet, that is, on every commit until it is released | fails |
+| The pre-push hook (`inputs --warn`) | each push | warns, and the push goes on |
+
+On any other commit the version is released, so the check only warns: `main`
+takes commits all day and a change to a shared file is not made with the
+rebuild (minutes, in Docker). No release ships firmware older than its
+configs. To clear it, run the command the check prints for each device (it
+builds the config again, with the release pinned, and records the new
+fingerprint); a change that was not meant to reach the firmware, a comment in
+a shared file, is still a change to its inputs and is rebuilt the same way.
+A build that predates the fingerprint has none, and counts as stale until it
+is built again; it is not given one afterwards, as the tree cannot show what
+it was built from.
+
 An ESPHome build is not byte for byte repeatable, as it holds the time it was
 built and where, so what pins a build is the Docker image it was made in, in
 `firmware.json`. The bootloader is repeatable: built again with the release
@@ -432,7 +471,8 @@ before the release: an emulator does not show real flash, radios or timings
 The weekly update raised the version in `tools/autoflash/__init__.py` to the
 changelog's (`--raise-version`); for an update made by hand, raise it when the
 release is ready. Merging that to `main` publishes the release
-(`.github/workflows/release.yml`), with the firmware files attached, once the
+(`.github/workflows/release.yml`), with the firmware files attached, once every
+ESPHome build is of the configs in the tree ([`inputs`](#2-esphome)) and the
 tests, lint and leak scan pass on `main` again. An emulator image needs
 nothing of you: a push that changes what one is built from starts its
 workflow (`emulator-image.yml`, `bekensim-emulator-image.yml`), which publishes

@@ -13,7 +13,7 @@ import unittest
 from pathlib import Path
 
 from tools.beken import rbl, uf2
-from tools.repo import update_firmware as uf
+from tools.repo import release_notes, update_firmware as uf
 from tools.autoflash import kinds, tasmota_settings
 from tools.espressif import chips
 from tools.espressif.tasmota_release import OFFICIAL_URLS, official_pins, sha256_bytes
@@ -303,6 +303,22 @@ class PowctClampTests(unittest.TestCase):
         self.assertEqual(len(clamp_problems("2026.11.0", old)), 2)
         self.assertEqual(len(clamp_problems("2026.12.1", old)), 2)
         self.assertEqual(clamp_problems("2026.11.0", new), [])
+
+
+class ReleasedInputsTests(unittest.TestCase):
+    """While the version is not tagged yet (every commit up to its release), the
+    firmware pinned is built from the configs Home Assistant adopts. (Once it
+    is released, `update_firmware.py inputs --warn` says so and the pre-push
+    hook shows it; the release workflow runs it without --warn.)"""
+
+    def test_a_version_about_to_be_released_pins_builds_of_the_configs_in_the_tree(self):
+        tags = subprocess.run(["git", "-C", str(ROOT), "tag", "--list", "v*"], capture_output=True, text=True,
+                              encoding="utf-8").stdout.split()
+        if not tags:
+            self.skipTest("no release tags here (a clone without them): the release workflow checks")
+        if f"v{release_notes.__version__}" in tags:
+            self.skipTest(f"{release_notes.__version__} is released: the check is for a version not released yet")
+        self.assertEqual(uf.stale_inputs(PINS), {}, "rebuild each, as the commands say")
 
 
 class ESPHomePinTests(unittest.TestCase):
@@ -1344,6 +1360,7 @@ class UpdateCommandTests(unittest.TestCase):
              mock.patch.object(uf, "esphome_builder", return_value="esphome:2099.1.0@sha256:d"), \
              mock.patch.object(uf, "check_esphome_internals"), \
              mock.patch.object(uf, "build", side_effect=build), \
+             mock.patch.object(uf, "inputs_record", return_value={"inputs_sha256": "0" * 64}), \
              mock.patch.object(uf, "check_esphome_app",
                                side_effect=check or (lambda image, label, release: {"esp_idf": "5.5.9"})):
             code, errors = self.run_main("esphome", *argv)
