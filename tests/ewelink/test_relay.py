@@ -214,6 +214,47 @@ class RelayTests(unittest.TestCase):
             self.assertEqual(self.check(first, sockets=[first, again])[:2], (True, True))
         self.assertFalse(again.on)   # as it was
 
+    def test_a_socket_that_will_not_open_again_once_the_device_is_back_still_has_it_put_back(self):
+        # The device gone as its meter is read after the first switch, back,
+        # then the app's socket refused once: the relay was left switched,
+        # the check ending with nothing said of it.
+        class GoneAsRead(Device):
+            def set_params(self, params):
+                return 504 if "uiActive" in params else super().set_params(params)
+        first, back, last = GoneAsRead(meter=True), Device(meter=True), Device(meter=True)
+        back.on = last.on = True
+        connects = iter([first, back, OSError("connection refused"), last])
+
+        def connect(*_args):
+            found = next(connects)
+            if isinstance(found, Exception):
+                raise found
+            return found
+        account = relay.Account(lambda: ("eu", {"at": "t", "user": {"apikey": "a"}}))
+        with mock.patch.object(relay, "get_devices", return_value=[RECORD]), \
+                mock.patch.object(relay.time, "sleep"), mock.patch.object(relay, "SWITCH_WAIT", 0.2), \
+                mock.patch.object(meter_check, "READING_SETTLE", 0), \
+                mock.patch.object(relay, "api_json", cloud_api([first, back, last])), \
+                mock.patch.object(relay.WebSocket, "connect", side_effect=connect):
+            checked = relay.check_relay(account=account, device_id="1000abcdef", say=lambda *a: None)
+        self.assertEqual(checked[:2], (True, True))
+        self.assertFalse(last.on, "put back as it was")
+
+    def test_an_error_ending_the_check_after_the_first_switch_still_has_it_put_back(self):
+        device, said = Device(meter=True), []
+
+        def api_json(url, body=None, headers=None):
+            if url.endswith("/v2/device/thing/status"):
+                raise relay.EwelinkError("eWeLink answered 500")
+            return {"domain": "192.0.2.1", "port": 443}
+        account = relay.Account(lambda: ("eu", {"at": "t", "user": {"apikey": "a"}}))
+        with mock.patch.object(relay, "get_devices", return_value=[RECORD]), mock.patch.object(relay.time, "sleep"), \
+                mock.patch.object(meter_check, "READING_SETTLE", 0), mock.patch.object(relay, "api_json", api_json), \
+                mock.patch.object(relay.WebSocket, "connect", return_value=device):
+            self.assertIsNone(relay.check_relay(account=account, device_id="1000abcdef", say=said.append))
+        self.assertFalse(device.on, "put back as it was")
+        self.assertIn("    The relay is back as it was.", said)
+
     def test_a_device_that_never_returns_is_given_up_on(self):
         with mock.patch.object(relay, "SWITCH_WAIT", 0.2), mock.patch.object(relay, "BACK_WAIT", 0.5), \
                 mock.patch.object(relay.time, "sleep"):

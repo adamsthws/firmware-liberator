@@ -22,6 +22,10 @@ check.
   meter that shows the switch at once is read once, as before, and one with
   nothing plugged in is not kept waiting. This holds for every firmware the
   check reads, Sonoff's own through eWeLink included.
+- Back on Sonoff's firmware, the relay check now always puts the relay back
+  as it found it once it has switched it, even where the connection to
+  eWeLink will not open again part way through. Before, the check could end
+  there, leaving the relay switched and saying nothing of it.
 - Back on Sonoff's firmware, a device that drops its connection to eWeLink
   part way through the relay check is waited for and its meter read again
   once it is back, and a reading it sent as it dropped is kept, rather than
