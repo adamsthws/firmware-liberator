@@ -1,5 +1,5 @@
 {
- "about": "An S61 from Sonoff's firmware to ESPHome, its bootloader refusing the ESPHome the installer writes (simulated) three times: the three a run writes it, so the run fails, then What next tries the device again, which writes ESPHome afresh and converts it",
+ "about": "An S61 from Sonoff's firmware to ESPHome, its bootloader refusing the ESPHome the installer writes (simulated) six times: the three a run writes it, the device restarted, then three more (runner.GO_BACK_LIMIT), so the run fails, then What next tries the device again, which writes ESPHome afresh and converts it",
  "covers": [
   "from-sonoff",
   "image-refused",
@@ -9,7 +9,7 @@
  "minutes": 90,
  "args": [
   "--simulate-bad-image",
-  "N2:3"
+  "N2:6"
  ],
  "answers": [
   {
@@ -48,7 +48,10 @@
   },
   {
    "when": "What next",
-   "type": "1\r"
+   "type": "1\r",
+   "shows": [
+    "^ *1\\. Try this device again$"
+   ]
   },
   {
    "when": "What next",
