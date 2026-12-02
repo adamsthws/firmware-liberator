@@ -10,7 +10,7 @@ from unittest import mock
 from tests.autoflash.routes.esp8266.test_helper import LAYOUT, RECORD_AT, Esp8266HelperTestCase, boot_bin
 from tests.autoflash.routes.esp8266.test_stock import MAC
 from tests.espressif.test_esp8266_stores import KEY, app
-from tools.autoflash import errors, failures, handover, helper_protocol, plans, records
+from tools.autoflash import errors, failures, handover, helper_protocol, join, plans, records
 from tools.autoflash.device import UploadRefused
 from tools.autoflash.routes import arrival, resend
 from tools.autoflash.routes.esp8266 import helper, images, sonoff
@@ -276,13 +276,72 @@ class FromTasmotaTests(SonoffBackTestCase):
 
     def test_a_backup_kept_without_its_flash_id_is_held_to_tasmotas(self):
         self.rewrite(self.backup, drop=("flash_id",))
-        self.assertEqual(sonoff.step_helper_from_tasmota(self.ctx), {"installer_at": "0x1000", "sends": 1})
+        self.assertEqual(sonoff.step_helper_from_tasmota(self.ctx),
+                         {"installer_at": "0x1000", "sends": 1, "signal_dbm": None})
         self.ctx.device.upload_image.assert_called_once()
         self.ctx.device.command.return_value = {"StatusMEM": {"FlashChipId": "1440C8"}}
         self.ctx.device.upload_image.reset_mock()
         with self.assertRaisesRegex(errors.NothingWritten, "chip seal was not made"):
             sonoff.step_helper_from_tasmota(self.ctx)
         self.ctx.device.upload_image.assert_not_called()
+
+    def answering(self, signal=None, ssid="home-wifi", scan=("home-wifi",)):
+        """Tasmota answering Status 11 with `signal` on `ssid`, SetOption56
+        off, and WifiScan with the networks `scan`; None for `signal`:
+        Tasmota minimal, which knows none of these commands."""
+        def command(cmnd, **_kwargs):
+            if signal is None:
+                return {"Command": "Unknown"}
+            if cmnd == "Status 11":
+                return {"StatusSTS": {"Wifi": {"SSId": ssid, "Signal": signal}}}
+            if cmnd.startswith("SetOption56"):
+                return {"SetOption56": "OFF"}
+            if cmnd.startswith("WifiScan"):
+                return {"WiFiScan": {f"NET{n}": {"SSId": name} for n, name in enumerate(scan, 1)}}
+            return {}
+        self.ctx.device.command.side_effect = command
+
+    def test_the_signal_tasmota_reports_is_read_before_anything_is_sent(self):
+        # As the Espressif route's L2 reads it (tasmota.signal_leaving).
+        self.answering(-60)
+        with mock.patch.object(sonoff.espressif_tasmota, "rejoin") as rejoined, \
+                mock.patch.object(sonoff.output, "say") as said:
+            self.assertEqual(sonoff.step_helper_from_tasmota(self.ctx)["signal_dbm"], -60)
+        rejoined.assert_not_called()
+        said.assert_any_call("Wi-Fi signal at the device: -60 dBm.")
+
+    def test_a_weak_signal_is_read_again_once_tasmota_has_rejoined(self):
+        # It stays on the access point it joined, however far (issue #26).
+        self.answering(-89)
+        with mock.patch.object(sonoff.espressif_tasmota, "rejoin", return_value=-61) as rejoined, \
+                mock.patch.object(join.prompts, "ask_yes_no") as asked:
+            self.assertEqual(sonoff.step_helper_from_tasmota(self.ctx)["signal_dbm"], -61)
+        rejoined.assert_called_once_with(self.ctx)
+        asked.assert_not_called()
+        self.ctx.device.upload_image.assert_called_once()
+
+    def test_a_weak_signal_its_own_scan_misses_is_not_restarted_and_is_asked_about(self):
+        # A hidden network: SetOption56 on, Tasmota would never join it again.
+        self.answering(-89, scan=("neighbours-wifi",))
+        with mock.patch.object(join.prompts, "section"), \
+                mock.patch.object(join.prompts, "ask_yes_no", return_value=False), \
+                mock.patch.object(sonoff.espressif_tasmota.restart, "restart_tasmota") as restarted, \
+                self.assertRaisesRegex(errors.Abort, "weak Wi-Fi signal; nothing was written"):
+            sonoff.step_helper_from_tasmota(self.ctx)
+        restarted.assert_not_called()
+        self.assertNotIn(mock.call("SetOption56 1"), self.ctx.device.command.call_args_list)
+        sonoff.handover.consent_to_leave.assert_not_called()
+        self.ctx.device.upload_image.assert_not_called()
+
+    def test_tasmota_minimal_saying_no_signal_goes_on_unchecked(self):
+        # Tasmota minimal has no Status, SetOption or WifiScan: said in run.log only.
+        self.answering(None)
+        with mock.patch.object(sonoff.espressif_tasmota, "rejoin") as rejoined, \
+                mock.patch.object(sonoff.espressif_tasmota.output, "log_only") as logged:
+            self.assertEqual(sonoff.step_helper_from_tasmota(self.ctx)["signal_dbm"], None)
+        rejoined.assert_not_called()
+        logged.assert_any_call("    Tasmota did not say its Wi-Fi signal (Status 11): it is not checked.")
+        self.ctx.device.upload_image.assert_called_once()
 
     def restarted(self, refusals: list, uptimes: list | None = None):
         """step_helper_from_tasmota with the uploads raising `refusals` in
@@ -310,7 +369,7 @@ class FromTasmotaTests(SonoffBackTestCase):
         # part way leaves the next refused, "Not enough space", a latched
         # error and no build too big (docs/espressif-research.md).
         result, restarts, _, told = self.restarted([UploadRefused("Not enough space")])
-        self.assertEqual(result, {"installer_at": "0x1000", "sends": 2})
+        self.assertEqual(result, {"installer_at": "0x1000", "sends": 2, "signal_dbm": None})
         restarts.assert_called_once_with(self.ctx)
         self.assertEqual(self.ctx.device.upload_image.call_count, 2)
         self.assertIn("    Tasmota refused the installer (Not enough space): restarting it and sending again "
@@ -323,7 +382,7 @@ class FromTasmotaTests(SonoffBackTestCase):
         # Its uptime before the first send (up a while), as it is found back
         # (3 s), then as the wait asks (4 s).
         result, _, slept, _ = self.restarted([UploadRefused("Not enough space")], uptimes=[100, 3, 4])
-        self.assertEqual(result, {"installer_at": "0x1000", "sends": 2})
+        self.assertEqual(result, {"installer_at": "0x1000", "sends": 2, "signal_dbm": None})
         self.assertIn(mock.call(sonoff.tasmota.esp8266_tasmota.UPDATE_EARLIEST_UPTIMESEC - 4), slept)
         self.assertEqual(self.sent_by, [1])
         self.assertEqual(self.ctx.device.upload_image.call_count, 2)
@@ -333,7 +392,7 @@ class FromTasmotaTests(SonoffBackTestCase):
         # answers some 4 s after it starts, its erase at 8 s inside where the
         # installer is staged - copied over Tasmota damaged, nothing starts.
         result, restarts, slept, _ = self.restarted([], uptimes=[4, 30])
-        self.assertEqual(result, {"installer_at": "0x1000", "sends": 1})
+        self.assertEqual(result, {"installer_at": "0x1000", "sends": 1, "signal_dbm": None})
         restarts.assert_not_called()
         self.assertEqual(slept, [mock.call(sonoff.tasmota.esp8266_tasmota.UPDATE_EARLIEST_UPTIMESEC - 4)])
         self.assertEqual(self.sent_by, [0])

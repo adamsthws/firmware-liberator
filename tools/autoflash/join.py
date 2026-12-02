@@ -46,7 +46,8 @@ WEAK_SIGNAL_MOVE = {
                 "unless your Wi-Fi's name is hidden."),
     # Sonoff's firmware and OpenBeken: started again, each looks for your
     # Wi-Fi afresh, but whether it joins the strongest access point is not
-    # known (OpenBeken's fast connect joins the one it saved).
+    # seen (OpenBeken's enhanced fast connect joins the one it saved;
+    # routes/beken/onward.py, read_signal).
     "sonoff": ("If you can, move it nearer an access point,",
                "then switch it off and on, so it looks for your Wi-Fi afresh,",
                "and run this again."),

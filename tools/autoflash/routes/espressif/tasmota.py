@@ -555,6 +555,21 @@ def put_back_off(ctx: Context, back: bool) -> None:
     ctx.state.capture("scan_at_start_left_on", True)
 
 
+def signal_leaving(ctx: Context) -> int | None:
+    """The Wi-Fi signal the Tasmota being left reports, said, and a weak one
+    asked about once Tasmota has joined the strongest access point where it
+    can (rejoin): L2 on every route from Tasmota, before anything is
+    written. None where it says none - Tasmota minimal has no Status command
+    - and the run goes on, as it does where ESPHome says none."""
+    signal = join.device_signal(ctx.device)
+    if signal is None:
+        output.log_only("    Tasmota did not say its Wi-Fi signal (Status 11): it is not checked.")
+    return join.note_signal(ctx, signal, [
+        "From here the installer, and each firmware after it, has to join",
+        "your Wi-Fi on its own, and a weak signal makes that less certain."],
+        rejoin=lambda: rejoin(ctx), firmware="tasmota")
+
+
 def step_configure(ctx: Context) -> dict[str, Any]:
     """F3/F4 - Wi-Fi, settings persistence and the device's template; then a
     device that drives a motor set up for it, the meter calibrated, which

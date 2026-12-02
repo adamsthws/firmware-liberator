@@ -613,8 +613,9 @@ Whatever the device runs, the tool reads its Wi-Fi signal before anything is
 written. Tasmota and OpenBeken report it when asked. ESPHome reports it from
 its Wi-Fi signal sensor, which this project's ESPHome has, or else from what
 it prints of its configuration when asked through its native API (encrypted,
-with its key, where it has one). On an Espressif device whose ESPHome gives
-neither, the run goes on without a reading.
+with its key, where it has one). Where ESPHome gives neither, or the device
+runs Tasmota minimal, which has no command that says it, the run goes on
+without a reading.
 
 A device moved nearer an access point stays on the one it joined, however
 far, until it starts again: where your Wi-Fi has several access points under
