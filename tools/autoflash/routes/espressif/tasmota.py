@@ -683,11 +683,12 @@ def configure_tasmota(ctx: Context) -> dict[str, Any]:
                                       WIFI_AWAKE, f"Template {template}", "Module2 0", "Module 0"],
                                      timeout=SLOW_COMMAND)
         booted, uptime = device.started_at(), device.uptime_seconds()
+        asked = time.monotonic()
         device.command("Reset 4", timeout=SLOW_COMMAND)
         output.event("phase", phase="settings-reset")
         output.say("Settings reset to Tasmota's defaults, keeping the Wi-Fi"
             + (", with the device's template and name" if hooked else "") + "; the device restarts")
-        back_after_reset(ctx, booted, uptime)
+        back_after_reset(ctx, booted, uptime, asked)
         device = ctx.device
         if hooked and template_in_place(device, template, hostname):
             # Told once it is seen in place: Tasmota took it at the save, unseen.
@@ -727,29 +728,31 @@ def give_template(device: device.Device, template: str, hostname: str | None, *,
     # with it; one restart for both, as each would restart the device alone.
     names = (f"Hostname {hostname}; " + (f"DeviceName {hostname}; " if named else "")) if hostname else ""
     awake = f"{WIFI_AWAKE}; " if named else ""
+    asked = time.monotonic()
     device.command(f"Backlog {names}{awake}Module2 0; Module 0",
                    timeout=SLOW_COMMAND)
     # As it is given, before the restart that keeps it.
     output.event("phase", phase="template", by="commands")
     output.say(f"Template applied as {json.loads(template)['NAME']}"
         + (f", and named {hostname}" if hostname else "") + "; the device restarts")
-    device.wait_for_reboot(timeout=180, started_at=booted, before=uptime)
+    device.wait_for_reboot(timeout=180, started_at=booted, before=uptime, since=asked)
     # Restarted is not yet answering: the next step asks the device at once.
     device.wait_reachable(timeout=120)
     if not template_in_place(device, template, hostname):
         raise Abort("the device did not keep its template and settings; it is safe to do this step again")
 
 
-def back_after_reset(ctx: Context, booted: str | None, uptime: int | None) -> None:
-    """The device back after Reset 4 - or set up through its own network, when it
-    came back without its Wi-Fi details.
+def back_after_reset(ctx: Context, booted: str | None, uptime: int | None, asked: float) -> None:
+    """The device back after Reset 4, asked for when `asked` (a
+    time.monotonic()) on the boot `booted` with the uptime `uptime` - or set
+    up through its own network, when it came back without its Wi-Fi details.
 
     Tasmota keeps the Wi-Fi through Reset 4 only once it has saved its new
     defaults; cut off in the second before (a power cut, seen in the fault
     suite) it starts with none, and raises its setup network."""
     device = ctx.device
     try:
-        device.wait_for_reboot(timeout=180, started_at=booted, before=uptime)
+        device.wait_for_reboot(timeout=180, started_at=booted, before=uptime, since=asked)
         device.wait_reachable(timeout=120)
         return
     except NeedsPassword:

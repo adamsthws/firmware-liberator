@@ -229,23 +229,40 @@ class Gone:
         return self.gone
 
 
+# How soon Tasmota asked to restart goes: it answers, then restarts within a
+# second or two, saving its settings first where they changed (Reset 4, a
+# template). A look it misses in that time is its restart more often than
+# the network, where it says nothing else of it (Device.wait_for_reboot).
+GOES_WITHIN = 15.0
+
+
+def younger(since: float, asked: float, now: int | None, margin: float) -> bool:
+    """Whether a Tasmota saying the uptime `now`, read after `asked`, has been
+    up for less than the time since `since` (time.monotonic()s) by more than
+    `margin` seconds: it has started again since.  The margin is for its
+    uptime against this computer's clock: whole seconds, cut down, counted
+    by Tasmota's own once-a-second loop, which falls behind while it is busy
+    - one that never went reads up to a second under the time passed, and
+    more where its loop was held up."""
+    return now is not None and now + margin < asked - since
+
+
 def restarted_since(since: float, asked: float, started_at: str | None, before: int | None,
                     current: str | None, now: int | None) -> bool:
     """Whether a Tasmota on the boot `started_at` with the uptime `before`
     when `since` (a time.monotonic()), saying the boot `current` and the
     uptime `now` when `asked`, has started again since: another boot, an
-    uptime gone backwards, or one shorter than the time since.  Each None
+    uptime gone backwards, or one shorter than the time since by more than
+    its loop falling behind could leave it (younger, by 2 s).  Each None
     where it did not say."""
     if started_at is not None and current is not None and current != started_at:
         return True
-    if now is None:
-        return False
     # Up for less time than has passed since: it has started again since.
     # The uptime alone misses that on a device with no clock when a settings
     # reset brought its boot count back to the same number and it first
     # answers with its uptime already past `before` - held up by the request
     # the restart cut off, say.
-    return now + 2 < asked - since or (before is not None and now < before)
+    return younger(since, asked, now, 2) or (before is not None and now is not None and now < before)
 
 
 class Device:
@@ -644,6 +661,7 @@ class Device:
         before: int | None = None,
         started_at: str | None = None,
         within: float | None = None,
+        since: float | None = None,
     ) -> float:
         """Wait for the device to restart.  Returns seconds waited.
 
@@ -652,23 +670,32 @@ class Device:
         complete inside one polling gap, and then nothing looks like it
         happened.  One request a look (boot), which tells it offline too.
         With `within`, given up once that long has passed with every look
-        answered on the same boot, none missed: it never went.
+        answered on the same boot, none missed: it never went.  `since`:
+        when it was asked to restart (a time.monotonic()), answering then;
+        the wait's start where not given.
 
-        With no boot nor uptime from before (`started_at`, `before`): an
-        uptime shorter than the wait by more than a restart could leave it
-        (restarted_since); a look missed and then an uptime shorter than the
-        wait at all - a Tasmota restarted at once answers up a second or two
-        less than the wait, which no device that never went can; or, where it
-        says no uptime, its going (Gone: GONE_AFTER looks missed in a row)
-        and answering again.  Never a look lost alone, as often the network,
-        nor a low uptime alone, as a device started a moment before the wait
-        has.  Raises NeedsPassword at once: waiting brings no password.
+        With no boot nor uptime from before (`started_at`, `before`), a
+        restart is told from `since`: an uptime shorter than the time since
+        by more than 2 s (restarted_since); a look missed, then an uptime
+        shorter by more than 1 s - the miss says it went, which a device
+        that never went shows only from the network; or, where it says no
+        uptime, its going (Gone: GONE_AFTER looks missed in a row) and
+        answering again, or one look missed within GOES_WITHIN of `since`,
+        when Tasmota restarts, then an answer.  Never a look lost alone
+        after that, as often the network, nor a low uptime alone, as a
+        device started a moment before has.  Its limit: one that restarted
+        within a second or so of `since`, missing no look, reads as one
+        that never went - so a caller reads the boot first (started_at),
+        which tells it.  Raises NeedsPassword at once: waiting brings no
+        password.
         """
         started = time.monotonic()
+        since = started if since is None else since
         deadline = started + timeout
+        nothing_before = before is None and started_at is None
         gone = Gone()
         stayed = True   # every look answered, on the same boot
-        missed = False   # a look missed
+        missed_at = None   # when a look was first missed
         while time.monotonic() < deadline:
             time.sleep(3.0)
             # Read before asking, so a slow answer cannot make the device look
@@ -684,16 +711,15 @@ class Device:
                 continue  # it answered without saying: restarting as it was asked, say
             except (urllib.error.URLError, OSError):
                 gone.seen(False)
-                stayed, missed = False, True
+                stayed = False
+                missed_at = asked if missed_at is None else missed_at
                 self._followed()   # back on another address: asked there next
                 continue
             gone.seen(True)
-            # Up for less than the wait by over a second: one that never went
-            # is up for longer, its whole seconds read after `asked`.
-            younger = now is not None and now + 1 < asked - started
-            if restarted_since(started, asked, started_at, before, current, now) or (
-                    before is None and started_at is None
-                    and ((younger and missed) or (now is None and gone.gone))):
+            if restarted_since(since, asked, started_at, before, current, now) or (
+                    nothing_before and missed_at is not None
+                    and (younger(since, asked, now, 1) if now is not None
+                         else gone.gone or missed_at - since <= GOES_WITHIN)):
                 time.sleep(settle)
                 return time.monotonic() - started
             if within is not None and stayed and time.monotonic() - started >= within:

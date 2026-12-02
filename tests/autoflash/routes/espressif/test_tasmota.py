@@ -277,18 +277,21 @@ class ConfigureStepTests(unittest.TestCase):
     def test_reset_4_comes_first_and_keeps_the_wifi(self):
         from types import SimpleNamespace
         from unittest import mock
-        sent = []
+        sent, waits = [], []
         # A Tasmota that does not take the name and template at the reset's save.
         device = SimpleNamespace(wait_reachable=lambda **_: None, started_at=lambda: "t",
-                                 uptime_seconds=lambda: 10, wait_for_reboot=lambda **_: 1.0,
+                                 uptime_seconds=lambda: 10, wait_for_reboot=lambda **kw: waits.append(kw) or 1.0,
                                  command=self.console(sent), is_safeboot=lambda: False,
                                  at_next_save=lambda commands, timeout=None: False)
         state = SimpleNamespace(input=lambda key: {"product_model": "S60TPF", "device_kind": "sonoff-s60"}.get(key))
         ctx = SimpleNamespace(finder=SimpleNamespace(poll=lambda: "192.0.2.51"), device=device, state=state)
-        with mock.patch.object(output, "say") as said:
+        with mock.patch.object(output, "say") as said, \
+                mock.patch.object(tasmota.time, "monotonic", return_value=500.0):
             result = tasmota.step_configure(ctx)
         writes = [command for command in sent if " " in command]  # not the questions first
         self.assertEqual(writes[0], "Reset 4")
+        # Its restart told from its boot before the reset, and from when it was asked.
+        self.assertEqual(waits[0], {"timeout": 180, "started_at": "t", "before": 10, "since": 500.0})
         self.assertEqual(writes[1:3], ["SaveData 1", f"Template {kinds.SONOFF_S60.tasmota_template()}"])
         self.assertIn("Sonoff-S60", " ".join(str(c.args[0]) for c in said.call_args_list))
         self.assertEqual(result["wifi_route"], "joined by itself")
@@ -358,14 +361,17 @@ class ConfigureStepTests(unittest.TestCase):
                                  wait_reachable=lambda **_: events.append("answers"),
                                  command=lambda c, timeout=None: events.append(c) or answers.get(c))
         with mock.patch.object(output, "say"), mock.patch.object(
-                output, "event", side_effect=lambda name, **fields: events.append((name, fields))):
+                output, "event", side_effect=lambda name, **fields: events.append((name, fields))), \
+                mock.patch.object(tasmota.time, "monotonic", return_value=500.0):
             tasmota.give_template(device, template, None)
         backlog = events.index("Backlog Module2 0; Module 0")
         # Told as it is sent, before the restart that keeps it: where a
         # double's second comes at F4 (the Espressif fault suite's AGAIN_AT).
+        # Its restart told from its boot before, and from when it was asked.
         self.assertEqual(events[backlog + 1:backlog + 5],
                          [("phase", {"phase": "template", "by": "commands"}),
-                          ("restarted", {"timeout": 180, "started_at": "t", "before": 10}), "answers", "Template"])
+                          ("restarted", {"timeout": 180, "started_at": "t", "before": 10, "since": 500.0}),
+                          "answers", "Template"])
 
     def test_a_template_not_kept_stops_the_step(self):
         # Seen: a run completed on a device left with no template, which
@@ -892,6 +898,7 @@ class BackAfterResetTests(unittest.TestCase):
         from tools.autoflash.device import DeviceError
 
         def wait_for_reboot(**kwargs):
+            self.assertEqual(kwargs, {"timeout": 180, "started_at": "boot", "before": 12, "since": 1000.0})
             if refused:
                 raise refused
             if not reboot_ok:
@@ -905,7 +912,7 @@ class BackAfterResetTests(unittest.TestCase):
              mock.patch.object(join, "configure_device_wifi") as configured, \
              mock.patch.object(output, "tell"), mock.patch.object(output, "say"):
             try:
-                tasmota.back_after_reset(ctx, "boot", 12)
+                tasmota.back_after_reset(ctx, "boot", 12, 1000.0)
                 outcome = "back"
             except errors.Abort as exc:
                 outcome = str(exc)
