@@ -12,7 +12,7 @@
    "type": "1\r"
   },
   {
-   "when": "Stage +6 - Checking OpenBeken +- Underway",
+   "when": "Stage +{stage:K1} - Checking OpenBeken +- Underway",
    "power": "off",
    "anywhere": true
   },

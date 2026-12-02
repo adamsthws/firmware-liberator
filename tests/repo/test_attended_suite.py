@@ -946,6 +946,23 @@ class RefusedImageTests(unittest.TestCase):
                              for wanted in answer["shows"]))
 
 
+# A stage named by its number in a scenario's answers or expect, however the
+# regex writes it: "Stage +6", "Stage 6", "Stage\s+6", at a string's end too.
+STAGE_NUMBER = re.compile(r"Stage(?:\s|\\s|\\|[+*?])*(\d+)")
+
+
+def strings(node):
+    """Every string in a scenario's part, however deep."""
+    if isinstance(node, str):
+        yield node
+    elif isinstance(node, dict):
+        for value in node.values():
+            yield from strings(value)
+    elif isinstance(node, list):
+        for value in node:
+            yield from strings(value)
+
+
 class StageTests(unittest.TestCase):
     def test_a_stage_named_by_its_step_has_the_number_the_tool_shows_it_with(self):
         # Seen: stray-keys waited for Stage 15, the route since cut to 12.
@@ -985,11 +1002,29 @@ class StageTests(unittest.TestCase):
             if scenario.get("command") == "readout":
                 continue   # its stages are the readout's (readout.STAGES)
             for run in (scenario, scenario.get("again", {})):
-                for answer in run.get("answers", []):
-                    found = re.search(r"Stage \+(\d+) ", answer.get("when", ""))
-                    if found:
-                        with self.subTest(scenario=name, when=answer["when"]):
-                            self.assertLessEqual(int(found.group(1)), most)
+                for text in strings([run.get("answers", []), run.get("expect", {})]):
+                    for number in STAGE_NUMBER.findall(text):
+                        with self.subTest(scenario=name, text=text):
+                            self.assertLessEqual(int(number), most)
+
+    def test_a_conversions_stage_is_named_by_its_step_never_its_number(self):
+        # Seen: two S61 scenarios waited for "Stage +6 - Checking OpenBeken",
+        # which the route had since moved to stage 9: FAIL-UNUSED in the emulator.
+        for family in attended_suite.ENGINES:
+            for path in sorted(attended_suite.engine(family).SCENARIOS.glob("*.json")):
+                scenario = json.loads(path.read_text(encoding="utf-8"))
+                if scenario.get("command") == "readout":
+                    continue   # its stages are the readout's own, never moved (readout.STAGES)
+                for run in (scenario, scenario.get("again", {})):
+                    for text in strings([run.get("answers", []), run.get("expect", {})]):
+                        with self.subTest(scenario=path.stem, text=text):
+                            self.assertNotRegex(text, STAGE_NUMBER, "name the stage by its step: Stage +{stage:STEP}")
+
+    def test_a_stage_named_by_its_number_is_found_however_it_is_written(self):
+        for text in ("Stage +6 - Checking", "Stage 6", "x Stage\\s+6", "Stage \\+6", "ends at Stage 6"):
+            with self.subTest(text=text):
+                self.assertRegex(text, STAGE_NUMBER)
+        self.assertNotRegex("Stage +{stage:K1} - Checking", STAGE_NUMBER)
 
 
 
