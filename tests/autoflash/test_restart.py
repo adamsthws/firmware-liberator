@@ -544,12 +544,19 @@ class RestartTests(unittest.TestCase):
                 asked.assert_not_called()
 
     def test_one_that_does_not_answer_again_is_not_taken_as_restarted(self):
+        # Silent the whole wait: GONE_WITHIN + BACK_WAIT from the ask, in all.
         device = self.serve("mover")
-        with mock.patch.object(restart, "BACK_WAIT", 0.0):
-            self.assertFalse(self.run_restart(device, "mover", back=(None,)))
-        # Nor one silent the whole wait.
-        with mock.patch.object(restart.time, "monotonic", side_effect=[0, 0, 0, 60, 119, 120]):
-            self.assertIs(self.run_restart(device, "mover", back=(None, None, None)), False)
+        for back in (restart.BACK_WAIT, 0.0):
+            clock = [0.0]
+            with self.subTest(back=back), mock.patch.object(restart, "BACK_WAIT", back), \
+                    mock.patch.object(detect, "identify",
+                                      side_effect=lambda host, **_: "mover" if clock[0] == 0 else None), \
+                    on_clock(clock), mock.patch.object(output, "say"), \
+                    mock.patch.object(output, "log_only") as logged:
+                self.assertIs(restart.restart(device.host), False)
+            self.assertLessEqual(clock[0], restart.GONE_WITHIN + back + 3)
+            self.assertGreaterEqual(clock[0], restart.GONE_WITHIN + back)
+            self.assertIn("did not answer again", logged.call_args.args[0])
 
 
 def openbeken_restarting(**kwargs):
