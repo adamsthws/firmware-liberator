@@ -485,6 +485,9 @@ class EveryFamilyTests(unittest.TestCase):
         self.assertIn("rerun=rerun", source)
         self.assertIn("emulator_stats.began(RESULTS,", source)
         self.assertIn("print(emulator_stats.send(RESULTS), flush=True)", source)
+        # The Beken suite reads its device as it is imported: before the mock,
+        # or run alone this test had it read the mock's S60.
+        from tools.beken.emulator import fault_suite  # noqa: F401
         with mock.patch.object(attended_suite.saved_starts, "device_kind", return_value=kinds.SONOFF_S60):
             for family in attended_suite.SCENARIOS:
                 self.assertEqual(attended_suite.device_of(family, "12:34:56:ab:cd:ef").family, family)
