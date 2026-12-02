@@ -99,11 +99,12 @@ CONFIRMS, READS = "confirms the switch", "has readings"
 SONOFF_METER_LEFT_OUT = frozenset({("espressif", "sonoff-s60"), ("espressif", "sonoff-dualr3")})
 
 
-def meter_demand(kind: kinds.Kind | None, firmware: str | None = None, family: str | None = None) -> str | None:
+def meter_demand(kind: kinds.Kind | None, firmware: str, family: str) -> str | None:
     """What a run's check of a device of `kind` must find of its meter
     (CONFIRMS or READS); None for a kind with no meter, or none known, or on
     Sonoff's `firmware` in a `family` that leaves that kind's out there
-    (SONOFF_METER_LEFT_OUT).
+    (SONOFF_METER_LEFT_OUT). Both always given: left to a default, a
+    family's emulator that leaves a meter out would be held to it.
 
     A Dual R3 with a BL0930 reads nothing on a real device, but the emulator
     gives it the CSE7761 its template wires, so it is held to confirming the
