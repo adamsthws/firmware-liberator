@@ -305,6 +305,30 @@ for one group, in about half an hour:
 .venv/bin/python tools/beken/emulator/helper_check.py
 ```
 
+The ESP8266's are tried in the ESP8266 emulator, on its published build sent
+a test device on Sonoff's 3.8.2 as eWeLink sends an update, so it starts as a
+run's does, on the home Wi-Fi Sonoff's firmware saved. So far one group,
+`retry`, about seventeen minutes: with the home network's router off, the
+helper raises its own network and the station on it, standing in for your
+computer, joins; no try of the home network comes while it stays joined,
+over at least one whole retry period of the chip's own time; once the
+station leaves, half way between two tries, the next comes on its period,
+finds the home network still gone and raises the helper's own again; with
+the router back, the try after joins it, having surveyed its one access
+point once (`helper_checks.own_network_retry_checks`, shared, so another
+chip's check can run it). The tries are judged by the chip's own time, its
+log's stamps, which an emulator may run slower than the computer's clock.
+The router and the station are driven through `tools/repo/access_point.py`,
+the one interface each emulator's engine is to offer for them ("One access
+point, two engines"): bekensim's control port here and in the Beken
+emulator; QEMU's, in the Espressif emulator, offers none yet. How a group of
+checks is run and said is `helper_checks`' too (`group_main`), as the Beken
+helper's checks run.
+
+```sh
+.venv/bin/python tools/espressif/emulator/esp8266/helper_check.py
+```
+
 ### The Beken emulator
 
 ```sh

@@ -123,7 +123,10 @@ element and the privacy bit where there is none.
   surveys as it sets the station to join (`plat_wifi_home`) and keeps what it
   found per access point. The core's scan just after is answered from that
   survey, the station's try going on (`SURVEY_FRESH_MS`), so a join costs one
-  survey; a scan once joined looks each access point up there.
+  survey; a scan once joined looks each access point up there. Seen in the
+  ESP8266 emulator on a retry from its own network as well: one survey line
+  for its one access point, then joined
+  (`tools/espressif/emulator/esp8266/helper_check.py`).
 - **112 bytes of each beacon.** The SDK passes a promiscuous callback at
   most 112 bytes of a frame. In the order the standard gives a beacon's
   elements, the RSN element follows the name, the rates, the channel, the

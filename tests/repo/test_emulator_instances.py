@@ -43,9 +43,10 @@ class RunningTests(unittest.TestCase):
     def test_each_familys_containers_are_counted_by_their_instance(self):
         with docker_ps("autoflash-emu-3", "autoflash-emu-4-api", "autoflash-beken-emu-81",
                        "autoflash-beken-emu-computer-82", "autoflash-beken-emu-83-api", "autoflash-emu-computer",
-                       "someone-elses-container"):
+                       "autoflash-esp8266-emu-84", "someone-elses-container"):
             self.assertEqual(emulator_instances.running("espressif"), {3, 4})
             self.assertEqual(emulator_instances.running("beken"), {81, 82, 83})
+            self.assertEqual(emulator_instances.running("esp8266"), {84})
 
     def test_no_docker_is_none_running(self):
         with mock.patch.object(emulator_instances.subprocess, "run", side_effect=FileNotFoundError("docker")):

@@ -32,16 +32,18 @@ from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import IO
 
-# Each family's containers for instance N, as emu.sh and beken-emu.sh
-# --instance N name them: the device's, and its API or computer beside it.
+# Each family's containers for instance N, as emu.sh, beken-emu.sh and
+# esp8266-emu.sh --instance N name them: the device's, and its API or computer
+# beside it.
 NAMES = {
     "espressif": re.compile(r"^autoflash-emu-(\d+)(?:-api)?$"),
     "beken": re.compile(r"^autoflash-beken-emu-(?:computer-)?(\d+)(?:-api)?$"),
+    "esp8266": re.compile(r"^autoflash-esp8266-emu-(\d+)$"),
 }
 
-# The highest instance emu.sh, beken-emu.sh and unattended-test.sh take
-# (--instance 1-99): a suite given more has every run refused with usage,
-# each scenario then NOT-FIRED in seconds.
+# The highest instance emu.sh, beken-emu.sh, esp8266-emu.sh and
+# unattended-test.sh take (--instance 1-99): a suite given more has every run
+# refused with usage, each scenario then NOT-FIRED in seconds.
 LAST = 99
 
 # Where a session's suites start, clear of the low numbers other sessions' runs

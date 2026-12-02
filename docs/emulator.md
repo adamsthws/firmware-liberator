@@ -1068,8 +1068,12 @@ Python with `cryptography` other than this checkout's `.venv`'s). Its serial log
 `captures/emulation/esp8266/state/` (`state-N`). `esp8266-emu.sh control`
 sends it a command, answered by a line: a button pressed, the relay read,
 the power cut at a write, the router switched off or its password changed,
-the clock held
+the station on the device's own network joining it or leaving (`control
+station join`, `station leave`: your computer on that network, which joins
+whatever the device raises unless told to leave), the clock held
 ([the commands](../tools/espressif/emulator/esp8266/README.md#handling-it-while-it-runs)).
+`helper_check.py` there tries the published helper on the device
+([how](testing.md#the-espressif-emulator)).
 
 **Its Wi-Fi's security.** `esp8266-emu.sh --wifi-security KIND device` has
 the home access point advertise `mixed` (WPA2 and WPA3, which the device

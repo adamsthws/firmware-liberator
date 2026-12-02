@@ -41,9 +41,10 @@ sys.path.insert(0, str(ROOT))
 from tools.autoflash import helper_protocol, imprint, kinds, plans  # noqa: E402
 from tools.autoflash.routes.espressif.helper import RECORD_PAST_IMAGE  # noqa: E402
 from tools.espressif import chips, flashmap, layouts, nvs_image, tasmota_release  # noqa: E402
+from tools.repo import helper_checks  # noqa: E402
 from tools.repo.helper_checks import (  # noqa: E402
-    AGAIN, ASK_WITHIN, JOINING, NO_SUCH_NETWORK, NOT_JOINED, OWN_NETWORK, STARTED_BY, Device, logged, protocol_checks,
-    raised_after, status_when)
+    AGAIN, ASK_WITHIN, JOINING, NO_SUCH_NETWORK, NOT_JOINED, OWN_NETWORK, STARTED_BY, Device, Found, logged,
+    protocol_checks, raised_after, recorder, status_when)
 
 IMAGE = "autoflash-emu"
 MAC = "12:34:56:ab:cd:ef"
@@ -100,11 +101,8 @@ def checks(chip: chips.Chip, device: Device) -> list[tuple[str, bool, str]]:
     """Each check's name, whether it passed, and what the helper said: those of
     every chip's helper (helper_checks.protocol_checks), then the Espressif
     layout's own."""
-    found = []
-
-    def check(name: str, passed: bool, said: bytes = b"") -> None:
-        found.append((name, passed, said.decode("utf-8", "replace").strip()))
-
+    found: Found = []
+    check = recorder(found)
     table = protocol_checks(device, check, table_at=plans.TABLE_ADDRESS, free_at=0x100000,
                             own_start=LAYOUT.ota[1])
     lines = device.info()
@@ -460,9 +458,7 @@ def run(chip: chips.Chip, work: Path) -> bool:
     except TimeoutError as exc:
         print(f"{chip.label}: {exc}")
         return False
-    for check, passed, said in found:
-        print(f"{chip.label}: {'PASS' if passed else 'FAIL'}  {check}" + ("" if passed else f": {said}"))
-    return all(passed for _, passed, _ in found)
+    return helper_checks.report(chip.label, found)
 
 
 def main() -> int:
