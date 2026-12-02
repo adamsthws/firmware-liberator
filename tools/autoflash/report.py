@@ -532,11 +532,17 @@ def read_as_switched(read: Callable[[], dict[str, Any] | None], back: list[bool]
     """The meter's reading, `read()`, of a check whose device was waited for
     part way through (answer_wait, `back[0]`, cleared here) counted only with
     its relay's `state()` still `on`, as it was switched: one that restarted
-    may have come back in its power-on state (meter_check.as_switched)."""
+    may have come back in its power-on state (meter_check.as_switched). A
+    state it does not give is none, so the reading is not counted and what
+    the switches found is kept."""
     found = read()
     if back[0]:
         back[0] = False
-        as_switched(state(), on, output.say)
+        try:
+            now = state()
+        except (DeviceError, OSError, ValueError):
+            now = None
+        as_switched(now, on, output.say)
     return found
 
 

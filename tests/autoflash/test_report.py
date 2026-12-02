@@ -659,6 +659,29 @@ class CheckHardwareTests(unittest.TestCase):
         self.assertEqual(result["Relay"], "switches (meter confirms)")
         self.assertFalse([line for line in said if "came back" in line])
 
+    def test_a_device_back_whose_relay_state_is_lost_keeps_what_the_switches_found(self):
+        # Off, switched on, gone as its meter is read, back for the reading
+        # but its relay's state lost twice: the check said "not checked", the
+        # switches confirmed and the relay never put back.
+        ctx, sent, state = self.ctx({"ON": {"Voltage": 240, "Power": 3}, "OFF": {"Voltage": 0, "Power": 0}},
+                                    start="OFF")
+        answers = ctx.device.command
+        lost = []
+
+        def command(text, timeout=None):
+            if (text == "Status 10" and state["power"] == "ON" and not lost
+                    or text == "Power" and len(lost) in (1, 2)):
+                lost.append(text)
+                raise OSError("timed out")
+            return answers(text, timeout)
+        ctx.device = SimpleNamespace(command=command, wait_reachable=lambda timeout: 30.0)
+        with mock.patch.object(time, "sleep"), mock.patch.object(output, "say") as said:
+            result = report.check_hardware(ctx)
+        self.assertEqual(result, {"Relay": report.RELAY_SWITCHES, "Power meter": "on: no reading; off: 0 V, 0 W"})
+        self.assertEqual(state["power"], "OFF", "put back as it was")
+        self.assertIn(meter_check.SWITCH_UNDONE.format(state="in no state it gave", asked="on"),
+                      [c.args[0] for c in said.call_args_list])
+
     def test_a_device_that_never_answers_again_is_reported_not_raised(self):
         never = mock.Mock(side_effect=report.DeviceError("192.0.2.50 did not answer within 180s"))
         ctx = SimpleNamespace(state=A_RUN, device=SimpleNamespace(command=mock.Mock(), wait_reachable=never))
