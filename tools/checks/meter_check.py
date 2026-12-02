@@ -82,7 +82,7 @@ def as_switched(state: bool | None, on: bool, say: Callable[[str], None]) -> Non
 
 
 def settled(read: Callable[[], dict[str, Any] | None], on: bool,
-            seen: list[dict[str, Any]]) -> dict[str, Any] | None:
+            seen: list[dict[str, Any]], lost: tuple[type[BaseException], ...] = ()) -> dict[str, Any] | None:
     """The meter's reading after the relay has just been switched on (`on`) or
     off: `read()` READING_SETTLE after the switch, asked again every
     READING_GAP while it does not show the switch yet, until about
@@ -100,15 +100,30 @@ def settled(read: Callable[[], dict[str, Any] | None], on: bool,
     check, this reading's included. Where neither has been seen - nothing
     plugged in, the meter perhaps on the live side, so neither quantity would
     change - it is asked for again UNSURE_TRIES times at most, and the
-    reading still unchanged is the meter's answer. No reading (None) ends it:
-    the device sent none. A reading already taken is kept when a later one
-    is lost, or `read()` finds the device came back with the relay not as
-    switched (SwitchUndone): what came before it was of the right state.
+    reading still unchanged is the meter's answer.
+
+    One rule for no reading, for every firmware: `read()` gives None where it
+    has none, and a None that may be the device gone is the reader's to
+    recover - it waits for the device its firmware's way and reads again
+    before it gives one. So a None here is final: at the first ask the meter
+    gave none (no meter, or one that sends none) and nothing more is asked;
+    later, that reading was lost and the last is kept, asked for again while
+    the bound allows. A read raising one of
+    `lost` (the device not answering) is a reading lost, as None is, and one
+    finding the device came back with its relay not as switched
+    (SwitchUndone) is not counted: what came before it was of the right
+    state.
     """
+    def asked() -> dict[str, Any] | None:
+        try:
+            return read()
+        except lost:
+            return None
+
     started = time.monotonic()
     time.sleep(READING_SETTLE)
     try:
-        found = read()
+        found = asked()
     except SwitchUndone:
         return None
     tries = 0
@@ -124,7 +139,7 @@ def settled(read: Callable[[], dict[str, Any] | None], on: bool,
             break
         time.sleep(READING_GAP)
         try:
-            found = read() or found
+            found = asked() or found
         except SwitchUndone:
             break
     return found
