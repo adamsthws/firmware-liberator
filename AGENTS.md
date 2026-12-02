@@ -21,6 +21,10 @@ only what an assistant needs besides.
 
 - **Ask before doing anything to a real device**: a conversion is not undone
   by running it again.
+- **Wait for a long run with `tools/repo/wait_until.py`**, never a `pgrep -f`
+  loop: in a command handed to ssh or a shell its pattern matches that
+  shell, so it never ends. The hook in `.claude/settings.json` refuses such a
+  command ([more](docs/testing.md#waiting-for-a-run-on-another-machine)).
 - **Stop each emulator** (`docker stop`) when a test batch ends, and run no
   more at once than there are cores, or they fail falsely ([more](docs/emulator.md)).
 - **Each emulator image's tag hashes** (`image.sh tag`)
