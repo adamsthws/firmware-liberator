@@ -360,10 +360,10 @@ check.
   run it again to try the backup again, or switch the device off and on to
   go back to Sonoff's firmware. Where the installer says, the message also
   names the slots on your device that the installer and Sonoff's firmware
-  are in. Before, it went on without a backup, which
-  can never be made again once that firmware is written over. A run with
-  someone at the keyboard still asks. The backup is also tried again by
-  itself for longer while each try gets further than the last, as each goes
+  are in. Before, it went on without a backup, which can never be made
+  again once that firmware is written over. A run with someone at the
+  keyboard still asks. The backup is also tried again by itself for
+  longer while each try gets further than the last, as each goes
   on from where the one before stopped.
 - A weak Wi-Fi signal's message now says what helps on the firmware the
   device runs: until it starts again it stays on the access point it joined,
