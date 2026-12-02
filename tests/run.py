@@ -8,7 +8,7 @@ runs, in a fraction of the time.
                                        those modules, classes or tests
     python3 tests/run.py espressif     one directory's tests: autoflash (the tool),
                                        repo (the repository's plumbing), ewelink,
-                                       espressif, beken - as tools/ is laid out
+                                       checks, espressif, beken - as tools/ is laid out
     python3 tests/run.py --shuffle     in a random order, to find a test that
                                        passes only after another (--seed N
                                        repeats one)

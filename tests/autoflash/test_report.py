@@ -11,7 +11,8 @@ from types import SimpleNamespace
 from unittest import mock
 
 from tests.autoflash.routes.espressif.test_espressif import RouteTestCase
-from tools.autoflash import esphome, hostsys, join, meter_check, output, prompts, report
+from tools.autoflash import esphome, hostsys, join, output, prompts, report
+from tools.checks import meter_check
 from tools.autoflash.state import DONE
 
 # A run's state, as the relay check reads its kind from: the S60's, with a meter.

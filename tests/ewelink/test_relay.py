@@ -3,7 +3,7 @@ import unittest
 from unittest import mock
 
 from tests.ewelink.test_get_device_key import taking_turns
-from tools.autoflash import meter_check
+from tools.checks import meter_check
 from tools.ewelink import get_device_key, relay
 
 

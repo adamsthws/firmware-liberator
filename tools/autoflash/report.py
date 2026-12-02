@@ -18,7 +18,7 @@ from typing import Any, Callable, TYPE_CHECKING, TypeVar
 from tools.autoflash import (__version__, esphome, hostsys, interrupt, join, kinds, motor, output, records,
                              report_upload, routes, runs, testers)
 from tools.autoflash.device import DeviceError
-from tools.autoflash.meter_check import as_switched, meter_number, settled, shows_switch
+from tools.checks.meter_check import as_switched, meter_number, settled, shows_switch
 from tools.autoflash.runs import ROOT
 from tools.ewelink import relay as ewelink_relay
 from tools.ewelink.get_device_key import CALLS, cloud_turn, own_time

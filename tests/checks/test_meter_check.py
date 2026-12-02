@@ -1,7 +1,7 @@
 import unittest
 from unittest import mock
 
-from tools.autoflash import meter_check
+from tools.checks import meter_check
 
 
 def settled(readings, on, seen=None):
