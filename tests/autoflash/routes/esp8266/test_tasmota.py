@@ -362,7 +362,7 @@ class StartedTests(unittest.TestCase):
                                       "(Not enough space). It keeps running lite, and running this tool again sends "
                                       "it again")
         self.assertEqual(len(self.device.uploads), resend.SENDS)
-        self.assertEqual(restarts.call_count, resend.SENDS - 1)
+        self.assertEqual(restarts.call_count, resend.SENDS)   # the last too, for the next run's send
         self.assertEqual(len([t for t in told if "sending again" in t]), resend.SENDS - 1)
         self.assertEqual(self.device.build, "lite")
 
@@ -371,8 +371,9 @@ class StartedTests(unittest.TestCase):
         with mock.patch.object(tasmota.espressif_tasmota, "restart_after_upload"), \
                 mock.patch.object(tasmota.output, "tell"), \
                 mock.patch.object(join, "wait_for", side_effect=errors.Abort("Tasmota did not answer")), \
-                self.assertRaisesRegex(errors.Abort, "of its restart: it runs as before once it does, and running "
-                                                     "this tool again sends the full Tasmota again$"):
+                self.assertRaisesRegex(resend.GaveUp, "^Tasmota lite did not answer again after it was restarted\\. "
+                                                      "It keeps running lite, and running this tool again sends it "
+                                                      "again$"):
             tasmota.step_started(self.ctx)
         self.assertEqual(len(self.device.uploads), 1)
 
@@ -403,13 +404,17 @@ class StartedTests(unittest.TestCase):
                 mock.patch.object(tasmota.time, "monotonic", side_effect=lambda: clock[0]), \
                 mock.patch.object(join.prompts, "find_ssid", return_value=None), \
                 mock.patch.object(tasmota.output, "progress"), mock.patch.object(tasmota.output, "progress_clear"), \
+                mock.patch.object(tasmota.espressif_tasmota, "restart_after_upload",
+                                  side_effect=self.device.restarted) as restarts, \
                 mock.patch.object(tasmota.output, "tell") as told:
             result = tasmota.step_started(self.ctx)
         self.assertEqual(len(self.device.uploads), 2)
         self.assertEqual((result["started"], self.device.build), ("lite", "tasmota"))
         self.assertLess(clock[0], tasmota.STARTS_WITHIN)
+        restarts.assert_called_once_with(self.ctx)   # what the cut latched cleared first
         self.assertEqual([str(c.args[0]) for c in told.call_args_list],
-                         ["    Still on Tasmota lite: sending the full Tasmota again (2 of 3)."])
+                         ["    Still on Tasmota lite, the upload cut part way: restarting it and sending again "
+                          "(2 of 3)."])
 
     def test_lite_answering_still_after_every_send_the_run_stops_saying_it_runs_on(self):
         self.device.refusals = [ConnectionResetError("reset")] * resend.SENDS
@@ -422,11 +427,37 @@ class StartedTests(unittest.TestCase):
                 mock.patch.object(tasmota.time, "monotonic", side_effect=lambda: clock[0]), \
                 mock.patch.object(join.prompts, "find_ssid", return_value=None), \
                 mock.patch.object(tasmota.output, "progress"), mock.patch.object(tasmota.output, "progress_clear"), \
+                mock.patch.object(tasmota.espressif_tasmota, "restart_after_upload",
+                                  side_effect=self.device.restarted), \
                 mock.patch.object(tasmota.output, "tell"), \
                 self.assertRaisesRegex(errors.Abort, "^Tasmota lite did not take the full Tasmota, sent 3 times\\. "
                                                      "It keeps running lite"):
             tasmota.step_started(self.ctx)
         self.assertEqual(len(self.device.uploads), resend.SENDS)
+
+    def test_answering_as_neither_it_is_unseen(self):
+        # resend.until_taken restarts the device, and looks again, on this.
+        with mock.patch.object(resend, "looked_for", return_value=None), \
+                self.assertRaisesRegex(resend.Unseen, "^the full Tasmota did not answer within 5 minutes$"):
+            tasmota.answering(self.ctx, (tasmota.FULL,), "the full Tasmota", still=tasmota.LITE)
+
+    def test_cut_and_answering_as_nothing_lite_is_restarted_and_looked_for_again(self):
+        self.device.refusals = [ConnectionResetError("reset")]
+        with mock.patch.object(tasmota, "answering", side_effect=[resend.Unseen("not seen"), "tasmota"]), \
+                mock.patch.object(tasmota.espressif_tasmota, "restart_after_upload", return_value=True) as restarted, \
+                mock.patch.object(tasmota, "answering_again") as back, \
+                mock.patch.object(tasmota.output, "tell"):
+            tasmota.update_to_full(self.ctx)
+        restarted.assert_called_once_with(self.ctx)
+        back.assert_not_called()   # it may come back as the full build: looked for as that
+        self.assertEqual(len(self.device.uploads), 1)
+
+    def test_taken_and_answering_as_nothing_the_run_stops_unrestarted(self):
+        with mock.patch.object(tasmota, "answering", side_effect=[resend.Unseen("not seen")]), \
+                mock.patch.object(tasmota.espressif_tasmota, "restart_after_upload") as restarted, \
+                self.assertRaisesRegex(resend.Unseen, "^not seen$"):
+            tasmota.update_to_full(self.ctx)
+        restarted.assert_not_called()
 
 
 if __name__ == "__main__":

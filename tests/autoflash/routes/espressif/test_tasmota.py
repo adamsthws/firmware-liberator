@@ -14,7 +14,7 @@ from tests.autoflash.routes.espressif.test_espressif import RouteTestCase
 from tools.autoflash import detect, errors, join, kinds, names, output, prompts, routes, runs
 from tools.autoflash.routes import espressif, resend, update
 from tools.autoflash.routes.espressif import evidence, tasmota
-from tools.autoflash.device import DeviceError
+from tools.autoflash.device import DeviceError, NeedsPassword, UploadRefused
 from tools.autoflash.state import RunState
 from tools.espressif.tasmota_release import OFFICIAL_TASMOTA_VERSION, BundleError
 
@@ -260,22 +260,55 @@ class TasmotaBackTests(unittest.TestCase):
 
 
 class RestartAfterUploadTests(unittest.TestCase):
+    def restart(self, command, restarted=True):
+        """restart_after_upload with Restart 1 answered by `command`, at 100 s
+        on a clock it moves: what it returned, the waits for the restart
+        (until_restarted's keywords), and what it told."""
+        clock, self.waited = [100.0], []
+        ctx = SimpleNamespace(device=SimpleNamespace(host="192.0.2.50", command=lambda text, timeout=None:
+                                                     command(clock)))
+
+        def until_restarted(*_args, **kwargs):
+            self.waited.append(kwargs)
+            return restarted
+        with mock.patch.object(tasmota.time, "monotonic", side_effect=lambda: clock[0]), \
+                mock.patch.object(tasmota.restart, "boot_of", return_value=("t", 10)), \
+                mock.patch.object(tasmota.restart, "until_restarted", side_effect=until_restarted), \
+                mock.patch.object(output, "tell") as told:
+            result = tasmota.restart_after_upload(ctx)
+        self.told = [str(c.args[0]) for c in told.call_args_list]
+        return result
+
     def test_it_was_asked_before_its_command_was_answered(self):
         # Restart 1 cut off by the restart it asked for, its 10 s spent: the
         # restart is looked for from before the command, not after it.
-        clock, waited = [100.0], []
-
-        def command(text, timeout=None):
+        def command(clock):
             clock[0] += 10.0
             raise OSError("timed out")
-        ctx = SimpleNamespace(device=SimpleNamespace(command=command))
-        with mock.patch.object(tasmota.time, "monotonic", side_effect=lambda: clock[0]), \
-                mock.patch.object(tasmota.restart, "boot_of", return_value=("t", 10)), \
-                mock.patch.object(tasmota.restart, "until_restarted",
-                                  side_effect=lambda *args, **kwargs: waited.append(kwargs)), \
-                mock.patch.object(output, "tell"):
-            self.assertEqual(tasmota.restart_after_upload(ctx), 100.0)
-        self.assertEqual(waited, [{"back": None, "since": 100.0}])
+        self.assertTrue(self.restart(command))
+        self.assertEqual(self.waited, [{"back": None, "since": 100.0}])
+        # Not answering, the person is asked to switch it off and on.
+        self.assertEqual(self.told, ["    The device is not answering: switch it off and on - it is safe now."])
+
+    def test_it_says_whether_it_was_seen_to_restart(self):
+        # Asked, and never gone: not restarted, which the loop restarts
+        # again before it sends (resend.until_taken).
+        self.assertFalse(self.restart(lambda _clock: "{}", restarted=False))
+        self.assertEqual(self.told, [])
+
+    def test_a_restart_refused_for_want_of_its_password_asks_for_it_and_asks_again(self):
+        asked = []
+
+        def command(_clock):
+            asked.append("Restart 1")
+            if len(asked) == 1:
+                raise NeedsPassword("192.0.2.50", False)
+            return "{}"
+        with mock.patch.object(tasmota.unlock, "ask_web_password") as password:
+            self.assertTrue(self.restart(command))
+        password.assert_called_once()
+        self.assertEqual(len(asked), 2)
+        self.assertEqual(self.told, [], "not told it does not answer")
 
 
 class ConfigureStepTests(unittest.TestCase):
@@ -886,57 +919,290 @@ class RejoinTests(TasmotaScanTestCase):
 class OfficialTasmotaSeenTests(unittest.TestCase):
     """F2 - official Tasmota is seen running only from what it says it is: a
     device restarting does not answer its page for a moment (seen in the fault
-    suite taken for Tasmota, while it came back on its safeboot)."""
+    suite taken for Tasmota, while it came back on its safeboot). Time passes
+    only as it sleeps."""
 
-    def wait(self, versions, setup=None):
-        from types import SimpleNamespace
-        from unittest import mock
-        answers = iter(versions)
+    def wait(self, versions, setup=None, address="192.168.60.50", page_safeboot=False):
+        """official_started with the device's version `versions` in turn, its
+        setup network `setup` up, at `address` (None: not on the home
+        network), its page saying safeboot where `page_safeboot`."""
+        answers, last = iter(versions), [""]
         clock = [1000.0]
 
         def sleep(seconds):
             clock[0] += seconds
 
-        device = SimpleNamespace(host="192.168.60.50", firmware_version=lambda: next(answers))
-        ctx = SimpleNamespace(finder=SimpleNamespace(poll=lambda: "192.168.60.50"), device=device)
+        def version():
+            last[0] = next(answers)
+            return last[0]
+
+        # Its page says safeboot where its version does (Device.is_safeboot).
+        device = SimpleNamespace(host="192.168.60.50", firmware_version=version,
+                                 is_safeboot=lambda: page_safeboot or "safeboot" in last[0])
+        ctx = SimpleNamespace(finder=SimpleNamespace(poll=lambda: address), device=device, state=None)
         with mock.patch.object(time, "sleep", side_effect=sleep), \
              mock.patch.object(time, "monotonic", side_effect=lambda: clock[0]), \
              mock.patch.object(prompts, "find_ssid", return_value=setup), \
-             mock.patch.object(output, "say"):
-            return tasmota.wait_for_official(ctx)
+             mock.patch.object(names, "setup_networks", return_value=("tasmota-ABCDEF-1234",)), \
+             mock.patch.object(names, "note_setup_network") as noted, \
+             mock.patch.object(names, "setup_network_hint", return_value="tasmota-..."), \
+             mock.patch.object(output, "say"), mock.patch.object(output, "progress"), \
+             mock.patch.object(output, "progress_clear"):
+            self.noted = noted
+            return tasmota.official_started(ctx)
 
     def test_silence_is_not_tasmota(self):
         outcome = self.wait(["", "", "15.6.0(release-tasmota32)"])
         self.assertEqual(outcome, "rejoined the network")
 
     def test_silence_over_a_minute_is_not_the_safeboot(self):
-        self.assertEqual(self.wait([""] * 20 + ["15.6.0(release-tasmota32)"]), "rejoined the network")
+        self.assertEqual(self.wait([""] * 60 + ["15.6.0(release-tasmota32)"]), "rejoined the network")
 
     def test_the_safeboot_answering_before_it_restarts_is_not_the_end(self):
         self.assertEqual(self.wait(["15.6.0(safeboot)"] * 3 + ["15.6.0(release-tasmota32)"]),
                          "rejoined the network")
 
     def test_still_on_the_safeboot_a_minute_on_did_not_take(self):
-        self.assertEqual(self.wait(["15.6.0(safeboot)"] * 20), "safeboot")
+        self.assertIsNone(self.wait(["15.6.0(safeboot)"] * 100))
 
-    def test_one_that_did_not_take_is_sent_again(self):
-        from unittest import mock
-        with mock.patch.object(tasmota, "upload_to_safeboot", return_value="http:20s") as up, \
-             mock.patch.object(tasmota, "wait_for_official",
-                               side_effect=["safeboot", "rejoined the network"]), \
-             mock.patch.object(output, "tell") as told:
-            how, outcome = tasmota.install_official(object(), Path("tasmota32c3.bin"))
-        self.assertEqual((up.call_count, outcome), (2, "rejoined the network"))
-        self.assertIn("Still on the safeboot", " ".join(str(c.args[0]) for c in told.call_args_list))
+    def test_a_safeboot_that_gives_no_version_is_seen_by_its_page(self):
+        self.assertIsNone(self.wait([""] * 100, page_safeboot=True))
 
-    def test_three_that_do_not_take_stop_with_the_reason(self):
-        from unittest import mock
-        with mock.patch.object(tasmota, "upload_to_safeboot", return_value="http:20s"), \
-             mock.patch.object(tasmota, "wait_for_official", return_value="safeboot") as waited, \
-             mock.patch.object(output, "tell"):
-            with self.assertRaisesRegex(errors.Abort, "did not take"):
-                tasmota.install_official(object(), Path("tasmota32c3.bin"))
-        self.assertEqual(waited.call_count, resend.SENDS)
+    def test_its_own_setup_network_up_it_worked(self):
+        self.assertEqual(self.wait([], setup="tasmota-ABCDEF-1234", address=None),
+                         "raised its setup network tasmota-ABCDEF-1234")
+        self.noted.assert_called_once()
+
+    def test_neither_within_five_minutes_is_unseen(self):
+        # resend.until_taken restarts the device, and looks again, on this.
+        with self.assertRaisesRegex(resend.Unseen, "neither rejoined the network nor put up a setup network "
+                                                   "\\(tasmota-...\\) within 5 minutes$"):
+            self.wait([], address=None)
+
+
+class InstallOfficialTests(unittest.TestCase):
+    """F2 - official Tasmota sent to its safeboot through the one loop L2
+    sends the installer through (resend.until_taken): refused, the safeboot
+    restarted and it sent again; stalled or cut, looked for, and sent again
+    where the safeboot answers still; a bounded count of sends, then left to
+    the person to upload by hand."""
+
+    def setUp(self):
+        folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+        self.app = folder / "tasmota32c3.bin"
+        self.app.write_bytes(b"\xe9official")
+
+    def install(self, uploads, found, by_hand="manual", back=True, restarted=True):
+        """install_official with each upload raising `uploads` in turn (None:
+        its answer came; every one after them answered), each look finding
+        `found` in turn (None: the safeboot still; an exception raised), each
+        restart seen where `restarted`, and the safeboot answering again after
+        where `back`: its result, or the Abort it stopped on."""
+        uploads, found, self.sent, self.order = list(uploads), list(found), [], []
+
+        def upload_image(name, image, timeout=None):
+            self.sent.append((name, image, timeout))
+            self.order.append("send")
+            if uploads and (outcome := uploads.pop(0)):
+                raise outcome
+
+        def looked(_ctx):
+            self.order.append("look")
+            if isinstance(found[0], BaseException):
+                raise found.pop(0)
+            return found.pop(0)
+
+        def restarting(_ctx):
+            self.order.append("restart")
+            return restarted
+
+        def answering(*_args, **_kwargs):
+            self.order.append("back")
+            return back
+
+        ctx = SimpleNamespace(device=SimpleNamespace(host="192.0.2.50", upload_image=upload_image),
+                              running_step="F2", state=None)
+        with mock.patch.object(tasmota, "official_started", side_effect=looked), \
+             mock.patch.object(tasmota, "restart_after_upload", side_effect=restarting) as self.restarted, \
+             mock.patch.object(tasmota, "safeboot_up", side_effect=answering), \
+             mock.patch.object(tasmota, "upload_or_prompt_by_hand", return_value=by_hand) as self.by_hand, \
+             mock.patch.object(tasmota.images, "as_sent", side_effect=lambda _ctx, _step, image: image) as self.as_sent, \
+             mock.patch.object(output, "tell") as told, mock.patch.object(output, "say"):
+            try:
+                result = tasmota.install_official(ctx, self.app)
+            except errors.Abort as exc:
+                result = exc
+        self.told = [str(c.args[0]) for c in told.call_args_list]
+        return result
+
+    def test_taken_at_once_it_is_sent_once_whole_its_answer_waited_for_two_minutes(self):
+        how, outcome = self.install([], ["rejoined the network"])
+        self.assertTrue(how.startswith("http:"))
+        self.assertEqual(outcome, "rejoined the network")
+        self.assertEqual(self.sent, [("tasmota32c3.bin", b"\xe9official", 120.0)])
+        self.restarted.assert_not_called()
+        self.by_hand.assert_not_called()
+
+    def test_its_image_is_spoilt_where_the_fault_suite_asks_for_f2s(self):
+        self.install([], ["rejoined the network"])
+        self.assertEqual(self.as_sent.call_args.args[1:], ("F2", b"\xe9official"))
+
+    def test_refused_the_safeboot_is_restarted_and_it_sent_again(self):
+        refusal = UploadRefused("Not enough space")
+        _, outcome = self.install([refusal], ["rejoined the network"])
+        self.assertEqual((outcome, len(self.sent)), ("rejoined the network", 2))
+        self.assertEqual(self.order, ["send", "restart", "back", "send", "look"])
+        self.assertEqual(self.told, ["    Tasmota's safeboot refused official Tasmota (Not enough space): restarting "
+                                     "it and sending again (2 of 3)."])
+
+    def test_a_stall_the_safeboot_took_is_not_sent_again(self):
+        how, outcome = self.install([TimeoutError("stalled")], ["rejoined the network"])
+        self.assertEqual((how, outcome, len(self.sent)), ("http", "rejoined the network", 1))
+        self.restarted.assert_not_called()
+
+    def test_a_stall_the_safeboot_answers_after_is_sent_again_from_a_restart(self):
+        # The stall of the fault matrix: its upload begun and never finished,
+        # its error latched (docs/espressif-research.md), which the restart
+        # clears before the next send, not met as a refusal by it.
+        stall = TimeoutError("stalled")
+        how, outcome = self.install([stall], [None, "rejoined the network"])
+        self.assertEqual((outcome, len(self.sent)), ("rejoined the network", 2))
+        self.assertTrue(how.startswith("http:"))
+        self.assertEqual(self.order, ["send", "look", "restart", "back", "send", "look"])
+        self.assertEqual(self.told, ["    Still on Tasmota's safeboot, the upload cut part way: restarting it and "
+                                     "sending again (2 of 3)."])
+
+    def test_cut_and_the_device_answering_as_nothing_it_is_restarted_and_looked_for_again(self):
+        # Restart 1, or the person asked to switch it off and on where it does
+        # not answer (restart_after_upload); back on the safeboot, sent again.
+        _, outcome = self.install([ConnectionResetError("reset")],
+                                  [resend.Unseen("neither rejoined"), None, "rejoined the network"])
+        self.assertEqual(outcome, "rejoined the network")
+        self.assertEqual(self.order, ["send", "look", "restart", "look", "send", "look"])
+
+    def test_answering_as_nothing_after_the_restart_too_it_stops_not_to_the_person(self):
+        again = resend.Unseen("neither rejoined, again")
+        result = self.install([ConnectionResetError("reset")], [resend.Unseen("neither rejoined"), again])
+        self.assertIs(result, again)
+        self.restarted.assert_called_once()
+        self.by_hand.assert_not_called()
+
+    def test_taken_and_the_device_answering_as_nothing_it_stops_unrestarted(self):
+        # Its answer come, official Tasmota was taken: as before, the run
+        # stops on it, nothing restarted.
+        unseen = resend.Unseen("neither rejoined")
+        self.assertIs(self.install([], [unseen]), unseen)
+        self.restarted.assert_not_called()
+
+    def test_not_taken_it_is_sent_again(self):
+        _, outcome = self.install([], [None, "rejoined the network"])
+        self.assertEqual((outcome, len(self.sent)), ("rejoined the network", 2))
+        self.restarted.assert_not_called()
+
+    def test_stalls_without_end_stop_after_three_sends_then_to_the_person(self):
+        how, outcome = self.install([TimeoutError("stalled")] * 10, [None, None, None, "rejoined the network"])
+        self.assertEqual((how, outcome, len(self.sent)), ("manual", "rejoined the network", resend.SENDS))
+        gave_up = self.by_hand.call_args.args[3]
+        self.assertIsInstance(gave_up, resend.GaveUp)
+        self.assertIsInstance(gave_up.__cause__, TimeoutError)
+
+    def test_refusals_without_end_stop_after_three_sends_then_to_the_person(self):
+        how, _ = self.install([UploadRefused("Not enough space")] * 10, ["rejoined the network"])
+        self.assertEqual((how, len(self.sent)), ("manual", resend.SENDS))
+        # The last refused too, before the person uploads it, which would meet
+        # any error the safeboot latched.
+        self.assertEqual(self.restarted.call_count, resend.SENDS)
+        self.assertEqual(self.order[-3:], ["restart", "back", "look"])
+        self.assertIn("refusing it the last (Not enough space)", str(self.by_hand.call_args.args[3]))
+
+    def test_the_last_cut_the_safeboot_is_restarted_before_the_person_uploads_it(self):
+        self.install([TimeoutError("stalled")] * 10, [None, None, None, "rejoined the network"])
+        self.assertEqual(self.order, ["send", "look", "restart", "back"] * resend.SENDS + ["look"])
+
+    def test_cuts_and_refusals_without_end_stop_after_three_sends(self):
+        self.install([ConnectionResetError("reset"), UploadRefused("Not enough space")] * 10,
+                     [None] * 10 + ["rejoined the network"])
+        self.assertEqual(len(self.sent), resend.SENDS)
+        self.by_hand.assert_called_once()
+
+    def test_an_error_that_is_no_send_failing_is_not_sent_again(self):
+        # Not a refusal, a lost answer or none of it sent: a fault of the
+        # tool's own, which a send again would only repeat.
+        with self.assertRaises(ValueError):
+            self.install([ValueError("bug")], [])
+        self.assertEqual(len(self.sent), 1)
+        self.by_hand.assert_not_called()
+
+    def test_uploaded_by_hand_and_still_on_the_safeboot_it_stops(self):
+        result = self.install([], [None, None, None, None])
+        self.assertIsInstance(result, errors.Abort)
+        self.assertIn("after it was uploaded by hand", str(result))
+
+    def test_the_safeboot_not_back_after_a_restart_it_is_left_to_the_person(self):
+        # The last resort reached from there too, saying what the device holds.
+        refusal = UploadRefused("Not enough space")
+        how, _ = self.install([refusal], ["rejoined the network"], back=False)
+        self.assertEqual((how, len(self.sent)), ("manual", 1))
+        gave_up = self.by_hand.call_args.args[3]
+        self.assertEqual(str(gave_up), f"Tasmota's safeboot did not answer again after it was restarted. "
+                                       f"{tasmota.OFFICIAL_LEFT}")
+        self.assertIs(gave_up.__cause__, refusal)
+
+    def test_its_restart_is_waited_for_as_the_safeboot_answering_again(self):
+        ctx = SimpleNamespace()
+        with mock.patch.object(tasmota, "restart_after_upload", return_value=False) as restarted, \
+                mock.patch.object(tasmota, "safeboot_up", return_value=True) as up:
+            taker = tasmota.safeboot_taker(ctx, "official Tasmota", tasmota.OFFICIAL_LEFT)
+            self.assertFalse(taker.restart())
+            self.assertTrue(taker.back())
+        restarted.assert_called_once_with(ctx)
+        self.assertEqual(up.call_args.kwargs, {"within": tasmota.SAFEBOOT_BACK_WITHIN})
+
+
+class ByHandTests(unittest.TestCase):
+    """F2's last resort, once its own sends gave up: the upload left to the
+    person, and, declined, the run stopping on why the last send failed."""
+
+    def by_hand(self, cause, uploaded=False):
+        try:
+            raise resend.GaveUp("Tasmota's safeboot did not take official Tasmota, sent 3 times.") from cause
+        except resend.GaveUp as exc:
+            gave_up = exc
+        ctx = SimpleNamespace(device=SimpleNamespace(host="192.0.2.50"))
+        with mock.patch.object(prompts, "confirm", return_value=uploaded), \
+             mock.patch.object(output, "tell") as told, mock.patch.object(output, "transient_begin"), \
+             mock.patch.object(output, "transient_end"):
+            try:
+                result = tasmota.upload_or_prompt_by_hand(ctx, Path("tasmota32c3.bin"), "Official Tasmota", gave_up)
+            except errors.Abort as exc:
+                result = exc
+        self.told = [str(c.args[0]) for c in told.call_args_list]
+        return result
+
+    def test_uploaded_it_carries_on(self):
+        self.assertEqual(self.by_hand(None, uploaded=True), "manual")
+        self.assertEqual(self.told[0], "    Tasmota's safeboot did not take official Tasmota, sent 3 times.")
+        self.assertIn("http://192.0.2.50/", " ".join(self.told))
+
+    def test_declined_after_refusals_it_says_the_reason(self):
+        stopped = self.by_hand(UploadRefused("Not enough space"))
+        self.assertNotIsInstance(stopped, errors.CutOff)
+        self.assertIn("refused it (Not enough space)", str(stopped))
+
+    def test_declined_after_cuts_it_is_cut_off(self):
+        self.assertIsInstance(self.by_hand(TimeoutError("stalled")), errors.CutOff)
+
+    def test_declined_after_sends_not_taken_it_says_so(self):
+        # Its cause None: the last send's answer came, the device back on its
+        # safeboot.
+        stopped = self.by_hand(None)
+        self.assertNotIsInstance(stopped, errors.CutOff)
+        self.assertIn("Official Tasmota did not take", str(stopped))
+
+
+class OfficialTasmotaAgainTests(unittest.TestCase):
+    """F4 finding the device on its safeboot sends official Tasmota again."""
 
     def test_f4_finding_the_safeboot_sends_official_tasmota_again(self):
         from types import SimpleNamespace
@@ -1004,91 +1270,8 @@ class BackAfterResetTests(unittest.TestCase):
         self.assertIsNone(configured)
 
     def test_back_asking_for_a_password_says_so_looking_no_further(self):
-        from tools.autoflash.device import NeedsPassword
         with self.assertRaises(NeedsPassword):
             self.back(False, "tasmota-ABCDEF-1234", refused=NeedsPassword("192.168.60.50", False))
-
-
-class StalledUploadTests(unittest.TestCase):
-    """F2 - an upload to the safeboot that stalls is tried again from
-    a restart, three tries in all, before it is left to the person."""
-
-    def upload(self, uploads, back=True, restart_answers=True):
-        from types import SimpleNamespace
-        from unittest import mock
-        events = []
-        tries = iter(uploads)
-
-        def upload_firmware(path, timeout=None):
-            events.append(("upload", timeout))
-            outcome = next(tries)
-            if isinstance(outcome, Exception):
-                raise outcome
-
-        def command(c, timeout=None):
-            events.append(c)
-            if not restart_answers:
-                raise OSError("not answering")
-
-        answering = iter([True, True, False, False] * 10)  # gone a few seconds after "Restart 1"
-
-        def reachable(timeout=None):
-            events.append("reachable")
-            return next(answering)
-
-        # Its boot not said, as a safeboot's may not be: told by its going.
-        ctx = SimpleNamespace(device=SimpleNamespace(upload_firmware=upload_firmware, command=command,
-                                                     reachable=reachable, started_at=lambda: None,
-                                                     uptime_seconds=lambda: None,
-                                                     boot_changed=lambda since, *boot, timeout=None: False))
-        with mock.patch.object(tasmota, "safeboot_up", return_value=back), \
-             mock.patch.object(tasmota, "upload_or_prompt_by_hand", return_value="manual") as by_hand, \
-             mock.patch.object(time, "sleep"), \
-             mock.patch.object(output, "tell") as told, mock.patch.object(output, "say"):
-            try:
-                result = tasmota.upload_to_safeboot(ctx, Path("tasmota32c3.bin"))
-            except errors.Abort as exc:
-                result = exc
-        return result, events, by_hand.called, " ".join(str(c.args[0]) for c in told.call_args_list)
-
-    def test_an_upload_that_goes_through_is_done_once(self):
-        result, events, by_hand, _ = self.upload([None])
-        self.assertTrue(result.startswith("http:"))
-        self.assertEqual(events, [("upload", 120.0)])  # a stall noticed in two minutes, not ten
-        self.assertFalse(by_hand)
-
-    def test_a_stalled_upload_is_tried_again_after_a_restart(self):
-        result, events, by_hand, told = self.upload([TimeoutError("stalled"), TimeoutError("stalled"), None])
-        self.assertEqual([e for e in events if e == "Restart 1"], ["Restart 1"] * 2)
-        self.assertEqual(len([e for e in events if isinstance(e, tuple)]), 3)
-        # sent again only once the device was seen to go for its restart
-        restart = events.index("Restart 1")
-        self.assertEqual(events[restart + 1:restart + 4], ["reachable"] * 3)
-        self.assertTrue(result.startswith("http:"))
-        self.assertIn("attempt 3 of 3", told)
-        self.assertFalse(by_hand)
-
-    def test_three_stalls_leave_it_to_the_person(self):
-        result, events, by_hand, _ = self.upload([TimeoutError("stalled")] * 5)
-        self.assertEqual(len([e for e in events if isinstance(e, tuple)]), 3)
-        self.assertTrue(by_hand)
-        self.assertEqual(result, "manual")
-
-    def test_a_device_too_stuck_to_restart_is_switched_off_and_on(self):
-        _, _, _, told = self.upload([TimeoutError("stalled"), None], restart_answers=False)
-        self.assertIn("switch it off and on", told)
-
-    def test_a_refused_upload_says_so_and_is_tried_again(self):
-        from tools.autoflash.device import UploadRefused
-        result, events, by_hand, told = self.upload([UploadRefused("Not enough space"), None])
-        self.assertTrue(result.startswith("http:"))
-        self.assertIn("refused the upload (Not enough space)", told)
-        self.assertFalse(by_hand)
-
-    def test_one_that_never_comes_back_stops_with_a_reason(self):
-        result, _, by_hand, _ = self.upload([TimeoutError("stalled")], back=False)
-        self.assertIsInstance(result, errors.Abort)
-        self.assertFalse(by_hand)
 
 
 class RecoveryWaitTests(unittest.TestCase):

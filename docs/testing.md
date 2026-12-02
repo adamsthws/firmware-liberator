@@ -615,7 +615,7 @@ tool's own by a unit test.
 |---|---|
 | `outage` | the network gone (the router off) for 5, 15, 30, 120 or 180 s |
 | `weak` | a weak network: one packet in ten lost for a minute |
-| `deviceoff` | the device's power off for 1, 5, 30 or 180 s |
+| `deviceoff` | the device's power off for 1, 5, 30 or 180 s; at F2 and L2 also kept off (`deviceoff-600`) through the run's wait for its upload's answer and its look after, until the run, finding the device answering as nothing, asks for it to be switched off and on (its "switch" event, `resend.Taker.restart`) - then switched on as asked - or 600 s have gone by: the run must ask, and convert the device itself (FAIL-NOT-REVIVED) |
 | `crash` | the tool and what it serves killed outright, as in a crash, and started again 1 or 180 s later; also 60 s at C2 and where the device raises a network of its own |
 | `sleep` | the computer asleep for 10 minutes; also for 2 at the riskiest steps, at C2, and where the device raises a network of its own |
 | `pcoff` | the computer off for 30 s or 2 minutes, then its run started again |
@@ -626,7 +626,7 @@ tool's own by a unit test.
 | `diskfull` | the disk filling during the backup (C3): the run must never go on without all of it (FAIL-BAD-BACKUP) |
 | `fallback` | the device falls back to its own setup network and the person joins it unasked: the run must find it there and carry on |
 | `token-login` | at C2, the eWeLink account signed in to again beside the run: each login ends the one before |
-| `badimage-once` | at S1, the helper's copy of itself sent spoilt where it moves first (`--simulate-bad-image S1`), which it refuses whole, and the run sends it again, whole (`helper.upload_helper`); else, at S1 and I1, a block of Safeboot or ESPHome sent spoilt, which the helper refuses by its hash and the run sends again at once; at X3 and L2, the helper as a move sends it, which ESPHome's update or Tasmota's safeboot refuses whole, the run sending it again itself, the safeboot restarted first (`resend.until_taken`). At each, the first run must convert the device (FAIL-NOT-SENT-AGAIN) (NOT-FIRED if it was never sent spoilt) |
+| `badimage-once` | at S1, the helper's copy of itself sent spoilt where it moves first (`--simulate-bad-image S1`), which it refuses whole, and the run sends it again, whole (`helper.upload_helper`); else, at S1 and I1, a block of Safeboot or ESPHome sent spoilt, which the helper refuses by its hash and the run sends again at once; at X3 and L2, the helper as a move sends it, which ESPHome's update or Tasmota's safeboot refuses whole, and at F2 official Tasmota, which its safeboot refuses whole, the run sending either again itself, the safeboot restarted first (`resend.until_taken`). At each, the first run must convert the device (FAIL-NOT-SENT-AGAIN) (NOT-FIRED if it was never sent spoilt) |
 
 A device that loses the home network raises its own at C3, S1, X3 and L2
 (the installer, after 45 s; at X3 and L2 as it starts, sent from ESPHome or
