@@ -1886,6 +1886,17 @@ class SavingTests(unittest.TestCase):
         self.assertEqual(fault_suite.keep_for_saving("/x/devices/12-34-56-ab-cd-ef", ["device.json", "sonoff-backup"]),
                          ["sonoff-backup"])
 
+    def test_a_saved_device_leaves_out_a_boot_s_control_port(self):
+        """A supervisor killed outright leaves its boot's port named
+        (device_state.CONTROL_PORT): saved, the next scenario's stub would ask
+        a port that is gone, or another emulator's, for the device's time."""
+        import sys
+        from unittest import mock
+        with mock.patch.object(sys, "path", list(sys.path)):
+            from tools.beken.emulator import device_state
+        self.assertEqual(fault_suite.keep_for_saving("/x/state-1", ["flash.bin", device_state.CONTROL_PORT]),
+                         [device_state.CONTROL_PORT])
+
 
 class ReadoutAllTests(unittest.TestCase):
     """A readout of every device in each made-up account, as the Espressif
