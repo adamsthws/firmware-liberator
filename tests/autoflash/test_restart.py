@@ -375,12 +375,5 @@ class UntilRestartedTests(unittest.TestCase):
         self.assertEqual(restart.boot_of(tasmota), (None, None))
 
 
-class GoneTests(unittest.TestCase):
-    def test_gone_once_it_misses_twice_in_a_row_and_from_then_on(self):
-        gone = restart.Gone()
-        self.assertEqual([gone.seen(answered) for answered in (True, False, True, False, False, True)],
-                         [False, False, False, False, True, True])
-
-
 if __name__ == "__main__":
     unittest.main()

@@ -29,8 +29,9 @@ import json
 import time
 from typing import Any, TYPE_CHECKING
 
-from tools.autoflash import (errors, firewall, hostsys, openbeken, output, records, prompts, readout, restart, runs,
+from tools.autoflash import (errors, firewall, hostsys, openbeken, output, records, prompts, readout, runs,
                              safety_locks)
+from tools.autoflash.device import Gone
 from tools.autoflash.errors import Abort, NothingWritten, StoppedPartWay
 from tools.autoflash.routes import arrival
 from tools.autoflash.routes.beken import images, onward
@@ -260,12 +261,12 @@ def wait_for_sonoff(ctx: Context, device_id: str, wait: float = SONOFF_WAIT, hos
     Whether it did; the readout is kept and sent either way. Time spent
     waiting for a turn in the fault suite is not counted (own_time). With
     `host`, where the readout firmware answered: its answering there still
-    (READOUT_GONE_BY), or again once gone (restart.Gone), ends the wait at
+    (READOUT_GONE_BY), or again once gone (device.Gone), ends the wait at
     once, the reader again standing in for Sonoff's firmware
     (readout.REPLACED)."""
     started = own_time()
     answered = refused = False
-    gone = restart.Gone()
+    gone = Gone()
     with output.working("Waiting for Sonoff's firmware to start and rejoin eWeLink..."):
         while own_time() - started < wait:
             answered = bool(device_id) and arrival.answering(ctx, device_id)[2]
