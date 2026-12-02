@@ -390,7 +390,8 @@ class MeterRereadTests(unittest.TestCase):
         checked = asked_of(device, ON_RECORD, clock=clock)
         self.assertEqual(checked.off["Power"], 100.0)
         off_asks = device.asks[:-1]   # the last, after the switch back on, shows it at once
-        self.assertEqual(len(off_asks), 3)
+        most = 1 + int((meter_check.READING_MOST - meter_check.READING_SETTLE) // meter_check.READING_GAP)
+        self.assertEqual(len(off_asks), most)
         self.assertGreater(off_asks[-1], meter_check.READING_MOST - meter_check.READING_GAP)
         self.assertLessEqual(off_asks[-1], meter_check.READING_MOST)
         from tools.autoflash import report

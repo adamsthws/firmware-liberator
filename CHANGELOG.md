@@ -460,23 +460,23 @@ check.
   checking what the device runs is now seen, and the firmware sent again by
   itself, where the run waited four minutes and stopped.
 - In ESPHome, a device with a meter (the S60, S61, POW Elite, POWCT and
-  Dual R3) can send its readings less often, set by substitutions in your
-  own config: how long a voltage, current or power may go unsent, how far
-  one may move before it is sent at once, and how often the energy is sent
+  Dual R3) now sends its readings less often, and the settings are yours: how
+  long a voltage, current or power may go unsent, how far one may move before
+  it is sent at once, and how often the energy is sent, set by substitutions
+  in your own config
   ([how](docs/home-assistant-adoption.md#sending-meter-readings-less-often)).
-  The deltas are off by default, so setting the interval alone sends less
-  often: `meter_report_interval: 30s` sends each reading every 30 or 32 seconds.
-  Home Assistant recorded each about once a second, some 300,000 rows a day
-  for one device
-  ([#29](https://github.com/adamsthws/firmware-liberator/issues/29)). Every
+  Home Assistant recorded each reading about once a second, some 300,000 rows
+  a day for one device
+  ([#29](https://github.com/adamsthws/firmware-liberator/issues/29)). By
+  default a steady reading is now sent every 10 or 12 seconds (an S61's
+  voltage and current, new every 8, every 16), a change past 5 W, 0.02 A or 2
+  V at once, and the energy every minute. To get every 2-second reading back,
+  set `meter_report_interval: 1s` and the three deltas to `"1e9"`. Every
   meter is now read every 2 seconds, so every device behaves alike: the S60's
   and POW Elite's readings, sent every second before, are each an average
-  over 2 seconds, and the Dual R3's, every 5 seconds before, come every 2;
-  the S61's and POWCT's stay every 2 (the S61's voltage and current each
-  every 8, as its meter measures them in turn). By default each reading is
-  sent as it is read, `Energy` every 6 seconds on every device (every 5
-  before, or with each reading on the POWCT and Dual R3), and the daily,
-  monthly, yearly and total energy every 5. The overload still acts on each
+  over 2 seconds, and the Dual R3's, every 5 seconds before, come every 2; the
+  S61's and POWCT's stay every 2 (the S61's voltage and current each every 8,
+  as its meter measures them in turn). The overload still acts on each
   reading, and the energy totals still count each, sent or not; so does the
   POWCT's and Dual R3's energy, which adds up every 2-second reading of the
   power at any interval.
