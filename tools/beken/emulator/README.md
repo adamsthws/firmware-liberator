@@ -330,44 +330,15 @@ flash hardware the bootloader relies on only when reprogramming its own flash
 ## The Python engine, retired
 
 Until December 2026 the device ran on upstream's earlier emulator, in Python
-on Unicorn, at the commit `d9a3772` the release
-[`emulator-source-beken-d9a3772`](https://github.com/adamsthws/firmware-liberator/releases/tag/emulator-source-beken-d9a3772)
-holds, with ten patches of this project's, in its own image
-(`autoflash-beken-emu`). Everything this project did inside it ran in its
-Python process through Unicorn's hooks: the device, its board, the help
-Sonoff's firmware needs to come online, and the research that found it.
-Upstream replaced it with bekensim on 7 November 2026. bekensim is about four
-times as fast (OpenBeken's uptime advanced 41.7 seconds a second on one core,
-against 9.7), and has no hooks of that kind, so its patches here give it what
-a Beken device needed: the flash kept, the TAP devices, several peers, the
-control port, the held clock, rules for the firmware's hooks as data, and the
-board's meter ([tools/bekensim/](../../bekensim/README.md#the-beken-chip-bk7238)).
-Then the fault suite was run on both,
-[a parity gate](../../../docs/emulator.md#the-parity-gate-beken), and bekensim
-gave the same verdicts.
-
-### The Python emulator's patches
-
-Each has its bekensim counterpart, named in
-[bekensim's patches](../../bekensim/README.md#the-patches-patchespatch).
-
-- **0001** delivered sniffed frames in monitor mode, as AirKiss needs.
-- **0002** answered the SPI flash's unique id: the
-  [boot fix](../../../docs/beken-research.md#boot).
-- **0003** gave the stock bootloader the flash's JEDEC id and the CPU its
-  writes ([above](#the-emulator-performs-the-whole-ota-apply)).
-- **0004** fired the 26 MHz group's Timers 0-2 at their periods, as
-  LibreTiny's FreeRTOS tick needs.
-- **0005-0007** bridged the radio to TAP devices, put several peers on the
-  air, and left a frame no peer heard unacknowledged, so the firmware notices
-  its access point gone.
-- **0008** kept the firmware's clock to the device's: each slow tick due a
-  period after the last was due, not after the chunk it came in. Before it,
-  the firmware's clock ran 5% behind, and OpenBeken and ESPHome, counting
-  meter pulses over a second of it, read that much high.
-- **0009** named the self-tests the new timing fails on firmware races.
-- **0010** answered the BK7238's temperature sensor, which OpenBeken's
-  once-a-second timer waited 3 s on, starving its button-reading quick tick.
+on Unicorn (the release
+[`emulator-source-beken-d9a3772`](https://github.com/adamsthws/firmware-liberator/releases/tag/emulator-source-beken-d9a3772)),
+with ten patches of this project's, in its own image (`autoflash-beken-emu`).
+Upstream replaced it with bekensim, about four times as fast, and a
+[parity gate](../../../docs/emulator.md#the-parity-gate-beken) gave the same
+verdicts on both. Each of its patches has a counterpart in
+[bekensim's](../../bekensim/README.md#the-patches-patchespatch), which names
+the one it replaces ("Python's 0008"); the engine, its patches and why each
+was needed are in git history, in the commit that retired it.
 
 ### What callers see differently
 
