@@ -411,6 +411,10 @@ REJOIN_WAIT = 180.0
 # How long Tasmota that did not come back from that restart is then given to
 # answer, to put SCAN_AT_START back off.
 PUT_BACK_WAIT = 60.0
+# How long each request putting it back off is given where the run was
+# stopped as Tasmota restarted (Ctrl-C, say): the stop held up seconds, not
+# the device's own time for each.
+STOPPED_WAIT = 3.0
 # Tasmota's WifiScan makes the same scan, from the same place, by the same
 # call, as its start-up scan with SetOption56 on (WifiBeginAfterScan): a
 # network it lists, the start-up scan finds too. "WifiScan 1" starts it
@@ -422,10 +426,12 @@ SCAN_WAIT = 30.0
 SCAN_POLL = 2.0
 
 
-def option_on(device: device.Device, option: str, value: int | None = None) -> bool | None:
+def option_on(device: device.Device, option: str, value: int | None = None,
+              timeout: float | None = None) -> bool | None:
     """Whether a SetOption of the Tasmota on `device` is on - once set to
-    `value`, where given - or None where it does not say."""
-    answer = device.command(option if value is None else f"{option} {value}")
+    `value`, where given - or None where it does not say. `timeout`: the
+    request's, the device's own where not given."""
+    answer = device.command(option if value is None else f"{option} {value}", timeout=timeout)
     if not isinstance(answer, dict) or option not in answer:
         return None
     return str(answer[option]).upper() not in ("OFF", "0")
@@ -525,7 +531,7 @@ def rejoin(ctx: Context) -> join.Rejoined:
         found = scan_at_start(device)
     except (DeviceError, OSError) as exc:
         output.log_only(f"    Not restarted to join the strongest access point: it stopped answering ({exc}).")
-        return join.Rejoined(None, "tasmota")
+        return join.Rejoined(None, "tasmota-unanswered")
     if not found.rejoins:
         output.log_only("    Not restarted to join the strongest access point.")
         if found.turned_on:
@@ -537,29 +543,31 @@ def rejoin(ctx: Context) -> join.Rejoined:
             device, wait=REJOIN_WAIT,
             saying="    The signal is weak: restarting Tasmota to join the strongest access point.")
     except BaseException:
-        # Stopped part way (Ctrl-C, say): put back at once, never waited for.
+        # Stopped part way (Ctrl-C, say): put back at once, never waited for,
+        # each request given STOPPED_WAIT, so the stop is not held up.
         if found.turned_on:
-            put_back_off(ctx, True)
+            put_back_off(ctx, True, timeout=STOPPED_WAIT)
         raise
     if not back:
-        output.log_only("    Tasmota was not seen back from its restart.")
+        output.log_only("    Tasmota was asked to restart and was not seen back in time.")
     signal = join.device_signal(device) if back else None
     if found.turned_on:
         put_back_off(ctx, back)
     return join.Rejoined(signal, "tasmota-rejoined" if back else "tasmota-not-back")
 
 
-def put_back_off(ctx: Context, back: bool, sure: bool = True) -> None:
+def put_back_off(ctx: Context, back: bool, sure: bool = True, timeout: float | None = None) -> None:
     """SCAN_AT_START put back off once Tasmota answers (`back` from its
     restart, or within PUT_BACK_WAIT); where it cannot be, said on the screen
     and in the run's record, as Tasmota keeps it on - or may (not `sure`,
-    where it did not say once it was set)."""
+    where it did not say once it was set). `timeout`: each request's, the
+    device's own where not given."""
     device = ctx.device
     try:
         if not back:
             device.wait_reachable(timeout=PUT_BACK_WAIT)
-        device.command(f"{SCAN_AT_START} 0")
-        now = option_on(device, SCAN_AT_START)
+        device.command(f"{SCAN_AT_START} 0", timeout=timeout)
+        now = option_on(device, SCAN_AT_START, timeout=timeout)
         if now is False:
             return
         problem = "it still reads as on" if now else "it did not say it is off"
