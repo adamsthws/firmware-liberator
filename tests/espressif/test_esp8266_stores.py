@@ -2,6 +2,7 @@
 CRC, its encryption under the key the app carries, and that key found in the
 app. A made-up app and records: no firmware."""
 
+import hashlib
 import struct
 import unittest
 
@@ -66,6 +67,13 @@ class StoresTests(unittest.TestCase):
             stores.find_key(app(bytes(32)), stores.written(SETTINGS, KEY))
         with self.assertRaisesRegex(ValueError, "not an ea image"):
             stores.data_segments(b"\xe9" + app()[1:])
+
+    def test_with_no_record_to_check_it_against_the_key_is_known_by_its_hash(self):
+        known = (hashlib.sha256(KEY).hexdigest(),)
+        self.assertEqual(stores.key_in(app(), known), KEY)
+        with self.assertRaisesRegex(ValueError, "no key this tool knows"):
+            stores.key_in(app(bytes(32)), known)
+        self.assertRegex(stores.KNOWN_KEYS[0], r"^[0-9a-f]{64}$")   # a hash: the key is never here
 
 
 if __name__ == "__main__":

@@ -74,6 +74,25 @@ check.
 - A readout of a MINIR4 on Sonoff's 1.0.1 keeps its pair record with only
   your Wi-Fi's name and password taken out, where the whole record was
   blanked as one of a layout not known.
+- On the S20 (in the emulator, as below), a conversion keeps the device's
+  Sonoff identity on the device, in the settings of the firmware it
+  installs - Tasmota's Rule3, or the end of ESPHome's preferences - in the
+  same record an ESP32 keeps it in, so going back to Sonoff's firmware no
+  longer needs the backup on the computer that converted it: with none,
+  Sonoff's firmware goes back as eWeLink offers it to the device, with the
+  identity the device kept, or else its eWeLink account's record of it.
+  Installing ESPHome on it writes ESPHome's saved settings afresh, so a
+  relay state saved by an ESPHome on it before starts from its default. On
+  Tasmota with no web password, anyone on your network can read Rule3, and
+  with it your device's id and its factory key, which is also its LAN key
+  (what eWeLink's app controls it with on your network once it is back on
+  Sonoff's firmware), as they could already flash the device: set a
+  Tasmota web password, and don't post a Tasmota configuration backup. An
+  identity in a configuration restored from another device - its MAC
+  another chip's - is never written onto this one. A readout of an S20
+  takes the values of a kept identity out, and erases one damaged or cut
+  short with the setting that holds it, or is not sent where that would
+  reach past it or into what the device needs to start.
 - Going back to Sonoff's firmware with no backup on the computer, eWeLink
   not answering is said as such, and the run stops to be tried again,
   nothing written - where before it was taken for a device no longer in

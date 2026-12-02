@@ -5,7 +5,8 @@ at start where it does not match the chip it runs on, so a backup goes back
 only onto the chip it was read from.
 
 The emulator's flash builder makes the seal for its emulated chip
-(tools/espressif/emulator/esp8266/flash.py, chip_sealed).
+(tools/espressif/emulator/esp8266/flash.py, chip_sealed), and a readout's
+scrub for a made-up one (esp8266_scrub.py), each with with_word.
 """
 
 from __future__ import annotations
@@ -28,3 +29,21 @@ def chip_id(mac: str) -> int:
 def binds(sector: bytes, chip: int, flash: int) -> bool:
     """Whether the seal sector was made for this chip id and flash id."""
     return word(sector) == chip ^ flash
+
+
+def with_word(sector: bytes, value: int) -> bytes:
+    """The seal sector `sector` holding `value` (chip id XOR flash id, or 0)
+    at OFFSETS, the rest of it - the factory's filler - kept."""
+    out = bytearray(sector)
+    for at, byte in zip(OFFSETS, value.to_bytes(4, "big")):
+        out[at] = byte
+    return bytes(out)
+
+
+def sealed(chip: int, flash: int) -> bytes:
+    """A seal sector made for this chip id and flash id: the word at OFFSETS,
+    the rest erased. Sonoff's firmware reads the word alone: such a sector,
+    the S26's filler gone, starts the S20's 3.8.2 in the emulator as the
+    factory's does (docs/espressif-research.md, "Keeping the identity on an
+    ESP8266")."""
+    return with_word(b"\xff" * 0x1000, chip ^ flash)

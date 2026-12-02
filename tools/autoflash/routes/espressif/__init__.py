@@ -30,7 +30,9 @@ def sonoff_without_backup(ctx: Context, source: str) -> str | None:
     account's record of the device rebuilds it. ESPHome, and a device part way,
     keep it too - in that sector and in Sonoff's settings - but only the
     helper can read them (R1 does): with no record in the account, the run
-    goes on counting on them, as a device this tool converted has them."""
+    goes on counting on them, as a device this tool converted has them. (An
+    ESP8266's counts on nothing unread, its firmware had only by the
+    device's id: routes/esp8266's sonoff_without_backup.)"""
     if kinds.of_run(ctx.state).ais_sdk:
         raise Abort("this device cannot go back to Sonoff's firmware from this computer: there is no backup of it "
                     f"here, and {identity.AIS_SDK}, on the computer that first converted it. Nothing has been "

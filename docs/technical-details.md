@@ -512,6 +512,38 @@ the copy the installer made at 0x8000, which ESPHome reads
 ([why](espressif-research.md#converting-a-table-at-0xc000)). It keeps no
 `sonoff` sector: its identity is in records of its own, which its backup keeps.
 
+### An ESP8266 device
+
+Tasmota and ESPHome are written raw over its 1 MB, eboot in the first sector,
+and no sector of it outlasts both their own updates and settings, so the
+device's Sonoff identity - its factory record, about 200 bytes - is kept in
+the settings of the firmware the tool installs. It is the same record as an
+ESP32's `sonoff` sector, made and read by the same code
+(`tools/espressif/sonoff_identity.py`), without the sector's padding: the
+magic `SonoffID`, a version, a length and a CRC-32, then the factory record
+as JSON, 227 bytes in all for the tests' made-up S20. On Tasmota it is the
+text of Rule3, which `Rule3` shows: `SonoffID:` then the record in base64,
+312 of the 511 characters a rule holds. On ESPHome it is the record's own bytes at the end
+of the 512 bytes ESPHome keeps its preferences in, at 0xFB000 (written
+afresh as the tool installs ESPHome), past the 224 ESPHome's own take. Either
+way it is found by what it says it is, in any copy of the settings from
+0xF4000 to 0xFB000.
+
+On Tasmota with no web password, anyone on your network can read Rule3, and
+with it your device's id and its factory key, which is also its LAN key -
+the key eWeLink's app controls it with on your network once it is back on
+Sonoff's firmware - as they could already flash the device. Set a Tasmota
+web password, and don't post a Tasmota configuration backup: it holds Rule3
+too.
+
+Going back to Sonoff with no
+backup on the computer puts its flash together from it, Sonoff's firmware
+as eWeLink offers it and Espressif's published boot.bin, the chip seal made
+for the chip ([Espressif research](espressif-research.md#keeping-the-identity-on-an-esp8266)).
+`Reset 1` and the rest of Tasmota's resets, a Rule3 of your own, or
+ESPHome's factory reset replace it; going back then uses your eWeLink
+account's record of the device.
+
 ### A Beken device
 
 OpenBeken and ESPHome are both built for the stock bootloader's own 4 MB

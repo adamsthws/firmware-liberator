@@ -48,15 +48,15 @@
     ],
     [
       "backup",
-      "backup cannot be written back|backup could not be read|no backup of|found neither with a backup|Sonoff's firmware cannot be put back|--simulate-backup-failure|names no Sonoff firmware in a user slot|the backup is held to|chip seal was not made|where it cannot write Sonoff's firmware back|not the device's whole flash|not as its manifest says|names the installer, not Sonoff's|taken from another chip|flash chip's id was not kept"
+      "backup cannot be written back|backup could not be read|no backup of|found neither with a backup|Sonoff's firmware cannot be put back|--simulate-backup-failure|names no Sonoff firmware in a user slot|the backup is held to|chip seal was not made|where it cannot write Sonoff's firmware back|not the device's whole flash|not as its manifest says|names the installer, not Sonoff's|taken from another chip|flash chip's id was not kept|another chip than the one this device's MAC names"
     ],
     [
       "identity",
-      "identity cannot be kept"
+      "identity cannot be kept|more than one Sonoff identity|did not say the device's Sonoff identity|does not read back as the device's identity"
     ],
     [
       "integrity",
-      "checksums failed|do not check out|does not match the official firmware files|hash differs|is not the file firmware\\.json pins|refusing to send it|rt_ota"
+      "checksums failed|do not check out|does not match the official firmware files|hash differs|is not the file firmware\\.json pins|refusing to send it|rt_ota|is not the one checked before anything was written|more than the sector it is written to"
     ],
     [
       "download",

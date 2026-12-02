@@ -156,7 +156,8 @@ computer:
 - **Your Wi-Fi network's name and password** are taken out wherever the
   settings name them, along with every other copy of them in the memory.
 - **The device's eWeLink identity** (its device id and keys) is replaced
-  everywhere by made-up values of the same shape.
+  everywhere by made-up values of the same shape, each keeping only its
+  first character, so a device id still reads as one.
 - **Its hardware address** is replaced by one made-up address, the same in
   every file sent: on an ESP32 or ESP32-C3 device in its memory and in its
   chip's fixed settings (`efuse.bin`), with the addresses its firmware makes
@@ -166,13 +167,20 @@ computer:
   sent with it as it was.
 - **On an ESP8266 device** also any network the chip's own Wi-Fi settings
   keep and the run record a conversion may have left are cleared, as is any
-  part of its settings the tool cannot read
+  part of its settings the tool cannot read; and the Sonoff identity a
+  conversion kept in Tasmota's or ESPHome's settings has its values taken
+  out, even where Sonoff's own copy of them cannot be read, and one
+  damaged or cut short is erased with the setting that holds it - or,
+  where that would reach past it or into what your device needs to start
+  (its firmware, its chip seal, its radio's settings), the copy is not
+  sent
   ([`tools/espressif/esp8266_scrub.py`](../tools/espressif/esp8266_scrub.py)
   says what is taken out, and why).
 
 Each value is taken out of the setting that holds it whatever its length,
 and every other copy of it goes too - as it is, JSON-escaped, in hex and in
-base64 - with the key your device keeps to join your Wi-Fi faster. A value
+base64, on its own or within longer base64 text - with the key your device
+keeps to join your Wi-Fi faster. A value
 too short to tell from bytes that only happen to match it is taken out of
 its setting alone. Then, whatever the chip, every file about to be sent is
 searched for every one of those values in all those forms: a readout it

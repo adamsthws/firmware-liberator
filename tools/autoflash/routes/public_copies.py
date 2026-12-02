@@ -62,18 +62,42 @@ def fetch(kind: kinds.Kind) -> bytes:
         name, digest = COPIES[kind.key]
     except KeyError:
         raise Unavailable(f"no public copy of the {kind.name}'s update file is known") from None
+    return pinned(AT, name, digest, f"the public copy of the {kind.name}'s update file")
+
+
+# What going back to Sonoff's firmware on an ESP8266 with no backup takes of
+# Espressif's ESP8266 Non-OS SDK, as published, at its v3.0.5: boot.bin
+# 1.7, the one Sonoff's firmware starts under (esp8266_boot.PROBE_TESTED's,
+# its header aside), and the radio's init data, version 8, which Sonoff's
+# firmware reads at 0xFC000 - each the same bytes as the S26's public dump
+# holds (docs/espressif-research.md, "Keeping the identity on an ESP8266").
+SDK_AT = "https://raw.githubusercontent.com/espressif/ESP8266_NONOS_SDK/7b5b35da98ad9ee2de7afc63277d4933027ae91c/bin/"
+SDK_FILES: dict[str, str] = {
+    "boot_v1.7.bin": "71fca3dd7c9d12dd33dc1979a72829de5f3fe9e1d77ec205cf6517d125f7c8f8",
+    "esp_init_data_default_v08.bin": "b2218087cf938ce665b26ac049f7d146677c70fe2909205a4d0e6a58aef0e4b3",
+}
+
+
+def sdk_file(name: str) -> bytes:
+    """One of SDK_FILES, as pinned, kept and fetched as fetch's are."""
+    return pinned(SDK_AT, name, SDK_FILES[name], f"Espressif's {name}")
+
+
+def pinned(at: str, name: str, digest: str, what: str) -> bytes:
+    """The file `name` under `at`, as `digest` pins it: kept from an earlier
+    fetch, else fetched and kept. Unavailable, saying why, where it cannot be
+    had; `what` names it."""
     path = KEPT / name
     data = path.read_bytes() if path.is_file() else b""
     if hashlib.sha256(data).hexdigest() == digest:
         return data
-    output.say(f"Fetching the public copy of Sonoff's update file for the {kind.name}...")
+    output.say(f"Fetching {what}...")
     try:
-        data = hostsys.download(AT + urllib.parse.quote(name), timeout=TIMEOUT, say=output.detail)
+        data = hostsys.download(at + urllib.parse.quote(name), timeout=TIMEOUT, say=output.detail)
     except OSError as exc:
-        raise Unavailable(f"the public copy of the {kind.name}'s update file could not be fetched: {exc}") from exc
+        raise Unavailable(f"{what} could not be fetched: {exc}") from exc
     if hashlib.sha256(data).hexdigest() != digest:
-        raise Unavailable(f"the public copy of the {kind.name}'s update file is not the one this tool knows "
-                          "(its hash differs): refused")
+        raise Unavailable(f"{what} is not the one this tool knows (its hash differs): refused")
     KEPT.mkdir(parents=True, exist_ok=True)
     path.write_bytes(data)
     return data

@@ -12,7 +12,8 @@ plan (plans.esp8266_eboot_image) the same way: the app complete last, sector
 0 last of all - the one window in which a power cut leaves nothing that
 starts. Its Wi-Fi is written into the image, as on every Espressif device
 (imprint.py, devices/shared-esphome/wifi-esp32.yaml), not into a settings
-record as Tasmota's.
+record as Tasmota's; its preferences' sector is written only to keep the
+device's Sonoff identity at its end (helper.identity_kept).
 
 Where from (ROUTES): the installer's high link, which boot.bin reached in
 its enhanced mode; or, where L1 left the installer in a user slot (option
@@ -36,7 +37,7 @@ from tools.autoflash.routes import helper_steps
 from tools.autoflash.routes.esp8266 import helper, images
 from tools.autoflash.routes.espressif import images as espressif_images
 from tools.autoflash.routes.helper_steps import facts, found_running, reach, said_cut_off
-from tools.espressif import esp8266_boot
+from tools.espressif import esp8266_boot, esp8266_identity
 
 if TYPE_CHECKING:
     from tools.autoflash.context import Context
@@ -135,8 +136,10 @@ def step_write(ctx: Context) -> dict[str, Any]:
     """I1 - ESPHome written by the installer from the link L1 left it at, its
     high link or user2 (ROUTES; from user1 it moves to user2 first,
     helper.into_user2), the network the installer joined written into it
-    (helper.joined_wifi, imprint.py): the app complete last and eboot's
-    sector 0 last of all (plans.esp8266_eboot_image), the run's record
+    (helper.joined_wifi, imprint.py), the device's Sonoff identity kept at
+    the end of its preferences (helper.identity_kept): the app complete
+    last and eboot's sector 0 last of all (plans.esp8266_eboot_image), the
+    run's record
     complete, then the installer's restart, after which eboot starts
     ESPHome. Done again before that sector, it writes only what is not right
     yet; once ESPHome answers, nothing. Nothing is written over Sonoff's
@@ -167,15 +170,17 @@ def step_write(ctx: Context) -> dict[str, Any]:
     image = image_of(ctx)
     if room_left(ctx, image, route, running) < 0:
         raise Abort(f"the ESPHome image ends past {where}. Nothing of it has been written", failure="preparation")
+    found, kept = helper.identity_kept(ctx, installer)
     try:
         written = imprint.imprint(image, *helper.joined_wifi(ctx, installer, info))
-        plan = plans.esp8266_eboot_image("esphome", "ESPHome", written, None, None, running, facts(info)[2],
-                                         flash_size=helper.layout_of(ctx).size)
-    except (imprint.ImprintError, plans.PlanError) as exc:
+        settings = None if found is None else esp8266_identity.esphome_settings(found)
+        plan = plans.esp8266_eboot_image("esphome", "ESPHome", written, settings, esp8266_identity.SETTINGS_AT,
+                                         running, facts(info)[2], flash_size=helper.layout_of(ctx).size)
+    except (imprint.ImprintError, plans.PlanError, esp8266_identity.IdentityError) as exc:
         raise Abort(f"ESPHome cannot be written: {exc}. Nothing of it has been written",
                     failure="preparation") from exc
     name = ctx.esphome_firmware.name if ctx.esphome_firmware else espressif_images.image_file(
         kinds.of_run(ctx.state)).name
     output.say(f"    {name}, with your Wi-Fi written in (in memory only), from {where}.")
     done = helper_steps.install(ctx, installer, plan, "esphome", "ESPHome")
-    return {**done, "image": name, "size": len(image), "route": route}
+    return {**done, "image": name, "size": len(image), "route": route, **kept}

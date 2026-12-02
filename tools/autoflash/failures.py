@@ -73,11 +73,13 @@ PATTERNS = [(name, re.compile(pattern, re.IGNORECASE)) for name, pattern in (
                r"|names no Sonoff firmware in a user slot|the backup is held to|chip seal was not made"
                r"|where it cannot write Sonoff's firmware back|not the device's whole flash"
                r"|not as its manifest says|names the installer, not Sonoff's|taken from another chip"
-               r"|flash chip's id was not kept"),
-    ("identity", r"identity cannot be kept"),
+               r"|flash chip's id was not kept|another chip than the one this device's MAC names"),
+    ("identity", r"identity cannot be kept|more than one Sonoff identity|did not say the device's Sonoff identity"
+                 r"|does not read back as the device's identity"),
     ("integrity", r"checksums failed|do not check out|does not match the official firmware files|hash differs"
                   r"|is not the file firmware\.json pins"
-                  r"|refusing to send it|rt_ota"),
+                  r"|refusing to send it|rt_ota|is not the one checked before anything was written"
+                  r"|more than the sector it is written to"),
     ("download", r"could not be fetched|no public dump of|no \S+ image is published|image is missing"
                  r"|public dump holds no|the download was cut off"),
     ("ewelink-unreachable", r"eWeLink could not be reached|could not reach eWeLink|eWeLink did not answer in time"
