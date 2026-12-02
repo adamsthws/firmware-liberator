@@ -247,6 +247,30 @@ linter finds such a loop in the repository's scripts, and the Claude Code
 hook in `.claude/settings.json` (`tools/repo/claude_bash_guard.py`) refuses an
 assistant's command holding one, saying what to do instead.
 
+## The website's tests
+
+```sh
+cd website && npm test
+```
+
+They test the site and the API and admin Workers
+([website/README.md](../website/README.md)), and run some of the tool's own
+code against the API: the readouts and offers it sends (`readout*.py`), the
+reports it makes (`report_data.py`, from which `tools/repo/report_schema.py`
+writes the schema the API holds them to). They need Node 22.13 or newer,
+the first with `node:sqlite` without a flag (the website workflow uses the
+newest 22), and no packages installed beforehand.
+
+The pre-commit hook runs them where what is staged touches the website, a
+file of the tool they import or read, or `report_schema.py`, or removes or
+renames a Markdown file, of which the site makes a page: the list is
+`website_paths` in `.githooks/pre-commit`, which `tests/repo/test_lint.py`
+holds to what the tests import and read. Like the helper core's C tests,
+they run on what is staged, and a failure stops the commit; without Node
+they are skipped, saying so. What those modules import in turn is left to
+the website workflow: its `build` job runs them on every pull request, a
+check `main` requires.
+
 ## Linters
 
 ```sh

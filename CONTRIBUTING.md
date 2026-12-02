@@ -46,15 +46,17 @@ python3 -m venv .venv
 
 The leak-scan line points Git at the hooks in `.githooks/`. Before each
 commit they scan what is staged for secrets and real identifiers, run the
-helper core's host C tests where its source is staged, and lint it; before
+helper core's host C tests where its source is staged, run the website's
+tests where it or the tool's code they run is staged, and lint it; before
 each push they scan every commit it sends. A linked worktree
 reuses the main checkout's `.venv`, so run `tools/repo/setup-dev` there once -
 and in the worktree too when its branch changes `requirements/`, or it lints
 with the main checkout's versions.
 
-Docker (for the ESPHome configs' check and the emulator) and PowerShell 7.4.6
+Docker (for the ESPHome configs' check and the emulator), PowerShell 7.4.6
 or newer (`pwsh`, with `Install-Module PSScriptAnalyzer`, for the PowerShell
-scripts) are optional. Without them a commit still goes through: the hook
+scripts) and [Node](https://nodejs.org) 22.13 or newer (for the website's tests)
+are optional. Without them a commit still goes through: the hook
 says what it skipped, and the workflows run everything.
 
 ## Testing
@@ -66,8 +68,10 @@ python3 tools/repo/oldest_python.py  # before a push: the unit tests on the olde
 ```
 
 Before each commit, run the unit tests and lint what you changed
-(`python3 tools/repo/lint.py FILE...`); before a push, run the unit tests on
-the oldest Python too.
+(`python3 tools/repo/lint.py FILE...`), and after a change to the website
+its tests (`npm test` in `website/`), which the hook runs where the website
+or what they run is staged ([more](docs/testing.md#the-websites-tests));
+before a push, run the unit tests on the oldest Python too.
 
 Every fix comes with a test that fails without it, and a failing test or
 hook is fixed at its cause, never skipped, loosened or deleted. A test of
