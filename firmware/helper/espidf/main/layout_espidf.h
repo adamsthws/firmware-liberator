@@ -26,14 +26,6 @@
  * not in `why`. */
 bool layout_start_into(uint32_t at, bool new_table, const char *other, uint32_t other_at, char *why, size_t room);
 
-/* `details` as every family's helper leaves them (helper_core.h): the name
- * (`ssid_length` bytes, 1 to 32) and the password (0 to 64) each NUL-padded
- * to its field, with no NUL where it fills it.  False, and `details`
- * untouched, where either does not fit.  The stock Wi-Fi's two places
- * (plat_stock_wifi) both fill them so. */
-bool layout_wifi_details(wifi_details_t *details, const void *ssid, size_t ssid_length, const void *password,
-                         size_t password_length);
-
 /* The most a pair record of Sonoff's "ais" firmware holds (its version 2). */
 #define AIS_PAIR_MOST 176
 /* plat_stock_wifi where nvs.net80211 holds none: the Wi-Fi in the pair record

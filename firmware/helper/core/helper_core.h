@@ -125,6 +125,14 @@ typedef struct {
     uint8_t password[64];
 } wifi_details_t;
 
+/* `details` filled as every family's helper leaves them: the name
+ * (`ssid_length` bytes, 1 to 32) and the password (0 to 64) each NUL-padded
+ * to its field, with no NUL where it fills it.  False, and `details`
+ * untouched, where either does not fit.  Each family's stock Wi-Fi
+ * (plat_stock_wifi), from wherever its firmware keeps it, fills them so. */
+bool core_wifi_details(wifi_details_t *details, const void *ssid, size_t ssid_length, const void *password,
+                       size_t password_length);
+
 /* /info's answer as it is put together, line by line: the core's lines and
  * the platform's (plat_info_chip, plat_info_slots). */
 typedef struct {

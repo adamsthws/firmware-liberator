@@ -402,10 +402,13 @@ static void test_sonoffs_wifi_is_read_with_the_key_in_its_app(void)
 {
     sonoff_with_helper(LINK_USER2);
     CHECK(load_at("stock-app.bin", LINK_USER1) > 0 && load_at("stock-settings.bin", STOCK_SETTINGS_AT) == SECTOR);
-    wifi_details_t found;
-    memset(&found, 0, sizeof(found));
+    wifi_details_t found, filled;
+    /* Filled as every family's helper fills them (core_wifi_details): all
+     * of it, NUL-padded, whatever was there before. */
+    memset(&found, 0xA5, sizeof(found));
     CHECK(stock_wifi_from(STOCK_SETTINGS_AT, LINK_USER1, STOCK_SLOT_LIMIT, &found));
-    CHECK(memcmp(found.ssid, "Home-2G", 8) == 0 && memcmp(found.password, "a made-up password", 19) == 0);
+    CHECK(core_wifi_details(&filled, "Home-2G", 7, "a made-up password", 18));
+    CHECK(memcmp(&found, &filled, sizeof(found)) == 0);
     /* Both copies sound, holding different networks: the second, as 3.8.2
      * reads them. */
     CHECK(load_at("stock-settings-other.bin", STOCK_SETTINGS_AT + SECTOR) == SECTOR);
