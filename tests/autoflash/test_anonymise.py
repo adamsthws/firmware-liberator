@@ -33,6 +33,45 @@ class ReplaceTests(unittest.TestCase):
             anonymise.replace_all(bytearray(b"abcd"), b"abcd", b"ab", [])
 
 
+class Base64WithinTests(unittest.TestCase):
+    """A value inside a longer base64 text - a record kept as text, its
+    prefix lost - is found and replaced wherever in it it starts."""
+
+    VALUE = b"00000000-1111-2222-3333-444444444444"
+
+    def test_it_is_found_and_replaced_at_every_alignment_in_either_alphabet(self):
+        for encode in (base64.b64encode, base64.urlsafe_b64encode):
+            for before in range(6):
+                with self.subTest(encode=encode.__name__, before=before):
+                    text = bytearray(encode(b"?" * before + b'{"key":"' + self.VALUE + b'"}' + b">" * 5))
+                    taken = anonymise.Taken()
+                    taken.value(self.VALUE, anonymise.made_up(self.VALUE.decode()), "a key")
+                    self.assertEqual(anonymise.leftovers(bytes(text), taken), ["a key"])
+                    anonymise.replace_taken(text, taken)
+                    self.assertEqual(anonymise.leftovers(bytes(text), taken), [])
+                    self.assertNotIn(self.VALUE, base64.b64decode(bytes(text).replace(b"-", b"+").replace(b"_", b"/")))
+
+    def test_one_values_forms_replace_anothers_of_its_length_one_for_one(self):
+        for length in (4, 6, 9, 36):
+            old, new = anonymise.text_forms(b"a" * length), anonymise.text_forms(b"b" * length)
+            self.assertEqual([len(form) for form in old], [len(form) for form in new])
+        self.assertTrue(all(len(form) >= anonymise.MIN_BASE64_WITHIN for form in anonymise.base64_within(b"x" * 9)))
+        self.assertEqual(anonymise.base64_within(b"abcd"), [], "too short to tell from chance anywhere in base64")
+
+
+class ReprTests(unittest.TestCase):
+    def test_what_was_taken_is_never_in_its_repr(self):
+        taken = anonymise.Taken()
+        taken.value("made-up-secret-value", "m" * 20, "a key")
+        taken.wifi(b"made-up-network", b"made-up-password")
+        taken.mac(bytes.fromhex("1234560a0b0c"), bytes(6))
+        taken.whole[b"made-up-whole-record"] = "a record"
+        shown = repr(taken)
+        for secret in ("made-up-secret-value", "made-up-network", "made-up-password", "made-up-whole-record",
+                       "\\x12\\x34", "x124V"):
+            self.assertNotIn(secret, shown)
+
+
 class CheckTests(unittest.TestCase):
     def test_what_is_left_is_named_with_its_file_never_its_value(self):
         taken = anonymise.Taken()
