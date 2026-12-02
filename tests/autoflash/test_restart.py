@@ -8,7 +8,8 @@ import unittest
 import urllib.error
 from unittest import mock
 
-from tools.autoflash import detect, errors, helper_protocol, output, restart
+from tests.autoflash.test_openbeken import FakeOpenBeken
+from tools.autoflash import detect, errors, helper_protocol, openbeken, output, restart
 from tools.autoflash import device as device_module
 from tools.autoflash.device import Device as RealDevice
 
@@ -289,12 +290,12 @@ class RestartTests(unittest.TestCase):
         self.assertIn("still answered", logged.call_args.args[0])
 
 
-    def test_openbeken_by_its_own(self):
-        with mock.patch.object(detect, "identify", return_value="interim"), \
-                mock.patch.object(restart.openbeken, "restart", return_value=True) as rebooted, \
-                mock.patch.object(output, "say"):
-            self.assertTrue(restart.restart("192.0.2.77"))
-        rebooted.assert_called_once()
+    def test_openbeken_by_its_boot(self):
+        for running in ("openbeken", "interim", "readout"):
+            with self.subTest(running), mock.patch.object(detect, "identify", return_value=running), \
+                    mock.patch.object(restart, "restart_openbeken", return_value=True) as rebooted:
+                self.assertTrue(restart.restart("192.0.2.77"))
+            rebooted.assert_called_once_with("192.0.2.77", restart.restarting(running))
 
     def test_the_helper_is_restarted_as_a_power_cycle_would_never_leaving(self):
         # Plain POST /restart is the helper leaving for what the run wrote:
@@ -505,7 +506,7 @@ class RestartTests(unittest.TestCase):
                 with self.subTest(running, password=password), \
                         mock.patch.object(detect, "identify", return_value=running) as identified, \
                         mock.patch.object(restart, "ask") as asked, \
-                        mock.patch.object(restart.openbeken, "restart") as rebooted:
+                        mock.patch.object(restart, "restart_openbeken") as rebooted:
                     with self.assertRaises(errors.Locked) as refused:
                         restart.restart("192.0.2.77", password=password)
                     self.assertEqual((refused.exception.secret, refused.exception.host, refused.exception.given),
@@ -549,6 +550,163 @@ class RestartTests(unittest.TestCase):
         # Nor one silent the whole wait.
         with mock.patch.object(restart.time, "monotonic", side_effect=[0, 0, 0, 60, 119, 120]):
             self.assertIs(self.run_restart(device, "mover", back=(None, None, None)), False)
+
+
+def openbeken_restarting(**kwargs):
+    """restarting, as OpenBeken says it: its uptime alone."""
+    return restarting(boots=(None, None), **kwargs)
+
+
+class OpenBekenTests(unittest.TestCase):
+    """OpenBeken restarted (restart_openbeken) as Tasmota and the helper are,
+    by its boot: its uptime alone (openbeken.OpenBeken)."""
+
+    def restart(self, at, reboot=None):
+        """What restart_openbeken said of an OpenBeken whose /api/info says
+        what `at` (openbeken_restarting) has it say at the time it is asked;
+        the commands it was sent, the time it took and what was logged.
+        `reboot`: what sending reboot raises, if anything."""
+        clock, sent = [0.0], []
+
+        def info(host, timeout=4.0):
+            look = at(clock[0])
+            if look is OFFLINE:
+                return None
+            return {"chipset": "BK7238", "build": "x", **({} if look[1] is None else {"uptime_s": look[1]})}
+
+        def command(host, text, timeout=10.0):
+            sent.append(text)
+            if reboot is not None:
+                raise reboot
+            return ""
+        with mock.patch.object(openbeken, "info", side_effect=info), \
+                mock.patch.object(openbeken, "command", side_effect=command), \
+                on_clock(clock), mock.patch.object(output, "say"), mock.patch.object(output, "log_only") as logged:
+            said = restart.restart_openbeken("192.0.2.77")
+        return said, sent, clock[0], [call.args[0] for call in logged.call_args_list]
+
+    def test_back_within_seconds_is_told_by_its_uptime(self):
+        said, sent, took, _ = self.restart(openbeken_restarting(gone=4, back=7))
+        self.assertIs(said, True)
+        self.assertEqual(sent, ["reboot"])
+        self.assertEqual(took, 9.0)
+
+    def test_one_that_had_only_just_restarted_is_told_by_the_time_since_it_was_asked(self):
+        # A constructed case of what the emulator showed (docs/beken-research.md,
+        # "OpenBeken's restart"): the interim firmware, just restarted by its
+        # bootloader refusing ESPHome, up 5 s when asked; restarted again, up
+        # longer than that by the time it answered, which an uptime compared
+        # with the one before alone missed.
+        def at(t):
+            if t < 4:
+                return None, 5 + int(t)
+            return OFFLINE if t < 12 else (None, int(t - 6))
+        said, _, _, _ = self.restart(at)
+        self.assertIs(said, True)
+
+    def test_a_blip_on_the_same_start_is_not_a_restart(self):
+        # Gone for two looks, back with its uptime gone on: a Wi-Fi blip.
+        said, _, took, logged = self.restart(openbeken_restarting(gone=2, back=8, again=False))
+        self.assertIs(said, False)
+        self.assertEqual(took, restart.GONE_WITHIN + restart.BACK_WAIT)
+        self.assertIn("not seen back on another boot", logged[-1])
+
+    def test_one_that_never_went_is_let_go_once_it_had_its_time_to(self):
+        said, _, took, logged = self.restart(openbeken_restarting())
+        self.assertIs(said, False)
+        self.assertGreaterEqual(took, restart.GONE_WITHIN)
+        self.assertLess(took, restart.GONE_WITHIN + 6)
+        self.assertIn("same boot", logged[-1])
+
+    def test_one_up_a_second_when_asked_is_told_by_the_time_since(self):
+        # OpenBeken restarts 3 s after reboot answers (CMD_Restart), so its
+        # new uptime is shorter than the time since by more than
+        # restarted_since's margin, however short its uptime before.
+        def at(t):
+            if t < 3:
+                return None, 1 + int(t)   # up 1 s when asked
+            return OFFLINE if t < 5 else (None, int(t - 5))   # its scheduler started again at 5 s
+        said, _, _, _ = self.restart(at)
+        self.assertIs(said, True)
+
+    def test_restarted_but_not_back_says_it_went_after_150_s(self):
+        # GONE_WITHIN to go, then BACK_WAIT to come back, as Tasmota's restart.
+        said, _, took, logged = self.restart(openbeken_restarting(gone=2))
+        self.assertIs(said, False)
+        self.assertEqual(took, restart.GONE_WITHIN + restart.BACK_WAIT)
+        self.assertEqual(took, 150.0)
+        self.assertIn("went, and did not answer again within 150s", logged[-1])
+
+    def test_a_blip_and_a_lost_reboot_its_boot_unread_is_not_a_restart(self):
+        # Not answering through the reads before the ask nor the ask itself,
+        # then back on the start it was on, its uptime gone on: never
+        # restarted, so the fetch after would go to a device still stuck.
+        def at(t):
+            return OFFLINE if t < 8 else (None, 300 + int(t))
+        said, sent, took, logged = self.restart(at, reboot=OSError("timed out"))
+        self.assertIs(said, False)
+        self.assertEqual(sent, ["reboot"])
+        self.assertLessEqual(took, restart.BOOT_READS * restart.BOOT_READ_AGAIN_AFTER + restart.GONE_WITHIN
+                             + restart.BACK_WAIT)
+        self.assertIn("uptime that went on", logged[-1])
+
+    def test_one_whose_uptime_cannot_be_read_is_asked_and_told_by_its_going(self):
+        # Not answering through the reads, then back: asked, and its going
+        # and answering again taken for its restart, as a Tasmota's or the
+        # helper's whose boot was not read.
+        said, sent, _, logged = self.restart(openbeken_restarting(gone=0, back=10))
+        self.assertIs(said, True)
+        self.assertEqual(sent, ["reboot"])
+        self.assertIn("Its boot was not read", logged[0])
+        # Answering without its uptime: the same.
+        said, sent, _, _ = self.restart(openbeken_restarting(gone=3, back=10, known=False))
+        self.assertIs(said, True)
+        self.assertEqual(sent, ["reboot"])
+        said, _, _, _ = self.restart(openbeken_restarting(known=False))
+        self.assertIs(said, False, "never gone")
+
+    def test_reboot_unanswered_is_waited_for_all_the_same(self):
+        # OpenBeken may restart before its answer comes.
+        for lost in (OSError("timed out"), openbeken.http.client.RemoteDisconnected("closed"),
+                     openbeken.CommandError("reboot: refused")):
+            with self.subTest(lost):
+                said, sent, _, _ = self.restart(openbeken_restarting(gone=4, back=7), reboot=lost)
+                self.assertIs(said, True)
+                self.assertEqual(sent, ["reboot"])
+
+    def test_one_wanting_its_web_password_says_so_at_once(self):
+        # Before it is asked: nothing sent, nothing waited.
+        server = FakeOpenBeken()
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        server.password = "made-up-pw-1"
+        with mock.patch.object(restart.time, "sleep", side_effect=AssertionError("waited")), \
+                mock.patch.object(device_module.time, "sleep", side_effect=AssertionError("waited")), \
+                self.assertRaises(openbeken.NeedsPassword):
+            restart.restart_openbeken(server.host)
+        self.assertEqual(server.commands, [])
+        # Back, asking for it: passed on, not waited out.
+
+        def at(t):
+            if t >= 4:
+                raise openbeken.NeedsPassword("192.0.2.77", False)
+            return None, 300 + int(t)
+        with self.assertRaises(openbeken.NeedsPassword):
+            self.restart(at)
+
+    def test_against_openbekens_own_server(self):
+        # reboot brings its uptime back down (FakeOpenBeken).
+        server = FakeOpenBeken()
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        clock = [0.0]
+        with on_clock(clock), mock.patch.object(output, "log_only"):
+            self.assertIs(restart.restart_openbeken(server.host), True)
+            self.assertEqual(server.commands, ["reboot"])
+            server.restarts_on_reboot, server.uptime = False, 1000   # up all along
+            self.assertIs(restart.restart_openbeken(server.host), False)
 
 
 class UntilGoneTests(unittest.TestCase):
@@ -688,6 +846,89 @@ class UntilRestartedTests(unittest.TestCase):
                 self.assertEqual(restart.read_boot(Helper(helper_restarting(gone=0), clock)), (None, None))
                 self.assertEqual(restart.read_boot(Helper(lambda _t: ANOTHER, clock)), (None, None),
                                  "no helper's boot")
+
+    def test_a_tasmota_whose_boot_cannot_be_read_back_on_its_uptime_is_not_restarted(self):
+        # Its boot unread, gone for a blip, back on an uptime that went on:
+        # not taken for a restart, as it was before (until_gone alone).
+        clock = [0.0]
+        tasmota = Tasmota(restarting(gone=0, back=8, again=False), clock)
+        with mock.patch.object(Tasmota, "started_at", side_effect=OSError("timed out")), \
+                on_clock(clock), mock.patch.object(output, "say"), mock.patch.object(output, "log_only") as logged:
+            self.assertIs(restart.restart_tasmota(tasmota), False)
+        self.assertEqual(tasmota.sent, ["Restart 1"])
+        self.assertIn("uptime that went on", logged.call_args.args[0])
+        # Back on a new start, its uptime shorter than the time since: restarted.
+        clock = [0.0]
+        tasmota = Tasmota(restarting(gone=0, back=8), clock)
+        with mock.patch.object(Tasmota, "started_at", side_effect=OSError("timed out")), \
+                on_clock(clock), mock.patch.object(output, "say"), mock.patch.object(output, "log_only"):
+            self.assertIs(restart.restart_tasmota(tasmota), True)
+
+    def test_a_tasmota_on_a_new_address_its_boot_unread_is_followed_there(self):
+        # Its address changed as it restarted: found at the new one, as
+        # wait_for_reboot finds it, not looked for at the old one until the
+        # wait ends.
+        clock = [0.0]
+
+        class Moved(RealDevice):
+            def __init__(self):
+                super().__init__("192.0.2.77", follow=lambda: "192.0.2.88" if clock[0] >= 5 else None)
+
+            def reachable(self, timeout=3.0):
+                return clock[0] < 3 if self.host == "192.0.2.77" else clock[0] >= 8
+
+            def boot(self, timeout=None):
+                if not self.reachable():
+                    raise OFFLINE
+                return None, 300 + int(clock[0]) if self.host == "192.0.2.77" else int(clock[0] - 8)
+        moved = Moved()
+        with on_clock(clock), mock.patch.object(output, "log_only"):
+            self.assertIs(restart.until_restarted(moved, (None, None), back=120.0, since=0.0), True)
+        self.assertEqual(moved.host, "192.0.2.88")
+        self.assertLess(clock[0], 20)
+
+    def test_an_answer_saying_nothing_after_going_is_no_restart(self):
+        # Its boot unread, gone for a blip, then answering without saying
+        # its uptime (a DeviceError), never restarted: answering alone is
+        # no restart where its firmware says an uptime, as with its boot read.
+        clock = [0.0]
+
+        def at(t):
+            if 2 <= t < 10:
+                return OFFLINE
+            if t >= 10:
+                raise device_module.DeviceError("answers without saying")
+            return "#3", 300 + int(t)
+        with on_clock(clock), mock.patch.object(output, "log_only") as logged:
+            self.assertIs(restart.until_restarted(Tasmota(at, clock), (None, None), since=0.0), False)
+        self.assertEqual(clock[0], restart.GONE_WITHIN + restart.BACK_WAIT)
+        self.assertIn("saying none", logged.call_args.args[0])
+
+    def test_a_helper_going_has_no_boot_read(self):
+        # Its uptime tells nothing (Helper.uptime_starts_again): only its
+        # going and answering again, its boot never read while it goes.
+        clock = [0.0]
+        helper = Helper(helper_restarting(gone=4, back=8), clock)
+        with mock.patch.object(Helper, "boot", side_effect=AssertionError("its boot read")), \
+                on_clock(clock), mock.patch.object(output, "log_only"):
+            self.assertIs(restart.until_restarted(helper, (None, None), back=60.0, since=0.0), True)
+
+    def test_a_helper_its_boot_unread_is_back_at_its_first_answer_its_boot_never_read(self):
+        # As before the uptime was judged: a boot look lost after it answered
+        # cannot keep it waiting.
+        clock = [0.0]
+        helper = Helper(helper_restarting(), clock)
+        with mock.patch.object(Helper, "boot", side_effect=AssertionError("its boot read")), on_clock(clock):
+            self.assertIs(restart.back_after_going(helper, 0.0, 120.0), True)
+        self.assertEqual(clock[0], 0.0)
+
+    def test_a_helper_whose_uptime_goes_on_across_a_restart_its_boot_unread_is_told_by_its_going(self):
+        # Seen in the ESP32-C3 emulator: its uptime went on across a restart
+        # (Helper.uptime_starts_again), so its uptime tells nothing there.
+        clock = [0.0]
+        helper = Helper(helper_restarting(gone=0, back=8, again=False), clock)
+        with on_clock(clock), mock.patch.object(output, "log_only"):
+            self.assertIs(restart.until_restarted(helper, (None, None), back=60.0), True)
 
     def test_a_tasmota_whose_boot_cannot_be_read_is_asked_and_told_by_its_going(self):
         # As before boots were read: gone and back is its restart.

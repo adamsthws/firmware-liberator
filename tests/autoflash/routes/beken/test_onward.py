@@ -404,7 +404,7 @@ class UptimeBeforeTests(unittest.TestCase):
         with mock.patch.object(onward.images, "image", return_value=(b"image", "2026.10.0-3")), \
                 mock.patch.object(onward.images, "as_sent", return_value=b"image"), \
                 mock.patch.object(onward.openbeken, "info", side_effect=[{"uptime_s": 500}, {"uptime_s": 3}]), \
-                mock.patch.object(onward.openbeken, "restart", return_value=True), \
+                mock.patch.object(onward.restart, "restart_openbeken", return_value=True), \
                 mock.patch.object(onward, "serve_to_device", side_effect=serve):
             return onward._fetch_esphome(ctx, "O1")
 
@@ -414,6 +414,31 @@ class UptimeBeforeTests(unittest.TestCase):
     def test_restarted_to_fetch_it_afresh_its_uptime_is_from_then(self):
         # Not 500: the check after would take the fetch's own restart for a refusal.
         self.assertEqual(self.fetch(1)["uptime_before"], 3)
+
+
+class UnstickTests(unittest.TestCase):
+    """A fetch by OpenBeken that asked for nothing restarts it as every
+    restart is judged: by its boot (restart.restart_openbeken)."""
+
+    def test_each_fetch_by_openbeken_restarts_it_by_its_boot(self):
+        for name, step in (("O1", lambda ctx: onward._fetch_esphome(ctx, "O1")),
+                           ("O2", onward.step_openbeken_to_sonoff), ("U3", onward.step_openbeken_update)):
+            ctx = SimpleNamespace(state=mock.Mock(input=mock.Mock(return_value="192.0.2.50")))
+
+            def serve(ctx, image, what, fetch, unstick=None):
+                self.assertIs(unstick(), True)
+                return 4.0
+            with self.subTest(name), mock.patch.object(onward, "serve_to_device", side_effect=serve), \
+                    mock.patch.object(onward.restart, "restart_openbeken", return_value=True) as restarted, \
+                    mock.patch.object(onward.images, "image", return_value=(b"image", "1.0.0")), \
+                    mock.patch.object(onward.images, "as_sent", return_value=b"image"), \
+                    mock.patch.object(onward.openbeken, "info", return_value={"uptime_s": 9}), \
+                    mock.patch.object(onward.kinds, "of_run", return_value=SimpleNamespace(openbeken_revert=None)), \
+                    mock.patch.object(onward, "weigh_then_fetch_stock", return_value=(None, b"rbl", "1.0.2")), \
+                    mock.patch.object(onward.handover, "consent_to_leave"):
+                step(ctx)
+            restarted.assert_called_once_with("192.0.2.50")
+
 
 class InterimFoundTests(unittest.TestCase):
     """A device an earlier release left on its interim firmware, found by a run

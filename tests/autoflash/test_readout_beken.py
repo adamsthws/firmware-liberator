@@ -50,6 +50,19 @@ class StockFromOfferedTests(unittest.TestCase):
         self.assertIsNone(rb.stock_from_offered(self.offered(b"not a fota")))
 
 
+class RevertTests(unittest.TestCase):
+    def test_a_fetch_that_asked_for_nothing_restarts_openbeken_by_its_boot(self):
+        # As every restart is judged (restart.restart_openbeken).
+        def serve(ctx, image, what, fetch, unstick=None):
+            self.assertIs(unstick(), True)
+            return 4.0
+        with mock.patch.object(rb.onward, "serve_to_device", side_effect=serve), \
+                mock.patch.object(rb.restart, "restart_openbeken", return_value=True) as restarted, \
+                mock.patch.object(rb.output, "event"), mock.patch.object(rb.output, "say"):
+            rb.revert_to_sonoff(a_ctx(), "192.0.2.50", SimpleNamespace(rbl=b"rbl", version="1.0.2"))
+        restarted.assert_called_once_with("192.0.2.50")
+
+
 class ReadoutImageTests(unittest.TestCase):
     def test_it_refuses_a_file_that_is_not_the_pin(self):
         with mock.patch.object(rb, "PIN", {"file": rb.PIN["file"], "sha256": "0" * 64}):
