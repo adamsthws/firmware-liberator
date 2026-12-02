@@ -84,13 +84,44 @@ class FromESPHomeTests(HelperSentTestCase):
         unlock.unlock_esphome.assert_called_once_with(ctx)   # its password or key asked for first
         handover.consent_to_leave.assert_called_once_with(ctx, "ESPHome")
 
-    def test_a_weak_signal_is_asked_about_before_the_go_ahead(self):
-        esphome.signal.return_value = -82
-        with mock.patch.object(prompts, "ask_yes_no", return_value=False), mock.patch.object(prompts, "section"), \
+    def test_a_signal_too_weak_is_asked_about_before_the_go_ahead(self):
+        esphome.signal.return_value = -100
+        with mock.patch.object(prompts, "ask_choice", return_value=0), mock.patch.object(prompts, "section"), \
+                mock.patch.object(onward, "helper_size", return_value=674_000), \
                 self.assertRaisesRegex(errors.Abort, "weak Wi-Fi signal"):
             onward.step_helper_from_esphome(self.ctx(source="esphome", firmware="tasmota"))
         handover.consent_to_leave.assert_not_called()
         self.assertEqual(self.sent, [])
+
+    def test_a_moderately_weak_signal_goes_on_unasked(self):
+        esphome.signal.return_value = -82
+        self.started = [SimpleNamespace(name="the helper")]
+        with mock.patch.object(prompts, "ask_choice") as asked, \
+                mock.patch.object(onward, "helper_size", return_value=674_000):
+            onward.step_helper_from_esphome(self.ctx(source="esphome", firmware="tasmota"))
+        asked.assert_not_called()
+        handover.consent_to_leave.assert_called_once()
+
+    def test_proceed_anyway_at_a_signal_too_weak_goes_on_to_send_the_helper(self):
+        esphome.signal.return_value = -100
+        self.started = [SimpleNamespace(name="the helper")]
+        with mock.patch.object(prompts, "ask_choice", side_effect=lambda question, options, **_:
+                               options.index("Proceed anyway")) as asked, mock.patch.object(prompts, "section"), \
+                mock.patch.object(onward, "helper_size", return_value=674_000):
+            onward.step_helper_from_esphome(self.ctx(source="esphome", firmware="tasmota"))
+        asked.assert_called_once()
+        handover.consent_to_leave.assert_called_once()
+        self.assertEqual(self.sent, [WITH_WIFI])
+
+    def test_the_signal_is_weighed_against_the_helper_sent_as_an_esphome_update(self):
+        ctx = self.ctx(source="esphome", firmware="tasmota")
+        size = len(helper_protocol.with_wifi(images.chip_of(kinds.of_run(ctx.state)).bridge_app(), "x", ""))
+        esphome.signal.return_value = -82
+        self.started = [SimpleNamespace(name="the helper")]
+        with mock.patch.object(join, "warn_if_weak_signal") as weighed:
+            onward.step_helper_from_esphome(ctx)
+        self.assertEqual(weighed.call_args.args[4](), join.Transfer(size, handover.esphome_ota.DEVICE_DATA_TIMEOUT,
+                                       chunk=handover.esphome_ota.BLOCK))
 
     def test_no_update_service_means_nothing_was_written(self):
         join.wait_for.side_effect = errors.Abort("ESPHome's update service did not answer")
@@ -175,6 +206,15 @@ class FromTasmotaTests(HelperSentTestCase):
             result = onward.step_helper_from_tasmota(ctx)
         rejoined.assert_called_once_with(ctx)
         self.assertEqual(result["signal_dbm"], -61)
+
+    def test_the_signal_is_weighed_against_the_helper_uploaded_to_tasmota_s_safeboot(self):
+        ctx = self.ctx()
+        self.started = [SimpleNamespace(name="the helper")]
+        with mock.patch.object(join, "device_signal", return_value=-82), \
+                mock.patch.object(onward.tasmota, "rejoin", return_value=join.Rejoined(-82, "tasmota-rejoined")), \
+                mock.patch.object(join, "warn_if_weak_signal") as weighed:
+            onward.step_helper_from_tasmota(ctx)
+        self.assertEqual(weighed.call_args.args[4](), join.Transfer(len(WITH_WIFI), resend.ANSWER_WITHIN))
 
     def test_a_tasmota_on_another_layout_is_left_as_it_is(self):
         # Its safeboot where Tasmota's app0 is: said plainly, nothing written.

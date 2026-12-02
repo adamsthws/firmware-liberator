@@ -188,6 +188,83 @@ which then joins the strongest access point as it starts, and stays `OFF`
 where its scan was made to miss the network
 ([the research notes](espressif-research.md#setoption56-and-a-hidden-network)).
 
+## How weak a signal stops a run
+
+A weak Wi-Fi signal does not by itself stop a run: the tool resends what is
+cut off, restarts a device that stops answering, and resumes where it left
+off. It stops, and asks whether to proceed anyway, only at a signal so weak
+that the firmware it sends next is expected to take more than a share of
+the time it is allowed (`TRANSFER_SHARE`; `too_weak` in
+`tools/autoflash/join.py`, one function for every chip family and
+firmware). The time expected is the transfer's size or, where its limit is
+on silence, one piece of it, over the rate expected at that signal
+(`EXPECTED_RATE`): a little under the middle rate real runs showed, held
+down to the weakest reading any run gave, then falling to nothing a few
+dBm below it. Only a weak reading (`WEAK_SIGNAL_DBM`) is weighed at all;
+at one, Tasmota is restarted to join the strongest access point before
+anyone is asked, and a reading still too weak afterwards is asked about.
+
+Each reading is weighed against the transfer that follows it, and the time
+that guards it (a `Transfer`). Most have a deadline for the whole. Where the
+only limit is on a silence - the sender gives up only after that long with
+nothing more, however long the whole takes - what is weighed is what must
+arrive within it, one piece of the transfer, not the whole. Each place the
+signal is read names its own:
+
+- **Sonoff's firmware, Espressif (A2)**: the installer fetched through
+  eWeLink (C2), in the sender's first window (`bridge_transfer` in
+  `tools/autoflash/routes/espressif/installer.py`). A send again extends
+  that window, so the time is the shortest the fetch has.
+- **Sonoff's firmware, Beken and ESP8266 (B1)**: the installer fetched
+  through eWeLink (B2, `delivery` in `tools/autoflash/routes/helper_steps.py`).
+- **Tasmota (L2)**: the installer uploaded to Tasmota, or its safeboot, and
+  the time it has to answer (`to_tasmota` in `tools/autoflash/routes/resend.py`).
+- **ESPHome (X3), and ESPHome on a Beken device (E1, E2)**: the firmware
+  sent as an ESPHome update - a UF2 on a Beken device. ESPHome gives an
+  update up only after a silence (`DEVICE_DATA_TIMEOUT` in
+  `tools/autoflash/esphome_ota.py`), with no limit on the whole, so one
+  block of it is weighed (`esphome_update` in `tools/autoflash/handover.py`):
+  a run asks only where almost nothing is expected to get through.
+- **OpenBeken (O1, O2)**: the firmware OpenBeken fetches (`FETCH_WAIT` in
+  `tools/autoflash/routes/beken/onward.py`).
+
+Each is weighed before anything is fetched for it: where the firmware that
+follows is Sonoff's own (O2, E2), which may have to be downloaded, its size
+is the device's backup's, or else the one known for its kind
+(`STOCK_SIZES` in `tools/autoflash/routes/beken/images.py`).
+
+The rate comes from real runs' reports (the API's `reports` and
+`report_stages`, 2026-12-02, 589 reports): the transfers' times by the
+signal read before anything was written. The installer's fetch through
+eWeLink (C2, its whole step timed) and ESPHome written by the installer
+(I1, the transfer alone) went at these rates, in kB/s:
+
+| Signal | Transfers | Middle | Slowest tenth |
+|---|---|---|---|
+| -60 dBm and stronger | 248 | 28 | 14 |
+| -61 to -70 | 87 | 27 | 10 |
+| -71 to -75 | 34 | 28 | 21 |
+| -76 to -80 | 34 | 26 | 18 |
+| -81 to -85 | 14 | 25 | 9 |
+| -86 to -90 | 9 | 22 | 3 |
+| -91 to -96 | 7 | 23 | 9 |
+
+The rate does not fall as the signal weakens, down to -96 dBm, the weakest
+any run read, where a conversion finished. The rate expected is a little
+under the middle at every reading, so a transfer expected to take more
+than its share of the time is one likely to be cut. The slowest tenth are
+not used: C2's time includes eWeLink's answers and any send again, and a
+slow transfer is resent, not lost. Below -96 dBm no run gave a rate; the
+chips' radios hear little below about -98 dBm at their slowest rate, so
+the rate is taken to fall to none just below that: inferred, not seen.
+
+Runs read at -81 to -85 dBm converted 55% of the time, and below -85 dBm
+62%, against 82-95% at stronger signals; most of those failures were a
+transfer cut off (`upload-cut`), which the tool sends again.
+
+The tool does not measure the rate itself first: at each place it reads
+the signal, nothing has been sent yet in that run.
+
 ## Your Sonoff backup
 
 Before a conversion writes over Sonoff's firmware it keeps a copy, under the

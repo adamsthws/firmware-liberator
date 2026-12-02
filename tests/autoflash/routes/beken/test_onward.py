@@ -10,7 +10,7 @@ from unittest import mock
 
 from tests.autoflash.test_openbeken import FakeOpenBeken
 from tests.autoflash.routes.beken.test_beken import a_context
-from tools.autoflash import errors, failures, handover, openbeken, output, report, routes, state, unlock
+from tools.autoflash import errors, esphome_ota, failures, handover, openbeken, output, report, routes, state, unlock
 from tools.autoflash.routes import beken, update
 from tools.autoflash.routes.beken import images, onward
 from tools.beken import uf2
@@ -55,13 +55,15 @@ class OnwardTests(unittest.TestCase):
             return step(ctx)
 
     def test_every_direction_checks_the_wifi_signal_before_the_go_ahead(self):
-        # OpenBeken's as Tasmota gives it, ESPHome's from its sensor: a weak one asked about first.
+        # OpenBeken's as Tasmota gives it, ESPHome's from its sensor: a weak one asked about first,
+        # weighed against what follows - OpenBeken's fetch, or an update sent to ESPHome.
         order = []
         with tempfile.TemporaryDirectory() as tmp:
             ctx = a_context(tmp, device_ip="192.0.2.50", firmware="esphome", source="openbeken")
             ctx.device = SimpleNamespace(wifi_status=lambda: {"Signal": -85})
             with mock.patch.object(onward.join, "warn_if_weak_signal",
-                                   side_effect=lambda ctx, signal, then, firmware: order.append(("weak?", signal, firmware))), \
+                                   side_effect=lambda ctx, signal, then, firmware, transfer: order.append(
+                                       ("weak?", signal, firmware, transfer().timeout))), \
                     mock.patch.object(onward.handover, "consent_to_leave",
                                       side_effect=lambda ctx, what: order.append(("go-ahead", what))), \
                     mock.patch.object(onward, "serve_to_device", return_value=1.0), \
@@ -71,8 +73,99 @@ class OnwardTests(unittest.TestCase):
                 with mock.patch.object(onward.join.esphome, "signal", return_value=-70), \
                         mock.patch.object(onward.handover, "send_as_esphome_update", return_value=1.0):
                     self.assertEqual(onward.step_esphome_to_openbeken(ctx)["signal_dbm"], -70)
-        self.assertEqual(order, [("weak?", -85, "openbeken"), ("go-ahead", "OpenBeken"),
-                                 ("weak?", -70, "esphome"), ("go-ahead", "ESPHome")])
+        self.assertEqual(order, [("weak?", -85, "openbeken", onward.FETCH_WAIT), ("go-ahead", "OpenBeken"),
+                                 ("weak?", -70, "esphome", esphome_ota.DEVICE_DATA_TIMEOUT), ("go-ahead", "ESPHome")])
+
+    def weighed(self, step, source, kept=None):
+        """`step` run to its weak signal's question, which stops it: the
+        Transfer it weighed the signal against, and whether it fetched
+        Sonoff's firmware first (stock_rbl_given_backup). `kept`, the device's own backup
+        on this computer (backup_copy)."""
+        transfers = []
+
+        def stop(ctx, signal, then, firmware, transfer):
+            transfers.append(transfer())
+            raise errors.Abort("stopped for a weak Wi-Fi signal; nothing was written")
+        with tempfile.TemporaryDirectory() as tmp:
+            ctx = a_context(tmp, firmware="sonoff", source=source)
+            with mock.patch.object(onward.join, "warn_if_weak_signal", side_effect=stop), \
+                    mock.patch.object(onward.join, "esphome_device_signal", return_value=-99), \
+                    mock.patch.object(images, "backup_copy", return_value=kept), \
+                    mock.patch.object(images, "stock_rbl_given_backup", side_effect=AssertionError("fetched")) as fetched, \
+                    mock.patch.object(handover, "consent_to_leave", side_effect=AssertionError("asked to go")), \
+                    mock.patch.object(onward.join.output, "say"), \
+                    self.assertRaisesRegex(errors.Abort, "weak Wi-Fi signal"):
+                step(ctx)
+        fetched.assert_not_called()
+        (transfer,) = transfers
+        return transfer
+
+    def test_a_stop_at_the_weak_signal_going_back_never_signs_in_or_downloads(self):
+        # Sonoff's firmware may come from eWeLink or the public copy, each a
+        # download: weighed by its known size, fetched only once gone on with.
+        for step, source in ((onward.step_openbeken_to_sonoff, "openbeken"),
+                             (onward.step_esphome_to_sonoff, "esphome")):
+            with self.subTest(step.__name__):
+                self.weighed(step, source)
+
+    def test_o2_weighs_openbeken_s_fetch_of_sonoff_s_firmware(self):
+        self.assertEqual(self.weighed(onward.step_openbeken_to_sonoff, "openbeken"),
+                         onward.join.Transfer(images.STOCK_SIZES["sonoff-s61"], onward.FETCH_WAIT))
+        # The device's own backup here, its own size: what is sent.
+        kept = (b"x" * 600_000, "1.0.2", images.layouts.of("beken-4m"))
+        self.assertEqual(self.weighed(onward.step_openbeken_to_sonoff, "openbeken", kept),
+                         onward.join.Transfer(600_000, onward.FETCH_WAIT))
+
+    def test_e2_weighs_the_uf2_sent_to_esphome(self):
+        # Its whole size, guarded block by block by ESPHome's stall limit.
+        self.assertEqual(self.weighed(onward.step_esphome_to_sonoff, "esphome"),
+                         onward.join.Transfer(uf2.length(images.STOCK_SIZES["sonoff-s61"]),
+                                              esphome_ota.DEVICE_DATA_TIMEOUT, chunk=esphome_ota.BLOCK))
+
+    def test_e1_and_e2_ask_only_where_almost_nothing_gets_through(self):
+        # ESPHome gives an update up only after a silence, never for its
+        # length: a weak reading conversions finished at goes on unasked,
+        # however big the UF2; one where nothing is expected is asked about.
+        for step in (onward.step_esphome_to_openbeken, onward.step_esphome_to_sonoff):
+            transfer = self.weighed(step, "esphome")
+            with self.subTest(step.__name__):
+                self.assertGreater(transfer.size, esphome_ota.BLOCK)
+                for signal in (-82, -90, -96, -99):
+                    self.assertFalse(onward.join.too_weak(signal, transfer), signal)
+                self.assertTrue(onward.join.too_weak(-100, transfer))
+
+    def test_going_back_fetches_sonoff_s_firmware_after_the_signal_and_before_the_go_ahead(self):
+        # The question needs only its size; a fetch that fails (eWeLink's
+        # sign-in, the public copy's download) stops the run before the
+        # person is asked to go on, and their go-ahead is followed by the send.
+        # The device's own backup is read once, for its size and to send it.
+        kept = (b"x" * 600_000, "1.0.2", images.layouts.of("beken-4m"))
+        for step, source in ((onward.step_openbeken_to_sonoff, "openbeken"),
+                             (onward.step_esphome_to_sonoff, "esphome")):
+            order = []
+
+            def note(*args, **kwargs):
+                order.append("weak?")
+                return -60
+
+            def fetch(*args):
+                order.append("fetch")
+                return real_stock_rbl(*args)
+            real_stock_rbl = images.stock_rbl_given_backup
+            with self.subTest(step.__name__), tempfile.TemporaryDirectory() as tmp:
+                ctx = a_context(tmp, firmware="sonoff", source=source)
+                with mock.patch.object(images, "backup_copy", side_effect=lambda mac: order.append("backup") or kept), \
+                        mock.patch.object(onward.join, "device_signal", return_value=-60), \
+                        mock.patch.object(onward.join, "esphome_device_signal", return_value=-60), \
+                        mock.patch.object(onward.join, "note_signal", side_effect=note), \
+                        mock.patch.object(images, "stock_rbl_given_backup", side_effect=fetch), \
+                        mock.patch.object(handover, "consent_to_leave", side_effect=lambda *args: order.append("go")), \
+                        mock.patch.object(onward, "serve_to_device",
+                                          side_effect=lambda *args, **kwargs: order.append("send") or 1.0), \
+                        mock.patch.object(handover, "send_as_esphome_update",
+                                          side_effect=lambda *args: order.append("send") or 1.0):
+                    step(ctx)
+                self.assertEqual(order, ["backup", "weak?", "fetch", "go", "send"])
 
     def test_openbeken_fetches_esphome_by_url(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -121,14 +214,14 @@ class OnwardTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             ctx = a_context(tmp, device_ip=self.server.host, firmware="sonoff", source="openbeken")
             fetched = {}
-            with mock.patch.object(images, "stock_rbl", return_value=(b"RBL stock", "1.0.2")):
+            with mock.patch.object(images, "stock_rbl_given_backup", return_value=(b"RBL stock", "1.0.2")):
                 result = self.served(ctx, onward.step_openbeken_to_sonoff, fetched)
             self.assertEqual((fetched["image"], result["version"]), (b"RBL stock", "1.0.2"))
             self.assertEqual(self.server.commands, ["AutoflashRevertToStock http://192.0.2.2:8088/firmware.rbl"])
             self.assertIn("firmware.rbl", fetched["names"])
             # An OpenBeken without the module cannot check where the image would go: refused.
             self.server.unknown.add("AutoflashRevertToStock")
-            with mock.patch.object(images, "stock_rbl", return_value=(b"RBL stock", "1.0.2")):
+            with mock.patch.object(images, "stock_rbl_given_backup", return_value=(b"RBL stock", "1.0.2")):
                 with self.assertRaisesRegex(errors.Abort, "no AutoflashRevertToStock"):
                     self.served(ctx, onward.step_openbeken_to_sonoff, fetched)
 
@@ -143,7 +236,7 @@ class OnwardTests(unittest.TestCase):
             self.assertEqual(unlock.esphome_port(ctx), 8892)   # where it is sent: LibreTiny's
             self.assertEqual((result["seconds"], result["version"]), (4.0, version))
             self.assertIn(version, what)
-            with mock.patch.object(images, "stock_rbl", return_value=(b"RBL stock", "1.0.2")), \
+            with mock.patch.object(images, "stock_rbl_given_backup", return_value=(b"RBL stock", "1.0.2")), \
                     mock.patch.object(handover, "consent_to_leave") as asked, \
                     mock.patch.object(handover, "send_as_esphome_update", return_value=4.0) as sent:
                 result = onward.step_esphome_to_sonoff(ctx)

@@ -1502,6 +1502,23 @@ class DeliveryPortTests(unittest.TestCase):
         self.assertTrue(0 <= self.result["seconds"] < 60, self.result)   # how long it took, for the report
         self.assertEqual(opened, [[8088]])
 
+    def test_the_sender_waits_the_time_a_weak_signal_is_weighed_against(self):
+        # installer.bridge_transfer's: what A2 weighs the signal by is the
+        # sender's own first window, its --wait given no other.
+        import argparse
+        from tools.espressif import serve_tasmota_ota
+        self.run_bridge(busy=set())
+        self.assertNotIn("--wait", self.command)
+        parsers = []
+
+        def parse(parser, *_):
+            parsers.append(parser)
+            raise SystemExit
+        with mock.patch.object(argparse.ArgumentParser, "parse_args", autospec=True, side_effect=parse), \
+                self.assertRaises(SystemExit):
+            serve_tasmota_ota.main()
+        self.assertEqual(parsers[0].get_default("wait"), installer.ota_push.FIRST_WAIT)
+
     def test_the_sender_is_given_the_accounts_device_id_not_a_discovery_report(self):
         self.run_bridge(busy=set())
         self.assertEqual(self.command[self.command.index("--device-id") + 1], "1001234abc")
@@ -1517,6 +1534,68 @@ class DeliveryPortTests(unittest.TestCase):
         self.assertIsNone(port)
         self.assertEqual(opened, [])
         self.assertIn("all in use", error)
+
+
+class BridgeSizeTests(unittest.TestCase):
+    """The installer's size as A2 weighs the signal by it (bridge_size):
+    known from its pin, with nothing written or read for it, and the size of
+    the file C2 then sends."""
+
+    def ctx(self, kind, directory, bridge=installer.BRIDGE_OTA):
+        from types import SimpleNamespace
+        return SimpleNamespace(state=SimpleNamespace(input={"device_kind": kind.key}.get), dir=Path(directory),
+                               bridge=bridge, research_bridge=bridge != installer.BRIDGE_OTA)
+
+    def test_it_is_the_size_of_the_file_sent_on_every_espressif_kind(self):
+        from tools.autoflash import kinds
+        for kind in (kind for kind in kinds.READY if kind.family == "espressif"):
+            with self.subTest(kind.key), tempfile.TemporaryDirectory() as directory:
+                ctx = self.ctx(kind, directory)
+                size = installer.bridge_size(ctx)
+                self.assertEqual(list(Path(directory).iterdir()), [])
+                self.assertEqual(size, (installer.ROOT / installer.bridge_file(ctx)).stat().st_size)
+
+    def test_it_neither_reads_the_app_nor_writes_a_file_nor_stops(self):
+        # A2 only reads: a missing or wrong app is C2's to refuse.
+        from tools.autoflash import kinds
+        from tools.espressif import chips
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.object(chips.Chip, "bridge_app", side_effect=AssertionError("read the app")):
+            ctx = self.ctx(kinds.SONOFF_POW_ELITE, directory)
+            self.assertGreater(installer.bridge_size(ctx), 0)
+            self.assertEqual(list(Path(directory).iterdir()), [])
+
+    def test_one_given_by_hand_is_its_own_size(self):
+        from tools.autoflash import kinds
+        with tempfile.TemporaryDirectory() as directory:
+            given = Path(directory) / "research.ota"
+            given.write_bytes(b"x" * 1234)
+            self.assertEqual(installer.bridge_size(self.ctx(kinds.SONOFF_S60, directory, given)), 1234)
+
+    def test_a_chip_with_no_single_bridge_file_is_refused_as_c2_refuses_it(self):
+        # No pin at all, or the ESP8266's - a file for each link: a clean
+        # stop, as bridge_file's, never a traceback.
+        from tools.autoflash import kinds
+        from tools.espressif import chips
+        esp8266 = chips.ESP8266.pins["bridge"]
+        for pins in ({}, {"bridge": esp8266}):
+            with self.subTest(pins=list(pins)), tempfile.TemporaryDirectory() as directory, \
+                    mock.patch.object(chips.Chip, "pins", new_callable=mock.PropertyMock, return_value=pins):
+                ctx = self.ctx(kinds.SONOFF_POW_ELITE, directory)
+                with self.assertRaisesRegex(errors.Abort, "refusing to send it"):
+                    installer.bridge_size(ctx)
+                with self.assertRaisesRegex(errors.Abort, "refusing to send it"):
+                    installer.bridge_file(ctx)
+
+    def test_a2_weighs_the_signal_against_the_installer_s_fetch(self):
+        from tools.autoflash import account, kinds
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.object(account, "step_discover", return_value={}) as discovered:
+            ctx = self.ctx(kinds.SONOFF_S60, directory)
+            installer.step_discover(ctx)
+        transfer = discovered.call_args.kwargs["transfer"]()
+        self.assertEqual(transfer, join.Transfer((installer.ROOT / installer.BRIDGE_OTA).stat().st_size,
+                                                 installer.ota_push.FIRST_WAIT))
 
 
 class BridgeEvidenceTests(unittest.TestCase):

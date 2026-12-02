@@ -230,6 +230,12 @@ def installer_upload(eboot: bytes, e9: bytes, ssid: str, password: str) -> bytes
         raise NothingWritten(f"the installer cannot be prepared: {exc}") from exc
 
 
+def installer_size(ctx: Context) -> int:
+    """How many bytes L2 and X3 upload with the installer the run sends
+    (installer_image), as a weak signal is weighed against (join.note_signal)."""
+    return installer_upload_size(images.build(helper.layout_of(ctx)))
+
+
 def installer_upload_size(found: images.Build) -> int:
     """How many bytes L2 uploads with the installer build `found`: the
     length of installer_upload's, an eboot sector and made-up Wi-Fi in place
@@ -395,7 +401,7 @@ def step_helper_from_tasmota(ctx: Context) -> dict[str, Any]:
     if installer_running(ctx) is not None:
         output.say("The device runs the installer already.")
         return {"already": True}
-    signal = espressif_tasmota.signal_leaving(ctx)
+    signal = espressif_tasmota.signal_leaving(ctx, lambda: installer_size(ctx))
     checked_before_sending(ctx, lambda: tasmota_flash_id(ctx))
     handover.consent_to_leave(ctx, "Tasmota")
     image = installer_image(ctx, tasmota.official("app")[:SECTOR])   # PINNED_EBOOT
@@ -434,7 +440,7 @@ def step_helper_from_esphome(ctx: Context) -> dict[str, Any]:
         return {"already": True}
     checked_before_sending(ctx, lambda: None)   # ESPHome says no flash id
     unlock.unlock_esphome(ctx)
-    onward.esphome_signal(ctx)
+    onward.esphome_signal(ctx, lambda: installer_size(ctx))
     handover.consent_to_leave(ctx, "ESPHome")
     eboot = espressif_images.published_image(kinds.of_run(ctx.state))[:SECTOR]   # PINNED_EBOOT
     image = installer_image(ctx, eboot)

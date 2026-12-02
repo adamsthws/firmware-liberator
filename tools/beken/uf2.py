@@ -86,16 +86,29 @@ def partition_entry(name: str = DOWNLOAD, offset: int = DOWNLOAD_OFFSET, size: i
             + struct.pack("<II", offset // PAYLOAD, size // PAYLOAD) + b"\0\0\0")
 
 
+def _fits(size: int, partition: str, partition_size: int) -> None:
+    """Refuse an image of `size` bytes that write() could not put in `partition`."""
+    if not size:
+        raise ValueError("nothing to write")
+    if size > partition_size:
+        raise ValueError(f"the image ({size:,} bytes) does not fit the {partition} partition "
+                         f"({partition_size:,} bytes)")
+
+
+def length(size: int) -> int:
+    """How many bytes write() makes of an image of `size` bytes for the
+    download slot: its first block of tags, then a block for each piece.
+    Refused as write() refuses it."""
+    _fits(size, DOWNLOAD, DOWNLOAD_SIZE)
+    return BLOCK * (1 + -(-size // PAYLOAD))
+
+
 def write(image: bytes, *, name: str, version: str, build_date: int | None = None,
           partition: str = DOWNLOAD, partition_offset: int = DOWNLOAD_OFFSET,
           partition_size: int = DOWNLOAD_SIZE) -> bytes:
     """A UF2 that puts `image` at the start of `partition` - the S61's download
     slot, so the stock bootloader applies an rt_ota image on the next start."""
-    if not image:
-        raise ValueError("nothing to write")
-    if len(image) > partition_size:
-        raise ValueError(f"the image ({len(image):,} bytes) does not fit the {partition} partition "
-                         f"({partition_size:,} bytes)")
+    _fits(len(image), partition, partition_size)
     stamp = int(time.time()) if build_date is None else build_date
     pieces = [image[i:i + PAYLOAD] for i in range(0, len(image), PAYLOAD)]
     count = len(pieces) + 1

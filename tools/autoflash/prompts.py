@@ -767,24 +767,32 @@ def ask_yes_no(
 
 
 def ask_choice(question: str, options: Sequence[str], *, help_lines: Sequence[str] = (),
-               shortcuts: Mapping[str, int] | None = None, name: str = "") -> int:
+               shortcuts: Mapping[str, int] | None = None, name: str = "", default: int | None = None) -> int:
     """Returns the zero-based index of the chosen option.
 
     q stops the run cleanly, as at every question (hint_to_quit): no option is
     numbered for it. `shortcuts`: other answers taken, in any case, each for
     an option's index - "y" for a yes, say, or "" for Enter alone; the
     question says which. `name`: the question as a report names it, where
-    its words are another's too (_raw).
+    its words are another's too (_raw). `default`: the index of the option
+    Enter alone takes, its number shown after the question - and, as
+    ask_yes_no's, the answer an unattended run takes, where without one it
+    stops.
     """
+    if default is not None and not 0 <= default < len(options):
+        raise ValueError(f"no option {default} among {len(options)}")
     _ctrl_c_first()
     if help_lines:
         _emit(help_lines)
     shown = list(options)
     for index, option in enumerate(shown, 1):
         _emit([f"{index}. {option}"])
+    if UNATTENDED and default is not None:
+        answered_unattended(f"{question} [{default + 1}]", options[default])
+        return default
     mark = output.mark()
     while True:
-        answer = _raw(question, None, name=name)
+        answer = _raw(question, None if default is None else str(default + 1), name=name)
         if shortcuts and answer.lower() in shortcuts:
             return shortcuts[answer.lower()]
         try:

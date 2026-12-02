@@ -182,6 +182,23 @@ class QuitOptionTests(unittest.TestCase):
     def test_a_menu_choice_still_works(self):
         self.assertEqual(self.answer(prompts.ask_choice, "Which", ["One", "Two"], reply="2"), 1)
 
+    def test_enter_alone_takes_a_menu_s_default_shown_by_its_number(self):
+        from unittest import mock
+        asked = []
+        with mock.patch("builtins.input", side_effect=lambda prompt: asked.append(prompt) or ""), \
+             mock.patch.object(prompts, "_emit"):
+            self.assertEqual(prompts.ask_choice("What now", ["One", "Two"], default=1), 1)
+        self.assertIn("What now [2]", asked[0])
+        self.assertEqual(self.answer(prompts.ask_choice, "What now", ["One", "Two"], default=1, reply="1"), 0)
+
+    def test_a_menu_s_default_must_be_one_of_its_options(self):
+        from unittest import mock
+        with mock.patch("builtins.input", side_effect=AssertionError("asked")), \
+             mock.patch.object(prompts, "_emit", side_effect=AssertionError("shown")):
+            for default in (-1, 2):
+                with self.subTest(default), self.assertRaises(ValueError):
+                    prompts.ask_choice("What now", ["One", "Two"], default=default)
+
     def test_q_quits_yes_no_and_typed_questions(self):
         for function, args in ((prompts.ask_yes_no, ("Go on",)), (prompts.ask_text, ("Name",))):
             with self.subTest(function=function.__name__):
@@ -324,6 +341,11 @@ class UnattendedPromptTests(unittest.TestCase):
         self.assertFalse(prompts.ask_yes_no("Carry on anyway", default=False))
         self.assertTrue(prompts.ask_yes_no("Enter it now", default=True))
         self.assertIn("Carry on anyway (y/N): n   (unattended)", self.screen.getvalue())
+
+    def test_a_menu_takes_its_default_as_a_yes_no_question_does(self):
+        with mock.patch("builtins.input", side_effect=AssertionError("read the keyboard")):
+            self.assertEqual(prompts.ask_choice("What now", ["Stop here", "Proceed anyway"], default=0), 0)
+        self.assertIn("What now [1]: Stop here   (unattended)", self.screen.getvalue())
 
     def test_any_other_question_stops_the_run_and_names_it(self):
         for ask in (lambda: prompts.ask_choice("Which device", ["one", "two"]),

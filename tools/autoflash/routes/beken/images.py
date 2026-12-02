@@ -320,15 +320,45 @@ def backup_copy(mac: str | None) -> tuple[bytes, str, layouts.Layout] | None:
     return None
 
 
+# Sonoff's firmware for each kind in bytes, as stock_rbl gives it and the
+# device is sent it: the rt_ota image in its public copy (public_copies.COPIES),
+# out of the update file's wrapper (checked), not the file itself. A reading
+# of the device's signal weighs sending it (stock_size) before any of it is
+# fetched. The file eWeLink offers, another version, differs by little.
+STOCK_SIZES = {"sonoff-s61": 847_344, "sonoff-basic-1gs": 808_864}
+
+
+def own_backup(kind: kinds.Kind, ctx: Context | None) -> tuple[bytes, str] | None:
+    """Sonoff's firmware as the run's device's own backup on this computer
+    keeps it (backup_copy), where it is for `kind`'s partition table: the
+    image and its version."""
+    kept = backup_copy(ctx.state.input("device_mac")) if ctx is not None else None
+    return (kept[0], kept[1]) if kept is not None and kept[2].key == kind.layout else None
+
+
+def stock_size(kind: kinds.Kind, kept: tuple[bytes, str] | None) -> int:
+    """How many bytes Sonoff's firmware for `kind` (stock_rbl) is, known
+    without signing in to eWeLink or fetching anything: that of the device's
+    own backup on this computer (`kept`, as own_backup gives it) where there
+    is one, else STOCK_SIZES."""
+    return len(kept[0]) if kept is not None else STOCK_SIZES[kind.key]
+
+
 def stock_rbl(kind: kinds.Kind, ctx: Context | None = None) -> tuple[bytes, str]:
     """Sonoff's own firmware for a device of `kind`, as the rt_ota image its
     bootloader applies, from the first of these to have it, as the Espressif
-    route goes back: the device's own backup (backup_copy), the file eWeLink
-    offers the device, then the public copy this tool pins
-    (public_copies) - the last two as checked() says.  The image and
-    Sonoff's version of it."""
-    kept = backup_copy(ctx.state.input("device_mac")) if ctx is not None else None
-    if kept is not None and kept[2].key == kind.layout:
+    route goes back: the device's own backup (own_backup), the file eWeLink
+    offers the device, then the public copy this tool pins (public_copies) -
+    the last two as checked() says.  The image and Sonoff's version of it."""
+    return stock_rbl_given_backup(kind, ctx, own_backup(kind, ctx))
+
+
+def stock_rbl_given_backup(kind: kinds.Kind, ctx: Context | None,
+                           kept: tuple[bytes, str] | None) -> tuple[bytes, str]:
+    """stock_rbl for a caller that has read the device's own backup already:
+    `kept`, own_backup's result for `kind`, never read again here - None
+    where there is none, so eWeLink's file or the public copy is next."""
+    if kept is not None:
         output.log_only(f"    Sonoff's firmware {kept[1]}: from {BACKUP}")
         return kept[0], kept[1]
     offered = from_ewelink(ctx, kind)

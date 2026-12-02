@@ -528,9 +528,11 @@ def account_signal(device: dict[str, Any]) -> int | None:
     return rssi if isinstance(rssi, int) and not isinstance(rssi, bool) and -120 < rssi < 0 else None
 
 
-def step_discover(ctx: Context) -> dict[str, Any]:
+def step_discover(ctx: Context, *, transfer: Callable[[], join.Transfer]) -> dict[str, Any]:
     """A2/A3/A4 - identify the device and read its OTA metadata, through
-    eWeLink: Sonoff's firmware need answer nothing on the network."""
+    eWeLink: Sonoff's firmware need answer nothing on the network. Its
+    signal is weighed against `transfer()`, the firmware sent next, as the
+    route gives it."""
     device_ip = ctx.state.require("device_ip")[0]
     record = account_record(ctx)
     asked = ask_account(ctx, str(record.get("deviceid") or ""), device_ip)
@@ -573,7 +575,7 @@ def step_discover(ctx: Context) -> dict[str, Any]:
     signal = join.note_signal(ctx, account_signal(record), [
         "Nothing has been written yet. The conversion restarts the device",
         "several times, and each time it has to rejoin your Wi-Fi on its own;",
-        "a weak signal makes that less certain."], firmware="sonoff")
+        "a weak signal makes that less certain."], firmware="sonoff", transfer=transfer)
     ctx.state.set_input("stock_version", version)
     ctx.state.set_input("product_model", product)
     return {"stock_version": version, "update_offered": bool(endpoints), "model": model,

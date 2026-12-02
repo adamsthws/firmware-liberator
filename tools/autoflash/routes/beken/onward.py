@@ -122,11 +122,13 @@ def serve_to_device(ctx: Context, image: bytes, what: str, fetch: Callable[[str]
     return seconds
 
 
-def read_signal(ctx: Context, leaving: str) -> int | None:
+def read_signal(ctx: Context, leaving: str, size: int) -> int | None:
     """The Wi-Fi signal the firmware it is leaving reports - OpenBeken as
     Tasmota does (Status 11), ESPHome through its signal sensor - asked about
-    if weak before the go-ahead, as from Sonoff's firmware (B1): every
-    direction checks it while nothing is written."""
+    before the go-ahead if too weak for the `size` bytes that follow,
+    fetched by OpenBeken (serve_to_device) or sent to ESPHome as an update,
+    as from Sonoff's firmware (B1): every direction checks it while nothing
+    is written."""
     # No rejoin at a weak reading, as leaving Tasmota has (the Espressif
     # routes' tasmota.signal_leaving): OpenBeken restarted joins by your
     # Wi-Fi's name, no BSSID given (HAL_ConnectToWiFi), leaving the choice
@@ -140,21 +142,24 @@ def read_signal(ctx: Context, leaving: str) -> int | None:
     return join.note_signal(ctx, signal, [
         "Nothing has been written yet. After the change the device has to",
         "rejoin your Wi-Fi on its own; a weak signal makes that less certain."],
-        firmware="openbeken" if leaving == "OpenBeken" else "esphome")
+        firmware="openbeken" if leaving == "OpenBeken" else "esphome",
+        transfer=lambda: join.Transfer(size, FETCH_WAIT) if leaving == "OpenBeken" else handover.esphome_update(size))
 
 
 def step_openbeken_to_esphome(ctx: Context) -> dict[str, Any]:
     """O1 - ESPHome, fetched by OpenBeken into the download slot."""
-    signal = read_signal(ctx, "OpenBeken")
+    found = images.image(ctx, "esphome")
+    signal = read_signal(ctx, "OpenBeken", len(found[0]))
     handover.consent_to_leave(ctx, "OpenBeken")
-    return {**_fetch_esphome(ctx, "O1"), "signal_dbm": signal}
+    return {**_fetch_esphome(ctx, "O1", found), "signal_dbm": signal}
 
 
-def _fetch_esphome(ctx: Context, step: str) -> dict[str, Any]:
-    """ESPHome fetched by OpenBeken (O1), which restarts once it has it.
+def _fetch_esphome(ctx: Context, step: str, found: tuple[bytes, str] | None = None) -> dict[str, Any]:
+    """ESPHome fetched by OpenBeken (O1), which restarts once it has it:
+    `found`, its image and version where they are in hand already.
     Its uptime before (uptime_before) and when it had all of it (fetched_at):
     an OpenBeken started since did not take it (arrived.step_esphome_check)."""
-    image, version = images.image(ctx, "esphome")
+    image, version = found or images.image(ctx, "esphome")
     host = ctx.state.input("device_ip")
     uptime = [(openbeken.info(host) or {}).get("uptime_s")]
 
@@ -172,14 +177,32 @@ def _fetch_esphome(ctx: Context, step: str) -> dict[str, Any]:
             **({"uptime_before": uptime[0]} if isinstance(uptime[0], int) else {})}
 
 
+def weigh_then_fetch_stock(ctx: Context, kind: kinds.Kind, leaving: str,
+                           sent_size: Callable[[int], int]) -> tuple[int | None, bytes, str]:
+    """Going back to Sonoff's firmware (O2, E2), up to the go-ahead: the
+    device's signal read (read_signal) and weighed against what is sent of
+    the firmware (`sent_size` of its size: the image itself to OpenBeken, a
+    UF2 to ESPHome), then the firmware fetched (stock_rbl). The signal, the
+    image and its version."""
+    # Weighed by its size known before any of it is fetched: fetching it may
+    # sign in to eWeLink and download it, which a run stopping at the
+    # question would not need. Fetched before the go-ahead, so a fetch that
+    # fails stops the run before the person is asked to go on. The fetch
+    # writes nothing to the device, so someone who then declines the
+    # go-ahead has lost only the download.
+    kept = images.own_backup(kind, ctx)
+    signal = read_signal(ctx, leaving, sent_size(images.stock_size(kind, kept)))
+    stock, version = images.stock_rbl_given_backup(kind, ctx, kept)
+    return signal, stock, version
+
+
 def step_openbeken_to_sonoff(ctx: Context) -> dict[str, Any]:
     """O2 - Sonoff's firmware, fetched by OpenBeken into the download slot:
     through the tool's OpenBeken driver, which checks the slot is the stock
     bootloader's before it fetches."""
-    signal = read_signal(ctx, "OpenBeken")
-    handover.consent_to_leave(ctx, "OpenBeken")
     kind = kinds.of_run(ctx.state)
-    stock, version = images.stock_rbl(kind, ctx)
+    signal, stock, version = weigh_then_fetch_stock(ctx, kind, "OpenBeken", lambda size: size)
+    handover.consent_to_leave(ctx, "OpenBeken")
     host = ctx.state.input("device_ip")
     command = kind.openbeken_revert or "ota_http"
 
@@ -200,22 +223,21 @@ def step_openbeken_to_sonoff(ctx: Context) -> dict[str, Any]:
 def step_esphome_to_openbeken(ctx: Context) -> dict[str, Any]:
     """E1 - OpenBeken, sent to ESPHome as an update: a UF2 carrying the image,
     which LibreTiny writes to the download slot."""
-    signal = read_signal(ctx, "ESPHome")
-    handover.consent_to_leave(ctx, "ESPHome")
     kind = kinds.of_run(ctx.state)
     image, version = images.image(ctx, "openbeken")
     data = uf2.write(image, name=f"openbeken-{kind.key}", version=version)
+    signal = read_signal(ctx, "ESPHome", len(data))
+    handover.consent_to_leave(ctx, "ESPHome")
     seconds = handover.send_as_esphome_update(ctx, data, f"OpenBeken {version}")
     return {"seconds": seconds, "version": version, "signal_dbm": signal}
 
 
 def step_esphome_to_sonoff(ctx: Context) -> dict[str, Any]:
     """E2 - Sonoff's firmware, sent to ESPHome as an update the same way."""
-    signal = read_signal(ctx, "ESPHome")
-    handover.consent_to_leave(ctx, "ESPHome")
     kind = kinds.of_run(ctx.state)
-    stock, version = images.stock_rbl(kind, ctx)
+    signal, stock, version = weigh_then_fetch_stock(ctx, kind, "ESPHome", uf2.length)
     data = uf2.write(stock, name="sonoff-stock", version=version)
+    handover.consent_to_leave(ctx, "ESPHome")
     seconds = handover.send_as_esphome_update(ctx, data, f"Sonoff's firmware {version}")
     return {"seconds": seconds, "version": version, "signal_dbm": signal}
 

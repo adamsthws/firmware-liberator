@@ -27,8 +27,22 @@ from tools.autoflash.prompts import ask_credentials
 if TYPE_CHECKING:
     from tools.autoflash.context import Context
 
-# Below this a device may struggle to rejoin on its own after a restart.
+# Below this a device may struggle to rejoin on its own after a restart:
+# Tasmota is restarted to join the strongest access point (note_signal's
+# `rejoin`) before anyone is asked; a reading still too weak afterwards is
+# asked about.
 WEAK_SIGNAL_DBM = -75
+# The rate a firmware transfer is expected to go at by the device's signal,
+# conservatively: (dBm, bytes a second) points, straight between them, the
+# first held above it, none below the last. Real runs' transfers went at
+# 22-28 kB/s in the middle at every reading down to -96 dBm, the weakest any
+# run read, with no fall as the signal weakened; below it nothing was seen,
+# and these chips hear nothing much below -98 dBm. How it was derived:
+# docs/technical-details.md, "How weak a signal stops a run".
+EXPECTED_RATE = ((-96, 20_000), (-100, 0))
+# A transfer expected to take more than this share of the time allowed it
+# (Transfer.timeout) is likely enough to be cut that the run asks first.
+TRANSFER_SHARE = 0.5
 # What to do about a weak signal: this, then what follows it in
 # WEAK_SIGNAL_MOVE, by the firmware that reads it (detect's names), and for
 # Tasmota by what its rejoin did (Rejoined): a device moved stays on the
@@ -74,6 +88,23 @@ WEAK_SIGNAL_MOVE = {
                "and run this again."),
 }
 WEAK_SIGNAL_MOVE["openbeken"] = WEAK_SIGNAL_MOVE["sonoff"]
+
+
+class Transfer(NamedTuple):
+    """The firmware transfer that follows a reading of the device's signal
+    (note_signal): its size in bytes, and the seconds that guard it - the
+    whole of it, a deadline; or, given `chunk`, each `chunk` bytes of it, a
+    stall limit: given up only after that long with no more, however long
+    the whole takes."""
+
+    size: int
+    timeout: float
+    chunk: int | None = None
+
+    @property
+    def guarded(self) -> int:
+        """The bytes that must arrive within `timeout` (too_weak weighs them)."""
+        return self.size if self.chunk is None else min(self.size, self.chunk)
 
 
 class Rejoined(NamedTuple):
@@ -362,16 +393,42 @@ def esphome_device_signal(ctx: Context) -> int | None:
 
 
 def weak(signal: Any) -> bool:
-    """Whether `signal`, a reading in dBm, is weak (WEAK_SIGNAL_DBM)."""
+    """Whether `signal`, a reading in dBm, is weak (WEAK_SIGNAL_DBM): worth
+    a Tasmota's rejoin, not a question."""
     return isinstance(signal, int) and signal < WEAK_SIGNAL_DBM
 
 
+def expected_rate(signal: int) -> float:
+    """The bytes a second a transfer is expected to go at on `signal`, in
+    dBm (EXPECTED_RATE)."""
+    (top, most), (bottom, least) = EXPECTED_RATE
+    if signal >= top:
+        return float(most)
+    if signal <= bottom:
+        return float(least)
+    return least + (most - least) * (signal - bottom) / (top - bottom)
+
+
+def too_weak(signal: Any, transfer: Transfer) -> bool:
+    """Whether `signal`, a reading in dBm, is so weak that what `transfer`
+    must send within its timeout (Transfer.guarded) is expected to take more
+    than TRANSFER_SHARE of it: the one reading the run asks about. Every
+    family's, every firmware's. Only a weak reading (weak) can be."""
+    if not weak(signal):
+        return False
+    rate = expected_rate(signal)
+    return rate <= 0 or transfer.guarded / rate > TRANSFER_SHARE * transfer.timeout
+
+
 def note_signal(ctx: Context, signal: int | None, then: list[str],
-                rejoin: Callable[[], Rejoined] | None = None, *, firmware: str) -> int | None:
+                rejoin: Callable[[], Rejoined] | None = None, *, firmware: str,
+                transfer: Callable[[], Transfer]) -> int | None:
     """Say a reading of the device's Wi-Fi signal, as `firmware` (a key of
-    WEAK_SIGNAL_MOVE) reports it, and ask about a weak one. `rejoin`, where
-    the firmware has a way: a weak reading is read again once it has joined
-    the strongest access point by itself, before anyone is asked - a device
+    WEAK_SIGNAL_MOVE) reports it, and ask about one too weak for the
+    firmware transfer that follows (too_weak), which `transfer()` gives -
+    worked out only for a weak reading, as only one can be. `rejoin`, where the
+    firmware has a way: a weak reading is read again once it has joined the
+    strongest access point by itself, before anyone is asked - a device
     stays on the one it joined, far or not - and what helps then is said by
     what the rejoin came to."""
     if signal is not None:
@@ -383,16 +440,29 @@ def note_signal(ctx: Context, signal: int | None, then: list[str],
             if again.signal is not None:
                 output.say(f"Wi-Fi signal at the device, on the strongest access point: {again.signal} dBm.")
                 signal = again.signal
-        warn_if_weak_signal(ctx, signal, then, advice)
+        warn_if_weak_signal(ctx, signal, then, advice, transfer)
     return signal
 
 
-def warn_if_weak_signal(ctx: Context, signal: Any, then: list[str], firmware: str) -> None:
-    """A weak signal, asked about before going on, with what to do about it on
-    `firmware` (a key of WEAK_SIGNAL_MOVE); `then` says what has to join the Wi-Fi on
-    its own afterwards.  Asked once a run: a weak signal agreed to is not
-    asked about again at the next reading."""
-    if not weak(signal):
+# The weak signal's question as a report names it, as each "What now" is
+# named by what it follows, and its answers: stopping, the safe one, is the
+# question's default (warn_if_weak_signal), which Enter alone and an
+# unattended run take.
+WEAK_SIGNAL_QUESTION = "What now, with the device's Wi-Fi signal too weak"
+STOP_HERE = "Stop here"
+PROCEED_ANYWAY = "Proceed anyway"
+
+
+def warn_if_weak_signal(ctx: Context, signal: Any, then: list[str], firmware: str,
+                        transfer: Callable[[], Transfer]) -> None:
+    """A signal too weak for `transfer()` (too_weak), asked about before going
+    on, with what to do about it on `firmware` (a key of WEAK_SIGNAL_MOVE):
+    stop, or proceed anyway, for someone who cannot move the device. `then`
+    says what has to join the Wi-Fi on its own afterwards. Asked once a run:
+    a weak signal agreed to is not asked about again at the next reading.
+    An unattended run, which nobody tells to proceed, stops, as at its other
+    cautious questions."""
+    if not weak(signal) or not too_weak(signal, transfer()):
         return
     if ctx.state.input("weak_signal_agreed"):
         output.say("    The signal is still weak; carrying on, as agreed.")
@@ -403,7 +473,9 @@ def warn_if_weak_signal(ctx: Context, signal: Any, then: list[str], firmware: st
         f"It reports {signal} dBm. {WEAK_SIGNAL_NEARER}", *move,
     ])
     output.log_only(" ".join(then))
-    if not prompts.ask_yes_no("Carry on anyway", default=False):
+    options = [STOP_HERE, PROCEED_ANYWAY]
+    chosen = prompts.ask_choice("What now", options, name=WEAK_SIGNAL_QUESTION, default=options.index(STOP_HERE))
+    if options[chosen] != PROCEED_ANYWAY:
         raise Abort("stopped for a weak Wi-Fi signal; nothing was written")
     ctx.state.set_input("weak_signal_agreed", True)
     output.transient_end()

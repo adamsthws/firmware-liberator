@@ -26,7 +26,7 @@ from tools.espressif.analyze_vendor_ota import WRAPPER_SIZE, analyze
 from tools.espressif import chips
 from tools.espressif.build_vendor_ota import ANNOUNCED_VERSION, DEFAULT_MAX_PAYLOAD_SIZE, announce
 from tools.ewelink.get_device_key import Account, EwelinkError, given_session, login_session, target_id_from_mdns
-from tools.ewelink.ota_push import NOT_SENT, FirmwareServer, deliver, parse_single_range  # noqa: F401  (the server, for its tests)
+from tools.ewelink.ota_push import FIRST_WAIT, NOT_SENT, FirmwareServer, deliver, parse_single_range  # noqa: F401  (the server, for its tests)
 
 
 SAFETY_FLAG = "--i-understand-stock-has-no-automatic-rollback"
@@ -68,7 +68,7 @@ def main():
     target = parser.add_mutually_exclusive_group(required=True)
     target.add_argument("--device-id", help="the device's eWeLink id")
     target.add_argument("--mdns-capture", type=Path, help="an eWeLink discovery report naming the device")
-    parser.add_argument("--wait", type=float, default=120.0)
+    parser.add_argument("--wait", type=float, default=FIRST_WAIT)
     parser.add_argument("--events", type=Path, metavar="FILE",
                         help="the run's events file, for what the send does (autoflash output.EVENTS)")
     parser.add_argument(SAFETY_FLAG, action="store_true")

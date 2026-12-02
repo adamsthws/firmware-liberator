@@ -70,7 +70,8 @@ def step_identify(ctx: Context) -> dict[str, Any]:
     signal = account.account_signal(device)
     join.note_signal(ctx, signal, [
         "Nothing has been written yet. After the conversion the device has to",
-        "rejoin your Wi-Fi on its own; a weak signal makes that less certain."], firmware="sonoff")
+        "rejoin your Wi-Fi on its own; a weak signal makes that less certain."], firmware="sonoff",
+        transfer=lambda: helper_steps.delivery(installer_files(kind, images.installer(kind)[0])))
     return {"stock_version": identity["version"], "model": identity["model"], "product": product,
             "signal_dbm": signal, "firmware_name": name, **official}
 
@@ -98,15 +99,20 @@ def step_push(ctx: Context) -> dict[str, Any]:
     # Espressif route's A5 checks every file it sends: refused after this, it
     # would leave the device on the installer.
     images.image(ctx, runs.run_firmware(ctx.state))
-    container = fota_wrap.wrap(images.as_sent(ctx, "B2", image), name=kind.wrapper_model,
-                               version=images.FOTA_VERSION)
-    # One file, not the two an Espressif device is offered (one for each app
-    # slot): a Beken device has one app, which its bootloader replaces. Its
-    # official file checked again just before it goes, a resumed run too.
-    return {**helper_steps.send_installer(ctx, {"user1.bin": container}, version, announced=images.FOTA_VERSION,
+    files = installer_files(kind, images.as_sent(ctx, "B2", image))
+    container = files["user1.bin"]
+    # Its official file checked again just before it goes, a resumed run too.
+    return {**helper_steps.send_installer(ctx, files, version, announced=images.FOTA_VERSION,
                                           sizes=f"{len(image):,} bytes; {len(container):,} wrapped",
                                           recheck=lambda: images.official(kind, ctx)),
             "firmware": images.INSTALLER, "bytes": len(container)}
+
+
+def installer_files(kind: kinds.Kind, image: bytes) -> dict[str, bytes]:
+    """The installer `image` as the stock updater is offered it (B2): one
+    file, not the two an Espressif device is offered (one for each app
+    slot), as a Beken device has one app, which its bootloader replaces."""
+    return {"user1.bin": fota_wrap.wrap(image, name=kind.wrapper_model, version=images.FOTA_VERSION)}
 
 
 # Whether a push cut off got through: the device answers as the installer.

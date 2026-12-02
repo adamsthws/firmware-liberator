@@ -16,7 +16,7 @@ import functools
 import time
 from typing import Any, Callable, TYPE_CHECKING
 
-from tools.autoflash import account, errors, firewall, helper_protocol, kinds, output, plans, prompts, records
+from tools.autoflash import account, errors, firewall, helper_protocol, join, kinds, output, plans, prompts, records
 from tools.autoflash import run_record, setup_network, testers, unlock, wifi_security
 from tools.autoflash.errors import Abort, StoppedPartWay
 from tools.autoflash.helper_protocol import Helper
@@ -31,6 +31,13 @@ if TYPE_CHECKING:
 
 # The stock updater fetches the file in ranges, at its own pace: a few minutes.
 DELIVERY_WAIT = 300.0
+
+
+def delivery(files: dict[str, bytes]) -> join.Transfer:
+    """send_installer's fetch of `files` - the one the stock updater picks,
+    the largest at most - as a reading of the device's signal before it
+    weighs it (join.note_signal)."""
+    return join.Transfer(max(map(len, files.values())), DELIVERY_WAIT)
 # What the helper is called while Sonoff's firmware installs it (detect.identify's name for it).
 INSTALLER = "installer"
 

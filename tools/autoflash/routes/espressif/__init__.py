@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Any, Callable, TYPE_CHECKING
 
-from tools.autoflash import account, esphome as esphome, kinds
+from tools.autoflash import esphome as esphome, kinds
 from tools.autoflash.device import DeviceError
 from tools.autoflash.errors import Abort
 from tools.autoflash.routes import update
@@ -87,7 +87,7 @@ PREPARE_UPDATE = {"tasmota": tasmota.prepare_update}
 # helper) sent through eWeLink, and the backup read through it.
 COMMON_STEPS: list[tuple[str, str, Callable[[Context], dict[str, Any]]]] = [
     ("A5", "Offline preconditions", bundle.step_check),
-    ("A2", "Discover, metadata and device key", account.step_discover),
+    ("A2", "Discover, metadata and device key", installer.step_discover),
     ("C2", "Stock to recovery bridge", installer.step_bridge),
     ("C3", "Back up the Sonoff firmware", installer.step_backup),
 ]

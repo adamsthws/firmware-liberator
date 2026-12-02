@@ -16,6 +16,13 @@ check.
 
 ## 4.0.0
 
+- A weak Wi-Fi signal no longer stops a run: the tool now goes on at signals
+  well below the -75 dBm at which it used to stop and ask, as conversions
+  have finished at much weaker ones. Only at a very weak signal does it
+  still stop, saying what helps on the firmware the device runs, and the
+  question now offers "Proceed anyway" beside "Stop here", for when you
+  cannot move the device nearer an access point. Enter alone stops, and an
+  unattended run stops there, as before.
 - The relay check waits for the meter to show the switch: where a reading
   still shows the state from before it, the meter is read again for a few
   seconds more, rather than the report saying the meter did not change. A

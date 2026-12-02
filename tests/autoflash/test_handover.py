@@ -2,7 +2,7 @@
 import unittest
 from unittest import mock
 
-from tools.autoflash import errors, failures, handover, output, prompts
+from tools.autoflash import errors, failures, handover, join, output, prompts
 
 
 class ConsentTests(unittest.TestCase):
@@ -164,6 +164,24 @@ class SentAsUpdateTests(unittest.TestCase):
     def test_anything_else_is_none_of_them(self):
         stopped = self.sent(handover.esphome_ota.OTAError("unsupported ESPHome update protocol 9"))
         self.assertNotIsInstance(stopped, handover.UpdateFailed)
+
+
+class EsphomeUpdateTransferTests(unittest.TestCase):
+    """An update sent to ESPHome as a reading of the signal weighs it: ESPHome
+    gives it up only after a silence, so one block, not the whole."""
+
+    def test_its_whole_size_guarded_block_by_block(self):
+        transfer = handover.esphome_update(1_700_000)
+        self.assertEqual(transfer.size, 1_700_000)
+        self.assertEqual(transfer.timeout, handover.esphome_ota.DEVICE_DATA_TIMEOUT)
+        self.assertEqual(transfer.guarded, handover.esphome_ota.BLOCK)
+
+    def test_a_weak_reading_goes_on_unless_almost_nothing_gets_through(self):
+        transfer = handover.esphome_update(1_700_000)
+        for signal in (-76, -90, -96, -99):
+            with self.subTest(signal=signal):
+                self.assertFalse(join.too_weak(signal, transfer))
+        self.assertTrue(join.too_weak(-100, transfer))
 
 
 if __name__ == "__main__":

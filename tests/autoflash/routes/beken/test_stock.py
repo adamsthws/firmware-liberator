@@ -101,7 +101,7 @@ class FromStockTests(unittest.TestCase):
             self.assertEqual(OFFERED_LATEST(ctx, identity), {"problem": "EwelinkError"})
 
     def test_b1_reads_the_wifi_signal_the_device_gave_ewelink_and_asks_about_a_weak_one(self):
-        for rssi, asked in ((-61, False), (-85, True)):
+        for rssi, asked in ((-61, False), (-85, False), (-100, True)):
             with tempfile.TemporaryDirectory() as tmp:
                 ctx = a_context(tmp)
                 device = dict(self.DEVICE, params={"fwVersion": "1.0.2", "rssi": rssi})
@@ -112,13 +112,29 @@ class FromStockTests(unittest.TestCase):
                             mock.patch.object(stock.join.prompts, "section"), \
                             mock.patch.object(stock.join.output, "transient_begin"), \
                             mock.patch.object(stock.join.output, "transient_end"), \
-                            mock.patch.object(stock.join.prompts, "ask_yes_no", return_value=False) as question:
+                            mock.patch.object(stock.join.prompts, "ask_choice", return_value=0) as question:
                         if asked:
                             with self.assertRaisesRegex(errors.Abort, "weak Wi-Fi signal; nothing was written"):
                                 stock.step_identify(ctx)
                         else:
                             self.assertEqual(stock.step_identify(ctx)["signal_dbm"], rssi)
                 self.assertEqual(question.called, asked)
+
+    def test_b1_weighs_a_weak_signal_against_the_installer_s_fetch_through_ewelink(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ctx = a_context(tmp)
+            device = dict(self.DEVICE, params={"fwVersion": "1.0.2", "rssi": -82})
+            ctx.account_devices = lambda: [device]
+            with mock.patch.object(records, "DEVICES", Path(tmp) / "devices"), \
+                    mock.patch.object(records, "CAPTURES", Path(tmp)):
+                records.remember_device(MAC, ewelink_id="1001234abc")
+                with mock.patch.object(stock.prompts, "section"), mock.patch.object(stock.join.output, "say"), \
+                        mock.patch.object(stock.join, "warn_if_weak_signal") as weighed:
+                    stock.step_identify(ctx)
+                kind = kinds.of_run(ctx.state)
+                container = stock.installer_files(kind, stock.images.installer(kind)[0])["user1.bin"]
+                self.assertEqual(weighed.call_args.args[4](),
+                                 stock.join.Transfer(len(container), stock.helper_steps.DELIVERY_WAIT))
 
     def test_b2_wraps_the_image_and_sends_it_through_ewelink(self):
         with tempfile.TemporaryDirectory() as tmp:

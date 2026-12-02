@@ -111,9 +111,13 @@ each new firmware reads them from there.
 
 Each new firmware has to join your Wi-Fi again, which a weak signal makes
 less certain. So the tool reads the signal as early as the device can report
-it, and again later ([on a converted device](#the-wi-fi-signal)). Below
--75 dBm it suggests moving the device nearer an access point and asks, once
-in a run, whether to carry on; the run's report gives the lowest reading.
+it, and again later ([on a converted device](#the-wi-fi-signal)). A weak
+signal alone does not stop the run: only at a very weak one, too weak for
+the firmware it sends next to arrive in good time
+([how weak](technical-details.md#how-weak-a-signal-stops-a-run)), does it
+suggest moving the device nearer an access point, and ask, once in a run,
+whether to stop there or proceed anyway. The run's report gives the lowest
+reading.
 
 ## The run, step by step
 
@@ -638,19 +642,19 @@ without a reading.
 
 A device moved nearer an access point stays on the one it joined, however
 far, until it starts again: where your Wi-Fi has several access points under
-one name, the message at a weak reading says what helps on the firmware the
+one name, the message at a very weak reading says what helps on the firmware the
 device runs (`WEAK_SIGNAL_MOVE` in `tools/autoflash/join.py`). ESPHome
 switched off and on joins the strongest; Sonoff's firmware and OpenBeken look
 for your Wi-Fi afresh, though whether they choose the strongest is not known.
 Tasmota joins the one it joined last however it starts, so the tool restarts
-it itself at a weak reading, set for that start to scan for the strongest
-(`SCAN_AT_START` in `tools/autoflash/routes/espressif/tasmota.py`), and reads
-the signal again before you are asked. A Tasmota set so joins only a network
-its scan finds, and that scan leaves out a hidden one, so the tool first asks
-Tasmota for a scan of its own: where your Wi-Fi is not in it, Tasmota is not
-restarted, and you are asked as for any other firmware, the message saying
-why. Still weak once Tasmota has joined the strongest, the message says that
-only moving it helps. Where the tool turned the setting on for that restart,
+it itself at a weak reading (`WEAK_SIGNAL_DBM`), set for that start to scan for
+the strongest (`SCAN_AT_START` in `tools/autoflash/routes/espressif/tasmota.py`),
+and reads the signal again before it would ask you anything. A Tasmota set so
+joins only a network its scan finds, and that scan leaves out a hidden one, so
+the tool first asks Tasmota for a scan of its own: where your Wi-Fi is not in
+it, Tasmota is not restarted, and a very weak reading is asked about as for
+any other firmware, the message saying why. Still very weak once Tasmota has
+joined the strongest, the message says that only moving it helps. Where the tool turned the setting on for that restart,
 or may have, Tasmota not saying once it was set, it turns it off again once
 Tasmota answers; if it cannot, it says so. The Tasmota the tool
 installs keeps that setting on where its scan finds your Wi-Fi

@@ -595,10 +595,11 @@ def put_back_off(ctx: Context, back: bool, sure: bool = True, timeout: float | N
     ctx.state.capture("scan_at_start_left_on", True)
 
 
-def signal_leaving(ctx: Context) -> int | None:
-    """The Wi-Fi signal the Tasmota being left reports, said, and a weak one
-    asked about once Tasmota has joined the strongest access point where it
-    can (rejoin): L2 on every route from Tasmota, before anything is
+def signal_leaving(ctx: Context, size: Callable[[], int]) -> int | None:
+    """The Wi-Fi signal the Tasmota being left reports, said, and one too
+    weak for the upload of `size()` bytes that follows asked about once Tasmota
+    has joined the strongest access point where it can (rejoin): L2 on
+    every route from Tasmota, before anything is
     written. None where it says none - Tasmota minimal has no Status command
     - and the run goes on, as it does where ESPHome says none; None, unread,
     from Tasmota's safeboot, which has no Wi-Fi status to give, nor a
@@ -612,7 +613,7 @@ def signal_leaving(ctx: Context) -> int | None:
     return join.note_signal(ctx, signal, [
         "From here the installer, and each firmware after it, has to join",
         "your Wi-Fi on its own, and a weak signal makes that less certain."],
-        rejoin=lambda: rejoin(ctx), firmware="tasmota")
+        rejoin=lambda: rejoin(ctx), firmware="tasmota", transfer=lambda: resend.to_tasmota(size()))
 
 
 def step_configure(ctx: Context) -> dict[str, Any]:

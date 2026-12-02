@@ -53,15 +53,32 @@ class Chip:
         from tools.autoflash import records
         return records.CAPTURES / self.bundle / name
 
-    def bridge_app(self) -> bytes:
-        """The bridge's app, as firmware.json pins it: published wrapped for the
-        S60 on the ESP32-C3 (.ota), bare on the others. Raises ValueError for
-        a file that is not the one pinned."""
+    def _bridge_pin(self) -> tuple[dict[str, Any], bool]:
+        """The bridge's pin, and whether its file is published wrapped for the
+        S60 on the ESP32-C3 (.ota) rather than bare, as on the others. Raises
+        ValueError where firmware.json pins no single file for it (the
+        ESP8266's is a file for each of its links)."""
         pin = self.pin("bridge")
+        if not isinstance(pin.get("file"), str) or not isinstance(pin.get("size"), int):
+            raise ValueError(f"artifacts/firmware.json pins no single bridge file for the {self.label}")
+        return pin, pin["file"].endswith(".ota")
+
+    def bridge_app(self) -> bytes:
+        """The bridge's app, as firmware.json pins it (_bridge_pin), unwrapped.
+        Raises ValueError for a file that is not the one pinned."""
+        pin, wrapped = self._bridge_pin()
         data = (ROOT / pin["file"]).read_bytes()
         if hashlib.sha256(data).hexdigest() != pin["sha256"]:
             raise ValueError(f"{pin['file']} is not the file firmware.json pins")
-        return data[WRAPPER_SIZE:] if pin["file"].endswith(".ota") else data
+        return data[WRAPPER_SIZE:] if wrapped else data
+
+    def bridge_size(self) -> int:
+        """How many bytes the bridge's app is once wrapped for a device's stock
+        updater, from its pin alone, nothing read: the pinned file's size,
+        the wrapper's added where the app is pinned bare. Raises ValueError
+        as _bridge_pin does."""
+        pin, wrapped = self._bridge_pin()
+        return pin["size"] + (0 if wrapped else WRAPPER_SIZE)
 
 
 ESP32C3 = Chip("esp32c3", "ESP32-C3", 5, 0x0, "tasmota32c3", "safeboot-recovery-migration", 4,
