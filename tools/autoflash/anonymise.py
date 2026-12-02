@@ -8,13 +8,21 @@ own field, whatever its length (star_field), notes it in a Taken - with what
 replaces it, a made-up value of its shape (made_up) or stars - and then
 replace_taken replaces every other copy of it throughout the flash, in every
 form it may be kept in (text_forms, mac_forms), and every Wi-Fi key made
-from a password it took (pmks). Nothing in the firmware's own code (Taken.kept)
+from a password it took (pmks). A made-up value keeps the first character
+of the value it replaces (made_up), so a device id still reads as the kind
+it is (10000...): one character, the same for every device of a kind, is
+all it gives away. Nothing in the firmware's own code (Taken.kept)
 is changed: a value found there is the firmware's.
 
 The rule for a short value is the same in every family: taken out of its own
 field always, but looked for anywhere else only at MIN_LEN or more, and not
 one byte over and over (sweeps), as such a value turns up by chance in bytes
-that are not it, which would be spoilt.
+that are not it, which would be spoilt. Within a longer base64 text
+(base64_within) the shortest is longer: what a value alone decides there
+must be MIN_BASE64_WITHIN characters, so one of 4 or 5 bytes has no form
+within such a text, and one of 6 only where it starts a group of three
+bytes. By design: a shorter part turns up by chance in any base64 text.
+Each is still looked for as its own base64.
 
 Then check searches every file a readout would send for every value taken
 out, in all those forms, outside the firmware's code; with the family's own
@@ -94,11 +102,39 @@ def escaped(value: bytes) -> bytes:
     return json.dumps(value.decode("utf-8", "replace"))[1:-1].encode()
 
 
+# The shortest part of a longer base64 text that a value alone decides, for
+# it to be looked for there (base64_within): 8 characters, 48 bits, never
+# found by chance; a value too short for that at an alignment is looked for
+# there only as its own base64 (text_forms).
+MIN_BASE64_WITHIN = 8
+
+
+def base64_within(value: bytes) -> list[bytes]:
+    """`value` as it is within a longer base64 text - a record kept as text,
+    say, its prefix lost - at each of the three places it can start in a
+    group of three bytes, in either alphabet (standard, then URL-safe): the
+    characters it alone decides, those holding bits of the bytes either side
+    of it left out. The same order and lengths for any value of a length,
+    so one's replace another's one for one; at an alignment whose part is
+    shorter than MIN_BASE64_WITHIN, none."""
+    forms = []
+    for encode in (base64.b64encode, base64.urlsafe_b64encode):
+        for align in range(3):
+            first = -(-8 * align // 6)                   # the first character all of whose bits are the value's
+            last = 8 * (align + len(value)) // 6         # past the last one
+            text = encode(bytes(align) + value + bytes(2))[first:last]
+            if len(text) >= MIN_BASE64_WITHIN:
+                forms.append(text)
+    return forms
+
+
 def text_forms(value: bytes) -> list[bytes]:
     """Every form a text value is kept in: as it is, JSON-escaped, hex in
-    either case and base64. The same order for any value, so one's forms
-    replace another's one for one."""
-    return [value, escaped(value), value.hex().encode(), value.hex().upper().encode(), base64.b64encode(value)]
+    either case, base64, and within a longer base64 text (base64_within).
+    The same order for any value of a length, so one's forms replace
+    another's one for one."""
+    return [value, escaped(value), value.hex().encode(), value.hex().upper().encode(), base64.b64encode(value),
+            *base64_within(value)]
 
 
 def mac_bytes(text: str) -> bytes | None:
@@ -137,14 +173,16 @@ class Taken:
     after it: each value's bytes and what replaces them, by what it is
     (never shown); the MACs; what was taken out whole, as it was; and where
     the firmware's own code is in the flash, never changed or searched."""
-    values: dict[bytes, tuple[bytes, str]] = field(default_factory=dict)
-    macs: dict[bytes, bytes] = field(default_factory=dict)
+    # What it holds is the owner's: never in its repr, so never in a
+    # traceback or a log line that prints one.
+    values: dict[bytes, tuple[bytes, str]] = field(default_factory=dict, repr=False)
+    macs: dict[bytes, bytes] = field(default_factory=dict, repr=False)
     # Every Wi-Fi network's name and password taken out, however short, for
     # their PMKs (pmks): 32 bytes, never found by chance.
-    names: set[bytes] = field(default_factory=set)
-    passwords: set[bytes] = field(default_factory=set)
+    names: set[bytes] = field(default_factory=set, repr=False)
+    passwords: set[bytes] = field(default_factory=set, repr=False)
     # Taken out whole (an ESP8266 store's record as it was), by what it is.
-    whole: dict[bytes, str] = field(default_factory=dict)
+    whole: dict[bytes, str] = field(default_factory=dict, repr=False)
     kept: list[range] = field(default_factory=list)
     # The family's own searches of the flash, each naming what it finds.
     checks: list[Callable[[bytes], Iterable[str]]] = field(default_factory=list)

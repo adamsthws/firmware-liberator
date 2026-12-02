@@ -63,7 +63,8 @@ check.
   ([readouts](docs/readouts.md#what-is-taken-out)).
 - A readout of an ESP32 or Beken device is searched before it goes, as an
   S20's is, for your Wi-Fi and the device's eWeLink identity in every form
-  the tool knows - JSON-escaped, hex and base64 too - in every file it
+  the tool knows - JSON-escaped, hex and base64 too, on its own or within
+  longer base64 text, wherever in it it starts - in every file it
   sends: one with anything left is not sent, and the device is back on its
   Sonoff firmware by then. Every other copy of those values is taken out in
   each of those forms, and of the device's eWeLink ID wherever it is. A
