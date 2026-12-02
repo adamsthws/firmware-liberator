@@ -316,20 +316,38 @@ class FromTasmotaTests(SonoffBackTestCase):
         self.answering(-89)
         with mock.patch.object(sonoff.espressif_tasmota, "rejoin",
                                return_value=join.Rejoined(-61, "tasmota-rejoined")) as rejoined, \
-                mock.patch.object(join.prompts, "ask_yes_no") as asked:
+                mock.patch.object(join.prompts, "ask_choice") as asked:
             self.assertEqual(sonoff.step_helper_from_tasmota(self.ctx)["signal_dbm"], -61)
         rejoined.assert_called_once_with(self.ctx)
         asked.assert_not_called()
         self.ctx.device.upload_image.assert_called_once()
 
-    def test_a_weak_signal_its_own_scan_misses_is_not_restarted_and_is_asked_about(self):
+    def test_a_weak_signal_its_own_scan_misses_is_not_restarted_and_goes_on(self):
         # A hidden network: SetOption56 on, Tasmota would never join it again.
+        # Not too weak for the installer's upload: nobody is asked.
         self.answering(-89, scan=("neighbours-wifi",))
+        with mock.patch.object(join.prompts, "ask_choice") as asked, \
+                mock.patch.object(sonoff, "installer_size", return_value=305_000), \
+                mock.patch.object(sonoff.espressif_tasmota.restart, "restart_tasmota") as restarted:
+            self.assertEqual(sonoff.step_helper_from_tasmota(self.ctx)["signal_dbm"], -89)
+        restarted.assert_not_called()
+        asked.assert_not_called()
+        self.ctx.device.upload_image.assert_called_once()
+
+    def test_a_signal_too_weak_for_the_installer_s_upload_is_asked_about(self):
+        # Weighed against what L2 uploads, in the time Tasmota is given to take it.
+        self.answering(-99, scan=("neighbours-wifi",))
+        weighed = []
+        too_weak = join.too_weak
         with mock.patch.object(join.prompts, "section"), \
-                mock.patch.object(join.prompts, "ask_yes_no", return_value=False), \
+                mock.patch.object(sonoff, "installer_size", return_value=305_000), \
+                mock.patch.object(join, "too_weak", side_effect=lambda signal, transfer: (
+                    weighed.append(transfer), too_weak(signal, transfer))[1]), \
+                mock.patch.object(join.prompts, "ask_choice", return_value=0), \
                 mock.patch.object(sonoff.espressif_tasmota.restart, "restart_tasmota") as restarted, \
                 self.assertRaisesRegex(errors.Abort, "weak Wi-Fi signal; nothing was written"):
             sonoff.step_helper_from_tasmota(self.ctx)
+        self.assertEqual(weighed, [join.Transfer(305_000, resend.ANSWER_WITHIN)])
         restarted.assert_not_called()
         self.assertNotIn(mock.call("SetOption56 1"), self.ctx.device.command.call_args_list)
         sonoff.handover.consent_to_leave.assert_not_called()
@@ -581,14 +599,23 @@ class FromESPHomeTests(SonoffBackTestCase):
             sonoff.step_helper_from_esphome(self.ctx)
         self.assertEqual(sent.call_count, resend.SENDS)
 
-    def test_a_weak_signal_is_asked_about_before_anything_is_sent(self):
-        sonoff.onward.esphome.signal.return_value = -82
+    def test_a_signal_too_weak_is_asked_about_before_anything_is_sent(self):
+        # Weighed against the installer sent as an update, in ESPHome's time:
+        # each block of it, so asked about only where almost nothing gets through.
+        sonoff.onward.esphome.signal.return_value = -100
+        weighed = []
+        too_weak = join.too_weak
         with mock.patch.object(sonoff.unlock, "unlock_esphome"), \
                 mock.patch.object(sonoff.handover, "send_as_esphome_update") as sent, \
+                mock.patch.object(sonoff, "installer_size", return_value=305_000), \
+                mock.patch.object(join, "too_weak", side_effect=lambda signal, transfer: (
+                    weighed.append(transfer), too_weak(signal, transfer))[1]), \
                 mock.patch.object(join.prompts, "section"), \
-                mock.patch.object(join.prompts, "ask_yes_no", return_value=False), \
+                mock.patch.object(join.prompts, "ask_choice", return_value=0), \
                 self.assertRaisesRegex(errors.Abort, "weak Wi-Fi signal"):
             sonoff.step_helper_from_esphome(self.ctx)
+        self.assertEqual(weighed, [join.Transfer(305_000, handover.esphome_ota.DEVICE_DATA_TIMEOUT,
+                                                 chunk=handover.esphome_ota.BLOCK)])
         sonoff.handover.consent_to_leave.assert_not_called()
         sent.assert_not_called()
 

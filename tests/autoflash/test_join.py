@@ -13,50 +13,103 @@ from tools.autoflash import device, errors, hostsys, join, output, prompts, rout
 from tools.autoflash.state import DONE, RunState
 
 
+# The installer's fetch on an S60 (installer.bridge_transfer): its size, and
+# the time the device has to fetch it.
+S60_INSTALLER = join.Transfer(670_164, 120.0)
+# Readings by what they come to for it: moderately weak, gone on with; too
+# weak for it, asked about.
+MODERATE, VERY_WEAK = -82, -99
+
+
 class WeakSignalTests(unittest.TestCase):
-    """A reading of the device's Wi-Fi signal: a weak one is asked about
-    before anything is written, as what comes next joins on its own."""
+    """A reading of the device's Wi-Fi signal: one too weak for the transfer
+    that follows is asked about before anything is written, with a choice
+    to proceed anyway; a merely weak one is gone on with."""
 
     def setUp(self):
         for patch in (mock.patch.object(output, "say"), mock.patch.object(prompts, "section"),
                       mock.patch.object(output, "transient_begin"), mock.patch.object(output, "transient_end")):
             patch.start()
             self.addCleanup(patch.stop)
-        self.ctx = SimpleNamespace(state=SimpleNamespace(input=lambda key: None, set_input=lambda key, value: None))
+        self.agreed = {}
+        self.ctx = SimpleNamespace(state=SimpleNamespace(input=self.agreed.get, set_input=self.agreed.__setitem__))
 
-    def test_a_weak_signal_needs_a_deliberate_yes(self):
-        with mock.patch.object(prompts, "ask_yes_no", return_value=False), \
-                self.assertRaisesRegex(errors.Abort, "weak Wi-Fi signal"):
-            join.note_signal(self.ctx, -82, ["then"], firmware="sonoff")
-        with mock.patch.object(prompts, "ask_yes_no", return_value=True):
-            self.assertEqual(join.note_signal(self.ctx, -82, ["then"], firmware="sonoff"), -82)
+    def choose(self, option):
+        """ask_choice answering `option`, by its words."""
+        return mock.patch.object(prompts, "ask_choice", side_effect=lambda question, options, **_: options.index(option))
 
-    def test_weak_is_below_minus_75_dbm(self):
-        with mock.patch.object(prompts, "ask_yes_no", return_value=True) as asked:
-            join.warn_if_weak_signal(self.ctx, -75, ["then"], "sonoff")
-            asked.assert_not_called()
-            join.warn_if_weak_signal(self.ctx, -76, ["then"], "sonoff")
-            asked.assert_called_once()
+    def note(self, signal, firmware="sonoff", **kwargs):
+        return join.note_signal(self.ctx, signal, ["then"], firmware=firmware, transfer=lambda: S60_INSTALLER,
+                                **kwargs)
 
-    def test_an_unattended_run_stops_at_a_weak_signal(self):
-        with mock.patch.object(prompts, "UNATTENDED", True), mock.patch.object(prompts, "answered_unattended"), \
-                self.assertRaisesRegex(errors.Abort, "weak Wi-Fi signal"):
-            join.warn_if_weak_signal(self.ctx, -82, ["then"], "sonoff")
-
-    def test_no_reading_is_no_question(self):
-        with mock.patch.object(prompts, "ask_yes_no") as asked:
-            self.assertIsNone(join.note_signal(self.ctx, None, ["then"], firmware="sonoff"))
+    def test_a_moderately_weak_signal_is_gone_on_with_unasked(self):
+        with mock.patch.object(prompts, "ask_choice") as asked:
+            self.assertEqual(self.note(MODERATE), MODERATE)
         asked.assert_not_called()
 
-    def test_it_says_what_helps_on_the_firmware_it_runs(self):
-        # Moved, it stays on the far access point it joined (issue #26).
+    def test_a_very_weak_signal_offers_to_proceed_anyway_or_stop_stopping_by_default(self):
+        with mock.patch.object(prompts, "ask_choice", return_value=0) as asked, \
+                self.assertRaisesRegex(errors.Abort, "weak Wi-Fi signal; nothing was written"):
+            self.note(VERY_WEAK)
+        question, options = asked.call_args.args
+        self.assertEqual(options, ["Stop here", "Proceed anyway"])
+        # Enter alone stops: the safe answer, as the question shows.
+        self.assertEqual(asked.call_args.kwargs["default"], options.index("Stop here"))
+        # A "What now" as the others are, named by what it follows.
+        self.assertEqual(question, "What now")
+        self.assertEqual(asked.call_args.kwargs["name"], "What now, with the device's Wi-Fi signal too weak")
+        self.assertEqual(self.agreed, {})
+
+    def test_proceed_anyway_goes_on_and_is_not_asked_again_in_the_run(self):
+        with self.choose("Proceed anyway"):
+            self.assertEqual(self.note(VERY_WEAK), VERY_WEAK)
+        self.assertEqual(self.agreed, {"weak_signal_agreed": True})
+        with mock.patch.object(prompts, "ask_choice") as asked:
+            self.note(VERY_WEAK - 1)
+        asked.assert_not_called()
+
+    def test_an_unattended_run_stops_at_a_signal_too_weak_and_says_so(self):
+        with mock.patch.object(prompts, "UNATTENDED", True), \
+                mock.patch.object(prompts, "answered_unattended") as answered, \
+                mock.patch.object(prompts, "_emit"), \
+                mock.patch.object(prompts, "_raw", side_effect=AssertionError("asked")), \
+                self.assertRaisesRegex(errors.Abort, "weak Wi-Fi signal"):
+            self.note(VERY_WEAK)
+        answered.assert_called_once_with("What now [1]", "Stop here")
+
+    def test_an_unattended_run_goes_on_at_a_moderately_weak_signal(self):
+        with mock.patch.object(prompts, "UNATTENDED", True), mock.patch.object(prompts, "answered_unattended") as said:
+            self.assertEqual(self.note(MODERATE), MODERATE)
+        said.assert_not_called()
+
+    def test_the_transfer_is_worked_out_only_for_a_weak_reading(self):
+        # Only a weak one can be too weak: a good reading loads no image.
+        transfer = mock.Mock(return_value=S60_INSTALLER)
+        join.note_signal(self.ctx, join.WEAK_SIGNAL_DBM, ["then"], firmware="sonoff", transfer=transfer)
+        transfer.assert_not_called()
+        join.note_signal(self.ctx, MODERATE, ["then"], firmware="sonoff", transfer=transfer)
+        transfer.assert_called_once_with()
+
+    def test_no_reading_is_no_question(self):
+        with mock.patch.object(prompts, "ask_choice") as asked:
+            self.assertIsNone(self.note(None))
+        asked.assert_not_called()
+
+    def test_it_says_what_helps_on_the_firmware_it_runs_and_never_why_it_asks(self):
+        # Moved, it stays on the far access point it joined (issue #26). The
+        # rule it asks by is the tool's, not the person's to weigh.
         for firmware, move in join.WEAK_SIGNAL_MOVE.items():
-            with self.subTest(firmware), mock.patch.object(prompts, "ask_yes_no", return_value=True):
+            with self.subTest(firmware), self.choose("Proceed anyway"):
+                self.agreed.clear()
                 prompts.section.reset_mock()
-                join.warn_if_weak_signal(self.ctx, -89, ["then"], firmware)
-                (lines,) = [call.args[1] for call in prompts.section.call_args_list]
-                self.assertEqual(lines, [f"It reports -89 dBm. {join.WEAK_SIGNAL_NEARER}", *move])
+                join.warn_if_weak_signal(self.ctx, -99, ["then"], firmware, lambda: S60_INSTALLER)
+                (title, lines) = [call.args for call in prompts.section.call_args_list][0]
+                self.assertEqual(title, "The device's Wi-Fi signal is weak")
+                self.assertEqual(lines, [f"It reports -99 dBm. {join.WEAK_SIGNAL_NEARER}", *move])
                 self.assertLessEqual(max(map(len, lines)), 76, "a row the screen would wrap")
+                said = " ".join(lines).lower()
+                for word in ("timeout", "half", "50", "%", "second", "throughput", "rate"):
+                    self.assertNotIn(word, said)
 
     def test_switching_off_and_on_is_advised_only_where_it_helps(self):
         # Tasmota rejoins the access point it joined last however it starts;
@@ -70,34 +123,40 @@ class WeakSignalTests(unittest.TestCase):
         self.assertEqual([firmware for firmware, text in said.items() if "joins the strongest" in text], ["esphome"])
 
     def test_a_weak_reading_is_read_again_once_rejoined(self):
+        # Rejoining the strongest asks nothing of anyone: it is done at a
+        # merely weak reading.
         rejoin = mock.Mock(return_value=join.Rejoined(-60, "tasmota-rejoined"))
-        with mock.patch.object(prompts, "ask_yes_no") as asked:
-            self.assertEqual(join.note_signal(self.ctx, -89, ["then"], rejoin=rejoin, firmware="tasmota"), -60)
+        with mock.patch.object(prompts, "ask_choice") as asked:
+            self.assertEqual(self.note(MODERATE, "tasmota", rejoin=rejoin), -60)
         rejoin.assert_called_once_with()
         asked.assert_not_called()
 
-    def test_still_weak_once_rejoined_it_is_asked_about(self):
-        with mock.patch.object(prompts, "ask_yes_no", return_value=False) as asked, \
-                self.assertRaisesRegex(errors.Abort, "weak Wi-Fi signal"):
-            join.note_signal(self.ctx, -89, ["then"], rejoin=lambda: join.Rejoined(-94, "tasmota-rejoined"),
-                             firmware="tasmota")
+    def test_still_too_weak_once_rejoined_it_is_asked_about(self):
+        with self.choose("Stop here") as asked, self.assertRaisesRegex(errors.Abort, "weak Wi-Fi signal"):
+            self.note(-89, "tasmota", rejoin=lambda: join.Rejoined(VERY_WEAK, "tasmota-rejoined"))
         asked.assert_called_once()
-        with mock.patch.object(prompts, "ask_yes_no", return_value=True):
-            self.assertEqual(join.note_signal(self.ctx, -89, ["then"], rejoin=lambda: join.Rejoined(None, "tasmota"),
-                                              firmware="tasmota"), -89)
+        with self.choose("Proceed anyway"):
+            self.assertEqual(self.note(VERY_WEAK, "tasmota", rejoin=lambda: join.Rejoined(None, "tasmota")),
+                             VERY_WEAK)
+
+    def test_weak_once_rejoined_but_not_too_weak_it_goes_on(self):
+        with mock.patch.object(prompts, "ask_choice") as asked:
+            self.assertEqual(self.note(-89, "tasmota", rejoin=lambda: join.Rejoined(-88, "tasmota-rejoined")), -88)
+        asked.assert_not_called()
 
     def advice(self, rejoined):
         """What the weak signal's question says once the rejoin came to `rejoined`."""
         prompts.section.reset_mock()
-        with mock.patch.object(prompts, "ask_yes_no", return_value=True):
-            join.note_signal(self.ctx, -89, ["then"], rejoin=lambda: rejoined, firmware="tasmota")
+        self.agreed.clear()
+        with self.choose("Proceed anyway"):
+            self.note(VERY_WEAK, "tasmota", rejoin=lambda: rejoined)
         (lines,) = [call.args[1] for call in prompts.section.call_args_list]
         return lines[1:]
 
     def test_still_weak_once_rejoined_it_says_so_not_to_run_again_for_a_rejoin(self):
         # Restarted onto the strongest it finds: running again for a restart
         # gains nothing; moving it does.
-        self.assertEqual(self.advice(join.Rejoined(-88, "tasmota-rejoined")),
+        self.assertEqual(self.advice(join.Rejoined(VERY_WEAK, "tasmota-rejoined")),
                          list(join.WEAK_SIGNAL_MOVE["tasmota-rejoined"]))
 
     def test_not_rejoined_as_its_scan_misses_the_network_it_says_why(self):
@@ -136,10 +195,78 @@ class WeakSignalTests(unittest.TestCase):
 
     def test_a_good_or_agreed_signal_is_not_rejoined(self):
         rejoin = mock.Mock(return_value=join.Rejoined(-50, "tasmota-rejoined"))
-        join.note_signal(self.ctx, -60, ["then"], rejoin=rejoin, firmware="tasmota")
-        agreed = SimpleNamespace(state=SimpleNamespace(input=lambda key: key == "weak_signal_agreed"))
-        join.note_signal(agreed, -89, ["then"], rejoin=rejoin, firmware="tasmota")
+        self.note(-60, "tasmota", rejoin=rejoin)
+        self.agreed["weak_signal_agreed"] = True
+        self.note(-89, "tasmota", rejoin=rejoin)
         rejoin.assert_not_called()
+
+
+class TooWeakTests(unittest.TestCase):
+    """Whether a reading is too weak for the transfer that follows: the
+    transfer expected to take more than half the time allowed it, at the
+    rate expected on that signal (join.EXPECTED_RATE)."""
+
+    def test_the_rate_holds_down_to_the_weakest_reading_seen_then_falls_to_none(self):
+        self.assertEqual(join.expected_rate(-40), 20_000)
+        self.assertEqual(join.expected_rate(-96), 20_000)
+        self.assertEqual(join.expected_rate(-98), 10_000)
+        self.assertEqual(join.expected_rate(-100), 0)
+        self.assertEqual(join.expected_rate(-110), 0)
+
+    def test_too_weak_where_the_expected_time_is_over_half_the_timeout(self):
+        # 20 kB/s expected at -96 dBm: 600 kB takes 30 s.
+        self.assertFalse(join.too_weak(-96, join.Transfer(600_000, 60.0)))
+        self.assertFalse(join.too_weak(-96, join.Transfer(600_000, 61.0)))
+        self.assertTrue(join.too_weak(-96, join.Transfer(600_001, 60.0)))
+        # 10 kB/s at -98: the same 600 kB takes 60 s.
+        self.assertTrue(join.too_weak(-98, join.Transfer(600_000, 119.0)))
+        self.assertFalse(join.too_weak(-98, join.Transfer(600_000, 120.0)))
+
+    def test_a_bigger_transfer_or_a_shorter_timeout_asks_at_a_stronger_signal(self):
+        def first_asked(transfer):
+            return next(signal for signal in range(-50, -120, -1) if join.too_weak(signal, transfer))
+        small, large = join.Transfer(300_000, 120.0), join.Transfer(1_000_000, 120.0)
+        self.assertGreater(first_asked(large), first_asked(small))
+        self.assertGreater(first_asked(join.Transfer(300_000, 60.0)), first_asked(small))
+
+    def test_a_deadline_guards_the_whole_a_stall_limit_each_chunk(self):
+        self.assertEqual(join.Transfer(600_000, 60.0).guarded, 600_000)
+        self.assertEqual(join.Transfer(600_000, 60.0, chunk=8192).guarded, 8192)
+        # A transfer smaller than its chunk has only itself to send.
+        self.assertEqual(join.Transfer(4096, 60.0, chunk=8192).guarded, 4096)
+
+    def test_a_stall_limit_weighs_the_chunk_against_the_timeout_as_a_deadline_weighs_the_whole(self):
+        # 20 kB/s at -96 dBm: 600 kB in 30 s, half of 60 s.
+        self.assertFalse(join.too_weak(-96, join.Transfer(2_000_000, 60.0, chunk=600_000)))
+        self.assertTrue(join.too_weak(-96, join.Transfer(2_000_000, 60.0, chunk=600_001)))
+
+    def test_a_large_transfer_under_a_stall_limit_asks_only_where_almost_nothing_gets_through(self):
+        # 2 MB against 105 s as a deadline asks at every weak reading; as a
+        # stall limit on each 8 kB, only where the rate expected nears none.
+        whole, stalled = join.Transfer(2_000_000, 105.0), join.Transfer(2_000_000, 105.0, chunk=8192)
+        for signal in (-76, -90, -96, -99):
+            with self.subTest(signal=signal):
+                self.assertTrue(join.too_weak(signal, whole))
+                self.assertFalse(join.too_weak(signal, stalled))
+        self.assertTrue(join.too_weak(-100, stalled))
+
+    def test_no_signal_is_heard_at_all_below_the_last_point(self):
+        self.assertTrue(join.too_weak(-100, join.Transfer(1, 3600.0)))
+
+    def test_the_old_threshold_and_much_weaker_go_on_for_every_route_s_transfer(self):
+        # Readings conversions finished at, down to -96 dBm, go on unasked.
+        for transfer in (S60_INSTALLER, join.Transfer(376_000, 300.0), join.Transfer(1_020_000, 105.0)):
+            for signal in (-75, -76, -82, -90, -96):
+                with self.subTest(transfer=transfer, signal=signal):
+                    self.assertFalse(join.too_weak(signal, transfer))
+
+    def test_no_reading_or_not_a_number_is_never_too_weak(self):
+        for signal in (None, "weak", -99.0):
+            self.assertFalse(join.too_weak(signal, S60_INSTALLER))
+
+    def test_weak_for_a_rejoin_is_still_below_minus_75_dbm(self):
+        self.assertFalse(join.weak(-75))
+        self.assertTrue(join.weak(-76))
 
 
 class DeviceFinderTests(unittest.TestCase):

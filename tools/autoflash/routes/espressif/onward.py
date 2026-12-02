@@ -150,9 +150,16 @@ def published_helper(ctx: Context, found: Helper) -> bool:
     return start is not None and found.sha256(start, len(published)) == plans.sha256(published)
 
 
-def esphome_signal(ctx: Context) -> int | None:
+def helper_size(ctx: Context) -> int:
+    """How many bytes a move sends with the helper (helper_image): its Wi-Fi
+    made up, which does not change the length, so none is asked for."""
+    return len(helper_protocol.with_wifi(images.chip_of(kinds.of_run(ctx.state)).bridge_app(), "made-up-network", ""))
+
+
+def esphome_signal(ctx: Context, size: Callable[[], int]) -> int | None:
     """The Wi-Fi signal the ESPHome being left reports, said and kept in the
-    run's record, and a weak one asked about: X3 on every route from ESPHome,
+    run's record, and one too weak for the update of `size()` bytes that
+    follows asked about: X3 on every route from ESPHome,
     once its password or key is in hand (unlock.unlock_esphome), before
     anything is written. The earliest reading of a run from ESPHome: from
     its Wi-Fi signal sensor (ours has one), else from its native API; None
@@ -160,7 +167,7 @@ def esphome_signal(ctx: Context) -> int | None:
     signal = join.note_signal(ctx, join.esphome_device_signal(ctx), [
         "Nothing has been written yet. From here the device restarts several",
         "times, and each time it has to rejoin your Wi-Fi on its own; a weak",
-        "signal makes that less certain."], firmware="esphome")
+        "signal makes that less certain."], firmware="esphome", transfer=lambda: handover.esphome_update(size()))
     ctx.state.capture("X3.signal_dbm", signal)
     return signal
 
@@ -180,7 +187,7 @@ def step_helper_from_esphome(ctx: Context) -> dict[str, Any]:
         output.say("The device runs the installer already.")
         return first_answer(ctx, found, tasmota_layout=False) | {"already": True}
     unlock.unlock_esphome(ctx)
-    esphome_signal(ctx)
+    esphome_signal(ctx, lambda: helper_size(ctx))
     handover.consent_to_leave(ctx, "ESPHome")
     image = helper_image(ctx, "ESPHome")
     found, record = resend.to_esphome(ctx, image, lambda: started(ctx, esphome.is_esphome),
@@ -239,7 +246,7 @@ def step_helper_from_tasmota(ctx: Context) -> dict[str, Any]:
     if found is not None:
         output.say("The device runs the installer already.")
         return first_answer(ctx, found, tasmota_layout=True) | {"already": True}
-    signal = tasmota.signal_leaving(ctx)
+    signal = tasmota.signal_leaving(ctx, lambda: helper_size(ctx))
     if tasmota_layout_fits(ctx) is False:
         raise NothingWritten(f"{NOT_A_TASMOTA_LAYOUT}, and nothing has been written")
     handover.consent_to_leave(ctx, "Tasmota")

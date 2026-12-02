@@ -57,6 +57,18 @@ class ImagesTests(unittest.TestCase):
                 images.image(ctx, "esphome")
 
 
+class StockSizeTests(unittest.TestCase):
+    def test_each_beken_kind_has_a_size_known_for_its_public_copy(self):
+        # Every kind's Sonoff firmware is weighed before it is fetched (stock_size).
+        beken = {kind.key for kind in kinds.EVERY if kind.family == "beken"}
+        self.assertEqual(set(images.STOCK_SIZES), beken)
+        self.assertLessEqual(beken, set(public_copies.COPIES))
+        slot = dict((name, length) for name, _, length in layouts.BEKEN_4M.partitions)["ota"]
+        for key, size in images.STOCK_SIZES.items():
+            self.assertLess(0, size, key)
+            self.assertLessEqual(size, slot, key)
+
+
 class InstallableTests(unittest.TestCase):
     """images.installable: an image checked as the stock bootloader checks it
     before it writes anything, for plans.download_slot."""
@@ -240,6 +252,17 @@ class UntestedKindTests(unittest.TestCase):
             (records.find_backup(MAC).directory / "stock-app-1.0.2.rbl").write_bytes(kept[:-1] + b"x")
             with mock.patch.object(images, "offered_file", return_value=data):
                 self.assertEqual(images.stock_rbl(self.KIND, ctx), (image, "1.0.6"))
+
+    def test_going_back_with_the_backup_read_already_never_reads_it_again(self):
+        # Its caller read it for the signal's question; none there is no cue
+        # to look again, but to go on to eWeLink's file or the public copy.
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(images, "backup_copy", side_effect=AssertionError("read again")), \
+                mock.patch.object(images, "own_backup", side_effect=AssertionError("read again")):
+            ctx = self.context(tmp, device_mac=MAC)
+            self.assertEqual(images.stock_rbl_given_backup(self.KIND, ctx, (b"kept", "1.0.2")), (b"kept", "1.0.2"))
+            with mock.patch.object(images, "offered_file", return_value=None):
+                self.assertEqual(images.stock_rbl_given_backup(self.KIND, ctx, None), (self.image, "1.0.4"))
 
     def test_going_back_is_refused_on_another_table(self):
         self.use_official(test_layouts.TWO_MB)

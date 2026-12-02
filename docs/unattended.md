@@ -60,8 +60,9 @@ With `--unattended`:
 - An unfinished run is carried on, as the menu's first option would (`--new`
   starts afresh), redoing, as any run does, an interrupted step the device
   does not show finished.
-- A yes/no question takes its cautious default: a weak Wi-Fi signal, for
-  one, stops the run.
+- A yes/no question takes its cautious default, and so does a signal too
+  weak to go on with unasked: the run stops there, where a person could
+  choose "Proceed anyway".
 - An Espressif device's Sonoff backup that cannot be read stops the run
   before anything is written over Sonoff's firmware, where a person could
   choose to go on without one (`--no-backup` goes on without a backup). A

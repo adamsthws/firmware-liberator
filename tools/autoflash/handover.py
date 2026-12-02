@@ -70,6 +70,15 @@ def wait_out_lost_update() -> None:
     output.progress_clear()
 
 
+def esphome_update(size: int) -> join.Transfer:
+    """An update of `size` bytes sent to ESPHome (send_as_esphome_update), as
+    a reading of the device's signal weighs it (join.note_signal): its one
+    time limit is the device's, which gives an update up after
+    DEVICE_DATA_TIMEOUT without more of it - a stall limit, on each block
+    sent (esphome_ota.BLOCK), with none on the whole."""
+    return join.Transfer(size, esphome_ota.DEVICE_DATA_TIMEOUT, chunk=esphome_ota.BLOCK)
+
+
 def send_as_esphome_update(ctx: Context, image: bytes, what: str) -> float:
     """`image` as an ordinary ESPHome update, to the ESPHome (or the mover) at
     the device's address, on its chip family's port (unlock.esphome_port).

@@ -6,6 +6,12 @@ from tools.beken import uf2
 
 
 class Uf2Tests(unittest.TestCase):
+    def test_its_length_is_known_from_the_image_s_size_alone(self):
+        # As a weak signal weighs an update before its image is fetched (onward's E2).
+        for size in (1, 255, 256, 257, 847_344):
+            with self.subTest(size):
+                self.assertEqual(uf2.length(size), len(uf2.write(b"x" * size, name="n", version="1")))
+
     def test_the_image_goes_into_the_download_partition_in_order(self):
         image = bytes(range(256)) * 3 + b"end"
         data = uf2.write(image, name="openbeken-s61", version="1.0.0", build_date=1700000000)
@@ -39,6 +45,16 @@ class Uf2Tests(unittest.TestCase):
             uf2.write(b"x" * (uf2.DOWNLOAD_SIZE + 1), name="n", version="v")
         with self.assertRaises(ValueError):
             uf2.write(b"", name="n", version="v")
+
+    def test_its_length_is_refused_for_what_write_refuses(self):
+        for size in (0, uf2.DOWNLOAD_SIZE + 1):
+            with self.subTest(size), self.assertRaises(ValueError) as wrote:
+                uf2.write(b"x" * size, name="n", version="v")
+            with self.subTest(size), self.assertRaises(ValueError) as measured:
+                uf2.length(size)
+            self.assertEqual(str(measured.exception), str(wrote.exception))
+        largest = uf2.write(b"x" * uf2.DOWNLOAD_SIZE, name="n", version="v")
+        self.assertEqual(uf2.length(uf2.DOWNLOAD_SIZE), len(largest))
 
     def test_something_else_is_not_read_as_a_uf2(self):
         with self.assertRaises(ValueError):

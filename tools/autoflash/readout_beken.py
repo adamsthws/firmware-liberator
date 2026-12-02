@@ -36,7 +36,7 @@ from tools.autoflash.anonymise import Taken
 from tools.autoflash.device import Gone
 from tools.autoflash.errors import Abort, Locked, NothingWritten, StoppedPartWay
 from tools.autoflash.readout_device import REPLACED, STATE_KEY, Read
-from tools.autoflash.routes import arrival
+from tools.autoflash.routes import arrival, helper_steps
 from tools.autoflash.routes.beken import images, onward
 from tools.autoflash.runs import ROOT
 from tools.beken import fota_wrap, layouts, rbl, scrub
@@ -50,7 +50,6 @@ if TYPE_CHECKING:
 # The readout OpenBeken, as firmware.json pins it: the one image for any BK7238.
 PIN = json.loads((ROOT / "artifacts" / "firmware.json").read_text(encoding="utf-8"))["beken"]["readout"]["openbeken"]
 WHOLE_FLASH = 0x400000
-DELIVERY_WAIT = 300.0
 # How long to wait for the readout OpenBeken, then Sonoff's firmware, to answer.
 ARRIVE_WAIT = 300.0
 SONOFF_WAIT = 300.0
@@ -144,7 +143,7 @@ def deliver_readout(ctx: Context, name: str, version: str, device: dict[str, Any
             delivered = ota_push.deliver(
                 account=ctx.ewelink, device_id=device["deviceid"], firmware=container,
                 version=fota_wrap.ANNOUNCED_VERSION, listen_ip=ctx.listen_ip(), listen_port=port, device_ip=device_ip,
-                names=("user1.bin",), wait=DELIVERY_WAIT, check_device=check, say=output.say, live=False,
+                names=("user1.bin",), wait=helper_steps.DELIVERY_WAIT, check_device=check, say=output.say, live=False,
                 event=output.event)
         safety_locks.say_lock_back(ROOT, "RECOVERY_LOCK")
         if delivered.interrupted:

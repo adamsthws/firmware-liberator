@@ -53,6 +53,17 @@ class FromStockTests(Esp8266TestCase):
         self.assertEqual([ctx.state.input(key) for key in ("device_kind", "stock_version", "product_model")],
                          [S20.key, "3.8.2", "S20"])
 
+    def test_b1_weighs_a_weak_signal_against_the_installer_s_fetch_through_ewelink(self):
+        ctx = self.context(device_kind=None)
+        ctx.account_devices = lambda: [{**self.DEVICE, "params": {"fwVersion": "3.8.2", "rssi": -82}}]
+        records.remember_device(MAC, ewelink_id="1001234abc")
+        with mock.patch.object(stock.prompts, "section"), mock.patch.object(stock.join.output, "say"), \
+                mock.patch.object(stock.join, "warn_if_weak_signal") as weighed:
+            self.assertEqual(stock.step_identify(ctx)["signal_dbm"], -82)
+        files = stock.installer_files(images.build(images.LAYOUTS[S20.layout]))
+        self.assertEqual(weighed.call_args.args[4](),
+                         stock.join.Transfer(max(map(len, files.values())), helper_steps.DELIVERY_WAIT))
+
     def test_b1_turns_down_a_model_it_does_not_convert(self):
         ctx = self.context(device_kind=None)
         ctx.account_devices = lambda: [{**self.DEVICE, "productModel": "S26", "extra": {"model": "PSF-B01-GL"}}]

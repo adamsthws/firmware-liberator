@@ -11,9 +11,13 @@ from unittest import mock
 
 from tools.autoflash import (account, errors, esphome, hostsys, kinds, openbeken, output, records, prompts, runs,
                              setup_network)
-from tools.autoflash.routes.espressif import bundle
+from tools.autoflash.routes.espressif import bundle, installer
+from tools.autoflash.routes.espressif.installer import BRIDGE_OTA
 from tools.autoflash.state import RunState
 from tools.ewelink import discover_ewelink, firmware_name
+
+# The firmware sent after A2, as a route gives it (installer.step_discover).
+TRANSFER = account.join.Transfer(670_164, 120.0)
 
 S60 = {"deviceid": "1001234abc", "name": "Kitchen", "productModel": "S60TPG", "online": True,
        "devicekey": "secret", "extra": {"model": "SN-ESP32C3-S60-01"},
@@ -343,7 +347,7 @@ class ModelGuardTests(unittest.TestCase):
         root = self.root = Path(directory.name)
         state = self.state = RunState.open(root)
         state.set_input("device_ip", "10.0.0.63")
-        ctx = SimpleNamespace(dir=root, state=state, email=lambda: "a@b.c",
+        ctx = SimpleNamespace(dir=root, state=state, email=lambda: "a@b.c", bridge=installer.BRIDGE_OTA,
                               ewelink_env=lambda: {}, helper_env=lambda: {}, ewelink_region=lambda: "us",
                               account_device=account.account_device(S60),
                               account_devices=lambda: [SWITCH, {**S60, "params": {**S60["params"], "rssi": -61}}])
@@ -370,7 +374,7 @@ class ModelGuardTests(unittest.TestCase):
              mock.patch.object(firmware_name, "learn", return_value=self.learned) as self.learn, \
              mock.patch.object(prompts, "section"), mock.patch.object(output, "say"), \
              mock.patch.object(account, "CALLS") as self.calls, mock.patch.dict(account.ASKED_OFFERS, clear=True):
-            result = account.step_discover(ctx)
+            result = account.step_discover(ctx, transfer=lambda: TRANSFER)
             self.asked_offers = dict(account.ASKED_OFFERS)
             return result
 
@@ -393,6 +397,11 @@ class ModelGuardTests(unittest.TestCase):
 
     def test_the_signal_is_the_one_the_device_last_told_ewelink(self):
         self.assertEqual(self.discover_with_model("SN-ESP32C3-S60-01")["signal_dbm"], -61)
+
+    def test_the_signal_is_weighed_against_the_transfer_the_route_gives(self):
+        with mock.patch.object(account.join, "warn_if_weak_signal") as weighed:
+            self.discover_with_model("SN-ESP32C3-S60-01")
+        self.assertIs(weighed.call_args.args[4](), TRANSFER)
 
     def test_metadata_the_query_did_not_write_stops_the_step_plainly(self):
         self.written = False
@@ -506,7 +515,7 @@ class AlreadyConvertingTests(unittest.TestCase):
         state = RunState.open(Path(directory.name))
         state.set_input("device_ip", "10.0.0.63")
         ctx = SimpleNamespace(dir=Path(directory.name), state=state, account_device=account.account_device(S60),
-                              account_devices=lambda: [S60])
+                              account_devices=lambda: [S60], bridge=BRIDGE_OTA)
         asked = account.Asked("1.2.0", "SN-ESP32C3-S60-01", "S60TPG", [], {}, "1001234abc")
         with mock.patch.object(setup_network, "page", return_value=page), \
              mock.patch.object(setup_network, "helper_answers", return_value=installer), \
@@ -515,7 +524,7 @@ class AlreadyConvertingTests(unittest.TestCase):
              mock.patch.object(account, "_ask", return_value=asked) as self.asked, \
              mock.patch.object(firmware_name, "learn", return_value=(None, [])), \
              mock.patch.object(prompts, "section"), mock.patch.object(output, "say"):
-            return account.step_discover(ctx)
+            return account.step_discover(ctx, transfer=lambda: TRANSFER)
 
     def test_the_bridge_is_named(self):
         # Known by its /status, its page served or not (HELPER_PAGE).

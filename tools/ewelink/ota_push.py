@@ -287,6 +287,10 @@ COMMAND_SENDS = 3
 RESEND_SETTLE = 8.0
 RESEND_QUIET = 45.0
 RESEND_WAIT = 60.0
+# How long the device has to fetch the whole file once told to (deliver's
+# `wait`, by default): the first window only, as each send again extends it
+# to at least RESEND_WAIT from then.
+FIRST_WAIT = 120.0
 
 
 @dataclass
@@ -345,7 +349,7 @@ class Delivery:
 
 def deliver(*, account: Account, device_id: str,
             firmware: bytes | Mapping[str, bytes], version: str, listen_ip: str, listen_port: int, device_ip: str,
-            names: tuple[str, ...] = ("user1.bin", "user2.bin"), wait: float = 120.0,
+            names: tuple[str, ...] = ("user1.bin", "user2.bin"), wait: float = FIRST_WAIT,
             check_device: Callable[[dict[str, Any], str], None] | None = None,
             say: Callable[[str], None] = print, live: bool | None = None,
             event: Callable[..., None] | None = None,

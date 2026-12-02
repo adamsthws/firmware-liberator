@@ -52,7 +52,8 @@ def step_identify(ctx: Context) -> dict[str, Any]:
     signal = account.account_signal(device)
     join.note_signal(ctx, signal, [
         "Nothing has been written yet. After the conversion the device has to",
-        "rejoin your Wi-Fi on its own; a weak signal makes that less certain."], firmware="sonoff")
+        "rejoin your Wi-Fi on its own; a weak signal makes that less certain."], firmware="sonoff",
+        transfer=lambda: helper_steps.delivery(installer_files(images.build(images.LAYOUTS[kind.layout]))))
     return {"stock_version": identity["version"], "model": identity["model"], "product": product,
             "signal_dbm": signal}
 
@@ -65,9 +66,15 @@ def step_push(ctx: Context) -> dict[str, Any]:
     the build, by its record (images.build)."""
     layout = images.LAYOUTS[kinds.of_run(ctx.state).layout]
     found = images.build(layout)
-    files = {name: found.links[name].data for name in (images.USER1, images.USER2)}
+    files = installer_files(found)
     return helper_steps.send_installer(
         ctx, files, found.version, announced=found.version,
         sizes=f"{max(map(len, files.values())):,} bytes, one for each app slot",
         # Read again just before it goes, a resumed run too: the build may have changed.
         recheck=lambda: images.build(layout))
+
+
+def installer_files(found: images.Build) -> dict[str, bytes]:
+    """The installer's build, `found`, as the stock updater is offered it
+    (B2): a file for each app slot."""
+    return {name: found.links[name].data for name in (images.USER1, images.USER2)}

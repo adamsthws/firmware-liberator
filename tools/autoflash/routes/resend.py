@@ -46,7 +46,7 @@ import urllib.error
 from dataclasses import dataclass
 from typing import Any, Callable, TYPE_CHECKING, TypeVar
 
-from tools.autoflash import errors, handover, output
+from tools.autoflash import errors, handover, join, output
 from tools.autoflash.device import UploadRefused
 from tools.autoflash.errors import Abort
 from tools.autoflash.routes.espressif import images
@@ -67,6 +67,12 @@ SENDS = 3
 # minute, in the emulator as on a device. One slower than this is not lost:
 # its connection is held open, and the device, taking it, is found by the look.
 ANSWER_WITHIN = 120.0
+
+
+def to_tasmota(size: int) -> join.Transfer:
+    """An image of `size` bytes uploaded to Tasmota or its safeboot, as a
+    reading of the device's signal weighs it (join.note_signal)."""
+    return join.Transfer(size, ANSWER_WITHIN)
 # Still answering as what it was sent to this long into the look for it
 # after a send (looked_for), the device did not take it: one that did
 # restarts into it within seconds.

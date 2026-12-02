@@ -70,6 +70,12 @@ BRIDGE_NOT_SENT = "The upgrade command was not sent"
 DOWNLOADED_FROM = "bridge_downloaded_from"
 
 
+def _refused(exc: Exception) -> Abort:
+    """Why the installer for this run's chip cannot be sent: bridge_file and
+    bridge_size refuse it alike."""
+    return Abort(f"{exc}: refusing to send it")
+
+
 def bridge_file(ctx: Context) -> Path:
     """The installer as the device's stock updater takes it: the S60's as it is
     published (or another given by hand); any other kind's made from the app
@@ -80,11 +86,42 @@ def bridge_file(ctx: Context) -> Path:
     try:
         app = chips.of(kind.chip).bridge_app()
     except (OSError, ValueError) as exc:
-        raise Abort(f"{exc}: refusing to send it") from exc
+        raise _refused(exc) from exc
     wrapped = build_vendor_ota.build_wrapper(app, version=build_vendor_ota.app_version(app), model=kind.wrapper_model)
     path = ctx.dir / f"autoflash-bridge-{kind.key}.ota"
     path.write_bytes(wrapped)
     return path
+
+
+def bridge_size(ctx: Context) -> int:
+    """How many bytes the installer's file (bridge_file) is, from its pin
+    (Chip.bridge_size), so that A2, which only reads, neither writes the
+    file nor reads the app to know: the size of one given by hand where it
+    is there to tell. Refused as bridge_file refuses a chip with no bridge."""
+    if ctx.research_bridge:
+        try:
+            return (ROOT / ctx.bridge).stat().st_size
+        except OSError:
+            pass  # the send says what is wrong with it
+    try:
+        return chips.of(kinds.of_run(ctx.state).chip).bridge_size()
+    except ValueError as exc:
+        raise _refused(exc) from exc
+
+
+def bridge_transfer(ctx: Context) -> join.Transfer:
+    """The installer's fetch through eWeLink (step_bridge), as a reading of
+    the device's signal before it weighs it (join.note_signal): the time is
+    the sender's first window (ota_push.FIRST_WAIT, its --wait), which each
+    send again extends."""
+    return join.Transfer(bridge_size(ctx), ota_push.FIRST_WAIT)
+
+
+def step_discover(ctx: Context) -> dict[str, Any]:
+    """A2 - the device and its OTA metadata, read through eWeLink
+    (account.step_discover), its signal weighed against the installer's
+    fetch, which comes next (bridge_transfer)."""
+    return account.step_discover(ctx, transfer=lambda: bridge_transfer(ctx))
 
 
 def bridge_failure_advice(ctx: Context, reported: list[str], started: bool) -> list[str]:
