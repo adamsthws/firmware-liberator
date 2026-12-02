@@ -44,8 +44,6 @@ sys.path.insert(0, str(HERE.parents[2]))
 from tools.autoflash import kinds  # noqa: E402
 from tools.ewelink.stub_cloud.update import Update  # noqa: E402
 
-# The S61's region of its own data, where the factory record keeps its MAC.
-REGION = 0x3E0000
 HEARTBEAT = 145
 
 
@@ -92,7 +90,7 @@ def device(flash: Path, state: Path) -> dict:
     kind = next((kind for kind in kinds.EVERY if model and kind.stock_model == model), kinds.SONOFF_S61)
     record = {"model": kind.stock_model, "productModel": kind.example_product_model, "name": kind.name}
     try:
-        record["staMac"] = backup.factory_mac(data[REGION:REGION + 0x1000])
+        record["staMac"] = backup.flash_mac(data)
     except ValueError:
         pass
     return record

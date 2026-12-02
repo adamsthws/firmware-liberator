@@ -12,7 +12,7 @@ import unittest
 from unittest import mock
 from pathlib import Path
 
-from tools.autoflash import kinds, readout, report, report_upload
+from tools.autoflash import kinds, names as device_names, readout, report, report_upload
 from tools.ewelink.offered_firmware import Offered
 from tools.ewelink.stub_cloud import stub_server
 from tools.repo import fault_verdicts
@@ -906,9 +906,9 @@ class ScenarioFolderTests(unittest.TestCase):
                   "7 12:34:56:ab:cd:ef 192.168.60.50 sonoff *\n8 12:34:56:ab:cd:ef 192.168.60.55 sonoff *\n")
         self.assertEqual(fault_verdicts.device_address(leases, "", mac), "192.168.60.55")   # its newest
         self.assertEqual(fault_verdicts.device_address(leases, ""), "192.168.60.120")       # any, without a MAC
-        log = ("dnsmasq-dhcp[9]: 1 DHCPACK(br0) 198.18.61.50 12:34:56:ab:cd:ef openbeken-cdef\n"
+        log = ("dnsmasq-dhcp[9]: 1 DHCPACK(br0) 198.18.61.50 12:34:56:ab:cd:ef openbeken-abcdef\n"
                "dnsmasq-dhcp[9]: 2 DHCPACK(br0) 198.18.61.120 12:34:56:00:00:01 laptop\n"
-               "dnsmasq-dhcp[9]: 3 DHCPACK(br0) 198.18.61.51 12:34:56:ab:cd:ef esphome-cdef\n"
+               "dnsmasq-dhcp[9]: 3 DHCPACK(br0) 198.18.61.51 12:34:56:ab:cd:ef esphome-abcdef\n"
                "dnsmasq-dhcp[9]: 4 DHCPRELEASE(br0) 198.18.61.51 12:34:56:ab:cd:ef\n")
         # No lease - forgotten, or given back and still used: the last given.
         self.assertEqual(fault_verdicts.device_address("", log, mac), "198.18.61.51")
@@ -918,6 +918,150 @@ class ScenarioFolderTests(unittest.TestCase):
         for suite in ("tools/espressif/emulator/fault_suite.py", "tools/beken/emulator/fault_suite.py"):
             with self.subTest(suite=suite):
                 self.assertIn("fault_verdicts.device_address(", (root / suite).read_text(encoding="utf-8"))
+
+
+class NameTests(unittest.TestCase):
+    """A device's names judged alike by every suite, each made from its MAC by
+    tools/autoflash/names.py (docs/device-names.md)."""
+
+    MAC = "12:34:56:ab:cd:ef"   # made up
+
+    def judged(self, names, networks=(), target="tasmota", kind=kinds.SONOFF_S60, mac=MAC, interim=False):
+        return fault_verdicts.name_problems(mac, kind, list(names), list(networks), target, interim=interim)
+
+    @staticmethod
+    def never(*names):
+        return [f"a name it should never have: {name}" for name in names]
+
+    def test_the_names_a_device_asked_dhcp_for_by_its_mac(self):
+        log = ("Nov  3 10:00:01 dnsmasq-dhcp[7]: 3126 DHCPACK(br0) 198.18.0.50 12:34:56:ab:cd:ef\n"
+               "Nov  3 10:00:02 dnsmasq-dhcp[7]: 3127 DHCPACK(br0) 198.18.0.50 12:34:56:ab:cd:ef wlan0\n"
+               "Nov  3 10:00:03 dnsmasq-dhcp[7]: 3128 DHCPACK(br0) 198.18.0.50 12:34:56:ab:cd:ef wlan0\n"
+               "Nov  3 10:00:04 dnsmasq-dhcp[7]: 3129 DHCPACK(br0) 198.18.0.120 12:34:56:00:00:01 laptop\n"
+               "Nov  3 10:01:02 dnsmasq-dhcp[7]: 3130 DHCPACK(br0) 198.18.0.51 12:34:56:AB:CD:EF "
+               "autoflash-recovery-CDEF\n")
+        # However the MAC is written.
+        for mac in (self.MAC, "12-34-56-AB-CD-EF", "123456abcdef"):
+            with self.subTest(mac=mac):
+                self.assertEqual(fault_verdicts.dhcp_names(log, mac), ["wlan0", "autoflash-recovery-CDEF"])
+        # Without the device's MAC, none: another device's would be taken for its own.
+        for mac in (None, "", "12:34"):
+            with self.subTest(mac=mac):
+                self.assertEqual(fault_verdicts.dhcp_names(log, mac), [])
+
+    def test_each_familys_own_names(self):
+        for kind, names in ((kinds.SONOFF_S60, ["espressif", "autoflash-recovery-CDEF", "tasmota-abcdef",
+                                                "esphome-abcdef"]),
+                            (kinds.SONOFF_S61, ["wlan0", "autoflash-recovery-CDEF", "openbeken-abcdef",
+                                                "esphome-abcdef"]),
+                            # An ESP8266's Sonoff firmware goes by its SDK's default.
+                            (kinds.SONOFF_S20, ["ESP_ABCDEF", "autoflash-recovery-CDEF", "tasmota-abcdef",
+                                                "esphome-abcdef"])):
+            with self.subTest(kind=kind.key):
+                self.assertEqual(self.judged(names, target="esphome", kind=kind), [])
+        # A Beken device never runs Tasmota, nor an Espressif one OpenBeken;
+        # nor goes by its family's earlier names, of which a Beken one has none.
+        self.assertEqual(self.judged(["tasmota-abcdef", "Sonoff-Setup-CDEF", "openbeken-abcdef"],
+                                     target="openbeken", kind=kinds.SONOFF_S61),
+                         self.never("tasmota-abcdef", "Sonoff-Setup-CDEF"))
+        self.assertEqual(self.judged(["openbeken-abcdef", "wlan0", "espressif"], target="sonoff"),
+                         self.never("openbeken-abcdef", "wlan0"))
+        # Nor an ESP8266 the ESP32's Sonoff name.
+        self.assertEqual(self.judged(["espressif", "ESP_ABCDEF"], target="sonoff", kind=kinds.SONOFF_S20),
+                         self.never("espressif"))
+
+    def test_a_conversion_under_the_names_it_should_have(self):
+        self.assertEqual(self.judged(["espressif", "autoflash-recovery-CDEF", "tasmota-ABCDEF-1234",
+                                      "tasmota-abcdef"], ["autoflash-recovery-CDEF", "ESP_ABCDF0"]), [])
+        self.assertEqual(self.judged(["tasmota-abcdef", "autoflash-recovery-CDEF", "esphome-abcdef"],
+                                     target="esphome"), [])
+        self.assertEqual(self.judged(["esphome-abcdef", "autoflash-recovery-CDEF", "espressif"], target="sonoff"),
+                         [])
+
+    def test_esp_idf_default_network_name_follows_the_chip(self):
+        # An ESP32-C3's is from its access-point MAC (the Wi-Fi MAC plus one);
+        # a classic ESP32's, from its Wi-Fi MAC.
+        for kind, ok, wrong in ((kinds.SONOFF_S60, "ESP_ABCDF0", "ESP_ABCDEF"),
+                                (kinds.SONOFF_POWCT, "ESP_ABCDEF", "ESP_ABCDF0")):
+            with self.subTest(kind=kind.key):
+                self.assertEqual(self.judged(["tasmota-abcdef"], [ok], kind=kind), [])
+                self.assertEqual(self.judged(["tasmota-abcdef"], [wrong], kind=kind), self.never(wrong))
+                self.assertEqual(device_names.default_network(self.MAC, kind.chip), ok)
+
+    def test_the_default_network_name_only_from_tasmota(self):
+        # Official Tasmota's setup network goes out under the radio's default
+        # name for a moment (Tasmota #25169); nothing else the tool installs
+        # does, so on a device that never ran Tasmota, or as a hostname, it
+        # is a name the device should never have had.
+        self.assertEqual(self.judged(["esphome-abcdef", "autoflash-recovery-CDEF", "espressif"],
+                                     ["ESP_ABCDF0", "autoflash-recovery-CDEF"], "sonoff"), self.never("ESP_ABCDF0"))
+        self.assertEqual(self.judged(["espressif", "ESP_ABCDF0", "autoflash-recovery-CDEF", "tasmota-abcdef"]),
+                         self.never("ESP_ABCDF0"))
+        self.assertEqual(self.judged(["esphome-abcdef", "autoflash-recovery-CDEF", "tasmota-abcdef"],
+                                     ["ESP_ABCDF0", "tasmota-ABCDEF-1234"]), [])
+        # A hostname as well as a network, on a device that ran Tasmota: still a hostname.
+        self.assertEqual(self.judged(["espressif", "ESP_ABCDF0", "tasmota-abcdef"], ["ESP_ABCDF0"]),
+                         self.never("ESP_ABCDF0"))
+
+    def test_a_name_this_device_should_never_have(self):
+        self.assertEqual(self.judged(["autoflash-recovery-1234", "tasmota-abcdef"], ["tasmota"]),
+                         self.never("autoflash-recovery-1234", "tasmota"))
+
+    def test_names_of_earlier_releases_are_allowed(self):
+        names = ["sonoff-s60-abcdef", "s60-ota-bridge", "s60-recovery-0042", "x0042", "sonoff-s60-mover-abcdef",
+                 "tasmota-abcdef"]
+        self.assertEqual(self.judged(names, ["Sonoff-Setup-CDEF", "S60-OTA-Bridge-CDEF"]), [])
+
+    def test_earlier_releases_names_are_the_tools(self):
+        # Taken from tools/autoflash/names.py, never written out again here:
+        # a name it no longer gives is one the device should never have.
+        with mock.patch.object(device_names, "legacy_names", return_value=frozenset({"made-up-legacy"})), \
+                mock.patch.object(device_names, "numbered_prefixes", return_value=("made-up-",)):
+            self.assertEqual(self.judged(["made-up-legacy", "made-up-0042", "Sonoff-Setup-CDEF",
+                                          "s60-recovery-0042", "tasmota-abcdef"]),
+                             self.never("Sonoff-Setup-CDEF", "s60-recovery-0042"))
+
+    def test_its_last_name_its_firmwares(self):
+        self.assertEqual(self.judged(["autoflash-recovery-CDEF", "tasmota-ABCDEF-1234"]),
+                         ["its last name was tasmota-ABCDEF-1234, not tasmota's (tasmota-abcdef)"])
+        self.assertEqual(self.judged(["wlan0", "openbeken-abcdef"], target="sonoff", kind=kinds.SONOFF_S61),
+                         ["its last name was openbeken-abcdef, not sonoff's (wlan0)"])
+        self.assertEqual(self.judged(["openbeken-abcdef", "wlan0"], target="sonoff", kind=kinds.SONOFF_S61), [])
+        self.assertEqual(self.judged(["tasmota-abcdef"], target="sonoff", kind=kinds.SONOFF_S20),
+                         ["its last name was tasmota-abcdef, not sonoff's (ESP_ABCDEF)"])
+        # No name at all is none of its firmware's either.
+        self.assertEqual(self.judged([], target="openbeken", kind=kinds.SONOFF_S61),
+                         ["its last name was none, not openbeken's (openbeken-abcdef)"])
+        # A readout is no firmware: no last name to have.
+        self.assertEqual(self.judged(["wlan0"], target="readout", kind=kinds.SONOFF_S61), [])
+        self.assertEqual(self.judged([], target="readout", kind=kinds.SONOFF_S61), [])
+
+    def test_through_the_interim_firmware_by_its_name(self):
+        self.assertEqual(self.judged(["wlan0", "autoflash-recovery-CDEF", "esphome-abcdef"], target="esphome",
+                                     kind=kinds.SONOFF_S61, interim=True), [])
+        self.assertEqual(self.judged(["wlan0", "esphome-abcdef"], target="esphome", kind=kinds.SONOFF_S61,
+                                     interim=True),
+                         ["never asked DHCP as autoflash-recovery-CDEF, the interim firmware's name"])
+        # Only where the route ran it.
+        self.assertEqual(self.judged(["wlan0", "esphome-abcdef"], target="esphome", kind=kinds.SONOFF_S61), [])
+
+    def test_without_its_mac_nothing_judged_which_is_a_problem(self):
+        for mac in (None, "", "12:34"):
+            with self.subTest(mac=mac):
+                self.assertEqual(self.judged(["anything"], target="openbeken", kind=kinds.SONOFF_S61, mac=mac),
+                                 ["its MAC unknown, so none of its names judged"])
+        # However it is written.
+        for mac in ("12-34-56-AB-CD-EF", "123456ABCDEF"):
+            with self.subTest(mac=mac):
+                self.assertEqual(self.judged(["tasmota-abcdef"], mac=mac), [])
+
+    def test_every_suite_judges_names_here(self):
+        root = Path(fault_verdicts.__file__).resolve().parents[2]
+        for suite in ("tools/espressif/emulator/fault_suite.py", "tools/beken/emulator/fault_suite.py"):
+            with self.subTest(suite=suite):
+                text = (root / suite).read_text(encoding="utf-8")
+                self.assertIn("fault_verdicts.name_problems(", text)
+                self.assertIn("fault_verdicts.dhcp_names(", text)
 
 
 class KeepLogTests(unittest.TestCase):

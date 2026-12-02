@@ -14,7 +14,7 @@ from unittest import mock
 
 from tests.autoflash.routes.beken.test_helper import MAC, RECORD_AT, BekenStandIn
 from tests.autoflash.test_helper_protocol import serve
-from tools.autoflash import output, run_record
+from tools.autoflash import names, output, run_record
 from tools.beken.emulator import fault_suite
 from tools.repo import fault_verdicts
 
@@ -172,6 +172,9 @@ class EndChecksTests(unittest.TestCase):
         log = (f"[10:00:00] === run started, tool version 2.3.0 ===\n[10:00:01]     Relay: {relay}\n"
                f"[10:00:02]     Checks passed: {checks}\n[10:00:02]     Result: Converted\n"
                f"[10:00:03] === run ended ===\n")
+        # The device's names, its last the route's firmware's (names.firmware_name).
+        ended_as = names.firmware_name(MAC, route.split(">")[1], "beken")
+
         def step_scenario(instance, sc, target, tool_log, notes):
             if screen is not None:
                 tool_log.write_text(screen, encoding="utf-8")   # what the run printed
@@ -187,8 +190,9 @@ class EndChecksTests(unittest.TestCase):
                                      start=lambda firmware: True, runs=lambda: [run],
                                      all_events=lambda: output.events(run.parent),
                                      records=lambda: run.parents[2],
-                                   dhcp_names=lambda: ["autoflash-recovery-CDEF", "openbeken-cdef"], last_log=lambda: log, state=Path(tmp),
-                                   dhcp_log=lambda: "DHCPACK(br0) 198.18.62.51 12:34:56:ab:cd:ef openbeken-cdef\n",
+                                   dhcp_names=lambda: ["autoflash-recovery-CDEF", ended_as], mac=lambda: MAC,
+                                   last_log=lambda: log, state=Path(tmp),
+                                   dhcp_log=lambda: "DHCPACK(br0) 198.18.62.51 12:34:56:ab:cd:ef openbeken-abcdef\n",
                                    last_outcome=lambda since: outcome, run_texts=lambda: [said + log],
                                    stub_said=lambda: (Path(tmp) / "stub.log").read_bytes(),
                                    last_state=lambda: {"inputs": {"device_kind": kind}} if kind else {})
@@ -208,7 +212,8 @@ class EndChecksTests(unittest.TestCase):
     def test_a_device_switched_to_the_other_firmware_is_judged_on_that(self):
         # cancel-switch: converted to ESPHome, it failed for not ending on OpenBeken.
         outcome = self.result("True", went="sonoff>esphome")
-        self.assertIn("not esphome's", " ".join(outcome["notes"]["installer"]))
+        self.assertEqual(outcome["verdict"], "BAD-NAME")
+        self.assertIn("not esphome's", " ".join(outcome["notes"]["bad_names"]))
 
     def test_each_runs_log_and_events_and_the_routers_dhcp_log_are_kept(self):
         kept = []
@@ -842,7 +847,8 @@ class CheckTests(unittest.TestCase):
         import io
         from contextlib import redirect_stdout
         from unittest import mock
-        device = mock.Mock(all_runs=list, last_state=dict, dhcp_names=lambda: ["autoflash-recovery-CDEF", "openbeken-cdef"],
+        device = mock.Mock(all_runs=list, last_state=dict, dhcp_names=lambda: ["autoflash-recovery-CDEF", "openbeken-abcdef"],
+                           mac=lambda: MAC,
                          last_log=lambda: "[10:00:00] === run started ===\n[10:00:01]     Checks passed: False\n")
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(fault_suite, "OUT", Path(tmp)), \
                 mock.patch.object(fault_suite, "Instance", return_value=device), \
@@ -857,11 +863,11 @@ class CheckTests(unittest.TestCase):
         log = ("[10:00:00] === run started ===\n[10:00:01]     Relay: Switches (meter unchanged)\n"
                "[10:00:02]     Checks passed: True\n")
         device = mock.Mock(all_runs=list, last_state=lambda: {"inputs": {"device_kind": kind}},
-                           dhcp_names=lambda: ["autoflash-recovery-CDEF", "openbeken-cdef"], last_log=lambda: log)
+                           dhcp_names=lambda: ["autoflash-recovery-CDEF", "openbeken-abcdef"], last_log=lambda: log)
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(fault_suite, "OUT", Path(tmp)), \
                 mock.patch.object(fault_suite, "Instance", return_value=device), \
                 mock.patch.object(fault_suite, "inputs_problem", return_value=button) as pressed, \
-                mock.patch.object(fault_suite, "installer_problems", return_value=[]), \
+                mock.patch.object(fault_suite, "name_problems", return_value=[]), \
                 mock.patch.object(fault_suite, "converted", return_value=True), redirect_stdout(io.StringIO()) as out:
             found = fault_suite.check_way(1, (route,)), out.getvalue()
         if found[0] == 0:
@@ -895,12 +901,12 @@ class CheckTests(unittest.TestCase):
         log = ("[10:00:00] === run started ===\n[10:00:01]     Relay: Switches (meter unchanged)\n"
                "[10:00:02]     Checks passed: True\n")
         device = mock.Mock(all_runs=list, last_state=lambda: {"inputs": {"device_kind": "sonoff-basic-1gs"}},
-                           dhcp_names=lambda: ["autoflash-recovery-CDEF", "esphome-cdef"], last_log=lambda: log)
+                           dhcp_names=lambda: ["autoflash-recovery-CDEF", "esphome-abcdef"], last_log=lambda: log)
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(fault_suite, "OUT", Path(tmp)), \
                 mock.patch.object(fault_suite, "Instance", return_value=device), \
                 mock.patch.object(fault_suite, "board_inputs", return_value={"buttons": (), "switches": ()}), \
                 mock.patch.object(fault_suite, "inputs_problem") as pressed, \
-                mock.patch.object(fault_suite, "installer_problems", return_value=[]), \
+                mock.patch.object(fault_suite, "name_problems", return_value=[]), \
                 mock.patch.object(fault_suite, "converted", return_value=True), redirect_stdout(io.StringIO()) as out:
             self.assertEqual(fault_suite.check_way(1, ("sonoff>esphome",)), 0)
         pressed.assert_not_called()
@@ -1766,25 +1772,39 @@ class InstallerTests(unittest.TestCase):
         self.assertLessEqual({"installer>esphome", "installer>openbeken", "installer>sonoff"}, set(fault_suite.ROUTES))
         self.assertFalse({route for route in fault_suite.ROUTES if route.startswith("interim>")})
 
-    def test_the_names_a_device_asked_dhcp_for(self):
-        log = ("Nov  3 10:00:01 dnsmasq-dhcp[7]: 3126 DHCPACK(br0) 198.18.0.50 12:34:56:ab:cd:ef\n"
-               "Nov  3 10:01:02 dnsmasq-dhcp[7]: 3127 DHCPACK(br0) 198.18.0.50 12:34:56:ab:cd:ef "
-               "autoflash-recovery-CDEF\n")
-        self.assertEqual([m.group(1) for m in fault_suite.DHCP_NAME.finditer(log)], ["autoflash-recovery-CDEF"])
-
     def test_through_the_installer_by_its_own_name_then_the_firmwares(self):
+        # Judged as every suite judges names (fault_verdicts.name_problems,
+        # its own tests there): here, only which routes ran the installer.
         for route in ("sonoff>esphome", "installer>esphome"):
             with self.subTest(route=route):
-                self.assertEqual(fault_suite.installer_problems(
-                    route, ["autoflash-recovery-CDEF", "esphome-abcdef"]), [])
-        self.assertEqual(fault_suite.installer_problems("sonoff>openbeken", ["esphome-abcdef"]),
-                         ["the installer never asked DHCP by its own name",
-                          "the device's last name was esphome-abcdef, not openbeken's"])
-        self.assertTrue(fault_suite.installer_problems("sonoff>openbeken", ["autoflash-recovery-CDEF"]))
+                self.assertEqual(fault_suite.name_problems(
+                    route, ["wlan0", "autoflash-recovery-CDEF", "esphome-abcdef"], MAC), [])
+        self.assertEqual(fault_suite.name_problems("sonoff>openbeken", ["esphome-abcdef"], MAC),
+                         ["never asked DHCP as autoflash-recovery-CDEF, the interim firmware's name",
+                          "its last name was esphome-abcdef, not openbeken's (openbeken-abcdef)"])
 
     def test_routes_that_never_run_it_ask_nothing_of_it(self):
-        self.assertEqual(fault_suite.installer_problems("esphome>openbeken", ["openbeken-abcdef"]), [])
-        self.assertEqual(fault_suite.installer_problems("openbeken>sonoff", ["openbeken-abcdef"]), [])
+        self.assertEqual(fault_suite.name_problems("esphome>openbeken", ["esphome-abcdef", "openbeken-abcdef"], MAC),
+                         [])
+        # Back on Sonoff's firmware, by its own name.
+        self.assertEqual(fault_suite.name_problems("openbeken>sonoff", ["openbeken-abcdef", "wlan0"], MAC), [])
+
+    def test_its_mac_is_its_flashs_factory_records_read_once_a_scenario(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            instance = fault_suite.Instance(3)
+            instance.state = Path(tmp)
+            self.assertIsNone(instance.mac())
+            (Path(tmp) / "flash.bin").write_bytes(b"\xff" * 0x400000)
+            self.assertIsNone(instance.mac())
+            with mock.patch.object(fault_suite.backup, "factory_mac", return_value=MAC) as read:
+                self.assertEqual((instance.mac(), instance.mac()), (MAC, MAC))
+            read.assert_called_once()
+            self.assertEqual(read.call_args[0][0], b"\xff" * fault_suite.backup.plans.SECTOR)
+            # Read again once the next scenario starts.
+            with mock.patch.object(instance, "stop"), mock.patch.object(fault_suite.folders, "clear"), \
+                    mock.patch.object(fault_suite, "ACCOUNT", ""):
+                instance.reset("sonoff")
+            self.assertIsNone(instance.mac())
 
 
 class ConvertedTests(unittest.TestCase):

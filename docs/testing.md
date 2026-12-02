@@ -1374,7 +1374,7 @@ above):
 | FAIL-UNEXPECTED | a run stopped with "something unexpected went wrong", or whose own outcome classes its stop a crash: an error the tool did not foresee and so a bug whatever the fault, even if the next run converts the device |
 | FAIL-CHECKS | the converting run's report says its end-of-run checks failed (below) |
 | BAD-TEMPLATE | a device converted to Tasmota lacks its template, so switches nothing |
-| BAD-NAME | the device went by a name it never should ([made from its MAC](device-names.md)), at home or as a network of its own, or did not end under its converted name; every name it had is kept with the result |
+| BAD-NAME | the device went by a name it never should ([made from its MAC](device-names.md)), at home or as a network of its own, or did not end under its converted name (or under none); what was wrong is kept with the result, and every name it had |
 | FAIL-SCREEN | a run of your checkout's tool left on screen what a stage should have taken away (below) |
 | FAIL-ASKED-AGAIN | a run asked for the go-ahead twice, as a step that retried itself once did |
 | FAIL-BACKUP-LINE | a run from a converted device reported no Sonoff backup though its converting run took one, or reported one on a computer without; a run that read the device for one once Sonoff's firmware was written over (carried on elsewhere, or begun again with `--new` on a computer without) must report Partial |
@@ -1748,9 +1748,18 @@ builder that adopted it would, then the tool to ESPHome, which must leave it
 be, and with `--replace-own-build` put the published build back, judged then
 as an update (`outdated>esphome`'s steps).
 
-**The installer.** A device converted through it passes only if, by the
-names it asked its router's DHCP for, it was `autoflash-recovery-CDEF` there,
-and the firmware's own at the end (`installer_problems`).
+**Its names.** A converted device passes only if every name it asked its
+router's DHCP for is one made from its MAC, read from its flash's factory
+record, as the Espressif suite judges them (`fault_verdicts.name_problems`,
+from `tools/autoflash/names.py`): `wlan0`, Sonoff's own, before;
+`autoflash-recovery-CDEF` on the installer, which a route through it (N1)
+must show; and its firmware's own at the end, `openbeken-abcdef`,
+`esphome-abcdef` or `wlan0` back on Sonoff's firmware. Otherwise it is
+BAD-NAME, with what was wrong kept with the result; so is a device whose
+MAC could not be read, as nothing could be judged. Unlike the Espressif
+suite, it does not yet judge the networks the device puts out: bekensim
+keeps only the one on the air now, not each it raised, so a network up for
+a moment would be missed. Reading each from its radio's log is still to do.
 
 **Readouts** (`sonoff>readout`, `openbeken>readout`): the Espressif suite's,
 for a Beken device, found by its hardware address as every device is.

@@ -49,6 +49,27 @@ class BackupTests(unittest.TestCase):
             backup.factory_mac(b"\xff" * 64)
         with self.assertRaises(ValueError):
             backup.factory_mac(factory_tlv([(0x02, b"\x11\x11\x11", bytes(4))]))   # not 6 bytes
+        # Cut short, or saying it is longer than it is: refused alike.
+        whole = factory_tlv([(0x02, b"\x11\x11\x11", self.MAC_BYTES)])
+        for short in (b"TLV\x00", whole[:-3], b"TLV\x00" + struct.pack("<I", 0x10000) + whole[8:16]):
+            with self.subTest(short=short), self.assertRaises(ValueError):
+                backup.factory_mac(short)
+
+    def test_the_mac_from_the_first_sector_of_its_region_however_read(self):
+        # From a flash image, or a helper's reads (mac_from), every reader alike.
+        flash = bytearray(b"\xff" * 0x400000)
+        region = factory_tlv([(0x02, b"\x11\x11\x11", self.MAC_BYTES)])
+        flash[0x3E0000:0x3E0000 + len(region)] = region
+        self.assertEqual(backup.flash_mac(bytes(flash)), MAC)
+        reads = []
+
+        def read(start, size):
+            reads.append((start, size))
+            return bytes(flash[start:start + size])
+        self.assertEqual(backup.mac_from(read), MAC)
+        self.assertEqual(reads, [(0x3E0000, 0x1000)])
+        with self.assertRaises(ValueError):
+            backup.flash_mac(b"\xff" * 0x400000)
 
     def quick(self):
         for name in ("GAP_S", "RETRY_S"):

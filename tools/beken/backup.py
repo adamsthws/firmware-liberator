@@ -31,10 +31,11 @@ import sys
 import time
 import urllib.request
 from pathlib import Path
+from typing import Callable
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from tools.autoflash import records  # noqa: E402  (shares the S60's captures layout)
+from tools.autoflash import plans, records  # noqa: E402  (shares the S60's captures layout)
 
 REGION_START = 0x3E0000
 REGION_END = 0x400000
@@ -71,20 +72,34 @@ def read_flash(base: str, start: int, length: int, timeout: float = 30.0) -> byt
 
 
 def factory_mac(region: bytes) -> str:
-    """The MAC from the factory TLV at the start of the region: section 0x111111, tag 0x02."""
-    if region[:4] != b"TLV\x00":
+    """The MAC from the factory TLV at the start of the region: section 0x111111, tag 0x02.
+    ValueError where there is none, the region cut short included."""
+    if region[:4] != b"TLV\x00" or len(region) < 8:
         raise ValueError("no factory TLV at 0x3e0000")
-    pos, end = 8, 8 + struct.unpack_from("<I", region, 4)[0]
+    pos, end = 8, min(len(region), 8 + struct.unpack_from("<I", region, 4)[0])
     while pos + 8 <= end:
         tag, marker = region[pos], region[pos + 1:pos + 4]
         ln = struct.unpack_from("<I", region, pos + 4)[0]
         if tag == 0x00:
             pos += 8
             continue
-        if marker == b"\x11\x11\x11" and tag == 0x02 and ln == 6:
+        if marker == b"\x11\x11\x11" and tag == 0x02 and ln == 6 and pos + 14 <= end:
             return ":".join("%02x" % b for b in region[pos + 8:pos + 14])
         pos += 8 + ln
     raise ValueError("no MAC in the factory TLV")
+
+
+def mac_from(read: Callable[[int, int], bytes]) -> str:
+    """The device's Wi-Fi MAC, which its names are made from: its factory
+    record's (factory_mac), the first sector of its per-device region
+    (records.BEKEN_REGION) read by `read(start, size)` - a helper's read, or a
+    flash image's (flash_mac). ValueError where that holds none."""
+    return factory_mac(read(records.BEKEN_REGION[0], plans.SECTOR))
+
+
+def flash_mac(flash: bytes) -> str:
+    """The device's Wi-Fi MAC from a whole image of its flash (mac_from)."""
+    return mac_from(lambda start, size: flash[start:start + size])
 
 
 def main() -> int:
