@@ -1,7 +1,8 @@
 #!/bin/sh
 # Stops what is staged holding a secret or a real identifier: tools/repo/leak_scan.py
 # (docs/technical-details.md#keeping-secrets-out-of-git); runs the helper core's
-# host C tests where the helper's source is staged; then lints it:
+# host C tests where the helper's source is staged, and the website's tests
+# where it or what they run is; then lints it:
 # tools/repo/lint.py (docs/testing.md#linters). Installed by
 # python3 tools/repo/leak_scan.py install; --no-verify skips it, for what is meant to be there.
 root=$(git rev-parse --show-toplevel) || exit 1
@@ -17,18 +18,92 @@ for venv in "$root/.venv" "$main/.venv"; do
     done
 done
 "$python" -I "$root/tools/repo/leak_scan.py" staged || exit 1
+# The tests below run on what is staged, checked out of the index into a folder
+# of their own, never on the working tree, which may hold what is not being
+# committed. One folder, checked out once, removed however the hook ends.
+work=''
+trap 'rm -rf "$work"' EXIT
+trap 'exit 130' INT TERM
+staged_tree() {   # what is staged, in $work/tree
+    [ -n "$work" ] || work=$(mktemp -d) || { echo "pre-commit: cannot make a temporary folder" >&2; exit 1; }
+    [ -d "$work/tree" ] && return
+    git checkout-index -a --prefix="$work/tree/" ||
+        { echo "pre-commit: cannot check out what is staged into $work/tree" >&2; exit 1; }
+}
 # The helper core's host C tests, where its source or they are staged: CI runs
 # them too, but a C change is caught here first. Its compiler is the system's,
-# else zig's, which setup-dev installs (requirements/dev.txt). They run on what
-# is staged, checked out of the index into a folder of their own, never on the
-# working tree, which may hold what is not being committed.
+# else zig's, which setup-dev installs (requirements/dev.txt).
 if git diff --cached --name-only -- firmware/helper tests/repo/helper_core tests/repo/test_helper_core.py |
         grep -q .; then
-    staged=$(mktemp -d) || exit 1
-    git checkout-index -a --prefix="$staged/" &&
-        (cd "$staged" && "$python" -m unittest -q tests.repo.test_helper_core)
-    passed=$?
-    rm -rf "$staged"
-    [ "$passed" = 0 ] || exit 1
+    staged_tree
+    (cd "$work/tree" && "$python" -m unittest -q tests.repo.test_helper_core) || exit 1
 fi
-exec "$python" -I "$root/tools/repo/lint.py" staged
+# The website's tests (npm test, website/README.md), where the website is
+# staged or what they run or read of the rest: the tool's modules they import
+# (tool-readouts and its like), what writes the report schema, the files they
+# read. Only those named here, not all those import in turn: the website
+# workflow, a check main requires, runs them on every pull request. A Markdown
+# file removed or renamed counts too, as the site makes a page of each.
+# tests/repo/test_lint.py holds this list to what the tests import and read.
+website_paths='
+website
+tools/autoflash/account.py
+tools/autoflash/hostsys.py
+tools/autoflash/kinds.py
+tools/autoflash/openbeken.py
+tools/autoflash/output.py
+tools/autoflash/prompts.py
+tools/autoflash/readout*.py
+tools/autoflash/records.py
+tools/autoflash/report_data.py
+tools/autoflash/report_upload.py
+tools/autoflash/routes/esp8266/images.py
+tools/autoflash/runs.py
+tools/autoflash/state.py
+tools/ewelink/firmware_name.py
+tools/ewelink/offered_firmware.py
+tools/ewelink/stub_cloud
+tools/repo/api_health.py
+tools/repo/cloudflare_settings.py
+tools/repo/report_schema.py
+tests/espressif/test_esp8266_scrub.py
+.github/workflows/release.yml
+NOTICES.md
+docs/what-the-tool-sends.md
+liberate.sh
+liberate.ps1
+'
+# They need only Node 22.13 or newer, which has node:sqlite without a flag (the
+# website workflow's is the newest 22), and npm; no package installed. Without
+# them, skipped, saying so.
+set -f   # the list's patterns go to git as they are
+# shellcheck disable=SC2086
+if git diff --cached --name-only -- $website_paths | grep -q . ||
+        git diff --cached --name-only --diff-filter=DR -- '*.md' | grep -q .; then
+    set +f
+    if ! command -v npm > /dev/null 2>&1 || ! node -e '
+            const [major, minor] = process.versions.node.split(".").map(Number);
+            process.exit(major > 22 || (major === 22 && minor >= 13) ? 0 : 1);' > /dev/null 2>&1; then
+        found=$(node --version 2> /dev/null) || found="no node"
+        command -v npm > /dev/null 2>&1 || found="$found, no npm"
+        echo "website tests: skipped - they need Node 22.13 or newer and npm (https://nodejs.org)," \
+             "found $found; npm test in website/ runs them" >&2
+    else
+        index=$(git rev-parse --git-path index) || exit 1
+        case $index in /* | [A-Za-z]:*) ;; *) index=$PWD/$index ;; esac
+        git_dir=$(git rev-parse --absolute-git-dir) || exit 1
+        staged_tree
+        # The site lists its pages with git ls-files, so git is pointed at the
+        # staged copy: this repository's git dir and index (GIT_INDEX_FILE, as
+        # git commit may use one of its own), with the copy as the work tree.
+        # The tests only read through it; one that wrote (git add, git
+        # checkout) would change this repository's index or refs.
+        (cd "$work/tree/website" && GIT_DIR=$git_dir GIT_WORK_TREE=$work/tree GIT_INDEX_FILE=$index \
+            AUTOFLASH_PYTHON=$python npm test > "$work/log" 2>&1) ||
+            { cat "$work/log" 2> /dev/null; echo "website tests: failed (npm test in website/ runs them again;" \
+                                    "git commit --no-verify skips them)" >&2; exit 1; }
+    fi
+fi
+set +f
+# Not exec: the trap above removes the folder once this ends.
+"$python" -I "$root/tools/repo/lint.py" staged
