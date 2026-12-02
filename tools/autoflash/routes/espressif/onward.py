@@ -226,10 +226,7 @@ def step_helper_from_tasmota(ctx: Context) -> dict[str, Any]:
     if found is not None:
         output.say("The device runs the installer already.")
         return first_answer(ctx, found, tasmota_layout=True) | {"already": True}
-    signal = None if ctx.device.is_safeboot() else join.note_signal(ctx, join.device_signal(ctx.device), [
-        "From here the installer, and each firmware after it, has to join",
-        "your Wi-Fi on its own, and a weak signal makes that less certain."],
-        rejoin=lambda: tasmota.rejoin(ctx), firmware="tasmota")
+    signal = None if ctx.device.is_safeboot() else tasmota.signal_leaving(ctx)
     if tasmota_layout_fits(ctx) is False:
         raise NothingWritten(f"{NOT_A_TASMOTA_LAYOUT}, and nothing has been written")
     handover.consent_to_leave(ctx, "Tasmota")

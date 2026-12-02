@@ -49,7 +49,7 @@ from tools.autoflash.errors import Abort, NothingWritten
 from tools.autoflash.helper_protocol import Helper
 from tools.autoflash.routes import arrival, helper_steps, resend
 from tools.autoflash.routes.esp8266 import helper, images, tasmota
-from tools.autoflash.routes.espressif import images as espressif_images
+from tools.autoflash.routes.espressif import images as espressif_images, tasmota as espressif_tasmota
 from tools.autoflash.routes.helper_steps import facts, reach, said_cut_off
 from tools.espressif import esp8266_boot, esp8266_seal, esp8266_tasmota
 
@@ -378,11 +378,13 @@ def step_helper_from_tasmota(ctx: Context) -> dict[str, Any]:
     Every send, the first too, waits until Tasmota's quick-power-cycle erase
     has passed (tasmota.until_update_safe): a Tasmota just switched on, or
     back from a power cut, answers some 4 s after it starts, before the
-    erase. The device found on the installer already (done again) is
-    carried on."""
+    erase - and after the restart a weak signal can bring first, as the
+    Espressif route's L2 reads it (espressif_tasmota.signal_leaving). The
+    device found on the installer already (done again) is carried on."""
     if installer_running(ctx) is not None:
         output.say("The device runs the installer already.")
         return {"already": True}
+    signal = espressif_tasmota.signal_leaving(ctx)
     checked_before_sending(ctx, lambda: tasmota_flash_id(ctx))
     handover.consent_to_leave(ctx, "Tasmota")
     image = installer_image(ctx, tasmota.official("app")[:SECTOR])   # PINNED_EBOOT
@@ -400,7 +402,7 @@ def step_helper_from_tasmota(ctx: Context) -> dict[str, Any]:
         resend.Taker("Tasmota", "the installer", resend.RUNS_AS_BEFORE,
                      restart=lambda _exc: tasmota.restart_tasmota(ctx, "the installer")),
         send, lambda: answered(ctx, tasmota.tasmota_at), last_refused=advice)
-    return {**found, "sends": sends}
+    return {**found, "sends": sends, "signal_dbm": signal}
 
 
 def step_helper_from_esphome(ctx: Context) -> dict[str, Any]:

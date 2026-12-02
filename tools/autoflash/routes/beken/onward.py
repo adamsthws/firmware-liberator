@@ -126,6 +126,15 @@ def read_signal(ctx: Context, leaving: str) -> int | None:
     Tasmota does (Status 11), ESPHome through its signal sensor - asked about
     if weak before the go-ahead, as from Sonoff's firmware (B1): every
     direction checks it while nothing is written."""
+    # No rejoin at a weak reading, as leaving Tasmota has (the Espressif
+    # routes' tasmota.signal_leaving): OpenBeken restarted joins by your
+    # Wi-Fi's name, no BSSID given (HAL_ConnectToWiFi), leaving the choice
+    # to the Beken SDK's supplicant, which ranks access points by signal as
+    # for the installer (firmware/helper/libretiny) - unless its enhanced
+    # fast connect (flag 51) is on, which joins the access point it saved.
+    # That is read in OpenBeken's source only, never seen on a device or in
+    # the emulator, so it is not relied on: WEAK_SIGNAL_MOVE["openbeken"]
+    # asks you to switch it off and on instead.
     host = ctx.state.input("device_ip")
     signal = (join.device_signal(ctx.device) if leaving == "OpenBeken"
               else esphome.signal(host, ctx.esphome_key) if host else None)
