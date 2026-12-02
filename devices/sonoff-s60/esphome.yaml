@@ -258,7 +258,7 @@ sensor:
             // derived_frame (devices/shared-esphome/derived-power.yaml).
             id(derived_reading).execute(y);
             return y;
-        - throttle_average: 1s
+        - throttle_average: 2s
         - or:
             - throttle: ${meter_report_interval}
             - delta: ${current_report_delta}
@@ -272,7 +272,7 @@ sensor:
             x *= id(meter_factor);
             id(derived_frame)[0] = c[i] * 1e-4 * x * x + c[i + 1] / 1e6 * x + c[i + 2] / 1e9;
             return id(derived_frame)[0];
-        - throttle_average: 1s
+        - throttle_average: 2s
         - or:
             - throttle: ${meter_report_interval}
             - delta: ${voltage_report_delta}
@@ -288,8 +288,8 @@ sensor:
             float y = c[i] * 1e-4 * x * x + c[i + 1] / 1e6 * x + c[i + 2] / 1e9;
             id(derived_frame)[1] = y < 0.0f ? 0.0f : y;
             return id(derived_frame)[1];
-        - throttle_average: 1s
-        # Each reading handed to the overload as it comes, sent or not
+        - throttle_average: 2s
+        # Each 2 s reading handed to the overload as it comes, sent or not
         # (devices/shared-esphome/overload.yaml).
         - lambda: |-
             id(overload_power) = x;
@@ -321,4 +321,6 @@ sensor:
             }
             last = x;
             return (float) since_boot;
-        - throttle: 5s
+        # Taken every 2 s, as the voltage, current and power are: the meter
+        # gives its count with each of its twenty readings a second.
+        - throttle: 2s

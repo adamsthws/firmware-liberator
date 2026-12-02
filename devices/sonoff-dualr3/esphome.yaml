@@ -122,7 +122,7 @@ binary_sensor:
 sensor:
   # Units since September 2021 have a BL0930 instead, which this does not read.
   - platform: cse7761
-    update_interval: 5s
+    update_interval: 2s
     voltage:
       name: "Voltage"
       id: voltage
@@ -148,7 +148,7 @@ sensor:
       name: "Power 1"
       id: power_1
       filters:
-        # Each reading handed to the overload as it comes, sent or not
+        # Each 2 s reading handed to the overload as it comes, sent or not
         # (devices/shared-esphome/overload.yaml).
         - lambda: |-
             id(overload_power_1) = x;
@@ -160,7 +160,7 @@ sensor:
       name: "Power 2"
       id: power_2
       filters:
-        # Each reading handed to the overload as it comes, sent or not
+        # Each 2 s reading handed to the overload as it comes, sent or not
         # (devices/shared-esphome/overload.yaml).
         - lambda: |-
             id(overload_power_2) = x;

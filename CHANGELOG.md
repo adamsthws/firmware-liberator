@@ -453,10 +453,16 @@ check.
   ([how](docs/home-assistant-adoption.md#sending-meter-readings-less-often)).
   Home Assistant recorded each about once a second, some 300,000 rows a day
   for one device
-  ([#29](https://github.com/adamsthws/firmware-liberator/issues/29)). The
-  defaults send what was sent before, but for the POWCT's energy: every 6
-  seconds, where it was every 2. The overload still acts on each reading, and
-  the energy totals still count each, sent or not.
+  ([#29](https://github.com/adamsthws/firmware-liberator/issues/29)). Every
+  meter is now read every 2 seconds, so every device behaves alike: the S60's
+  and POW Elite's readings, sent every second before, are each an average
+  over 2 seconds, and the Dual R3's, every 5 seconds before, come every 2;
+  the S61's and POWCT's stay every 2 (the S61's voltage and current each
+  every 8, as its meter measures them in turn). By default each reading is
+  sent as it is read, `Energy` every 6 seconds on every device (every 5
+  before, or with each reading on the POWCT and Dual R3), and the daily,
+  monthly, yearly and total energy every 5. The overload still acts on each
+  reading, and the energy totals still count each, sent or not.
 - A device that turns the tool away for want of a password part way through a
   run - Tasmota's or OpenBeken's web password, or ESPHome's update password,
   web login or API encryption key - is reported at once, whatever its

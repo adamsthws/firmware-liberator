@@ -80,7 +80,7 @@ def item(config: str, ident: str) -> str:
 
 
 # The filter by which a power sensor hands each reading to overload.yaml.
-OVERLOAD_HANDOVER = re.compile(r"(?m)^( +)# Each reading handed to the overload as it comes, sent or not\n"
+OVERLOAD_HANDOVER = re.compile(r"(?m)^( +)# Each 2 s reading handed to the overload as it comes, sent or not\n"
                                r"\1# \(devices/shared-esphome/overload\.yaml\)\.\n"
                                r"\1- lambda: \|-\n\1    id\(overload_power(\w*)\) = x;\n\1    return x;\n")
 
@@ -210,17 +210,37 @@ class MeterTests(unittest.TestCase):
             with self.subTest(device=device):
                 self.assertEqual(len(METER_REPORT.findall(config)), 1 if ENERGY.search(config) else 0)
 
-    def test_its_defaults_are_a_second_every_change_and_the_energy_every_5_s(self):
-        # Of the meters, the POWCT's energy alone is sent less often than
-        # before: every 6 s, where it was with each 2 s reading.
+    def test_every_meter_is_read_every_2_s(self):
+        # Every device alike, at the one rate every meter here manages: a
+        # CSE7766, which gives twenty readings a second, as an average over
+        # 2 s, its energy the reading every 2 s; any other asked every 2 s.
+        motor_build = (ROOT / "devices/sonoff-dualr3/esphome-motor.yaml").read_text(encoding="utf-8")
+        for device, config in [*self.meters().items(), ("sonoff-dualr3 motor", motor_build)]:
+            meter = re.search(r"(?ms)^  - platform: (cse7766|cse7761|hlw8012)\n(.*?)(?=^  - |^\S|\Z)", config)
+            with self.subTest(device=device):
+                if meter.group(1) == "cse7766":
+                    self.assertNotIn("update_interval", meter.group(2))
+                    for reading in ("voltage", "current", "power"):
+                        part = re.search(rf"(?ms)^    {reading}:\n(.*?)(?=^    \w|\Z)", meter.group(2)).group(1)
+                        self.assertEqual(re.findall(r"- throttle_average: (\S+)", part), ["2s"], reading)
+                    energy = re.search(r"(?ms)^    energy:\n(.*?)(?=^    \w|\Z)", meter.group(2)).group(1)
+                    self.assertTrue(energy.rstrip().endswith("\n        - throttle: 2s"), energy)
+                else:
+                    self.assertEqual(re.findall(r"(?m)^    update_interval: (\S+)$", meter.group(2)), ["2s"])
+                    self.assertNotIn("throttle_average", meter.group(2))
+
+    def test_its_defaults_send_each_2_s_reading_every_change_and_the_energy_every_5_s(self):
+        # 1900ms, not 2s: a throttle passes a reading once the interval has
+        # passed since the last, and a 2 s reading can come a few ms early,
+        # which 2s would hold back, the next sent 4 s after the last.
         shared = (SHARED / "meter-report.yaml").read_text(encoding="utf-8")
         self.assertEqual(re.findall(r"(?m)^  (\w+): (.+)$", shared),
-                         [("meter_report_interval", "1s"), ("power_report_delta", '"0"'),
+                         [("meter_report_interval", "1900ms"), ("power_report_delta", '"0"'),
                           ("current_report_delta", '"0"'), ("voltage_report_delta", '"0"'),
                           ("energy_report_interval", "5s")])
 
     def test_every_reading_is_sent_as_meter_report_says_last(self):
-        # Last, after any calibration and the CSE7766's average of a second.
+        # Last, after any calibration and the CSE7766's average over 2 s.
         expected = {"sonoff-s60": 3, "sonoff-s61": 3, "sonoff-pow-elite": 3, "sonoff-powct": 3, "sonoff-dualr3": 5}
         for device, config in self.meters().items():
             found = readings(config)
@@ -259,12 +279,16 @@ class MeterTests(unittest.TestCase):
                     self.assertNotIn("name:", own)
                     self.assertNotIn("internal: false", own)
                     self.assertIn(suffix, ("", " 1", " 2"))
-                    # Its filters as before it was sent by its copy: a pulse
-                    # counter's every 5 s, an integration's none.
+                    # Read every 2 s, as the meter's other readings: a
+                    # CSE7766's, which it gives twenty times a second, held to
+                    # one every 2 s; another meter's, asked every 2 s, and an
+                    # integration's, of the power, held to none.
                     if "platform: integration" in own:
                         self.assertNotIn("filters:", own)
+                    elif "platform: cse7766" in config:
+                        self.assertTrue(own.endswith("        - throttle: 2s\n"), own)
                     else:
-                        self.assertTrue(own.endswith("        - throttle: 5s\n"), own)
+                        self.assertNotIn("throttle", own)
         shared = (SHARED / "energy-totals.yaml").read_text(encoding="utf-8")
         self.assertEqual(re.findall(r"(?m)^    source_id: (.+)$", shared), ["${energy}", "${energy}"])
 
@@ -322,9 +346,9 @@ class MeterTests(unittest.TestCase):
                     self.assertTrue(current.endswith(key) and power.endswith(key))
 
     def test_a_meter_averaged_on_timers_of_its_own_hands_each_reading_over(self):
-        # A CSE7766's voltage, current and power each average over a second
-        # from a moment of their own: worked out from the averages, a load
-        # changing within the second reads as reactive.
+        # A CSE7766's voltage, current and power each average over 2 s from a
+        # moment of their own: worked out from the averages, a load changing
+        # within them reads as reactive.
         for device, config in self.meters().items():
             if "platform: cse7766" in config:
                 with self.subTest(device=device):
@@ -351,11 +375,20 @@ class MeterTests(unittest.TestCase):
     def test_a_load_switching_gives_no_reactive_power(self):
         # A 2 kW radiator's thermostat switching read up to 1782 var and a power
         # factor of 0.66 for a second or three: the meter's power follows its
-        # current behind. Only a second like the last one gives them.
+        # current behind. Only 2 s of readings like the 2 s before give them.
         shared = (SHARED / "derived-power.yaml").read_text(encoding="utf-8")
         derived = shared[shared.index("id(apparent_power${id_end}).publish_state(s);"):]
         self.assertLess(derived.index("if (!steady) return;"), derived.index("id(reactive_power${id_end})"))
         self.assertLess(derived.index("if (!steady) return;"), derived.index("id(power_factor${id_end})"))
+
+    def test_the_derived_readings_are_worked_out_every_2_s_and_skip_a_reading_already_worked_out(self):
+        # Every 2 s, as every meter is read: more often, a meter that does not
+        # hand its readings over would have the same ones worked out again,
+        # the second taken as steady with the first.
+        shared = (SHARED / "derived-power.yaml").read_text(encoding="utf-8")
+        self.assertEqual(re.findall(r"(?m)^  - interval: (\S+)$", shared), ["2s"])
+        taken = shared[shared.index("} else {"):shared.index("s = std::max(0.0f, v * i);")]
+        self.assertIn("if (v == last_v && i == last_i && p == last_read_p) return;", taken)
 
     def test_the_s60s_derived_readings_keep_their_names(self):
         # Home Assistant keeps their history by name.

@@ -14,9 +14,10 @@ The same entities, actions, calibration handling and energy totals as
 [the S60's](../sonoff-s60/esphome.md#what-it-reports), so the two devices look alike in
 Home Assistant. The `Calibration` sensor says `stock store`, `from backup` (given
 through `autoflash_calibration`, nine numbers) or `missing`. Apparent power,
-reactive power and the power factor are worked out each second from the last
+reactive power and the power factor are worked out every 2 s from the last
 voltage, current and power; its meter gives voltage and current in turn, each
-every 4 s, so they follow a changed load a few seconds later than an S60's.
+every 8 s where an S60's are every 2 s, so they follow a changed load up to 6 s
+later.
 
 ## Adopted into Home Assistant
 
@@ -140,7 +141,8 @@ The outputs, in `.esphome/build/esphome/.pioenvs/esphome/`:
   P26, button P9 (active low, pull-up), relay LED P0 and Wi-Fi LED P1 (both lit
   low), BL0937 CF P8, CF1 P6, SEL P24, with the 1 mΩ shunt and 2040:1 divider.
   `hlw8012` reads the meter. It alternates CF1 between current and voltage
-  (`change_mode_every: 1`, every 2 s), so each refreshes every 4 s.
+  (`change_mode_every: 1`, every 2 s) and skips the first reading after each
+  switch, so each refreshes every 8 s.
 - **SEL is `inverted`.** `hlw8012` drives SEL high for the current, as an
   HLW8012 takes it, but a BL0937 measures the voltage with SEL high, as
   ESPHome's `hlw8012` page says for this model. Before 3.0.0 SEL was not

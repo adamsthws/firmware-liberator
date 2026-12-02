@@ -1,6 +1,7 @@
 # One meter channel's apparent power, reactive power and power factor, worked
-# out each second from its voltage, current and power. A device's config
-# includes this once for each meter channel, naming it in vars:
+# out every 2 s, as the meter is read, from its voltage, current and power. A
+# device's config includes this once for each meter channel, naming it in
+# vars:
 #
 #   voltage   its voltage sensor's id, in V
 #   current   its current sensor's id, in A
@@ -14,18 +15,21 @@
 # close to resistive takes past a power factor of 1, each then logged as
 # impossible, many times a second. Named as the S60's first builds named them,
 # so Home Assistant keeps their history; it leaves them off until they are
-# turned on. How often each is sent is meter-report.yaml's: worked out each
-# second, they are sent as the meter's own readings are.
+# turned on. How often each is sent is meter-report.yaml's: worked out every
+# 2 s, they are sent as the meter's own readings are.
 
 # Each of the meter's readings is handed over by a device that averages its
-# voltage, current and power each over a second, as a CSE7766's twenty a
-# second are: ESPHome starts each average's timer up to half a second from the
-# others, so the three averages are of different moments, and a load that
-# changes within the second would read as reactive. Handed over, each second's
-# are of the same readings. The device's voltage and power filters set
-# derived_frame, and its current's, given last, runs derived_reading with the
-# current. A meter that gives all three together and averages none (a
-# CSE7761's, a BL0937's) has its last readings taken instead.
+# voltage, current and power each over 2 s, as a CSE7766's twenty a second
+# are: ESPHome starts each average's timer up to a second from the others, so
+# the three averages are of different moments, and a load that changes within
+# them would read as reactive. Handed over, each 2 s's are of the same
+# readings. The device's voltage and power filters set derived_frame, and its
+# current's, given last, runs derived_reading with the current. A meter that
+# gives all three together and averages none (a CSE7761's, a BL0937's) has
+# its last readings taken instead, once each is read: its readings come every
+# 2 s, as these are worked out, but a moment apart that drifts, so now and
+# then none is new since the last time, and the same would be worked out and
+# sent twice, the second taken as steady with the first.
 
 globals:
   # The voltage and power of the reading being handed over.
@@ -33,7 +37,7 @@ globals:
     type: std::array<float, 2>
     initial_value: "{NAN, NAN}"
   # The sums of power and of voltage times current over the readings handed
-  # over since the last second, and how many there were.
+  # over since the last time, and how many there were.
   - id: derived_sums${id_end}
     type: std::array<double, 3>
     initial_value: "{0, 0, 0}"
@@ -90,7 +94,7 @@ sensor:
       - throttle_average: ${meter_report_interval}
 
 interval:
-  - interval: 1s
+  - interval: 2s
     then:
       - lambda: |-
           float p, s;
@@ -103,12 +107,20 @@ interval:
             const float v = id(${voltage}).state, i = id(${current}).state;
             p = id(${power}).state;
             if (std::isnan(v) || std::isnan(i) || std::isnan(p)) return;
+            // None read since the last time: nothing new to work out, and nothing
+            // sent, so while the meter reads exactly the same these go unsent for
+            // longer than meter_report_interval; Home Assistant keeps the last.
+            static float last_v = NAN, last_i = NAN, last_read_p = NAN;
+            if (v == last_v && i == last_i && p == last_read_p) return;
+            last_v = v;
+            last_i = i;
+            last_read_p = p;
             s = std::max(0.0f, v * i);
           }
           id(apparent_power${id_end}).publish_state(s);
           // As a load switches, the meter's power follows its current a second or
-          // three behind, either way: a second whose power or V*I is not within 5%
-          // (and 2 W) of the last one's is between loads, and keeps the last readings.
+          // three behind, either way: readings whose power or V*I is not within 5%
+          // (and 2 W) of the last ones' are between loads, and keep the last readings.
           // A CSE7761's power is negative where the current flows the other way.
           static float last_p = 0.0f, last_s = 0.0f;
           const float a = std::fabs(p);
