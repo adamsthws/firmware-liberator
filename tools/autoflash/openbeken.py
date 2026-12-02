@@ -28,7 +28,7 @@ import urllib.parse
 import urllib.request
 from typing import Any
 
-from . import errors, kinds
+from . import device, errors, kinds
 
 PORT = 80
 # One request per 16 KiB, paced: the device's HTTP server is single-threaded and
@@ -104,7 +104,8 @@ class _Redirects(urllib.request.HTTPRedirectHandler):
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         followed = super().redirect_request(req, fp, code, msg, headers, newurl)
-        if followed is not None and urllib.parse.urlsplit(newurl).netloc != urllib.parse.urlsplit(req.full_url).netloc:
+        if followed is not None and not device.same_host(urllib.parse.urlsplit(newurl).netloc,
+                                                         urllib.parse.urlsplit(req.full_url).netloc):
             followed.remove_header("Authorization")
         return followed
 

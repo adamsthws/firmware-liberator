@@ -1135,6 +1135,48 @@ class ESPHomeLoginTests(unittest.TestCase):
                     self.assertNotIn(server.host, device._ASKING)
 
 
+class RedirectTests(unittest.TestCase):
+    """A redirect is followed only within the device - its port HTTP's 80
+    whether named or not - and its web password never taken elsewhere."""
+
+    def test_the_same_address_with_or_without_port_80(self):
+        self.assertTrue(device.same_host("192.0.2.7:80", "192.0.2.7"))
+        self.assertTrue(device.same_host("192.0.2.7", "192.0.2.7:80"))
+        self.assertTrue(device.same_host("192.0.2.7:8080", "192.0.2.7:8080"))
+        self.assertFalse(device.same_host("192.0.2.7:8080", "192.0.2.7"))
+        self.assertFalse(device.same_host("192.0.2.8", "192.0.2.7"))
+        self.assertFalse(device.same_host("192.0.2.7:bad", "192.0.2.7"))
+        self.assertFalse(device.same_host("", "192.0.2.7"))
+
+    def send(self, host: str, location: str) -> list[tuple[str, str, dict[str, str]]]:
+        """Device._send of GET /a, with its password, to `host` answering
+        a redirect to `location`: the requests it made."""
+        made = []
+
+        def exchange(to, method, target, headers, body, timeout):
+            made.append((to, target, headers))
+            if target == "/a":
+                return 302, "Found", {"Location": location}, b""
+            return 200, "OK", {}, b"here"
+        with mock.patch.object(device, "_exchange", side_effect=exchange):
+            Device(host, password="made-up-pw-4")._send("GET", "/a", {}, time.monotonic() + 5, None, None, True)
+        return made
+
+    def test_within_the_device_it_is_followed_with_the_password(self):
+        for host, location in (("192.0.2.7", "http://192.0.2.7:80/b"), ("192.0.2.7:80", "http://192.0.2.7/b"),
+                               ("192.0.2.7", "http://192.0.2.7/b"), ("192.0.2.7:8080", "/b")):
+            with self.subTest(host=host, location=location):
+                made = self.send(host, location)
+                self.assertEqual([target for _, target, _ in made], ["/a", "/b"])
+                self.assertIn("Authorization", made[1][2])
+
+    def test_elsewhere_it_is_not_followed(self):
+        for host, location in (("192.0.2.7", "http://192.0.2.8/b"), ("192.0.2.7", "http://192.0.2.7:8080/b"),
+                               ("192.0.2.7:8080", "http://192.0.2.7/b")):
+            with self.subTest(host=host, location=location):
+                self.assertEqual([target for _, target, _ in self.send(host, location)], ["/a"])
+
+
 class Recording(BusyTasmotaHandler):
     """BusyTasmotaHandler, noting each request and the Authorization it came with."""
 
