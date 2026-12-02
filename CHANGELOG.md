@@ -458,6 +458,8 @@ check.
   own config: how long a voltage, current or power may go unsent, how far
   one may move before it is sent at once, and how often the energy is sent
   ([how](docs/home-assistant-adoption.md#sending-meter-readings-less-often)).
+  The deltas are off by default, so setting the interval alone sends less
+  often: `meter_report_interval: 30s` sends each reading every 30 or 32 seconds.
   Home Assistant recorded each about once a second, some 300,000 rows a day
   for one device
   ([#29](https://github.com/adamsthws/firmware-liberator/issues/29)). Every
