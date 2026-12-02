@@ -82,7 +82,11 @@ Pins from Tasmota's own Sonoff S2X module, which the Tasmota template in
   and where it sits in the flash, in [`esphome.md`](esphome.md). ESPHome cannot
   follow through Tasmota's own update page: official Tasmota leaves 360,448
   bytes to stage an update in, under this project's 453,312-byte ESPHome,
-  which holds no Wi-Fi until the tool writes yours into it.
+  which holds no Wi-Fi until the tool writes yours into it. Installed
+  with the device's Sonoff identity kept, ESPHome's preferences are
+  written afresh, so a relay state or power-on choice an ESPHome on the
+  device saved before - one from an earlier conversion, say - starts again
+  from its default.
 - **Flash layout**: Sonoff's 1 MB one under boot.bin, two app slots of
   512 KB; the tool reads where each part is from the device and the
   installer's build (`LAYOUTS` in
@@ -92,16 +96,28 @@ Pins from Tasmota's own Sonoff S2X module, which the Tasmota template in
   the installer goes in as Tasmota's or ESPHome's own update, and writes
   back the backup the tool took first, the device's whole flash, boot.bin
   last ([`routes/esp8266/sonoff.py`](../../tools/autoflash/routes/esp8266/sonoff.py)).
-  There is no way back without that backup - a seal in the flash binds
-  Sonoff's firmware to its chip, and the tool refuses a backup sealed for
-  another - so nothing writes over Sonoff's firmware until it is kept, or
-  you choose to go on without one (`--no-backup`, or the answer when it
-  will not come). An unattended run whose backup failed stops there,
-  Sonoff's firmware untouched. A power cut leaves the device unable to
-  start twice on the way back: while Tasmota's or ESPHome's bootloader
-  copies the installer over it, a few seconds, and as boot.bin goes back,
-  a second or two. Going between Tasmota and ESPHome is not built: go back
-  to Sonoff's firmware first.
+  The tool refuses a backup sealed for another chip: a seal in the flash
+  binds Sonoff's firmware to its chip. With no backup on the computer -
+  another computer, or a fresh copy of the tool - it puts Sonoff's firmware
+  back as eWeLink offers it to the device, with the identity the device
+  keeps in Tasmota's Rule3 or at the end of ESPHome's preferences - the
+  same record an ESP32 keeps in a sector of its own - or else its eWeLink
+  account's record of it, the seal made for its chip
+  ([how](../../docs/espressif-research.md#keeping-the-identity-on-an-esp8266)).
+  On Tasmota with no web password, anyone on your network can read Rule3,
+  and with it your device's id and its factory key, which is also its LAN
+  key (what eWeLink's app controls it with on your network once it is back
+  on Sonoff's firmware), as they could already flash the device: set a
+  Tasmota web password, and don't post a Tasmota configuration backup.
+  As that rests on eWeLink still offering the firmware, nothing writes
+  over Sonoff's firmware until the backup is kept, or you choose to go on
+  without one (`--no-backup`, or the answer when it will not come). An
+  unattended run whose backup failed stops there, Sonoff's firmware
+  untouched. A power cut leaves the device unable to start twice on the
+  way back: while Tasmota's or ESPHome's bootloader copies the installer
+  over it, a few seconds, and as boot.bin goes back, a second or two.
+  Going between Tasmota and ESPHome is not built: go back to Sonoff's
+  firmware first.
 - **How it is converted**: through this tool's installer, as the other
   devices are, on the ESP8266's own route
   ([`tools/autoflash/routes/esp8266/`](../../tools/autoflash/routes/esp8266/__init__.py)).

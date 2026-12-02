@@ -23,12 +23,13 @@ from typing import Any, Iterable
 
 try:
     from tools.autoflash import hostsys, output
-    from tools.espressif import chips, layouts
+    from tools.espressif import chips, esp8266_identity, layouts
     from tools.espressif.analyze_vendor_ota import parse_esp_image
     from tools.ewelink.get_device_key import INSPECTED
 except ModuleNotFoundError:  # run as a script from tools/espressif
     from autoflash import hostsys, output  # type: ignore[no-redef]
     import chips  # type: ignore[no-redef]
+    import esp8266_identity  # type: ignore[no-redef]
     import layouts  # type: ignore[no-redef]
     from analyze_vendor_ota import parse_esp_image  # type: ignore[no-redef]
     from get_device_key import INSPECTED  # type: ignore[no-redef]
@@ -548,8 +549,9 @@ ESP8266_FILES = {"app": "tasmota.bin", "lite": "tasmota-lite.bin", "update": "ta
 # (tasmota/tasmota_support/settings.ino line 210 in 16.0.0, its flash map at
 # lines 157-185). Its own update stages a new image below it, from the end
 # of the app it runs (Arduino's Updater: the new image's size, rounded up to
-# a sector, below _FS_start, which on 1 MB is the same 0xFB000).
-ESP8266_SETTINGS_AT = 0xFB000
+# a sector, below _FS_start, which on 1 MB is the same 0xFB000). Where the
+# identity a conversion keeps is too (esp8266_identity), so that one.
+ESP8266_SETTINGS_AT = esp8266_identity.SETTINGS_AT
 
 
 def as_pinned(data: bytes, pin: dict[str, Any]) -> bool:

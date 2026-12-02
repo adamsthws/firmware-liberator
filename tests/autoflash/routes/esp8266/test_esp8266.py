@@ -30,8 +30,8 @@ class RouteTests(unittest.TestCase):
 
     def test_from_a_converted_device_back_to_sonoff_through_the_installer_and_no_move_yet(self):
         self.assertEqual(esp8266.SOURCES, ("sonoff", "tasmota", "esphome"))
-        self.assertEqual([step for step, _, _ in esp8266.steps_for("sonoff", "tasmota")], ["L2", "R1", "R2"])
-        self.assertEqual([step for step, _, _ in esp8266.steps_for("sonoff", "esphome")], ["X3", "R1", "R2"])
+        self.assertEqual([step for step, _, _ in esp8266.steps_for("sonoff", "tasmota")], ["A5", "L2", "R1", "R2"])
+        self.assertEqual([step for step, _, _ in esp8266.steps_for("sonoff", "esphome")], ["A5", "X3", "R1", "R2"])
         self.assertEqual(esp8266.steps_for("esphome", "tasmota"), [esp8266.MOVE_NOT_BUILT])
         self.assertEqual(esp8266.steps_for("tasmota", "esphome"), [esp8266.MOVE_NOT_BUILT])
         with self.assertRaisesRegex(errors.NothingWritten, "not built yet") as stopped:

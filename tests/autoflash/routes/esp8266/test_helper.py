@@ -8,12 +8,14 @@ a link the boot parameter starts, where boot.bin then starts what it reads.
 A made-up device and made-up images throughout: no firmware is here."""
 import hashlib
 import json
+import re
 import unittest
 from unittest import mock
 
 from tests.autoflash.routes.esp8266.test_images import LINKS
 from tests.autoflash.routes.esp8266.test_stock import MAC, Esp8266TestCase
 from tests.autoflash.test_helper_protocol import StandIn, serve
+from tests.espressif.test_esp8266_identity import FACTORY
 from tests.espressif.test_esp8266_stores import KEY, SETTINGS, app
 from tools.autoflash import errors, helper_protocol, hostsys, output, plans, prompts, records, run_record
 from tools.autoflash.routes import helper_steps
@@ -43,7 +45,8 @@ TESTED = {(VERSION, esp8266_boot.sector_hash(boot_bin())): 7}
 
 class Esp8266StandIn(StandIn):
     """A 1 MB ESP8266 under boot.bin, the helper running from user2 where
-    Sonoff's updater put it, Sonoff's 3.8.2 whole in user1 with its stores.
+    Sonoff's updater put it, Sonoff's 3.8.2 whole in user1 with its stores,
+    its settings and its factory record.
     `enhanced`: whether boot.bin reads enhanced mode (one that does not reads
     the probe's parameter as its normal mode)."""
 
@@ -56,6 +59,8 @@ class Esp8266StandIn(StandIn):
         self.flash[0x1000:0x1000 + len(stock)] = stock
         for at in esp8266_stores.SETTINGS:
             self.flash[at:at + SECTOR] = esp8266_stores.written(SETTINGS, KEY)
+        for at in esp8266_stores.FACTORY:
+            self.flash[at:at + SECTOR] = esp8266_stores.written(FACTORY, KEY)
         # Sonoff's user1 selected again, as the helper does as it starts
         # (layout_startup), so a power cycle starts Sonoff's firmware.
         param = esp8266_boot.normal(bytes([0, 0x87]) + bytes(SECTOR - 2), user2=False)
@@ -257,8 +262,8 @@ class BackupTests(Esp8266HelperTestCase):
 
 class BackupNeededTests(Esp8266HelperTestCase):
     """Nothing writes over Sonoff's firmware on an ESP8266 without its backup,
-    unless the person chose to go without one: the chip seal at 0xF8000 binds
-    it to its chip, and there is no other way back (sonoff_without_backup)."""
+    unless the person chose to go without one: the way back without it rests
+    on eWeLink still offering Sonoff's firmware (helper.NO_WAY_BACK)."""
 
     FALLBACK = "fallback slot: user1 at 0x1000\n"
 
@@ -310,7 +315,7 @@ class BackupNeededTests(Esp8266HelperTestCase):
     def test_a_failed_backup_with_no_choice_made_writes_nothing_at_l1(self):
         self.ctx.state.set_input("backup_outcome", "failed")
         writes = len(self.device.writes)
-        with self.assertRaisesRegex(errors.Abort, "no way back to it without its own backup"):
+        with self.assertRaisesRegex(errors.Abort, re.escape(helper.NO_WAY_BACK)):
             helper.step_link(self.ctx)
         self.assertEqual((len(self.device.writes), self.device.restarts), (writes, []))
 

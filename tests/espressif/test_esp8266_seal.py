@@ -27,6 +27,12 @@ class SealTests(unittest.TestCase):
         self.assertFalse(esp8266_seal.binds(sector, 0xABCDEF, 0x1440C8), "another flash")
         self.assertEqual(esp8266_seal.AT, 0xF8000)
 
+    def test_one_made_anew_binds_its_chip_and_flash_its_filler_erased(self):
+        sector = esp8266_seal.sealed(0xABCDEF, FLASH_ID)
+        self.assertTrue(esp8266_seal.binds(sector, 0xABCDEF, FLASH_ID))
+        self.assertEqual(len(sector), 0x1000)
+        self.assertEqual({sector[at] for at in range(0x1000) if at not in esp8266_seal.OFFSETS}, {0xFF})
+
 
 if __name__ == "__main__":
     unittest.main()

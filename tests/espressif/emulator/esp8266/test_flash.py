@@ -14,7 +14,7 @@ from unittest import mock
 from tests.espressif.test_esp8266_image import gen_appbin_crc
 from tests.espressif.test_esp8266_stores import KEY, app
 from tools.espressif.emulator import public_dump, rewrite_nvs
-from tools.espressif import esp8266_boot, esp8266_stores as stores
+from tools.espressif import esp8266_boot, esp8266_seal, esp8266_stores as stores
 from tools.espressif.emulator.esp8266 import flash
 
 # A made-up donor identity (leak-scan-allow's, a maker's prefix, so its soft
@@ -51,14 +51,14 @@ def donor(mac: bytes = DONOR_MAC, live: int = 0) -> bytes:
     # The soft AP's MAC too, elsewhere, as the stores might hold it.
     out[0x80010:0x80016] = bytes([mac[0] | 2]) + mac[1:]
     # Its chip seal: filler, and the word for its chip and its flash.
-    out[flash.CHIP_SEAL:flash.CHIP_SEAL + stores.SECTOR] = bytes(range(256)) * 16
-    for at, byte in zip(flash.CHIP_SEAL_AT, (int.from_bytes(mac[3:], "big") ^ DONOR_FLASH_ID).to_bytes(4, "big")):
-        out[flash.CHIP_SEAL + at] = byte
+    out[esp8266_seal.AT:esp8266_seal.AT + stores.SECTOR] = bytes(range(256)) * 16
+    for at, byte in zip(esp8266_seal.OFFSETS, (int.from_bytes(mac[3:], "big") ^ DONOR_FLASH_ID).to_bytes(4, "big")):
+        out[esp8266_seal.AT + at] = byte
     return bytes(out)
 
 
 def seal_word(out: bytes) -> int:
-    return int.from_bytes(bytes(out[flash.CHIP_SEAL + at] for at in flash.CHIP_SEAL_AT), "big")
+    return int.from_bytes(bytes(out[esp8266_seal.AT + at] for at in esp8266_seal.OFFSETS), "big")
 
 
 APP = app() + b"new app " * 100
@@ -162,13 +162,13 @@ class BuiltTests(unittest.TestCase):
         self.assertEqual(seal_word(out), 0xe38e07 ^ flash.EMULATED_FLASH_ID)
         self.assertEqual(flash.EMULATED_FLASH_ID, 0x1440EF)       # bekensim's 1 MB flash, a Winbond's
         filler = bytearray(bytes(range(256)) * 16)
-        for at in flash.CHIP_SEAL_AT:
-            filler[at] = out[flash.CHIP_SEAL + at]
-        self.assertEqual(out[flash.CHIP_SEAL:flash.CHIP_SEAL + stores.SECTOR], bytes(filler))   # the rest kept
+        for at in esp8266_seal.OFFSETS:
+            filler[at] = out[esp8266_seal.AT + at]
+        self.assertEqual(out[esp8266_seal.AT:esp8266_seal.AT + stores.SECTOR], bytes(filler))   # the rest kept
 
     def test_a_chip_seal_not_where_expected_stops_it(self):
         other = bytearray(donor())
-        other[flash.CHIP_SEAL + flash.CHIP_SEAL_AT[1]] ^= 0x40      # not a 1 MB flash's id with the donor's chip's
+        other[esp8266_seal.AT + esp8266_seal.OFFSETS[1]] ^= 0x40      # not a 1 MB flash's id with the donor's chip's
         with self.assertRaisesRegex(SystemExit, "chip seal .* not anonymised"):
             flash.built(bytes(other), APP)
 

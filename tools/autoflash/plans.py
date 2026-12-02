@@ -636,8 +636,9 @@ def esp8266_eboot_image(name: str, title: str, image: bytes, settings: bytes | N
     below it; after it, eboot starts the app, which is whole by then. The
     restart is the caller's (POST /restart, on the new table). Each sector
     of `clear` is erased first: a record the firmware would read in place of
-    `settings`. Without `settings` (ESPHome, whose Wi-Fi is in its image,
-    imprint.py), none is written."""
+    `settings`. Without `settings`, none is written: ESPHome's are its
+    preferences, its Wi-Fi in its image (imprint.py), given only to keep
+    the device's Sonoff identity (esp8266_identity.esphome_settings)."""
     eboot_then_app(title, image)
     if len(padded(image)) > end:
         raise PlanError(f"{title} ends at 0x{len(padded(image)):x}, past 0x{end:x}, where the helper runs")

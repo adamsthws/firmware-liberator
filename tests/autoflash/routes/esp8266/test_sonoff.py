@@ -3,6 +3,7 @@ backup held to the device's chip, then written back by the installer started
 by eboot, boot.bin last (R1). Against the ESP8266 helper's stand-in of
 test_helper.py, after a made-up conversion; made-up images throughout."""
 import contextlib
+import hashlib
 import json
 import re
 import unittest
@@ -10,12 +11,14 @@ from unittest import mock
 
 from tests.autoflash.routes.esp8266.test_helper import LAYOUT, RECORD_AT, Esp8266HelperTestCase, boot_bin
 from tests.autoflash.routes.esp8266.test_stock import MAC
+from tests.espressif.test_esp8266_identity import FACTORY, sonoff_app
 from tests.espressif.test_esp8266_stores import KEY, app
 from tools.autoflash import errors, failures, handover, helper_protocol, join, plans, records
-from tools.autoflash.device import UploadRefused
+from tools.autoflash.device import DeviceError, UploadRefused
 from tools.autoflash.routes import arrival, resend
-from tools.autoflash.routes.esp8266 import helper, images, sonoff
-from tools.espressif import esp8266_boot, esp8266_seal, esp8266_tasmota
+from tools.autoflash.routes.esp8266 import helper, identity, images, sonoff
+from tools.espressif import (esp8266_boot, esp8266_identity, esp8266_seal, esp8266_stores, esp8266_tasmota,
+                             sonoff_identity)
 
 SECTOR = plans.SECTOR
 FLASH_ID = 0x1440EF
@@ -249,13 +252,346 @@ class RefusalTests(SonoffBackTestCase):
             sonoff.stock_slot(bytes(flash))
         self.assertEqual(sonoff.stock_slot(self.backup), 0x1000)
 
-    def test_with_no_backup_nothing_is_sent_and_it_says_why(self):
-        with mock.patch.object(records, "find_backup", return_value=None), \
-                self.assertRaisesRegex(errors.NothingWritten, "no way back to without"):
-            sonoff.checked_before_sending(self.ctx, lambda: None)
+    def test_with_no_backup_there_is_nothing_to_hold_before_sending(self):
+        # R1 puts together what a backup would have held, sealed for the chip
+        # the installer says: A5 found what it needs first.
+        with mock.patch.object(records, "find_backup", return_value=None):
+            self.assertIsNone(sonoff.checked_before_sending(self.ctx, lambda: None))
+
+
+# The device's record in its eWeLink account, as the account lists it: the
+# key of the account it is in (apikey), its own (devicekey).
+ACCOUNT = {"deviceid": FACTORY["deviceid"], "devicekey": FACTORY["factory_apikey"], "apikey": "account-key",
+           "extra": {"model": FACTORY["device_model"], "uiid": int(FACTORY["uiid"])}}
+INIT_DATA = b"\x05" * 128
+# Another S20's identity, as settings restored from it keep it: its MAC
+# another chip's.
+FOREIGN = sonoff_identity.from_factory({**FACTORY, "deviceid": "10000ab0f0", "sta_mac": "12:34:56:0a:0b:0c",
+                                        "sap_mac": "16:34:56:0a:0b:0c"})
+# The account's record as eWeLink unreachable leaves it (ctx.account_devices None).
+UNREACHABLE = object()
+
+
+class NoBackupTestCase(SonoffBackTestCase):
+    """The device as converted, but no backup of it on this computer: going
+    back puts together what one would have held."""
+
+    def setUp(self):
+        super().setUp()
+        self.backup_here = records.find_backup(MAC)
+        # The run holds the Wi-Fi it sent the installer with (L2, X3).
+        self.ctx.held_wifi = lambda: ("home-wifi", PASSWORD.decode())
+        self.ctx.wifi = lambda why=None: self.ctx.held_wifi()
+        self.app = sonoff_app()
+        self.record = ACCOUNT
+        sdk = {"boot_v1.7.bin": boot_bin()[:4080], "esp_init_data_default_v08.bin": INIT_DATA}
+        for patch in (mock.patch.object(records, "find_backup", return_value=None),
+                      mock.patch.object(esp8266_stores, "KNOWN_KEYS", (hashlib.sha256(KEY).hexdigest(),)),
+                      mock.patch.object(sonoff.sonoff_firmware, "offered", side_effect=lambda ctx, found: self.app),
+                      mock.patch.object(sonoff.public_copies, "sdk_file", side_effect=sdk.__getitem__),
+                      mock.patch.object(identity.espressif_identity, "account_record", side_effect=self.account),
+                      mock.patch.object(identity, "dispatch", return_value=("disp.example.test", 443))):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def account(self, ctx, found=None, mac=None):
+        """The account's record of the device (self.record), as
+        espressif_identity.account_record gives it."""
+        if self.record is UNREACHABLE:
+            raise identity.AccountUnreachable(identity.espressif_identity.UNREACHABLE)
+        return self.record
+
+    def keep(self, kept: bytes, at: int = esp8266_identity.SETTINGS_AT) -> None:
+        """The settings the firmware the device runs keeps, at `at`."""
+        self.device.flash[at:at + SECTOR] = kept
+
+
+class RebuiltTests(NoBackupTestCase):
+    def assert_put_together(self, account_key: str) -> bytes:
+        """The flash as R1 left it, Sonoff's firmware put together: boot.bin
+        with the device's flash mode for the 1 MB layout, the app in user1,
+        its stores, the seal for its chip, the radio's init data, user1
+        named to start; no password left in the clear."""
+        flash = bytes(self.device.flash)
+        self.assertEqual(flash[:SECTOR], boot_bin()[:2] + bytes([EBOOT[2], 0x20]) + boot_bin()[4:])
+        self.assertEqual(flash[0x1000:0x1000 + len(self.app)], self.app)
+        self.assertEqual(esp8266_identity.from_stores(flash, self.app), sonoff_identity.from_factory(FACTORY))
+        settings = esp8266_stores.read(esp8266_stores.current(flash, esp8266_stores.SETTINGS), KEY)
+        self.assertEqual((settings["staSsid"], settings["staPwd"], settings["distorHost"], settings["userApikey"]),
+                         ("home-wifi", PASSWORD.decode(), "disp.example.test", account_key))
+        self.assertTrue(esp8266_seal.binds(flash[esp8266_seal.AT:esp8266_seal.AT + SECTOR],
+                                           esp8266_seal.chip_id(MAC), FLASH_ID))
+        self.assertEqual(flash[0xFC000:0xFC000 + len(INIT_DATA)], INIT_DATA)
+        self.assertEqual(esp8266_boot.chosen(self.live()[:8], LAYOUT).start, esp8266_boot.USER1)
+        self.assertEqual(self.leaks, [])
+        self.assertNotIn(PASSWORD, flash)
+        return flash
+
+    def back_from_kept(self, kept: bytes, at: int = esp8266_identity.SETTINGS_AT) -> None:
+        self.keep(kept, at)
+        result = sonoff.step_sonoff_back(self.ctx)
+        self.assertEqual((result["from"], result["stock_in"]), ("rebuilt", "0x1000"))
+        self.assertEqual(self.device.restarts, [0x81000], "into user2, under boot.bin, then onto Sonoff's")
+        self.assert_put_together("account-key")
+        self.assertEqual(self.ctx.state.data["captures"]["R1.identity"], "kept")
+
+    def test_from_the_identity_kept_at_the_top_of_esphomes_preferences(self):
+        self.back_from_kept(esp8266_identity.esphome_settings(sonoff_identity.from_factory(FACTORY)))
+
+    def test_from_the_identity_kept_in_tasmotas_rule3_whichever_copy_of_its_settings(self):
+        self.back_from_kept(esp8266_identity.tasmota_rule(bytes(SECTOR), sonoff_identity.from_factory(FACTORY)),
+                            esp8266_identity.SETTINGS_AT - 3 * SECTOR)
+
+    def test_from_its_ewelink_record_where_it_keeps_none(self):
+        self.app = sonoff_app()
+        sonoff.step_sonoff_back(self.ctx)
+        self.assert_put_together("account-key")
+        self.assertEqual(self.ctx.state.data["captures"]["R1.identity"], "account")
+
+    def test_kept_but_not_in_the_account_it_goes_back_to_be_paired_again(self):
+        self.keep(esp8266_identity.esphome_settings(sonoff_identity.from_factory(FACTORY)))
+        self.record = None
+        with mock.patch.object(sonoff.output, "tell") as told:
+            sonoff.step_sonoff_back(self.ctx)
+        self.assert_put_together("")
+        self.assertIn("pair it again", told.call_args.args[0])
+
+    def test_neither_kept_nor_in_the_account_nothing_is_written(self):
+        self.record = None
+        writes = len(self.device.writes)
+        with self.assertRaisesRegex(errors.NothingWritten, "no Sonoff identity"):
+            sonoff.step_sonoff_back(self.ctx)
+        self.assertEqual(len(self.device.writes), writes)
+
+    def test_two_kept_identities_that_differ_write_nothing(self):
+        other = sonoff_identity.from_factory({**FACTORY, "deviceid": "10000ab002"})
+        self.keep(esp8266_identity.esphome_settings(sonoff_identity.from_factory(FACTORY)))
+        self.keep(esp8266_identity.tasmota_rule(bytes(SECTOR), other), esp8266_identity.SETTINGS_AT - SECTOR)
+        writes = len(self.device.writes)
+        with self.assertRaisesRegex(errors.NothingWritten, "more than one Sonoff identity"):
+            sonoff.step_sonoff_back(self.ctx)
+        self.assertEqual(len(self.device.writes), writes)
+
+    def test_an_installer_on_another_chip_than_the_macs_writes_nothing(self):
+        # The seal is made for the chip the installer says: held to the MAC
+        # first, as a backup is (checked_before_sending).
+        self.device.chip_line = f"chip id: 0x{esp8266_seal.chip_id(MAC) ^ 1:06x}\nflash id: 0x{FLASH_ID:06x}\n"
+        writes = len(self.device.writes)
+        with self.assertRaisesRegex(errors.NothingWritten, "another chip than the one this device's MAC names"):
+            sonoff.step_sonoff_back(self.ctx)
+        self.assertEqual(len(self.device.writes), writes)
+
+    def test_a_boot_bin_longer_than_its_sector_writes_nothing(self):
+        sdk = {"boot_v1.7.bin": b"\xe9" * (SECTOR + 1), "esp_init_data_default_v08.bin": INIT_DATA}
+        writes = len(self.device.writes)
+        with mock.patch.object(sonoff.public_copies, "sdk_file", side_effect=sdk.__getitem__), \
+                self.assertRaisesRegex(errors.NothingWritten, "boot.bin is 4,097 bytes"):
+            sonoff.step_sonoff_back(self.ctx)
+        self.assertEqual(len(self.device.writes), writes)
+        self.assertEqual(len(self.device.flash), LAYOUT.size)
+
+    def test_ewelink_not_reached_is_tried_again_and_says_the_device_is_on_the_installer(self):
+        for kept in (False, True):   # the account's key is looked up even with the identity kept
+            with self.subTest(kept=kept):
+                if kept:
+                    self.keep(esp8266_identity.esphome_settings(sonoff_identity.from_factory(FACTORY)))
+                self.record = UNREACHABLE
+                writes = len(self.device.writes)
+                with self.assertRaisesRegex(errors.Transient, "eWeLink could not be reached.*runs the installer"):
+                    sonoff.step_sonoff_back(self.ctx)
+                self.assertEqual(len(self.device.writes), writes)
+
+    def test_another_devices_identity_kept_is_refused_for_the_accounts_record(self):
+        # Settings restored from another S20 keep its Rule3: its identity,
+        # its MAC another chip's, is never written onto this one.
+        self.keep(esp8266_identity.tasmota_rule(bytes(SECTOR), FOREIGN))
+        sonoff.step_sonoff_back(self.ctx)
+        flash = self.assert_put_together("account-key")
+        self.assertNotIn(FOREIGN.factory["deviceid"].encode(), flash)
+        self.assertEqual(self.ctx.state.data["captures"]["R1.identity"], "account")
+
+    def test_another_devices_identity_in_the_settings_tasmota_runs_on_is_passed_over_for_its_own(self):
+        # Restored into the settings Tasmota runs on; an older copy still
+        # holds the device's own, which is taken, not two that differ.
+        self.keep(esp8266_identity.tasmota_rule(bytes(SECTOR), FOREIGN))
+        self.keep(esp8266_identity.tasmota_rule(bytes(SECTOR), sonoff_identity.from_factory(FACTORY)),
+                  esp8266_identity.SETTINGS_AT - 2 * SECTOR)
+        self.record = None
+        sonoff.step_sonoff_back(self.ctx)
+        self.assertNotIn(FOREIGN.factory["deviceid"].encode(), self.assert_put_together(""))
+        self.assertEqual(self.ctx.state.data["captures"]["R1.identity"], "kept")
+
+    def test_another_devices_identity_kept_and_none_in_the_account_writes_nothing(self):
+        self.keep(esp8266_identity.tasmota_rule(bytes(SECTOR), FOREIGN))
+        self.record = None
+        writes = len(self.device.writes)
+        with self.assertRaisesRegex(errors.NothingWritten, "no Sonoff identity"):
+            sonoff.step_sonoff_back(self.ctx)
+        self.assertEqual(len(self.device.writes), writes)
+
+    def test_cut_off_and_run_again_it_reads_sonoffs_factory_store_before_the_account(self):
+        # R1 wrote Sonoff's firmware and its stores, then was cut off; the
+        # device is no longer in the account, but the store holds the
+        # identity, under the key of the app in a user slot.
+        for at, sector in esp8266_identity.stores_of(sonoff_identity.from_factory(FACTORY), KEY,
+                                                     ("home-wifi", PASSWORD.decode()), ("disp.example.test", 443),
+                                                     "account-key").items():
+            self.device.flash[at:at + SECTOR] = sector
+        self.device.flash[LAYOUT.user2:LAYOUT.user2 + len(self.app)] = self.app
+        self.record = None
+        sonoff.step_sonoff_back(self.ctx)
+        self.assert_put_together("")
+        self.assertEqual(self.ctx.state.data["captures"]["R1.identity"], "kept")
+
+    def test_a_factory_store_that_is_not_sound_has_the_user_slots_left_unread(self):
+        with mock.patch.object(helper, "stock_parts") as read_slots:
+            self.assertIsNone(sonoff.factory_kept(self.ctx, helper.reach(self.ctx)))
+        read_slots.assert_not_called()
+
+    def test_put_together_wrong_it_is_not_written(self):
+        other = sonoff_identity.from_factory({**FACTORY, "deviceid": "10000ab002"})
+        stores_of = esp8266_identity.stores_of
+        writes = len(self.device.writes)
+        with mock.patch.object(esp8266_identity, "stores_of",
+                               side_effect=lambda found, *rest: stores_of(other, *rest)), \
+                self.assertRaisesRegex(errors.NothingWritten, "does not read back"):
+            sonoff.step_sonoff_back(self.ctx)
+        self.assertEqual(len(self.device.writes), writes)
+        with mock.patch.object(sonoff, "seal_refusal", return_value="made-up refusal"), \
+                self.assertRaisesRegex(errors.NothingWritten, "does not read back"):
+            sonoff.step_sonoff_back(self.ctx)
+        self.assertEqual(len(self.device.writes), writes)
+
+    def test_firmware_other_than_a5_checked_is_refused_then_checked_afresh(self):
+        # A5 checked another file than eWeLink offers now.
+        self.ctx.state.set_input(sonoff.CHECKED_APP, plans.sha256(sonoff_app("PSF-B01-GL")))
+        writes = len(self.device.writes)
+        with self.assertRaisesRegex(errors.Abort, "not the one checked before.*stays on the installer"):
+            sonoff.step_sonoff_back(self.ctx)
+        self.assertEqual(len(self.device.writes), writes)
+        self.assertIsNone(self.ctx.state.input(sonoff.CHECKED_APP))
+        sonoff.step_sonoff_back(self.ctx)     # run again: the file then offered, checked as A5 checks it
+        self.assertEqual(self.device.flash[0x1000:0x1000 + len(self.app)], self.app)
+
+    def test_the_firmware_a5_checked_is_written(self):
+        self.ctx.state.set_input(sonoff.CHECKED_APP, plans.sha256(self.app))
+        sonoff.step_sonoff_back(self.ctx)
+        self.assert_put_together("account-key")
+
+    def test_firmware_not_sonoffs_for_the_model_is_tried_again_nothing_written(self):
+        for offered in (sonoff_app("PSF-B01-GL"), b"\xe9" + sonoff_app()[1:], None):
+            with self.subTest(offered=offered and offered[:1]):
+                self.app = offered
+                writes = len(self.device.writes)
+                with self.assertRaises(errors.Transient):
+                    sonoff.step_sonoff_back(self.ctx)
+                self.assertEqual(len(self.device.writes), writes)
+
+
+class FilesBackTests(NoBackupTestCase):
+    """A5 on the way back: what R1 writes back from, checked first."""
+
+    def setUp(self):
+        super().setUp()
+        self.ctx.device = mock.Mock()
+        self.ctx.state.set_input("source", "tasmota")
+
+    def tasmota_keeps(self, text: str) -> None:
+        self.ctx.device.command.return_value = {"Rule3": {"State": "OFF", "Rules": text}}
+
+    def test_from_tasmota_the_identity_it_keeps_and_the_firmware_eWeLink_offers(self):
+        self.record = None
+        self.tasmota_keeps(sonoff_identity.to_text(sonoff_identity.from_factory(FACTORY)).decode())
+        self.assertEqual(sonoff.step_files(self.ctx), {"from": "rebuilt", "identity": "kept"})
+        self.ctx.device.command.assert_called_with("Rule3")
+        self.assertEqual(self.ctx.state.input(sonoff.CHECKED_APP), plans.sha256(self.app))
+
+    def test_another_devices_identity_tasmota_keeps_is_refused_for_the_accounts_record(self):
+        self.tasmota_keeps(sonoff_identity.to_text(FOREIGN).decode())
+        self.assertEqual(sonoff.step_files(self.ctx), {"from": "rebuilt", "identity": "account"})
         from tools.autoflash.routes import esp8266
-        with self.assertRaisesRegex(errors.NothingWritten, "bound to its chip"):
-            esp8266.sonoff_without_backup(self.ctx, "tasmota")
+        self.assertIn("account's record", esp8266.sonoff_without_backup(self.ctx, "tasmota"))
+        self.record = None
+        with self.assertRaisesRegex(errors.NothingWritten, "no Sonoff identity"):
+            sonoff.step_files(self.ctx)
+
+    def test_with_none_kept_its_ewelink_record_and_with_neither_nothing_is_written(self):
+        self.tasmota_keeps("")
+        self.assertEqual(sonoff.step_files(self.ctx), {"from": "rebuilt", "identity": "account"})
+        self.record = None
+        with self.assertRaisesRegex(errors.NothingWritten, "no Sonoff identity"):
+            sonoff.step_files(self.ctx)
+
+    def test_tasmota_not_answering_its_rule_is_passed_over_for_the_account(self):
+        for failed in (DeviceError("no answer"), OSError("timed out")):
+            with self.subTest(failed=type(failed).__name__):
+                self.ctx.device.command.side_effect = failed
+                self.assertEqual(sonoff.step_files(self.ctx), {"from": "rebuilt", "identity": "account"})
+
+    def test_ewelink_not_reached_is_tried_again_nothing_written_never_no_record(self):
+        self.tasmota_keeps("")
+        self.record = UNREACHABLE
+        for source in ("tasmota", "esphome"):
+            with self.subTest(source=source):
+                self.ctx.state.set_input("source", source)
+                with self.assertRaisesRegex(errors.Transient, "eWeLink could not be reached.*Nothing has been "
+                                            "written") as raised:
+                    sonoff.step_files(self.ctx)
+                self.assertNotIsInstance(raised.exception, errors.NothingWritten)
+        # Tasmota keeping it, the account is not needed.
+        self.ctx.state.set_input("source", "tasmota")
+        self.tasmota_keeps(sonoff_identity.to_text(sonoff_identity.from_factory(FACTORY)).decode())
+        self.assertEqual(sonoff.step_files(self.ctx)["identity"], "kept")
+
+    def test_esphome_is_not_asked_and_with_no_record_nothing_is_written(self):
+        self.ctx.state.set_input("source", "esphome")
+        self.assertEqual(sonoff.step_files(self.ctx), {"from": "rebuilt", "identity": "account"})
+        self.ctx.device.command.assert_not_called()
+        self.record = None
+        with self.assertRaisesRegex(errors.NothingWritten, "no Sonoff identity"):
+            sonoff.step_files(self.ctx)
+
+    def test_firmware_not_to_be_had_now_is_tried_again(self):
+        self.tasmota_keeps("")
+        self.app = None
+        with self.assertRaisesRegex(errors.Transient, "eWeLink offers no Sonoff firmware"):
+            sonoff.step_files(self.ctx)
+
+    def test_with_the_backup_here_it_is_the_backup(self):
+        records.find_backup.return_value = self.backup_here
+        self.assertEqual(sonoff.step_files(self.ctx), {"from": "backup"})
+        self.ctx.device.command.assert_not_called()
+
+    def test_what_going_back_uses_is_said_once_chosen(self):
+        from tools.autoflash.routes import esp8266
+        self.tasmota_keeps(sonoff_identity.to_text(sonoff_identity.from_factory(FACTORY)).decode())
+        self.assertIn("identity the device keeps", esp8266.sonoff_without_backup(self.ctx, "tasmota"))
+        self.tasmota_keeps("")
+        self.assertIn("account's record", esp8266.sonoff_without_backup(self.ctx, "tasmota"))
+        self.assertIn("identity the device keeps - or, failing that", esp8266.sonoff_without_backup(self.ctx, "esphome"))
+        self.record = None
+        self.assertIsNone(esp8266.sonoff_without_backup(self.ctx, "tasmota"))
+        self.assertIsNone(esp8266.sonoff_without_backup(self.ctx, "esphome"))
+
+    def test_ewelink_not_reached_once_chosen_stops_saying_so(self):
+        from tools.autoflash.routes import esp8266
+        self.tasmota_keeps("")
+        self.record = UNREACHABLE
+        for source in ("tasmota", "esphome"):
+            with self.subTest(source=source), \
+                    self.assertRaisesRegex(errors.Transient, "eWeLink could not be reached.*Nothing has been written"):
+                esp8266.sonoff_without_backup(self.ctx, source)
+        self.tasmota_keeps(sonoff_identity.to_text(sonoff_identity.from_factory(FACTORY)).decode())
+        self.assertIn("identity the device keeps", esp8266.sonoff_without_backup(self.ctx, "tasmota"))
+
+    def test_a_backup_cut_short_holds_no_identity(self):
+        records.find_backup.return_value = self.backup_here
+        flash = self.backup_here.directory / "flash.bin"
+        for length in (3, 0x1010, 0x75000):
+            with self.subTest(length=length):
+                flash.chmod(0o600)
+                flash.write_bytes(self.backup[:length])
+                self.assertIsNone(identity.from_backup(self.ctx))
 
 
 class FromTasmotaTests(SonoffBackTestCase):

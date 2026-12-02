@@ -42,6 +42,22 @@ class PayloadTests(RouteTestCase):
             self.assertNotIn(private.lower(), sent.lower(), private)
         self.assertIn(report_data.device_hash(MAC), sent)
 
+    def test_the_sonoff_identity_f4_keeps_across_its_reset_is_never_in_it_nor_the_log(self):
+        # The S20's factory record, its key the device's LAN key, as F4
+        # holds it in the run's state (routes/esp8266/tasmota.KEPT_IDENTITY).
+        from tests.espressif.test_esp8266_identity import FACTORY, IDENTITY
+        from tools.autoflash import output, state
+        from tools.autoflash.routes.esp8266 import tasmota
+        from tools.espressif import sonoff_identity
+        text = sonoff_identity.to_text(IDENTITY).decode()
+        self.assertIn(tasmota.KEPT_IDENTITY, state.PRIVATE_INPUTS)
+        ctx = self.ctx(firmware="tasmota", device_kind="sonoff-s20", device_mac=MAC)
+        ctx.state.set_input(tasmota.KEPT_IDENTITY, text)
+        sent = json.dumps(self.payload(ctx, "failed", failure="cut off"))
+        for private in (text, text[9:40], FACTORY["deviceid"], FACTORY["factory_apikey"]):
+            self.assertNotIn(private, sent)
+        self.assertNotIn(text, output.scrub(f"Rule3 {text}"))
+
     def test_a_failed_run_says_where_and_what_kind_in_plain_words(self):
         ctx = self.ctx(firmware="esphome", device_kind="sonoff-s60")
         data = self.payload(ctx, "failed", failure="the device at 192.0.2.50 did not answer within 30s — café")

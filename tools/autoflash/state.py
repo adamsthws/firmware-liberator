@@ -24,9 +24,13 @@ FAILED = "failed"
 SKIPPED = "skipped"
 
 # Inputs that identify the person, their device or their network, kept out of
-# the run's log (output.private) under these labels.
+# the run's log (output.private) under these labels: among them the Sonoff
+# identity an ESP8266's F4 holds across Tasmota's reset
+# (routes/esp8266/tasmota.KEPT_IDENTITY), the device's id and key - its LAN
+# key - which is on this computer only, as its backup is. No report or
+# readout sends the run's inputs: each takes only what it names.
 PRIVATE_INPUTS = {"email": "email", "device_mac": "mac", "device_name": "device-name",
-                  "web_user": "web-user"}
+                  "web_user": "web-user", "sonoff_identity_record": "sonoff-identity"}
 # What a run begun by a release before 3.0.0 calls its inputs, and how each
 # step's capture of the device's busy time ends: read under today's names, and
 # saved under them from then on, so such a run is carried on where it stopped.

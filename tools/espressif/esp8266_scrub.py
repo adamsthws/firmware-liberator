@@ -33,26 +33,49 @@ the chip seal):
 - **The helper's tail** (routes/esp8266/images.py, RECORD_AT to TAIL_END):
   the run's record - the device's MAC as its SHA-256 - and the Wi-Fi sector,
   from a conversion before, erased: Sonoff's firmware keeps nothing there.
+- **The identity a conversion kept** (esp8266_identity.py): the factory
+  record in sonoff_identity's record, as text in Tasmota's Rule3 (and the
+  older copies of its settings) or as its bytes in ESPHome's settings,
+  which a device converted before may still hold. Every whole record is
+  found, wherever it is and in either form (sonoff_identity.whole_records),
+  its fields taken as a store's are (STORE_FIELDS), so they are replaced
+  with the rest - even where the stores themselves are torn and read
+  nothing - an ESP32's record's too, whose entries' fields are taken
+  alike. An ESP8266's is written again in its place, in its form, with its
+  fields made up. Anything else that says it is such a record (TRACES) -
+  its magic, its text's prefix, or its magic in base64 where the prefix is
+  lost - is one not whole, damaged or torn, or an ESP32's, and what it
+  holds cannot be read to be taken out (version 2 holds the factory
+  record as plain JSON): what holds it is erased (container), as a store
+  that does not read is - Tasmota's rule, the 512 bytes of ESPHome's
+  preferences, else its sector. Never more: where it runs on past what
+  holds it, or what holds it is what the device cannot do without (the
+  app images, the seal's sector, the radio's init data, the SDK's
+  parameters: untouchable), nothing is erased and the copy is refused.
 
 Then every other copy of each value taken out - the MACs (either way
 round, the soft access point's, and as text in every case and separator),
 each identity and Wi-Fi value as text, JSON-escaped, hex and base64, and
 each password's PMK - is replaced throughout, as every family's scrub
 replaces them (tools/autoflash/anonymise.py), but in the app images, which
-are Sonoff's and this project's published code. The radio calibration at
-0xFB000 is kept: measurements of the chip's radio, holding no identity, and
-read only by the SDK.
+are Sonoff's and this project's published code. The radio's init data at
+0xFC000 (esp8266_boot.Layout.init_data) is kept: Espressif's defaults,
+holding no identity, and read only by the SDK. (0xFB000, below it, is where
+Tasmota and ESPHome keep their settings: esp8266_identity.SETTINGS_AT.)
 
 Last, the copy is searched for every value taken out, in all those forms
 (anonymise.check); and, this family's own, every store in it read again,
 each sector of the stores found erased or a sound record, the SDK's Wi-Fi
 fields found starred or empty, the seal made again and the helper's tail
-erased: anything left raises Missed, and nothing is sent.
+erased, no whole kept identity left holding a value taken out, and
+nothing else left that says it is such a record (TRACES): anything left
+raises Missed, and nothing is sent.
 """
 
 from __future__ import annotations
 
 import json
+import math
 import re
 from dataclasses import dataclass
 from typing import Any, Iterable
@@ -62,7 +85,8 @@ from tools.autoflash.anonymise import (MADE_UP_MAC, MIN_LEN, Missed, Taken, mac_
                                        replace_taken, star_field)
 from tools.autoflash.routes.esp8266 import images
 from tools.beken import aes
-from tools.espressif import esp8266_boot, esp8266_image, esp8266_seal, esp8266_stores as stores
+from tools.espressif import (esp8266_boot, esp8266_identity, esp8266_image, esp8266_seal,
+                             esp8266_stores as stores, sonoff_identity)
 
 SECTOR = stores.SECTOR
 # The sectors Sonoff's stores are kept in (esp8266_stores), each holding a
@@ -70,7 +94,7 @@ SECTOR = stores.SECTOR
 # as a sound record - torn, under another key, not a record at all - is
 # erased: what it holds cannot be read, so cannot be taken out. The device
 # is back on its own flash by then; only the copy is scrubbed.
-STORE_SECTORS = (*stores.SETTINGS, *stores.FACTORY)
+STORE_SECTORS = stores.SECTORS
 # The made-up MAC a copy holds in place of its router's, beside the one in
 # place of the device's (anonymise.MADE_UP_MAC).
 MADE_UP_ROUTER = "12:34:56:00:00:01"
@@ -152,13 +176,11 @@ def key_of(flash: bytes) -> bytes:
     """The key the stores are kept under, found in an app on the flash
     against a sound record (esp8266_stores.find_key). Missed if none is: the
     stores could not be read, so not taken out."""
-    for app in apps(flash):
-        for copies in (stores.SETTINGS, stores.FACTORY):
-            try:
-                return stores.find_key(flash[app.start:app.stop], stores.current(flash, copies))
-            except ValueError:
-                continue
-    raise Missed("no app on the device holds the key its stores are kept under, so they could not be anonymised")
+    try:
+        return stores.key_of(flash, (flash[app.start:app.stop] for app in apps(flash)))
+    except ValueError:
+        raise Missed("no app on the device holds the key its stores are kept under, so they could not be "
+                     "anonymised") from None
 
 
 def records(flash: bytes, key: bytes, kept: list[range]) -> list[tuple[int, bool, bytes]]:
@@ -176,10 +198,32 @@ def records(flash: bytes, key: bytes, kept: list[range]) -> list[tuple[int, bool
     return found
 
 
+def _made_up_number(value: int | float) -> int | float:
+    """A number made up, as JSON writes it the same length: its sign and
+    first significant digit kept, the rest 0s (made_up), but a fraction's
+    last digit, which is the first that keeps its length (100.001 for
+    123.456: 100.000 would be written 100.0); its exponent kept. Infinite
+    or not a number, it is kept."""
+    text = repr(value)
+    sign, digits = ("-", text[1:]) if text.startswith("-") else ("", text)
+    if isinstance(value, int):
+        return int(sign + made_up(digits))
+    mantissa, e, exponent = digits.partition("e")
+    first = len(mantissa) - len(mantissa.lstrip("0.")) + 1   # through its first significant digit
+    if not math.isfinite(value) or first >= len(mantissa):
+        return value
+    kept = mantissa[:first] + made_up("0" + mantissa[first:-1])[1:]
+    for last in ("123456789" if mantissa[-1] != "0" else "0"):
+        new = float(sign + kept + last + e + exponent)
+        if len(repr(new)) == len(text):
+            return new
+    return float(sign + kept + "0" + e + exponent)   # read back shorter: _kept_again erases its record
+
+
 def _made_up_whole(value: Any) -> Any:
     """`value` made up, of its own type, for a field not known: every text in
-    it (made_up) and every number (a whole one's first digit kept, the
-    rest 0s, as made_up keeps a device id's start; a fraction 0.0). A flag (True, False) or null is kept:
+    it (made_up) and every number (_made_up_number), each its length kept,
+    so a record made up is as long. A flag (True, False) or null is kept:
     it can name nobody."""
     if isinstance(value, str):
         return made_up(value)
@@ -189,10 +233,8 @@ def _made_up_whole(value: Any) -> Any:
         return {name: _made_up_whole(item) for name, item in value.items()}
     if isinstance(value, bool) or value is None:
         return value
-    if isinstance(value, int):
-        return int(made_up(str(value)))
-    if isinstance(value, float):
-        return 0.0
+    if isinstance(value, (int, float)):
+        return _made_up_number(value)
     return value
 
 
@@ -230,7 +272,7 @@ def _read(body: bytes, key: bytes) -> Any:
     """A record's body read, or None where it does not read as JSON."""
     try:
         return json.loads(aes.cbc_decrypt(key, stores.IV, body))
-    except ValueError:
+    except (ValueError, RecursionError):   # nested too deep to read, say
         return None
 
 
@@ -259,17 +301,14 @@ def _stores(flash: bytes, out: bytearray, key: bytes, kept: list[range], taken: 
     all."""
     found = records(flash, key, kept)
     read = {at: (_read(body, key) if sound else None) for at, sound, body in found}
-    for record in read.values():
-        if isinstance(record, dict):
-            for name, value in record.items():
-                _field(name, value, taken)
+    made = {at: {name: _field(name, value, taken) for name, value in record.items()}
+            for at, record in read.items() if isinstance(record, dict)}
     changed, written, rewritten = 0, [], set()
     for at, _sound, body in found:
         taken.whole[body] = "a store's record as it was"
-        record = read[at]
-        if isinstance(record, dict):
-            out[at:at + SECTOR] = stores.written({name: _in_text(_field(name, value, taken), taken)
-                                                  for name, value in record.items()}, key)
+        if at in made:
+            out[at:at + SECTOR] = stores.written({name: _in_text(value, taken) for name, value in made[at].items()},
+                                                 key)
             rewritten.add(at)
         else:
             out[at:at + SECTOR] = b"\xff" * SECTOR
@@ -281,6 +320,163 @@ def _stores(flash: bytes, out: bytearray, key: bytes, kept: list[range], taken: 
             written.append(range(at, at + SECTOR))
             changed += 1
     return changed, written
+
+
+# What says an identity record is there, whole or not: its magic, its
+# text's prefix (sonoff_identity.to_text), and its magic within base64 -
+# where the text begins, its prefix lost, or further into a longer text.
+TRACES = (sonoff_identity.MAGIC, sonoff_identity.TEXT_PREFIX, *anonymise.base64_within(sonoff_identity.MAGIC))
+
+
+def whole_identities(flash: bytes, code: list[range]) -> list[sonoff_identity.Kept]:
+    """Every whole identity record in `flash`, as text or as its bytes
+    (sonoff_identity.whole_records), outside `code`: an ESP8266's or an
+    ESP32's."""
+    return [kept for kept in sonoff_identity.whole_records(flash) if not any(kept.where.start in area for area in code)]
+
+
+def kept_identities(flash: bytes, code: list[range]) -> list[sonoff_identity.Kept]:
+    """Every whole ESP8266 identity record a conversion kept, outside
+    `code` (whole_identities): an ESP32's, which no ESP8266 keeps, is no
+    ESP8266's."""
+    return [kept for kept in whole_identities(flash, code) if kept.identity.entry(sonoff_identity.FACTORY) is not None]
+
+
+def _fields_of(identity: sonoff_identity.Identity) -> list[tuple[str, Any]]:
+    """What an identity record holds, field by field: an ESP8266's factory
+    record's; each of an ESP32's entries' JSON fields, or the entry whole,
+    by its key, where it is not a JSON object."""
+    if identity.entry(sonoff_identity.FACTORY) is not None:
+        return list(identity.factory.items())
+    fields: list[tuple[str, Any]] = []
+    for item in identity.items:
+        try:
+            value = json.loads(item.data.split(b"\0", 1)[0])
+        except (ValueError, RecursionError):
+            value = None
+        fields += value.items() if isinstance(value, dict) else [(item.key, item.data.decode("utf-8", "replace"))]
+    return fields
+
+
+def _kept_identity(flash: bytes, code: list[range],
+                   taken: Taken) -> list[tuple[sonoff_identity.Kept, dict[str, Any]]]:
+    """The fields of every whole identity record in the flash, an ESP32's
+    too, noted to be replaced wherever they are (_field), as a store's
+    are; each ESP8266 one (kept_identities), with its factory record's
+    fields as made up."""
+    made = []
+    for kept in whole_identities(flash, code):
+        fields = {name: _field(name, value, taken) for name, value in _fields_of(kept.identity)}
+        if kept.identity.entry(sonoff_identity.FACTORY) is not None:
+            made.append((kept, fields))
+    return made
+
+
+BASE64_RUN = re.compile(rb"[A-Za-z0-9+/_-]*")
+
+
+def _extent(flash: bytes, at: int, trace: bytes) -> range:
+    """How far a record whose trace `trace` is at `at` may reach: as its
+    bytes, as far as its header says (a sector at most, as no record is
+    longer: sonoff_identity.to_sector); as text, its run of base64 - its
+    magic the start of its text's prefix too, so read as text there."""
+    if trace == sonoff_identity.MAGIC and flash.startswith(sonoff_identity.TEXT_PREFIX, at):
+        trace = sonoff_identity.TEXT_PREFIX
+    if trace == sonoff_identity.MAGIC and at + sonoff_identity.HEADER.size <= len(flash):
+        length = sonoff_identity.HEADER.unpack_from(flash, at)[2]
+        return range(at, min(len(flash), at + sonoff_identity.HEADER.size + min(length, SECTOR)))
+    run = BASE64_RUN.match(flash, at + (len(trace) if trace == sonoff_identity.TEXT_PREFIX else 0))
+    return range(at, max(at + len(trace), run.end() if run else 0))
+
+
+def traces(flash: bytes, code: list[range]) -> list[range]:
+    """Where `flash` holds anything that says it is an identity record
+    (TRACES) outside `code` and outside every whole ESP8266 record: one
+    damaged or torn, its text without its prefix, or an ESP32's; each as
+    far as it may reach (_extent)."""
+    whole = [kept.where for kept in kept_identities(flash, code)]
+    found = set()
+    for trace in TRACES:
+        at = flash.find(trace)
+        while at >= 0:
+            if not any(at in area for area in (*code, *whole)):
+                found.add(_extent(flash, at, trace))
+            at = flash.find(trace, at + 1)
+    return sorted(found, key=lambda where: (where.start, where.stop))
+
+
+def container(where: range) -> range:
+    """What holds a trace of a record at `where`, to be erased whole, as
+    the firmware that wrote it keeps it: Tasmota's rule, in a sector its
+    settings are kept in (esp8266_identity.TASMOTA_RULES_AT); the 512 bytes
+    of ESPHome's preferences (esp8266_identity.ESPHOME_BYTES) at the start
+    of theirs; else its sector. Missed where it runs on past the end of
+    what holds it - its header's length garbage, say: what is beyond is
+    not known to be the record's, so is not erased, and the copy is not
+    sent."""
+    sector = where.start - where.start % SECTOR
+    offset = where.start - sector
+    held = range(sector, sector + SECTOR)
+    rules = esp8266_identity.TASMOTA_RULES_AT
+    if sector in esp8266_identity.SETTINGS_SECTORS:
+        if rules <= offset < rules + esp8266_identity.TASMOTA_RULE_SETS * esp8266_identity.TASMOTA_RULE_SIZE:
+            rule = sector + rules + (offset - rules) // esp8266_identity.TASMOTA_RULE_SIZE \
+                * esp8266_identity.TASMOTA_RULE_SIZE
+            held = range(rule, rule + esp8266_identity.TASMOTA_RULE_SIZE)
+        elif sector == esp8266_identity.SETTINGS_AT and offset < esp8266_identity.ESPHOME_BYTES:
+            held = range(sector, sector + esp8266_identity.ESPHOME_BYTES)
+    if where.stop > held.stop:
+        raise Missed(f"what looks like a kept Sonoff identity at 0x{where.start:x} runs on past what would hold "
+                     f"it, at 0x{held.stop:x}, so it could not be erased to anonymise it")
+    return held
+
+
+def untouchable(flash: bytes, code: list[range]) -> dict[str, range]:
+    """What erasing a trace must never reach, by what it is: the app images
+    (`code`), the chip seal's sector, and the SDK's own at the top of the
+    flash - the radio's init data, the parameters' two copies and their
+    flag."""
+    top = esp8266_boot.layout(flash)
+    return {**{f"the app at 0x{app.start:x}": app for app in code},
+            "the chip seal's sector": range(esp8266_seal.AT, esp8266_seal.AT + SECTOR),
+            "the radio's init data and the SDK's parameters": range(top.init_data, top.size)}
+
+
+def _traces_erased(out: bytearray, code: list[range]) -> list[range]:
+    """What holds each trace of a record in `out` (traces) erased
+    (container): what such a record holds cannot be read to be taken out.
+    Missed - the copy not sent - where what holds one reaches what the device
+    cannot do without (untouchable). What was erased."""
+    erased = []
+    keep = untouchable(bytes(out), code)
+    for where in traces(bytes(out), code):
+        held = container(where)
+        for what, area in keep.items():
+            if held.start < area.stop and area.start < held.stop:
+                raise Missed(f"what looks like a kept Sonoff identity at 0x{where.start:x} is held where "
+                             f"{what} is, which is not erased, so it could not be anonymised")
+        if held not in erased:
+            out[held.start:held.stop] = b"\xff" * len(held)
+            erased.append(held)
+    return erased
+
+
+def _kept_again(out: bytearray, kept_made: list[tuple[sonoff_identity.Kept, dict[str, Any]]],
+                taken: Taken) -> list[range]:
+    """Every identity record a conversion kept written again where it was,
+    in its form, its fields as made up (_kept_identity) with every value
+    taken out replaced in their text; erased where made up it is not the
+    same length (it is, as made_up and _made_up_number keep each value's,
+    but for a fraction of 17 digits whose made-up form reads back shorter).
+    Where each now is."""
+    written = []
+    for kept, fields in kept_made:
+        made = sonoff_identity.from_factory({name: _in_text(value, taken) for name, value in fields.items()})
+        again = sonoff_identity.to_text(made) if kept.as_text else sonoff_identity.to_record(made)
+        size = len(kept.where)
+        out[kept.where.start:kept.where.stop] = again if len(again) == size else b"\xff" * size
+        written.append(kept.where)
+    return written
 
 
 def _params(flash: bytes, taken: Taken) -> None:
@@ -346,8 +542,7 @@ def _seal(flash: bytes, out: bytearray, taken: Taken) -> int:
         if flash_id >> 16 == capacity:
             new = int.from_bytes(made[3:], "big") ^ flash_id
             break
-    for at, byte in zip(esp8266_seal.OFFSETS, new.to_bytes(4, "big")):
-        out[esp8266_seal.AT + at] = byte
+    out[esp8266_seal.AT:esp8266_seal.AT + SECTOR] = esp8266_seal.with_word(sector, new)
     return 1
 
 
@@ -368,7 +563,11 @@ def scrub(flash: bytes, macs: Iterable[str] = (), values: Iterable[str] = (),
             taken.mac(mac_bytes(mac), mac_bytes(MADE_UP_MAC))
     for value in values:
         taken.value(value, made_up(value), "an identity the account gives")
+    kept_made = _kept_identity(flash, code, taken)
     changed, written = _stores(flash, out, key, code, taken)
+    kept = _kept_again(out, kept_made, taken)
+    changed += len(kept)
+    written += kept
     changed += _sdk_wifi(flash, out, taken)
     changed += _seal(flash, out, taken)
     tail = range(images.RECORD_AT, images.TAIL_END)
@@ -378,6 +577,8 @@ def scrub(flash: bytes, macs: Iterable[str] = (), values: Iterable[str] = (),
     # The rewritten records are kept too: written under the stores' key, no
     # value is there as it was, and bytes of them changed would spoil them.
     changed += replace_taken(out, taken, code + written)
+    # Last, so a record a replacement spoilt is erased too.
+    changed += len(_traces_erased(out, code))
     taken.checks.append(lambda copy: family_leftovers(copy, flash, taken, key, code))
     anonymise.check({anonymise.FLASH: bytes(out)}, taken)
     return bytes(out), changed
@@ -393,9 +594,13 @@ def leftovers(out: bytes, flash: bytes, taken: Taken, key: bytes, code: list[ran
 def family_leftovers(out: bytes, flash: bytes, taken: Taken, key: bytes, code: list[range]) -> list[str]:
     """What an ESP8266 copy alone may still hold: a record that reads with
     a value or MAC taken out in it, a store that does not read, the SDK's
-    Wi-Fi, the seal as it was, and the helper's tail."""
-    left = set()
+    Wi-Fi, the seal as it was, the helper's tail, a whole identity record
+    a conversion kept that holds a value taken out, and anything else that
+    says it is one (traces)."""
     secrets = [old for old in taken.values] + [form for mac in taken.macs for form in mac_forms(mac)[2:]]
+    left = {f"a kept Sonoff identity at 0x{kept.where.start:x}" for kept in kept_identities(out, code)
+            if any(secret in sonoff_identity.to_record(kept.identity) for secret in secrets if len(secret) >= MIN_LEN)}
+    left |= {f"a kept Sonoff identity, not whole or an ESP32's, at 0x{where.start:x}" for where in traces(out, code)}
     for at, _sound, body in records(out, key, code):
         try:
             plain = aes.cbc_decrypt(key, stores.IV, body)

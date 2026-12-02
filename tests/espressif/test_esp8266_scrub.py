@@ -15,7 +15,8 @@ from tests.espressif.test_esp8266_stores import KEY
 from tools.autoflash import anonymise, helper_protocol, names, run_record
 from tools.beken import aes
 from tools.autoflash.routes.esp8266 import images
-from tools.espressif import esp8266_boot, esp8266_scrub as scrub, esp8266_seal, esp8266_stores as stores
+from tools.espressif import (esp8266_boot, esp8266_identity, esp8266_scrub as scrub, esp8266_seal,
+                             esp8266_stores as stores, sonoff_identity)
 from tools.espressif.emulator.esp8266 import flash as emulator_flash
 
 # The emulator's made-up identity for its instance 7, its account's key and
@@ -186,6 +187,152 @@ class ScrubTests(unittest.TestCase):
         with mock.patch.object(scrub, "_seal", return_value=0), self.assertRaisesRegex(scrub.Missed, "chip seal"):
             scrub.scrub(self.before)
 
+    def kept(self, form: str) -> tuple[bytes, list[int]]:
+        """The device's flash keeping the factory record as a conversion
+        left it - "esphome", its bytes ending ESPHome's preferences at
+        0xFB000 (esp8266_identity.esphome_settings); "tasmota", text in
+        Tasmota's Rule3 in its current settings and an older copy below the
+        helper's tail (esp8266_identity.tasmota_rule) - its factory stores
+        torn, so
+        they read nothing; and where each record begins."""
+        factory = {"device_model": "PSA-B01-GL", "deviceid": IDENTITY.deviceid, "factory_apikey": IDENTITY.apikey,
+                   "sta_mac": IDENTITY.mac, "sap_mac": IDENTITY.mac, "uiid": "6"}
+        found = sonoff_identity.from_factory(factory)
+        kept = bytearray(self.before)
+        if form == "esphome":
+            sectors = {esp8266_identity.SETTINGS_AT: esp8266_identity.esphome_settings(found)}
+        else:
+            sectors = {at: esp8266_identity.tasmota_rule(bytes(stores.SECTOR), found)
+                       for at in (esp8266_identity.SETTINGS_AT, 0xF4000)}
+        for at, sector in sectors.items():
+            kept[at:at + stores.SECTOR] = sector
+        for at in stores.FACTORY:
+            kept[at + stores.HEADER.size] ^= 0xFF
+        return bytes(kept), sorted(kept_at.where.start for kept_at in sonoff_identity.whole_records(bytes(kept))
+                                   if kept_at.where.start >= 0xF4000)
+
+    def test_an_identity_a_conversion_kept_is_made_up_in_either_form_even_with_the_stores_torn(self):
+        # Its id, key and MAC are found in the record itself, and the record
+        # written again where it was, in its form, with them made up.
+        for form, as_text, count in (("esphome", False, 1), ("tasmota", True, 2)):
+            with self.subTest(form):
+                kept, where = self.kept(form)
+                self.assertEqual(len(where), count)
+                out, _ = scrub.scrub(kept, macs=[IDENTITY.mac])
+                self.assertEqual(identity_left(out), [])
+                again = [found for found in sonoff_identity.whole_records(out) if found.where.start >= 0xF4000]
+                self.assertEqual([(found.where.start, found.as_text) for found in again],
+                                 [(at, as_text) for at in where])
+                made = again[0].identity.factory
+                self.assertEqual((made["device_model"], made["uiid"]), ("PSA-B01-GL", "6"))
+                self.assertNotEqual(made["deviceid"], IDENTITY.deviceid)
+                self.assertNotEqual(made["factory_apikey"], IDENTITY.apikey)
+                self.assertNotIn(IDENTITY.mac, (made["sta_mac"], made["sap_mac"]))
+                self.assertEqual(len(made["deviceid"]), len(IDENTITY.deviceid))
+
+    def test_a_kept_identity_left_whole_with_a_value_taken_out_stops_it(self):
+        # Its fields taken but the record not written again, nor spoilt by
+        # the replacements, so whole: this family's search finds it.
+        kept, where = self.kept("tasmota")
+        self.assertIn(images.RECORD_AT - 0x1000 + 0xC00, where)
+        taken = scrub.Taken()
+        taken.value(IDENTITY.apikey, scrub.made_up(IDENTITY.apikey), "factory_apikey")
+        self.assertIn(f"a kept Sonoff identity at 0x{where[0]:x}",
+                      scrub.family_leftovers(kept, kept, taken, KEY, scrub.apps(kept)))
+        # Not written again, the replacements spoil it: then it is erased.
+        with mock.patch.object(scrub, "_kept_again", return_value=[]):
+            out, _ = scrub.scrub(kept, macs=[IDENTITY.mac])
+        for at in where:
+            self.assertEqual(out[at:at + 512], b"\xff" * 512, hex(at))
+
+    def test_a_kept_identity_not_whole_is_erased_with_what_holds_it_no_value_left(self):
+        # Another identity than the stores' (instance 8's), so nothing but
+        # the record names its values: none of them is left, in any form.
+        other = emulator_flash.made_up(8)
+        found = sonoff_identity.from_factory({"device_model": "PSA-B01-GL", "deviceid": other.deviceid,
+                                              "factory_apikey": other.apikey, "sta_mac": other.mac,
+                                              "sap_mac": other.mac, "uiid": "6"})
+        record, text = sonoff_identity.to_record(found), sonoff_identity.to_text(found)
+        damaged, damaged_text = bytearray(record), bytearray(text)
+        damaged[-3] ^= 1
+        damaged_text[20] = ord("A") if damaged_text[20] != ord("A") else ord("B")
+        esphome, rule3 = range(0xFB000, 0xFB200), range(0xF4C00, 0xF4E00)
+        esp32 = sonoff_identity.to_record(sonoff_identity.from_account(
+            {"deviceid": other.deviceid, "devicekey": other.apikey, "extra": {"model": "S60TPF", "uiid": 190}},
+            ("disp.example.test", 443), encrypted=False))
+        cases = {
+            # A body changed, its CRC no longer good: in ESPHome's preferences.
+            "damaged body": (0xFB200 - len(record), bytes(damaged), esphome),
+            # Torn: its header says more than is there, to the end of
+            # ESPHome's preferences (past them: refused, not erased).
+            "torn tail": (0xFB200 - len(record), record[:-10], esphome),
+            # Its text changed, in Rule3 of an older copy of Tasmota's settings.
+            "damaged text": (rule3.start, bytes(damaged_text), rule3),
+            # Its text without its prefix, three bytes into Rule3.
+            "unprefixed base64": (rule3.start + 3, text[len(sonoff_identity.TEXT_PREFIX):], rule3),
+            # An ESP32's record, which no ESP8266 keeps, whole: its sector.
+            "an esp32's": (0xF5000, esp32, range(0xF5000, 0xF6000)),
+            # Elsewhere: its sector.
+            "elsewhere": (0x7A400, bytes(damaged), range(0x7A000, 0x7B000)),
+        }
+        values = [other.deviceid, other.apikey, other.mac, other.mac.replace(":", "")]
+        for name, (at, data, held) in cases.items():
+            with self.subTest(name):
+                flash = bytearray(self.before)
+                flash[at:at + len(data)] = data
+                if name == "an esp32's":   # whole, its values are taken, wherever else they are
+                    flash[0x7A800:0x7A800 + len(other.deviceid)] = other.deviceid.encode()
+                out, _ = scrub.scrub(bytes(flash), macs=[IDENTITY.mac])
+                left = [value for value in values for form in anonymise.text_forms(value.encode()) if form in out]
+                self.assertEqual(left, [])
+                self.assertEqual(identity_left(out), [])
+                self.assertEqual(out[held.start:held.stop], b"\xff" * len(held))
+                self.assertEqual(scrub.traces(out, scrub.apps(out)), [])
+                if held.stop <= 0xFB200 and held.start >= 0xFB000:
+                    self.assertEqual(out[0xFB200:0xFC000], self.before[0xFB200:0xFC000], "the rest of it kept")
+
+    def test_a_trace_of_one_left_stops_it(self):
+        out = bytearray(scrub.scrub(self.before)[0])
+        for trace in (b"SonoffID", b"SonoffID:", base64.urlsafe_b64encode(b"SonoffID\x02\x00")[:10]):
+            with self.subTest(trace=trace):
+                copy = bytearray(out)
+                copy[0x7A900:0x7A900 + len(trace)] = trace
+                self.assertIn("a kept Sonoff identity, not whole or an ESP32's, at 0x7a900",
+                              scrub.family_leftovers(bytes(copy), self.before, scrub.Taken(), KEY,
+                                                     scrub.apps(self.before)))
+
+    def test_what_holds_a_trace_is_never_erased_where_the_device_needs_it_nor_past_it(self):
+        # Refused, nothing sent, rather than erased: the app's last sector, a
+        # bare magic just past its end; the chip seal's sector; and a record
+        # whose header's length is garbage, which would run on into the
+        # radio's init data at 0xFC000 - each bounded where it is, by
+        # erasing what is untouched elsewhere.
+        app = scrub.apps(self.before)[0]
+        self.assertTrue(app.stop % stores.SECTOR, "the app ends within its last sector")
+        header = sonoff_identity.HEADER.pack(sonoff_identity.MAGIC, 2, 16, 0)
+        cases = {
+            "the app's last sector": (app.stop, header, f"the app at 0x{app.start:x}"),
+            "the seal's sector": (0xF8020, header, "the chip seal's sector"),
+            "a garbage length": (0xFB800, sonoff_identity.HEADER.pack(sonoff_identity.MAGIC, 2, 0xFFFF, 0),
+                                 "runs on past what would hold it"),
+        }
+        for name, (at, data, said) in cases.items():
+            with self.subTest(name):
+                flash = bytearray(self.before)
+                flash[at:at + len(data)] = data
+                with self.assertRaisesRegex(scrub.Missed, said):
+                    scrub.scrub(bytes(flash), macs=[IDENTITY.mac])
+                with self.assertRaises(scrub.Missed):
+                    scrub._traces_erased(bytearray(flash), scrub.apps(self.before))
+
+    def test_a_text_record_reaches_as_far_as_its_text_though_it_begins_with_the_magic(self):
+        # Not as far as the bytes after "SonoffID" say, read as a header.
+        kept, where = self.kept("tasmota")
+        whole = next(found.where for found in sonoff_identity.whole_records(kept) if found.where.start == where[0])
+        for trace in (sonoff_identity.MAGIC, sonoff_identity.TEXT_PREFIX):
+            with self.subTest(trace=trace):
+                self.assertEqual(scrub._extent(kept, where[0], trace), whole)
+
     def test_stores_it_cannot_read_stop_it(self):
         without = bytearray(self.before)
         without[esp8266_boot.USER1:esp8266_boot.USER1 + len(APP)] = b"\xff" * len(APP)
@@ -274,6 +421,35 @@ class EscapedTests(unittest.TestCase):
         after, _ = scrub.scrub(bytes(out))
         self.assertEqual(len(after), len(out))
         self.assertNotIn(escaped, after)
+
+
+class MadeUpTests(unittest.TestCase):
+    def test_a_number_made_up_is_written_as_long(self):
+        for value in (48271, -123, -5, 0, 123.456, -0.25, 100.0, 1.5e+20, 5e-324, 0.30000000000000004):
+            with self.subTest(value=value):
+                made = scrub._made_up_whole(value)
+                self.assertIs(type(made), type(value))
+                self.assertEqual(len(json.dumps(made)), len(json.dumps(value)))
+                self.assertEqual(repr(made).lstrip("-0.")[:1], repr(value).lstrip("-0.")[:1], "its first digit kept")
+                self.assertEqual(made < 0, value < 0, "its sign kept")
+        self.assertEqual(scrub._made_up_whole(-123), -100)
+        self.assertEqual(scrub._made_up_whole(123.456), 100.001)
+
+    def test_a_kept_identity_with_numbers_of_its_own_is_written_again_as_long(self):
+        factory = {"device_model": "PSA-B01-GL", "deviceid": IDENTITY.deviceid, "factory_apikey": IDENTITY.apikey,
+                   "sta_mac": IDENTITY.mac, "sap_mac": IDENTITY.mac, "uiid": "6", "offset": -123, "gain": 1.2345}
+        flash = bytearray(device())
+        sector = esp8266_identity.esphome_settings(sonoff_identity.from_factory(factory))
+        flash[esp8266_identity.SETTINGS_AT:esp8266_identity.SETTINGS_AT + stores.SECTOR] = sector
+        out, _ = scrub.scrub(bytes(flash), macs=[IDENTITY.mac])
+        again = [found for found in sonoff_identity.whole_records(out) if found.where.start >= 0xF4000]
+        self.assertEqual(len(again), 1, "written again, not erased")
+        self.assertEqual((again[0].identity.factory["offset"], again[0].identity.factory["gain"]), (-100, 1.0001))
+
+    def test_a_record_nested_too_deep_to_read_reads_as_none(self):
+        body = aes.cbc_encrypt(KEY, stores.IV, b"[[[]]]")
+        with mock.patch.object(scrub.json, "loads", side_effect=RecursionError):
+            self.assertIsNone(scrub._read(body, KEY))
 
 
 class FormsTests(unittest.TestCase):

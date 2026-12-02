@@ -626,17 +626,11 @@ def identity_sector(ctx: Context, helper: Helper,
         output.say(f"    Left out: {identity.AIS_SDK}.")
         return None, None, {"identity_kept": False}
     found, where = identity_for_helper(ctx, helper, layout)
-    if found is None:
-        output.tell("    No Sonoff identity or backup here: going back to Sonoff will need eWeLink.")
-        return None, None, {"identity_kept": False}
     try:
-        sector = sonoff_identity.to_sector(found)
+        sector = None if found is None else sonoff_identity.to_sector(found)
     except IdentityError as exc:
         raise Abort(f"the identity cannot be kept: {exc}") from exc
-    output.say(f"    With it goes the device's Sonoff identity, from {where},")
-    output.say("    in the last sector of its memory, so that it can go back to Sonoff's")
-    output.say("    firmware without its backup.")
-    return found, sector, {"identity_kept": True, "identity_from": where, "identity_sha256": plans.sha256(sector)}
+    return found, sector, identity.said_kept(where, "in the last sector of its memory", sector)
 
 
 def esphome_settings(layout: Layout, found: sonoff_identity.Identity | None) -> bytes:

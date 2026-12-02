@@ -47,11 +47,12 @@ from tools.autoflash import (device as tasmota_device, errors, helper_protocol, 
 from tools.autoflash.errors import Abort
 from tools.autoflash.helper_protocol import Helper
 from tools.autoflash.routes import helper_steps, resend
-from tools.autoflash.routes.esp8266 import helper, images
+from tools.autoflash.routes.esp8266 import helper, identity, images
 from tools.autoflash.routes.espressif import helper as espressif_helper, tasmota as espressif_tasmota
 from tools.autoflash.routes.helper_steps import facts, found_running, reach, said_cut_off
 from tools.autoflash.runs import ROOT
-from tools.espressif import chips, esp8266_boot, esp8266_seal, esp8266_tasmota, tasmota_release
+from tools.espressif import chips, esp8266_boot, esp8266_identity, esp8266_seal, esp8266_tasmota, tasmota_release
+from tools.espressif.sonoff_identity import Identity, IdentityError
 
 if TYPE_CHECKING:
     from tools.autoflash.context import Context
@@ -122,7 +123,8 @@ def step_write(ctx: Context) -> dict[str, Any]:
     from (route_for: the full build from the high link, else lite), with
     the settings it starts on - the network the installer joined, as every
     final firmware the tool installs is given, the name every firmware part
-    way goes by, its radio kept awake, and for lite SetOption65 - at
+    way goes by, its radio kept awake, the device's Sonoff identity as its
+    Rule3 (helper.identity_kept), and for lite SetOption65 - at
     Tasmota's settings place, any record an earlier Tasmota left where
     Tasmota would read it instead cleared first (stale_settings); the
     app complete last and eboot's sector 0 last of all
@@ -156,30 +158,38 @@ def step_write(ctx: Context) -> dict[str, Any]:
     image, title = (full, "official Tasmota") if route == "direct" else (official("lite"), "official Tasmota lite")
     output.say(f"    {title[0].upper()}{title[1:]}, as {'it fits' if route == 'direct' else 'the route goes'}: "
                f"{REASONS[reason]}.")
+    found, kept = helper.identity_kept(ctx, installer)
     stale = stale_settings(installer)
     if stale:
         output.say(f"    Clearing an earlier Tasmota's settings at {', '.join(f'0x{at:x}' for at in stale)}, which "
                    "Tasmota would start on instead.")
     try:
         plan = plans.esp8266_eboot_image("tasmota", title, image,
-                                         settings_record(ctx, installer, info, lite=route != "direct"),
+                                         settings_record(ctx, installer, info, lite=route != "direct",
+                                                         identity=found),
                                          tasmota_release.ESP8266_SETTINGS_AT, running, facts(info)[2],
                                          flash_size=helper.layout_of(ctx).size, clear=stale)
-    except plans.PlanError as exc:
+    except (plans.PlanError, IdentityError) as exc:   # IdentityError: the identity too long for Rule3
         raise Abort(f"{title} cannot be written: {exc}. Nothing of it has been written") from exc
     done = helper_steps.install(ctx, installer, plan, "tasmota", "Tasmota")
-    return {**done, "route": route, "reason": reason, "room": room, "image": len(image)}
+    return {**done, "route": route, "reason": reason, "room": room, "image": len(image), **kept}
 
 
-def settings_record(ctx: Context, installer: Helper, info: dict[str, str], lite: bool = False) -> bytes:
+def settings_record(ctx: Context, installer: Helper, info: dict[str, str], lite: bool = False,
+                    identity: Identity | None = None) -> bytes:
     """Tasmota's settings record for the ESP8266, as the Espressif route
     builds it (espressif_helper.tasmota_settings_record), given the network
     the installer joined (helper.joined_wifi): written raw where Tasmota
     reads its settings first, not in an NVS. For `lite`, its quick-power-
     cycle reset off too (tasmota_settings.no_power_cycle_reset), so the erase
-    it makes would not take a sector of its own update. Built in memory: it
-    holds the password."""
+    it makes would not take a sector of its own update. With the device's
+    Sonoff `identity` as the text of its Rule3, left off
+    (esp8266_identity.tasmota_rule), which Tasmota keeps through its updates
+    and settings saves, lite's included. Built in memory: it holds the
+    password."""
     record = espressif_helper.tasmota_settings_record(ctx, CHIP, helper.joined_wifi(ctx, installer, info))
+    if identity is not None:
+        record = tasmota_settings.with_crc(esp8266_identity.tasmota_rule(record, identity))
     return tasmota_settings.no_power_cycle_reset(record) if lite else record
 
 
@@ -188,7 +198,7 @@ def settings_record(ctx: Context, installer: Helper, info: dict[str, str], lite:
 # ESP8266_SETTINGS_AT, where W1 writes the record, then SETTINGS_LOCATION
 # (0xFA000) and the CFG_ROTATES - 1 below it, to 0xF4000. It takes the one
 # with the highest save_flag of those it finds whole.
-SETTINGS_SLOTS = tuple(tasmota_release.ESP8266_SETTINGS_AT - n * SECTOR for n in range(8))
+SETTINGS_SLOTS = esp8266_identity.SETTINGS_SECTORS
 # What W1 never clears, whatever it holds, a checksum that matches or not:
 # the installer's tail (its run's record and Wi-Fi sector, from
 # images.RECORD_AT) and Sonoff's chip seal, which binds the backup to its chip
@@ -381,18 +391,81 @@ def step_configure(ctx: Context) -> dict[str, Any]:
     """F4 - set up as every Tasmota the tool installs (the Espressif route's
     step_configure), then Tasmota's default quick-power-cycle reset back
     (SetOption65 0), which lite's record turned off (settings_record): the
-    full build runs now, its own update done."""
+    full build runs now, its own update done. The Espressif route's F4
+    rebuilds Tasmota's settings from its defaults (Reset 4), Rule3 with
+    them, so the device's Sonoff identity W1 kept there is read first
+    (identity.kept_in_settings) and kept in the run's state (KEPT_IDENTITY)
+    before the reset - done again after it, it is read from there, else
+    from the backup on this computer - and put back after (keep_in_rule),
+    then dropped from the state. A read that fails, where neither holds
+    it, stops the step before the reset, as it may be the only copy there
+    is (kept_before_reset)."""
+    kept = kept_before_reset(ctx)
     result = espressif_tasmota.step_configure(ctx)
-    try:
-        answer = ctx.device.command(f"SetOption65 {POWER_CYCLE_RESET_DEFAULT}",
-                                    timeout=espressif_tasmota.SLOW_COMMAND)
-    except (tasmota_device.DeviceError, OSError) as exc:
-        raise Abort(f"Tasmota has not answered on your Wi-Fi to the command putting its quick-power-cycle reset "
-                    f"back ({exc}); it is safe to do this step again") from exc
+    answer = command(ctx, f"SetOption65 {POWER_CYCLE_RESET_DEFAULT}", "putting its quick-power-cycle reset back")
     if not isinstance(answer, dict) or answer.get("SetOption65") not in ("OFF", "0", 0):
         raise Abort(f"Tasmota did not take its quick-power-cycle reset back ({answer}); it is safe to do this step "
                     "again")
-    return {**result, "power_cycle_reset": "default"}
+    kept_in_rule = keep_in_rule(ctx, kept)
+    ctx.state.set_input(KEPT_IDENTITY, None)
+    return {**result, "power_cycle_reset": "default", **kept_in_rule}
+
+
+def kept_before_reset(ctx: Context) -> Identity | None:
+    """The identity F4 puts back after its Reset 4 (step_configure): what
+    Tasmota's Rule3 holds, kept in the run's state first (KEPT_IDENTITY),
+    else what the state holds from F4 before, else the backup's. Only a
+    read that answered goes on with none of them: Abort, safe to do again,
+    where the read failed - Tasmota not answering, or two records in Rule3
+    that differ - and neither the state nor a backup holds the identity, as
+    the reset would erase the only copy."""
+    try:
+        kept = identity.kept_in_settings(ctx)
+    except (tasmota_device.DeviceError, OSError, IdentityError) as exc:
+        kept = esp8266_identity.find(str(ctx.state.input(KEPT_IDENTITY) or "").encode()) \
+            or identity.from_backup(ctx)
+        if kept is None:
+            raise Abort(f"Tasmota did not say the device's Sonoff identity its {esp8266_identity.TASMOTA_RULE_NAME} "
+                        f"keeps ({exc}), which its settings' reset would erase; nothing has been changed, and it "
+                        "is safe to do this step again") from exc
+        return kept
+    if kept is not None:
+        ctx.state.set_input(KEPT_IDENTITY, esp8266_identity.tasmota_text(kept).decode())
+        return kept
+    return esp8266_identity.find(str(ctx.state.input(KEPT_IDENTITY) or "").encode()) or identity.from_backup(ctx)
+
+
+# Where F4 keeps the device's Sonoff identity, as its record, between reading
+# it from Rule3 and putting it back after Tasmota's Reset 4 clears it
+# (step_configure): on this computer only, as its backup is.
+KEPT_IDENTITY = "sonoff_identity_record"
+
+
+def command(ctx: Context, text: str, what: str) -> Any:
+    """Tasmota's answer to `text`; Abort, saying `what` it was for, where it
+    does not answer: the step is safe to do again."""
+    try:
+        return ctx.device.command(text, timeout=espressif_tasmota.SLOW_COMMAND)
+    except (tasmota_device.DeviceError, OSError) as exc:
+        raise Abort(f"Tasmota has not answered on your Wi-Fi to the command {what} ({exc}); it is safe to do this "
+                    "step again") from exc
+
+
+def keep_in_rule(ctx: Context, kept: Identity | None) -> dict[str, Any]:
+    """The device's Sonoff identity `kept` put back as the text of Tasmota's
+    Rule3, left off (esp8266_identity.TASMOTA_RULE), and read back; what the
+    report says of it. None to keep, nothing is sent."""
+    if kept is None:
+        return {"identity_kept": False}
+    command(ctx, esp8266_identity.tasmota_command(kept), "keeping the device's Sonoff identity")
+    try:
+        taken = identity.kept_in_settings(ctx) == kept
+    except (tasmota_device.DeviceError, OSError, IdentityError):
+        taken = False
+    if not taken:
+        raise Abort(f"Tasmota did not take the device's Sonoff identity as its {esp8266_identity.TASMOTA_RULE_NAME}; "
+                    "it is safe to do this step again")
+    return {"identity_kept": True}
 
 
 # Tasmota's own SetOption65, APP_DISABLE_POWERCYCLE in my_user_config.h:

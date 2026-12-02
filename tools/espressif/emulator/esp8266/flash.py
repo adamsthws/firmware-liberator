@@ -25,8 +25,8 @@ instance N (0 the first, made_up), whose chip's OTP holds the same MAC
 - in its factory record (esp8266_stores.py): its device id, its key, its MACs;
 - in its settings: its LAN key, the account it is paired to (account_key),
   and its own network's name, made from its device id;
-- the word its chip seal holds (0xF8000, chip_sealed): its chip id, the MAC's
-  last three bytes, with the emulated flash chip's JEDEC id.
+- the word its chip seal holds (esp8266_seal.py, chip_sealed): its chip id,
+  the MAC's last three bytes, with the emulated flash chip's JEDEC id.
 
 Its settings are given the emulator's home Wi-Fi (public_dump.HOME_WIFI) and
 eWeLink's dispatch address (rewrite_nvs.DISPATCH), so it starts as a device
@@ -76,7 +76,7 @@ sys.path.insert(0, str(ROOT))
 
 from tools.autoflash import kinds, names, records  # noqa: E402
 from tools.espressif.emulator import public_dump, rewrite_nvs  # noqa: E402
-from tools.espressif import esp8266_boot, esp8266_image, esp8266_stores as stores  # noqa: E402
+from tools.espressif import esp8266_boot, esp8266_image, esp8266_seal, esp8266_stores as stores  # noqa: E402
 
 FLASH_DUMPS = f"https://raw.githubusercontent.com/openshwprojects/FlashDumps/{public_dump.COMMIT}/IoT/ESP8266"
 OUT = records.CAPTURES / "emulation" / "esp8266" / "flash.bin"
@@ -89,12 +89,6 @@ AP_SSID = re.compile(re.escape(names.DEFAULT_NETWORK_PREFIX.encode()) + rb"([0-9
 # The models a Sonoff app names, in its data: the S26's PSF-B01-GL, the S20's
 # PSA-B01-GL and ITA-GZ1-GL (docs/espressif-research.md "The update path").
 MODEL = re.compile(rb"([A-Z]{3}-[A-Z0-9]{3}-GL)\0")
-# The chip seal (docs/espressif-research.md "The chip seal (ESP8266)"): a sector written
-# at the factory, whose bytes at these offsets hold, high byte first, the
-# chip id (the MAC's last three bytes) XOR the flash chip's JEDEC id, as
-# spi_flash_get_id answers it (capacity, type, maker), for 1 MB 0x14xxxx.
-CHIP_SEAL = 0xF8000
-CHIP_SEAL_AT = (7, 170, 0x6A4, 0x6AD)
 # The JEDEC id bekensim's flash answers for 1 MB: a Winbond's (EF 40 14,
 # its src/esp/esp_spi.cpp).
 EMULATED_FLASH_ID = 0x1440EF
@@ -173,24 +167,18 @@ def otp_mac(instance: int = 0) -> str:
     return made_up(instance).mac
 
 
-def chip_id(mac: bytes) -> int:
-    """The chip id an ESP8266 reports (system_get_chip_id): its MAC's last
-    three bytes, read from its OTP."""
-    return int.from_bytes(mac[3:6], "big")
-
-
 def chip_sealed(flash: bytes, old: bytes, mac: bytes) -> bytes:
-    """The chip seal at CHIP_SEAL made again for the chip whose MAC is `mac`
-    and bekensim's flash, from the donor's, sealed for its chip (MAC `old`)
-    and its flash: the rest of the sector, filler, kept."""
-    seal = flash[CHIP_SEAL:CHIP_SEAL + stores.SECTOR]
-    word = int.from_bytes(bytes(seal[at] for at in CHIP_SEAL_AT), "big")
-    if word >> 24 or (word ^ chip_id(old)) >> 16 != EMULATED_FLASH_ID >> 16:
+    """The chip seal (esp8266_seal.py: the chip id, the MAC's last three
+    bytes, XOR the flash chip's JEDEC id) made again for the chip whose MAC
+    is `mac` and bekensim's flash, from the donor's, sealed for its chip
+    (MAC `old`) and its flash, a 1 MB one's (0x14xxxx): the rest of the
+    sector, filler, kept."""
+    seal = flash[esp8266_seal.AT:esp8266_seal.AT + stores.SECTOR]
+    word = esp8266_seal.word(seal)
+    if word >> 24 or (word ^ esp8266_seal.chip_id(old.hex())) >> 16 != EMULATED_FLASH_ID >> 16:
         raise SystemExit("the donor's chip seal is not where flash.py expects it: not anonymised")
-    out = bytearray(flash)
-    for at, byte in zip(CHIP_SEAL_AT, (chip_id(mac) ^ EMULATED_FLASH_ID).to_bytes(4, "big")):
-        out[CHIP_SEAL + at] = byte
-    return bytes(out)
+    sealed = esp8266_seal.with_word(seal, esp8266_seal.chip_id(mac.hex()) ^ EMULATED_FLASH_ID)
+    return flash[:esp8266_seal.AT] + sealed + flash[esp8266_seal.AT + stores.SECTOR:]
 
 
 def app_models(app: bytes) -> list[str]:

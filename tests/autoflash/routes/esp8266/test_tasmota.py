@@ -4,19 +4,21 @@ started, through lite to the full build where it goes that way (W2).
 Against the ESP8266 helper's stand-in of test_helper.py; made-up images and
 a made-up settings template throughout: no firmware is here."""
 import struct
+import re
 import unittest
 from types import SimpleNamespace
 from unittest import mock
 
 from tests.autoflash.routes.esp8266.test_helper import RECORD_AT, Esp8266HelperTestCase
 from tests.autoflash.routes.esp8266.test_images import LINKS
+from tests.espressif.test_esp8266_identity import IDENTITY
 from tests.espressif.test_esp8266_image import eboot_image
 from tests.espressif.test_esp8266_stores import SETTINGS
 from tools.autoflash import device as tasmota_device, errors, join, names, plans, run_record, tasmota_settings
 from tools.autoflash import failures, helper_protocol
 from tools.autoflash.routes import resend
 from tools.autoflash.routes.esp8266 import helper, tasmota
-from tools.espressif import esp8266_tasmota, tasmota_release
+from tools.espressif import esp8266_identity, esp8266_tasmota, sonoff_identity, tasmota_release
 
 SECTOR = plans.SECTOR
 HIGH = LINKS["high.bin"]
@@ -100,12 +102,40 @@ class WriteTests(TasmotaTestCase):
         self.assertFalse(struct.unpack_from("<I", settings, tasmota_settings.FLAG3)[0]
                          & tasmota_settings.NO_POWER_CYCLE_RESET)
         self.assertEqual(tasmota_settings.problems(settings, 0), [])
+        # The device's Sonoff identity, from its backup, as its Rule3's text.
+        self.assertEqual(settings[0xC00:0xC00 + len(sonoff_identity.to_text(IDENTITY))],
+                         sonoff_identity.to_text(IDENTITY))
+        self.assertEqual(esp8266_identity.find(settings), IDENTITY)
+        self.assertEqual((result["identity_kept"], result["identity_from"]),
+                         (True, "its Sonoff backup on this computer"))
         order = [at for at, _, _ in self.device.writes[writes:] if not RECORD_AT <= at < RECORD_AT + run_record.SIZE]
         self.assertEqual(order[-1], 0, "eboot's sector last of all")
         self.assertLess(order.index(tasmota_release.ESP8266_SETTINGS_AT), order.index(0x1000), "settings before the app's head")
         self.assertEqual(self.written(HIGH, 2), b"\xea\x04", "the installer untouched")
         record = run_record.latest(self.written(RECORD_AT, run_record.SIZE))[2]
         self.assertEqual(record.status, run_record.COMPLETE)
+
+    def test_an_identity_too_long_for_rule3_stops_it_nothing_written(self):
+        self.on(HIGH, "high")
+        writes = len(self.device.writes)
+        too_long = sonoff_identity.from_factory({**sonoff_identity.from_factory(IDENTITY.factory).factory,
+                                                 "device_model": "M" * 400})
+        with mock.patch.object(helper, "identity_for_helper", return_value=(too_long, "made up")), \
+                self.assertRaisesRegex(errors.Abort, "does not fit Tasmota's rule.*Nothing of it has been written"):
+            tasmota.step_write(self.ctx)
+        self.assertEqual(len(self.device.writes), writes)
+
+    def test_another_devices_identity_in_old_settings_is_never_kept(self):
+        # An earlier Tasmota's settings, restored from another S20, hold its
+        # Rule3: with no backup here, the device's own stores are read instead.
+        foreign = sonoff_identity.from_factory({**IDENTITY.factory, "deviceid": "10000ab0f0",
+                                                "sta_mac": "12:34:56:0a:0b:0c"})
+        self.on(HIGH, "high")
+        self.device.flash[0xF5000:0xF6000] = esp8266_identity.tasmota_rule(bytes(SECTOR), foreign)
+        with mock.patch.object(helper.identity, "from_backup", return_value=None):
+            found, where = helper.identity_for_helper(self.ctx, helper_protocol.Helper(self.host))
+        self.assertNotEqual(found, foreign)
+        self.assertEqual(where, "its own stores")
 
     def test_option_a_writes_lite_below_user2_where_the_installer_runs(self):
         self.on(0x81000, "option-a", "unlisted")
@@ -149,7 +179,7 @@ class WriteTests(TasmotaTestCase):
         self.on(0x81000, "option-a", "unlisted")
         self.ctx.state.set_input("backup_outcome", "failed")
         writes = len(self.device.writes)
-        with self.assertRaisesRegex(errors.Abort, "no way back to it without its own backup"):
+        with self.assertRaisesRegex(errors.Abort, re.escape(helper.NO_WAY_BACK)):
             tasmota.step_write(self.ctx)
         self.assertEqual(len(self.device.writes), writes)
 
@@ -157,7 +187,7 @@ class WriteTests(TasmotaTestCase):
         self.on(0x1000, "option-a", "fell-back")
         self.ctx.state.set_input("backup_outcome", "failed")
         before = bytes(self.device.flash)
-        with self.assertRaisesRegex(errors.Abort, "no way back to it without its own backup"):
+        with self.assertRaisesRegex(errors.Abort, re.escape(helper.NO_WAY_BACK)):
             tasmota.step_write(self.ctx)
         self.assertEqual((bytes(self.device.flash), self.device.restarts, self.device.running),
                          (before, [], 0x1000), "no user2 link, parameter or restart")
@@ -208,6 +238,16 @@ class WriteTests(TasmotaTestCase):
             tasmota.step_write(self.ctx)
 
 
+class Inputs(dict):
+    """A run's state as F4 uses it: its inputs alone."""
+
+    def input(self, key, default=None):
+        return self.get(key, default)
+
+    def set_input(self, key, value):
+        self[key] = value
+
+
 class ConfigureTests(unittest.TestCase):
     """F4 on the ESP8266: the Espressif route's, then Tasmota's default
     quick-power-cycle reset back, which lite's record turned off."""
@@ -215,18 +255,117 @@ class ConfigureTests(unittest.TestCase):
     def setUp(self):
         self.sent = []
         self.answer = {"SetOption65": "OFF"}
-        device = SimpleNamespace(command=lambda text, timeout=None: self.sent.append(text) or self.answer)
-        self.ctx = SimpleNamespace(device=device)
+        self.rule3 = ""
+        device = SimpleNamespace(command=lambda text, timeout=None: self.sent.append(text) or self.answering(text))
+        self.ctx = SimpleNamespace(device=device, state=Inputs())
+        patch = mock.patch.object(tasmota.identity, "from_backup", return_value=None)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def answering(self, text: str):
+        """Tasmota's answer: Rule3 kept as it is given, the rest `answer`."""
+        if text.startswith("Rule3 "):
+            self.rule3 = text[len("Rule3 "):]
+        return {"Rule3": {"State": "OFF", "Rules": self.rule3}} if text.startswith("Rule3") else self.answer
+
+    def configured(self, cut_off: bool = False):
+        """F4, the Espressif route's part reset Tasmota's settings, Rule3 with
+        them - and with `cut_off`, the step stopped right after."""
+        def reset(ctx):
+            self.sent.append("F4")
+            self.rule3 = ""
+            if cut_off:
+                raise errors.Abort("cut off after Reset 4")
+            return {"template": "applied"}
+        with mock.patch.object(tasmota.espressif_tasmota, "step_configure", side_effect=reset):
+            return tasmota.step_configure(self.ctx)
 
     def test_it_sets_up_as_every_tasmota_then_restores_setoption65(self):
-        with mock.patch.object(tasmota.espressif_tasmota, "step_configure",
-                               side_effect=lambda ctx: self.sent.append("F4") or {"template": "applied"}):
-            result = tasmota.step_configure(self.ctx)
-        self.assertEqual(self.sent, ["F4", "SetOption65 0"])
-        self.assertEqual(result, {"template": "applied", "power_cycle_reset": "default"})
+        result = self.configured()
+        self.assertEqual(self.sent, ["Rule3", "F4", "SetOption65 0"])
+        self.assertEqual(result, {"template": "applied", "power_cycle_reset": "default", "identity_kept": False})
+
+    def test_the_identity_w1_kept_in_rule3_is_put_back_after_its_settings_reset(self):
+        kept = sonoff_identity.to_text(IDENTITY).decode()
+        self.rule3 = kept
+        result = self.configured()
+        self.assertEqual(self.sent, ["Rule3", "F4", "SetOption65 0", f"Rule3 {kept}", "Rule3"])
+        self.assertEqual(result["identity_kept"], True)
+        self.assertEqual(self.rule3, kept)
+
+    def test_done_again_after_the_reset_the_identity_comes_from_the_backup(self):
+        tasmota.identity.from_backup.return_value = IDENTITY
+        self.assertEqual(self.configured()["identity_kept"], True)
+        self.assertEqual(esp8266_identity.find(self.rule3.encode()), IDENTITY)
+
+    def test_cut_off_after_the_reset_and_done_again_the_identity_comes_from_the_runs_state(self):
+        kept = sonoff_identity.to_text(IDENTITY).decode()
+        self.rule3 = kept
+        with self.assertRaisesRegex(errors.Abort, "cut off"):
+            self.configured(cut_off=True)
+        self.assertEqual((self.rule3, self.ctx.state.input(tasmota.KEPT_IDENTITY)), ("", kept))
+        self.assertEqual(self.configured()["identity_kept"], True)    # no backup on this computer
+        self.assertEqual(self.rule3, kept)
+        self.assertIsNone(self.ctx.state.input(tasmota.KEPT_IDENTITY), "dropped once put back")
+
+    def test_rule3_not_kept_stops_the_step_to_be_done_again(self):
+        self.rule3 = sonoff_identity.to_text(IDENTITY).decode()
+        self.answering = lambda text: {"Rule3": {"Rules": ""}} if text.startswith("Rule3") else self.answer
+        tasmota.identity.from_backup.return_value = IDENTITY
+        with self.assertRaisesRegex(errors.Abort, "did not take the device's Sonoff identity.*safe to do"):
+            self.configured()
+
+    def test_rule3_not_read_and_kept_nowhere_else_stops_it_before_the_reset(self):
+        # Tasmota's own F4 (espressif tasmota.step_configure), not stood in
+        # for: its Reset 4 would erase the only copy of the identity.
+        from tools.autoflash import output
+        for failed in (tasmota_device.DeviceError("made-up refusal"), OSError("made-up timeout"),
+                       {"Rule3": "garbage"}, {"Rule3": {"State": "OFF"}}, ["Rule3"]):
+            with self.subTest(failed=failed):
+                sent = []
+
+                def command(text, timeout=None):
+                    sent.append(text)
+                    if text == "Rule3":
+                        if isinstance(failed, Exception):
+                            raise failed
+                        return failed
+                    return {}
+                device = SimpleNamespace(command=command, wait_reachable=lambda **_: None, started_at=lambda: "t",
+                                         uptime_seconds=lambda: 10, wait_for_reboot=lambda **_: 1.0,
+                                         is_safeboot=lambda: False, at_next_save=lambda commands, timeout=None: False)
+                self.ctx = SimpleNamespace(device=device, state=Inputs(device_kind="sonoff-s20"),
+                                           finder=SimpleNamespace(poll=lambda: "192.0.2.51"))
+                with mock.patch.object(output, "say"), \
+                        self.assertRaisesRegex(errors.Abort, "did not say the device's Sonoff identity.*safe to do"):
+                    tasmota.step_configure(self.ctx)
+                self.assertEqual(sent, ["Rule3"])
+                self.assertNotIn("Reset 4", sent)
+
+    def test_a_build_without_rules_or_an_empty_rule3_goes_on_with_none(self):
+        for said in ({"Command": "Unknown"}, {"Rule3": {"State": "OFF", "Rules": ""}}):
+            with self.subTest(said=said):
+                self.answering = lambda text, said=said: said if text == "Rule3" else self.answer
+                self.sent.clear()
+                self.assertEqual(self.configured()["identity_kept"], False)
+                self.assertEqual(self.sent, ["Rule3", "F4", "SetOption65 0"])
+
+    def test_rule3_not_read_goes_on_where_the_state_or_the_backup_keeps_it(self):
+        def silent(text, timeout=None):
+            if text == "Rule3":
+                raise OSError("made-up timeout")
+            return self.answering(text)
+        self.ctx.device.command = silent
+        for state, backup in ((sonoff_identity.to_text(IDENTITY).decode(), None), (None, IDENTITY)):
+            with self.subTest(state=bool(state)):
+                self.ctx.state = Inputs({tasmota.KEPT_IDENTITY: state})
+                tasmota.identity.from_backup.return_value = backup
+                self.assertEqual(tasmota.kept_before_reset(self.ctx), IDENTITY)
 
     def test_one_that_does_not_answer_stops_the_step_to_be_done_again(self):
         def silent(text, timeout=None):
+            if text == "Rule3":
+                return {"Rule3": {"Rules": ""}}
             raise OSError("made-up timeout")
         self.ctx.device.command = silent
         with mock.patch.object(tasmota.espressif_tasmota, "step_configure", return_value={}), \

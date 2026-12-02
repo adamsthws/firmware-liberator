@@ -858,6 +858,197 @@ found no Tasmota settings there. So R1 reads the identity from the
 sector, else from Sonoff's settings, and the tool keeps the sector on the way
 to ESPHome too.
 
+Both of the Espressif route's ways keep it: S1 writes the sector on the way
+to Tasmota, I1 on the way to ESPHome (and Sonoff's settings stay there too),
+and going back reads the sector first whichever firmware the device left
+(`identity_for_helper`), as the table above saw from either.
+
+### Keeping the identity on an ESP8266
+
+An ESP8266 Sonoff keeps its identity in its factory record (`deviceid`,
+`factory_apikey`, `device_model`, `uiid` and its MACs, about 200 bytes of
+JSON, [its stores](#the-chip-seal-esp8266)); its settings record holds the
+Wi-Fi, the dispatch address and the key of the account it is paired to
+(`userApikey`). On a 1 MB flash no sector outlasts both the firmwares the
+tool installs, read in Tasmota 16.0.0's source and ESPHome 2026.10.0's:
+
+| Where | What writes or erases it |
+|---|---|
+| From the app's end to 0xFAFFF | every update: Arduino's updater and ESPHome's stage one there, from 0xFB000 down (Tasmota's `Upgrade`, ESPHome's OTA) or from the app's end up (Tasmota's upload page), then eboot copies it over the app |
+| 0xF3000 | Tasmota's quick-power-cycle counter, erased 8 s after each start ([above](#room-for-an-upload-to-tasmota-esp8266)) |
+| 0xF4000 to 0xFB000 | Tasmota's settings: each save to the next of eight (`SettingsSave`, `settings.ino` line 729), all but 0xFB000 erased as they are made anew, by `Reset 1` say (line 781) |
+| 0xFB000 | Tasmota's EEPROM sector, where its settings go as an update begins (`SettingsSave(1)`, `xdrv_01_9_webserver.ino` line 3605, `support_tasmota.ino` lines 1405 and 1742); ESPHome's preferences, the sector erased and written at every save (`preferences.cpp` lines 215-217) |
+| 0xFC000 | the radio's calibration, which the SDK writes as it calibrates |
+| 0xFD000 to 0xFF000 | the SDK's parameters: a save erases one copy and writes about 1,180 bytes, then erases the flag sector and writes 32 (seen in the ESP8266 emulator's flash journal) |
+| All of these | Tasmota's `Reset 2`, `5` and `6` erase from the app's end to the end of the flash, its seven quick power cycles from 0xF3000, and `Reset 3` from 0xFC000 (`SettingsErase`, line 881) |
+
+So the tool keeps it in the settings of the firmware it installs, each of
+which keeps them through its own updates and saves. It is the same record an
+ESP32 keeps in its `sonoff` sector, made and read by the same code
+(`tools/espressif/sonoff_identity.py`), not padded to a sector: `SonoffID`,
+a version, the length and CRC-32 of what follows, then the entries as JSON.
+An ESP32's are its NVS entries, their bytes in hex (version 1, as every
+sector written before); an ESP8266's is one, the factory record, kept as
+JSON itself (version 2), which in hex would not fit ESPHome's room. A
+made-up S20's record in the tests is 227 bytes
+(`tests/espressif/test_esp8266_identity.py` measures each count given here).
+It is found by what it says it is, wherever it is. Besides what it holds,
+the chips differ in where it is kept
+(`tools/espressif/esp8266_identity.py`), in what going back writes from it -
+Sonoff's encrypted stores, the firmware eWeLink offers and a chip seal
+(below), where an ESP32's goes back into an NVS partition with Sonoff's
+official firmware - and in what is counted on when going back is chosen
+(below):
+
+- **On Tasmota, as its Rule3's text**, the rule left off: `SonoffID:`, then
+  the record in URL-safe base64 without padding, so no space, `+` or `=`
+  that a command could take for something else - 312 characters for the
+  tests' made-up S20, of the 511 a rule holds. W1 writes it into the
+  settings record Tasmota starts on. Tasmota keeps a rule under 512 bytes as
+  plain text (`SetRule`, `xdrv_10_rules.ino` line 342) and its whole
+  settings record through every save, rotation and update, lite's included;
+  `Rule3` shows it. `Reset 1`, `2`, `5` or `6`, or a Rule3 of your own,
+  replaces it. With no web password set, anyone on your network can read it
+  with `Rule3` - your device's id and its factory key, which is also its LAN
+  key (`lanPwd`, what eWeLink's app uses to control it on your network once
+  it is back on Sonoff's firmware) - as they could already flash the device.
+  Set a Tasmota web password, and don't post a Tasmota configuration backup,
+  as it holds Rule3 too.
+- **On ESPHome, as its bytes at the end of the 512 bytes of its
+  preferences.** I1 writes the sector with the record ending at byte 512 (0xFB200,
+  `ESPHOME_BYTES`), the rest erased - so any preferences an ESPHome on the
+  device saved before, a relay's state say, start again from their
+  defaults. ESPHome reads all 128 words as it starts and writes all of
+  them back at each save (`preferences.cpp` lines 161 and 217), each
+  preference taking the next words in the order it is made; this
+  project's ESPHome takes 224 bytes, 56 words (two Wi-Fi records of 26, and
+  a value word and a checksum word each for its relay's state and its
+  power-on choice: `ESPHOME_OWN`), and the record ends at 0x200, 61 of the
+  288 bytes left spare for the tests' made-up S20. The tool refuses a record
+  that would reach into ESPHome's own (`ESPHOME_ROOM`), and
+  `tests/repo/test_esp8266_identity_room.py` counts the entities the S20's
+  config saves. ESPHome's factory reset, a build without
+  `restore_from_flash` (64 words), or one saving more entities
+  replaces it.
+
+A5, on the way back with no backup, reads Rule3 through Tasmota: only the
+rule Tasmota runs on, as an ESP8266's Tasmota has no Berry to read its flash
+with, as an ESP32's sector is read. R1 reads every settings sector, 0xF4000
+to 0xFC000, through the installer - the installer, sent as either firmware's
+update, is staged below them - the copy Tasmota last saved among them, so it
+finds what A5 found unless an older copy holds another record made on the
+device's chip, or the rule was changed between the two. Two whole records
+that differ stop the way back, nothing written: neither can be taken for the
+device's. One whose factory record's MAC names another chip than the
+device's is another device's - a Tasmota configuration restored from another
+S20 carries its Rule3 - and is passed over at the choice, A5 and R1
+(`identity.its_own`, `identity.chips`), R1 taking the device's own from an
+older copy where there is one; an ESP32's record names no MAC, so has
+nothing to be held to. R1, cut off and run again, also reads Sonoff's
+factory store through the installer, which it wrote the first time, before
+the account's record. Where the device keeps none, the account's record
+rebuilds it (`esp8266_identity.from_account`): `deviceid`, `devicekey` as
+`factory_apikey`, `extra`'s `model` and `uiid`, and the MACs from the chip,
+the soft AP's with the locally administered bit set. A5 keeps the SHA-256 of
+the Sonoff firmware it checked, and R1 writes no other. eWeLink not reached
+to look the device up stops the run to be tried again, never taken for a
+device not in the account.
+
+Unlike the Espressif route, going back from ESPHome counts on no identity
+it cannot read before the installer goes in: no copy of the S20's firmware
+is published, and eWeLink offers it only by the device's id, so with no
+record in the account the run stops at A5, nothing written.
+
+**What going back with no backup writes** (`sonoff.rebuilt_from`): what a
+backup holds of what Sonoff's firmware needs, the rest erased, which R1 then
+writes as it writes a backup. Each piece but the identity and the app is
+public or the device's own, the same bytes as the S26's public dump holds
+where it has them:
+
+- Espressif's `boot_v1.7.bin` (ESP8266 Non-OS SDK v3.0.5), the same as the
+  S26's but for header bytes 2 and 3, set to the device's own flash mode
+  and speed (eboot's, as its updater wrote it) and size map 2;
+- Sonoff's app as eWeLink offers it the device, its user1 file, checked to
+  be an `ea` image that names the device's model and carries the key its
+  stores are kept under, known by its SHA-256 (`esp8266_stores.key_in`): the
+  S26's 3.8.2 and the S20's carry the same;
+- both copies of each store, written under that key: the factory record,
+  and settings holding the run's Wi-Fi, the dispatch address
+  (`eu-disp.coolkit.cc` for the account's region, as 3.8.2 asks it), the
+  account record's key as `userApikey` and the device's own as `lanPwd`;
+- the chip seal made for the chip id and flash id the installer says, once
+  that chip id is the one the device's MAC makes, as a backup is held to
+  it, its filler erased (`esp8266_seal.sealed`);
+- Espressif's `esp_init_data_default_v08.bin` at 0xFC000;
+- a boot parameter naming user1 in normal mode, the SDK's parameters
+  otherwise erased.
+
+Seen in the ESP8266 emulator (2 December 2026), on the S26 test flash made
+for its instance: such a flash - nothing of the donor but the app - booted
+3.8.2, which joined the home Wi-Fi, registered at the stub with the device's
+id and key, and sent `update`, `date` and `query`. Each piece was taken out
+in turn first, on the donor's flash: the seal's filler, 0x7A000 to 0x7FFFF
+(Sonoff's own small records and its copy of its CA, which it writes again),
+0xFB000 (the old SDK's calibration) and the SDK's parameters (but the boot
+parameter) each erased, and boot.bin Espressif's, it got as far; the SDK's
+own parameters erased with the rest it did too.
+
+Then end to end, on the S20's own 3.8.2 (`flash --app`, the S26's flash
+around it), Tasmota and ESPHome side by side, each converted, updated and
+saved again, then taken back by a run with no backup and no record of the
+conversion on its computer (the folder it keeps its devices' records in
+gone):
+
+- **Tasmota.** W1 kept the identity in Rule3; F4's `Reset 4` cleared it,
+  and F4 put it back, read first. Then 15 settings saves (`SaveData 1`
+  after each change, `SaveCount` 19 to 36), and two updates through its
+  upload page - the full build to `tasmota-minimal.bin.gz`, then minimal to
+  `tasmota.bin.gz` (the full build's own leaves too little room for itself,
+  [above](#room-for-an-upload-to-tasmota-esp8266)) - and all eight copies of
+  its settings, 0xF4000 to 0xFB000, held it whole in Rule3.
+- **ESPHome.** I1 wrote the record at the end of its preferences; its
+  relay switched three times (each kept at its next save) and an update of
+  its own, the sector erased and written 16 times in all, and the record
+  was whole, from 0x133 to 0x200, ESPHome's own preferences ending at 0xE0
+  (56 words).
+- **Back, no backup.** A5 read Rule3 through Tasmota and checked the file
+  the stub offered the device (the S20's 3.8.2, its CA the stub's, as the
+  emulated device's must be); L2 and X3 sent the installer; R1 found the
+  record in the settings, put the flash together and wrote it, boot.bin
+  last; each came up on Sonoff's firmware, registered at the stub with its
+  own id and key, and R2 found it back.
+
+Those runs kept the factory record in a text format of its own. Again with
+the record shared with the ESP32 (2 December 2026), each way once:
+
+- **Tasmota.** Rule3 held `SonoffID:` and 304 characters of base64 (313 of
+  its 511, 198 free: the emulated device's id and MACs, not the tests'),
+  which decoded to the device's identity; after three settings saves four
+  copies of the settings held it whole, at 0xF4C00, 0xF9C00, 0xFAC00 and
+  0xFBC00. Back with no backup, A5 read it through Tasmota and R1 from the
+  settings, and the device came online at the stub.
+- **ESPHome.** The record's 228 bytes ended its preferences, 0x11C to 0x200,
+  60 of the 288 bytes past ESPHome's own spare. Back with no backup, A5
+  checked the firmware against the account's record, as it cannot read
+  through ESPHome, R1 found the record in the settings and wrote the flash
+  from it, and the device came online at the stub.
+
+Once more (3 December 2026), with another device's record refused, each
+way back with no backup and no record of the conversion on the computer:
+
+- **Tasmota** and **ESPHome** went back as before - A5 from Rule3, or the
+  account's record through ESPHome, R1 from the settings - Sonoff's factory
+  store then holding the device's own id, and each came online.
+- **Another S20's identity in Rule3**, as a configuration restored from it
+  would put there: the device on Tasmota, its record in four copies of the
+  settings, `Rule3` was given another S20's record (another id, key and
+  MAC), and Tasmota saved it into a fifth copy, the one it then ran on. The
+  choice and A5 said the identity the device keeps is another device's and
+  took the account's record; R1 left the other's out and took the
+  device's own from the older copies. Sonoff's factory store went back
+  holding the device's own id, the other's in none of its stores, and the
+  device came online at the stub with its own id, the other's never heard.
+
 ## Sonoff's ais SDK
 
 The BASICR4's firmware (1.1.0, ESP-IDF 4.4.2) and the MINIR4's are on a newer

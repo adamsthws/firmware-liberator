@@ -20,23 +20,28 @@ found on the Wi-Fi as there (I2): routes/esp8266/esphome.py. Until the rest
 is built, the S20 is a kind not ready yet (devices/status.json), run only in
 the emulator.
 
-Back to Sonoff's firmware, from Tasmota or ESPHome, the installer goes in as
-that firmware's own update (L2, X3) and writes the device's own backup back,
-held to its chip first, boot.bin last (R1), and Sonoff's firmware is found
-back in eWeLink (R2): routes/esp8266/sonoff.py. Between Tasmota and ESPHome
+Back to Sonoff's firmware, from Tasmota or ESPHome, what it is written back
+from is checked first (A5); the installer goes in as that firmware's own
+update (L2, X3) and writes the device's own backup back, held to its chip
+first - or with none on this computer, Sonoff's firmware as eWeLink offers it
+and the identity the device kept in its firmware's settings (W1, I1) -
+boot.bin last (R1), and Sonoff's firmware is found back in eWeLink (R2):
+routes/esp8266/sonoff.py. Between Tasmota and ESPHome
 no move is built: a run asked for one stops before anything is written
 (MOVE_NOT_BUILT).
 """
 
 from __future__ import annotations
 
-from typing import Any, Callable, NoReturn, TYPE_CHECKING
+from typing import Any, Callable, TYPE_CHECKING
 
 from tools.autoflash import kinds
+from tools.autoflash.device import DeviceError
 from tools.autoflash.routes import helper_steps
 from tools.autoflash.errors import NothingWritten
-from tools.autoflash.routes.esp8266 import esphome, helper, sonoff, stock, tasmota
+from tools.autoflash.routes.esp8266 import esphome, helper, identity, sonoff, stock, tasmota
 from tools.autoflash.routes.espressif import arrived, images as espressif_images
+from tools.espressif.sonoff_identity import IdentityError
 
 if TYPE_CHECKING:
     from tools.autoflash.context import Context
@@ -104,8 +109,9 @@ HELPER_FROM: dict[str, tuple[str, str, Callable[["Context"], dict[str, Any]]]] =
     "tasmota": ("L2", "The installer, uploaded to Tasmota as its update", sonoff.step_helper_from_tasmota),
     "esphome": ("X3", "The installer, sent to ESPHome as an update", sonoff.step_helper_from_esphome),
 }
+SONOFF_FILES_STEP = ("A5", "Sonoff's firmware to put back, checked", sonoff.step_files)
 SONOFF_STEPS: Steps = [
-    ("R1", "The device's own Sonoff firmware, from its backup", sonoff.step_sonoff_back),
+    ("R1", "The device's own Sonoff firmware, written back", sonoff.step_sonoff_back),
     ("R2", "Sonoff's firmware started and back in eWeLink", arrived.step_sonoff_check),
 ]
 
@@ -132,7 +138,7 @@ def steps_for(firmware: str, source: str = "sonoff") -> Steps:
         if firmware == "esphome":
             return [ESPHOME_FILES_STEP] + STOCK_STEPS + INSTALLER_STEPS + ESPHOME_STEPS
     if source in HELPER_FROM:
-        return [HELPER_FROM[source]] + SONOFF_STEPS if firmware == "sonoff" else [MOVE_NOT_BUILT]
+        return [SONOFF_FILES_STEP, HELPER_FROM[source]] + SONOFF_STEPS if firmware == "sonoff" else [MOVE_NOT_BUILT]
     raise ValueError(f"no route from {source}")
 
 
@@ -189,7 +195,8 @@ PLAIN_DESCRIPTION = {
     "I2": "checks the device has started ESPHome and joined your Wi-Fi",
     "L2": "uploads this tool's small installer to Tasmota as its own update, which then takes Tasmota's place",
     "X3": "sends ESPHome this tool's small installer as an ordinary update, which then takes its place",
-    "R1": "writes the device's own Sonoff firmware and settings back from its backup, every block checked",
+    "R1": "writes the device's own Sonoff firmware and settings back - from its backup, or else as eWeLink offers "
+          "it with the identity the device kept - every block checked",
     "R2": "checks the device has started its Sonoff firmware and is back in eWeLink",
     "M0": "stops a move between Tasmota and ESPHome, which is not built for this device",
 }
@@ -199,21 +206,42 @@ ATTEMPTED_EVIDENCE: dict[str, Callable[["Context"], tuple[bool | None, str]]] = 
     "B2": helper_steps.evidence_installer_sent,
 }
 STEP_VERIFIERS: dict[str, Callable[["Context"], tuple[bool, str]]] = {}
-# Going back to Sonoff's firmware needs the device's own backup, as an
-# Espressif device's does where it keeps no identity.
+# Sonoff's firmware goes back on from the device's own backup where this
+# computer has it - or else from the firmware eWeLink offers the device and
+# the identity it keeps (sonoff_without_backup), as on the Espressif route.
 SONOFF_FROM_BACKUP = True
 
 
-def sonoff_without_backup(ctx: Context, source: str) -> NoReturn:
-    """What going back could use instead of the backup, which every family
-    is asked (routes/__init__.py): nothing, so it always raises. Sonoff's
-    firmware on the S20 starts only where the chip seal at 0xF8000 was made
-    for its chip and flash (tools/espressif/esp8266_seal.py), and its stores
-    and factory record are the device's own. A way without a backup would
-    need Sonoff's firmware from an offer or a public copy, the stores made
-    anew, and the seal made from the chip id and flash id the installer
-    says (/info): not built. So the run stops, saying why."""
-    raise NothingWritten("this device cannot go back to Sonoff's firmware from this computer: there is no backup of "
-                         "it here, and an ESP8266 Sonoff's firmware runs only with the device's own, bound to its "
-                         "chip. Nothing has been written: go back to Sonoff's firmware on the computer that "
-                         "converted it", failure="backup")
+def sonoff_without_backup(ctx: Context, source: str) -> str | None:
+    """What going back to Sonoff's firmware uses for a device with no backup
+    on this computer, once it is chosen - before anything is written - in
+    words for the run; None where there is nothing, as the Espressif route's
+    sonoff_without_backup says it. Tasmota keeps the device's identity in
+    its settings and says it (identity.kept_in_settings); failing that, the
+    eWeLink account's record of the device rebuilds it. ESPHome keeps it too,
+    but only the installer can read it: unlike the Espressif route, nothing
+    is counted on there, as Sonoff's firmware for an ESP8266 is had only from
+    eWeLink's offer by the device's id, which then only the account's
+    record gives (sonoff.firmware_to_hand) - so where eWeLink cannot be
+    reached to look it up, the run stops, nothing written, saying so
+    (identity.not_to_be_had_now), as the Espressif route's does where it
+    counts on the record alone. That is the one difference from the
+    Espressif route's policy, and why: its official firmware is always to
+    be had, so what the device keeps is counted on unread. An identity
+    that is another device's is not said (identity.its_own), as A5 and R1 do
+    not use it."""
+    try:
+        kept = source == "tasmota" and identity.its_own(ctx, identity.kept_in_settings(ctx)) is not None
+    except (DeviceError, OSError, IdentityError):
+        kept = False  # only what a run would use is said here
+    if kept:
+        return "the Sonoff identity the device keeps, with Sonoff's firmware as eWeLink offers it"
+    try:
+        record = identity.account_record(ctx)
+    except identity.AccountUnreachable as exc:
+        raise identity.not_to_be_had_now(exc) from exc
+    if record is not None:
+        return ("the Sonoff identity the device keeps - or, failing that, your eWeLink account's record of it - "
+                "with Sonoff's firmware as eWeLink offers it" if source == "esphome" else
+                "your eWeLink account's record of the device, with Sonoff's firmware as eWeLink offers it")
+    return None

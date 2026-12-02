@@ -5,6 +5,7 @@ from its high link, or from user2 where L1 left it in its slot (option A),
 the Wi-Fi in it, eboot last (I1). Against the ESP8266 helper's stand-in of
 test_helper.py, with a made-up image built as Arduino's elf2bin builds one:
 no firmware is here."""
+import re
 import unittest
 from unittest import mock
 
@@ -12,10 +13,12 @@ from tests.autoflash.routes.esp8266.test_helper import RECORD_AT
 from tests.autoflash.routes.esp8266.test_images import LINKS
 from tests.autoflash.routes.esp8266.test_tasmota import TasmotaTestCase
 from tests.autoflash.test_imprint import placeholder_payload
+from tests.espressif.test_esp8266_identity import IDENTITY
 from tests.espressif.test_esp8266_image import elf2bin
 from tools.autoflash import errors, failures, imprint, plans, run_record
-from tools.autoflash.routes.esp8266 import esphome
+from tools.autoflash.routes.esp8266 import esphome, helper
 from tools.autoflash.routes.espressif import images as espressif_images
+from tools.espressif import esp8266_identity
 from tests.espressif.test_esp8266_stores import SETTINGS
 
 SECTOR = plans.SECTOR
@@ -86,7 +89,13 @@ class WriteTests(EsphomeTestCase):
                          (SETTINGS["staSsid"], SETTINGS["staPwd"]), "the network the installer joined")
         order = [at for at, _, _ in self.device.writes[writes:] if not RECORD_AT <= at < RECORD_AT + run_record.SIZE]
         self.assertEqual(order[-1], 0, "eboot's sector last of all")
-        self.assertNotIn(0xFB000, order, "no settings record: its Wi-Fi is in the image")
+        # No settings record, its Wi-Fi in the image; its preferences' sector
+        # written before the app's head, the device's Sonoff identity at the
+        # end of the words ESPHome keeps, kept from the backup.
+        self.assertLess(order.index(esp8266_identity.SETTINGS_AT), order.index(0x1000))
+        self.assertEqual(self.written(esp8266_identity.SETTINGS_AT, SECTOR), esp8266_identity.esphome_settings(IDENTITY))
+        self.assertEqual((result["identity_kept"], result["identity_from"]),
+                         (True, "its Sonoff backup on this computer"))
         self.assertEqual(self.written(HIGH, 2), b"\xea\x04", "the installer untouched")
         self.assertEqual(run_record.latest(self.written(RECORD_AT, run_record.SIZE))[2].status, run_record.COMPLETE)
         self.assertEqual(result["size"], len(IMAGE))
@@ -124,7 +133,7 @@ class WriteTests(EsphomeTestCase):
         self.on(0x1000, "option-a", "fell-back")
         self.ctx.state.set_input("backup_outcome", "failed")
         before = bytes(self.device.flash)
-        with self.assertRaisesRegex(errors.Abort, "no way back to it without its own backup"):
+        with self.assertRaisesRegex(errors.Abort, re.escape(helper.NO_WAY_BACK)):
             esphome.step_write(self.ctx)
         self.assertEqual((bytes(self.device.flash), self.device.restarts, self.device.running),
                          (before, [], 0x1000), "no user2 link, parameter or restart")
@@ -140,7 +149,7 @@ class WriteTests(EsphomeTestCase):
         self.on(HIGH, "high")
         self.ctx.state.set_input("backup_outcome", "failed")
         writes = len(self.device.writes)
-        with self.assertRaisesRegex(errors.Abort, "no way back to it without its own backup"):
+        with self.assertRaisesRegex(errors.Abort, re.escape(helper.NO_WAY_BACK)):
             esphome.step_write(self.ctx)
         self.assertEqual(len(self.device.writes), writes)
 

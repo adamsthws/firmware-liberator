@@ -29,10 +29,13 @@ from tools.autoflash import (helper_protocol, hostsys, kinds, output, plans, rec
 from tools.autoflash.errors import Abort
 from tools.autoflash.helper_protocol import Helper
 from tools.autoflash.routes import helper_steps
-from tools.autoflash.routes.esp8266 import images
+from tools.autoflash.routes.esp8266 import identity, images
+from tools.autoflash.routes.esp8266.identity import STOCK_SLOT
+from tools.autoflash.routes.espressif import identity as espressif_identity
 from tools.autoflash.routes.helper_steps import facts, found_running, reach, said_cut_off
 from tools.autoflash.state import ATTEMPTED, DONE
-from tools.espressif import dump_stock_flash, esp8266_boot, esp8266_stores
+from tools.espressif import dump_stock_flash, esp8266_boot, esp8266_stores, sonoff_identity
+from tools.espressif.sonoff_identity import Identity, IdentityError
 
 if TYPE_CHECKING:
     from tools.autoflash.context import Context
@@ -150,12 +153,12 @@ AFTER_BACKUP = ("L1", "W1")
 # over Sonoff's firmware: a backup kept, this run or before; none wanted
 # (--no-backup); or one of those steps begun already, past this check.
 WRITE_OVER_SONOFF = ("saved", "existing", "not wanted", "not taken")
-# Why an ESP8266 stops without its backup, attended or not: there is no way
-# back to Sonoff's firmware without the device's own backup, as the chip seal
-# at 0xF8000 binds it to its chip (routes.esp8266.sonoff_without_backup gives
-# none). Where the Espressif route would go on - an installer that cannot
-# read, say - this one stops too.
-NO_WAY_BACK = "an ESP8266 has no way back to it without its own backup"
+# Why an ESP8266 stops without its backup, attended or not: without the
+# device's own backup, the way back to Sonoff's firmware rests on eWeLink
+# offering Sonoff's firmware for it, as no copy of the S20's is published
+# (routes.esp8266.sonoff_without_backup). Where the Espressif route would go
+# on - an installer that cannot read, say - this one stops too.
+NO_WAY_BACK = "without it the way back to it rests on eWeLink still offering Sonoff's firmware for this device"
 
 
 def backed_up_or_waived(ctx: Context) -> bool:
@@ -396,19 +399,13 @@ def from_wifi_sector(sector: bytes) -> tuple[str, str] | None:
 def stock_wifi(flash: bytes) -> tuple[str, str] | None:
     """The network Sonoff's settings name, decrypted with the key in its app
     (esp8266_stores), from whichever user slot holds it."""
-    sector = esp8266_stores.current(flash, esp8266_stores.SETTINGS)
-    for slot in (esp8266_boot.USER1, esp8266_boot.layout(flash).user2):
-        try:
-            settings = esp8266_stores.read(sector, esp8266_stores.find_key(flash[slot:slot + STOCK_SLOT], sector))
-        except ValueError:
-            continue
-        if settings.get("staSsid"):
-            return str(settings["staSsid"]), str(settings.get("staPwd") or "")
+    try:
+        settings = esp8266_stores.read_store(flash, esp8266_stores.SETTINGS, identity.slot_apps(flash))
+    except ValueError:
+        return None
+    if isinstance(settings, dict) and settings.get("staSsid"):
+        return str(settings["staSsid"]), str(settings.get("staPwd") or "")
     return None
-
-
-# Sonoff's app slot on a 1 MB flash, as far as its updater writes it.
-STOCK_SLOT = 0x73000
 
 
 def joined_wifi(ctx: Context, helper: Helper, info: dict[str, str]) -> tuple[str, str]:
@@ -426,19 +423,67 @@ def joined_wifi(ctx: Context, helper: Helper, info: dict[str, str]) -> tuple[str
         if backup is not None and backup.family == "esp8266":
             found = stock_wifi((backup.directory / "flash.bin").read_bytes())
     if found is None:
-        flash = bytearray(b"\xff" * layout_of(ctx).size)
-        flash[:SECTOR] = helper.read_checked(0, SECTOR)
-        for at, length in ((esp8266_boot.USER1, STOCK_SLOT), (layout_of(ctx).user2, STOCK_SLOT),
-                           (esp8266_stores.SETTINGS[0], 2 * SECTOR)):
-            flash[at:at + length] = b"".join(helper.read_checked(part, min(READ_RANGE, at + length - part))
-                                             for part in range(at, at + length, READ_RANGE))
-        found = stock_wifi(bytes(flash))
+        found = stock_wifi(stock_parts(ctx, helper, ((esp8266_stores.SETTINGS[0], 2 * SECTOR),)))
     if found is None:
         raise Abort("the name and password of the Wi-Fi the installer is on could not be told, so they cannot be "
                     "given to its next link. Nothing has been written: run this again with --wifi to give them")
     output.private(found[0], "wifi-name")
     output.private(found[1], "wifi-password")
     return found
+
+
+def read_span(helper: Helper, at: int, length: int) -> bytes:
+    """`length` bytes from `at` through the installer, READ_RANGE at a time,
+    each as the device's own hash of it says (Helper.read_checked)."""
+    return b"".join(helper.read_checked(part, min(READ_RANGE, at + length - part))
+                    for part in range(at, at + length, READ_RANGE))
+
+
+def stock_parts(ctx: Context, helper: Helper, stores: tuple[tuple[int, int], ...]) -> bytes:
+    """The flash as far as Sonoff's firmware and `stores` (at, length) of it
+    are concerned, read through the installer while Sonoff's firmware is
+    whole: sector 0, both user slots and those stores; the rest erased."""
+    flash = bytearray(b"\xff" * layout_of(ctx).size)
+    flash[:SECTOR] = helper.read_checked(0, SECTOR)
+    for at, length in ((esp8266_boot.USER1, STOCK_SLOT), (layout_of(ctx).user2, STOCK_SLOT), *stores):
+        flash[at:at + length] = read_span(helper, at, length)
+    return bytes(flash)
+
+
+def identity_for_helper(ctx: Context, helper: Helper) -> tuple[Identity | None, str]:
+    """The identity to keep, as the Espressif route's identity_for_helper
+    finds it: from the backup on this computer, else from the settings that
+    keep it on the device (identity.in_settings) - written by a run carried
+    on here, before W1 or I1 wrote them anew; one another device's, from
+    settings restored from it, left out (identity.chips) - else from Sonoff's stores,
+    read through the installer, where Sonoff's firmware is still whole."""
+    found = identity.from_backup(ctx)
+    if found is not None:
+        return found, "its Sonoff backup on this computer"
+    if espressif_identity.SIMULATE_NONE:
+        return None, "nowhere"
+    try:
+        found = identity.in_settings(lambda at, length: read_span(helper, at, length), identity.chips(ctx))
+    except IdentityError as exc:
+        raise Abort(f"the identity cannot be kept: {exc}. Nothing of the firmware has been written") from exc
+    if found is not None:
+        return found, "the settings that keep it on the device"
+    found = identity.from_flash(stock_parts(ctx, helper, ((esp8266_stores.FACTORY[0], 2 * SECTOR),)))
+    return found, "its own stores"
+
+
+def identity_kept(ctx: Context, helper: Helper) -> tuple[Identity | None, dict[str, Any]]:
+    """The device's Sonoff identity, to keep in the settings of the firmware
+    W1 or I1 writes (esp8266_identity.py: Tasmota's Rule3, the top of ESPHome's
+    preferences), so the device can go back to Sonoff's firmware with no
+    backup on the computer; and what the report says of it, as the Espressif
+    route's identity_sector says it. None where there is none."""
+    found, where = identity_for_helper(ctx, helper)
+    try:
+        kept = None if found is None else sonoff_identity.to_record(found)
+    except IdentityError as exc:
+        raise Abort(f"the identity cannot be kept: {exc}") from exc
+    return found, espressif_identity.said_kept(where, "in the firmware's own settings", kept)
 
 
 def link_of(host: str) -> int | None:

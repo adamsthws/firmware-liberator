@@ -74,7 +74,9 @@ PROBE_SIZE_MAP = 2
 @dataclass(frozen=True)
 class Layout:
     """A flash's layout under boot.bin: its size, user2's address, the two
-    parameter copies and the flag sector (port.c: flash_size / 4096 - 3)."""
+    parameter copies and the flag sector (port.c: flash_size / 4096 - 3),
+    and below them the radio's init data, Espressif's esp_init_data_default,
+    which the SDK reads."""
     size: int
     user2: int
 
@@ -85,6 +87,10 @@ class Layout:
     @property
     def flag(self) -> int:
         return self.size - SECTOR
+
+    @property
+    def init_data(self) -> int:
+        return self.size - 4 * SECTOR
 
 
 def layout_of(size_map: int) -> Layout:

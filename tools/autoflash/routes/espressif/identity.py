@@ -89,6 +89,20 @@ class AccountUnreachable(errors.Transient):
     R1 the step is tried again."""
 
 
+def said_kept(where: str, kept_in: str, kept: bytes | None) -> dict[str, Any]:
+    """What a run converting the device says of its Sonoff identity, and its
+    report: kept `kept_in` ("in the last sector of its memory", say) as
+    `kept`, found `where` (identity_for_helper's); None where there is none
+    to keep. Each family's I1 or W1 says it alike."""
+    if kept is None:
+        output.tell("    No Sonoff identity or backup here: going back to Sonoff will need eWeLink.")
+        return {"identity_kept": False}
+    output.say(f"    With it goes the device's Sonoff identity, from {where},")
+    output.say(f"    {kept_in}, so that it can go back to Sonoff's")
+    output.say("    firmware without its backup.")
+    return {"identity_kept": True, "identity_from": where, "identity_sha256": plans.sha256(kept)}
+
+
 def not_to_be_had_now(exc: Exception) -> errors.Transient:
     """What a run going back to Sonoff's firmware with no backup stops with,
     before anything is written, where what it needs - Sonoff's firmware, or
