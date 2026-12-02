@@ -672,7 +672,7 @@ before it looks for the firmware it wrote, asks after the installer on
 either side of each look's probes (some 18 s with the device down) and
 all through them and the pause between looks, and takes a device answering
 as nothing known for Sonoff's firmware only once it still does a look later,
-the installer answering at neither (`StartedAgain` and `back_on_sonoff` in
+the installer answering at neither (`StartedAgain` and `wait_for_sonoff` in
 [`routes/arrival.py`](../tools/autoflash/routes/arrival.py)). Before, an
 installer back within one look's probes was missed and taken for Sonoff's
 firmware. The installer counts as gone only once two asks in a row

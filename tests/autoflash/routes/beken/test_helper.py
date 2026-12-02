@@ -7,6 +7,7 @@ last two sectors, which /restart leaves as it is, and /restart only with a
 whole image there. A made-up device throughout: no firmware is here."""
 import dataclasses
 import hashlib
+import itertools
 import json
 import shutil
 import tempfile
@@ -548,7 +549,7 @@ class StartedAgainTests(unittest.TestCase):
             ctx.state.mark("N4", "pending")
             with mock.patch.object(detect, "identify", return_value="installer"), \
                     mock.patch.object(installer, "bridge_answers", side_effect=AssertionError("asked")), \
-                    mock.patch.object(arrival, "own_time", side_effect=[0, 0, 1000, 1000]), \
+                    mock.patch.object(arrival, "own_time", side_effect=itertools.count(0, 1000)), \
                     mock.patch.object(arrival.time, "sleep"), mock.patch.object(arrival.prompts, "UNATTENDED", True), \
                     self.assertRaises(errors.Abort):
                 arrived.step_sonoff_check(ctx, wait=10)

@@ -124,5 +124,5 @@ def wait_for_esphome(ctx: Context, wait: float) -> dict[str, Any]:
 
 def step_sonoff_check(ctx: Context, wait: float = arrival.SONOFF_WAIT) -> dict[str, Any]:
     """R2 - Sonoff's firmware started, on the Wi-Fi it had and back in eWeLink,
-    as the Beken route's K3 finds it (arrival.back_on_sonoff)."""
-    return arrival.back_on_sonoff(ctx, wait=wait)
+    as the Beken route's K3 finds it (arrival.wait_for_sonoff)."""
+    return arrival.wait_for_sonoff(ctx, wait=wait)

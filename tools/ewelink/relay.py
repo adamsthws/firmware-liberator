@@ -29,6 +29,7 @@ import time
 from typing import Any, Callable, NamedTuple, TypeVar
 
 from tools.checks.meter_check import as_switched, settled
+from tools.checks.waits import wait_until
 from tools.ewelink.get_device_key import (API, APP_ID, TOKEN_REFUSED, Account, EwelinkError, SessionEnded, api_json,
                                           cloud_turn, get_devices, in_turn, select_device)
 from tools.ewelink.probe_ota_command import WS_DISPATCH, nonce
@@ -355,20 +356,16 @@ def once_back(region: str, session: dict[str, Any],
     again, tried every BACK_PAUSE on a new app socket - the device's
     connection, or the app's, may have gone - within BACK_WAIT (`left`, the
     seconds still to go); None if it gives nothing by then."""
-    deadline = time.monotonic() + BACK_WAIT
-    while time.monotonic() < deadline:
-        time.sleep(BACK_PAUSE)
+    def tried(waited: float) -> Found | None:
         try:
             ws = app_socket(region, session)
             try:
-                found = attempt(ws, deadline - time.monotonic())
+                return attempt(ws, BACK_WAIT - waited)
             finally:
                 ws.close()
         except (EwelinkError, WebSocketError, OSError):
-            continue
-        if found is not None:
-            return found
-    return None
+            return None
+    return wait_until(tried, BACK_WAIT, BACK_PAUSE, first=BACK_PAUSE)
 
 
 def read_back(ws: WebSocket, region: str, session: dict[str, Any], device: dict[str, Any], on: bool,
