@@ -549,6 +549,18 @@ off`), `WifiScan` answered `No networks found`, and the tool left the
 setting off. The emulator cannot hide a network's name, so a hidden network
 itself rests on the source.
 
+On the ESP8266 the same commands serve: `Status`, `SetOption` and `WifiScan`
+are in every build but Tasmota minimal (`support_command.ino`, under
+`#ifndef FIRMWARE_MINIMAL`), lite included. Seen in the ESP8266 emulator
+(official 16.0.0 on the S26 test flash, the tool's L2,
+`tools/autoflash/routes/esp8266/sonoff.py`, run with every reading taken
+as weak): `WifiScan` listed the home network, `SetOption56` went on, and
+Tasmota, restarted, logged `Connecting to AP1 ... (Strongest)` 4.3 s into
+its start and answered within 13 s of being asked to restart; the signal
+was read again and `SetOption56` put back off. Tasmota minimal answered
+`{"Command":"Unknown","Input":"STATUS 11"}`, so the signal was not read and
+Tasmota was not restarted.
+
 ### Tasmota's layout written by the helper
 
 From release 4.0.0, from Sonoff's firmware to Tasmota, the helper writes
