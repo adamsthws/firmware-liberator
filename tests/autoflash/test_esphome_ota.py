@@ -51,11 +51,13 @@ class FakeESPHome:
     (ESPHome 2026.9.1): with an update `password`, a SHA256 challenge - or,
     as older ESPHome, an `md5` one - and refused if the client offers no
     SHA256.  With an API `key`, encrypted updates offered (and then no
-    password asked for), and, `encrypted_only`, nothing else taken."""
+    password asked for), and, `encrypted_only`, nothing else taken. With
+    `close_at`, the connection closed as a power cut would: on being told
+    the update's size ("prepare"), or after its first block ("block")."""
 
     def __init__(self, *, flags=ota.SERVER_COMPRESSION, password=None, md5=False, encrypted_only=False,
-                 refuse_at=None, key=None, version=2, end=ota.UPDATE_END_OK, prepare_delay=0.0):
-        self.flags, self.refuse_at = flags, refuse_at
+                 refuse_at=None, key=None, version=2, end=ota.UPDATE_END_OK, prepare_delay=0.0, close_at=None):
+        self.flags, self.refuse_at, self.close_at = flags, refuse_at, close_at
         self.version, self.end, self.prepare_delay = version, end, prepare_delay
         self.acknowledged = threading.Event()  # the client's last byte, after the update ended
         self.password, self.md5, self.encrypted_only = password, md5, encrypted_only
@@ -141,6 +143,8 @@ class FakeESPHome:
     def update(self, conn, *, value, data):
         kind = value(1)[0]
         size = int.from_bytes(value(4), "big")
+        if self.close_at == "prepare":
+            return
         time.sleep(self.prepare_delay)  # erasing the flash
         conn.sendall(bytes([ota.UPDATE_PREPARE_OK]))
         md5 = value(32).decode()
@@ -150,6 +154,8 @@ class FakeESPHome:
             received += data(min(ota.BLOCK, size - len(received)))
             if self.refuse_at is not None and len(received) >= self.refuse_at:
                 conn.sendall(bytes([0x83]))
+                return
+            if self.close_at == "block":
                 return
             if self.version >= 2:
                 conn.sendall(bytes([ota.CHUNK_OK]))
@@ -335,15 +341,31 @@ class ProtocolTests(unittest.TestCase):
         with self.assertRaises(ota.Busy):
             ota.upload("127.0.0.1", b"image", port=held.getsockname()[1], timeout=0.5)
 
+    def test_nothing_of_it_sent_is_told_from_a_cut(self):
+        # A step sending it again looks for it only where some of it went
+        # (routes/resend.py): a connection refused or closed before the
+        # first block sent none.
+        closed = socket.socket()
+        closed.bind(("127.0.0.1", 0))
+        port = closed.getsockname()[1]
+        closed.close()
+        with self.assertRaisesRegex(ota.Unsent, "^its update service could not be reached"):
+            ota.upload("127.0.0.1", b"image", port=port, timeout=0.5)
+        with self.assertRaisesRegex(ota.Unsent, "before any of the update was sent$"):
+            ota.upload("127.0.0.1", b"\xe9" * 100, port=self.fake(close_at="prepare").port)
+        with self.assertRaises(ota.Cut) as cut:
+            ota.upload("127.0.0.1", b"\xe9" * (3 * ota.BLOCK), port=self.fake(flags=0, close_at="block").port)
+        self.assertNotIsInstance(cut.exception, ota.Unsent)
+
     def test_a_refusal_part_way_is_said_in_words(self):
         for key in (None, KEY):
             fake = self.fake(flags=0, refuse_at=ota.BLOCK, key=key)
-            with self.assertRaisesRegex(ota.OTAError, "writing the flash failed"):
+            with self.assertRaisesRegex(ota.Refused, "writing the flash failed"):
                 ota.upload("127.0.0.1", b"\xe9" * (3 * ota.BLOCK), port=fake.port, key=key)
 
     def test_an_update_ends_only_once_the_device_says_it_did(self):
         fake = self.fake(end=0x84)
-        with self.assertRaisesRegex(ota.OTAError, "finishing the update failed"):
+        with self.assertRaisesRegex(ota.Refused, "finishing the update failed"):
             ota.upload("127.0.0.1", b"\xe9" * 100, port=fake.port)
 
     def test_the_device_is_told_its_update_ending_was_heard(self):

@@ -276,7 +276,7 @@ affected too, Tasmota's own app as well as its safeboot:
 
 The tool restarts the safeboot (`Restart 1`, `tasmota.restart_safeboot`)
 and sends again on any refusal, within its three sends - official Tasmota
-at F2, the helper at L2 (`onward.upload_to_safeboot`) - so a refusal of
+at F2, the helper at L2 (`resend.until_taken`) - so a refusal of
 this kind costs a restart, and only a refusal on the last send stops the
 run. The ESP8266's L2, which uploads the installer to the Tasmota itself
 the device runs (`sonoff.step_helper_from_tasmota` in
@@ -307,19 +307,41 @@ same Tasmota. A fix upstream could
 clear `Web.upload_error` as an upload starts, before that early return, and
 not let the Referer check skip the abort clean-up; not offered yet.
 
-At the Espressif route's L2 a refusal straight after a send whose answer was
-lost - an upload cut part way, as far as the tool can tell - is not counted
-among its three sends (`onward.UNCOUNTED_AT_MOST`): it is that cut's
-after-effect, not a failure of its own. Seen in the emulator, one cut at L2
-otherwise spent all three: the cut send, the refusal it latched, and the send
-taken. Only one refusal per cut goes uncounted, and at most two in a step,
-so cuts and refusals without end still stop, after five uploads at most; the
-lines that say "sending again (2 of 3)" give the count with the refusal
-left out, and say it was. The ESP8266's L2 and W2 count every refusal: they
-never send again after a send whose answer was lost - L2 waits for the
-installer it may have started, and the run stops if it never comes; at W2 the
-lost answer ends the step, and the step done again counts afresh - so no
-refusal follows a cut within a step's count.
+A refusal from Tasmota, or its safeboot, straight after a send whose answer
+was lost - an upload cut part way, as far as the tool can tell - is not
+counted among a step's three sends (`resend.UNCOUNTED_AT_MOST`): it is that
+cut's latched after-effect, not a failure of its own. Seen in the emulator
+at the Espressif route's L2, one cut otherwise spent all three: the cut
+send, the refusal it latched, and the send taken. Only one refusal per cut
+goes uncounted, and at most two in a step, so cuts and refusals without end
+still stop, after five sends at most; the lines that say "sending again (2
+of 3)" give the count with the refusal left out, and say it was. ESPHome
+latches no such error (below), so every refusal of its counts.
+
+Every step that sends an image as an update - L2 and X3 on either chip
+family, and the ESP8266's W2 - goes through the one loop in
+`tools/autoflash/routes/resend.py`, so each sends, restarts and stops
+alike. After a send whose answer was lost, or one taken, it looks for what
+it sent (the installer, or the full build at W2, `resend.looked_for`), and
+finding the firmware it sent to answering still a minute into that look
+(`resend.STILL_THERE_AFTER`), sends again; a send none of which reached the
+device (its connection refused, or closed before the image's first block,
+`esphome_ota.Unsent`) is sent again without a look. Before, the ESP8266's
+L2 took a lost answer for a send taken, waiting for the installer and
+stopping where it never came, and at W2 a lost answer stopped the step, to
+be done again by the next run.
+
+ESPHome, the X3 side, is sent the installer again within the run too, with
+no restart: ESPHome has none the tool can ask for, and needs none. Its
+update component drops an update it refused at once, and one cut part way
+once its wait for the rest is over (`esphome_ota.DEVICE_DATA_TIMEOUT`), the
+next send waiting that out (`handover.wait_out_lost_update`). Seen in the
+emulator before this change, `esphome>tasmota:X3:badimage-once`: ESPHome
+refused the spoilt installer ("finishing the update failed"), the run
+stopped, and the next run, two seconds later, sent it and ESPHome took it,
+not restarted in between. It writes nothing of an update over the app it
+runs - into its other slot on an ESP32, staged above the app on an ESP8266
+- so it runs on as it was.
 
 **The Wi-Fi it is sent.** The helper's image is the published one, byte for
 byte, on every device, so the computer can tell it by its SHA-256

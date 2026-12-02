@@ -246,6 +246,30 @@ online at the local stub, the tool run unattended:
   write (`program:0x40000`), boot.bin starts the installer in user2 again
   and the run carried on ends as above, the password nowhere; as boot.bin
   goes back over eboot (`erase:0x0`), nothing starts - the second.
+- **X3 cut, and sent again in the same run** (2 December 2026): with
+  `cut-at program:0xF0000` armed before the run, the power went as ESPHome
+  staged the installer, near its end. The send's answer was lost
+  (`Connection reset by peer`); ESPHome started again, whole, as it was:
+  its update stages above the app it runs and sets eboot's copy only once
+  the update is whole. Still answering as ESPHome 60 s on, it was sent the
+  installer again (2 of 3, `resend.to_esphome`), took it, and the run
+  converted, `Checks: Pass`. The cut's half-staged bytes over 0xF5000 were
+  cleared for the run's record, as anything else found there is.
+- **What ESPHome checks of an update** (`ota_backend_esp8266.cpp`, ESPHome
+  2026.10.0): only the MD5 the sender gives first, over the bytes it then
+  sends, and, once all are written, that the staged image starts with
+  `0xE9` (or gzip's `1F 8B`) - plus, on a core without `FLASH_MAP_SUPPORT`,
+  that the size its header names fits the chip. Nothing checks the image
+  inside: eboot's sector and `user1-e9.bin` past it are not parsed, and no
+  checksum or hash of the image's own is asked for. So bytes spoilt in
+  transit are refused (the MD5), but an installer spoilt before it is sent,
+  its MD5 made over the spoilt bytes, would be taken, and eboot would copy
+  it over ESPHome. An ESP32's ESPHome refuses one (`esp_ota_end` checks the
+  image's own checksum and SHA-256), which is what the Espressif fault
+  suite's `badimage-once` at X3 relies on; an ESP8266 suite could not use
+  it. The tool sends the published installer, checked by its SHA-256
+  before it is sent, so only an image spoilt on purpose
+  (`--simulate-bad-image X3`) reaches ESPHome spoilt.
 - **Between Tasmota and ESPHome (M0)**: either way the run stops before
   anything is written, and the device goes on as it was, its checks
   passing.

@@ -40,12 +40,12 @@ outgrowing the high link shows there before anyone's device needs it.
 from __future__ import annotations
 
 import time
-from typing import Any, TYPE_CHECKING
+from typing import Any, Callable, TYPE_CHECKING
 
 from tools.autoflash import device as tasmota_device, helper_protocol, join, names, output, plans, setup_network, tasmota_settings
 from tools.autoflash.errors import Abort
 from tools.autoflash.helper_protocol import Helper
-from tools.autoflash.routes import helper_steps
+from tools.autoflash.routes import helper_steps, resend
 from tools.autoflash.routes.esp8266 import helper, images
 from tools.autoflash.routes.espressif import helper as espressif_helper, tasmota as espressif_tasmota
 from tools.autoflash.routes.helper_steps import facts, found_running, reach, said_cut_off
@@ -234,18 +234,40 @@ def build_of(ctx: Context) -> str | None:
     return build if build in (LITE, FULL) else None
 
 
-def answering(ctx: Context, builds: tuple[str, ...], what: str) -> str:
+def answering(ctx: Context, builds: tuple[str, ...], what: str, still: str | None = None) -> str | None:
     """The build, of `builds`, once the device answers running it on the
-    home network (join.wait_for); a Tasmota that raised its own network,
+    home network (resend.looked_for); a Tasmota that raised its own network,
     not joining, given the Wi-Fi there, as F4 gives it
-    (join.configure_device_wifi), and waited for again."""
+    (join.configure_device_wifi), and looked for again. None where it
+    answers running `still`, the build an update was sent to, still,
+    resend.STILL_THERE_AFTER on: the update did not take. Neither within
+    STARTS_WITHIN, the run stops."""
     while True:
         try:
-            return join.wait_for(ctx, lambda _host: (build if (build := build_of(ctx)) in builds else None), what,
-                                 timeout=STARTS_WITHIN, own_network=names.setup_networks(ctx))
+            found = resend.looked_for(ctx, running(ctx, builds, what), STARTS_WITHIN, f"waiting for {what}",
+                                      (lambda _address: build_of(ctx) == still) if still else None)
         except join.OwnNetworkUp as up:
             output.tell(f"    {what} didn't join your Wi-Fi: setting it up via its network.")
             join.configure_device_wifi(ctx, up.network, join.NOT_JOINED)
+            continue
+        if found is None:
+            raise Abort(f"{what} did not answer within {STARTS_WITHIN / 60:.0f} minutes")
+        return None if found == resend.STILL else found
+
+
+def running(ctx: Context, builds: tuple[str, ...], what: str) -> Callable[[str | None], str | None]:
+    """The build of `builds` the device runs where it answers, for
+    resend.looked_for; join.OwnNetworkUp where its own network has come up
+    instead (join.OwnNetworkWatch), looked for from the first ask."""
+    watch, began = join.OwnNetworkWatch(names.setup_networks(ctx)), time.monotonic()
+
+    def runs(address: str | None) -> str | None:
+        if address and (build := build_of(ctx)) in builds:
+            return build
+        if network := watch.up(time.monotonic() - began):
+            raise join.OwnNetworkUp(what, network)
+        return None
+    return runs
 
 
 # How long until_update_safe waits at most: Tasmota, answering, says an
@@ -282,24 +304,16 @@ def until_update_safe(ctx: Context) -> float:
     return waited
 
 
-# Tries at sending an update to Tasmota - lite's full build here, the
-# installer at the way back's L2 (sonoff.py) - as the Espressif route's L2
-# sends the helper (onward.SENDS). Every refusal counts: neither sends again
-# after a send whose answer was lost, so no refusal follows a cut within a
-# step's count, as those the Espressif L2 leaves uncounted do
-# (onward.UNCOUNTED_AT_MOST).
-SENDS = espressif_tasmota.UPLOAD_ATTEMPTS
-
-
 def restart_tasmota(ctx: Context, sending: str) -> None:
     """Tasmota restarted after it refused an upload, `sending`, and answering
-    again once its quick-power-cycle erase has passed (until_update_safe): an
-    upload of Tasmota's cut part way leaves the next refused, "Not enough
-    space" or "Upload aborted" (docs/espressif-research.md); that refusal
-    clears it, and the restart makes sure. Safe: Arduino's updater stages an
-    upload above the running app and sets eboot's copy only once a whole one
-    is taken, so the device, restarted or switched off and on, starts the
-    same Tasmota - lite, or the full build."""
+    again - the next send waiting for its quick-power-cycle erase, as every
+    send does (until_update_safe): an upload of Tasmota's cut part way leaves
+    the next refused, "Not enough space" or "Upload aborted"
+    (docs/espressif-research.md); that refusal clears it, and the restart
+    makes sure. Safe: Arduino's updater stages an upload above the running
+    app and sets eboot's copy only once a whole one is taken, so the device,
+    restarted or switched off and on, starts the same Tasmota - lite, or the
+    full build."""
     espressif_tasmota.restart_after_upload(ctx)
 
     def back(_host: str) -> bool:
@@ -312,37 +326,37 @@ def restart_tasmota(ctx: Context, sending: str) -> None:
     except Abort as exc:
         raise Abort(f"Tasmota did not answer within {STARTS_WITHIN / 60:.0f} minutes of its restart: it runs as "
                     f"before once it does, and running this tool again sends {sending} again") from exc
-    until_update_safe(ctx)
+
+
+# Said where lite did not take the full build: it stages an update above
+# itself, so runs on.
+LITE_LEFT = "It keeps running lite, and running this tool again sends it again"
 
 
 def update_to_full(ctx: Context) -> float:
     """Tasmota lite's own update to the full build: tasmota.bin.gz uploaded
     to its page, as any Tasmota takes an update by hand, once its uptime
     says its quick-power-cycle erase, inside where the update is staged, has
-    passed (esp8266_tasmota.update_wait: the safety net beside the
-    SetOption65 its record has); then the full build answering,
-    eboot having copied it over lite. Refused with sends left, lite is
-    restarted (restart_tasmota) and sent it again; refused on the last
-    send, the run stops, lite running as before. How long it waited first."""
-    waited = until_update_safe(ctx)
+    passed (until_update_safe: the safety net beside the SetOption65 its
+    record has), before every send - lite may have just started again, after
+    a cut; then the full build answering, eboot having copied it over lite.
+    Refused, lite is restarted (restart_tasmota) and sent it again; cut, or
+    not taken - lite answering still - sent it again (resend.until_taken),
+    as the installer is at L2; refused or not taken on the last send, the
+    run stops, lite running as before. How long the first send waited."""
     update = official("update")
     output.event("phase", phase="tasmota-update")
-    for attempt in range(1, SENDS + 1):
+    waits: list[float] = []
+
+    def send() -> None:
+        waits.append(until_update_safe(ctx))
         output.say("    Uploading the full Tasmota to Tasmota lite, as its own update...")
-        try:
-            ctx.device.upload_image(tasmota_release.ESP8266_FILES["update"], update, timeout=UPLOAD_TIMEOUT)
-        except tasmota_device.UploadRefused as exc:
-            if attempt == SENDS:
-                raise Abort(f"Tasmota lite did not take the full Tasmota, sent {SENDS} times, refusing it the last "
-                            f"({exc.reason}): it keeps running lite, and running this tool again sends it again") \
-                    from exc
-            output.tell(f"    Tasmota lite refused the full Tasmota ({exc.reason}): restarting it and sending again "
-                        f"({attempt + 1} of {SENDS}).")
-            restart_tasmota(ctx, "the full Tasmota")
-            continue
-        answering(ctx, (FULL,), "the full Tasmota")
-        return waited
-    raise AssertionError("unreachable")
+        ctx.device.upload_image(tasmota_release.ESP8266_FILES["update"], update, timeout=UPLOAD_TIMEOUT)
+
+    resend.until_taken(resend.Taker("Tasmota lite", "the full Tasmota", LITE_LEFT,
+                                    restart=lambda _exc: restart_tasmota(ctx, "the full Tasmota")),
+                       send, lambda: answering(ctx, (FULL,), "the full Tasmota", still=LITE))
+    return waits[0]
 
 
 def step_configure(ctx: Context) -> dict[str, Any]:

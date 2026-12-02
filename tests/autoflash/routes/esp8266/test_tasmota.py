@@ -14,6 +14,7 @@ from tests.espressif.test_esp8266_image import eboot_image
 from tests.espressif.test_esp8266_stores import SETTINGS
 from tools.autoflash import device as tasmota_device, errors, join, names, plans, run_record, tasmota_settings
 from tools.autoflash import failures, helper_protocol
+from tools.autoflash.routes import resend
 from tools.autoflash.routes.esp8266 import helper, tasmota
 from tools.espressif import esp8266_tasmota, tasmota_release
 
@@ -355,21 +356,21 @@ class StartedTests(unittest.TestCase):
                       "(2 of 3).", told)
 
     def test_refused_every_time_the_run_stops_saying_lite_runs_as_before(self):
-        result, restarts, told = self.refused(tasmota.SENDS)
+        result, restarts, told = self.refused(resend.SENDS)
         self.assertIsInstance(result, errors.Abort)
         self.assertEqual(str(result), "Tasmota lite did not take the full Tasmota, sent 3 times, refusing it the last "
-                                      "(Not enough space): it keeps running lite, and running this tool again sends "
+                                      "(Not enough space). It keeps running lite, and running this tool again sends "
                                       "it again")
-        self.assertEqual(len(self.device.uploads), tasmota.SENDS)
-        self.assertEqual(restarts.call_count, tasmota.SENDS - 1)
-        self.assertEqual(len([t for t in told if "sending again" in t]), tasmota.SENDS - 1)
+        self.assertEqual(len(self.device.uploads), resend.SENDS)
+        self.assertEqual(restarts.call_count, resend.SENDS - 1)
+        self.assertEqual(len([t for t in told if "sending again" in t]), resend.SENDS - 1)
         self.assertEqual(self.device.build, "lite")
 
     def test_lite_not_back_from_its_restart_the_run_stops_saying_it_runs_as_before(self):
         self.device.refusals = [tasmota_device.UploadRefused("Upload aborted")]
         with mock.patch.object(tasmota.espressif_tasmota, "restart_after_upload"), \
                 mock.patch.object(tasmota.output, "tell"), \
-                mock.patch.object(join, "wait_for", side_effect=["lite", errors.Abort("Tasmota did not answer")]), \
+                mock.patch.object(join, "wait_for", side_effect=errors.Abort("Tasmota did not answer")), \
                 self.assertRaisesRegex(errors.Abort, "of its restart: it runs as before once it does, and running "
                                                      "this tool again sends the full Tasmota again$"):
             tasmota.step_started(self.ctx)
@@ -382,11 +383,50 @@ class StartedTests(unittest.TestCase):
 
     def test_one_on_its_own_network_is_given_the_wifi_there_then_waited_for(self):
         self.device.build = "tasmota"
-        up = join.OwnNetworkUp("Tasmota", "tasmota-ABCDEF-1234")
-        with mock.patch.object(join, "wait_for", side_effect=[up, "tasmota"]), \
+        self.ctx.finder = SimpleNamespace(poll=mock.Mock(side_effect=[None] + ["192.0.2.50"] * 5))
+        with mock.patch.object(join.OwnNetworkWatch, "up", side_effect=["tasmota-ABCDEF-1234"]), \
                 mock.patch.object(join, "configure_device_wifi") as given, mock.patch.object(tasmota.output, "tell"):
             self.assertEqual(tasmota.step_started(self.ctx)["started"], "tasmota")
         given.assert_called_once_with(self.ctx, "tasmota-ABCDEF-1234", join.NOT_JOINED)
+
+    def test_lite_answering_still_after_a_cut_upload_is_sent_it_again(self):
+        # The upload's answer lost, lite still answering a minute on, as it
+        # does where the cut came part way: sent again then, not after the
+        # whole wait for the full build (STARTS_WITHIN).
+        self.device.refusals = [ConnectionResetError("reset")]
+        clock = [0.0]
+
+        def slept(seconds):
+            clock[0] += seconds
+            self.device.uptime += seconds
+        with mock.patch.object(tasmota.time, "sleep", side_effect=slept), \
+                mock.patch.object(tasmota.time, "monotonic", side_effect=lambda: clock[0]), \
+                mock.patch.object(join.prompts, "find_ssid", return_value=None), \
+                mock.patch.object(tasmota.output, "progress"), mock.patch.object(tasmota.output, "progress_clear"), \
+                mock.patch.object(tasmota.output, "tell") as told:
+            result = tasmota.step_started(self.ctx)
+        self.assertEqual(len(self.device.uploads), 2)
+        self.assertEqual((result["started"], self.device.build), ("lite", "tasmota"))
+        self.assertLess(clock[0], tasmota.STARTS_WITHIN)
+        self.assertEqual([str(c.args[0]) for c in told.call_args_list],
+                         ["    Still on Tasmota lite: sending the full Tasmota again (2 of 3)."])
+
+    def test_lite_answering_still_after_every_send_the_run_stops_saying_it_runs_on(self):
+        self.device.refusals = [ConnectionResetError("reset")] * resend.SENDS
+        clock = [0.0]
+
+        def slept(seconds):
+            clock[0] += seconds
+            self.device.uptime += seconds
+        with mock.patch.object(tasmota.time, "sleep", side_effect=slept), \
+                mock.patch.object(tasmota.time, "monotonic", side_effect=lambda: clock[0]), \
+                mock.patch.object(join.prompts, "find_ssid", return_value=None), \
+                mock.patch.object(tasmota.output, "progress"), mock.patch.object(tasmota.output, "progress_clear"), \
+                mock.patch.object(tasmota.output, "tell"), \
+                self.assertRaisesRegex(errors.Abort, "^Tasmota lite did not take the full Tasmota, sent 3 times\\. "
+                                                     "It keeps running lite"):
+            tasmota.step_started(self.ctx)
+        self.assertEqual(len(self.device.uploads), resend.SENDS)
 
 
 if __name__ == "__main__":

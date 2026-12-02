@@ -2,7 +2,7 @@
 import unittest
 from unittest import mock
 
-from tools.autoflash import errors, handover, output, prompts
+from tools.autoflash import errors, failures, handover, output, prompts
 
 
 class ConsentTests(unittest.TestCase):
@@ -99,11 +99,14 @@ class LostUpdateTests(unittest.TestCase):
         self.send(handover.esphome_ota.Busy("its update service did not answer"), None)
         self.assertEqual((self.uploads, self.waits), (2, 1))
 
-    def test_still_held_after_the_wait_it_stops(self):
+    def test_still_held_after_the_wait_none_of_it_was_sent(self):
+        # For a step that sends it again (routes/resend.py) to send it again,
+        # not look for what it never sent.
         busy = handover.esphome_ota.Busy("its update service did not answer")
-        with self.assertRaises(errors.Abort):
+        with self.assertRaises(handover.UpdateNotSent) as stopped:
             self.send(busy, busy)
         self.assertEqual((self.uploads, self.waits), (2, 1))
+        self.assertEqual(stopped.exception.reason, "its update service did not answer")
 
     def test_the_wait_outlasts_the_devices_own(self):
         clock = iter(range(5000, 6000))
@@ -119,6 +122,47 @@ class LostUpdateTests(unittest.TestCase):
                 mock.patch.object(handover.unlock, "ask_esphome_password"):
             self.send(handover.esphome_ota.NeedsPassword(False), None)
         self.assertEqual(self.took, 12.3)
+
+
+class SentAsUpdateTests(unittest.TestCase):
+    """An update ESPHome refused, or whose answer was lost, is said as a step
+    that sends it again tells them apart (routes/resend.py); anything else
+    stops the run as before."""
+
+    def sent(self, raised):
+        from types import SimpleNamespace
+        ctx = SimpleNamespace(state=SimpleNamespace(input={"device_ip": "192.0.2.50"}.get),
+                              esphome_password=None, esphome_key=None)
+        with mock.patch.object(handover.unlock, "esphome_port", return_value=3232), \
+                mock.patch.object(handover.esphome_ota, "upload", side_effect=raised), \
+                self.assertRaises(errors.Abort) as stopped:
+            handover.send_as_esphome_update(ctx, b"image", "the installer")
+        return stopped.exception
+
+    def test_a_refusal_carries_its_reason_and_reads_as_not_taken(self):
+        stopped = self.sent(handover.esphome_ota.Refused("finishing: finishing the update failed"))
+        self.assertIsInstance(stopped, handover.UpdateRefused)
+        self.assertEqual(stopped.reason, "finishing: finishing the update failed")
+        self.assertEqual(str(stopped), "the device did not take the installer, refusing it: finishing: finishing "
+                                       "the update failed")
+        self.assertEqual((failures.class_of(stopped), failures.classify(str(stopped))), ("not-taken", "not-taken"))
+
+    def test_none_of_it_sent_is_told_from_a_cut(self):
+        stopped = self.sent(handover.esphome_ota.Unsent("its update service could not be reached (refused)"))
+        self.assertIsInstance(stopped, handover.UpdateNotSent)
+        self.assertEqual(stopped.reason, "its update service could not be reached (refused)")
+
+    def test_a_cut_is_told_apart(self):
+        for raised in (handover.esphome_ota.Cut("the device closed the connection at block at 8192"),
+                       ConnectionResetError("reset"), TimeoutError("timed out")):
+            with self.subTest(raised=raised):
+                stopped = self.sent(raised)
+                self.assertIsInstance(stopped, handover.UpdateCut)
+                self.assertEqual(stopped.reason, str(raised))
+
+    def test_anything_else_is_none_of_them(self):
+        stopped = self.sent(handover.esphome_ota.OTAError("unsupported ESPHome update protocol 9"))
+        self.assertNotIsInstance(stopped, handover.UpdateFailed)
 
 
 if __name__ == "__main__":

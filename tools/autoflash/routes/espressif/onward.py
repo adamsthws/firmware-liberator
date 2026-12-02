@@ -21,12 +21,12 @@ from __future__ import annotations
 import time
 from typing import Any, Callable, TYPE_CHECKING
 
-from tools.autoflash import device, errors, esphome, esphome_ota, handover, helper_protocol, join, kinds, names, output
+from tools.autoflash import device, esphome, handover, helper_protocol, join, kinds, names, output
 from tools.autoflash import plans, prompts, records, runs, setup_network, unlock
 from tools.autoflash.state import RunState
-from tools.autoflash.device import DeviceError, UploadRefused
+from tools.autoflash.device import DeviceError
 from tools.autoflash.errors import Abort, NothingWritten
-from tools.autoflash.routes import update
+from tools.autoflash.routes import resend, update
 from tools.autoflash.routes.espressif import arrived, helper, images, installer, tasmota
 from tools.espressif import chips, layouts
 from tools.autoflash.helper_protocol import Helper
@@ -37,10 +37,6 @@ if TYPE_CHECKING:
 # How long the helper sent has to answer: the firmware it was sent to
 # restarting into it, and its join of the home network, or its own raised.
 STARTS_WITHIN = 150.0
-# Still answering as what it was sent to this long after, the upload did not take.
-STILL_THERE_AFTER = 60.0
-# Tries at sending the helper, as Tasmota's own uploads are tried.
-SENDS = tasmota.UPLOAD_ATTEMPTS
 # What the helper's file is called as Tasmota's safeboot is given it.
 HELPER_FILE = "autoflash-installer.bin"
 
@@ -75,22 +71,19 @@ def helper_running(ctx: Context) -> Helper | None:
 def started(ctx: Context, still_there: Callable[[str], bool]) -> Helper | None:
     """The helper, once it answers where it was sent: on the home network,
     found by the device's MAC, or once its own network is up, reached there
-    (helper.reach). None where the device answers as what it was sent to
-    still, STILL_THERE_AFTER on (`still_there`): the upload did not take."""
+    (helper.reach), looked for STARTS_WITHIN (resend.looked_for). None where
+    the device answers as what it was sent to still (`still_there`): the
+    upload did not take."""
     time.sleep(5)   # what it was sent to restarts a moment after it answers
-    began = time.monotonic()
-    while (waited := time.monotonic() - began) < STARTS_WITHIN:
-        address = ctx.finder.poll()
+
+    def answers(address: str | None) -> bool | None:
         if address and installer.bridge_answers(address):
-            break
-        if address and waited > STILL_THERE_AFTER and still_there(address):
-            output.progress_clear()
-            return None
-        if prompts.find_ssid(names.bridge_networks(ctx), timeout=5):
-            break   # its own network up: it could not join the home one
-        output.progress(f"waiting for the installer to start... {waited:.0f}s")
-        time.sleep(3)
-    output.progress_clear()
+            return True
+        # Its own network up: it could not join the home one.
+        return True if prompts.find_ssid(names.bridge_networks(ctx), timeout=5) else None
+    if resend.looked_for(ctx, answers, STARTS_WITHIN, "waiting for the installer to start",
+                         still_there) == resend.STILL:
+        return None
     return helper.reach(ctx, replace=False)
 
 
@@ -164,7 +157,9 @@ def step_helper_from_esphome(ctx: Context) -> dict[str, Any]:
     again for the next start as it starts, as it selects Sonoff's firmware at
     C2, until its first write past the table: a power cut before then starts
     ESPHome, whole, and the helper is sent again (installer.resend_if_gone_back).
-    Nothing of ESPHome's is written over until the helper's plans begin."""
+    Nothing of ESPHome's is written over until the helper's plans begin.
+    Refused, cut, or not taken, it is sent again within the run, as L2 sends
+    it, and as the ESP8266's X3 does (resend.to_esphome)."""
     found = helper_running(ctx)
     if found is not None:
         output.say("The device runs the installer already.")
@@ -180,20 +175,8 @@ def step_helper_from_esphome(ctx: Context) -> dict[str, Any]:
             "signal makes that less certain."]))
     handover.consent_to_leave(ctx, "ESPHome")
     image = helper_image(ctx, "ESPHome")
-    for attempt in range(1, SENDS + 1):
-        try:
-            join.wait_for(ctx, lambda host: esphome_ota.probe(host, port=unlock.esphome_port(ctx)),
-                          "ESPHome's update service")
-        except Abort as exc:
-            raise NothingWritten(str(exc)) from exc
-        seconds = handover.send_as_esphome_update(ctx, images.as_sent(ctx, "X3", image), "the installer")
-        output.say(f"    The installer sent in {seconds}s; the device restarts into it.")
-        found = started(ctx, esphome.is_esphome)
-        if found is not None:
-            return first_answer(ctx, found, tasmota_layout=False) | {"seconds": seconds, "sends": attempt}
-        if attempt < SENDS:
-            output.tell(f"    ESPHome is back without taking it: sending it again ({attempt + 1} of {SENDS}).")
-    raise Abort(f"ESPHome did not take the installer, sent {SENDS} times. It runs as it did before")
+    found, record = resend.to_esphome(ctx, image, lambda: started(ctx, esphome.is_esphome))
+    return first_answer(ctx, found, tasmota_layout=False) | record
 
 
 def tasmota_layout_fits(ctx: Context) -> bool | None:
@@ -223,59 +206,6 @@ SAFEBOOT_LEFT = ("The device runs Tasmota's safeboot, and the Tasmota it holds m
                  "of Tasmota's")
 
 
-# What an upload to Tasmota's safeboot came to (upload_to_safeboot): taken,
-# its answer lost - cut part way, or taken as it went - or refused, the
-# safeboot restarted for the next.
-TAKEN, CUT, REFUSED = "taken", "cut", "refused"
-# Refusals of the helper that do not count against SENDS, at most, in one
-# step: each the send straight after one whose answer was lost, which may
-# have been cut part way and so latched the refusal (docs/espressif-research.md)
-# - that cut's after-effect, which the refusal clears, not a failure of its
-# own. One per cut, and at most this many, so cuts and refusals without end
-# still stop, after SENDS + UNCOUNTED_AT_MOST uploads at most.
-UNCOUNTED_AT_MOST = SENDS - 1
-
-
-def sent_times(uncounted: int) -> str:
-    """How many times the helper was sent, said as the run stops: SENDS, and
-    the refusals after a cut not counted (`uncounted`) beside them."""
-    return f"sent {SENDS} times" + (f" and refused {uncounted} more after a cut, not counted" if uncounted else "")
-
-
-def upload_to_safeboot(ctx: Context, image: bytes, attempt: int, after_cut: bool = False,
-                       uncounted: int = 0) -> str:
-    """The helper uploaded to Tasmota's safeboot, which writes it into app0
-    and restarts into it once it is whole: what came of it (TAKEN, CUT,
-    REFUSED), `attempt` the send it counts as. One it refused
-    (UploadRefused), with tries left, it is restarted for
-    (tasmota.restart_safeboot), as F2 does: an upload of Tasmota's cut part
-    way leaves the next refused, "Not enough space" (docs/espressif-research.md);
-    that refusal clears it, and the restart makes sure. `after_cut`: this
-    send follows one cut, and a refusal of it, the cut's, is not counted
-    (UNCOUNTED_AT_MOST), the same send counted again after the restart.
-    Refused on the last try otherwise, the run stops, saying how many were
-    not counted before (`uncounted`)."""
-    try:
-        ctx.device.upload_image(HELPER_FILE, image, timeout=tasmota.UPLOAD_STALL)
-    except UploadRefused as exc:
-        if after_cut:
-            output.tell(f"    Tasmota's safeboot refused the installer ({exc.reason}), as it does the send after "
-                        f"one cut part way: not counting that send, restarting it and sending again "
-                        f"({attempt} of {SENDS}).")
-        elif attempt == SENDS:
-            raise Abort(f"Tasmota's safeboot did not take the installer, {sent_times(uncounted)}, refusing it "
-                        f"the last ({exc.reason}). {SAFEBOOT_LEFT}") from exc
-        else:
-            output.tell(f"    Tasmota's safeboot refused the installer ({exc.reason}): restarting it and sending "
-                        f"again ({attempt + 1} of {SENDS}).")
-        tasmota.restart_safeboot(ctx, exc, SAFEBOOT_LEFT)
-        return REFUSED
-    except errors.NETWORK_ERRORS as exc:
-        output.say(f"    The upload's answer did not come ({exc}): the safeboot may have taken it.")
-        return CUT
-    return TAKEN
-
-
 def step_helper_from_tasmota(ctx: Context) -> dict[str, Any]:
     """L2 - the helper uploaded to Tasmota's safeboot, its Wi-Fi sent trailing it,
     as Tasmota's updates are (U5): Tasmota switched to its safeboot, which
@@ -287,8 +217,11 @@ def step_helper_from_tasmota(ctx: Context) -> dict[str, Any]:
     moves rely on where Tasmota's does - asked of Tasmota before anything is
     written (tasmota_layout_fits); a device on its safeboot already (a try
     cut off, or Tasmota missing) is asked once the helper runs, which hands
-    it back to the safeboot on any other (first_answer). Sent up to SENDS
-    times, a refusal straight after a cut not counted (UNCOUNTED_AT_MOST)."""
+    it back to the safeboot on any other (first_answer). Sent again where it
+    is refused - the safeboot restarted first (tasmota.restart_safeboot), as
+    F2 does: an upload of Tasmota's cut part way leaves the next refused, "Not
+    enough space" (docs/espressif-research.md); that refusal clears it, and
+    the restart makes sure - or not taken (resend.until_taken)."""
     found = helper_running(ctx)
     if found is not None:
         output.say("The device runs the installer already.")
@@ -301,29 +234,20 @@ def step_helper_from_tasmota(ctx: Context) -> dict[str, Any]:
         raise NothingWritten(f"{NOT_A_TASMOTA_LAYOUT}, and nothing has been written")
     handover.consent_to_leave(ctx, "Tasmota")
     image = helper_image(ctx, "Tasmota")
-    attempt, uncounted, outcome = 1, 0, TAKEN
-    while True:
+
+    def send() -> None:
         tasmota.to_safeboot(ctx)
         output.say("    Uploading the installer to Tasmota's safeboot...")
-        after_cut = outcome == CUT and uncounted < UNCOUNTED_AT_MOST
-        outcome = upload_to_safeboot(ctx, images.as_sent(ctx, "L2", image), attempt, after_cut, uncounted)
-        if outcome == REFUSED:
-            if after_cut:
-                uncounted += 1
-            else:
-                attempt += 1
-            continue
+        ctx.device.upload_image(HELPER_FILE, images.as_sent(ctx, "L2", image), timeout=tasmota.UPLOAD_STALL)
 
-        def on_safeboot(address: str) -> bool:
-            return device.Device(address, timeout=4).is_safeboot()
+    def on_safeboot(address: str) -> bool:
+        return device.Device(address, timeout=4).is_safeboot()
 
-        found = started(ctx, on_safeboot)
-        if found is not None:
-            return first_answer(ctx, found, tasmota_layout=True) | {"sends": attempt, "signal_dbm": signal}
-        if attempt == SENDS:
-            raise Abort(f"Tasmota's safeboot did not take the installer, {sent_times(uncounted)}. {SAFEBOOT_LEFT}")
-        attempt += 1
-        output.tell(f"    Still on the safeboot: sending the installer again ({attempt} of {SENDS}).")
+    found, sends = resend.until_taken(
+        resend.Taker("Tasmota's safeboot", "the installer", SAFEBOOT_LEFT,
+                     restart=lambda exc: tasmota.restart_safeboot(ctx, exc, SAFEBOOT_LEFT)),
+        send, lambda: started(ctx, on_safeboot))
+    return first_answer(ctx, found, tasmota_layout=True) | {"sends": sends, "signal_dbm": signal}
 
 
 def written_bootloader(ctx: Context) -> str | None:

@@ -117,10 +117,24 @@ class OTAError(RuntimeError):
     """The device refused, or the update could not be completed."""
 
 
-class Busy(OTAError):
+class Unsent(OTAError):
+    """The connection failed, or the device closed it, before any of the
+    update was sent: nothing of it reached the device."""
+
+
+class Busy(Unsent):
     """The device took the connection, but its update service did not answer
     it: most likely still held by an update cut off part way, until
     DEVICE_DATA_TIMEOUT has gone by."""
+
+
+class Refused(OTAError):
+    """The device answered with one of its errors (ERRORS): the update, or
+    part of it, refused, and dropped."""
+
+
+class Cut(OTAError):
+    """The device closed the connection part way: an update cut off."""
 
 
 class NeedsPassword(OTAError):
@@ -166,7 +180,7 @@ def _recv(sock: socket.socket, count: int, what: str) -> bytes:
     while len(data) < count:
         piece = sock.recv(count - len(data))
         if not piece:
-            raise OTAError(f"the device closed the connection at {what}")
+            raise Cut(f"the device closed the connection at {what}")
         data += piece
     return data
 
@@ -174,7 +188,7 @@ def _recv(sock: socket.socket, count: int, what: str) -> bytes:
 def _expect(sock: socket.socket, wanted: tuple[int, ...], what: str) -> int:
     code = _recv(sock, 1, what)[0]
     if code in ERRORS:
-        raise OTAError(f"{what}: {ERRORS[code]}")
+        raise Refused(f"{what}: {ERRORS[code]}")
     if code not in wanted:
         raise OTAError(f"{what}: unexpected answer 0x{code:02X}")
     return code
@@ -332,6 +346,34 @@ def wants(host: str, password: str | None = None, key: bytes | None = None, *, p
         return None
 
 
+def _begin(raw: socket.socket, data: bytes, kind: int, timeout: float, password: str | None,
+           key: bytes | None) -> tuple[socket.socket, Offer, bytes]:
+    """An update of `data` begun on the connection `raw`, up to the first of
+    its blocks: the socket to send them on, the device's offer, and the
+    payload sent. Busy where the device's update service does not answer."""
+    raw.settimeout(timeout)
+    raw.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+    try:
+        offer = _handshake(raw, key)
+    except TimeoutError as exc:
+        raise Busy("its update service did not answer") from exc
+    if offer.encrypted_only:
+        raise NeedsEncryption()
+    if kind != APP and not offer.partition_access:
+        raise OTAError("this ESPHome was built without allow_partition_access")
+    sock = _encrypt(raw, offer, key) if key and offer.encryption else raw
+    _authenticate(sock, password)
+    sock.settimeout(DATA_TIMEOUT)
+    if offer.extended:
+        sock.sendall(bytes([kind]))
+    payload = gzip.compress(data, compresslevel=9) if offer.compression else data
+    sock.sendall(len(payload).to_bytes(4, "big"))
+    _expect(sock, (UPDATE_PREPARE_OK,), "preparing")
+    sock.sendall(hashlib.md5(payload).hexdigest().encode("ascii"))
+    _expect(sock, (BIN_MD5_OK,), "checksum")
+    return sock, offer, payload
+
+
 def upload(host: str, data: bytes, *, port: int, kind: int = APP,
            timeout: float = 10.0, progress=None, password: str | None = None,
            key: bytes | None = None) -> None:
@@ -339,27 +381,15 @@ def upload(host: str, data: bytes, *, port: int, kind: int = APP,
     API encryption key, where it takes that; else with its update `password`
     if it has one.  Returns once the device has it all and says the update ended
     (it then restarts into it by itself)."""
-    with socket.create_connection((host, port), timeout=timeout) as raw:
-        raw.settimeout(timeout)
-        raw.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+    try:
+        raw = socket.create_connection((host, port), timeout=timeout)
+    except OSError as exc:
+        raise Unsent(f"its update service could not be reached ({exc})") from exc
+    with raw:
         try:
-            offer = _handshake(raw, key)
-        except TimeoutError as exc:
-            raise Busy("its update service did not answer") from exc
-        if offer.encrypted_only:
-            raise NeedsEncryption()
-        if kind != APP and not offer.partition_access:
-            raise OTAError("this ESPHome was built without allow_partition_access")
-        sock = _encrypt(raw, offer, key) if key and offer.encryption else raw
-        _authenticate(sock, password)
-        sock.settimeout(DATA_TIMEOUT)
-        if offer.extended:
-            sock.sendall(bytes([kind]))
-        payload = gzip.compress(data, compresslevel=9) if offer.compression else data
-        sock.sendall(len(payload).to_bytes(4, "big"))
-        _expect(sock, (UPDATE_PREPARE_OK,), "preparing")
-        sock.sendall(hashlib.md5(payload).hexdigest().encode("ascii"))
-        _expect(sock, (BIN_MD5_OK,), "checksum")
+            sock, offer, payload = _begin(raw, data, kind, timeout, password, key)
+        except (Cut, OSError) as exc:
+            raise Unsent(f"{exc}, before any of the update was sent") from exc
         sent = 0
         while sent < len(payload):
             block = payload[sent:sent + BLOCK]
