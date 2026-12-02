@@ -70,6 +70,14 @@ class JudgeTests(unittest.TestCase):
                                " Conversion complete!\n")
         self.assertEqual(self.judge(raw, marks), [])
 
+    def test_a_line_that_should_be_gone_by_the_end_may_show_before(self):
+        scenario = {**self.SCENARIO, "expect": {**self.SCENARIO["expect"], "gone": ["Are you sure"]}}
+        shown, marks = recording(" Are you sure\n", "\x1b[1F\x1b[2K", f" Which firmware would you like {HINT}: ",
+                                 "|", "1\n", " Conversion complete!\n")
+        self.assertEqual(self.judge(shown, marks, scenario=scenario), [])
+        left, marks = recording(f" Which firmware would you like {HINT}: ", "|", "1\n", " Are you sure\n")
+        self.assertIn("FAIL-SCREEN: left on the screen: 'Are you sure'", self.judge(left, marks, scenario=scenario))
+
     def test_a_question_without_the_hint_or_shown_twice_is_a_question_fault(self):
         raw, marks = recording(" Which firmware would you like: ", "|", "1\n")
         self.assertIn("FAIL-QUESTION: no (q to quit) at 'Which firmware would you like:'",
@@ -284,6 +292,23 @@ class RunTests(unittest.TestCase):
             self.assertNotIn("AUTOFLASH_BEKEN_EMU_HOME_WIFI", attended_suite.run_environment({}, "beken", None))
         script = (ROOT / "tools/beken/emulator/beken-emu.sh").read_text(encoding="utf-8")
         self.assertIn('-e "SSID=$AUTOFLASH_BEKEN_EMU_HOME_WIFI"', script)
+
+    def test_the_report_held_for_a_ctrl_c_where_the_scenario_says_in_either_family(self):
+        # Never as this computer's environment happens to; and passed into
+        # each family's emulated computer, where the tool runs.
+        from tools.autoflash import report
+        with mock.patch("tools.autoflash.records.read_device", return_value={}), \
+                mock.patch.dict("os.environ", {report.HOLD_REPORT: "9"}):
+            for family in attended_suite.SCENARIOS:
+                with self.subTest(family=family):
+                    self.assertEqual(attended_suite.run_environment({"hold_report": True}, family, None)
+                                     [report.HOLD_REPORT], str(attended_suite.HOLD_REPORT_FOR))
+                    self.assertNotIn(report.HOLD_REPORT, attended_suite.run_environment({}, family, None))
+        self.assertIn(f"-e {report.HOLD_REPORT}", (ROOT / "tools/repo/emulator-room.sh").read_text(encoding="utf-8"))
+        for script in ("tools/espressif/emulator/unattended-test.sh", "tools/beken/emulator/beken-emu.sh"):
+            text = (ROOT / script).read_text(encoding="utf-8")
+            self.assertIn('${TOOL_HOOKS_ENV[@]+"${TOOL_HOOKS_ENV[@]}"}', text, script)
+            self.assertIn("tools/repo/emulator-room.sh", text, script)
 
     def test_a_readout_where_the_api_is_down_goes_where_nothing_answers_with_no_api_started(self):
         from unittest import mock
@@ -891,8 +916,8 @@ class ScenarioTests(unittest.TestCase):
                 self.assertLessEqual(set(scenario), set(attended_suite.KEYS))
                 self.assertTrue(scenario.get("covers"), "say which situations it covers (attended_suite.NOT_EVERYWHERE)")
                 for expect in (scenario["expect"], scenario.get("again", {}).get("expect", {})):
-                    self.assertLessEqual(set(expect), {"exit", "result", "screen", "shows", "never"})
-                    for wanted in expect.get("shows", []) + expect.get("never", []):
+                    self.assertLessEqual(set(expect), {"exit", "result", "screen", "shows", "never", "gone"})
+                    for wanted in expect.get("shows", []) + expect.get("never", []) + expect.get("gone", []):
                         re.compile(wanted)
                 for action in scenario.get("prep", []):
                     self.assertIn(action if isinstance(action, str) else action[0],

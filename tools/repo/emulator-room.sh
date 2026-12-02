@@ -48,6 +48,15 @@ sha256_each() {
     if [ ${#files[@]} -eq 0 ]; then sha256_lines < /dev/null; else sha256_lines ${files[@]+"${files[@]}"}; fi
 }
 
+# The tool's test hooks either family's emulated computer is given, from this
+# script's environment where it sets them (docker's -e NAME; the tool reads them
+# in an emulator alone, hostsys.emulator_hook): the countdown after a Ctrl-C
+# long enough to press another in (AUTOFLASH_EMULATOR_COUNTDOWN, the fault
+# suites' ctrlc-countdown), and the report's wait held for a Ctrl-C
+# (report.HOLD_REPORT, the attended suite's hold_report).
+# shellcheck disable=SC2034  # read by the script that sourced this
+TOOL_HOOKS_ENV=(-e AUTOFLASH_EMULATOR_COUNTDOWN -e AUTOFLASH_EMULATOR_HOLD_REPORT)
+
 # native_image IMAGE - whether IMAGE is for the processor Docker runs here. One
 # for another (amd64 on an Apple Silicon Mac, where a tag was published before
 # it was published for both) runs under translation, far slower where it runs

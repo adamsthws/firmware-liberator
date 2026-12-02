@@ -16,7 +16,7 @@ in the Espressif emulator) or tools/beken/emulator/attended/ (an S61's):
      "answers": [{"when": regex, "type": keys, "times": n, "optional": bool,
                   "shows": [regex, ...], "never": [regex, ...]}, ...],
      "expect": {"exit": 0, "result": "Converted", "screen": true, "shows": [regex, ...],
-                "never": [regex, ...]},
+                "never": [regex, ...], "gone": [regex, ...]},
      "again": {"answers": [...], "args": [...], "expect": {...}}}
 
 `covers`: the situations it tries, each to be tried in every cell - a
@@ -66,7 +66,11 @@ from the stub on first sight, before the person's own readout of the device;
 listed by the stub beside the emulated one, for a readout of every device
 (args ["--all"]) or of one chosen at the menu of them (reads_every_device);
 `home_wifi` (Beken only): the home Wi-Fi's name, for a device started fresh
-(beken-emu.sh device's AUTOFLASH_BEKEN_EMU_HOME_WIFI).
+(beken-emu.sh device's AUTOFLASH_BEKEN_EMU_HOME_WIFI); `hold_report`: true
+for the wait as the report is put together to hold until a Ctrl-C comes, up
+to HOLD_REPORT_FOR (report.HOLD_REPORT, inert outside an emulator), so one
+typed there lands in it. `expect`'s `gone`: lines that may show as the run
+goes, a Ctrl-C's notice say, but not on the screen it ends on.
 
 The verdict, from the recording alone (judge):
     PASS              ended as expected, every answer typed, nothing wrong
@@ -89,9 +93,9 @@ The verdict, from the recording alone (judge):
                       itself, or a line `expect`'s `shows` wants not on it, or
                       one its `never` wants nowhere: on the screen at any
                       answer, or at the end - a key pressed by accident,
-                      echoed; or, as an answer was typed, a line its `shows`
-                      wants not on the screen, or one its `never` does not
-                      want on it
+                      echoed - or one its `gone` wants not at the end; or,
+                      as an answer was typed, a line its `shows` wants not
+                      on the screen, or one its `never` does not want on it
     FAIL-NOT-ASKED, FAIL-NOT-SENT, FAIL-SENT-UNWANTED, FAIL-NOT-STORED,
     FAIL-READOUT, FAIL-KEPT-UNSENT
                       a readout's other side: what the API beside the
@@ -154,7 +158,7 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
-from tools.autoflash import cli, context, kinds, prompts, readout, records, signup  # noqa: E402
+from tools.autoflash import cli, context, kinds, prompts, readout, records, report, signup  # noqa: E402
 from tools.autoflash.routes import source  # noqa: E402
 from tools.beken.emulator import folders  # noqa: E402
 from tools.espressif.emulator import partition_wizard  # noqa: E402
@@ -177,6 +181,8 @@ QUIT_FIRST = [{"when": "Which device is this run for|Press any key", "type": "q\
 # Where the S60 is (container/bin/wifi-root): no attended scenario moves it,
 # as the fault suite's readdress does.
 DEVICE = "192.168.60.50"
+# How long a `hold_report` scenario's report waits for its Ctrl-C at most.
+HOLD_REPORT_FOR = 120
 # Where an `api_down` scenario's readout goes: the discard port on the tool's
 # own computer, where nothing listens, so it is refused at once.
 API_DOWN = "http://127.0.0.1:9/v1/readout"
@@ -188,7 +194,7 @@ API_DOWN = "http://127.0.0.1:9/v1/readout"
 # alone takes it, and why (tests/espressif/emulator/test_attended_suite.py
 # fails on a scenario of the other family that says it).
 KEYS = ("about", "covers", "start", "prep", "args", "size", "minutes", "answers", "expect", "command", "again",
-        "api_enough", "api_down", "api_links", "account", "home_wifi")
+        "api_enough", "api_down", "api_links", "account", "home_wifi", "hold_report")
 ONE_FAMILY_KEYS = {
     "prep": ("espressif", "what it does to the device first - a conversion, a Tasmota web password, a locked "
                           "ESPHome, a Tasmota table resized, sudo remembering nothing - is done in the S60's emulator; an S61 starts from "
@@ -443,6 +449,9 @@ def judge(scenario: dict[str, Any], raw: bytes, answers: list[dict[str, Any]], c
     for wanted in expect.get("shows", []):
         if not re.search(wanted, text, re.M):
             verdicts.append(f"FAIL-SCREEN: not shown: {wanted!r}")
+    for left in expect.get("gone", []):
+        if re.search(left, text, re.M):
+            verdicts.append(f"FAIL-SCREEN: left on the screen: {left!r}")
     return verdicts
 
 
@@ -608,6 +617,11 @@ def run_environment(scenario: dict[str, Any], family: str, mac: str | None) -> d
     environment.pop("AUTOFLASH_BEKEN_EMU_HOME_WIFI", None)
     if scenario.get("home_wifi"):
         environment["AUTOFLASH_BEKEN_EMU_HOME_WIFI"] = scenario["home_wifi"]
+    # The report's wait held for a Ctrl-C (report.HOLD_REPORT) where the
+    # scenario says, so a key it types there lands before the wait is over.
+    environment.pop(report.HOLD_REPORT, None)
+    if scenario.get("hold_report"):
+        environment[report.HOLD_REPORT] = str(HOLD_REPORT_FOR)
     if scenario.get("account"):
         # The account's other devices, made up, for the stub to list beside the
         # device (emu.sh, beken-emu.sh device): one of stub_cloud.accounts'.

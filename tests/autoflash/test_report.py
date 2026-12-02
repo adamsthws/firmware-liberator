@@ -1033,5 +1033,64 @@ class SwitchTriedAgainTests(unittest.TestCase):
                 mock.patch.object(report.time, "sleep"):
             self.assertEqual(report.check_esphome_hardware(ctx)["Relay"], report.METER_CONFIRMS)
 
+
+class GeneratingTests(unittest.TestCase):
+    """The wait as a report is put together, held for a Ctrl-C in an
+    emulator's attended run alone (report.HOLD_REPORT)."""
+
+    def wait(self, *, emulated, hold, pressed_after=None):
+        """How long the wait held, by a clock moved by its sleeps; a first
+        Ctrl-C pending `pressed_after` s into the hold, or never."""
+        clock = {"now": 0.0}
+        environment = {report.HOLD_REPORT: hold} if hold else {}
+        with mock.patch.dict(os.environ, environment), \
+                mock.patch.object(report.hostsys, "emulated", return_value=emulated), \
+                mock.patch.object(report.time, "monotonic", side_effect=lambda: clock["now"]), \
+                mock.patch.object(report.time, "sleep", side_effect=lambda s: clock.update(now=clock["now"] + s)), \
+                mock.patch.object(report.interrupt, "pending",
+                                  side_effect=lambda: pressed_after is not None and clock["now"] >= pressed_after), \
+                mock.patch.object(output, "working") as working:
+            if report.HOLD_REPORT not in environment:
+                os.environ.pop(report.HOLD_REPORT, None)
+            with report.generating():
+                pass
+        working.assert_called_once_with("Generating your report...")
+        return clock["now"]
+
+    def test_nothing_is_held_outside_an_emulator_whatever_its_environment(self):
+        self.assertEqual(self.wait(emulated=False, hold="120", pressed_after=5), 0)
+
+    def test_nothing_is_held_in_an_emulator_not_asked_to(self):
+        self.assertEqual(self.wait(emulated=True, hold=None, pressed_after=5), 0)
+
+    def test_held_until_a_ctrl_c_then_a_moment_for_its_notice(self):
+        held = self.wait(emulated=True, hold="120", pressed_after=5)
+        self.assertAlmostEqual(held, 5 + report.HOLD_AFTER_CTRL_C, delta=0.2)
+
+    def test_held_no_longer_than_asked_without_one(self):
+        self.assertAlmostEqual(self.wait(emulated=True, hold="30"), 30, delta=0.2)
+
+    def test_held_no_longer_than_its_most_however_long_asked(self):
+        self.assertAlmostEqual(self.wait(emulated=True, hold="1e9"), report.HOLD_REPORT_MOST, delta=0.2)
+
+    def test_nothing_held_for_what_is_no_length(self):
+        for hold in ("nan", "inf", "-5", "soon"):
+            with self.subTest(hold=hold):
+                self.assertEqual(self.wait(emulated=True, hold=hold, pressed_after=5), 0)
+
+    def test_held_as_the_wait_begins_before_the_report_is_made(self):
+        # So a Ctrl-C there lands as the end-of-run checks would take it.
+        clock = {"now": 0.0}
+        with mock.patch.dict(os.environ, {report.HOLD_REPORT: "30"}), \
+                mock.patch.object(report.hostsys, "emulated", return_value=True), \
+                mock.patch.object(report.time, "monotonic", side_effect=lambda: clock["now"]), \
+                mock.patch.object(report.time, "sleep", side_effect=lambda s: clock.update(now=clock["now"] + s)), \
+                mock.patch.object(report.interrupt, "pending", return_value=False), \
+                mock.patch.object(output, "working"):
+            with report.generating():
+                made_at = clock["now"]
+        self.assertAlmostEqual(made_at, 30, delta=0.2)
+
+
 if __name__ == "__main__":
     unittest.main()

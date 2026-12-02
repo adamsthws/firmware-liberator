@@ -70,6 +70,13 @@ def emulated() -> bool:
     return any(os.environ.get(name) for name in EMULATOR_MARKS) or EMULATOR_LINKED.exists()
 
 
+def emulator_hook(name: str) -> str:
+    """An emulator's test hook (`name`, an AUTOFLASH_EMULATOR_ variable): its
+    value in an emulator alone (emulated), and "" anywhere else, whatever the
+    environment says, so no hook reaches a person's run."""
+    return os.environ.get(name, "") if emulated() else ""
+
+
 def live(url: str) -> bool:
     """Whether `url` is on the project's website (LIVE_SITE)."""
     host = (urllib.parse.urlsplit(url).hostname or "").lower().rstrip(".")

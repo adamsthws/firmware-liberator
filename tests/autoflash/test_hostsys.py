@@ -1263,6 +1263,14 @@ class EmulatedTests(unittest.TestCase):
             with self.subTest(name=name), self.environment(**{name: value}):
                 self.assertTrue(hostsys.emulated())
 
+    def test_an_emulators_test_hook_is_read_in_an_emulator_alone(self):
+        hook = {"AUTOFLASH_EMULATOR_HOLD_REPORT": "120"}
+        with self.environment(**hook):
+            self.assertEqual(hostsys.emulator_hook("AUTOFLASH_EMULATOR_HOLD_REPORT"), "")
+        with self.environment(AUTOFLASH_EMULATED="1", **hook):
+            self.assertEqual(hostsys.emulator_hook("AUTOFLASH_EMULATOR_HOLD_REPORT"), "120")
+            self.assertEqual(hostsys.emulator_hook("AUTOFLASH_EMULATOR_NOT_SET"), "")
+
     def test_the_website_is_told_by_its_address(self):
         for url in self.LIVE:
             self.assertTrue(hostsys.live(url), url)

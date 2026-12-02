@@ -5,17 +5,19 @@ each stage took, what the device's hardware does, and where to post it.
 from __future__ import annotations
 
 import itertools
+import math
 import os
 import platform
 import re
 import sys
 import textwrap
 import time
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Callable, TYPE_CHECKING
 
-from tools.autoflash import (__version__, esphome, hostsys, join, kinds, motor, output, records, report_upload, routes,
-                             runs, testers)
+from tools.autoflash import (__version__, esphome, hostsys, interrupt, join, kinds, motor, output, records,
+                             report_upload, routes, runs, testers)
 from tools.autoflash.device import DeviceError
 from tools.autoflash.meter_check import as_switched, meter_number, settled, shows_switch
 from tools.autoflash.runs import ROOT
@@ -858,13 +860,51 @@ def wait_until_online(ctx: Context, device_id: str) -> dict[str, Any] | None:
         time.sleep(10)
 
 
+# The emulators' attended suite's only (hostsys.emulator_hook): the seconds a
+# run in an emulator holds as its report's wait begins for a Ctrl-C
+# (generating), as a person's might come there; the wait is otherwise over
+# before a scripted key lands. At most HOLD_REPORT_MOST; anything not a
+# number from 0 up holds nothing.
+HOLD_REPORT = "AUTOFLASH_EMULATOR_HOLD_REPORT"
+HOLD_REPORT_MOST = 600.0
+# Once one has come, how long it holds on, its notice drawn under the wait.
+HOLD_AFTER_CTRL_C = 3.0
+
+
+def hold_report_for() -> float:
+    """How long HOLD_REPORT asks the report's wait to hold, in seconds."""
+    try:
+        hold = float(hostsys.emulator_hook(HOLD_REPORT) or 0)
+    except ValueError:
+        return 0.0
+    return min(hold, HOLD_REPORT_MOST) if math.isfinite(hold) and hold > 0 else 0.0
+
+
+@contextmanager
+def generating():
+    """The wait while a report is put together, a conversion's or a
+    readout's: "Generating your report...", as output.working shows it. In
+    an emulator given HOLD_REPORT alone, it holds as it begins until a first
+    Ctrl-C comes, then HOLD_AFTER_CTRL_C longer, or HOLD_REPORT seconds
+    without one, so that Ctrl-C lands as the end-of-run checks would take it;
+    elsewhere nothing is held."""
+    with output.working("Generating your report..."):
+        hold = hold_report_for()
+        until = time.monotonic() + hold
+        while time.monotonic() < until and not interrupt.pending():
+            time.sleep(0.1)
+        if hold and interrupt.pending():
+            time.sleep(HOLD_AFTER_CTRL_C)
+        yield
+
+
 def invite_report(ctx: Context, seconds: float, resumed: bool) -> None:
     """Ask for a report, with this run's details ready to paste."""
     from tools.autoflash import report_data   # it reads this module's words
     mac = ctx.state.input("device_mac")
     if mac and records.MAC_RE.match(mac) and report_data.converted_to_another(ctx):
         records.number_conversion(mac)   # whether a report is sent or not, so the count stays true
-    with output.working("Generating your report..."):
+    with generating():
         hardware = end_of_run_checks(ctx)
         fields = report_fields(ctx, hardware, result=run_result(ctx, "converted"))
     report_upload.send(ctx, "converted", seconds, resumed, hardware)
