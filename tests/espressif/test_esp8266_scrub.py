@@ -260,6 +260,22 @@ class StoreAreaTests(unittest.TestCase):
                       scrub.leftovers(bytes(out), flash, scrub.Taken(), KEY, scrub.apps(flash)))
 
 
+class EscapedTests(unittest.TestCase):
+    def test_a_copy_escaped_longer_than_what_replaces_it_keeps_the_flash_its_size(self):
+        # A password whose JSON-escaped copy is longer than its stars' (a
+        # non-ASCII letter, escaped \\u00e9): starred in place, not shrunk.
+        password = "caf\u00e9-made-up-secret".encode()
+        out = bytearray(device())
+        params = esp8266_boot.layout(bytes(out)).params[0]
+        at = params + scrub.SDK_STATION.password
+        out[at:at + 64] = password.ljust(64, b"\0")
+        escaped = json.dumps(password.decode())[1:-1].encode()
+        out[0x7A200:0x7A200 + len(escaped)] = escaped
+        after, _ = scrub.scrub(bytes(out))
+        self.assertEqual(len(after), len(out))
+        self.assertNotIn(escaped, after)
+
+
 class FormsTests(unittest.TestCase):
     def test_one_macs_forms_replace_anothers_one_for_one(self):
         old, new = scrub.mac_forms(MAC), scrub.mac_forms(bytes(6))
