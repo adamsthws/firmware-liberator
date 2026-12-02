@@ -56,8 +56,8 @@ WEAK_SIGNAL_MOVE = {
                          "strongest, and was not seen back in time."),
     # Not restarted, as it stopped answering - or did not take Restart 1 -
     # before it could be.
-    "tasmota-unanswered": ("then run this again. Tasmota stopped answering before the tool",
-                           "could restart it to join the strongest access point."),
+    "tasmota-unanswered": ("then run this again. Tasmota did not take the tool's restart onto",
+                           "the strongest access point: it refused it, or stopped answering."),
     # Not restarted, as Tasmota did not say it would scan as it starts.
     "tasmota-unconfirmed": ("then run this again. Tasmota did not confirm it would join the",
                             "strongest access point as it starts, so it was not restarted."),

@@ -561,6 +561,14 @@ was read again and `SetOption56` put back off. Tasmota minimal answered
 `{"Command":"Unknown","Input":"STATUS 11"}`, so the signal was not read and
 Tasmota was not restarted.
 
+How soon Tasmota is back after `Restart 1`, seen in the Espressif emulator
+on an S60 on Tasmota 16.0.0, timed by the tool's own waits: answering again
+on a new boot 11 to 15 s after it was asked (a plain restart 11.4 s,
+`Reset 4` 13 to 15 s, the template's restart 15 s). Not timed on a real
+device. `GONE_WITHIN` in `tools/autoflash/restart.py` and
+`MISSED_AS_RESTART_WITHIN` in `tools/autoflash/device.py` are set with it
+in mind.
+
 ### Tasmota's layout written by the helper
 
 From release 4.0.0, from Sonoff's firmware to Tasmota, the helper writes
