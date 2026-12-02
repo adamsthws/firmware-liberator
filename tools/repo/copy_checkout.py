@@ -41,7 +41,17 @@ def same_attributes(path: bytes, of: os.stat_result, exact_time: bool = False) -
         os.chmod(path, stat.S_IMODE(of.st_mode))
     now = os.lstat(path)
     if exact_time or now.st_mtime_ns // 10**9 != of.st_mtime_ns // 10**9:
-        os.utime(path, ns=(now.st_atime_ns, of.st_mtime_ns), follow_symlinks=False)
+        # A link's own time is set where the system can (os.utime with
+        # follow_symlinks=False: utimensat on Linux, WSL 2's included, and
+        # macOS); the hosts emulator-room.sh runs on, never Windows itself.
+        # Elsewhere, or on a file system that refuses it (one of Windows'
+        # drives under WSL, say), a link keeps the time it was made with, as
+        # rsync leaves it where it cannot set one: nothing reads a link's time.
+        try:
+            os.utime(path, ns=(now.st_atime_ns, of.st_mtime_ns), follow_symlinks=False)
+        except (NotImplementedError, OSError):
+            if not stat.S_ISLNK(of.st_mode):
+                raise
 
 
 def clear_way(path: bytes, there: os.stat_result | None, for_folder: bool) -> None:
