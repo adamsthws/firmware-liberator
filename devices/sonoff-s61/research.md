@@ -71,11 +71,11 @@ Each firmware reads them back:
 OpenBeken and ESPHome count pulses over a second of the firmware's own clock,
 Sonoff's firmware times each period by the chip's: the first two read true only
 while the firmware's clock keeps the device's time. Before the emulator's
-[patch 0008](../../tools/beken/emulator/README.md#the-python-emulators-patches) it ran
+[patch 0008](../../tools/bekensim/README.md#the-beken-chip-bk7238) it ran
 8.4% slow in the voltage's windows and 4.7% in the current's, and they read
 245-250 V and 103-108 W (ESPHome a power factor of 0.94-0.98); a real S61 has
 no such lag. OpenBeken read 226-235 V and 97.6-100.3 W until the emulator's
-[patch 0010](../../tools/beken/emulator/README.md#the-python-emulators-patches), its
+[patch 0010](../../tools/bekensim/README.md#the-beken-chip-bk7238), its
 once-a-second timer run only every 3 s, waiting on a temperature reading the
 emulator never answered; a real S61 answers it. Its power still spreads wider
 than ESPHome's, which is not its calibration, the stock store's whether it

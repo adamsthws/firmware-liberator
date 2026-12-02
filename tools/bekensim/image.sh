@@ -20,7 +20,7 @@ IMAGE_TITLE="bekensim"
 IMAGE_BASE=$ROOT
 IMAGE_INPUTS=(tools/bekensim/UPSTREAM tools/bekensim/patches tools/bekensim/bekensim-emu.Dockerfile)
 IMAGE_UPSTREAM=$ROOT/tools/bekensim/UPSTREAM
-IMAGE_ABOUT="The emulator the ESP8266 work runs on, and the Beken work once it moves:
+IMAGE_ABOUT="The emulator the ESP8266 and Beken emulators run on:
 openshwprojects/BekenEmulator's C++ bekensim at this commit, unmodified and
 without its firmwares/, as the archive this repository's release
 emulator-source-bekenemulator-<commit> holds (image.sh source makes it from a
