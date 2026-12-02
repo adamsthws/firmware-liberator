@@ -161,11 +161,11 @@ with a delta set it stays within twice that delta of the meter's last. The overl
 2-second reading (on an S60 or POW Elite, the average of the meter's readings
 over those 2 seconds), sent or not, so these settings do not delay it. A POWCT
 or Dual R3, whose meter counts no energy of its own, works its energy out from
-the power as sent, as a straight line between two readings sent: a load
-switching on or off counts for up to half its change times the interval, about
-4 Wh for a kilowatt at 30 seconds. With a power delta set, it can stray by up
-to twice the delta in Wh for each hour, though a load that only wanders either
-side of a reading evens out.
+every 2-second reading of the power too, sent or not, so its energy is the same
+at any interval. The apparent power, reactive power and power factor an adopted
+device works out are the one exception: they are worked out from the voltage,
+current and power as sent, so a load switching on is seen by them up to an
+interval late, unless a delta sends it at once.
 Every entity keeps its name, so Home Assistant keeps its history.
 
 Your changes stay when you move to a newer release. If one of them refers to

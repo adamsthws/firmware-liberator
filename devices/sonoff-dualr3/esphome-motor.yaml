@@ -343,6 +343,11 @@ sensor:
       name: "Power 1"
       id: power_1
       filters:
+        # Each 2 s reading handed to the energy as it comes, sent or not
+        # (devices/shared-esphome/meter-report.yaml).
+        - lambda: |-
+            id(power_reading_1).publish_state(x);
+            return x;
         - or:
             - throttle: ${meter_report_interval}
             - delta: ${power_report_delta}
@@ -350,17 +355,36 @@ sensor:
       name: "Power 2"
       id: power_2
       filters:
+        # Each 2 s reading handed to the energy as it comes, sent or not
+        # (devices/shared-esphome/meter-report.yaml).
+        - lambda: |-
+            id(power_reading_2).publish_state(x);
+            return x;
         - or:
             - throttle: ${meter_report_interval}
             - delta: ${power_report_delta}
 
-  # Energy since boot (Wh), from the power as it is sent
-  # (devices/shared-esphome/meter-report.yaml): its meter gives none of its own.
+  # Every reading of the power, sent or not, for the energy below to add up
+  # (devices/shared-esphome/meter-report.yaml). Nothing publishes them:
+  # the power's filters hand each one over.
+  - platform: template
+    id: power_reading_1
+    unit_of_measurement: W
+    device_class: power
+    update_interval: never
+  - platform: template
+    id: power_reading_2
+    unit_of_measurement: W
+    device_class: power
+    update_interval: never
+
+  # Energy since boot (Wh), from every reading of the power: its meter gives
+  # none of its own.
   # The energy totals add each rise (devices/shared-esphome/energy-totals.yaml),
   # which sends it as Energy 1 and Energy 2.
   - platform: integration
     id: energy_1
-    sensor: power_1
+    sensor: power_reading_1
     time_unit: h
     unit_of_measurement: Wh
     device_class: energy
@@ -369,7 +393,7 @@ sensor:
 
   - platform: integration
     id: energy_2
-    sensor: power_2
+    sensor: power_reading_2
     time_unit: h
     unit_of_measurement: Wh
     device_class: energy

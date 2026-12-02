@@ -60,6 +60,13 @@ once on a change past its delta, else once its interval has passed. They are
 nested in the platform, where neither `!extend` nor a shared file can reach
 them, so each device's config holds the filter itself.
 
+A POWCT or Dual R3 has no energy of its own: its `integration` sensor adds up
+`power_reading` (`power_reading_1`, `_2`), an internal template sensor with no
+name. The power's filters publish each reading to it with a lambda placed just
+before the filter below, so the energy counts every reading however seldom the
+power is sent. Each such device's own config holds both, as it does its power's
+filters.
+
 A meter's own energy sensor has no name: `energy-totals.yaml` counts each of
 its readings into the totals, and sends a copy of it, named `Energy` (or
 `Energy 1`, `Energy 2`), every `energy_report_interval`. Were the meter's own
