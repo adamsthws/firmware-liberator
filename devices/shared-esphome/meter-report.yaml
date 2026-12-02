@@ -59,19 +59,16 @@
 # is sent at once.
 #
 # The overload (overload.yaml) acts on each of the meter's readings, handed to
-# it before they are held back, so these do not change it. Some readings are
-# worked out from those sent: the apparent power, reactive power and power
-# factor from the voltage, current and power, where the meter does not hand
-# each reading over (derived-power.yaml); and the energy of a meter that gives
-# none of its own (the POWCT's, the Dual R3's) from the power. With the deltas
-# at "0" they see every change. At the default, "1e9", they see each reading as
-# the interval sends it, so a load switching on is seen up to an interval late,
-# and such an energy is counted as a straight line between two readings sent:
-# for each switch, up to half the load's change times the interval, about 4 Wh
-# for a kilowatt at 30 s. With one delta set, each reading they use is within
-# twice its delta of the meter's, and a load switching on is seen at once;
-# such an energy can then stray by up to twice the power delta in Wh for each
-# hour, though a load that only wanders either side of a reading evens out.
+# it before they are held back, so these do not change it. The energy of a
+# meter that gives none of its own (the POWCT's, the Dual R3's) is the same: an
+# internal sensor, power_reading, is handed each reading in the power's filters
+# just before the one that holds readings back, and the energy adds that up, so
+# every 2 s reading counts however seldom the power is sent. Only the apparent
+# power, reactive power and power factor of a meter that does not hand each
+# reading over (derived-power.yaml) are worked out from the voltage, current and
+# power as sent. With the deltas at "0" they see every change. At the default,
+# "1e9", they see each reading as the interval sends it, so a load switching on
+# is seen up to an interval late.
 #
 # Changing these changes no entity's name, so Home Assistant keeps their
 # history.

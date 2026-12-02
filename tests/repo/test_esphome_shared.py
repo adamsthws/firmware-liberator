@@ -79,7 +79,11 @@ def item(config: str, ident: str) -> str:
     return "".join(lines[start - 1:end + 1]).rstrip() + "\n"
 
 
-# The filter by which a power sensor hands each reading to overload.yaml.
+# The filter by which a power sensor hands each reading to the energy that adds it up
+ENERGY_HANDOVER = re.compile(r"(?m)^( +)# Each 2 s reading handed to the energy as it comes, sent or not\n"
+                             r"\1# \(devices/shared-esphome/meter-report\.yaml\)\.\n"
+                             r"\1- lambda: \|-\n\1    id\(power_reading\w*\)\.publish_state\(x\);\n\1    return x;\n")
+# ... and to overload.yaml.
 OVERLOAD_HANDOVER = re.compile(r"(?m)^( +)# Each 2 s reading handed to the overload as it comes, sent or not\n"
                                r"\1# \(devices/shared-esphome/overload\.yaml\)\.\n"
                                r"\1- lambda: \|-\n\1    id\(overload_power(\w*)\) = x;\n\1    return x;\n")
@@ -293,6 +297,32 @@ class MeterTests(unittest.TestCase):
         shared = (SHARED / "energy-totals.yaml").read_text(encoding="utf-8")
         self.assertEqual(re.findall(r"(?m)^    source_id: (.+)$", shared), ["${energy}", "${energy}"])
 
+    def test_an_integrated_energy_adds_up_every_reading_of_its_power_handed_over_before_the_filter_that_holds_back(self):
+        # The POWCT's and Dual R3's (both builds): the integration's source is
+        # an internal template sensor that the power's filters publish each
+        # reading to, in a lambda just before the or filter, so slowing the
+        # reports does not blur the energy.
+        motor_build = (ROOT / "devices/sonoff-dualr3/esphome-motor.yaml").read_text(encoding="utf-8")
+        found = 0
+        for device, config in [*self.meters().items(), ("sonoff-dualr3 motor", motor_build)]:
+            for energy, _, _suffix in ENERGY.findall(config):
+                own = item(config, energy)
+                if "platform: integration" not in own:
+                    continue
+                found += 1
+                with self.subTest(device=device, energy=energy):
+                    source = re.search(r"(?m)^    sensor: (\w+)$", own).group(1)
+                    self.assertRegex(source, r"^power_reading\w*$")
+                    internal = item(config, source)
+                    self.assertIn("platform: template", internal)
+                    self.assertIn("update_interval: never", internal)
+                    self.assertNotIn("name:", internal)
+                    self.assertNotIn("lambda", internal)
+                    power = item(config, "power" + source[len("power_reading"):])
+                    self.assertIn("    id(" + source + ").publish_state(x);\n            return x;\n"
+                                  "        - or:\n", power)
+        self.assertEqual(found, 5)
+
     def test_a_channels_ids_and_names_end_alike(self):
         # "" and "" for one channel; "_1" and " 1" for the first of two.
         for device, config in self.meters().items():
@@ -329,8 +359,10 @@ class MeterTests(unittest.TestCase):
                     handover = OVERLOAD_HANDOVER.search(part)
                     self.assertEqual(handover.group(2), key)
                     # After the calibration and any average, just before the
-                    # filter that holds readings back.
-                    self.assertTrue(part[handover.end():].startswith(report_filter("power", 8)), part)
+                    # filter that holds readings back (past the energy's own
+                    # handover, if the power has one).
+                    after = ENERGY_HANDOVER.sub("", part[handover.end():], count=1)
+                    self.assertTrue(after.startswith(report_filter("power", 8)), part)
                     if "throttle_average" in part:
                         self.assertLess(part.index("throttle_average"), handover.start())
 

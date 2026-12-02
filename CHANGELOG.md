@@ -477,7 +477,9 @@ check.
   sent as it is read, `Energy` every 6 seconds on every device (every 5
   before, or with each reading on the POWCT and Dual R3), and the daily,
   monthly, yearly and total energy every 5. The overload still acts on each
-  reading, and the energy totals still count each, sent or not.
+  reading, and the energy totals still count each, sent or not; so does the
+  POWCT's and Dual R3's energy, which adds up every 2-second reading of the
+  power at any interval.
 - A device that turns the tool away for want of a password part way through a
   run - Tasmota's or OpenBeken's web password, or ESPHome's update password,
   web login or API encryption key - is reported at once, whatever its
