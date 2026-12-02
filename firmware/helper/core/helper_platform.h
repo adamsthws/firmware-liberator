@@ -157,6 +157,9 @@ const char *core_security_text(wifi_security_t security);
 /* ---- the system ---- */
 /* Time since start, in microseconds. */
 int64_t plat_uptime_us(void);
+/* A random word, from the chip's own generator: for which start this is
+ * (/info's "boot id"). */
+uint32_t plat_random(void);
 void plat_sleep_ms(uint32_t ms);
 /* The other tasks given a turn, the watchdog's among them. */
 void plat_yield(void);

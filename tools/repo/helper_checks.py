@@ -127,6 +127,11 @@ def protocol_checks(device: Device, check: Check, *, table_at: int, free_at: int
     lines = device.info()
     table = lines.get("partition table sha256", "")
     check("/info says the flash size", lines.get("flash size") == str(0x400000), lines.get("flash size", "").encode())
+    helper = helper_protocol.Helper(device.base.removeprefix("http://"))
+    (boot, uptime), (again, later) = helper.boot(), helper.boot()
+    check("/info says which start it is, the same at every look, and its uptime, by which its restart is told",
+          re.fullmatch(r"[0-9a-f]{16}", boot or "") is not None and again == boot
+          and uptime is not None and later is not None and later >= uptime, f"{boot} {uptime}; {again} {later}")
     code, body = device.ask(f"/flash?at={table_at:#x}&len={plans.SECTOR:#x}")
     check("a ranged read", code == 200 and hashlib.sha256(body).hexdigest() == table, b"")
     code, body = device.ask(f"/flash-sha256?at={table_at:#x}&len={plans.SECTOR:#x}")

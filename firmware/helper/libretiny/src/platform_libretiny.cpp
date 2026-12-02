@@ -37,6 +37,8 @@ extern "C" {
 #include <rw_msg_pub.h>
 #include <semphr.h>
 
+int bk_rand(void); /* BkDriverRng.c's, as its BkDriverRng.h declares it: docs/beken-research.md */
+
 #include "helper_core.h"
 #include "helper_http_sockets.h"
 #include "helper_log.h"
@@ -332,6 +334,14 @@ bool plat_start_into(uint32_t at, bool new_table, char *why, size_t room)
 int64_t plat_uptime_us(void)
 {
     return (int64_t)millis() * 1000;
+}
+
+/* The SDK's, from the chip's true random number generator, 31 bits a call
+ * (RAND_MAX's; docs/beken-research.md, "The helper on LibreTiny"): the top
+ * one is taken from another call. */
+uint32_t plat_random(void)
+{
+    return (uint32_t)bk_rand() ^ ((uint32_t)bk_rand() << 1);
 }
 
 void plat_sleep_ms(uint32_t ms)

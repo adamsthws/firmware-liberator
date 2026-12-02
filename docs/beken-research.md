@@ -1142,6 +1142,17 @@ build and the emulator showed:
   who joins its own network from the SDK's events; and LibreTiny drops the
   SDK's deauthentication events, so it reads the SDK's own station status each
   second for its address.
+- **Its boot id comes from the SDK's `bk_rand`, 31 bits a call.** Read in the
+  sources the build fetches (LibreTiny 1.13.0, its Beken SDK
+  `framework-beken-bdk` 3.0.78, in the build's PlatformIO packages):
+  `beken378/func/user_driver/BkDriverRng.c` defines `int bk_rand(void)`, on
+  every chip but the BK7231 a read of the chip's true random number generator
+  (`BkRandomNumberRead`, `TRNG_CMD_GET`), masked with `RAND_MAX`; its
+  `BkDriverRng.h` declares it alike, and LibreTiny's build has that folder on
+  its include path. `RAND_MAX` is newlib's `__RAND_MAX`
+  (`arm-none-eabi/include/sys/config.h` in its `toolchain-gccarmnoneeabi`),
+  `0x7fffffff` where an int is 32 bits, as on this chip. So `plat_random`
+  (`platform_libretiny.cpp`) takes a 32nd bit from a second call.
 - **A wrong password raises no event.** Given the home network's name with
   another password, the emulator's access point refused the key, and the
   device's own supplicant left the four-way handshake (`4WAY_HANDSHAKE ->

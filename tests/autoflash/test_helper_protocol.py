@@ -22,6 +22,7 @@ from pathlib import Path
 from unittest import mock
 
 from tools.autoflash import helper_protocol, plans
+from tools.autoflash.device import DeviceError
 from tools.espressif import chips, flashmap, layouts
 from tools.autoflash.helper_protocol import Helper, HelperError, NoAnswer, Refused, Spoilt
 
@@ -147,6 +148,7 @@ class StandIn:
                 f"own image: 0x{self.own[0]:x} to 0x{self.own[1]:x}\n"
                 f"write limit: {self.limit}\n"
                 f"run record: 0x{self.own[1] + 2 * SECTOR:x}\n"
+                f"boot id: 0a1b2c3d4e5f6071\nuptime: 42\n"
                 + (f"running slot: ota_0 at 0x{layouts.TASMOTA_APP0:x}, 0x2d0000 bytes\n" if self.app0 else
                    f"running slot: ota_{self.running} at 0x{self.layout.ota[self.running]:x}, "
                    f"0x{self.layout.slot_size:x} bytes\n")
@@ -743,6 +745,59 @@ class HelperProtocolTests(StandInTestCase):
         asked.assert_called_once_with("/restart", b"", 1)
 
 
+class BootTests(StandInTestCase):
+    """Which start the helper is on (/info's boot id and uptime), by which its
+    restart is told as Tasmota's is (restart.until_restarted)."""
+
+    def test_it_says_its_boot_and_uptime(self):
+        self.assertEqual(self.helper.boot(timeout=2.0), ("0a1b2c3d4e5f6071", 42))
+        self.assertTrue(self.helper.reachable())
+
+    def test_a_helper_before_its_boot_id_says_neither(self):
+        # As 4.4.7, a released bridge a run can find on a device part way.
+        self.assertEqual(helper_protocol.boot_of(helper_protocol.parse_info("bridge 4.4.7\nchip: esp32\n")),
+                         (None, None))
+
+    def test_an_uptime_not_in_whole_seconds_is_none(self):
+        for uptime in ("x", "-5", "12.5", "3s", ""):
+            with self.subTest(uptime=uptime):
+                self.assertEqual(helper_protocol.boot_of({"name": "bridge 5.0.0", "boot id": "ab", "uptime": uptime}),
+                                 ("ab", None))
+
+    def test_what_answers_as_no_helper_is_not_the_helper(self):
+        # A refusal (a 4xx) or /info lines naming no version: no helper's, but
+        # only restart.Installer says whether another firmware started there,
+        # as another device given the address answers so too.
+        for status in (404, helper_protocol.MALFORMED):
+            with self.subTest(status=status):
+                self.device.fail.append(("/info", status))
+                with self.assertRaisesRegex(helper_protocol.NotHelper, "refused /info"):
+                    self.helper.boot()
+        with mock.patch.object(self.helper, "_request", return_value=b"<!DOCTYPE html>\n<html>"), \
+                self.assertRaisesRegex(helper_protocol.NotHelper, "as no helper does"):
+            self.helper.boot()
+        self.device.fail.append(("/info", 404))
+        self.assertFalse(self.helper.reachable(), "no helper answered")
+
+    def test_the_helpers_own_failure_is_an_answer(self):
+        # It answered, failing: there, as the restart's looks take it.
+        self.device.fail.append(("/info", helper_protocol.FAILED))
+        self.assertTrue(self.helper.reachable())
+        self.assertEqual(self.device.fail, [])
+
+    def test_one_look_each_never_sent_again(self):
+        # The wait for its restart looks again on its own terms.
+        self.device.fail.append(("/info", 500))
+        with self.assertRaises(DeviceError):
+            self.helper.boot()
+        self.assertTrue(self.device.fail == [] and self.pauses == [])
+        self.device.fail.append(("/info", 0))
+        with self.assertRaises(helper_protocol.NoAnswer):
+            self.helper.boot()
+        self.assertFalse(Helper(f"127.0.0.1:{closed_port()}").reachable(timeout=2.0))
+        self.assertEqual(self.pauses, [])
+
+
 class AnswersTests(StandInTestCase):
     """What each answer of the helper's is taken as: its status alone."""
 
@@ -958,6 +1013,8 @@ class SharedWithTheHelperTests(unittest.TestCase):
         self.assertIn(f'"{helper_protocol.WRITE_LIMIT_LINE}: %d\\n", WRITE_LIMIT', self.source)
         self.assertIn(f'"{helper_protocol.RECORD_LINE}: 0x%lx\\n"', self.source)
         self.assertIn(f'"{helper_protocol.RECORD_LINE}: none\\n"', self.source)
+        self.assertIn(f'"{helper_protocol.BOOT_LINE}: %s\\n{helper_protocol.UPTIME_LINE}: %lu\\n", boot_id()',
+                      self.source)
 
     def test_a_table_read_elsewhere_is_where_the_helper_looks_for_one(self):
         # LATER_TABLE_OFFSET: where a device's firmware reads its table other

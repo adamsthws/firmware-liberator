@@ -668,9 +668,34 @@ void core_info_add(info_t *info, const char *format, ...)
     info->used += added > 0 ? (size_t)added : 0;
 }
 
+/* Which start of this helper it is (/info's "boot id"): 16 hex digits,
+ * another at each start, which the computer tells a restart by
+ * (tools/autoflash/restart.py), as it does Tasmota's by its boot count - a
+ * helper back within seconds can answer every look, and looks lost to a
+ * Wi-Fi blip are no restart.  Random, not a count kept: memory that outlives
+ * a restart (the ESP's RTC memory) starts again at a power cut, so a count
+ * there can come back to a number it said before, and one in flash would be
+ * a write at every start where not every layout has room of the helper's
+ * own.  Made at the first /info, not at the start: by then Wi-Fi is up,
+ * which ESP-IDF's generator takes its noise from, and in an emulator whose
+ * generator starts the same at every start, the microsecond it is asked
+ * differs.  Empty until then. */
+static char s_boot_id[17];
+
+static const char *boot_id(void)
+{
+    if (s_boot_id[0] == 0) {
+        uint32_t high = plat_random();
+        uint32_t low = plat_random() ^ (uint32_t)plat_uptime_us();
+        snprintf(s_boot_id, sizeof(s_boot_id), "%08lx%08lx", (unsigned long)high, (unsigned long)low);
+    }
+    return s_boot_id;
+}
+
 /* What a backup cannot tell, as plain "name: value" lines, and what the
  * computer goes by on every chip: the table a write names, this helper's own
- * image, the most it writes at once, and where the run's record goes.
+ * image, the most it writes at once, where the run's record goes, and which
+ * start this is (boot_id) with how long ago it was, in whole seconds.
  * Read-only: nothing here writes flash or sets a pin, and no Wi-Fi details
  * or whole MAC are in it. A platform's plat_info_chip may still say what
  * identifies the chip - the ESP8266's chip id is its MAC's last three
@@ -697,6 +722,7 @@ static int info_handler(hp_req *req)
     } else {
         core_info_add(&info, "run record: none\n");
     }
+    core_info_add(&info, "boot id: %s\nuptime: %lu\n", boot_id(), (unsigned long)(plat_uptime_us() / 1000000));
     plat_info_slots(&info);
 
     hp_type(req, "text/plain");

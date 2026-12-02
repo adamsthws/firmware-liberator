@@ -81,6 +81,8 @@ struct fake {
      * scenario); past `until` the task sleeping ends. */
     int64_t now_us, until_us;
     void (*tick)(void);
+    /* The last word plat_random gave. */
+    uint32_t random;
     char log[FAKE_LOG_SIZE];
     size_t log_used;
 };

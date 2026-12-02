@@ -397,6 +397,11 @@ int64_t plat_uptime_us(void)
     return esp_timer_get_time();
 }
 
+uint32_t plat_random(void)
+{
+    return esp_random();
+}
+
 void plat_sleep_ms(uint32_t ms)
 {
     vTaskDelay(pdMS_TO_TICKS(ms));

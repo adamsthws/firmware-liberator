@@ -748,20 +748,42 @@ static void test_status_says_its_networks_and_the_details_given(void)
 
 static void test_info_puts_the_cores_lines_between_the_platforms(void)
 {
+    fake.now_us = 75500000;
     get(info_handler, NULL);
     char expected[512];
     snprintf(expected, sizeof(expected),
              "bridge " BRIDGE_VERSION "\nchip: fake\nflash size: %d\npartition table: 0x8000\n"
              "partition table sha256: %s\nown image: 0x210000 to 0x2b0000\n"
-             "write limit: %d\nrun record: 0x2b2000\n"
+             "write limit: %d\nrun record: 0x2b2000\nboot id: %s\nuptime: 75\n"
              "running slot: ota_1 at 0x210000, 0x1f0000 bytes\n",
-             FAKE_FLASH_SIZE, table_sha(), WRITE_LIMIT);
+             FAKE_FLASH_SIZE, table_sha(), WRITE_LIMIT, boot_id());
     CHECK(answered("200") && strcmp(said(), expected) == 0);
     /* No room past the image for the record: none. */
     fake.slot_end = fake.own_end + 2 * SECTOR + RUN_RECORD_SIZE - SECTOR;
     get(info_handler, NULL);
     snprintf(expected, sizeof(expected), "\nwrite limit: %d\nrun record: none\n", WRITE_LIMIT);
     CHECK(strstr(said(), expected) != NULL);
+}
+
+/* /info's boot id: 16 hex digits made at the first /info of a start and the
+ * same at every one after, the uptime going on; another start, another. */
+static void test_info_says_which_start_this_is(void)
+{
+    s_boot_id[0] = 0; /* a start, its id not made yet */
+    fake.now_us = 3000000;
+    get(info_handler, NULL);
+    char line[40];
+    const char *at = strstr(said(), "\nboot id: ");
+    CHECK(at != NULL && strlen(at) > 27 && at[26] == '\n');
+    snprintf(line, sizeof(line), "%.27s", at);
+    CHECK(strspn(line + 10, "0123456789abcdef") == 16);
+    CHECK(strstr(said(), "\nuptime: 3\n") != NULL);
+    fake.now_us = 3600000000LL;
+    get(info_handler, NULL);
+    CHECK(strstr(said(), line) != NULL && strstr(said(), "\nuptime: 3600\n") != NULL);
+    s_boot_id[0] = 0; /* started again */
+    get(info_handler, NULL);
+    CHECK(strstr(said(), "\nboot id: ") != NULL && strstr(said(), line) == NULL);
 }
 
 static void test_the_page_is_whole_with_no_details_given(void)
@@ -1511,6 +1533,7 @@ static const struct test TESTS[] = {
     TEST(test_a_wifi_sector_that_does_not_check_is_none),
     TEST(test_status_says_its_networks_and_the_details_given),
     TEST(test_info_puts_the_cores_lines_between_the_platforms),
+    TEST(test_info_says_which_start_this_is),
     TEST(test_the_page_is_whole_with_no_details_given),
     TEST(test_the_page_says_what_starts_and_what_came_of_the_details),
     TEST(test_wifi_details_given_are_taken_to_be_tried),

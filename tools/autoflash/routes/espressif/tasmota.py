@@ -56,7 +56,9 @@ def restart_after_upload(ctx: Context) -> bool:
     one, switched off and on by the person where it does not answer - and
     gone: whether it was seen to restart (restart.until_restarted). Only
     where neither leaves it other than it was: the caller says why."""
-    boot = restart.boot_of(ctx.device)
+    # Read once: after an upload it may not answer, and the caller waits for
+    # it back on its own terms.
+    boot = restart.read_boot(ctx.device, reads=1)
     asked_at = time.monotonic()   # before the command, which can take its 10 s
     if not asked_to_restart(ctx):
         with output.asking_to_switch_now():

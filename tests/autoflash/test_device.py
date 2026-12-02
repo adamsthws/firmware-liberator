@@ -553,6 +553,31 @@ class GoneTests(unittest.TestCase):
                          [False, False, False, False, True, True])
 
 
+class AnsweringWithinTests(unittest.TestCase):
+    """The wait for a device to answer (answering_within), on a clock that
+    passes only as it sleeps."""
+
+    def wait(self, answers, timeout=10.0, poll=3.0, followed=lambda: False):
+        clock = [0.0]
+        with mock.patch.object(device.time, "monotonic", side_effect=lambda: clock[0]), \
+                mock.patch.object(device.time, "sleep", side_effect=lambda s: clock.__setitem__(0, clock[0] + s)):
+            return device.answering_within(answers, timeout, poll, followed), clock[0]
+
+    def test_the_seconds_until_it_first_answered(self):
+        looks = iter([False, False, True])
+        self.assertEqual(self.wait(lambda: next(looks)), (6.0, 6.0))
+        self.assertEqual(self.wait(lambda: True), (0.0, 0.0))
+
+    def test_none_once_the_time_is_up(self):
+        asked = []
+        self.assertEqual(self.wait(lambda: asked.append(1) or False, timeout=10.0), (None, 12.0))
+        self.assertEqual(len(asked), 4)
+
+    def test_found_at_another_address_it_is_asked_again_at_once(self):
+        looks, moved = iter([False, True]), iter([True])
+        self.assertEqual(self.wait(lambda: next(looks), followed=lambda: next(moved, False)), (0.0, 0.0))
+
+
 class FollowedTests(unittest.TestCase):
     """A device that restarts onto another address - a router giving its new
     firmware one, as a home router may - is found there by its hardware

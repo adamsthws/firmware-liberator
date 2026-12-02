@@ -121,13 +121,15 @@ static void test_the_crc_is_zlibs(void)
 static void test_info_says_the_table_its_image_the_record_and_the_slot(void)
 {
     s61();
+    fake.now_us = 12000000;
     get(info_handler, NULL);
-    char expected[400];
+    char expected[440];
     snprintf(expected, sizeof(expected),
              "partition table: 0xe000\npartition table sha256: %s\nown image: 0x11000 to 0x286000\n"
-             "write limit: 65536\nrun record: 0x3de000\nrunning slot: app at 0x11000, 0x275000 bytes\n"
+             "write limit: 65536\nrun record: 0x3de000\nboot id: %s\nuptime: 12\n"
+             "running slot: app at 0x11000, 0x275000 bytes\n"
              "download slot: download at 0x286000, 0x15a000 bytes\nfallback slot: none\n",
-             sha_of(fake_flash + TABLE_SECTOR, SECTOR));
+             sha_of(fake_flash + TABLE_SECTOR, SECTOR), boot_id());
     CHECK(answered("200") && strstr(said(), expected) != NULL);
     const uint32_t length = rbl_in_slot();
     plat_wrote();
