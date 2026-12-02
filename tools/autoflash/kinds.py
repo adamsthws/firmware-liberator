@@ -640,6 +640,17 @@ def find(key: str | None) -> Kind | None:
     return next((kind for kind in EVERY if kind.key == key), None)
 
 
+# The chip maker of each family's kinds (Kind.family): whose folder in tools/
+# its tooling is in, and whose section of artifacts/firmware.json pins its
+# firmware. An ESP8266's route is a family of its own; its chip is Espressif's.
+CHIP_MAKERS = {"espressif": "espressif", "esp8266": "espressif", "beken": "beken"}
+
+
+def chip_maker(kind: Kind) -> str:
+    """The chip maker of `kind`'s family (CHIP_MAKERS)."""
+    return CHIP_MAKERS[kind.family]
+
+
 def by_key(key: str | None) -> Kind | None:
     return next((kind for kind in ALL if kind.key == key), None)
 

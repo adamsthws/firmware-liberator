@@ -209,9 +209,7 @@ def firmware(device: str) -> dict[str, str]:
         return {}
     if kind is None:
         return {}
-    # firmware.json's families are Espressif's and Beken's: the ESP8266's
-    # route is a family of its own, its pins Espressif's.
-    family = pinned.get("beken" if kind.family == "beken" else "espressif") or {}
+    family = pinned.get(kinds.chip_maker(kind)) or {}
     found = {}
     for entry in (family.get(kind.chip) or {}, family.get(kind.key) or {}):
         for name, about in entry.items():
