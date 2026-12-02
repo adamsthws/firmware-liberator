@@ -61,9 +61,9 @@ POWER_METER = re.compile(r"^\[[\d:]+\] +Power meter: +(.+?) *$", re.M)
 # a check never tried. Back on Sonoff's it switches the relay through eWeLink,
 # the stub's or the real one, by the device id the device's record keeps: "Not
 # run" is a device with none (one converted before it was kept), which the
-# emulator cannot change. "Fail" ("False") is a failure everywhere: the relay
-# did not switch, or could not be checked, as when eWeLink had not shown the
-# device online yet.
+# emulator cannot change, and whose meter was never read either. "Fail"
+# ("False") is a failure everywhere: the relay did not switch, or could not be
+# checked, as when eWeLink had not shown the device online yet.
 PASSED = {"Pass", "True"}
 PASSING = {"tasmota": PASSED, "esphome": PASSED, "openbeken": PASSED, "sonoff": {*PASSED, "Not run"}}
 
@@ -78,38 +78,40 @@ PASSING = {"tasmota": PASSED, "esphome": PASSED, "openbeken": PASSED, "sonoff": 
 CONFIRMS, READS = "confirms the switch", "has readings"
 
 
-# The (chip family, kind) pairs whose emulator leaves the meter out of a run
-# back to Sonoff's firmware, where the check reads it through the stub's
-# eWeLink. The Beken emulator's S61 reads it as a chip does since bekensim's
-# Timer 5 counts its period (its 0040): 0 W about 5 s after a switch off. The
-# Espressif emulator's S60 on Sonoff's firmware has been seen reading 0 V
-# and 0 W with the relay on (a run of 19 November 2026), so its suites do not
-# hold it to the switch until that is looked into. The Dual R3's Sonoff
-# firmware answers the request for its readings (relay.ask_readings) with
-# 400, on every run back to it (esphome>sonoff and tasmota>sonoff at R2, 1
-# December 2026), so the check says its meter "not checked": the firmware's
-# answer, not the emulated meter's. The POW Elite and the POWCT are held to
-# theirs: their meters read right there. Sonoff's firmware on both sometimes
-# closes its websocket about 21 s after opening it, as it sends the reading
-# after the switch off or just before, and the stub answers the request 504;
-# the check keeps a reading that came, or reads again once the device is back
-# (tools/ewelink/relay.py, once_back). The POW Elite did so in 4 of 17 runs
-# on a test machine running other emulators beside it, each passing
-# (2 December 2026).
-SONOFF_METER_LEFT_OUT = frozenset({("espressif", "sonoff-s60"), ("espressif", "sonoff-dualr3")})
+# The kinds whose meter the check leaves out of a run back to Sonoff's
+# firmware, where it reads the meter through the stub's eWeLink: the Dual R3,
+# whose Sonoff firmware answers the request for its readings
+# (relay.ask_readings) with 400 on every run back to it (esphome>sonoff and
+# tasmota>sonoff at R2, 1 December 2026), so the check says its meter "not
+# checked" - the firmware's answer, not the emulated meter's. Every other
+# kind is held to its meter demand there too.
+#
+# The S60 was left out from 1 December 2026 for two real-cloud runs of 19
+# November (tasmota>sonoff at R2) whose meter read "On: 0 V, 0 W; off: 0 V,
+# 0 W". Those were eWeLink's numbers, not the device's: a working tree trying
+# the check out before relay.ask_readings landed took eWeLink's own answer for
+# the device's, and eWeLink's record of the device and its answer to a query,
+# recorded that evening, both hold 0 V and 0 W. The next run, asking over the
+# API, read 230.08 V and 99.99 W. Of the 699 stub-suite runs of the emulated
+# S60 back to Sonoff's firmware kept from 23 November to 2 December 2026, the
+# meter confirmed the switch in 695 and never read 0 V with the relay on; the
+# other 4 (an outage at R2, 24-25 November) read nothing, the stub answering
+# the request 504 as the device answered late, which the check now asks again
+# (relay.once_back, docs/cloud-stub.md). An S60 reading 0 V with the relay on
+# through the stub would reopen it.
+SONOFF_METER_LEFT_OUT = frozenset({kinds.SONOFF_DUALR3.key})
 
 
-def meter_demand(kind: kinds.Kind | None, firmware: str, family: str) -> str | None:
-    """What a run's check of a device of `kind` must find of its meter
-    (CONFIRMS or READS); None for a kind with no meter, or none known, or on
-    Sonoff's `firmware` in a `family` that leaves that kind's out there
-    (SONOFF_METER_LEFT_OUT). Both always given: left to a default, a
-    family's emulator that leaves a meter out would be held to it.
+def meter_demand(kind: kinds.Kind | None, firmware: str) -> str | None:
+    """What a run's check of a device of `kind` on `firmware` must find of its
+    meter (CONFIRMS or READS); None for a kind with no meter, or none known,
+    or one whose meter is left out on Sonoff's firmware
+    (SONOFF_METER_LEFT_OUT).
 
     A Dual R3 with a BL0930 reads nothing on a real device, but the emulator
     gives it the CSE7761 its template wires, so it is held to confirming the
     switch as any other."""
-    if kind is None or not kind.has_meter or (firmware == "sonoff" and (family, kind.key) in SONOFF_METER_LEFT_OUT):
+    if kind is None or not kind.has_meter or (firmware == "sonoff" and kind.key in SONOFF_METER_LEFT_OUT):
         return None
     # The POWCT's clamp is on the cable it measures, not behind its relay.
     return READS if kind.key in espressif_board.CLAMPS else CONFIRMS
@@ -293,6 +295,10 @@ def checks_problem(log: str, firmware: str, meter: str | None = None, outcome: d
     said = f"Relay: {relay or 'not said'}"
     if answer not in PASSING.get(firmware, {*PASSED, "Not run"}):
         return f"Checks passed: {answer}; {said}"
+    # Checks never run (back on Sonoff's with no eWeLink device id kept)
+    # never read the meter either: nothing of it to hold them to.
+    if answer == "Not run":
+        return None
     # A device that drives a motor is not switched (report.check_motor), so
     # its meter has no switch to show.
     if meter is None or (relay or "").lower() == report.MOTOR_MODE:

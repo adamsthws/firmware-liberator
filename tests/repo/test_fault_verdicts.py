@@ -41,6 +41,10 @@ class EndChecksTests(unittest.TestCase):
     def test_checks_never_run_fail_only_where_the_emulator_can_run_them(self):
         log = run_log("    Checks passed: Not run")
         self.assertIsNone(fault_verdicts.checks_problem(log, "sonoff"))   # no eWeLink device id kept
+        # Never tried, so its meter was never read: no demand of it to fail.
+        unread = run_log("    Relay: not checked", "    Power meter: not checked", "    Checks passed: Not run")
+        for demand in (fault_verdicts.CONFIRMS, fault_verdicts.READS):
+            self.assertIsNone(fault_verdicts.checks_problem(unread, "sonoff", demand), demand)
         for firmware in ("tasmota", "esphome", "openbeken"):
             self.assertEqual(fault_verdicts.checks_problem(log, firmware),
                              "Checks passed: Not run; Relay: not said", firmware)
@@ -116,36 +120,27 @@ class EndChecksTests(unittest.TestCase):
 
     def test_each_kind_with_a_meter_is_held_to_it(self):
         for kind in kinds.ALL:
-            demand = fault_verdicts.meter_demand(kind, "esphome", kind.family)
+            demand = fault_verdicts.meter_demand(kind, "esphome")
             if not kind.has_meter:
                 self.assertIsNone(demand, kind.key)
             elif kind is kinds.SONOFF_POWCT:   # its clamp is not behind its relay
                 self.assertEqual(demand, fault_verdicts.READS)
             else:
                 self.assertEqual(demand, fault_verdicts.CONFIRMS, kind.key)
-        self.assertIsNone(fault_verdicts.meter_demand(None, "esphome", "beken"))
+        self.assertIsNone(fault_verdicts.meter_demand(None, "esphome"))
 
-    def test_the_family_and_firmware_are_always_given(self):
-        """Left out, a Sonoff firmware's meter the family leaves out was held to the switch."""
-        with self.assertRaises(TypeError):
-            fault_verdicts.meter_demand(kinds.SONOFF_S60, "sonoff")
-        with self.assertRaises(TypeError):
-            fault_verdicts.meter_demand(kinds.SONOFF_S60)
-
-    def test_the_meter_back_on_sonoffs_firmware_is_left_out_only_where_a_family_says(self):
-        """SONOFF_METER_LEFT_OUT: the Espressif emulator's, not the Beken's."""
-        self.assertEqual(fault_verdicts.meter_demand(kinds.SONOFF_S61, "sonoff", "beken"), fault_verdicts.CONFIRMS)
-        self.assertIsNone(fault_verdicts.meter_demand(kinds.SONOFF_S60, "sonoff", "espressif"))
+    def test_the_meter_back_on_sonoffs_firmware_is_left_out_only_for_the_kinds_listed(self):
+        """SONOFF_METER_LEFT_OUT: the Dual R3 alone."""
+        self.assertEqual(fault_verdicts.meter_demand(kinds.SONOFF_S61, "sonoff"), fault_verdicts.CONFIRMS)
+        self.assertEqual(fault_verdicts.meter_demand(kinds.SONOFF_S60, "sonoff"), fault_verdicts.CONFIRMS)
         # The Dual R3's Sonoff firmware refuses to be asked for its readings.
-        self.assertIsNone(fault_verdicts.meter_demand(kinds.SONOFF_DUALR3, "sonoff", "espressif"))
-        self.assertEqual(fault_verdicts.meter_demand(kinds.SONOFF_DUALR3, "esphome", "espressif"),
-                         fault_verdicts.CONFIRMS)
-        # The other Espressif meters are held to it.
-        self.assertEqual(fault_verdicts.meter_demand(kinds.SONOFF_POW_ELITE, "sonoff", "espressif"),
-                         fault_verdicts.CONFIRMS)
-        self.assertEqual(fault_verdicts.meter_demand(kinds.SONOFF_POWCT, "sonoff", "espressif"), fault_verdicts.READS)
-        self.assertEqual(fault_verdicts.meter_demand(kinds.SONOFF_S60, "tasmota", "espressif"), fault_verdicts.CONFIRMS)
-        self.assertEqual(fault_verdicts.meter_demand(kinds.SONOFF_POWCT, "esphome", "espressif"), fault_verdicts.READS)
+        self.assertIsNone(fault_verdicts.meter_demand(kinds.SONOFF_DUALR3, "sonoff"))
+        self.assertEqual(fault_verdicts.meter_demand(kinds.SONOFF_DUALR3, "esphome"), fault_verdicts.CONFIRMS)
+        # The other meters are held to their demand.
+        self.assertEqual(fault_verdicts.meter_demand(kinds.SONOFF_POW_ELITE, "sonoff"), fault_verdicts.CONFIRMS)
+        self.assertEqual(fault_verdicts.meter_demand(kinds.SONOFF_POWCT, "sonoff"), fault_verdicts.READS)
+        self.assertEqual(fault_verdicts.meter_demand(kinds.SONOFF_S60, "tasmota"), fault_verdicts.CONFIRMS)
+        self.assertEqual(fault_verdicts.meter_demand(kinds.SONOFF_POWCT, "esphome"), fault_verdicts.READS)
 
     def test_a_run_that_kept_its_checks_is_judged_by_them_not_its_words(self):
         reported = run_log("    Relay: Switches (meter confirms)", "    Checks passed: Pass",
@@ -155,8 +150,9 @@ class EndChecksTests(unittest.TestCase):
                                                       **more}}
         self.assertEqual(fault_verdicts.checks_problem(reported, "esphome", outcome=outcome("failed", "did not switch")),
                          "Checks passed: Fail; Relay: did not switch")
-        self.assertIsNone(fault_verdicts.checks_problem(reported, "sonoff", outcome=outcome("not-run", None, None)),
-                          "back on Sonoff's with no device id kept, as by the words")
+        self.assertIsNone(fault_verdicts.checks_problem(reported, "sonoff", fault_verdicts.CONFIRMS,
+                                                        outcome=outcome("not-run", None, None)),
+                          "back on Sonoff's with no device id kept, as by the words, its meter never read")
         self.assertEqual(fault_verdicts.checks_problem(reported, "openbeken", fault_verdicts.CONFIRMS,
                                                        outcome=outcome("passed", "switches (meter unchanged)", False,
                                                                        meter="no readings")),

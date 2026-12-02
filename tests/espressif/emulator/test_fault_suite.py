@@ -2692,8 +2692,8 @@ class KeptLogsTests(unittest.TestCase):
         run = tmp / "state/work/captures/devices" / records.folder_name(MAC) / "runs/1/run.log"
         run.parent.mkdir(parents=True)
         # The saved device's own conversion, which the scenario carries on.
-        run.write_text(self.EARLIER + self.OURS.replace("[10:00:03]", f"[10:00:01]     Relay: Switches (through "
-                                                        f"eWeLink)\n[10:00:02]     Checks passed: {checks}\n"
+        run.write_text(self.EARLIER + self.OURS.replace("[10:00:03]", f"[10:00:01]     Relay: Switches (meter "
+                                                        f"confirms)\n[10:00:02]     Checks passed: {checks}\n"
                                                         "[10:00:03]"), encoding="utf-8")
         (run.parent / "events.jsonl").write_text(self.SAVED_EVENTS + events, encoding="utf-8")
         (tmp / "state/logs").mkdir(parents=True)
@@ -2761,9 +2761,9 @@ class EndChecksTests(unittest.TestCase):
                 result="Converted", runs="--- a run\n", fault="deviceoff", arg=1, step="R1", release=None,
                 meter="On: 230 V, 100 W; off: 0 V, 0 W", serial="", then=None, backup=False, logged="", putback=None,
                 events=(), notes=None, now=(None, None), final=None, memory_events="oom_kill 0\n", earlier=()):
-        # Back on Sonoff's the relay is switched through eWeLink; on any other
-        # firmware the S60's emulated meter confirms it.
-        relay = relay or ("Switches (through eWeLink)" if target == "sonoff" else "Switches (meter confirms)")
+        # The S60's emulated meter confirms the switch on every firmware,
+        # Sonoff's through eWeLink included (fault_verdicts.meter_demand).
+        relay = relay or "Switches (meter confirms)"
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
             run = tmp / "state/work/captures/devices" / records.folder_name(MAC) / "runs/1/run.log"
@@ -2858,6 +2858,13 @@ class EndChecksTests(unittest.TestCase):
 
     def test_a_run_whose_relay_switched_passes(self):
         self.assertEqual(self.verdict("True")["verdict"], "PASS")
+
+    def test_the_s60s_meter_back_on_sonoffs_firmware_must_confirm_the_switch(self):
+        """It is not left out there (fault_verdicts.SONOFF_METER_LEFT_OUT): a
+        relay switched through eWeLink with the meter not read fails."""
+        row = self.verdict("True", relay="Switches (through eWeLink)", meter="Not checked")
+        self.assertEqual(row["verdict"], "FAIL-CHECKS")
+        self.assertIn("the meter did not confirm the switch", row["notes"]["checks"])
 
     def test_a_build_of_its_own_must_end_on_the_build_the_tool_gives_the_device(self):
         own = {"own": "own", "refused": True, "refused_built": "own", "calibration": "c"}
@@ -2980,8 +2987,11 @@ class EndChecksTests(unittest.TestCase):
             self.assertIsNone(sc.esphome_release())   # not answering, after a few tries
 
     def test_checks_the_emulator_cannot_run_are_no_failure(self):
-        self.assertEqual(self.verdict("Not run", target="sonoff")["verdict"], "PASS")
-        self.assertEqual(self.verdict("Not run", target="tasmota")["verdict"], "FAIL-CHECKS")
+        # Back on Sonoff's with no eWeLink device id kept: neither relay nor
+        # meter tried, so the S60's meter has nothing to confirm.
+        never = dict(relay="not checked", meter="not checked")
+        self.assertEqual(self.verdict("Not run", target="sonoff", **never)["verdict"], "PASS")
+        self.assertEqual(self.verdict("Not run", target="tasmota", **never)["verdict"], "FAIL-CHECKS")
 
     def test_a_meter_that_read_nothing_fails_on_the_device_with_one(self):
         """As the S60's did in every suite while its emulated meter was unwired."""

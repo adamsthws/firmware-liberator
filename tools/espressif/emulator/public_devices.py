@@ -134,7 +134,7 @@ def checks_problem(instance: int, since: float, firmware: str, kind: kinds.Kind 
             serial = uart.read().decode("utf-8", "replace")
     except OSError:
         serial = ""
-    return fault_verdicts.checks_problem(logs[-1], firmware, fault_verdicts.meter_demand(kind, firmware, "espressif"),
+    return fault_verdicts.checks_problem(logs[-1], firmware, fault_verdicts.meter_demand(kind, firmware),
                                          outcomes[-1] if outcomes else None,
                                          fault_verdicts.known_miss(kind, firmware, serial))
 

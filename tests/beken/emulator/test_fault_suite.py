@@ -356,21 +356,13 @@ class EndChecksTests(unittest.TestCase):
         for kind in fault_suite.kinds.ALL:
             for firmware in ("openbeken", "esphome", "sonoff"):
                 self.assertEqual(fault_suite.meter_demand({"inputs": {"device_kind": kind.key}}, firmware),
-                                 fault_verdicts.meter_demand(kind, firmware, "beken"), kind.key)
+                                 fault_verdicts.meter_demand(kind, firmware), kind.key)
         self.assertEqual(fault_suite.meter_demand({"inputs": {"device_kind": "sonoff-s61"}}, "openbeken"),
                          fault_verdicts.CONFIRMS)
         self.assertIsNone(fault_suite.meter_demand({"inputs": {"device_kind": "sonoff-basic-1gs"}}, "esphome"))
         # A run that stopped before it knew the kind: held to the S61's meter.
         self.assertEqual(fault_suite.meter_demand({}, "esphome"), fault_verdicts.CONFIRMS)
         self.assertEqual(fault_suite.meter_demand({"inputs": {}}, "esphome"), fault_verdicts.CONFIRMS)
-
-    def test_the_meter_is_demanded_of_the_beken_family_on_the_firmware_run_to(self):
-        """Where a family leaves a kind's meter out on Sonoff's firmware
-        (fault_verdicts.SONOFF_METER_LEFT_OUT), only that family's say does."""
-        from unittest import mock
-        with mock.patch.object(fault_suite.fault_verdicts, "meter_demand") as demand:
-            fault_suite.meter_demand({"inputs": {"device_kind": "sonoff-s61"}}, "sonoff")
-        demand.assert_called_once_with(fault_suite.kinds.SONOFF_S61, "sonoff", "beken")
 
     def test_back_on_sonoffs_firmware_its_meter_must_confirm_the_switch_too(self):
         """Read through the stub's eWeLink: the S61's firmware reads 0 W about
