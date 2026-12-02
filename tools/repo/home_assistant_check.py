@@ -52,6 +52,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 from tools.autoflash import kinds, records  # noqa: E402
+from tools.autoflash import names as device_names  # noqa: E402
 
 # The Home Assistant release the check runs, the one devices/*/esphome.md name
 # as tried: moved on by hand, with them, when a newer one is tried. The
@@ -151,16 +152,18 @@ def esphome_flow(progress: list[dict]) -> dict | None:
 
 
 def device_name(flow: dict) -> str:
-    """The device's name on the network, esphome- and its MAC's last six
-    characters, from the flow Home Assistant's zeroconf started for it."""
+    """The device's name on the network, ESPHome's for its MAC
+    (names.converted_name), from the flow Home Assistant's zeroconf started
+    for it: the name it gives, or else its MAC."""
     context = flow.get("context", {})
-    found = re.search(r"\b(esphome-[0-9a-f]{6})\b", context.get("title_placeholders", {}).get("name", ""))
+    prefix = re.escape(device_names.ESPHOME_PREFIX)
+    found = re.search(rf"\b({prefix}[0-9a-f]{{6}})\b", context.get("title_placeholders", {}).get("name", ""))
     if found:
         return found.group(1)
     mac = re.sub(r"[^0-9a-f]", "", str(context.get("unique_id", "")).lower())
     if len(mac) != 12:
         raise ValueError(f"no device name in {context}")
-    return f"esphome-{mac[-6:]}"
+    return device_names.converted_name(mac, device_names.ESPHOME_PREFIX)
 
 
 def device_entities(registry: list[dict], entry_id: str) -> list[str]:

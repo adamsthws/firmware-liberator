@@ -5,7 +5,6 @@ and how good its signal is.
 
 from __future__ import annotations
 
-import re
 import time
 from typing import Any, Callable, TYPE_CHECKING
 
@@ -267,11 +266,6 @@ def setup_network_gone(ctx: Context, network: str) -> bool:
     return bool(visible) and not any(name.startswith(prefixes) for name in visible)
 
 
-# Tasmota's own name, from its defaults (tasmota.ino): what its settings
-# erased - the 7x power-cycle reset - leave it with.
-TASMOTA_DEFAULT_NAME_RE = re.compile(r"^tasmota-[0-9A-F]{6}-\d{4}$")
-
-
 def name_with_the_wifi(ctx: Context) -> None:
     """A Tasmota on its setup network that has lost its name - its settings
     erased, as switching it off and on 7 times does - named again as it
@@ -290,7 +284,7 @@ def name_with_the_wifi(ctx: Context) -> None:
         return
     net = status.get("StatusNET") if isinstance(status, dict) else None
     current = net.get("Hostname") if isinstance(net, dict) else None
-    if not (isinstance(current, str) and TASMOTA_DEFAULT_NAME_RE.match(current)):
+    if not (isinstance(current, str) and names.is_tasmota_own_name(current)):
         return
     name = names.final_name(ctx, names.TASMOTA_PREFIX) if ctx.state.is_done("F4") else names.our_setup_network(ctx)
     if client.at_next_save([f"Hostname {name}"]):

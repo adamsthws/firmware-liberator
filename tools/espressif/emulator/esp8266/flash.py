@@ -70,7 +70,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT))
 
-from tools.autoflash import records  # noqa: E402
+from tools.autoflash import names, records  # noqa: E402
 from tools.espressif.emulator import public_dump, rewrite_nvs  # noqa: E402
 from tools.espressif import esp8266_boot, esp8266_image, esp8266_stores as stores  # noqa: E402
 
@@ -80,7 +80,8 @@ FLASH_SIZE = 0x100000
 # A 1 MB flash, map 2 ("512+512"): boot.bin, then user1, at most 0x73000
 # (the stock updater's limit, docs/espressif-research.md "The update path").
 USER1, SLOT_LIMIT = esp8266_boot.USER1, 0x73000
-AP_SSID = re.compile(rb"ESP_([0-9A-F]{6})\0")
+# Its access point's name, the radio's default (names.default_network).
+AP_SSID = re.compile(re.escape(names.DEFAULT_NETWORK_PREFIX.encode()) + rb"([0-9A-F]{6})\0")
 # The models a Sonoff app names, in its data: the S26's PSF-B01-GL, the S20's
 # PSA-B01-GL and ITA-GZ1-GL (docs/espressif-research.md "The update path").
 MODEL = re.compile(rb"([A-Z]{3}-[A-Z0-9]{3}-GL)\0")
@@ -204,6 +205,12 @@ def donor_mac(flash: bytes) -> bytes:
     return mac
 
 
+def default_network(mac: bytes) -> bytes:
+    """The access point's name its SDK's parameters hold for `mac`
+    (names.default_network)."""
+    return names.default_network(mac.hex(), "esp8266").encode()
+
+
 def anonymised(flash: bytes, mac: bytes) -> bytes:
     """The donor's MAC, the soft AP's (its first byte with the local bit), and
     the access point's name from it, replaced by `mac`'s throughout, and its
@@ -211,7 +218,7 @@ def anonymised(flash: bytes, mac: bytes) -> bytes:
     old = donor_mac(flash)
     out = chip_sealed(flash, old, mac)
     for before, after in ((old, mac), (bytes([old[0] | 2]) + old[1:], bytes([mac[0] | 2]) + mac[1:]),
-                          (f"ESP_{old[3:].hex().upper()}".encode(), f"ESP_{mac[3:].hex().upper()}".encode())):
+                          (default_network(old), default_network(mac))):
         out = out.replace(before, after)
     return out
 

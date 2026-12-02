@@ -36,6 +36,10 @@ LEGACY_MOVER_PREFIX = "sonoff-s60-mover-"
 LEGACY_NUMBERED_PREFIXES = ("s60-recovery-", "x")
 # Official Tasmota's own name, and its network's, once the tool has named it.
 TASMOTA_PREFIX = "tasmota-"
+# Tasmota's own name from its defaults (tasmota.ino), what its settings erased
+# leave it with: tasmota-, the last three bytes of the MAC, upper case, and
+# four decimal digits of no fixed rule (tasmota_own_prefix) - any device's.
+TASMOTA_OWN_NAME = re.compile(rf"{re.escape(TASMOTA_PREFIX)}[0-9A-F]{{6}}-\d{{4}}")
 # The four decimal digits after a numbered name (numbered_prefixes).
 NUMBER = re.compile(r"\d{4}")
 # The final ESPHome's own name, and its network's (devices/sonoff-s60/esphome.yaml).
@@ -144,6 +148,12 @@ def is_numbered(name: str, mac: str) -> bool:
     it (numbered_prefixes)."""
     return any(name.startswith(prefix) and NUMBER.fullmatch(name[len(prefix):])
                for prefix in numbered_prefixes(mac))
+
+
+def is_tasmota_own_name(name: str) -> bool:
+    """Whether `name` is Tasmota's own from its defaults, for any device
+    (TASMOTA_OWN_NAME)."""
+    return TASMOTA_OWN_NAME.fullmatch(name) is not None
 
 
 def default_network(mac: str, chip: str) -> str:
