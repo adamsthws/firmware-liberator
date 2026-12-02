@@ -424,7 +424,9 @@ every second.
   chip's (191200, 16140, 5364000), none of them Tasmota's defaults, so Tasmota
   takes them as the chip's own and the run's calibration (`calibration.py`) can
   be tested. With no load the frame says the power cycle is out of range
-  (header `0xF2`), as the chip does.
+  (header `0xF2`), as the chip does. Sonoff's S60 firmware reads it too,
+  asked through the stub's eWeLink: 230.08 V and 99.99 W with the relay on,
+  0 W off (what has been seen: `fault_verdicts.SONOFF_METER_LEFT_OUT`).
 - **The S60's board factor differs by firmware.** Its firmware scales the
   meter by 1.02 unless GPIO6, GPIO10 and GPIO19 all read high with pull-ups
   (`calibration.py`). Every input idles high here, so ESPHome, which detaches

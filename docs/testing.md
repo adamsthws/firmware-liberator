@@ -1497,14 +1497,14 @@ kept none there, an earlier release's.
 
 The emulated board draws a load through the relay, so on Tasmota and ESPHome
 the check of a device with a meter must also say the meter confirms the
-switch: `Power meter: No readings`, or readings that do not change, fail it,
-as they would have the S60's meter while the emulator left it unwired. The
-POWCT's clamp reads the load whatever its relay does, so it must only have
+switch: `Power meter: No readings`, or readings that do not change, fail it.
+The POWCT's clamp reads the load whatever its relay does, so it must only have
 readings. What each kind is held to is `fault_verdicts.meter_demand`, shared
-by every suite and the final-firmware check of both chip families. Back on
-Sonoff's firmware the Espressif suites leave the S60's and the Dual R3's
-meter out (`fault_verdicts.SONOFF_METER_LEFT_OUT` says why). On a real
-device none of this is a failure: with nothing plugged in, a meter reads 0 W.
+by every suite and the final-firmware check of both chip families, back on
+Sonoff's firmware too, where the meter is read through the stub's eWeLink:
+the kinds left out there, and why, are `fault_verdicts.SONOFF_METER_LEFT_OUT`.
+On a real device none of this is a failure: with nothing plugged in, a meter
+reads 0 W.
 
 **FAIL-SCREEN.** Each run is recorded on a terminal of its own, and the
 screen it ended on is read back. A stage that passed should leave one line,
@@ -1983,7 +1983,7 @@ for the installer, above), and none of these applies:
 
 | Verdict | Means |
 |---|---|
-| FAIL-CHECKS | the report's end-of-run checks did not pass, as on the Espressif suite. The relay pin drives the emulated meter's load, so the check of a device with a meter (the S61) must also say the meter confirms the switch, and one of a device without (the Basic Gen5) only that the relay switched, as its kind in the run's record says; back on Sonoff's firmware the relay is switched, and the meter read, through the stub's eWeLink, the meter held to the switch as on the others (the Espressif suite leaves it out there: `fault_verdicts.SONOFF_METER_LEFT_OUT`) |
+| FAIL-CHECKS | the report's end-of-run checks did not pass, as on the Espressif suite. The relay pin drives the emulated meter's load, so the check of a device with a meter (the S61) must also say the meter confirms the switch, and one of a device without (the Basic Gen5) only that the relay switched, as its kind in the run's record says (`fault_verdicts.meter_demand`, back on Sonoff's firmware too) |
 | FAIL-HANDSHAKE-SLOW | the device's quickest finished TLS handshake with the stub, in the device's own time, took over `HANDSHAKE_FAIL`, or the run failed and every handshake it ended took `HANDSHAKE_FAIL` or more (a device never online, a CPU too slow the cause) - unless the scenario's fault holds up the network (`NETWORK_STALLS`), which could have ended them: the run then stays a plain FAIL, and the notes say why. Over `HANDSHAKE_WARN`, or a try ended after `HANDSHAKE_FAIL` or more though another finished or ended sooner, the notes say so (`handshake_warning`). Both lines, and why each is where it is, are in `tools/repo/fault_verdicts.py`, against the 20 s connect timeout Sonoff's firmware gives its connection, handshake included. A handshake the stub could only time by the wall's clock is noted (`handshake_wall`), never judged. Each handshake's time is in the scenario's `stub.log`, and the notes keep the quickest and slowest (`handshakes`). Judged by the quickest: the emulated CPU's speed slows every handshake alike, where a fault slows only those it falls on. The Espressif suite has no such check: its devices' handshakes run on QEMU, timed by the wall |
 | FAIL-SCREEN | as on the Espressif suite, each run recorded through `tools/repo/unattended_run.py` |
 | FAIL-NOT-LATEST | a device converted to OpenBeken or ESPHome, updated from an earlier release's or not, does not run your checkout's release of it |

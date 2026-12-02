@@ -613,7 +613,7 @@ def meter_demand(state: dict, firmware: str) -> str | None:
     confirm the switch, one without (the Basic Gen5) has nothing to. A run that
     stopped before it knew the kind is held to the suite's device's."""
     kind = kinds.by_key((state.get("inputs") or {}).get("device_kind"))
-    return fault_verdicts.meter_demand(kind or STATS_DEVICE, firmware, "beken")
+    return fault_verdicts.meter_demand(kind or STATS_DEVICE, firmware)
 
 
 class Instance:
