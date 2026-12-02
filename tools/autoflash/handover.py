@@ -8,11 +8,36 @@ from __future__ import annotations
 import time
 from typing import TYPE_CHECKING
 
-from tools.autoflash import esphome_ota, kinds, output, prompts, testers, unlock
-from tools.autoflash.errors import Abort
+from tools.autoflash import esphome_ota, join, kinds, output, prompts, testers, unlock
+from tools.autoflash.errors import Abort, NothingWritten
 
 if TYPE_CHECKING:
     from tools.autoflash.context import Context
+
+
+class UpdateFailed(Abort):
+    """An update sent to ESPHome that did not go through: `reason`, what
+    went wrong (esphome_ota's words), apart from the step it stops."""
+
+    def __init__(self, message: str, reason: str) -> None:
+        super().__init__(message)
+        self.reason = reason
+
+
+class UpdateRefused(UpdateFailed):
+    """ESPHome refused an update sent to it (esphome_ota.Refused), `reason`
+    its words. It drops the update, and runs on as it was."""
+    failure = "not-taken"
+
+
+class UpdateNotSent(UpdateFailed):
+    """An update none of which reached ESPHome (esphome_ota.Unsent, or its
+    update service busy still after the wait for it): nothing taken."""
+
+
+class UpdateCut(UpdateFailed):
+    """An update to ESPHome whose answer never came: cut part way, or taken
+    as its end was lost."""
 
 
 def consent_to_leave(ctx: Context, what: str) -> None:
@@ -48,7 +73,9 @@ def wait_out_lost_update() -> None:
 def send_as_esphome_update(ctx: Context, image: bytes, what: str) -> float:
     """`image` as an ordinary ESPHome update, to the ESPHome (or the mover) at
     the device's address, on its chip family's port (unlock.esphome_port).
-    How long the sending took."""
+    How long the sending took. Refused, UpdateRefused; none of it sent,
+    UpdateNotSent; its answer lost, UpdateCut: each an Abort, for a step
+    that does not send again."""
     host = ctx.state.input("device_ip")
     port = unlock.esphome_port(ctx)
     started = time.monotonic()
@@ -76,15 +103,36 @@ def send_as_esphome_update(ctx: Context, image: bytes, what: str) -> float:
         except esphome_ota.Busy as exc:
             # Seen in the emulator: this computer crashed at 10% of an update and
             # ran again at once, and every send timed out until the device gave the
-            # lost one up.
+            # lost one up. Busy still after that wait, none of it was sent.
             if waited:
-                raise Abort(f"sending {what} to the device failed: {exc}") from exc
+                raise UpdateNotSent(f"sending {what} to the device failed: {exc}", str(exc)) from exc
             output.progress_clear()
             wait_out_lost_update()
             waited = True
-        except (esphome_ota.OTAError, OSError) as exc:
+        except esphome_ota.Refused as exc:
+            raise UpdateRefused(f"the device did not take {what}, refusing it: {exc}", str(exc)) from exc
+        except esphome_ota.Unsent as exc:
+            raise UpdateNotSent(f"sending {what} to the device failed: {exc}", str(exc)) from exc
+        except (esphome_ota.Cut, OSError) as exc:
+            raise UpdateCut(f"sending {what} to the device failed: {exc}", str(exc)) from exc
+        except esphome_ota.OTAError as exc:
             raise Abort(f"sending {what} to the device failed: {exc}") from exc
         finally:
             output.progress_clear()
         started = time.monotonic()  # the time asked is not the time sending
     return round(time.monotonic() - started, 1)
+
+
+def send_once_ready(ctx: Context, image: bytes, what: str) -> float:
+    """`image` sent as send_as_esphome_update sends it, once ESPHome's update
+    service answers (join.wait_for), as each send of the installer at X3 is,
+    on either chip family; NothingWritten where it does not: ESPHome runs as
+    it was. How long the sending took."""
+    try:
+        join.wait_for(ctx, lambda host: esphome_ota.probe(host, port=unlock.esphome_port(ctx)),
+                      "ESPHome's update service")
+    except Abort as exc:
+        raise NothingWritten(str(exc)) from exc
+    seconds = send_as_esphome_update(ctx, image, what)
+    output.say(f"    {what[0].upper()}{what[1:]} sent in {seconds}s; the device restarts into it.")
+    return seconds

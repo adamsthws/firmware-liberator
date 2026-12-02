@@ -31,7 +31,7 @@ from tools.autoflash import (
 )
 from tools.autoflash.device import DeviceError, UploadRefused
 from tools.autoflash.errors import Abort
-from tools.autoflash.routes import update
+from tools.autoflash.routes import resend, update
 from tools.autoflash.routes.espressif import bundle
 from tools.espressif.tasmota_release import (
     APP0_OFFSET,
@@ -56,25 +56,27 @@ UPLOAD_STALL = 120.0
 
 def upload_to_safeboot(ctx: Context, app: Path) -> str:
     """Official Tasmota to its safeboot (F2); a stalled upload is tried
-    again from a restart, up to UPLOAD_ATTEMPTS in all, before it is left to
-    the person.
+    again from a restart, up to resend.SENDS in all, before it is left to
+    the person. Its own loop, not resend.until_taken's: it restarts the
+    safeboot after a stall as well as a refusal, and its last resort is an
+    upload by hand, not a stop.
 
     Seen once in the fault matrix: an upload began and never finished, the
     safeboot neither taking it nor saying why.  A restart clears that, and is
     safe here: until a whole image is taken, the device starts the safeboot
     again."""
     device = ctx.device
-    for attempt in range(1, UPLOAD_ATTEMPTS + 1):
+    for attempt in range(1, resend.SENDS + 1):
         started = time.monotonic()
         try:
             device.upload_firmware(app, timeout=UPLOAD_STALL)
         except Exception as exc:  # noqa: BLE001 - tried again, then the person
-            if attempt == UPLOAD_ATTEMPTS:
+            if attempt == resend.SENDS:
                 return upload_or_prompt_by_hand(ctx, app, "Official Tasmota", exc)
             what_happened = (f"The device refused the upload ({exc.reason})" if isinstance(exc, UploadRefused)
                              else f"The upload stopped ({exc})")
             output.tell(f"    {what_happened}; restarting the device and trying again "
-                 f"(attempt {attempt + 1} of {UPLOAD_ATTEMPTS}).")
+                 f"(attempt {attempt + 1} of {resend.SENDS}).")
             restart_safeboot(ctx, exc)
             continue
         seconds = round(time.monotonic() - started, 1)
@@ -333,17 +335,17 @@ def tasmota_started_again(ctx: Context) -> bool:
 def install_official(ctx: Context, app: Path) -> tuple[str, str]:
     """Official Tasmota uploaded to its safeboot, and seen running - sent
     again when the device comes back on the safeboot instead (the
-    upload did not take), up to UPLOAD_ATTEMPTS in all."""
-    for attempt in range(1, UPLOAD_ATTEMPTS + 1):
+    upload did not take), up to resend.SENDS in all."""
+    for attempt in range(1, resend.SENDS + 1):
         how = upload_to_safeboot(ctx, app)
         outcome = wait_for_official(ctx)
         if outcome != "safeboot":
             return how, outcome
-        if attempt < UPLOAD_ATTEMPTS:
+        if attempt < resend.SENDS:
             output.tell("    Still on the safeboot: sending official Tasmota again "
-                        f"({attempt + 1} of {UPLOAD_ATTEMPTS}).")
+                        f"({attempt + 1} of {resend.SENDS}).")
     raise Abort("official Tasmota did not take: the device came back on its safeboot "
-                f"after {UPLOAD_ATTEMPTS} uploads")
+                f"after {resend.SENDS} uploads")
 
 
 # Still on the safeboot this long after an upload, it did not take:
@@ -709,6 +711,3 @@ def upload_or_prompt_by_hand(ctx: "Context", path: Path, what: str, exc: Excepti
     output.transient_end()
     return "manual"
 
-
-# Tries at the upload, as the commit and the installer's sends are tried.
-UPLOAD_ATTEMPTS = 3

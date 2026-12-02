@@ -42,12 +42,12 @@ import json
 import time
 from typing import Any, Callable, TYPE_CHECKING
 
-from tools.autoflash import errors, esphome_ota, handover, helper_protocol, join, kinds, output, plans
+from tools.autoflash import esphome, handover, helper_protocol, kinds, output, plans
 from tools.autoflash import records, unlock
-from tools.autoflash.device import DeviceError, UploadRefused
+from tools.autoflash.device import DeviceError
 from tools.autoflash.errors import Abort, NothingWritten
 from tools.autoflash.helper_protocol import Helper
-from tools.autoflash.routes import arrival, helper_steps
+from tools.autoflash.routes import arrival, helper_steps, resend
 from tools.autoflash.routes.esp8266 import helper, images, tasmota
 from tools.autoflash.routes.espressif import images as espressif_images
 from tools.autoflash.routes.helper_steps import facts, reach, said_cut_off
@@ -245,35 +245,26 @@ def pinned_installer_upload_size() -> int:
     return installer_upload_size(images.published(images.LAYOUTS["esp8266-1m"]))
 
 
-# What the device answers as while the run looks for it (first_answer).
+# What the device answers as while the run looks for it (answering_as).
 INSTALLER, SONOFF = "installer", "sonoff"
 
 
-def first_answer(ctx: Context, within: float, waiting: str, sonoff: bool = False) -> str | None:
-    """What the device answers as, looked for on the home network by its
-    hardware address for `within` seconds (once, with none): the installer
-    (INSTALLER), or with `sonoff` its Sonoff firmware (SONOFF); None where
-    it answers as neither by then. `waiting` is said while it looks."""
+def answering_as(ctx: Context, sonoff: bool = False) -> Callable[[str | None], str | None]:
+    """What the device answers as at an address, for resend.looked_for: the
+    installer (INSTALLER), or with `sonoff` its Sonoff firmware (SONOFF);
+    None where neither, or where it was not found."""
     from tools.autoflash.routes.espressif import installer
-    began = time.monotonic()
-    try:
-        while True:
-            address = ctx.finder.poll()
-            if address and installer.bridge_answers(address):
-                return INSTALLER
-            if sonoff and address and arrival.sonoff_answers(ctx, address):
-                return SONOFF
-            if time.monotonic() - began >= within:
-                return None
-            output.progress(f"{waiting}... {time.monotonic() - began:.0f}s")
-            time.sleep(3)
-    finally:
-        output.progress_clear()
+
+    def answers(address: str | None) -> str | None:
+        if address and installer.bridge_answers(address):
+            return INSTALLER
+        return SONOFF if sonoff and address and arrival.sonoff_answers(ctx, address) else None
+    return answers
 
 
 def installer_running(ctx: Context) -> Helper | None:
     """The installer, where the device runs it already (this step done again)."""
-    return reach(ctx) if first_answer(ctx, 0, "") == INSTALLER else None
+    return reach(ctx) if resend.looked_for(ctx, answering_as(ctx), 0, "") == INSTALLER else None
 
 
 def checked_before_sending(ctx: Context, said_flash_id: Callable[[], int | None]) -> bytes:
@@ -303,21 +294,23 @@ def checked_before_sending(ctx: Context, said_flash_id: Callable[[], int | None]
     return flash
 
 
-def answered(ctx: Context) -> dict[str, Any]:
+def answered(ctx: Context, still_there: Callable[[str], bool]) -> dict[str, Any] | None:
     """The installer once it answers, eboot having copied it: its record of
     the run written at once (helper.keep_record), looked for as long as
     eboot's copy and its join can take (tasmota.STARTS_WITHIN, as a Tasmota
-    update's), then reached as N1 reaches it."""
+    update's), then reached as N1 reaches it. None where the device answers
+    as what it was sent to still (`still_there`, resend.looked_for): the
+    update did not take, as the Espressif route's onward.started finds it."""
     time.sleep(5)   # what it was sent to restarts a moment after it answers
-    first_answer(ctx, tasmota.STARTS_WITHIN, "waiting for the installer to start")
+    if resend.looked_for(ctx, answering_as(ctx), tasmota.STARTS_WITHIN, "waiting for the installer to start",
+                         still_there) == resend.STILL:
+        return None
     found = reach(ctx)
     info = found.info()
     helper.keep_record(ctx, found)
     return {"installer_at": f"0x{helper_protocol.slot_address(info) or 0:x}", "bootloader": info.get("bootloader")}
 
 
-# Tries at sending the installer to Tasmota (tasmota.SENDS).
-SENDS = tasmota.SENDS
 # Room the pinned Tasmota is to leave past the pinned installer's upload
 # (pinned_installer_upload_size), so a bump of either that nearly fills it
 # is noticed before one that does not fit (tests/repo/test_firmware_pins.py).
@@ -379,9 +372,9 @@ def step_helper_from_tasmota(ctx: Context) -> dict[str, Any]:
     """L2 - the installer uploaded to Tasmota's own update page, behind
     Tasmota's eboot (installer_image), once the backup is held to the device
     (checked_before_sending): eboot copies it over Tasmota and starts it.
-    Refused with sends left, Tasmota is restarted (tasmota.restart_tasmota)
-    and sent it again, as the Espressif route's L2 restarts the safeboot;
-    refused on the last send, the run stops, Tasmota running as before.
+    Refused, Tasmota is restarted (tasmota.restart_tasmota) and sent it
+    again; cut, or not taken, sent it again (resend.until_taken), as the
+    Espressif route's L2 sends it; it runs as before till it takes one.
     Every send, the first too, waits until Tasmota's quick-power-cycle erase
     has passed (tasmota.until_update_safe): a Tasmota just switched on, or
     back from a power cut, answers some 4 s after it starts, before the
@@ -393,25 +386,21 @@ def step_helper_from_tasmota(ctx: Context) -> dict[str, Any]:
     checked_before_sending(ctx, lambda: tasmota_flash_id(ctx))
     handover.consent_to_leave(ctx, "Tasmota")
     image = installer_image(ctx, tasmota.official("app")[:SECTOR])   # PINNED_EBOOT
-    tasmota.until_update_safe(ctx)
     output.event("phase", phase="installer-upload")
-    for attempt in range(1, SENDS + 1):
+
+    def send() -> None:
+        tasmota.until_update_safe(ctx)
         output.say("    Uploading the installer to Tasmota, as its own update...")
-        try:
-            ctx.device.upload_image(HELPER_FILE, image, timeout=UPLOAD_TIMEOUT)
-        except UploadRefused as exc:
-            if attempt == SENDS:
-                advice = no_room(tasmota_upload_room(ctx), len(image)) if "space" in exc.reason.lower() else ""
-                raise Abort(f"Tasmota did not take the installer, sent {SENDS} times, refusing it the last "
-                            f"({exc.reason}): it runs as before{advice}") from exc
-            output.tell(f"    Tasmota refused the installer ({exc.reason}): restarting it and sending again "
-                        f"({attempt + 1} of {SENDS}).")
-            tasmota.restart_tasmota(ctx, "the installer")
-            continue
-        except errors.NETWORK_ERRORS as exc:
-            output.say(f"    The upload's answer did not come ({exc}): Tasmota may have taken it.")
-        return answered(ctx)
-    raise AssertionError("unreachable")
+        ctx.device.upload_image(HELPER_FILE, image, timeout=UPLOAD_TIMEOUT)
+
+    def advice(reason: str) -> str:
+        return no_room(tasmota_upload_room(ctx), len(image)) if "space" in reason.lower() else ""
+
+    found, sends = resend.until_taken(
+        resend.Taker("Tasmota", "the installer", resend.RUNS_AS_BEFORE,
+                     restart=lambda _exc: tasmota.restart_tasmota(ctx, "the installer")),
+        send, lambda: answered(ctx, tasmota.tasmota_at), last_refused=advice)
+    return {**found, "sends": sends}
 
 
 def step_helper_from_esphome(ctx: Context) -> dict[str, Any]:
@@ -419,25 +408,25 @@ def step_helper_from_esphome(ctx: Context) -> dict[str, Any]:
     the eboot this project's ESPHome is built with (installer_image), once
     the backup is held to the device: eboot copies it over ESPHome and
     starts it, all on ESPHome's update port on an ESP8266 (unlock.esphome_port:
-    8266, not an ESP32's 3232). The device found on the installer already is
-    carried on."""
+    8266, not an ESP32's 3232). Refused, cut, or not taken, it is sent again
+    within the run, as the Espressif route's X3 sends it (resend.to_esphome):
+    ESPHome stages an update above the app it runs and sets eboot's copy
+    only for a whole one, so it runs on as it was. No wait for an erase as
+    Tasmota's (tasmota.until_update_safe): this project's ESPHome keeps its
+    settings at 0xFB000, past where an update is staged
+    (devices/sonoff-s20/research.md). The device found on the installer
+    already is carried on."""
     if installer_running(ctx) is not None:
         output.say("The device runs the installer already.")
         return {"already": True}
     checked_before_sending(ctx, lambda: None)   # ESPHome says no flash id
-    port = unlock.esphome_port(ctx)
     unlock.unlock_esphome(ctx)
     handover.consent_to_leave(ctx, "ESPHome")
     eboot = espressif_images.published_image(kinds.of_run(ctx.state))[:SECTOR]   # PINNED_EBOOT
     image = installer_image(ctx, eboot)
-    try:
-        join.wait_for(ctx, lambda host: esphome_ota.probe(host, port=port), "ESPHome's update service")
-    except Abort as exc:
-        raise NothingWritten(str(exc)) from exc
     output.event("phase", phase="installer-upload")
-    seconds = handover.send_as_esphome_update(ctx, image, "the installer")
-    output.say(f"    The installer sent in {seconds}s; the device restarts into it.")
-    return {**answered(ctx), "seconds": seconds}
+    found, record = resend.to_esphome(ctx, image, lambda: answered(ctx, esphome.is_esphome))
+    return {**found, **record}
 
 
 def restore_ranges(keep: tuple[int, int], end: int) -> list[tuple[int, int]]:
@@ -477,7 +466,8 @@ def sonoff_or_installer(ctx: Context) -> Helper | None:
     written its app's first sector back and, under eboot, boot.bin - all it
     needs written back before - so finding it is finding R1 done. Not found
     either way, the installer is reached as N1 reaches it."""
-    if first_answer(ctx, helper.STARTS_WITHIN, "waiting for the device to start", sonoff=True) == SONOFF:
+    if resend.looked_for(ctx, answering_as(ctx, sonoff=True), helper.STARTS_WITHIN,
+                         "waiting for the device to start") == SONOFF:
         return None
     return reach(ctx)
 

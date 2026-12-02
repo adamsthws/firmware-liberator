@@ -60,8 +60,10 @@ check.
   is refused where it was not read from the same chip. When Tasmota refuses
   an upload - the full Tasmota sent to lite, or the installer on the way
   back - it is restarted and the upload sent again, up to three times in
-  all; every upload to Tasmota waits until it has been up 30 seconds, past
-  the moment it clears part of the memory the upload goes into. Where the
+  all, as it is where the upload's answer is lost and Tasmota still runs as
+  it did a minute on; every upload to Tasmota waits until it has been up
+  30 seconds, past the moment it clears part of the memory the upload goes
+  into. Where the
   Tasmota you run is too big to take the installer, the run says how much
   room it has and how much the installer needs, and to update it first to
   the official Tasmota through its own Firmware Upgrade page, by its OTA
@@ -182,7 +184,10 @@ check.
   temporary layout. When Tasmota's safeboot refuses the installer - as it
   does the upload after one cut part way, saying "Not enough space" - it is
   restarted and the installer sent again, up to three times in all, a
-  refusal straight after a cut upload not counted among them. Every
+  refusal straight after a cut upload not counted among them. Leaving
+  ESPHome, the installer is sent again the same way, within the run, when
+  ESPHome refuses it or its sending is cut off, on an ESP8266 as well;
+  before, the run stopped there and the next sent it again. Every
   device an earlier release finished on ESPHome or Tasmota moves this way,
   as does one on ESPHome or Tasmota another tool put there, on the layouts
   this tool knows. A move stopped part way carries on,

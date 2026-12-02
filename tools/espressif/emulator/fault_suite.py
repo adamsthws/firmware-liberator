@@ -789,10 +789,11 @@ FALLBACK_STEPS = {"C3", "S1", "X3", "L2", "I2"}
 # (S1), whose block the helper refuses and is sent again at once; on S1 the
 # helper's copy of itself, where it moves first, which it refuses whole; and
 # the helper itself as a move sends it (X3, L2), which ESPHome's update or
-# Tasmota's safeboot refuses whole (badimage-once): from ESPHome the run stops
-# there and the next sends it again; from Tasmota the run restarts the
-# safeboot and sends it again itself (onward.upload_to_safeboot). As the
-# Beken suite's, the image is spoilt in the first run.
+# Tasmota's safeboot refuses whole (badimage-once), and the run sends it
+# again itself (resend.until_taken; Tasmota's safeboot restarted first). As
+# the Beken suite's, the image is spoilt in the first run, and at each of
+# these that run sends it again itself and converts the device
+# (FAIL-NOT-SENT-AGAIN where a second run was needed).
 BAD_IMAGE_STEPS = {"S1", "I1", "X3", "L2"}
 # Faults just begun and nearly done at the riskiest steps - 10% and 90% of
 # their data moved - and two in a row there: where a firmware is replaced
@@ -3941,6 +3942,8 @@ class Scenario:
             return "FAIL-NOT-REFUSED"
         if fault == "second" and done and ran > 1:
             return "FAIL-DISTURBED"  # the refused run must not disturb the first
+        if fault == "badimage" and arg == "once" and self.sc["step"] in BAD_IMAGE_STEPS and done and ran > 1:
+            return "FAIL-NOT-SENT-AGAIN"  # refused once, the run itself sends it again
         return None
 
     def bricked(self):

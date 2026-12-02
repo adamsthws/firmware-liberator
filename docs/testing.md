@@ -579,7 +579,7 @@ tool's own by a unit test.
 | `diskfull` | the disk filling during the backup (C3): the run must never go on without all of it (FAIL-BAD-BACKUP) |
 | `fallback` | the device falls back to its own setup network and the person joins it unasked: the run must find it there and carry on |
 | `token-login` | at C2, the eWeLink account signed in to again beside the run: each login ends the one before |
-| `badimage-once` | at S1, the helper's copy of itself sent spoilt where it moves first (`--simulate-bad-image S1`), which it refuses whole, and the run sends it again, whole (`helper.upload_helper`); else, at S1 and I1, a block of Safeboot or ESPHome sent spoilt, which the helper refuses by its hash and the run sends again at once; at X3 and L2, the helper as a move sends it, which ESPHome's update refuses whole, the run stopping there and the next sending it again, and Tasmota's safeboot refuses whole, the run restarting the safeboot and sending it again (`onward.upload_to_safeboot`) (NOT-FIRED if it was never sent spoilt) |
+| `badimage-once` | at S1, the helper's copy of itself sent spoilt where it moves first (`--simulate-bad-image S1`), which it refuses whole, and the run sends it again, whole (`helper.upload_helper`); else, at S1 and I1, a block of Safeboot or ESPHome sent spoilt, which the helper refuses by its hash and the run sends again at once; at X3 and L2, the helper as a move sends it, which ESPHome's update or Tasmota's safeboot refuses whole, the run sending it again itself, the safeboot restarted first (`resend.until_taken`). At each, the first run must convert the device (FAIL-NOT-SENT-AGAIN) (NOT-FIRED if it was never sent spoilt) |
 
 A device that loses the home network raises its own at C3, S1, X3 and L2
 (the installer, after 45 s; at X3 and L2 as it starts, sent from ESPHome or
@@ -2031,7 +2031,8 @@ run's option `--simulate-bad-image STEP[:N]`: the image step STEP sends,
 spoilt the first N times - an S61's at B2, J2 or O1, refused by its
 bootloader; an S60's at S1 or I1, each write of Safeboot, Tasmota's layout or
 ESPHome refused by the installer, and at X3 or L2 the installer itself,
-refused by ESPHome or Tasmota's safeboot. The installer refuses a spoilt
+refused by ESPHome or Tasmota's safeboot, which the run sends again itself,
+up to `resend.SENDS` times. The installer refuses a spoilt
 write and it is sent again at once, up to three times, and the stage is tried
 three times, so a run sent fewer than nine spoilt goes on and converts: to
 fail, a scenario spoils more than a run sends (`S1:99`), and to fail then

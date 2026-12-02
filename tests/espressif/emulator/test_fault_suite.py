@@ -1485,6 +1485,21 @@ class ScenarioTests(unittest.TestCase):
         sc.sc = dict(sc.sc, fault="hangup", arg="continue")
         self.assertEqual(sc.handling_problem([cut, converted], True), "FAIL-NOT-STOPPED")
 
+    def test_an_image_refused_once_is_sent_again_by_the_run_itself(self):
+        # Seen before X3 sent it again: esphome>tasmota:X3:badimage-once
+        # PASS after two runs, the first stopped by ESPHome's refusal.
+        stopped, converted = (1, "no report (exit 1)"), (0, "Converted")
+        for step in sorted(fs.BAD_IMAGE_STEPS):
+            with self.subTest(step=step):
+                sc = fs.Scenario(24, {"id": "x", "route": "esphome>tasmota", "step": step, "fault": "badimage",
+                                      "arg": "once", "at": 40}, "/dev/null")
+                sc.set_up_runs = 0
+                self.assertIsNone(sc.handling_problem([converted], True))
+                self.assertEqual(sc.handling_problem([stopped, converted], True), "FAIL-NOT-SENT-AGAIN")
+                self.assertIsNone(sc.handling_problem([stopped, stopped], False))   # not converted: judged so
+                sc.sc = dict(sc.sc, arg="restart")   # spoilt past the run's own sends: the next run's to send
+                self.assertIsNone(sc.handling_problem([stopped, converted], True))
+
     def test_a_window_closed_once_the_run_had_ended_needs_no_note_and_one_closed_part_way_does(self):
         # Seen: update>tasmota:U6:hangup-continue on a BASICR4, its window
         # closed after "Update complete!", FAIL-NO-NOTE; a run stopped part way

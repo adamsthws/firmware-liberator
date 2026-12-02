@@ -12,7 +12,7 @@ from unittest import mock
 
 from tests.autoflash.routes.espressif.test_espressif import RouteTestCase
 from tools.autoflash import detect, errors, join, kinds, names, output, prompts, routes, runs
-from tools.autoflash.routes import espressif, update
+from tools.autoflash.routes import espressif, resend, update
 from tools.autoflash.routes.espressif import evidence, tasmota
 from tools.autoflash.state import RunState
 from tools.espressif.tasmota_release import OFFICIAL_TASMOTA_VERSION, BundleError
@@ -547,7 +547,7 @@ class OfficialTasmotaSeenTests(unittest.TestCase):
              mock.patch.object(output, "tell"):
             with self.assertRaisesRegex(errors.Abort, "did not take"):
                 tasmota.install_official(object(), Path("tasmota32c3.bin"))
-        self.assertEqual(waited.call_count, tasmota.UPLOAD_ATTEMPTS)
+        self.assertEqual(waited.call_count, resend.SENDS)
 
     def test_f4_finding_the_safeboot_sends_official_tasmota_again(self):
         from types import SimpleNamespace

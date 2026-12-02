@@ -14,7 +14,7 @@ from tests.autoflash.routes.espressif.test_espressif import RouteTestCase
 from tools.autoflash import cli, errors, esphome, handover, helper_protocol, join, kinds
 from tools.autoflash import output, prompts, report, routes, runs, unlock
 from tools.autoflash.device import UploadRefused
-from tools.autoflash.routes import espressif, update
+from tools.autoflash.routes import espressif, resend, update
 from tools.autoflash.routes.espressif import evidence, helper, images, onward, tasmota
 from tests.autoflash.test_plans import tasmota_table_with
 from tools.autoflash import plans
@@ -68,7 +68,7 @@ class FromESPHomeTests(HelperSentTestCase):
         onward.first_answer.assert_called_once_with(ctx, found, tasmota_layout=False)
         onward.started.assert_called_once_with(ctx, esphome.is_esphome)
         join.wait_for.assert_called_once_with(ctx, mock.ANY, "ESPHome's update service")
-        with mock.patch.object(onward.esphome_ota, "probe", return_value="offer") as probe:
+        with mock.patch.object(handover.esphome_ota, "probe", return_value="offer") as probe:
             self.assertEqual(join.wait_for.call_args.args[1]("192.0.2.50"), "offer")
         probe.assert_called_once_with("192.0.2.50", port=3232)   # an ESP32's: the run's kind's family
         esphome.signal.assert_called_once_with("192.0.2.50", None)
@@ -95,14 +95,14 @@ class FromESPHomeTests(HelperSentTestCase):
         self.started = [None, SimpleNamespace(name="the helper")]
         self.assertEqual(onward.step_helper_from_esphome(self.ctx(source="esphome"))["sends"], 2)
         self.sent.clear()
-        self.started = [None] * onward.SENDS
+        self.started = [None] * resend.SENDS
         with self.assertRaisesRegex(errors.Abort, "did not take the installer"):
             onward.step_helper_from_esphome(self.ctx(source="esphome", run="again"))
-        self.assertEqual(len(self.sent), onward.SENDS)
+        self.assertEqual(len(self.sent), resend.SENDS)
         told = [str(c.args[0]) for c in output.tell.call_args_list]
-        self.assertEqual([t for t in told if "sending it again" in t][-2:],
-                         ["    ESPHome is back without taking it: sending it again (2 of 3).",
-                          "    ESPHome is back without taking it: sending it again (3 of 3)."])
+        self.assertEqual([t for t in told if "sending the installer again" in t][-2:],
+                         ["    Still on ESPHome: sending the installer again (2 of 3).",
+                          "    Still on ESPHome: sending the installer again (3 of 3)."])
 
     def test_found_on_the_helper_already_only_its_record_is_written(self):
         # Done again after it was sent: nothing sent again, nothing asked.
@@ -210,15 +210,15 @@ class FromTasmotaTests(HelperSentTestCase):
         self.assertIn("refused the installer (Not enough space): restarting it and sending again (2 of 3)", told)
 
     def test_refused_every_time_the_run_stops_saying_what_the_device_holds(self):
-        ctx = self.ctx(uploads=[UploadRefused("too big")] * onward.SENDS)
+        ctx = self.ctx(uploads=[UploadRefused("too big")] * resend.SENDS)
         with mock.patch.object(join, "device_signal", return_value=None), \
                 mock.patch.object(tasmota, "restart_safeboot") as restarted, \
                 self.assertRaisesRegex(errors.Abort, "did not take the installer, sent 3 times, refusing it the "
                                                      "last \\(too big\\)\\. The device runs Tasmota's safeboot, and "
                                                      "the Tasmota it holds may be partly"):
             onward.step_helper_from_tasmota(ctx)
-        self.assertEqual(len(self.uploads), onward.SENDS)
-        self.assertEqual(restarted.call_count, onward.SENDS - 1)
+        self.assertEqual(len(self.uploads), resend.SENDS)
+        self.assertEqual(restarted.call_count, resend.SENDS - 1)
         onward.started.assert_not_called()
 
     def sends_told(self):
@@ -227,8 +227,8 @@ class FromTasmotaTests(HelperSentTestCase):
 
     # Told of a refusal straight after a cut: that send not counted, the
     # same one sent again.
-    AFTER_CUT = ("    Tasmota's safeboot refused the installer (Not enough space), as it does the send after one cut "
-                 "part way: not counting that send, restarting it and sending again (2 of 3).")
+    AFTER_CUT = ("    Tasmota's safeboot refused the installer (Not enough space), as it may refuse the send after "
+                 "one cut part way: not counting that send, restarting it and sending again (2 of 3).")
 
     def test_refused_straight_after_a_cut_that_refusal_is_not_counted(self):
         # Seen in the emulator: a cut send, the refusal it latched, then the
@@ -240,7 +240,7 @@ class FromTasmotaTests(HelperSentTestCase):
             self.assertEqual(onward.step_helper_from_tasmota(ctx)["sends"], 2)
         self.assertEqual(len(self.uploads), 3)
         restarted.assert_called_once()
-        self.assertEqual(self.sends_told(), ["    Still on the safeboot: sending the installer again (2 of 3).",
+        self.assertEqual(self.sends_told(), ["    Still on Tasmota's safeboot: sending the installer again (2 of 3).",
                                              self.AFTER_CUT])
 
     def test_two_cuts_each_refused_after_it_still_convert(self):
@@ -252,8 +252,8 @@ class FromTasmotaTests(HelperSentTestCase):
         self.assertEqual(len(self.uploads), 5)
         self.assertEqual(restarted.call_count, 2)
         self.assertEqual(self.sends_told(), [
-            "    Still on the safeboot: sending the installer again (2 of 3).", self.AFTER_CUT,
-            "    Still on the safeboot: sending the installer again (3 of 3).",
+            "    Still on Tasmota's safeboot: sending the installer again (2 of 3).", self.AFTER_CUT,
+            "    Still on Tasmota's safeboot: sending the installer again (3 of 3).",
             self.AFTER_CUT.replace("(2 of 3)", "(3 of 3)")])
 
     def test_cuts_and_refusals_without_end_stop_within_the_bound(self):
@@ -264,19 +264,19 @@ class FromTasmotaTests(HelperSentTestCase):
                 self.assertRaisesRegex(errors.Abort, "did not take the installer, sent 3 times and refused 2 more "
                                                      "after a cut, not counted\\. The device runs Tasmota's"):
             onward.step_helper_from_tasmota(ctx)
-        self.assertEqual(len(self.uploads), onward.SENDS + onward.UNCOUNTED_AT_MOST)
-        self.assertEqual(restarted.call_count, onward.UNCOUNTED_AT_MOST)
+        self.assertEqual(len(self.uploads), resend.SENDS + resend.UNCOUNTED_AT_MOST)
+        self.assertEqual(restarted.call_count, resend.UNCOUNTED_AT_MOST)
 
     def test_refusals_past_the_bound_count_even_after_a_cut(self):
         # Every refusal after a cut, once UNCOUNTED_AT_MOST are spent, counts.
         ctx = self.ctx(uploads=[ConnectionResetError("cut"), UploadRefused("Not enough space")] * 10)
         self.started = [None] * 10
         with mock.patch.object(join, "device_signal", return_value=None), \
-                mock.patch.object(onward, "UNCOUNTED_AT_MOST", 0), \
+                mock.patch.object(resend, "UNCOUNTED_AT_MOST", 0), \
                 mock.patch.object(tasmota, "restart_safeboot"), \
                 self.assertRaisesRegex(errors.Abort, "did not take the installer, sent 3 times\\. The device"):
             onward.step_helper_from_tasmota(ctx)
-        self.assertEqual(len(self.uploads), onward.SENDS)   # cut, refused (counted), cut
+        self.assertEqual(len(self.uploads), resend.SENDS)   # cut, refused (counted), cut
 
     def test_a_refusal_not_straight_after_a_cut_counts(self):
         # A cut, then a send taken that did not start it, then a refusal: not
@@ -288,7 +288,7 @@ class FromTasmotaTests(HelperSentTestCase):
                 self.assertRaisesRegex(errors.Abort, "did not take the installer, sent 3 times, refusing it the last "
                                                      "\\(too big\\)"):
             onward.step_helper_from_tasmota(ctx)
-        self.assertEqual(len(self.uploads), onward.SENDS)
+        self.assertEqual(len(self.uploads), resend.SENDS)
         restarted.assert_not_called()
 
     def test_its_safeboot_not_back_from_the_restart_the_run_stops_saying_what_the_device_holds(self):
@@ -313,7 +313,7 @@ class FromTasmotaTests(HelperSentTestCase):
 
     def test_never_started_the_run_stops_saying_what_the_device_holds(self):
         # Not "its page takes Tasmota back": a cut upload wrote part of app0.
-        self.started = [None] * onward.SENDS
+        self.started = [None] * resend.SENDS
         with mock.patch.object(join, "device_signal", return_value=None), \
                 self.assertRaisesRegex(errors.Abort, "did not take the installer, sent 3 times\\. The device runs "
                                                      "Tasmota's safeboot, and the Tasmota it holds may be partly"):
@@ -321,8 +321,8 @@ class FromTasmotaTests(HelperSentTestCase):
         # told of each send again, and of none past the last
         told = [str(c.args[0]) for c in output.tell.call_args_list]
         self.assertEqual([t for t in told if "sending the installer again" in t],
-                         ["    Still on the safeboot: sending the installer again (2 of 3).",
-                          "    Still on the safeboot: sending the installer again (3 of 3)."])
+                         ["    Still on Tasmota's safeboot: sending the installer again (2 of 3).",
+                          "    Still on Tasmota's safeboot: sending the installer again (3 of 3)."])
 
 
 class TasmotaBootloaderTests(RouteTestCase):
