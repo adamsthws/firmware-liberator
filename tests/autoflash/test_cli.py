@@ -468,6 +468,44 @@ class CtrlCEndsTheSittingTests(unittest.TestCase):
         self.assertTrue(self.stopped_by(lambda ctx: cli.convert(ctx, []), "cmd_run"))
 
 
+class CleanupAlwaysRunsTests(unittest.TestCase):
+    """A Ctrl-C as a run's end is being dealt with - the report of a run that
+    failed being made, the firewall rule taken away - still drops the offers
+    and closes the log, then goes on up."""
+
+    def ctx(self):
+        from types import SimpleNamespace
+        return SimpleNamespace(args=SimpleNamespace(verbose=False, send=None, unattended=False, env_file=None),
+                               dir=Path("/x"), state=mock.Mock(), readouts=[])
+
+    def test_in_a_conversion_as_its_report_is_made(self):
+        ctx = self.ctx()
+        with mock.patch.object(cli.output, "start"), mock.patch.object(cli.output, "finish") as finished, \
+                mock.patch.object(cli.output, "say"), mock.patch.object(cli, "log_run_choice"), \
+                mock.patch.object(cli.report_upload, "begin"), mock.patch.object(cli.firewall, "release_firewall"), \
+                mock.patch.object(cli, "cmd_run", return_value=1), \
+                mock.patch.object(cli, "stopped_report", return_value="failed"), \
+                mock.patch.object(cli.report, "invite_stopped_report", side_effect=KeyboardInterrupt), \
+                mock.patch.object(cli.offers, "drop") as dropped:
+            with self.assertRaises(KeyboardInterrupt):
+                cli.convert(ctx, [])
+        dropped.assert_called_once_with(ctx)
+        finished.assert_called_once_with()
+
+    def test_in_a_readout_as_its_firewall_rule_goes(self):
+        ctx = self.ctx()
+        with mock.patch.object(cli.output, "start"), mock.patch.object(cli.output, "finish") as finished, \
+                mock.patch.object(cli, "cmd_readout", return_value=0), \
+                mock.patch.object(cli.firewall, "release_firewall", side_effect=KeyboardInterrupt), \
+                mock.patch.object(cli.runs, "forget_run_secrets") as forgot, \
+                mock.patch.object(cli.offers, "drop") as dropped:
+            with self.assertRaises(KeyboardInterrupt):
+                cli.read_out(ctx)
+        forgot.assert_called_once_with(ctx.dir)
+        dropped.assert_called_once_with(ctx)
+        finished.assert_called_once_with()
+
+
 class StoppedAtAQuestionTests(unittest.TestCase):
     """q or Ctrl-C at a question outside any step (the eWeLink sign-in, say)
     is kept for the run's report, as one in a step is (runner)."""

@@ -794,10 +794,16 @@ def read_out(ctx: Context) -> int:
         readout.tell_failed(ctx, exc)
         return 1
     finally:
-        firewall.release_firewall(ctx)
-        runs.forget_run_secrets(ctx.dir)
-        offers.drop(ctx)
-        output.finish()
+        # Each done whatever stops the one before - a Ctrl-C, say - which goes
+        # on up, as a conversion's (convert).
+        try:
+            firewall.release_firewall(ctx)
+        finally:
+            try:
+                runs.forget_run_secrets(ctx.dir)
+            finally:
+                offers.drop(ctx)
+                output.finish()
 
 
 def convert(ctx: Context, given: list[str]) -> int:
@@ -858,25 +864,29 @@ def convert(ctx: Context, given: list[str]) -> int:
         ending = "cancelled"
         return 130
     finally:
-        if code == 130:
-            firewall.say_quit(ctx)
-        else:
-            firewall.release_firewall(ctx)
-        reported = stopped_report(ctx, code, ending)
-        if reported:
-            try:
-                report.invite_stopped_report(ctx, reported)
-            except Exception as exc:  # noqa: BLE001 - never let the report hide how it ended
-                output.log_only(f"The report could not be made: {type(exc).__name__}: {exc}")
-        elif issue_alone(ctx, code, ending):
-            report.ask_for_an_issue()
-        elif how := stopped_by(ctx, code, ending):
-            try:
-                report.send_cancelled_report(ctx, how)
-            except Exception as exc:  # noqa: BLE001 - never let the report hide how it ended
-                output.log_only(f"The report could not be made: {type(exc).__name__}: {exc}")
-        offers.drop(ctx)
-        output.finish()
+        # The offers dropped and the log closed however this ends - a Ctrl-C
+        # as the report of a run stopped is made too, which goes on up.
+        try:
+            if code == 130:
+                firewall.say_quit(ctx)
+            else:
+                firewall.release_firewall(ctx)
+            reported = stopped_report(ctx, code, ending)
+            if reported:
+                try:
+                    report.invite_stopped_report(ctx, reported)
+                except Exception as exc:  # noqa: BLE001 - never let the report hide how it ended
+                    output.log_only(f"The report could not be made: {type(exc).__name__}: {exc}")
+            elif issue_alone(ctx, code, ending):
+                report.ask_for_an_issue()
+            elif how := stopped_by(ctx, code, ending):
+                try:
+                    report.send_cancelled_report(ctx, how)
+                except Exception as exc:  # noqa: BLE001 - never let the report hide how it ended
+                    output.log_only(f"The report could not be made: {type(exc).__name__}: {exc}")
+        finally:
+            offers.drop(ctx)
+            output.finish()
 
 
 if __name__ == "__main__":
