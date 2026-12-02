@@ -9,7 +9,8 @@ from unittest import mock
 
 from tools.autoflash import kinds, records
 from tools.beken.emulator import fault_suite as beken_suite
-from tools.espressif.emulator import attended_suite
+from tools.beken.emulator import attended_engine as beken_engine
+from tools.espressif.emulator import attended_engine as espressif_engine
 from tools.espressif.emulator import fault_suite as espressif_suite
 from tools.repo import saved_starts
 
@@ -39,9 +40,9 @@ class NameTests(unittest.TestCase):
                 mock.patch.object(beken_suite, "device_mac", return_value=MAC):
             self.assertEqual(beken_suite.saved("esphome"),
                              beken_suite.SAVED / saved_starts.name("esphome", kinds.SONOFF_BASIC_1GS, MAC))
-            self.assertEqual(attended_suite.saved_start("beken", "openbeken", None), "openbeken@sonoff-basic-1gs-cdef")
-        with mock.patch.object(attended_suite, "device_of", return_value=kinds.SONOFF_S60):
-            self.assertEqual(attended_suite.saved_start("espressif", "stub-suite-tasmota", MAC),
+            self.assertEqual(beken_engine.saved_start("openbeken", None), "openbeken@sonoff-basic-1gs-cdef")
+        with mock.patch.object(espressif_engine, "device", return_value=kinds.SONOFF_S60):
+            self.assertEqual(espressif_engine.saved_start("stub-suite-tasmota", MAC),
                              "stub-suite-tasmota@sonoff-s60-cdef")
 
     def test_a_beken_device_is_told_apart_by_its_flashs_mac_as_an_espressif_one_by_its_own(self):
@@ -105,12 +106,12 @@ class DeviceKindTests(unittest.TestCase):
     def test_every_suite_asks_it(self):
         with mock.patch.object(saved_starts, "device_kind", return_value=kinds.SONOFF_DUALR3) as asked:
             self.assertIs(espressif_suite.device_kind(MAC), kinds.SONOFF_DUALR3)
-            self.assertIs(attended_suite.device_of("espressif", MAC), kinds.SONOFF_DUALR3)
+            self.assertIs(espressif_engine.device(MAC), kinds.SONOFF_DUALR3)
         asked.assert_called_with(MAC)
         with mock.patch.dict("os.environ", {"AUTOFLASH_BEKEN_EMU_FLASH_DEVICE": "sonoff-made-up"}), \
                 self.assertRaisesRegex(SystemExit, "sonoff-made-up"):
             beken_suite.suite_device()
-        self.assertIs(attended_suite.device_of("beken", None), beken_suite.STATS_DEVICE)
+        self.assertIs(beken_engine.device(None), beken_suite.STATS_DEVICE)
 
 
 class NamedBeforeTests(unittest.TestCase):

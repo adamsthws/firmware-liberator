@@ -919,7 +919,7 @@ and `wifi home` goes back - which, unlike a real computer, it does not do by
 itself when that network goes
 ([how](../tools/beken/emulator/README.md#the-devices-own-network)). An
 attended run can do each as the run asks (`"router"` and `"wifi"` answers,
-in `tools/espressif/emulator/attended_suite.py`).
+in `tools/repo/attended_suite.py`).
 
 **The device's web page goes through a proxy**: `beken-emu.sh ui` serves
 OpenBeken's or ESPHome's, telling which by the name the device gave its router.

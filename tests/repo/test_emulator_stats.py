@@ -499,25 +499,25 @@ class EveryFamilyTests(unittest.TestCase):
                 self.assertIn("emulator_stats.send(", source, name)
 
     def test_the_attended_suite_records_each_family_it_runs_as_that_familys_device(self):
-        from tools.espressif.emulator import attended_suite
-        source = (ROOT / "tools/espressif/emulator/attended_suite.py").read_text(encoding="utf-8")
+        from tools.repo import attended_suite, saved_starts
+        source = (ROOT / "tools/repo/attended_suite.py").read_text(encoding="utf-8")
         self.assertIn("emulator_stats.attended_run(", source)
         self.assertIn("rerun=rerun", source)
-        self.assertIn("emulator_stats.began(RESULTS,", source)
-        self.assertIn("print(emulator_stats.send(RESULTS), flush=True)", source)
+        self.assertIn("emulator_stats.began(attended_common.RESULTS,", source)
+        self.assertIn("print(emulator_stats.send(attended_common.RESULTS), flush=True)", source)
         # The Beken suite reads its device as it is imported: before the mock,
         # or run alone this test had it read the mock's S60.
         from tools.beken.emulator import fault_suite  # noqa: F401
-        with mock.patch.object(attended_suite.saved_starts, "device_kind", return_value=kinds.SONOFF_S60):
-            for family in attended_suite.SCENARIOS:
-                self.assertEqual(attended_suite.device_of(family, "12:34:56:ab:cd:ef").family, family)
+        with mock.patch.object(saved_starts, "device_kind", return_value=kinds.SONOFF_S60):
+            for family in attended_suite.ENGINES:
+                self.assertEqual(attended_suite.engine(family).device("12:34:56:ab:cd:ef").family, family)
 
     def test_every_suite_marks_the_runs_it_starts_and_every_way_in_passes_the_mark_on(self):
         from tools.autoflash import report_upload
         mark = report_upload.SUITE_MARK
         for name, suite in (("tools/espressif/emulator/fault_suite.py", '"fault"'),
                             ("tools/beken/emulator/fault_suite.py", '"fault"'),
-                            ("tools/espressif/emulator/attended_suite.py", '"attended"'),
+                            ("tools/repo/attended_suite.py", '"attended"'),
                             ("tools/repo/emulator_check.py", '"check"'),
                             ("tools/espressif/emulator/esp8266/check.py", '"check"'),
                             ("tools/espressif/emulator/public_devices.py", '"check"')):

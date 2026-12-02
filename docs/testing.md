@@ -2022,8 +2022,8 @@ wrong answer can be given, and judge the screen at every answer and at the
 end.
 
 ```sh
-tools/espressif/emulator/attended_suite.py list
-tools/espressif/emulator/attended_suite.py run [NAME ...] [--workers 3] [--first-instance 61] --device MAC
+tools/repo/attended_suite.py list
+tools/repo/attended_suite.py run [NAME ...] [--workers 3] [--first-instance 61] --device MAC
 ```
 
 A batch is run, resumed and shared out as the fault suites' batches are
@@ -2042,9 +2042,9 @@ A batch is run, resumed and shared out as the fault suites' batches are
   together, by those times; `run --file` takes a machine's share:
 
   ```sh
-  tools/espressif/emulator/attended_suite.py list > attended.txt
-  tools/espressif/emulator/attended_suite.py share attended.txt 4 8 8 --times-from second/attended/
-  tools/espressif/emulator/attended_suite.py run --file attended.txt.1 --results captures/emulation/attended/full \
+  tools/repo/attended_suite.py list > attended.txt
+  tools/repo/attended_suite.py share attended.txt 4 8 8 --times-from second/attended/
+  tools/repo/attended_suite.py run --file attended.txt.1 --results captures/emulation/attended/full \
       --workers 4 --device MAC
   ```
 
@@ -2115,8 +2115,32 @@ emulator's router can change the Wi-Fi's password), or `NOT_IN` the one
 cell it cannot be tried in (an S61's readout has no helper whose page could
 be filled in). A situation added in
 one cell so asks to be added in the others. Every scenario key is taken by
-both families' runners, through one `run_environment`, but those
-`ONE_FAMILY_KEYS` names with why (`prep`, the S60's alone).
+both families' engines, through one `run_environment`, but those an engine
+names as its own, with why (`OWN_KEYS`: `prep`, the S60's alone, and
+`home_wifi`, the S61's). A run's terminal and how long it may take are
+`100x40` and 30 minutes (`SIZE` and `MINUTES` in
+`tools/repo/attended_common.py`) for both, unless its scenario says
+(`"size"`, `"minutes"`); an `"again"` says its own `"minutes"`.
+
+**One harness, an engine a family.** `tools/repo/attended_suite.py` is the
+harness: the scenarios' format, the shared answers, the judging, the batch
+and its results, the same for both families. How a family's emulator starts
+the device and runs the tool on it is that family's engine,
+`tools/espressif/emulator/attended_engine.py` or
+`tools/beken/emulator/attended_engine.py`, beside its scenarios: the few
+things `attended_suite.Engine` asks of one (its device and product, where its
+state is, a run and a run again, stopping it), and what only its emulator
+does (an S60's `prep`, an S61's device left running for `again`). What both
+use to run a scenario - its answers file, its time and terminal, its
+`again`, its log, stopping a container - is `tools/repo/attended_common.py`,
+which imports neither. A family added is
+`tools/<family>/emulator/attended_engine.py` and its `attended/` folder,
+registered under the family's name in `ENGINES` in `attended_suite.py`, in
+`suite_coverage.FAMILIES` (its cells) and in `routes.FAMILIES` (its stages),
+with the `NOT_EVERYWHERE` or `NOT_IN` reasons for what its emulator
+cannot try. `tests/repo/test_attended_suite.py` fails on a family left out of
+the first three, or a scenarios' folder no engine in `ENGINES` runs;
+`tests/repo/test_suite_coverage.py` on a cell left untried with no reason.
 
 **Answers every run gives.** The device chosen, the computer's password, the
 go-ahead word, the eWeLink sign-in and the questions as a run ends are
@@ -2175,7 +2199,7 @@ Results and recordings go to the batch's folder: a line in `results.jsonl`
 as each scenario ends, and in `results.txt` each scenario's last result there
 as the batch does, beside a folder for each scenario with its recordings and
 `verdict.txt`.
-`tests/espressif/emulator/test_attended_suite.py` checks every answer still
+`tests/repo/test_attended_suite.py` checks every answer still
 matches a question the tool asks, so a reworded question fails in the unit
 tests first.
 

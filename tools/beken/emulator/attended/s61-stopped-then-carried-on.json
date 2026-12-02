@@ -5,6 +5,7 @@
   "stopped-then-run-again"
  ],
  "start": "fresh",
+ "minutes": 60,
  "answers": [
   {
    "when": "Press any key",
@@ -49,6 +50,7 @@
   "exit": 130
  },
  "again": {
+  "minutes": 60,
   "answers": [
    {
     "when": "A conversion did not finish last time",
