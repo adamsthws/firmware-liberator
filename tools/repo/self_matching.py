@@ -34,7 +34,7 @@ this machine's shells; a shell or ssh there is. Quoted text that is only data
 (a commit message, an echo, a here-document written to a file, `cat <<<
 '...'`, a Python string no process is started with) is not, nor a shell named
 as an argument (`echo bash -c '...'`). Lines continued with a backslash are
-one, `$'...'` is read as '...', and `<<` in arithmetic is a shift. Its
+one, `$'...'` is read as bash decodes it, and `<<` in arithmetic is a shift. Its
 pattern, as a regular expression, is searched in each command line that
 holds it: the line itself where a shell has it as its command line (bash
 -c's, the remote shell ssh starts), and the lines around it run in the same
@@ -42,13 +42,20 @@ machine. `NAME=value` set in the same command line is put in for `$NAME`,
 and `$(echo WORDS)` for its WORDS; another variable is left as it is.
 
 Never hanging, as a hook must not: a regular expression that takes too long
-(one that backtracks without end) is searched as plain text instead, and so
-is every one once the whole check has taken CHECK_SECONDS; the walk through a
-command line is linear in its length (a word's stretch of plain text past
-LONGEST cut short, shlex being slower), and stops WALK_SPARE seconds later
-still. Command lines nested deeper than DEPTH are not taken apart: a pattern
-there is searched in the text left. A quote never closed is read as if closed
-at the end of its line, and what is found said to be in such a command.
+(one that backtracks without end), and every one once the whole check has
+taken CHECK_SECONDS, is read in a form that cannot backtrack (linear) where
+it is a row of single characters - the bracket trick's `[t]` as `t`, never
+its own text - and is otherwise taken as found: what it would match is not
+known in time, so it is refused rather than let through. So is one Python
+cannot compile or search at all (one it rejects, which pgrep's regular
+expressions may take; one nested too deep): what it matches is not known
+either. GNU's `\\<` and `\\>` are read as the word anchors they are. The
+walk through a command line is linear in its length (a word's stretch of
+plain text past LONGEST cut short, shlex being slower), and stops
+WALK_SPARE seconds later still. Command lines nested deeper than DEPTH are
+not taken apart: a pattern there is searched in the text left. A quote
+never closed is read as if closed at the end of its line, and what is
+found said to be in such a command.
 
 - In a command line run as given, an assistant's command (claude_bash_guard):
   from the outermost line inwards.
@@ -64,9 +71,8 @@ makes and then runs - `eval "$(echo '...')"`, `printf %s "$CMD" | bash`
 than echo or printf piped into a shell (`curl ... | bash`), a script written
 to a file and then run, a Python script read from stdin (`python3 - <<EOF`), a
 Python string handed to a function of its own (`remote(host, '...')`) -
-since what it runs is not known until it runs; `$'...'`'s escapes but \\'
-(`$'\\x70grep'`); and programs that take a command their own way, such as
-`parallel`.
+since what it runs is not known until it runs; and programs that take a
+command their own way, such as `parallel`.
 
 EXAMPLES are files left out, and why.
 """
@@ -79,6 +85,7 @@ import re
 import shlex
 import sys
 import time
+import warnings
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -184,8 +191,8 @@ SSH_VALUED = set("BbcDEeFIiJLlmOoPpQRSWw")
 # Words that set a variable for what follows them.
 DECLARING = {"export", "local", "declare", "readonly", "typeset"}
 # A pattern may take SEARCH_SECONDS on one command line, and all of them
-# together CHECK_SECONDS; past either it is searched as plain text. The hook
-# has 10 s for the whole command, which runs unchecked past them.
+# together CHECK_SECONDS; past either it is searched in its linear form. The
+# hook has 10 s for the whole command, which runs unchecked past them.
 SEARCH_SECONDS = 0.5
 CHECK_SECONDS = 3.0
 # The walk itself stops this long past CHECK_SECONDS, what is left of the
@@ -325,8 +332,11 @@ def joined(text: str) -> str:
     """`text` with each backslash-newline but in single quotes taken out, as
     the shell does: the lines it joins one. The newlines taken out are put
     back at the end of the line they joined, so that each line after it
-    stays where it was. And each $'...' as '...', its \\' and \\\\ as
-    what they are; its other escapes (\\n, \\x70) left as they are."""
+    stays where it was. In double quotes, \\$ and \\` as $ and ` (shlex
+    keeps their backslash, bash does not); out of quotes, a backslash and
+    a punctuation mark as that mark quoted (shlex would take \\; for a
+    separator). Each $"..." as "...", and each $'...' as '...', its
+    escapes decoded as bash decodes them (ansi_c)."""
     out, quote, held, at = [], None, 0, 0
     while at < len(text):
         char = text[at]
@@ -335,12 +345,21 @@ def joined(text: str) -> str:
         elif char == "\\":
             if text.startswith("\n", at + 1):
                 held += 1
+            elif quote == '"' and text[at + 1:at + 2] in ("$", "`"):
+                out.append(f"\"'{text[at + 1]}'\"")   # out of the double quotes for it, then back in
+            elif quote is None and at + 1 < len(text) and not text[at + 1].isalnum():
+                # \; is a plain ;, never a separator: quoted, as "" first, so
+                # the word is still one whose $(...) are run.
+                out.append("\"'\"" if text[at + 1] == "'" else f"\"\"'{text[at + 1]}'")
             else:
                 out.append(text[at:at + 2])
             at += 2
             continue
         elif quote is None and text.startswith("$'", at):
             at = ansi_c(text, at + 2, out)
+            continue
+        elif quote is None and text.startswith('$"', at):
+            at += 1   # $"..." is "...", translated where a locale has it
             continue
         elif char == '"' or char == "'" and quote is None:
             quote = None if quote == char else char
@@ -353,22 +372,52 @@ def joined(text: str) -> str:
     return "".join(out)
 
 
+# $'...''s escapes of one letter, and what each stands for.
+ANSI_C = {"a": "\a", "b": "\b", "e": "\x1b", "E": "\x1b", "f": "\f", "n": "\n", "r": "\r", "t": "\t",
+          "v": "\v", "\\": "\\", "'": "'", '"': '"', "?": "?"}
+# Those of a number: octal (1-3 digits), \xHH, \uHHHH, \UHHHHHHHH.
+ANSI_C_NUMBER = re.compile(r"([0-7]{1,3})|x([0-9A-Fa-f]{1,2})|u([0-9A-Fa-f]{1,4})|U([0-9A-Fa-f]{1,8})")
+
+
 def ansi_c(text: str, at: int, out: list[str]) -> int:
-    """The $'...' whose text starts at text[at] put on `out` as '...';
-    where it ends, just after its closing quote."""
+    """The $'...' whose text starts at text[at] put on `out` as '...', its
+    escapes decoded as bash does (\\x2e as ., \\047 as ', \\cA as ^A...),
+    an unknown one kept whole; where it ends, just after its closing quote,
+    found first as bash finds it (a backslash taking the next character
+    with it). A newline it stands for is put as \\n, so each line stays
+    where it was: the same character to a regular expression. What follows
+    a NUL is dropped, as bash drops it."""
+    end = at
+    while end < len(text) and text[end] != "'":
+        end += 2 if text[end] == "\\" else 1
+    body = text[at:min(end, len(text))]
     out.append("'")
-    while at < len(text) and text[at] != "'":
-        if text.startswith("\\'", at):
-            out.append("'\\''")
-            at += 2
-        elif text.startswith("\\\\", at):
-            out.append("\\")
-            at += 2
-        else:
-            out.append(text[at])
-            at += 1
+    index = 0
+    while index < len(body):
+        char, index = body[index], index + 1
+        escaped = char == "\\" and index < len(body)
+        if escaped:
+            if body[index] in ANSI_C:
+                char, index = ANSI_C[body[index]], index + 1
+            elif body[index] == "c" and index + 1 < len(body):
+                control, index = body[index + 1], index + 2
+                if control == "\\" and body[index:index + 1] == "\\":
+                    index += 1   # \c\\ is ^\, its backslash escaped
+                char = chr(ord(control) & 0x1f)
+            elif number := ANSI_C_NUMBER.match(body, index):
+                octal, *hexes = number.groups()
+                if octal:
+                    value = int(octal, 8) & 0xFF   # \400 is \000, as in bash
+                else:
+                    value = int(next(each for each in hexes if each), 16)
+                char, index = (chr(value) if value <= 0x10FFFF else "\ufffd"), number.end()
+            else:
+                char = "\\"
+        if char == "\0":
+            break
+        out.append("'\\''" if char == "'" else "\\n" if char == "\n" and escaped else char)
     out.append("'")
-    return at + 1
+    return end + 1
 
 
 def shortened(text: str) -> str:
@@ -376,6 +425,11 @@ def shortened(text: str) -> str:
     only as text cut to its first and last LONGEST / 2 characters."""
     half = LONGEST // 2
     return LONG_RUN.sub(lambda run: run.group()[:half] + run.group()[-half:], text)
+
+
+class Quoted(str):
+    """A shell word written quoted: never a separator, whatever it holds
+    (`pgrep -f ';'`)."""
 
 
 def tokens(text: str) -> Words:
@@ -395,7 +449,7 @@ def tokens(text: str) -> Words:
                 return
             while at < len(part) and part[at] in " \t\r":
                 at += 1
-            found.words.append(word)
+            found.words.append(Quoted(word) if part[at:at + 1] in ("'", '"') else word)
             found.lines.append(line_of(offset + at))
             found.literal.append(part[at:at + 1] == "'")
     try:
@@ -422,7 +476,7 @@ def tokens(text: str) -> Words:
 
 
 def separator(word: str) -> bool:
-    return bool(word) and set(word) <= SEPARATORS
+    return bool(word) and not isinstance(word, Quoted) and set(word) <= SEPARATORS
 
 
 def cuts(word: str) -> bool:
@@ -563,20 +617,72 @@ def expanded(pattern: str, variables: dict[str, str]) -> str:
     return re.sub(r"\$\(([^()]*)\)|`([^`]*)`|\$\{([A-Za-z_]\w*)\}|\$([A-Za-z_]\w*)", put, pattern)
 
 
+# A class of one character, `[t]` or `[\.]`: the character it matches.
+ONE_CHARACTER = re.compile(r"\[(?:([^\\^\]])|\\([^0-9A-Za-z]))\]")
+# What makes a pattern more than a row of single characters.
+OPERATORS = set("|()?*+{}^$")
+
+
+def linear(pattern: str) -> str | None:
+    """A regular expression for `pattern` that cannot backtrack, for when
+    time has run out: where `pattern` is only a row of single characters -
+    plain ones, `.`, a class of one (`[t]`, the bracket trick) and escaped
+    punctuation (`\\.`), none repeated - that row, matching just what
+    `pattern` does. None for anything else (an operator of OPERATORS, a
+    wider class such as `[ab]`, an escape such as `\\w`): what it matches
+    cannot be told without the regular expression itself."""
+    row, at = [], 0
+    while at < len(pattern):
+        char = pattern[at]
+        if char == "\\" and at + 1 < len(pattern) and not pattern[at + 1].isalnum() and pattern[at + 1] not in "<>":
+            row.append(re.escape(pattern[at + 1]))
+            at += 2
+        elif char == "[" and (one := ONE_CHARACTER.match(pattern, at)):
+            row.append(re.escape(one.group(1) or one.group(2)))
+            at = one.end()
+        elif char in OPERATORS or char in "\\[":
+            return None
+        else:
+            row.append(char if char == "." else re.escape(char))
+            at += 1
+    return "".join(row)
+
+
 def searched(pattern: str, line: str, any_case: bool, deadline: float) -> bool:
-    """Whether `pattern` is found in `line`: as a regular expression, or as
-    plain text where it is none, takes too long to tell, or the check's
-    `deadline` (time.monotonic) has passed."""
-    def plain() -> bool:
-        return (pattern.lower() in line.lower()) if any_case else pattern in line
+    """Whether `pattern` is found in `line`, as a regular expression. Where
+    that takes too long to tell, or the check's `deadline` (time.monotonic)
+    has passed, a row of single characters is searched in its linear form -
+    the bracket trick's `[t]ests` as "tests", never its own text, which it
+    cannot match - and any other pattern is taken as found, refused rather
+    than let through unknown. So is one Python cannot compile or search
+    (re.error, RecursionError, OverflowError...): pgrep's own regular
+    expressions may well take it. GNU's word anchors are read as such
+    (gnu_anchors)."""
+    flags = re.IGNORECASE if any_case else 0
     left = min(SEARCH_SECONDS, deadline - time.monotonic())
-    if left < 0.001:
-        return plain()
-    try:
-        compiled = re.compile(pattern, re.IGNORECASE if any_case else 0)
-        return wait_until.searched(compiled, line, left)
-    except (re.error, wait_until.TooSlow):
-        return plain()
+    if left >= 0.001:
+        try:
+            with warnings.catch_warnings():
+                # "Possible nested set" and the like: never on the hook's stderr.
+                warnings.simplefilter("ignore", FutureWarning)
+                compiled = re.compile(gnu_anchors(pattern), flags)
+            return wait_until.searched(compiled, line, left)
+        except wait_until.TooSlow:
+            pass
+        except Exception:   # re.error, RecursionError, OverflowError...: not known, so refused
+            return True
+    row = linear(pattern)
+    return row is None or re.search(row, line, flags) is not None
+
+
+# GNU's word anchors, which pgrep's regular expressions have and Python's
+# read as < and >, in Python's words.
+GNU_ANCHORS = {"\\<": r"\b(?=\w)", "\\>": r"\b(?<=\w)"}
+
+
+def gnu_anchors(pattern: str) -> str:
+    """`pattern` with each `\\<` and `\\>` (not `\\\\<`) as GNU_ANCHORS has it."""
+    return re.sub(r"\\.", lambda escape: GNU_ANCHORS.get(escape.group(), escape.group()), pattern, flags=re.S)
 
 
 def substitutions(word: str) -> list[tuple[str, int]]:
@@ -888,8 +994,8 @@ def walk(text: str, holders: list[str], first_line: int, deadline: float, depth:
     lines in it followed DEPTH deep, past which each pgrep or pkill -f in
     the text left is searched for in that text; stopped WALK_SPARE seconds
     past the `deadline` of the regular expressions."""
-    if not MENTIONED.search(text):
-        return []
+    if not MENTIONED.search(text) and not ("$'" in text and MENTIONED.search(joined(text))):
+        return []   # but a $'...' may spell it: $'\x70grep'
     text = shortened(text)
     if depth > DEPTH:
         return too_deep(text, first_line, deadline)
@@ -988,7 +1094,7 @@ def advice(found: Found) -> str:
 def bracketed(pattern: str) -> str:
     """`pattern` with its first letter in brackets: the same matches, but
     not its own text."""
-    return re.sub(r"[A-Za-z0-9]", lambda letter: f"[{letter.group()}]", pattern, count=1)
+    return re.sub(r"(?<!\\)[A-Za-z0-9]", lambda letter: f"[{letter.group()}]", pattern, count=1)
 
 
 def check_file(path: Path, name: str) -> list[str]:

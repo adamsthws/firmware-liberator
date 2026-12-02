@@ -115,6 +115,24 @@ class GuardTests(unittest.TestCase):
                 self.assertLess(time.monotonic() - began, 6)
                 self.assertEqual(done.returncode, 2, done.stderr)
 
+    def test_past_the_budget_a_pattern_it_cannot_read_is_refused(self):
+        # Patterns that spend the check's budget first, then one that is no
+        # row of single characters, which matches the echo: refused, never
+        # searched as its own text.
+        command = ("echo " + "a" * 5000 + " ; " + "; ".join(["pgrep -f '(a+)+'\"b\""] * 8)
+                   + " ; pgrep -f x'|'y ; echo x")
+        done = run_hook(hook_input(command))
+        self.assertEqual(done.returncode, 2, done.stderr)
+        self.assertIn("x|y", done.stderr)
+
+    def test_a_pattern_python_cannot_compile_is_refused(self):
+        # Nested too deep (RecursionError), too large a count (OverflowError):
+        # each once ended the hook with 1, letting the command run.
+        for command in ("pgrep -f 'a" + "(" * 1000 + "'", "pgrep -f 'a{99999999999}' ; pgrep -f tests/run.py"):
+            with self.subTest(command=command[:20]):
+                done = run_hook(hook_input(command))
+                self.assertEqual(done.returncode, 2, done.stderr)
+
     def test_a_file_named_as_a_standard_module_beside_it_is_never_imported(self):
         # Python puts a script's own folder first on sys.path: a shlex.py
         # there would be imported in the standard one's place.
