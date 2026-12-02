@@ -18,9 +18,13 @@ for every device the tool converts, so a new one has it by being added.
         cloud stub (public_dump.DUMPS, or UPDATES on another's), an S61 from
         upstream's public dump, and a Beken device with no public dump from a
         flash rebuilt from the S61's and its official update file
-        (rebuilt_flash). On the firmware each way ends on, the device's
-        button and wall switches are pressed, each to switch its relay
-        (Device.inputs_problem).
+        (rebuilt_flash). An ESP8266 device runs its own Sonoff app, which is not
+        published: the S20's needs AUTOFLASH_ESP8266_EMU_APP to name it
+        (tools/espressif/emulator/esp8266/check.py). On the firmware each
+        way ends on, the device's button and wall switches are pressed, each
+        to switch its relay (Device.inputs_problem). An ESP8266 device not
+        ready yet is checked too, asked for by its key (CHECKED), though list
+        leaves it out until it is ready.
     .venv/bin/python -I tools/repo/emulator_check.py DEVICE --motor [COPY] [--instances N,M]
         the same for a device with a motor mode, from its test copy set up to
         drive a motor (public_dump.MOTOR_COPIES: calibrated, its travel timed,
@@ -64,17 +68,20 @@ from tools.autoflash import kinds, motor as motor_setup, tasmota_rules  # noqa: 
 from tools.espressif import layouts  # noqa: E402
 from tools.repo import cpu_load, emulator_buttons, emulator_instances, emulator_stats  # noqa: E402
 
-# Each family's emulator: the image a device's job waits for, as its workflow
-# publishes it, and the variable that says where the tool pulls it from.
+# Each family's emulator (Kind.family's): the image a device's job waits for,
+# as its workflow publishes it, and the variable that says where the tool
+# pulls it from. The Beken and ESP8266 devices both run on bekensim's.
+BEKENSIM = {"image_workflow": "bekensim-emulator-image.yml", "image_tag": "tools/bekensim/image.sh tag",
+            "image_name": "autoflash-bekensim-emu", "published_variable": "AUTOFLASH_BEKENSIM_EMU_PUBLISHED"}
 EMULATORS = {
     "espressif": {"image_workflow": "emulator-image.yml", "image_tag": "tools/espressif/emulator/image.sh tag",
                   "image_name": "autoflash-emu", "published_variable": "AUTOFLASH_EMU_PUBLISHED"},
-    "beken": {"image_workflow": "bekensim-emulator-image.yml", "image_tag": "tools/bekensim/image.sh tag",
-              "image_name": "autoflash-bekensim-emu", "published_variable": "AUTOFLASH_BEKENSIM_EMU_PUBLISHED"},
+    "beken": BEKENSIM,
+    "esp8266": BEKENSIM,
 }
 # The emulator a family's devices run on, where it is kept outside the
-# family's folder: the Beken emulator's is bekensim.
-ENGINE_FOLDERS = {"beken": ("tools/bekensim/",)}
+# family's folder: the Beken and ESP8266 emulators' is bekensim.
+ENGINE_FOLDERS = {"beken": ("tools/bekensim/",), "esp8266": ("tools/bekensim/",)}
 # What every device's conversion runs on, whichever changed: devices/shared-esphome/
 # is in every device's ESPHome.
 SHARED = ("tools/autoflash/", "tools/ewelink/", "tools/checks/", "devices/shared-esphome/",
@@ -99,7 +106,7 @@ def affected(kind: kinds.Kind, changed: list[str]) -> bool:
     """Whether a change to these paths could change how `kind` converts."""
     family = kinds.chip_maker(kind)
     # A chip's folder holds what every device on it shares.
-    own = (f"devices/{kind.key}/", f"devices/{kind.chip}/", f"tools/{family}/", *ENGINE_FOLDERS.get(family, ()),
+    own = (f"devices/{kind.key}/", f"devices/{kind.chip}/", f"tools/{family}/", *ENGINE_FOLDERS.get(kind.family, ()),
            *SHARED)
     return any(path.startswith(own) for path in changed)
 
@@ -122,7 +129,7 @@ def jobs(changed: list[str] | None) -> list[dict[str, str]]:
         if kind.key in NOTHING_TO_RUN or (changed is not None and not affected(kind, changed)):
             continue
         family = kinds.chip_maker(kind)
-        job = {"device": kind.key, "name": kind.key, "family": family, **EMULATORS[family]}
+        job = {"device": kind.key, "name": kind.key, "family": family, **EMULATORS[kind.family]}
         found += [job, *({**job, "motor": copy, "name": f"{kind.key} motor{'' if copy == 'motor' else ' ' + copy}"}
                          for copy in public_dump.MOTOR_COPIES.get(kind.key, ()))]
     return found
@@ -1057,6 +1064,21 @@ def check_beken(kind: kinds.Kind, numbers: list[str]) -> int:
     return subprocess.call([str(ROOT / "tools/beken/emulator/fault_suite.py"), "check", *numbers], env=env)
 
 
+def check_esp8266(kind: kinds.Kind, numbers: list[str]) -> int:
+    """An ESP8266 device, on its own Sonoff app (AUTOFLASH_ESP8266_EMU_APP),
+    on the emulators `numbers` gives (--instances N,M), else on free ones the check
+    claims, as a Beken device's (tools/espressif/emulator/esp8266/check.py).
+    Its logs are kept as every device's are (LOGS)."""
+    env = {**os.environ, "AUTOFLASH_ESP8266_EMU_SUITE_DIR": str(LOGS / kind.key)}
+    return subprocess.call([sys.executable, "-I", str(ROOT / "tools/espressif/emulator/esp8266/check.py"), *numbers],
+                           env=env)
+
+
+# The devices a check can be asked for: every one the tool converts, and the
+# ESP8266 devices not ready yet, whose routes are built and proven in the
+# emulator first (tools/autoflash/routes/esp8266/__init__.py). Those are run by
+# hand: list, which CI's jobs come from, has only the ready ones.
+CHECKED = kinds.READY + tuple(kind for kind in kinds.NOT_READY_YET if kind.family == "esp8266")
 # The emulators a device's check runs side by side: one for each way.
 SIDE_BY_SIDE = len(ESPRESSIF_WAYS)
 
@@ -1070,6 +1092,8 @@ def check_device(kind: kinds.Kind, instances: list[int] | None, motor: str = "")
     numbers = ["--instances", ",".join(map(str, instances))] if instances else []
     if kinds.chip_maker(kind) == "beken":
         return check_beken(kind, numbers)
+    if kind.family == "esp8266":
+        return check_esp8266(kind, numbers)
     return check_public_dump(kind, emulator_instances.chosen("espressif", instances, SIDE_BY_SIDE), motor)
 
 
@@ -1088,9 +1112,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.device == "list":
         print(json.dumps(jobs(changed_since(args.changed_since) if args.changed_since else None)))
         return 0
-    kind = next((kind for kind in kinds.READY if kind.key == args.device and kind.key not in NOTHING_TO_RUN), None)
+    kind = next((kind for kind in CHECKED if kind.key == args.device and kind.key not in NOTHING_TO_RUN), None)
     if kind is None:
         parser.error(f"no such device: {args.device}; list says which there are")
+    if (args.motor or args.back) and kind.family == "esp8266":
+        parser.error(f"--motor and --back are not for {kind.key}: its check is the ESP8266 emulator's")
     if args.motor and not kind.motor_mode:
         parser.error(f"{kind.key} has no motor mode")
     if args.back:
@@ -1120,7 +1146,7 @@ def missing_packages(kind: kinds.Kind) -> str | None:
     package missing stopped one part way through making its public dump, a
     traceback for an answer. None where nothing is missing."""
     import importlib.util
-    lacking = [name for name in ESPRESSIF_PACKAGES if kinds.chip_maker(kind) == "espressif"
+    lacking = [name for name in ESPRESSIF_PACKAGES if kind.family == "espressif"
                and importlib.util.find_spec(name) is None]
     if not lacking:
         return None

@@ -76,6 +76,16 @@ class WhichDevicesTests(unittest.TestCase):
         self.assertEqual({job["image_name"] for job in check.jobs(None) if job["family"] == "beken"},
                          {"autoflash-bekensim-emu"})
 
+    def test_bekensim_is_the_esp8266_devices_emulator_too(self):
+        # The S20 is not ready, so in no job yet; once it is, its job waits for bekensim's image.
+        self.assertIs(check.EMULATORS["esp8266"], check.EMULATORS["beken"])
+        self.assertEqual(check.ENGINE_FOLDERS["esp8266"], check.ENGINE_FOLDERS["beken"])
+        self.assertNotIn("sonoff-s20", keys(None))
+        with mock.patch.object(check.kinds, "READY", (*kinds.READY, kinds.SONOFF_S20)):
+            self.assertIn("sonoff-s20", keys(["tools/bekensim/UPSTREAM"]))
+            (job,) = [job for job in check.jobs(None) if job["device"] == "sonoff-s20"]
+            self.assertEqual(job["image_name"], "autoflash-bekensim-emu")
+
     def test_one_devices_config_checks_that_device(self):
         self.assertEqual(keys(["devices/sonoff-powct/esphome.yaml"]), {"sonoff-powct"})
 
@@ -282,6 +292,28 @@ class BekenCheckTests(unittest.TestCase):
         self.assertNotIn("AUTOFLASH_BEKEN_EMU_FLASH", env)
         self.assertEqual(env["AUTOFLASH_BEKEN_EMU_SUITE_DIR"], str(check.LOGS / "sonoff-s61"))
         rebuilt.assert_not_called()
+
+
+class Esp8266CheckTests(unittest.TestCase):
+    """An ESP8266 device, not ready yet, is checked when asked for by its key,
+    by its emulator's own check (tools/espressif/emulator/esp8266/check.py)."""
+
+    def test_the_s20_is_checked_by_the_esp8266_check_on_the_emulators_asked_for(self):
+        with mock.patch.object(check.subprocess, "call", return_value=0) as call:
+            self.assertEqual(check.main(["sonoff-s20", "--instances", "3,4"]), 0)
+        (command,), options = call.call_args
+        self.assertEqual(command[1:], ["-I", str(ROOT / "tools/espressif/emulator/esp8266/check.py"),
+                                       "--instances", "3,4"])
+        self.assertEqual(options["env"]["AUTOFLASH_ESP8266_EMU_SUITE_DIR"], str(check.LOGS / "sonoff-s20"))
+
+    def test_it_needs_no_espressif_package(self):
+        with mock.patch("importlib.util.find_spec", return_value=None):
+            self.assertIsNone(check.missing_packages(kinds.SONOFF_S20))
+
+    def test_neither_motor_nor_back_is_for_it(self):
+        for option in ("--motor", "--back"):
+            with mock.patch("sys.stderr"), self.assertRaises(SystemExit):
+                check.main(["sonoff-s20", option])
 
 
 class WhereTheRebuiltFlashIsTests(unittest.TestCase):

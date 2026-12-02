@@ -1105,7 +1105,17 @@ S20's own is not, and the tool sends the S20's installer only to firmware
 that calls itself an S20. `esp8266-emu.sh flash --app` writes the S20's,
 from an eWeLink offer to one, over it, and
 `AUTOFLASH_ESP8266_EMU_FLASH_DEVICE=sonoff-s20` has the stub's account name
-the device's product as eWeLink names an S20's.
+the device's product as eWeLink names an S20's. The emulator check
+does both:
+
+```sh
+AUTOFLASH_ESP8266_EMU_APP=captures/s20-user1.bin .venv/bin/python -I tools/repo/emulator_check.py sonoff-s20
+```
+
+It converts the S20 to Tasmota and back to Sonoff's firmware on one
+emulator, and to ESPHome and back on another, pressing its button on each
+firmware it ends on
+([how](../tools/espressif/emulator/esp8266/README.md#the-s20s-check-checkpy)).
 
 **Its Wi-Fi's security.** `esp8266-emu.sh --wifi-security KIND device` has
 the home access point advertise `mixed` (WPA2 and WPA3, which the device
@@ -1117,8 +1127,8 @@ kind.
 
 ### Known gaps (ESP8266)
 
-- **The S20's own firmware is not published,** so running it needs a copy
-  of yours (`flash --app`).
+- **The S20's own firmware is not published,** so its check needs a copy
+  of yours (`AUTOFLASH_ESP8266_EMU_APP`), and CI cannot run it.
 - **A Linux computer only,** as the Beken emulator's.
 - **One device.** The S26's public dump; FlashDumps' others (the Mini R2,
   POW R2, TH and Dual R2) are not tried yet, and no S20 dump is published

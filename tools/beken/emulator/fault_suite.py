@@ -619,6 +619,8 @@ def meter_demand(state: dict, firmware: str) -> str | None:
 class Instance:
     """One emulated device, its Wi-Fi and its computer."""
 
+    kind = STATS_DEVICE   # the device emulated, which its names are judged as (name_problems)
+
     def __init__(self, n: int):
         self.n = n
         # As beken-emu.sh --instance N names them.
@@ -708,7 +710,7 @@ class Instance:
         scenario's end (fault_verdicts.names_judged): at the end `target`'s,
         and where one of this scenario's runs went through the installer, as
         the run recorded its route, by its interim name too."""
-        return fault_verdicts.names_judged({} if notes is None else notes, self.mac(), STATS_DEVICE,
+        return fault_verdicts.names_judged({} if notes is None else notes, self.mac(), self.kind,
                                            self.dhcp_names(), self.networks(), target,
                                            [log.parent for log in self.runs()])
 
@@ -2359,9 +2361,22 @@ def earlier_on(suite: Path, first: int) -> None:
 CHECK_WAYS = (("sonoff>openbeken", "openbeken>esphome"), ("sonoff>esphome", "esphome>openbeken"))
 
 
-def check_way(n: int, routes: tuple[str, ...]) -> int:
-    instance = Instance(n)
-    OUT.mkdir(parents=True, exist_ok=True)
+def check_way(n: int, routes: tuple[str, ...], suite=None) -> int:
+    """One way of the check (check): on emulator `n`, the device from
+    Sonoff's firmware taken along `routes` in turn, each converted with no
+    fault, judged by its names and its end-of-run checks, then started again
+    on what it ended on and its button pressed. `suite` is what the device
+    is, this module by default, or another emulator's module of the same
+    names, which a check of a device on bekensim runs through this one: its
+    Instance (whose name_problems judges the names by its kind), OUT (where
+    its logs go), STATS_DEVICE (its kind), meter_demand, board_inputs and
+    inputs_problem (tools/espressif/emulator/esp8266/check.py, the
+    ESP8266's). What a run is given and how it is judged stay this module's,
+    for every suite alike: RUN_LIMIT, RECOVERY_RUNS, converted and
+    fault_verdicts."""
+    suite = suite or sys.modules[__name__]
+    instance = suite.Instance(n)
+    suite.OUT.mkdir(parents=True, exist_ok=True)
     try:
         instance.reset("sonoff")
         if not instance.start("sonoff"):
@@ -2370,7 +2385,7 @@ def check_way(n: int, routes: tuple[str, ...]) -> int:
         for route in routes:
             started = time.time()
             target = route.split(">")[1]
-            log = OUT / f"check-{route.replace('>', '-')}.log"
+            log = suite.OUT / f"check-{route.replace('>', '-')}.log"
             instance.before = {fault_verdicts.filed_as(path) for path in instance.all_runs()}
             for attempt in range(RECOVERY_RUNS):
                 instance.tool(target, log, new=attempt == 0).wait(timeout=RUN_LIMIT)
@@ -2381,21 +2396,23 @@ def check_way(n: int, routes: tuple[str, ...]) -> int:
                     instance.ready(target)
             problems = [] if converted(log) else ["not converted"]
             problems += instance.name_problems(target)
-            checks = fault_verdicts.checks_problem(instance.last_log(), target, meter_demand(instance.last_state(), target),
+            checks = fault_verdicts.checks_problem(instance.last_log(), target,
+                                                   suite.meter_demand(instance.last_state(), target),
                                                    instance.last_outcome(started))
             if checks:
                 problems.append(checks)
             print(f"{'FAIL' if problems else 'PASS'}  {route}{': ' + ', '.join(problems) if problems else ''}", flush=True)
-            emulator_stats.check_run(OUT, family=STATS_DEVICE.family, device=STATS_DEVICE.key, route=route, passed=not problems,
-                                     seconds=round(time.time() - started), cloud="stub")
+            emulator_stats.check_run(suite.OUT, family=suite.STATS_DEVICE.family, device=suite.STATS_DEVICE.key,
+                                     route=route, passed=not problems, seconds=round(time.time() - started),
+                                     cloud="stub")
             if problems:
                 return 1
             instance.stop()
             if not instance.start(target):
                 print(f"FAIL  {route}: the device did not start again on {target}", flush=True)
                 return 1
-            if board_inputs(STATS_DEVICE)["buttons"]:
-                problem = inputs_problem(instance, target)
+            if suite.board_inputs(suite.STATS_DEVICE)["buttons"]:
+                problem = suite.inputs_problem(instance, target)
                 print(f"{'FAIL' if problem else 'PASS'}  {route}, its button: "
                       f"{problem or 'each press switched its relay'}", flush=True)
                 if problem:
@@ -2405,10 +2422,12 @@ def check_way(n: int, routes: tuple[str, ...]) -> int:
         instance.finish()
 
 
-def inputs_problem(instance: Instance, firmware: str) -> str | None:
+def inputs_problem(instance: Instance, firmware: str, pins: dict[str, tuple[int, ...]] | None = None) -> str | None:
     """What is wrong with how the device, running `firmware`, follows its
     button as its board presses it (emulator_check.Device.inputs_problem);
-    None if nothing."""
+    None if nothing. `pins`, its buttons and wall switches: the board's of
+    the device the suite runs (board_inputs) unless given, as another
+    emulator's device on bekensim gives its own."""
     from tools.beken.emulator import board
     from tools.repo import emulator_check
     address = instance.lease()
@@ -2417,7 +2436,7 @@ def inputs_problem(instance: Instance, firmware: str) -> str | None:
     device = emulator_check.Device(address, firmware)
     if not device.answers(60):
         return "the device did not answer"
-    return device.inputs_problem(board.buttons(instance.state), board_inputs(STATS_DEVICE))
+    return device.inputs_problem(board.buttons(instance.state), pins or board_inputs(STATS_DEVICE))
 
 
 def board_inputs(kind: kinds.Kind) -> dict[str, tuple[int, ...]]:
@@ -2427,25 +2446,28 @@ def board_inputs(kind: kinds.Kind) -> dict[str, tuple[int, ...]]:
     return board.inputs(kind.key)
 
 
-def check(instances: list[int]) -> int:
+def check(instances: list[int], suite=None) -> int:
     """The final firmware of every way, side by side, each on its emulator of
     `instances` (claimed: emulator_instances.chosen): no faults, no account. A
-    way passes only by getting to its end: one whose thread raised has failed."""
-    failed = [1] * len(CHECK_WAYS)
-    emulator_stats.began(OUT, family=STATS_DEVICE.family, suite="check", device=STATS_DEVICE.key,
-                         total=sum(map(len, CHECK_WAYS)), planned=sum(map(len, CHECK_WAYS)), cloud="stub", workers=2)
+    way passes only by getting to its end: one whose thread raised has failed.
+    `suite`: as check_way's, its ways its CHECK_WAYS."""
+    suite = suite or sys.modules[__name__]
+    ways = suite.CHECK_WAYS
+    failed = [1] * len(ways)
+    emulator_stats.began(suite.OUT, family=suite.STATS_DEVICE.family, suite="check", device=suite.STATS_DEVICE.key,
+                         total=sum(map(len, ways)), planned=sum(map(len, ways)), cloud="stub", workers=len(ways))
 
     def way(index: int) -> None:
         try:
-            failed[index] = check_way(instances[index], CHECK_WAYS[index])
+            failed[index] = check_way(instances[index], ways[index], suite=suite)
         except Exception as exc:  # noqa: BLE001 - said, and the way failed
-            print(f"FAIL  {' then '.join(CHECK_WAYS[index])}: {exc!r}", flush=True)
-    threads = [threading.Thread(target=way, args=(index,)) for index in range(len(CHECK_WAYS))]
+            print(f"FAIL  {' then '.join(ways[index])}: {exc!r}", flush=True)
+    threads = [threading.Thread(target=way, args=(index,)) for index in range(len(ways))]
     for thread in threads:
         thread.start()
     for thread in threads:
         thread.join()
-    print(emulator_stats.send(OUT), flush=True)
+    print(emulator_stats.send(suite.OUT), flush=True)
     return 1 if any(failed) else 0
 
 

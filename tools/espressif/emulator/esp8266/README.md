@@ -4,7 +4,9 @@ How the ESP8266 emulator is put together, for working on it. How to use it
 is in [docs/emulator.md](../../../../docs/emulator.md#the-esp8266-emulator).
 A device comes online at its eWeLink stub and takes an update through it,
 and the tool runs against it from a computer on its network
-(`esp8266-emu.sh computer`), the Beken emulator's.
+(`esp8266-emu.sh computer`), the Beken emulator's: the S20's emulator check
+(`tools/repo/emulator_check.py sonoff-s20`, through `check.py` here) converts
+it as the Beken emulator's does an S61.
 
 ## How it fits together
 
@@ -138,11 +140,41 @@ On the patches as they are now (26 November 2026):
 | ESPHome 2026.10.0 for the S20 (Arduino's core 3.1.2, NONOS SDK 2.2.2-dev), eboot at `0x0` and the published image at `0x1000`, its Wi-Fi set to the home network | joins the WPA2 home Wi-Fi (the four-way handshake through the ROM's `rijndaelKeySetupDec` and `aes_decrypt`), takes a lease, announces itself over mDNS, and its web server answers `GET /` with `200 OK` (28 November 2026) |
 | Tasmota 16.0.0 lite, written raw (eboot at `0x0`) over the S26 flash, its top sectors kept | `Project tasmota - Tasmota Version 16.0.0(release-lite)`, `WIF: WifiManager active for 3 minutes`, `HTP: Web server active ... 192.168.4.1`: its own access point, with no Wi-Fi set |
 | An ESP8266_RTOS_SDK v3.4 HTTP server, on bekensim's built-in network | answers `GET /hello` with `200 OK` |
+| The S20's own 3.8.2, its emulator check (`emulator_check.py sonoff-s20`, a computer on its Wi-Fi running the tool) | converted to ESPHome and back to Sonoff's, and to Tasmota and back, each at its first run, its button switching its relay on every firmware it ends on (2 December 2026) |
 | This project's helper 5.0.0, sent the S26 as `esp8266-emu.sh upgrade` sends an update (`helper_check.py`) | starts from user2, joins the home Wi-Fi 3.8.2 saved; with the router off raises its own network after its window, tries the home network again only once the station has left it, a whole retry period's time later and more, and joins it with the router back, surveying its one access point once for that try (1 December 2026) |
 
 The emulated CPU runs about 11 million instructions a second on one core of
 a laptop. What 3.8.2 needs of its cloud and how it takes an update is in
 [docs/espressif-research.md](../../../../docs/espressif-research.md#the-update-path).
+
+## The S20's check (`check.py`)
+
+`tools/repo/emulator_check.py sonoff-s20` runs `check.py`, which runs the
+Beken fault suite's check (`check_way` in
+`tools/beken/emulator/fault_suite.py`) on this emulator's device: its
+`Instance` is the Beken suite's, on `esp8266-emu.sh`, and its names, meter,
+board and button are the S20's. Each way (`CHECK_WAYS`) converts the device
+from Sonoff's firmware, then back to Sonoff's, each run judged by the names
+the device asked its router for and the networks it put out, as every suite
+judges them (`Instance.name_problems`), and by its end-of-run checks; then the device
+is started on what the run left and its button (GPIO0) pressed twice, each
+press to switch its relay: on Tasmota and ESPHome read from their pages, on
+Sonoff's firmware from the relay's pin (GPIO12) on the control port
+(`outputs`). Between Tasmota and ESPHome no move is built on the ESP8266, so
+no way takes one.
+
+The S20 runs its own 3.8.2, which is not published: `AUTOFLASH_ESP8266_EMU_APP`
+names its user1 file, as an eWeLink offer to an S20 gives it, and the check
+stops before it starts without one. The S26's 3.8.2, which the test flash
+runs, cannot stand in: it calls itself `PSF-B01-GL`, and the tool sends the
+S20's installer only to firmware that calls itself an S20 (`PSA-B01-GL`): a
+check on it stopped at B2 for that (2 December 2026). The device's account at the
+stub names its product `S20` (`AUTOFLASH_ESP8266_EMU_FLASH_DEVICE`,
+`flash.py --stub-device --device`), as an S20's in eWeLink does.
+Each emulator's test flash built on that app (`flash-N.bin`) and its
+device's state (`state-N/`) are kept in the private
+`captures/emulation/esp8266/`, as the Beken suite keeps its saved starts: they
+hold the app `AUTOFLASH_ESP8266_EMU_APP` gave.
 
 ## Handling it while it runs
 
