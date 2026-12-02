@@ -20,7 +20,7 @@ import unittest
 import zlib
 from pathlib import Path
 
-from tests.repo.test_helper_core import FLAGS, SANITIZERS, compiler, sanitized
+from tests.repo.test_helper_core import FLAGS, build, compiler
 from tools.autoflash import helper_protocol, wifi_security
 from tools.autoflash.routes.esp8266 import images
 from tools.espressif import esp8266_boot, esp8266_image, esp8266_stores
@@ -121,10 +121,7 @@ class LayerTests(unittest.TestCase):
         program = self.work / "esp8266_tests"
         command = [*FLAGS, f"-I{CORE}", f"-I{LAYER / 'main'}", *DEFINES, str(source), str(TESTS / "fake_platform.c"),
                    str(TESTS / "sha256.c"), str(CORE / "helper_own_sha256.c"), "-o", str(program)]
-        for sanitizers in SANITIZERS:
-            done = subprocess.run([*compiler(), *sanitized(sanitizers), *command], capture_output=True, text=True)
-            if done.returncode == 0 or not sanitizers:
-                break
+        done = build(compiler(), command, "esp8266_tests")
         self.assertEqual(done.returncode, 0, done.stderr)
         ran = subprocess.run([str(program), str(self.work)], capture_output=True, text=True, timeout=180)
         failed = [line for line in ran.stdout.splitlines() if line.startswith("not ok")]

@@ -42,7 +42,20 @@ be and once as a platform short of room would build it (`SMALL_PLATFORM`);
 FAL table striped where the S61's has it; and `http_tests.c`, the core's own
 HTTP server over your computer's loopback, its timeouts shortened. Where there
 is no compiler it is skipped; on GitHub's runners, which have one, a missing
-compiler fails. A test of the core is a C function in `core_tests.c` or
+compiler fails. Two runs at once from two checkouts were seen to hang their
+zig builds, zig waiting in a futex for hours; the cause is not proven. What
+holds whatever it is, is the stop: a build still running after
+`BUILD_TIMEOUT` (in `tests/repo/test_helper_core.py`), all its tries
+together, is stopped with everything it started, failing its test by name,
+and nothing a run starts outlives it (`tests/subprocesses.py`) - a run ended
+by SIGTERM or SIGHUP (an ssh session dropped) included, as by Ctrl-C; only
+SIGKILL skips that, and on Windows only the build's own tree is stopped.
+zig's builds go into a cache of the checkout's own, `.cache/zig-tests/`,
+kept between runs (unless you set `ZIG_GLOBAL_CACHE_DIR`), rather than the
+one zig shares across the computer: two checkouts share nothing, but two
+runs at once in the same checkout share that cache.
+
+A test of the core is a C function in `core_tests.c` or
 `beken_tests.c`, named in its `TESTS`; it reaches the core's own functions and
 state, the core being included whole, and what both share is `harness.h`.
 Every bug the tests or the fault suites have found has a test that fails

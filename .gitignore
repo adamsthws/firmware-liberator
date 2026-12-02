@@ -19,6 +19,8 @@ bridge/.pio/
 sdkconfig.*
 # The unit tests' coverage (python -m coverage run).
 .coverage
+# The unit tests' zig cache, one for each checkout (tests/subprocesses.py).
+.cache/
 # Generated configs stay out; the bridge's chosen settings must not, nor the
 # helper core's host tests' stand-in for ESP-IDF's sdkconfig.h.
 !sdkconfig.defaults

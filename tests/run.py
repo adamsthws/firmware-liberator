@@ -25,6 +25,13 @@ The longest test takes about 10 s, so one still running after --timeout is
 stuck: it is stopped, with where each of its threads was, reported as an
 error, and the run ends there rather than waiting for ever.
 
+Nothing a run starts outlives it: each worker process is a process group of
+its own, as is each C build a test starts (tests/subprocesses.py), and every
+group left at the end is killed, a stopped test's included - one whose ID
+another process has since is left alone. The run ended by Ctrl-C, SIGTERM or
+SIGHUP (an ssh session dropped) does this too; only SIGKILL leaves them
+running, as does Windows, which has no process groups to kill them by.
+
 No test writes in your captures/: each process's tests have a folder of their
 own in its place (AUTOFLASH_CAPTURES, records.CAPTURES), and a test that
 leaves anything there fails, LEFT IN CAPTURES, saying what - as it would have
@@ -36,20 +43,29 @@ from __future__ import annotations
 import argparse
 import contextlib
 import faulthandler
+import functools
 import io
 import json
 import multiprocessing
 import os
 import random
 import shutil
+import signal
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
 
 TESTS = Path(__file__).resolve().parent
 ROOT = TESTS.parent
+# As `python -m unittest discover -s tests` from the root: both importable -
+# and tests.subprocesses under the one name the tests use, so loaded once.
+sys.path[:0] = [path for path in (str(TESTS), str(ROOT)) if path not in sys.path]
+
+from tests import subprocesses  # noqa: E402 - importable once ROOT is on the path
+
 TIMES = ROOT / "captures" / ".test-times.json"   # private and Git-ignored, like all of captures/
 # Classes whose tests share something of the whole computer's, so must not
 # run at the same time as each other: each is run as one, on one process.
@@ -63,11 +79,8 @@ TIMEOUT = 60.0
 CAPTURES: Path | None = None   # this worker's tests' captures/ (AUTOFLASH_CAPTURES)
 
 
-def setup_path(dumps: str | None = None, timeout: float = TIMEOUT, captures: str | None = None) -> None:
-    # As `python -m unittest discover -s tests` from the root: both importable.
-    for path in (str(ROOT), str(TESTS)):
-        if path not in sys.path:
-            sys.path.insert(0, path)
+def setup_path(dumps: str | None = None, timeout: float = TIMEOUT, captures: str | None = None, *,
+               groups: bool = False) -> None:
     global DUMPS, TIMEOUT, CAPTURES
     DUMPS, TIMEOUT = (Path(dumps) if dumps else None), timeout
     if captures:
@@ -76,6 +89,11 @@ def setup_path(dumps: str | None = None, timeout: float = TIMEOUT, captures: str
         CAPTURES = Path(captures) / str(os.getpid())
         CAPTURES.mkdir()
         os.environ["AUTOFLASH_CAPTURES"] = str(CAPTURES)
+    if groups and hasattr(os, "setpgid"):
+        # A group of its own, which what its tests start is in too (but a C
+        # build, in one of its own, noted as well): all killed at the run's end.
+        os.setpgid(0, 0)
+        subprocesses.note_group(os.getpid())
 
 
 def flatten(suite: unittest.TestSuite):
@@ -193,6 +211,19 @@ def stuck(waiting: list[str], dumps: Path, timeout: float) -> list[tuple[str, st
              + where.get(test_id, "(not known: its process ended without saying)\n")) for test_id in waiting]
 
 
+def ended_as_by_ctrl_c() -> dict[int, object]:
+    """SIGTERM and SIGHUP (an ssh session dropped) made SystemExit, as Ctrl-C
+    is KeyboardInterrupt, so the run's end still kills what it started:
+    their handlers before, to put back. One ignored (nohup) stays ignored."""
+    if threading.current_thread() is not threading.main_thread():
+        return {}
+
+    def ended(number, _frame):
+        raise SystemExit(128 + number)
+    numbers = [getattr(signal, name) for name in ("SIGTERM", "SIGHUP") if hasattr(signal, name)]
+    return {number: signal.signal(number, ended) for number in numbers if signal.getsignal(number) != signal.SIG_IGN}
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("-j", "--jobs", type=int, default=2 * (os.cpu_count() or 2))
@@ -219,11 +250,14 @@ def main(argv: list[str] | None = None) -> int:
     problems: list[tuple[str, str, str]] = [("ERROR", f"{name} (would not load)", why) for name, why in broken]
     dumps = tempfile.mkdtemp(prefix="autoflash-tests-")
     captures = tempfile.mkdtemp(prefix="autoflash-tests-captures-")
+    groups = tempfile.mkdtemp(prefix="autoflash-tests-groups-")
+    os.environ[subprocesses.GROUPS] = groups   # before the workers start: they are given this environment
     waiting = list(tasks)
+    put_back = ended_as_by_ctrl_c()
     try:
         # Each worker started afresh, not forked from this process, which has
         # imported the tool already - with your captures/ as records.CAPTURES.
-        with multiprocessing.get_context("spawn").Pool(args.jobs, initializer=setup_path,
+        with multiprocessing.get_context("spawn").Pool(args.jobs, initializer=functools.partial(setup_path, groups=True),
                                                        initargs=(dumps, args.timeout, captures)) as pool:
             results = pool.imap_unordered(run_one, tasks)
             for _ in tasks:
@@ -242,8 +276,15 @@ def main(argv: list[str] | None = None) -> int:
                 problems += [(kind, test_id, text) for kind, text in found]
                 print("." if not found else "F", end="", flush=True)
     finally:
+        # Workers, and what they started: a stopped test's build, a child left running.
+        subprocesses.kill_groups(Path(groups))
+        del os.environ[subprocesses.GROUPS]
+        shutil.rmtree(groups, ignore_errors=True)
         shutil.rmtree(dumps, ignore_errors=True)
         shutil.rmtree(captures, ignore_errors=True)
+        for number, handler in put_back.items():
+            if handler is not None:   # None: set outside Python, so not one it can put back
+                signal.signal(number, handler)
     print()
     try:
         TIMES.parent.mkdir(exist_ok=True)

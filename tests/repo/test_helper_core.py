@@ -17,6 +17,9 @@ a made-up device, and its C tests run (tests/repo/helper_core/):
 By the C compiler found (`cc`, `gcc` or `clang`), else zig's (`python -m
 ziglang cc`, which tools/repo/setup-dev installs from requirements/dev.txt),
 with the sanitizers where they build; those that do not are said on stderr.
+zig's builds into this checkout's own cache (tests/subprocesses.py). A
+test's builds still running after BUILD_TIMEOUT, all together, are stopped,
+with all they started, and the test fails naming the one.
 Skipped where there is none, but not on GitHub's runners, which have one:
 there a missing compiler fails. The BK7238 layout's constants are held to the
 Beken tools' here too."""
@@ -31,9 +34,12 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
+from tests.subprocesses import ZIG_TESTS, ended_within, run_whole, use_zig_cache
 from tools.autoflash import helper_protocol, records, wifi_security
 from tools.beken import fal, layouts, uf2
 from tools.espressif import ais_records, chips
@@ -65,6 +71,10 @@ FLAGS = ["-std=c99", "-D_DEFAULT_SOURCE", "-Wall", "-Wextra", "-Werror", "-pthre
 # turn where the compiler cannot build it.
 SANITIZERS = (["address", "undefined"], ["undefined"], [])
 SANITIZER_FLAGS = ["-fno-omit-frame-pointer", "-fno-sanitize-recover=all"]
+# Seconds a test's builds may take together, below tests/run.py's 60 for it: zig's
+# first build in an empty cache, its sanitizers' libraries too, took 18 s on
+# a test machine's 8 cores, the next under 2.
+BUILD_TIMEOUT = 45.0
 # The Wi-Fi sectors the tests read, as a move sends them: (file, name, password).
 SECTORS = (("wifi-home.bin", "Home-2G", "a made-up password"), ("wifi-open.bin", "Cafe", ""),
            ("wifi-full.bin", "abcdefghijklmnopqrstuvwxyz012345", "0123456789" * 6 + "0123"))
@@ -92,12 +102,35 @@ def compiler() -> list[str] | None:
     if found:
         return [found]
     if importlib.util.find_spec("ziglang") is not None:
+        use_zig_cache()
         return [sys.executable, "-m", "ziglang", "cc"]
     return None
 
 
 def sanitized(sanitizers: list[str]) -> list[str]:
     return [f"-fsanitize={','.join(sanitizers)}", *SANITIZER_FLAGS] if sanitizers else []
+
+
+def build(cc: list[str], command: list[str], name: str, deadline: float | None = None) -> subprocess.CompletedProcess:
+    """`command` compiled with `cc` - `name`, the program - with as many
+    SANITIZERS as build here, those left out said on stderr: the last try.
+    Stopped at `deadline` (time.monotonic; by default BUILD_TIMEOUT from
+    now), all its tries together, failing its test: a test building more
+    than one program gives each the one deadline, so stays within
+    tests/run.py's limit however many builds and tries it takes."""
+    deadline = time.monotonic() + BUILD_TIMEOUT if deadline is None else deadline
+    for sanitizers in SANITIZERS:
+        left = round(deadline - time.monotonic(), 1)
+        if left <= 0:
+            raise AssertionError(f"building {name}: not built in the test's {BUILD_TIMEOUT:g} s of building")
+        done = run_whole([*cc, *sanitized(sanitizers), *command], left, f"building {name}")
+        if done.returncode == 0 or not sanitizers:
+            break
+    left_out = sorted(set(SANITIZERS[0]) - set(sanitizers))
+    if done.returncode == 0 and left_out:
+        print(f"{name}: built without the {' and '.join(left_out)} sanitizer{'s' * (len(left_out) > 1)}: "
+              f"{Path(cc[-1]).name} cannot build {'them' if len(left_out) > 1 else 'it'} here", file=sys.stderr)
+    return done
 
 
 class HelperCoreTests(unittest.TestCase):
@@ -107,6 +140,7 @@ class HelperCoreTests(unittest.TestCase):
             if os.environ.get("GITHUB_ACTIONS"):
                 self.fail("no C compiler on a runner, which has one")
             self.skipTest("no C compiler here (cc, gcc, clang, or zig's from requirements/dev.txt)")
+        self.deadline = time.monotonic() + BUILD_TIMEOUT   # for every build of the test together
         work = tempfile.TemporaryDirectory(prefix="helper-core-")
         self.addCleanup(work.cleanup)
         self.work = Path(work.name)
@@ -119,15 +153,7 @@ class HelperCoreTests(unittest.TestCase):
         sources, headers = PROGRAMS[name]
         program = self.work / "-".join((name, *(define.rpartition("=")[2] for define in defines)))
         command = [*FLAGS, *(f"-I{folder}" for folder in headers), *defines, *map(str, sources), "-o", str(program)]
-        for sanitizers in SANITIZERS:
-            done = subprocess.run([*self.cc, *sanitized(sanitizers), *command], capture_output=True, text=True)
-            if done.returncode == 0 or not sanitizers:
-                break
-        left_out = sorted(set(SANITIZERS[0]) - set(sanitizers))
-        if done.returncode == 0 and left_out:
-            print(f"{name}: built without the {' and '.join(left_out)} sanitizer{'s' * (len(left_out) > 1)}: "
-                  f"{Path(self.cc[-1]).name} cannot build {'them' if len(left_out) > 1 else 'it'} here",
-                  file=sys.stderr)
+        done = build(self.cc, command, name, self.deadline)
         self.assertEqual(done.returncode, 0, done.stderr)
         return program
 
@@ -165,6 +191,61 @@ class HelperCoreTests(unittest.TestCase):
     def test_the_cores_own_http_server_as_a_platform_short_of_room_builds_it(self):
         # Its drain cap is the platform's write (DRAIN_MOST, WRITE_LIMIT).
         self.passes(self.built("http_tests", *HTTP_FLAGS, *SMALL_PLATFORM), TESTS / "http_tests.c")
+
+
+@unittest.skipUnless(os.name == "posix", "a fake compiler in sh")
+class BuildTests(unittest.TestCase):
+    def test_a_hung_build_fails_its_test_quickly_naming_it(self):
+        # As zig was seen to, two runs of the tests at once: a compiler that never ends.
+        with tempfile.TemporaryDirectory() as folder:
+            fake, child = Path(folder) / "cc", Path(folder) / "child"
+            fake.write_text(f"#!/bin/sh\nsleep 300 &\necho $! > {child}\nsleep 300\n", encoding="utf-8")
+            fake.chmod(0o755)
+            started = time.monotonic()
+            with mock.patch(f"{__name__}.BUILD_TIMEOUT", 1), self.assertRaises(AssertionError) as raised:
+                build([str(fake)], ["-o", str(Path(folder) / "x")], "core_tests")
+            self.assertLess(time.monotonic() - started, 10)   # the first try stopped, not each sanitizer's
+            self.assertIn("building core_tests: still running after 1 s", str(raised.exception))
+            self.assertTrue(ended_within(int(child.read_text(encoding="utf-8"))))   # what it started too
+
+    def test_its_tries_share_one_time_limit(self):
+        # Each try that fails slowly takes from the next's time: never past
+        # BUILD_TIMEOUT in all, nor so tests/run.py's limit.
+        with tempfile.TemporaryDirectory() as folder:
+            fake, tries = Path(folder) / "cc", Path(folder) / "tries"
+            fake.write_text(f"#!/bin/sh\necho try >> {tries}\nsleep 1\nexit 1\n", encoding="utf-8")
+            fake.chmod(0o755)
+            started = time.monotonic()
+            # Three tries of 1 s each, in 2.5 s: the last stopped part way.
+            with mock.patch(f"{__name__}.BUILD_TIMEOUT", 2.5), self.assertRaises(AssertionError) as raised:
+                build([str(fake)], ["-o", str(Path(folder) / "x")], "core_tests")
+            self.assertLess(time.monotonic() - started, 2.5 + 1.5)
+            self.assertIn("building core_tests: ", str(raised.exception))
+            self.assertGreaterEqual(len(tries.read_text(encoding="utf-8").split()), 2)
+
+    def test_a_tests_builds_share_one_time_limit(self):
+        # As the per-layout test builds once for each layout: the second
+        # build has what the first left of the test's time.
+        with tempfile.TemporaryDirectory() as folder:
+            fake = Path(folder) / "cc"
+            fake.write_text("#!/bin/sh\nsleep 1\n", encoding="utf-8")
+            fake.chmod(0o755)
+            deadline = time.monotonic() + 1.6
+            self.assertEqual(build([str(fake)], [], "first", deadline).returncode, 0)
+            with self.assertRaises(AssertionError) as raised:
+                build([str(fake)], [], "second", deadline)
+            self.assertIn("building second: ", str(raised.exception))
+
+    def test_zigs_cache_is_the_checkouts_own(self):
+        with mock.patch("shutil.which", return_value=None), \
+                mock.patch("importlib.util.find_spec", return_value=object()), mock.patch.dict(os.environ):
+            os.environ.pop("ZIG_GLOBAL_CACHE_DIR", None)
+            self.assertEqual(compiler(), [sys.executable, "-m", "ziglang", "cc"])
+            self.assertEqual(os.environ["ZIG_GLOBAL_CACHE_DIR"], str(ZIG_TESTS))
+            self.assertTrue(ZIG_TESTS.is_dir())   # kept, for the next run
+            os.environ["ZIG_GLOBAL_CACHE_DIR"] = "yours"
+            compiler()
+            self.assertEqual(os.environ["ZIG_GLOBAL_CACHE_DIR"], "yours")
 
 
 class AisPairLayoutsAlikeTests(unittest.TestCase):
