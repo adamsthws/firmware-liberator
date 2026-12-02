@@ -79,6 +79,21 @@ REALM = "Login Required"
 _ASKING: set[str] = set()
 
 
+def same_host(netloc: str, host: str) -> bool:
+    """Whether `netloc` (a URL's, a redirect's) names the address `host` does
+    ("192.0.2.7", "192.0.2.7:8080"): its name and port, an absent port being
+    HTTP's 80 - "192.0.2.7:80" is "192.0.2.7"."""
+    def place(text: str) -> tuple[str, int] | None:
+        split = urllib.parse.urlsplit("//" + text)
+        try:
+            port = split.port
+        except ValueError:
+            return None
+        return (split.hostname or "", port or 80) if split.hostname else None
+    found = place(host)
+    return found is not None and place(netloc) == found
+
+
 class UploadRefused(DeviceError):
     """Tasmota (or its safeboot) took a whole upload and refused it -
     a damaged image, or one too big for its slot. Its page says which, and
@@ -406,7 +421,7 @@ class Device:
             location = urllib.parse.urlsplit(replied.get("Location") or "")
             # Only within the device: its password never goes elsewhere.
             if (status in (301, 302, 303, 307, 308) and location.path
-                    and location.netloc in ("", self.host)
+                    and (not location.netloc or same_host(location.netloc, self.host))
                     and (method == "GET" or status in (301, 302, 303))):
                 target = urllib.parse.urlunsplit(("", "", location.path, location.query, ""))
                 method, body = "GET", None
