@@ -206,6 +206,31 @@ tested only as some `PlanError`, and its limits only past them. With each
 refusal's reason and each limit now tested from both sides, 117 survive,
 mostly in the plans it builds, which the emulator runs whole.
 
+### Waiting for a run on another machine
+
+A suite on another machine - the unit tests, or a fault suite in a tree
+`tools/repo/remote_tree.py` sent there - runs for minutes or hours. Wait for
+it with `tools/repo/wait_until.py`, never a `pgrep -f` loop: the shell ssh
+runs a quoted command in has that command as its own command line, so
+`ssh HOST 'until ! pgrep -f "tests/run.py"; do sleep 15; done'` finds its own
+shell and waits until someone kills it. `wait_until.py` waits on what the run
+leaves - the `.exit` file `remote_tree.py run --detach` writes when its command
+ends, a line in its log, a PID - for at most `--timeout` seconds:
+
+```sh
+tools/repo/remote_tree.py HOST run try --detach -- .venv/bin/python tests/run.py -j 2
+    # output: ~/autoflash-trees/try.runs/WHEN-PID.log
+ssh HOST 'python3 ~/autoflash-trees/try/tools/repo/wait_until.py --timeout 1800 \
+    exists ~/autoflash-trees/try.runs/WHEN-PID.log.exit && cat ~/autoflash-trees/try.runs/WHEN-PID.log.exit'
+```
+
+Its `gone --match REGEX` leaves out itself, the shells it runs in and other
+waits, so it can name a process by its command line safely (another shell
+holding REGEX still counts, such as the one another wait was started in);
+`line FILE REGEX` prints the
+line it waited for. `--help` lists the rest, and the exit statuses: 1 is a
+time-out, which says what it was still waiting for.
+
 ## Linters
 
 ```sh
