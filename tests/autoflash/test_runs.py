@@ -119,7 +119,8 @@ class RunFilingTests(unittest.TestCase):
         key = base64.b64encode(bytes(range(32))).decode()
         # The flags win, each kept out of the log under its label.
         private = mock.Mock()
-        with mock.patch.object(output, "private", private):
+        with mock.patch.object(output, "private", private), \
+                mock.patch.object(credentials, "web_password", return_value="env-tas"):
             ctx = context.Context(args(web_password="tas-pw", esphome_ota_password="esp-pw",
                                               esphome_web_user="admin", esphome_web_password="web-pw",
                                               esphome_api_key=key))
@@ -130,14 +131,19 @@ class RunFilingTests(unittest.TestCase):
         private.assert_any_call("web-pw", "esphome-web-password")
         private.assert_any_call(key, "esphome-api-key")
         # With no flag, the environment (credentials) is the fallback.
-        with mock.patch.object(credentials, "get",
-                               side_effect={"AUTOFLASH_TASMOTA_PASSWORD": "env-tas",
-                                            "AUTOFLASH_ESPHOME_OTA_PASSWORD": "env-esp",
-                                            "AUTOFLASH_ESPHOME_WEB_USER": "env-admin",
-                                            "AUTOFLASH_ESPHOME_WEB_PASSWORD": "env-web",
-                                            "AUTOFLASH_ESPHOME_API_KEY": key}.get):
+        with mock.patch.object(credentials, "web_password", return_value="env-tas"), \
+                mock.patch.object(credentials, "get",
+                                  side_effect={"AUTOFLASH_ESPHOME_OTA_PASSWORD": "env-esp",
+                                               "AUTOFLASH_ESPHOME_WEB_USER": "env-admin",
+                                               "AUTOFLASH_ESPHOME_WEB_PASSWORD": "env-web",
+                                               "AUTOFLASH_ESPHOME_API_KEY": key}.get):
             ctx = context.Context(args())
         self.assertEqual((ctx.web_password, ctx.esphome_password), ("env-tas", "env-esp"))
+        # The web password's neutral name over its earlier one; the flag over both.
+        with mock.patch.dict(credentials.os.environ, {"AUTOFLASH_TASMOTA_PASSWORD": "env-tas",
+                                                      "AUTOFLASH_WEB_PASSWORD": "env-web-pw"}):
+            self.assertEqual(context.Context(args()).web_password, "env-web-pw")
+            self.assertEqual(context.Context(args(web_password="tas-pw")).web_password, "tas-pw")
         self.assertEqual((ctx.esphome_login, ctx.esphome_key), (("env-admin", "env-web"), bytes(range(32))))
         # A web login is both, or none; a key is one, or the run is refused at once.
         self.assertIsNone(context.Context(args(esphome_web_password="web-pw")).esphome_login)

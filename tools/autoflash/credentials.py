@@ -29,8 +29,12 @@ KEYS = {
     # no password given means an open network.
     "AUTOFLASH_WIFI_SSID": "wifi-name",
     "AUTOFLASH_WIFI_PASSWORD": "wifi-password",
-    # Only for a device on Tasmota with a web password, or on ESPHome with an
-    # update password, a web login or an API encryption key.
+    # Only for a device on Tasmota or OpenBeken with a web password, or on
+    # ESPHome with an update password, a web login or an API encryption key.
+    # The web password goes by either name: AUTOFLASH_TASMOTA_PASSWORD, from
+    # before OpenBeken had one, as an alias - AUTOFLASH_WEB_PASSWORD wins
+    # where both are given in one place (web_password).
+    "AUTOFLASH_WEB_PASSWORD": "web-password",
     "AUTOFLASH_TASMOTA_PASSWORD": "tasmota-password",
     "AUTOFLASH_ESPHOME_OTA_PASSWORD": "esphome-password",
     "AUTOFLASH_ESPHOME_WEB_USER": None,  # a user name, not a secret
@@ -113,6 +117,21 @@ def load(path: Path | None = None) -> list[str]:
         if label and get(key):
             output.private(get(key), label)
     return sorted(_values)
+
+
+WEB_PASSWORD_NAMES = ("AUTOFLASH_WEB_PASSWORD", "AUTOFLASH_TASMOTA_PASSWORD")
+
+
+def web_password() -> str | None:
+    """The web password given in advance, whatever the firmware: the
+    environment's over the file's, as any name's (get), and in each under
+    its neutral name, else under the alias it had when only Tasmota had one
+    (--web-password, the run's own, wins over both: Context)."""
+    for given in (os.environ, _values):
+        for name in WEB_PASSWORD_NAMES:
+            if given.get(name):
+                return given[name]
+    return None
 
 
 def get(key: str) -> str | None:

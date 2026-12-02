@@ -31,7 +31,7 @@ import secrets
 import socket
 from dataclasses import dataclass
 
-from . import noise
+from . import errors, noise
 
 # Where ESPHome serves it, by chip family (kinds.Kind.family): 3232 on an
 # ESP32; 8266 on an ESP8266, its esp8266 platform's own default; 8892 on
@@ -137,30 +137,35 @@ class Cut(OTAError):
     """The device closed the connection part way: an update cut off."""
 
 
-class NeedsPassword(OTAError):
+class NeedsPassword(OTAError, errors.Locked):
     """ESPHome on the device has an update password (set in Home Assistant, say),
     and none was given, or not the right one."""
 
-    def __init__(self, given: bool) -> None:
-        super().__init__("ESPHome on the device has an update password"
-                         + (", and the one given is not it" if given else ""))
-        self.given = given
+    def __init__(self, given: bool, host: str | None = None) -> None:
+        errors.Locked.__init__(self, errors.ESPHOME_UPDATE_PASSWORD, host, given)
 
 
-class NeedsEncryption(OTAError):
+# What follows either refusal of encrypted updates: the key, or none needed.
+KEY_OR_NONE = "; or remove that encryption: line, re-flash, then try again"
+
+
+class NeedsEncryption(OTAError, errors.Locked):
     """ESPHome on the device takes only encrypted updates (`ota: encryption:`),
     made with its API encryption key, and none was given."""
 
-    def __init__(self) -> None:
-        super().__init__("ESPHome on the device takes only encrypted updates (encryption: under ota: "
-                         "in its ESPHome YAML config), made with its API encryption key")
+    def __init__(self, host: str | None = None) -> None:
+        errors.Locked.__init__(self, errors.ESPHOME_API_KEY, host, message=(
+            "ESPHome on the device takes only encrypted updates (encryption: under ota: in its ESPHome YAML "
+            f"config), made with its API encryption key: {errors.LOCKS[errors.ESPHOME_API_KEY].hint}{KEY_OR_NONE}"))
 
 
-class WrongKey(OTAError):
+class WrongKey(OTAError, errors.Locked):
     """The API encryption key given is not the one ESPHome on the device has."""
 
-    def __init__(self) -> None:
-        super().__init__("the API encryption key given is not the one ESPHome on the device has")
+    def __init__(self, host: str | None = None) -> None:
+        errors.Locked.__init__(self, errors.ESPHOME_API_KEY, host, True, message=(
+            "the API encryption key given is not the one ESPHome on the device has: "
+            f"{errors.LOCKS[errors.ESPHOME_API_KEY].hint}{KEY_OR_NONE}"))
 
 
 @dataclass

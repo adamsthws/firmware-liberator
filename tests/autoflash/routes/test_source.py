@@ -371,7 +371,7 @@ class TasmotaWebPasswordTests(FirmwareSearchCase):
         with mock.patch.object(prompts, "UNATTENDED", True), \
                 mock.patch.object(detect, "identify", return_value="locked"), \
                 mock.patch.object(prompts, "ask_secret") as asked:
-            with self.assertRaisesRegex(errors.Abort, "web password.*--web-password.*AUTOFLASH_TASMOTA_PASSWORD"):
+            with self.assertRaisesRegex(errors.Abort, "web password.*--web-password.*AUTOFLASH_WEB_PASSWORD"):
                 source.find_current_firmware(self.ctx(device_ip="192.0.2.137"))
         asked.assert_not_called()
 
@@ -637,8 +637,8 @@ class EsphomeWebLoginTests(unittest.TestCase):
     def test_unattended_it_stops_saying_what_to_give(self):
         with mock.patch.object(prompts, "UNATTENDED", True), \
                 mock.patch.object(detect, "identify", side_effect=self.identify):
-            with self.assertRaisesRegex(errors.Abort, "web login: give it with --esphome-web-user.*"
-                                        "AUTOFLASH_ESPHOME_WEB_PASSWORD"):
+            with self.assertRaisesRegex(errors.Locked, "web login, which this run was not given: give it with "
+                                        "--esphome-web-user.*AUTOFLASH_ESPHOME_WEB_PASSWORD"):
                 source.find_current_firmware(self.ctx(device_ip="192.0.2.50"))
 
     def test_trying_again_once_it_is_removed_goes_on_without_one(self):
@@ -778,6 +778,34 @@ class ReadoutFirmwareTests(FirmwareSearchCase):
                 mock.patch.object(source, "known_macs", return_value={"12:34:56:ab:cd:ef"}), \
                 mock.patch.object(source, "RESTART_GRACE", 0.0):   # not waited for as restarting
             self.assertNotEqual(source.find_current_firmware(self.ctx(device_ip="192.0.2.137")), "untemplated")
+
+
+class OpenBekenWebPasswordTests(FirmwareSearchCase):
+    """A device on OpenBeken with a web password, as a Tasmota with one: asked
+    for it where someone can type it, then found as what it is; stopped,
+    saying what to give, where nobody can."""
+
+    def found(self, ctx):
+        answers = {None: "openbeken-locked", "made-up-pw-1": "openbeken"}
+        asked = []
+        with mock.patch.object(detect, "identify", side_effect=lambda host, password=None, **_: answers[password]), \
+                mock.patch.object(unlock, "ask_openbeken_password",
+                                  side_effect=lambda ctx, host: asked.append(host) or
+                                  setattr(ctx, "web_password", "made-up-pw-1")), \
+                mock.patch.object(detect, "openbeken_device", side_effect=lambda host, timeout=3.0, password=None:
+                                  detect.Found(host, answers[password], kind="sonoff-s61")):
+            return source.find_current_firmware(ctx), asked
+
+    def test_a_device_given_by_address_is_asked_for_it_then_found(self):
+        running, asked = self.found(self.ctx(device_ip="192.0.2.137"))
+        self.assertEqual((running, asked), ("openbeken", ["192.0.2.137"]))
+        self.assertEqual(source.adopt_device.call_args.args[1].kind, "sonoff-s61")
+
+    def test_unattended_it_stops_saying_what_to_give(self):
+        with mock.patch.object(prompts, "UNATTENDED", True):
+            with self.assertRaisesRegex(errors.Locked, "OpenBeken on the device at 192.0.2.137 has a web password, "
+                                        "which this run was not given: give it with --web-password"):
+                self.found(self.ctx(device_ip="192.0.2.137"))
 
 
 class InstallerFoundTests(FirmwareSearchCase):

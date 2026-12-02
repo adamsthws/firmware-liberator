@@ -8,7 +8,7 @@ import unittest
 import urllib.error
 from unittest import mock
 
-from tools.autoflash import detect, output, restart
+from tools.autoflash import detect, errors, output, restart
 from tools.autoflash import device as device_module
 from tools.autoflash.device import Device as RealDevice
 
@@ -286,8 +286,48 @@ class RestartTests(unittest.TestCase):
                 if version != "5.0.0":
                     self.assertNotIn("POST", [method for method, _ in device.asked])
 
+    def test_one_wanting_its_web_password_says_so_at_once(self):
+        # A Tasmota or an OpenBeken whose web password the run was not given
+        # (or not the right one): nothing restarts it without, so said, not
+        # taken for one with no way to restart.
+        for running, secret in (("locked", errors.TASMOTA_WEB_PASSWORD),
+                                ("openbeken-locked", errors.OPENBEKEN_WEB_PASSWORD)):
+            for password in (None, "not-it-3"):
+                with self.subTest(running, password=password), \
+                        mock.patch.object(detect, "identify", return_value=running) as identified, \
+                        mock.patch.object(restart, "ask") as asked, \
+                        mock.patch.object(restart.openbeken, "restart") as rebooted:
+                    with self.assertRaises(errors.Locked) as refused:
+                        restart.restart("192.0.2.77", password=password)
+                    self.assertEqual((refused.exception.secret, refused.exception.host, refused.exception.given),
+                                     (secret, "192.0.2.77", password is not None))
+                    identified.assert_called_once_with("192.0.2.77", password=password)
+                    asked.assert_not_called()
+                    rebooted.assert_not_called()
+
+    def test_the_runs_password_goes_only_to_a_tasmota_that_asks_for_one(self):
+        # identify says "tasmota" of one without a web password and of one
+        # given its own alike: the password goes only to the one that asks.
+        for wants in (False, True):
+            with self.subTest(wants=wants), mock.patch.object(detect, "identify", return_value="tasmota"), \
+                    mock.patch.object(restart, "restart_tasmota", return_value=True) as restarted, \
+                    mock.patch.object(restart, "Device") as made:
+                made.return_value.wants_password.return_value = wants
+                self.assertTrue(restart.restart("192.0.2.77", password="made-up-pw-1"))
+                self.assertEqual(made.call_args_list[0], mock.call("192.0.2.77", timeout=10))
+                if wants:
+                    self.assertEqual(made.call_args_list[1:],
+                                     [mock.call("192.0.2.77", timeout=10, password="made-up-pw-1")])
+                else:
+                    self.assertEqual(len(made.call_args_list), 1)
+                restarted.assert_called_once()
+
+    def test_the_restart_set_of_locks_is_detects_less_esphome(self):
+        self.assertEqual(restart.LOCKED, {"locked", "openbeken-locked"})
+
     def test_sonoff_and_nothing_are_left_alone(self):
-        for running in ("sonoff", "esphome", None):
+        # ESPHome, its web login or not, has no restart here.
+        for running in ("sonoff", "esphome", "esphome-login", None):
             with self.subTest(running), mock.patch.object(detect, "identify", return_value=running), \
                     mock.patch.object(restart, "ask") as asked:
                 self.assertFalse(restart.restart("192.0.2.77"))

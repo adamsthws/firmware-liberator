@@ -7,10 +7,19 @@ reads flash as raw bytes (the S61 build reads the whole 4 MB), and POST
 /api/flash/<start> writes whole sectors from the download slot's start on
 (write_flash, which checks them).  Every
 address and command goes to a device that has already answered as OpenBeken.
+
+An OpenBeken with a web password (its Config > WiFi page's "Enable web
+authentication", user admin) refuses every /api/ request without it: a 401
+with its own realm (REALM), which no other firmware's says. Each request is
+then sent again with the password use_password gave for its address - only
+then, so it goes to nothing else that answers there - and raises
+NeedsPassword where none was given or not the right one, so nothing waits on
+a device that will never answer.
 """
 
 from __future__ import annotations
 
+import base64
 import http.client
 import json
 import time
@@ -19,7 +28,7 @@ import urllib.parse
 import urllib.request
 from typing import Any
 
-from . import kinds
+from . import errors, kinds
 
 PORT = 80
 # One request per 16 KiB, paced: the device's HTTP server is single-threaded and
@@ -52,8 +61,97 @@ def _url(host: str, path: str) -> str:
     return f"http://{host}:{PORT}{path}" if ":" not in host else f"http://{host}{path}"
 
 
+# What OpenBeken's refusal for want of its web password names itself
+# (http_basic_auth.c): Tasmota's and ESPHome's say "Login Required".
+REALM = "OpenBeken HTTP Server"
+# Its web user: always this one, as Tasmota's; a web password is all that is set.
+USER = "admin"
+# The web password given for each address (use_password): sent only to what
+# refuses a request there as OpenBeken (_open).
+_PASSWORDS: dict[str, str] = {}
+# The addresses whose last request without it was refused as OpenBeken's: a
+# flash write sent at once with it (_open's `refused`), its read just before
+# having been refused so. Any other answer there takes the address off.
+_REFUSING: set[str] = set()
+
+
+def use_password(host: str, password: str | None) -> None:
+    """Give OpenBeken at `host` this web password, sent with a request there
+    only where OpenBeken refuses it without (_open); None, none."""
+    if password:
+        _PASSWORDS[host] = password
+    else:
+        _PASSWORDS.pop(host, None)
+        _REFUSING.discard(host)
+
+
+class NeedsPassword(errors.Locked):
+    """OpenBeken refused a request for want of its web password: none was
+    given (use_password), or not the right one."""
+
+    def __init__(self, host: str, given: bool) -> None:
+        super().__init__(errors.OPENBEKEN_WEB_PASSWORD, host, given)
+
+
+def wants_password(exc: urllib.error.HTTPError) -> bool:
+    """Whether `exc` is OpenBeken's refusal for want of its web password."""
+    return exc.code == 401 and REALM in (exc.headers.get("WWW-Authenticate") or "")
+
+
+class _Redirects(urllib.request.HTTPRedirectHandler):
+    """Redirects followed as urllib follows them, but its web password not
+    taken along to another address: urllib's own copies every header."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        followed = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if followed is not None and urllib.parse.urlsplit(newurl).netloc != urllib.parse.urlsplit(req.full_url).netloc:
+            followed.remove_header("Authorization")
+        return followed
+
+
+# urlopen's own opener but for its redirects (_Redirects).
+_OPENER = urllib.request.build_opener(_Redirects)
+
+
+def _open(host: str, request: urllib.request.Request | str, timeout: float, *, refused: bool = False):
+    """urlopen(request); where OpenBeken at `host` refuses it for want of its
+    web password, sent again with the one given for `host` (use_password) -
+    so the password goes only to what refuses as OpenBeken, not to whatever
+    answers at an address once OpenBeken's - and NeedsPassword where none was
+    given, or that one is refused too.  `refused`: sent with it at once where
+    the address's last request without it was refused so (_REFUSING) - a
+    flash write, whose read just before was, and whose sectors are not sent
+    twice."""
+    if isinstance(request, str):
+        request = urllib.request.Request(request)
+    password = _PASSWORDS.get(host)
+    if not (refused and password and host in _REFUSING):
+        try:
+            reply = _OPENER.open(request, timeout=timeout)
+        except urllib.error.HTTPError as exc:
+            if not wants_password(exc):
+                _REFUSING.discard(host)
+                raise
+            exc.close()
+            _REFUSING.add(host)
+            if not password:
+                raise NeedsPassword(host, False) from None
+        else:
+            _REFUSING.discard(host)
+            return reply
+    token = base64.b64encode(f"{USER}:{password}".encode("utf-8")).decode("ascii")
+    request.add_header("Authorization", f"Basic {token}")
+    try:
+        return _OPENER.open(request, timeout=timeout)
+    except urllib.error.HTTPError as exc:
+        if wants_password(exc):
+            exc.close()
+            raise NeedsPassword(host, True) from None
+        raise
+
+
 def _get(host: str, path: str, timeout: float) -> bytes:
-    with urllib.request.urlopen(_url(host, path), timeout=timeout) as reply:
+    with _open(host, _url(host, path), timeout) as reply:
         return reply.read()
 
 
@@ -134,7 +232,12 @@ def calibration_state(host: str, timeout: float = 4.0) -> str | None:
 
 
 def is_openbeken(host: str, timeout: float = 4.0) -> bool:
-    return info(host, timeout) is not None
+    """Whether OpenBeken answers at `host`: one that wants its web password
+    too, which only OpenBeken asks for as it does."""
+    try:
+        return info(host, timeout) is not None
+    except NeedsPassword:
+        return True
 
 
 def version(found: dict[str, Any]) -> str:
@@ -170,7 +273,7 @@ def _command(host: str, text: str, timeout: float) -> str:
     request = urllib.request.Request(_url(host, "/api/cmnd"), data=text.encode("utf-8"), method="POST",
                                      headers={"Content-Type": "text/plain"})
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as reply:
+        with _open(host, request, timeout) as reply:
             body = reply.read().decode("utf-8", "replace")
     except urllib.error.HTTPError as exc:
         body = exc.read().decode("utf-8", "replace")
@@ -235,7 +338,10 @@ def write_flash(host: str, start: int, data: bytes, *, timeout: float = 30.0) ->
         request = urllib.request.Request(_url(host, f"/api/flash/{start:x}"), data=data, method="POST",
                                          headers={"Content-Type": "application/octet-stream"})
         try:
-            with urllib.request.urlopen(request, timeout=timeout) as reply:
+            # Sent with the web password at once where the read just above was
+            # refused for want of it (_open's `refused`): that read is what
+            # tells, so it must stay just before - its sectors not sent twice.
+            with _open(host, request, timeout, refused=True) as reply:
                 reply.read()
         except NO_ANSWER:
             pass   # read back, and tried again
@@ -254,7 +360,8 @@ def restart(host: str, wait: float = RESTART_WAIT) -> bool:
     `wait` seconds: its uptime back below what it was, or answering again
     after it stopped. Its uptime alone missed a device that had only just
     restarted - its bootloader refusing an image - which had been up for
-    less than it takes to start and join the Wi-Fi again."""
+    less than it takes to start and join the Wi-Fi again.  NeedsPassword at
+    once where it wants its web password: read as gone, it was waited out."""
     before = (info(host) or {}).get("uptime_s")
     try:
         command(host, "reboot", timeout=5.0)

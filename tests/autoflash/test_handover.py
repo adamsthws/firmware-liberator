@@ -119,9 +119,10 @@ class LostUpdateTests(unittest.TestCase):
     def test_the_time_sending_leaves_out_the_time_a_question_took(self):
         # For the report: how long the device was busy, not the person.
         with mock.patch.object(handover.time, "monotonic", side_effect=[0.0, 100.0, 112.34]), \
-                mock.patch.object(handover.unlock, "ask_esphome_password"):
+                mock.patch.object(handover.unlock, "ask") as ask:
             self.send(handover.esphome_ota.NeedsPassword(False), None)
         self.assertEqual(self.took, 12.3)
+        self.assertEqual(ask.call_args.args[1].secret, handover.errors.ESPHOME_UPDATE_PASSWORD)
 
 
 class SentAsUpdateTests(unittest.TestCase):

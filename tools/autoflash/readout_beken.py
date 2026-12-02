@@ -34,7 +34,7 @@ from typing import Any, TYPE_CHECKING
 from tools.autoflash import firewall, hostsys, openbeken, output, records, prompts, readout_device, safety_locks
 from tools.autoflash.anonymise import Taken
 from tools.autoflash.device import Gone
-from tools.autoflash.errors import Abort, NothingWritten, StoppedPartWay
+from tools.autoflash.errors import Abort, Locked, NothingWritten, StoppedPartWay
 from tools.autoflash.readout_device import REPLACED, STATE_KEY, Read
 from tools.autoflash.routes import arrival
 from tools.autoflash.routes.beken import images, onward
@@ -196,6 +196,8 @@ def _poll(ctx: Context, look, wait: float):
     import tools.autoflash.join as join
     try:
         return join.wait_for(ctx, look, "the readout firmware on your Wi-Fi", timeout=wait)
+    except Locked:
+        raise   # wanting a password: said at once, not waited out again
     except Abort as exc:
         raise arrival.NotBack from exc
 

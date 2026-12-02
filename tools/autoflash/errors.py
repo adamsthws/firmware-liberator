@@ -9,6 +9,7 @@ import re
 import socket
 import ssl
 import urllib.error
+from dataclasses import dataclass
 
 
 class Abort(RuntimeError):
@@ -58,6 +59,65 @@ class Finished(NothingWritten):
     def __init__(self, message: str = "", code: int = 0) -> None:
         super().__init__(message)
         self.code = code
+
+
+# The secrets a device can want before it does as asked, by what Locked.secret
+# calls them: each firmware's, said and given as Lock says, and asked for in
+# one place (unlock.ask).
+TASMOTA_WEB_PASSWORD = "tasmota-web-password"
+OPENBEKEN_WEB_PASSWORD = "openbeken-web-password"
+ESPHOME_UPDATE_PASSWORD = "esphome-update-password"
+ESPHOME_WEB_LOGIN = "esphome-web-login"
+ESPHOME_API_KEY = "esphome-api-key"
+
+# How a web password is given, Tasmota's and OpenBeken's alike: each has the
+# one user, admin, and the one password.
+WEB_PASSWORD_HINT = "give it with --web-password, or as AUTOFLASH_WEB_PASSWORD in .env or the environment"
+
+
+@dataclass(frozen=True)
+class Lock:
+    """A secret as the person knows it: whose (`firmware`), what it is called
+    (`what`), and how a run is given it (`hint`)."""
+    firmware: str
+    what: str
+    hint: str
+
+
+LOCKS = {
+    TASMOTA_WEB_PASSWORD: Lock("Tasmota", "web password", WEB_PASSWORD_HINT),
+    OPENBEKEN_WEB_PASSWORD: Lock("OpenBeken", "web password", WEB_PASSWORD_HINT),
+    ESPHOME_UPDATE_PASSWORD: Lock("ESPHome", "update password", "give it with --esphome-ota-password, or as "
+                                  "AUTOFLASH_ESPHOME_OTA_PASSWORD in .env or the environment"),
+    ESPHOME_WEB_LOGIN: Lock("ESPHome", "web login", "give it with --esphome-web-user and --esphome-web-password, "
+                            "or as AUTOFLASH_ESPHOME_WEB_USER and AUTOFLASH_ESPHOME_WEB_PASSWORD in .env or the "
+                            "environment"),
+    ESPHOME_API_KEY: Lock("ESPHome", "API encryption key", "give it with --esphome-api-key, or as "
+                          "AUTOFLASH_ESPHOME_API_KEY in .env or the environment"),
+}
+
+
+class Locked(Abort):
+    """The device refused for want of a secret (`secret`, one of LOCKS) that
+    the run was not given, or (`given`) not the right one: whatever the
+    firmware, the one error a request, a restart or a wait raises at once -
+    waiting brings no password. Attended, the run asks for it and does the
+    step again (unlock.ask, runner); unattended, it stops saying how to give
+    it. `host`: where the device is, where known."""
+    failure = "credentials"
+
+    def __init__(self, secret: str, host: str | None = None, given: bool = False,
+                 message: str | None = None) -> None:
+        lock = LOCKS[secret]
+        where = f" at {host}" if host else ""
+        super().__init__(message or (f"{lock.firmware} on the device{where} has {article(lock.what)} {lock.what}, "
+                                     + ("and the one given is not it" if given else "which this run was not given")
+                                     + f": {lock.hint}"))
+        self.secret, self.host, self.given = secret, host, given
+
+
+def article(word: str) -> str:
+    return "an" if word[:1].lower() in "aeiou" else "a"
 
 
 class GoBack(Exception):

@@ -530,7 +530,8 @@ def _main() -> int:
                         "number with the country code (+44 7700 900123)")
     parser.add_argument("--web-user", help="Tasmota web username, for a Tasmota built with another than admin")
     parser.add_argument("--web-password",
-                        help="the device's Tasmota web password, if it has one (asked for otherwise; never stored)")
+                        help="the device's Tasmota or OpenBeken web password, if it has one (asked for otherwise; "
+                        "never stored); in .env or the environment, AUTOFLASH_WEB_PASSWORD")
     parser.add_argument("--esphome-ota-password",
                         help="the device's ESPHome OTA update password, if it has one (asked for otherwise; never stored)")
     parser.add_argument("--esphome-web-user",

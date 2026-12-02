@@ -240,7 +240,7 @@ class ServeToDeviceTests(unittest.TestCase):
         self.unstick.assert_called_once()
         self.assertEqual(len(self.fetches), 1)
         # Explained under the stage's line while it lasts, as a busy Tasmota's wait is.
-        self.assertIn("the last run's fetch", self.working.call_args.args[0])
+        self.assertIn("a fetch asked for before", self.working.call_args.args[0])
         self.assertEqual(self.working.call_args.kwargs, {"wait": "fetch-under-way"})
 
     def test_a_fetch_openbeken_would_not_start_restarts_it_and_asks_again(self):

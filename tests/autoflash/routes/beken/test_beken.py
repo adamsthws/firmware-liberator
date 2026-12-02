@@ -99,6 +99,7 @@ def a_context(tmp, **inputs):
         run.set_input(key, value)
     return SimpleNamespace(state=run, dry_run=False, finder=SimpleNamespace(poll=lambda: None),
                            esphome_password=None, esphome_key=None, esphome_firmware=None,
+                           web_password=None, esphome_login=None,
                            args=SimpleNamespace(no_backup=False), consented=True,
                            listen_ip=lambda: "192.0.2.2", email=lambda: "owner@example.com",
                            ewelink_env=lambda: {"EWELINK_PASSWORD": "pw"}, ewelink=mock.sentinel.account, account_device=None,

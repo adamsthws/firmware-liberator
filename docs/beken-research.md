@@ -825,6 +825,44 @@ Each has a fix offered upstream: [#2309](https://github.com/openshwprojects/Open
 [#2311](https://github.com/openshwprojects/OpenBK7231T_App/pull/2311), each tested in the emulator on OpenBeken's
 `main` with and without it.
 
+### OpenBeken's web password
+
+OpenBeken can be given a web password: its Config page's "Configure WiFi &
+Web" sets one with "Enable web authentication" (`/cfg_wifi_set`, five
+characters at least), its user always `admin`, as Tasmota's is. Read in its
+source at the pinned commit (`http_basic_auth.c`, `rest_interface.c`,
+`new_http.c`) and seen in the Beken emulator on this project's S61 build:
+
+- **It holds at once.** Set alone, it restarts nothing - the page schedules
+  a restart only for a Wi-Fi change - and the next request was refused.
+- **Every request without it is refused, and nothing is run.** `/api/info`
+  was seen answering `401` with `WWW-Authenticate: Basic realm="OpenBeken
+  HTTP Server"` and no body; `/api/cmnd`, `/api/flash` and every page are
+  refused alike, by the same check before each (read in the source).
+  Tasmota's and ESPHome's pages ask in the realm "Login Required", so the
+  realm tells OpenBeken's refusal apart (`openbeken.REALM`): the tool sends
+  the password only to an address that refused so, as it sends Tasmota's
+  only to a Tasmota that asked. With `Authorization: Basic` for `admin` and
+  the password, every request is answered as before - Tasmota's `/cm` too,
+  which the tool reads the Wi-Fi signal through.
+- **In safe mode it may let everything through**, where flag 44 (`HTTP
+  disable auth in safe mode`) is set. Read in the source only.
+
+Before, the tool read the refusal as no answer: a locked OpenBeken was not
+found as one on the network, and `openbeken.restart` took it for a device
+restarting and waited out `RESTART_WAIT`. Each request now raises
+`openbeken.NeedsPassword`, one of the `errors.Locked` every firmware's
+refusal is, at once; the device is found locked, its password asked for
+(or given with `--web-password`), and each request it refuses without it
+sent again with it - only such a one, so whatever answers at that address
+otherwise later is sent none. A flash write goes with it at once where the
+read just before it was refused so, its sectors not sent twice. Seen in
+the emulator: identified as locked, a restart and the runner's step each
+stopped within a second saying how to give it, the password asked (a wrong
+one refused on the device first) and the restart done again, an unattended
+run without it stopping before anything was done, and one given it
+converting the device from OpenBeken to ESPHome.
+
 ### ESPHome releasing the address it keeps
 
 In the fault suite's long router outages an emulated S61 on ESPHome

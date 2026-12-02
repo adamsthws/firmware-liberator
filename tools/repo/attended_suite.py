@@ -276,9 +276,11 @@ NOT_EVERYWHERE: dict[str, tuple[tuple[str, ...], str]] = {
                                                    "firmware a device runs is left out of the choices - and only "
                                                    "an S60 runs Tasmota"),
     "device-password": (("conversion", "espressif"), "a Tasmota web password or a locked ESPHome is set first by "
-                                                     "prep, in the S60's emulator alone; OpenBeken has no web "
-                                                     "password, and a readout of a converted device sends it "
-                                                     "nothing"),
+                                                     "prep, in the S60's emulator alone (ONE_FAMILY_KEYS); "
+                                                     "OpenBeken's web password, which an S61 would need set the "
+                                                     "same way, is tried in the Beken emulator outside the suite "
+                                                     "(docs/beken-research.md), and a readout of a converted "
+                                                     "device sends it nothing"),
     "sudo-asked-again": (("espressif",), "the S61's emulated computer has no sudo (bekensim-emu.Dockerfile), so it "
                                          "is never asked for"),
     "wifi-typed": (("conversion", "espressif"), "an S61's Wi-Fi details are typed whether --wifi is given or not "

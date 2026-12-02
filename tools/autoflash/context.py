@@ -96,9 +96,10 @@ class Context:
             self.remember_email(args.email)
         if args.web_user:
             self.state.set_input("web_user", args.web_user)
-        # The device's Tasmota web password, if it has one: given, or asked for
-        # when it is found wanting one (ask_web_password). Held in memory only.
-        self.web_password = args.web_password or credentials.get("AUTOFLASH_TASMOTA_PASSWORD")
+        # The device's Tasmota or OpenBeken web password, if it has one: given,
+        # or asked for when it is found wanting one (ask_web_password,
+        # ask_openbeken_password). Held in memory only.
+        self.web_password = args.web_password or credentials.web_password()
         output.private(self.web_password, "tasmota-password")
         # The same for ESPHome's update password (ask_esphome_password); its
         # web login (ask_esphome_login), user name and password; and its API

@@ -16,7 +16,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable, TYPE_CHECKING, TypeVar
 
-from tools.autoflash import account, detect, hostsys, output, prompts, records
+from tools.autoflash import account, detect, hostsys, output, prompts, records, unlock
 from tools.autoflash.errors import Abort, GoBack
 from tools.checks.waits import wait_until
 from tools.ewelink import relay as ewelink_relay
@@ -335,7 +335,7 @@ def sonoff_answers(ctx: Context, host: str) -> bool:
     else, answering as nothing this tool knows, by the device at that hardware
     address answering through eWeLink, as no other firmware it runs can. For a
     wait that must not take a device starting another firmware for Sonoff's."""
-    running = detect.identify(host, timeout=3.0)
+    running = unlock.identify(ctx, host)
     if running is not None:
         return running == "sonoff"
     seen = hostsys.mac_of(host)
@@ -358,7 +358,7 @@ def still_on_sonoff(ctx: Context) -> bool | None:
     not said on the screen: what the run does with it says."""
     with output.working("Checking whether Sonoff's firmware still answers"):
         host = ctx.finder.poll() or ctx.state.input("device_ip")
-        running = detect.identify(host, timeout=3.0) if host else None
+        running = unlock.identify(ctx, host) if host else None
         found, why = None, "eWeLink not signed in to in this run"
         if running == "sonoff":
             found, why = True, "on your Wi-Fi"
@@ -420,9 +420,9 @@ def wait_for_sonoff(ctx: Context, leaving: tuple[str, ...] = (), wait: float = S
             # take some 18 s with the device down, and all through it and the
             # pause between looks: one back within them is seen all the same.
             started_again(host)
-            running = meanwhile(host, lambda at=host: detect.identify(at, timeout=3.0)) if host else None
+            running = meanwhile(host, lambda at=host: unlock.identify(ctx, at)) if host else None
             started_again(host)
-            if running in leaving:
+            if detect.among(running, leaving):   # one with a web password too
                 unknown = None
                 output.progress(f"the device still runs the firmware it is leaving... "
                                 f"{own_time() - started:.0f}s")
@@ -460,7 +460,7 @@ def wait_for_sonoff(ctx: Context, leaving: tuple[str, ...] = (), wait: float = S
             return found
         output.progress_clear()
         host = ctx.state.input("device_ip")
-        if host and detect.identify(host, timeout=3.0) in leaving:
+        if host and detect.among(unlock.identify(ctx, host), leaving):
             raise Abort("the device still answers as the firmware it was to leave: Sonoff's firmware was not "
                         "installed. Try again, and it is sent again")
         if seen is not None and not reached:

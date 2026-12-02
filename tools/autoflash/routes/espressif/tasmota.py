@@ -110,6 +110,8 @@ def safeboot_up(ctx: Context, started: float, *, within: float,
             device = ctx.device
             try:
                 version = device.firmware_version()
+            except NeedsPassword:
+                raise   # back, asking for a password: said, not waited out
             except (DeviceError, OSError):
                 version = ""
             if "safeboot" in version.lower() or (not version and device.is_safeboot()):
@@ -222,7 +224,7 @@ def step_tasmota_back(ctx: Context) -> dict[str, Any]:
             break
         except detect.Unreadable:  # just started, too busy to say its template
             time.sleep(5)
-        except detect.Locked:
+        except detect.NeedsPassword:
             unlock.ask_web_password(ctx, ctx.device.host)
     if not found or found[0] != "tasmota":
         raise Abort("official Tasmota is back on the device, with its settings, but it is not set up as "
@@ -300,6 +302,8 @@ def tasmota_started_again(ctx: Context) -> bool:
     while time.monotonic() - started < TASMOTA_START_WAIT:
         try:
             version = ctx.device.firmware_version() or ""
+        except NeedsPassword:
+            raise
         except (DeviceError, OSError):
             version = ""
         if version and "safeboot" not in version.lower():
@@ -381,6 +385,8 @@ def official_started(ctx: Context) -> str | None:
         if address:
             try:
                 version = ctx.device.firmware_version()
+            except NeedsPassword:
+                raise
             except (DeviceError, OSError):
                 version = ""
             if version and "safeboot" not in version.lower():

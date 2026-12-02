@@ -25,6 +25,29 @@ class CredentialsFileTests(unittest.TestCase):
             path.write_text(textwrap.dedent(text), encoding="utf-8")
             return credentials.load(path)
 
+    def test_the_web_password_goes_by_either_name_its_neutral_one_winning(self):
+        # AUTOFLASH_WEB_PASSWORD, for Tasmota's or OpenBeken's; its earlier
+        # name, AUTOFLASH_TASMOTA_PASSWORD, still read, and kept out of the log.
+        with mock.patch.object(output, "private") as private:
+            self.load("AUTOFLASH_TASMOTA_PASSWORD=made-up-pw-1\n")
+        self.assertEqual(credentials.web_password(), "made-up-pw-1")
+        private.assert_any_call("made-up-pw-1", "tasmota-password")
+        credentials._values.clear()
+        with mock.patch.object(output, "private") as private:
+            self.load("AUTOFLASH_TASMOTA_PASSWORD=made-up-pw-1\nAUTOFLASH_WEB_PASSWORD=made-up-pw-2\n")
+        self.assertEqual(credentials.web_password(), "made-up-pw-2")
+        private.assert_any_call("made-up-pw-2", "web-password")
+        # As any name: the environment's over the file's, under either name,
+        # the neutral name first in each.
+        os.environ["AUTOFLASH_TASMOTA_PASSWORD"] = "made-up-pw-3"
+        self.assertEqual(credentials.web_password(), "made-up-pw-3")
+        os.environ["AUTOFLASH_WEB_PASSWORD"] = "made-up-pw-4"
+        self.assertEqual(credentials.web_password(), "made-up-pw-4")
+        del os.environ["AUTOFLASH_WEB_PASSWORD"], os.environ["AUTOFLASH_TASMOTA_PASSWORD"]
+        self.assertEqual(credentials.web_password(), "made-up-pw-2")
+        credentials._values.clear()
+        self.assertIsNone(credentials.web_password())
+
     def test_shell_style_lines_are_read(self):
         given = self.load("""
             # the account

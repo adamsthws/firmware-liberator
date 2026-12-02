@@ -12,8 +12,7 @@ import time
 from types import ModuleType
 from typing import TYPE_CHECKING
 
-from tools.autoflash import detect, esphome, hostsys, kinds, output, records, prompts, run_record, runs, unlock
-from tools.autoflash.device import PASSWORD_HINT
+from tools.autoflash import detect, errors, esphome, hostsys, kinds, output, records, prompts, run_record, runs, unlock
 from tools.autoflash.errors import Abort, NothingWritten
 from tools.autoflash.routes.beken import source as beken_source
 from tools.autoflash.routes.espressif import source as espressif_source
@@ -41,11 +40,9 @@ def find_current_firmware(ctx: Context) -> str:
     given = ctx.state.input("device_ip")
     if given:
         running = identify_once_restarted(ctx, given)
-        if running == "locked":
-            unlock.ask_web_password(ctx, given)
-            running = unlock.identify(ctx, given)
-        elif running == "esphome-login":
-            unlock.ask_esphome_login(ctx, given)
+        locked = unlock.refusal(ctx, running, given)
+        if locked is not None:
+            unlock.ask(ctx, locked)
             running = unlock.identify(ctx, given)
         mover = running == "mover"
         if running in ("mover", "startup", "hub"):
@@ -57,7 +54,7 @@ def find_current_firmware(ctx: Context) -> str:
             running = "untemplated"
         if running in ("openbeken", "interim"):
             # Its kind is its import module's to say, as the search finds it.
-            found = detect.openbeken_device(given)
+            found = detect.openbeken_device(given, password=ctx.web_password)
             if not found or found.firmware != running:
                 raise Abort(f"the device at {given} did not say twice alike what it runs: try again")
             found.mac = mac
@@ -92,6 +89,9 @@ def find_current_firmware(ctx: Context) -> str:
 
     def search() -> list[detect.Found]:
         try:
+            # The web password goes to any neighbour that asks for one as
+            # Tasmota or OpenBeken (detect._ask_neighbours): so a device of
+            # yours already converted, with one, is found.
             return detect.converted_devices(hostsys.local_ip_towards("192.0.2.1"), others=lan,
                                           known_macs=known, password=ctx.web_password,
                                           esphome_login=ctx.esphome_login)
@@ -113,9 +113,9 @@ def find_current_firmware(ctx: Context) -> str:
             while not open_ones(found) and time.monotonic() - started < RESTART_GRACE:
                 time.sleep(5)
                 found = search()
-    # A Tasmota with a web password, or an ESPHome with a web login, says
-    # whether it is a device this tool converts only once given it: offered,
-    # and it asked for if chosen, when someone can type it.
+    # A Tasmota or an OpenBeken with a web password, or an ESPHome with a web
+    # login, says whether it is a device this tool converts only once given
+    # it: offered, and it asked for if chosen, when someone can type it.
     locked = [device for device in found if device.firmware in unlock.LOCKED]
     found = open_ones(found)
     if locked and prompts.UNATTENDED:
@@ -123,13 +123,13 @@ def find_current_firmware(ctx: Context) -> str:
         if ours and not found:
             # A device this computer converted: the one the run is for, surely.
             raise Abort(unlock.locked_out(ctx, ours[0]))
-        for kind, given, what, hint in (("locked", ctx.web_password, "password", PASSWORD_HINT),
-                                        ("esphome-login", ctx.esphome_login, "login", unlock.ESPHOME_LOGIN_HINT)):
+        for kind, secret in detect.LOCKED_SECRETS.items():
             hosts = [device.host for device in locked if device.firmware == kind]
             if hosts:
-                output.tell(f"    Left out, for its web {what}{' (not the one given)' if given else ''}: "
-                     f"the {'Tasmota' if kind == 'locked' else 'ESPHome'} at {', '.join(hosts)}. "
-                     f"If it is the device, {hint}.")
+                lock = errors.LOCKS[secret]
+                given = unlock.refusal(ctx, kind, hosts[0]).given
+                output.tell(f"    Left out, for its {lock.what}{' (not the one given)' if given else ''}: "
+                     f"the {lock.firmware} at {', '.join(hosts)}. If it is the device, {lock.hint}.")
         locked = []
     if not found and not locked:
         return "sonoff"
@@ -217,8 +217,9 @@ def esphome_safe_mode(ctx: Context, running: str) -> str:
     started = time.monotonic()
     while time.monotonic() - started < ESPHOME_SAFE_MODE_WAIT:
         found = unlock.identify(ctx, host)
-        if found == "esphome-login":
-            unlock.ask_esphome_login(ctx, host)
+        locked = unlock.refusal(ctx, found, host)
+        if locked is not None:
+            unlock.ask(ctx, locked)
             found = unlock.identify(ctx, host)
         if found == "esphome":
             output.say(f"    ESPHome answered after {time.monotonic() - started:.0f}s.")
@@ -402,7 +403,7 @@ def tasmota_kind(ctx: Context, host: str) -> str:
     network search reads it (detect.tasmota)."""
     try:
         said = detect.tasmota(host, password=getattr(ctx, "web_password", None))
-    except (detect.Unreadable, detect.Locked):
+    except (detect.Unreadable, detect.NeedsPassword):
         said = None
     if not said or said[0] != "tasmota" or not said[2]:
         raise Abort(f"the device at {host} did not say twice alike what it runs: try again")

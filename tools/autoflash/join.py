@@ -10,6 +10,7 @@ from typing import Any, Callable, NamedTuple, TYPE_CHECKING
 
 from tools.autoflash import (
     device,
+    errors,
     esphome,
     hostsys,
     interrupt,
@@ -549,6 +550,8 @@ def set_up_through_own_network(ctx: Context, what: str, check: Callable[[str], A
         try:
             wait_for(ctx, check, what, timeout=300.0)
             return ssid, password
+        except errors.Locked:
+            raise   # it wants a secret (its safeboot's web password, say): no Wi-Fi details bring that
         except Abort:
             if round_ == 2 or prompts.UNATTENDED:
                 raise Abort(f"{what} did not join '{ssid}' with the details sent through its own "

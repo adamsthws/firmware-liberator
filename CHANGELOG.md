@@ -457,6 +457,19 @@ check.
   defaults send what was sent before, but for the POWCT's energy: every 6
   seconds, where it was every 2. The overload still acts on each reading, and
   the energy totals still count each, sent or not.
+- A device that turns the tool away for want of a password part way through a
+  run - Tasmota's or OpenBeken's web password, or ESPHome's update password,
+  web login or API encryption key - is reported at once, whatever its
+  firmware, rather than waited for until a restart or a wait for it ran out:
+  the tool asks for the password and does that stage again, and an unattended
+  run stops there, saying how to give it.
+- An OpenBeken with a web password ("Enable web authentication") is asked for
+  it, as a Tasmota with one is. Before, the tool took it for a device that
+  did not answer. Give it in advance with `--web-password` or
+  `AUTOFLASH_WEB_PASSWORD`, as Tasmota's: the new name for either firmware's
+  web password. `AUTOFLASH_TASMOTA_PASSWORD` still works: `--web-password`
+  wins over either, then the environment over `.env`, and in each
+  `AUTOFLASH_WEB_PASSWORD` over `AUTOFLASH_TASMOTA_PASSWORD`.
 
 ## 3.3.0
 

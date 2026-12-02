@@ -94,6 +94,9 @@ def wait_for_esphome(ctx: Context, wait: float) -> dict[str, Any]:
         own_network = join.OwnNetworkWatch(names.esphome_networks(ctx))
         while time.monotonic() - started < wait:
             host = ctx.state.input("device_ip")
+            # Not a lock to ask for (errors.Locked), a page wanting a web
+            # login: this project's ESPHome has none, so one that does is
+            # not it - what the device ran before, still there.
             if esphome.is_esphome(host):
                 seen = time.monotonic() - started
                 output.say(f"    ESPHome answered at {host} after {seen:.0f}s.")

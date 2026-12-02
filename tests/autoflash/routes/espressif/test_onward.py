@@ -681,6 +681,16 @@ class ESPHomeUpdateTests(RouteTestCase):
             with self.assertRaisesRegex(errors.Abort, "API encryption key, and the one given is not it"):
                 self.replacing(esphome.ApiLocked(wrong=True))
 
+    def test_a_key_given_and_refused_again_says_so_here_not_as_the_updates(self):
+        # The key typed, the device refuses it all the same: this option's
+        # need, said - never an ApiLocked left to be asked for as the update's key.
+        with mock.patch.object(unlock, "ask_esphome_key", return_value=True) as asked:
+            with self.assertRaisesRegex(errors.Abort, "needs the device's API encryption key") as stopped:
+                self.replacing(esphome.ApiLocked(host="192.0.2.50"))   # before and after the key alike
+        self.assertNotIsInstance(stopped.exception, errors.Locked)
+        asked.assert_called_once()
+        self.assertEqual(asked.call_args.kwargs, {"wifi": True})
+
     def test_not_agreeing_stops_before_anything_is_recorded(self):
         with self.assertRaises(prompts.Declined):
             self.replacing(self.ours("1.6.0", built=self.OWN), word=False)

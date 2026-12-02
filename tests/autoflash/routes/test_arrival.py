@@ -296,6 +296,16 @@ class BackOnSonoffTests(unittest.TestCase):
                 records.remember_device(MAC, ewelink_id="1001234abc")
             return arrival.wait_for_sonoff(ctx, wait=wait, leaving=kwargs.get("leaving", ()))
 
+    def test_an_openbeken_with_a_web_password_is_still_the_firmware_it_is_leaving(self):
+        # Without the run's password it says only "openbeken-locked": still
+        # OpenBeken, so Sonoff's firmware was not installed - not a wait out
+        # for something unknown.
+        with tempfile.TemporaryDirectory() as tmp:
+            ctx = a_context(tmp, device_ip="192.0.2.50")
+            with self.assertRaisesRegex(errors.Abort, "still answers as the firmware it was to leave"):
+                self.back(ctx, tmp, running="openbeken-locked", devices=None, ewelink_id=False,
+                          leaving=("openbeken", "esphome", "installer"))
+
     def espressif(self, tmp):
         ctx = a_context(tmp, device_ip="192.0.2.50")
         ctx.state.set_input("device_kind", kinds.SONOFF_S60.key)
@@ -363,7 +373,7 @@ class BackOnSonoffTests(unittest.TestCase):
             since = time.monotonic() - began[0] if began else -1.0
             return not 0.05 <= since <= 0.45
 
-        def identify(_host, timeout=3.0):
+        def identify(_host, timeout=3.0, **_secrets):
             if not began:
                 began.append(time.monotonic())
                 time.sleep(0.6)

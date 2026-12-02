@@ -32,6 +32,19 @@ class EvidenceInstalledTests(unittest.TestCase):
     def test_a_run_from_openbeken_to_esphome_still_on_openbeken_did_not_take_it(self):
         self.assertIs(self.judge("openbeken", firmware="esphome", source="openbeken"), False)
 
+    def test_an_openbeken_with_a_web_password_is_still_openbeken(self):
+        # Without the run's password it says only "openbeken-locked": still
+        # the firmware a run to ESPHome left, and the one a run from ESPHome
+        # put on - and the run's password, where it has one, goes with the ask.
+        self.assertIs(self.judge("openbeken-locked", firmware="esphome", source="openbeken"), False)
+        self.assertIs(self.judge("openbeken-locked", firmware="openbeken", source="esphome"), True)
+        with tempfile.TemporaryDirectory() as tmp:
+            ctx = a_context(tmp, firmware="esphome", source="openbeken")
+            ctx.web_password = "made-up-pw-1"
+            with mock.patch.object(detect, "identify", return_value="openbeken") as asked:
+                self.assertIs(evidence.evidence_installed(ctx)[0], False)
+            asked.assert_called_once_with("127.0.0.1", password="made-up-pw-1", esphome_login=None)
+
     def test_a_run_carried_on_from_the_installer_still_on_it_did_not_take_it(self):
         for firmware in ("esphome", "openbeken", "sonoff"):
             with self.subTest(firmware=firmware):
