@@ -12,7 +12,7 @@ a device added later gets all of it by including the same files.
 | [`wifi-esp32.yaml`](wifi-esp32.yaml) | The network to start on, from the placeholders the conversion tool writes into the image | by every Espressif device |
 | [`wifi-bk72xx.yaml`](wifi-bk72xx.yaml) | The network to start on, from the stock firmware's store, read with [`ef40.h`](ef40.h) | by every Beken device |
 | [`relay.yaml`](relay.yaml) | A relay's power-on state (`Off`, `On`, `Last state`), its state written to flash as it switches, and its countdown | once for each relay |
-| [`meter-report.yaml`](meter-report.yaml) | How often a meter's readings are sent: substitutions for its voltage, current and power and for the files below, which the owner's own config can set | once by each device with a meter |
+| [`meter-report.yaml`](meter-report.yaml) | How often a meter's readings are sent: substitutions for its voltage, current and power and for the files below, which the owner's own config can set, and when a relay of the device last switched (`meter_switched_at`), after which every reading is sent for 12 s | once by each device with a meter |
 | [`energy-totals.yaml`](energy-totals.yaml) | A meter's daily, monthly, yearly and total energy, kept through restarts and updates | once for each meter channel |
 | [`overload.yaml`](overload.yaml) | The relay switched off when its load stays over a threshold the owner sets | once for each meter that measures its relay's own load |
 | [`derived-power.yaml`](derived-power.yaml) | A meter's apparent power, reactive power and power factor, worked out every 2 s from its voltage, current and power | once for each meter channel |
@@ -56,7 +56,12 @@ power is sent.
 
 Each voltage, current and power a meter's platform gives ends its filters with
 the one `meter-report.yaml` names, after any calibration and averaging: sent at
-once on a change past its delta, else once its interval has passed. They are
+once on a change past its delta, else once its interval has passed (a minute),
+and always for 12 s after a relay of the device switches: a third branch sends
+each reading while `millis() - meter_switched_at` is under the window. Each
+relay switch of a device with a meter sets `meter_switched_at`, in its own
+`on_state`, not through `relay.yaml`, which a device with no meter also
+includes and which has no such global to set. They are
 nested in the platform, where neither `!extend` nor a shared file can reach
 them, so each device's config holds the filter itself.
 

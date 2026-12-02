@@ -24,16 +24,16 @@ READING_SETTLE = 6.0
 # window (3.3 W, one BL0937 pulse at 106 W, then 0 W, seen in the Beken fault
 # suite), so the gap is one window and more; and Sonoff's S61 firmware 100 W
 # until about 5 s after a switch off in the emulator, and 4 s on a chip
-# (inferred: docs/beken-research.md). ESPHome's default sends such a 3.3 W
-# at once, as past its 5 W delta of the 100 W before, but not the 0 W after it
-# (within 5 W of it): that waits for the interval, whose clock a change the
-# delta sends does not start again, so it sends the first reading 10 to 12 s
-# after the last the interval sent: up to 14 s after the switch. READING_MOST
-# of 16 s asks last 15 s after. A device whose first reading shows the switch
-# is read once. A load under 5 W switched on shows no change until the
-# interval sends one, after the unsure check below has stopped: the switch is
-# then seen by the voltage, as a device with nothing plugged in is.
-READING_GAP, READING_MOST = 3.0, 16.0
+# (inferred: docs/beken-research.md). ESPHome sends such a 3.3 W at once, as
+# past its 5 W delta of the 100 W before, and the 0 W after it, within the
+# delta, as every reading is sent for 12 s after a relay switches
+# (devices/shared-esphome/meter-report.yaml): the meter has it by about 5 s
+# after the switch, so the first reading, at READING_SETTLE (6 s), shows it.
+# READING_MOST of 12 s asks last 12 s after: for the slower devices above, and
+# not for ESPHome, whose interval, a minute, would otherwise be what sends the
+# 0 W. A device whose first reading shows the switch is read once. A load
+# under 5 W switched on is sent in the same window, so it is seen as any other.
+READING_GAP, READING_MOST = 3.0, 12.0
 # How many times a reading is asked for again when nothing read in the check
 # says the meter can show the switch: no load seen drawn, no voltage seen
 # dead - a device with nothing plugged in, its meter perhaps on the live side,

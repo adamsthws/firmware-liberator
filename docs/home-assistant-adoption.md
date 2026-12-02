@@ -141,15 +141,16 @@ config from release 4.0.0 on reads them, so on an earlier one change the `@v` in
 
 Their defaults, in
 [`meter-report.yaml`](../devices/shared-esphome/meter-report.yaml), send a
-steady voltage, current or power every 10 or 12 seconds (an S61's voltage and
-current, new every 8 seconds, every 16), a change past its delta at once, and
-the energy every minute. That is some 7,200 to 8,600 rows a day for each of the
-voltage, current and power, and a load switching on or off is still sent as it
-happens.
+steady voltage, current or power every 60 or 62 seconds (an S61's voltage and
+current, new every 8 seconds, every 64), a change past its delta at once,
+every reading for 12 seconds after the relay switches, and the energy every
+minute. That is some 1,400 rows a day for each of the voltage, current and
+power (an S61's voltage and current: 1,350), and a load switching on or off is
+still sent as it happens.
 
 | Substitution | Default | What it does |
 |---|---|---|
-| `meter_report_interval` | `10s` | How long a voltage, current or power goes unsent: the first reading once this long has passed since the last one it sent. A change a delta sends in between does not start it again. The power factor sent is the average over it. Readings come every 2 seconds, so `10s` sends one every 10 or 12 seconds, and `9900ms` one every 10. |
+| `meter_report_interval` | `60s` | How long a voltage, current or power goes unsent: the first reading once this long has passed since the last one it sent. A change a delta sends in between does not start it again. The power factor sent is the average over it. Readings come every 2 seconds, so `60s` sends one every 60 or 62 seconds, and `59900ms` one every 60. |
 | `power_report_delta` | `"5"` | A power that has moved further than this from the last one a delta sent is sent at once, in W (VA and var for apparent and reactive power). |
 | `current_report_delta` | `"0.02"` | The same for a current, in A. |
 | `voltage_report_delta` | `"2"` | The same for the voltage, in V. |
@@ -164,11 +165,19 @@ A delta of `"0"` sends every change, which is every reading, as the last digits
 of a real reading change each time. Raise the deltas, or the interval, to send
 less: with only `meter_report_interval: 30s` set, a steady load sends each
 reading every 30 or 32 seconds, and a change past a delta still goes at once.
-A change smaller than a delta waits for the interval: a lamp of under 5 W
-switched on is shown up to 12 seconds later, and a load switching off can leave
-a last power of under 5 W shown for as long. Each reading sent is one the
-meter gave, never an average over the interval, and stays within twice its
-delta of the meter's last.
+A change smaller than a delta waits for the interval, except right after the
+relay switches: a switch is sent at once, and so is every reading for the 8
+seconds after it. That catches what a delta cannot: a load switching off often
+gives one small last reading (3.3 W, say) before the 0 W, and the 0 W is within
+5 W of it; and a lamp of under 5 W switched on moves under 5 W. Both are shown
+within seconds, not up to a minute later. A change smaller than a delta that
+no switch caused, such as a standby load drifting by 1 W, waits for the
+interval. The deltas are in watts, amps and volts, not a percentage, because
+a standby load's readings jump about by a larger share of themselves than
+they move
+([what a real S60 read](../devices/sonoff-s60/esphome.md#a-standby-load-on-a-real-s60)).
+Each reading sent is one the meter gave, never an average over the interval,
+and stays within twice its delta of the meter's last.
 
 The overload switches the relay off on every 2-second reading (on an S60 or
 POW Elite, the average of the meter's readings over those 2 seconds), sent or
@@ -177,8 +186,8 @@ no energy of its own, works its energy out from every 2-second reading of the
 power too, sent or not, so its energy is the same at any interval. The
 apparent power, reactive power and power factor an adopted device works out are
 the one exception: they are worked out from the voltage, current and power as
-sent, so a load switching on by less than a delta is seen by them up to an
-interval late.
+sent, so a load changing by less than a delta, other than by a switch, is seen
+by them up to an interval late.
 Every entity keeps its name, so Home Assistant keeps its history.
 
 Your changes stay when you move to a newer release. If one of them refers to

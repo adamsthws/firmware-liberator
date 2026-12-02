@@ -78,10 +78,18 @@ switch:
     platform: gpio
     name: "Relay"
     pin: GPIO27
+    # Every reading is sent for a few seconds after a switch
+    # (devices/shared-esphome/meter-report.yaml).
+    on_state:
+      - lambda: id(meter_switched_at) = millis();
   - id: relay_2
     platform: gpio
     name: "Relay 2"
     pin: GPIO14
+    # Every reading is sent for a few seconds after a switch
+    # (devices/shared-esphome/meter-report.yaml).
+    on_state:
+      - lambda: id(meter_switched_at) = millis();
 
 binary_sensor:
   - platform: gpio
@@ -130,6 +138,9 @@ sensor:
         - or:
             - throttle: ${meter_report_interval}
             - delta: ${voltage_report_delta}
+            - lambda: |-
+                if (millis() - id(meter_switched_at) < ${meter_switch_window_ms}) return x;
+                return {};
     current_1:
       name: "Current 1"
       id: current_1
@@ -137,6 +148,9 @@ sensor:
         - or:
             - throttle: ${meter_report_interval}
             - delta: ${current_report_delta}
+            - lambda: |-
+                if (millis() - id(meter_switched_at) < ${meter_switch_window_ms}) return x;
+                return {};
     current_2:
       name: "Current 2"
       id: current_2
@@ -144,6 +158,9 @@ sensor:
         - or:
             - throttle: ${meter_report_interval}
             - delta: ${current_report_delta}
+            - lambda: |-
+                if (millis() - id(meter_switched_at) < ${meter_switch_window_ms}) return x;
+                return {};
     active_power_1:
       name: "Power 1"
       id: power_1
@@ -161,6 +178,9 @@ sensor:
         - or:
             - throttle: ${meter_report_interval}
             - delta: ${power_report_delta}
+            - lambda: |-
+                if (millis() - id(meter_switched_at) < ${meter_switch_window_ms}) return x;
+                return {};
     active_power_2:
       name: "Power 2"
       id: power_2
@@ -178,6 +198,9 @@ sensor:
         - or:
             - throttle: ${meter_report_interval}
             - delta: ${power_report_delta}
+            - lambda: |-
+                if (millis() - id(meter_switched_at) < ${meter_switch_window_ms}) return x;
+                return {};
 
   # Every reading of the power, sent or not, for the energy below to add up
   # (devices/shared-esphome/meter-report.yaml). Nothing publishes them:

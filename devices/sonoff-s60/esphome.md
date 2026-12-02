@@ -59,11 +59,32 @@ three start again at midnight, on the first of the month and on 1 January.
 
 It reads its meter every 2 seconds, as every device with a meter does, each
 reading the average of the meter's 40 readings in those 2 seconds. By default
-it sends a steady voltage, current and power every 10 or 12 seconds, a change
-past 5 W, 0.02 A or 2 V at once, `Energy` and the daily, monthly, yearly and
+it sends a steady voltage, current and power every 60 or 62 seconds, a change
+past 5 W, 0.02 A or 2 V at once, every reading for 12 seconds after the relay
+switches (so a switch, and the last small reading and the 0 W after a switch
+off, are shown within seconds), `Energy` and the daily, monthly, yearly and
 total energy every minute. You can send them more or less often from
 your own config
 ([how](../../docs/home-assistant-adoption.md#sending-meter-readings-less-often)).
+
+### A standby load on a real S60
+
+Seen 2026-12-02 on a real S60 running the published ESPHome build (1 s
+averages then), with about 1 W of standby load on it (two other devices on
+standby): over 60 s of its web page's event stream, 66 readings a second
+apart, its `Power` read in jumps, 0, 0, 2.2, 0.27, 0, 0, 1.7,
+0.81, 0, 0, 1.97, 0.76 ..., anywhere from 0 to 2.47 W, the voltage 242.8 to
+245.7 V and the current 0. A delta of 50% would send about two readings in
+three of these, as each is half or double the one before; that is why the
+deltas are absolute (5 W, 0.02 A, 2 V), so a standby load is sent by the
+interval alone. It is also why a switch is caught by the relay's own trigger,
+not by a relative delta: a load of this size switching on or off moves less
+than any delta but more than a relative one. Every reading is sent for 8
+seconds after the relay switches (`meter_switched_at`,
+[`meter-report.yaml`](../shared-esphome/meter-report.yaml)): the 2 s average
+holding the switch comes up to 3 s after it and the next whole one up to 2 s
+later, so 8 s holds both, with room. Seen on a real device, the readings; the
+window's length is worked out from the averages, not measured there.
 
 ## Adopted into Home Assistant
 

@@ -42,10 +42,14 @@ SHARED_ONLY = {
 
 def report_filter(kind: str, indent: int) -> str:
     """The last filter of a reading sent as meter-report.yaml says: at once on
-    a change past its delta, else once its interval has passed."""
+    a change past its delta, else once its interval has passed, and always
+    for a few seconds after a relay switches."""
     pad = " " * indent
     return (f"{pad}- or:\n{pad}    - throttle: ${{meter_report_interval}}\n"
-            f"{pad}    - delta: ${{{kind}_report_delta}}\n")
+            f"{pad}    - delta: ${{{kind}_report_delta}}\n"
+            f"{pad}    - lambda: |-\n"
+            f"{pad}        if (millis() - id(meter_switched_at) < ${{meter_switch_window_ms}}) return x;\n"
+            f"{pad}        return {{}};\n")
 
 
 def readings(config: str) -> dict[str, str]:
@@ -233,17 +237,45 @@ class MeterTests(unittest.TestCase):
                     self.assertEqual(re.findall(r"(?m)^    update_interval: (\S+)$", meter.group(2)), ["2s"])
                     self.assertNotIn("throttle_average", meter.group(2))
 
-    def test_its_defaults_are_10_s_the_deltas_5_w_0_02_a_2_v_and_the_energy_every_minute(self):
-        # 10s: a throttle passes a reading once the interval has passed since
-        # the last, and a 2 s reading can come a little early, so one every 10
-        # or 12 s. The deltas are past what a steady load's readings wander
+    def test_its_defaults_are_60_s_the_deltas_5_w_0_02_a_2_v_and_the_energy_every_minute(self):
+        # 60s: a throttle passes a reading once the interval has passed since
+        # the last, and a 2 s reading can come a little early, so one every 60
+        # or 62 s. The deltas are past what a steady load's readings wander
         # and under a load switching (5 W, 0.02 A, 2 V), so it is sent at
         # once. 1s and "1e9" give back every 2 s reading.
         shared = (SHARED / "meter-report.yaml").read_text(encoding="utf-8")
         self.assertEqual(re.findall(r"(?m)^  (\w+): (.+)$", shared),
-                         [("meter_report_interval", "10s"), ("power_report_delta", '"5"'),
+                         [("meter_report_interval", "60s"), ("power_report_delta", '"5"'),
                           ("current_report_delta", '"0.02"'), ("voltage_report_delta", '"2"'),
-                          ("energy_report_interval", "60s")])
+                          ("energy_report_interval", "60s"), ("meter_switch_window_ms", '"12000"')])
+
+    def test_the_window_after_a_switch_is_12_s_and_its_time_a_uint32_from_0(self):
+        # A 2 s average with the switch in it, its timer up to a second off:
+        # 3 s; the next whole one 2 s on: 5 s; an S61's voltage and current,
+        # new every 8 s, the first after a switch skipped: up to 10 s. 12 s.
+        shared = (SHARED / "meter-report.yaml").read_text(encoding="utf-8")
+        self.assertRegex(shared, r'(?m)^  meter_switch_window_ms: "12000"$')
+        self.assertRegex(shared, r"(?ms)^globals:\n(  #.*\n)*  - id: meter_switched_at\n    type: uint32_t\n"
+                                 r'    initial_value: "0"\n')
+
+    def test_every_relay_of_a_meter_device_notes_when_it_switches(self):
+        # Set on every state the relay takes, from the device's own switch,
+        # which a device with no meter has no use for; the motor build's
+        # outputs too, whose motor draws what the cover is moving.
+        motor_build = (ROOT / "devices/sonoff-dualr3/esphome-motor.yaml").read_text(encoding="utf-8")
+        for device, config in [*self.meters().items(), ("sonoff-dualr3 motor", motor_build)]:
+            found = [text for text in switches(config) if re.search(r"id: relay(_2)?\n", text)]
+            with self.subTest(device=device):
+                self.assertEqual(len(found), 2 if device.startswith("sonoff-dualr3") else 1)
+                for text in found:
+                    self.assertIn("    on_state:\n      - lambda: id(meter_switched_at) = millis();\n", text)
+        for device, config in configs().items():
+            if device not in self.meters():
+                included = re.findall(r"\.\./shared-esphome/([\w.-]+)", config)
+                with self.subTest(device=device):
+                    self.assertNotIn("meter_switched_at", config)
+                    for name in included:
+                        self.assertNotIn("meter_switched_at", (SHARED / name).read_text(encoding="utf-8"), name)
 
     def test_every_reading_is_sent_as_meter_report_says_last(self):
         # Last, after any calibration and the CSE7766's average over 2 s.
