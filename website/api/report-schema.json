@@ -456,6 +456,7 @@
               "press-a-key",
               "computer-password",
               "after-ctrl-c",
+              "weak-signal",
               "other",
               null
             ]
@@ -701,6 +702,7 @@
             "press-a-key",
             "computer-password",
             "after-ctrl-c",
+            "weak-signal",
             "other",
             null
           ]

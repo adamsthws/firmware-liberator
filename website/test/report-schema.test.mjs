@@ -53,6 +53,14 @@ test("a readout's report is held to the schema's readout, and agrees with the to
   }
 });
 
+test("a run or readout stopped at the weak signal's question is taken, by its word", () => {
+  const run = changed({ set: { result: "cancelled",
+    stopped: { step: "B1", error: "quit", text: "", crash_site: null, question: "weak-signal" } } });
+  assert.deepEqual(validate(schema, run), []);
+  const readout = changed({ set: { stopped: { step: "read", question: "weak-signal" } } }, "readoutValid");
+  assert.deepEqual(validate(schema.readout, readout), []);
+});
+
 test("a value of the wrong kind is turned away, not thrown on", () => {
   for (const value of [null, [], "report", 1, [fixtures.valid[0]]]) {
     assert.notDeepEqual(validate(schema, value), [], JSON.stringify(value));

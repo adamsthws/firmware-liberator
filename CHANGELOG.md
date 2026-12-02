@@ -23,6 +23,8 @@ check.
   question now offers "Proceed anyway" beside "Stop here", for when you
   cannot move the device nearer an access point. Enter alone stops, and an
   unattended run stops there, as before.
+- A run's report stopped with q or Ctrl-C at that question names it, as
+  `weak-signal`, rather than as `other`.
 - The relay check waits for the meter to show the switch: where a reading
   still shows the state from before it, the meter is read again for a few
   seconds more, rather than the report saying the meter did not change. A

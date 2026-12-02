@@ -98,14 +98,14 @@ TEXT_LIMIT = 200
 QUESTION_WORDS = ("which-account", "ewelink-account", "ewelink-password", "password-refused",
                   "no-supported-device", "which-device", "not-found", "device-address", "which-device-here",
                   "which-readout", "which-firmware", "go-ahead", "press-a-key", "computer-password",
-                  "after-ctrl-c", "other")
+                  "after-ctrl-c", "weak-signal", "other")
 
 
 def questions() -> tuple[tuple[str, str], ...]:
     """Each question QUESTION_WORDS names, as (how it begins as asked or
     named - prompts.stopped_at - and its word), but "other". Named where
     each is asked, in modules that build on this one."""
-    from tools.autoflash import account, context, readout
+    from tools.autoflash import account, context, join, readout
     from tools.autoflash.routes import source
     return (
         (context.WHICH_ACCOUNT, "which-account"),
@@ -124,6 +124,7 @@ def questions() -> tuple[tuple[str, str], ...]:
         (prompts.PRESS_ANY_KEY, "press-a-key"),
         (prompts.SUDO_PASSWORD, "computer-password"),
         (prompts.AFTER_CTRL_C, "after-ctrl-c"),
+        (join.WEAK_SIGNAL_QUESTION, "weak-signal"),
     )
 
 
