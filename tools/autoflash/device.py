@@ -654,17 +654,21 @@ class Device:
         With `within`, given up once that long has passed with every look
         answered on the same boot, none missed: it never went.
 
-        With no boot nor uptime from before (`started_at`, `before`), only an
-        uptime shorter than the wait counts, or, where it says no uptime, its
-        going (Gone: GONE_AFTER looks missed in a row) and answering again -
-        never one look lost, as often the network, nor a low uptime alone, as
-        a device started a moment before the wait has.  Raises NeedsPassword
-        at once: waiting brings no password.
+        With no boot nor uptime from before (`started_at`, `before`): an
+        uptime shorter than the wait by more than a restart could leave it
+        (restarted_since); a look missed and then an uptime shorter than the
+        wait at all - a Tasmota restarted at once answers up a second or two
+        less than the wait, which no device that never went can; or, where it
+        says no uptime, its going (Gone: GONE_AFTER looks missed in a row)
+        and answering again.  Never a look lost alone, as often the network,
+        nor a low uptime alone, as a device started a moment before the wait
+        has.  Raises NeedsPassword at once: waiting brings no password.
         """
         started = time.monotonic()
         deadline = started + timeout
         gone = Gone()
         stayed = True   # every look answered, on the same boot
+        missed = False   # a look missed
         while time.monotonic() < deadline:
             time.sleep(3.0)
             # Read before asking, so a slow answer cannot make the device look
@@ -680,12 +684,16 @@ class Device:
                 continue  # it answered without saying: restarting as it was asked, say
             except (urllib.error.URLError, OSError):
                 gone.seen(False)
-                stayed = False
+                stayed, missed = False, True
                 self._followed()   # back on another address: asked there next
                 continue
             gone.seen(True)
+            # Up for less than the wait by over a second: one that never went
+            # is up for longer, its whole seconds read after `asked`.
+            younger = now is not None and now + 1 < asked - started
             if restarted_since(started, asked, started_at, before, current, now) or (
-                    before is None and started_at is None and now is None and gone.gone):
+                    before is None and started_at is None
+                    and ((younger and missed) or (now is None and gone.gone))):
                 time.sleep(settle)
                 return time.monotonic() - started
             if within is not None and stayed and time.monotonic() - started >= within:
