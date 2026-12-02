@@ -124,7 +124,9 @@ def pending() -> bool:
     return _state["first"] is not None
 
 
-def clear() -> None:
+def forget_first() -> None:
+    """A first Ctrl-C forgotten, as if never pressed: answered at a safe
+    point, or let go with the run that never asked about it."""
     _state["first"] = None
 
 

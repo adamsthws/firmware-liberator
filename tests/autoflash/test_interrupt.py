@@ -21,7 +21,7 @@ class CtrlCLoggedTests(unittest.TestCase):
     def test_the_log_says_so_as_it_arrives_with_the_output_lock_held(self):
         with tempfile.TemporaryDirectory() as directory:
             log = self.begin(directory)
-            self.addCleanup(interrupt.clear)
+            self.addCleanup(interrupt.forget_first)
             held, release = threading.Event(), threading.Event()
 
             def hold():
@@ -43,7 +43,7 @@ class CtrlCLoggedTests(unittest.TestCase):
     def test_lines_either_side_stay_whole(self):
         with tempfile.TemporaryDirectory() as directory:
             log = self.begin(directory)
-            self.addCleanup(interrupt.clear)
+            self.addCleanup(interrupt.forget_first)
             output.log_only("before")
             with mock.patch.object(interrupt, "_say"):
                 interrupt._on_interrupt(signal.SIGINT, None)
@@ -56,7 +56,7 @@ class CtrlCLoggedTests(unittest.TestCase):
     def test_a_log_gone_does_not_stop_the_run(self):
         with tempfile.TemporaryDirectory() as directory:
             log = self.begin(directory)
-            self.addCleanup(interrupt.clear)
+            self.addCleanup(interrupt.forget_first)
             with mock.patch.object(output.os, "open", side_effect=OSError):
                 with mock.patch.object(interrupt, "_say"):
                     interrupt._on_interrupt(signal.SIGINT, None)
@@ -86,7 +86,7 @@ class CtrlCLoggedTests(unittest.TestCase):
 class CtrlCTests(unittest.TestCase):
     def setUp(self):
         self.addCleanup(interrupt._state.update, dict(interrupt._state))
-        interrupt.clear()
+        interrupt.forget_first()
         interrupt._state.update(closed=False, deferring=0, deferred=False, asking=0)
         self.clock = [1000.0]
         patcher = mock.patch.object(interrupt.time, "monotonic", side_effect=lambda: self.clock[0])
@@ -183,11 +183,11 @@ class CtrlCTests(unittest.TestCase):
         interrupt.shown_by(lambda: None)
         self.press()
         interrupt._say.assert_not_called()
-        interrupt.clear()
+        interrupt.forget_first()
         interrupt.shown_by(lambda: "laid out\n")
         self.press()
         interrupt._say.assert_called_once_with("laid out\n")
-        interrupt.clear()
+        interrupt.forget_first()
         interrupt.shown_by(None)   # before a run's output starts: a blank line, then the notice
         self.press()
         interrupt._say.assert_called_with("\n\n ! Are you sure?\n     Press Ctrl-C again within 10 seconds to stop now.\n")
@@ -220,7 +220,7 @@ class NoticeOnScreenTests(unittest.TestCase):
             def isatty(self):
                 return True
 
-        interrupt.clear()
+        interrupt.forget_first()
         interrupt._state.update(asking=0)
         clock = [1000.0]
         screen = Terminal()
@@ -242,7 +242,7 @@ class NoticeOnScreenTests(unittest.TestCase):
                 cleared = screen.getvalue()[len(drawn):]
             finally:
                 output.finish()
-                interrupt.clear()
+                interrupt.forget_first()
         said.assert_not_called()
         self.assertEqual(drawn.count("Stage 2 - Discovering the device"), 5)   # each draw on its own row
         self.assertNotIn("\x1b[2K", drawn)                        # written over, never erased: no flicker
@@ -283,7 +283,7 @@ class NoticeWrittenTests(unittest.TestCase):
                 output._s.live = 0
                 self.assertIsNone(output._notice_text())   # the ticker draws it
             finally:
-                interrupt.clear()
+                interrupt.forget_first()
 
 
 class StageEndTests(unittest.TestCase):
@@ -291,7 +291,7 @@ class StageEndTests(unittest.TestCase):
     countdown that carries on by itself."""
 
     def ask(self, pending, carry_on):
-        interrupt.clear()
+        interrupt.forget_first()
         if pending:
             interrupt._state["first"] = 1.0
         with mock.patch.object(prompts, "countdown_carry_on", return_value=carry_on) as asked, \

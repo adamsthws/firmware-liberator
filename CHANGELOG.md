@@ -333,6 +333,10 @@ check.
   sure?" under the report's line, as it does under a stage's, and takes it
   away when its seconds are up or the report is done. Before, it stayed
   on the screen after the run, among blank rows.
+- That Ctrl-C, not asked about before the run ends, now goes with the run:
+  you are no longer asked about it at "What next", with a countdown of 30
+  seconds first that stayed on the screen above the question. Ctrl-C or q
+  there stops at once, as before.
 - An installer that cannot join your Wi-Fi - WPA3 alone, say - no longer
   says the run carries on through its own network when the firmware you
   chose cannot, or is not known to, join that Wi-Fi either, and the run is

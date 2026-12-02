@@ -71,7 +71,7 @@ class ConsentTests(unittest.TestCase):
 
         def press(prompt):
             interrupt._on_interrupt(signal.SIGINT, None)
-        interrupt.clear()
+        interrupt.forget_first()
         with mock.patch("builtins.input", side_effect=press), mock.patch.object(interrupt, "_say") as said, \
                 self.assertRaises(KeyboardInterrupt):
             prompts.require_word(prompts.CONSENT_WORD)

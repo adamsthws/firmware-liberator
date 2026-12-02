@@ -587,7 +587,7 @@ class CtrlCFirstTests(unittest.TestCase):
 
     def ask(self, kind, *, carry_on=True, unattended=False):
         from tools.autoflash import interrupt
-        self.addCleanup(interrupt.clear)
+        self.addCleanup(interrupt.forget_first)
         interrupt._state["first"] = 1.0   # pressed earlier, not yet asked about
         order = []
         question, answer = self.KINDS[kind]
@@ -1027,7 +1027,7 @@ class StoppedAtTests(unittest.TestCase):
 
     def test_stopped_after_a_ctrl_c_before_a_question_names_the_ctrl_c_not_the_question(self):
         from tools.autoflash import interrupt
-        self.addCleanup(interrupt.clear)
+        self.addCleanup(interrupt.forget_first)
         interrupt._state["first"] = 1.0   # pressed earlier, not yet asked about
         with mock.patch.object(prompts.sys.stdin, "isatty", return_value=True), \
              mock.patch.object(prompts.sys.stdout, "isatty", return_value=True), \

@@ -802,7 +802,7 @@ def ask_after_ctrl_c(why_safe: Sequence[str], carrying_on: str) -> bool:
     stopping is safe: True to carry on, by itself after a countdown, as the
     press may have been a mistake.  `why_safe` says why stopping here loses
     nothing."""
-    interrupt.clear()
+    interrupt.forget_first()
     output.transient_begin()
     section(AFTER_CTRL_C, why_safe)
     with _stops_at(AFTER_CTRL_C):
