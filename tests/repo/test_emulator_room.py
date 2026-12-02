@@ -128,10 +128,15 @@ class CopyCheckoutTests(unittest.TestCase):
         self.assertEqual((self.dest / "new.py").read_text(encoding="utf-8"), "not yet added\n")
 
     def test_neither_emulator_copies_any_other_way(self):
-        for script in ("tools/espressif/emulator/emu.sh", "tools/beken/emulator/beken-emu.sh"):
+        # The bekensim emulators' computers are copied by emulated_computer, which both call.
+        for script, copies in (("tools/espressif/emulator/emu.sh", "copy_checkout"),
+                               ("tools/beken/emulator/beken-emu.sh", "emulated_computer"),
+                               ("tools/espressif/emulator/esp8266/esp8266-emu.sh", "emulated_computer")):
             text = (ROOT / script).read_text(encoding="utf-8")
-            self.assertIn("copy_checkout", text, script)
+            self.assertIn(copies, text, script)
             self.assertNotIn("rsync", text, script)
+        room = (ROOT / "tools/repo/emulator-room.sh").read_text(encoding="utf-8")
+        self.assertIn('copy_checkout "$ROOT" "$WORK"', room.split("emulated_computer() {", 1)[1])
 
     def test_the_windows_vm_copies_only_the_files_git_lists(self):
         # A tar of the whole folder took .claude's worktrees too, and failed

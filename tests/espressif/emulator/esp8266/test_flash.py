@@ -299,6 +299,19 @@ class MainTests(unittest.TestCase):
             self.assertEqual(flash.main(["--stub-device", str(path)]), 0)
         self.assertEqual(json.loads(printed.call_args.args[0])["deviceid"], flash.made_up().deviceid)
 
+    def test_the_stubs_record_names_the_product_of_the_device_it_is_taken_for(self):
+        # As eWeLink names an S20's (esp8266-emu.sh's AUTOFLASH_ESP8266_EMU_FLASH_DEVICE).
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory, mock.patch("builtins.print") as printed:
+            path = Path(directory) / "flash.bin"
+            path.write_bytes(flash.built(donor(), APP))
+            self.assertEqual(flash.main(["--stub-device", str(path), "--device", "sonoff-s20"]), 0)
+            self.assertEqual(json.loads(printed.call_args.args[0])["productModel"], "S20")
+            self.assertEqual(flash.main(["--stub-device", str(path)]), 0)
+            self.assertNotIn("productModel", json.loads(printed.call_args.args[0]))
+            with mock.patch("sys.stderr"):
+                self.assertEqual(flash.main(["--stub-device", str(path), "--device", "no-such-device"]), 2)
+
     def test_it_refuses_the_stubs_record_of_another_instances_flash(self):
         import tempfile
         with tempfile.TemporaryDirectory() as directory, mock.patch("builtins.print") as printed:

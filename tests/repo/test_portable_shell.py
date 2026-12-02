@@ -158,13 +158,21 @@ expect 0 "kept,link," room eval 'printf "kept\0gone\0link\0" | readable_files "$
 expect 0 "" room eval 'NETWORK=net; stop_network_containers'
 expect 0 "docker stop -t 30 abc" cat "$T/calls"
 
-# A script's container started with nothing to add: no terminal, no options.
+# The emulators' container started with nothing to add: no terminal, no options.
 : > "$T/calls"
 expect 0 "" bash -c "set -euo pipefail
+    $(sed -n '/^emulator_container() {/,/^}/p' "$W/tools/repo/emulator-room.sh")
+    ROOT=$T IMAGE=img PATH=$T/bin:\$PATH
+    emulator_container -c pass; true" < /dev/null
+expect 0 "docker run --rm -i --entrypoint python --user" cat "$T/calls"
+# And the Beken emulator's, its tool given no settings.
+: > "$T/calls"
+expect 0 "" bash -c "set -euo pipefail
+    $(sed -n '/^emulator_container() {/,/^}/p' "$W/tools/repo/emulator-room.sh")
     $(sed -n '/^container() {/,/^}/p' "$W/tools/beken/emulator/beken-emu.sh")
     ROOT=$T FIRMWARES=$T/firmwares IMAGE=img PUBLIC_DUMP=dump.bin PATH=$T/bin:\$PATH
     container -c pass; true" < /dev/null
-expect 0 "docker run --rm -i --entrypoint python --user" cat "$T/calls"
+expect 0 "docker run --rm -i --entrypoint python -v $T/firmwares:/opt/beken-emulator/firmwares:ro" cat "$T/calls"
 : > "$T/calls"
 expect 0 "" bash -c "set -euo pipefail
     $(sed -n '/^in_image() {/,/^}/p' "$W/tools/espressif/emulator/esp8266/esp8266-emu.sh")

@@ -214,6 +214,104 @@ emulator_stats_after() {
         >/dev/null 2>&1 &
 }
 
+# device_switch STATE power off|on|cycle, or STATE router off|on [PASSWORD] - a
+# bekensim device's power switch or its home Wi-Fi's router, as its state
+# folder STATE has them for the supervisor that runs it
+# (tools/beken/emulator/device_state.py): the device unplugged, its flash kept;
+# the access point off the air, or on again - with PASSWORD, its password
+# changed, as a router's. `router on` alone is as it began. Both bekensim
+# emulators' (beken-emu.sh, esp8266-emu.sh) power and router commands.
+device_switch() {
+    local state=$1 what=${2:-} how=${3:-}
+    case "$what $how" in
+        "power off"|"power on") echo "$how" > "$state/power" ;;
+        "power cycle") echo off > "$state/power"; sleep 2; echo on > "$state/power" ;;
+        "power "*) echo "power off, on or cycle" >&2; return 2 ;;
+        "router off") echo off > "$state/router" ;;
+        "router on") echo "on${4:+ $4}" > "$state/router" ;;
+        *) echo "router off, or on [PASSWORD]" >&2; return 2 ;;
+    esac
+}
+
+# emulator_container ARGS... - docker run of the bekensim emulators' image
+# ($IMAGE) with ARGS, as both emulators' scripts run it: this checkout at
+# /work, worked in where you are in it, or WORK (a computer's copy) worked in
+# at its top; as your own user, or CONTAINER_USER (the computer's root, which
+# hands over to yours); a terminal when there is one; CONTAINER_OPTIONS, what
+# the caller adds (its mounts and settings, the computer's network). The image
+# has no entrypoint, so python is given unless the caller gave another.
+# exec: a signal to the script (timeout, Ctrl-C) reaches the docker client,
+# which passes it to the container; a child docker would run on, holding the
+# image lock, with the container to be stopped by hand.
+emulator_container() {
+    local tty=() entry=() workdir="/work${PWD#"$ROOT"}"
+    [ -t 0 ] && [ -t 1 ] && tty=(-t)
+    [ -n "${WORK:-}" ] && workdir=/work
+    if [[ " ${CONTAINER_OPTIONS[*]-} " != *" --entrypoint "* ]]; then
+        entry=(--entrypoint python)
+    fi
+    exec docker run --rm -i ${tty[@]+"${tty[@]}"} ${entry[@]+"${entry[@]}"} ${CONTAINER_OPTIONS[@]+"${CONTAINER_OPTIONS[@]}"} \
+        --user "${CONTAINER_USER:-$(id -u):$(id -g)}" -v "${WORK:-$ROOT}:/work" -w "$workdir" "$IMAGE" "$@"
+}
+
+# emulated_computer STATE CA API - a computer on a bekensim device's Wi-Fi, set
+# up for docker run, as both bekensim emulators' computer command runs it
+# (tools/beken/emulator/computer.sh, as root, in their image): its own copy of
+# this checkout, WORK (STATE/work/, refreshed, its captures kept: a device's
+# runs are filed apart from every other's), to mount at /work; and
+# COMPUTER_OPTIONS, docker run's options for it - on the device's network
+# ($NETWORK), the device's stub's CA (CA) trusted, eWeLink that stub
+# (AUTOFLASH_EWELINK_API_BASE, the router), the device's power switch and
+# router to hand (AUTOFLASH_EMULATOR_POWER, AUTOFLASH_EMULATOR_ROUTER), its
+# Wi-Fi following the air (STATE/air/, STATE/joins: computer/bin/wifi). Its
+# readouts go to the API's own code (API 1), in a container beside the device
+# ($DEVICE-api), started with the first computer and gone with the device, so a
+# second computer's readout finds the first's; none with API 0, the readouts
+# kept unsent; or a test server of yours (AUTOFLASH_READOUT_URL). The runs
+# started by hand on it before, not sent yet, are sent, and this one's once its
+# container stops; a suite's are marked (AUTOFLASH_EMU_SUITE, passed in).
+# shellcheck disable=SC2153  # DEVICE and NETWORK are the caller's
+emulated_computer() {
+    local state=$1 ca=$2 api=$3 cid readout_url=""
+    emulator_stats_manual "$state"
+    cid=$(mktemp -u "${TMPDIR:-/tmp}/autoflash-computer.XXXXXX")
+    emulator_stats_after "$state" --cidfile "$cid"
+    WORK=$state/work
+    mkdir -p "$WORK/captures"
+    copy_checkout "$ROOT" "$WORK"
+    # The device's power switch too, so a run can offer to switch it off and on;
+    # and which terminal it is shown in (VS Code's: output.start_at_top).
+    [ -f "$state/power" ] || echo on > "$state/power"
+    [ -f "$state/router" ] || echo on > "$state/router"
+    # A computer starts on the home network: the station hears the device's
+    # own network, and joins it only once this one does (device_state.py follow_air).
+    : > "$state/joins"
+    mkdir -p "$state/air"
+    if [ "$api" = 1 ]; then
+        if docker ps -q --filter "name=^$DEVICE-api\$" | grep -q .; then
+            readout_url=$(local_api_readout_url "$DEVICE-api")
+        else
+            # An offer's files, sent as links, fetched from the stub as from
+            # eWeLink: over its plaintext port on the router, no CA to trust.
+            AUTOFLASH_LOCAL_OTA_BASE=${AUTOFLASH_LOCAL_OTA_BASE:-http://$(home_network_subnet).1} \
+                local_api_start "$DEVICE-api" "$NETWORK" "$state/api" "${AUTOFLASH_API_ENOUGH:-}"
+            local_api_goes_with "$DEVICE" "$DEVICE-api"
+            readout_url=$LOCAL_API_READOUT_URL
+        fi
+    fi
+    readout_url=${AUTOFLASH_READOUT_URL:-$readout_url}
+    # shellcheck disable=SC2034  # read by the script that sourced this
+    COMPUTER_OPTIONS=(--cidfile "$cid" --network "$NETWORK" -v "$ca:/device/ca.crt:ro"
+                      -v "$state/power:/device/power" -e AUTOFLASH_EMULATOR_POWER=/device/power
+                      -v "$state/router:/device/router" -e AUTOFLASH_EMULATOR_ROUTER=/device/router
+                      -v "$state/joins:/device/joins"
+                      -v "$state/air:/device/air:ro" --cap-add NET_ADMIN
+                      -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)"
+                      -e TERM_PROGRAM -e AUTOFLASH_READOUT_URL="$readout_url" -e AUTOFLASH_EMU_SUITE
+                      ${TOOL_HOOKS_ENV[@]+"${TOOL_HOOKS_ENV[@]}"}
+                      -e AUTOFLASH_EWELINK_API_BASE="https://$(home_network_subnet).1" --entrypoint bash)
+}
+
 # wifi_security_kind KIND - KIND, an emulated device's --wifi-security: what
 # its home access point advertises, bekensim's --wifi-security kinds that take
 # the home Wi-Fi's password (wpa2, mixed, wpa3); or why it is not one, status 2.

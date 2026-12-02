@@ -59,8 +59,11 @@ class Device:
     """The device's state folder and what it follows there; the hooks at the
     end are the emulator's (device_bekensim.py)."""
 
-    def __init__(self, state: Path, tap: str, own_tap: str | None = None):
+    def __init__(self, state: Path, tap: str, own_tap: str | None = None, home: tuple[str, str] | None = None):
         self.state, self.tap, self.own_tap = state, tap, own_tap
+        # The home Wi-Fi's name and password as it began: the Beken emulator's
+        # (home_wifi.py), or another's (the ESP8266 emulator's flash.py --home-wifi).
+        self.ssid, self.password = home or (SSID.decode(), PASSWORD.decode())
         self.flash_path = state / "flash.bin"
         self.power_path = state / "power"
         self.router_path = state / "router"
@@ -95,7 +98,7 @@ class Device:
         except OSError:
             words = []
         on = not words or words[0] != "off"
-        return on, (words[1].strip() if on and len(words) > 1 else PASSWORD.decode())
+        return on, (words[1].strip() if on and len(words) > 1 else self.password)
 
     def follow_router(self) -> None:
         """The access point as DIR/router has it, once the boot has it on the
@@ -109,7 +112,7 @@ class Device:
                   flush=True)
         self.switch_router(on, password, self.router_was is not None and on and password != self.router_was[1])
         if on:
-            write(self.air / "home", SSID.decode() + "\n")
+            write(self.air / "home", self.ssid + "\n")
         else:
             (self.air / "home").unlink(missing_ok=True)
         self.router_was = now

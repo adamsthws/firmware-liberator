@@ -90,8 +90,9 @@ SWITCH1 = 160                       # Switch1 .. Switch8: 160 .. 167
 RELAY1 = 224                        # Relay1 .. Relay8: 224 .. 231
 CSE7766_RX = 3104                   # the chip's TX, a UART RX of the SoC
 CSE7761_TX, CSE7761_RX = 7296, 7328  # CSE7761_RX + 1 is the POWCT's
-# The GPIO each slot of a template is for: an ESP32's skips the flash's pins.
-TEMPLATE_GPIOS = {"esp32c3": tuple(range(22)), "esp32": (0, 1, 2, 3, 4, 5, 9, 10, *range(12, 40))}
+# The GPIO each slot of a template is for: an ESP32's and an ESP8266's skip the flash's pins.
+TEMPLATE_GPIOS = {"esp32c3": tuple(range(22)), "esp32": (0, 1, 2, 3, 4, 5, 9, 10, *range(12, 40)),
+                  "esp8266": (0, 1, 2, 3, 4, 5, 9, 10, *range(12, 18))}
 # A current clamp, not a meter in the relay's line: it measures whatever its
 # cable carries, whether or not the relay is on.
 CLAMPS = {"sonoff-powct"}

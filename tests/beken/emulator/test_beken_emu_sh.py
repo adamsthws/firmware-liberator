@@ -21,7 +21,10 @@ IMAGE_SH = ROOT / "tools" / "bekensim" / "image.sh"
 @unittest.skipIf(shutil.which("bash") is None, "no bash")
 class ContainerIsExecedTests(unittest.TestCase):
     def test_docker_runs_as_the_script_itself(self):
-        function = re.search(r"^container\(\) \{.*?^\}", SCRIPT.read_text(encoding="utf-8"), re.S | re.M).group(0)
+        # beken-emu.sh's container, and emulator-room.sh's emulator_container, which runs docker.
+        found = [re.search(rf"^{name}\(\) \{{.*?^\}}", path.read_text(encoding="utf-8"), re.S | re.M).group(0)
+                 for name, path in (("container", SCRIPT), ("emulator_container", ROOT / "tools/repo/emulator-room.sh"))]
+        function = "\n".join(found)
         with tempfile.TemporaryDirectory() as tmp:
             fake = Path(tmp, "docker")
             fake.write_text("#!/bin/sh\necho \"docker pid $$: $*\"\n", encoding="utf-8")

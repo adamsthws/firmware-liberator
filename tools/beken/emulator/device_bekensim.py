@@ -100,8 +100,9 @@ class Control:
 class Device(device_state.Device):
     """device_state.Device's state folder, its device bekensim on a control port."""
 
-    def __init__(self, state: Path, tap: str, own_tap: str | None = None, wifi_security: str | None = None):
-        super().__init__(state, tap, own_tap)
+    def __init__(self, state: Path, tap: str, own_tap: str | None = None, wifi_security: str | None = None,
+                 home: tuple[str, str] | None = None):
+        super().__init__(state, tap, own_tap, home)
         self.hooks_path = state / "hooks.json"
         self.board_path = state / "board.json"
         self.wifi_security = wifi_security   # what the home access point advertises (--wifi-security)
@@ -113,21 +114,30 @@ class Device(device_state.Device):
         """The boot's bekensim, as the device's state has it now."""
         _, password = self.router()
         command = [BEKENSIM, str(self.flash_path), "-chip", "BK7238", "--with-boot", "--only-uart",
-                   "--wifi-peer", "ap", "--wifi-ssid", device_state.SSID.decode(), "--wifi-pass", password,
+                   "--wifi-peer", "ap", "--wifi-ssid", self.ssid, "--wifi-pass", password,
                    "--wifi-mac", HOME_MAC, "--net-tap", self.tap, "--flash-persist",
                    "--net-log", str(self.state / "net.log"), "--control", str(port), "--end-at-reset"]
-        if self.own_tap:
-            command += ["--own-tap", self.own_tap]
-        if self.wifi_security:
-            command += ["--wifi-security", self.wifi_security]
+        command += self.air_and_clock()
         command += ["--hooks", str(self.hooks_path)]
         if self.board_path.exists():
             command += ["--board", str(self.board_path)]
-        if device_state.WALL_CLOCK:
-            command.append("--hold-clock")
         for address in filter(None, os.environ.get("DEVICE_TRACE", "").split(",")):
             command += ["--trace-pc", "0x" + address.removeprefix("0x")]
         return command
+
+    def air_and_clock(self) -> list[str]:
+        """What every chip's bekensim is given alike of the state's: the
+        station on the device's own network (--own-tap), what the home access
+        point advertises (--wifi-security), and the device's time held to the
+        wall's (--hold-clock, device_state.WALL_CLOCK)."""
+        options = []
+        if self.own_tap:
+            options += ["--own-tap", self.own_tap]
+        if self.wifi_security:
+            options += ["--wifi-security", self.wifi_security]
+        if device_state.WALL_CLOCK:
+            options.append("--hold-clock")
+        return options
 
     @property
     def access_points(self) -> access_point.BekensimAccessPoint:
@@ -208,7 +218,7 @@ class Device(device_state.Device):
         """One boot, until the firmware restarts, the power goes off or the
         container stops; the flash kept as it was left (--flash-persist). How
         it ended, as said."""
-        port = free_port()
+        port = self.boot_port()
         self.router_was = self.joins_was = None
         self.air.mkdir(exist_ok=True)
         self.write_hooks()
@@ -245,6 +255,10 @@ class Device(device_state.Device):
         if why == "halted":
             time.sleep(5)   # not round again at once, should it halt at every boot
         return why
+
+    def boot_port(self) -> int:
+        """The control port a boot is given: a free one, named in DIR/control-port."""
+        return free_port()
 
     def device_seconds(self) -> float | None:
         return stub_server.device_time(self.control.ask("status")) if self.control else None
