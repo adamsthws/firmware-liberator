@@ -20,7 +20,6 @@ holds.
 
 from __future__ import annotations
 
-import time
 from dataclasses import dataclass
 from typing import Any, Callable, TYPE_CHECKING, TypeVar
 
@@ -28,6 +27,7 @@ from tools.autoflash import errors, handover, output
 from tools.autoflash.device import UploadRefused
 from tools.autoflash.errors import Abort
 from tools.autoflash.routes.espressif import images
+from tools.checks.waits import wait_until
 
 if TYPE_CHECKING:
     from tools.autoflash.context import Context
@@ -50,6 +50,8 @@ UNCOUNTED_AT_MOST = SENDS - 1
 # after a send (looked_for), the device did not take it: one that did
 # restarts into it within seconds.
 STILL_THERE_AFTER = 60.0
+# How often looked_for looks (seconds).
+LOOK_EVERY = 3.0
 # What looked_for finds where the device answers as what it was sent to,
 # still, STILL_THERE_AFTER on.
 STILL = "still there"
@@ -152,21 +154,19 @@ def looked_for(ctx: Context, answers: Callable[[str | None], T | None], within: 
     STILL_THERE_AFTER into the look; None where it finds neither by then.
     `waiting` is said while it looks. The look after each send of
     until_taken's, on either chip family, and any other for what a device
-    answers as."""
-    began = time.monotonic()
-    try:
-        while True:
-            waited = time.monotonic() - began
-            address = ctx.finder.poll()
-            found = answers(address)
-            if found is not None:
-                return found
-            if still_there and address and waited > STILL_THERE_AFTER and still_there(address):
-                return STILL
-            if waited >= within:
-                return None
+    answers as: a wait_until, as every wait for a device is."""
+    def looked(waited: float) -> T | str | None:
+        address = ctx.finder.poll()
+        found = answers(address)
+        if found is not None:
+            return found
+        if still_there and address and waited > STILL_THERE_AFTER and still_there(address):
+            return STILL
+        if waited < within:
             output.progress(f"{waiting}... {waited:.0f}s")
-            time.sleep(3)
+        return None
+    try:
+        return wait_until(looked, within, LOOK_EVERY)
     finally:
         output.progress_clear()
 

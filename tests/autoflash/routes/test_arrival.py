@@ -294,7 +294,7 @@ class BackOnSonoffTests(unittest.TestCase):
                 mock.patch.object(arrival.time, "monotonic", side_effect=iter(range(50_000, 60_000, 5))):
             if kwargs.get("ewelink_id", True):
                 records.remember_device(MAC, ewelink_id="1001234abc")
-            return arrival.back_on_sonoff(ctx, wait=wait, leaving=kwargs.get("leaving", ()))
+            return arrival.wait_for_sonoff(ctx, wait=wait, leaving=kwargs.get("leaving", ()))
 
     def espressif(self, tmp):
         ctx = a_context(tmp, device_ip="192.0.2.50")
@@ -333,7 +333,7 @@ class BackOnSonoffTests(unittest.TestCase):
                     mock.patch.object(arrival.ewelink_relay, "answers", side_effect=[False, False, False, True]), \
                     mock.patch.object(arrival.prompts, "UNATTENDED", True), queued_turns(100.0):
                 records.remember_device(MAC, ewelink_id="1001234abc")
-                result = arrival.back_on_sonoff(ctx, wait=60)
+                result = arrival.wait_for_sonoff(ctx, wait=60)
             self.assertEqual((result["confirmed_by"], result["seconds"]), ("eWeLink", 30.0))
 
     def test_with_ewelink_out_of_reach_the_wifi_says(self):
@@ -378,7 +378,7 @@ class BackOnSonoffTests(unittest.TestCase):
                     mock.patch.object(arrival, "GOES_WITHIN", 0.02), mock.patch.object(arrival, "GOES_ASKED_EVERY", 0.01), \
                     mock.patch.object(arrival, "SONOFF_LOOK_EVERY", 0.01), \
                     self.assertRaises(errors.GoBack) as back:
-                arrival.back_on_sonoff(ctx, leaving=("installer",), wait=5, sent_by="N4",
+                arrival.wait_for_sonoff(ctx, leaving=("installer",), wait=5, sent_by="N4",
                                        not_taken=arrival.StartedAgain())
             self.assertEqual(back.exception.step, "N4")
 

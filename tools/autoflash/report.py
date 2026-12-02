@@ -19,6 +19,7 @@ from tools.autoflash import (__version__, esphome, hostsys, interrupt, join, kin
                              report_upload, routes, runs, testers)
 from tools.autoflash.device import DeviceError
 from tools.checks.meter_check import as_switched, meter_number, settled, shows_switch
+from tools.checks.waits import wait_until
 from tools.autoflash.runs import ROOT
 from tools.ewelink import relay as ewelink_relay
 from tools.ewelink.get_device_key import CALLS, cloud_turn, own_time
@@ -448,8 +449,9 @@ ONLINE_WAIT = 180.0
 # How long a device on Tasmota, ESPHome or OpenBeken may take to answer again before its
 # relay is checked: one that lost power or its Wi-Fi as the run ended is still
 # starting, or waiting out a router's restart of up to three minutes and then
-# rejoining (seconds).
-ANSWER_WAIT = 240.0
+# rejoining (seconds). ESPHome's relay is asked this often meanwhile, as
+# device.wait_reachable asks Tasmota and OpenBeken.
+ANSWER_WAIT, ANSWER_EVERY = 240.0, 3.0
 
 
 def describe_hardware(switched: bool, restored: bool,
@@ -646,10 +648,10 @@ def check_esphome_hardware(ctx: Context) -> dict[str, str]:
 
     def relay_answers() -> float:
         started = time.monotonic()
-        while (state := esphome.relay(host)) is None:   # still starting, perhaps, or gone
-            if time.monotonic() - started >= ANSWER_WAIT:
-                raise DeviceError(f"{host} did not answer within {ANSWER_WAIT:.0f}s")
-            time.sleep(5)
+        # None while it is still starting, perhaps, or gone.
+        state = wait_until(lambda _waited: esphome.relay(host), ANSWER_WAIT, ANSWER_EVERY)
+        if state is None:
+            raise DeviceError(f"{host} did not answer within {ANSWER_WAIT:.0f}s")
         found["relay"] = state
         return time.monotonic() - started
 

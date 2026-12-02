@@ -4,7 +4,7 @@ on, then looked for again (until_back) - counted for the report; an
 unattended run stops there, saying to.  Where Sonoff's firmware sent the
 image, whether it still answers is looked for first (still_on_sonoff): if it
 does, the image was not installed.  And the check every route back to
-Sonoff's firmware ends with (back_on_sonoff): the device on the Wi-Fi it was
+Sonoff's firmware ends with (wait_for_sonoff): the device on the Wi-Fi it was
 on, and in eWeLink again.
 """
 
@@ -18,6 +18,7 @@ from typing import Any, Callable, TYPE_CHECKING, TypeVar
 
 from tools.autoflash import account, detect, hostsys, output, prompts, records
 from tools.autoflash.errors import Abort, GoBack
+from tools.checks.waits import wait_until
 from tools.ewelink import relay as ewelink_relay
 from tools.ewelink.get_device_key import cloud_turn, own_time
 
@@ -132,12 +133,7 @@ class StartedAgain:
 
     def _goes(self, host: str) -> None:
         """The installer asked at `host` until it has gone, for GOES_WITHIN at most."""
-        began = time.monotonic()
-        while True:
-            self.ask(host)
-            if self.gone or time.monotonic() - began >= GOES_WITHIN:
-                return
-            time.sleep(GOES_ASKED_EVERY)
+        wait_until(lambda _waited: (self.ask(host), self.gone)[1] or None, GOES_WITHIN, GOES_ASKED_EVERY)
 
     def during(self, host: str, work: Callable[[], T]) -> T:
         """work() - identify's probes, some 18 s with the device down, or the
@@ -381,8 +377,8 @@ def still_on_sonoff(ctx: Context) -> bool | None:
     return found
 
 
-def back_on_sonoff(ctx: Context, leaving: tuple[str, ...] = (), wait: float = SONOFF_WAIT, *,
-                   sent_by: str | None = None, not_taken: StartedAgain | None = None) -> dict[str, Any]:
+def wait_for_sonoff(ctx: Context, leaving: tuple[str, ...] = (), wait: float = SONOFF_WAIT, *,
+                    sent_by: str | None = None, not_taken: StartedAgain | None = None) -> dict[str, Any]:
     """The device on Sonoff's firmware again (R2, K3): on the Wi-Fi it was on,
     and shown online in eWeLink, answering there - so not online still from
     before it left.  Where its eWeLink id is not known here, the Wi-Fi alone
@@ -414,7 +410,10 @@ def back_on_sonoff(ctx: Context, leaving: tuple[str, ...] = (), wait: float = SO
         seen: float | None = None   # when it first answered on the Wi-Fi
         unknown: float | None = None   # when it began to answer there as nothing known, not yet taken for Sonoff's
         reached = False   # eWeLink answered this computer at all
-        while own_time() - started < wait:
+        host: str | None = None
+
+        def looked(_waited: float) -> dict[str, Any] | None:
+            nonlocal seen, unknown, reached, host
             ctx.finder.poll()   # where it is now, if it moved
             host = ctx.state.input("device_ip")
             # The installer asked on either side of identify, whose probes
@@ -427,33 +426,38 @@ def back_on_sonoff(ctx: Context, leaving: tuple[str, ...] = (), wait: float = SO
                 unknown = None
                 output.progress(f"the device still runs the firmware it is leaving... "
                                 f"{own_time() - started:.0f}s")
-            else:
-                if seen is None:
-                    if running == "sonoff":
-                        seen = own_time()
-                    elif on_wifi(ctx, running) and not (host and installer_answers(host)):
-                        if unknown is None:
-                            unknown = own_time()
-                        else:
-                            seen = unknown
+                return None
+            if seen is None:
+                if running == "sonoff":
+                    seen = own_time()
+                elif on_wifi(ctx, running) and not (host and installer_answers(host)):
+                    if unknown is None:
+                        unknown = own_time()
                     else:
-                        unknown = None
-                    if seen is not None:
-                        output.progress_clear()
-                        output.say(f"    Sonoff's firmware answered on your Wi-Fi after {seen - started:.0f}s.")
-                        if not device_id:
-                            return {"seconds": round(seen - started, 1), "confirmed_by": "your Wi-Fi"}
-                devices, online, answered = answering(ctx, device_id) if device_id else (None, False, False)
-                reached = reached or devices is not None
-                if answered:
+                        seen = unknown
+                else:
+                    unknown = None
+                if seen is not None:
                     output.progress_clear()
-                    seconds = round(own_time() - started, 1)
-                    output.say(f"    eWeLink shows the device online again, and it answers, after {seconds}s.")
-                    return {"seconds": seconds, "confirmed_by": "eWeLink",
-                            **({"on_wifi_after": round(seen - started, 1)} if seen is not None else {})}
-                output.progress(f"waiting for {'eWeLink to show the device online' if seen else 'the device'}"
-                                f"{', and for it to answer' if online else ''}... {own_time() - started:.0f}s")
-            meanwhile(host, lambda: time.sleep(SONOFF_LOOK_EVERY))
+                    output.say(f"    Sonoff's firmware answered on your Wi-Fi after {seen - started:.0f}s.")
+                    if not device_id:
+                        return {"seconds": round(seen - started, 1), "confirmed_by": "your Wi-Fi"}
+            devices, online, answered = answering(ctx, device_id) if device_id else (None, False, False)
+            reached = reached or devices is not None
+            if answered:
+                output.progress_clear()
+                seconds = round(own_time() - started, 1)
+                output.say(f"    eWeLink shows the device online again, and it answers, after {seconds}s.")
+                return {"seconds": seconds, "confirmed_by": "eWeLink",
+                        **({"on_wifi_after": round(seen - started, 1)} if seen is not None else {})}
+            output.progress(f"waiting for {'eWeLink to show the device online' if seen else 'the device'}"
+                            f"{', and for it to answer' if online else ''}... {own_time() - started:.0f}s")
+            return None
+
+        found = wait_until(looked, wait, SONOFF_LOOK_EVERY, clock=own_time,
+                           pause=lambda seconds: meanwhile(host, lambda: time.sleep(seconds)))
+        if found is not None:
+            return found
         output.progress_clear()
         host = ctx.state.input("device_ip")
         if host and detect.identify(host, timeout=3.0) in leaving:

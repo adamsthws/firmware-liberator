@@ -45,6 +45,7 @@ from tools.autoflash.helper_protocol import Helper, HelperError, Refused
 from tools.autoflash.routes import arrival
 from tools.autoflash.routes.espressif import identity
 from tools.ewelink import ota_push
+from tools.checks.waits import wait_until
 from tools.ewelink.get_device_key import CALLS, own_time
 
 if TYPE_CHECKING:
@@ -312,17 +313,17 @@ def restart_into_sonoff(ctx: Context, host: str, wait: float = 120.0) -> bool:
     return restart_bridge(host) and sonoff_back(ctx, host, wait)
 
 
+# How often sonoff_back asks whether Sonoff's firmware answers (seconds).
+SONOFF_ASKED_EVERY = 3.0
+
+
 def sonoff_back(ctx: Context, host: str, wait: float = 120.0) -> bool:
     """restart_into_sonoff's wait, the bridge at `host` having said it
     restarts: whether Sonoff's firmware answered there in `wait` seconds."""
     output.event("phase", phase="back")
     output.say("    Restarting it into its Sonoff firmware...")
-    started = own_time()
-    while own_time() - started < wait:
-        time.sleep(3.0)
-        if arrival.sonoff_answers(ctx, host):
-            return True
-    return False
+    return bool(wait_until(lambda _waited: arrival.sonoff_answers(ctx, host) or None, wait, SONOFF_ASKED_EVERY,
+                           clock=own_time, first=SONOFF_ASKED_EVERY))
 
 
 def reach_bridge(ctx: Context, *, tasmota: bool = False) -> str:

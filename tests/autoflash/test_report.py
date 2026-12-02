@@ -223,7 +223,7 @@ class EndingTests(RouteTestCase):
         result, relay, _, said = self.esphome_gone(back_after=10)
         self.assertEqual(result["Relay"], "switches (meter confirms)")
         self.assertTrue(relay["on"], "left as it was found")
-        self.assertIn("    The device answered again after 45s.", said)
+        self.assertIn(f"    The device answered again after {9 * report.ANSWER_EVERY:.0f}s.", said)
 
     def test_an_esphome_gone_for_good_part_way_through_is_not_checked_after_one_wait(self):
         result, _, took, said = self.esphome_gone(back_after=None)

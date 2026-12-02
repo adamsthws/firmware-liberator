@@ -298,9 +298,9 @@ def step_esphome_check(ctx: Context, wait: float = ARRIVAL_WAIT) -> dict[str, An
 
 def step_sonoff_check(ctx: Context, wait: float = arrival.SONOFF_WAIT) -> dict[str, Any]:
     """K3 - Sonoff's firmware started, on the Wi-Fi and back in eWeLink, as
-    the Espressif route's R2 finds it (arrival.back_on_sonoff). Written by
+    the Espressif route's R2 finds it (arrival.wait_for_sonoff). Written by
     the installer (N4), which restarts into it: an installer that starts
     again instead (StartedAgain) sends the run back to N4, as K1 and K2 do."""
     written = ctx.state.is_done("N4")
-    return arrival.back_on_sonoff(ctx, leaving=("openbeken", "esphome", "installer"), wait=wait,
-                                  sent_by="N4" if written else None, not_taken=StartedAgain() if written else None)
+    return arrival.wait_for_sonoff(ctx, leaving=("openbeken", "esphome", "installer"), wait=wait,
+                                   sent_by="N4" if written else None, not_taken=StartedAgain() if written else None)

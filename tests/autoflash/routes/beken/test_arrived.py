@@ -455,7 +455,8 @@ class ArrivedTests(unittest.TestCase):
                     mock.patch.object(arrived.time, "monotonic", side_effect=iter(range(50_000, 60_000, 5))):
                 records.remember_device(MAC, ewelink_id="1001234abc")
                 result = arrived.step_sonoff_check(ctx)
-                self.assertEqual(result, {"seconds": 30, "confirmed_by": "eWeLink"})
+                # A clock 5 s on at each read: the look's and its wait's (wait_until).
+                self.assertEqual(result, {"seconds": 45, "confirmed_by": "eWeLink"})
                 self.assertEqual(asked.call_count, 3)
                 self.assertEqual(slept.call_count, 2)  # a pause before asking eWeLink again
                 self.assertEqual(asked.call_args.kwargs["device_id"], "1001234abc")
