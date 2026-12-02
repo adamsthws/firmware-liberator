@@ -145,13 +145,39 @@ def restart(host: str, password: str | None = None) -> bool:
     if running in HELPER:
         return restart_by_boot(Installer(host, timeout=10), lambda: ask(host, running), restarting(running),
                                not_asked="    The helper did not restart: it refused, or is an earlier bridge.") is True
-    if running not in MOVER or not ask(host, running):
-        return False
-    output.say(restarting(running))
-    if not until_gone(lambda: detect.identify(host, timeout=2.0) is not None):
-        output.log_only(f"    It still answered {GONE_WITHIN:.0f}s after it said it would restart.")
-        return False
-    return answering_within(lambda: detect.identify(host) is not None, BACK_WAIT) is not None
+    if running in MOVER:
+        return restart_by_boot(Mover(host), lambda: ask(host, running), restarting(running), not_asked="",
+                               back=BACK_WAIT) is True
+    return False
+
+
+class Mover(Booted):
+    """An earlier release's mover, as its restart is waited for: it says
+    nothing of its boot, so its restart is told by its going and answering
+    again (until_restarted with its boot unknown), as any firmware's whose
+    boot could not be read - answering is a firmware this tool knows there
+    (detect.identify)."""
+
+    def __init__(self, host: str) -> None:
+        self.host = host
+
+    def started(self) -> Boot:
+        return None, None   # nothing to read: it says no boot
+
+    def boot(self, timeout: float | None = None) -> Boot:
+        """No boot, where a firmware this tool knows answers (asked with
+        identify's own time limit, whatever `timeout`, as a look back always
+        was); OSError where none does."""
+        if detect.identify(self.host) is None:
+            raise OSError(f"nothing this tool knows answered at {self.host}")
+        return None, None
+
+    def reachable(self, timeout: float = 3.0) -> bool:
+        return detect.identify(self.host, timeout=timeout) is not None
+
+    def boot_changed(self, since: float, started_at: str | None = None,
+                     before: int | None = None, timeout: float | None = None) -> bool:
+        return False   # it says no boot nor uptime to compare: not asked
 
 
 class Installer(helper_protocol.Helper):
