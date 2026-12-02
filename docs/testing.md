@@ -2145,8 +2145,10 @@ cell it cannot be tried in (an S61's readout has no helper whose page could
 be filled in). A situation added in
 one cell so asks to be added in the others. Every scenario key is taken by
 both families' engines, through one `run_environment`, but those an engine
-names as its own, with why (`OWN_KEYS`: `prep`, the S60's alone, and
-`home_wifi`, the S61's). A run's terminal and how long it may take are
+names as its own, with why (`OWN_KEYS`: `home_wifi`, the S61's); each
+`prep` action is one engine's alone, with why (`PREPS`: a Tasmota web
+password or a locked ESPHome on an S60, an OpenBeken web password on an
+S61). A run's terminal and how long it may take are
 `100x40` and 30 minutes (`SIZE` and `MINUTES` in
 `tools/repo/attended_common.py`) for both, unless its scenario says
 (`"size"`, `"minutes"`); an `"again"` says its own `"minutes"`.
@@ -2159,7 +2161,7 @@ the device and runs the tool on it is that family's engine,
 `tools/beken/emulator/attended_engine.py`, beside its scenarios: the few
 things `attended_suite.Engine` asks of one (its device and product, where its
 state is, a run and a run again, stopping it), and what only its emulator
-does (an S60's `prep`, an S61's device left running for `again`). What both
+does (its `prep` actions, an S61's device left running for `again`). What both
 use to run a scenario - its answers file, its time and terminal, its
 `again`, its log, stopping a container - is `tools/repo/attended_common.py`,
 which imports neither. A family added is

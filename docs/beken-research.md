@@ -861,7 +861,11 @@ the emulator: identified as locked, a restart and the runner's step each
 stopped within a second saying how to give it, the password asked (a wrong
 one refused on the device first) and the restart done again, an unattended
 run without it stopping before anything was done, and one given it
-converting the device from OpenBeken to ESPHome.
+converting the device from OpenBeken to ESPHome.  The attended suite's
+`s61-openbeken-password-to-esphome` does it as a person would: the password
+set first (its `prep`, as the Config page sets it), the device found locked,
+a wrong password refused on the device, the right one taken and the device
+converted to ESPHome (passed on 2026-12-02).
 
 ### ESPHome releasing the address it keeps
 

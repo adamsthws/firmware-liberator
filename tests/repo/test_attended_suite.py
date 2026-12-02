@@ -896,6 +896,49 @@ class ScenarioTests(unittest.TestCase):
                     self.assertRaisesRegex(ValueError, claimed):
                 attended_suite.one_family_keys()
 
+    def test_a_prep_action_is_said_by_its_familys_scenarios_alone(self):
+        for name, (family, scenario) in attended_suite.scenarios().items():
+            for action in scenario.get("prep", []):
+                kind = action if isinstance(action, str) else action[0]
+                with self.subTest(scenario=name, action=kind):
+                    self.assertEqual(family, attended_suite.prep_actions()[kind][0])
+        # One two engines claim is refused, and the Beken engine refuses one it does not do.
+        with mock.patch.object(beken_engine, "PREPS", {"convert": "why"}), \
+                self.assertRaisesRegex(ValueError, "convert"):
+            attended_suite.prep_actions()
+        with self.assertRaisesRegex(ValueError, "no such prep on an S61: tasmota password"):
+            beken_engine.prepare(81, {"prep": [["tasmota password", "made-up-pw-1"]]}, io.StringIO())
+
+    def test_an_openbeken_password_is_set_and_seen_asked_for(self):
+        # As its Config page sets it, then /api/info refused with OpenBeken's realm.
+        from tests.autoflash.test_openbeken import FakeOpenBeken
+        from tools.beken.emulator import fault_suite as beken_suite
+        server = FakeOpenBeken()
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        set_on = []
+
+        def configured(handler):
+            if handler.path.startswith("/cfg_wifi_set?"):
+                set_on.append(handler.path)
+                server.password = "made-up-pw-1"
+                handler._send(200, b"<html>saved</html>", "text/html")
+                return True
+            return False
+        handler_class = server.RequestHandlerClass
+        get = handler_class.do_GET
+        # No lease at first, while it starts: waited for, nothing asked of "None".
+        with mock.patch.object(handler_class, "do_GET", lambda handler: configured(handler) or get(handler)), \
+                mock.patch.object(beken_suite.Instance, "lease", side_effect=[None, server.host]), \
+                mock.patch.object(beken_engine.time, "sleep"):
+            log = io.StringIO()
+            self.assertTrue(beken_engine.prepare(81, {"prep": [["openbeken password", "made-up-pw-1"]]}, log))
+        self.assertIn("at None: no answer (no lease yet)", log.getvalue())
+        self.assertEqual(len(set_on), 1)
+        self.assertIn("web_admin_password_enabled=1", set_on[0])
+        self.assertIn("refused for want of it", log.getvalue())
+
     def test_every_scenarios_folder_is_a_registered_engines(self):
         # One beside an engine not in ENGINES would never be run, and none would say so.
         folders = {path for path in (ROOT / "tools").glob("**/attended") if path.is_dir()}
@@ -913,9 +956,7 @@ class ScenarioTests(unittest.TestCase):
                     for wanted in expect.get("shows", []) + expect.get("never", []) + expect.get("gone", []):
                         re.compile(wanted)
                 for action in scenario.get("prep", []):
-                    self.assertIn(action if isinstance(action, str) else action[0],
-                                  ("sudo forgets", "tasmota password", "locked esphome", "convert",
-                                   "partition wizard"))
+                    self.assertIn(action if isinstance(action, str) else action[0], attended_suite.prep_actions())
                 self.assertEqual(json.loads(json.dumps(scenario)), scenario)
 
 

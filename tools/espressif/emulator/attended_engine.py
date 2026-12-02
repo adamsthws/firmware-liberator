@@ -4,8 +4,8 @@ emulator - the device made ready as `prep` says, then the tool run through
 unattended-test.sh, the emulator started for the run and stopped after it.
 
 What the harness asks of every engine (attended_suite.Engine) is here under
-its own names; the rest - `prep`, the locked ESPHome builds - is this
-emulator's alone.
+its own names; the rest - its `prep` actions, the locked ESPHome builds - is
+this emulator's alone.
 """
 
 from __future__ import annotations
@@ -29,10 +29,15 @@ from tools.repo import saved_starts
 ROOT = Path(__file__).resolve().parents[3]
 SCENARIOS = ROOT / "tools/espressif/emulator/attended"
 # The scenario keys this engine alone takes, and why (attended_suite.one_family_keys).
-OWN_KEYS = {
-    "prep": "what it does to the device first - a conversion, a Tasmota web password, a locked ESPHome, a "
-            "Tasmota table resized, sudo remembering nothing - is done in the S60's emulator; an S61 starts from "
-            "a device the Beken fault suite's prep saved instead (`start`)",
+OWN_KEYS: dict[str, str] = {}
+# The `prep` actions this engine alone does (prepare), and why
+# (attended_suite.prep_actions).
+PREPS = {
+    "convert": "an S61 starts from a device the Beken fault suite's prep saved on the firmware instead (`start`)",
+    "sudo forgets": "the S61's emulated computer has no sudo (bekensim-emu.Dockerfile)",
+    "tasmota password": "only an S60 runs Tasmota",
+    "locked esphome": "this project's ESPHome is built with a web login and a key for an S60 alone (build_locked)",
+    "partition wizard": "only an S60 runs Tasmota, whose table it resizes",
 }
 # Each key of its own that sets a variable on the run, and that variable: none.
 KEY_VARIABLES: dict[str, str] = {}
