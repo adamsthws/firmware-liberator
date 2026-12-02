@@ -111,6 +111,7 @@ On the patches as they are now (26 November 2026):
 | ESPHome 2026.10.0 for the S20 (Arduino's core 3.1.2, NONOS SDK 2.2.2-dev), eboot at `0x0` and the published image at `0x1000`, its Wi-Fi set to the home network | joins the WPA2 home Wi-Fi (the four-way handshake through the ROM's `rijndaelKeySetupDec` and `aes_decrypt`), takes a lease, announces itself over mDNS, and its web server answers `GET /` with `200 OK` (28 November 2026) |
 | Tasmota 16.0.0 lite, written raw (eboot at `0x0`) over the S26 flash, its top sectors kept | `Project tasmota - Tasmota Version 16.0.0(release-lite)`, `WIF: WifiManager active for 3 minutes`, `HTP: Web server active ... 192.168.4.1`: its own access point, with no Wi-Fi set |
 | An ESP8266_RTOS_SDK v3.4 HTTP server, on bekensim's built-in network | answers `GET /hello` with `200 OK` |
+| This project's helper 5.0.0, sent the S26 as `esp8266-emu.sh upgrade` sends an update (`helper_check.py`) | starts from user2, joins the home Wi-Fi 3.8.2 saved; with the router off raises its own network after its window, tries the home network again only once the station has left it, a whole retry period's time later and more, and joins it with the router back, surveying its one access point once for that try (1 December 2026) |
 
 The emulated CPU runs about 11 million instructions a second on one core of
 a laptop. What 3.8.2 needs of its cloud and how it takes an update is in
@@ -132,6 +133,13 @@ a laptop. What 3.8.2 needs of its cloud and how it takes an update is in
   ([patch 0012](../../../bekensim/patches/0012-esp-control-port.patch), and
   0017 for the router and the clock). An unknown one is answered with their
   names.
+- **The station on the device's own network** (`--own-tap`) joins whatever
+  network the device raises, and stays, as a computer left on it would:
+  `station leave` takes it off (the device sees it go, and the station only
+  hears the network), `station join` puts it back, afresh
+  ([patch 0031](../../../bekensim/patches/0031-control-station-on-the-devices-own-network.patch)).
+  `tools/repo/access_point.py` drives it and the router, as it does the
+  Beken emulator's.
 
 ## Known gaps
 

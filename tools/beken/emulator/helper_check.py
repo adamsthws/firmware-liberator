@@ -33,7 +33,6 @@ passed.
 
 from __future__ import annotations
 
-import argparse
 import contextlib
 import dataclasses
 import functools
@@ -53,9 +52,10 @@ from tools.autoflash import helper_protocol, plans, run_record  # noqa: E402
 from tools.autoflash import names as device_names  # noqa: E402
 from tools.beken import backup, rbl, stock_app  # noqa: E402
 from tools.beken.emulator import folders  # noqa: E402
-from tools.repo import emulator_instances, fault_verdicts  # noqa: E402
+from tools.repo import fault_verdicts, helper_checks  # noqa: E402
 from tools.repo.helper_checks import (  # noqa: E402
-    AGAIN, NO_SUCH_NETWORK, NOT_JOINED, STARTED_BY, Device, logged, protocol_checks, raised_after, status_when)
+    AGAIN, NO_SUCH_NETWORK, NOT_JOINED, STARTED_BY, Device, Found, logged, protocol_checks, raised_after, recorder,
+    status_when)
 import home_wifi  # noqa: E402
 import stage_apply  # noqa: E402  (the slot's staging, as the device's stock updater leaves it)
 
@@ -113,11 +113,13 @@ def flash_with(image: bytes, wifi: bool = True) -> bytes:
     return bytes(stage_apply.stage(flash, image, credentials))
 
 
-class Emulated:
+class Emulated(helper_checks.Emulated):
     """Instance N of the Beken emulator, its state its own (folders.state)."""
 
+    SCRIPT = BK_EMU
+
     def __init__(self, n: int) -> None:
-        self.n = n
+        super().__init__(n)
         self.name = f"autoflash-beken-emu-{n}"
         self.state = folders.state(n)
         self.started: subprocess.Popen | None = None
@@ -130,10 +132,6 @@ class Emulated:
         (self.state / "flash.bin").write_bytes(flash)
         for switch in ("power", "router"):
             (self.state / switch).write_text("on\n", encoding="utf-8")
-
-    def run(self, *args: str, timeout: float = 120) -> subprocess.CompletedProcess:
-        return subprocess.run([str(BK_EMU), "--instance", str(self.n), *args], capture_output=True, text=True,
-                              timeout=timeout)
 
     def start(self) -> None:
         """Switched on, as beken-emu.sh device starts it; its serial log read
@@ -214,16 +212,6 @@ class Emulated:
             yield
         finally:
             self.stop()
-
-
-Found = list[tuple[str, bool, str]]
-
-
-def recorder(found: Found):
-    def check(name: str, passed: bool, said: bytes = b"") -> None:
-        found.append((name, passed, said.decode("utf-8", "replace").strip()[:300] if isinstance(said, bytes)
-                      else str(said)[:300]))
-    return check
 
 
 def changed(before: bytes, after: bytes, start: int, end: int) -> list[str]:
@@ -518,25 +506,9 @@ GROUPS = {"start": start_checks, "restart": restart_checks, "verify": verify_che
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--instance", type=int, default=81, help="the emulator instance (default 81)")
-    parser.add_argument("--only", nargs="+", choices=list(GROUPS), help="these groups alone")
-    args = parser.parse_args(argv)
-    emulator_instances.take("beken", args.instance)
-    subprocess.run([str(BK_EMU), "dump"], check=True)
-    emulated = Emulated(args.instance)
-    passed = True
-    for group in args.only or GROUPS:
-        try:
-            found = GROUPS[group](emulated)
-        except (TimeoutError, OSError, helper_protocol.HelperError) as exc:
-            found = [(f"{group}: {exc}", False, "")]
-        finally:
-            emulated.stop()
-        for name, ok, said in found:
-            print(f"bk7238 {group}: {'PASS' if ok else 'FAIL'}  {name}" + ("" if ok else f": {said}"), flush=True)
-        passed &= all(ok for _, ok, _ in found)
-    return 0 if passed else 1
+    return helper_checks.group_main(argv, doc=__doc__, family="beken", label="bk7238", groups=GROUPS,
+                                    emulated=Emulated, errors=(TimeoutError, OSError, helper_protocol.HelperError),
+                                    prepare=lambda: subprocess.run([str(BK_EMU), "dump"], check=True))
 
 
 if __name__ == "__main__":

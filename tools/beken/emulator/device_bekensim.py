@@ -46,7 +46,7 @@ import board  # noqa: E402  (the board's wiring and calibration)
 import device_state  # noqa: E402  (the state folder's rules: the flash, power, router)
 import stock_hooks  # noqa: E402
 from tools.ewelink.stub_cloud import stub_server  # noqa: E402  (the one reader of the device's time)
-from tools.repo import emulator_buttons  # noqa: E402
+from tools.repo import access_point, emulator_buttons  # noqa: E402
 
 BEKENSIM = os.environ.get("BEKENSIM", "bekensim")
 # The home access point's MAC (device_state.PEER_MAC).
@@ -106,6 +106,7 @@ class Device(device_state.Device):
         self.board_path = state / "board.json"
         self.wifi_security = wifi_security   # what the home access point advertises (--wifi-security)
         self.control: Control | None = None
+        self._access_points: access_point.BekensimAccessPoint | None = None
         self.process: subprocess.Popen | None = None   # the boot's bekensim
 
     def command(self, port: int) -> list[str]:
@@ -128,6 +129,14 @@ class Device(device_state.Device):
             command += ["--trace-pc", "0x" + address.removeprefix("0x")]
         return command
 
+    @property
+    def access_points(self) -> access_point.BekensimAccessPoint:
+        """bekensim's router and station (access_point), on this boot's
+        control port: one for each connection to it."""
+        if self._access_points is None or self._access_points.ask != self.control.ask:
+            self._access_points = access_point.BekensimAccessPoint(self.control.ask)
+        return self._access_points
+
     # device_state.Device's hooks, on bekensim's control port.
 
     def switch_router(self, on: bool, password: str, renewed: bool) -> None:
@@ -135,23 +144,14 @@ class Device(device_state.Device):
         password named each time, as bekensim's plain `router on` keeps the
         last it was given and DIR/router's plain "on" is the router as it
         began. A password given restarts it."""
-        self.control.ask("router on " + password if on else "router off")
+        self.access_points.router(on, password)
 
     def station_join(self, joining: bool, again: bool) -> None:
         """bekensim's station joins afresh at each `station join`."""
-        self.control.ask("station join" if joining else "station leave")
-
-    def station_says(self) -> dict[str, str]:
-        """bekensim's station on the device's own network: joining, its mac
-        and the network it hears (the rest of the line), or {} for none."""
-        answer = self.control.ask("station")
-        if not answer.startswith("ok "):
-            return {}
-        words, _, network = answer[3:].partition(" network=")
-        return {**dict(word.split("=", 1) for word in words.split() if "=" in word), "network": network}
+        (self.access_points.station_join if joining else self.access_points.station_leave)()
 
     def heard(self) -> str | None:
-        return self.station_says().get("network") or None
+        return self.access_points.station_heard()
 
     def reset_seen(self) -> bool:
         return self.process.poll() == RESET
@@ -221,7 +221,7 @@ class Device(device_state.Device):
             device_state.write(control_port, "%d\n" % port)
             buttons = self.start_buttons(port, boot)
             if self.own_tap:   # the MAC the computer takes there, as bekensim gives its station
-                device_state.write(self.air / "station", self.station_says()["mac"] + "\n")
+                device_state.write(self.air / "station", self.access_points.station_mac() + "\n")
             self.follow_router()
             why = self.watch()
         except OSError as exc:   # its control port gone: the boot has ended
@@ -238,7 +238,7 @@ class Device(device_state.Device):
             if buttons is not None:
                 buttons.set()
             self.stop_boot(boot)
-            self.control = self.process = None
+            self.control = self._access_points = self.process = None
         (self.air / "network").unlink(missing_ok=True)
         print("[device] %s; its flash is kept" % why, flush=True)
         if why == "halted":
