@@ -169,6 +169,13 @@ def slot_address(info: dict[str, str]) -> int | None:
     return _slot(info)[0]
 
 
+def slot_name(info: dict[str, str], line: str = "running slot") -> str | None:
+    """The name of the slot the helper runs from, from /info's "running slot"
+    ("ota_1" or an ESP8266's "user2"), or with `line` "fallback slot", the
+    one it would restart into; None where it does not say."""
+    return info.get(line, "").partition(" at ")[0] or None
+
+
 def fallback_address(info: dict[str, str]) -> int | None:
     """Where the slot the helper would restart into begins, from /info's
     "fallback slot" ("ota_0 at 0x20000, 0x1f0000 bytes"); None for "none"."""

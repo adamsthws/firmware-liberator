@@ -937,13 +937,13 @@ class StockBackupTests(unittest.TestCase):
         self.back_up(self.failing() + [self.dump], answers=(0,))
         self.assertIn("stock_backup", self.inputs)
 
-    def stopped_unattended(self, sonoff_next=True):
+    def stopped_unattended(self, sonoff_next=True, where=(None, None)):
         """C3 run unattended on a backup that will not come: the stop."""
         from tools.autoflash import errors
         self.ctx.state.status = lambda step: "pending"
         with mock.patch.object(installer, "reach_bridge", return_value="192.0.2.51"), \
              mock.patch.object(dump_stock_flash, "read_dump", side_effect=OSError("timed out")), \
-             mock.patch.object(installer, "sonoff_next", return_value=sonoff_next), \
+             mock.patch.object(installer, "where_sonoff_is", return_value=(sonoff_next, *where)), \
              mock.patch.object(prompts, "UNATTENDED", True), \
              mock.patch.object(prompts, "ask_choice", side_effect=AssertionError("not asked")), \
              mock.patch.object(output, "say"), self.assertRaises(errors.Abort) as stopped:
@@ -973,6 +973,15 @@ class StockBackupTests(unittest.TestCase):
         # A move's installer, say, falls back to itself, not Sonoff's firmware.
         self.assertNotIn("off and on", self.stopped_unattended(sonoff_next=False))
 
+    def test_it_says_where_the_installer_and_sonoffs_firmware_are_where_the_installer_says(self):
+        said = self.stopped_unattended(where=("ota_1", "ota_0"))
+        self.assertEqual(said, str(installer.stopped_without_backup(installer.UNATTENDED_NEVER_WITHOUT, True,
+                                                                    "ota_1", "ota_0")))
+        self.assertIn("nothing was written over Sonoff's firmware (the installer is in ota_1, Sonoff's firmware in "
+                      "ota_0): switch the device off and on", said)
+        self.assertIn("(the installer is in ota_1): run this again",
+                      self.stopped_unattended(sonoff_next=False, where=("ota_1", None)))
+
     def test_unattended_the_stage_stops_before_the_layout_is_judged(self):
         self.stopped_unattended()
         self.layout_checked.assert_not_called()
@@ -986,10 +995,14 @@ class StockBackupTests(unittest.TestCase):
 
     def test_sonoff_next_is_the_installers_fallback(self):
         from tools.autoflash.routes.espressif import helper
+        info = {"running slot": "ota_1 at 0x210000, 0x1f0000 bytes",
+                "fallback slot": "ota_0 at 0x20000, 0x1f0000 bytes"}
         with mock.patch.object(installer, "reach_bridge", return_value="192.0.2.51"), \
-                mock.patch.object(helper, "fallback_is_sonoff", side_effect=[True, OSError("timed out")]):
-            self.assertTrue(installer.sonoff_next(self.ctx))
-            self.assertFalse(installer.sonoff_next(self.ctx), "not answering: no promise")
+                mock.patch.object(installer.Helper, "info", return_value=info), \
+                mock.patch.object(helper, "fallback_is_sonoff", side_effect=[True, False, OSError("timed out")]):
+            self.assertEqual(installer.where_sonoff_is(self.ctx), (True, "ota_1", "ota_0"))
+            self.assertEqual(installer.where_sonoff_is(self.ctx), (False, "ota_1", None))
+            self.assertEqual(installer.where_sonoff_is(self.ctx), (False, None, None), "not answering: no promise")
 
     def test_rounds_that_read_on_further_are_not_counted(self):
         # Each try goes on from where the last stopped (kept): a backup that
