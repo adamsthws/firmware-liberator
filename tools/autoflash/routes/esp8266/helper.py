@@ -132,8 +132,11 @@ def step_installer_check(ctx: Context) -> dict[str, Any]:
     output.say(f"    The installer answered {where} after {seconds}s, from its {link_name(info)} link.")
     back = helper_protocol.fallback_address(info) is not None
     output.log_only(f"    After a power cycle the device starts {'its Sonoff firmware' if back else 'the installer'}.")
-    return {"seconds": seconds, "version": ".".join(map(str, version or ())), "link": link_name(info),
-            "sonoff_next": back, **({"sonoff_in": link_name(info, "fallback slot")} if back else {}),
+    # Kept as the installer said them, None where it did not: shown by
+    # stopped_without_backup, which leaves out one not said.
+    return {"seconds": seconds, "version": ".".join(map(str, version or ())),
+            "link": helper_protocol.slot_name(info), "sonoff_next": back,
+            **({"sonoff_in": helper_protocol.slot_name(info, "fallback slot")} if back else {}),
             **({"own_network": True} if helper.host == setup_network.SETUP_HOST else {})}
 
 
@@ -172,9 +175,8 @@ def stopped_without_backup(ctx: Context) -> Abort:
     L1 and W1 stop here too, before reaching it."""
     from tools.autoflash.routes.espressif import installer   # it builds on the shared steps
     found = (ctx.state.data.get("steps", {}).get("N1", {}).get("result") or {})
-    link = found.get("link")
     return installer.stopped_without_backup(NO_WAY_BACK, bool(found.get("sonoff_next")),
-                                            link if link != UNKNOWN_LINK else None, found.get("sonoff_in"))
+                                            found.get("link"), found.get("sonoff_in"))
 
 
 def read_flash(host: str, kept: dict[int, bytes]) -> bytes:

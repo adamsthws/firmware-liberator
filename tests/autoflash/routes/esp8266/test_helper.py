@@ -294,6 +294,19 @@ class BackupNeededTests(Esp8266HelperTestCase):
         self.assertEqual((len(self.device.writes), self.device.restarts), (writes, []), "no L1 plan ran")
         self.assertEqual(self.device.running, LAYOUT.user2)
 
+    def test_where_the_installer_did_not_say_its_slot_none_is_named(self):
+        # Kept as None at N1, not as the words shown for it: the stop names
+        # Sonoff's slot alone, never "an unknown link".
+        info = Esp8266StandIn.info(self.device).replace("fallback slot: none\n", self.FALLBACK)
+        unsaid = "".join(line for line in info.splitlines(keepends=True) if not line.startswith("running slot:"))
+        with mock.patch.object(self.device, "info", lambda: unsaid):
+            result = helper.step_installer_check(self.ctx)
+        self.assertEqual((result["link"], result["sonoff_in"]), (None, "user1"))
+        self.ctx.state.mark("N1", DONE, result=result)
+        said = str(helper.stopped_without_backup(self.ctx))
+        self.assertEqual(said, str(installer.stopped_without_backup(helper.NO_WAY_BACK, True)))
+        self.assertNotIn(helper.UNKNOWN_LINK, said)
+
     def test_a_failed_backup_with_no_choice_made_writes_nothing_at_l1(self):
         self.ctx.state.set_input("backup_outcome", "failed")
         writes = len(self.device.writes)
