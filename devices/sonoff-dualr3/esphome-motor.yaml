@@ -317,7 +317,7 @@ binary_sensor:
 sensor:
   # Units since September 2021 have a BL0930 instead, which this does not read.
   - platform: cse7761
-    update_interval: 5s
+    update_interval: 2s
     voltage:
       name: "Voltage"
       id: voltage

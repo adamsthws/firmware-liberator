@@ -143,7 +143,7 @@ sensor:
         - lambda: |-
             id(derived_reading).execute(x);
             return x;
-        - throttle_average: 1s
+        - throttle_average: 2s
         - or:
             - throttle: ${meter_report_interval}
             - delta: ${current_report_delta}
@@ -154,7 +154,7 @@ sensor:
         - lambda: |-
             id(derived_frame)[0] = x;
             return x;
-        - throttle_average: 1s
+        - throttle_average: 2s
         - or:
             - throttle: ${meter_report_interval}
             - delta: ${voltage_report_delta}
@@ -165,8 +165,8 @@ sensor:
         - lambda: |-
             id(derived_frame)[1] = x;
             return x;
-        - throttle_average: 1s
-        # Each reading handed to the overload as it comes, sent or not
+        - throttle_average: 2s
+        # Each 2 s reading handed to the overload as it comes, sent or not
         # (devices/shared-esphome/overload.yaml).
         - lambda: |-
             id(overload_power) = x;
@@ -182,5 +182,7 @@ sensor:
       device_class: energy
       state_class: total_increasing
       filters:
-        - throttle: 5s
+        # Taken every 2 s, as the voltage, current and power are: the meter
+        # gives its count with each of its twenty readings a second.
+        - throttle: 2s
 

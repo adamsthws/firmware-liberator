@@ -25,12 +25,13 @@ unless you change it) for five seconds, it switches the relay off, and the
 `Overload` sensor shows it. `Countdown` toggles the relay after the seconds you
 set.
 
-Apparent power, reactive power and the power factor are worked out each second
-from the same meter readings, as on every device with a meter
+Apparent power, reactive power and the power factor are worked out every 2
+seconds from the same meter readings, as on every device with a meter
 ([`derived-power.yaml`](../shared-esphome/derived-power.yaml)). Reactive power
 is 0 while power is within 1.5% of voltage times current, and it and the power
-factor change only in a second steady with the last, because a switching load's
-power follows its current a second or three behind.
+factor change only when 2 seconds' readings are steady with the 2 seconds'
+before, because a switching load's power follows its current a second or three
+behind.
 
 Voltage, current and power are corrected as Sonoff's own firmware corrects
 them, and the diagnostic `Calibration` sensor says how:
@@ -56,8 +57,11 @@ calibrated the same way. `Daily energy`, `Monthly energy`, `Yearly energy` and
 kept through restarts and updates, including from an earlier build. The first
 three start again at midnight, on the first of the month and on 1 January.
 
-It sends its voltage, current and power about once a second, whether or not
-they changed, and its energy every 5 seconds. You can send them less often from
+It reads its meter every 2 seconds, as every device with a meter does, and
+sends its voltage, current and power each time, whether or not they changed,
+the average of the meter's 40 readings in those 2 seconds; `Energy` every 6
+seconds; and the daily, monthly, yearly and total energy every 5 seconds. You
+can send them less often from
 your own config
 ([how](../../docs/home-assistant-adoption.md#sending-meter-readings-less-often)).
 

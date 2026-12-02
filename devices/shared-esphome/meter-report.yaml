@@ -1,19 +1,34 @@
 # How often a meter's readings are sent: to Home Assistant, which records
 # each, and to the web page. A device with a meter includes this once, with no
 # vars; its voltage, current and power, and the shared files' readings, use
-# these. Each default sends what was sent before these were added: each
-# voltage, current and power the meter gives, changed or not (every 1 to 5
-# seconds, by meter), and the energy every 5 seconds - but the POWCT's: sent
-# with each 2-second power reading before, it is now sent every 6 seconds,
-# with the first reading 5 seconds after the last one sent.
+# these.
+#
+# Every meter is read every 2 s: the S60's and POW Elite's CSE7766, which
+# gives twenty readings a second, as an average over 2 s; the others as their
+# meter is asked, every 2 s (the S61's BL0937 measures its voltage and its
+# current in turn, skipping the first reading after each switch, so each of
+# those is new every 8 s, its power every 2 s).
+# By default each voltage, current and power is sent as it is read, every
+# 2 s, changed or not; Energy every 6 s, the first 2-second reading 5 s
+# after the last one sent; and the daily, monthly, yearly and total energy
+# every 5 s.
+#
+# meter_report_interval is 1900ms, not 2s: a reading is sent once the
+# interval has passed since the last one sent, timed from when each is
+# handed on, and a reading can come up to about a tenth of a second less
+# than 2 s after the last; with 2s, that one would be held back and the next
+# sent 4 s after the last. For the same reason a longer interval sends the first reading at
+# or after it, every 2 s from the last: 10s sends one every 10 or 12 s, 9900ms
+# one every 10 s.
 #
 # Change them from your own config's substitutions:, which outrank these
 # (docs/home-assistant-adoption.md#sending-meter-readings-less-often):
 #
-#   meter_report_interval   the longest a voltage, current or power reading
-#                           goes unsent; a reading is sent once this long has
-#                           passed since the last, unless a change sent one
-#                           first. The power factor is the average over it.
+#   meter_report_interval   how long a voltage, current or power reading
+#                           goes unsent: the first reading once this long has
+#                           passed since the last one it sent (a change the
+#                           delta sends in between does not start it again).
+#                           The power factor is the average over it.
 #   power_report_delta      a power (W, VA or var) further than this from the
 #                           last one sent is sent at once; "0" sends every
 #                           change
@@ -22,8 +37,9 @@
 #   energy_report_interval  how often the Energy sensor and the daily,
 #                           monthly, yearly and total energy are sent; the
 #                           totals still count each of the meter's readings
-#                           (energy-totals.yaml), and Energy is sent no more
-#                           often than the meter gives it
+#                           (energy-totals.yaml), and Energy is sent with
+#                           the first of the meter's readings once it has
+#                           passed
 #
 # Each reading is sent as it is, never an average of the interval: an average
 # would land between the meter's readings, and the next change would be
@@ -47,7 +63,7 @@
 # history.
 
 substitutions:
-  meter_report_interval: 1s
+  meter_report_interval: 1900ms
   power_report_delta: "0"
   current_report_delta: "0"
   voltage_report_delta: "0"

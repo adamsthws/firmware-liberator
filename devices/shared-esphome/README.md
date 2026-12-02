@@ -15,7 +15,7 @@ a device added later gets all of it by including the same files.
 | [`meter-report.yaml`](meter-report.yaml) | How often a meter's readings are sent: substitutions for its voltage, current and power and for the files below, which the owner's own config can set | once by each device with a meter |
 | [`energy-totals.yaml`](energy-totals.yaml) | A meter's daily, monthly, yearly and total energy, kept through restarts and updates | once for each meter channel |
 | [`overload.yaml`](overload.yaml) | The relay switched off when its load stays over a threshold the owner sets | once for each meter that measures its relay's own load |
-| [`derived-power.yaml`](derived-power.yaml) | A meter's apparent power, reactive power and power factor, worked out each second from its voltage, current and power | once for each meter channel |
+| [`derived-power.yaml`](derived-power.yaml) | A meter's apparent power, reactive power and power factor, worked out every 2 s from its voltage, current and power | once for each meter channel |
 
 What each file takes, in `vars:`, is at its top. The S60's config shows them
 all in use:
@@ -31,14 +31,22 @@ packages:
   derived: !include {file: ../shared-esphome/derived-power.yaml, vars: {voltage: voltage, current: current, power: power, id_end: "", name_end: ""}}
 ```
 
-A meter whose voltage, current and power are each averaged over a second, as a
+A meter whose voltage, current and power are each averaged over 2 s, as a
 CSE7766's are, hands each of its readings to `derived-power.yaml` before they
 are averaged, as the S60's and POW Elite's do: its voltage's and power's
 filters set `id(derived_frame)[0]` and `[1]`, and its current's, the meter's
 last, runs `id(derived_reading).execute(i)`. ESPHome starts each average at a
 moment of its own, and worked out from the three averages, a load that changes
-within the second would read as reactive. Any other meter's last readings are
-taken as they are.
+within them would read as reactive. Any other meter's last readings are taken
+as they are, once each is new.
+
+Every meter is read every 2 s, so that every device behaves alike: a CSE7766,
+which gives twenty readings a second, as an average over 2 s; a CSE7761 or
+BL0937, asked every 2 s (`update_interval: 2s`). A BL0937 measures its voltage
+and its current in turn, skipping the first reading after each switch, so on
+the S61 each of those is new every 8 s. 2 s is
+the rate every meter here manages; `meter-report.yaml` says how often the
+readings are then sent.
 
 A meter whose relay has an overload hands each power reading to
 `overload.yaml` too: its power's filters set `id(overload_power)` (or

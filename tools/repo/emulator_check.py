@@ -296,7 +296,8 @@ def check_public_dump(kind: kinds.Kind, instances: list[int], motor: str = "") -
 
 
 # How long the emulated meter takes to show a change: one CSE7761 reading
-# (update_interval, 5 s, in devices/sonoff-dualr3/esphome*.yaml) and more.
+# (update_interval, 2 s, in devices/sonoff-dualr3/esphome*.yaml), and as long
+# again and more for an emulator under load, whose CSE7761 replies come late.
 METER_SHOWS = 8.0
 # How many times Tasmota is asked its relays' states, a second apart, after
 # each move.
