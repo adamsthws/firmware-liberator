@@ -20,7 +20,8 @@ import time
 from collections.abc import Callable, Iterable
 from pathlib import Path
 
-from tools.autoflash import kinds, output, report, report_upload
+from tools.autoflash import hostsys, kinds, output, report, report_upload
+from tools.autoflash import names as device_names
 from tools.espressif.emulator import board as espressif_board
 from tools.ewelink.stub_cloud import stub_server
 from tools.repo import unattended_run
@@ -936,12 +937,81 @@ def keep_dhcp_log(text: str, folder: Path) -> None:
 DHCP_GIVEN = re.compile(r"DHCPACK\(\S+\) (\S+) (\S+)")
 
 
+def known_mac(mac: str | None) -> str | None:
+    """`mac` as aa:bb:cc:dd:ee:ff (hostsys.normalise_mac), whatever separators
+    it was given with or none; None where it is no MAC."""
+    mac = hostsys.normalise_mac(mac or "")
+    return mac if re.fullmatch(r"([0-9a-f]{2}:){5}[0-9a-f]{2}", mac) else None
+
+
 def dhcp_addresses(dhcp_log: str, mac: str | None = None) -> list[str]:
     """Each address the emulator's router gave the device, oldest first, from
     its dnsmasq log: by its MAC, as a readdress moves it part way; any device's
     without one (each emulator has one device)."""
     return [address for address, given_to in DHCP_GIVEN.findall(dhcp_log)
             if not mac or given_to.lower() == mac.lower()]
+
+
+# A line of the router's dnsmasq log giving an address to a device that named
+# itself: the MAC, then the name it asked for.
+DHCP_NAMED = re.compile(r"DHCPACK\(\S+\) \S+ (\S+) ([^\s:]+)$", re.M)
+
+
+def dhcp_names(dhcp_log: str, mac: str | None) -> list[str]:
+    """The names the device whose MAC is `mac` asked the emulator's router's
+    DHCP for, in order, repeats folded. None without its MAC: another
+    device's - the computer's, say - would be taken for its own."""
+    mac = known_mac(mac)
+    names: list[str] = []
+    for given_to, name in DHCP_NAMED.findall(dhcp_log):
+        if mac and known_mac(given_to) == mac and (not names or names[-1] != name):
+            names.append(name)
+    return names
+
+
+def name_problems(mac: str | None, kind: kinds.Kind, names: list[str], networks: list[str],
+                  target: str, interim: bool = False) -> list[str]:
+    """What is wrong of a device's names, by both families' suites alike
+    (BAD-NAME): of those a device of `kind` asked DHCP for (`names`, in
+    order) and the networks it put out, each it should never have; on a
+    route through this project's interim firmware (`interim`, as the suite's
+    own steps say), not ever by its name there; and at the end not by that
+    of the firmware the run is judged on (`target`), or by no name at all. A
+    device's names are made from its MAC (docs/device-names.md,
+    tools/autoflash/names.py): the interim firmware's, each firmware of its
+    family's at the end of a conversion, Sonoff's own, and those of earlier
+    releases, for a device saved by one. Without its MAC none can be judged,
+    which is a problem of its own."""
+    from tools.autoflash.routes import FAMILIES   # the routes build on much this module stands apart from
+    mac = known_mac(mac)
+    if not mac:
+        return ["its MAC unknown, so none of its names judged"]
+    family = FAMILIES[kind.family].FIRMWARES
+    own = {firmware: device_names.firmware_name(mac, firmware, kind.family) for firmware in family}
+    interim_name = device_names.interim_name(mac)
+    allowed = {interim_name, *filter(None, own.values()), *device_names.legacy_names(mac, kind)}
+    tasmota = "tasmota" in family
+    # The radio's default network name, which official Tasmota's setup
+    # network goes out under for a moment as it starts (Tasmota #25169, not
+    # in the release the tool installs): a network, never a hostname, and
+    # only where the device ran Tasmota - nothing else this project installs
+    # names its network after turning it on (seen: never on the helper).
+    default = device_names.default_network(mac, kind.chip) if tasmota else None
+
+    def numbered(name: str) -> bool:
+        # Tasmota's own (its settings erased, or set up by 1.2.0), and 1.2.0's
+        # Safeboot's: four decimal digits of no fixed rule.
+        return tasmota and device_names.is_numbered(name, mac)
+
+    ran_tasmota = any(n == own.get("tasmota") or numbered(n) for n in names + networks)
+    problems = [f"a name it should never have: {n}" for n in dict.fromkeys(names + networks)
+                if n not in allowed and not numbered(n) and not (n == default and n not in names and ran_tasmota)]
+    if interim and interim_name not in names:
+        problems.append(f"never asked DHCP as {interim_name}, the interim firmware's name")
+    converted = own.get(target)
+    if converted and (not names or names[-1] != converted):
+        problems.append(f"its last name was {names[-1] if names else 'none'}, not {target}'s ({converted})")
+    return problems
 
 
 def device_address(leases: str, dhcp_log: str, mac: str | None = None) -> str | None:

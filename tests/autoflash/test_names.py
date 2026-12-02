@@ -110,6 +110,33 @@ class OneNamingSourceTests(unittest.TestCase):
         self.assertEqual(names.legacy_names(self.MAC, kinds.SONOFF_S60), {*earlier, "sonoff-s60-abcdef"})
         self.assertEqual(names.legacy_names(self.MAC, kinds.SONOFF_POW_ELITE), earlier)
         self.assertEqual(names.numbered_prefixes(self.MAC), ("tasmota-ABCDEF-", "s60-recovery-", "x"))
+        # A Beken device was first converted by 2.3.0, under today's names.
+        self.assertEqual(names.legacy_names(self.MAC, kinds.SONOFF_S61), frozenset())
+
+    def test_each_firmwares_name_at_a_runs_end(self):
+        self.assertEqual(names.firmware_name(self.MAC, "openbeken", "beken"), "openbeken-abcdef")
+        self.assertEqual(names.firmware_name(self.MAC, "tasmota", "espressif"), "tasmota-abcdef")
+        # Sonoff's own, not made from the MAC: as the emulators' DHCP logs show it.
+        self.assertEqual(names.firmware_name(self.MAC, "sonoff", "espressif"), "espressif")
+        self.assertEqual(names.firmware_name(self.MAC, "sonoff", "beken"), "wlan0")
+        # An ESP8266's, its SDK's default, from the MAC (seen on an S20's 3.8.2).
+        self.assertEqual(names.firmware_name(self.MAC, "sonoff", "esp8266"), "ESP_ABCDEF")
+        self.assertEqual(names.firmware_name(self.MAC, "tasmota", "esp8266"), "tasmota-abcdef")
+        # None where none is known, and for what names no device: a readout,
+        # or a family or firmware the tool has not.
+        self.assertIsNone(names.firmware_name(self.MAC, "sonoff", "tuya"))
+        for firmware in ("readout", "made-up"):
+            with self.subTest(firmware=firmware):
+                self.assertIsNone(names.firmware_name(self.MAC, firmware, "beken"))
+
+    def test_tasmotas_own_names(self):
+        # This device's, and an earlier release's numbered names.
+        for name in ("tasmota-ABCDEF-1234", "s60-recovery-0042", "x0042"):
+            with self.subTest(name=name):
+                self.assertTrue(names.is_numbered(name, self.MAC))
+        for name in ("tasmota-123456-1234", "s60-recovery-42", "x", "xyz0042"):
+            with self.subTest(name=name):
+                self.assertFalse(names.is_numbered(name, self.MAC))
 
     def format_in(self, path: str, pattern: str) -> str:
         found = re.search(pattern, (ROOT / path).read_text(encoding="utf-8"))

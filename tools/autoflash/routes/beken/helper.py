@@ -105,7 +105,7 @@ def record_of(host: str) -> run_record.Record | None:
     def said(_: run_record.Record) -> dict[str, Any]:
         chip, size, table = facts(info)
         return {"chip": chip, "flash_size": size, "table": table,
-                "mac": backup.factory_mac(helper.read(records.BEKEN_REGION[0], plans.SECTOR))}
+                "mac": backup.mac_from(helper.read)}
 
     def area() -> bytes:
         at = helper_protocol.record_place(info)

@@ -23,6 +23,7 @@ is made from it.
 | When | Firmware | Name (hostname and own network) | Where the name comes from |
 |---|---|---|---|
 | Before conversion | Sonoff's own | `espressif` (no own network the tool uses) | Sonoff; not changed |
+| An ESP8266 device, before conversion | Sonoff's own | `ESP_ABCDEF` | its SDK's default, from the MAC; not changed |
 | C2-S1, or C2-I1 on the way to ESPHome (from X3 or L2 on a move) | the installer (bridge 5.0.0, the helper) | `autoflash-recovery-CDEF` | compiled in, from the MAC at boot |
 | S1-F2 | official Safeboot | `autoflash-recovery-CDEF` | in the settings the run builds and the installer writes at S1 |
 | F2-F4 | official Tasmota | `autoflash-recovery-CDEF` | the same settings |
@@ -65,9 +66,16 @@ the helper's and Tasmota's own networks: every network the helper put out
 was `autoflash-recovery-CDEF` from its first beacon, and `ESP_` went out
 only as Tasmota's setup network started, its settings erased. The Beken suite's
 runs, which record the hostnames, show the same of the helper on LibreTiny,
-OpenBeken and ESPHome, and `wlan0`, Sonoff's own, before. The ESP8266's
+OpenBeken and ESPHome, and `wlan0`, Sonoff's own, before. On 2 December
+2026, on every route, OpenBeken asked DHCP as `openbeken-abcdef` from its
+first request, and ESPHome as `esphome-abcdef`, with no other name first;
+so did the OpenBeken and ESPHome that 2.3.0, the first release to convert a
+Beken device, left (the suite's `outdated` starts, made by 2.3.0): a Beken
+device has no earlier names (`LEGACY_FAMILIES`). The ESP8266's
 names come from the same core, functions and settings; its emulator logs
-neither a hostname nor a network.
+no network. Sonoff's own firmware on it, an S20's 3.8.2, asked DHCP as
+`ESP_ABCDEF`, its SDK's default from the Wi-Fi MAC (`ESP_%02X%02X%02X` in
+the app), seen in the ESP8266 emulator on 2 December 2026 (`sonoff_name()`).
 
 The tool still recognises the names an earlier release used
 ([Old names](#old-names)) and those Tasmota gives itself where its settings
@@ -206,6 +214,14 @@ All in [`tools/autoflash/names.py`](../tools/autoflash/names.py) unless said:
   `openbeken-%02x%02x%02x`. An earlier release's interim OpenBeken was
   `autoflash-recovery-%02X%02X`, which its own driver still answers to as
   `AutoflashInterim`, so the tool knows a device left on it.
+- [`tools/repo/fault_verdicts.py`](../tools/repo/fault_verdicts.py):
+  `name_problems()` and `dhcp_names()`, how every fault suite judges the
+  names a device had, all from `tools/autoflash/names.py`
+  (`firmware_name()` gives each firmware's at a run's end, Sonoff's own
+  `sonoff_name()` among them). A suite reads the device's MAC to judge
+  them by - the Beken suite from its flash's factory record
+  (`tools/beken/backup.py`'s `mac_from()`); without it, it fails the
+  scenario as BAD-NAME rather than judge nothing.
 - [`tools/autoflash/prompts.py`](../tools/autoflash/prompts.py):
   `find_ssid()` takes a network by the names in the order given, with
   `PROVISIONAL_PREFIX` (`ESP_`) last and looked at again.
@@ -249,9 +265,9 @@ with a Tasmota release that has it: on 1 December 2026 the latest was still
 name for a minute after, and the tool never takes it over the real one
 (`find_ssid()`). The tool goes on looking for it after that too: a device
 keeps whichever Tasmota it was converted to, or one a person put on it. The
-Espressif fault suite allows the name only as a network, and only on a
-device that ran Tasmota (`name_problems`), so any other firmware that went
-out under it would fail its scenario.
+fault suites allow the name only as a network, and only on a device that
+ran Tasmota (`fault_verdicts.name_problems`), so any other firmware that
+went out under it would fail its scenario.
 
 ## Old names
 
@@ -261,8 +277,10 @@ networks of the first installers, movers and ESPHome builds),
 `S60-OTA-Bridge-XXXX` with the password `s60-ota-bridge` (earlier installers), `s60-ota-bridge` and `sonoff-s60-mover-xxxxxx` (hostnames),
 `sonoff-s60-xxxxxx` (the first ESPHome builds), the "S60 OTA Bridge" page, the
 `S60-IMPRINT-` placeholders and the `s60_wifi` action. The names among them
-made from a MAC are `legacy_names()`'s. If you rename again, add today's names
-to these lists rather than replacing them.
+made from a MAC are `legacy_names()`'s, on an Espressif device: a Beken
+device was first converted by 2.3.0, under today's names, so has none
+(`LEGACY_FAMILIES`). If you rename again, add today's names to these lists
+rather than replacing them.
 
 ## Renaming: the checklist
 

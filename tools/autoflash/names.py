@@ -5,6 +5,7 @@ releases used.  docs/device-names.md says why each is as it is.
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING
 
 from tools.autoflash import hostsys, kinds
@@ -35,6 +36,8 @@ LEGACY_MOVER_PREFIX = "sonoff-s60-mover-"
 LEGACY_NUMBERED_PREFIXES = ("s60-recovery-", "x")
 # Official Tasmota's own name, and its network's, once the tool has named it.
 TASMOTA_PREFIX = "tasmota-"
+# The four decimal digits after a numbered name (numbered_prefixes).
+NUMBER = re.compile(r"\d{4}")
 # The final ESPHome's own name, and its network's (devices/sonoff-s60/esphome.yaml).
 ESPHOME_PREFIX = "esphome-"
 # A Beken device's OpenBeken, named by the tool's driver
@@ -43,6 +46,17 @@ OPENBEKEN_PREFIX = "openbeken-"
 # The radio's default name for its own network, which a firmware that turns
 # that on before naming it goes out under for a moment (default_network).
 DEFAULT_NETWORK_PREFIX = "ESP_"
+# Each converted firmware's prefix, by the name a run gives the firmware.
+FIRMWARE_PREFIXES = {"tasmota": TASMOTA_PREFIX, "esphome": ESPHOME_PREFIX, "openbeken": OPENBEKEN_PREFIX}
+# Sonoff's own firmware's name, by chip family (kinds.Kind.family): never
+# changed by the tool, and not made from the MAC, seen in the emulators' DHCP
+# logs. An ESP8266's is made from its MAC, its SDK's default (sonoff_name).
+SONOFF_NAMES = {"espressif": "espressif", "beken": "wlan0"}
+# The chip families whose devices an earlier release converted through the
+# installer and the movers of before 4.4.4 and 1.1.0 (legacy_names): Beken
+# devices were first converted by 2.3.0, under today's names (seen in the
+# Beken suite's DHCP logs, docs/device-names.md).
+LEGACY_FAMILIES = ("espressif",)
 
 
 def _mac_tail(mac: str, add: int = 0) -> str:
@@ -68,6 +82,28 @@ def converted_name(mac: str, prefix: str) -> str:
     return f"{prefix}{_mac_tail(mac).lower()}"
 
 
+def sonoff_name(mac: str, family: str) -> str | None:
+    """The name a device of chip `family` goes by on Sonoff's own firmware:
+    SONOFF_NAMES'; an ESP8266's, its SDK's default, ESP_ and the last three
+    bytes of its Wi-Fi MAC (ESP_ABCDEF: default_network, the same as its
+    access point's name), seen in the ESP8266 emulator on an S20's 3.8.2.
+    None for a family of none known."""
+    if family == "esp8266":
+        return default_network(mac, "esp8266")
+    return SONOFF_NAMES.get(family)
+
+
+def firmware_name(mac: str, firmware: str, family: str) -> str | None:
+    """The name a device of chip `family` goes by on `firmware` (as a run
+    names it: tasmota, esphome, openbeken, sonoff) at a run's end: its
+    converted name, or Sonoff's own (sonoff_name). None where none is known,
+    and for anything else - a readout, say - which names no device."""
+    if firmware == "sonoff":
+        return sonoff_name(mac, family)
+    prefix = FIRMWARE_PREFIXES.get(firmware)
+    return converted_name(mac, prefix) if prefix else None
+
+
 def tasmota_own_prefix(mac: str) -> str:
     """What Tasmota's own name for the device starts with, where its
     settings are gone: tasmota- and the last three bytes of its Wi-Fi MAC,
@@ -81,7 +117,10 @@ def legacy_names(mac: str, kind: kinds.Kind) -> frozenset[str]:
     on it: the installer's and the movers' (Sonoff-Setup-CDEF,
     S60-OTA-Bridge-CDEF, s60-ota-bridge, sonoff-s60-mover-abcdef) and the
     kind's earlier ESPHome builds' (esphome_networks).  1.2.0's numbered
-    names are numbered_prefixes'."""
+    names are numbered_prefixes'.  Empty for a kind of a family no earlier
+    release named otherwise (LEGACY_FAMILIES)."""
+    if kind.family not in LEGACY_FAMILIES:
+        return frozenset()
     tail = _mac_tail(mac)
     two, three = tail[-4:], tail.lower()
     found = {f"{LEGACY_SETUP_PREFIX}{two}", f"{LEGACY_BRIDGE_PREFIX}-{two}", LEGACY_BRIDGE_HOSTNAME,
@@ -98,6 +137,13 @@ def numbered_prefixes(mac: str) -> tuple[str, ...]:
     Tasmota's own (tasmota_own_prefix), and an earlier release's
     (LEGACY_NUMBERED_PREFIXES)."""
     return (tasmota_own_prefix(mac), *LEGACY_NUMBERED_PREFIXES)
+
+
+def is_numbered(name: str, mac: str) -> bool:
+    """Whether `name` is one of the device's with four decimal digits after
+    it (numbered_prefixes)."""
+    return any(name.startswith(prefix) and NUMBER.fullmatch(name[len(prefix):])
+               for prefix in numbered_prefixes(mac))
 
 
 def default_network(mac: str, chip: str) -> str:

@@ -108,7 +108,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO))
-from tools.autoflash import esphome_ota, kinds, motor, names as device_names, output, records  # noqa: E402
+from tools.autoflash import esphome_ota, kinds, motor, output, records  # noqa: E402
 from tools.autoflash.output import CTRL_C_LOGGED  # noqa: E402
 from tools.autoflash.report import SONOFF_IDENTITY  # noqa: E402
 from tools.repo import batch_workers, cpu_load, disk_space, emulator_instances, emulator_stats, fault_points, fault_status, fault_verdicts, fault_yield, own_build, prune_captures, saved_starts, scenario_times  # noqa: E402
@@ -3468,7 +3468,7 @@ class Scenario:
         left = self.leftovers()
         names, networks = self.names_seen()
         self.notes["names"], self.notes["networks"] = names, networks
-        unknown, final = name_problems(names, networks, self.target)
+        bad_names = fault_verdicts.name_problems(MAC, DEVICE, names, networks, self.target)
         self.notes["memory"] = self.memory.note()
         self.notes["runs"] = judged
         problems = [problem for run in judged for problem in run["problems"]]
@@ -3486,9 +3486,9 @@ class Scenario:
                 special = "FAIL-NOT-FINISHED"
             elif self.notes["firmware"] != "sonoff":
                 special = "BRICK" if self.bricked() else "FAIL-NOT-SONOFF"
-            elif unknown or final:
+            elif bad_names:
                 special = "BAD-NAME"
-                self.notes["bad_names"] = unknown + ([final] if final else [])
+                self.notes["bad_names"] = bad_names
             elif self.screen_problems():
                 special = "FAIL-SCREEN"
             elif left:
@@ -3580,7 +3580,7 @@ class Scenario:
         left = self.leftovers()
         names, networks = self.names_seen()
         self.notes["names"], self.notes["networks"] = names, networks
-        unknown, final = name_problems(names, networks, self.target)
+        bad_names = fault_verdicts.name_problems(MAC, DEVICE, names, networks, self.target)
         self.notes["memory"] = self.memory.note()
         converted = self.sc["route"] != "sonoff>readout"
         if not converted:
@@ -3605,9 +3605,9 @@ class Scenario:
                 special = "BRICK" if self.bricked() else "FAIL-NOT-SONOFF"
             elif not converted and (problem := self.handling_problem(results, True)):
                 special = problem
-            elif unknown or final:
+            elif bad_names:
                 special = "BAD-NAME"
-                self.notes["bad_names"] = unknown + ([final] if final else [])
+                self.notes["bad_names"] = bad_names
             elif self.screen_problems():
                 special = "FAIL-SCREEN"
             elif left:
@@ -3714,13 +3714,7 @@ class Scenario:
         """The names the device went by on the home network (DHCP, in order,
         repeats folded) and the networks it put out (its serial log)."""
         # By its MAC: a readdress gives it another address part way.
-        dhcp = [line for line in self.dhcp_log().splitlines()
-                if "DHCPACK" in line and f" {MAC} ".lower() in line.lower()]
-        names, networks = [], []
-        for line in dhcp:
-            name = line.split()[-1]
-            if ":" not in name and (not names or names[-1] != name):
-                names.append(name)
+        names, networks = fault_verdicts.dhcp_names(self.dhcp_log(), MAC), []
         for network in re.findall(r"esp32_wifi: guest SoftAP (\S+) up", self.serial_text()):
             if not networks or networks[-1] != network:
                 networks.append(network)
@@ -3777,7 +3771,8 @@ class Scenario:
         left = self.leftovers()
         names, networks = self.names_seen()
         self.notes["names"], self.notes["networks"] = names, networks
-        unknown, final = name_problems(names, networks, getattr(self, "target_final", self.target))
+        bad_names = fault_verdicts.name_problems(MAC, DEVICE, names, networks,
+                                                 getattr(self, "target_final", self.target))
         self.notes["memory"] = self.memory.note()
         ours = re.sub(r"\s+", " ", "".join(self.ours(p, t) for m, p, t in run_logs(self.state)
                                            if m >= self.started))
@@ -3897,11 +3892,11 @@ class Scenario:
                 special = "FAIL-BACKUP-LINE"  # not the backup this computer holds
             elif converted and no_backup and identity is not None and not kept_identity_reported(identity):
                 special = "FAIL-IDENTITY"  # not the identity the device kept
-            elif converted and (unknown or final):
+            elif converted and bad_names:
                 # A name this device should never have, or not its converted
                 # one at the end (docs/device-names.md).
                 special = "BAD-NAME"
-                self.notes["bad_names"] = unknown + ([final] if final else [])
+                self.notes["bad_names"] = bad_names
             elif converted and self.screen_problems():
                 special = "FAIL-SCREEN"  # a stage's output left behind once it moved on
             elif left and converted:
@@ -4030,38 +4025,6 @@ def earlier_release_run(header):
     checkout (code=REPO), to put it back in place."""
     found = re.search(r"--code=(\S+)", header)
     return bool(found) and Path(found.group(1)).resolve() != REPO.resolve()
-
-
-def name_problems(names, networks, target):
-    """The names (DHCP) and networks the device had that this device should never
-    have, and - when the last name is not the converted device's - that name.
-    A device's names are made from its MAC (docs/device-names.md,
-    tools/autoflash/names.py); those of earlier releases are allowed, for a
-    device saved by one."""
-    raw = (MAC or "").replace(":", "").replace("-", "").lower()
-    if len(raw) != 12:
-        return [], None
-    tasmota, esphome = (device_names.converted_name(MAC, prefix)
-                        for prefix in (device_names.TASMOTA_PREFIX, device_names.ESPHOME_PREFIX))
-    allowed = {"espressif", device_names.interim_name(MAC), tasmota, esphome,
-               *device_names.legacy_names(MAC, DEVICE)}
-    # Tasmota's own (its settings erased, or set up by 1.2.0), and 1.2.0's
-    # Safeboot's: four decimal digits of no fixed rule.
-    prefixes = "|".join(map(re.escape, device_names.numbered_prefixes(MAC)))
-    numbered = re.compile(rf"^({prefixes})\d{{4}}$")
-    # The radio's default network name, which official Tasmota's setup network
-    # goes out under for a moment as it starts (Tasmota #25169, not in the
-    # release the tool installs): a network, never a hostname, and only where
-    # the device ran Tasmota - nothing else this project installs names its
-    # network after turning it on (seen: never on the helper).
-    ran_tasmota = any(n == tasmota or numbered.match(n) for n in names + networks)
-    default = device_names.default_network(MAC, DEVICE.chip)
-    unknown = [n for n in dict.fromkeys(names + networks)
-               if n not in allowed and not numbered.match(n)
-               and not (n == default and n not in names and ran_tasmota)]
-    converted = {"tasmota": tasmota, "esphome": esphome, "sonoff": "espressif"}.get(target)
-    final = names[-1] if names and converted and names[-1] != converted else None
-    return unknown, final
 
 
 def own_template(template, module):

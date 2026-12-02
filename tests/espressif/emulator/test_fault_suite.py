@@ -1,5 +1,6 @@
-"""The fault suite's own logic: the names a device may go by, the saved devices
-each device has, and the scenarios it lists."""
+"""The fault suite's own logic: the saved devices each device has, and the
+scenarios it lists. The names a device may go by are every suite's
+(tests/repo/test_fault_verdicts.py, NameTests)."""
 
 import itertools
 import json
@@ -19,71 +20,6 @@ from tools.espressif.emulator import fault_suite as fs
 MAC = "12:34:56:ab:cd:ef"
 # A command in the emulator that answered nothing, as sh() gives it.
 ANSWERED = mock.Mock(returncode=0, stdout="", stderr="")
-
-
-class NameProblemTests(unittest.TestCase):
-    def setUp(self):
-        patch = mock.patch.object(fs, "MAC", MAC)
-        patch.start()
-        self.addCleanup(patch.stop)
-
-    def test_a_conversion_under_the_names_it_should_have(self):
-        names = ["espressif", "autoflash-recovery-CDEF", "tasmota-ABCDEF-1234", "tasmota-abcdef"]
-        self.assertEqual(fs.name_problems(names, ["autoflash-recovery-CDEF", "ESP_ABCDF0"], "tasmota"), ([], None))
-        self.assertEqual(fs.name_problems(["tasmota-abcdef", "autoflash-recovery-CDEF", "esphome-abcdef"],
-                                          [], "esphome"), ([], None))
-        self.assertEqual(fs.name_problems(["esphome-abcdef", "autoflash-recovery-CDEF", "espressif"],
-                                          [], "sonoff"), ([], None))
-
-    def test_esp_idf_default_network_name_follows_the_chip(self):
-        # An ESP32-C3's is from its access-point MAC (the Wi-Fi MAC plus one);
-        # a classic ESP32's, from its Wi-Fi MAC.
-        for kind, ok, wrong in ((kinds.SONOFF_S60, "ESP_ABCDF0", "ESP_ABCDEF"),
-                                (kinds.SONOFF_POWCT, "ESP_ABCDEF", "ESP_ABCDF0")):
-            with self.subTest(kind=kind.key), mock.patch.object(fs, "DEVICE", kind):
-                self.assertEqual(fs.name_problems(["tasmota-abcdef"], [ok], "tasmota"), ([], None))
-                self.assertEqual(fs.name_problems(["tasmota-abcdef"], [wrong], "tasmota"), ([wrong], None))
-                # Its names, as the tool makes them (tools/autoflash/names.py).
-                self.assertEqual(fs.device_names.default_network(MAC, kind.chip), ok)
-
-    def test_the_default_network_name_only_from_tasmota(self):
-        # Official Tasmota's setup network goes out under the radio's default
-        # name for a moment (Tasmota #25169); nothing else the tool installs
-        # does, so on a device that never ran Tasmota, or as a hostname, it
-        # is a name the device should never have had.
-        self.assertEqual(fs.name_problems(["esphome-abcdef", "autoflash-recovery-CDEF", "espressif"],
-                                          ["ESP_ABCDF0", "autoflash-recovery-CDEF"], "sonoff"), (["ESP_ABCDF0"], None))
-        self.assertEqual(fs.name_problems(["espressif", "ESP_ABCDF0", "autoflash-recovery-CDEF", "tasmota-abcdef"],
-                                          [], "tasmota"), (["ESP_ABCDF0"], None))
-        self.assertEqual(fs.name_problems(["esphome-abcdef", "autoflash-recovery-CDEF", "tasmota-abcdef"],
-                                          ["ESP_ABCDF0", "tasmota-ABCDEF-1234"], "tasmota"), ([], None))
-        # A hostname as well as a network, on a device that ran Tasmota: still a
-        # hostname.
-        self.assertEqual(fs.name_problems(["espressif", "ESP_ABCDF0", "tasmota-abcdef"],
-                                          ["ESP_ABCDF0"], "tasmota"), (["ESP_ABCDF0"], None))
-
-    def test_a_name_this_device_should_never_have(self):
-        unknown, _ = fs.name_problems(["autoflash-recovery-1234", "tasmota-abcdef"], ["tasmota"], "tasmota")
-        self.assertEqual(unknown, ["autoflash-recovery-1234", "tasmota"])
-
-    def test_not_ending_under_its_converted_name(self):
-        _, final = fs.name_problems(["autoflash-recovery-CDEF", "tasmota-ABCDEF-1234"], [], "tasmota")
-        self.assertEqual(final, "tasmota-ABCDEF-1234")
-
-    def test_names_of_earlier_releases_are_allowed(self):
-        names = ["sonoff-s60-abcdef", "s60-ota-bridge", "s60-recovery-0042", "x0042", "sonoff-s60-mover-abcdef",
-                 "tasmota-abcdef"]
-        self.assertEqual(fs.name_problems(names, ["Sonoff-Setup-CDEF", "S60-OTA-Bridge-CDEF"], "tasmota"),
-                         ([], None))
-
-    def test_earlier_releases_names_are_the_tools(self):
-        # Taken from tools/autoflash/names.py, never written out again here:
-        # a name it no longer gives is one the device should never have.
-        with mock.patch.object(fs.device_names, "legacy_names", return_value=frozenset({"made-up-legacy"})), \
-                mock.patch.object(fs.device_names, "numbered_prefixes", return_value=("made-up-",)):
-            self.assertEqual(fs.name_problems(["made-up-legacy", "made-up-0042", "Sonoff-Setup-CDEF",
-                                               "s60-recovery-0042", "tasmota-abcdef"], [], "tasmota"),
-                             (["Sonoff-Setup-CDEF", "s60-recovery-0042"], None))
 
 
 class TunerTests(unittest.TestCase):
@@ -2695,6 +2631,7 @@ class KeptLogsTests(unittest.TestCase):
         with mock.patch.object(fs, "RESULTS", tmp / "results.jsonl"), mock.patch.object(fs, "LOGS", tmp / "logs"), \
                 mock.patch.object(fs, "sh", return_value=ANSWERED), mock.patch.object(sc, "leftovers", return_value=[]), \
                 mock.patch.object(sc, "names_seen", return_value=([], [])), \
+                mock.patch.object(fs.fault_verdicts, "name_problems", return_value=[]), \
                 mock.patch.object(sc, "dhcp_log", return_value="DHCPACK(tap0) 192.168.60.50 12:34:56:ab:cd:ef\n"), \
                 mock.patch.object(sc, "template_ok", return_value=True), \
                 mock.patch.object(sc, "release_of", return_value=None):
@@ -2778,6 +2715,7 @@ class EndChecksTests(unittest.TestCase):
                     mock.patch.object(fs, "sh", return_value=mock.Mock(returncode=0, stdout=memory_events, stderr="")), \
                     mock.patch.object(sc, "leftovers", return_value=[]), \
                     mock.patch.object(sc, "names_seen", return_value=([], [])), \
+                    mock.patch.object(fs.fault_verdicts, "name_problems", return_value=[]), \
                     mock.patch.object(sc, "dhcp_log", return_value=""), \
                     mock.patch.object(sc, "template_ok", return_value=True), \
                     mock.patch.object(sc, "release_of", return_value=release):
@@ -3267,6 +3205,7 @@ class ReadoutScenarioTests(unittest.TestCase):
         sc.notes.update(notes)
         with mock.patch.object(sc, "leftovers", return_value=list(left)), \
                 mock.patch.object(sc, "names_seen", return_value=([], [])), \
+                mock.patch.object(fs.fault_verdicts, "name_problems", return_value=[]), \
                 mock.patch.object(sc, "readout_kept", return_value=None if kept is None else list(kept)), \
                 mock.patch.object(sc, "firmware_now", return_value=firmware), \
                 mock.patch.object(sc, "bricked", return_value=bricked), mock.patch.object(fs, "run_logs", return_value=[]), \
@@ -3307,6 +3246,7 @@ class ReadoutScenarioTests(unittest.TestCase):
         logs = [(1.0, Path("captures/devices/x/runs/1/run.log"), said)]
         with mock.patch.object(sc, "leftovers", return_value=[]), \
                 mock.patch.object(sc, "names_seen", return_value=([], [])), \
+                mock.patch.object(fs.fault_verdicts, "name_problems", return_value=[]), \
                 mock.patch.object(sc, "readout_kept", return_value=[]), \
                 mock.patch.object(sc, "firmware_now", return_value="sonoff"), \
                 mock.patch.object(sc, "ctrl_c_lines", return_value=1 if ctrl_c else 0), \
@@ -3535,6 +3475,7 @@ class ReadoutAllScenarioTests(unittest.TestCase):
         sc.memory = mock.Mock(note=mock.Mock(return_value={}))
         with mock.patch.object(sc, "leftovers", return_value=[]), \
                 mock.patch.object(sc, "names_seen", return_value=([], [])), \
+                mock.patch.object(fs.fault_verdicts, "name_problems", return_value=[]), \
                 mock.patch.object(sc, "firmware_now", return_value=firmware), \
                 mock.patch.object(sc, "bricked", return_value=False), mock.patch.object(fs, "run_logs", return_value=[]), \
                 mock.patch.object(sc, "screen_problems", return_value=[]), \

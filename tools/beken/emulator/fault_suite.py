@@ -98,9 +98,10 @@ person does until a whole readout.tar is kept and the device works on Sonoff's
 firmware; and of a device on OpenBeken, which must read its first stage alone.
 
 The routes from the installer start from a device a run to ESPHome left
-there, found by a new run. A device converted through the installer is also
-checked by the names it asked DHCP for: it was autoflash-recovery-CDEF there
-(installer_problems), then the firmware's own.
+there, found by a new run. A converted device is also checked by the names
+it asked DHCP for, as the Espressif suite's is (fault_verdicts.name_problems,
+BAD-NAME): never a name not made from its MAC, its firmware's own at the end,
+and through the installer autoflash-recovery-CDEF there.
 
 Each emulator is a device of its own (beken-emu.sh --instance N: autoflash-beken-emu-N),
 AUTOFLASH_BEKEN_EMU_WORKERS of them at once (default 2: each takes a core, and the
@@ -142,7 +143,7 @@ REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO))
 from tools.autoflash import output  # noqa: E402
 from tools.autoflash.output import CTRL_C_LOGGED  # noqa: E402
-from tools.autoflash import esphome, esphome_ota, helper_protocol, kinds, names as device_names, openbeken, plans, records  # noqa: E402
+from tools.autoflash import esphome, esphome_ota, helper_protocol, kinds, openbeken  # noqa: E402
 from tools.autoflash import run_record  # noqa: E402
 from tools.autoflash.routes.helper_steps import facts  # noqa: E402
 from tools.autoflash.routes import beken  # noqa: E402
@@ -383,11 +384,6 @@ SAFE_MODE_ANSWERS = 55.0     # seconds its update service has to answer after a 
 OWN_BUILD_ROUTE = "esphome>esphome"
 OWN_BUILD_JUDGED_AS = "outdated>esphome"
 OWN_BUILD_STARTS = 400.0     # seconds for the device to start its build of its own, the bootloader writing it in
-# The name a device asks its router's DHCP for, by its firmware: each made as
-# the tool makes it (tools/autoflash/names.py), as the Espressif suite's are.
-DHCP_NAME = re.compile(r"DHCPACK\(\S+\) \S+ \S+ (\S+)")
-NAME_PREFIX = {"installer": device_names.SETUP_SSID_PREFIX, "openbeken": device_names.OPENBEKEN_PREFIX,
-               "esphome": device_names.ESPHOME_PREFIX}
 # A new OpenBeken build's check: each thing this project's driver and patches
 # do on it, once - its Wi-Fi and settings taken from Sonoff's on its first
 # start (K1 after N3), fetching ESPHome (O1), and Sonoff's firmware through
@@ -567,18 +563,14 @@ def route_steps(route: str) -> list[str]:
     return [step for step, _, _ in beken.steps_for(target, source)]
 
 
-def installer_problems(route: str, names: list[str]) -> list[str]:
-    """What a converted device shows wrong of the installer, from the names
-    it asked DHCP for, in order: on the installer, autoflash-recovery-CDEF,
-    as every firmware a device runs part way is named; at the end, the
-    firmware's own."""
-    target = route.split(">")[1]
-    problems = []
-    if "N1" in route_steps(route) and not any(name.startswith(NAME_PREFIX["installer"]) for name in names):
-        problems.append("the installer never asked DHCP by its own name")
-    if target in NAME_PREFIX and not (names and names[-1].startswith(NAME_PREFIX[target])):
-        problems.append(f"the device's last name was {names[-1] if names else 'none'}, not {target}'s")
-    return problems
+def name_problems(route: str, names: list[str], mac: str | None) -> list[str]:
+    """What a device converted on `route` shows wrong of the names it asked
+    DHCP for, in order, as every suite judges them
+    (fault_verdicts.name_problems): through the installer (N1) by its
+    interim name too. Not its networks: bekensim keeps only the one on the
+    air now, not each it put out."""
+    return fault_verdicts.name_problems(mac, STATS_DEVICE, names, [], route.split(">")[1],
+                                        interim="N1" in route_steps(route))
 
 
 def converted(log: Path) -> bool:
@@ -626,6 +618,7 @@ class Instance:
         self.computer = f"autoflash-beken-emu-computer-{n}"
         self.state = folders.state(n)
         self.before: set[Path] = set()   # runs the starting device came with, not this scenario's
+        self._mac: str | None = None     # its MAC, once read (mac)
         self.env = {key: value for key, value in os.environ.items() if key != "AUTOFLASH_BEKEN_EMU_NETWORK"}
         self.env["AUTOFLASH_BEKEN_EMU_COMPUTER"] = self.computer
 
@@ -663,6 +656,7 @@ class Instance:
         """The device as `start` (sonoff: the dump, untouched; else saved by prep)."""
         self.stop()
         folders.clear(self.state)
+        self._mac = None
         if start != "sonoff":
             shutil.copytree(saved(start), self.state)
         (self.state / "work/captures").mkdir(parents=True, exist_ok=True)
@@ -673,9 +667,25 @@ class Instance:
         return subprocess.run(["docker", "exec", self.device, "cat", "/run/autoflash-beken-emu/dnsmasq.log"],
                               capture_output=True, text=True).stdout
 
+    def mac(self) -> str | None:
+        """The device's Wi-Fi MAC, which its names are made from: its factory
+        record's, in its flash (backup.mac_from), read once a scenario (reset).
+        None where unread."""
+        if self._mac is None:
+            def read(start: int, size: int) -> bytes:
+                with open(self.state / "flash.bin", "rb") as flash:
+                    flash.seek(start)
+                    return flash.read(size)
+            try:
+                self._mac = backup.mac_from(read)
+            except (OSError, ValueError):
+                return None
+        return self._mac
+
     def dhcp_names(self) -> list[str]:
-        """The names the device asked its router's DHCP for, in order."""
-        return [found.group(1) for found in DHCP_NAME.finditer(self.dhcp_log())]
+        """The names the device asked its router's DHCP for, in order, repeats
+        folded (fault_verdicts.dhcp_names): none where its MAC is unread."""
+        return fault_verdicts.dhcp_names(self.dhcp_log(), self.mac())
 
     def lease(self) -> str | None:
         """The device's address: its lease, or - released while it goes on
@@ -1388,11 +1398,13 @@ def run_scenario(instance: Instance, sc: dict) -> dict:
     release = release_of(instance, target) if outcome["verdict"] == "PASS" and target in LATEST else None
     if outcome["verdict"] == "PASS" and target not in READOUTS:
         names = instance.dhcp_names()
-        notes["dhcp_names"] = names
-        problems = installer_problems(route, names)
+        notes["names"] = names
+        problems = name_problems(route, names, instance.mac())
         if problems:
-            outcome = dict(outcome, verdict="FAIL")
-            notes["installer"] = problems
+            # As the Espressif suite: a name it should never have, or not its
+            # converted one at the end (docs/device-names.md).
+            outcome = dict(outcome, verdict="BAD-NAME")
+            notes["bad_names"] = problems
         checks = fault_verdicts.checks_problem(instance.last_log(), target, meter_demand(instance.last_state()),
                                                instance.last_outcome(began))
         if checks and not problems:
@@ -1688,7 +1700,7 @@ def plant_record(host: str, sc: dict) -> tuple[int, run_record.Record]:
     at = helper_protocol.record_place(info)
     if at is None:
         raise OSError("the installer names no place for the run's record")
-    planted = stale_record(sc, info, backup.factory_mac(helper.read(records.BEKEN_REGION[0], plans.SECTOR)))
+    planted = stale_record(sc, info, backup.mac_from(helper.read))
     helper.write(at, run_record.encode(planted, 1).ljust(run_record.SIZE, b"\xff"), facts(info)[2])
     found = run_record.latest(helper.read(at, run_record.SIZE))
     if found is None or found[2] != planted:
@@ -2319,7 +2331,7 @@ def check_way(n: int, routes: tuple[str, ...]) -> int:
                     instance.power("cycle")
                     instance.ready(target)
             problems = [] if converted(log) else ["not converted"]
-            problems += installer_problems(route, instance.dhcp_names())
+            problems += name_problems(route, instance.dhcp_names(), instance.mac())
             checks = fault_verdicts.checks_problem(instance.last_log(), target, meter_demand(instance.last_state()),
                                                    instance.last_outcome(started))
             if checks:

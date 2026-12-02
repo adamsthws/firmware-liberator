@@ -36,6 +36,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import dataclasses
+import functools
 import hashlib
 import json
 import re
@@ -49,7 +50,8 @@ ROOT = Path(__file__).resolve().parents[3]
 sys.path[:0] = [str(ROOT), str(ROOT / "tools/beken/emulator")]
 
 from tools.autoflash import helper_protocol, plans, run_record  # noqa: E402
-from tools.beken import rbl, stock_app  # noqa: E402
+from tools.autoflash import names as device_names  # noqa: E402
+from tools.beken import backup, rbl, stock_app  # noqa: E402
 from tools.beken.emulator import folders  # noqa: E402
 from tools.repo import emulator_instances, fault_verdicts  # noqa: E402
 from tools.repo.helper_checks import (  # noqa: E402
@@ -80,7 +82,6 @@ STARTS_WITHIN = 240
 BACK_WITHIN = 300
 UNHEARD = int(re.search(r"^#define GIVEN_UNHEARD_MS (\d+)$", (ROOT / "firmware/helper/core/helper_core.c").read_text(
     encoding="utf-8"), re.MULTILINE).group(1)) / 1000
-DHCP_NAME = re.compile(r"DHCPACK\(\S+\) \S+ \S+ (\S+)")
 
 
 def helper_rbl() -> bytes:
@@ -89,6 +90,19 @@ def helper_rbl() -> bytes:
 
 def esphome_rbl() -> bytes:
     return (ROOT / PINS["beken"]["sonoff-s61"]["esphome"]["file"]).read_bytes()
+
+
+@functools.cache
+def dump_mac() -> str:
+    """The device's Wi-Fi MAC, which its names are made from: the public
+    dump's factory record's (backup.flash_mac), read once."""
+    return backup.flash_mac(DUMP.read_bytes())
+
+
+def interim_name() -> str:
+    """The name the helper goes by, at home and on its own network
+    (names.interim_name)."""
+    return device_names.interim_name(dump_mac())
 
 
 def flash_with(image: bytes, wifi: bool = True) -> bytes:
@@ -154,7 +168,9 @@ class Emulated:
                                              self.exec("cat", "/run/autoflash-beken-emu/dnsmasq.log"))
 
     def dhcp_names(self) -> list[str]:
-        return DHCP_NAME.findall(self.exec("cat", "/run/autoflash-beken-emu/dnsmasq.log"))
+        """The names the device asked its router's DHCP for, in order, repeats
+        folded, as every suite reads them (fault_verdicts.dhcp_names)."""
+        return fault_verdicts.dhcp_names(self.exec("cat", "/run/autoflash-beken-emu/dnsmasq.log"), dump_mac())
 
     def serial(self) -> bytes:
         try:
@@ -236,8 +252,8 @@ def start_checks(emulated: Emulated) -> Found:
         status = status_when(device, b"home network: joined", within=10)
         check("it says its name and that it joined the home network",
               status.startswith(b"bridge 5.") and b"home network: joined" in status, status)
-        check("it is on the home network as autoflash-recovery- and its MAC's last two bytes",
-              any(re.fullmatch(r"autoflash-recovery-[0-9A-F]{4}", name) for name in emulated.dhcp_names()),
+        check(f"it is on the home network as {interim_name()}, from its MAC",
+              interim_name() in emulated.dhcp_names(),
               " ".join(emulated.dhcp_names()).encode())
         log = emulated.said()
         check("it says in its log what started it", STARTED_BY in log, log[log.find(STARTED_BY):][:60])
@@ -352,7 +368,8 @@ def restart_checks(emulated: Emulated) -> Found:
         check("restart into the download slot taken",
               code == 200 and said == b"Restarting into download at 0x00286000.\n", said)
         deadline = time.time() + STARTS_WITHIN
-        while time.time() < deadline and not any(name.startswith("esphome-") for name in emulated.dhcp_names()):
+        esphome_name = device_names.converted_name(dump_mac(), device_names.ESPHOME_PREFIX)
+        while time.time() < deadline and esphome_name not in emulated.dhcp_names():
             time.sleep(5)
         log = emulated.said()
         check("the record left as it is as the helper leaves", b"run record" not in log, b"")
@@ -360,8 +377,8 @@ def restart_checks(emulated: Emulated) -> Found:
         version = rbl.header(esphome).version
         check(f"the bootloader installed ESPHome from the slot ({version})", f"->{version})".encode() in log,
               log[log.find(b"[I/OTA] OTA firmware"):][:200])
-        check("ESPHome started and joined the home Wi-Fi",
-              any(name.startswith("esphome-") for name in emulated.dhcp_names()), " ".join(emulated.dhcp_names()))
+        check(f"ESPHome started and joined the home Wi-Fi as {esphome_name}",
+              esphome_name in emulated.dhcp_names(), " ".join(emulated.dhcp_names()).encode())
     after = emulated.flash()
     check("the record still there once ESPHome is installed, the run's history",
           after[RECORD_AT:DOWNLOAD_END] == record, after[RECORD_AT:RECORD_AT + 64])
@@ -474,8 +491,8 @@ def own_checks(emulated: Emulated) -> Found:
         while time.time() < deadline and not emulated.air("network"):
             time.sleep(3)
         network = emulated.air("network")
-        check("its own open network on the air, named autoflash-recovery- and its MAC's last two bytes",
-              re.fullmatch(r"autoflash-recovery-[0-9A-F]{4}", network) is not None, network.encode())
+        check(f"its own open network on the air, named {interim_name()}, from its MAC",
+              network == interim_name(), network.encode())
         check("it said so", b"AP ready: " + network.encode() in emulated.said(), b"")
         given = urllib.parse.urlencode({"ssid": HOME_SSID, "password": HOME_PASSWORD})
         done = emulated.run("--no-api", "computer", "-c", ON_ITS_OWN_NETWORK, network, given, timeout=600)
