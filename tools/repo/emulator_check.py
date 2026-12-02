@@ -95,13 +95,9 @@ S61_DUMP = ("Sonoff_S61s_EUPlug_WBBK_01P_V1.3.bin", "0f858068b7b6c4107119e6afdf7
 ESPRESSIF_WAYS = (("tasmota", "esphome"), ("esphome", "tasmota"))
 
 
-def family_of(kind: kinds.Kind) -> str:
-    return "beken" if kind.chip.startswith("bk") else "espressif"
-
-
 def affected(kind: kinds.Kind, changed: list[str]) -> bool:
     """Whether a change to these paths could change how `kind` converts."""
-    family = family_of(kind)
+    family = kinds.chip_maker(kind)
     # A chip's folder holds what every device on it shares.
     own = (f"devices/{kind.key}/", f"devices/{kind.chip}/", f"tools/{family}/", *ENGINE_FOLDERS.get(family, ()),
            *SHARED)
@@ -125,7 +121,8 @@ def jobs(changed: list[str] | None) -> list[dict[str, str]]:
     for kind in kinds.READY:
         if kind.key in NOTHING_TO_RUN or (changed is not None and not affected(kind, changed)):
             continue
-        job = {"device": kind.key, "name": kind.key, "family": family_of(kind), **EMULATORS[family_of(kind)]}
+        family = kinds.chip_maker(kind)
+        job = {"device": kind.key, "name": kind.key, "family": family, **EMULATORS[family]}
         found += [job, *({**job, "motor": copy, "name": f"{kind.key} motor{'' if copy == 'motor' else ' ' + copy}"}
                          for copy in public_dump.MOTOR_COPIES.get(kind.key, ()))]
     return found
@@ -1071,7 +1068,7 @@ def check_device(kind: kinds.Kind, instances: list[int] | None, motor: str = "")
     if short:
         print(short, flush=True)
     numbers = ["--instances", ",".join(map(str, instances))] if instances else []
-    if family_of(kind) == "beken":
+    if kinds.chip_maker(kind) == "beken":
         return check_beken(kind, numbers)
     return check_public_dump(kind, emulator_instances.chosen("espressif", instances, SIDE_BY_SIDE), motor)
 
@@ -1098,7 +1095,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.error(f"{kind.key} has no motor mode")
     if args.back:
         from tools.espressif.emulator import public_dump
-        if family_of(kind) != "espressif" or kind.key not in {**public_dump.DUMPS, **public_dump.UPDATES}:
+        if kinds.chip_maker(kind) != "espressif" or kind.key not in {**public_dump.DUMPS, **public_dump.UPDATES}:
             parser.error(f"--back is for an Espressif device with a public dump, not {kind.key}")
     given = [int(n) for n in args.instances.split(",")] if args.instances else None
     if given is not None and len(given) != (1 if args.back else SIDE_BY_SIDE):
@@ -1123,7 +1120,7 @@ def missing_packages(kind: kinds.Kind) -> str | None:
     package missing stopped one part way through making its public dump, a
     traceback for an answer. None where nothing is missing."""
     import importlib.util
-    lacking = [name for name in ESPRESSIF_PACKAGES if family_of(kind) == "espressif"
+    lacking = [name for name in ESPRESSIF_PACKAGES if kinds.chip_maker(kind) == "espressif"
                and importlib.util.find_spec(name) is None]
     if not lacking:
         return None

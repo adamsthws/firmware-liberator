@@ -341,5 +341,21 @@ class MotorModeTests(unittest.TestCase):
         self.assertIn("devices/sonoff-dualr3/esphome-motor.yaml", found)
 
 
+class ChipMakerTests(unittest.TestCase):
+    """One mapping from a kind to its chip maker, which every tool that needs
+    one goes by (firmware.json's sections, tools/<maker>/)."""
+
+    def test_every_family_has_one(self):
+        from tools.autoflash import routes
+        self.assertEqual(set(kinds.CHIP_MAKERS), set(routes.FAMILIES))
+        for kind in kinds.EVERY:
+            with self.subTest(kind.key):
+                self.assertTrue((Path(__file__).parents[2] / "tools" / kinds.chip_maker(kind)).is_dir())
+
+    def test_an_esp8266_is_espressifs(self):
+        self.assertEqual(kinds.chip_maker(kinds.SONOFF_S20), "espressif")
+        self.assertEqual(kinds.chip_maker(kinds.SONOFF_S61), "beken")
+
+
 if __name__ == "__main__":
     unittest.main()

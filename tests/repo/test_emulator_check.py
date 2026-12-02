@@ -32,7 +32,7 @@ def keys(changed):
 
 class WhichDevicesTests(unittest.TestCase):
     ALL = {kind.key for kind in kinds.READY} - check.NOTHING_TO_RUN
-    ESPRESSIF = {key for key in ALL if check.family_of(kinds.find(key)) == "espressif"}
+    ESPRESSIF = {key for key in ALL if kinds.chip_maker(kinds.find(key)) == "espressif"}
 
     def test_a_check_missing_a_package_says_what_to_install_before_it_starts(self):
         # Seen on a machine run with a Python without the NVS generator: the POW
@@ -56,7 +56,7 @@ class WhichDevicesTests(unittest.TestCase):
 
     def test_a_device_that_is_ready_has_a_check_by_being_added(self):
         for kind in kinds.READY:
-            self.assertIn(check.family_of(kind), check.EMULATORS, kind.key)
+            self.assertIn(kinds.chip_maker(kind), check.EMULATORS, kind.key)
 
     def test_the_s61s_own_files_check_the_s61_alone(self):
         self.assertEqual(keys(["devices/sonoff-s61/esphome.yaml"]), {"sonoff-s61"})

@@ -1667,8 +1667,8 @@ ESP32C3_PARTS = {"bridge": esp32c3_bridge}
 BK7238_PARTS = {"bridge": bk7238_bridge}
 ESP8266_PARTS = {"tasmota": esp8266_tasmota, "template": esp8266_template, "bridge": esp8266_bridge}
 CHIP_PARTS = {"esp32": ESP32_PARTS, "esp32c3": ESP32C3_PARTS, "bk7238": BK7238_PARTS, "esp8266": ESP8266_PARTS}
-# Each chip's family, the part of firmware.json its pins are in.
-CHIP_FAMILY = {"esp32": "espressif", "esp32c3": "espressif", "bk7238": "beken", "esp8266": "espressif"}
+# Each chip's family, the part of firmware.json its pins are in: its kinds' chip maker.
+CHIP_FAMILY = {kind.chip: kinds.chip_maker(kind) for kind in kinds.EVERY}
 
 
 def table_from(value: str) -> tuple[str, Path]:
