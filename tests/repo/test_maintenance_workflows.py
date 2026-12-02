@@ -17,21 +17,81 @@ class DependabotMergeTests(unittest.TestCase):
 
     def test_one_behind_main_is_brought_up_to_date_and_checked_again(self):
         self.assertIn("update-branch", self.text)
-        self.assertRegex(self.text, r'for workflow in emulator-check\.yml lint\.yml leak-scan\.yml; do\s+'
+        self.assertRegex(self.text, r'for workflow in [\w. -]+; do\s+'
                                     r'gh workflow run -R "\$GITHUB_REPOSITORY" "\$workflow" --ref "\$branch"')
 
     def test_a_failure_on_an_old_main_is_not_held_against_it(self):
         failed = self.text[self.text.index("BLOCKED|UNSTABLE)"):]
         self.assertIn("brought_up_to_date", failed[:failed.index(";;")])
 
-    def test_every_check_main_requires_is_run_again(self):
-        from tools.repo import github_settings
-        # Each required check is a job of one of the workflows started.
-        started = "\n".join(workflow(name) for name in ("emulator-check.yml", "lint.yml", "leak-scan.yml"))
-        for check in github_settings.REQUIRED_CHECKS:
-            job = check.split(" (")[0]
-            self.assertTrue(re.search(rf"(?m)^  {re.escape(job)}:$|name: {re.escape(check)}", started), check)
 
+def jobs_named(text):
+    """Each job of a workflow, by the name GitHub reports its check by: its
+    `name:`, else its id. A job that calls another workflow (`uses:`) is left
+    out: its checks are that workflow's jobs, named "job / theirs"."""
+    body = text.split("\njobs:\n", 1)[1]
+    named = {}
+    for job_id, block in re.findall(r"^  ([\w-]+):\n((?:    .*\n|\n)*)", body, re.MULTILINE):
+        if re.search(r"^    uses: ", block, re.MULTILINE):
+            continue
+        name = re.search(r"^    name: (.+)$", block, re.MULTILINE)
+        named[name.group(1).strip().strip("'\"") if name else job_id] = block
+    return named
+
+
+def required_check_workflows():
+    """Each check main requires, and the workflows with a job of that name."""
+    from tools.repo import github_settings
+    found = {check: [] for check in github_settings.REQUIRED_CHECKS}
+    for path in sorted((ROOT / ".github" / "workflows").glob("*.yml")):
+        for name in jobs_named(path.read_text(encoding="utf-8")):
+            # A matrix job's name, "emulator (${{ matrix.name }})", is not "emulator".
+            if name in found:
+                found[name].append(path.name)
+    return found
+
+
+class RequiredCheckTests(unittest.TestCase):
+    """What main requires is reported on every pull request, by one job."""
+
+    def test_each_is_one_jobs_name(self):
+        for check, workflows in required_check_workflows().items():
+            self.assertEqual(len(workflows), 1, f"{check}: {workflows}")
+
+    def required_workflows(self):
+        found = required_check_workflows()
+        self.assertTrue(all(found.values()), found)   # each check is a job somewhere
+        return {workflows[0] for workflows in found.values()}
+
+    def test_each_runs_on_every_pull_request(self):
+        # A path filter would leave a pull request waiting for ever on a check never run.
+        for workflow_name in self.required_workflows():
+            triggers = workflow(workflow_name).split("\non:\n", 1)[1]
+            triggers = triggers[:re.search(r"^\S", triggers, re.MULTILINE).start()]
+            self.assertRegex(triggers, r"(?m)^  pull_request:\n(?!    )", workflow_name)
+            self.assertRegex(triggers, r"(?m)^  workflow_dispatch:", workflow_name)
+
+    def test_every_workflow_that_makes_a_pull_request_starts_every_check_on_its_branch(self):
+        # A pull request opened, or a branch brought up to date, with a
+        # workflow's own token starts no workflow: the workflow starts each
+        # one holding a check main requires on that branch itself.
+        required = self.required_workflows()
+        makers = set()
+        for path in sorted((ROOT / ".github" / "workflows").glob("*.yml")):
+            text = path.read_text(encoding="utf-8")
+            if not re.search(r"gh pr create|create-pull-request|pulls/\$\w+/update-branch|gh pr update-branch", text):
+                continue
+            makers.add(path.name)
+            started = set()
+            for names, ref in re.findall(r'for workflow in ([\w. -]+); do\s+gh workflow run [^\n]*--ref "?([^"\s]+)',
+                                         text):
+                if ref != "main":
+                    started.update(names.split())
+            started.update(name for name, ref in re.findall(r"gh workflow run [^\n]*?([\w-]+\.yml)[^\n]*--ref \"?([^\"\s]+)",
+                                                            text) if ref != "main")
+            with self.subTest(workflow=path.name):
+                self.assertLessEqual(required, started)
+        self.assertEqual(makers, {"dependabot-merge.yml", "firmware-update.yml", "sponsor-badge.yml"})
 
 class MonthlyDryRunTests(unittest.TestCase):
     MONTHLY = "github.event.schedule == '0 6 1 * *'"

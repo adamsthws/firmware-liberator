@@ -119,10 +119,10 @@ eWeLink accounts and devices' identities.
   commit of its own.
 - **A pull request** is squashed into one commit when merged, once the
   required checks pass: the unit tests on Python 3.12 and 3.10, the
-  emulator, the lint and the leak scan. None needs a secret, so a pull
-  request from a fork runs them all, once a maintainer has let a first-time
-  contributor's workflows run. The form a new pull request opens with lists
-  what to check.
+  emulator, the lint, the leak scan and the website's build. None needs a
+  secret, so a pull request from a fork runs them all, once a maintainer has
+  let a first-time contributor's workflows run. The form a new pull request
+  opens with lists what to check.
 - **Written with an AI assistant?** That's fine, and you need not say so: as
   with the Linux kernel, whoever submits a change answers for it - its
   correctness, its tests and its licence - however it was written.

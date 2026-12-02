@@ -350,7 +350,7 @@ jobs:
               "${labels[@]}"
           # A pull request opened with this workflow's token starts no workflow
           # (GitHub's rule), so the checks main requires are started on its branch.
-          for workflow in lint.yml leak-scan.yml emulator-check.yml; do
+          for workflow in lint.yml leak-scan.yml emulator-check.yml website.yml; do
               gh workflow run "$workflow" --ref "$BRANCH"
           done
 

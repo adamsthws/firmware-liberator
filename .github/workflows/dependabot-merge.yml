@@ -47,7 +47,7 @@ jobs:
               behind=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$head" --jq .behind_by)
               [ "$behind" -gt 0 ] || return 1
               gh api -X PUT "repos/$GITHUB_REPOSITORY/pulls/$number/update-branch" --silent
-              for workflow in emulator-check.yml lint.yml leak-scan.yml; do
+              for workflow in emulator-check.yml lint.yml leak-scan.yml website.yml; do
                   gh workflow run -R "$GITHUB_REPOSITORY" "$workflow" --ref "$branch"
               done
               echo "#$number: $behind commits behind main; brought up to date, and checked again."

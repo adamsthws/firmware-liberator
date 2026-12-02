@@ -137,7 +137,7 @@ class GitHubSettingsTests(unittest.TestCase):
         fake = FakeGitHub(checks_on_main=["unit", "emulator", "scan"], environment=True)
         code, out = run(fake, "apply")
         self.assertEqual(code, 0)
-        self.assertIn("set, but for unit (Python 3.12), unit (Python 3.10), lint, not yet run on main", out)
+        self.assertIn("set, but for unit (Python 3.12), unit (Python 3.10), lint, build, not yet run on main", out)
         checks = fake.rulesets[8]["rules"][0]["parameters"]["required_status_checks"]
         self.assertEqual([check["context"] for check in checks], ["emulator", "scan"])
         # Everything else is set, main's protection among it.
@@ -150,12 +150,12 @@ class GitHubSettingsTests(unittest.TestCase):
         self.assertIn("ruleset 'Checks before main': differs", out)
 
     def test_a_renamed_check_is_no_longer_required_before_its_new_name_has_run(self):
-        fake = FakeGitHub(checks_on_main=["unit", "unit (Python 3.10)", "emulator", "scan", "lint"])
+        fake = FakeGitHub(checks_on_main=["unit", "unit (Python 3.10)", "emulator", "scan", "lint", "build"])
         fake.rulesets[8] = {"id": 8, "name": "Checks before main",
                             **gs.checks_ruleset(["unit", "unit (Python 3.10)", "emulator", "scan", "lint"])}
         run(fake, "apply")
         checks = [c["context"] for c in fake.rulesets[8]["rules"][0]["parameters"]["required_status_checks"]]
-        self.assertEqual(checks, ["unit (Python 3.10)", "emulator", "scan", "lint"])
+        self.assertEqual(checks, ["unit (Python 3.10)", "emulator", "scan", "lint", "build"])
         fake.checks_on_main.append("unit (Python 3.12)")
         run(fake, "apply")
         checks = [c["context"] for c in fake.rulesets[8]["rules"][0]["parameters"]["required_status_checks"]]
