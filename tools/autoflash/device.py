@@ -229,11 +229,13 @@ class Gone:
         return self.gone
 
 
-# How soon Tasmota asked to restart goes: it answers, then restarts within a
-# second or two, saving its settings first where they changed (Reset 4, a
-# template). A look it misses in that time is its restart more often than
-# the network, where it says nothing else of it (Device.wait_for_reboot).
-GOES_WITHIN = 15.0
+# A look missed within this long of asking Tasmota to restart is taken for
+# its restart where it says nothing else of it (Device.wait_for_reboot). It
+# answers, then restarts, saving its settings first where they changed
+# (Reset 4, a template): seen in the emulator, back 11-15 s after it was
+# asked, so its looks are missed inside that. That a miss so soon is its
+# restart more often than the network is inferred, not measured.
+MISSED_AS_RESTART_WITHIN = 15.0
 
 
 def younger(since: float, asked: float, now: int | None, margin: float) -> bool:
@@ -680,7 +682,7 @@ class Device:
         shorter by more than 1 s - the miss says it went, which a device
         that never went shows only from the network; or, where it says no
         uptime, its going (Gone: GONE_AFTER looks missed in a row) and
-        answering again, or one look missed within GOES_WITHIN of `since`,
+        answering again, or one look missed within MISSED_AS_RESTART_WITHIN of `since`,
         when Tasmota restarts, then an answer.  Never a look lost alone
         after that, as often the network, nor a low uptime alone, as a
         device started a moment before has.  Its limit: one that restarted
@@ -719,7 +721,7 @@ class Device:
             if restarted_since(since, asked, started_at, before, current, now) or (
                     nothing_before and missed_at is not None
                     and (younger(since, asked, now, 1) if now is not None
-                         else gone.gone or missed_at - since <= GOES_WITHIN)):
+                         else gone.gone or missed_at - since <= MISSED_AS_RESTART_WITHIN)):
                 time.sleep(settle)
                 return time.monotonic() - started
             if within is not None and stayed and time.monotonic() - started >= within:

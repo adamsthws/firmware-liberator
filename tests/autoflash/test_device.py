@@ -421,7 +421,7 @@ class RebootDetectionTests(unittest.TestCase):
 
     def test_saying_no_uptime_only_going_away_is_a_restart(self):
         # Nothing else to tell it by: GONE_AFTER looks missed in a row, then
-        # an answer; one look missed only within GOES_WITHIN of the ask,
+        # an answer; one look missed only within MISSED_AS_RESTART_WITHIN of the ask,
         # when Tasmota restarts - after that, as often the network.
         clock = self.Clock()
         away_late = self.answering(clock, offline={18.0}, uptime=lambda waited: None)
@@ -442,7 +442,7 @@ class RebootDetectionTests(unittest.TestCase):
     # the wait it restarted, None for never; `offline`: the looks it missed;
     # `up`: its uptime as the wait starts.  A silent device's blip soon
     # after the ask is taken for its restart: nothing it says tells them
-    # apart (device.GOES_WITHIN).
+    # apart (device.MISSED_AS_RESTART_WITHIN).
     SCENARIOS = {
         "never restarts": dict(restart=None, offline=(), up=600, boot=None, uptime=None, silent=None),
         "a blip only": dict(restart=None, offline=(3.0,), up=600, boot=None, uptime=None, silent=6.0),

@@ -54,7 +54,8 @@ WEAK_SIGNAL_MOVE = {
     # boot in time: it may not have gone at all.
     "tasmota-not-back": ("then run this again. Tasmota was asked to restart to join the",
                          "strongest, and was not seen back in time."),
-    # Not restarted, as it stopped answering before it could be.
+    # Not restarted, as it stopped answering - or did not take Restart 1 -
+    # before it could be.
     "tasmota-unanswered": ("then run this again. Tasmota stopped answering before the tool",
                            "could restart it to join the strongest access point."),
     # Not restarted, as Tasmota did not say it would scan as it starts.

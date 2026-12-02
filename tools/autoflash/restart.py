@@ -44,7 +44,8 @@ HELPER = {"installer"}
 # How long a device restarted is given to answer again.
 BACK_WAIT = 120.0
 # How long a device asked to restart is given to go: it answers first, and
-# restarts some seconds after. The trade-off: one that has not gone by then
+# restarts some seconds after (seen in the emulator: Tasmota back 11-15 s
+# after it was asked; not timed on a real device). The trade-off: one that has not gone by then
 # is let go at 30 s, a restart starting later never waited for; one look it
 # missed in that time keeps the whole wait for it back.
 GONE_WITHIN = 30.0
@@ -93,7 +94,7 @@ def restart(host: str) -> bool:
         output.say(f"    Restarting the device ({detect.NAMES.get(running, running)})...")
         return openbeken.restart(host, wait=BACK_WAIT)
     if running in TASMOTA:
-        return restart_tasmota(Device(host, timeout=10), running)
+        return restart_tasmota(Device(host, timeout=10), running) is True
     if running not in MOVER | HELPER or not ask(host, running):
         return False
     output.say(f"    Restarting the device ({detect.NAMES.get(running, running)})...")
@@ -104,11 +105,12 @@ def restart(host: str) -> bool:
 
 
 def restart_tasmota(device: Device, running: str = "tasmota", wait: float | None = None,
-                    saying: str = "") -> bool:
+                    saying: str = "") -> bool | None:
     """Tasmota (or its safeboot) on `device` restarted, answering again within
-    `wait` seconds (BACK_WAIT), wherever it is then: whether it was. Its
-    restart is told by its boot (until_restarted), which one back within
-    seconds cannot hide. `saying`: what the screen says of it."""
+    `wait` seconds (BACK_WAIT), wherever it is then: whether it was - None
+    where it was never asked, Restart 1 unanswered or refused (said in
+    run.log). Its restart is told by its boot (until_restarted), which one
+    back within seconds cannot hide. `saying`: what the screen says of it."""
     # Restarted with SCAN_AT_START on (routes/espressif/tasmota.py), Tasmota
     # joins only a network its start-up scan finds, and no scan is made here
     # first: one whose network has been hidden since is lost at its next
@@ -116,10 +118,12 @@ def restart_tasmota(device: Device, running: str = "tasmota", wait: float | None
     # the network shows (scan_at_start); and a scan would add up to SCAN_WAIT
     # to every restart.
     boot = boot_of(device)
+    asked = time.monotonic()   # before the ask: Tasmota can restart as it answers
     if not ask(device.host, running, device):
-        return False
+        output.log_only("    Tasmota was not asked to restart: Restart 1 went unanswered or was refused.")
+        return None
     output.say(saying or f"    Restarting the device ({detect.NAMES.get(running, running)})...")
-    return until_restarted(device, boot, back=BACK_WAIT if wait is None else wait)
+    return until_restarted(device, boot, back=BACK_WAIT if wait is None else wait, since=asked)
 
 
 def back_within(answers: Callable[[], bool]) -> bool:
@@ -147,7 +151,7 @@ def boot_of(device: Device) -> Boot:
 
 
 def until_restarted(device: Device, boot: Boot, within: float = GONE_WITHIN,
-                    back: float | None = BACK_WAIT) -> bool:
+                    back: float | None = BACK_WAIT, since: float | None = None) -> bool:
     """Wait for a Tasmota asked to restart to answer again, within `within`
     seconds to go and `back` to answer, wherever it is then: whether it did.
     Where `boot` says which boot it was on, only another boot counts
@@ -161,18 +165,20 @@ def until_restarted(device: Device, boot: Boot, within: float = GONE_WITHIN,
     until it has gone or answers on another boot: for a caller that waits
     for it back on its own terms (restart_after_upload), which a blip taken
     for a restart costs no more than a look. Raises NeedsPassword where it
-    answers asking for a password: waiting brings none."""
+    answers asking for a password: waiting brings none. `since`: when it was asked (a
+    time.monotonic() read before the command, whose answer can take
+    seconds); the wait's start where not given."""
     if back is not None and boot != (None, None):
         try:
             device.wait_for_reboot(timeout=within + back, settle=0, started_at=boot[0], before=boot[1],
-                                   within=within)
+                                   within=within, since=since)
             return True
         except NeedsPassword:
             raise   # back, asking for a password: said, not waited out
         except DeviceError as exc:
             output.log_only(f"    It was not seen back on another boot: {exc}.")
             return False
-    since = time.monotonic()
+    since = time.monotonic() if since is None else since
 
     def restarted() -> bool:
         try:

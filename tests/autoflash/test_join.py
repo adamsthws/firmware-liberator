@@ -63,8 +63,6 @@ class WeakSignalTests(unittest.TestCase):
         # only ESPHome is known to choose the strongest.
         said = {firmware: " ".join(move) for firmware, move in join.WEAK_SIGNAL_MOVE.items()}
         tasmota = [advice for advice in said if advice.startswith("tasmota")]
-        self.assertEqual(set(tasmota), {"tasmota", "tasmota-rejoined", "tasmota-not-back", "tasmota-unanswered",
-                                        "tasmota-unconfirmed", "tasmota-unseen"})
         for advice in tasmota:
             self.assertNotIn("switch it off and on", said[advice])
         for firmware in ("esphome", "sonoff", "openbeken"):
@@ -116,6 +114,19 @@ class WeakSignalTests(unittest.TestCase):
                 said = self.advice(join.Rejoined(None, advice))
                 self.assertEqual(said, list(join.WEAK_SIGNAL_MOVE[advice]))
                 self.assertNotIn("the tool restarts it", " ".join(said))
+
+    def test_every_reason_a_rejoin_gives_has_its_advice(self):
+        # Each "tasmota-..." advice is one tasmota.rejoin can give, and each
+        # it can give has one: read from the strings in its code.
+        import ast
+        import inspect
+        import textwrap
+        from tools.autoflash.routes.espressif import tasmota
+        tree = ast.parse(textwrap.dedent(inspect.getsource(tasmota.rejoin)))
+        given = {node.value for node in ast.walk(tree)
+                 if isinstance(node, ast.Constant) and isinstance(node.value, str)
+                 and node.value.startswith("tasmota-")}
+        self.assertEqual(given, {advice for advice in join.WEAK_SIGNAL_MOVE if advice.startswith("tasmota-")})
 
     def test_the_advice_starts_alike_whatever_the_firmware(self):
         # Held once: WEAK_SIGNAL_NEARER.

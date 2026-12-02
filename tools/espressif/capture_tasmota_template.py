@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+import time
 from pathlib import Path
 
 if __package__ in (None, ""):
@@ -47,9 +48,10 @@ def say(message: str = "") -> None:
 
 def restart_and_wait(device: Device, action, what: str) -> None:
     marker = device.started_at()
+    asked = time.monotonic()   # before the action, which the device can answer as it restarts
     action()
     say(f"    {what}; waiting for the device to restart and rejoin the Wi-Fi...")
-    device.wait_for_reboot(timeout=180, started_at=marker)
+    device.wait_for_reboot(timeout=180, started_at=marker, since=asked)
 
 
 def read_settings(device: Device) -> bytes:
