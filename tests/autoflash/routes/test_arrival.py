@@ -168,6 +168,12 @@ class WaitingSaidTests(unittest.TestCase):
         self.assertEqual(said, ["Waiting for OpenBeken to start on the device and answer - it can take a few "
                                 "minutes"])
 
+    def test_a_name_that_begins_a_sentence_is_said_mid_sentence_in_lower_case(self):
+        # A readout's: "The readout firmware" (readout_beken.wait_for_openbeken).
+        self.assertEqual(arrival.waiting_for("The readout firmware"),
+                         "Waiting for the readout firmware to start on the device and answer - it can take a few "
+                         "minutes")
+
 
 class PowerCycleTests(unittest.TestCase):
     def test_asked_and_counted_by_whom_the_emulators_switch_used_where_there_is_one(self):
