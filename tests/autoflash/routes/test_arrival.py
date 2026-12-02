@@ -251,6 +251,7 @@ class BackOnSonoffTests(unittest.TestCase):
         with mock.patch.object(records, "DEVICES", Path(tmp) / "devices"), \
                 mock.patch.object(detect, "identify", return_value=running), \
                 mock.patch.object(arrival.ewelink_relay, "answers", return_value=answers), \
+                mock.patch.object(arrival, "installer_answers", return_value=kwargs.get("installer", False)), \
                 mock.patch.object(arrival.time, "sleep"), \
                 mock.patch.object(arrival.time, "monotonic", side_effect=iter(range(50_000, 60_000, 5))):
             if kwargs.get("ewelink_id", True):
@@ -301,6 +302,20 @@ class BackOnSonoffTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             ctx = self.espressif(tmp)
             self.assertEqual(self.back(ctx, tmp, running="sonoff", devices=None)["confirmed_by"], "your Wi-Fi")
+
+    def test_nothing_known_answering_is_not_sonoffs_while_the_installer_answers_on_any_route(self):
+        # R2 passes no StartedAgain: an installer whose pages are not up yet,
+        # its MAC answering, was taken for Sonoff's firmware a look later.
+        for kind in (kinds.SONOFF_S60, kinds.SONOFF_S61):
+            with self.subTest(kind.key), tempfile.TemporaryDirectory() as tmp:
+                ctx = a_context(tmp, device_ip="192.0.2.50")
+                ctx.state.set_input("device_kind", kind.key)
+                ctx.finder = SimpleNamespace(poll=lambda: "192.0.2.50")
+                with mock.patch.object(arrival.prompts, "UNATTENDED", True), \
+                        self.assertRaisesRegex(errors.Abort, "has not come back"):
+                    self.back(ctx, tmp, devices=None, installer=True)
+                said = [c.args[0] for c in arrival.output.say.call_args_list]
+                self.assertFalse([line for line in said if "answered on your Wi-Fi" in line], said)
 
     def test_every_family_answering_nothing_known_is_on_the_wifi_by_its_hardware_address(self):
         # Sonoff's firmware opens eWeLink's LAN port only with LAN Control on.

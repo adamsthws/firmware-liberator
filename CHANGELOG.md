@@ -401,8 +401,9 @@ check.
   said "Sonoff's firmware answered on your Wi-Fi" when it had not, waited four
   minutes, and stopped, asking you to try again. A device answering on your
   Wi-Fi as nothing the tool knows is now taken for Sonoff's firmware only
-  once it still does a moment later, on every chip family, as a firmware
-  starting answers so too for a moment.
+  once it still does a moment later, with the installer answering at
+  neither time, on every chip family, as a firmware starting answers so too
+  for a moment.
 
 ## 3.3.0
 
