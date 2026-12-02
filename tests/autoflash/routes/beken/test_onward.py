@@ -68,7 +68,7 @@ class OnwardTests(unittest.TestCase):
                     mock.patch.object(onward.openbeken, "info", return_value=None), \
                     mock.patch.object(onward.join.output, "say"):
                 self.assertEqual(onward.step_openbeken_to_esphome(ctx)["signal_dbm"], -85)
-                with mock.patch.object(onward.esphome, "signal", return_value=-70), \
+                with mock.patch.object(onward.join.esphome, "signal", return_value=-70), \
                         mock.patch.object(onward.handover, "send_as_esphome_update", return_value=1.0):
                     self.assertEqual(onward.step_esphome_to_openbeken(ctx)["signal_dbm"], -70)
         self.assertEqual(order, [("weak?", -85, "openbeken"), ("go-ahead", "OpenBeken"),

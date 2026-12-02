@@ -49,7 +49,7 @@ from tools.autoflash.errors import Abort, NothingWritten
 from tools.autoflash.helper_protocol import Helper
 from tools.autoflash.routes import arrival, helper_steps, resend
 from tools.autoflash.routes.esp8266 import helper, images, tasmota
-from tools.autoflash.routes.espressif import images as espressif_images, tasmota as espressif_tasmota
+from tools.autoflash.routes.espressif import images as espressif_images, onward, tasmota as espressif_tasmota
 from tools.autoflash.routes.helper_steps import facts, reach, said_cut_off
 from tools.espressif import esp8266_boot, esp8266_seal, esp8266_tasmota
 
@@ -410,19 +410,21 @@ def step_helper_from_esphome(ctx: Context) -> dict[str, Any]:
     the eboot this project's ESPHome is built with (installer_image), once
     the backup is held to the device: eboot copies it over ESPHome and
     starts it, all on ESPHome's update port on an ESP8266 (unlock.esphome_port:
-    8266, not an ESP32's 3232). Refused, cut, or not taken, it is sent again
-    within the run, as the Espressif route's X3 sends it (resend.to_esphome):
-    ESPHome stages an update above the app it runs and sets eboot's copy
-    only for a whole one, so it runs on as it was. No wait for an erase as
-    Tasmota's (tasmota.until_update_safe): this project's ESPHome keeps its
-    settings at 0xFB000, past where an update is staged
-    (devices/sonoff-s20/research.md). The device found on the installer
-    already is carried on."""
+    8266, not an ESP32's 3232), its Wi-Fi signal read first, as the
+    Espressif route's X3 reads it (onward.esphome_signal). Refused, cut, or
+    not taken, it is sent again within the run, as the Espressif route's X3
+    sends it (resend.to_esphome): ESPHome stages an update above the app it
+    runs and sets eboot's copy only for a whole one, so it runs on as it was.
+    No wait for an erase as Tasmota's (tasmota.until_update_safe): this
+    project's ESPHome keeps its settings at 0xFB000, past where an update is
+    staged (devices/sonoff-s20/research.md). The device found on the
+    installer already is carried on."""
     if installer_running(ctx) is not None:
         output.say("The device runs the installer already.")
         return {"already": True}
     checked_before_sending(ctx, lambda: None)   # ESPHome says no flash id
     unlock.unlock_esphome(ctx)
+    onward.esphome_signal(ctx)
     handover.consent_to_leave(ctx, "ESPHome")
     eboot = espressif_images.published_image(kinds.of_run(ctx.state))[:SECTOR]   # PINNED_EBOOT
     image = installer_image(ctx, eboot)

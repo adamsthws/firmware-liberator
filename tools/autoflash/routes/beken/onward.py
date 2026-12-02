@@ -14,7 +14,7 @@ import threading
 import time
 from typing import Any, Callable, TYPE_CHECKING
 
-from tools.autoflash import esphome, firewall, handover, join, kinds, openbeken, output
+from tools.autoflash import firewall, handover, join, kinds, openbeken, output
 from tools.autoflash.errors import Abort, NothingWritten, StoppedPartWay
 from tools.autoflash.routes.beken import images
 from tools.beken import uf2
@@ -135,9 +135,7 @@ def read_signal(ctx: Context, leaving: str) -> int | None:
     # That is read in OpenBeken's source only, never seen on a device or in
     # the emulator, so it is not relied on: WEAK_SIGNAL_MOVE["openbeken"]
     # asks you to switch it off and on instead.
-    host = ctx.state.input("device_ip")
-    signal = (join.device_signal(ctx.device) if leaving == "OpenBeken"
-              else esphome.signal(host, ctx.esphome_key) if host else None)
+    signal = join.device_signal(ctx.device) if leaving == "OpenBeken" else join.esphome_device_signal(ctx)
     return join.note_signal(ctx, signal, [
         "Nothing has been written yet. After the change the device has to",
         "rejoin your Wi-Fi on its own; a weak signal makes that less certain."],
