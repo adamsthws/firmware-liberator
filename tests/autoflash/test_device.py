@@ -396,6 +396,10 @@ class RebootDetectionTests(unittest.TestCase):
         clock = self.Clock()
         restarted = self.answering(clock, offline={3.0}, uptime=lambda waited: 600 if waited < 3 else int(waited) - 2)
         self.assertEqual(self.settled(restarted, clock), 10.0)
+
+    def test_with_nothing_to_go_on_a_restart_at_once_missing_no_look_is_not_seen(self):
+        # The wait's known limit, why its callers read the boot first: up 2 s
+        # under the wait at every look reads as a device that never went.
         clock = self.Clock()
         unmissed = self.answering(clock, uptime=lambda waited: int(waited) - 2)
         with self.assertRaises(DeviceError):
@@ -415,16 +419,77 @@ class RebootDetectionTests(unittest.TestCase):
         with self.assertRaises(DeviceError):
             self.settled(young, clock)
 
-    def test_saying_no_uptime_only_going_away_a_while_is_a_restart(self):
+    def test_saying_no_uptime_only_going_away_is_a_restart(self):
         # Nothing else to tell it by: GONE_AFTER looks missed in a row, then
-        # an answer; one look missed is not.
+        # an answer; one look missed only within GOES_WITHIN of the ask,
+        # when Tasmota restarts - after that, as often the network.
         clock = self.Clock()
-        away_once = self.answering(clock, offline={3.0}, uptime=lambda waited: None)
+        away_late = self.answering(clock, offline={18.0}, uptime=lambda waited: None)
         with self.assertRaises(DeviceError):
-            self.settled(away_once, clock)
+            self.settled(away_late, clock)
         clock = self.Clock()
-        away_a_while = self.answering(clock, offline={3.0, 6.0}, uptime=lambda waited: None)
-        self.assertEqual(self.settled(away_a_while, clock), 13.0)
+        away_a_while = self.answering(clock, offline={18.0, 21.0}, uptime=lambda waited: None)
+        self.assertEqual(self.settled(away_a_while, clock), 28.0)
+        clock = self.Clock()
+        away_once_at_once = self.answering(clock, offline={3.0}, uptime=lambda waited: None)
+        self.assertEqual(self.settled(away_once_at_once, clock), 10.0)
+
+    # Each way a device asked to restart can answer the wait's looks (at 3,
+    # 6, 9 ... s), and what the wait makes of it with its boot and uptime
+    # from before ("boot"), with neither but an uptime at each look
+    # ("uptime"), and with nothing at all ("silent"): the seconds waited
+    # until it is seen, or None where it is not.  `restart`: seconds into
+    # the wait it restarted, None for never; `offline`: the looks it missed;
+    # `up`: its uptime as the wait starts.  A silent device's blip soon
+    # after the ask is taken for its restart: nothing it says tells them
+    # apart (device.GOES_WITHIN).
+    SCENARIOS = {
+        "never restarts": dict(restart=None, offline=(), up=600, boot=None, uptime=None, silent=None),
+        "a blip only": dict(restart=None, offline=(3.0,), up=600, boot=None, uptime=None, silent=6.0),
+        "a blip only, later": dict(restart=None, offline=(18.0,), up=600, boot=None, uptime=None, silent=None),
+        "young, and a blip": dict(restart=None, offline=(3.0,), up=0, boot=None, uptime=None, silent=6.0),
+        "at 0.5 s, no look missed": dict(restart=0.5, offline=(), up=600, boot=3.0, uptime=None, silent=None),
+        "at 0.5 s, a look missed": dict(restart=0.5, offline=(3.0,), up=600, boot=6.0, uptime=None, silent=6.0),
+        "at 1.5 s, no look missed": dict(restart=1.5, offline=(), up=600, boot=3.0, uptime=None, silent=None),
+        "at 1.5 s, a look missed": dict(restart=1.5, offline=(3.0,), up=600, boot=6.0, uptime=6.0, silent=6.0),
+        "at 2.5 s, no look missed": dict(restart=2.5, offline=(), up=600, boot=3.0, uptime=3.0, silent=None),
+        "at 2.5 s, a look missed": dict(restart=2.5, offline=(3.0,), up=600, boot=6.0, uptime=6.0, silent=6.0),
+        "at 10 s, no look missed": dict(restart=10.0, offline=(), up=600, boot=12.0, uptime=12.0, silent=None),
+        "at 10 s, a look missed": dict(restart=10.0, offline=(12.0,), up=600, boot=15.0, uptime=15.0, silent=15.0),
+    }
+
+    def scenario(self, clock, restart, offline, up, said):
+        """A device on `clock` as SCENARIOS has it, saying `said` of itself."""
+        restarted = lambda waited: restart is not None and waited >= restart
+        return self.answering(
+            clock, offline=set(offline),
+            boot=(lambda waited: "#2" if restarted(waited) else "#1") if said == "boot" else None,
+            uptime=lambda waited: None if said == "silent" else int(waited - restart) if restarted(waited)
+            else up + int(waited))
+
+    def test_each_way_a_device_answers_is_seen_or_not_as_meant(self):
+        for name, case in self.SCENARIOS.items():
+            for said in ("boot", "uptime", "silent"):
+                with self.subTest(name, said=said):
+                    clock = self.Clock()
+                    client = self.scenario(clock, case["restart"], case["offline"], case["up"], said)
+                    before = dict(started_at="#1", before=case["up"]) if said == "boot" else {}
+                    import tools.autoflash.device as device_module
+                    with mock.patch.object(device_module, "time", clock):
+                        try:
+                            seen = client.wait_for_reboot(timeout=60, settle=0, **before)
+                        except DeviceError:
+                            seen = None
+                    self.assertEqual(seen, case[said])
+
+    def test_told_when_it_was_asked_a_restart_soon_after_is_seen_on_its_uptime(self):
+        # Asked 1.5 s before the wait (Reset 4 answering slowly, say): a
+        # restart 0.5 s into the wait is 2 s after the ask, a look missed.
+        clock = self.Clock()
+        client = self.scenario(clock, 0.5, (3.0,), 600, "uptime")
+        import tools.autoflash.device as device_module
+        with mock.patch.object(device_module, "time", clock):
+            self.assertEqual(client.wait_for_reboot(timeout=60, settle=0, since=clock.now - 1.5), 6.0)
 
     def test_with_its_time_to_go_one_that_never_went_is_given_up(self):
         # Every look answered on the boot it was on: given up `within` in.
