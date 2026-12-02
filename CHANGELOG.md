@@ -358,7 +358,9 @@ check.
 - An unattended run whose Sonoff backup cannot be read now stops there,
   before anything is written over Sonoff's firmware, and says what to do:
   run it again to try the backup again, or switch the device off and on to
-  go back to Sonoff's firmware. Before, it went on without a backup, which
+  go back to Sonoff's firmware. Where the installer says, the message also
+  names the slots on your device that the installer and Sonoff's firmware
+  are in. Before, it went on without a backup, which
   can never be made again once that firmware is written over. A run with
   someone at the keyboard still asks. The backup is also tried again by
   itself for longer while each try gets further than the last, as each goes
