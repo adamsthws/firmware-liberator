@@ -20,8 +20,8 @@ APP = bytes(range(256)) * 16   # 4 KiB, its bytes their offsets' low byte
 
 
 class StockHooksTests(unittest.TestCase):
-    def module(self):
-        with mock.patch.dict("os.environ", {"SSID": "AutoflashNet", "PASS": "autoflash1234", "FORCE_AT": "34"}):
+    def module(self, ssid="AutoflashNet", password="autoflash1234"):
+        with mock.patch.dict("os.environ", {"SSID": ssid, "PASS": password, "FORCE_AT": "34"}):
             for name in ("stock_hooks", "stock_cloud"):
                 sys.modules.pop(name, None)
             import stock_hooks
@@ -29,8 +29,8 @@ class StockHooksTests(unittest.TestCase):
         self.addCleanup(sys.modules.pop, "stock_hooks", None)
         return stock_hooks
 
-    def rules(self, **kw):
-        module = self.module()
+    def rules(self, ssid="AutoflashNet", password="autoflash1234", **kw):
+        module = self.module(ssid, password)
         points = SimpleNamespace(**POINTS)
         found = module.rules(points, APP, ca_pem=b"-----BEGIN CERTIFICATE-----\nOURS\n-----END CERTIFICATE-----\n", **kw)
         return module, {rule["id"]: rule for rule in found}
@@ -53,6 +53,16 @@ class StockHooksTests(unittest.TestCase):
             self.assertEqual(rule["if"], [["str", "r0", key]])
             self.assertEqual(rule["do"], [["write", "r1", "text:" + value], ["write", "r3", "u32:%d" % len(value)],
                                           ["set", "r0", len(value)], ["return"]])
+
+    def test_a_utf8_wifi_name_and_password_given_by_their_length_in_bytes(self):
+        # Given its length in characters, the firmware looked for "Café ☕ Wi"
+        # and never joined (the attended suite's UTF-8 home Wi-Fi).
+        value = "Café ☕ Wi-Fi"   # 12 characters, 15 bytes
+        for key, given in (("wifi-ssid", {"ssid": value}), ("wifi-pass", {"password": value})):
+            with self.subTest(key):
+                _, rules = self.rules(**given)
+                self.assertEqual(rules[key]["do"], [["write", "r1", "text:" + value], ["write", "r3", "u32:15"],
+                                                    ["set", "r0", 15], ["return"]])
 
     def test_the_trust_anchor_swapped_for_the_stubs_ca(self):
         _, rules = self.rules()

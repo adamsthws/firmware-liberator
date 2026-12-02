@@ -65,10 +65,12 @@ def rules(points, app: bytes, *, ca_pem: bytes, suffix: str = "") -> list[dict]:
 
     wifi = []
     for key, value in (("wifi-ssid", stock_cloud.SSID), ("wifi-pass", stock_cloud.PW)):
-        text = value.decode()
-        wifi.append(rule(key, points.ef_get_env_blob, [["write", "r1", "text:" + text],
-                                                      ["write", "r3", "u32:%d" % len(text)],
-                                                      ["set", "r0", len(text)], ["return"]],
+        # Its length in bytes, as EasyFlash gives it: a UTF-8 name's characters
+        # are fewer, and the firmware, given that many, looked for a network
+        # named by the name's first bytes alone, and never joined one.
+        wifi.append(rule(key, points.ef_get_env_blob, [["write", "r1", "text:" + value.decode()],
+                                                      ["write", "r3", "u32:%d" % len(value)],
+                                                      ["set", "r0", len(value)], ["return"]],
                          **{"if": [["str", "r0", key]]}))
     ours = (ca_pem if ca_pem.endswith(b"\n") else ca_pem + b"\n") + b"\0"
     return [
