@@ -31,7 +31,8 @@ import hashlib
 import json
 from typing import Any, TYPE_CHECKING
 
-from tools.autoflash import firewall, hostsys, openbeken, output, records, prompts, readout_device, safety_locks
+from tools.autoflash import (firewall, hostsys, openbeken, output, records, prompts, readout_device, restart,
+                             safety_locks)
 from tools.autoflash.anonymise import Taken
 from tools.autoflash.device import Gone
 from tools.autoflash.errors import Abort, Locked, NothingWritten, StoppedPartWay
@@ -252,7 +253,7 @@ def revert_to_sonoff(ctx: Context, host: str, found: Stock) -> None:
                         "read; run the readout again to put Sonoff's firmware back") from exc
 
     onward.serve_to_device(ctx, found.rbl, f"Sonoff's firmware {found.version}", fetch,
-                         unstick=lambda: openbeken.restart(host))
+                         unstick=lambda: restart.restart_openbeken(host))
 
 
 # The readout firmware answering this long after it was told to put Sonoff's

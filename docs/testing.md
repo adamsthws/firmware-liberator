@@ -2069,10 +2069,12 @@ about the firmware and the emulator:
   times out. The tool waits that out once, then sends the update again
   (`outdated>esphome:U1@10:crash-1`).
 - **An OpenBeken just restarted cannot be told restarting again by its
-  uptime.** Restarted by the stock bootloader refusing ESPHome, it has been up
-  for less than it takes to start again, so the tool also takes it going
-  quiet once asked, then answering, as a restart
-  (`sonoff>esphome:J2:badimage-restart`). Its uptime is also set against
+  uptime against the one before alone.** Restarted by the stock bootloader
+  refusing ESPHome, it has been up for less than it takes to start again
+  (`sonoff>esphome:J2:badimage-restart`). Its restart is told as Tasmota's and
+  the helper's are (`restart.restart_openbeken`): by its uptime gone back, or
+  shorter than the time since it was asked, never by looks missed on the same
+  start, which a Wi-Fi blip loses too. Its uptime is also set against
   the time since the device was asked (`step_esphome_check` in
   `tools/autoflash/routes/beken/arrived.py`), which held only once the
   emulated device's time was held to the wall's: running free, it outgrew the

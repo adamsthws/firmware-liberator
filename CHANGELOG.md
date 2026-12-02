@@ -356,12 +356,15 @@ check.
   Wi-Fi or in the air.
 - A device the tool restarts itself, when a stage it sent again is still not
   taken, counts as restarted only once it is back having started again:
-  Tasmota and the installer by which start they say they are on, so one back
-  within seconds is seen and a moment's Wi-Fi drop is not taken for a
-  restart; an earlier release's mover once it has gone and come back.
+  Tasmota, OpenBeken and the installer by which start they say they are on,
+  so one back within seconds is seen and a moment's Wi-Fi drop is not taken
+  for a restart; an earlier release's mover once it has gone and come back.
   Before, a device still answering five seconds after it said it would
   restart was taken for one restarted, and the stage sent to it again as it
-  went.
+  went. Where a Tasmota's or an OpenBeken's start could not be read before
+  it was asked, one that comes back on the same start is now taken as not
+  restarted unless it starts again within two and a half minutes, rather
+  than restarted as soon as it answers again.
 - An ESPHome update the device takes back as it restarts - its new release
   failing to start, say - stops the run as soon as the device answers with
   its old release again, saying so. Before, the run waited the whole three

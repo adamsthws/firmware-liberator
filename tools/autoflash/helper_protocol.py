@@ -283,6 +283,11 @@ class Helper(Booted):
     the bytes meant. A restart of it is told by its boot, as Tasmota's
     (Booted)."""
 
+    # Its uptime went on across a restart in the ESP32-C3 emulator and
+    # started again from 0 in the classic ESP32's (firmware/helper/README.md),
+    # so only its boot id tells one, on every chip alike.
+    uptime_starts_again = False
+
     def __init__(self, host: str, timeout: float = 60.0,
                  as_sent: Callable[[bytes], bytes] | None = None) -> None:
         self.host = host

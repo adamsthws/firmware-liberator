@@ -368,14 +368,20 @@ step it sent again and again restarts it so, once, and sends that step afresh
 device off and on.
 
 The tool tells that restart by `/info`'s `boot id` changing, as it tells
-Tasmota's by its boot count (`restart.restart_by_boot`): a helper back within
+Tasmota's by its boot count and OpenBeken's by its uptime, against the time
+since it was asked (`restart.restart_by_boot`): a helper back within
 seconds can answer at every look, and looks lost to a Wi-Fi blip are no
 restart. It reads the boot id before it asks, up to `restart.BOOT_READS`
-times. Only where no read comes back, or for a helper that answers `/info`
-without a boot id - one built before it - does it go by looks missed in a
-row: it asks all the same, as a restart wrongly taken for one only sends a
-step again to a helper that answers, and asking you to switch the device off
-and on is the last resort. Another firmware answering where the
+times, and asks all the same where no read comes back, as a restart wrongly
+taken for one only sends a step again to a device that answers, and asking
+you to switch the device off and on is the last resort. A device whose boot
+was not read is judged, once it has gone, by its uptime where it says one:
+shorter than the time since it was asked (`restart.back_after_going`), so a
+blip and a lost ask are no restart. Only a device that says no uptime to go
+by - the helper, a helper built before its boot id, the mover - is judged
+by its going and answering again: the helper's uptime is not used, as it
+went on across a restart in the ESP32-C3 emulator and started again from 0
+in the classic ESP32's (above). Another firmware answering where the
 helper was is the restart come (`restart.Installer`), once two looks in a row
 find it: a firmware the tool knows (`detect.identify`), answering where the
 helper does not answer or answers `/info` as no helper does. A refusal of

@@ -303,24 +303,24 @@ class OpenBekenTests(unittest.TestCase):
         openbeken.ota_http(self.server.host, "http://192.0.2.2:8088/esphome.rbl")
         self.assertEqual(self.server.commands, ["ota_http http://192.0.2.2:8088/esphome.rbl"])
 
-    def test_a_restart_is_seen_by_its_uptime(self):
-        self.assertTrue(openbeken.restart(self.server.host, wait=10))
-        self.assertEqual(self.server.commands, ["reboot"])
+    def test_its_boot_is_its_uptime_alone(self):
+        # /api/info says nothing else of which start it is on.
+        running = openbeken.OpenBeken(self.server.host)
+        self.assertEqual(running.boot(), (None, 42))
+        self.assertEqual(running.started(), (None, 42))
+        self.assertTrue(running.reachable())
+        for said in ("42", True, -1, None):
+            found = {"chipset": "BK7238", "build": "x", "uptime_s": said}
+            with self.subTest(said), mock.patch.object(openbeken, "info", return_value=found):
+                self.assertEqual(running.boot(), (None, None), "answering, saying no uptime")
 
-    def test_one_that_does_not_restart_is_said_so(self):
-        self.server.restarts_on_reboot = False
-        with mock.patch.object(openbeken.time, "monotonic", side_effect=[0, 0, 5, 11]):
-            self.assertFalse(openbeken.restart(self.server.host, wait=10))
-
-    def test_a_restart_just_after_another_is_seen(self):
-        # Seen in the emulator: the interim firmware, just restarted by its
-        # bootloader refusing ESPHome, had been up 20 s; restarted again, it
-        # had been up longer than that by the time it answered.
-        answers = [{"uptime_s": 20}, None, None, {"uptime_s": 60}, {"uptime_s": 63}]
-        with mock.patch.object(openbeken, "info", side_effect=answers), \
-                mock.patch.object(openbeken.time, "monotonic", side_effect=[0, 0, 3, 6, 9, 200]), \
-                mock.patch.object(openbeken.time, "sleep"):
-            self.assertTrue(openbeken.restart(self.server.host, wait=120))
+    def test_where_openbeken_does_not_answer_its_boot_is_no_answer(self):
+        # As the wait for its restart counts a look missed (Booted.wait_for_reboot).
+        running = openbeken.OpenBeken("192.0.2.77")
+        with mock.patch.object(openbeken, "info", return_value=None):
+            with self.assertRaises(OSError):
+                running.boot()
+            self.assertFalse(running.reachable())
 
     def test_a_web_password_refuses_every_request_at_once(self):
         # OpenBeken's "Enable web authentication": NeedsPassword, saying
@@ -391,13 +391,13 @@ class OpenBekenTests(unittest.TestCase):
         self.assertIn(("POST", "/api/flash/300000"), self.server.authorised)
         self.assertEqual(bytes(self.server.flash[0x300000:0x301000]), b"\x5a" * 0x1000)
 
-    def test_a_restart_of_one_wanting_its_password_says_so_at_once(self):
-        # It once read as gone, and was waited for the whole RESTART_WAIT.
+    def test_its_boot_wanting_its_password_says_so_at_once(self):
+        # Never a look missed, which a wait for its restart would wait out.
         self.server.password = "made-up-pw-1"
-        with mock.patch.object(openbeken.time, "monotonic", side_effect=AssertionError("waited")):
-            with self.assertRaises(openbeken.NeedsPassword):
-                openbeken.restart(self.server.host, wait=120)
-        self.assertEqual(self.server.commands, [])
+        running = openbeken.OpenBeken(self.server.host)
+        for look in (running.boot, running.started, running.reachable):
+            with self.subTest(look.__name__), self.assertRaises(openbeken.NeedsPassword):
+                look()
 
     def test_another_firmwares_login_is_not_openbekens(self):
         # Tasmota's and ESPHome's pages ask "Login Required": no answer as

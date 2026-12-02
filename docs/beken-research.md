@@ -849,14 +849,15 @@ source at the pinned commit (`http_basic_auth.c`, `rest_interface.c`,
   disable auth in safe mode`) is set. Read in the source only.
 
 Before, the tool read the refusal as no answer: a locked OpenBeken was not
-found as one on the network, and `openbeken.restart` took it for a device
-restarting and waited out `RESTART_WAIT`. Each request now raises
-`openbeken.NeedsPassword`, one of the `errors.Locked` every firmware's
-refusal is, at once; the device is found locked, its password asked for
-(or given with `--web-password`), and each request it refuses without it
-sent again with it - only such a one, so whatever answers at that address
-otherwise later is sent none. A flash write goes with it at once where the
-read just before it was refused so, its sectors not sent twice. Seen in
+found as one on the network, and its restart took it for a device
+restarting and waited out the whole time given it to answer again. Each
+request now raises `openbeken.NeedsPassword`, one of the `errors.Locked`
+every firmware's refusal is, at once; the device is found locked, its
+password asked for (or given with `--web-password`), and each request it
+refuses without it sent again with it - only such a one, so whatever
+answers at that address otherwise later is sent none. A flash write goes
+with it at once where the read just before it was refused so, its sectors
+not sent twice. Seen in
 the emulator: identified as locked, a restart and the runner's step each
 stopped within a second saying how to give it, the password asked (a wrong
 one refused on the device first) and the restart done again, an unattended
@@ -866,6 +867,35 @@ converting the device from OpenBeken to ESPHome.  The attended suite's
 set first (its `prep`, as the Config page sets it), the device found locked,
 a wrong password refused on the device, the right one taken and the device
 converted to ESPHome (passed on 2026-12-02).
+
+### OpenBeken's restart
+
+How the tool tells OpenBeken restarted, when it asks it to with `reboot`
+(`restart.restart_openbeken`). Read in its source at the pinned commit and
+seen in the Beken emulator:
+
+- **`/api/info` says only its uptime of which start it is on.** Its
+  `uptime_s` is the seconds since its scheduler started; nothing else there
+  (its build, IP, MAC, flags, MQTT settings, chipset, names and startup
+  command) tells one start from another, and it gives no boot count nor
+  start time (`http_rest_get_info` in `rest_interface.c`). Its boot is its
+  uptime alone (`openbeken.OpenBeken`): it has restarted where its uptime
+  has gone back, or is shorter than the time since it was asked, as
+  Tasmota's and the helper's restarts are told (`device.restarted_since`).
+  A look missed on the same start, which a Wi-Fi blip loses too, is no
+  restart, whether or not its uptime could be read before it was asked.
+- **It restarts 3 s after `reboot` answers.** `CMD_Restart` schedules the
+  restart (`RESET_ScheduleModuleReset`, 3 s where no delay is given) and
+  answers first, so the answer is not lost to the restart, and the new
+  uptime is shorter than the time since the ask by at least that much.
+- **The time since the ask tells one only just restarted.** Restarted by
+  the stock bootloader refusing ESPHome, the interim firmware had been up
+  for less than it takes to start and join the Wi-Fi again, so its uptime
+  compared with the one before alone missed its next restart. Seen in the
+  fault suite's `openbeken>esphome:O1:badimage-restart`: up 15 s when asked,
+  it answered again 14 s later at an uptime of about 9 s, and was told
+  restarted; `openbeken>esphome:O1:outage-120`'s restart before a fetch
+  (`onward.serve_to_device`) was told so too, and both passed.
 
 ### ESPHome releasing the address it keeps
 

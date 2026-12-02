@@ -261,8 +261,8 @@ def step_esphome_check(ctx: Context, wait: float = ARRIVAL_WAIT) -> dict[str, An
             if started_again(host):
                 raise NotTaken
         elif sent_by:
-            uptime = (openbeken.info(host, timeout=3.0) or {}).get("uptime_s")
-            if isinstance(uptime, int):
+            uptime = openbeken.uptime(host, timeout=3.0)
+            if uptime is not None:
                 if restarted_since_sent(uptime):
                     raise NotTaken
                 highest[:] = [max([uptime, *highest])]

@@ -165,6 +165,21 @@ def info(host: str, timeout: float = 4.0) -> dict[str, Any] | None:
     return found if isinstance(found, dict) and "chipset" in found and "build" in found else None
 
 
+def uptime_in(found: dict[str, Any]) -> int | None:
+    """The seconds an OpenBeken has been up, as its /api/info `found` says
+    them (uptime_s, a JSON number): None where it does not say. Neither
+    Tasmota's ("1T02:03:04", device.uptime_of) nor the helper's (a line of
+    text, helper_protocol.boot_of) is written alike, so each reads its own."""
+    said = found.get("uptime_s")
+    return said if isinstance(said, int) and not isinstance(said, bool) and said >= 0 else None
+
+
+def uptime(host: str, timeout: float = 4.0) -> int | None:
+    """The seconds OpenBeken at `host` has been up (uptime_in): None where it
+    does not answer, or does not say."""
+    return uptime_in(info(host, timeout) or {})
+
+
 def kind(host: str, found: dict[str, Any], timeout: float = 4.0) -> kinds.Kind | None:
     """The kind of device the OpenBeken at `host` (its /api/info `found`) is
     on, when the tool installed it: its driver answers AutoflashKind
@@ -352,32 +367,39 @@ def write_flash(host: str, start: int, data: bytes, *, timeout: float = 30.0) ->
     raise OSError(f"0x{start:x} did not read back as written")
 
 
-# How long OpenBeken takes to restart and answer again.
-RESTART_WAIT = 120.0
+class OpenBeken(device.Booted):
+    """OpenBeken at `host`, as its restart is waited for
+    (restart.restart_openbeken), alike with Tasmota's and the helper's: its
+    boot is its uptime alone, as /api/info says nothing else of which start
+    it is on (uptime_s, the seconds since its scheduler started; no boot
+    count nor start time: http_rest_get_info in OpenBeken's
+    rest_interface.c). So it has restarted where its uptime has gone back,
+    or is shorter than the time since it was asked
+    (device.restarted_since): a look missed on the same start is no
+    restart. Its uptime alone, compared with the one before, once missed a
+    device that had only just restarted - its bootloader refusing an image -
+    and had been up for less time than it takes to start and join the Wi-Fi
+    again (seen in the emulator); the time since it was asked tells that one
+    too, as OpenBeken restarts some seconds after `reboot` answers
+    (CMD_Restart's 3 s), so its new uptime is that much shorter. Each look
+    raises NeedsPassword where it wants its web password: waiting brings
+    none."""
 
+    def __init__(self, host: str, timeout: float = 4.0) -> None:
+        self.host = host
+        self.timeout = timeout
 
-def restart(host: str, wait: float = RESTART_WAIT) -> bool:
-    """Restart OpenBeken, and say whether it has, answering again, within
-    `wait` seconds: its uptime back below what it was, or answering again
-    after it stopped. Its uptime alone missed a device that had only just
-    restarted - its bootloader refusing an image - which had been up for
-    less than it takes to start and join the Wi-Fi again.  NeedsPassword at
-    once where it wants its web password: read as gone, it was waited out."""
-    before = (info(host) or {}).get("uptime_s")
-    try:
-        command(host, "reboot", timeout=5.0)
-    except (OSError, CommandError):
-        pass   # the device may restart before it answers
-    gone = False
-    deadline = time.monotonic() + wait
-    while time.monotonic() < deadline:
-        time.sleep(3)
-        found = info(host, timeout=3.0)
-        if not found:
-            gone = True
-        elif gone or not isinstance(before, int) or int(found.get("uptime_s") or 0) < before:
-            return True
-    return False
+    def boot(self, timeout: float | None = None) -> device.Boot:
+        """No boot, and its uptime (None where it does not say), from one
+        /api/info. OSError where OpenBeken does not answer there."""
+        found = info(self.host, self.timeout if timeout is None else timeout)
+        if found is None:
+            raise OSError(f"no OpenBeken answered at {self.host}")
+        return None, uptime_in(found)
+
+    def reachable(self, timeout: float = 3.0) -> bool:
+        """Whether OpenBeken answered /api/info."""
+        return info(self.host, timeout) is not None
 
 
 def ota_http(host: str, url: str, timeout: float = 15.0) -> str:

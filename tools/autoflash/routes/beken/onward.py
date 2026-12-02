@@ -14,7 +14,7 @@ import threading
 import time
 from typing import Any, Callable, TYPE_CHECKING
 
-from tools.autoflash import firewall, handover, join, kinds, openbeken, output
+from tools.autoflash import firewall, handover, join, kinds, openbeken, output, restart
 from tools.autoflash.errors import Abort, NothingWritten, StoppedPartWay
 from tools.autoflash.routes.beken import images
 from tools.beken import uf2
@@ -161,15 +161,15 @@ def _fetch_esphome(ctx: Context, step: str, found: tuple[bytes, str] | None = No
     an OpenBeken started since did not take it (arrived.step_esphome_check)."""
     image, version = found or images.image(ctx, "esphome")
     host = ctx.state.input("device_ip")
-    uptime = [(openbeken.info(host) or {}).get("uptime_s")]
+    uptime = [openbeken.uptime(host)]
 
     def unstick() -> bool:
         # Restarted to fetch it afresh: its uptime before is from then, or the
         # check after (arrived.step_esphome_check) takes this restart for its
         # bootloader refusing the image, and sends it again into a device
         # restarting to install it (seen in the Beken fault suite).
-        restarted = openbeken.restart(host)
-        uptime[0] = (openbeken.info(host) or {}).get("uptime_s") if restarted else None
+        restarted = restart.restart_openbeken(host)
+        uptime[0] = openbeken.uptime(host) if restarted else None
         return restarted
     seconds = serve_to_device(ctx, images.as_sent(ctx, step, image), f"ESPHome {version}",
                             lambda url: openbeken.ota_http(host, url), unstick=unstick)
@@ -216,7 +216,7 @@ def step_openbeken_to_sonoff(ctx: Context) -> dict[str, Any]:
             raise Abort(f"OpenBeken refused to fetch Sonoff's firmware: {exc}") from exc
 
     seconds = serve_to_device(ctx, stock, f"Sonoff's firmware {version}", fetch,
-                            unstick=lambda: openbeken.restart(host))
+                            unstick=lambda: restart.restart_openbeken(host))
     return {"seconds": seconds, "version": version, "signal_dbm": signal}
 
 
@@ -260,5 +260,5 @@ def step_openbeken_update(ctx: Context) -> dict[str, Any]:
     image, version = images.image(ctx, "openbeken")
     host = ctx.state.input("device_ip")
     seconds = serve_to_device(ctx, images.as_sent(ctx, "U3", image), f"OpenBeken {version}",
-                            lambda url: openbeken.ota_http(host, url), unstick=lambda: openbeken.restart(host))
+                            lambda url: openbeken.ota_http(host, url), unstick=lambda: restart.restart_openbeken(host))
     return {"seconds": seconds, "version": version}

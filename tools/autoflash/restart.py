@@ -24,15 +24,18 @@ Each raises errors.Locked at once where the device refuses for want of its web
 password (Tasmota's, OpenBeken's): a restart or a wait brings none.
 
 A restart is told by the device's boot where its firmware says which it is
-on - Tasmota's and the helper's alike (restart_by_boot, until_restarted, as
-Booted.wait_for_reboot tells one: Tasmota's boot count, the helper's boot id)
-and OpenBeken's uptime (openbeken.restart) - as one back within seconds can
-answer at every look, and looks lost to a Wi-Fi blip are no restart; the
-mover, an earlier release's, which does not say, and a helper built before
-its boot id, by their going (until_gone) and answering again, as is a
-Tasmota or helper whose boot could not be read before the ask (read_boot):
-asked all the same, as a restart taken wrongly for one only sends a step
-again to a device that answers.
+on - Tasmota's, the helper's and OpenBeken's alike (restart_by_boot,
+until_restarted, as Booted.wait_for_reboot tells one: Tasmota's boot count,
+the helper's boot id, OpenBeken's uptime alone, against the time since it
+was asked: openbeken.OpenBeken) - as one back within seconds can answer at
+every look, and looks lost to a Wi-Fi blip are no restart. Where its boot
+could not be read before the ask (read_boot), it is asked all the same,
+and once it has gone, judged by its uptime where it says one: shorter than
+the time since the ask (back_after_going). Only a device that says none -
+the mover, an earlier release's, a helper built before its boot id, and
+the helper, whose uptime need not start again - is judged by its going
+(until_gone) and answering again, as a restart taken wrongly for one only
+sends a step again to a device that answers.
 """
 
 from __future__ import annotations
@@ -43,7 +46,8 @@ import urllib.request
 from typing import Callable
 
 from tools.autoflash import detect, errors, helper_protocol, openbeken, output
-from tools.autoflash.device import Boot, Booted, Device, DeviceError, Gone, NeedsPassword, answering_within
+from tools.autoflash.device import (ANSWERED, MISSED, Boot, Booted, Device, DeviceError, Gone, NeedsPassword,
+                                    answering_within, restarted_once_gone)
 
 TASMOTA = {"tasmota", "hub", "startup"}
 OPENBEKEN = {"openbeken", "interim", "readout"}
@@ -58,9 +62,9 @@ BACK_WAIT = 120.0
 # waited for; one look it missed in that time keeps the whole wait for it
 # back.
 GONE_WITHIN = 30.0
-# Reads of a Tasmota's or the helper's boot before it is asked to restart,
-# BOOT_READ_AGAIN_AFTER seconds apart: a read lost to the network is read
-# again, as its restart is told by its going without one (read_boot).
+# Reads of a Tasmota's, the helper's or OpenBeken's boot before it is asked
+# to restart, BOOT_READ_AGAIN_AFTER seconds apart: a read lost to the network
+# is read again, as its restart is told by its going without one (read_boot).
 BOOT_READS = 3
 BOOT_READ_AGAIN_AFTER = 2.0
 # The boot Installer says of a firmware this tool knows answering where the
@@ -71,7 +75,8 @@ ANOTHER_FIRMWARE = "another firmware"
 
 def ask(host: str, running: str, device: Device | None = None) -> bool:
     """Ask the `running` firmware at `host` to restart: whether it said it
-    would. A Tasmota through `device` where given (with its password, and
+    would - OpenBeken always taken to, as it may restart before its answer
+    comes. A Tasmota through `device` where given (with its password, and
     following it to another address)."""
     if running in TASMOTA:
         try:
@@ -79,6 +84,12 @@ def ask(host: str, running: str, device: Device | None = None) -> bool:
         except (DeviceError, OSError):
             return False
         return isinstance(said, dict) and "Restart" in said
+    if running in OPENBEKEN:
+        try:
+            openbeken.command(host, "reboot", timeout=5.0)
+        except (*openbeken.NO_ANSWER, openbeken.CommandError):
+            pass   # its answer lost as it restarts, maybe: looked for as any other
+        return True   # it may restart before its answer comes
     if running in MOVER:
         request = urllib.request.Request(f"http://{host}/restart", data=b"", method="POST",
                                          headers={"User-Agent": "Autoflash/1"})
@@ -123,8 +134,7 @@ def restart(host: str, password: str | None = None) -> bool:
     if running in LOCKED:
         raise detect.refusal(running, host, password=password)
     if running in OPENBEKEN:
-        output.say(restarting(running))
-        return openbeken.restart(host, wait=BACK_WAIT)
+        return restart_openbeken(host, restarting(running))
     if running in TASMOTA:
         # Its web password only where it asks for one, as identify gives it:
         # a Tasmota without is sent none.
@@ -236,15 +246,29 @@ def restart_tasmota(device: Device, running: str = "tasmota", wait: float | None
         back=BACK_WAIT if wait is None else wait)
 
 
+def restart_openbeken(host: str, saying: str = "") -> bool:
+    """OpenBeken at `host` - the interim and the readout firmware included -
+    asked to restart (reboot) and answering again within GONE_WITHIN +
+    BACK_WAIT seconds of the ask, 150 s in all, as Tasmota's restart is
+    given: whether it was. Told by its boot as Tasmota's is
+    (restart_by_boot), its boot its uptime (openbeken.OpenBeken). reboot is
+    always taken as asked: OpenBeken may restart before its answer comes.
+    `saying`: what the screen says of it, none where empty. NeedsPassword at
+    once where it wants its web password: read as gone, it was once waited
+    out."""
+    return restart_by_boot(openbeken.OpenBeken(host), lambda: ask(host, "openbeken"), saying, not_asked="") is True
+
+
 def restart_by_boot(device: Booted, asks: Callable[[], bool], saying: str, not_asked: str,
                     back: float = BACK_WAIT, boot: Boot | None = None) -> bool | None:
-    """A Tasmota or the helper on `device` asked to restart (`asks`: whether
-    it said it would) and answering again within `back` seconds, told by its
-    boot (until_restarted), or by its going where its boot could not be read
-    first (read_boot): whether it was - None where it was never asked,
-    `not_asked` then in run.log. `saying`: what the screen says once it is
-    asked; an empty `saying` or `not_asked` is not shown. `boot`: as
-    read_boot read it already, read here where not given."""
+    """A Tasmota, the helper or OpenBeken on `device` asked to restart
+    (`asks`: whether it said it would) and answering again within
+    GONE_WITHIN + `back` seconds of the ask (until_restarted), told by its
+    boot, or where its boot could not be read first (read_boot) by its going
+    and an uptime shorter than the time since: whether it was - None where it
+    was never asked, `not_asked` then in run.log. `saying`: what the screen
+    says once it is asked; an empty `saying` or `not_asked` is not shown.
+    `boot`: as read_boot read it already, read here where not given."""
     boot = read_boot(device) if boot is None else boot
     asked = time.monotonic()   # before the ask: it can restart as it answers
     if not asks():
@@ -257,12 +281,15 @@ def restart_by_boot(device: Booted, asks: Callable[[], bool], saying: str, not_a
 
 
 def read_boot(device: Booted, reads: int = BOOT_READS) -> Boot:
-    """Which boot the Tasmota or the helper on `device` is on, read before it
-    is asked to restart (Booted.started), up to `reads` times: (None, None)
-    where no read came back (said in run.log), as where it answered saying
-    neither - a helper built before its boot id. Its restart is then told by
-    its going (until_restarted), a blip as long taken for one: asking for a
-    power cycle instead is the last resort."""
+    """Which boot the Tasmota, helper or OpenBeken on `device` is on, read
+    before it is asked to restart (Booted.started), up to `reads` times:
+    (None, None) where no read came back (said in run.log), as where it
+    answered saying neither - a helper built before its boot id, an
+    OpenBeken without its uptime. It is asked all the same, and its restart
+    told by its going and answering again (until_restarted): on an uptime
+    shorter than the time since it was asked, where it says one; where it
+    never does, a blip as long is taken for one. Asking for a power cycle
+    instead is the last resort."""
     for attempt in range(reads):
         if attempt:
             time.sleep(BOOT_READ_AGAIN_AFTER)
@@ -270,29 +297,35 @@ def read_boot(device: Booted, reads: int = BOOT_READS) -> Boot:
             return device.started()
         except (DeviceError, OSError):
             pass
-    output.log_only("    Its boot was not read: its restart is told by its going and answering again.")
+    output.log_only("    Its boot was not read: its restart is told by its going and answering again, on a "
+                    "shorter uptime where it says one.")
     return None, None
 
 
 def until_restarted(device: Booted, boot: Boot, within: float = GONE_WITHIN,
                     back: float | None = BACK_WAIT, since: float | None = None) -> bool:
-    """Wait for a Tasmota or the helper asked to restart to answer again, within `within`
-    seconds to go and `back` to answer, wherever it is then: whether it did.
-    Where `boot` says which boot it was on, only another boot counts
-    (Booted.wait_for_reboot) - one back within seconds answers at every look,
-    and two looks lost on the same boot are a Wi-Fi blip, not a restart - and
-    one that answered every look on that boot for `within` seconds never
-    went: given up then, not waited for the `back` too. Where it does not
-    (None, None: it said neither, or its boot could not be read), its going
-    (until_gone, or an uptime shorter than the wait) and answering again
-    (reachable): with nothing to tell its boot by, GONE_AFTER looks lost in
-    a row are taken for a restart, a blip that long too. With `back` None,
-    only until it has gone or answers on another boot: for a caller that
-    waits for it back on its own terms (restart_after_upload), which a blip
-    taken for a restart costs no more than a look. Raises NeedsPassword
-    where it answers asking for a password: waiting brings none. `since`:
-    when it was asked (a time.monotonic() read before the command, whose
-    answer can take seconds); the wait's start where not given."""
+    """Wait for a Tasmota, the helper or OpenBeken asked to restart to answer
+    again within `within` + `back` seconds of `since`, wherever it is then -
+    GONE_WITHIN + BACK_WAIT, 150 s in all, by default - having gone within
+    `within` where it answered every look till then: whether it did. Where `boot` says which boot it was on, only another
+    boot counts (Booted.wait_for_reboot) - one back within seconds answers
+    at every look, and two looks lost on the same boot are a Wi-Fi blip,
+    not a restart - and one that answered every look on that boot for
+    `within` seconds never went: given up then, not waited for the `back`
+    too. Where it does not (None, None: it said neither, or its boot could
+    not be read), its going (until_gone, or an uptime shorter than the time
+    since; for the helper its going alone, its boot not read while it goes)
+    and then its answer (back_after_going): on an uptime shorter than the
+    time since it was asked, where it says one; only where it says none -
+    nor anything else of its start - is answering again taken for a
+    restart, as GONE_AFTER looks lost in a row and a blip that long are
+    then alike. With `back` None, only until it has gone or answers on
+    another boot: for a caller that waits for it back on its own terms
+    (restart_after_upload), which a blip taken for a restart costs no more
+    than a look. Raises NeedsPassword where it answers asking for a
+    password: waiting brings none. `since`: when it was asked (a
+    time.monotonic() read before the command, whose answer can take
+    seconds); the wait's start where not given."""
     if back is not None and boot != (None, None):
         try:
             device.wait_for_reboot(timeout=within + back, settle=0, started_at=boot[0], before=boot[1],
@@ -312,16 +345,59 @@ def until_restarted(device: Booted, boot: Boot, within: float = GONE_WITHIN,
             raise
         except (DeviceError, OSError):
             return False   # going as it was asked: its looks say
-    if not until_gone(lambda: device.reachable(timeout=2.0), within, restarted):
+    if not until_gone(lambda: device.reachable(timeout=2.0), within,
+                      restarted if device.uptime_starts_again else None):
         output.log_only(f"    It still answered {within:.0f}s after it said it would restart.")
         return False
     if back is None:
         return True
-    try:
-        device.wait_reachable(timeout=back)
-    except DeviceError:
+    return back_after_going(device, since, within + back)
+
+
+def back_after_going(device: Booted, since: float, wait: float = GONE_WITHIN + BACK_WAIT) -> bool:
+    """Whether a device that went, asked to restart at `since` (a
+    time.monotonic()) with its boot not read before, answers again within
+    `wait` seconds of `since` having restarted, looked for every 3 s
+    (Booted.look_for_restart, and followed where it says it went) and
+    judged as Booted.wait_for_reboot judges one whose boot it does not know
+    once a look was missed (restarted_once_gone): an uptime shorter than
+    the time since; where it says no uptime, its answering again. An
+    answer saying nothing of its start (SAID_NOTHING) is no restart, nor
+    one on an uptime that went on - a Wi-Fi blip and a lost ask, say: it
+    is looked at again until then, as its restart may yet come.
+
+    The helper, whose uptime went on across a restart in the ESP32-C3
+    emulator (Booted.uptime_starts_again), is told by answering again
+    alone (reachable), its boot never read, as before.
+
+    Its limit: a real restart is missed where the device restarts and
+    answers so soon after the ask that its new uptime is within the margin
+    of the time since - RESTART_MARGIN, plus a look's latency and the
+    second its uptime is cut down to. OpenBeken restarts 3 s after reboot
+    answers (CMD_Restart), and Tasmota takes longer (back 11-15 s after it
+    was asked, in the emulator), so neither comes back that soon."""
+    left = since + wait - time.monotonic()
+    if not device.uptime_starts_again:
+        try:
+            device.wait_reachable(timeout=left)
+        except DeviceError:
+            return False
+        return True
+    seen = []   # each answer, saying nothing or on an uptime that went on
+
+    def restarted() -> bool:
+        found, (_, now), asked = device.look_for_restart()
+        if found == ANSWERED and restarted_once_gone(since, asked, now):
+            return True
+        if found != MISSED:
+            seen.append(found)
         return False
-    return True
+    if answering_within(restarted, left, followed=device._followed) is not None:
+        return True
+    output.log_only(f"    It went, and within {wait:.0f}s of the ask was back only on an uptime that went on, or "
+                    "saying none: no restart." if seen
+                    else f"    It went, and did not answer again within {wait:.0f}s of the ask.")
+    return False
 
 
 def until_gone(answers: Callable[[], bool], within: float = GONE_WITHIN,
@@ -332,8 +408,10 @@ def until_gone(answers: Callable[[], bool], within: float = GONE_WITHIN,
     already. It answers before it restarts, so until it has gone, its old
     start answering is no sign of the new one. Its limit: where nothing else
     says the device restarted - the mover and a helper before its boot id say
-    nothing of their boot, nor a Tasmota or helper whose boot was not read -
-    one cut off by a Wi-Fi blip as long is taken for gone too."""
+    nothing of their boot, nor a Tasmota, helper or OpenBeken whose boot was
+    not read - one cut off by a Wi-Fi blip as long is taken for gone too;
+    whether it then answers on a new start is until_restarted's to tell
+    (back_after_going), where its firmware says its uptime."""
     deadline = time.monotonic() + within
     gone = Gone()
     while True:

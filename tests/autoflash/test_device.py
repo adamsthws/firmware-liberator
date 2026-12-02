@@ -710,6 +710,16 @@ class BootChangedTests(unittest.TestCase):
         self.assertFalse(self.changed(5, 305, before=300))
         self.assertFalse(self.changed(5, None, boot=None, started_at=None))
 
+    def test_the_margins_against_the_time_since(self):
+        # An uptime shorter than the time since by more than RESTART_MARGIN
+        # (2 s), its boot unknown, whether or not it has missed a look.
+        self.assertEqual(device.RESTART_MARGIN, 2.0)
+        self.assertFalse(device.restarted_since(0.0, 10.0, None, None, None, 8))
+        self.assertTrue(device.restarted_since(0.0, 10.0, None, None, None, 7))
+        self.assertFalse(device.restarted_once_gone(0.0, 10.0, 8))
+        self.assertTrue(device.restarted_once_gone(0.0, 10.0, 7))
+        self.assertTrue(device.restarted_once_gone(0.0, 10.0, None), "saying none, its answer is all")
+
 
 class AtNextSaveTests(unittest.TestCase):
     """The Berry driver that puts commands in as Tasmota saves before a restart."""
