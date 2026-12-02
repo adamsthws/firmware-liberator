@@ -35,7 +35,7 @@ import urllib.request
 from typing import Callable
 
 from tools.autoflash import detect, helper_protocol, openbeken, output
-from tools.autoflash.device import Device, DeviceError, Gone
+from tools.autoflash.device import Device, DeviceError, Gone, NeedsPassword
 
 TASMOTA = {"tasmota", "hub", "startup"}
 OPENBEKEN = {"openbeken", "interim", "readout"}
@@ -44,7 +44,9 @@ HELPER = {"installer"}
 # How long a device restarted is given to answer again.
 BACK_WAIT = 120.0
 # How long a device asked to restart is given to go: it answers first, and
-# restarts some seconds after.
+# restarts some seconds after. The trade-off: one that has not gone by then
+# is let go at 30 s, a restart starting later never waited for; one look it
+# missed in that time keeps the whole wait for it back.
 GONE_WITHIN = 30.0
 
 
@@ -158,20 +160,25 @@ def until_restarted(device: Device, boot: Boot, within: float = GONE_WITHIN,
     are taken for a restart, a blip that long too. With `back` None, only
     until it has gone or answers on another boot: for a caller that waits
     for it back on its own terms (restart_after_upload), which a blip taken
-    for a restart costs no more than a look."""
+    for a restart costs no more than a look. Raises NeedsPassword where it
+    answers asking for a password: waiting brings none."""
     if back is not None and boot != (None, None):
         try:
             device.wait_for_reboot(timeout=within + back, settle=0, started_at=boot[0], before=boot[1],
                                    within=within)
             return True
+        except NeedsPassword:
+            raise   # back, asking for a password: said, not waited out
         except DeviceError as exc:
-            output.log_only(f"    It was not seen on another boot ({exc}).")
+            output.log_only(f"    It was not seen back on another boot: {exc}.")
             return False
     since = time.monotonic()
 
     def restarted() -> bool:
         try:
             return device.boot_changed(since, *boot, timeout=2.0)
+        except NeedsPassword:
+            raise
         except (DeviceError, OSError):
             return False   # going as it was asked: its looks say
     if not until_gone(lambda: device.reachable(timeout=2.0), within, restarted):
