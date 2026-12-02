@@ -1428,11 +1428,13 @@ def run_scenario(instance: Instance, sc: dict) -> dict:
     handshakes = fault_verdicts.handshakes(instance.stub_said().decode("utf-8", "replace"))
     if handshakes:
         notes["handshakes"] = handshakes
-        warning, failure = fault_verdicts.handshake_margin(handshakes)
+        warning, failure = fault_verdicts.handshake_margin(
+            handshakes, fault_verdicts.network_stall(sc["fault"], sc["arg"]))
         if warning:
             notes["handshake_warning"] = warning
         # A device never online (a plain FAIL) with every handshake ended past
-        # the margin is a CPU too slow: say so; another class of failure stands.
+        # the margin is a CPU too slow, unless the scenario's fault held up its
+        # network: say so; another class of failure stands.
         if failure and outcome["verdict"] in ("PASS", "FAIL"):
             outcome = dict(outcome, verdict=fault_verdicts.HANDSHAKE_SLOW)
             notes["handshake_slow"] = failure
