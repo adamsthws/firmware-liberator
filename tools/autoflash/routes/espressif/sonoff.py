@@ -152,14 +152,19 @@ def firmware_to_hand(ctx: Context) -> None:
         kept = identity.kept_in_sector(ctx) if source in ("tasmota", "untemplated") else None
     except (DeviceError, OSError):
         kept = None
-    found = kept or identity.from_account(ctx, kind)
+    unreachable = None
+    try:
+        found = kept or identity.from_account(ctx, kind)
+    except identity.AccountUnreachable as exc:
+        found, unreachable = None, exc
     if found is None and not identity_counted_on(ctx, source):
+        if unreachable is not None:
+            raise identity.not_to_be_had_now(unreachable) from unreachable
         raise NothingWritten(NO_IDENTITY)
     try:
         _, where = sonoff_firmware.official_app(ctx, kind, found, images.layout_of(kind))
     except sonoff_firmware.FirmwareError as exc:
-        raise errors.Transient(f"{exc}. Nothing has been written, and going back to Sonoff's firmware needs it: "
-                               "try again later") from exc
+        raise identity.not_to_be_had_now(exc) from exc
     output.say(f"    Sonoff's firmware to put back: {where}, checked.")
 
 

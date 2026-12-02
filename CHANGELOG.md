@@ -74,6 +74,10 @@ check.
 - A readout of a MINIR4 on Sonoff's 1.0.1 keeps its pair record with only
   your Wi-Fi's name and password taken out, where the whole record was
   blanked as one of a layout not known.
+- Going back to Sonoff's firmware with no backup on the computer, eWeLink
+  not answering is said as such, and the run stops to be tried again,
+  nothing written - where before it was taken for a device no longer in
+  the account, and the run said the device could not go back.
 - The Sonoff S20, an ESP8266 smart plug, is listed, not converted yet: the
   tool turns a conversion of it down. Its route to Tasmota is built, for the emulator
   only: the installer sent through eWeLink, which Sonoff's own updater

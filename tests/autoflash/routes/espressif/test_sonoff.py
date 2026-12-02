@@ -162,6 +162,30 @@ class FetchTests(Fixture):
                         self.assertRaisesRegex(NothingWritten, "Nothing has been written"):
                     sonoff.firmware_to_hand(ctx)
 
+    def test_at_a5_ewelink_not_reached_is_tried_again_never_taken_for_no_record(self):
+        # eWeLink unreachable (ctx.account_devices None) is no device missing
+        # from the account: the run stops to be tried again, nothing written;
+        # where the identity the device keeps is counted on, it goes on.
+        ctx = self.ctx(b"", source="tasmota", firmware="sonoff")
+        ctx.account_devices = lambda: None
+        with mock.patch.object(identity, "kept_in_sector", return_value=None), \
+                mock.patch.object(sonoff_firmware, "official_app", side_effect=AssertionError("not fetched")), \
+                self.assertRaisesRegex(errors.Transient, "eWeLink could not be reached.*Nothing has been written"):
+            sonoff.firmware_to_hand(ctx)
+        ctx = self.ctx(b"", source="esphome", firmware="sonoff")
+        ctx.account_devices = lambda: None
+        with mock.patch.object(sonoff, "identity_counted_on", return_value=True), \
+                mock.patch.object(sonoff_firmware, "official_app", return_value=(SONOFF_APP, "the public copy")), \
+                mock.patch.object(output, "say"):
+            sonoff.firmware_to_hand(ctx)
+        # Chosen, it says so, rather than that the device cannot go back.
+        ctx = self.ctx(b"", source="tasmota", firmware="sonoff")
+        ctx.account_devices = lambda: None
+        with mock.patch.object(identity, "kept_in_sector", return_value=None), \
+                self.assertRaisesRegex(errors.Transient, "eWeLink could not be reached"):
+            espressif.sonoff_without_backup(ctx, "tasmota")
+        self.assertIn("the Sonoff identity the device keeps", espressif.sonoff_without_backup(ctx, "esphome"))
+
     def test_at_a5_an_identity_kept_on_the_device_is_counted_on(self):
         from tools.autoflash.routes import update
         ctx = self.ctx(b"", source="esphome", firmware="sonoff")
