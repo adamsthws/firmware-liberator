@@ -76,13 +76,20 @@ change.
 
 The config the builder wrote for your device is yours to edit. Anything you add
 to it replaces the same setting in this project's config, and everything else
-stays as it was. This example is for an S60, with three changes added at the
-end:
+stays as it was. This example is for an S60, with four changes added: how often
+its meter readings are sent, in `substitutions:`, and three at the end. That
+first needs the config from release 4.0.0 on: on 2.3.0, as here, it changes
+nothing until you change the `@v2.3.0` to 4.0.0 or later.
 
 ```yaml
 substitutions:
   name: esphome-abcdef
   friendly_name: esphome abcdef
+  meter_report_interval: 30s
+  power_report_delta: "5"
+  current_report_delta: "0.05"
+  voltage_report_delta: "2"
+  energy_report_interval: 60s
 packages:
   liberator.sonoff-s60: github://adamsthws/firmware-liberator/devices/sonoff-s60/esphome.yaml@v2.3.0
 esphome:
@@ -119,8 +126,41 @@ switch:
   setting in Home Assistant (`Relay power-on state`), not its `restore_mode`:
   the project's config sets that, and one you add is overridden as the device
   starts.
-- **`substitutions:`** only sets your device's name in this example. The project's
-  config does not use substitutions, so you cannot change its settings with them.
+- **`substitutions:`** sets your device's name, and how often a meter's
+  readings are sent ([below](#sending-meter-readings-less-often)). The project's
+  config uses no other substitutions, so you cannot change its other settings
+  with them.
+
+### Sending meter readings less often
+
+A device with a meter sends its voltage, current and power each time the meter
+gives them, every second or every few seconds, whether or not they changed, and
+Home Assistant records each: hundreds of thousands of rows a day for one device.
+Those readings sit inside the meter's own entry in the config, where `!extend`
+cannot reach them, so the config takes these in your `substitutions:` instead,
+as the example above sets them. Only a config from release 4.0.0 on reads them,
+so on an earlier one change the `@v` in `packages:` too
+([Taking a fix](#taking-a-fix)). Their defaults, in
+[`meter-report.yaml`](../devices/shared-esphome/meter-report.yaml), send what
+was sent before, but a POWCT's `Energy`: every 6 seconds where it was every 2.
+
+| Substitution | What it does |
+|---|---|
+| `meter_report_interval` | The longest a voltage, current or power goes unsent: once this long has passed since the last reading sent, the next is sent. The power factor sent is the average over it. |
+| `power_report_delta` | A power that has moved further than this from the last one sent is sent at once, in W (VA and var for apparent and reactive power). `"0"` sends every change. |
+| `current_report_delta` | The same for a current, in A. |
+| `voltage_report_delta` | The same for the voltage, in V. |
+| `energy_report_interval` | How often `Energy` and the daily, monthly, yearly and total energy are sent. The totals still count every reading, so a restart loses none not yet sent. `Energy` is sent no more often than the meter gives it: every 5 seconds, or with each power reading on a POWCT or Dual R3. |
+
+With the example's settings, a steady load sends each reading every 30 seconds,
+and a load switching on or off is still sent at once. Each reading sent is one
+the meter gave, never an average over the interval, and stays within twice its
+delta of the meter's last. The overload switches the relay off on every reading
+the meter gives, sent or not, so these settings do not delay it. A POWCT or Dual
+R3, whose meter counts no energy of its own, works its energy out from the power
+as sent: with a power delta set, it can stray by up to twice the delta in Wh for
+each hour, though a load that only wanders either side of a reading evens out.
+Every entity keeps its name, so Home Assistant keeps its history.
 
 Your changes stay when you move to a newer release. If one of them refers to
 something that release no longer has, the builder shows an error.

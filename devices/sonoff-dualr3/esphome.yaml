@@ -64,6 +64,7 @@ packages:
   wifi: !include ../shared-esphome/wifi-esp32.yaml
   relay: !include {file: ../shared-esphome/relay.yaml, vars: {relay: relay, name: "Relay", default: "false", countdown: "Countdown"}}
   relay_2: !include {file: ../shared-esphome/relay.yaml, vars: {relay: relay_2, name: "Relay 2", default: "false", countdown: "Countdown 2"}}
+  meter_report: !include ../shared-esphome/meter-report.yaml
   energy_1: !include {file: ../shared-esphome/energy-totals.yaml, vars: {energy: energy_1, id_end: "_1", name_end: " 1"}}
   energy_2: !include {file: ../shared-esphome/energy-totals.yaml, vars: {energy: energy_2, id_end: "_2", name_end: " 2"}}
   # Each channel's relay is rated 10 A, 2200 W; the two 15 A, 3300 W together.
@@ -125,22 +126,54 @@ sensor:
     voltage:
       name: "Voltage"
       id: voltage
+      filters:
+        - or:
+            - throttle: ${meter_report_interval}
+            - delta: ${voltage_report_delta}
     current_1:
       name: "Current 1"
       id: current_1
+      filters:
+        - or:
+            - throttle: ${meter_report_interval}
+            - delta: ${current_report_delta}
     current_2:
       name: "Current 2"
       id: current_2
+      filters:
+        - or:
+            - throttle: ${meter_report_interval}
+            - delta: ${current_report_delta}
     active_power_1:
       name: "Power 1"
       id: power_1
+      filters:
+        # Each reading handed to the overload as it comes, sent or not
+        # (devices/shared-esphome/overload.yaml).
+        - lambda: |-
+            id(overload_power_1) = x;
+            return x;
+        - or:
+            - throttle: ${meter_report_interval}
+            - delta: ${power_report_delta}
     active_power_2:
       name: "Power 2"
       id: power_2
+      filters:
+        # Each reading handed to the overload as it comes, sent or not
+        # (devices/shared-esphome/overload.yaml).
+        - lambda: |-
+            id(overload_power_2) = x;
+            return x;
+        - or:
+            - throttle: ${meter_report_interval}
+            - delta: ${power_report_delta}
 
-  # Energy since boot (Wh), from the power: its meter gives none of its own.
+  # Energy since boot (Wh), from the power as it is sent
+  # (devices/shared-esphome/meter-report.yaml): its meter gives none of its own.
+  # The energy totals add each rise (devices/shared-esphome/energy-totals.yaml),
+  # which sends it as Energy 1 and Energy 2.
   - platform: integration
-    name: "Energy 1"
     id: energy_1
     sensor: power_1
     time_unit: h
@@ -150,7 +183,6 @@ sensor:
     restore: false
 
   - platform: integration
-    name: "Energy 2"
     id: energy_2
     sensor: power_2
     time_unit: h

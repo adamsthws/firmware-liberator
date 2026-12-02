@@ -427,6 +427,17 @@ check.
   firmware, an installer that restarts and is back while the tool is
   checking what the device runs is now seen, and the firmware sent again by
   itself, where the run waited four minutes and stopped.
+- In ESPHome, a device with a meter (the S60, S61, POW Elite, POWCT and
+  Dual R3) can send its readings less often, set by substitutions in your
+  own config: how long a voltage, current or power may go unsent, how far
+  one may move before it is sent at once, and how often the energy is sent
+  ([how](docs/home-assistant-adoption.md#sending-meter-readings-less-often)).
+  Home Assistant recorded each about once a second, some 300,000 rows a day
+  for one device
+  ([#29](https://github.com/adamsthws/firmware-liberator/issues/29)). The
+  defaults send what was sent before, but for the POWCT's energy: every 6
+  seconds, where it was every 2. The overload still acts on each reading, and
+  the energy totals still count each, sent or not.
 
 ## 3.3.0
 

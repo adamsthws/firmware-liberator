@@ -1,0 +1,54 @@
+# How often a meter's readings are sent: to Home Assistant, which records
+# each, and to the web page. A device with a meter includes this once, with no
+# vars; its voltage, current and power, and the shared files' readings, use
+# these. Each default sends what was sent before these were added: each
+# voltage, current and power the meter gives, changed or not (every 1 to 5
+# seconds, by meter), and the energy every 5 seconds - but the POWCT's: sent
+# with each 2-second power reading before, it is now sent every 6 seconds,
+# with the first reading 5 seconds after the last one sent.
+#
+# Change them from your own config's substitutions:, which outrank these
+# (docs/home-assistant-adoption.md#sending-meter-readings-less-often):
+#
+#   meter_report_interval   the longest a voltage, current or power reading
+#                           goes unsent; a reading is sent once this long has
+#                           passed since the last, unless a change sent one
+#                           first. The power factor is the average over it.
+#   power_report_delta      a power (W, VA or var) further than this from the
+#                           last one sent is sent at once; "0" sends every
+#                           change
+#   current_report_delta    the same for a current, in A
+#   voltage_report_delta    the same for the voltage, in V
+#   energy_report_interval  how often the Energy sensor and the daily,
+#                           monthly, yearly and total energy are sent; the
+#                           totals still count each of the meter's readings
+#                           (energy-totals.yaml), and Energy is sent no more
+#                           often than the meter gives it
+#
+# Each reading is sent as it is, never an average of the interval: an average
+# would land between the meter's readings, and the next change would be
+# judged against the last one sent before it, so a load switching on could
+# show as half itself for a whole interval. So what is sent stays within
+# twice the delta of the meter's last reading, and a larger jump is sent at
+# once.
+#
+# The overload (overload.yaml) acts on each of the meter's readings, handed to
+# it before they are held back, so these do not change it. Some readings are
+# worked out from those sent: the apparent power, reactive power and power
+# factor from the voltage, current and power, where the meter does not hand
+# each reading over (derived-power.yaml); and the energy of a meter that gives
+# none of its own (the POWCT's, the Dual R3's) from the power. With the deltas
+# at "0" they see every change. With one set, each reading they use is within
+# twice its delta of the meter's, and a load switching on is seen at once;
+# such an energy can then stray by up to twice the power delta in Wh for each
+# hour, though a load that only wanders either side of a reading evens out.
+#
+# Changing these changes no entity's name, so Home Assistant keeps their
+# history.
+
+substitutions:
+  meter_report_interval: 1s
+  power_report_delta: "0"
+  current_report_delta: "0"
+  voltage_report_delta: "0"
+  energy_report_interval: 5s
