@@ -124,7 +124,12 @@ esp8266)
     touch "$STATE/serial.log" "$STATE/stub.log"
     chown "$HOST_UID:$HOST_GID" "$STATE/serial.log" "$STATE/stub.log"
     # The device dials it at once: on only once it answers, and never with it gone.
-    for _ in $(seq 100); do
+    # STUB_WAIT seconds by the clock, however long a busy computer takes over
+    # each ask (SECONDS counts whole seconds of the clock, so up to one less);
+    # DEVICE_STUB_WAIT, where set, for a test that need not wait so long.
+    STUB_WAIT=${DEVICE_STUB_WAIT:-30}
+    deadline=$((SECONDS + STUB_WAIT))
+    while [ "$SECONDS" -lt "$deadline" ]; do
         if ! kill -0 "$stub" 2>/dev/null; then
             echo "device-net: the device's eWeLink stub stopped as it started; its log, stub.log:" >&2
             tail -n 20 "$STATE/stub.log" >&2
@@ -135,7 +140,7 @@ esp8266)
         sleep 0.1
     done
     python3 -I -c 'import socket, sys; socket.create_connection((sys.argv[1], 80), 1).close()' "$router" 2>/dev/null \
-        || { kill "$stub"; echo "device-net: the device's eWeLink stub did not answer on $router:80 in 10 s (stub.log)" >&2
+        || { kill "$stub"; echo "device-net: the device's eWeLink stub did not answer on $router:80 in $STUB_WAIT s (stub.log)" >&2
              exit 1; }
     echo "The device's router, and its eWeLink, is $router." >&2
     # Its home access point and a station on its own network on the air, each
