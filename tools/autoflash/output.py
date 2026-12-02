@@ -262,6 +262,12 @@ def finish() -> None:
     """End cleanly: no half-drawn line left behind, and the log closed."""
     interrupt.shown_by(None)
     interrupt.logged_by(None)
+    # A first Ctrl-C the run ended before asking about goes with it: nothing
+    # is under way any more, and a question after the run (What next) stops
+    # at once at Ctrl-C or q. Seen in the emulator: pressed as the report was
+    # put together, it was asked about at What next, a 30 s countdown before
+    # it, and that block was left on the screen once the run was over.
+    interrupt.forget_first()
     _s.draws_notice = False
     _stop_ticker()
     # A run ended with a stage still under way - stopped by a signal no

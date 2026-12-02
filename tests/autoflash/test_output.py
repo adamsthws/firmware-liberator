@@ -714,7 +714,7 @@ class ConciseTests(OutputTestCase):
 
     def test_a_ctrl_c_notice_goes_under_what_the_stage_shows_and_off_before_the_next_note(self):
         from tools.autoflash import interrupt
-        self.addCleanup(interrupt.clear)
+        self.addCleanup(interrupt.forget_first)
 
         def body():
             output.stage_begin(2, "Discovering the device")
@@ -722,7 +722,7 @@ class ConciseTests(OutputTestCase):
             interrupt._state["first"] = time.monotonic()   # as a first Ctrl-C leaves it
             output.tick()
             screen.append(rendered(terminal.getvalue()))
-            interrupt.clear()
+            interrupt.forget_first()
             output.tell("    note 1")
             screen.append(rendered(terminal.getvalue()))
             output.stage_end("stopped")
@@ -2056,6 +2056,17 @@ class BlankRowTests(OutputTestCase):
 class WorkingTests(OutputTestCase):
     """A wait outside any stage shows what it is, with the stages' spinner,
     and goes again once it is over."""
+
+    def test_a_first_ctrl_c_the_run_never_asked_about_goes_with_it(self):
+        # Seen in the emulator: pressed as the report was put together, it
+        # was asked about at What next, after the run, its countdown block
+        # left on the screen.
+        with mock.patch("sys.stdout", FakeTerminal()):
+            output.start(self.log, verbose=False)
+            with mock.patch.dict(output.interrupt._state, {"first": time.monotonic()}):
+                self.assertTrue(output.interrupt.pending())
+                output.finish()
+                self.assertFalse(output.interrupt.pending())
 
     def test_a_run_never_finished_leaves_no_spinner_for_the_next(self):
         # Seen in the tests: a run begun on a terminal and never finished

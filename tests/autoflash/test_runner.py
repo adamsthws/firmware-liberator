@@ -275,7 +275,7 @@ class RunStepsTests(unittest.TestCase):
         def press(*_, **__):
             interrupt._on_interrupt(None, None)
             return "tasmota", "sonoff"
-        self.addCleanup(interrupt.clear)
+        self.addCleanup(interrupt.forget_first)
         with mock.patch.object(interrupt, "_say"), self.assertRaises(KeyboardInterrupt):
             self.run_steps(settle_route=mock.Mock(side_effect=press), execute_with_retries=mock.Mock(side_effect=press))
 
