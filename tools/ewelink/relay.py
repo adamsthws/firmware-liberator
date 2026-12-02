@@ -14,6 +14,11 @@ over the API went to the device at once, and its readings came back on the
 app's socket as an update (docs/cloud-stub.md).  Each sends in a turn of the run's own in the
 fault suite (get_device_key.cloud_turn), and an update sent outside one is
 refused there (send_update).
+
+A device can go from eWeLink part way through the check, its connection
+closed, and come back a few seconds on: the check waits for it (once_back)
+and puts its relay back, or reads its meter again, once the relay is seen
+still as switched (meter_check.as_switched).
 """
 
 from __future__ import annotations
@@ -21,9 +26,9 @@ from __future__ import annotations
 import json
 import socket
 import time
-from typing import Any, Callable, NamedTuple
+from typing import Any, Callable, NamedTuple, TypeVar
 
-from tools.autoflash.meter_check import settled
+from tools.autoflash.meter_check import as_switched, settled
 from tools.ewelink.get_device_key import (API, APP_ID, TOKEN_REFUSED, Account, EwelinkError, SessionEnded, api_json,
                                           cloud_turn, get_devices, in_turn, select_device)
 from tools.ewelink.probe_ota_command import WS_DISPATCH, nonce
@@ -31,14 +36,18 @@ from tools.ewelink.websocket_minimal import WebSocket, WebSocketError
 
 # How long the device may take to report a switch it was sent (seconds).
 SWITCH_WAIT = 15.0
-# How long a device that dropped off eWeLink as it switched may take to come back,
-# for its relay to be put back as it was (seconds; looked for every 5 s). Seen in
-# the emulator: Sonoff's S60 firmware closing its connection 2 ms after it had
-# confirmed a switch, back 15 s later, so the switch back reached no one.
-RESTORE_WAIT = 60.0
+# How long a device that dropped off eWeLink part way through the check may take
+# to come back, for its relay to be put back as it was or its meter read
+# (seconds; looked for every BACK_PAUSE). Seen in the emulator: Sonoff's S60
+# firmware closing its connection 2 ms after it had confirmed a switch, back
+# 15 s later, so the switch back reached no one; and its POW Elite and POWCT
+# firmware closing it as it sent its readings, before answering the asking for
+# them, about 21 s after opening it, so eWeLink (the stub) answered 504.
+BACK_WAIT, BACK_PAUSE = 60.0, 5.0
 # A device's answer to an update it does not take: error 400, which eWeLink
 # passes on (the DualR3's to uiActive, seen on the stub only, which answers
-# ask_readings with it). eWeLink's own for a device not there is 504.
+# ask_readings with it). eWeLink's own for a device not there is 504, and any
+# other but 0 is taken for that too (DeviceGone).
 REFUSED = 400
 # How long a device asked for its readings may take to send them (seconds).
 READING_WAIT = 10.0
@@ -48,6 +57,11 @@ UI_ACTIVE = 60
 # Readings already waiting when they are asked for were sent before the meter
 # had settled: read off for this long (seconds) and passed over.
 STALE_READ = 0.1
+
+
+class DeviceGone(EwelinkError):
+    """The device, or the app's socket, went from eWeLink as its readings were
+    asked for (read_meter)."""
 
 
 class RelayCheck(NamedTuple):
@@ -199,11 +213,21 @@ def read_meter(ws: WebSocket, region: str, session: dict[str, Any], device: dict
     """The device's readings, asked for as the app asks as its page opens
     (ask_readings), which the device answers by sending them.  None when it
     sends none in `wait`: a device with no meter, or one refusing it (the
-    DualR3)."""
-    readings_sent(ws, device, STALE_READ)
-    if ask_readings(region, session, device) != 0:
-        return None
-    return readings_sent(ws, device, wait)
+    DualR3).  DeviceGone when eWeLink says the device is not there, or the
+    app's socket closes - but readings it sent as it went, already on the
+    socket, are its answer (seen in the emulator: the reading, then the
+    connection closed 2 ms later, then 504)."""
+    try:
+        readings_sent(ws, device, STALE_READ)
+        asked = ask_readings(region, session, device)
+        if asked == REFUSED:
+            return None
+        found = readings_sent(ws, device, wait if asked == 0 else STALE_READ)
+    except (WebSocketError, OSError) as exc:
+        raise DeviceGone(str(exc)) from None
+    if found is None and asked != 0:
+        raise DeviceGone(f"eWeLink answered {asked}")
+    return found
 
 
 def answers(*, account: Account, device_id: str) -> bool | None:
@@ -253,18 +277,39 @@ def check_relay(*, account: Account, device_id: str,
                 say(f"    The device's relay cannot be switched through eWeLink "
                     f"({'it is offline' if was_on is not None else 'its record gives no relay state'}).")
                 return None
-            ws = app_socket(region, session)
+            link = [app_socket(region, session)]   # opened again once the device is back
             seen: list[dict[str, Any]] = []
 
+            def read(on: bool) -> dict[str, float] | None:
+                try:
+                    found = read_meter(link[0], region, session, device)
+                    if found is not None or not seen:   # none from a meter that sent some: gone
+                        return found
+                    why = "no readings"
+                except DeviceGone as exc:
+                    why = str(exc)
+                link[0].close()
+                say(f"    The device went from eWeLink as its meter was read ({why}): "
+                    "reading it again once it is back...")
+                try:
+                    found = once_back(region, session,
+                                      lambda ws, _left: read_back(ws, region, session, device, on, say))
+                finally:
+                    link[0] = app_socket(region, session)
+                if found is None:
+                    say(f"    The device did not answer through eWeLink again within {BACK_WAIT:.0f}s, "
+                        "so its meter was not read.")
+                return found
+
             def switched_and_read(on: bool) -> tuple[bool, dict[str, float] | None]:
-                if not switch(ws, device, on):
+                if not switch(link[0], device, on):
                     return False, None
-                return True, settled(lambda: read_meter(ws, region, session, device), on, seen)
+                return True, settled(lambda: read(on), on, seen)
             try:
                 switched, first = switched_and_read(not was_on)
                 restored, second = switched_and_read(was_on)
             finally:
-                ws.close()
+                link[0].close()
             if not restored:
                 restored = switch_back(region, session, device, was_on, say)
     except (EwelinkError, WebSocketError, OSError, KeyError, ValueError) as exc:
@@ -274,25 +319,56 @@ def check_relay(*, account: Account, device_id: str,
     return RelayCheck(switched, restored, on, off)
 
 
-def switch_back(region: str, session: dict[str, Any], device: dict[str, Any], on: bool,
-                say: Callable[[str], None]) -> bool:
-    """The relay put back as it was, once the device answers through eWeLink again,
-    within RESTORE_WAIT: a check leaves the device as it found it.  Sent again on a
-    new connection each time, as the device's own may have gone: a switch to the
-    state it is in changes nothing."""
-    say("    The switch back was not confirmed: sending it again as the device comes back...")
-    deadline = time.monotonic() + RESTORE_WAIT
+Found = TypeVar("Found")
+
+
+def once_back(region: str, session: dict[str, Any],
+              attempt: Callable[[WebSocket, float], Found | None]) -> Found | None:
+    """What `attempt(ws, left)` gives once the device answers through eWeLink
+    again, tried every BACK_PAUSE on a new app socket - the device's
+    connection, or the app's, may have gone - within BACK_WAIT (`left`, the
+    seconds still to go); None if it gives nothing by then."""
+    deadline = time.monotonic() + BACK_WAIT
     while time.monotonic() < deadline:
-        time.sleep(5)
+        time.sleep(BACK_PAUSE)
         try:
             ws = app_socket(region, session)
             try:
-                if switch(ws, device, on, wait=min(SWITCH_WAIT, max(1.0, deadline - time.monotonic()))):
-                    say("    The relay is back as it was.")
-                    return True
+                found = attempt(ws, deadline - time.monotonic())
             finally:
                 ws.close()
         except (EwelinkError, WebSocketError, OSError):
             continue
+        if found is not None:
+            return found
+    return None
+
+
+def read_back(ws: WebSocket, region: str, session: dict[str, Any], device: dict[str, Any], on: bool,
+              say: Callable[[str], None]) -> dict[str, float] | None:
+    """The meter read of a device back on eWeLink (read_meter), counted only
+    with its relay still `on` as it was switched, as eWeLink's record of the
+    device has it once it answers (meter_check.as_switched raises
+    SwitchUndone): one that restarted reports its state as it comes back.
+    None while it does not answer yet."""
+    found = read_meter(ws, region, session, device)
+    if found is None:
+        return None
+    record = select_device(get_devices(region, session["at"]), device["deviceid"])
+    as_switched(relay_state(record.get("params") or {}), on, say)
+    return found
+
+
+def switch_back(region: str, session: dict[str, Any], device: dict[str, Any], on: bool,
+                say: Callable[[str], None]) -> bool:
+    """The relay put back as it was, once the device answers through eWeLink again
+    (once_back): a check leaves the device as it found it.  Sent again on a new
+    connection each time, as the device's own may have gone: a switch to the
+    state it is in changes nothing."""
+    say("    The switch back was not confirmed: sending it again as the device comes back...")
+    if once_back(region, session,
+                 lambda ws, left: switch(ws, device, on, wait=min(SWITCH_WAIT, max(1.0, left))) or None):
+        say("    The relay is back as it was.")
+        return True
     say("    The relay could not be put back as it was: check it in the eWeLink app.")
     return False

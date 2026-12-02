@@ -324,7 +324,13 @@ client cannot stop the rest.
   "params": {"uiActive": 60}}`, it is passed to the device as an `update`,
   and the device's answer is the request's (`set_params`): the device then
   sends its readings on the app's WebSocket. That is how the tool asks for
-  them (`relay.ask_readings`).
+  them (`relay.ask_readings`). Seen in the emulator under load: Sonoff's POW
+  Elite and POWCT firmware sent its readings and closed its connection 2 ms
+  later, before answering, about 21 s after opening it, so the stub answered
+  504; it connected again some seconds on. The relay check keeps readings
+  that came before the 504, and otherwise asks again once the device answers
+  again with its relay still as switched (`relay.once_back`,
+  `meter_check.as_switched`).
 - **`POST /v2/user/login`, `GET /v2/device/thing`, `POST /v2/device/ota/query`**
   (the tool) are the account API: a token, the device list and the update
   offer. Each sign-in gives a new token and ends the one before, as at

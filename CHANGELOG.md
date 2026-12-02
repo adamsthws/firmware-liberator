@@ -22,6 +22,12 @@ check.
   meter that shows the switch at once is read once, as before, and one with
   nothing plugged in is not kept waiting. This holds for every firmware the
   check reads, Sonoff's own through eWeLink included.
+- Back on Sonoff's firmware, a device that drops its connection to eWeLink
+  part way through the relay check is waited for and its meter read again
+  once it is back, and a reading it sent as it dropped is kept, rather than
+  the report saying "off: no reading". On every firmware, a device that
+  restarted part way through the check and came back with its relay in the
+  other state is not read in that state; the run's log says so.
 - The Sonoff MINIR4 (MINI Extreme) is now **Supported**: real ones have been
   converted to ESPHome over the air and reported, and in the emulator it
   converts to Tasmota or ESPHome, from either to the other, and back to

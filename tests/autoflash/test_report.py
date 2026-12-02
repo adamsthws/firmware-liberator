@@ -230,6 +230,36 @@ class EndingTests(RouteTestCase):
         self.assertLess(took, 2 * report.ANSWER_WAIT)
         self.assertIn("    The device did not answer the check within 240s.", said)
 
+    def test_an_esphome_back_with_its_relay_in_the_other_state_is_not_read_so(self):
+        # On, switched off, gone as its meter is read, back on: its power-on state.
+        relay = {"on": True, "gone": False, "read": 0}
+
+        def meter(host):
+            relay["read"] += 1
+            if relay["read"] == 1:
+                relay.update(gone=True)
+                return {}
+            return {"Voltage": 236.0, "Power": 50.0 if relay["on"] else 0.0}
+
+        def state(host):
+            if relay["gone"]:
+                relay.update(gone=False, on=True)
+                return None
+            return relay["on"]
+
+        def switch(host, on):
+            relay["on"] = on
+            return True
+        with mock.patch.object(report.time, "sleep"), \
+                mock.patch.object(esphome, "relay", side_effect=state), \
+                mock.patch.object(esphome, "switch_relay", side_effect=switch), \
+                mock.patch.object(esphome, "meter", side_effect=meter), \
+                mock.patch.object(output, "say") as said:
+            result = report.check_esphome_hardware(self.ctx(firmware="esphome"))
+        self.assertEqual(result["Power meter"], "on: 236 V, 50 W; off: no reading")
+        self.assertIn(meter_check.SWITCH_UNDONE.format(state="on", asked="off"),
+                      [c.args[0] for c in said.call_args_list])
+
     def test_a_device_still_starting_as_the_run_ends_is_checked_once_it_answers(self):
         answers = itertools.chain([None, None], itertools.repeat(False))   # still starting, then answering: off
         with mock.patch.object(meter_check, "READING_SETTLE", 0), mock.patch.object(report.time, "sleep"), \
@@ -573,6 +603,36 @@ class CheckHardwareTests(unittest.TestCase):
         # update>tasmota:U6:outage-180: the network back 150 s into the wait,
         # then Tasmota rejoining it.
         self.assertGreaterEqual(report.ANSWER_WAIT, 180 + 60)
+
+    def restarted_after_the_switch_on(self, back_in):
+        """A device off, gone as its meter is first read after the switch on,
+        back with its relay `back_in` ("ON" or "OFF", its power-on state): the
+        check's result and what it said."""
+        ctx, sent, state = self.ctx({"ON": {"Voltage": 240, "Power": 3}, "OFF": {"Voltage": 0, "Power": 0}},
+                                    start="OFF")
+        answers = ctx.device.command
+        gone = []
+
+        def command(text, timeout=None):
+            if text == "Status 10" and state["power"] == "ON" and not gone:
+                gone.append(text)
+                state["power"] = back_in
+                raise OSError("timed out")
+            return answers(text, timeout)
+        ctx.device = SimpleNamespace(command=command, wait_reachable=lambda timeout: 30.0)
+        with mock.patch.object(time, "sleep"), mock.patch.object(output, "say") as said:
+            result = report.check_hardware(ctx)
+        return result, [c.args[0] for c in said.call_args_list]
+
+    def test_a_device_back_with_its_relay_in_the_other_state_is_not_read_so(self):
+        result, said = self.restarted_after_the_switch_on("OFF")
+        self.assertEqual(result["Power meter"], "on: no reading; off: 0 V, 0 W")
+        self.assertIn(meter_check.SWITCH_UNDONE.format(state="off", asked="on"), said)
+
+    def test_a_device_back_with_its_relay_as_switched_is_read(self):
+        result, said = self.restarted_after_the_switch_on("ON")
+        self.assertEqual(result["Relay"], "switches (meter confirms)")
+        self.assertFalse([line for line in said if "came back" in line])
 
     def test_a_device_that_never_answers_again_is_reported_not_raised(self):
         never = mock.Mock(side_effect=report.DeviceError("192.0.2.50 did not answer within 180s"))

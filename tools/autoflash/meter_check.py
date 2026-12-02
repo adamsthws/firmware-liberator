@@ -62,6 +62,26 @@ def shows_switch(on: dict[str, Any] | None, off: dict[str, Any] | None) -> bool:
     return v_on and v_off or p_on and p_off
 
 
+# What a check says of a device that came back with its relay not as switched.
+SWITCH_UNDONE = ("    The device came back part way through the check with its relay {state}, "
+                 "not {asked} as switched, so its meter was not read again.")
+
+
+class SwitchUndone(Exception):
+    """The device came back with its relay not as switched (as_switched): a
+    reading now would be the other state's."""
+
+
+def as_switched(state: bool | None, on: bool, say: Callable[[str], None]) -> None:
+    """Of a device that came back part way through a check: its relay's
+    `state` then (None where it gave none) is `on`, as it was switched, or
+    SwitchUndone is raised, said, and no reading is taken from it (settled)."""
+    if state is not on:
+        word = {True: "on", False: "off", None: "in no state it gave"}[state]
+        say(SWITCH_UNDONE.format(state=word, asked="on" if on else "off"))
+        raise SwitchUndone(word)
+
+
 def settled(read: Callable[[], dict[str, Any] | None], on: bool,
             seen: list[dict[str, Any]]) -> dict[str, Any] | None:
     """The meter's reading after the relay has just been switched on (`on`) or
@@ -82,11 +102,16 @@ def settled(read: Callable[[], dict[str, Any] | None], on: bool,
     plugged in, the meter perhaps on the live side, so neither quantity would
     change - it is asked for again UNSURE_TRIES times at most, and the
     reading still unchanged is the meter's answer. No reading (None) ends it:
-    the device sent none.
+    the device sent none. A reading already taken is kept when a later one
+    is lost, or `read()` finds the device came back with the relay not as
+    switched (SwitchUndone): what came before it was of the right state.
     """
     started = time.monotonic()
     time.sleep(READING_SETTLE)
-    found = read()
+    try:
+        found = read()
+    except SwitchUndone:
+        return None
     tries = 0
     while found is not None:
         seen.append(found)
@@ -99,5 +124,8 @@ def settled(read: Callable[[], dict[str, Any] | None], on: bool,
                 or time.monotonic() - started >= READING_MOST):
             break
         time.sleep(READING_GAP)
-        found = read() or found
+        try:
+            found = read() or found
+        except SwitchUndone:
+            break
     return found

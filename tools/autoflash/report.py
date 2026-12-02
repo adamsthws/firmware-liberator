@@ -17,7 +17,7 @@ from typing import Any, Callable, TYPE_CHECKING
 from tools.autoflash import (__version__, esphome, hostsys, join, kinds, motor, output, records, report_upload, routes,
                              runs, testers)
 from tools.autoflash.device import DeviceError
-from tools.autoflash.meter_check import meter_number, settled, shows_switch
+from tools.autoflash.meter_check import as_switched, meter_number, settled, shows_switch
 from tools.autoflash.runs import ROOT
 from tools.ewelink import relay as ewelink_relay
 from tools.ewelink.get_device_key import CALLS, cloud_turn, own_time
@@ -513,6 +513,19 @@ def answer_wait(wait: Callable[[], float]) -> None:
         output.say(f"    The device answered again after {waited:.0f}s.")
 
 
+def read_as_switched(read: Callable[[], dict[str, Any] | None], back: list[bool],
+                     state: Callable[[], bool | None], on: bool) -> dict[str, Any] | None:
+    """The meter's reading, `read()`, of a check whose device was waited for
+    part way through (answer_wait, `back[0]`, cleared here) counted only with
+    its relay's `state()` still `on`, as it was switched: one that restarted
+    may have come back in its power-on state (meter_check.as_switched)."""
+    found = read()
+    if back[0]:
+        back[0] = False
+        as_switched(state(), on, output.say)
+    return found
+
+
 def check_hardware(ctx: Context) -> dict[str, str]:
     """Switch the relay to the other state and back - two switches - reading the
     meter after each, so one reading is with it on and one with it off.
@@ -529,11 +542,14 @@ def check_hardware(ctx: Context) -> dict[str, str]:
     def answers() -> None:
         answer_wait(lambda: device.wait_reachable(timeout=ANSWER_WAIT))
 
+    back = [False]   # waited for part way through (read_as_switched)
+
     def command(text: str) -> Any:
         try:
             return device.command(text)
         except (DeviceError, OSError):
             answers()
+            back[0] = True
             return device.command(text)
 
     def state(reply: Any) -> str:
@@ -552,8 +568,12 @@ def check_hardware(ctx: Context) -> dict[str, str]:
 
     seen: list[dict[str, Any]] = []
 
+    def relay_on() -> bool | None:
+        return {"ON": True, "OFF": False}.get(state(command("Power")))
+
     def meter(off: bool) -> dict[str, Any] | None:
-        return settled(lambda: read_again(energy), not off, seen) if metered else None
+        read = lambda: read_as_switched(lambda: read_again(energy), back, relay_on, not off)   # noqa: E731
+        return settled(read, not off, seen) if metered else None
 
     output.say(checking(metered))
     try:
@@ -612,17 +632,22 @@ def check_esphome_hardware(ctx: Context) -> dict[str, str]:
         found["relay"] = state
         return time.monotonic() - started
 
+    back = [False]   # waited for part way through (read_as_switched)
+
     def answering(call: Callable[[], Any]) -> Any:
         result = call()
         if not result and esphome.relay(host) is None:
             answer_wait(relay_answers)
+            back[0] = True
             result = call()
         return result
 
     seen: list[dict[str, Any]] = []
 
     def meter(off: bool) -> dict[str, Any] | None:
-        read = lambda: read_again(lambda: answering(lambda: esphome.meter(host)) or None)   # noqa: E731
+        read = lambda: read_as_switched(   # noqa: E731
+            lambda: read_again(lambda: answering(lambda: esphome.meter(host)) or None), back,
+            lambda: answering(lambda: esphome.relay(host)), not off)
         return settled(read, not off, seen) if metered else None
     try:
         answer_wait(relay_answers)
