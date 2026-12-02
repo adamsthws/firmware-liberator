@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Any, Callable, TYPE_CHECKING
 
-from tools.autoflash import hostsys, kinds, output, plans, records, report_data
+from tools.autoflash import errors, hostsys, kinds, output, plans, records, report_data
 from tools.espressif import chips, flashmap, identity_check, sonoff_identity
 from tools.espressif.layouts import TASMOTA_OFFICIAL_TABLE_SHA256 as OFFICIAL_TABLE_SHA256
 from tools.espressif.sonoff_identity import Identity, IdentityError
@@ -76,12 +76,39 @@ def in_sector(read: Callable[[int, int], bytes]) -> Identity | None:
                                                      min(length, sonoff_identity.SECTOR_SIZE - len(header))))
 
 
+# Said where eWeLink could not be reached to look the device up in its
+# account (AccountUnreachable).
+UNREACHABLE = "eWeLink could not be reached to look the device up in your account"
+
+
+class AccountUnreachable(errors.Transient):
+    """eWeLink could not be reached to look the device up: a failure that may
+    pass, never taken for a device that is not in the account. Each
+    family's way back to Sonoff's firmware with no backup says it before
+    anything is written (sonoff_without_backup, A5's firmware_to_hand); at
+    R1 the step is tried again."""
+
+
+def not_to_be_had_now(exc: Exception) -> errors.Transient:
+    """What a run going back to Sonoff's firmware with no backup stops with,
+    before anything is written, where what it needs - Sonoff's firmware, or
+    the account's record (AccountUnreachable) - is not to be had now: no
+    reason to switch firmware, so the step is tried again, then the run
+    stops (each family's firmware_to_hand and sonoff_without_backup)."""
+    return errors.Transient(f"{exc}. Nothing has been written, and going back to Sonoff's firmware needs it: try "
+                            "again later")
+
+
 def account_record(ctx: Context, identity: Identity | None = None, mac: str | None = None) -> dict[str, Any] | None:
     """The device's record in its eWeLink account: by its id where that is known,
-    else by its Wi-Fi MAC (`mac`, else the run's), which the record carries."""
+    else by its Wi-Fi MAC (`mac`, else the run's), which the record carries.
+    None where it is not there; AccountUnreachable where eWeLink could not
+    be reached to say."""
     if SIMULATE_NONE:
         return None
-    devices = ctx.account_devices() or []
+    devices = ctx.account_devices()
+    if devices is None:
+        raise AccountUnreachable(UNREACHABLE)
     mac = hostsys.normalise_mac(str(mac or ctx.state.input("device_mac") or ""))
     for device in devices:
         params = device.get("params") or {}
@@ -92,7 +119,8 @@ def account_record(ctx: Context, identity: Identity | None = None, mac: str | No
 
 
 def from_account(ctx: Context, kind: kinds.Kind) -> Identity | None:
-    """The identity rebuilt from the device's eWeLink account record."""
+    """The identity rebuilt from the device's eWeLink account record;
+    AccountUnreachable where eWeLink could not be reached."""
     device = account_record(ctx)
     if device is None:
         return None
@@ -122,7 +150,10 @@ def check_backup(ctx: Context, flash: bytes, efuse: bytes) -> None:
     found by the MAC its chip gives: a run that is not asks eWeLink nothing."""
     if not getattr(getattr(ctx, "ewelink", None), "held", None):
         return
-    device = account_record(ctx, mac=flashmap.mac_of_efuse(efuse))
+    try:
+        device = account_record(ctx, mac=flashmap.mac_of_efuse(efuse))
+    except AccountUnreachable:
+        return   # only the report's: the run goes on without it
     if device is not None:
         ctx.state.set_input(report_data.IDENTITY_CHECK,
                             checked(ctx, flash, efuse, device, images.chip_of(kinds.of_run(ctx.state))))

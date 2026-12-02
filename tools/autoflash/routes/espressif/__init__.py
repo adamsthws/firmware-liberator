@@ -41,8 +41,14 @@ def sonoff_without_backup(ctx: Context, source: str) -> str | None:
         kept = False  # only what a run would use is said here
     if kept:
         return "the Sonoff identity the device keeps, with Sonoff's official firmware"
-    record = identity.account_record(ctx) is not None
-    if source in ("esphome", "committed", "safeboot"):
+    counted_on = source in ("esphome", "committed", "safeboot")
+    try:
+        record = identity.account_record(ctx) is not None
+    except identity.AccountUnreachable as exc:
+        if not counted_on:
+            raise identity.not_to_be_had_now(exc) from exc
+        record = False   # the identity the device keeps is counted on
+    if counted_on:
         return ("the Sonoff identity the device keeps" + (" - or, failing that, your eWeLink account's record of it"
                                                           if record else "") + ", with Sonoff's official firmware")
     if record:

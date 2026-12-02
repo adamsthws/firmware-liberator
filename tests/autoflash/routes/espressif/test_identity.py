@@ -10,7 +10,7 @@ from tests.autoflash.test_device import FakeDevice
 from tests.autoflash.test_plans import stock_flash
 from tests.espressif.test_identity_check import efuse
 from tests.espressif.test_sonoff_identity import sonoff_nvs
-from tools.autoflash import output, records, report_data
+from tools.autoflash import errors, output, records, report_data
 from tools.autoflash.device import DeviceError
 from tools.autoflash.routes.espressif import identity
 from tools.autoflash.state import RunState
@@ -131,6 +131,13 @@ class AccountRecordTests(Fixture):
         self.assertIs(identity.account_record(ctx, IDENTITY), by_id)
         self.assertIsNone(identity.account_record(ctx))
 
+    def test_ewelink_not_reached_is_said_never_taken_for_a_device_not_there(self):
+        ctx = self.ctx(on_tasmota())
+        ctx.account_devices = lambda: None
+        with self.assertRaisesRegex(identity.AccountUnreachable, identity.UNREACHABLE):
+            identity.account_record(ctx, IDENTITY)
+        self.assertTrue(issubclass(identity.AccountUnreachable, errors.Transient))
+
 
 class CheckBackupTests(Fixture):
     """The identity check on the backup C3 takes, for the run's report."""
@@ -167,6 +174,11 @@ class CheckBackupTests(Fixture):
         ctx = self.signed_in([])
         ctx.ewelink = SimpleNamespace(held=None)
         ctx.account_devices = mock.Mock(side_effect=AssertionError("eWeLink asked"))
+        identity.check_backup(ctx, *self.backup())
+        self.assertIsNone(ctx.state.input(report_data.IDENTITY_CHECK))
+
+    def test_ewelink_not_reached_leaves_the_report_without_it(self):
+        ctx = self.signed_in(None)
         identity.check_backup(ctx, *self.backup())
         self.assertIsNone(ctx.state.input(report_data.IDENTITY_CHECK))
 
