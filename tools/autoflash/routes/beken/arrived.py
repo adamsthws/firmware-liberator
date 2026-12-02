@@ -13,7 +13,7 @@ from __future__ import annotations
 import time
 from typing import Any, Callable, TYPE_CHECKING
 
-from tools.autoflash import esphome, join, kinds, names, openbeken, output, records, runs
+from tools.autoflash import errors, esphome, join, kinds, names, openbeken, output, records, runs
 from tools.autoflash.errors import Abort
 from tools.autoflash.routes import arrival
 from tools.autoflash.routes.arrival import NotBack, NotTaken, StartedAgain, until_back
@@ -61,6 +61,8 @@ def step_openbeken_check(ctx: Context, wait: float = ARRIVAL_WAIT) -> dict[str, 
         started = time.monotonic()
         try:
             return join.wait_for(ctx, check, "OpenBeken on your Wi-Fi", timeout=wait)
+        except errors.Locked:
+            raise   # it wants its web password: said at once, not waited out again
         except Abort as exc:
             raise NotBack from exc
 
@@ -251,7 +253,8 @@ def step_esphome_check(ctx: Context, wait: float = ARRIVAL_WAIT) -> dict[str, An
 
     def check(host: str) -> bool:
         # Its relay answering too, where it has one: ESPHome's web server is up
-        # before its switch is.
+        # before its switch is. A page wanting a web login is not it (this
+        # project's ESPHome has none), so no lock to ask for, as on Espressif.
         if esphome.is_esphome(host, timeout=3.0) and (not has_relay or esphome.relay(host) is not None):
             return True
         if sent_by == "N2":
@@ -271,6 +274,8 @@ def step_esphome_check(ctx: Context, wait: float = ARRIVAL_WAIT) -> dict[str, An
         try:
             join.wait_for(ctx, check, "ESPHome on your Wi-Fi", timeout=wait, own_network=names.esphome_networks(ctx))
             return {}
+        except errors.Locked:
+            raise   # the OpenBeken it left wants its web password: said at once
         except Abort as exc:
             # As the Espressif route's I2: one that cannot join your Wi-Fi raises
             # its own network after a while, where it takes the details.

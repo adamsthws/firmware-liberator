@@ -20,7 +20,7 @@ import urllib.request
 import zlib
 from collections.abc import Callable
 
-from . import noise
+from . import errors, noise
 
 # Its web page (web_server version 3) and REST paths, named after each entity's
 # name in devices/sonoff-s60/esphome.yaml: /switch/Relay, /sensor/Voltage, /sensor/Power.
@@ -272,12 +272,13 @@ def _fields(payload: bytes) -> dict[int, int | bytes]:
     return fields
 
 
-class ApiLocked(Exception):
+class ApiLocked(errors.Locked):
     """ESPHome's API on the device is encrypted, and no key was given - or
-    (`wrong`) the key given is not its own."""
+    (`wrong`) the key given is not its own. `host`: the device's address."""
 
-    def __init__(self, wrong: bool = False) -> None:
-        super().__init__("the API encryption key given is not the device's" if wrong
+    def __init__(self, wrong: bool = False, host: str | None = None) -> None:
+        super().__init__(errors.ESPHOME_API_KEY, host, given=wrong,
+                         message="the API encryption key given is not the device's" if wrong
                          else "the device's API is encrypted")
         self.wrong = wrong
 
@@ -291,6 +292,7 @@ class _Api:
     def __init__(self, host: str, port: int, timeout: float, key: bytes | None = None) -> None:
         self.deadline = time.monotonic() + timeout
         self.ciphers: tuple[noise.CipherState, noise.CipherState] | None = None
+        self.host = host   # where an ApiLocked says it is
         self._connect(host, port, timeout)
         try:
             if key is not None and not self._encrypt(key):
@@ -324,7 +326,7 @@ class _Api:
             noise.handshake_reply(handshake, noise.read_frame(self._read))
         except noise.NoiseError as exc:
             if str(exc) == noise.WRONG_KEY_REASON:
-                raise ApiLocked(wrong=True) from None
+                raise ApiLocked(wrong=True, host=self.host) from None
             raise ConnectionError(f"the API's encryption handshake: {exc}") from None
         self.ciphers = handshake.split()
         return True
@@ -355,7 +357,7 @@ class _Api:
     def _message(self) -> tuple[int, bytes]:
         if self.ciphers is None:
             if self._read(1) != b"\x00":
-                raise ApiLocked()  # its answer in the encrypted framing
+                raise ApiLocked(host=self.host)  # its answer in the encrypted framing
             size, kind = _read_varint(self._read), _read_varint(self._read)
             return kind, self._read(size)
         try:

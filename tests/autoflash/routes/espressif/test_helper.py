@@ -48,7 +48,7 @@ class HelperTestCase(unittest.TestCase):
         for key, value in {"device_kind": "sonoff-s60", "device_mac": MAC}.items():
             state.set_input(key, value)
         self.ctx = SimpleNamespace(state=state, wifi=lambda: ("Home-2G", "pw"), esphome_firmware=None,
-                                   running_step="D5", finder=SimpleNamespace(poll=lambda: state.input("device_ip")),
+                                   web_password=None, esphome_login=None, running_step="D5", finder=SimpleNamespace(poll=lambda: state.input("device_ip")),
                                    set_device_ip=lambda address: state.set_input("device_ip", address))
 
 

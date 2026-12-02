@@ -16,8 +16,8 @@ import functools
 import time
 from typing import Any, Callable, TYPE_CHECKING
 
-from tools.autoflash import account, detect, errors, firewall, helper_protocol, kinds, output, plans, prompts, records
-from tools.autoflash import run_record, setup_network, testers, wifi_security
+from tools.autoflash import account, errors, firewall, helper_protocol, kinds, output, plans, prompts, records
+from tools.autoflash import run_record, setup_network, testers, unlock, wifi_security
 from tools.autoflash.errors import Abort, StoppedPartWay
 from tools.autoflash.helper_protocol import Helper
 from tools.ewelink import ota_push
@@ -137,7 +137,7 @@ def evidence_installer_sent(ctx: Context) -> tuple[bool | None, str]:
     the installer it was sent (it restarted into it), or as nothing this tool
     knows yet."""
     host = ctx.state.input("device_ip")
-    running = detect.identify(host, timeout=3.0) if host else None
+    running = unlock.identify(ctx, host) if host else None
     if running == INSTALLER:
         return True, "The device answers as the installer: it was delivered and installed."
     if running == "sonoff":

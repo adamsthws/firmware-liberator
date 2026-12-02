@@ -1362,6 +1362,8 @@ def run_all(ctx: Context, devices: list[dict[str, Any]]) -> str:
         except NothingWritten as exc:
             this = became_of(ctx, device)
             this.detail = this.detail or str(exc)
+        except errors.Locked:
+            raise   # the device wants a secret: asked for, or the run stops saying how to give it
         except Abort as exc:
             if reads_out(device):
                 # One that fails part way stops the rest: it may need seeing to.
@@ -1397,6 +1399,10 @@ def from_run(ctx: Context, devices: list[dict[str, Any]]) -> None:
     ctx.readouts = []
     try:
         said = read_out_chosen(ctx, devices)
+    except errors.Locked:
+        # Not a readout ended: asked for and the stage done again (runner.run_unlocked),
+        # or the run stopped saying how to give it.
+        raise
     except (Abort, OSError, ValueError) as exc:
         if not readouts(ctx):
             raise   # none begun: the run's own failure, as any stage's

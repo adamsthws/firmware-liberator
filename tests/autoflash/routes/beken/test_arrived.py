@@ -557,7 +557,7 @@ class RestartingDevice:
             return "down"
         return "starting" if t < self.back_at + self.half_up else self.then
 
-    def identify(self, _host, timeout=3.0):
+    def identify(self, _host, timeout=3.0, **_secrets):
         running = self.running()
         self.now += 18.0 if running == "down" else 1.0
         return running if running == "installer" else None
@@ -634,7 +634,7 @@ class K3RefusedTests(unittest.TestCase):
         # answers: the installer, never seen to go, not Sonoff's firmware.
         with tempfile.TemporaryDirectory() as tmp:
             device = RestartingDevice(back_at=0.0, restart_at=10_000.0)
-            with mock.patch.object(RestartingDevice, "identify", lambda self, _host, timeout=3.0: self.sleep(1.0)):
+            with mock.patch.object(RestartingDevice, "identify", lambda self, _host, timeout=3.0, **_secrets: self.sleep(1.0)):
                 with self.assertRaisesRegex(errors.Abort, "has not come back"):
                     self.k3(tmp, device)
             self.assert_sonoff_never_said()

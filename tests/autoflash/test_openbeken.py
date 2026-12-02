@@ -1,4 +1,6 @@
 """The OpenBeken HTTP client, against a stand-in for OpenBeken's own server."""
+import base64
+import http.client
 import http.server
 import json
 import socketserver
@@ -6,7 +8,7 @@ import threading
 import unittest
 from unittest import mock
 
-from tools.autoflash import openbeken
+from tools.autoflash import errors, openbeken
 
 FLASH = bytes(range(256)) * 128  # 32 KiB of "flash", from 0x3e0000
 
@@ -38,6 +40,11 @@ class FakeOpenBeken(http.server.ThreadingHTTPServer):
         self.short_name = "openbeken-abcdef"
         self.version = "1.0.0"   # the release its build string gives
         self.bodies_lost = 0   # the first this many commands come without their words, as OpenBeken's server can
+        # Its web password ("Enable web authentication"): every /api/ request
+        # without it refused, as http_basic_auth.c refuses one; None, none.
+        self.password = None
+        self.authorised: list[tuple[str, str]] = []   # the requests that came with a password, as (method, path)
+        self.moved_to = None   # where /api/moved sends a request (a 302): None, its own /api/info
 
     @property
     def host(self):
@@ -55,7 +62,24 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def refused(self):
+        """Refused for want of its web password, as OpenBeken refuses (http_basic_auth_run)."""
+        if self.headers.get("Authorization"):
+            self.server.authorised.append((self.command, self.path))
+        if self.server.password is None:
+            return False
+        token = base64.b64encode(f"admin:{self.server.password}".encode()).decode()
+        if self.headers.get("Authorization") == f"Basic {token}":
+            return False
+        self.send_response(401)
+        self.send_header("Connection", "close")
+        self.send_header("WWW-Authenticate", 'Basic realm="OpenBeken HTTP Server"')
+        self.end_headers()
+        return True
+
     def do_GET(self):
+        if self.refused():
+            return
         if self.path == "/api/info":
             self._send(200, json.dumps({
                 "uptime_s": self.server.uptime, "build": f"Built on Oct 30 2026 12:00:00 version {self.server.version}", "ip": "192.0.2.50",
@@ -64,6 +88,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 "supportsSSDP": 0, "supportsClientDeviceDB": True}).encode())
         elif self.path == "/api/channels":
             self._send(200, b'{"1":1,"2":0}')
+        elif self.path == "/api/moved":
+            self.send_response(302)
+            self.send_header("Location", f"http://{self.server.moved_to or self.server.host}/api/info")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
         elif self.path.startswith("/api/flash/"):
             start, length = (int(part, 16) for part in self.path[len("/api/flash/"):].split("-"))
             data = bytes(self.server.flash[start:start + length])
@@ -76,6 +105,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def do_POST(self):
         raw = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        if self.refused():
+            return
         if self.path.startswith("/api/flash/"):
             start = int(self.path[len("/api/flash/"):], 16)
             if start < self.server.DOWNLOAD:
@@ -290,6 +321,93 @@ class OpenBekenTests(unittest.TestCase):
                 mock.patch.object(openbeken.time, "monotonic", side_effect=[0, 0, 3, 6, 9, 200]), \
                 mock.patch.object(openbeken.time, "sleep"):
             self.assertTrue(openbeken.restart(self.server.host, wait=120))
+
+    def test_a_web_password_refuses_every_request_at_once(self):
+        # OpenBeken's "Enable web authentication": NeedsPassword, saying
+        # which secret and where, from whatever is asked - never taken for
+        # no answer, which a wait would wait out.
+        self.server.password = "made-up-pw-1"
+        self.addCleanup(openbeken.use_password, self.server.host, None)
+        for ask in (lambda: openbeken.info(self.server.host), lambda: openbeken.command(self.server.host, "reboot"),
+                    lambda: openbeken.read_flash(self.server.host, 0x3E0000, 0x100),
+                    lambda: openbeken.channels(self.server.host)):
+            with self.assertRaises(openbeken.NeedsPassword) as refused:
+                ask()
+            self.assertEqual((refused.exception.secret, refused.exception.host, refused.exception.given),
+                             (errors.OPENBEKEN_WEB_PASSWORD, self.server.host, False))
+            self.assertIn(errors.WEB_PASSWORD_HINT, str(refused.exception))
+        self.assertEqual(self.server.commands, [])
+        self.assertTrue(openbeken.is_openbeken(self.server.host))   # it is one, all the same
+        openbeken.use_password(self.server.host, "not-it-2")
+        with self.assertRaises(openbeken.NeedsPassword) as refused:
+            openbeken.info(self.server.host)
+        self.assertTrue(refused.exception.given)
+        openbeken.use_password(self.server.host, "made-up-pw-1")
+        self.assertEqual(openbeken.info(self.server.host)["shortName"], "openbeken-abcdef")
+        self.assertEqual(openbeken.command(self.server.host, "AutoflashKind sonoff-s61"), "AutoflashKind done")
+
+    def test_the_password_goes_only_where_openbeken_refuses_without_it(self):
+        # Given for an address, it is sent there only after OpenBeken refuses
+        # a request without it: whatever answers there otherwise - OpenBeken
+        # with its password turned off, or another device since - gets none.
+        self.server.password = "made-up-pw-1"
+        self.addCleanup(openbeken.use_password, self.server.host, None)
+        openbeken.use_password(self.server.host, "made-up-pw-1")
+        self.assertEqual(openbeken.info(self.server.host)["shortName"], "openbeken-abcdef")
+        self.assertEqual(self.server.authorised, [("GET", "/api/info")])
+        self.server.password = None
+        self.server.authorised.clear()
+        self.assertEqual(openbeken.info(self.server.host)["shortName"], "openbeken-abcdef")
+        self.assertEqual(openbeken.command(self.server.host, "AutoflashKind sonoff-s61"), "AutoflashKind done")
+        openbeken.read_flash(self.server.host, 0x3E0000, 0x100)
+        with mock.patch.object(openbeken.time, "sleep"):
+            openbeken.write_flash(self.server.host, 0x300000, b"\x5a" * 0x1000)
+        self.assertEqual(self.server.authorised, [])
+
+    def test_a_redirect_to_another_address_takes_no_password_along(self):
+        # urllib's own redirects copy every header, Authorization too.
+        elsewhere = FakeOpenBeken()
+        threading.Thread(target=elsewhere.serve_forever, daemon=True).start()
+        self.addCleanup(lambda: (elsewhere.shutdown(), elsewhere.server_close()))
+        self.server.password = "made-up-pw-1"
+        self.addCleanup(openbeken.use_password, self.server.host, None)
+        openbeken.use_password(self.server.host, "made-up-pw-1")
+        self.assertEqual(json.loads(openbeken._get(self.server.host, "/api/moved", 4))["chipset"], "BK7238")
+        self.assertIn(("GET", "/api/info"), self.server.authorised)   # within the device: kept
+        self.server.moved_to = elsewhere.host
+        self.assertEqual(json.loads(openbeken._get(self.server.host, "/api/moved", 4))["chipset"], "BK7238")
+        self.assertIn(("GET", "/api/moved"), self.server.authorised)
+        self.assertEqual(elsewhere.authorised, [])
+
+    def test_a_flash_write_to_one_refusing_sends_its_sectors_once(self):
+        # Its read just before was refused, and answered with the password:
+        # the write goes with it at once, its sectors not sent twice.
+        self.server.password = "made-up-pw-1"
+        self.addCleanup(openbeken.use_password, self.server.host, None)
+        openbeken.use_password(self.server.host, "made-up-pw-1")
+        with mock.patch.object(openbeken.time, "sleep"):
+            self.assertTrue(openbeken.write_flash(self.server.host, 0x300000, b"\x5a" * 0x1000))
+        self.assertEqual(self.server.writes, [(0x300000, 0x1000)])
+        self.assertIn(("POST", "/api/flash/300000"), self.server.authorised)
+        self.assertEqual(bytes(self.server.flash[0x300000:0x301000]), b"\x5a" * 0x1000)
+
+    def test_a_restart_of_one_wanting_its_password_says_so_at_once(self):
+        # It once read as gone, and was waited for the whole RESTART_WAIT.
+        self.server.password = "made-up-pw-1"
+        with mock.patch.object(openbeken.time, "monotonic", side_effect=AssertionError("waited")):
+            with self.assertRaises(openbeken.NeedsPassword):
+                openbeken.restart(self.server.host, wait=120)
+        self.assertEqual(self.server.commands, [])
+
+    def test_another_firmwares_login_is_not_openbekens(self):
+        # Tasmota's and ESPHome's pages ask "Login Required": no answer as
+        # OpenBeken, as any page that is not its own.
+        with mock.patch.object(openbeken._OPENER, "open", side_effect=openbeken.urllib.error.HTTPError(
+                "http://192.0.2.50/api/info", 401, "Unauthorized",
+                http.client.HTTPMessage(), None)) as opened:
+            opened.side_effect.headers["WWW-Authenticate"] = 'Basic realm="Login Required"'
+            self.assertIsNone(openbeken.info("192.0.2.50"))
+            self.assertFalse(openbeken.is_openbeken("192.0.2.50"))
 
     def test_channels_are_read(self):
         self.assertEqual(openbeken.channels(self.server.host), {"1": 1, "2": 0})

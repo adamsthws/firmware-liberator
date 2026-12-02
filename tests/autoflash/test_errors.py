@@ -52,5 +52,28 @@ class PlainlyTests(unittest.TestCase):
                 self.assertRegex(errors.plainly(exc, "the device", errors.CHECK_DEVICE), errors.TRANSIENT_RE)
 
 
+class LockedTests(unittest.TestCase):
+    """One error for a device that wants a secret, whatever its firmware:
+    which secret, where, and how a run is given it."""
+
+    def test_each_says_whose_secret_what_it_is_and_how_to_give_it(self):
+        said = {secret: str(errors.Locked(secret, "192.0.2.50")) for secret in errors.LOCKS}
+        self.assertEqual(said[errors.OPENBEKEN_WEB_PASSWORD],
+                         "OpenBeken on the device at 192.0.2.50 has a web password, which this run was not given: "
+                         + errors.WEB_PASSWORD_HINT)
+        self.assertEqual(said[errors.ESPHOME_API_KEY][:69],
+                         "ESPHome on the device at 192.0.2.50 has an API encryption key, which ")
+        for secret, lock in errors.LOCKS.items():
+            self.assertTrue(said[secret].startswith(f"{lock.firmware} on the device at 192.0.2.50 has "))
+            self.assertTrue(said[secret].endswith(f": {lock.hint}"))
+        self.assertIn("and the one given is not it: ", str(errors.Locked(errors.ESPHOME_WEB_LOGIN, given=True)))
+
+    def test_it_stops_a_run_as_a_credentials_failure(self):
+        locked = errors.Locked(errors.TASMOTA_WEB_PASSWORD)
+        self.assertIsInstance(locked, errors.Abort)
+        self.assertEqual(locked.failure, "credentials")
+        self.assertNotRegex(str(locked), errors.TRANSIENT_RE)   # a refusal: never worth another go as it is
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -6,7 +6,7 @@ from unittest import mock
 
 from tests.autoflash.test_device import LockedTasmota
 from tests.autoflash.test_openbeken import FakeOpenBeken
-from tools.autoflash import detect, openbeken
+from tools.autoflash import detect, errors, openbeken
 from tools.espressif import layouts
 
 TASMOTA_TABLE = "1" * 64
@@ -343,7 +343,7 @@ class WebPasswordTests(unittest.TestCase):
     def test_without_its_password_it_is_locked(self):
         device = self.started(LockedTasmota())
         for password in (None, "not-it-9"):
-            with self.assertRaises(detect.Locked):
+            with self.assertRaises(detect.NeedsPassword):
                 detect._tasmota(device.host, 2.0, password)
 
     def test_given_it_an_s60s_tasmota_is_found(self):
@@ -363,7 +363,7 @@ class WebPasswordTests(unittest.TestCase):
 
     def test_found_by_address_or_on_the_network_it_is_named_locked(self):
         neighbours = {"192.0.2.42": "12:34:56:ab:cd:ef"}
-        with mock.patch.object(detect, "_tasmota", side_effect=detect.Locked("192.0.2.42")), \
+        with mock.patch.object(detect, "_tasmota", side_effect=detect.NeedsPassword("192.0.2.42", False)), \
                 mock.patch.object(detect.esphome, "page", return_value="other"), \
                 mock.patch.object(detect, "_port_open", return_value=True), \
                 mock.patch.object(detect, "_is_mover", return_value=False), \
@@ -687,6 +687,85 @@ class OpenBekenTests(unittest.TestCase):
         self.addCleanup(server.shutdown)
         with mock.patch.object(openbeken, "is_interim", return_value=None):
             self.assertIsNone(detect.openbeken_device(server.host, 2.0))
+
+
+class OpenBekenWebPasswordTests(unittest.TestCase):
+    """An OpenBeken with a web password says which device it is only once
+    given it, as a Tasmota does - and the password goes to nothing that has
+    not asked for it as OpenBeken."""
+
+    def setUp(self):
+        self.server = FakeOpenBeken()
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+        self.server.password = "made-up-pw-1"
+        self.addCleanup(openbeken.use_password, self.server.host, None)
+
+    def test_without_its_password_it_is_locked(self):
+        for password in (None, "not-it-9"):
+            with self.subTest(password=password):
+                found = detect.openbeken_device(self.server.host, 2.0, password)
+                self.assertEqual(found.firmware, "openbeken-locked")
+                self.assertEqual(found.describe(), f"the OpenBeken at {self.server.host}, which has a web "
+                                                   "password (asked for next)")
+                locked = detect.refusal(found.firmware, found.host, password=password)
+                self.assertEqual((locked.secret, locked.host, locked.given),
+                                 (errors.OPENBEKEN_WEB_PASSWORD, self.server.host, password is not None))
+        self.assertEqual(self.server.commands, [])
+
+    def test_given_it_its_kind_is_found(self):
+        found = detect.openbeken_device(self.server.host, 2.0, "made-up-pw-1")
+        self.assertEqual((found.firmware, found.kind), ("openbeken", "sonoff-s61"))
+
+    def test_identify_names_it_locked(self):
+        with mock.patch.object(detect, "_esphome", return_value=None), \
+                mock.patch.object(detect, "_port_open", return_value=True), \
+                mock.patch.object(detect, "_is_mover", return_value=False):
+            self.assertEqual(detect.identify(self.server.host, timeout=2.0), "openbeken-locked")
+            self.assertEqual(detect.identify(self.server.host, timeout=2.0, password="made-up-pw-1"), "openbeken")
+
+    def test_nothing_else_is_sent_it(self):
+        # A Tasmota's or a router's "Login Required" is no OpenBeken's: nothing to give a password to.
+        router = LoginPage()
+        self.addCleanup(router.stop)
+        self.assertIsNone(detect.openbeken_device(router.host, 2.0, "made-up-pw-1"))
+        self.assertEqual([seen for seen in router.seen if seen[1]], [])
+
+
+class RefusalTests(unittest.TestCase):
+    """What identify says of a locked device, as the error a wait raises."""
+
+    def test_each_lock_says_its_secret_and_whether_one_was_given(self):
+        for running, secret in detect.LOCKED_SECRETS.items():
+            with self.subTest(running):
+                none = detect.refusal(running, "192.0.2.42")
+                self.assertEqual((none.secret, none.host, none.given), (secret, "192.0.2.42", False))
+                given = detect.refusal(running, "192.0.2.42", password="made-up-pw-1",
+                                       esphome_login=("admin", "made-up-pw-2"))
+                self.assertTrue(given.given)
+                self.assertIn(errors.LOCKS[secret].hint, str(given))
+
+    def test_anything_else_is_no_refusal(self):
+        for running in (None, "tasmota", "esphome", "openbeken", "sonoff", "midway"):
+            self.assertIsNone(detect.refusal(running, "192.0.2.42", password="made-up-pw-1"))
+
+
+class AmongTests(unittest.TestCase):
+    """A locked device is still the firmware it is, to a check that tells one from another."""
+
+    def test_a_locked_one_is_any_it_may_be(self):
+        self.assertTrue(detect.among("openbeken-locked", ("openbeken", "esphome")))
+        self.assertTrue(detect.among("locked", {"hub"}))
+        self.assertTrue(detect.among("esphome-login", ["esphome"]))
+        self.assertFalse(detect.among("openbeken-locked", ("esphome", "installer")))
+        self.assertFalse(detect.among("locked", ("openbeken",)))
+        self.assertEqual(set(detect.LOCKED_AS), set(detect.LOCKED_SECRETS))
+
+    def test_anything_else_is_itself_alone(self):
+        self.assertTrue(detect.among("openbeken", ("openbeken",)))
+        self.assertFalse(detect.among(None, ("openbeken",)))
+        self.assertFalse(detect.among("sonoff", ("openbeken", "esphome")))
 
 
 class MoverPage(http.server.ThreadingHTTPServer):

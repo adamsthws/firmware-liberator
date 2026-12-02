@@ -6,7 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from tools.autoflash import esphome, kinds, openbeken, prompts
+from tools.autoflash import errors, esphome, kinds, openbeken, prompts
 from tools.autoflash.errors import Abort
 from tools.autoflash.routes import update
 from tools.autoflash.state import RunState
@@ -115,6 +115,36 @@ class ReleaseAskedTests(unittest.TestCase):
         self.assertFalse(update.outdated(ctx, "tasmota", "16.0.0"))
         with mock.patch.object(update.runs, "run_firmware", return_value="tasmota"):
             self.assertIsNone(update.release(ctx))
+
+
+class WrongKeyWaitTests(unittest.TestCase):
+    """A wait for an update refused for a wrong API key is said at once
+    (errors.Locked): no wait brings the right one. No key at all, or anything
+    asking only what it runs, is no release, as before."""
+    ctx = ReleaseAskedTests.ctx
+
+    def test_a_wrong_key_stops_the_wait_at_once(self):
+        ctx = self.ctx("esphome")
+        ctx.state.set_input = lambda *_: None
+        with mock.patch.object(update, "versions", return_value=("1.5.0", "1.6.0")), \
+                mock.patch.object(update.runs, "run_firmware", return_value="esphome"), \
+                mock.patch.object(update.output, "say"), mock.patch.object(update.join, "wait_for",
+                                                                            side_effect=lambda ctx, check, *a, **k:
+                                                                            check("192.0.2.50")), \
+                mock.patch.object(esphome, "api_device_info",
+                                  side_effect=esphome.ApiLocked(wrong=True, host="192.0.2.50")):
+            with self.assertRaises(errors.Locked) as stopped:
+                update.wait_for_update(ctx)
+        self.assertEqual((stopped.exception.secret, stopped.exception.given), (errors.ESPHOME_API_KEY, True))
+
+    def test_no_key_or_a_question_of_what_it_runs_is_still_none(self):
+        ctx = self.ctx("esphome")
+        with mock.patch.object(update.runs, "run_firmware", return_value="esphome"):
+            with mock.patch.object(esphome, "api_device_info", side_effect=esphome.ApiLocked()):
+                self.assertIsNone(update.release(ctx, waiting=True))
+            with mock.patch.object(esphome, "api_device_info", side_effect=esphome.ApiLocked(wrong=True)):
+                self.assertIsNone(update.release(ctx))
+                self.assertIsNone(update.esphome_release(ctx))
 
 
 if __name__ == "__main__":

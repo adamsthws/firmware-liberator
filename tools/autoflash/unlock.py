@@ -1,6 +1,8 @@
-"""A converted device's own locks - Tasmota's web password, ESPHome's update
-password, web login and API key - asked for when the device wants them, held
-in memory only.
+"""A converted device's own locks - Tasmota's and OpenBeken's web password,
+ESPHome's update password, web login and API key - asked for when the device
+wants them, held in memory only.  Whatever refuses for want of one raises
+errors.Locked, saying which (errors.LOCKS); ask() is the one place it is asked
+for.
 """
 
 from __future__ import annotations
@@ -10,7 +12,7 @@ import time
 from dataclasses import dataclass
 from typing import Any, Callable, TYPE_CHECKING
 
-from tools.autoflash import detect, device, esphome, esphome_ota, kinds, noise, output, prompts, runs
+from tools.autoflash import detect, device, errors, esphome, esphome_ota, kinds, noise, openbeken, output, prompts, runs
 from tools.autoflash.device import NeedsPassword
 from tools.autoflash.errors import Abort
 
@@ -19,8 +21,8 @@ if TYPE_CHECKING:
 
 
 # Found on the network, but saying whether it is a device this tool converts
-# only once given its web password (Tasmota) or web login (ESPHome).
-LOCKED = ("locked", "esphome-login")
+# only once given its web password (Tasmota, OpenBeken) or web login (ESPHome).
+LOCKED = tuple(detect.LOCKED_SECRETS)
 
 
 def identify(ctx: Context, host: str) -> str | None:
@@ -28,12 +30,28 @@ def identify(ctx: Context, host: str) -> str | None:
     return detect.identify(host, password=ctx.web_password, esphome_login=ctx.esphome_login)
 
 
+def refusal(ctx: Context, running: str | None, host: str) -> errors.Locked | None:
+    """detect.refusal of what identify found at `host`, given what this run was."""
+    if running not in LOCKED:
+        return None
+    return detect.refusal(running, host, password=ctx.web_password, esphome_login=ctx.esphome_login)
+
+
 def locked_out(ctx: Context, found: detect.Found) -> str:
     """Why an unattended run stops at `found`, locked: what to give."""
-    if found.firmware == "esphome-login":
-        return (f"ESPHome on the device at {found.host} has a web login"
-                f"{', and the one given is not it' if ctx.esphome_login else ''}: {ESPHOME_LOGIN_HINT}")
-    return str(NeedsPassword(found.host, bool(ctx.web_password)))
+    return str(refusal(ctx, found.firmware, found.host))
+
+
+def ask(ctx: Context, locked: errors.Locked) -> None:
+    """What the device refused for want of (`locked`), asked for: the one
+    place each secret is asked for, whatever refused for want of it - a
+    request, a restart or a wait - so the run then does again what was
+    refused.  Unattended, `locked` itself, which stops the run saying how to
+    give it."""
+    host = locked.host or ctx.state.input("device_ip")
+    if prompts.UNATTENDED or not host:
+        raise locked
+    asking(locked.secret)(ctx, host)
 
 
 @dataclass
@@ -128,7 +146,7 @@ def ask_web_password(ctx: Context, host: str) -> None:
     password is."""
     wrong = bool(ctx.web_password)
     if prompts.UNATTENDED:
-        raise Abort(str(NeedsPassword(host, wrong)))
+        raise NeedsPassword(host, wrong)
     ctx.web_password = password_or_retry("Tasmota's web password", [
         f"Tasmota on the device at {host} has a web password.",
         *(["The one given is not it."] if wrong else []),
@@ -139,13 +157,37 @@ def ask_web_password(ctx: Context, host: str) -> None:
         kind="web password", prompt="Tasmota web password", label="tasmota-password")
 
 
-ESPHOME_PASSWORD_HINT = ("give it with --esphome-ota-password, or as "
-                         "AUTOFLASH_ESPHOME_OTA_PASSWORD in .env or the environment")
-ESPHOME_KEY_HINT = ("give it with --esphome-api-key, or as "
-                    "AUTOFLASH_ESPHOME_API_KEY in .env or the environment")
-ESPHOME_LOGIN_HINT = ("give it with --esphome-web-user and --esphome-web-password, or as "
-                      "AUTOFLASH_ESPHOME_WEB_USER and AUTOFLASH_ESPHOME_WEB_PASSWORD in .env "
-                      "or the environment")
+def openbeken_refuses(host: str, password: str | None) -> bool | None:
+    """For password_or_retry: whether OpenBeken at `host` still refuses with
+    `password` (none, None): None where it does not answer."""
+    openbeken.use_password(host, password)
+    try:
+        return False if openbeken.info(host) is not None else None
+    except openbeken.NeedsPassword:
+        return True
+
+
+def ask_openbeken_password(ctx: Context, host: str) -> None:
+    """The web password of the OpenBeken at `host`, which wants one this run
+    does not have: typed, each try checked on the device, or none once it has
+    been turned off on the device - as Tasmota's (ask_web_password), both
+    held as the device's one web password, user admin.  Held in memory for
+    this run only."""
+    wrong = bool(ctx.web_password)
+    if prompts.UNATTENDED:
+        raise openbeken.NeedsPassword(host, wrong)
+    ctx.web_password = password_or_retry("OpenBeken's web password", [
+        f"OpenBeken on the device at {host} has a web password.",
+        *(["The one given is not it."] if wrong else []),
+        "Type it (user admin is filled in), or turn it off - Config > Configure",
+        "WiFi & Web, Enable web authentication - and try again without one.",
+    ], lambda password: openbeken_refuses(host, password),
+        still="OpenBeken there still has a web password.",
+        kind="web password", prompt="OpenBeken web password", label="openbeken-password")
+    openbeken.use_password(host, ctx.web_password)
+
+
+ESPHOME_KEY_HINT = errors.LOCKS[errors.ESPHOME_API_KEY].hint
 
 
 def esphome_key_secret(check: Callable[[bytes], bool | None]) -> Secret:
@@ -190,7 +232,7 @@ def ask_esphome_password(ctx: Context, host: str) -> None:
     for this run only.  Asked on its update service's port (esphome_port)."""
     wrong = bool(ctx.esphome_password)
     if prompts.UNATTENDED:
-        raise Abort(f"{esphome_ota.NeedsPassword(wrong)}: {ESPHOME_PASSWORD_HINT}")
+        raise esphome_ota.NeedsPassword(wrong, host)
     port = esphome_port(ctx)
     offer = esphome_ota.probe(host, port=port)
     keyed = bool(offer and offer.encryption)
@@ -223,8 +265,7 @@ def ask_esphome_key(ctx: Context, host: str, *, wifi: bool = False) -> bool:
     if prompts.UNATTENDED:
         if wifi:
             return False  # the Wi-Fi is asked for next, which stops the run
-        raise Abort(f"{esphome_ota.WrongKey() if wrong else esphome_ota.NeedsEncryption()}: "
-                    f"{ESPHOME_KEY_HINT}; or remove that encryption: line, re-flash, then try again")
+        raise esphome_ota.WrongKey(host) if wrong else esphome_ota.NeedsEncryption(host)
     if wifi:
         secret, value = secret_or_retry("ESPHome's API encryption key", [
             f"ESPHome on the device at {host} has an encrypted API: type its key",
@@ -260,7 +301,7 @@ def ask_esphome_login(ctx: Context, host: str) -> None:
     once its owner has removed it.  Held in memory for this run only."""
     wrong = ctx.esphome_login is not None
     if prompts.UNATTENDED:
-        raise Abort(locked_out(ctx, detect.Found(host, "esphome-login")))
+        raise errors.Locked(errors.ESPHOME_WEB_LOGIN, host, wrong)
 
     def ask() -> tuple[str, str]:
         user = prompts.ask_text("ESPHome web user name")
@@ -295,7 +336,7 @@ def check_esphome_key(ctx: Context, host: str) -> None:
         ctx.esphome_key = None
     elif access == esphome.API_KEY:
         if prompts.UNATTENDED:
-            raise Abort(f"{esphome_ota.WrongKey()}: {ESPHOME_KEY_HINT}")
+            raise esphome_ota.WrongKey(host)
         secret, value = secret_or_retry("ESPHome's API encryption key", [
             "The API encryption key given (--esphome-api-key, or AUTOFLASH_ESPHOME_API_KEY)",
             f"is not the one ESPHome on the device at {host} has: its YAML config has it, after",
@@ -327,15 +368,23 @@ def unlock_esphome(ctx: Context) -> None:
 
 
 def unlocked(ctx: Context, found: detect.Found) -> detect.Found:
-    """`found`, a Tasmota with a web password or an ESPHome with a web login,
-    as what it is once given it."""
+    """`found`, a device that says what it is only once given its secret
+    (LOCKED), as what it is once given it."""
+    locked = refusal(ctx, found.firmware, found.host)
+    if locked is not None:
+        ask(ctx, locked)
+    if found.firmware == "openbeken-locked":
+        # Its kind, and whether it is the interim firmware, as the search says them.
+        on_openbeken = detect.openbeken_device(found.host, password=ctx.web_password)
+        if on_openbeken is None or on_openbeken.firmware == "openbeken-locked":
+            raise Abort(f"the OpenBeken at {found.host} did not answer as a device this tool converts")
+        on_openbeken.mac = found.mac
+        return on_openbeken
+    running = identify(ctx, found.host)
     if found.firmware == "esphome-login":
-        ask_esphome_login(ctx, found.host)
-        if identify(ctx, found.host) != "esphome":
+        if running != "esphome":
             raise Abort(f"the ESPHome at {found.host} did not answer as a device this tool converts")
         return detect.Found(found.host, "esphome", found.mac)
-    ask_web_password(ctx, found.host)
-    running = identify(ctx, found.host)
     if running in ("mover", "startup", "hub"):
         running = "midway"
     if running not in ("tasmota", "midway"):
@@ -358,3 +407,14 @@ def unlock_tasmota(ctx: Context) -> None:
     host = ctx.state.input("device_ip")
     if host and ctx.device.wants_password() is True:
         ask_web_password(ctx, host)
+
+
+def asking(secret: str) -> Callable[[Context, str], Any]:
+    """The question for `secret` (ask), by errors.LOCKS' name for it."""
+    return {
+        errors.TASMOTA_WEB_PASSWORD: ask_web_password,
+        errors.OPENBEKEN_WEB_PASSWORD: ask_openbeken_password,
+        errors.ESPHOME_UPDATE_PASSWORD: ask_esphome_password,
+        errors.ESPHOME_WEB_LOGIN: ask_esphome_login,
+        errors.ESPHOME_API_KEY: ask_esphome_key,
+    }[secret]

@@ -310,6 +310,24 @@ class OwnNetworkRecordedTests(SetupNetworkTestCase):
                              ("Home", "right"))
         warned.assert_called_once_with(["ESPHome did not join 'Home' with those details: check its name and password."])
 
+    def test_a_device_back_wanting_a_secret_is_said_at_once_not_asked_new_details(self):
+        # A Tasmota safeboot with a web password, back on the Wi-Fi: its
+        # refusal (device.NeedsPassword) is no Wi-Fi details failing.
+        ctx = self.ctx()
+        ctx.wifi = lambda why=(): ("Home", "pw")
+        refused = device.NeedsPassword("192.0.2.50", False)
+        with mock.patch.object(prompts, "find_ssid", return_value="esphome-abcdef"), \
+                mock.patch.object(prompts, "section"), mock.patch.object(output, "tell"), \
+                mock.patch.object(join, "send_through_own_network"), mock.patch.object(output, "event"), \
+                mock.patch.object(join, "wait_for", side_effect=refused) as waited, \
+                mock.patch.object(join, "ask_credentials") as asked, mock.patch.object(prompts, "warn") as warned, \
+                self.assertRaises(errors.Locked) as stopped:
+            join.set_up_through_own_network(ctx, "ESPHome", bool, ("esphome-abcdef",))
+        self.assertIs(stopped.exception, refused)
+        self.assertEqual(waited.call_count, 1)
+        asked.assert_not_called()
+        warned.assert_not_called()
+
     def test_its_network_not_seen_is_not_recorded(self):
         ctx = self.ctx()
         with mock.patch.object(prompts, "find_ssid", return_value=None), \

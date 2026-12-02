@@ -23,7 +23,7 @@ import urllib.error
 import urllib.parse
 from typing import Any, Callable, Iterator
 
-from . import output
+from . import errors, output
 
 
 class DeviceError(RuntimeError):
@@ -32,17 +32,15 @@ class DeviceError(RuntimeError):
 
 # Tasmota's web user: always this one; a web password is all that is set.
 TASMOTA_USER = "admin"
-PASSWORD_HINT = "give it with --web-password, or as AUTOFLASH_TASMOTA_PASSWORD in .env or the environment"
+PASSWORD_HINT = errors.WEB_PASSWORD_HINT
 
 
-class NeedsPassword(DeviceError):
+class NeedsPassword(DeviceError, errors.Locked):
     """Tasmota refused a command for want of its web password: none was
     given, or not the right one."""
 
     def __init__(self, host: str, given: bool) -> None:
-        super().__init__(f"Tasmota at {host} has a web password, "
-                         + ("and the one given is not it" if given else "which this run was not given")
-                         + f": {PASSWORD_HINT}")
+        errors.Locked.__init__(self, errors.TASMOTA_WEB_PASSWORD, host, given)
 
 
 def _wants_password(exc: urllib.error.HTTPError) -> bool:
@@ -511,10 +509,14 @@ class Device:
 
         Minimal builds such as Safeboot do not serve /cm, so a version read that
         only knows about /cm reports nothing and the caller sees silence rather
-        than an answer.
+        than an answer.  NeedsPassword where it refuses for want of its web
+        password: its page would only say nothing, and a wait for a version
+        would wait it out.
         """
         try:
             status = self.command("Status 2")
+        except NeedsPassword:
+            raise
         except (DeviceError, urllib.error.URLError, OSError):
             status = None
         if isinstance(status, dict):

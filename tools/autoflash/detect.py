@@ -26,10 +26,10 @@ import urllib.error
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
-from . import esphome, esphome_ota, hostsys, kinds, openbeken, setup_network
+from . import errors, esphome, esphome_ota, hostsys, kinds, openbeken, setup_network
 from tools.espressif import layouts
 
-from .device import Device
+from .device import Device, NeedsPassword
 
 NAMES = {
     "sonoff": "Sonoff's own firmware",
@@ -51,7 +51,39 @@ NAMES = {
     "safeboot": "Tasmota's safeboot, its Tasmota missing",
     "locked": "Tasmota with a web password",
     "esphome-login": "ESPHome with a web login",
+    "openbeken-locked": "OpenBeken with a web password",
 }
+
+# What identify says of a device that says what it is only once given a
+# secret it was not given, or not the right one: the secret it wants.
+LOCKED_SECRETS = {"locked": errors.TASMOTA_WEB_PASSWORD, "esphome-login": errors.ESPHOME_WEB_LOGIN,
+         "openbeken-locked": errors.OPENBEKEN_WEB_PASSWORD}
+
+
+# What each locked one (LOCKED_SECRETS) may be, once given its secret: a wait or a
+# check telling the firmware a device runs from another takes it for any.
+LOCKED_AS = {"locked": {"tasmota", "hub", "startup"}, "openbeken-locked": {"openbeken", "interim", "readout"},
+             "esphome-login": {"esphome"}}
+
+
+def among(running: str | None, names: Iterable[str]) -> bool:
+    """Whether `running`, as identify says it, is one of `names`: a locked
+    one (LOCKED_SECRETS) where what it may be (LOCKED_AS) is - an OpenBeken with a
+    web password is still OpenBeken, whatever its password."""
+    names = set(names)
+    return running in names or bool(LOCKED_AS.get(running or "", set()) & names)
+
+
+def refusal(running: str | None, host: str, *, password: str | None = None,
+            esphome_login: tuple[str, str] | None = None) -> errors.Locked | None:
+    """The error a wait or a restart raises at once where identify found
+    `running` locked (LOCKED_SECRETS) at `host`, given `password` and `esphome_login`:
+    none comes by waiting. None for anything else."""
+    secret = LOCKED_SECRETS.get(running or "")
+    if secret is None:
+        return None
+    given = esphome_login is not None if secret == errors.ESPHOME_WEB_LOGIN else bool(password)
+    return errors.Locked(secret, host, given)
 
 
 def _is_installer(host: str, timeout: float) -> bool:
@@ -89,11 +121,11 @@ class Found:
     kind: str | None = None  # its kinds.Kind's key, where what it runs says
 
     def describe(self) -> str:
-        if self.firmware == "locked":
-            # Which device it is at all, it says only once given its password.
-            return f"the Tasmota at {self.host}, which has a web password (asked for next)"
-        if self.firmware == "esphome-login":
-            return f"the ESPHome at {self.host}, which has a web login (asked for next)"
+        if self.firmware in LOCKED_SECRETS:
+            # Which device it is at all, it says only once given its secret.
+            lock = errors.LOCKS[LOCKED_SECRETS[self.firmware]]
+            return (f"the {lock.firmware} at {self.host}, which has {errors.article(lock.what)} {lock.what} "
+                    "(asked for next)")
         what = NAMES.get(self.firmware, self.firmware)
         return f"the device at {self.host}{f' ({self.name})' if self.name else ''}, running {what}"
 
@@ -121,13 +153,13 @@ def _tasmota(host: str, timeout: float,
 
     A Tasmota with a web password is given `password` - only once it has
     said it is a Tasmota that wants one, so the password goes to nothing else
-    on the network - and raises Locked without it, or when it is not its own.
+    on the network - and raises NeedsPassword without it, or when it is not its own.
     """
     device = Device(host, timeout=timeout)
     if device.wants_password(timeout):
         device = Device(host, timeout=timeout, password=password)
         if not password or device.wants_password(timeout):
-            raise Locked(host)
+            raise NeedsPassword(host, bool(password))
     try:
         if device.is_safeboot():
             return "startup", None, None
@@ -178,10 +210,6 @@ class Unreadable(RuntimeError):
     """A Tasmota that answered, but not what its template or layout is."""
 
 
-class Locked(RuntimeError):
-    """A Tasmota that wants a web password: none was given, or not its own."""
-
-
 def _template_name(device: Device) -> str | None:
     """The name of the template Tasmota runs ("" for none), or None if it would
     not say.  Asked again, then as its module, which names the template too
@@ -229,13 +257,27 @@ def _esphome(host: str, timeout: float, login: tuple[str, str] | None) -> str | 
     return "other"
 
 
-def openbeken_device(host: str, timeout: float = 3.0) -> Found | None:
+def openbeken_device(host: str, timeout: float = 3.0, password: str | None = None) -> Found | None:
     """An OpenBeken at `host` the tool installed on a kind of device, as it says
     (openbeken.kind): "interim" for the interim firmware, a run to ESPHome's
     part way, as it says too (openbeken.is_interim); "readout" for the
     readout firmware, on a device of no kind (openbeken.is_readout); None for
-    no OpenBeken, another, or one that would not say which."""
-    found = openbeken.info(host, timeout)
+    no OpenBeken, another, or one that would not say which.
+
+    An OpenBeken with a web password is given `password` - only once it has
+    asked for one as OpenBeken, so the password goes to nothing else on the
+    network - and is "openbeken-locked" without it, or when it is not its own:
+    which device it is, it says only once given it."""
+    try:
+        found = openbeken.info(host, timeout)
+    except openbeken.NeedsPassword:
+        if not password:
+            return Found(host, "openbeken-locked")
+        openbeken.use_password(host, password)
+        try:
+            found = openbeken.info(host, timeout)
+        except openbeken.NeedsPassword:
+            return Found(host, "openbeken-locked")
     if found is None:
         return None
     name = str(found.get("shortName") or "") or None
@@ -268,7 +310,7 @@ def interim_build(version: str) -> bool:
 def tasmota(host: str, *, timeout: float = 3.0,
             password: str | None = None) -> tuple[str, str | None, str | None] | None:
     """What a Tasmota at `host` is to this tool: (what it runs, its name, its
-    kind's key), as identify sees it - or None. Unreadable and Locked as there."""
+    kind's key), as identify sees it - or None. Unreadable and NeedsPassword as there."""
     return _tasmota(host, timeout, password)
 
 
@@ -288,7 +330,8 @@ def identify(host: str, *, timeout: float = 3.0, password: str | None = None,
     """sonoff, tasmota, esphome, openbeken; interim, the interim firmware
     part way to ESPHome; mover, startup or hub midway; esphome-update, an
     ESP8266's or a Beken device's ESPHome answering only its update service; locked, a
-    Tasmota whose web password `password` is not; esphome-login, an ESPHome
+    Tasmota whose web password `password` is not; openbeken-locked, an
+    OpenBeken whose web password it is not; esphome-login, an ESPHome
     whose web login `esphome_login` is not - or None if nothing known
     answers."""
     found = _esphome(host, timeout, esphome_login)
@@ -297,7 +340,7 @@ def identify(host: str, *, timeout: float = 3.0, password: str | None = None,
     if _port_open(host, 80, timeout):
         if _is_mover(host, timeout):
             return "mover"
-        on_openbeken = openbeken_device(host, timeout)
+        on_openbeken = openbeken_device(host, timeout, password)
         if on_openbeken:
             return on_openbeken.firmware
         if _is_installer(host, timeout):
@@ -306,7 +349,7 @@ def identify(host: str, *, timeout: float = 3.0, password: str | None = None,
             found = _tasmota(host, timeout, password)
         except Unreadable:
             return None  # asked again later, not taken for something else
-        except Locked:
+        except NeedsPassword:
             return "locked"
         if found:
             return found[0]
@@ -352,8 +395,9 @@ def converted_devices(near: str, *, others: Callable[[], dict[str, int]] | None 
     converting, left on the startup firmware - any Tasmota mid-update looks
     the same; and a mover before 1.2.0 likewise, as any ESPHome without a web
     page (one since says it is the mover).  A Tasmota whose web password `password` is not is "locked",
-    and an ESPHome whose web login `esphome_login` is not "esphome-login":
-    whether it is a device this tool converts each says only once given its own."""
+    an OpenBeken whose web password it is not "openbeken-locked", and an
+    ESPHome whose web login `esphome_login` is not "esphome-login": whether it
+    is a device this tool converts each says only once given its own."""
     seen = hostsys.sweep(near)
     found = _ask_neighbours(seen, known_macs, timeout, password, esphome_login)
     if found or others is None:
@@ -390,19 +434,23 @@ def _ask_neighbours(seen: dict[str, str], known_macs: set[str], timeout: float, 
             return None if found == "other" else Found(host, found, mac)
         if _is_mover(host, timeout):
             return Found(host, "midway", mac, "the mover")   # it says it is
-        on_openbeken = openbeken_device(host, timeout)
+        # The run's web password is offered to any neighbour that refuses as
+        # OpenBeken or Tasmota for want of one - only to such a one - on
+        # purpose: a device the owner has already converted, and given a web
+        # password, is found so on their own network.
+        on_openbeken = openbeken_device(host, timeout, password)
         if on_openbeken:
             on_openbeken.mac = mac
             return on_openbeken
         if _is_installer(host, timeout):
             return Found(host, "installer", mac, "the installer")
         try:
-            found = _tasmota(host, timeout, password)
+            found = _tasmota(host, timeout, password)   # as openbeken_device, above
         except Unreadable:
             # Left out this time - it is looked for again - rather than taken
             # for a Tasmota without the device's template yet, and sent the wrong way.
             return None
-        except Locked:
+        except NeedsPassword:
             return Found(host, "locked", mac)
         known = hostsys.normalise_mac(mac) in known_macs
         if not found:

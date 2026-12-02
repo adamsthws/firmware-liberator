@@ -41,9 +41,10 @@ def serve_to_device(ctx: Context, image: bytes, what: str, fetch: Callable[[str]
     person can act on (StoppedPartWay, as stock.py's delivery's), not an error
     nobody foresaw: the device keeps the firmware it runs.
 
-    Redoing a step a run before was cut off in, OpenBeken is restarted first:
-    the fetch that run began may still be waiting, inside it, on a server gone
-    with the run, and OpenBeken refuses another while one is under way - saying
+    Redoing a step a run before was cut off in, or one refused for want of a
+    secret (runner.run_unlocked), OpenBeken is restarted first: the fetch
+    asked for before may still be waiting, inside it, on a server gone with
+    the run, and OpenBeken refuses another while one is under way - saying
     "OK" all the same - so the device would ask for nothing until restarted
     (seen in the Beken fault suite, on the interim firmware earlier releases
     went through, after FIRST_BYTE_WAIT). One
@@ -65,7 +66,7 @@ def serve_to_device(ctx: Context, image: bytes, what: str, fetch: Callable[[str]
         if unstick and getattr(ctx, "running_step", None) in getattr(ctx, "redoing_interrupted", ()):
             # Explained under the stage's line while it lasts (output.working), as
             # the wait for a busy Tasmota is (join.wait_while_device_busy).
-            with output.working("Restarting the device: the last run's fetch may still be under way...",
+            with output.working("Restarting the device: a fetch asked for before may still be under way...",
                                 wait="fetch-under-way"):
                 restarted = unstick()
             if restarted:

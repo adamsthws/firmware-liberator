@@ -14,7 +14,7 @@ import urllib.error
 import urllib.parse
 from unittest import mock
 
-from tools.autoflash import device, plans
+from tools.autoflash import device, errors, plans
 from tools.autoflash.device import Device, DeviceError
 
 
@@ -951,6 +951,16 @@ class WebPasswordTests(unittest.TestCase):
             Device(self.client.host).command("Status 0")
         with self.assertRaisesRegex(device.NeedsPassword, "the one given is not it"):
             Device(self.client.host, password="not-it-9").command("Status 0")
+
+    def test_its_version_refused_for_it_says_so_not_nothing(self):
+        # A wait for a version (a safeboot, Tasmota started) once waited it out.
+        for password in (None, "not-it-9"):
+            with self.assertRaises(device.NeedsPassword) as refused:
+                Device(self.client.host, password=password).firmware_version()
+            self.assertEqual((refused.exception.secret, refused.exception.given),
+                             (errors.TASMOTA_WEB_PASSWORD, password is not None))
+            self.assertIsInstance(refused.exception, errors.Locked)
+            self.assertIsInstance(refused.exception, device.DeviceError)   # as every caller has caught it
 
     def test_given_it_every_page_is_reached_its_query_holding_it_only_for_commands(self):
         client = Device(self.client.host, password=LockedTasmota.PASSWORD)  # no user: Tasmota's admin

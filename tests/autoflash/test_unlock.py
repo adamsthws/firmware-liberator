@@ -149,8 +149,9 @@ class EsphomeUpdatePasswordTests(unittest.TestCase):
 
     def test_unattended_without_it_the_run_stops_saying_what_to_give(self):
         with mock.patch.object(prompts, "UNATTENDED", True):
-            with self.assertRaisesRegex(errors.Abort,
-                                        "update password: give it with --esphome-ota-password"):
+            with self.assertRaisesRegex(errors.Locked,
+                                        "update password, which this run was not given: give it with "
+                                        "--esphome-ota-password"):
                 unlock.unlock_esphome(self.ctx())
             with self.assertRaisesRegex(errors.Abort, "the one given is not it"):
                 unlock.unlock_esphome(self.ctx("not-it-9"))
@@ -276,6 +277,108 @@ def screen_of(text):
     screen = unattended_run.Screen(100, 40)
     screen.feed(text.replace("\n", "\r\n"))
     return screen.render(colour=False)
+
+
+class AskTests(unittest.TestCase):
+    """A refusal for want of a secret, whatever refused - a request, a restart,
+    a wait - is asked for in the one place, by the secret it names."""
+
+    def ctx(self):
+        from types import SimpleNamespace
+        inputs = {"device_ip": "192.0.2.50"}
+        return SimpleNamespace(state=SimpleNamespace(input=inputs.get), web_password=None, esphome_login=None)
+
+    QUESTIONS = {errors.TASMOTA_WEB_PASSWORD: "ask_web_password",
+                 errors.OPENBEKEN_WEB_PASSWORD: "ask_openbeken_password",
+                 errors.ESPHOME_UPDATE_PASSWORD: "ask_esphome_password",
+                 errors.ESPHOME_WEB_LOGIN: "ask_esphome_login", errors.ESPHOME_API_KEY: "ask_esphome_key"}
+
+    def questions(self):
+        return mock.patch.multiple(unlock, **{name: mock.DEFAULT for name in self.QUESTIONS.values()})
+
+    def test_each_secret_its_own_question(self):
+        self.assertEqual(set(self.QUESTIONS), set(errors.LOCKS))
+        for secret, name in self.QUESTIONS.items():
+            with self.subTest(secret), mock.patch.object(prompts, "UNATTENDED", False), self.questions() as asks:
+                ctx = self.ctx()
+                unlock.ask(ctx, errors.Locked(secret, "192.0.2.60"))
+                asks[name].assert_called_once_with(ctx, "192.0.2.60")
+                unlock.ask(ctx, errors.Locked(secret))   # where it did not say: the run's device
+                asks[name].assert_called_with(ctx, "192.0.2.50")
+                self.assertEqual([other for other, ask in asks.items() if ask.called], [name])
+
+    def test_unattended_the_refusal_itself_saying_how_to_give_it(self):
+        for secret in errors.LOCKS:
+            locked = errors.Locked(secret, "192.0.2.60")
+            with self.subTest(secret), mock.patch.object(prompts, "UNATTENDED", True), self.questions() as asks:
+                with self.assertRaises(errors.Locked) as stopped:
+                    unlock.ask(self.ctx(), locked)
+                self.assertFalse(any(ask.called for ask in asks.values()))
+                self.assertIs(stopped.exception, locked)
+                self.assertIn(errors.LOCKS[secret].hint, str(stopped.exception))
+                self.assertEqual(stopped.exception.failure, "credentials")
+
+
+class OpenBekenPasswordTests(unittest.TestCase):
+    """An OpenBeken with a web password: typed, each try checked on the
+    device, then sent with every request; or none once turned off there."""
+
+    def setUp(self):
+        import threading
+        from tests.autoflash.test_openbeken import FakeOpenBeken
+        self.server = FakeOpenBeken()
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+        self.server.password = "made-up-pw-1"
+        self.addCleanup(unlock.openbeken.use_password, self.server.host, None)
+        for patch in (mock.patch.object(output, "say"), mock.patch.object(output, "tell"),
+                      mock.patch.object(prompts, "section"), mock.patch.object(prompts, "warn"),
+                      mock.patch.object(output, "transient_begin"), mock.patch.object(output, "transient_end"),
+                      mock.patch.object(output, "rewind"), mock.patch.object(output, "private"),
+                      mock.patch.object(prompts, "UNATTENDED", False)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def ctx(self, password=None):
+        from types import SimpleNamespace
+        inputs = {"device_ip": self.server.host}
+        return SimpleNamespace(state=SimpleNamespace(input=inputs.get), web_password=password, esphome_login=None)
+
+    def test_typed_and_checked_on_the_device_then_sent_with_every_request(self):
+        ctx = self.ctx()
+        with mock.patch.object(prompts, "ask_choice", return_value=0), \
+                mock.patch.object(prompts, "ask_secret", side_effect=["not-it-2", "made-up-pw-1"]) as typed:
+            unlock.ask(ctx, unlock.openbeken.NeedsPassword(self.server.host, False))
+        self.assertEqual((ctx.web_password, typed.call_count), ("made-up-pw-1", 2))
+        self.assertEqual(unlock.openbeken.info(self.server.host)["shortName"], "openbeken-abcdef")
+
+    def test_turned_off_on_the_device_it_goes_on_without(self):
+        ctx = self.ctx("not-it-2")
+
+        def turned_off(*_args, **_kwargs):
+            self.server.password = None
+            return 1   # tried again: it has none now
+        with mock.patch.object(prompts, "ask_choice", side_effect=turned_off):
+            unlock.ask_openbeken_password(ctx, self.server.host)
+        self.assertIsNone(ctx.web_password)
+
+    def test_a_locked_one_chosen_is_what_it_is_once_given_it(self):
+        from tools.autoflash import detect
+        ctx = self.ctx()
+        with mock.patch.object(prompts, "ask_choice", return_value=0), \
+                mock.patch.object(prompts, "ask_secret", return_value="made-up-pw-1"):
+            found = unlock.unlocked(ctx, detect.Found(self.server.host, "openbeken-locked", "12:34:56:ab:cd:ef"))
+        self.assertEqual((found.firmware, found.kind, found.mac), ("openbeken", "sonoff-s61", "12:34:56:ab:cd:ef"))
+
+    def test_unattended_it_stops_saying_what_to_give(self):
+        with mock.patch.object(prompts, "UNATTENDED", True):
+            with self.assertRaisesRegex(errors.Locked, "OpenBeken on the device at .* has a web password, which "
+                                        "this run was not given: give it with --web-password"):
+                unlock.ask_openbeken_password(self.ctx(), self.server.host)
+            said = unlock.locked_out(self.ctx("not-it-2"), unlock.detect.Found(self.server.host, "openbeken-locked"))
+            self.assertIn("OpenBeken on the device at", said)
+            self.assertIn("the one given is not it", said)
 
 
 class TriesTests(unittest.TestCase):

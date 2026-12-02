@@ -1224,6 +1224,37 @@ class OfficialTasmotaAgainTests(unittest.TestCase):
         install.assert_called_once()
 
 
+class LockedWaitTests(unittest.TestCase):
+    """Each wait for Tasmota or its safeboot by its version says at once that
+    it wants its web password: its version unanswered, it was waited out."""
+
+    def wait(self, wait):
+        from types import SimpleNamespace
+        from unittest import mock
+        from tools.autoflash.device import NeedsPassword
+        clock = [1000.0]
+
+        def refused():
+            raise NeedsPassword("192.168.60.50", False)
+        device = SimpleNamespace(host="192.168.60.50", firmware_version=refused, is_safeboot=lambda: False,
+                                 start_app=lambda: "")
+        ctx = SimpleNamespace(finder=SimpleNamespace(poll=lambda: "192.168.60.50"), device=device,
+                              state=SimpleNamespace(input=lambda key: None))
+        with mock.patch.object(time, "sleep", side_effect=lambda seconds: clock.__setitem__(0, clock[0] + seconds)), \
+             mock.patch.object(time, "monotonic", side_effect=lambda: clock[0]), \
+             mock.patch.object(prompts, "find_ssid", return_value=None), mock.patch.object(output, "say"):
+            with self.assertRaises(NeedsPassword):
+                wait(ctx)
+        return clock[0] - 1000.0
+
+    def test_each_says_so_at_once(self):
+        for name, wait in (("official_started", tasmota.official_started),
+                           ("tasmota_started_again", tasmota.tasmota_started_again),
+                           ("safeboot_up", lambda ctx: tasmota.safeboot_up(ctx, 1000.0, within=300))):
+            with self.subTest(name):
+                self.assertLessEqual(self.wait(wait), 5.0)   # its first look, not its whole wait
+
+
 class BackAfterResetTests(unittest.TestCase):
     """F4 - Tasmota keeps its Wi-Fi through Reset 4 only once it has saved its
     defaults: cut off in the second before, it comes back on its own setup
@@ -1251,6 +1282,8 @@ class BackAfterResetTests(unittest.TestCase):
             try:
                 tasmota.back_after_reset(ctx, "boot", 12, 1000.0)
                 outcome = "back"
+            except errors.Locked:
+                raise
             except errors.Abort as exc:
                 outcome = str(exc)
         return outcome, looked.called, configured.call_args

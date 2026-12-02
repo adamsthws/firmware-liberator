@@ -42,7 +42,8 @@ from __future__ import annotations
 import time
 from typing import Any, Callable, TYPE_CHECKING
 
-from tools.autoflash import device as tasmota_device, helper_protocol, join, names, output, plans, setup_network, tasmota_settings
+from tools.autoflash import (device as tasmota_device, errors, helper_protocol, join, names, output, plans,
+                             setup_network, tasmota_settings)
 from tools.autoflash.errors import Abort
 from tools.autoflash.helper_protocol import Helper
 from tools.autoflash.routes import helper_steps, resend
@@ -270,9 +271,12 @@ SAFE_WITHIN = 4 * esp8266_tasmota.UPDATE_EARLIEST_UPTIMESEC
 
 
 def uptime_of(ctx: Context) -> int | None:
-    """The uptime Tasmota says, None where it says none or does not answer."""
+    """The uptime Tasmota says, None where it says none or does not answer;
+    NeedsPassword where it wants its web password."""
     try:
         return ctx.device.uptime_seconds()
+    except tasmota_device.NeedsPassword:
+        raise
     except (tasmota_device.DeviceError, OSError):
         return None
 
@@ -327,10 +331,14 @@ def answering_again(ctx: Context) -> bool:
     def back(_host: str) -> bool:
         try:
             return ctx.device.uptime_seconds() is not None
+        except tasmota_device.NeedsPassword:
+            raise   # back, asking for a password: said, not waited out
         except (tasmota_device.DeviceError, OSError):
             return False
     try:
         join.wait_for(ctx, back, "Tasmota", timeout=STARTS_WITHIN)
+    except errors.Locked:
+        raise   # back, asking for a password: said, not taken for silence
     except Abort:
         return False
     return True

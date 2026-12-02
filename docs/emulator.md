@@ -348,8 +348,8 @@ your user, with the emulator's sudo password, answering everything as
   the checkout holds it, so a run you start yourself asks for the eWeLink
   account and everything else, as a real one does.
 - **What `.env` holds of your real network and devices is left out**: the Wi-Fi
-  details, and a device's Tasmota or ESPHome password, web login or API
-  encryption key. To test with some, set `AUTOFLASH_TASMOTA_PASSWORD`,
+  details, and a device's Tasmota, OpenBeken or ESPHome password, web login or API
+  encryption key. To test with some, set `AUTOFLASH_WEB_PASSWORD`,
   `AUTOFLASH_ESPHOME_OTA_PASSWORD`, `AUTOFLASH_ESPHOME_WEB_USER`,
   `AUTOFLASH_ESPHOME_WEB_PASSWORD` or `AUTOFLASH_ESPHOME_API_KEY` where the
   script runs.

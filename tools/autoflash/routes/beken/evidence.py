@@ -8,7 +8,7 @@ from __future__ import annotations
 import time
 from typing import Callable, TYPE_CHECKING
 
-from tools.autoflash import detect, runs
+from tools.autoflash import detect, runs, unlock
 from tools.autoflash.routes import update
 from tools.autoflash.routes.beken import images, stock
 
@@ -44,11 +44,15 @@ def evidence_installed(ctx: Context) -> tuple[bool | None, str]:
     if source == "sonoff":
         source = images.INSTALLER
     leaving = detect.NAMES.get(source, source)
-    running = detect.identify(host, timeout=3.0) if host else None
-    if running == firmware or (firmware == "sonoff" and running is None and not detect.answers_as_tasmota(host)):
-        return (True, f"The device answers as {detect.NAMES[firmware]}." if running == firmware
+    # With the run's web password, where it has one; a device that wants
+    # another is still told by the firmware it is (detect.among).
+    running = unlock.identify(ctx, host) if host else None
+    now, before = detect.among(running, {firmware}), detect.among(running, {source})
+    if running == firmware or (now and not before) or \
+            (firmware == "sonoff" and running is None and not detect.answers_as_tasmota(host)):
+        return (True, f"The device answers as {detect.NAMES[firmware]}." if now
                 else "The device answers as neither OpenBeken nor ESPHome: Sonoff's firmware is back.")
-    if running == source:
+    if before and not now:
         return False, f"The device still answers as {leaving}: the image was not applied."
     return None, "The device does not answer as the new firmware yet - it may still be installing it."
 

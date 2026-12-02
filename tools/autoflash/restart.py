@@ -20,6 +20,9 @@ Not Sonoff's own firmware, which has no such command over the cloud or the
 local network (docs/espressif-research.md, "No restart command"), nor this
 project's ESPHome.
 
+Each raises errors.Locked at once where the device refuses for want of its web
+password (Tasmota's, OpenBeken's): a restart or a wait brings none.
+
 A restart is told by the device's boot where its firmware says which it is
 on - Tasmota's (until_restarted, as Device.wait_for_reboot tells one) and
 OpenBeken's uptime (openbeken.restart) - as one back within seconds can
@@ -34,7 +37,7 @@ import urllib.error
 import urllib.request
 from typing import Callable
 
-from tools.autoflash import detect, helper_protocol, openbeken, output
+from tools.autoflash import detect, errors, helper_protocol, openbeken, output
 from tools.autoflash.device import Device, DeviceError, Gone, NeedsPassword
 
 TASMOTA = {"tasmota", "hub", "startup"}
@@ -87,15 +90,29 @@ def ask(host: str, running: str, device: Device | None = None) -> bool:
     return False
 
 
-def restart(host: str) -> bool:
+# What identify says of a Tasmota or an OpenBeken that wants its web password:
+# restarted once given it. ESPHome has no restart here, its web login or not.
+LOCKED = {running for running, secret in detect.LOCKED_SECRETS.items() if secret != errors.ESPHOME_WEB_LOGIN}
+
+
+def restart(host: str, password: str | None = None) -> bool:
     """The device at `host` restarted, answering again: whether it was. False
-    at once where what answers there has no way to be restarted."""
-    running = detect.identify(host)
+    at once where what answers there has no way to be restarted; errors.Locked
+    at once where it has, but wants its web password, `password` not being it
+    - nothing restarts it without."""
+    running = detect.identify(host, password=password)
+    if running in LOCKED:
+        raise detect.refusal(running, host, password=password)
     if running in OPENBEKEN:
         output.say(f"    Restarting the device ({detect.NAMES.get(running, running)})...")
         return openbeken.restart(host, wait=BACK_WAIT)
     if running in TASMOTA:
-        return restart_tasmota(Device(host, timeout=10), running) is True
+        # Its web password only where it asks for one, as identify gives it:
+        # a Tasmota without is sent none.
+        device = Device(host, timeout=10)
+        if password and device.wants_password() is True:
+            device = Device(host, timeout=10, password=password)
+        return restart_tasmota(device, running) is True
     if running not in MOVER | HELPER or not ask(host, running):
         return False
     output.say(f"    Restarting the device ({detect.NAMES.get(running, running)})...")

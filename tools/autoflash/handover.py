@@ -8,7 +8,7 @@ from __future__ import annotations
 import time
 from typing import TYPE_CHECKING
 
-from tools.autoflash import esphome_ota, join, kinds, output, prompts, testers, unlock
+from tools.autoflash import errors, esphome_ota, join, kinds, output, prompts, testers, unlock
 from tools.autoflash.errors import Abort, NothingWritten
 
 if TYPE_CHECKING:
@@ -94,12 +94,9 @@ def send_as_esphome_update(ctx: Context, image: bytes, what: str) -> float:
             esphome_ota.upload(host, image, port=port, progress=progress, password=ctx.esphome_password,
                                key=ctx.esphome_key)
             break
-        except esphome_ota.NeedsPassword:
+        except errors.Locked as locked:   # its update password, or its key
             output.progress_clear()
-            unlock.ask_esphome_password(ctx, host)
-        except (esphome_ota.NeedsEncryption, esphome_ota.WrongKey):
-            output.progress_clear()
-            unlock.ask_esphome_key(ctx, host)
+            unlock.ask(ctx, locked)
         except esphome_ota.Busy as exc:
             # Seen in the emulator: this computer crashed at 10% of an update and
             # ran again at once, and every send timed out until the device gave the

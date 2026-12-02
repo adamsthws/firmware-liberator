@@ -9,7 +9,7 @@ import re
 import time
 import traceback
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import Any, Callable, TYPE_CHECKING
 
 from tools.autoflash import (
     __version__,
@@ -96,7 +96,7 @@ def _execute(ctx: Context, step: str) -> int:
         set_up_if_erased(ctx, step)
         if step in routes.FAMILY.DESTRUCTIVE_STEPS:
             ctx.state.mark(step, ATTEMPTED, nothing_written=False)
-        captured = handler(ctx)
+        captured = run_unlocked(ctx, step, handler, step=step)
     except QuitRun as stopped:
         ctx.stopped_at = prompts.stopped_at(stopped)   # for its report
         if isinstance(stopped, Declined):
@@ -109,8 +109,12 @@ def _execute(ctx: Context, step: str) -> int:
         captures = ctx.state.data.get("captures", {})
         times = int(captures.get(f"{back.step}.sent_again") or 0) + 1
         host = ctx.state.input("device_ip")
-        if times > GO_BACK_LIMIT and not captures.get(f"{back.step}.restarted") and host \
-                and restart.restart(host):
+        try:
+            restarted = times > GO_BACK_LIMIT and not captures.get(f"{back.step}.restarted") and host and \
+                run_unlocked(ctx, "the restart", lambda context: restart.restart(host, password=context.web_password))
+        except errors.Locked as locked:
+            return failed(ctx, step, locked)   # unattended: how to give it, said
+        if restarted:
             # Once for a step: the device, answering but not taking it, restarted
             # as switching it off and on would, and the step sent afresh.
             ctx.state.capture(f"{back.step}.restarted", True)
@@ -159,21 +163,7 @@ def _execute(ctx: Context, step: str) -> int:
         ctx.finished = done
         return 0
     except (Abort, DeviceError, ValueError) as exc:
-        # A step stopped part way may have got as far as writing: where the
-        # device can show whether the step finished, the step stays
-        # "attempted" and the next run asks it.
-        if not (isinstance(exc, StoppedPartWay) and step in routes.FAMILY.ATTEMPTED_EVIDENCE):
-            ctx.state.mark(step, FAILED, error=str(exc),
-                           **({"nothing_written": True} if isinstance(exc, NothingWritten) else {}))
-        output.stage_end("stopped")
-        ctx.last_failure = str(exc)
-        ctx.last_failure_class = getattr(exc, "failure", None)
-        ctx.last_failed_step = step
-        ctx.crash_site = None
-        ctx.cut_off = isinstance(exc, errors.CutOff)
-        ctx.transient = isinstance(exc, errors.Transient)
-        output.tell(f"FAILED: {exc}")
-        return 1
+        return failed(ctx, step, exc)
     except Exception as exc:  # noqa: BLE001 - recorded and explained, not a bare traceback
         # The device or the network dropping a request part way - a reset, a
         # reply cut off, no answer - is no surprise, and worth another go.
@@ -199,6 +189,94 @@ def _execute(ctx: Context, step: str) -> int:
     output.say(f"{step} done")
     output.event("done", step=step)
     return 0
+
+
+def failed(ctx: Context, step: str, exc: Exception) -> int:
+    """The step stopped by `exc`, an error it saw coming: said, and recorded.
+    A step stopped part way may have got as far as writing: where the device
+    can show whether the step finished, the step stays "attempted" and the
+    next run asks it."""
+    if not (isinstance(exc, StoppedPartWay) and step in routes.FAMILY.ATTEMPTED_EVIDENCE):
+        ctx.state.mark(step, FAILED, error=str(exc),
+                       **({"nothing_written": True} if isinstance(exc, NothingWritten) else {}))
+    output.stage_end("stopped")
+    ctx.last_failure = str(exc)
+    ctx.last_failure_class = getattr(exc, "failure", None)
+    ctx.last_failed_step = step
+    ctx.crash_site = None
+    ctx.cut_off = isinstance(exc, errors.CutOff)
+    ctx.transient = isinstance(exc, errors.Transient)
+    output.tell(f"FAILED: {exc}")
+    return 1
+
+
+# A step the device refused for want of a secret (errors.Locked) is done again
+# once it is given, at most this many times in all: each question is asked
+# until the device takes what is typed, so only a device wanting yet another
+# - an update password, then its key - asks more than once.
+UNLOCK_TRIES = 3
+
+
+def run_unlocked(ctx: Context, what: str, handler: Callable[[Context], Any], *, step: str | None = None) -> Any:
+    """handler(ctx) - a step, or `what` else the run does to the device -
+    done again once given what the device refused it for want of, whatever
+    its firmware - its web password or login, its update password or key - as
+    unlock.ask asks for each: a step that would only fail the same way again,
+    and a run carried on would do from the start, as a step that failed is.
+    Unattended, the refusal stops it, saying how to give it.
+
+    A `step` that writes (DESTRUCTIVE_STEPS) and is not one safe to do again
+    as it stands (RETRY_STEPS) is done again as a run carried on would do it
+    after it was cut off: the device asked first whether it finished
+    (finished_by_evidence) - a refusal need not have come before anything
+    was written, from a wait after the write, say - and only if it does not
+    show so done again; finished, its stage ends "already done". So the
+    secret typed is not lost to a run stopped only to be carried on.
+
+    Done again, it is noted as one cut off part way (redoing_interrupted)
+    even where the refusal came before it wrote anything: which it was
+    cannot be told from here, the refused request not saying whether
+    another before it began the write.  The note costs one restart where
+    nothing began - a Beken device's, before its fetch is asked for again
+    (onward.serve_to_device) - and spares a device left waiting on a fetch
+    where one did."""
+    for _ in range(UNLOCK_TRIES - 1):
+        try:
+            return handler(ctx)
+        except errors.Locked as locked:
+            output.progress_clear()
+            output.log_only(f"    {what}: {locked}.")
+            unlock.ask(ctx, locked)
+            if step is not None and step in routes.FAMILY.DESTRUCTIVE_STEPS \
+                    and step not in routes.FAMILY.RETRY_STEPS:
+                finished, reason = finished_by_evidence(ctx, step)
+                output.log_only(f"    {reason}")
+                if finished is True:
+                    return {"stage_outcome": "already done"}
+                redoing_interrupted(ctx, step)
+            output.log_only(f"    Given; {what} again.")
+    return handler(ctx)
+
+
+def redoing_interrupted(ctx: Context, step: str) -> None:
+    """Note `step` as done again after it was cut off part way, not shown to
+    have finished: what it left on the device may still be under way
+    (onward.serve_to_device)."""
+    ctx.redoing_interrupted = {*getattr(ctx, "redoing_interrupted", ()), step}
+
+
+def finished_by_evidence(ctx: Context, step: str) -> tuple[bool | None, str]:
+    """Whether the device shows `step`, cut off part way, finished
+    (ATTEMPTED_EVIDENCE), and why: None where it cannot say - a step without
+    such a check, or one whose check could not run - so the step is done
+    again, every step checking the device before it writes."""
+    check = routes.FAMILY.ATTEMPTED_EVIDENCE.get(step)
+    if check is None:
+        return None, f"{step} has no check of whether it finished: done again."
+    try:
+        return check(ctx)
+    except (DeviceError, Abort, OSError, ValueError) as exc:
+        return None, f"The check itself could not run: {exc}"
 
 
 ATTEMPTS = 3
@@ -592,12 +670,8 @@ def run_steps(ctx: Context) -> int:
             output.log_only(f"{step} was interrupted last time.")
             output.tell("Interrupted last time - checking whether it finished...")
             finished, reason = None, ""
-            check = routes.FAMILY.ATTEMPTED_EVIDENCE.get(step)
-            if check is not None:
-                try:
-                    finished, reason = check(ctx)
-                except (DeviceError, Abort, OSError, ValueError) as exc:
-                    finished, reason = None, f"The check itself could not run: {exc}"
+            if step in routes.FAMILY.ATTEMPTED_EVIDENCE:
+                finished, reason = finished_by_evidence(ctx, step)
                 # The verdict is the stage's to act on ("already done", or done
                 # again); only a check that could not run is the person's to read.
                 (output.tell if finished is None and reason.startswith("The check itself")
@@ -615,8 +689,7 @@ def run_steps(ctx: Context) -> int:
             # firmware never sent.
             output.say(f"    Doing {step} again: the device does not show it finished.")
             output.transient_end()
-            # What it left on the device may still be under way (onward.serve_to_device).
-            ctx.redoing_interrupted = {*getattr(ctx, "redoing_interrupted", ()), step}
+            redoing_interrupted(ctx, step)
         code = execute_with_retries(ctx, step)
         if code == 0 and getattr(ctx, "finished", False):
             firewall.close_firewall_rules(ctx)

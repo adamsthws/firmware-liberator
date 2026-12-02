@@ -585,13 +585,32 @@ layout.
 
 ### Passwords and encryption keys
 
-If your device's firmware has a password - a Tasmota web password, or an
-ESPHome update password or web login, set in Home Assistant, say, on either
-chip family - the tool asks for it: a web password or login when it finds the device, ESPHome's
-update password before the go-ahead to leave ESPHome. If you have removed the
-password on the device meanwhile, choose to try again without one. Each try is
-checked on the device before anything is written. A password you type is held
-in memory for the run only, and sent only to a device that asked for one.
+If your device's firmware has a password - a Tasmota or OpenBeken web
+password, or an ESPHome update password or web login, set in Home Assistant,
+say, on either chip family - the tool asks for it: a web password or login
+when it finds the device, ESPHome's update password before the go-ahead to
+leave ESPHome. If you have removed the password on the device meanwhile,
+choose to try again without one. Each try is checked on the device before
+anything is written. A password you type is held in memory for the run only,
+and sent only to a device that asks for one. While the tool looks for your
+device on your network, that includes any other Tasmota or OpenBeken there
+that asks for a web password: so a device of yours already converted, with
+one, is found.
+
+A device that turns the tool away for want of a password later in the run -
+while the tool waits for it to restart, say - is reported at once rather than
+waited for until the wait runs out. Two ESPHome waits are the exceptions:
+while the tool waits for this project's ESPHome to start, a page asking for a
+web login is the firmware the device ran before, not ESPHome yet, as this
+project's ESPHome has none; and while it waits for ESPHome to start an
+update, an API encrypted with a key none was given for is waited for - one
+given and refused is reported at once. The tool then asks for the password
+and does that stage again - one that writes to the device only once the
+device does not show it finished already, as a run carried on does; an
+[unattended run](unattended.md) stops there, saying how to give it.
+OpenBeken's web password is the one its Config page's "Configure WiFi & Web"
+sets with "Enable web authentication"; its user is always admin, as
+Tasmota's is.
 
 An ESPHome with an API encryption key (`key:` under `api: encryption:` in its
 YAML config) encrypts its native API, and from ESPHome 2026.9 takes its
@@ -602,7 +621,7 @@ before the go-ahead, for an ESPHome that takes only encrypted updates (or
 instead of the update password, for one that takes both), and before it would
 ask you for the Wi-Fi details.
 
-`--web-password`, `--esphome-ota-password`, `--esphome-web-user` with
+`--web-password` (Tasmota's or OpenBeken's), `--esphome-ota-password`, `--esphome-web-user` with
 `--esphome-web-password`, and `--esphome-api-key` give them in advance, as do
 the variables [Unattended runs](unattended.md#give-the-answers-in-advance)
 lists.

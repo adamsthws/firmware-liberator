@@ -801,7 +801,7 @@ class GoBackTests(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.state = s60_run(Path(directory.name))
-        self.ctx = SimpleNamespace(state=self.state, dry_run=False, go_back=None)
+        self.ctx = SimpleNamespace(state=self.state, dry_run=False, go_back=None, web_password=None)
 
     def execute(self):
         def stage(context):
@@ -868,11 +868,39 @@ class GoBackRestartTests(unittest.TestCase):
         self.state.set_input("device_ip", "192.0.2.77")
         self.state.capture("C3.sent_again", runner.GO_BACK_LIMIT)
 
+    def test_the_runs_web_password_goes_with_the_restart(self):
+        # A Tasmota or an OpenBeken with one is restarted with it, not taken
+        # for a device with no way to be restarted.
+        self.state.mark("C3", DONE)
+        self.ctx.web_password = "made-up-pw-1"
+        with mock.patch.object(runner.restart, "restart", return_value=True) as restarted:
+            self.execute()
+        restarted.assert_called_once_with("192.0.2.77", password="made-up-pw-1")
+
+    def test_a_device_wanting_its_password_to_restart_is_asked_for_it(self):
+        # Attended: asked once, then restarted with it; unattended: the step
+        # stops saying how to give it, never taken for one with no restart.
+        self.state.mark("C3", DONE)
+        refused = errors.Locked(errors.OPENBEKEN_WEB_PASSWORD, "192.0.2.77")
+        with mock.patch.object(runner.restart, "restart", side_effect=[refused, True]) as restarted, \
+                mock.patch.object(prompts, "UNATTENDED", False), asked_for() as asks:
+            code, _, _ = self.execute()
+        self.assertEqual((code, self.ctx.go_back, restarted.call_count), (0, "C3", 2))
+        asks[errors.OPENBEKEN_WEB_PASSWORD].assert_called_once_with(self.ctx, "192.0.2.77")
+        self.state.capture("C3.restarted", False)
+        self.state.capture("C3.sent_again", runner.GO_BACK_LIMIT)
+        self.ctx.go_back = None
+        with mock.patch.object(runner.restart, "restart", side_effect=refused), \
+                mock.patch.object(prompts, "UNATTENDED", True):
+            code, _, told = self.execute()
+        self.assertEqual((code, self.state.status("D5")), (1, FAILED))
+        self.assertIn(errors.WEB_PASSWORD_HINT, told.call_args.args[0])
+
     def test_the_device_restarted_the_step_is_sent_afresh(self):
         self.state.mark("C3", DONE)
         with mock.patch.object(runner.restart, "restart", return_value=True) as restarted:
             code, ended, told = self.execute()
-        restarted.assert_called_once_with("192.0.2.77")
+        restarted.assert_called_once_with("192.0.2.77", password=None)
         self.assertEqual((code, self.ctx.go_back), (0, "C3"))
         self.assertEqual((self.state.status("C3"), self.state.status("D5")), ("pending", "pending"))
         self.assertEqual(self.state.data["captures"]["C3.sent_again"], 0)
@@ -919,6 +947,147 @@ class GoBackRestartTests(unittest.TestCase):
             code, _, _ = self.execute()
         self.assertEqual(code, 1)
         self.assertIn("Switch the device off and on", self.ctx.last_failure)
+
+
+@contextlib.contextmanager
+def asked_for():
+    """Each secret's question (unlock.asking) stood in for: {secret: its mock}."""
+    asks = {secret: mock.Mock() for secret in errors.LOCKS}
+    with mock.patch.object(unlock, "asking", side_effect=asks.__getitem__):
+        yield asks
+
+
+class LockedTests(unittest.TestCase):
+    """A step the device refuses for want of a secret - whatever the firmware,
+    whichever the secret (errors.Locked) - asks for it once and is done again
+    attended (unlock.ask), and stops saying how to give it unattended."""
+
+    def setUp(self):
+        on_the_helpers_route(self)
+        from types import SimpleNamespace
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.state = s60_run(Path(directory.name))
+        self.state.set_input("device_ip", "192.0.2.77")
+        self.ctx = SimpleNamespace(state=self.state, dry_run=False, go_back=None)
+
+    def execute(self, refusals, unattended=False, step="C3"):
+        tries = []
+
+        def stage(context):
+            tries.append(1)
+            if refusals:
+                raise refusals.pop(0)
+            return {}
+        title, _ = routes.STEP_INDEX[step]
+        with mock.patch.dict(routes.STEP_INDEX, {step: (title, stage)}), \
+             mock.patch.object(routes, "begin_stage"), mock.patch.object(output, "stage_end"), \
+             mock.patch.object(output, "tell"), mock.patch.object(output, "say"), \
+             mock.patch.object(output, "event"), mock.patch.object(prompts, "UNATTENDED", unattended), \
+             asked_for() as asks:
+            return runner.execute(self.ctx, step), len(tries), asks
+
+    def test_each_secret_is_asked_for_and_the_step_done_again(self):
+        for secret in errors.LOCKS:
+            with self.subTest(secret):
+                code, tries, asks = self.execute([errors.Locked(secret, "192.0.2.77")])
+                self.assertEqual((code, tries), (0, 2))
+                asks[secret].assert_called_once_with(self.ctx, "192.0.2.77")
+                self.assertEqual([other for other, ask in asks.items() if ask.called], [secret])
+
+    def test_a_refusal_without_an_address_is_asked_for_the_runs_device(self):
+        code, _, asks = self.execute([errors.Locked(errors.ESPHOME_UPDATE_PASSWORD)])
+        self.assertEqual(code, 0)
+        asks[errors.ESPHOME_UPDATE_PASSWORD].assert_called_once_with(self.ctx, "192.0.2.77")
+
+    def test_a_device_that_keeps_refusing_stops_the_step(self):
+        refusals = [errors.Locked(errors.OPENBEKEN_WEB_PASSWORD, "192.0.2.77")] * runner.UNLOCK_TRIES
+        code, tries, _ = self.execute(list(refusals))
+        self.assertEqual((code, tries), (1, runner.UNLOCK_TRIES))
+        self.assertEqual(self.ctx.last_failure_class, "credentials")
+
+    def test_unattended_the_step_stops_saying_how_to_give_it(self):
+        code, tries, asks = self.execute([errors.Locked(errors.OPENBEKEN_WEB_PASSWORD, "192.0.2.77")],
+                                         unattended=True)
+        self.assertEqual((code, tries), (1, 1))
+        self.assertFalse(any(ask.called for ask in asks.values()))
+        self.assertIn(errors.WEB_PASSWORD_HINT, self.ctx.last_failure)
+        self.assertEqual(self.state.status("C3"), FAILED)
+
+
+class LockedWritingStepTests(unittest.TestCase):
+    """A step that writes, and is not one safe to do again as it stands
+    (DESTRUCTIVE_STEPS less RETRY_STEPS), refused for want of a secret: once
+    given it, the device is asked whether the step finished, as a run carried
+    on asks (ATTEMPTED_EVIDENCE) - on every family."""
+
+    CASES = (("espressif", "C2"), ("beken", "O1"), ("beken", "U3"), ("esp8266", "B2"))
+
+    def setUp(self):
+        from types import SimpleNamespace
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.state = s60_run(Path(directory.name))
+        self.state.set_input("device_ip", "192.0.2.77")
+        self.ctx = SimpleNamespace(state=self.state, dry_run=False, go_back=None)
+
+    def execute(self, family_name, step, evidence):
+        import importlib
+        family = importlib.import_module(f"tools.autoflash.routes.{family_name}")
+        self.assertIn(step, family.DESTRUCTIVE_STEPS)
+        self.assertNotIn(step, family.RETRY_STEPS)
+        tries = []
+
+        def stage(context):
+            tries.append(1)
+            if len(tries) == 1:
+                raise errors.Locked(errors.OPENBEKEN_WEB_PASSWORD, "192.0.2.77")
+            return {}
+        check = mock.Mock(return_value=evidence)
+        with mock.patch.object(routes, "FAMILY", family), \
+             mock.patch.dict(family.ATTEMPTED_EVIDENCE, {step: check}), \
+             mock.patch.dict(routes.STEP_INDEX, {step: ("a step", stage)}), \
+             mock.patch.object(routes, "begin_stage"), mock.patch.object(output, "stage_end") as ended, \
+             mock.patch.object(output, "tell"), mock.patch.object(output, "say"), \
+             mock.patch.object(output, "event"), mock.patch.object(prompts, "UNATTENDED", False), \
+             asked_for() as asks:
+            code = runner.execute(self.ctx, step)
+        asks[errors.OPENBEKEN_WEB_PASSWORD].assert_called_once_with(self.ctx, "192.0.2.77")
+        check.assert_called_once_with(self.ctx)
+        return code, len(tries), ended.call_args.args[0]
+
+    def test_one_the_device_shows_finished_is_not_done_again(self):
+        for family, step in self.CASES:
+            with self.subTest(family=family, step=step):
+                code, tries, outcome = self.execute(family, step, (True, "It answers as the new firmware."))
+                self.assertEqual((code, tries, outcome, self.state.status(step)), (0, 1, "already done", DONE))
+
+    def test_one_not_shown_finished_is_done_again(self):
+        for family, step in self.CASES:
+            for shown in ((False, "Still on the old firmware."), (None, "It does not say.")):
+                with self.subTest(family=family, step=step, shown=shown):
+                    code, tries, outcome = self.execute(family, step, shown)
+                    self.assertEqual((code, tries, outcome), (0, 2, "complete"))
+
+    def test_one_done_again_is_noted_as_a_run_carried_on_notes_it(self):
+        # A Beken fetch it started may still be under way: the device is
+        # restarted first (onward.serve_to_device), as after a run cut off -
+        # noted even where the refusal came before any fetch was asked for,
+        # which cannot be told, a restart then costing only its time.
+        self.execute("beken", "O1", (True, "It answers as the new firmware."))
+        self.assertFalse(getattr(self.ctx, "redoing_interrupted", set()))
+        self.execute("beken", "O1", (False, "Still on the old firmware."))
+        self.assertEqual(self.ctx.redoing_interrupted, {"O1"})
+
+    def test_a_step_safe_to_do_again_is_done_again_unasked(self):
+        # A retry step (D5) and one that writes nothing (C3) are not checked.
+        on_the_helpers_route(self)
+        for step in ("D5", "C3"):
+            with self.subTest(step), mock.patch.object(runner, "finished_by_evidence") as checked:
+                code, tries, _ = LockedTests.execute(self, [errors.Locked(errors.TASMOTA_WEB_PASSWORD, "192.0.2.77")],
+                                                     step=step)
+                self.assertEqual((code, tries), (0, 2))
+                checked.assert_not_called()
 
 
 class ScreenTests(unittest.TestCase):

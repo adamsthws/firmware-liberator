@@ -305,6 +305,27 @@ class UntilUpdateSafeTests(unittest.TestCase):
         self.assertRegex(str(result), "nothing was sent to it, and running this tool again sends it again$")
         self.assertEqual(sum(slept), tasmota.SAFE_WITHIN)
 
+    def test_one_wanting_its_web_password_says_so_at_once(self):
+        result, slept = self.waits([tasmota_device.NeedsPassword("192.0.2.50", False)])
+        self.assertIsInstance(result, errors.Locked)
+        self.assertEqual(slept, [])
+
+
+class RestartedTests(unittest.TestCase):
+    """answering_again: Tasmota back after its restart - or, wanting its web
+    password, said at once, not waited out to say it did not answer."""
+
+    def test_back_wanting_its_password_says_so_at_once(self):
+        device = mock.Mock(host="192.0.2.50")
+        device.uptime_seconds.side_effect = tasmota_device.NeedsPassword("192.0.2.50", False)
+        ctx = SimpleNamespace(device=device, state=SimpleNamespace(input={"device_ip": "192.0.2.50"}.get),
+                              finder=SimpleNamespace(poll=lambda: None))
+        with mock.patch.object(join.time, "sleep") as slept, mock.patch.object(tasmota.output, "progress"), \
+                mock.patch.object(tasmota.output, "progress_clear"):
+            with self.assertRaises(tasmota_device.NeedsPassword):
+                tasmota.answering_again(ctx)
+        slept.assert_not_called()
+
 
 class StartedTests(unittest.TestCase):
     def setUp(self):

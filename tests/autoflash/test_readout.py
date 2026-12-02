@@ -1673,6 +1673,18 @@ class RunAllTests(unittest.TestCase):
         self.assertEqual(len(manifests), 2)
         self.assertEqual(ended(self.ctx)[0], (HALL, readout.UNNEEDED, ""))
 
+    def test_a_device_wanting_a_secret_stops_the_rest_as_it_is(self):
+        # A Locked is an Abort, but no readout failure: passed on as it is, to
+        # be asked for (runner.run_unlocked) or to stop the run saying how to give it.
+        refused = errors.Locked(errors.OPENBEKEN_WEB_PASSWORD, "192.0.2.60")
+        for first in (DEVICE, self.basicr4):
+            with self.subTest(first=first["name"]), \
+                    mock.patch.object(readout, "run", side_effect=[refused, ""]) as ran, \
+                    self.assertRaises(errors.Locked) as stopped:
+                readout.run_all(self.ctx, [first, self.other])
+            self.assertIs(stopped.exception, refused)
+            self.assertEqual(ran.call_count, 1)
+
     def test_one_not_sent_is_kept_under_its_id_and_the_rest_go_on(self):
         said, manifests = self.run_all([DEVICE, self.other], send=[OSError("no route"), "r-2"])
         self.assertEqual(len(manifests), 2)
@@ -2118,6 +2130,21 @@ class FailedTests(unittest.TestCase):
         told.assert_called_once_with(ctx, unsent)
         self.assertEqual((str(ended.exception), ended.exception.code), ("", 1))
         self.assertTrue(ctx.reported, "the readout's report is shown: not the run's too")
+
+    def test_a_run_s_readout_refused_for_want_of_a_secret_is_not_a_readout_ended(self):
+        refused = errors.Locked(errors.OPENBEKEN_WEB_PASSWORD, "192.0.2.60")
+
+        def fail(ctx, _devices):
+            ctx.readouts.append(readout.Became("'Hall'", outcome=readout.FAILED))
+            raise refused
+        with tempfile.TemporaryDirectory() as tmp:
+            ctx = a_ctx(tmp)
+            with mock.patch.object(output, "stage_end"), mock.patch.object(output, "set_stage_width"), \
+                    mock.patch.object(readout, "read_out_chosen", side_effect=fail), \
+                    mock.patch.object(readout, "tell_failed") as told, self.assertRaises(errors.Locked) as ended:
+                readout.from_run(ctx, [DEVICE])
+        self.assertIs(ended.exception, refused)
+        told.assert_not_called()
 
     def test_a_run_s_readout_that_failed_before_any_device_fails_as_the_run(self):
         with tempfile.TemporaryDirectory() as tmp:

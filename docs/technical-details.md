@@ -123,8 +123,9 @@ On a Beken device it crosses once, inside the backup (not with `--no-backup`,
 nor when this computer has the device's backup already): the tool reads the
 last 128 KiB of flash through OpenBeken's `GET /api/flash`, in plain HTTP,
 and Sonoff's store in it holds the password as plain bytes, as OpenBeken's
-Autoflash driver reads it. Tasmota's own web password, if one is set,
-also travels unencrypted, from the tool just as from a browser logging in.
+Autoflash driver reads it. Tasmota's or OpenBeken's own web password, if
+one is set, also travels unencrypted, from the tool just as from a browser
+logging in.
 
 That risk is accepted on purpose. Tasmota's web UI has no HTTPS, so every
 settings backup taken from a browser exposes the password the same way, and

@@ -325,6 +325,7 @@ class WifiActionTests(unittest.TestCase):
         with self.assertRaises(esphome.ApiLocked) as locked:
             esphome.api_wifi_details("127.0.0.1", port, timeout=2.0)
         self.assertFalse(locked.exception.wrong)  # no key given: none to be wrong
+        self.assertEqual(locked.exception.host, "127.0.0.1")
 
 
 class CalibrationActionTests(unittest.TestCase):
@@ -483,6 +484,7 @@ class EncryptedApiTests(unittest.TestCase):
         with self.assertRaises(esphome.ApiLocked) as locked:
             esphome.api_wifi_details("127.0.0.1", port, timeout=3.0, key=bytes(32))
         self.assertTrue(locked.exception.wrong)
+        self.assertEqual(locked.exception.host, "127.0.0.1")   # where it is asked for again
         self.assertIsNone(esphome.api_signal("127.0.0.1", self.serve(), timeout=3.0))  # just none
 
     def test_locked_even_when_it_hangs_up_before_the_question(self):

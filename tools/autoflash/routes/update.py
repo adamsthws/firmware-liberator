@@ -79,14 +79,18 @@ class NoAnswer(OSError):
     that answered as another's build (None), which is no release of ours."""
 
 
-def esphome_release(ctx: Context) -> str | None:
+def esphome_release(ctx: Context, *, waiting: bool = False) -> str | None:
     """The release of this tool's ESPHome for the run's kind the device runs
     (esphome.api_device_info), or None: another project's, an encrypted one, or
-    a build this project did not publish.  NoAnswer where its API is silent."""
+    a build this project did not publish.  NoAnswer where its API is silent.
+    `waiting` (wait_for_update): esphome.ApiLocked where it refuses the key
+    given - no wait brings the right one."""
     host = ctx.state.input("device_ip")
     try:
         info = esphome.api_device_info(host, key=ctx.esphome_key) if host else None
-    except esphome.ApiLocked:
+    except esphome.ApiLocked as locked:
+        if waiting and locked.wrong:
+            raise
         return None
     if not info:
         raise NoAnswer("its ESPHome API did not answer")
@@ -182,14 +186,22 @@ def replace_own_build(ctx: Context, firmware: str, published: str | None) -> boo
     if firmware != "esphome" or not published or not host:
         raise Abort(f"--replace-own-build is for this project's ESPHome, and the device does not answer as that"
                     f"{'' if firmware == 'sonoff' else f': it runs {detect.NAMES[firmware]}'}")
+    def needs_key(locked: esphome.ApiLocked) -> Abort:
+        return Abort(f"--replace-own-build needs the device's API encryption key, "
+                     f"{'and the one given is not it' if locked.wrong else 'and none was given'}: "
+                     f"{unlock.ESPHOME_KEY_HINT}")
+
     try:
         info = esphome.api_device_info(host, key=ctx.esphome_key)
     except esphome.ApiLocked as locked:
         if not unlock.ask_esphome_key(ctx, host, wifi=True):
-            raise Abort(f"--replace-own-build needs the device's API encryption key, "
-                        f"{'and the one given is not it' if locked.wrong else 'and none was given'}: "
-                        f"{unlock.ESPHOME_KEY_HINT}") from None
-        info = esphome.api_device_info(host, key=ctx.esphome_key)
+            raise needs_key(locked) from None
+        try:
+            info = esphome.api_device_info(host, key=ctx.esphome_key)
+        except esphome.ApiLocked as again:
+            # Refused once more (its key changed since, say): said so here, not
+            # asked again as the update's key (runner.run_unlocked).
+            raise needs_key(again) from None
     if not info or info["project_name"] not in kind.esphome_projects:
         raise Abort(f"--replace-own-build only replaces this project's ESPHome for a {kind.name}, and the "
                     f"device says it is {(info or {}).get('project_name') or 'no project'}")
@@ -218,11 +230,12 @@ def versions(ctx: Context) -> tuple[str, str]:
     return ctx.state.input("update_from") or "", ctx.state.input("update_to") or ""
 
 
-def release(ctx: Context) -> str | None:
+def release(ctx: Context, *, waiting: bool = False) -> str | None:
     """The release of the run's firmware the device says it runs now: None
-    where it says none of ours, or nothing."""
+    where it says none of ours, or nothing.  `waiting`: as esphome_release's."""
+    firmware = runs.run_firmware(ctx.state)
     try:
-        return RELEASE[runs.run_firmware(ctx.state)](ctx)
+        return esphome_release(ctx, waiting=True) if waiting and firmware == "esphome" else RELEASE[firmware](ctx)
     except NoAnswer:
         return None
 
@@ -252,7 +265,7 @@ def confirmed_by(ctx: Context, name: str, old: str, new: str, confirm: float, wa
     lost_since: float | None = None
     while True:
         time.sleep(CONFIRM_POLL)
-        now = release(ctx)
+        now = release(ctx, waiting=True)
         if now == old:
             raise Abort(went_back(name, old))
         if now != new:
@@ -299,7 +312,7 @@ def wait_for_update(ctx: Context, wait: float = 180.0, confirm: float = 0.0) -> 
     gone = device.Gone()
 
     def started_new(_host: str) -> bool:
-        now = release(ctx)
+        now = release(ctx, waiting=True)
         if gone.seen(now is not None) and now == old and firmware in PUSHED:
             raise Abort(went_back(name, old))
         return now == new

@@ -106,7 +106,8 @@ class BackOnSonoffTests(unittest.TestCase):
         state = RunState.open(Path(directory.name))
         state.set_input("device_ip", "192.0.2.51")
         state.set_input("stock_version", "1.2.0")  # as eWeLink gave it at A2
-        ctx = self.ctx = SimpleNamespace(state=state, finder=SimpleNamespace(poll=lambda: "192.0.2.51"))
+        ctx = self.ctx = SimpleNamespace(state=state, finder=SimpleNamespace(poll=lambda: "192.0.2.51"),
+                                         web_password=None, esphome_login=None)
         found = iter(found)
         outcomes = iter(sends)
 

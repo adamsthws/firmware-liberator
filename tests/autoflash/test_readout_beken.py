@@ -206,6 +206,17 @@ class WaitForOpenBekenTests(unittest.TestCase):
         asked.assert_not_called()
 
 
+class PollTests(unittest.TestCase):
+    def test_a_device_wanting_its_password_is_said_at_once_not_taken_for_not_back(self):
+        refused = rb.openbeken.NeedsPassword("192.0.2.50", False)
+        with mock.patch("tools.autoflash.join.wait_for", side_effect=refused):
+            with self.assertRaises(rb.openbeken.NeedsPassword):
+                rb._poll(a_ctx(), lambda host: None, 60)
+        with mock.patch("tools.autoflash.join.wait_for", side_effect=rb.Abort("did not answer within 1 minutes")):
+            with self.assertRaises(rb.arrival.NotBack):
+                rb._poll(a_ctx(), lambda host: None, 60)
+
+
 class WaitForSonoffTests(unittest.TestCase):
     def wait(self, readout_answers, online=False, wait=rb.SONOFF_WAIT):
         """`readout_answers`: whether the readout firmware answers, in turn; the
