@@ -196,7 +196,7 @@ class RelayTests(unittest.TestCase):
         self.assertEqual(self.check(Asking(reports=True))[:2], (True, True))
 
     def test_a_switch_the_device_never_reports_is_not_confirmed(self):
-        with mock.patch.object(relay, "SWITCH_WAIT", 0.2), mock.patch.object(relay, "RESTORE_WAIT", 0.5), \
+        with mock.patch.object(relay, "SWITCH_WAIT", 0.2), mock.patch.object(relay, "BACK_WAIT", 0.5), \
                 mock.patch.object(relay.time, "sleep"):
             self.assertEqual(self.check(Device(obeys=False))[:2], (False, False))
 
@@ -215,12 +215,12 @@ class RelayTests(unittest.TestCase):
         self.assertFalse(again.on)   # as it was
 
     def test_a_device_that_never_returns_is_given_up_on(self):
-        with mock.patch.object(relay, "SWITCH_WAIT", 0.2), mock.patch.object(relay, "RESTORE_WAIT", 0.5), \
+        with mock.patch.object(relay, "SWITCH_WAIT", 0.2), mock.patch.object(relay, "BACK_WAIT", 0.5), \
                 mock.patch.object(relay.time, "sleep"):
             self.assertEqual(self.check(Device(obeys=False))[:2], (False, False))
 
     def test_a_switch_turned_down_is_not_confirmed(self):
-        with mock.patch.object(relay, "RESTORE_WAIT", 0.5), mock.patch.object(relay.time, "sleep"):
+        with mock.patch.object(relay, "BACK_WAIT", 0.5), mock.patch.object(relay.time, "sleep"):
             self.assertEqual(self.check(Device(error=504))[:2], (False, False))
 
     def test_an_offline_device_is_not_tried(self):
@@ -392,7 +392,7 @@ class TurnTests(unittest.TestCase):
                 super().send_json(value)
         device.__class__ = Watched
         with taking_turns() as asked, \
-                mock.patch.object(relay, "SWITCH_WAIT", 0.2), mock.patch.object(relay, "RESTORE_WAIT", 0.5):
+                mock.patch.object(relay, "SWITCH_WAIT", 0.2), mock.patch.object(relay, "BACK_WAIT", 0.5):
             got = asked_of(device, ask=ask, sockets=sockets)
         return got, asked, not outside
 
@@ -426,6 +426,167 @@ class TurnTests(unittest.TestCase):
             with self.assertRaises(relay.EwelinkError):
                 relay.ask_readings("eu", {"at": "t"}, RECORD)
         self.assertEqual((device.sent, device.set_over_api), ([], []))
+
+
+
+class Cloud:
+    """eWeLink on `clock`'s time with one metered device behind it, a `load`
+    drawn while its relay is on, reading the state before a switch for `lag`
+    seconds after it. Asked for its readings the `goes`th time, it sends them
+    (`sends`) and closes its connection, as Sonoff's POW Elite and POWCT
+    firmware did in the emulator: eWeLink answers 504 and passes it nothing
+    until it is back, `away` seconds on (None: never), its relay `back_on`
+    where it restarted into another state. `drops_app`, the app's socket
+    closes with it."""
+
+    def __init__(self, clock, *, on=False, lag=0.0, goes=None, sends=True, away=20.0, back_on=None,
+                 drops_app=False, load=100.0):
+        self.clock, self.on, self.lag, self.load = clock, on, lag, load
+        self.goes, self.sends, self.away, self.back_on, self.drops_app = goes, sends, away, back_on, drops_app
+        self.record = {**RECORD, "params": {"switches": [{"outlet": 0, "switch": "on" if on else "off"}]}}
+        self.was, self.switched_at, self.gone_at, self.asks, self.sockets = on, -1e9, None, [], []
+
+    def here(self):
+        if self.gone_at is not None and self.away is not None and self.clock.now >= self.gone_at + self.away:
+            self.gone_at = None
+            if self.back_on is not None:
+                self.set_relay(self.back_on)
+        return self.gone_at is None
+
+    def set_relay(self, on):
+        if on != self.on:
+            self.was, self.switched_at = self.on, self.clock.now
+        self.on = on
+        self.record["params"] = {"switches": [{"outlet": 0, "switch": "on" if on else "off"}]}
+
+    def reading(self):
+        drawn = self.on if self.clock.now - self.switched_at >= self.lag else self.was
+        return {"userAgent": "device", "action": "update", "deviceid": "1000abcdef",
+                "params": {"voltage": 23022, "power": round(self.load * 100) if drawn else 0}}
+
+    def socket(self):
+        cloud = self
+
+        class AppSocket:
+            def __init__(self):
+                self.pending, self.closed = [], False
+                cloud.sockets.append(self)
+
+            def send_json(self, value):
+                if self.closed:
+                    raise OSError("closed")
+                if value.get("action") == "userOnline":
+                    self.pending.append({"error": 0})
+                elif cloud.here():
+                    cloud.set_relay(value["params"]["switches"][0]["switch"] == "on")
+                    self.pending.append({"error": 0, "deviceid": "1000abcdef", "sequence": value["sequence"]})
+
+            def receive_json(self, timeout=None):
+                if self.closed:
+                    raise relay.WebSocketError("WebSocket closed by server")
+                if not self.pending:
+                    raise relay.socket.timeout
+                return self.pending.pop(0)
+
+            def close(self):
+                self.closed = True
+        return AppSocket()
+
+    def api_json(self, url, body=None, headers=None):
+        if not url.endswith("/v2/device/thing/status"):
+            return {"domain": "192.0.2.1", "port": 443}
+        if not self.here():
+            return {"error": 504}
+        self.asks.append(self.clock.now)
+        reading = self.reading()
+        if len(self.asks) == self.goes:
+            if self.sends:
+                for one in self.sockets:
+                    one.pending.append(reading)
+            self.gone_at = self.clock.now
+            if self.drops_app:
+                for one in self.sockets:
+                    one.closed = True
+            return {"error": 504}
+        for one in self.sockets:
+            if not one.closed:
+                one.pending.append(reading)
+        return {"error": 0}
+
+    def check(self):
+        """check_relay of the device: its answer, and what it said."""
+        said = []
+        account = relay.Account(lambda: ("eu", {"at": "t", "user": {"apikey": "a"}}))
+        with mock.patch.object(relay, "get_devices", side_effect=lambda *a: [self.record]), \
+                mock.patch.multiple(relay.time, sleep=self.clock.sleep, monotonic=self.clock.monotonic), \
+                mock.patch.object(relay, "api_json", self.api_json), \
+                mock.patch.object(relay.WebSocket, "connect", side_effect=lambda *a, **k: self.socket()):
+            return relay.check_relay(account=account, device_id="1000abcdef", say=said.append), said
+
+
+class DeviceGoneTests(unittest.TestCase):
+    """A device gone from eWeLink as its meter is read is read again once it
+    is back (relay.once_back), its relay seen still as switched."""
+
+    def test_a_device_gone_after_the_switch_off_is_read_once_back(self):
+        # Seen in the emulator: the POWCT sent its reading 6 s after the switch
+        # off, still the load's, and closed its connection; eWeLink answered 504.
+        clock = Clock()
+        cloud = Cloud(clock, lag=meter_check.READING_SETTLE + 1, goes=3)   # on, on again, off
+        checked, said = cloud.check()
+        self.assertEqual(checked, relay.RelayCheck(True, True, {"Voltage": 230.22, "Power": 100.0},
+                                                   {"Voltage": 230.22, "Power": 0.0}))
+        self.assertTrue(meter_check.shows_switch(checked.on, checked.off))
+        self.assertGreaterEqual(cloud.asks[-1], cloud.asks[2] + cloud.away)   # read once back
+
+    def test_a_reading_sent_as_the_device_went_is_kept(self):
+        # It showed the switch: nothing to wait for.
+        clock = Clock()
+        cloud = Cloud(clock, goes=2)
+        checked, said = cloud.check()
+        self.assertEqual(checked.off, {"Voltage": 230.22, "Power": 0.0})
+        self.assertEqual(clock.slept, [meter_check.READING_SETTLE] * 2)
+        self.assertEqual(said, [])
+
+    def test_the_apps_socket_closing_with_the_device_is_opened_again(self):
+        clock = Clock()
+        cloud = Cloud(clock, on=True, goes=1, sends=False, drops_app=True)
+        checked, _ = cloud.check()
+        self.assertEqual((checked.switched, checked.restored), (True, True))
+        self.assertEqual(checked.off, {"Voltage": 230.22, "Power": 0.0})
+        self.assertEqual(checked.on, {"Voltage": 230.22, "Power": 100.0})
+        self.assertTrue(cloud.on)   # as it was
+
+    def test_a_device_that_never_comes_back_is_said_not_read(self):
+        clock = Clock()
+        cloud = Cloud(clock, on=True, goes=1, sends=False, away=None)
+        checked, said = cloud.check()
+        self.assertEqual(checked, relay.RelayCheck(True, False, None, None))
+        self.assertIn(f"    The device did not answer through eWeLink again within {relay.BACK_WAIT:.0f}s, "
+                      "so its meter was not read.", said)
+        self.assertLess(clock.now, 3 * relay.BACK_WAIT)
+        from tools.autoflash import report
+        self.assertEqual(report.describe_hardware(True, False, checked.on, checked.off)["Relay"],
+                         report.DID_NOT_SWITCH)
+
+    def test_a_device_back_with_its_relay_in_the_other_state_is_not_read_so(self):
+        # Restarted into its power-on state: a reading then would be the on state's.
+        clock = Clock()
+        cloud = Cloud(clock, on=True, goes=1, sends=False, back_on=True)
+        checked, said = cloud.check()
+        self.assertIsNone(checked.off)
+        self.assertIn(meter_check.SWITCH_UNDONE.format(state="on", asked="off"), said)
+        self.assertEqual(len(cloud.asks), 3)   # the one it went on, the one back, the switch on's
+        self.assertTrue(cloud.on)   # as it was
+
+    def test_a_device_that_stays_is_read_on_one_socket_as_before(self):
+        clock = Clock()
+        cloud = Cloud(clock)
+        checked, said = cloud.check()
+        self.assertEqual(checked, relay.RelayCheck(True, True, {"Voltage": 230.22, "Power": 100.0},
+                                                   {"Voltage": 230.22, "Power": 0.0}))
+        self.assertEqual((len(cloud.sockets), len(cloud.asks), said), (1, 2, []))
+        self.assertEqual(clock.slept, [meter_check.READING_SETTLE] * 2)
 
 
 if __name__ == "__main__":
