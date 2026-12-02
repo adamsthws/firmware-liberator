@@ -86,18 +86,15 @@ bool plat_flash_write(uint32_t at, const void *data, uint32_t length)
 /* ---- the stock firmware's Wi-Fi ---- */
 
 /* From the stock EasyFlash store, read-only, as the device's ESPHome reads it
- * (devices/shared-esphome/ef40.h): no password saved is an open network. */
+ * (devices/shared-esphome/ef40.h): no password saved is an open network.
+ * Filled as every family's helper fills them (core_wifi_details). */
 bool plat_stock_wifi(wifi_details_t *details)
 {
     std::string ssid, password;
-    bool found = autoflash::ef40_read("wifi-ssid", ssid) && !ssid.empty() && ssid.size() <= sizeof(details->ssid);
+    bool found = autoflash::ef40_read("wifi-ssid", ssid);
     if (found) {
         autoflash::ef40_read("wifi-pass", password);
-        found = password.size() <= sizeof(details->password);
-    }
-    if (found) {
-        memcpy(details->ssid, ssid.data(), ssid.size());
-        memcpy(details->password, password.data(), password.size());
+        found = core_wifi_details(details, ssid.data(), ssid.size(), password.data(), password.size());
     }
     std::fill(password.begin(), password.end(), '\0');
     return found;

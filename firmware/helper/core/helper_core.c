@@ -644,6 +644,18 @@ static int root_handler(hp_req *req)
 }
 #endif
 
+bool core_wifi_details(wifi_details_t *details, const void *ssid, size_t ssid_length, const void *password,
+                       size_t password_length)
+{
+    if (ssid_length == 0 || ssid_length > sizeof(details->ssid) || password_length > sizeof(details->password)) {
+        return false;
+    }
+    memset(details, 0, sizeof(*details));
+    memcpy(details->ssid, ssid, ssid_length);
+    memcpy(details->password, password, password_length);
+    return true;
+}
+
 void core_info_add(info_t *info, const char *format, ...)
 {
     if (info->used >= info->room) {

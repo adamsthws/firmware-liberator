@@ -198,10 +198,11 @@ static bool find_key(uint32_t app_at, uint32_t app_length, uint8_t w[240])
     return false;
 }
 
-/* A JSON string's value, after `"key":"`, its \" and \\ unescaped: what the
- * firmware writes (json.dumps, no other escapes in a name or a password it
- * takes); false where it does not fit `room`. */
-static bool json_text(const char *json, const char *key, uint8_t *out, size_t room)
+/* A JSON string's value, after `"key":"`, its \" and \\ unescaped, into
+ * `out`, and its length: what the firmware writes (json.dumps, no other
+ * escapes in a name or a password it takes); false where it does not fit
+ * `room`. */
+static bool json_text(const char *json, const char *key, uint8_t *out, size_t room, size_t *length)
 {
     const char *at = strstr(json, key);
     if (at == NULL) {
@@ -209,7 +210,6 @@ static bool json_text(const char *json, const char *key, uint8_t *out, size_t ro
     }
     at += strlen(key);
     size_t n = 0;
-    memset(out, 0, room);
     while (*at && *at != '"') {
         if (*at == '\\' && at[1]) {
             at++;
@@ -219,6 +219,7 @@ static bool json_text(const char *json, const char *key, uint8_t *out, size_t ro
         }
         out[n++] = (uint8_t)*at++;
     }
+    *length = n;
     return *at == '"';
 }
 
@@ -247,13 +248,14 @@ bool stock_wifi_from(uint32_t settings_at, uint32_t app_at, uint32_t app_length,
         }
         s_record[RECORD_BODY_AT + length] = 0;
         const char *json = (const char *)s_record + RECORD_BODY_AT;
-        wifi_details_t read;
-        found = json_text(json, "\"staSsid\":\"", read.ssid, sizeof(read.ssid)) && read.ssid[0] != 0 &&
-                json_text(json, "\"staPwd\":\"", read.password, sizeof(read.password));
-        if (found) {
-            *details = read;
-        }
-        memset(&read, 0, sizeof(read));
+        /* Filled as every family's helper fills them (core_wifi_details). */
+        uint8_t ssid[sizeof(details->ssid)], password[sizeof(details->password)];
+        size_t ssid_length = 0, password_length = 0;
+        found = json_text(json, "\"staSsid\":\"", ssid, sizeof(ssid), &ssid_length) &&
+                json_text(json, "\"staPwd\":\"", password, sizeof(password), &password_length) &&
+                core_wifi_details(details, ssid, ssid_length, password, password_length);
+        memset(ssid, 0, sizeof(ssid));
+        memset(password, 0, sizeof(password));
     }
     memset(s_record, 0, sizeof(s_record));
     memset(w, 0, sizeof(w));

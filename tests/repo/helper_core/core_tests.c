@@ -1413,17 +1413,17 @@ static void test_the_stock_wifi_fills_the_details_as_every_family(void)
     const wifi_details_t untouched = details("Stock-net", "the stock password");
     wifi_details_t found;
     memset(&found, 0xA5, sizeof(found));
-    CHECK(layout_wifi_details(&found, "Home-2G", 7, password, 64));
+    CHECK(core_wifi_details(&found, "Home-2G", 7, password, 64));
     const wifi_details_t whole = details("Home-2G", password);
     CHECK(memcmp(&found, &whole, sizeof(found)) == 0);
     memset(&found, 0xA5, sizeof(found));
-    CHECK(layout_wifi_details(&found, "Cafe", 4, "", 0));
+    CHECK(core_wifi_details(&found, "Cafe", 4, "", 0));
     const wifi_details_t open = details("Cafe", "");
     CHECK(memcmp(&found, &open, sizeof(found)) == 0);
     found = untouched;
-    CHECK(!layout_wifi_details(&found, "", 0, "a password", 10));
-    CHECK(!layout_wifi_details(&found, "abcdefghijklmnopqrstuvwxyz0123456", 33, "a password", 10));
-    CHECK(!layout_wifi_details(&found, "Home-2G", 7, "01234567890123456789012345678901234567890123456789012345678901234", 65));
+    CHECK(!core_wifi_details(&found, "", 0, "a password", 10));
+    CHECK(!core_wifi_details(&found, "abcdefghijklmnopqrstuvwxyz0123456", 33, "a password", 10));
+    CHECK(!core_wifi_details(&found, "Home-2G", 7, "01234567890123456789012345678901234567890123456789012345678901234", 65));
     CHECK(memcmp(&found, &untouched, sizeof(found)) == 0);
 }
 
