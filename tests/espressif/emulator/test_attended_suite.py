@@ -20,6 +20,25 @@ from tools.repo import suite_coverage
 
 ROOT = Path(__file__).resolve().parents[3]
 HINT = "\x1b[2m(q to quit)\x1b[0m"
+_DEVICES = []
+
+
+def setUpModule():
+    """The devices the suite runs, as no checkout under test has them: an S60
+    copy, whatever its made-up record says (saved_starts.device_kind, which
+    tests/repo/test_saved_starts.py tries), and the Beken suite's device
+    under a made-up MAC, its public dump not fetched."""
+    from tools.autoflash import kinds
+    from tools.beken.emulator import fault_suite as beken_suite
+    _DEVICES[:] = [mock.patch.object(attended_suite.saved_starts, "device_kind", return_value=kinds.SONOFF_S60),
+                   mock.patch.object(beken_suite, "device_mac", return_value="12:34:56:ab:cd:ef")]
+    for patch in _DEVICES:
+        patch.start()
+
+
+def tearDownModule():
+    for patch in _DEVICES:
+        patch.stop()
 
 
 def recording(*parts: str) -> tuple[bytes, list[int]]:

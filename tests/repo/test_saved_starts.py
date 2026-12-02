@@ -1,11 +1,13 @@
 """The saved starting devices' names, one way for both fault suites."""
 
+import os
+import struct
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from tools.autoflash import kinds
+from tools.autoflash import kinds, records
 from tools.beken.emulator import fault_suite as beken_suite
 from tools.espressif.emulator import attended_suite
 from tools.espressif.emulator import fault_suite as espressif_suite
@@ -33,13 +35,82 @@ class NameTests(unittest.TestCase):
                 mock.patch.object(espressif_suite, "MAC", MAC), mock.patch.object(espressif_suite, "STUB_CLOUD", True):
             self.assertEqual(espressif_suite.saved("suite-esphome"),
                              saved_starts.name("stub-suite-esphome", kinds.SONOFF_DUALR3, MAC))
-        with mock.patch.object(beken_suite, "STATS_DEVICE", kinds.SONOFF_BASIC_1GS):
+        with mock.patch.object(beken_suite, "STATS_DEVICE", kinds.SONOFF_BASIC_1GS), \
+                mock.patch.object(beken_suite, "device_mac", return_value=MAC):
             self.assertEqual(beken_suite.saved("esphome"),
-                             beken_suite.SAVED / saved_starts.name("esphome", kinds.SONOFF_BASIC_1GS))
+                             beken_suite.SAVED / saved_starts.name("esphome", kinds.SONOFF_BASIC_1GS, MAC))
+            self.assertEqual(attended_suite.saved_start("beken", "openbeken", None), "openbeken@sonoff-basic-1gs-cdef")
         with mock.patch.object(attended_suite, "device_of", return_value=kinds.SONOFF_S60):
             self.assertEqual(attended_suite.saved_start("espressif", "stub-suite-tasmota", MAC),
                              "stub-suite-tasmota@sonoff-s60-cdef")
-        self.assertEqual(attended_suite.saved_start("beken", "openbeken", None), "openbeken@sonoff-s61")
+
+    def test_a_beken_device_is_told_apart_by_its_flashs_mac_as_an_espressif_one_by_its_own(self):
+        """Two flashes of one kind (AUTOFLASH_BEKEN_EMU_FLASH) never share a start."""
+        names = set()
+        for mac in ("12:34:56:e3:2d:01", "12:34:56:e3:2d:02"):
+            with mock.patch.object(beken_suite, "device_mac", return_value=mac):
+                names.add(beken_suite.saved("openbeken").name)
+        self.assertEqual(len(names), 2)
+
+
+class BekenMacTests(unittest.TestCase):
+    def test_a_beken_devices_mac_is_its_flashs_and_without_one_it_is_refused(self):
+        mac = bytes.fromhex("123456abcdef")
+        region = b"TLV\x00" + struct.pack("<I", 14) + b"\x02\x11\x11\x11" + struct.pack("<I", 6) + mac
+        device_mac = beken_suite.device_mac.__wrapped__   # not read once for every test
+        with tempfile.TemporaryDirectory() as tmp:
+            flash = Path(tmp, "flash.bin")
+            with open(flash, "wb") as out:
+                out.seek(records.BEKEN_REGION[0])
+                out.write(region)
+            with mock.patch.dict(os.environ, {"AUTOFLASH_BEKEN_EMU_FLASH": str(flash)}):
+                self.assertEqual(device_mac(), MAC)
+            flash.write_bytes(b"\xff" * 0x400000)
+            with mock.patch.dict(os.environ, {"AUTOFLASH_BEKEN_EMU_FLASH": str(flash)}), \
+                    self.assertRaisesRegex(SystemExit, "No MAC"):
+                device_mac()
+            with mock.patch.dict(os.environ, {"AUTOFLASH_BEKEN_EMU_FLASH": str(Path(tmp, "none.bin"))}), \
+                    self.assertRaisesRegex(SystemExit, "dump fetches"):
+                device_mac()
+
+
+class DeviceKindTests(unittest.TestCase):
+    """saved_starts.device_kind: the one way every suite tells the kind of the
+    device it runs, refusing one it cannot tell rather than taking it for an
+    S60 or an S61."""
+
+    def kind(self, record=None, **given):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(records, "DEVICES", Path(tmp)):
+            if record is not None:
+                records.device_dir(MAC).mkdir(parents=True)
+                (records.device_dir(MAC) / records.DEVICE_FILE).write_text(record, encoding="utf-8")
+            return saved_starts.device_kind(**({"mac": MAC} | given))
+
+    def test_an_espressif_device_by_its_records_product_model(self):
+        self.assertIs(self.kind('{"product_model": "THR320D"}'), kinds.SONOFF_TH_ELITE)
+        self.assertIs(self.kind('{"product_model": "S60TPF"}'), kinds.SONOFF_S60)
+
+    def test_a_device_with_no_record_or_no_model_known_is_refused(self):
+        for record in (None, "{}", '{"product_model": "MADE-UP-1"}'):
+            with self.subTest(record), self.assertRaisesRegex(SystemExit, f"(?s){MAC}.*no model"):
+                self.kind(record)
+        with self.assertRaisesRegex(SystemExit, "no device"):
+            saved_starts.device_kind()
+
+    def test_a_beken_device_by_its_kinds_key(self):
+        self.assertIs(saved_starts.device_kind(key="sonoff-basic-1gs"), kinds.SONOFF_BASIC_1GS)
+        with self.assertRaisesRegex(SystemExit, "sonoff-made-up"):
+            saved_starts.device_kind(key="sonoff-made-up")
+
+    def test_every_suite_asks_it(self):
+        with mock.patch.object(saved_starts, "device_kind", return_value=kinds.SONOFF_DUALR3) as asked:
+            self.assertIs(espressif_suite.device_kind(MAC), kinds.SONOFF_DUALR3)
+            self.assertIs(attended_suite.device_of("espressif", MAC), kinds.SONOFF_DUALR3)
+        asked.assert_called_with(MAC)
+        with mock.patch.dict("os.environ", {"AUTOFLASH_BEKEN_EMU_FLASH_DEVICE": "sonoff-made-up"}), \
+                self.assertRaisesRegex(SystemExit, "sonoff-made-up"):
+            beken_suite.suite_device()
+        self.assertIs(attended_suite.device_of("beken", None), beken_suite.STATS_DEVICE)
 
 
 class NamedBeforeTests(unittest.TestCase):
@@ -65,8 +136,14 @@ class NamedBeforeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as saved, mock.patch.object(beken_suite, "SAVED", Path(saved)), \
                 mock.patch.object(beken_suite, "scenarios", side_effect=AssertionError("a scenario was listed")):
             Path(saved, "openbeken").mkdir()
-            with self.assertRaisesRegex(SystemExit, r"as before.*: openbeken\. .*Run prep again"):
+            with self.assertRaisesRegex(SystemExit, r"as before.*: openbeken\. .*Run prep again"), \
+                    mock.patch.object(beken_suite, "device_mac", return_value=MAC):
                 beken_suite.batch()
+
+    def test_a_start_named_for_its_kind_alone_is_one_before_too(self):
+        """The Beken suite's names before they carried the MAC: any flash of the kind's."""
+        self.assertEqual(self.named_before(["suite-tasmota@sonoff-s60"]), ["suite-tasmota@sonoff-s60"])
+        self.assertEqual(self.named_before(["suite-tasmota@sonoff-s60"], mac=None), [])
 
 
 class OfKindTests(unittest.TestCase):

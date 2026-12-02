@@ -4,10 +4,13 @@ hand, on an emulator (docs/testing.md)."""
 
 import json
 import socket
+import tempfile
 import threading
 import unittest
+from pathlib import Path
 from unittest import mock
 
+from tools.autoflash import kinds, records
 from tools.repo import home_assistant_check as check
 
 
@@ -128,6 +131,35 @@ class WebSocketTests(unittest.TestCase):
         self.assertTrue(got["masked"])
         self.assertEqual(answer["big"], "x" * 300)
         self.assertEqual(got["pong"][0], 0xA)
+
+
+class SavedStartTests(unittest.TestCase):
+    """The Espressif emulator's start: a device of the family's kind
+    (FAMILIES), told by its record as the suites tell it
+    (saved_starts.device_kind), never taken for an S60."""
+
+    MAC = "12:34:56:ab:cd:ef"
+
+    def start(self, record):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(records, "CAPTURES", Path(tmp)), \
+                mock.patch.object(records, "DEVICES", Path(tmp, "devices")):
+            saved = Path(tmp, "emulation/saved/stub-suite-esphome@sonoff-s60-cdef/captures/devices")
+            (saved / "12-34-56-ab-cd-ef").mkdir(parents=True)
+            if record is not None:
+                records.device_dir(self.MAC).mkdir(parents=True)
+                (records.device_dir(self.MAC) / records.DEVICE_FILE).write_text(record, encoding="utf-8")
+            emulator = check.EMULATORS["espressif"](1, "stub-suite-esphome", Path(tmp), kinds.SONOFF_S60)
+            with mock.patch.object(emulator, "run", side_effect=AssertionError("started")) as run:
+                emulator.start()
+            return run
+
+    def test_a_device_whose_record_names_another_kind_or_none_is_refused(self):
+        with self.assertRaisesRegex(check.Failed, "Dual R3"):
+            self.start('{"product_model": "DUALR3"}')
+        with self.assertRaisesRegex(SystemExit, "no product model"):
+            self.start(None)
+        with self.assertRaisesRegex(AssertionError, "started"):
+            self.start('{"product_model": "S60TPF"}')
 
 
 class InstanceTests(unittest.TestCase):

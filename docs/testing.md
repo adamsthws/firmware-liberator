@@ -1066,12 +1066,16 @@ than your checkout installs: run `prep` again after a firmware change.
 `captures/emulation/saved/` under a name of the device's own: the start, then
 `@`, the device's kind and its MAC's last four digits
 (`stub-suite-tasmota@sonoff-dualr3-2d07`). The Beken suite names its own the
-same way, by the kind alone (`openbeken@sonoff-s61`), as it runs one device
-of each kind; both take the name from `tools/repo/saved_starts.py`. So
+same way, the MAC read from the flash the device starts from
+(`openbeken@sonoff-s61-cdef`); both take the name from
+`tools/repo/saved_starts.py`, which also tells each suite the kind of the
+device it runs (`device_kind`): by its record's product model, or for a Beken
+device the key `AUTOFLASH_BEKEN_EMU_FLASH_DEVICE` gives. A device whose record
+names no model the tools know is refused, never run as an S60 or an S61. So
 devices of other kinds, and other test copies of one kind, can be prepared
 and run in one tree, side by side, each from its own. A starting device saved
-under the name before (`stub-suite-tasmota`, or with the MAC's last four
-digits after it) is not used: that name was the one two devices' preps could
+under a name before (`stub-suite-tasmota`, with the MAC's last four digits
+after it, or the Beken suite's for the kind alone) is not used: that name was the one two devices' preps could
 both take, so what it holds may be another device's. `batch` refuses to start
 while the device has one of those and not its own: run `prep` again, and
 `prep-update` for an update's device.
@@ -1262,12 +1266,18 @@ or `--ssh-config FILE`:
 tools/repo/remote_tree.py HOST send try                  # this branch, only what it lacks sent
 tools/repo/remote_tree.py HOST devices try --from SOMEWHERE/captures/devices 12:34:56:ab:cd:ef
 tools/repo/remote_tree.py HOST prep try espressif --device 12:34:56:ab:cd:ef   # once a device
+tools/repo/remote_tree.py HOST prep try beken --device sonoff-basic-1gs   # a Beken device by its kind's key
     # (--first-instance N: on N, not the first free one, clear of another session's)
 tools/repo/remote_tree.py HOST run try --family espressif --emulators 4 -- \
     tools/espressif/emulator/fault_suite.py --stub-cloud --first-instance {first} batch all.txt.2
 tools/repo/remote_tree.py HOST fetch try                 # to captures/emulation/kept/HOST-try/
 tools/repo/remote_tree.py HOST remove try                # fetched first, then deleted there
 ```
+
+A Beken `prep` takes the device by its kind's key, the S61 from its public
+dump when none is given; another kind starts from the flash
+`tools/repo/emulator_check.py KEY` rebuilds in the tree (`BEKEN_REBUILT` in
+`remote_tree.py`), so run its check there first.
 
 `remove` first looks at every `sonoff-backup*` and `partial-backup*` folder
 the tree holds. The emulators' (`captures/emulation/`) and test copies'
@@ -1818,9 +1828,10 @@ emulators from N, as on the Espressif suite, to keep clear of another run on the
 ([several at once](emulator.md#several-at-once)).
 
 `prep` saves the starting devices in `captures/emulation/beken/saved/`, each
-named for the device's kind (`esphome@sonoff-s61`), as the Espressif suite's
-are ([each device's own](#running-it-espressif)); `batch` refuses one under the
-name before (`esphome`): run `prep` again. Another kind's results and prep
+named for the device's kind and MAC (`esphome@sonoff-s61-cdef`), as the
+Espressif suite's are ([each device's own](#running-it-espressif)); `batch`
+refuses one under a name before (`esphome`, `esphome@sonoff-s61`): run `prep`
+again. Another kind's results and prep
 logs go beside the S61's, in `suite-<its key>/`, unless
 `AUTOFLASH_BEKEN_EMU_SUITE_DIR` says where.
 

@@ -461,9 +461,9 @@ class Espressif:
 
     SCRIPT = ROOT / "tools/espressif/emulator/unattended-test.sh"
 
-    def __init__(self, n: int, start: str, out: Path):
+    def __init__(self, n: int, start: str, out: Path, kind: kinds.Kind):
         from tools.espressif.emulator import sanitise_device
-        self.n, self.start_from, self.out = n, start, out
+        self.n, self.start_from, self.out, self.kind = n, start, out, kind
         self.name = f"autoflash-emu-{n}"
         self.network = f"container:{self.name}"
         self.wifi = (sanitise_device.EMULATOR_WIFI, "")   # its open network
@@ -483,16 +483,22 @@ class Espressif:
         from tools.repo import fault_verdicts, saved_starts
         saved = records.CAPTURES / "emulation/saved" / self.start_from
         if saved_starts.SEPARATOR not in self.start_from:
-            # The suite's start, of whichever S60 prep saved it for (saved_starts.name).
-            found = saved_starts.of_kind(saved.parent, self.start_from, kinds.SONOFF_S60)
+            # The suite's start, of whichever device of the check's kind prep
+            # saved it for (saved_starts.name).
+            found = saved_starts.of_kind(saved.parent, self.start_from, self.kind)
             if len(found) != 1:
-                raise Failed(f"{len(found)} S60s have {self.start_from} saved: name one with --from")
+                raise Failed(f"{len(found)} {self.kind.name} devices have {self.start_from} saved: "
+                             "name one with --from")
             saved = found[0]
         devices = [d.name for d in fault_verdicts.records_under(saved).iterdir() if d.name != "unidentified"]
         if len(devices) != 1:
             raise Failed(f"{saved} is not one device's saved start")
-        self.run(f"--from={saved.name}", f"--device={devices[0].replace('-', ':')}", "--", "--firmware", "esphome",
-                 log="start.log")
+        mac = devices[0].replace("-", ":")
+        # Its kind as its record says, as the suites tell it, whatever its start is named.
+        kind = saved_starts.device_kind(mac)
+        if kind is not self.kind:
+            raise Failed(f"{saved.name} is a {kind.name}'s start: this check is for the {self.kind.name}")
+        self.run(f"--from={saved.name}", f"--device={mac}", "--", "--firmware", "esphome", log="start.log")
         if not docker("ps", "-q", "-f", f"name=^{self.name}$"):
             raise Failed(f"{self.name} did not start: see {self.out / 'start.log'}")
         # The computer's firewall (ufw) lets in only what the emulator needs:
@@ -517,8 +523,11 @@ class Beken:
     """An S61 (tools/beken/emulator/): its Wi-Fi is a Docker network of its own,
     which Home Assistant and the builder join, as computers on it."""
 
-    def __init__(self, n: int, start: str, out: Path):
+    def __init__(self, n: int, start: str, out: Path, kind: kinds.Kind):
         from tools.beken.emulator import fault_suite
+        if fault_suite.STATS_DEVICE is not kind:
+            raise Failed(f"the Beken suite runs a {fault_suite.STATS_DEVICE.name} "
+                         f"(AUTOFLASH_BEKEN_EMU_FLASH_DEVICE): this check is for the {kind.name}")
         self.suite = fault_suite
         self.instance = fault_suite.Instance(n)
         self.start_from, self.out = start, out
@@ -580,7 +589,7 @@ class Check:
         self.kind = FAMILIES[family]
         self.device = self.kind["device"]
         self.out = records.CAPTURES / "emulation/home-assistant" / f"{family}-{n}"
-        self.emulator = EMULATORS[family](n, start or self.kind["start"], self.out)
+        self.emulator = EMULATORS[family](n, start or self.kind["start"], self.out, kinds.find(self.device))
         self.ha_name, self.builder_name = f"home-assistant-check-{n}", f"esphome-check-{n}"
         self.ha: HomeAssistant | None = None
         self.builder: Builder | None = None

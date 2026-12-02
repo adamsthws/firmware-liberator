@@ -367,7 +367,21 @@ class InstanceTests(unittest.TestCase):
         # device's prep once counted as every device's.
         markers = {remote_tree.prepped("espressif", mac) for mac in ("12:34:56:e3:2d:01", "12:34:56:e3:2d:07")}
         self.assertEqual(markers, {".prepped-espressif-12-34-56-e3-2d-01", ".prepped-espressif-12-34-56-e3-2d-07"})
-        self.assertEqual(remote_tree.prepped("beken", None), ".prepped-beken")
+        self.assertEqual(remote_tree.prepped("beken", "sonoff-s61"), ".prepped-beken-sonoff-s61")
+
+    def test_a_beken_prep_is_of_the_device_given_and_marked_for_it(self):
+        """As an Espressif one: a second Beken kind's prep in one tree is
+        made too, from its rebuilt flash (emulator_check.rebuilt_flash)."""
+        _, command = self.prep()
+        self.assertIn("AUTOFLASH_BEKEN_EMU_FLASH_DEVICE=sonoff-s61 ", command)
+        self.assertNotIn("AUTOFLASH_BEKEN_EMU_FLASH=", command, "the public dump's own")
+        self.assertIn("touch .prepped-beken-sonoff-s61", command)
+        _, command = self.prep("--device", "sonoff-basic-1gs")
+        self.assertIn("AUTOFLASH_BEKEN_EMU_FLASH_DEVICE=sonoff-basic-1gs "
+                      "AUTOFLASH_BEKEN_EMU_FLASH=captures/emulation/beken/rebuilt/sonoff-basic-1gs.bin ", command)
+        self.assertIn("touch .prepped-beken-sonoff-basic-1gs", command)
+        with self.assertRaises(SystemExit), mock.patch("sys.stderr"):
+            self.prep("--device", "sonoff-s60")
 
     def test_each_family_has_a_prep(self):
         for family, command in remote_tree.PREP.items():

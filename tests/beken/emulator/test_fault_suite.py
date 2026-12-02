@@ -18,6 +18,18 @@ from tools.autoflash import names, output, run_record
 from tools.beken.emulator import fault_suite
 from tools.repo import fault_verdicts
 
+# The device's MAC, as its flash would give it: the public dump is not
+# fetched where the tests run (device_mac itself: tests/repo/test_saved_starts.py).
+_MAC = mock.patch.object(fault_suite, "device_mac", return_value=MAC)
+
+
+def setUpModule():
+    _MAC.start()
+
+
+def tearDownModule():
+    _MAC.stop()
+
 
 def happened(*items):
     """A run's events (output.EVENTS) as the tool writes them: (name, fields)."""

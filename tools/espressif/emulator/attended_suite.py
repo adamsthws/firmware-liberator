@@ -565,12 +565,12 @@ def _entries(node: Any):
 
 
 def product_of(family: str, mac: str | None) -> str:
-    """The emulated device's product model, as eWeLink lists it: the S60
-    copy's record's (as fault_suite.device_product() gives it), or the S61's."""
+    """The emulated device's product model, as eWeLink lists it: the Espressif
+    copy's record's (as fault_suite.device_product() gives it), or the Beken
+    device's kind's."""
     if family == "beken":
-        return kinds.SONOFF_S61.example_product_model
-    return ((records.read_device(mac) if mac else {}).get("product_model")
-            or kinds.SONOFF_S60.example_product_model).upper()
+        return device_of(family, mac).example_product_model
+    return str(records.read_device(mac).get("product_model") or device_of(family, mac).example_product_model).upper()
 
 
 # How long the API beside the emulator holds an `api_links` scenario's
@@ -955,17 +955,23 @@ def judged(scenario: dict[str, Any], folder: Path, code: int, recording: Path | 
 
 def saved_start(family: str, start: str, mac: str | None) -> str:
     """The saved device `start` (a scenario's) of the device a family's
-    scenarios run on, as its fault suite's prep names it (saved_starts.name):
-    an Espressif one by its kind and MAC, a Beken one by its kind."""
-    return saved_starts.name(start, device_of(family, mac), mac if family == "espressif" else None)
+    scenarios run on, as its fault suite's prep names it (saved_starts.name),
+    by its kind and MAC: an Espressif one's `mac`, a Beken one's from its
+    flash (the Beken suite's own saved())."""
+    if family == "beken":
+        from tools.beken.emulator import fault_suite as beken_suite
+        return beken_suite.saved(start).name
+    return saved_starts.name(start, device_of(family, mac), mac)
 
 
 def device_of(family: str, mac: str | None) -> kinds.Kind:
-    """The kind of device a family's scenarios run on: the S60 copy's, by its
-    record's product model, or the S61 the Beken emulator runs."""
+    """The kind of device a family's scenarios run on: the Espressif copy's,
+    by its record's product model (saved_starts.device_kind, refused where
+    that names none), or the one the Beken suite runs."""
     if family == "beken":
-        return kinds.SONOFF_S61
-    return kinds.for_account((records.read_device(mac) if mac else {}).get("product_model"), None) or kinds.SONOFF_S60
+        from tools.beken.emulator import fault_suite as beken_suite
+        return beken_suite.STATS_DEVICE
+    return saved_starts.device_kind(mac)
 
 
 def overall(verdicts: list[str]) -> str:

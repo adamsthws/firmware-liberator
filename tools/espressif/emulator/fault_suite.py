@@ -160,7 +160,7 @@ FIRST = 1
 
 def saved(name):
     """A saved starting device's name: the device's own, by its kind and MAC
-    (saved_starts.name), as the Beken suite's are by its kind. A stub run's
+    (saved_starts.name), as the Beken suite's are. A stub run's
     are kept apart from the real cloud's: their flash is the other kind
     (emu.sh), so each would be refused, or replaced, by a batch of the other."""
     return saved_starts.name(f"stub-{name}" if STUB_CLOUD else name, DEVICE, MAC)
@@ -269,10 +269,9 @@ NO_BACKUP_ROUTES = {"nobackup>sonoff"}
 
 
 def device_kind(mac):
-    """The kind of the device the emulators run copies of, by its record's product
-    model: an S60 unless that says otherwise."""
-    record = records.read_device(mac) if mac else {}
-    return kinds.for_account(record.get("product_model"), None) or kinds.SONOFF_S60
+    """The kind of the device the emulators run copies of, by its record's
+    product model; refused where that names none (saved_starts.device_kind)."""
+    return saved_starts.device_kind(mac)
 
 
 def device_copy(mac):
@@ -4722,7 +4721,8 @@ def main():
     if args.command in ("prep", "prep-update", "batch") and not args.device:
         parser.error("--device is needed: the backed-up device the emulators run copies of")
     MAC = args.device
-    DEVICE = device_kind(MAC)
+    # Without a device (list, report, found), the S60's scenarios and folders.
+    DEVICE = device_kind(MAC) if MAC else DEVICE
     # Made again for the device's chip: one made on import counted the S60's (cloud_workers).
     TUNER = Tuner()
     ROUTES = routes_for(DEVICE)

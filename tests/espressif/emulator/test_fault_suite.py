@@ -3730,12 +3730,15 @@ class DeviceRoutesTests(unittest.TestCase):
         self.assertIn("tasmota>esphome:start:legacy-v1.2.0", self.routes_of(kinds.SONOFF_S60)[1])
 
     def test_the_kind_is_the_device_records(self):
+        """Never an S60 by default: a device with no record is refused, not run as one."""
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(records, "DEVICES", Path(tmp)):
-            self.assertIs(fs.device_kind(MAC), kinds.SONOFF_S60)
+            with self.assertRaisesRegex(SystemExit, "no product model"):
+                fs.device_kind(MAC)
             records.device_dir(MAC).mkdir()
             (records.device_dir(MAC) / records.DEVICE_FILE).write_text('{"product_model": "THR320D"}', encoding="utf-8")
             self.assertIs(fs.device_kind(MAC), TH)
-        self.assertIs(fs.device_kind(None), kinds.SONOFF_S60)
+        with self.assertRaisesRegex(SystemExit, "no device"):
+            fs.device_kind(None)
 
     def suite_folder(self, record):
         """The folder a stub suite keeps its results in, for a device with `record`."""

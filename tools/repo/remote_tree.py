@@ -7,7 +7,7 @@ nor the only good copy of a device's backup lost.
 
     tools/repo/remote_tree.py HOST send NAME [REF]
     tools/repo/remote_tree.py HOST devices NAME --from DIR MAC...
-    tools/repo/remote_tree.py HOST prep NAME espressif|beken [--device MAC] [--first-instance N] [--again]
+    tools/repo/remote_tree.py HOST prep NAME espressif|beken [--device MAC|KEY] [--first-instance N] [--again]
     tools/repo/remote_tree.py HOST run NAME [--emulators N --family F] [--detach] -- COMMAND...
     tools/repo/remote_tree.py HOST fetch NAME
     tools/repo/remote_tree.py HOST remove NAME [--no-fetch]
@@ -64,7 +64,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from tools.autoflash import records  # noqa: E402
+from tools.autoflash import kinds, records  # noqa: E402
+from tools.beken.emulator import folders  # noqa: E402
 from tools.repo import emulator_instances, scenario_times  # noqa: E402
 
 # Where the trees are kept on the other machine, apart from anything else
@@ -73,26 +74,38 @@ from tools.repo import emulator_instances, scenario_times  # noqa: E402
 TREES = "autoflash-trees"
 REPO = f"{TREES}/.repo.git"
 
-# Each family's fault-suite prep, with its first instance: what saved starts
-# a batch there starts from. The Espressif suite's on the stub, needing no
-# eWeLink account; the Beken suite has none to need.
+# Each family's fault-suite prep of a device, with its first instance: what
+# saved starts a batch there starts from. The Espressif suite's on the stub,
+# needing no eWeLink account, of the device by its MAC; the Beken suite has
+# no account to need, and runs the device by its kind's key, the S61 from its
+# public dump unless another is given, any other from the flash
+# tools/repo/emulator_check.py rebuilds for it there (BEKEN_REBUILT).
 PREP = {
     "espressif": "tools/espressif/emulator/fault_suite.py --device {device} --stub-cloud "
                  "--first-instance {first} prep",
-    "beken": "tools/beken/emulator/fault_suite.py prep --first-instance {first}",
+    "beken": "AUTOFLASH_BEKEN_EMU_FLASH_DEVICE={device} {flash}"
+             "tools/beken/emulator/fault_suite.py prep --first-instance {first}",
 }
+BEKEN_PUBLIC_DUMP = kinds.SONOFF_S61
+BEKEN_REBUILT = f"{folders.REBUILT.relative_to(folders.ROOT)}/{{device}}.bin"
 # How many emulators each prep runs at once.
 PREP_EMULATORS = {"espressif": 1, "beken": 1}
 
 # A file a tree's prep made, so it is made once: for each device, whose
 # saved starts are its own (saved_starts), so a second device's prep in one
 # tree is made too.
-PREPPED = ".prepped-{family}{device}"
+PREPPED = ".prepped-{family}-{device}"
 
 
-def prepped(family: str, device: str | None) -> str:
-    """The file a tree's prep of `family`'s `device` (a MAC, or none) leaves."""
-    return PREPPED.format(family=family, device=f"-{device.replace(':', '-').lower()}" if device else "")
+def prepped(family: str, device: str) -> str:
+    """The file a tree's prep of `family`'s `device` (a MAC, or a Beken kind's key) leaves."""
+    return PREPPED.format(family=family, device=device.replace(":", "-").lower())
+
+
+def prep_command(family: str, device: str, first: int) -> str:
+    """The prep of `family`'s `device` on instances from `first` (PREP)."""
+    flash = "" if device == BEKEN_PUBLIC_DUMP.key else f"AUTOFLASH_BEKEN_EMU_FLASH={BEKEN_REBUILT.format(device=device)} "
+    return PREP[family].format(device=device, first=first, flash=flash)
 
 # What a fetch brings back of the tree's captures/emulation/, laid out as it
 # is there (rsync's filter, the first rule a path matches deciding): every
@@ -542,7 +555,8 @@ def main(argv: list[str] | None = None) -> int:
     one = commands.add_parser("prep", help="the family's saved starts, made once")
     one.add_argument("name")
     one.add_argument("family", choices=sorted(PREP))
-    one.add_argument("--device", help="espressif: the device's MAC, in the tree's captures/devices")
+    one.add_argument("--device", help="espressif: the device's MAC, in the tree's captures/devices; beken: its "
+                                      f"kind's key ({BEKEN_PUBLIC_DUMP.key} by default)")
     one.add_argument("--first-instance", type=int, metavar="N",
                      help="the emulator instance it runs on, not the first free one: clear of those another "
                           "session there uses (the suite refuses one in use)")
@@ -574,12 +588,16 @@ def main(argv: list[str] | None = None) -> int:
     elif args.command == "prep":
         if args.family == "espressif" and not args.device:
             parser.error("prep espressif needs --device MAC")
+        if args.family == "beken":
+            args.device = args.device or BEKEN_PUBLIC_DUMP.key
+            if getattr(kinds.find(args.device), "family", None) != "beken":
+                parser.error(f"prep beken's --device is a Beken device's kind's key, not {args.device}")
         marker = prepped(args.family, args.device)
         if not args.again and remote.run(f"[ -f {tree(args.name)}/{marker} ]", check=False).returncode == 0:
             print(f"{args.family} saved starts already made in {args.name} (--again to make them anew)")
             return 0
         first = args.first_instance or free(remote, args.name, args.family, PREP_EMULATORS[args.family])
-        command = PREP[args.family].format(device=args.device, first=first)
+        command = prep_command(args.family, args.device, first)
         return run(remote, args.name, f"{command} && touch {marker}", detach=False)
     elif args.command == "run":
         if not cmd:
