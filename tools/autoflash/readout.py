@@ -335,7 +335,7 @@ def end(ctx: Context, said: str, failed: bool = False) -> None:
     done = readouts(ctx)
     # Made before anything of it is said, a wait shown while it is, as a
     # conversion's report is (report.invite_report).
-    with output.working("Generating your report..."):
+    with report.generating():
         fields, devices = report_fields(done), report_devices(done)
     output.tell("")
     # How it ended, above the report, as a conversion's says: one that failed

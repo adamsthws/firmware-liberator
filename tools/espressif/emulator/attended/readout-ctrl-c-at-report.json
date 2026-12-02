@@ -1,0 +1,38 @@
+{
+ "about": "Ctrl-C as the report is put together after a readout: its notice drawn under that wait, the readout complete, the notice gone from the screen it ends on",
+ "covers": [
+  "from-sonoff",
+  "accepted",
+  "ctrl-c-at-report"
+ ],
+ "start": "fresh",
+ "hold_report": true,
+ "command": "readout",
+ "minutes": 40,
+ "answers": [
+  {
+   "when": "Generating your report",
+   "type": "\u0003",
+   "anywhere": true
+  },
+  {
+   "when": "Press Ctrl-C again within",
+   "type": "",
+   "anywhere": true,
+   "shows": [
+    "^ *Generating your report",
+    "^ *! Are you sure\\?$"
+   ]
+  }
+ ],
+ "expect": {
+  "exit": 0,
+  "shows": [
+   "^ *Readout complete!$"
+  ],
+  "gone": [
+   "Are you sure\\?",
+   "Press Ctrl-C again within"
+  ]
+ }
+}

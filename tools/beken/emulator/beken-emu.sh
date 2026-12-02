@@ -377,9 +377,7 @@ case "${1:-}" in
                            -v "$DEVICE_STATE/air:/device/air:ro" --cap-add NET_ADMIN
                            -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)"
                            -e TERM_PROGRAM -e AUTOFLASH_READOUT_URL="$readout_url" -e AUTOFLASH_EMU_SUITE
-                           # The countdown after a Ctrl-C long enough to press another in
-                           # (AUTOFLASH_EMULATOR_COUNTDOWN, the fault suite's ctrlc-countdown).
-                           -e AUTOFLASH_EMULATOR_COUNTDOWN
+                           ${TOOL_HOOKS_ENV[@]+"${TOOL_HOOKS_ENV[@]}"}
                            -e AUTOFLASH_EWELINK_API_BASE="https://$(home_network_subnet).1" --entrypoint bash)
         CONTAINER_USER=0:0 container /work/tools/beken/emulator/computer.sh "$@" ;;
     test)

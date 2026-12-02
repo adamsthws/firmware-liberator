@@ -1998,7 +1998,10 @@ part way (`again`), as you would start it again, in either chip family. The
 eWeLink sign-in is typed at its questions, in both. An answer can say what
 must be on the screen as it is typed (`"shows"`), and what must not
 (`"never"`): why the answer before it was not taken, say, which is gone again
-by the end, or a list a key was pressed to clear. An answer can also switch
+by the end, or a list a key was pressed to clear. The scenario's `expect`
+can name lines that may show as the run goes but must be gone from the
+screen it ends on (`"gone"`), such as a first Ctrl-C's notice. An answer
+can also switch
 the device off (`"power": "off"`), as if unplugged part way, switch the home
 Wi-Fi's router (`"router": "off"`, or on an S61's `"on NEW-PASSWORD"`, its
 password changed), take the computer onto the device's own network and back
@@ -2023,7 +2026,13 @@ and is kept, or have that API take offers' links in place of their files
 (`"api_links": true`), so the offer the run sends beside it goes ahead of
 the person's own readout of the device (that API holds the readout's
 `/v1/wanted` for it, up to `WANTED_AFTER_OFFER` in `attended_suite.py`: the
-tool itself sends the two in either order), or be a readout in a made-up
+tool itself sends the two in either order), or hold the wait as its report
+is put together, as it begins, until a Ctrl-C comes (`"hold_report": true`,
+`report.HOLD_REPORT`, which the tool takes only in an emulator,
+`hostsys.emulator_hook`), which is otherwise over before a key typed at it
+lands: so a Ctrl-C typed there lands in it, and its notice is seen drawn
+under the wait and gone from the screen the run ends on
+(`ctrl-c-at-report`, in every cell). Or it can be a readout in a made-up
 account the stub lists beside the device (`"account"`, one of
 `tools/ewelink/stub_cloud/accounts.py`'s): of every device (`"args":
 ["--all"]`), or of the one chosen at the menu of the account's devices

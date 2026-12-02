@@ -328,7 +328,7 @@ stub_env+=(-e AUTOFLASH_READOUT_URL="${AUTOFLASH_READOUT_URL:-}")
 # (one of this project's first builds); and the emulated device's passwords,
 # for one given one to test with, as this script's environment has them.
 ${as_you[@]+"${as_you[@]}"} -e AUTOFLASH_EMULATOR_URL="http://localhost:$PORT" -e AUTOFLASH_EMULATOR_SUDO_PASSWORD=autoflash \
-    ${stub_env[@]+"${stub_env[@]}"} ${legacy_env[@]+"${legacy_env[@]}"} -e AUTOFLASH_WIFI_SSID=PICSimLabWifi -e AUTOFLASH_EMULATOR_COUNTDOWN="${AUTOFLASH_EMULATOR_COUNTDOWN:-}" \
+    ${stub_env[@]+"${stub_env[@]}"} ${legacy_env[@]+"${legacy_env[@]}"} -e AUTOFLASH_WIFI_SSID=PICSimLabWifi ${TOOL_HOOKS_ENV[@]+"${TOOL_HOOKS_ENV[@]}"} \
     -e AUTOFLASH_EMULATOR_NO_AT_SAVE="${AUTOFLASH_EMULATOR_NO_AT_SAVE:-}" -e AUTOFLASH_EMULATOR_CLOUD_TURN="${AUTOFLASH_EMULATOR_CLOUD_TURN:-}" \
     -e AUTOFLASH_TASMOTA_PASSWORD="${AUTOFLASH_TASMOTA_PASSWORD:-}" -e AUTOFLASH_ESPHOME_OTA_PASSWORD="${AUTOFLASH_ESPHOME_OTA_PASSWORD:-}" \
     -e AUTOFLASH_ESPHOME_WEB_USER="${AUTOFLASH_ESPHOME_WEB_USER:-}" -e AUTOFLASH_ESPHOME_WEB_PASSWORD="${AUTOFLASH_ESPHOME_WEB_PASSWORD:-}" \
