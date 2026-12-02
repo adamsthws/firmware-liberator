@@ -125,6 +125,7 @@ connections can then fail with nothing wrong.
 """
 from __future__ import annotations
 
+import functools
 import json
 import os
 import queue
@@ -143,7 +144,7 @@ REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO))
 from tools.autoflash import output  # noqa: E402
 from tools.autoflash.output import CTRL_C_LOGGED  # noqa: E402
-from tools.autoflash import esphome, esphome_ota, helper_protocol, kinds, openbeken  # noqa: E402
+from tools.autoflash import esphome, esphome_ota, helper_protocol, kinds, openbeken, plans, records  # noqa: E402
 from tools.autoflash import run_record  # noqa: E402
 from tools.autoflash.routes.helper_steps import facts  # noqa: E402
 from tools.autoflash.routes import beken  # noqa: E402
@@ -160,7 +161,16 @@ BK_EMU = REPO / "tools/beken/emulator/beken-emu.sh"
 # Beken device's flash (AUTOFLASH_BEKEN_EMU_FLASH) is said by
 # AUTOFLASH_BEKEN_EMU_FLASH_DEVICE, its key, which its emulator stats are of.
 DEVICE = kinds.SONOFF_S61
-STATS_DEVICE = kinds.find(os.environ.get("AUTOFLASH_BEKEN_EMU_FLASH_DEVICE")) or DEVICE
+
+
+def suite_device() -> kinds.Kind:
+    """The kind of the device the suite runs: the one AUTOFLASH_BEKEN_EMU_FLASH_DEVICE
+    names, refused where it names none (saved_starts.device_kind), or the S61
+    of the public dump the flash is without AUTOFLASH_BEKEN_EMU_FLASH."""
+    return saved_starts.device_kind(key=os.environ.get("AUTOFLASH_BEKEN_EMU_FLASH_DEVICE") or DEVICE.key)
+
+
+STATS_DEVICE = suite_device()
 SAVED = folders.SAVED
 # Another device's results and prep logs beside the S61's, as the Espressif suite's are.
 OUT = Path(os.environ.get("AUTOFLASH_BEKEN_EMU_SUITE_DIR") or saved_starts.results(folders.SUITE, STATS_DEVICE, DEVICE))
@@ -602,9 +612,9 @@ def meter_demand(state: dict, firmware: str) -> str | None:
     (fault_verdicts.meter_demand), by the kind a run's record
     (autoflash-state.json) says it converted: one with a meter (the S61) must
     confirm the switch, one without (the Basic Gen5) has nothing to. A run that
-    stopped before it knew the kind is held to the dump's device, the S61."""
+    stopped before it knew the kind is held to the suite's device's."""
     kind = kinds.by_key((state.get("inputs") or {}).get("device_kind"))
-    return fault_verdicts.meter_demand(kind or kinds.SONOFF_S61, firmware, "beken")
+    return fault_verdicts.meter_demand(kind or STATS_DEVICE, firmware, "beken")
 
 
 class Instance:
@@ -1277,9 +1287,27 @@ STARTS = ("installer", "openbeken", "esphome", "outdated-openbeken", "outdated-e
 
 
 def saved(start: str) -> Path:
-    """Where a saved device is kept: the device's own, by its kind
-    (saved_starts.name), as the Espressif suite's are by its kind and MAC."""
-    return SAVED / saved_starts.name(start, STATS_DEVICE)
+    """Where a saved device is kept: the device's own, by its kind and MAC
+    (saved_starts.name), as the Espressif suite's are."""
+    return SAVED / saved_starts.name(start, STATS_DEVICE, device_mac())
+
+
+@functools.lru_cache(maxsize=None)
+def device_mac() -> str:
+    """The MAC of the device the suite runs, from the factory data of the flash
+    it starts from (AUTOFLASH_BEKEN_EMU_FLASH, else the public dump): what
+    tells two flashes of one kind apart, as an Espressif device's own MAC
+    does. Read once, as it never changes while the suite runs."""
+    from tools.repo import emulator_check
+    given = os.environ.get("AUTOFLASH_BEKEN_EMU_FLASH")
+    flash = Path(given) if given else folders.FIRMWARES / emulator_check.S61_DUMP[0]
+    try:
+        with open(flash, "rb") as data:
+            data.seek(records.BEKEN_REGION[0])
+            return backup.factory_mac(data.read(plans.SECTOR))
+    except (OSError, ValueError) as exc:
+        raise SystemExit(f"No MAC to name the device's saved starts by, in {flash}: {exc}. "
+                         "beken-emu.sh dump fetches the public dump.") from exc
 
 
 def start_of(route: str) -> str:
@@ -2137,7 +2165,7 @@ def record(sc: dict, outcome: dict) -> None:
 
 
 def batch(ids_file: str | None = None, first: int = 1) -> None:
-    saved_starts.refuse_named_before(SAVED, STARTS, STATS_DEVICE)
+    saved_starts.refuse_named_before(SAVED, STARTS, STATS_DEVICE, device_mac())
     every = {sc["id"]: sc for sc in scenarios()}
     wanted = scenario_times.read_ids(ids_file) if ids_file else list(every)
     earlier = fault_verdicts.latest(RESULTS)   # those run here before: a re-run's pass rate is apart (emulator_stats)

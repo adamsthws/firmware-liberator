@@ -485,8 +485,9 @@ class EveryFamilyTests(unittest.TestCase):
         self.assertIn("rerun=rerun", source)
         self.assertIn("emulator_stats.began(RESULTS,", source)
         self.assertIn("print(emulator_stats.send(RESULTS), flush=True)", source)
-        for family in attended_suite.SCENARIOS:
-            self.assertEqual(attended_suite.device_of(family, None).family, family)
+        with mock.patch.object(attended_suite.saved_starts, "device_kind", return_value=kinds.SONOFF_S60):
+            for family in attended_suite.SCENARIOS:
+                self.assertEqual(attended_suite.device_of(family, "12:34:56:ab:cd:ef").family, family)
 
     def test_every_suite_marks_the_runs_it_starts_and_every_way_in_passes_the_mark_on(self):
         from tools.autoflash import report_upload
