@@ -2403,14 +2403,18 @@ def check(instances: list[int]) -> int:
 
 
 def keep_for_saving(folder: str, names: list[str]) -> list[str]:
-    """What a saved device leaves out: its logs, power switch and buttons, its stub's
-    certificates (for its own network's router: each instance makes its own),
-    the backup B4 made (so a route that takes B4 has it to do), and of its
-    computer's copy of the checkout all but the captures its runs left."""
+    """What a saved device leaves out: its logs, power switch and buttons, the
+    control port its last boot named (device_state.CONTROL_PORT: left behind
+    by a supervisor killed outright, it would name a port gone, or another
+    emulator's), its stub's certificates (for its own network's router: each
+    instance makes its own), the backup B4 made (so a route that takes B4 has
+    it to do), and of its computer's copy of the checkout all but the captures
+    its runs left."""
     if Path(folder).name == "work":
         return [name for name in names if name != "captures"]
     return [name for name in names if name.endswith(".log")
-            or name in ("power", "buttons", "certs.part", "certs-for", "ca.crt", "leaf.crt", "leaf.key", "sonoff-backup")]
+            or name in ("power", "buttons", "control-port", "certs.part", "certs-for", "ca.crt", "leaf.crt",
+                        "leaf.key", "sonoff-backup")]
 
 
 def suite_roots() -> list[Path]:
