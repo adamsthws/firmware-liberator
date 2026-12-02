@@ -192,7 +192,7 @@ class UntilTakenTests(unittest.TestCase):
 
     def test_not_answering_again_once_restarted_it_gives_up_for_a_last_resort(self):
         refusal = UploadRefused("Not enough space")
-        with self.assertRaisesRegex(resend.GaveUp, "^ESPHome did not answer again after it was restarted\. It runs "
+        with self.assertRaisesRegex(resend.GaveUp, r"^ESPHome did not answer again after it was restarted\. It runs "
                                                    "as it did before$") as stopped:
             self.run_loop([refusal], [], back=False)
         self.assertIs(stopped.exception.__cause__, refusal)

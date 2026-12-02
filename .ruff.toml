@@ -7,6 +7,7 @@ extend-exclude = []
 select = [
     "F",        # pyflakes: undefined and unused names, broken f-strings
     "E4", "E7", "E9",  # imports, statements, syntax
+    "W605",     # an invalid escape in a string: a SyntaxWarning now, an error to come
     "B",        # bugbear: likely bugs
     "PLW1514",  # a text file opened without encoding=: Windows reads it as cp1252
 ]

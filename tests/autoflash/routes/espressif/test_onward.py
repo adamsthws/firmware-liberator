@@ -362,7 +362,7 @@ class FromTasmotaTests(HelperSentTestCase):
                 mock.patch.object(tasmota, "safeboot_up", return_value=False), \
                 mock.patch.object(tasmota.restart, "until_restarted", return_value=True), \
                 self.assertRaisesRegex(resend.GaveUp, "^Tasmota's safeboot did not answer again after it was "
-                                                      "restarted\. The device runs Tasmota's safeboot, and the "
+                                                      r"restarted\. The device runs Tasmota's safeboot, and the "
                                                       "Tasmota it holds may be partly"):
             onward.step_helper_from_tasmota(ctx)
         ctx.device.command.assert_called_once_with("Restart 1", timeout=10)
