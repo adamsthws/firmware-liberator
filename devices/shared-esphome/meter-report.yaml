@@ -9,18 +9,19 @@
 # current in turn, skipping the first reading after each switch, so each of
 # those is new every 8 s, its power every 2 s).
 #
-# By default a steady voltage, current or power is sent every 10 or 12 s, a
-# change past its delta at once, and the Energy sensor and the daily, monthly,
-# yearly and total energy every minute. A steady load then adds some 7,200 to
-# 8,600 rows a day to Home Assistant for each of the voltage, current and
-# power, where every 2 s reading would add 43,200.
+# By default a steady voltage, current or power is sent every 60 or 62 s, a
+# change past its delta at once, every reading for 12 s after a relay switches,
+# and the Energy sensor and the daily, monthly, yearly and total energy every
+# minute. A steady load then adds some 1,400 rows a day to Home Assistant for
+# each of the voltage, current and power, where every 2 s reading would add
+# 43,200.
 #
 # The deltas send a change at once, whatever the interval: a reading further
 # from the last one a delta sent than the delta is sent as it comes. They are
 # 5 W, 0.02 A and 2 V, past what a steady load's readings wander, so a steady
 # load is sent by the interval alone and a load switching on or off at once. A
-# change smaller than a delta waits for the interval: a load under 5 W
-# switching on is shown up to 12 s later. A delta of "0" sends every change,
+# change smaller than a delta waits for the interval, but for the few seconds
+# after a relay switches (below). A delta of "0" sends every change,
 # which is every reading, as real readings change in their last digits each
 # time. "1e9" is off: no real change is that large, so only the interval
 # sends. It is 1e9 rather than inf, which ESPHome 2026.10.0 accepts but turns
@@ -32,9 +33,9 @@
 # the next 4 s after the last. A reading is sent once the interval has passed
 # since the last one sent, timed from when each is handed on, so a longer
 # interval sends the first reading at or after it, every 2 s from the last:
-# 10s sends one every 10 or 12 s, 9900ms one every 10. An S61's voltage and
-# current come every 8 s, so at 10s each is sent every 16 s, the second
-# reading after the last: 8 s is under the interval, 16 s over. The power
+# 60s sends one every 60 or 62 s, 59900ms one every 60. An S61's voltage and
+# current come every 8 s, so at 60s each is sent every 64 s, the first reading
+# at or after 60 s: 56 s is under the interval, 64 s over. The power
 # factor, averaged over the interval, is sent once for each interval that has
 # a reading: one with none sends nothing, and one with only unknown readings
 # sends unknown.
@@ -59,6 +60,27 @@
 #                           the first of the meter's readings once it has
 #                           passed
 #
+# After a relay switches, every reading is sent for 12 s (meter_switch_window_ms).
+# The meter's last readings of the old state and its first of the new state
+# are often small and within a delta of each other: a CSE7766's 2 s average
+# straddling a switch off (3.3 W), a BL0937's one last pulse, then 0 W. Only
+# the first would be sent at once; the 0 W would wait for the interval, and
+# Home Assistant would show 3 W for a minute after the switch, and a load under
+# 5 W switched on would show a minute late. Each device's relay switch sets
+# meter_switched_at (below) on every state it takes, and the third branch of
+# each reading's filter sends it while millis() - meter_switched_at is under
+# the window. The reading with the switch in it comes up to 3 s after (a 2 s
+# average, its timer up to a second from the others'), the next full one up to
+# 2 s later, so 5 s. The S61's BL0937 power and the CSE7761's are read every
+# 2 s, the same. An S61's voltage and current are new every 8 s, the first
+# after a switch skipped, so the first of each with the switch in it comes up
+# to 10 s after: the window is 12 s, so a small load's current is not left
+# for the interval (apparent and reactive power are worked out from it). The
+# difference of two uint32_t millis() values is taken, so the test is right
+# across the 49-day wrap; the global starts at 0, so the first 12 s after a
+# start send every reading too (and again for 12 s once in 49 days). The power
+# factor and the energy are not changed by it.
+#
 # Each reading is sent as it is, never an average of the interval: an average
 # would land between the meter's readings, and the next change would be
 # judged against the last one sent before it, so a load switching on could
@@ -75,15 +97,24 @@
 # power, reactive power and power factor of a meter that does not hand each
 # reading over (derived-power.yaml) are worked out from the voltage, current and
 # power as sent. With the deltas at "0" they see every change. By default they
-# see each reading the interval or a delta sends, so a load switching on by
-# less than a delta is seen up to an interval late.
+# see each reading the interval, a delta or a switch sends, so a load changing
+# by less than a delta, with no switch, is seen up to an interval late.
 #
 # Changing these changes no entity's name, so Home Assistant keeps their
 # history.
 
 substitutions:
-  meter_report_interval: 10s
+  meter_report_interval: 60s
   power_report_delta: "5"
   current_report_delta: "0.02"
   voltage_report_delta: "2"
   energy_report_interval: 60s
+  # Not for changing: how long after a relay switches every reading is sent.
+  meter_switch_window_ms: "12000"
+
+globals:
+  # When a relay of the device last took a state (millis()); each relay switch
+  # of the device sets it.
+  - id: meter_switched_at
+    type: uint32_t
+    initial_value: "0"

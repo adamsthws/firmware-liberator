@@ -217,6 +217,10 @@ switch:
     platform: gpio
     name: "Relay"
     pin: GPIO4
+    # Every reading is sent for a few seconds after a switch
+    # (devices/shared-esphome/meter-report.yaml).
+    on_state:
+      - lambda: id(meter_switched_at) = millis();
 
 binary_sensor:
   - platform: gpio
@@ -262,6 +266,9 @@ sensor:
         - or:
             - throttle: ${meter_report_interval}
             - delta: ${current_report_delta}
+            - lambda: |-
+                if (millis() - id(meter_switched_at) < ${meter_switch_window_ms}) return x;
+                return {};
     voltage:
       name: "Voltage"
       id: voltage
@@ -276,6 +283,9 @@ sensor:
         - or:
             - throttle: ${meter_report_interval}
             - delta: ${voltage_report_delta}
+            - lambda: |-
+                if (millis() - id(meter_switched_at) < ${meter_switch_window_ms}) return x;
+                return {};
     power:
       name: "Power"
       id: power
@@ -297,6 +307,9 @@ sensor:
         - or:
             - throttle: ${meter_report_interval}
             - delta: ${power_report_delta}
+            - lambda: |-
+                if (millis() - id(meter_switched_at) < ${meter_switch_window_ms}) return x;
+                return {};
     # Energy since boot (Wh), from the meter's own pulses, which stay right at
     # loads too small for the power reading. Each increase is calibrated as
     # the power it was drawn at; the energy totals add each

@@ -468,9 +468,11 @@ check.
   Home Assistant recorded each reading about once a second, some 300,000 rows
   a day for one device
   ([#29](https://github.com/adamsthws/firmware-liberator/issues/29)). By
-  default a steady reading is now sent every 10 or 12 seconds (an S61's
-  voltage and current, new every 8, every 16), a change past 5 W, 0.02 A or 2
-  V at once, and the energy every minute. To get every 2-second reading back,
+  default a steady reading is now sent every 60 or 62 seconds (an S61's
+  voltage and current, new every 8, every 64), a change past 5 W, 0.02 A or 2
+  V at once, every reading for 12 seconds after the relay switches (so a
+  switch, and the last small reading and the 0 W after a switch off, show
+  within seconds), and the energy every minute. To get every 2-second reading back,
   set `meter_report_interval: 1s` and the three deltas to `"1e9"`. Every
   meter is now read every 2 seconds, so every device behaves alike: the S60's
   and POW Elite's readings, sent every second before, are each an average

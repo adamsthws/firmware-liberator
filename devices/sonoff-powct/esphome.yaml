@@ -75,6 +75,10 @@ switch:
     platform: gpio
     name: "Relay"
     pin: GPIO21
+    # Every reading is sent for a few seconds after a switch
+    # (devices/shared-esphome/meter-report.yaml).
+    on_state:
+      - lambda: id(meter_switched_at) = millis();
     on_turn_on:
       - output.turn_on: relay_led
     on_turn_off:
@@ -124,6 +128,9 @@ sensor:
         - or:
             - throttle: ${meter_report_interval}
             - delta: ${current_report_delta}
+            - lambda: |-
+                if (millis() - id(meter_switched_at) < ${meter_switch_window_ms}) return x;
+                return {};
     voltage:
       name: "Voltage"
       id: voltage
@@ -131,6 +138,9 @@ sensor:
         - or:
             - throttle: ${meter_report_interval}
             - delta: ${voltage_report_delta}
+            - lambda: |-
+                if (millis() - id(meter_switched_at) < ${meter_switch_window_ms}) return x;
+                return {};
     active_power_1:
       name: "Power"
       id: power
@@ -144,6 +154,9 @@ sensor:
         - or:
             - throttle: ${meter_report_interval}
             - delta: ${power_report_delta}
+            - lambda: |-
+                if (millis() - id(meter_switched_at) < ${meter_switch_window_ms}) return x;
+                return {};
 
   # Every reading of the power, sent or not, for the energy below to add up
   # (devices/shared-esphome/meter-report.yaml). Nothing publishes them:
