@@ -86,7 +86,7 @@ substitutions:
   name: esphome-abcdef
   friendly_name: esphome abcdef
   meter_report_interval: 30s
-  energy_report_interval: 60s
+  energy_report_interval: 300s
 packages:
   liberator.sonoff-s60: github://adamsthws/firmware-liberator/devices/sonoff-s60/esphome.yaml@v2.3.0
 esphome:
@@ -131,41 +131,54 @@ switch:
 ### Sending meter readings less often
 
 Every device with a meter reads it every 2 seconds (an S61's voltage and
-current each every 8, as its meter measures them in turn) and sends its
-voltage, current and power each time, whether or not they changed, and Home
-Assistant records each: over a hundred thousand rows a day for one device.
-Those readings sit inside the meter's own entry in the config, where `!extend`
-cannot reach them, so the config takes these in your `substitutions:` instead,
-as the example above sets them. Only a config from release 4.0.0 on reads them,
-so on an earlier one change the `@v` in `packages:` too
-([Taking a fix](#taking-a-fix)). Their defaults, in
-[`meter-report.yaml`](../devices/shared-esphome/meter-report.yaml), send each
-reading as it is read, every 2 seconds, with the deltas off; `Energy` every 6
-seconds; and the daily, monthly, yearly and total energy every 5 seconds.
-The interval alone sends less often: the deltas are optional, and only add to
-it.
+current each every 8, as its meter measures them in turn). Home Assistant
+records each reading sent, so sending each one adds 43,200 rows a day for each
+of the voltage, current and power. Those readings sit inside the meter's own
+entry in the config, where `!extend` cannot reach them, so the config takes
+these in your `substitutions:` instead, as the example above sets them. Only a
+config from release 4.0.0 on reads them, so on an earlier one change the `@v` in
+`packages:` too ([Taking a fix](#taking-a-fix)).
 
-| Substitution | What it does |
-|---|---|
-| `meter_report_interval` | How long a voltage, current or power goes unsent: the first reading once this long has passed since the last one it sent. A change the delta sends in between does not start it again. The power factor sent is the average over it. `1s` by default, under the meter's 2 seconds, so every reading is sent, even one that comes up to about a tenth of a second early. A longer interval sends the first reading once it has passed, so `10s` sends one every 10 or 12 seconds, and `9900ms` one every 10. |
-| `power_report_delta` | A power that has moved further than this from the last one sent is sent at once, in W (VA and var for apparent and reactive power). `"1e9"` by default, which is off: only the interval sends. `"0"` sends every change. |
-| `current_report_delta` | The same for a current, in A. Off by default, as `power_report_delta` is. |
-| `voltage_report_delta` | The same for the voltage, in V. Off by default. |
-| `energy_report_interval` | How often `Energy` and the daily, monthly, yearly and total energy are sent. The totals still count every reading, so a restart loses none not yet sent. `Energy` is sent with the first 2-second reading once this has passed: every 6 seconds with `5s`. |
+Their defaults, in
+[`meter-report.yaml`](../devices/shared-esphome/meter-report.yaml), send a
+steady voltage, current or power every 10 or 12 seconds (an S61's voltage and
+current, new every 8 seconds, every 16), a change past its delta at once, and
+the energy every minute. That is some 7,200 to 8,600 rows a day for each of the
+voltage, current and power, and a load switching on or off is still sent as it
+happens.
 
-With only the interval set, as in the example, a steady load sends each reading
-every 30 or 32 seconds, and a load switching on or off is sent up to 32 seconds
-late. A delta sends any change past it at once, between those readings. Each
-reading sent is one the meter gave, never an average over the interval, and
-with a delta set it stays within twice that delta of the meter's last. The overload switches the relay off on every
-2-second reading (on an S60 or POW Elite, the average of the meter's readings
-over those 2 seconds), sent or not, so these settings do not delay it. A POWCT
-or Dual R3, whose meter counts no energy of its own, works its energy out from
-every 2-second reading of the power too, sent or not, so its energy is the same
-at any interval. The apparent power, reactive power and power factor an adopted
-device works out are the one exception: they are worked out from the voltage,
-current and power as sent, so a load switching on is seen by them up to an
-interval late, unless a delta sends it at once.
+| Substitution | Default | What it does |
+|---|---|---|
+| `meter_report_interval` | `10s` | How long a voltage, current or power goes unsent: the first reading once this long has passed since the last one it sent. A change a delta sends in between does not start it again. The power factor sent is the average over it. Readings come every 2 seconds, so `10s` sends one every 10 or 12 seconds, and `9900ms` one every 10. |
+| `power_report_delta` | `"5"` | A power that has moved further than this from the last one a delta sent is sent at once, in W (VA and var for apparent and reactive power). |
+| `current_report_delta` | `"0.02"` | The same for a current, in A. |
+| `voltage_report_delta` | `"2"` | The same for the voltage, in V. |
+| `energy_report_interval` | `60s` | How often `Energy` and the daily, monthly, yearly and total energy are sent. The totals still count every reading, so a restart loses none not yet sent. `Energy` is sent with the first 2-second reading once this has passed: every 60 or 62 seconds. |
+
+To get every 2-second reading back, set `meter_report_interval: 1s`, under the
+meter's 2 seconds, and `power_report_delta`, `current_report_delta` and
+`voltage_report_delta` each to `"1e9"`, which turns a delta off: no meter
+reaches a change that large.
+
+A delta of `"0"` sends every change, which is every reading, as the last digits
+of a real reading change each time. Raise the deltas, or the interval, to send
+less: with only `meter_report_interval: 30s` set, a steady load sends each
+reading every 30 or 32 seconds, and a change past a delta still goes at once.
+A change smaller than a delta waits for the interval: a lamp of under 5 W
+switched on is shown up to 12 seconds later, and a load switching off can leave
+a last power of under 5 W shown for as long. Each reading sent is one the
+meter gave, never an average over the interval, and stays within twice its
+delta of the meter's last.
+
+The overload switches the relay off on every 2-second reading (on an S60 or
+POW Elite, the average of the meter's readings over those 2 seconds), sent or
+not, so these settings do not delay it. A POWCT or Dual R3, whose meter counts
+no energy of its own, works its energy out from every 2-second reading of the
+power too, sent or not, so its energy is the same at any interval. The
+apparent power, reactive power and power factor an adopted device works out are
+the one exception: they are worked out from the voltage, current and power as
+sent, so a load switching on by less than a delta is seen by them up to an
+interval late.
 Every entity keeps its name, so Home Assistant keeps its history.
 
 Your changes stay when you move to a newer release. If one of them refers to

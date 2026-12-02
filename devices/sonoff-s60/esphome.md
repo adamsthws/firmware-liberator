@@ -57,11 +57,11 @@ calibrated the same way. `Daily energy`, `Monthly energy`, `Yearly energy` and
 kept through restarts and updates, including from an earlier build. The first
 three start again at midnight, on the first of the month and on 1 January.
 
-It reads its meter every 2 seconds, as every device with a meter does, and
-sends its voltage, current and power each time, whether or not they changed,
-the average of the meter's 40 readings in those 2 seconds; `Energy` every 6
-seconds; and the daily, monthly, yearly and total energy every 5 seconds. You
-can send them less often from
+It reads its meter every 2 seconds, as every device with a meter does, each
+reading the average of the meter's 40 readings in those 2 seconds. By default
+it sends a steady voltage, current and power every 10 or 12 seconds, a change
+past 5 W, 0.02 A or 2 V at once, `Energy` and the daily, monthly, yearly and
+total energy every minute. You can send them more or less often from
 your own config
 ([how](../../docs/home-assistant-adoption.md#sending-meter-readings-less-often)).
 

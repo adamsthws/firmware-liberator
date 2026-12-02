@@ -17,7 +17,10 @@ through `autoflash_calibration`, nine numbers) or `missing`. Apparent power,
 reactive power and the power factor are worked out every 2 s from the last
 voltage, current and power; its meter gives voltage and current in turn, each
 every 8 s where an S60's are every 2 s, so they follow a changed load up to 6 s
-later.
+later. By default a steady voltage and current are sent every 16 s, then,
+where an S60's are every 10 or 12 s: each is new every 8 s, under the 10 s
+interval, so every second reading is the one sent. A change past 0.02 A or 2 V
+is sent at once.
 
 ## Adopted into Home Assistant
 
