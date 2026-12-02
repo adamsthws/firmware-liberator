@@ -62,7 +62,9 @@ class WeakSignalTests(unittest.TestCase):
         # Tasmota rejoins the access point it joined last however it starts;
         # only ESPHome is known to choose the strongest.
         said = {firmware: " ".join(move) for firmware, move in join.WEAK_SIGNAL_MOVE.items()}
-        for advice in ("tasmota", "tasmota-rejoined", "tasmota-unseen"):
+        tasmota = [advice for advice in said if advice.startswith("tasmota")]
+        self.assertEqual(len(tasmota), 5)
+        for advice in tasmota:
             self.assertNotIn("switch it off and on", said[advice])
         for firmware in ("esphome", "sonoff", "openbeken"):
             self.assertIn("switch it off and on", said[firmware])
@@ -103,6 +105,15 @@ class WeakSignalTests(unittest.TestCase):
         self.assertEqual(self.advice(join.Rejoined(None, "tasmota-unseen")),
                          list(join.WEAK_SIGNAL_MOVE["tasmota-unseen"]))
         self.assertEqual(self.advice(join.Rejoined(None, "tasmota")), list(join.WEAK_SIGNAL_MOVE["tasmota"]))
+
+    def test_not_seen_back_or_not_set_to_rejoin_it_never_says_the_tool_restarts_it_to(self):
+        # Restarted but not seen back, or not restarted as Tasmota did not
+        # confirm SetOption56: the generic promise of a restart would mislead.
+        for advice in ("tasmota-not-back", "tasmota-unconfirmed"):
+            with self.subTest(advice):
+                said = self.advice(join.Rejoined(None, advice))
+                self.assertEqual(said, list(join.WEAK_SIGNAL_MOVE[advice]))
+                self.assertNotIn("the tool restarts it", " ".join(said))
 
     def test_the_advice_starts_alike_whatever_the_firmware(self):
         # Held once: WEAK_SIGNAL_NEARER.

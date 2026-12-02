@@ -371,14 +371,69 @@ class RebootDetectionTests(unittest.TestCase):
         with self.assertRaises(DeviceError):
             self.settled(same_boot, clock, started_at="#1")
 
-    def test_with_nothing_to_go_on_only_going_away_is_a_restart(self):
+    def test_with_nothing_to_go_on_a_blip_is_not_a_restart(self):
+        # No boot nor uptime from before: one look lost is as often the
+        # network, and its uptime, read after, says it never restarted.
         clock = self.Clock()
         never_away = self.answering(clock, uptime=lambda waited: 600)
         with self.assertRaises(DeviceError):
             self.settled(never_away, clock)
+        for offline in ({3.0}, {3.0, 6.0}):
+            with self.subTest(offline=offline):
+                clock = self.Clock()
+                blip = self.answering(clock, offline=offline, uptime=lambda waited: 600 + int(waited))
+                with self.assertRaises(DeviceError):
+                    self.settled(blip, clock)
+
+    def test_with_nothing_to_go_on_an_uptime_younger_than_the_wait_is_a_restart(self):
         clock = self.Clock()
-        away_once = self.answering(clock, offline={3.0}, uptime=lambda waited: 600)
-        self.assertEqual(self.settled(away_once, clock), 10.0)
+        restarted = self.answering(clock, offline={3.0, 6.0}, uptime=lambda waited: 600 if waited < 3 else 1)
+        self.assertEqual(self.settled(restarted, clock), 13.0)
+
+    def test_with_nothing_to_go_on_a_young_device_is_not_taken_for_restarted(self):
+        # Started a moment before the wait: its uptime low, but no lower than
+        # the wait says.
+        clock = self.Clock()
+        young = self.answering(clock, uptime=lambda waited: 5 + int(waited))
+        with self.assertRaises(DeviceError):
+            self.settled(young, clock)
+
+    def test_saying_no_uptime_only_going_away_a_while_is_a_restart(self):
+        # Nothing else to tell it by: GONE_AFTER looks missed in a row, then
+        # an answer; one look missed is not.
+        clock = self.Clock()
+        away_once = self.answering(clock, offline={3.0}, uptime=lambda waited: None)
+        with self.assertRaises(DeviceError):
+            self.settled(away_once, clock)
+        clock = self.Clock()
+        away_a_while = self.answering(clock, offline={3.0, 6.0}, uptime=lambda waited: None)
+        self.assertEqual(self.settled(away_a_while, clock), 13.0)
+
+    def test_with_its_time_to_go_one_that_never_went_is_given_up(self):
+        # Every look answered on the boot it was on: given up `within` in.
+        clock = self.Clock()
+        same_boot = self.answering(clock, boot=lambda waited: "#1", uptime=lambda waited: 300 + int(waited))
+        with self.assertRaisesRegex(DeviceError, "same boot"):
+            self.settled(same_boot, clock, started_at="#1", before=300, within=30)
+        self.assertEqual(clock.now, 1030.0)
+
+    def test_with_its_time_to_go_one_that_went_is_waited_for_back(self):
+        clock = self.Clock()
+        late = self.answering(clock, offline={12.0}, boot=lambda waited: "#1" if waited < 45 else "#2",
+                              uptime=lambda waited: 300 + int(waited) if waited < 45 else 1)
+        self.assertEqual(self.settled(late, clock, started_at="#1", before=300, within=30), 49.0)
+
+    def test_a_password_asked_for_is_said_at_once(self):
+        # Waiting brings no password: NeedsPassword, not the whole wait.
+        clock = self.Clock()
+
+        class Fake(Device):
+            def boot(self, timeout=None):
+                raise device.NeedsPassword(self.host, False)
+
+        with self.assertRaises(device.NeedsPassword):
+            self.wait_on_clock(Fake("10.0.0.5"), clock, started_at="#1", before=300)
+        self.assertEqual(clock.now, 1003.0)
 
     def test_an_answer_without_its_boot_is_neither_gone_nor_restarted(self):
         # A refusal, say: it answered, so it did not go.

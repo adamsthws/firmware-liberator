@@ -44,12 +44,18 @@ WEAK_SIGNAL_MOVE = {
     # (routes/espressif/tasmota.py, SCAN_AT_START): switching it off and on
     # gains nothing. Run again, the tool restarts it to join the strongest,
     # where Tasmota's own scan finds your Wi-Fi (tasmota.rejoin) - said so
-    # where it was not asked to rejoin, or did not say what came of it.
+    # where it was not asked to rejoin, or stopped answering before it was.
     "tasmota": ("then run this again: the tool restarts it to join the strongest,",
                 "unless your Wi-Fi's name is hidden."),
     # Still weak once restarted onto the strongest it finds.
     "tasmota-rejoined": ("then run this again. It is on the strongest access point it finds:",
                          "Tasmota was just restarted to join it."),
+    # Restarted to join the strongest, but not seen back in time.
+    "tasmota-not-back": ("then run this again. Tasmota was restarted to join the strongest,",
+                         "but did not answer again in time."),
+    # Not restarted, as Tasmota did not say it would scan as it starts.
+    "tasmota-unconfirmed": ("then run this again. Tasmota did not confirm it would join the",
+                            "strongest access point as it starts, so it was not restarted."),
     # Not restarted, as its own scan does not show the network.
     "tasmota-unseen": ("then run this again. Tasmota keeps to the access point it joined last,",
                        "and as its own scan does not show your Wi-Fi (a hidden name, say),",
