@@ -292,14 +292,13 @@ class FromTasmotaTests(SonoffBackTestCase):
         def command(cmnd, **_kwargs):
             if signal is None:
                 return {"Command": "Unknown"}
-            if cmnd == "Status 11":
-                return {"StatusSTS": {"Wifi": {"SSId": ssid, "Signal": signal}}}
             if cmnd.startswith("SetOption56"):
                 return {"SetOption56": "OFF"}
             if cmnd.startswith("WifiScan"):
                 return {"WiFiScan": {f"NET{n}": {"SSId": name} for n, name in enumerate(scan, 1)}}
             return {}
         self.ctx.device.command.side_effect = command
+        self.ctx.device.wifi_status.return_value = {} if signal is None else {"SSId": ssid, "Signal": signal}
 
     def test_the_signal_tasmota_reports_is_read_before_anything_is_sent(self):
         # As the Espressif route's L2 reads it (tasmota.signal_leaving).
@@ -313,7 +312,8 @@ class FromTasmotaTests(SonoffBackTestCase):
     def test_a_weak_signal_is_read_again_once_tasmota_has_rejoined(self):
         # It stays on the access point it joined, however far (issue #26).
         self.answering(-89)
-        with mock.patch.object(sonoff.espressif_tasmota, "rejoin", return_value=-61) as rejoined, \
+        with mock.patch.object(sonoff.espressif_tasmota, "rejoin",
+                               return_value=join.Rejoined(-61, "tasmota-rejoined")) as rejoined, \
                 mock.patch.object(join.prompts, "ask_yes_no") as asked:
             self.assertEqual(sonoff.step_helper_from_tasmota(self.ctx)["signal_dbm"], -61)
         rejoined.assert_called_once_with(self.ctx)

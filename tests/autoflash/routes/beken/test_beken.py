@@ -104,7 +104,7 @@ def a_context(tmp, **inputs):
                            ewelink_env=lambda: {"EWELINK_PASSWORD": "pw"}, ewelink=mock.sentinel.account, account_device=None,
                            account_devices=lambda: None,
                            # OpenBeken answering Tasmota's Status 11, its Wi-Fi signal in it.
-                           device=SimpleNamespace(command=lambda cmd: {"StatusSTS": {"Wifi": {"Signal": -60}}}))
+                           device=SimpleNamespace(wifi_status=lambda: {"Signal": -60}))
 
 
 if __name__ == "__main__":

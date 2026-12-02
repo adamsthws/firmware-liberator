@@ -24,17 +24,17 @@ class WifiFromDeviceTests(unittest.TestCase):
         from tools.autoflash.device import DeviceError
         from tools.autoflash import tasmota_settings as ts
 
-        def command(name, **kwargs):
+        def wifi_status():
             if fail == "command":
                 raise DeviceError("no answer")
-            return {"StatusSTS": {"Wifi": {"SSId": connected} if connected else {}}}
+            return {"SSId": connected} if connected else {}
 
         def download_settings(**kwargs):
             if fail == "download":
                 raise OSError("refused")
             return ts.encode_backup(self.record if backup is None else backup)
 
-        device = SimpleNamespace(command=command, download_settings=download_settings)
+        device = SimpleNamespace(wifi_status=wifi_status, download_settings=download_settings)
         return SimpleNamespace(device=device, args=SimpleNamespace(wifi=forced),
                                state=SimpleNamespace(input={"device_kind": "sonoff-s60"}.get))
 
@@ -83,16 +83,16 @@ class WifiFromDeviceTests(unittest.TestCase):
                                 (wifi.WIFI_READ_TRIES - 1, ("Home-2G", "a good password")),   # the last try
                                 (wifi.WIFI_READ_TRIES, None)):
             ctx = self.ctx()
-            answers = ctx.device.command
+            answers = ctx.device.wifi_status
             left = [drops]
 
-            def command(name, **kwargs):
+            def wifi_status():
                 if left[0]:
                     left[0] -= 1
                     raise urllib.error.URLError("timed out")
-                return answers(name, **kwargs)
+                return answers()
 
-            ctx.device.command = command
+            ctx.device.wifi_status = wifi_status
             ctx.device.wait_reachable = mock.Mock()
             with mock.patch.object(output, "say"):
                 self.assertEqual(wifi.read_wifi_from_device(ctx), expected, drops)

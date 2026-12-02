@@ -629,9 +629,11 @@ it itself at a weak reading, set for that start to scan for the strongest
 the signal again before you are asked. A Tasmota set so joins only a network
 its scan finds, and that scan leaves out a hidden one, so the tool first asks
 Tasmota for a scan of its own: where your Wi-Fi is not in it, Tasmota is not
-restarted, and you are asked as for any other firmware. Where the tool turned
-the setting on for that restart it turns it off again once Tasmota answers;
-if it cannot, it says so. The Tasmota the tool
+restarted, and you are asked as for any other firmware, the message saying
+why. Still weak once Tasmota has joined the strongest, the message says that
+only moving it helps. Where the tool turned the setting on for that restart,
+or may have, Tasmota not saying once it was set, it turns it off again once
+Tasmota answers; if it cannot, it says so. The Tasmota the tool
 installs keeps that setting on where its scan finds your Wi-Fi
 ([technical details](technical-details.md#joining-the-strongest-access-point)).
 

@@ -122,21 +122,20 @@ def restart(host: str) -> bool:
 def restart_tasmota(device: Device, running: str = "tasmota", wait: float | None = None,
                     saying: str = "") -> bool:
     """Tasmota (or its safeboot) on `device` restarted, answering again within
-    `wait` seconds (BACK_WAIT), wherever it is then (Device.wait_reachable): whether it
-    was. Its restart is told by its boot (until_restarted), which one back
-    within seconds cannot hide. `saying`: what the screen says of it."""
+    `wait` seconds (BACK_WAIT), wherever it is then: whether it was. Its
+    restart is told by its boot (until_restarted), which one back within
+    seconds cannot hide. `saying`: what the screen says of it."""
+    # Restarted with SCAN_AT_START on (routes/espressif/tasmota.py), Tasmota
+    # joins only a network its start-up scan finds, and no scan is made here
+    # first: one whose network has been hidden since is lost at its next
+    # power cut, whatever this does; the tool turns the option on only where
+    # the network shows (scan_at_start); and a scan would add up to SCAN_WAIT
+    # to every restart.
     boot = boot_of(device)
     if not ask(device.host, running, device):
         return False
     output.say(saying or f"    Restarting the device ({detect.NAMES.get(running, running)})...")
-    if not until_restarted(device, boot):
-        output.log_only(f"    It still answered {GONE_WITHIN:.0f}s after it said it would restart.")
-        return False
-    try:
-        device.wait_reachable(timeout=BACK_WAIT if wait is None else wait)
-    except DeviceError:
-        return False
-    return True
+    return until_restarted(device, boot, back=BACK_WAIT if wait is None else wait)
 
 
 def back_within(answers: Callable[[], bool]) -> bool:
@@ -163,19 +162,43 @@ def boot_of(device: Device) -> Boot:
         return None, None
 
 
-def until_restarted(device: Device, boot: Boot, within: float = GONE_WITHIN) -> bool:
-    """Wait for a Tasmota asked to restart to have: gone (until_gone), or
-    answering on another boot than `boot` (Device.boot_changed) - back
-    within seconds, as one restarted with nothing to undo is, it can answer
-    at both of two looks. Whether it did within `within` seconds."""
+def until_restarted(device: Device, boot: Boot, within: float = GONE_WITHIN,
+                    back: float | None = BACK_WAIT) -> bool:
+    """Wait for a Tasmota asked to restart to answer again, within `within`
+    seconds to go and `back` to answer, wherever it is then: whether it did.
+    Where `boot` says which boot it was on, only another boot counts
+    (Device.wait_for_reboot) - one back within seconds answers at every look,
+    and two looks lost on the same boot are a Wi-Fi blip, not a restart.
+    Where it does not, its going (until_gone, or an uptime shorter than the
+    wait) and answering again. With `back` None, only until it has gone or
+    answers on another boot: for a caller that waits for it back on its own
+    terms (restart_after_upload), which a blip taken for a restart costs no
+    more than a look."""
+    if back is not None and boot != (None, None):
+        try:
+            device.wait_for_reboot(timeout=within + back, settle=0, started_at=boot[0], before=boot[1])
+            return True
+        except DeviceError:
+            output.log_only(f"    It was not seen on another boot within {within + back:.0f}s of being asked "
+                            "to restart.")
+            return False
     since = time.monotonic()
 
     def restarted() -> bool:
         try:
-            return device.boot_changed(since, *boot)
+            return device.boot_changed(since, *boot, timeout=2.0)
         except (DeviceError, OSError):
             return False   # going as it was asked: its looks say
-    return until_gone(lambda: device.reachable(timeout=2.0), within, restarted)
+    if not until_gone(lambda: device.reachable(timeout=2.0), within, restarted):
+        output.log_only(f"    It still answered {within:.0f}s after it said it would restart.")
+        return False
+    if back is None:
+        return True
+    try:
+        device.wait_reachable(timeout=back)
+    except DeviceError:
+        return False
+    return True
 
 
 def until_gone(answers: Callable[[], bool], within: float = GONE_WITHIN,

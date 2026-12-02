@@ -59,7 +59,7 @@ class OnwardTests(unittest.TestCase):
         order = []
         with tempfile.TemporaryDirectory() as tmp:
             ctx = a_context(tmp, device_ip="192.0.2.50", firmware="esphome", source="openbeken")
-            ctx.device = SimpleNamespace(command=lambda cmd: {"StatusSTS": {"Wifi": {"Signal": -85}}})
+            ctx.device = SimpleNamespace(wifi_status=lambda: {"Signal": -85})
             with mock.patch.object(onward.join, "warn_if_weak_signal",
                                    side_effect=lambda ctx, signal, then, firmware: order.append(("weak?", signal, firmware))), \
                     mock.patch.object(onward.handover, "consent_to_leave",

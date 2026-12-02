@@ -217,6 +217,9 @@ class HeldRequestTests(unittest.TestCase):
             Device(f"127.0.0.1:{server.server_address[1]}")._get("/cm", {}, timeout=5)
 
 
+OFFLINE = urllib.error.URLError("timed out")
+
+
 class RebootDetectionTests(unittest.TestCase):
     """A restart soon after another must still be seen - the D4 hang."""
 
@@ -224,19 +227,11 @@ class RebootDetectionTests(unittest.TestCase):
         """Answers like a device that reboots once, after `polls_until_reboot`."""
 
         def __init__(self, uptime_before, uptime_after, reboots=True):
-            from tools.autoflash.device import Device
-
             outer = self
 
             class Fake(Device):
-                def reachable(self, timeout=3.0):
-                    return True
-
-                def started_at(self):
-                    return outer.marker()
-
-                def uptime_seconds(self):
-                    return outer.uptime()
+                def boot(self, timeout=None):
+                    return outer.marker(), outer.uptime()
 
             self.device = Fake("10.0.0.5")
             self.polls = 0
@@ -266,7 +261,6 @@ class RebootDetectionTests(unittest.TestCase):
         self.wait(client, started_at="2026-10-06T13:25:45#2", before=15)
 
     def test_no_restart_is_not_mistaken_for_one_just_because_uptime_is_low(self):
-        from tools.autoflash.device import DeviceError
         client = self.Rebooting(uptime_before=15, uptime_after=0, reboots=False)
         with self.assertRaises(DeviceError):
             self.wait(client, started_at="2026-10-06T13:25:45#2")
@@ -292,38 +286,26 @@ class RebootDetectionTests(unittest.TestCase):
         # F4's Reset 4 at 10s of uptime, just as Tasmota counted the boot: with
         # no clock both boots read "#1", and the request the restart cut off
         # held the first answer back until the new boot was 14s up.
-        from tools.autoflash.device import Device
         clock = self.Clock()
         start, restart = clock.now, clock.now + 3.2
 
         class Fake(Device):
-            def reachable(self, timeout=3.0):
-                return not restart <= clock.now < restart + 12
-
-            def started_at(self):
-                return "#1"
-
-            def uptime_seconds(self):
+            def boot(self, timeout=None):
+                if restart <= clock.now < restart + 12:
+                    raise OFFLINE
                 if clock.now < restart:
-                    return 10 + int(clock.now - start)
-                return int(clock.now - restart)
+                    return "#1", 10 + int(clock.now - start)
+                return "#1", int(clock.now - restart)
 
         self.wait_on_clock(Fake("10.0.0.5"), clock, started_at="#1", before=10)
 
     def test_a_device_with_no_clock_that_does_not_restart_is_still_waited_for(self):
-        from tools.autoflash.device import Device, DeviceError
         clock = self.Clock()
         start = clock.now
 
         class Fake(Device):
-            def reachable(self, timeout=3.0):
-                return True
-
-            def started_at(self):
-                return "#1"
-
-            def uptime_seconds(self):
-                return 10 + int(clock.now - start)
+            def boot(self, timeout=None):
+                return "#1", 10 + int(clock.now - start)
 
         with self.assertRaises(DeviceError):
             self.wait_on_clock(Fake("10.0.0.5"), clock, started_at="#1", before=10)
@@ -331,21 +313,21 @@ class RebootDetectionTests(unittest.TestCase):
     def answering(self, clock, *, offline=(), boot=None, uptime):
         """A device answering on `clock`: not at the seconds in `offline`, its
         boot `boot` (a function of the seconds waited, or None for no answer),
-        its uptime `uptime` of them."""
-        from tools.autoflash.device import Device
+        its uptime `uptime` of them; and the requests it was sent."""
         start = clock.now
+        asked = []
 
         class Fake(Device):
-            def reachable(self, timeout=3.0):
-                return clock.now - start not in offline
+            def boot(self, timeout=None):
+                asked.append(timeout)
+                waited = clock.now - start
+                if waited in offline:
+                    raise OFFLINE
+                return (boot(waited) if boot else None), uptime(waited)
 
-            def started_at(self):
-                return boot(clock.now - start) if boot else None
-
-            def uptime_seconds(self):
-                return uptime(clock.now - start)
-
-        return Fake("10.0.0.5")
+        device = Fake("10.0.0.5")
+        device.asked = asked
+        return device
 
     def settled(self, client, clock, **kwargs):
         import tools.autoflash.device as device_module
@@ -364,15 +346,32 @@ class RebootDetectionTests(unittest.TestCase):
         clock_went_back = self.answering(clock, uptime=lambda waited: 5)
         self.assertEqual(self.settled(clock_went_back, clock, before=10), 7.0)
 
+    def test_each_look_is_one_request_never_waited_on(self):
+        # Its boot and uptime from one Status 1 (Device.boot), asked within
+        # the look's 2 s: started_at's wait for a boot to be counted would
+        # stretch every look by up to BOOT_COUNTED_AFTER.
+        clock = self.Clock()
+        same_boot = self.answering(clock, boot=lambda waited: "#1", uptime=lambda waited: 300 + int(waited))
+        with self.assertRaises(DeviceError):
+            self.settled(same_boot, clock, started_at="#1", before=300)
+        self.assertEqual(same_boot.asked, [2.0] * 20)
+        self.assertEqual(clock.now, 1060.0)
+
+    def test_looks_missed_on_the_same_boot_are_not_a_restart(self):
+        # Two looks lost in a row - a Wi-Fi blip - then the same boot again.
+        clock = self.Clock()
+        blip = self.answering(clock, offline={3.0, 6.0}, boot=lambda waited: "#1",
+                              uptime=lambda waited: 300 + int(waited))
+        with self.assertRaises(DeviceError):
+            self.settled(blip, clock, started_at="#1", before=300)
+
     def test_a_device_up_a_moment_before_the_wait_is_not_taken_for_restarted(self):
-        from tools.autoflash.device import DeviceError
         clock = self.Clock()
         same_boot = self.answering(clock, boot=lambda waited: "#1", uptime=lambda waited: 1 + int(waited))
         with self.assertRaises(DeviceError):
             self.settled(same_boot, clock, started_at="#1")
 
     def test_with_nothing_to_go_on_only_going_away_is_a_restart(self):
-        from tools.autoflash.device import DeviceError
         clock = self.Clock()
         never_away = self.answering(clock, uptime=lambda waited: 600)
         with self.assertRaises(DeviceError):
@@ -381,21 +380,31 @@ class RebootDetectionTests(unittest.TestCase):
         away_once = self.answering(clock, offline={3.0}, uptime=lambda waited: 600)
         self.assertEqual(self.settled(away_once, clock), 10.0)
 
+    def test_an_answer_without_its_boot_is_neither_gone_nor_restarted(self):
+        # A refusal, say: it answered, so it did not go.
+        clock = self.Clock()
+        answers = iter([DeviceError("refused"), ("#1", 600), ("#1", 603)])
+
+        class Fake(Device):
+            def boot(self, timeout=None):
+                answer = next(answers, ("#1", 610))
+                if isinstance(answer, Exception):
+                    raise answer
+                return answer
+
+        with self.assertRaises(DeviceError):
+            self.wait_on_clock(Fake("10.0.0.5"), clock)
+
     def test_an_uptime_question_the_restart_cuts_off_is_asked_again(self):
-        import urllib.error
-        from tools.autoflash.device import Device
         clock = self.Clock()
         answers = iter([urllib.error.URLError("connection reset"), 3])
 
         class Fake(Device):
-            def reachable(self, timeout=3.0):
-                return True
-
-            def uptime_seconds(self):
+            def boot(self, timeout=None):
                 answer = next(answers)
                 if isinstance(answer, Exception):
                     raise answer
-                return answer
+                return None, answer
 
         self.wait_on_clock(Fake("10.0.0.5"), clock, before=10)
 
@@ -409,18 +418,16 @@ class FollowedTests(unittest.TestCase):
     MOVED = "192.0.2.55"
 
     def device(self):
-        from tools.autoflash.device import Device
         moved = self.MOVED
 
         class Fake(Device):
             def reachable(self, timeout=3.0):
                 return self.host == moved
 
-            def started_at(self):
-                return "#2"   # a boot after the one before the restart
-
-            def uptime_seconds(self):
-                return 4
+            def boot(self, timeout=None):
+                if self.host != moved:
+                    raise OFFLINE
+                return "#2", 4   # a boot after the one before the restart
 
         return Fake("192.0.2.50", follow=lambda: moved)
 
@@ -453,19 +460,18 @@ class BootIdentityTests(unittest.TestCase):
     read before then is waited out - it went up by one in the same boot, and
     an upload cut off was taken for one the device took and booted."""
 
+    @staticmethod
+    def status_1(uptime):
+        return {"StatusPRM": {"Uptime": f"0T00:00:{uptime:02d}", "StartupUTC": "",
+                              "BootCount": 3 if uptime >= 10 else 2}}
+
     def boots(self, *uptimes):
         """What started_at says of a device answering Status 1 with each uptime in
         turn, its boot counted from 10 s on; and how long it waited."""
         answers = iter(uptimes)
         slept = []
-
-        def command(cmnd, timeout=None):
-            uptime = next(answers)
-            return {"StatusPRM": {"Uptime": f"0T00:00:{uptime:02d}", "StartupUTC": "",
-                                  "BootCount": 3 if uptime >= 10 else 2}}
-
         client = Device("192.0.2.50")
-        with mock.patch.object(client, "command", side_effect=command), \
+        with mock.patch.object(client, "command", side_effect=lambda cmnd, timeout=None: self.status_1(next(answers))), \
              mock.patch.object(device.time, "sleep", side_effect=slept.append):
             return client.started_at(), slept
 
@@ -475,9 +481,39 @@ class BootIdentityTests(unittest.TestCase):
     def test_a_counted_boot_is_read_at_once(self):
         self.assertEqual(self.boots(40), ("#3", []))
 
+    def test_its_boot_and_uptime_from_one_status_1_read_at_once(self):
+        client = Device("192.0.2.50")
+        with mock.patch.object(client, "command", return_value=self.status_1(9)) as asked, \
+                mock.patch.object(device.time, "sleep") as slept:
+            self.assertEqual(client.boot(timeout=2.0), ("#2", 9))
+        asked.assert_called_once_with("Status 1", timeout=2.0)
+        slept.assert_not_called()
+        for said in ({"Command": "Unknown"}, "", {"StatusPRM": "x"}):
+            with self.subTest(said), mock.patch.object(client, "command", return_value=said):
+                self.assertEqual(client.boot(), (None, None))
+
     def test_uptime_as_tasmota_writes_it(self):
         self.assertEqual(device.uptime_of("1T02:03:04"), 93784)
         self.assertIsNone(device.uptime_of(None))
+
+
+class StatusStsTests(unittest.TestCase):
+    """Tasmota's Status 11, read in one place: its uptime and its Wi-Fi."""
+
+    def test_its_wifi_and_uptime(self):
+        client = Device("192.0.2.50")
+        said = {"StatusSTS": {"UptimeSec": 42, "Wifi": {"SSId": "ExampleNet", "Signal": -61}}}
+        with mock.patch.object(client, "command", return_value=said) as asked:
+            self.assertEqual(client.wifi_status(), {"SSId": "ExampleNet", "Signal": -61})
+            self.assertEqual(client.uptime_seconds(), 42)
+        asked.assert_called_with("Status 11")
+
+    def test_nothing_said_is_nothing(self):
+        client = Device("192.0.2.50")
+        for said in ({"Command": "Unknown"}, "", {"StatusSTS": "x"}, {"StatusSTS": {"Wifi": "x", "UptimeSec": "1"}}):
+            with self.subTest(said), mock.patch.object(client, "command", return_value=said):
+                self.assertEqual(client.wifi_status(), {})
+                self.assertIsNone(client.uptime_seconds())
 
 
 class BootChangedTests(unittest.TestCase):
@@ -488,8 +524,7 @@ class BootChangedTests(unittest.TestCase):
 
     def changed(self, since_ago, uptime, boot="#3", started_at="#3", before=None):
         client = Device("192.0.2.50")
-        with mock.patch.object(client, "uptime_seconds", return_value=uptime), \
-                mock.patch.object(client, "started_at", return_value=boot), \
+        with mock.patch.object(client, "boot", return_value=(boot, uptime)), \
                 mock.patch.object(device.time, "monotonic", return_value=1000.0):
             return client.boot_changed(1000.0 - since_ago, started_at, before)
 
