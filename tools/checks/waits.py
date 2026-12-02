@@ -1,7 +1,8 @@
 """The wait for a device to answer, written once: wait_until asks a probe
 again and again, a pause apart, until it gives something or the wait is
 over. Every "wait for the device to come back" loop is one of these, each
-with its own probe and budget.
+with its own probe and budget. Waiting from a shell for a process to end, a
+file or a line in a log is tools/repo/wait_until.py instead.
 """
 
 from __future__ import annotations
