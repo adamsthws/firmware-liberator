@@ -289,16 +289,16 @@ it away from eWeLink. It keeps its Sonoff firmware. Switch it off and on at
 the socket, choose to send it again, and the tool waits for eWeLink to show it
 online first.
 
-**The new firmware has not answered after it was sent (a Beken device)**
+**The readout firmware has not answered after it was sent (a Beken device)**
 
-When the firmware Sonoff's own sent does not answer on your Wi-Fi in a few
-minutes, the tool first checks whether Sonoff's firmware still answers, on
-your Wi-Fi or through eWeLink:
+When the readout firmware Sonoff's own sent does not answer on your Wi-Fi in
+a few minutes, the tool first checks whether Sonoff's firmware still answers,
+on your Wi-Fi or through eWeLink:
 
 - **"... was not installed: the device still answers on Sonoff's
   firmware"**: Sonoff's firmware refused the update or never applied it, and
-  switching the device off and on would not install it. The tool sends it
-  again by itself; a readout stops, and run again it sends it again.
+  switching the device off and on would not install it. The readout stops,
+  and run again it sends it again.
 - **"Sonoff's firmware no longer answers either"**: the device most likely
   has the new firmware, still starting or unable to join your Wi-Fi. Switch
   it off for a few seconds at the socket, then on, and choose to look for it
@@ -311,9 +311,18 @@ your Wi-Fi or through eWeLink:
 If you quit at the question, switch the device off and on before you run the
 tool again: it takes that as done, and looks for the new firmware again.
 
-On an Espressif device the installer is looked for in the same way: if
-Sonoff's firmware answers again instead, the tool sends the installer again
-by itself.
+The installer a conversion sends through Sonoff's firmware is looked for
+otherwise, the same on an Espressif or a Beken device: on your Wi-Fi first.
+If Sonoff's firmware answers again meanwhile - it refused the installer, or
+was switched off and on before the installer had done its work - the tool
+sends the installer again by itself, up to three times in a run. If neither
+answers, it looks for the installer's own network and asks you to join it.
+
+The firmware the installer then writes is not checked for Sonoff's: that is
+gone by then. Not answering, you are asked to switch the device off and on,
+as above. On a Beken device, where the installer starts again in its place -
+the device's bootloader refused what it wrote - the tool writes it again by
+itself.
 
 **"Your Wi-Fi offers WPA3 alone, which ... cannot join"**
 
