@@ -1,6 +1,7 @@
 """tools/repo/own_build.py: a build of its own made from the published one, for
 each family, and what the fault suites judge it by."""
 
+import hashlib
 import unittest
 
 from tools.autoflash import imprint, kinds
@@ -45,17 +46,28 @@ class FamilyTests(unittest.TestCase):
         self.assertEqual(imprint.imprinted_ssid(app, espressif_images.published_image(kind)), "ExampleNet")
 
     def test_an_s61s_update_carries_an_rbl_of_the_app_saying_another_build_time(self):
+        # An RBL as the published one, its header's fields, holding a few
+        # kilobytes of app that say its build time once: the pure-Python AES
+        # takes seconds over the published build's half a megabyte, many
+        # times that on a busy computer. That the published app says its
+        # build time once, as own_build.retimed needs, test_firmware_pins
+        # holds where it unpacks it anyway.
         pin = beken_images.pin(kinds.SONOFF_S61, "esphome")
-        published = (ROOT / pin["file"]).read_bytes()
+        fields = rbl.header((ROOT / pin["file"]).read_bytes())
+        filler = b"".join(hashlib.sha256(bytes([i])).digest() for i in range(64))   # gzip leaves it 2 KB
+        app = filler + b"ESPHome " + pin["built"].encode() + b"\0" + filler
+        published = rbl.pack(app, name=fields.name, version=fields.version, timestamp=fields.timestamp,
+                             sn=fields.sn)
         data, new = own_build.beken(published, pin["built"], "esphome-sonoff-s61")
         # The UF2's 256-byte pieces, each at its place in the block (uf2.write).
         pieces = b"".join(data[at + 32:at + 32 + 256] for at in range(512, len(data), 512))
         package = pieces[:rbl.HEADER + rbl.header(pieces).size_package]
-        app = rbl.unpack(package)
-        self.assertIn(new.encode(), app)
-        self.assertNotIn(pin["built"].encode(), app)
-        self.assertEqual(rbl.header(package).version, rbl.header(published).version)
-        self.assertEqual(rbl.unpack(published).replace(pin["built"].encode(), new.encode()), app)
+        unpacked = rbl.unpack(package)
+        self.assertIn(new.encode(), unpacked)
+        self.assertNotIn(pin["built"].encode(), unpacked)
+        self.assertEqual(rbl.header(package).version, fields.version)
+        self.assertGreater(len(package), 2 * 256)    # carried in several of the UF2's pieces
+        self.assertEqual(app.replace(pin["built"].encode(), new.encode()), unpacked)
 
 
 class ProblemTests(unittest.TestCase):

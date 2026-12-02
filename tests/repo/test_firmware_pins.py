@@ -406,6 +406,8 @@ class BekenPinTests(unittest.TestCase):
                 firmware = rbl.unpack((ROOT / pin["file"]).read_bytes())
                 self.assertIn(pin["version"].encode("ascii"), firmware)
                 self.assertIn(pin["esphome"].encode("ascii"), firmware)
+                # Once, as a build of its own made from it is retimed (own_build).
+                self.assertEqual(firmware.count(pin["built"].encode("ascii")), 1, device)
 
     def test_each_chips_helper_is_the_bridge_it_says(self):
         # One version for both families' helpers (core/helper_core.h), in the
