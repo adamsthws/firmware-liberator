@@ -266,6 +266,41 @@ class HandshakeTests(unittest.TestCase):
         self.assertIsNone(failure)
         self.assertIn("19.8 s", warning)
 
+    def test_only_every_ended_handshake_past_the_line_is_a_cpu_too_slow(self):
+        """One ended short of the line shows the CPU kept pace: the slow one
+        was something else's, so it warns and never fails."""
+        warning, failure = fault_verdicts.handshake_margin(self.seen(ended=(5.0, 20.1)))
+        self.assertIsNone(failure)
+        self.assertIn("20.1 s", warning)
+
+    def test_a_fault_that_holds_up_the_network_could_have_ended_them(self):
+        """A weak or corrupted network, or an outage, stalls a handshake until
+        the stub gives up on it: no CPU is blamed, and the notes say why."""
+        slow = self.seen(ended=(19.8, 30.0))
+        for fault, arg in (("weak", 60), ("corrupt", "once"), ("outage", 30), ("double", "outage-30")):
+            stalls = fault_verdicts.network_stall(fault, arg)
+            warning, failure = fault_verdicts.handshake_margin(slow, stalls)
+            self.assertIsNone(failure, fault)
+            self.assertIn("30.0 s", warning)
+            self.assertIn(f"the scenario's {stalls}", warning)
+        # A power cut starts the device's time again: the stub times that
+        # handshake by the wall, so it never stalls a judged one.
+        for fault, arg in (("deviceoff", 1), ("double", "deviceoff-1"), ("crash", 1)):
+            self.assertIsNone(fault_verdicts.network_stall(fault, arg), fault)
+        self.assertIsNotNone(fault_verdicts.handshake_margin(slow, None)[1])
+
+    def test_the_quickest_finished_is_said_in_the_device_time_it_was_judged_by(self):
+        warning, failure = fault_verdicts.handshake_margin(self.seen(13.0, wall=(25.0,)))
+        self.assertIsNone(failure)
+        self.assertIn("13.0 s of the device's time", warning)
+        self.assertNotIn("wall", warning)
+
+    def test_a_slow_quickest_and_a_slow_ended_try_are_both_warned_of(self):
+        warning, failure = fault_verdicts.handshake_margin(self.seen(13.0, ended=(19.8,)))
+        self.assertIsNone(failure)
+        self.assertIn("13.0 s", warning)
+        self.assertIn("19.8 s", warning)
+
     def test_wall_timed_handshakes_are_left_out_of_the_verdict(self):
         """A failed status read falls back to the wall's seconds, longer than the device's on a loaded host."""
         seen = self.seen(8.9, wall=(25.0,))

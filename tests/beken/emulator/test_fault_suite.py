@@ -163,11 +163,12 @@ class EndChecksTests(unittest.TestCase):
     """A converted device passes only if the report's end-of-run checks did."""
 
     def result(self, checks, screen=None, release=None, relay=None, kind=None, outcome=None, said="", kept=None,
-               events=(), went=None, stub="ws <- the stub's\n", route="sonoff>openbeken", verdict="PASS"):
+               events=(), went=None, stub="ws <- the stub's\n", route="sonoff>openbeken", verdict="PASS",
+               fault=("deviceoff", 1)):
         """The scenario's outcome; `kept`, a list given, gets what its folder kept."""
         from unittest import mock
         sc = {"id": f"{route}:B2:deviceoff-1", "route": route, "step": "B2",
-              "fault": "deviceoff", "arg": 1, "at": 40}
+              "fault": fault[0], "arg": fault[1], "at": 40}
         relay = relay or ("Switches (meter confirms)" if checks == "True" else "Did not switch")
         log = (f"[10:00:00] === run started, tool version 2.3.0 ===\n[10:00:01]     Relay: {relay}\n"
                f"[10:00:02]     Checks passed: {checks}\n[10:00:02]     Result: Converted\n"
@@ -358,6 +359,11 @@ class EndChecksTests(unittest.TestCase):
         self.assertIn("20.3 s", outcome["notes"]["handshake_slow"])
         self.assertEqual(self.result("True", stub=stub(("ended after 5.0", "device")), verdict="FAIL")["verdict"], "FAIL")
         self.assertEqual(self.result("True", stub=slow, verdict="BRICK")["verdict"], "BRICK", "another class stands")
+        # A weak network could have ended them: a plain FAIL, the notes saying why.
+        outcome = self.result("True", stub=slow, verdict="FAIL", fault=("weak", 60))
+        self.assertEqual(outcome["verdict"], "FAIL")
+        self.assertIn("the scenario's weak", outcome["notes"]["handshake_warning"])
+        self.assertNotIn("handshake_slow", outcome["notes"])
         # A slow try then a fast one: converted, warned.
         outcome = self.result("True", stub=stub(("ended after 19.0", "device"), ("8.9", "device")))
         self.assertEqual(outcome["verdict"], "PASS")

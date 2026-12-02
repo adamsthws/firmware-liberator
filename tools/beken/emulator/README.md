@@ -92,10 +92,14 @@ in the device's own seconds (`stub.log`: `TLS handshake 8.9 s of the
 device's time`), asked of bekensim's control port, whose number the device
 puts in the state's `control-port` for each boot. The fault suite checks the
 device's own-clock handshakes in each scenario against the 20 s
-(`fault_verdicts.handshake_margin`): FAIL-HANDSHAKE-SLOW where the quickest
-finished one took over 16 s, or where the run failed (a plain FAIL) and every
-handshake ended after 16 s or more; a note where the quickest took over 12 s,
-or any try ended after 16 s or more though a later one finished. A handshake
+(`fault_verdicts.handshake_margin`, its lines `HANDSHAKE_WARN` and
+`HANDSHAKE_FAIL` there): FAIL-HANDSHAKE-SLOW where the quickest finished one
+took over `HANDSHAKE_FAIL`, or where the run failed (a plain FAIL) and every
+handshake ended after `HANDSHAKE_FAIL` or more, unless the scenario's fault
+held up the network and could have ended them (`NETWORK_STALLS`: the plain
+FAIL stays, and the notes say so); a note where the quickest took over
+`HANDSHAKE_WARN`, or a try ended after `HANDSHAKE_FAIL` or more though
+another finished or ended sooner. A handshake
 the stub could only time by the wall's clock (it could not read the device's)
 is noted and never judged
 ([docs/testing.md](../../../docs/testing.md#the-beken-fault-suite)), so a
