@@ -1494,6 +1494,20 @@ class ReportTests(OutputTestCase):
             self.assertEqual(report.check_ewelink_hardware(ctx)["Relay"], "switches (through eWeLink)")
         self.assertEqual((asked, within), (["command"], [True, True]))
 
+    def test_a_run_back_to_sonoffs_check_is_under_way_once_online_before_any_switch(self):
+        # The fault suites' point inside the check (fault_points.end_check),
+        # told by eWeLink's check as by every firmware's.
+        ctx = self.ewelink_ctx([True])
+        done = []
+        with mock.patch.object(records, "read_device", return_value={"ewelink_id": "1000abcdef"}), \
+                mock.patch.object(report.ewelink_relay, "answers", side_effect=lambda **_: done.append("online") or True), \
+                mock.patch.object(report.ewelink_relay, "check_relay",
+                                  side_effect=lambda **_: done.append("switch") or report.ewelink_relay.RelayCheck(True, True)), \
+                mock.patch.object(output, "event", side_effect=lambda name, **fields: done.append((name, fields))), \
+                mock.patch.object(output, "say"):
+            report.check_ewelink_hardware(ctx)
+        self.assertEqual(done, ["online", ("phase", {"phase": output.END_CHECK}), "switch"])
+
     def test_a_run_back_to_sonoff_reads_the_meter_through_ewelink(self):
         # Sonoff's S60 firmware in the emulator, a 100 W load on 230 V.
         ctx = self.ewelink_ctx([True])

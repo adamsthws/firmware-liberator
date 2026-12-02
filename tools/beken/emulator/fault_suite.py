@@ -88,6 +88,10 @@ itself and the device is converted. Where the device refusing it is on
 OpenBeken or the installer, it is also spoilt once more than the run sends it
 again (badimage-restart): the run must restart the device itself and go on.
 
+And the network gone inside the end-of-run check, once the device has
+answered its first ask (fault_points.end_check, its END_CHECK_ROUTES): the check
+must wait for it and pass.
+
 And a stale record of a run planted through the installer on a device on it
 (STALE_SAID), which a fresh run from a computer with no records of the device
 must neither carry on nor merge into its own (stale_problem).
@@ -200,6 +204,11 @@ ROUTES = {
     "outdated>openbeken": ("U3", "U4"),
     "outdated>esphome": ("U1", "U2"),
 }
+# The end-of-run check, after a route's last step: the network gone part way
+# through it (fault_points.end_check), on fault_points.END_CHECK_ROUTES' and
+# END_CHECK_FAULTS', as the Espressif suite's. The check must wait the device
+# out and pass.
+END_CHECK_STEP = fault_points.END_CHECK_STEP
 # The steps that move no data - waits for a firmware to start and join -
 # faulted as they start; every other at `at`% of its data moved
 # (output.MovedShare), before it is done, or NOT-REACHED.
@@ -278,6 +287,8 @@ ALREADY_STARTED = {("N1", "ownnet")}
 def point(step: str, at, fault: str | None = None) -> tuple[list, list]:
     """Where a fault at `at` of `step`, or of a readout's phase, lands:
     (marks, unless) for fault_points.Watch."""
+    if step == END_CHECK_STEP:
+        return fault_points.end_check()
     if (step, fault) in FAULT_POINTS:
         return [{"event": "began", "step": step}, *FAULT_POINTS[(step, fault)]], [{"event": "done", "step": step}]
     if step in READOUT_PHASES:
@@ -539,6 +550,7 @@ def scenarios(quick: bool = False) -> list[dict]:
         if route in SAFE_MODE_ROUTES:
             found.append(dict(id=sid(route, "start", "safemode", "ten"), route=route, step="start",
                               fault="safemode", arg="ten", at=40))
+    found += fault_points.end_check_scenarios("beken", sid, quick, QUICK_OUTAGES)
     found.append(dict(id=sid(OWN_BUILD_ROUTE, "start", "ownbuild", "replaced"), route=OWN_BUILD_ROUTE,
                       step="start", fault="ownbuild", arg="replaced", at=40))
     for route, steps in ELSEWHERE_STEPS.items():
@@ -1816,7 +1828,10 @@ def step_scenario(instance: Instance, sc: dict, target: str, log: Path, notes: d
     # A run a fault ended reaches its later steps only through runs again, with
     # the switch off and on the tool asks for, as a person would.
     reruns = 0
-    while not wait_for_step(instance, sc["step"], run):
+    # A fault in the end-of-run check waits for the route's last step: the
+    # check follows it, in the same run.
+    step = ROUTES[sc["route"]][-1] if sc["step"] == END_CHECK_STEP else sc["step"]
+    while not wait_for_step(instance, step, run):
         run.wait(timeout=60)
         reruns += 1
         if reruns > RECOVERY_RUNS or converted(log):
@@ -1839,6 +1854,7 @@ def step_scenario(instance: Instance, sc: dict, target: str, log: Path, notes: d
         notes["point"] = fault_points.describe(marks)
         fault, arg = fault_verdicts.doubled(sc["arg"]) if sc["fault"] == "double" else (sc["fault"], sc["arg"])
         cut_at = time.time()
+        # The end-of-run check has no "done" of its own: the run's end is its end.
         inject(instance, fault, arg, notes, target=target,
                ended=lambda: happened(instance, "done", step=sc["step"]) or run.poll() is not None)
         if fault == "crash":

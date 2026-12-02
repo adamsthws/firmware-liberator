@@ -71,9 +71,13 @@ CTRL_C_LOGGED = "Ctrl-C pressed"
 #            for a key once it is done), or once it has stopped (any other line it
 #            logs that SWITCH_OFF_AND_ON matches)
 EVENTS = "events.jsonl"
+# The phase told as a run's end-of-run check of the relay is under way, the
+# device having answered its first ask (report.end_check_begun): the fault
+# suites' point inside the check (fault_points.end_check).
+END_CHECK = "end-check"
 PHASES = frozenset({"backup", "backup-stopped", "backup-resumed", "settings-reset", "template", "own-layout",
                     "read", "read-done", "back", "back-done", "serving", "give-wifi", "given-joined", "promoted",
-                    "run-record"})
+                    "run-record", END_CHECK})
 # Advice to switch the device off and on, however worded: each message saying it
 # matches, though wrapped over two lines (tests/autoflash/test_output.py holds
 # them to it).

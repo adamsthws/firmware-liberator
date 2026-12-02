@@ -368,5 +368,27 @@ class HelperLinesTests(unittest.TestCase):
         self.assertIn("#define log_info(...) ESP_LOGI(LOG_TAG, __VA_ARGS__)", log)
 
 
+class EndCheckTests(unittest.TestCase):
+    def test_the_point_is_the_checks_own_event_within_the_run(self):
+        from tools.autoflash import output
+        marks, unless = fault_points.end_check()
+        watch = fault_points.Watch(marks, None, events_of=lambda: [
+            {"at": 1.0, "event": "done", "step": "I2"}, {"at": 2.0, "event": "phase", "phase": output.END_CHECK}])
+        self.assertEqual((watch.poll(), unless), ("reached", []))
+        ended = fault_points.Watch(marks, None, events_of=lambda: [{"at": 1.0, "event": "ended"}])
+        self.assertEqual(ended.poll(), "missed")
+
+    def test_each_familys_scenarios_are_its_routes_by_every_fault_a_full_runs_alone(self):
+        def sid(*parts):
+            return ":".join(map(str, parts))
+        for family, routes in fault_points.END_CHECK_ROUTES.items():
+            with self.subTest(family):
+                found = fault_points.end_check_scenarios(family, sid, False, (5, 180))
+                self.assertEqual([(sc["route"], sc["fault"], sc["arg"]) for sc in found],
+                                 [(route, *fault) for route in routes for fault in fault_points.END_CHECK_FAULTS])
+                self.assertTrue(all(sc["step"] == fault_points.END_CHECK_STEP for sc in found))
+                self.assertEqual(fault_points.end_check_scenarios(family, sid, True, (5, 180)), [])
+
+
 if __name__ == "__main__":
     unittest.main()

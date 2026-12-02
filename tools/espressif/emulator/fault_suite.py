@@ -829,6 +829,12 @@ DOUBLE_NOT_AT = {("F4", "outage-30"): "Tasmota takes its template at the save du
 # readdress): the device takes it when it next starts, in a later step, and
 # the tool must find it there by its MAC.
 AFTER_STEP_FAULTS = [("readdress", "new")]
+# The end-of-run check, after a route's last step: the network gone part way
+# through it, the device answering its first ask and none of the next for a
+# while (fault_points.end_check), which the check must wait out
+# (report.answer_wait) and pass: fault_points.END_CHECK_ROUTES' and
+# END_CHECK_FAULTS', as the Beken suite's.
+END_CHECK_STEP = fault_points.END_CHECK_STEP
 # Not where nothing after the step starts the device again, so it never asks
 # for its new address (NOT-FIRED, always), and why.
 READDRESS_NOT_AT = {"U5": "U6 after it only asks Tasmota its version",
@@ -895,6 +901,8 @@ def end_mark(step):
 def point(step, at):
     """Where a fault at `at` of `step` lands: (marks, unless) for
     fault_points.Watch."""
+    if step == END_CHECK_STEP:
+        return fault_points.end_check()
     start, end = start_mark(step), end_mark(step)
     if step in HELPER_WRITE_STEPS and (at in HELPER_POINTS or at == "after"):
         if at == "after":
@@ -956,7 +964,8 @@ def step_applies(step):
 
 
 def scenarios(quick=False):
-    """Every scenario; `quick`, a routine run's (step_faults)."""
+    """Every scenario; `quick`, a routine run's (step_faults, and
+    fault_points.end_check_scenarios')."""
     for route, (_, target, steps) in ROUTES.items():
         for step in filter(step_applies, steps):
             faults = step_faults(step, quick) + ([("cancel", "switch")] if target in OTHER and step != "C3fb" else [])
@@ -982,6 +991,7 @@ def scenarios(quick=False):
     for route in C2_ROUTES:
         for fault, arg in step_faults("C2", quick) + [("cancel", "switch"), ("token", "login")]:
             yield dict(id=sid(route, "C2", fault, arg), route=route, step="C2", fault=fault, arg=arg, at=40)
+    yield from fault_points.end_check_scenarios("espressif", sid, quick, QUICK_OUTAGES)
     yield from composite_scenarios()
 
 
@@ -4502,7 +4512,8 @@ def listing(quick=False):
 #   device, where it has a part (sonoff_firmware_acts), and what a person
 #   does to the firmware it was converted to, its own build or template
 #   (OWN_FIRMWARE_FAULTS). Each device's end-of-run checks, of its relays and
-#   meter, are held on these too.
+#   meter, are held on these too, and so is a fault inside them
+#   (END_CHECK_STEP).
 # - on Tasmota's layout, which S1 writes alike on every device of a chip and
 #   Tasmota is the chip's: the steps there (ON_TASMOTA_LAYOUT), on a route
 #   that ends on Tasmota. But for the switch refused there (cancel-switch):
@@ -4591,7 +4602,7 @@ def share_classes(sc):
     is the device's own; else each shared class it is named in, "tasmota"
     and "layout". One alone, for every scenario, or a test fails; share_key
     takes any other answer for the device's own."""
-    if sonoff_firmware_acts(sc) or sc["fault"] in OWN_FIRMWARE_FAULTS:
+    if sonoff_firmware_acts(sc) or sc["fault"] in OWN_FIRMWARE_FAULTS or sc["step"] == END_CHECK_STEP:
         return ["own"]
     if sc["fault"] not in SHARED_FAULTS:
         return []

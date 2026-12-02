@@ -359,6 +359,12 @@ before it:
   `given-joined`), by which the suite judges the backup cut part way and
   follows the own-network faults.
 
+A run's end-of-run check of the relay has a point of its own on every
+firmware's check, once the device has answered its first ask and before the
+switches (`fault_points.end_check`, the `end-check` phase): both suites use it
+for the same faults, so a device gone part way through the check is waited
+for there ([below](#what-it-covers-espressif)).
+
 So a fault "at 40%" of a step that moves data lands once 40% of it has moved;
 one in a step that moves none, a wait for a firmware to start or a check of
 it, lands as the step begins; and the moments in between that matter have
@@ -738,6 +744,18 @@ firmware, `--simulate-record-failure`): D5's first write of the device's
 record, saying Sonoff's firmware is written over, fails. D5 must write
 nothing until it is there, tried again by itself: its bootloader written by
 the same try is FAIL-WROTE-FIRST (`record_first`), and the run must convert.
+
+**The network gone inside the end-of-run check** (`end:outage-30` and
+`end:outage-120`, on `tasmota>esphome` and `esphome>tasmota`,
+`fault_points.END_CHECK_ROUTES`; a full run's alone, as neither is a routine
+run's length; `END_CHECK_FAULTS` says why both): the router off once the device
+has answered the check's first ask, so the switches after it find the device
+gone. The check must wait for it to answer again (`report.answer_wait`) and
+pass: ESPHome's check, through its web API, and Tasmota's, through its
+commands, which OpenBeken's shares (the Beken suite's routes there).
+FAIL-CHECKS if it says the relay could not be checked or did not switch.
+A run back to Sonoff's firmware checks through eWeLink, waiting for the
+device to show online first, and is not faulted there.
 
 **The backup cut off part way** (`C3:outage-120` at 25 and 75%,
 `BACKUP_CUTS`), on both routes from Sonoff's firmware: the router off long
@@ -1681,6 +1699,12 @@ installer to be up first, as its serial output says (`INSTALLER_UP`, for
 yet, and a run then finds Sonoff's firmware, which it must be told the
 firmware for, as any run from it. The moves between converted firmwares run
 no installer, so keep no record to carry them on elsewhere.
+
+**The network gone inside the end-of-run check** (`end:outage-30` and
+`end:outage-120` on `openbeken>esphome` and `esphome>openbeken`,
+`fault_points.END_CHECK_ROUTES`), as the Espressif suite's: its run followed
+from the route's last step, and its fault at the same point
+(`fault_points.end_check`).
 
 **A stale record of a run** (`installer>esphome:start:stale-complete` and
 `stale-running`: `STALE_SAID`). A Beken device's record outlasts its run, at
