@@ -470,6 +470,11 @@ check.
   web password. `AUTOFLASH_TASMOTA_PASSWORD` still works: `--web-password`
   wins over either, then the environment over `.env`, and in each
   `AUTOFLASH_WEB_PASSWORD` over `AUTOFLASH_TASMOTA_PASSWORD`.
+- A web password given for a run now goes to the device only once Tasmota
+  there asks for it. Before, the tool sent it with every request to the
+  device it was converting, whatever that device ran: Tasmota without a
+  password and Sonoff's own firmware were sent it too. ESPHome behind its
+  web login, which asks in the same words as Tasmota, is never sent it.
 
 ## 3.3.0
 

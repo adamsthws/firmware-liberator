@@ -45,15 +45,38 @@ class NeedsPassword(DeviceError, errors.Locked):
 
 def _wants_password(exc: urllib.error.HTTPError) -> bool:
     """Whether `exc` is Tasmota's own refusal of a command for want of its web
-    password: a 401 naming the user and password it wants, in the language
-    it was built in, under the same key in every one."""
-    if exc.code != 401:
-        return False
+    password: a 401 naming the query that would carry the user and password
+    it wants (_says_password)."""
+    return exc.code == 401 and _says_password(exc.read())
+
+
+def _says_password(data: bytes) -> bool:
+    """Whether a 401's body is the one Tasmota's command interface gives for
+    want of its web password (_wants_password), and nothing else's:
+    {"WARNING": "Need user=<username>&password=<password>"}, its one key.
+    The key is never translated, its text is (D_NEED_USER_AND_PASSWORD in
+    Tasmota's language files: "Nécessite utilisateur=<username>&mot-de-passe=
+    <password>" in French), so the text is only required to be there. Its
+    callers ask this only of a 401; ESPHome's and OpenBeken's never say it."""
     try:
-        body = json.loads(exc.read() or b"null")
+        body = json.loads(data or b"null")
     except ValueError:
         return False
-    return isinstance(body, dict) and "WARNING" in body
+    said = body.get("WARNING") if isinstance(body, dict) and len(body) == 1 else None
+    return isinstance(said, str) and bool(said.strip())
+
+
+# The realm Tasmota's pages name asking for its web password (its web
+# server's requestAuthentication) - and ESPHome's web login (web_server's
+# auth:) asks in the same words, so a challenge in it alone never has the
+# password sent (Device._asks_password).
+REALM = "Login Required"
+# The addresses whose last request without the web password was refused for
+# want of it, as Tasmota refuses (Device._asks_password): an upload is sent at
+# once with it (Device._request's `refused`), the page fetched just before in
+# the same upload having been refused so, and its image not sent twice.  Any
+# other answer there takes the address off.
+_ASKING: set[str] = set()
 
 
 class UploadRefused(DeviceError):
@@ -303,13 +326,69 @@ class Device:
         return {}
 
     def _request(self, method: str, path: str, params: dict[str, str], timeout: float,
-                 body: bytes | ToldBody | None = None, headers: dict[str, str] | None = None) -> bytes:
+                 body: bytes | ToldBody | None = None, headers: dict[str, str] | None = None,
+                 refused: bool = False) -> bytes:
         """The reply's body; an error status raises HTTPError, and a redirect
-        is followed, as urllib does."""
+        is followed, as urllib does.
+
+        The web password goes only to Tasmota that asks for it: a request is
+        sent without it, and sent again with it where Tasmota refuses it for
+        want of it (_asks_password) - so a device without one, or a firmware
+        other than Tasmota, ESPHome behind its web login among them, is never
+        sent it.  `refused`: sent with it at once where the address's last
+        request without it was refused so (_ASKING) - an upload, whose page
+        fetched just before was, and whose image is not sent twice."""
+        deadline = time.monotonic() + timeout
+        with_it = bool(refused and self.password and self.host in _ASKING)
+        status, reason, replied, data, target = self._send(method, path, params, deadline, body, headers, with_it)
+        if not with_it:
+            if self._asks_password(path, status, replied, data, deadline):
+                _ASKING.add(self.host)
+                if self.password:
+                    status, reason, replied, data, target = self._send(
+                        method, path, params, deadline, body, headers, True)
+            else:
+                _ASKING.discard(self.host)
+        if status >= 400:
+            raise urllib.error.HTTPError(
+                f"{self.base_url}{target}", status, reason, replied, io.BytesIO(data))
+        return data
+
+    def _asks_password(self, path: str, status: int, replied: Any, data: bytes, deadline: float) -> bool:
+        """Whether a reply without the web password is Tasmota asking for it:
+        its command interface's own refusal (_says_password), or another
+        page's challenge for HTTP Basic in Tasmota's realm where its command
+        interface, asked at once, refuses so too (_tasmota_refuses).  ESPHome's
+        web login asks in the same realm, and its command interface is not
+        Tasmota's: the realm alone never has the password sent."""
+        if status != 401:
+            return False
+        if path == "/cm":
+            return _says_password(data)
+        challenge = (replied.get("WWW-Authenticate") or "").strip()
+        return (bool(self.password) and challenge.lower().startswith("basic ") and REALM in challenge
+                and self._tasmota_refuses(deadline))
+
+    def _tasmota_refuses(self, deadline: float) -> bool:
+        """Whether the device's command interface, asked nothing and sent no
+        password, refuses as Tasmota's does for want of one (_says_password):
+        nothing runs, and nothing goes into its console log."""
+        try:
+            status, _, _, data, _ = self._send("GET", "/cm", {}, deadline, None, None, False)
+        except (DeviceError, urllib.error.URLError, OSError, http.client.HTTPException):
+            return False
+        return status == 401 and _says_password(data)
+
+    def _send(self, method: str, path: str, params: dict[str, str], deadline: float,
+              body: bytes | ToldBody | None, headers: dict[str, str] | None,
+              with_password: bool) -> tuple[int, str, Any, bytes, str]:
+        """One request, its redirects within the device followed: its reply's
+        (status, reason, headers, body) and the target that gave it.  With its
+        web password where `with_password`."""
         # A web password goes as every Tasmota page wants it, HTTP Basic; the
         # command interface takes it in the query as well, as older Tasmota
         # wanted it, and is the only page that reads it there.
-        auth = self._auth_params()
+        auth = self._auth_params() if with_password else {}
         query = urllib.parse.urlencode({**(auth if path == "/cm" else {}), **params})
         target = f"{path}?{query}" if query else path
         # Tasmota refuses /cm requests with no Referer as CSRF protection and
@@ -321,11 +400,11 @@ class Device:
         if auth:
             token = base64.b64encode(f"{auth['user']}:{auth['password']}".encode()).decode("ascii")
             sent["Authorization"] = f"Basic {token}"
-        deadline = time.monotonic() + timeout
         for _ in range(4):
             status, reason, replied, data = _exchange(
                 self.host, method, target, sent, body, max(0.1, deadline - time.monotonic()))
             location = urllib.parse.urlsplit(replied.get("Location") or "")
+            # Only within the device: its password never goes elsewhere.
             if (status in (301, 302, 303, 307, 308) and location.path
                     and location.netloc in ("", self.host)
                     and (method == "GET" or status in (301, 302, 303))):
@@ -333,10 +412,7 @@ class Device:
                 method, body = "GET", None
                 sent = {name: value for name, value in sent.items() if name != "Content-Type"}
                 continue
-            if status >= 400:
-                raise urllib.error.HTTPError(
-                    f"{self.base_url}{target}", status, reason, replied, io.BytesIO(data))
-            return data
+            return status, reason, replied, data, target
         raise DeviceError(f"{self.host} redirected {path} too many times")
 
     def _get(self, path: str, params: dict[str, str], timeout: float) -> str:
@@ -768,13 +844,23 @@ class Device:
                 f"\r\n--{boundary}--\r\n".encode(),
             ]
         )
+        # "refused" below is said of this upload's own page fetch: never of an
+        # earlier request, which may have failed and left the address noted.
+        _ASKING.discard(self.host)
         try:
             self._get(page, {}, self.timeout)
         except (DeviceError, urllib.error.URLError, OSError):
             if page != "/up":
                 raise  # a restore must arm the restore page, or the file is taken as firmware
+            # Its command interface asked instead, so a Tasmota wanting its
+            # password is sent the image once, with it.  Where that fails too,
+            # the image goes without it, and again with it if refused so.
+            if self.password and self._tasmota_refuses(time.monotonic() + self.timeout):
+                _ASKING.add(self.host)
+        # Its web password at once where Tasmota just refused this upload's page for want of it.
         reply = self._request("POST", "/u2", {"fsz": str(len(payload))}, timeout, body=ToldBody(body, filename),
-                              headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
+                              headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
+                              refused=True)
         page = reply.decode("utf-8", errors="replace")
         # A refusal comes back as an ordinary page: seen in the fault matrix,
         # an image damaged on the way taken for a good one, and the run waiting

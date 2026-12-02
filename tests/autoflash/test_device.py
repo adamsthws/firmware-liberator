@@ -183,7 +183,7 @@ class HeldRequestTests(unittest.TestCase):
                                           headers={"Content-Type": "multipart/form-data; boundary=b"}))
         self.assertNotIn("Content-Type", sent)
         self.assertEqual(sent["Referer"], f"http://{client.host}/")
-        self.assertTrue(sent["Authorization"].startswith("Basic "))
+        self.assertNotIn("Authorization", sent)  # it never asked for its password
 
     def test_a_device_is_asked_on_port_80_unless_its_address_says_otherwise(self):
         for host, port in (("192.0.2.50", 80), ("192.0.2.50:8080", 8080)):
@@ -890,11 +890,19 @@ class LockedTasmota(http.server.ThreadingHTTPServer):
     def __init__(self):
         super().__init__(("127.0.0.1", 0), LockedTasmotaHandler)
         self.seen: list[tuple[str, str | None]] = []
+        self.bodies: list[int] = []   # each upload's length, as read
         threading.Thread(target=self.serve_forever, daemon=True).start()
 
     @property
     def host(self) -> str:
         return f"127.0.0.1:{self.server_address[1]}"
+
+    def asks(self, authorization: str | None) -> bool:
+        """Whether a request with this Authorization is refused for want of
+        the password: none, when it has none (PASSWORD None)."""
+        if self.PASSWORD is None:
+            return False
+        return authorization != "Basic " + base64.b64encode(f"admin:{self.PASSWORD}".encode()).decode()
 
     def stop(self) -> None:
         self.shutdown()
@@ -908,7 +916,7 @@ class LockedTasmotaHandler(BusyTasmotaHandler):
         server.seen.append((self.path, authorization))
         path, _, query = self.path.partition("?")
         params = urllib.parse.parse_qs(query)
-        basic = authorization == "Basic " + base64.b64encode(f"admin:{server.PASSWORD}".encode()).decode()
+        basic = not server.asks(authorization)
         if path == "/cm":
             commands = {"Status 0": server.STATUS, "Status 2": {"StatusFWR": server.STATUS["StatusFWR"]},
                         "Template": {"NAME": "Sonoff S60TPG"}}
@@ -923,6 +931,18 @@ class LockedTasmotaHandler(BusyTasmotaHandler):
         else:
             self.reply(401, b"401 Unauthorized", {"WWW-Authenticate": 'Basic realm="Login Required"'})
 
+    def do_POST(self):
+        # Tasmota reads an upload whoever sends it, and takes it only given
+        # its password: its image read either way.
+        server: LockedTasmota = self.server
+        authorization = self.headers.get("Authorization")
+        server.seen.append((self.path, authorization))
+        server.bodies.append(len(self.rfile.read(int(self.headers.get("Content-Length", 0)))))
+        if server.asks(authorization):
+            self.reply(401, b"401 Unauthorized", {"WWW-Authenticate": 'Basic realm="Login Required"'})
+        else:
+            self.reply(200, b"<title>Tasmota</title>Upload Successful")
+
 
 class WebPasswordTests(unittest.TestCase):
     """A device on Tasmota with a web password: given it, every page is
@@ -931,6 +951,9 @@ class WebPasswordTests(unittest.TestCase):
     def setUp(self):
         self.client = LockedTasmota()
         self.addCleanup(self.client.stop)
+        patcher = mock.patch.object(device, "_ASKING", set())   # this test's devices alone
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def test_it_says_when_it_wants_one_and_runs_nothing_to_say_it(self):
         self.assertTrue(Device(self.client.host).wants_password())
@@ -967,11 +990,161 @@ class WebPasswordTests(unittest.TestCase):
         self.assertEqual(client.command("Status 0"), LockedTasmota.STATUS)
         self.assertIn("Tasmota", client._get("/", {}, 5))
         basic = "Basic " + base64.b64encode(f"admin:{LockedTasmota.PASSWORD}".encode()).decode()
-        self.assertEqual({authorization for _, authorization in self.client.seen}, {basic})
-        commands = [path for path, _ in self.client.seen if path.startswith("/cm?")]
+        # Each asked first without it, then again with it once refused for it
+        # - a page's refusal only once its command interface refused too.
+        self.assertEqual([(path.partition("?")[0], authorization) for path, authorization in self.client.seen],
+                         [("/cm", None), ("/cm", basic), ("/", None), ("/cm", None), ("/", basic)])
+        commands = [path for path, authorization in self.client.seen if path.startswith("/cm?") and authorization]
         pages = [path for path, _ in self.client.seen if not path.startswith("/cm?")]
         self.assertTrue(commands and all(f"password={LockedTasmota.PASSWORD}" in path for path in commands))
         self.assertTrue(pages and all(LockedTasmota.PASSWORD not in path for path in pages))
+        self.assertFalse([path for path, authorization in self.client.seen
+                          if not authorization and LockedTasmota.PASSWORD in path])
+
+    def test_an_upload_to_it_sends_its_image_once(self):
+        client = Device(self.client.host, password=LockedTasmota.PASSWORD)
+        self.assertIn("Tasmota", client.upload_image("tasmota.bin", b"\xe9" * 50_000, timeout=10))
+        posts = [(path, authorization) for path, authorization in self.client.seen if path.startswith("/u2")]
+        self.assertEqual(len(posts), 1)
+        self.assertIsNotNone(posts[0][1])
+        self.assertEqual(len(self.client.bodies), 1)
+
+    def test_an_upload_whose_page_is_not_fetched_sends_its_image_once(self):
+        # Its command interface asked instead: the image goes once, with it.
+        client = Device(self.client.host, password=LockedTasmota.PASSWORD)
+        with mock.patch.object(Device, "_get", side_effect=urllib.error.URLError("no answer")):
+            self.assertIn("Tasmota", client.upload_image("tasmota.bin", b"\xe9" * 50_000, timeout=10))
+        posts = [authorization for path, authorization in self.client.seen if path.startswith("/u2")]
+        self.assertEqual(len(posts), 1)
+        self.assertIsNotNone(posts[0])
+        self.assertEqual(len(self.client.bodies), 1)
+
+    def test_once_it_answers_without_asking_it_is_sent_none(self):
+        client = Device(self.client.host, password=LockedTasmota.PASSWORD)
+        client._get("/", {}, 5)
+        self.assertIn(self.client.host, device._ASKING)
+        self.client.PASSWORD = None   # its password taken off, as a new firmware there has none
+        client._get("/", {}, 5)
+        self.assertNotIn(self.client.host, device._ASKING)
+        client.upload_image("tasmota.bin", b"\xe9" * 100, timeout=10)
+        self.assertEqual(self.client.seen[-1][0].partition("?")[0], "/u2")
+        self.assertIsNone(self.client.seen[-1][1])
+
+
+class NeverAskingTests(unittest.TestCase):
+    """A device that never asks for a web password - Tasmota without one, or
+    another firmware - is never sent the run's: not as HTTP Basic, not in a
+    query, not on any page, nor with an upload."""
+
+    def setUp(self):
+        server = BusyTasmota()
+        server.RequestHandlerClass = Recording
+        server.seen = []
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(lambda: (server.shutdown(), server.server_close()))
+        self.server = server
+        self.host = f"127.0.0.1:{server.server_address[1]}"
+        patcher = mock.patch.object(device, "_ASKING", set())
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def assert_sent_none(self):
+        self.assertTrue(self.server.seen)
+        for path, authorization in self.server.seen:
+            self.assertIsNone(authorization, path)
+            self.assertNotIn("made-up-pw-3", path)
+            self.assertNotIn("password=", path)
+
+    def test_a_device_given_one(self):
+        client = Device(self.host, password="made-up-pw-3")
+        client.command("Status 0")
+        client._get("/", {}, 5)
+        client.answers()
+        client.download_settings()
+        client.upload_image("tasmota.bin", b"\xe9" * 100, timeout=10)
+        self.assert_sent_none()
+
+    def test_the_runs_device(self):
+        from tools.autoflash import context
+        ctx = mock.Mock()   # what Context.device reads of it
+        ctx.state.input.side_effect = {"device_ip": self.host, "web_user": None}.get
+        ctx.web_password = "made-up-pw-3"
+        ctx.finder.poll.return_value = None
+        client = context.Context.device.fget(ctx)
+        self.assertEqual(client.password, "made-up-pw-3")
+        client.command("Status 0")
+        client.upload_image("tasmota.bin", b"\xe9" * 100, timeout=10)
+        self.assert_sent_none()
+
+
+    def test_an_upload_whose_page_is_not_fetched_after_a_refusal_before(self):
+        # A request refused for want of it that then failed part way left the
+        # address noted (_ASKING): this upload's page not fetched, it is not
+        # taken as refused, and the image goes without it.
+        device._ASKING.add(self.host)
+        client = Device(self.host, password="made-up-pw-3")
+        with mock.patch.object(Device, "_get", side_effect=urllib.error.URLError("no answer")):
+            client.upload_image("tasmota.bin", b"\xe9" * 100, timeout=10)
+        self.assertIn("/u2", [path.partition("?")[0] for path, _ in self.server.seen])
+        self.assert_sent_none()
+
+
+class ESPHomeLoginTests(unittest.TestCase):
+    """ESPHome behind its web login asks in Tasmota's realm, "Login
+    Required": a Device given the run's password never sends it there - not
+    for HTTP Basic, nor Digest, nor where the address was last Tasmota's."""
+
+    def setUp(self):
+        patcher = mock.patch.object(device, "_ASKING", set())
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_only_tasmotas_own_refusal_counts(self):
+        # Its text in any language Tasmota is built in (its language files'
+        # D_NEED_USER_AND_PASSWORD): only the key is never translated.
+        for refusal in ("Need user=<username>&password=<password>",
+                        "Nécessite utilisateur=<username>&mot-de-passe=<password>",
+                        "Wymagany użytkownik=<username>&hasło=<password>", "需要 user=<用户名>&password=<密码>"):
+            self.assertTrue(device._says_password(json.dumps({"WARNING": refusal}).encode()), refusal)
+        for other in (b'{"WARNING":"Need user=&password=","id":1}', b'{"WARNING":""}',
+                      b'{"WARNING":1}', b"401 Unauthorized", b"", b"\xff"):
+            self.assertFalse(device._says_password(other), other)
+
+    def test_it_is_never_sent_the_password(self):
+        from tests.autoflash.test_detect import LockedESPHome
+        for digest in (False, True):
+            for was_tasmota in (False, True):
+                with self.subTest(digest=digest, was_tasmota=was_tasmota):
+                    server = LockedESPHome(digest=digest)
+                    self.addCleanup(server.stop)
+                    if was_tasmota:
+                        device._ASKING.add(server.host)   # refused for it as Tasmota there before
+                    client = Device(server.host, password=LockedESPHome.PASSWORD)
+                    for ask in (lambda: client._get("/", {}, 5), lambda: client.command("Status 0"),
+                                client.download_settings, client.wants_password,
+                                lambda: client.upload_image("tasmota.bin", b"\xe9" * 100, timeout=5)):
+                        try:
+                            ask()
+                        except (DeviceError, urllib.error.HTTPError):
+                            pass   # refused, as it should be
+                    self.assertTrue(server.seen)
+                    for path, authorization in server.seen:
+                        self.assertIsNone(authorization, path)
+                        self.assertNotIn("password=", path)
+                        self.assertNotIn(LockedESPHome.PASSWORD, path)
+                    self.assertNotIn(server.host, device._ASKING)
+
+
+class Recording(BusyTasmotaHandler):
+    """BusyTasmotaHandler, noting each request and the Authorization it came with."""
+
+    def do_GET(self):
+        self.server.seen.append((self.path, self.headers.get("Authorization")))
+        super().do_GET()
+
+    def do_POST(self):
+        self.server.seen.append((self.path, self.headers.get("Authorization")))
+        super().do_POST()
 
 
 class FakeDevice:
