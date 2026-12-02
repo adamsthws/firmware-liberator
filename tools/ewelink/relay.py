@@ -277,46 +277,73 @@ def check_relay(*, account: Account, device_id: str,
                 say(f"    The device's relay cannot be switched through eWeLink "
                     f"({'it is offline' if was_on is not None else 'its record gives no relay state'}).")
                 return None
-            link = [app_socket(region, session)]   # opened again once the device is back
+            link = AppLink(region, session)
             seen: list[dict[str, Any]] = []
 
             def read(on: bool) -> dict[str, float] | None:
                 try:
-                    found = read_meter(link[0], region, session, device)
+                    found = read_meter(link.socket(), region, session, device)
                     if found is not None or not seen:   # none from a meter that sent some: gone
                         return found
                     why = "no readings"
                 except DeviceGone as exc:
                     why = str(exc)
-                link[0].close()
+                link.close()
                 say(f"    The device went from eWeLink as its meter was read ({why}): "
                     "reading it again once it is back...")
-                try:
-                    found = once_back(region, session,
-                                      lambda ws, _left: read_back(ws, region, session, device, on, say))
-                finally:
-                    link[0] = app_socket(region, session)
+                found = once_back(region, session,
+                                  lambda ws, _left: read_back(ws, region, session, device, on, say))
                 if found is None:
                     say(f"    The device did not answer through eWeLink again within {BACK_WAIT:.0f}s, "
                         "so its meter was not read.")
                 return found
 
             def switched_and_read(on: bool) -> tuple[bool, dict[str, float] | None]:
-                if not switch(link[0], device, on):
+                if not link.switch(device, on):
                     return False, None
                 return True, settled(lambda: read(on), on, seen)
+            restored = False
             try:
                 switched, first = switched_and_read(not was_on)
                 restored, second = switched_and_read(was_on)
             finally:
-                link[0].close()
-            if not restored:
-                restored = switch_back(region, session, device, was_on, say)
+                link.close()
+                if not restored:   # sent the switch back again, whatever stopped the check
+                    restored = switch_back(region, session, device, was_on, say)
     except (EwelinkError, WebSocketError, OSError, KeyError, ValueError) as exc:
         say(f"    The relay could not be switched through eWeLink: {exc}")
         return None
     on, off = (second, first) if was_on else (first, second)
     return RelayCheck(switched, restored, on, off)
+
+
+class AppLink:
+    """The app's socket for a check, opened when it is first needed and again
+    after it was closed - the device gone, or the socket - so one that will
+    not open stops nothing but what needed it."""
+
+    def __init__(self, region: str, session: dict[str, Any]) -> None:
+        self.region, self.session = region, session
+        self.ws: WebSocket | None = None
+
+    def socket(self) -> WebSocket:
+        if self.ws is None:
+            self.ws = app_socket(self.region, self.session)
+        return self.ws
+
+    def switch(self, device: dict[str, Any], on: bool) -> bool:
+        """switch() on this socket: False, the socket closed, where it would
+        not open or broke as the switch was sent."""
+        try:
+            return switch(self.socket(), device, on)
+        except (EwelinkError, WebSocketError, OSError):
+            self.close()
+            return False
+
+    def close(self) -> None:
+        if self.ws is not None:
+            self.ws.close()
+            self.ws = None
 
 
 Found = TypeVar("Found")
