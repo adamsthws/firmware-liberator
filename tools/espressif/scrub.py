@@ -123,6 +123,8 @@ def replace_all(out: bytearray, old: bytes, new: bytes, kept: list[range]) -> in
     """Every copy of `old` in `out` made `new`, of its length, but those
     starting in `kept` (the firmware's own code); how many were. Every
     family's scrub replaces so (tools/beken/scrub.py, esp8266_scrub.py)."""
+    if len(new) != len(old):
+        raise ValueError("a value is replaced only by one of its own length, so nothing else moves")
     count, at = 0, out.find(old)
     while at >= 0 and old:
         if not any(at in area for area in kept):

@@ -447,7 +447,9 @@ def scrub(flash: bytes, macs: Iterable[str] = (), values: Iterable[str] = ()) ->
             changed += replace_all(out, before, after, kept)
     for old, (new, _what) in sorted(taken.values.items(), key=lambda item: -len(item[0])):
         for before, after in zip(text_forms(old), text_forms(new)):
-            changed += replace_all(out, before, after, kept)
+            # Escaped, a value may be longer than what replaces it (a non-ASCII
+            # letter's \uXXXX): starred at its own length, never shrinking the copy.
+            changed += replace_all(out, before, after if len(after) == len(before) else b"*" * len(before), kept)
     for pmk in pmks(taken):
         for before in (pmk, pmk.hex().encode(), pmk.hex().upper().encode()):
             changed += replace_all(out, before, bytes(len(before)), kept)
