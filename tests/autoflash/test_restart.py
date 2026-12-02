@@ -220,7 +220,7 @@ class RestartTests(unittest.TestCase):
                 tasmota.command.side_effect = [said]
                 self.assertIsNone(restart.restart_tasmota(tasmota))
                 waited.assert_not_called()
-                self.assertIn("not asked to restart", logged.call_args.args[0])
+                self.assertIn("did not say it would restart", logged.call_args.args[0])
         # restart.restart says only whether it was restarted.
         with mock.patch.object(restart, "Device"), mock.patch.object(restart, "restart_tasmota", return_value=None), \
                 mock.patch.object(detect, "identify", return_value="tasmota"):

@@ -45,9 +45,10 @@ HELPER = {"installer"}
 BACK_WAIT = 120.0
 # How long a device asked to restart is given to go: it answers first, and
 # restarts some seconds after (seen in the emulator: Tasmota back 11-15 s
-# after it was asked; not timed on a real device). The trade-off: one that has not gone by then
-# is let go at 30 s, a restart starting later never waited for; one look it
-# missed in that time keeps the whole wait for it back.
+# after it was asked; not timed on a real device). The trade-off: one that
+# has not gone by then is let go at 30 s, a restart starting later never
+# waited for; one look it missed in that time keeps the whole wait for it
+# back.
 GONE_WITHIN = 30.0
 
 
@@ -120,7 +121,8 @@ def restart_tasmota(device: Device, running: str = "tasmota", wait: float | None
     boot = boot_of(device)
     asked = time.monotonic()   # before the ask: Tasmota can restart as it answers
     if not ask(device.host, running, device):
-        output.log_only("    Tasmota was not asked to restart: Restart 1 went unanswered or was refused.")
+        output.log_only("    Tasmota did not say it would restart: Restart 1 was refused, or its answer "
+                        "was lost, in which case it may restart all the same.")
         return None
     output.say(saying or f"    Restarting the device ({detect.NAMES.get(running, running)})...")
     return until_restarted(device, boot, back=BACK_WAIT if wait is None else wait, since=asked)

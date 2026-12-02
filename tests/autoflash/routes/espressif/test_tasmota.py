@@ -826,7 +826,7 @@ class RejoinTests(TasmotaScanTestCase):
                     self.assertEqual(tasmota.rejoin(self.ctx), join.Rejoined(None, "tasmota-unanswered"))
                 self.assertIn("Restart 1", self.sent)
                 logged = " ".join(call.args[0] for call in output.log_only.call_args_list[-3:])
-                self.assertIn("not asked to restart", logged)
+                self.assertIn("did not say it would restart", logged)
                 self.assertNotIn("not seen back", logged)
                 self.assertEqual(self.option, "OFF")   # put back off all the same
 
