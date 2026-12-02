@@ -404,6 +404,13 @@ check.
   once it still does a moment later, with the installer answering at
   neither time, on every chip family, as a firmware starting answers so too
   for a moment.
+- On a Beken device, after the installer has written a firmware and
+  restarted into it, one answer from the installer lost - your Wi-Fi
+  blinking - is no longer taken for the device refusing the firmware, which
+  sent it again for nothing. And putting the device back on Sonoff's
+  firmware, an installer that restarts and is back while the tool is
+  checking what the device runs is now seen, and the firmware sent again by
+  itself, where the run waited four minutes and stopped.
 
 ## 3.3.0
 

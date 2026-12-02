@@ -11,6 +11,7 @@ on, and in eWeLink again.
 from __future__ import annotations
 
 import os
+import threading
 import time
 from pathlib import Path
 from typing import Any, Callable, TYPE_CHECKING, TypeVar
@@ -76,9 +77,15 @@ class NotTaken(Exception):
 # How long the installer, asked to restart into what it wrote, may go on
 # answering before it is taken not to have gone (StartedAgain): it goes within
 # a moment of the ask, or where the ask failed, once the person switches the
-# device off and on. Asked this often meanwhile.
+# device off and on. Asked this often meanwhile, and while a caller waits on
+# something else (StartedAgain.during).
 GOES_WITHIN = 30.0
 GOES_ASKED_EVERY = 0.5
+# How many asks in a row the installer must leave unanswered to be taken to
+# have gone: one answer lost - the Wi-Fi blinking - is not a restart, and taken
+# for one, with the installer answering after, it sent the run back to send an
+# image the device had not refused.
+SILENT_ASKS = 2
 
 
 def installer_answers(host: str) -> bool:
@@ -91,42 +98,72 @@ class StartedAgain:
     """Whether the installer, restarted into what it wrote (the Beken route's
     N2, N3, N4), has started again instead - the stock bootloader refused the
     image (one whose firmware is not its header's hash, say): it answers at
-    `host` after not answering, the device having restarted. Before that it
-    is only still to restart.
+    `host` after not answering SILENT_ASKS times in a row, the device having
+    restarted. Before that it is only still to restart.
 
-    The first time it is asked, it waits for the installer to stop answering
-    (GOES_WITHIN), so the outage is seen however soon it ends: an installer
-    back within the seconds between two looks was missed, and taken for the
-    new firmware (seen in the emulator at its faster clock). `answering` is
-    what the last time it was asked found, for a caller that must not take
-    the device for anything else meanwhile."""
+    The first time it is asked, it waits for the installer to go (GOES_WITHIN),
+    so the outage is seen however soon it ends: an installer back within the
+    seconds between two looks was missed, and taken for the new firmware (seen
+    in the emulator at its faster clock). After that it is asked each time it
+    is called, and while the caller waits on something else (during)."""
 
     def __init__(self) -> None:
         self.gone = False
         self.watched = False
-        self.answering = False
+        self.restarted = False
+        self.silent = 0   # asks in a row the installer has not answered
 
     def __call__(self, host: str) -> bool:
         if not self.watched:
             self.watched = True
-            self.gone = self._goes(host)
-            self.answering = not self.gone
+            self._goes(host)
             return False
-        self.answering = installer_answers(host)
-        if self.answering:
-            return self.gone
-        self.gone = True
-        return False
+        return self.ask(host)
 
-    @staticmethod
-    def _goes(host: str) -> bool:
-        """Whether the installer stops answering at `host` within GOES_WITHIN."""
+    def ask(self, host: str) -> bool:
+        """The installer asked once at `host`: whether it has started again."""
+        if installer_answers(host):
+            self.silent = 0
+            self.restarted = self.restarted or self.gone
+        else:
+            self.silent += 1
+            self.gone = self.gone or self.silent >= SILENT_ASKS
+        return self.restarted
+
+    def _goes(self, host: str) -> None:
+        """The installer asked at `host` until it has gone, for GOES_WITHIN at most."""
         began = time.monotonic()
-        while installer_answers(host):
-            if time.monotonic() - began >= GOES_WITHIN:
-                return False
+        while True:
+            self.ask(host)
+            if self.gone or time.monotonic() - began >= GOES_WITHIN:
+                return
             time.sleep(GOES_ASKED_EVERY)
-        return True
+
+    def during(self, host: str, work: Callable[[], T]) -> T:
+        """work() - identify's probes, some 18 s with the device down, or the
+        pause between two looks - with the installer asked every
+        GOES_ASKED_EVERY meanwhile, work running in a thread of its own: a
+        restart within it is seen, where asks on either side of it alone miss
+        one that is back by its end. Asked only once watched (the first
+        call), and until it has started again."""
+        if not self.watched or self.restarted:
+            return work()
+        done, outcome = threading.Event(), {}
+
+        def run() -> None:
+            try:
+                outcome["found"] = work()
+            except BaseException as exc:   # noqa: BLE001 - raised again in the caller's thread
+                outcome["error"] = exc
+            finally:
+                done.set()
+        threading.Thread(target=run, name="started-again", daemon=True).start()
+        while not done.wait(GOES_ASKED_EVERY):
+            if not self.restarted:
+                self.ask(host)
+        if "error" in outcome:
+            raise outcome["error"]
+        return outcome["found"]
 
 
 def waiting_for(what: str) -> str:
@@ -368,6 +405,10 @@ def back_on_sonoff(ctx: Context, leaving: tuple[str, ...] = (), wait: float = SO
         if host and not_taken is not None and not_taken(host):
             raise NotTaken
 
+    def meanwhile(host: str | None, work: Callable[[], T]) -> T:
+        """work(), the installer watched meanwhile where it may start again."""
+        return not_taken.during(host, work) if host and not_taken is not None else work()
+
     def look(_restarted: bool) -> dict[str, Any]:
         started = own_time()
         seen: float | None = None   # when it first answered on the Wi-Fi
@@ -377,10 +418,10 @@ def back_on_sonoff(ctx: Context, leaving: tuple[str, ...] = (), wait: float = SO
             ctx.finder.poll()   # where it is now, if it moved
             host = ctx.state.input("device_ip")
             # The installer asked on either side of identify, whose probes
-            # take some 18 s with the device down: one back within them is
-            # seen all the same.
+            # take some 18 s with the device down, and all through it and the
+            # pause between looks: one back within them is seen all the same.
             started_again(host)
-            running = detect.identify(host, timeout=3.0) if host else None
+            running = meanwhile(host, lambda at=host: detect.identify(at, timeout=3.0)) if host else None
             started_again(host)
             if running in leaving:
                 unknown = None
@@ -412,7 +453,7 @@ def back_on_sonoff(ctx: Context, leaving: tuple[str, ...] = (), wait: float = SO
                             **({"on_wifi_after": round(seen - started, 1)} if seen is not None else {})}
                 output.progress(f"waiting for {'eWeLink to show the device online' if seen else 'the device'}"
                                 f"{', and for it to answer' if online else ''}... {own_time() - started:.0f}s")
-            time.sleep(SONOFF_LOOK_EVERY)
+            meanwhile(host, lambda: time.sleep(SONOFF_LOOK_EVERY))
         output.progress_clear()
         host = ctx.state.input("device_ip")
         if host and detect.identify(host, timeout=3.0) in leaving:

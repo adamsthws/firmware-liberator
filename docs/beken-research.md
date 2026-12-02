@@ -669,12 +669,15 @@ faster still. On the way back it first answers at the
 device's hardware address with no page up, as Sonoff's firmware with LAN
 Control off does. So the tool waits for the installer to stop answering
 before it looks for the firmware it wrote, asks after the installer on
-either side of each look's probes (some 18 s with the device down), and
-takes a device answering as nothing known for Sonoff's firmware only once it
-still does a look later (`StartedAgain` and `back_on_sonoff` in
+either side of each look's probes (some 18 s with the device down) and
+all through them and the pause between looks, and takes a device answering
+as nothing known for Sonoff's firmware only once it still does a look later,
+the installer answering at neither (`StartedAgain` and `back_on_sonoff` in
 [`routes/arrival.py`](../tools/autoflash/routes/arrival.py)). Before, an
 installer back within one look's probes was missed and taken for Sonoff's
-firmware.
+firmware. The installer counts as gone only once two asks in a row
+(`SILENT_ASKS`) go unanswered: one lost answer is the Wi-Fi, not a restart
+(inferred; a single lost answer was not seen in the emulator).
 
 Compression is chosen by the algorithm's compression nibble. The SDK's
 decompressor is an LZMA-family range coder, and a genuine OpenBeken release RBL

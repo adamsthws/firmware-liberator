@@ -1,6 +1,7 @@
 """arrival: a device looked for until it is back, and back on Sonoff's firmware."""
 
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -220,12 +221,13 @@ class StartedAgainTests(unittest.TestCase):
     again, having gone, did not take it; one still to restart did nothing yet."""
 
     def test_only_an_installer_back_after_going_started_again(self):
-        # Asked first, it waits for the installer to go: then back, it started again.
+        # Asked first, it waits for the installer to go - silent at two asks
+        # in a row: then back, it started again.
         started_again = arrival.StartedAgain()
         with mock.patch.object(installer, "bridge_answers", side_effect=[True, False, False, True]), \
                 mock.patch.object(arrival.time, "sleep") as slept:
-            self.assertEqual([started_again("192.0.2.50") for _ in range(3)], [False, False, True])
-        slept.assert_called_once_with(arrival.GOES_ASKED_EVERY)
+            self.assertEqual([started_again("192.0.2.50") for _ in range(2)], [False, True])
+        self.assertEqual(slept.call_args_list, [mock.call(arrival.GOES_ASKED_EVERY)] * 2)
         # One that never goes is not waited for past GOES_WITHIN, nor said to have started again.
         started_again = arrival.StartedAgain()
         clock = iter(range(0, 1000, 10))
@@ -233,7 +235,43 @@ class StartedAgainTests(unittest.TestCase):
                 mock.patch.object(arrival.time, "sleep"), \
                 mock.patch.object(arrival.time, "monotonic", side_effect=lambda: next(clock)):
             self.assertEqual([started_again("192.0.2.50") for _ in range(2)], [False, False])
-            self.assertTrue(started_again.answering)
+
+    def test_one_answer_lost_is_not_a_restart(self):
+        # A Wi-Fi blink as the installer is asked, on a device that never
+        # restarted: taken for the installer gone and back, the run sent the
+        # image again.
+        for answers in ([True, False, True, True, True], [False, True, True, True]):
+            with self.subTest(answers=answers):
+                started_again = arrival.StartedAgain()
+                clock = iter(range(0, 1000, 10))
+                with mock.patch.object(installer, "bridge_answers", side_effect=answers), \
+                        mock.patch.object(arrival.time, "sleep"), \
+                        mock.patch.object(arrival.time, "monotonic", side_effect=lambda: next(clock)):
+                    self.assertEqual([started_again("192.0.2.50") for _ in range(2)], [False, False])
+
+    def test_a_restart_while_the_caller_waits_on_something_else_is_seen(self):
+        # The installer gone and back within one identify, whose probes take
+        # some 18 s with the device down: asked only on either side of it,
+        # the restart was missed.
+        began: list[float] = []
+
+        def answers(_host):
+            since = time.monotonic() - began[0] if began else -1.0
+            return not 0.05 <= since <= 0.45
+
+        def identify():
+            began.append(time.monotonic())
+            time.sleep(0.6)
+            return None
+        started_again = arrival.StartedAgain()
+        with mock.patch.object(installer, "bridge_answers", side_effect=answers), \
+                mock.patch.object(arrival, "GOES_WITHIN", 0.02), mock.patch.object(arrival, "GOES_ASKED_EVERY", 0.01):
+            self.assertFalse(started_again("192.0.2.50"))
+            self.assertIsNone(started_again.during("192.0.2.50", identify))
+            self.assertTrue(started_again("192.0.2.50"))
+        # What the work raises is raised.
+        with self.assertRaises(KeyError):
+            started_again.during("192.0.2.50", mock.Mock(side_effect=KeyError("x")))
 
 
 class BackOnSonoffTests(unittest.TestCase):
@@ -316,6 +354,33 @@ class BackOnSonoffTests(unittest.TestCase):
                     self.back(ctx, tmp, devices=None, installer=True)
                 said = [c.args[0] for c in arrival.output.say.call_args_list]
                 self.assertFalse([line for line in said if "answered on your Wi-Fi" in line], said)
+
+    def test_the_installer_back_within_one_identify_sends_the_run_back(self):
+        # K3 after N4: the installer gone and back while identify's probes ran.
+        began: list[float] = []
+
+        def answers(_host):
+            since = time.monotonic() - began[0] if began else -1.0
+            return not 0.05 <= since <= 0.45
+
+        def identify(_host, timeout=3.0):
+            if not began:
+                began.append(time.monotonic())
+                time.sleep(0.6)
+            return "installer"
+        with tempfile.TemporaryDirectory() as tmp:
+            ctx = a_context(tmp, device_ip="192.0.2.50")
+            ctx.state.set_input("device_kind", kinds.SONOFF_S61.key)
+            ctx.account_devices = lambda: None
+            with mock.patch.object(records, "DEVICES", Path(tmp) / "devices"), \
+                    mock.patch.object(detect, "identify", side_effect=identify), \
+                    mock.patch.object(installer, "bridge_answers", side_effect=answers), \
+                    mock.patch.object(arrival, "GOES_WITHIN", 0.02), mock.patch.object(arrival, "GOES_ASKED_EVERY", 0.01), \
+                    mock.patch.object(arrival, "SONOFF_LOOK_EVERY", 0.01), \
+                    self.assertRaises(errors.GoBack) as back:
+                arrival.back_on_sonoff(ctx, leaving=("installer",), wait=5, sent_by="N4",
+                                       not_taken=arrival.StartedAgain())
+            self.assertEqual(back.exception.step, "N4")
 
     def test_every_family_answering_nothing_known_is_on_the_wifi_by_its_hardware_address(self):
         # Sonoff's firmware opens eWeLink's LAN port only with LAN Control on.
