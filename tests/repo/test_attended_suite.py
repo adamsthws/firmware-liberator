@@ -974,10 +974,19 @@ class RefusedImageTests(unittest.TestCase):
         from tools.autoflash import helper_protocol, runner
         self.assertEqual(self.refusals("failed-then-tried-again"), helper_protocol.TRIES * runner.ATTEMPTS)
         self.assertGreater(self.refusals("installer-refuses-tasmota-fails"), helper_protocol.TRIES * runner.ATTEMPTS)
+        # The S61's: a run writes ESPHome once and again GO_BACK_LIMIT times,
+        # then restarts the device and writes it as often again; refused so
+        # often, the first run fails and the one carried on converts.
+        self.assertEqual(self.refusals("s61-esphome-failed-then-tried-again"), 2 * (runner.GO_BACK_LIMIT + 1))
 
     def test_a_run_tried_again_failed_first(self):
         # What next offers the device again only after a run that failed.
-        answer = next(answer for answer in attended_suite.scenarios()["failed-then-tried-again"][1]["answers"]
+        for name in ("failed-then-tried-again", "s61-esphome-failed-then-tried-again"):
+            with self.subTest(name):
+                self.what_next_offers_it_again_only_after_a_failure(name)
+
+    def what_next_offers_it_again_only_after_a_failure(self, name):
+        answer = next(answer for answer in attended_suite.scenarios()[name][1]["answers"]
                       if answer["when"] == "What next")
         screen = ROOT.joinpath("tests/autoflash/end_screens/conversion-failed-what-next.txt")
         converted = ROOT.joinpath("tests/autoflash/end_screens/conversion-what-next.txt")
