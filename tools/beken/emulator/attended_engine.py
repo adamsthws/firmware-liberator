@@ -14,6 +14,9 @@ from __future__ import annotations
 import shutil
 import subprocess
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 from pathlib import Path
 from typing import Any
 
@@ -29,6 +32,9 @@ OWN_KEYS = {
                  "lcgamboa's fork); the Beken emulator's access point is this project's, named as it starts "
                  "(home_wifi.SSID)",
 }
+# The `prep` actions this engine alone does (prepare), and why
+# (attended_suite.prep_actions).
+PREPS = {"openbeken password": "only an S61 runs OpenBeken"}
 # Each key of its own that sets a variable on the run, and that variable: the
 # home Wi-Fi's name a fresh device starts on (beken-emu.sh device), else the
 # emulator's own.
@@ -107,13 +113,54 @@ def run(n: int, scenario: dict[str, Any], folder: Path, mac: str | None,
             shutil.copytree(folders.SAVED / saved_start(start, mac), at)
             subprocess.call([str(BEKEN_EMU), "--instance", str(n), "device"], stdout=log,
                             stderr=subprocess.STDOUT, timeout=1200, env=environment)
-            if not ready(n, at):
-                log.write("HARNESS: the device did not come up on its network within 5 minutes\n")
+        if (start != "fresh" or scenario.get("prep")) and not ready(n, at):
+            log.write("HARNESS: the device did not come up on its network within 5 minutes\n")
+        if not prepare(n, scenario, log):
+            stop(n)
+            return 125, None
         result = computer(n, scenario, common.run_answers(scenario, folder), "attended", ["--new"], log,
                           environment)
         if not scenario.get("again"):
             stop(n)
     return result
+
+
+def prepare(n: int, scenario: dict[str, Any], log: Any, wait: float = 120) -> bool:
+    """What `prep` does to Beken emulator `n`'s device, once it is up: False
+    when that could not be done. "openbeken password": its web password set
+    as OpenBeken's Config > Configure WiFi & Web page sets it, "Enable web
+    authentication" (/cfg_wifi_set, docs/beken-research.md), then seen
+    refusing /api/info for want of it, with OpenBeken's own realm."""
+    from tools.autoflash import openbeken
+    from tools.beken.emulator import fault_suite as beken_suite
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    for kind, value in scenario.get("prep", []):
+        if kind not in PREPS:
+            raise ValueError(f"no such prep on an S61: {kind}")
+        deadline = time.monotonic() + wait
+        while time.monotonic() < deadline:
+            host = beken_suite.Instance(n).lease()
+            try:
+                if not host:
+                    raise ValueError("no lease yet")
+                query = urllib.parse.urlencode({"web_admin_password_enabled": 1, "web_admin_password": value})
+                with opener.open(f"http://{host}/cfg_wifi_set?{query}", timeout=10) as reply:
+                    reply.read()
+                opener.open(f"http://{host}/api/info", timeout=10).close()
+                said = "answered without it"
+            except urllib.error.HTTPError as exc:
+                said = "refused for want of it" if openbeken.wants_password(exc) else f"HTTP {exc.code}"
+                exc.close()
+            except (*openbeken.NO_ANSWER, ValueError) as exc:   # still starting; no lease yet
+                said = f"no answer ({exc})"
+            log.write(f"PREP openbeken password at {host}: {said}\n")
+            log.flush()
+            if said == "refused for want of it":
+                break
+            time.sleep(5)
+        else:
+            return False
+    return True
 
 
 def run_again(n: int, scenario: dict[str, Any], folder: Path, mac: str | None,

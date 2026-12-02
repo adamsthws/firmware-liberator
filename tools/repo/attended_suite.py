@@ -44,8 +44,8 @@ answered alike - for each question it does not answer itself (with_shared).
 no --new - a run stopped part way, offered back ("did not finish") - judged
 as the first is.
 
-`prep`, before the run, on the device (the Espressif engine's alone): ["convert", FIRMWARE]
-first, if at all (the device converted to it, unattended); "sudo forgets" (sudo
+`prep`, before the run, on the device - each action its engine's alone
+(Engine.PREPS, prep_actions). On an S60: ["convert", FIRMWARE] first, if at all (the device converted to it, unattended); "sudo forgets" (sudo
 remembers no password in the emulator, so it asks again at every use - the
 end of the run too); ["tasmota password", PASSWORD] (Tasmota's web password
 set); ["locked esphome", "login" | "login and updates"] (this project's
@@ -54,7 +54,8 @@ encryption key attended_engine.LOCKED_KEY; and with "updates", taking only encry
 updates); ["partition wizard", KB] (its Tasmota's table resized as Tasmota's
 Partition Wizard does, the filesystem KB long and over the Sonoff identity's
 sector, which a file's data fills: tools/espressif/emulator/partition_wizard.py).
-An answer is typed at its question only (unattended_run.Answer);
+On an S61, once it is up: ["openbeken password", PASSWORD] (OpenBeken's web
+password set, as its "Enable web authentication" does). An answer is typed at its question only (unattended_run.Answer);
 one `optional` need not be asked. A `when` names a conversion's stage by its
 step, "Stage +{stage:H1} - ", for the number the tool shows it with
 (stage_of), never a number a route's steps can move. An answer's `shows`: lines on the screen
@@ -194,6 +195,7 @@ class Engine(Protocol):
 
     SCENARIOS: Path                  # its scenarios' folder
     OWN_KEYS: dict[str, str]         # the scenario keys it alone takes, and why
+    PREPS: dict[str, str]            # the `prep` actions it alone does, and why
     KEY_VARIABLES: dict[str, str]    # each of those that sets a variable on the run, and that variable
     API_KEPT_BETWEEN_RUNS: bool      # the API beside it kept between a scenario's run and its `again`
     NEEDS_DEVICE: bool               # its scenarios run on the device --device names
@@ -233,18 +235,30 @@ def engine(family: str) -> Engine:
 # engines alike - through run_environment and attended_common - and, after
 # them, the keys an engine names as its own (one_family_keys; tests/repo/
 # test_attended_suite.py fails on a scenario of another family that says one).
-SHARED_KEYS = ("about", "covers", "start", "args", "size", "minutes", "answers", "expect", "command", "again",
+SHARED_KEYS = ("about", "covers", "start", "prep", "args", "size", "minutes", "answers", "expect", "command", "again",
                "api_enough", "api_down", "api_links", "account", "hold_report")
 
 
 def one_family_keys() -> dict[str, tuple[str, str]]:
     """The scenario keys one family alone takes: the family, and why. A key
     claimed twice, or one every family takes, is refused (ValueError)."""
+    return _each_ones("OWN_KEYS", "key", SHARED_KEYS)
+
+
+def prep_actions() -> dict[str, tuple[str, str]]:
+    """The `prep` actions, each one family's engine's alone: the family, and
+    why. One claimed twice is refused (ValueError)."""
+    return _each_ones("PREPS", "prep", ())
+
+
+def _each_ones(name: str, what: str, every: tuple[str, ...]) -> dict[str, tuple[str, str]]:
+    """Each engine's `name` (OWN_KEYS, PREPS) by its entries: the family whose
+    it is, and why - one named by two, or in `every`, refused."""
     found: dict[str, tuple[str, str]] = {}
     for family, each in ENGINES.items():
-        for key, why in each.OWN_KEYS.items():
-            if key in found or key in SHARED_KEYS:
-                raise ValueError(f"{family}'s own key {key!r} is "
+        for key, why in getattr(each, name).items():
+            if key in found or key in every:
+                raise ValueError(f"{family}'s own {what} {key!r} is "
                                  f"{found[key][0] + 's' if key in found else 'every family'}'s too")
             found[key] = (family, why)
     return found
@@ -275,12 +289,8 @@ NOT_EVERYWHERE: dict[str, tuple[tuple[str, ...], str]] = {
     "kept-as-it-is": (("conversion", "espressif"), "only Tasmota is kept as it is (its meter checked) - any other "
                                                    "firmware a device runs is left out of the choices - and only "
                                                    "an S60 runs Tasmota"),
-    "device-password": (("conversion", "espressif"), "a Tasmota web password or a locked ESPHome is set first by "
-                                                     "prep, in the S60's emulator alone (ONE_FAMILY_KEYS); "
-                                                     "OpenBeken's web password, which an S61 would need set the "
-                                                     "same way, is tried in the Beken emulator outside the suite "
-                                                     "(docs/beken-research.md), and a readout of a converted "
-                                                     "device sends it nothing"),
+    "device-password": (("conversion",), "a readout of a converted device sends it nothing, so never meets its "
+                                         "password"),
     "sudo-asked-again": (("espressif",), "the S61's emulated computer has no sudo (bekensim-emu.Dockerfile), so it "
                                          "is never asked for"),
     "wifi-typed": (("conversion", "espressif"), "an S61's Wi-Fi details are typed whether --wifi is given or not "
