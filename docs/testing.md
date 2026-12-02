@@ -344,6 +344,20 @@ nothing shared. A device keeps its flash from run to run until `--fresh`, and
 the fault suite's `prep` keeps devices on each firmware to start from
 ([below](#the-beken-fault-suite)).
 
+### The ESP8266 emulator
+
+```sh
+tools/espressif/emulator/esp8266/esp8266-emu.sh flash --app captures/s20-user1.bin
+AUTOFLASH_ESP8266_EMU_FLASH_DEVICE=sonoff-s20 tools/espressif/emulator/esp8266/esp8266-emu.sh --fresh device
+tools/espressif/emulator/esp8266/esp8266-emu.sh computer tools/autoflash/cli.py run --unattended --env-file captures/tool.env --firmware tasmota
+```
+
+As the Beken emulator's: the computer is the same, its env file the copy's
+`captures/tool.env`, and `--instance N` to every command runs several side by
+side. The S20's own 3.8.2, not published, is the app the first command
+writes over the test flash's ([why](emulator.md#using-it-esp8266)). There is
+no ESP8266 fault suite yet.
+
 ## The fault suites
 
 Each emulator has a fault suite, which puts every fault in the way of every

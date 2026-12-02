@@ -27,10 +27,11 @@
 # tools/beken/emulator/device_bekensim.py, its access point advertising
 # DEVICE_WIFI_SECURITY where that is set, as an esp8266 device's), or esp8266
 # (tools/espressif/emulator/esp8266/esp8266-emu.sh), whose device is bekensim
-# on DEVICE_FLASH, joining the home Wi-Fi DEVICE_SSID with DEVICE_PASSWORD,
-# handled on its control port DEVICE_CONTROL_PORT, its chip's MAC
-# DEVICE_OTP_MAC, its access point advertising DEVICE_WIFI_SECURITY where
-# that is set (bekensim --wifi-security); its eWeLink the stub itself
+# driven by tools/espressif/emulator/esp8266/device.py on DEVICE_FLASH,
+# joining the home Wi-Fi DEVICE_SSID with DEVICE_PASSWORD, handled on its
+# control port DEVICE_CONTROL_PORT, its chip's MAC DEVICE_OTP_MAC, its access
+# point advertising DEVICE_WIFI_SECURITY where that is set (bekensim
+# --wifi-security); its eWeLink the stub itself
 # (tools/ewelink/stub_cloud/stub_server.py) under the leaf esp8266-emu.sh
 # issued into the state's stub-cloud/.
 set -euo pipefail
@@ -139,13 +140,14 @@ esp8266)
     echo "The device's router, and its eWeLink, is $router." >&2
     # Its home access point and a station on its own network on the air, each
     # bridged here; its flash kept as it writes it, each write journalled; its
-    # time the wall's; its chip's own MAC its instance's.
+    # time the wall's; its chip's own MAC its instance's: bekensim, run by the
+    # supervisor the Beken device's is, which follows the state folder's
+    # power switch, router, buttons and the computer's joins as that one does.
     exec setpriv --reuid="$HOST_UID" --regid="$HOST_GID" --clear-groups env HOME=/tmp \
-        bekensim "$DEVICE_FLASH" -chip ESP8266 --with-boot --only-uart --flash-persist \
-        --flash-journal "$STATE/flash.journal" --wifi --wifi-peer ap --wifi-ssid "$DEVICE_SSID" \
-        --wifi-pass "$DEVICE_PASSWORD" --net-tap tap0 --own-tap tap1 --control "$DEVICE_CONTROL_PORT" --hold-clock \
-        --otp-mac "$DEVICE_OTP_MAC" ${DEVICE_WIFI_SECURITY:+--wifi-security "$DEVICE_WIFI_SECURITY"} \
-        >> "$STATE/serial.log" 2>&1 ;;
+        python3 -B /work/tools/espressif/emulator/esp8266/device.py --state "$STATE" --flash "$DEVICE_FLASH" \
+        --ssid "$DEVICE_SSID" --password "$DEVICE_PASSWORD" --otp-mac "$DEVICE_OTP_MAC" \
+        --control-port "$DEVICE_CONTROL_PORT" --own-tap tap1 \
+        ${DEVICE_WIFI_SECURITY:+--wifi-security "$DEVICE_WIFI_SECURITY"} >> "$STATE/serial.log" 2>&1 ;;
 *)
     echo "device-net: DEVICE_FAMILY is beken or esp8266, not $DEVICE_FAMILY" >&2
     exit 2 ;;

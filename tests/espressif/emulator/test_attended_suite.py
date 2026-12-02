@@ -305,9 +305,14 @@ class RunTests(unittest.TestCase):
                                      [report.HOLD_REPORT], str(attended_suite.HOLD_REPORT_FOR))
                     self.assertNotIn(report.HOLD_REPORT, attended_suite.run_environment({}, family, None))
         self.assertIn(f"-e {report.HOLD_REPORT}", (ROOT / "tools/repo/emulator-room.sh").read_text(encoding="utf-8"))
-        for script in ("tools/espressif/emulator/unattended-test.sh", "tools/beken/emulator/beken-emu.sh"):
+        # The bekensim emulators' computers are given them as emulated_computer sets them up.
+        room = (ROOT / "tools/repo/emulator-room.sh").read_text(encoding="utf-8")
+        self.assertIn('${TOOL_HOOKS_ENV[@]+"${TOOL_HOOKS_ENV[@]}"}', room.split("COMPUTER_OPTIONS=(", 1)[1])
+        for script, given in (("tools/espressif/emulator/unattended-test.sh", '${TOOL_HOOKS_ENV[@]+"${TOOL_HOOKS_ENV[@]}"}'),
+                              ("tools/beken/emulator/beken-emu.sh", "emulated_computer "),
+                              ("tools/espressif/emulator/esp8266/esp8266-emu.sh", "emulated_computer ")):
             text = (ROOT / script).read_text(encoding="utf-8")
-            self.assertIn('${TOOL_HOOKS_ENV[@]+"${TOOL_HOOKS_ENV[@]}"}', text, script)
+            self.assertIn(given, text, script)
             self.assertIn("tools/repo/emulator-room.sh", text, script)
 
     def test_a_readout_where_the_api_is_down_goes_where_nothing_answers_with_no_api_started(self):

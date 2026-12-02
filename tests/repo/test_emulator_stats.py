@@ -145,12 +145,20 @@ class EmulatorStatsTests(unittest.TestCase):
         self.assertIn('tier: (v) => ' + " || ".join(f'v === "{name}"' for name in emulator_stats.TIERS), fields)
 
     def test_a_run_names_its_familys_emulator_image_as_image_sh_tags_it(self):
-        # The Beken emulator's image is bekensim's.
-        for family, script in (("espressif", "tools/espressif/emulator/image.sh"), ("beken", "tools/bekensim/image.sh")):
+        # The Beken and ESP8266 emulators' image is bekensim's.
+        for family, script in (("espressif", "tools/espressif/emulator/image.sh"), ("beken", "tools/bekensim/image.sh"),
+                               ("esp8266", "tools/bekensim/image.sh")):
             tag = subprocess.run([str(ROOT / script), "tag"], capture_output=True, text=True, check=True).stdout.strip()
             self.assertEqual(emulator_stats.image(family), tag)
             self.assertEqual(emulator_stats.run_row(**run_args(family=family))["image"], tag)
         self.assertIsNone(emulator_stats.image("no-such-family"))
+
+    def test_hand_runs_with_no_settings_file_take_their_family_from_the_folder(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for folder, family in (("beken", "beken"), ("esp8266", "esp8266"), ("espressif", "espressif")):
+                state = Path(tmp, folder, "emulator", "state-1")
+                state.mkdir(parents=True)
+                self.assertEqual(emulator_stats._manual_settings(state)["family"], family)
 
     def test_a_beken_run_names_its_engine_bekensim(self):
         self.assertEqual(emulator_stats.engine("beken"), "bekensim")
@@ -411,6 +419,16 @@ class EmulatorStatsTests(unittest.TestCase):
         self.assertEqual(len(Admin.seen), 1)
         self.assertFalse((state.parent / emulator_stats.UNSENT).exists())
 
+    def test_a_run_by_hand_whose_device_nothing_names_is_sent_as_its_familys(self):
+        line = {"at": time.time(), "result": "converted", "stopped": None, "suite": None}
+        for family, device in (("espressif", "sonoff-s60"), ("beken", "sonoff-s61"), ("esp8266", "sonoff-s20")):
+            # A run with no record of its own (self.folder holds none).
+            row = emulator_stats.manual_row("1", self.folder, line, {"family": family, "device": "", "cloud": "stub"})
+            self.assertEqual((row["family"], row["device"]), (family, device))
+        from tools.autoflash import routes
+        self.assertEqual(set(emulator_stats.MANUAL_DEVICES), set(routes.FAMILIES), "every family's")
+        self.assertEqual({kind.family for kind in emulator_stats.MANUAL_DEVICES.values()}, set(routes.FAMILIES))
+
     def test_runs_by_hand_that_could_not_be_sent_are_kept_beside_the_emulators_and_sent_later(self):
         self.env_file.unlink()
         state = self.emulator("state", [{"at": time.time(), "result": "crashed",
@@ -509,8 +527,8 @@ class EveryFamilyTests(unittest.TestCase):
         unattended = (ROOT / "tools/espressif/emulator/unattended-test.sh").read_text(encoding="utf-8")
         run = unattended[unattended.index('${as_you[@]+"${as_you[@]}"} -e AUTOFLASH_EMULATOR_URL'):]
         self.assertIn(f"-e {mark} ", run.split("|| status=$?")[0])
-        beken = (ROOT / "tools/beken/emulator/beken-emu.sh").read_text(encoding="utf-8")
-        self.assertIn(f"-e {mark}\n", beken.split("CONTAINER_OPTIONS=(", 1)[1].split("--entrypoint bash)")[0])
+        computer = (ROOT / "tools/repo/emulator-room.sh").read_text(encoding="utf-8")
+        self.assertIn(f"-e {mark}\n", computer.split("COMPUTER_OPTIONS=(", 1)[1].split("--entrypoint bash)")[0])
         second = (ROOT / "tools/espressif/emulator/fault_suite.py").read_text(encoding="utf-8")
         second = second[second.index('elif fault == "second":'):].split("timeout=200)")[0]
         self.assertIn(f'"-e", "{mark}"', second)
@@ -522,14 +540,21 @@ class EveryFamilyTests(unittest.TestCase):
         for name, calls in (("tools/espressif/emulator/emu.sh", ('emulator_stats_manual "$STATE"',
                                                                   'emulator_stats_after "$STATE" "$NAME"')),
                             ("tools/espressif/emulator/unattended-test.sh", ('emulator_stats_manual "$STATE"',) * 2),
-                            ("tools/beken/emulator/beken-emu.sh", ('emulator_stats_manual "$DEVICE_STATE"',) * 2
-                             + ('emulator_stats_after "$DEVICE_STATE" --cidfile "$cid"',))):
+                            ("tools/beken/emulator/beken-emu.sh", ('emulator_stats_manual "$DEVICE_STATE"',)),
+                            ("tools/espressif/emulator/esp8266/esp8266-emu.sh", ('emulator_stats_manual "$STATE"',)),
+                            # Both bekensim emulators' computers, as they start.
+                            ("tools/repo/emulator-room.sh", ('emulator_stats_manual "$state"',
+                                                            'emulator_stats_after "$state" --cidfile "$cid"'))):
             source = (ROOT / name).read_text(encoding="utf-8")
             for call in set(calls):
                 self.assertEqual(source.count(call), calls.count(call), f"{name}: {call}")
         self.assertIn('"$STATE/emulator-stats.json"', (ROOT / "tools/espressif/emulator/emu.sh").read_text(encoding="utf-8"))
         self.assertIn('"$DEVICE_STATE/emulator-stats.json"',
                       (ROOT / "tools/beken/emulator/beken-emu.sh").read_text(encoding="utf-8"))
+        self.assertIn('"$STATE/emulator-stats.json"',
+                      (ROOT / "tools/espressif/emulator/esp8266/esp8266-emu.sh").read_text(encoding="utf-8"))
+        for name in ("tools/beken/emulator/beken-emu.sh", "tools/espressif/emulator/esp8266/esp8266-emu.sh"):
+            self.assertIn("emulated_computer ", (ROOT / name).read_text(encoding="utf-8"), name)
         self.assertEqual(emulator_stats.MANUAL_SETTINGS, "emulator-stats.json")
 
 

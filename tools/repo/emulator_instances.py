@@ -38,7 +38,7 @@ from typing import IO
 NAMES = {
     "espressif": re.compile(r"^autoflash-emu-(\d+)(?:-api)?$"),
     "beken": re.compile(r"^autoflash-beken-emu-(?:computer-)?(\d+)(?:-api)?$"),
-    "esp8266": re.compile(r"^autoflash-esp8266-emu-(\d+)$"),
+    "esp8266": re.compile(r"^autoflash-esp8266-emu-(?:computer-)?(\d+)(?:-api)?$"),
 }
 
 # The highest instance emu.sh, beken-emu.sh, esp8266-emu.sh and

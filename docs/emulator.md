@@ -561,11 +561,18 @@ S61's button is P9:
 echo 9 > captures/emulation/beken/state/buttons
 ```
 
+The ESP8266 emulator's is in its state folder too, followed as the Beken
+device's is; the S20's button is GPIO0:
+
+```sh
+echo 0 > captures/emulation/esp8266/state/buttons
+```
+
 A pin still named when the device starts again is held from its start, as a
 button held while the device is plugged in. Which pins a device's buttons and
 switches are is its board's `inputs()`
-([Espressif](../tools/espressif/emulator/board.py), from its Tasmota template;
-[Beken](../tools/beken/emulator/board.py)). `emulator_check.py` presses them
+([Espressif](../tools/espressif/emulator/board.py), from its Tasmota template,
+the ESP8266's too; [Beken](../tools/beken/emulator/board.py)). `emulator_check.py` presses them
 on every firmware a check ends on: the button toggles the relay, each wall
 switch its own relay each time it changes, and on a Dual R3 in motor mode (`--motor`) wall switch 1 opens and 2 closes,
 each stopping the motor when opened again, and the button starts and stops it.
@@ -1020,11 +1027,11 @@ built from files no checkout in use holds now.
 
 `tools/espressif/emulator/esp8266/` runs ESP8266 Sonoff devices' firmware
 under bekensim, the C++ rewrite of BekenEmulator, with
-[this project's patches](../tools/bekensim/README.md). It is being built, and
-does not convert a device yet: a device comes online at its own eWeLink
-stub and takes an update through it, and the tool's ESP8266 route and its
-readout run on it, from a computer you start by hand on the device's
-network ([Known gaps](#known-gaps-esp8266)). The chip's mask ROM is
+[this project's patches](../tools/bekensim/README.md). A device comes online
+at its own eWeLink stub and takes an update through it, and the tool runs
+against it from a computer on the device's network, as in the Beken
+emulator: the S20's readout, and its conversions, which the tool does not
+offer for a real one yet. The chip's mask ROM is
 Espressif's and not published, so the emulator does what each of its
 functions does instead of running it: no ROM image is needed.
 
@@ -1044,6 +1051,9 @@ functions does instead of running it: no ROM image is needed.
 ```sh
 tools/espressif/emulator/esp8266/esp8266-emu.sh flash        # a Sonoff S26 on 3.8.2, into captures/emulation/esp8266/flash.bin
 tools/espressif/emulator/esp8266/esp8266-emu.sh device       # it as a device on a home Wi-Fi of its own
+tools/espressif/emulator/esp8266/esp8266-emu.sh computer tools/autoflash/cli.py run   # the tool, on that Wi-Fi
+tools/espressif/emulator/esp8266/esp8266-emu.sh power cycle              # the device switched off and on
+tools/espressif/emulator/esp8266/esp8266-emu.sh router on NEW-PASSWORD    # the home Wi-Fi's password changed
 tools/espressif/emulator/esp8266/esp8266-emu.sh control status
 tools/espressif/emulator/esp8266/esp8266-emu.sh control router off
 tools/espressif/emulator/esp8266/esp8266-emu.sh upgrade user1.bin user2.bin 9.0.0   # an update offered and sent, as eWeLink's app sends one
@@ -1078,6 +1088,25 @@ whatever the device raises unless told to leave), the clock held
 `helper_check.py` there tries the published helper on the device
 ([how](testing.md#the-espressif-emulator)).
 
+**The computer.** `esp8266-emu.sh computer` is the Beken emulator's
+[computer](#using-it-beken), on this device's Wi-Fi: the tool finds the
+device as on a home network, its eWeLink is the stub, and it works in its
+own copy of this checkout (the state's `work/`), its readouts going to the
+API's own code beside the device (`autoflash-esp8266-emu-api`,
+`autoflash-esp8266-emu-N-api`) unless `--no-api`. `wifi` and `wifi join`
+there take it onto the device's own network, and `power` and `router`
+switch the device and its home Wi-Fi as `beken-emu.sh`'s do
+([how](../tools/espressif/emulator/esp8266/README.md#how-it-fits-together)).
+The tool there takes the S20, which it does not convert on a real device yet
+(`AUTOFLASH_NOT_READY_YET`).
+
+**The S20.** The test flash runs the S26's 3.8.2, which is published; the
+S20's own is not, and the tool sends the S20's installer only to firmware
+that calls itself an S20. `esp8266-emu.sh flash --app` writes the S20's,
+from an eWeLink offer to one, over it, and
+`AUTOFLASH_ESP8266_EMU_FLASH_DEVICE=sonoff-s20` has the stub's account name
+the device's product as eWeLink names an S20's.
+
 **Its Wi-Fi's security.** `esp8266-emu.sh --wifi-security KIND device` has
 the home access point advertise `mixed` (WPA2 and WPA3, which the device
 joins with its password) or `wpa3` (SAE only, which it sees but cannot
@@ -1088,9 +1117,9 @@ kind.
 
 ### Known gaps (ESP8266)
 
-- **No computer yet.** `beken-emu.sh computer` has no ESP8266 counterpart:
-  the tool runs against the device only from a container you start by hand
-  on its Docker network (`autoflash-esp8266-emu-N`).
+- **The S20's own firmware is not published,** so running it needs a copy
+  of yours (`flash --app`).
+- **A Linux computer only,** as the Beken emulator's.
 - **One device.** The S26's public dump; FlashDumps' others (the Mini R2,
   POW R2, TH and Dual R2) are not tried yet, and no S20 dump is published
   (its 3.8.2 runs on the S26's, `flash --app`).

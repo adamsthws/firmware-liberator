@@ -132,7 +132,7 @@ class DeviceNetRouterTests(unittest.TestCase):
         lines = calls.splitlines()
         stub = next(i for i, line in enumerate(lines) if "stub_server.py" in line)
         asked = next(i for i, line in enumerate(lines) if "create_connection" in line)
-        device = next(i for i, line in enumerate(lines) if line.startswith("setpriv") and "bekensim" in line)
+        device = next(i for i, line in enumerate(lines) if line.startswith("setpriv") and "esp8266/device.py" in line)
         self.assertLess(stub, asked)
         self.assertLess(asked, device)
         self.assertIn("--otp-mac 12:34:56:e3:8e:04", lines[device])
@@ -141,8 +141,8 @@ class DeviceNetRouterTests(unittest.TestCase):
     def test_an_esp8266_devices_access_point_advertises_the_kind_given(self):
         done, calls = self.commands(esp8266="answers", security="wpa3")
         self.assertEqual(done.returncode, 0, done.stderr)
-        device = next(line for line in calls.splitlines() if line.startswith("setpriv") and "bekensim" in line)
-        self.assertIn("--wifi-pass made-up-password --net-tap", device)
+        device = next(line for line in calls.splitlines() if line.startswith("setpriv") and "esp8266/device.py" in line)
+        self.assertIn("--password made-up-password --otp-mac", device)
         self.assertIn("--wifi-security wpa3", device)
 
     def test_an_esp8266_devices_stub_takes_the_record_there_is(self):
@@ -156,7 +156,7 @@ class DeviceNetRouterTests(unittest.TestCase):
         done, calls = self.commands(esp8266="dies")
         self.assertNotEqual(done.returncode, 0)
         self.assertIn("the device's eWeLink stub stopped as it started", done.stderr)
-        self.assertNotIn("bekensim", calls)
+        self.assertNotIn("esp8266/device.py", calls)
 
     def test_an_esp8266_device_whose_stub_never_answers_is_not_started(self):
         done, calls = self.commands(esp8266="silent")

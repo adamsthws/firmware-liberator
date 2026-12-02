@@ -219,8 +219,9 @@ def firmware(device: str) -> dict[str, str]:
 
 
 # Where a family's emulator image is built from another folder than its own
-# (tools/<family>/emulator/): the Beken emulator runs on bekensim's image.
-IMAGE_SH = {"beken": "tools/bekensim/image.sh"}
+# (tools/<family>/emulator/): the Beken and ESP8266 emulators both run on
+# bekensim's image.
+IMAGE_SH = {"beken": "tools/bekensim/image.sh", "esp8266": "tools/bekensim/image.sh"}
 # The engine a family's emulator runs on, where its runs have been on more
 # than one: the Beken emulator's ran on the Python BekenEmulator ("python")
 # until bekensim replaced it, and a results row names its engine so a
@@ -444,6 +445,11 @@ MANUAL_VERDICTS = {"converted": "PASS", "updated": "PASS", "put-back": "PASS", "
 # What an emulator's script says of it as it starts, in its state folder: its
 # family, its device's kind, its cloud (emu.sh, beken-emu.sh device).
 MANUAL_SETTINGS = "emulator-stats.json"
+# The device a family's run by hand is sent as where neither the run's record
+# nor its emulator names one: what each family's emulator emulates unless told
+# (emu.sh's S60, beken-emu.sh's S61), and on the ESP8266's the S20, the one
+# ESP8266 kind the tool has.
+MANUAL_DEVICES = {"espressif": kinds.SONOFF_S60, "beken": kinds.SONOFF_S61, "esp8266": kinds.SONOFF_S20}
 # Beside an emulator's state folder, shared by every instance and the devices
 # kept to start from: the outcome lines taken (their ids), and the runs kept
 # to send (UNSENT), so a line copied to another instance is sent once.
@@ -456,7 +462,7 @@ def _manual_settings(state: Path) -> dict[str, str]:
     except (OSError, ValueError):
         said = {}
     said = said if isinstance(said, dict) else {}
-    family = said.get("family") or ("beken" if "beken" in state.parts else "espressif")
+    family = said.get("family") or next((one for one in ("beken", "esp8266") if one in state.parts), "espressif")
     return {"family": family, "device": said.get("device") or "",
             "cloud": said.get("cloud") if said.get("cloud") in ("stub", "real", "none") else "stub"}
 
@@ -495,13 +501,12 @@ def manual_lines(state: Path) -> list[tuple[str, Path, dict[str, Any]]]:
 
 def manual_row(one: str, folder: Path, line: dict[str, Any], settings: dict[str, str]) -> dict[str, Any]:
     """An outcome line by hand as a run_row of the suite MANUAL: its device by
-    the run's own record of it, else as the emulator was started; its
-    scenario its route (manual:sonoff>esphome); its id `one`, so a line sent
+    the run's own record of it, else as the emulator was started, else its
+    family's (MANUAL_DEVICES); its scenario its route (manual:sonoff>esphome); its id `one`, so a line sent
     again is taken once."""
     inputs = _run_inputs(folder)
     family = settings["family"]
-    default = kinds.SONOFF_S61 if family == "beken" else kinds.SONOFF_S60
-    device = (kinds.find(inputs.get("device_kind")) or kinds.find(settings["device"]) or default).key
+    device = (kinds.find(inputs.get("device_kind")) or kinds.find(settings["device"]) or MANUAL_DEVICES[family]).key
     route = f"{inputs.get('source') or 'sonoff'}>{inputs.get('firmware') or '?'}"
     stopped = line.get("stopped") if isinstance(line.get("stopped"), dict) else {}
     row = run_row(family=family, suite=MANUAL, device=device, scenario=f"{MANUAL}:{route}", route=route,

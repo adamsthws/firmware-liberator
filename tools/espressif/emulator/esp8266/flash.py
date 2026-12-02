@@ -45,11 +45,15 @@ stub's dispatch name (make_ca.DISP_HOST).
 prints that home Wi-Fi, its name and password a line each, for the
 emulator's access point.
 
-    python3 tools/espressif/emulator/esp8266/flash.py --stub-device FLASH [--instance N]
+    python3 tools/espressif/emulator/esp8266/flash.py --stub-device FLASH [--instance N] [--device KEY]
 
 prints FLASH's device as the stub's account holds it (stub_device), JSON;
 it exits NO_SONOFF_APP when FLASH holds no Sonoff app to read it from, and
 with --instance, OTHER_INSTANCE when its MAC is not instance N's chip's.
+With --device, the account names the product of the device KEY
+(tools/autoflash/kinds.py) as eWeLink names it, as the Beken emulator's
+stub names a device's (AUTOFLASH_BEKEN_EMU_FLASH_DEVICE): eWeLink gives
+the product beside the model the firmware reports, which the flash holds.
 
     python3 tools/espressif/emulator/esp8266/flash.py --otp-mac N
 
@@ -70,7 +74,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT))
 
-from tools.autoflash import names, records  # noqa: E402
+from tools.autoflash import kinds, names, records  # noqa: E402
 from tools.espressif.emulator import public_dump, rewrite_nvs  # noqa: E402
 from tools.espressif import esp8266_boot, esp8266_image, esp8266_stores as stores  # noqa: E402
 
@@ -378,8 +382,10 @@ def main(argv: list[str] | None = None) -> int:
         print(otp_mac(int(args[1])))
         return 0
     if args[:1] == ["--stub-device"] and len(args) >= 2 and not args[1].startswith("-"):
-        parsed = options(args[2:], ("--instance",))
-        if parsed and not parsed[1] and instance_of(parsed[0]) is not None:
+        parsed = options(args[2:], ("--instance", "--device"))
+        kind = kinds.find(parsed[0].get("--device")) if parsed else None
+        if parsed and not parsed[1] and instance_of(parsed[0]) is not None \
+                and (kind is not None or "--device" not in parsed[0]):
             try:
                 device = stub_device(Path(args[1]).read_bytes())
             except NoSonoffApp as e:
@@ -389,6 +395,8 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"{args[1]}: its MAC is {device['staMac']}, not instance {parsed[0]['--instance']}'s chip's "
                       f"({otp_mac(instance_of(parsed[0]))}): made for another instance", file=sys.stderr)
                 return OTHER_INSTANCE
+            if kind is not None:
+                device["productModel"] = kind.example_product_model
             print(json.dumps(device))
             return 0
     parsed = options(args, ("--instance", "--app", "--trust-ca"))

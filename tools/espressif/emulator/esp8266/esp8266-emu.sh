@@ -32,7 +32,31 @@
 #                     captures/emulation/esp8266/state/ the first time; its
 #                     flash is kept there as it writes it, so it carries on as
 #                     it was left (--fresh for a new one). Its serial output is
-#                     in serial.log there, each flash write in flash.journal
+#                     in serial.log there, each flash write in flash.journal.
+#                     It runs as the Beken emulator's device does, under the
+#                     same supervisor (device.py): its power switch, router,
+#                     buttons and the station on its own network follow its
+#                     state folder, as power, router and computer set them
+#   esp8266-emu.sh power off|on|cycle
+#                     the device's power switch: its flash kept, as a device unplugged
+#   esp8266-emu.sh router off|on [PASSWORD]
+#                     the home Wi-Fi's access point switched off, or on again - with
+#                     PASSWORD, its password changed, as a router's. `router on`
+#                     alone is as it began
+#   esp8266-emu.sh computer [COMMAND...]
+#                     a computer on the device's Wi-Fi, the Beken emulator's
+#                     (beken-emu.sh computer, tools/beken/emulator/computer.sh):
+#                     python COMMAND (a shell without one) in the image, with
+#                     eWeLink the device's stub (AUTOFLASH_EWELINK_API_BASE, its CA
+#                     trusted), the device's power switch to hand, and the tool
+#                     taking a device not ready yet (AUTOFLASH_NOT_READY_YET), as
+#                     every ESP8266 device is; in its own copy of this checkout
+#                     (the state's work/), so its runs' captures are its own:
+#                     esp8266-emu.sh computer tools/autoflash/cli.py run
+#                     Its Wi-Fi is emulated: `wifi` says what it can see, and `wifi
+#                     join` takes it onto the device's own network. Its readouts go
+#                     to the API's own code in a container beside the device
+#                     (autoflash-esp8266-emu-api, -N-api), as the Beken emulator's
 #   esp8266-emu.sh control COMMAND...
 #                     a command to the running device (its bekensim --control
 #                     port), its answer printed: one of those bekensim's
@@ -63,6 +87,7 @@
 #                     (state-N/), so tests run side by side
 #   --rebuild         rebuild the image first
 #   --fresh           with device: the device as new, its state deleted
+#   --no-api          with computer: its readouts kept unsent, not sent to the API
 #   --wifi-security KIND
 #                     with device: what its home access point advertises in its
 #                     beacons, wpa2 (the default), mixed (WPA2 and WPA3) or wpa3
@@ -75,7 +100,12 @@
 # published (tools/bekensim/image.sh says how). AUTOFLASH_BEKENSIM_EMU_IMAGE
 # names the image (default autoflash-bekensim-emu, which the Beken emulator
 # runs too), AUTOFLASH_ESP8266_EMU_NETWORK the device's
-# network, kept by stop, AUTOFLASH_PY the Python the stub's CA is made with,
+# network, kept by stop, AUTOFLASH_ESP8266_EMU_FLASH_DEVICE the key of the device
+# a new one is (its product, as its account at the stub names it, and whose
+# runs its emulator stats are: sonoff-s20, say, on the S20's own app, flash
+# --app), AUTOFLASH_ESP8266_EMU_COMPUTER a name for the computer's container,
+# AUTOFLASH_READOUT_URL where the computer's readouts go in place of the API
+# beside it, AUTOFLASH_PY the Python the stub's CA is made with,
 # and image.sh's own variables where to get the image;
 # EMU_MAX_INSNS, when set, ends a run after that many instructions.
 # Everything runs as your own user, with this checkout at /work, so what it
@@ -108,13 +138,14 @@ pin() { sed -n "s/^$1 //p" "$ROOT/tools/bekensim/UPSTREAM"; }
 FIRMWARES=$EMU/firmwares
 
 usage() { sed -n "2,$(($(grep -n '^set -euo pipefail' "$0" | cut -d: -f1)-1))p" "$0" | sed 's/^# \{0,1\}//'; exit 2; }
-rebuild="" instance="" fresh=0 security=""
+rebuild="" instance="" fresh=0 security="" api=1
 while [ $# -gt 0 ]; do
     case "$1" in
     --instance) [ $# -ge 2 ] || { echo "--instance needs a number, 1-99" >&2; exit 2; }; instance=$2; shift ;;
     --instance=*) instance=${1#--instance=} ;;
     --rebuild) rebuild=--rebuild ;;
     --fresh) fresh=1 ;;
+    --no-api) api=0 ;;
     --wifi-security) security=$(wifi_security_kind "${2:-}") || exit 2; shift ;;
     -h|--help) usage ;;
     -*) echo "unknown option $1" >&2; usage ;;
@@ -129,6 +160,7 @@ if [ -n "$instance" ]; then
 fi
 [ "$fresh" = 0 ] || [ "$1" = device ] || { echo "--fresh is for device" >&2; exit 2; }
 [ -z "$security" ] || [ "$1" = device ] || { echo "--wifi-security is for device" >&2; exit 2; }
+[ "$api" = 1 ] || [ "$1" = computer ] || { echo "--no-api is for computer" >&2; exit 2; }
 DEVICE=autoflash-esp8266-emu${instance:+-$instance}
 STATE=$EMU/state${instance:+-$instance}
 # This instance's test flash, made for its chip (flash.py instance_out).
@@ -207,8 +239,14 @@ case "$command" in
     device)
         [ $# -le 1 ] || usage
         from=${1:-$FLASH}
+        # The runs started by hand on its computers before, not sent yet
+        # (emulator-room.sh): before --fresh deletes them, as beken-emu.sh's.
+        emulator_stats_manual "$STATE"
         if [ "$fresh" = 1 ]; then
+            # Everything on its Wi-Fi first - the device and any computer's run - so
+            # nothing writes its state while it goes.
             docker stop -t 30 "$DEVICE" >/dev/null 2>&1 || true
+            stop_network_containers
             case "$STATE" in "$EMU"/state*) rm -rf "$STATE" ;; esac
             echo "$DEVICE is new: its state is gone; it starts again from $from." >&2
         fi
@@ -226,6 +264,7 @@ case "$command" in
         if [ ! -f "$STATE/stub-device.json" ]; then
             read_status=0
             python3 -I "$HERE/flash.py" --stub-device "$STATE/flash.bin" --instance "${instance:-0}" \
+                ${AUTOFLASH_ESP8266_EMU_FLASH_DEVICE:+--device "$AUTOFLASH_ESP8266_EMU_FLASH_DEVICE"} \
                 > "$STATE/stub-device.json.part" 2>> "$STATE/stub.log" || read_status=$?
             case $read_status in
                 0) mv "$STATE/stub-device.json.part" "$STATE/stub-device.json" ;;
@@ -241,6 +280,16 @@ case "$command" in
                    exit 1 ;;
             esac
         fi
+        # What emulator_stats.py manual sends its computers' runs by hand as, as
+        # the Beken emulator's: its device's kind, on its stub.
+        printf '{"family": "esp8266", "device": "%s", "cloud": "stub"}\n' "${AUTOFLASH_ESP8266_EMU_FLASH_DEVICE:-}" \
+            > "$STATE/emulator-stats.json"
+        # Unlike the Beken device's, the station on the device's own network
+        # joins whatever the device raises until a computer is started here,
+        # which starts on the home network (emulated_computer): helper_check.py
+        # starts no computer, and its retry checks need the station on the
+        # helper's own network until they take it off.
+        [ -f "$STATE/joins" ] || echo "join $(date +%s)" > "$STATE/joins"
         home=()
         read_into home < <(python3 -I "$HERE/flash.py" --home-wifi)
         ensure; home_network
@@ -269,6 +318,26 @@ with socket.create_connection(("127.0.0.1", int(sys.argv[1])), timeout=10) as s:
     answer = s.makefile().readline().strip()
 print(answer)
 sys.exit(0 if answer.startswith("ok") else 1)' "$CONTROL_PORT" "$@" ;;
+    power|router)
+        device_switch "$STATE" "$command" "$@" ;;
+    computer)
+        ensure; home_network
+        docker ps -q --filter "name=^$DEVICE\$" | grep -q . && [ -f "$STATE/stub-cloud/ca.crt" ] ||
+            { echo "No device yet: start it first (esp8266-emu.sh${instance:+ --instance $instance} device)" >&2; exit 1; }
+        # Set up as every bekensim emulator's computer (emulator-room.sh), its
+        # stub's CA RSA-1024, which OpenSSL takes as make_ca.py sets it.
+        emulated_computer "$STATE" "$STATE/stub-cloud/ca.crt" "$api"
+        # Run as beken-emu.sh's computer (emulator_container, emulator-room.sh),
+        # but with no firmwares/ mounted nor the tool's settings given (beken-emu.sh
+        # container's): nothing here reads a Beken dump, nor takes NAME=VALUE
+        # first. Its own are the device not ready yet's
+        # (AUTOFLASH_NOT_READY_YET) and the stub's CA's openssl.cnf.
+        # shellcheck disable=SC2034  # read by emulator_container
+        CONTAINER_OPTIONS=(${AUTOFLASH_ESP8266_EMU_COMPUTER:+--name "$AUTOFLASH_ESP8266_EMU_COMPUTER"}
+                           ${COMPUTER_OPTIONS[@]+"${COMPUTER_OPTIONS[@]}"} -e AUTOFLASH_NOT_READY_YET=1
+                           -v "$STATE/stub-cloud/openssl.cnf:/device/openssl.cnf:ro"
+                           -e OPENSSL_CONF=/device/openssl.cnf)
+        CONTAINER_USER=0:0 emulator_container /work/tools/beken/emulator/computer.sh "$@" ;;
     upgrade)
         [ $# -eq 3 ] || usage
         for file in "$1" "$2"; do [ -f "$file" ] || { echo "$file: no such file" >&2; exit 2; }; done

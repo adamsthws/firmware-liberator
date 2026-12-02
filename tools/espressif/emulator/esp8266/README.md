@@ -2,10 +2,9 @@
 
 How the ESP8266 emulator is put together, for working on it. How to use it
 is in [docs/emulator.md](../../../../docs/emulator.md#the-esp8266-emulator).
-It is being built: today a device comes online at its eWeLink stub and
-takes an update through it, and the tool's ESP8266 route runs on it as far
-as it is built (to L1), from a computer started by hand on the device's
-network: there is no `esp8266-emu.sh computer` yet.
+A device comes online at its eWeLink stub and takes an update through it,
+and the tool runs against it from a computer on its network
+(`esp8266-emu.sh computer`), the Beken emulator's.
 
 ## How it fits together
 
@@ -44,6 +43,34 @@ network: there is no `esp8266-emu.sh computer` yet.
   `stub-device.json`). `esp8266-emu.sh upgrade` puts an update in the
   state's `stub-update/`, where the stub offers it, and sends it the device
   as the app does (`upgrade.py`).
+- **The device** is bekensim run by `device.py`, the Beken emulator's
+  supervisor (`tools/beken/emulator/device_bekensim.py`) given the ESP8266's
+  bekensim, so it follows its state folder as the Beken device does
+  ([device_state.py](../../../beken/emulator/device_state.py)): `power`
+  switches it off and on (`esp8266-emu.sh power`), its flash kept; `router`
+  switches its home access point off and on or gives it a new password
+  (`esp8266-emu.sh router`); `buttons` are pressed on its control port; and
+  the station on its own network joins it while `joins` says the computer
+  is on it, the network it hears written to `air/`. Unlike the Beken
+  device's, an ESP8266 restarts within its run (bekensim's patch 0006), so a
+  boot ends only when it is switched off, stopped or halts; and its control
+  port is one, `CONTROL_PORT` in `esp8266-emu.sh`, which the stub and
+  `esp8266-emu.sh control` reach. Unlike the Beken device's, until a
+  computer starts `joins` says `join`, so the station joins whatever the
+  device raises: `helper_check.py` starts no computer, and its retry checks
+  need the station on the helper's own network until it takes it off
+  (`station leave`).
+- **The computer** is the Beken emulator's
+  ([its README](../../../beken/emulator/README.md#the-devices-own-network)):
+  `tools/beken/emulator/computer.sh` in bekensim's image, on the device's
+  Docker network, set up as both emulators' are (`emulated_computer` in
+  `tools/repo/emulator-room.sh`): its own copy of the checkout in the
+  state's `work/`, the device's stub's CA trusted (RSA-1024, which OpenSSL
+  takes as `make_ca.py`'s `openssl.cnf` sets it), its power switch, router
+  and air to hand, `wifi` and `nmcli` its Wi-Fi, and its readouts sent to the
+  API's own code beside the device (`autoflash-esp8266-emu-N-api`). The tool
+  there takes a device not ready yet (`AUTOFLASH_NOT_READY_YET`), as every
+  ESP8266 device is.
 - **Its flash** is kept in its state folder,
   `captures/emulation/esp8266/state/flash.bin` (`state-N` with `--instance
   N`), as it writes it (`--flash-persist`), each write in `flash.journal`
@@ -126,7 +153,12 @@ a laptop. What 3.8.2 needs of its cloud and how it takes an update is in
 - **`--cut-at erase|program:ADDRESS[:N]`**, or the control port's `cut-at`,
   cuts the power at the Nth erase or program covering ADDRESS. An erase is
   cut once done, a program half way, and the run ends with `power cut at
-  ...`. A fault suite cuts each write of a plan in turn this way.
+  ...`; a device `esp8266-emu.sh device` runs is started again from its
+  flash 5 s later, the boot taken as halted (`[device] halted`), as the
+  power coming back. A fault suite cuts each write of a plan in turn this way.
+- **`esp8266-emu.sh power off|on|cycle`** and **`router off|on
+  [PASSWORD]`** write the state's `power` and `router`, which `device.py`
+  follows, as `beken-emu.sh`'s do.
 - **`--control PORT`** (0 picks one, logged as `[CONTROL] 127.0.0.1:PORT`;
   `esp8266-emu.sh control` reaches a device's) takes a command a line: those
   bekensim's `src/device_control.h` lists, with what each answers
@@ -159,6 +191,14 @@ a laptop. What 3.8.2 needs of its cloud and how it takes an update is in
   RSN element ends past byte 112 for WPA2, from 13 for mixed, and from 22
   its key managements start past it. Sonoff's 3.8.2 joins a WPA2 network
   with a 30-character name, its beacons so (seen 28 November 2026).
+- **A pin let go, or never driven, reads low.** bekensim takes no pull-up
+  on an ESP8266's pins, whatever the firmware sets: on the S20, Tasmota and
+  Sonoff's 3.8.2 saw no press of a button let go (`control gpio 0 -`) or
+  pressed from a pin never driven (2 December 2026). `device.py` holds the
+  pins the board pulls up high from power-on (`PULLED_UP`, bekensim's
+  `--gpio-input`) and lets a button go to high, as the board's resistor
+  does; `esp8266-emu.sh run` has no such board, so a press there is `gpio 0
+  0` then `gpio 0 1`.
 - **The donor's own network** (its `sapSsid`) is raised only in pairing
   mode, which the test flash does not start in.
 - **No update file of ours is built here yet.** The RTOS station above was

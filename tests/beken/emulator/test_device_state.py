@@ -62,6 +62,20 @@ class DeviceStateTests(unittest.TestCase):
                 (Path(tmp) / "router").write_text(written, encoding="utf-8")
                 self.assertEqual(device.router(), read)
 
+    def test_another_emulators_home_wifi_is_the_one_it_begins_with(self):
+        # The ESP8266 emulator's, given (tools/espressif/emulator/esp8266/device.py).
+        module = self.module()
+        with tempfile.TemporaryDirectory() as tmp:
+            class Device(module.Device):
+                switch_router = station_join = lambda *_: None
+            device = Device(Path(tmp), "tap0", None, ("home-wifi", "made-up-password"))
+            device.air.mkdir()
+            self.assertEqual(device.router(), (True, "made-up-password"))
+            (Path(tmp) / "router").write_text("on new-pass-1\n", encoding="utf-8")
+            self.assertEqual(device.router(), (True, "new-pass-1"))
+            device.follow_router()
+            self.assertEqual((device.air / "home").read_text(encoding="utf-8"), "home-wifi\n")
+
     def test_the_power_switch(self):
         with tempfile.TemporaryDirectory() as tmp:
             device = self.device(tmp)

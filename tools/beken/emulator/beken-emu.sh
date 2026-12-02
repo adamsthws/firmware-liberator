@@ -186,30 +186,16 @@ dump() {
     fetch_published "$UPSTREAM_REPO" "$UPSTREAM_COMMIT" "$FIRMWARES" "/firmwares/$PUBLIC_DUMP"
 }
 
-# python in the container: this checkout at /work, the dumps at the emulator's
-# firmwares/, as your own user; a terminal when there is one.
+# python in the container (emulator_container, emulator-room.sh): the dumps
+# at the emulator's firmwares/, and the tool's settings (TOOL_SETTINGS).
+# CONTAINER_OPTIONS: what a caller adds (computer's network and settings).
 container() {
-    local tty=() workdir="/work${PWD#"$ROOT"}"
-    [ -t 0 ] && [ -t 1 ] && tty=(-t)
-    # WORK: another tree at /work (computer's copy), worked in at its top.
-    [ -n "${WORK:-}" ] && workdir=/work
     mkdir -p "$FIRMWARES"
-    # exec: a signal to this script (timeout, Ctrl-C) reaches the docker client,
-    # which passes it to the container; a child docker would run on, holding the
-    # image lock, with the container to be stopped by hand.
-    # CONTAINER_OPTIONS: what a caller adds (computer's network and settings).
-    # CONTAINER_USER: another user to start as (the computer's root, which hands over to yours).
-    # The image has no entrypoint, so python is given unless the caller gave
-    # another.
-    local entry=()
-    if [[ " ${CONTAINER_OPTIONS[*]-} " != *" --entrypoint "* ]]; then
-        entry=(--entrypoint python)
-    fi
-    exec docker run --rm -i ${tty[@]+"${tty[@]}"} ${entry[@]+"${entry[@]}"} ${CONTAINER_OPTIONS[@]+"${CONTAINER_OPTIONS[@]}"} \
-        --user "${CONTAINER_USER:-$(id -u):$(id -g)}" \
-        -v "${WORK:-$ROOT}:/work" -v "$FIRMWARES:/opt/beken-emulator/firmwares:ro" \
-        -e AUTOFLASH_BEKEN_EMU_DUMP="/opt/beken-emulator/firmwares/$PUBLIC_DUMP" \
-        ${TOOL_SETTINGS[@]+"${TOOL_SETTINGS[@]}"} -w "$workdir" "$IMAGE" "$@"
+    CONTAINER_OPTIONS=(${CONTAINER_OPTIONS[@]+"${CONTAINER_OPTIONS[@]}"}
+                       -v "$FIRMWARES:/opt/beken-emulator/firmwares:ro"
+                       -e AUTOFLASH_BEKEN_EMU_DUMP="/opt/beken-emulator/firmwares/$PUBLIC_DUMP"
+                       ${TOOL_SETTINGS[@]+"${TOOL_SETTINGS[@]}"})
+    emulator_container "$@"
 }
 
 # The whole flash a new device starts from, as its container sees it.
@@ -312,69 +298,16 @@ case "${1:-}" in
             *) echo "The device at $lease runs neither OpenBeken nor ESPHome (it calls itself ${named:-nothing}): Sonoff's firmware has no page" >&2; exit 1 ;;
         esac
         exec python3 -I "$HERE/ui_proxy.py" --device "$lease" --firmware "$firmware" --listen "127.0.0.1:${2:-$UI_PORT}" ;;
-    power)
-        case "${2:-}" in
-            off|on) echo "$2" > "$DEVICE_STATE/power" ;;
-            cycle) echo off > "$DEVICE_STATE/power"; sleep 2; echo on > "$DEVICE_STATE/power" ;;
-            *) echo "power off, on or cycle" >&2; exit 2 ;;
-        esac ;;
-    router)
-        case "${2:-}" in
-            off) echo off > "$DEVICE_STATE/router" ;;
-            on) echo "on${3:+ $3}" > "$DEVICE_STATE/router" ;;
-            *) echo "router off, or on [PASSWORD]" >&2; exit 2 ;;
-        esac ;;
+    power|router)
+        device_switch "$DEVICE_STATE" "$@" ;;
     computer)
         shift; ensure; home_network
         [ -f "$DEVICE_STATE/ca.crt" ] || { echo "No device yet: start it first (beken-emu.sh device)" >&2; exit 1; }
-        # The runs started by hand here before, not sent yet, and this one's once
-        # its container stops (emulator-room.sh); a suite's are marked
-        # (AUTOFLASH_EMU_SUITE, passed into it below).
-        emulator_stats_manual "$DEVICE_STATE"
-        cid=$(mktemp -u "${TMPDIR:-/tmp}/autoflash-beken-computer.XXXXXX")
-        emulator_stats_after "$DEVICE_STATE" --cidfile "$cid"
-        # The computer's own copy of this checkout, refreshed each time, its
-        # captures kept: a device's runs are filed apart from every other's. Only
-        # what git tracks or would, as emu.sh's (copy_checkout).
-        WORK=$DEVICE_STATE/work
-        mkdir -p "$WORK/captures"
-        copy_checkout "$ROOT" "$WORK"
-        # The device's power switch too, so a run can offer to switch it off and on;
-        # and which terminal it is shown in (VS Code's: output.start_at_top).
-        [ -f "$DEVICE_STATE/power" ] || echo on > "$DEVICE_STATE/power"
-        [ -f "$DEVICE_STATE/router" ] || echo on > "$DEVICE_STATE/router"
-        # A computer starts on the home network: the station hears the device's
-        # own network, and joins it only once this one does (device_state.py follow_air).
-        : > "$DEVICE_STATE/joins"
-        mkdir -p "$DEVICE_STATE/air"
-        # The API's own code for its readouts (emulator-room.sh), one a device,
-        # kept as long as the device runs, so a second computer's readout finds
-        # the first's; none with --no-api, the readouts kept unsent; or a test
-        # server of yours (AUTOFLASH_READOUT_URL), as unattended-test.sh takes.
-        readout_url=""
-        if [ "$api" = 1 ]; then
-            if docker ps -q --filter "name=^$DEVICE-api\$" | grep -q .; then
-                readout_url=$(local_api_readout_url "$DEVICE-api")
-            else
-                # An offer's files, sent as links, fetched from the stub as from
-                # eWeLink: over its plaintext port on the router, no CA to trust.
-                AUTOFLASH_LOCAL_OTA_BASE=${AUTOFLASH_LOCAL_OTA_BASE:-http://$(home_network_subnet).1} \
-                    local_api_start "$DEVICE-api" "$NETWORK" "$DEVICE_STATE/api" "${AUTOFLASH_API_ENOUGH:-}"
-                local_api_goes_with "$DEVICE" "$DEVICE-api"
-                readout_url=$LOCAL_API_READOUT_URL
-            fi
-        fi
-        readout_url=${AUTOFLASH_READOUT_URL:-$readout_url}
-        CONTAINER_OPTIONS=(${AUTOFLASH_BEKEN_EMU_COMPUTER:+--name "$AUTOFLASH_BEKEN_EMU_COMPUTER"} --cidfile "$cid"
-                           --network "$NETWORK" -v "$DEVICE_STATE/ca.crt:/device/ca.crt:ro"
-                           -v "$DEVICE_STATE/power:/device/power" -e AUTOFLASH_EMULATOR_POWER=/device/power
-                           -v "$DEVICE_STATE/router:/device/router" -e AUTOFLASH_EMULATOR_ROUTER=/device/router
-                           -v "$DEVICE_STATE/joins:/device/joins"
-                           -v "$DEVICE_STATE/air:/device/air:ro" --cap-add NET_ADMIN
-                           -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)"
-                           -e TERM_PROGRAM -e AUTOFLASH_READOUT_URL="$readout_url" -e AUTOFLASH_EMU_SUITE
-                           ${TOOL_HOOKS_ENV[@]+"${TOOL_HOOKS_ENV[@]}"}
-                           -e AUTOFLASH_EWELINK_API_BASE="https://$(home_network_subnet).1" --entrypoint bash)
+        # Set up as every bekensim emulator's computer (emulator-room.sh), run in
+        # this script's container.
+        emulated_computer "$DEVICE_STATE" "$DEVICE_STATE/ca.crt" "$api"
+        CONTAINER_OPTIONS=(${AUTOFLASH_BEKEN_EMU_COMPUTER:+--name "$AUTOFLASH_BEKEN_EMU_COMPUTER"}
+                           ${COMPUTER_OPTIONS[@]+"${COMPUTER_OPTIONS[@]}"})
         CONTAINER_USER=0:0 container /work/tools/beken/emulator/computer.sh "$@" ;;
     test)
         # bekensim's own tests are every chip's, which the ESP8266 emulator's

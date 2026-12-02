@@ -40,7 +40,16 @@ for working on it. How to use it is in
   `serial.log` as `[device] restarted`, `switched off`, `halted` or `stopped`;
   power switched off just as the firmware restarts (ESPHome once updated)
   ends the boot as restarted, and `switched off` follows it, as the fault
-  suites wait for that line before they count a cut as made.
+  suites wait for that line before they count a cut as made. The ESP8266
+  emulator's device runs on this supervisor too, given its own bekensim
+  (`tools/espressif/emulator/esp8266/device.py`), so both follow their state
+  folders alike.
+- **The computer** (`beken-emu.sh computer`) is `computer.sh` in bekensim's
+  image on the device's network, set up as `emulated_computer` in
+  `tools/repo/emulator-room.sh` sets up both bekensim emulators' computers:
+  its own copy of the checkout, the stub's CA, the device's power switch,
+  router and air, and the API beside it. The ESP8266 emulator's computer is
+  the same (`esp8266-emu.sh computer`).
 - **Its time is the wall's** (bekensim's `--hold-clock`). An emulator's clock
   is its count of instructions: busy, the emulated CPU runs slower than the
   chip, and idle it skips the firmware's idle loop, so its time ran ahead of
