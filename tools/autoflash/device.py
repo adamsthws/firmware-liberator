@@ -302,7 +302,156 @@ def restarted_since(since: float, asked: float, started_at: str | None, before: 
     return younger(since, asked, now, 2) or (before is not None and now is not None and now < before)
 
 
-class Device:
+# Which boot a firmware is on, as Booted.boot says it: its boot (Tasmota's
+# started_at, the helper's boot id) and its uptime in seconds, each None where
+# it does not say.
+Boot = tuple[str | None, int | None]
+
+
+def answering_within(answers: Callable[[], bool], timeout: float, poll: float = 3.0,
+                     followed: Callable[[], bool] = lambda: False) -> float | None:
+    """Seconds until a device answered (`answers`, asked every `poll` seconds,
+    and again at once where `followed` says it answered at another address):
+    None where it did not within `timeout`."""
+    started = time.monotonic()
+    deadline = started + timeout
+    while time.monotonic() < deadline:
+        if answers():
+            return time.monotonic() - started
+        if followed():
+            continue
+        time.sleep(poll)
+    return None
+
+
+class Booted:
+    """A firmware that says which boot it is on (boot), so its restart is told
+    by its boot changing (wait_for_reboot), not by looks missed alone: one
+    back within seconds can answer at every look, and looks lost to a Wi-Fi
+    blip are no restart. Tasmota (Device) and this project's helper
+    (helper_protocol.Helper) are told so alike, by this one way
+    (restart.until_restarted). A subclass gives `host`, boot and reachable."""
+
+    host: str
+
+    def boot(self, timeout: float | None = None) -> Boot:
+        """Which boot it is on and its uptime in seconds, from one request,
+        each None where it does not say. Raises DeviceError where it answers
+        without saying, OSError where it does not answer."""
+        raise NotImplementedError
+
+    def started(self) -> Boot:
+        """Its boot and uptime as wait_for_reboot compares with them, read
+        before it is asked to restart: boot's where nothing more is needed."""
+        return self.boot()
+
+    def reachable(self, timeout: float = 3.0) -> bool:
+        """Whether it answered at all."""
+        raise NotImplementedError
+
+    def _followed(self) -> bool:
+        """Whether it answered at another address, now `host`: never, where
+        nothing says where it went."""
+        return False
+
+    def wait_reachable(self, timeout: float = 180.0, poll: float = 3.0) -> float:
+        """Block until the device answers.  Returns seconds waited."""
+        waited = answering_within(self.reachable, timeout, poll, self._followed)
+        if waited is None:
+            raise DeviceError(f"{self.host} did not answer within {timeout:.0f}s")
+        return waited
+
+    def boot_changed(self, since: float, started_at: str | None = None,
+                     before: int | None = None, timeout: float | None = None) -> bool:
+        """Whether the device, answering, has started again since `since` (a
+        time.monotonic()), when it was on the boot `started_at` (as
+        started_at read it) with the uptime `before` - either None where it
+        did not say: another boot, an uptime gone backwards, or one shorter
+        than the time since.  One request, never waited on (boot).  Raises
+        DeviceError or OSError where it does not answer."""
+        asked = time.monotonic()
+        return restarted_since(since, asked, started_at, before, *self.boot(timeout))
+
+    def wait_for_reboot(
+        self,
+        timeout: float = 240.0,
+        settle: float = 5.0,
+        before: int | None = None,
+        started_at: str | None = None,
+        within: float | None = None,
+        since: float | None = None,
+    ) -> float:
+        """Wait for the device to restart.  Returns seconds waited.
+
+        A restart is confirmed by its boot or uptime (restarted_since), not by
+        catching the device offline between two pings - a reboot can easily
+        complete inside one polling gap, and then nothing looks like it
+        happened.  One request a look (boot), which tells it offline too.
+        With `within`, given up once that long has passed with every look
+        answered on the same boot, none missed: it never went.  `since`:
+        when it was asked to restart (a time.monotonic()), answering then;
+        the wait's start where not given.
+
+        With no boot nor uptime from before (`started_at`, `before`), a
+        restart is told from `since`: an uptime shorter than the time since
+        by more than 2 s (restarted_since); a look missed, then an uptime
+        shorter by more than 1 s - the miss says it went, which a device
+        that never went shows only from the network; or, where it says no
+        uptime, its going (Gone: GONE_AFTER looks missed in a row) and
+        answering again, or one look missed within MISSED_AS_RESTART_WITHIN of `since`,
+        when Tasmota restarts, then an answer.  Never a look lost alone
+        after that, as often the network, nor a low uptime alone, as a
+        device started a moment before has.  Its limit: one that restarted
+        within a second or so of `since`, missing no look, reads as one
+        that never went - so a caller reads the boot first (started),
+        which tells it.  Raises NeedsPassword at once: waiting brings no
+        password.
+        """
+        started = time.monotonic()
+        since = started if since is None else since
+        deadline = started + timeout
+        nothing_before = before is None and started_at is None
+        gone = Gone()
+        stayed = True   # every look answered, on the same boot
+        missed_at = None   # when a look was first missed
+        while time.monotonic() < deadline:
+            time.sleep(3.0)
+            # Read before asking, so a slow answer cannot make the device look
+            # younger than it is.
+            asked = time.monotonic()
+            try:
+                current, now = self.boot(timeout=2.0)
+            except NeedsPassword:
+                raise
+            except (DeviceError, urllib.error.HTTPError, http.client.HTTPException):
+                gone.seen(True)
+                stayed = False
+                continue  # it answered without saying: restarting as it was asked, say
+            except (urllib.error.URLError, OSError):
+                gone.seen(False)
+                stayed = False
+                missed_at = asked if missed_at is None else missed_at
+                self._followed()   # back on another address: asked there next
+                continue
+            gone.seen(True)
+            if restarted_since(since, asked, started_at, before, current, now) or (
+                    nothing_before and missed_at is not None
+                    and (younger(since, asked, now, 1) if now is not None
+                         else gone.gone or missed_at - since <= MISSED_AS_RESTART_WITHIN)):
+                time.sleep(settle)
+                return time.monotonic() - started
+            if within is not None and stayed and time.monotonic() - started >= within:
+                raise DeviceError(f"{self.host} did not restart: it answered on the same boot at every look "
+                                  f"for {within:.0f}s")
+        raise DeviceError(
+            f"{self.host} did not restart within {timeout:.0f}s "
+            + (f"(uptime never reset below {before}s)" if before is not None
+               else "(still on the boot it was on)" if started_at is not None
+               else "(nothing it said showed a restart)")
+        )
+
+
+class Device(Booted):
     def __init__(
         self,
         host: str,
@@ -667,7 +816,11 @@ class Device:
             time.sleep(BOOT_COUNTED_AFTER - uptime)
         return boot
 
-    def boot(self, timeout: float | None = None) -> tuple[str | None, int | None]:
+    def started(self) -> Boot:
+        """Its boot (started_at, once Tasmota has counted it) and uptime."""
+        return self.started_at(), self.uptime_seconds()
+
+    def boot(self, timeout: float | None = None) -> Boot:
         """Which boot this is, as started_at says it, and the uptime, from one
         Status 1, read at once: a boot not counted yet reads as the one before
         it (started_at waits for that), so it is only compared with one read
@@ -724,107 +877,6 @@ class Device:
         except (urllib.error.URLError, socket.timeout, TimeoutError, ConnectionError,
                 http.client.HTTPException):
             return False
-
-    def wait_reachable(self, timeout: float = 180.0, poll: float = 3.0) -> float:
-        """Block until the device answers.  Returns seconds waited."""
-        started = time.monotonic()
-        deadline = started + timeout
-        while time.monotonic() < deadline:
-            if self.reachable():
-                return time.monotonic() - started
-            if self._followed():
-                continue
-            time.sleep(poll)
-        raise DeviceError(f"{self.host} did not answer within {timeout:.0f}s")
-
-    def boot_changed(self, since: float, started_at: str | None = None,
-                     before: int | None = None, timeout: float | None = None) -> bool:
-        """Whether the device, answering, has started again since `since` (a
-        time.monotonic()), when it was on the boot `started_at` (as
-        started_at read it) with the uptime `before` - either None where it
-        did not say: another boot, an uptime gone backwards, or one shorter
-        than the time since.  One request, never waited on (boot).  Raises
-        DeviceError or OSError where it does not answer."""
-        asked = time.monotonic()
-        return restarted_since(since, asked, started_at, before, *self.boot(timeout))
-
-    def wait_for_reboot(
-        self,
-        timeout: float = 240.0,
-        settle: float = 5.0,
-        before: int | None = None,
-        started_at: str | None = None,
-        within: float | None = None,
-        since: float | None = None,
-    ) -> float:
-        """Wait for the device to restart.  Returns seconds waited.
-
-        A restart is confirmed by its boot or uptime (restarted_since), not by
-        catching the device offline between two pings - a reboot can easily
-        complete inside one polling gap, and then nothing looks like it
-        happened.  One request a look (boot), which tells it offline too.
-        With `within`, given up once that long has passed with every look
-        answered on the same boot, none missed: it never went.  `since`:
-        when it was asked to restart (a time.monotonic()), answering then;
-        the wait's start where not given.
-
-        With no boot nor uptime from before (`started_at`, `before`), a
-        restart is told from `since`: an uptime shorter than the time since
-        by more than 2 s (restarted_since); a look missed, then an uptime
-        shorter by more than 1 s - the miss says it went, which a device
-        that never went shows only from the network; or, where it says no
-        uptime, its going (Gone: GONE_AFTER looks missed in a row) and
-        answering again, or one look missed within MISSED_AS_RESTART_WITHIN of `since`,
-        when Tasmota restarts, then an answer.  Never a look lost alone
-        after that, as often the network, nor a low uptime alone, as a
-        device started a moment before has.  Its limit: one that restarted
-        within a second or so of `since`, missing no look, reads as one
-        that never went - so a caller reads the boot first (started_at),
-        which tells it.  Raises NeedsPassword at once: waiting brings no
-        password.
-        """
-        started = time.monotonic()
-        since = started if since is None else since
-        deadline = started + timeout
-        nothing_before = before is None and started_at is None
-        gone = Gone()
-        stayed = True   # every look answered, on the same boot
-        missed_at = None   # when a look was first missed
-        while time.monotonic() < deadline:
-            time.sleep(3.0)
-            # Read before asking, so a slow answer cannot make the device look
-            # younger than it is.
-            asked = time.monotonic()
-            try:
-                current, now = self.boot(timeout=2.0)
-            except NeedsPassword:
-                raise
-            except (DeviceError, urllib.error.HTTPError, http.client.HTTPException):
-                gone.seen(True)
-                stayed = False
-                continue  # it answered without saying: restarting as it was asked, say
-            except (urllib.error.URLError, OSError):
-                gone.seen(False)
-                stayed = False
-                missed_at = asked if missed_at is None else missed_at
-                self._followed()   # back on another address: asked there next
-                continue
-            gone.seen(True)
-            if restarted_since(since, asked, started_at, before, current, now) or (
-                    nothing_before and missed_at is not None
-                    and (younger(since, asked, now, 1) if now is not None
-                         else gone.gone or missed_at - since <= MISSED_AS_RESTART_WITHIN)):
-                time.sleep(settle)
-                return time.monotonic() - started
-            if within is not None and stayed and time.monotonic() - started >= within:
-                raise DeviceError(f"{self.host} did not restart: it answered on the same boot at every look "
-                                  f"for {within:.0f}s")
-        raise DeviceError(
-            f"{self.host} did not restart within {timeout:.0f}s "
-            + (f"(uptime never reset below {before}s)" if before is not None
-               else "(still on the boot it was on)" if started_at is not None
-               else "(nothing it said showed a restart)")
-        )
 
     # -- firmware upload ----------------------------------------------------
 

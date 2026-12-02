@@ -180,7 +180,7 @@ class FromTasmotaTests(HelperSentTestCase):
                                      sha_region=mock.Mock(return_value=table),
                                      read_region=mock.Mock(return_value=sector),
                                      command=mock.Mock(return_value={}),
-                                     started_at=lambda: "#3", uptime_seconds=lambda: 300)
+                                     started=lambda: ("#3", 300))
         return ctx
 
     def test_switched_to_its_safeboot_it_takes_the_helper_written_in(self):

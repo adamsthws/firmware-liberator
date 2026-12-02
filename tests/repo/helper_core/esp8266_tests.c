@@ -787,6 +787,8 @@ static void test_info_says_the_links_and_the_boot_parameter(void)
     CHECK(strstr(said(), "fallback slot: user1 at 0x1000\n") != NULL);
     CHECK(strstr(said(), "boot: normal 0x1000\n") != NULL);
     CHECK(strstr(said(), "run record: 0xf5000\n") != NULL);
+    /* Which start this is, beside boot.bin's own "boot" line. */
+    CHECK(strstr(said(), "\nboot id: ") != NULL && strstr(said(), "\nuptime: ") != NULL);
 }
 
 static const struct test TESTS[] = {

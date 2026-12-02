@@ -25,7 +25,9 @@ the helper writes it, reads it back and refuses what is unsafe:
   checks it starts; and POST /update, a
   whole app image into the other slot, as the bridge always took. /info also
   says, on every chip, the most a write may hold ("write limit", which the
-  chip's memory sets) and where the run's record goes ("run record").
+  chip's memory sets), where the run's record goes ("run record"), and
+  which start the helper is on ("boot id") and how long it has been up
+  ("uptime"), by which its restart is told (Helper.boot).
 
 Every write names the partition table it was planned for (`table`, the
 SHA-256 of the table's sector), and the helper refuses it where the device
@@ -44,6 +46,7 @@ import urllib.request
 from typing import Callable
 
 from tools.autoflash import plans
+from tools.autoflash.device import Boot, Booted, DeviceError
 from tools.autoflash.errors import NETWORK_ERRORS
 
 # The first helper with the writes, by the version /status and /info begin with.
@@ -105,6 +108,12 @@ class NoAnswer(HelperError):
 class Spoilt(HelperError):
     """The bytes of a write arrived other than they were sent (SPOILT):
     nothing written, and sent again."""
+
+
+class NotHelper(DeviceError):
+    """What answers at the helper's address answers /info as no helper does:
+    refusing it (any 4xx), or with lines naming no version. Which firmware it
+    is, if any, is not said: restart.Installer asks."""
 
 
 class Refused(ValueError):
@@ -199,6 +208,19 @@ def own_image(info: dict[str, str]) -> tuple[int | None, int | None]:
 WRITE_LIMIT_LINE, RECORD_LINE = "write limit", "run record"
 
 
+# /info's lines on which start the helper is on (boot_id in helper_core.c; a
+# test keeps them alike): another id at each start, and its uptime in whole
+# seconds. A helper built before says neither.
+BOOT_LINE, UPTIME_LINE = "boot id", "uptime"
+
+
+def boot_of(info: dict[str, str]) -> Boot:
+    """Which start the helper is on and its uptime, from its /info lines,
+    each None where it does not say."""
+    uptime = info.get(UPTIME_LINE, "")
+    return info.get(BOOT_LINE) or None, int(uptime) if uptime.isdigit() else None
+
+
 def write_limit(info: dict[str, str]) -> int:
     """The most one write to the helper may hold: /info's "write limit", never
     more than plans.WHOLE_LIMIT; plans.WHOLE_LIMIT where it says none."""
@@ -255,10 +277,11 @@ def _slot(info: dict[str, str], line: str = "running slot") -> tuple[int | None,
         return at, None
 
 
-class Helper:
+class Helper(Booted):
     """The helper at `host`. `as_sent`, for --simulate-bad-image
     (images.as_sent): each write's bytes as they go, its hash still that of
-    the bytes meant."""
+    the bytes meant. A restart of it is told by its boot, as Tasmota's
+    (Booted)."""
 
     def __init__(self, host: str, timeout: float = 60.0,
                  as_sent: Callable[[bytes], bytes] | None = None) -> None:
@@ -268,11 +291,12 @@ class Helper:
         self._limit: int | None = None
 
     # ------------------------------------------------------------- requests
-    def _request(self, path: str, data: bytes | None = None, tries: int = TRIES) -> bytes:
+    def _request(self, path: str, data: bytes | None = None, tries: int = TRIES,
+                 timeout: float | None = None) -> bytes:
         request = urllib.request.Request(f"http://{self.host}{path}", data=data)   # POST with data
         for attempt in range(1, tries + 1):
             try:
-                with _OPENER.open(request, timeout=self.timeout) as response:
+                with _OPENER.open(request, timeout=self.timeout if timeout is None else timeout) as response:
                     return response.read()
             except urllib.error.HTTPError as exc:
                 try:
@@ -294,6 +318,44 @@ class Helper:
 
     def info(self) -> dict[str, str]:
         return parse_info(self._text("/info"))
+
+    def boot(self, timeout: float | None = None) -> Boot:
+        """Which start the helper is on and its uptime (boot_of), from one
+        /info, never sent again. Raises NoAnswer where nothing answers,
+        NotHelper where what answers is no helper, and DeviceError where the
+        helper answers with a failure of its own.
+
+        A 4xx is no helper's: the helper answers /info whatever its state.
+        But it says only that something else answers there - another
+        firmware started, or as well another device given the address while
+        the helper's Wi-Fi is down - so it is not taken for the restart
+        here: restart.Installer asks what answers."""
+        try:
+            said = self._request("/info", tries=1, timeout=timeout).decode("utf-8", "replace")
+        except Refused as exc:
+            raise NotHelper(f"{self.host} refused /info, as no helper does: {exc}") from None
+        except NoAnswer:
+            raise
+        except HelperError as exc:
+            raise DeviceError(f"the helper at {self.host} did not answer with its boot: {exc}") from None
+        info = parse_info(said)
+        if version_of(info.get("name", "")) is None:
+            raise NotHelper(f"{self.host} answered /info as no helper does")
+        return boot_of(info)
+
+    def reachable(self, timeout: float = 3.0) -> bool:
+        """Whether the helper answered at its address, failing or not: not
+        where what answers is no helper (NotHelper), as another device given
+        the address may answer so."""
+        try:
+            self.boot(timeout)
+        except NotHelper:
+            return False
+        except DeviceError:
+            return True
+        except OSError:
+            return False
+        return True
 
     def efuse(self) -> bytes:
         """The chip's eFuses, as the backup keeps them: its MAC among them."""
@@ -402,10 +464,14 @@ class Helper:
 
     def restart_again(self) -> str:
         """A restart as switching the device off and on would make, whatever
-        starts next - the helper again, where it is the next start - its
-        Wi-Fi sector cleared first: never the helper leaving for what the run
-        wrote, so the caller writes nothing of the run's record. Sent once,
-        as restart()."""
+        starts next: never the helper leaving for what the run wrote, so the
+        caller writes nothing of the run's record. Its Wi-Fi sector is kept
+        where the helper starts next, as a power cut keeps it, and cleared
+        first only where another link or firmware starts next or the
+        partition table is not the one it started on (`away` in
+        helper_core.c) - on an ESP8266 before the helper has written
+        anything, as Sonoff's firmware starts next. Sent once, as
+        restart()."""
         return self._text("/restart?again=1", b"", tries=1)
 
     def restart_into_link(self, at: int) -> str:

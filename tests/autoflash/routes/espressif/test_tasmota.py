@@ -272,7 +272,7 @@ class RestartAfterUploadTests(unittest.TestCase):
             self.waited.append(kwargs)
             return restarted
         with mock.patch.object(tasmota.time, "monotonic", side_effect=lambda: clock[0]), \
-                mock.patch.object(tasmota.restart, "boot_of", return_value=("t", 10)), \
+                mock.patch.object(tasmota.restart, "read_boot", return_value=("t", 10)), \
                 mock.patch.object(tasmota.restart, "until_restarted", side_effect=until_restarted), \
                 mock.patch.object(output, "tell") as told:
             result = tasmota.restart_after_upload(ctx)
@@ -852,7 +852,7 @@ class RejoinTests(TasmotaScanTestCase):
                 self.sent, self.option = [], "OFF"
                 self.scan = [{"WiFiScan": {"NET1": {"SSId": "ExampleNet"}}}]
                 self.device.command = restart_1
-                self.device.started_at, self.device.uptime_seconds = (lambda: "t"), (lambda: 10)
+                self.device.started = lambda: ("t", 10)
                 with mock.patch.object(tasmota.restart, "restart_tasmota", RESTART_TASMOTA), \
                         mock.patch.object(tasmota.restart, "until_restarted",
                                           side_effect=AssertionError("waited for")):

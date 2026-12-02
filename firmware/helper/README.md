@@ -258,10 +258,31 @@ bootloader starts with no selection, the safeboot, verifies. `/info` says the
 table's SHA-256, where the bootloader is and where its own image is (`own
 image`). On every chip it also says the most one `POST /write` may hold
 (`write limit`, in bytes: `WRITE_LIMIT`, which a chip's memory sets, and
-which the computer's blocks keep to) and where the run's record goes (`run
-record`, or `none` where its slot has no room for one): the lines the
-computer goes by whatever the chip, so a helper for another chip lays these
-out as its own layout has room.
+which the computer's blocks keep to), where the run's record goes (`run
+record`, or `none` where its slot has no room for one), and which start of
+the helper it is (`boot id`, 16 hex digits) and how long ago that was (`uptime`,
+in whole seconds): the lines the computer goes by whatever the chip, so a
+helper for another chip lays these out as its own layout has room.
+
+The boot id is random, another at every start, made by the core
+(`boot_id` in `core/helper_core.c`) from the chip's own random number
+generator (`plat_random`: ESP-IDF's and the ESP8266 SDK's `esp_random`, the
+Beken SDK's `bk_rand`) at the first `/info` of a start, and the same at
+every `/info` after. It is not a count kept across restarts, on any chip:
+memory that outlives a restart (the ESPs' RTC memory) starts again at a power
+cut, so a count there can come back to a number it said before, and one in
+flash would be a write at every start, where not every layout has room of
+the helper's own. Made at the first `/info` rather than as it starts, it has
+Wi-Fi's noise in ESP-IDF's generator, and in an emulator whose generator
+starts the same at every start, the microsecond it is asked, mixed in,
+differs. A helper before these lines says neither.
+
+Seen in the ESP32-C3 emulator: after `POST /restart?again=1` the helper's
+uptime went on from where it had been (20 s before the restart, 31 s at the
+first answer after it, 11 s later), its timer not started again by the
+restart, while its boot id was another; by its uptime alone the restart
+would have gone unseen. In the classic ESP32's emulator its uptime started
+again from 0.
 
 **Wi-Fi in a sector of its own.** Sent as another firmware's update -
 ESPHome's, or Tasmota's safeboot's, on a move from it - the helper joins the
@@ -333,14 +354,36 @@ Safeboot); on the same table it still refuses where the next start would be
 the helper again.
 
 `POST /restart?again=1` restarts all the same, as switching the device off
-and on would: what starts is what a power cut would start, the helper again
-here, its Wi-Fi sector kept as a power cut keeps it, so it comes back on the
-network it was on. It is
+and on would: what starts is what a power cut would start. Where that is the
+helper again, its Wi-Fi sector is kept, as a power cut keeps it, so it comes
+back on the network it was on. Where the next start is another link or
+another firmware, or the partition table is not the one the helper started
+on, the sector is cleared first, as for any restart away from the helper
+(`away` in `core/helper_core.c`): on an ESP8266 before the helper has written
+anything, Sonoff's firmware starts next, so the sector is cleared. It is
 never the helper leaving for what the run wrote, and the computer writes
 nothing of the run's record for it: a run that found the device not taking a
 step it sent again and again restarts it so, once, and sends that step afresh
 (`tools/autoflash/restart.py`), where it would otherwise ask you to switch the
 device off and on.
+
+The tool tells that restart by `/info`'s `boot id` changing, as it tells
+Tasmota's by its boot count (`restart.restart_by_boot`): a helper back within
+seconds can answer at every look, and looks lost to a Wi-Fi blip are no
+restart. It reads the boot id before it asks, up to `restart.BOOT_READS`
+times. Only where no read comes back, or for a helper that answers `/info`
+without a boot id - one built before it - does it go by looks missed in a
+row: it asks all the same, as a restart wrongly taken for one only sends a
+step again to a helper that answers, and asking you to switch the device off
+and on is the last resort. Another firmware answering where the
+helper was is the restart come (`restart.Installer`), once two looks in a row
+find it: a firmware the tool knows (`detect.identify`), answering where the
+helper does not answer or answers `/info` as no helper does. A refusal of
+`/info` alone does not count, nor anything else answering, as another device
+may hold the address while the helper's Wi-Fi is down. Seen in the ESP8266
+emulator: a helper that eWeLink's update had just sent, asked to restart so
+before it wrote anything, came back as Sonoff's firmware, which a power cut
+starts on an ESP8266 until the helper has written something.
 
 `POST /restart?into=<address>` is the same restart named by where it starts:
 a link of the helper's own, which the platform checks is what starts next

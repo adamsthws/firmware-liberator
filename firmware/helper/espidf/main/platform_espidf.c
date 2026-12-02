@@ -139,6 +139,7 @@
 #include "esp_netif.h"
 #include "esp_ota_ops.h"
 #include "esp_partition.h"
+#include "esp_random.h"
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "esp_wifi.h"
@@ -987,6 +988,11 @@ int plat_wifi_scan(const wifi_details_t *network, wifi_security_t *found, int mo
 int64_t plat_uptime_us(void)
 {
     return esp_timer_get_time();
+}
+
+uint32_t plat_random(void)
+{
+    return esp_random();
 }
 
 void plat_sleep_ms(uint32_t ms)

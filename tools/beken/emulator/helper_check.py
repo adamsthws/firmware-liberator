@@ -15,7 +15,9 @@ check needs the device switched off and on, and stopped once its checks end:
 - start: what it says, the protocol, the layout's refusals (only the download
   slot written), the free heap with 64 KiB writes in flight, the whole flash
   hashed without a watchdog restart, nothing changed outside the slot, and
-  a restart asked again (/restart?again=1) starting the helper again;
+  a restart asked again (/restart?again=1) starting the helper again, told
+  by its boot id as the tool tells it (restart.restart_by_boot, with
+  restart.Installer);
 - restart: ESPHome written into the slot as a plan writes it, the run's
   record, written complete, left as it is as the helper leaves and by the
   bootloader installing ESPHome, and the device's own sectors unchanged;
@@ -48,7 +50,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 sys.path[:0] = [str(ROOT), str(ROOT / "tools/beken/emulator")]
 
-from tools.autoflash import helper_protocol, plans, run_record  # noqa: E402
+from tools.autoflash import helper_protocol, plans, restart, run_record  # noqa: E402
 from tools.autoflash import names as device_names  # noqa: E402
 from tools.beken import backup, rbl, stock_app  # noqa: E402
 from tools.beken.emulator import folders  # noqa: E402
@@ -299,9 +301,20 @@ def start_checks(emulated: Emulated) -> Found:
         code, whole = device.ask("/flash-sha256")
         whole_took = time.time() - whole_began
         starts = emulated.said().count(b"LibreTiny v")
-        # Last, as it restarts: with nothing whole in the slot, the bootloader
-        # installs nothing and starts it again, as after a power cut.
-        again, said_again = device.ask("/restart?again=1", b"")
+        helper = restart.Installer(device.base.removeprefix("http://"))
+        boot = restart.read_boot(helper)
+        answered: list[tuple[int, bytes]] = []
+
+        def asks() -> bool:
+            # Last, as it restarts: with nothing whole in the slot, the
+            # bootloader installs nothing and starts it again, as after a
+            # power cut.
+            answered.append(device.ask("/restart?again=1", b""))
+            return answered[-1][0] == 200
+        # Asked and told as the tool's restart (restart.restart) does: its
+        # boot read, then another boot, by restart.Installer.
+        told = restart.restart_by_boot(helper, asks, "", not_asked="", back=STARTS_WITHIN, boot=boot)
+        again, said_again = answered[0] if answered else (0, b"")
         deadline = time.time() + STARTS_WITHIN
         while time.time() < deadline and emulated.said().count(b"LibreTiny v") == starts:
             time.sleep(5)
@@ -314,6 +327,7 @@ def start_checks(emulated: Emulated) -> Found:
           again == 200 and said_again == AGAIN, said_again)
     check("and the helper starts again, as after a power cut", emulated.said().count(b"LibreTiny v") >= starts + 1
           and status.startswith(b"bridge 5."), status)
+    check("its restart told by its boot id, another once it is back", told is True and boot[0] is not None, str(boot))
     check(f"the whole flash hashed on the device ({whole_took:.0f} s), as it is",
           code == 200 and whole.decode().strip() == hashlib.sha256(after).hexdigest(), whole)
     check("no restart of its own while checked (the watchdog quiet)", starts == 1, str(starts).encode())

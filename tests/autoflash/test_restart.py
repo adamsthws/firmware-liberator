@@ -8,11 +8,14 @@ import unittest
 import urllib.error
 from unittest import mock
 
-from tools.autoflash import detect, errors, output, restart
+from tools.autoflash import detect, errors, helper_protocol, output, restart
 from tools.autoflash import device as device_module
 from tools.autoflash.device import Device as RealDevice
 
 OFFLINE = urllib.error.URLError("timed out")
+# The boot ids the helper says (restarting's "#3" and "#4" for Tasmota).
+BOOT, NEXT_BOOT = "0a1b2c3d4e5f6071", "8192a3b4c5d6e7f8"
+ANOTHER = (restart.ANOTHER_FIRMWARE, None)
 
 
 class Clock:
@@ -28,18 +31,23 @@ class Clock:
         self.clock[0] += seconds
 
 
-def restarting(gone=None, back=None, again=True, known=True):
+def restarting(gone=None, back=None, again=True, known=True, boots=("#3", "#4")):
     """What a Tasmota says (Device.boot) `t` seconds after it was asked to
     restart: on the boot "#3", up 300 s then; not answering from `gone`
     (None: never) until `back` (None: never back), then on the boot "#4", up
     from then - or, not `again`, on "#3" still (a Wi-Fi blip). Not `known`,
-    it says neither."""
+    it says neither. `boots`: the two boots, the helper's ids for the helper."""
     def at(t):
         if gone is not None and t >= gone and (back is None or t < back):
             return OFFLINE
-        look = ("#4", int(t - back)) if back is not None and again and t >= back else ("#3", 300 + int(t))
+        look = (boots[1], int(t - back)) if back is not None and again and t >= back else (boots[0], 300 + int(t))
         return look if known else (None, None)
     return at
+
+
+def helper_restarting(**kwargs):
+    """restarting, as the helper says it: its boot ids."""
+    return restarting(boots=(BOOT, NEXT_BOOT), **kwargs)
 
 
 class Tasmota(RealDevice):
@@ -64,6 +72,23 @@ class Tasmota(RealDevice):
         return self.at(self.clock[0]) is not OFFLINE
 
 
+class Helper(restart.Installer):
+    """The helper on `clock` as the restart waits for it (restart.Installer),
+    each look (Installer.look) what `at` (helper_restarting) has it say at
+    the time it is asked: its boot id and uptime, or ANOTHER where a firmware
+    the tool knows answers in its place."""
+
+    def __init__(self, at, clock):
+        super().__init__("192.0.2.77", timeout=10)
+        self.at, self.clock = at, clock
+
+    def look(self, timeout=None):
+        look = self.at(self.clock[0])
+        if look is OFFLINE:
+            raise helper_protocol.NoAnswer("timed out")
+        return look
+
+
 @contextlib.contextmanager
 def on_clock(clock):
     """Time, for device.py and restart.py, that passes only as they sleep."""
@@ -83,6 +108,7 @@ class Device(http.server.ThreadingHTTPServer):
     def __init__(self, kind, restarts=True, version="5.0.0"):
         super().__init__(("127.0.0.1", 0), Handler)
         self.kind, self.restarts, self.version, self.asked = kind, restarts, version, []
+        self.boot = 1   # the helper's start, another once restarted
 
     @property
     def host(self):
@@ -103,6 +129,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.server.asked.append(("POST", self.path))
         if self.server.kind == "helper" and self.path.startswith("/restart"):
             ok = self.server.restarts
+            self.server.boot += 1 if ok else 0
             self.reply(200 if ok else 409, b"Restarting\n" if ok else b"not restarting\n")
             return
         ok = self.server.kind == "mover" and self.path == "/restart" and self.server.restarts
@@ -112,6 +139,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.server.asked.append(("GET", self.path))
         if self.server.kind == "helper" and self.path == "/status":
             self.reply(200, f"bridge {self.server.version}\nhome network: joined\n".encode())
+        elif self.server.kind == "helper" and self.path == "/info":
+            self.reply(200, f"bridge {self.server.version}\nboot id: {self.server.boot:016x}\nuptime: 5\n".encode())
         elif self.server.kind == "tasmota" and self.path.startswith("/cm?") and self.headers.get("Referer"):
             self.reply(200, json.dumps({"Restart": "Restarting"}).encode())
         else:
@@ -149,7 +178,7 @@ class RestartTests(unittest.TestCase):
         clock = [0.0]
         tasmota = Tasmota(at, clock)
         with mock.patch.object(restart, "Device", return_value=tasmota), \
-                mock.patch.object(restart, "boot_of", return_value=boot), \
+                mock.patch.object(restart, "read_boot", return_value=boot), \
                 mock.patch.object(detect, "identify", return_value=running), \
                 on_clock(clock), mock.patch.object(output, "say"), mock.patch.object(output, "log_only"):
             return restart.restart("192.0.2.77"), tasmota, clock[0]
@@ -204,7 +233,7 @@ class RestartTests(unittest.TestCase):
         tasmota = Tasmota(restarting(), clock)
         command = tasmota.command
         tasmota.command = lambda text, timeout=None: clock.__setitem__(0, clock[0] + 8) or command(text, timeout)
-        with mock.patch.object(restart, "boot_of", return_value=("#3", 300)), \
+        with mock.patch.object(restart, "read_boot", return_value=("#3", 300)), \
                 mock.patch.object(restart, "until_restarted", return_value=True) as waited, \
                 on_clock(clock), mock.patch.object(output, "say"):
             self.assertTrue(restart.restart_tasmota(tasmota))
@@ -213,7 +242,7 @@ class RestartTests(unittest.TestCase):
     def test_a_tasmota_not_asked_is_said_apart_from_one_not_back(self):
         # None, not False: its caller says nothing was asked (tasmota.rejoin).
         for said in (OSError("timed out"), {"Command": "Unknown"}):
-            with self.subTest(said), mock.patch.object(restart, "boot_of", return_value=("#3", 300)), \
+            with self.subTest(said), mock.patch.object(restart, "read_boot", return_value=("#3", 300)), \
                     mock.patch.object(restart, "until_restarted") as waited, \
                     mock.patch.object(output, "log_only") as logged:
                 tasmota = mock.Mock(host="192.0.2.77")
@@ -273,6 +302,186 @@ class RestartTests(unittest.TestCase):
         device = self.serve("helper")
         self.assertTrue(self.run_restart(device, "installer"))
         self.assertEqual([asked for asked in device.asked if asked[0] == "POST"], [("POST", "/restart?again=1")])
+
+    def helper(self, at, boot=(BOOT, 300)):
+        """The helper (Helper) on `boot`, restarted, saying what `at`
+        (helper_restarting) has it say: what restart.restart said, and the
+        time it took."""
+        clock = [0.0]
+        with mock.patch.object(restart, "Installer", return_value=Helper(at, clock)), \
+                mock.patch.object(restart, "read_boot", return_value=boot), \
+                mock.patch.object(restart, "ask", return_value=True), \
+                mock.patch.object(detect, "identify", return_value="installer"), \
+                on_clock(clock), mock.patch.object(output, "say"), mock.patch.object(output, "log_only"):
+            return restart.restart("192.0.2.77"), clock[0]
+
+    def test_the_helper_back_within_seconds_is_told_by_its_boot(self):
+        # Missing no two looks in a row, as Tasmota back as fast.
+        said, took = self.helper(helper_restarting(gone=4, back=7))
+        self.assertTrue(said)
+        self.assertEqual(took, 9.0)
+        said, _ = self.helper(helper_restarting(gone=2, back=3))
+        self.assertTrue(said)
+
+    def test_the_helper_on_the_same_boot_is_not_taken_as_restarted(self):
+        # A Wi-Fi blip: two looks lost, back on the start it was on.
+        said, took = self.helper(helper_restarting(gone=2, back=8, again=False))
+        self.assertFalse(said)
+        self.assertEqual(took, restart.GONE_WITHIN + restart.BACK_WAIT)
+        # Never gone: let go once it had its time to.
+        said, took = self.helper(helper_restarting())
+        self.assertFalse(said)
+        self.assertLess(took, restart.GONE_WITHIN + 6)
+
+    def test_another_firmware_answering_is_the_helper_restarted(self):
+        # What a power cut would start may be other than the helper: on an
+        # ESP8266 before the helper wrote anything, Sonoff's, which stays up,
+        # so it counts at its second look.
+        def at(t):
+            return OFFLINE if 2 <= t < 5 else ANOTHER if t >= 5 else (BOOT, 300)
+        said, took = self.helper(at)
+        self.assertTrue(said)
+        self.assertEqual(took, 9.0, "another firmware at 6 s, again at 9 s")
+
+    def test_another_firmware_at_one_look_alone_is_not_the_restart(self):
+        # The helper's Wi-Fi down for a look while another device holds its
+        # address, a lease having changed: back on the start it was on.
+        def at(t):
+            return ANOTHER if t == 6 else (BOOT, 300 + int(t))
+        said, took = self.helper(at)
+        self.assertFalse(said)
+        self.assertEqual(took, restart.GONE_WITHIN + restart.BACK_WAIT, "a look not on its boot: waited out")
+        # Nor two looks apart, a miss between them.
+        said, _ = self.helper(lambda t: ANOTHER if t in (6, 12) else OFFLINE if t == 9 else (BOOT, 300 + int(t)))
+        self.assertFalse(said)
+
+    def test_another_firmware_is_one_this_tool_knows(self):
+        # Where the helper does not answer, or answers /info as no helper
+        # does - a 4xx among them - another firmware is what identify knows,
+        # never anything answering: another device may hold the address.
+        installer = restart.Installer("192.0.2.77")
+        for gone in (helper_protocol.NoAnswer("gone"), helper_protocol.NotHelper("refused /info")):
+            for said, found in (("sonoff", ANOTHER), ("tasmota", ANOTHER), (None, type(gone)),
+                                ("installer", type(gone))):
+                with self.subTest(said, gone=type(gone).__name__), \
+                        mock.patch.object(helper_protocol.Helper, "boot", side_effect=gone), \
+                        mock.patch.object(detect, "identify", return_value=said) as identified:
+                    if isinstance(found, type):
+                        with self.assertRaises(found):
+                            installer.look(2.0)
+                    else:
+                        self.assertEqual(installer.look(2.0), found)
+                    identified.assert_called_once_with("192.0.2.77", timeout=2.0)
+        with mock.patch.object(helper_protocol.Helper, "boot", return_value=(BOOT, 300)), \
+                mock.patch.object(detect, "identify") as identified:
+            self.assertEqual(installer.look(), (BOOT, 300))
+            identified.assert_not_called()
+
+    def test_another_firmware_counts_at_the_second_look_in_a_row(self):
+        clock = [0.0]
+        looks = iter([ANOTHER, ANOTHER, (BOOT, 300), ANOTHER, OFFLINE, ANOTHER, ANOTHER])
+        installer = Helper(lambda _t: next(looks), clock)
+        with self.assertRaisesRegex(device_module.DeviceError, "at one look"):
+            installer.boot()
+        self.assertEqual(installer.boot(), ANOTHER)
+        self.assertEqual(installer.boot(), (BOOT, 300))
+        with self.assertRaises(device_module.DeviceError):
+            installer.boot()
+        with self.assertRaises(helper_protocol.NoAnswer):
+            installer.boot()
+        with self.assertRaises(device_module.DeviceError):
+            installer.boot()
+        self.assertEqual(installer.boot(), ANOTHER)
+
+    def test_whether_it_answers_counts_another_firmware_as_its_boot_does(self):
+        # The helper answers at once; another firmware at the second look in
+        # a row, whether reachable or boot looks; a miss ends a run of them.
+        clock = [0.0]
+        looks = iter([(BOOT, 300), ANOTHER, ANOTHER, ANOTHER, OFFLINE, ANOTHER, (BOOT, 300), ANOTHER])
+        installer = Helper(lambda _t: next(looks), clock)
+        self.assertTrue(installer.reachable())
+        self.assertFalse(installer.reachable(), "another firmware at one look")
+        self.assertTrue(installer.reachable())
+        self.assertEqual(installer.boot(), ANOTHER)
+        self.assertFalse(installer.reachable(), "a look missed")
+        with self.assertRaises(device_module.DeviceError):
+            installer.boot()
+        self.assertTrue(installer.reachable())
+        self.assertFalse(installer.reachable())
+
+    def test_a_helper_gone_is_back_only_at_two_looks_in_a_row_of_another_firmware(self):
+        # Its boot unread: gone, then a firmware in its place - a Tasmota
+        # given its address by a lease - answers once, then nothing: still
+        # waited for. At two looks in a row, the restart has come.
+        for another, restarted in ((1, False), (2, True)):
+            with self.subTest(another=another):
+                clock = [0.0]
+
+                def at(t, another=another):
+                    look = int((t - 10) // 3)   # the wait back's looks, 3 s apart, from 10 s
+                    return (BOOT, 300) if t < 2 else ANOTHER if 0 <= look < another else OFFLINE
+                with on_clock(clock), mock.patch.object(output, "log_only"):
+                    said = restart.until_restarted(Helper(at, clock), (None, None), back=60.0)
+                self.assertIs(said, restarted)
+
+    def test_a_helper_gone_is_not_back_where_an_unknown_device_refuses_info(self):
+        # Its boot unread: gone, then a device detect.identify does not know,
+        # given its address, answers /info with a 4xx at every look - no
+        # helper back, and no firmware that counts for its restart.
+        clock = [0.0]
+
+        class Refusing(Helper):
+            def look(self, timeout=None):
+                if self.clock[0] < 2:
+                    return BOOT, 300
+                if self.clock[0] < 10:
+                    raise helper_protocol.NoAnswer("timed out")
+                raise helper_protocol.NotHelper("192.0.2.77 refused /info, as no helper does: HTTP 404")
+        with on_clock(clock), mock.patch.object(output, "log_only"):
+            self.assertIs(restart.until_restarted(Refusing(None, clock), (None, None), back=60.0), False)
+        self.assertGreaterEqual(clock[0], 60.0, "waited the whole time back")
+        # The helper failing (a 500) is the helper there all the same.
+        failing = Helper(lambda _t: (_ for _ in ()).throw(device_module.DeviceError("HTTP 500")), clock)
+        self.assertTrue(failing.reachable())
+
+    def test_its_boot_read_before_the_ask_is_the_helpers_own(self):
+        clock = [0.0]
+        self.assertEqual(Helper(lambda _t: (BOOT, 300), clock).started(), (BOOT, 300))
+        with self.assertRaisesRegex(device_module.DeviceError, "another firmware did"):
+            Helper(lambda _t: ANOTHER, clock).started()
+
+    def test_a_helper_not_saying_its_boot_is_told_by_its_going(self):
+        # One built before its boot id, answering /info without it: gone and
+        # back, as before - a blip as long taken for a restart too.
+        said, _ = self.helper(helper_restarting(gone=0, back=5, known=False), boot=(None, None))
+        self.assertTrue(said)
+        said, _ = self.helper(helper_restarting(gone=0, known=False), boot=(None, None))
+        self.assertFalse(said)
+        said, _ = self.helper(helper_restarting(known=False), boot=(None, None))
+        self.assertFalse(said)
+
+    def test_a_helper_whose_boot_cannot_be_read_is_asked_and_told_by_its_going(self):
+        # A power cycle asked of the person is the last resort: asked, and
+        # judged as a helper with no boot id is.
+        clock = [0.0]
+        helper = Helper(helper_restarting(gone=0, back=10), clock)   # gone through the reads, and after
+        with mock.patch.object(Helper, "started", side_effect=helper_protocol.NoAnswer("timed out")), \
+                mock.patch.object(restart, "Installer", return_value=helper), \
+                mock.patch.object(restart, "ask", return_value=True) as asked, \
+                mock.patch.object(detect, "identify", return_value="installer"), \
+                on_clock(clock), mock.patch.object(output, "say"), mock.patch.object(output, "log_only") as logged:
+            self.assertIs(restart.restart("192.0.2.77"), True)
+        asked.assert_called_once()
+        self.assertIn("Its boot was not read", logged.call_args_list[0].args[0])
+
+    def test_the_helpers_boot_is_read_before_it_is_asked(self):
+        device = self.serve("helper")
+        seen = []
+        read_boot = restart.read_boot
+        with mock.patch.object(restart, "read_boot",
+                               side_effect=lambda helper: seen.append(read_boot(helper)) or seen[-1]):
+            self.assertTrue(self.run_restart(device, "installer"))
+        self.assertEqual(seen, [(f"{1:016x}", 5)])
 
     def test_a_helper_refusing_or_an_earlier_bridge_is_not(self):
         # The bridge before 5.0.0 restarts into Sonoff's firmware, which would
@@ -456,11 +665,38 @@ class UntilRestartedTests(unittest.TestCase):
                     self.until_restarted(at, boot=boot, within=30.0, back=back)
 
     def test_its_boot_read_before_asking(self):
-        tasmota = mock.Mock()
-        tasmota.started_at.return_value, tasmota.uptime_seconds.return_value = "#3", 300
-        self.assertEqual(restart.boot_of(tasmota), ("#3", 300))
-        tasmota.started_at.side_effect = OSError("timed out")
-        self.assertEqual(restart.boot_of(tasmota), (None, None))
+        tasmota = Tasmota(restarting(), [0.0])
+        with mock.patch.object(Tasmota, "started_at", return_value="#3"), \
+                mock.patch.object(Tasmota, "uptime_seconds", return_value=300):
+            self.assertEqual(restart.read_boot(tasmota), ("#3", 300))
+        self.assertEqual(restart.read_boot(Helper(helper_restarting(), [0.0])), (BOOT, 300))
+        self.assertEqual(restart.read_boot(Helper(helper_restarting(known=False), [0.0])), (None, None),
+                         "answered, saying neither")
+
+    def test_a_boot_read_lost_is_read_again_a_few_times(self):
+        clock = [0.0]
+        with on_clock(clock):
+            # Lost twice, then read.
+            self.assertEqual(restart.read_boot(Helper(helper_restarting(gone=0, back=4), clock)), (NEXT_BOOT, 0))
+            self.assertEqual(clock[0], 2 * restart.BOOT_READ_AGAIN_AFTER)
+            clock[0] = 0.0
+            tasmota = Tasmota(restarting(gone=0), clock)
+            with mock.patch.object(output, "log_only"):
+                with mock.patch.object(Tasmota, "started_at", side_effect=OSError("timed out")) as read:
+                    self.assertEqual(restart.read_boot(tasmota), (None, None))
+                self.assertEqual(read.call_count, restart.BOOT_READS)
+                self.assertEqual(restart.read_boot(Helper(helper_restarting(gone=0), clock)), (None, None))
+                self.assertEqual(restart.read_boot(Helper(lambda _t: ANOTHER, clock)), (None, None),
+                                 "no helper's boot")
+
+    def test_a_tasmota_whose_boot_cannot_be_read_is_asked_and_told_by_its_going(self):
+        # As before boots were read: gone and back is its restart.
+        clock = [0.0]
+        tasmota = Tasmota(restarting(gone=0, back=10, known=False), clock)
+        with mock.patch.object(Tasmota, "started_at", side_effect=OSError("timed out")), \
+                on_clock(clock), mock.patch.object(output, "say"), mock.patch.object(output, "log_only"):
+            self.assertIs(restart.restart_tasmota(tasmota), True)
+        self.assertEqual(tasmota.sent, ["Restart 1"])
 
 
 if __name__ == "__main__":

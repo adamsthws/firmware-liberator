@@ -929,9 +929,11 @@ class GoBackRestartTests(unittest.TestCase):
         # A Beken device on the installer whose bootloader refused the image it
         # wrote: restarted as a power cycle would (Helper.restart_again), so
         # the bootloader tries the image again and the step is sent afresh,
-        # nothing of the run's record written, and no one asked.
+        # nothing of the run's record written, and no one asked; told by its
+        # boot id, back on another.
         from tools.autoflash import detect, helper_protocol
-        with mock.patch.object(detect, "identify", side_effect=["installer", None, None, "installer"]), \
+        with mock.patch.object(detect, "identify", side_effect=["installer"]), \
+                mock.patch.object(helper_protocol.Helper, "boot", side_effect=[("0a" * 8, 30), ("0b" * 8, 2)]), \
                 mock.patch.object(helper_protocol.Helper, "writes", return_value=True), \
                 mock.patch.object(helper_protocol.Helper, "restart_again", return_value="Restarting") as again, \
                 mock.patch.object(helper_protocol.Helper, "restart") as leaving, \

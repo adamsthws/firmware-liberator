@@ -274,6 +274,13 @@ int64_t plat_uptime_us(void)
     return fake.now_us;
 }
 
+/* Made-up words, another each call. */
+uint32_t plat_random(void)
+{
+    fake.random = fake.random * 1103515245u + 12345u;
+    return fake.random;
+}
+
 /* The clock moved on; the station joins, or loses the network, as the
  * router is; then the scenario's turn. */
 void plat_sleep_ms(uint32_t ms)
