@@ -2,13 +2,14 @@
 firmware as the conversion's B2 sends it, found, checked and read as N1 and
 B4 do, nothing written on the device but by Sonoff's own updater, the device
 restarted into Sonoff's firmware, and the copy anonymised before it is sent."""
+import hashlib
 import json
 import unittest
 from unittest import mock
 
 from tests.autoflash.test_readout import record, start_run
 from tests.espressif.test_esp8266_scrub import IDENTITY, device, identity_left
-from tools.autoflash import account, kinds, prompts, readout, readout_esp8266, readout_espressif
+from tools.autoflash import account, kinds, prompts, readout, readout_device, readout_esp8266
 from tools.autoflash.errors import Abort
 from tools.autoflash.routes import helper_steps
 from tools.autoflash.routes.esp8266 import helper, images, stock
@@ -54,10 +55,11 @@ class ReadoutTests(unittest.TestCase):
             self.addCleanup(patch.stop)
         self.events = []
 
-    def reading(self, *, answers: bool = False, flash: bytes = READ):
+    def reading(self, *, answers: bool = False, flash: bytes = READ, on_device: str | None = None):
         """The device's side stood in for: the installer sent, found at
-        192.0.2.78, saying INFO, its flash read and kept, and the device back
-        on Sonoff's firmware - each noted in self.events, in order."""
+        192.0.2.78, saying INFO, its flash read - the device's own hash of
+        it `on_device`, its own where not given - and kept, and the device
+        back on Sonoff's firmware - each noted in self.events, in order."""
         def note(name, value=None):
             return lambda *args, **kwargs: self.events.append(name) or value
         # The device's flash as the installer reads it now, and its plans
@@ -78,15 +80,16 @@ class ReadoutTests(unittest.TestCase):
         helper_now = mock.Mock(info=mock.Mock(return_value=INFO),
                                read_checked=lambda at, length: bytes(self.device[at:at + length]))
         return [mock.patch.object(prompts, "require_word", return_value=True),
-                mock.patch.object(readout_espressif.installer, "bridge_answers", return_value=answers),
+                mock.patch.object(readout_device.installer, "bridge_answers", return_value=answers),
                 mock.patch.object(stock, "step_push", side_effect=push),
                 mock.patch.object(helper_steps, "run_plan", side_effect=run_plan),
-                mock.patch.object(readout_espressif, "find_bridge", side_effect=note("found", "192.0.2.78")),
+                mock.patch.object(readout_device, "find_bridge", side_effect=note("found", "192.0.2.78")),
                 mock.patch.object(readout_esp8266, "Helper", return_value=helper_now),
-                mock.patch.object(helper, "read_flash", side_effect=note("read", flash)),
+                mock.patch.object(helper, "read_flash_checked", side_effect=note(
+                    "read", (flash, on_device or hashlib.sha256(flash).hexdigest().upper()))),
                 mock.patch.object(helper, "keep_backup", side_effect=note("kept", "saved")),
                 mock.patch.object(helper, "keep_record", side_effect=note("record written")),
-                mock.patch.object(readout_espressif, "back_on_sonoff", side_effect=note("back", True)),
+                mock.patch.object(readout_device, "back_on_sonoff", side_effect=note("back", True)),
                 mock.patch.object(readout, "offer", return_value="done")]
 
     def run_it(self, patches):
@@ -102,7 +105,7 @@ class ReadoutTests(unittest.TestCase):
         self.assertEqual((manifest["read"], manifest["chip"], manifest["firmware_name"], manifest["layout"]),
                          (True, "ESP8266", "", S20.layout))
         self.assertEqual(manifest["flash"]["size"], len(READ))
-        self.assertTrue(manifest["flash"]["matches_device"])
+        self.assertIs(manifest["flash"]["matches_device"], True)
         self.assertEqual(manifest["firmware"]["apps"], sorted(manifest["firmware"]["apps"]))
         self.assertEqual(len(manifest["firmware"]["apps"]), 1)    # Sonoff's, not the installer's beside it
         self.assertGreater(manifest["anonymised"], 0)
@@ -117,11 +120,26 @@ class ReadoutTests(unittest.TestCase):
         # The installer's run record is the conversion's: a readout keeps none.
         self.run_it(self.reading())
         self.assertNotIn("record written", self.events)
-        self.assertEqual(readout_espressif.find_bridge.call_args.kwargs,
+        self.assertEqual(readout_device.find_bridge.call_args.kwargs,
                          {"sent": True, "starts_within": helper.STARTS_WITHIN})
         # The readout's own go-ahead, so not the conversion's warning again as
         # it is sent; and only then, never another device's or a conversion's.
         self.assertEqual((self.consented, self.ctx.consented), ([True], False))
+
+    def test_a_read_that_does_not_come_through_says_to_run_it_again_not_to_switch_it_off(self):
+        # Switched off and on part way, an ESP8266 may start the installer again.
+        patches = self.reading()
+        patches[6] = mock.patch.object(helper, "read_flash_checked", side_effect=OSError("cut"))
+        with self.assertRaises(Abort) as stopped:
+            self.run_it(patches)
+        self.assertIn(readout_esp8266.ADVICE, str(stopped.exception))
+        self.assertNotIn("it starts its Sonoff firmware again", str(stopped.exception))
+        readout.offer.assert_not_called()
+
+    def test_whether_it_matches_the_device_is_the_reads_own_check(self):
+        # The device's own hash of its flash, as read_flash_checked compared it.
+        self.run_it(self.reading(on_device="0" * 64))
+        self.assertIs(readout.offer.call_args.args[1]["flash"]["matches_device"], False)
 
     def test_nothing_is_sent_without_proceed(self):
         patches = self.reading()

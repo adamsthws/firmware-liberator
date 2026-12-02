@@ -17,31 +17,30 @@ firmware chooses it (sonoff_next); where that cannot be done, the device is
 not restarted and the readout stops, saying what to do. Only what was in the
 spare slot is lost (often the Sonoff version before the last update).
 
-It is found as the Espressif readout finds its reader (readout_espressif.
+It is found as the Espressif readout finds its reader (readout_device.
 find_bridge), checked as the conversion's N1 checks it (helper.checked), the
 flash read and kept as B4 reads and keeps it (helper.read_flash, keep_backup),
 and restarted into Sonoff's firmware as the Espressif readout's is, Sonoff's
-firmware then waited for until it answers (readout_espressif.back_on_sonoff).
+firmware then waited for until it answers (readout_device.back_on_sonoff).
 Unlike N1, it writes no run's record on the device: a readout is carried on
 by running it again, not from the device. The one write it may make is the
 boot parameter's, putting back the choice of Sonoff's firmware.
 
-The copy is anonymised (tools/espressif/esp8266_scrub.py) before anything is
-sent, and a copy the scrub finds anything left in is not sent at all. The
-device is put back on its Sonoff firmware first and the copy anonymised
-after, as the Beken readout does, where the ESP32 readout anonymises before
-it restores: this scrub can stop the readout (esp8266_scrub.Missed), which
-then leaves the device on its Sonoff firmware all the same.
+The copy is anonymised (tools/espressif/esp8266_scrub.py) once the device is
+back on its Sonoff firmware, as every family's is (readout.py), and a copy
+the scrub finds anything left in is not sent at all.
 """
 
 from __future__ import annotations
 
 import hashlib
-import json
+from pathlib import Path
 from typing import Any, TYPE_CHECKING
 
-from tools.autoflash import helper_protocol, kinds, output, plans, readout, readout_espressif
+from tools.autoflash import helper_protocol, kinds, output, plans, readout_device
+from tools.autoflash.anonymise import Taken
 from tools.autoflash.errors import Abort
+from tools.autoflash.readout_device import Read
 from tools.autoflash.helper_protocol import Helper
 from tools.autoflash.routes import helper_steps
 from tools.autoflash.routes.esp8266 import helper, images, sonoff, stock
@@ -64,6 +63,13 @@ NOT_SONOFF_NEXT = ("the device could not be set to start its Sonoff firmware nex
                    "restarted: it stays on this tool's installer. Leave it switched on and run the readout again, "
                    "which carries on from the installer; switched off and on, it may start the installer again. "
                    "Its backup is kept on this computer")
+# What gets the device back on Sonoff's firmware where its memory could not
+# be read in full (readout_device.read_tried): the installer chose Sonoff's
+# firmware for the next start as it started, but not always (above), so a
+# switch off and on may start the installer again; run again, the readout
+# carries on from it and makes sure Sonoff's firmware starts next.
+ADVICE = ("Leave it switched on and run the readout again: it carries on from this tool's installer and makes sure "
+          "the device starts its Sonoff firmware next. Switched off and on, it may start the installer again")
 
 
 def learned_of(kind: kinds.Kind) -> firmware_name.Learned:
@@ -100,16 +106,17 @@ def answers(host: str) -> bool:
     return installer.bridge_answers(host)
 
 
-def read_out(ctx: Context, version: str, device: dict[str, Any], *, known: bool = False,
-             skippable: bool = False) -> tuple[bytes, dict[str, str]]:
+def read_out(ctx: Context, version: str, device: dict[str, Any], layout: esp8266_boot.Layout, *,
+             known: bool = False, skippable: bool = False) -> tuple[bytes, dict[str, str], str, bool | None]:
     """Send the installer to the device, wait for it, check it and read the
-    whole flash through it, kept as the device's backup. The flash, and what
-    the installer said of itself that names nothing."""
-    readout_espressif.agreed(known=known, skippable=skippable)
+    whole flash through it. The flash; what the installer said of itself
+    that names nothing; where it answered; and whether the flash is the
+    device's by its own hash (helper.read_flash_checked)."""
+    readout_device.agreed(readout_device.beside_sonoff(known), skippable=skippable)
     device_ip = ctx.state.input("device_ip")
     if device_ip and answers(device_ip):
         output.say("The reader is on the device already, from a readout stopped part way.")
-        ctx.state.set_input(readout.STATE_KEY, "sent")
+        ctx.state.set_input(readout_device.STATE_KEY, "sent")
         host = device_ip
     else:
         # Asked above, in a readout's words: not again as it is sent, and
@@ -119,17 +126,20 @@ def read_out(ctx: Context, version: str, device: dict[str, Any], *, known: bool 
             stock.step_push(ctx)
         finally:
             ctx.consented = consented
-        ctx.state.set_input(readout.STATE_KEY, "sent")
-        host = readout_espressif.find_bridge(ctx, sent=True, starts_within=helper.STARTS_WITHIN)
+        ctx.state.set_input(readout_device.STATE_KEY, "sent")
+        host = readout_device.find_bridge(ctx, sent=True, starts_within=helper.STARTS_WITHIN)
     info = helper.checked(ctx, Helper(host))
     kept: dict[int, bytes] = {}   # the ranges read, over every try
-    flash = readout_espressif.read_tried(ctx, host, lambda at: helper.read_flash(at, kept))
-    if helper.keep_backup(ctx, host, flash) == "saved":
-        output.say("    Going back to Sonoff's firmware later can use it.")
+    flash, on_device = readout_device.read_tried(ctx, host, lambda at: helper.read_flash_checked(at, kept),
+                                                 advice=ADVICE)
+    if len(flash) != layout.size:
+        raise Abort(f"the device's memory is not laid out as this tool expects: {len(flash):,} bytes were read, "
+                    f"not the {layout.size:,} of its flash. {ADVICE}")
     version_said = helper_protocol.version_of(info.get("name", ""))
     # Never the chip id or flash id /info gives: they are the MAC's, and what
     # the seal binds (firmware/helper/esp8266/README.md).
-    return flash, {"installer": ".".join(map(str, version_said or ())), "chip": info.get("chip", "")}
+    said = {"installer": ".".join(map(str, version_said or ())), "chip": info.get("chip", "")}
+    return flash, said, host, (on_device.lower() == hashlib.sha256(flash).hexdigest()) if on_device else None
 
 
 def starts_next(installer_now: Helper, layout: esp8266_boot.Layout) -> int:
@@ -203,15 +213,10 @@ def firmware_of(flash: bytes) -> dict[str, Any]:
             "apps": sorted(apps)}
 
 
-def read_and_anonymise(ctx: Context, manifest: dict[str, Any], layout: esp8266_boot.Layout, name: str,
-                       version: str, device: dict[str, Any], *, known: bool = False,
-                       skippable: bool = False) -> tuple[dict[str, bytes], bool]:
-    """Read the device's whole flash through the installer (read_out), keep it
-    as its Sonoff backup, check Sonoff's firmware is what it starts next
-    (sonoff_next), restart it into it, and anonymise the copy. The files to
-    offer, and whether the device answered as Sonoff's firmware again.
-    Abort, nothing sent, where the scrub finds anything of the device's left
-    (esp8266_scrub.Missed) or cannot prepare the copy at all."""
+def read(ctx: Context, layout: esp8266_boot.Layout, name: str, version: str, device: dict[str, Any], *,
+         known: bool = False, skippable: bool = False) -> Read:
+    """Read the device's whole flash through the installer (read_out), and
+    keep it as its Sonoff backup (helper.keep_backup, as B4 keeps it)."""
     kind = kinds.for_account(str(device.get("productModel") or ""), str((device.get("extra") or {}).get("model")
                                                                          or ""), among=kinds.EVERY)
     if kind is None or kind.family != "esp8266":
@@ -219,25 +224,27 @@ def read_and_anonymise(ctx: Context, manifest: dict[str, Any], layout: esp8266_b
                     "to it")
     # The conversion's steps go by the run's kind, as a conversion records it at B1.
     ctx.state.set_input("device_kind", kind.key)
-    manifest["layout"] = kind.layout
-    flash, info = read_out(ctx, version, device, known=known, skippable=skippable)
-    if len(flash) != layout.size:
-        raise Abort(f"the device's memory is not laid out as this tool expects: {len(flash):,} bytes were read, "
-                    f"not the {layout.size:,} of its flash. Switch it off and on: it starts its Sonoff firmware again")
-    manifest["read"] = True
-    manifest["firmware"] = firmware_of(flash)
-    manifest["flash"] = {"size": len(flash), "sha256": hashlib.sha256(flash).hexdigest(), "matches_device": True}
-    manifest["device"] = info
-    readout.restoring()
-    sonoff_next(ctx, ctx.state.input(readout_espressif.BRIDGE_HOST), flash)
-    # Back first, the scrub after: a scrub that stops the readout leaves the
-    # device on its Sonoff firmware all the same.
-    back = readout_espressif.back_on_sonoff(ctx)
-    try:
-        scrubbed, changed = esp8266_scrub.scrub(flash, macs=[mac for mac in (ctx.state.input("device_mac"),) if mac],
-                                                values=[str(device.get("deviceid") or "")])
-    except ValueError as exc:   # esp8266_scrub.Missed among them, and a store it could not write again
-        raise Abort(f"the readout could not be prepared, so it was not sent: {exc}. Its backup is kept on this "
-                    "computer", failure="preparation") from exc
-    manifest["anonymised"] = changed
-    return {"flash.bin": scrubbed, "info.txt": (json.dumps(info) + "\n").encode()}, back
+    flash, info, host, matches = read_out(ctx, version, device, layout, known=known, skippable=skippable)
+    saved = helper.keep_backup(ctx, host, flash) == "saved"
+    if saved:
+        output.say("    Going back to Sonoff's firmware later can use it.")
+    # No partition table, as an ESP32's has: an ESP8266's layout is its kind's.
+    return Read(flash, host, info, firmware_of(flash), matches, layout=kind.layout,
+                backup=Path(ctx.state.input("stock_backup")) if saved and ctx.state.input("stock_backup") else None)
+
+
+def restore(ctx: Context, layout: esp8266_boot.Layout, got: Read, device: dict[str, Any]) -> bool:
+    """Sonoff's firmware checked to be what the device starts next
+    (sonoff_next), the device restarted into it and waited for
+    (readout_device.back_on_sonoff): whether it answered again."""
+    sonoff_next(ctx, got.host, got.flash)
+    return readout_device.back_on_sonoff(ctx)
+
+
+def anonymise(ctx: Context, got: Read, taken: Taken) -> tuple[dict[str, bytes], int]:
+    """The flash read, what is the device's and its owner's taken out
+    (tools/espressif/esp8266_scrub.py) - its MAC, as its account gives it,
+    too - noted in `taken`; and how many places were."""
+    mac = ctx.state.input("device_mac")
+    flash, changed = esp8266_scrub.scrub(got.flash, macs=[mac] if mac else [], taken=taken)
+    return {"flash.bin": flash}, changed

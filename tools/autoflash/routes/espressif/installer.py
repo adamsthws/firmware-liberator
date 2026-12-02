@@ -598,7 +598,7 @@ def give_installer_wifi(ctx: Context, network: str, gone_back: Callable[[], bool
     (given_on_its_page). A try that does not join is said with why, from
     the installer itself, and with someone there others are asked for.
     Every route through the installer and every readout of an Espressif
-    device reaches it this way (join_bridge, readout_espressif.find_bridge).
+    device reaches it this way (join_bridge, readout_device.find_bridge).
     Waiting for its own network again, it is looked for back on the firmware
     it was sent from, as the caller waits (`gone_back`): BACK_ON_SONOFF then,
     for the caller to send it again or stop - restarted as it tries the

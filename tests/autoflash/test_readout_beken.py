@@ -1,5 +1,6 @@
 """A readout of a Beken device: the stock firmware found in the offered file,
 the round trip driven through the proven helpers, nothing sent without PROCEED."""
+import time
 import unittest
 from types import SimpleNamespace
 from unittest import mock
@@ -22,14 +23,6 @@ def s61_app() -> bytes:
     """A minimal app carrying the known 4 MB BK7238 table, as layouts reads it."""
     from tests.beken.test_layouts import an_app
     return an_app(layouts.BEKEN_4M.partitions)
-
-
-def setUpModule():
-    # The readout's stage lines are its tests' (test_readout): here, where
-    # the read ends and putting Sonoff's firmware back begins.
-    patch = mock.patch.object(rb.readout, "restoring")
-    patch.start()
-    unittest.addModuleCleanup(patch.stop)
 
 
 class StockFromOfferedTests(unittest.TestCase):
@@ -81,6 +74,13 @@ class RoundTripTests(unittest.TestCase):
         patch.start()
         self.addCleanup(patch.stop)
 
+    def round_trip(self, version: str = "1.0.2"):
+        """The device read (rb.read), then put back (rb.restore), as
+        readout.read_in_full takes every family's: what was read, and
+        whether Sonoff's firmware answered again."""
+        got = rb.read(self.ctx, self.found, "FWSW-01-S61-BK7238", version, self.device)
+        return got, rb.restore(self.ctx, self.found, got, self.device)
+
     def test_nothing_is_sent_without_proceed(self):
         asked = mock.Mock()
         with mock.patch.object(rb.prompts, "warning_box", asked.warning), \
@@ -88,7 +88,7 @@ class RoundTripTests(unittest.TestCase):
                 mock.patch.object(rb, "deliver_readout") as sent:
             asked.word.side_effect = rb.prompts.Declined("q")
             with self.assertRaises(rb.prompts.Declined):
-                rb.read_out(self.ctx, "FWSW-01-S61-BK7238", "1.0.2", self.device, self.found)
+                rb.read(self.ctx, self.found, "FWSW-01-S61-BK7238", "1.0.2", self.device)
         sent.assert_not_called()
         # Warned not to cut its power before being asked.
         self.assertEqual([call[0] for call in asked.mock_calls], ["warning", "word"])
@@ -105,11 +105,11 @@ class RoundTripTests(unittest.TestCase):
                 mock.patch.object(rb.records, "save_beken_backup", return_value=(None, False)), \
                 mock.patch.object(rb, "revert_to_sonoff", side_effect=lambda *a: order.append("revert")), \
                 mock.patch.object(rb, "wait_for_sonoff",
-                                  side_effect=lambda ctx, did, host: order.append(("sonoff", host)) or True), \
-                mock.patch.object(rb.readout, "restoring", side_effect=lambda: order.append("restoring stage")):
-            flash, info, back = rb.read_out(self.ctx, "FWSW-01-S61-BK7238", "1.0.2", self.device, self.found)
-        self.assertEqual(order, ["deliver", "wait", "read", "restoring stage", "revert", ("sonoff", "192.0.2.60")])
-        self.assertEqual((len(flash), info, back), (rb.WHOLE_FLASH, {"openbeken": "obk", "chipset": "BK7238"}, True))
+                                  side_effect=lambda ctx, did, host: order.append(("sonoff", host)) or True):
+            got, back = self.round_trip()
+        self.assertEqual(order, ["deliver", "wait", "read", "revert", ("sonoff", "192.0.2.60")])
+        self.assertEqual((len(got.flash), got.info, back),
+                         (rb.WHOLE_FLASH, {"openbeken": "obk", "chipset": "BK7238"}, True))
 
     def test_the_wait_for_sonoff_looks_for_the_reader_where_it_answered(self):
         # Found at another address than the device had (a new lease), or there
@@ -125,14 +125,14 @@ class RoundTripTests(unittest.TestCase):
                     mock.patch.object(rb.records, "save_beken_backup", return_value=(None, False)), \
                     mock.patch.object(rb, "revert_to_sonoff"), \
                     mock.patch.object(rb, "wait_for_sonoff", return_value=True) as waited:
-                rb.read_out(self.ctx, "FWSW-01-S61-BK7238", "1.0.2", self.device, self.found)
+                self.round_trip()
             waited.assert_called_once_with(self.ctx, "1000abcdef", host=host)
 
     def test_the_record_says_the_reader_stands_in_for_sonoff_until_it_is_fetched_back(self):
         # So a Ctrl-C meanwhile ends by saying to run the readout again: on a
         # Beken device, switching it off and on starts the reader, not Sonoff.
         seen = {}
-        key = rb.readout.STATE_KEY
+        key = rb.STATE_KEY
         with mock.patch.object(rb.prompts, "warning_box"), \
                 mock.patch.object(rb.prompts, "require_word", return_value=True), \
                 mock.patch.object(rb, "deliver_readout", side_effect=lambda *a: seen.setdefault(
@@ -144,8 +144,8 @@ class RoundTripTests(unittest.TestCase):
                 mock.patch.object(rb, "revert_to_sonoff", side_effect=lambda *a: seen.setdefault(
                     "reverting", self.ctx.state.input(key))), \
                 mock.patch.object(rb, "wait_for_sonoff", return_value=True):
-            rb.read_out(self.ctx, "FWSW-01-S61-BK7238", "1.0.2", self.device, self.found)
-        self.assertEqual(seen, {"delivering": rb.readout.REPLACED, "reverting": rb.readout.REPLACED})
+            self.round_trip()
+        self.assertEqual(seen, {"delivering": rb.REPLACED, "reverting": rb.REPLACED})
         self.assertEqual(self.ctx.state.input(key), "read")
 
     def test_the_devices_own_data_is_kept_from_the_whole_flash_read(self):
@@ -159,7 +159,7 @@ class RoundTripTests(unittest.TestCase):
                 mock.patch.object(rb.records, "save_beken_backup", return_value=(None, False)) as kept, \
                 mock.patch.object(rb, "revert_to_sonoff"), mock.patch.object(rb, "wait_for_sonoff", return_value=True):
             # The device ran 1.0.0; eWeLink offered 1.0.2.
-            rb.read_out(self.ctx, "FWSW-01-S61-BK7238", "1.0.0", self.device, self.found)
+            self.round_trip("1.0.0")
         mac, data, stock, version = kept.call_args.args
         self.assertEqual((mac, stock, version), ("12:34:56:ab:cd:ef", b"RBL\0stock", "1.0.0"))
         self.assertEqual(kept.call_args.kwargs["file_version"], "1.0.2")
@@ -186,7 +186,7 @@ class RoundTripTests(unittest.TestCase):
                 mock.patch.object(rb, "read_whole_flash", return_value=b"\xff" * rb.WHOLE_FLASH) as read, \
                 mock.patch.object(rb.records, "save_beken_backup", return_value=(None, False)), \
                 mock.patch.object(rb, "revert_to_sonoff"), mock.patch.object(rb, "wait_for_sonoff", return_value=True):
-            rb.read_out(self.ctx, "FWSW-01-S61-BK7238", "1.0.2", self.device, self.found)
+            self.round_trip()
         sent.assert_not_called()
         waited.assert_not_called()
         self.assertEqual(read.call_args.args[1], "192.0.2.60")
@@ -215,7 +215,7 @@ class WaitForSonoffTests(unittest.TestCase):
         said = list(readout_answers)
         self.told = []
         with mock.patch.object(rb, "own_time", side_effect=lambda: clock[0]), \
-                mock.patch.object(rb.time, "sleep", side_effect=lambda s: clock.__setitem__(0, clock[0] + s)), \
+                mock.patch.object(time, "sleep", side_effect=lambda s: clock.__setitem__(0, clock[0] + s)), \
                 mock.patch.object(rb.arrival, "answering", return_value=(None, None, online)), \
                 mock.patch.object(rb.openbeken, "is_readout",
                                   side_effect=lambda host: said.pop(0) if len(said) > 1 else said[0]), \
@@ -230,7 +230,7 @@ class WaitForSonoffTests(unittest.TestCase):
         self.assertFalse(back)
         self.assertEqual(waited, 30.0, "not the whole wait")
         self.assertEqual(self.told, [f"    {rb.STILL_ON_READOUT}"])
-        self.assertEqual(self.ctx.state.input(rb.readout.STATE_KEY), rb.readout.REPLACED)
+        self.assertEqual(self.ctx.state.input(rb.STATE_KEY), rb.REPLACED)
 
     def test_one_look_missed_is_not_the_readout_firmware_gone(self):
         # One answer lost while it fetches Sonoff's image: no restart yet, so
@@ -249,8 +249,8 @@ class WaitForSonoffTests(unittest.TestCase):
         back, waited = self.wait([False])
         self.assertFalse(back)
         self.assertGreaterEqual(waited, rb.SONOFF_WAIT)
-        self.assertEqual(self.told, [f"    {rb.readout.NOT_ONLINE_YET}"])
-        self.assertIsNone(self.ctx.state.input(rb.readout.STATE_KEY))
+        self.assertEqual(self.told, [f"    {rb.readout_device.NOT_ONLINE_YET}"])
+        self.assertIsNone(self.ctx.state.input(rb.STATE_KEY))
 
     def test_one_online_again_is_back(self):
         self.assertEqual(self.wait([True], online=True), (True, 0.0))
@@ -308,7 +308,7 @@ class PutBackTests(unittest.TestCase):
     def test_with_neither_it_stops_having_sent_nothing(self):
         with mock.patch.object(rb, "saved_stock", return_value=None), \
                 mock.patch.object(rb.records, "read_device", return_value={}), \
-                mock.patch("tools.autoflash.readout.device_at", return_value={}):
+                mock.patch("tools.autoflash.readout_device.device_at", return_value={}):
             self.ctx.account_devices = lambda: []
             with self.assertRaisesRegex(rb.Abort, "found neither"):
                 rb.put_back(self.ctx, "192.0.2.60")
@@ -323,7 +323,7 @@ class PutBackTests(unittest.TestCase):
         self.ctx.account_devices = lambda: listed
         with mock.patch.object(rb, "saved_stock", return_value=None), \
                 mock.patch.object(rb.records, "read_device", return_value={}), \
-                mock.patch("tools.autoflash.readout.device_at", side_effect=lambda host, devices: devices[0]) as at, \
+                mock.patch("tools.autoflash.readout_device.device_at", side_effect=lambda host, devices: devices[0]) as at, \
                 mock.patch.object(account, "ask_account", return_value=offered) as asked, \
                 mock.patch.object(offered_firmware, "fetch", return_value=(["file"], [])) as fetched, \
                 mock.patch.object(rb, "stock_from_offered", return_value=self.found):

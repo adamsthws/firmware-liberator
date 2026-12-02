@@ -155,6 +155,15 @@ class SectionHeightTests(unittest.TestCase):
                 self.assertLessEqual(rows(title, list(body)), MOST_ROWS,
                                      f"{where}: '{title}' is {rows(title, list(body))} rows in "
                                      f"{COLUMNS} columns; at most {MOST_ROWS}")
+        # A readout's warning, its lines each family's own, passed to the one
+        # box every family shows (readout_device.agreed): measured from them.
+        from tools.autoflash import readout_beken, readout_device
+        for name, body in (("beside Sonoff's", readout_device.beside_sonoff(False)),
+                           ("known beside Sonoff's", readout_device.beside_sonoff(True)),
+                           ("Beken's", readout_beken.WARNING)):
+            measured += 1
+            with self.subTest(warning=name):
+                self.assertLessEqual(rows("Before going on", body), MOST_ROWS)
         # The reading of the code still finds them (it would pass, finding none):
         # 30 once the routes through the hub and the mover were gone.
         self.assertGreaterEqual(measured, 30)

@@ -54,7 +54,8 @@ class BridgeTests(unittest.TestCase):
                 mock.patch.object(dump_stock_flash, "read_dump",
                                   return_value=(wifi_flash(), b"\0" * 124, {"size": 1, "sha256": "ab"})), \
                 mock.patch.object(dump_stock_flash, "summary", return_value=[]), \
-                mock.patch.object(dump_stock_flash, "read_info", return_value=b"chip: ESP32-C3"), \
+                mock.patch.object(dump_stock_flash, "read_info",
+                                  return_value=b"autoflash bridge 4.4.6\nchip: esp32c3\nflash size: 4194304\n"), \
                 mock.patch.object(records, "save_backup", return_value=(Path(self.tmp.name), False)), \
                 mock.patch.object(readout_espressif, "back_on_sonoff",
                                   side_effect=lambda ctx: self.stages.append("back on Sonoff's")) as back, \
@@ -75,10 +76,12 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(analyze_vendor_ota.analyze(wrapped)["wrapper"]["model"], MINIR4.wrapper_model)
         manifest, files = offered.call_args.args[1:3]
         self.assertTrue(manifest["read"])
-        for key in ("firmware", "table_sha256", "facts", "wifi_blanked", "identity_replaced"):
+        for key in ("firmware", "table_sha256", "facts", "layout", "device", "identity_check"):
             self.assertIn(key, manifest)
-        self.assertEqual(manifest["flash"], {"size": 1, "sha256": "ab", "matches_device": None})
-        self.assertTrue(manifest["wifi_blanked"])
+        self.assertEqual(manifest["flash"], {"size": len(wifi_flash()),
+                                             "sha256": hashlib.sha256(wifi_flash()).hexdigest(),
+                                             "matches_device": None})
+        self.assertGreater(manifest["anonymised"], 0)
         # The identity checked on the flash as read, before it was anonymised:
         # outcomes alone, in the manifest, the readout's report and the log.
         checked = manifest["identity_check"]
@@ -88,7 +91,10 @@ class BridgeTests(unittest.TestCase):
         self.assertIn("Identity check (esf)", logged)
         for value in (DEVICE["deviceid"], "SN-ESP32C3-NEW-01", "12345678-1234-4abc-8def-123456789abc"):
             self.assertNotIn(value, logged + json.dumps(checked))
-        self.assertEqual(files["info.txt"], b"chip: ESP32-C3")
+        # As every family's: what the reader said, as JSON.
+        self.assertEqual(json.loads(files["info.txt"]), {"bridge": "autoflash bridge 4.4.6", "chip": "esp32c3",
+                                                         "flash size": "4194304"})
+        self.assertEqual(manifest["device"], json.loads(files["info.txt"]))
         self.assertEqual(state_then, ["sent"])
         self.assertIs(waited.call_args.kwargs["sent"], True)
         self.assertTrue(self.ctx.state.input(readout.STATE_KEY))
@@ -250,58 +256,6 @@ class TableHashTests(unittest.TestCase):
         self.assertIsNone(readout_espressif.table_sha256(b"\xff" * 0x10000))
 
 
-class BackOnSonoffTests(unittest.TestCase):
-    """A readout's end: the device restarted by its bridge, else switched off
-    and on by the person."""
-
-    def setUp(self):
-        start_run(self)
-
-    def test_restarted_by_the_bridge_nobody_is_asked(self):
-        self.ctx.state.set_input(readout_espressif.BRIDGE_HOST, "192.0.2.77")
-        with mock.patch.object(readout_espressif.installer, "restart_into_sonoff", return_value=True) as restarted, \
-                mock.patch.object(prompts, "wait_for_key") as asked:
-            self.assertTrue(readout_espressif.back_on_sonoff(self.ctx))
-        restarted.assert_called_once_with(self.ctx, "192.0.2.77")
-        asked.assert_not_called()
-        self.assertEqual(self.ctx.state.input(readout.STATE_KEY), "read")
-
-    def test_a_bridge_that_will_not_restart_has_the_person_asked(self):
-        self.ctx.state.set_input(readout_espressif.BRIDGE_HOST, "192.0.2.77")
-        with mock.patch.object(readout_espressif.installer, "restart_into_sonoff", return_value=False), \
-                mock.patch.object(prompts, "wait_for_key") as asked, \
-                mock.patch.object(readout_espressif.installer, "back_on_sonoff", return_value=True):
-            self.assertTrue(readout_espressif.back_on_sonoff(self.ctx))
-        asked.assert_called_once()
-
-    def switched_back(self, answers):
-        """back_on_sonoff after the person switched it off and on, Sonoff's
-        firmware answering as `answers` says, 200 s passing at each look."""
-        import itertools
-        with mock.patch.object(prompts, "wait_for_key"), \
-                mock.patch.object(readout_espressif.installer, "back_on_sonoff", return_value=answers), \
-                mock.patch.object(readout_espressif.time, "monotonic", side_effect=itertools.count(0, 200)), \
-                mock.patch.object(readout_espressif.time, "sleep"):
-            return readout_espressif.back_on_sonoff(self.ctx)
-
-    def test_switched_back_on_it_is_read_once_sonoff_answers(self):
-        self.assertTrue(self.switched_back(True))
-        self.assertEqual(self.ctx.state.input(readout.STATE_KEY), "read")
-
-    def test_never_answering_as_sonoff_is_said_so(self):
-        self.assertFalse(self.switched_back(False))
-        self.assertNotEqual(self.ctx.state.input(readout.STATE_KEY), "read")
-
-    def test_on_its_own_network_the_person_is_asked_to_rejoin_theirs(self):
-        self.ctx.state.set_input(readout_espressif.BRIDGE_HOST, readout_espressif.setup_network.SETUP_HOST)
-        with mock.patch.object(readout_espressif.installer, "restart_into_sonoff") as restarted, \
-                mock.patch.object(prompts, "wait_for_key") as asked, \
-                mock.patch.object(readout_espressif.installer, "back_on_sonoff", return_value=True):
-            readout_espressif.back_on_sonoff(self.ctx)
-        restarted.assert_not_called()
-        asked.assert_called_once()
-
-
 def flash_with(apps, nvs=b"settings", tail=b""):
     """A 2 MB flash: a table at 0x8000 (nvs, ota_0, ota_1), and in each slot an
     app of (project, version, build hash), or nothing; `nvs` its settings,
@@ -380,45 +334,6 @@ class FirmwareOfTests(unittest.TestCase):
             readout_espressif.read_through(ctx, "192.0.2.60")
         self.assertIn("could not be read: the device did not answer in time. Try again later.", str(stopped.exception))
         said.assert_any_call("    The read did not come through: the device did not answer in time. Try again later")
-
-
-
-class FindBridgeTests(unittest.TestCase):
-    """The reader on its own network, this computer asked to join it: given the
-    Wi-Fi there, as a conversion's installer is (installer.give_installer_wifi)."""
-
-    def find(self, given):
-        from types import SimpleNamespace
-        from tools.autoflash import names, output
-        from tools.autoflash.routes.espressif import installer
-        ctx = SimpleNamespace(state=None)
-        with mock.patch.object(installer, "bridge_on_home_network", return_value=None), \
-                mock.patch.object(installer, "bridge_answers", return_value=False), \
-                mock.patch.object(installer, "back_on_sonoff", return_value=False), \
-                mock.patch.object(prompts, "find_ssid", return_value="autoflash-recovery-CDEF"), \
-                mock.patch.object(names, "bridge_networks", return_value=()), \
-                mock.patch.object(installer, "ask_to_join_bridge") as asked, \
-                mock.patch.object(installer, "wait_for_bridge", return_value=None), \
-                mock.patch.object(installer, "give_installer_wifi", return_value=given) as gave, \
-                mock.patch.object(output, "say"):
-            found = readout_espressif.find_bridge(ctx, sent=True)
-        asked.assert_called_once_with("autoflash-recovery-CDEF", what="reader")
-        self.assertEqual(gave.call_args.args, (ctx, "autoflash-recovery-CDEF"))
-        self.assertTrue(callable(gave.call_args.kwargs["gone_back"]))
-        return found
-
-    def test_given_the_wifi_there_it_is_read_over_the_home_network(self):
-        self.assertEqual(self.find("192.0.2.52"), "192.0.2.52")
-
-    def test_back_on_sonoff_as_it_was_given_the_wifi_nothing_is_read(self):
-        from tools.autoflash.errors import Abort
-        from tools.autoflash.routes.espressif import installer
-        with self.assertRaisesRegex(Abort, "went back to its Sonoff firmware"):
-            self.find(installer.BACK_ON_SONOFF)
-
-    def test_else_it_is_read_through_its_own(self):
-        from tools.autoflash import setup_network
-        self.assertEqual(self.find(None), setup_network.SETUP_HOST)
 
 if __name__ == "__main__":
     unittest.main()

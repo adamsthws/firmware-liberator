@@ -158,6 +158,23 @@ def esp32c3_efuse(mac: str, revision: int = 0) -> bytes:
     return bytes(efuse)
 
 
+# Where an ESP32-C3's base MAC sits in its eFuse file's read registers, last byte first.
+ESP32C3_MAC_AT = slice(0x18, 0x1E)
+
+
+def efuse_with_mac(efuse: bytes, mac: str) -> bytes:
+    """`efuse` with `mac` in place of its own, all else as it was: on a
+    classic ESP32 its CRC too (esp32_efuse), which the chip checks it by; an
+    ESP32-C3's read registers keep none beside it (its coding is over the
+    raw bits burnt, not the registers read)."""
+    data = bytearray(efuse)
+    if len(efuse) == ESP32_EFUSE_SIZE:
+        data[4:11] = esp32_efuse(mac)[4:11]
+    else:
+        data[ESP32C3_MAC_AT] = bytes.fromhex(mac.replace(":", ""))[::-1]
+    return bytes(data)
+
+
 def mac_of_efuse(efuse: bytes) -> str:
     """The device's MAC from its eFuse file, whichever chip's it is."""
     if len(efuse) == ESP32_EFUSE_SIZE:

@@ -37,32 +37,32 @@ the chip seal):
 Then every other copy of each value taken out - the MACs (either way
 round, the soft access point's, and as text in every case and separator),
 each identity and Wi-Fi value as text, JSON-escaped, hex and base64, and
-each password's PMK - is replaced throughout, but in the app images, which
-are Sonoff's and this project's published code. Only a value of MIN_LEN or
-more is looked for so: a shorter one turns up by chance in bytes that are
-not it. Its own field has taken it out already, whatever its length. The radio calibration at
+each password's PMK - is replaced throughout, as every family's scrub
+replaces them (tools/autoflash/anonymise.py), but in the app images, which
+are Sonoff's and this project's published code. The radio calibration at
 0xFB000 is kept: measurements of the chip's radio, holding no identity, and
 read only by the SDK.
 
-Last, the copy is searched for every value taken out, in all those forms;
-every store in it read again, and each sector of the stores found erased or
-a sound record; and the SDK's Wi-Fi fields found starred or empty: anything
-left raises Missed, and nothing is sent.
+Last, the copy is searched for every value taken out, in all those forms
+(anonymise.check); and, this family's own, every store in it read again,
+each sector of the stores found erased or a sound record, the SDK's Wi-Fi
+fields found starred or empty, the seal made again and the helper's tail
+erased: anything left raises Missed, and nothing is sent.
 """
 
 from __future__ import annotations
 
-import base64
-import hashlib
 import json
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Iterable
 
+from tools.autoflash import anonymise
+from tools.autoflash.anonymise import (MADE_UP_MAC, MIN_LEN, Missed, Taken, mac_bytes, mac_forms, made_up,
+                                       replace_taken, star_field)
 from tools.autoflash.routes.esp8266 import images
 from tools.beken import aes
 from tools.espressif import esp8266_boot, esp8266_image, esp8266_seal, esp8266_stores as stores
-from tools.espressif.scrub import MIN_LEN, made_up, replace_all, star_field
 
 SECTOR = stores.SECTOR
 # The sectors Sonoff's stores are kept in (esp8266_stores), each holding a
@@ -71,9 +71,8 @@ SECTOR = stores.SECTOR
 # erased: what it holds cannot be read, so cannot be taken out. The device
 # is back on its own flash by then; only the copy is scrubbed.
 STORE_SECTORS = (*stores.SETTINGS, *stores.FACTORY)
-# The made-up MACs a copy holds in place of the device's and its router's
-# (tools/repo/leak-scan-allow's example, and one beside it).
-MADE_UP_MAC = "12:34:56:ab:cd:ef"
+# The made-up MAC a copy holds in place of its router's, beside the one in
+# place of the device's (anonymise.MADE_UP_MAC).
 MADE_UP_ROUTER = "12:34:56:00:00:01"
 # The password Sonoff's firmware gives the device's own setup network.
 SETUP_PASSWORD = "12345678"
@@ -125,73 +124,6 @@ SDK_PMK = 0x78
 SDK_SAVED = tuple(SdkNetwork(0x140 + 100 * n, 0x144 + 100 * n, 0x164 + 100 * n) for n in range(5))
 # The soft AP's password, the device's own setup network's.
 SDK_AP_PASSWORD = 0xD4
-
-
-class Missed(ValueError):
-    """Something of the device's or its owner's is left in the copy: it is
-    never sent. Says what, never the value."""
-
-
-@dataclass
-class Taken:
-    """What was taken out, for the replacement and the search after it: each
-    value's bytes and what replaces them, by what it is (never shown)."""
-    values: dict[bytes, tuple[bytes, str]] = field(default_factory=dict)
-    macs: dict[bytes, bytes] = field(default_factory=dict)
-    bodies: list[bytes] = field(default_factory=list)
-    # Every Wi-Fi network's name and password taken out, however short, for
-    # their PMKs (pmks): 32 bytes, never found by chance.
-    names: set[bytes] = field(default_factory=set)
-    passwords: set[bytes] = field(default_factory=set)
-
-    def value(self, old: str | bytes, new: str | bytes, what: str) -> None:
-        """`old`, to be replaced by `new` wherever else it is: only one of
-        MIN_LEN or more, as a shorter one turns up by chance (its own field
-        takes it out whatever its length)."""
-        old, new = (text.encode() if isinstance(text, str) else text for text in (old, new))
-        if len(old) >= MIN_LEN and old != new:
-            self.values[old] = (new, what)
-
-    def wifi(self, name: bytes, password: bytes) -> None:
-        """A network's name and password taken out of their fields."""
-        if name:
-            self.names.add(name)
-            self.value(name, b"*" * len(name), "a Wi-Fi network's name")
-        if password:
-            self.passwords.add(password)
-            self.value(password, b"*" * len(password), "a Wi-Fi password")
-
-    def mac(self, old: bytes, new: bytes) -> None:
-        if len(old) == 6 and old != new and old not in (bytes(6), b"\xff" * 6):
-            self.macs[old] = new
-            self.macs.setdefault(bytes([old[0] | 2]) + old[1:], bytes([new[0] | 2]) + new[1:])
-
-
-def mac_bytes(text: str) -> bytes | None:
-    """A MAC written as text (12:34:56:AB:CD:EF, 12-34-..., 123456abcdef)."""
-    digits = re.sub(r"[:-]", "", text)
-    return bytes.fromhex(digits) if re.fullmatch(r"[0-9A-Fa-f]{12}", digits) else None
-
-
-def mac_forms(mac: bytes) -> list[bytes]:
-    """Every form a MAC is kept in: its bytes either way round, and as text
-    in either case with ":", "-" or nothing between, its last three bytes
-    alone (the soft access point's name, the chip id), and its SHA-256 as a
-    run's record keeps it. The same order
-    for any MAC, so one's forms replace another's one for one."""
-    forms = [mac, mac[::-1]]
-    for case in (str.lower, str.upper):
-        pairs = [case(f"{byte:02x}") for byte in mac]
-        forms += [sep.join(pairs).encode() for sep in (":", "-", "")] + ["".join(pairs[3:]).encode()]
-    # As a run's record keeps it (run_record.mac_sha256).
-    return forms + [hashlib.sha256(":".join(f"{byte:02x}" for byte in mac).encode()).hexdigest().encode()]
-
-
-def text_forms(value: bytes) -> list[bytes]:
-    """Every form a text value is kept in: as it is, JSON-escaped, hex in
-    either case and base64."""
-    escaped = json.dumps(value.decode("utf-8", "replace"))[1:-1].encode()
-    return [value, escaped, value.hex().encode(), value.hex().upper().encode(), base64.b64encode(value)]
 
 
 def apps(flash: bytes) -> list[range]:
@@ -333,7 +265,7 @@ def _stores(flash: bytes, out: bytearray, key: bytes, kept: list[range], taken: 
                 _field(name, value, taken)
     changed, written, rewritten = 0, [], set()
     for at, _sound, body in found:
-        taken.bodies.append(body)
+        taken.whole[body] = "a store's record as it was"
         record = read[at]
         if isinstance(record, dict):
             out[at:at + SECTOR] = stores.written({name: _in_text(_field(name, value, taken), taken)
@@ -419,14 +351,16 @@ def _seal(flash: bytes, out: bytearray, taken: Taken) -> int:
     return 1
 
 
-def scrub(flash: bytes, macs: Iterable[str] = (), values: Iterable[str] = ()) -> tuple[bytes, int]:
+def scrub(flash: bytes, macs: Iterable[str] = (), values: Iterable[str] = (),
+          taken: Taken | None = None) -> tuple[bytes, int]:
     """`flash` with what is the device's and its owner's taken out, and how
     many places were changed. `macs` and `values`: what else is known of the
     device (its MAC and eWeLink id, as its account gives them), taken out
-    and searched for too. Missed where anything is left."""
+    and searched for too. What was taken out is noted in `taken`, with this
+    family's own searches. Missed where anything is left."""
     out = bytearray(flash)
-    taken = Taken()
-    code = apps(flash)
+    taken = Taken() if taken is None else taken
+    code = taken.kept = apps(flash)
     key = key_of(flash)
     _params(flash, taken)
     for mac in macs:
@@ -441,50 +375,26 @@ def scrub(flash: bytes, macs: Iterable[str] = (), values: Iterable[str] = ()) ->
     if out[tail.start:tail.stop] != b"\xff" * len(tail):
         out[tail.start:tail.stop] = b"\xff" * len(tail)
         changed += 1
-    kept = code + written
-    for old, new in sorted(taken.macs.items()):
-        for before, after in zip(mac_forms(old), mac_forms(new)):
-            changed += replace_all(out, before, after, kept)
-    for old, (new, _what) in sorted(taken.values.items(), key=lambda item: -len(item[0])):
-        for before, after in zip(text_forms(old), text_forms(new)):
-            # Escaped, a value may be longer than what replaces it (a non-ASCII
-            # letter's \uXXXX): starred at its own length, never shrinking the copy.
-            changed += replace_all(out, before, after if len(after) == len(before) else b"*" * len(before), kept)
-    for pmk in pmks(taken):
-        for before in (pmk, pmk.hex().encode(), pmk.hex().upper().encode()):
-            changed += replace_all(out, before, bytes(len(before)), kept)
-    left = leftovers(bytes(out), flash, taken, key, code)
-    if left:
-        raise Missed(f"the copy still holds {', '.join(left)}: it is not sent")
+    # The rewritten records are kept too: written under the stores' key, no
+    # value is there as it was, and bytes of them changed would spoil them.
+    changed += replace_taken(out, taken, code + written)
+    taken.checks.append(lambda copy: family_leftovers(copy, flash, taken, key, code))
+    anonymise.check({anonymise.FLASH: bytes(out)}, taken)
     return bytes(out), changed
 
 
-def pmks(taken: Taken) -> list[bytes]:
-    """The PMK of each password taken out with each network name taken out,
-    however short, as a station keeps it to join faster."""
-    return [hashlib.pbkdf2_hmac("sha1", password, name, 4096, 32)
-            for password in sorted(taken.passwords) for name in sorted(taken.names)]
-
-
 def leftovers(out: bytes, flash: bytes, taken: Taken, key: bytes, code: list[range]) -> list[str]:
-    """What of `taken` `out` still holds, outside the app images: each value
-    and MAC in every form, a PMK, a record as it was, a record that reads
-    with any of them in it, and the seal as it was. Named by what it is."""
-    def outside(needle: bytes) -> bool:
-        at = out.find(needle)
-        while at >= 0:
-            if not any(at in app for app in code):
-                return True
-            at = out.find(needle, at + 1)
-        return False
+    """What of `taken` `out` still holds outside the app images: what every
+    family's search finds (anonymise.leftovers), and this family's own
+    (family_leftovers). Named by what it is."""
+    return sorted({*anonymise.leftovers(out, taken, code), *family_leftovers(out, flash, taken, key, code)})
 
-    left = {what for old, (_new, what) in taken.values.items() if any(map(outside, text_forms(old)))}
-    if any(outside(form) for mac in taken.macs for form in mac_forms(mac) if len(form) >= MIN_LEN):
-        left.add("a MAC")
-    if any(outside(pmk) for pmk in pmks(taken)):
-        left.add("a Wi-Fi key")
-    if any(outside(body) for body in taken.bodies):
-        left.add("a store's record as it was")
+
+def family_leftovers(out: bytes, flash: bytes, taken: Taken, key: bytes, code: list[range]) -> list[str]:
+    """What an ESP8266 copy alone may still hold: a record that reads with
+    a value or MAC taken out in it, a store that does not read, the SDK's
+    Wi-Fi, the seal as it was, and the helper's tail."""
+    left = set()
     secrets = [old for old in taken.values] + [form for mac in taken.macs for form in mac_forms(mac)[2:]]
     for at, _sound, body in records(out, key, code):
         try:

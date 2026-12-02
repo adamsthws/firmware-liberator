@@ -67,6 +67,13 @@ its Sonoff backup. The copy that is sent is anonymised first.
 - **Not looked for:** a password that a firmware keeps somewhere its settings
   do not show. The copy is private, and a question about it would only make
   an owner hesitate to send it.
+- **Searched for before it is sent:** every value taken out, in every form
+  `tools/autoflash/anonymise.py` knows, in every file of the readout, the
+  firmware's own code apart; one with anything left is not sent. Every
+  family's readout runs the same search (`readout.read_in_full`). An ESP32's
+  MAC is made up in `efuse.bin` (`flashmap.efuse_with_mac`, a classic
+  ESP32's CRC with it) and in `flash.bin` alike, and searched for in both;
+  a Beken device's is not taken out yet.
 
 An anonymised copy is enough because the emulator needs the flash as the
 device has it, not who the device is. Its eWeLink identity matters only to
@@ -92,7 +99,7 @@ unpacking it. The offered files' own format is not checked: a first stage is
 mostly of a device the tool does not know, whose files may be in any. The
 files are those
 [docs/readouts.md](../docs/readouts.md#what-is-in-one) lists, and
-`readout.package` and the two `read_and_anonymise` functions write them.
+`readout.read_in_full` and `readout.package` write them.
 
 The API relies on this much of the manifest: its `format`, its `model`,
 `stock_model` and `stock_version` (together the readout's key), whether the memory

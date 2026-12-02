@@ -145,7 +145,8 @@ device's memory and your signed-in account - a readout of an Espressif
 device, or a conversion's backup of one taken while signed in - it compares
 the two on your computer, before anything is taken out of a readout, and
 sends only the outcomes. A readout of an ESP8266 device has none: the tool
-takes it back to Sonoff's firmware only from its own backup.
+takes it back to Sonoff's firmware only from its own backup. Nor has a
+readout of a Beken device: the check reads an Espressif device's settings.
 
 - **Each outcome is a word:** `yes` (the device's value is the rebuilt one),
   `no` (it is not, or the device has a value the rebuild leaves out),

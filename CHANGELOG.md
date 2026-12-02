@@ -47,6 +47,20 @@ check.
   name, your device could join a far one, too weak to finish the
   conversion. On the BK7238 the choice is its SDK's, which already ranks
   them by signal.
+- A readout of an ESP32 or ESP32-C3 device has the chip's hardware address
+  replaced by a made-up one, as an S20's has: in its fixed settings
+  (`efuse.bin`), where it was sent as read, and everywhere in its memory,
+  the same made-up address in both, so the copy still starts in the emulator
+  ([readouts](docs/readouts.md#what-is-taken-out)).
+- A readout of an ESP32 or Beken device is searched before it goes, as an
+  S20's is, for your Wi-Fi and the device's eWeLink identity in every form
+  the tool knows - JSON-escaped, hex and base64 too - in every file it
+  sends: one with anything left is not sent, and the device is back on its
+  Sonoff firmware by then. Every other copy of those values is taken out in
+  each of those forms, and of the device's eWeLink ID wherever it is. A
+  Beken device whose hardware address cannot be told is said not to have
+  its backup kept, where it was left out unsaid
+  ([readouts](docs/readouts.md#what-is-taken-out)).
 - A readout of a MINIR4 on Sonoff's 1.0.1 keeps its pair record with only
   your Wi-Fi's name and password taken out, where the whole record was
   blanked as one of a layout not known.
@@ -82,7 +96,9 @@ check.
   computer as the device's backup, checks the device will start its Sonoff
   firmware next - setting it so where it would not - and restarts it into
   it; where that cannot be set, the device is not restarted, and the tool
-  says what to do. The copy sent has your Wi-Fi, the device's eWeLink identity and
+  says what to do. Where its memory cannot be read, the tool says to run
+  the readout again with the device left on, never to switch it off and on,
+  which could start the installer again. The copy sent has your Wi-Fi, the device's eWeLink identity and
   its hardware addresses taken out, and is searched for each of them in
   every form before it goes: one with anything left is not sent
   ([readouts](docs/readouts.md#what-is-taken-out)).
