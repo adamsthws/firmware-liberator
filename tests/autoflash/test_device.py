@@ -390,6 +390,23 @@ class RebootDetectionTests(unittest.TestCase):
         restarted = self.answering(clock, offline={3.0, 6.0}, uptime=lambda waited: 600 if waited < 3 else 1)
         self.assertEqual(self.settled(restarted, clock), 13.0)
 
+    def test_with_nothing_to_go_on_a_look_missed_then_an_uptime_under_the_wait_is_a_restart(self):
+        # Seen in the emulator: Tasmota restarted at once, a look missed, then
+        # up 10 s 12 s in - under the wait by less than restarted_since asks.
+        clock = self.Clock()
+        restarted = self.answering(clock, offline={3.0}, uptime=lambda waited: 600 if waited < 3 else int(waited) - 2)
+        self.assertEqual(self.settled(restarted, clock), 10.0)
+        clock = self.Clock()
+        unmissed = self.answering(clock, uptime=lambda waited: int(waited) - 2)
+        with self.assertRaises(DeviceError):
+            self.settled(unmissed, clock)
+
+    def test_with_nothing_to_go_on_a_young_device_with_a_blip_is_not_taken_for_restarted(self):
+        clock = self.Clock()
+        young = self.answering(clock, offline={3.0}, uptime=lambda waited: int(waited))
+        with self.assertRaises(DeviceError):
+            self.settled(young, clock)
+
     def test_with_nothing_to_go_on_a_young_device_is_not_taken_for_restarted(self):
         # Started a moment before the wait: its uptime low, but no lower than
         # the wait says.
