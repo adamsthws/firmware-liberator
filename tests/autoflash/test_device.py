@@ -546,6 +546,13 @@ class RebootDetectionTests(unittest.TestCase):
         self.wait_on_clock(Fake("10.0.0.5"), clock, before=10)
 
 
+class GoneTests(unittest.TestCase):
+    def test_gone_once_it_misses_twice_in_a_row_and_from_then_on(self):
+        gone = device.Gone()
+        self.assertEqual([gone.seen(answered) for answered in (True, False, True, False, False, True)],
+                         [False, False, False, False, True, True])
+
+
 class FollowedTests(unittest.TestCase):
     """A device that restarts onto another address - a router giving its new
     firmware one, as a home router may - is found there by its hardware

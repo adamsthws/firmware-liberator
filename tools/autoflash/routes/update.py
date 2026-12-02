@@ -24,7 +24,7 @@ import re
 import time
 from typing import Any, Callable, TYPE_CHECKING
 
-from tools.autoflash import detect, esphome, join, kinds, openbeken, output, prompts, restart, runs, unlock
+from tools.autoflash import detect, device, esphome, join, kinds, openbeken, output, prompts, runs, unlock
 from tools.autoflash.errors import Abort
 
 if TYPE_CHECKING:
@@ -288,7 +288,7 @@ def wait_for_update(ctx: Context, wait: float = 180.0, confirm: float = 0.0) -> 
     may have restarted (a power cut, say) before it had confirmed it: the time
     starts again once it answers, so done is never said of a device not seen to
     have kept it. A firmware sent its update whole (PUSHED) that answers with
-    its old release once it has gone (restart.Gone: missed twice in a row) has
+    its old release once it has gone (device.Gone: missed twice in a row) has
     taken the update back, and stops the run then, not at the end of the
     wait."""
     old, new = versions(ctx)
@@ -296,7 +296,7 @@ def wait_for_update(ctx: Context, wait: float = 180.0, confirm: float = 0.0) -> 
     name = detect.NAMES[firmware]
     output.say(f"Waiting for the device to start {name} {new} and join your Wi-Fi...")
     started = time.monotonic()
-    gone = restart.Gone()
+    gone = device.Gone()
 
     def started_new(_host: str) -> bool:
         now = release(ctx)
