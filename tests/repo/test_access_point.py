@@ -3,7 +3,9 @@
 
 from __future__ import annotations
 
+import tempfile
 import unittest
+from pathlib import Path
 
 from tools.repo import access_point
 
@@ -47,6 +49,45 @@ class BekensimAccessPointTests(unittest.TestCase):
         for name in names:
             self.assertTrue(hasattr(access_point.BekensimAccessPoint(lambda _: "ok"), name), name)
         self.assertIn("surveys", access_point.AccessPoint.__annotations__)
+
+
+class NetworksPutOutTests(unittest.TestCase):
+    """Every network the device put out, kept as its station hears them, for
+    the fault suites to judge (fault_verdicts.name_problems)."""
+
+    def test_each_network_as_it_comes_on_the_air(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            record = access_point.NetworksPutOut(Path(tmp) / "air" / access_point.NETWORKS_PUT_OUT)
+            self.assertEqual(record.read(), [])
+            # Looked at again and again: a network kept once while it stays
+            # on, again once it comes back, and one up for a moment kept too.
+            for heard in (None, "autoflash-recovery-CDEF", "autoflash-recovery-CDEF", None,
+                          "autoflash-recovery-CDEF", "esphome-abcdef", None, None):
+                record.heard(heard)
+            self.assertEqual(record.read(), ["autoflash-recovery-CDEF", "autoflash-recovery-CDEF", "esphome-abcdef"])
+            # Read by another process, as the fault suite reads it.
+            self.assertEqual(access_point.NetworksPutOut(record.path).read(), record.read())
+
+    def test_cleared_for_a_new_start(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            record = access_point.NetworksPutOut(Path(tmp) / access_point.NETWORKS_PUT_OUT)
+            record.heard("openbeken-abcdef")
+            record.clear()
+            self.assertEqual(record.read(), [])
+            record.heard("openbeken-abcdef")   # on the air at once: the first heard after the start
+            self.assertEqual(record.read(), ["openbeken-abcdef"])
+            record.clear()
+            record.clear()   # with nothing kept
+
+    def test_only_whole_lines_read(self) -> None:
+        # A line being written as the suite reads it is left for the next read.
+        with tempfile.TemporaryDirectory() as tmp:
+            record = access_point.NetworksPutOut.for_state(Path(tmp))
+            self.assertEqual(record.path, Path(tmp) / "air" / "networks_put_out")
+            record.heard("autoflash-recovery-CDEF")
+            with open(record.path, "a", encoding="utf-8") as being_written:
+                being_written.write("esphome-ab")
+            self.assertEqual(record.read(), ["autoflash-recovery-CDEF"])
 
 
 if __name__ == "__main__":

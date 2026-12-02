@@ -19,6 +19,7 @@ engines"):
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Callable, Protocol
 
 
@@ -90,3 +91,62 @@ class BekensimAccessPoint:
 
     def station_mac(self) -> str | None:
         return self.station().get("mac") or None
+
+
+# The file, in a device's emulator's state folder (DIR/air/), that keeps
+# NetworksPutOut's record.
+NETWORKS_PUT_OUT = "networks_put_out"
+
+
+class NetworksPutOut:
+    """Each network the device put out that its access point side's station
+    heard, kept in `path`: its name a line each time it comes on the air, for
+    as long as the emulator's router keeps its DHCP log (one start of the
+    emulator), so the fault suites judge both alike
+    (fault_verdicts.name_problems, each repeat in a row folded by
+    fault_verdicts.folded). A network up for only a moment is kept, where the
+    station's own name for what it hears now (station_heard) is gone again by
+    the time a run ends.
+
+    Any engine feeds it the same way, heard() with what its station hears
+    each time it looks: bekensim's (BekensimAccessPoint.station_heard,
+    followed by tools/beken/emulator/device_state.py); the Espressif QEMU's
+    station joins the device's network as it comes on and logs it ("guest
+    SoftAP NAME up", the Espressif suite's names_seen), each line of which is
+    a name heard. bekensim's station keeps one network (BSS) at a time and
+    takes another's beacon for a new one, so of two the device put out at
+    once it may hear only one: none of this project's firmware puts out
+    two."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self.last: str | None = None   # what was heard when last looked: None for nothing
+
+    @classmethod
+    def for_state(cls, state: Path) -> "NetworksPutOut":
+        """The record in an emulator's state folder `state` (DIR/air/NETWORKS_PUT_OUT)."""
+        return cls(Path(state) / "air" / NETWORKS_PUT_OUT)
+
+    def clear(self) -> None:
+        """No network put out yet: a new start of the emulator."""
+        self.path.unlink(missing_ok=True)
+        self.last = None
+
+    def heard(self, network: str | None) -> None:
+        """What the station hears now (None: nothing): kept where it has just
+        come on the air."""
+        if network and network != self.last:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            with open(self.path, "a", encoding="utf-8") as record:
+                record.write(network + "\n")
+        self.last = network
+
+    def read(self) -> list[str]:
+        """Each network as it came on the air, oldest first: none where
+        nothing was kept. Only whole lines: one being written as it is read
+        is left for the next read."""
+        try:
+            text = self.path.read_text(encoding="utf-8")
+        except OSError:
+            return []
+        return [line for line in text.split("\n")[:-1] if line]

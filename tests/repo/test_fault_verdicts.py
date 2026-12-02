@@ -13,6 +13,7 @@ from unittest import mock
 from pathlib import Path
 
 from tools.autoflash import kinds, names as device_names, readout, report, report_upload
+from tools.autoflash.state import RunState
 from tools.ewelink.offered_firmware import Offered
 from tools.ewelink.stub_cloud import stub_server
 from tools.repo import fault_verdicts
@@ -967,8 +968,18 @@ class NameTests(unittest.TestCase):
 
     MAC = "12:34:56:ab:cd:ef"   # made up
 
-    def judged(self, names, networks=(), target="tasmota", kind=kinds.SONOFF_S60, mac=MAC, interim=False):
-        return fault_verdicts.name_problems(mac, kind, list(names), list(networks), target, interim=interim)
+    def judged(self, names, networks=(), target="tasmota", kind=kinds.SONOFF_S60, mac=MAC, source=None, **inputs):
+        """name_problems' verdict, with one run - where `source` is given -
+        that recorded its route as the tool does (autoflash-state.json's
+        source, firmware `target`, the kind and any other `inputs`)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            runs = []
+            if source is not None:
+                state = RunState.open(Path(tmp) / "runs" / "1")
+                for key, value in {"device_kind": kind.key, "source": source, "firmware": target, **inputs}.items():
+                    state.set_input(key, value)
+                runs.append(state.path.parent)
+            return fault_verdicts.name_problems(mac, kind, list(names), list(networks), target, runs)
 
     @staticmethod
     def never(*names):
@@ -1078,13 +1089,73 @@ class NameTests(unittest.TestCase):
         self.assertEqual(self.judged([], target="readout", kind=kinds.SONOFF_S61), [])
 
     def test_through_the_interim_firmware_by_its_name(self):
-        self.assertEqual(self.judged(["wlan0", "autoflash-recovery-CDEF", "esphome-abcdef"], target="esphome",
-                                     kind=kinds.SONOFF_S61, interim=True), [])
-        self.assertEqual(self.judged(["wlan0", "esphome-abcdef"], target="esphome", kind=kinds.SONOFF_S61,
-                                     interim=True),
-                         ["never asked DHCP as autoflash-recovery-CDEF, the interim firmware's name"])
-        # Only where the route ran it.
-        self.assertEqual(self.judged(["wlan0", "esphome-abcdef"], target="esphome", kind=kinds.SONOFF_S61), [])
+        missing = ["never asked DHCP as autoflash-recovery-CDEF, the interim firmware's name"]
+        # Every family's routes through the installer, asked alike
+        # (routes.through_installer): from Sonoff's firmware, and an
+        # Espressif device's moves, which go through the helper.
+        for kind, source, target, before, after in (
+                (kinds.SONOFF_S61, "sonoff", "esphome", "wlan0", "esphome-abcdef"),
+                (kinds.SONOFF_S61, "installer", "sonoff", "autoflash-recovery-CDEF", "wlan0"),
+                (kinds.SONOFF_S60, "sonoff", "tasmota", "espressif", "tasmota-abcdef"),
+                (kinds.SONOFF_S60, "tasmota", "esphome", "tasmota-abcdef", "esphome-abcdef"),
+                (kinds.SONOFF_S60, "esphome", "sonoff", "esphome-abcdef", "espressif")):
+            with self.subTest(kind=kind.key, route=f"{source}>{target}"):
+                self.assertEqual(self.judged([before, "autoflash-recovery-CDEF", after], target=target, kind=kind,
+                                             source=source), [])
+                if before != "autoflash-recovery-CDEF":
+                    self.assertEqual(self.judged([before, after], target=target, kind=kind, source=source), missing)
+                # A network of its name is not the name it asked DHCP for.
+                self.assertEqual(self.judged([after], ["autoflash-recovery-CDEF"], target=target, kind=kind,
+                                             source=source), missing)
+        # As the runner settles the route (routes.route_source), from what the
+        # run recorded: an update a newer bootloader sends through the helper
+        # (update.BOOTLOADER, once firmware.json's bootloader is newer than one
+        # the device has: images.EARLIER_BOOTLOADERS), a move put back onto the
+        # firmware it came from, and one handed back to Tasmota's safeboot.
+        for source, target, inputs in (("outdated", "esphome", {"update_bootloader": True}),
+                                       ("outdated", "tasmota", {"update_bootloader": True}),
+                                       ("tasmota", "tasmota", {"put_back": {"came_from": "tasmota"}}),
+                                       ("tasmota", "tasmota", {"put_back": {"by": "hand-back"}})):
+            with self.subTest(route=f"{source}>{target}", **inputs):
+                after = device_names.firmware_name(self.MAC, target, "espressif")
+                self.assertEqual(self.judged([after], target=target, source=source, **inputs), missing)
+                self.assertEqual(self.judged(["autoflash-recovery-CDEF", after], target=target, source=source,
+                                             **inputs), [])
+        self.assertEqual(self.judged(["esphome-abcdef"], target="esphome", source="outdated",
+                                     update_bootloader=False), [])
+        # Only where the route ran it: a Beken device's moves between
+        # converted firmwares, an update, Tasmota taken back from its own
+        # safeboot; and with no route to ask, as for a readout.
+        for kind, source, target, names in (
+                (kinds.SONOFF_S61, "esphome", "openbeken", ["esphome-abcdef", "openbeken-abcdef"]),
+                (kinds.SONOFF_S61, "openbeken", "sonoff", ["openbeken-abcdef", "wlan0"]),
+                (kinds.SONOFF_S60, "outdated", "esphome", ["esphome-abcdef"]),
+                (kinds.SONOFF_S60, "safeboot", "tasmota", ["tasmota-abcdef"]),
+                (kinds.SONOFF_S61, None, "esphome", ["wlan0", "esphome-abcdef"]),
+                (kinds.SONOFF_S61, "sonoff", "readout", ["wlan0"])):
+            with self.subTest(kind=kind.key, route=f"{source}>{target}"):
+                self.assertEqual(self.judged(names, target=target, kind=kind, source=source), [])
+
+    def test_a_run_with_no_route_recorded_ran_no_installer(self):
+        # Gone, unreadable, or stopped before it chose a firmware.
+        with tempfile.TemporaryDirectory() as tmp:
+            runs = [Path(tmp) / name for name in ("gone", "spoilt", "unchosen")]
+            (runs[1]).mkdir()
+            (runs[1] / "autoflash-state.json").write_text("{", encoding="utf-8")
+            RunState.open(runs[2]).set_input("device_kind", "sonoff-s60")
+            self.assertFalse(fault_verdicts.ran_installer(runs, kinds.SONOFF_S60))
+            RunState.open(runs[2]).set_input("firmware", "tasmota")
+            self.assertTrue(fault_verdicts.ran_installer(runs, kinds.SONOFF_S60), "from Sonoff's, by default")
+
+    def test_the_names_kept_in_the_scenarios_notes(self):
+        notes = {}
+        self.assertEqual(fault_verdicts.names_judged(notes, self.MAC, kinds.SONOFF_S60, ["espressif"], ["x"], "tasmota"),
+                         self.never("x") + ["its last name was espressif, not tasmota's (tasmota-abcdef)"])
+        self.assertEqual(notes, {"names": ["espressif"], "networks": ["x"]})
+
+    def test_repeats_in_a_row_folded(self):
+        self.assertEqual(fault_verdicts.folded(["a", "a", "b", "a", "a"]), ["a", "b", "a"])
+        self.assertEqual(fault_verdicts.folded(iter(())), [])
 
     def test_without_its_mac_nothing_judged_which_is_a_problem(self):
         for mac in (None, "", "12:34"):
@@ -1101,7 +1172,7 @@ class NameTests(unittest.TestCase):
         for suite in ("tools/espressif/emulator/fault_suite.py", "tools/beken/emulator/fault_suite.py"):
             with self.subTest(suite=suite):
                 text = (root / suite).read_text(encoding="utf-8")
-                self.assertIn("fault_verdicts.name_problems(", text)
+                self.assertIn("fault_verdicts.names_judged(", text)
                 self.assertIn("fault_verdicts.dhcp_names(", text)
 
 

@@ -131,6 +131,73 @@ class FamilyTests(unittest.TestCase):
             # The device is found through eWeLink, whatever its app settings.
             self.assertFalse(any("LAN Control" in line for line in body))
 
+    def test_which_routes_run_the_installer_asked_alike_of_every_family(self):
+        # By the family's steps whose transfers go through it (OWN_NETWORK_STEPS),
+        # never by a family's own step names: the fault suites ask it of
+        # every route to judge its interim name (fault_verdicts.name_problems).
+        for family, source, firmwares in (
+                (routes.espressif, "sonoff", {"tasmota", "esphome"}),
+                (routes.espressif, "installer", {"tasmota", "esphome", "sonoff"}),
+                (routes.espressif, "tasmota", {"esphome", "sonoff"}),
+                (routes.espressif, "esphome", {"tasmota", "sonoff"}),
+                (routes.espressif, "safeboot", {"esphome", "sonoff"}),
+                (routes.espressif, "outdated", set()),
+                (routes.beken, "sonoff", {"openbeken", "esphome"}),
+                (routes.beken, "installer", {"openbeken", "esphome", "sonoff"}),
+                (routes.beken, "openbeken", set()),
+                (routes.beken, "esphome", set()),
+                (routes.esp8266, "sonoff", {"tasmota", "esphome"}),
+                (routes.esp8266, "tasmota", {"sonoff"})):
+            with self.subTest(family=family.__name__, source=source):
+                ran = {firmware for firmware in family.FIRMWARES
+                       if (source != "outdated" or firmware in family.UPDATE_STEPS)
+                       and routes.through_installer(firmware, source, family)}
+                self.assertEqual(ran, firmwares)
+        # On a Beken device, the routes with the installer's start (N1).
+        for source in ("sonoff", "installer", "openbeken", "esphome"):
+            for firmware in routes.beken.FIRMWARES:
+                with self.subTest(source=source, firmware=firmware):
+                    self.assertEqual(routes.through_installer(firmware, source, routes.beken),
+                                     "N1" in [step for step, _, _ in routes.beken.steps_for(firmware, source)])
+
+    def test_a_route_a_family_does_not_have_runs_no_installer(self):
+        # A readout, or a route steps_for refuses: none that runs it.
+        self.assertFalse(routes.through_installer("readout", "sonoff", routes.espressif))
+        self.assertFalse(routes.through_installer("sonoff", "outdated", routes.espressif))
+        self.assertFalse(routes.through_installer("openbeken", "sonoff", routes.espressif))
+
+    def test_a_runs_route_through_the_installer_as_the_runner_settles_it(self):
+        # route_source's: an update a newer bootloader sends through the helper
+        # (once images.EARLIER_BOOTLOADERS names one the device has), and the
+        # put-backs; the family the run's kind's.
+        with tempfile.TemporaryDirectory() as tmp:
+            state = RunState.open(Path(tmp))
+            self.assertFalse(routes.run_through_installer(state), "no firmware chosen: no route yet")
+            for key, value in (("device_kind", "sonoff-s60"), ("source", "outdated"), ("firmware", "esphome")):
+                state.set_input(key, value)
+            self.assertFalse(routes.run_through_installer(state))
+            state.set_input(update.BOOTLOADER, True)
+            self.assertEqual(routes.route_source(state), update.THROUGH_HELPER)
+            self.assertTrue(routes.run_through_installer(state))
+            state.set_input(update.BOOTLOADER, False)
+            state.set_input("source", "tasmota")
+            state.set_input("put_back", {"by": update.HANDED_BACK})
+            self.assertTrue(routes.run_through_installer(state))
+            state.set_input("put_back", {"came_from": "esphome"})
+            self.assertEqual(routes.route_source(state), update.PUT_BACK)
+            self.assertTrue(routes.run_through_installer(state))
+            # A Beken device's move, by its kind's family or the one given.
+            state.set_input("put_back", None)
+            state.set_input("device_kind", "sonoff-s61")
+            state.set_input("source", "openbeken")
+            self.assertFalse(routes.run_through_installer(state))
+            state.set_input("source", "sonoff")
+            self.assertTrue(routes.run_through_installer(state))
+            state.set_input("device_kind", None)
+            state.set_input("firmware", "openbeken")
+            self.assertFalse(routes.run_through_installer(state), "no kind: the Espressif family's, no OpenBeken")
+            self.assertTrue(routes.run_through_installer(state, routes.beken))
+
     def test_every_family_gives_the_runner_the_same_names(self):
         for name, family in routes.FAMILIES.items():
             with self.subTest(family=name):

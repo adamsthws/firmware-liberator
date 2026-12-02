@@ -218,10 +218,18 @@ All in [`tools/autoflash/names.py`](../tools/autoflash/names.py) unless said:
   `name_problems()` and `dhcp_names()`, how every fault suite judges the
   names a device had, all from `tools/autoflash/names.py`
   (`firmware_name()` gives each firmware's at a run's end, Sonoff's own
-  `sonoff_name()` among them). A suite reads the device's MAC to judge
-  them by - the Beken suite from its flash's factory record
-  (`tools/beken/backup.py`'s `mac_from()`); without it, it fails the
-  scenario as BAD-NAME rather than judge nothing.
+  `sonoff_name()` among them): each hostname it asked DHCP for and each
+  network it put out (the Espressif suite's from its QEMU's serial log, the
+  Beken suite's as its station heard them,
+  [`tools/repo/access_point.py`](../tools/repo/access_point.py)'s
+  `NetworksPutOut`), at the end of every scenario (`names_judged()`).
+  Where a run went through the installer the interim name must be among
+  the hostnames, both suites asking it the same way, of the route each run
+  recorded, as the runner settles it (`run_through_installer()` in
+  [`tools/autoflash/routes/__init__.py`](../tools/autoflash/routes/__init__.py)).
+  A suite reads the device's MAC to judge them by - the Beken suite from
+  its flash's factory record (`tools/beken/backup.py`'s `mac_from()`);
+  without it, it fails the scenario as BAD-NAME rather than judge nothing.
 - [`tools/autoflash/prompts.py`](../tools/autoflash/prompts.py):
   `find_ssid()` takes a network by the names in the order given, with
   `PROVISIONAL_PREFIX` (`ESP_`) last and looked at again.

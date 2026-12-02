@@ -1426,7 +1426,7 @@ above):
 | FAIL-UNEXPECTED | a run stopped with "something unexpected went wrong", or whose own outcome classes its stop a crash: an error the tool did not foresee and so a bug whatever the fault, even if the next run converts the device |
 | FAIL-CHECKS | the converting run's report says its end-of-run checks failed (below) |
 | BAD-TEMPLATE | a device converted to Tasmota lacks its template, so switches nothing |
-| BAD-NAME | the device went by a name it never should ([made from its MAC](device-names.md)), at home or as a network of its own, or did not end under its converted name (or under none); what was wrong is kept with the result, and every name it had |
+| BAD-NAME | the device went by a name it never should ([made from its MAC](device-names.md)), at home or as a network of its own; where a run went through the installer, as the run recorded its route (`routes.run_through_installer`, asked alike in both families' suites), never asked DHCP under the installer's interim name; or did not end under its converted name (or under none); what was wrong is kept with the result, and every name it had |
 | FAIL-SCREEN | a run of your checkout's tool left on screen what a stage should have taken away (below) |
 | FAIL-ASKED-AGAIN | a run asked for the go-ahead twice, as a step that retried itself once did |
 | FAIL-BACKUP-LINE | a run from a converted device reported no Sonoff backup though its converting run took one, or reported one on a computer without; a run that read the device for one once Sonoff's firmware was written over (carried on elsewhere, or begun again with `--new` on a computer without) must report Partial |
@@ -1806,18 +1806,36 @@ builder that adopted it would, then the tool to ESPHome, which must leave it
 be, and with `--replace-own-build` put the published build back, judged then
 as an update (`outdated>esphome`'s steps).
 
-**Its names.** A converted device passes only if every name it asked its
-router's DHCP for is one made from its MAC, read from its flash's factory
-record, as the Espressif suite judges them (`fault_verdicts.name_problems`,
-from `tools/autoflash/names.py`): `wlan0`, Sonoff's own, before;
-`autoflash-recovery-CDEF` on the installer, which a route through it (N1)
-must show; and its firmware's own at the end, `openbeken-abcdef`,
-`esphome-abcdef` or `wlan0` back on Sonoff's firmware. Otherwise it is
-BAD-NAME, with what was wrong kept with the result; so is a device whose
-MAC could not be read, as nothing could be judged. Unlike the Espressif
-suite, it does not yet judge the networks the device puts out: bekensim
-keeps only the one on the air now, not each it raised, so a network up for
-a moment would be missed. Reading each from its radio's log is still to do.
+**Its names.** At the end of every scenario, whatever its outcome, as in
+the Espressif suite (`fault_verdicts.names_judged`), the names the device
+asked its router's DHCP for and the networks it put out are kept with the
+result and judged: each must be one made from its MAC, read from its
+flash's factory record (`fault_verdicts.name_problems`, from
+`tools/autoflash/names.py`): `wlan0`, Sonoff's own, before;
+`autoflash-recovery-CDEF` on the installer, which must be among the
+hostnames where a run went through it - as the run recorded its route, the
+way the runner settles it (`routes.run_through_installer`: its firmware
+from `routes.route_source`'s source, a route with a step whose transfers go
+through the installer, the family's `OWN_NETWORK_STEPS`; here those with
+N1), asked of the Espressif suite's runs alike; and a converted device's
+firmware's own at the end, `openbeken-abcdef`, `esphome-abcdef` or `wlan0`
+back on Sonoff's firmware. Where nothing else failed and the device was
+converted, or read out, a wrong one is BAD-NAME, with what was wrong kept
+with the result; so is a device whose MAC could not be read, as nothing
+could be judged. The networks are each one the station heard since the
+emulator started - Sonoff's firmware's too, which in the emulator has its
+home Wi-Fi from the start and puts out none - kept in the state's
+`air/networks_put_out` as the device's loop looks at the air every half
+second (`device_state.follow_air`, `access_point.NetworksPutOut`): bekensim's
+station hears a network for 3 s after its last beacon, so one up only for a
+moment is kept too, where `air/network`, the one on the air now, is gone by
+the run's end; each look comes before the loop asks why the boot would end,
+so the last before a boot is switched off or stopped hears what came up
+since the one before. The station keeps one network at a time, taking
+another's beacon for a new one, so of two put out at once it may hear only
+one; none of this project's firmware puts out two. The Espressif suite's
+come from its QEMU's serial log, a line each time the fork's station joins
+one; either engine's could feed the same record.
 
 **Readouts** (`sonoff>readout`, `openbeken>readout`): the Espressif suite's,
 for a Beken device, found by its hardware address as every device is.

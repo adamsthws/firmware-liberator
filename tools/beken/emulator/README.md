@@ -151,7 +151,10 @@ a real network, the firmware's half and the tool's:
   device is that network's router, ESPHome's at 192.168.4.1.
 - **What is on the air** is written to the state's `air/`: `home`, the home
   network's name while its access point is on; `network`, the device's own
-  network's while the station hears it; and `station`, the station's MAC.
+  network's while the station hears it; `networks_put_out`, each network
+  the station heard since the emulator started, a line each time one comes
+  on the air (`access_point.NetworksPutOut`), which the fault suite judges
+  by name; and `station`, the station's MAC.
   The computer reads it from `/device/air`. Each `wifi join` writes the
   state's `joins`, and the station joins the device's network afresh
   (`station join`), as a laptop does when the network is chosen: ESPHome
