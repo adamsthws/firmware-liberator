@@ -12,6 +12,7 @@ a device added later gets all of it by including the same files.
 | [`wifi-esp32.yaml`](wifi-esp32.yaml) | The network to start on, from the placeholders the conversion tool writes into the image | by every Espressif device |
 | [`wifi-bk72xx.yaml`](wifi-bk72xx.yaml) | The network to start on, from the stock firmware's store, read with [`ef40.h`](ef40.h) | by every Beken device |
 | [`relay.yaml`](relay.yaml) | A relay's power-on state (`Off`, `On`, `Last state`), its state written to flash as it switches, and its countdown | once for each relay |
+| [`meter-report.yaml`](meter-report.yaml) | How often a meter's readings are sent: substitutions for its voltage, current and power and for the files below, which the owner's own config can set | once by each device with a meter |
 | [`energy-totals.yaml`](energy-totals.yaml) | A meter's daily, monthly, yearly and total energy, kept through restarts and updates | once for each meter channel |
 | [`overload.yaml`](overload.yaml) | The relay switched off when its load stays over a threshold the owner sets | once for each meter that measures its relay's own load |
 | [`derived-power.yaml`](derived-power.yaml) | A meter's apparent power, reactive power and power factor, worked out each second from its voltage, current and power | once for each meter channel |
@@ -24,6 +25,7 @@ packages:
   base: !include ../shared-esphome/base.yaml
   wifi: !include ../shared-esphome/wifi-esp32.yaml
   relay: !include {file: ../shared-esphome/relay.yaml, vars: {relay: relay, name: "Relay", default: "true", countdown: "Countdown"}}
+  meter_report: !include ../shared-esphome/meter-report.yaml
   energy: !include {file: ../shared-esphome/energy-totals.yaml, vars: {energy: energy, id_end: "", name_end: ""}}
   overload: !include {file: ../shared-esphome/overload.yaml, vars: {relay: relay, power: power, id_end: "", name_end: "", max: "4000", default: "3500"}}
   derived: !include {file: ../shared-esphome/derived-power.yaml, vars: {voltage: voltage, current: current, power: power, id_end: "", name_end: ""}}
@@ -37,6 +39,24 @@ last, runs `id(derived_reading).execute(i)`. ESPHome starts each average at a
 moment of its own, and worked out from the three averages, a load that changes
 within the second would read as reactive. Any other meter's last readings are
 taken as they are.
+
+A meter whose relay has an overload hands each power reading to
+`overload.yaml` too: its power's filters set `id(overload_power)` (or
+`id(overload_power_1)`, `_2`), after any calibration and average and before
+the filter below, so the overload acts on each reading however seldom the
+power is sent.
+
+Each voltage, current and power a meter's platform gives ends its filters with
+the one `meter-report.yaml` names, after any calibration and averaging: sent at
+once on a change past its delta, else once its interval has passed. They are
+nested in the platform, where neither `!extend` nor a shared file can reach
+them, so each device's config holds the filter itself.
+
+A meter's own energy sensor has no name: `energy-totals.yaml` counts each of
+its readings into the totals, and sends a copy of it, named `Energy` (or
+`Energy 1`, `Energy 2`), every `energy_report_interval`. Were the meter's own
+held back to be sent, the totals would lose what it had counted since the
+last one sent whenever the device restarts.
 
 A device with two channels, as the Dual R3, includes a meter's files once for
 each, with `id_end: "_1"` and `name_end: " 1"`, then `"_2"` and `" 2"`. A device a

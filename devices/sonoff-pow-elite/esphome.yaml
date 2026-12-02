@@ -62,6 +62,7 @@ packages:
   base: !include ../shared-esphome/base.yaml
   wifi: !include ../shared-esphome/wifi-esp32.yaml
   relay: !include {file: ../shared-esphome/relay.yaml, vars: {relay: relay, name: "Relay", default: "false", countdown: "Countdown"}}
+  meter_report: !include ../shared-esphome/meter-report.yaml
   energy: !include {file: ../shared-esphome/energy-totals.yaml, vars: {energy: energy, id_end: "", name_end: ""}}
   # Its relay is rated 16 A: 3680 W at 230 V.
   overload: !include {file: ../shared-esphome/overload.yaml, vars: {relay: relay, power: power, id_end: "", name_end: "", max: "3680", default: "3680"}}
@@ -143,6 +144,9 @@ sensor:
             id(derived_reading).execute(x);
             return x;
         - throttle_average: 1s
+        - or:
+            - throttle: ${meter_report_interval}
+            - delta: ${current_report_delta}
     voltage:
       name: "Voltage"
       id: voltage
@@ -151,6 +155,9 @@ sensor:
             id(derived_frame)[0] = x;
             return x;
         - throttle_average: 1s
+        - or:
+            - throttle: ${meter_report_interval}
+            - delta: ${voltage_report_delta}
     power:
       name: "Power"
       id: power
@@ -159,8 +166,17 @@ sensor:
             id(derived_frame)[1] = x;
             return x;
         - throttle_average: 1s
+        # Each reading handed to the overload as it comes, sent or not
+        # (devices/shared-esphome/overload.yaml).
+        - lambda: |-
+            id(overload_power) = x;
+            return x;
+        - or:
+            - throttle: ${meter_report_interval}
+            - delta: ${power_report_delta}
+    # Energy since boot (Wh), the meter's own; the energy totals add each
+    # rise (devices/shared-esphome/energy-totals.yaml), which sends it as Energy.
     energy:
-      name: "Energy"
       id: energy
       unit_of_measurement: Wh
       device_class: energy

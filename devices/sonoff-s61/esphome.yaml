@@ -179,6 +179,7 @@ packages:
   base: !include ../shared-esphome/base.yaml
   wifi: !include ../shared-esphome/wifi-bk72xx.yaml
   relay: !include {file: ../shared-esphome/relay.yaml, vars: {relay: relay, name: "Relay", default: "true", countdown: "Countdown"}}
+  meter_report: !include ../shared-esphome/meter-report.yaml
   energy: !include {file: ../shared-esphome/energy-totals.yaml, vars: {energy: energy, id_end: "", name_end: ""}}
   overload: !include {file: ../shared-esphome/overload.yaml, vars: {relay: relay, power: power, id_end: "", name_end: "", max: "4000", default: "3500"}}
   derived: !include {file: ../shared-esphome/derived-power.yaml, vars: {voltage: voltage, current: current, power: power, id_end: "", name_end: ""}}
@@ -243,6 +244,9 @@ sensor:
             const auto &c = id(calibration);
             x *= 1.1f / 1.218f;
             return c[0] * x * x / 1e7 + c[1] * x / 1e6 + c[2] / 1e6;
+        - or:
+            - throttle: ${meter_report_interval}
+            - delta: ${current_report_delta}
     voltage:
       name: "Voltage"
       id: voltage
@@ -251,6 +255,9 @@ sensor:
             const auto &c = id(calibration);
             x *= 1.1f / 1.218f;
             return c[3] * x * x / 1e7 + c[4] * x / 1e6 + c[5] / 1e6;
+        - or:
+            - throttle: ${meter_report_interval}
+            - delta: ${voltage_report_delta}
     power:
       name: "Power"
       id: power
@@ -261,12 +268,19 @@ sensor:
             id(raw_power) = x;
             float y = c[6] * x * x / 1e7 + c[7] * x / 1e6 + c[8] / 1e6;
             return y < 0.0f ? 0.0f : y;
+        # Each reading handed to the overload as it comes, sent or not
+        # (devices/shared-esphome/overload.yaml).
+        - lambda: |-
+            id(overload_power) = x;
+            return x;
+        - or:
+            - throttle: ${meter_report_interval}
+            - delta: ${power_report_delta}
     # Energy since boot (Wh), from the meter's own pulses, which stay right at
     # loads too small for the power reading. Each increase is calibrated as
     # the power it was drawn at; the energy totals add each
-    # (devices/shared-esphome/energy-totals.yaml).
+    # (devices/shared-esphome/energy-totals.yaml), which sends it as Energy.
     energy:
-      name: "Energy"
       id: energy
       filters:
         - lambda: |-

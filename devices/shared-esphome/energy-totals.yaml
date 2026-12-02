@@ -2,13 +2,19 @@
 # in kWh, kept through restarts and updates. A device's config includes this
 # once for each meter channel, naming it in vars:
 #
-#   energy    its energy sensor's id: Wh since the device started, rising
+#   energy    its energy sensor's id: Wh since the device started, rising,
+#             with no name, as this sends it as Energy (below)
 #   id_end    what each id here ends with: "" for a device with one channel,
 #             else "_1", "_2"
 #   name_end  what each name ends with: "", else " 1", " 2"
 #
 # Named as the S60's first builds named them, so Home Assistant keeps their
-# history. The clock is base.yaml's.
+# history. The clock is base.yaml's, and how often they are sent
+# meter-report.yaml's.
+#
+# The meter's energy sensor is not sent itself: the totals count each of its
+# readings, and a reading held back to be sent later would be lost from them
+# at a restart. Its copy below is sent in its place, under the name it had.
 
 globals:
   # Doubles: a float would drop a small load's few mWh once a total is large.
@@ -53,11 +59,19 @@ sensor:
           id(energy_monthly_wh${id_end}) += wh;
           id(energy_yearly_wh${id_end}) += wh;
           id(energy_total_wh${id_end}) += wh;
+  # The meter's energy as it is sent, under the name it was sent by itself.
+  # Its unit, device class, state class and decimals are the meter's.
+  - platform: copy
+    name: "Energy${name_end}"
+    id: energy_sent${id_end}
+    source_id: ${energy}
+    filters:
+      - throttle: ${energy_report_interval}
   - platform: template
     name: "Daily energy${name_end}"
     id: energy_daily${id_end}
     lambda: return id(energy_daily_wh${id_end}) / 1000.0;
-    update_interval: 5s
+    update_interval: ${energy_report_interval}
     unit_of_measurement: kWh
     accuracy_decimals: 3
     device_class: energy
@@ -66,7 +80,7 @@ sensor:
     name: "Monthly energy${name_end}"
     id: energy_monthly${id_end}
     lambda: return id(energy_monthly_wh${id_end}) / 1000.0;
-    update_interval: 5s
+    update_interval: ${energy_report_interval}
     unit_of_measurement: kWh
     accuracy_decimals: 3
     device_class: energy
@@ -75,7 +89,7 @@ sensor:
     name: "Yearly energy${name_end}"
     id: energy_yearly${id_end}
     lambda: return id(energy_yearly_wh${id_end}) / 1000.0;
-    update_interval: 5s
+    update_interval: ${energy_report_interval}
     unit_of_measurement: kWh
     accuracy_decimals: 3
     device_class: energy
@@ -84,7 +98,7 @@ sensor:
     name: "Total energy${name_end}"
     id: energy_total${id_end}
     lambda: return id(energy_total_wh${id_end}) / 1000.0;
-    update_interval: 5s
+    update_interval: ${energy_report_interval}
     unit_of_measurement: kWh
     accuracy_decimals: 3
     device_class: energy

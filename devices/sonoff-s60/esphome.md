@@ -56,6 +56,11 @@ calibrated the same way. `Daily energy`, `Monthly energy`, `Yearly energy` and
 kept through restarts and updates, including from an earlier build. The first
 three start again at midnight, on the first of the month and on 1 January.
 
+It sends its voltage, current and power about once a second, whether or not
+they changed, and its energy every 5 seconds. You can send them less often from
+your own config
+([how](../../docs/home-assistant-adoption.md#sending-meter-readings-less-often)).
+
 ## Adopted into Home Assistant
 
 Home Assistant's ESPHome builder can adopt a converted device. It uses this

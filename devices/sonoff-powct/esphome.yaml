@@ -63,6 +63,7 @@ packages:
   base: !include ../shared-esphome/base.yaml
   wifi: !include ../shared-esphome/wifi-esp32.yaml
   relay: !include {file: ../shared-esphome/relay.yaml, vars: {relay: relay, name: "Relay", default: "false", countdown: "Countdown"}}
+  meter_report: !include ../shared-esphome/meter-report.yaml
   # Its clamp measures a circuit of its own, not the relay's load: no overload.yaml.
   energy: !include {file: ../shared-esphome/energy-totals.yaml, vars: {energy: energy, id_end: "", name_end: ""}}
   # Of the clamp's circuit, as its power is: the mains voltage it measures is
@@ -120,18 +121,30 @@ sensor:
       filters:
         # ESPHome's page for this device: the clamp reads pi times too much.
         - lambda: return x / M_PI;
+        - or:
+            - throttle: ${meter_report_interval}
+            - delta: ${current_report_delta}
     voltage:
       name: "Voltage"
       id: voltage
+      filters:
+        - or:
+            - throttle: ${meter_report_interval}
+            - delta: ${voltage_report_delta}
     active_power_1:
       name: "Power"
       id: power
       filters:
         - lambda: return x / M_PI;
+        - or:
+            - throttle: ${meter_report_interval}
+            - delta: ${power_report_delta}
 
-  # Energy since boot (Wh), from the power: its meter gives none of its own.
+  # Energy since boot (Wh), from the power as it is sent
+  # (devices/shared-esphome/meter-report.yaml): its meter gives none of its own.
+  # The energy totals add each rise (devices/shared-esphome/energy-totals.yaml),
+  # which sends it as Energy.
   - platform: integration
-    name: "Energy"
     id: energy
     sensor: power
     time_unit: h
