@@ -392,6 +392,13 @@ class DescribeHardwareTests(unittest.TestCase):
         result = report.describe_hardware(True, True, {"Voltage": 238, "Power": 0}, {"Voltage": 238, "Power": 0})
         self.assertEqual(result["Relay"], "switches (meter unchanged)")
 
+    def test_a_meter_that_gave_no_readings_is_not_said_to_be_unchanged(self):
+        # As a device back on Sonoff's firmware that sends none is reported.
+        self.assertEqual(report.describe_hardware(True, True, None, None),
+                         {"Relay": report.RELAY_SWITCHES, "Power meter": "no readings"})
+        self.assertEqual(report.describe_hardware(True, True, {"Voltage": 238, "Power": 40}, None),
+                         {"Relay": report.RELAY_SWITCHES, "Power meter": "on: 238 V, 40 W; off: no reading"})
+
     def test_a_relay_that_does_not_follow_the_command_is_reported(self):
         result = report.describe_hardware(True, False, None, None)
         self.assertEqual(result["Relay"], "did not switch")
@@ -475,7 +482,7 @@ class CheckHardwareTests(unittest.TestCase):
             return {}
 
         result = self.run_check(SimpleNamespace(state=A_RUN, device=SimpleNamespace(command=command, wait_reachable=lambda timeout: 0.0)))
-        self.assertEqual(result["Relay"], "switches (meter unchanged)")
+        self.assertEqual(result["Relay"], report.RELAY_SWITCHES)   # no readings, so nothing of the meter
         self.assertEqual(state["power"], "OFF")
 
     def test_the_screen_starts_each_answer_with_a_capital_as_the_report_does(self):

@@ -461,7 +461,9 @@ def describe_hardware(switched: bool, restored: bool,
     The relay answering both commands proves the firmware drives it; a reading
     that drops when it is off - the voltage, where the meter is on the switched
     side, or the power of whatever is plugged in - proves it really switches
-    (meter_check.shows_switch).
+    (meter_check.shows_switch). Without both readings nothing says whether
+    the meter changed: the relay switches, as a device back on Sonoff's
+    firmware that sends no readings is reported.
     """
     def reading(values: dict[str, Any] | None) -> str:
         volts, watts = meter_number(values, "Voltage"), meter_number(values, "Power")
@@ -473,8 +475,8 @@ def describe_hardware(switched: bool, restored: bool,
 
     if not (switched and restored):
         relay = DID_NOT_SWITCH
-    elif not metered:
-        return {"Relay": RELAY_SWITCHES}
+    elif not metered or on is None or off is None:
+        relay = RELAY_SWITCHES   # no two readings to say whether the meter changed
     elif shows_switch(on, off):
         relay = METER_CONFIRMS
     else:
