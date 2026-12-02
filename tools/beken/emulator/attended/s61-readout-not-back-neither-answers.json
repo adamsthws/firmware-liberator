@@ -1,0 +1,30 @@
+{
+ "about": "A readout of an S61 on Sonoff's firmware, the device switched off as the readout firmware it was sent is waited for (the readout's first such wait), and left off: once the wait is out, neither it nor Sonoff's firmware answers (arrival.still_on_sonoff), so the run says the device most likely has it and asks for it to be switched off and on; switched, it reads the device out to the end. A conversion's firmware is written by the installer, so this check is a readout's alone",
+ "covers": [
+  "from-sonoff",
+  "device-switched-off"
+ ],
+ "start": "fresh",
+ "command": "readout",
+ "minutes": 60,
+ "answers": [
+  {
+   "when": "to start on the device and answer",
+   "power": "off",
+   "anywhere": true
+  },
+  {
+   "when": "Once it is back on, choose",
+   "type": "2\r",
+   "shows": [
+    "Sonoff's firmware no longer answers either"
+   ]
+  }
+ ],
+ "expect": {
+  "exit": 0,
+  "shows": [
+   "^ *Readout complete!$"
+  ]
+ }
+}

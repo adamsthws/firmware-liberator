@@ -1,5 +1,6 @@
 """arrival: a device looked for until it is back, and back on Sonoff's firmware."""
 
+import json
 import tempfile
 import time
 import unittest
@@ -173,6 +174,14 @@ class WaitingSaidTests(unittest.TestCase):
         self.assertEqual(arrival.waiting_for("The readout firmware"),
                          "Waiting for the readout firmware to start on the device and answer - it can take a few "
                          "minutes")
+
+    def test_the_attended_readout_scenario_waits_for_what_the_readout_says(self):
+        # s61-readout-not-back-neither-answers switches the device off at this
+        # line: a change to it would leave the scenario waiting for ever.
+        from tools.beken.emulator import attended_engine
+        scenario = json.loads((attended_engine.SCENARIOS / "s61-readout-not-back-neither-answers.json")
+                              .read_text(encoding="utf-8"))
+        self.assertRegex(arrival.waiting_for("The readout firmware"), scenario["answers"][0]["when"])
 
 
 class PowerCycleTests(unittest.TestCase):
