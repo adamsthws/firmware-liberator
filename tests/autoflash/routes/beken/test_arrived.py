@@ -644,15 +644,15 @@ class K3RefusedTests(unittest.TestCase):
             result, said = self.k3(tmp, device)
             self.assertEqual(result["confirmed_by"], "eWeLink")
             # On the Wi-Fi from the first look that found it, at the end of the
-            # identify that began as the installer went (some 4.5 s), the
-            # installer asked once more (0.1 s).
-            self.assertEqual(result["on_wifi_after"], 22.6)
-            self.assertIn("    Sonoff's firmware answered on your Wi-Fi after 23s.", said)
+            # identify that began as the installer was seen gone, silent at two
+            # asks (some 7 s), the installer asked once more (0.1 s).
+            self.assertEqual(result["on_wifi_after"], 25.1)
+            self.assertIn("    Sonoff's firmware answered on your Wi-Fi after 25s.", said)
         # Without its eWeLink id, the Wi-Fi alone says, once it stays so.
         with tempfile.TemporaryDirectory() as tmp:
             device = RestartingDevice(back_at=20.0, then="sonoff")
             result, said = self.k3(tmp, device, ewelink_id="")
-            self.assertEqual(result, {"seconds": 22.6, "confirmed_by": "your Wi-Fi"})
+            self.assertEqual(result, {"seconds": 25.1, "confirmed_by": "your Wi-Fi"})
             self.assertGreater(device.t(), 30, "taken for Sonoff's only a look later")
 
     def test_an_installer_seen_gone_then_back_sends_the_run_back_as_before(self):

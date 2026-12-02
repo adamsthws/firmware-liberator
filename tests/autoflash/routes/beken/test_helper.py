@@ -508,7 +508,7 @@ class StartedAgainTests(unittest.TestCase):
             ctx = a_context(tmp, firmware="esphome")
             ctx.state.mark("N2", DONE)
             with mock.patch.object(esphome, "is_esphome", return_value=False), \
-                    mock.patch.object(installer, "bridge_answers", side_effect=[True, False, True]), \
+                    mock.patch.object(installer, "bridge_answers", side_effect=[True, False, False, True]), \
                     mock.patch.object(arrival.time, "sleep"), \
                     mock.patch.object(arrived.join, "wait_for",
                                       side_effect=lambda ctx, check, *a, **k: [check("h") for _ in range(3)]), \
@@ -523,7 +523,8 @@ class StartedAgainTests(unittest.TestCase):
             ctx.state.mark("B2", DONE)
             ctx.state.mark("N3", DONE)
             with mock.patch.object(openbeken, "info", return_value=None), \
-                    mock.patch.object(installer, "bridge_answers", side_effect=[False, True]), \
+                    mock.patch.object(installer, "bridge_answers", side_effect=[False, False, True]), \
+                    mock.patch.object(arrival.time, "sleep"), \
                     mock.patch.object(arrived.join, "wait_for",
                                       side_effect=lambda ctx, check, *a, **k: [check("h") for _ in range(2)]), \
                     mock.patch.object(output, "say"), self.assertRaises(errors.GoBack) as back:
@@ -538,7 +539,7 @@ class StartedAgainTests(unittest.TestCase):
             ctx = a_context(tmp, firmware="sonoff", source="installer")
             ctx.state.mark("N4", DONE)
             with mock.patch.object(detect, "identify", return_value="installer"), \
-                    mock.patch.object(installer, "bridge_answers", side_effect=[True, False, True]), \
+                    mock.patch.object(installer, "bridge_answers", side_effect=[True, False, False, True]), \
                     mock.patch.object(arrival.time, "sleep"), mock.patch.object(output, "say"), \
                     self.assertRaises(errors.GoBack) as back:
                 arrived.step_sonoff_check(ctx)
