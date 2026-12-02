@@ -597,14 +597,14 @@ def route_after(route: str, switched: bool) -> str:
     return f"{target if source == 'outdated' else source}>{OTHER[target]}"
 
 
-def meter_demand(state: dict) -> str | None:
-    """What the end-of-run checks must find of the meter
+def meter_demand(state: dict, firmware: str) -> str | None:
+    """What the end-of-run checks of a run to `firmware` must find of the meter
     (fault_verdicts.meter_demand), by the kind a run's record
     (autoflash-state.json) says it converted: one with a meter (the S61) must
     confirm the switch, one without (the Basic Gen5) has nothing to. A run that
     stopped before it knew the kind is held to the dump's device, the S61."""
     kind = kinds.by_key((state.get("inputs") or {}).get("device_kind"))
-    return fault_verdicts.meter_demand(kind or kinds.SONOFF_S61)
+    return fault_verdicts.meter_demand(kind or kinds.SONOFF_S61, firmware, "beken")
 
 
 class Instance:
@@ -1405,7 +1405,7 @@ def run_scenario(instance: Instance, sc: dict) -> dict:
             # converted one at the end (docs/device-names.md).
             outcome = dict(outcome, verdict="BAD-NAME")
             notes["bad_names"] = problems
-        checks = fault_verdicts.checks_problem(instance.last_log(), target, meter_demand(instance.last_state()),
+        checks = fault_verdicts.checks_problem(instance.last_log(), target, meter_demand(instance.last_state(), target),
                                                instance.last_outcome(began))
         if checks and not problems:
             outcome = dict(outcome, verdict="FAIL-CHECKS")
@@ -2334,7 +2334,7 @@ def check_way(n: int, routes: tuple[str, ...]) -> int:
                     instance.ready(target)
             problems = [] if converted(log) else ["not converted"]
             problems += name_problems(route, instance.dhcp_names(), instance.mac())
-            checks = fault_verdicts.checks_problem(instance.last_log(), target, meter_demand(instance.last_state()),
+            checks = fault_verdicts.checks_problem(instance.last_log(), target, meter_demand(instance.last_state(), target),
                                                    instance.last_outcome(started))
             if checks:
                 problems.append(checks)

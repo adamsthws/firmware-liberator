@@ -115,19 +115,25 @@ class EndChecksTests(unittest.TestCase):
 
     def test_each_kind_with_a_meter_is_held_to_it(self):
         for kind in kinds.ALL:
-            demand = fault_verdicts.meter_demand(kind)
+            demand = fault_verdicts.meter_demand(kind, "esphome", kind.family)
             if not kind.has_meter:
                 self.assertIsNone(demand, kind.key)
             elif kind is kinds.SONOFF_POWCT:   # its clamp is not behind its relay
                 self.assertEqual(demand, fault_verdicts.READS)
             else:
                 self.assertEqual(demand, fault_verdicts.CONFIRMS, kind.key)
-        self.assertIsNone(fault_verdicts.meter_demand(None))
+        self.assertIsNone(fault_verdicts.meter_demand(None, "esphome", "beken"))
+
+    def test_the_family_and_firmware_are_always_given(self):
+        """Left out, a Sonoff firmware's meter the family leaves out was held to the switch."""
+        with self.assertRaises(TypeError):
+            fault_verdicts.meter_demand(kinds.SONOFF_S60, "sonoff")
+        with self.assertRaises(TypeError):
+            fault_verdicts.meter_demand(kinds.SONOFF_S60)
 
     def test_the_meter_back_on_sonoffs_firmware_is_left_out_only_where_a_family_says(self):
         """SONOFF_METER_LEFT_OUT: the Espressif emulator's, not the Beken's."""
         self.assertEqual(fault_verdicts.meter_demand(kinds.SONOFF_S61, "sonoff", "beken"), fault_verdicts.CONFIRMS)
-        self.assertEqual(fault_verdicts.meter_demand(kinds.SONOFF_S61, "sonoff"), fault_verdicts.CONFIRMS)
         self.assertIsNone(fault_verdicts.meter_demand(kinds.SONOFF_S60, "sonoff", "espressif"))
         # The Dual R3's Sonoff firmware refuses to be asked for its readings.
         self.assertIsNone(fault_verdicts.meter_demand(kinds.SONOFF_DUALR3, "sonoff", "espressif"))
