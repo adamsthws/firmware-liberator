@@ -779,7 +779,7 @@ def step_backup(ctx: Context) -> dict[str, Any]:
             outcome = back_up_stock(ctx, host)
             if outcome == "failed" and not waived_backup(ctx):
                 ctx.state.set_input("backup_outcome", outcome)   # as B4 leaves it
-                raise stopped_without_backup(UNATTENDED_NEVER_WITHOUT, sonoff_next(ctx))
+                raise stopped_without_backup(UNATTENDED_NEVER_WITHOUT, *where_sonoff_is(ctx))
         require_known_layout(ctx)
     ctx.state.set_input("backup_outcome", outcome)
     if outcome == "saved":
@@ -787,15 +787,21 @@ def step_backup(ctx: Context) -> dict[str, Any]:
     return {"outcome": outcome, "stage_outcome": records.BACKUP_OUTCOMES[outcome][0]}
 
 
-def sonoff_next(ctx: Context) -> bool:
-    """Whether the installer says a power cycle starts Sonoff's firmware: its
-    fallback holds it (helper.fallback_is_sonoff). False where it does not
-    answer, as after a backup that would not come it may not."""
+def where_sonoff_is(ctx: Context) -> tuple[bool, str | None, str | None]:
+    """What stopped_without_backup says of the device, as the installer says
+    it: whether a power cycle starts Sonoff's firmware - its fallback holds
+    it (helper.fallback_is_sonoff) - the slot the installer is in, and the
+    one Sonoff's firmware is in, where it does. False and None where it does
+    not answer, as after a backup that would not come it may not."""
     from tools.autoflash.routes.espressif import helper   # it builds on this module
     try:
-        return helper.fallback_is_sonoff(Helper(reach_bridge(ctx)))
+        installer = Helper(reach_bridge(ctx))
+        info = installer.info()
+        sonoff = helper.fallback_is_sonoff(installer)
     except (HelperError, Refused, OSError, Abort):
-        return False
+        return False, None, None
+    return (sonoff, helper_protocol.slot_name(info),
+            helper_protocol.slot_name(info, "fallback slot") if sonoff else None)
 
 
 def keep_record(ctx: Context, host: str) -> None:
@@ -901,15 +907,20 @@ def backup_failed(problem: str, failed: int) -> int:
 WITHOUT_BACKUP = "backup_waived"
 
 
-def stopped_without_backup(why: str, sonoff_next: bool) -> Abort:
+def stopped_without_backup(why: str, sonoff_next: bool, installer_in: str | None = None,
+                           sonoff_in: str | None = None) -> Abort:
     """Every family's stop at a Sonoff backup not read, before anything is
     written over Sonoff's firmware (C3, B4): `why` the run does not go on
     without one. A power cycle is offered back to Sonoff's firmware only
     where the installer says it is what the device starts next
-    (`sonoff_next`: its fallback, which it selected as it started)."""
+    (`sonoff_next`: its fallback, which it selected as it started). Where
+    the installer said, the slots it and Sonoff's firmware are in, by name
+    (`installer_in`, `sonoff_in`: helper_protocol.slot_name)."""
+    where = (f" (the installer is in {installer_in}" + (f", Sonoff's firmware in {sonoff_in}" if sonoff_in else "")
+             + ")") if installer_in else ""
     back = "switch the device off and on to go back to Sonoff's firmware, or " if sonoff_next else ""
     return Abort(f"the Sonoff backup could not be read, and {why}, so nothing was written over Sonoff's "
-                 f"firmware: {back}run this again to try the backup again (--no-backup goes on without one)")
+                 f"firmware{where}: {back}run this again to try the backup again (--no-backup goes on without one)")
 
 
 # Why an unattended run stops at a backup that will not come, on every family:

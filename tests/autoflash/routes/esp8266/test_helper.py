@@ -280,9 +280,11 @@ class BackupNeededTests(Esp8266HelperTestCase):
             helper.step_backup(self.ctx)
         said = str(stopped.exception)
         # Every family's stop (installer.stopped_without_backup): a power
-        # cycle offered, as N1 found Sonoff's firmware the installer's fallback.
-        self.assertEqual(said, str(installer.stopped_without_backup(helper.NO_WAY_BACK, True)))
-        self.assertIn("switch the device off and on to go back to Sonoff's firmware", said)
+        # cycle offered, as N1 found Sonoff's firmware the installer's
+        # fallback, and where each is as N1 found them.
+        self.assertEqual(said, str(installer.stopped_without_backup(helper.NO_WAY_BACK, True, "user2", "user1")))
+        self.assertIn("nothing was written over Sonoff's firmware (the installer is in user2, Sonoff's firmware in "
+                      "user1): switch the device off and on to go back to Sonoff's firmware", said)
         self.assertIsNone(errors.TRANSIENT_RE.search(said), "not tried again as the network's")
         self.assertEqual(self.ctx.state.input("backup_outcome"), "failed")
         self.assertIsNone(self.ctx.state.input(installer.WITHOUT_BACKUP), "nobody chose to go on without")

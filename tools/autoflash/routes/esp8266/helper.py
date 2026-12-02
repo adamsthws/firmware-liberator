@@ -85,7 +85,11 @@ def link_name(info: dict[str, str], line: str = "running slot") -> str:
     """The link the helper says it runs from ("user2"), from /info; or with
     `line` "fallback slot", the one Sonoff's firmware starts from after a
     power cycle."""
-    return info.get(line, "").partition(" at ")[0] or "an unknown link"
+    return helper_protocol.slot_name(info, line) or UNKNOWN_LINK
+
+
+# What link_name says where the helper does not.
+UNKNOWN_LINK = "an unknown link"
 
 
 # ------------------------------------------------------------------- N1
@@ -168,7 +172,9 @@ def stopped_without_backup(ctx: Context) -> Abort:
     L1 and W1 stop here too, before reaching it."""
     from tools.autoflash.routes.espressif import installer   # it builds on the shared steps
     found = (ctx.state.data.get("steps", {}).get("N1", {}).get("result") or {})
-    return installer.stopped_without_backup(NO_WAY_BACK, bool(found.get("sonoff_next")))
+    link = found.get("link")
+    return installer.stopped_without_backup(NO_WAY_BACK, bool(found.get("sonoff_next")),
+                                            link if link != UNKNOWN_LINK else None, found.get("sonoff_in"))
 
 
 def read_flash(host: str, kept: dict[int, bytes]) -> bytes:
