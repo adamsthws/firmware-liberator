@@ -20,7 +20,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from tools.autoflash import account, errors, hostsys, openbeken, output, records, prompts, readout, readout_beken
-from tools.autoflash import readout_espressif, report, report_data, runner, runs
+from tools.autoflash import readout_device, readout_espressif, report, report_data, runner, runs
 from tools.autoflash.state import RunState
 from tools.espressif import chips
 from tools.ewelink import firmware_name, offered_firmware
@@ -183,7 +183,7 @@ class DeviceAtTests(unittest.TestCase):
 
     def device_at(self, address, devices, answering=None, mac=None):
         with mock.patch.object(readout.discover_ewelink, "discover", return_value={"packets": []}), \
-                mock.patch.object(readout, "answering_ids", return_value=answering or {}), \
+                mock.patch.object(readout_device, "answering_ids", return_value=answering or {}), \
                 mock.patch.object(readout.hostsys, "mac_of", return_value=mac):
             return readout.device_at(address, devices)
 
@@ -508,24 +508,20 @@ class LocateTests(unittest.TestCase):
             self.assertIn("another device", check("192.0.2.1")[0])
         self.discover.assert_not_called()
 
-    def test_a_devices_family_is_known_by_its_product_model_alone(self):
-        # An account record with no firmware model in it: the product says the
-        # chip family, for a kind not converted yet too (the S20's).
+    def test_a_devices_reader_is_its_kinds_family_s(self):
+        # One mapping, kind to family: the product model says the kind, for a
+        # kind not converted yet too (the S20's), and the kind its reader.
         from tools.autoflash import kinds
-        self.assertEqual(readout.family_of({"productModel": kinds.SONOFF_S61.example_product_model}), "beken")
-        self.assertEqual(readout.family_of({"productModel": kinds.SONOFF_S20.example_product_model}), "esp8266")
-        self.assertEqual(readout.family_of(DEVICE), "espressif")
-
-    def test_a_stock_models_chip_says_its_family(self):
-        self.assertEqual([readout.family_of({"extra": {"model": model}}) for model in
-                          ("SN-BK7238-NEW-01", "SN-ESP8266-NEW-01", "SN-ESP32C3-NEW-01")],
-                         ["beken", "esp8266", "espressif"])
+        for kind in (kinds.SONOFF_S61, kinds.SONOFF_S20, kinds.SONOFF_S60):
+            with self.subTest(kind.key):
+                self.assertIs(readout.kind_of({"productModel": kind.example_product_model}), kind)
+        self.assertIsNone(readout.kind_of(DEVICE))
 
     def test_each_family_has_one_reader_of_the_same_calls(self):
         from tools.autoflash import routes
         self.assertEqual(set(readout.READERS), set(routes.FAMILIES))
         for family, reader in readout.READERS.items():
-            for call in ("learned_of", "reads", "cannot", "answers", "read_and_anonymise"):
+            for call in ("learned_of", "reads", "cannot", "answers", "read", "restore", "anonymise"):
                 with self.subTest(family, call=call):
                     self.assertTrue(callable(getattr(reader, call)))
             self.assertIsInstance(reader.FETCHES_OFFERED, bool)
@@ -642,8 +638,8 @@ class RunTests(unittest.TestCase):
                         mock.patch.object(account, "already_converting", side_effect=converted) as checked, \
                         mock.patch.object(runs, "hold_device"), mock.patch.object(readout, "ask_wanted",
                                                                                   return_value=readout.Wanted(True)) as wanted, \
-                        mock.patch.object(readout_espressif, "read_and_anonymise") as espressif, \
-                        mock.patch.object(readout_beken, "read_and_anonymise") as beken, \
+                        mock.patch.object(readout, "read_in_full") as espressif, \
+                        mock.patch.object(readout, "read_in_full") as beken, \
                         mock.patch.object(readout, "offer", return_value="") as offered:
                     self.assertEqual(readout.run(self.ctx, record(product, kind.stock_model), batch=batch), "")
                 checked.assert_called_once_with("192.0.2.77")
@@ -703,12 +699,12 @@ class RunTests(unittest.TestCase):
         s60 = record("S60TPG", kinds.SONOFF_S60.stock_model)
 
         def read(*_args, **_kwargs):
-            readout.restoring()   # as each chip's readout says, between the two
+            readout.begin("restore")   # as each chip's readout says, between the two
             return {}, True
         with mock.patch.object(firmware_name, "learn", return_value=(None, ["no offer"])), \
                 mock.patch.object(account, "ask_account", return_value=S60_ASKED), \
                 mock.patch.object(runs, "hold_device"), \
-                mock.patch.object(readout_espressif, "read_and_anonymise", side_effect=read), \
+                mock.patch.object(readout, "read_in_full", side_effect=read), \
                 mock.patch.object(readout, "offer", return_value="done"):
             readout.run(self.ctx, s60)
         self.assertEqual(self.stages[6:], ["5 Reading the device's memory", "complete",
@@ -727,7 +723,7 @@ class RunTests(unittest.TestCase):
 
         def restoring_then(raised):
             def read(*_args, **_kwargs):
-                readout.restoring()
+                readout.begin("restore")
                 raise raised
             return read
         for product, kind, chip in (("S60TPG", kinds.SONOFF_S60, "ESP32C3"),
@@ -748,9 +744,9 @@ class RunTests(unittest.TestCase):
                         mock.patch.object(account, "already_converting"), \
                         mock.patch.object(runs, "hold_device"), \
                         mock.patch.object(readout_beken, "stock_from_offered", return_value=object()), \
-                        mock.patch.object(readout_espressif, "read_and_anonymise",
+                        mock.patch.object(readout, "read_in_full",
                                           side_effect=raised, return_value=({}, True)), \
-                        mock.patch.object(readout_beken, "read_and_anonymise",
+                        mock.patch.object(readout, "read_in_full",
                                           side_effect=raised, return_value=({}, True)), \
                         mock.patch.object(readout, "send", return_value="r-1"), \
                         mock.patch.object(readout, "upload_url", return_value="http://127.0.0.1:9/readout"):
@@ -779,7 +775,7 @@ class RunTests(unittest.TestCase):
                     mock.patch.object(account, "ask_account", return_value=asked), \
                     mock.patch.object(account, "already_converting"), mock.patch.object(runs, "hold_device"), \
                     mock.patch.object(readout_beken, "stock_from_offered", return_value=object()), \
-                    mock.patch.object(readout_beken, "read_and_anonymise", side_effect=raised,
+                    mock.patch.object(readout, "read_in_full", side_effect=raised,
                                       return_value=({}, True)), \
                     mock.patch.object(readout, "send", return_value="r-1"), \
                     mock.patch.object(readout, "upload_url", return_value="http://127.0.0.1:9/readout"):
@@ -798,7 +794,7 @@ class RunTests(unittest.TestCase):
             for batch, raised, ended in ((None, errors.NothingWritten("not confirmed"), "stopped"),
                                          (readout.Batch(), errors.NothingWritten("skipped as asked"), "skipped"),
                                          (None, errors.Abort("the read did not come through"), "stopped")):
-                with self.subTest(raised=raised), mock.patch.object(readout_espressif, "read_and_anonymise",
+                with self.subTest(raised=raised), mock.patch.object(readout, "read_in_full",
                                                                     side_effect=raised):
                     self.stages.clear()
                     with self.assertRaises(type(raised)):
@@ -844,7 +840,7 @@ class RunTests(unittest.TestCase):
                     mock.patch.object(firmware_name, "learn", return_value=(None, ["no offer"])), \
                     mock.patch.object(account, "ask_account", return_value=S60_ASKED), \
                     mock.patch.object(runs, "hold_device"), \
-                    mock.patch.object(readout_espressif, "read_and_anonymise",
+                    mock.patch.object(readout, "read_in_full",
                                       side_effect=raised, return_value=({}, True)), \
                     mock.patch.object(readout, "send", return_value="r-1"), \
                     mock.patch.object(readout, "upload_url", return_value="http://127.0.0.1:9/readout"):
@@ -861,7 +857,7 @@ class RunTests(unittest.TestCase):
         with learned(kinds.SONOFF_S60.wrapper_model, "ESP32C3"), \
                 mock.patch.object(account, "ask_account", return_value=S60_ASKED), \
                 mock.patch.object(account, "already_converting", side_effect=converted), \
-                mock.patch.object(readout_espressif, "read_and_anonymise", return_value=({}, True)), \
+                mock.patch.object(readout, "read_in_full", return_value=({}, True)), \
                 mock.patch.object(runs, "hold_device"), mock.patch.object(readout, "offer", return_value=""):
             readout.run(self.ctx, record("S60TPG", kinds.SONOFF_S60.stock_model))
         self.assertEqual(self.stages, [
@@ -887,12 +883,10 @@ class RunTests(unittest.TestCase):
         """What a readout of this device sent it (the reading program, or None),
         and what it offered to send."""
         with self.asked_as(product, model), learned(name, chip), \
-                mock.patch.object(readout_espressif, "read_and_anonymise", return_value=({}, True)) as espressif, \
-                mock.patch.object(readout_beken, "read_and_anonymise", return_value=({}, True)) as beken, \
+                mock.patch.object(readout, "read_in_full", return_value=({}, True)) as read, \
                 mock.patch.object(readout, "offer", return_value="done") as offered:
             readout.run(self.ctx, record(product, model))
-        sent = espressif if espressif.called else beken if beken.called else None
-        return sent, offered.call_args.args[1]
+        return (read.call_args.args[1] if read.called else None), offered.call_args.args[1]
 
     def test_a_device_the_tool_has_not_seen_is_sent_nothing(self):
         # Even with a chip a bridge runs on: it could be laid out so the bridge
@@ -916,8 +910,7 @@ class RunTests(unittest.TestCase):
                         mock.patch.object(*left_on, return_value=reading), \
                         mock.patch.object(account, "already_converting") as checked, \
                         mock.patch.object(account, "ask_account", return_value=asked) as ask, \
-                        mock.patch.object(readout_espressif, "read_and_anonymise", return_value=({}, True)), \
-                        mock.patch.object(readout_beken, "read_and_anonymise", return_value=({}, True)), \
+                        mock.patch.object(readout, "read_in_full", return_value=({}, True)), \
                         mock.patch.object(readout, "offer", return_value="done"):
                     readout.run(self.ctx, record(product, kind.stock_model))
                 self.assertEqual(checked.call_args_list, [] if reading else [mock.call("192.0.2.77")])
@@ -951,7 +944,7 @@ class RunTests(unittest.TestCase):
         asked = account.Asked("1.0.0", basicr4.stock_model, "BASICR4", [], offers, "1000abcdef")
         with mock.patch.multiple(account, ask_account=mock.Mock(return_value=asked)), \
                 learned(basicr4.wrapper_model, "ESP32C3"), \
-                mock.patch.object(readout_espressif, "read_and_anonymise", return_value=({}, True)), \
+                mock.patch.object(readout, "read_in_full", return_value=({}, True)), \
                 mock.patch.object(readout, "offer", return_value="done"):
             readout.run(self.ctx, record("BASICR4", basicr4.stock_model))
             self.assertEqual(firmware_name.learn.call_args.args[0], offers["offers"])
@@ -987,7 +980,7 @@ class NotWantedTests(unittest.TestCase):
         asked = account.Asked("1.1.0", basicr4.stock_model, "BASICR4", [], {}, "1000abcdef")
         with learned(basicr4.wrapper_model, "ESP32C3"), \
                 mock.patch.multiple(account, ask_account=mock.Mock(return_value=asked)), \
-                mock.patch.object(readout_espressif, "read_and_anonymise") as read, \
+                mock.patch.object(readout, "read_in_full") as read, \
                 mock.patch.object(readout, "offer") as offered:
             said = readout.run(self.ctx, {**record("BASICR4", basicr4.stock_model), **extra})
         read.assert_not_called()
@@ -1085,7 +1078,7 @@ class HeldFirmwareTests(unittest.TestCase):
         with mock.patch.multiple(account, ask_account=mock.Mock(return_value=asked)):
             with learned(s61.wrapper_model, "BK7238"), \
                     mock.patch.object(readout_beken, "stock_from_offered", return_value=mock.Mock()), \
-                    mock.patch.object(readout_beken, "read_and_anonymise", return_value=({}, True)), \
+                    mock.patch.object(readout, "read_in_full", return_value=({}, True)), \
                     mock.patch.object(readout, "offer", return_value="done") as offered:
                 readout.run(self.ctx, record("S61STPF", s61.stock_model))
         self.assertEqual(offered_firmware.fetch.call_args.kwargs["skip"], frozenset())
@@ -1325,7 +1318,7 @@ class LinksTests(unittest.TestCase):
         """A whole readout of `kind` taken, its offer() stood in for."""
         asked = account.Asked("1.1.0", kind.stock_model, product, [], offers, "1000abcdef")
         with mock.patch.multiple(account, ask_account=mock.Mock(return_value=asked)), \
-                learned(kind.wrapper_model, chip), mock.patch.object(reader, "read_and_anonymise",
+                learned(kind.wrapper_model, chip), mock.patch.object(readout, "read_in_full",
                                                                     return_value=({"flash.bin": b"\xe9"}, True)), \
                 mock.patch.object(readout_beken, "stock_from_offered", return_value=mock.Mock()), \
                 mock.patch.object(readout, "offer", return_value="") as offered:
@@ -1619,7 +1612,7 @@ class ChooseTests(unittest.TestCase):
         readout.ask_wanted.return_value = readout.Wanted(False, "held")
         with mock.patch.multiple(account, ask_account=mock.Mock(return_value=asked)), \
                 learned(s60.wrapper_model, "ESP32C3"), \
-                mock.patch.object(readout_espressif, "read_and_anonymise") as read, \
+                mock.patch.object(readout, "read_in_full") as read, \
                 mock.patch.object(readout, "upload_url", return_value="http://127.0.0.1:9/readout"), \
                 mock.patch.object(runs, "hold_device") as held:
             said = readout.run_all(self.ctx, [record("S60TPG", s60.stock_model)])
@@ -1648,7 +1641,7 @@ class RunAllTests(unittest.TestCase):
         (default: a reference each); what it ended by saying, and what was sent."""
         sent = mock.Mock(side_effect=send or (lambda data, url: f"r-{len(sent.call_args_list)}"))
         with learned("FWSW-E32-NEW-ESP32C3", "ESP32C3"), mock.patch.object(readout, "send", sent), \
-                mock.patch.object(readout_espressif, "read_and_anonymise", return_value=(FILES, True)) as read:
+                mock.patch.object(readout, "read_in_full", return_value=(FILES, True)) as read:
             said = readout.run_all(self.ctx, devices)
         self.read = read
         return said, [json.loads(unpacked(call.args[0])["manifest.json"]) for call in sent.call_args_list]
@@ -1670,7 +1663,7 @@ class RunAllTests(unittest.TestCase):
         with mock.patch.object(account, "ask_account", side_effect=asked), \
                 learned(kinds.SONOFF_BASICR4.wrapper_model, "ESP32C3"), \
                 mock.patch.object(readout, "send", side_effect=["r-1", "r-2"]) as sent, \
-                mock.patch.object(readout_espressif, "read_and_anonymise", return_value=(FILES, True)):
+                mock.patch.object(readout, "read_in_full", return_value=(FILES, True)):
             readout.run_all(self.ctx, [self.basicr4, DEVICE])
         self.assertEqual([json.loads(unpacked(call.args[0])["manifest.json"]).get("read", True)
                           for call in sent.call_args_list], [False, True])
@@ -1747,7 +1740,7 @@ class RunAllTests(unittest.TestCase):
                 "1.1.0", kinds.SONOFF_BASICR4.stock_model, "BASICR4", [], {}, "1000000004")), \
                 learned(kinds.SONOFF_BASICR4.wrapper_model, "ESP32C3"), \
                 mock.patch.object(readout, "send", return_value="r-1"), \
-                mock.patch.object(readout_espressif, "read_and_anonymise", return_value=(FILES, True)):
+                mock.patch.object(readout, "read_in_full", return_value=(FILES, True)):
             readout.run_all(self.ctx, [device])
         self.filed.assert_not_called()
         self.assertEqual(runs.hold_device.call_args.args[1], "12:34:56:ab:cd:ef")
@@ -1757,7 +1750,7 @@ class RunAllTests(unittest.TestCase):
         with mock.patch.object(account, "ask_account", return_value=account.Asked(
                 "1.1.0", kinds.SONOFF_BASICR4.stock_model, "BASICR4", [], {}, "1000000004")), \
                 learned(kinds.SONOFF_BASICR4.wrapper_model, "ESP32C3"), \
-                mock.patch.object(readout_espressif, "read_and_anonymise",
+                mock.patch.object(readout, "read_in_full",
                                   side_effect=errors.NothingWritten("skipped as asked, nothing was sent to it")) as read:
             said = readout.run_all(self.ctx, [self.basicr4])
         self.assertTrue(read.call_args.kwargs["skippable"])

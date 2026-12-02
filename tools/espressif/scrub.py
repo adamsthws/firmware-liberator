@@ -16,9 +16,9 @@ soft AP's name (ap.ssid) is the device's own setup network, not the owner's,
 and the identity below already takes the device id out of it.
 
 A name or password is starred in its own field - an entry, a record's
-field, Sonoff's copy - whatever its length (star_field); only one of
-MIN_LEN or more is looked for anywhere else, as a shorter one turns up by
-chance in bytes that are not it.
+field, Sonoff's copy - whatever its length (star_field); every other copy
+goes as every family's does (tools/autoflash/anonymise.py): in every form it
+may be kept in, but only one long enough not to turn up by chance.
 
 Sonoff's ais SDK (the BASICR4's and MINIR4's firmware) keeps the network's
 name and password in its pair record instead (tools/espressif/ais_records.py),
@@ -34,7 +34,9 @@ makes the public test devices, which boot and convert in the emulator: the
 identity only matters to eWeLink's servers, which an emulated copy never meets.
 
 Each settings entry changed has its checksums made good again, so the copy
-still starts as it was, on a device or in the emulator.
+still starts as it was, on a device or in the emulator. What was taken out
+is noted in a Taken, which the readout searches the copy for before it is
+sent.
 
 A password a firmware keeps somewhere its settings do not show goes as it is:
 the copy is private, and a question about it would only make the owner
@@ -43,12 +45,12 @@ hesitate to send it.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import re
 import struct
 import zlib
 
+from tools.autoflash.anonymise import Taken, made_up, replace_taken, star_field
 from tools.espressif import ais_records, flashmap
 from tools.espressif.inspect_stock_nvs import parse
 
@@ -64,13 +66,6 @@ FRAME_PASSWD = re.compile(rb'"passwd"\s*:\s*"((?:[^"\\]|\\.)*)"')
 FRAME_SSID = re.compile(rb'"ssid"\s*:\s*"((?:[^"\\]|\\.)*)"')
 IDENTITY = ("deviceid", "apikey", "encrypt_key", "devicekey")
 FACTORY_IDENTITY = ("deviceid", "factory_apikey")
-# The shortest value looked for across the whole flash (replace_all, and the
-# ESP8266 scrub's search after): a shorter one turns up by chance in bytes
-# that are not it, which would be spoilt, and found again everywhere. A value
-# read from a field of its own is taken out there whatever its length
-# (star_field), so only its copies elsewhere need this long.
-MIN_LEN = 4
-
 
 def _nvs_spans(flash: bytes) -> list[tuple[int, int]]:
     """(offset, size) of every NVS partition: secrets go from each, not only
@@ -119,36 +114,6 @@ def _apps(flash: bytes) -> list[range]:
         return []
 
 
-def replace_all(out: bytearray, old: bytes, new: bytes, kept: list[range]) -> int:
-    """Every copy of `old` in `out` made `new`, of its length, but those
-    starting in `kept` (the firmware's own code); how many were. Every
-    family's scrub replaces so (tools/beken/scrub.py, esp8266_scrub.py)."""
-    if len(new) != len(old):
-        raise ValueError("a value is replaced only by one of its own length, so nothing else moves")
-    count, at = 0, out.find(old)
-    while at >= 0 and old:
-        if not any(at in area for area in kept):
-            out[at : at + len(old)] = new
-            count += 1
-        at = out.find(old, at + len(old))
-    return count
-
-
-def star_field(out: bytearray, at: int, size: int, length: int | None = None) -> bytes:
-    """The text in the field of `size` bytes at `at` - its first `length`
-    bytes where that is given and fits, else up to its first 0 - starred in
-    `out` whatever its length, and returned: b"" where the field holds none
-    (0s, or erased flash, 0xFF, as a field never given a value holds). Every
-    family's scrub takes a Wi-Fi value out of its own field so
-    (esp8266_scrub.py)."""
-    field = bytes(out[at : at + size])
-    text = field[:length] if length and length <= size else field.split(b"\0", 1)[0]
-    if not text.strip(b"\xff"):
-        return b""
-    out[at : at + len(text)] = b"*" * len(text)
-    return text
-
-
 def _reseal(before: bytes, out: bytearray) -> None:
     """Each settings entry whose bytes were changed here, with its data and
     header checksums worked out again: only one whose checksum held before."""
@@ -191,27 +156,18 @@ def _name(value: bytes) -> bool:
     return 0 < len(value) <= 32 and set(value) - {0x00, 0xFF} != set()
 
 
-def _password(value: bytes) -> bool:
-    """Whether `value`, a password taken out of its own field, is looked for
-    everywhere else too: printable, of WPA's lengths (or WEP's shorter ones,
-    MIN_LEN at least), not one byte over and over, so it is not found by
-    chance in bytes that are not it."""
-    return MIN_LEN <= len(value) <= 64 and all(0x20 <= byte < 0x7F for byte in value) and len(set(value)) > 1
-
-
-def wifi(flash: bytes) -> tuple[bytes, int]:
+def wifi(flash: bytes, taken: Taken | None = None) -> tuple[bytes, int]:
     """`flash` with its Wi-Fi network's name, passwords and keys blanked, and how
-    many places were."""
+    many places were; what was taken out noted in `taken`."""
+    taken = Taken() if taken is None else taken
     out = bytearray(flash)
-    secrets: set[bytes] = set()
-    names: set[bytes] = set()      # every network name, for the PMKs
-    station: set[bytes] = set()    # the owner's network's, to take out
+    apps = taken.kept = _apps(flash)
     blanked = 0
     for _, key, at, length in _all_entries(flash):
         if key in TEXT_KEYS:
             value = star_field(out, at, length)
             if value:
-                secrets.add(value)
+                taken.wifi(password=value)
                 blanked += 1
         elif key in KEY_KEYS:
             out[at : at + length] = bytes(length)
@@ -220,68 +176,51 @@ def wifi(flash: bytes) -> tuple[bytes, int]:
             count = struct.unpack_from("<I", flash, at)[0]
             name = flash[at + 4 : at + 4 + count] if 0 < count <= 32 else b""
             if _name(name):
-                names.add(name)
                 if SSID_KEYS[key] == "sta":
-                    station.add(name)
+                    taken.wifi(name=name)
                     out[at + 4 : at + 4 + count] = b"*" * count
                     blanked += 1
+                else:
+                    # The device's own setup network's: kept, but its PMK's name.
+                    taken.names.add(name)
     for _, _, at, length in _all_entries(flash):
         layout = ais_records.pair_fields(flash[at : at + length])
         if layout is None:
             continue
-        for field, kept in (("password", secrets), ("ssid", station)):
+        for field in ("password", "ssid"):
             place, size = layout[field]
             value = star_field(out, at + place, size)
             if value:
-                kept.add(value)
-                names.update([value] if field == "ssid" else [])
+                taken.wifi(**({"password": value} if field == "password" else {"name": value}))
                 blanked += 1
     blanked += _blank_unknown_ais(flash, out, "pair")
-    apps = _apps(flash)
     # Sonoff's own copy of the password, however short.
     for found in FRAME_PASSWD.finditer(flash):
         password, (begin, end) = found.group(1), found.span(1)
         if password and not any(begin in app for app in apps):
-            secrets.add(password)
+            taken.wifi(password=password)
             out[begin:end] = b"*" * (end - begin)
             blanked += 1
     # Sonoff's own copy of the network's name, however short.
     for found in FRAME_SSID.finditer(flash):
         name, (begin, end) = found.group(1), found.span(1)
         if _name(name) and not any(begin in app for app in apps):
-            station.add(name)
-            names.add(name)
+            taken.wifi(name=name)
             out[begin:end] = b"*" * (end - begin)
             blanked += 1
-    # A password's PMK is its network name's too: one kept elsewhere is found by it.
-    keys = {hashlib.pbkdf2_hmac("sha1", secret, name, 4096, 32) for secret in secrets for name in names}
-    # Every other copy of each password: only one looked for safely (_password).
-    swept = {secret for secret in secrets if _password(secret)}
-    for secret in sorted(swept | {json.dumps(s.decode("utf-8", "replace"))[1:-1].encode() for s in swept},
-                         key=len, reverse=True):
-        blanked += replace_all(out, secret, b"*" * len(secret), apps)
-    # Every other copy of the network's name: one of MIN_LEN or more, as a
-    # shorter one would be found in unrelated bytes too.
-    for name in sorted(station, key=len, reverse=True):
-        if len(name) >= MIN_LEN:
-            blanked += replace_all(out, name, b"*" * len(name), apps)
-    for key in keys:
-        blanked += replace_all(out, key, bytes(len(key)), apps)
+    # Every other copy, and each password's PMK with every network's name.
+    blanked += replace_taken(out, taken, apps)
     _reseal(flash, out)
     return bytes(out), blanked
 
 
-def made_up(value: str) -> str:
-    """A value in the form of `value`, the same length, naming nobody: each
-    letter or digit a 0 but the first, kept, so a device id still starts 1000."""
-    return value[:1] + re.sub(r"[0-9A-Za-z]", "0", value[1:])
-
-
-def identity(flash: bytes) -> tuple[bytes, int]:
+def identity(flash: bytes, taken: Taken | None = None) -> tuple[bytes, int]:
     """`flash` with the device's eWeLink identity, as its frame_params names it,
-    replaced throughout by made-up values; and how many places were."""
+    replaced throughout by made-up values; and how many places were. What
+    was taken out is noted in `taken`, and anything it holds already
+    replaced too."""
+    taken = Taken() if taken is None else taken
     out = bytearray(flash)
-    values: set[str] = set()
     for _, key, at, length in _all_entries(flash):
         if key == b"content":
             try:
@@ -289,17 +228,16 @@ def identity(flash: bytes) -> tuple[bytes, int]:
             except ValueError:
                 continue
             if isinstance(frame, dict):
-                values |= {str(frame[name]) for name in IDENTITY
-                           if isinstance(frame.get(name), str) and len(frame[name]) >= MIN_LEN}
+                for name in IDENTITY:
+                    if isinstance(frame.get(name), str):
+                        taken.value(frame[name], made_up(frame[name]), name)
         elif ais_records.is_factory(flash[at : at + length]):
             for name in FACTORY_IDENTITY:
                 value = ais_records.text(flash[at : at + length], ais_records.FACTORY_FIELDS, name)
-                if len(value) >= MIN_LEN:
-                    values.add(value.decode("ascii", "replace"))
-    replaced = 0
-    apps = _apps(flash)
-    for value in sorted(values, key=len, reverse=True):
-        replaced += replace_all(out, value.encode(), made_up(value).encode(), apps)
+                text = value.decode("ascii", "replace")
+                taken.value(text, made_up(text), name)
+    apps = taken.kept = _apps(flash)
+    replaced = replace_taken(out, taken, apps)
     for _, _, at, length in _all_entries(flash):
         if ais_records.is_factory(flash[at : at + length]) and out[at : at + length] != flash[at : at + length]:
             out[at : at + length] = ais_records.resealed(bytes(out[at : at + length]))

@@ -6,7 +6,6 @@ import struct
 import unittest
 
 from tools.espressif import flashmap
-from tools.espressif.emulator import copy_device
 
 
 def entry(label: bytes, kind: int, subtype: int, offset: int, size: int) -> bytes:
@@ -96,9 +95,17 @@ class Mac(unittest.TestCase):
         efuse[0x18:0x1E] = bytes.fromhex("123456abcdef")[::-1]
         self.assertEqual(flashmap.mac_of_efuse(bytes(efuse)), self.MAC)
 
-    def test_a_test_copy_of_either_takes_the_new_mac(self):
-        for efuse in (flashmap.esp32_efuse("12:34:56:00:00:01"), bytes(1024)):
-            self.assertEqual(flashmap.mac_of_efuse(copy_device.with_mac(efuse, self.MAC)), self.MAC)
+    def test_either_takes_another_mac_all_else_kept_its_crc_good(self):
+        # A test copy's (copy_device.py), and a readout's made-up one.
+        for efuse in (bytes(range(4)) + flashmap.esp32_efuse("12:34:56:00:00:01")[4:],
+                      bytes(range(256)) * 4):
+            with self.subTest(len(efuse)):
+                out = flashmap.efuse_with_mac(efuse, self.MAC)
+                self.assertEqual(flashmap.mac_of_efuse(out), self.MAC)
+                changed = [at for at, (a, b) in enumerate(zip(efuse, out)) if a != b]
+                self.assertLessEqual(set(changed), set(range(4, 11)) if len(efuse) == 124 else set(range(0x18, 0x1E)))
+        self.assertEqual(flashmap.efuse_with_mac(flashmap.esp32_efuse("12:34:56:00:00:01"), self.MAC),
+                         flashmap.esp32_efuse(self.MAC))
 
 
 class Esp32C3Efuse(unittest.TestCase):

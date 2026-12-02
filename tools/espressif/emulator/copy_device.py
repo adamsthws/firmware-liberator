@@ -26,17 +26,7 @@ from tools.autoflash import records  # noqa: E402
 from tools.espressif import flashmap  # noqa: E402
 
 # Where an ESP32-C3's base MAC sits in the eFuse read registers, last byte first.
-MAC_AT = slice(0x18, 0x1E)
-
-
-def with_mac(efuse: bytes, mac: str) -> bytes:
-    if len(efuse) == flashmap.ESP32_EFUSE_SIZE:
-        data = bytearray(efuse)
-        data[4:11] = flashmap.esp32_efuse(mac)[4:11]
-        return bytes(data)
-    data = bytearray(efuse)
-    data[MAC_AT] = bytes.fromhex(mac.replace(":", ""))[::-1]
-    return bytes(data)
+MAC_AT = flashmap.ESP32C3_MAC_AT
 
 
 def copy(source_mac: str, mac: str) -> Path:
@@ -46,7 +36,7 @@ def copy(source_mac: str, mac: str) -> Path:
         raise SystemExit(f"No backed-up device {source_mac} ({source})")
     if target.exists():
         raise SystemExit(f"{target} is there already")
-    efuse = with_mac((source / "efuse.bin").read_bytes(), mac)
+    efuse = flashmap.efuse_with_mac((source / "efuse.bin").read_bytes(), mac)
     if records.mac_from_efuse(efuse) != mac:
         raise SystemExit(f"{mac} did not read back from the new eFuses")
     backup = target / "sonoff-backup"

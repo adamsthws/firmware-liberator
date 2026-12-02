@@ -30,7 +30,7 @@ from unittest import mock
 from tests.autoflash import test_readout
 from tests.repo.test_report_answers import FIELDS as LONGEST
 from tools.autoflash import (
-    account, cli, firewall, hostsys, kinds, output, prompts, readout, readout_beken, readout_espressif, report,
+    account, cli, firewall, hostsys, kinds, output, prompts, readout, readout_beken, report,
     report_upload, runner, runs, signup,
 )
 from tools.autoflash.errors import Abort
@@ -198,7 +198,7 @@ class EndScreenTests(unittest.TestCase):
             def read(*_args, **_kwargs):
                 if stop is not None:
                     raise stop   # as the memory is read
-                readout.restoring()   # as each chip's readout says, between the two
+                readout.begin("restore")   # as each chip's readout says, between the two
                 return {"flash.bin": b"\xff" * 64, "info.txt": b"{}"}, True
             with ExitStack() as patches, tempfile.TemporaryDirectory() as tmp:
                 test_readout.readout_world(patches.enter_context, asked)
@@ -214,8 +214,7 @@ class EndScreenTests(unittest.TestCase):
                         (firmware_name, "learn",
                          mock.Mock(return_value=(firmware_name.Learned(kind.wrapper_model, chip, "eWeLink"), []))),
                         (runs, "hold_device", mock.Mock()),
-                        (readout_espressif, "read_and_anonymise", mock.Mock(side_effect=read)),
-                        (readout_beken, "read_and_anonymise", mock.Mock(side_effect=read)),
+                        (readout, "read_in_full", mock.Mock(side_effect=read)),
                         (readout_beken, "stock_from_offered", mock.Mock(return_value=object())),
                         (readout, "ask_wanted", mock.Mock(return_value=wanted)),
                         (readout, "upload_url", mock.Mock(return_value=url)),

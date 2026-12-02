@@ -12,7 +12,7 @@ from unittest import mock
 from tests.espressif.emulator.esp8266.test_flash import APP, donor
 from tests.espressif.test_esp8266_image import ea_image
 from tests.espressif.test_esp8266_stores import KEY
-from tools.autoflash import helper_protocol, names, run_record
+from tools.autoflash import anonymise, helper_protocol, names, run_record
 from tools.beken import aes
 from tools.autoflash.routes.esp8266 import images
 from tools.espressif import esp8266_boot, esp8266_scrub as scrub, esp8266_seal, esp8266_stores as stores
@@ -177,7 +177,7 @@ class ScrubTests(unittest.TestCase):
 
     def test_a_field_missed_stops_it_loudly_naming_what_not_its_value(self):
         # Nothing replaced past the stores: the search after finds each copy left.
-        with mock.patch.object(scrub, "replace_all", return_value=0):
+        with mock.patch.object(anonymise, "replace_all", return_value=0):
             with self.assertRaises(scrub.Missed) as raised:
                 scrub.scrub(self.before)
         self.assertIn("deviceid", str(raised.exception))

@@ -234,6 +234,9 @@ NOT_MIRRORED = {
     "tests/autoflash/test_end_screens.py": "every way a run ends, drawn by report.py, readout.py and "
                                            "output.py, read back and checked with "
                                            "tools/repo/unattended_run.py",
+    "tests/autoflash/test_readout_anonymised.py": "every family's readout as sent: its reader's scrub, "
+                                                  "readout.read_in_full's search (anonymise.py) and "
+                                                  "readout.package, opened again",
 }
 
 

@@ -133,10 +133,12 @@ For a listed device, what the tool does depends on its chip:
   firmware eWeLink offers it, and what the device and eWeLink say it is.
 
 Whichever it is, the device keeps its Sonoff firmware, its settings and its
-eWeLink pairing.
+eWeLink pairing. The copy kept on your computer is filed under the device's
+hardware address; where the tool cannot tell it, it says the copy is not
+kept, and the readout goes on.
 
-If a readout stops part way - Ctrl-C, say - the tool says how to get Sonoff's
-firmware back. On an ESP32 device, switch it off and on: the reading program
+If a readout stops part way - Ctrl-C, or a read that does not come
+through - the tool says how to get Sonoff's firmware back. On an ESP32 device, switch it off and on: the reading program
 sits beside Sonoff's firmware, which starts again. On an ESP8266 device the
 installer chooses Sonoff's firmware for the next start as it starts, so
 switching it off and on starts Sonoff's firmware again too - unless the
@@ -155,15 +157,29 @@ computer:
   settings name them, along with every other copy of them in the memory.
 - **The device's eWeLink identity** (its device id and keys) is replaced
   everywhere by made-up values of the same shape.
-- **On an ESP8266 device**, its hardware addresses and your router's, any
-  network the chip's own Wi-Fi settings keep, the run record a conversion
-  may have left, and the seal binding its memory to its chip, which holds
-  part of its address, are replaced or cleared too, as is any part of its
-  settings the tool cannot read,
-  and the copy is searched for every one of those values in every form the
-  tool knows: a copy it finds any of them left in is not sent
+- **Its hardware address** is replaced by one made-up address, the same in
+  every file sent: on an ESP32 or ESP32-C3 device in its memory and in its
+  chip's fixed settings (`efuse.bin`), with the addresses its firmware makes
+  from it; on an ESP8266 device in its memory, with your router's address
+  and the seal binding its memory to its chip, which holds part of its
+  address. A Beken device's address is not taken out yet: its memory is
+  sent with it as it was.
+- **On an ESP8266 device** also any network the chip's own Wi-Fi settings
+  keep and the run record a conversion may have left are cleared, as is any
+  part of its settings the tool cannot read
   ([`tools/espressif/esp8266_scrub.py`](../tools/espressif/esp8266_scrub.py)
   says what is taken out, and why).
+
+Each value is taken out of the setting that holds it whatever its length,
+and every other copy of it goes too - as it is, JSON-escaped, in hex and in
+base64 - with the key your device keeps to join your Wi-Fi faster. A value
+too short to tell from bytes that only happen to match it is taken out of
+its setting alone. Then, whatever the chip, every file about to be sent is
+searched for every one of those values in all those forms: a readout it
+finds any of them left in is not sent
+([`tools/autoflash/anonymise.py`](../tools/autoflash/anonymise.py)). The
+device is back on its Sonoff firmware before then, so a readout stopped
+there leaves it working as before.
 
 Sonoff's firmware itself, code Sonoff publishes, is left as it is, and so is a
 password a firmware keeps where the tool does not know to look; the readout is
@@ -181,10 +197,10 @@ A readout is one file, `readout.tar`, holding:
 
 | File | What | ESP32 | ESP8266 | Beken |
 |---|---|---|---|---|
-| `manifest.json` | what eWeLink and the device said they are (model, firmware version, chip), the tool's version, how many things were taken out, whether the device's identity could be rebuilt from your account as yes-or-no outcomes alone ([the identity check](what-the-tool-sends.md#the-identity-check)), and your contact if you gave one | yes | yes | yes |
+| `manifest.json` | what eWeLink and the device said they are (model, firmware version, chip), the tool's version, what the reading program said (as in `info.txt`), how many things were taken out, whether the device's identity could be rebuilt from your account as yes-or-no outcomes alone ([the identity check](what-the-tool-sends.md#the-identity-check), an ESP32's alone), and your contact if you gave one; the same fields for every chip, empty where a chip has nothing for one | yes | yes | yes |
 | `flash.bin.xz` | the whole memory, anonymised, compressed | yes | yes | yes |
-| `efuse.bin.xz` | the chip's fixed settings (its eFuses), as the reading program saw them, compressed | yes | | |
-| `info.txt` | what the reading program said about the device, never its chip's or memory's id | yes | yes | yes |
+| `efuse.bin.xz` | the chip's fixed settings (its eFuses), as the reading program saw them but for its hardware address, made up as in `flash.bin`, compressed | yes | | |
+| `info.txt` | what the reading program said about itself and the chip, as JSON, never its chip's or memory's id | yes | yes | yes |
 | `report.json` | the check of the memory read: its partitions and hashes | yes | | |
 | `offered/<name>` | each file of the firmware eWeLink offers the device, as eWeLink serves it; when the website asks for links, only those whose link is of a shape the tool does not know, and `manifest.json` lists the rest by link. `manifest.json` names a file's link of another shape beside it, as [above](#a-link-of-another-shape) | yes | yes | yes |
 

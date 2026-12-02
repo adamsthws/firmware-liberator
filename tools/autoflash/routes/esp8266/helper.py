@@ -180,11 +180,16 @@ def stopped_without_backup(ctx: Context) -> Abort:
 
 
 def read_flash(host: str, kept: dict[int, bytes]) -> bytes:
+    """The whole flash from the installer at `host` (read_flash_checked)."""
+    return read_flash_checked(host, kept)[0]
+
+
+def read_flash_checked(host: str, kept: dict[int, bytes]) -> tuple[bytes, str]:
     """The whole flash from the installer at `host`, range by range, each
     checked against the device's own hash of it, those in `kept` from a read
     cut off before not read again (dump_stock_flash.read_ranges, as the
     Espressif backup reads it), then the whole checked against the device's
-    hash of all of it."""
+    hash of all of it; and that hash, as the device gave it."""
     helper = Helper(host)
     moved = output.MovedShare("backup")
 
@@ -202,7 +207,7 @@ def read_flash(host: str, kept: dict[int, bytes]) -> bytes:
     if plans.sha256(flash) != whole:
         kept.clear()
         raise dump_stock_flash.IncompleteDump("what arrived is not what is on the device, by its own SHA-256")
-    return flash
+    return flash, whole
 
 
 def flash_facts(flash: bytes, size: int) -> dict[str, Any]:
