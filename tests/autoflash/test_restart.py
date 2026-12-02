@@ -316,7 +316,7 @@ class UntilRestartedTests(unittest.TestCase):
         self.assertEqual(took, 9.0)
         said, _, logged = self.until_restarted(restarting(gone=2, back=8, again=False), within=5.0, back=60.0)
         self.assertFalse(said)
-        self.assertIn("not seen on another boot", logged[-1])
+        self.assertIn("not seen back on another boot", logged[-1])
 
     def test_one_that_never_went_is_given_up_within_its_time_to_go(self):
         # Every look answered on the boot it was on: not held for `back` too.
@@ -355,6 +355,17 @@ class UntilRestartedTests(unittest.TestCase):
         # cannot be told from a restart.
         said, _, _ = self.until_restarted(restarting(gone=1, back=3, again=False, known=False), boot=(None, None))
         self.assertTrue(said)
+
+    def test_back_asking_for_a_password_is_passed_on_not_waited_out(self):
+        # As Device.wait_for_reboot raises it: waiting brings no password.
+        def at(t):
+            if t >= 4:
+                raise device_module.NeedsPassword("192.0.2.77", False)
+            return "#3", 300 + int(t)
+        for boot, back in ((("#3", 300), 60.0), ((None, None), 60.0), (("#3", 300), None)):
+            with self.subTest(boot=boot, back=back):
+                with self.assertRaises(device_module.NeedsPassword):
+                    self.until_restarted(at, boot=boot, within=30.0, back=back)
 
     def test_its_boot_read_before_asking(self):
         tasmota = mock.Mock()
