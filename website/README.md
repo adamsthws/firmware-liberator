@@ -18,7 +18,7 @@ beside the code that sets them, with the reason for each.
 | The API | `api.firmwareliberator.com`: a Worker of its own, which takes the reports and readouts the tool sends | `api/` ([api/openapi.json](api/openapi.json) describes each path; [api/index.js](api/index.js) says how each is guarded) |
 | The admin view | `admin.firmwareliberator.com`: the maintainer's view of what the API holds, behind Cloudflare Access | `admin/` |
 | The zone and the account | DNS, redirects, rate-limiting, firewall and cache rules, the two buckets, the database, email, Access, Web Analytics | [tools/repo/cloudflare_settings.py](../tools/repo/cloudflare_settings.py) |
-| The repository's side | The `website` environment, its secrets and the branch it takes | [tools/repo/github_settings.py](../tools/repo/github_settings.py) |
+| The repository's side | The `website` environment, its secrets and the branch it takes; the build, a check `main` requires | [tools/repo/github_settings.py](../tools/repo/github_settings.py) |
 | Deploying and checking | The workflows that build, deploy and check all of the above | `.github/workflows/website.yml`, `cloudflare-settings.yml` |
 
 The API is kept apart from the site so that nothing sent to it can affect
@@ -95,7 +95,7 @@ Ctrl-C stops it.
 
 ## Building it
 
-Node 22 or newer:
+Node 22.13 or newer:
 
     cd website
     npm ci --ignore-scripts
@@ -103,6 +103,10 @@ Node 22 or newer:
     npm run build          # into dist/
     npm run check          # what was built, as search engines read it
     npx astro preview      # dist/ at http://localhost:4321
+
+`npm test` needs none of the packages, only Node: the pre-commit hook runs
+it where the website, or what of the tool its tests run, is staged
+([more](../docs/testing.md#the-websites-tests)).
 
 Packages come only from `package-lock.json`, by hash, with no install
 scripts run. Dependabot moves them (`.github/dependabot.yml`), and the
@@ -114,6 +118,21 @@ dependabot-merge workflow merges its pull requests.
 request. On each push to `main` it deploys the Workers, each in a job
 of its own so that no deploy holds up another, and then checks what it
 deployed. It runs in the `website` environment, which only `main` can use.
+
+Its `build` job, which runs the tests and the build, is a check `main`
+requires (`REQUIRED_CHECKS` in `tools/repo/github_settings.py`): a pull
+request merges only once it passes. So it runs on every pull request, never
+filtered by path, and the workflows that open pull requests with their own
+token start it on their branch. GitHub knows a check by its job's name: a
+change to the list takes effect once pushed and `python3
+tools/repo/github_settings.py apply` is run, and renaming the job is
+`apply`, push, `apply`. `apply` requires a check only once it has run on
+one of `main`'s last 30 commits, and says so of one that has not.
+
+A pull request a workflow opened before `build` was required has no `build`
+check, as its token started no website workflow on it, and would wait for one
+for ever. Before `apply`, start it on each such branch (`gh workflow run
+website.yml --ref BRANCH`), or merge or close them first.
 
 ### The Cloudflare tokens
 
