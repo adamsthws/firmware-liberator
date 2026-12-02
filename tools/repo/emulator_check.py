@@ -77,8 +77,8 @@ EMULATORS = {
 ENGINE_FOLDERS = {"beken": ("tools/bekensim/",)}
 # What every device's conversion runs on, whichever changed: devices/shared-esphome/
 # is in every device's ESPHome.
-SHARED = ("tools/autoflash/", "tools/ewelink/", "devices/shared-esphome/", "tools/repo/emulator_check.py", "artifacts/",
-          ".github/workflows/emulator-check.yml")
+SHARED = ("tools/autoflash/", "tools/ewelink/", "tools/checks/", "devices/shared-esphome/",
+          "tools/repo/emulator_check.py", "artifacts/", ".github/workflows/emulator-check.yml")
 LOGS = ROOT / "captures/emulation/device-check"
 # Devices with nothing for an emulator to run: no public dump, nor a flash to
 # rebuild from an official update file. A device is here by decision:

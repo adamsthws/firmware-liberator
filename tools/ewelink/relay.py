@@ -28,7 +28,7 @@ import socket
 import time
 from typing import Any, Callable, NamedTuple, TypeVar
 
-from tools.autoflash.meter_check import as_switched, settled
+from tools.checks.meter_check import as_switched, settled
 from tools.ewelink.get_device_key import (API, APP_ID, TOKEN_REFUSED, Account, EwelinkError, SessionEnded, api_json,
                                           cloud_turn, get_devices, in_turn, select_device)
 from tools.ewelink.probe_ota_command import WS_DISPATCH, nonce

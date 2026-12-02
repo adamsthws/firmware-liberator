@@ -243,7 +243,7 @@ writes from `board.spec` for the device's kind.
   1 ms (bekensim's 0040), so the check's first reading, 6 s after, shows it
   ([how](../../../devices/sonoff-s61/research.md#how-sonoffs-firmware-reads-the-meter));
   the check asks again while a reading does not show the switch
-  (`tools/autoflash/meter_check.py`). The suites hold it to the switch as they
+  (`tools/checks/meter_check.py`). The suites hold it to the switch as they
   do the others (`fault_verdicts.meter_demand`).
 - **OpenBeken's voltage dips** for a second every few seconds (212-223 V seen,
   230 V otherwise): its driver divides one window's pulses by the next

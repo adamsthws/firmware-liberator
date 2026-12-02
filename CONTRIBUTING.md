@@ -198,6 +198,9 @@ copy of what is shared.
   (`autoflash-bekensim-emu`), kept apart from both families as both use it.
 - `tools/ewelink/` talks to eWeLink whatever the chip; its `stub_cloud/` is
   the stand-in both emulators use.
+- `tools/checks/` is what a run checks of a device whatever its firmware -
+  its relay and meter, and the wait for it to answer - kept apart from
+  `tools/autoflash/` and `tools/ewelink/`, as both use it.
 - `devices/<device>/` holds what is one device's alone: its sheet, ESPHome
   configs and modules. A config's path is the `package_import_url` converted
   devices give Home Assistant, so moving one means a new image.
@@ -206,7 +209,7 @@ copy of what is shared.
   layer and build. `tools/repo/update_firmware.py` builds it into
   `artifacts/`.
 - `tests/` mirrors `tools/` (`tests/autoflash/`, `tests/repo/`,
-  `tests/ewelink/`, `tests/espressif/`, `tests/beken/`);
+  `tests/ewelink/`, `tests/checks/`, `tests/espressif/`, `tests/beken/`);
   `tests/run.py <directory>` runs one of them.
 - `docs/` is prose only, for the people who use the tool and those who work
   on its code; `.github/` holds the maintainer's own pages, which the website

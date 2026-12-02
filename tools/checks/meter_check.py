@@ -3,8 +3,7 @@ show: the one definition the relay checks use both to decide when a reading
 has caught up with the switch (settled) and to say whether the meter
 confirms it (shows_switch) - autoflash's report through Tasmota's, ESPHome's
 and OpenBeken's own APIs, and tools/ewelink/relay through eWeLink for a
-device back on Sonoff's firmware.  It imports nothing of either, so both
-import it.
+device back on Sonoff's firmware.
 """
 
 from __future__ import annotations

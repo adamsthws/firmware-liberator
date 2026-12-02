@@ -1491,7 +1491,7 @@ with no current period, then zeroes the current, and the power with it
 4.0 s of 100 ms runs, as on a chip (inferred), and the time it takes the
 reading to reach the app. So the relay check's first off reading, 6 s after
 the switch, shows it (seen: "switches (meter confirms)", 0 W off); the check asks again while a reading
-does not show the switch (`tools/autoflash/meter_check.py`).
+does not show the switch (`tools/checks/meter_check.py`).
 
 **A press.** The emulator models `0x802B00` as PWM output only: it keeps the
 capture and PWM interrupt-status bits 30 and 31 in `state.pwmn_stat` (overlaid
