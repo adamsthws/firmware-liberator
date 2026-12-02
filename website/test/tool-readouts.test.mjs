@@ -39,18 +39,19 @@ server.serve_forever()
 // The tool's own code, one step a run: "sends" (website_sends), "offer" and
 // "nameless" (an_offer and send_offers, the latter a device eWeLink names no
 // product model of), "wanted" (ask_wanted, a whole readout's question),
-// "whole" (readout.run of an S60 read in full: the device, eWeLink and the
-// read stood in for, the question, packing and sending its own), and
-// "esp8266" (the same of an S20: its installer's read of a flash the ESP8266
-// emulator's builder makes stood in for, its scrub its own). The last
-// line it prints is what it came to, as JSON.
+// "whole" (readout.run of an S60 read in full: the device, eWeLink, the
+// read and its putting back stood in for, the scrub, the search, the
+// question, packing and sending its own), and "esp8266" (the same of an S20:
+// its installer's read of a flash the ESP8266 emulator's builder makes stood
+// in for, its scrub its own). The last line it prints is what it came to, as
+// JSON.
 const RUN = `
 import json, sys, tempfile
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 from tools.autoflash import account, hostsys, kinds, openbeken, output, prompts, readout, readout_esp8266
-from tools.autoflash import readout_espressif, records, report_upload, runs
+from tools.autoflash import readout_device, readout_espressif, records, report_upload, runs
 from tools.autoflash.routes.esp8266 import images
 from tools.autoflash.report_data import device_hash
 from tools.autoflash.state import RunState
@@ -87,15 +88,18 @@ else:
         asked = account.Asked("3.8.2", S20.stock_model, "S20", [], {"offers": offers}, "1000abcdef")
         for patch in (mock.patch.object(images, "build"),
                       mock.patch.object(readout_esp8266, "read_out",
-                                        return_value=(s20_flash(), {"installer": "5.0.0", "chip": "esp8266"})),
-                      mock.patch.object(readout_espressif, "back_on_sonoff", return_value=True),
+                                        return_value=(s20_flash(), {"installer": "5.0.0", "chip": "esp8266"},
+                                                      "192.0.2.77", True)),
+                      mock.patch.object(readout_esp8266.helper, "keep_backup", return_value="failed"),
+                      mock.patch.object(readout_esp8266, "restore", return_value=True),
                       mock.patch.object(firmware_name, "learn", return_value=(None, []))):
             patch.start()
 
-    def read(ctx, manifest, *_args, **_kwargs):
-        """The device's memory read, as readout_espressif marks a manifest that holds it."""
-        manifest.update(read=True, flash={"size": len(flash["flash.bin"]), "matches_device": True})
-        return flash, True
+    def read(*_args, **_kwargs):
+        """The device's memory read through the bridge, as readout_espressif.read gives it."""
+        return readout_device.Read(flash["flash.bin"], "192.0.2.77", {"bridge": "bridge"},
+                                   readout_espressif.firmware_of(flash["flash.bin"]), True,
+                                   files={"efuse.bin": flash["efuse.bin"], "report.json": flash["report.json"]})
     for patch in (mock.patch.object(readout, "TO_SEND", work / "readouts-to-send"),
                   mock.patch.object(readout, "locate", return_value="192.0.2.77"),
                   mock.patch.object(readout_espressif.installer, "bridge_answers", return_value=False),
@@ -106,7 +110,8 @@ else:
                   *([] if step == "esp8266" else [
                       mock.patch.object(firmware_name, "learn",
                                         return_value=(firmware_name.Learned(S60.wrapper_model, "ESP32C3", "eWeLink"), [])),
-                      mock.patch.object(readout_espressif, "read_and_anonymise", read)]),
+                      mock.patch.object(readout_espressif, "read", read),
+                      mock.patch.object(readout_espressif, "restore", return_value=True)]),
                   mock.patch.object(records, "remember_device"), mock.patch.object(runs, "file_device"),
                   mock.patch.object(report_upload, "begin_readout"), mock.patch.object(report_upload, "send_readout"),
                   mock.patch.object(prompts, "section"), mock.patch.object(output, "say"),
