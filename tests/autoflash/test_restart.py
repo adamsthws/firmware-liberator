@@ -198,6 +198,34 @@ class RestartTests(unittest.TestCase):
         said, _, _ = self.tasmota(restarting(gone=0, known=False), boot=(None, None))
         self.assertFalse(said)
 
+    def test_a_tasmota_is_looked_for_from_before_it_was_asked(self):
+        # Restart 1 answered 8 s late: the wait counts from before it.
+        clock = [0.0]
+        tasmota = Tasmota(restarting(), clock)
+        command = tasmota.command
+        tasmota.command = lambda text, timeout=None: clock.__setitem__(0, clock[0] + 8) or command(text, timeout)
+        with mock.patch.object(restart, "boot_of", return_value=("#3", 300)), \
+                mock.patch.object(restart, "until_restarted", return_value=True) as waited, \
+                on_clock(clock), mock.patch.object(output, "say"):
+            self.assertTrue(restart.restart_tasmota(tasmota))
+        self.assertEqual(waited.call_args.kwargs["since"], 0.0)
+
+    def test_a_tasmota_not_asked_is_said_apart_from_one_not_back(self):
+        # None, not False: its caller says nothing was asked (tasmota.rejoin).
+        for said in (OSError("timed out"), {"Command": "Unknown"}):
+            with self.subTest(said), mock.patch.object(restart, "boot_of", return_value=("#3", 300)), \
+                    mock.patch.object(restart, "until_restarted") as waited, \
+                    mock.patch.object(output, "log_only") as logged:
+                tasmota = mock.Mock(host="192.0.2.77")
+                tasmota.command.side_effect = [said]
+                self.assertIsNone(restart.restart_tasmota(tasmota))
+                waited.assert_not_called()
+                self.assertIn("not asked to restart", logged.call_args.args[0])
+        # restart.restart says only whether it was restarted.
+        with mock.patch.object(restart, "Device"), mock.patch.object(restart, "restart_tasmota", return_value=None), \
+                mock.patch.object(detect, "identify", return_value="tasmota"):
+            self.assertIs(restart.restart("192.0.2.77"), False)
+
     def test_a_tasmota_that_does_not_say_it_restarts_is_not_waited_for(self):
         for said in ({"Command": "Unknown"}, "Restart"):
             with self.subTest(said), mock.patch.object(restart, "Device") as device, \
@@ -355,6 +383,26 @@ class UntilRestartedTests(unittest.TestCase):
         # cannot be told from a restart.
         said, _, _ = self.until_restarted(restarting(gone=1, back=3, again=False, known=False), boot=(None, None))
         self.assertTrue(said)
+
+    def test_a_restart_during_a_slow_ask_is_told_from_when_it_was_asked(self):
+        # Its boot unread, Restart 1 answered 10 s late, the device back up
+        # meanwhile (restarted at 9 s): its uptime, shorter than the time
+        # since it was asked, says it - not from once the answer came.
+        def at(t):
+            return ("#3", 300 + int(t)) if t < 9 else ("#4", int(t - 9))
+        for since, restarted in ((0.0, True), (None, False)):
+            with self.subTest(since=since):
+                clock = [10.0]
+                with on_clock(clock), mock.patch.object(output, "log_only"):
+                    said = restart.until_restarted(Tasmota(at, clock), (None, None), within=5.0, back=None,
+                                                   since=since)
+                self.assertIs(said, restarted)
+
+    def test_where_its_boot_is_known_the_wait_counts_from_the_ask(self):
+        tasmota = Tasmota(restarting(), [0.0])
+        with mock.patch.object(Tasmota, "wait_for_reboot", return_value=1.0) as waited:
+            self.assertTrue(restart.until_restarted(tasmota, ("#3", 300), since=42.0))
+        self.assertEqual(waited.call_args.kwargs["since"], 42.0)
 
     def test_back_asking_for_a_password_is_passed_on_not_waited_out(self):
         # As Device.wait_for_reboot raises it: waiting brings no password.

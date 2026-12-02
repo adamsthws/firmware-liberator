@@ -18,6 +18,8 @@ from tools.autoflash.device import DeviceError
 from tools.autoflash.state import RunState
 from tools.espressif.tasmota_release import OFFICIAL_TASMOTA_VERSION, BundleError
 
+RESTART_TASMOTA = tasmota.restart.restart_tasmota   # as RejoinTests stands it in
+
 
 class PrepareUpdateTests(RouteTestCase):
     """Before a device converted on an earlier release is updated in the same
@@ -257,13 +259,37 @@ class TasmotaBackTests(unittest.TestCase):
             self.back(outcome="raised its setup network tasmota-ABCDEF-1234")
 
 
+class RestartAfterUploadTests(unittest.TestCase):
+    def test_it_was_asked_before_its_command_was_answered(self):
+        # Restart 1 cut off by the restart it asked for, its 10 s spent: the
+        # restart is looked for from before the command, not after it.
+        clock, waited = [100.0], []
+
+        def command(text, timeout=None):
+            clock[0] += 10.0
+            raise OSError("timed out")
+        ctx = SimpleNamespace(device=SimpleNamespace(command=command))
+        with mock.patch.object(tasmota.time, "monotonic", side_effect=lambda: clock[0]), \
+                mock.patch.object(tasmota.restart, "boot_of", return_value=("t", 10)), \
+                mock.patch.object(tasmota.restart, "until_restarted",
+                                  side_effect=lambda *args, **kwargs: waited.append(kwargs)), \
+                mock.patch.object(output, "tell"):
+            self.assertEqual(tasmota.restart_after_upload(ctx), 100.0)
+        self.assertEqual(waited, [{"back": None, "since": 100.0}])
+
+
 class ConfigureStepTests(unittest.TestCase):
     """F4 rebuilds Tasmota's settings from its own defaults before anything else."""
 
-    @staticmethod
-    def console(sent, hostname=None, takes=True):
+    # Seconds a restarting command (Reset 4, the template's Backlog) takes to
+    # be answered, on the console's `clock`: Tasmota can restart before then.
+    SLOW = 7.0
+
+    @classmethod
+    def console(cls, sent, hostname=None, takes=True, clock=None):
         """A Tasmota's console, recording what it is `sent`: set up as F4 sets
-        it once the commands after the reset are in (if it `takes` them)."""
+        it once the commands after the reset are in (if it `takes` them). On
+        `clock` ([seconds]), a restarting command is answered SLOW late."""
         import json
         settled = {"Template": json.loads(kinds.SONOFF_S60.tasmota_template()),
                    "Module": {"Module": {"0": "Sonoff-S60"}}, "SaveData": {"SaveData": "ON"},
@@ -271,27 +297,31 @@ class ConfigureStepTests(unittest.TestCase):
 
         def command(c, timeout=None):
             sent.append(c)
+            if clock is not None and (c == "Reset 4" or c.startswith("Backlog")):
+                clock[0] += cls.SLOW
             return settled.get(c) if takes and any("Module 0" in s for s in sent) else None
         return command
 
     def test_reset_4_comes_first_and_keeps_the_wifi(self):
         from types import SimpleNamespace
         from unittest import mock
-        sent, waits = [], []
+        sent, waits, clock = [], [], [500.0]
         # A Tasmota that does not take the name and template at the reset's save.
         device = SimpleNamespace(wait_reachable=lambda **_: None, started_at=lambda: "t",
                                  uptime_seconds=lambda: 10, wait_for_reboot=lambda **kw: waits.append(kw) or 1.0,
-                                 command=self.console(sent), is_safeboot=lambda: False,
+                                 command=self.console(sent, clock=clock), is_safeboot=lambda: False,
                                  at_next_save=lambda commands, timeout=None: False)
         state = SimpleNamespace(input=lambda key: {"product_model": "S60TPF", "device_kind": "sonoff-s60"}.get(key))
         ctx = SimpleNamespace(finder=SimpleNamespace(poll=lambda: "192.0.2.51"), device=device, state=state)
         with mock.patch.object(output, "say") as said, \
-                mock.patch.object(tasmota.time, "monotonic", return_value=500.0):
+                mock.patch.object(tasmota.time, "monotonic", side_effect=lambda: clock[0]):
             result = tasmota.step_configure(ctx)
         writes = [command for command in sent if " " in command]  # not the questions first
         self.assertEqual(writes[0], "Reset 4")
-        # Its restart told from its boot before the reset, and from when it was asked.
+        # Each restart told from its boot before, and from when it was asked:
+        # before the command, not once its answer came.
         self.assertEqual(waits[0], {"timeout": 180, "started_at": "t", "before": 10, "since": 500.0})
+        self.assertEqual(waits[1]["since"], 500.0 + self.SLOW)   # the template's, after the reset's
         self.assertEqual(writes[1:3], ["SaveData 1", f"Template {kinds.SONOFF_S60.tasmota_template()}"])
         self.assertIn("Sonoff-S60", " ".join(str(c.args[0]) for c in said.call_args_list))
         self.assertEqual(result["wifi_route"], "joined by itself")
@@ -356,13 +386,19 @@ class ConfigureStepTests(unittest.TestCase):
         events = []
         answers = {"Template": json.loads(template), "Module": {"Module": {"0": "Sonoff-S60"}},
                    "SaveData": {"SaveData": "ON"}, "Module2": {"Module2": {"0": "Sonoff-S60"}}}
+        clock = [500.0]
+
+        def command(c, timeout=None):
+            events.append(c)
+            if c.startswith("Backlog"):
+                clock[0] += self.SLOW   # answered late: the ask's time is read before it
+            return answers.get(c)
         device = SimpleNamespace(started_at=lambda: "t", uptime_seconds=lambda: 10,
                                  wait_for_reboot=lambda **kwargs: events.append(("restarted", kwargs)),
-                                 wait_reachable=lambda **_: events.append("answers"),
-                                 command=lambda c, timeout=None: events.append(c) or answers.get(c))
+                                 wait_reachable=lambda **_: events.append("answers"), command=command)
         with mock.patch.object(output, "say"), mock.patch.object(
                 output, "event", side_effect=lambda name, **fields: events.append((name, fields))), \
-                mock.patch.object(tasmota.time, "monotonic", return_value=500.0):
+                mock.patch.object(tasmota.time, "monotonic", side_effect=lambda: clock[0]):
             tasmota.give_template(device, template, None)
         backlog = events.index("Backlog Module2 0; Module 0")
         # Told as it is sent, before the restart that keeps it: where a
@@ -765,6 +801,34 @@ class RejoinTests(TasmotaScanTestCase):
         self.device.command = mock.Mock(side_effect=OSError("timed out"))
         self.assertEqual(tasmota.rejoin(self.ctx), join.Rejoined(None, "tasmota-unanswered"))
         self.assertNotIn("restart", self.sent)
+
+    def test_one_that_does_not_take_restart_1_is_said_not_to_have_been_asked(self):
+        # Scanned and set, then Restart 1 unanswered, or answered without
+        # taking it: no restart was asked, so none is said to have been
+        # missed (not "tasmota-not-back").
+        command = self.device.command
+        for refusal in (OSError("timed out"), {"Command": "Unknown"}):
+            with self.subTest(refusal=refusal):
+                def restart_1(text, timeout=None, refusal=refusal):
+                    if text != "Restart 1":
+                        return command(text, timeout)
+                    self.sent.append(text)
+                    if isinstance(refusal, Exception):
+                        raise refusal
+                    return refusal
+                self.sent, self.option = [], "OFF"
+                self.scan = [{"WiFiScan": {"NET1": {"SSId": "ExampleNet"}}}]
+                self.device.command = restart_1
+                self.device.started_at, self.device.uptime_seconds = (lambda: "t"), (lambda: 10)
+                with mock.patch.object(tasmota.restart, "restart_tasmota", RESTART_TASMOTA), \
+                        mock.patch.object(tasmota.restart, "until_restarted",
+                                          side_effect=AssertionError("waited for")):
+                    self.assertEqual(tasmota.rejoin(self.ctx), join.Rejoined(None, "tasmota-unanswered"))
+                self.assertIn("Restart 1", self.sent)
+                logged = " ".join(call.args[0] for call in output.log_only.call_args_list[-3:])
+                self.assertIn("not asked to restart", logged)
+                self.assertNotIn("not seen back", logged)
+                self.assertEqual(self.option, "OFF")   # put back off all the same
 
     def test_one_that_may_have_taken_the_option_is_put_back_off_unrestarted(self):
         # Its answers to SetOption56 1 and to the read-back lost: on, maybe -

@@ -92,17 +92,17 @@ def restart_after_upload(ctx: Context) -> float:
     it other than it was: the caller says why."""
     device = ctx.device
     boot = restart.boot_of(device)
+    asked_at = time.monotonic()   # before the command, which can take its 10 s
     try:
         device.command("Restart 1", timeout=10)
     except (DeviceError, OSError):
         with output.asking_to_switch_now():
             output.tell("    The device is not answering: switch it off and on - it is safe now.")
-    asked_at = time.monotonic()
     # Gone, or back on another boot, first (restart.until_restarted): seen in
     # the fault suite, the upload sent again went to a device about to go.
     # One that never went is looked for all the same: its answering again,
     # which the caller waits for, is what counts.
-    restart.until_restarted(device, boot, back=None)
+    restart.until_restarted(device, boot, back=None, since=asked_at)
     return asked_at
 
 
@@ -548,12 +548,13 @@ def rejoin(ctx: Context) -> join.Rejoined:
         if found.turned_on:
             put_back_off(ctx, True, timeout=STOPPED_WAIT)
         raise
-    if not back:
+    if back is False:
         output.log_only("    Tasmota was asked to restart and was not seen back in time.")
     signal = join.device_signal(device) if back else None
     if found.turned_on:
-        put_back_off(ctx, back)
-    return join.Rejoined(signal, "tasmota-rejoined" if back else "tasmota-not-back")
+        put_back_off(ctx, bool(back))
+    return join.Rejoined(signal, "tasmota-rejoined" if back
+                         else "tasmota-unanswered" if back is None else "tasmota-not-back")
 
 
 def put_back_off(ctx: Context, back: bool, sure: bool = True, timeout: float | None = None) -> None:
