@@ -157,7 +157,6 @@ class CopyCheckoutTests(unittest.TestCase):
         self.assertFalse([name for name in names if name.startswith(("captures", ".env", "worktrees"))], names)
 
 
-@unittest.skipIf(shutil.which("bash") is None, "no bash")
 class LinkTimeTests(unittest.TestCase):
     """copy_checkout.py sets a link's own time where the system can: where it
     cannot, the link is copied all the same, as rsync copies it."""
@@ -168,13 +167,17 @@ class LinkTimeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             (Path(temp) / "run.py").write_text("x\n", encoding="utf-8")
             link, file = os.path.join(temp, "alias.py").encode(), os.path.join(temp, "run.py").encode()
-            os.symlink("run.py", link)
+            try:
+                os.symlink("run.py", link)
+            except (OSError, NotImplementedError):
+                self.skipTest("this system makes no symbolic links")
             with mock.patch.object(copy_checkout.os, "utime", side_effect=NotImplementedError("no lutimes")):
                 copy_checkout.same_attributes(link, os.lstat(link), exact_time=True)
                 with self.assertRaises(NotImplementedError):
                     copy_checkout.same_attributes(file, os.lstat(file), exact_time=True)
 
 
+@unittest.skipIf(shutil.which("bash") is None, "no bash")
 class WifiSecurityKindTests(unittest.TestCase):
     """wifi_security_kind, the one check of an emulated device's
     --wifi-security for both emulators (bekensim refuses any other)."""
