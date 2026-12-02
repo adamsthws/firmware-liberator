@@ -605,6 +605,11 @@ class HandshakeTimeTests(unittest.TestCase):
         self.assertEqual(found, [{"peer": "192.0.2.50", "ended": None, "seconds": "8.7", "clock": "device"},
                                  {"peer": "192.0.2.50", "ended": "ended after ", "seconds": "21.9", "clock": "wall"}])
 
+    def test_the_devices_time_is_its_status_lines_us(self):
+        self.assertEqual(stub_server.device_time("ok instructions=99 us=18700000 resets=0"), 18.7)
+        for answer in ("ok instructions=99 resets=0", "ok us=abc", "ok us=-5", "", "error"):
+            self.assertIsNone(stub_server.device_time(answer), answer)
+
     def test_the_devices_clock_is_its_control_ports_status(self):
         import socket
         with socket.socket() as control:

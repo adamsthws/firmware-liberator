@@ -119,6 +119,14 @@ DEVICE_TIME = re.compile(r"\bus=(\d+)\b")
 DEVICE_TIME_WITHIN = 1.0
 
 
+def device_time(status: str) -> float | None:
+    """The device's time in seconds in its control port's `status` answer
+    (DEVICE_TIME); None for an answer without it. The one reader of it, the
+    emulator's [clock] line's too (device_bekensim.py)."""
+    found = DEVICE_TIME.search(status)
+    return int(found.group(1)) / 1e6 if found else None
+
+
 def device_clock(port: Callable[[], int | None]) -> Callable[[], float | None]:
     """The device's time in seconds, as the emulator's control port on this
     machine's loopback, at `port()`, answers it; None where there is no port
@@ -134,8 +142,7 @@ def device_clock(port: Callable[[], int | None]) -> Callable[[], float | None]:
                 answer = control.makefile("r", encoding="utf-8", newline="\n").readline()
         except (OSError, ValueError):
             return None
-        found = DEVICE_TIME.search(answer)
-        return int(found.group(1)) / 1e6 if found else None
+        return device_time(answer)
     return seconds
 
 

@@ -215,6 +215,19 @@ class DeviceBekensimTests(unittest.TestCase):
             with mock.patch.object(module.device_state, "WALL_CLOCK", False):
                 self.assertNotIn("--hold-clock", emulated.command(1))
 
+    def test_its_time_is_read_as_the_stub_reads_it(self):
+        """One reader of the status line's us= (stub_server.device_time): None,
+        never 0 s or an error, for an answer without it."""
+        with tempfile.TemporaryDirectory() as tmp:
+            module, emulated = self.emulated(tmp)
+            emulated.control = FakeControl()
+            self.assertEqual(emulated.device_seconds(), 2.5)
+            for answer in ("ok instructions=1 resets=0", "ok us=abc", "error"):
+                emulated.control.ask = lambda command, answer=answer: answer
+                self.assertIsNone(emulated.device_seconds(), answer)
+            emulated.control = None
+            self.assertIsNone(emulated.device_seconds())
+
     def test_the_router_follows_its_file(self):
         with tempfile.TemporaryDirectory() as tmp:
             module, emulated = self.emulated(tmp)

@@ -45,6 +45,7 @@ sys.path[:0] = [str(HERE), str(HERE.parents[2])]   # the emulator's modules, the
 import board  # noqa: E402  (the board's wiring and calibration)
 import device_state  # noqa: E402  (the state folder's rules: the flash, power, router)
 import stock_hooks  # noqa: E402
+from tools.ewelink.stub_cloud import stub_server  # noqa: E402  (the one reader of the device's time)
 from tools.repo import emulator_buttons  # noqa: E402
 
 BEKENSIM = os.environ.get("BEKENSIM", "bekensim")
@@ -244,12 +245,8 @@ class Device(device_state.Device):
             time.sleep(5)   # not round again at once, should it halt at every boot
         return why
 
-    def status(self) -> dict[str, str]:
-        answer = self.control.ask("status") if self.control else ""
-        return dict(word.split("=", 1) for word in answer.split()[1:] if "=" in word)
-
     def device_seconds(self) -> float | None:
-        return int(self.status().get("us", "0")) / 1e6
+        return stub_server.device_time(self.control.ask("status")) if self.control else None
 
     def stop_boot(self, boot: subprocess.Popen) -> None:
         """The boot switched off (power off), its flash as it is; killed if it
