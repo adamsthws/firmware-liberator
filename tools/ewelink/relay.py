@@ -18,7 +18,7 @@ refused there (send_update).
 A device can go from eWeLink part way through the check, its connection
 closed, and come back a few seconds on: the check waits for it (once_back)
 and puts its relay back, or reads its meter again, once the relay is seen
-still as switched (meter_check.as_switched).
+still as switched (relay_check.check_switches).
 """
 
 from __future__ import annotations
@@ -26,9 +26,9 @@ from __future__ import annotations
 import json
 import socket
 import time
-from typing import Any, Callable, NamedTuple, TypeVar
+from typing import Any, Callable, TypeVar
 
-from tools.checks.meter_check import as_switched, settled
+from tools.checks.relay_check import RelayAccess, RelayCheck, Waited, check_switches
 from tools.checks.waits import wait_until
 from tools.ewelink.get_device_key import (API, APP_ID, TOKEN_REFUSED, Account, EwelinkError, SessionEnded, api_json,
                                           cloud_turn, get_devices, in_turn, select_device)
@@ -60,19 +60,13 @@ UI_ACTIVE = 60
 STALE_READ = 0.1
 
 
+# What eWeLink not reached, or answering nothing usable, raises.
+NOT_REACHED = (EwelinkError, WebSocketError, OSError, KeyError, ValueError)
+
+
 class DeviceGone(EwelinkError):
     """The device, or the app's socket, went from eWeLink as its readings were
     asked for (read_meter)."""
-
-
-class RelayCheck(NamedTuple):
-    """check_relay's answer: whether each switch was confirmed, and the meter
-    read with the relay on and with it off ({"Voltage", "Power"}, in volts and
-    watts), each None when not read."""
-    switched: bool
-    restored: bool
-    on: dict[str, float] | None = None
-    off: dict[str, float] | None = None
 
 
 def app_socket(region: str, session: dict[str, Any]) -> WebSocket:
@@ -257,18 +251,23 @@ def answers(*, account: Account, device_id: str) -> bool | None:
     try:
         with cloud_turn():
             return account.use(ask)
-    except (EwelinkError, WebSocketError, OSError, KeyError, ValueError):
+    except NOT_REACHED:
         return None
 
 
 def check_relay(*, account: Account, device_id: str,
                 say: Callable[[str], None] = print) -> RelayCheck | None:
     """Switch the device's relay to the other state and back, reading its meter
-    after each confirmed switch, again while it does not show the switch yet
-    (meter_check.settled): whether each switch was confirmed, and the
-    readings, or None when it could not be tried (eWeLink not reached, the
-    device offline, or no relay state in its record). One turn for all of it
-    (cloud_turn)."""
+    after each confirmed switch (relay_check.check_switches): whether each
+    switch was confirmed, and the readings, or None when it could not be
+    tried (eWeLink not reached, the device offline, or no relay state in its
+    record). One turn for all of it (cloud_turn).
+
+    A device gone from eWeLink as its meter is read - an error for the asking
+    (DeviceGone), or no readings from a meter that has sent some - is waited
+    for (once_back) and read again; its relay's state is then eWeLink's record
+    of it. A switch back not confirmed is sent again as the device comes back
+    (switch_back), whatever ended the check."""
     try:
         with cloud_turn():
             device = account.use(lambda region, session: select_device(get_devices(region, session["at"]), device_id))
@@ -279,12 +278,15 @@ def check_relay(*, account: Account, device_id: str,
                     f"({'it is offline' if was_on is not None else 'its record gives no relay state'}).")
                 return None
             link = AppLink(region, session)
-            seen: list[dict[str, Any]] = []
+            waited = Waited()
+            sent = False   # the meter has sent readings in this check
 
-            def read(on: bool) -> dict[str, float] | None:
+            def read() -> dict[str, float] | None:
+                nonlocal sent
                 try:
                     found = read_meter(link.socket(), region, session, device)
-                    if found is not None or not seen:   # none from a meter that sent some: gone
+                    if found is not None or not sent:   # none from a meter that sent some: gone
+                        sent = sent or found is not None
                         return found
                     why = "no readings"
                 except DeviceGone as exc:
@@ -292,30 +294,29 @@ def check_relay(*, account: Account, device_id: str,
                 link.close()
                 say(f"    The device went from eWeLink as its meter was read ({why}): "
                     "reading it again once it is back...")
-                found = once_back(region, session,
-                                  lambda ws, _left: read_back(ws, region, session, device, on, say))
+                found = once_back(region, session, lambda ws, _left: read_meter(ws, region, session, device))
                 if found is None:
                     say(f"    The device did not answer through eWeLink again within {BACK_WAIT:.0f}s, "
                         "so its meter was not read.")
+                else:
+                    waited.mark()
                 return found
 
-            def switched_and_read(on: bool) -> tuple[bool, dict[str, float] | None]:
-                if not link.switch(device, on):
-                    return False, None
-                return True, settled(lambda: read(on), on, seen)
-            restored = False
+            def state() -> bool | None:
+                return relay_state(select_device(get_devices(region, session["at"]), device_id).get("params") or {})
+
+            def put_back(on: bool) -> bool:
+                link.close()   # switch_back opens its own, as the device comes back
+                return switch_back(region, session, device, on, say)
             try:
-                switched, first = switched_and_read(not was_on)
-                restored, second = switched_and_read(was_on)
+                return check_switches(RelayAccess(switch=lambda on: link.switch(device, on), state=state, read=read,
+                                                  say=say, lost=NOT_REACHED, put_back=put_back, waited=waited),
+                                      was_on)
             finally:
                 link.close()
-                if not restored:   # sent the switch back again, whatever stopped the check
-                    restored = switch_back(region, session, device, was_on, say)
-    except (EwelinkError, WebSocketError, OSError, KeyError, ValueError) as exc:
+    except NOT_REACHED as exc:
         say(f"    The relay could not be switched through eWeLink: {exc}")
         return None
-    on, off = (second, first) if was_on else (first, second)
-    return RelayCheck(switched, restored, on, off)
 
 
 class AppLink:
@@ -366,21 +367,6 @@ def once_back(region: str, session: dict[str, Any],
         except (EwelinkError, WebSocketError, OSError):
             return None
     return wait_until(tried, BACK_WAIT, BACK_PAUSE, first=BACK_PAUSE)
-
-
-def read_back(ws: WebSocket, region: str, session: dict[str, Any], device: dict[str, Any], on: bool,
-              say: Callable[[str], None]) -> dict[str, float] | None:
-    """The meter read of a device back on eWeLink (read_meter), counted only
-    with its relay still `on` as it was switched, as eWeLink's record of the
-    device has it once it answers (meter_check.as_switched raises
-    SwitchUndone): one that restarted reports its state as it comes back.
-    None while it does not answer yet."""
-    found = read_meter(ws, region, session, device)
-    if found is None:
-        return None
-    record = select_device(get_devices(region, session["at"]), device["deviceid"])
-    as_switched(relay_state(record.get("params") or {}), on, say)
-    return found
 
 
 def switch_back(region: str, session: dict[str, Any], device: dict[str, Any], on: bool,

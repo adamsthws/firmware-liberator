@@ -240,7 +240,7 @@ class RelayTests(unittest.TestCase):
         self.assertEqual(checked[:2], (True, True))
         self.assertFalse(last.on, "put back as it was")
 
-    def test_an_error_ending_the_check_after_the_first_switch_still_has_it_put_back(self):
+    def test_an_error_reading_the_meter_keeps_the_switches_and_puts_it_back(self):
         device, said = Device(meter=True), []
 
         def api_json(url, body=None, headers=None):
@@ -251,9 +251,10 @@ class RelayTests(unittest.TestCase):
         with mock.patch.object(relay, "get_devices", return_value=[RECORD]), mock.patch.object(relay.time, "sleep"), \
                 mock.patch.object(meter_check, "READING_SETTLE", 0), mock.patch.object(relay, "api_json", api_json), \
                 mock.patch.object(relay.WebSocket, "connect", return_value=device):
-            self.assertIsNone(relay.check_relay(account=account, device_id="1000abcdef", say=said.append))
+            checked = relay.check_relay(account=account, device_id="1000abcdef", say=said.append)
+        # Before, the error ended the check: "could not be switched", the relay left on.
+        self.assertEqual(checked, relay.RelayCheck(True, True, None, None))
         self.assertFalse(device.on, "put back as it was")
-        self.assertIn("    The relay is back as it was.", said)
 
     def test_a_device_that_never_returns_is_given_up_on(self):
         with mock.patch.object(relay, "SWITCH_WAIT", 0.2), mock.patch.object(relay, "BACK_WAIT", 0.5), \
