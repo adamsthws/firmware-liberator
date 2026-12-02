@@ -260,6 +260,17 @@ class EndingTests(RouteTestCase):
         self.assertIn(meter_check.SWITCH_UNDONE.format(state="on", asked="off"),
                       [c.args[0] for c in said.call_args_list])
 
+    def test_the_check_is_under_way_once_the_relay_has_answered_before_any_switch(self):
+        # The fault suites' point inside the check (fault_points.end_check).
+        done = []
+        with mock.patch.object(meter_check, "READING_SETTLE", 0), mock.patch.object(report.time, "sleep"), \
+                mock.patch.object(esphome, "relay", side_effect=lambda host: done.append("relay") or True), \
+                mock.patch.object(esphome, "switch_relay", side_effect=lambda host, on: done.append(on) or True), \
+                mock.patch.object(esphome, "meter", return_value={}), \
+                mock.patch.object(output, "event", side_effect=lambda name, **fields: done.append(fields)):
+            report.check_esphome_hardware(self.ctx(firmware="esphome"))
+        self.assertEqual(done[:3], ["relay", {"phase": output.END_CHECK}, False])
+
     def test_a_device_still_starting_as_the_run_ends_is_checked_once_it_answers(self):
         answers = itertools.chain([None, None], itertools.repeat(False))   # still starting, then answering: off
         with mock.patch.object(meter_check, "READING_SETTLE", 0), mock.patch.object(report.time, "sleep"), \
@@ -479,6 +490,13 @@ class CheckHardwareTests(unittest.TestCase):
         ctx, _, _ = self.ctx({"ON": {}, "OFF": {}})
         with mock.patch.object(prompts, "ask_yes_no", side_effect=AssertionError("asked")):
             self.run_check(ctx)
+
+    def test_the_check_is_under_way_once_the_device_has_answered_before_any_switch(self):
+        # The fault suites' point inside the check (fault_points.end_check).
+        ctx, sent, _ = self.ctx({"ON": {"Voltage": 240, "Power": 3}, "OFF": {"Voltage": 0, "Power": 0}})
+        with mock.patch.object(output, "event", side_effect=lambda name, **fields: sent.append((name, fields))):
+            self.run_check(ctx)
+        self.assertEqual(sent[:3], ["Power", ("phase", {"phase": output.END_CHECK}), "Power OFF"])
 
     def test_a_device_gone_part_way_through_is_waited_for_again_and_checked(self):
         # Seen in the fault suite: an outage of 120 s on a BASICR4 as its

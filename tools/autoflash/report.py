@@ -494,6 +494,14 @@ def checking(metered: bool) -> str:
     return "Checking the relay and power meter..." if metered else "Checking the relay..."
 
 
+def end_check_begun() -> None:
+    """Tells the end-of-run check of the relay under way (output.END_CHECK):
+    the device has answered its first ask, the switches still to come. Said
+    by every firmware's check alike, for the fault suites to bring a fault
+    into its waits (fault_points.end_check)."""
+    output.event("phase", phase=output.END_CHECK)
+
+
 class Unanswered(Exception):
     """The device did not answer a check's wait for it (answer_wait): the check
     ends there, not checked, as no switch or reading tried again catches it."""
@@ -579,6 +587,7 @@ def check_hardware(ctx: Context) -> dict[str, str]:
     try:
         answers()
         was_on = state(command("Power")) == "ON"
+        end_check_begun()
         switched = switched_to(lambda: switch(not was_on))
         first = meter(off=was_on)
         restored = switched_to(lambda: switch(was_on))
@@ -652,6 +661,7 @@ def check_esphome_hardware(ctx: Context) -> dict[str, str]:
     try:
         answer_wait(relay_answers)
         was_on = found["relay"]
+        end_check_begun()
         switched = switched_to(lambda: answering(lambda: esphome.switch_relay(host, not was_on)))
         first = meter(off=was_on)
         restored = switched_to(lambda: answering(lambda: esphome.switch_relay(host, was_on)))
@@ -698,6 +708,7 @@ def check_ewelink_hardware(ctx: Context) -> dict[str, str]:
         if record is not None and ewelink_relay.motor_mode(record.get("params") or {}):
             return said({"Relay": MOTOR_MODE, "Power meter": "not checked"}, metered)
         if record is not None:
+            end_check_begun()
             with CALLS.run():   # its socket to eWeLink too, not only Account.use's calls
                 checked = ewelink_relay.check_relay(
                     account=ctx.ewelink, device_id=device_id, say=output.say)

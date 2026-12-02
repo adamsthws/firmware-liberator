@@ -1249,7 +1249,8 @@ class ScenarioTests(unittest.TestCase):
             self.assertTrue(all(isinstance(step, str) for step in steps), steps)
         for sc in fs.scenarios():
             if sc["fault"] in ("legacy", "lostapp", "notemplate", "bootloop", "safemode", "ownbuild", "none",
-                               "badimage", "seven", "ownnet", "readdress", "corrupt") or sc["step"] == "start":
+                               "badimage", "seven", "ownnet", "readdress", "corrupt") \
+                    or sc["step"] in ("start", fs.END_CHECK_STEP):   # the check's own point (EndCheckScenarioTests)
                 continue
             marks, unless = fs.point(sc["step"], sc["at"])
             if (sc["step"], sc["at"]) != ("D5w", "before"):   # as D5 begins
@@ -2603,7 +2604,7 @@ class ScenarioTests(unittest.TestCase):
             if fs.is_readout(sc["route"]):
                 self.assertTrue(sc["step"] == "start" or sc["step"] in fs.STARTS, sc["id"])
                 continue
-            if sc["step"] == "C2":
+            if sc["step"] in ("C2", fs.END_CHECK_STEP):   # C2's start is the run's; the check follows the route
                 continue
             steps = fs.ROUTES[sc["route"]][2]
             self.assertTrue(sc["step"] in steps or sc["step"] in fs.STARTS, sc["id"])
@@ -4041,6 +4042,17 @@ class SpreadTests(unittest.TestCase):
                 tempfile.TemporaryDirectory() as directory:
             fs.spread(["12:34:56:ab:cd:01"], where=Path(directory), times_from=[Path("second/")])
         self.assertEqual(times.call_args.args[-1], Path("second/"))
+
+
+class EndCheckScenarioTests(unittest.TestCase):
+    def test_each_route_ending_on_a_firmware_checked_on_the_device_has_its_end_check_faulted(self):
+        found = [sc for sc in fs.scenarios() if sc["step"] == fs.END_CHECK_STEP]
+        self.assertEqual({sc["route"].split(">")[1] for sc in found}, {"esphome", "tasmota"})
+        for sc in found:
+            with self.subTest(sc["id"]):
+                self.assertEqual(fs.point(sc["step"], sc["at"]), fs.fault_points.end_check())
+                self.assertEqual(fs.share_classes(sc), ["own"])   # the device's own relay and meter
+                self.assertEqual(fs.kind_of(sc), "any")
 
 
 if __name__ == "__main__":

@@ -153,6 +153,47 @@ def moving_again(events: list[dict], before: float, back: float) -> dict:
     return {"moved": 0, **({"what": what} if what else {}), "after": round(back + 2 * MOVED_POLL, 3)}
 
 
+# The end-of-run check, as both fault suites name it: a pseudo-step after a
+# route's last step, which the check follows in the same run (end_check).
+END_CHECK_STEP = "end"
+# On each firmware whose check asks the device itself, on the routes that end
+# on it from the other, each family's: Tasmota's commands, which OpenBeken's
+# share, and ESPHome's web API. A run back to Sonoff's firmware checks through
+# eWeLink, its own wait for the device online at the start.
+END_CHECK_ROUTES = {"espressif": ("tasmota>esphome", "esphome>tasmota"),
+                    "beken": ("openbeken>esphome", "esphome>openbeken")}
+# 30 s outlasts a few tries at a command, 120 s a check's own tries at a
+# switch and a reading (switched_to, read_again), which ride out 30 s on
+# ESPHome's check (seen: a check that never waited passed it); 120 s is the
+# length that first found a check giving up (U6 on a BASICR4). A routine run
+# (quick) takes only the lengths it brings everywhere (QUICK_OUTAGES), which
+# neither is: these are a full run's.
+END_CHECK_FAULTS = [("outage", 30), ("outage", 120)]
+
+
+def end_check() -> tuple[list, list]:
+    """Where a fault lands in a run's end-of-run check of the relay: once the
+    device has answered its first ask, before the switches (output.END_CHECK),
+    on every firmware's check alike - Tasmota's and OpenBeken's commands,
+    ESPHome's web API, eWeLink's - so a device gone there is waited for
+    (report.answer_wait). (marks, unless) for Watch, as both fault suites'
+    points: the run's end, which a Watch within it looks for, misses it.
+    The suites' alone: never run inside an emulator, it reads the tool's
+    output module, where the phase is named beside the run's other events."""
+    from tools.autoflash.output import END_CHECK
+    return [{"event": "phase", "phase": END_CHECK}], []
+
+
+def end_check_scenarios(family: str, sid, quick: bool, quick_outages) -> list[dict]:
+    """`family`'s scenarios of a fault inside the end-of-run check
+    (END_CHECK_ROUTES, END_CHECK_FAULTS), each named by its suite's `sid`;
+    `quick`, a routine run's: the outages among `quick_outages` alone."""
+    return [dict(id=sid(route, END_CHECK_STEP, fault, arg), route=route, step=END_CHECK_STEP, fault=fault,
+                 arg=arg, at=40)
+            for route in END_CHECK_ROUTES[family] for fault, arg in END_CHECK_FAULTS
+            if not (quick and fault == "outage" and arg not in quick_outages)]
+
+
 def find(mark: dict, streams: dict, cursors: dict):
     """Where `mark` is first, at or past the cursors: (stream, its end there),
     or None."""

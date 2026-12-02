@@ -2568,5 +2568,25 @@ class PrepTests(unittest.TestCase):
         self.assertIn("prune_captures.suggest()", inspect.getsource(fault_suite.prep))
 
 
+class EndCheckScenarioTests(unittest.TestCase):
+    def test_each_route_ending_on_a_firmware_checked_on_the_device_has_its_end_check_faulted(self):
+        found = [sc for sc in fault_suite.scenarios() if sc["step"] == fault_suite.END_CHECK_STEP]
+        self.assertEqual({sc["route"].split(">")[1] for sc in found}, {"esphome", "openbeken"})
+        for sc in found:
+            with self.subTest(sc["id"]):
+                self.assertEqual(fault_suite.scenario_point(sc), fault_suite.fault_points.end_check())
+
+    def test_its_run_is_followed_from_the_routes_last_step(self):
+        # No step is named "end": the check follows the route's last.
+        sc = next(sc for sc in fault_suite.scenarios() if sc["step"] == fault_suite.END_CHECK_STEP)
+        waited = []
+        with mock.patch.object(fault_suite, "wait_for_step", side_effect=lambda instance, step, run: waited.append(step)), \
+                mock.patch.object(fault_suite, "converted", return_value=True):
+            instance = SimpleNamespace(tool=lambda target, log, new=False: SimpleNamespace(wait=lambda timeout: 0))
+            outcome = fault_suite.step_scenario(instance, sc, "esphome", Path("run.log"), {})
+        self.assertEqual(waited, [fault_suite.ROUTES[sc["route"]][-1]])
+        self.assertEqual(outcome["verdict"], "NOT-REACHED")
+
+
 if __name__ == "__main__":
     unittest.main()
