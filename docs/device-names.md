@@ -191,7 +191,7 @@ All in [`tools/autoflash/names.py`](../tools/autoflash/names.py) unless said:
   and the S60's earlier builds' (`kinds.py`). Every other kind had no
   earlier build, so has none: an empty one, matching every network, took
   the home Wi-Fi for a classic ESP32's ESPHome network when that was not up.
-- `TASMOTA_DEFAULT_NAME_RE` and `name_with_the_wifi()`
+- `is_tasmota_own_name()`, and `name_with_the_wifi()`
   ([`tools/autoflash/join.py`](../tools/autoflash/join.py)): a Tasmota under its
   own default name, given the Wi-Fi on its setup network, is named again in
   that restart (the same Berry driver as F4's).
@@ -237,7 +237,9 @@ written `tasmota-ABCDEF`) and four decimal digits of the chip ID - gives
 `tasmota-ABCDEF-1234`. The device has it only where its settings are gone: in
 a Tasmota whose settings were erased by switching it off and on 7 times, and
 while it tests the Wi-Fi it is given on its setup network after that. The
-setup network itself then has that name, and the tool looks for it.
+setup network itself then has that name, and the tool looks for it. The
+tool knows the name, any device's, by `is_tasmota_own_name()`, and the
+fault suites this device's, and 1.2.0's numbered ones, by `is_numbered()`.
 
 For a moment as Tasmota turns its own network on, before it names it, the
 network goes out as `ESP_` and the device's access-point MAC (the Wi-Fi MAC

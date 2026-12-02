@@ -130,6 +130,13 @@ class OneNamingSourceTests(unittest.TestCase):
                 self.assertIsNone(names.firmware_name(self.MAC, firmware, "beken"))
 
     def test_tasmotas_own_names(self):
+        # Any device's, as join.name_with_the_wifi looks for one.
+        self.assertTrue(names.is_tasmota_own_name("tasmota-ABCDEF-1234"))
+        self.assertTrue(names.is_tasmota_own_name("tasmota-123456-0001"))
+        for name in ("tasmota-abcdef-1234", "tasmota-abcdef", "tasmota-ABCDEF-12345", "x-ABCDEF-1234",
+                     "tasmota-ABCDEF-1234\n"):
+            with self.subTest(name=name):
+                self.assertFalse(names.is_tasmota_own_name(name))
         # This device's, and an earlier release's numbered names.
         for name in ("tasmota-ABCDEF-1234", "s60-recovery-0042", "x0042"):
             with self.subTest(name=name):
