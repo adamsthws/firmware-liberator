@@ -206,11 +206,12 @@ check.
   table last, so a TH Elite, Dual R3 or BASICR4 no longer passes through a
   temporary layout. When Tasmota's safeboot refuses the installer - as it
   does the upload after one cut part way, saying "Not enough space" - it is
-  restarted and the installer sent again, up to three times in all, a
-  refusal straight after a cut upload not counted among them. Leaving
-  ESPHome, the installer is sent again the same way, within the run, when
-  ESPHome refuses it or its sending is cut off, on an ESP8266 as well;
-  before, the run stopped there and the next sent it again. Every
+  restarted and the installer sent again, up to three times in all; after
+  an upload cut part way, the safeboot answering still, it is restarted
+  before the next, which clears that. Leaving ESPHome, the installer is
+  sent again the same way, within the run, when ESPHome refuses it or its
+  sending is cut off, on an ESP8266 as well; before, the run stopped there
+  and the next sent it again. Every
   device an earlier release finished on ESPHome or Tasmota moves this way,
   as does one on ESPHome or Tasmota another tool put there, on the layouts
   this tool knows. A move stopped part way carries on,
@@ -228,6 +229,24 @@ check.
   firmware keeps its identity where only its backup holds it, or a device
   part way from Sonoff's firmware - the run asks you: finish on the computer
   that holds its backup, or choose Tasmota or ESPHome.
+- Official Tasmota, sent to Tasmota's safeboot as a conversion to Tasmota
+  ends, or as Tasmota is put back or updated, is sent again the way the
+  installer is: refused, the safeboot is restarted and it is sent again; an
+  upload whose answer does not come within two minutes, or is cut, is
+  looked for first, and sent again, from a restart, only where the
+  safeboot still runs. That is three sends at most, where before it could
+  take nine uploads and six restarts, the safeboot restarted after any
+  error; an error that is not the upload failing now stops the run at once.
+  Only then - or where the safeboot does not come back from a restart - is
+  it left to you to upload by hand, as before, the safeboot restarted first
+  where the last upload was refused or cut; uploaded by hand and the device
+  back on its safeboot, the run now stops rather than sending it again.
+- After an upload to Tasmota or its safeboot - official Tasmota, the
+  installer, or Tasmota lite's own update - whose answer was lost, where
+  the device answers as neither what it was sent nor what it was sent to,
+  it is restarted, or you are asked to switch it off and on where it does
+  not answer, and looked for again; before, the run stopped there, or
+  asked you to join the installer's network.
 - The installer is the published file, byte for byte, on every device: the
   Wi-Fi a move gives it is in a sector beside it, which it erases, and reads
   back clear, before it restarts into the firmware it installed. Should that

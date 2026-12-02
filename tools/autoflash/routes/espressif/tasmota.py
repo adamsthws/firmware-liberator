@@ -49,76 +49,54 @@ if TYPE_CHECKING:
     from tools.autoflash.context import Context
 
 
-# An upload making no progress for this long has stalled: official Tasmota takes
-# well under a minute, even on a busy device.
-UPLOAD_STALL = 120.0
-
-
-def upload_to_safeboot(ctx: Context, app: Path) -> str:
-    """Official Tasmota to its safeboot (F2); a stalled upload is tried
-    again from a restart, up to resend.SENDS in all, before it is left to
-    the person. Its own loop, not resend.until_taken's: it restarts the
-    safeboot after a stall as well as a refusal, and its last resort is an
-    upload by hand, not a stop.
-
-    Seen once in the fault matrix: an upload began and never finished, the
-    safeboot neither taking it nor saying why.  A restart clears that, and is
-    safe here: until a whole image is taken, the device starts the safeboot
-    again."""
-    device = ctx.device
-    for attempt in range(1, resend.SENDS + 1):
-        started = time.monotonic()
-        try:
-            device.upload_firmware(app, timeout=UPLOAD_STALL)
-        except Exception as exc:  # noqa: BLE001 - tried again, then the person
-            if attempt == resend.SENDS:
-                return upload_or_prompt_by_hand(ctx, app, "Official Tasmota", exc)
-            what_happened = (f"The device refused the upload ({exc.reason})" if isinstance(exc, UploadRefused)
-                             else f"The upload stopped ({exc})")
-            output.tell(f"    {what_happened}; restarting the device and trying again "
-                 f"(attempt {attempt + 1} of {resend.SENDS}).")
-            restart_safeboot(ctx, exc)
-            continue
-        seconds = round(time.monotonic() - started, 1)
-        output.say(f"Official Tasmota (app0) uploaded in {seconds}s")
-        return f"http:{seconds}s"
-    raise AssertionError("unreachable")
-
-
-def restart_after_upload(ctx: Context) -> float:
+def restart_after_upload(ctx: Context) -> bool:
     """Tasmota, or its safeboot, asked to restart (Restart 1) after an upload
-    it refused or that stopped - switched off and on by the person where it
-    does not answer - and gone: when it was asked. Only where neither leaves
-    it other than it was: the caller says why."""
-    device = ctx.device
-    boot = restart.boot_of(device)
+    it refused or that stopped, or after which the device answers as nothing
+    (resend.Taker.restart) - its web password asked for first where it wants
+    one, switched off and on by the person where it does not answer - and
+    gone: whether it was seen to restart (restart.until_restarted). Only
+    where neither leaves it other than it was: the caller says why."""
+    boot = restart.boot_of(ctx.device)
     asked_at = time.monotonic()   # before the command, which can take its 10 s
-    try:
-        device.command("Restart 1", timeout=10)
-    except (DeviceError, OSError):
+    if not asked_to_restart(ctx):
         with output.asking_to_switch_now():
             output.tell("    The device is not answering: switch it off and on - it is safe now.")
     # Gone, or back on another boot, first (restart.until_restarted): seen in
     # the fault suite, the upload sent again went to a device about to go.
     # One that never went is looked for all the same: its answering again,
     # which the caller waits for, is what counts.
-    restart.until_restarted(device, boot, back=None, since=asked_at)
-    return asked_at
+    return restart.until_restarted(ctx.device, boot, back=None, since=asked_at)
 
 
-def restart_safeboot(ctx: Context, after: BaseException, left: str = "") -> None:
-    """The safeboot restarted (Restart 1) after an upload it refused or that
-    stopped (`after`), and answering again; where it does not come back the
-    run stops, saying `left`, what the device holds, after it. An upload of
-    Tasmota's left part way can leave the next refused, and that refusal
-    clears it (docs/espressif-research.md): the restart makes sure nothing
-    of either is left. Safe at that stage: until a whole image is taken, the
+def asked_to_restart(ctx: Context) -> bool:
+    """Whether Tasmota, or its safeboot, took Restart 1: asked again once
+    its web password is given, where it refused for want of it."""
+    for _ in range(2):
+        try:
+            ctx.device.command("Restart 1", timeout=10)
+            return True
+        except NeedsPassword:
+            unlock.ask_web_password(ctx, ctx.device.host)
+        except (DeviceError, OSError):
+            return False
+    return False
+
+
+# How long Tasmota's safeboot, restarted, may take to answer again.
+SAFEBOOT_BACK_WITHIN = 300.0
+
+
+def safeboot_taker(ctx: Context, what: str, left: str) -> resend.Taker:
+    """Tasmota's safeboot as resend.until_taken sends `what` to it (F2's
+    official Tasmota, L2's installer), saying `left` as the run stops:
+    restarted (restart_after_upload) after an upload it refused or that was
+    cut - an upload of Tasmota's left part way leaves the next refused, and
+    that refusal clears it (docs/espressif-research.md): the restart makes
+    sure nothing of either is left - and answering on its safeboot again
+    (safeboot_up). Safe at that stage: until a whole image is taken, the
     device starts the safeboot again."""
-    asked_at = restart_after_upload(ctx)
-    if not safeboot_up(ctx, asked_at, within=300):
-        what = "was refused" if isinstance(after, UploadRefused) else "stopped"
-        raise Abort(f"the safeboot did not come back after the upload {what}{f'. {left}' if left else ''}") \
-            from after
+    return resend.Taker("Tasmota's safeboot", what, left, restart=lambda: restart_after_upload(ctx),
+                        back=lambda: safeboot_up(ctx, time.monotonic(), within=SAFEBOOT_BACK_WITHIN))
 
 
 def safeboot_up(ctx: Context, started: float, *, within: float,
@@ -334,43 +312,73 @@ def tasmota_started_again(ctx: Context) -> bool:
     return False
 
 
+# Said where official Tasmota did not take, before it is left to the person:
+# the safeboot runs until a whole image is taken, and takes one through its
+# own page too.
+OFFICIAL_LEFT = "The device runs Tasmota's safeboot still, which takes it through its own page too"
+# How long official Tasmota, once sent, may take to answer, on the home
+# network or its own setup network.
+OFFICIAL_WITHIN = 300.0
+
+
 def install_official(ctx: Context, app: Path) -> tuple[str, str]:
-    """Official Tasmota uploaded to its safeboot, and seen running - sent
-    again when the device comes back on the safeboot instead (the
-    upload did not take), up to resend.SENDS in all."""
-    for attempt in range(1, resend.SENDS + 1):
-        how = upload_to_safeboot(ctx, app)
-        outcome = wait_for_official(ctx)
-        if outcome != "safeboot":
-            return how, outcome
-        if attempt < resend.SENDS:
-            output.tell("    Still on the safeboot: sending official Tasmota again "
-                        f"({attempt + 1} of {resend.SENDS}).")
-    raise Abort("official Tasmota did not take: the device came back on its safeboot "
-                f"after {resend.SENDS} uploads")
+    """Official Tasmota uploaded to its safeboot (F2, and as T1, U5 and F4
+    send it), and seen running (official_started), sent again until it is
+    taken (resend.until_taken), as L2 sends the installer: refused, the
+    safeboot restarted first (safeboot_taker) - an upload cut part way
+    leaves the next refused (docs/espressif-research.md); its answer lost
+    (not come within resend.ANSWER_WITHIN, or cut), looked for, and sent
+    again from a restart where the safeboot answers still; after a lost
+    answer, the device answering as neither, restarted - switched off and
+    on by the person where it does not answer (restart_after_upload) - and
+    looked for again; up to resend.SENDS sends. Once that gives up, or the
+    safeboot does not answer again once restarted, it is left to the
+    person, uploaded through the safeboot's page (upload_or_prompt_by_hand),
+    the safeboot restarted first where the last send was refused or cut, so
+    that upload meets no error it latched. How it went
+    ("http:<s>s", the time of the last send, where its answer came; "http"
+    where it did not, but the device took it; "manual"), and how the device
+    came back."""
+    image = app.read_bytes()
+    took: list[float] = []
+
+    def send() -> None:
+        took.clear()
+        output.say("    Uploading official Tasmota to its safeboot...")
+        began = time.monotonic()
+        ctx.device.upload_image(app.name, images.as_sent(ctx, ctx.running_step, image),
+                                timeout=resend.ANSWER_WITHIN)
+        took.append(round(time.monotonic() - began, 1))
+        output.say(f"Official Tasmota (app0) uploaded in {took[0]}s")
+
+    try:
+        outcome, _ = resend.until_taken(safeboot_taker(ctx, "official Tasmota", OFFICIAL_LEFT), send,
+                                        lambda: official_started(ctx))
+    except resend.GaveUp as gave_up:
+        how = upload_or_prompt_by_hand(ctx, app, "Official Tasmota", gave_up)
+        outcome = official_started(ctx)
+        if outcome is None:
+            raise Abort("official Tasmota did not take: the device came back on its safeboot after it was "
+                        "uploaded by hand. Running this tool again sends it again") from gave_up
+        return how, outcome
+    return (f"http:{took[0]}s" if took else "http"), outcome
 
 
-# Still on the safeboot this long after an upload, it did not take:
-# a good one restarts the device into Tasmota within seconds.
-STILL_SAFEBOOT_AFTER = 60.0
-
-
-def wait_for_official(ctx: Context) -> str:
-    """After the upload: Tasmota back on the network, or on its own setup
-    network - or "safeboot" when the device is still, or again, on that.
+def official_started(ctx: Context) -> str | None:
+    """After an upload: how official Tasmota came back - on the home network,
+    or on its own setup network, which F4 sets it up through; both mean it
+    worked - looked for OFFICIAL_WITHIN (resend.after_send). None where the
+    device answers as its safeboot still, resend.STILL_THERE_AFTER on: the
+    upload did not take; resend.Unseen where it answers as neither.
 
     Seen running only from what it says it is: a device restarting does not
     answer its page for a moment, which is no sign of Tasmota."""
-    # The helper wrote Tasmota's settings with the Wi-Fi (S1), so Tasmota
-    # normally comes back on the network.  If it did not, Tasmota raises its own
-    # setup network instead and F4 sets it up through that.  Both mean it worked.
     output.say("")
     output.say("Waiting for the full Tasmota to start. It will either rejoin your")
     output.say("Wi-Fi, or put up its own setup network - both are normal.")
-    started = time.monotonic()
-    while time.monotonic() - started < 300:
-        time.sleep(5)
-        if ctx.finder.poll():
+
+    def answers(address: str | None) -> str | None:
+        if address:
             try:
                 version = ctx.device.firmware_version()
             except (DeviceError, OSError):
@@ -378,18 +386,18 @@ def wait_for_official(ctx: Context) -> str:
             if version and "safeboot" not in version.lower():
                 output.say(f"    The device is back at {ctx.device.host} running the full Tasmota ({version}).")
                 return "rejoined the network"
-            if "safeboot" in version.lower() and time.monotonic() - started > STILL_SAFEBOOT_AFTER:
-                return "safeboot"
-            continue
+            return None
         setup = prompts.find_ssid(names.setup_networks(ctx), timeout=10)
         if setup:
             output.say(f"    The device has started and is asking to be set up on {setup}.")
             names.note_setup_network(ctx, setup)
             return f"raised its setup network {setup}"
-    raise Abort(
-        "the device neither rejoined the network nor put up a setup network "
-        f"({names.setup_network_hint(ctx)}) within five minutes"
-    )
+        return None
+
+    return resend.after_send(ctx, answers, OFFICIAL_WITHIN, "waiting for the full Tasmota to start",
+                             lambda _address: ctx.device.is_safeboot(),
+                             "the device neither rejoined the network nor put up a setup network "
+                             f"({names.setup_network_hint(ctx)}) within {OFFICIAL_WITHIN / 60:.0f} minutes")
 
 
 # Tasmota's setting that has it scan for the strongest access point of your
@@ -913,22 +921,26 @@ STEP_VERIFIERS: dict[str, Callable[["Context"], tuple[bool, str]]] = {
 }
 
 
-def upload_or_prompt_by_hand(ctx: "Context", path: Path, what: str, exc: Exception) -> str:
-    """The upload left to the operator's browser, after it failed with `exc`."""
+def upload_or_prompt_by_hand(ctx: "Context", path: Path, what: str, gave_up: resend.GaveUp) -> str:
+    """The upload left to the person's browser, the last resort once the
+    tool's own sends gave up (`gave_up`, resend.until_taken): "manual" once
+    they say it is done; declined, the run stops on why the last send
+    failed."""
     device = ctx.device
     output.transient_begin()
-    output.tell(f"    Automatic upload failed ({exc}): upload this file by hand instead:")
+    output.tell(f"    {gave_up}")
+    output.tell("    Upload this file by hand instead:")
     output.tell(f"        http://{device.host}/ -> Firmware Upgrade -> choose file:")
     output.tell(f"        {path}")
     if not prompts.confirm("Uploaded through its web page"):
         # What it ended on, and that nothing is lost: an upload switches the
         # device over only once it is whole, so it keeps the firmware it runs.
         carry_on = "The device keeps the firmware it runs; try again"
-        if isinstance(exc, UploadRefused):
-            raise Abort(f"{what} was not uploaded: the device refused it ({exc.reason}). {carry_on}")
-        if isinstance(exc, errors.NETWORK_ERRORS):
+        cause = gave_up.__cause__
+        if isinstance(cause, UploadRefused):
+            raise Abort(f"{what} was not uploaded: the device refused it ({cause.reason}). {carry_on}")
+        if isinstance(cause, errors.NETWORK_ERRORS):
             raise errors.CutOff(f"{what} was not uploaded: the upload was cut off part way. {carry_on}")
-        raise Abort(f"{what} was not uploaded ({exc}). {carry_on}")
+        raise Abort(f"{what} did not take. {carry_on}")
     output.transient_end()
     return "manual"
-

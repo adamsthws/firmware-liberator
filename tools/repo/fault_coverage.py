@@ -38,7 +38,7 @@ NOT_EVERYWHERE: dict[str, tuple[tuple[str, ...], str]] = {
                                                   "or copy of itself at once and is sent it again (S1, I1), and an "
                                                   "image Tasmota's safeboot or ESPHome's update refuses is sent "
                                                   "again within the run, the safeboot restarted first "
-                                                  "(resend.until_taken: L2, X3) - and a readout's refused reader "
+                                                  "(resend.until_taken: F2, L2, X3) - and a readout's refused reader "
                                                   "ends it on either family, the device on Sonoff's firmware; the "
                                                   "next sends it again (badimage-once)"),
     "bootloop-fallback": (("conversion", "espressif"), f"Tasmota's boot-loop module: {TASMOTA}; {FIRST_STAGE}"),

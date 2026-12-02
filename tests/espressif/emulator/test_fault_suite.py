@@ -1502,6 +1502,70 @@ class ScenarioTests(unittest.TestCase):
                 sc.sc = dict(sc.sc, arg="restart")   # spoilt past the run's own sends: the next run's to send
                 self.assertIsNone(sc.handling_problem([stopped, converted], True))
 
+    def test_a_device_answering_as_nothing_after_a_cut_must_be_asked_for_and_converted_by_the_same_run(self):
+        # resend.Taker.restart: the run asks for it to be switched off and on,
+        # the person switches it on, and the same run converts it.
+        stopped, converted = (1, "no report (exit 1)"), (0, "Converted")
+        for step in sorted(fs.REVIVE_STEPS):
+            with self.subTest(step=step):
+                sc = fs.Scenario(24, {"id": "x", "route": "sonoff>tasmota", "step": step, "fault": "deviceoff",
+                                      "arg": fs.UNSEEN_OFF, "at": 40}, "/dev/null")
+                sc.set_up_runs = 0
+                sc.notes["revive_asked"] = True
+                self.assertIsNone(sc.handling_problem([converted], True))
+                self.assertEqual(sc.handling_problem([stopped, converted], True), "FAIL-NOT-REVIVED")
+                # Converted, but never asked for: switched on unasked, which
+                # proves nothing of the run's own ask.
+                del sc.notes["revive_asked"]
+                self.assertEqual(sc.handling_problem([converted], True), "FAIL-NOT-REVIVED")
+                sc.sc = dict(sc.sc, arg=180)   # back by itself within the look: not this rule's
+                self.assertIsNone(sc.handling_problem([stopped, converted], True))
+
+    def kept_off(self, events, stop_after=None):
+        """off_until_asked on a scenario whose runs' events are `events` (the
+        fault at 100), its run ending after `stop_after` looks (None: not
+        ending); time passes only as it waits. Its notes, and what it ran."""
+        sc = fs.Scenario(24, {"id": "x", "route": "sonoff>tasmota", "step": "F2", "fault": "deviceoff",
+                              "arg": fs.UNSEEN_OFF, "at": 40}, "/dev/null")
+        sc.fired, clock, ran, looks = 100.0, [100.0], [], [0]
+
+        class Stop:
+            def is_set(self):
+                return stop_after is not None and looks[0] >= stop_after
+
+            def wait(self, seconds):
+                looks[0] += 1
+                clock[0] += seconds
+        with mock.patch.object(fs.time, "time", side_effect=lambda: clock[0]), \
+                mock.patch.object(sc, "scenario_events", return_value=events), \
+                mock.patch.object(sc, "must", side_effect=lambda *args, **_kw: ran.append(args)), \
+                mock.patch.object(sc, "say"):
+            sc.off_until_asked(Stop())
+        return sc.notes, ran, clock[0] - 100.0
+
+    def test_kept_off_the_device_is_switched_on_once_the_run_asks(self):
+        asked = [{"at": 50.0, "event": "switch", "now": True}, {"at": 400.0, "event": "switch", "now": True}]
+        notes, ran, waited = self.kept_off(asked[:1] + [{"at": 300.0, "event": "switch"}] + asked[1:])
+        self.assertTrue(notes["revive_asked"])
+        self.assertEqual(ran, [(fs.DEVICE_CMD, "on")])
+        self.assertLess(waited, fs.UNSEEN_OFF)
+
+    def test_never_asked_it_is_switched_on_at_the_runs_end_or_the_limit_unnoted(self):
+        # An ask from before the fault, or advice as the run stops, is none.
+        before = [{"at": 50.0, "event": "switch", "now": True}, {"at": 300.0, "event": "switch"}]
+        for stop_after, longest in ((3, 10), (None, fs.UNSEEN_OFF)):
+            with self.subTest(stop_after=stop_after):
+                notes, ran, waited = self.kept_off(before, stop_after)
+                self.assertNotIn("revive_asked", notes)
+                self.assertEqual(ran, [(fs.DEVICE_CMD, "on")])
+                self.assertLessEqual(waited, longest)
+
+    def test_the_device_kept_off_through_the_look_is_tried_where_the_run_restarts_it(self):
+        ids = [sc["id"] for sc in fs.scenarios() if sc["fault"] == "deviceoff" and sc["arg"] == fs.UNSEEN_OFF]
+        self.assertEqual(ids, [f"{route}:{step}:deviceoff-{fs.UNSEEN_OFF}" for route, (_, _, steps) in fs.ROUTES.items()
+                               for step in steps if step in fs.REVIVE_STEPS])
+        self.assertTrue(ids)
+
     def test_a_window_closed_once_the_run_had_ended_needs_no_note_and_one_closed_part_way_does(self):
         # Seen: update>tasmota:U6:hangup-continue on a BASICR4, its window
         # closed after "Update complete!", FAIL-NO-NOTE; a run stopped part way

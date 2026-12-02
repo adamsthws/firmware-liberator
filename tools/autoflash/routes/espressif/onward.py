@@ -21,8 +21,8 @@ from __future__ import annotations
 import time
 from typing import Any, Callable, TYPE_CHECKING
 
-from tools.autoflash import device, esphome, handover, helper_protocol, join, kinds, names, output
-from tools.autoflash import plans, prompts, records, runs, setup_network, unlock
+from tools.autoflash import device, esphome, handover, helper_protocol, join, kinds, output
+from tools.autoflash import plans, records, runs, setup_network, unlock
 from tools.autoflash.state import RunState
 from tools.autoflash.device import DeviceError
 from tools.autoflash.errors import Abort, NothingWritten
@@ -64,26 +64,26 @@ def helper_running(ctx: Context) -> Helper | None:
     once it was sent, or carried on - on the home network or its own."""
     for address in (ctx.finder.poll(), setup_network.SETUP_HOST):
         if address and installer.bridge_answers(address):
-            return helper.reach(ctx, replace=False)
+            return reached(ctx)
     return None
 
 
 def started(ctx: Context, still_there: Callable[[str], bool]) -> Helper | None:
     """The helper, once it answers where it was sent: on the home network,
-    found by the device's MAC, or once its own network is up, reached there
-    (helper.reach), looked for STARTS_WITHIN (resend.looked_for). None where
-    the device answers as what it was sent to still (`still_there`): the
-    upload did not take."""
+    found by the device's MAC, or once its own network is up
+    (installer.bridge_up), reached there (reached), looked for STARTS_WITHIN
+    (resend.after_send). None where the device answers as what it was sent
+    to still (`still_there`): the upload did not take; resend.Unseen where
+    it answers as neither."""
     time.sleep(5)   # what it was sent to restarts a moment after it answers
+    return resend.after_send(ctx, lambda address: installer.bridge_up(ctx, address) or None, STARTS_WITHIN,
+                             "waiting for the installer to start", still_there,
+                             f"the installer did not answer within {STARTS_WITHIN:.0f}s", then=lambda: reached(ctx))
 
-    def answers(address: str | None) -> bool | None:
-        if address and installer.bridge_answers(address):
-            return True
-        # Its own network up: it could not join the home one.
-        return True if prompts.find_ssid(names.bridge_networks(ctx), timeout=5) else None
-    if resend.looked_for(ctx, answers, STARTS_WITHIN, "waiting for the installer to start",
-                         still_there) == resend.STILL:
-        return None
+
+def reached(ctx: Context) -> Helper:
+    """The helper reached (helper.reach): where it answers, or as it answers
+    as nothing - the person asked to join its own network."""
     return helper.reach(ctx, replace=False)
 
 
@@ -183,7 +183,8 @@ def step_helper_from_esphome(ctx: Context) -> dict[str, Any]:
     esphome_signal(ctx)
     handover.consent_to_leave(ctx, "ESPHome")
     image = helper_image(ctx, "ESPHome")
-    found, record = resend.to_esphome(ctx, image, lambda: started(ctx, esphome.is_esphome))
+    found, record = resend.to_esphome(ctx, image, lambda: started(ctx, esphome.is_esphome),
+                                      otherwise=lambda: reached(ctx))
     return first_answer(ctx, found, tasmota_layout=False) | record
 
 
@@ -226,10 +227,14 @@ def step_helper_from_tasmota(ctx: Context) -> dict[str, Any]:
     written (tasmota_layout_fits); a device on its safeboot already (a try
     cut off, or Tasmota missing) is asked once the helper runs, which hands
     it back to the safeboot on any other (first_answer). Sent again where it
-    is refused - the safeboot restarted first (tasmota.restart_safeboot), as
+    is refused - the safeboot restarted first (tasmota.safeboot_taker), as
     F2 does: an upload of Tasmota's cut part way leaves the next refused, "Not
-    enough space" (docs/espressif-research.md); that refusal clears it, and
-    the restart makes sure - or not taken (resend.until_taken)."""
+    enough space" (docs/espressif-research.md), which the restart clears -
+    or cut, the safeboot answering still, from a restart too, or not taken
+    (resend.until_taken); after a cut, the device answering as neither is
+    restarted, switched off and on by the person where it does not answer
+    (tasmota.restart_after_upload), and looked for again; then, as after a
+    send taken, reached as it answers (helper.reach)."""
     found = helper_running(ctx)
     if found is not None:
         output.say("The device runs the installer already.")
@@ -243,15 +248,13 @@ def step_helper_from_tasmota(ctx: Context) -> dict[str, Any]:
     def send() -> None:
         tasmota.to_safeboot(ctx)
         output.say("    Uploading the installer to Tasmota's safeboot...")
-        ctx.device.upload_image(HELPER_FILE, images.as_sent(ctx, "L2", image), timeout=tasmota.UPLOAD_STALL)
+        ctx.device.upload_image(HELPER_FILE, images.as_sent(ctx, "L2", image), timeout=resend.ANSWER_WITHIN)
 
     def on_safeboot(address: str) -> bool:
         return device.Device(address, timeout=4).is_safeboot()
 
-    found, sends = resend.until_taken(
-        resend.Taker("Tasmota's safeboot", "the installer", SAFEBOOT_LEFT,
-                     restart=lambda exc: tasmota.restart_safeboot(ctx, exc, SAFEBOOT_LEFT)),
-        send, lambda: started(ctx, on_safeboot))
+    found, sends = resend.until_taken(tasmota.safeboot_taker(ctx, "the installer", SAFEBOOT_LEFT), send,
+                                      lambda: started(ctx, on_safeboot), otherwise=lambda: reached(ctx))
     return first_answer(ctx, found, tasmota_layout=True) | {"sends": sends, "signal_dbm": signal}
 
 

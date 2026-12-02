@@ -281,6 +281,17 @@ def bridge_answers(host: str) -> bool:
     return setup_network.helper_answers(host, timeout=2.0)
 
 
+def bridge_up(ctx: Context, address: str | None) -> bool:
+    """Whether the installer answers, as a look for it after a send finds it
+    (resend.looked_for, on either chip family): at `address`, where the
+    device answers on the home network (ctx.finder.poll); not there, by its
+    own network being up (names.bridge_networks), where it could not join
+    the home one - scanned for only then, a scan taking seconds."""
+    if address:
+        return bridge_answers(address)
+    return prompts.find_ssid(names.bridge_networks(ctx), timeout=5) is not None
+
+
 def has_fallback(host: str) -> bool:
     """Whether the bridge at `host` has Sonoff's firmware to start next: not
     where its status says it has none (an upload into Sonoff's slot cut off part

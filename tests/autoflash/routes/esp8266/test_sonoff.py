@@ -2,6 +2,7 @@
 backup held to the device's chip, then written back by the installer started
 by eboot, boot.bin last (R1). Against the ESP8266 helper's stand-in of
 test_helper.py, after a made-up conversion; made-up images throughout."""
+import contextlib
 import json
 import re
 import unittest
@@ -357,8 +358,8 @@ class FromTasmotaTests(SonoffBackTestCase):
     def restarted(self, refusals: list, uptimes: list | None = None):
         """step_helper_from_tasmota with the uploads raising `refusals` in
         turn (None: taken), every one after them taken; Tasmota restarted
-        for each refusal but the last send's, its uptime then `uptimes` in
-        turn. What it returned or raised, the restarts and the sleeps."""
+        for each refusal, its uptime then `uptimes` in turn. What it
+        returned or raised, the restarts and the sleeps."""
         self.ctx.device.upload_image.side_effect = list(refusals) + [None] * resend.SENDS
         self.ctx.device.uptime_seconds.side_effect = list(uptimes or []) + [100] * 10
         self.sent_by = []   # how many sends there were as the erase was waited for
@@ -385,6 +386,22 @@ class FromTasmotaTests(SonoffBackTestCase):
         self.assertEqual(self.ctx.device.upload_image.call_count, 2)
         self.assertIn("    Tasmota refused the installer (Not enough space): restarting it and sending again "
                       "(2 of 3).", told)
+
+    def test_cut_and_answering_as_nothing_tasmota_is_restarted_and_looked_for_again(self):
+        # Restart 1, or the person asked to switch it off and on where it
+        # does not answer; then found as it came back.
+        sonoff.answered.side_effect = [resend.Unseen("the installer did not answer"), {"installer_at": "0x1000"}]
+        result, restarts, _, told = self.restarted([ConnectionResetError("reset")])
+        self.assertEqual(result, {"installer_at": "0x1000", "sends": 1, "signal_dbm": None})
+        restarts.assert_called_once_with(self.ctx)
+        self.assertIn("    Neither the installer nor Tasmota answers: restarting the device and looking again.", told)
+
+    def test_cut_and_tasmota_answering_still_it_is_restarted_before_the_next_send(self):
+        sonoff.answered.side_effect = [None, {"installer_at": "0x1000"}]
+        result, restarts, _, told = self.restarted([ConnectionResetError("reset")])
+        self.assertEqual(result, {"installer_at": "0x1000", "sends": 2, "signal_dbm": None})
+        restarts.assert_called_once_with(self.ctx)
+        self.assertIn("    Still on Tasmota, the upload cut part way: restarting it and sending again (2 of 3).", told)
 
     def test_sent_again_only_once_its_power_cycle_erase_has_passed(self):
         # Restarted, Tasmota erases a sector inside where the upload is
@@ -415,7 +432,7 @@ class FromTasmotaTests(SonoffBackTestCase):
         self.assertRegex(str(result), "^Tasmota did not take the installer, sent 3 times, refusing it the last "
                                       "\\(Upload buffer miscompare\\)\\. It runs as it did before$")
         self.assertEqual(self.ctx.device.upload_image.call_count, resend.SENDS)
-        self.assertEqual(restarts.call_count, resend.SENDS - 1)
+        self.assertEqual(restarts.call_count, resend.SENDS)   # the last too, for the next run's send
         self.assertEqual([t for t in told if "sending again" in t],
                          ["    Tasmota refused the installer (Upload buffer miscompare): restarting it and sending "
                           "again (2 of 3).",
@@ -494,7 +511,8 @@ class FromTasmotaTests(SonoffBackTestCase):
         with mock.patch.object(sonoff.tasmota.espressif_tasmota, "restart_after_upload"), \
                 mock.patch.object(sonoff.tasmota.join, "wait_for",
                                   side_effect=errors.Abort("Tasmota did not answer")), \
-                self.assertRaisesRegex(errors.Abort, "of its restart: it runs as before once it does"):
+                self.assertRaisesRegex(resend.GaveUp, "^Tasmota did not answer again after it was restarted\\. It "
+                                                      "runs as it did before$"):
             sonoff.step_helper_from_tasmota(self.ctx)
         self.ctx.device.upload_image.assert_called_once()
 
@@ -585,8 +603,36 @@ class AnsweredTests(SonoffBackTestCase):
         with mock.patch.object(sonoff.time, "sleep"), mock.patch.object(sonoff.output, "progress"), \
                 mock.patch.object(sonoff.time, "monotonic", side_effect=lambda: next(clock)), \
                 mock.patch("tools.autoflash.routes.espressif.installer.bridge_answers", return_value=False), \
+                mock.patch("tools.autoflash.prompts.find_ssid", return_value=None), \
                 mock.patch.object(sonoff, "reach") as reached:
             self.assertIsNone(sonoff.answered(self.ctx, lambda address: address == "192.0.2.50"))
+        reached.assert_not_called()
+
+    def reaching(self):
+        """reach standing in for the installer reached, its record written."""
+        installer = mock.Mock(info=mock.Mock(return_value={"bootloader": "eboot"}))
+        stack = contextlib.ExitStack()
+        reached = stack.enter_context(mock.patch.object(sonoff, "reach", return_value=installer))
+        self.kept = stack.enter_context(mock.patch.object(sonoff.helper, "keep_record"))
+        stack.enter_context(mock.patch.object(sonoff.helper_protocol, "slot_address", return_value=0x1000))
+        stack.enter_context(mock.patch.object(sonoff.time, "sleep"))
+        return stack, reached
+
+    def test_found_it_is_reached_and_its_record_written(self):
+        stack, reached = self.reaching()
+        with stack, mock.patch.object(sonoff.resend, "looked_for", return_value=sonoff.INSTALLER):
+            self.assertEqual(sonoff.answered(self.ctx, lambda _address: False),
+                             {"installer_at": "0x1000", "bootloader": "eboot"})
+        reached.assert_called_once_with(self.ctx)
+        self.kept.assert_called_once()
+
+    def test_neither_it_is_unseen_for_the_loop_to_restart_or_reach_its_way(self):
+        # reach asks the person to join the installer's network, once the
+        # loop has restarted the device where it can (resend.until_taken).
+        stack, reached = self.reaching()
+        with stack, mock.patch.object(sonoff.resend, "looked_for", return_value=None), \
+                self.assertRaisesRegex(resend.Unseen, "^the installer did not answer within 5 minutes$"):
+            sonoff.answered(self.ctx, lambda _address: False)
         reached.assert_not_called()
 
 

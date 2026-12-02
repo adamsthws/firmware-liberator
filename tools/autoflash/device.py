@@ -21,7 +21,6 @@ import threading
 import time
 import urllib.error
 import urllib.parse
-from pathlib import Path
 from typing import Any, Callable, Iterator
 
 from . import output
@@ -735,10 +734,6 @@ class Device:
         )
 
     # -- firmware upload ----------------------------------------------------
-
-    def upload_firmware(self, path: Path, timeout: float = 600.0) -> str:
-        """POST an application image to Tasmota's or Safeboot's upgrade endpoint."""
-        return self.upload_image(path.name, path.read_bytes(), timeout)
 
     def upload_image(self, name: str, image: bytes, timeout: float = 600.0) -> str:
         """POST the application `image`, as a file called `name`, to Tasmota's

@@ -274,15 +274,16 @@ affected too, Tasmota's own app as well as its safeboot:
    upload is refused at once with that error; that refusal clears it, and
    its `Update.end()` (line 3555) the update begun.
 
-The tool restarts the safeboot (`Restart 1`, `tasmota.restart_safeboot`)
+The tool restarts the safeboot (`Restart 1`, `tasmota.safeboot_taker`)
 and sends again on any refusal, within its three sends - official Tasmota
 at F2, the helper at L2 (`resend.until_taken`) - so a refusal of
 this kind costs a restart, and only a refusal on the last send stops the
-run. The ESP8266's L2, which uploads the installer to the Tasmota itself
+run, the safeboot restarted then too, so neither F2's upload by hand nor
+the next run's first send meets what it latched. The ESP8266's L2, which uploads the installer to the Tasmota itself
 the device runs (`sonoff.step_helper_from_tasmota` in
 `routes/esp8266/sonoff.py`), and its W2, Tasmota lite's update of itself to
 the full build (`tasmota.update_to_full` in `routes/esp8266/tasmota.py`), do
-the same: refused, Tasmota is restarted (`tasmota.restart_tasmota`) and,
+the same: refused, Tasmota is restarted (`tasmota.taker`) and,
 once its quick-power-cycle erase has passed (`tasmota.until_update_safe`),
 sent the upload again; W2's last refusal leaves lite running. Lite's
 webserver and updater are the full build's, and the restart keeps its
@@ -307,29 +308,92 @@ same Tasmota. A fix upstream could
 clear `Web.upload_error` as an upload starts, before that early return, and
 not let the Referer check skip the abort clean-up; not offered yet.
 
-A refusal from Tasmota, or its safeboot, straight after a send whose answer
-was lost - an upload cut part way, as far as the tool can tell - is not
-counted among a step's three sends (`resend.UNCOUNTED_AT_MOST`): it is that
-cut's latched after-effect, not a failure of its own. Seen in the emulator
-at the Espressif route's L2, one cut otherwise spent all three: the cut
-send, the refusal it latched, and the send taken. Only one refusal per cut
-goes uncounted, and at most two in a step, so cuts and refusals without end
-still stop, after five sends at most; the lines that say "sending again (2
-of 3)" give the count with the refusal left out, and say it was. ESPHome
-latches no such error (below), so every refusal of its counts.
+After a send whose answer was lost - an upload cut part way, as far as the
+tool can tell - Tasmota, or its safeboot, found answering still is
+restarted before the next send (`resend.until_taken`): the restart clears
+the error the cut latched, which the next would otherwise meet as a
+refusal. Seen in the emulator at the Espressif route's L2 before it did, one
+cut spent all three sends: the cut send, the refusal it latched, and the
+send taken. Now a cut costs one send and one restart. ESPHome latches no
+such error (below), and has no restart to ask for, so it is sent again as
+it is.
 
-Every step that sends an image as an update - L2 and X3 on either chip
-family, and the ESP8266's W2 - goes through the one loop in
-`tools/autoflash/routes/resend.py`, so each sends, restarts and stops
-alike. After a send whose answer was lost, or one taken, it looks for what
-it sent (the installer, or the full build at W2, `resend.looked_for`), and
+Every step that sends an image as an update - official Tasmota to its
+safeboot at F2 (and as T1, U5 and F4 send it, `tasmota.install_official`),
+L2 and X3 on either chip family, and the ESP8266's W2 - goes through the
+one loop in `tools/autoflash/routes/resend.py`, so each sends, restarts and
+stops alike. After a send whose answer was lost, or one taken, it looks for what
+it sent (the installer, or the full build at W2, `resend.after_send`), and
 finding the firmware it sent to answering still a minute into that look
 (`resend.STILL_THERE_AFTER`), sends again; a send none of which reached the
 device (its connection refused, or closed before the image's first block,
-`esphome_ota.Unsent`) is sent again without a look. Before, the ESP8266's
-L2 took a lost answer for a send taken, waiting for the installer and
-stopping where it never came, and at W2 a lost answer stopped the step, to
-be done again by the next run.
+`esphome_ota.Unsent`) is sent again without a look. A send taken, its
+answer come, and the device back on what it was sent to, is sent again too.
+Where the look after a send whose answer was lost finds neither what it
+sent nor what it was sent to, a Tasmota taker is restarted
+(`resend.Taker.restart`, `tasmota.restart_after_upload`): asked to
+(`Restart 1`), or, where it does not answer, the person asked to switch the
+device off and on - safe by then, a whole look on: until a whole image is
+taken the device starts the safeboot again, and on an ESP8266 the Tasmota
+it ran - and looked for again, once; seen not to have restarted, it is
+restarted again before the next send. Not found then either - or found as
+neither after a send taken, whose answer came, and which nothing is
+restarted for - the run stops, or at L2 and X3 asks the person to join the
+installer's own network, as before (`helper.reach`).
+Before, the ESP8266's L2 took a lost answer for a send taken, waiting for
+the installer and stopping where it never came, and at W2 a lost answer
+stopped the step, to be done again by the next run; and a device found as
+neither stopped every step.
+
+A send given up is not closed: its connection is held open
+(`device.HOLD_SECONDS`), for a reason of its own (a request closed
+unanswered can wedge Tasmota's web server for good). The next send never
+meets it on Tasmota. Its web server serves one connection at a
+time - Arduino's `WebServer::handleClient` takes one `_currentClient` and
+reads an upload's whole body, calling Tasmota's `HandleUploadLoop` for each
+block, before it accepts another - so the firmware sent to answers the look
+as itself only once the last upload is over there, and the loop sends again
+after a lost answer only on that, or after a restart. ESPHome's update
+service is no web server, and that rule is not its: there the next send
+finds the service held by the update before until ESPHome gives it up
+(`esphome_ota.Busy`), and waits that out (`handover.wait_out_lost_update`).
+
+F2 had a loop of its own inside another: each upload tried up to three
+times, the safeboot restarted after a refusal or any error at all but the
+last, inside up to three rounds of upload and look - up to nine uploads and
+six restarts - and only an upload's error was left to the person to upload
+by hand. On the shared loop, an upload whose answer has not come within two
+minutes in all (`resend.ANSWER_WITHIN`, the wait for the POST's reply), as
+one did once in the fault matrix, is a send whose answer was lost like any
+other: looked for, and sent again from a restart where the safeboot answers
+still. Three sends at most, as at L2. The ESP8266's L2 and W2 wait the
+same two minutes: an upload there is answered within a minute in the
+emulator (the installer's in 47-57 s, its restart and join included), and
+one slower than that is looked for, not given up. Seen in the emulator
+before the
+restart after a cut (`sonoff>tasmota:F2:outage-180`, on an S60): the first
+upload stalled and was given up after 120 s, the safeboot answered still,
+the second was refused "Not enough space", and the third, after a restart,
+was taken. With the restart, the same scenario took two uploads and no
+refusal, on an S60 and a POW Elite. Every F2 fault scenario with a spoilt
+image, a changed packet, the device switched off, the network cut or two
+of those (`badimage`, `corrupt`, `deviceoff`, `outage`, `double`, on both
+routes to Tasmota, on an S60 and a POW Elite) converted in one run, none
+left to the person; on a sample of them again, and of L2's, with the
+restart after a cut, three uploads at most (the doubles), where four before,
+and no refusal after a cut. Kept off through the wait and the look
+(`deviceoff-600`, at F2 and L2 on both routes, on both devices), the device
+was asked for by the run - "switch it off and on - it is safe now" -
+switched on, found back on the safeboot, sent the image again and
+converted, in the one run. The
+safeboot refuses a spoilt official Tasmota as "Upload failed. Enable
+logging 3", once it has the whole image. Only a refusal, a lost answer or a send none of which went is sent
+again; any other error stops the step at once. Once the loop gives up
+(`resend.GaveUp`, its cause the last send's error), or the safeboot does
+not answer again once restarted, F2 alone still has a last resort: the
+person is asked to upload official Tasmota through the safeboot's own
+page, as before; the installer's steps have none, a failed move being
+started again by the next run.
 
 ESPHome, the X3 side, is sent the installer again within the run too, with
 no restart: ESPHome has none the tool can ask for, and needs none. Its

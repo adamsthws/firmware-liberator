@@ -63,8 +63,6 @@ BOOT_HEADER = 8
 EBOOT = "0x0 eboot"
 # What the installer's file is called as Tasmota's update page is given it.
 HELPER_FILE = "autoflash-installer.bin"
-# Tasmota's upload of the installer, a few hundred KB over the Wi-Fi.
-UPLOAD_TIMEOUT = tasmota.UPLOAD_TIMEOUT
 # The eboot sector L2 and X3 send ahead of the installer: the pinned
 # official Tasmota's, or this project's ESPHome's - not read off the device,
 # which runs its own. Either is safe on any of them: what copies the upload
@@ -250,13 +248,14 @@ INSTALLER, SONOFF = "installer", "sonoff"
 
 
 def answering_as(ctx: Context, sonoff: bool = False) -> Callable[[str | None], str | None]:
-    """What the device answers as at an address, for resend.looked_for: the
-    installer (INSTALLER), or with `sonoff` its Sonoff firmware (SONOFF);
-    None where neither, or where it was not found."""
+    """What the device answers as, for resend.looked_for: the installer
+    (INSTALLER) - at the address it is found at, or on its own network
+    (installer.bridge_up) - or with `sonoff` its Sonoff firmware (SONOFF);
+    None where neither."""
     from tools.autoflash.routes.espressif import installer
 
     def answers(address: str | None) -> str | None:
-        if address and installer.bridge_answers(address):
+        if installer.bridge_up(ctx, address):
             return INSTALLER
         return SONOFF if sonoff and address and arrival.sonoff_answers(ctx, address) else None
     return answers
@@ -295,16 +294,25 @@ def checked_before_sending(ctx: Context, said_flash_id: Callable[[], int | None]
 
 
 def answered(ctx: Context, still_there: Callable[[str], bool]) -> dict[str, Any] | None:
-    """The installer once it answers, eboot having copied it: its record of
-    the run written at once (helper.keep_record), looked for as long as
+    """The installer once it answers, eboot having copied it - on the home
+    network, or its own network up (answering_as) - looked for as long as
     eboot's copy and its join can take (tasmota.STARTS_WITHIN, as a Tasmota
-    update's), then reached as N1 reaches it. None where the device answers
-    as what it was sent to still (`still_there`, resend.looked_for): the
-    update did not take, as the Espressif route's onward.started finds it."""
+    update's, resend.after_send), then reached (reached). None where the
+    device answers as what it was sent to still (`still_there`): the update
+    did not take, as the Espressif route's onward.started finds it;
+    resend.Unseen where it answers as neither."""
     time.sleep(5)   # what it was sent to restarts a moment after it answers
-    if resend.looked_for(ctx, answering_as(ctx), tasmota.STARTS_WITHIN, "waiting for the installer to start",
-                         still_there) == resend.STILL:
-        return None
+    return resend.after_send(ctx, answering_as(ctx), tasmota.STARTS_WITHIN, "waiting for the installer to start",
+                             still_there,
+                             f"the installer did not answer within {tasmota.STARTS_WITHIN / 60:.0f} minutes",
+                             then=lambda: reached(ctx))
+
+
+def reached(ctx: Context) -> dict[str, Any]:
+    """The installer reached as N1 reaches it (reach) - where it answers, or
+    as it answers as nothing, the person asked to join its own network -
+    its record of the run written at once (helper.keep_record): where it
+    runs, and the bootloader it found."""
     found = reach(ctx)
     info = found.info()
     helper.keep_record(ctx, found)
@@ -372,8 +380,11 @@ def step_helper_from_tasmota(ctx: Context) -> dict[str, Any]:
     """L2 - the installer uploaded to Tasmota's own update page, behind
     Tasmota's eboot (installer_image), once the backup is held to the device
     (checked_before_sending): eboot copies it over Tasmota and starts it.
-    Refused, Tasmota is restarted (tasmota.restart_tasmota) and sent it
-    again; cut, or not taken, sent it again (resend.until_taken), as the
+    Refused, or cut with Tasmota answering still, Tasmota is restarted
+    (tasmota.taker) and sent it again; not taken, sent it again; cut and
+    answering as neither, restarted - switched off and on by the person
+    where it does not answer - and looked for again (resend.until_taken),
+    then, as after a send taken, reached as it answers (reached), as the
     Espressif route's L2 sends it; it runs as before till it takes one.
     Every send, the first too, waits until Tasmota's quick-power-cycle erase
     has passed (tasmota.until_update_safe): a Tasmota just switched on, or
@@ -393,15 +404,14 @@ def step_helper_from_tasmota(ctx: Context) -> dict[str, Any]:
     def send() -> None:
         tasmota.until_update_safe(ctx)
         output.say("    Uploading the installer to Tasmota, as its own update...")
-        ctx.device.upload_image(HELPER_FILE, image, timeout=UPLOAD_TIMEOUT)
+        ctx.device.upload_image(HELPER_FILE, image, timeout=resend.ANSWER_WITHIN)
 
     def advice(reason: str) -> str:
         return no_room(tasmota_upload_room(ctx), len(image)) if "space" in reason.lower() else ""
 
-    found, sends = resend.until_taken(
-        resend.Taker("Tasmota", "the installer", resend.RUNS_AS_BEFORE,
-                     restart=lambda _exc: tasmota.restart_tasmota(ctx, "the installer")),
-        send, lambda: answered(ctx, tasmota.tasmota_at), last_refused=advice)
+    found, sends = resend.until_taken(tasmota.taker(ctx, "Tasmota", "the installer", resend.RUNS_AS_BEFORE), send,
+                                      lambda: answered(ctx, tasmota.tasmota_at), last_refused=advice,
+                                      otherwise=lambda: reached(ctx))
     return {**found, "sends": sends, "signal_dbm": signal}
 
 
@@ -429,7 +439,8 @@ def step_helper_from_esphome(ctx: Context) -> dict[str, Any]:
     eboot = espressif_images.published_image(kinds.of_run(ctx.state))[:SECTOR]   # PINNED_EBOOT
     image = installer_image(ctx, eboot)
     output.event("phase", phase="installer-upload")
-    found, record = resend.to_esphome(ctx, image, lambda: answered(ctx, esphome.is_esphome))
+    found, record = resend.to_esphome(ctx, image, lambda: answered(ctx, esphome.is_esphome),
+                                      otherwise=lambda: reached(ctx))
     return {**found, **record}
 
 

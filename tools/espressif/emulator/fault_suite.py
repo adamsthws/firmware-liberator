@@ -786,14 +786,27 @@ FALLBACK_STEPS = {"C3", "S1", "X3", "L2", "I2"}
 # The steps whose image the device checks, and the tool can send spoilt
 # (--simulate-bad-image, routes/espressif/images.py): ESPHome (I1) and Safeboot
 # (S1), whose block the helper refuses and is sent again at once; on S1 the
-# helper's copy of itself, where it moves first, which it refuses whole; and
-# the helper itself as a move sends it (X3, L2), which ESPHome's update or
-# Tasmota's safeboot refuses whole (badimage-once), and the run sends it
+# helper's copy of itself, where it moves first, which it refuses whole; the
+# helper itself as a move sends it (X3, L2), which ESPHome's update or
+# Tasmota's safeboot refuses whole (badimage-once), and official Tasmota
+# sent to its safeboot (F2), which it refuses whole: the run sends either
 # again itself (resend.until_taken; Tasmota's safeboot restarted first). As
 # the Beken suite's, the image is spoilt in the first run, and at each of
 # these that run sends it again itself and converts the device
 # (FAIL-NOT-SENT-AGAIN where a second run was needed).
-BAD_IMAGE_STEPS = {"S1", "I1", "X3", "L2"}
+BAD_IMAGE_STEPS = {"S1", "I1", "X3", "L2", "F2"}
+# Where an upload to Tasmota's safeboot cut off part way leaves the device
+# answering as nothing, the run restarts it - asks the person to switch it
+# off and on, as it does not answer (resend.Taker.restart) - and looks for it
+# again: official Tasmota (F2) and the installer (L2). There the device is
+# switched off part way and kept off through the run's wait for the answer
+# and its look after, until the run asks (its "switch" event, now): then the
+# person switches it on, as asked (fault_verdicts.Switching). Never asked
+# within UNSEEN_OFF seconds, or by the run's end, it is switched on all the
+# same, for the runs after. The run must ask, and convert the device itself
+# (FAIL-NOT-REVIVED where it never asked, or a second run was needed).
+REVIVE_STEPS = {"F2", "L2"}
+UNSEEN_OFF = 600
 # Faults just begun and nearly done at the riskiest steps - 10% and 90% of
 # their data moved - and two in a row there: where a firmware is replaced
 # (X3, L2: the helper sent over ESPHome's other slot, or Tasmota's app), or
@@ -988,6 +1001,9 @@ def scenarios(quick=False):
             if step in BAD_IMAGE_STEPS:
                 yield dict(id=sid(route, step, "badimage", "once"), route=route, step=step,
                            fault="badimage", arg="once", at=40)
+            if step in REVIVE_STEPS:
+                yield dict(id=sid(route, step, "deviceoff", UNSEEN_OFF), route=route, step=step,
+                           fault="deviceoff", arg=UNSEEN_OFF, at=40)
     for route in C2_ROUTES:
         for fault, arg in step_faults("C2", quick) + [("cancel", "switch"), ("token", "login")]:
             yield dict(id=sid(route, "C2", fault, arg), route=route, step="C2", fault=fault, arg=arg, at=40)
@@ -2351,7 +2367,7 @@ class Scenario:
         if double and not first and not self.second_now(stop, action):
             return False   # the run after's, at the scenario's point
         self.say(f"FAULT {fault} {arg} at {step}@{at}: {' then '.join(found['found'])}")
-        self.fault(fault, arg, since, headers, acted=action is not None)
+        self.fault(fault, arg, since, headers, acted=action is not None, stop=stop)
         self.say("FAULT done")
         if double and first:
             self.second_cut(headers, stop, fault, arg, step, at)
@@ -2388,7 +2404,7 @@ class Scenario:
         if not self.second_now(stop, action):
             return False
         self.say(f"FAULT {fault} {arg} again at {step}: {' then '.join(found['found'])}")
-        self.fault(fault, arg, back, headers, acted=action is not None)
+        self.fault(fault, arg, back, headers, acted=action is not None, stop=stop)
         self.say("FAULT done")
         return True
 
@@ -2405,6 +2421,27 @@ class Scenario:
             return False
         self.notes[fault_verdicts.SECOND_CUT] = True
         return True
+
+    def off_until_asked(self, stop):
+        """The device kept off (REVIVE_STEPS) until its run asks for it to be
+        switched off and on (a "switch" event, now, since the fault came),
+        noted ("revive_asked") and left to the person, who does as asked
+        (fault_verdicts.Switching) - switched on here too once they have
+        had the time, which is nothing to one on. Not asked within
+        UNSEEN_OFF seconds, or by the run's end (`stop`), switched on
+        unasked, for the runs after."""
+        deadline = time.time() + UNSEEN_OFF
+        while time.time() < deadline and not stop.is_set():
+            if any(item["event"] == "switch" and item.get("now") and item.get("at", 0) >= self.fired
+                   for item in self.scenario_events()):
+                self.notes["revive_asked"] = True
+                self.say("FAULT: the run asked for the device to be switched off and on")
+                stop.wait(fault_verdicts.SWITCH_TAKES["switch_now"] + 30)
+                break
+            stop.wait(2)
+        else:
+            self.say("FAULT: never asked for; switched on unasked")
+        self.must(DEVICE_CMD, "on")
 
     def scenario_events(self):
         """Every event (output.EVENTS) of the scenario's runs so far, oldest
@@ -2439,9 +2476,10 @@ class Scenario:
         if must and not any(hit):
             self.not_applied(f"{sig} to a run not running")
 
-    def fault(self, fault, arg, since, headers, acted=False):
+    def fault(self, fault, arg, since, headers, acted=False, stop=None):
         """The fault, now; `acted`, its first moment come already at its point
-        (watch): the device's power cut, or the tool killed."""
+        (watch): the device's power cut, or the tool killed. `stop`: set once
+        the run it came in has ended."""
         p = DEVICE_CMD
         if fault == "outage":
             self.router("off"); time.sleep(arg); self.router("on")
@@ -2455,7 +2493,10 @@ class Scenario:
         elif fault == "deviceoff":
             if not acted:
                 self.must(p, "off")
-            time.sleep(arg); self.must(p, "on")
+            if arg == UNSEEN_OFF and self.sc["step"] in REVIVE_STEPS:
+                self.off_until_asked(stop or threading.Event())
+            else:
+                time.sleep(arg); self.must(p, "on")
         elif fault == "crash" and not acted:
             self.signal("KILL", *HELPERS, TOOL)
         elif fault == "legacy" and not acted:
@@ -3955,6 +3996,9 @@ class Scenario:
             return "FAIL-DISTURBED"  # the refused run must not disturb the first
         if fault == "badimage" and arg == "once" and self.sc["step"] in BAD_IMAGE_STEPS and done and ran > 1:
             return "FAIL-NOT-SENT-AGAIN"  # refused once, the run itself sends it again
+        if (fault, arg) == ("deviceoff", UNSEEN_OFF) and self.sc["step"] in REVIVE_STEPS and (
+                not self.notes.get("revive_asked") or done and ran > 1):
+            return "FAIL-NOT-REVIVED"  # answering as nothing, the run itself has it switched off and on
         return None
 
     def bricked(self):
