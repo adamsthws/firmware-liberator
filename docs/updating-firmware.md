@@ -289,6 +289,14 @@ not as the files they come from, so an edit to the rest of `kinds.py` (another
 device's row) leaves the ESP32-C3's bridge as it was, and a change to any of
 them does not.
 
+`build_vendor_ota.py` reads the app description's version field with a parse of
+its own, though `tools/espressif/app_desc.py` is the one place that reads the
+description. It stays so on purpose: it is an input of the ESP32-C3 bridge, so
+any edit to it, a comment included, makes that bridge's `inputs_sha256` stale.
+Follow-up: use `app_desc` in `build_vendor_ota.py` when the ESP32-C3 bridge is
+next rebuilt (its version raised, or its inputs changed): the edit makes the
+bridge's pin stale, and `inputs` then asks for that rebuild.
+
 The README files are prose and are left out, as are what a build writes
 (`.pio`, `sdkconfig.<env>`). Nothing a bridge's build rewrites is left out of a
 file: its version is set by hand in the source, and the toolchains are pinned in
@@ -301,16 +309,36 @@ layout and its version) can refuse it and cannot change it, so it is not an
 input.
 
 **What the fingerprint promises** is that a build was made from these inputs:
-the sources, and the host values that change what the firmware does. It does
-not promise these exact bytes. One thing is deliberately outside it: the time
-the build ran, which ESP-IDF's app description (the ESP32-C3 and ESP32
-bridges, the S60's ESPHome build) and ESPHome (its build time, which the
-device's web page shows as its build date) embed by default. A rebuild from
-unchanged inputs can therefore give other bytes, and still be a build of the
-same firmware: the time is a label, and nothing reads it to decide what the
-firmware does. The BK7238 bridge fixes its times, with `SOURCE_DATE_EPOCH` and
-`RBL_TIMESTAMP` above, because those two reach LibreTiny's banner and the
-image's header.
+the sources, and the host values that change what the firmware does. For a
+bridge that is also the bytes: a bridge built again from unchanged inputs is
+the published file, byte for byte, on any computer and at any time, because the
+build leaves out what would differ. ESP-IDF's app description carries the
+compile date and time and the build folder's path by default, so the ESP32-C3
+and ESP32 bridges set `CONFIG_APP_REPRODUCIBLE_BUILD=y` and
+`CONFIG_APP_COMPILE_TIME_DATE=n` in the one `sdkconfig.defaults` both read
+(`firmware/helper/espidf`); the BK7238 bridge fixes its times with
+`SOURCE_DATE_EPOCH` and `RBL_TIMESTAMP` above, because those two reach
+LibreTiny's banner and the image's header; the ESP8266 bridge's build has none.
+The ESPHome builds are not reproducible this way: ESPHome embeds its build time
+(the device's web page shows it as its build date), so there the fingerprint
+says what a build was made from, not that another build gives the same bytes,
+and a rebuild from unchanged inputs is still a build of the same firmware.
+
+**To check a bridge yourself**, build it again and compare. A bridge is built in
+Docker (`tools/espressif/firmware-build.Dockerfile`, which the build makes into
+an image), so you need Docker. Until a release publishes its version, the
+build for a chip keeps the version and writes the same file over the same one:
+
+```sh
+python3 tools/repo/update_firmware.py esp32c3 bridge    # or esp32, esp8266, bk7238
+git status artifacts/                                   # shows nothing changed
+(cd artifacts && sha256sum -c SHA256SUMS)               # every file OK
+```
+
+The names in `SHA256SUMS` are bare, so the check runs from inside `artifacts/`.
+Set `AUTOFLASH_CAPTURES` to an empty folder first to be sure the build carries
+nothing over from an earlier one: its cache of the toolchains is kept there, so
+this build downloads them again.
 
 ```sh
 python3 tools/repo/update_firmware.py inputs         # fails, naming each stale build and the command that rebuilds it

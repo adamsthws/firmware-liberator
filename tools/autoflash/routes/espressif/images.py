@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING
 from tools.autoflash import imprint, kinds, motor, output, plans
 from tools.autoflash.errors import Abort
 from tools.autoflash.runs import ROOT
-from tools.espressif import chips, esp8266_image, layouts
+from tools.espressif import app_desc, chips, esp8266_image, layouts
 
 if TYPE_CHECKING:
     from tools.autoflash.context import Context
@@ -51,9 +51,6 @@ BOOTLOADER_ROOM = 0x8000
 # Sonoff's app slots, which the run leaves as they are: ESPHome goes into ota_0.
 SLOT_ADDRESS = 0x20000
 SLOT_SIZE = 0x1F0000
-# What makes a file an app rather than, say, a factory image (which starts with
-# the bootloader): the app description ESP-IDF puts first in every app.
-APP_DESC_MAGIC = 0xABCD5432
 # Testing only (run --simulate-bad-image STEP[:N]), as a Beken device's
 # (routes/beken/images.py): the step whose image is sent spoilt, the first N
 # times a run sends it (once, without N) - one byte in its middle changed, so
@@ -96,7 +93,8 @@ def check_app(image: bytes, label: str, chip: chips.Chip = chips.ESP32C3) -> Non
         raise ImageError(f"{label} is not an ESP32 firmware image")
     if struct.unpack_from("<H", image, 12)[0] != chip.chip_id:
         raise ImageError(f"{label} is not built for the device's {chip.label}")
-    if struct.unpack_from("<I", image, 32)[0] != APP_DESC_MAGIC:
+    # An app starts with its app description; a factory image, with the bootloader.
+    if not app_desc.has_magic(image):
         raise ImageError(
             f"{label} is not an app image: use firmware.ota.bin, not firmware.factory.bin"
         )

@@ -115,7 +115,7 @@ from tools.repo import batch_workers, cpu_load, disk_space, emulator_instances, 
 from tools.repo.earlier_attempts import keep_earlier  # noqa: E402
 from tools.ewelink.stub_cloud.accounts import ACCOUNTS  # noqa: E402
 from tools.repo.memory_pressure import LOW_MEMORY_KB, MemoryWatch, memory_now  # noqa: E402
-from tools.espressif import chips, layouts  # noqa: E402
+from tools.espressif import app_desc, chips, layouts  # noqa: E402
 from tools.espressif.emulator.patch_stock import holds_rsa_ca, trusts  # noqa: E402
 from tools.espressif.tasmota_release import OFFICIAL_TASMOTA_VERSION  # noqa: E402
 from tools.autoflash.routes import espressif as espressif_routes  # noqa: E402
@@ -4427,16 +4427,14 @@ def prep():
     prune_captures.suggest()
 
 
-# Where an ESP image's app description has its project name (esp_app_desc_t,
-# 0x20 into the image), and the helper's (PROJECT_NAME of firmware/helper).
-APP_PROJECT_NAME_AT = 0x50
-HELPER_PROJECT = b"autoflash_bridge"
+# The project name the helper's app description holds (PROJECT_NAME of firmware/helper).
+HELPER_PROJECT = "autoflash_bridge"
 
 
 def helper_slots(flash, layout):
     """The app slots a flash holds the helper in."""
     return [index for index, address in enumerate(layout.ota)
-            if flash[address + APP_PROJECT_NAME_AT:address + APP_PROJECT_NAME_AT + 32].split(b"\0")[0]
+            if (app_desc.parse(flash[address:address + app_desc.OFFSET + app_desc.SIZE]) or {}).get("project")
             == HELPER_PROJECT]
 
 

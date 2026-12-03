@@ -109,7 +109,7 @@ from tools.autoflash import imprint, kinds, plans, records, run_record, tasmota_
 from tools.autoflash.errors import Abort  # noqa: E402
 from tools.autoflash.routes.esp8266 import images as esp8266_images  # noqa: E402
 from tools.autoflash.routes.espressif import helper, images  # noqa: E402
-from tools.espressif import build_vendor_ota, chips, layouts  # noqa: E402
+from tools.espressif import app_desc, build_vendor_ota, chips, layouts  # noqa: E402
 from tools.beken import layouts as beken_layouts, rbl, stock_app, uf2  # noqa: E402
 from tools.espressif.tasmota_release import (  # noqa: E402
     APP0_OFFSET,
@@ -711,11 +711,23 @@ def adopt_every_config_from_the_release() -> None:
             path.write_text(adopted, encoding="utf-8")
 
 
+def why_no_app_description(image: bytes) -> str:
+    """Why `app_desc.parse` found nothing, as the end of "the image ...": the
+    magic of ESP-IDF's esp_app_desc_t is not where it sits (app_desc.OFFSET
+    bytes in), or the image ends before the whole description does."""
+    if app_desc.has_magic(image):
+        return (f"has an ESP-IDF app description, but ends after {len(image)} bytes, "
+                f"before all of it ({app_desc.OFFSET + app_desc.SIZE} bytes)")
+    return f"holds no ESP-IDF app description (no esp_app_desc_t magic {app_desc.OFFSET} bytes in)"
+
+
 def app_description(image: bytes) -> dict[str, str]:
-    """What ESP-IDF's app description says, at its fixed place in an app."""
-    desc = image[32:32 + 256]
-    field = lambda start, end: desc[start:end].split(b"\0", 1)[0].decode("ascii", "replace")  # noqa: E731
-    return {"version": field(16, 48), "project": field(48, 80), "esp_idf": field(112, 144).removeprefix("v")}
+    """What ESP-IDF's app description says (tools/espressif/app_desc.py), with
+    the ESP-IDF version as firmware.json pins it: without its leading "v"."""
+    described = app_desc.parse(image)
+    if described is None:
+        raise UpdateError(f"the image {why_no_app_description(image)}")
+    return {**described, "esp_idf": described["idf"].removeprefix("v")}
 
 
 def staged(config_path: Path, version: str, workdir: Path, beside: Path | None = None) -> str:
@@ -1695,6 +1707,9 @@ def built_bridge(env: str, bridge: tuple[str, str]) -> tuple[bytes, str]:
         validate_native_image(app, layouts.HELPER_MOST - helper.TAIL, "the bridge", chip)
     except ValueError as exc:
         raise UpdateError(f"{exc} (layouts.HELPER_MOST, less routes/espressif/helper.TAIL: build it smaller)") from exc
+    if app_desc.parse(app) is None:
+        raise UpdateError(f"the {chip.label} bridge build ({env}'s firmware.bin) {why_no_app_description(app)}, "
+                          "so its version cannot be read")
     return app, app_description(app)["version"]
 
 

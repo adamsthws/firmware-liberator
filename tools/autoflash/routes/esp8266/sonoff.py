@@ -58,7 +58,7 @@ from tools.autoflash.routes.espressif import identity as espressif_identity, ima
 from tools.autoflash.routes.espressif import sonoff_firmware
 from tools.autoflash.routes.espressif import tasmota as espressif_tasmota
 from tools.autoflash.routes.helper_steps import facts, reach, said_cut_off
-from tools.espressif import esp8266_boot, esp8266_identity, esp8266_image, esp8266_seal, esp8266_stores
+from tools.espressif import app_desc, esp8266_boot, esp8266_identity, esp8266_image, esp8266_seal, esp8266_stores
 from tools.espressif import esp8266_tasmota
 from tools.espressif.sonoff_identity import Identity, IdentityError
 
@@ -91,11 +91,11 @@ TASMOTA_FLASH_ID = ("StatusMEM", "FlashChipId")
 # to esp8266_tasmota.UPLOAD_END, so a whole number of KB (seen: 352 on the
 # pinned 16.0.0, 280 on tasmota-sensors).
 TASMOTA_FREE = ("StatusMEM", "Free")
-# The helper's app description, as layout_whole_ea finds it (ESP-IDF's
-# esp_app_desc_t: its magic, then its project name 48 bytes on), which
-# Sonoff's own firmware has none of.
-APP_DESC_MAGIC = (0xABCD5432).to_bytes(4, "little")
-APP_DESC_PROJECT_AT = 48
+# The helper's app description, as layout_whole_ea finds it (the ESP8266 RTOS
+# SDK's esp_app_desc_t has the same layout as ESP-IDF's, so app_desc's magic and
+# project name place), which Sonoff's own firmware has none of.
+APP_DESC_MAGIC = app_desc.MAGIC.to_bytes(4, "little")
+APP_DESC_PROJECT_AT = app_desc.FIELDS["project"][0]
 HELPER_PROJECT = b"helper\0"
 
 

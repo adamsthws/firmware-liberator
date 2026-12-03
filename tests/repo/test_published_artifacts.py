@@ -1,4 +1,5 @@
 import re
+import struct
 import unittest
 
 from tools.espressif.tasmota_release import sha256_bytes, validate_native_image
@@ -40,6 +41,34 @@ class PublishedArtifactTests(unittest.TestCase):
         self.assertIn(b"/flash\0", wrapped)
         self.assertIn(b"/efuse\0", wrapped)
         self.assertIn(b"/update\0", wrapped)
+
+    def test_the_espidf_bridges_are_built_without_the_time(self):
+        # One sdkconfig.defaults, read by both ESP-IDF bridges (the ESP32-C3's and the
+        # classic ESP32's), leaves out what a build writes of when and where it ran, so
+        # a rebuild from unchanged inputs is the published bytes.
+        from tools.autoflash.runs import ROOT
+        from tools.repo import update_firmware as uf
+        defaults = ROOT / "firmware/helper/espidf/sdkconfig.defaults"
+        lines = defaults.read_text(encoding="utf-8").splitlines()
+        self.assertIn("CONFIG_APP_REPRODUCIBLE_BUILD=y", lines)
+        self.assertIn("CONFIG_APP_COMPILE_TIME_DATE=n", lines)
+        for chip in (uf.BRIDGE_ESP32C3, uf.BRIDGE_ESP32):
+            self.assertIn(defaults, uf.helper_input_files(chip), chip)
+        for path in (ROOT / "firmware/helper").rglob("*"):
+            if path.suffix in {".c", ".h"}:
+                self.assertNotRegex(path.read_text(encoding="utf-8"), r"__(DATE|TIME|TIMESTAMP)__", path.name)
+
+    def test_the_published_espidf_bridges_say_no_time(self):
+        # ESP-IDF's app description holds the time and date of the build unless the
+        # build was told not to (firmware/helper/espidf/sdkconfig.defaults); the
+        # ESP32-C3's bridge is wrapped, so the description is found by its magic.
+        from tools.espressif import app_desc, chips
+        from tools.autoflash.runs import ROOT
+        for chip in chips.ALL:
+            image = (ROOT / chip.pin("bridge")["file"]).read_bytes()
+            described = app_desc.parse(image[image.find(struct.pack("<I", app_desc.MAGIC)) - app_desc.OFFSET:])
+            self.assertIsNotNone(described, chip.label)
+            self.assertEqual((described["time"], described["date"]), ("", ""), chip.label)
 
     def test_each_chips_helper_fits_in_front_of_tasmotas_app(self):
         # Built for size (firmware/helper/espidf/sdkconfig.defaults), so a route can run

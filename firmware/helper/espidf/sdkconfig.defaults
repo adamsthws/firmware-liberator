@@ -41,3 +41,10 @@ CONFIG_LOG_MAXIMUM_LEVEL_INFO=y
 # erased the bootloader (../libretiny/platformio.ini). Said so that nothing
 # turns it on unseen: update_firmware.py refuses a build whose sdkconfig has it.
 CONFIG_BT_ENABLED=n
+# The same bytes from the same sources, whenever and wherever they are built
+# (tests/repo/test_published_artifacts.py holds these): no compile date or time
+# in the app description, and no build folder in the paths the image carries
+# (the project's __FILE__ and debug paths are mapped to a fixed root). With the
+# time left out of the image, the pin's inputs_sha256 says what a rebuild gives.
+CONFIG_APP_REPRODUCIBLE_BUILD=y
+CONFIG_APP_COMPILE_TIME_DATE=n

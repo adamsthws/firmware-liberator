@@ -3,7 +3,7 @@
 import struct
 import unittest
 
-from tools.espressif import device_facts, flashmap
+from tools.espressif import app_desc, device_facts, flashmap
 
 
 def entry(label: bytes, kind: int, subtype: int, offset: int, size: int) -> bytes:
@@ -69,7 +69,7 @@ class SecurityTests(unittest.TestCase):
 class LinesTests(unittest.TestCase):
     def test_the_layout_and_the_firmwares_own_name_are_there(self):
         app = bytearray(b"\xe9" + bytes(0x200))
-        struct.pack_into("<I", app, 32, device_facts.APP_DESC_MAGIC)
+        struct.pack_into("<I", app, 32, app_desc.MAGIC)
         app[48:53] = b"1.2.3"
         app[80:88] = b"esp32_fw"
         app[144:149] = b"v4.1x"

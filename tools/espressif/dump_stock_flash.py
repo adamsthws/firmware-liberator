@@ -37,15 +37,12 @@ if __package__ in (None, ""):
 from tools.espressif.analyze_vendor_ota import parse_esp_image  # noqa: E402
 from tools.autoflash import helper_protocol, records  # noqa: E402
 from tools.autoflash.errors import NETWORK_ERRORS  # noqa: E402
-from tools.espressif import flashmap  # noqa: E402
+from tools.espressif import app_desc, flashmap  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 PARTITION_TABLE = 0x8000
 PARTITION_MAGIC = 0x50AA
 MD5_MAGIC = 0xEBEB
-APP_DESC_MAGIC = 0xABCD5432
-# esp_app_desc_t follows the image header (24) and first segment header (8).
-APP_DESC_OFFSET = 32
 OTA_SECTOR = 0x1000
 OTA_STATES_REJECTED = {3, 4}  # ESP_OTA_IMG_INVALID, ESP_OTA_IMG_ABORTED
 # How a bridge names itself: "bridge v5" up to v5, "bridge 4.4.1" from then on.
@@ -80,31 +77,6 @@ def parse_partition_table(flash: bytes) -> tuple[list[dict[str, Any]], bool]:
         and flash[cursor + 16 : cursor + 32] == hashlib.md5(flash[start:cursor]).digest()
     )
     return entries, md5_ok
-
-
-def app_description(image: bytes) -> dict[str, str] | None:
-    """The esp_app_desc_t fields that say what an application is."""
-    if len(image) < APP_DESC_OFFSET + 256:
-        return None
-    if struct.unpack_from("<I", image, APP_DESC_OFFSET)[0] != APP_DESC_MAGIC:
-        return None
-
-    def text(start: int, size: int) -> str:
-        field = image[APP_DESC_OFFSET + start : APP_DESC_OFFSET + start + size]
-        return field.split(b"\0", 1)[0].decode("ascii", "replace")
-
-    return {
-        "version": text(16, 32), "project": text(48, 32),
-        "time": text(80, 16), "date": text(96, 16), "idf": text(112, 32),
-    }
-
-
-def build_sha256(image: bytes) -> str | None:
-    """The SHA-256 of the ELF an app was built from (esp_app_desc_t's
-    app_elf_sha256), the same in every device running that build."""
-    if len(image) < APP_DESC_OFFSET + 176 or struct.unpack_from("<I", image, APP_DESC_OFFSET)[0] != APP_DESC_MAGIC:
-        return None
-    return image[APP_DESC_OFFSET + 144:APP_DESC_OFFSET + 176].hex()
 
 
 def selected_ota_slot(otadata: bytes, slot_count: int) -> int | None:
@@ -145,7 +117,7 @@ def check(flash: bytes) -> dict[str, Any]:
             try:
                 parsed = parse_esp_image(image)
                 item["image_valid"] = parsed["checksum_valid"] and parsed["sha256_valid"] is not False
-                item["app"] = app_description(image)
+                item["app"] = app_desc.parse(image)
             except ValueError as exc:
                 item["image_valid"] = False
                 item["error"] = str(exc)

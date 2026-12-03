@@ -5,7 +5,7 @@ import zlib
 from unittest import mock
 
 from tests.autoflash.test_records import efuse_with_mac
-from tools.espressif import dump_stock_flash
+from tools.espressif import app_desc, dump_stock_flash
 
 FLASH_SIZE = 0x400000
 # The stock S60 layout (archive/docs/reference/s60-actual-partition-map.md).
@@ -23,7 +23,7 @@ def esp_image(version: str = "", project: str = "") -> bytes:
     """A minimal valid ESP32-C3 image, with an app description if named."""
     data = bytearray(256)
     if version:
-        struct.pack_into("<I", data, 0, dump_stock_flash.APP_DESC_MAGIC)
+        struct.pack_into("<I", data, 0, app_desc.MAGIC)
         data[16 : 16 + len(version)] = version.encode()
         data[48 : 48 + len(project)] = project.encode()
         data[96:107] = b"Jan  1 2025"

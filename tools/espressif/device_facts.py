@@ -9,18 +9,13 @@ from __future__ import annotations
 import re
 import struct
 
-from tools.espressif import ais_records, flashmap
+from tools.espressif import ais_records, app_desc, flashmap
 from tools.espressif.inspect_stock_nvs import parse
 from tools.ewelink import firmware_findings
 
-APP_DESC_MAGIC = 0xABCD5432
 FIRMWARE_NAME = re.compile(rb"FW[A-Z]+-[A-Z0-9]+-[A-Z0-9-]+")
 INFO_LINE = re.compile(r"([a-z][a-z0-9 ]*): ?([\x20-\x7e]*)")
 INFO_MAX_LINES = 32
-
-
-def _text(data: bytes) -> str:
-    return data.split(b"\0", 1)[0].decode("ascii", errors="replace")
 
 
 def _word(efuse: bytes, index: int) -> int:
@@ -48,9 +43,9 @@ def _app(flash: bytes, slot: flashmap.Partition) -> str:
     if app[:1] != bytes([flashmap.IMAGE_MAGIC]):
         return "empty"
     described = ""
-    if struct.unpack_from("<I", app, 32)[0] == APP_DESC_MAGIC:
-        described = (f"{_text(app[80:112])} version {_text(app[48:80])}, "
-                     f"ESP-IDF {_text(app[144:176])}")
+    fields = app_desc.parse_partial(app)  # a short slice of the slot
+    if fields:
+        described = f"{fields['project']} version {fields['version']}, ESP-IDF {fields['idf']}"
     names = sorted({name.decode() for name in FIRMWARE_NAME.findall(app)})
     return f"{described or 'no description'}; firmware names: {', '.join(names) or 'none found'}"
 

@@ -337,6 +337,15 @@ class ESPHomePinTests(unittest.TestCase):
             self.assertEqual(described["version"], pin["esphome"], key)
             self.assertEqual(described["esp_idf"], pin["esp_idf"], key)
 
+    def test_an_image_without_its_app_description_says_which_way(self):
+        app = (ROOT / S60_ESPHOME["image"]["file"]).read_bytes()
+        offset = uf.app_desc.OFFSET
+        magicless = app[:offset] + bytes(4) + app[offset + 4:]
+        with self.assertRaisesRegex(uf.UpdateError, rf"holds no ESP-IDF app description .*{offset} bytes in"):
+            uf.app_description(magicless)
+        with self.assertRaisesRegex(uf.UpdateError, rf"ends after {offset + 100} bytes, before all of it"):
+            uf.app_description(app[:offset + 100])
+
     def test_each_config_is_at_the_version_published(self):
         # A config changed and its version raised, but not yet built and
         # published, fails here: what Home Assistant adopts must be what the
@@ -1264,6 +1273,27 @@ class UpdateCommandTests(unittest.TestCase):
         pin = self.pins()["espressif"]["esp32"]["bridge"]
         self.assertEqual(pin["inputs_sha256"], self.tree_inputs(chip))
         self.assertEqual((self.root / pin["file"]).read_bytes(), app)
+
+    def test_a_bridge_build_without_its_app_description_is_refused_saying_why(self):
+        from unittest import mock
+        chip, offset = uf.BRIDGE_ESP32, uf.app_desc.OFFSET
+        app = chips.ESP32.file("bridge").read_bytes()
+        built = app[:offset] + bytes(4) + app[offset + 4:]
+
+        def build(script, staged):
+            project = staged / "firmware/helper/espidf"
+            out = project / ".pio/build/autoflash-bridge-esp32"
+            out.mkdir(parents=True)
+            (out / "firmware.bin").write_bytes(built)
+            (project / "sdkconfig.autoflash-bridge-esp32").write_text(f"{uf.ESPIDF_NO_BLUETOOTH}\n", encoding="utf-8")
+
+        with mock.patch.object(uf, "FIRMWARE_BUILD_CACHE", self.root / "cache"), \
+             mock.patch.object(uf, "validate_native_image"), \
+             mock.patch.object(uf, "in_builder", side_effect=build):
+            with self.assertRaisesRegex(uf.UpdateError,
+                                        rf"autoflash-bridge-esp32's firmware.bin\) holds no ESP-IDF app description "
+                                        rf".*{offset} bytes in.*version cannot be read"):
+                uf.built_bridge("autoflash-bridge-esp32", chip)
 
     def test_the_bk7238_bridge_reads_its_version_and_packer_pin_from_the_staged_copy(self):
         from unittest import mock

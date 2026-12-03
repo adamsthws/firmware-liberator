@@ -37,7 +37,7 @@ from tools.autoflash.readout_device import BRIDGE_HOST, Read, back_on_sonoff, fi
 from tools.autoflash.routes import arrival
 from tools.autoflash.routes.espressif import identity, images, installer
 from tools.autoflash.runs import ROOT
-from tools.espressif import build_vendor_ota, chips, device_facts, dump_stock_flash, flashmap, scrub, serve_tasmota_ota
+from tools.espressif import app_desc, build_vendor_ota, chips, device_facts, dump_stock_flash, flashmap, scrub, serve_tasmota_ota
 from tools.ewelink import firmware_name, ota_push
 from tools.ewelink.get_device_key import CALLS
 
@@ -171,7 +171,7 @@ def firmware_of(flash: bytes) -> dict[str, Any]:
     apps = []
     for slot in slots:
         image = flash[slot.offset:slot.offset + slot.size]
-        described, built = dump_stock_flash.app_description(image), dump_stock_flash.build_sha256(image)
+        described, built = app_desc.parse(image), app_desc.elf_sha256(image)
         if described and built and described["project"] != BRIDGE_PROJECT:
             apps.append({"project": described["project"], "version": described["version"], "elf_sha256": built})
     return {"table": hashlib.sha256(json.dumps(table).encode()).hexdigest(),

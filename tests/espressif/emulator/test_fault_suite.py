@@ -5,6 +5,7 @@ scenarios it lists. The names a device may go by are every suite's
 import itertools
 import json
 import os
+import struct
 import tempfile
 import textwrap
 import threading
@@ -16,6 +17,7 @@ from unittest import mock
 from tools.autoflash import kinds, output, records
 from tools.autoflash.routes import espressif
 from tools.autoflash.state import RunState
+from tools.espressif import app_desc
 from tools.espressif.emulator import fault_suite as fs
 
 MAC = "12:34:56:ab:cd:ef"
@@ -2604,9 +2606,11 @@ class ScenarioTests(unittest.TestCase):
         from tools.autoflash.routes.espressif import images
         layout = images.layout_of(fs.DEVICE)
         flash = bytearray(b"\xff" * 0x400000)
-        for slot, name in ((0, fs.HELPER_PROJECT), (1, b"esp32_fw")):
-            at = layout.ota[slot] + fs.APP_PROJECT_NAME_AT
-            flash[at:at + len(name) + 1] = name + b"\0"
+        for slot, name in ((0, fs.HELPER_PROJECT), (1, "esp32_fw")):
+            at = layout.ota[slot] + app_desc.OFFSET
+            struct.pack_into("<I", flash, at, app_desc.MAGIC)
+            at += app_desc.FIELDS["project"][0]
+            flash[at:at + len(name) + 1] = name.encode() + b"\0"
         flash[layout.otadata:layout.otadata + 0x2000] = plans.otadata_selecting(1)
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "flash.bin"

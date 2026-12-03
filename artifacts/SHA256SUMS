@@ -15,8 +15,8 @@ ad02f39c72cd96f372fb19314f06243527cf271b2bf0c5f159dd95ebbc0feffa  openbeken-sono
 7de065a559b8814d9d064764040c4ff97d8e415e881b828f7fa5cee1f35abcc9  esphome-sonoff-basic-1gs-2026.10.0-3.rbl
 fd3ed2d56cc988498d9f4406522429b65c69ff42298630fbd56e8a4e98bc81db  openbeken-readout-1.18.320-2.rbl
 b52ccf9f4602c83db673d44e84d391c44fed6d24329d4fefb9fc0d72a95a0d4f  esphome-esp32-bootloader-1.2.0.bin
-99429936c4555481da925389f3c3b81e04f822064222955e09ed695e262a5425  autoflash-bridge-esp32c3-5.0.0.ota
-ce3af939effc8a8222dddd6895d0cf91a557d89bbeb03bcc802766ae55736325  autoflash-bridge-esp32-5.0.0.bin
+593d4740a004a9b94bec05219ed21be07f78d618f06b4ff255b6f4b9f266e2e6  autoflash-bridge-esp32c3-5.0.0.ota
+06789d9442eb78d13390bae113fc95f4a9d0b900a233f1b6476581558cbb2091  autoflash-bridge-esp32-5.0.0.bin
 7c21392de73225300a62400bf119330df0c19c012c0e63222d7bf79e3f38be53  esphome-sonoff-dualr3-motor-imprintable-2026.10.0-4.bin
 9f77593124a323cc4e5fad5e17a8197c67d3dca7b02ac3a51a6f16be5d421ac9  sonoff-basicr4-partition-table.bin
 b960159948d24dc4fb28dbe75ddb9a739af64ec2fc9c14ba53412f7f5e8249cd  esphome-sonoff-basicr4-imprintable-2026.10.0-1.bin
