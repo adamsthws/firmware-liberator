@@ -82,8 +82,8 @@ if [ -n "$instance" ]; then
 fi
 # The local cloud stub stands in for eWeLink for this instance alone, so it
 # cannot be combined with the real cloud (--cloud). See docs/cloud-stub.md.
-# Its code, in the checkout (entrypoint.sh is told where, too).
-STUB_DIR=tools/ewelink/stub_cloud
+# Its code, in the checkout (STUB_DIR, emulator-room.sh's; entrypoint.sh is
+# told where, too).
 STUB_CA=$EMU/stub-cloud
 if [ "$stub" = 1 ] && [ "$cloud" = 1 ]; then
     echo "--stub-cloud cannot be combined with --cloud" >&2; exit 2
@@ -247,9 +247,9 @@ if [ "$stub" = 1 ]; then
 from tools.espressif.emulator.patch_stock import holds_rsa_ca
 sys.exit(not holds_rsa_ca(open(sys.argv[1], "rb").read()))' "$SRC/flash.bin"; then
         STUB_CA=$EMU/stub-cloud-rsa
-        "$PY" -I "$ROOT/$STUB_DIR/make_ca.py" --out-dir "$STUB_CA" --rsa >/dev/null
+        make_stub_ca "$STUB_CA" --rsa
     else
-        "$PY" -I "$ROOT/$STUB_DIR/make_ca.py" --out-dir "$STUB_CA" >/dev/null
+        make_stub_ca "$STUB_CA"
     fi
 fi
 if [ ! -f "$STATE/flash.bin" ]; then

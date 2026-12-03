@@ -57,6 +57,34 @@ class RunScriptHelperTests(unittest.TestCase):
                 done = bash(f"instance_number {number}")
                 self.assertEqual(done.returncode, 0 if ok else 2, done.stderr)
 
+    def test_the_stubs_ca_is_made_by_the_python_that_has_cryptography(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            py = Path(tmp, "py")
+            py.write_text(f'#!/bin/sh\n[ "$1" = -c ] && exit 0\necho "$@" > {tmp}/called\n', encoding="utf-8")
+            py.chmod(0o755)
+            done = bash(f'ROOT=/checkout PY={py}; make_stub_ca /ca --rsa --router-ip 10.0.0.1')
+            called = Path(tmp, "called").read_text(encoding="utf-8").strip()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(called, "-I /checkout/tools/ewelink/stub_cloud/make_ca.py --out-dir /ca --rsa --router-ip 10.0.0.1")
+
+    def test_a_python_that_is_not_there_is_told_apart_from_one_without_cryptography(self):
+        done = bash("ROOT=/checkout PY=/nowhere/bin/python; make_stub_ca /ca")
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("/nowhere/bin/python: no Python there", done.stderr)
+        self.assertNotIn("cryptography package", done.stderr)
+
+    def test_the_stub_is_found_where_the_container_is_told_it_is(self):
+        self.assertEqual(bash("echo $STUB_DIR").stdout.strip(), "tools/ewelink/stub_cloud")
+
+    def test_without_cryptography_it_says_how_to_install_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            py = Path(tmp, "py")
+            py.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+            py.chmod(0o755)
+            done = bash(f"ROOT=/checkout PY={py}; make_stub_ca /ca")
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("cryptography", done.stderr)
+
     def test_the_pin_is_a_field_of_bekensims_upstream(self):
         done = bash(f"ROOT={ROOT}; bekensim_pin commit")
         self.assertRegex(done.stdout.strip(), r"^[0-9a-f]{40}$")

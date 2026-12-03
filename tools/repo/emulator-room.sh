@@ -44,6 +44,27 @@ in_checkout() {
     esac
 }
 
+# The cloud stub's code, from the checkout (the container's STUB_CLOUD_DIR).
+STUB_DIR=tools/ewelink/stub_cloud
+
+# make_stub_ca DIR [make_ca.py's options...] - the cloud stub's CA and leaf
+# (make_ca.py) in DIR, kept as they are once made: a device is flashed to
+# trust the CA. Reads PY, the Python with `cryptography`, and ROOT.
+make_stub_ca() {
+    local dir=$1
+    shift
+    [ -x "$PY" ] || {
+        echo "$PY: no Python there; the stub's CA is made with the checkout's .venv (tools/repo/setup-dev)" >&2
+        exit 1
+    }
+    "$PY" -c 'import cryptography' 2>/dev/null || {
+        echo "The stub's CA is made with the cryptography package, in $(dirname "$(dirname "$PY")"):" >&2
+        echo "    $PY -m pip install --require-hashes --no-deps -r $ROOT/requirements/ci.txt" >&2
+        exit 1
+    }
+    "$PY" -I "$ROOT/$STUB_DIR/make_ca.py" --out-dir "$dir" "$@" >/dev/null
+}
+
 # fetch_published REPO COMMIT DEST PATTERN... - the files a git repository publishes
 # at COMMIT whose paths match the sparse-checkout PATTERNs, into DEST by their
 # names, those already there kept: how an emulator gets firmware others publish,

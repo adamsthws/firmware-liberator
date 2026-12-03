@@ -124,6 +124,7 @@ EMU=${AUTOFLASH_CAPTURES:-$ROOT/captures}/emulation/esp8266
 # means a new flash. make_ca.py needs `cryptography`: the Python AUTOFLASH_PY
 # names has it, by default this checkout's .venv's.
 STUB_CA=$EMU/stub-cloud
+# shellcheck disable=SC2034  # read by make_stub_ca (emulator-room.sh)
 PY=${AUTOFLASH_PY:-$ROOT/.venv/bin/python}
 # The device's control port, inside its container: its own loopback.
 CONTROL_PORT=7000
@@ -177,13 +178,6 @@ ensure() { "$ROOT/tools/bekensim/image.sh" ensure "$IMAGE" $rebuild; }
 # (flash.py otp_mac).
 otp_mac() { python3 -I "$HERE/flash.py" --otp-mac "${instance:-0}"; }
 
-needs_cryptography() {
-    "$PY" -c 'import cryptography' 2>/dev/null && return
-    echo "The stub's CA is made with the cryptography package, in $(dirname "$(dirname "$PY")"):" >&2
-    echo "    $PY -m pip install --require-hashes --no-deps -r $ROOT/requirements/ci.txt" >&2
-    exit 1
-}
-
 # The test firmware, fetched once into FIRMWARES.
 test_firmwares() {
     local name missing=()
@@ -219,8 +213,7 @@ case "$command" in
         fi
         [ $# -le 1 ] || usage
         in_checkout "${1:-$FLASH}" >/dev/null
-        needs_cryptography
-        "$PY" -I "$ROOT/tools/ewelink/stub_cloud/make_ca.py" --out-dir "$STUB_CA" --rsa >/dev/null
+        make_stub_ca "$STUB_CA" --rsa
         python3 -I "$HERE/flash.py" --instance "${instance:-0}" ${app[@]+"${app[@]}"} \
             --trust-ca "$STUB_CA/ca.crt" "${1:-$FLASH}" ;;
     device)
@@ -281,12 +274,10 @@ case "$command" in
         read_into home < <(python3 -I "$HERE/flash.py" --home-wifi)
         ensure; home_network
         # The stub's leaf, for this network's router, under the CA the flash trusts.
-        needs_cryptography
         [ -f "$STUB_CA/ca.crt" ] || { echo "$STUB_CA: no CA (esp8266-emu.sh flash makes it)" >&2; exit 2; }
         mkdir -p "$STATE/stub-cloud"
         cp "$STUB_CA/ca.crt" "$STUB_CA/ca.key" "$STATE/stub-cloud/"
-        "$PY" -I "$ROOT/tools/ewelink/stub_cloud/make_ca.py" --out-dir "$STATE/stub-cloud" --rsa \
-            --router-ip "$(home_network_subnet).1" >/dev/null
+        make_stub_ca "$STATE/stub-cloud" --rsa --router-ip "$(home_network_subnet).1"
         docker run -d --rm --init --name "$DEVICE" --network "$NETWORK" --cap-add NET_ADMIN --device /dev/net/tun \
             -v "$ROOT:/work:ro" -v "$STATE:/state" \
             -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" -e DEVICE_FAMILY=esp8266 \
