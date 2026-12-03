@@ -119,6 +119,28 @@ def device_time(status: str) -> float | None:
     return int(found.group(1)) / 1e6 if found else None
 
 
+def control_port_of(where: int | Path) -> Callable[[], int | None]:
+    """The emulated device's control port, as `where` has it: a number, the
+    fixed port of a device that is up as long as the stub is (the ESP8266's),
+    or the file (a Path) the emulator writes its port in each boot, None
+    between boots, or while it holds no number (the Beken emulator's)."""
+    if isinstance(where, int):
+        return lambda: where
+
+    def read() -> int | None:
+        try:
+            return int(where.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+    return read
+
+
+def control_argument(text: str) -> int | Path:
+    """--device-control's value: all digits, a port; otherwise the file the
+    port is written in (one named in digits is given as ./7000)."""
+    return int(text) if text.isdigit() else Path(text)
+
+
 def device_clock(port: Callable[[], int | None]) -> Callable[[], float | None]:
     """The device's time in seconds, as the emulator's control port on this
     machine's loopback, at `port()`, answers it; None where there is no port
@@ -962,9 +984,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--others-json", type=Path, default=Path("/state/stub-others.json"),
                         help="the account's other devices, none emulated, as emu.sh copies them from "
                              "AUTOFLASH_EMU_STUB_OTHERS: a JSON list (Stub.other_item); none if missing")
-    parser.add_argument("--device-control", type=int, metavar="PORT",
+    parser.add_argument("--device-control", metavar="PORT|FILE",
                         help="the emulated device's control port on this machine's loopback, whose time "
-                             "each TLS handshake is timed by (device_clock); the wall's without it")
+                             "each TLS handshake is timed by (device_clock): the port, or the file its "
+                             "emulator writes it in each boot (control_argument); the wall's without it")
     parser.add_argument("--reported-json", type=Path, default=Path("/state/stub-reported.json"),
                         help="what each device has reported, kept as eWeLink keeps its record of it "
                              "(unattended-test.sh keeps it with a device it saves)")
@@ -991,8 +1014,7 @@ def main(argv: list[str] | None = None) -> int:
     Handler.stub = Stub(args.iot_host, args.iot_port, args.hb_interval, device, update, args.iot_domain, others,
                         args.reported_json, args.file_base)
     if args.device_control:
-        port = args.device_control
-        Handler.stub.device_seconds = device_clock(lambda: port)
+        Handler.stub.device_seconds = device_clock(control_port_of(control_argument(args.device_control)))
     servers = listeners(parser, args)
     log(f"stub listening on {args.bind}:{args.port} ({'plaintext' if args.plain else 'TLS'})"
         + (f" and {args.plain_bind}:{args.plain_port} (plaintext)" if args.plain_bind else "")

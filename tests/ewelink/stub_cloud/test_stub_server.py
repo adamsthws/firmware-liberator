@@ -4,6 +4,7 @@ import hashlib
 import json
 import subprocess
 import sys
+import tempfile
 import threading
 import unittest
 import urllib.error
@@ -609,6 +610,27 @@ class HandshakeTimeTests(unittest.TestCase):
         self.assertEqual(stub_server.device_time("ok instructions=99 us=18700000 resets=0"), 18.7)
         for answer in ("ok instructions=99 resets=0", "ok us=abc", "ok us=-5", "", "error"):
             self.assertIsNone(stub_server.device_time(answer), answer)
+
+    def test_the_control_port_is_a_number_or_the_file_it_is_written_in(self):
+        self.assertEqual(stub_server.control_port_of(7000)(), 7000)
+        with tempfile.TemporaryDirectory() as tmp:
+            where = Path(tmp, "control-port")
+            self.assertIsNone(stub_server.control_port_of(where)(), "between boots")
+            where.write_text("4321\n", encoding="utf-8")
+            self.assertEqual(stub_server.control_port_of(where)(), 4321)
+            for content in ("", "up\n", "43x1", "\x00"):
+                where.write_text(content, encoding="utf-8")
+                self.assertIsNone(stub_server.control_port_of(where)(), repr(content))
+
+    def test_the_argument_is_a_port_when_all_digits_and_a_file_otherwise(self):
+        self.assertEqual(stub_server.control_argument("7000"), 7000)
+        self.assertEqual(stub_server.control_argument("/state/control-port"), Path("/state/control-port"))
+        # A file named in digits is told from a port by its path.
+        self.assertEqual(stub_server.control_argument("./7000"), Path("7000"))
+        with tempfile.TemporaryDirectory() as tmp:
+            where = Path(tmp, "7000")
+            where.write_text("4321\n", encoding="utf-8")
+            self.assertEqual(stub_server.control_port_of(stub_server.control_argument(str(where)))(), 4321)
 
     def test_the_devices_clock_is_its_control_ports_status(self):
         import socket
