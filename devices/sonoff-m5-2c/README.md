@@ -26,6 +26,9 @@ on, and cannot be converted; the tool does not offer it.
 | Status LED | GPIO5, inverted |
 | Buttons | GPIO4, GPIO15 |
 
+Readouts sent in show eWeLink's product model `M5-2C` (without a part number
+after it) with the firmware model `ESP32D0-MSW-T5`.
+
 Pins from [ESPHome's page](https://devices.esphome.io/devices/sonoff-m5/).
 Blakadder's template for this firmware's pins was not used, so the Tasmota
 template in [`kinds.py`](../../tools/autoflash/kinds.py) was worked out from

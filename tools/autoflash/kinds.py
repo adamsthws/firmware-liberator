@@ -630,7 +630,7 @@ def _sonoff_m5(gang: int, gpio: tuple[int, ...]) -> Kind:
         name=f"Sonoff M5 {gang}-gang",
         maker="Sonoff",
         short=f"M5-{gang}C",
-        product=re.compile(rf"M5-{gang}C-\d+"),
+        product=re.compile(rf"M5-{gang}C(-\d+)?"),
         stock_model="",
         wrapper_model="FWSWES-E32T5-T5-ESP32D0WDV3",
         tasmota_gpio=gpio,

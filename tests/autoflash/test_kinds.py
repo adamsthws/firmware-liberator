@@ -343,6 +343,18 @@ class M5Tests(unittest.TestCase):
                 gpio = dict(zip(TEMPLATE_GPIOS[kind.chip], kind.tasmota_gpio))
                 self.assertEqual({pin: use for pin, use in gpio.items() if use}, expected)
 
+    def test_the_bare_model_names_match_too_each_its_own_kind_only(self):
+        # A readout arrives with M5-2C, as the account gives it, not M5-2C-120.
+        every = {gang: getattr(kinds, f"SONOFF_M5_{gang}C") for gang in (1, 2, 3)}
+        for gang, kind in every.items():
+            for product in (f"M5-{gang}C", f"M5-{gang}C-86", f"m5-{gang}c-120"):
+                with self.subTest(product):
+                    self.assertIs(kinds.for_account(product, "ESP32D0-MSW-T5", among=kinds.EVERY), kind)
+            self.assertFalse(kind.ready)
+            self.assertIsNone(kinds.for_account(f"M5-{gang}C", ""))
+        self.assertIsNone(kinds.for_account("M5-4C", "", among=kinds.EVERY))
+        self.assertIsNone(kinds.for_account("M5-2C-86W", "", among=kinds.EVERY))
+
 
 class NotReadyYetTests(unittest.TestCase):
     def test_the_tool_turns_them_down_as_any_device_it_does_not_know(self):
