@@ -21,4 +21,4 @@ A Zigbee presence sensor.
 ## For a readout
 
 - **Closest route**: None: a Zigbee device.
-- **Sources**: [Sonoff's help page for the SNZB-06P](https://help.sonoff.tech/docs/snzb-06p)
+- **Sources**: [Sonoff's help page for the SNZB-06P](https://help.sonoff.tech/docs/snzb-06p); [Sonoff's page for the SNZB-06P](https://sonoff.tech/product/gateway-and-sensors/snzb-06p/) (read in a headless browser; it shows a Zigbee 3.0 presence sensor and does not name the chip)

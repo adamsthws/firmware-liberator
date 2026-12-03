@@ -14,15 +14,15 @@ A Wi-Fi LED bulb.
 
 | | |
 |---|---|
-| Chip | not known |
+| Chip | BL602 |
 | Stock model | `BL1-ALL-LED` |
 | Product models | `B02-BL` |
 
-Search results describe the Elektroda thread on a B02-BL-A60 bulb and the teardown of the B05-BL as naming a BL602 module, but neither page would load when checked, so that is not confirmed here. Neither says which firmware model its bulb reported, and the BL in its firmware model, BL1-ALL-LED, may point to a Bouffalo chip.
+An Elektroda forum thread on a B02-BL-A60 bulb, opened and flashed over serial, names a BL602 chip inside its SM-030 module, and gives the firmware file `Sonoff_B02-BL-A60_SM-030_(FWLED-SN0205PWM-LIGHT-BL602L_v1.1.1).bin`, whose name has the BL602L in it. The teardown of the B05-BL flashes its bulb with the BL602 SDK's tools. The thread never mentions the firmware model BL1-ALL-LED, so which firmware model its bulb reported is not known.
 
 ## For a readout
 
-- **Closest route**: None: no route is known for the chip it may have.
+- **Closest route**: None: the tool has no route for the BL602.
 - **Same firmware model as**: [Sonoff B05-BL](../sonoff-b05-bl/README.md).
-- **Not known**: its chip, and whether it is a BL602.
-- **Sources, not read**: [a B05-BL-A60 teardown on Elektroda](https://www.elektroda.com/news/news3930355.html); [an Elektroda forum thread on the B02-BL-A60](https://www.elektroda.com/rtvforum/topic4113306.html)
+- **Not known**: whether every bulb of this firmware model has the BL602.
+- **Sources**: [a B05-BL-A60 teardown on Elektroda](https://www.elektroda.com/news/news3930355.html) (also read as the Polish copy, [topic 3930355](https://www.elektroda.pl/rtvforum/topic3930355.html), [in the Internet Archive](https://web.archive.org/web/20241201230527/https://www.elektroda.pl/rtvforum/topic3930355.html)); [an Elektroda forum thread on the B02-BL-A60](https://www.elektroda.com/rtvforum/topic4113306.html) ([Internet Archive copy](https://web.archive.org/web/20250406032019/https://www.elektroda.com/rtvforum/topic4113306.html)).

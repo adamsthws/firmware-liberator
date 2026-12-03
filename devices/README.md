@@ -100,10 +100,10 @@ read from a name, or "not known", and a status of **Not supported yet**.
 | [Sonoff TH Elite 16A](sonoff-th-elite-16a/README.md) | THR316D | ESP32 |
 | [Sonoff ZBBridge-P](sonoff-zbbridge-p/README.md) | ZBBRIDGE-P | ESP32 |
 | [Sonoff ZBBridge-P R2](sonoff-zbbridge-pr2/README.md) | ZBBRIDGE-PR2 | ESP32-S3 |
-| [Sonoff B02-BL](sonoff-b02-bl/README.md) | B02-BL | not known |
+| [Sonoff B02-BL](sonoff-b02-bl/README.md) | B02-BL | BL602 |
 | [Sonoff B02-F](sonoff-b02-f/README.md) | B02-F | Icomm-Semi SV6166F |
 | [Sonoff B05-B](sonoff-b05-b/README.md) | B05-B | not known |
-| [Sonoff B05-BL](sonoff-b05-bl/README.md) | B05-BL | not known |
+| [Sonoff B05-BL](sonoff-b05-bl/README.md) | B05-BL | BL602 |
 | [Sonoff CAM B1P](sonoff-cam-b1p/README.md) | CAM-B1P | Ingenic T23N |
 | [Sonoff DW2 Wi-Fi](sonoff-dw2-wi-fi-l/README.md) | DW2-WI-FI-L | OPL1000 |
 | [Sonoff L2](sonoff-l2/README.md) | L2 | not known |

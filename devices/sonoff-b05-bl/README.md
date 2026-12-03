@@ -14,15 +14,14 @@ A Wi-Fi LED bulb.
 
 | | |
 |---|---|
-| Chip | not known |
+| Chip | BL602 |
 | Stock model | `BL1-ALL-LED` |
 | Product models | `B05-BL` |
 
-A search result describes a B05-BL-A60 teardown on Elektroda as naming a BL602 module, but the page would not load when checked, so that is not confirmed here.
+The BL602 is inferred, not read from the chip: a B05-BL-A60 teardown on Elektroda flashes the bulb with the tools in the BL602 SDK, so the chip is taken to be that; its second post says the bulb's BP5758D driver "is not enabled for BL602".
 
 ## For a readout
 
-- **Closest route**: None: no route is known for the chip it may have.
+- **Closest route**: None: the tool has no route for the BL602.
 - **Same firmware model as**: [Sonoff B02-BL](../sonoff-b02-bl/README.md).
-- **Not known**: its chip, and whether it is a BL602.
-- **Sources, not read**: [a B05-BL-A60 teardown on Elektroda](https://www.elektroda.com/news/news3930355.html).
+- **Sources**: [a B05-BL-A60 teardown on Elektroda](https://www.elektroda.com/news/news3930355.html) (also read as the Polish copy, [topic 3930355](https://www.elektroda.pl/rtvforum/topic3930355.html), [in the Internet Archive](https://web.archive.org/web/20241201230527/https://www.elektroda.pl/rtvforum/topic3930355.html)).

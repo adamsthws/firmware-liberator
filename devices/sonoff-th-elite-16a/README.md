@@ -18,7 +18,7 @@ A temperature and humidity control switch with a sensor socket and a display, ra
 | Stock model | `SN-ESP32D0-THR3-01` |
 | Product models | `THR316D` |
 
-Sonoff's help page shows the 16 A rating, the display and the sensor interface; it does not name the chip. ESP32 is read from its firmware model, SN-ESP32D0.
+Sonoff's help page shows the 16 A rating, the display and the sensor interface; it does not name the chip. [Sonoff's post on the TH Elite](https://sonoff.tech/blogs/news/th-elite-smart-temperature-and-humidity-control-switch) says the TH Elite (THR316D and THR320D) is based on ESP32, and its firmware model, SN-ESP32D0, agrees.
 
 It reports the same firmware model as the [TH Elite 20A](../sonoff-th-elite/README.md) (THR320D), which the tool tells apart by product model; its relay is wired differently ([`kinds.py`](../../tools/autoflash/kinds.py)).
 
@@ -26,4 +26,4 @@ It reports the same firmware model as the [TH Elite 20A](../sonoff-th-elite/READ
 
 - **Closest route**: The Espressif route, as the [Sonoff MINI Extreme](../sonoff-minir4/README.md) uses it on an ESP32.
 - **Same firmware model as**: [Sonoff TH Elite 20A](../sonoff-th-elite/README.md).
-- **Sources**: [Sonoff's help page for the THR316D and THR320D](https://help.sonoff.tech/docs/thr316-20d)
+- **Sources**: [Sonoff's help page for the THR316D and THR320D](https://help.sonoff.tech/docs/thr316-20d); [Sonoff's post on the TH Elite](https://sonoff.tech/blogs/news/th-elite-smart-temperature-and-humidity-control-switch); [a retailer's page for the THR316D and THR320D](https://openelab.io/products/thr316d-thr320d) (read in a headless browser; it shows the 16 A variant and does not name the chip)

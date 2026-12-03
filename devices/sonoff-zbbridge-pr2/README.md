@@ -24,4 +24,4 @@ Sonoff's help page for it lists the MCU as ESP32-S3 + ESP32-H2. Its firmware mod
 
 - **Closest route**: None yet: the Espressif route has no ESP32-S3 support.
 - **Not known**: what the ESP32-H2 does, and which chip runs its firmware.
-- **Sources**: [Sonoff's help page for the ZBBridge-P R2](https://help.sonoff.tech/docs/zbbridge-pr2)
+- **Sources**: [Sonoff's help page for the ZBBridge-P R2](https://help.sonoff.tech/docs/zbbridge-pr2); [Sonoff's page for the ZBBridge-P R2](https://sonoff.tech/products/sonoff-zigbee-bridge-pro-gen2-smart-home-bridge-zbbridge-pr2) (read in a headless browser; its specification table, rendered in a headless browser, lists the MCU as ESP32-S3 + ESP32-H2, as the help page does)

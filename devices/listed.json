@@ -296,7 +296,7 @@
     "firmware_models": [
       "BL1-ALL-LED"
     ],
-    "chip": "not known",
+    "chip": "BL602",
     "family": "none",
     "what": "A Wi-Fi LED bulb."
   },
@@ -332,7 +332,7 @@
     "firmware_models": [
       "BL1-ALL-LED"
     ],
-    "chip": "not known",
+    "chip": "BL602",
     "family": "none",
     "what": "A Wi-Fi LED bulb."
   },
