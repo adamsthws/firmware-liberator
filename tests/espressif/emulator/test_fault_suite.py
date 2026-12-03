@@ -2550,6 +2550,18 @@ class ScenarioTests(unittest.TestCase):
         self.assertTrue(fs.not_fired(given, {}, True))   # the installer never joined with what it was given
         self.assertFalse(fs.not_fired(given, {"installer_given_wifi": True}, True))
 
+    def test_a_readdress_that_never_happened_is_not_fired(self):
+        """moved_to is noted whenever the device is asked its address, and
+        moved_from only once the router has been told to move it: a device
+        converted with only the first never had its address changed."""
+        sc = fs.Scenario(24, {"id": "x", "route": "sonoff>tasmota", "step": "D4", "fault": "readdress",
+                              "arg": "new", "at": 40}, "/dev/null")
+        for notes in ({}, {"moved_to": "192.0.2.55"}, {"moved_from": "192.0.2.50"},
+                      {"moved_from": "192.0.2.55", "moved_to": "192.0.2.55"},
+                      {"moved_from": "192.0.2.50", "moved_to": "192.0.2.55", "not_applied": ["x"]}):
+            self.assertTrue(fs.not_fired(sc.sc, notes, True), notes)
+        self.assertFalse(fs.not_fired(sc.sc, {"moved_from": "192.0.2.50", "moved_to": "192.0.2.55"}, True))
+
     def test_wifi_given_but_never_joined_with_is_a_failure(self):
         given = {"fault": "ownnet", "arg": "given"}
         self.assertEqual(fs.given_problem(given, {"wifi_given": True}), "FAIL-NOT-JOINED")

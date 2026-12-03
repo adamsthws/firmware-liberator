@@ -2087,13 +2087,7 @@ def given_problem(sc, notes):
 def not_fired(sc, notes, converted):
     """A device converted though its fault never happened proves nothing
     (fault_verdicts.not_fired, by FIRED_NOTE)."""
-    if not converted:
-        return False
-    if sc["fault"] == "readdress":
-        # Moved only once the device asked again and was given the new address.
-        return bool(notes.get("not_applied") or not notes.get("moved_to")
-                    or notes.get("moved_to") == notes.get("moved_from"))
-    return fault_verdicts.not_fired(sc["fault"], sc["arg"], notes, FIRED_NOTE)
+    return bool(converted) and fault_verdicts.not_fired(sc["fault"], sc["arg"], notes, FIRED_NOTE)
 
 
 # -- faults ---------------------------------------------------------------------
