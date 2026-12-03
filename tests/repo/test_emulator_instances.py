@@ -104,11 +104,15 @@ class RefuseTests(unittest.TestCase):
 
     def test_the_last_is_what_the_emulator_scripts_take(self):
         root = Path(__file__).resolve().parents[2]
-        for script in ("tools/espressif/emulator/emu.sh", "tools/beken/emulator/beken-emu.sh",
-                       "tools/espressif/emulator/unattended-test.sh"):
+        # The run scripts take it from emulator-room.sh's instance_number; the
+        # unattended test names its own option, which it passes on to emu.sh.
+        for script in ("tools/repo/emulator-room.sh", "tools/espressif/emulator/unattended-test.sh"):
             text = (root / script).read_text(encoding="utf-8")
             self.assertIn("[1-9][0-9]", text, script)
             self.assertNotIn("[1-9][0-9][0-9]", text, script)
+        for script in ("tools/espressif/emulator/emu.sh", "tools/beken/emulator/beken-emu.sh",
+                       "tools/espressif/emulator/esp8266/esp8266-emu.sh"):
+            self.assertIn('instance_number "$instance"', (root / script).read_text(encoding="utf-8"), script)
         self.assertEqual(emulator_instances.LAST, 99)
 
     def test_a_suite_takes_its_numbers_from_the_first_given(self):

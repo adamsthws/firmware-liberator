@@ -71,12 +71,12 @@ while [ $# -gt 0 ]; do
     --no-firewall) firewall=0 ;;
     --windows) windows=1 ;;
     --no-api) api=0 ;;
-    *) sed -n '2,/^set -euo/{/^#/p;}' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+    *) usage ;;
     esac
     shift
 done
 if [ -n "$instance" ]; then
-    case "$instance" in [1-9]|[1-9][0-9]) ;; *) echo "--instance needs a number, 1-99" >&2; exit 2 ;; esac
+    instance_number "$instance"
     STATE=$STATE-$instance NAME=autoflash-emu-$instance
     PORT=$((8080 + instance)) LINK_PORT=$((7860 + instance))
 fi

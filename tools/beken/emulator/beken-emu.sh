@@ -120,7 +120,6 @@ PUBLIC_DUMP=Sonoff_S61s_EUPlug_WBBK_01P_V1.3.bin
 IMAGE=${AUTOFLASH_BEKENSIM_EMU_IMAGE:-autoflash-bekensim-emu}
 DEVICE=autoflash-beken-emu NETWORK=autoflash-beken-emu STATE=state UI_PORT=8200
 
-usage() { sed -n "2,$(($(grep -n '^set -euo pipefail' "$0" | cut -d: -f1)-1))p" "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 rebuild="" fresh=0 api=1 instance="" security=""
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -136,7 +135,7 @@ while [ $# -gt 0 ]; do
     shift
 done
 if [ -n "$instance" ]; then
-    case "$instance" in [1-9]|[1-9][0-9]) ;; *) echo "--instance needs a number, 1-99" >&2; exit 2 ;; esac
+    instance_number "$instance"
     DEVICE=$DEVICE-$instance NETWORK=$NETWORK-$instance STATE=$STATE-$instance UI_PORT=$((UI_PORT + instance))
 fi
 [ -z "$instance" ] || [ "${1:-}" != test ] || { echo "--instance is not for test: it runs bekensim's tests, no device" >&2; exit 2; }
@@ -165,9 +164,8 @@ settings() {
 
 # Upstream, which publishes the dump in its firmwares/, at the commit
 # tools/bekensim/UPSTREAM pins, as esp8266-emu.sh reads its firmware there.
-pin() { sed -n "s/^$1 //p" "$ROOT/tools/bekensim/UPSTREAM"; }
-UPSTREAM_REPO=$(pin repo)
-UPSTREAM_COMMIT=$(pin commit)
+UPSTREAM_REPO=$(bekensim_pin repo)
+UPSTREAM_COMMIT=$(bekensim_pin commit)
 
 # The image, labelled with the hash of what it is built from
 # (tools/bekensim/image.sh). Its own process, so its lock is let go once the
@@ -202,9 +200,7 @@ container() {
 device_dump() {
     local own=${AUTOFLASH_BEKEN_EMU_FLASH:-}
     if [ -z "$own" ]; then echo "/opt/beken-emulator/firmwares/$PUBLIC_DUMP"; return; fi
-    own=$(realpath "$own")
-    case "$own" in "$ROOT"/*) echo "/work${own#"$ROOT"}" ;;
-        *) echo "$own is outside this checkout: put it under captures/" >&2; exit 2 ;; esac
+    in_checkout "$own"
 }
 
 # The device's network (home_network, emulator-room.sh), named when it is the
@@ -234,9 +230,7 @@ case "${1:-}" in
         shift; settings "$@"; shift $((${#TOOL_SETTINGS[@]} / 2))
         [ -n "${1:-}" ] || { echo "run needs a dump" >&2; exit 2; }
         ensure
-        dump_path=$(realpath "$1"); shift
-        case "$dump_path" in "$ROOT"/*) dump_path="/work${dump_path#"$ROOT"}" ;;
-            *) echo "$dump_path is outside this checkout: put it under captures/" >&2; exit 2 ;; esac
+        dump_path=$(in_checkout "$1") || exit $?; shift
         CONTAINER_OPTIONS=(--entrypoint bekensim)
         container "$dump_path" --with-boot -chip BK7238 --only-uart "$@" ;;
     device)

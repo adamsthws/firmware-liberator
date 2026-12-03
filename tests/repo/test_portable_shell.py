@@ -121,7 +121,7 @@ expect 2 "--fresh is for device" bash "$W/tools/beken/emulator/beken-emu.sh" --f
 expect 2 "wpa2, mixed or wpa3" bash "$W/tools/beken/emulator/beken-emu.sh" --wifi-security open device
 expect 2 "--instance is not for test" bash "$W/tools/beken/emulator/beken-emu.sh" --instance 3 test
 expect 2 "esp8266-emu.sh" bash "$W/tools/espressif/emulator/esp8266/esp8266-emu.sh" --help
-expect 2 "--instance takes 1-99" bash "$W/tools/espressif/emulator/esp8266/esp8266-emu.sh" --instance 0 run
+expect 2 "--instance needs a number, 1-99" bash "$W/tools/espressif/emulator/esp8266/esp8266-emu.sh" --instance 0 run
 expect 2 "--fresh is for device" bash "$W/tools/espressif/emulator/esp8266/esp8266-emu.sh" --fresh run
 expect 2 "image.sh tag" bash "$W/tools/espressif/emulator/image.sh"
 expect 2 "image.sh tag" bash "$W/tools/bekensim/image.sh" bogus
@@ -137,6 +137,9 @@ chmod +x "$T/bin/docker"
 room() { (set -euo pipefail; PATH="$T/bin:$PATH"; . "$W/tools/repo/emulator-room.sh"; "$@"); }
 expect 0 "wpa3" room wifi_security_kind wpa3
 expect 2 "needs a kind" room wifi_security_kind ""
+expect 0 "" room instance_number 99
+expect 2 "needs a number, 1-99" room instance_number 07
+expect 2 "needs a number, 1-99" room instance_number 100
 printf 'MemAvailable: %s kB\n' 2048000 > "$T/meminfo"; echo "0.5 1 1 1/100 1" > "$T/loadavg"
 expect 0 "" env AUTOFLASH_EMULATOR_MEMINFO="$T/meminfo" AUTOFLASH_EMULATOR_LOADAVG="$T/loadavg" \
     bash -c 'set -euo pipefail; . "$0"; wait_for_room 350' "$W/tools/repo/emulator-room.sh"

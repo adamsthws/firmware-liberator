@@ -15,6 +15,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = ROOT / "tools" / "beken" / "emulator" / "beken-emu.sh"
+ROOM = ROOT / "tools" / "repo" / "emulator-room.sh"
 IMAGE_SH = ROOT / "tools" / "bekensim" / "image.sh"
 
 
@@ -43,7 +44,9 @@ class ContainerIsExecedTests(unittest.TestCase):
 @unittest.skipIf(shutil.which("bash") is None, "no bash")
 class DeviceDumpTests(unittest.TestCase):
     def dump(self, own):
-        function = re.search(r"^device_dump\(\) \{.*?^\}", SCRIPT.read_text(encoding="utf-8"), re.S | re.M).group(0)
+        function = "\n".join(
+            re.search(rf"^{name}\(\) \{{.*?^\}}", path.read_text(encoding="utf-8"), re.S | re.M).group(0)
+            for path, name in ((ROOM, "in_checkout"), (SCRIPT, "device_dump")))
         with tempfile.TemporaryDirectory() as tmp:
             root = os.path.realpath(tmp)
             Path(root, "captures").mkdir()
@@ -63,7 +66,7 @@ class DeviceDumpTests(unittest.TestCase):
     def test_one_outside_the_checkout_is_refused(self):
         done = self.dump("/nowhere/device.bin")
         self.assertNotEqual(done.returncode, 0)
-        self.assertIn("outside this checkout", done.stderr)
+        self.assertIn("not under this checkout", done.stderr)
 
 
 def english_locale():

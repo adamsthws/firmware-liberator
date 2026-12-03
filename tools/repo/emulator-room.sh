@@ -6,6 +6,44 @@
 # (every emulator image's script); and by website/scripts/preview.sh,
 # for checkout_files, readable_files and LOCAL_API_IMAGE.
 
+# What the run scripts (emu.sh, beken-emu.sh, esp8266-emu.sh) do alike comes
+# first: usage and the --instance number, the pin of bekensim's upstream, and
+# a path under the checkout as the container sees it. They read ROOT, set by
+# the script that sources this.
+
+# usage [SCRIPT] - SCRIPT's (default: the running script's) header comment, as
+# its help, and exit 2: its lines from the second to the one before
+# `set -euo pipefail`.
+usage() {
+    local script=${1:-$0}
+    sed -n "2,$(($(grep -n '^set -euo pipefail' "$script" | cut -d: -f1)-1))p" "$script" | sed 's/^# \{0,1\}//'
+    exit 2
+}
+
+# instance_number N - exit 2 unless --instance's N is 1-99.
+instance_number() {
+    case "$1" in [1-9]|[1-9][0-9]) ;; *) echo "--instance needs a number, 1-99" >&2; exit 2 ;; esac
+}
+
+# pin_field FILE FIELD - a field of an UPSTREAM file (repo, commit, archive,
+# sha256), its value; empty where it has none.
+pin_field() { sed -n "s/^$2 //p" "$1"; }
+
+# bekensim_pin FIELD - a field of bekensim's UPSTREAM: what the Beken and
+# ESP8266 emulators fetch their firmware by.
+bekensim_pin() { pin_field "$ROOT/tools/bekensim/UPSTREAM" "$1"; }
+
+# in_checkout PATH - PATH as the container sees it (the checkout is /work
+# there); exit 2 for one outside the checkout.
+in_checkout() {
+    local path
+    path=$(python3 -I -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$1")
+    case "$path" in
+        "$ROOT"/*) echo "/work/${path#"$ROOT"/}" ;;
+        *) echo "$1: not under this checkout ($ROOT): put it under captures/" >&2; exit 2 ;;
+    esac
+}
+
 # fetch_published REPO COMMIT DEST PATTERN... - the files a git repository publishes
 # at COMMIT whose paths match the sparse-checkout PATTERNs, into DEST by their
 # names, those already there kept: how an emulator gets firmware others publish,

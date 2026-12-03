@@ -207,7 +207,7 @@ class Esp8266EmuTests(unittest.TestCase):
             with self.subTest(instance=wrong):
                 done = self.emu("--instance", wrong, "run", str(self.flash))
                 self.assertEqual(done.returncode, 2)
-                self.assertIn("--instance takes 1-99", done.stderr)
+                self.assertIn("--instance needs a number, 1-99", done.stderr)
 
     def test_a_flash_outside_the_checkout_or_missing_is_refused(self):
         outside = self.folder / "flash.bin"

@@ -134,10 +134,8 @@ CONTROL_PORT=7000
 TEST_FIRMWARES=(BK7238_Tuya_IHSENO_HAZ_IR_V3_T1-3S_0.0.5.bin BK7231N_Tuya_LSC_GLS_A60_CBLC5_1.6.0.bin
                 OpenBK7252_QIO_1.18.300.bin BK7231T_Tuya_1G_Switch_WB3S-IPEX_1.0.4.bin
                 BK7231Q_Tuya_MOES_Relay_WA2_1.1.3.bin)
-pin() { sed -n "s/^$1 //p" "$ROOT/tools/bekensim/UPSTREAM"; }
 FIRMWARES=$EMU/firmwares
 
-usage() { sed -n "2,$(($(grep -n '^set -euo pipefail' "$0" | cut -d: -f1)-1))p" "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 rebuild="" instance="" fresh=0 security="" api=1
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -155,8 +153,7 @@ while [ $# -gt 0 ]; do
 done
 [ $# -gt 0 ] || usage
 if [ -n "$instance" ]; then
-    [[ $instance =~ ^[0-9]+$ ]] && [ "$instance" -ge 1 ] && [ "$instance" -le 99 ] \
-        || { echo "--instance takes 1-99" >&2; exit 2; }
+    instance_number "$instance"
 fi
 [ "$fresh" = 0 ] || [ "$1" = device ] || { echo "--fresh is for device" >&2; exit 2; }
 [ -z "$security" ] || [ "$1" = device ] || { echo "--wifi-security is for device" >&2; exit 2; }
@@ -173,16 +170,6 @@ NETWORK=${AUTOFLASH_ESP8266_EMU_NETWORK:-$DEVICE}
 # caller's by AUTOFLASH_ESP8266_EMU_NETWORK.
 # shellcheck disable=SC2034  # read by home_network
 NETWORK_VARIABLE=AUTOFLASH_ESP8266_EMU_NETWORK
-
-# A path under this checkout, as the container sees it.
-in_checkout() {
-    local path
-    path=$(python3 -I -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$1")
-    case "$path" in
-        "$ROOT"/*) echo "/work/${path#"$ROOT"/}" ;;
-        *) echo "$1: not under this checkout ($ROOT)" >&2; exit 2 ;;
-    esac
-}
 
 ensure() { "$ROOT/tools/bekensim/image.sh" ensure "$IMAGE" $rebuild; }
 
@@ -202,8 +189,8 @@ test_firmwares() {
     local name missing=()
     for name in ${TEST_FIRMWARES[@]+"${TEST_FIRMWARES[@]}"}; do [ -f "$FIRMWARES/$name" ] || missing+=("/firmwares/$name"); done
     [ ${#missing[@]} -eq 0 ] && return 0
-    echo "Fetching the firmware upstream's suites read from $(pin repo)..." >&2
-    fetch_published "$(pin repo)" "$(pin commit)" "$FIRMWARES" ${missing[@]+"${missing[@]}"}
+    echo "Fetching the firmware upstream's suites read from $(bekensim_pin repo)..." >&2
+    fetch_published "$(bekensim_pin repo)" "$(bekensim_pin commit)" "$FIRMWARES" ${missing[@]+"${missing[@]}"}
 }
 
 # In the image, as your user, this checkout at /work, on no network;

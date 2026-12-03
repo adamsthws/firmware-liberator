@@ -20,6 +20,63 @@ def bash(command, env=None, timeout=60):
                           timeout=timeout, env={**os.environ, **(env or {})})
 
 
+@unittest.skipIf(shutil.which("bash") is None or shutil.which("python3") is None, "no bash or python3")
+class RunScriptHelperTests(unittest.TestCase):
+    """What emu.sh, beken-emu.sh and esp8266-emu.sh share of their own."""
+
+    def test_a_path_under_the_checkout_is_told_as_the_container_sees_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = os.path.realpath(tmp)
+            done = bash(f"ROOT={root}; in_checkout {root}/captures/x.bin")
+        self.assertEqual((done.returncode, done.stdout.strip()), (0, "/work/captures/x.bin"), done.stderr)
+
+    def test_one_outside_it_is_refused(self):
+        done = bash("ROOT=/checkout; in_checkout /nowhere/x.bin")
+        self.assertEqual(done.returncode, 2)
+        self.assertIn("not under this checkout", done.stderr)
+
+    def test_a_path_beside_the_checkout_or_a_link_out_of_it_is_outside_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(os.path.realpath(tmp), "checkout")
+            (root / "captures").mkdir(parents=True)
+            beside = root.parent / "checkout-evil"
+            beside.mkdir()
+            (beside / "x.bin").write_text("x\n", encoding="utf-8")
+            (root / "captures" / "out").symlink_to(beside)
+            for path in (beside / "x.bin", root / "captures" / "out" / "x.bin", root / ".." / "checkout-evil" / "x.bin"):
+                with self.subTest(path=str(path.relative_to(root.parent))):
+                    done = bash(f"ROOT={root}; in_checkout {path}")
+                    self.assertEqual(done.returncode, 2, done.stdout)
+                    self.assertIn("not under this checkout", done.stderr)
+            # And the checkout itself, with nothing under it, is not a file in it.
+            self.assertEqual(bash(f"ROOT={root}; in_checkout {root}").returncode, 2)
+
+    def test_an_instance_is_one_to_ninety_nine(self):
+        for number, ok in (("1", True), ("99", True), ("0", False), ("100", False), ("07", False), ("x", False)):
+            with self.subTest(number=number):
+                done = bash(f"instance_number {number}")
+                self.assertEqual(done.returncode, 0 if ok else 2, done.stderr)
+
+    def test_the_pin_is_a_field_of_bekensims_upstream(self):
+        done = bash(f"ROOT={ROOT}; bekensim_pin commit")
+        self.assertRegex(done.stdout.strip(), r"^[0-9a-f]{40}$")
+
+    def test_a_pin_field_is_its_value_and_empty_where_the_file_has_none(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pin = Path(tmp, "UPSTREAM")
+            pin.write_text("# commit not this\nrepo https://example.invalid/x.git\ncommit abc\n", encoding="utf-8")
+            self.assertEqual(bash(f"pin_field {pin} repo").stdout, "https://example.invalid/x.git\n")
+            self.assertEqual(bash(f"pin_field {pin} commit").stdout, "abc\n")
+            self.assertEqual(bash(f"pin_field {pin} sha256").stdout, "")
+
+    def test_usage_is_the_scripts_header_and_exits_2(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp, "run.sh")
+            script.write_text("#!/bin/bash\n# Does a thing.\n#   run.sh go\nset -euo pipefail\necho no\n", encoding="utf-8")
+            done = bash(f"usage {script}")
+            self.assertEqual((done.returncode, done.stdout), (2, "Does a thing.\n  run.sh go\n"))
+
+
 @unittest.skipIf(shutil.which("bash") is None or shutil.which("git") is None, "no bash or git")
 class CopyCheckoutTests(unittest.TestCase):
     def setUp(self):

@@ -76,11 +76,10 @@ IMAGE_ARCHIVE_AS=${IMAGE_ARCHIVE_AS:-upstream.tar.xz}
 overridden() { local name="${IMAGE_ENV}_$1"; echo "${!name:-}"; }
 PUBLISHED=$(overridden PUBLISHED); PUBLISHED=${PUBLISHED:-$IMAGE_PUBLISHED}
 
-pin() { sed -n "s/^$1 //p" "$IMAGE_UPSTREAM"; }
-UPSTREAM_REPO=$(pin repo)
-UPSTREAM_COMMIT=$(pin commit)
-ARCHIVE=$(pin archive)
-ARCHIVE_SHA256=$(pin sha256)
+UPSTREAM_REPO=$(pin_field "$IMAGE_UPSTREAM" repo)
+UPSTREAM_COMMIT=$(pin_field "$IMAGE_UPSTREAM" commit)
+ARCHIVE=$(pin_field "$IMAGE_UPSTREAM" archive)
+ARCHIVE_SHA256=$(pin_field "$IMAGE_UPSTREAM" sha256)
 # repo and commit are enough to make the archive (source) or to move the pin
 # to one made by hand (pin), which write in the other two; everything else
 # needs all four.
@@ -238,6 +237,5 @@ case "${1:-}" in
         if [ "${IMAGE_ARCHIVE_BY_HAND:-}" = 1 ] && [ "$1" = pin ]; then pin_by_hand "${2:-}" "${3:-}"
         elif [ "${IMAGE_ARCHIVE_BY_HAND:-}" != 1 ] && [ "$1" = source ]; then source_archive "${2:-}"
         else echo "$1 is not how this image's pin moves" >&2; exit 2; fi ;;
-    *) sed -n "2,$(($(grep -n '^set -euo pipefail' "${BASH_SOURCE[0]}" | cut -d: -f1)-1))p" "${BASH_SOURCE[0]}" \
-           | sed 's/^# \{0,1\}//'; exit 2 ;;
+    *) usage "${BASH_SOURCE[0]}" ;;
 esac
