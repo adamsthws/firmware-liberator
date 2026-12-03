@@ -12,7 +12,7 @@ from unittest import mock
 from tools.autoflash import kinds
 from tools.autoflash.routes import esp8266
 from tools.espressif.emulator.esp8266 import check, flash
-from tools.repo import emulator_instances
+from tools.repo import emulator_instances, fault_verdicts
 
 
 class WaysTests(unittest.TestCase):
@@ -47,6 +47,12 @@ class WaysTests(unittest.TestCase):
 
     def test_the_s20_has_no_meter_to_confirm(self):
         self.assertIsNone(check.meter_demand({}, "tasmota"))
+        # Though its kind is not ready yet, a run's record naming it is known.
+        self.assertFalse(kinds.SONOFF_S20.ready)
+        self.assertIsNone(check.meter_demand({"inputs": {"device_kind": kinds.SONOFF_S20.key}}, "tasmota"))
+        for kind in kinds.EVERY:
+            self.assertEqual(check.meter_demand({"inputs": {"device_kind": kind.key}}, "tasmota"),
+                             fault_verdicts.meter_demand(kind, "tasmota"), kind.key)
 
     def test_its_button_and_relay_are_its_templates(self):
         self.assertEqual(check.board_inputs(kinds.SONOFF_S20), {"buttons": (0,), "switches": ()})

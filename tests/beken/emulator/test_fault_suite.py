@@ -353,13 +353,17 @@ class EndChecksTests(unittest.TestCase):
         self.assertEqual(self.result("True", relay=unchanged, kind="sonoff-s61")["verdict"], "FAIL-CHECKS")
 
     def test_the_meter_is_demanded_as_the_kind_run_says(self):
-        for kind in fault_suite.kinds.ALL:
+        for kind in fault_suite.kinds.EVERY:   # a kind not ready yet too
             for firmware in ("openbeken", "esphome", "sonoff"):
                 self.assertEqual(fault_suite.meter_demand({"inputs": {"device_kind": kind.key}}, firmware),
                                  fault_verdicts.meter_demand(kind, firmware), kind.key)
         self.assertEqual(fault_suite.meter_demand({"inputs": {"device_kind": "sonoff-s61"}}, "openbeken"),
                          fault_verdicts.CONFIRMS)
         self.assertIsNone(fault_suite.meter_demand({"inputs": {"device_kind": "sonoff-basic-1gs"}}, "esphome"))
+        # A kind not ready yet is known to the run's record all the same: the
+        # S20's, with no meter, is not held to the S61's.
+        self.assertFalse(fault_suite.kinds.SONOFF_S20.ready)
+        self.assertIsNone(fault_suite.meter_demand({"inputs": {"device_kind": "sonoff-s20"}}, "esphome"))
         # A run that stopped before it knew the kind: held to the S61's meter.
         self.assertEqual(fault_suite.meter_demand({}, "esphome"), fault_verdicts.CONFIRMS)
         self.assertEqual(fault_suite.meter_demand({"inputs": {}}, "esphome"), fault_verdicts.CONFIRMS)

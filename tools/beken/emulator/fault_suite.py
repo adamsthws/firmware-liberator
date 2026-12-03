@@ -608,11 +608,9 @@ def route_after(route: str, switched: bool) -> str:
 
 def meter_demand(state: dict, firmware: str) -> str | None:
     """What the end-of-run checks of a run to `firmware` must find of the meter
-    (fault_verdicts.meter_demand), by the kind a run's record
-    (autoflash-state.json) says it converted, the suite's device's where it
-    gives none."""
-    kind = kinds.by_key((state.get("inputs") or {}).get("device_kind"))
-    return fault_verdicts.meter_demand(kind or STATS_DEVICE, firmware)
+    (fault_verdicts.run_meter_demand), the suite's device's where the run's
+    record gives no kind."""
+    return fault_verdicts.run_meter_demand(state, firmware, STATS_DEVICE)
 
 
 class Instance:
