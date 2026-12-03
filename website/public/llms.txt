@@ -20,6 +20,42 @@ You start it by pasting one line into a terminal; the front page has the line fo
 - [Sonoff M5 2-gang](https://firmwareliberator.com/devices/sonoff-m5-2c): Not supported yet. A wall switch: model M5-2C, not the Matter version, whose part number ends in W.
 - [Sonoff M5 3-gang](https://firmwareliberator.com/devices/sonoff-m5-3c): Not supported yet. A wall switch: model M5-3C, not the Matter version, whose part number ends in W.
 - [Sonoff S20](https://firmwareliberator.com/devices/sonoff-s20): Readout wanted. A smart plug on an ESP8266: model S20, its Sonoff firmware PSA-B01-GL.
+- [Sonoff 4CH Pro R3](https://firmwareliberator.com/devices/sonoff-4chpror3): Not supported yet. A Wi-Fi switch; SonoffLAN lists the 4CH Pro as a 4-channel device, and the R3 is taken to be one by its name.
+- [Sonoff BASIC2](https://firmwareliberator.com/devices/sonoff-basic2): Not supported yet. A one-channel device that SonoffLAN's device list names Basic2, apart from the BASICR2; how the two differ is not known.
+- [Sonoff BASICR2](https://firmwareliberator.com/devices/sonoff-basicr2): Not supported yet. An inline Wi-Fi switch with one relay and no 433 MHz receiver.
+- [Sonoff Dual R2](https://firmwareliberator.com/devices/sonoff-dualr2): Not supported yet. A Wi-Fi switch with, going by its name, 2 channels.
+- [Sonoff G1](https://firmwareliberator.com/devices/sonoff-g1): Not supported yet. A power switch controlled over a GSM/GPRS network.
+- [Sonoff iFan02](https://firmwareliberator.com/devices/sonoff-ifan02): Not supported yet. A fan and light controller.
+- [Sonoff MINI](https://firmwareliberator.com/devices/sonoff-mini): Not supported yet. A small in-wall Wi-Fi switch.
+- [Sonoff POW](https://firmwareliberator.com/devices/sonoff-pow): Not supported yet. A Wi-Fi switch with a power meter.
+- [Sonoff PS-16](https://firmwareliberator.com/devices/sonoff-ps-16): Not supported yet. A 16 A Wi-Fi smart plug.
+- [Sonoff RF Bridge 433](https://firmwareliberator.com/devices/sonoff-rfbridge433): Not supported yet. A bridge between Wi-Fi and 433 MHz radio remotes and sensors.
+- [Sonoff S26](https://firmwareliberator.com/devices/sonoff-s26): Not supported yet. A Wi-Fi smart socket.
+- [Sonoff S26R2](https://firmwareliberator.com/devices/sonoff-s26r2): Not supported yet. A Wi-Fi smart socket, named S26R2 in eWeLink.
+- [Sonoff S55](https://firmwareliberator.com/devices/sonoff-s55r1): Not supported yet. A weatherproof (IP55) outdoor smart socket.
+- [Sonoff SV](https://firmwareliberator.com/devices/sonoff-sv): Not supported yet. A switch that Tasmota's page describes as almost the same as the Basic R1, with DC power and more pins.
+- [Sonoff TH16 R2](https://firmwareliberator.com/devices/sonoff-th16r2): Not supported yet. A Wi-Fi switch of the TH16 range, which takes a temperature or humidity sensor.
+- [Sonoff TX 1-gang](https://firmwareliberator.com/devices/sonoff-tx1c): Not supported yet. A wall switch with, going by its name, 1 gang; no source seen lists the model.
+- [Sonoff TX 2-gang](https://firmwareliberator.com/devices/sonoff-tx2c): Not supported yet. A wall switch with, going by its name, 2 gangs; no source seen lists the model.
+- [Sonoff MINI-2GS](https://firmwareliberator.com/devices/sonoff-mini-2gs): Not supported yet. A 2-channel Wi-Fi switch with Matter, sold as the MINI DUO.
+- [Sonoff MINI Extreme Matter](https://firmwareliberator.com/devices/sonoff-minir4m): Not supported yet. The Matter version of the MINI Extreme.
+- [Sonoff POW Elite 20A](https://firmwareliberator.com/devices/sonoff-pow-elite-20a): Not supported yet. A power meter and switch with a display, rated 20 A.
+- [Sonoff POWR316](https://firmwareliberator.com/devices/sonoff-powr316): Not supported yet. A 16 A switch with a power meter.
+- [Sonoff TH Elite 16A](https://firmwareliberator.com/devices/sonoff-th-elite-16a): Not supported yet. A temperature and humidity control switch with a sensor socket and a display, rated 16 A.
+- [Sonoff ZBBridge-P](https://firmwareliberator.com/devices/sonoff-zbbridge-p): Not supported yet. A Zigbee gateway, the Zigbee Bridge Pro.
+- [Sonoff ZBBridge-P R2](https://firmwareliberator.com/devices/sonoff-zbbridge-pr2): Not supported yet. A Zigbee gateway, the second version of the Zigbee Bridge Pro.
+- [Sonoff B02-BL](https://firmwareliberator.com/devices/sonoff-b02-bl): Not supported yet. A Wi-Fi LED bulb.
+- [Sonoff B02-F](https://firmwareliberator.com/devices/sonoff-b02-f): Not supported yet. A Wi-Fi LED bulb.
+- [Sonoff B05-B](https://firmwareliberator.com/devices/sonoff-b05-b): Not supported yet. A Wi-Fi LED bulb.
+- [Sonoff B05-BL](https://firmwareliberator.com/devices/sonoff-b05-bl): Not supported yet. A Wi-Fi LED bulb.
+- [Sonoff CAM B1P](https://firmwareliberator.com/devices/sonoff-cam-b1p): Not supported yet. An outdoor security camera.
+- [Sonoff DW2 Wi-Fi](https://firmwareliberator.com/devices/sonoff-dw2-wi-fi-l): Not supported yet. A battery-powered door and window sensor.
+- [Sonoff L2](https://firmwareliberator.com/devices/sonoff-l2): Not supported yet. An LED light strip; ITEAD's page for the L2 (the maker of Sonoff) rates its strip IP65 (waterproof), and this model is taken to be that product by its name.
+- [Sonoff MICRO](https://firmwareliberator.com/devices/sonoff-micro): Not supported yet. A 5 V USB-powered Wi-Fi smart adapter.
+- [Sonoff MICRO CFH](https://firmwareliberator.com/devices/sonoff-micro-cfh): Not supported yet. A device whose product model resembles the MICRO's; what it is is not known.
+- [Sonoff SNZB-02D](https://firmwareliberator.com/devices/sonoff-snzb-02d): Not supported yet. A battery-powered Zigbee temperature and humidity sensor.
+- [Sonoff SNZB-06P](https://firmwareliberator.com/devices/sonoff-snzb-06p): Not supported yet. A Zigbee presence sensor.
+- [Sonoff TRVZB](https://firmwareliberator.com/devices/sonoff-trvzb): Not supported yet. A battery-powered Zigbee radiator valve.
 
 ## Start here
 

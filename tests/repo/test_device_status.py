@@ -9,6 +9,7 @@ from urllib.parse import quote
 
 from tests.autoflash.test_kinds import NO_ESPHOME_YET
 from tools.autoflash import kinds
+from tools.repo import listed_devices
 
 ROOT = Path(__file__).resolve().parents[2]
 # A badge file as GitHub serves it from main: what a badge shows once pushed.
@@ -18,17 +19,17 @@ ANY_BADGE = re.compile(r"img\.shields\.io/endpoint\?url=" + re.escape(quote(RAW.
                        + r"([a-z0-9-]+)\.json")
 
 
-def badge(kind: kinds.Kind, link: str) -> str:
-    """The Markdown of `kind`'s status badge, linked to `link`."""
-    url = f"https://img.shields.io/endpoint?url={quote(RAW.format(kind.key), safe='')}"
+def badge(key: str, link: str) -> str:
+    """The Markdown of the status badge of the device `key`, linked to `link`."""
+    url = f"https://img.shields.io/endpoint?url={quote(RAW.format(key), safe='')}"
     return f"[![Status]({url})]({link})"
 
 
 class StatusFileTests(unittest.TestCase):
-    def test_every_kind_has_a_status_and_nothing_else_has_one(self):
-        listed = json.loads(kinds.STATUS_FILE.read_text(encoding="utf-8"))
-        self.assertEqual(set(listed), {kind.key for kind in kinds.EVERY})
-        for key, status in listed.items():
+    def test_every_kind_and_listed_device_has_a_status_and_nothing_else_has_one(self):
+        said = json.loads(kinds.STATUS_FILE.read_text(encoding="utf-8"))
+        self.assertEqual(set(said), {kind.key for kind in kinds.EVERY} | set(listed_devices.load()))
+        for key, status in said.items():
             self.assertIn(status, {status.value for status in kinds.Status}, key)
 
     def test_a_kind_with_none_is_not_converted(self):
@@ -73,7 +74,7 @@ class BadgeTests(unittest.TestCase):
                 lines = [line for line in text.splitlines() if line.strip()]
                 self.assertTrue(lines[0].startswith("# "))
                 self.assertEqual(lines[1], "## Status")
-                self.assertEqual(lines[2], badge(kind, "README.md"))
+                self.assertEqual(lines[2], badge(kind.key, "README.md"))
                 self.assertEqual(set(ANY_BADGE.findall(text)), {kind.key}, "another device's status")
 
     def test_the_readme_lists_every_device_in_one_table_with_its_badge(self):
@@ -82,22 +83,28 @@ class BadgeTests(unittest.TestCase):
         self.assertTrue(numbers, "the README has no table of devices")
         self.assertEqual(numbers, list(range(numbers[0], numbers[-1] + 1)), "the devices are in more than one table")
         rows = [lines[number] for number in numbers]
+        listed = listed_devices.load()
         self.assertEqual(sorted(key for line in rows for key in ANY_BADGE.findall(line)),
-                         sorted(kind.key for kind in kinds.EVERY))
+                         sorted([kind.key for kind in kinds.EVERY] + list(listed)))
         for kind in kinds.EVERY:
             with self.subTest(kind=kind.key):
                 link = f"{kind.folder}/README.md"
-                expected = f"| {badge(kind, link)} | [{kind.name}]({link}) |"
+                expected = f"| {badge(kind.key, link)} | [{kind.name}]({link}) |"
                 self.assertTrue(any(line.startswith(expected) for line in rows), expected)
+        # The listed devices follow the others, in listed.json's order.
+        after = rows[len(kinds.EVERY):]
+        self.assertEqual(after, [f"| {badge(device.key, f'{kinds.device_folder(device.key)}/README.md')} | "
+                                 f"[{device.name}]({kinds.device_folder(device.key)}/README.md) | {device.models} |"
+                                 for device in listed.values()])
 
-    def test_each_badge_file_says_its_kinds_status_in_its_colour(self):
+    def test_each_badge_file_says_its_devices_status_in_its_colour(self):
         from tools.repo import device_status
         self.assertEqual(device_status.stale(), [], "run python3 tools/repo/device_status.py")
-        for kind in kinds.EVERY:
-            with self.subTest(kind=kind.key):
-                shown = json.loads((device_status.BADGES / f"{kind.key}.json").read_text(encoding="utf-8"))
+        for key, status in kinds.STATUSES.items():
+            with self.subTest(device=key):
+                shown = json.loads((device_status.BADGES / f"{key}.json").read_text(encoding="utf-8"))
                 self.assertEqual((shown["label"], shown["message"], shown["color"]),
-                                 ("Status", kind.status.label, kind.status.colour))
+                                 ("Status", status.label, status.colour))
 
     def test_each_status_has_its_own_colour(self):
         self.assertEqual(len({status.colour for status in kinds.Status}), len(kinds.Status))

@@ -541,6 +541,9 @@ check.
   nothing was written - instead of "not converted yet".
 - The S61's row in the device list now names its S61STPB and S60TPG-M models,
   which the tool already took for an S61 by its firmware model.
+- The device list names every named Sonoff product seen in readouts and on
+  eWeLink accounts, each with a page of what is known of it and a "Not supported yet"
+  status: the tool treats them as it does any device it does not know.
 
 ## 3.3.0
 

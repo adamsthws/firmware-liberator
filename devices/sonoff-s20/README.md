@@ -59,6 +59,9 @@ started by Sonoff's boot.bin rather than a partition table
 Pins from Tasmota's own Sonoff S2X module, which the Tasmota template in
 [`kinds.py`](../../tools/autoflash/kinds.py) follows.
 
+Readouts sent in show a device with the product model `SONOFF` and the
+firmware model `ITA-GZ1-GL`, which the S20's firmware also names.
+
 ## Files
 
 - **Tasmota**: the official release, given the template in

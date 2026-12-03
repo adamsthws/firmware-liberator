@@ -1,0 +1,27 @@
+# Sonoff MINI-2GS
+
+## Status
+
+[![Status](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fadamsthws%2Ffirmware-liberator%2Fmain%2Fdevices%2Fstatus%2Fsonoff-mini-2gs.json)](README.md)
+
+## Where it stops
+
+Not worked on yet ([what that means for a listed device](../README.md#devices-listed-without-a-kind)).
+
+## The device
+
+A 2-channel Wi-Fi switch with Matter, sold as the MINI DUO.
+
+| | |
+|---|---|
+| Chip | ESP32-C3 |
+| Stock model | `SN-ESP32C3X-MINI2GS-01` |
+| Product models | `MINI-2GS` |
+
+Its firmware model names an ESP32-C3, which is read from the name only. A Matter device has been locked before ([locked devices](../../docs/espressif-research.md#locked-devices)).
+
+## For a readout
+
+- **Closest route**: The Espressif route, as the [Sonoff BASICR4](../sonoff-basicr4/README.md) uses it on an ESP32-C3, if that is its chip.
+- **Not known**: its chip, and whether it is locked; what `C3X` in its firmware model means.
+- **Sources**: [a retailer's page for the MINI-2GS](https://openelab.io/nl/products/mini-2gs).

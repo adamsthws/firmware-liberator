@@ -41,6 +41,12 @@ for you, what a run tells you, and what to do when it does not boot.
   `devices/`, with its status `readout-wanted` or `not-supported`, and
   [devices/README.md](../devices/README.md) says what is holding it up. The
   tool then turns it down.
+- **A device seen but not yet worked on** is not a kind. It has a page, a
+  README row and a website line, each held by a test to its entry in
+  [`devices/listed.json`](../devices/listed.json), and its status
+  `not-supported`. Adding its kind (the step that adds the kind, in the steps for an
+  [Espressif](#the-steps-espressif) or a [Beken](#the-steps-beken) device) is
+  what takes it out of that file; `tests/repo/test_listed_devices.py` fails on a device in both.
 
 ### Its status
 

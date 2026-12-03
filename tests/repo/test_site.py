@@ -8,21 +8,27 @@ import unittest
 from pathlib import Path
 
 from tools.autoflash import kinds, routes
+from tools.repo import listed_devices
 from tools.repo.github_settings import REPOSITORY, WEBSITE
 
 ROOT = Path(__file__).resolve().parents[2]
 LLMS = ROOT / "website/public/llms.txt"
 
 
-def llms_device_line(kind: kinds.Kind) -> str:
-    """How llms.txt's line for `kind` starts: its name and page, its status
-    (devices/status.json), and for one the tool converts, what to (its chip
-    family's firmwares). What the device is follows, in words of its own."""
-    line = f"- [{kind.name}]({WEBSITE}{kind.folder}): {kind.status.label}."
-    if kind.ready:
-        offered = [label for name, label in routes.FAMILIES[kind.family].FIRMWARES.items() if name != "sonoff"]
+def llms_line_start(name: str, folder: str, status: kinds.Status, family: str | None = None) -> str:
+    """How llms.txt's line for a device starts: its name and page, its status
+    (devices/status.json), and for one the tool converts (it gives its chip
+    family), what to (that family's firmwares). What the device is follows, in
+    words of its own."""
+    line = f"- [{name}]({WEBSITE}{folder}): {status.label}."
+    if family:
+        offered = [label for name, label in routes.FAMILIES[family].FIRMWARES.items() if name != "sonoff"]
         line += f" Converts to {' or '.join(offered)}."
     return line + " "
+
+
+def llms_device_line(kind: kinds.Kind) -> str:
+    return llms_line_start(kind.name, kind.folder, kind.status, kind.family if kind.ready else None)
 
 
 class SiteTests(unittest.TestCase):
@@ -93,9 +99,17 @@ class LlmsTxtTests(unittest.TestCase):
         section = LLMS.read_text(encoding="utf-8").split("\n## Devices\n", 1)[1].split("\n## ", 1)[0]
         return [line for line in section.splitlines() if line.startswith("- ")]
 
-    def test_it_lists_every_device_once_in_the_tools_order(self):
+    def test_it_lists_every_device_once_in_the_tools_order_and_then_the_listed_ones(self):
         names = [re.match(r"- \[([^\]]+)\]", line).group(1) for line in self.devices()]
-        self.assertEqual(names, [kind.name for kind in kinds.EVERY])
+        self.assertEqual(names, [kind.name for kind in kinds.EVERY]
+                         + [device.name for device in listed_devices.load().values()])
+
+    def test_each_listed_devices_line_says_its_page_status_and_what_it_is(self):
+        lines = self.devices()[len(kinds.EVERY):]
+        for device, line in zip(listed_devices.load().values(), lines):
+            with self.subTest(device=device.key):
+                self.assertEqual(line, llms_line_start(device.name, kinds.device_folder(device.key), kinds.Status.NOT_SUPPORTED)
+                                 + device.what)
 
     def test_each_devices_line_says_its_page_status_and_firmware(self):
         lines = self.devices()

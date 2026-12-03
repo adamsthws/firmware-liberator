@@ -24,15 +24,15 @@ from tools.autoflash import kinds  # noqa: E402
 BADGES = ROOT / "devices" / "status"
 
 
-def badge(kind: kinds.Kind) -> str:
-    """The badge file's text for `kind`, as shields.io's endpoint badge reads it."""
-    return json.dumps({"schemaVersion": 1, "label": "Status", "message": kind.status.label,
-                       "color": kind.status.colour}, indent=2) + "\n"
+def badge(status: kinds.Status) -> str:
+    """The badge file's text for `status`, as shields.io's endpoint badge reads it."""
+    return json.dumps({"schemaVersion": 1, "label": "Status", "message": status.label,
+                       "color": status.colour}, indent=2) + "\n"
 
 
 def stale() -> list[Path]:
-    """The badge files that are missing or say something else, and those of no kind."""
-    wanted = {BADGES / f"{kind.key}.json": badge(kind) for kind in kinds.EVERY}
+    """The badge files that are missing or say something else, and those of no device."""
+    wanted = {BADGES / f"{key}.json": badge(status) for key, status in kinds.STATUSES.items()}
     found = [path for path, text in wanted.items()
              if not path.exists() or path.read_text(encoding="utf-8") != text]
     return found + [path for path in BADGES.glob("*.json") if path not in wanted]
@@ -40,12 +40,12 @@ def stale() -> list[Path]:
 
 def main() -> int:
     BADGES.mkdir(exist_ok=True)
-    for kind in kinds.EVERY:
-        (BADGES / f"{kind.key}.json").write_text(badge(kind), encoding="utf-8")
+    for key, status in kinds.STATUSES.items():
+        (BADGES / f"{key}.json").write_text(badge(status), encoding="utf-8")
     for path in BADGES.glob("*.json"):
-        if path.stem not in {kind.key for kind in kinds.EVERY}:
+        if path.stem not in kinds.STATUSES:
             path.unlink()
-    print(f"Badges written to {BADGES.relative_to(ROOT)}/ for {len(kinds.EVERY)} devices.")
+    print(f"Badges written to {BADGES.relative_to(ROOT)}/ for {len(kinds.STATUSES)} devices.")
     return 0
 
 

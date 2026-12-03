@@ -27,6 +27,92 @@ None has published firmware, and none has been converted for real.
 | [M5 1-gang](sonoff-m5-1c/README.md), [2-gang](sonoff-m5-2c/README.md), [3-gang](sonoff-m5-3c/README.md) | Not supported yet | It goes quiet, and never starts its Wi-Fi | A whole dump of one that is not the locked Matter version |
 | [S20](sonoff-s20/README.md) | Readout wanted | Sonoff's 3.8.2 installs the installer, sent through eWeLink; it backs the flash up and writes Tasmota or ESPHome, and puts Sonoff's firmware back from that backup; a readout puts the installer beside Sonoff's firmware and restarts into it ([where it stops](sonoff-s20/README.md#where-it-stops)) | A real S20 read out, then converted |
 
+## Devices listed without a kind
+
+These devices were seen in readouts and on eWeLink accounts, and nothing has
+been worked out for them: no one has worked on them yet. Every named product
+seen has a page of what is known of it, each claim with its source, marked as
+read from a name, or "not known", and a status of **Not supported yet**.
+
+- **What the tool does with one.** It treats it as it does any device it does
+  not know: it turns a conversion down, and a [readout](../docs/readouts.md)
+  of it sends only what Sonoff's firmware and eWeLink report.
+- **What a page holds.** What the device is, its chip (or that it is not
+  known), the firmware and product models it reports, the closest route
+  and the devices that report the same firmware model, and what is not known.
+  A page says only what a source or a readout shows. Every page leaves
+  its firmware's name, its flash contents and layout, and its pins and wiring
+  unknown, as no flash has been read from the device; none is guessed.
+- **Where each is written down.** [`listed.json`](listed.json) holds each
+  device's models, chip, route family and what it is
+  ([`tools/repo/listed_devices.py`](../tools/repo/listed_devices.py) says how
+  each is chosen); a test holds its page, its row in the table below and in
+  [the main README](../README.md), and its line on the website to that file.
+- **Working on one.** It gets a kind in [`kinds.py`](../tools/autoflash/kinds.py)
+  and leaves `listed.json` ([how](../docs/adding-a-device.md)).
+- **Not matched to a product.** Two product models seen are not product
+  names, so they have no page: `SONOFF`, which readouts show with the firmware
+  model `ITA-GZ1-GL` (the [S20's page](sonoff-s20/README.md) notes it), and
+  `0185`, shown with `PSF-B01-GL`. `FWSW-0185` is the firmware build of both
+  the Basic R2 and the S26R2 ([the Espressif research](../docs/espressif-research.md#learning-the-firmware-name)),
+  so which device shows that name is not known. A readout or an account that shows
+  either name is not matched to a product.
+- **The chip and the closest route.** A page's chip is the one a source
+  names, or "not known". The route is the one for that chip, as
+  [`listed_devices.py`](../tools/repo/listed_devices.py) derives it, and an
+  ESP8285 counts as an ESP8266, as Espressif lists it in its
+  [ESP8266 series](https://www.espressif.com/en/products/socs/esp8285). Where
+  the chip is not known, the route follows the module its firmware model
+  names, when that is a PSF-, PSA- or PSC- module. That is an assumption: ESP
+  chips are shown on the PSF-B01-GL and PSF-B04-GL modules (their datasheets,
+  listed on the pages) and on the S20's PSA-B01-GL
+  ([the S20's page](sonoff-s20/README.md)), and the other names of these three
+  kinds are taken to be ESP modules from their names alone. A page gives the
+  chip of a PSF-B01 or PSF-B04 device as the one in that datasheet.
+  Whether the route fits a device is not known until a readout shows its flash.
+- **Zigbee devices.** The chip of a device whose firmware model has `MG22` is
+  read from that name as an EFR32MG22. Zigbee devices connect through a hub,
+  not Wi-Fi, and this tool reaches devices over Wi-Fi, so it cannot reach them.
+
+| Device | Models | Chip |
+|---|---|---|
+| [Sonoff 4CH Pro R3](sonoff-4chpror3/README.md) | 4CHPROR3 | ESP8285 |
+| [Sonoff BASIC2](sonoff-basic2/README.md) | BASIC2 | ESP8285 |
+| [Sonoff BASICR2](sonoff-basicr2/README.md) | BASICR2 | ESP8285 |
+| [Sonoff Dual R2](sonoff-dualr2/README.md) | DUALR2 | ESP8285 |
+| [Sonoff G1](sonoff-g1/README.md) | G1 | not known |
+| [Sonoff iFan02](sonoff-ifan02/README.md) | IFAN02 | ESP8285 |
+| [Sonoff MINI](sonoff-mini/README.md) | MINI | not known |
+| [Sonoff POW](sonoff-pow/README.md) | POW | not known |
+| [Sonoff PS-16](sonoff-ps-16/README.md) | PS-16 | ESP8285 |
+| [Sonoff RF Bridge 433](sonoff-rfbridge433/README.md) | RFBRIDGE433 | ESP8285 |
+| [Sonoff S26](sonoff-s26/README.md) | S26, S26R1 | ESP8266 |
+| [Sonoff S26R2](sonoff-s26r2/README.md) | S26R2 | ESP8285 |
+| [Sonoff S55](sonoff-s55r1/README.md) | S55R1 | ESP8285 |
+| [Sonoff SV](sonoff-sv/README.md) | SV | ESP8266 |
+| [Sonoff TH16 R2](sonoff-th16r2/README.md) | TH16R2 | not known |
+| [Sonoff TX 1-gang](sonoff-tx1c/README.md) | TX1C | ESP8285 |
+| [Sonoff TX 2-gang](sonoff-tx2c/README.md) | TX2C | ESP8285 |
+| [Sonoff MINI-2GS](sonoff-mini-2gs/README.md) | MINI-2GS | ESP32-C3 |
+| [Sonoff MINI Extreme Matter](sonoff-minir4m/README.md) | MINIR4M | ESP32-C3 |
+| [Sonoff POW Elite 20A](sonoff-pow-elite-20a/README.md) | POWR320D | ESP32 |
+| [Sonoff POWR316](sonoff-powr316/README.md) | POWR316 | ESP32 |
+| [Sonoff TH Elite 16A](sonoff-th-elite-16a/README.md) | THR316D | ESP32 |
+| [Sonoff ZBBridge-P](sonoff-zbbridge-p/README.md) | ZBBRIDGE-P | ESP32 |
+| [Sonoff ZBBridge-P R2](sonoff-zbbridge-pr2/README.md) | ZBBRIDGE-PR2 | ESP32-S3 |
+| [Sonoff B02-BL](sonoff-b02-bl/README.md) | B02-BL | not known |
+| [Sonoff B02-F](sonoff-b02-f/README.md) | B02-F | Icomm-Semi SV6166F |
+| [Sonoff B05-B](sonoff-b05-b/README.md) | B05-B | not known |
+| [Sonoff B05-BL](sonoff-b05-bl/README.md) | B05-BL | not known |
+| [Sonoff CAM B1P](sonoff-cam-b1p/README.md) | CAM-B1P | Ingenic T23N |
+| [Sonoff DW2 Wi-Fi](sonoff-dw2-wi-fi-l/README.md) | DW2-WI-FI-L | OPL1000 |
+| [Sonoff L2](sonoff-l2/README.md) | L2 | not known |
+| [Sonoff MICRO](sonoff-micro/README.md) | MICRO | not known |
+| [Sonoff MICRO CFH](sonoff-micro-cfh/README.md) | MICRO-CFH | not known |
+| [Sonoff SNZB-02D](sonoff-snzb-02d/README.md) | SNZB-02D | EFR32MG22 |
+| [Sonoff SNZB-06P](sonoff-snzb-06p/README.md) | SNZB-06P | EFR32MG22 |
+| [Sonoff TRVZB](sonoff-trvzb/README.md) | TRVZB | EFR32MG22 |
+
 To work on one in the emulator, set `AUTOFLASH_NOT_READY_YET=1`, and build its
 ESPHome with `tools/repo/update_firmware.py esphome --device KEY`. A device
 becomes **Readout wanted** once its readout runs in the emulator and leaves it

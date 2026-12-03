@@ -107,6 +107,12 @@ def _normalised(product_model: str | None) -> str:
     return (product_model or "").strip().upper()
 
 
+def device_folder(key: str) -> str:
+    """A device's own folder, from the repository's root, whatever its status
+    and whether it has a kind (devices/listed.json lists some that have none)."""
+    return f"devices/{key}"
+
+
 @dataclass(frozen=True, eq=False)
 class Kind:
     """A kind of device the tool converts."""
@@ -208,7 +214,7 @@ class Kind:
     @property
     def folder(self) -> str:
         """Its own folder, from the repository's root, whatever its status."""
-        return f"devices/{self.key}"
+        return device_folder(self.key)
 
     def product_of(self, product_model: str | None) -> str:
         """`product_model` as eWeLink gives it, if it is one of this kind's; else ""."""

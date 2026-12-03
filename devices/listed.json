@@ -1,0 +1,435 @@
+{
+  "sonoff-4chpror3": {
+    "name": "Sonoff 4CH Pro R3",
+    "products": [
+      "4CHPROR3"
+    ],
+    "firmware_models": [
+      "PSF-B04-GL"
+    ],
+    "chip": "ESP8285",
+    "family": "esp8266",
+    "what": "A Wi-Fi switch; SonoffLAN lists the 4CH Pro as a 4-channel device, and the R3 is taken to be one by its name."
+  },
+  "sonoff-basic2": {
+    "name": "Sonoff BASIC2",
+    "products": [
+      "BASIC2"
+    ],
+    "firmware_models": [
+      "PSF-B01-GL"
+    ],
+    "chip": "ESP8285",
+    "family": "esp8266",
+    "what": "A one-channel device that SonoffLAN's device list names Basic2, apart from the BASICR2; how the two differ is not known."
+  },
+  "sonoff-basicr2": {
+    "name": "Sonoff BASICR2",
+    "products": [
+      "BASICR2"
+    ],
+    "firmware_models": [
+      "PSF-B01-GL"
+    ],
+    "chip": "ESP8285",
+    "family": "esp8266",
+    "what": "An inline Wi-Fi switch with one relay and no 433 MHz receiver."
+  },
+  "sonoff-dualr2": {
+    "name": "Sonoff Dual R2",
+    "products": [
+      "DUALR2"
+    ],
+    "firmware_models": [
+      "PSF-B04-GL"
+    ],
+    "chip": "ESP8285",
+    "family": "esp8266",
+    "what": "A Wi-Fi switch with, going by its name, 2 channels."
+  },
+  "sonoff-g1": {
+    "name": "Sonoff G1",
+    "products": [
+      "G1"
+    ],
+    "firmware_models": [
+      "PSF-B01-GL"
+    ],
+    "chip": "not known",
+    "family": "esp8266",
+    "what": "A power switch controlled over a GSM/GPRS network."
+  },
+  "sonoff-ifan02": {
+    "name": "Sonoff iFan02",
+    "products": [
+      "IFAN02"
+    ],
+    "firmware_models": [
+      "PSF-B04-GL"
+    ],
+    "chip": "ESP8285",
+    "family": "esp8266",
+    "what": "A fan and light controller."
+  },
+  "sonoff-mini": {
+    "name": "Sonoff MINI",
+    "products": [
+      "MINI"
+    ],
+    "firmware_models": [
+      "PSF-BD1-GL"
+    ],
+    "chip": "not known",
+    "family": "esp8266",
+    "what": "A small in-wall Wi-Fi switch."
+  },
+  "sonoff-pow": {
+    "name": "Sonoff POW",
+    "products": [
+      "POW"
+    ],
+    "firmware_models": [
+      "PSC-B01-GL"
+    ],
+    "chip": "not known",
+    "family": "esp8266",
+    "what": "A Wi-Fi switch with a power meter."
+  },
+  "sonoff-ps-16": {
+    "name": "Sonoff PS-16",
+    "products": [
+      "PS-16"
+    ],
+    "firmware_models": [
+      "PSF-B01-GL"
+    ],
+    "chip": "ESP8285",
+    "family": "esp8266",
+    "what": "A 16 A Wi-Fi smart plug."
+  },
+  "sonoff-rfbridge433": {
+    "name": "Sonoff RF Bridge 433",
+    "products": [
+      "RFBRIDGE433"
+    ],
+    "firmware_models": [
+      "PSF-BRA-GL"
+    ],
+    "chip": "ESP8285",
+    "family": "esp8266",
+    "what": "A bridge between Wi-Fi and 433 MHz radio remotes and sensors."
+  },
+  "sonoff-s26": {
+    "name": "Sonoff S26",
+    "products": [
+      "S26",
+      "S26R1"
+    ],
+    "firmware_models": [
+      "PSA-B01-GL"
+    ],
+    "chip": "ESP8266",
+    "family": "esp8266",
+    "what": "A Wi-Fi smart socket."
+  },
+  "sonoff-s26r2": {
+    "name": "Sonoff S26R2",
+    "products": [
+      "S26R2"
+    ],
+    "firmware_models": [
+      "PSF-B01-GL"
+    ],
+    "chip": "ESP8285",
+    "family": "esp8266",
+    "what": "A Wi-Fi smart socket, named S26R2 in eWeLink."
+  },
+  "sonoff-s55r1": {
+    "name": "Sonoff S55",
+    "products": [
+      "S55R1"
+    ],
+    "firmware_models": [
+      "PSF-B01-GL"
+    ],
+    "chip": "ESP8285",
+    "family": "esp8266",
+    "what": "A weatherproof (IP55) outdoor smart socket."
+  },
+  "sonoff-sv": {
+    "name": "Sonoff SV",
+    "products": [
+      "SV"
+    ],
+    "firmware_models": [
+      "PSA-B01-GL"
+    ],
+    "chip": "ESP8266",
+    "family": "esp8266",
+    "what": "A switch that Tasmota's page describes as almost the same as the Basic R1, with DC power and more pins."
+  },
+  "sonoff-th16r2": {
+    "name": "Sonoff TH16 R2",
+    "products": [
+      "TH16R2"
+    ],
+    "firmware_models": [
+      "PSA-BHA-GL"
+    ],
+    "chip": "not known",
+    "family": "esp8266",
+    "what": "A Wi-Fi switch of the TH16 range, which takes a temperature or humidity sensor."
+  },
+  "sonoff-tx1c": {
+    "name": "Sonoff TX 1-gang",
+    "products": [
+      "TX1C"
+    ],
+    "firmware_models": [
+      "PSF-B01-GL"
+    ],
+    "chip": "ESP8285",
+    "family": "esp8266",
+    "what": "A wall switch with, going by its name, 1 gang; no source seen lists the model."
+  },
+  "sonoff-tx2c": {
+    "name": "Sonoff TX 2-gang",
+    "products": [
+      "TX2C"
+    ],
+    "firmware_models": [
+      "PSF-B04-GL"
+    ],
+    "chip": "ESP8285",
+    "family": "esp8266",
+    "what": "A wall switch with, going by its name, 2 gangs; no source seen lists the model."
+  },
+  "sonoff-mini-2gs": {
+    "name": "Sonoff MINI-2GS",
+    "products": [
+      "MINI-2GS"
+    ],
+    "firmware_models": [
+      "SN-ESP32C3X-MINI2GS-01"
+    ],
+    "chip": "ESP32-C3",
+    "family": "espressif",
+    "what": "A 2-channel Wi-Fi switch with Matter, sold as the MINI DUO."
+  },
+  "sonoff-minir4m": {
+    "name": "Sonoff MINI Extreme Matter",
+    "products": [
+      "MINIR4M"
+    ],
+    "firmware_models": [
+      "SN-ESP32C3-MINIR4M"
+    ],
+    "chip": "ESP32-C3",
+    "family": "espressif",
+    "what": "The Matter version of the MINI Extreme."
+  },
+  "sonoff-pow-elite-20a": {
+    "name": "Sonoff POW Elite 20A",
+    "products": [
+      "POWR320D"
+    ],
+    "firmware_models": [
+      "SN-ESP32D0-POWR3-01"
+    ],
+    "chip": "ESP32",
+    "family": "espressif",
+    "what": "A power meter and switch with a display, rated 20 A."
+  },
+  "sonoff-powr316": {
+    "name": "Sonoff POWR316",
+    "products": [
+      "POWR316"
+    ],
+    "firmware_models": [
+      "SN-ESP32D0-POWR3-01"
+    ],
+    "chip": "ESP32",
+    "family": "espressif",
+    "what": "A 16 A switch with a power meter."
+  },
+  "sonoff-th-elite-16a": {
+    "name": "Sonoff TH Elite 16A",
+    "products": [
+      "THR316D"
+    ],
+    "firmware_models": [
+      "SN-ESP32D0-THR3-01"
+    ],
+    "chip": "ESP32",
+    "family": "espressif",
+    "what": "A temperature and humidity control switch with a sensor socket and a display, rated 16 A."
+  },
+  "sonoff-zbbridge-p": {
+    "name": "Sonoff ZBBridge-P",
+    "products": [
+      "ZBBRIDGE-P"
+    ],
+    "firmware_models": [
+      "SN-NG-ZBP-01"
+    ],
+    "chip": "ESP32",
+    "family": "espressif",
+    "what": "A Zigbee gateway, the Zigbee Bridge Pro."
+  },
+  "sonoff-zbbridge-pr2": {
+    "name": "Sonoff ZBBridge-P R2",
+    "products": [
+      "ZBBRIDGE-PR2"
+    ],
+    "firmware_models": [
+      "SN-ESP32S3R8-ZBBPR2-01"
+    ],
+    "chip": "ESP32-S3",
+    "family": "none",
+    "what": "A Zigbee gateway, the second version of the Zigbee Bridge Pro."
+  },
+  "sonoff-b02-bl": {
+    "name": "Sonoff B02-BL",
+    "products": [
+      "B02-BL"
+    ],
+    "firmware_models": [
+      "BL1-ALL-LED"
+    ],
+    "chip": "not known",
+    "family": "none",
+    "what": "A Wi-Fi LED bulb."
+  },
+  "sonoff-b02-f": {
+    "name": "Sonoff B02-F",
+    "products": [
+      "B02-F"
+    ],
+    "firmware_models": [
+      "WTW-SNL-02"
+    ],
+    "chip": "Icomm-Semi SV6166F",
+    "family": "none",
+    "what": "A Wi-Fi LED bulb."
+  },
+  "sonoff-b05-b": {
+    "name": "Sonoff B05-B",
+    "products": [
+      "B05-B"
+    ],
+    "firmware_models": [
+      "WTW-SNL-05"
+    ],
+    "chip": "not known",
+    "family": "none",
+    "what": "A Wi-Fi LED bulb."
+  },
+  "sonoff-b05-bl": {
+    "name": "Sonoff B05-BL",
+    "products": [
+      "B05-BL"
+    ],
+    "firmware_models": [
+      "BL1-ALL-LED"
+    ],
+    "chip": "not known",
+    "family": "none",
+    "what": "A Wi-Fi LED bulb."
+  },
+  "sonoff-cam-b1p": {
+    "name": "Sonoff CAM B1P",
+    "products": [
+      "CAM-B1P"
+    ],
+    "firmware_models": [
+      "SN-T23N-CAMB1P-01"
+    ],
+    "chip": "Ingenic T23N",
+    "family": "none",
+    "what": "An outdoor security camera."
+  },
+  "sonoff-dw2-wi-fi-l": {
+    "name": "Sonoff DW2 Wi-Fi",
+    "products": [
+      "DW2-WI-FI-L"
+    ],
+    "firmware_models": [
+      "SN-OPL1000-DM-01"
+    ],
+    "chip": "OPL1000",
+    "family": "none",
+    "what": "A battery-powered door and window sensor."
+  },
+  "sonoff-l2": {
+    "name": "Sonoff L2",
+    "products": [
+      "L2"
+    ],
+    "firmware_models": [
+      "OPL-LED-01"
+    ],
+    "chip": "not known",
+    "family": "none",
+    "what": "An LED light strip; ITEAD's page for the L2 (the maker of Sonoff) rates its strip IP65 (waterproof), and this model is taken to be that product by its name."
+  },
+  "sonoff-micro": {
+    "name": "Sonoff MICRO",
+    "products": [
+      "MICRO"
+    ],
+    "firmware_models": [
+      "CKA-DM4-GL"
+    ],
+    "chip": "not known",
+    "family": "none",
+    "what": "A 5 V USB-powered Wi-Fi smart adapter."
+  },
+  "sonoff-micro-cfh": {
+    "name": "Sonoff MICRO CFH",
+    "products": [
+      "MICRO-CFH"
+    ],
+    "firmware_models": [
+      "CKW-MSW-01"
+    ],
+    "chip": "not known",
+    "family": "none",
+    "what": "A device whose product model resembles the MICRO's; what it is is not known."
+  },
+  "sonoff-snzb-02d": {
+    "name": "Sonoff SNZB-02D",
+    "products": [
+      "SNZB-02D"
+    ],
+    "firmware_models": [
+      "SN-MG22-THMD-01"
+    ],
+    "chip": "EFR32MG22",
+    "family": "none",
+    "what": "A battery-powered Zigbee temperature and humidity sensor."
+  },
+  "sonoff-snzb-06p": {
+    "name": "Sonoff SNZB-06P",
+    "products": [
+      "SNZB-06P"
+    ],
+    "firmware_models": [
+      "SN-MG22-ZB06P-01"
+    ],
+    "chip": "EFR32MG22",
+    "family": "none",
+    "what": "A Zigbee presence sensor."
+  },
+  "sonoff-trvzb": {
+    "name": "Sonoff TRVZB",
+    "products": [
+      "TRVZB"
+    ],
+    "firmware_models": [
+      "SN-MG22-TRVZB-01"
+    ],
+    "chip": "EFR32MG22",
+    "family": "none",
+    "what": "A battery-powered Zigbee radiator valve."
+  }
+}
