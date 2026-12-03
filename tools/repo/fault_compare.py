@@ -24,6 +24,12 @@ where a side's rows for it varied (a re-run). FILE names the scenarios
 accepted: one a line, the scenario id then its reason ("#" starts a
 comment). Those print with their reason and do not block.
 
+--rerun FILE writes the ids of every scenario that is not the same on both
+sides (better ones too), one a line, for `fault_suite.py batch FILE` on B's
+checkout with its results in a folder of its own: a difference confirmed
+twice is a verdict, one that flips was the run's. Compare that folder with A
+again.
+
 Exit status: 0 when nothing blocks - worse, differs, not comparable, on one
 side only, or never accepted on B - unless explained; 1 otherwise; 2 for
 input it cannot read.
@@ -146,6 +152,14 @@ def flags(a: Side, b: Side, sid: str) -> list[str]:
     return said
 
 
+def differing(a: Side, b: Side) -> list[str]:
+    """The ids of the scenarios whose verdict is not the same on both sides,
+    those on one side only included: what to run again."""
+    return [sid for sid in sorted(set(a.rows) | set(b.rows))
+            if judge((a.latest(sid) or {}).get(fault_verdicts.VERDICT),
+                     (b.latest(sid) or {}).get(fault_verdicts.VERDICT)) != "same"]
+
+
 def compare(a: Side, b: Side, explained: dict[str, str]) -> tuple[list[str], int, list[str]]:
     """The table's lines and summary, how many scenarios block, and the
     explanations given for scenarios that do not differ."""
@@ -187,6 +201,8 @@ def main(argv: list[str]) -> int:
     parser.add_argument("b", type=Path, help="the same, of the other run")
     parser.add_argument("--explained", type=Path, metavar="FILE",
                         help="the differences accepted: a scenario id and its reason a line")
+    parser.add_argument("--rerun", type=Path, metavar="FILE",
+                        help="write the ids of the scenarios that differ, one a line, to run them again (batch)")
     args = parser.parse_args(argv)
     try:
         a, b = load(args.a, "A"), load(args.b, "B")
@@ -201,6 +217,12 @@ def main(argv: list[str]) -> int:
     if a.said("engine") and a.said("engine") == b.said("engine"):
         print(f"fault_compare: both sides ran on engine {', '.join(a.said('engine'))}", file=sys.stderr)
     lines, blocked, unused = compare(a, b, explained)
+    if args.rerun:
+        try:
+            args.rerun.write_text("".join(f"{sid}\n" for sid in differing(a, b)), encoding="utf-8")
+        except OSError as error:
+            print(f"fault_compare: {error}", file=sys.stderr)
+            return 2
     print(about(a, args.a))
     print(about(b, args.b))
     print()

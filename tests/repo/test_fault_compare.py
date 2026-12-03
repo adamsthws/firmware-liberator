@@ -153,6 +153,22 @@ class CompareTests(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn("2 scenarios: 2 same", out)
 
+    def test_the_scenarios_that_differ_are_written_to_run_again(self):
+        a = results(self.root / "a", row("one", "PASS"), row("two", "PASS"), row("three", "FAIL"), row("four", "PASS"))
+        b = results(self.root / "b", row("one", "PASS"), row("two", "FAIL-EXIT"), row("three", "PASS"), row("five", "PASS"))
+        again = self.root / "again.txt"
+        code, _, _ = self.run_main(str(a), str(b), "--rerun", str(again))
+        self.assertEqual(code, 1)
+        self.assertEqual(again.read_text(encoding="utf-8").split(), ["five", "four", "three", "two"])
+
+    def test_a_file_for_the_scenarios_that_differ_that_cannot_be_written_is_refused(self):
+        a = results(self.root / "a", row("one", "PASS"))
+        b = results(self.root / "b", row("one", "FAIL"))
+        code, out, err = self.run_main(str(a), str(b), "--rerun", str(self.root / "no-such-folder" / "again.txt"))
+        self.assertEqual(code, 2)
+        self.assertIn("fault_compare:", err)
+        self.assertEqual(out, "")
+
     def test_malformed_input_is_refused_or_said(self):
         b = results(self.root / "b", row("x", "PASS"))
         code, _, err = self.run_main(str(self.root / "missing"), str(b))

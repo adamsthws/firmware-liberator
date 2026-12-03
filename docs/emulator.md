@@ -996,7 +996,16 @@ side, so several machines' shares compare as one run. Any two runs of a
 suite whose results are `results.jsonl` rows with an `id` and a `verdict`
 compare the same way: the attended suite's, or the Espressif fault suite's
 before and after a change of emulator, as long as both ran one checkout's
-suite.
+suite. `--rerun FILE` writes the ids of every scenario that differs, one a
+line: `fault_suite.py batch FILE` (the Espressif suite's with `--device=MAC`
+too, and `--stub-cloud` as the first run had) runs them again, in a results
+folder of its own, to compare once more (a difference that comes back twice is a verdict,
+one that flips was the run's).
+
+The same gate holds for a change to the harness itself (the suites' shared
+code, the run scripts, the image scripts): the `list quick` set of each
+family's suite, run before the change and after on one checkout each, with
+the same number of emulators, compares with the scenarios' verdicts unmoved.
 
 **The fault suite passed it** (2026-11-30): of its 753 scenarios, 750 gave
 the same verdict on both engines, 1 a better one on bekensim
