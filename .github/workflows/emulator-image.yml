@@ -14,6 +14,7 @@ on:
       - tools/espressif/emulator/patches/**
       - tools/espressif/emulator/container/**
       - tools/espressif/emulator/image.sh
+      - tools/repo/emulator_image.sh
       - tools/repo/publish_emulator_image.py
       - .github/workflows/emulator-image.yml
       - .github/workflows/emulator-image-publish.yml

@@ -2,7 +2,8 @@
 # What every emulator script shares, sourced by tools/espressif/emulator/emu.sh,
 # tools/espressif/emulator/unattended-test.sh, tools/beken/emulator/beken-emu.sh,
 # tools/espressif/emulator/esp8266/esp8266-emu.sh and
-# tools/espressif/emulator/windows-test.sh; and by website/scripts/preview.sh,
+# tools/espressif/emulator/windows-test.sh, and by tools/repo/emulator_image.sh
+# (every emulator image's script); and by website/scripts/preview.sh,
 # for checkout_files, readable_files and LOCAL_API_IMAGE.
 
 # fetch_published REPO COMMIT DEST PATTERN... - the files a git repository publishes

@@ -265,7 +265,8 @@ class PinHelperTests(unittest.TestCase):
             source = EMULATORS[family] / name
             (shutil.copytree if source.is_dir() else shutil.copyfile)(source, folder / name)
         (Path(directory.name) / "tools" / "repo").mkdir()
-        shutil.copyfile(ROOM_SCRIPT, Path(directory.name) / "tools" / "repo" / ROOM_SCRIPT.name)
+        for script in (ROOM_SCRIPT, SHARED_IMAGE_SCRIPT):
+            shutil.copyfile(script, Path(directory.name) / "tools" / "repo" / script.name)
         return folder
 
     def test_the_espressif_pin_moves_into_upstream(self):

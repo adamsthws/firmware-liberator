@@ -50,7 +50,7 @@ class EmulatorImageTests(unittest.TestCase):
         self.pin = self.base / "UPSTREAM"
         self.pin.write_text(f"# pinned\nrepo {self.upstream}\ncommit {self.commit}\n", encoding="utf-8")
 
-    def image_sh(self, *args: str, pin: str | None = None) -> subprocess.CompletedProcess:
+    def image_sh(self, *args: str, pin: str | None = None, by_hand: bool = False) -> subprocess.CompletedProcess:
         if pin is not None:
             self.pin.write_text(pin, encoding="utf-8")
         caller = self.folder / "image.sh"
@@ -62,8 +62,7 @@ IMAGE_INPUTS=(UPSTREAM patches made-up.Dockerfile)
 IMAGE_UPSTREAM={self.pin}
 IMAGE_ABOUT="A made-up image's source.
 Two lines of it."
-IMAGE_ARCHIVED="src.c"
-IMAGE_PREFIX=Upstream/
+{"IMAGE_ARCHIVE_BY_HAND=1" if by_hand else 'IMAGE_ARCHIVED="src.c"' + chr(10) + "IMAGE_PREFIX=Upstream/"}
 IMAGE_DOCKERFILE=made-up.Dockerfile
 IMAGE_CONTEXT=(patches)
 IMAGE_PUBLISHED=ghcr.io/example/made-up-emu
@@ -112,6 +111,53 @@ IMAGE_ENV=MADE_UP_EMU
         done = self.image_sh("tag", pin="commit 1234\n")
         self.assertEqual(done.returncode, 2)
         self.assertIn("needs repo and commit", done.stderr)
+
+    def test_a_pin_made_by_hand_moves_and_may_repair_a_pin_without_its_archive(self):
+        """For an image whose archive git archive cannot make (QEMU's): pin
+        names the archive and the commit, though UPSTREAM holds neither the
+        archive nor its hash yet, as it does after only the commit was edited."""
+        archive = self.folder / "upstream-abcdef0.tar.xz"
+        archive.write_bytes(b"a made-up archive")
+        commit = "abcdef0" + "0" * 33
+        bare = f"repo {self.upstream}\ncommit {self.commit}\n"
+        done = self.image_sh("tag", pin=bare, by_hand=True)
+        self.assertEqual(done.returncode, 2)
+        self.assertIn("needs archive and sha256 (image.sh pin ARCHIVE COMMIT makes them)", done.stderr)
+        done = self.image_sh("pin", str(archive), commit, by_hand=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        sha = hashlib.sha256(archive.read_bytes()).hexdigest()
+        self.assertEqual(self.pin.read_text(encoding="utf-8"),
+                         f"# A made-up image's source.\n# Two lines of it.\nrepo {self.upstream}\n"
+                         f"commit {commit}\narchive {archive.name}\nsha256 {sha}\n")
+        self.assertIn(f"publish it as the release emulator-source-upstream-{commit[:7]}", done.stderr)
+
+    def test_a_pin_made_by_hand_is_refused_unless_it_is_named_and_of_the_commit_it_names(self):
+        commit = "abcdef0" + "0" * 33
+        for name, command in (("upstream-1234567.tar.xz", commit),      # another commit's
+                              ("other-abcdef0.tar.xz", commit),         # another project's
+                              ("upstream-abcdef0.tar", commit),         # not an xz archive
+                              ("upstream-abcdef0.tar.xz", commit[:7]),  # not the full commit
+                              ("upstream-abcdef0.tar.xz", commit.upper())):
+            archive = self.folder / name
+            archive.write_bytes(b"a made-up archive")
+            before = self.pin.read_bytes()
+            done = self.image_sh("pin", str(archive), command, by_hand=True)
+            self.assertEqual(done.returncode, 2, (name, command))
+            self.assertEqual(self.pin.read_bytes(), before, (name, command))
+        done = self.image_sh("pin", str(self.folder / "missing-abcdef0.tar.xz"), commit, by_hand=True)
+        self.assertEqual(done.returncode, 2)
+        self.assertIn("pin: the archive is named upstream-...-abcdef0.tar.xz", self.image_sh(
+            "pin", str(self.folder / "other-abcdef0.tar.xz"), commit, by_hand=True).stderr)
+
+    def test_source_and_pin_each_serve_only_the_image_they_are_for(self):
+        archive = self.folder / "upstream-abcdef0.tar.xz"
+        archive.write_bytes(b"a made-up archive")
+        done = self.image_sh("source", str(self.folder), by_hand=True)
+        self.assertEqual((done.returncode, done.stderr.strip()), (2, "source is not how this image's pin moves"))
+        before = self.pin.read_bytes()
+        done = self.image_sh("pin", str(archive), "abcdef0" + "0" * 33)
+        self.assertEqual((done.returncode, done.stderr.strip()), (2, "pin is not how this image's pin moves"))
+        self.assertEqual(self.pin.read_bytes(), before)
 
     def docker_says(self, local_arch: str, pulled_arch: str, here: str = "arm64") -> Path:
         """Docker a stand-in, on a computer whose Docker runs HERE's images: the

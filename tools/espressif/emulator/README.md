@@ -65,6 +65,8 @@ together and what it changes, for working on it. How to use it is in
 
 ## The image
 
+`image.sh` is a short caller of [`tools/repo/emulator_image.sh`](../../repo/emulator_image.sh),
+the one script every emulator image's tag, build, pull and pin goes through.
 The image is labelled with a hash (`image.sh tag`) of `emu.Dockerfile`,
 `UPSTREAM`, `patches/` and `container/`, so any change to them, a comment
 included, is a new image for everyone. The `emulator-image` workflow publishes
@@ -95,7 +97,8 @@ make the archive of the fork at the new commit, with its subprojects, as
 `qemu-lcgamboa-<commit>.tar.xz`; `image.sh pin ARCHIVE COMMIT` writes the pin
 into `UPSTREAM` (repo, commit, archive, SHA-256) and says the release to
 publish it as. [bekensim's image](../../bekensim/README.md#the-pin), which the
-ESP8266 and Beken emulators run, is kept the same way.
+ESP8266 and Beken emulators run, is kept the same way, except that its archive is
+made by `image.sh source` from a clone, as QEMU's cannot be (its subprojects).
 
 ## What is changed, and why
 
