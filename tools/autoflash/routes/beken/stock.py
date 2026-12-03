@@ -51,7 +51,7 @@ def step_identify(ctx: Context) -> dict[str, Any]:
     name = account.note_firmware_name(kind, offered_latest(ctx, identity), identity["deviceid"], product,
                                       identity["model"])
     if kind is None:
-        raise Abort(f"the device is a {identity['model']}, which this tool does not convert yet. Nothing was written")
+        raise Abort(kinds.refusal("the device", product, identity["model"]))
     official = note_official_file(ctx, kind, identity["version"])
     ctx.state.set_input("device_kind", kind.key)
     ctx.state.set_input("stock_version", identity["version"])

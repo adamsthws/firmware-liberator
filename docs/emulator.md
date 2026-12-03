@@ -1049,7 +1049,7 @@ functions does instead of running it: no ROM image is needed.
 ### Using it (ESP8266)
 
 ```sh
-tools/espressif/emulator/esp8266/esp8266-emu.sh flash        # a Sonoff S26 on 3.8.2, into captures/emulation/esp8266/flash.bin
+tools/espressif/emulator/esp8266/esp8266-emu.sh flash        # a Sonoff S26R2 on 3.8.2, into captures/emulation/esp8266/flash.bin
 tools/espressif/emulator/esp8266/esp8266-emu.sh device       # it as a device on a home Wi-Fi of its own
 tools/espressif/emulator/esp8266/esp8266-emu.sh computer tools/autoflash/cli.py run   # the tool, on that Wi-Fi
 tools/espressif/emulator/esp8266/esp8266-emu.sh power cycle              # the device switched off and on
@@ -1060,7 +1060,7 @@ tools/espressif/emulator/esp8266/esp8266-emu.sh upgrade user1.bin user2.bin 9.0.
 tools/espressif/emulator/esp8266/esp8266-emu.sh --fresh device   # the device as new, from the test flash again
 tools/espressif/emulator/esp8266/esp8266-emu.sh --instance 2 flash    # a second device's flash, made for its chip, into flash-2.bin
 tools/espressif/emulator/esp8266/esp8266-emu.sh --instance 2 device   # it beside the first
-tools/espressif/emulator/esp8266/esp8266-emu.sh flash --app captures/s20-user1.bin   # another model's Sonoff app (an S20's 3.8.2) in place of the S26's
+tools/espressif/emulator/esp8266/esp8266-emu.sh flash --app captures/s20-user1.bin   # another model's Sonoff app (an S20's 3.8.2) in place of the S26R2's
 tools/espressif/emulator/esp8266/esp8266-emu.sh run          # a flash booted on no network, its serial log on your terminal
 tools/espressif/emulator/esp8266/esp8266-emu.sh test         # the emulator's own unit tests
 tools/espressif/emulator/esp8266/esp8266-emu.sh stop
@@ -1100,7 +1100,7 @@ switch the device and its home Wi-Fi as `beken-emu.sh`'s do
 The tool there takes the S20, which it does not convert on a real device yet
 (`AUTOFLASH_NOT_READY_YET`).
 
-**The S20.** The test flash runs the S26's 3.8.2, which is published; the
+**The S20.** The test flash runs the S26R2's 3.8.2, which is published; the
 S20's own is not, and the tool sends the S20's installer only to firmware
 that calls itself an S20. `esp8266-emu.sh flash --app` writes the S20's,
 from an eWeLink offer to one, over it, and
@@ -1130,6 +1130,6 @@ kind.
 - **The S20's own firmware is not published,** so its check needs a copy
   of yours (`AUTOFLASH_ESP8266_EMU_APP`), and CI cannot run it.
 - **A Linux computer only,** as the Beken emulator's.
-- **One device.** The S26's public dump; FlashDumps' others (the Mini R2,
+- **One device.** The S26R2's public dump; FlashDumps' others (the Mini R2,
   POW R2, TH and Dual R2) are not tried yet, and no S20 dump is published
-  (its 3.8.2 runs on the S26's, `flash --app`).
+  (its 3.8.2 runs on the S26R2's, `flash --app`).

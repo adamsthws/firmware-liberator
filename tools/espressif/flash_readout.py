@@ -125,14 +125,15 @@ def query_device(device_ip: str, email: str, env: dict[str, str], work: Path) ->
         if completed.returncode != 0:
             last = (completed.stderr or completed.stdout).strip().splitlines()[-1:]
             raise Stop("the eWeLink query failed" + (f": {last[0]}" if last else ""))
-        query = json.loads(meta.read_text(encoding="utf-8"))["query"]
+        saved = json.loads(meta.read_text(encoding="utf-8"))
+        query = saved["query"]
     finally:
         # Its download links may work as access tokens.
         meta.unlink(missing_ok=True)
     model, version = str(query.get("model", "")), str(query["version"])
-    kind = kinds.for_stock_model(model)
+    kind = kinds.for_account(saved.get("product"), model)
     if kind is None:
-        raise Stop(f"{device_ip} is a {model or 'device of unknown model'}, not one this tool converts")
+        raise Stop(kinds.refusal(device_ip, saved.get("product"), model))
     return version, kind
 
 

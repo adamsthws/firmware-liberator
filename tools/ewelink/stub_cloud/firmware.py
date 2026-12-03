@@ -41,11 +41,11 @@ def version_tuple(version: str) -> tuple[int, ...]:
 
 def kind_of(model: str | None, product: str | None) -> kinds.Kind | None:
     """The kind of a device whose firmware calls itself `model`, eWeLink's
-    product model for it `product`: by the product model first, as the tool
-    takes it, for a kind whose firmware's name is not its own (the DualR3's,
-    E32-2SW-P0); else by that name."""
-    return (next((kind for kind in kinds.EVERY if kind.product_of(product)), None)
-            or next((kind for kind in kinds.EVERY if model and kind.stock_model == model), None))
+    product model for it `product`: as the tool takes it (kinds.for_account),
+    so a kind whose firmware's name is not its own (the DualR3's, E32-2SW-P0)
+    is found by its product model, and one that shares its name (the S20's)
+    only by that."""
+    return kinds.for_account(product, model, among=kinds.EVERY)
 
 
 def version_of(app: bytes, recorded: str | None) -> str:

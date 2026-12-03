@@ -4603,6 +4603,8 @@ OFF_THE_PATH = {
     "product": "tells the kind in the account, before any step: the suite's stub names each device's own",
     "product_model_decides": "tells the kind apart from another of its stock model in the account, before any "
                              "step: the suite's stub names each device's product (device_product)",
+    "not_products": "tells another device from this kind in the account, before any step: the suite's stub "
+                    "names each device's own product (device_product)",
     "example_product_model": "the product the suite's stub names where the device's record has none",
     "stock_model": "what the stock updater is sent and eWeLink told: C2 and the readouts, each device's own",
     "wrapper_model": "what the installer is wrapped for, sent through eWeLink at C2: each device's own",

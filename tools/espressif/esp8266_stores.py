@@ -41,7 +41,7 @@ FACTORY = (0xF9000, 0xFA000)
 SECTORS = (*SETTINGS, *FACTORY)
 KEY_SIZE = 32
 # The SHA-256 of each key a firmware this tool has seen keeps its stores
-# under, for key_in: Sonoff's 3.8.2, the S26's and the S20's alike. The key
+# under, for key_in: Sonoff's 3.8.2, the S26R2's and the S20's alike. The key
 # itself is never in this repository: it is found in the app at run time.
 KNOWN_KEYS = ("3a77236b744315b402fa6c1b6854aadc2f1d2e224dd1f6436b1bcb30b0465933",)
 IV = b"\0" * aes.BLOCK

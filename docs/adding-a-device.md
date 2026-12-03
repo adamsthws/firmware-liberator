@@ -129,7 +129,10 @@ or [beken-research.md](beken-research.md).
    SHA-256: a device going back to Sonoff's firmware with no backup and nothing
    from eWeLink takes it. Set `product_model_decides` if another
    device shares its stock model but is wired differently, so that it is never
-   mistaken for that one. Give it a [status](#its-status): `not-supported`
+   mistaken for that one. List in `not_products` the product
+   models of other devices that its firmware name or product pattern could be
+   taken to name, where a readout or the device's page has shown one: such a
+   device is not found as this kind. Give it a [status](#its-status): `not-supported`
    until its readout runs in the emulator, then `readout-wanted` until step 6
    passes.
 

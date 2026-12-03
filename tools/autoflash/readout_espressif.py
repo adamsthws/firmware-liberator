@@ -219,13 +219,13 @@ def read_out(ctx: Context, chip: chips.Chip, name: str, version: str, device_id:
                 "--i-understand-stock-has-no-automatic-rollback", "--readout-model", name, unbuffered=True),
                 interactive=True, env=ctx.helper_env())
         safety_locks.say_lock_back(ROOT, "RECOVERY_LOCK")
-        if code != 0 and output.tool_said(installer.BRIDGE_NOT_SENT):
+        if code != 0 and output.tool_said(ota_push.NOT_SENT):
             # Refused before the command went out - the device reporting another
             # version than when it was looked at, say: no reader is coming, so
             # none is waited for, nor its network joined, as the Beken readout
             # stops (readout_beken).
             said = [line.removeprefix("ERROR: ") for line in output.tool_problems()
-                    if installer.BRIDGE_NOT_SENT not in line]
+                    if ota_push.NOT_SENT not in line]
             raise NothingWritten(f"the readout firmware was not sent: {'; '.join(said) or 'eWeLink did not take it'}"
                                  f". {ota_push.NOT_SENT}")
         if code == 0 or not output.tool_said(f"error {ota_push.BUSY}"):

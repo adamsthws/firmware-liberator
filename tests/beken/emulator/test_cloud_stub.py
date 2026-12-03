@@ -120,6 +120,14 @@ class StubModelTests(unittest.TestCase):
             with mock.patch.object(self.stub.stock_points, "app_of_flash", side_effect=ValueError):
                 self.assertEqual(self.stub.device(flash, Path(tmp))["model"], "SN-BK7238-S61-01")
 
+    def test_a_model_no_kind_has_is_an_s61(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state, flash = Path(tmp), Path(tmp, "flash.bin")
+            flash.write_bytes(b"\xff" * 16)
+            with mock.patch.object(self.stub.stock_points, "app_of_flash", return_value=b"SN-BK7238-NOSUCH-01\0"):
+                record = self.stub.device(flash, state)
+        self.assertEqual((record["model"], record["productModel"]), ("SN-BK7238-S61-01", "S61STPF"))
+
     def test_what_the_device_says_of_its_model_gives_way(self):
         import stub_server
         with tempfile.TemporaryDirectory() as tmp:
@@ -163,6 +171,14 @@ class StubOfferTests(unittest.TestCase):
             flash.write_bytes(b"\xff" * 16)
             with mock.patch.object(self.stub.stock_app, "stock_rbl", side_effect=ValueError):
                 self.assertIsNone(self.stub.offered(flash, Path(tmp), "SN-BK7238-S61-01"))
+
+    def test_for_a_model_no_kind_has_it_offers_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            flash = Path(tmp, "flash.bin")
+            flash.write_bytes(b"\xff" * 16)
+            with mock.patch.object(self.stub.stock_app, "stock_rbl", return_value=(b"RBL\0stock app", "1.0.2")):
+                self.assertIsNone(self.stub.offered(flash, Path(tmp), "SN-BK7238-NOSUCH-01"))
+            self.assertFalse(Path(tmp, "offered.fota").exists())
 
     def test_the_device_asking_as_one_behind_is_offered_it_and_given_it(self):
         import stub_server

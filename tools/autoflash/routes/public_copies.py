@@ -69,7 +69,7 @@ def fetch(kind: kinds.Kind) -> bytes:
 # Espressif's ESP8266 Non-OS SDK, as published, at its v3.0.5: boot.bin
 # 1.7, the one Sonoff's firmware starts under (esp8266_boot.PROBE_TESTED's,
 # its header aside), and the radio's init data, version 8, which Sonoff's
-# firmware reads at 0xFC000 - each the same bytes as the S26's public dump
+# firmware reads at 0xFC000 - each the same bytes as the S26R2's public dump
 # holds (docs/espressif-research.md, "Keeping the identity on an ESP8266").
 SDK_AT = "https://raw.githubusercontent.com/espressif/ESP8266_NONOS_SDK/7b5b35da98ad9ee2de7afc63277d4933027ae91c/bin/"
 SDK_FILES: dict[str, str] = {

@@ -1,9 +1,10 @@
+import json
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from tools.autoflash import safety_locks
+from tools.autoflash import kinds, safety_locks
 from tools.espressif import dump_stock_flash, flash_readout
 from tools.autoflash.routes.espressif import installer
 
@@ -29,6 +30,42 @@ class FindBridgeTests(unittest.TestCase):
 
     def test_gives_up_without_a_mac(self):
         self.assertIsNone(self.run_find(set(), mac=None))
+
+
+class QueryDeviceTests(unittest.TestCase):
+    def kind_of(self, product, model):
+        """What query_device makes of a device eWeLink knows by `product` with
+        firmware `model`; raises Stop where the tool does not convert it."""
+        def query(command, **kwargs):
+            meta = Path(command[command.index("--output") + 1])
+            meta.write_text(json.dumps({"query": {"model": model, "version": "3.8.2"}, "product": product}),
+                            encoding="utf-8")
+            return mock.Mock(returncode=0, stdout="", stderr="")
+
+        with tempfile.TemporaryDirectory() as tmp, \
+             mock.patch.object(flash_readout, "discover", return_value={"packets": [1]}), \
+             mock.patch.object(flash_readout.subprocess, "run", side_effect=query):
+            return flash_readout.query_device("192.0.2.50", "a@b", {}, Path(tmp))
+
+    def test_a_device_is_known_by_its_product_model_and_its_firmwares(self):
+        self.assertIs(self.kind_of("S60TPG", "SN-ESP32C3-S60-01")[1], kinds.SONOFF_S60)
+        self.assertIs(self.kind_of("DUALR3", "E32-2SW-P0")[1], kinds.SONOFF_DUALR3)
+
+    def test_a_kind_the_product_model_decides_is_not_found_without_it_and_the_refusal_says_so(self):
+        with self.assertRaisesRegex(flash_readout.Stop, "192.0.2.50 has no product model from eWeLink"):
+            self.kind_of("", kinds.SONOFF_POW_ELITE.stock_model)
+        with self.assertRaises(flash_readout.Stop) as other:
+            self.kind_of("POWR320D", kinds.SONOFF_POW_ELITE.stock_model)
+        self.assertNotIn("product model", str(other.exception))
+
+    def test_an_s26_with_the_s20s_firmware_is_not_taken_for_an_s20(self):
+        # The S20 is only among the kinds where the emulator's tooling looks:
+        # a device with the S20's firmware name and another product is not one.
+        with mock.patch.object(kinds, "ALL", kinds.EVERY):
+            self.assertIs(self.kind_of("S20", "PSA-B01-GL")[1], kinds.SONOFF_S20)
+            for product in ("S26", "S26R1", "SV"):
+                with self.subTest(product), self.assertRaises(flash_readout.Stop):
+                    self.kind_of(product, "PSA-B01-GL")
 
 
 class FakeSender:

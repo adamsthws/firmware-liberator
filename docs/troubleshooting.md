@@ -161,8 +161,9 @@ S60TPG and the European S60TPF have both been converted. The tool checks
 rather than assumes, and stops at what it does not know:
 
 - **"... is a ..., which this tool does not convert yet"** - eWeLink, or the
-  device, reports a model the tool does not know. Nothing has been written;
-  the device is still on its Sonoff firmware. The tool can
+  device, reports a model the tool does not know (the tool checks the device
+  once more just before it sends the installer, and says the same). Nothing
+  has been written; the device is still on its Sonoff firmware. The tool can
   [read it out](readouts.md) instead, to help add it.
 - **"this device's memory is not laid out as this tool expects"** - the
   installer found a memory layout the tool does not know on an Espressif
@@ -353,10 +354,17 @@ your router's protected management frames to optional rather than required,
 which lets devices that have them use them, and run again. Every firmware the
 tool installs on an ESP32, ESP32-C3 or BK7238 device joins such a network.
 
-**"Device model is ..., not one this tool converts"**
+**"... has no product model from eWeLink, so the tool cannot tell which Sonoff it is"**
+(or, where the tool looks over your whole account, **"N device(s) have no
+product model from eWeLink, so the tool cannot tell which Sonoff they are"**)
 
-Another Sonoff on the same account answered, and the tool stopped before
-sending anything. Run again and choose your device from the list.
+The tool checked the device, or each device, against what eWeLink says of it.
+The firmware name is one that several devices share, and eWeLink gave no
+product model to tell them by, so the tool cannot tell whether it is one it
+converts. Nothing has been sent or written. Check the device in the eWeLink
+app, or
+[open an issue](https://github.com/adamsthws/firmware-liberator/issues) naming
+its model.
 
 **"Empty reply from server" when you try `curl` yourself**
 

@@ -530,6 +530,15 @@ check.
 - A readout of a Beken device, waiting for its readout firmware to answer,
   says "Waiting for the readout firmware", where it said "Waiting for The
   readout firmware".
+- A device whose firmware calls itself an S20's (`PSA-B01-GL`) is taken for an
+  S20 only where eWeLink's product model says S20. Readouts sent in show the
+  original S26, the S26R1 and the SV with the same name (readouts show the
+  S26R2 with `PSF-B01-GL`), and a readout would otherwise have been offered to them,
+  with the S20's installer sent to hardware it was not tried on.
+- A device whose eWeLink record has no product model, where its firmware name
+  is shared by devices only the product model tells apart (such as the POW
+  Elite's), is now told so - that the tool cannot tell which Sonoff it is, and
+  nothing was written - instead of "not converted yet".
 
 ## 3.3.0
 

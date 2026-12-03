@@ -1,4 +1,5 @@
 """The kinds of device the tool converts, and what is each one's own."""
+import dataclasses
 import json
 import os
 import re
@@ -46,6 +47,111 @@ class KnownByTests(unittest.TestCase):
         self.assertIsNone(kinds.for_account("THR316D", "SN-ESP32D0-THR3-01"))
         self.assertIsNone(kinds.for_account("M5-3C-86W", ""))
 
+    def test_the_s20_is_told_from_the_others_with_its_stock_firmware_by_its_product_model(self):
+        # The S26, S26R1 and SV's firmware calls itself an S20's too.
+        s20 = kinds.SONOFF_S20
+        self.assertIs(kinds.for_account("S20", "PSA-B01-GL", among=kinds.EVERY), s20)
+        self.assertIs(kinds.for_account("s20", "", among=kinds.EVERY), s20)
+        for other in ("S26", "S26R1", "SV", ""):
+            with self.subTest(other):
+                self.assertIsNone(kinds.for_account(other, "PSA-B01-GL", among=kinds.EVERY))
+
+    def test_the_product_model_decides_across_kinds(self):
+        # Another kind's firmware name does not beat the product model's kind.
+        self.assertIs(kinds.for_account("THR320D", "SN-BK7238-S61-01"), kinds.SONOFF_TH_ELITE)
+        self.assertIs(kinds.for_account("POWR316D", "SN-ESP32C3-S60-01"), kinds.SONOFF_POW_ELITE)
+        self.assertIs(kinds.for_account("S60TPG", "PSA-B01-GL", among=kinds.EVERY), S60)
+        self.assertIs(kinds.for_account("S20", "SN-ESP32C3-S60-01", among=kinds.EVERY), kinds.SONOFF_S20)
+        # A product no kind has, or none, leaves the firmware name to say.
+        self.assertIs(kinds.for_account("OTHER", "SN-ESP32C3-S60-01"), S60)
+
+    def test_a_product_a_kind_outside_the_search_names_is_not_found_by_its_firmware(self):
+        # The S61's product is known, the S61 is not among these: a device of it
+        # is nobody's, whatever its firmware calls itself.
+        s61_product = kinds.SONOFF_S61.example_product_model
+        self.assertIsNone(kinds.for_account(s61_product, kinds.SONOFF_S61.stock_model, among=(kinds.SONOFF_S60,)))
+        for stock in (kinds.SONOFF_S61.stock_model, kinds.SONOFF_NSPANEL.stock_model):
+            with self.subTest(stock):
+                self.assertIsNone(kinds.for_account(s61_product, stock, among=(kinds.SONOFF_S20,
+                                                                              kinds.SONOFF_NSPANEL)))
+        self.assertIs(kinds.for_account(s61_product, "", among=kinds.EVERY), kinds.SONOFF_S61)
+        # A kind outside ALL (the S20) is not one the tool converts.
+        self.assertIsNone(kinds.for_account("S20", "PSA-B01-GL"))
+
+    def test_a_sibling_sharing_a_kinds_firmware_name_is_not_taken_for_it(self):
+        # Each kind's not_products, with the kind's own stock model: another device.
+        siblings = {
+            kinds.SONOFF_S60: ("S60ZBTPF", "S60TPG-M"),
+        }
+        for kind, products in siblings.items():
+            self.assertEqual(sorted(p.pattern for p in kind.not_products), sorted(products), kind.key)
+            for product in products:
+                for among in (None, kinds.EVERY):
+                    with self.subTest(kind=kind.key, product=product, among=among), \
+                         mock.patch.object(kinds, "ALL", kinds.EVERY):
+                        self.assertIsNone(kinds.for_account(product, kind.stock_model, among=among))
+                        self.assertIsNone(kinds.for_account(product.lower(), kind.stock_model, among=among))
+        # Seen only with the S61's firmware: that gives the S61.
+        self.assertIs(kinds.for_account("S60TPG-M", kinds.SONOFF_S61.stock_model), kinds.SONOFF_S61)
+        for kind in kinds.EVERY:
+            for pattern in kind.not_products:
+                self.assertFalse(any(other.product_of(pattern.pattern) for other in kinds.EVERY), kind.key)
+
+    def test_the_lookup_takes_the_kinds_ready_at_the_time_of_the_call(self):
+        with mock.patch.object(kinds, "ALL", kinds.EVERY):
+            self.assertIs(kinds.for_account("S20", ""), kinds.SONOFF_S20)
+        self.assertIsNone(kinds.for_account("S20", ""))
+
+    def test_a_refusal_says_when_ewelink_gave_no_product_model_a_kind_needs(self):
+        pow_model = kinds.SONOFF_POW_ELITE.stock_model
+        self.assertEqual(kinds.refusal("the device", "", pow_model),
+                         "the device has no product model from eWeLink, so the tool cannot tell which Sonoff it "
+                         "is. Nothing was written")
+        self.assertEqual(kinds.refusal("192.0.2.10", " ", pow_model), kinds.refusal("192.0.2.10", None, pow_model))
+        self.assertEqual(kinds.refusal("the device", "POWR320D", pow_model),
+                         f"the device is a {pow_model}, which this tool does not convert yet. Nothing was written")
+        self.assertEqual(kinds.refusal("the device", "", "SN-ESP32-MINIR4M"),
+                         "the device is a SN-ESP32-MINIR4M, which this tool does not convert yet. "
+                         "Nothing was written")
+        self.assertEqual(kinds.refusal("Device", None, ""),
+                         "Device is a device of unknown model, which this tool does not convert yet. "
+                         "Nothing was written")
+        # A kind that needs no product model to be told apart: no product model is no reason.
+        self.assertNotIn("product model", kinds.refusal("x", None, kinds.SONOFF_S60.stock_model))
+        # The firmware name only the S20, not ready, has: a product model
+        # would not make it convertible, so no product model is no reason.
+        s20_name = kinds.SONOFF_S20.stock_model
+        self.assertFalse(kinds.lacks_product_model("", s20_name))
+        self.assertNotIn("product model", kinds.refusal("x", None, s20_name))
+        with mock.patch.object(kinds, "ALL", kinds.EVERY):
+            self.assertTrue(kinds.lacks_product_model("", s20_name))
+
+    def test_a_product_any_kind_excludes_gets_no_kind_by_the_shared_firmware_name(self):
+        first = dataclasses.replace(kinds.SONOFF_S60, key="made-up-a", stock_model="MADE-UP-01",
+                                    product=re.compile(r"MADEUPA"), not_products=(re.compile(r"MADEUPZ"),))
+        second = dataclasses.replace(first, key="made-up-b", product=re.compile(r"MADEUPB"), not_products=())
+        with mock.patch.object(kinds, "EVERY", (first, second)), mock.patch.object(kinds, "ALL", (first, second)):
+            self.assertIs(kinds.for_account("MADEUPX", "MADE-UP-01"), first)
+            self.assertIsNone(kinds.for_account("MADEUPZ", "MADE-UP-01"))
+            self.assertIs(kinds.for_account("MADEUPB", "MADE-UP-01"), second)
+
+    def test_a_kind_never_finds_a_product_it_lists_as_another_device(self):
+        # A pattern that would fully match the other device's product too.
+        broad = dataclasses.replace(kinds.SONOFF_NSPANEL, product=re.compile(r"NSPANEL(-[A-Z]+)?"),
+                                    not_products=(re.compile(r"NSPANEL-PRO"),))
+        with mock.patch.object(kinds, "EVERY", (broad,)), mock.patch.object(kinds, "ALL", (broad,)):
+            self.assertIs(kinds.for_account("NSPANEL-EU", ""), broad)
+            self.assertIsNone(kinds.for_account("NSPANEL-PRO", ""))
+            self.assertIsNone(kinds.for_account("nspanel-pro", broad.stock_model))
+
+    def test_no_product_model_is_named_by_two_kinds(self):
+        samples = {kind.example_product_model for kind in kinds.EVERY if kind.example_product_model}
+        samples |= set(re.findall(r'"([A-Z0-9][A-Z0-9 -]{3,})"', Path(__file__).read_text(encoding="utf-8")))
+        samples |= {"S60TPG", "S60TPF", "NSPANEL-EU", "NSPANEL-US", "DUALR3LITE", "M5-1C-86", "M5-2C", "M5-3C-86"}
+        for product in sorted(samples):
+            with self.subTest(product):
+                self.assertLessEqual(len([kind for kind in kinds.EVERY if kind.product_of(product)]), 1)
+
     def test_each_template_has_a_pin_for_each_of_its_chips(self):
         counts = {"esp32": 36, "esp32c3": 22}
         for kind in kinds.ALL:
@@ -53,9 +159,9 @@ class KnownByTests(unittest.TestCase):
                 self.assertEqual(len(kind.tasmota_gpio), counts[kind.chip], kind.key)
 
     def test_a_stock_firmware_by_what_it_calls_itself(self):
-        self.assertIs(kinds.for_stock_model("SN-ESP32C3-S60-01"), S60)
-        self.assertIsNone(kinds.for_stock_model("SN-ESP32-MINIR4M"))
-        self.assertIsNone(kinds.for_stock_model(None))
+        self.assertIs(kinds.for_account("", "SN-ESP32C3-S60-01"), S60)
+        self.assertIsNone(kinds.for_account("", "SN-ESP32-MINIR4M"))
+        self.assertIsNone(kinds.for_account("", None))
 
     def test_a_converted_tasmota_by_its_template(self):
         self.assertIs(kinds.for_tasmota("Sonoff-S60"), S60)

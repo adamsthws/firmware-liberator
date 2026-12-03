@@ -147,7 +147,7 @@ class UntestedKindTests(unittest.TestCase):
         return "\n".join(call.args[0] for call in self.logged.call_args_list)
 
     def test_it_is_a_kind_the_tool_takes_by_its_model_alone(self):
-        self.assertIs(kinds.for_stock_model("SN-BK7238-BASICR5-01"), self.KIND)
+        self.assertIs(kinds.for_account("", "SN-BK7238-BASICR5-01"), self.KIND)
         self.assertIs(kinds.for_account("BASIC-1GS", ""), self.KIND)
         self.assertIsNone(kinds.for_account("BASIC-1GSP", ""))   # another firmware, a latching relay
         self.assertIs(self.KIND.status, kinds.Status.TESTERS_WANTED)

@@ -26,7 +26,7 @@ INFO = {"name": "autoflash helper 5.0.0", "chip": "esp8266", "chip id": "0x0e8e0
 PARAMS = LAYOUT.params[0]
 
 
-# Sonoff's boot.bin 1.7's boot parameter, as a real S26's public dump holds it.
+# Sonoff's boot.bin 1.7's boot parameter, as a real S26R2's public dump holds it.
 BOOT_V17 = bytes.fromhex("fce7ffffffffffff")
 
 

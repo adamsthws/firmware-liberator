@@ -616,7 +616,7 @@ itself rests on the source.
 On the ESP8266 the same commands serve: `Status`, `SetOption` and `WifiScan`
 are in every build but Tasmota minimal (`support_command.ino`, under
 `#ifndef FIRMWARE_MINIMAL`), lite included. Seen in the ESP8266 emulator
-(official 16.0.0 on the S26 test flash, the tool's L2,
+(official 16.0.0 on the S26R2 test flash, the tool's L2,
 `tools/autoflash/routes/esp8266/sonoff.py`, run with every reading taken
 as weak): `WifiScan` listed the home network, `SetOption56` went on, and
 Tasmota, restarted, logged `Connecting to AP1 ... (Strongest)` 4.3 s into
@@ -962,16 +962,16 @@ record in the account the run stops at A5, nothing written.
 **What going back with no backup writes** (`sonoff.rebuilt_from`): what a
 backup holds of what Sonoff's firmware needs, the rest erased, which R1 then
 writes as it writes a backup. Each piece but the identity and the app is
-public or the device's own, the same bytes as the S26's public dump holds
+public or the device's own, the same bytes as the S26R2's public dump holds
 where it has them:
 
 - Espressif's `boot_v1.7.bin` (ESP8266 Non-OS SDK v3.0.5), the same as the
-  S26's but for header bytes 2 and 3, set to the device's own flash mode
+  S26R2's but for header bytes 2 and 3, set to the device's own flash mode
   and speed (eboot's, as its updater wrote it) and size map 2;
 - Sonoff's app as eWeLink offers it the device, its user1 file, checked to
   be an `ea` image that names the device's model and carries the key its
   stores are kept under, known by its SHA-256 (`esp8266_stores.key_in`): the
-  S26's 3.8.2 and the S20's carry the same;
+  S26R2's 3.8.2 and the S20's carry the same;
 - both copies of each store, written under that key: the factory record,
   and settings holding the run's Wi-Fi, the dispatch address
   (`eu-disp.coolkit.cc` for the account's region, as 3.8.2 asks it), the
@@ -983,7 +983,7 @@ where it has them:
 - a boot parameter naming user1 in normal mode, the SDK's parameters
   otherwise erased.
 
-Seen in the ESP8266 emulator (2 December 2026), on the S26 test flash made
+Seen in the ESP8266 emulator (2 December 2026), on the S26R2 test flash made
 for its instance: such a flash - nothing of the donor but the app - booted
 3.8.2, which joined the home Wi-Fi, registered at the stub with the device's
 id and key, and sent `update`, `date` and `query`. Each piece was taken out
@@ -993,7 +993,7 @@ in turn first, on the donor's flash: the seal's filler, 0x7A000 to 0x7FFFF
 parameter) each erased, and boot.bin Espressif's, it got as far; the SDK's
 own parameters erased with the rest it did too.
 
-Then end to end, on the S20's own 3.8.2 (`flash --app`, the S26's flash
+Then end to end, on the S20's own 3.8.2 (`flash --app`, the S26R2's flash
 around it), Tasmota and ESPHome side by side, each converted, updated and
 saved again, then taken back by a run with no backup and no record of the
 conversion on its computer (the folder it keeps its devices' records in
@@ -1358,26 +1358,30 @@ from its update file:
   stand-in cloud needs that CA swapped, as for an ESP32 device's firmware.
 
 One version is more than one build. Sonoff's 3.8.2 for the S20 (452,580
-bytes a half) and the 3.8.2 FlashDumps publishes for the Basic R2 and the S26
-(`FWSW-0185`, 452,612 bytes) are the same source built minutes apart on 1
+bytes a half) and the 3.8.2 FlashDumps publishes for the Basic R2 and the S26R2
+(`FWSW-0185`, 452,612 bytes; its `Sonoff_S26.bin` donor is an S26R2, going by
+its firmware model) are the same source built minutes apart on 1
 September 2025, as their build stamps show: the S20's names `PSA-B01-GL` and
-`ITA-GZ1-GL`, the S26's `PSF-B01-GL`, and their code differs too: the
+`ITA-GZ1-GL`, the S26R2's `PSF-B01-GL` (readouts sent in show product `S26R2`
+with that firmware model), and their code differs too: the
 S20's checks the device's [chip seal](#the-chip-seal-esp8266) as it starts,
-the S26's does not. The app
+the S26R2's does not. Readouts sent in show the original S26, the S26R1 and
+the SV on the S20's `PSA-B01-GL`, with product model `S26`, `S26R1` and `SV`
+where real S20s' carry `S20`: only the product model tells them apart. The app
 checks the model stored in the device against the names it holds
 (`ERROR FORMAT:fields device_model no match`), so the build to give a device
-is its own model's: the ESP8266 emulator's S26 runs the S26's, and its S20
+is its own model's: the ESP8266 emulator's S26R2 runs the S26R2's, and its S20
 the S20's (`flash.py --app`), its factory record naming `PSA-B01-GL`.
 
 ### The chip seal (ESP8266)
 
 Sonoff's ESP8266 firmware keeps a sector at `0xF8000` that binds the flash to
-its chip, read in the S20's 3.8.2 and found in the S26's dump (seen 28
+its chip, read in the S20's 3.8.2 and found in the S26R2's dump (seen 28
 November 2026). Its bytes 7, 170, 1700 and 1709 (`0x6A4`, `0x6AD`) hold, high
 byte first, a word: the chip id (`system_get_chip_id`, the OTP MAC's last
 three bytes) XOR the flash chip's JEDEC id as `spi_flash_get_id` answers it
 (capacity, type, maker: `0x14xxxx` for 1 MB). The rest of the sector is
-filler. The S26's dump holds its own chip's word, a 1 MB flash's id under its
+filler. The S26R2's dump holds its own chip's word, a 1 MB flash's id under its
 MAC.
 
 - **The S20's 3.8.2 checks it at start**, right after printing `factory?`:
@@ -1387,8 +1391,8 @@ MAC.
   times, a restart about 250 million instructions in, with the SDK's
   exception frame (`exccause 4`, reason 3, a soft watchdog reset) naming that
   loop.
-- **The S26's 3.8.2 checks it only later**, on one path, and starts either
-  way; Sonoff's 3.5.1 on the S26's dump has the same check.
+- **The S26R2's 3.8.2 checks it only later**, on one path, and starts either
+  way; Sonoff's 3.5.1 on the S26R2's dump has the same check.
 
 So an S20's flash runs only on its own chip and flash chip: written to
 another module, a backup of it does not start Sonoff's 3.8.2 until the seal
@@ -1403,11 +1407,11 @@ network's name `sapSsid`, ...) at `0x78000` and `0x79000`, the factory
 record (`deviceid`, `factory_apikey`, `sta_mac`, `sap_mac`, `device_model`,
 `uiid`) at `0xF9000` and `0xFA000`. It reads the second copy where that is
 sound, else the first: with both sound but holding different networks, the
-S26's 3.8.2 joined the second's in the emulator, and with the second spoilt,
+S26R2's 3.8.2 joined the second's in the emulator, and with the second spoilt,
 the first's. A sector holds a 1, the CRC-16/KERMIT of
 the body, the body's length, then the body: the JSON, PKCS#7-padded and
 encrypted AES-256-CBC with a zero IV under a key every device's firmware
-carries in its data, then a 0. The S26's 3.8.2 and the S20's carry the same
+carries in its data, then a 0. The S26R2's 3.8.2 and the S20's carry the same
 key. `tools/espressif/esp8266_stores.py` reads and writes them,
 finding the key in the app. A device not yet paired has a network in
 `staSsid` but no `distorHost`, and starts in SmartConfig; given a dispatch
@@ -1423,7 +1427,7 @@ it again, over and over. It also enters modem sleep once joined
 null-data frame, and wakes with another without it, never with a PS-Poll,
 so what the access point holds for it while it dozes reaches it as it wakes.
 
-Seen against the local stub in the ESP8266 emulator (3.8.2 for the S26):
+Seen against the local stub in the ESP8266 emulator (3.8.2 for the S26R2):
 
 - **Its CA slot** is the name `ca-17727.cer` in 32 bytes, the DER's length
   (a 16-bit word), then the DER, in a slot that size in the app's flash
@@ -1558,7 +1562,7 @@ top-down, so a fetched file fits where its length, rounded up to a sector,
 is at most the free sketch space, `Free` × 1024, with no spare sector.
 
 Seen in the ESP8266 emulator (1 December 2026), official 16.0.0 builds on
-the S26 test flash at 1 MB, the files served over plain HTTP from the
+the S26R2 test flash at 1 MB, the files served over plain HTTP from the
 device's router under `/tasmota/release/`, as ota.tasmota.com lays them out,
 by the name `ota.tasmota.com` (its DNS answers every name with the router),
 on port 8000:
@@ -1604,7 +1608,7 @@ pinned Tasmota.
 
 ## Starting an app at any link (ESP8266)
 
-Seen in the ESP8266 emulator, with Sonoff's boot_v1.7 from the S26's dump
+Seen in the ESP8266 emulator, with Sonoff's boot_v1.7 from the S26R2's dump
 and a throw-away ESP8266_RTOS_SDK v3.4 station (not the helper) packed in
 the `ea` format (`tools/espressif/esp8266_image.py`):
 
@@ -1755,7 +1759,7 @@ helper's own, and read in normal mode names the helper's own slot
 which mode the boot.bin read (`probe_outcome`).
 
 Every boot.bin in Espressif's two SDK repositories on GitHub,
-ESP8266_NONOS_SDK and ESP8266_RTOS_SDK, was run in the emulator on the S26's
+ESP8266_NONOS_SDK and ESP8266_RTOS_SDK, was run in the emulator on the S26R2's
 flash, with the throw-away apps of the section above: boot_v1.2, 1.6 and 1.7
 from ESP8266_NONOS_SDK (commit 90c641efe), 1.3(b3), 1.4(b1) and 1.5 from
 ESP8266_RTOS_SDK (commits ec75c85f9, 7824323c0, dba89f9ab), fetched at run

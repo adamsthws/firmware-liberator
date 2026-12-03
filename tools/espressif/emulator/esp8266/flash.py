@@ -5,12 +5,12 @@ others publish: no Sonoff firmware, and no dump, is in this repository.
     python3 tools/espressif/emulator/esp8266/flash.py [--instance N] [--app USER1] [OUT]
 
 OUT (default captures/emulation/esp8266/flash.bin, flash-N.bin for instance
-N) is a Sonoff S26's whole 1 MB flash as it would be on 3.8.2: a public dump
-of a real S26 (its boot.bin, its stores, its radio calibration, its SDK
+N) is a Sonoff S26R2's whole 1 MB flash as it would be on 3.8.2: a public dump
+of a real S26R2 (its boot.bin, its stores, its radio calibration, its SDK
 parameters), with the 3.8.2 app for its model written over its user1 slot.
 Both come from FlashDumps, pinned by hash, the same repository and commit
 public_dump.py's ESP32 dumps come from. There is no public S20 dump yet; the
-S26's firmware is the same build family (3.8.2, another model string:
+S26R2's firmware is the same build family (3.8.2, another model string:
 PSF-B01-GL, which its stores name). --app USER1 writes that file into user1
 instead, another model's Sonoff app linked for it (an S20's 3.8.2, say): the
 factory record then names the model the app names.
@@ -86,7 +86,7 @@ FLASH_SIZE = 0x100000
 USER1, SLOT_LIMIT = esp8266_boot.USER1, 0x73000
 # Its access point's name, the radio's default (names.default_network).
 AP_SSID = re.compile(re.escape(names.DEFAULT_NETWORK_PREFIX.encode()) + rb"([0-9A-F]{6})\0")
-# The models a Sonoff app names, in its data: the S26's PSF-B01-GL, the S20's
+# The models a Sonoff app names, in its data: the S26R2's PSF-B01-GL, the S20's
 # PSA-B01-GL and ITA-GZ1-GL (docs/espressif-research.md "The update path").
 MODEL = re.compile(rb"([A-Z]{3}-[A-Z0-9]{3}-GL)\0")
 # The JEDEC id bekensim's flash answers for 1 MB: a Winbond's (EF 40 14,
@@ -118,7 +118,7 @@ class Published:
 
 DONOR = Published("Sonoff_S26.bin", "8ce784a3f2ef3cb938aa8c94e063c891b11f0d8401908c1574943b9812fe9698",
                   f"{FLASH_DUMPS}/Sonoff_S26.bin")
-# The app Sonoff publishes for the S26 and the Basic R2 (FWSW-0185), 3.8.2,
+# The app Sonoff publishes for the S26R2 and the Basic R2 (FWSW-0185), 3.8.2,
 # linked for user1. Sonoff's S20 build of 3.8.2 is another file, built the
 # same day for other models (PSA-B01-GL, ITA-GZ1-GL).
 STOCK_USER1 = Published("SONOFF_Basic-R2-S26_(FWSW-0185)_ESP8266_v3.8.2_user1.bin",

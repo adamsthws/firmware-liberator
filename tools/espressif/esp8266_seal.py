@@ -43,7 +43,7 @@ def with_word(sector: bytes, value: int) -> bytes:
 def sealed(chip: int, flash: int) -> bytes:
     """A seal sector made for this chip id and flash id: the word at OFFSETS,
     the rest erased. Sonoff's firmware reads the word alone: such a sector,
-    the S26's filler gone, starts the S20's 3.8.2 in the emulator as the
+    the S26R2's filler gone, starts the S20's 3.8.2 in the emulator as the
     factory's does (docs/espressif-research.md, "Keeping the identity on an
     ESP8266")."""
     return with_word(b"\xff" * 0x1000, chip ^ flash)

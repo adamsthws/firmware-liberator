@@ -775,7 +775,7 @@ def flash_of(ctx: Context, installer: Helper, info: dict[str, str], found: Ident
              account_key: str) -> bytes:
     """What a backup of the device would hold of what Sonoff's firmware
     needs, the rest erased, so that R1 writes it as it writes a backup: as
-    the S26's public dump has them (docs/espressif-research.md, "Keeping the
+    the S26R2's public dump has them (docs/espressif-research.md, "Keeping the
     identity on an ESP8266"), Espressif's boot.bin 1.7, its header the
     device's own flash mode and speed (eboot's, as the device's updater
     wrote it) for the layout's size map; Sonoff's `app` in user1; its stores

@@ -4,6 +4,7 @@ import time
 import unittest
 
 from tools.espressif.serve_tasmota_ota import FirmwareServer, parse_single_range
+from tools.autoflash import output
 from tools.autoflash.routes.espressif import installer
 
 
@@ -154,13 +155,13 @@ class OfflineTests(unittest.TestCase):
 class FailureTests(unittest.TestCase):
     """A failed send says whether the upgrade command went out."""
 
-    def said(self, sent):
+    def said(self, sent, exc=None):
         import io
         from unittest import mock
         import tools.espressif.serve_tasmota_ota as sender
         err = io.StringIO()
         with mock.patch("sys.stderr", err):
-            sender.report_failure(OSError("EOF occurred in violation of protocol"), sent)
+            sender.report_failure(exc or OSError("EOF occurred in violation of protocol"), sent)
         return err.getvalue()
 
     def test_before_the_command_it_says_nothing_reached_the_device(self):
@@ -173,9 +174,11 @@ class FailureTests(unittest.TestCase):
         import tools.espressif.serve_tasmota_ota as sender
         self.assertNotIn(sender.NOT_SENT, self.said(sent=True))
 
-    def test_the_run_looks_for_what_it_says(self):
+    def test_a_device_of_no_kind_is_marked_before_its_error_and_the_unsent_command(self):
         import tools.espressif.serve_tasmota_ota as sender
-        self.assertTrue(sender.NOT_SENT.startswith(installer.BRIDGE_NOT_SENT))
+        said = self.said(sent=False, exc=sender.KindRefused("Device is a X. Nothing was written")).splitlines()
+        self.assertEqual(said, [sender.REFUSED, "ERROR: Device is a X. Nothing was written", sender.NOT_SENT])
+        self.assertNotIn(sender.REFUSED, self.said(sent=False))
 
 
 class AnnouncedVersionTests(unittest.TestCase):
@@ -199,7 +202,6 @@ class AnnouncedVersionTests(unittest.TestCase):
     def test_what_the_send_does_goes_into_the_runs_events(self):
         import tempfile
         from pathlib import Path
-        from tools.autoflash import output
         with tempfile.TemporaryDirectory() as directory:
             sent, _ = self.send("--events", str(Path(directory) / output.EVENTS))
             sent["event"]("resent", attempt=2)
@@ -236,7 +238,10 @@ class ReadoutTests(unittest.TestCase):
     kind not known yet; nothing else, and a known kind only under its own name."""
     NAME = "FWSW-E32NEW-NEW-ESP32C3"
 
-    def send(self, app: bytes, device: dict, model: str = NAME, given: str | None = None):
+    def send(self, app: bytes, device: dict, model: str = NAME, given: str | None = None, readout: bool = True):
+        """main() against `device`, deliver's side effect the real check. What
+        it printed to stderr is left in self.stderr."""
+        import io
         import sys
         import tempfile
         from pathlib import Path
@@ -262,15 +267,18 @@ class ReadoutTests(unittest.TestCase):
             argv = ["serve_tasmota_ota.py", "--listen-ip", "192.0.2.2", "--device-ip", "192.0.2.3",
                     "--firmware", str(wrapped), "--email", "someone@example.com",
                     "--expected-current-version", "1.0.0", "--mdns-capture", "mdns.json", sender.SAFETY_FLAG,
-                    "--readout-model", given or model]
+                    *(["--readout-model", given or model] if readout else [])]
+            err = io.StringIO()
             with mock.patch.object(sys, "argv", argv), \
                  mock.patch.object(Path, "exists", autospec=True,
                                    side_effect=lambda path: path.name != "RECOVERY_LOCK" and exists(path)), \
                  mock.patch.dict("os.environ", {"EWELINK_PASSWORD": "pw"}), \
                  mock.patch.object(sender, "target_id_from_mdns", return_value="1000000000"), \
                  mock.patch.object(sender, "deliver", side_effect=deliver), \
-                 mock.patch("builtins.print"):
-                return sender.main(), checked
+                 mock.patch("sys.stdout", io.StringIO()), mock.patch("sys.stderr", err):
+                code = sender.main()
+            self.stderr = err.getvalue().splitlines()
+            return code, checked
 
     UNKNOWN = {"productModel": "NEWTHING", "extra": {"model": "SN-ESP32C3-NEW-01"}, "params": {"fwVersion": "1.0.0"}}
 
@@ -302,6 +310,31 @@ class ReadoutTests(unittest.TestCase):
         code, checked = self.send(chips.ESP32C3.bridge_app(), s60)
         self.assertEqual(code, 1)
         self.assertIn("not the Sonoff S60", checked[0])
+
+    def sent_as_its_kind(self, device: dict):
+        from tools.autoflash import kinds
+        from tools.autoflash.routes.espressif import images
+        kind = kinds.SONOFF_S60
+        return self.send(images.image_file(kind).read_bytes(), device, model=kind.wrapper_model, readout=False)
+
+    def test_a_device_of_no_kind_is_marked_in_what_the_run_prints(self):
+        # Through main() and the real check: the marker the installer's advice
+        # goes by (installer.bridge_failure_advice) is wired to the refusal.
+        from tools.espressif import serve_tasmota_ota as sender
+        code, checked = self.sent_as_its_kind(self.UNKNOWN)
+        self.assertEqual(code, 1)
+        self.assertEqual(self.stderr, [sender.REFUSED, f"ERROR: {checked[0]}", sender.NOT_SENT])
+        self.assertFalse(output.PROBLEM_RE.search(sender.REFUSED))
+
+    def test_a_device_of_a_kind_on_another_version_is_not_marked(self):
+        from tools.autoflash import kinds
+        from tools.espressif import serve_tasmota_ota as sender
+        s60 = {"productModel": "S60TPG", "extra": {"model": kinds.SONOFF_S60.stock_model},
+               "params": {"fwVersion": "9.9.9"}}
+        code, checked = self.sent_as_its_kind(s60)
+        self.assertEqual(code, 1)
+        self.assertEqual(self.stderr, [f"ERROR: {checked[0]}", sender.NOT_SENT])
+        self.assertNotIn(sender.REFUSED, self.stderr)
 
 
 class DescribeCloudTests(unittest.TestCase):

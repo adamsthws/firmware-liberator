@@ -102,6 +102,11 @@ STATUS_FILE = Path(__file__).resolve().parents[2] / "devices" / "status.json"
 STATUSES = {key: Status(value) for key, value in json.loads(STATUS_FILE.read_text(encoding="utf-8")).items()}
 
 
+def _normalised(product_model: str | None) -> str:
+    """eWeLink's product model as the kinds' patterns are written: trimmed, upper case."""
+    return (product_model or "").strip().upper()
+
+
 @dataclass(frozen=True, eq=False)
 class Kind:
     """A kind of device the tool converts."""
@@ -157,6 +162,12 @@ class Kind:
     # wiring (the POW Elite's 16 A and 20 A): only eWeLink's product model then
     # says it is this kind, and a device it does not name is not converted.
     product_model_decides: bool = False
+    # eWeLink's product models of devices that are not this kind, though this
+    # kind's firmware name or product pattern could be taken to name them. A
+    # device with one is not found as this kind, and is not found by its
+    # firmware name as any kind, unless another kind's product pattern names it.
+    # Only a product model this repository has seen, with where it was seen.
+    not_products: tuple[re.Pattern[str], ...] = ()
     # Whether its meter is calibrated as the S60's (tools/autoflash/calibration.py).
     calibrated_as_s60: bool = False
     # eWeLink's name for one, for the emulator's cloud stub to give.
@@ -201,8 +212,13 @@ class Kind:
 
     def product_of(self, product_model: str | None) -> str:
         """`product_model` as eWeLink gives it, if it is one of this kind's; else ""."""
-        product = (product_model or "").strip().upper()
+        product = _normalised(product_model)
         return product if self.product.fullmatch(product) else ""
+
+    def excludes(self, product_model: str | None) -> bool:
+        """Whether `product_model` is one of the devices known not to be this kind's (not_products)."""
+        product = _normalised(product_model)
+        return any(pattern.fullmatch(product) for pattern in self.not_products)
 
     @property
     def only_product(self) -> str:
@@ -277,6 +293,13 @@ SONOFF_S60 = Kind(
     short="S60",
     # S60TP and the device-type letter: the UK's S60TPG, Europe's S60TPF.
     product=re.compile(r"S60TP[A-Z]"),
+    # S60ZBTPF, the Zigbee S60: the evidence is a published firmware file name
+    # (for a TLSR8656, tests/ewelink/test_firmware_name.py), not an eWeLink
+    # product model seen; the early walkthrough says the tool is not for it
+    # (archive/docs/reference/early-walkthrough.md).
+    # S60TPG-M: readouts sent in show it with the S61's firmware
+    # (devices/sonoff-s61/README.md).
+    not_products=(re.compile(r"S60ZBTPF"), re.compile(r"S60TPG-M")),
     stock_model="SN-ESP32C3-S60-01",
     wrapper_model="FWSW-E32S60-S60-ESP32C3FN4",
     # Relay GPIO4, status LED GPIO5, power meter GPIO7, button GPIO9.  The UK
@@ -410,7 +433,9 @@ SONOFF_NSPANEL = Kind(
     name="Sonoff NSPanel",
     maker="Sonoff",
     short="NSPanel",
-    # NSPanel-EU, NSPanel-US and the like; not the NSPanel Pro, which is another device.
+    # NSPanel-EU, NSPanel-US and the like. The NSPanel Pro is another device
+    # (docs/espressif-research.md); its eWeLink product string has not been
+    # seen, so nothing here excludes it.
     product=re.compile(r"NSPANEL(-[A-Z]+)?"),
     stock_model="E32-MSW-NX",
     wrapper_model="FWPNL-E32NSP-NSPANEL-ESP32D0WDV3",
@@ -571,7 +596,10 @@ SONOFF_S20 = Kind(
     short="S20",
     product=re.compile(r"S20"),
     # Its 3.8.2 build names this model (and ITA-GZ1-GL), and refuses a device
-    # whose factory record names another (docs/espressif-research.md).
+    # whose factory record names another (docs/espressif-research.md). Other
+    # Sonoffs (the original S26, S26R1 and SV, seen in readouts sent in) carry
+    # the same name: only eWeLink's product model, S20 in real S20s' readouts,
+    # says it is an S20.
     stock_model="PSA-B01-GL",
     # An ESP8266 update file has no wrapper: it starts with the chip's own
     # image header, and nothing in it names the firmware.
@@ -586,6 +614,7 @@ SONOFF_S20 = Kind(
     has_meter=False,
     has_relay=True,
     sensors=(),
+    product_model_decides=True,
     example_product_model="S20",
 )
 
@@ -655,19 +684,52 @@ def by_key(key: str | None) -> Kind | None:
     return next((kind for kind in ALL if kind.key == key), None)
 
 
-def for_account(product_model: str | None, stock_model: str | None, among: tuple[Kind, ...] = ALL) -> Kind | None:
-    """The kind of a device in an eWeLink account, by its product model or by
-    what its firmware calls itself (the account's extra.model); None for one
-    the tool does not convert. `among`: the emulator's tooling, which runs a
-    kind not ready yet too, gives EVERY."""
+def for_account(product_model: str | None, stock_model: str | None,
+                among: tuple[Kind, ...] | None = None) -> Kind | None:
+    """The kind of a device in an eWeLink account: the one whose product model
+    eWeLink gives it. A product model some kind of EVERY names that is not in
+    `among` is a known device the caller does not take: None, never a match by
+    firmware name. Only where no kind names the product, the one its firmware
+    calls itself (the account's extra.model) - not among the kinds that share
+    that name (product_model_decides), nor for a product one of them names as
+    another device (not_products). None for one the tool does not convert.
+    `among`: ALL, looked up now; the emulator's tooling, which runs a kind not
+    ready yet too, gives EVERY."""
+    among = ALL if among is None else among
+    named = next((kind for kind in (*among, *EVERY)
+                  if kind.product_of(product_model) and not kind.excludes(product_model)), None)
+    if named or not stock_model:
+        return named if named in among else None
+    if any(kind.excludes(product_model) for kind in EVERY if kind.stock_model == stock_model):
+        return None
     return next((kind for kind in among
-                 if kind.product_of(product_model)
-                 or (stock_model and stock_model == kind.stock_model and not kind.product_model_decides)), None)
+                 if stock_model == kind.stock_model and not kind.product_model_decides), None)
 
 
-def for_stock_model(stock_model: str | None) -> Kind | None:
-    """The kind whose stock firmware calls itself `stock_model`."""
-    return next((kind for kind in ALL if stock_model and stock_model == kind.stock_model), None)
+def lacks_product_model(product_model: str | None, stock_model: str | None) -> bool:
+    """Whether eWeLink gave no product model for a device whose firmware name
+    a kind the tool converts (ALL, looked up now) knows only with one
+    (product_model_decides): that kind may be this device. A name only a kind
+    not ready shares gives no hope a product model would make it convertible."""
+    return bool(stock_model and not _normalised(product_model) and any(
+        kind.product_model_decides and kind.stock_model == stock_model for kind in ALL))
+
+
+_NOTHING_WRITTEN = "Nothing was written"
+# The part of a refusal that says no product model: defined once for the
+# sentence (refusal) and for a count of devices lacking one.
+NO_PRODUCT_MODEL = "no product model from eWeLink, so the tool cannot tell which Sonoff"
+
+
+def refusal(subject: str, product_model: str | None, stock_model: str | None) -> str:
+    """The whole sentence a refusal gives for a device no kind is found for.
+    `subject` is what it calls the device ("192.0.2.10", "the device"). A device
+    that lacks its product model (lacks_product_model) is said to, not to be
+    one the tool does not convert."""
+    if lacks_product_model(product_model, stock_model):
+        return f"{subject} has {NO_PRODUCT_MODEL} it is. {_NOTHING_WRITTEN}"
+    return (f"{subject} is {f'a {stock_model}' if stock_model else 'a device of unknown model'}, "
+            f"which this tool does not convert yet. {_NOTHING_WRITTEN}")
 
 
 def for_tasmota(template_name: str | None) -> Kind | None:

@@ -162,6 +162,11 @@ class ClassifyTests(unittest.TestCase):
             "the device is a BASICR4, which this tool does not convert yet. Nothing was written": "unsupported-device",
             "the device did not fetch the D1 instructions from this computer within 90s; nothing was written":
                 "computer-network",
+            "Device is a device of unknown model, which this tool does not convert yet. Nothing was written":
+                "unsupported-device",
+            # Not a device the tool declines to convert: it may be one it converts. Unclassed.
+            "the device has no product model from eWeLink, so the tool cannot tell which Sonoff it is. "
+            "Nothing was written": "other",
             "eWeLink could not be reached, and a device on Sonoff's firmware is found and converted through it. "
             "Nothing was written: check this computer's internet connection": "ewelink-unreachable",
             # As errors.plainly says it, which would otherwise be the computer's network.

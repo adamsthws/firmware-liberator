@@ -13,7 +13,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Callable, TYPE_CHECKING, TypeVar
 
-from tools.espressif import build_vendor_ota, chips, device_facts, dump_stock_flash, flashmap, layouts
+from tools.espressif import build_vendor_ota, chips, device_facts, dump_stock_flash, flashmap, layouts, serve_tasmota_ota
 from tools.autoflash import (
     account,
     credentials,
@@ -62,9 +62,6 @@ if TYPE_CHECKING:
 BRIDGE_OTA = Path(chips.ESP32C3.pin("bridge")["file"])
 
 
-# What the sender says when the upgrade command never went out
-# (serve_tasmota_ota.NOT_SENT).
-BRIDGE_NOT_SENT = "The upgrade command was not sent"
 # The run's input holding the address the device has downloaded the installer
 # from, so a later send it never asks for is not put down to the firewall there.
 DOWNLOADED_FROM = "bridge_downloaded_from"
@@ -155,10 +152,10 @@ def bridge_failure_advice(ctx: Context, reported: list[str], started: bool) -> l
             "and on, wait for it to show online in the eWeLink app, and run this",
             "again.",
         ]
-    if output.tool_said(BRIDGE_NOT_SENT):
+    if output.tool_said(ota_push.NOT_SENT):
         # Seen against the real cloud: eWeLink's servers dropping connections,
         # and the run blamed this computer's firewall for a device never asked.
-        if any("refusing" in line.lower() for line in reported):
+        if output.tool_said(serve_tasmota_ota.REFUSED) or any("refusing" in line.lower() for line in reported):
             return ["Nothing was sent to the device, so it keeps its Sonoff firmware."]
         return [
             "This computer's connection to eWeLink failed before the device was told",
@@ -267,8 +264,9 @@ def turned_down_on_sight() -> bool:
     busy (ota_push.BUSY) - which its Sonoff firmware says, not the installer:
     not where it was offline ("...; refusing to send"), nor where eWeLink
     could not be reached (serve_tasmota_ota's check_device)."""
-    refused = any(line.rstrip().endswith("; refusing") for line in output.tool_problems())
-    return (refused and output.tool_said(BRIDGE_NOT_SENT)) or output.tool_said(f"error {ota_push.BUSY}")
+    refused = output.tool_said(serve_tasmota_ota.REFUSED) or any(line.rstrip().endswith("; refusing")
+                                                          for line in output.tool_problems())
+    return (refused and output.tool_said(ota_push.NOT_SENT)) or output.tool_said(f"error {ota_push.BUSY}")
 
 
 def needs_power_cycle(ctx: Context) -> bool:

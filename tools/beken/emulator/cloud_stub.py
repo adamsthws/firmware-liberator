@@ -87,7 +87,7 @@ def device(flash: Path, state: Path) -> dict:
         except ValueError:
             model = ""
         kept.write_text(model + "\n", encoding="utf-8")
-    kind = next((kind for kind in kinds.EVERY if model and kind.stock_model == model), kinds.SONOFF_S61)
+    kind = kinds.for_account("", model, among=kinds.EVERY) or kinds.SONOFF_S61
     record = {"model": kind.stock_model, "productModel": kind.example_product_model, "name": kind.name}
     try:
         record["staMac"] = backup.flash_mac(data)
@@ -106,7 +106,7 @@ def offered(flash: Path, state: Path, model: str) -> Update | None:
     None where the flash holds no stock app this can read."""
     kept, kept_version = state / "offered.fota", state / "offered.version"
     if not (kept.exists() and kept_version.exists()):
-        kind = next((kind for kind in kinds.EVERY if model and kind.stock_model == model), None)
+        kind = kinds.for_account("", model, among=kinds.EVERY)
         try:
             image, version = stock_app.stock_rbl(flash.read_bytes())
         except (OSError, ValueError):

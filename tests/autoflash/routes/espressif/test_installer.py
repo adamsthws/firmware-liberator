@@ -11,7 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 from tests.autoflash.test_records import efuse_with_mac
-from tools.autoflash import detect, device, errors, firewall, hostsys, join, output, prompts, records
+from tools.autoflash import detect, device, errors, firewall, hostsys, join, kinds, output, prompts, records
 from tools.autoflash import safety_locks, setup_network, state
 from tools.autoflash.routes.espressif import installer
 from tools.autoflash.routes.espressif.helper import RECORD_PAST_IMAGE
@@ -22,6 +22,17 @@ from tools.espressif import dump_stock_flash
 # What the fakes below give where the helper answers: its /status, which
 # setup_network.helper_answers knows it by, its page served or not.
 HELPER = "bridge 5.0.0\nhome network: joined 192.0.2.51\n"
+
+def sender_lines(exc):
+    """What the sender really prints to stderr of a failure before the command went out."""
+    import contextlib
+    import io
+    import tools.espressif.serve_tasmota_ota as sender
+    err = io.StringIO()
+    with contextlib.redirect_stderr(err):
+        sender.report_failure(exc, False)
+    return err.getvalue().splitlines()
+
 
 class BridgeOnHomeNetworkTests(unittest.TestCase):
     """Bridge v4 joins the home network; D1 uploads there instead of asking."""
@@ -181,6 +192,23 @@ class BackOnSonoffTests(unittest.TestCase):
         refused = "ERROR: Device reports 1.3.0, expected 1.2.0; refusing"
         advice = self.advice([refused, sender.NOT_SENT], reported=[refused, sender.NOT_SENT])
         self.assertEqual(advice, "Nothing was sent to the device, so it keeps its Sonoff firmware.")
+
+    def test_a_send_refused_for_a_device_of_no_kind_says_only_that_nothing_was_sent(self):
+        # The sender's own output for it, through its own report_failure: a
+        # change to its marker or its print is caught here.
+        import tools.espressif.serve_tasmota_ota as sender
+        for refused in (kinds.refusal("Device", "S26", kinds.SONOFF_S20.stock_model),
+                        kinds.refusal("Device", None, kinds.SONOFF_POW_ELITE.stock_model)):
+            with self.subTest(refused):
+                tail = sender_lines(sender.KindRefused(refused))
+                self.assertEqual(self.advice(tail, reported=tail),
+                                 "Nothing was sent to the device, so it keeps its Sonoff firmware.")
+
+    def test_only_the_sender_s_marker_makes_a_refusal_of_a_kind(self):
+        # The same words from anything else are not one.
+        import tools.espressif.serve_tasmota_ota as sender
+        tail = sender_lines(sender.EwelinkError(kinds.refusal("Device", "S26", kinds.SONOFF_S20.stock_model)))
+        self.assertNotIn(sender.REFUSED, tail)
 
     def test_a_command_sent_and_never_fetched_is_the_firewall(self):
         self.assertEqual(self.advice(["Upgrade command sent with owner-controlled private-LAN URLs."]), "FIREWALL")
@@ -1463,6 +1491,10 @@ class DeliveryPortTests(unittest.TestCase):
         from unittest import mock
         import tools.espressif.serve_tasmota_ota as sender
         for tail in (["ERROR: Device reports 1.3.0, expected 1.2.0; refusing", sender.NOT_SENT],
+                     sender_lines(sender.KindRefused(
+                         kinds.refusal("Device", "S26", kinds.SONOFF_S20.stock_model))),
+                     sender_lines(sender.KindRefused(
+                         kinds.refusal("Device", None, kinds.SONOFF_POW_ELITE.stock_model))),
                      ["ERROR: Cloud rejected upgrade command: error 410"]):
             with self.subTest(tail[0]), \
                     mock.patch.object(installer, "evidence_bridge_installed",

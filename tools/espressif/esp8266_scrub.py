@@ -132,7 +132,7 @@ class SdkNetwork:
 
 # The SDK's own Wi-Fi in each parameter copy, as NONOS SDK 2.x lays it out
 # (pvvx's esp8266web, include/sdk/libmain.h, struct s_wifi_store, whose soft
-# AP name at PARAMS_AP_SSID and its length before it match the public S26
+# AP name at PARAMS_AP_SSID and its length before it match the public S26R2
 # dump's, as does a station never given a network: its name and password 0s,
 # its BSSID erased). The station's network; its BSSID, after a byte saying
 # whether it is set; then the 32 bytes after its password, unnamed there,

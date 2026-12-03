@@ -74,6 +74,15 @@ class KindTests(unittest.TestCase):
         self.assertIs(firmware.kind_of("E32-2SW-P0", "DUALR3"), kinds.SONOFF_DUALR3)
         self.assertIsNone(firmware.kind_of("E32-2SW-P0", ""))
 
+    def test_the_s20_by_its_product_model_alone_not_by_the_name_the_s26_shares(self):
+        # The S26, S26R1 and SV's firmware calls itself an S20's (PSA-B01-GL).
+        from tools.autoflash import kinds
+        from tools.ewelink.stub_cloud import firmware
+        self.assertIs(firmware.kind_of("PSA-B01-GL", "S20"), kinds.SONOFF_S20)
+        for product in ("S26", "S26R1", "SV", ""):
+            with self.subTest(product):
+                self.assertIsNone(firmware.kind_of("PSA-B01-GL", product))
+
 
 if __name__ == "__main__":
     unittest.main()

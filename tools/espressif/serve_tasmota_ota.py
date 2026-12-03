@@ -47,7 +47,21 @@ def is_bridge(firmware: bytes, chip_id: int) -> bool:
 NEVER_ASKED = "Device did not connect; no firmware bytes were transferred."
 
 
+# What it says, before the error, of a device no kind of the tool's is found
+# for (kinds.refusal): its own line, so what reads the sender's output
+# (installer.bridge_failure_advice) does not go by the error's prose. Without
+# a word output.PROBLEM_RE matches, so the error is the line a reader of the
+# problems gets.
+REFUSED = "This is not a device this tool converts, so no installer is sent to it."
+
+
+class KindRefused(EwelinkError):
+    """No kind of the tool's is found for the device (kinds.refusal)."""
+
+
 def report_failure(exc: BaseException, sent: bool) -> None:
+    if isinstance(exc, KindRefused):
+        print(REFUSED, file=sys.stderr)
     print(f"ERROR: {exc}", file=sys.stderr)
     if not sent:
         print(NOT_SENT, file=sys.stderr)
@@ -130,16 +144,18 @@ def main():
 
     password = os.environ.get("EWELINK_PASSWORD") or ask_secret("eWeLink password: ")
 
+    refusal: KindRefused | None = None   # deliver gives the error back as text: the exception is kept here
+
     def check(device: dict[str, Any], model: str) -> None:
+        nonlocal refusal
         # Only a device of a kind this tool converts, and only a file wrapped
         # for it: another Sonoff on the same account must never be sent it.
         kind = kinds.for_account(device.get("productModel"), model)
         if kind is None and args.readout_model:
             pass  # the bridge alone, checked above, to a device not yet known
         elif kind is None:
-            raise EwelinkError(
-                f"Device model is {model}, not one this tool converts; refusing"
-            )
+            refusal = KindRefused(kinds.refusal("Device", device.get("productModel"), model))
+            raise refusal
         elif wrapper["model"] != kind.wrapper_model:
             raise EwelinkError(
                 f"The file is wrapped for {wrapper['model']}, not the {kind.name}'s "
@@ -167,7 +183,7 @@ def main():
                         event=functools.partial(output.write_event, args.events) if args.events else None,
                         abandoned=abandoned)
     if delivered.error and not delivered.interrupted:
-        report_failure(EwelinkError(delivered.error), delivered.sent)
+        report_failure(refusal or EwelinkError(delivered.error), delivered.sent)
     elif delivered.interrupted:
         print("\n  Interrupted before the firmware was fully delivered.", file=sys.stderr)
     if not delivered.sent and delivered.error:

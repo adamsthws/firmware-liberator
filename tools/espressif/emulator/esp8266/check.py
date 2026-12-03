@@ -9,9 +9,9 @@ emulator's.
 
 The S20, on its own 3.8.2: USER1, that app linked for user1, as an eWeLink
 offer to an S20 gives it, which esp8266-emu.sh flash --app writes over the
-S26's (the test flash the emulator builds from files others publish). No S20
+S26R2's (the test flash the emulator builds from files others publish). No S20
 dump nor its app is published, so the check needs it given, and stops
-before anything starts without it (NO_APP). The S26's own 3.8.2 cannot stand
+before anything starts without it (NO_APP). The S26R2's own 3.8.2 cannot stand
 in: it calls itself PSF-B01-GL, and the tool sends the S20's installer only
 to a device whose firmware calls itself an S20 (PSA-B01-GL). Its account at
 the stub names its product S20 (AUTOFLASH_ESP8266_EMU_FLASH_DEVICE), as an
@@ -64,7 +64,7 @@ ONLINE = b"websocket open"
 # The S20's own 3.8.2 the device runs, linked for user1 (esp8266-emu.sh flash --app).
 APP_SETTING = "AUTOFLASH_ESP8266_EMU_APP"
 NO_APP = (f"The S20's own 3.8.2 is not published: name its user1 file, as an eWeLink offer to an S20 gives it, "
-          f"with {APP_SETTING}. The S26's, which the emulator's test flash runs, calls itself another model, "
+          f"with {APP_SETTING}. The S26R2's, which the emulator's test flash runs, calls itself another model, "
           "which the tool sends no S20's installer.")
 
 

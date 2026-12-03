@@ -123,7 +123,7 @@ and sending to the API's own code beside it
   as a conversion's N1 does.
 - **The SDK's own Wi-Fi.** Sonoff's 3.8.2 kept no network in the SDK's
   parameters: after it had joined the emulator's network, their station
-  fields were as in the public S26 dump, which had never been given one -
+  fields were as in the public S26R2 dump, which had never been given one -
   its name and password 0s, its BSSID erased. It joins with its own
   settings' network alone. The scrub takes out any the SDK keeps all the
   same (`SDK_STATION` and `SDK_SAVED`, their layout from a reading of the
@@ -149,7 +149,7 @@ every firmware it ended on, Sonoff's 3.8.2 too (read from GPIO12).
 
 What it took to get there, each seen in the emulator that day:
 
-- **The S26's 3.8.2 cannot stand in.** On the emulator's test flash, its
+- **The S26R2's 3.8.2 cannot stand in.** On the emulator's test flash, its
   own app, which calls itself `PSF-B01-GL`, and its account naming its
   product S20, both ways stopped at B2: "the device's model is PSF-B01-GL,
   not the Sonoff S20's PSA-B01-GL", nothing sent. The check runs the S20's
@@ -173,7 +173,7 @@ The S20's build checks the device's
 [chip seal](../../docs/espressif-research.md#the-chip-seal-esp8266) as it
 starts. On a donor's flash it restarted right after `factory?`. With the seal
 made for the emulated chip, it joins the Wi-Fi and registers at the stub, as
-the S26's does.
+the S26R2's does.
 
 ## The installer's reads in the emulator
 

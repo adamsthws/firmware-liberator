@@ -34,7 +34,7 @@ def step_identify(ctx: Context) -> dict[str, Any]:
     product = str(device.get("productModel") or "").strip().upper()
     kind = kinds.for_account(product, identity["model"])
     if kind is None or kind.family != "esp8266":
-        raise Abort(f"the device is a {identity['model']}, which this tool does not convert yet. Nothing was written")
+        raise Abort(kinds.refusal("the device", product, identity["model"]))
     ctx.state.set_input("device_kind", kind.key)
     ctx.state.set_input("stock_version", identity["version"])
     ctx.state.set_input("product_model", product)

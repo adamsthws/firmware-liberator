@@ -9,10 +9,10 @@ from tools.espressif import esp8266_boot as boot
 from tools.espressif.emulator import public_dump
 from tools.espressif.emulator.esp8266 import flash
 
-# Sonoff S26's public dump, where esp8266-emu.sh flash has fetched it.
+# Sonoff S26R2's public dump, where esp8266-emu.sh flash has fetched it.
 DONOR = public_dump.CACHE / flash.DONOR.file
 
-# A Sonoff S26's boot parameter, made up but in its shape: normal mode, user1.
+# A Sonoff S26R2's boot parameter, made up but in its shape: normal mode, user1.
 STOCK = bytes.fromhex("fce7ffffffffffff") + b"\xff" * 8
 ONE_MB = boot.layout_of(2)
 
@@ -186,9 +186,9 @@ class ChoiceTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "version 7"):
                 boot.probe(sector0("1.6"), STOCK, 0x81000, 0xA6000, ONE_MB)
 
-    @unittest.skipUnless(DONOR.is_file(), "the S26's public dump is not fetched (esp8266-emu.sh flash fetches it)")
+    @unittest.skipUnless(DONOR.is_file(), "the S26R2's public dump is not fetched (esp8266-emu.sh flash fetches it)")
     def test_sonoffs_boot_bin_is_the_1_7_tried(self):
-        """Needs the S26's public dump that `esp8266-emu.sh flash` fetches into
+        """Needs the S26R2's public dump that `esp8266-emu.sh flash` fetches into
         captures/; tests/run.py's own captures/ has none, so there it skips.
         Run alone: .venv/bin/python -m unittest tests.espressif.test_esp8266_boot"""
         sector = DONOR.read_bytes()[:boot.SECTOR]

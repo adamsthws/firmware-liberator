@@ -27,7 +27,6 @@ class Esp8266TestCase(unittest.TestCase):
         (self.tmp / "build").mkdir()
         self.files = write_build(self.tmp / "build")
         for patch in (mock.patch.object(kinds, "ALL", kinds.EVERY),
-                      mock.patch.object(kinds.for_account, "__defaults__", (kinds.EVERY,)),
                       mock.patch.dict(os.environ, {images.HELPER_BUILD: str(self.tmp / "build")}),
                       mock.patch.object(records, "DEVICES", self.tmp / "devices"),
                       mock.patch.object(records, "CAPTURES", self.tmp)):
@@ -66,12 +65,33 @@ class FromStockTests(Esp8266TestCase):
 
     def test_b1_turns_down_a_model_it_does_not_convert(self):
         ctx = self.context(device_kind=None)
-        ctx.account_devices = lambda: [{**self.DEVICE, "productModel": "S26", "extra": {"model": "PSF-B01-GL"}}]
+        ctx.account_devices = lambda: [{**self.DEVICE, "productModel": "S26R2", "extra": {"model": "PSF-B01-GL"}}]
         records.remember_device(MAC, ewelink_id="1001234abc")
         with mock.patch.object(stock.prompts, "section"), \
                 self.assertRaisesRegex(errors.Abort, "PSF-B01-GL, which this tool does not convert yet"):
             stock.step_identify(ctx)
         self.assertIsNone(ctx.state.input("device_kind"))
+
+    def test_b1_says_when_ewelink_gave_no_product_model_for_the_s20s_firmware(self):
+        ctx = self.context(device_kind=None)
+        ctx.account_devices = lambda: [{**self.DEVICE, "productModel": ""}]
+        records.remember_device(MAC, ewelink_id="1001234abc")
+        with mock.patch.object(stock.prompts, "section"), \
+                self.assertRaisesRegex(errors.Abort, "the device has no product model from eWeLink"):
+            stock.step_identify(ctx)
+
+    def test_b1_turns_down_an_s26_whose_firmware_calls_itself_an_s20s(self):
+        # Readouts sent in show the original S26, S26R1 and SV with the S20's
+        # PSA-B01-GL: only product model S20 says a device is an S20.
+        for product in ("S26", "S26R1", "SV"):
+            with self.subTest(product):
+                ctx = self.context(device_kind=None)
+                ctx.account_devices = lambda product=product: [{**self.DEVICE, "productModel": product}]
+                records.remember_device(MAC, ewelink_id="1001234abc")
+                with mock.patch.object(stock.prompts, "section"), \
+                        self.assertRaisesRegex(errors.Abort, "PSA-B01-GL, which this tool does not convert yet"):
+                    stock.step_identify(ctx)
+                self.assertIsNone(ctx.state.input("device_kind"))
 
     def test_b2_offers_each_app_slot_its_own_link_through_ewelink(self):
         ctx = self.context(stock_version="3.8.2")

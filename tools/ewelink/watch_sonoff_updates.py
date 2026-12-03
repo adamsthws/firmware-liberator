@@ -303,21 +303,36 @@ def offers(response: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def find_device(devices: list[dict[str, Any]], device_id: str | None) -> dict[str, Any]:
+    """The one device to watch. The error says no names or ids of an account's
+    devices (it is kept in events.jsonl and retried): only counts, so it is as
+    long for an account of five devices as of five hundred."""
+    lacking = unreadable = others = 0
     if device_id:
         matches = [d for d in devices if d.get("deviceid") == device_id]
     else:
         matches = []
         for device in devices:
             try:
-                if kinds.for_stock_model(ota_identity(device)["model"]):
-                    matches.append(device)
+                model = ota_identity(device)["model"]
             except EwelinkError:
+                unreadable += 1
                 continue
+            product = device.get("productModel")
+            if kinds.for_account(product, model):
+                matches.append(device)
+            elif kinds.lacks_product_model(product, model):
+                lacking += 1
+            else:
+                others += 1
     if len(matches) != 1:
-        listed = ", ".join(f"{d.get('name')} ({d.get('deviceid')})" for d in devices) or "none"
+        said = [text for count, text in (
+            (lacking, f"{lacking} device(s) have {kinds.NO_PRODUCT_MODEL} they are"),
+            (unreadable, f"{unreadable} device(s) eWeLink gave no model or firmware version for, "
+                         "so they could not be checked"),
+            (others, f"{others} other device(s) are not ones this tool converts")) if count]
         raise EwelinkError(
             f"expected one {kinds.names()} on the account, found {len(matches)}; pass --device-id. "
-            f"Devices: {listed}"
+            f"The account has {len(devices)} device(s)" + (f": {'; '.join(said)}" if said else "")
         )
     return matches[0]
 

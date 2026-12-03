@@ -1596,6 +1596,26 @@ class ChooseTests(unittest.TestCase):
         self.assertTrue(readout.reads_out(record("NEWTHING", kinds.SONOFF_S60.stock_model)))
         self.assertFalse(readout.reads_out(DEVICE))
 
+    def test_an_s26_with_the_s20s_firmware_name_gets_no_whole_readout_and_no_reader(self):
+        # Readouts sent in show the S26, S26R1 and SV with PSA-B01-GL too: the
+        # S20's installer was never tried on them, so only product model S20
+        # says a device is an S20.
+        from tools.autoflash import kinds
+        for product in ("S26", "S26R1", "SV"):
+            with self.subTest(product):
+                device = record(product, kinds.SONOFF_S20.stock_model)
+                listed = readout.kind_of(device)
+                self.assertIsNone(listed)
+                self.assertFalse(readout.reads_out(device))
+                self.assertFalse(readout.whole_readout(listed, SimpleNamespace(name=kinds.SONOFF_S20.wrapper_model)))
+                readers = {family: mock.Mock() for family in readout.READERS}
+                with mock.patch.dict(readout.READERS, readers), \
+                        mock.patch.object(account, "already_converting"):
+                    self.assertIsNone(readout.runs_now(device, "192.0.2.78"))
+                for reader in readers.values():
+                    reader.answers.assert_not_called()
+        self.assertIs(readout.kind_of(record("S20", kinds.SONOFF_S20.stock_model)), kinds.SONOFF_S20)
+
     def test_every_one_is_every_device_in_the_account(self):
         from tools.autoflash import kinds
         s60 = record("S60TPG", kinds.SONOFF_S60.stock_model)

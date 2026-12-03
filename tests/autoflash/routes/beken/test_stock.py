@@ -73,7 +73,7 @@ class FromStockTests(unittest.TestCase):
             ctx.account_devices = lambda: [dict(self.DEVICE, productModel="S61TWIN")]
             with mock.patch.object(records, "DEVICES", Path(tmp) / "devices"), \
                     mock.patch.object(records, "CAPTURES", Path(tmp)), \
-                    mock.patch.object(stock.kinds.for_account, "__defaults__", ((twin, S61),)), \
+                    mock.patch.object(stock.kinds, "ALL", (twin, S61)), \
                     mock.patch.object(stock.prompts, "section"):
                 records.remember_device(MAC, ewelink_id="1001234abc")
                 stock.step_identify(ctx)

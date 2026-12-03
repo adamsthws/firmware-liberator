@@ -6,7 +6,9 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
+from tools.autoflash import kinds
 from tools.ewelink.get_device_key import EwelinkError
 from tools.ewelink.watch_sonoff_updates import (PacketParser, Recorder, describe, end_process, find_device, offers,
                                         redact, remote_capture, summarise)
@@ -144,6 +146,66 @@ class CloudHelperTests(unittest.TestCase):
         with self.assertRaises(EwelinkError):
             find_device([s60, dict(s60, deviceid="4")], None)
         self.assertIs(find_device([other, s60], "2"), other)
+
+    def test_a_device_with_no_product_model_a_kind_needs_is_said_to_lack_it(self):
+        pow_elite = {"deviceid": "1", "name": "Pump", "extra": {"model": "SN-ESP32D0-POWR3-01"},
+                     "params": {"fwVersion": "1.0"}}
+        with self.assertRaisesRegex(EwelinkError, "1 device\\(s\\) have no product model from eWeLink"):
+            find_device([pow_elite], None)
+
+    def test_a_device_whose_identity_cannot_be_read_is_counted_apart(self):
+        offline = {"deviceid": "1", "name": "Plug", "productModel": "S60TPF", "online": False}
+        with self.assertRaises(EwelinkError) as raised:
+            find_device([offline], None)
+        said = str(raised.exception)
+        self.assertIn("1 device(s) eWeLink gave no model or firmware version for, so they could not be checked",
+                      said)
+        self.assertNotIn("not ones this tool converts", said)
+        self.assertNotIn("Plug", said)
+
+    def test_the_error_counts_unrelated_devices_and_names_none_of_them(self):
+        pow_elite = {"deviceid": "pow-id-1", "name": "Pump", "extra": {"model": "SN-ESP32D0-POWR3-01"},
+                     "params": {"fwVersion": "1.0"}}
+        nameless = dict(pow_elite, deviceid="pow-id-2")
+        del nameless["name"]
+        unrelated = [{"deviceid": f"lamp-id-{n}", "name": f"Lamp {n}", "productModel": "LAMP",
+                      "extra": {"model": "OTHER"}, "params": {"fwVersion": "3.0"}} for n in range(50)]
+        with self.assertRaises(EwelinkError) as raised:
+            find_device([pow_elite, nameless, *unrelated], None)
+        said = str(raised.exception)
+        self.assertIn(f"2 device(s) have {kinds.NO_PRODUCT_MODEL} they are", said)
+        self.assertIn("50 other device(s)", said)
+        self.assertNotIn("Lamp", said)
+        self.assertNotIn("Pump", said)
+        self.assertNotIn("-id-", said)
+        self.assertLess(len(said), 400)
+
+    def test_the_error_is_as_long_for_a_large_account(self):
+        pow_elite = {"deviceid": "p", "extra": {"model": "SN-ESP32D0-POWR3-01"}, "params": {"fwVersion": "1.0"}}
+        many = [dict(pow_elite, deviceid=f"id-{n}") for n in range(300)]
+        with self.assertRaises(EwelinkError) as raised:
+            find_device(many, None)
+        said = str(raised.exception)
+        self.assertIn(f"300 device(s) have {kinds.NO_PRODUCT_MODEL} they are", said)
+        self.assertLess(len(said), 400)
+
+    def test_a_device_id_is_looked_up_without_asking_for_any_identity(self):
+        other = {"deviceid": "2", "name": "Lamp"}
+        with mock.patch("tools.ewelink.watch_sonoff_updates.ota_identity") as identity:
+            self.assertIs(find_device([other], "2"), other)
+            with self.assertRaises(EwelinkError) as raised:
+                find_device([other], "9")
+        identity.assert_not_called()
+        self.assertNotIn("Lamp", str(raised.exception))
+
+    def test_an_s26_with_the_s20s_firmware_name_is_not_found_as_a_converted_kind(self):
+        s60 = {"deviceid": "1", "extra": {"model": "SN-ESP32C3-S60-01"}, "params": {"fwVersion": "1.2.0"}}
+        s26 = {"deviceid": "2", "productModel": "S26", "extra": {"model": "PSA-B01-GL"},
+               "params": {"fwVersion": "3.8.2"}}
+        s20 = dict(s26, deviceid="3", productModel="S20")
+        with mock.patch.object(kinds, "ALL", kinds.EVERY):
+            self.assertIs(find_device([s26, s60], None), s60)
+            self.assertIs(find_device([s26, s20], None), s20)
 
 
 class SummaryTests(unittest.TestCase):

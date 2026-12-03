@@ -541,10 +541,7 @@ def step_discover(ctx: Context, *, transfer: Callable[[], join.Transfer]) -> dic
     kind = kinds.for_account(product, model)
     name = note_firmware_name(kind, asked.latest, asked.deviceid, product, model)
     if kind is None:
-        raise Abort(
-            f"{device_ip} is a {model or 'device of unknown model'}, which this tool does not "
-            "convert yet. Nothing was written"
-        )
+        raise Abort(kinds.refusal(device_ip, product, model))
     ctx.state.set_input("device_kind", kind.key)
 
     # Our upgrade command names this computer as the download address and

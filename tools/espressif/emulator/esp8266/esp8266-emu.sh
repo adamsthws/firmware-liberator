@@ -10,7 +10,7 @@
 #
 #   esp8266-emu.sh flash [--app USER1] [OUT]
 #                     the flash a test boots, built from files fetched where
-#                     they are published (flash.py): a Sonoff S26 on 3.8.2, its
+#                     they are published (flash.py): a Sonoff S26R2 on 3.8.2, its
 #                     identity made up for this instance, its chip's MAC its
 #                     flash's, on the emulator's home Wi-Fi, its eWeLink the
 #                     local stub, whose CA (make_ca.py --rsa, made once into

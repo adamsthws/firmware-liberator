@@ -134,7 +134,7 @@ class Esp8266EmuTests(unittest.TestCase):
         self.assertEqual((state / "flash.bin").read_bytes(), self.flash.read_bytes())
 
     def test_a_device_taken_for_another_kind_is_named_so_at_its_stub(self):
-        # The S20 on the S26's app (check.py): its account names its product S20.
+        # The S20 on the S26R2's app (check.py): its account names its product S20.
         self.flash.write_bytes(built())
         self.env["AUTOFLASH_ESP8266_EMU_FLASH_DEVICE"] = "sonoff-s20"
         done = self.emu("--instance", "4", "device", str(self.flash))
