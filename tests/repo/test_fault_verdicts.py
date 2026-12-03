@@ -1519,5 +1519,72 @@ class DoneTests(unittest.TestCase):
         self.assertTrue(fault_verdicts.done({"id": "x", "verdict": "EXPECTED-BRICK", fault_verdicts.POINTS: True}))
 
 
+class FaultsJudgedAlikeTests(unittest.TestCase):
+    """What both suites share of a fault: not_fired, handling_problem, the
+    corrupt filters and the meter a run's kind demands."""
+
+    def test_a_fault_never_applied_or_never_seen_is_not_fired(self):
+        notes_of = {"fallback": "joined_own_network"}
+        self.assertTrue(fault_verdicts.not_fired("outage", 60, {"not_applied": ["x"]}, notes_of))
+        self.assertFalse(fault_verdicts.not_fired("outage", 60, {}, notes_of))
+        self.assertTrue(fault_verdicts.not_fired("fallback", None, {}, notes_of))
+        self.assertFalse(fault_verdicts.not_fired("fallback", None, {"joined_own_network": 1}, notes_of))
+        # A note named for the fault and its argument beats one for the fault.
+        both = {("ownnet", "cut"): "cut_after_upload", "ownnet": "wifi_given"}
+        self.assertTrue(fault_verdicts.not_fired("ownnet", "cut", {"wifi_given": True}, both))
+
+    def test_a_readdress_fired_only_once_the_device_was_given_another_address(self):
+        moved = {"moved_from": "10.0.0.50", "moved_to": "10.0.0.55"}
+        self.assertFalse(fault_verdicts.not_fired("readdress", "new", moved, {}))
+        for notes in ({}, {"moved_from": "10.0.0.50"}, {"moved_to": "10.0.0.55"},
+                      {**moved, "moved_to": "10.0.0.50"}, {**moved, "not_applied": ["x"]}):
+            self.assertTrue(fault_verdicts.not_fired("readdress", "new", notes, {}), notes)
+
+    def handling(self, fault, arg, notes=None, done=True, runs=1, readout=False, texts=()):
+        return fault_verdicts.handling_problem(fault, arg, notes or {}, done, runs, readout, lambda: list(texts))
+
+    def test_the_handling_of_each_fault(self):
+        self.assertEqual(self.handling("corrupt", "x"), "NO-TRAFFIC")
+        self.assertIsNone(self.handling("corrupt", "x", {"corrupted_packets": 3}))
+        self.assertEqual(self.handling("ctrlc", "once", runs=2), "FAIL-STOPPED")
+        self.assertIsNone(self.handling("ctrlc", "once", runs=1))
+        self.assertEqual(self.handling("ctrlc", "countdown"), "NOT-FIRED")
+        self.assertEqual(self.handling("ctrlc", "countdown", {"countdown_pressed": True}), "FAIL-NOT-STOPPED")
+        self.assertIsNone(self.handling("ctrlc", "countdown", {"countdown_pressed": True}, runs=2))
+        self.assertEqual(self.handling("hangup", "continue", readout=True), "FAIL-NOT-STOPPED")
+        self.assertEqual(self.handling("second", "run"), "FAIL-NOT-REFUSED")
+        self.assertEqual(self.handling("second", "run", {"second_refused": 1}, runs=2), "FAIL-DISTURBED")
+        self.assertIsNone(self.handling("second", "run", {"second_refused": 1}, done=False, runs=2))
+
+    def test_a_hangup_carried_on_must_say_why_it_stopped_but_a_readout_never_is(self):
+        said = [run_log("one"), run_log("two")]
+        self.assertEqual(self.handling("hangup", "continue", runs=2, texts=said), "FAIL-NO-NOTE")
+        self.assertIsNone(self.handling("hangup", "continue", runs=2, texts=said, readout=True))
+        noted = [run_log("one"), run_log(f"carrying on: stopped {fault_verdicts.WINDOW_CLOSED}")]
+        self.assertIsNone(self.handling("hangup", "continue", runs=2, texts=noted))
+
+    def test_a_corrupt_filter_changes_a_packet_of_its_length_band_in_every(self):
+        words = fault_verdicts.corrupt_filter("0x0080", "0xff80", 7)
+        self.assertIn("0x0080", words)
+        self.assertEqual(words[words.index("determ") + 2], "7")
+        self.assertEqual(len(fault_verdicts.LENGTHS), 9)
+
+    def test_the_packets_the_filters_changed_are_counted_from_both_ways(self):
+        shown = ("filter parent ffff: protocol ip pref 10 u32\n action order 1: pedit action pipe\n"
+                 " Sent 4096 bytes 3 pkt (dropped 0)\n"
+                 "filter parent ffff: protocol ip pref 20 u32\n action order 1: pedit action pipe\n"
+                 " Sent 100 bytes 2 pkt (dropped 0)\n")
+        self.assertEqual(fault_verdicts.corrupted_packets(shown), 5)
+        self.assertEqual(fault_verdicts.corrupted_packets(""), 0)
+
+    def test_the_meter_demanded_is_of_the_kind_the_run_converted(self):
+        state = {"inputs": {"device_kind": kinds.SONOFF_S60.key}}
+        self.assertEqual(fault_verdicts.run_meter_demand(state, "tasmota", kinds.SONOFF_S20), fault_verdicts.CONFIRMS)
+        # A run that stopped before it knew the kind: the suite's device's.
+        self.assertIsNone(fault_verdicts.run_meter_demand({}, "tasmota", kinds.SONOFF_S20))
+        self.assertEqual(fault_verdicts.run_meter_demand({"inputs": {}}, "tasmota", kinds.SONOFF_S60),
+                         fault_verdicts.CONFIRMS)
+
+
 if __name__ == "__main__":
     unittest.main()

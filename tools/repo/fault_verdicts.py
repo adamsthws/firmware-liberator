@@ -1330,3 +1330,97 @@ def keep_recordings(output: str, work: Path, folder: Path) -> list[Path]:
             folder.mkdir(parents=True, exist_ok=True)
             kept.append(Path(shutil.copy(source, folder / f"run-{number}.raw")))
     return kept
+
+
+# -- faults the two suites judge alike --------------------------------------------
+# What each family's suite (tools/espressif/emulator/fault_suite.py,
+# tools/beken/emulator/fault_suite.py) shares of how a fault is carried out and
+# judged; what differs stays with each, as its table or its extra checks.
+
+# What corrupt does to packets (LENGTHS, CORRUPT_AT_MOST, corrupt_filter,
+# corrupted_packets) is a fault's injection, not a verdict: it moves to the
+# fault core the two suites are to share (the harness's Phase C, plan section
+# 7), and is here only until then, so the two suites share one copy.
+# One TCP packet in 20 of 128 bytes or more (one in 2 in a short step, whose
+# few packets may be small: a final check's answers), a byte of its data
+# changed - at 64, past any header - and its checksum made good again, so only
+# the receiver's own checks can tell. By length band (u32 matches masks, not
+# ranges): a tap passes uploads as segments of up to 64 KB (GSO), not only
+# packets of one frame.
+LENGTHS = [("0x0080", "0xff80"), ("0x0100", "0xff00"), ("0x0200", "0xfe00"), ("0x0400", "0xfc00"),
+           ("0x0800", "0xf800"), ("0x1000", "0xf000"), ("0x2000", "0xe000"), ("0x4000", "0xc000"),
+           ("0x8000", "0x8000")]
+# The longest a corrupt fault stays on, waiting for a packet to change, the
+# step under way: a limit only, the step ending first (NO-TRAFFIC then).
+CORRUPT_AT_MOST = 1800
+
+
+def corrupt_filter(value: str, mask: str, every: int = 20) -> list[str]:
+    """The words of one tc filter that changes a packet of the length band
+    (`value` under `mask`) in `every`."""
+    return (f"protocol ip u32 match ip protocol 6 0xff match u16 {value} {mask} at 2 "
+            f"action gact ok random determ pipe {every} "
+            "action pedit ex munge offset 64 u8 set 0x5a pipe action csum ip4h tcp").split()
+
+
+# What `tc -s filter show` says of the packets the corrupt filters changed.
+CORRUPTED = re.compile(r"pedit.*?Sent \d+ bytes (\d+) pkt", re.S)
+
+
+def corrupted_packets(shown: str) -> int:
+    """How many packets the corrupt filters changed, by what `tc -s filter
+    show` printed (`shown`, both ways, as the suites read it)."""
+    return sum(int(n) for n in CORRUPTED.findall(shown))
+
+
+def not_fired(fault: str, arg: object, notes: dict, fired_notes: dict) -> bool:
+    """A device converted though its fault never happened proves nothing: the
+    fault was not applied, or it waits for a moment in the run that never came.
+    `fired_notes` maps a fault (or a (fault, arg)) to the note the suite leaves
+    once it has happened - each suite's own, as they name their notes
+    differently and leave them for different faults. A readdress happened only
+    once the device asked again and was given another address than it had.
+    A failure stands whatever happened: it may be a real one, or a brick."""
+    if fault == "readdress":
+        return bool(notes.get("not_applied")
+                    or not (notes.get("moved_from") and notes.get("moved_to")
+                            and notes["moved_from"] != notes["moved_to"]))
+    note = fired_notes.get((fault, arg)) or fired_notes.get(fault)
+    return bool(notes.get("not_applied") or (note and not notes.get(note)))
+
+
+def handling_problem(fault: str, arg: object, notes: dict, done: bool, runs: int, readout: bool,
+                     texts: Callable[[], list[str]]) -> str | None:
+    """What the tool's own handling of a fault, or the network spoilt, got
+    wrong, as both suites judge it (None for nothing): `done`, whether the
+    scenario got to its end (a device converted, a readout kept); `runs`, the
+    runs of the tool from the fault on; `readout`, whether the route is a
+    readout; `texts`, each run's words, asked for where they are needed. The
+    Espressif suite judges two faults besides (badimage and deviceoff at some
+    steps): its steps have a second run's resending or reviving to check."""
+    if fault == "corrupt" and not notes.get("corrupted_packets"):
+        return "NO-TRAFFIC"
+    if fault == "ctrlc" and arg in ("once", "apart") and done and runs > 1:
+        return "FAIL-STOPPED"     # one Ctrl-C, or two apart, must not stop the run
+    if fault == "ctrlc" and arg == "countdown" and not notes.get("countdown_pressed"):
+        return "NOT-FIRED"
+    if (fault == "hangup" or (fault == "ctrlc" and arg == "countdown")) and runs == 1:
+        return "FAIL-NOT-STOPPED"  # the window closed, or Ctrl-C at the countdown, stops it
+    # The next run must say why the last one stopped, carrying it on: a
+    # readout is never carried on, so says nothing of it.
+    if fault == "hangup" and not readout and window_note_missing(texts()):
+        return "FAIL-NO-NOTE"
+    if fault == "second" and not notes.get("second_refused"):
+        return "FAIL-NOT-REFUSED"
+    if fault == "second" and done and runs > 1:
+        return "FAIL-DISTURBED"    # the run refused must not disturb the first
+    return None
+
+
+def run_meter_demand(state: dict, firmware: str, suite_kind: kinds.Kind) -> str | None:
+    """meter_demand by the kind a run's record (autoflash-state.json) says it
+    converted: one with a meter (the S61) must confirm the switch, one without
+    (the S20, the Basic Gen5) has nothing to. A run that stopped before it
+    knew the kind is held to `suite_kind`, the device the suite runs."""
+    kind = kinds.find((state.get("inputs") or {}).get("device_kind"))
+    return meter_demand(kind or suite_kind, firmware)

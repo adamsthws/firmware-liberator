@@ -114,10 +114,9 @@ class Instance(fault_suite.Instance):
 
 
 def meter_demand(state: dict, firmware: str) -> str | None:
-    """What the end-of-run checks must find of the meter: nothing, as the S20
-    has none (fault_verdicts.meter_demand)."""
-    kind = kinds.find((state.get("inputs") or {}).get("device_kind"))
-    return fault_verdicts.meter_demand(kind or STATS_DEVICE, firmware)
+    """What the end-of-run checks must find of the meter: nothing, as the
+    S20 has none (fault_verdicts.run_meter_demand)."""
+    return fault_verdicts.run_meter_demand(state, firmware, STATS_DEVICE)
 
 
 def board_inputs(kind: kinds.Kind) -> dict[str, tuple[int, ...]]:

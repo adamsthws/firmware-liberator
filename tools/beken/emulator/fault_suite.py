@@ -609,9 +609,8 @@ def route_after(route: str, switched: bool) -> str:
 def meter_demand(state: dict, firmware: str) -> str | None:
     """What the end-of-run checks of a run to `firmware` must find of the meter
     (fault_verdicts.meter_demand), by the kind a run's record
-    (autoflash-state.json) says it converted: one with a meter (the S61) must
-    confirm the switch, one without (the Basic Gen5) has nothing to. A run that
-    stopped before it knew the kind is held to the suite's device's."""
+    (autoflash-state.json) says it converted, the suite's device's where it
+    gives none."""
     kind = kinds.by_key((state.get("inputs") or {}).get("device_kind"))
     return fault_verdicts.meter_demand(kind or STATS_DEVICE, firmware)
 
@@ -1018,18 +1017,9 @@ WEAK_OFF = "tc qdisc del dev eth0 root; tc qdisc del dev eth0 ingress"
 # computer's Wi-Fi: the Espressif suite's corrupt_filter, by the same length
 # bands, as the computer sends and takes them.
 def corrupt_on(every: int) -> str:
-    from tools.espressif.emulator.fault_suite import LENGTHS, corrupt_filter
     return "; ".join(["tc qdisc add dev eth0 clsact"] + [
-        f"tc filter add dev eth0 {way} pref {base + i} " + " ".join(corrupt_filter(value, mask, every))
-        for way, base in (("egress", 10), ("ingress", 20)) for i, (value, mask) in enumerate(LENGTHS)])
-
-
-CORRUPTED = re.compile(r"pedit.*?Sent \d+ bytes (\d+) pkt", re.S)
-
-
-# The longest a corrupt fault stays on, waiting for a packet to change: a
-# limit only, the step ending first, as the Espressif suite's.
-CORRUPT_AT_MOST = 1800
+        f"tc filter add dev eth0 {way} pref {base + i} " + " ".join(fault_verdicts.corrupt_filter(value, mask, every))
+        for way, base in (("egress", 10), ("ingress", 20)) for i, (value, mask) in enumerate(fault_verdicts.LENGTHS)])
 
 
 def corrupt(instance: Instance, notes: dict, ended: Callable[[], bool] = lambda: False) -> None:
@@ -1040,11 +1030,11 @@ def corrupt(instance: Instance, notes: dict, ended: Callable[[], bool] = lambda:
         not_applied(notes, f"the packet changer: {done.stderr.strip()[-120:]}")
         as_root(instance, "tc qdisc del dev eth0 clsact")
         return
-    edited, deadline = 0, time.monotonic() + CORRUPT_AT_MOST
+    edited, deadline = 0, time.monotonic() + fault_verdicts.CORRUPT_AT_MOST
     while not edited and time.monotonic() < deadline and not ended():
         time.sleep(0.2)
         shown = as_root(instance, "tc -s filter show dev eth0 egress; tc -s filter show dev eth0 ingress").stdout
-        edited = sum(int(n) for n in CORRUPTED.findall(shown))
+        edited = fault_verdicts.corrupted_packets(shown)
     as_root(instance, "tc qdisc del dev eth0 clsact")
     notes["corrupted_packets"] = edited
 
@@ -1255,41 +1245,26 @@ def readdress(instance: Instance, notes: dict) -> None:
     notes["moved_from"] = address
 
 
+# The note each fault leaves once it has happened (fault_verdicts.not_fired).
+FIRED_NOTE = {"fallback": "joined_own_network", "ownnet": "wifi_given", "ctrlc": "ctrlc_seen", "cancel": "ctrlc_seen"}
+
+
 def not_fired(fault: str, notes: dict) -> bool:
-    """A device converted though its fault never happened proves nothing."""
-    return bool(notes.get("not_applied")
-                or (fault == "fallback" and not notes.get("joined_own_network"))
-                or (fault == "ownnet" and not notes.get("wifi_given"))
-                or (fault == "readdress" and not (notes.get("moved_from") and notes.get("moved_to")
-                                                  and notes["moved_from"] != notes["moved_to"]))
-                or (fault in ("ctrlc", "cancel") and not notes.get("ctrlc_seen"))
-                or (fault == "badimage" and notes.get("spoilt") is False))
+    """A device converted though its fault never happened proves nothing
+    (fault_verdicts.not_fired). A bad image never spoilt is a fault that
+    never happened too: this suite notes it (`spoilt`) where it spoils one."""
+    return (fault_verdicts.not_fired(fault, None, notes, FIRED_NOTE)
+            or (fault == "badimage" and notes.get("spoilt") is False))
 
 
 def handling_verdict(sc: dict, notes: dict, ok: bool, runs: int, texts: Callable[[], list[str]]) -> str | None:
     """What the tool's own handling, or the network spoilt, did wrong, as the
     Espressif suite judges it (None for nothing): `ok`, whether the scenario
     got to its end; `runs`, the runs of the tool from the fault on; `texts`,
-    each run's words, asked for where they are needed."""
-    fault, arg = sc["fault"], sc["arg"]
-    if fault == "corrupt" and not notes.get("corrupted_packets"):
-        return "NO-TRAFFIC"
-    if fault == "ctrlc" and arg in ("once", "apart") and ok and runs > 1:
-        return "FAIL-STOPPED"     # one Ctrl-C, or two apart, must not stop the run
-    if fault == "ctrlc" and arg == "countdown" and not notes.get("countdown_pressed"):
-        return "NOT-FIRED"
-    if fault in ("hangup", "ctrlc") and arg in ("continue", "countdown") and runs == 1:
-        return "FAIL-NOT-STOPPED"  # the window closed, or Ctrl-C at the countdown, stops it
-    # The next run must say why the last one stopped, carrying it on: a
-    # readout is never carried on (readout.py), so says nothing of it.
-    if (fault == "hangup" and sc.get("route", "").split(">")[-1] not in READOUTS
-            and fault_verdicts.window_note_missing(texts())):
-        return "FAIL-NO-NOTE"
-    if fault == "second" and not notes.get("second_refused"):
-        return "FAIL-NOT-REFUSED"
-    if fault == "second" and ok and runs > 1:
-        return "FAIL-DISTURBED"    # the run refused must not disturb the first
-    return None
+    each run's words, asked for where they are needed
+    (fault_verdicts.handling_problem)."""
+    readout = sc.get("route", "").split(">")[-1] in READOUTS
+    return fault_verdicts.handling_problem(sc["fault"], sc["arg"], notes, ok, runs, readout, texts)
 
 
 def finish(run: subprocess.Popen, instance: Instance) -> None:

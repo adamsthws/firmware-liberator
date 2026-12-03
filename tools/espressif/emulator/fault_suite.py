@@ -2046,8 +2046,9 @@ def sh(*args, timeout=None):
 
 
 # The note each fault leaves once it has happened, for those that wait for a
-# moment in the run that may never come.
-FIRED_NOTE = {("ownnet", "cut"): "cut_after_upload", ("ownnet", "dropupload"): "dropped_off",
+# moment in the run that may never come (Ctrl-C by the fault alone, whatever
+# its argument).
+FIRED_NOTE = {"cancel": "ctrl_c_logged", "ctrlc": "ctrl_c_logged", ("ownnet", "cut"): "cut_after_upload", ("ownnet", "dropupload"): "dropped_off",
               ("ownnet", "restart"): "cut_after_upload",
               ("ownnet", "given"): "installer_given_wifi", ("seven", "times"): "seven_times",
               ("ownbuild", "replaced"): "own"}
@@ -2084,41 +2085,21 @@ def given_problem(sc, notes):
 
 
 def not_fired(sc, notes, converted):
-    """A device converted though its fault never happened proves nothing. A failure
-    stands whatever happened: it may be a real one, or a brick."""
+    """A device converted though its fault never happened proves nothing
+    (fault_verdicts.not_fired, by FIRED_NOTE)."""
     if not converted:
         return False
-    note = FIRED_NOTE.get((sc["fault"], sc["arg"]))
     if sc["fault"] == "readdress":
         # Moved only once the device asked again and was given the new address.
         return bool(notes.get("not_applied") or not notes.get("moved_to")
                     or notes.get("moved_to") == notes.get("moved_from"))
-    if sc["fault"] in ("cancel", "ctrlc"):
-        note = "ctrl_c_logged"
-    return bool(notes.get("not_applied") or (note and not notes.get(note)))
+    return fault_verdicts.not_fired(sc["fault"], sc["arg"], notes, FIRED_NOTE)
 
 
 # -- faults ---------------------------------------------------------------------
-# One TCP packet in 20 of 128 bytes or more (one in 2 in a short step, whose
-# few packets may be small: a final check's answers), a byte of its data
-# changed - at 64, past any header - and its checksum made good again, so only
-# the receiver's own checks can tell. By length band (u32 matches masks, not
-# ranges): the tap passes uploads as segments of up to 64 KB (GSO), not only
-# packets of one frame.
 # The steps that send so few large packets that every other one is changed
 # (corrupt): a write of a few sectors, a plan of one, a check.
 FEW_PACKETS = {"D5", "H1", "I2", "U6"}
-# The longest a corrupt fault stays on, waiting for a packet to change, the
-# step under way: a limit only, the step ending first (NO-TRAFFIC then).
-CORRUPT_AT_MOST = 1800
-LENGTHS = [("0x0080", "0xff80"), ("0x0100", "0xff00"), ("0x0200", "0xfe00"), ("0x0400", "0xfc00"), ("0x0800", "0xf800"), ("0x1000", "0xf000"),
-           ("0x2000", "0xe000"), ("0x4000", "0xc000"), ("0x8000", "0x8000")]
-
-
-def corrupt_filter(value, mask, every=20):
-    return (f"protocol ip u32 match ip protocol 6 0xff match u16 {value} {mask} at 2 "
-            f"action gact ok random determ pipe {every} "
-            "action pedit ex munge offset 64 u8 set 0x5a pipe action csum ip4h tcp").split()
 
 
 # The device unable to reach this computer, though it answers: rare, and until it
@@ -2583,17 +2564,17 @@ class Scenario:
             self.ex("tc", "qdisc", "del", "dev", "tap0", "root")
         elif fault == "corrupt":
             filters = [(way, str(base + i), value, mask) for way, base in (("egress", 10), ("ingress", 20))
-                       for i, (value, mask) in enumerate(LENGTHS)]
+                       for i, (value, mask) in enumerate(fault_verdicts.LENGTHS)]
             every = 2 if STEP_OF.get(self.sc["step"], self.sc["step"]) in FEW_PACKETS else 20
             # All in one go: one call each would take a second, most of a short step.
             self.ex("sh", "-c", "; ".join(
-                "tc filter add dev tap0 " + " ".join([way, "pref", pref, *corrupt_filter(value, mask, every)])
+                "tc filter add dev tap0 " + " ".join([way, "pref", pref, *fault_verdicts.corrupt_filter(value, mask, every)])
                 for way, pref, value, mask in filters))
             # On until a packet has been changed, or the step is done: a step
             # may send little (the bootloader, a plan), or begin by sending the
             # installer again. Looked at often, so a changed packet or two is
             # all there is.
-            edited, deadline, said = 0, time.time() + CORRUPT_AT_MOST, ""
+            edited, deadline, said = 0, time.time() + fault_verdicts.CORRUPT_AT_MOST, ""
             ended = end_mark(self.sc["step"])
             ended = (ended["event"], ended.get("step") or ended.get("phase"))
             while not edited and time.time() < deadline:
@@ -2603,9 +2584,8 @@ class Scenario:
                 said = self.current_run(since, headers) or ""
                 if "=== run ended ===" in said or self.reached(since, headers, ended, "$^"):
                     break
-                edited = sum(int(n) for n in re.findall(r"pedit.*?Sent \d+ bytes (\d+) pkt", self.ex(
-                    "sh", "-c", "tc -s filter show dev tap0 egress; tc -s filter show dev tap0 ingress").stdout,
-                    re.S))
+                edited = fault_verdicts.corrupted_packets(self.ex(
+                    "sh", "-c", "tc -s filter show dev tap0 egress; tc -s filter show dev tap0 ingress").stdout)
             self.ex("sh", "-c", "; ".join(f"tc filter del dev tap0 {way} pref {pref}"
                                           for way, pref, _, _ in filters))
             self.notes["corrupted_packets"] = edited
@@ -3976,24 +3956,12 @@ class Scenario:
         readout kept with it back on Sonoff's: the verdict, or None."""
         fault, arg = self.sc["fault"], self.sc["arg"]
         ran = self.runs_since_set_up(results)
-        if fault == "corrupt" and not self.notes.get("corrupted_packets"):
-            return "NO-TRAFFIC"
-        if fault == "ctrlc" and arg in ("once", "apart") and done and ran > 1:
-            return "FAIL-STOPPED"  # one Ctrl-C (or two, apart) must not stop the run
-        if fault == "ctrlc" and arg == "countdown" and not self.notes.get("countdown_pressed"):
-            return "NOT-FIRED"
-        if fault == "ctrlc" and arg == "countdown" and ran == 1:
-            return "FAIL-NOT-STOPPED"  # Ctrl-C at the question must stop at once
-        if fault == "hangup" and ran == 1:
-            return "FAIL-NOT-STOPPED"
         # Said as an unfinished conversion is offered back: a readout never is.
-        if fault == "hangup" and not is_readout(self.sc["route"]) and fault_verdicts.window_note_missing(
-                [t for _, _, t in run_logs(self.state)]):
-            return "FAIL-NO-NOTE"  # the next run must say why the last one stopped
-        if fault == "second" and not self.notes.get("second_refused"):
-            return "FAIL-NOT-REFUSED"
-        if fault == "second" and done and ran > 1:
-            return "FAIL-DISTURBED"  # the refused run must not disturb the first
+        found = fault_verdicts.handling_problem(fault, arg, self.notes, done, ran, is_readout(self.sc["route"]),
+                                                lambda: [t for _, _, t in run_logs(self.state)])
+        if found:
+            return found
+        # This suite's own: the steps whose image is sent again, or whose device is revived.
         if fault == "badimage" and arg == "once" and self.sc["step"] in BAD_IMAGE_STEPS and done and ran > 1:
             return "FAIL-NOT-SENT-AGAIN"  # refused once, the run itself sends it again
         if (fault, arg) == ("deviceoff", UNSEEN_OFF) and self.sc["step"] in REVIVE_STEPS and (
