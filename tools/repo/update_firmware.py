@@ -7,7 +7,8 @@
 
     python3 tools/repo/update_firmware.py inputs [--warn]
         that each pinned ESPHome build was made from the configs in the tree
-        (and the files they include); names each that was not, with the command
+        (and the files they include), and each bridge from firmware/helper (and
+        the build files it reads); names each that was not, with the command
         that builds it again; exits 1 if there is one, unless --warn. The
         release workflow runs it
 
@@ -99,7 +100,7 @@ import sys
 import textwrap
 import urllib.request
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterable
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
@@ -328,7 +329,7 @@ def pinned_version(pins: dict[str, Any], project: str) -> str:
     if project == "openbeken":
         return openbeken_pinned(pins)
     if project == "tasmota":
-        return pins["espressif"]["esp32c3"]["tasmota"]["version"]
+        return pins["espressif"][chips.ESP32C3.key]["tasmota"]["version"]
     return pins["espressif"][kinds.SONOFF_S60.key]["esphome"]["esphome"]
 
 
@@ -730,9 +731,10 @@ def staged(config_path: Path, version: str, workdir: Path, beside: Path | None =
     return config
 
 
-# The bytes each config's latest staging read from the tree (every file, by
+# The bytes each build's latest staging read from the tree (every file, by
 # path), which inputs_record fingerprints: the build is of these, whatever
-# the tree holds by the time it is published.
+# the tree holds by the time it is published. Each is keyed by a path under the
+# repository that names it: an ESPHome build's config, a bridge's bridge_name.
 STAGED_READS: dict[Path, dict[Path, bytes]] = {}
 
 
@@ -781,11 +783,13 @@ def included(config: str) -> list[str]:
     return headers + list(dict.fromkeys(flow or plain for flow, plain in packages))
 
 
-# -- what an ESPHome build was made from ------------------------------------------
-# A device's pin records a fingerprint of its build's inputs (`inputs_sha256`),
-# and `inputs` compares it with the tree: a config, or a file it includes, that
-# changed after the build is a release whose firmware is not the config Home
-# Assistant adopts. docs/updating-firmware.md says where that fails.
+# -- what a build was made from ------------------------------------------------------
+# A pin of an ESPHome build or of a chip's bridge records a fingerprint of its
+# build's inputs (`inputs_sha256`), and `inputs` compares it with the tree: a
+# config, or a file it includes, that changed after the build is a release whose
+# firmware is not the config Home Assistant adopts, and a bridge's source that
+# did is firmware that is not what the tree says it is. docs/updating-firmware.md
+# says where that fails.
 
 
 def input_files(config: Path, root: Path = ROOT) -> list[Path]:
@@ -821,10 +825,134 @@ def normalised_input(raw: bytes, suffix: str) -> bytes:
     return text.encode("utf-8")
 
 
-def inputs_fingerprint(config: Path, root: Path = ROOT) -> str:
-    """The SHA-256 of what a build of `config` reads (input_files), each file's
-    path under `root` with its normalised contents."""
-    return fingerprint_of({path: path.read_bytes() for path in input_files(config, root)}, root)
+# What each bridge is built from: HELPER_BUILDS. The toolchains are pinned in
+# the project files (PlatformIO and the platform in platformio.ini, the SDK's
+# commit in the ESP8266's own Dockerfile).
+BUILD_IMAGE = "tools/espressif/firmware-build.Dockerfile"
+HELPER_CORE = "firmware/helper/core"
+BRIDGE_ESP32C3 = ("espressif", chips.ESP32C3.key)
+BRIDGE_ESP32 = ("espressif", chips.ESP32.key)
+BRIDGE_ESP8266 = ("espressif", chips.ESP8266.key)
+BK7238 = "bk7238"   # a Beken chip has no entry in tools/espressif/chips.py
+BRIDGE_BK7238 = ("beken", BK7238)
+# The core's own SHA-256 is built only where the platform has no mbedTLS
+# (HELPER_OWN_SHA256, off by default in helper_core.h): the ESP8266's. The
+# others' builds never read it (espidf's CMakeLists.txt does not list it,
+# libretiny's platformio.ini leaves it out), so an edit to it is no change to
+# theirs: it is left out of what they are fingerprinted from and staged with.
+OWN_SHA256 = (f"{HELPER_CORE}/helper_own_sha256.c", f"{HELPER_CORE}/helper_own_sha256.h")
+
+# What shapes a bridge's file besides its inputs' files: host-side values the
+# build or the wrapping is given, each fingerprinted as the value it resolves
+# to (HelperBuild.parameters), not as the whole of the module it lives in. The
+# ESP32-C3's is wrapped here (build_vendor_ota.build_wrapper) with a size from
+# tools/espressif/analyze_vendor_ota.py and a model name from
+# tools/autoflash/kinds.py, whose device table changes for reasons that leave
+# the wrapper as it was. The BK7238's build is given a compile time
+# (SOURCE_DATE_EPOCH, which LibreTiny's banner shows), and its RBL's header
+# is written again here with a time (RBL_TIMESTAMP) in place of the day's date
+# ltchiptool writes.
+BRIDGE_WRAPPER_MODEL = kinds.SONOFF_S60.wrapper_model
+SOURCE_DATE_EPOCH = "0"
+RBL_TIMESTAMP = 0
+
+
+def wrapper_parameters() -> dict[str, str]:
+    """What the ESP32-C3's wrapper is built with, as the bridge is wrapped."""
+    return {"wrapper_size": str(build_vendor_ota.WRAPPER_SIZE), "wrapper_model": BRIDGE_WRAPPER_MODEL}
+
+
+def beken_parameters() -> dict[str, str]:
+    """What the BK7238's build and its header are given, as it is built."""
+    return {"source_date_epoch": SOURCE_DATE_EPOCH, "rbl_timestamp": str(RBL_TIMESTAMP)}
+
+
+@dataclasses.dataclass(frozen=True)
+class HelperBuild:
+    """What one chip's bridge is built from: the files and folders under the
+    repository its build reads (which stage_inputs copies for it: the build
+    image's Dockerfile for those built in it, the code that shapes a file on
+    the host, and for the ESP8266 the build script's helper and the one module
+    its pack.py takes from tools/; the toolchains are pinned in the project
+    files), the files in them it does not (left_out), and the host values it
+    is given, each as the value it resolves to."""
+
+    inputs: tuple[str, ...]
+    left_out: tuple[str, ...] = ()
+    parameters: Callable[[], dict[str, str]] = dict
+
+
+# Each bridge, by the one key every call site names it with: (family, chip),
+# its pin's place in firmware.json. The only table of them: a chip not in it
+# has no bridge (helper_build refuses it).
+HELPER_BUILDS: dict[tuple[str, str], HelperBuild] = {
+    BRIDGE_ESP32C3: HelperBuild((HELPER_CORE, "firmware/helper/espidf", BUILD_IMAGE,
+                                 "tools/espressif/build_vendor_ota.py"), OWN_SHA256, wrapper_parameters),
+    BRIDGE_ESP32: HelperBuild((HELPER_CORE, "firmware/helper/espidf", BUILD_IMAGE), OWN_SHA256),
+    BRIDGE_ESP8266: HelperBuild((HELPER_CORE, "firmware/helper/esp8266", "tools/__init__.py",
+                                 "tools/espressif/__init__.py", "tools/espressif/esp8266_image.py",
+                                 "tools/repo/emulator-room.sh")),
+    # Only ef40.h of devices/shared-esphome/ (the stock store's reader), not the packages beside it.
+    BRIDGE_BK7238: HelperBuild((HELPER_CORE, "firmware/helper/libretiny", "devices/shared-esphome/ef40.h", BUILD_IMAGE,
+                                "tools/beken/rbl.py"), OWN_SHA256, beken_parameters),
+}
+PARAMETER_FOLDER = "(parameters)"   # where, in a fingerprint, a parameter is: no such folder is in the tree
+
+
+def is_input(relative: Path) -> bool:
+    """Whether a file found in an input folder is read by a build: not prose
+    (README.md), what a build or a Python run leaves (.pio, __pycache__), nor an
+    sdkconfig.<env> ESP-IDF writes (only sdkconfig.defaults is a source)."""
+    return not ({".pio", "__pycache__"} & set(relative.parts) or relative.suffix == ".md"
+                or (relative.name.startswith("sdkconfig.") and relative.name != "sdkconfig.defaults"))
+
+
+def helper_build(chip: tuple[str, str]) -> HelperBuild:
+    """What a chip's bridge is built from; a chip with none is an error."""
+    try:
+        return HELPER_BUILDS[chip]
+    except KeyError:
+        raise UpdateError(f"{'/'.join(chip)} has no bridge build (HELPER_BUILDS)") from None
+
+
+def helper_input_files(chip: tuple[str, str], root: Path = ROOT) -> list[Path]:
+    """The files of a chip's bridge's inputs (HelperBuild.inputs less left_out),
+    each folder's sorted; paths under `root`."""
+    found: list[Path] = []
+    build = helper_build(chip)
+    left_out = {root / name for name in build.left_out}
+    for name in build.inputs:
+        path = root / name
+        if path.is_dir():
+            found += sorted(file for file in path.rglob("*")
+                            if file.is_file() and is_input(file.relative_to(path)) and file not in left_out)
+        elif path.is_file():
+            found.append(path)
+        else:
+            raise UpdateError(f"{name} is read by the bridge's build, and is not there")
+    return found
+
+
+def read_files(paths: Iterable[Path]) -> dict[Path, bytes]:
+    return {path: path.read_bytes() for path in paths}
+
+
+def helper_parameters(chip: tuple[str, str], root: Path = ROOT) -> dict[Path, bytes]:
+    """A chip's bridge's parameters (HelperBuild.parameters) as inputs of their own,
+    each by its name in a folder the tree has none of."""
+    return {root / PARAMETER_FOLDER / name: value.encode("utf-8")
+            for name, value in helper_build(chip).parameters().items()}
+
+
+def helper_reads(chip: tuple[str, str], root: Path = ROOT) -> dict[Path, bytes]:
+    """Everything a chip's bridge is built from, as the tree has it now: its
+    files and its parameters."""
+    return read_files(helper_input_files(chip, root)) | helper_parameters(chip, root)
+
+
+def config_reads(config: Path, root: Path = ROOT) -> dict[Path, bytes]:
+    """What a build of the ESPHome `config` reads (input_files), as the tree has it."""
+    return read_files(input_files(config, root))
 
 
 def fingerprint_of(files: dict[Path, bytes], root: Path = ROOT) -> str:
@@ -836,50 +964,100 @@ def fingerprint_of(files: dict[Path, bytes], root: Path = ROOT) -> str:
     return digest.hexdigest()
 
 
-def inputs_record(config: str, root: Path = ROOT) -> dict[str, str]:
-    """What a pin records of its build's inputs: `config` is its path under
-    `root`. It is the fingerprint of the bytes the build was staged from
-    (staged), not of the tree now, which an edit during the build may have moved."""
-    reads = STAGED_READS.get(Path(os.path.normpath(root / config)))
+def bridge_name(chip: tuple[str, str]) -> str:
+    """What names a chip's bridge build to inputs_record: where its pin is in firmware.json."""
+    return f"{chip[0]}/{chip[1]}/bridge"
+
+
+def stage_inputs(chip: tuple[str, str], dest: Path, root: Path = ROOT) -> None:
+    """Copy what the bridge of `chip` (family, chip) is built from into `dest`,
+    each file at its path under `root`, for the build to run in: it is made
+    from these bytes alone, which inputs_record fingerprints."""
+    reads = helper_reads(chip, root)
+    for path, data in reads.items():
+        if path.is_relative_to(root / PARAMETER_FOLDER):   # a value, not a file
+            continue
+        target = dest / path.relative_to(root)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+        shutil.copymode(path, target)
+    STAGED_READS[Path(os.path.normpath(root / bridge_name(chip)))] = reads
+
+
+def staged_bridge(chip: tuple[str, str]) -> Path:
+    """A folder of a chip's bridge's staged inputs (stage_inputs), in the build
+    cache under the same name for every chip, made new."""
+    work = FIRMWARE_BUILD_CACHE / f"bridge-{chip[1]}"
+    shutil.rmtree(work, ignore_errors=True)
+    stage_inputs(chip, work)
+    return work
+
+
+def inputs_record(build: str, root: Path = ROOT) -> dict[str, str]:
+    """What a pin records of its build's inputs: `build` names it by a path
+    under `root`, an ESPHome config's or a bridge's (bridge_name). It is the
+    fingerprint of the bytes the build was staged from (staged, stage_inputs),
+    not of the tree now, which an edit during the build may have moved."""
+    reads = STAGED_READS.get(Path(os.path.normpath(root / build)))
     if reads is None:
-        raise UpdateError(f"{config} was not staged for a build here, so its inputs are not known")
+        raise UpdateError(f"{build} was not staged for a build here, so its inputs are not known")
     return {"inputs_sha256": fingerprint_of(reads, root)}
 
 
-def esphome_pins(pins: dict[str, Any]) -> list[tuple[str, str, str, dict[str, Any]]]:
-    """Each ESPHome build firmware.json pins: (family, device, key, pin)."""
-    return [(family, owner, key, pin) for family in ("espressif", "beken")
-            for owner, section in pins.get(family, {}).items()
+UPDATE_FIRMWARE = "python3 tools/repo/update_firmware.py"
+
+
+@dataclasses.dataclass(frozen=True)
+class PinnedBuild:
+    """A build firmware.json pins and `inputs` checks, of either kind: how it
+    is named, the command that builds it again, and what it is made from."""
+
+    pin: dict[str, Any]
+    label: str                                    # names it in what `inputs` says
+    rebuild: str
+    reads: Callable[[Path], dict[Path, bytes]]    # what it is made from, in a tree
+
+
+def esphome_builds(pins: dict[str, Any]) -> list[PinnedBuild]:
+    """Each ESPHome build firmware.json pins, with the release it is pinned to
+    in its command (and its device, but the S60's)."""
+    return [PinnedBuild(pin, pin["config"],
+                        f"{UPDATE_FIRMWARE} esphome {pin['esphome']}"
+                        + ("" if (family, owner) == ("espressif", kinds.SONOFF_S60.key) else f" --device {owner}"),
+                        lambda root, config=pin["config"]: config_reads(root / config, root))
+            for family in ("espressif", "beken") for owner, section in pins.get(family, {}).items()
             for key, pin in section.items() if key.startswith("esphome") and "config" in pin]
 
 
-def rebuild_command(family: str, owner: str, pin: dict[str, Any]) -> str:
-    """The command that builds a device's ESPHome again with the release it is pinned to."""
-    command = f"python3 tools/repo/update_firmware.py esphome {pin['esphome']}"
-    return command if (family, owner) == ("espressif", kinds.SONOFF_S60.key) else f"{command} --device {owner}"
+def helper_builds(pins: dict[str, Any]) -> list[PinnedBuild]:
+    """Each chip's bridge firmware.json pins."""
+    return [PinnedBuild(pins[family][chip]["bridge"], f"{chip} bridge", f"{UPDATE_FIRMWARE} {chip} bridge",
+                        lambda root, chip=(family, chip): helper_reads(chip, root))
+            for family, chip in HELPER_BUILDS if "bridge" in pins.get(family, {}).get(chip, {})]
 
 
 def stale_inputs(pins: dict[str, Any], root: Path = ROOT) -> dict[str, list[str]]:
-    """Each device whose ESPHome was built from inputs other than the tree's,
-    or with no fingerprint recorded, by the command that builds it again:
-    that command's lines say which configs and why."""
+    """Each pinned build (an ESPHome device's, a chip's bridge) made from inputs
+    other than the tree's, or with no fingerprint recorded, by the command that
+    builds it again: that command's lines say which config or bridge and why."""
     stale: dict[str, list[str]] = {}
-    for family, owner, _key, pin in esphome_pins(pins):
-        recorded, now = pin.get("inputs_sha256"), inputs_fingerprint(root / pin["config"], root)
+    for build in esphome_builds(pins) + helper_builds(pins):
+        recorded, now = build.pin.get("inputs_sha256"), fingerprint_of(build.reads(root), root)
         if recorded != now:
             why = "records no fingerprint of its inputs" if recorded is None else "was built from other inputs"
-            stale.setdefault(rebuild_command(family, owner, pin), []).append(f"{pin['config']} ({pin['version']}) {why}")
+            stale.setdefault(build.rebuild, []).append(f"{build.label} ({build.pin['version']}) {why}")
     return stale
 
 
 def command_inputs(args: argparse.Namespace) -> int:
-    """Say which pinned ESPHome builds are out of date with the tree's configs;
-    fail, unless --warn, if any is."""
+    """Say which pinned builds are out of date with the tree (an ESPHome build's
+    configs, a bridge's firmware/helper); fail, unless --warn, if any is."""
     stale = stale_inputs(load_pins(), ROOT)
     if not stale:
-        print("Every pinned ESPHome build was made from the configs in the tree.")
+        print("Every pinned ESPHome build and bridge was made from what is in the tree.")
         return 0
-    print("These ESPHome builds are not of the configs in the tree, which Home Assistant adopts from:")
+    print("These builds are not of what is in the tree (the configs Home Assistant adopts ESPHome from, "
+          "the bridges' firmware/helper):")
     for command, reasons in stale.items():
         for reason in reasons:
             print(f"  {reason}")
@@ -1364,25 +1542,24 @@ def command_esphome_beken(args: argparse.Namespace) -> int:
 # What a device of each chip needs is the same but for its ESPHome. Pinned in
 # firmware.json under "espressif", by the chip's key, and each device's own
 # (its ESPHome, its partition table) under its kind's, as Beken's are.
-BRIDGE_SOURCE = ROOT / "firmware" / "helper"
 FIRMWARE_BUILDER = "autoflash-firmware-build"
 FIRMWARE_BUILD_CACHE = records.CAPTURES / "firmware-build"
 
 
-def firmware_builder() -> str:
+def firmware_builder(dockerfile: Path) -> str:
     context = FIRMWARE_BUILD_CACHE / "context"   # empty: the Dockerfile copies nothing in
     context.mkdir(parents=True, exist_ok=True)
-    docker("build", "-q", "-t", FIRMWARE_BUILDER, "-f", str(ROOT / "tools/espressif/firmware-build.Dockerfile"),
-           str(context))
+    docker("build", "-q", "-t", FIRMWARE_BUILDER, "-f", str(dockerfile), str(context))
     return FIRMWARE_BUILDER
 
 
-def in_builder(script: str, *volumes: str) -> None:
-    """Run `script` in the build image, its toolchains kept between builds."""
+def in_builder(script: str, staged: Path) -> None:
+    """Run `script` in the build image (its Dockerfile as staged, in `staged`:
+    stage_inputs), which it sees as /src, its toolchains kept between builds."""
     cache = FIRMWARE_BUILD_CACHE / "platformio"
     cache.mkdir(parents=True, exist_ok=True)
-    mounts = [arg for volume in (f"{cache}:/root/.platformio", *volumes) for arg in ("-v", volume)]
-    docker("run", "--rm", *mounts, firmware_builder(), "sh", "-ec", script)
+    mounts = [arg for mount in (f"{cache}:/root/.platformio", f"{staged}:/src") for arg in ("-v", mount)]
+    docker("run", "--rm", *mounts, firmware_builder(staged / BUILD_IMAGE), "sh", "-ec", script)
 
 
 def follow_esp32c3_tasmota(pins: dict[str, Any], chip: chips.Chip, names: dict[str, str],
@@ -1392,7 +1569,7 @@ def follow_esp32c3_tasmota(pins: dict[str, Any], chip: chips.Chip, names: dict[s
     pinned to: each fetched, all of them checked (`check`, UpdateError for
     any that is not as the route takes it), then pinned in the chip's
     section. The release and the files."""
-    release = pins["espressif"]["esp32c3"]["tasmota"]
+    release = pins["espressif"][chips.ESP32C3.key]["tasmota"]
     base = f"https://github.com/{TASMOTA_REPO}/releases/download"
     files = {key: download(f"{base}/{release['tag']}/{name}") for key, name in names.items()}
     check(files)
@@ -1482,7 +1659,7 @@ def esp8266_tasmota(pins: dict[str, Any]) -> None:
 
 # The Tasmota of each chip but the ESP32-C3's, by its section in firmware.json:
 # each follows the ESP32-C3's release when the tasmota command moves it.
-OTHER_CHIPS_TASMOTA = {"esp32": esp32_tasmota, "esp8266": esp8266_tasmota}
+OTHER_CHIPS_TASMOTA = {chips.ESP32.key: esp32_tasmota, chips.ESP8266.key: esp8266_tasmota}
 
 
 # Bluetooth is left out of every helper build: the tool never uses it, and on
@@ -1503,15 +1680,16 @@ def without_bluetooth(config: Path, line: str, what: str) -> None:
                           f"no {line!r}): leave it out, as its configuration does")
 
 
-def built_bridge(env: str, chip: chips.Chip) -> tuple[bytes, str]:
-    """The bridge's app for `chip`, built from firmware/helper (its ESP-IDF
-    project, espidf/, with the core beside it), and its version."""
-    source = FIRMWARE_BUILD_CACHE / "bridge"
-    shutil.rmtree(source, ignore_errors=True)
-    shutil.copytree(BRIDGE_SOURCE, source)
-    in_builder(f"cd /src/espidf && pio run -e {env} && chmod -R a+rwX /src", f"{source}:/src")
-    without_bluetooth(source / f"espidf/sdkconfig.{env}", ESPIDF_NO_BLUETOOTH, f"the {chip.label} bridge")
-    app = (source / "espidf/.pio/build" / env / "firmware.bin").read_bytes()
+def built_bridge(env: str, bridge: tuple[str, str]) -> tuple[bytes, str]:
+    """The bridge's app for the chip `bridge` names, built from firmware/helper
+    (its ESP-IDF project, espidf/, with the core beside it) as staged
+    (HELPER_BUILDS), and its version."""
+    chip = chips.of(bridge[1])
+    source = staged_bridge(bridge)
+    project = source / "firmware/helper/espidf"
+    in_builder(f"cd /src/firmware/helper/espidf && pio run -e {env} && chmod -R a+rwX /src", source)
+    without_bluetooth(project / f"sdkconfig.{env}", ESPIDF_NO_BLUETOOTH, f"the {chip.label} bridge")
+    app = (project / ".pio/build" / env / "firmware.bin").read_bytes()
     try:
         # Its slot holds past the image its Wi-Fi sector and the run's record.
         validate_native_image(app, layouts.HELPER_MOST - helper.TAIL, "the bridge", chip)
@@ -1521,45 +1699,43 @@ def built_bridge(env: str, chip: chips.Chip) -> tuple[bytes, str]:
 
 
 def esp32_bridge(pins: dict[str, Any]) -> None:
-    app, version = built_bridge("autoflash-bridge-esp32", chips.ESP32)
+    app, version = built_bridge("autoflash-bridge-esp32", BRIDGE_ESP32)
     publish(espressif_section(pins, chips.ESP32.key), "bridge",
             chip_file(chips.ESP32, "bridge", version=version, suffix=".bin"), app,
-            {"version": version})
+            {"version": version, **inputs_record(bridge_name(BRIDGE_ESP32))})
 
 
 def esp32c3_bridge(pins: dict[str, Any]) -> None:
     """Wrapped for the S60's stock updater, as the file is sent; for another
     kind of device the run wraps the same app again for its model."""
-    app, version = built_bridge("autoflash-bridge", chips.ESP32C3)
+    app, version = built_bridge("autoflash-bridge", BRIDGE_ESP32C3)
     try:
-        wrapped = build_vendor_ota.build_wrapper(app, version=version)
+        wrapped = build_vendor_ota.build_wrapper(app, version=version, model=BRIDGE_WRAPPER_MODEL)
     except ValueError as exc:
         raise UpdateError(str(exc)) from exc
     publish(espressif_section(pins, chips.ESP32C3.key), "bridge",
-            chip_file(chips.ESP32C3, "bridge", version=version, suffix=".ota"), wrapped, {"version": version})
+            chip_file(chips.ESP32C3, "bridge", version=version, suffix=".ota"), wrapped,
+            {"version": version, **inputs_record(bridge_name(BRIDGE_ESP32C3))})
 
 
 # -- the helper on a Beken chip -----------------------------------------------------
 # Built from firmware/helper, its LibreTiny project (libretiny/) with the core
 # beside it, in the same build image as an Espressif chip's, and pinned under
 # "beken" by the chip (BEKEN_CHIPS), as Espressif's under "espressif". What the
-# build reaches outside firmware/helper: the stock store's reader ESPHome uses.
-BEKEN_CHIPS = {"bk7238": "autoflash-bridge-bk7238"}
-BEKEN_BRIDGE_SOURCES = ("firmware/helper", "devices/shared-esphome")
+# build reaches outside firmware/helper: the stock store's reader ESPHome uses
+# (HELPER_BUILDS).
+BEKEN_CHIPS = {BK7238: "autoflash-bridge-bk7238"}
 # ltchiptool, which packs the rt_ota image, and what it needs: as LibreTiny
 # installs them into PlatformIO's cache, at the versions pinned there, so a
 # build with a fresh cache packs as the last did. A cache that holds another
 # ltchiptool is refused: the build log says which it packed with.
 BEKEN_PACKER_PINS = "firmware/helper/libretiny/python-pins.txt"
-# Its compile time, LibreTiny's banner says it: a build is then the same bytes
-# whenever it is made. The RBL's header is given the bridge's version and no
-# time, where ltchiptool writes the day's date and the time.
-SOURCE_DATE_EPOCH = "0"
 
 
-def bridge_version() -> str:
-    """The one version both families' helpers carry (core/helper_core.h)."""
-    header = (BRIDGE_SOURCE / "core/helper_core.h").read_text(encoding="utf-8")
+def bridge_version(root: Path = ROOT) -> str:
+    """The one version both families' helpers carry (core/helper_core.h), in
+    the tree at `root`: a build's staged copy of it, as the build reads."""
+    header = (root / HELPER_CORE / "helper_core.h").read_text(encoding="utf-8")
     return re.search(r'^#define BRIDGE_VERSION "([^"]+)"$', header, re.MULTILINE).group(1)
 
 
@@ -1570,7 +1746,7 @@ def bridge_version() -> str:
 # the chip's "bridge" as the build records them (build.json), each file under
 # "files" by its name in the build, published named by the rule with that
 # name's stem after the version.
-ESP8266_BRIDGE_BUILD = ROOT / "firmware/helper/esp8266/build.sh"
+ESP8266_BRIDGE_DIR = "firmware/helper/esp8266"
 ESP8266_SDK = re.compile(r"^ARG SDK_COMMIT=([0-9a-f]{40})$", re.MULTILINE)
 
 
@@ -1581,10 +1757,12 @@ def esp8266_bridge(pins: dict[str, Any]) -> None:
     upload at L2 above the pinned Tasmota (esp8266_installer_spare)."""
     from tools.autoflash.routes.esp8266 import sonoff   # it builds on the routes
     chip = chips.ESP8266
-    out = FIRMWARE_BUILD_CACHE / f"bridge-{chip.key}"
+    source = staged_bridge(BRIDGE_ESP8266)   # build.sh mounts the tree it is in: the staged one
+    out = FIRMWARE_BUILD_CACHE / f"bridge-{chip.key}-out"
     shutil.rmtree(out, ignore_errors=True)
     print(f"  building the {chip.label} bridge (minutes; a first build makes its image)...")
-    done = subprocess.run([str(ESP8266_BRIDGE_BUILD), str(out)], capture_output=True, text=True, check=False)
+    done = subprocess.run([str(source / ESP8266_BRIDGE_DIR / "build.sh"), str(out)],
+                          capture_output=True, text=True, check=False)
     if done.returncode:
         raise UpdateError(f"the {chip.label} bridge did not build:\n{done.stdout[-2000:]}{done.stderr[-2000:]}")
     try:
@@ -1593,8 +1771,8 @@ def esp8266_bridge(pins: dict[str, Any]) -> None:
                                        esp8266_images.LAYOUTS["esp8266-1m"], f"build in {out}")
     except (OSError, ValueError, Abort) as exc:
         raise UpdateError(str(exc)) from exc
-    if found.version != bridge_version():
-        raise UpdateError(f"the {chip.label} bridge says {found.version}, not the core's {bridge_version()}")
+    if found.version != bridge_version(source):
+        raise UpdateError(f"the {chip.label} bridge says {found.version}, not the core's {bridge_version(source)}")
     try:
         upload = sonoff.installer_upload_size(found)
     except Abort as exc:
@@ -1603,13 +1781,13 @@ def esp8266_bridge(pins: dict[str, Any]) -> None:
     tasmota = section.get("tasmota")
     what = f"the {chip.label} bridge {found.version}"
     spare = esp8266_installer_spare(tasmota["files"]["app"]["size"], upload, what) if tasmota else None
-    sdk = ESP8266_SDK.search((ESP8266_BRIDGE_BUILD.parent / "build.Dockerfile").read_text(encoding="utf-8")).group(1)
+    sdk = ESP8266_SDK.search((source / ESP8266_BRIDGE_DIR / "build.Dockerfile").read_text(encoding="utf-8")).group(1)
     files = dict(section.get("bridge", {}).get("files", {}))
     for name, link in found.links.items():
         publish(files, name, chip_file(chip, "bridge", version=found.version, suffix=f"-{name}"), link.data,
                 {"link": f"0x{link.at:x}"})
     section["bridge"] = {"version": found.version, "links_end": f"0x{found.links_end:x}", "rtos_sdk": sdk,
-                         "files": files}
+                         **inputs_record(bridge_name(BRIDGE_ESP8266)), "files": files}
     high = found.links[esp8266_images.HIGH]
     print(f"  bridge {found.version}: its high link at 0x{high.at:x}, {len(high.data):,} bytes")
     if spare is not None:
@@ -1630,19 +1808,17 @@ def linked_at_the_app(firmware: bytes) -> bool:
 def bk7238_bridge(pins: dict[str, Any]) -> None:
     """The rt_ota image eWeLink's update installs: the stock updater writes it
     into the download slot and the bootloader installs it from there."""
-    chip, env = "bk7238", BEKEN_CHIPS["bk7238"]
-    work = FIRMWARE_BUILD_CACHE / f"bridge-{chip}"
-    shutil.rmtree(work, ignore_errors=True)
-    for path in BEKEN_BRIDGE_SOURCES:
-        shutil.copytree(ROOT / path, work / path, ignore=shutil.ignore_patterns(".pio"))
+    chip = BRIDGE_BK7238[1]
+    env = BEKEN_CHIPS[chip]
+    work = staged_bridge(BRIDGE_BK7238)
     in_builder(f"cd /src/firmware/helper/libretiny && export SOURCE_DATE_EPOCH={SOURCE_DATE_EPOCH} "
                f"PIP_CONSTRAINT=/src/{BEKEN_PACKER_PINS} && pio run -e {env} > /src/build.log 2>&1; "
-               "status=$?; chmod -R a+rwX /src; exit $status", f"{work}:/src")
+               "status=$?; chmod -R a+rwX /src; exit $status", work)
     log = (work / "build.log").read_text(encoding="utf-8", errors="replace")
     built = work / "firmware/helper/libretiny/.pio/build" / env / f"image_{chip}_app.ota.rbl"
     libretiny = re.search(r"^PLATFORM: LibreTiny \((\d+\.\d+\.\d+)\+", log, re.MULTILINE)
     packer = re.search(r"^ - ltchiptool @ (\S+)$", log, re.MULTILINE)
-    pinned = re.search(r"^ltchiptool==(\S+)$", (ROOT / BEKEN_PACKER_PINS).read_text(encoding="utf-8"), re.MULTILINE)
+    pinned = re.search(r"^ltchiptool==(\S+)$", (work / BEKEN_PACKER_PINS).read_text(encoding="utf-8"), re.MULTILINE)
     if not (libretiny and packer and built.is_file()):
         raise UpdateError(f"the {chip} bridge did not build: {work / 'build.log'}")
     without_bluetooth(built.parent / "include/sys_config.h", LIBRETINY_NO_BLUETOOTH, f"the {chip} bridge")
@@ -1654,13 +1830,13 @@ def bk7238_bridge(pins: dict[str, Any]) -> None:
     if esphome and libretiny.group(1) != esphome:
         raise UpdateError(f"the {chip} bridge is on LibreTiny {libretiny.group(1)}, the S61's ESPHome on {esphome}: "
                           "the two move together (firmware/helper/libretiny/platformio.ini)")
-    version = bridge_version()
+    version = bridge_version(work)
     built_image = built.read_bytes()
     try:
         header = rbl.header(built_image)
     except rbl.RblError as exc:
         raise UpdateError(f"the {chip} bridge built is not an rt_ota image: {exc}") from exc
-    image = dataclasses.replace(header, version=version, timestamp=0).pack() + built_image[rbl.HEADER:]
+    image = dataclasses.replace(header, version=version, timestamp=RBL_TIMESTAMP).pack() + built_image[rbl.HEADER:]
     firmware = check_rbl(image, f"the {chip} bridge", version, [f"bridge {version}".encode("ascii")])
     if not linked_at_the_app(firmware):
         raise UpdateError(f"the {chip} bridge is not linked to run from the app partition")
@@ -1672,7 +1848,8 @@ def bk7238_bridge(pins: dict[str, Any]) -> None:
           f"{most - len(image):,} bytes to spare in the download slot before the run's record")
     publish(beken_section(pins, chip), "bridge", CHIP_FILES["bridge"].format(chip=chip, version=version,
                                                                             suffix=".rbl"),
-            image, {"version": version, "libretiny": libretiny.group(1), "ltchiptool": packer.group(1)})
+            image, {"version": version, "libretiny": libretiny.group(1), "ltchiptool": packer.group(1),
+                    **inputs_record(bridge_name(BRIDGE_BK7238))})
 
 
 ESP32_BOOTLOADER_CONFIG = "devices/esp32/bootloader.yaml"
@@ -1795,7 +1972,8 @@ ESP32_PARTS = {"tables": esp32_tables, "template": esp32_template, "tasmota": es
 ESP32C3_PARTS = {"bridge": esp32c3_bridge}
 BK7238_PARTS = {"bridge": bk7238_bridge}
 ESP8266_PARTS = {"tasmota": esp8266_tasmota, "template": esp8266_template, "bridge": esp8266_bridge}
-CHIP_PARTS = {"esp32": ESP32_PARTS, "esp32c3": ESP32C3_PARTS, "bk7238": BK7238_PARTS, "esp8266": ESP8266_PARTS}
+CHIP_PARTS = {chips.ESP32.key: ESP32_PARTS, chips.ESP32C3.key: ESP32C3_PARTS, BK7238: BK7238_PARTS,
+              chips.ESP8266.key: ESP8266_PARTS}
 # Each chip's family, the part of firmware.json its pins are in: its kinds' chip maker.
 CHIP_FAMILY = {kind.chip: kinds.chip_maker(kind) for kind in kinds.EVERY}
 
@@ -1813,8 +1991,8 @@ def table_from(value: str) -> tuple[str, Path]:
 # recovery Safeboot) and the mover, which the routes through Tasmota part way
 # took until 4.0.0, when the helper took their place. And a file published
 # with no pin, by its path: the ESP32-C3's interim Tasmota.
-RETIRED = {"esp32": ("interim", "recovery", "mover"), "esp32c3": ("recovery", "mover")}
-RETIRED_FILES = {"esp32c3": ("artifacts/tasmota32c3-bluetooth.bin",)}
+RETIRED = {chips.ESP32.key: ("interim", "recovery", "mover"), chips.ESP32C3.key: ("recovery", "mover")}
+RETIRED_FILES = {chips.ESP32C3.key: ("artifacts/tasmota32c3-bluetooth.bin",)}
 # This file, which names what it retires: no other code may.
 SELF = Path(__file__).resolve().relative_to(ROOT).as_posix()
 
@@ -2451,8 +2629,7 @@ def main(argv: list[str] | None = None) -> int:
         args.run = command_esphome_every
     elif args.command == "esphome" and args.device:
         args.run = command_esphome_beken if args.device in BEKEN_BUILDS else command_esphome_kind
-    if shutil.which("docker") is None and args.command in ("esphome", "openbeken", "esp32", "esp32c3", "bk7238",
-                                                           "esp8266"):
+    if shutil.which("docker") is None and args.command in ("esphome", "openbeken", *CHIP_PARTS):
         print("Firmware is built in Docker images: Docker is needed.", file=sys.stderr)
         return 2
     try:

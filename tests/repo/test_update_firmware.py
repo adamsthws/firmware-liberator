@@ -4,6 +4,7 @@ import dataclasses
 import json
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -175,7 +176,7 @@ class BuildInputsTests(unittest.TestCase):
         path.write_bytes(text.encode("utf-8"))
 
     def fingerprint(self):
-        return uf.inputs_fingerprint(self.root / "devices/a/esphome.yaml", self.root)
+        return uf.fingerprint_of(uf.config_reads(self.root / "devices/a/esphome.yaml", self.root), self.root)
 
     def test_it_is_the_same_whatever_the_line_endings(self):
         before = self.fingerprint()
@@ -222,7 +223,8 @@ class BuildInputsTests(unittest.TestCase):
         before = self.fingerprint()
         with tempfile.TemporaryDirectory() as other:
             shutil.copytree(self.root / "devices", Path(other) / "devices")
-            self.assertEqual(uf.inputs_fingerprint(Path(other) / "devices/a/esphome.yaml", Path(other)), before)
+            self.assertEqual(uf.fingerprint_of(uf.config_reads(Path(other) / "devices/a/esphome.yaml", Path(other)),
+                                               Path(other)), before)
 
     def test_an_include_that_is_not_there_is_said(self):
         (self.root / "devices/shared/ef.h").unlink()
@@ -269,13 +271,195 @@ class BuildInputsTests(unittest.TestCase):
         self.assertEqual(self.run_command(self.pins(inputs_sha256=self.fingerprint()), warn=False)[0], 0)
 
     def test_each_pinned_esphome_build_is_found_and_a_fingerprint_is_a_sha256(self):
-        builds = [(owner, key) for _family, owner, key, _pin in uf.esphome_pins(uf.load_pins())]
+        builds = uf.esphome_builds(uf.load_pins())
+        labels = [build.label for build in builds]
         for owner in ("sonoff-s60", "sonoff-s61", "sonoff-dualr3", "sonoff-basic-1gs"):
-            self.assertIn((owner, "esphome"), builds)
-        self.assertIn(("sonoff-dualr3", "esphome-motor"), builds)
-        for _family, owner, key, pin in uf.esphome_pins(uf.load_pins()):
-            if "inputs_sha256" in pin:   # a build that predates it has none, and is stale until rebuilt
-                self.assertRegex(pin["inputs_sha256"], "^[0-9a-f]{64}$", (owner, key))
+            self.assertIn(f"devices/{owner}/esphome.yaml", labels)
+        self.assertIn("devices/sonoff-dualr3/esphome-motor.yaml", labels)
+        for build in builds:
+            if "inputs_sha256" in build.pin:   # a build that predates it has none, and is stale until rebuilt
+                self.assertRegex(build.pin["inputs_sha256"], "^[0-9a-f]{64}$", build.label)
+
+
+class BridgeInputsTests(unittest.TestCase):
+    """The fingerprint of what a chip's bridge was built from, by the mechanism
+    of the ESPHome builds' (BuildInputsTests): the same check, message and command."""
+
+    CHIPS = tuple(uf.HELPER_BUILDS)
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        for chip in self.CHIPS:
+            for name in uf.helper_build(chip).inputs:
+                if name.startswith("firmware/helper/") and "." not in Path(name).name:   # a folder
+                    self.write(f"{name}/source.c", f"int {Path(name).name};\n")
+                    self.write(f"{name}/README.md", "prose\n")
+                    self.write(f"{name}/.pio/build/out.o", "object\n")
+                else:
+                    self.write(name, f"{name}\n")
+        for name in uf.OWN_SHA256:
+            self.write(name, f"{name}\n")
+
+    def write(self, name, text, mode=None):
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(text.encode("utf-8"))
+        if mode:
+            path.chmod(mode)
+
+    def fingerprint(self, chip):
+        return uf.fingerprint_of(uf.helper_reads(chip, self.root), self.root)
+
+    def pins(self, chips=CHIPS, **pin):
+        pins = {}
+        for family, chip in chips:
+            pins.setdefault(family, {})[chip] = {"bridge": {"version": "5.0.0", **pin}}
+        return pins
+
+    def test_every_chips_bridge_is_found_by_its_pin(self):
+        found = [build.label for build in uf.helper_builds(self.pins())]
+        self.assertEqual(sorted(found), sorted(f"{chip} bridge" for _family, chip in self.CHIPS))
+        self.assertEqual(uf.helper_builds({"espressif": {"esp32": {"tasmota": {}}}}), [])
+
+    def test_a_change_to_a_source_flips_the_bridge_to_stale_and_the_command_is_the_chips(self):
+        for chip in self.CHIPS:
+            with self.subTest(chip=chip):
+                pins = self.pins([chip], inputs_sha256=self.fingerprint(chip))
+                self.assertEqual(uf.stale_inputs(pins, self.root), {})
+                self.write("firmware/helper/core/source.c", f"int changed_for_{chip[1]};\n")
+                stale = uf.stale_inputs(pins, self.root)
+                self.assertEqual(list(stale), [f"python3 tools/repo/update_firmware.py {chip[1]} bridge"])
+                self.assertEqual(stale[next(iter(stale))], [f"{chip[1]} bridge (5.0.0) was built from other inputs"])
+
+    def test_a_bridge_with_no_fingerprint_is_stale(self):
+        stale = uf.stale_inputs(self.pins([uf.BRIDGE_ESP8266]), self.root)
+        self.assertIn("records no fingerprint", next(iter(stale.values()))[0])
+
+    def test_line_endings_and_what_a_build_does_not_read_do_not_count(self):
+        for chip in self.CHIPS:
+            before = self.fingerprint(chip)
+            for path in self.root.glob("firmware/helper/*/source.c"):
+                path.write_bytes(path.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
+            self.write("firmware/helper/core/README.md", "other prose\n")
+            self.write("firmware/helper/core/.pio/build/out.o", "other object\n")
+            self.write("firmware/helper/espidf/sdkconfig.autoflash-bridge", "generated\n")
+            self.assertEqual(self.fingerprint(chip), before, chip)
+
+    def test_a_chip_takes_the_core_and_its_own_folder_and_no_other_chips(self):
+        espidf, esp8266 = uf.BRIDGE_ESP32, uf.BRIDGE_ESP8266
+        before = {chip: self.fingerprint(chip) for chip in self.CHIPS}
+        self.write("firmware/helper/esp8266/source.c", "int other;\n")
+        self.assertEqual(self.fingerprint(espidf), before[espidf])
+        self.assertNotEqual(self.fingerprint(esp8266), before[esp8266])
+        self.write("firmware/helper/core/source.c", "int other_core;\n")
+        for chip in self.CHIPS:
+            self.assertNotEqual(self.fingerprint(chip), before[chip], chip)
+
+    def test_a_host_value_a_build_is_given_counts_for_that_chip_and_no_other(self):
+        # The ESP32-C3's wrapper size and model; the BK7238's compile time and RBL header time.
+        c3, bk = uf.BRIDGE_ESP32C3, uf.BRIDGE_BK7238
+        before = {chip: self.fingerprint(chip) for chip in self.CHIPS}
+        changes = ((uf.build_vendor_ota, "WRAPPER_SIZE", 101, c3), (uf, "BRIDGE_WRAPPER_MODEL", "FWSW-OTHER", c3),
+                   (uf, "SOURCE_DATE_EPOCH", "1", bk), (uf, "RBL_TIMESTAMP", 1, bk))
+        for target, name, value, owner in changes:
+            pins = self.pins([owner], inputs_sha256=before[owner])
+            with self.subTest(name):
+                self.assertEqual(uf.stale_inputs(pins, self.root), {})
+                with mock.patch.object(target, name, value):
+                    self.assertEqual(list(uf.stale_inputs(pins, self.root)),
+                                     [f"python3 tools/repo/update_firmware.py {owner[1]} bridge"])
+                    for chip in self.CHIPS:
+                        self.assertEqual(self.fingerprint(chip) == before[chip], chip != owner, chip)
+
+    def test_the_core_own_sha256_is_an_input_of_the_esp8266_alone(self):
+        before = {chip: self.fingerprint(chip) for chip in self.CHIPS}
+        for name in uf.OWN_SHA256:
+            self.write(name, "edited\n")
+        for chip in self.CHIPS:
+            self.assertEqual(self.fingerprint(chip) == before[chip], chip != uf.BRIDGE_ESP8266, chip)
+            staged = {path.name for path in uf.helper_input_files(chip, self.root)}
+            self.assertEqual(any(Path(name).name in staged for name in uf.OWN_SHA256), chip == uf.BRIDGE_ESP8266)
+
+    def test_the_wrappers_parameters_are_the_values_it_is_built_with(self):
+        self.assertEqual(uf.beken_parameters(), {"source_date_epoch": uf.SOURCE_DATE_EPOCH,
+                                                 "rbl_timestamp": str(uf.RBL_TIMESTAMP)})
+        self.assertEqual(uf.wrapper_parameters(), {"wrapper_size": str(uf.build_vendor_ota.WRAPPER_SIZE),
+                                                   "wrapper_model": uf.BRIDGE_WRAPPER_MODEL})
+        self.assertEqual(uf.BRIDGE_WRAPPER_MODEL, uf.build_vendor_ota.DEFAULT_MODEL)
+
+    def test_a_chip_with_no_bridge_build_is_an_error_not_a_default(self):
+        for read in (uf.helper_input_files, uf.helper_parameters, uf.helper_reads):
+            with self.subTest(read.__name__), self.assertRaisesRegex(uf.UpdateError, "no bridge build"):
+                read(("espressif", "esp9999"), self.root)
+
+    def test_an_input_that_is_not_there_is_said(self):
+        (self.root / "devices/shared-esphome/ef40.h").unlink()
+        with self.assertRaisesRegex(uf.UpdateError, "devices/shared-esphome/ef40.h is read by the bridge's build"):
+            self.fingerprint(uf.BRIDGE_BK7238)
+
+    def test_what_a_build_records_is_the_staged_bytes_not_a_file_edited_since(self):
+        chip = uf.BRIDGE_ESP8266
+        self.write("tools/repo/emulator-room.sh", "#!/bin/sh\n", mode=0o755)
+        before = self.fingerprint(chip)
+        with tempfile.TemporaryDirectory() as work:
+            uf.stage_inputs(chip, Path(work), self.root)
+            self.write("firmware/helper/core/source.c", "int edited_during_the_build;\n")   # the minutes in Docker
+            recorded = uf.inputs_record(uf.bridge_name(chip), self.root)["inputs_sha256"]
+            self.assertEqual(recorded, before)
+            self.assertNotEqual(recorded, self.fingerprint(chip))   # the tree's check calls it stale
+            self.assertEqual((Path(work) / "firmware/helper/core/source.c").read_text(encoding="utf-8"),
+                             "int core;\n")
+            self.assertTrue((Path(work) / "tools/repo/emulator-room.sh").stat().st_mode & 0o100)   # still runs
+            self.assertFalse((Path(work) / "firmware/helper/esp8266/README.md").exists())
+
+    def test_a_bridge_not_staged_here_has_no_inputs_to_record(self):
+        uf.STAGED_READS.clear()
+        with self.assertRaisesRegex(uf.UpdateError, "not staged"):
+            uf.inputs_record(uf.bridge_name(uf.BRIDGE_BK7238), self.root)
+
+    def test_the_check_names_each_stale_bridge_and_its_command_in_one_report_with_the_esphome_builds(self):
+        pins = self.pins()
+        pins["espressif"]["sonoff-a"] = {"esphome": {"config": "devices/a/esphome.yaml", "version": "1-1",
+                                                     "esphome": "2026.10.0"}}
+        self.write("devices/a/esphome.yaml", "esphome:\n  name: x\n")
+        with mock.patch.object(uf, "load_pins", return_value=pins), mock.patch.object(uf, "ROOT", self.root), \
+                mock.patch("builtins.print") as printed:
+            code = uf.command_inputs(argparse.Namespace(warn=False))
+            warned = uf.command_inputs(argparse.Namespace(warn=True))
+        said = "\n".join(str(call.args[0]) for call in printed.call_args_list)
+        self.assertEqual((code, warned), (1, 0))
+        for _family, chip in self.CHIPS:
+            self.assertIn(f"{chip} bridge (5.0.0) records no fingerprint of its inputs", said)
+            self.assertIn(f"rebuild: python3 tools/repo/update_firmware.py {chip} bridge", said)
+        self.assertIn("devices/a/esphome.yaml (1-1)", said)
+
+    def test_the_trees_inputs_are_all_there_and_a_fingerprint_pinned_is_a_sha256(self):
+        pins = uf.load_pins()
+        for chip in self.CHIPS:
+            self.assertTrue(uf.helper_input_files(chip), chip)
+        for build in uf.helper_builds(pins):
+            if "inputs_sha256" in build.pin:   # a build that predates it has none, and is stale until rebuilt
+                self.assertRegex(build.pin["inputs_sha256"], "^[0-9a-f]{64}$", build.label)
+        self.assertEqual(len(uf.helper_builds(pins)), len(self.CHIPS))
+
+    def test_the_esp8266_scripts_find_the_files_they_take_in_the_staged_copy(self):
+        # build.sh sources a script from the tree it is in, and pack.py imports from
+        # tools/: both are found in the staged copy, which holds nothing else. (That the
+        # build is run from the copy is Esp8266BridgeTests's.)
+        with tempfile.TemporaryDirectory() as work:
+            staged = Path(work)
+            uf.stage_inputs(uf.BRIDGE_ESP8266, staged)
+            script = (staged / uf.ESP8266_BRIDGE_DIR / "build.sh").read_text(encoding="utf-8")
+            self.assertIn('. "$ROOT/tools/repo/emulator-room.sh"', script)
+            self.assertTrue((staged / "tools/repo/emulator-room.sh").is_file())
+            found = subprocess.run(
+                [sys.executable, "-I", "-c", "import sys; sys.path.insert(0, sys.argv[1]); import pack; "
+                 "print(pack.esp8266_image.__file__)", str(staged / uf.ESP8266_BRIDGE_DIR)],
+                capture_output=True, text=True, check=False)
+            self.assertEqual(found.returncode, 0, found.stderr)
+            self.assertTrue(Path(found.stdout.strip()).is_relative_to(staged), found.stdout)
 
 
 class ChipRowsTests(unittest.TestCase):
@@ -906,9 +1090,9 @@ class BluetoothTests(unittest.TestCase):
             uf.without_bluetooth(config, uf.LIBRETINY_NO_BLUETOOTH, "the bridge")
 
     def test_each_familys_configuration_leaves_it_out(self):
-        espidf = (uf.BRIDGE_SOURCE / "espidf/sdkconfig.defaults").read_text(encoding="utf-8").splitlines()
+        espidf = (ROOT / "firmware/helper/espidf/sdkconfig.defaults").read_text(encoding="utf-8").splitlines()
         self.assertIn("CONFIG_BT_ENABLED=n", espidf)
-        libretiny = (uf.BRIDGE_SOURCE / "libretiny/platformio.ini").read_text(encoding="utf-8")
+        libretiny = (ROOT / "firmware/helper/libretiny/platformio.ini").read_text(encoding="utf-8")
         self.assertRegex(libretiny, r"\ncustom_options\.sys_config#h =\n(    \S+\n)*    CFG_SUPPORT_BLE=0\n")
 
 
@@ -1139,6 +1323,13 @@ class Esp8266BridgeTests(unittest.TestCase):
     each link published and pinned under the chip's bridge as the build
     records it. Made-up images; build.sh is not run."""
 
+    @staticmethod
+    def stage(chip, dest):
+        """Stands in for staging: the build's Dockerfile, which the SDK's commit is read from."""
+        (dest / "firmware/helper/esp8266").mkdir(parents=True)
+        (dest / "firmware/helper/esp8266/build.Dockerfile").write_bytes(
+            (ROOT / "firmware/helper/esp8266/build.Dockerfile").read_bytes())
+
     def publish(self, version: str = "5.0.0", e9: int | None = 296_288, app: int = 667_056) -> tuple[Path, dict]:
         """`e9`, the length of the build's user1-e9.bin; `app`, of the pinned
         Tasmota's full build (16.0.0's, leaving 356,352 bytes for an upload)."""
@@ -1154,6 +1345,9 @@ class Esp8266BridgeTests(unittest.TestCase):
         (root / ".gitignore").write_text("!artifacts/firmware.json\n", encoding="utf-8")
 
         def build(command, **_kwargs):
+            cache = root / "build"
+            self.assertEqual(command, [str(cache / "bridge-esp8266" / uf.ESP8266_BRIDGE_DIR / "build.sh"),
+                                       str(cache / "bridge-esp8266-out")])   # the staged script, not the tree's
             out = Path(command[1])
             out.mkdir(parents=True)
             self.files = write_build(out, e9=e9)
@@ -1166,6 +1360,8 @@ class Esp8266BridgeTests(unittest.TestCase):
                                  FIRMWARE_BUILD_CACHE=root / "build"), \
                 mock.patch.object(uf.subprocess, "run", side_effect=build), \
                 mock.patch.object(uf, "bridge_version", return_value="5.0.0"), \
+                mock.patch.object(uf, "stage_inputs", side_effect=self.stage), \
+                mock.patch.object(uf, "inputs_record", return_value={"inputs_sha256": "0" * 64}), \
                 mock.patch("builtins.print"):
             pins = uf.load_pins()
             uf.esp8266_bridge(pins)

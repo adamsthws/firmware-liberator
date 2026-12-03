@@ -51,7 +51,9 @@ classic ESP32's, `bk7238 bridge` the BK7238's, which a Beken device's
 stock updater takes as it took the interim OpenBeken of releases before
 4.0.0, and `esp8266 bridge` the ESP8266's, a file for each of its links
 (`firmware/helper/esp8266/build.sh`). Each is built in Docker and replaces
-the files before it in `artifacts/`. The classic ESP32's other parts are `esp32 tasmota` (its
+the files before it in `artifacts/`. Each records what it was built from
+([`inputs`](#2-esphome)), and a change to that without the rebuild is caught
+as one to an ESPHome config is. The classic ESP32's other parts are `esp32 tasmota` (its
 official Tasmota files, pinned from the release the ESP32-C3's are),
 `esp32 template` (its settings template), `esp32 tables` (Sonoff's
 partition tables, each from a real device's sector, `--table-from`) and
@@ -255,8 +257,9 @@ updates its line in `SHA256SUMS`, the config's version and `firmware.json`.
 `--dry-run` builds and checks, and publishes nothing. ESP-IDF and
 its tools are downloaded once, to `captures/esphome-build/`.
 
-**What a build was made from** is recorded too. Each ESPHome pin in
-`firmware.json` holds `inputs_sha256`: a SHA-256 over the device's config and
+**What a build was made from** is recorded too. Each ESPHome pin and each
+chip's bridge in `firmware.json` holds `inputs_sha256`: a SHA-256 over the
+build's inputs, by the one rule for both. For an ESPHome build, the device's config and
 every file the build reads from the repository, however deep: the shared
 files it `!include`s (`devices/shared-esphome/`), those files' own includes,
 and the headers its `includes:` names (`ef40.h`). Each file counts by its path
@@ -266,6 +269,48 @@ every build rewrites, its `project: version` and the release its
 `package_import_url` names. The same files are what Home Assistant fetches when
 a device is adopted, so a config changed after its build is a device that
 adopts one thing and runs another.
+
+A bridge's inputs are what its build reads, the same for every chip but for
+the files only that chip's build takes (the core's own SHA-256,
+`helper_own_sha256.c` and `.h`, only the ESP8266's build reads, so only its
+inputs hold them): `firmware/helper/core`, the chip's own
+folder under `firmware/helper` (`espidf` for the ESP32-C3 and the classic ESP32,
+`esp8266`, `libretiny`), and besides those:
+
+| Bridge | Also |
+| --- | --- |
+| ESP32-C3 | `tools/espressif/firmware-build.Dockerfile`, `tools/espressif/build_vendor_ota.py` (the wrapper's code), and the two values the wrapper takes from elsewhere, counted as the values they are: its size (`WRAPPER_SIZE`, in `tools/espressif/analyze_vendor_ota.py`) and the model it names (the S60's `wrapper_model`, in `tools/autoflash/kinds.py`) |
+| ESP32 | `tools/espressif/firmware-build.Dockerfile` |
+| ESP8266 | `tools/__init__.py`, `tools/espressif/__init__.py`, `tools/espressif/esp8266_image.py` (what `pack.py` imports), `tools/repo/emulator-room.sh` (what `build.sh` sources) |
+| BK7238 | `tools/espressif/firmware-build.Dockerfile`, `devices/shared-esphome/ef40.h` (the stock store's reader), `tools/beken/rbl.py` (which writes the image's header again with the bridge's version), and the two values it is given: the compile time the build gets (`SOURCE_DATE_EPOCH`) and the time the header is written with (`RBL_TIMESTAMP`, which only the header rewrite takes, not the build), counted as the values they are |
+
+These values count as values (`HelperBuild.parameters` in `update_firmware.py`),
+not as the files they come from, so an edit to the rest of `kinds.py` (another
+device's row) leaves the ESP32-C3's bridge as it was, and a change to any of
+them does not.
+
+The README files are prose and are left out, as are what a build writes
+(`.pio`, `sdkconfig.<env>`). Nothing a bridge's build rewrites is left out of a
+file: its version is set by hand in the source, and the toolchains are pinned in
+the files above. A bridge is built in a copy of exactly these files (under
+`captures/firmware-build/bridge-<chip>`), and the build reads its version, the
+packer pins and everything else from that copy, so it reads nothing of the tree
+that the list leaves out, and the bytes fingerprinted are the bytes built. The
+rest of what `update_firmware.py` does to a build (checking its size, its
+layout and its version) can refuse it and cannot change it, so it is not an
+input.
+
+**What the fingerprint promises** is that a build was made from these inputs:
+the sources, and the host values that change what the firmware does. It does
+not promise these exact bytes. One thing is deliberately outside it: the time
+the build ran, which ESP-IDF's app description (the ESP32-C3 and ESP32
+bridges, the S60's ESPHome build) and ESPHome (its build time, which the
+device's web page shows as its build date) embed by default. A rebuild from
+unchanged inputs can therefore give other bytes, and still be a build of the
+same firmware: the time is a label, and nothing reads it to decide what the
+firmware does. The BK7238 bridge fixes its times, with `SOURCE_DATE_EPOCH` and
+`RBL_TIMESTAMP` above, because those two reach LibreTiny's banner and the
+image's header.
 
 ```sh
 python3 tools/repo/update_firmware.py inputs         # fails, naming each stale build and the command that rebuilds it
@@ -286,13 +331,20 @@ check runs, and what it does when a build is stale:
 On any other commit the version is released, so the check only warns: `main`
 takes commits all day and a change to a shared file is not made with the
 rebuild (minutes, in Docker). No release ships firmware older than its
-configs. To clear it, run the command the check prints for each device (it
-builds the config again, with the release pinned, and records the new
-fingerprint); a change that was not meant to reach the firmware, a comment in
+configs and sources. To clear it, run the command the check prints for each
+device or bridge (it builds again, an ESPHome config with the release pinned,
+and records the new fingerprint; a bridge already released needs its version
+raised first, as above); a change that was not meant to reach the firmware, a comment in
 a shared file, is still a change to its inputs and is rebuilt the same way.
 A build that predates the fingerprint has none, and counts as stale until it
-is built again; it is not given one afterwards, as the tree cannot show what
-it was built from.
+is built again. The tree cannot show what such a build was made from, so it is
+given a fingerprint without a rebuild in one case only, for a build of either
+kind: when its pin came into the repository in the same commit as the
+sources it was built from, and nothing has been released since, the fingerprint
+of the tree at that commit is the build's. If that equals the tree's now,
+nothing changed after the build, and the pin is given it; if not, the build is
+left without, and is rebuilt. (The ESPHome builds of the BASICR4 and the MINIR4,
+and the four bridges of 5.0.0, were given theirs so.)
 
 An ESPHome build is not byte for byte repeatable, as it holds the time it was
 built and where, so what pins a build is the Docker image it was made in, in

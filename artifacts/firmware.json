@@ -62,7 +62,8 @@
         "file": "artifacts/autoflash-bridge-esp32c3-5.0.0.ota",
         "version": "5.0.0",
         "size": 670308,
-        "sha256": "99429936c4555481da925389f3c3b81e04f822064222955e09ed695e262a5425"
+        "sha256": "99429936c4555481da925389f3c3b81e04f822064222955e09ed695e262a5425",
+        "inputs_sha256": "606730373e4bef6e8e5c6a21e464d7d4ffd8a6491bb5c26a334d67e42b4ff3d6"
       }
     },
     "esp32": {
@@ -102,7 +103,8 @@
         "file": "artifacts/autoflash-bridge-esp32-5.0.0.bin",
         "version": "5.0.0",
         "size": 640736,
-        "sha256": "ce3af939effc8a8222dddd6895d0cf91a557d89bbeb03bcc802766ae55736325"
+        "sha256": "ce3af939effc8a8222dddd6895d0cf91a557d89bbeb03bcc802766ae55736325",
+        "inputs_sha256": "51b38f9e45974e923f0c48b2cb8de282b244fcc9c6627636e2dfb44800d02fb8"
       },
       "settings_template": {
         "file": "artifacts/tasmota-settings-template-esp32-15.6.0.0.bin",
@@ -142,6 +144,7 @@
         "version": "5.0.0",
         "links_end": "0xf5000",
         "rtos_sdk": "89a3f254b63819035f65d9c5dcdae8864f1a6a8a",
+        "inputs_sha256": "9a3ceabfb445286114dfedc9f9b99b8464c45afa9687191e5b16dc2637ace610",
         "files": {
           "user1.bin": {
             "file": "artifacts/autoflash-bridge-esp8266-5.0.0-user1.bin",
@@ -455,7 +458,8 @@
         "libretiny": "1.13.0",
         "ltchiptool": "4.15.0",
         "size": 375936,
-        "sha256": "b79d469b875e86ca34210baf62accccbcfb77d89b5128bfb2c6cd775b9f0a859"
+        "sha256": "b79d469b875e86ca34210baf62accccbcfb77d89b5128bfb2c6cd775b9f0a859",
+        "inputs_sha256": "b6f16fcab84ad9604a724663f42e0a3b2224483ff6fd4d8bf69fd4706d5dd69a"
       }
     }
   }

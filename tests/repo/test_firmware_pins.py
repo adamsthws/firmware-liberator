@@ -307,9 +307,10 @@ class PowctClampTests(unittest.TestCase):
 
 class ReleasedInputsTests(unittest.TestCase):
     """While the version is not tagged yet (every commit up to its release), the
-    firmware pinned is built from the configs Home Assistant adopts. (Once it
-    is released, `update_firmware.py inputs --warn` says so and the pre-push
-    hook shows it; the release workflow runs it without --warn.)"""
+    firmware pinned is built from the configs Home Assistant adopts and the
+    bridges' sources. (Once it is released, `update_firmware.py inputs --warn`
+    says so and the pre-push hook shows it; the release workflow runs it without
+    --warn.)"""
 
     def test_a_version_about_to_be_released_pins_builds_of_the_configs_in_the_tree(self):
         tags = subprocess.run(["git", "-C", str(ROOT), "tag", "--list", "v*"], capture_output=True, text=True,
@@ -1223,6 +1224,84 @@ class UpdateCommandTests(unittest.TestCase):
             code = uf.main(list(argv))
         return code, errors.getvalue()
 
+    # -- the bridges: each is built in a copy of its inputs and from nothing else of the tree
+
+    @staticmethod
+    def tree_inputs(chip):
+        """What a chip's bridge's fingerprint is, from the real tree."""
+        return uf.fingerprint_of(uf.helper_reads(chip, uf_root()), uf_root())
+
+    def assert_staged(self, staged, chip, changed=()):
+        """`staged`, where a bridge's build ran, is the build cache's folder for
+        the chip, holding its inputs as the tree has them (but for `changed`,
+        a test's own) and no other file."""
+        self.assertEqual(staged, self.root / "cache" / f"bridge-{chip[1]}")
+        inputs = uf.helper_input_files(chip, uf_root())
+        found = {path.relative_to(staged).as_posix() for path in staged.rglob("*") if path.is_file()}
+        self.assertEqual(found, {path.relative_to(uf_root()).as_posix() for path in inputs})
+        for path in inputs:
+            if path.relative_to(uf_root()).as_posix() not in changed:
+                self.assertEqual((staged / path.relative_to(uf_root())).read_bytes(), path.read_bytes())
+
+    def test_the_classic_esp32_bridge_is_built_in_the_staged_copy_and_pinned_with_its_inputs(self):
+        from unittest import mock
+        chip = uf.BRIDGE_ESP32
+        app = chips.ESP32.file("bridge").read_bytes()
+
+        def build(script, staged):
+            self.assertIn("cd /src/firmware/helper/espidf && pio run -e autoflash-bridge-esp32 &&", script)
+            self.assert_staged(staged, chip)
+            project = staged / "firmware/helper/espidf"
+            built = project / ".pio/build/autoflash-bridge-esp32"
+            built.mkdir(parents=True)
+            (built / "firmware.bin").write_bytes(app)
+            (project / "sdkconfig.autoflash-bridge-esp32").write_text(f"{uf.ESPIDF_NO_BLUETOOTH}\n", encoding="utf-8")
+
+        with mock.patch.object(uf, "FIRMWARE_BUILD_CACHE", self.root / "cache"), \
+             mock.patch.object(uf, "in_builder", side_effect=build):
+            code, errors = self.run_main("esp32", "bridge")
+        self.assertEqual(code, 0, errors)
+        pin = self.pins()["espressif"]["esp32"]["bridge"]
+        self.assertEqual(pin["inputs_sha256"], self.tree_inputs(chip))
+        self.assertEqual((self.root / pin["file"]).read_bytes(), app)
+
+    def test_the_bk7238_bridge_reads_its_version_and_packer_pin_from_the_staged_copy(self):
+        from unittest import mock
+        chip, real_stage = uf.BRIDGE_BK7238, uf.stage_inputs
+
+        def stage(chip, dest):
+            """The staged copy says what the tree does not: the build must go by it."""
+            real_stage(chip, dest)
+            core = dest / uf.HELPER_CORE / "helper_core.h"
+            core.write_text(core.read_text(encoding="utf-8").replace('"5.0.0"', '"9.9.9"'), encoding="utf-8")
+            pins = dest / uf.BEKEN_PACKER_PINS
+            pins.write_text(re.sub(r"ltchiptool==\S+", "ltchiptool==9.9.9", pins.read_text(encoding="utf-8")),
+                            encoding="utf-8")
+
+        def build(script, staged):
+            self.assert_staged(staged, chip, changed=(f"{uf.HELPER_CORE}/helper_core.h", uf.BEKEN_PACKER_PINS))
+            self.assertIn(f"PIP_CONSTRAINT=/src/{uf.BEKEN_PACKER_PINS}", script)
+            self.assertIn("export SOURCE_DATE_EPOCH=1234 ", script)   # the constant, not a value of the script's own
+            (staged / "build.log").write_text("PLATFORM: LibreTiny (1.13.0+abc)\n - ltchiptool @ 9.9.9\n",
+                                              encoding="utf-8")
+            built = staged / "firmware/helper/libretiny/.pio/build/autoflash-bridge-bk7238"
+            (built / "include").mkdir(parents=True)
+            (built / "include/sys_config.h").write_text(
+                "#ifdef CFG_SUPPORT_BLE\n#undef CFG_SUPPORT_BLE\n#endif\n#define CFG_SUPPORT_BLE 0\n",
+                encoding="utf-8")
+            firmware = bytes(0x20) + uf.stock_app.APP_LOGICAL.to_bytes(4, "little") * 7 + b"bridge 9.9.9"
+            (built / "image_bk7238_app.ota.rbl").write_bytes(rbl.pack(firmware, version="0.0.0"))
+
+        with mock.patch.object(uf, "FIRMWARE_BUILD_CACHE", self.root / "cache"), \
+             mock.patch.object(uf, "stage_inputs", side_effect=stage), \
+             mock.patch.object(uf, "SOURCE_DATE_EPOCH", "1234"), mock.patch.object(uf, "RBL_TIMESTAMP", 5678), \
+             mock.patch.object(uf, "in_builder", side_effect=build):
+            code, errors = self.run_main("bk7238", "bridge")
+        self.assertEqual(code, 0, errors)   # a version or a packer read from the tree would be refused
+        pin = self.pins()["beken"]["bk7238"]["bridge"]
+        self.assertEqual((pin["version"], pin["ltchiptool"]), ("9.9.9", "9.9.9"))
+        self.assertEqual(rbl.header((self.root / pin["file"]).read_bytes()).timestamp, 5678)   # RBL_TIMESTAMP
+
     # -- the ESP32-C3's bridge
 
     def test_the_esp32c3_bridge_is_built_wrapped_and_replaces_the_one_before(self):
@@ -1241,18 +1320,17 @@ class UpdateCommandTests(unittest.TestCase):
             sums.write(f"{sha256_bytes(b'the one before')}  {Path(old).name}\n")
         with (self.root / ".gitignore").open("a", encoding="utf-8") as ignore:
             ignore.write(f"!{old}\n")
-        (self.root / "bridge-source").mkdir()
 
-        def build(script, *volumes):
-            self.assertIn("cd /src/espidf && pio run -e autoflash-bridge &&", script)
-            built = self.root / "cache" / "bridge" / "espidf" / ".pio" / "build" / "autoflash-bridge"
+        def build(script, staged):
+            self.assertIn("cd /src/firmware/helper/espidf && pio run -e autoflash-bridge &&", script)
+            self.assert_staged(staged, uf.BRIDGE_ESP32C3)
+            project = staged / "firmware/helper/espidf"
+            built = project / ".pio" / "build" / "autoflash-bridge"
             built.mkdir(parents=True)
             (built / "firmware.bin").write_bytes(app)
-            (built.parents[2] / "sdkconfig.autoflash-bridge").write_text(f"{uf.ESPIDF_NO_BLUETOOTH}\n",
-                                                                         encoding="utf-8")
+            (project / "sdkconfig.autoflash-bridge").write_text(f"{uf.ESPIDF_NO_BLUETOOTH}\n", encoding="utf-8")
 
-        with mock.patch.object(uf, "BRIDGE_SOURCE", self.root / "bridge-source"), \
-             mock.patch.object(uf, "FIRMWARE_BUILD_CACHE", self.root / "cache"), \
+        with mock.patch.object(uf, "FIRMWARE_BUILD_CACHE", self.root / "cache"), \
              mock.patch.object(uf, "in_builder", side_effect=build):
             code, errors = self.run_main("esp32c3", "bridge")
         self.assertEqual(code, 0, errors)
@@ -1265,6 +1343,8 @@ class UpdateCommandTests(unittest.TestCase):
         pin = self.pins()["espressif"]["esp32c3"]["bridge"]
         self.assertEqual((pin["file"], pin["version"], pin["size"], pin["sha256"]),
                          (file, version, len(wrapped), sha256_bytes(wrapped)))
+        self.assertEqual(analyze(wrapped)["wrapper"]["model"], uf.BRIDGE_WRAPPER_MODEL)
+        self.assertEqual(pin["inputs_sha256"], self.tree_inputs(uf.BRIDGE_ESP32C3))
         sums = (self.root / "artifacts" / "SHA256SUMS").read_text(encoding="utf-8")
         self.assertIn(f"{sha256_bytes(wrapped)}  {Path(file).name}", sums)
         self.assertNotIn(Path(old).name, sums)

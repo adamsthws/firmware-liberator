@@ -1,6 +1,6 @@
 #!/bin/sh
 # Warns of a change to the tool the changelog says nothing of: tools/repo/changelog_check.py,
-# and of an ESPHome build older than its config (update_firmware.py inputs --warn).
+# and of an ESPHome build or a bridge older than its inputs (update_firmware.py inputs --warn).
 # Then stops every commit the push sends holding a secret or a real identifier: tools/repo/leak_scan.py
 # (docs/technical-details.md#keeping-secrets-out-of-git). Installed by
 # python3 tools/repo/leak_scan.py install; --no-verify skips it, for what is meant to be there.
