@@ -4155,7 +4155,9 @@ def batch(ids_file=None):
     EARLIER = set(earlier)
     done = {i for i, row in earlier.items() if fault_verdicts.done(row)}
     cloud, anywhere = queue.Queue(), queue.Queue()
-    ids = scenario_times.read_ids(ids_file) if ids_file else list(known)
+    # Of a file's ids, those this suite has: one it has not, from another
+    # checkout's list or a stale re-run file, is left out, as Beken's batch does.
+    ids = [i for i in scenario_times.read_ids(ids_file) if i in known] if ids_file else list(known)
     refuse_named_before()
     stale = stale_starts(known[i] for i in ids if i not in done)
     if stale:

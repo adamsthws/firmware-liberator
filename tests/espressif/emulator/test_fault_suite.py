@@ -585,6 +585,32 @@ class SavedDeviceTests(unittest.TestCase):
         self.assertEqual(ran, ["b", "c", "a"])
         self.assertEqual(took.call_args.args, (Path("here"), Path("kept")))
 
+    def test_a_batch_leaves_out_the_ids_of_its_file_it_does_not_know(self):
+        """A re-run file (fault_compare --rerun) may name a scenario this
+        checkout's suite no longer has: skipped, as Beken's batch does."""
+        rows = [{"id": i, "route": "sonoff>tasmota", "step": "D1", "fault": "crash", "arg": 60} for i in "abc"]
+        ran, checked = [], []
+
+        def worker(n, todo, lock, cloud, *rest):
+            while not todo.empty():
+                ran.append(todo.get()["id"])
+        with tempfile.TemporaryDirectory() as tmp:
+            wanted = Path(tmp, "again.txt")
+            wanted.write_text("b\nno-such-id\nc extra\n", encoding="utf-8")
+            with mock.patch.object(fs, "scenarios", return_value=rows), \
+                    mock.patch.object(fs.fault_verdicts, "latest", return_value={}), \
+                    mock.patch.object(fs, "LOGS"), \
+                    mock.patch.object(fs, "stale_starts", side_effect=lambda todo: checked.extend(todo) or []), \
+                    mock.patch.object(fs, "untrusting_starts", return_value=[]), \
+                    mock.patch.object(fs, "STUB_CLOUD", True), mock.patch.object(fs, "worker", worker), \
+                    mock.patch.dict(fs.os.environ, {"AUTOFLASH_EMU_STUB_WORKERS": "1"}), \
+                    mock.patch.object(fs.time, "sleep"), mock.patch.object(fs, "report"), \
+                    mock.patch.object(fs.scenario_times, "times", return_value={}), \
+                    mock.patch("builtins.print"):
+                fs.batch(str(wanted))
+        self.assertEqual(sorted(ran), ["b", "c"])
+        self.assertEqual(sorted(sc["id"] for sc in checked), ["b", "c"])
+
     def numbered(self, first, stub, running=frozenset()):
         """The instances a batch's workers are given, each with whether it is a cloud one."""
         rows = [{"id": i, "route": "sonoff>tasmota", "step": "D1", "fault": "crash", "arg": 60} for i in "ab"]
