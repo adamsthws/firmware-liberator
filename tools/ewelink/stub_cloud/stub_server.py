@@ -78,6 +78,8 @@ from pathlib import Path
 if __package__ in (None, ""):  # run as a script, isolated: the repository root, for `tools.`
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
+from tools.ewelink.stub_cloud.handshake_log import HANDSHAKE, HANDSHAKE_ENDED  # noqa: E402
+
 WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"  # RFC 6455 magic
 # Never shown in cleartext in the log: they identify the account or device, or
 # are the LAN-control key itself (devicekey/encrypt_key/apikey let one command
@@ -102,16 +104,6 @@ def log(*parts: object) -> None:
     print(ts, *parts, flush=True)
 
 
-# Each TLS handshake's time, accept to done, as the log says it: in the
-# device's own seconds where the stub is given its clock (Stub.device_seconds,
-# an emulated device's), else the wall's. A firmware's connect timer runs on
-# the device's time: Sonoff's S61's allows its websocket 20 s, handshake
-# included. A handshake that fails says how long it went on, then why
-# (Handler.handle).
-HANDSHAKE = "TLS handshake {seconds:.1f} s of the {clock}'s time"
-HANDSHAKE_ENDED = "TLS handshake ended after {seconds:.1f} s of the {clock}'s time"
-HANDSHAKE_LINE = re.compile(r"^\S+ (?P<peer>[\d.]+):\d+ TLS handshake (?P<ended>ended after )?"
-                            r"(?P<seconds>[\d.]+) s of the (?P<clock>device|wall)'s time", re.M)
 # The status line an emulator's control port answers (bekensim's
 # device_control.cpp: `status`), whose us= is the device's time since it was
 # switched on, and how long the stub waits for it.

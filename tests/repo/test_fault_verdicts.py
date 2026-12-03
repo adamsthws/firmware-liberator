@@ -15,7 +15,7 @@ from pathlib import Path
 from tools.autoflash import kinds, names as device_names, output, readout, report, report_upload, routes
 from tools.autoflash.state import RunState
 from tools.ewelink.offered_firmware import Offered
-from tools.ewelink.stub_cloud import stub_server
+from tools.ewelink.stub_cloud import handshake_log
 from tools.repo import fault_verdicts
 
 
@@ -212,7 +212,7 @@ class HandshakeTests(unittest.TestCase):
     DEVICE, COMPUTER = "192.168.60.50", "192.168.60.20"
 
     def said(self, peer, seconds, clock="device", ended=False):
-        text = stub_server.HANDSHAKE_ENDED if ended else stub_server.HANDSHAKE
+        text = handshake_log.HANDSHAKE_ENDED if ended else handshake_log.HANDSHAKE
         return f"{peer}:4{len(peer)} " + text.format(seconds=seconds, clock=clock)
 
     def test_the_devices_are_those_from_the_address_that_asked_its_dispatch(self):

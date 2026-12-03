@@ -12,7 +12,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from tools.ewelink.stub_cloud import stub_server
+from tools.ewelink.stub_cloud import handshake_log, stub_server
 
 STUB = Path(__file__).resolve().parents[3] / "tools" / "ewelink" / "stub_cloud"
 
@@ -601,7 +601,7 @@ class HandshakeTimeTests(unittest.TestCase):
         with mock.patch("builtins.print", lambda *parts, **_: said.append(" ".join(map(str, parts)))):
             stub_server.log("192.0.2.50:1025", stub_server.HANDSHAKE.format(seconds=8.7, clock="device"))
             stub_server.log("192.0.2.50:1026", stub_server.HANDSHAKE_ENDED.format(seconds=21.9, clock="wall"))
-        found = [m.groupdict() for m in stub_server.HANDSHAKE_LINE.finditer("\n".join(said))]
+        found = [m.groupdict() for m in handshake_log.HANDSHAKE_LINE.finditer("\n".join(said))]
         self.assertEqual(found, [{"peer": "192.0.2.50", "ended": None, "seconds": "8.7", "clock": "device"},
                                  {"peer": "192.0.2.50", "ended": "ended after ", "seconds": "21.9", "clock": "wall"}])
 

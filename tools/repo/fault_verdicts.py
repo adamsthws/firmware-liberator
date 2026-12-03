@@ -24,7 +24,7 @@ from types import ModuleType
 from tools.autoflash import hostsys, kinds, output, report, report_upload
 from tools.autoflash import names as device_names
 from tools.espressif.emulator import board as espressif_board
-from tools.ewelink.stub_cloud import stub_server
+from tools.ewelink.stub_cloud import handshake_log
 from tools.repo import unattended_run
 
 
@@ -319,7 +319,7 @@ def checks_problem(log: str, firmware: str, meter: str | None = None, outcome: d
 # a device that never comes online would otherwise leave unsaid. 60 % leaves
 # room for a loaded host; 80 % too little for the next slowdown to keep the
 # connection inside the 20 s. In the device's own time (the stub's log,
-# stub_server.HANDSHAKE), and by its shortest finished handshake in the run:
+# handshake_log.HANDSHAKE), and by its shortest finished handshake in the run:
 # the emulated CPU's speed slows every one alike, where a fault (an outage,
 # packets dropped, the device switched off) slows only those it falls on.
 # Where none finished, by its shortest ended one (handshake_margin).
@@ -342,7 +342,7 @@ def handshakes(stub_log: str) -> dict | None:
     loaded host being longer than the device's. None for none finished or
     ended. The device is whatever asked for its dispatch."""
     device = set(DISPATCHED.findall(stub_log))
-    said = [found for found in stub_server.HANDSHAKE_LINE.finditer(stub_log) if found["peer"] in device]
+    said = [found for found in handshake_log.HANDSHAKE_LINE.finditer(stub_log) if found["peer"] in device]
     if not said:
         return None
     timed = [found for found in said if found["clock"] == "device"]
