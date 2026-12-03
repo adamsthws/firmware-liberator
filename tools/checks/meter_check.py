@@ -13,6 +13,10 @@ from typing import Any, Callable
 
 MAINS_VOLTS, DEAD_VOLTS = 90.0, 20.0     # clearly live / clearly switched off
 LOAD_WATTS, IDLE_WATTS = 1.0, 0.5        # a load drawn / nothing drawn
+# Tasmota, OpenBeken and eWeLink read a load of 1 W as it is; an ESPHome
+# (devices/shared-esphome/meter-report.yaml) sends a power under 3 W as 0, so
+# there such a load shows in no reading: shows_switch then rests on the
+# voltage, and a device where neither shows is the unsure case in settled.
 # How long after a switch the meter is first read (seconds): long enough for
 # the CSE7766 and Tasmota's energy driver to report a new reading. With every
 # relay off Tasmota keeps its last reading until its energy watchdog zeroes it,
@@ -20,9 +24,9 @@ LOAD_WATTS, IDLE_WATTS = 1.0, 0.5        # a load drawn / nothing drawn
 READING_SETTLE = 6.0
 # A reading that does not show the switch yet is asked for again this far
 # apart, until about this long after the switch (seconds). A meter may report
-# the state before the switch for a while: the last pulse in ESPHome's 2 s
-# window (3.3 W, one BL0937 pulse at 106 W, then 0 W, seen in the Beken fault
-# suite), so the gap is one window and more; and Sonoff's S61 firmware 100 W
+# the state before the switch for a while: a small leftover reading as the
+# load switches off (3.3 W, then 0 W, seen in the Beken fault suite's
+# emulator), so the gap is one window and more; and Sonoff's S61 firmware 100 W
 # until about 5 s after a switch off in the emulator, and 4 s on a chip
 # (inferred: docs/beken-research.md). ESPHome sends such a 3.3 W at once, as
 # past its 5 W delta of the 100 W before, and the 0 W after it, within the

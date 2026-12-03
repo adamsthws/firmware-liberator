@@ -14,6 +14,7 @@ a device added later gets all of it by including the same files.
 | [`relay.yaml`](relay.yaml) | A relay's power-on state (`Off`, `On`, `Last state`), its state written to flash as it switches, and its countdown | once for each relay |
 | [`meter-report.yaml`](meter-report.yaml) | How often a meter's readings are sent: substitutions for its voltage, current and power and for the files below, which the owner's own config can set, and when a relay of the device last switched (`meter_switched_at`), after which every reading is sent for 12 s | once by each device with a meter |
 | [`energy-totals.yaml`](energy-totals.yaml) | A meter's daily, monthly, yearly and total energy, kept through restarts and updates | once for each meter channel |
+| [`power-reading.yaml`](power-reading.yaml) | A meter channel's real power, as it reads it, handed over by the power's filters: what the overload, the energy of a meter with none of its own, and the derived readings read | once for each meter channel |
 | [`overload.yaml`](overload.yaml) | The relay switched off when its load stays over a threshold the owner sets | once for each meter that measures its relay's own load |
 | [`derived-power.yaml`](derived-power.yaml) | A meter's apparent power, reactive power and power factor, worked out every 2 s from its voltage, current and power | once for each meter channel |
 
@@ -27,8 +28,9 @@ packages:
   relay: !include {file: ../shared-esphome/relay.yaml, vars: {relay: relay, name: "Relay", default: "true", countdown: "Countdown"}}
   meter_report: !include ../shared-esphome/meter-report.yaml
   energy: !include {file: ../shared-esphome/energy-totals.yaml, vars: {energy: energy, id_end: "", name_end: ""}}
-  overload: !include {file: ../shared-esphome/overload.yaml, vars: {relay: relay, power: power, id_end: "", name_end: "", max: "4000", default: "3500"}}
-  derived: !include {file: ../shared-esphome/derived-power.yaml, vars: {voltage: voltage, current: current, power: power, id_end: "", name_end: ""}}
+  power_reading: !include {file: ../shared-esphome/power-reading.yaml, vars: {id_end: ""}}
+  overload: !include {file: ../shared-esphome/overload.yaml, vars: {relay: relay, id_end: "", name_end: "", max: "4000", default: "3500"}}
+  derived: !include {file: ../shared-esphome/derived-power.yaml, vars: {voltage: voltage, current: current, id_end: "", name_end: ""}}
 ```
 
 A meter whose voltage, current and power are each averaged over 2 s, as a
@@ -48,11 +50,15 @@ the S61 each of those is new every 8 s. 2 s is
 the rate every meter here manages; `meter-report.yaml` says how often the
 readings are then sent.
 
-A meter whose relay has an overload hands each power reading to
-`overload.yaml` too: its power's filters set `id(overload_power)` (or
-`id(overload_power_1)`, `_2`), after any calibration and average and before
-the filter below, so the overload acts on each reading however seldom the
-power is sent.
+Every metering channel includes `power-reading.yaml`: an internal template
+sensor, `power_reading` (`power_reading_1`, `_2`), with no name, that the
+power's filters publish each reading to with a lambda, after any calibration
+and average and before the filters below. It is the channel's real power, as
+the meter gives it, and every part that needs the power reads it: the
+overload's threshold test (`overload.yaml`), the energy of a meter that gives
+none of its own, and the derived readings of a meter that does not hand over
+each reading (`derived-power.yaml`). None reads the power as sent, which is 0
+under the floor, and none keeps a handover of its own.
 
 Each voltage, current and power a meter's platform gives ends its filters with
 the one `meter-report.yaml` names, after any calibration and averaging: sent at
@@ -65,12 +71,18 @@ includes and which has no such global to set. They are
 nested in the platform, where neither `!extend` nor a shared file can reach
 them, so each device's config holds the filter itself.
 
+A power's filters put one more just before that: a lambda that sends a power
+under `power_report_floor` (3 W) as 0, after the handover to `power_reading`,
+so the overload, the energy and the derived readings see the real reading, and
+before the delta and the interval, so they see the value sent. The apparent and
+reactive power of `derived-power.yaml` have it too; a current and a voltage
+do not. The screen of a POW Elite or POWCT shows the power as sent, so it too
+shows 0 under the floor.
+
 A POWCT or Dual R3 has no energy of its own: its `integration` sensor adds up
-`power_reading` (`power_reading_1`, `_2`), an internal template sensor with no
-name. The power's filters publish each reading to it with a lambda placed just
-before the filter below, so the energy counts every reading however seldom the
-power is sent. Each such device's own config holds both, as it does its power's
-filters.
+`power_reading` (`power_reading_1`, `_2`), so the energy counts every reading
+however seldom the power is sent. Each such device's own config holds the
+integration, as it does its power's filters.
 
 A meter's own energy sensor has no name: `energy-totals.yaml` counts each of
 its readings into the totals, and sends a copy of it, named `Energy` (or

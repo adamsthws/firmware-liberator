@@ -5,7 +5,6 @@
 #
 #   voltage   its voltage sensor's id, in V
 #   current   its current sensor's id, in A
-#   power     its power sensor's id, in W
 #   id_end    what each id here ends with: "" for a device with one channel,
 #             else "_1", "_2"
 #   name_end  what each name ends with: "", else " 1", " 2"
@@ -66,6 +65,9 @@ sensor:
     device_class: apparent_power
     state_class: measurement
     filters:
+      # Under the floor, 0 (devices/shared-esphome/meter-report.yaml).
+      - lambda: |-
+          return std::fabs(x) < ${power_report_floor} ? 0.0f : x;
       - or:
           - throttle: ${meter_report_interval}
           - delta: ${power_report_delta}
@@ -82,6 +84,9 @@ sensor:
     device_class: reactive_power
     state_class: measurement
     filters:
+      # Under the floor, 0 (devices/shared-esphome/meter-report.yaml).
+      - lambda: |-
+          return std::fabs(x) < ${power_report_floor} ? 0.0f : x;
       - or:
           - throttle: ${meter_report_interval}
           - delta: ${power_report_delta}
@@ -111,7 +116,7 @@ interval:
             m = {0, 0, 0};
           } else {
             const float v = id(${voltage}).state, i = id(${current}).state;
-            p = id(${power}).state;
+            p = id(power_reading${id_end}).state;
             if (std::isnan(v) || std::isnan(i) || std::isnan(p)) return;
             // None read since the last time: nothing new to work out, and nothing
             // sent, so while the meter reads exactly the same these go unsent for

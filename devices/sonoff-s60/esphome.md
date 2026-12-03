@@ -63,7 +63,11 @@ it sends a steady voltage, current and power every 60 or 62 seconds, a change
 past 5 W, 0.02 A or 2 V at once, every reading for 12 seconds after the relay
 switches (so a switch, and the last small reading and the 0 W after a switch
 off, are shown within seconds), `Energy` and the daily, monthly, yearly and
-total energy every minute. You can send them more or less often from
+total energy every minute. A power under 3 W is sent as 0 (the apparent and
+reactive power too), because a load that small reads in jumps and often as
+exactly 0 ([below](#a-standby-load-on-a-real-s60)); the overload and the
+energy use the real reading (`power_report_floor: "0"` in your own config turns
+the floor off, [how](../../docs/home-assistant-adoption.md#sending-meter-readings-less-often)). You can send them more or less often from
 your own config
 ([how](../../docs/home-assistant-adoption.md#sending-meter-readings-less-often)).
 

@@ -22,7 +22,12 @@ where an S60's are every 60 or 62 s: each is new every 8 s, under the 60 s
 interval at the seventh reading (56 s), so every eighth is the one sent. A
 change past 0.02 A or 2 V is sent at once, and every reading for 12 s after the
 relay switches, which takes in the first new reading of each, up to 10 s after
-the switch; the power, new every 2 s, is sent throughout.
+the switch; the power, new every 2 s, is sent throughout. A power under 3 W is
+sent as 0, as on every device: its meter counts pulses, and the smallest power
+it reads, two pulses in 2 s (ESPHome takes one as none), is 1.4 W, so a load of
+a watt or two would flicker between 0 and small readings. `power_report_floor: "0"`
+in your own config turns the floor off
+([how](../../docs/home-assistant-adoption.md#sending-meter-readings-less-often)).
 
 ## Adopted into Home Assistant
 

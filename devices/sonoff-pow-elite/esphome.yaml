@@ -64,9 +64,10 @@ packages:
   relay: !include {file: ../shared-esphome/relay.yaml, vars: {relay: relay, name: "Relay", default: "false", countdown: "Countdown"}}
   meter_report: !include ../shared-esphome/meter-report.yaml
   energy: !include {file: ../shared-esphome/energy-totals.yaml, vars: {energy: energy, id_end: "", name_end: ""}}
+  power_reading: !include {file: ../shared-esphome/power-reading.yaml, vars: {id_end: ""}}
   # Its relay is rated 16 A: 3680 W at 230 V.
-  overload: !include {file: ../shared-esphome/overload.yaml, vars: {relay: relay, power: power, id_end: "", name_end: "", max: "3680", default: "3680"}}
-  derived: !include {file: ../shared-esphome/derived-power.yaml, vars: {voltage: voltage, current: current, power: power, id_end: "", name_end: ""}}
+  overload: !include {file: ../shared-esphome/overload.yaml, vars: {relay: relay, id_end: "", name_end: "", max: "3680", default: "3680"}}
+  derived: !include {file: ../shared-esphome/derived-power.yaml, vars: {voltage: voltage, current: current, id_end: "", name_end: ""}}
 
 switch:
   - id: relay
@@ -176,11 +177,14 @@ sensor:
             id(derived_frame)[1] = x;
             return x;
         - throttle_average: 2s
-        # Each 2 s reading handed to the overload as it comes, sent or not
-        # (devices/shared-esphome/overload.yaml).
+        # Each 2 s reading handed over as it comes, sent or not
+        # (devices/shared-esphome/power-reading.yaml).
         - lambda: |-
-            id(overload_power) = x;
+            id(power_reading).publish_state(x);
             return x;
+        # Under the floor, 0 (devices/shared-esphome/meter-report.yaml).
+        - lambda: |-
+            return std::fabs(x) < ${power_report_floor} ? 0.0f : x;
         - or:
             - throttle: ${meter_report_interval}
             - delta: ${power_report_delta}

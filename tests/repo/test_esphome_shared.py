@@ -18,9 +18,11 @@ RELAY = re.compile(r'^  (relay\w*): !include \{file: \.\./shared-esphome/relay\.
 ENERGY = re.compile(r'^  energy\w*: !include \{file: \.\./shared-esphome/energy-totals\.yaml, '
                     r'vars: \{energy: (\w+), id_end: "(\w*)", name_end: "([^"]*)"\}\}$', re.M)
 OVERLOAD = re.compile(r'^  overload\w*: !include \{file: \.\./shared-esphome/overload\.yaml, vars: \{relay: (\w+), '
-                      r'power: (\w+), id_end: "(\w*)", name_end: "([^"]*)", max: "(\d+)", default: "(\d+)"\}\}$', re.M)
+                      r'id_end: "(\w*)", name_end: "([^"]*)", max: "(\d+)", default: "(\d+)"\}\}$', re.M)
 DERIVED = re.compile(r'^  derived\w*: !include \{file: \.\./shared-esphome/derived-power\.yaml, vars: \{voltage: (\w+), '
-                     r'current: (\w+), power: (\w+), id_end: "(\w*)", name_end: "([^"]*)"\}\}$', re.M)
+                     r'current: (\w+), id_end: "(\w*)", name_end: "([^"]*)"\}\}$', re.M)
+POWER_READING = re.compile(r'^  power_reading\w*: !include \{file: \.\./shared-esphome/power-reading\.yaml, '
+                           r'vars: \{id_end: "(\w*)"\}\}$', re.M)
 METER_REPORT = re.compile(r"^  meter_report: !include \.\./shared-esphome/meter-report\.yaml$", re.M)
 # A meter that does not measure its relay's own load, so has no overload.
 NO_OVERLOAD = {"sonoff-powct": "its clamp measures a circuit of its own"}
@@ -34,6 +36,7 @@ SHARED_ONLY = {
     "wifi-bk72xx.yaml": (r'ef40_read\("wifi-', r"struct Ef40"),
     "relay.yaml": (r"power-on state", r"restore_mode: RESTORE_", r"name: \"?Countdown"),
     "energy-totals.yaml": (r'name: "(Daily|Monthly|Yearly|Total) energy', r"energy_\w+_wh\) \+=", r'name: "Energy'),
+    "power-reading.yaml": (r"id: power_reading",),
     "overload.yaml": (r'name: "Overload', r"overload_threshold"),
     "derived-power.yaml": (r'name: "Apparent power', r'name: "(Reactive power|Power factor)', r"std::sqrt\(s \* s"),
     "meter-report.yaml": (r"^substitutions:", r"^  \w+_report_\w+: "),
@@ -41,11 +44,17 @@ SHARED_ONLY = {
 
 
 def report_filter(kind: str, indent: int) -> str:
-    """The last filter of a reading sent as meter-report.yaml says: at once on
-    a change past its delta, else once its interval has passed, and always
-    for a few seconds after a relay switches."""
+    """The last filters of a reading sent as meter-report.yaml says: for a
+    power, 0 under its floor, then at once on a change past its delta, else
+    once its interval has passed, and always for a few seconds after a relay
+    switches."""
     pad = " " * indent
-    return (f"{pad}- or:\n{pad}    - throttle: ${{meter_report_interval}}\n"
+    # A power under the floor is sent as 0, before the delta and the interval see it.
+    floor = (f"{pad}# Under the floor, 0 (devices/shared-esphome/meter-report.yaml).\n"
+             f"{pad}- lambda: |-\n"
+             f"{pad}    return std::fabs(x) < ${{power_report_floor}} ? 0.0f : x;\n"
+             if kind == "power" else "")
+    return (floor + f"{pad}- or:\n{pad}    - throttle: ${{meter_report_interval}}\n"
             f"{pad}    - delta: ${{{kind}_report_delta}}\n"
             f"{pad}    - lambda: |-\n"
             f"{pad}        if (millis() - id(meter_switched_at) < ${{meter_switch_window_ms}}) return x;\n"
@@ -83,14 +92,12 @@ def item(config: str, ident: str) -> str:
     return "".join(lines[start - 1:end + 1]).rstrip() + "\n"
 
 
-# The filter by which a power sensor hands each reading to the energy that adds it up
-ENERGY_HANDOVER = re.compile(r"(?m)^( +)# Each 2 s reading handed to the energy as it comes, sent or not\n"
-                             r"\1# \(devices/shared-esphome/meter-report\.yaml\)\.\n"
-                             r"\1- lambda: \|-\n\1    id\(power_reading\w*\)\.publish_state\(x\);\n\1    return x;\n")
-# ... and to overload.yaml.
-OVERLOAD_HANDOVER = re.compile(r"(?m)^( +)# Each 2 s reading handed to the overload as it comes, sent or not\n"
-                               r"\1# \(devices/shared-esphome/overload\.yaml\)\.\n"
-                               r"\1- lambda: \|-\n\1    id\(overload_power(\w*)\) = x;\n\1    return x;\n")
+# The filter by which a power sensor hands each reading to its power_reading
+# (devices/shared-esphome/power-reading.yaml): the one handover the overload, the
+# energy and the derived readings all read from.
+POWER_HANDOVER = re.compile(r"(?m)^( +)# Each 2 s reading handed over as it comes, sent or not\n"
+                            r"\1# \(devices/shared-esphome/power-reading\.yaml\)\.\n"
+                            r"\1- lambda: \|-\n\1    id\(power_reading(\w*)\)\.publish_state\(x\);\n\1    return x;\n")
 
 
 def switches(config: str) -> list[str]:
@@ -204,13 +211,20 @@ class MeterTests(unittest.TestCase):
         self.assertEqual(set(found), {"sonoff-s60", "sonoff-s61", "sonoff-pow-elite", "sonoff-powct", "sonoff-dualr3"})
         return found
 
-    def test_every_meter_channel_has_its_energy_totals_and_its_overload(self):
-        for device, config in self.meters().items():
+    def builds(self):
+        """Every config that has a meter: each device's, and the Dual R3's motor build."""
+        motor_build = (ROOT / "devices/sonoff-dualr3/esphome-motor.yaml").read_text(encoding="utf-8")
+        return {**self.meters(), "sonoff-dualr3 motor": motor_build}
+
+    def test_every_meter_channel_has_its_energy_totals_its_power_reading_and_its_overload(self):
+        for device, config in self.builds().items():
             energy = [key for _, key, _ in ENERGY.findall(config)]
-            overload = [key for _, _, key, *_ in OVERLOAD.findall(config)]
+            reading = POWER_READING.findall(config)
+            overload = [key for _, key, *_ in OVERLOAD.findall(config)]
             with self.subTest(device=device):
                 self.assertTrue(energy)
-                self.assertEqual(overload, [] if device in NO_OVERLOAD else energy)
+                self.assertEqual(reading, energy)
+                self.assertEqual(overload, [] if device in NO_OVERLOAD or "motor" in device else energy)
 
     def test_every_meter_includes_how_often_its_readings_are_sent_once(self):
         motor_build = (ROOT / "devices/sonoff-dualr3/esphome-motor.yaml").read_text(encoding="utf-8")
@@ -237,7 +251,7 @@ class MeterTests(unittest.TestCase):
                     self.assertEqual(re.findall(r"(?m)^    update_interval: (\S+)$", meter.group(2)), ["2s"])
                     self.assertNotIn("throttle_average", meter.group(2))
 
-    def test_its_defaults_are_60_s_the_deltas_5_w_0_02_a_2_v_and_the_energy_every_minute(self):
+    def test_its_defaults_are_60_s_the_deltas_5_w_0_02_a_2_v_the_floor_3_w_and_the_energy_every_minute(self):
         # 60s: a throttle passes a reading once the interval has passed since
         # the last, and a 2 s reading can come a little early, so one every 60
         # or 62 s. The deltas are past what a steady load's readings wander
@@ -246,7 +260,7 @@ class MeterTests(unittest.TestCase):
         shared = (SHARED / "meter-report.yaml").read_text(encoding="utf-8")
         self.assertEqual(re.findall(r"(?m)^  (\w+): (.+)$", shared),
                          [("meter_report_interval", "60s"), ("power_report_delta", '"5"'),
-                          ("current_report_delta", '"0.02"'), ("voltage_report_delta", '"2"'),
+                          ("power_report_floor", '"3"'), ("current_report_delta", '"0.02"'), ("voltage_report_delta", '"2"'),
                           ("energy_report_interval", "60s"), ("meter_switch_window_ms", '"12000"')])
 
     def test_the_window_after_a_switch_is_12_s_and_its_time_a_uint32_from_0(self):
@@ -279,14 +293,41 @@ class MeterTests(unittest.TestCase):
 
     def test_every_reading_is_sent_as_meter_report_says_last(self):
         # Last, after any calibration and the CSE7766's average over 2 s.
-        expected = {"sonoff-s60": 3, "sonoff-s61": 3, "sonoff-pow-elite": 3, "sonoff-powct": 3, "sonoff-dualr3": 5}
-        for device, config in self.meters().items():
+        expected = {"sonoff-s60": 3, "sonoff-s61": 3, "sonoff-pow-elite": 3, "sonoff-powct": 3, "sonoff-dualr3": 5,
+                    "sonoff-dualr3 motor": 5}
+        for device, config in self.builds().items():
             found = readings(config)
             with self.subTest(device=device):
                 self.assertEqual(len(found), expected[device])
             for ident, part in found.items():
                 with self.subTest(device=device, reading=ident):
                     self.assertTrue(part.endswith(report_filter(re.match(r"[a-z]+", ident).group(), 8)), part)
+
+    def test_the_floor_comes_after_the_handover_and_just_before_the_reporting_filter(self):
+        # The overload, the energy and the derived readings take the real
+        # reading, from power_reading, so a small load still counts; the floor
+        # is the filter just before the `or`, which sees the floored value.
+        for device, config in self.builds().items():
+            for ident, part in readings(config).items():
+                if not ident.startswith("power"):
+                    continue
+                with self.subTest(device=device, reading=ident):
+                    self.assertEqual(part.count("power_report_floor"), 1)
+                    handover = POWER_HANDOVER.search(part)
+                    self.assertTrue(handover)
+                    self.assertEqual(handover.group(2), ident[len("power"):])
+                    self.assertTrue(part.endswith(handover.group(0) + report_filter("power", 8)), part)
+                    # After every other handover and any average.
+                    for earlier in ("derived_frame", "throttle_average"):
+                        if earlier in part:
+                            self.assertLess(part.index(earlier), handover.start(), earlier)
+
+    def test_the_floor_is_not_applied_to_a_current_or_voltage(self):
+        for device, config in self.builds().items():
+            for ident, part in readings(config).items():
+                if not ident.startswith("power"):
+                    with self.subTest(device=device, reading=ident):
+                        self.assertNotIn("power_report_floor", part)
 
     def test_the_derived_readings_are_sent_as_meter_report_says(self):
         shared = (SHARED / "derived-power.yaml").read_text(encoding="utf-8")
@@ -335,9 +376,8 @@ class MeterTests(unittest.TestCase):
         # an internal template sensor that the power's filters publish each
         # reading to, in a lambda just before the or filter, so slowing the
         # reports does not blur the energy.
-        motor_build = (ROOT / "devices/sonoff-dualr3/esphome-motor.yaml").read_text(encoding="utf-8")
         found = 0
-        for device, config in [*self.meters().items(), ("sonoff-dualr3 motor", motor_build)]:
+        for device, config in self.builds().items():
             for energy, _, _suffix in ENERGY.findall(config):
                 own = item(config, energy)
                 if "platform: integration" not in own:
@@ -346,14 +386,10 @@ class MeterTests(unittest.TestCase):
                 with self.subTest(device=device, energy=energy):
                     source = re.search(r"(?m)^    sensor: (\w+)$", own).group(1)
                     self.assertRegex(source, r"^power_reading\w*$")
-                    internal = item(config, source)
-                    self.assertIn("platform: template", internal)
-                    self.assertIn("update_interval: never", internal)
-                    self.assertNotIn("name:", internal)
-                    self.assertNotIn("lambda", internal)
+                    # Declared once, in the shared file, not again in the config.
+                    self.assertNotRegex(config, rf"(?m)^ +id: {source}$")
                     power = item(config, "power" + source[len("power_reading"):])
-                    self.assertIn("    id(" + source + ").publish_state(x);\n            return x;\n"
-                                  "        - or:\n", power)
+                    self.assertEqual(POWER_HANDOVER.search(power).group(2), source[len("power_reading"):])
         self.assertEqual(found, 5)
 
     def test_a_channels_ids_and_names_end_alike(self):
@@ -365,39 +401,33 @@ class MeterTests(unittest.TestCase):
                     self.assertTrue(energy.endswith(key))
                     self.assertRegex(config, rf"(?m)^\s+id: {energy}$")
 
-    def test_each_overload_switches_off_its_own_relay_on_its_own_power(self):
+    def test_each_overload_switches_off_its_own_relay(self):
         for device, config in self.meters().items():
-            for relay, power, key, _, most, default in OVERLOAD.findall(config):
+            for relay, _, _, most, default in OVERLOAD.findall(config):
                 with self.subTest(device=device, relay=relay):
                     self.assertIn(relay, relays(config))
-                    self.assertRegex(config, rf"(?m)^\s+id: {power}$")
-                    self.assertTrue(power.endswith(key))
                     self.assertLessEqual(int(default), int(most))
 
-    def test_each_overload_acts_on_every_reading_handed_over_before_it_is_held_back(self):
-        # Not on the power as sent: with a delta set, a slow rise past the
-        # threshold would wait up to a whole interval.
-        shared = (SHARED / "overload.yaml").read_text(encoding="utf-8")
-        self.assertIn("  - id: overload_power${id_end}\n    type: float\n    initial_value: \"NAN\"\n", shared)
-        self.assertEqual(shared.count("id(overload_power${id_end}) > id(overload_threshold${id_end}).state"), 2)
-        self.assertNotIn("id(${power})", shared)
-        for device, config in self.meters().items():
-            handed = [key for _, key in OVERLOAD_HANDOVER.findall(config)]
-            overloads = OVERLOAD.findall(config)
+    def test_the_overload_the_energy_and_the_derived_readings_all_read_the_real_power_not_the_power_sent(self):
+        # Not the power as sent: with a delta set, a slow rise past the
+        # threshold would wait up to a whole interval, and the floor sends a
+        # small load as 0, which would zero its energy and its power factor.
+        overload = (SHARED / "overload.yaml").read_text(encoding="utf-8")
+        self.assertEqual(overload.count("id(power_reading${id_end}).state > id(overload_threshold${id_end}).state"), 2)
+        self.assertNotIn("overload_power", overload)
+        derived = (SHARED / "derived-power.yaml").read_text(encoding="utf-8")
+        self.assertIn("p = id(power_reading${id_end}).state;", derived)
+        for shared in (overload, derived):
+            self.assertNotIn("${power}", shared)
+        for device, config in self.builds().items():
             with self.subTest(device=device):
-                self.assertEqual(sorted(handed), sorted(key for _, _, key, *_ in overloads))
-            for _, power, key, *_ in overloads:
-                part = item(config, power)
-                with self.subTest(device=device, power=power):
-                    handover = OVERLOAD_HANDOVER.search(part)
-                    self.assertEqual(handover.group(2), key)
-                    # After the calibration and any average, just before the
-                    # filter that holds readings back (past the energy's own
-                    # handover, if the power has one).
-                    after = ENERGY_HANDOVER.sub("", part[handover.end():], count=1)
-                    self.assertTrue(after.startswith(report_filter("power", 8)), part)
-                    if "throttle_average" in part:
-                        self.assertLess(part.index("throttle_average"), handover.start())
+                self.assertNotIn("overload_power", config)
+                # One handover for each channel, to its own power_reading.
+                self.assertEqual(sorted(key for _, key in POWER_HANDOVER.findall(config)),
+                                 sorted(key for _, key, _ in ENERGY.findall(config)))
+                # The screen alone reads the power as sent.
+                for line in re.findall(r"(?m)^.*id\(power\w*\)\.state.*$", config):
+                    self.assertIn("it.printf", line)
 
     def test_every_meter_channel_has_its_derived_readings(self):
         # Of every channel with energy totals, the POWCT's clamp too: its
@@ -406,10 +436,10 @@ class MeterTests(unittest.TestCase):
             derived = [(key, suffix) for *_, key, suffix in DERIVED.findall(config)]
             with self.subTest(device=device):
                 self.assertEqual(derived, [(key, suffix) for _, key, suffix in ENERGY.findall(config)])
-                for voltage, current, power, key, _ in DERIVED.findall(config):
-                    for source in (voltage, current, power):
+                for voltage, current, key, _ in DERIVED.findall(config):
+                    for source in (voltage, current):
                         self.assertRegex(config, rf"(?m)^\s+id: {source}$")
-                    self.assertTrue(current.endswith(key) and power.endswith(key))
+                    self.assertTrue(current.endswith(key))
 
     def test_a_meter_averaged_on_timers_of_its_own_hands_each_reading_over(self):
         # A CSE7766's voltage, current and power each average over 2 s from a
@@ -461,7 +491,7 @@ class MeterTests(unittest.TestCase):
         shared = (SHARED / "derived-power.yaml").read_text(encoding="utf-8")
         for name in ("Apparent power", "Reactive power", "Power factor"):
             self.assertIn(f'    name: "{name}${{name_end}}"\n', shared)
-        self.assertIn('vars: {voltage: voltage, current: current, power: power, id_end: "", name_end: ""}',
+        self.assertIn('vars: {voltage: voltage, current: current, id_end: "", name_end: ""}',
                       configs()["sonoff-s60"])
 
     def test_a_total_is_added_to_by_each_rise_of_its_energy_and_starts_again_by_the_date(self):
@@ -498,11 +528,7 @@ class MotorBuildTests(unittest.TestCase):
         for name in ("esp32", "logger", "uart", "status_led", "sensor"):
             with self.subTest(name):
                 self.assertTrue(section(self.relays, name))
-                # But the power handed to an overload: it has none.
-                relays = OVERLOAD_HANDOVER.sub("", section(self.relays, name))
-                self.assertEqual(section(self.motor, name).strip(), relays.strip())
-        self.assertEqual(len(OVERLOAD_HANDOVER.findall(self.relays)), 2)
-        self.assertEqual(OVERLOAD_HANDOVER.findall(self.motor), [])
+                self.assertEqual(section(self.motor, name).strip(), section(self.relays, name).strip())
         pins = re.compile(r"^      number: (GPIO\d+)$|^    pin: (GPIO\d+)$", re.M)
         for name in ("switch", "binary_sensor"):
             with self.subTest(name):
@@ -517,7 +543,7 @@ class MotorBuildTests(unittest.TestCase):
         self.assertIn("devices/sonoff-dualr3/esphome-motor.yaml@", self.motor)
 
     def test_what_is_shared_is_included_as_in_the_relay_build_but_a_relays_settings(self):
-        for pattern in (ENERGY, DERIVED):
+        for pattern in (ENERGY, POWER_READING, DERIVED):
             self.assertEqual(pattern.findall(self.motor), pattern.findall(self.relays))
         self.assertRegex(self.motor, r"(?m)^  base: !include \.\./shared-esphome/base\.yaml$")
         self.assertRegex(self.motor, r"(?m)^  wifi: !include \.\./shared-esphome/wifi-esp32\.yaml$")

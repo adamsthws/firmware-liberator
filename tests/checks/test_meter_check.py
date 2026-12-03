@@ -22,8 +22,8 @@ class SettledTests(unittest.TestCase):
         most = 1 + int((meter_check.READING_MOST - meter_check.READING_SETTLE) // meter_check.READING_GAP)
         self.assertEqual(settled([{"Power": 100.0}], on=False), ({"Power": 100.0}, most))
 
-    def test_a_pulse_from_before_the_switch_is_read_again(self):
-        # ESPHome's 2 s window holding one BL0937 pulse at 106 W (the Beken fault suite).
+    def test_a_leftover_reading_from_before_the_switch_is_read_again(self):
+        # A small leftover reading as the load switches off, then 0 W (3.3 W in the Beken fault suite's emulator).
         self.assertEqual(settled([{"Voltage": 245.3, "Power": 3.3364}, {"Voltage": 245.3, "Power": 0.0}], on=False),
                          ({"Voltage": 245.3, "Power": 0.0}, 2))
 

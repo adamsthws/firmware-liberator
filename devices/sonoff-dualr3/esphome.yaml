@@ -67,11 +67,13 @@ packages:
   meter_report: !include ../shared-esphome/meter-report.yaml
   energy_1: !include {file: ../shared-esphome/energy-totals.yaml, vars: {energy: energy_1, id_end: "_1", name_end: " 1"}}
   energy_2: !include {file: ../shared-esphome/energy-totals.yaml, vars: {energy: energy_2, id_end: "_2", name_end: " 2"}}
+  power_reading_1: !include {file: ../shared-esphome/power-reading.yaml, vars: {id_end: "_1"}}
+  power_reading_2: !include {file: ../shared-esphome/power-reading.yaml, vars: {id_end: "_2"}}
   # Each channel's relay is rated 10 A, 2200 W; the two 15 A, 3300 W together.
-  overload_1: !include {file: ../shared-esphome/overload.yaml, vars: {relay: relay, power: power_1, id_end: "_1", name_end: " 1", max: "2200", default: "2200"}}
-  overload_2: !include {file: ../shared-esphome/overload.yaml, vars: {relay: relay_2, power: power_2, id_end: "_2", name_end: " 2", max: "2200", default: "2200"}}
-  derived_1: !include {file: ../shared-esphome/derived-power.yaml, vars: {voltage: voltage, current: current_1, power: power_1, id_end: "_1", name_end: " 1"}}
-  derived_2: !include {file: ../shared-esphome/derived-power.yaml, vars: {voltage: voltage, current: current_2, power: power_2, id_end: "_2", name_end: " 2"}}
+  overload_1: !include {file: ../shared-esphome/overload.yaml, vars: {relay: relay, id_end: "_1", name_end: " 1", max: "2200", default: "2200"}}
+  overload_2: !include {file: ../shared-esphome/overload.yaml, vars: {relay: relay_2, id_end: "_2", name_end: " 2", max: "2200", default: "2200"}}
+  derived_1: !include {file: ../shared-esphome/derived-power.yaml, vars: {voltage: voltage, current: current_1, id_end: "_1", name_end: " 1"}}
+  derived_2: !include {file: ../shared-esphome/derived-power.yaml, vars: {voltage: voltage, current: current_2, id_end: "_2", name_end: " 2"}}
 
 switch:
   - id: relay
@@ -165,16 +167,14 @@ sensor:
       name: "Power 1"
       id: power_1
       filters:
-        # Each 2 s reading handed to the overload as it comes, sent or not
-        # (devices/shared-esphome/overload.yaml).
-        - lambda: |-
-            id(overload_power_1) = x;
-            return x;
-        # Each 2 s reading handed to the energy as it comes, sent or not
-        # (devices/shared-esphome/meter-report.yaml).
+        # Each 2 s reading handed over as it comes, sent or not
+        # (devices/shared-esphome/power-reading.yaml).
         - lambda: |-
             id(power_reading_1).publish_state(x);
             return x;
+        # Under the floor, 0 (devices/shared-esphome/meter-report.yaml).
+        - lambda: |-
+            return std::fabs(x) < ${power_report_floor} ? 0.0f : x;
         - or:
             - throttle: ${meter_report_interval}
             - delta: ${power_report_delta}
@@ -185,36 +185,20 @@ sensor:
       name: "Power 2"
       id: power_2
       filters:
-        # Each 2 s reading handed to the overload as it comes, sent or not
-        # (devices/shared-esphome/overload.yaml).
-        - lambda: |-
-            id(overload_power_2) = x;
-            return x;
-        # Each 2 s reading handed to the energy as it comes, sent or not
-        # (devices/shared-esphome/meter-report.yaml).
+        # Each 2 s reading handed over as it comes, sent or not
+        # (devices/shared-esphome/power-reading.yaml).
         - lambda: |-
             id(power_reading_2).publish_state(x);
             return x;
+        # Under the floor, 0 (devices/shared-esphome/meter-report.yaml).
+        - lambda: |-
+            return std::fabs(x) < ${power_report_floor} ? 0.0f : x;
         - or:
             - throttle: ${meter_report_interval}
             - delta: ${power_report_delta}
             - lambda: |-
                 if (millis() - id(meter_switched_at) < ${meter_switch_window_ms}) return x;
                 return {};
-
-  # Every reading of the power, sent or not, for the energy below to add up
-  # (devices/shared-esphome/meter-report.yaml). Nothing publishes them:
-  # the power's filters hand each one over.
-  - platform: template
-    id: power_reading_1
-    unit_of_measurement: W
-    device_class: power
-    update_interval: never
-  - platform: template
-    id: power_reading_2
-    unit_of_measurement: W
-    device_class: power
-    update_interval: never
 
   # Energy since boot (Wh), from every reading of the power: its meter gives
   # none of its own.

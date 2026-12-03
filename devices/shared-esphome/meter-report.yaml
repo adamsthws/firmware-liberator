@@ -51,6 +51,9 @@
 #   power_report_delta      a power (W, VA or var) further than this from the
 #                           last one a delta sent is sent at once; "1e9" is
 #                           off; "0" sends every change
+#   power_report_floor      a power (W, VA or var) under this is sent as 0;
+#                           "0" is off. The overload and the energy still see
+#                           the real reading
 #   current_report_delta    the same for a current, in A
 #   voltage_report_delta    the same for the voltage, in V
 #   energy_report_interval  how often the Energy sensor and the daily,
@@ -60,10 +63,41 @@
 #                           the first of the meter's readings once it has
 #                           passed
 #
+# The floor: under a few watts these meters read in jumps, and flicker to
+# exactly 0. A real S60 with a 1 W load read 0 to 2.9 W, and exactly 0 in 20 to
+# 40% of readings, so Home Assistant would show it as a string of small
+# readings and zeros that mean nothing. A power under power_report_floor (3 W,
+# as Athom's ESPHome configs do) is sent as 0, the apparent and reactive
+# power too, which come from the same readings. The current is not floored: it
+# is its own reading, not the power's, and a current under 3 W (13 mA at
+# 230 V) is still what the meter measures. 3 W is above the smallest steps of
+# the meters: an S61's BL0937 counts pulses in each 2 s window, each worth
+# about 0.72 W (ESPHome's 1.76 W a hertz, halved for the 2 s window, times
+# 0.8156 for the stock firmware's 1.1 V reference), and ESPHome takes a single
+# pulse as none, so its smallest reading is two pulses, 1.4 W, then 2.2, 2.9
+# and 3.6 W. (The 3.3 W seen after a switch off, below, is a small leftover
+# reading as the load switches off, in the Beken emulator.) A CSE7766 and a
+# CSE7761 read in finer steps.
+# A load of 1 W flickers between 0, 1.4 and 2.2 W, all under the floor; a load
+# of 3 W or more shows at its size.
+#
+# It is applied where each power is sent, after each reading is handed to
+# power_reading (power-reading.yaml), which the overload, the energy and the
+# derived readings read, so these see the real reading and a small load's
+# energy still counts, and before the filter that holds
+# readings back (below), so the delta and the throttle see the value sent: a
+# small load stays at 0 and sends no rows beyond the interval's, a load rising
+# past the floor is sent by the delta once it is more than 5 W from 0, or by
+# the interval, or by the window after a relay switches. A device's own screen
+# (the POW Elite's, the POWCT's) shows the power as sent, so it follows the
+# floor: it shows what Home Assistant shows, and with the floor at "0" it shows
+# small loads too.
+#
 # After a relay switches, every reading is sent for 12 s (meter_switch_window_ms).
 # The meter's last readings of the old state and its first of the new state
 # are often small and within a delta of each other: a CSE7766's 2 s average
-# straddling a switch off (3.3 W), a BL0937's one last pulse, then 0 W. Only
+# straddling a switch off (3.3 W), or a small leftover reading as the load
+# switches off (3.3 W in the Beken emulator), then 0 W. Only
 # the first would be sent at once; the 0 W would wait for the interval, and
 # Home Assistant would show 3 W for a minute after the switch, and a load under
 # 5 W switched on would show a minute late. Each device's relay switch sets
@@ -88,17 +122,18 @@
 # stays within twice the delta of the meter's last reading, and a larger jump
 # is sent at once; with the deltas at "1e9", only the interval sends.
 #
-# The overload (overload.yaml) acts on each of the meter's readings, handed to
-# it before they are held back, so these do not change it. The energy of a
-# meter that gives none of its own (the POWCT's, the Dual R3's) is the same: an
-# internal sensor, power_reading, is handed each reading in the power's filters
-# just before the one that holds readings back, and the energy adds that up, so
-# every 2 s reading counts however seldom the power is sent. Only the apparent
-# power, reactive power and power factor of a meter that does not hand each
-# reading over (derived-power.yaml) are worked out from the voltage, current and
-# power as sent. With the deltas at "0" they see every change. By default they
-# see each reading the interval, a delta or a switch sends, so a load changing
-# by less than a delta, with no switch, is seen up to an interval late.
+# The overload (overload.yaml) acts on each of the meter's readings, and so
+# does the energy of a meter that gives none of its own (the POWCT's, the Dual
+# R3's): both read power_reading (power-reading.yaml), an internal sensor each
+# reading is published to in the power's filters before the floor and the filter
+# that holds readings back, so these do not change them, and every 2 s reading
+# counts however seldom the power is sent. So do the apparent power, reactive
+# power and power factor of a meter that does not hand each reading over
+# (derived-power.yaml): their power is the power_reading, and the voltage and
+# current are as sent. With the deltas at "0" they see every change. By default
+# they see each voltage and current the interval, a delta or a switch sends, so
+# a load changing by less than a delta, with no switch, is seen up to an
+# interval late.
 #
 # Changing these changes no entity's name, so Home Assistant keeps their
 # history.
@@ -106,6 +141,7 @@
 substitutions:
   meter_report_interval: 60s
   power_report_delta: "5"
+  power_report_floor: "3"
   current_report_delta: "0.02"
   voltage_report_delta: "2"
   energy_report_interval: 60s

@@ -1038,9 +1038,9 @@ class SwitchTriedAgainTests(unittest.TestCase):
                 mock.patch.object(report.time, "sleep"):
             self.assertEqual(report.check_esphome_hardware(ctx)["Relay"], report.METER_CONFIRMS)
 
-    def test_esphomes_check_reads_an_off_reading_still_holding_a_pulse_again(self):
+    def test_esphomes_check_reads_an_off_reading_still_holding_a_leftover_again(self):
         # Seen in the Beken fault suite: "On: 244.614 V, 106.098 W; off: 245.255 V,
-        # 3.3364 W" - one BL0937 pulse from before the switch, in ESPHome's 2 s window.
+        # 3.3364 W" - a small leftover reading as the load switched off, in the Beken emulator.
         from types import SimpleNamespace
         ctx = SimpleNamespace(state=mock.Mock(input=mock.Mock(return_value="192.0.2.50")))
         with mock.patch.object(report, "has_meter", return_value=True), mock.patch.object(report.output, "say"), \

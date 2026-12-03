@@ -152,14 +152,25 @@ still sent as it happens.
 |---|---|---|
 | `meter_report_interval` | `60s` | How long a voltage, current or power goes unsent: the first reading once this long has passed since the last one it sent. A change a delta sends in between does not start it again. The power factor sent is the average over it. Readings come every 2 seconds, so `60s` sends one every 60 or 62 seconds, and `59900ms` one every 60. |
 | `power_report_delta` | `"5"` | A power that has moved further than this from the last one a delta sent is sent at once, in W (VA and var for apparent and reactive power). |
+| `power_report_floor` | `"3"` | A power under this is sent as 0, in W (VA and var for apparent and reactive power); `"0"` turns it off. Under a few watts a meter reads in jumps and flickers to exactly 0, so a small load would show as a string of small readings and zeros. The overload and the energy still use the real reading. The current is not floored. |
 | `current_report_delta` | `"0.02"` | The same for a current, in A. |
 | `voltage_report_delta` | `"2"` | The same for the voltage, in V. |
 | `energy_report_interval` | `60s` | How often `Energy` and the daily, monthly, yearly and total energy are sent. The totals still count every reading, so a restart loses none not yet sent. `Energy` is sent with the first 2-second reading once this has passed: every 60 or 62 seconds. |
 
+The floor is applied before a delta or the interval sees the power, so a load
+under it stays at 0 and adds no rows beyond the interval's, and a load rising
+past it is sent as soon as it is more than `power_report_delta` from 0. It is
+3 W, as many ESPHome configs set it, above the readings a meter gives for
+a load of a watt or two (the S61's smallest, two pulses, is 1.4 W). If you want
+every small reading, set `power_report_floor: "0"`.
+
+The screen of a POW Elite or POWCT shows the same power Home Assistant shows,
+so it shows 0 under the floor too; with the floor at `"0"` it shows small loads.
+
 To get every 2-second reading back, set `meter_report_interval: 1s`, under the
-meter's 2 seconds, and `power_report_delta`, `current_report_delta` and
-`voltage_report_delta` each to `"1e9"`, which turns a delta off: no meter
-reaches a change that large.
+meter's 2 seconds, `power_report_floor: "0"`, and `power_report_delta`,
+`current_report_delta` and `voltage_report_delta` each to `"1e9"`, which turns
+a delta off: no meter reaches a change that large.
 
 A delta of `"0"` sends every change, which is every reading, as the last digits
 of a real reading change each time. Raise the deltas, or the interval, to send

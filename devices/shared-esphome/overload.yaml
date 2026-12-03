@@ -4,28 +4,16 @@
 # for each such relay, naming it in vars:
 #
 #   relay    the relay switch's id
-#   power    its meter's power sensor's id, in W, whose filters hand each
-#            reading over (below)
 #   id_end   what each id here ends with: "" for a device with one channel,
 #            else "_1", "_2"
 #   name_end what each name ends with: "", else " 1", " 2"
 #   max      the most the threshold may be set to: the relay's rating, in W
 #   default  the threshold until the owner sets one, in W
 #
-# The power sensor's filters hand each of the meter's readings to
-# overload_power, after any calibration and average and before the filter
-# that holds readings back to be sent (meter-report.yaml), so the overload
-# acts on every reading however seldom the power is sent:
-#
-#   - lambda: |-
-#       id(overload_power${id_end}) = x;
-#       return x;
-
-globals:
-  # The meter's last power reading, in W; NAN until the first.
-  - id: overload_power${id_end}
-    type: float
-    initial_value: "NAN"
+# It acts on the meter's power_reading (power-reading.yaml, which a device
+# includes for the same channel): every reading as the meter gives it, so
+# however seldom the power is sent, and not as sent, which is 0 under
+# meter-report.yaml's power_report_floor. NAN until the first.
 
 number:
   - platform: template
@@ -48,13 +36,13 @@ binary_sensor:
     id: overload${id_end}
     device_class: problem
     lambda: |-
-      return id(overload_power${id_end}) > id(overload_threshold${id_end}).state;
+      return id(power_reading${id_end}).state > id(overload_threshold${id_end}).state;
   # Over it for five seconds: the relay off.
   - platform: template
     id: overload_held${id_end}
     internal: true
     lambda: |-
-      return id(overload_power${id_end}) > id(overload_threshold${id_end}).state;
+      return id(power_reading${id_end}).state > id(overload_threshold${id_end}).state;
     filters:
       - delayed_on: 5s
       - delayed_off: 1s
@@ -65,5 +53,5 @@ binary_sensor:
             level: WARN
             format: "Overload${name_end} over 5 s (%.0f W > %.0f W): relay off"
             args:
-              - id(overload_power${id_end})
+              - id(power_reading${id_end}).state
               - id(overload_threshold${id_end}).state

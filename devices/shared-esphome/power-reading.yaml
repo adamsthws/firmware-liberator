@@ -1,0 +1,36 @@
+# One meter channel's real power, as the meter reads it: the one place every
+# part of the device that needs it reads from. A device's config includes this
+# once for each meter channel, naming it in vars:
+#
+#   id_end   what the id here ends with: "" for a device with one channel,
+#            else "_1", "_2"
+#
+# The power's filters hand each of the meter's readings over with
+#
+#   - lambda: |-
+#       id(power_reading${id_end}).publish_state(x);
+#       return x;
+#
+# after any calibration and average, after the meter's last change to it, and
+# before the filter that sends a power under power_report_floor as 0 and the
+# one that holds readings back to be sent (meter-report.yaml). So the readings
+# below see every reading the meter gives, as it is, however seldom or however
+# rounded the power is sent:
+#
+#   the overload (overload.yaml)            acts on it
+#   the energy of a meter with none of      adds it up (an integration sensor
+#     its own (the POWCT's, the Dual R3's)    of this one)
+#   the derived readings (derived-power     work out the apparent power, the
+#     .yaml) of a meter that does not hand    reactive power and the power
+#     each reading over                       factor from it
+#
+# Not the power as sent, which is 0 under the floor: a small load's energy
+# still counts, and its power factor is still its own. Nothing else publishes
+# it, and it has no name, so it is not sent.
+
+sensor:
+  - platform: template
+    id: power_reading${id_end}
+    unit_of_measurement: W
+    device_class: power
+    update_interval: never

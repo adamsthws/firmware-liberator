@@ -499,8 +499,15 @@ check.
   voltage and current, new every 8, every 64), a change past 5 W, 0.02 A or 2
   V at once, every reading for 12 seconds after the relay switches (so a
   switch, and the last small reading and the 0 W after a switch off, show
-  within seconds), and the energy every minute. To get every 2-second reading back,
-  set `meter_report_interval: 1s` and the three deltas to `"1e9"`. Every
+  within seconds), and the energy every minute. A power (and apparent and
+  reactive power) under 3 W is sent as 0, as many ESPHome configs do:
+  under a few watts these meters read in jumps and flicker to exactly 0, so a
+  1 W load read anywhere from 0 to 2.9 W on a real S60. The overload and the
+  energy still use the real reading; `power_report_floor: "0"` turns it off.
+  The screen of a POW Elite or POWCT shows the same
+  power, so it shows 0 under the floor too. To get every 2-second reading back,
+  set `meter_report_interval: 1s`, `power_report_floor: "0"` and the three
+  deltas to `"1e9"`. Every
   meter is now read every 2 seconds, so every device behaves alike: the S60's
   and POW Elite's readings, sent every second before, are each an average
   over 2 seconds, and the Dual R3's, every 5 seconds before, come every 2; the
