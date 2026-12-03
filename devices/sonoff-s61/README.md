@@ -41,7 +41,11 @@ at which stage.
 ## The device
 
 Sonoff's Beken smart plug, sold as the **S61S** (iPlug Gen2, Matter over
-Wi-Fi); the European one is model **S61STPF**. The firmware calls itself `S61`,
+Wi-Fi); the European one is model **S61STPF**. Readouts sent in show devices
+with the product models **S61STPB** and **S60TPG-M**, whose firmware model is
+the S61's, `SN-BK7238-S61-01`, so the tool takes them for an S61; the name
+S60TPG-M follows the S60's pattern, but its firmware is the S61's. The
+firmware calls itself `S61`,
 its board id is `FWSW-01-S61-BK`, and the module is the `WBBK_01P_V1.3`. This
 folder holds or links everything specific to the S61; the tooling it shares
 with other Beken devices is in [`tools/beken/`](../../tools/beken/).

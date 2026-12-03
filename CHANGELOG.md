@@ -539,6 +539,8 @@ check.
   is shared by devices only the product model tells apart (such as the POW
   Elite's), is now told so - that the tool cannot tell which Sonoff it is, and
   nothing was written - instead of "not converted yet".
+- The S61's row in the device list now names its S61STPB and S60TPG-M models,
+  which the tool already took for an S61 by its firmware model.
 
 ## 3.3.0
 
