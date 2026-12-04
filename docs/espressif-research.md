@@ -1118,9 +1118,10 @@ show:
   Seen in the ESP8266 emulator (2 December 2026, above): it starts.
 
 **What the emulator does not show.** Its radio is not real: the PHY
-table is trapped (`tools/bekensim/patches/0002`) and the emulated analog
-blocks answer as the ROM's calibration would not have run, so no
-calibration is made or checked there. It shows that the sectors are
+table is trapped
+(`tools/bekensim/patches/0002-esp8266-phy-table-and-analog-i2c.patch`) and
+the emulated analog blocks answer as the ROM's calibration would not have
+run, so no calibration is made or checked there. It shows that the sectors are
 written and read, not that a real radio calibrates, or how it behaves
 with a sector the SDK does not accept.
 
