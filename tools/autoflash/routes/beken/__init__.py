@@ -158,6 +158,9 @@ ERASED_CHECK_STEPS: set[str] = set()
 # (installer.give_installer_wifi), as on Espressif. By their handler.
 OWN_NETWORK_STEPS = {helper.step_installer_check, helper.step_backup, helper.step_esphome_install,
                      helper.step_openbeken_install, helper.step_sonoff_back}
+# The step that sends the installer to a device not yet running it, by its
+# handler: B2, through eWeLink.
+INSTALLER_SENDERS = {stock.step_push}
 STAGE_NAMES = {
     "A6": "Checking an earlier run",
     "B1": "Querying Sonoff firmware",

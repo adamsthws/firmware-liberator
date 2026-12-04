@@ -19,6 +19,7 @@ import threading
 import time
 from collections.abc import Callable, Iterable
 from pathlib import Path
+from types import ModuleType
 
 from tools.autoflash import hostsys, kinds, output, report, report_upload
 from tools.autoflash import names as device_names
@@ -1023,19 +1024,50 @@ def names_judged(notes: dict, mac: str | None, kind: kinds.Kind, names: list[str
     return name_problems(mac, kind, names, networks, target, runs)
 
 
-def ran_installer(runs: Iterable[Path], kind: kinds.Kind) -> bool:
-    """Whether any of a scenario's runs (each its run folder, where its
-    autoflash-state.json is) took a route through the installer, settled as
-    the runner settles it (routes.run_through_installer, on `kind`'s
-    family): from what the run recorded - an update a newer bootloader sent
-    through the helper, a move put back or handed back - not from the
-    scenario's name. A run whose record is gone or unread took none."""
-    from tools.autoflash import routes   # the routes build on much this module stands apart from
+def reached_installer(run: Path, family: ModuleType) -> bool:
+    """Whether a run (its folder, where its autoflash-state.json and
+    events.jsonl are) took a route through the installer
+    (routes.run_through_installer, on `family`) and has shown the device
+    ran it: it began from the installer (its source), or the step that sends
+    it is done (the family's INSTALLER_SENDERS), or a step whose transfers go
+    through it (OWN_NETWORK_STEPS, which every one of them, a read-only one
+    too, begins with a "began" event) was begun.
+
+    A deliberate under-approximation: a send the run was stopped in, or failed
+    after writing, is not shown to have put the installer on the device - the
+    runner marks a step that writes attempted before it writes, and no
+    record tells whether the device then booted it - so such a run is not
+    taken to have run it, and the interim name is not asked of it. The blind
+    spot: a send that did boot the installer, then stopped, and no step of
+    any run after it begun on it."""
+    from tools.autoflash import routes, runs
     from tools.autoflash.state import RunState
+    state = RunState(Path(run) / "autoflash-state.json")
+    if not routes.run_through_installer(state, family):
+        return False
+    if runs.run_source(state) == "installer":
+        return True
+    began = {event.get("step") for event in output.events(Path(run)) if event["event"] == "began"}
+    for step, _, handler in family.steps_for(state.input("firmware"), routes.route_source(state)):
+        if handler in family.INSTALLER_SENDERS and state.is_done(step):
+            return True
+        if handler in family.OWN_NETWORK_STEPS and step in began:
+            return True
+    return False
+
+
+def ran_installer(runs: Iterable[Path], kind: kinds.Kind) -> bool:
+    """Whether any of a scenario's runs (each its run folder) took a route
+    through the installer and got to where the device ran it
+    (reached_installer): from what the run recorded - an update a newer
+    bootloader sent through the helper, a move put back or handed back, the
+    steps begun - not from the scenario's name. A run whose record is gone or
+    unread took none."""
+    from tools.autoflash import routes   # the routes build on much this module stands apart from
     family = routes.FAMILIES[kind.family]
     for run in runs:
         try:
-            if routes.run_through_installer(RunState(Path(run) / "autoflash-state.json"), family):
+            if reached_installer(run, family):
                 return True
         except (OSError, ValueError):
             continue

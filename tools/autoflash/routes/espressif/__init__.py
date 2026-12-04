@@ -258,6 +258,10 @@ STEP_VERIFIERS = {**tasmota.STEP_VERIFIERS, "U1": update.still_updated, "U5": up
 # Wi-Fi to join (installer.give_installer_wifi). By their handler.
 OWN_NETWORK_STEPS = {installer.step_backup, helper.step_bootloader, helper.step_esphome_install,
                      helper.step_tasmota_layout, helper.step_sonoff_back}
+# The steps that send the installer to a device not yet running it, by their
+# handler: C2 through eWeLink, X3 to ESPHome as an update, L2 to Tasmota's
+# safeboot. Done, the device runs it (the fault suites' reached_installer).
+INSTALLER_SENDERS = {installer.step_bridge, onward.step_helper_from_tasmota, onward.step_helper_from_esphome}
 # The steps run on a Tasmota given the Wi-Fi: one that has lost its settings
 # instead raises its own network (F4 looks for that itself, F2 starts on its
 # safeboot). Not where the step runs on the installer (OWN_NETWORK_STEPS).

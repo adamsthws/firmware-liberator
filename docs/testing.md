@@ -1509,7 +1509,7 @@ above):
 | FAIL-UNEXPECTED | a run stopped with "something unexpected went wrong", or whose own outcome classes its stop a crash: an error the tool did not foresee and so a bug whatever the fault, even if the next run converts the device |
 | FAIL-CHECKS | the converting run's report says its end-of-run checks failed (below) |
 | BAD-TEMPLATE | a device converted to Tasmota lacks its template, so switches nothing |
-| BAD-NAME | the device went by a name it never should ([made from its MAC](device-names.md)), at home or as a network of its own; where a run went through the installer, as the run recorded its route (`routes.run_through_installer`, asked alike in both families' suites), never asked DHCP under the installer's interim name; or did not end under its converted name (or under none); what was wrong is kept with the result, and every name it had |
+| BAD-NAME | the device went by a name it never should ([made from its MAC](device-names.md)), at home or as a network of its own; where a run went through the installer and the device was shown to run it, as the run recorded its route (`fault_verdicts.reached_installer`, asked alike in both families' suites), never asked DHCP under the installer's interim name; or did not end under its converted name (or under none); what was wrong is kept with the result, and every name it had |
 | FAIL-SCREEN | a run of your checkout's tool left on screen what a stage should have taken away (below) |
 | FAIL-ASKED-AGAIN | a run asked for the go-ahead twice, as a step that retried itself once did |
 | FAIL-BACKUP-LINE | a run from a converted device reported no Sonoff backup though its converting run took one, or reported one on a computer without; a run that read the device for one once Sonoff's firmware was written over (carried on elsewhere, or begun again with `--new` on a computer without) must report Partial |
@@ -1900,7 +1900,12 @@ hostnames where a run went through it - as the run recorded its route, the
 way the runner settles it (`routes.run_through_installer`: its firmware
 from `routes.route_source`'s source, a route with a step whose transfers go
 through the installer, the family's `OWN_NETWORK_STEPS`; here those with
-N1), asked of the Espressif suite's runs alike; and a converted device's
+N1), and shown to have run it (`fault_verdicts.reached_installer`: it began
+from the installer, the step that sends it - the family's `INSTALLER_SENDERS` - is
+done, or a step on it began, by its "began" event; a run stopped while sending it,
+or failed after writing, is not shown to have, so no interim name is asked of it:
+a deliberate under-approximation, its blind spot a send that did boot the installer
+and was stopped with no step on it in a later run), asked of the Espressif suite's runs alike; and a converted device's
 firmware's own at the end, `openbeken-abcdef`, `esphome-abcdef` or `wlan0`
 back on Sonoff's firmware. Where nothing else failed and the device was
 converted, or read out, a wrong one is BAD-NAME, with what was wrong kept

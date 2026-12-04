@@ -1859,6 +1859,8 @@ class InstallerTests(unittest.TestCase):
                 state = RunState.open(run)
                 for key, value in (("device_kind", "sonoff-s61"), ("source", source), ("firmware", target)):
                     state.set_input(key, value)
+                for step, _, _ in beken.steps_for(target, source):
+                    state.mark(step, "done")   # the run got through its route
             instance = fault_suite.Instance(3)
             instance.mac, instance.runs = (lambda: MAC), (lambda: [run / "run.log"])
             instance.dhcp_names, instance.networks = (lambda: list(names)), (lambda: list(networks))

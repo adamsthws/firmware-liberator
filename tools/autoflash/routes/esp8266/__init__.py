@@ -158,6 +158,9 @@ ERASED_CHECK_STEPS: set[str] = set()
 # network once off the home one a while, as on every family. By their handler.
 OWN_NETWORK_STEPS = {helper.step_installer_check, helper.step_backup, helper.step_link, tasmota.step_write,
                      esphome.step_write, sonoff.step_sonoff_back}
+# The steps that send the installer to a device not yet running it, by their
+# handler: B2 through eWeLink, L2 to Tasmota as its update, X3 to ESPHome as one.
+INSTALLER_SENDERS = {stock.step_push, sonoff.step_helper_from_tasmota, sonoff.step_helper_from_esphome}
 STAGE_NAMES = {
     "B1": "Querying Sonoff firmware",
     "B2": "Sending installer firmware",

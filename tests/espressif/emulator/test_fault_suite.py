@@ -15,7 +15,7 @@ from pathlib import Path
 from unittest import mock
 
 from tools.autoflash import kinds, output, records
-from tools.autoflash.routes import espressif
+from tools.autoflash.routes import espressif, route_source
 from tools.autoflash.state import RunState
 from tools.espressif import app_desc
 from tools.espressif.emulator import fault_suite as fs
@@ -4138,7 +4138,7 @@ class NameTests(unittest.TestCase):
     """The device's names judged as every suite judges them at a scenario's
     end (fault_verdicts.names_judged, its own tests there): here, which
     routes ran the installer, as each of the scenario's runs recorded its
-    route, as the Beken suite asks (routes.run_through_installer)."""
+    route, as the Beken suite asks (fault_verdicts.reached_installer)."""
 
     def judged(self, route, names, networks=(), target=None, source=None, **inputs):
         """Scenario.name_problems' verdict on `route`, its one run recorded
@@ -4152,6 +4152,9 @@ class NameTests(unittest.TestCase):
             for key, value in {"device_kind": "sonoff-s60", "source": source or route.split(">")[0],
                                "firmware": firmware, **inputs}.items():
                 state.set_input(key, value)
+            if firmware in espressif.FIRMWARES:   # (a readout has no route) the run got through it
+                for step, _, _ in espressif.steps_for(firmware, route_source(state)):
+                    state.mark(step, "done")
             with mock.patch.object(sc, "names_seen", return_value=(list(names), list(networks))), \
                     mock.patch.object(fs, "run_logs", return_value=[(1.0, state.path.parent / "run.log", "")]), \
                     mock.patch.object(fs, "MAC", MAC):

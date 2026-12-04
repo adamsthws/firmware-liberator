@@ -12,7 +12,7 @@ import unittest
 from unittest import mock
 from pathlib import Path
 
-from tools.autoflash import kinds, names as device_names, readout, report, report_upload
+from tools.autoflash import kinds, names as device_names, output, readout, report, report_upload, routes
 from tools.autoflash.state import RunState
 from tools.ewelink.offered_firmware import Offered
 from tools.ewelink.stub_cloud import stub_server
@@ -967,13 +967,18 @@ class NameTests(unittest.TestCase):
     def judged(self, names, networks=(), target="tasmota", kind=kinds.SONOFF_S60, mac=MAC, source=None, **inputs):
         """name_problems' verdict, with one run - where `source` is given -
         that recorded its route as the tool does (autoflash-state.json's
-        source, firmware `target`, the kind and any other `inputs`)."""
+        source, firmware `target`, the kind and any other `inputs`), every
+        step of it done."""
         with tempfile.TemporaryDirectory() as tmp:
             runs = []
             if source is not None:
                 state = RunState.open(Path(tmp) / "runs" / "1")
                 for key, value in {"device_kind": kind.key, "source": source, "firmware": target, **inputs}.items():
                     state.set_input(key, value)
+                family = routes.FAMILIES[kind.family]
+                if target in family.FIRMWARES:   # (a readout has no route) the run got through it
+                    for step, _, _ in family.steps_for(target, routes.route_source(state)):
+                        state.mark(step, "done")
                 runs.append(state.path.parent)
             return fault_verdicts.name_problems(mac, kind, list(names), list(networks), target, runs)
 
@@ -1132,6 +1137,69 @@ class NameTests(unittest.TestCase):
             with self.subTest(kind=kind.key, route=f"{source}>{target}"):
                 self.assertEqual(self.judged(names, target=target, kind=kind, source=source), [])
 
+    def stopped(self, tmp, name, source, firmware, kind=kinds.SONOFF_S60, done=(), attempted=(), failed=(),
+                began=()):
+        """A run folder as the tool left it: its inputs, `done` steps,
+        `attempted` ones as a destructive step is marked before it writes,
+        `failed` ones after a write, and the "began" events of `began`."""
+        state = RunState.open(Path(tmp) / "runs" / name)
+        for key, value in {"device_kind": kind.key, "source": source, "firmware": firmware}.items():
+            state.set_input(key, value)
+        for step in done:
+            state.mark(step, "done")
+        for step in attempted:
+            state.mark(step, "attempted", nothing_written=False)
+        for step in failed:
+            state.mark(step, "failed", error="made up")
+        for step in began:
+            output.write_event(state.path.parent / output.EVENTS, "began", step=step)
+        return state.path.parent
+
+    def test_a_run_stopped_while_sending_the_installer_is_not_taken_to_have_run_it(self):
+        # Recorded as the tool did, run in the emulator: Tasmota to ESPHome,
+        # Ctrl-C while L2 sent the installer (attempted, nothing more); the
+        # device stayed on Tasmota, which every run after only put back.
+        # Its one name is Tasmota's: no interim name to ask of it. Not shown
+        # to have run it is all the record tells (the blind spot: a send that
+        # did boot it, then was stopped), so the judge does not ask.
+        tasmota = device_names.firmware_name(self.MAC, "tasmota", "espressif")
+        interim = ["never asked DHCP as autoflash-recovery-CDEF, the interim firmware's name"]
+        cases = (   # kind, source, firmware, sender, a step on the installer
+            (kinds.SONOFF_S60, "tasmota", "esphome", "L2", "D5"),
+            (kinds.SONOFF_S60, "esphome", "tasmota", "X3", "D5"),
+            (kinds.SONOFF_S60, "sonoff", "tasmota", "C2", "C3"),
+            (kinds.SONOFF_S20, "sonoff", "tasmota", "B2", "N1"),
+            (kinds.SONOFF_S20, "tasmota", "sonoff", "L2", "R1"),
+            (kinds.SONOFF_S20, "esphome", "sonoff", "X3", "R1"),
+            (kinds.SONOFF_S61, "sonoff", "esphome", "B2", "N1"),
+        )
+        for kind, source, firmware, sender, after in cases:
+            family = routes.FAMILIES[kind.family]
+            route = [step for step, _, _ in family.steps_for(firmware, source)]
+            self.assertIn(sender, route)
+            before = route[:route.index(sender)]
+            for how in ("attempted", "failed after a write", "done", "begun on it", "from it"):
+                if how == "from it" and "installer" not in family.SOURCES:
+                    continue   # the ESP8266 family has no route from the installer
+                with self.subTest(kind=kind.key, route=f"{source}>{firmware}", how=how), \
+                        tempfile.TemporaryDirectory() as tmp:
+                    run = self.stopped(
+                        tmp, "1", "installer" if how == "from it" else source, firmware, kind,
+                        done=before + ([sender] if how == "done" else []),
+                        attempted=[sender] if how == "attempted" else [],
+                        failed=[sender] if how == "failed after a write" else [],
+                        began=[after] if how == "begun on it" else [])
+                    # The other run is a put-back, which began nothing on it.
+                    other = self.stopped(tmp, "2", "safeboot" if kind.family == "espressif" else "sonoff",
+                                         "tasmota" if kind.family == "espressif" else "sonoff", kind,
+                                         done=("A0", "A5"))
+                    reached = how in ("done", "begun on it", "from it")
+                    self.assertEqual(fault_verdicts.ran_installer([run, other], kind), reached)
+                    if kind is kinds.SONOFF_S60 and firmware == "esphome":
+                        # What the suite judges: Tasmota's name was the only one.
+                        self.assertEqual(fault_verdicts.name_problems(
+                            self.MAC, kind, [tasmota], [], "tasmota", [run, other]), interim if reached else [])
+
     def test_a_run_with_no_route_recorded_ran_no_installer(self):
         # Gone, unreadable, or stopped before it chose a firmware.
         with tempfile.TemporaryDirectory() as tmp:
@@ -1141,6 +1209,8 @@ class NameTests(unittest.TestCase):
             RunState.open(runs[2]).set_input("device_kind", "sonoff-s60")
             self.assertFalse(fault_verdicts.ran_installer(runs, kinds.SONOFF_S60))
             RunState.open(runs[2]).set_input("firmware", "tasmota")
+            self.assertFalse(fault_verdicts.ran_installer(runs, kinds.SONOFF_S60), "none of it done yet")
+            RunState.open(runs[2]).mark("C2", "done")
             self.assertTrue(fault_verdicts.ran_installer(runs, kinds.SONOFF_S60), "from Sonoff's, by default")
 
     def test_the_names_kept_in_the_scenarios_notes(self):

@@ -223,10 +223,20 @@ All in [`tools/autoflash/names.py`](../tools/autoflash/names.py) unless said:
   Beken suite's as its station heard them,
   [`tools/repo/access_point.py`](../tools/repo/access_point.py)'s
   `NetworksPutOut`), at the end of every scenario (`names_judged()`).
-  Where a run went through the installer the interim name must be among
-  the hostnames, both suites asking it the same way, of the route each run
-  recorded, as the runner settles it (`run_through_installer()` in
-  [`tools/autoflash/routes/__init__.py`](../tools/autoflash/routes/__init__.py)).
+  Where a run went through the installer and the device was shown to run it,
+  the interim name must be among the hostnames, both suites asking it the
+  same way, of the route each run recorded, as the runner settles it
+  (`routes.run_through_installer()`, in
+  [`tools/autoflash/routes/__init__.py`](../tools/autoflash/routes/__init__.py);
+  shown by `reached_installer()` in
+  [`tools/repo/fault_verdicts.py`](../tools/repo/fault_verdicts.py)): the run
+  began from the installer, the step that sends it is done, or a step whose
+  transfers go through it began. A run stopped while sending it, or whose send
+  failed after a write, is not shown to have run it, so none is asked: the
+  runner marks the send attempted before it writes, and nothing records
+  whether the device then booted the installer. The rule under-approximates on
+  purpose: a send that did boot it and was then stopped, with no step on the
+  installer in any later run, goes unjudged.
   A suite reads the device's MAC to judge them by - the Beken suite from
   its flash's factory record (`tools/beken/backup.py`'s `mac_from()`);
   without it, it fails the scenario as BAD-NAME rather than judge nothing.
