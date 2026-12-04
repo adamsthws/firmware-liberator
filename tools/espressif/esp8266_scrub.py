@@ -60,8 +60,11 @@ each password's PMK - is replaced throughout, as every family's scrub
 replaces them (tools/autoflash/anonymise.py), but in the app images, which
 are Sonoff's and this project's published code. The radio's init data at
 0xFC000 (esp8266_boot.Layout.init_data) is kept: Espressif's defaults,
-holding no identity, and read only by the SDK. (0xFB000, below it, is where
-Tasmota and ESPHome keep their settings: esp8266_identity.SETTINGS_AT.)
+holding no identity, and read only by the SDK (under Tasmota and ESPHome
+the sector is the radio's calibration instead). (0xFB000, below it, is
+Sonoff's calibration, and where Tasmota and ESPHome keep their settings:
+esp8266_identity.SETTINGS_AT; docs/espressif-research.md, "Radio
+calibration on an ESP8266".)
 
 Last, the copy is searched for every value taken out, in all those forms
 (anonymise.check); and, this family's own, every store in it read again,

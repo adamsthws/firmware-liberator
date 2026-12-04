@@ -877,8 +877,8 @@ tool installs, read in Tasmota 16.0.0's source and ESPHome 2026.10.0's:
 | From the app's end to 0xFAFFF | every update: Arduino's updater and ESPHome's stage one there, from 0xFB000 down (Tasmota's `Upgrade`, ESPHome's OTA) or from the app's end up (Tasmota's upload page), then eboot copies it over the app |
 | 0xF3000 | Tasmota's quick-power-cycle counter, erased 8 s after each start ([above](#room-for-an-upload-to-tasmota-esp8266)) |
 | 0xF4000 to 0xFB000 | Tasmota's settings: each save to the next of eight (`SettingsSave`, `settings.ino` line 729), all but 0xFB000 erased as they are made anew, by `Reset 1` say (line 781) |
-| 0xFB000 | Tasmota's EEPROM sector, where its settings go as an update begins (`SettingsSave(1)`, `xdrv_01_9_webserver.ino` line 3605, `support_tasmota.ino` lines 1405 and 1742); ESPHome's preferences, the sector erased and written at every save (`preferences.cpp` lines 215-217) |
-| 0xFC000 | the radio's calibration, which the SDK writes as it calibrates |
+| 0xFB000 | under Sonoff's firmware, the radio's calibration; under Tasmota and ESPHome, never the radio's: Tasmota's EEPROM sector, where its settings go as an update begins (`SettingsSave(1)`, `xdrv_01_9_webserver.ino` line 3605, `support_tasmota.ino` lines 1405 and 1742); ESPHome's preferences, the sector erased and written at every save (`preferences.cpp` lines 215-217) |
+| 0xFC000 | the radio's calibration under Tasmota and ESPHome, which the SDK writes as it calibrates; under Sonoff's firmware, Espressif's init data ([below](#radio-calibration-on-an-esp8266)) |
 | 0xFD000 to 0xFF000 | the SDK's parameters: a save erases one copy and writes about 1,180 bytes, then erases the flag sector and writes 32 (seen in the ESP8266 emulator's flash journal) |
 | All of these | Tasmota's `Reset 2`, `5` and `6` erase from the app's end to the end of the flash, its seven quick power cycles from 0xF3000, and `Reset 3` from 0xFC000 (`SettingsErase`, line 881) |
 
@@ -1048,6 +1048,86 @@ way back with no backup and no record of the conversion on the computer:
   device's own from the older copies. Sonoff's factory store went back
   holding the device's own id, the other's in none of its stores, and the
   device came online at the stub with its own id, the other's never heard.
+
+### Radio calibration on an ESP8266
+
+Sonoff's firmware keeps the radio's calibration in the sector at 0xFB000,
+where Tasmota and ESPHome keep their settings. Your device's own radio
+data is not at risk from that, because neither of them keeps it there.
+
+**Where each firmware keeps it** (1 MB flash, size map 2):
+
+| Firmware | Calibration (628 bytes) | Init data (128 bytes) | Source |
+|---|---|---|---|
+| Sonoff 3.8.2, NONOS SDK 2.2.0 | 0xFB000, "`rf cal sector: 251`" in its serial log | 0xFC000 | the log, and the S26R2's public dump: data up to byte 627 at 0xFB000, up to byte 127 at 0xFC000, the rest of each sector erased |
+| Tasmota 16.0.0 (Arduino core 2.7.8, SDK 2.2.x) | 0xFC000: `user_rf_cal_sector_set` returns `chip_size / 4096 - 4` | compiled in, handed to the SDK in place of a flash read (`spoof_init_data`) | [`tasmota/Arduino` 2.7.8, `core_esp8266_phy.cpp`](https://github.com/tasmota/Arduino/blob/2.7.8/cores/esp8266/core_esp8266_phy.cpp) lines 335-338 and 306-313; the core is `platform-espressif8266` 2026.09.00's (`platform.json`) |
+| ESPHome 2026.10.0 (Arduino core 3.1.2, SDK 3.0.5) | 0xFC000: `rf_cal = flash_size - 0x4000` in the partition table `user_pre_init` registers | as above, a flash read of 0xFB000 that is spoofed, never made | [`esp8266/Arduino` 3.1.2, `core_esp8266_main.cpp`](https://github.com/esp8266/Arduino/blob/3.1.2/cores/esp8266/core_esp8266_main.cpp) lines 449-476 and 518-520; `core_esp8266_phy.cpp` lines 346-350; core 3.1.2 is ESPHome's `RECOMMENDED_ARDUINO_FRAMEWORK_VERSION` (`esphome/components/esp8266/__init__.py` line 255) |
+| The installer (ESP8266 RTOS SDK `89a3f254b6`) | none: `CONFIG_ESP_PHY_CALIBRATION_AND_DATA_STORAGE=n` and `CONFIG_ESP_PHY_INIT_DATA_IN_PARTITION=n` (`firmware/helper/esp8266/sdkconfig.defaults`), so it calibrates in full at each start (`components/esp8266/source/phy_init.c`, the `#else` branch of `esp_phy_init`) and keeps nothing | compiled in | the same files |
+
+Both Arduino cores say so in their comments: "RF_CAL = size - 0x4000"
+and the init data is "a one time read of 128 bytes of data that is
+provided by a spoofed flash read" (`core_esp8266_main.cpp` lines 449-455);
+they place a read-only overlay for it at the EEPROM address (0xFB000)
+that the SDK never reads from flash. So 0xFB000 is the radio's under
+Sonoff's firmware only, and 0xFC000 the radio's under Tasmota and ESPHome.
+
+**What is in it, and when it is written.** The SDK is a closed library
+(`libmain.a`), so this is read from the cores and the dump, not from its
+code. The sector holds the block the radio's calibration makes, 628 bytes
+(the dump's, and the 3.1.2 core's comment "RC_CAL", `core_esp8266_phy.cpp`
+line 315). The cores' init data sets byte 114 (`rf_cal_use_flash`) to 1:
+take the calibration from flash and redo only the transmit-power part
+(lines 283-288). Unproven: which starts write the sector, and what the SDK
+does with a block it does not accept, such as another firmware's. Both cores
+run on chips whose sector is blank or holds another firmware's data, as
+every chip first flashed with them, and those come up, which suggests a
+block the SDK does not accept is calibrated again; it was not seen on a real
+device.
+
+**What lives at 0xFB000 after each conversion.**
+
+| After | At 0xFB000 | Who writes it |
+|---|---|---|
+| Sonoff's firmware | 628 bytes of calibration | the SDK |
+| Tasmota | its EEPROM sector: a settings copy, as an update begins (`SettingsSave(1)`) and when no flash rotation is active; the first of its eight slots | the tool writes the settings (W1), Tasmota rewrites them |
+| ESPHome | its 512 bytes of preferences, with the identity record at their end, ending at 0xFB200 | the tool writes it (I1), ESPHome erases and writes the sector at each save |
+
+An update staged through either firmware ends at 0xFB000 and is written
+from there down, so it never reaches that sector. The installer's own
+sectors, 0xF5000 and the one past it (`RECORD_AT`), are below it too.
+
+**Verdict.** No route can corrupt the radio's calibration, the identity
+record or a firmware's settings by this overlap, as far as the sources
+show:
+
+- **Sonoff to Tasmota, or to ESPHome.** The tool writes 0xFB000, which
+  held Sonoff's calibration, so Sonoff's copy is gone. The new firmware
+  keeps its own at 0xFC000, where Espressif's init data stood, which that
+  firmware does not read from flash. The SDK makes its calibration afresh,
+  as on a flash never used. Nothing is lost that the running firmware reads.
+- **Tasmota to ESPHome, and back.** Both keep it at 0xFC000. Tasmota's
+  `Reset 3` erases from 0xFC000 (`SettingsErase`), which takes the
+  calibration too: the radio is calibrated at the next start. Their SDKs differ (2.2.x and
+  3.0.5); whether one takes the other's block or makes its own is not read from source.
+  The block is 628 bytes in both the dump and the core's comment.
+- **Back to Sonoff, with or without a backup.** R1 writes every sector from
+  0x1000 up to the SDK's parameters (`restore_ranges`). With a backup,
+  0xFB000 and 0xFC000 return as they were (calibration and init data of
+  that chip). With none, 0xFB000 is erased and the init data written at
+  0xFC000 (`flash_of`): Sonoff's SDK finds no calibration to read.
+  Seen in the ESP8266 emulator (2 December 2026, above): it starts.
+
+**What the emulator does not show.** Its radio is not real: the PHY
+table is trapped (`tools/bekensim/patches/0002`) and the emulated analog
+blocks answer as the ROM's calibration would not have run, so no
+calibration is made or checked there. It shows that the sectors are
+written and read, not that a real radio calibrates, or how it behaves
+with a sector the SDK does not accept.
+
+**What is unproven, and a way to prove it.** On a real S20 (ask before
+any), read 0xFB000 and 0xFC000 before and after each of the routes, and
+read the serial log of the first start after each for a calibration
+message. A change to the tool is not recommended: no overlap was found.
 
 ## Sonoff's ais SDK
 
