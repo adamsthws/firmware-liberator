@@ -251,6 +251,10 @@ backup.
   A device's check (`tools/repo/emulator_check.py`) needs no number: it
   claims the first free instances itself, so checks started at once never
   share one; it refuses those `--instances` names where one is in use.
+  The claims are kept in one folder for every user of the computer, in
+  memory (`/run/lock/autoflash-emu`, else `/tmp/autoflash-emu`;
+  `AUTOFLASH_EMU_LOCK_DIR` names another), as Docker is shared by every user:
+  two users never start the same container, and a reboot clears them.
   To see the claims on your computer - each suite's process and checkout,
   so you stop only your own - run `python3 tools/repo/emulator_instances.py`.
   To see how far batches on several computers have got, copy their
@@ -267,8 +271,17 @@ backup.
   suite's default fits your cores by it, and one asked for more (its workers'
   variable or `--workers`) runs them, saying how many cores they need, as a
   device's check does on too few for its two emulators. Suites run side by
-  side do not see each other's emulators: count them together, as for two
-  classic ESP32 checks at once. Sampled with `docker stats` every 2 seconds through
+  side, of any user, now keep to it together: each scenario (a check or a prep
+  for as long as it runs) takes a slot of its chip's cores before its emulator
+  starts, and waits, in its turn, until a slot frees, however long, while the
+  computer's cores are all taken - the cores of this process, by its CPU
+  affinity. A computer limited by a container's CPU quota, say, sets
+  `AUTOFLASH_EMULATOR_CORES=4` (or its number): that lowers the limit to four
+  cores of emulators, never above what the computer has. The users of one
+  computer share the slots and trust each other: any of them can hold a slot,
+  so one who holds many holds the others back. An emulator left running by a
+  killed run counts and is named in what the wait says, with how to stop it
+  ([testing.md](testing.md#the-fault-suites)). Sampled with `docker stats` every 2 seconds through
   whole conversions, an S60's emulator, its computer included, took about 0.6
   of a CPU and about 115 MB, peaking near 150 MB; a classic ESP32's runs two
   cores and peaked at 250 MB. Found on its own network, the tool looking for

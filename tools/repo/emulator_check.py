@@ -11,7 +11,7 @@ for every device the tool converts, so a new one has it by being added.
         its check: each final firmware installed, then each device taken to the
         other, two ways side by side (a way goes on as soon as its own run is
         done), on the two emulators numbered, else on the first two free here,
-        claimed while it runs (emulator_instances.chosen), so checks started
+        claimed while it runs (emulator_cap.chosen), so checks started
         at once on one computer never share one; they need the cores for them
         (cpu_load.EMULATOR_CORES), which it warns of. Nothing here needs a secret or an
         account: an Espressif device starts from its public dump on the
@@ -66,7 +66,7 @@ sys.path.insert(0, str(ROOT))
 
 from tools.autoflash import kinds, motor as motor_setup, tasmota_rules  # noqa: E402
 from tools.espressif import layouts  # noqa: E402
-from tools.repo import cpu_load, emulator_buttons, emulator_instances, emulator_stats  # noqa: E402
+from tools.repo import cpu_load, emulator_buttons, emulator_cap, emulator_stats  # noqa: E402
 
 # Each family's emulator (Kind.family's): the image a device's job waits for,
 # as its workflow publishes it, and the variable that says where the tool
@@ -1095,7 +1095,8 @@ def check_device(kind: kinds.Kind, instances: list[int] | None, motor: str = "")
         return check_beken(kind, numbers)
     if kind.family == "esp8266":
         return check_esp8266(kind, numbers)
-    return check_public_dump(kind, emulator_instances.chosen("espressif", instances, SIDE_BY_SIDE), motor)
+    claimed = emulator_cap.chosen("espressif", instances, SIDE_BY_SIDE, chip=kind.chip)
+    return check_public_dump(kind, claimed, motor)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1132,7 +1133,7 @@ def main(argv: list[str] | None = None) -> int:
         print(missing, file=sys.stderr)
         return 2
     if args.back:
-        return check_back(kind, emulator_instances.chosen("espressif", given, 1)[0])
+        return check_back(kind, emulator_cap.chosen("espressif", given, 1, chip=kind.chip)[0])
     return check_device(kind, given, args.motor)
 
 

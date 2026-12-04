@@ -111,7 +111,7 @@ sys.path.insert(0, str(REPO))
 from tools.autoflash import esphome_ota, kinds, motor, output, records  # noqa: E402
 from tools.autoflash.output import CTRL_C_LOGGED  # noqa: E402
 from tools.autoflash.report import SONOFF_IDENTITY  # noqa: E402
-from tools.repo import batch_workers, cpu_load, disk_space, emulator_instances, emulator_stats, fault_points, fault_status, fault_verdicts, fault_yield, own_build, prune_captures, saved_starts, scenario_times  # noqa: E402
+from tools.repo import batch_workers, cpu_load, disk_space, emulator_cap, emulator_instances, emulator_stats, fault_points, fault_status, fault_verdicts, fault_yield, own_build, prune_captures, saved_starts, scenario_times  # noqa: E402
 from tools.repo.earlier_attempts import keep_earlier  # noqa: E402
 from tools.ewelink.stub_cloud.accounts import ACCOUNTS  # noqa: E402
 from tools.repo.memory_pressure import LOW_MEMORY_KB, MemoryWatch, memory_now  # noqa: E402
@@ -4108,28 +4108,33 @@ def worker(n, todo, lock, cloud=False, room=None, crew=None):
                 crew.stop(disk_space.stop_reason(OUT))
             return
         cpu_load.wait_for_room(lambda line: print(line, flush=True))
-        folder = fault_verdicts.scenario_folder(LOGS, sc["id"])
-        keep_earlier(folder)
-        folder.mkdir(parents=True)
-        log = folder / "tool.log"
-        started = time.time()
-        try:
-            row = Scenario(n, sc, log).go()
-        except Exception as exc:  # noqa: BLE001
-            row = {**sc, "instance": n, "verdict": "HARNESS-ERROR", "error": repr(exc), "trace": traceback.format_exc(),
-                   "finished": time.strftime("%Y-%m-%d %H:%M:%S")}
-            sh("docker", "stop", name(n), timeout=120)
-            fault_verdicts.append_row(RESULTS, row)
-        with lock:
-            print(fault_verdicts.batch_line(n, row["verdict"], sc["id"], row.get("notes", {})), flush=True)
-        emulator_stats.fault_run(OUT, family=DEVICE.family, device=DEVICE.key, scenario=sc, verdict=row["verdict"],
-                                 tries=row.get("runs"), seconds=round(time.time() - started),
-                                 cloud=cloud_of(sc), workers=WORKERS, rerun=sc["id"] in EARLIER,
-                                 outcomes=fault_verdicts.run_outcomes(EMU / f"state-{n}" / "work/captures",
-                                                                      started),
-                                 error=row.get("error"),
-                                 starved=row.get("notes", {}).get("memory", {}).get("starved"))
-        TUNER.finished(row, log, started)
+        # A slot for as long as the scenario runs, its emulator's restarts included:
+        # what the computer's emulator limit counts (emulator_cap).
+        with emulator_cap.admitted(DEVICE.family, n, DEVICE.chip, crew.stopping) as slot:
+            if slot is None:   # the batch was stopped while it waited
+                return
+            folder = fault_verdicts.scenario_folder(LOGS, sc["id"])
+            keep_earlier(folder)
+            folder.mkdir(parents=True)
+            log = folder / "tool.log"
+            started = time.time()
+            try:
+                row = Scenario(n, sc, log).go()
+            except Exception as exc:  # noqa: BLE001
+                row = {**sc, "instance": n, "verdict": "HARNESS-ERROR", "error": repr(exc),
+                       "trace": traceback.format_exc(), "finished": time.strftime("%Y-%m-%d %H:%M:%S")}
+                sh("docker", "stop", name(n), timeout=120)
+                fault_verdicts.append_row(RESULTS, row)
+            with lock:
+                print(fault_verdicts.batch_line(n, row["verdict"], sc["id"], row.get("notes", {})), flush=True)
+            emulator_stats.fault_run(OUT, family=DEVICE.family, device=DEVICE.key, scenario=sc, verdict=row["verdict"],
+                                     tries=row.get("runs"), seconds=round(time.time() - started),
+                                     cloud=cloud_of(sc), workers=WORKERS, rerun=sc["id"] in EARLIER,
+                                     outcomes=fault_verdicts.run_outcomes(EMU / f"state-{n}" / "work/captures",
+                                                                          started),
+                                     error=row.get("error"),
+                                     starved=row.get("notes", {}).get("memory", {}).get("starved"))
+            TUNER.finished(row, log, started)
 
 
 # How many emulators the batch runs scenarios on at most, and the scenarios
@@ -4202,7 +4207,7 @@ def batch(ids_file=None):
     crew = batch_workers.Workers(lambda line: print(line, flush=True))
     threads = [crew.add(worker, n, cloud, lock, True, None, crew) for n in range(FIRST, first)]
     most = max(na, int(os.environ.get("AUTOFLASH_EMU_MOST_WORKERS", na)))
-    emulator_instances.take("espressif", FIRST, first + most - FIRST)
+    emulator_cap.take("espressif", FIRST, first + most - FIRST)
     threads += [crew.add(worker, n, anywhere, lock, False, lambda n: n - first < allowed(na), crew)
                 for n in range(first, first + most)]
     stop_log = threading.Event()
@@ -4328,7 +4333,9 @@ def make_start(save, args, stop_after=None):
     `stop_after` is done, or else converted."""
     # A run that could not start would count as one that failed, and take the
     # device saved before it away.
-    n = emulator_instances.take("espressif", FIRST)[0]
+    n = emulator_cap.take("espressif", FIRST)[0]
+    if not emulator_cap.hold("espressif", [n], DEVICE.chip):   # no halt is given: it waits for room
+        raise SystemExit("no room for the starting device's emulator")
     unattended = str(REPO / "tools/espressif/emulator/unattended-test.sh")
 
     def stopped_after(step, sc, since, stopped):

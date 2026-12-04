@@ -17,6 +17,7 @@ import ipaddress
 import os
 import socket
 import unittest
+from pathlib import Path
 
 
 class OutsideConnection(BaseException):
@@ -54,10 +55,16 @@ def install() -> None:
     start the work for one, nor put anything on the clipboard of whoever runs
     the tests (hostsys.copy_to_clipboard), where a test runs it; nor keep or
     send an emulator suite's runs (tools/repo/emulator_stats.py), nor claim
-    an emulator instance on the computer (tools/repo/emulator_instances.py)."""
+    an emulator instance on the computer (tools/repo/emulator_instances.py),
+    nor wait for room among the computer's emulators (tools/repo/emulator_cap.py)."""
     os.environ["AUTOFLASH_NO_REPORT"] = "1"
     os.environ["AUTOFLASH_EMU_NO_STATS"] = "1"
     os.environ["AUTOFLASH_EMU_NO_CLAIMS"] = "1"
+    from tools.repo import emulator_cap, emulator_instances
+    emulator_cap.ADMISSION_ON = False
+    # Claims and slots of the computer are not the tests' to touch: a test that
+    # reaches them without a folder of its own fails, rather than leaving files.
+    emulator_instances.LOCKS = Path("/nonexistent/autoflash-emu")
     os.environ["AUTOFLASH_NO_CLIPBOARD"] = "1"
     if getattr(socket.socket, "no_network", False):
         return

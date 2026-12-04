@@ -626,6 +626,48 @@ Both suites run a batch the same way:
   beside a batch once took a 6-core computer's load to 28, and fresh devices
   never reached eWeLink. Run the unit tests elsewhere or between batches
   anyway.
+- No more emulators run at once than the computer has cores for, whichever
+  suite or check starts them (`tools/repo/emulator_cap.py`). The limit is the
+  cores this process may use - its CPU affinity - counted as
+  `cpu_load.EMULATOR_CORES` does: an ESP32-C3, an ESP8266 or a Beken device
+  one, a classic ESP32 two, so "one emulator a core" holds across every suite
+  and checkout. A computer limited some other way, by a container's CPU quota
+  say, sets `AUTOFLASH_EMULATOR_CORES` to the cores it has: that lowers the
+  limit and never raises it, and a value that is no whole number of one or more
+  stops the run at its start.
+  - Each scenario of both fault suites and the attended suite takes a slot
+    before its emulator starts and keeps it until the emulator is stopped, a
+    restart inside it included. A check or a prep holds its slots, all in one
+    step, for as long as it runs (a process holds once), and a helper check
+    holds one for as long as each emulator it runs, from its start to its stop
+    (`emulator_cap.admit`, `hold`; a slot is as wide as its chip, so the caller
+    names the chip). Slots are lock files, kept with the claims in one folder
+    for every user (`/run/lock/autoflash-emu`, in memory; see
+    [emulator.md](emulator.md#several-at-once)), and those of a killed run are
+    removed once found. A scenario that would take the computer past its
+    limit waits until a slot frees, however long (or its batch is halted),
+    saying what for and what to do about it, and again every ten minutes - but
+    not for Docker: one that does not answer for ten minutes stops the run with
+    a message saying so (`emulator_cap.DOCKER_SILENT_LIMIT`); those
+    waiting go in the order they came, so a wide emulator is not passed by
+    narrow ones.
+  - Emulators already running are never stopped. One running with no slot
+    (another checkout's older suite, one started by hand, one a killed run left
+    behind) counts as wide as the widest chip its family runs - two cores for an
+    Espressif one, as its container does not say which chip it is - and the wait
+    names it, with the `docker stop` that ends it. The API and the computer
+    beside an emulator do not count: the one-emulator-a-core rule is measured
+    with them alongside. A `test` subcommand's container of `beken-emu.sh`
+    or `esp8266-emu.sh` does count, as it uses the CPU too. What is wider than
+    the limit (one classic ESP32 on one core, or a check of several emulators)
+    runs alone. The same instance asked
+    for twice is a mistake and stops with an error.
+  - What does not wait: `emu.sh`, `beken-emu.sh`, `esp8266-emu.sh`,
+    `unattended-test.sh` and `windows-test.sh`, run by hand, start at once
+    (they are counted once running, and make the suites wait). Docker not
+    answering holds the next scenario back, saying so, for up to ten minutes,
+    and stops an instance from being taken as free; a slow answer is asked for
+    again before that.
 - As each scenario ends, a batch prints one line, both suites alike
   (`fault_verdicts.batch_line`): the time, the emulator instance in
   brackets, the verdict and the scenario, such as

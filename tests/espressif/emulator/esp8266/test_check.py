@@ -144,7 +144,7 @@ class MainTests(unittest.TestCase):
 
     def test_its_ways_run_through_the_beken_check_on_the_emulators_asked_for(self):
         with tempfile.NamedTemporaryFile() as app, mock.patch.dict(os.environ, {check.APP_SETTING: app.name}), \
-                mock.patch.object(check.emulator_instances, "running", return_value=set()), \
+                mock.patch.object(emulator_instances, "running", return_value=set()), \
                 mock.patch.object(check.fault_suite, "check_way", return_value=0) as way, \
                 mock.patch.object(check.emulator_stats, "began"), mock.patch.object(check.emulator_stats, "send"), \
                 redirect_stdout(io.StringIO()):

@@ -159,7 +159,7 @@ from tools.autoflash.routes.beken import images as beken_images  # noqa: E402
 from tools.beken import backup, layouts  # noqa: E402
 from tools.beken.emulator import folders  # noqa: E402
 from tools.ewelink.stub_cloud import accounts  # noqa: E402
-from tools.repo import access_point, batch_workers, cpu_load, disk_space, emulator_instances, emulator_stats, fault_points, fault_status, fault_verdicts, fault_yield, own_build, prune_captures, saved_starts, scenario_times  # noqa: E402
+from tools.repo import access_point, batch_workers, cpu_load, disk_space, emulator_cap, emulator_instances, emulator_stats, fault_points, fault_status, fault_verdicts, fault_yield, own_build, prune_captures, saved_starts, scenario_times  # noqa: E402
 from tools.repo.earlier_attempts import keep_earlier  # noqa: E402
 from tools.repo.memory_pressure import MemoryWatch  # noqa: E402
 
@@ -2173,7 +2173,7 @@ def batch(ids_file: str | None = None, first: int = 1) -> None:
     short = cpu_load.cores_short([DEVICE.chip] * count)
     if short:
         print(f"batch: {short}", flush=True)
-    numbers = emulator_instances.take("beken", first, count)
+    numbers = emulator_cap.take("beken", first, count)
     lock = threading.Lock()
     workers = batch_workers.Workers(lambda line: print(line, flush=True))
 
@@ -2192,26 +2192,36 @@ def batch(ids_file: str | None = None, first: int = 1) -> None:
                         workers.stop(disk_space.stop_reason(OUT))
                     return
                 cpu_load.wait_for_room(lambda line: print(line, flush=True))
-                started = time.time()
-                try:
-                    outcome = run_scenario(instance, sc)
-                except Exception as exc:  # noqa: BLE001 - one scenario's failure is recorded, not the batch's
-                    # Where it was raised too, as the Espressif suite keeps it: the error alone
-                    # (a FileNotFoundError, say) does not tell which file.
-                    outcome = dict(verdict="ERROR", notes={"error": repr(exc), "trace": traceback.format_exc()})
-                with lock:
-                    record(sc, outcome)
-                    print(fault_verdicts.batch_line(n, outcome["verdict"], sc["id"], outcome.get("notes", {})),
-                          flush=True)
-                # The device's eWeLink is always the local stub (ACCOUNT).
-                emulator_stats.fault_run(OUT, family=STATS_DEVICE.family, device=STATS_DEVICE.key, scenario=sc,
-                                         verdict=outcome["verdict"], tries=outcome.get("runs"),
-                                         seconds=round(time.time() - started), cloud="stub", workers=count,
-                                         rerun=sc["id"] in earlier,
-                                         outcomes=fault_verdicts.run_outcomes(instance.state / "work/captures",
-                                                                              started),
-                                         error=outcome.get("notes", {}).get("error"),
-                                         starved=outcome.get("notes", {}).get("memory", {}).get("starved"))
+                # A slot for as long as the scenario's device runs, its restarts included:
+                # what the computer's emulator limit counts (emulator_cap). The device is
+                # stopped inside it, before the slot goes: left up, it would use the CPU
+                # of a slot another scenario then takes.
+                with emulator_cap.admitted(DEVICE.family, n, DEVICE.chip, workers.stopping) as slot:
+                    if slot is None:   # the batch was stopped while it waited
+                        return
+                    try:
+                        started = time.time()
+                        try:
+                            outcome = run_scenario(instance, sc)
+                        except Exception as exc:  # noqa: BLE001 - one scenario's failure is recorded, not the batch's
+                            # Where it was raised too, as the Espressif suite keeps it: the error alone
+                            # (a FileNotFoundError, say) does not tell which file.
+                            outcome = dict(verdict="ERROR", notes={"error": repr(exc), "trace": traceback.format_exc()})
+                        with lock:
+                            record(sc, outcome)
+                            print(fault_verdicts.batch_line(n, outcome["verdict"], sc["id"], outcome.get("notes", {})),
+                                  flush=True)
+                        # The device's eWeLink is always the local stub (ACCOUNT).
+                        emulator_stats.fault_run(OUT, family=STATS_DEVICE.family, device=STATS_DEVICE.key, scenario=sc,
+                                                 verdict=outcome["verdict"], tries=outcome.get("runs"),
+                                                 seconds=round(time.time() - started), cloud="stub", workers=count,
+                                                 rerun=sc["id"] in earlier,
+                                                 outcomes=fault_verdicts.run_outcomes(instance.state / "work/captures",
+                                                                                      started),
+                                                 error=outcome.get("notes", {}).get("error"),
+                                                 starved=outcome.get("notes", {}).get("memory", {}).get("starved"))
+                    finally:
+                        instance.stop()
         finally:
             instance.finish()   # an emulator never left running
 
@@ -2230,7 +2240,8 @@ def prep(first: int = 1) -> None:
     `first`: on the installer (a run to ESPHome stopped once its backup has
     begun), on OpenBeken, then on ESPHome, each saved with the captures its
     runs left."""
-    instance = Instance(emulator_instances.take("beken", first)[0])
+    instance = Instance(emulator_cap.take("beken", first)[0])
+    emulator_cap.hold(DEVICE.family, [instance.n], DEVICE.chip)
     try:
         instance.reset("sonoff")
         if not instance.start("sonoff"):
@@ -2277,7 +2288,7 @@ def prep_update(first: int = 1) -> None:
     release's own suite makes them, from its tagged files, on instance `first`:
     in its tree, its folders are named as that release names them (v2.3.0's
     after the S61), and its emulator image of its own (EARLIER_IMAGE)."""
-    emulator_instances.take("beken", first)
+    emulator_cap.hold(DEVICE.family, emulator_cap.take(DEVICE.family, first), DEVICE.chip)
     tree = folders.LEGACY / EARLIER_RELEASE
     folders.clear(tree)
     (tree / "captures/emulation").mkdir(parents=True)
@@ -2421,7 +2432,7 @@ def board_inputs(kind: kinds.Kind) -> dict[str, tuple[int, ...]]:
 
 def check(instances: list[int], suite=None) -> int:
     """The final firmware of every way, side by side, each on its emulator of
-    `instances` (claimed: emulator_instances.chosen): no faults, no account. A
+    `instances` (claimed: emulator_cap.chosen): no faults, no account. A
     way passes only by getting to its end: one whose thread raised has failed.
     `suite`: as check_way's, its ways its CHECK_WAYS."""
     suite = suite or sys.modules[__name__]
@@ -2499,8 +2510,8 @@ def main(argv: list[str]) -> int:
         numbers = given.split(",") if given else None
         if numbers is not None and (len(numbers) != len(CHECK_WAYS) or not all(n.isdigit() for n in numbers)):
             parser.error(f"--instances needs {len(CHECK_WAYS)} numbers, such as 3,4")
-        return check(emulator_instances.chosen("beken", None if numbers is None else [int(n) for n in numbers],
-                                               len(CHECK_WAYS)))
+        return check(emulator_cap.chosen("beken", None if numbers is None else [int(n) for n in numbers],
+                                               len(CHECK_WAYS), chip=DEVICE.chip))
     elif command == "list":
         if argv[1:] not in ([], ["openbeken"], ["quick"]):
             print("list takes openbeken or quick", file=sys.stderr)

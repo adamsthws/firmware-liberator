@@ -155,7 +155,7 @@ class Emulated(helper_checks.Emulated):
 
     def stop(self) -> None:
         """Switched off: its flash kept as it was left (device_bekensim.py)."""
-        subprocess.run(["docker", "stop", "-t", "30", self.name], capture_output=True)
+        helper_checks.stop_container(self.name, 30)
         if self.started is not None:
             self.started.wait(60)
             self.started = None
@@ -520,7 +520,7 @@ GROUPS = {"start": start_checks, "restart": restart_checks, "verify": verify_che
 
 
 def main(argv: list[str] | None = None) -> int:
-    return helper_checks.group_main(argv, doc=__doc__, family="beken", label="bk7238", groups=GROUPS,
+    return helper_checks.group_main(argv, doc=__doc__, family="beken", chip="bk7238", label="bk7238", groups=GROUPS,
                                     emulated=Emulated, errors=(TimeoutError, OSError, helper_protocol.HelperError),
                                     prepare=lambda: subprocess.run([str(BK_EMU), "dump"], check=True))
 

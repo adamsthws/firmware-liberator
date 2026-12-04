@@ -53,6 +53,7 @@ sys.path.insert(0, str(ROOT))
 
 from tools.autoflash import kinds, records  # noqa: E402
 from tools.autoflash import names as device_names  # noqa: E402
+from tools.repo import emulator_cap  # noqa: E402
 
 # The Home Assistant release the check runs, the one devices/*/esphome.md name
 # as tried: moved on by hand, with them, when a newer one is tried. The
@@ -768,6 +769,9 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if not 1 <= args.instance <= 99:
         parser.error("--instance needs a number, 1-99")
+    # The instance claimed, and a slot held against the host's cap, as every check does while it runs.
+    emulator_cap.hold(args.family, emulator_cap.take(args.family, args.instance, option="--instance"),
+                      kinds.find(FAMILIES[args.family]["device"]).chip)
     return 0 if Check(args.family, args.instance, args.start).run() else 1
 
 

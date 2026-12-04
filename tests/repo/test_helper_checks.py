@@ -4,6 +4,7 @@ of the home network from its own judged, and the groups of checks run."""
 
 from __future__ import annotations
 
+import contextlib
 import subprocess
 import sys
 import unittest
@@ -196,15 +197,23 @@ class OwnNetworkRetryTests(unittest.TestCase):
 
 class RunnerTests(unittest.TestCase):
     def test_a_group_that_raises_fails_and_the_emulator_is_stopped_after_each(self) -> None:
-        stopped = []
-        emulated = mock.Mock(stop=lambda: stopped.append(True))
+        stopped, events = [], []
+        emulated = mock.Mock(stop=lambda: (stopped.append(True), events.append("stop")))
+
+        @contextlib.contextmanager
+        def admission():
+            events.append("in")
+            yield
+            events.append("out")
 
         def raises(_emulated):
             raise TimeoutError("never came online")
         groups = {"good": lambda _emulated: [("fine", True, "")], "bad": raises}
         with mock.patch("builtins.print") as said:
-            self.assertFalse(helper_checks.run_groups("chip", groups, ["good", "bad"], emulated, (TimeoutError,)))
+            self.assertFalse(helper_checks.run_groups("chip", groups, ["good", "bad"], emulated, (TimeoutError,),
+                                                      admission))
         self.assertEqual(stopped, [True, True])
+        self.assertEqual(events, ["in", "stop", "out"] * 2, "each group's emulator in a slot until it is stopped")
         lines = [call.args[0] for call in said.call_args_list]
         self.assertIn("chip good: PASS  fine", lines)
         self.assertIn("chip bad: FAIL  bad: never came online", lines)

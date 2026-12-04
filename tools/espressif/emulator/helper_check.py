@@ -33,6 +33,7 @@ import sys
 import tempfile
 import time
 import urllib.parse
+from collections.abc import Iterator
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -41,7 +42,7 @@ sys.path.insert(0, str(ROOT))
 from tools.autoflash import helper_protocol, imprint, kinds, plans  # noqa: E402
 from tools.autoflash.routes.espressif.helper import RECORD_PAST_IMAGE  # noqa: E402
 from tools.espressif import chips, flashmap, layouts, nvs_image, tasmota_release  # noqa: E402
-from tools.repo import helper_checks  # noqa: E402
+from tools.repo import emulator_cap, helper_checks  # noqa: E402
 from tools.repo.helper_checks import (  # noqa: E402
     AGAIN, ASK_WITHIN, JOINING, NO_SUCH_NETWORK, NOT_JOINED, OWN_NETWORK, STARTED_BY, Device, Found, logged,
     protocol_checks, raised_after, recorder, status_when)
@@ -211,13 +212,13 @@ def other_app(chip: chips.Chip) -> bytes:
     return images.published_image(kind)
 
 
-def start(chip: chips.Chip, work: Path, within: float) -> tuple[str, int]:
+def start(chip: chips.Chip, work: Path, within: float, stamp: int) -> tuple[str, int]:
     """The device on `work`'s flash started in a container of its own, its
     name and the port forwarded to the helper: as switched on. The container
     goes once it has run STARTS_WITHIN + `within` s, should nothing stop it.
     Its network only reaches this computer by that port (restrict=on): the
     container shares this computer's (--network host)."""
-    port, name = free_port(), f"autoflash-helper-check-{chip.key}-{time.time_ns()}"
+    port, name = free_port(), f"autoflash-helper-check-{chip.key}-{stamp}"
     qemu = (f"/opt/qemu/bin/{QEMU[chip.key]} -net user,restrict=on,hostfwd=tcp:127.0.0.1:{port}-:80 "
             "-L /opt/qemu/pc-bios -display none -no-reboot -serial file:/work/uart.log -monitor none "
             "-drive file=/work/flash.bin,if=mtd,format=raw -drive file=/work/efuse.bin,if=none,format=raw,id=efuse")
@@ -228,11 +229,24 @@ def start(chip: chips.Chip, work: Path, within: float) -> tuple[str, int]:
 
 
 @contextlib.contextmanager
+def started(chip: chips.Chip, work: Path, within: float) -> Iterator[tuple[str, int]]:
+    """start, in a slot against the computer's emulator limit (emulator_cap): its
+    container stopped and the slot let go as the block ends. The slot is
+    numbered by the start's time, as the container's name is."""
+    stamp = time.time_ns()
+    with emulator_cap.admitted("helper-check", stamp, chip.key):
+        name, port = start(chip, work, within, stamp)
+        try:
+            yield name, port
+        finally:
+            helper_checks.stop_container(name)
+
+
+@contextlib.contextmanager
 def emulator(chip: chips.Chip, work: Path, within: float = CHECKS_WITHIN):
     """The device on `work`'s flash, started, until the block ends: as switched
     on, then off, once its helper answers (start)."""
-    name, port = start(chip, work, within)
-    try:
+    with started(chip, work, within) as (_, port):
         device = Device(f"127.0.0.1:{port}")
         deadline = time.time() + STARTS_WITHIN
         while True:
@@ -245,8 +259,6 @@ def emulator(chip: chips.Chip, work: Path, within: float = CHECKS_WITHIN):
                 raise TimeoutError(f"the helper did not answer within {STARTS_WITHIN} s; see {work}/uart.log")
             time.sleep(2)
         yield device
-    finally:
-        subprocess.run(["docker", "stop", name], capture_output=True)
 
 
 def network_it_starts_on(chip: chips.Chip, work: Path) -> bytes:
@@ -254,8 +266,7 @@ def network_it_starts_on(chip: chips.Chip, work: Path) -> bytes:
     (OWN_NETWORK or JOINING), off its serial port: its own network may not
     be reached from here. b"" where it says neither within STARTS_WITHIN."""
     (work / "uart.log").unlink(missing_ok=True)
-    name, _ = start(chip, work, 0)
-    try:
+    with started(chip, work, 0):
         deadline = time.time() + STARTS_WITHIN
         while time.time() < deadline:
             log = (work / "uart.log").read_bytes() if (work / "uart.log").exists() else b""
@@ -264,8 +275,6 @@ def network_it_starts_on(chip: chips.Chip, work: Path) -> bytes:
                     return said
             time.sleep(2)
         return b""
-    finally:
-        subprocess.run(["docker", "stop", name], capture_output=True)
 
 
 def layout_checks(chip: chips.Chip, work: Path) -> list[tuple[str, bool, str]]:

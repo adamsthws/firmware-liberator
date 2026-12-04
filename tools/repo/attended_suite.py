@@ -176,7 +176,7 @@ from tools.autoflash.routes import source  # noqa: E402
 from tools.beken.emulator import attended_engine as beken_engine  # noqa: E402
 from tools.espressif.emulator import attended_engine as espressif_engine  # noqa: E402
 from tools.ewelink.stub_cloud import accounts  # noqa: E402
-from tools.repo import (attended_common, cpu_load, disk_space, emulator_instances, emulator_stats,  # noqa: E402
+from tools.repo import (attended_common, cpu_load, disk_space, emulator_cap, emulator_instances, emulator_stats,  # noqa: E402
                         fault_verdicts, scenario_times, suite_coverage, unattended_run)
 from tools.repo.attended_common import SIZE  # noqa: E402
 
@@ -806,6 +806,7 @@ def run_all(chosen: list[str], found: dict[str, tuple[str, dict[str, Any]]], res
     # S61 beside three S60s now looks for its device again (readout.LOOK_FOR).
     planned = {family: sum(1 for name in todo if found[name][0] == family) for family in ENGINES}
     at_once = {family: min(max(1, workers), count) for family, count in planned.items() if count}
+    emulator_cap.limit()   # a bad AUTOFLASH_EMULATOR_CORES stops the run here
     for family, count in at_once.items():
         emulator_instances.refuse_taken(family, range(first, first + count))
     # The most cores `workers` at once may need: the costliest scenarios' devices together.
@@ -837,7 +838,10 @@ def run_all(chosen: list[str], found: dict[str, tuple[str, dict[str, Any]]], res
         family = found[name][0]
         n = free[family].get()
         try:
-            return run_one(n, name, *found[name], results, mac, at_once[family], rerun=name in earlier)
+            with emulator_cap.admitted(family, n, chip[family], stopping) as slot:
+                if slot is None:   # the batch was stopped while it waited
+                    return None
+                return run_one(n, name, *found[name], results, mac, at_once[family], rerun=name in earlier)
         finally:
             free[family].put(n)
 

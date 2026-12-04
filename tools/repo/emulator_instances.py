@@ -15,6 +15,12 @@ own process alone:
 
     python3 tools/repo/emulator_instances.py
 
+Where they are kept: one folder for every user of the computer, in memory (so
+a reboot clears them), as Docker's containers are shared by every user
+(lock_folder). Emulators beyond what the computer's cores hold are held back
+by tools/repo/emulator_cap.py, which also holds the slots of the checks: its
+`chosen` and `take` do what these do and more.
+
 A device's check (tools/repo/emulator_check.py, and what it runs) is given
 none: it claims free ones itself (chosen), so two started at once on one
 computer never share them."""
@@ -26,7 +32,9 @@ import contextlib
 import fcntl
 import os
 import re
+import stat
 import subprocess
+import sys
 import time
 from collections.abc import Iterable, Iterator
 from pathlib import Path
@@ -34,12 +42,14 @@ from typing import IO
 
 # Each family's containers for instance N, as emu.sh, beken-emu.sh and
 # esp8266-emu.sh --instance N name them: the device's, and its API or computer
-# beside it.
-NAMES = {
-    "espressif": re.compile(r"^autoflash-emu-(\d+)(?:-api)?$"),
-    "beken": re.compile(r"^autoflash-beken-emu-(?:computer-)?(\d+)(?:-api)?$"),
-    "esp8266": re.compile(r"^autoflash-esp8266-emu-(?:computer-)?(\d+)(?:-api)?$"),
-}
+# beside it (the Beken emulators' computer is named for its instance too).
+PREFIX = {"espressif": "autoflash-emu", "beken": "autoflash-beken-emu", "esp8266": "autoflash-esp8266-emu"}
+_COMPUTER = {"espressif": "", "beken": "(?:computer-)?", "esp8266": "(?:computer-)?"}
+NAMES = {family: re.compile(rf"^{prefix}-{_COMPUTER[family]}([0-9]+)(?:-api)?$") for family, prefix in PREFIX.items()}
+# The device containers alone, for what runs against the computer's cores
+# (emulator_cap): the family's own, with no API or computer beside it, its
+# instance number optional (an emulator started without one is instance 0).
+DEVICES = {family: re.compile(rf"^{prefix}(?:-([0-9]+))?$") for family, prefix in PREFIX.items()}
 
 # The highest instance emu.sh, beken-emu.sh, esp8266-emu.sh and
 # unattended-test.sh take (--instance 1-99): a suite given more has every run
@@ -56,9 +66,71 @@ FIRST_SHARED = 81
 OLD_SETTINGS = ("AUTOFLASH_EMU_FIRST_INSTANCE", "AUTOFLASH_BEKEN_EMU_FIRST_INSTANCE", "AUTOFLASH_EMU_PREP_INSTANCE")
 
 
-# Where suites claim their numbers: one lock file each, for every checkout of
-# this user on this computer alike, as Docker's containers are.
-LOCKS = Path.home() / ".local/share/autoflash-emu/instances"
+# Where suites claim their numbers (and take their slots, emulator_cap): one
+# folder for every user of this computer, as Docker is shared by every user and
+# two could otherwise start the same container name. Linux's /run/lock is the
+# folder of locks in memory, open to everyone and sticky; elsewhere (macOS)
+# the temporary folder. AUTOFLASH_EMU_LOCK_DIR names another.
+LOCK_DIR_SETTING = "AUTOFLASH_EMU_LOCK_DIR"
+LOCK_NAME = "autoflash-emu"
+
+
+def lock_folder() -> Path:
+    """The folder claims and slots are kept in (LOCK_DIR_SETTING, else
+    /run/lock/autoflash-emu where /run/lock is, else /tmp/autoflash-emu)."""
+    named = os.environ.get(LOCK_DIR_SETTING)
+    if named:
+        return Path(named)
+    if sys.platform.startswith("linux") and Path("/run/lock").is_dir():
+        return Path("/run/lock") / LOCK_NAME
+    return Path("/tmp") / LOCK_NAME
+
+
+LOCKS = lock_folder()
+# Open to every user and sticky, as /tmp is: one cannot remove another's files.
+FOLDER_MODE = 0o1777
+FILE_MODE = 0o666
+
+
+def ensure_folder() -> Path:
+    """LOCKS, made if missing, with FOLDER_MODE set outright: the umask would
+    take bits off one made with a mode. Another user's folder is left as it is."""
+    try:
+        LOCKS.mkdir(parents=True, exist_ok=True)
+        mode = stat.S_IMODE(LOCKS.stat().st_mode)
+    except OSError as error:
+        raise SystemExit(f"cannot make the folder claims and slots are kept in, {LOCKS} ({error}): make it "
+                         f"open to every user, or name another with {LOCK_DIR_SETTING}") from None
+    if mode != FOLDER_MODE:
+        with contextlib.suppress(PermissionError):
+            os.chmod(LOCKS, FOLDER_MODE)
+    return LOCKS
+
+
+def open_lock(path: Path) -> IO[str]:
+    """`path` opened for locking and writing, made if missing with FILE_MODE
+    (every user takes the same locks), never through a link left in its place."""
+    fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, FILE_MODE)
+    try:
+        with contextlib.suppress(PermissionError):   # another user's file: its mode is theirs
+            os.fchmod(fd, FILE_MODE)
+        return os.fdopen(fd, "a+", encoding="utf-8")
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def open_read(path: Path) -> IO[str]:
+    """`path` opened to read, never through a link."""
+    return os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW), encoding="utf-8")
+
+
+def remove(path: Path) -> None:
+    """`path` removed if it can be: a file of another user's, in a folder that
+    is sticky, stays (unlocked, it counts for nothing)."""
+    with contextlib.suppress(PermissionError):
+        path.unlink(missing_ok=True)
+
 
 # The checkout a claim is made from, written in it to tell whose it is.
 CHECKOUT = Path(__file__).resolve().parents[2]
@@ -82,9 +154,22 @@ def choosing(family: str) -> Iterator[None]:
     if os.environ.get("AUTOFLASH_EMU_NO_CLAIMS") == "1":
         yield
         return
-    LOCKS.mkdir(parents=True, exist_ok=True)
-    with open(LOCKS / f"{family}.choosing", "a", encoding="utf-8") as handle:
-        fcntl.flock(handle, fcntl.LOCK_EX)   # waits for the one choosing now: a look and a claim
+    with locked(f"{family}.choosing"):
+        yield
+
+
+@contextlib.contextmanager
+def locked(name: str) -> Iterator[None]:
+    """The exclusive lock of the file `name` in LOCKS, waiting for whoever
+    holds it: one at a time through what it guards."""
+    path = ensure_folder() / name
+    try:
+        handle = open_lock(path)
+    except OSError as error:
+        raise SystemExit(f"cannot open the lock file {path} ({error}): it is another user's, or something "
+                         f"put in its place; remove it, or name another folder with {LOCK_DIR_SETTING}") from None
+    with handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
         yield
 
 
@@ -95,18 +180,29 @@ def claim(family: str, numbers: Iterable[int]) -> list[int]:
     which run side by side and touch nothing computer-wide."""
     if os.environ.get("AUTOFLASH_EMU_NO_CLAIMS") == "1":
         return []
-    LOCKS.mkdir(parents=True, exist_ok=True)
+    ensure_folder()
     taken, got = [], []
     for number in sorted(set(numbers)):
         if (family, number) in HELD:
             continue
-        handle = open(lock_path(family, number), "a+", encoding="utf-8")  # noqa: SIM115 - held open
+        try:
+            handle = open_lock(lock_path(family, number))
+        except OSError as error:   # a link, a folder, a file of another user's in its place: taken
+            print(f"{family} emulator instance {number}: its claim file {lock_path(family, number)} cannot be "
+                  f"opened ({error}), so it counts as taken; remove it if it is no one's", flush=True)
+            taken.append(number)
+            continue
         try:
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             handle.close()
             taken.append(number)
             continue
+        except BaseException:
+            handle.close()
+            for _, held in got:
+                held.close()
+            raise
         got.append((number, handle))
     if taken:
         for _, handle in got:
@@ -120,6 +216,31 @@ def claim(family: str, numbers: Iterable[int]) -> list[int]:
     return []
 
 
+def probe(suffix: str) -> Iterator[tuple[Path, str, str]]:
+    """Each lock file of `suffix` in LOCKS, with how it stands: "held" and what
+    its holder wrote; "free", nobody holding it (its run is over or was killed:
+    the caller may remove it before going on, under the lock the files of its
+    kind are taken under); or "unopenable" (a link, a folder, a file of another
+    user's put in its place), which counts as held everywhere: taken, as claim
+    takes it."""
+    for path in sorted(LOCKS.glob(f"*{suffix}")) if LOCKS.is_dir() else []:
+        try:
+            handle = open_read(path)
+        except FileNotFoundError:   # released since it was listed
+            continue
+        except OSError:
+            yield path, "unopenable", ""
+            continue
+        with handle:
+            try:
+                fcntl.flock(handle, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            except BlockingIOError:
+                yield path, "held", handle.read().strip()
+                continue
+            yield path, "free", ""
+            fcntl.flock(handle, fcntl.LOCK_UN)
+
+
 def claims() -> list[str]:
     """Each claim held on this computer: family and number, the process
     holding it, its checkout, and since when. None where AUTOFLASH_EMU_NO_CLAIMS=1:
@@ -127,27 +248,55 @@ def claims() -> list[str]:
     computer never changes which instances they are given."""
     if os.environ.get("AUTOFLASH_EMU_NO_CLAIMS") == "1":
         return []
-    found = []
-    for path in sorted(LOCKS.glob("*.lock")) if LOCKS.is_dir() else []:
-        with open(path, encoding="utf-8") as handle:
-            try:
-                fcntl.flock(handle, fcntl.LOCK_SH | fcntl.LOCK_NB)
-            except BlockingIOError:   # held: what its holder wrote
-                found.append(f"{path.stem}  {handle.read().strip()}")
-                continue
-            fcntl.flock(handle, fcntl.LOCK_UN)
-    return found
+    return [f"{path.stem}  {text or '(its file cannot be opened)'}"
+            for path, state, text in probe(".lock") if state != "free"]
+
+
+# How long one `docker ps` may take, and how many are tried: a computer
+# overloaded as emulators crowd it answers slowly, and is not one with no Docker.
+DOCKER_TIMEOUT = 60
+DOCKER_TRIES = 3
+
+
+def docker_names() -> list[str] | None:
+    """The names of the containers running here; None where Docker does not
+    answer (not there, an error, or too slow for DOCKER_TRIES tries of
+    DOCKER_TIMEOUT seconds)."""
+    for _ in range(DOCKER_TRIES):
+        try:
+            done = subprocess.run(["docker", "ps", "--format", "{{.Names}}"], capture_output=True, text=True,
+                                  timeout=DOCKER_TIMEOUT, check=False)
+        except subprocess.TimeoutExpired:
+            continue
+        except OSError:
+            return None
+        return done.stdout.split() if done.returncode == 0 else None
+    return None
+
+
+def containers(patterns: dict[str, re.Pattern[str]]) -> dict[tuple[str, int], str] | None:
+    """Each container running here whose name one of `patterns` (by family)
+    matches, by (family, instance) - the first group of the pattern, 0 where it
+    has none - and name; None where Docker does not answer. None run where
+    AUTOFLASH_EMU_NO_CLAIMS=1: the tests, which touch nothing computer-wide."""
+    if os.environ.get("AUTOFLASH_EMU_NO_CLAIMS") == "1":
+        return {}
+    names = docker_names()
+    if names is None:
+        return None
+    return {(family, int(found[1] or 0)): name for name in names
+            for family, each in patterns.items() if (found := each.match(name))}
 
 
 def running(family: str) -> set[int]:
-    """The instances of `family` with a container running here; none where
-    Docker does not answer."""
-    try:
-        names = subprocess.run(["docker", "ps", "--format", "{{.Names}}"], capture_output=True, text=True,
-                               timeout=30, check=False).stdout.split()
-    except (OSError, subprocess.TimeoutExpired):
-        return set()
-    return {int(found[1]) for found in map(NAMES[family].match, names) if found}
+    """The instances of `family` with a container running here: its device, or
+    the API or computer beside it. SystemExit where Docker does not answer: a
+    number that cannot be seen running is not free."""
+    found = containers({family: NAMES[family]})
+    if found is None:
+        raise SystemExit("Docker does not answer here, so which emulator instances run is not known: "
+                         "start it, or wait, and try again")
+    return {number for _, number in found}
 
 
 def first_free(taken: set[int], count: int, start: int = 1) -> int | None:
@@ -177,7 +326,7 @@ def refuse_taken(family: str, numbers: Iterable[int], option: str = "--first-ins
                          f"{os.environ[old[0]]} instead")
     wanted = sorted(set(numbers))
     # A check chooses free ones itself where it is given none (chosen).
-    or_none = f", or leave out {option} for free ones" if option != "--first-instance" else ""
+    or_none = f", or leave out {option} for free ones" if option == "--instances" else ""
     outside = [n for n in wanted if not 1 <= n <= LAST]
     if outside:
         limit = (f"so give a --first-instance at most {LAST - len(wanted) + 1} for {len(wanted)}"
@@ -245,11 +394,12 @@ def add_first_instance(parser: argparse.ArgumentParser, default: int = 1, comman
                              f"one more for each emulator (default {default})")
 
 
-def take(family: str, first: int, count: int = 1) -> range:
+def take(family: str, first: int, count: int = 1, option: str = "--first-instance") -> range:
     """The `count` instances of `family` from `first` on, claimed for this
-    process: SystemExit where one is not free (refuse_taken)."""
+    process: SystemExit where one is not free (refuse_taken), naming free ones
+    as `option` gives them."""
     numbers = range(first, first + count)
-    refuse_taken(family, numbers)
+    refuse_taken(family, numbers, option)
     return numbers
 
 

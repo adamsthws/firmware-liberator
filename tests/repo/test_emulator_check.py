@@ -15,13 +15,14 @@ from unittest import mock
 from tools.autoflash import kinds
 from tools.autoflash.routes import public_copies
 from tools.repo import emulator_check as check
+from tools.repo import emulator_instances
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
 def setUpModule():
     # No other run's emulators here, whatever this computer runs.
-    patch = mock.patch.object(check.emulator_instances, "running", return_value=set())
+    patch = mock.patch.object(emulator_instances, "running", return_value=set())
     patch.start()
     unittest.addModuleCleanup(patch.stop)
 
@@ -222,14 +223,14 @@ class InstancesTests(unittest.TestCase):
     first free here, never 1 and 2 beside another suite's (emulator_instances)."""
 
     def test_a_check_given_none_runs_on_the_first_free(self):
-        with mock.patch.object(check.emulator_instances, "running", return_value={1, 3}), \
+        with mock.patch.object(emulator_instances, "running", return_value={1, 3}), \
                 mock.patch.object(check, "check_public_dump", return_value=0) as ran, redirect_stdout(io.StringIO()) as said:
             self.assertEqual(check.check_device(kinds.find("sonoff-dualr3"), None), 0)
         self.assertEqual(ran.call_args.args[1], [2, 4])
         self.assertIn("Emulator instances 2, 4: the first free here.", said.getvalue())
 
     def test_one_given_that_another_runs_is_refused_naming_free_ones(self):
-        with mock.patch.object(check.emulator_instances, "running", return_value={1}), \
+        with mock.patch.object(emulator_instances, "running", return_value={1}), \
                 mock.patch.object(check, "check_public_dump") as ran, self.assertRaises(SystemExit) as refused:
             check.check_device(kinds.find("sonoff-dualr3"), [1, 2])
         ran.assert_not_called()
@@ -245,7 +246,7 @@ class InstancesTests(unittest.TestCase):
 
     def test_back_runs_on_one(self):
         with mock.patch.object(check, "missing_packages", return_value=None), \
-                mock.patch.object(check.emulator_instances, "running", return_value={1}), \
+                mock.patch.object(emulator_instances, "running", return_value={1}), \
                 mock.patch.object(check, "check_back", return_value=0) as back, redirect_stdout(io.StringIO()):
             self.assertEqual(check.main(["sonoff-dualr3", "--back"]), 0)
             self.assertEqual(back.call_args.args[1], 2)

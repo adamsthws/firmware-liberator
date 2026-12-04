@@ -1,6 +1,8 @@
 """Which emulator instances already run here (tools/repo/emulator_instances.py)."""
 
 import fcntl
+import os
+import stat
 import subprocess
 import sys
 import tempfile
@@ -22,6 +24,10 @@ def own_locks(test):
         patcher.start()
         test.addCleanup(patcher.stop)
     test.addCleanup(lambda: [handle.close() for handle in emulator_instances.HELD.values()])
+    # The slots a check holds for its process's life (hold), let go with the test.
+    from tools.repo import emulator_cap
+    test.addCleanup(emulator_cap.HELD_SLOTS.clear)
+    test.addCleanup(lambda: [slot.release() for slot in set(emulator_cap.HELD_SLOTS.values())])
 
 
 def held_elsewhere(test, family, number):
@@ -40,6 +46,17 @@ def docker_ps(*names):
 
 
 class RunningTests(unittest.TestCase):
+    def setUp(self):
+        own_locks(self)
+        env = mock.patch.dict(emulator_instances.os.environ, {"AUTOFLASH_EMU_NO_CLAIMS": "0"})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def test_the_tests_see_none_running_where_claims_are_off(self):
+        with mock.patch.dict(emulator_instances.os.environ, {"AUTOFLASH_EMU_NO_CLAIMS": "1"}), \
+                mock.patch.object(emulator_instances.subprocess, "run", side_effect=AssertionError("asked")):
+            self.assertEqual(emulator_instances.running("beken"), set())
+
     def test_each_familys_containers_are_counted_by_their_instance(self):
         with docker_ps("autoflash-emu-3", "autoflash-emu-4-api", "autoflash-beken-emu-81",
                        "autoflash-beken-emu-computer-82", "autoflash-beken-emu-83-api", "autoflash-emu-computer",
@@ -48,9 +65,155 @@ class RunningTests(unittest.TestCase):
             self.assertEqual(emulator_instances.running("beken"), {81, 82, 83})
             self.assertEqual(emulator_instances.running("esp8266"), {84})
 
-    def test_no_docker_is_none_running(self):
-        with mock.patch.object(emulator_instances.subprocess, "run", side_effect=FileNotFoundError("docker")):
-            self.assertEqual(emulator_instances.running("beken"), set())
+    def test_no_docker_is_not_none_running_but_refused(self):
+        # What cannot be seen running is not free: the limit's rule too (emulator_cap).
+        for failure in (mock.patch.object(emulator_instances.subprocess, "run", side_effect=FileNotFoundError("docker")),
+                        mock.patch.object(emulator_instances.subprocess, "run",
+                                          return_value=subprocess.CompletedProcess([], 1, stdout="autoflash-emu-3\n"))):
+            with failure, self.assertRaises(SystemExit) as refused:
+                emulator_instances.running("beken")
+            self.assertIn("Docker does not answer", str(refused.exception))
+            with failure, self.assertRaises(SystemExit):
+                emulator_instances.refuse_taken("espressif", [81])
+            with failure, self.assertRaises(SystemExit):
+                emulator_instances.take_free("espressif", 1)
+
+
+class LockFolderTests(unittest.TestCase):
+    """Where claims and slots are kept, and how (lock_folder, ensure_folder, open_lock)."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.temp = Path(temp.name)
+
+    def test_linux_keeps_them_in_the_folder_of_locks_in_memory(self):
+        with mock.patch.dict(emulator_instances.os.environ, clear=False) as environ, \
+                mock.patch.object(emulator_instances.sys, "platform", "linux"), \
+                mock.patch.object(emulator_instances.Path, "is_dir", return_value=True):
+            environ.pop(emulator_instances.LOCK_DIR_SETTING, None)
+            self.assertEqual(emulator_instances.lock_folder(), Path("/run/lock/autoflash-emu"))
+
+    def test_where_there_is_no_folder_of_locks_or_it_is_not_linux_the_temporary_folder(self):
+        with mock.patch.dict(emulator_instances.os.environ, clear=False) as environ:
+            environ.pop(emulator_instances.LOCK_DIR_SETTING, None)
+            with mock.patch.object(emulator_instances.sys, "platform", "darwin"):
+                self.assertEqual(emulator_instances.lock_folder(), Path("/tmp/autoflash-emu"))
+            with mock.patch.object(emulator_instances.sys, "platform", "linux"), \
+                    mock.patch.object(emulator_instances.Path, "is_dir", return_value=False):
+                self.assertEqual(emulator_instances.lock_folder(), Path("/tmp/autoflash-emu"))
+
+    def test_one_setting_names_another(self):
+        with mock.patch.dict(emulator_instances.os.environ, {emulator_instances.LOCK_DIR_SETTING: "/somewhere/else"}):
+            self.assertEqual(emulator_instances.lock_folder(), Path("/somewhere/else"))
+
+    def test_the_folder_is_open_to_every_user_and_sticky_whatever_the_umask(self):
+        folder = self.temp / "made" / "autoflash-emu"
+        old = os.umask(0o077)
+        self.addCleanup(os.umask, old)
+        with mock.patch.object(emulator_instances, "LOCKS", folder):
+            emulator_instances.ensure_folder()
+        self.assertEqual(stat.S_IMODE(folder.stat().st_mode), 0o1777)
+
+    def test_a_folder_that_is_there_with_another_mode_is_set_too(self):
+        folder = self.temp / "there"
+        folder.mkdir(mode=0o700)
+        with mock.patch.object(emulator_instances, "LOCKS", folder):
+            emulator_instances.ensure_folder()
+        self.assertEqual(stat.S_IMODE(folder.stat().st_mode), 0o1777)
+
+    def test_a_folder_of_another_user_whose_mode_cannot_be_set_is_used_as_it_is(self):
+        folder = self.temp / "theirs"
+        folder.mkdir()
+        with mock.patch.object(emulator_instances, "LOCKS", folder), \
+                mock.patch.object(emulator_instances.os, "chmod", side_effect=PermissionError):
+            self.assertEqual(emulator_instances.ensure_folder(), folder)
+
+    def test_files_are_made_open_to_every_user_whatever_the_umask(self):
+        old = os.umask(0o077)
+        self.addCleanup(os.umask, old)
+        with emulator_instances.open_lock(self.temp / "a.lock"):
+            pass
+        self.assertEqual(stat.S_IMODE((self.temp / "a.lock").stat().st_mode), 0o666)
+
+    def test_a_link_in_a_files_place_is_never_followed(self):
+        target = self.temp / "target"
+        target.write_text("precious\n", encoding="utf-8")
+        (self.temp / "b.lock").symlink_to(target)
+        with self.assertRaises(OSError):
+            emulator_instances.open_lock(self.temp / "b.lock")
+        with self.assertRaises(OSError):
+            emulator_instances.open_read(self.temp / "b.lock")
+        self.assertEqual(target.read_text(encoding="utf-8"), "precious\n")
+
+    def test_a_file_that_cannot_be_removed_stays_without_an_error(self):
+        path = self.temp / "c.lock"
+        path.write_text("", encoding="utf-8")
+        with mock.patch.object(emulator_instances.Path, "unlink", side_effect=PermissionError):
+            emulator_instances.remove(path)
+
+    def test_a_folder_that_cannot_be_made_is_said_clearly(self):
+        with mock.patch.object(emulator_instances, "LOCKS", self.temp / "file" / "under"):
+            (self.temp / "file").write_text("", encoding="utf-8")
+            with self.assertRaises(SystemExit) as refused:
+                emulator_instances.ensure_folder()
+        self.assertIn(emulator_instances.LOCK_DIR_SETTING, str(refused.exception))
+
+    def test_a_claim_file_that_cannot_be_opened_counts_as_taken_and_says_so(self):
+        # A link, a folder, planted where a claim file goes.
+        own_locks(self)
+        folder = emulator_instances.ensure_folder()
+        (folder / "espressif-5.lock").symlink_to(self.temp / "nowhere")
+        (folder / "espressif-6.lock").mkdir()
+        with mock.patch("builtins.print") as said:
+            self.assertEqual(emulator_instances.claim("espressif", [5, 6, 7]), [5, 6])
+        self.assertEqual(emulator_instances.HELD, {}, "none of them taken, 7 too")
+        self.assertEqual(len(said.call_args_list), 2)
+        self.assertIn("counts as taken", said.call_args_list[0].args[0])
+
+    def test_a_lock_file_that_cannot_be_opened_is_said_clearly_not_an_oserror(self):
+        own_locks(self)
+        folder = emulator_instances.ensure_folder()
+        (folder / "slots.choosing").mkdir()
+        with self.assertRaises(SystemExit) as refused, emulator_instances.locked("slots.choosing"):
+            pass
+        self.assertIn("cannot open the lock file", str(refused.exception))
+
+    def test_a_claim_listing_counts_a_link_planted_in_the_folder_as_taken(self):
+        own_locks(self)
+        folder = emulator_instances.ensure_folder()
+        (folder / "espressif-5.lock").symlink_to(self.temp / "nowhere")
+        self.assertEqual(emulator_instances.claims(), ["espressif-5  (its file cannot be opened)"],
+                         "it counts as taken, as a claim of it does")
+
+    def test_a_docker_that_is_slow_is_asked_again_before_it_is_taken_for_none(self):
+        slow = subprocess.TimeoutExpired("docker", 60)
+        ok = subprocess.CompletedProcess([], 0, stdout="autoflash-emu-3\n")
+        with mock.patch.dict(emulator_instances.os.environ, {"AUTOFLASH_EMU_NO_CLAIMS": "0"}):
+            with mock.patch.object(emulator_instances.subprocess, "run", side_effect=[slow, slow, ok]) as run:
+                self.assertEqual(emulator_instances.docker_names(), ["autoflash-emu-3"])
+            self.assertEqual(run.call_count, 3)
+            self.assertEqual(run.call_args.kwargs["timeout"], emulator_instances.DOCKER_TIMEOUT)
+            with mock.patch.object(emulator_instances.subprocess, "run", side_effect=slow) as run:
+                self.assertIsNone(emulator_instances.docker_names())
+            self.assertEqual(run.call_count, emulator_instances.DOCKER_TRIES)
+            with mock.patch.object(emulator_instances.subprocess, "run", side_effect=FileNotFoundError("docker")) as run:
+                self.assertIsNone(emulator_instances.docker_names())
+            self.assertEqual(run.call_count, 1, "no Docker is not asked again")
+
+    def test_running_and_the_devices_alike_see_none_where_claims_are_off(self):
+        with mock.patch.dict(emulator_instances.os.environ, {"AUTOFLASH_EMU_NO_CLAIMS": "1"}), \
+                mock.patch.object(emulator_instances.subprocess, "run", side_effect=AssertionError("asked")):
+            self.assertEqual(emulator_instances.running("espressif"), set())
+            self.assertEqual(emulator_instances.containers(emulator_instances.DEVICES), {})
+
+    def test_a_number_one_is_told_to_give_is_named_as_the_option_of_the_script_asks(self):
+        own_locks(self)
+        with docker_ps("autoflash-emu-81"), self.assertRaises(SystemExit) as refused:
+            emulator_instances.take("espressif", 81, option="--instance")
+        self.assertIn("give --instance 1 to keep clear", str(refused.exception))
+        self.assertNotIn("--first-instance", str(refused.exception))
+        self.assertNotIn("leave out", str(refused.exception))
 
 
 class RefuseTests(unittest.TestCase):

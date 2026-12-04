@@ -18,11 +18,12 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from contextlib import AbstractContextManager
 from pathlib import Path
 from typing import Callable, Protocol
 
 from tools.autoflash import helper_protocol, plans
-from tools.repo import access_point, emulator_instances
+from tools.repo import access_point, emulator_cap
 
 # How long a request to the helper may take (Device.ask).
 ASK_WITHIN = 60
@@ -338,6 +339,16 @@ def report(label: str, found: list[tuple[str, bool, bytes | str]]) -> bool:
     return all(passed for _, passed, _ in found)
 
 
+def stop_container(name: str, grace: int = 10) -> None:
+    """`docker stop` of the container `name`, given `grace` seconds to stop and
+    as many again before it is given up on, saying so (its slot against the
+    emulator limit is let go with it, so it must be stopped by hand then)."""
+    try:
+        subprocess.run(["docker", "stop", "-t", str(grace), name], capture_output=True, timeout=2 * grace + 30)
+    except subprocess.TimeoutExpired:
+        print(f"docker stop {name} did not finish: stop it by hand, as it uses the CPU still", flush=True)
+
+
 class Emulated:
     """Instance `n` of an emulator, driven through its script (SCRIPT
     --instance N ...), stopped between groups (stop)."""
@@ -356,36 +367,41 @@ class Emulated:
 
 
 def run_groups(label: str, groups: dict[str, Callable[[Emulated], Found]], chosen: list[str], emulated: Emulated,
-               errors: tuple[type[BaseException], ...]) -> bool:
+               errors: tuple[type[BaseException], ...], admission: Callable[[], AbstractContextManager]) -> bool:
     """Each chosen group of checks on `emulated`, stopped after each: one that
-    raises one of `errors` is a failed check saying so. Every check said, and
-    how long each group took. Whether every one passed."""
+    raises one of `errors` is a failed check saying so. Each group runs inside
+    `admission()`, the slot its emulator takes against the host's cap while it
+    runs. Every check said, and how long each group took. Whether every one
+    passed."""
     passed = True
     for group in chosen:
         started = time.time()
-        try:
-            found = groups[group](emulated)
-        except errors as exc:
-            found = [(f"{group}: {exc}", False, "")]
-        finally:
-            emulated.stop()
+        with admission():
+            try:
+                found = groups[group](emulated)
+            except errors as exc:
+                found = [(f"{group}: {exc}", False, "")]
+            finally:
+                emulated.stop()
         passed &= report(f"{label} {group}", found)
         print(f"{label} {group}: {time.time() - started:.0f} s", flush=True)
     return passed
 
 
-def group_main(argv: list[str] | None, *, doc: str, family: str, label: str,
+def group_main(argv: list[str] | None, *, doc: str, family: str, chip: str, label: str,
                groups: dict[str, Callable[[Emulated], Found]], emulated: Callable[[int], Emulated],
                errors: tuple[type[BaseException], ...], prepare: Callable[[], None] | None = None) -> int:
     """A helper check's command line: --instance N (81 unless given), claimed
-    for this process (emulator_instances.take) and refused where another runs
-    it, and --only GROUP...; `prepare` done first. 0 only if every check
+    for this process (emulator_cap.take) and refused where another runs
+    it, and --only GROUP...; each group takes a slot for `chip`'s emulator
+    against the host's cap while it runs (emulator_cap.admitted); `prepare` done first. 0 only if every check
     passed."""
     parser = argparse.ArgumentParser(description=doc.splitlines()[0])
     parser.add_argument("--instance", type=int, default=81, help="the emulator instance (default 81)")
     parser.add_argument("--only", nargs="+", choices=list(groups), help="these groups alone")
     args = parser.parse_args(argv)
-    emulator_instances.take(family, args.instance)
+    emulator_cap.take(family, args.instance, option="--instance")
     if prepare is not None:
         prepare()
-    return 0 if run_groups(label, groups, args.only or list(groups), emulated(args.instance), errors) else 1
+    return 0 if run_groups(label, groups, args.only or list(groups), emulated(args.instance), errors,
+                           lambda: emulator_cap.admitted(family, args.instance, chip)) else 1

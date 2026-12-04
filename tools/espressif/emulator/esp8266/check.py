@@ -46,7 +46,7 @@ from tools.autoflash import kinds, records  # noqa: E402
 from tools.beken.emulator import board as state_board, fault_suite  # noqa: E402  (the device's state folder's buttons)
 from tools.espressif.emulator import board, public_dump  # noqa: E402
 from tools.espressif.emulator.esp8266 import flash  # noqa: E402
-from tools.repo import emulator_buttons, emulator_instances, emulator_stats, fault_verdicts  # noqa: E402
+from tools.repo import emulator_buttons, emulator_cap, emulator_stats, fault_verdicts  # noqa: E402
 
 ESP8266_EMU = ROOT / "tools/espressif/emulator/esp8266/esp8266-emu.sh"
 # The device the check emulates (esp8266-emu.sh's AUTOFLASH_ESP8266_EMU_FLASH_DEVICE).
@@ -222,8 +222,8 @@ def main(argv: list[str] | None = None) -> int:
     numbers = given.split(",") if given else None
     if numbers is not None and (len(numbers) != len(CHECK_WAYS) or not all(n.isdigit() for n in numbers)):
         parser.error(f"--instances needs {len(CHECK_WAYS)} numbers, such as 3,4")
-    return check(emulator_instances.chosen("esp8266", None if numbers is None else [int(n) for n in numbers],
-                                           len(CHECK_WAYS)))
+    return check(emulator_cap.chosen("esp8266", None if numbers is None else [int(n) for n in numbers],
+                                           len(CHECK_WAYS), chip=STATS_DEVICE.chip))
 
 
 if __name__ == "__main__":

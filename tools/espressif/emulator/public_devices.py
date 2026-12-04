@@ -49,7 +49,7 @@ ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
 
 from tools.autoflash import kinds  # noqa: E402
-from tools.repo import emulator_instances, emulator_stats  # noqa: E402
+from tools.repo import emulator_cap, emulator_stats  # noqa: E402
 
 SAVED = ROOT / "captures/emulation/saved"
 # The public devices as published: one xz-compressed tar of the two, named by
@@ -358,7 +358,7 @@ def main(argv: list[str] | None = None) -> int:
     if given is not None and len(given) != len(WAYS):
         parser.error(f"--instances needs {len(WAYS)}, such as 3,4")
     if args.run in (command_make, command_test):
-        args.instances = emulator_instances.chosen("espressif", given, len(WAYS))
+        args.instances = emulator_cap.chosen("espressif", given, len(WAYS), chip=kinds.SONOFF_S60.chip)
     return args.run(args)
 
 

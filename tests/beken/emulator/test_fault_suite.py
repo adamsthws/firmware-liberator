@@ -687,6 +687,44 @@ class BatchResultTests(unittest.TestCase):
             said = " ".join(str(call.args[0]) for call in printed.call_args_list if call.args)
             self.assertEqual("3 emulators at once need 3 cores" in said, short)
 
+    def test_a_batch_below_its_worker_count_stops_each_device_before_its_slot_goes(self):
+        # Seen as a hang: a worker's device left up after its scenario counted against
+        # the computer's emulators, so the others' slots never came.
+        from tools.repo import emulator_cap, emulator_instances
+        rows = [{"id": i, "route": "sonoff>openbeken", "step": "B2", "fault": "deviceoff", "arg": 1} for i in "abcd"]
+        up, ran = set(), []
+
+        def run(instance, sc):
+            up.add(instance.n)
+            ran.append(sc["id"])
+            return {"verdict": "PASS"}
+
+        def instance(n):
+            return mock.MagicMock(n=n, stop=lambda: up.discard(n), finish=lambda: up.discard(n))
+        done = []
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch.object(emulator_instances, "LOCKS", Path(folder)), \
+                mock.patch.object(emulator_cap, "ADMISSION_ON", True), \
+                mock.patch.object(emulator_cap, "SLOT_POLL", 0.01), \
+                mock.patch.dict(fault_suite.os.environ, {"AUTOFLASH_EMU_NO_CLAIMS": "1", "AUTOFLASH_BEKEN_EMU_WORKERS": "2"}), \
+                mock.patch.object(emulator_cap, "limit", return_value=1), \
+                mock.patch.object(emulator_cap, "POLL", 0.01), \
+                mock.patch.object(emulator_cap, "running_devices",
+                                  side_effect=lambda: {("beken", n): f"autoflash-beken-emu-{n}" for n in up}), \
+                mock.patch.object(fault_suite, "scenarios", return_value=rows), \
+                mock.patch.object(fault_suite.fault_verdicts, "latest", return_value={}), \
+                mock.patch.object(fault_suite, "Instance", side_effect=instance), mock.patch.object(fault_suite, "record"), \
+                mock.patch.object(fault_suite, "run_scenario", side_effect=run), \
+                mock.patch.object(fault_suite.scenario_times, "times", return_value={}), \
+                mock.patch.object(fault_suite.cpu_load, "wait_for_room"), \
+                mock.patch.object(fault_suite.fault_verdicts, "run_outcomes", return_value=[]), \
+                mock.patch("builtins.print"):
+            batch = threading.Thread(target=lambda: (fault_suite.batch(first=81), done.append(True)), daemon=True)
+            batch.start()
+            batch.join(30)
+        self.assertEqual(done, [True], "the batch ended rather than waiting on a device left up")
+        self.assertEqual(sorted(ran), list("abcd"))
+
     def test_a_batch_says_each_verdict_as_the_espressif_suite_does(self):
         rows = [{"id": "a", "route": "sonoff>openbeken", "step": "B2", "fault": "deviceoff", "arg": 1}]
         with mock.patch.object(fault_suite, "scenarios", return_value=rows), \
@@ -743,7 +781,7 @@ class BatchResultTests(unittest.TestCase):
                 mock.patch.object(fault_suite.cpu_load, "wait_for_room"), \
                 mock.patch.object(fault_suite.emulator_stats, "fault_run"), \
                 mock.patch.object(fault_suite.emulator_instances, "take",
-                                  side_effect=lambda family, first, count: range(first, first + count)), \
+                                  side_effect=lambda family, first, count, option: range(first, first + count)), \
                 mock.patch("builtins.print", side_effect=lambda *a, **k: said.append(" ".join(map(str, a)))):
             try:
                 fault_suite.batch()
@@ -1655,7 +1693,6 @@ class ElsewhereScenarioTests(unittest.TestCase):
 
     def run_elsewhere(self, judged=None, converts=True):
         from unittest import mock
-        import tempfile
         sc = next(sc for sc in fault_suite.scenarios() if sc.get("then") == fault_suite.ELSEWHERE)
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)

@@ -110,7 +110,7 @@ GROUPS = {"retry": retry_checks}
 
 
 def main(argv: list[str] | None = None) -> int:
-    return helper_checks.group_main(argv, doc=__doc__, family="esp8266", label="esp8266", groups=GROUPS,
+    return helper_checks.group_main(argv, doc=__doc__, family="esp8266", chip="esp8266", label="esp8266", groups=GROUPS,
                                     emulated=Emulated,
                                     errors=(TimeoutError, OSError, access_point.AccessPointError))
 
