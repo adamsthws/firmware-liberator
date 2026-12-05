@@ -627,6 +627,7 @@ class Instance:
         self.state = folders.state(n)
         self.before: set[Path] = set()   # runs the starting device came with, not this scenario's
         self._mac: str | None = None     # its MAC, once read (mac)
+        self.start_failed: str | None = None   # why the last start() could not bring the device up
         self.env = {key: value for key, value in os.environ.items() if key != "AUTOFLASH_BEKEN_EMU_NETWORK"}
         self.env["AUTOFLASH_BEKEN_EMU_COMPUTER"] = self.computer
         self.starts = self.new_starts()
@@ -780,11 +781,20 @@ class Instance:
 
     def start(self, firmware: str, wait: float = 300) -> bool:
         self.crew.register(self.device, self.computer)   # no API beside the device: tool() starts one
-        self.sh("device", timeout=600, check=True)
+        started = True
+        self.start_failed = None
+        try:
+            self.sh("device", timeout=600, check=True)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+            # No device: why is kept (start_failed), for the scenario to raise: the harness's error, never
+            # a verdict on the device, and never lost with the reason (run_scenario).
+            started = False
+            said = exc.stderr[-300:] if isinstance(exc, subprocess.CalledProcessError) and exc.stderr else ""
+            self.start_failed = f"beken-emu.sh device failed: {exc!r} {said}".strip()
         # The container as it came up, before it is waited for: a restart then is seen. (Two starts
         # with no starting() between look like a restart from outside: the suite's own say it first.)
         self.starts.seen()
-        return self.ready(firmware, wait)
+        return started and self.ready(firmware, wait)
 
     def ready(self, firmware: str, wait: float = 300) -> bool:
         deadline = time.monotonic() + wait
@@ -1414,6 +1424,10 @@ def run_scenario(instance: Instance, sc: dict) -> dict:
     instance.account(sc, folder)
     if not instance.start(source):
         notes["memory"] = memory.note()
+        if instance.start_failed:
+            # The device script failed or ran out of time: a failure of the harness's, as a Docker call's is
+            # (rule a), HARNESS-ERROR through the catch-all's judged_error, with the reason in its notes.
+            raise emulator_harness.DockerSilent(instance.start_failed)
         # Not ready, as another container may be that came up and went (a restart, or none ever up).
         verdict, _ = fault_verdicts.judged_after_restarts(instance.starts, sc["id"], "NOT-READY", notes, RESULTS)
         return dict(verdict=verdict, notes=notes)

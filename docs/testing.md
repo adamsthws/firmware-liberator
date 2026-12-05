@@ -1572,6 +1572,8 @@ at the end of a step (a stop, a removal, the device's way to the internet shut,
 the cloud's turn given back) it is said and goes no further, each step of the
 clean-up made whatever the one before did.
 
+A Beken `beken-emu.sh device` that fails or runs out of time as a scenario starts its emulator is
+a HARNESS-ERROR, with the script's words in the row's `error` note, never a verdict on the device.
 
 A scenario whose emulator is started again from outside has lost its router's DHCP
 record and is given `EMULATOR-RESTARTED`, not a verdict on the device. Its

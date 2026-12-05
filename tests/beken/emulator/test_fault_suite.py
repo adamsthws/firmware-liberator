@@ -222,7 +222,7 @@ class EndChecksTests(unittest.TestCase):
             (Path(tmp) / "stub.log").write_text(stub, encoding="utf-8")
             device = SimpleNamespace(kind=fault_suite.STATS_DEVICE, starts=starts or containers("a", logs=["DHCPACK(br0) 198.18.62.51 12:34:56:ab:cd:ef openbeken-abcdef\n"]),
                                      reset=lambda start: None, account=lambda sc, folder: None, stop=lambda: None,
-                                     start=lambda firmware: True, runs=lambda: [run],
+                                     start=lambda firmware: True, start_failed=None, runs=lambda: [run],
                                      all_events=lambda: output.events(run.parent),
                                      records=lambda: run.parents[2],
                                    dhcp_names=lambda: seen or ["autoflash-recovery-CDEF", ended_as], mac=lambda: MAC,
@@ -515,7 +515,7 @@ class EarlierAttemptTests(unittest.TestCase):
         # As the Espressif suite's: a second attempt wrote over the first's.
         from unittest import mock
         sc = {"id": "sonoff>openbeken:B2:deviceoff-1", "route": "sonoff>openbeken", "step": "B2"}
-        device = mock.Mock(start=mock.Mock(return_value=False))   # a device that never starts: back at once
+        device = mock.Mock(start=mock.Mock(return_value=False), start_failed=None)   # a device that never starts: back at once
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(fault_suite, "OUT", Path(tmp)), \
                 mock.patch.object(fault_suite, "MemoryWatch"):
             folder = Path(tmp) / "logs" / "sonoff-openbeken_B2_deviceoff-1"
@@ -1697,7 +1697,7 @@ class NotReadyTests(unittest.TestCase):
               "fault": "deviceoff", "arg": 1, "at": 40}
         with tempfile.TemporaryDirectory() as tmp:
             device = SimpleNamespace(reset=lambda start: None, account=lambda sc, folder: None, starts=starts,
-                                     start=lambda firmware: False, dhcp_log=lambda: "")
+                                     start=lambda firmware: False, start_failed=None, dhcp_log=lambda: "")
             with mock.patch.object(fault_suite, "OUT", Path(tmp)), mock.patch.object(fault_suite, "MemoryWatch"), \
                     mock.patch.object(fault_suite, "RESULTS", Path(tmp, "results.jsonl")):
                 return fault_suite.run_scenario(device, sc)
@@ -1770,6 +1770,43 @@ class NewRecordTests(unittest.TestCase):
                                                               Path(tmp, "results.jsonl"), "ERROR")
         self.assertEqual(verdict, "ERROR")
         self.assertNotIn("emulator_never_up", notes)
+
+    def test_a_device_script_that_fails_keeps_why_and_the_scenario_raises_it_as_the_harnesss(self):
+        for failure in (subprocess.CalledProcessError(3, ["beken-emu.sh", "device"], stderr="no such image\n"),
+                        subprocess.TimeoutExpired(["beken-emu.sh", "device"], 600)):
+            with self.subTest(failure=failure):
+                instance = fault_suite.Instance(2)
+                with mock.patch.object(instance, "sh", side_effect=failure), \
+                        mock.patch.object(instance.crew, "register"), \
+                        mock.patch.object(instance, "ready") as ready:
+                    self.assertFalse(instance.start("sonoff"))
+                ready.assert_not_called()
+                self.assertIn("beken-emu.sh device failed", instance.start_failed)
+                self.assertIn("no such image" if isinstance(failure, subprocess.CalledProcessError) else "600",
+                              instance.start_failed)
+                # Through run_scenario's raise to the batch's catch-all: HARNESS-ERROR, the reason in its notes.
+                sc = {"id": "a", "route": "sonoff>readout", "step": "read", "fault": "none", "arg": 0}
+                with tempfile.TemporaryDirectory() as tmp, \
+                        mock.patch.object(fault_suite, "OUT", Path(tmp)), mock.patch.object(fault_suite, "MemoryWatch"), \
+                        mock.patch.object(instance, "reset"), mock.patch.object(instance, "account"), \
+                        mock.patch.object(instance, "start", return_value=False), \
+                        self.assertRaises(emulator_harness.DockerSilent) as raised:
+                    fault_suite.run_scenario(instance, sc)
+                self.assertIn("beken-emu.sh device failed", str(raised.exception))
+                notes: dict = {}
+                with tempfile.TemporaryDirectory() as tmp:
+                    verdict = fault_suite.fault_verdicts.judged_error(containers("a"), "a", raised.exception, notes,
+                                                                      Path(tmp, "results.jsonl"), "ERROR")
+                self.assertEqual(verdict, "HARNESS-ERROR")
+                self.assertIn("beken-emu.sh device failed", notes["error"])
+
+    def test_a_device_script_that_works_leaves_no_reason(self):
+        instance = fault_suite.Instance(2)
+        instance.start_failed = "an earlier start's"
+        with mock.patch.object(instance, "sh"), mock.patch.object(instance.crew, "register"), \
+                mock.patch.object(instance, "ready", return_value=True):
+            self.assertTrue(instance.start("sonoff"))
+        self.assertIsNone(instance.start_failed)
 
     def test_it_reads_its_containers_identity_and_router_log_through_the_shared_harness(self):
         instance = fault_suite.Instance(2)
@@ -1914,7 +1951,7 @@ class PersonTests(unittest.TestCase):
         sc = {"id": "a", "route": "sonoff>readout", "step": "read", "fault": "none", "arg": 0}
         with tempfile.TemporaryDirectory() as tmp:
             device = SimpleNamespace(reset=lambda start: None, account=lambda sc, folder: None, starts=containers("a"),
-                                     start=lambda firmware: True, runs=lambda: [], state=Path(tmp),
+                                     start=lambda firmware: True, start_failed=None, runs=lambda: [], state=Path(tmp),
                                      all_events=list, run_texts=lambda: [], dhcp_log=lambda: "", stub_said=bytes,
                                      name_problems=lambda target, notes: [], last_log=lambda: "")
             with mock.patch.object(fault_suite, "OUT", Path(tmp)), mock.patch.object(fault_suite, "MemoryWatch"), \
@@ -2735,7 +2772,7 @@ class ReadoutAllTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             device = SimpleNamespace(reset=lambda start: None, account=lambda sc, folder: None,
                                      starts=containers("a"),
-                                     start=lambda firmware: True, runs=lambda: [], state=Path(tmp),
+                                     start=lambda firmware: True, start_failed=None, runs=lambda: [], state=Path(tmp),
                                      all_events=list, run_texts=lambda: [], dhcp_log=lambda: "", stub_said=bytes,
                                      name_problems=lambda target, notes: [],
                                      last_log=mock.Mock(side_effect=AssertionError("a conversion's check")))
@@ -2851,6 +2888,16 @@ class InstanceTests(unittest.TestCase):
         with mock.patch.object(fault_suite.emulator_harness, "stop", side_effect=silent), \
                 self.assertRaises(fault_suite.emulator_harness.DockerSilent):
             fault_suite.Instance(3).stop()
+
+    def test_a_device_that_will_not_start_is_judged_as_its_container_is_and_not_an_error(self):
+        instance = fault_suite.Instance(3)
+        instance.starts = containers(emulator_harness.GONE)
+        failed = fault_suite.subprocess.CalledProcessError(1, "beken-emu.sh device")
+        with mock.patch.object(instance, "sh", side_effect=failed), \
+                mock.patch.object(instance, "ready") as ready:
+            self.assertFalse(instance.start("sonoff"))
+        ready.assert_not_called()
+        self.assertFalse(instance.starts.ever_up)
 
     def test_no_device_is_started_once_the_batch_is_told_to_stop_and_what_is_started_is_in_its_registry(self):
         crew = fault_suite.batch_workers.Workers(say=lambda line: None)
