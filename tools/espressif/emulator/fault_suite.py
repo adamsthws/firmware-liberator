@@ -4277,9 +4277,15 @@ def worker(n, todo, lock, cloud=False, room=None, crew=None):
             return
         cpu_load.wait_for_room(lambda line: print(line, flush=True), crew.stopping)
         # A slot for as long as the scenario runs, its emulator's restarts included:
-        # what the computer's emulator limit counts (emulator_cap).
-        with emulator_cap.admitted(DEVICE.family, n, DEVICE.chip, crew.stopping) as slot:
-            if slot is None:   # the batch was stopped while it waited
+        # what the computer's emulator limit counts (emulator_cap). None: the batch was
+        # stopped while it waited, or Docker never answered (a HARNESS-ERROR row, the batch stopped).
+        with fault_verdicts.admitted(crew, DEVICE.family, n, DEVICE.chip, sc["id"], lock,
+                                     lambda notes, sc=sc: fault_verdicts.append_row(
+                                         RESULTS, {**sc, "instance": n, "verdict": "HARNESS-ERROR",
+                                                   "error": notes["error"], "trace": notes["trace"],
+                                                   "finished": time.strftime("%Y-%m-%d %H:%M:%S"),
+                                                   "notes": notes})) as slot:
+            if slot is None:
                 return
             folder = fault_verdicts.scenario_folder(LOGS, sc["id"])
             keep_earlier(folder)

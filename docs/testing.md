@@ -660,7 +660,10 @@ Both suites run a batch the same way:
     limit waits until a slot frees, however long (or its batch is halted),
     saying what for and what to do about it, and again every ten minutes - but
     not for Docker: one that does not answer for ten minutes stops the run with
-    a message saying so (`emulator_cap.DOCKER_SILENT_LIMIT`); those
+    a message saying so (`emulator_cap.DOCKER_SILENT_LIMIT`) - in a fault suite's
+    batch, the scenario that waited is a HARNESS-ERROR row (`admission` in its
+    notes: no slot was taken, nothing started) and the batch stops, saying why,
+    since every later wait would fail the same; those
     waiting go in the order they came, so a wide emulator is not passed by
     narrow ones.
   - Emulators already running are never stopped. One running with no slot

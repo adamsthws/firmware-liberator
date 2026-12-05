@@ -578,13 +578,14 @@ def calls_in(path: str) -> list[ast.Call]:
 
 class WiringTests(unittest.TestCase):
     """Every path that starts an emulator goes through admission (emulator_cap.admit, admitted, hold, or
-    emulator_cap.chosen, which holds): a path that loses its call fails here, as the computer's limit would
+    emulator_cap.chosen, which holds; the fault suites' workers through fault_verdicts.admitted): a path that loses its call fails here, as the computer's limit would
     otherwise be passed by it unseen."""
 
     PATHS = {
-        "tools/espressif/emulator/fault_suite.py": ("emulator_cap.admitted", "emulator_cap.hold", "emulator_cap.take"),
-        "tools/beken/emulator/fault_suite.py": ("emulator_cap.admitted", "emulator_cap.hold", "emulator_cap.hold",
+        "tools/espressif/emulator/fault_suite.py": ("fault_verdicts.admitted", "emulator_cap.hold", "emulator_cap.take"),
+        "tools/beken/emulator/fault_suite.py": ("fault_verdicts.admitted", "emulator_cap.hold", "emulator_cap.hold",
                                                 "emulator_cap.take", "emulator_cap.chosen"),
+        "tools/repo/fault_verdicts.py": ("emulator_cap.admitted",),
         "tools/repo/attended_suite.py": ("emulator_cap.admitted", "emulator_cap.limit"),
         "tools/repo/emulator_check.py": ("emulator_cap.chosen", "emulator_cap.chosen"),
         "tools/repo/helper_checks.py": ("emulator_cap.admitted", "emulator_cap.take"),

@@ -2273,9 +2273,12 @@ def batch(ids_file: str | None = None, first: int = 1) -> None:
                 # stopped inside it, before the slot goes: left up, it would use the CPU
                 # of a slot another scenario then takes. A stop that fails stops the batch
                 # (Workers.stopped_in_slot): the instance's device may be up yet, and the
-                # next scenario on it would collide with it.
-                with emulator_cap.admitted(DEVICE.family, n, DEVICE.chip, workers.stopping) as slot:
-                    if slot is None:   # the batch was stopped while it waited
+                # next scenario on it would collide with it. None: the batch was stopped while
+                # it waited, or Docker never answered (a HARNESS-ERROR row, the batch stopped).
+                with fault_verdicts.admitted(workers, DEVICE.family, n, DEVICE.chip, sc["id"], lock,
+                                             lambda notes, sc=sc: record(sc, dict(verdict="HARNESS-ERROR",
+                                                                                  notes=notes))) as slot:
+                    if slot is None:
                         return
                     try:
                         started = time.time()

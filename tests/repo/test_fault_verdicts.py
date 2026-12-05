@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import tarfile
 import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
@@ -1859,6 +1860,31 @@ class RestartedVerdictTests(unittest.TestCase):
                                                   "ERROR")
         self.assertEqual(verdict, fault_verdicts.EMULATOR_RESTARTED)
         self.assertEqual(notes["verdict_before_restart"], "ERROR")
+
+    def refused(self, cut_off=False):
+        from tools.repo import batch_workers
+        crew, written = batch_workers.Workers(say=lambda line: None), []
+        if cut_off:
+            crew.terminated.set()
+        error = emulator_harness.DockerSilent("Docker has not answered for 10 minutes")
+        with mock.patch("builtins.print") as printed, \
+                mock.patch.object(fault_verdicts.emulator_cap, "admitted", side_effect=error), \
+                fault_verdicts.admitted(crew, "espressif", 3, "esp32c3", "a", threading.Lock(), written.append) as slot:
+            self.assertIsNone(slot)
+        return crew, written, printed
+
+    def test_a_refused_admission_is_one_row_a_line_and_a_batch_that_stops_saying_why(self):
+        crew, written, printed = self.refused()
+        self.assertEqual(len(written), 1)
+        self.assertIn("no slot was taken", written[0]["admission"])
+        self.assertIn("Traceback", written[0]["trace"])
+        self.assertIn("HARNESS-ERROR", printed.call_args.args[0])
+        self.assertEqual(crew.why, "Docker has not answered for 10 minutes")
+
+    def test_a_refused_admission_of_a_batch_told_to_stop_writes_and_says_nothing(self):
+        crew, written, printed = self.refused(cut_off=True)
+        self.assertEqual((written, crew.why), ([], None))
+        printed.assert_not_called()
 
     def test_a_docker_call_of_the_suites_own_that_timed_out_is_a_harness_error_too(self):
         for cmd in (["docker", "exec", "x", "true"], "docker exec x true"):

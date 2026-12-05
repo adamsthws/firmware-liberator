@@ -7,6 +7,7 @@ and say so only there; or leave a stage's failed try on the screen
 (docs/testing.md#the-fault-suites)."""
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import io
 import json
@@ -18,7 +19,7 @@ import tarfile
 import threading
 import time
 import traceback
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 from types import ModuleType
 
@@ -26,7 +27,7 @@ from tools.autoflash import hostsys, kinds, output, report, report_upload
 from tools.autoflash import names as device_names
 from tools.espressif.emulator import board as espressif_board
 from tools.ewelink.stub_cloud import handshake_log
-from tools.repo import emulator_harness, emulator_stats, unattended_run
+from tools.repo import emulator_cap, emulator_harness, emulator_stats, unattended_run
 
 
 def run_outcomes(captures: Path, since: float) -> list[dict]:
@@ -980,6 +981,32 @@ def _noted(error: BaseException, notes: dict) -> None:
     """`error` and its trace kept in a scenario's `notes` (called in the except)."""
     notes.setdefault("error", repr(error))
     notes.setdefault("trace", traceback.format_exc())
+
+
+@contextlib.contextmanager
+def admitted(crew, family: str, instance: int, chip: str, scenario_id: str, lock: threading.Lock,
+             write: Callable[[dict], object]) -> Iterator[object | None]:
+    """A slot for a scenario of a batch (emulator_cap.admitted, given up where
+    the batch's `crew`, its batch_workers.Workers, is stopping), held for the
+    block, by both suites' workers alike. None where the batch was stopped
+    while it waited, or where Docker stayed silent (DockerSilent): no emulator
+    was started, so nothing is judged, and the scenario is a HARNESS-ERROR
+    row, `write(notes)` - the suite's own row, the error and its trace in
+    `notes` - unless the batch was told to stop (crew.record); its line is
+    said under `lock`, the batch's lines' lock, and the batch stopped, saying
+    why, as every later admission would wait as long and fail the same."""
+    with contextlib.ExitStack() as slots:
+        try:
+            slot = slots.enter_context(emulator_cap.admitted(family, instance, chip, crew.stopping))
+        except emulator_harness.DockerSilent as exc:
+            notes = {"error": repr(exc), "trace": traceback.format_exc(),
+                     "admission": "no slot was taken: Docker did not answer"}
+            with lock:
+                if crew.record(write, notes):
+                    print(batch_line(instance, "HARNESS-ERROR", scenario_id, notes), flush=True)
+                    crew.stop(f"{exc}")
+            slot = None
+        yield slot
 
 
 # Every suite's verdicts from best to worst, a rank of equals each, for

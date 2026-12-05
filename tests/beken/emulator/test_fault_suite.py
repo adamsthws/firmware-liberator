@@ -1,5 +1,6 @@
 """The Beken fault suite: its scenarios, and how it tells a device converted."""
 
+import contextlib
 import dataclasses
 import io
 import itertools
@@ -704,8 +705,8 @@ class BatchResultTests(unittest.TestCase):
         crews = {call.args[1] for call in instance.call_args_list}
         self.assertEqual(len(crews), 1, "one batch, one registry")
 
-    def one_scenario(self, run_scenario, cut_off=False, finish=None, send=lambda *a: "", stops=False,
-                     stop=None):
+    def one_scenario(self, run_scenario, cut_off=False, finish=None, send=lambda *a: "", admission=None,
+                     stops=False, stop=None):
         """A batch of one scenario on one emulator, as `run_scenario` goes: what
         it recorded and printed."""
         rows = [{"id": "a", "route": "sonoff>openbeken", "step": "B2", "fault": "deviceoff", "arg": 1}]
@@ -728,6 +729,8 @@ class BatchResultTests(unittest.TestCase):
                 mock.patch.object(fault_suite.cpu_load, "wait_for_room"), mock.patch("builtins.print") as printed, \
                 tempfile.TemporaryDirectory() as out, mock.patch.object(fault_suite, "OUT", Path(out)), \
                 mock.patch.object(fault_suite.emulator_cap, "take", return_value=[81]), \
+                mock.patch.object(fault_suite.emulator_cap, "admitted", side_effect=admission) if admission else \
+                contextlib.nullcontext(), \
                 mock.patch.object(fault_suite.emulator_stats, "began"), mock.patch.object(fault_suite.emulator_stats, "fault_run"), \
                 mock.patch.object(fault_suite.emulator_stats, "send", side_effect=send):   # nothing real: no claim, no stats
             instance.return_value.finish.side_effect = finish
@@ -756,6 +759,18 @@ class BatchResultTests(unittest.TestCase):
         self.assertEqual(record.call_count, 1)
         self.assertEqual(record.call_args.args[1]["verdict"], "ERROR")
         self.assertFalse(any("a worker died" in str(call.args) for call in printed.call_args_list))
+
+    def test_docker_silent_as_a_slot_is_waited_for_is_a_harness_error_row_and_the_batch_stops_saying_why(self):
+        silent = fault_suite.emulator_harness.DockerSilent("Docker has not answered for 10 minutes")
+        run = mock.Mock()
+        record, printed = self.one_scenario(run, admission=silent, stops=True)
+        self.assertIn("Docker has not answered for 10 minutes", str(self.ended.exception))
+        run.assert_not_called()
+        self.assertEqual(record.call_count, 1)
+        self.assertEqual(record.call_args.args[1]["verdict"], "HARNESS-ERROR")
+        self.assertIn("no slot was taken", record.call_args.args[1]["notes"]["admission"])
+        said = " ".join(str(call.args) for call in printed.call_args_list)
+        self.assertIn("batch: stopping - Docker has not answered for 10 minutes", said)
 
     def test_a_scenario_cut_off_by_the_batch_being_told_to_stop_is_not_recorded(self):
         record, printed = self.one_scenario(OSError("its emulator was stopped under it"), cut_off=True)

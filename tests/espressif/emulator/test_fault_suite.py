@@ -2,6 +2,7 @@
 scenarios it lists. The names a device may go by are every suite's
 (tests/repo/test_fault_verdicts.py, NameTests)."""
 
+import contextlib
 import itertools
 import json
 import os
@@ -650,7 +651,7 @@ class SavedDeviceTests(unittest.TestCase):
             fs.worker(1, todo, threading.Lock())
         self.assertEqual(ran, ["b"])
 
-    def worker_of(self, raises, cut_off=False, stop_error=None, starts=None, earlier=()):
+    def worker_of(self, raises, cut_off=False, stop_error=None, starts=None, earlier=(), admission=None):
         """What the worker did with a scenario that `raises`: the rows it
         wrote, and whether it went on to print the verdict."""
         import queue
@@ -673,6 +674,8 @@ class SavedDeviceTests(unittest.TestCase):
                 mock.patch.object(fs.fault_verdicts, "rows", return_value=[{"id": "a", "verdict": v} for v in earlier]), \
                 mock.patch.object(fs, "memory_now", return_value=(fs.LOW_MEMORY_KB * 2, None)), \
                 mock.patch.object(fs.cpu_load, "wait_for_room"), \
+                mock.patch.object(fs.emulator_cap, "admitted", side_effect=admission) if admission else \
+                contextlib.nullcontext(), \
                 mock.patch.object(fs, "Scenario", Fails), mock.patch.object(fs, "TUNER"), \
                 mock.patch.object(fs.fault_verdicts, "append_row") as append, \
                 mock.patch.object(fs.emulator_harness, "stop", side_effect=stop_error) as stopped, \
@@ -690,6 +693,14 @@ class SavedDeviceTests(unittest.TestCase):
         append, _ = self.worker_of(kept.exception)
         self.assertEqual([call.args[1]["verdict"] for call in append.call_args_list], ["HARNESS-ERROR"])
         self.assertTrue(self.last_crew.going(), "no worker died, so the batch carries on")
+
+    def test_docker_silent_as_a_slot_is_waited_for_is_a_harness_error_row_and_the_batch_stops_saying_why(self):
+        silent = fs.emulator_harness.DockerSilent("Docker has not answered for 10 minutes")
+        append, _ = self.worker_of(OSError("never run"), admission=silent)
+        self.assertEqual([call.args[1]["verdict"] for call in append.call_args_list], ["HARNESS-ERROR"])
+        self.assertIn("no slot was taken", append.call_args.args[1]["notes"]["admission"])
+        self.assertFalse(self.last_crew.going())
+        self.assertEqual(self.last_crew.why, "Docker has not answered for 10 minutes")
 
     def test_a_scenario_that_raises_is_a_row_and_then_a_stop_that_may_fail_without_replacing_it(self):
         silent = fs.emulator_harness.DockerSilent("Docker did not answer stopping autoflash-emu-1")
