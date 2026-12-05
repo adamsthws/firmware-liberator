@@ -39,6 +39,7 @@ import contextlib
 import fcntl
 import os
 import re
+import shutil
 import threading
 import time
 from collections.abc import Iterable, Iterator
@@ -47,6 +48,7 @@ from typing import IO
 
 from tools.autoflash import kinds
 from tools.repo import cpu_load, emulator_instances
+from tools.repo.emulator_harness import DockerSilent
 
 # Lowers the limit: a whole number of cores, 1 or more.
 CORES_SETTING = "AUTOFLASH_EMULATOR_CORES"
@@ -64,10 +66,6 @@ REPORT_EVERY = 600.0
 # forever is a batch nobody notices has stopped.
 DOCKER_SILENT_LIMIT = 600.0
 DOCKER_SILENT = "Docker does not answer, so what runs is not known (start it, or check `docker ps`)"
-
-
-class DockerSilent(RuntimeError):
-    """Docker did not answer for DOCKER_SILENT_LIMIT seconds."""
 
 # The device containers a running emulator may be: each family's
 # (emulator_instances.DEVICES), and a helper check's, which has no instance
@@ -398,8 +396,13 @@ def hold(family: str, numbers: Iterable[int], chip: str, stopping: threading.Eve
 def take(family: str, first: int, count: int = 1, option: str = "--first-instance") -> range:
     """emulator_instances.take - the instances claimed for this process - and
     the setting of the limit looked at, so a bad AUTOFLASH_EMULATOR_CORES stops
-    a run at its start, not in a thread at its first scenario."""
+    a run at its start, not in a thread at its first scenario - and so does a
+    computer with no Docker, which would else be waited on for DOCKER_SILENT_LIMIT
+    as one that does not answer, and then be a scenario's error (SystemExit:
+    where ADMISSION_ON is false, nothing here is asked)."""
     limit()
+    if ADMISSION_ON and shutil.which("docker") is None:
+        raise SystemExit("Docker is not installed here: the emulators run in it")
     return emulator_instances.take(family, first, count, option)
 
 

@@ -25,6 +25,20 @@ MAC = "12:34:56:ab:cd:ef"
 ANSWERED = mock.Mock(returncode=0, stdout="", stderr="")
 
 
+# No real container stopped.
+_patches = [mock.patch.object(fs.emulator_harness, "stop")]
+
+
+def setUpModule():
+    for patch in _patches:
+        patch.start()
+
+
+def tearDownModule():
+    for patch in _patches:
+        patch.stop()
+
+
 class TunerTests(unittest.TestCase):
     PART_WAY = "FAILED: the installer was not fully delivered\n"
     NEVER_ASKED = "Device did not connect; no firmware bytes were transferred.\n"
@@ -102,7 +116,7 @@ class CloudTurnTests(unittest.TestCase):
                     mock.patch.object(monitor, "run_text", return_value=""), \
                     mock.patch.object(fs, "device_internet"), mock.patch.object(fs.CLOUD, "release"), \
                     mock.patch.object(fs, "cloud_connections",
-                                      side_effect=lambda _n: None if connections is None else set(connections)), \
+                                      side_effect=lambda _n, quick=False: None if connections is None else set(connections)), \
                     mock.patch.object(fs.time, "time", side_effect=lambda: clock[0]), \
                     mock.patch.object(monitor.stop, "wait", side_effect=wait):
                 monitor.hold("from the start", **hold)
@@ -425,6 +439,28 @@ class SavedDeviceTests(unittest.TestCase):
         self.assertEqual(ran, ["c"])
         self.assertTrue(any("1 left to the stub" in line for line in said))
 
+    def test_the_devices_way_to_the_internet_is_shut_as_a_clean_up_that_says_it_cannot_and_never_raises(self):
+        said = []
+        monitor = fs.DeviceMonitor(mock.Mock(n=24, state=Path("/nonexistent"), say=said.append))
+        silent = fs.emulator_harness.DockerSilent("Docker did not say where the device in autoflash-emu-24 is")
+        with mock.patch.object(fs, "device_internet", side_effect=silent):
+            monitor.shut()
+        self.assertEqual(len(said), 1)
+        self.assertIn("did not say where the device", said[0])
+
+    def test_a_turn_given_that_cannot_be_opened_is_given_back_and_the_error_raised(self):
+        # Seen under review: the turn was held for ever by a device_internet that raised before the try.
+        said = []
+        monitor = fs.DeviceMonitor(mock.Mock(n=24, state=Path("/nonexistent"), say=said.append))
+        silent = fs.emulator_harness.DockerSilent("Docker did not say")
+        monitor.run_text = lambda: ""
+        monitor.intents = lambda run: None
+        with mock.patch.object(fs, "device_internet", side_effect=silent), mock.patch.object(fs, "CLOUD") as cloud, \
+                mock.patch.object(fs, "cloud_connections", return_value=set()), \
+                self.assertRaises(fs.emulator_harness.DockerSilent):
+            monitor.hold("a turn")
+        cloud.release.assert_called_once_with(24)
+
     def test_status_reads_the_results_given_as_the_beken_suite_does(self):
         with mock.patch.object(fs.fault_status, "main", return_value=0) as status, \
                 mock.patch.object(fs.sys, "argv", ["fault_suite.py", "status", "one/suite-stub", "--ids", "all.txt"]), \
@@ -475,6 +511,39 @@ class SavedDeviceTests(unittest.TestCase):
             Path(out, "skip.txt").write_text("a\n", encoding="utf-8")
             fs.worker(1, todo, threading.Lock())
         self.assertEqual(ran, ["b"])
+
+    def worker_of(self, raises, stop_error=None):
+        """What the worker did with a scenario that `raises`: the rows it
+        wrote, and whether it went on to print the verdict."""
+        import queue
+        import threading
+        todo = queue.Queue()
+        todo.put({"id": "a", "route": "sonoff>tasmota", "step": "D1", "fault": "crash", "arg": 60})
+        crew = fs.batch_workers.Workers(say=lambda line: None)
+
+        class Fails:
+            def __init__(self, n, sc, log):
+                pass
+
+            def go(self):
+                raise raises
+        with tempfile.TemporaryDirectory() as out, \
+                mock.patch.object(fs, "OUT", Path(out)), mock.patch.object(fs, "LOGS", Path(out)), \
+                mock.patch.object(fs, "memory_now", return_value=(fs.LOW_MEMORY_KB * 2, None)), \
+                mock.patch.object(fs.cpu_load, "wait_for_room"), \
+                mock.patch.object(fs, "Scenario", Fails), mock.patch.object(fs, "TUNER"), \
+                mock.patch.object(fs.fault_verdicts, "append_row") as append, \
+                mock.patch.object(fs.emulator_harness, "stop", side_effect=stop_error), \
+                mock.patch.object(fs.emulator_stats, "fault_run"), \
+                mock.patch("builtins.print") as printed:
+            fs.worker(1, todo, threading.Lock(), crew=crew)
+        return append, printed
+
+    def test_a_scenario_that_raises_is_a_row_and_then_a_stop_that_may_fail_without_replacing_it(self):
+        silent = fs.emulator_harness.DockerSilent("Docker did not answer stopping autoflash-emu-1")
+        append, printed = self.worker_of(OSError("disk"), stop_error=silent)
+        self.assertEqual([call.args[1]["verdict"] for call in append.call_args_list], ["HARNESS-ERROR"])
+        self.assertTrue(any("did not answer" in str(call.args) for call in printed.call_args_list))
 
     def test_a_scenario_waits_for_room_before_it_starts(self):
         import queue
@@ -555,7 +624,7 @@ class SavedDeviceTests(unittest.TestCase):
                 mock.patch.object(fs, "worker", worker), \
                 mock.patch.dict(fs.os.environ, {"AUTOFLASH_EMU_STUB_WORKERS": "2"}), \
                 mock.patch.object(fs.time, "sleep"), mock.patch.object(fs, "report") as report, \
-                mock.patch.object(fs.emulator_instances, "take"), \
+                mock.patch.object(fs.emulator_cap, "take"), \
                 mock.patch.object(fs.scenario_times, "times", return_value={}), \
                 mock.patch("builtins.print") as said:
             with self.assertRaises(SystemExit) as stopped:
@@ -2172,7 +2241,7 @@ class ScenarioTests(unittest.TestCase):
             monitor.stop.wait = mock.Mock(side_effect=lambda _: clock.__setitem__(0, clock[0] + 1))
             looks = [set(before)]
 
-            def cloud_connections(_n):
+            def cloud_connections(_n, quick=False):
                 return looks.pop() if looks else {*before, *connections}
             with mock.patch.object(fs.time, "time", side_effect=lambda: clock[0]), \
                     mock.patch.object(fs, "device_internet"), mock.patch.object(fs.CLOUD, "release"), \
@@ -2231,6 +2300,7 @@ class ScenarioTests(unittest.TestCase):
         """How long a device's turn lasts, connected from its start, its run's log
         at each second being `texts(second)`, and what it said."""
         session = ("192.0.2.81", "2", "443")
+        self.quick_looks = []   # whether each look at whether the device fetches was a quick one
         with tempfile.TemporaryDirectory() as tmp:
             monitor = self.monitor(tmp)
             said = []
@@ -2242,9 +2312,10 @@ class ScenarioTests(unittest.TestCase):
             first = iter([set()])
             with mock.patch.object(fs.time, "time", side_effect=lambda: clock[0]), \
                     mock.patch.object(fs, "device_internet"), mock.patch.object(fs.CLOUD, "release"), \
-                    mock.patch.object(fs, "device_fetching", side_effect=lambda _n: fetching(clock[0] - 1000)), \
+                    mock.patch.object(fs, "device_fetching",
+                                      side_effect=lambda _n, quick=False: self.quick_looks.append(quick) or fetching(clock[0] - 1000)), \
                     mock.patch.object(fs, "cloud_connections",
-                                      side_effect=lambda _n: next(first, {session})):
+                                      side_effect=lambda _n, quick=False: next(first, {session})):
                 monitor.hold("test")
         return clock[0] - 1000, said
 
@@ -2268,6 +2339,21 @@ class ScenarioTests(unittest.TestCase):
         self.assertEqual(length, fs.HOLD_AT_MOST)
         self.assertFalse([line for line in said if "nothing fetched" in line])
 
+    def test_a_turn_is_kept_while_it_is_not_known_whether_the_device_fetches_but_not_for_a_whole_outage(self):
+        # Docker not saying (device_fetching is None): the turn is kept, as for a device
+        # fetching, for TURN_IDLE of it in a row, then freed and said so.
+        length, said = self.turn_length(lambda _: "[12:00:00] C2  Stock", fetching=lambda second: None)
+        self.assertAlmostEqual(length, fs.SIGNED_ON_AFTER + fs.TURN_IDLE, delta=2)
+        self.assertLess(length, fs.HOLD_AT_MOST)
+        self.assertIn(f"CLOUD: not known for {fs.TURN_IDLE:.0f}s whether the device fetches; taken for idle", said)
+
+    def test_a_blip_of_not_knowing_does_not_free_the_turn_of_a_device_that_fetches(self):
+        length, said = self.turn_length(
+            lambda _: "[12:00:00] C2  Stock",
+            fetching=lambda second: None if 30 <= second < 60 else second < 100)
+        self.assertAlmostEqual(length, 100 + fs.TURN_IDLE, delta=1.5)
+        self.assertFalse([line for line in said if "not known" in line])
+
     def test_a_turn_stays_while_the_device_fetches(self):
         length, _ = self.turn_length(lambda _: "[12:00:00] C2  Stock", fetching=lambda second: second < 100)
         self.assertAlmostEqual(length, 100 + fs.TURN_IDLE, delta=1.5)
@@ -2277,6 +2363,10 @@ class ScenarioTests(unittest.TestCase):
             return "[12:00:00] C2  Stock\n" + ("    Sending the installer again\n" if second >= 50 else "")
         length, _ = self.turn_length(texts)
         self.assertAlmostEqual(length, 50 + fs.TURN_IDLE, delta=1.5)
+
+    def test_a_turn_looks_at_its_device_with_quick_reads_only(self):
+        self.turn_length(lambda _: "[12:00:00] C2  Stock to recovery bridge")
+        self.assertTrue(self.quick_looks and all(self.quick_looks))
 
     def said_in_a_turn(self, looks, limit=fs.HOLD_AT_MOST):
         """What a turn says, the device's connections at each second being `looks`."""
@@ -2290,7 +2380,7 @@ class ScenarioTests(unittest.TestCase):
             looked = iter([set(), *looks])  # the first, from before its way out opens
             with mock.patch.object(fs.time, "time", side_effect=lambda: clock[0]), \
                     mock.patch.object(fs, "device_internet"), mock.patch.object(fs.CLOUD, "release"), \
-                    mock.patch.object(fs, "cloud_connections", side_effect=lambda _n: next(looked)):
+                    mock.patch.object(fs, "cloud_connections", side_effect=lambda _n, quick=False: next(looked)):
                 monitor.hold("test", limit=limit)
         return [line.removeprefix("CLOUD: ") for line in said if "turn " not in line]
 
@@ -2335,7 +2425,8 @@ class ScenarioTests(unittest.TestCase):
             "src=192.168.60.1 dst=192.168.60.50 sport=8088 dport=4 [ASSURED] mark=0 zone=0 use=2",
             "ipv4 2 udp 17 29 src=192.168.60.50 dst=192.0.2.81 sport=5 dport=53",
         ))
-        with mock.patch.object(fs, "sh", return_value=mock.Mock(stdout=table, returncode=0, stderr="")):
+        with mock.patch.object(fs.emulator_harness, "docker", return_value=mock.Mock(stdout=table, returncode=0, stderr="")), \
+                mock.patch.object(fs, "device_addresses", return_value=["192.168.60.50"]):
             connections = fs.cloud_connections(1)
         self.assertEqual(connections, {("192.0.2.80", "1", "443")})
 
@@ -2344,21 +2435,32 @@ class ScenarioTests(unittest.TestCase):
         # was, every device looked unconnected, and was switched off and on.
         table = "ipv4     2 tcp      6 300 ESTABLISHED src=192.168.60.50 dst=192.0.2.80 sport=1 dport=443"
         missing = mock.Mock(returncode=1, stdout="", stderr="cat: /proc/net/nf_conntrack: No such file or directory")
-        with mock.patch.object(fs, "sh", return_value=missing), \
+        with mock.patch.object(fs.emulator_harness, "docker", return_value=missing), \
                 mock.patch.object(fs.subprocess, "run", return_value=mock.Mock(returncode=0, stdout=table)) as run:
             self.assertEqual(fs.conntrack("autoflash-emu-1"), table)
         self.assertEqual(run.call_args.args[0], ["docker", "exec", "-i", "autoflash-emu-1", "python3", "-"])
         self.assertEqual(run.call_args.kwargs["input"], fs.CONNTRACK_DUMP.read_text(encoding="utf-8"))
-        with mock.patch.object(fs, "sh", return_value=missing), \
+        with mock.patch.object(fs.emulator_harness, "docker", return_value=missing), \
                 mock.patch.object(fs.subprocess, "run", return_value=mock.Mock(returncode=1, stdout="")), \
                 mock.patch.object(fs, "device_addresses", return_value=["192.168.60.50"]):
             self.assertIsNone(fs.conntrack("autoflash-emu-1"))
             self.assertIsNone(fs.cloud_connections(1))   # unreadable, not "none"
         # An emulator still starting has no connections: not unreadable.
-        not_up = mock.Mock(returncode=1, stdout="", stderr="Error response from daemon: container abc is not running")
-        with mock.patch.object(fs, "sh", return_value=not_up), mock.patch.object(fs.subprocess, "run") as run:
-            self.assertEqual(fs.conntrack("autoflash-emu-1"), "")
-        run.assert_not_called()
+        # Nor one gone, in any of Docker's words for it (emulator_harness.not_there).
+        for said in ("Error response from daemon: container abc is not running",
+                     "Error response from daemon: Container abc is not running",
+                     "Error response from daemon: No such container: abc", "error: no such object: abc"):
+            not_up = mock.Mock(returncode=1, stdout="", stderr=said)
+            with self.subTest(said=said), mock.patch.object(fs.emulator_harness, "docker", return_value=not_up), \
+                    mock.patch.object(fs.subprocess, "run") as run:
+                self.assertEqual(fs.conntrack("autoflash-emu-1"), "")
+            run.assert_not_called()
+        # Docker not answering, or the netlink read not in time: unreadable, never "none".
+        with mock.patch.object(fs.emulator_harness, "docker", return_value=None):
+            self.assertIsNone(fs.conntrack("autoflash-emu-1"))
+        with mock.patch.object(fs.emulator_harness, "docker", return_value=missing), \
+                mock.patch.object(fs.subprocess, "run", side_effect=fs.subprocess.TimeoutExpired("docker", 1)):
+            self.assertIsNone(fs.conntrack("autoflash-emu-1"))
 
     def test_a_turn_ends_once_a_step_after_c2_is_under_way(self):
         for step, ends in (("C3", True), ("C3fb", True), ("D1", True), ("A2", False), ("C2", False)):
@@ -2400,7 +2502,7 @@ class ScenarioTests(unittest.TestCase):
                     mock.patch.object(fs, "device_internet"), mock.patch.object(fs.CLOUD, "release"), \
                     mock.patch.object(fs, "device_fetching", return_value=False), \
                     mock.patch.object(fs, "cloud_connections",
-                                      side_effect=lambda _n: next(first, {session} if clock[0] - 1000 >= back_at
+                                      side_effect=lambda _n, quick=False: next(first, {session} if clock[0] - 1000 >= back_at
                                                                   else set())):
                 monitor.hold("a command", **fs.TURNS_FOR["command"][2])
             return clock[0] - 1000, monitor.turn_file().exists(), said
@@ -2727,7 +2829,7 @@ class KeptLogsTests(unittest.TestCase):
 
     SAVED_EVENTS = '{"saved": 1}\n'
 
-    def finished(self, checks="True", events='{"ours": 1}\n', started=0):
+    def finished(self, checks="True", events='{"ours": 1}\n', started=0, stop_raises=None):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         tmp = Path(directory.name)
@@ -2751,7 +2853,12 @@ class KeptLogsTests(unittest.TestCase):
         sc.stub_from = len(b"ws <- the last scenario's\n")
         sc.carried = {fs.fault_verdicts.filed_as(run): len(self.EARLIER), fs.fault_verdicts.filed_as(run.parent / "events.jsonl"): len(self.SAVED_EVENTS)}
         sc.memory = mock.Mock(note=mock.Mock(return_value={}))
+        if stop_raises:
+            stopping = mock.patch.object(fs.emulator_harness, "stop", side_effect=stop_raises)
+            stopping.start()
+            self.addCleanup(stopping.stop)
         with mock.patch.object(fs, "RESULTS", tmp / "results.jsonl"), mock.patch.object(fs, "LOGS", tmp / "logs"), \
+                mock.patch.object(fs.fault_verdicts, "append_row", wraps=fs.fault_verdicts.append_row) as self.appended, \
                 mock.patch.object(fs, "sh", return_value=ANSWERED), mock.patch.object(sc, "leftovers", return_value=[]), \
                 mock.patch.object(sc, "names_seen", return_value=([], [])), \
                 mock.patch.object(fs.fault_verdicts, "name_problems", return_value=[]), \
@@ -2766,6 +2873,18 @@ class KeptLogsTests(unittest.TestCase):
         self.SAVED_EVENTS = '{"at": 10, "event": "wait", "wait": "fetch-refused"}\n'
         row, _ = self.finished(events='{"at": 2000, "event": "wait", "wait": "stopped-step"}\n', started=1000)
         self.assertEqual(row["notes"]["waits"], ["stopped-step"])
+
+    def test_a_stop_that_fails_in_another_way_after_the_row_leaves_the_one_row(self):
+        # An OSError (docker gone from the machine, say) in the clean-up after the row: said, never raised,
+        # so the worker's catch-all writes no second row after the first.
+        row, folder = self.finished(stop_raises=OSError("docker: not found"))
+        self.assertEqual(row["verdict"], "PASS")
+        self.assertEqual(self.appended.call_count, 1)
+
+    def test_a_say_that_fails_after_the_row_leaves_the_one_row(self):
+        with mock.patch.object(fs.Scenario, "say", side_effect=OSError("disk full")):
+            row, folder = self.finished(stop_raises=fs.emulator_harness.DockerSilent("no answer"))
+        self.assertEqual(self.appended.call_count, 1)
 
     def test_a_pass_keeps_what_its_runs_wrote_and_the_devices_serial_output(self):
         row, folder = self.finished()
@@ -2842,7 +2961,10 @@ class EndChecksTests(unittest.TestCase):
                     mock.patch.object(sc, "dhcp_log", return_value=""), \
                     mock.patch.object(sc, "template_ok", return_value=True), \
                     mock.patch.object(sc, "release_of", return_value=release):
-                return sc.finish([(0, result)], None)
+                row = sc.finish([(0, result)], None)
+                self.written = [json.loads(line) for line in
+                                (tmp / "results.jsonl").read_text(encoding="utf-8").splitlines()][len(earlier):]
+                return row
 
     def test_a_double_whose_second_never_came_is_not_fired_unless_it_failed(self):
         # Seen: 173 of 210 doubles passed in one run, the second never
@@ -2875,6 +2997,15 @@ class EndChecksTests(unittest.TestCase):
         self.assertEqual(self.verdict("True", serial=said)["verdict"], "OOM-KILLED")
         cut = said.replace("restarted itself", "powered off")
         self.assertEqual(self.verdict("True", serial=cut)["verdict"], "PASS")
+
+    def test_a_stop_of_the_emulator_that_fails_after_the_row_is_noted_and_never_replaces_it(self):
+        silent = fs.emulator_harness.DockerSilent("Docker did not answer stopping autoflash-emu-24")
+        with mock.patch.object(fs.emulator_harness, "stop", side_effect=silent), \
+                mock.patch("builtins.print") as printed:
+            row = self.verdict("True")
+        self.assertEqual(row["verdict"], "PASS")
+        self.assertEqual([entry["verdict"] for entry in self.written], ["PASS"], "one row, written first")
+        self.assertTrue(any("did not answer stopping" in str(call.args) for call in printed.call_args_list))
 
     def test_one_killed_for_its_cap_again_says_the_cap_is_too_low_and_is_not_run_again(self):
         # Run again in every batch, one that always reaches its cap would never settle.
@@ -3951,6 +4082,42 @@ class ReaddressTests(unittest.TestCase):
                     stdout=files[args[-1].rsplit("/", 1)[-1]])):
             return sc.address()
 
+    def test_the_addresses_of_an_emulator_are_unknown_where_docker_did_not_say(self):
+        said = {"device-ip": "192.0.2.60\n", "dnsmasq.log": ""}
+        with mock.patch.object(fs.emulator_harness, "container_file",
+                               side_effect=lambda container, path, quick=False: said[path.rsplit("/", 1)[-1]]):
+            self.assertIn("192.0.2.60", fs.device_addresses(24))
+            said["dnsmasq.log"] = None
+            self.assertIsNone(fs.device_addresses(24))
+            said["dnsmasq.log"], said["device-ip"] = "", None
+            self.assertIsNone(fs.device_addresses(24))
+            with self.assertRaises(fs.emulator_harness.DockerSilent):
+                fs.device_internet(24, False)
+            with mock.patch.object(fs, "conntrack", return_value=""):
+                self.assertIsNone(fs.device_fetching(24), "not known: neither fetching nor idle")
+
+    def test_connections_that_could_not_be_read_are_not_known_to_be_fetching_or_idle(self):
+        with mock.patch.object(fs, "conntrack", return_value=None), \
+                mock.patch.object(fs, "device_addresses", return_value=["192.0.2.60"]):
+            self.assertIsNone(fs.device_fetching(24))
+        with mock.patch.object(fs, "conntrack", return_value=""), \
+                mock.patch.object(fs, "device_addresses", return_value=["192.0.2.60"]):
+            self.assertFalse(fs.device_fetching(24), "read, and none of the device's")
+
+    def test_the_turns_loop_reads_quickly_so_docker_not_answering_does_not_hold_it_for_minutes(self):
+        # Three reads a look, each up to a minute and three tries: TURN_IDLE could not be honoured.
+        harness = fs.emulator_harness
+        with mock.patch.object(fs, "conntrack", return_value="") as tracked, \
+                mock.patch.object(fs, "device_addresses", return_value=["192.0.2.60"]) as addresses:
+            fs.device_fetching(24, quick=True)
+            fs.cloud_connections(24, quick=True)
+        self.assertEqual([call.kwargs["timeout"] for call in tracked.call_args_list], [harness.QUICK] * 2)
+        self.assertEqual([call.args for call in addresses.call_args_list], [(24, True)] * 2)
+        with mock.patch.object(fs, "conntrack", return_value="") as tracked, \
+                mock.patch.object(fs, "device_addresses", return_value=["192.0.2.60"]):
+            fs.device_fetching(24)
+        self.assertEqual(tracked.call_args.kwargs["timeout"], harness.DOCKER_TIMEOUT)
+
     def test_the_devices_address_is_its_lease_or_the_last_it_was_given(self):
         leases = "1 12:34:56:00:00:01 192.168.60.120 laptop *\n2 12:34:56:ab:cd:ef 192.168.60.55 sonoff *\n"
         self.assertEqual(self.address(leases, ""), "192.168.60.55")
@@ -3967,9 +4134,14 @@ class ReaddressTests(unittest.TestCase):
         self.assertEqual(fs.addresses_of("192.168.60.55\n", ""), ["192.168.60.50", "192.168.60.55"])
         scripts = []
         with mock.patch.object(fs, "device_addresses", return_value=["192.168.60.50", "192.168.60.55"]), \
-                mock.patch.object(fs, "sh", side_effect=lambda *args, **_: scripts.append(args[-1])):
+                mock.patch.object(fs.emulator_harness, "docker",
+                                  side_effect=lambda *args, **_: scripts.append(args[-1]) or mock.Mock()):
             fs.device_internet(1, False)
             fs.device_internet(1, True)
+        with mock.patch.object(fs, "device_addresses", return_value=["192.168.60.50"]), \
+                mock.patch.object(fs.emulator_harness, "docker", return_value=None), \
+                self.assertRaises(fs.emulator_harness.DockerSilent):
+            fs.device_internet(1, False)   # not answered: an error, never taken for shut
         for script in scripts:
             for address in ("192.168.60.50", "192.168.60.55"):
                 self.assertIn(f"FORWARD -s {address} -o eth0 -j DROP", script)
@@ -3984,7 +4156,8 @@ class ReaddressTests(unittest.TestCase):
                          ["1 autoflash-emu-1 ESTABLISHED 192.0.2.81:443"])
         fetching = "ipv4 2 tcp 6 300 ESTABLISHED src=192.168.60.55 dst=192.168.60.1 sport=1 dport=8089 "
         with mock.patch.object(fs, "device_addresses", return_value=moved), \
-                mock.patch.object(fs, "sh", return_value=mock.Mock(stdout=fetching, returncode=0, stderr="")):
+                mock.patch.object(fs.emulator_harness, "docker",
+                                  return_value=mock.Mock(stdout=fetching, returncode=0, stderr="")):
             self.assertTrue(fs.device_fetching(1))
 
     def test_no_step_reaches_the_device_at_the_address_it_starts_at_alone(self):

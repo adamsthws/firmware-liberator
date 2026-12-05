@@ -480,7 +480,7 @@ class EveryFamilyTests(unittest.TestCase):
         self.assertGreaterEqual(len(suites), 2)
         for suite in suites:
             source = suite.read_text(encoding="utf-8")
-            for call in ("emulator_stats.began(OUT,", "emulator_stats.fault_run(OUT,", "rerun=sc[\"id\"] in ",
+            for call in ("emulator_stats.began(OUT,", "fault_verdicts.fault_stats(OUT,", "rerun=sc[\"id\"] in ",
                          "print(emulator_stats.send(OUT), flush=True)"):
                 self.assertIn(call, source, f"{suite}: {call}")
 

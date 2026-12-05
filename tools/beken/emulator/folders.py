@@ -85,14 +85,21 @@ def mounted() -> list[Path] | None:
     cannot say. With no Docker at all, nothing is."""
     if shutil.which("docker") is None:
         return []
-    running = subprocess.run(["docker", "ps", "-q"], capture_output=True, text=True, check=False)
+    # Bounded, and standalone (a script too, which has no repository on its path).
+    try:
+        running = subprocess.run(["docker", "ps", "-q"], capture_output=True, text=True, check=False, timeout=60)
+    except subprocess.TimeoutExpired:
+        return None
     if running.returncode:
         return None
     ids = running.stdout.split()
     if not ids:
         return []
-    found = subprocess.run(["docker", "inspect", "-f", '{{range .Mounts}}{{println .Source}}{{end}}', *ids],
-                           capture_output=True, text=True, check=False)
+    try:
+        found = subprocess.run(["docker", "inspect", "-f", '{{range .Mounts}}{{println .Source}}{{end}}', *ids],
+                               capture_output=True, text=True, check=False, timeout=60)
+    except subprocess.TimeoutExpired:
+        return None
     if found.returncode:
         return None
     return [Path(os.path.realpath(line)) for line in found.stdout.splitlines() if line.strip()]

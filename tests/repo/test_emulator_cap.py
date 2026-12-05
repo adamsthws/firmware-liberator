@@ -67,6 +67,17 @@ class LimitTests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 emulator_cap.chosen("espressif", None, 1, chip="esp32c3")
 
+    def test_a_computer_with_no_docker_stops_a_run_where_it_takes_its_instances(self):
+        with mock.patch.object(emulator_cap, "ADMISSION_ON", True), \
+                mock.patch.object(emulator_cap.shutil, "which", return_value=None), \
+                self.assertRaisesRegex(SystemExit, "Docker is not installed"):
+            emulator_cap.take("espressif", 81)
+
+    def test_where_claims_are_off_no_docker_is_asked_for_either(self):
+        with mock.patch.object(emulator_cap, "ADMISSION_ON", False), \
+                mock.patch.object(emulator_cap.shutil, "which", return_value=None):
+            emulator_cap.take("espressif", 81)
+
     def test_every_family_has_a_width_for_what_runs_with_no_slot_found_from_its_chips(self):
         self.assertEqual(emulator_cap.UNSLOTTED_CORES["espressif"], 2)
         self.assertEqual(emulator_cap.UNSLOTTED_CORES["helper-check"], 2)

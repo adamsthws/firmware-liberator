@@ -91,6 +91,7 @@ again. Each row's notes say how short of memory the computer
 was; a failure while it was starved prints "memory-starved", as the device's
 connections can then fail with nothing wrong.
 """
+import contextlib
 import hashlib
 import heapq
 import json
@@ -111,7 +112,7 @@ sys.path.insert(0, str(REPO))
 from tools.autoflash import esphome_ota, kinds, motor, output, records  # noqa: E402
 from tools.autoflash.output import CTRL_C_LOGGED  # noqa: E402
 from tools.autoflash.report import SONOFF_IDENTITY  # noqa: E402
-from tools.repo import batch_workers, cpu_load, disk_space, emulator_cap, emulator_instances, emulator_stats, fault_points, fault_status, fault_verdicts, fault_yield, own_build, prune_captures, saved_starts, scenario_times  # noqa: E402
+from tools.repo import batch_workers, cpu_load, disk_space, emulator_cap, emulator_harness, emulator_instances, emulator_stats, fault_points, fault_status, fault_verdicts, fault_yield, own_build, prune_captures, saved_starts, scenario_times  # noqa: E402
 from tools.repo.earlier_attempts import keep_earlier  # noqa: E402
 from tools.ewelink.stub_cloud.accounts import ACCOUNTS  # noqa: E402
 from tools.repo.memory_pressure import LOW_MEMORY_KB, MemoryWatch, memory_now  # noqa: E402
@@ -1345,24 +1346,36 @@ def addresses_of(moved_to, dhcp_log):
     return sorted({DEVICE_IP, *fault_verdicts.dhcp_addresses(dhcp_log, MAC), *moved_to.split()})
 
 
-def device_addresses(n):
-    """addresses_of the device in emulator `n` (or named `n`)."""
+def device_addresses(n, quick=False):
+    """addresses_of the device in emulator `n` (or named `n`); None where Docker
+    did not say what they are (emulator_harness.container_file): not DEVICE_IP
+    alone, which the device may have left. `quick`: for a clean-up, which must
+    not be held up - one try, a few seconds."""
     container = n if isinstance(n, str) else name(n)
-    moved_to = sh("docker", "exec", container, "cat", f"{ROUTER}/device-ip").stdout
-    return addresses_of(moved_to, sh("docker", "exec", container, "cat", f"{ROUTER}/dnsmasq.log").stdout)
+    moved_to = emulator_harness.container_file(container, f"{ROUTER}/device-ip", quick)
+    # Not the saved log of the scenario's own earlier container (EmulatorStarts):
+    # this is asked of any emulator by name, from the monitor's threads too.
+    log = emulator_harness.container_file(container, f"{ROUTER}/dnsmasq.log", quick)
+    return None if moved_to is None or log is None else addresses_of(moved_to, log)
 
 
-def device_internet(n, on):
+def device_internet(n, on, quick=False):
     """The device's own way to the internet (eWeLink), on or off: off for every
     device but the one whose turn it is, as every emulated device is the same one.
-    At every address it may be at: a readdress moves it."""
-    rules = [rule for address in device_addresses(n) for rule in shut(address)]
+    At every address it may be at: a readdress moves it. `quick`: as a
+    clean-up, which Docker's silence must not hold up for minutes."""
+    addresses = device_addresses(n, quick)
+    if addresses is None:   # rules for DEVICE_IP alone would leave the device's own address open
+        raise emulator_harness.DockerSilent(f"Docker did not say where the device in {name(n)} is")
+    rules = [rule for address in addresses for rule in shut(address)]
     if on:
         script = "; ".join(f"while iptables -D {' '.join(rule)} 2>/dev/null; do :; done" for rule in rules)
     else:
         script = "; ".join(f"iptables -C {' '.join(rule)} 2>/dev/null || "
                            f"iptables -I {rule[0]} 1 {' '.join(rule[1:])}" for rule in rules)
-    sh("docker", "exec", name(n), "sh", "-c", script)
+    if emulator_harness.docker("exec", name(n), "sh", "-c", script, timeout=emulator_harness.QUICK if quick
+                               else emulator_harness.DOCKER_TIMEOUT) is None:
+        raise emulator_harness.DockerSilent(f"Docker did not answer shutting the device's way in {name(n)}")
 
 
 def from_device(addresses):
@@ -1379,30 +1392,53 @@ def established(conntrack, addresses):
 
 # Read in the emulator where its kernel has no /proc/net/nf_conntrack.
 CONNTRACK_DUMP = Path(__file__).with_name("conntrack.py")
-# What docker exec says of an emulator not started yet, or gone.
-NOT_UP = re.compile(r"No such container|is not running")
+
+
+def not_up(said):
+    """Whether docker exec's error output `said` says the emulator is not
+    started yet, or gone."""
+    return emulator_harness.not_there(said) or "is not running" in (said or "").lower()
+
+
 # How long a watch begun with its run waits for the run's emulator to be up.
 EMULATOR_UP_WITHIN = 900
 
 
-def conntrack(container, timeout=None):
+def conntrack(container, timeout=emulator_harness.DOCKER_TIMEOUT):
     """The connections emulator `container`'s firewall tracks, as
     /proc/net/nf_conntrack lists them; None when they cannot be read at all,
-    which the suite says rather than take for no connections."""
-    found = sh("docker", "exec", container, "cat", "/proc/net/nf_conntrack", timeout=timeout)
-    if NOT_UP.search(found.stderr or ""):
+    or Docker did not answer in `timeout`, which the suite says rather than
+    take for no connections."""
+    found = emulator_harness.docker("exec", container, "cat", "/proc/net/nf_conntrack", timeout=timeout)
+    if found is None:
+        return None
+    if not_up(found.stderr):
         return ""  # an emulator still starting: its device has no connections yet
     if found.returncode:
         # A kernel built without the file (Ubuntu's): asked over netlink instead.
-        found = subprocess.run(["docker", "exec", "-i", container, "python3", "-"], capture_output=True, text=True,
-                               timeout=timeout, input=CONNTRACK_DUMP.read_text(encoding="utf-8"))
+        try:
+            found = subprocess.run(["docker", "exec", "-i", container, "python3", "-"], capture_output=True,
+                                   text=True, errors="replace", timeout=timeout,
+                                   input=CONNTRACK_DUMP.read_text(encoding="utf-8"))
+        except (subprocess.TimeoutExpired, OSError):
+            return None
     return None if found.returncode else found.stdout
 
 
-def device_fetching(n):
-    """The device's connection to this computer up: what a run serves it."""
-    tracked = conntrack(name(n)) or ""
-    return bool(re.search(r"\btcp\b.*\bESTABLISHED " + from_device(device_addresses(n)) +
+def device_fetching(n, quick=False):
+    """The device's connection to this computer up: what a run serves it. None
+    where it is not known (connections not read, or Docker not saying where the
+    device is): the turn's hold bounds how long that is taken for fetching
+    (TURN_IDLE). `quick`, for the turn's loop, which looks every second or so
+    and must not be held up for minutes by Docker not answering: one try of
+    each read, each given QUICK seconds - the connections' two (the file, then
+    the netlink dump) and the addresses' two: 4 x QUICK in all, 40 s - and
+    the addresses not read where the connections were not."""
+    tracked = conntrack(name(n), timeout=emulator_harness.QUICK if quick else emulator_harness.DOCKER_TIMEOUT)
+    addresses = None if tracked is None else device_addresses(n, quick)
+    if tracked is None or addresses is None:
+        return None
+    return bool(re.search(r"\btcp\b.*\bESTABLISHED " + from_device(addresses) +
                           rf" dst={re.escape(NET)}\.1 ", tracked))
 
 
@@ -1429,31 +1465,42 @@ def connection_changes(seen, emulator, conntrack, at, addresses):
 
 def log_connections(path, every, stop):
     """Every device's connections, with times, for the whole batch: what a turn's log
-    shows of its own device, of all of them, between turns too."""
-    seen = {}
+    shows of its own device, of all of them, between turns too. What cannot be
+    read is said once as it stops being readable, and not again until it was; a
+    log that cannot be written (a full disk) is lost, not the thread that keeps it."""
+    seen, unread = {}, set()
     with open(path, "a", encoding="utf-8") as out:
+        def put(*lines):
+            with contextlib.suppress(OSError):
+                out.writelines(lines)
         while not stop.wait(every):
-            for emulator in sh("docker", "ps", "--format", "{{.Names}}").stdout.split():
+            running = emulator_harness.docker("ps", "--format", "{{.Names}}")
+            for emulator in running.stdout.split() if running else []:   # none where Docker did not answer
                 if not emulator.startswith("autoflash-emu-"):
                     continue
-                try:
-                    tracked = conntrack(emulator, timeout=10)
-                except subprocess.TimeoutExpired:
+                tracked = conntrack(emulator, timeout=10)
+                addresses = device_addresses(emulator, quick=True) if tracked is not None else None
+                if tracked is None or addresses is None:
+                    if emulator not in unread:
+                        unread.add(emulator)
+                        what = "connections" if tracked is None else "addresses"
+                        put(f"{time.strftime('%T')} {emulator} {what} cannot be read\n")
                     continue
-                if tracked is None:
-                    out.write(f"{time.strftime('%T')} {emulator} connections cannot be read\n")
-                    continue
-                out.writelines(line + "\n" for line in connection_changes(
-                    seen, emulator, tracked, time.strftime("%T"), device_addresses(emulator)))
-            out.flush()
+                unread.discard(emulator)
+                put(*(line + "\n" for line in connection_changes(
+                    seen, emulator, tracked, time.strftime("%T"), addresses)))
+            with contextlib.suppress(OSError):
+                out.flush()
 
 
-def cloud_connections(n):
+def cloud_connections(n, quick=False):
     """The device's open connections to the internet, as its emulator's firewall
     tracks them, or None when they cannot be read. Sonoff's firmware prints
-    nothing when it signs on to eWeLink."""
-    out = conntrack(name(n))
-    return None if out is None else established(out, device_addresses(n))
+    nothing when it signs on to eWeLink. `quick`: as device_fetching's, a look
+    of at most 4 x QUICK, 40 s."""
+    out = conntrack(name(n), timeout=emulator_harness.QUICK if quick else emulator_harness.DOCKER_TIMEOUT)
+    addresses = None if out is None else device_addresses(n, quick)
+    return None if out is None or addresses is None else established(out, addresses)
 
 
 class CloudQueue:
@@ -1796,6 +1843,11 @@ class DeviceMonitor:
     def turn_done_file(self):
         return self.state / "work" / TURN_DONE_FILE
 
+    def shut(self):
+        """The device's way to the internet shut, as a clean-up: said where it
+        could not be, never raised - the watcher goes on and shuts it again."""
+        emulator_harness.cleaned_up(self.sc.say, lambda: device_internet(self.n, False, quick=True))
+
     def device_absent(self, absent):
         """Say whether the device is away from eWeLink in a command's turn
         (TURN_ABSENT_FILE)."""
@@ -1810,14 +1862,17 @@ class DeviceMonitor:
         self.turn_done_file().unlink(missing_ok=True)
         (self.state / "work" / TURN_ABSENT_FILE).unlink(missing_ok=True)
         # Shut first, and kept shut whatever goes wrong below.
-        device_internet(self.n, False)
+        self.shut()
+        last = None
         while not self.stop.is_set():
             try:
                 self.watching()
                 return
             except Exception as exc:  # noqa: BLE001
-                device_internet(self.n, False)
-                self.sc.say(f"CLOUD: watcher error {exc!r}; carrying on")
+                self.shut()
+                if repr(exc) != last:   # said once for as long as it is the same
+                    self.sc.say(f"CLOUD: watcher error {exc!r}; carrying on")
+                last = repr(exc)
                 self.stop.wait(1.0)
 
     def watching(self):
@@ -1885,7 +1940,7 @@ class DeviceMonitor:
         """The device's connections begun in this turn, each with when it was
         first seen, saying which came and went: nothing else shows them. None
         when they cannot be read."""
-        live = cloud_connections(self.n)
+        live = cloud_connections(self.n, quick=True)   # the loop's: not held up by Docker
         if live is None:
             return None
         live -= before
@@ -1921,13 +1976,19 @@ class DeviceMonitor:
         first_seen = {}
         blind = said_blind = False
         looked = 0.0
-        device_internet(self.n, True)
+        try:
+            device_internet(self.n, True)
+        except Exception:
+            # The turn was given, and nothing below would give it back: as the clean-up does.
+            emulator_harness.cleaned_up(self.sc.say, self.shut, lambda: CLOUD.release(self.n))
+            raise
         self.sc.say(f"CLOUD: turn taken ({why})")
         since = time.time()
         opened = opened_at = since
         back_at = None
         sent_seen = 0
         idle_from = since
+        unknown_from, said_unknown = None, False   # since when whether the device fetches is not known
         given = False
         done_at = None
         device_back = False
@@ -1961,7 +2022,7 @@ class DeviceMonitor:
                                     "as a person would, and waited for again")
                         self.sc.notes["fresh_device_restarted"] = True
                         self.sc.ex(DEVICE_CMD, "restart")
-                        before, first_seen = cloud_connections(self.n) or set(), {}
+                        before, first_seen = cloud_connections(self.n, quick=True) or set(), {}
                         opened_at = time.time()
                     elif device_first and now - opened_at >= DEVICE_BACK_AT_MOST:
                         device_first, back_at = False, now
@@ -1970,8 +2031,23 @@ class DeviceMonitor:
                         # This run's sends: one before it, cancelled say, is not this turn's to wait on.
                         text = self.run_text()
                         sent = len(SENT.findall(text, max(text.rfind(RUN_STARTED), 0)))
-                        if sent > sent_seen or (sent and device_fetching(self.n)):
-                            sent_seen, idle_from = sent, now
+                        fetching = None if sent > sent_seen or not sent else device_fetching(self.n, quick=True)
+                        if sent > sent_seen or fetching:
+                            sent_seen, idle_from, unknown_from = sent, now, None
+                        elif fetching is None and sent:
+                            # Not known: taken for fetching, so the turn is kept - for
+                            # TURN_IDLE of it in a row, not for a whole Docker outage.
+                            unknown_from = unknown_from or now
+                            if now - unknown_from < TURN_IDLE:
+                                idle_from = now
+                            else:
+                                idle_from = unknown_from
+                                if not said_unknown:
+                                    said_unknown = True
+                                    self.sc.say(f"CLOUD: not known for {TURN_IDLE:.0f}s whether the device fetches; "
+                                                "taken for idle")
+                        else:
+                            unknown_from = None
                         if sent and now - max(idle_from, back_at) >= TURN_IDLE and not blind:
                             self.sc.say(f"CLOUD: nothing fetched for {TURN_IDLE:.0f}s; the turn is free")
                             break
@@ -2029,10 +2105,9 @@ class DeviceMonitor:
                 if any(m.lastgroup != "sonoff" for m in boots().finditer(said)):
                     break
                 self.stop.wait(0.5)
-        finally:
-            device_internet(self.n, False)
-            self.device_absent(False)
-            CLOUD.release(self.n)
+        finally:   # a clean-up: each step whatever the one before did, the cloud's turn given back
+            emulator_harness.cleaned_up(self.sc.say, self.shut, lambda: self.device_absent(False),
+                                        lambda: CLOUD.release(self.n))
             self.sc.say(f"CLOUD: turn given up after {time.time() - since:.0f}s")
         return asked
 
@@ -2285,7 +2360,7 @@ class Scenario:
                 out, err = watching.communicate()
             # Begun with the run, which starts the emulator: until it is up,
             # or plainly will not be (a limit, not a point).
-            if not NOT_UP.search(err or "") or time.time() - asked > EMULATOR_UP_WITHIN or stop.wait(2):
+            if not not_up(err) or time.time() - asked > EMULATOR_UP_WITHIN or stop.wait(2):
                 break
         self.ex("rm", "-f", stop_file)
         try:
@@ -2798,11 +2873,10 @@ class Scenario:
         self.memory.start()
         try:
             return self.go_watched()
-        finally:
-            attending.set()
-            monitor.stop.set()
-            device_internet(self.n, False)
-            CLOUD.release(self.n)
+        finally:   # a clean-up: each step whatever the one before did, the cloud's turn given back
+            emulator_harness.cleaned_up(self.say, attending.set, monitor.stop.set,
+                                        lambda: device_internet(self.n, False, quick=True),
+                                        lambda: CLOUD.release(self.n))
 
     def go_watched(self):
         sc = self.sc
@@ -3064,7 +3138,7 @@ class Scenario:
             # it only at the end. That, as it is on such a device, whichever
             # safeboot the emulator runs: the device off, the image where
             # Tasmota was, and on again.
-            sh("docker", "stop", name(self.n), timeout=120)
+            emulator_harness.stop(name(self.n))
             with open(self.state / "flash.bin", "r+b") as flash:
                 flash.seek(APP0_OFFSET)
                 flash.write(factory.read_bytes())
@@ -4016,21 +4090,33 @@ class Scenario:
         # device's serial output, whatever the verdict, laid out as the Beken suite's: gone
         # from the emulator when its next scenario begins.
         folder = Path(self.log).parent
-        fault_verdicts.keep_runs(runs, folder,
-                                 lambda path: self.carried.get(fault_verdicts.filed_as(path), 0))
-        fault_verdicts.keep_recordings(Path(self.log).read_text(encoding="utf-8", errors="replace"),
-                                       self.state / "work", folder)
-        fault_verdicts.keep_dhcp_log(self.dhcp_log(), folder)
-        # This scenario's part of its emulator's serial output and the stub's
-        # log: both are added to across scenarios.
-        fault_verdicts.keep_log(self.state / "logs/uart.log", folder / "serial.log",
-                                getattr(self, "uart_from", 0), SERIAL_KEPT)
-        fault_verdicts.keep_log(self.state / "logs/stub.log", folder / "stub.log", getattr(self, "stub_from", 0))
-        if verdict != "PASS":
+        # What is kept of it, after the row, each as a clean-up: a file that cannot be
+        # written is said, and never makes a second row of the first.
+        emulator_harness.cleaned_up(
+            self.say,
+            lambda: fault_verdicts.keep_runs(runs, folder,
+                                             lambda path: self.carried.get(fault_verdicts.filed_as(path), 0)),
+            lambda: fault_verdicts.keep_recordings(Path(self.log).read_text(encoding="utf-8", errors="replace"),
+                                                   self.state / "work", folder),
+            lambda: fault_verdicts.keep_dhcp_log(self.dhcp_log(), folder),
+            # This scenario's part of its emulator's serial output and the stub's
+            # log: both are added to across scenarios.
+            lambda: fault_verdicts.keep_log(self.state / "logs/uart.log", folder / "serial.log",
+                                            getattr(self, "uart_from", 0), SERIAL_KEPT),
+            lambda: fault_verdicts.keep_log(self.state / "logs/stub.log", folder / "stub.log",
+                                            getattr(self, "stub_from", 0)),
             # This scenario's own screens: the run's log goes back further.
-            fault_verdicts.keep_evidence(fault_verdicts.records_under(self.state / "work"), folder)
-        sh("docker", "stop", name(self.n), timeout=120)
+            lambda: verdict == "PASS" or fault_verdicts.keep_evidence(
+                fault_verdicts.records_under(self.state / "work"), folder),
+            # After the row, which a stop that fails (or its saying so) never replaces or doubles.
+            self.stopped_after_row)
         return row
+
+    def stopped_after_row(self):
+        """The emulator and its API stopped, as keep()'s last clean-up: what goes wrong is said."""
+        if failed := emulator_harness.stopped_if_it_can(name(self.n), f"{name(self.n)}-api"):
+            self.say(f"HARNESS: the emulator was not stopped: {failed}")
+            print(f"instance {self.n}: {failed}", flush=True)
 
 
 # The release each firmware a legacy run ends on must be: this checkout's
@@ -4123,17 +4209,14 @@ def worker(n, todo, lock, cloud=False, room=None, crew=None):
             except Exception as exc:  # noqa: BLE001
                 row = {**sc, "instance": n, "verdict": "HARNESS-ERROR", "error": repr(exc),
                        "trace": traceback.format_exc(), "finished": time.strftime("%Y-%m-%d %H:%M:%S")}
-                sh("docker", "stop", name(n), timeout=120)
                 fault_verdicts.append_row(RESULTS, row)
+                if failed := emulator_harness.stopped_if_it_can(name(n), f"{name(n)}-api"):   # after the row, which it never replaces
+                    print(f"instance {n}: {failed}", flush=True)
             with lock:
                 print(fault_verdicts.batch_line(n, row["verdict"], sc["id"], row.get("notes", {})), flush=True)
-            emulator_stats.fault_run(OUT, family=DEVICE.family, device=DEVICE.key, scenario=sc, verdict=row["verdict"],
-                                     tries=row.get("runs"), seconds=round(time.time() - started),
-                                     cloud=cloud_of(sc), workers=WORKERS, rerun=sc["id"] in EARLIER,
-                                     outcomes=fault_verdicts.run_outcomes(EMU / f"state-{n}" / "work/captures",
-                                                                          started),
-                                     error=row.get("error"),
-                                     starved=row.get("notes", {}).get("memory", {}).get("starved"))
+            fault_verdicts.fault_stats(OUT, family=DEVICE.family, device=DEVICE.key, sc=sc, row=row, started=started,
+                                       captures=EMU / f"state-{n}" / "work/captures", cloud=cloud_of(sc),
+                                       workers=WORKERS, rerun=sc["id"] in EARLIER)
             TUNER.finished(row, log, started)
 
 
@@ -4228,7 +4311,8 @@ def batch(ids_file=None):
         if t.ident is not None:   # started
             t.join()
     stop_log.set()
-    print(emulator_stats.send(OUT), flush=True)
+    # Sending is after every result: said where it fails, and the batch still reports.
+    emulator_harness.cleaned_up(print, lambda: print(emulator_stats.send(OUT), flush=True))
     report()
     crew.end()
 
@@ -4357,15 +4441,16 @@ def make_start(save, args, stop_after=None):
     if stop_after:
         threading.Thread(target=stopped_after, args=(stop_after, sc, since, stopped), daemon=True).start()
     stub = ["--stub-cloud"] if STUB_CLOUD else []
-    with open(log, "w", encoding="utf-8") as out:
-        # A conversion: no readout to send, so no API beside it (--no-api).
-        # The device's product as every scenario's run has it (Scenario.run_tool).
-        env = dict(os.environ, AUTOFLASH_EMU_STUB_PRODUCT_MODEL=device_product()) if STUB_CLOUD else None
-        subprocess.call([unattended, f"--instance={n}", f"--device={MAC}", f"--save={saved(save)}", "--no-api",
-                         *stub, *args], stdout=out, stderr=subprocess.STDOUT, env=env)
-    monitor.stop.set()
-    device_internet(n, False)
-    CLOUD.release(n)
+    try:
+        with open(log, "w", encoding="utf-8") as out:
+            # A conversion: no readout to send, so no API beside it (--no-api).
+            # The device's product as every scenario's run has it (Scenario.run_tool).
+            env = dict(os.environ, AUTOFLASH_EMU_STUB_PRODUCT_MODEL=device_product()) if STUB_CLOUD else None
+            subprocess.call([unattended, f"--instance={n}", f"--device={MAC}", f"--save={saved(save)}",
+                             "--no-api", *stub, *args], stdout=out, stderr=subprocess.STDOUT, env=env)
+    finally:   # a clean-up: each step whatever the one before did, the cloud's turn given back
+        emulator_harness.cleaned_up(sc.say, monitor.stop.set, lambda: device_internet(n, False, quick=True),
+                                    lambda: CLOUD.release(n))
     kept = EMU / "saved" / saved(save)
     if not prepared(log.read_text(encoding="utf-8", errors="replace"), stop_after, stopped.is_set()):
         # Not the device it should be: none rather than one every scenario

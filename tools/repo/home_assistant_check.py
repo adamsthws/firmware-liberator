@@ -53,7 +53,7 @@ sys.path.insert(0, str(ROOT))
 
 from tools.autoflash import kinds, records  # noqa: E402
 from tools.autoflash import names as device_names  # noqa: E402
-from tools.repo import emulator_cap  # noqa: E402
+from tools.repo import emulator_cap, emulator_harness  # noqa: E402
 
 # The Home Assistant release the check runs, the one devices/*/esphome.md name
 # as tried: moved on by hand, with them, when a newer one is tried. The
@@ -553,8 +553,10 @@ class Beken:
         return path.read_text(encoding="utf-8", errors="replace")
 
     def stop(self) -> None:
-        self.instance.stop()
-        docker("network", "rm", self.network, check=False)
+        """Both a clean-up, said where it fails: it runs in a finally, and an emulator
+        that cannot be stopped (Docker silent) must not replace the check's result."""
+        emulator_harness.cleaned_up(print, self.instance.stop,
+                                    lambda: docker("network", "rm", self.network, check=False))
 
 
 EMULATORS = {"espressif": Espressif, "beken": Beken}

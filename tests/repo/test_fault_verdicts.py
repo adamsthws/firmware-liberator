@@ -1586,5 +1586,43 @@ class FaultsJudgedAlikeTests(unittest.TestCase):
                          fault_verdicts.CONFIRMS)
 
 
+class FaultStatsTests(unittest.TestCase):
+    """The emulator stats of a scenario that has its row, for both suites."""
+
+    def made(self, row):
+        with mock.patch.object(fault_verdicts.emulator_stats, "fault_run") as run, \
+                mock.patch.object(fault_verdicts, "run_outcomes", return_value=["outcome"]) as outcomes:
+            fault_verdicts.fault_stats(Path("out"), family="espressif", device="s60", sc={"id": "x"}, row=row,
+                                       started=time.time() - 5, captures=Path("c"), cloud="stub", workers=2,
+                                       rerun=True)
+        return run, outcomes
+
+    def test_a_rows_verdict_runs_error_and_memory_starving_are_its_stats(self):
+        run, outcomes = self.made({"verdict": "HARNESS-ERROR", "runs": 2, "error": "OSError('disk')",
+                                   "notes": {"memory": {"starved": True}}})
+        outcomes.assert_called_once()
+        self.assertEqual(run.call_args.args, (Path("out"),))
+        kwargs = run.call_args.kwargs
+        self.assertEqual((kwargs["verdict"], kwargs["tries"], kwargs["error"], kwargs["starved"], kwargs["outcomes"]),
+                         ("HARNESS-ERROR", 2, "OSError('disk')", True, ["outcome"]))
+        self.assertEqual((kwargs["cloud"], kwargs["workers"], kwargs["rerun"], kwargs["scenario"]),
+                         ("stub", 2, True, {"id": "x"}))
+        self.assertIn(kwargs["seconds"], (5, 6))
+
+    def test_an_error_kept_only_in_the_notes_is_the_stats_too(self):
+        run, _ = self.made({"verdict": "ERROR", "notes": {"error": "KeyError('a')"}})
+        self.assertEqual(run.call_args.kwargs["error"], "KeyError('a')")
+        self.assertFalse(run.call_args.kwargs["starved"])
+
+    def test_stats_that_cannot_be_made_are_said_and_never_raised(self):
+        with mock.patch.object(fault_verdicts.emulator_stats, "fault_run", side_effect=OSError("full")), \
+                mock.patch.object(fault_verdicts, "run_outcomes", return_value=[]), \
+                mock.patch("builtins.print") as said:
+            fault_verdicts.fault_stats(Path("out"), family="beken", device="s61", sc={"id": "x"},
+                                       row={"verdict": "PASS"}, started=0, captures=Path("c"), cloud="stub",
+                                       workers=1, rerun=False)
+        self.assertIn("full", str(said.call_args))
+
+
 if __name__ == "__main__":
     unittest.main()

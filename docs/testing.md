@@ -1462,6 +1462,43 @@ tool's runs and scripts under it - with TERM, then KILL after a minute (all
 its groups wait together); a `run` waiting for it then returns its exit, 143
 after TERM.
 
+A call to Docker the suites make about an emulator's container (stops and
+removals, reads of its files, the connections and addresses of its device, its
+way to the internet) is given 60 seconds, and 10 seconds (`emulator_harness.QUICK`) in a clean-up, whose reads are
+one try each; a stop, its removal, and any other read of a file in it are tried three times; one stop (of the
+emulator and its API together) is given its grace for each container and two
+Docker timeouts besides, in all, with its tries and polls. The Beken suite's calls that bring
+a fault on the computer's container (its network disconnects,
+pauses, kills, `pkill`, commands run in the computer) go through the same bounded
+call, and an answer that never comes is a Docker failure in a step of the scenario's
+own. The Espressif cloud's turn, kept while it is not known whether the
+device fetches (Docker not saying), is kept for `TURN_IDLE` (a minute) of that in a row, then
+taken for idle and freed, the batch's log saying so (not where the device's connections cannot
+be read at all: such a turn is never freed for fetching nothing, and ends at its longest, `HOLD_AT_MOST`);
+the turn's loop reads quickly (one
+try of each read, 10 seconds each, `emulator_harness.QUICK`: the connections' two - the file, then the
+netlink dump - and the addresses' two, so a look takes 40 seconds at most, the addresses left unread
+where the connections were not), so Docker not answering does not hold a look for minutes.
+
+A Docker failure ends a scenario in one of three ways: before
+its emulator starts (a stop or a removal of the last one's that cannot be told),
+and in a step of its own (stopping the emulator for LOSTAPP, where the device is,
+the memory events), it is a HARNESS-ERROR that the worker's catch-all records
+before any result is written; in the read that judges it, it is unknown and the
+scenario a HARNESS-ERROR too; and in a clean-up after the result is written or
+at the end of a step (a stop, a removal, the device's way to the internet shut,
+the cloud's turn given back) it is said and goes no further, each step of the
+clean-up made whatever the one before did.
+
+Not every path obeys that yet: the Espressif suite's injector and `when_marked`
+threads still make raw `ex()` and `sh()` calls, the person's helper thread (a Docker
+failure at a join or home ends it unheard, and the scenario is judged as if none were asked),
+the Beken `ApplyCut` thread (which cuts the device's power as an apply goes) ends on a failing
+power cut, the Beken `Instance.start()` and
+`inject()` handle a failing `beken-emu.sh` as they did, and the `DeviceMonitor`
+retries whatever fails for ever. A Docker failure there is not yet a HARNESS-ERROR
+by the rule above.
+
 A Beken `prep` takes the device by its kind's key, the S61 from its public
 dump when none is given; another kind starts from the flash
 `tools/repo/emulator_check.py KEY` rebuilds in the tree (`BEKEN_REBUILT` in

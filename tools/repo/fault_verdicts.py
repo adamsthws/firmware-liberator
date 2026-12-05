@@ -25,7 +25,7 @@ from tools.autoflash import hostsys, kinds, output, report, report_upload
 from tools.autoflash import names as device_names
 from tools.espressif.emulator import board as espressif_board
 from tools.ewelink.stub_cloud import handshake_log
-from tools.repo import unattended_run
+from tools.repo import emulator_harness, emulator_stats, unattended_run
 
 
 def run_outcomes(captures: Path, since: float) -> list[dict]:
@@ -812,6 +812,21 @@ def done(row: dict) -> bool:
     """Whether a batch takes a results row's scenario as done (DONE), its
     fault brought at its point (POINTS)."""
     return verdict(row) in DONE and bool(row.get(POINTS))
+
+
+def fault_stats(folder: Path, *, family: str, device: str, sc: dict, row: dict, started: float, captures: Path,
+                cloud: str, workers: int | None, rerun: bool) -> None:
+    """The emulator stats of a scenario that has its row, by both suites alike:
+    its runs' outcomes read from `captures`, its error and whether memory
+    starved it as its row has them. Said where they cannot be made, never in
+    the way of the next scenario."""
+    notes = row.get("notes", {})
+    emulator_harness.cleaned_up(print, lambda: emulator_stats.fault_run(
+        folder, family=family, device=device, scenario=sc, verdict=row["verdict"], tries=row.get("runs"),
+        seconds=round(time.time() - started), cloud=cloud, workers=workers, rerun=rerun,
+        outcomes=run_outcomes(captures, started), error=row.get("error") or notes.get("error"),
+        starved=notes.get("memory", {}).get("starved")))
+
 
 # Every suite's verdicts from best to worst, a rank of equals each, for
 # comparing one scenario's verdicts on two runs of a suite (fault_compare.py,

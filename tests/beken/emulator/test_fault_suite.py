@@ -4,6 +4,7 @@ import dataclasses
 import io
 import itertools
 import json
+import subprocess
 import tempfile
 import threading
 import time
@@ -572,6 +573,44 @@ class BatchResultTests(unittest.TestCase):
         patcher = mock.patch.object(fault_suite.emulator_instances, "running", return_value=set())
         patcher.start()
         self.addCleanup(patcher.stop)
+
+    def one_scenario(self, run_scenario, finish=None, send=lambda *a: ""):
+        """A batch of one scenario on one emulator, as `run_scenario` goes: what
+        it recorded and printed."""
+        rows = [{"id": "a", "route": "sonoff>openbeken", "step": "B2", "fault": "deviceoff", "arg": 1}]
+        with mock.patch.object(fault_suite, "scenarios", return_value=rows), \
+                mock.patch.object(fault_suite.fault_verdicts, "latest", return_value={}), \
+                mock.patch.object(fault_suite, "Instance") as instance, mock.patch.object(fault_suite, "record") as record, \
+                mock.patch.object(fault_suite, "run_scenario", side_effect=run_scenario), \
+                mock.patch.dict(fault_suite.os.environ, {"AUTOFLASH_BEKEN_EMU_WORKERS": "1"}), \
+                mock.patch.object(fault_suite.scenario_times, "times", return_value={}), \
+                mock.patch.object(fault_suite.cpu_load, "wait_for_room"), mock.patch("builtins.print") as printed, \
+                tempfile.TemporaryDirectory() as out, mock.patch.object(fault_suite, "OUT", Path(out)), \
+                mock.patch.object(fault_suite.emulator_cap, "take", return_value=[81]), \
+                mock.patch.object(fault_suite.emulator_stats, "began"), mock.patch.object(fault_suite.emulator_stats, "fault_run"), \
+                mock.patch.object(fault_suite.emulator_stats, "send", side_effect=send):   # nothing real: no claim, no stats
+            instance.return_value.finish.side_effect = finish
+            instance.return_value.state = Path(out)
+            fault_suite.batch(first=81)
+        return record, printed
+
+    def test_a_scenario_whose_last_emulator_could_not_be_stopped_is_a_harness_error_not_an_error(self):
+        silent = fault_suite.emulator_harness.DockerSilent("Docker did not answer stopping x")
+        record, _ = self.one_scenario(silent)
+        self.assertEqual(record.call_args.args[1]["verdict"], "HARNESS-ERROR")
+
+    def test_an_emulator_that_cannot_be_stopped_at_the_end_is_said_and_never_kills_the_worker(self):
+        silent = fault_suite.emulator_harness.DockerSilent("Docker did not answer stopping x")
+        record, printed = self.one_scenario([{"verdict": "PASS"}], finish=silent)
+        self.assertEqual(record.call_args.args[1]["verdict"], "PASS")
+        self.assertTrue(any("did not answer stopping" in str(call.args) for call in printed.call_args_list))
+
+    def test_stats_that_cannot_be_sent_are_said_and_the_batch_still_ends(self):
+        def fails(*args):
+            raise OSError("no network")
+        record, printed = self.one_scenario([{"verdict": "PASS"}], send=fails)
+        self.assertEqual(record.call_args.args[1]["verdict"], "PASS")
+        self.assertTrue(any("clean-up failed" in str(call.args) for call in printed.call_args_list))
 
     def test_a_batch_has_passed_only_when_every_scenario_has(self):
         from unittest import mock
@@ -1369,13 +1408,19 @@ class LeaseTests(unittest.TestCase):
     def lease(self, leases, log):
         instance = fault_suite.Instance.__new__(fault_suite.Instance)
         instance.device = "a-device"
-        answers = {"leases": SimpleNamespace(stdout=leases), "dnsmasq.log": SimpleNamespace(stdout=log)}
-        with mock.patch.object(fault_suite.subprocess, "run",
-                               side_effect=lambda cmd, **_: answers[cmd[-1].rsplit("/", 1)[-1]]):
+        files = {"leases": leases, "dnsmasq.log": log}
+        with mock.patch.object(fault_suite.emulator_harness, "container_file",
+                               side_effect=lambda container, path: files[path.rsplit("/", 1)[-1]]):
             return instance.lease()
 
     def test_the_lease_where_there_is_one(self):
         self.assertEqual(self.lease("1 12:34:56:ab:cd:ef 198.18.61.52 esphome-abcdef *\n", ""), "198.18.61.52")
+
+    def test_where_docker_did_not_say_the_address_is_not_known_never_taken_for_none(self):
+        # Not "no lease": the device is not known to be away.
+        for leases, log in ((None, ""), ("1 x 198.18.61.52 y *\n", None)):
+            with self.subTest(leases=leases, log=log), self.assertRaises(fault_suite.emulator_harness.DockerSilent):
+                self.lease(leases, log)
 
     def test_the_last_address_given_where_it_was_released(self):
         log = ("dnsmasq-dhcp[33]: 1 DHCPACK(br0) 198.18.61.50 12:34:56:ab:cd:ef openbeken-abcdef\n"
@@ -1383,6 +1428,42 @@ class LeaseTests(unittest.TestCase):
                "dnsmasq-dhcp[33]: 3 DHCPRELEASE(br0) 198.18.61.51 12:34:56:ab:cd:ef\n")
         self.assertEqual(self.lease("", log), "198.18.61.51")
         self.assertIsNone(self.lease("", ""))
+
+
+class BoundedDockerTests(unittest.TestCase):
+    """The calls that bring a fault on the computer's container go through the
+    harness's bounded one: no answer is a DockerSilent - a HARNESS-ERROR in the
+    scenario's own step - never a hang, and never a fault taken as brought."""
+
+    def run_docker(self, **answer):
+        return mock.patch.object(fault_suite.emulator_harness.subprocess, "run", **answer)
+
+    def test_a_command_that_starts_a_fault_is_bounded_and_noted_where_docker_refuses_it(self):
+        notes = {}
+        with self.run_docker(return_value=SimpleNamespace(returncode=1, stdout="", stderr="no")) as run:
+            fault_suite.must(notes, "kill", "a-computer")
+        self.assertEqual(run.call_args.kwargs["timeout"], fault_suite.emulator_harness.DOCKER_TIMEOUT)
+        self.assertEqual(notes, {"not_applied": ["docker kill a-computer"]})
+
+    def test_one_that_docker_does_not_answer_raises_and_is_no_fault_brought(self):
+        timed_out = subprocess.TimeoutExpired("docker", 60)
+        instance = SimpleNamespace(computer="a-computer", network="a-net")
+        for call in (lambda: fault_suite.must({}, "network", "disconnect", "a-net", "a-computer"),
+                     lambda: fault_suite.computer_address(instance, {}),
+                     lambda: fault_suite.computer_back(instance, "10.0.0.2", {}),
+                     lambda: fault_suite.signal_tool(instance, "INT", {}),
+                     lambda: fault_suite.as_you(instance, "true"),
+                     lambda: fault_suite.as_root(instance, "true")):
+            with self.subTest(call=call), self.run_docker(side_effect=timed_out), \
+                    self.assertRaises(fault_suite.emulator_harness.DockerSilent):
+                call()
+
+    def test_the_run_of_a_second_window_that_docker_never_answered_is_not_an_empty_answer(self):
+        timed_out = subprocess.TimeoutExpired("docker", 200)
+        notes = {}
+        with self.run_docker(side_effect=timed_out), self.assertRaises(fault_suite.emulator_harness.DockerSilent):
+            fault_suite.second_run(SimpleNamespace(computer="a-computer"), "esphome", notes)
+        self.assertNotIn("second_refused", notes)
 
 
 class PersonTests(unittest.TestCase):
@@ -1609,6 +1690,34 @@ class FaultAppliedTests(unittest.TestCase):
 
     def test_a_computer_still_running_and_not_brought_back_is_noted(self):
         self.assertTrue(self.outage_ending(computer_running=True)["not_applied"])
+
+    def test_docker_not_answering_whether_the_computer_runs_is_unknown_not_a_fault_unapplied(self):
+        from unittest import mock
+        # Silence taken for "not running" would be "no computer to bring back"; taken for running,
+        # a fault that was not applied. Neither: the scenario is the harness's error.
+        silent = fault_suite.subprocess.TimeoutExpired(["docker", "inspect"], 60)
+        with mock.patch.object(fault_suite.subprocess, "run", side_effect=silent), \
+                self.assertRaises(fault_suite.emulator_harness.DockerSilent):
+            fault_suite.running("a-computer")
+        answers = [SimpleNamespace(returncode=1, stdout="", stderr="no"), silent]
+        notes = {}
+        with mock.patch.object(fault_suite.subprocess, "run", side_effect=answers), \
+                self.assertRaises(fault_suite.emulator_harness.DockerSilent):
+            fault_suite.computer_back(SimpleNamespace(network="n", computer="a-computer"), "198.18.62.2", notes)
+        self.assertNotIn("not_applied", notes)
+
+    def test_a_run_over_its_limit_whose_kill_docker_does_not_answer_is_the_harnesss_error(self):
+        from unittest import mock
+        # Left alive, it would be judged as a run that ended.
+        run = mock.Mock(wait=mock.Mock(side_effect=fault_suite.subprocess.TimeoutExpired("run", 1)))
+        silent = fault_suite.subprocess.TimeoutExpired(["docker", "kill"], 60)
+        with mock.patch.object(fault_suite.subprocess, "run", side_effect=silent), \
+                self.assertRaises(fault_suite.emulator_harness.DockerSilent):
+            fault_suite.finish(run, SimpleNamespace(computer="a-computer"))
+        with mock.patch.object(fault_suite.subprocess, "run",
+                               return_value=SimpleNamespace(returncode=0, stdout="")) as killed:
+            fault_suite.finish(run, SimpleNamespace(computer="a-computer"))
+        self.assertEqual(killed.call_args.args[0], ["docker", "kill", "a-computer"])
 
     def test_an_outage_with_no_address_to_come_back_to_is_not_started(self):
         from unittest import mock
@@ -2156,13 +2265,17 @@ class InstanceTests(unittest.TestCase):
         # next scenario's computer could find it, keeping what it is sent in a
         # state reset() has cleared.
         from unittest import mock
-        with mock.patch.object(fault_suite.subprocess, "run",
-                               return_value=SimpleNamespace(stdout="")) as run:
+        with mock.patch.object(fault_suite.emulator_harness, "stop") as stop, \
+                mock.patch.object(fault_suite.emulator_harness, "remove") as remove:
             fault_suite.Instance(3).stop()
-        self.assertIn(mock.call(["docker", "rm", "-f", "autoflash-beken-emu-3-api"], capture_output=True),
-                      run.call_args_list)
+        stop.assert_called_once_with("autoflash-beken-emu-computer-3", "autoflash-beken-emu-3")
+        remove.assert_called_once_with("autoflash-beken-emu-3-api")
 
-
+    def test_a_stop_docker_did_not_answer_raises_and_the_next_start_is_not_made(self):
+        silent = fault_suite.emulator_harness.DockerSilent("no answer")
+        with mock.patch.object(fault_suite.emulator_harness, "stop", side_effect=silent), \
+                self.assertRaises(fault_suite.emulator_harness.DockerSilent):
+            fault_suite.Instance(3).stop()
 
 class EarlierRecordsTests(unittest.TestCase):
     def test_runs_a_saved_device_came_with_are_not_this_scenarios_once_their_folder_is_renamed(self):

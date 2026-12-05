@@ -159,7 +159,7 @@ from tools.autoflash.routes.beken import images as beken_images  # noqa: E402
 from tools.beken import backup, layouts  # noqa: E402
 from tools.beken.emulator import folders  # noqa: E402
 from tools.ewelink.stub_cloud import accounts  # noqa: E402
-from tools.repo import access_point, batch_workers, cpu_load, disk_space, emulator_cap, emulator_instances, emulator_stats, fault_points, fault_status, fault_verdicts, fault_yield, own_build, prune_captures, saved_starts, scenario_times  # noqa: E402
+from tools.repo import access_point, batch_workers, cpu_load, disk_space, emulator_cap, emulator_harness, emulator_instances, emulator_stats, fault_points, fault_status, fault_verdicts, fault_yield, own_build, prune_captures, saved_starts, scenario_times  # noqa: E402
 from tools.repo.earlier_attempts import keep_earlier  # noqa: E402
 from tools.repo.memory_pressure import MemoryWatch  # noqa: E402
 
@@ -638,27 +638,21 @@ class Instance:
                               timeout=timeout, check=check)
 
     def stop(self) -> None:
+        """The computer's container and the device's stopped, and gone before one
+        of the same name is started again; raises where that cannot be told
+        (emulator_harness.stop): the next is never started over a live one."""
         # Long enough for the device to keep its flash as it stops (device_bekensim.py).
-        for name in (self.computer, self.device):
-            subprocess.run(["docker", "stop", "-t", "30", name], capture_output=True)
+        emulator_harness.stop(self.computer, self.device)
         # The API beside it (beken-emu.sh computer) goes too: its watcher would
         # take it away only after the device has gone, and the next scenario's
         # computer could find it still there, keeping what it is sent in the
         # state reset() is about to clear.
-        subprocess.run(["docker", "rm", "-f", f"{self.device}-api"], capture_output=True)
-        # And gone (--rm), before a container of the same name is started again.
-        for _ in range(30):
-            found = subprocess.run(["docker", "ps", "-aq", "--filter", f"name=^({self.computer}|{self.device})$"],
-                                   capture_output=True, text=True).stdout.strip()
-            if not found:
-                return
-            time.sleep(1)
+        emulator_harness.remove(f"{self.device}-api")
 
     def finish(self) -> None:
         """stop() for good: the device's Docker network removed too, once nothing
         is on it (beken-emu.sh stop, which names it exactly)."""
-        self.stop()
-        self.sh("stop", timeout=120)
+        emulator_harness.cleaned_up(print, self.stop, lambda: self.sh("stop", timeout=120))
 
     def reset(self, start: str) -> None:
         """The device as `start` (sonoff: the dump, untouched; else saved by prep)."""
@@ -714,10 +708,14 @@ class Instance:
     def lease(self) -> str | None:
         """The device's address: its lease, or - released while it goes on
         using the address, as ESPHome does on rejoining after its network was
-        gone - the last its router gave it."""
-        leases = subprocess.run(["docker", "exec", self.device, "cat", "/run/autoflash-beken-emu/leases"],
-                                capture_output=True, text=True).stdout
-        return fault_verdicts.device_address(leases, self.dhcp_log())
+        gone - the last its router gave it. Raises DockerSilent where Docker did
+        not say."""
+        leases = emulator_harness.container_file(self.device, "/run/autoflash-beken-emu/leases")
+        log = emulator_harness.container_file(self.device, "/run/autoflash-beken-emu/dnsmasq.log")
+        if leases is None or log is None:
+            # Docker did not say where it is: not none (a device that is not there), as the Espressif suite's address().
+            raise emulator_harness.DockerSilent(f"Docker did not say where the device in {self.device} is")
+        return fault_verdicts.device_address(leases, log)
 
     def answering(self) -> bool:
         address = self.lease()
@@ -914,15 +912,20 @@ def not_applied(notes: dict, what: str) -> None:
 
 
 def running(container: str) -> bool:
-    return subprocess.run(["docker", "inspect", "-f", "{{.State.Running}}", container],
-                          capture_output=True, text=True).stdout.strip() == "true"
+    """Whether `container` is running. Raises DockerSilent where Docker does not
+    answer: not running is not known then, and a fault is never taken for
+    unapplied (not_applied) on it."""
+    found = emulator_harness.answered("inspect", "-f", "{{.State.Running}}", container)
+    return found.stdout.strip() == "true"
 
 
-def must(notes: dict, *command: str, **options) -> subprocess.CompletedProcess:
-    """A command that starts a fault, or ends one the run needs ended."""
-    done = subprocess.run(command, capture_output=True, text=True, **options)
+def must(notes: dict, *docker: str, timeout: float = emulator_harness.DOCKER_TIMEOUT) -> subprocess.CompletedProcess:
+    """`docker ARGS`, a command that starts a fault, or ends one the run needs
+    ended. Raises DockerSilent (a HARNESS-ERROR, the scenario's own step) where
+    Docker does not answer in `timeout` seconds."""
+    done = emulator_harness.answered(*docker, timeout=timeout)
     if done.returncode:
-        not_applied(notes, " ".join(command[:3]))
+        not_applied(notes, " ".join(("docker", *docker[:2])))
     return done
 
 
@@ -956,9 +959,9 @@ def cut_power(instance: Instance, seconds: float, wait: float = 30) -> bool:
 def computer_address(instance: Instance, notes: dict) -> str:
     """The computer's address on the Wi-Fi, to bring it back on at: "" (noted)
     where it has none."""
-    address = subprocess.run(["docker", "inspect", "-f",
-                              "{{(index .NetworkSettings.Networks \"%s\").IPAddress}}" % instance.network,
-                              instance.computer], capture_output=True, text=True).stdout.strip()
+    address = emulator_harness.answered(
+        "inspect", "-f", "{{(index .NetworkSettings.Networks \"%s\").IPAddress}}" % instance.network,
+        instance.computer).stdout.strip()
     notes["outage_address"] = address
     if not address:
         not_applied(notes, "the computer's address on the Wi-Fi")
@@ -968,8 +971,7 @@ def computer_address(instance: Instance, notes: dict) -> str:
 def computer_back(instance: Instance, address: str, notes: dict) -> None:
     """The computer back on the Wi-Fi. A run may end while it is off: then
     there is no computer to bring back, and the fault still happened."""
-    back = subprocess.run(["docker", "network", "connect", "--ip", address, instance.network, instance.computer],
-                          capture_output=True, text=True)
+    back = emulator_harness.answered("network", "connect", "--ip", address, instance.network, instance.computer)
     if back.returncode and running(instance.computer):
         not_applied(notes, "docker network connect")
 
@@ -983,24 +985,24 @@ TOOL = "tools/autoflash/cli.py"
 def signal_tool(instance: Instance, sig: str, notes: dict, required: bool = True) -> None:
     """`sig` to the run; `required` false for one it may have ended already
     (the second Ctrl-C of two)."""
-    done = subprocess.run(["docker", "exec", instance.computer, "pkill", f"-{sig}", "-f", TOOL],
-                          capture_output=True, text=True)
+    done = emulator_harness.answered("exec", instance.computer, "pkill", f"-{sig}", "-f", TOOL)
     if done.returncode and required:
         not_applied(notes, f"{sig} to the run")
 
 
 def as_you(instance: Instance, *command: str, timeout: float = 60) -> subprocess.CompletedProcess:
     """`command` on the computer as your user, in its copy of the checkout, as
-    the run there is (computer.sh): the stub's CA trusted."""
-    return subprocess.run(["docker", "exec", "-u", f"{os.getuid()}:{os.getgid()}", "-w", "/work",
-                           "-e", "HOME=/tmp", "-e", "SSL_CERT_FILE=/tmp/ca-bundle.pem", instance.computer,
-                           *command], capture_output=True, text=True, timeout=timeout)
+    the run there is (computer.sh): the stub's CA trusted. Raises DockerSilent
+    where Docker does not answer in `timeout` seconds."""
+    return emulator_harness.answered("exec", "-u", f"{os.getuid()}:{os.getgid()}", "-w", "/work",
+                                     "-e", "HOME=/tmp", "-e", "SSL_CERT_FILE=/tmp/ca-bundle.pem", instance.computer,
+                                     *command, timeout=timeout)
 
 
 def as_root(instance: Instance, script: str, timeout: float = 60) -> subprocess.CompletedProcess:
-    """A shell `script` on the computer as its root, who may change its network."""
-    return subprocess.run(["docker", "exec", "-u", "0", instance.computer, "sh", "-c", script],
-                          capture_output=True, text=True, timeout=timeout)
+    """A shell `script` on the computer as its root, who may change its network.
+    Raises DockerSilent where Docker does not answer in `timeout` seconds."""
+    return emulator_harness.answered("exec", "-u", "0", instance.computer, "sh", "-c", script, timeout=timeout)
 
 
 # One packet in ten lost on the computer's Wi-Fi each way, and the rest
@@ -1041,12 +1043,9 @@ def second_run(instance: Instance, target: str, notes: dict) -> None:
     """A second window, the same command, while the run works: it must be
     refused (runs.py), the first left be."""
     command = (["readout"] if target in READOUTS else ["run", "--firmware", target])
-    try:
-        done = as_you(instance, "timeout", "150", "python", TOOL, *command, "--unattended",
-                      "--env-file", "captures/tool.env", timeout=200)
-        said = re.sub(r"\s+", " ", re.sub(r"\x1b\[[0-9;]*m", "", done.stdout + done.stderr))
-    except subprocess.TimeoutExpired:
-        said = ""
+    done = as_you(instance, "timeout", "150", "python", TOOL, *command, "--unattended",
+                  "--env-file", "captures/tool.env", timeout=200)   # the run's own `timeout` ends first
+    said = re.sub(r"\s+", " ", re.sub(r"\x1b\[[0-9;]*m", "", done.stdout + done.stderr))
     notes["second_refused"] = "another run is converting this device" in said
     notes["second_said"] = said[-300:]
 
@@ -1068,8 +1067,7 @@ def countdown(instance: Instance, notes: dict) -> None:
 def fill_disk(instance: Instance, notes: dict) -> None:
     """The run's files held to DISKFULL_LIMIT bytes for a minute, as a disk
     filling: as your user, whose soft limit it is, so it can be lifted."""
-    pid = subprocess.run(["docker", "exec", instance.computer, "pgrep", "-o", "-f", TOOL],
-                         capture_output=True, text=True).stdout.strip()
+    pid = emulator_harness.answered("exec", instance.computer, "pgrep", "-o", "-f", TOOL).stdout.strip()
     if not pid or as_you(instance, "prlimit", f"--pid={pid}", f"--fsize={DISKFULL_LIMIT}:").returncode:
         not_applied(notes, "the run's file size limited")
         return
@@ -1108,7 +1106,7 @@ def inject(instance: Instance, fault: str, arg, notes: dict, target: str = "",
             instance.router("off")
         except subprocess.CalledProcessError:
             not_applied(notes, "the router switched off")
-        must(notes, "docker", "network", "disconnect", instance.network, instance.computer)
+        must(notes, "network", "disconnect", instance.network, instance.computer)
         time.sleep(arg)
         try:
             instance.router("on")
@@ -1121,12 +1119,12 @@ def inject(instance: Instance, fault: str, arg, notes: dict, target: str = "",
         address = computer_address(instance, notes)
         if not address:
             return
-        must(notes, "docker", "network", "disconnect", instance.network, instance.computer)
+        must(notes, "network", "disconnect", instance.network, instance.computer)
         if fault == "sleep":
-            must(notes, "docker", "pause", instance.computer)
+            must(notes, "pause", instance.computer)
         time.sleep(arg)
         if fault == "sleep":
-            must(notes, "docker", "unpause", instance.computer)
+            must(notes, "unpause", instance.computer)
         computer_back(instance, address, notes)
     elif fault == "weak":
         if as_root(instance, WEAK_ON).returncode:
@@ -1175,9 +1173,9 @@ def inject(instance: Instance, fault: str, arg, notes: dict, target: str = "",
         except subprocess.CalledProcessError:
             not_applied(notes, "the router switched off and on")
     elif fault == "crash":
-        must(notes, "docker", "kill", instance.computer)
+        must(notes, "kill", instance.computer)
     elif fault == "ctrlc":
-        must(notes, "docker", "kill", "--signal", "INT", instance.computer)
+        must(notes, "kill", "--signal", "INT", instance.computer)
 
 
 def recover(instance: Instance, target: str, notes: dict) -> None:
@@ -1239,7 +1237,7 @@ def readdress(instance: Instance, notes: dict) -> None:
     """The router forgets the device's address and gives it another when it next asks."""
     address = instance.lease() or ""
     last = int(address.rsplit(".", 1)[1]) if address else 50
-    must(notes, "docker", "exec", instance.device, "/run/autoflash-beken-emu/router", "55" if last < 55 else "50", timeout=60)
+    must(notes, "exec", instance.device, "/run/autoflash-beken-emu/router", "55" if last < 55 else "50", timeout=60)
     notes["moved_from"] = address
 
 
@@ -1266,10 +1264,13 @@ def handling_verdict(sc: dict, notes: dict, ok: bool, runs: int, texts: Callable
 
 
 def finish(run: subprocess.Popen, instance: Instance) -> None:
+    """The run waited for; one over RUN_LIMIT has its computer killed. Raises
+    DockerSilent where Docker does not answer the kill: a run left alive is
+    never judged."""
     try:
         run.wait(timeout=RUN_LIMIT)
     except subprocess.TimeoutExpired:
-        subprocess.run(["docker", "kill", instance.computer], capture_output=True)
+        emulator_harness.answered("kill", instance.computer)
 
 
 # Every saved device prep and prep-update make (start_of's), before saved() keys them.
@@ -2203,6 +2204,10 @@ def batch(ids_file: str | None = None, first: int = 1) -> None:
                         started = time.time()
                         try:
                             outcome = run_scenario(instance, sc)
+                        except emulator_harness.DockerSilent as exc:
+                            # As the Espressif suite: Docker would not say a container was stopped or
+                            # gone (the last scenario's, before this one began), which is no result of the scenario's.
+                            outcome = dict(verdict="HARNESS-ERROR", notes={"error": repr(exc), "trace": traceback.format_exc()})
                         except Exception as exc:  # noqa: BLE001 - one scenario's failure is recorded, not the batch's
                             # Where it was raised too, as the Espressif suite keeps it: the error alone
                             # (a FileNotFoundError, say) does not tell which file.
@@ -2212,18 +2217,14 @@ def batch(ids_file: str | None = None, first: int = 1) -> None:
                             print(fault_verdicts.batch_line(n, outcome["verdict"], sc["id"], outcome.get("notes", {})),
                                   flush=True)
                         # The device's eWeLink is always the local stub (ACCOUNT).
-                        emulator_stats.fault_run(OUT, family=STATS_DEVICE.family, device=STATS_DEVICE.key, scenario=sc,
-                                                 verdict=outcome["verdict"], tries=outcome.get("runs"),
-                                                 seconds=round(time.time() - started), cloud="stub", workers=count,
-                                                 rerun=sc["id"] in earlier,
-                                                 outcomes=fault_verdicts.run_outcomes(instance.state / "work/captures",
-                                                                                      started),
-                                                 error=outcome.get("notes", {}).get("error"),
-                                                 starved=outcome.get("notes", {}).get("memory", {}).get("starved"))
-                    finally:
-                        instance.stop()
-        finally:
-            instance.finish()   # an emulator never left running
+                        fault_verdicts.fault_stats(OUT, family=STATS_DEVICE.family, device=STATS_DEVICE.key, sc=sc,
+                                                   row=outcome, started=started,
+                                                   captures=instance.state / "work/captures", cloud="stub",
+                                                   workers=count, rerun=sc["id"] in earlier)
+                    finally:   # a clean-up, said where it fails
+                        emulator_harness.cleaned_up(print, instance.stop)
+        finally:   # an emulator never left running: a clean-up, said where it fails
+            emulator_harness.cleaned_up(print, instance.finish)
 
     emulator_stats.began(OUT, family=STATS_DEVICE.family, suite="fault", device=STATS_DEVICE.key, total=len(every),
                          planned=todo.qsize(), cloud="stub", workers=count,
@@ -2231,7 +2232,8 @@ def batch(ids_file: str | None = None, first: int = 1) -> None:
     for n in numbers:
         workers.add(work, n).start()
     workers.join()
-    print(emulator_stats.send(OUT), flush=True)
+    # Sending is after every result: said where it fails, and the batch still ends.
+    emulator_harness.cleaned_up(print, lambda: print(emulator_stats.send(OUT), flush=True))
     workers.end()
 
 
@@ -2251,7 +2253,7 @@ def prep(first: int = 1) -> None:
         run = instance.tool("esphome", log, new=True)
         if not wait_for_step(instance, "B4", run):
             raise SystemExit(f"the device did not start the installer: see {log}")
-        subprocess.run(["docker", "kill", instance.computer], capture_output=True)
+        emulator_harness.answered("kill", instance.computer)   # no answer: the run lives on, never saved
         save(instance, "installer")
         instance.reset("sonoff")
         if not instance.start("sonoff"):
@@ -2270,8 +2272,8 @@ def prep(first: int = 1) -> None:
                 raise SystemExit(f"the device was not converted to {target}: see {log}")
             save(instance, target)
             instance.start(target)
-    finally:
-        instance.finish()
+    finally:   # a clean-up, once: said where it fails, never in the way of what raised
+        emulator_harness.cleaned_up(print, instance.finish)
     prune_captures.suggest()
 
 
@@ -2318,12 +2320,11 @@ def remove_earlier_network(n: int) -> None:
     still in use is left as it is."""
     network = EARLIER_NETWORK.format(n=n)
     for look in range(EARLIER_NETWORK_EMPTY_WITHIN + 1):
-        attached = subprocess.run(["docker", "network", "inspect", "-f", "{{len .Containers}}", network],
-                                  capture_output=True, text=True)
-        if attached.returncode:
-            return   # not there
+        attached = emulator_harness.docker("network", "inspect", "-f", "{{len .Containers}}", network)
+        if attached is None or attached.returncode:
+            return   # not there, or Docker does not say: a clean-up, left as it is
         if attached.stdout.strip() == "0":
-            subprocess.run(["docker", "network", "rm", network], capture_output=True)
+            emulator_harness.docker("network", "rm", network)   # best-effort
             return
         if look < EARLIER_NETWORK_EMPTY_WITHIN:
             time.sleep(1)   # its --rm containers take a moment to go

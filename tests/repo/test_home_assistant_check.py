@@ -168,5 +168,19 @@ class InstanceTests(unittest.TestCase):
             check.main(["beken", "--instance", "101"])
 
 
+class BekenStopTests(unittest.TestCase):
+    def test_an_emulator_that_cannot_be_stopped_is_said_and_never_replaces_the_checks_result(self):
+        # Beken.stop() runs in a finally: a DockerSilent from it would hide what the check found.
+        from tools.repo import emulator_harness
+        beken = check.Beken.__new__(check.Beken)
+        beken.network = "a-network"
+        beken.instance = mock.Mock()
+        beken.instance.stop.side_effect = emulator_harness.DockerSilent("Docker did not answer stopping x")
+        with mock.patch.object(check, "docker") as docker, mock.patch("builtins.print") as printed:
+            beken.stop()
+        docker.assert_called_once_with("network", "rm", "a-network", check=False)   # the next step still ran
+        self.assertIn("did not answer stopping x", str(printed.call_args_list))
+
+
 if __name__ == "__main__":
     unittest.main()
