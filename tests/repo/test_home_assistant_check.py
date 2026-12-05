@@ -8,9 +8,11 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 from tools.autoflash import kinds, records
+from tools.repo import emulator_harness
 from tools.repo import home_assistant_check as check
 
 
@@ -168,10 +170,32 @@ class InstanceTests(unittest.TestCase):
             check.main(["beken", "--instance", "101"])
 
 
+class DockerBoundTests(unittest.TestCase):
+    """No call of the check's own is left to take ten minutes, a clean-up's least."""
+
+    def timeouts(self, call):
+        with mock.patch.object(check.subprocess, "run",
+                               return_value=SimpleNamespace(returncode=0, stdout="", stderr="")) as run:
+            call()
+        return [each.kwargs["timeout"] for each in run.call_args_list]
+
+    def test_a_call_with_no_time_of_its_own_gets_the_harnesss_minute(self):
+        self.assertEqual(self.timeouts(lambda: check.docker("ps")), [emulator_harness.DOCKER_TIMEOUT])
+
+    def test_the_removal_of_containers_and_of_a_network_is_bounded_by_the_harnesss_minute(self):
+        self.assertEqual(self.timeouts(lambda: check.gone("a", "b")), [emulator_harness.DOCKER_TIMEOUT] * 2)
+        self.assertEqual(self.timeouts(lambda: check.docker("network", "rm", "n", check=False)),
+                         [emulator_harness.DOCKER_TIMEOUT])
+
+    def test_a_step_that_needs_longer_still_says_so(self):
+        self.assertEqual(self.timeouts(lambda: check.start_container("x", "image", "net")),
+                         [check.STALE_REMOVAL, 1800])
+        self.assertEqual(check.STALE_REMOVAL, 120)   # the removal of a stale container, as it always was
+
+
 class BekenStopTests(unittest.TestCase):
     def test_an_emulator_that_cannot_be_stopped_is_said_and_never_replaces_the_checks_result(self):
         # Beken.stop() runs in a finally: a DockerSilent from it would hide what the check found.
-        from tools.repo import emulator_harness
         beken = check.Beken.__new__(check.Beken)
         beken.network = "a-network"
         beken.instance = mock.Mock()
@@ -180,6 +204,50 @@ class BekenStopTests(unittest.TestCase):
             beken.stop()
         docker.assert_called_once_with("network", "rm", "a-network", check=False)   # the next step still ran
         self.assertIn("did not answer stopping x", str(printed.call_args_list))
+
+
+class LeaveTests(unittest.TestCase):
+    """The check's clean-up goes through the harness's bounded Docker calls and
+    never replaces its result."""
+
+    def made(self, out):
+        made = check.Check.__new__(check.Check)
+        made.out, made.ha_name, made.builder_name = Path(out), "ha-x", "builder-x"
+        made.ha = mock.Mock()
+        made.emulator = mock.Mock()
+        return made
+
+    def test_logs_that_docker_does_not_give_are_said_and_the_rest_of_the_clean_up_goes_on(self):
+        with tempfile.TemporaryDirectory() as out, mock.patch.object(check, "gone") as gone, \
+                mock.patch.object(emulator_harness, "docker", return_value=None) as docker, \
+                mock.patch("builtins.print") as printed:
+            made = self.made(out)
+            made.leave()
+        self.assertEqual([call.args[:2] for call in docker.call_args_list], [("logs", "ha-x"), ("logs", "builder-x")])
+        self.assertEqual({call.kwargs["timeout"] for call in docker.call_args_list}, {emulator_harness.DOCKER_TIMEOUT})   # a long log is long to read
+        self.assertIn("did not answer", str(printed.call_args_list))
+        made.ha.close.assert_called_once()
+        gone.assert_called_once_with("ha-x", "builder-x")
+        made.emulator.stop.assert_called_once()
+
+    def test_a_clean_up_step_that_fails_never_raises_nor_stops_the_next(self):
+        with tempfile.TemporaryDirectory() as out, mock.patch.object(check, "gone", side_effect=OSError("x")), \
+                mock.patch.object(emulator_harness, "docker",
+                                  return_value=SimpleNamespace(stdout="o", stderr="")), \
+                mock.patch("builtins.print"):
+            made = self.made(out)
+            made.leave()
+            self.assertEqual((Path(out) / "ha-x.log").read_text(encoding="utf-8"), "o")
+        made.emulator.stop.assert_called_once()
+
+    def test_the_image_look_is_bounded_and_a_silent_docker_means_not_pulled(self):
+        made = self.made("/nonexistent")
+        made.emulator = mock.Mock(start=mock.Mock(side_effect=RuntimeError("stop here")))
+        with mock.patch.object(emulator_harness, "docker", return_value=None) as docker, \
+                mock.patch.object(check, "free_disk", return_value=check.FREE_DISK_GB + 1):
+            with self.assertRaises(RuntimeError):
+                made.started()
+        docker.assert_called_once_with("image", "inspect", check.HOME_ASSISTANT)
 
 
 if __name__ == "__main__":

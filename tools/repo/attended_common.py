@@ -11,8 +11,11 @@ from __future__ import annotations
 import json
 import re
 import subprocess
+import sys
 from pathlib import Path
 from typing import IO, Any
+
+from tools.repo import emulator_harness
 
 ROOT = Path(__file__).resolve().parents[2]
 RESULTS = ROOT / "captures/emulation/attended"
@@ -21,11 +24,6 @@ SIZE = (100, 40)
 # How long a run may take, where its scenario says nothing (`minutes`):
 # unattended_run.py --timeout. An `again` says its own, or takes this.
 MINUTES = 30
-# How long an emulator's container is given to stop before it is killed: the
-# Beken emulator's device keeps its flash as it stops (device_bekensim.py),
-# which the Beken fault suite gives 30 s too; the Espressif emulator's QEMU
-# writes its flash file as it goes, so loses nothing to the wait.
-STOP_GRACE = 30
 
 
 def size(run: dict[str, Any]) -> str:
@@ -77,11 +75,34 @@ def run_logged(command: list[str], log: IO[str], environment: dict[str, str]) ->
     return (int(found.group(1)) if found else out.returncode), out.stdout
 
 
-def docker(*args: str, check: bool = False) -> subprocess.CompletedProcess:
-    return subprocess.run(["docker", *args], capture_output=True, text=True, check=check)
+# How long a call to Docker that does real work (the tool run in an emulator's
+# container, an upload of an hour's ESPHome build) may take, where a probe has
+# the harness's 60 seconds.
+WORK_TIMEOUT = 3600.0
+
+
+def docker(*args: str, check: bool = False,
+           timeout: float = emulator_harness.DOCKER_TIMEOUT) -> subprocess.CompletedProcess:
+    """emulator_harness.answered(), whose call has a timeout - a probe's, or the
+    `timeout` of a call that does real work (WORK_TIMEOUT): Docker not answering
+    is an error (DockerSilent) here, not a hang, and Docker not installed is
+    the OSError it was."""
+    try:
+        done = emulator_harness.answered(*args, timeout=timeout)
+    except emulator_harness.DockerSilent:
+        if timeout < WORK_TIMEOUT:
+            raise
+        # Real work that ran over its time, not a Docker that did not answer.
+        raise emulator_harness.DockerSilent(
+            f"docker {' '.join(args[:3])} ran over {timeout:g} s without ending") from None
+    if check:
+        done.check_returncode()
+    return done
 
 
 def stop(*containers: str) -> None:
-    """Each container stopped, given STOP_GRACE to."""
-    for container in containers:
-        docker("stop", "-t", str(STOP_GRACE), container)
+    """Each container stopped, given emulator_harness.STOP_GRACE to, and gone;
+    a stop that cannot be made is said, never raised: it comes after a run
+    whose result and recording it must not take with it."""
+    if failed := emulator_harness.stopped_if_it_can(*containers):
+        print(f"attended: {failed}", file=sys.stderr, flush=True)

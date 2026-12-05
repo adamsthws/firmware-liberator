@@ -412,7 +412,9 @@ class Builder:
 
 # -- the containers ------------------------------------------------------------
 
-def docker(*args: str, check: bool = True, timeout: float = 600) -> str:
+def docker(*args: str, check: bool = True, timeout: float = emulator_harness.DOCKER_TIMEOUT) -> str:
+    """`docker ARGS` run, its output; no call is unbounded, and the default is the harness's
+    minute: a step that needs longer (a run's image pull, the toolchain's build) says so."""
     done = subprocess.run(["docker", *args], capture_output=True, text=True, timeout=timeout)
     if check and done.returncode:
         raise RuntimeError(f"docker {' '.join(args[:2])}: {done.stderr.strip()[-400:]}")
@@ -423,15 +425,21 @@ def address_of(container: str, network: str) -> str:
     return docker("inspect", "-f", f'{{{{(index .NetworkSettings.Networks "{network}").IPAddress}}}}', container)
 
 
-def gone(*names: str) -> None:
-    """These containers removed, with their anonymous volumes (a /config each)."""
+# How long the removal of a container left by an earlier check, before a start, is given.
+STALE_REMOVAL = 120
+
+
+def gone(*names: str, timeout: float = emulator_harness.DOCKER_TIMEOUT) -> None:
+    """These containers removed, with their anonymous volumes (a /config each), each given
+    `timeout` seconds: the harness's minute for a clean-up, more where the caller waits."""
     for name in names:
-        docker("rm", "-f", "-v", name, check=False, timeout=120)
+        docker("rm", "-f", "-v", name, check=False, timeout=timeout)
 
 
 def start_container(name: str, image: str, network: str, *options: str, command: tuple[str, ...] = ()) -> None:
-    """A container on `network` ("container:NAME" shares that one's)."""
-    gone(name)
+    """A container on `network` ("container:NAME" shares that one's). One of the name left by
+    an earlier check is removed first, given the two minutes the removal always had."""
+    gone(name, timeout=STALE_REMOVAL)
     docker("run", "-d", "--name", name, "--network", network, "-e", "TZ=UTC", *options, image, *command,
            timeout=1800)
 
@@ -729,21 +737,27 @@ class Check:
     def leave(self) -> None:
         """Nothing of the check's left running, whatever stopped it: the
         containers' logs kept first, as far as there is room for them."""
-        try:
-            for name in (self.ha_name, self.builder_name):
-                logs = subprocess.run(["docker", "logs", name], capture_output=True, text=True)
-                (self.out / f"{name}.log").write_text(logs.stdout + logs.stderr, encoding="utf-8")
-        except OSError as error:
-            print(f"Their logs not kept: {error}", flush=True)
-        finally:
-            if self.ha:
-                self.ha.close()
-            gone(self.ha_name, self.builder_name)
-            self.emulator.stop()
+        emulator_harness.cleaned_up(
+            lambda said: print(said, flush=True),
+            *(lambda name=name: self.keep_log(name) for name in (self.ha_name, self.builder_name)),
+            lambda: self.ha.close() if self.ha else None,
+            lambda: gone(self.ha_name, self.builder_name),
+            self.emulator.stop)
+
+    def keep_log(self, name: str) -> None:
+        """Container `name`'s log kept in the check's folder: a clean-up, so
+        one call of the harness's, bounded (a Docker that does not answer is
+        no log, not a check that never ends), given the harness's minute, as
+        a long log is long to read."""
+        logs = emulator_harness.docker("logs", name, timeout=emulator_harness.DOCKER_TIMEOUT)
+        if logs is None:
+            raise RuntimeError(f"Docker did not answer for {name}'s log")
+        (self.out / f"{name}.log").write_text(logs.stdout + logs.stderr, encoding="utf-8")
 
     def started(self) -> str:
         """The device, Home Assistant onboarded, and the builder, all up."""
-        pulled = subprocess.run(["docker", "image", "inspect", HOME_ASSISTANT], capture_output=True).returncode == 0
+        found = emulator_harness.docker("image", "inspect", HOME_ASSISTANT)
+        pulled = found is not None and found.returncode == 0   # none said: not taken for pulled
         needed, free = (1 if pulled else FREE_DISK_GB), free_disk()
         if free < needed:
             raise Failed(f"{free:.1f} GB free for Docker, under the {needed} GB this check needs")

@@ -148,6 +148,22 @@ class PruneTests(unittest.TestCase):
         self.assertFalse(locked.exists())
 
 
+class DockerAnswerTests(unittest.TestCase):
+    def test_docker_not_installed_or_silent_is_no_answer_and_running_states_cannot_say(self):
+        for failure in (FileNotFoundError("docker"), subprocess.TimeoutExpired("docker", 60)):
+            with self.subTest(failure=failure), \
+                    mock.patch.object(prune.emulator_harness.subprocess, "run", side_effect=failure):
+                self.assertIsNone(prune.docker("ps"))
+                self.assertIsNone(prune.running_states())
+
+    def test_a_docker_that_fails_is_no_answer_and_one_that_answers_is_its_output(self):
+        for code, expected in ((1, None), (0, "autoflash-emu\n")):
+            with self.subTest(code=code), mock.patch.object(
+                    prune.emulator_harness.subprocess, "run",
+                    return_value=subprocess.CompletedProcess([], code, "autoflash-emu\n", "")):
+                self.assertEqual(prune.docker("ps"), expected)
+
+
 class TreeTests(unittest.TestCase):
     """Old checkouts beside this one, as --trees clears them."""
 

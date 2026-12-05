@@ -53,7 +53,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from tools.autoflash.records import BACKUP, CAPTURES, MAC_RE, PARTIAL, folder_name  # noqa: E402
-from tools.repo import emulator_instances  # noqa: E402
+from tools.repo import emulator_harness, emulator_instances  # noqa: E402
 
 # What may go, by its path in captures/, and what it is.
 PRUNABLE = {
@@ -175,10 +175,10 @@ def duplicate(folder: Path) -> bool:
 def docker(*args: str) -> str | None:
     """Docker's answer; None where it is not there or does not answer."""
     try:
-        done = subprocess.run(["docker", *args], capture_output=True, text=True, timeout=60, check=False)
-    except (OSError, subprocess.TimeoutExpired):
+        done = emulator_harness.docker(*args)
+    except OSError:   # Docker not installed: nothing running
         return None
-    return None if done.returncode else done.stdout
+    return None if done is None or done.returncode else done.stdout
 
 
 def running_states() -> set[Path] | None:

@@ -11,7 +11,7 @@ from unittest import mock
 from tools.beken.emulator import attended_engine as engine
 from tools.beken.emulator import fault_suite as beken_suite
 from tools.autoflash import kinds
-from tools.repo import attended_common, attended_suite, saved_starts
+from tools.repo import attended_common, attended_suite, emulator_harness, saved_starts
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -33,6 +33,11 @@ class RunTests(unittest.TestCase):
                 Path(tmp, "ca.crt").write_text("ca", encoding="utf-8")
                 self.assertTrue(engine.ready(61, Path(tmp)))
 
+    def test_a_stop_names_the_device_and_its_api_so_that_a_silent_docker_cannot_hide_them(self):
+        with mock.patch.object(emulator_harness, "stop") as stopped:
+            engine.stop(61)
+        stopped.assert_called_once_with("autoflash-beken-emu-61", "autoflash-beken-emu-61-api")
+
     def test_the_device_is_left_running_only_for_an_again(self):
         stopped = []
         with mock.patch.object(engine.subprocess, "call"), \
@@ -43,6 +48,18 @@ class RunTests(unittest.TestCase):
             self.assertEqual(stopped, [])
             engine.run(61, {"answers": []}, Path(folder), None, {})
             self.assertEqual(stopped, [61])
+
+    def test_an_apis_removal_that_fails_before_an_again_still_stops_the_device(self):
+        stopped = []
+        scenario = {"answers": [], "api_enough": 1, "again": {"answers": [], "api_enough": 2}}
+        with mock.patch.object(attended_common, "docker", side_effect=emulator_harness.DockerSilent("no answer")), \
+                mock.patch.object(engine, "computer") as computer, \
+                mock.patch.object(engine, "stop", stopped.append), \
+                tempfile.TemporaryDirectory() as folder:
+            with self.assertRaises(emulator_harness.DockerSilent):
+                engine.run_again(61, scenario, Path(folder), None, {})
+        computer.assert_not_called()
+        self.assertEqual(stopped, [61])
 
     def test_a_home_wifi_named_is_the_beken_devices_and_none_named_its_own(self):
         # beken-emu.sh device names its access point so; never as this

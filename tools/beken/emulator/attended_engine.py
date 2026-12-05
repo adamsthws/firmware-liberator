@@ -72,9 +72,10 @@ def state(n: int) -> Path:
 
 
 def stop(n: int) -> None:
-    """Beken emulator `n` stopped: its device, and any computer or API beside it."""
-    common.stop(*(container for container in common.docker("ps", "--format", "{{.Names}}").stdout.split()
-                  if container == f"autoflash-beken-emu-{n}" or container.startswith(f"autoflash-beken-emu-{n}-")))
+    """Beken emulator `n` stopped: its device, and the API beside it. Named, not
+    looked for in a listing, so that a Docker that does not answer the listing
+    stops none of them."""
+    common.stop(f"autoflash-beken-emu-{n}", f"autoflash-beken-emu-{n}-api")
 
 
 def ready(n: int, at: Path, wait: float = 300) -> bool:
@@ -130,7 +131,10 @@ def prepare(n: int, scenario: dict[str, Any], log: Any, wait: float = 120) -> bo
     when that could not be done. "openbeken password": its web password set
     as OpenBeken's Config > Configure WiFi & Web page sets it, "Enable web
     authentication" (/cfg_wifi_set, docs/beken-research.md), then seen
-    refusing /api/info for want of it, with OpenBeken's own realm."""
+    refusing /api/info for want of it, with OpenBeken's own realm. Raises
+    DockerSilent where Docker does not say where the device is (its lease): the
+    attended run is an error then, as with any Docker call of its own, not a
+    device that has no lease yet."""
     from tools.autoflash import openbeken
     from tools.beken.emulator import fault_suite as beken_suite
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -168,12 +172,13 @@ def run_again(n: int, scenario: dict[str, Any], folder: Path, mac: str | None,
     """The tool once more on Beken emulator `n`'s device as the first run left
     it, as an S60's is run again: no --new."""
     again = common.again_of(scenario)
-    if again.get("api_enough") != scenario.get("api_enough"):
-        # The API beside the device goes on between runs, as it was started:
-        # started again with what it has enough of, its store kept.
-        common.docker("rm", "-f", f"autoflash-beken-emu-{n}-api")
     with common.harness_log(folder) as log:
         try:
+            if again.get("api_enough") != scenario.get("api_enough"):
+                # The API beside the device goes on between runs, as it was started:
+                # started again with what it has enough of, its store kept. A removal that
+                # fails ends the run here, with the device stopped, as any other failure does.
+                common.docker("rm", "-f", f"autoflash-beken-emu-{n}-api")
             return computer(n, again, common.run_answers(again, folder, "again-answers-given.json"),
                             "attended-again", [], log, environment)
         finally:

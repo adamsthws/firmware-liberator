@@ -334,12 +334,19 @@ class AgainTests(unittest.TestCase):
     either family (Engine.run_again): an S61's device left running for that,
     and stopped once it is done, or not needed."""
 
-    def run_one(self, first_passes):
+    def run_one(self, first_passes, again_raises=False):
         calls = []
         scenario = {"answers": [], "expect": {}, "again": {"answers": [], "expect": {}}}
+
+        def again(*_args):
+            calls.append("again")
+            if again_raises:
+                raise RuntimeError("again broke")
+            return 0, Path("r")
         with tempfile.TemporaryDirectory() as results, \
                 mock.patch.object(beken_engine, "run", lambda *a: calls.append("first") or (0, Path("r"))), \
-                mock.patch.object(beken_engine, "run_again", lambda *a: calls.append("again") or (0, Path("r"))), \
+                mock.patch.object(beken_engine, "run_again", again), \
+                mock.patch.object(attended_suite, "harness_failed"), \
                 mock.patch.object(attended_suite, "judged", return_value=[] if first_passes else ["FAIL-RESULT: x"]), \
                 mock.patch.object(attended_suite, "readout_verdicts", return_value=[]), \
                 mock.patch.object(beken_engine, "stop", lambda n: calls.append("stopped")), \
@@ -349,6 +356,9 @@ class AgainTests(unittest.TestCase):
 
     def test_it_is_run_again_then_stopped(self):
         self.assertEqual(self.run_one(True), ["first", "again", "stopped"])
+
+    def test_an_again_that_raised_stops_its_device_once_at_the_end(self):
+        self.assertEqual(self.run_one(True, again_raises=True), ["first", "again", "stopped"])
 
     def test_a_first_run_that_failed_is_not_run_again_and_its_device_is_stopped(self):
         self.assertEqual(self.run_one(False), ["first", "stopped"])

@@ -16,6 +16,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -24,6 +25,7 @@ from typing import Any
 from tools.autoflash import kinds, records
 from tools.espressif.emulator import partition_wizard
 from tools.repo import attended_common as common
+from tools.repo import emulator_harness
 from tools.repo import saved_starts
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -87,22 +89,30 @@ def stop(n: int) -> None:
     common.stop(f"autoflash-emu-{n}")
 
 
-def in_container(n: int, code: str) -> str:
-    """Python in emulator `n`'s container, as the tool runs there."""
+def in_container(n: int, code: str, timeout: float = emulator_harness.DOCKER_TIMEOUT) -> str:
+    """Python in emulator `n`'s container, as the tool runs there: a probe, given
+    the harness's minute, unless the caller says `timeout` (WORK_TIMEOUT, for a call
+    that does real work). Docker not answering is an error (DockerSilent, naming
+    the call), which the run it is for fails on, said."""
     done = common.docker("exec", "-u", f"{os.getuid()}:{os.getgid()}", "-w", "/work", f"autoflash-emu-{n}",
-                          "/opt/venv/bin/python", "-c", code)
+                          "/opt/venv/bin/python", "-c", code, timeout=timeout)
     return (done.stdout + done.stderr).strip()
 
 
 def sudo_forgets(n: int, stopped: threading.Event) -> None:
-    """sudo remembering no password in emulator `n`, as soon as it is up."""
-    while not stopped.is_set():
-        if common.docker("exec", "-u", "root", f"autoflash-emu-{n}", "true").returncode == 0:
-            common.docker("exec", "-u", "root", f"autoflash-emu-{n}", "sh", "-c",
-                           'echo "Defaults timestamp_timeout=0" > /etc/sudoers.d/zz-no-cache'
-                           " && chmod 440 /etc/sudoers.d/zz-no-cache")
-            return
-        time.sleep(0.5)
+    """sudo remembering no password in emulator `n`, as soon as it is up. Where
+    Docker does not answer, or is not installed, it is said, and the setting is not made: this runs
+    in a thread of its own, which an error would end unheard."""
+    try:
+        while not stopped.is_set():
+            if common.docker("exec", "-u", "root", f"autoflash-emu-{n}", "true").returncode == 0:
+                common.docker("exec", "-u", "root", f"autoflash-emu-{n}", "sh", "-c",
+                              'echo "Defaults timestamp_timeout=0" > /etc/sudoers.d/zz-no-cache'
+                              " && chmod 440 /etc/sudoers.d/zz-no-cache")
+                return
+            time.sleep(0.5)
+    except (emulator_harness.DockerSilent, OSError) as exc:   # OSError: Docker not installed
+        print(f"attended: sudo was not made to forget its password in emulator {n}: {exc}", file=sys.stderr, flush=True)
 
 
 # What makes this project's ESPHome locked (build_locked), as (what it
@@ -242,7 +252,7 @@ def prepare(n: int, scenario: dict[str, Any], folder: Path, log, mac: str | None
             shutil.copyfile(image, target)
             said = in_container(n, f"from tools.autoflash import esphome_ota; esphome_ota.upload('{DEVICE}', "
                                 "open('locked.ota.bin', 'rb').read(), port=esphome_ota.port_for('espressif')); "
-                                "print('sent')")
+                                "print('sent')", timeout=common.WORK_TIMEOUT)   # real work: an hour
             target.unlink(missing_ok=True)
             log.write(f"PREP locked esphome ({value}): {said}\n")
             # A minute on its new release, or a power cut takes the device back to the one it had.
@@ -256,7 +266,9 @@ def prepare(n: int, scenario: dict[str, Any], folder: Path, log, mac: str | None
         elif kind == "partition wizard":
             # Its flash edited as it lies, the device off as --save keeps one.
             common.docker("exec", f"autoflash-emu-{n}", "/opt/autoflash-emu/bin/device", "off")
-            stop(n)
+            # Not stop(n), which says a stop that fails and goes on: flash.bin is written below, which a
+            # running emulator must not have under it.
+            emulator_harness.stop(f"autoflash-emu-{n}")
             try:
                 said = partition_wizard.apply(state(n) / "flash.bin", value * 1024)
             except ValueError as exc:   # not on a Tasmota layout: the prep failed, as any other's
