@@ -161,7 +161,7 @@ fi
 # Not one running the other way, against the real cloud or the stub.
 if [ -z "$from" ] && [[ " ${emu_args[*]-} " != *" --fresh "* ]] && \
         [ -n "$(docker ps -q -f "name=^$NAME\$")" ]; then
-    running=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$NAME" | sed -n 's/^STUB_CLOUD=//p')
+    running=$(docker inspect --type container -f '{{range .Config.Env}}{{println .}}{{end}}' "$NAME" | sed -n 's/^STUB_CLOUD=//p')
     if [ "${running:-0}" != "$stub" ]; then
         echo "$NAME is running $([ "${running:-0}" = 1 ] && echo "against the local stub" || echo "against the real cloud")," \
              "not as asked: stop it (docker stop $NAME) or use another --instance." >&2
@@ -316,7 +316,7 @@ stub_env=()
 # emu.sh gave an API of its own. The container goes as this script ends (stop_api).
 if [ "$api" = 1 ]; then
     rm -rf "$STATE/api" "$STATE/api-server.out"
-    network=$(docker inspect -f '{{range $name, $_ := .NetworkSettings.Networks}}{{$name}} {{end}}' "$NAME" | awk '{print $1}')
+    network=$(docker inspect --type container -f '{{range $name, $_ := .NetworkSettings.Networks}}{{$name}} {{end}}' "$NAME" | awk '{print $1}')
     # An offer's files fetched from the stub by the emulator's name, as emu.sh's API does.
     AUTOFLASH_LOCAL_OTA_BASE=${AUTOFLASH_LOCAL_OTA_BASE:-http://$NAME} \
         local_api_start "$api_name" "$network" "$STATE/api" "${AUTOFLASH_API_ENOUGH:-}"

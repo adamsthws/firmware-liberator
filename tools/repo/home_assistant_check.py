@@ -422,7 +422,8 @@ def docker(*args: str, check: bool = True, timeout: float = emulator_harness.DOC
 
 
 def address_of(container: str, network: str) -> str:
-    return docker("inspect", "-f", f'{{{{(index .NetworkSettings.Networks "{network}").IPAddress}}}}', container)
+    return docker(*emulator_harness.INSPECT_CONTAINER, "-f",
+                  f'{{{{(index .NetworkSettings.Networks "{network}").IPAddress}}}}', container)
 
 
 # How long the removal of a container left by an earlier check, before a start, is given.

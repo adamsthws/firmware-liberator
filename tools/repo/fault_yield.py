@@ -19,12 +19,14 @@ from tools.repo import fault_verdicts
 
 # Results that say nothing of what the fault leads to: a pass, a fault that
 # never landed or landed outside its step, a computer that could not reach
-# eWeLink, nothing to change, an emulator that never started, or one killed
-# for its memory cap (OOM-KILLED, OOM-CAP-TOO-LOW), and the suite's own error
-# (fault_verdicts.verdict). NO-STEP is the Beken suite's NOT-FIRED as results kept from before
-# 2026-11-19 name it.
+# eWeLink, nothing to change, an emulator that never started, one killed for
+# its memory cap (OOM-KILLED, OOM-CAP-TOO-LOW) or started again from outside
+# (EMULATOR-RESTARTED, EMULATOR-LOST-AGAIN), and the suite's own error
+# (fault_verdicts.verdict). NO-STEP is the Beken suite's NOT-FIRED as results
+# kept from before 2026-11-19 name it.
 UNTESTED = frozenset({"PASS", "MISTIMED", "NOT-FIRED", "NO-INTERNET", "NO-TRAFFIC", "NO-STEP", "NOT-READY",
-                      "OOM-KILLED", "OOM-CAP-TOO-LOW", "HARNESS-ERROR", "ERROR"})
+                      "OOM-KILLED", "OOM-CAP-TOO-LOW", fault_verdicts.EMULATOR_RESTARTED,
+                      fault_verdicts.EMULATOR_LOST_AGAIN, "HARNESS-ERROR", "ERROR"})
 # How many failed scenarios each fault's line names.
 EXAMPLES = 3
 # A scenario id's fault, as fault_suite.sid writes it: the step, with @10 or @90

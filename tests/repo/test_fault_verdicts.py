@@ -12,11 +12,13 @@ import unittest
 from unittest import mock
 from pathlib import Path
 
+from tests.repo.emulator_fakes import containers
 from tools.autoflash import kinds, names as device_names, output, readout, report, report_upload, routes
 from tools.autoflash.state import RunState
 from tools.ewelink.offered_firmware import Offered
 from tools.ewelink.stub_cloud import handshake_log
-from tools.repo import fault_verdicts
+from tools.repo import emulator_harness, fault_verdicts
+from tools.repo.emulator_harness import GONE
 
 
 def run_log(*lines, before=""):
@@ -1481,13 +1483,14 @@ class VerdictOrderTests(unittest.TestCase):
         self.assertLessEqual(fault_verdicts.NEVER_ACCEPTED | fault_verdicts.TESTED_NOTHING, named)
         self.assertFalse(fault_verdicts.NEVER_ACCEPTED & fault_verdicts.TESTED_NOTHING)
         for name in ("NOT-REACHED", "MISTIMED", "NOT-FIRED", "NO-STEP", "NO-INTERNET", "NOT-READY",
-                     "HARNESS-ERROR", "ERROR", "OOM-KILLED", "OOM-CAP-TOO-LOW"):
+                     "HARNESS-ERROR", "ERROR", "OOM-KILLED", "OOM-CAP-TOO-LOW", fault_verdicts.EMULATOR_RESTARTED,
+                     fault_verdicts.EMULATOR_LOST_AGAIN):
             self.assertIn(name, fault_verdicts.TESTED_NOTHING)
 
-    def test_an_emulator_killed_for_its_memory_cap_tested_nothing(self):
+    def test_an_emulator_killed_for_its_memory_cap_or_lost_tested_nothing(self):
         # What followed the kill was the cap's doing: no better than the
         # suite's own error, and never taken for a failure of the tool's.
-        for name in ("OOM-KILLED", "OOM-CAP-TOO-LOW"):
+        for name in ("OOM-KILLED", "OOM-CAP-TOO-LOW", fault_verdicts.EMULATOR_RESTARTED, fault_verdicts.EMULATOR_LOST_AGAIN):
             self.assertEqual(fault_verdicts.verdict_rank(name), fault_verdicts.verdict_rank("HARNESS-ERROR"))
             self.assertGreater(fault_verdicts.verdict_rank(name), fault_verdicts.verdict_rank("BRICK"))
             self.assertTrue(fault_verdicts.verdict_in(name, fault_verdicts.TESTED_NOTHING))
@@ -1501,10 +1504,11 @@ class VerdictOrderTests(unittest.TestCase):
 
     def test_the_done_verdicts_rank_with_a_pass_or_just_after(self):
         # But for one done only because a run again would test nothing again
-        # (OOM-CAP-TOO-LOW, waiting for its cap to be raised).
+        # (OOM-CAP-TOO-LOW, waiting for its cap to be raised; EMULATOR-LOST-AGAIN,
+        # an emulator lost twice in a row).
         for verdict in fault_verdicts.DONE - fault_verdicts.TESTED_NOTHING:
             self.assertLessEqual(fault_verdicts.verdict_rank(verdict), fault_verdicts.verdict_rank("NO-TRAFFIC"))
-        self.assertEqual(fault_verdicts.DONE & fault_verdicts.TESTED_NOTHING, {"OOM-CAP-TOO-LOW"})
+        self.assertEqual(fault_verdicts.DONE & fault_verdicts.TESTED_NOTHING, {"OOM-CAP-TOO-LOW", "EMULATOR-LOST-AGAIN"})
 
 
 class DoneTests(unittest.TestCase):
@@ -1585,7 +1589,6 @@ class FaultsJudgedAlikeTests(unittest.TestCase):
         self.assertEqual(fault_verdicts.run_meter_demand({"inputs": {}}, "tasmota", kinds.SONOFF_S60),
                          fault_verdicts.CONFIRMS)
 
-
 class FaultStatsTests(unittest.TestCase):
     """The emulator stats of a scenario that has its row, for both suites."""
 
@@ -1624,5 +1627,183 @@ class FaultStatsTests(unittest.TestCase):
         self.assertIn("full", str(said.call_args))
 
 
+class RestartedVerdictTests(unittest.TestCase):
+    """The verdict of a scenario whose emulator was started again from outside."""
+
+    def verdict(self, *ids, again=False, logs=None, verdict="BAD-NAME"):
+        starts = containers(*ids, logs=logs)
+        starts.seen()
+        starts.seen()
+        notes: dict = {}
+        return fault_verdicts.restarted_verdict(starts, verdict, notes, again), notes
+
+    def test_an_emulator_not_started_again_leaves_the_verdict_and_notes_alone(self):
+        self.assertEqual(self.verdict("a"), ("BAD-NAME", {}))
+
+    def test_one_started_again_from_outside_is_told_apart_with_what_it_would_have_been(self):
+        verdict, notes = self.verdict("a", "b")
+        self.assertEqual(verdict, fault_verdicts.EMULATOR_RESTARTED)
+        self.assertEqual(notes, {"emulator_restarted": True, "verdict_before_restart": "BAD-NAME"})
+
+    def test_one_that_never_came_up_says_so_and_not_that_it_was_restarted(self):
+        # A scenario that tested nothing, to run again - never the done EMULATOR-LOST-AGAIN.
+        verdict, notes = self.verdict(GONE)
+        self.assertEqual(verdict, "HARNESS-ERROR")
+        self.assertEqual(notes, {"emulator_never_up": True, "verdict_before_restart": "BAD-NAME"})
+        self.assertEqual(self.verdict(GONE, again=True)[0], "HARNESS-ERROR")
+
+    def test_a_scenario_that_ended_on_an_error_of_the_suites_own_with_no_emulator_up_keeps_its_verdict(self):
+        # A bug raised before the emulator came up is that bug, not an emulator that never did.
+        starts = containers(GONE)
+        starts.seen()
+        notes: dict = {}
+        self.assertEqual(fault_verdicts.restarted_verdict(starts, "ERROR", notes, False, own_error=True), "ERROR")
+        self.assertEqual(notes, {})
+
+    def test_one_lost_again_is_done_and_tests_nothing_so_a_batch_ends_and_no_verdict_is_on_the_device(self):
+        # An emulator that crashes (a Beken device's supervisor ends its container) is lost
+        # every time: run again each time, with a device verdict each time, a batch never ends.
+        verdict, notes = self.verdict("a", "b", again=True)
+        self.assertEqual(verdict, fault_verdicts.EMULATOR_LOST_AGAIN)
+        self.assertEqual(notes["verdict_before_restart"], "BAD-NAME")
+        row = {"verdict": verdict, fault_verdicts.POINTS: True}
+        self.assertTrue(fault_verdicts.done(row))
+        # Done by itself: no fault was brought, so no mark that one was.
+        self.assertTrue(fault_verdicts.done({"verdict": verdict}))
+        self.assertFalse(fault_verdicts.done({"verdict": "PASS"}))
+        self.assertTrue(fault_verdicts.verdict_in(verdict, fault_verdicts.TESTED_NOTHING))
+        self.assertEqual(fault_verdicts.verdict_rank(verdict), fault_verdicts.verdict_rank("HARNESS-ERROR"))
+        self.assertFalse(fault_verdicts.done({"verdict": fault_verdicts.EMULATOR_RESTARTED, fault_verdicts.POINTS: True}))
+
+    def test_a_log_that_could_not_be_read_is_the_harness_error_never_judged_on_an_empty_record(self):
+        starts = containers("a", "b", logs=[None])
+        starts.starting()
+        starts.seen()
+        notes: dict = {}
+        self.assertEqual(fault_verdicts.restarted_verdict(starts, "BAD-NAME", notes, False), "HARNESS-ERROR")
+        self.assertEqual(notes, {"dhcp_log_unread": True, "verdict_before_restart": "BAD-NAME"})
+
+    def test_a_start_of_the_suites_own_that_never_came_is_the_harness_error_not_a_restart_from_outside(self):
+        # A failed restart (emu.sh exiting, a tool that does not start the emulator) judged as one
+        # from outside would be EMULATOR-RESTARTED, then EMULATOR-LOST-AGAIN: done, never run again.
+        # Gone after the suite's stop: a start that failed. Standing as it was: a tool that
+        # refused before its own stop, a run that never reached its start - its own note.
+        for ids, note in ((("a", "a", GONE), "emulator_start_unseen"), (("a", "a", "a"), "emulator_run_never_started")):
+            for again in (False, True):
+                with self.subTest(ids=ids, again=again):
+                    starts = containers(*ids)
+                    starts.seen()
+                    starts.starting()
+                    starts.seen()
+                    notes: dict = {}
+                    self.assertEqual(fault_verdicts.restarted_verdict(starts, "PASS", notes, again), "HARNESS-ERROR")
+                    self.assertEqual(notes, {note: True, "verdict_before_restart": "PASS"})
+
+    def test_a_look_at_the_end_that_got_no_answer_is_the_harness_error_never_the_verdict_standing(self):
+        # PASS included: whether the emulator is as it was is not known.
+        for ended in ("PASS", "BAD-NAME"):
+            with self.subTest(ended=ended):
+                starts = containers("a", None, logs=["x\n"])
+                starts.seen()
+                starts.seen()
+                notes: dict = {}
+                self.assertEqual(fault_verdicts.restarted_verdict(starts, ended, notes, False), "HARNESS-ERROR")
+                self.assertEqual(notes, {"emulator_end_unseen": True, "verdict_before_restart": ended})
+
+    def test_no_look_answered_at_all_is_an_end_unseen_not_a_claim_that_none_ever_came_up(self):
+        # Beken reset() whose stop raised DockerSilent: Docker never said, so nothing is known of it.
+        starts = containers(None)
+        starts.seen()
+        notes: dict = {}
+        self.assertEqual(fault_verdicts.restarted_verdict(starts, "ERROR", notes, False), "HARNESS-ERROR")
+        self.assertEqual(notes, {"emulator_end_unseen": True, "verdict_before_restart": "ERROR"})
+
+    def test_a_plain_run_that_was_to_start_the_emulator_and_started_none_is_a_never_up(self):
+        # Its tool refusing before its start and its start failing are not told apart: neither is an
+        # outside restart, and with no container ever seen it is said as that, not as a start unseen.
+        starts = containers(GONE)
+        starts.seen(starting=True)
+        starts.seen()
+        notes: dict = {}
+        self.assertEqual(fault_verdicts.restarted_verdict(starts, "PASS", notes, False), "HARNESS-ERROR")
+        self.assertEqual(notes, {"emulator_never_up": True, "verdict_before_restart": "PASS"})
+
+    def test_a_stop_not_confirmed_is_the_harness_error_whether_the_container_is_there_or_gone(self):
+        for ids in (("a", "a", "a"), ("a", "a", GONE)):
+            for again in (False, True):
+                with self.subTest(ids=ids, again=again):
+                    starts = containers(*ids)
+                    starts.seen()
+                    starts.starting()
+                    starts.not_started()
+                    starts.seen()
+                    notes: dict = {}
+                    self.assertEqual(fault_verdicts.restarted_verdict(starts, "PASS", notes, again), "HARNESS-ERROR")
+                    self.assertEqual(notes, {"emulator_stop_unconfirmed": True, "verdict_before_restart": "PASS"})
+
+    def test_a_stop_not_confirmed_outranks_no_container_ever_up(self):
+        # A fresh scenario (the Beken reset) whose own stop failed, the device gone at the look at the end:
+        # the stop is the cause, not "no container ever came up".
+        for again in (False, True):
+            with self.subTest(again=again):
+                starts = containers(GONE)
+                with self.assertRaises(emulator_harness.DockerSilent):
+                    starts.stopped_by_suite(self.silent_stop)
+                starts.seen()
+                self.assertFalse(starts.ever_up)
+                notes: dict = {}
+                self.assertEqual(fault_verdicts.restarted_verdict(starts, "PASS", notes, again), "HARNESS-ERROR")
+                self.assertEqual(notes, {"emulator_stop_unconfirmed": True, "verdict_before_restart": "PASS"})
+
+    def test_a_suites_own_bug_before_any_emulator_came_up_keeps_its_verdict_and_skips_the_other_checks(self):
+        # A bug of the suite's coinciding with a look at the end Docker never answered is that bug,
+        # not a no-information HARNESS-ERROR over it: the silence is only said.
+        starts = containers(GONE)
+        starts.stop_unconfirmed = True
+        starts.start_unseen = True
+        starts.end_unseen = True
+        notes: dict = {}
+        self.assertEqual(fault_verdicts.restarted_verdict(starts, "ERROR", notes, False, own_error=True), "ERROR")
+        self.assertEqual(notes, {"emulator_end_unseen": True})
+
+    @staticmethod
+    def silent_stop():
+        raise emulator_harness.DockerSilent("Docker did not answer stopping x")
+
+    def test_a_watch_that_died_is_the_harness_error_restarts_in_its_run_being_unknown(self):
+        starts = containers("a", logs=["x\n"])
+        starts.seen()
+        starts.watch_failed = RuntimeError("inspect broke")
+        notes: dict = {}
+        self.assertEqual(fault_verdicts.restarted_verdict(starts, "PASS", notes, False), "HARNESS-ERROR")
+        self.assertEqual(notes, {"emulator_watch_failed": "RuntimeError('inspect broke')",
+                                 "verdict_before_restart": "PASS"})
+
+    def test_a_scenario_is_judged_the_same_however_it_ended_with_its_log_read_once_whole(self):
+        reads = []
+        starts = containers("a", "b", logs=["asked\n"])
+        starts.seen()
+        starts.dhcp_log = lambda: reads.append(1) or "asked\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            results = Path(tmp, "results.jsonl")
+            results.write_text(json.dumps({"id": "x", "verdict": "EMULATOR-RESTARTED"}) + "\n", encoding="utf-8")
+            notes: dict = {}
+            verdict, dhcp = fault_verdicts.judged_after_restarts(starts, "x", "HARNESS-ERROR", notes, results)
+        self.assertEqual((verdict, dhcp, len(reads)), (fault_verdicts.EMULATOR_LOST_AGAIN, "asked\n", 1))
+        self.assertEqual(notes["verdict_before_restart"], "HARNESS-ERROR")
+
+    def test_it_reads_the_scenarios_newest_result_for_whether_it_was_lost_last_time(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            results = Path(tmp, "results.jsonl")
+            results.write_text("".join(json.dumps({"id": i, "verdict": v}) + "\n" for i, v in [
+                ("a", "EMULATOR-RESTARTED"), ("b", "EMULATOR-RESTARTED"), ("b", "PASS")]), encoding="utf-8")
+            self.assertTrue(fault_verdicts.lost_last_time(results, "a"))
+            self.assertFalse(fault_verdicts.lost_last_time(results, "b"), "its newest result is a pass")
+            self.assertFalse(fault_verdicts.lost_last_time(results, "c"))
+            self.assertFalse(fault_verdicts.lost_last_time(Path(tmp, "none.jsonl"), "a"))
+
+
+
 if __name__ == "__main__":
     unittest.main()
+

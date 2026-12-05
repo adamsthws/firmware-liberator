@@ -794,14 +794,26 @@ def verdict(row: dict) -> str:
     return row.get(VERDICT) or row.get(OLD_VERDICT) or "HARNESS-ERROR"
 
 
+# The verdict of a scenario whose emulator was started again by anything but
+# the suite: the router's DHCP record (dnsmasq.log, in the container's /run)
+# went with it, so the names the device asked for are only partly known, and
+# the fault may have met the restart. A batch runs it again.
+EMULATOR_RESTARTED = "EMULATOR-RESTARTED"
+# The same a second time in a row: more likely the emulator's own (a Beken
+# device's supervisor crashing ends its container) than another stop from
+# outside, and a batch that ran it again every time would never end. Done, as
+# OOM-CAP-TOO-LOW is, and no verdict on the device.
+EMULATOR_LOST_AGAIN = "EMULATOR-LOST-AGAIN"
+
 # The verdicts a batch takes as done, and does not run again: a pass, a
 # packet to change that the step never sent (NO-TRAFFIC), which a run again
 # would find the same, and a device left unable to start by a cut its flash
 # shows landed inside the bootloader's or the table's write (EXPECTED-BRICK);
 # and an Espressif emulator killed for its memory cap a second time
 # (OOM-CAP-TOO-LOW), which a batch would only run into its cap again: it waits
-# for someone to raise the cap.
-DONE = frozenset({"PASS", "NO-TRAFFIC", "EXPECTED-BRICK", "OOM-CAP-TOO-LOW"})
+# for someone to raise the cap; and an emulator lost a second time in a row
+# (EMULATOR-LOST-AGAIN, above), for the same reason.
+DONE = frozenset({"PASS", "NO-TRAFFIC", "EXPECTED-BRICK", "OOM-CAP-TOO-LOW", EMULATOR_LOST_AGAIN})
 # A row's mark that its fault was brought at a point of its run
 # (tools/repo/fault_points.py): a row without, from before, had it timed by a
 # share of the step's usual length, and is not taken as done (done).
@@ -810,8 +822,92 @@ POINTS = "points"
 
 def done(row: dict) -> bool:
     """Whether a batch takes a results row's scenario as done (DONE), its
-    fault brought at its point (POINTS)."""
-    return verdict(row) in DONE and bool(row.get(POINTS))
+    fault brought at its point (POINTS) - but for an emulator lost twice, which
+    is done by itself: no fault was brought, and none is to be."""
+    return verdict(row) in DONE and (bool(row.get(POINTS)) or verdict(row) == EMULATOR_LOST_AGAIN)
+
+
+def lost_last_time(results: Path, scenario_id: str) -> bool:
+    """Whether the scenario's newest result in `results` is EMULATOR-RESTARTED:
+    its emulator was lost the last time too (restarted_verdict's `again`)."""
+    row = latest(results).get(scenario_id)
+    return row is not None and verdict(row) == EMULATOR_RESTARTED
+
+
+def restarted_verdict(starts: emulator_harness.EmulatorStarts, ended: str, notes: dict, again: bool,
+                      own_error: bool = False) -> str:
+    """A scenario's verdict, by both suites alike, given what `starts` (an
+    EmulatorStarts already looked at, seen(), and its router's log read: this
+    does no I/O) says of its emulator; `ended` is the verdict its runs came
+    to, `own_error` that it ended on an error that is not Docker's (the
+    suite's own bug). What it finds goes in `notes`, with `ended` as
+    verdict_before_restart. A memory-cap kill (OOM-KILLED, the Espressif
+    suite's) is judged before this, as it restarts QEMU too. In this order:
+    - `own_error` with no emulator ever up: `ended` stands, that bug's
+      verdict, whatever else was seen; Docker not answering the look at the
+      end is only noted (`emulator_end_unseen`);
+    - HARNESS-ERROR where a stop of the suite's own was not confirmed
+      (`emulator_stop_unconfirmed`, stopped_by_suite): the emulator may be
+      gone, or never have come up, because of it, so this comes before all
+      that reads that;
+    - HARNESS-ERROR where no container ever came up (`emulator_never_up`): a
+      scenario that tested nothing - where the look at the end was answered,
+      else nothing is known (`emulator_end_unseen`, below). A run that was to
+      start the emulator and started none is this: its tool refusing and its
+      start failing are not told apart;
+    - HARNESS-ERROR where a start the suite said it was making (starting())
+      was never seen (`emulator_start_unseen`), or its tool refused before
+      its own stop, the container standing as it was
+      (`emulator_run_never_started`): the harness's failure, never taken for
+      a restart from outside, which would be EMULATOR-RESTARTED and the next
+      time EMULATOR-LOST-AGAIN, done and never run again;
+    - EMULATOR-RESTARTED where anything but the suite started the emulator
+      again or it is gone (`emulator_restarted`); EMULATOR-LOST-AGAIN where
+      `again`, it was the last time too;
+    - HARNESS-ERROR where the router's log could not be read
+      (`dhcp_log_unread`: no empty record to judge names on), the poll that
+      watched a run died (`emulator_watch_failed`: restarts in it unknown),
+      or Docker did not answer the look at the end (`emulator_end_unseen`:
+      whether the emulator is as it was is unknown);
+    - else `ended`."""
+    if own_error and not starts.ever_up:
+        if starts.end_unseen:
+            notes["emulator_end_unseen"] = True
+        return ended
+    for failed, note in ((starts.stop_unconfirmed, "emulator_stop_unconfirmed"),
+                         (not starts.ever_up and not starts.end_unseen, "emulator_never_up"),
+                         (starts.start_unseen, "emulator_start_unseen"),
+                         (starts.run_never_started, "emulator_run_never_started")):
+        if failed:
+            notes[note] = True
+            notes["verdict_before_restart"] = ended
+            return "HARNESS-ERROR"
+    if starts.outside:
+        notes["emulator_restarted"] = True
+        notes["verdict_before_restart"] = ended
+        return EMULATOR_LOST_AGAIN if again else EMULATOR_RESTARTED
+    if starts.log_unread or starts.watch_failed or starts.end_unseen:
+        if starts.log_unread:
+            notes["dhcp_log_unread"] = True
+        if starts.watch_failed:
+            notes["emulator_watch_failed"] = repr(starts.watch_failed)
+        if starts.end_unseen:
+            notes["emulator_end_unseen"] = True
+        notes["verdict_before_restart"] = ended
+        return "HARNESS-ERROR"
+    return ended
+
+
+def judged_after_restarts(starts: emulator_harness.EmulatorStarts, scenario_id: str, ended: str, notes: dict,
+                          results: Path, own_error: bool = False) -> tuple[str, str]:
+    """A scenario's verdict (restarted_verdict) and the router's log to keep
+    with it, however the scenario ended - its runs coming to `ended`, or an
+    error, or not being ready - by both suites alike: the log read once, whole,
+    before anything is decided of it, the emulator looked at last. `own_error`
+    as in restarted_verdict."""
+    dhcp = starts.dhcp_log()
+    starts.seen()
+    return restarted_verdict(starts, ended, notes, lost_last_time(results, scenario_id), own_error), dhcp
 
 
 def fault_stats(folder: Path, *, family: str, device: str, sc: dict, row: dict, started: float, captures: Path,
@@ -835,12 +931,13 @@ def fault_stats(folder: Path, *, family: str, device: str, sc: dict, row: dict, 
 # tool failing; failing in a way it did not foresee; the device left unable to
 # start. Worst of all, a scenario that tested nothing: its fault never
 # brought; or the suite's own error, with which an emulator killed for its
-# memory cap (OOM-KILLED, and OOM-CAP-TOO-LOW a second time) ranks - what
-# followed the kill was the cap's doing as much as the fault's, so the run
-# says nothing of the tool. A change of emulator that stops a fault landing
-# hides whatever it would have found, so it never passes for better than a
-# failure. A verdict not named here (a new FAIL-..., LEFTOVER, BAD-NAME)
-# ranks as a failure.
+# memory cap (OOM-KILLED, and OOM-CAP-TOO-LOW a second time) or started again
+# from outside (EMULATOR-RESTARTED, and EMULATOR-LOST-AGAIN a second time)
+# ranks - what followed was the cap's or the restart's doing as much as the
+# fault's, so the run says nothing of the tool.
+# A change of emulator that stops a fault landing hides whatever it would have
+# found, so it never passes for better than a failure. A verdict not named
+# here (a new FAIL-..., LEFTOVER, BAD-NAME) ranks as a failure.
 VERDICT_ORDER = (
     ("PASS",),
     ("NO-TRAFFIC", "EXPECTED-BRICK"),
@@ -848,7 +945,7 @@ VERDICT_ORDER = (
     ("FAIL-UNEXPECTED",),
     ("BRICK",),
     ("NOT-REACHED", "MISTIMED", "NOT-FIRED", "NO-STEP", "NO-INTERNET", "NOT-READY"),
-    ("HARNESS-ERROR", "ERROR", "OOM-KILLED", "OOM-CAP-TOO-LOW"),
+    ("HARNESS-ERROR", "ERROR", "OOM-KILLED", "OOM-CAP-TOO-LOW", EMULATOR_RESTARTED, EMULATOR_LOST_AGAIN),
 )
 _RANKS = {name: rank for rank, names in enumerate(VERDICT_ORDER) for name in names}
 
@@ -862,7 +959,8 @@ _RANKS = {name: rank for rank, names in enumerate(VERDICT_ORDER) for name in nam
 # (fault_compare.py).
 NEVER_ACCEPTED = frozenset({"FAIL-UNEXPECTED", "BRICK"})
 TESTED_NOTHING = frozenset({"NOT-REACHED", "MISTIMED", "NOT-FIRED", "NO-STEP", "NO-INTERNET", "NOT-READY",
-                            "HARNESS-ERROR", "ERROR", "OOM-KILLED", "OOM-CAP-TOO-LOW"})
+                            "HARNESS-ERROR", "ERROR", "OOM-KILLED", "OOM-CAP-TOO-LOW", EMULATOR_RESTARTED,
+                            EMULATOR_LOST_AGAIN})
 
 
 def _head(said: str) -> str:

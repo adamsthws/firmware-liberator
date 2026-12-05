@@ -385,8 +385,8 @@ class ComputerTests(unittest.TestCase):
                 '  "network inspect -f {{range .IPAM.Config}}{{.IPRange}}{{end}} "*) echo 198.18.61.128/25 ;;\n'
                 '  "network inspect -f {{range .IPAM.Config}}{{.Subnet}}{{end}} "*) echo 198.18.61.0/24 ;;\n'
                 '  "logs "*) echo "API on 0.0.0.0:8080" ;;\n'
-                '  "inspect -f {{.State.Running}} "*) echo true ;;\n'
-                '  "inspect -f {{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}} "*) echo 192.0.2.7 ;;\n'
+                '  "inspect --type container -f {{.State.Running}} "*) echo true ;;\n'
+                '  "inspect --type container -f {{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}} "*) echo 192.0.2.7 ;;\n'
                 'esac\n' % calls, encoding="utf-8")
             Path(tmp, "bin", "docker").chmod(0o755)
             done = subprocess.run(["bash", str(Path(tmp, "tools/espressif/emulator/esp8266/esp8266-emu.sh")),

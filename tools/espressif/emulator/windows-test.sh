@@ -303,7 +303,7 @@ stop_all() {
     docker stop autoflash-emu >/dev/null 2>&1 || true
 }
 trap stop_all EXIT
-emu_ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' autoflash-emu)
+emu_ip=$(docker inspect --type container -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' autoflash-emu)
 # The device's own address, http://192.168.60.50 - the link the conversion ends
 # with - reachable from this computer's browser: a route to the device's network
 # through the emulator, for as long as this runs. Set by a container on the

@@ -1,6 +1,8 @@
 """What both fault suites share of an emulator's container."""
 from __future__ import annotations
 
+import contextlib
+import io
 import subprocess
 import threading
 import traceback
@@ -8,7 +10,10 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
-from tools.repo import emulator_harness
+from tests.repo.emulator_fakes import containers, gone_beside_its_network, looked
+from tools.checks.waits import wait_until
+from tools.repo import emulator_harness, fault_verdicts
+from tools.repo.emulator_harness import GONE
 
 
 def answer(returncode=0, stdout="", stderr=""):
@@ -47,10 +52,28 @@ class DockerTests(NoSleep):
     def run_docker(self, *answers):
         return mock.patch.object(emulator_harness.subprocess, "run", side_effect=list(answers))
 
+    def test_the_identity_is_the_id_gone_where_docker_says_so_and_unknown_where_it_cannot(self):
+        with self.run_docker(answer(stdout="abc123 2026-12-04T10:00:00Z\n")) as run:
+            self.assertEqual(emulator_harness.container_identity("x"), "abc123 2026-12-04T10:00:00Z")
+        self.assertEqual(run.call_args.args[0],
+                         ["docker", "inspect", "--type", "container", "-f", "{{.Id}} {{.State.StartedAt}}", "x"])
+        for said in NOT_THERE_SAID:
+            with self.subTest(said=said), self.run_docker(answer(1, stderr=said)):
+                self.assertEqual(emulator_harness.container_identity("x"), GONE)
+        with self.run_docker(answer(1, stderr="Cannot connect to the Docker daemon")):
+            self.assertIsNone(emulator_harness.container_identity("x"))
+
+    def test_a_container_gone_beside_a_network_of_its_name_is_gone_not_unknown(self):
+        # A Beken instance's network has its device container's name: a bare inspect
+        # would find the network and say nothing of the container.
+        with mock.patch.object(emulator_harness.subprocess, "run", side_effect=gone_beside_its_network):
+            self.assertEqual(emulator_harness.container_identity("autoflash-beken-emu-1"), GONE)
+
     def test_a_call_with_no_answer_in_time_is_none_and_every_call_has_a_timeout(self):
         with mock.patch.object(emulator_harness.subprocess, "run",
                                side_effect=subprocess.TimeoutExpired("docker", 1)) as run:
             self.assertIsNone(emulator_harness.docker("ps"))
+            self.assertIsNone(emulator_harness.container_identity("x"))
         self.assertTrue(all(call.kwargs["timeout"] for call in run.call_args_list))
 
     def test_docker_not_installed_is_raised_by_every_call_as_it_is_not_taken_for_silence(self):
@@ -136,6 +159,310 @@ class OneDockerSilentTests(unittest.TestCase):
     def test_the_emulator_limits_and_the_suites_raise_and_catch_one_class(self):
         from tools.repo import emulator_cap
         self.assertIs(emulator_cap.DockerSilent, emulator_harness.DockerSilent)
+
+
+# The most a test waits for the poll thread to look (a condition, not a sleep).
+WAIT = 10
+
+
+class EmulatorStartsTests(NoSleep):
+    """Whether anything but the suite started a scenario's emulator again, and
+    the router's log across the suite's own restarts."""
+
+    def test_the_same_container_is_no_restart(self):
+        starts = containers("a")
+        starts.seen()
+        starts.seen()
+        self.assertFalse(looked(starts))
+        self.assertTrue(starts.ever_up)
+
+    def test_a_docker_restart_keeps_the_id_and_is_seen_by_the_time_it_started(self):
+        starts = containers("abc 2026-12-04T10:00:00Z", "abc 2026-12-04T10:05:00Z")
+        starts.seen()
+        self.assertTrue(looked(starts))
+
+    def test_another_container_with_none_expected_is_a_restart_from_outside(self):
+        starts = containers("a", "b")
+        starts.seen()
+        self.assertTrue(looked(starts))
+
+    def test_a_start_that_failed_with_no_container_at_all_is_unseen_not_outside(self):
+        # The first start of a scenario, a tool or a script that never brought the emulator up.
+        starts = containers(GONE)
+        starts.seen(starting=True)
+        self.assertFalse(looked(starts))
+        self.assertTrue(starts.start_unseen)
+        self.assertFalse(starts.ever_up)
+
+    def test_a_restart_the_suite_made_is_not_one_from_outside_and_covers_one_only(self):
+        starts = containers("a", "a", "b", "b", "c")
+        starts.seen()
+        starts.starting()
+        starts.seen()
+        self.assertFalse(starts.outside)
+        starts.seen()
+        self.assertFalse(starts.outside)
+        self.assertFalse(starts.start_unseen)   # the start it expected came
+        starts.seen()
+        self.assertTrue(starts.outside)
+
+    def test_one_put_there_from_outside_just_before_the_suites_own_restart_is_not_absorbed(self):
+        # The suite's restart must not take the outside one for its own.
+        starts = containers("a", "b", "c")
+        starts.seen()
+        starts.starting()   # looks first: "b" is not the "a" last seen
+        starts.seen()       # the suite's own: "c"
+        self.assertTrue(looked(starts))
+
+    def test_one_put_there_from_outside_between_starting_and_the_suites_own_start_is_not_told_apart(self):
+        # Documented: starting() looks, and what follows - the suite's own stop and start - is expected.
+        starts = containers("a", "a", "c")   # "c" put there by anything, in that window
+        starts.seen()
+        starts.starting()
+        self.assertFalse(looked(starts))
+
+    def test_a_container_gone_is_a_restart_from_outside_even_the_first_time_and_never_up_is_said(self):
+        # Seen: the run in progress was killed with its emulator, so the first look found none.
+        starts = containers(GONE)
+        self.assertTrue(looked(starts))
+        self.assertFalse(starts.ever_up)
+        starts = containers("a", GONE)
+        starts.seen()
+        self.assertTrue(looked(starts))
+        self.assertTrue(starts.ever_up)
+
+    def test_none_yet_where_the_suite_is_about_to_start_it_is_as_it_should_be(self):
+        starts = containers(GONE, "a", "a")
+        starts.seen(starting=True)
+        self.assertFalse(starts.outside)
+        starts.seen()
+        self.assertFalse(looked(starts))
+
+    def test_a_container_that_was_there_and_is_gone_when_the_suite_is_about_to_start_one_has_crashed(self):
+        # Gone between two runs: no restart of the suite's, whatever the next run starts.
+        starts = containers("a", GONE)
+        starts.seen()
+        starts.seen(starting=True)
+        self.assertTrue(starts.outside)
+
+    def test_the_restart_the_suite_expects_is_the_first_new_container_and_a_later_one_is_outside(self):
+        # An outside `docker restart` in the middle of a run that began with the suite's own start.
+        starts = containers("a", "a", "b", "c")
+        starts.seen()
+        starts.starting()
+        starts.seen(polling=True)   # the suite's own: used up
+        self.assertFalse(starts.outside)
+        starts.seen(polling=True)   # another one, in the middle of the run
+        self.assertTrue(starts.outside)
+
+    def test_a_restart_expected_that_never_came_is_the_suites_own_failure_and_not_kept_for_a_later_one(self):
+        starts = containers("a", "a", "a", "b")
+        starts.seen()
+        starts.starting()
+        starts.seen()   # the look at the end: no new container, so the suite's start did not come
+        self.assertFalse(starts.outside)
+        self.assertTrue(starts.run_never_started)   # the old one stands: the tool never reached its stop
+        self.assertFalse(starts.start_unseen)
+        starts.seen()
+        self.assertTrue(starts.outside)   # not kept: an outside restart after it is one
+        self.assertTrue(starts.run_never_started)   # the flag, though, stays set for the scenario
+
+    def test_a_start_unseen_stays_said_for_the_scenario_whatever_a_later_look_finds(self):
+        starts = containers("a", "a", GONE, "b")
+        starts.seen()
+        starts.starting()
+        starts.seen()   # the end: the suite's start never came
+        self.assertTrue(starts.start_unseen)
+        starts.seen()   # a later look finds a container: the flag is not cleared
+        self.assertTrue(starts.start_unseen)
+
+    def test_a_stop_not_confirmed_and_a_container_gone_at_the_end_is_not_an_outside_restart(self):
+        starts = containers("a", "a", GONE)
+        starts.seen()
+        starts.starting()
+        starts.not_started()   # the suite's own stop failed: whether it took the container is not known
+        starts.seen()
+        self.assertTrue(starts.stop_unconfirmed)
+        self.assertFalse(starts.outside)
+        self.assertFalse(starts.start_unseen)
+
+    def test_the_suites_own_stop_that_fails_is_a_stop_not_confirmed_and_is_raised_on(self):
+        starts = containers("a", "a", "a")
+        starts.seen()
+        starts.starting()
+        silent = emulator_harness.DockerSilent("no answer")
+        with self.assertRaises(emulator_harness.DockerSilent) as raised:
+            starts.stopped_by_suite(mock.Mock(side_effect=silent))
+        self.assertIs(raised.exception, silent)
+        self.assertTrue(starts.stop_unconfirmed)
+        starts.seen()
+        self.assertFalse(starts.start_unseen)   # the start starting() expected is dropped
+        self.assertFalse(starts.outside)
+
+    def test_the_suites_own_stop_that_works_or_fails_otherwise_says_nothing(self):
+        starts = containers("a")
+        stop = mock.Mock()
+        starts.stopped_by_suite(stop)
+        stop.assert_called_once_with()
+        self.assertFalse(starts.stop_unconfirmed)
+        with self.assertRaises(KeyError):   # a bug of the suite's own is not Docker's silence
+            starts.stopped_by_suite(mock.Mock(side_effect=KeyError("x")))
+        self.assertFalse(starts.stop_unconfirmed)
+
+    def test_a_look_at_the_end_that_got_no_answer_is_said_until_a_look_at_the_end_does(self):
+        starts = containers("a", None, None, None, None, None, None, "a")
+        starts.seen()
+        starts.seen()
+        self.assertTrue(starts.end_unseen)
+        starts.seen(polling=True)   # a poll in the middle of a run says nothing of the end
+        self.assertTrue(starts.end_unseen)
+        starts.seen()
+        self.assertFalse(starts.end_unseen)
+
+    def test_the_look_at_the_end_is_tried_again_where_docker_does_not_answer(self):
+        starts = containers("a", None, None, "a")   # two tries get none, the third answers
+        starts.seen()
+        starts.seen()
+        self.assertFalse(starts.end_unseen)
+        self.assertFalse(starts.outside)
+        self.assertEqual(starts.known, "a")
+
+    def test_the_look_at_the_end_is_tried_only_so_many_times(self):
+        calls = []
+        starts = emulator_harness.EmulatorStarts(lambda: calls.append(1) or None, lambda: "")
+        starts.seen()
+        self.assertEqual(len(calls), emulator_harness.TRIES)
+        self.assertTrue(starts.end_unseen)
+
+    def test_a_look_in_the_middle_of_a_run_or_at_a_start_is_one_try(self):
+        calls = []
+        starts = emulator_harness.EmulatorStarts(lambda: calls.append(1) or None, lambda: "")
+        starts.seen(polling=True)
+        starts.seen(starting=True)
+        self.assertEqual(len(calls), 2)
+
+    def test_a_poll_or_a_start_that_got_no_answer_is_no_look_at_the_end_missed(self):
+        starts = containers("a", None, None)
+        starts.seen()
+        starts.seen(polling=True)
+        starts.seen(starting=True)
+        self.assertFalse(starts.end_unseen)
+
+    def test_a_look_at_the_old_container_leaves_the_expected_restart_to_come(self):
+        starts = containers("a", "a", "a", "b")
+        starts.seen()
+        starts.starting()
+        starts.seen(polling=True)   # not restarted yet
+        starts.seen(polling=True)   # the suite's own now
+        self.assertFalse(starts.outside)
+
+    def test_none_while_the_suite_restarts_it_is_not_outside_in_the_run_but_is_at_its_end_and_with_none_expected(self):
+        starts = containers("a", "a", GONE, "b")
+        starts.seen()
+        starts.starting()
+        starts.seen(polling=True)   # between its stop and its start
+        starts.seen(polling=True)
+        self.assertFalse(starts.outside)
+        starts = containers("a", "a", GONE)
+        starts.seen()
+        starts.starting()
+        # The run ended and there is none: the suite's own start did not come, which is no restart
+        # from outside, as a container gone with none expected is.
+        self.assertFalse(looked(starts))
+        self.assertTrue(starts.start_unseen)
+        starts = containers("a", GONE)
+        starts.seen()
+        starts.seen(polling=True)         # none expected: a crash
+        self.assertTrue(starts.outside)
+
+    def test_a_run_is_looked_at_while_it_goes_so_that_a_restart_in_the_middle_is_found(self):
+        now = ["a"]
+        starts = emulator_harness.EmulatorStarts(lambda: now[0], lambda: "")
+        starts.seen()
+        starts.starting()
+        with starts.watching(every=0.01):
+            now[0] = "b"             # the suite's own
+            self.assertTrue(wait_until(lambda _: starts.known == "b" or None, WAIT, 0.01))
+            self.assertFalse(starts.outside)
+            now[0] = "c"             # an outside restart
+            self.assertTrue(wait_until(lambda _: starts.outside or None, WAIT, 0.01))
+        self.assertTrue(starts.outside)
+
+    def test_a_run_that_ends_waits_for_the_look_in_hand_so_that_none_comes_after_it(self):
+        begun, ended = [], []
+
+        def slow():
+            begun.append(1)
+            threading.Event().wait(0.2)   # a slow answer from Docker
+            ended.append(1)
+            return "a"
+        starts = emulator_harness.EmulatorStarts(slow, lambda: "")
+        with starts.watching(every=0.01):
+            self.assertTrue(wait_until(lambda _: begun or None, WAIT, 0.01))
+        self.assertEqual(len(begun), len(ended), "a look begun was not waited for")
+        looks = len(begun)
+        threading.Event().wait(0.1)
+        self.assertEqual(len(begun), looks, "a look came after the run ended")
+
+    def test_docker_not_answering_is_nothing_known_and_the_last_seen_stands(self):
+        starts = containers("a", None, "a")
+        starts.seen()
+        starts.seen()
+        self.assertEqual(starts.known, "a")
+        self.assertFalse(looked(starts))
+        starts = containers("a", None, "b")
+        starts.seen()
+        starts.seen()
+        self.assertTrue(looked(starts))
+
+    def test_the_log_is_what_was_kept_before_each_start_then_the_containers_now(self):
+        starts = containers("a", logs=["first\n", "second\n", "third\n"])
+        starts.starting()
+        starts.starting()
+        self.assertEqual(starts.dhcp_log(), "first\nsecond\nthird\n")
+        self.assertFalse(starts.log_unread)
+
+    def test_a_log_that_could_not_be_read_is_said_so_and_is_no_empty_record(self):
+        starts = containers("a", logs=["first\n", None])
+        starts.starting()
+        starts.dhcp_log()
+        self.assertTrue(starts.log_unread)
+        starts = containers("a", logs=[None])
+        starts.starting()   # kept before a restart
+        self.assertTrue(starts.log_unread)
+
+    def test_a_poll_that_dies_is_kept_for_the_verdict_and_said_not_lost_with_its_thread(self):
+        failure = RuntimeError("inspect broke")
+        starts = emulator_harness.EmulatorStarts(mock.Mock(side_effect=failure), lambda: "")
+        with contextlib.redirect_stderr(io.StringIO()) as said, starts.watching(every=0.01):
+            self.assertTrue(wait_until(lambda _: starts.watch_failed is not None or None, WAIT, 0.01))
+        self.assertIs(starts.watch_failed, failure)
+        self.assertIn("emulator watch ended: RuntimeError", said.getvalue())
+
+    def test_starts_of_reads_the_one_containers_identity_and_log(self):
+        with mock.patch.object(emulator_harness, "container_identity", return_value="a") as ident, \
+                mock.patch.object(emulator_harness, "container_file", return_value="log\n") as read:
+            starts = emulator_harness.starts_of("x", "/run/dnsmasq.log")
+            starts.seen()
+            self.assertEqual(starts.dhcp_log(), "log\n")
+        ident.assert_called_with("x")
+        read.assert_called_with("x", "/run/dnsmasq.log")
+
+
+    def test_an_emulator_removed_from_outside_is_gone_at_the_look_at_the_end_and_judged_so(self):
+        # Seen with Docker 29: an outside `docker stop` removed the emulator (--rm), and its inspect's
+        # "error: no such object" was taken for no answer (emulator_end_unseen, a HARNESS-ERROR).
+        up = answer(stdout="abc 2026-12-04T10:00:00Z\n")
+        for said in NOT_THERE_SAID:
+            for again, judged in ((False, fault_verdicts.EMULATOR_RESTARTED), (True, fault_verdicts.EMULATOR_LOST_AGAIN)):
+                with self.subTest(said=said, again=again), \
+                        mock.patch.object(emulator_harness.subprocess, "run", side_effect=[up] + [answer(1, stderr=said)] * emulator_harness.TRIES):
+                    starts = emulator_harness.starts_of("x", "/run/dnsmasq.log")
+                    starts.seen()
+                    starts.seen()   # the look at the end
+                    notes: dict = {}
+                    self.assertEqual(fault_verdicts.restarted_verdict(starts, "FAIL", notes, again), judged)
+                    self.assertNotIn("emulator_end_unseen", notes)
 
 
 class RemoveAndCleanUpTests(NoSleep):

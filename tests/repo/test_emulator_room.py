@@ -343,8 +343,8 @@ class LocalApiTests(unittest.TestCase):
         (self.tmp / "bin").mkdir()
         (self.tmp / "bin" / "docker").write_text(
             '#!/bin/sh\necho "$*" >> %s\n'
-            'case "$1 $2" in "logs "*) echo "API on 0.0.0.0:8080" ;; "inspect -f")\n'
-            '  case "$3" in *Running*) echo true ;; *IPAddress*) echo 192.0.2.7 ;; esac ;; esac\n' % self.calls,
+            'case "$1 $2 $3 $4" in "logs "*) echo "API on 0.0.0.0:8080" ;; "inspect --type container -f")\n'
+            '  case "$5" in *Running*) echo true ;; *IPAddress*) echo 192.0.2.7 ;; esac ;; esac\n' % self.calls,
             encoding="utf-8")
         (self.tmp / "bin" / "docker").chmod(0o755)
         self.env = {"PATH": f"{self.tmp}/bin:{os.environ['PATH']}", "ROOT": str(ROOT)}
@@ -384,7 +384,7 @@ class LocalApiTests(unittest.TestCase):
             if "rm -f emu-3-api" in self.asked():
                 break
             time.sleep(0.1)
-        self.assertEqual(self.asked(), ["inspect emu-3", "wait emu-3", "rm -f emu-3-api"])
+        self.assertEqual(self.asked(), ["inspect --type container emu-3", "wait emu-3", "rm -f emu-3-api"])
 
     @unittest.skipIf(shutil.which("setsid") is None or shutil.which("ps") is None, "no setsid or ps")
     def test_its_watcher_is_in_a_process_group_of_its_own_so_a_run_waiting_for_the_scripts_is_not_kept(self):

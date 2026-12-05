@@ -219,7 +219,7 @@ local_api_start() {
         -e AUTOFLASH_LOCAL_OFFERED_SEND -e AUTOFLASH_LOCAL_WANTED_AFTER_OFFER -e AUTOFLASH_LOCAL_OTA_BASE \
         "$LOCAL_API_IMAGE" node /website/api/local.mjs 0.0.0.0 8080 /api "$enough" >/dev/null
     until docker logs "$name" 2>&1 | grep -q '^API on'; do
-        [ "$(docker inspect -f '{{.State.Running}}' "$name" 2>/dev/null)" = true ] && [ $((waited += 1)) -le 60 ] || {
+        [ "$(docker inspect --type container -f '{{.State.Running}}' "$name" 2>/dev/null)" = true ] && [ $((waited += 1)) -le 60 ] || {
             echo "The API's container did not start:" >&2; docker logs "$name" >&2 2>&1; return 1; }
         sleep 1
     done
@@ -229,7 +229,7 @@ local_api_start() {
 
 # local_api_readout_url NAME - where the running API NAME takes readouts.
 local_api_readout_url() {
-    echo "http://$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$1"):8080/v1/readout"
+    echo "http://$(docker inspect --type container -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$1"):8080/v1/readout"
 }
 
 # local_api_stop NAME LOG - the API NAME gone, what it said kept in LOG.
@@ -248,7 +248,7 @@ local_api_goes_with() {
     local own_group=()
     ! command -v setsid >/dev/null 2>&1 || own_group=(setsid)  # portable-shell: ok - where there is one
     # shellcheck disable=SC2016  # expanded by the watcher's own shell, from its arguments
-    nohup ${own_group[@]+"${own_group[@]}"} sh -c 'n=0; until docker inspect "$1" >/dev/null 2>&1 || [ $((n += 1)) -gt 120 ]; do sleep 1; done
+    nohup ${own_group[@]+"${own_group[@]}"} sh -c 'n=0; until docker inspect --type container "$1" >/dev/null 2>&1 || [ $((n += 1)) -gt 120 ]; do sleep 1; done
                  docker wait "$1" >/dev/null 2>&1; docker rm -f "$2" >/dev/null 2>&1' _ "$1" "$2" >/dev/null 2>&1 &
 }
 
@@ -274,7 +274,7 @@ emulator_stats_after() {
                      until [ -s "$2" ] || [ $((n += 1)) -gt 120 ]; do sleep 1; done
                      cid=$(cat "$2" 2>/dev/null); rm -f "$2"; set -- "$cid"
                  else
-                     until docker inspect "$1" >/dev/null 2>&1 || [ $((n += 1)) -gt 120 ]; do sleep 1; done
+                     until docker inspect --type container "$1" >/dev/null 2>&1 || [ $((n += 1)) -gt 120 ]; do sleep 1; done
                  fi
                  [ -z "$1" ] || docker wait "$1" >/dev/null 2>&1
                  python3 -I "$script" manual "$state"' _ "$(dirname "${BASH_SOURCE[0]}")/emulator_stats.py" "$@" \

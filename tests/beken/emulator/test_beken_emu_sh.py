@@ -486,10 +486,10 @@ class ComputerApiTests(unittest.TestCase):
                 '  "network inspect -f {{range .IPAM.Config}}{{.Subnet}}{{end}} "*) echo 198.18.61.0/24 ;;\n'
                 '  "ps -q --filter name=^autoflash-beken-emu-api$") %s ;;\n'
                 '  "logs "*) echo "API on 0.0.0.0:8080" ;;\n'
-                '  "inspect -f {{.State.Running}} "*) echo true ;;\n'
+                '  "inspect --type container -f {{.State.Running}} "*) echo true ;;\n'
                 # The device runs a while: the watcher's last calls come after the script's.
                 '  "wait "*) sleep 1 ;;\n'
-                '  "inspect -f {{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}} "*) echo 192.0.2.7 ;;\n'
+                '  "inspect --type container -f {{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}} "*) echo 192.0.2.7 ;;\n'
                 'esac\n' % (calls, calls, "echo abc123" if api_running else ":"), encoding="utf-8")
             Path(tmp, "bin", "docker").chmod(0o755)
             done = subprocess.run(["bash", str(Path(tmp, SCRIPT.relative_to(ROOT))), *options, "computer", "x.py"],

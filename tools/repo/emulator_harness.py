@@ -1,17 +1,21 @@
 """What both fault suites (Espressif and Beken) share of an emulator's
-container: Docker calls that cannot hang, and stopping a container for
-certain.
+container: Docker calls that cannot hang, stopping a container for certain,
+the router's DHCP log, and whether anything but the suite started a
+scenario's container again.
 
+Not part of fault_verdicts.py, which judges what a scenario's runs wrote: this
+is about the containers themselves, and what the ESP8266 suite will need alike.
 The suites still call Docker themselves for what is theirs alone (a fault
-brought on the computer's container, say); what they stop of the emulator's
-container goes through here. A batch ending its containers when it is told to
-stop is batch_workers'.
+brought on the computer's container, say); what they stop and read of the
+emulator's container, and whether it is the same one, goes through here. A
+batch ending its containers when it is told to stop is batch_workers'.
 """
 from __future__ import annotations
 
 import contextlib
 import re
 import subprocess
+import sys
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -80,11 +84,42 @@ def answered(*args: str, timeout: float = DOCKER_TIMEOUT) -> subprocess.Complete
 NOT_THERE = re.compile(r"\bno such (?:container|object|image)\b", re.IGNORECASE)
 
 
+# `docker inspect` of a container by its name. The type is named: a Beken
+# instance's network has its device container's name, and once the container is
+# gone a bare inspect finds the network (a template error, not "no such").
+INSPECT_CONTAINER = ("inspect", "--type", "container")
+
+
 def not_there(said: str | None) -> bool:
     """Whether a Docker call's error output `said` says what it named does not
     exist: one place for every check of it, as Docker's words differ by command
     and by version (NOT_THERE)."""
     return bool(said) and NOT_THERE.search(said) is not None
+
+
+def docker_timed_out(error: BaseException) -> bool:
+    """Whether `error` is a `docker ...` call a suite made itself, outside this
+    module's bounded ones, that ran out of time: silence like DockerSilent."""
+    if not isinstance(error, subprocess.TimeoutExpired):
+        return False
+    command = error.cmd if isinstance(error.cmd, (list, tuple)) else str(error.cmd).split()
+    return bool(command) and command[0] == "docker"
+
+
+def docker_missing(error: BaseException) -> bool:
+    """Whether `error` is the `docker` binary not being found (Docker is not
+    installed, or not on the PATH): a call of the suite's own that could not run."""
+    return isinstance(error, FileNotFoundError) and error.filename == "docker"
+
+
+def docker_failure(error: BaseException, also: tuple[type[BaseException], ...] = ()) -> bool:
+    """Whether `error` is a Docker failure, which is no verdict on a device but
+    the harness's: DockerSilent, a `docker` call of the suite's own that ran out
+    of time (docker_timed_out) or found no `docker` to run (docker_missing:
+    raised as it is by docker() and answered(), never a DockerSilent), or one
+    of the `also` kinds, a helper's own commands' (the Beken person's
+    beken-emu.sh failing or running out of time)."""
+    return isinstance(error, (DockerSilent, *also)) or docker_timed_out(error) or docker_missing(error)
 
 
 def docker_tried(*args: str, timeout: float = DOCKER_TIMEOUT,
@@ -156,31 +191,6 @@ def remove(name: str) -> None:
         listed = docker_tried("ps", "-aq", "--filter", f"name=^{name}$", until=until)
         if listed is None or listed.stdout.strip():
             raise DockerSilent(f"Docker could not remove {name}: {done.stderr.strip()}")
-
-
-def docker_timed_out(error: BaseException) -> bool:
-    """Whether `error` is a `docker ...` call a suite made itself, outside this
-    module's bounded ones, that ran out of time: silence like DockerSilent."""
-    if not isinstance(error, subprocess.TimeoutExpired):
-        return False
-    command = error.cmd if isinstance(error.cmd, (list, tuple)) else str(error.cmd).split()
-    return bool(command) and command[0] == "docker"
-
-
-def docker_missing(error: BaseException) -> bool:
-    """Whether `error` is the `docker` binary not being found (Docker is not
-    installed, or not on the PATH): a call of the suite's own that could not run."""
-    return isinstance(error, FileNotFoundError) and error.filename == "docker"
-
-
-def docker_failure(error: BaseException, also: tuple[type[BaseException], ...] = ()) -> bool:
-    """Whether `error` is a Docker failure, which is no verdict on a device but
-    the harness's: DockerSilent, a `docker` call of the suite's own that ran out
-    of time (docker_timed_out) or found no `docker` to run (docker_missing:
-    raised as it is by docker() and answered(), never a DockerSilent), or one
-    of the `also` kinds, a helper's own commands' (the Beken person's
-    beken-emu.sh failing or running out of time)."""
-    return isinstance(error, (DockerSilent, *also)) or docker_timed_out(error) or docker_missing(error)
 
 
 class Silence:
@@ -308,17 +318,24 @@ def cleaned_up(say: Callable[[str], object], *steps: Callable[[], object]) -> No
                 say(f"clean-up failed: {exc!r}")
 
 
+# container_identity() of a container that is not there.
+GONE = ""
+
 # How long, and how many tries, a read made inside a clean-up is given: it
 # must not hold the clean-up's other steps up for minutes.
 QUICK = 10
+
+# How often a run's emulator is looked at while the run goes (watching()).
+POLL = 2.0
 
 
 def container_file(container: str, path: str, quick: bool = False) -> str | None:
     """The text of `path` in the running `container`: empty where the
     container or the file is not there (nothing was logged yet, or the
-    container is gone); None where Docker did not say, whatever tries, or the
-    container is stopped - the file is unknown, which is not empty. `quick`,
-    for a clean-up: one try, QUICK seconds."""
+    container is gone, which container_identity says); None where Docker did
+    not say, whatever tries, or the container is stopped - the file is
+    unknown, which is not empty. `quick`, for a clean-up: one try, QUICK
+    seconds."""
     if quick:
         found = docker("exec", container, "cat", path, timeout=QUICK)
     else:
@@ -330,3 +347,224 @@ def container_file(container: str, path: str, quick: bool = False) -> str | None
     # A container stopped is not one gone: its log is unknown, not empty. The file not there is
     # cat's ENOENT, in the container.
     return "" if not_there(found.stderr) or "No such file or directory" in found.stderr else None
+
+
+def container_identity(name: str) -> str | None:
+    """The Docker id and start time of the container `name`, which are
+    another's once it is started again (a `docker restart` keeps the id, and
+    starts it at another time); GONE where Docker says there is none, and None
+    where it could not say (no answer in time, the daemon failing): the one is
+    a fact about the emulator, the other nothing known of it."""
+    found = docker(*INSPECT_CONTAINER, "-f", "{{.Id}} {{.State.StartedAt}}", name)
+    if found is None:
+        return None
+    if found.returncode == 0:
+        return found.stdout.strip() or None
+    return GONE if not_there(found.stderr) else None
+
+
+class EmulatorStarts:
+    """Whether an emulator's container was started again, during a scenario, by
+    anything but the suite - a `docker stop` of a batch's emulators under it,
+    say - and the router's DHCP log across the restarts the suite itself makes.
+    Both suites alike.
+
+    The log (dnsmasq.log) lives in the container's /run, as long as the
+    container. A restart from outside leaves a partial record, which must not
+    be judged as the device's names, and the fault may have landed on the
+    restart: the scenario is told apart (fault_verdicts.restarted_verdict), not
+    judged on the device. A log that could not be read is no empty one:
+    `log_unread` says so (and stays said, once it is: the scenario is the
+    harness's error), where the read was for the judging or for anything else.
+    A run's poll that died (`watch_failed`) leaves its restarts unwatched: the
+    same, the scenario is the harness's error.
+
+    The suite calls seen() wherever the emulator should be up, and starting()
+    before it starts it, or starts it again; a run that does (watching()) is
+    looked at every POLL seconds while it goes. What counts as outside, by what
+    seen() finds:
+    - another container than the last seen, with no restart expected (by
+      starting()), or none at all: outside. A look made as the suite is about
+      to start one (`starting`) finds none expected only where the last look
+      found none: one that was there and is gone since crashed, or was removed.
+      `ever_up` says whether any was seen: with none, it never came up.
+    - the restart the suite expects is the first container that is not the one
+      last seen: it is the suite's own and the expectation is used up, so a
+      later one - an outside `docker restart` in the middle of the run - is
+      outside. A look at the container as it was, or at none while the suite
+      restarts it (`polling`, in the run), leaves the expectation as it is. A
+      look at the end that finds the expectation never used up says
+      `start_unseen` where no container is there, and `run_never_started`
+      where the container stands as it was (the tool refused before its own
+      stop: a --from kept for another, a missing .env): the harness's failure
+      either way, not an outside restart, which a look at the end finding
+      none with none expected is. The expectation is the suite's own start
+      (starting()), or a look made as a run begins (seen(starting=True)) that
+      found none, which a run is to start: none there at the end is then
+      `start_unseen` too - which restarted_verdict gives as emulator_never_up
+      where no container was ever seen, a run whose tool refused before it
+      started the emulator and one whose start failed not told apart.
+    - `start_unseen` and `run_never_started`, once set, stay set for the scenario
+      (a later look that finds a container does not clear them); a look at the
+      end drops only the expectation, so that no later restart is taken for the
+      start the suite was making.
+    - Docker not answering: nothing known; the last seen stands. The look at
+      the end is tried TRIES times, PAUSE seconds apart, as the judging reads
+      are; one in the middle of a run, or at a start, is one try. If the look
+      that judges a scenario (the one at its end) still gets none, that is no verdict
+      either: `end_unseen` says the end was not seen, and the scenario is the
+      harness's error (restarted_verdict), as for a router's log unread
+      (and, with no look ever answered, not as no container ever came up).
+    - a stop of the suite's own that was not confirmed (not_started(): Docker
+      did not say the container was gone) leaves what is there unknown: a
+      container gone at the look at its end is no outside restart then, and
+      `stop_unconfirmed` makes the scenario the harness's error.
+    - the first look: whatever container is there is the scenario's own.
+    A container put there from outside between starting() and the suite's own
+    new one cannot be told from it: starting() looks first, which leaves a
+    window of the suite's own stop and start. Two starts of the emulator with
+    no starting() between look like an outside restart (the Beken prep's second
+    start has none, and no verdict is made of it)."""
+
+    def __init__(self, identity: Callable[[], str | None], read_log: Callable[[], str | None]):
+        self._identity, self._read_log = identity, read_log
+        self._lock = threading.Lock()
+        self._saved: list[str] = []
+        self._first = True
+        self._expected = False
+        self.known: str | None = None
+        self.outside = False
+        self.ever_up = False
+        self.start_unseen = False   # a start the suite made was never seen, at the look at its end
+        self.run_never_started = False   # the tool refused before its own stop: the container stands as it was
+        self.stop_unconfirmed = False   # a stop of the suite's own that Docker did not confirm (not_started)
+        self.end_unseen = False   # the look at the end, which judges the scenario, got no answer
+        self.log_unread = False
+        self.watch_failed: Exception | None = None   # the poll thread died: restarts in its run unwatched
+
+    def seen(self, starting: bool = False, polling: bool = False) -> None:
+        """Look at the emulator now. `starting`: the suite is about to start
+        it, so none yet is as it should be - if the last look found none too -
+        and the container then is its own. `polling`: a look in the middle of a
+        run, which may find none as the suite restarts the emulator."""
+        with self._lock:   # one look at a time: the poll's, the end's, the start's
+            ending = not (starting or polling)
+            now = self._identity()
+            for _ in range(TRIES - 1 if ending else 0):
+                # The look that judges the scenario is tried again, as the judging reads are
+                # (docker_tried): one slow inspect is no HARNESS-ERROR for a healthy scenario.
+                if now is not None:
+                    break
+                time.sleep(PAUSE)
+                now = self._identity()
+            if now is None:
+                self.end_unseen = self.end_unseen or ending   # the last look at the end is the one that counts
+                return
+            if ending:
+                self.end_unseen = False
+            if now == GONE:
+                if starting and self.known in (None, GONE):
+                    self._expected = True
+                elif ending and self._expected:
+                    self.start_unseen = True   # the suite's own start failed: none came up
+                elif self.stop_unconfirmed:
+                    pass   # the suite's own stop may have taken it: not an outside restart (restarted_verdict)
+                elif not (polling and self._expected):
+                    self.outside = True
+            else:
+                self.ever_up = True
+                changed = now != self.known
+                if changed and not (self._first or self._expected):
+                    self.outside = True
+                if changed:
+                    self._expected = False   # the suite's own, used up
+            self._first = False
+            self.known = now
+            if ending:
+                # A look at the end: a start the suite made that was never seen is its own
+                # failure (start_unseen), and is not kept for a later restart.
+                # A container gone is a start that failed after the stop; the one stood there
+                # unchanged is a tool that refused before its own stop (a --from kept for
+                # another, a missing .env): the run never reached its start.
+                if self._expected:
+                    if now == GONE:
+                        self.start_unseen = True
+                    else:
+                        self.run_never_started = True
+                self._expected = False
+
+    @contextlib.contextmanager
+    def watching(self, every: float | None = None) -> Iterator[None]:
+        """Around a run of the tool, which may start the emulator itself: it is
+        looked at every `every` seconds meanwhile, so that the restart the suite
+        expects is the first new container and not any that follows."""
+        every = POLL if every is None else every
+        over = threading.Event()
+
+        def poll() -> None:
+            try:
+                while not over.wait(every):
+                    self.seen(polling=True)
+            except Exception as exc:  # noqa: BLE001 - kept for the verdict, said, not lost with the thread
+                self.watch_failed = exc
+                print(f"emulator watch ended: {exc!r}", file=sys.stderr, flush=True)
+        thread = threading.Thread(target=poll, daemon=True)
+        thread.start()
+        try:
+            yield
+        finally:
+            over.set()
+            thread.join()   # its look in hand is bounded by Docker's own timeout: none is left to come late
+
+    def _log(self) -> str:
+        text = self._read_log()
+        if text is None:
+            self.log_unread = True
+            return ""
+        return text
+
+    def starting(self) -> None:
+        """The suite is about to start the emulator, or stop it and start it
+        again: what stands is looked at first (another container put there
+        since the last look is not the suite's), the router's log so far is
+        kept for the names asked before, and the next container is expected."""
+        self.seen(starting=True)
+        self._saved.append(self._log())
+        with self._lock:
+            self._expected = True
+
+    def not_started(self) -> None:
+        """The start starting() expected was never made - the suite's own stop
+        before it failed: the expectation is dropped, so the look at the end
+        does not take it for a start that was never seen (start_unseen), which
+        is for one the suite made. Whether the container is still there is not
+        known (the stop may have taken it): `stop_unconfirmed` stays set, and a
+        container gone at the look at the end is not taken for an outside
+        restart but is the harness's error (restarted_verdict)."""
+        with self._lock:
+            self._expected = False
+            self.stop_unconfirmed = True
+
+    def stopped_by_suite(self, stop: Callable[[], object]) -> None:
+        """The suite's own stop of the emulator, `stop()`, made so that a stop
+        Docker did not confirm (DockerSilent) is told as not_started() and
+        raised on: every stop of the suite's own that its scenario goes on
+        from - the Espressif LOSTAPP stop, the Beken reset - goes through
+        here, so that none can leave it unsaid. Where the suite is about to
+        start the emulator again it calls starting() before, as for any start:
+        not_started() then drops the expectation."""
+        try:
+            stop()
+        except DockerSilent:
+            self.not_started()
+            raise
+
+    def dhcp_log(self) -> str:
+        """The router's log across the suite's own restarts: what was kept,
+        then the container's now."""
+        return "".join(self._saved) + self._log()
+
+
+def starts_of(container: str, log_path: str) -> EmulatorStarts:
+    """The EmulatorStarts of `container`, its router's log at `log_path` in it."""
+    return EmulatorStarts(lambda: container_identity(container), lambda: container_file(container, log_path))

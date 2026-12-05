@@ -20,6 +20,7 @@ from tools.autoflash import names, output, run_record
 from tools.autoflash.routes import beken
 from tools.autoflash.state import RunState
 from tools.beken.emulator import fault_suite
+from tests.repo.emulator_fakes import gone_beside_its_network
 from tools.repo import fault_verdicts
 
 # The device's MAC, as its flash would give it: the public dump is not
@@ -1925,7 +1926,7 @@ class FaultAppliedTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(fault_suite.time, "sleep"), \
                 mock.patch.object(fault_suite.subprocess, "run", side_effect=docker):
             fault_suite.inject(self.instance(tmp), "outage", 30, notes)
-        self.assertEqual(self.order, ["inspect -f", "router off", "network disconnect", "router on", "network connect"])
+        self.assertEqual(self.order, ["inspect --type", "router off", "network disconnect", "router on", "network connect"])
         self.assertNotIn("not_applied", notes)
 
     def test_a_router_that_would_not_switch_is_noted(self):
@@ -1944,6 +1945,11 @@ class FaultAppliedTests(unittest.TestCase):
 
     def test_a_computer_still_running_and_not_brought_back_is_noted(self):
         self.assertTrue(self.outage_ending(computer_running=True)["not_applied"])
+
+    def test_a_container_gone_beside_a_network_of_its_name_is_not_running(self):
+        with mock.patch.object(fault_suite.subprocess, "run", side_effect=gone_beside_its_network) as run:
+            self.assertFalse(fault_suite.running("autoflash-beken-emu-1"))
+        self.assertEqual(run.call_args.args[0][:4], ["docker", "inspect", "--type", "container"])
 
     def test_docker_not_answering_whether_the_computer_runs_is_unknown_not_a_fault_unapplied(self):
         from unittest import mock
@@ -2958,7 +2964,7 @@ class HandlingFaultTests(unittest.TestCase):
     def test_asleep_the_computer_is_off_the_network_and_stopped_then_all_back(self):
         asked, notes = self.inject("sleep", 600, outputs={"pc": "198.18.62.2\n"})
         self.assertEqual([list(command[1:3]) for command in asked],
-                         [["inspect", "-f"], ["network", "disconnect"], ["pause", "pc"], ["unpause", "pc"],
+                         [["inspect", "--type"], ["network", "disconnect"], ["pause", "pc"], ["unpause", "pc"],
                           ["network", "connect"]])
         asked, _ = self.inject("pcoff", 30, outputs={"pc": "198.18.62.2\n"})
         self.assertNotIn(["pause", "pc"], [list(command[1:3]) for command in asked])

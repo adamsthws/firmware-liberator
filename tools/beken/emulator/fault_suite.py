@@ -921,7 +921,7 @@ def running(container: str) -> bool:
     """Whether `container` is running. Raises DockerSilent where Docker does not
     answer: not running is not known then, and a fault is never taken for
     unapplied (not_applied) on it."""
-    found = emulator_harness.answered("inspect", "-f", "{{.State.Running}}", container)
+    found = emulator_harness.answered(*emulator_harness.INSPECT_CONTAINER, "-f", "{{.State.Running}}", container)
     return found.stdout.strip() == "true"
 
 
@@ -966,7 +966,8 @@ def computer_address(instance: Instance, notes: dict) -> str:
     """The computer's address on the Wi-Fi, to bring it back on at: "" (noted)
     where it has none."""
     address = emulator_harness.answered(
-        "inspect", "-f", "{{(index .NetworkSettings.Networks \"%s\").IPAddress}}" % instance.network,
+        *emulator_harness.INSPECT_CONTAINER, "-f",
+        "{{(index .NetworkSettings.Networks \"%s\").IPAddress}}" % instance.network,
         instance.computer).stdout.strip()
     notes["outage_address"] = address
     if not address:
