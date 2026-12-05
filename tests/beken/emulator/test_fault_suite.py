@@ -573,15 +573,72 @@ class BatchResultTests(unittest.TestCase):
         patcher = mock.patch.object(fault_suite.emulator_instances, "running", return_value=set())
         patcher.start()
         self.addCleanup(patcher.stop)
+        # Not a SIGTERM handler for the test run itself.
+        self.stop_on_signals_patch = mock.patch.object(fault_suite.batch_workers.Workers, "stop_on_signals")
+        self.stop_on_signals = self.stop_on_signals_patch.start()
+        self.addCleanup(self.stop_on_signals_patch.stop)
 
-    def one_scenario(self, run_scenario, finish=None, send=lambda *a: ""):
+    def told_to_stop(self, doing):
+        """What `doing` (a call of the suite's, as a TERM arrives in the middle of it) did: the order
+        of what was stopped, what was reported and the exit, under the real stopper."""
+        import signal
+        self.stop_on_signals_patch.stop()
+        handlers, events = [], []
+        patches = [mock.patch.object(fault_suite.batch_workers.signal, "signal",
+                                     side_effect=lambda number, handler: handlers.append(handler)),
+                   mock.patch.object(fault_suite.batch_workers.os, "_exit",
+                                     side_effect=lambda status: events.append(("exit", status))),
+                   mock.patch.object(fault_suite.batch_workers, "SETTLE", 0.05),
+                   mock.patch.object(fault_suite.emulator_harness, "stop",
+                                     side_effect=lambda *names, **_: events.append(("stop", names)) or True)]
+        for patcher in patches:
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+        def term():
+            handlers[0](signal.SIGTERM, None)
+        doing(term, lambda what: events.append((what,)))
+        return events
+
+    def test_a_batch_told_to_stop_ends_the_containers_it_has_started_and_gives_them_to_its_instances(self):
+        rows = [{"id": "a", "route": "sonoff>openbeken", "step": "B2", "fault": "deviceoff", "arg": 1}]
+        with mock.patch.object(fault_suite, "scenarios", return_value=rows), \
+                mock.patch.object(fault_suite.fault_verdicts, "latest", return_value={}), \
+                mock.patch.object(fault_suite, "Instance") as instance, mock.patch.object(fault_suite, "record"), \
+                mock.patch.object(fault_suite, "run_scenario", return_value={"verdict": "PASS"}), \
+                mock.patch.dict(fault_suite.os.environ, {"AUTOFLASH_BEKEN_EMU_WORKERS": "2"}), \
+                mock.patch.object(fault_suite.cpu_load.os, "cpu_count", return_value=8), \
+                mock.patch.object(fault_suite.scenario_times, "times", return_value={}), \
+                mock.patch.object(fault_suite.cpu_load, "wait_for_room"), mock.patch("builtins.print"), \
+                tempfile.TemporaryDirectory() as out, mock.patch.object(fault_suite, "OUT", Path(out)), \
+                mock.patch.object(fault_suite.emulator_cap, "take", return_value=[81, 82]), \
+                mock.patch.object(fault_suite.emulator_stats, "began"), mock.patch.object(fault_suite.emulator_stats, "fault_run"), \
+                mock.patch.object(fault_suite.emulator_stats, "send", return_value=""):   # nothing real: no claim, no stats
+            instance.return_value.state = Path(out)
+            fault_suite.batch(first=81)
+        self.stop_on_signals.assert_called_once_with()   # the harness's stop and grace, its own defaults
+        crews = {call.args[1] for call in instance.call_args_list}
+        self.assertEqual(len(crews), 1, "one batch, one registry")
+
+    def one_scenario(self, run_scenario, cut_off=False, finish=None, send=lambda *a: "", stops=False,
+                     stop=None):
         """A batch of one scenario on one emulator, as `run_scenario` goes: what
         it recorded and printed."""
         rows = [{"id": "a", "route": "sonoff>openbeken", "step": "B2", "fault": "deviceoff", "arg": 1}]
+        crews = []
+        real = fault_suite.batch_workers.Workers
+
+        def workers(*args, **kwargs):
+            crew = real(*args, **kwargs)
+            if cut_off:
+                crew.terminated.set()
+            crews.append(crew)
+            return crew
         with mock.patch.object(fault_suite, "scenarios", return_value=rows), \
                 mock.patch.object(fault_suite.fault_verdicts, "latest", return_value={}), \
                 mock.patch.object(fault_suite, "Instance") as instance, mock.patch.object(fault_suite, "record") as record, \
                 mock.patch.object(fault_suite, "run_scenario", side_effect=run_scenario), \
+                mock.patch.object(fault_suite.batch_workers, "Workers", workers), \
                 mock.patch.dict(fault_suite.os.environ, {"AUTOFLASH_BEKEN_EMU_WORKERS": "1"}), \
                 mock.patch.object(fault_suite.scenario_times, "times", return_value={}), \
                 mock.patch.object(fault_suite.cpu_load, "wait_for_room"), mock.patch("builtins.print") as printed, \
@@ -590,8 +647,13 @@ class BatchResultTests(unittest.TestCase):
                 mock.patch.object(fault_suite.emulator_stats, "began"), mock.patch.object(fault_suite.emulator_stats, "fault_run"), \
                 mock.patch.object(fault_suite.emulator_stats, "send", side_effect=send):   # nothing real: no claim, no stats
             instance.return_value.finish.side_effect = finish
+            instance.return_value.stop.side_effect = stop
             instance.return_value.state = Path(out)
-            fault_suite.batch(first=81)
+            if stops:   # a batch that stopped before its end exits non-zero, saying why
+                with self.assertRaises(SystemExit) as self.ended:
+                    fault_suite.batch(first=81)
+            else:
+                fault_suite.batch(first=81)
         return record, printed
 
     def test_a_scenario_whose_last_emulator_could_not_be_stopped_is_a_harness_error_not_an_error(self):
@@ -599,11 +661,27 @@ class BatchResultTests(unittest.TestCase):
         record, _ = self.one_scenario(silent)
         self.assertEqual(record.call_args.args[1]["verdict"], "HARNESS-ERROR")
 
+    def test_a_scenario_cut_off_by_the_batch_being_told_to_stop_is_not_recorded(self):
+        record, printed = self.one_scenario(OSError("its emulator was stopped under it"), cut_off=True)
+        record.assert_not_called()
+        self.assertFalse(any("ERROR" in str(call.args) for call in printed.call_args_list))
+
     def test_an_emulator_that_cannot_be_stopped_at_the_end_is_said_and_never_kills_the_worker(self):
         silent = fault_suite.emulator_harness.DockerSilent("Docker did not answer stopping x")
         record, printed = self.one_scenario([{"verdict": "PASS"}], finish=silent)
         self.assertEqual(record.call_args.args[1]["verdict"], "PASS")
         self.assertTrue(any("did not answer stopping" in str(call.args) for call in printed.call_args_list))
+
+    def test_a_device_that_cannot_be_stopped_inside_its_slot_stops_the_batch_but_keeps_the_result(self):
+        # Its slot is not a free one: the device may be up, and the next scenario on the instance
+        # would collide with it.
+        silent = fault_suite.emulator_harness.DockerSilent("a-1 still there after a stop")
+        record, printed = self.one_scenario([{"verdict": "PASS"}], stop=silent, stops=True)
+        self.assertEqual(record.call_args.args[1]["verdict"], "PASS")
+        self.assertIn("its emulator could not be stopped", str(self.ended.exception))
+        self.assertIn("a-1 still there after a stop", str(self.ended.exception))
+        self.assertTrue(any("batch: stopping - instance 81: its emulator could not be stopped (a-1 still there" in str(call.args)
+                            for call in printed.call_args_list))
 
     def test_stats_that_cannot_be_sent_are_said_and_the_batch_still_ends(self):
         def fails(*args):
@@ -611,6 +689,86 @@ class BatchResultTests(unittest.TestCase):
         record, printed = self.one_scenario([{"verdict": "PASS"}], send=fails)
         self.assertEqual(record.call_args.args[1]["verdict"], "PASS")
         self.assertTrue(any("clean-up failed" in str(call.args) for call in printed.call_args_list))
+
+    def test_a_batch_told_to_stop_while_it_sends_its_stats_returns_only_after_the_stopper_has_exited(self):
+        import signal
+        rows = [{"id": "a", "route": "sonoff>openbeken", "step": "B2", "fault": "deviceoff", "arg": 1}]
+
+        def doing(term, note):
+            with mock.patch.object(fault_suite, "scenarios", return_value=rows), \
+                    mock.patch.object(fault_suite.fault_verdicts, "latest", return_value={}), \
+                    mock.patch.object(fault_suite, "Instance") as instance, mock.patch.object(fault_suite, "record"), \
+                    mock.patch.object(fault_suite, "run_scenario", return_value={"verdict": "PASS"}), \
+                    mock.patch.dict(fault_suite.os.environ, {"AUTOFLASH_BEKEN_EMU_WORKERS": "1"}), \
+                    mock.patch.object(fault_suite.scenario_times, "times", return_value={}), \
+                    mock.patch.object(fault_suite.cpu_load, "wait_for_room"), mock.patch("builtins.print"), \
+                    tempfile.TemporaryDirectory() as out, mock.patch.object(fault_suite, "OUT", Path(out)), \
+                    mock.patch.object(fault_suite.emulator_cap, "take", return_value=[81]), \
+                    mock.patch.object(fault_suite.emulator_stats, "began"), \
+                    mock.patch.object(fault_suite.emulator_stats, "fault_run"), \
+                    mock.patch.object(fault_suite.emulator_stats, "send", side_effect=lambda *a: term() or ""):
+                instance.return_value.state = Path(out)
+                fault_suite.batch(first=81)
+            note("returned")
+        events = self.told_to_stop(doing)
+        self.assertLess(events.index(("exit", 128 + signal.SIGTERM)), events.index(("returned",)))
+
+    def test_a_batch_told_to_stop_mid_run_exits_143_only_after_the_stopper_has_stopped_its_containers(self):
+        # Else the main thread reports and ends with SystemExit, and the stopper - a daemon thread -
+        # dies with the interpreter before the containers are stopped.
+        import signal
+        rows = [{"id": "a", "route": "sonoff>openbeken", "step": "B2", "fault": "deviceoff", "arg": 1}]
+
+        def doing(term, note):
+            crews = []
+
+            def run(instance, sc):
+                crews[0].register("autoflash-beken-emu-81")   # what the device's start registered
+                term()                                         # TERM, in the middle of the scenario
+                return {"verdict": "PASS"}
+            with mock.patch.object(fault_suite, "scenarios", return_value=rows), \
+                    mock.patch.object(fault_suite.fault_verdicts, "latest", return_value={}), \
+                    mock.patch.object(fault_suite, "Instance") as instance, mock.patch.object(fault_suite, "record"), \
+                    mock.patch.object(fault_suite, "run_scenario", side_effect=run), \
+                    mock.patch.dict(fault_suite.os.environ, {"AUTOFLASH_BEKEN_EMU_WORKERS": "1"}), \
+                    mock.patch.object(fault_suite.scenario_times, "times", return_value={}), \
+                    mock.patch.object(fault_suite.cpu_load, "wait_for_room"), mock.patch("builtins.print"), \
+                    tempfile.TemporaryDirectory() as out, mock.patch.object(fault_suite, "OUT", Path(out)), \
+                    mock.patch.object(fault_suite.emulator_cap, "take", return_value=[81]), \
+                    mock.patch.object(fault_suite.emulator_stats, "began"), \
+                    mock.patch.object(fault_suite.emulator_stats, "fault_run"), \
+                    mock.patch.object(fault_suite.emulator_stats, "send", side_effect=lambda *a: note("report") or ""):
+                instance.return_value.state = Path(out)
+                instance.side_effect = lambda n, crew: crews.append(crew) or instance.return_value
+                fault_suite.batch(first=81)
+        events = self.told_to_stop(doing)
+        stops, leaving = events.index(("stop", ("autoflash-beken-emu-81",))), events.index(("exit", 128 + signal.SIGTERM))
+        self.assertLess(stops, leaving)
+        self.assertLess(leaving, events.index(("report",)), "nothing is reported before the stopper has exited")
+
+    def test_a_prep_told_to_stop_that_would_exit_on_its_own_waits_for_the_stopper_first(self):
+        import signal
+
+        def doing(term, note):
+            crews = []
+
+            def starting(firmware):
+                crews[0].register("autoflash-beken-emu-81")
+                term()
+                return False   # the run it was cut off did not get there: prep raises SystemExit
+            with mock.patch.object(fault_suite, "Instance") as instance, \
+                    mock.patch.object(fault_suite.emulator_cap, "take", return_value=[81]), \
+                    mock.patch.object(fault_suite.emulator_cap, "hold"), mock.patch("builtins.print"):
+                instance.side_effect = lambda n, crew: crews.append(crew) or instance.return_value
+                instance.return_value.start = starting
+                try:
+                    fault_suite.prep(first=81)
+                except SystemExit:
+                    note("system-exit")
+        events = self.told_to_stop(doing)
+        self.assertLess(events.index(("exit", 128 + signal.SIGTERM)), events.index(("system-exit",)),
+                        "its SystemExit is not raised before the stopper has exited")
+        self.assertIn(("stop", ("autoflash-beken-emu-81",)), events)
 
     def test_a_batch_has_passed_only_when_every_scenario_has(self):
         from unittest import mock
@@ -738,7 +896,7 @@ class BatchResultTests(unittest.TestCase):
             ran.append(sc["id"])
             return {"verdict": "PASS"}
 
-        def instance(n):
+        def instance(n, crew=None):
             return mock.MagicMock(n=n, stop=lambda: up.discard(n), finish=lambda: up.discard(n))
         done = []
         with tempfile.TemporaryDirectory() as folder, \
@@ -2277,6 +2435,33 @@ class InstanceTests(unittest.TestCase):
                 self.assertRaises(fault_suite.emulator_harness.DockerSilent):
             fault_suite.Instance(3).stop()
 
+    def test_no_device_is_started_once_the_batch_is_told_to_stop_and_what_is_started_is_in_its_registry(self):
+        crew = fault_suite.batch_workers.Workers(say=lambda line: None)
+        instance = fault_suite.Instance(3, crew)
+        with mock.patch.object(instance, "sh") as sh, mock.patch.object(instance, "ready", return_value=True):
+            instance.start("sonoff")
+        sh.assert_called_once()
+        self.assertEqual(crew._containers, {"autoflash-beken-emu-3", "autoflash-beken-emu-computer-3"})   # no API beside it
+        crew.terminated.set()
+        with mock.patch.object(instance, "sh") as sh, self.assertRaises(fault_suite.batch_workers.BatchStopping):
+            instance.start("sonoff")
+        sh.assert_not_called()
+
+    def test_no_run_is_started_after_a_ctrl_c_though_its_scenario_would_try_again(self):
+        # As in the Espressif suite: a scenario that runs again after its run was stopped starts none.
+        import signal
+        crew = fault_suite.batch_workers.Workers(say=lambda line: None, leave=lambda status: None)
+        instance = fault_suite.Instance(3, crew)
+        with mock.patch.object(fault_suite.batch_workers.signal, "signal") as install:
+            crew.stop_on_signals(lambda name: True, 0)
+        install.call_args.args[1](signal.SIGINT, None)
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(fault_suite.subprocess, "Popen") as popen, \
+                self.assertRaises(fault_suite.batch_workers.BatchStopping):
+            instance.tool("esphome", Path(tmp, "tool.log"))
+        popen.assert_not_called()
+
+
+
 class EarlierRecordsTests(unittest.TestCase):
     def test_runs_a_saved_device_came_with_are_not_this_scenarios_once_their_folder_is_renamed(self):
         """A device saved by a release before 3.0.0 has its runs under
@@ -2341,6 +2526,17 @@ class ReadoutScenarioTests(unittest.TestCase):
         self.assertEqual(conversion[:2], ["--no-api", "computer"])
         self.assertEqual(conversion[2:4] + conversion[-3:],
                          ["tools/repo/unattended_run.py", "--", "--firmware", "sonoff", "--new"])
+
+    def test_the_api_container_is_registered_only_where_a_run_starts_one(self):
+        from unittest import mock
+        for target, api, expected in (("sonoff", False, {"autoflash-beken-emu-computer-3"}),
+                                   ("readout", False, {"autoflash-beken-emu-computer-3"}),
+                                   ("readout", True, {"autoflash-beken-emu-computer-3", "autoflash-beken-emu-3-api"})):
+            with self.subTest(target=target, api=api), mock.patch.object(fault_suite.subprocess, "Popen"), \
+                    tempfile.TemporaryDirectory() as tmp:
+                instance = fault_suite.Instance(3)
+                instance.tool(target, Path(tmp, "tool.log"), api=api)
+                self.assertEqual(instance.crew._containers - {instance.device}, expected)
 
     def test_each_phase_is_timed_from_what_the_readout_does(self):
         from unittest import mock

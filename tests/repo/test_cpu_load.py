@@ -1,3 +1,4 @@
+import threading
 import unittest
 from unittest import mock
 
@@ -47,6 +48,27 @@ class WaitTests(unittest.TestCase):
         waited, said = self.wait([28.0])
         self.assertEqual(waited, cpu_load.LONGEST)
         self.assertIn("starting the next scenario anyway", said[-1])
+
+    def waiting(self, halt):
+        said = []
+        with mock.patch.object(cpu_load.os, "getloadavg", return_value=(28.0, 0.0, 0.0)), \
+                mock.patch.object(cpu_load.os, "cpu_count", return_value=6), \
+                mock.patch.object(cpu_load.time, "sleep") as slept:
+            waited = cpu_load.wait_for_room(say=said.append, halt=halt)
+        return waited, said, slept
+
+    def test_a_batch_told_to_stop_does_not_wait_for_the_load_to_fall(self):
+        halt = threading.Event()
+        halt.set()
+        _, said, slept = self.waiting(halt)
+        self.assertEqual(len(said), 1)   # said once, then no wait
+        slept.assert_not_called()
+
+    def test_a_batch_told_to_stop_while_it_waits_stops_waiting(self):
+        halt = threading.Event()
+        with mock.patch.object(halt, "wait", side_effect=lambda seconds: halt.set()) as waited:
+            self.waiting(halt)
+        waited.assert_called_once_with(cpu_load.POLL)
 
 
 class EmulatorCoresTests(unittest.TestCase):

@@ -12,6 +12,7 @@ and cores_short warns where more are asked for.
 from __future__ import annotations
 
 import os
+import threading
 import time
 from collections.abc import Callable, Iterable
 
@@ -73,16 +74,20 @@ def overloaded(cores: int | None = None) -> bool:
     return load > PER_CORE * (cores or computer_cores())
 
 
-def wait_for_room(say: Callable[[str], object] = print) -> float:
-    """Waits while the machine is overloaded, up to LONGEST, saying so once;
-    how long it waited (seconds)."""
+def wait_for_room(say: Callable[[str], object] = print, halt: threading.Event | None = None) -> float:
+    """Waits while the machine is overloaded, up to LONGEST, saying so once -
+    or until `halt` is set (a batch told to stop does not wait for the load to
+    fall); how long it waited (seconds)."""
     started = time.monotonic()
     if not overloaded():
         return 0.0
     say(f"cpu_load: the load is above {PER_CORE:g} a core; the next scenario waits for it to fall")
-    while overloaded():
+    while overloaded() and not (halt and halt.is_set()):
         if time.monotonic() - started >= LONGEST:
             say(f"cpu_load: still overloaded after {LONGEST / 60:.0f} minutes; starting the next scenario anyway")
             break
-        time.sleep(POLL)
+        if halt:
+            halt.wait(POLL)
+        else:
+            time.sleep(POLL)
     return time.monotonic() - started

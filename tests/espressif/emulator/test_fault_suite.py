@@ -25,8 +25,8 @@ MAC = "12:34:56:ab:cd:ef"
 ANSWERED = mock.Mock(returncode=0, stdout="", stderr="")
 
 
-# No real container stopped.
-_patches = [mock.patch.object(fs.emulator_harness, "stop")]
+# No SIGTERM handler for the test run itself, and no real container stopped.
+_patches = [mock.patch.object(fs.batch_workers.Workers, "stop_on_signals"), mock.patch.object(fs.emulator_harness, "stop")]
 
 
 def setUpModule():
@@ -461,6 +461,143 @@ class SavedDeviceTests(unittest.TestCase):
             monitor.hold("a turn")
         cloud.release.assert_called_once_with(24)
 
+    def batch_told_to_stop(self, told="worker", send=None):
+        """A batch run to its end with the real stop_on_signals, TERM coming in its worker, as its
+        stats are sent (`told` "send") or never: the events in order."""
+        import signal
+        _patches[0].stop()   # the real stop_on_signals, here
+        self.addCleanup(_patches[0].start)
+        handlers, events = [], []
+
+        def worker(n, todo, lock, cloud=False, room=None, crew=None):
+            crew.register("autoflash-emu-71")
+            if told == "worker":
+                handlers[0](signal.SIGTERM, None)   # TERM, in the middle of the batch
+
+        def sent(out):
+            events.append(("send",))
+            if told == "send":
+                handlers[0](signal.SIGTERM, None)   # TERM, as the stats are sent
+            return send(out) if send else ""
+        patches = [mock.patch.object(fs.batch_workers.signal, "signal",
+                                     side_effect=lambda number, handler: handlers.append(handler)),
+                   mock.patch.object(fs.batch_workers.os, "_exit", side_effect=lambda status: events.append(("exit", status))),
+                   mock.patch.object(fs.batch_workers, "SETTLE", 0.05),
+                   mock.patch.object(fs.emulator_harness, "stop",
+                                     side_effect=lambda *names, **_: events.append(("stop", names)) or True),
+                   mock.patch.object(fs, "report", side_effect=lambda: events.append(("report",))),
+                   mock.patch.object(fs, "scenarios", return_value=[]),
+                   mock.patch.object(fs.fault_verdicts, "latest", return_value={}),
+                   mock.patch.object(fs, "LOGS"), mock.patch.object(fs, "stale_starts", return_value=[]),
+                   mock.patch.object(fs, "STUB_CLOUD", False), mock.patch.object(fs, "NO_CLOUD", False),
+                   mock.patch.object(fs, "FIRST", 71),
+                   mock.patch.dict(fs.os.environ, {"AUTOFLASH_EMU_CONNECTION_LOG": "0", "AUTOFLASH_EMU_ANY_WORKERS": "0"}),
+                   mock.patch.object(fs, "cloud_workers", return_value=1), mock.patch.object(fs, "worker", worker),
+                   mock.patch.object(fs.time, "sleep"), mock.patch.object(fs.scenario_times, "times", return_value={}),
+                   mock.patch("builtins.print"), mock.patch.object(fs.emulator_cap, "take"),
+                   mock.patch.object(fs.emulator_stats, "began"),
+                   mock.patch.object(fs.emulator_stats, "send", side_effect=sent)]
+        with tempfile.TemporaryDirectory() as out, mock.patch.object(fs, "OUT", Path(out)):
+            for patcher in patches:
+                patcher.start()
+                self.addCleanup(patcher.stop)
+            fs.batch()
+        return events
+
+    def test_a_batch_told_to_stop_mid_run_exits_143_only_after_the_stopper_has_stopped_its_containers(self):
+        # Else the main thread reports and ends with SystemExit, and the stopper - a daemon thread -
+        # dies with the interpreter before the containers are stopped.
+        import signal
+        events = self.batch_told_to_stop()
+        leaving = events.index(("exit", 128 + signal.SIGTERM))
+        self.assertLess(events.index(("stop", ("autoflash-emu-71",))), leaving)
+        self.assertLess(leaving, events.index(("report",)), "nothing is reported before the stopper has exited")
+
+    def test_a_batch_told_to_stop_while_it_sends_its_stats_reports_nothing_before_the_stopper_has_exited(self):
+        import signal
+        events = self.batch_told_to_stop(told="send")
+        self.assertLess(events.index(("exit", 128 + signal.SIGTERM)), events.index(("report",)))
+
+    def test_a_ctrl_c_in_the_staggered_start_stops_the_runs_under_way_and_they_write_no_row(self):
+        # Seen: a Ctrl-C as the batch slept between starting its workers ended its main thread
+        # with a traceback, the process lived on, two scenarios under way wrote their rows, and
+        # their emulator stayed up for minutes. Each Ctrl-C here is what the process would meet:
+        # the handler installed for SIGINT, or Python's own, which raises KeyboardInterrupt.
+        import signal
+        _patches[0].stop()   # the real stop_on_signals, here
+        self.addCleanup(_patches[0].start)
+        handlers, events, rows = {}, [], []
+        under_way, released = threading.Event(), threading.Event()
+        self.addCleanup(released.set)
+
+        def worker(n, todo, lock, cloud=False, room=None, crew=None):
+            crew.register(f"autoflash-emu-{n}")
+            events.append(("started", n))
+            under_way.set()
+            released.wait(10)   # its scenario under way as the Ctrl-C comes
+            crew.record(rows.append, n)
+
+        def sleep(seconds):
+            if seconds == 20 and under_way.wait(10) and not handlers.get("pressed"):   # the stagger
+                handlers["pressed"] = True
+                handler = handlers.get(signal.SIGINT)
+                if handler is None:
+                    raise KeyboardInterrupt
+                handler(signal.SIGINT, None)
+
+        def leave(status):
+            events.append(("exit", status))
+            released.set()
+        patches = [mock.patch.object(fs.batch_workers.signal, "signal",
+                                     side_effect=lambda number, handler: handlers.__setitem__(number, handler)),
+                   mock.patch.object(fs.batch_workers.os, "_exit", side_effect=leave),
+                   mock.patch.object(fs.batch_workers, "SETTLE", 0.05),
+                   mock.patch.object(fs.emulator_harness, "stop",
+                                     side_effect=lambda *names, **_: events.append(("stop", names)) or True),
+                   mock.patch.object(fs, "report"), mock.patch.object(fs, "scenarios", return_value=[]),
+                   mock.patch.object(fs.fault_verdicts, "latest", return_value={}),
+                   mock.patch.object(fs, "LOGS"), mock.patch.object(fs, "stale_starts", return_value=[]),
+                   mock.patch.object(fs, "STUB_CLOUD", False), mock.patch.object(fs, "NO_CLOUD", False),
+                   mock.patch.object(fs, "FIRST", 81),
+                   mock.patch.dict(fs.os.environ, {"AUTOFLASH_EMU_CONNECTION_LOG": "0", "AUTOFLASH_EMU_ANY_WORKERS": "0"}),
+                   mock.patch.object(fs, "cloud_workers", return_value=2), mock.patch.object(fs, "worker", worker),
+                   mock.patch.object(fs.time, "sleep", side_effect=sleep),
+                   mock.patch.object(fs.scenario_times, "times", return_value={}),
+                   mock.patch("builtins.print"), mock.patch.object(fs.emulator_cap, "take"),
+                   mock.patch.object(fs.emulator_stats, "began"), mock.patch.object(fs.emulator_stats, "send", return_value="")]
+        with tempfile.TemporaryDirectory() as out, mock.patch.object(fs, "OUT", Path(out)):
+            for patcher in patches:
+                patcher.start()
+                self.addCleanup(patcher.stop)
+            try:
+                fs.batch()
+            except KeyboardInterrupt:   # caught: raised on, it would end every test after this one
+                self.fail("the Ctrl-C met Python's own handler: the batch's was not installed before the stagger")
+        self.assertIn(("stop", ("autoflash-emu-81",)), events)
+        self.assertLess(events.index(("stop", ("autoflash-emu-81",))), events.index(("exit", 128 + signal.SIGINT)))
+        self.assertEqual(rows, [], "a scenario cut off writes no row")
+        self.assertNotIn(("started", 82), events, "no worker started after the Ctrl-C")
+
+    def test_stats_that_cannot_be_sent_are_said_and_the_batch_still_reports(self):
+        def fails(out):
+            raise OSError("no network")
+        events = self.batch_told_to_stop(told=None, send=fails)
+        self.assertEqual(events[-2:], [("send",), ("report",)])
+    def test_a_batch_told_to_stop_ends_each_of_its_emulators_and_the_api_beside_it(self):
+        with mock.patch.object(fs, "scenarios", return_value=[]), mock.patch.object(fs.fault_verdicts, "latest", return_value={}), \
+                mock.patch.object(fs, "LOGS"), mock.patch.object(fs, "stale_starts", return_value=[]), \
+                mock.patch.object(fs, "STUB_CLOUD", False), mock.patch.object(fs, "NO_CLOUD", False), \
+                mock.patch.object(fs, "FIRST", 71), \
+                mock.patch.dict(fs.os.environ, {"AUTOFLASH_EMU_CONNECTION_LOG": "0", "AUTOFLASH_EMU_ANY_WORKERS": "0"}), \
+                mock.patch.object(fs, "cloud_workers", return_value=2), mock.patch.object(fs, "worker", lambda *a: None), \
+                mock.patch.object(fs.time, "sleep"), mock.patch.object(fs, "report"), \
+                mock.patch.object(fs.scenario_times, "times", return_value={}), mock.patch("builtins.print"), \
+                tempfile.TemporaryDirectory() as out, mock.patch.object(fs, "OUT", Path(out)), \
+                mock.patch.object(fs.emulator_cap, "take"), mock.patch.object(fs.emulator_stats, "began"), \
+                mock.patch.object(fs.emulator_stats, "send", return_value=""):   # nothing real: no claim, no stats
+            fs.batch()
+        fs.batch_workers.Workers.stop_on_signals.assert_called_with()   # the harness's stop and grace, its own defaults
+
     def test_status_reads_the_results_given_as_the_beken_suite_does(self):
         with mock.patch.object(fs.fault_status, "main", return_value=0) as status, \
                 mock.patch.object(fs.sys, "argv", ["fault_suite.py", "status", "one/suite-stub", "--ids", "all.txt"]), \
@@ -497,7 +634,7 @@ class SavedDeviceTests(unittest.TestCase):
         ran = []
 
         class Started:
-            def __init__(self, n, sc, log):
+            def __init__(self, n, sc, log, crew=None):
                 ran.append(sc["id"])
 
             def go(self):
@@ -512,7 +649,7 @@ class SavedDeviceTests(unittest.TestCase):
             fs.worker(1, todo, threading.Lock())
         self.assertEqual(ran, ["b"])
 
-    def worker_of(self, raises, stop_error=None):
+    def worker_of(self, raises, cut_off=False, stop_error=None):
         """What the worker did with a scenario that `raises`: the rows it
         wrote, and whether it went on to print the verdict."""
         import queue
@@ -520,9 +657,11 @@ class SavedDeviceTests(unittest.TestCase):
         todo = queue.Queue()
         todo.put({"id": "a", "route": "sonoff>tasmota", "step": "D1", "fault": "crash", "arg": 60})
         crew = fs.batch_workers.Workers(say=lambda line: None)
+        if cut_off:
+            crew.terminated.set()
 
         class Fails:
-            def __init__(self, n, sc, log):
+            def __init__(self, n, sc, log, crew=None):
                 pass
 
             def go(self):
@@ -533,16 +672,150 @@ class SavedDeviceTests(unittest.TestCase):
                 mock.patch.object(fs.cpu_load, "wait_for_room"), \
                 mock.patch.object(fs, "Scenario", Fails), mock.patch.object(fs, "TUNER"), \
                 mock.patch.object(fs.fault_verdicts, "append_row") as append, \
-                mock.patch.object(fs.emulator_harness, "stop", side_effect=stop_error), \
+                mock.patch.object(fs.emulator_harness, "stop", side_effect=stop_error) as stopped, \
                 mock.patch.object(fs.emulator_stats, "fault_run"), \
                 mock.patch("builtins.print") as printed:
             fs.worker(1, todo, threading.Lock(), crew=crew)
+        self.last_crew, self.last_stop = crew, stopped
         return append, printed
 
     def test_a_scenario_that_raises_is_a_row_and_then_a_stop_that_may_fail_without_replacing_it(self):
         silent = fs.emulator_harness.DockerSilent("Docker did not answer stopping autoflash-emu-1")
         append, printed = self.worker_of(OSError("disk"), stop_error=silent)
         self.assertEqual([call.args[1]["verdict"] for call in append.call_args_list], ["HARNESS-ERROR"])
+        # Said, and the batch stopped: the emulator may be up yet, and its slot is not a free one.
+        self.assertFalse(self.last_crew.going())
+        self.assertIn("did not answer", self.last_crew.why)
+        self.assertIn("its emulator could not be stopped", self.last_crew.why)
+
+    def test_a_scenario_whose_stop_after_its_row_succeeds_leaves_the_batch_going(self):
+        append, _ = self.worker_of(OSError("disk"))
+        self.assertEqual(append.call_count, 1)
+        self.assertTrue(self.last_crew.going())
+
+    def test_a_worker_leaving_its_slot_by_an_error_that_is_no_exception_stops_the_emulator_first(self):
+        import contextlib
+        import queue
+        import threading
+        events = []
+
+        @contextlib.contextmanager
+        def admitted(*args):
+            try:
+                yield 1
+            finally:
+                events.append("released")
+        todo = queue.Queue()
+        todo.put({"id": "a", "route": "sonoff>tasmota", "step": "D1", "fault": "crash", "arg": 60})
+
+        class Interrupted:
+            def __init__(self, n, sc, log, crew=None):
+                pass
+
+            def go(self):
+                raise KeyboardInterrupt
+        with tempfile.TemporaryDirectory() as out, \
+                mock.patch.object(fs, "OUT", Path(out)), mock.patch.object(fs, "LOGS", Path(out)), \
+                mock.patch.object(fs, "memory_now", return_value=(fs.LOW_MEMORY_KB * 2, None)), \
+                mock.patch.object(fs.cpu_load, "wait_for_room"), mock.patch.object(fs.emulator_cap, "admitted", admitted), \
+                mock.patch.object(fs, "Scenario", Interrupted), mock.patch.object(fs, "TUNER"), \
+                mock.patch.object(fs.fault_verdicts, "append_row") as append, \
+                mock.patch.object(fs.emulator_harness, "stop", side_effect=lambda *n: events.append(f"stop {n}")), \
+                mock.patch("builtins.print"), self.assertRaises(KeyboardInterrupt):
+            fs.worker(1, todo, threading.Lock())
+        self.assertEqual(events, [f"stop {(fs.name(1), fs.name(1) + '-api')}", "released"])
+        append.assert_not_called()
+
+    def test_a_worker_waiting_for_memory_stops_waiting_when_the_batch_is_told_to_stop(self):
+        import queue
+        import threading
+        todo = queue.Queue()
+        todo.put({"id": "a", "route": "sonoff>tasmota", "step": "D1", "fault": "crash", "arg": 60})
+        crew = fs.batch_workers.Workers(say=lambda line: None)
+        reads = []
+
+        def low():
+            reads.append(1)
+            if len(reads) == 2:
+                crew.stop("a test's")
+            return (fs.LOW_MEMORY_KB // 2, None)
+
+        class Never:
+            def __init__(self, *args):
+                raise AssertionError("a scenario was started")
+        with tempfile.TemporaryDirectory() as out, \
+                mock.patch.object(fs, "OUT", Path(out)), mock.patch.object(fs, "LOGS", Path(out)), \
+                mock.patch.object(fs, "memory_now", side_effect=low), mock.patch.object(fs.time, "sleep"), \
+                mock.patch.object(fs, "Scenario", Never):
+            fs.worker(1, todo, threading.Lock(), crew=crew)
+        self.assertEqual(len(reads), 2)
+
+    def test_a_scenario_cut_off_by_the_batch_being_told_to_stop_leaves_no_row_and_no_line(self):
+        append, printed = self.worker_of(OSError("its emulator was stopped under it"), cut_off=True)
+        append.assert_not_called()
+        self.assertFalse(any("HARNESS-ERROR" in str(call.args) for call in printed.call_args_list))
+
+    def test_a_scenario_that_raised_as_the_batch_was_cut_off_has_its_emulator_stopped_once(self):
+        self.worker_of(OSError("its emulator was stopped under it"), cut_off=True)
+        self.last_stop.assert_called_once()
+
+    def test_a_scenario_cut_off_as_it_starts_its_emulator_has_it_stopped_before_its_slot_goes(self):
+        # BatchStopping is no Exception: the worker leaves the slot's block by it, and the slot
+        # would go to another scenario while the emulator was still stopping.
+        import contextlib
+        import queue
+        import threading
+        events = []
+
+        @contextlib.contextmanager
+        def admitted(*args):
+            events.append("admitted")
+            try:
+                yield 1
+            finally:
+                events.append("released")
+        todo = queue.Queue()
+        todo.put({"id": "a", "route": "sonoff>tasmota", "step": "D1", "fault": "crash", "arg": 60})
+
+        class Cut:
+            def __init__(self, n, sc, log, crew=None):
+                pass
+
+            def go(self):
+                raise fs.batch_workers.BatchStopping
+        with tempfile.TemporaryDirectory() as out, \
+                mock.patch.object(fs, "OUT", Path(out)), mock.patch.object(fs, "LOGS", Path(out)), \
+                mock.patch.object(fs, "memory_now", return_value=(fs.LOW_MEMORY_KB * 2, None)), \
+                mock.patch.object(fs.cpu_load, "wait_for_room"), mock.patch.object(fs.emulator_cap, "admitted", admitted), \
+                mock.patch.object(fs, "Scenario", Cut), mock.patch.object(fs, "TUNER"), \
+                mock.patch.object(fs.fault_verdicts, "append_row") as append, \
+                mock.patch.object(fs.emulator_harness, "stop", side_effect=lambda *n: events.append(f"stop {n}")), \
+                mock.patch("builtins.print"), self.assertRaises(fs.batch_workers.BatchStopping):
+            fs.worker(1, todo, threading.Lock())
+        self.assertEqual(events, ["admitted", f"stop {(fs.name(1), fs.name(1) + '-api')}", "released"])
+        append.assert_not_called()
+
+    def test_a_scenario_cut_off_whose_stop_fails_says_so_and_still_ends_as_cut_off(self):
+        import queue
+        import threading
+        todo = queue.Queue()
+        todo.put({"id": "a", "route": "sonoff>tasmota", "step": "D1", "fault": "crash", "arg": 60})
+
+        class Cut:
+            def __init__(self, n, sc, log, crew=None):
+                pass
+
+            def go(self):
+                raise fs.batch_workers.BatchStopping
+        silent = fs.emulator_harness.DockerSilent("Docker did not answer stopping autoflash-emu-1")
+        with tempfile.TemporaryDirectory() as out, \
+                mock.patch.object(fs, "OUT", Path(out)), mock.patch.object(fs, "LOGS", Path(out)), \
+                mock.patch.object(fs, "memory_now", return_value=(fs.LOW_MEMORY_KB * 2, None)), \
+                mock.patch.object(fs.cpu_load, "wait_for_room"), \
+                mock.patch.object(fs, "Scenario", Cut), mock.patch.object(fs, "TUNER"), \
+                mock.patch.object(fs.emulator_harness, "stop", side_effect=silent), \
+                mock.patch("builtins.print") as printed, self.assertRaises(fs.batch_workers.BatchStopping):
+            fs.worker(1, todo, threading.Lock())
         self.assertTrue(any("did not answer" in str(call.args) for call in printed.call_args_list))
 
     def test_a_scenario_waits_for_room_before_it_starts(self):
@@ -1865,7 +2138,7 @@ class ScenarioTests(unittest.TestCase):
             (Path(tree) / fs.LEGACY_TOOL).touch()
             sc = fs.Scenario(24, {"id": "x", "route": "sonoff>tasmota", "step": "D4", "fault": "legacy",
                                   "arg": "v1.2.0", "at": 40}, "/dev/null")
-            with mock.patch.object(fs.subprocess, "call", return_value=0) as call:
+            with mock.patch.object(fs.batch_workers.Workers, "run_group", return_value=0) as call:
                 sc.run_tool("tasmota", code=tree)
                 sc.run_tool("tasmota", code=fs.REPO)
             old, new = (c.args[0] for c in call.call_args_list)
@@ -1985,7 +2258,7 @@ class ScenarioTests(unittest.TestCase):
     def test_carried_on_elsewhere_the_runs_after_are_given_no_firmware(self):
         sc = fs.Scenario(24, {"id": "x", "route": "sonoff>esphome", "step": "D5", "fault": "crash", "arg": 1,
                               "at": 40, "then": fs.ELSEWHERE}, "/dev/null")
-        with mock.patch.object(fs.subprocess, "call", return_value=0) as call:
+        with mock.patch.object(fs.batch_workers.Workers, "run_group", return_value=0) as call:
             sc.run_tool("esphome", firmware=False)
             sc.run_tool("esphome")
         elsewhere, here = (c.args[0] for c in call.call_args_list)
@@ -2591,7 +2864,7 @@ class ScenarioTests(unittest.TestCase):
         for stub_cloud, no_cloud, expected in ((False, False, True), (True, False, False), (False, True, False)):
             with self.subTest(stub_cloud=stub_cloud, no_cloud=no_cloud), mock.patch.object(fs, "STUB_CLOUD", stub_cloud), \
                     mock.patch.object(fs, "NO_CLOUD", no_cloud), \
-                    mock.patch.object(fs.subprocess, "call", return_value=0) as call:
+                    mock.patch.object(fs.batch_workers.Workers, "run_group", return_value=0) as call:
                 self.scenario().run_tool("tasmota")
                 self.assertEqual("AUTOFLASH_EMULATOR_CLOUD_TURN" in call.call_args.kwargs["env"], expected)
 
@@ -2731,7 +3004,7 @@ class ScenarioTests(unittest.TestCase):
 
     def test_prep_refuses_an_instance_in_use_and_leaves_the_saved_devices(self):
         with mock.patch.object(fs.emulator_instances, "running", return_value={1}), \
-                mock.patch.object(fs.shutil, "rmtree") as removed, mock.patch.object(fs.subprocess, "call") as call:
+                mock.patch.object(fs.shutil, "rmtree") as removed, mock.patch.object(fs.batch_workers.Workers, "run_group") as call:
             with self.assertRaises(SystemExit) as refused:
                 fs.prep()
         self.assertIn("--first-instance 2", str(refused.exception))
@@ -2882,9 +3155,20 @@ class KeptLogsTests(unittest.TestCase):
         self.assertEqual(self.appended.call_count, 1)
 
     def test_a_say_that_fails_after_the_row_leaves_the_one_row(self):
-        with mock.patch.object(fs.Scenario, "say", side_effect=OSError("disk full")):
+        said_already = threading.Event()   # the batch's one notice of unread memory events, which prints before the row
+        said_already.set()
+        with mock.patch("builtins.print", side_effect=OSError("pipe closed")), \
+                mock.patch.object(fs, "MEMORY_EVENTS_UNREAD", said_already), \
+                mock.patch.object(fs.Scenario, "say", side_effect=OSError("disk full")):
             row, folder = self.finished(stop_raises=fs.emulator_harness.DockerSilent("no answer"))
         self.assertEqual(self.appended.call_count, 1)
+
+    def test_a_stop_that_fails_after_the_row_is_said_once(self):
+        said = []
+        with mock.patch("builtins.print", side_effect=lambda *a, **k: said.append(a)), \
+                mock.patch.object(fs.Scenario, "say", side_effect=lambda text: said.append((text,))):
+            self.finished(stop_raises=fs.emulator_harness.DockerSilent("no answer"))
+        self.assertEqual(sum("no answer" in str(line) for line in said), 1)
 
     def test_a_pass_keeps_what_its_runs_wrote_and_the_devices_serial_output(self):
         row, folder = self.finished()
@@ -2921,7 +3205,8 @@ class EndChecksTests(unittest.TestCase):
     def verdict(self, checks, relay=None, target="sonoff", route="esphome>sonoff",
                 result="Converted", runs="--- a run\n", fault="deviceoff", arg=1, step="R1", release=None,
                 meter="On: 230 V, 100 W; off: 0 V, 0 W", serial="", then=None, backup=False, logged="", putback=None,
-                events=(), notes=None, now=(None, None), final=None, memory_events="oom_kill 0\n", earlier=()):
+                events=(), notes=None, now=(None, None), final=None, memory_events="oom_kill 0\n", earlier=(),
+                cut_off=False):
         # The S60's emulated meter confirms the switch on every firmware,
         # Sonoff's through eWeLink included (fault_verdicts.meter_demand).
         relay = relay or "Switches (meter confirms)"
@@ -2950,6 +3235,8 @@ class EndChecksTests(unittest.TestCase):
                 (run.parents[2] / "sonoff-backup").mkdir()
             sc.memory = mock.Mock(note=mock.Mock(return_value={}))
             sc.notes.update(notes or {})
+            if cut_off:
+                sc.crew.terminated.set()
             (tmp / "results.jsonl").write_text("".join(json.dumps(dict(sc.sc, verdict=verdict)) + "\n"
                                                        for verdict in earlier), encoding="utf-8")
             with mock.patch.object(fs, "RESULTS", tmp / "results.jsonl"), mock.patch.object(fs, "LOGS", tmp / "logs"), \
@@ -2998,6 +3285,12 @@ class EndChecksTests(unittest.TestCase):
         cut = said.replace("restarted itself", "powered off")
         self.assertEqual(self.verdict("True", serial=cut)["verdict"], "PASS")
 
+    def test_a_scenario_cut_off_by_the_batch_being_told_to_stop_writes_no_row(self):
+        self.verdict("True", cut_off=True)
+        self.assertEqual(self.written, [])
+        self.verdict("True")
+        self.assertEqual(len(self.written), 1)
+
     def test_a_stop_of_the_emulator_that_fails_after_the_row_is_noted_and_never_replaces_it(self):
         silent = fs.emulator_harness.DockerSilent("Docker did not answer stopping autoflash-emu-24")
         with mock.patch.object(fs.emulator_harness, "stop", side_effect=silent), \
@@ -3006,6 +3299,56 @@ class EndChecksTests(unittest.TestCase):
         self.assertEqual(row["verdict"], "PASS")
         self.assertEqual([entry["verdict"] for entry in self.written], ["PASS"], "one row, written first")
         self.assertTrue(any("did not answer stopping" in str(call.args) for call in printed.call_args_list))
+
+    def test_a_run_of_the_tool_does_not_start_an_emulator_once_the_batch_is_told_to_stop(self):
+        sc = fs.Scenario(24, {"id": "x", "route": "sonoff>tasmota", "step": "S1", "fault": "crash", "arg": 1, "at": 40},
+                         "/dev/null")
+        sc.crew.terminated.set()
+        with mock.patch.object(fs.batch_workers.Workers, "run_group") as call, tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(fs, "device_product", return_value="p"):
+            sc.log = Path(tmp) / "scenario.log"
+            with self.assertRaises(fs.batch_workers.BatchStopping):
+                sc.run_tool("tasmota")
+            with mock.patch.object(fs, "sh") as sh, self.assertRaises(fs.batch_workers.BatchStopping):
+                sc.switch_on()
+        call.assert_not_called()
+        sh.assert_not_called()
+
+    def test_a_run_of_the_tool_has_its_containers_in_the_batchs_registry(self):
+        sc = fs.Scenario(24, {"id": "x", "route": "sonoff>tasmota", "step": "S1", "fault": "crash", "arg": 1, "at": 40},
+                         "/dev/null")
+        with mock.patch.object(fs.batch_workers.Workers, "run_group", return_value=0), tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(fs, "device_product", return_value="p"):
+            sc.log = Path(tmp) / "scenario.log"
+            sc.run_tool("tasmota")
+        # --no-api: no API container beside it to wait for at a TERM, which never existed.
+        self.assertEqual(sc.crew._containers, {"autoflash-emu-24"})
+
+    def test_a_starting_devices_emulator_is_no_more_the_batchs_to_stop_once_its_run_has_ended(self):
+        # The run's exit trap stopped it: left registered, a TERM later would wait out its deadline for it.
+        crew = fs.batch_workers.printing()
+        registered = []
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(fs, "OUT", Path(tmp)), \
+                mock.patch.object(fs, "EMU", Path(tmp) / "emu"), \
+                mock.patch.object(fs.emulator_cap, "take", return_value=[24]), \
+                mock.patch.object(fs.emulator_cap, "hold", return_value=True), \
+                mock.patch.object(fs, "DeviceMonitor"), mock.patch.object(fs, "device_internet"), \
+                mock.patch.object(fs, "device_product", return_value="p"), \
+                mock.patch.object(fs, "prepared", return_value=True), \
+                mock.patch.object(fs.batch_workers.Workers, "run_group",
+                                  side_effect=lambda *a, **k: registered.append(set(crew._containers)) or 0):
+            fs.make_start("start", ["--fresh"], crew)
+        self.assertEqual(registered, [{"autoflash-emu-24"}])
+        self.assertEqual(crew._containers, set())
+
+    def test_a_run_that_is_sent_to_an_api_has_the_api_container_in_the_registry_too(self):
+        sc = fs.Scenario(24, {"id": "x", "route": "sonoff>readout", "step": "start", "fault": "none",
+                              "arg": "unattended"}, "/dev/null")
+        with mock.patch.object(fs.batch_workers.Workers, "run_group", return_value=0), tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(fs, "device_product", return_value="p"):
+            sc.log = Path(tmp) / "scenario.log"
+            sc.run_tool("readout")
+        self.assertEqual(sc.crew._containers, {"autoflash-emu-24", "autoflash-emu-24-api"})
 
     def test_one_killed_for_its_cap_again_says_the_cap_is_too_low_and_is_not_run_again(self):
         # Run again in every batch, one that always reaches its cap would never settle.
@@ -3307,7 +3650,7 @@ class ReadoutScenarioTests(unittest.TestCase):
 
     def test_a_readout_is_run_as_one_and_one_of_a_converted_device_given_the_devices_address(self):
         sc = self.scenario()
-        with mock.patch.object(fs.subprocess, "call", return_value=0) as call:
+        with mock.patch.object(fs.batch_workers.Workers, "run_group", return_value=0) as call:
             sc.run_tool("readout", fresh=True)
             sc.run_tool("readout", ["--device-ip", fs.DEVICE_IP], source="suite-tasmota")
         stock, converted = (c.args[0] for c in call.call_args_list)
@@ -3668,7 +4011,7 @@ class ReadoutAllScenarioTests(unittest.TestCase):
             log = Path(tmp, "scenario.log")
             sc = self.scenario(account="enough")
             sc.log = str(log)
-            with mock.patch.object(fs.subprocess, "call", return_value=0) as call, \
+            with mock.patch.object(fs.batch_workers.Workers, "run_group", return_value=0) as call, \
                     mock.patch.object(fs, "device_product", return_value=self.DEVICE), \
                     mock.patch.object(fs, "STUB_CLOUD", True), \
                     mock.patch.dict(os.environ, {"AUTOFLASH_API_ENOUGH": "X"}):
@@ -3679,7 +4022,8 @@ class ReadoutAllScenarioTests(unittest.TestCase):
                 plain = fs.Scenario(26, {"id": "x", "route": "sonoff>readout", "step": "start", "fault": "none",
                                          "arg": "unattended"}, str(log))
                 plain.run_tool("readout")
-            (args, ), options = call.call_args_list[0]
+            (args, limit), options = call.call_args_list[0]
+            self.assertEqual(limit, fs.RUN_LIMIT)
             self.assertIn("--readout", args)
             self.assertNotIn("--no-api", args)   # sent to the API, which judges them
             self.assertEqual(args[args.index("--"):], ["--", "--all"])
@@ -3689,14 +4033,14 @@ class ReadoutAllScenarioTests(unittest.TestCase):
             self.assertEqual(env["AUTOFLASH_API_ENOUGH"], f"{self.DEVICE},{fs.ACCOUNTS['enough'][0]['productModel']}")
             self.assertEqual(env["AUTOFLASH_EMU_STUB_PRODUCT_MODEL"], self.DEVICE)
             # Any other scenario's account is the device alone, whatever this computer has set.
-            (args, ), options = call.call_args_list[1]
+            (args, _), options = call.call_args_list[1]
             self.assertIn("--no-api", args)   # kept unsent, for readout_problems
             self.assertNotIn("--all", args)
             self.assertNotIn("AUTOFLASH_API_ENOUGH", options["env"])
             self.assertNotIn("AUTOFLASH_EMU_STUB_OTHERS", options["env"])
             self.assertNotIn("AUTOFLASH_LOCAL_READOUT_LIMIT", env)   # the website's own limit
             # The readout with no fault is sent to the API, which judges it (api_problems).
-            (args, ), options = call.call_args_list[2]
+            (args, _), options = call.call_args_list[2]
             self.assertNotIn("--no-api", args)
             self.assertNotIn("--all", args)
             self.assertNotIn("AUTOFLASH_EMU_STUB_OTHERS", options["env"])
@@ -3712,7 +4056,7 @@ class ReadoutAllScenarioTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             sc = fs.Scenario(26, {"id": "x", "route": "tasmota>readout", "step": "start", "fault": "none",
                                   "arg": "first-stage"}, str(Path(tmp, "scenario.log")))
-            with mock.patch.object(fs.subprocess, "call", return_value=0) as call, \
+            with mock.patch.object(fs.batch_workers.Workers, "run_group", return_value=0) as call, \
                     mock.patch.object(fs, "device_product", return_value=self.DEVICE), \
                     mock.patch.object(fs, "STUB_CLOUD", True):
                 sc.run_tool("readout")
@@ -3724,7 +4068,7 @@ class ReadoutAllScenarioTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             sc = self.scenario(account="many")
             sc.log = str(Path(tmp, "scenario.log"))
-            with mock.patch.object(fs.subprocess, "call", return_value=0) as call, \
+            with mock.patch.object(fs.batch_workers.Workers, "run_group", return_value=0) as call, \
                     mock.patch.object(fs, "device_product", return_value=self.DEVICE):
                 sc.run_tool("readout", fresh=True)
             self.assertEqual(call.call_args.kwargs["env"]["AUTOFLASH_LOCAL_READOUT_LIMIT"], "1")
@@ -3875,7 +4219,8 @@ class DeviceRoutesTests(unittest.TestCase):
                 mock.patch.object(fs, "DEVICE", kind), mock.patch.object(fs, "ROUTES", fs.routes_for(kind)), \
                 mock.patch.object(fs, "earlier_tasmota", return_value=b"earlier"), \
                 mock.patch.object(fs, "legacy_tree", return_value="tree"), \
-                mock.patch.object(fs, "make_start", side_effect=lambda save, *_: made.append(save)), \
+                mock.patch.object(fs, "make_start", side_effect=lambda save, *_, **__: made.append(save)), \
+                mock.patch.object(fs, "prep_crew"), \
                 mock.patch("builtins.print") as said:
             start = fs.converted_start("tasmota")
             start.mkdir(parents=True)

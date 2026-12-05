@@ -4,7 +4,8 @@ certain.
 
 The suites still call Docker themselves for what is theirs alone (a fault
 brought on the computer's container, say); what they stop of the emulator's
-container goes through here.
+container goes through here. A batch ending its containers when it is told to
+stop is batch_workers'.
 """
 from __future__ import annotations
 
@@ -33,6 +34,13 @@ STOP_EXTRA = 2 * DOCKER_TIMEOUT
 class DockerSilent(RuntimeError):
     """Docker did not answer, or what it did leaves it unknown whether a
     container is stopped: nothing to go on, and never to take for gone."""
+
+
+class BatchStopping(BaseException):
+    """Raised where a worker would start a container after the batch was told
+    to stop (batch_workers.BatchStopping is this class). Not an Exception, so no
+    scenario's own handling of errors takes it for a result: the scenario has
+    none, and runs again with the next batch."""
 
 
 def _run(args: tuple[str, ...], timeout: float) -> subprocess.CompletedProcess:

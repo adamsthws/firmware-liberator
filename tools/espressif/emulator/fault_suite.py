@@ -112,7 +112,7 @@ sys.path.insert(0, str(REPO))
 from tools.autoflash import esphome_ota, kinds, motor, output, records  # noqa: E402
 from tools.autoflash.output import CTRL_C_LOGGED  # noqa: E402
 from tools.autoflash.report import SONOFF_IDENTITY  # noqa: E402
-from tools.repo import batch_workers, cpu_load, disk_space, emulator_cap, emulator_harness, emulator_instances, emulator_stats, fault_points, fault_status, fault_verdicts, fault_yield, own_build, prune_captures, saved_starts, scenario_times  # noqa: E402
+from tools.repo import batch_workers, cpu_load, disk_space, emulator_cap, emulator_harness, emulator_instances, emulator_stats, fault_points, fault_status, fault_verdicts, fault_yield, own_build, process_group, prune_captures, saved_starts, scenario_times  # noqa: E402
 from tools.repo.earlier_attempts import keep_earlier  # noqa: E402
 from tools.ewelink.stub_cloud.accounts import ACCOUNTS  # noqa: E402
 from tools.repo.memory_pressure import LOW_MEMORY_KB, MemoryWatch, memory_now  # noqa: E402
@@ -199,6 +199,7 @@ DEVICE_CMD = "/opt/autoflash-emu/bin/device"
 STUB_ENV = {"AUTOFLASH_EWELINK_API_BASE": "https://apia.autoflash-stub.test",
             "SSL_CERT_FILE": "/run/autoflash-emu/stub-ca-bundle.pem", "OPENSSL_CONF": "/stub-cloud/openssl.cnf"}
 MAX_RUNS = 4
+RUN_LIMIT = 3600   # seconds one run of the tool may take (a scenario's, a prep's); its group is then stopped
 TOOL = "tools/autoflash/cli.py"
 HELPERS = ("serve_tasmota_ota.py",)
 # What a run's log says where the suite follows a run by its words - its
@@ -2187,8 +2188,10 @@ SWITCH_NOW = re.compile(re.escape(SAID["switch_now"]) +   # before 3.0.0, said o
 
 
 class Scenario:
-    def __init__(self, n, sc, log):
+    def __init__(self, n, sc, log, crew=None):
         self.n, self.sc, self.log = n, sc, log
+        # The batch's workers, which keep what it has started, for a batch told to stop.
+        self.crew = crew or batch_workers.printing()
         self.created = time.time()   # its emulator's start and any turn at eWeLink counted too
         self.state = EMU / f"state-{n}"
         self.fired = None
@@ -2287,10 +2290,12 @@ class Scenario:
         with open(self.log, "a", encoding="utf-8") as out:
             out.write(f"--- {' '.join(args[1:])}\n")
             out.flush()
+            # Not once the batch is told to stop; then in its registry, whatever it starts.
+            self.crew.register(name(self.n), *([] if "--no-api" in args else [f"{name(self.n)}-api"]))
             try:
-                return subprocess.call(args, stdout=out, stderr=subprocess.STDOUT, timeout=3600, env=env)
-            except subprocess.TimeoutExpired:
-                out.write("HARNESS: the run took over an hour; stopped\n")
+                return self.crew.run_group(args, RUN_LIMIT, stdout=out, stderr=subprocess.STDOUT, env=env)
+            except process_group.OverLimit as over:
+                out.write(over.line() + "\n")
                 return 124
 
     def current_run(self, since, headers):
@@ -3138,7 +3143,7 @@ class Scenario:
             # it only at the end. That, as it is on such a device, whichever
             # safeboot the emulator runs: the device off, the image where
             # Tasmota was, and on again.
-            emulator_harness.stop(name(self.n))
+            self.crew.stop_containers(name(self.n))
             with open(self.state / "flash.bin", "r+b") as flash:
                 flash.seek(APP0_OFFSET)
                 flash.write(factory.read_bytes())
@@ -3161,6 +3166,7 @@ class Scenario:
         which would outlive the scenario (each run starts its own). Raises,
         with what emu.sh said, where it does not start: the scenario is then
         the harness's error, not a fault that never fired."""
+        self.crew.register(name(self.n))   # started with --no-api below
         started = sh(str(REPO / "tools/espressif/emulator/emu.sh"),
                      *(["--stub-cloud"] if STUB_CLOUD else ["--cloud", "--yes"]),
                      "--detach", "--no-api", f"--device={MAC}", f"--instance={self.n}", timeout=300)
@@ -4085,7 +4091,8 @@ class Scenario:
                "notes": self.notes, "leftovers": left, "log": str(self.log),
                "finished": time.strftime("%Y-%m-%d %H:%M:%S"), "host": os.uname().nodename,
                "seconds": round(time.time() - self.created)}
-        fault_verdicts.append_row(RESULTS, row)
+        # Not once told to stop: what ended the scenario is no result of it.
+        self.crew.record(fault_verdicts.append_row, RESULTS, row)
         # Every run's log, events and recording, the router's DHCP log and the
         # device's serial output, whatever the verdict, laid out as the Beken suite's: gone
         # from the emulator when its next scenario begins.
@@ -4108,15 +4115,10 @@ class Scenario:
             # This scenario's own screens: the run's log goes back further.
             lambda: verdict == "PASS" or fault_verdicts.keep_evidence(
                 fault_verdicts.records_under(self.state / "work"), folder),
-            # After the row, which a stop that fails (or its saying so) never replaces or doubles.
-            self.stopped_after_row)
+            # After the row, which a stop that fails (or its saying so) never replaces or doubles:
+            # said once, as the worker's own stop after a row says it.
+            lambda: stopped_in_slot(self.crew, self.n))
         return row
-
-    def stopped_after_row(self):
-        """The emulator and its API stopped, as keep()'s last clean-up: what goes wrong is said."""
-        if failed := emulator_harness.stopped_if_it_can(name(self.n), f"{name(self.n)}-api"):
-            self.say(f"HARNESS: the emulator was not stopped: {failed}")
-            print(f"instance {self.n}: {failed}", flush=True)
 
 
 # The release each firmware a legacy run ends on must be: this checkout's
@@ -4173,8 +4175,16 @@ def allowed(default):
         return default
 
 
+def stopped_in_slot(crew, n):
+    """Instance n's emulator and the API beside it stopped, inside the slot and
+    before it goes to another scenario: a stop that fails is said and stops the
+    batch (Workers.stopped_in_slot), since the next scenario on the instance
+    would collide with what is up yet."""
+    crew.stopped_in_slot(f"instance {n}", lambda: crew.stop_containers(name(n), f"{name(n)}-api"))
+
+
 def worker(n, todo, lock, cloud=False, room=None, crew=None):
-    crew = crew or batch_workers.Workers(lambda line: print(line, flush=True))
+    crew = crew or batch_workers.printing()
     while crew.going():
         # A cloud worker beyond how many the tuner allows now waits its turn,
         # and one beyond OUT/workers until it is raised or nothing is left.
@@ -4187,13 +4197,15 @@ def worker(n, todo, lock, cloud=False, room=None, crew=None):
             return
         if scenario_times.skipped(OUT, sc["id"]):
             continue
-        while memory_now()[0] < LOW_MEMORY_KB:
+        while memory_now()[0] < LOW_MEMORY_KB and crew.going():
             time.sleep(10)
+        if not crew.going():   # told to stop while it waited for memory
+            return
         if not disk_space.wait_for_room(OUT, lambda line: print(line, flush=True), crew.stopping):
             if crew.going():
                 crew.stop(disk_space.stop_reason(OUT))
             return
-        cpu_load.wait_for_room(lambda line: print(line, flush=True))
+        cpu_load.wait_for_room(lambda line: print(line, flush=True), crew.stopping)
         # A slot for as long as the scenario runs, its emulator's restarts included:
         # what the computer's emulator limit counts (emulator_cap).
         with emulator_cap.admitted(DEVICE.family, n, DEVICE.chip, crew.stopping) as slot:
@@ -4205,13 +4217,24 @@ def worker(n, todo, lock, cloud=False, room=None, crew=None):
             log = folder / "tool.log"
             started = time.time()
             try:
-                row = Scenario(n, sc, log).go()
+                row = Scenario(n, sc, log, crew).go()
             except Exception as exc:  # noqa: BLE001
                 row = {**sc, "instance": n, "verdict": "HARNESS-ERROR", "error": repr(exc),
                        "trace": traceback.format_exc(), "finished": time.strftime("%Y-%m-%d %H:%M:%S")}
-                fault_verdicts.append_row(RESULTS, row)
-                if failed := emulator_harness.stopped_if_it_can(name(n), f"{name(n)}-api"):   # after the row, which it never replaces
-                    print(f"instance {n}: {failed}", flush=True)
+                crew.record(fault_verdicts.append_row, RESULTS, row)
+                stopped_in_slot(crew, n)   # after the row, which it never replaces
+                if crew.cut_off():   # told to stop: its emulator is stopped, and that is all of it
+                    return
+            except BaseException:
+                # BatchStopping (told to stop as it began a start), or any other that is no Exception
+                # (a KeyboardInterrupt, a SystemExit): no row, and its emulator and the API beside it
+                # stopped here, inside the slot, as the Beken suite's are, before another scenario
+                # can take the slot.
+                stopped_in_slot(crew, n)
+                raise
+            if crew.cut_off():   # told to stop: what ended it is not the scenario's result
+                stopped_in_slot(crew, n)
+                return
             with lock:
                 print(fault_verdicts.batch_line(n, row["verdict"], sc["id"], row.get("notes", {})), flush=True)
             fault_verdicts.fault_stats(OUT, family=DEVICE.family, device=DEVICE.key, sc=sc, row=row, started=started,
@@ -4287,7 +4310,11 @@ def batch(ids_file=None):
         print(f"batch: {stub_only} left to the stub (--stub-cloud batch): their fault comes after eWeLink",
               flush=True)
     lock = threading.Lock()
-    crew = batch_workers.Workers(lambda line: print(line, flush=True))
+    crew = batch_workers.printing()
+    # Told to stop (remote_tree.py's `stop`), the batch ends the emulators it has
+    # started, and the API each may have beside it: from here, before the instances
+    # are taken (nothing is running before it).
+    crew.stop_on_signals()
     threads = [crew.add(worker, n, cloud, lock, True, None, crew) for n in range(FIRST, first)]
     most = max(na, int(os.environ.get("AUTOFLASH_EMU_MOST_WORKERS", na)))
     emulator_cap.take("espressif", FIRST, first + most - FIRST)
@@ -4299,22 +4326,26 @@ def batch(ids_file=None):
         threading.Thread(target=log_connections, args=(OUT / "connections.log", every, stop_log),
                          daemon=True).start()
     WORKERS = len(threads)
-    emulator_stats.began(OUT, family=DEVICE.family, suite="fault", device=DEVICE.key, total=len(known),
-                         planned=cloud.qsize() + anywhere.qsize(), cloud="stub" if STUB_CLOUD else "real",
-                         workers=WORKERS, tier=emulator_stats.tier(ids, known, (sc["id"] for sc in scenarios(quick=True))))
-    for t in threads:
-        if not crew.going():
-            break
-        t.start()
-        time.sleep(20)  # staggered: start-ups are the busiest moment
-    for t in threads:
-        if t.ident is not None:   # started
-            t.join()
-    stop_log.set()
-    # Sending is after every result: said where it fails, and the batch still reports.
-    emulator_harness.cleaned_up(print, lambda: print(emulator_stats.send(OUT), flush=True))
-    report()
-    crew.end()
+    with crew.guard():   # told to stop (TERM, Ctrl-C), nothing is reported and it is the stopper that exits
+        emulator_stats.began(OUT, family=DEVICE.family, suite="fault", device=DEVICE.key, total=len(known),
+                             planned=cloud.qsize() + anywhere.qsize(), cloud="stub" if STUB_CLOUD else "real",
+                             workers=WORKERS, tier=emulator_stats.tier(ids, known, (sc["id"] for sc in scenarios(quick=True))))
+        for t in threads:
+            if not crew.going():
+                break
+            t.start()
+            time.sleep(20)  # staggered: start-ups are the busiest moment
+        for t in threads:
+            if t.ident is not None:   # started
+                t.join()
+        stop_log.set()
+        crew.defer_if_cut_off()   # told to stop: nothing is reported, the stopper exits once it has stopped
+        # Sending is after every result: said where it fails, and a batch told to stop while it
+        # went reports nothing.
+        emulator_harness.cleaned_up(print, lambda: print(emulator_stats.send(OUT), flush=True))
+        crew.defer_if_cut_off()
+        report()
+        crew.end()
 
 
 def installs(target):
@@ -4412,7 +4443,15 @@ def prepared(said, stop_after, stopped):
                                           for found in fault_verdicts.REPORT_RESULT.findall(said))
 
 
-def make_start(save, args, stop_after=None):
+def prep_crew():
+    """The workers a prep runs under, which end its emulators when it is told
+    to stop (remote_tree.py's `stop`), as a batch's do."""
+    crew = batch_workers.printing()
+    crew.stop_on_signals()
+    return crew
+
+
+def make_start(save, args, crew, stop_after=None):
     """One starting device, saved as `save`: a run with `args`, stopped once
     `stop_after` is done, or else converted."""
     # A run that could not start would count as one that failed, and take the
@@ -4434,7 +4473,7 @@ def make_start(save, args, stop_after=None):
     log.parent.mkdir(parents=True, exist_ok=True)
     # A fresh device has the cloud from the start, as a C2 scenario's does.
     fresh = "--fresh" in args
-    sc = Scenario(n, {"id": "prep", "step": "C2" if fresh else "", "fault": "prep", "arg": ""}, log)
+    sc = Scenario(n, {"id": "prep", "step": "C2" if fresh else "", "fault": "prep", "arg": ""}, log, crew)
     monitor = DeviceMonitor(sc).start()
     since = time.time()
     stopped = threading.Event()
@@ -4446,12 +4485,20 @@ def make_start(save, args, stop_after=None):
             # A conversion: no readout to send, so no API beside it (--no-api).
             # The device's product as every scenario's run has it (Scenario.run_tool).
             env = dict(os.environ, AUTOFLASH_EMU_STUB_PRODUCT_MODEL=device_product()) if STUB_CLOUD else None
-            subprocess.call([unattended, f"--instance={n}", f"--device={MAC}", f"--save={saved(save)}",
-                             "--no-api", *stub, *args], stdout=out, stderr=subprocess.STDOUT, env=env)
+            sc.crew.register(name(n))   # --no-api, below
+            try:   # as a scenario's run is (Scenario.run_tool): never for ever
+                crew.run_group([unattended, f"--instance={n}", f"--device={MAC}", f"--save={saved(save)}",
+                                "--no-api", *stub, *args], RUN_LIMIT, stdout=out, stderr=subprocess.STDOUT, env=env)
+            except process_group.OverLimit as over:
+                out.write(over.line() + "\n")
     finally:   # a clean-up: each step whatever the one before did, the cloud's turn given back
+        # The run's exit trap stops its emulator, but its stop may have failed, and a run timed out
+        # is killed before it: the name is the batch's to stop until a stop confirms it gone
+        # (which releases it, so a TERM later does not wait the whole deadline for none).
         emulator_harness.cleaned_up(sc.say, monitor.stop.set, lambda: device_internet(n, False, quick=True),
-                                    lambda: CLOUD.release(n))
+                                    lambda: CLOUD.release(n), lambda: crew.stop_containers(name(n)))
     kept = EMU / "saved" / saved(save)
+    crew.defer_if_cut_off()   # told to stop: a run it cut off made no start, and the one saved stays
     if not prepared(log.read_text(encoding="utf-8", errors="replace"), stop_after, stopped.is_set()):
         # Not the device it should be: none rather than one every scenario
         # from it would start wrong.
@@ -4466,21 +4513,23 @@ def prep():
     and one of those carried on as far as AFTER_CLOUD says (D5), starting the
     helper, so the steps after need no cloud; and the one on Tasmota with no
     backup, where the device's routes have it (routes_for)."""
-    for target in ("tasmota", "esphome"):
-        make_start(ROUTES[f"{target}>sonoff"][0], ["--fresh", "--", "--firmware", target])
-        (converted_start(target) / "firmware.json").write_text(json.dumps(installs(target)), encoding="utf-8")
-        stock = ROUTES[f"sonoff>{target}"][0]
-        make_start(stock, ["--fresh", "--", "--firmware", target], stop_after="C2")
-        save, after = AFTER_CLOUD[f"sonoff>{target}"]
-        make_start(save, [f"--from={saved(stock)}", "--", "--firmware", target], stop_after=after)
-        helper_started(EMU / "saved" / saved(save) / "flash.bin")
-    out = routes_out(DEVICE)
-    for route in sorted(NO_BACKUP_ROUTES):
-        if route in out:
-            print(f"{route} skipped: {out[route]}", flush=True)
-        else:
-            no_backup_start()
-    prune_captures.suggest()
+    crew = prep_crew()
+    with crew.guard():   # told to stop (TERM, Ctrl-C), it is the stopper that exits
+        for target in ("tasmota", "esphome"):
+            make_start(ROUTES[f"{target}>sonoff"][0], ["--fresh", "--", "--firmware", target], crew)
+            (converted_start(target) / "firmware.json").write_text(json.dumps(installs(target)), encoding="utf-8")
+            stock = ROUTES[f"sonoff>{target}"][0]
+            make_start(stock, ["--fresh", "--", "--firmware", target], crew, stop_after="C2")
+            save, after = AFTER_CLOUD[f"sonoff>{target}"]
+            make_start(save, [f"--from={saved(stock)}", "--", "--firmware", target], crew, stop_after=after)
+            helper_started(EMU / "saved" / saved(save) / "flash.bin")
+        out = routes_out(DEVICE)
+        for route in sorted(NO_BACKUP_ROUTES):
+            if route in out:
+                print(f"{route} skipped: {out[route]}", flush=True)
+            else:
+                no_backup_start()
+        prune_captures.suggest()
 
 
 # The project name the helper's app description holds (PROJECT_NAME of firmware/helper).
@@ -4592,8 +4641,10 @@ def prep_update():
             flash.write(app)
         print(kept.name, "saved", flush=True)
     if "update>esphome" in ROUTES:
-        make_start(ROUTES["update>esphome"][0],
-                   ["--fresh", f"--code={legacy_tree(EARLIER_RELEASE)}", "--", "--firmware", "esphome"])
+        crew = prep_crew()
+        with crew.guard():
+            make_start(ROUTES["update>esphome"][0],
+                       ["--fresh", f"--code={legacy_tree(EARLIER_RELEASE)}", "--", "--firmware", "esphome"], crew)
 
 
 def listing(quick=False):

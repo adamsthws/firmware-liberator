@@ -489,7 +489,19 @@ follows its points from outside, nothing in a Beken step being that short.
 
 What stays timed is what a fault itself lasts - an outage of 30 s, the
 computer asleep for 10 minutes, a weak network for a minute - from its point,
-and the limits a suite gives up after, such as a run's hour.
+and the limits a suite gives up after, such as how long a run of the tool may
+take. Each suite has its own: an Espressif run (a scenario's, or a prep's) an
+hour (`RUN_LIMIT` in its `fault_suite.py`), a Beken run 1500 seconds (its own
+`RUN_LIMIT`; the run is in a container, the computer's, killed once it is over).
+An Espressif run is a process group of its own (`tools/repo/process_group.py`),
+which holds what it starts, unless a process leaves the group itself; Docker's
+containers are not in it. Over its limit, the group is told TERM, then KILL
+after `TERM_WAIT` seconds, and is given `KILL_WAIT` seconds more to go; the
+run's log names the limit and says whether processes of the group were left.
+What a run leaves in its group when it ends is stopped the same way. Being
+outside the batch's own group, a run is stopped by the batch when the batch is
+told to stop with TERM ([below](#running-it-espressif)) or Ctrl-C. In either
+suite, no run is started after either: a scenario does not try again.
 
 A result row says its fault came at a point (`fault_verdicts.POINTS`); a pass
 from before, its fault timed by a share of the step's usual length, is read
@@ -1442,32 +1454,81 @@ tools/repo/remote_tree.py HOST fetch try                 # to captures/emulation
 tools/repo/remote_tree.py HOST remove try                # fetched first, then deleted there
 ```
 
-`run` and `remove` go by every process in the command's group, not only its
-shell: a stray background process in a command (`cmd &`) keeps `run` waiting,
+`run` and `remove` go by every process in the command's session, not only its
+shell, an Espressif run's own group included: a stray background process in a command (`cmd &`) keeps `run` waiting,
 and `remove` refusing, until it ends or `stop` ends it. A process that
 survives `stop`'s KILL (stuck in the kernel) is said, the exit is written all
 the same (137), and `run` stops waiting for it. On a machine whose PID 1 does
-not reap orphans (a container without an init, say), the group's leader can end
+not reap orphans (a container without an init, say), the session's leader can end
 and stay a zombie that nothing collects: `run` then waits for it as if it were
 running, and `stop` cannot end it either: after its KILL it says the same
-`group N is still running: its exit is written, and run stops waiting for it`
+`session N is still running: its exit is written, and run stops waiting for it`
 as for a process stuck in the kernel (it does not tell the two apart), writes the
 exit (137), and fails.
 
-A command is started as a process group of its own with `setsid`, which a machine
-that lacks it says (and starts nothing).
+A command is started as a session (and process group) of its own with `setsid`,
+and found and ended with `pgrep` and `pkill`: a machine that lacks one of them says
+so (and starts nothing).
 
-Stop a batch with `stop`, which ends its whole process group - the command, the
-tool's runs and scripts under it - with TERM, then KILL after a minute (all
-its groups wait together); a `run` waiting for it then returns its exit, 143
-after TERM.
+Stop a batch with `stop`, which tells its process group - the command and
+what runs in it - TERM, then, after a minute, KILLs what is left of its whole
+session, and gives it `KILL_WAIT` seconds to go (all the commands wait
+together; `KILL_WAIT` is `tools/repo/process_group.py`'s, which an Espressif
+run's group is stopped by too). An Espressif run is a group of its own in the
+batch's session, outside the batch's group, which the batch stops itself
+(below), or the KILL does where the batch did not (killed, say); a `run`
+waiting for it then returns its exit, 143 after TERM. Only the fault suites (a batch, or a `prep`) end their emulators on
+TERM: a check, or any other command run, does not. What a fault suite tries
+when told to stop with TERM, and exits (143) once every one is found and stopped, or
+at a deadline of 40 seconds (the grace of 30 and 10 more), which is a try and not a
+promise: a Docker that does not answer outlasts it, and the exit comes all the same. A
+result being written at that moment is waited for, and the stops and the exit with it if the
+write is stuck on the disk: the deadline holds against Docker, not against that lock. Saying `batch: stopping on TERM`
+(before the stops) and flushing the output (before the exit) can block on a full pipe
+like any write, and then the deadline does not hold either. Its main thread, to
+the end of the batch or of a `prep`, reports nothing and raises no SystemExit
+once TERM came: the thread that stops the containers exits the process, which
+it could not do if the main thread had ended it first:
+- it says `batch: stopping on TERM`, takes no more scenarios, starts no more
+  emulators and records no more results;
+- it stops every emulator container it has registered as started or about to
+  be and not stopped since (a stop that confirmed a container gone releases its
+  name, so an idle worker's long-stopped emulator is not waited for; they are
+  Docker's, not in the group), and the API beside it, all together, and from 5 seconds later, once a second to the deadline, those for
+  which no stop has found a container (one being started as TERM came) or whose
+  stop failed: never one whose stop is still going, and none once found. A name
+  that has no container ever keeps it waiting to the deadline (an API is
+  registered only where a run starts one, so a normal TERM does not wait for
+  one); a stop that fails is said once and tried again. A start whose container appears later than the
+  deadline is left;
+- with them, it stops the process group of each Espressif run under way: TERM,
+  then KILL after `TERM_WAIT` (10) seconds, inside the deadline;
+- it exits. A scenario under way has no result and runs again with the next
+  batch. A Beken instance's Docker network is left, and a Beken `prep-update`,
+  which runs an earlier release's prep, is not covered. A batch with no container
+  registered exits at once, without the 5 seconds' wait before the second stop.
+
+A Ctrl-C is taken as TERM is, wherever the batch or `prep` is (`SIGNALS` in
+`tools/repo/batch_workers.py`): it says `batch: stopping on Ctrl-C`, makes the
+same stops, and exits 130. A second TERM or Ctrl-C is not acted on, but a second
+Ctrl-C typed at the terminal also ends the stops' own `docker` calls under way:
+they are tried again, and the exit may then wait for the deadline.
+
+A scenario's emulator is stopped inside its slot, before the slot goes to another
+scenario, however the scenario ended (a result, an error, the batch told to stop).
+A stop there that Docker does not confirm is said and stops the batch, saying why
+(the result, if there is one, is kept): the emulator may be up yet, and the next
+scenario on that instance would collide with it.
 
 A call to Docker the suites make about an emulator's container (stops and
 removals, reads of its files, the connections and addresses of its device, its
 way to the internet) is given 60 seconds, and 10 seconds (`emulator_harness.QUICK`) in a clean-up, whose reads are
 one try each; a stop, its removal, and any other read of a file in it are tried three times; one stop (of the
 emulator and its API together) is given its grace for each container and two
-Docker timeouts besides, in all, with its tries and polls. The Beken suite's calls that bring
+Docker timeouts besides, in all, with its tries and polls. A Docker that does not
+answer outlasts the 40 seconds: the batch exits all the same and the containers
+whose stop was not finished are left. So they are after a KILL: stop each by its exact name. Never
+`docker stop` a batch's emulators under it. The Beken suite's calls that bring
 a fault on the computer's container (its network disconnects,
 pauses, kills, `pkill`, commands run in the computer) go through the same bounded
 call, and an answer that never comes is a Docker failure in a step of the scenario's

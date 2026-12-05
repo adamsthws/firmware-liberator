@@ -81,6 +81,16 @@ def started(pid: int) -> str | None:
     return ps("lstart", pid) or None   # macOS, the BSDs: no /proc
 
 
+def alive(pid: int) -> bool:
+    """Whether process `pid` runs, read from /proc (Linux): a zombie, ended
+    but not yet reaped, does not; one reparented to init is reaped by it."""
+    try:
+        stat = (PROC / str(pid) / "stat").read_text(encoding="utf-8", errors="replace")
+    except FileNotFoundError:
+        return False
+    return stat.rpartition(")")[2].split()[0] != "Z"   # the state, after the name (which may hold spaces)
+
+
 def note_group(group: int) -> Path | None:
     """`group`, whose leader process has its ID, noted with when that started
     for tests/run.py to kill at its end, where it runs these tests; kept to

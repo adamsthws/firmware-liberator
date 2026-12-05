@@ -8,16 +8,19 @@ import contextlib
 import hashlib
 import io
 import os
+import shlex
 import shutil
 import signal
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
+from tests.subprocesses import alive
 from tools.repo import emulator_instances, remote_tree
 
 
@@ -412,9 +415,11 @@ class InstanceTests(unittest.TestCase):
                 self.assertIn(family, remote_tree.PREP_EMULATORS)
 
 
-# The tests that run a command as a group of its own (START) need setsid and /proc.
-NEEDS_GROUPS = unittest.skipUnless(shutil.which("setsid") and os.path.isdir("/proc"),
-                                   "runs a command as a group of its own: needs setsid and /proc")
+# The tests that run a command as a session of its own (START), and find and end it (STOP, WAIT, REMOVE),
+# need setsid, pgrep, pkill and /proc.
+NEEDS_GROUPS = unittest.skipUnless(all(map(shutil.which, ("setsid", "pgrep", "pkill"))) and os.path.isdir("/proc"),
+                                   "runs a command as a session of its own, and finds and ends it: "
+                                   "needs setsid, pgrep, pkill and /proc")
 
 
 @unittest.skipUnless(shutil.which("rsync") and shutil.which("sh"), "needs sh and rsync")
@@ -586,26 +591,33 @@ class BackupTests(unittest.TestCase):
         self.assertIn("stuck/file", done.stderr)
 
     def started(self, command):
-        """A command started as `run` does: its log, and its process group's id."""
+        """A command started as `run` does: its log, and its session's (and process group's) id. What is
+        left of the session is killed at the end, by its exact number."""
         done = self.there(remote_tree.START, remote_tree.tree("t"), command)
         log = Path(done.stdout.strip())
         pid = int(Path(f"{log}.pid").read_text(encoding="utf-8"))
-        self.addCleanup(lambda: os.killpg(pid, signal.SIGKILL) if self.group_alive(pid) else None)
+        self.addCleanup(subprocess.run, ["pkill", "-KILL", "-s", str(pid)], check=False)
         return log, pid
 
-    def test_a_machine_with_no_setsid_refuses_to_start_a_command_and_says_why(self):
+    @NEEDS_GROUPS
+    def test_a_machine_without_setsid_pgrep_or_pkill_refuses_to_start_a_command_and_says_why(self):
         self.copied()
-        bin_dir = Path(tempfile.mkdtemp(prefix="nosetsid-"))
-        self.addCleanup(shutil.rmtree, bin_dir)
-        for tool in ("sh", "mkdir", "date", "printf", "seq", "sleep", "cat", "sed", "cut", "nohup"):
-            (bin_dir / tool).symlink_to(shutil.which(tool))
-        done = subprocess.run(["sh", "-c", remote_tree.START, "-", remote_tree.tree("t"), "true"], cwd=self.home,
-                              capture_output=True, text=True, check=False,
-                              env={"HOME": str(self.home), "PATH": str(bin_dir)})
-        self.assertEqual(done.returncode, 1)
-        self.assertIn("setsid is not installed", done.stderr)
-        self.assertEqual(done.stdout, "")
-        self.assertFalse((self.home / f"{remote_tree.tree('t')}.runs").exists(), "nothing was started or logged")
+        needed = ("setsid", "pgrep", "pkill")
+        for missing in needed:
+            with self.subTest(missing=missing):
+                bin_dir = Path(tempfile.mkdtemp(prefix=f"no{missing}-"))
+                self.addCleanup(shutil.rmtree, bin_dir)
+                for tool in ("sh", "mkdir", "date", "printf", "seq", "sleep", "cat", "sed", "cut", "nohup", *needed):
+                    if tool != missing:
+                        (bin_dir / tool).symlink_to(shutil.which(tool))
+                done = subprocess.run(["sh", "-c", remote_tree.START, "-", remote_tree.tree("t"), "true"],
+                                      cwd=self.home, capture_output=True, text=True, check=False,
+                                      env={"HOME": str(self.home), "PATH": str(bin_dir)})
+                self.assertEqual(done.returncode, 1)
+                self.assertIn(f"{missing} is not installed", done.stderr)
+                self.assertEqual(done.stdout, "")
+                self.assertFalse((self.home / f"{remote_tree.tree('t')}.runs").exists(),
+                                 "nothing was started or logged")
 
     @NEEDS_GROUPS
     def test_a_tree_still_running_is_not_removed_but_one_whose_command_ended_is(self):
@@ -756,6 +768,74 @@ class BackupTests(unittest.TestCase):
         self.assertEqual(Path(f"{log}.exit").read_text(encoding="utf-8").strip(), "0", "its own exit stands")
 
     @NEEDS_GROUPS
+    def test_stop_ends_a_batch_and_the_runs_it_started_as_process_groups_of_their_own(self):
+        # A run is outside the batch's group (batch_workers.Workers.run_group): the batch, told TERM, stops it.
+        self.copied()
+        child = self.home / "child.pid"
+        batch = self.home / "batch.py"
+        batch.write_text("import sys\n"
+                         f"sys.path.insert(0, {str(Path(__file__).resolve().parents[2])!r})\n"
+                         "from tools.repo import batch_workers\n"
+                         "workers = batch_workers.Workers()\n"
+                         "workers.stop_on_signals(lambda name: True, 0)\n"
+                         f"workers.run_group(['sh', '-c', '(sleep 417 & echo $! > {child}); exec sleep 418'], 60)\n",
+                         encoding="utf-8")
+        log, pid = self.started(f"{shlex.quote(sys.executable)} {batch}")
+        self.assertTrue(self.until(lambda: child.exists() and child.read_text(encoding="utf-8").strip()))
+        sleeper = int(child.read_text(encoding="utf-8"))
+        self.addCleanup(lambda: os.kill(sleeper, signal.SIGKILL) if alive(sleeper) else None)
+        self.assertNotEqual(os.getpgid(sleeper), pid, "the run is a group of its own")
+        done = self.there(remote_tree.STOP, remote_tree.tree("t"), "20")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertTrue(self.until(lambda: not alive(sleeper)), "the batch's run is left running")
+        self.assertEqual(Path(f"{log}.exit").read_text(encoding="utf-8").strip(), "143")
+
+    def batch_killed(self):
+        """A batch started as `run` does, whose run (a group of its own, with a double-forked child) is
+        under way, killed (SIGKILL) before it could stop that group: its log, its session's id, and the
+        pids of the run's two processes, both still running."""
+        self.copied()
+        pids = self.home / "pids"
+        batch = self.home / "batch.py"
+        batch.write_text("import os, sys\n"
+                         f"sys.path.insert(0, {str(Path(__file__).resolve().parents[2])!r})\n"
+                         "from tools.repo import batch_workers\n"
+                         "workers = batch_workers.Workers()\n"
+                         "workers.stop_on_signals(lambda name: True, 0)\n"
+                         f"workers.run_group(['sh', '-c', '(sleep 417 & echo $! >> {pids}); "
+                         f"echo $$ >> {pids}; echo ' + str(os.getpid()) + ' >> {pids}; exec sleep 418'], 60)\n",
+                         encoding="utf-8")
+        log, session = self.started(f"{shlex.quote(sys.executable)} {batch}")
+        self.assertTrue(self.until(lambda: pids.exists() and len(pids.read_text(encoding="utf-8").split()) == 3))
+        child, run, batch_pid = map(int, pids.read_text(encoding="utf-8").split())
+        os.kill(batch_pid, signal.SIGKILL)
+        self.assertTrue(self.until(lambda: Path(f"{log}.exit").exists() and Path(f"{log}.exit").stat().st_size),
+                        "the batch's shell did not end")
+        self.assertTrue(alive(child) and alive(run))
+        self.assertEqual((os.getsid(run), os.getsid(child)), (session, session))
+        return log, session, (child, run)
+
+    @NEEDS_GROUPS
+    def test_stop_ends_the_runs_a_batch_killed_left_and_says_so(self):
+        # The batch could not stop its runs' groups (killed, say, by the kernel for memory): stop's KILL
+        # to the whole session ends them, where a KILL to the batch's group alone missed them.
+        log, session, run = self.batch_killed()
+        done = self.there(remote_tree.STOP, remote_tree.tree("t"), "1")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn(f"stopping {log} (group {session})", done.stdout)
+        self.assertTrue(self.until(lambda: not any(map(alive, run))), "the run is left running")
+        self.assertEqual(Path(f"{log}.exit").read_text(encoding="utf-8").strip(), "137", "the batch's own exit")
+
+    @NEEDS_GROUPS
+    def test_run_waits_while_a_run_a_batch_killed_left_goes_on(self):
+        log, session, run = self.batch_killed()
+        waiter = self.waiting_on(log)
+        time.sleep(2)   # past a turn or two of its loop
+        self.assertIsNone(waiter.poll(), "the wait returned while the run went on")
+        self.there(remote_tree.STOP, remote_tree.tree("t"), "1")
+        self.assertEqual(waiter.wait(30), 0)
+
+    @NEEDS_GROUPS
     def test_stop_ends_all_the_groups_in_one_wait_not_one_after_another(self):
         # Each ignores TERM and notes when it came: one wait for all means the three
         # TERMs come together, where one group after another would space them a wait apart.
@@ -778,13 +858,30 @@ class BackupTests(unittest.TestCase):
         self.copied()
         log, pid = self.started("sleep 300")
         # Signals that end nothing (a process stuck in the kernel, as it cannot be made here).
-        done = self.there("kill() { return 0; }\n" + remote_tree.STOP, remote_tree.tree("t"), "1")
+        done = self.there("kill() { return 0; }\npkill() { return 0; }\n" + remote_tree.STOP, remote_tree.tree("t"), "1")
         self.assertEqual(done.returncode, 1)
-        self.assertIn(f"group {pid} is still running", done.stderr)
+        self.assertIn(f"session {pid} is still running", done.stderr)
         # Its exit is written all the same, and a run waiting for it is let go (a group that
         # survives KILL would else keep it waiting for ever).
         self.assertEqual(Path(f"{log}.exit").read_text(encoding="utf-8").strip(), "137")
         self.assertTrue(Path(f"{log}.survivor").exists())
+
+    @NEEDS_GROUPS
+    def test_a_pgrep_that_fails_is_said_and_never_taken_for_a_command_not_running(self):
+        # Taken for one: STOP would write its exit and leave it running, WAIT return as it ran, REMOVE delete under it.
+        self.copied()
+        log, pid = self.started("sleep 300")
+        failing = "pgrep() { return 3; }\n"
+        for name, script, args in (("STOP", remote_tree.STOP, (remote_tree.tree("t"), "1")),
+                                   ("WAIT", remote_tree.WAIT, (str(log),)),
+                                   ("REMOVE", remote_tree.REMOVE, (remote_tree.tree("t"),))):
+            with self.subTest(script=name):
+                done = self.there(failing + script, *args)
+                self.assertEqual(done.returncode, 2, done.stderr)
+                self.assertIn(f"pgrep failed: whether session {pid} runs is not known", done.stderr)
+                self.assertTrue(self.group_alive(pid))
+                self.assertFalse(Path(f"{log}.exit").exists())
+                self.assertTrue((self.home / remote_tree.tree("t")).exists())
 
     @NEEDS_GROUPS
     def test_run_stops_waiting_for_a_group_that_survived_stops_kill(self):
@@ -792,7 +889,7 @@ class BackupTests(unittest.TestCase):
         log, pid = self.started("sleep 300")
         waiter = self.waiting_on(log)
         self.assertIsNone(waiter.poll())
-        self.there("kill() { return 0; }\n" + remote_tree.STOP, remote_tree.tree("t"), "1")
+        self.there("kill() { return 0; }\npkill() { return 0; }\n" + remote_tree.STOP, remote_tree.tree("t"), "1")
         try:
             returncode = waiter.wait(30)
         except subprocess.TimeoutExpired:

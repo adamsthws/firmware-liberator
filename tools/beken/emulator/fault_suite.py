@@ -618,8 +618,10 @@ class Instance:
 
     kind = STATS_DEVICE   # the device emulated, which its names are judged as (name_problems)
 
-    def __init__(self, n: int):
+    def __init__(self, n: int, crew: batch_workers.Workers | None = None):
         self.n = n
+        # The batch's workers, which keep what it has started, for a batch told to stop.
+        self.crew = crew or batch_workers.printing()
         # As beken-emu.sh --instance N names them.
         self.device = f"autoflash-beken-emu-{n}"
         self.network = f"autoflash-beken-emu-{n}"
@@ -642,12 +644,13 @@ class Instance:
         of the same name is started again; raises where that cannot be told
         (emulator_harness.stop): the next is never started over a live one."""
         # Long enough for the device to keep its flash as it stops (device_bekensim.py).
-        emulator_harness.stop(self.computer, self.device)
+        self.crew.stop_containers(self.computer, self.device)
         # The API beside it (beken-emu.sh computer) goes too: its watcher would
         # take it away only after the device has gone, and the next scenario's
         # computer could find it still there, keeping what it is sent in the
         # state reset() is about to clear.
         emulator_harness.remove(f"{self.device}-api")
+        self.crew.release(f"{self.device}-api")
 
     def finish(self) -> None:
         """stop() for good: the device's Docker network removed too, once nothing
@@ -765,6 +768,7 @@ class Instance:
             self.env["AUTOFLASH_LOCAL_READOUT_LIMIT"] = "1"
 
     def start(self, firmware: str, wait: float = 300) -> bool:
+        self.crew.register(self.device, self.computer)   # no API beside the device: tool() starts one
         self.sh("device", timeout=600, check=True)
         return self.ready(firmware, wait)
 
@@ -796,6 +800,8 @@ class Instance:
                 if target == "readout" else
                 ["--no-api", "computer", "tools/repo/unattended_run.py", "--", "--env-file", "captures/tool.env",
                  *(["--firmware", target] if firmware else [])] + (["--new"] if new else [])) + list(more)
+        # Not once the batch is told to stop (BatchStopping), before a log is opened for it.
+        self.crew.register(self.computer, *([f"{self.device}-api"] if api and target == "readout" else []))
         out = open(log, "a", encoding="utf-8")
         # Where the run starts in the scenario's log, as the Espressif suite marks it.
         out.write(f"{fault_verdicts.RUN_MARK}{' '.join(args)}\n")
@@ -2174,12 +2180,16 @@ def batch(ids_file: str | None = None, first: int = 1) -> None:
     short = cpu_load.cores_short([DEVICE.chip] * count)
     if short:
         print(f"batch: {short}", flush=True)
+    workers = batch_workers.printing()
+    # Told to stop (remote_tree.py's `stop`), the batch ends the containers it has started: from
+    # here, before the instances are taken (nothing is running before it).
+    workers.stop_on_signals()
     numbers = emulator_cap.take("beken", first, count)
     lock = threading.Lock()
-    workers = batch_workers.Workers(lambda line: print(line, flush=True))
+    instances = {n: Instance(n, workers) for n in numbers}
 
     def work(n: int) -> None:
-        instance = Instance(n)
+        instance = instances[n]
         try:
             while workers.going():
                 try:
@@ -2192,11 +2202,13 @@ def batch(ids_file: str | None = None, first: int = 1) -> None:
                     if workers.going():
                         workers.stop(disk_space.stop_reason(OUT))
                     return
-                cpu_load.wait_for_room(lambda line: print(line, flush=True))
+                cpu_load.wait_for_room(lambda line: print(line, flush=True), workers.stopping)
                 # A slot for as long as the scenario's device runs, its restarts included:
                 # what the computer's emulator limit counts (emulator_cap). The device is
                 # stopped inside it, before the slot goes: left up, it would use the CPU
-                # of a slot another scenario then takes.
+                # of a slot another scenario then takes. A stop that fails stops the batch
+                # (Workers.stopped_in_slot): the instance's device may be up yet, and the
+                # next scenario on it would collide with it.
                 with emulator_cap.admitted(DEVICE.family, n, DEVICE.chip, workers.stopping) as slot:
                     if slot is None:   # the batch was stopped while it waited
                         return
@@ -2213,7 +2225,9 @@ def batch(ids_file: str | None = None, first: int = 1) -> None:
                             # (a FileNotFoundError, say) does not tell which file.
                             outcome = dict(verdict="ERROR", notes={"error": repr(exc), "trace": traceback.format_exc()})
                         with lock:
-                            record(sc, outcome)
+                            # Not once told to stop: what ended the scenario is no result of it.
+                            if not workers.record(record, sc, outcome):
+                                return
                             print(fault_verdicts.batch_line(n, outcome["verdict"], sc["id"], outcome.get("notes", {})),
                                   flush=True)
                         # The device's eWeLink is always the local stub (ACCOUNT).
@@ -2222,19 +2236,22 @@ def batch(ids_file: str | None = None, first: int = 1) -> None:
                                                    captures=instance.state / "work/captures", cloud="stub",
                                                    workers=count, rerun=sc["id"] in earlier)
                     finally:   # a clean-up, said where it fails
-                        emulator_harness.cleaned_up(print, instance.stop)
+                        workers.stopped_in_slot(f"instance {n}", instance.stop)
         finally:   # an emulator never left running: a clean-up, said where it fails
             emulator_harness.cleaned_up(print, instance.finish)
 
-    emulator_stats.began(OUT, family=STATS_DEVICE.family, suite="fault", device=STATS_DEVICE.key, total=len(every),
-                         planned=todo.qsize(), cloud="stub", workers=count,
-                         tier=emulator_stats.tier(wanted, every, (sc["id"] for sc in scenarios(quick=True))))
-    for n in numbers:
-        workers.add(work, n).start()
-    workers.join()
-    # Sending is after every result: said where it fails, and the batch still ends.
-    emulator_harness.cleaned_up(print, lambda: print(emulator_stats.send(OUT), flush=True))
-    workers.end()
+    with workers.guard():   # told to stop (TERM, Ctrl-C), nothing is reported and it is the stopper that exits
+        emulator_stats.began(OUT, family=STATS_DEVICE.family, suite="fault", device=STATS_DEVICE.key, total=len(every),
+                             planned=todo.qsize(), cloud="stub", workers=count,
+                             tier=emulator_stats.tier(wanted, every, (sc["id"] for sc in scenarios(quick=True))))
+        for n in numbers:
+            workers.add(work, n).start()
+        workers.join()
+        workers.defer_if_cut_off()   # told to stop: nothing is reported, the stopper exits once it has stopped
+        # Sending is after every result: said where it fails, and end() (which waits for the stopper
+        # of a batch told to stop while it went) reports nothing then.
+        emulator_harness.cleaned_up(print, lambda: print(emulator_stats.send(OUT), flush=True))
+        workers.end()
 
 
 def prep(first: int = 1) -> None:
@@ -2242,38 +2259,41 @@ def prep(first: int = 1) -> None:
     `first`: on the installer (a run to ESPHome stopped once its backup has
     begun), on OpenBeken, then on ESPHome, each saved with the captures its
     runs left."""
-    instance = Instance(emulator_cap.take("beken", first)[0])
+    crew = batch_workers.printing()
+    crew.stop_on_signals()   # as a batch's, when told to stop
+    instance = Instance(emulator_cap.take("beken", first)[0], crew)
     emulator_cap.hold(DEVICE.family, [instance.n], DEVICE.chip)
-    try:
-        instance.reset("sonoff")
-        if not instance.start("sonoff"):
-            raise SystemExit("the device did not come online")
-        log = OUT / "prep-installer.log"
-        OUT.mkdir(parents=True, exist_ok=True)
-        run = instance.tool("esphome", log, new=True)
-        if not wait_for_step(instance, "B4", run):
-            raise SystemExit(f"the device did not start the installer: see {log}")
-        emulator_harness.answered("kill", instance.computer)   # no answer: the run lives on, never saved
-        save(instance, "installer")
-        instance.reset("sonoff")
-        if not instance.start("sonoff"):
-            raise SystemExit("the device did not come online")
-        for target in ("openbeken", "esphome"):
-            log = OUT / f"prep-{target}.log"
+    with crew.guard():   # told to stop (TERM, Ctrl-C), it is the stopper that exits, after this one's clean-up
+        try:
+            instance.reset("sonoff")
+            if not instance.start("sonoff"):
+                raise SystemExit("the device did not come online")
+            log = OUT / "prep-installer.log"
             OUT.mkdir(parents=True, exist_ok=True)
-            for attempt in range(RECOVERY_RUNS):
-                instance.tool(target, log, new=attempt == 0).wait(timeout=RUN_LIMIT)
-                if converted(log):
-                    break
-                if asked_to_switch(instance):
-                    instance.power("cycle")
-                    instance.ready(target)
-            else:
-                raise SystemExit(f"the device was not converted to {target}: see {log}")
-            save(instance, target)
-            instance.start(target)
-    finally:   # a clean-up, once: said where it fails, never in the way of what raised
-        emulator_harness.cleaned_up(print, instance.finish)
+            run = instance.tool("esphome", log, new=True)
+            if not wait_for_step(instance, "B4", run):
+                raise SystemExit(f"the device did not start the installer: see {log}")
+            emulator_harness.answered("kill", instance.computer)   # no answer: the run lives on, never saved
+            save(instance, "installer")
+            instance.reset("sonoff")
+            if not instance.start("sonoff"):
+                raise SystemExit("the device did not come online")
+            for target in ("openbeken", "esphome"):
+                log = OUT / f"prep-{target}.log"
+                OUT.mkdir(parents=True, exist_ok=True)
+                for attempt in range(RECOVERY_RUNS):
+                    instance.tool(target, log, new=attempt == 0).wait(timeout=RUN_LIMIT)
+                    if converted(log):
+                        break
+                    if asked_to_switch(instance):
+                        instance.power("cycle")
+                        instance.ready(target)
+                else:
+                    raise SystemExit(f"the device was not converted to {target}: see {log}")
+                save(instance, target)
+                instance.start(target)
+        finally:   # a clean-up, once: said where it fails, never in the way of what raised
+            emulator_harness.cleaned_up(print, instance.finish)
     prune_captures.suggest()
 
 

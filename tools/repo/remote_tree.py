@@ -31,9 +31,10 @@ for each device (again after --again), on the first free emulator instance or N,
 others are kept clear of. `run` starts COMMAND in the tree, `{first}` in it
 the first of N free emulator instances (emulator_instances), and waits for
 it unless --detach; its output is in ~/autoflash-trees/NAME.runs/ there.
-`stop` ends what `run` started there: TERM to its whole process group (the
-command and all it runs), then KILL to what is left after a minute. Docker's
-containers are not in the group: stop ends no emulator itself. A command that
+`stop` ends what `run` started there: TERM to its process group (the command
+and what it runs there; a batch passes it on to its runs' own groups), then
+KILL to what is left of its whole session after a minute. Docker's containers
+are not in it: stop ends no emulator itself. A command that
 starts some ends them when it is told TERM, or they are left, to stop by their
 exact names. Never `docker stop` a batch's emulators under it.
 
@@ -73,7 +74,7 @@ sys.path.insert(0, str(ROOT))
 
 from tools.autoflash import kinds, records  # noqa: E402
 from tools.beken.emulator import folders  # noqa: E402
-from tools.repo import emulator_instances, scenario_times  # noqa: E402
+from tools.repo import emulator_instances, process_group, scenario_times  # noqa: E402
 
 # Where the trees are kept on the other machine, apart from anything else
 # there: one folder each, a repository they all fetch into, and each tree's
@@ -253,14 +254,17 @@ git -C "$tree" checkout -q -f --detach "$commit"
 # Shell, for the scripts below: starttime PID, the start time of process PID
 # (field 22 of /proc/PID/stat, counted from where the command's name ends: it
 # may hold spaces); and running LOG, whether the command whose log is LOG is
-# still running - its process group (START) alive, and, where its leader is
+# still running - any process of its session (START) alive, the process groups
+# a batch runs its runs as (process_group) included, and, where its leader is
 # still there, the leader the one that started (its start time kept in
 # LOG.start; a live leader with none kept counts as the command's): a pid left
 # by a command that is gone may be another process's now, after a reboot or as
-# pids come round. Members of the group that outlive the leader are the
-# command's still, as a pid in use as a group is never given to another
-# process. A zombie leader (its parent not yet reaped it) keeps its group
-# running until it is. Needs /proc, as the machines the suites run on have.
+# pids come round. Members of the session that outlive the leader are the
+# command's still, as a pid in use as a session is never given to another
+# process. A zombie leader (its parent not yet reaped it) keeps its session
+# running until it is. Needs /proc, as the machines the suites run on have, and
+# pgrep (START refuses a machine without it); a pgrep that fails is said, and
+# ends the script.
 RUNNING = r"""starttime() { sed 's/.*) //' "/proc/$1/stat" 2>/dev/null | cut -d' ' -f20; }
 running() {
     leader=$(cat "$1.pid" 2>/dev/null) && [ -n "$leader" ] || return 1
@@ -268,7 +272,9 @@ running() {
         [ "$(starttime "$leader")" = "$(cat "$1.start")" ] || return 1
     fi
     if [ ! -s "$1.start" ] && kill -s 0 "$leader" 2>/dev/null; then return 0; fi   # no start time kept: the pid alone
-    kill -s 0 -- "-$leader" 2>/dev/null
+    pgrep -s "$leader" >/dev/null && return 0
+    [ $? -eq 1 ] || { echo "pgrep failed: whether session $leader runs is not known" >&2; exit 2; }
+    return 1
 }
 """
 
@@ -391,21 +397,26 @@ echo "$dst from $src (backup linked)"
 
 # Run there: command $2 started in tree $1, apart from the ssh connection;
 # prints its log's path, with the command, its pid, its start time and its
-# exit status beside it. It runs as a process group of its own: setsid makes
-# the shell that runs it a session leader whatever it was started from, so the
-# $$ it writes to the pid file is its group's id, which STOP signals, where a
-# signal to the shell that started it would leave the command running. The log
+# exit status beside it. It runs as a session of its own: setsid makes the
+# shell that runs it a session (and process group) leader whatever it was
+# started from, so the $$ it writes to the pid file is its session's and its
+# group's id, which STOP signals, where a signal to the shell that started it
+# would leave the command running. The log
 # is named for when it started and by this shell's pid, as two runs started in
 # the same second (a prep of each family, say) must not write one log, nor
 # read each other's exit.
 START = r"""set -eu
-# Without setsid the command would share this shell's group, which stop
-# could not end without ending the shell: refused here, before anything is started.
-command -v setsid >/dev/null 2>&1 || {
-    echo "setsid is not installed here: a command cannot be started as a process group of its own," \
-        "which stop ends. Install it (util-linux), or run the command on a machine that has it" >&2
-    exit 1
-}
+# Without setsid the command would share this shell's session, which stop
+# could not end without ending the shell; without pgrep and pkill, stop and run
+# could not find or end what is left of it: refused here, before anything is started.
+for tool in setsid pgrep pkill; do
+    command -v "$tool" >/dev/null 2>&1 || {
+        echo "$tool is not installed here: a command cannot be started as a session of its own" \
+            "that stop finds and ends. Install it (util-linux has setsid, procps pgrep and pkill)," \
+            "or run the command on a machine that has it" >&2
+        exit 1
+    }
+done
 cd "$1"; runs=$HOME/$1.runs; mkdir -p "$runs"
 log=$runs/$(date +%Y%m%dT%H%M%S)-$$.log
 printf '%s\n' "$2" > "$log.command"
@@ -424,12 +435,14 @@ echo "$log"
 
 
 # Run there: every command started in tree $1 and still running ended - TERM
-# to the whole process group of each (the command and what it runs), then, all waiting
-# together for up to $2 seconds, KILL to what is left - and nothing else
-# touched. A command ended has its exit written (143 after TERM, 137 after
+# to its process group (the command and what it runs there: a batch passes it on
+# to the groups of its own its runs are, batch_workers), then, all waiting
+# together for up to $2 seconds, KILL to what is left of its whole session (those
+# groups too, where the batch did not stop them: killed, say), and KILL_WAIT
+# seconds for it to go (process_group's policy) - and nothing else touched. A command ended has its exit written (143 after TERM, 137 after
 # KILL) where it wrote none, so that `run` waiting for it returns; so has one
-# whose group a member survived KILL (LOG.survivor marks it, which WAIT gives up
-# at). Fails, saying which, where a group is left.
+# whose session a member survived KILL (LOG.survivor marks it, which WAIT gives up
+# at). Fails, saying which, where a session is left.
 STOP = "set -u\n" + RUNNING + r"""runs=$HOME/$1.runs; left=0; live=""
 for pidfile in "$runs"/*.pid; do
     [ -f "$pidfile" ] || continue
@@ -448,10 +461,10 @@ for log in $live; do
     code=143
     if running "$log"; then
         pid=$(cat "$log.pid"); code=137
-        kill -s KILL -- "-$pid" 2>/dev/null || :; sleep 1
+        pkill -KILL -s "$pid" 2>/dev/null || :; sleep """ + str(process_group.KILL_WAIT) + r"""
         # A member that survives KILL (stuck in the kernel) must not keep a `run` waiting for
         # ever: its exit is written all the same, with a mark WAIT gives up at.
-        ! running "$log" || { echo "group $pid is still running: its exit is written, and run stops waiting for it" >&2
+        ! running "$log" || { echo "session $pid is still running: its exit is written, and run stops waiting for it" >&2
                               : > "$log.survivor"; left=1; }
     fi
     [ -s "$log.exit" ] || echo "$code" > "$log.exit"
@@ -460,12 +473,12 @@ exit "$left"
 """
 
 # Run there: `run` waiting for the command whose log is $1: its output shown
-# as it is written (once a second), until its process group is gone (not only the shell that
-# started it: STOP ends the group, and a batch it was running may outlive its
-# shell), then, for at most 10 seconds, until its exit is written (by the
+# as it is written (once a second), until its session is gone (not only the shell that
+# started it: STOP ends the session, and a batch it was running, or a run's
+# group the batch left, may outlive its shell), then, for at most 10 seconds, until its exit is written (by the
 # command's shell, or by STOP where it ended it). It has no bound of its own,
 # by design: `run` is waited for as long as the command runs - and as long as
-# any process of its group does, a stray background one (`cmd &`) included -
+# any process of its session does, a stray background one (`cmd &`) included -
 # unless STOP reported a member surviving KILL, which it gives up at.
 WAIT = "set -u\n" + RUNNING + r"""log=$1; shown=0
 # What the log holds beyond what was shown, shown, up to the size seen now: the
@@ -477,13 +490,14 @@ show() {
     shown=$size
 }
 while running "$log" && [ ! -e "$log.survivor" ]; do show; sleep 1; done
-[ ! -e "$log.survivor" ] || echo "a process of the command's group survived stop's KILL: no longer waited for" >&2
+[ ! -e "$log.survivor" ] || echo "a process of the command's session survived stop's KILL: no longer waited for" >&2
 for _ in $(seq 100); do [ -s "$log.exit" ] && break; sleep 0.1; done
 show
 exit 0
 """
 
-# How many seconds a command ended with TERM has to stop before it is killed.
+# How many seconds a command ended with TERM has to stop before it is killed: a
+# batch's own stop (batch_workers) is within it.
 STOP_WAIT = 60
 # How many seconds more stop's ssh call is given, for the KILL and the machine's own answer.
 STOP_MARGIN = 30
@@ -704,8 +718,8 @@ def main(argv: list[str] | None = None) -> int:
                           f"{emulator_instances.FIRST_SHARED} on")
     one.add_argument("--detach", action="store_true", help="started, not waited for")
     one = commands.add_parser("stop", help="the tree's running commands ended: TERM to each one's process "
-                                           "group, then KILL (Docker's containers are not in the group: a command "
-                                           "that starts some ends them when told TERM)")
+                                           "group, then KILL to its whole session (Docker's containers are not "
+                                           "in it: a command that starts some ends them when told TERM)")
     one.add_argument("name")
     one = commands.add_parser("fetch", help="the results brought back")
     one.add_argument("name")
