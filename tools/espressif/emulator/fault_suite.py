@@ -3181,7 +3181,11 @@ class Scenario:
             # safeboot the emulator runs: the device off, the image where
             # Tasmota was, and on again.
             self.starts.starting()
-            self.crew.stop_containers(name(self.n))
+            try:
+                # A stop that fails is no start made (never emulator_start_unseen): its own words in the row's error.
+                self.starts.stopped_by_suite(lambda: self.crew.stop_containers(name(self.n)))
+            except emulator_harness.DockerSilent as exc:
+                raise emulator_harness.DockerSilent(f"LOSTAPP: the emulator could not be stopped: {exc}") from exc
             with open(self.state / "flash.bin", "r+b") as flash:
                 flash.seek(APP0_OFFSET)
                 flash.write(factory.read_bytes())

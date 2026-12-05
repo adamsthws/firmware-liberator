@@ -2181,6 +2181,54 @@ class ScenarioTests(unittest.TestCase):
                                                                 "HARNESS-ERROR"), "HARNESS-ERROR")
                 self.assertTrue(notes["emulator_start_unseen"])
 
+    def lostapp_whose_stop_failed(self, *ids):
+        """A LOSTAPP factory scenario whose emulator could not be stopped, its emulator seen as each of `ids`
+        in turn: the scenario, after it raised."""
+        sc = fs.Scenario(24, {"id": "a", "route": "tasmota>sonoff", "step": "start", "fault": "lostapp",
+                              "arg": "factory", "at": "start"}, "/dev/null")
+        sc.starts = containers(*ids)
+        sc.starts.seen()
+        with tempfile.TemporaryDirectory() as tmp:
+            sc.state = Path(tmp)
+            (sc.state / "work/captures").mkdir(parents=True)
+            silent = fs.emulator_harness.DockerSilent("Docker did not answer stopping x")
+            with mock.patch.object(sc, "run_tool", return_value=0), \
+                    mock.patch.object(sc, "screen_result", return_value="nothing to convert"), \
+                    mock.patch.object(sc, "address", return_value="192.168.60.50"), \
+                    mock.patch.object(sc, "ex", return_value=mock.Mock(stdout="", returncode=0)), \
+                    mock.patch.object(sc, "until_page", return_value=True), \
+                    mock.patch.object(fs, "esphome_factory_image", return_value=b"x"), \
+                    mock.patch.object(sc.crew, "stop_containers", side_effect=silent), \
+                    self.assertRaisesRegex(fs.emulator_harness.DockerSilent, "LOSTAPP: the emulator could not be stopped"):
+                sc.go_lostapp()
+        return sc
+
+    def test_a_stop_that_failed_before_lostapp_factorys_start_is_no_start_unseen(self):
+        # starting() expected a start; the stop failed, so none was made: its own words, not a start never seen.
+        sc = self.lostapp_whose_stop_failed("a")
+        sc.starts.seen()
+        self.assertFalse(sc.starts.start_unseen)
+        self.assertFalse(sc.starts.outside)
+
+    def test_lostapp_factorys_stop_goes_through_the_harnesss_one_method_for_the_suites_own_stops(self):
+        with mock.patch.object(fs.emulator_harness.EmulatorStarts, "stopped_by_suite", autospec=True,
+                               side_effect=fs.emulator_harness.EmulatorStarts.stopped_by_suite) as own_stop:
+            sc = self.lostapp_whose_stop_failed("a")
+        own_stop.assert_called_once()
+        self.assertIs(own_stop.call_args.args[0], sc.starts)
+        self.assertTrue(sc.starts.stop_unconfirmed)
+
+    def test_a_stop_that_failed_and_a_container_gone_at_the_end_is_a_harness_error_not_a_restart_from_outside(self):
+        # The stop may have taken the container although Docker did not say so: judged outside, it would be
+        # EMULATOR-RESTARTED, then EMULATOR-LOST-AGAIN, done and never run again.
+        sc = self.lostapp_whose_stop_failed("a", "a", fs.emulator_harness.GONE)
+        notes = {}
+        verdict, _ = fs.fault_verdicts.judged_after_restarts(
+            sc.starts, "a", "HARNESS-ERROR", notes, Path("/nonexistent/results.jsonl"))
+        self.assertEqual(verdict, "HARNESS-ERROR")
+        self.assertFalse(sc.starts.outside)
+        self.assertTrue(notes["emulator_stop_unconfirmed"])
+
     def test_a_run_from_or_fresh_whose_tool_never_started_the_emulator_never_reached_its_start(self):
         sc = fs.Scenario(24, {"id": "x", "route": "sonoff>tasmota", "step": "S1", "fault": "crash", "arg": 1, "at": 40},
                          "/dev/null")
