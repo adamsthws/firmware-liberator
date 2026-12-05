@@ -2201,6 +2201,9 @@ class Scenario:
         # runs the fault took (runs_since_set_up).
         self.set_up_runs = 0
         self.notes = {}
+        self.silence = emulator_harness.Silence()   # an error of the person's, raised at the end (go)
+        self.attending = threading.Event()          # set: the person is to end
+        self.person_thread = None                   # the person's thread, from go()
         self.point_serial = None  # the serial log's length as the fault's point began (inject)
         self.point_flash = (None, None)  # an unsafe write's flash then, and once cut (inject)
         self.earlier_release_wrote = {}  # each run log, as far as a legacy run left it
@@ -2775,6 +2778,12 @@ class Scenario:
         return fault_verdicts.run_result(Path(self.log).read_text(encoding="utf-8", errors="replace"))
 
     def person(self, stop):
+        """attend(), the helper thread's: any error ends it, kept for go() to raise
+        at the end of the scenario (a HARNESS-ERROR where it is Docker's), as no
+        join or home it never delivered is a verdict on the device."""
+        self.silence.watching(lambda: self.attend(stop))
+
+    def attend(self, stop):
         """As a person at the computer would: join the device's own network when
         the run says to - again if dropped off it, while the run still asks -
         and go back to the home one when it says that, or when the network it
@@ -2872,16 +2881,29 @@ class Scenario:
         uart, stub = self.state / "logs/uart.log", self.state / "logs/stub.log"
         self.uart_from = uart.stat().st_size if uart.exists() else 0  # this scenario's networks: from here
         self.stub_from = stub.stat().st_size if stub.exists() else 0
-        attending = threading.Event()
-        threading.Thread(target=self.person, args=(attending,), daemon=True).start()
-        self.memory = MemoryWatch()
-        self.memory.start()
+        self.person_thread = threading.Thread(target=self.person, args=(self.attending,), daemon=True)
         try:
-            return self.go_watched()
+            self.memory = MemoryWatch()
+            self.memory.start()
+            # As the Beken suite's: the person is started inside, and however the work ends it is told
+            # it is over and waited for, bounded; its error is raised at the end where the work did not.
+            with self.silence.helping(self.person_thread, self.attending, self.notes, self.say):
+                return self.go_watched()
         finally:   # a clean-up: each step whatever the one before did, the cloud's turn given back
-            emulator_harness.cleaned_up(self.say, attending.set, monitor.stop.set,
+            emulator_harness.cleaned_up(self.say, self.attending.set, monitor.stop.set,
                                         lambda: device_internet(self.n, False, quick=True),
                                         lambda: CLOUD.release(self.n))
+
+    def end_person(self):
+        """The person ended and waited for, its error (Docker not answering, say) raised:
+        no judge of the device. Before keep() records a row, so the one row is the
+        worker's HARNESS-ERROR, not a verdict and then another. go()'s helping()
+        joins it again at the end, at no cost."""
+        self.attending.set()
+        if self.person_thread is None:
+            self.silence.raise_if()
+        else:
+            self.silence.joined(self.person_thread)
 
     def go_watched(self):
         sc = self.sc
@@ -4072,6 +4094,7 @@ class Scenario:
         """The scenario's row, written to the results, and its runs' logs and
         what a failure leaves kept in its folder; its emulator stopped."""
         sc = self.sc
+        self.end_person()
         if killed := self.oom_kills():
             # Whatever followed was the cap's doing as much as the fault's: run
             # again - unless it was killed before too, where the cap is too low

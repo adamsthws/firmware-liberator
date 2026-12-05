@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import subprocess
+import threading
+import traceback
 import unittest
 from types import SimpleNamespace
 from unittest import mock
@@ -187,6 +189,208 @@ class RemoveAndCleanUpTests(NoSleep):
             self.assertIn("did not answer stopping x", emulator_harness.stopped_if_it_can("x"))
         with mock.patch.object(emulator_harness.subprocess, "run", side_effect=OSError("docker: not found")):
             self.assertIn("docker: not found", emulator_harness.stopped_if_it_can("x"))   # any error, never raised
+
+
+class SilenceTests(unittest.TestCase):
+    """What a helper thread leaves for its scenario to raise."""
+
+    def test_a_docker_failure_is_kept_the_first_only_and_raised_by_the_scenario(self):
+        silence = emulator_harness.Silence()
+        silence.raise_if()   # nothing met: nothing raised
+        first = emulator_harness.DockerSilent("first")
+        self.assertTrue(silence.note(first))
+        self.assertTrue(silence.note(emulator_harness.DockerSilent("second")))
+        with self.assertRaises(emulator_harness.DockerSilent) as raised:
+            silence.raise_if()
+        self.assertIs(raised.exception, first)
+
+    def test_a_docker_failure_after_a_first_error_that_was_none_is_kept_beside_it_and_decides_nothing(self):
+        silence, notes = emulator_harness.Silence(), {}
+        bug = KeyError("a bug in the helper")
+        self.assertFalse(silence.note(bug))
+        self.assertTrue(silence.note(emulator_harness.DockerSilent("then Docker")))
+        self.assertTrue(silence.note(emulator_harness.DockerSilent("and again")))   # the first later one only
+        with self.assertRaises(KeyError) as raised:   # the first still decides the verdict
+            silence.raise_if()
+        self.assertIs(raised.exception, bug)
+        self.assertIn("then Docker", bug.helper_later_error)
+        self.assertNotIn("and again", bug.helper_later_error)
+        done = threading.Event()
+        done.set()
+        helper = threading.Thread(target=lambda: None)
+        helper.start()
+        silence.ended(helper, done, notes=notes)   # where the work raised, both are in the notes
+        self.assertEqual((notes["helper_error"], "then Docker" in notes["helper_later_error"]), (repr(bug), True))
+
+    def test_a_docker_failure_first_has_no_later_note(self):
+        silence = emulator_harness.Silence()
+        first = emulator_harness.DockerSilent("first")
+        silence.note(first)
+        silence.note(KeyError("a bug after it"))
+        self.assertFalse(hasattr(first, "helper_later_error"))
+
+    def test_any_other_error_is_kept_as_it_is_and_not_called_a_docker_failure(self):
+        silence = emulator_harness.Silence()
+        bug = KeyError("a bug")
+        self.assertFalse(silence.note(bug))
+        self.assertIs(silence.error, bug)
+        self.assertFalse(silence.note(subprocess.TimeoutExpired(["tar", "x"], 60)))
+        self.assertIs(silence.error, bug, "the first is the one kept")
+
+    def test_a_helpers_own_command_failing_says_so_not_a_docker_call_and_keeps_the_error_as_its_cause(self):
+        timed_out = subprocess.TimeoutExpired(["bk-emu.sh", "device"], 60)
+        script = emulator_harness.Silence()
+        self.assertTrue(script.note(timed_out, also=(subprocess.TimeoutExpired,)))
+        self.assertIsInstance(script.error, emulator_harness.DockerSilent)
+        self.assertIn("beken-emu.sh call failed", str(script.error))
+        self.assertNotIn("Docker call", str(script.error))
+        self.assertIs(script.error.__cause__, timed_out)
+        docker_call = subprocess.TimeoutExpired(["docker", "exec", "x"], 60)
+        docker = emulator_harness.Silence()
+        self.assertTrue(docker.note(docker_call))
+        self.assertIsInstance(docker.error, emulator_harness.DockerSilent)
+        self.assertIn("Docker call failed", str(docker.error))
+        self.assertIs(docker.error.__cause__, docker_call)
+
+    def test_what_counts_as_a_docker_failure_is_one_answer_for_every_caller(self):
+        self.assertTrue(emulator_harness.docker_failure(emulator_harness.DockerSilent("x")))
+        self.assertTrue(emulator_harness.docker_failure(subprocess.TimeoutExpired(["docker", "ps"], 1)))
+        self.assertFalse(emulator_harness.docker_failure(subprocess.TimeoutExpired(["tar", "x"], 1)))
+        # Docker not installed is the harness's too, not a bug of the suite's; another program's missing is not.
+        self.assertTrue(emulator_harness.docker_failure(FileNotFoundError(2, "No such file or directory", "docker")))
+        self.assertFalse(emulator_harness.docker_failure(FileNotFoundError(2, "No such file or directory", "tar")))
+        self.assertFalse(emulator_harness.docker_failure(FileNotFoundError("x")))
+        self.assertFalse(emulator_harness.docker_failure(KeyError("x")))
+        self.assertTrue(emulator_harness.docker_failure(KeyError("x"), also=(KeyError,)))
+
+    def test_an_error_that_is_no_exception_is_kept_too_and_raised_by_the_scenario(self):
+        silence = emulator_harness.Silence()
+
+        def exits():
+            raise SystemExit(3)
+        self.assertFalse(silence.watching(exits))
+        with self.assertRaises(RuntimeError) as raised:
+            silence.raise_if()   # an Exception, so the suite's catch-all takes it: one row
+        self.assertIsInstance(raised.exception.__cause__, SystemExit)
+        self.assertIn("SystemExit", str(raised.exception))
+
+    def test_a_batch_stopping_a_helper_met_is_kept_as_it_is(self):
+        silence = emulator_harness.Silence()
+        self.assertFalse(silence.watching(self.stops))
+        with self.assertRaises(emulator_harness.BatchStopping):
+            silence.raise_if()
+
+    @staticmethod
+    def stops():
+        raise emulator_harness.BatchStopping
+
+    def test_watching_reports_whether_the_step_ended_and_keeps_every_error_for_the_scenario(self):
+        silence = emulator_harness.Silence()
+        self.assertTrue(silence.watching(lambda: None))
+        silence.raise_if()
+
+        def fails():
+            raise emulator_harness.DockerSilent("no answer")
+
+        def bug():
+            raise KeyError("a bug")
+        self.assertFalse(silence.watching(fails))
+        self.assertFalse(silence.watching(bug))
+        with self.assertRaises(emulator_harness.DockerSilent):
+            silence.raise_if()
+        other = emulator_harness.Silence()
+        self.assertFalse(other.watching(bug))
+        with self.assertRaises(KeyError) as raised:
+            other.raise_if()
+        self.assertIn("bug", "".join(traceback.format_exception(raised.exception)))
+
+    def test_a_helper_is_joined_at_the_scenarios_end_and_its_error_raised(self):
+        silence = emulator_harness.Silence()
+        helper = threading.Thread(target=lambda: silence.watching(self.fails))
+        helper.start()
+        with self.assertRaises(emulator_harness.DockerSilent):
+            silence.joined(helper)
+        self.assertFalse(helper.is_alive())
+        quiet = threading.Thread(target=lambda: None)
+        quiet.start()
+        emulator_harness.Silence().joined(quiet)   # nothing met: nothing raised
+
+    def test_a_helper_still_at_a_call_after_the_bound_counts_as_silent(self):
+        release = threading.Event()
+        helper = threading.Thread(target=release.wait, daemon=True)
+        helper.start()
+        self.addCleanup(release.set)
+        with mock.patch.object(emulator_harness, "PERSON_ENDS", 0.05), \
+                self.assertRaisesRegex(emulator_harness.DockerSilent, "still at a call after 0.05 s"):
+            emulator_harness.Silence().joined(helper)
+
+    def test_a_scenario_whose_work_raised_ends_its_helper_and_raises_its_own_error(self):
+        silence = emulator_harness.Silence()
+        done = threading.Event()
+        helper = threading.Thread(target=lambda: (done.wait(30), silence.watching(self.fails)))
+        notes, said = {}, []
+        with self.assertRaises(KeyError), silence.helping(helper, done, notes, said.append):   # starts it
+            raise KeyError("the step")
+        self.assertTrue(done.is_set())
+        self.assertFalse(helper.is_alive())
+        # The helper's own error is not raised over the step's: the step's is the one the scenario has,
+        # and the helper's is kept in the notes and said, not lost.
+        self.assertIsInstance(silence.error, emulator_harness.DockerSilent)
+        self.assertIn("no answer", notes["helper_error"])
+        self.assertEqual(len(said), 1)
+        self.assertIn("no answer", said[0])
+
+    def test_a_scenario_whose_work_raised_notes_nothing_where_the_helper_met_nothing(self):
+        silence = emulator_harness.Silence()
+        done = threading.Event()
+        helper = threading.Thread(target=done.wait)
+        notes, said = {}, []
+        with self.assertRaises(KeyError), silence.helping(helper, done, notes, said.append):
+            raise KeyError("the step")
+        self.assertEqual((notes, said), ({}, []))
+
+    def test_a_helper_still_at_a_call_when_the_work_raised_is_noted_as_silent_too(self):
+        release = threading.Event()
+        helper = threading.Thread(target=release.wait, daemon=True)
+        self.addCleanup(release.set)
+        silence, notes = emulator_harness.Silence(), {}
+        with mock.patch.object(emulator_harness, "PERSON_ENDS", 0.05), self.assertRaises(KeyError), \
+                silence.helping(helper, threading.Event(), notes):
+            raise KeyError("the step")
+        self.assertIn("still at a call", notes["helper_error"])
+
+    def test_a_helper_is_ended_and_joined_whichever_way_the_block_is_left(self):
+        # The helper is started by helping() itself, so a failure before the work begins, or one that is
+        # no Exception, leaves none running.
+        for leaving in (KeyError("the step"), KeyboardInterrupt(), SystemExit(1)):
+            with self.subTest(leaving=leaving):
+                done = threading.Event()
+                helper = threading.Thread(target=done.wait, daemon=True)
+                with self.assertRaises(type(leaving)), emulator_harness.Silence().helping(helper, done):
+                    raise leaving
+                self.assertTrue(done.is_set())
+                self.assertFalse(helper.is_alive())
+
+    def test_a_helper_a_scenario_has_joined_already_is_joined_again_at_no_cost(self):
+        silence = emulator_harness.Silence()
+        done = threading.Event()
+        helper = threading.Thread(target=done.wait, daemon=True)
+        with silence.helping(helper, done):
+            done.set()
+            silence.joined(helper)   # as the Espressif keep() does, before its row
+        self.assertFalse(helper.is_alive())
+
+    def test_a_scenario_whose_work_ended_raises_its_helpers_error_once_the_helper_is_over(self):
+        silence = emulator_harness.Silence()
+        done = threading.Event()
+        helper = threading.Thread(target=lambda: (done.wait(30), silence.watching(self.fails)))
+        with self.assertRaises(emulator_harness.DockerSilent), silence.helping(helper, done):
+            pass
+        self.assertFalse(helper.is_alive())
+
+    @staticmethod
+    def fails():
+        raise emulator_harness.DockerSilent("no answer")
 
 
 if __name__ == "__main__":

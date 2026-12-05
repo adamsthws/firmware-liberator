@@ -1532,7 +1532,26 @@ whose stop was not finished are left. So they are after a KILL: stop each by its
 a fault on the computer's container (its network disconnects,
 pauses, kills, `pkill`, commands run in the computer) go through the same bounded
 call, and an answer that never comes is a Docker failure in a step of the scenario's
-own. The Espressif cloud's turn, kept while it is not known whether the
+own. Any error of the person's helper thread (a join or home Docker
+never delivered, the device switched), in both suites, ends the helper at the first and the
+scenario raises it at its end, after its clean-up, never a device judged with no join asked
+for: a Docker failure is a HARNESS-ERROR, any other error (a bug in the helper) the Beken
+suite's ERROR and the Espressif suite's HARNESS-ERROR, which has no ERROR verdict (one that is
+no Exception, a SystemExit say, is kept as a RuntimeError with it as the cause, so the batch
+writes that row and does not lose a worker to it). One exception, in the Beken suite: the person's own `beken-emu.sh` calls (it
+power cycles the device through that script) failing or running out of time
+(`CalledProcessError`, `TimeoutExpired`) are a HARNESS-ERROR too, as a Docker failure is, since
+a power cycle that the harness's script did not make is no verdict on the device. A person (either
+suite) still at a call five minutes (`PERSON_ENDS`) after the scenario ended is a HARNESS-ERROR too, and
+the scenario is not recorded before the person is waited for: the one row is the HARNESS-ERROR,
+never a device's verdict and then another. Both suites start the person inside `Silence.helping()`,
+so every way out of the scenario's work (an error, or a failure to start the memory watch) ends it
+and waits for it, bounded; where the work raised, the work's error is the one the scenario is judged
+by and the person's own is not lost: it is said in the scenario's log and kept in its notes
+(`helper_error`). Only the first error of the helper decides the verdict: a Docker failure that
+follows a first error that was none (a bug in the helper) does not make the scenario a HARNESS-ERROR,
+but is kept in its notes (`helper_later_error`); the first being a Docker failure, the scenario is
+a HARNESS-ERROR whatever follows. The Espressif cloud's turn, kept while it is not known whether the
 device fetches (Docker not saying), is kept for `TURN_IDLE` (a minute) of that in a row, then
 taken for idle and freed, the batch's log saying so (not where the device's connections cannot
 be read at all: such a turn is never freed for fetching nothing, and ends at its longest, `HOLD_AT_MOST`);
@@ -1552,10 +1571,9 @@ the cloud's turn given back) it is said and goes no further, each step of the
 clean-up made whatever the one before did.
 
 Not every path obeys that yet: the Espressif suite's injector and `when_marked`
-threads still make raw `ex()` and `sh()` calls, the person's helper thread (a Docker
-failure at a join or home ends it unheard, and the scenario is judged as if none were asked),
-the Beken `ApplyCut` thread (which cuts the device's power as an apply goes) ends on a failing
-power cut, the Beken `Instance.start()` and
+threads still make raw `ex()` and `sh()` calls, the Beken `ApplyCut` thread (which cuts
+the device's power as an apply goes) ends on a failing power cut with no `Silence` to keep the
+error for the scenario, the Beken `Instance.start()` and
 `inject()` handle a failing `beken-emu.sh` as they did, and the `DeviceMonitor`
 retries whatever fails for ever. A Docker failure there is not yet a HARNESS-ERROR
 by the rule above.

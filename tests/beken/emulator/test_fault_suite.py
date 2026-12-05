@@ -1646,6 +1646,102 @@ class PersonTests(unittest.TestCase):
                     clock[0] += 20
             return did, notes
 
+    def person(self, tmp):
+        instance = SimpleNamespace(computer="a-computer")
+        return fault_suite.Person(instance, {}, Path(tmp, "scenario.log"))
+
+    def test_a_join_that_docker_never_delivered_ends_the_person_and_is_kept_not_taken_for_a_join_not_asked(self):
+        timed_out = subprocess.TimeoutExpired("docker", 120)
+        with tempfile.TemporaryDirectory() as tmp:
+            person = self.person(tmp)
+            with mock.patch.object(fault_suite.emulator_harness.subprocess, "run", side_effect=timed_out), \
+                    self.assertRaises(fault_suite.emulator_harness.DockerSilent):
+                person.wifi("join")
+            with mock.patch.object(person, "look", side_effect=lambda: person.wifi("home")), \
+                    mock.patch.object(fault_suite.emulator_harness.subprocess, "run", side_effect=timed_out), \
+                    mock.patch.object(person.done, "wait", return_value=False):
+                person.run()   # ends at the first, instead of looping on
+            self.assertIsInstance(person.silence.error, fault_suite.emulator_harness.DockerSilent)
+
+    def test_a_join_that_docker_delivered_leaves_no_silence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            person = self.person(tmp)
+            with mock.patch.object(fault_suite.emulator_harness.subprocess, "run",
+                                   return_value=SimpleNamespace(returncode=0, stdout="", stderr="")):
+                self.assertTrue(person.wifi("join"))
+            self.assertIsNone(person.silence.error)
+
+    def scenario_with(self, person, step=None):
+        sc = {"id": "a", "route": "sonoff>readout", "step": "read", "fault": "none", "arg": 0}
+        with tempfile.TemporaryDirectory() as tmp:
+            device = SimpleNamespace(reset=lambda start: None, account=lambda sc, folder: None, starts=mock.Mock(),
+                                     start=lambda firmware: True, runs=lambda: [], state=Path(tmp),
+                                     all_events=list, run_texts=lambda: [], dhcp_log=lambda: "", stub_said=bytes,
+                                     name_problems=lambda target, notes: [], last_log=lambda: "")
+            with mock.patch.object(fault_suite, "OUT", Path(tmp)), mock.patch.object(fault_suite, "MemoryWatch"), \
+                    mock.patch.object(fault_suite, "Person", return_value=person), \
+                    mock.patch.object(fault_suite.emulator_harness, "PERSON_ENDS", 0.05), \
+                    mock.patch.object(fault_suite, "readout_scenario", side_effect=step,
+                                      return_value={"verdict": "PASS", "runs": 1}):
+                return fault_suite.run_scenario(device, sc)
+
+    def test_a_scenario_whose_person_met_a_silent_docker_is_not_judged_on_the_device(self):
+        # It raises, so the batch's catch-all gives HARNESS-ERROR, before any row.
+        silence = fault_suite.emulator_harness.Silence()
+        silence.error = fault_suite.emulator_harness.DockerSilent("Docker did not answer in 120 s: docker exec x")
+        person = mock.Mock(silence=silence, is_alive=lambda: False)
+        with self.assertRaises(fault_suite.emulator_harness.DockerSilent):
+            self.scenario_with(person)
+
+    def test_a_person_still_at_a_call_when_the_scenario_ends_is_not_taken_for_one_that_met_nothing(self):
+        # person.join(timeout) returns with the thread alive: its wifi may fail after, unseen.
+        person = mock.Mock(silence=fault_suite.emulator_harness.Silence(), is_alive=lambda: True)
+        with self.assertRaisesRegex(fault_suite.emulator_harness.DockerSilent, "still at a call"):
+            self.scenario_with(person)
+
+    def test_a_step_that_raises_leaves_no_person_running_into_the_next_scenario(self):
+        class Looping(threading.Thread):
+            def __init__(self):
+                super().__init__(daemon=True)
+                self.done, self.silence = threading.Event(), fault_suite.emulator_harness.Silence()
+
+            def run(self):
+                self.done.wait(30)
+
+            def say(self, text):
+                pass
+        person = Looping()
+        with self.assertRaises(KeyError):
+            self.scenario_with(person, step=KeyError("a step failed"))
+        self.assertTrue(person.done.is_set())
+        self.assertFalse(person.is_alive())
+
+    def test_a_person_who_ended_with_nothing_met_leaves_the_verdict_alone(self):
+        person = mock.Mock(silence=fault_suite.emulator_harness.Silence(), is_alive=lambda: False)
+        self.assertEqual(self.scenario_with(person)["verdict"], "PASS")
+
+    def test_a_person_whose_look_fails_on_docker_ends_and_keeps_it_for_the_scenario(self):
+        for failure in (subprocess.CalledProcessError(1, ["bk-emu.sh", "power"]),
+                        subprocess.TimeoutExpired(["bk-emu.sh", "power"], 60),
+                        fault_suite.emulator_harness.DockerSilent("no answer")):
+            with self.subTest(failure=failure), tempfile.TemporaryDirectory() as tmp:
+                person = fault_suite.Person(SimpleNamespace(computer="a-computer"), {}, Path(tmp, "s.log"))
+                with mock.patch.object(person, "look", side_effect=failure), \
+                        mock.patch.object(person.done, "wait", return_value=False):
+                    person.run()   # returns at the first failure, instead of dying with a traceback
+                self.assertIsInstance(person.silence.error, fault_suite.emulator_harness.DockerSilent)
+
+    def test_a_person_whose_look_fails_for_another_reason_ends_and_keeps_it_for_the_scenario(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            person = fault_suite.Person(SimpleNamespace(computer="a-computer"), {}, Path(tmp, "s.log"))
+            bug = KeyError("a bug")
+            with mock.patch.object(person, "look", side_effect=bug), \
+                    mock.patch.object(person.done, "wait", return_value=False):
+                person.run()
+            self.assertIs(person.silence.error, bug)
+            with self.assertRaises(KeyError):
+                person.silence.raise_if()
+
     ASKED = [("run", {}), ("join", {"network": "esphome-abcdef"})]
     JOINED = ASKED + [("joined", {"network": "esphome-abcdef"})]
 
@@ -2334,7 +2430,8 @@ class ReadoutAllTests(unittest.TestCase):
                                      name_problems=lambda target, notes: [],
                                      last_log=mock.Mock(side_effect=AssertionError("a conversion's check")))
             with mock.patch.object(fault_suite, "OUT", Path(tmp)), mock.patch.object(fault_suite, "MemoryWatch"), \
-                    mock.patch.object(fault_suite, "Person"), \
+                    mock.patch.object(fault_suite, "Person", return_value=mock.Mock(
+                        silence=fault_suite.emulator_harness.Silence(), is_alive=lambda: False)), \
                     mock.patch.object(fault_suite, "readout_all_scenario", return_value={"verdict": "PASS", "runs": 1}):
                 outcome = fault_suite.run_scenario(device, sc)
         self.assertEqual(outcome["verdict"], "PASS")

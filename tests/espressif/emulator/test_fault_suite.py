@@ -2399,6 +2399,94 @@ class ScenarioTests(unittest.TestCase):
                 with self.subTest(tag=tag):
                     fs.legacy_tree(tag)
 
+    def test_a_person_whose_docker_calls_fail_ends_and_the_scenario_raises_it_not_judging_the_device(self):
+        import subprocess
+        import threading
+        for failure in (subprocess.TimeoutExpired(["docker", "exec", "x", "cat"], 60),
+                        fs.emulator_harness.DockerSilent("no answer")):
+            with self.subTest(failure=failure):
+                sc = fs.Scenario(24, {"id": "x", "route": "sonoff>tasmota", "step": "D4", "fault": "cancel",
+                                      "arg": "new", "at": 40}, "/dev/null")
+                sc.started = 0
+                with mock.patch.object(sc, "ex", side_effect=failure):
+                    sc.person(threading.Event())   # ends, with no traceback of its thread's
+                self.assertIsInstance(sc.silence.error, fs.emulator_harness.DockerSilent)
+                with self.assertRaises(fs.emulator_harness.DockerSilent):
+                    sc.silence.raise_if()
+
+    def test_a_person_that_fails_otherwise_is_kept_for_the_scenario_not_lost(self):
+        import threading
+        sc = fs.Scenario(24, {"id": "x", "route": "sonoff>tasmota", "step": "D4", "fault": "cancel",
+                              "arg": "new", "at": 40}, "/dev/null")
+        bug = KeyError("a bug")
+        with mock.patch.object(sc, "ex", side_effect=bug):
+            sc.person(threading.Event())   # ends, with no traceback of its thread's
+        self.assertIs(sc.silence.error, bug)
+        with self.assertRaises(KeyError):
+            sc.silence.raise_if()
+
+    def test_a_scenario_whose_person_met_a_silent_docker_raises_at_its_end_after_its_clean_up(self):
+        sc = fs.Scenario(24, {"id": "x", "route": "sonoff>tasmota", "step": "D4", "fault": "cancel",
+                              "arg": "new", "at": 40}, "/dev/null")
+        sc.silence.error = fs.emulator_harness.DockerSilent("the person's join was never delivered")
+        released = []
+        with mock.patch.object(fs, "DeviceMonitor"), mock.patch.object(fs, "MemoryWatch"), \
+                mock.patch.object(fs, "starts_online", return_value=False), mock.patch.object(sc, "person"), \
+                mock.patch.object(sc, "go_watched", return_value={"verdict": "PASS"}), \
+                mock.patch.object(fs, "device_internet"), mock.patch.object(fs.CLOUD, "release", side_effect=released.append), \
+                mock.patch.object(fs.Path, "exists", return_value=False), \
+                self.assertRaises(fs.emulator_harness.DockerSilent):
+            sc.go()
+        self.assertEqual(released, [24], "cleaned up first")
+
+    def test_a_scenario_whose_work_raised_leaves_no_person_running(self):
+        # The person (a thread) is told it is over and waited for, so it acts in no later scenario.
+        sc = fs.Scenario(24, {"id": "x", "route": "sonoff>tasmota", "step": "D4", "fault": "cancel",
+                              "arg": "new", "at": 40}, "/dev/null")
+        with mock.patch.object(fs, "DeviceMonitor"), mock.patch.object(fs, "MemoryWatch"), \
+                mock.patch.object(fs, "starts_online", return_value=False), \
+                mock.patch.object(sc, "person", side_effect=lambda stop: stop.wait(30)), \
+                mock.patch.object(sc, "go_watched", side_effect=KeyError("a step failed")), \
+                mock.patch.object(fs, "device_internet"), mock.patch.object(fs.CLOUD, "release"), \
+                mock.patch.object(fs.Path, "exists", return_value=False), \
+                self.assertRaises(KeyError):
+            sc.go()
+        self.assertFalse(sc.person_thread.is_alive())
+
+    def test_a_scenario_whose_memory_watch_cannot_start_has_no_person_to_leave_running_and_is_cleaned_up(self):
+        sc = fs.Scenario(24, {"id": "x", "route": "sonoff>tasmota", "step": "D4", "fault": "cancel",
+                              "arg": "new", "at": 40}, "/dev/null")
+        released = []
+        with mock.patch.object(fs, "DeviceMonitor"), mock.patch.object(fs, "starts_online", return_value=False), \
+                mock.patch.object(fs, "MemoryWatch", side_effect=OSError("no /proc")), \
+                mock.patch.object(sc, "person", side_effect=lambda stop: stop.wait(30)) as person, \
+                mock.patch.object(fs, "device_internet"), mock.patch.object(fs.CLOUD, "release", side_effect=released.append), \
+                mock.patch.object(fs.Path, "exists", return_value=False), \
+                self.assertRaises(OSError):
+            sc.go()
+        person.assert_not_called()
+        self.assertFalse(sc.person_thread.is_alive())
+        self.assertEqual(released, [24])
+
+    def test_a_scenario_whose_work_raised_keeps_the_persons_own_error_in_its_notes_and_log(self):
+        # The work's error is the one raised (and the verdict's); the person's is not lost with it.
+        said = []
+        sc = fs.Scenario(24, {"id": "x", "route": "sonoff>tasmota", "step": "D4", "fault": "cancel",
+                              "arg": "new", "at": 40}, "/dev/null")
+
+        def person(stop):
+            sc.silence.watching(lambda: (_ for _ in ()).throw(fs.emulator_harness.DockerSilent("no answer")))
+        with mock.patch.object(fs, "DeviceMonitor"), mock.patch.object(fs, "MemoryWatch"), \
+                mock.patch.object(fs, "starts_online", return_value=False), mock.patch.object(sc, "person", person), \
+                mock.patch.object(sc, "say", side_effect=said.append), \
+                mock.patch.object(sc, "go_watched", side_effect=KeyError("a step failed")), \
+                mock.patch.object(fs, "device_internet"), mock.patch.object(fs.CLOUD, "release"), \
+                mock.patch.object(fs.Path, "exists", return_value=False), \
+                self.assertRaises(KeyError):
+            sc.go()
+        self.assertIn("no answer", sc.notes["helper_error"])
+        self.assertTrue(any("no answer" in line for line in said))
+
     def test_the_person_carries_on_when_a_run_log_moves_as_it_looks(self):
         # Seen on a VM: the tool moved a run from unidentified/ under its
         # device's MAC between the person's listing and its look at the log,
@@ -3102,7 +3190,7 @@ class KeptLogsTests(unittest.TestCase):
 
     SAVED_EVENTS = '{"saved": 1}\n'
 
-    def finished(self, checks="True", events='{"ours": 1}\n', started=0, stop_raises=None):
+    def finished(self, checks="True", events='{"ours": 1}\n', started=0, person_error=None, stop_raises=None):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         tmp = Path(directory.name)
@@ -3126,6 +3214,7 @@ class KeptLogsTests(unittest.TestCase):
         sc.stub_from = len(b"ws <- the last scenario's\n")
         sc.carried = {fs.fault_verdicts.filed_as(run): len(self.EARLIER), fs.fault_verdicts.filed_as(run.parent / "events.jsonl"): len(self.SAVED_EVENTS)}
         sc.memory = mock.Mock(note=mock.Mock(return_value={}))
+        sc.silence.error = person_error
         if stop_raises:
             stopping = mock.patch.object(fs.emulator_harness, "stop", side_effect=stop_raises)
             stopping.start()
@@ -3146,6 +3235,13 @@ class KeptLogsTests(unittest.TestCase):
         self.SAVED_EVENTS = '{"at": 10, "event": "wait", "wait": "fetch-refused"}\n'
         row, _ = self.finished(events='{"at": 2000, "event": "wait", "wait": "stopped-step"}\n', started=1000)
         self.assertEqual(row["notes"]["waits"], ["stopped-step"])
+
+    def test_a_person_that_met_a_silent_docker_leaves_no_verdict_row_before_the_error_that_is_the_one_row(self):
+        # keep() raises before it records: the worker's catch-all then writes the one HARNESS-ERROR
+        # row, not a device verdict and a second row after it.
+        with self.assertRaises(fs.emulator_harness.DockerSilent):
+            self.finished(person_error=fs.emulator_harness.DockerSilent("the person's join was never delivered"))
+        self.appended.assert_not_called()
 
     def test_a_stop_that_fails_in_another_way_after_the_row_leaves_the_one_row(self):
         # An OSError (docker gone from the machine, say) in the clean-up after the row: said, never raised,
@@ -3169,6 +3265,18 @@ class KeptLogsTests(unittest.TestCase):
                 mock.patch.object(fs.Scenario, "say", side_effect=lambda text: said.append((text,))):
             self.finished(stop_raises=fs.emulator_harness.DockerSilent("no answer"))
         self.assertEqual(sum("no answer" in str(line) for line in said), 1)
+
+    def test_a_person_still_at_a_call_when_the_scenario_is_kept_is_taken_for_silent(self):
+        import threading
+        sc = fs.Scenario(24, {"id": "x", "route": "sonoff>tasmota", "step": "D4", "fault": "cancel",
+                              "arg": "new", "at": 40}, "/dev/null")
+        stuck = threading.Event()
+        sc.person_thread = threading.Thread(target=stuck.wait, daemon=True)
+        sc.person_thread.start()
+        self.addCleanup(stuck.set)
+        with mock.patch.object(fs.emulator_harness, "PERSON_ENDS", 0.05), \
+                self.assertRaisesRegex(fs.emulator_harness.DockerSilent, "still at a call"):
+            sc.keep([(0, "Converted")], "PASS", [])
 
     def test_a_pass_keeps_what_its_runs_wrote_and_the_devices_serial_output(self):
         row, folder = self.finished()

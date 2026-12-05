@@ -1330,6 +1330,7 @@ class Person(threading.Thread):
         super().__init__(daemon=True)
         self.instance, self.notes, self.log = instance, notes, log
         self.done = threading.Event()
+        self.silence = emulator_harness.Silence()   # an error of the person's, raised at the scenario's end
         self.acted: dict[Path, tuple[int, int]] = {}   # each run's joins asked and homes told, done
         self.tried = -JOIN_AGAIN_EVERY                  # when a join was last tried
         self.switching = fault_verdicts.Switching(lambda: self.instance.power("cycle"), self.say, notes)
@@ -1339,20 +1340,23 @@ class Person(threading.Thread):
             out.write(f"{time.strftime('%T')} {text}\n")
 
     def wifi(self, *args: str) -> bool:
-        """`wifi ARGS` on the computer, as your user with its Wi-Fi's rights."""
+        """`wifi ARGS` on the computer, as your user with its Wi-Fi's rights. Raises
+        DockerSilent where Docker does not answer."""
         script = ('exec setpriv --reuid="$HOST_UID" --regid="$HOST_GID" --clear-groups '
                   '--inh-caps +net_admin,+net_raw --ambient-caps +net_admin,+net_raw '
                   '/work/tools/beken/emulator/computer/bin/wifi "$@"')
-        try:
-            done = subprocess.run(["docker", "exec", self.instance.computer, "sh", "-c", script, "wifi", *args],
-                                  capture_output=True, text=True, timeout=120)
-        except subprocess.TimeoutExpired:
-            return False
+        # Docker not answering raises DockerSilent, which ends the person (run): never taken for a
+        # join not asked for, so the scenario is no judge of the device.
+        done = emulator_harness.answered("exec", self.instance.computer, "sh", "-c", script, "wifi", *args,
+                                         timeout=120)
         return done.returncode == 0
 
     def run(self) -> None:
+        # An error (a Docker failure at a join, a home, the device switched) ends the person, kept for the
+        # scenario to raise at its end: no judge of a device that was not served.
         while not self.done.wait(2):
-            self.look()
+            if not self.silence.watching(self.look, also=(subprocess.TimeoutExpired, subprocess.CalledProcessError)):
+                return
 
     def look(self) -> None:
         """One look at what the newest run asks, done."""
@@ -1392,29 +1396,30 @@ def run_scenario(instance: Instance, sc: dict) -> dict:
         notes["memory"] = memory.note()
         return dict(verdict="NOT-READY", notes=notes)
     person = Person(instance, notes, log)
-    person.start()
-    if target == "readout":
-        outcome = readout_scenario(instance, sc, log, notes)
-    elif target == "readout-all":
-        outcome = readout_all_scenario(instance, sc, log, notes)
-    elif sc["step"] == "apply":
-        outcome = apply_scenario(instance, sc, target, log, notes)
-    elif sc["fault"] == "badimage":
-        outcome = bad_image_scenario(instance, sc, target, log, notes)
-    elif sc["fault"] == "safemode":
-        outcome = safe_mode_scenario(instance, sc, target, log, notes)
-    elif sc["fault"] == "ownbuild":
-        outcome = own_build_scenario(instance, log, notes)
-    elif sc["fault"] == STALE:
-        outcome = stale_scenario(instance, sc, target, log, notes)
-    else:
-        outcome = step_scenario(instance, sc, target, log, notes)
-    # The route the runs went: another firmware's, where the person switched to
-    # it after Ctrl-C twice (cancel-switch), the device then judged on that.
-    route = outcome.pop("route", sc["route"])
-    target = route.split(">")[1]
-    person.done.set()
-    person.join(10)
+    # The person is started here and, however the work ends, told it is over and waited for: one left
+    # running would act in the next scenario on this emulator. Where nothing raised, a join Docker never
+    # delivered is raised after (the device was not asked, so is no judge's).
+    with person.silence.helping(person, person.done, notes, person.say):
+        if target == "readout":
+            outcome = readout_scenario(instance, sc, log, notes)
+        elif target == "readout-all":
+            outcome = readout_all_scenario(instance, sc, log, notes)
+        elif sc["step"] == "apply":
+            outcome = apply_scenario(instance, sc, target, log, notes)
+        elif sc["fault"] == "badimage":
+            outcome = bad_image_scenario(instance, sc, target, log, notes)
+        elif sc["fault"] == "safemode":
+            outcome = safe_mode_scenario(instance, sc, target, log, notes)
+        elif sc["fault"] == "ownbuild":
+            outcome = own_build_scenario(instance, log, notes)
+        elif sc["fault"] == STALE:
+            outcome = stale_scenario(instance, sc, target, log, notes)
+        else:
+            outcome = step_scenario(instance, sc, target, log, notes)
+        # The route the runs went: another firmware's, where the person switched to
+        # it after Ctrl-C twice (cancel-switch), the device then judged on that.
+        route = outcome.pop("route", sc["route"])
+        target = route.split(">")[1]
     if outcome["verdict"] in ("PASS", "FAIL") and fault_verdicts.unexpected(
             instance.run_texts(), fault_verdicts.run_outcomes(instance.state / "work/captures", began)):
         # As the Espressif suite: a run stopped by an error the tool did not see

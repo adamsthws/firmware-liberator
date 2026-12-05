@@ -12,8 +12,9 @@ from __future__ import annotations
 import contextlib
 import re
 import subprocess
+import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 
 # How long one call to Docker may take; a longer one is no answer.
 DOCKER_TIMEOUT = 60
@@ -25,6 +26,10 @@ PAUSE = 2
 # How long a stop gives a device to keep its flash as it stops, in seconds,
 # whichever suite stops it.
 STOP_GRACE = 30
+
+# How long, at the end of a scenario, its person (a helper thread, in a Docker
+# call of up to 120 s or two) is waited for before it counts as silent.
+PERSON_ENDS = 300
 
 # What a stop() may take besides the grace of each container it stops: two
 # Docker calls' timeouts, for the stop's retries and for seeing it gone.
@@ -151,6 +156,144 @@ def remove(name: str) -> None:
         listed = docker_tried("ps", "-aq", "--filter", f"name=^{name}$", until=until)
         if listed is None or listed.stdout.strip():
             raise DockerSilent(f"Docker could not remove {name}: {done.stderr.strip()}")
+
+
+def docker_timed_out(error: BaseException) -> bool:
+    """Whether `error` is a `docker ...` call a suite made itself, outside this
+    module's bounded ones, that ran out of time: silence like DockerSilent."""
+    if not isinstance(error, subprocess.TimeoutExpired):
+        return False
+    command = error.cmd if isinstance(error.cmd, (list, tuple)) else str(error.cmd).split()
+    return bool(command) and command[0] == "docker"
+
+
+def docker_missing(error: BaseException) -> bool:
+    """Whether `error` is the `docker` binary not being found (Docker is not
+    installed, or not on the PATH): a call of the suite's own that could not run."""
+    return isinstance(error, FileNotFoundError) and error.filename == "docker"
+
+
+def docker_failure(error: BaseException, also: tuple[type[BaseException], ...] = ()) -> bool:
+    """Whether `error` is a Docker failure, which is no verdict on a device but
+    the harness's: DockerSilent, a `docker` call of the suite's own that ran out
+    of time (docker_timed_out) or found no `docker` to run (docker_missing:
+    raised as it is by docker() and answered(), never a DockerSilent), or one
+    of the `also` kinds, a helper's own commands' (the Beken person's
+    beken-emu.sh failing or running out of time)."""
+    return isinstance(error, (DockerSilent, *also)) or docker_timed_out(error) or docker_missing(error)
+
+
+class Silence:
+    """The first error a scenario's helper thread met: a person's join or home,
+    a switch of the device. A helper has no one to raise to, so it ends at the
+    first and leaves it here; the scenario raises it at its end (raise_if),
+    after its clean-up, so it is never judged without the join or home the
+    helper never delivered.
+
+    A Docker failure (docker_failure, with the `also` kinds of the helper's
+    own commands: the Beken person's beken-emu.sh failing or running out of
+    time) is kept as a DockerSilent, which the suites' catch-alls give a
+    HARNESS-ERROR, its message saying which kind of call it was and the
+    error met as its `__cause__`. Any other error is kept as it is, with its
+    trace: the suite's own error verdict, a bug in the helper. One that is no
+    Exception (a SystemExit, a KeyboardInterrupt) is wrapped in a
+    RuntimeError, so the catch-all, which takes Exceptions only, writes its
+    row rather than the batch dying of "a worker died"; BatchStopping is kept
+    as it is. Only the first error decides the verdict; a Docker failure
+    after a first that was none is kept on it as `helper_later_error` (its
+    repr), which the catch-all (fault_verdicts.judged_error) and ended() put
+    in the scenario's notes."""
+
+    def __init__(self) -> None:
+        self.error: BaseException | None = None
+
+    def note(self, error: BaseException, also: tuple[type[BaseException], ...] = ()) -> bool:
+        """`error` kept if it is the first. Whether it is a Docker failure."""
+        silent = docker_failure(error, also)
+        if self.error is not None and silent and not hasattr(self.error, "helper_later_error") \
+                and not isinstance(self.error, DockerSilent):
+            # A Docker failure after a first that was none: the verdict stays the first's, this is said.
+            self.error.helper_later_error = repr(error)   # type: ignore[attr-defined]
+        if self.error is None:
+            if isinstance(error, DockerSilent) or (not silent and isinstance(error, (Exception, BatchStopping))):
+                self.error = error
+            elif not silent:   # no Exception: wrapped, as the class says
+                self.error = RuntimeError(f"a helper ended with {error!r}")
+                self.error.__cause__ = error
+            else:
+                call = "Docker call" if docker_timed_out(error) or docker_missing(error) else "beken-emu.sh call"
+                self.error = DockerSilent(f"a helper's {call} failed: {error!r}")
+                self.error.__cause__ = error
+        return silent
+
+    def watching(self, step: Callable[[], object], also: tuple[type[Exception], ...] = ()) -> bool:
+        """`step()` run: whether it ended without an error. Any error is kept
+        and not raised, for raise_if; so is one that is no Exception (a
+        SystemExit, a KeyboardInterrupt in the helper), which would else end
+        the thread with the scenario never told; note() wraps it."""
+        try:
+            step()
+        except BaseException as exc:  # noqa: BLE001 - kept for the scenario to raise
+            self.note(exc, also)
+            return False
+        return True
+
+    def _waited_for(self, helper: threading.Thread) -> None:
+        """`helper` waited for, at most PERSON_ENDS seconds; one still alive
+        then is at a Docker call that has not answered, which may yet fail
+        unseen: noted as silent."""
+        helper.join(PERSON_ENDS)
+        if helper.is_alive():
+            self.note(DockerSilent(f"the person was still at a call after {PERSON_ENDS:g} s"))
+
+    def raise_if(self) -> None:
+        if self.error:
+            raise self.error
+
+    def joined(self, helper: threading.Thread) -> None:
+        """The scenario's end, for its helper thread: `helper` waited for
+        (_waited_for), and its first error raised (raise_if). Called before
+        the scenario records anything, so the one row is the harness's error
+        and no device verdict comes first."""
+        self._waited_for(helper)
+        self.raise_if()
+
+    def ended(self, helper: threading.Thread, done: threading.Event, notes: dict | None = None,
+              say: Callable[[str], object] | None = None) -> None:
+        """For a scenario whose work raised: `done` set and `helper` waited for
+        (_waited_for), so it never goes on into the next scenario on the same
+        emulator with a join or a power cycle nothing asked for. Raises
+        nothing: the work's error is the one the scenario is judged by; the
+        helper's own stays in `error`, said (`say`) and kept in the scenario's
+        `notes` as helper_error, so it is not lost."""
+        done.set()
+        self._waited_for(helper)
+        if self.error is not None:
+            if notes is not None:
+                notes.setdefault("helper_error", repr(self.error))
+                if later := getattr(self.error, "helper_later_error", None):
+                    notes.setdefault("helper_later_error", later)
+            if say is not None:
+                with contextlib.suppress(Exception):   # saying it is part of the clean-up
+                    say(f"HARNESS: the helper's own error, with the work's: {self.error!r}")
+
+    @contextlib.contextmanager
+    def helping(self, helper: threading.Thread, done: threading.Event, notes: dict | None = None,
+                say: Callable[[str], object] | None = None) -> Iterator[None]:
+        """Around the scenario's work, both suites alike: `helper` is started
+        here, so that every way out of the block ends it. Where the work
+        raised, its error stands and the helper's own goes to `notes` and
+        `say` (ended); else the helper's first error is raised after
+        (joined). A helper the work already joined (the Espressif keep(),
+        before its row) is joined again at no cost."""
+        helper.start()
+        try:
+            yield
+        except BaseException:
+            self.ended(helper, done, notes=notes, say=say)
+            raise
+        done.set()
+        self.joined(helper)
 
 
 def cleaned_up(say: Callable[[str], object], *steps: Callable[[], object]) -> None:
