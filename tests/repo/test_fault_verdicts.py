@@ -5,6 +5,7 @@ import hashlib
 import io
 import json
 import shutil
+import subprocess
 import tarfile
 import tempfile
 import time
@@ -1791,6 +1792,79 @@ class RestartedVerdictTests(unittest.TestCase):
             verdict, dhcp = fault_verdicts.judged_after_restarts(starts, "x", "HARNESS-ERROR", notes, results)
         self.assertEqual((verdict, dhcp, len(reads)), (fault_verdicts.EMULATOR_LOST_AGAIN, "asked\n", 1))
         self.assertEqual(notes["verdict_before_restart"], "HARNESS-ERROR")
+
+    def judged(self, error, as_verdict="ERROR"):
+        starts = containers("a")
+        starts.seen()
+        with tempfile.TemporaryDirectory() as tmp:
+            return fault_verdicts.judged_error(starts, "x", error, {}, Path(tmp, "results.jsonl"), as_verdict)
+
+    def test_an_error_is_the_suites_verdict_unless_docker_would_not_say(self):
+        self.assertEqual(self.judged(OSError("disk")), "ERROR")
+        self.assertEqual(self.judged(emulator_harness.DockerSilent("no answer")), "HARNESS-ERROR")
+
+    def test_a_scenario_ended_before_a_run_at_an_emulator_lost_from_outside_is_judged_restarted_at_its_end(self):
+        # EmulatorStarts.before_run raised it: no bug of the suite's, and both suites end it as any scenario.
+        for again, judged in ((False, fault_verdicts.EMULATOR_RESTARTED), (True, fault_verdicts.EMULATOR_LOST_AGAIN)):
+            with self.subTest(again=again), tempfile.TemporaryDirectory() as tmp:
+                starts = containers("a", GONE)
+                starts.seen()
+                notes: dict = {}
+                try:
+                    starts.before_run()
+                except emulator_harness.EmulatorLost as lost:
+                    ended = fault_verdicts.lost_verdict(lost, notes)   # called in the except, as the suites do
+                else:
+                    self.fail("an emulator gone is lost")
+                results = Path(tmp, "results.jsonl")
+                if again:
+                    results.write_text(json.dumps({"id": "x", "verdict": fault_verdicts.EMULATOR_RESTARTED}) + "\n",
+                                       encoding="utf-8")
+                self.assertEqual(fault_verdicts.judged_after_restarts(starts, "x", ended, notes, results)[0], judged)
+                self.assertEqual(notes["verdict_before_restart"], "HARNESS-ERROR")
+                self.assertIn("EmulatorLost", notes["error"])
+                self.assertIn("before_run", notes["trace"])
+
+    def judged_unseen(self, error, as_verdict, notes=None):
+        # No seen() first, as the suites' catch-alls have it where the scenario raised before any look.
+        notes = {} if notes is None else notes
+        with tempfile.TemporaryDirectory() as tmp:
+            return fault_verdicts.judged_error(containers(GONE), "x", error, notes, Path(tmp, "results.jsonl"),
+                                               as_verdict), notes
+
+    def test_a_bug_of_the_suites_own_before_any_emulator_came_up_keeps_its_verdict_and_says_nothing_of_one(self):
+        # The Espressif suite's HARNESS-ERROR and the Beken suite's ERROR alike.
+        for as_verdict in ("ERROR", "HARNESS-ERROR"):
+            with self.subTest(as_verdict=as_verdict):
+                verdict, notes = self.judged_unseen(KeyError("a bug"), as_verdict)
+                self.assertEqual(verdict, as_verdict)
+                self.assertNotIn("emulator_never_up", notes)
+                self.assertIn("KeyError", notes["error"])
+
+    def test_a_docker_failure_before_any_emulator_came_up_is_one_that_never_came_up(self):
+        for error in (emulator_harness.DockerSilent("no answer"),
+                      subprocess.TimeoutExpired(["docker", "inspect"], 60)):
+            with self.subTest(error=error):
+                verdict, notes = self.judged_unseen(error, "ERROR")
+                self.assertEqual(verdict, "HARNESS-ERROR")
+                self.assertTrue(notes["emulator_never_up"])
+
+    def test_an_error_after_an_emulator_was_lost_is_still_judged_as_lost(self):
+        starts = containers("a", "b")
+        starts.seen()   # the emulator as the scenario's start found it
+        notes: dict = {}
+        with tempfile.TemporaryDirectory() as tmp:
+            verdict = fault_verdicts.judged_error(starts, "x", KeyError("a bug"), notes, Path(tmp, "results.jsonl"),
+                                                  "ERROR")
+        self.assertEqual(verdict, fault_verdicts.EMULATOR_RESTARTED)
+        self.assertEqual(notes["verdict_before_restart"], "ERROR")
+
+    def test_a_docker_call_of_the_suites_own_that_timed_out_is_a_harness_error_too(self):
+        for cmd in (["docker", "exec", "x", "true"], "docker exec x true"):
+            with self.subTest(cmd=cmd):
+                self.assertEqual(self.judged(subprocess.TimeoutExpired(cmd, 60)), "HARNESS-ERROR")
+        # Not Docker's silence: a tool that ran over its time.
+        self.assertEqual(self.judged(subprocess.TimeoutExpired(["tar", "x"], 60)), "ERROR")
 
     def test_it_reads_the_scenarios_newest_result_for_whether_it_was_lost_last_time(self):
         with tempfile.TemporaryDirectory() as tmp:

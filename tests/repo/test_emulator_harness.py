@@ -439,6 +439,45 @@ class EmulatorStartsTests(NoSleep):
         self.assertIs(starts.watch_failed, failure)
         self.assertIn("emulator watch ended: RuntimeError", said.getvalue())
 
+    def test_no_run_is_made_at_an_emulator_gone_or_started_again_from_outside_since_the_last_look(self):
+        for ids in (("a", GONE), ("a", "b")):
+            with self.subTest(ids=ids):
+                starts = containers(*ids)
+                starts.seen()
+                with self.assertRaises(emulator_harness.EmulatorLost):
+                    starts.before_run()
+                with self.assertRaises(emulator_harness.EmulatorLost):
+                    starts.before_run()   # nor any run after it: once lost, the scenario's emulator stays so
+        # Nor where a look in the middle of a run found it, though it is up again by the next.
+        starts = containers("a", "b", "b")
+        starts.seen()
+        starts.seen(polling=True)
+        with self.assertRaises(emulator_harness.EmulatorLost):
+            starts.before_run(starting=True)
+
+    def test_a_run_goes_on_at_the_emulator_as_it_was_after_the_suites_own_restart_or_with_docker_silent(self):
+        starts = containers("a", "a", "a", "b", "b")
+        starts.seen()
+        starts.before_run()
+        starts.starting()   # the suite's own stop and start
+        starts.seen()
+        starts.before_run()
+        starts.before_run(starting=True)
+        self.assertFalse(starts.outside)
+        # Docker not answering the look: nothing found, the run goes on - and one try only.
+        looks = []
+        starts = emulator_harness.EmulatorStarts(lambda: looks.append(1) or ("a" if len(looks) == 1 else None),
+                                                 lambda: "")
+        starts.seen()
+        for starting in (False, True):
+            starts.before_run(starting=starting)
+        self.assertEqual(len(looks), 3)
+        self.assertFalse(starts.end_unseen, "no look at the end")
+        # None yet, where the run is to start it, is as it should be.
+        starts = containers(GONE)
+        starts.before_run(starting=True)
+        self.assertFalse(starts.outside)
+
     def test_starts_of_reads_the_one_containers_identity_and_log(self):
         with mock.patch.object(emulator_harness, "container_identity", return_value="a") as ident, \
                 mock.patch.object(emulator_harness, "container_file", return_value="log\n") as read:

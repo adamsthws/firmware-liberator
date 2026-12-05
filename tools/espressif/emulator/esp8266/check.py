@@ -74,11 +74,10 @@ class Instance(fault_suite.Instance):
     esp8266-emu.sh --instance N, its names judged as an S20's (kind)."""
 
     kind = STATS_DEVICE
+    CONTAINER_STEM = "autoflash-esp8266-emu"   # as esp8266-emu.sh --instance N names them
 
     def __init__(self, n: int):
         super().__init__(n)
-        self.device = self.network = f"autoflash-esp8266-emu-{n}"
-        self.computer = f"autoflash-esp8266-emu-computer-{n}"
         self.state = EMU / f"state-{n}"
         self.since = 0   # how long the stub's log was as the device last started
         self.env = {key: value for key, value in os.environ.items() if key != "AUTOFLASH_ESP8266_EMU_NETWORK"}

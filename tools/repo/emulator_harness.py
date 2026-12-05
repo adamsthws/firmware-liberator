@@ -52,6 +52,13 @@ class BatchStopping(BaseException):
     none, and runs again with the next batch."""
 
 
+class EmulatorLost(Exception):
+    """Raised before a run of the tool where its scenario's emulator was
+    started again from outside, or is gone (EmulatorStarts.before_run): the
+    scenario ends at once, judged as any is (fault_verdicts.restarted_verdict),
+    and is not run again and again at an emulator that is not its own."""
+
+
 def _run(args: tuple[str, ...], timeout: float) -> subprocess.CompletedProcess:
     return subprocess.run(["docker", *args], capture_output=True, text=True, errors="replace", timeout=timeout)
 
@@ -381,8 +388,10 @@ class EmulatorStarts:
 
     The suite calls seen() wherever the emulator should be up, and starting()
     before it starts it, or starts it again; a run that does (watching()) is
-    looked at every POLL seconds while it goes. What counts as outside, by what
-    seen() finds:
+    looked at every POLL seconds while it goes, and every run is looked at
+    before it starts (before_run), so that a scenario whose emulator is lost
+    from outside ends then and does not try its runs again. What counts as
+    outside, by what seen() finds:
     - another container than the last seen, with no restart expected (by
       starting()), or none at all: outside. A look made as the suite is about
       to start one (`starting`) finds none expected only where the last look
@@ -423,8 +432,9 @@ class EmulatorStarts:
     A container put there from outside between starting() and the suite's own
     new one cannot be told from it: starting() looks first, which leaves a
     window of the suite's own stop and start. Two starts of the emulator with
-    no starting() between look like an outside restart (the Beken prep's second
-    start has none, and no verdict is made of it)."""
+    no starting() between look like an outside restart, which before_run ends
+    the scenario on: every restart of the suite's own, a prep's and a check's
+    too, says starting() first."""
 
     def __init__(self, identity: Callable[[], str | None], read_log: Callable[[], str | None]):
         self._identity, self._read_log = identity, read_log
@@ -515,6 +525,18 @@ class EmulatorStarts:
         finally:
             over.set()
             thread.join()   # its look in hand is bounded by Docker's own timeout: none is left to come late
+
+    def before_run(self, starting: bool = False) -> None:
+        """A look before each run of the tool, the first and every one again,
+        by both suites alike: `starting`, a run that may start the emulator
+        itself (seen(starting=True)); else a look between runs, made as one in
+        the middle of a run is. Raises EmulatorLost where this look, or any
+        before it, found the emulator started again from outside, or gone. One
+        try, bounded by Docker's timeout: Docker not answering is nothing
+        found, and the run goes on."""
+        self.seen(starting=starting, polling=not starting)
+        if self.outside:
+            raise EmulatorLost("the emulator was started again from outside, or is gone: no run is made at it")
 
     def _log(self) -> str:
         text = self._read_log()

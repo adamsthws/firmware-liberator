@@ -1523,7 +1523,7 @@ scenario on that instance would collide with it.
 A call to Docker the suites make about an emulator's container (stops and
 removals, reads of its files, the connections and addresses of its device, its
 way to the internet) is given 60 seconds, and 10 seconds (`emulator_harness.QUICK`) in a clean-up, whose reads are
-one try each; a stop, its removal, and any other read of a file in it are tried three times; one stop (of the
+one try each; a stop, its removal, the look at a scenario's end (its container's id and start time) and any other read of a file in it are tried three times, two seconds apart; one stop (of the
 emulator and its API together) is given its grace for each container and two
 Docker timeouts besides, in all, with its tries and polls. A Docker that does not
 answer outlasts the 40 seconds: the batch exits all the same and the containers
@@ -1532,7 +1532,9 @@ whose stop was not finished are left. So they are after a KILL: stop each by its
 a fault on the computer's container (its network disconnects,
 pauses, kills, `pkill`, commands run in the computer) go through the same bounded
 call, and an answer that never comes is a Docker failure in a step of the scenario's
-own. Any error of the person's helper thread (a join or home Docker
+own. A `docker` call a suite makes outside the harness's calls (the Espressif suite's
+`sh()`, its own `docker exec` steps) that runs out of time is judged the same way (a
+HARNESS-ERROR, not the Beken suite's ERROR); any error of the person's helper thread (a join or home Docker
 never delivered, the device switched), in both suites, ends the helper at the first and the
 scenario raises it at its end, after its clean-up, never a device judged with no join asked
 for: a Docker failure is a HARNESS-ERROR, any other error (a bug in the helper) the Beken
@@ -1570,11 +1572,19 @@ at the end of a step (a stop, a removal, the device's way to the internet shut,
 the cloud's turn given back) it is said and goes no further, each step of the
 clean-up made whatever the one before did.
 
+
+A scenario whose emulator is started again from outside has lost its router's DHCP
+record and is given `EMULATOR-RESTARTED`, not a verdict on the device. Its
+container is looked at by name with the type said (`emulator_harness.INSPECT_CONTAINER`):
+a Beken instance's network has its device container's name, and once the
+container is gone a bare `docker inspect` finds the network, whose answer says
+nothing of the container (seen: the scenario ran on, unjudged).
+
 Not every path obeys that yet: the Espressif suite's injector and `when_marked`
 threads still make raw `ex()` and `sh()` calls, the Beken `ApplyCut` thread (which cuts
 the device's power as an apply goes) ends on a failing power cut with no `Silence` to keep the
-error for the scenario, the Beken `Instance.start()` and
-`inject()` handle a failing `beken-emu.sh` as they did, and the `DeviceMonitor`
+error for the scenario, the Beken
+`inject()` handles a failing `beken-emu.sh` as it did, and the `DeviceMonitor`
 retries whatever fails for ever. A Docker failure there is not yet a HARNESS-ERROR
 by the rule above.
 
@@ -1694,8 +1704,10 @@ above):
 | FAIL-BACKUP-LINE | a run from a converted device reported no Sonoff backup though its converting run took one, or reported one on a computer without; a run that read the device for one once Sonoff's firmware was written over (carried on elsewhere, or begun again with `--new` on a computer without) must report Partial |
 | FAIL-IDENTITY | a run back to Sonoff with no backup did not report the identity as the device's own |
 | LEFTOVER | converted, but the run left a firewall rule, a helper or the tool itself running |
-| OOM-KILLED | the kernel killed a process of the emulator's for its memory cap (`emu.sh`), as its container's memory events count it, or QEMU was killed with no power cut, as the board says on its serial port: whatever followed proves nothing of the fault, so a batch runs it again; the verdict it would have had is in its notes. An Espressif emulator at its cap is not one killed: page cache fills the cap too, and the kernel takes it back first. On Docker with cgroup v1 the container has no memory events, so a kill is seen only where QEMU was killed in a container started again, from its serial output; a batch says so once, and each scenario's notes say `memory_events` unread |
+| OOM-KILLED | (Espressif suite only) the kernel killed a process of the emulator's for its memory cap (`emu.sh`), as its container's memory events count it, or QEMU was killed with no power cut, as the board says on its serial port: whatever followed proves nothing of the fault, so a batch runs it again; the verdict it would have had is in its notes. An Espressif emulator at its cap is not one killed: page cache fills the cap too, and the kernel takes it back first. On Docker with cgroup v1 the container has no memory events, so a kill is seen only where QEMU was killed in a container started again, from its serial output; a batch says so once, and each scenario's notes say `memory_events` unread |
 | OOM-CAP-TOO-LOW | OOM-KILLED a second time: the cap is too low for this scenario, so a batch takes it as done rather than run it into the cap every time. Raise `memory` in `emu.sh` for its chip, or set `AUTOFLASH_EMU_MEMORY` for a batch, and take its rows out of `results.jsonl` for a batch to run it again |
+| EMULATOR-RESTARTED | the scenario's emulator container was started again by anything but the suite (a `docker stop` of it from outside, say), or is gone - whether something removed it from outside or the emulator itself crashed (a Beken device's supervisor ending its container), which a look cannot tell apart: the router's DHCP record (`dnsmasq.log`, in the container's `/run`) went with the container, so the names the device asked for are only partly known, and the fault may have met the restart. A batch runs it again; the verdict it would have had is in its notes (`verdict_before_restart`). The Espressif suite's OOM-KILLED comes first, since a memory-cap kill restarts QEMU too. Both suites alike but for the look in the middle of a run, which only the Espressif suite makes (its runs may start the emulator again; the Beken suite starts its device once, in its own step, and looks at the end); the suite's own restarts (a run started with `--from` or `--fresh`, `lostapp-factory` stopping its emulator) are not counted - the first new container after the suite's own start is its own (a run is looked at every 2 seconds), and any after it is outside, an outside `docker restart` in the middle of a run included - and they keep the log of what was asked before them. A look that Docker does not answer in time is not a restart; the look at the scenario's end, which judges it, is tried three times, two seconds apart (as the reads of the router's log are), and a look in the middle of a run or before a start is one try - and where the end's three get no answer it leaves the emulator unknown: a HARNESS-ERROR (`emulator_end_unseen`), whatever the verdict was, a PASS included; a docker restart, which keeps the container's id, is seen by the time it started. The Beken suite looks at the device's container alone (not its computer's), at its start, before each run and at its end. Both suites look before each run of the tool, one try (`EmulatorStarts.before_run`), and first before what a person does between runs (`recover`: the device switched off and on where the run said to, and the Beken suite's wait for it to come up, up to 300 s; and the Beken suite's wait for the installer before a run carried on elsewhere): a scenario whose emulator this look, or any before it, found started again from outside, or gone, ends there, without the runs it had left, nor that switch or wait, and is judged so, its logs kept as any scenario's (`fault_verdicts.lost_verdict`) and an error its person met kept in its notes (`helper_error`), not raised, as where any scenario's work raised; one Docker did not answer runs on. A container that never came up is not a restart: the scenario is a HARNESS-ERROR (`emulator_never_up` in its notes), to run again (a plain run that was to start the emulator and started none is this: its tool refusing and its start failing are not told apart) - where the look at its end was answered; a scenario that raised an error that is not Docker's (a bug of the suite's own) before any emulator came up keeps its own verdict, and says nothing of one never up; where Docker did not answer it, it is `emulator_end_unseen`, and nothing is said of whether one came up. Nor is a start the suite was making (`lostapp-factory`'s, a run's `--from` or `--fresh`) that the look at the scenario's end never saw: a HARNESS-ERROR too, never EMULATOR-RESTARTED and then EMULATOR-LOST-AGAIN, which a batch takes as done. Where no container is there (an `emu.sh` that failed in `lostapp-factory`, after its stop), it is `emulator_start_unseen`; where the container stands as it was (a run with `--from` or `--fresh` whose tool refused before it stopped the emulator: a `--from` kept for another, a missing `.env`), the run never reached its start, `emulator_run_never_started`. Both, once said, stay said for the scenario: a later look finding a container does not clear them (it only drops the start the suite was expecting, so that no later restart is taken for it). A router log that Docker would not give (after a few tries, or a container stopped) is not an empty one either: the scenario is a HARNESS-ERROR (`dhcp_log_unread` in its notes; it stays so for the scenario once set, though a later read would get the log). A poll of a run for restarts that itself failed leaves them unknown: a HARNESS-ERROR too (`emulator_watch_failed` in its notes) |
+| EMULATOR-LOST-AGAIN | EMULATOR-RESTARTED a second time in a row: an emulator that crashes (a Beken device's supervisor ending its container) is lost every time, so a batch takes it as done rather than run it again and again, and says nothing of the device (`verdict_before_restart` in its notes has what it would have had). Find why the emulator was lost, and take its rows out of `results.jsonl` for a batch to run it again; a batch says so as it starts, in one line naming those it leaves out for this (both suites alike, `fault_verdicts.say_lost_again`) |
 | HARNESS-ERROR | the suite itself failed: its error is kept with the result |
 
 **FAIL-CHECKS.** `Checks: False` in the report means the relay did not switch

@@ -70,6 +70,14 @@ class InstanceTests(unittest.TestCase):
         self.assertEqual(instance.env["AUTOFLASH_ESP8266_EMU_FLASH_DEVICE"], "sonoff-s20")
         self.assertEqual(instance.mac(), flash.otp_mac(4))
 
+    def test_whether_its_emulator_was_started_again_from_outside_is_asked_of_its_own_container(self):
+        # Not the Beken device's of the same number: never there, it would end every run at once
+        # as an emulator lost (EmulatorStarts.before_run).
+        instance = check.Instance(4)
+        with mock.patch.object(check.fault_suite.emulator_harness, "container_identity", return_value="a") as ident:
+            instance.starts.seen()
+        ident.assert_called_once_with(instance.device)
+
     def test_online_once_its_firmware_opens_its_websocket_since_it_started(self):
         instance = check.Instance(4)
         with mock.patch.object(instance, "stub_said", return_value=b"... websocket open ..."):

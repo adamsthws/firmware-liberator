@@ -143,7 +143,6 @@ import subprocess
 import sys
 import threading
 import time
-import traceback
 from pathlib import Path
 from typing import Callable
 
@@ -617,20 +616,27 @@ class Instance:
     """One emulated device, its Wi-Fi and its computer."""
 
     kind = STATS_DEVICE   # the device emulated, which its names are judged as (name_problems)
+    CONTAINER_STEM = "autoflash-beken-emu"   # its containers' and network's names, as beken-emu.sh --instance N's
 
     def __init__(self, n: int, crew: batch_workers.Workers | None = None):
         self.n = n
         # The batch's workers, which keep what it has started, for a batch told to stop.
         self.crew = crew or batch_workers.printing()
-        # As beken-emu.sh --instance N names them.
-        self.device = f"autoflash-beken-emu-{n}"
-        self.network = f"autoflash-beken-emu-{n}"
-        self.computer = f"autoflash-beken-emu-computer-{n}"
+        self.device = self.network = f"{self.CONTAINER_STEM}-{n}"
+        self.computer = f"{self.CONTAINER_STEM}-computer-{n}"
         self.state = folders.state(n)
         self.before: set[Path] = set()   # runs the starting device came with, not this scenario's
         self._mac: str | None = None     # its MAC, once read (mac)
         self.env = {key: value for key, value in os.environ.items() if key != "AUTOFLASH_BEKEN_EMU_NETWORK"}
         self.env["AUTOFLASH_BEKEN_EMU_COMPUTER"] = self.computer
+        self.starts = self.new_starts()
+
+    def new_starts(self) -> emulator_harness.EmulatorStarts:
+        """Whether anything but the suite starts the device's container again,
+        as the Espressif suite's scenario does (emulator_harness): a scenario's
+        own, begun by reset(). The suite starts the container once, there; no
+        scenario of it restarts it."""
+        return emulator_harness.starts_of(self.device, "/run/autoflash-beken-emu/dnsmasq.log")
 
     def command(self, *args) -> list[str]:
         return [str(BK_EMU), "--instance", str(self.n), *args]
@@ -659,7 +665,10 @@ class Instance:
 
     def reset(self, start: str) -> None:
         """The device as `start` (sonoff: the dump, untouched; else saved by prep)."""
-        self.stop()
+        self.starts = self.new_starts()   # a scenario of its own, which a stop that fails is the first thing of
+        # Whether the device is still there is unknown where the stop fails, and it may have taken it: the
+        # harness's error (restarted_verdict), as the Espressif suite's LOSTAPP stop is.
+        self.starts.stopped_by_suite(self.stop)
         folders.clear(self.state)
         self._mac = None
         if start != "sonoff":
@@ -669,8 +678,10 @@ class Instance:
         self.before = {fault_verdicts.filed_as(path) for path in self.all_runs()}
 
     def dhcp_log(self) -> str:
-        return subprocess.run(["docker", "exec", self.device, "cat", "/run/autoflash-beken-emu/dnsmasq.log"],
-                              capture_output=True, text=True).stdout
+        """Every address the router gave the device and any it gave back, as
+        its dnsmasq logged them: gone with the container, so empty where none
+        is running (emulator_harness.EmulatorStarts)."""
+        return self.starts.dhcp_log()
 
     def mac(self) -> str | None:
         """The device's Wi-Fi MAC, which its names are made from: its factory
@@ -711,12 +722,12 @@ class Instance:
     def lease(self) -> str | None:
         """The device's address: its lease, or - released while it goes on
         using the address, as ESPHome does on rejoining after its network was
-        gone - the last its router gave it. Raises DockerSilent where Docker did
-        not say."""
+        gone - the last its router gave it."""
         leases = emulator_harness.container_file(self.device, "/run/autoflash-beken-emu/leases")
-        log = emulator_harness.container_file(self.device, "/run/autoflash-beken-emu/dnsmasq.log")
-        if leases is None or log is None:
-            # Docker did not say where it is: not none (a device that is not there), as the Espressif suite's address().
+        # Docker did not say where it is: not none (a device that is not there), as the Espressif suite's
+        # address(), and no second read of what it would not say.
+        log = None if leases is None else self.dhcp_log()
+        if leases is None or self.starts.log_unread:
             raise emulator_harness.DockerSilent(f"Docker did not say where the device in {self.device} is")
         return fault_verdicts.device_address(leases, log)
 
@@ -770,6 +781,9 @@ class Instance:
     def start(self, firmware: str, wait: float = 300) -> bool:
         self.crew.register(self.device, self.computer)   # no API beside the device: tool() starts one
         self.sh("device", timeout=600, check=True)
+        # The container as it came up, before it is waited for: a restart then is seen. (Two starts
+        # with no starting() between look like a restart from outside: the suite's own say it first.)
+        self.starts.seen()
         return self.ready(firmware, wait)
 
     def ready(self, firmware: str, wait: float = 300) -> bool:
@@ -802,6 +816,8 @@ class Instance:
                  *(["--firmware", target] if firmware else [])] + (["--new"] if new else [])) + list(more)
         # Not once the batch is told to stop (BatchStopping), before a log is opened for it.
         self.crew.register(self.computer, *([f"{self.device}-api"] if api and target == "readout" else []))
+        # Nor at a device lost from outside: the scenario ends here, its tries left untried.
+        self.starts.before_run()
         out = open(log, "a", encoding="utf-8")
         # Where the run starts in the scenario's log, as the Espressif suite marks it.
         out.write(f"{fault_verdicts.RUN_MARK}{' '.join(args)}\n")
@@ -1187,7 +1203,10 @@ def inject(instance: Instance, fault: str, arg, notes: dict, target: str = "",
 
 def recover(instance: Instance, target: str, notes: dict) -> None:
     """What a person does before running the tool again: switch the device off
-    and on, where the last run said to."""
+    and on, where the last run said to, as the Espressif suite's recover. A
+    look at the device first, as before a run (EmulatorStarts.before_run): one
+    lost from outside ends the scenario here, no switch or wait spent on it."""
+    instance.starts.before_run()
     if asked_to_switch(instance):
         instance.power("cycle")
         instance.ready(target, wait=300)
@@ -1395,32 +1414,68 @@ def run_scenario(instance: Instance, sc: dict) -> dict:
     instance.account(sc, folder)
     if not instance.start(source):
         notes["memory"] = memory.note()
-        return dict(verdict="NOT-READY", notes=notes)
+        # Not ready, as another container may be that came up and went (a restart, or none ever up).
+        verdict, _ = fault_verdicts.judged_after_restarts(instance.starts, sc["id"], "NOT-READY", notes, RESULTS)
+        return dict(verdict=verdict, notes=notes)
+    instance.starts.seen()
     person = Person(instance, notes, log)
-    # The person is started here and, however the work ends, told it is over and waited for: one left
-    # running would act in the next scenario on this emulator. Where nothing raised, a join Docker never
-    # delivered is raised after (the device was not asked, so is no judge's).
-    with person.silence.helping(person, person.done, notes, person.say):
-        if target == "readout":
-            outcome = readout_scenario(instance, sc, log, notes)
-        elif target == "readout-all":
-            outcome = readout_all_scenario(instance, sc, log, notes)
-        elif sc["step"] == "apply":
-            outcome = apply_scenario(instance, sc, target, log, notes)
-        elif sc["fault"] == "badimage":
-            outcome = bad_image_scenario(instance, sc, target, log, notes)
-        elif sc["fault"] == "safemode":
-            outcome = safe_mode_scenario(instance, sc, target, log, notes)
-        elif sc["fault"] == "ownbuild":
-            outcome = own_build_scenario(instance, log, notes)
-        elif sc["fault"] == STALE:
-            outcome = stale_scenario(instance, sc, target, log, notes)
-        else:
-            outcome = step_scenario(instance, sc, target, log, notes)
-        # The route the runs went: another firmware's, where the person switched to
-        # it after Ctrl-C twice (cancel-switch), the device then judged on that.
-        route = outcome.pop("route", sc["route"])
-        target = route.split(">")[1]
+    try:
+        # The person is started here and, however the work ends, told it is over and waited for: one left
+        # running would act in the next scenario on this emulator. Where nothing raised, a join Docker never
+        # delivered is raised after (the device was not asked, so is no judge's).
+        with person.silence.helping(person, person.done, notes, person.say):
+            if target == "readout":
+                outcome = readout_scenario(instance, sc, log, notes)
+            elif target == "readout-all":
+                outcome = readout_all_scenario(instance, sc, log, notes)
+            elif sc["step"] == "apply":
+                outcome = apply_scenario(instance, sc, target, log, notes)
+            elif sc["fault"] == "badimage":
+                outcome = bad_image_scenario(instance, sc, target, log, notes)
+            elif sc["fault"] == "safemode":
+                outcome = safe_mode_scenario(instance, sc, target, log, notes)
+            elif sc["fault"] == "ownbuild":
+                outcome = own_build_scenario(instance, log, notes)
+            elif sc["fault"] == STALE:
+                outcome = stale_scenario(instance, sc, target, log, notes)
+            else:
+                outcome = step_scenario(instance, sc, target, log, notes)
+            # The route the runs went: another firmware's, where the person switched to
+            # it after Ctrl-C twice (cancel-switch), the device then judged on that.
+            route = outcome.pop("route", sc["route"])
+            target = route.split(">")[1]
+    except emulator_harness.EmulatorLost as lost:
+        # Ended before a run, its device lost from outside: nothing more is asked of the device, and the
+        # scenario ends as any does, judged at its end and its logs kept, as the Espressif suite's.
+        outcome = dict(verdict=fault_verdicts.lost_verdict(lost, notes))
+    else:
+        outcome = judged(instance, sc, outcome, target, log, notes, began)
+    # As the Espressif suite, last, with every read of the router's log made.
+    verdict, dhcp = fault_verdicts.judged_after_restarts(instance.starts, sc["id"], outcome["verdict"], notes, RESULTS)
+    outcome = dict(outcome, verdict=verdict)
+    # What is kept of it, each as a clean-up: a file that cannot be written is said, and never
+    # replaces the verdict the scenario came to with an error.
+    emulator_harness.cleaned_up(
+        print,
+        lambda: fault_verdicts.keep_runs(instance.runs(), folder),
+        lambda: fault_verdicts.keep_dhcp_log(dhcp, folder),
+        # Every run's recording: what each stage showed on the way.
+        lambda: log.exists() and fault_verdicts.keep_recordings(log.read_text(encoding="utf-8", errors="replace"),
+                                                                instance.state / "work", folder),
+        # Its serial output and the stub's log, each begun afresh with the scenario (reset).
+        lambda: fault_verdicts.keep_log(instance.state / "serial.log", folder / "serial.log"),
+        lambda: fault_verdicts.keep_log(instance.state / "stub.log", folder / "stub.log"),
+        lambda: outcome["verdict"] == "PASS" or fault_verdicts.keep_evidence(instance.records(), folder))
+    notes["memory"] = memory.note()
+    notes["waits"] = fault_verdicts.waits(instance.all_events(), began)
+    return dict(**outcome, notes=notes, seconds=round(time.monotonic() - started))
+
+
+def judged(instance: Instance, sc: dict, outcome: dict, target: str, log: Path, notes: dict, began: float) -> dict:
+    """The outcome of a scenario whose runs came to `outcome`, judged by what
+    every scenario's end checks, its device on `target`: its runs' errors, its
+    names, its end-of-run checks, its release, its screen and its handshakes;
+    what each found kept in `notes`. Its emulator is judged after (run_scenario)."""
     if outcome["verdict"] in ("PASS", "FAIL") and fault_verdicts.unexpected(
             instance.run_texts(), fault_verdicts.run_outcomes(instance.state / "work/captures", began)):
         # As the Espressif suite: a run stopped by an error the tool did not see
@@ -1472,19 +1527,7 @@ def run_scenario(instance: Instance, sc: dict) -> dict:
         wall = fault_verdicts.handshake_wall_note(handshakes)
         if wall:
             notes["handshake_wall"] = wall
-    fault_verdicts.keep_runs(instance.runs(), folder)
-    fault_verdicts.keep_dhcp_log(instance.dhcp_log(), folder)
-    if log.exists():   # every run's recording: what each stage showed on the way
-        fault_verdicts.keep_recordings(log.read_text(encoding="utf-8", errors="replace"),
-                                       instance.state / "work", folder)
-    # Its serial output and the stub's log, each begun afresh with the scenario (reset).
-    fault_verdicts.keep_log(instance.state / "serial.log", folder / "serial.log")
-    fault_verdicts.keep_log(instance.state / "stub.log", folder / "stub.log")
-    if outcome["verdict"] != "PASS":
-        fault_verdicts.keep_evidence(instance.records(), folder)
-    notes["memory"] = memory.note()
-    notes["waits"] = fault_verdicts.waits(instance.all_events(), began)
-    return dict(**outcome, notes=notes, seconds=round(time.monotonic() - started))
+    return outcome
 
 
 def release_of(instance: Instance, firmware: str) -> str | None:
@@ -1860,6 +1903,7 @@ def step_scenario(instance: Instance, sc: dict, target: str, log: Path, notes: d
         # computer), gone with the run, and any firewall rule with it.
         notes["elsewhere"] = fault_verdicts.go_elsewhere(instance.records(), log.parent / "first-computer", close=None)
         elsewhere_from = log.stat().st_size
+        instance.starts.before_run()   # no wait for the installer of a device lost from outside
         # Carried on from another computer, later: once the installer is up,
         # as its serial output says (INSTALLER_UP). Cut off in N1, the device
         # may not have started it yet, and a run then finds Sonoff's firmware,
@@ -2222,14 +2266,15 @@ def batch(ids_file: str | None = None, first: int = 1) -> None:
                         started = time.time()
                         try:
                             outcome = run_scenario(instance, sc)
-                        except emulator_harness.DockerSilent as exc:
-                            # As the Espressif suite: Docker would not say a container was stopped or
-                            # gone (the last scenario's, before this one began), which is no result of the scenario's.
-                            outcome = dict(verdict="HARNESS-ERROR", notes={"error": repr(exc), "trace": traceback.format_exc()})
                         except Exception as exc:  # noqa: BLE001 - one scenario's failure is recorded, not the batch's
                             # Where it was raised too, as the Espressif suite keeps it: the error alone
-                            # (a FileNotFoundError, say) does not tell which file.
-                            outcome = dict(verdict="ERROR", notes={"error": repr(exc), "trace": traceback.format_exc()})
+                            # (a FileNotFoundError, say) does not tell which file. Docker not saying a container
+                            # was stopped or gone (the last scenario's, before this one began) is the
+                            # harness's, as the Espressif suite's is.
+                            outcome = dict(verdict="ERROR", notes={})
+                            # Its emulator started again, or never up, is what ended it, and judged as any scenario is.
+                            outcome["verdict"] = fault_verdicts.judged_error(instance.starts, sc["id"], exc,
+                                                                             outcome["notes"], RESULTS, "ERROR")
                         with lock:
                             # Not once told to stop: what ended the scenario is no result of it.
                             if not workers.record(record, sc, outcome):
@@ -2296,6 +2341,7 @@ def prep(first: int = 1) -> None:
                         instance.ready(target)
                 else:
                     raise SystemExit(f"the device was not converted to {target}: see {log}")
+                instance.starts.starting()   # its own restart, as the scenarios' are
                 save(instance, target)
                 instance.start(target)
         finally:   # a clean-up, once: said where it fails, never in the way of what raised
@@ -2418,6 +2464,7 @@ def check_way(n: int, routes: tuple[str, ...], suite=None) -> int:
                                      cloud="stub")
             if problems:
                 return 1
+            instance.starts.starting()   # its own restart, as the scenarios' are
             instance.stop()
             if not instance.start(target):
                 print(f"FAIL  {route}: the device did not start again on {target}", flush=True)

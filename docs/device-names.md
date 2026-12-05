@@ -332,3 +332,6 @@ rather than replacing them.
    it: a copy of a backed-up device under `captures/devices/<mac>/` with the new
    MAC in `efuse.bin` (bytes `0x18`-`0x1D`, in reverse order) and
    `test_copy_of` in its `device.json`.
+   The router's DHCP record lasts only as long as its container, so an
+   emulator started again from outside the suite voids that scenario's name
+   judgement ([`testing.md`](testing.md#reading-its-results-espressif)).

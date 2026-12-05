@@ -20,8 +20,8 @@ from tools.autoflash import names, output, run_record
 from tools.autoflash.routes import beken
 from tools.autoflash.state import RunState
 from tools.beken.emulator import fault_suite
-from tests.repo.emulator_fakes import gone_beside_its_network
-from tools.repo import fault_verdicts
+from tests.repo.emulator_fakes import containers, gone_beside_its_network
+from tools.repo import emulator_harness, fault_verdicts
 
 # The device's MAC, as its flash would give it: the public dump is not
 # fetched where the tests run (device_mac itself: tests/repo/test_saved_starts.py).
@@ -34,6 +34,13 @@ def setUpModule():
 
 def tearDownModule():
     _MAC.stop()
+
+
+def up(n=3):
+    """Instance `n`, its device up as a run of the tool finds it (no Docker asked)."""
+    instance = fault_suite.Instance(n)
+    instance.starts = containers("a")
+    return instance
 
 
 def happened(*items):
@@ -182,8 +189,11 @@ class EndChecksTests(unittest.TestCase):
 
     def result(self, checks, screen=None, release=None, relay=None, kind=None, outcome=None, said="", kept=None,
                events=(), went=None, stub="ws <- the stub's\n", route="sonoff>openbeken", verdict="PASS",
-               fault=("deviceoff", 1), seen=None):
-        """The scenario's outcome; `kept`, a list given, gets what its folder kept."""
+               fault=("deviceoff", 1), seen=None, starts=None, earlier=(), lost=None, person_error=None):
+        """The scenario's outcome; `kept`, a list given, gets what its folder kept; `lost`, raised by
+        its run (EmulatorLost) once it wrote its screen, or a step it takes then, given the device
+        and the notes, that must raise it, the device never switched nor waited for; `person_error`,
+        met by its person."""
         from unittest import mock
         sc = {"id": f"{route}:B2:deviceoff-1", "route": route, "step": "B2",
               "fault": fault[0], "arg": fault[1], "at": 40}
@@ -197,6 +207,11 @@ class EndChecksTests(unittest.TestCase):
         def step_scenario(instance, sc, target, tool_log, notes):
             if screen is not None:
                 tool_log.write_text(screen, encoding="utf-8")   # what the run printed
+            if callable(lost):
+                lost(instance, notes)
+                raise AssertionError("the scenario went on at a device lost")
+            if lost is not None:
+                raise lost
             return {"verdict": verdict, "runs": 1, **({"route": went} if went else {})}
         with tempfile.TemporaryDirectory() as tmp:
             run = Path(tmp, "work/runs/1/run.log")
@@ -205,7 +220,7 @@ class EndChecksTests(unittest.TestCase):
             (Path(tmp) / "flash.bin").write_bytes(b"\xff" * 0x400000)
             (Path(tmp) / "serial.log").write_text("the device's own\n", encoding="utf-8")
             (Path(tmp) / "stub.log").write_text(stub, encoding="utf-8")
-            device = SimpleNamespace(kind=fault_suite.STATS_DEVICE,
+            device = SimpleNamespace(kind=fault_suite.STATS_DEVICE, starts=starts or containers("a", logs=["DHCPACK(br0) 198.18.62.51 12:34:56:ab:cd:ef openbeken-abcdef\n"]),
                                      reset=lambda start: None, account=lambda sc, folder: None, stop=lambda: None,
                                      start=lambda firmware: True, runs=lambda: [run],
                                      all_events=lambda: output.events(run.parent),
@@ -216,15 +231,24 @@ class EndChecksTests(unittest.TestCase):
                                    dhcp_log=lambda: "DHCPACK(br0) 198.18.62.51 12:34:56:ab:cd:ef openbeken-abcdef\n",
                                    last_outcome=lambda since: outcome, run_texts=lambda: [said + log],
                                    stub_said=lambda: (Path(tmp) / "stub.log").read_bytes(),
-                                   last_state=lambda: {"inputs": {"device_kind": kind}} if kind else {})
+                                   last_state=lambda: {"inputs": {"device_kind": kind}} if kind else {},
+                                   power=mock.Mock(side_effect=AssertionError("switched")),
+                                   ready=mock.Mock(side_effect=AssertionError("waited for")))
             device.name_problems = partial(fault_suite.Instance.name_problems, device)
             latest = fault_suite.LATEST.get(route.split(">")[1])
+            # A person that met `person_error` at once, kept for the scenario's end as its own run keeps one.
+            person_run = fault_suite.Person.run if person_error is None else \
+                (lambda person: person.silence.watching(mock.Mock(side_effect=person_error)))
+            Path(tmp, "results.jsonl").write_text(
+                "".join(json.dumps({"id": sc["id"], "verdict": verdict}) + "\n" for verdict in earlier), encoding="utf-8")
             with mock.patch.object(fault_suite, "OUT", Path(tmp)), mock.patch.object(fault_suite, "MemoryWatch"), \
+                    mock.patch.object(fault_suite, "RESULTS", Path(tmp, "results.jsonl")), \
                     mock.patch.object(fault_suite, "step_scenario", side_effect=step_scenario), \
                     mock.patch.object(fault_suite, "readout_scenario",
                                       side_effect=lambda instance, sc, tool_log, notes:
                                       step_scenario(instance, sc, "readout", tool_log, notes)), \
-                    mock.patch.object(fault_suite, "release_of", return_value=release or latest):
+                    mock.patch.object(fault_suite, "release_of", return_value=release or latest), \
+                    mock.patch.object(fault_suite.Person, "run", person_run):
                 outcome = fault_suite.run_scenario(device, sc)
             if kept is not None:
                 folder = Path(tmp, f"logs/{route.replace('>', '-')}_B2_deviceoff-1")
@@ -233,6 +257,27 @@ class EndChecksTests(unittest.TestCase):
                 kept.extend(("evidence", str(path.relative_to(folder))) for path in sorted(folder.rglob("*"))
                             if "evidence" in path.parts and path.is_file())
             return outcome
+
+    def test_a_scenario_whose_emulator_was_started_again_from_outside_is_not_judged_on_the_device(self):
+        # As the Espressif suite: the router's DHCP record went with the
+        # container, so the names the device asked for are only partly known.
+        starts = containers("a", "b")   # seen once started, and again at the end
+        outcome = self.result("True", starts=starts, seen=["tasmota-abcdef"])
+        self.assertEqual(outcome["verdict"], fault_verdicts.EMULATOR_RESTARTED)
+        # What it would have been: the partial record, judged, was BAD-NAME.
+        self.assertEqual((outcome["notes"]["emulator_restarted"], outcome["notes"]["verdict_before_restart"]),
+                         (True, "BAD-NAME"))
+        self.assertEqual(self.result("True", starts=containers("a"))["verdict"], "PASS")
+        # Lost again after a rerun: done, and no verdict on the device, so a batch ends.
+        outcome = self.result("True", starts=containers("a", "b"), earlier=[fault_verdicts.EMULATOR_RESTARTED])
+        self.assertEqual(outcome["verdict"], fault_verdicts.EMULATOR_LOST_AGAIN)
+        self.assertEqual(outcome["notes"]["verdict_before_restart"], "PASS")
+
+    def test_a_router_log_that_could_not_be_read_is_the_harness_error_in_the_end(self):
+        starts = containers("a", "b", logs=[None])
+        starts.starting()
+        outcome = self.result("True", starts=starts)
+        self.assertEqual((outcome["verdict"], outcome["notes"]["dhcp_log_unread"]), ("HARNESS-ERROR", True))
 
     def test_a_device_switched_to_the_other_firmware_is_judged_on_that(self):
         # cancel-switch: converted to ESPHome, it failed for not ending on OpenBeken.
@@ -249,6 +294,44 @@ class EndChecksTests(unittest.TestCase):
         self.assertIn('"began"', kept[1][1])
         # The device's serial output and the eWeLink stub's log, as the Espressif suite keeps them.
         self.assertEqual(dict(kept[3:]), {"serial.log": "the device's own\n", "stub.log": "ws <- the stub's\n"})
+
+    def test_a_scenario_ended_at_its_device_lost_keeps_its_logs_and_notes_as_any(self):
+        # EmulatorStarts.before_run ended it before a run: judged at its end as any scenario, and
+        # keeps what says why the device was lost, as the Espressif suite's does.
+        kept = []
+        outcome = self.result("True", kept=kept, starts=containers("a", "b"),
+                              lost=emulator_harness.EmulatorLost("lost"))
+        self.assertEqual(outcome["verdict"], fault_verdicts.EMULATOR_RESTARTED)
+        self.assertEqual(outcome["notes"]["verdict_before_restart"], "HARNESS-ERROR")
+        self.assertIn("EmulatorLost", outcome["notes"]["error"])
+        self.assertEqual([name for name, _ in kept if name != "evidence"],
+                         ["dhcp.log", "run-1.events.jsonl", "run-1.log", "serial.log", "stub.log"])
+        self.assertIn(("evidence", "evidence/runs/1/run.log"), kept)
+        # Its memory watch halted (note()), and its notes and time as any scenario's.
+        self.assertLessEqual({"memory", "waits"}, set(outcome["notes"]))
+        self.assertIn("seconds", outcome)
+
+    def test_a_device_lost_after_a_failed_run_ends_the_scenario_before_it_is_switched_or_waited_for(self):
+        # Seen: a device stopped from outside in its first run was switched off and on, and waited
+        # for up to 300 s, before the next run's look found it gone. The look comes first (recover).
+        starts = containers("a", emulator_harness.GONE)
+        with mock.patch.object(fault_suite, "asked_to_switch", return_value=True):
+            outcome = self.result("True", starts=starts,
+                                  lost=lambda device, notes: fault_suite.recover(device, "openbeken", notes))
+        self.assertEqual(outcome["verdict"], fault_verdicts.EMULATOR_RESTARTED)
+        self.assertIn("EmulatorLost", outcome["notes"]["error"])
+        self.assertNotIn("power_cycles", outcome["notes"])
+
+    def test_a_scenario_lost_whose_person_failed_too_keeps_its_logs_with_the_persons_error_noted(self):
+        # The loss is what the scenario is judged by: its person's own error goes to its notes,
+        # as the Espressif suite's, and is not raised over it.
+        kept = []
+        outcome = self.result("True", kept=kept, starts=containers("a", "b"), lost=emulator_harness.EmulatorLost("lost"),
+                              person_error=emulator_harness.DockerSilent("the person's exec hung"))
+        self.assertEqual(outcome["verdict"], fault_verdicts.EMULATOR_RESTARTED)
+        self.assertIn("the person's exec hung", outcome["notes"]["helper_error"])
+        self.assertEqual([name for name, _ in kept if name != "evidence"],
+                         ["dhcp.log", "run-1.events.jsonl", "run-1.log", "serial.log", "stub.log"])
 
     def test_the_explained_waits_its_runs_went_through_are_noted(self):
         # One the starting device's own run waited, before the scenario began, is not.
@@ -650,6 +733,8 @@ class BatchResultTests(unittest.TestCase):
             instance.return_value.finish.side_effect = finish
             instance.return_value.stop.side_effect = stop
             instance.return_value.state = Path(out)
+            instance.return_value.starts = containers("a")
+            instance.return_value.starts.seen()   # its emulator as it ran: nothing outside
             if stops:   # a batch that stopped before its end exits non-zero, saying why
                 with self.assertRaises(SystemExit) as self.ended:
                     fault_suite.batch(first=81)
@@ -661,6 +746,16 @@ class BatchResultTests(unittest.TestCase):
         silent = fault_suite.emulator_harness.DockerSilent("Docker did not answer stopping x")
         record, _ = self.one_scenario(silent)
         self.assertEqual(record.call_args.args[1]["verdict"], "HARNESS-ERROR")
+
+    def test_a_helpers_error_that_is_no_exception_is_one_row_not_a_worker_that_died(self):
+        silence = fault_suite.emulator_harness.Silence()
+        silence.watching(lambda: (_ for _ in ()).throw(SystemExit(3)))
+        with self.assertRaises(RuntimeError) as kept:
+            silence.raise_if()
+        record, printed = self.one_scenario(kept.exception)
+        self.assertEqual(record.call_count, 1)
+        self.assertEqual(record.call_args.args[1]["verdict"], "ERROR")
+        self.assertFalse(any("a worker died" in str(call.args) for call in printed.call_args_list))
 
     def test_a_scenario_cut_off_by_the_batch_being_told_to_stop_is_not_recorded(self):
         record, printed = self.one_scenario(OSError("its emulator was stopped under it"), cut_off=True)
@@ -709,6 +804,8 @@ class BatchResultTests(unittest.TestCase):
                     mock.patch.object(fault_suite.emulator_stats, "fault_run"), \
                     mock.patch.object(fault_suite.emulator_stats, "send", side_effect=lambda *a: term() or ""):
                 instance.return_value.state = Path(out)
+                instance.return_value.starts = containers("a")
+                instance.return_value.starts.seen()
                 fault_suite.batch(first=81)
             note("returned")
         events = self.told_to_stop(doing)
@@ -1010,24 +1107,56 @@ class BatchResultTests(unittest.TestCase):
             ran, _, _ = self.batch_of([{"id": i, "arg": 1} for i in "ab"], workers="1", OUT=Path(out))
         self.assertEqual(ran, ["b"])
 
-    def test_a_scenario_that_raises_is_recorded_with_where(self):
-        from unittest import mock
-
+    def raised(self, starts, error=None):
+        """The outcome recorded of a scenario that raises `error`, on an emulator `starts` watched."""
         def run(instance, sc):
-            raise FileNotFoundError(2, "No such file or directory")
+            raise error or FileNotFoundError(2, "No such file or directory")
         with mock.patch.object(fault_suite, "scenarios", return_value=[{"id": "a", "arg": 1}]), \
                 mock.patch.object(fault_suite.fault_verdicts, "latest", return_value={}), \
-                mock.patch.object(fault_suite, "Instance"), mock.patch.object(fault_suite, "record") as record, \
+                mock.patch.object(fault_suite, "Instance", return_value=mock.Mock(starts=starts, state=Path("/nonexistent"))), \
+                mock.patch.object(fault_suite, "record") as record, \
                 mock.patch.object(fault_suite, "run_scenario", side_effect=run), \
                 mock.patch.dict(fault_suite.os.environ, {"AUTOFLASH_BEKEN_EMU_WORKERS": "1"}), \
                 mock.patch.object(fault_suite.scenario_times, "times", return_value={}), \
                 mock.patch.object(fault_suite.cpu_load, "wait_for_room"), \
+                tempfile.TemporaryDirectory() as out, mock.patch.object(fault_suite, "OUT", Path(out)), \
+                mock.patch.object(fault_suite, "RESULTS", Path(out, "results.jsonl")), \
+                mock.patch.object(fault_suite.emulator_cap, "take", return_value=[1]), \
+                mock.patch.object(fault_suite.emulator_stats, "began"), \
+                mock.patch.object(fault_suite.emulator_stats, "fault_run"), \
+                mock.patch.object(fault_suite.emulator_stats, "send", return_value=""), \
                 mock.patch("builtins.print"):
             fault_suite.batch()
-        outcome = record.call_args.args[1]
+        return record.call_args.args[1]
+
+    def test_a_scenario_that_raises_is_recorded_with_where(self):
+        starts = containers("a")
+        starts.seen()
+        outcome = self.raised(starts)
         self.assertEqual(outcome["verdict"], "ERROR")
         self.assertIn("FileNotFoundError", outcome["notes"]["error"])
         self.assertIn("in run", outcome["notes"]["trace"])
+
+    def test_docker_not_saying_a_container_was_stopped_is_the_harness_error_judged_as_any_other_is(self):
+        # Before the scenario's emulator started, or after it was lost: its own record says which.
+        silent = fault_suite.emulator_harness.DockerSilent("Docker did not answer stopping x")
+        starts = containers(fault_suite.emulator_harness.GONE)
+        outcome = self.raised(starts, silent)
+        self.assertEqual(outcome["verdict"], "HARNESS-ERROR")
+        self.assertTrue(outcome["notes"]["emulator_never_up"])
+        starts = containers("a", "b")
+        starts.seen()
+        outcome = self.raised(starts, silent)
+        self.assertEqual(outcome["verdict"], fault_verdicts.EMULATOR_RESTARTED)
+
+    def test_a_scenario_that_raises_with_its_emulator_started_again_is_judged_as_any_other_is(self):
+        # Else an emulator that is lost every time would be run again for ever, as an error.
+        starts = containers("a", "b")
+        starts.seen()
+        outcome = self.raised(starts)
+        self.assertEqual(outcome["verdict"], fault_verdicts.EMULATOR_RESTARTED)
+        self.assertEqual(outcome["notes"]["verdict_before_restart"], "ERROR")
+
 
 class StepPointTests(unittest.TestCase):
     """A fault lands at a point of its step, never after a time (fault_points)."""
@@ -1199,6 +1328,7 @@ class CheckTests(unittest.TestCase):
             self.assertEqual(fault_suite.check_way(5, ("sonoff>tasmota", "tasmota>sonoff"), suite=suite), 0)
             self.assertEqual(device.tool.call_args_list[0].args[:2], ("tasmota", Path(tmp, "check-sonoff-tasmota.log")))
         suite.Instance.assert_called_once_with(5)
+        self.assertEqual(device.starts.starting.call_count, 2, "its own restart, as each route's is")
         self.assertEqual([call.args for call in device.name_problems.call_args_list], [("tasmota",), ("sonoff",)])
         self.assertEqual([call.args[1] for call in suite.inputs_problem.call_args_list], ["tasmota", "sonoff"])
         self.assertEqual({call.kwargs["device"] for call in recorded.call_args_list}, {"sonoff-s20"})
@@ -1559,6 +1689,98 @@ class DoubleStepTests(unittest.TestCase):
         self.assertEqual(outcome["verdict"], "FAIL")
 
 
+class NotReadyTests(unittest.TestCase):
+    """A device that never came online, judged as any other scenario is as to its emulator."""
+
+    def not_ready(self, starts):
+        sc = {"id": "sonoff>openbeken:B2:deviceoff-1", "route": "sonoff>openbeken", "step": "B2",
+              "fault": "deviceoff", "arg": 1, "at": 40}
+        with tempfile.TemporaryDirectory() as tmp:
+            device = SimpleNamespace(reset=lambda start: None, account=lambda sc, folder: None, starts=starts,
+                                     start=lambda firmware: False, dhcp_log=lambda: "")
+            with mock.patch.object(fault_suite, "OUT", Path(tmp)), mock.patch.object(fault_suite, "MemoryWatch"), \
+                    mock.patch.object(fault_suite, "RESULTS", Path(tmp, "results.jsonl")):
+                return fault_suite.run_scenario(device, sc)
+
+    def test_one_whose_container_is_up_stays_not_ready(self):
+        self.assertEqual(self.not_ready(containers("a"))["verdict"], "NOT-READY")
+
+    def test_one_whose_container_never_came_up_is_the_harness_error_with_it_said(self):
+        outcome = self.not_ready(containers(emulator_harness.GONE))
+        self.assertEqual(outcome["verdict"], "HARNESS-ERROR")
+        self.assertTrue(outcome["notes"]["emulator_never_up"])
+
+    def test_one_whose_container_was_started_again_while_it_was_waited_for_is_not_judged_on_the_device(self):
+        starts = containers("a", "b")
+        starts.seen()   # as it came up, in start()
+        outcome = self.not_ready(starts)
+        self.assertEqual(outcome["verdict"], fault_verdicts.EMULATOR_RESTARTED)
+        self.assertEqual(outcome["notes"]["verdict_before_restart"], "NOT-READY")
+
+
+class NewRecordTests(unittest.TestCase):
+    """A scenario begins with a record of its own: what an earlier one's
+    emulator did is not held against it."""
+
+    def test_a_reset_forgets_an_earlier_scenarios_restart_and_its_router_log(self):
+        instance = fault_suite.Instance(2)
+        instance.starts = containers("a", "b")
+        instance.starts.seen()
+        instance.starts.seen()
+        self.assertTrue(instance.starts.outside)
+        with mock.patch.object(instance, "stop"), mock.patch.object(fault_suite.folders, "clear"), \
+                mock.patch.object(fault_suite.shutil, "copytree"), mock.patch.object(instance, "all_runs", return_value=[]), \
+                mock.patch.object(Path, "mkdir"), mock.patch.object(Path, "write_text"):
+            instance.reset("sonoff")
+        self.assertFalse(instance.starts.outside)
+        self.assertEqual(instance.starts.dhcp_log().count("\n"), 0)
+
+    def test_a_reset_whose_stop_fails_is_judged_a_stop_not_confirmed_not_a_device_never_up(self):
+        # A fresh scenario whose own stop Docker did not confirm, the device gone at the look at the end: through
+        # the harness's one method for the suite's own stops, and the verdict names the stop.
+        instance = fault_suite.Instance(2)
+        silent = emulator_harness.DockerSilent("Docker did not answer stopping x")
+        notes: dict = {}
+        with mock.patch.object(instance, "stop", side_effect=silent) as stop, \
+                mock.patch.object(fault_suite.emulator_harness, "container_identity", return_value=emulator_harness.GONE), \
+                mock.patch.object(fault_suite.emulator_harness, "container_file", return_value=""), \
+                mock.patch.object(emulator_harness.EmulatorStarts, "stopped_by_suite", autospec=True,
+                                  side_effect=emulator_harness.EmulatorStarts.stopped_by_suite) as own_stop, \
+                self.assertRaises(emulator_harness.DockerSilent) as raised:
+            instance.reset("sonoff")
+        own_stop.assert_called_once_with(instance.starts, stop)
+        with mock.patch.object(fault_suite.emulator_harness, "container_identity", return_value=emulator_harness.GONE), \
+                mock.patch.object(fault_suite.emulator_harness, "container_file", return_value=""), \
+                tempfile.TemporaryDirectory() as tmp:
+            verdict = fault_suite.fault_verdicts.judged_error(instance.starts, "a", raised.exception, notes,
+                                                              Path(tmp, "results.jsonl"), "ERROR")
+        self.assertEqual(verdict, "HARNESS-ERROR")
+        self.assertTrue(notes["emulator_stop_unconfirmed"])
+        self.assertNotIn("emulator_never_up", notes)
+
+    def test_a_bug_of_the_suites_own_before_its_device_came_up_is_an_error_not_a_device_never_up(self):
+        # The batch's catch-all with no look made yet: no emulator_never_up, and not a HARNESS-ERROR.
+        instance = fault_suite.Instance(2)
+        notes: dict = {}
+        with mock.patch.object(fault_suite.emulator_harness, "container_identity",
+                               return_value=emulator_harness.GONE), \
+                mock.patch.object(fault_suite.emulator_harness, "container_file", return_value=""), \
+                tempfile.TemporaryDirectory() as tmp:
+            verdict = fault_suite.fault_verdicts.judged_error(instance.starts, "a", KeyError("a bug"), notes,
+                                                              Path(tmp, "results.jsonl"), "ERROR")
+        self.assertEqual(verdict, "ERROR")
+        self.assertNotIn("emulator_never_up", notes)
+
+    def test_it_reads_its_containers_identity_and_router_log_through_the_shared_harness(self):
+        instance = fault_suite.Instance(2)
+        with mock.patch.object(fault_suite.emulator_harness, "container_identity", return_value="a") as ident, \
+                mock.patch.object(fault_suite.emulator_harness, "container_file", return_value="log\n") as read:
+            instance.starts.seen()
+            self.assertEqual(instance.dhcp_log(), "log\n")
+        ident.assert_called_with("autoflash-beken-emu-2")
+        read.assert_called_with("autoflash-beken-emu-2", "/run/autoflash-beken-emu/dnsmasq.log")
+
+
 class LeaseTests(unittest.TestCase):
     """Where the device is: its router's lease, or - released while it goes on
     using the address, as ESPHome does on rejoining after its network went -
@@ -1567,19 +1789,35 @@ class LeaseTests(unittest.TestCase):
     def lease(self, leases, log):
         instance = fault_suite.Instance.__new__(fault_suite.Instance)
         instance.device = "a-device"
-        files = {"leases": leases, "dnsmasq.log": log}
+        instance.starts = emulator_harness.EmulatorStarts(lambda: "a", lambda: log)
+        files = {"leases": leases}
         with mock.patch.object(fault_suite.emulator_harness, "container_file",
-                               side_effect=lambda container, path: files[path.rsplit("/", 1)[-1]]):
-            return instance.lease()
+                               side_effect=lambda container, path: files[path.rsplit("/", 1)[-1]]) as read:
+            found = instance.lease()
+        read.assert_called_with("a-device", "/run/autoflash-beken-emu/leases")
+        return found
 
     def test_the_lease_where_there_is_one(self):
         self.assertEqual(self.lease("1 12:34:56:ab:cd:ef 198.18.61.52 esphome-abcdef *\n", ""), "198.18.61.52")
 
-    def test_where_docker_did_not_say_the_address_is_not_known_never_taken_for_none(self):
-        # Not "no lease": the device is not known to be away.
-        for leases, log in ((None, ""), ("1 x 198.18.61.52 y *\n", None)):
-            with self.subTest(leases=leases, log=log), self.assertRaises(fault_suite.emulator_harness.DockerSilent):
-                self.lease(leases, log)
+    def test_where_docker_did_not_say_what_the_leases_are_the_address_is_not_known(self):
+        instance = fault_suite.Instance.__new__(fault_suite.Instance)
+        instance.device = "a-device"
+        reads = []
+        instance.starts = emulator_harness.EmulatorStarts(
+            lambda: "a", lambda: reads.append("log") or "DHCPACK(br0) 198.18.61.51 12:34:56:ab:cd:ef x\n")
+        with mock.patch.object(fault_suite.emulator_harness, "container_file", return_value=None), \
+                self.assertRaises(fault_suite.emulator_harness.DockerSilent):
+            instance.lease()   # not "no lease": the device is not known to be away
+        self.assertEqual(reads, [], "the router's log is not read where the leases were not said")
+
+    def test_where_the_routers_log_could_not_be_read_the_address_is_not_known_either(self):
+        instance = fault_suite.Instance.__new__(fault_suite.Instance)
+        instance.device = "a-device"
+        instance.starts = containers("a", logs=[None])
+        with mock.patch.object(fault_suite.emulator_harness, "container_file", return_value="1 x 198.18.61.52 y *\n"), \
+                self.assertRaises(fault_suite.emulator_harness.DockerSilent):
+            instance.lease()
 
     def test_the_last_address_given_where_it_was_released(self):
         log = ("dnsmasq-dhcp[33]: 1 DHCPACK(br0) 198.18.61.50 12:34:56:ab:cd:ef openbeken-abcdef\n"
@@ -1675,7 +1913,7 @@ class PersonTests(unittest.TestCase):
     def scenario_with(self, person, step=None):
         sc = {"id": "a", "route": "sonoff>readout", "step": "read", "fault": "none", "arg": 0}
         with tempfile.TemporaryDirectory() as tmp:
-            device = SimpleNamespace(reset=lambda start: None, account=lambda sc, folder: None, starts=mock.Mock(),
+            device = SimpleNamespace(reset=lambda start: None, account=lambda sc, folder: None, starts=containers("a"),
                                      start=lambda firmware: True, runs=lambda: [], state=Path(tmp),
                                      all_events=list, run_texts=lambda: [], dhcp_log=lambda: "", stub_said=bytes,
                                      name_problems=lambda target, notes: [], last_log=lambda: "")
@@ -2060,7 +2298,7 @@ class ElsewhereScenarioTests(unittest.TestCase):
                                  for target, last in (("esphome", "N2"), ("openbeken", "N3"))
                                  for step in ("N1", "B4", last)])
 
-    def run_elsewhere(self, judged=None, converts=True):
+    def run_elsewhere(self, judged=None, converts=True, starts=None):
         from unittest import mock
         sc = next(sc for sc in fault_suite.scenarios() if sc.get("then") == fault_suite.ELSEWHERE)
         tmp = tempfile.TemporaryDirectory()
@@ -2086,8 +2324,8 @@ class ElsewhereScenarioTests(unittest.TestCase):
                               "I [   4.200] joined the home network: 198.18.0.50\n", encoding="utf-8")
         instance = SimpleNamespace(tool=tool, last_state=lambda: {}, last_log=lambda: "", runs=lambda: [],
                                    run_texts=list, last_events=list, records=lambda: Path(tmp.name) / "devices",
-                                   state=Path(tmp.name))
-        self.looked = looked
+                                   state=Path(tmp.name), starts=starts or containers("a"))
+        self.looked, self.runs = looked, runs
         with mock.patch.object(fault_suite, "wait_for_step", return_value=True), \
                 mock.patch.object(fault_suite, "at_point", return_value="reached"), \
                 mock.patch.object(fault_suite, "inject"), mock.patch.object(fault_suite, "finish"), \
@@ -2098,6 +2336,16 @@ class ElsewhereScenarioTests(unittest.TestCase):
                 mock.patch.object(fault_suite.fault_verdicts, "elsewhere_problem", return_value=judged) as judge:
             outcome = fault_suite.step_scenario(instance, sc, "esphome", log, notes := {})
         return outcome, runs, taken, judge, notes
+
+    def test_a_device_lost_in_the_first_run_is_not_waited_for_to_carry_on_elsewhere(self):
+        starts = containers("a", emulator_harness.GONE)
+        starts.seen()
+        with self.assertRaises(emulator_harness.EmulatorLost), \
+                mock.patch.object(fault_suite.fault_points, "Watch") as installer_watched:
+            installer_watched.return_value.poll.return_value = "reached"
+            self.run_elsewhere(starts=starts)
+        installer_watched.assert_not_called()   # no wait for its installer
+        self.assertEqual(self.runs, [True], "no run after")
 
     def test_the_records_go_then_runs_without_the_firmware_judged_from_there(self):
         outcome, runs, taken, judge, notes = self.run_elsewhere()
@@ -2224,10 +2472,31 @@ class RecoverTests(unittest.TestCase):
                                ([("began", {"step": "B4"}), ("switch", {"now": True})], 0)):
             powered = []
             instance = SimpleNamespace(last_events=lambda events=events: happened(*events), power=powered.append,
-                                       ready=lambda firmware, wait=0: True)
+                                       ready=lambda firmware, wait=0: True, starts=containers("a"))
             notes = {}
             fault_suite.recover(instance, "esphome", notes)
             self.assertEqual((powered, notes.get("power_cycles", 0)), (["cycle"] * cycles, cycles), events)
+
+    def recovered(self, starts):
+        """recover() after a run that asked for the device switched off and on, `starts` its
+        device's emulator (looked at once, as start() does): whether it switched it and waited."""
+        instance = up()
+        instance.starts = starts
+        with mock.patch.object(fault_suite, "asked_to_switch", return_value=True), \
+                mock.patch.object(instance, "power") as power, mock.patch.object(instance, "ready") as ready:
+            fault_suite.recover(instance, "openbeken", {})
+        return power.called and ready.called
+
+    def test_a_recovery_goes_on_after_the_suites_own_restart_and_where_docker_does_not_answer(self):
+        starts = containers("a", "a", "b")
+        starts.seen()
+        starts.starting()   # the suite's own stop and start, as a check's
+        starts.seen()
+        self.assertTrue(self.recovered(starts))
+        self.assertFalse(starts.outside)
+        starts = containers("a", None)
+        starts.seen()
+        self.assertTrue(self.recovered(starts))
 
     def test_a_step_is_seen_starting_from_the_runs_own_event(self):
         events = [("began", {"step": "O3"})]
@@ -2364,8 +2633,42 @@ class ConvertedTests(unittest.TestCase):
     def test_a_device_found_on_its_firmware_already_is_converted(self):
         self.assertTrue(self.judged("--- computer\nThe device already runs OpenBeken: there is nothing to convert.\n"))
 
+    def tried(self, starts):
+        """The runs a scenario's retries made (bad_image_scenario's, as each suite's tries
+        again), its device's emulator `starts` (looked at once, as start() does): how many,
+        and whether it ended on EmulatorLost."""
+        instance = up()
+        instance.starts = starts
+        sc = {"id": "x", "route": "sonoff>openbeken", "step": "B2", "fault": "badimage", "arg": "once"}
+        with mock.patch.object(fault_suite.subprocess, "Popen") as popen, mock.patch.object(fault_suite, "finish"), \
+                mock.patch.object(fault_suite, "converted", return_value=False), \
+                mock.patch.object(fault_suite, "recover"), mock.patch.object(instance, "all_events", return_value=[]), \
+                mock.patch.object(instance, "run_texts", return_value=[]), tempfile.TemporaryDirectory() as tmp:
+            try:
+                fault_suite.bad_image_scenario(instance, sc, "openbeken", Path(tmp, "tool.log"), {})
+            except fault_suite.emulator_harness.EmulatorLost:
+                return popen.call_count, True
+        return popen.call_count, False
+
+    def test_a_scenario_whose_device_is_stopped_from_outside_tries_its_runs_no_more(self):
+        # Seen: a device docker-stopped from outside was run at RECOVERY_RUNS times more, some
+        # 15 minutes each. The first run goes; the stop comes in it.
+        starts = containers("a", "a", emulator_harness.GONE)
+        starts.seen()
+        self.assertEqual(self.tried(starts), (1, True))
+
+    def test_the_runs_go_on_after_the_suites_own_restart_and_where_docker_does_not_answer(self):
+        starts = containers("a", "a", "b")
+        starts.seen()
+        starts.starting()   # the suite's own stop and start, as a check's
+        starts.seen()
+        self.assertEqual(self.tried(starts), (fault_suite.RECOVERY_RUNS + 1, False))
+        starts = containers("a", None)
+        starts.seen()
+        self.assertEqual(self.tried(starts), (fault_suite.RECOVERY_RUNS + 1, False))
+
     def test_each_run_is_marked_in_the_log_as_the_espressif_suite_marks_it(self):
-        instance = fault_suite.Instance(81)
+        instance = up(81)
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(fault_suite.subprocess, "Popen") as popen:
             log = Path(tmp, "tool.log")
             instance.tool("esphome", log, new=True)
@@ -2431,6 +2734,7 @@ class ReadoutAllTests(unittest.TestCase):
               "fault": "none", "arg": "mixed", "at": 40, "account": "mixed"}
         with tempfile.TemporaryDirectory() as tmp:
             device = SimpleNamespace(reset=lambda start: None, account=lambda sc, folder: None,
+                                     starts=containers("a"),
                                      start=lambda firmware: True, runs=lambda: [], state=Path(tmp),
                                      all_events=list, run_texts=lambda: [], dhcp_log=lambda: "", stub_said=bytes,
                                      name_problems=lambda target, notes: [],
@@ -2532,6 +2836,16 @@ class InstanceTests(unittest.TestCase):
         stop.assert_called_once_with("autoflash-beken-emu-computer-3", "autoflash-beken-emu-3")
         remove.assert_called_once_with("autoflash-beken-emu-3-api")
 
+    def test_finishing_stops_the_containers_and_then_the_home_network_whatever_the_first_did(self):
+        instance = fault_suite.Instance(3)
+        silent = fault_suite.emulator_harness.DockerSilent("no answer")
+        said = []
+        with mock.patch.object(instance, "stop", side_effect=silent), mock.patch.object(instance, "sh") as sh, \
+                mock.patch("builtins.print", side_effect=lambda *a, **k: said.append(a)):
+            instance.finish()
+        sh.assert_called_once_with("stop", timeout=120)
+        self.assertEqual(len(said), 1)
+
     def test_a_stop_docker_did_not_answer_raises_and_the_next_start_is_not_made(self):
         silent = fault_suite.emulator_harness.DockerSilent("no answer")
         with mock.patch.object(fault_suite.emulator_harness, "stop", side_effect=silent), \
@@ -2541,6 +2855,7 @@ class InstanceTests(unittest.TestCase):
     def test_no_device_is_started_once_the_batch_is_told_to_stop_and_what_is_started_is_in_its_registry(self):
         crew = fault_suite.batch_workers.Workers(say=lambda line: None)
         instance = fault_suite.Instance(3, crew)
+        instance.starts = containers("a")
         with mock.patch.object(instance, "sh") as sh, mock.patch.object(instance, "ready", return_value=True):
             instance.start("sonoff")
         sh.assert_called_once()
@@ -2618,8 +2933,8 @@ class ReadoutScenarioTests(unittest.TestCase):
     def test_a_readout_is_run_as_one_found_by_itself(self):
         from unittest import mock
         with mock.patch.object(fault_suite.subprocess, "Popen") as popen, tempfile.TemporaryDirectory() as tmp:
-            fault_suite.Instance(3).tool("readout", Path(tmp, "tool.log"))
-            fault_suite.Instance(3).tool("sonoff", Path(tmp, "tool.log"), new=True)
+            up().tool("readout", Path(tmp, "tool.log"))
+            up().tool("sonoff", Path(tmp, "tool.log"), new=True)
         readout, conversion = (c.args[0][3:] for c in popen.call_args_list)
         # No --device-ip: a Beken device answers no discovery, and is found by its hardware address (a9f1a13).
         # On a terminal of its own, its screen kept (unattended_run.py adds --unattended); the
@@ -2637,7 +2952,7 @@ class ReadoutScenarioTests(unittest.TestCase):
                                    ("readout", True, {"autoflash-beken-emu-computer-3", "autoflash-beken-emu-3-api"})):
             with self.subTest(target=target, api=api), mock.patch.object(fault_suite.subprocess, "Popen"), \
                     tempfile.TemporaryDirectory() as tmp:
-                instance = fault_suite.Instance(3)
+                instance = up()
                 instance.tool(target, Path(tmp, "tool.log"), api=api)
                 self.assertEqual(instance.crew._containers - {instance.device}, expected)
 
@@ -2846,7 +3161,7 @@ class ReadoutScenarioTests(unittest.TestCase):
     def test_a_readout_sent_to_the_api_runs_the_computer_with_it(self):
         from unittest import mock
         with mock.patch.object(fault_suite.subprocess, "Popen") as popen, tempfile.TemporaryDirectory() as tmp:
-            fault_suite.Instance(3).tool("readout", Path(tmp, "tool.log"), api=True)
+            up().tool("readout", Path(tmp, "tool.log"), api=True)
         self.assertEqual(popen.call_args.args[0][3:5], ["computer", "tools/repo/unattended_run.py"])
 
     def converted(self, code, said="", answering=True, kept=b"tar", events=()):
@@ -3105,6 +3420,42 @@ class PrepTests(unittest.TestCase):
                     fault_suite.save(instance, "openbeken")
             kept = sorted((path / "flash.bin").read_text(encoding="utf-8") for path in Path(tmp, "saved").iterdir())
         self.assertEqual(kept, sorted([fault_suite.kinds.SONOFF_S61.key, fault_suite.kinds.SONOFF_BASIC_1GS.key]))
+
+    def test_a_prep_saying_its_own_restarts_makes_each_conversion_through_to_esphome(self):
+        # Its device saved on OpenBeken and started again: unsaid, that restart would look like one
+        # from outside, and the conversion to ESPHome would end at its first run (EmulatorLost).
+        instance = fault_suite.Instance(81)
+        container = [0]   # the device's container now: a new one at each start
+
+        def sh(*args, **kwargs):
+            container[0] += args[0] == "device"
+            return subprocess.CompletedProcess(args, 0, "", "")
+
+        def reset(start):
+            instance.starts = emulator_harness.EmulatorStarts(lambda: f"c{container[0]}", lambda: "")
+        saved, runs = [], []
+
+        def popen(command, **kwargs):
+            kwargs["stdout"].close()
+            runs.append(command)
+            return mock.Mock()
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(fault_suite, "OUT", Path(tmp)), \
+                mock.patch.object(fault_suite.batch_workers.Workers, "stop_on_signals"), \
+                mock.patch.object(fault_suite, "Instance", return_value=instance), \
+                mock.patch.object(fault_suite.emulator_cap, "take", return_value=[81]), \
+                mock.patch.object(fault_suite.emulator_cap, "hold"), \
+                mock.patch.object(instance, "sh", side_effect=sh), mock.patch.object(instance, "reset", reset), \
+                mock.patch.object(instance, "ready", return_value=True), mock.patch.object(instance, "finish"), \
+                mock.patch.object(fault_suite.subprocess, "Popen", side_effect=popen), \
+                mock.patch.object(fault_suite, "wait_for_step", return_value=True), \
+                mock.patch.object(fault_suite.emulator_harness, "answered"), \
+                mock.patch.object(fault_suite, "converted", return_value=True), \
+                mock.patch.object(fault_suite, "save", side_effect=lambda instance, firmware: saved.append(firmware)), \
+                mock.patch.object(fault_suite.prune_captures, "suggest"), mock.patch("builtins.print"):
+            fault_suite.prep(first=81)
+        self.assertEqual(saved, ["installer", "openbeken", "esphome"])
+        self.assertEqual(len(runs), 3)
+        self.assertFalse(instance.starts.outside)
 
     def test_prep_says_how_to_clear_old_trees_and_images(self):
         # As the Espressif suite's prep does: one line, where there is much to clear.

@@ -2208,6 +2208,9 @@ class Scenario:
         self.point_flash = (None, None)  # an unsafe write's flash then, and once cut (inject)
         self.earlier_release_wrote = {}  # each run log, as far as a legacy run left it
         self.carried = {}  # each run log and its events, as far as the saved device it started from had it
+        # Whether anything but the suite started the emulator again, and the
+        # router's log across the suite's own restarts.
+        self.starts = emulator_harness.starts_of(name(n), f"{ROUTER}/dnsmasq.log")
 
     def runs_since_set_up(self, results):
         """How many of `results` are runs of the scenario's own: the one its
@@ -2293,13 +2296,22 @@ class Scenario:
         with open(self.log, "a", encoding="utf-8") as out:
             out.write(f"--- {' '.join(args[1:])}\n")
             out.flush()
-            # Not once the batch is told to stop; then in its registry, whatever it starts.
+            # Not once the batch is told to stop; then in its registry, whatever it
+            # starts. The run starts the emulator where none is up, and --from and
+            # --fresh start it again themselves.
             self.crew.register(name(self.n), *([] if "--no-api" in args else [f"{name(self.n)}-api"]))
+            # No run at an emulator lost from outside: the scenario ends here, its tries left untried.
+            self.starts.before_run(starting=True)
+            if source or fresh:
+                self.starts.starting()
             try:
-                return self.crew.run_group(args, RUN_LIMIT, stdout=out, stderr=subprocess.STDOUT, env=env)
+                with self.starts.watching():   # the first new container is the suite's own, any after is not
+                    status = self.crew.run_group(args, RUN_LIMIT, stdout=out, stderr=subprocess.STDOUT, env=env)
             except process_group.OverLimit as over:
                 out.write(over.line() + "\n")
-                return 124
+                status = 124
+        self.starts.seen()
+        return status
 
     def current_run(self, since, headers):
         """The text of the run going on now: in a log written since `since`,
@@ -2887,8 +2899,11 @@ class Scenario:
             self.memory.start()
             # As the Beken suite's: the person is started inside, and however the work ends it is told
             # it is over and waited for, bounded; its error is raised at the end where the work did not.
-            with self.silence.helping(self.person_thread, self.attending, self.notes, self.say):
-                return self.go_watched()
+            try:
+                with self.silence.helping(self.person_thread, self.attending, self.notes, self.say):
+                    return self.go_watched()
+            except emulator_harness.EmulatorLost as lost:
+                return self.finish_lost(lost)
         finally:   # a clean-up: each step whatever the one before did, the cloud's turn given back
             emulator_harness.cleaned_up(self.say, self.attending.set, monitor.stop.set,
                                         lambda: device_internet(self.n, False, quick=True),
@@ -3165,12 +3180,14 @@ class Scenario:
             # it only at the end. That, as it is on such a device, whichever
             # safeboot the emulator runs: the device off, the image where
             # Tasmota was, and on again.
+            self.starts.starting()
             self.crew.stop_containers(name(self.n))
             with open(self.state / "flash.bin", "r+b") as flash:
                 flash.seek(APP0_OFFSET)
                 flash.write(factory.read_bytes())
             self.say("LOSTAPP: off; the image written over Tasmota (app0), as a real safeboot does; on again")
             self.switch_on()
+            self.starts.seen()
         else:
             self.say("LOSTAPP: switched off and on")
             self.ex(DEVICE_CMD, "restart")
@@ -3201,8 +3218,11 @@ class Scenario:
         """The device's address on the home network, as its router gave it:
         DEVICE_IP, unless a readdress moved it (wifi-root readdress) and the
         device has asked again since."""
-        leases = self.ex("cat", f"{ROUTER}/leases").stdout
-        return fault_verdicts.device_address(leases, self.dhcp_log(), MAC) or DEVICE_IP
+        leases = emulator_harness.container_file(name(self.n), f"{ROUTER}/leases")
+        log = None if leases is None else self.dhcp_log()   # no second read of what Docker would not say
+        if leases is None or self.starts.log_unread:   # not known: never DEVICE_IP as if it were none
+            raise emulator_harness.DockerSilent(f"Docker did not say where the device in {name(self.n)} is")
+        return fault_verdicts.device_address(leases, log, MAC) or DEVICE_IP
 
     def tasmota(self, command):
         """What the device's Tasmota answers to `command`, as JSON - or None."""
@@ -3475,12 +3495,8 @@ class Scenario:
                 return self.finish_readout(results, "FAIL-TAKEN-FOR-CONVERSION")
         extra = ["--new"] if (fault, arg) == ("cancel", "new") else []
         while not self.readout_done() and len(results) < MAX_RUNS:
-            if self.advised_to_switch():
-                self.say("following the run's advice: the device switched off and on")
-                self.ex(DEVICE_CMD, "restart")
-                time.sleep(5)
-                if self.readout_done():
-                    break  # read already: it only had to be put back
+            if self.recover() and self.readout_done():
+                break  # read already: it only had to be put back
             again = threading.Event()
             if fault == "double" and not self.notes.get(fault_verdicts.SECOND_CUT):
                 # The second, not brought in the run before: as this one reads again.
@@ -3536,10 +3552,7 @@ class Scenario:
             if fault == "crash":
                 time.sleep(arg)
         while results[-1][0] != 0 and len(results) < MAX_RUNS:
-            if self.advised_to_switch():
-                self.say("following the run's advice: the device switched off and on")
-                self.ex(DEVICE_CMD, "restart")
-                time.sleep(5)
+            self.recover()
             results.append(self.run_readout_all(judged))
         if self.advised_to_switch() and self.firmware_now(wait=120) != "sonoff":
             self.say("following the run's advice: the device switched off and on")
@@ -3782,6 +3795,20 @@ class Scenario:
             return fault_verdicts.advised_to_switch(fault_verdicts.last_run_events(events))
         return bool(SWITCH_ADVICE.search(self.last_said()))
 
+    def recover(self):
+        """What a person does before running the tool again: switch the device
+        off and on, where the last run said to, as the Beken suite's recover;
+        whether it did. A look at the emulator first, as before a run
+        (EmulatorStarts.before_run): one lost from outside ends the scenario
+        here, no switch or wait spent on it."""
+        self.starts.before_run()
+        if not self.advised_to_switch():
+            return False
+        self.say("following the run's advice: the device switched off and on")
+        self.ex(DEVICE_CMD, "restart")
+        time.sleep(5)
+        return True
+
     def again(self, results, target, extra, code=None, firmware=True):
         """The tool run again, as a person would - switching the device off and
         on, or joining its own network, where the run says to - until the device
@@ -3793,11 +3820,7 @@ class Scenario:
         first = len(results)
         while not fault_verdicts.converted(results[-1][1]) and len(results) < MAX_RUNS:
             said = self.last_said()
-            if self.advised_to_switch():
-                self.say("following the run's advice: the device switched off and on")
-                self.ex(DEVICE_CMD, "restart")
-                time.sleep(5)
-            elif "this computer did not join" in said:
+            if not self.recover() and "this computer did not join" in said:
                 # Asked for the device's own network, which the person stand-in
                 # could not join (it was not there), and nothing else to try.
                 self.notes["needs_join"] = True
@@ -3831,7 +3854,7 @@ class Scenario:
     def dhcp_log(self):
         """Every address the emulator's router gave the device, and any it gave
         back, as its dnsmasq logged them (container/bin/wifi-root)."""
-        return self.ex("cat", f"{ROUTER}/dnsmasq.log").stdout
+        return self.starts.dhcp_log()
 
     def names_seen(self):
         """The names the device went by on the home network (DHCP, in order,
@@ -3894,6 +3917,14 @@ class Scenario:
         if self.ex("pgrep", "-f", TOOL).stdout.strip():
             found.append("tool running")
         return found
+
+    def finish_lost(self, lost):
+        """A scenario ended before a run, its emulator lost from outside (EmulatorLost):
+        nothing more is asked of the device, and it ends as any does, judged at its end
+        and its logs kept, as the Beken suite's. Its runs before are not counted, and an
+        error of its person's is in its notes (helper_error), not raised (keep)."""
+        self.notes["memory"] = self.memory.note()
+        return self.keep(None, fault_verdicts.lost_verdict(lost, self.notes), [])
 
     def finish(self, results, special):
         self.ended = True
@@ -4092,10 +4123,18 @@ class Scenario:
 
     def keep(self, results, verdict, left):
         """The scenario's row, written to the results, and its runs' logs and
-        what a failure leaves kept in its folder; its emulator stopped."""
+        what a failure leaves kept in its folder; its emulator stopped. `results`
+        None: a scenario lost from outside (finish_lost), its runs not counted and
+        its person not joined again here: go()'s helping() ended it (ended) and
+        noted its error, if any, as helper_error, as the Beken suite's; the
+        scenario is judged by its loss."""
         sc = self.sc
-        self.end_person()
+        if results is not None:
+            self.end_person()
         if killed := self.oom_kills():
+            dhcp = self.dhcp_log()
+            if self.starts.log_unread:   # as the other paths: the router's record is unknown, said, not empty
+                self.notes["dhcp_log_unread"] = True
             # Whatever followed was the cap's doing as much as the fault's: run
             # again - unless it was killed before too, where the cap is too low
             # for it, and a batch would only run it into the cap again.
@@ -4105,12 +4144,16 @@ class Scenario:
             if verdict == OOM_AGAIN:
                 self.notes["oom"] = ("killed for its memory cap a second time: the cap (memory in emu.sh) is too "
                                      "low for this scenario")
+        else:
+            # Whether its emulator was started again from outside, or its router's log could not be read.
+            verdict, dhcp = fault_verdicts.judged_after_restarts(self.starts, sc["id"], verdict, self.notes, RESULTS)
         since = getattr(self, "started", self.created)
         runs = [log for mtime, log, _ in run_logs(self.state) if mtime >= since]
         self.notes["waits"] = fault_verdicts.waits((item for log in runs for item in output.events(log.parent)),
                                                    since)
-        row = {**sc, "instance": self.n, "verdict": verdict, fault_verdicts.POINTS: True, "runs": len(results),
-               "results": [r for _, r in results], "codes": [c for c, _ in results],
+        counted = {} if results is None else {"runs": len(results), "results": [r for _, r in results],
+                                              "codes": [c for c, _ in results]}
+        row = {**sc, "instance": self.n, "verdict": verdict, fault_verdicts.POINTS: True, **counted,
                "notes": self.notes, "leftovers": left, "log": str(self.log),
                "finished": time.strftime("%Y-%m-%d %H:%M:%S"), "host": os.uname().nodename,
                "seconds": round(time.time() - self.created)}
@@ -4128,7 +4171,7 @@ class Scenario:
                                              lambda path: self.carried.get(fault_verdicts.filed_as(path), 0)),
             lambda: fault_verdicts.keep_recordings(Path(self.log).read_text(encoding="utf-8", errors="replace"),
                                                    self.state / "work", folder),
-            lambda: fault_verdicts.keep_dhcp_log(self.dhcp_log(), folder),
+            lambda: fault_verdicts.keep_dhcp_log(dhcp, folder),
             # This scenario's part of its emulator's serial output and the stub's
             # log: both are added to across scenarios.
             lambda: fault_verdicts.keep_log(self.state / "logs/uart.log", folder / "serial.log",
@@ -4239,11 +4282,15 @@ def worker(n, todo, lock, cloud=False, room=None, crew=None):
             folder.mkdir(parents=True)
             log = folder / "tool.log"
             started = time.time()
+            scenario = Scenario(n, sc, log, crew)
             try:
-                row = Scenario(n, sc, log, crew).go()
+                row = scenario.go()
             except Exception as exc:  # noqa: BLE001
                 row = {**sc, "instance": n, "verdict": "HARNESS-ERROR", "error": repr(exc),
-                       "trace": traceback.format_exc(), "finished": time.strftime("%Y-%m-%d %H:%M:%S")}
+                       "trace": traceback.format_exc(), "finished": time.strftime("%Y-%m-%d %H:%M:%S"), "notes": {}}
+                # Its emulator started again, or never up, is what ended it, and judged as any scenario is.
+                row["verdict"] = fault_verdicts.judged_error(scenario.starts, sc["id"], exc, row["notes"], RESULTS,
+                                                             "HARNESS-ERROR")
                 crew.record(fault_verdicts.append_row, RESULTS, row)
                 stopped_in_slot(crew, n)   # after the row, which it never replaces
                 if crew.cut_off():   # told to stop: its emulator is stopped, and that is all of it

@@ -17,6 +17,7 @@ import shutil
 import tarfile
 import threading
 import time
+import traceback
 from collections.abc import Callable, Iterable
 from pathlib import Path
 from types import ModuleType
@@ -922,6 +923,37 @@ def fault_stats(folder: Path, *, family: str, device: str, sc: dict, row: dict, 
         seconds=round(time.time() - started), cloud=cloud, workers=workers, rerun=rerun,
         outcomes=run_outcomes(captures, started), error=row.get("error") or notes.get("error"),
         starved=notes.get("memory", {}).get("starved")))
+
+
+def judged_error(starts: emulator_harness.EmulatorStarts, scenario_id: str, error: BaseException, notes: dict,
+                 results: Path, as_verdict: str) -> str:
+    """The verdict of a scenario that raised `error` (called in the except): the
+    suite's `as_verdict` - or HARNESS-ERROR where Docker would not say (DockerSilent,
+    or a `docker` call of the suite's own that timed out) - judged as any scenario
+    is (judged_after_restarts), with the error and its trace in `notes`: its
+    emulator started again, or never up, is what ended it. By both suites'
+    catch-alls alike."""
+    _noted(error, notes)
+    silent = emulator_harness.docker_failure(error)
+    return judged_after_restarts(starts, scenario_id, "HARNESS-ERROR" if silent else as_verdict, notes, results,
+                                 own_error=not silent)[0]
+
+
+def lost_verdict(error: emulator_harness.EmulatorLost, notes: dict) -> str:
+    """The verdict a scenario ended before a run at its emulator lost from
+    outside (EmulatorStarts.before_run raised `error`, called in the except)
+    goes on to its end with, by both suites alike: HARNESS-ERROR, no bug of the
+    suite's, with the error and its trace in `notes`. Its end judges it as any
+    scenario's (judged_after_restarts: EMULATOR-RESTARTED, or EMULATOR-LOST-AGAIN)
+    and keeps its logs, which say why the emulator was lost."""
+    _noted(error, notes)
+    return "HARNESS-ERROR"
+
+
+def _noted(error: BaseException, notes: dict) -> None:
+    """`error` and its trace kept in a scenario's `notes` (called in the except)."""
+    notes.setdefault("error", repr(error))
+    notes.setdefault("trace", traceback.format_exc())
 
 
 # Every suite's verdicts from best to worst, a rank of equals each, for
