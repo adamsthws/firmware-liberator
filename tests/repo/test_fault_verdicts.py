@@ -1,6 +1,7 @@
 """What both fault suites judge a run by beyond its steps: the report's
 end-of-run checks, and the readout a readout keeps."""
 
+import contextlib
 import hashlib
 import io
 import json
@@ -1876,6 +1877,33 @@ class RestartedVerdictTests(unittest.TestCase):
             self.assertFalse(fault_verdicts.lost_last_time(results, "c"))
             self.assertFalse(fault_verdicts.lost_last_time(Path(tmp, "none.jsonl"), "a"))
 
+    def test_a_batch_names_the_scenarios_retired_as_lost_again_and_how_to_run_them_again(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            results = Path(tmp, "results.jsonl")
+            results.write_text("".join(json.dumps({"id": i, "verdict": v}) + "\n" for i, v in [
+                ("a", "EMULATOR-RESTARTED"), ("a", "EMULATOR-LOST-AGAIN"), ("b", "PASS"),
+                ("c", "EMULATOR-LOST-AGAIN"), ("d", "EMULATOR-LOST-AGAIN"), ("c", "PASS")]), encoding="utf-8")
+            line = fault_verdicts.lost_again_line(results, ["a", "b", "c", "e"])
+            self.assertIn("1 scenario(s) retired as EMULATOR-LOST-AGAIN", line)   # d is not asked for, c passed since
+            self.assertIn(": a.", line)
+            self.assertIn(f"delete their rows from {results}", line)
+            self.assertIsNone(fault_verdicts.lost_again_line(results, ["b", "e"]))
+            self.assertIsNone(fault_verdicts.lost_again_line(Path(tmp, "none.jsonl"), ["a"]))
+            with contextlib.redirect_stdout(io.StringIO()) as said:
+                fault_verdicts.say_lost_again(results, ["a"])
+                fault_verdicts.say_lost_again(results, ["b"])   # none retired: nothing said
+            self.assertEqual(said.getvalue(), line + "\n")
+
+    def test_a_long_list_of_retired_scenarios_is_cut_and_counted(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            results = Path(tmp, "results.jsonl")
+            ids = [f"s{i}" for i in range(fault_verdicts.LOST_AGAIN_NAMED + 3)]
+            results.write_text("".join(json.dumps({"id": i, "verdict": "EMULATOR-LOST-AGAIN"}) + "\n" for i in ids),
+                               encoding="utf-8")
+            line = fault_verdicts.lost_again_line(results, ids)
+            self.assertIn(f"{len(ids)} scenario(s)", line)
+            self.assertIn("and 3 more", line)
+            self.assertNotIn(ids[-1], line)
 
 
 if __name__ == "__main__":

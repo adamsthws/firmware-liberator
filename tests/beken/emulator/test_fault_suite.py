@@ -947,6 +947,26 @@ class BatchResultTests(unittest.TestCase):
         self.assertEqual(ran, ["b", "c", "a"])
         self.assertEqual(took.call_args.args, (Path("here"), Path("kept")))
 
+    def test_a_batch_says_which_scenarios_are_retired_as_lost_again_and_does_not_run_them(self):
+        from unittest import mock
+        rows = [{"id": i, "route": "sonoff>openbeken", "step": "B2", "fault": "deviceoff", "arg": 1} for i in "ab"]
+        ran = []
+        retired = {"a": {"id": "a", "verdict": "EMULATOR-LOST-AGAIN"}}
+        with mock.patch.object(fault_suite, "scenarios", return_value=rows), \
+                mock.patch.object(fault_suite.fault_verdicts, "latest", return_value=retired), \
+                mock.patch.object(fault_suite, "Instance"), mock.patch.object(fault_suite, "record"), \
+                mock.patch.object(fault_suite, "run_scenario",
+                                  side_effect=lambda instance, sc: ran.append(sc["id"]) or {"verdict": "PASS"}), \
+                mock.patch.dict(fault_suite.os.environ, {"AUTOFLASH_BEKEN_EMU_WORKERS": "1"}), \
+                mock.patch.object(fault_suite.scenario_times, "times", return_value={}), \
+                mock.patch.object(fault_suite.cpu_load, "wait_for_room"), \
+                mock.patch.object(fault_suite, "suite_roots", return_value=[Path("here")]), \
+                mock.patch("builtins.print") as printed:
+            fault_suite.batch()
+        self.assertEqual(ran, ["b"])
+        said = [call.args[0] for call in printed.call_args_list if call.args]
+        self.assertEqual(sum("EMULATOR-LOST-AGAIN" in line and ": a." in line for line in said), 1)
+
     def test_a_batch_numbers_its_emulators_from_the_first_instance_given(self):
         from unittest import mock
         rows = [{"id": i, "route": "sonoff>openbeken", "step": "B2", "fault": "deviceoff", "arg": 1} for i in "abc"]

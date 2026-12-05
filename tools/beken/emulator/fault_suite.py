@@ -2235,6 +2235,7 @@ def batch(ids_file: str | None = None, first: int = 1) -> None:
     wanted = scenario_times.read_ids(ids_file) if ids_file else list(every)
     earlier = fault_verdicts.latest(RESULTS)   # those run here before: a re-run's pass rate is apart (emulator_stats)
     passed = {i for i, entry in earlier.items() if fault_verdicts.done(entry)}
+    fault_verdicts.say_lost_again(RESULTS, [i for i in wanted if i in every])
     todo: queue.Queue = queue.Queue()
     # The longest first, so the batch does not end on one started last (scenario_times).
     for sc in scenario_times.longest_first([every[i] for i in wanted if i in every and i not in passed],

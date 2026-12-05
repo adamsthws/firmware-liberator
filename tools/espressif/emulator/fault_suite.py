@@ -4351,6 +4351,8 @@ def batch(ids_file=None):
     if untrusting:
         raise SystemExit(f"Saved devices not trusting the stub's CA as it is now: {', '.join(untrusting)}. "
                          "Run prep (prep-update for an -earlier one).")
+    # Said once the batch is sure to start: not before a refusal above, which would have it said and no batch.
+    fault_verdicts.say_lost_again(RESULTS, ids)
     stub_only = 0
     # The longest first, so the batch does not end on one started last (scenario_times).
     took = scenario_times.times(*suite_roots())

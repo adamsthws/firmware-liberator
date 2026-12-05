@@ -835,6 +835,32 @@ def lost_last_time(results: Path, scenario_id: str) -> bool:
     return row is not None and verdict(row) == EMULATOR_RESTARTED
 
 
+# How many retired scenarios a batch names, before it says how many more.
+LOST_AGAIN_NAMED = 8
+
+
+def lost_again_line(results: Path, wanted: Iterable[str]) -> str | None:
+    """A line naming the scenarios of `wanted` that `results` has retired as
+    EMULATOR-LOST-AGAIN (done, so a batch does not run them) and how to run
+    them again - delete their rows from the file - or None where there are
+    none. Both suites alike, so a batch never skips a scenario unsaid."""
+    latest_rows = latest(results)
+    retired = [i for i in wanted if i in latest_rows and verdict(latest_rows[i]) == EMULATOR_LOST_AGAIN]
+    if not retired:
+        return None
+    named = ", ".join(retired[:LOST_AGAIN_NAMED])
+    more = len(retired) - LOST_AGAIN_NAMED
+    return (f"batch: {len(retired)} scenario(s) retired as {EMULATOR_LOST_AGAIN}, not run again: {named}"
+            f"{f' and {more} more' if more > 0 else ''}. Find why their emulator was lost, then delete their "
+            f"rows from {results} to run them again.")
+
+
+def say_lost_again(results: Path, wanted: Iterable[str]) -> None:
+    """lost_again_line() printed, once, as a batch starts."""
+    if line := lost_again_line(results, wanted):
+        print(line)
+
+
 def restarted_verdict(starts: emulator_harness.EmulatorStarts, ended: str, notes: dict, again: bool,
                       own_error: bool = False) -> str:
     """A scenario's verdict, by both suites alike, given what `starts` (an

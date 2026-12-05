@@ -984,6 +984,40 @@ class SavedDeviceTests(unittest.TestCase):
         self.assertEqual(sorted(ran), ["b", "c"])
         self.assertEqual(sorted(sc["id"] for sc in checked), ["b", "c"])
 
+    def test_a_batch_says_which_scenarios_are_retired_as_lost_again_and_does_not_run_them(self):
+        rows = [{"id": i, "route": "sonoff>tasmota", "step": "D1", "fault": "crash", "arg": 60} for i in "ab"]
+        ran = []
+        retired = {"a": {"id": "a", "verdict": "EMULATOR-LOST-AGAIN"}}
+
+        def worker(n, todo, lock, cloud, *rest):
+            while not todo.empty():
+                ran.append(todo.get()["id"])
+        with mock.patch.object(fs, "scenarios", return_value=rows), \
+                mock.patch.object(fs.fault_verdicts, "latest", return_value=retired), \
+                mock.patch.object(fs, "LOGS"), mock.patch.object(fs, "stale_starts", return_value=[]), \
+                mock.patch.object(fs, "untrusting_starts", return_value=[]), \
+                mock.patch.object(fs, "STUB_CLOUD", True), mock.patch.object(fs, "worker", worker), \
+                mock.patch.dict(fs.os.environ, {"AUTOFLASH_EMU_STUB_WORKERS": "1"}), \
+                mock.patch.object(fs.time, "sleep"), mock.patch.object(fs, "report"), \
+                mock.patch.object(fs.scenario_times, "times", return_value={}), \
+                mock.patch("builtins.print") as printed:
+            fs.batch()
+        self.assertEqual(ran, ["b"])
+        said = [call.args[0] for call in printed.call_args_list if call.args]
+        self.assertEqual(sum("EMULATOR-LOST-AGAIN" in line and ": a." in line for line in said), 1)
+
+    def test_a_batch_refused_for_stale_saved_devices_has_said_nothing_of_retired_scenarios(self):
+        rows = [{"id": "a", "route": "sonoff>tasmota", "step": "D1", "fault": "crash", "arg": 60}]
+        retired = {"a": {"id": "a", "verdict": "EMULATOR-LOST-AGAIN"}}
+        with mock.patch.object(fs, "scenarios", return_value=rows), \
+                mock.patch.object(fs.fault_verdicts, "latest", return_value=retired), \
+                mock.patch.object(fs, "LOGS"), mock.patch.object(fs, "refuse_named_before"), \
+                mock.patch.object(fs, "stale_starts", return_value=["suite-esphome"]), \
+                mock.patch.object(fs.scenario_times, "times", return_value={}), \
+                mock.patch("builtins.print") as printed, self.assertRaises(SystemExit):
+            fs.batch()
+        self.assertFalse(printed.called)   # a batch that does not start does not announce its retired ones
+
     def numbered(self, first, stub, running=frozenset()):
         """The instances a batch's workers are given, each with whether it is a cloud one."""
         rows = [{"id": i, "route": "sonoff>tasmota", "step": "D1", "fault": "crash", "arg": 60} for i in "ab"]
