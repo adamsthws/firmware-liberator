@@ -1614,9 +1614,15 @@ class Tuner:
             return
         if row["verdict"] == "NO-INTERNET":
             return  # this computer's network, not the cloud's, nor how many at once
+        if fault_verdicts.no_information(row):
+            return  # its emulator was lost, or Docker never answered: not the cloud's doing
         with self.lock:
-            ok = row["verdict"] in fault_verdicts.DONE
-            if not ok and self.phase != "backing-off":
+            # Done is not passed where its emulator was killed for its memory cap twice (a batch
+            # takes it as done only so as not to run it into the cap again). A kill for the cap,
+            # once or twice, is always trouble, whatever the log says: a machine short of memory
+            # fails all sorts of ways, the cloud's among them.
+            ok = row["verdict"] in fault_verdicts.DONE and row["verdict"] != OOM_AGAIN
+            if not ok and self.phase != "backing-off" and row["verdict"] not in ("OOM-KILLED", OOM_AGAIN):
                 # A failure of the scenario's own - a join, a step - says
                 # nothing of how many at once the cloud allows. Nor does a
                 # download the device began and gave up: that is its network, and

@@ -1535,7 +1535,12 @@ whose stop was not finished are left. So they are after a KILL: stop each by its
 a fault on the computer's container (its network disconnects,
 pauses, kills, `pkill`, commands run in the computer) go through the same bounded
 call, and an answer that never comes is a Docker failure in a step of the scenario's
-own. A `docker` call a suite makes outside the harness's calls (the Espressif suite's
+own. A scenario that ended with a HARNESS-ERROR whose cause is Docker's or the emulator's (an answer
+that never came, an emulator never up or seen at its end, a router log unread, a slot never taken)
+says nothing of the cloud: the Espressif cloud tuner takes it, as it takes the two
+emulator verdicts (EMULATOR-RESTARTED, EMULATOR-LOST-AGAIN), for neither a pass nor trouble. A HARNESS-ERROR
+from a bug of the suite's own is counted as any failure is, and so are OOM-KILLED and OOM-CAP-TOO-LOW, whatever the log says: a
+machine short of memory fails all sorts of ways. A `docker` call a suite makes outside the harness's calls (the Espressif suite's
 `sh()`, its own `docker exec` steps) that runs out of time is judged the same way (a
 HARNESS-ERROR, not the Beken suite's ERROR); any error of the person's helper thread (a join or home Docker
 never delivered, the device switched), in both suites, ends the helper at the first and the

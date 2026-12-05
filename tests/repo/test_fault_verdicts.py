@@ -1795,15 +1795,19 @@ class RestartedVerdictTests(unittest.TestCase):
         self.assertEqual((verdict, dhcp, len(reads)), (fault_verdicts.EMULATOR_LOST_AGAIN, "asked\n", 1))
         self.assertEqual(notes["verdict_before_restart"], "HARNESS-ERROR")
 
-    def judged(self, error, as_verdict="ERROR"):
+    def judged(self, error, as_verdict="ERROR", notes=None):
         starts = containers("a")
         starts.seen()
         with tempfile.TemporaryDirectory() as tmp:
-            return fault_verdicts.judged_error(starts, "x", error, {}, Path(tmp, "results.jsonl"), as_verdict)
+            return fault_verdicts.judged_error(starts, "x", error, {} if notes is None else notes,
+                                               Path(tmp, "results.jsonl"), as_verdict)
 
-    def test_an_error_is_the_suites_verdict_unless_docker_would_not_say(self):
-        self.assertEqual(self.judged(OSError("disk")), "ERROR")
-        self.assertEqual(self.judged(emulator_harness.DockerSilent("no answer")), "HARNESS-ERROR")
+    def test_an_error_is_the_suites_verdict_unless_docker_would_not_say_which_is_noted(self):
+        for error, judged in ((OSError("disk"), "ERROR"), (emulator_harness.DockerSilent("no answer"), "HARNESS-ERROR")):
+            with self.subTest(error=error):
+                notes: dict = {}
+                self.assertEqual(self.judged(error, notes=notes), judged)
+                self.assertEqual(bool(notes.get("docker_failure")), judged == "HARNESS-ERROR")
 
     def test_a_scenario_ended_before_a_run_at_an_emulator_lost_from_outside_is_judged_restarted_at_its_end(self):
         # EmulatorStarts.before_run raised it: no bug of the suite's, and both suites end it as any scenario.
@@ -1850,6 +1854,7 @@ class RestartedVerdictTests(unittest.TestCase):
                 verdict, notes = self.judged_unseen(error, "ERROR")
                 self.assertEqual(verdict, "HARNESS-ERROR")
                 self.assertTrue(notes["emulator_never_up"])
+                self.assertTrue(notes["docker_failure"])
 
     def test_an_error_after_an_emulator_was_lost_is_still_judged_as_lost(self):
         starts = containers("a", "b")
@@ -1860,6 +1865,28 @@ class RestartedVerdictTests(unittest.TestCase):
                                                   "ERROR")
         self.assertEqual(verdict, fault_verdicts.EMULATOR_RESTARTED)
         self.assertEqual(notes["verdict_before_restart"], "ERROR")
+
+    def test_which_harness_errors_say_nothing_of_the_cloud(self):
+        no_info = fault_verdicts.no_information
+        for verdict in fault_verdicts.NO_INFORMATION:
+            self.assertTrue(no_info({"verdict": verdict}), verdict)
+        for verdict in ("OOM-KILLED", "OOM-CAP-TOO-LOW"):   # a machine short of memory fails all sorts of ways
+            self.assertFalse(no_info({"verdict": verdict}), verdict)
+        for cause in fault_verdicts.HARNESS_CAUSES:
+            self.assertTrue(no_info({"verdict": "HARNESS-ERROR", "notes": {cause: True}}), cause)
+        self.assertFalse(no_info({"verdict": "HARNESS-ERROR", "notes": {"error": "KeyError('x')"}}))
+        self.assertFalse(no_info({"verdict": "HARNESS-ERROR"}))
+        self.assertFalse(no_info({"verdict": "FAIL", "notes": {"docker_failure": True}}))
+
+    def test_a_helpers_later_docker_failure_is_in_the_notes_of_the_error_that_came_first(self):
+        starts = containers("a")
+        starts.seen()
+        error = KeyError("a bug in the helper")
+        error.helper_later_error = "DockerSilent('then Docker')"
+        notes: dict = {}
+        with tempfile.TemporaryDirectory() as tmp:
+            verdict = fault_verdicts.judged_error(starts, "x", error, notes, Path(tmp, "results.jsonl"), "ERROR")
+        self.assertEqual((verdict, notes["helper_later_error"]), ("ERROR", "DockerSilent('then Docker')"))
 
     def refused(self, cut_off=False):
         from tools.repo import batch_workers
@@ -1878,6 +1905,8 @@ class RestartedVerdictTests(unittest.TestCase):
         self.assertEqual(len(written), 1)
         self.assertIn("no slot was taken", written[0]["admission"])
         self.assertIn("Traceback", written[0]["trace"])
+        # A cause in Docker: no information on the cloud (the Espressif tuner's).
+        self.assertTrue(fault_verdicts.no_information({"verdict": "HARNESS-ERROR", "notes": written[0]}))
         self.assertIn("HARNESS-ERROR", printed.call_args.args[0])
         self.assertEqual(crew.why, "Docker has not answered for 10 minutes")
 

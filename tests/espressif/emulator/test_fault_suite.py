@@ -45,13 +45,13 @@ class TunerTests(unittest.TestCase):
     PART_WAY = "FAILED: the installer was not fully delivered\n"
     NEVER_ASKED = "Device did not connect; no firmware bytes were transferred.\n"
 
-    def finish(self, tuner, verdict, text=""):
+    def finish(self, tuner, verdict, text="", notes=None):
         with tempfile.TemporaryDirectory() as tmp:
             log = Path(tmp) / "log"
             log.write_text(text, encoding="utf-8")
             with mock.patch.object(tuner, "note"):
                 tuner.finished({"id": "c2", "route": "sonoff>tasmota", "step": "C2", "fault": "outage",
-                                "verdict": verdict}, log, tuner.changed + 1)
+                                "verdict": verdict, "notes": notes or {}}, log, tuner.changed + 1)
 
     def tuner_with_no_pause(self):
         with mock.patch.dict(fs.os.environ, {"AUTOFLASH_EMU_CLOUD_COOL_DOWN": "0", "AUTOFLASH_EMU_CLOUD_WORKERS": "6"}):
@@ -70,6 +70,35 @@ class TunerTests(unittest.TestCase):
         for _ in range(2):
             self.finish(tuner, "FAIL", self.PART_WAY + "offline in eWeLink\n")
         self.assertEqual(tuner.cool_down, 0)
+
+    def test_a_scenario_whose_emulator_was_lost_says_nothing_of_the_cloud_either_way(self):
+        # Neither a pass nor a failure of the cloud: a window of them is no window.
+        tuner = self.tuner_with_no_pause()
+        for verdict in (fs.fault_verdicts.EMULATOR_RESTARTED, fs.fault_verdicts.EMULATOR_LOST_AGAIN) * 2:
+            self.finish(tuner, verdict, self.NEVER_ASKED)
+        self.assertEqual((tuner.recent, tuner.cool_down), ([], 0))
+
+    def test_a_scenario_whose_emulator_was_killed_for_its_memory_cap_counts_as_trouble(self):
+        # A machine short of memory fails all sorts of ways: always trouble, whatever the log says
+        # (a log that names no cause of the cloud's would pass a plain failure).
+        for verdict in ("OOM-KILLED", "OOM-CAP-TOO-LOW"):
+            with self.subTest(verdict=verdict):
+                tuner = self.tuner_with_no_pause()
+                self.finish(tuner, verdict, "")
+                self.finish(tuner, verdict, "")
+                self.assertEqual(tuner.cool_down, 5)   # trouble, so the pause goes up
+
+    def test_a_harness_error_with_a_cause_in_docker_or_the_emulator_is_no_information_either(self):
+        tuner = self.tuner_with_no_pause()
+        for cause in fs.fault_verdicts.HARNESS_CAUSES:
+            self.finish(tuner, "HARNESS-ERROR", self.NEVER_ASKED, notes={cause: True})
+        self.assertEqual((tuner.recent, tuner.cool_down), ([], 0))
+
+    def test_a_harness_error_of_the_suites_own_bug_is_still_counted(self):
+        tuner = self.tuner_with_no_pause()
+        for _ in range(2):
+            self.finish(tuner, "HARNESS-ERROR", self.NEVER_ASKED, notes={"error": "KeyError('x')"})
+        self.assertEqual(tuner.cool_down, 5)
 
     def test_trouble_after_the_last_of_the_pause_is_still_noticed(self):
         tuner = self.tuner_with_no_pause()

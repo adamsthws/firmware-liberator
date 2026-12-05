@@ -962,6 +962,10 @@ def judged_error(starts: emulator_harness.EmulatorStarts, scenario_id: str, erro
     catch-alls alike."""
     _noted(error, notes)
     silent = emulator_harness.docker_failure(error)
+    if later := getattr(error, "helper_later_error", None):   # a helper's Docker failure after its first error
+        notes.setdefault("helper_later_error", later)
+    if silent:
+        notes["docker_failure"] = True
     return judged_after_restarts(starts, scenario_id, "HARNESS-ERROR" if silent else as_verdict, notes, results,
                                  own_error=not silent)[0]
 
@@ -1046,6 +1050,31 @@ NEVER_ACCEPTED = frozenset({"FAIL-UNEXPECTED", "BRICK"})
 TESTED_NOTHING = frozenset({"NOT-REACHED", "MISTIMED", "NOT-FIRED", "NO-STEP", "NO-INTERNET", "NOT-READY",
                             "HARNESS-ERROR", "ERROR", "OOM-KILLED", "OOM-CAP-TOO-LOW", EMULATOR_RESTARTED,
                             EMULATOR_LOST_AGAIN})
+# What a scenario that ended so says nothing of what the cloud allows at once
+# (the Espressif suite's tuner counts the others by whether they were done).
+# Not OOM-KILLED and OOM-CAP-TOO-LOW: a machine short of memory fails all sorts
+# of ways, the cloud's among them, so the tuner counts them as any failure.
+NO_INFORMATION = frozenset({EMULATOR_RESTARTED, EMULATOR_LOST_AGAIN})
+# The notes that say a HARNESS-ERROR row is Docker's or the emulator's doing,
+# not the scenario's or the cloud's (restarted_verdict, judged_error,
+# admitted set them): no container or no answer from Docker, so
+# nothing was learned of the device or the cloud.
+HARNESS_CAUSES = ("docker_failure", "admission", "emulator_never_up", "emulator_start_unseen",
+                  "emulator_run_never_started", "emulator_stop_unconfirmed", "dhcp_log_unread",
+                  "emulator_watch_failed", "emulator_end_unseen")
+
+
+def no_information(row: dict) -> bool:
+    """Whether a result row says nothing of what the cloud allows at once (the
+    Espressif suite's tuner takes it as neither a pass nor trouble): a
+    verdict of NO_INFORMATION, or a HARNESS-ERROR whose notes name a cause in
+    Docker or the emulator (HARNESS_CAUSES). A HARNESS-ERROR from a bug of
+    the suite's own has no such note and is judged as any failure is."""
+    said = verdict(row)
+    if said in NO_INFORMATION:
+        return True
+    notes = row.get("notes") or {}
+    return said == "HARNESS-ERROR" and any(notes.get(cause) for cause in HARNESS_CAUSES)
 
 
 def _head(said: str) -> str:
