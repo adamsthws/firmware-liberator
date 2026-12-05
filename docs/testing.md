@@ -1437,9 +1437,30 @@ tools/repo/remote_tree.py HOST prep try beken --device sonoff-basic-1gs   # a Be
     # (--first-instance N: on N, not the first free one, clear of another session's)
 tools/repo/remote_tree.py HOST run try --family espressif --emulators 4 -- \
     tools/espressif/emulator/fault_suite.py --stub-cloud --first-instance {first} batch all.txt.2
+tools/repo/remote_tree.py HOST stop try                  # a batch under way ended, whole
 tools/repo/remote_tree.py HOST fetch try                 # to captures/emulation/kept/HOST-try/
 tools/repo/remote_tree.py HOST remove try                # fetched first, then deleted there
 ```
+
+`run` and `remove` go by every process in the command's group, not only its
+shell: a stray background process in a command (`cmd &`) keeps `run` waiting,
+and `remove` refusing, until it ends or `stop` ends it. A process that
+survives `stop`'s KILL (stuck in the kernel) is said, the exit is written all
+the same (137), and `run` stops waiting for it. On a machine whose PID 1 does
+not reap orphans (a container without an init, say), the group's leader can end
+and stay a zombie that nothing collects: `run` then waits for it as if it were
+running, and `stop` cannot end it either: after its KILL it says the same
+`group N is still running: its exit is written, and run stops waiting for it`
+as for a process stuck in the kernel (it does not tell the two apart), writes the
+exit (137), and fails.
+
+A command is started as a process group of its own with `setsid`, which a machine
+that lacks it says (and starts nothing).
+
+Stop a batch with `stop`, which ends its whole process group - the command, the
+tool's runs and scripts under it - with TERM, then KILL after a minute (all
+its groups wait together); a `run` waiting for it then returns its exit, 143
+after TERM.
 
 A Beken `prep` takes the device by its kind's key, the S61 from its public
 dump when none is given; another kind starts from the flash

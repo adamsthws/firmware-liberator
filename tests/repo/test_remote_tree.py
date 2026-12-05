@@ -9,6 +9,7 @@ import hashlib
 import io
 import os
 import shutil
+import signal
 import socket
 import subprocess
 import tempfile
@@ -83,7 +84,7 @@ class SentTreeTests(unittest.TestCase):
         sent = []
 
         class Here(remote_tree.Remote):
-            def run(self, script, *args, stdin=None, check=True, capture=True, doing=""):
+            def run(self, script, *args, stdin=None, check=True, capture=True, doing="", timeout=None):
                 sent.append(script)
                 if cut_off == (len(sent) - 1, "before"):
                     raise SystemExit("cut off")
@@ -309,6 +310,26 @@ class FailureTests(unittest.TestCase):
         shown = err.getvalue().splitlines()
         self.assertEqual(shown, ["out", *(f"line {n}" for n in range(30 - remote_tree.SHOWN, 30))])
 
+    def test_a_stop_that_fails_there_says_what_it_was_stopping(self):
+        remote = remote_tree.Remote("host", None)
+        with mock.patch.object(remote, "run", side_effect=SystemExit("host: failed")) as run, \
+                self.assertRaises(SystemExit):
+            remote_tree.stop(remote, "t")
+        self.assertIn("stopping the commands of t", run.call_args.kwargs["doing"])
+
+    def test_a_stop_is_given_its_wait_and_a_margin_not_for_ever(self):
+        remote = remote_tree.Remote("host", None)
+        with mock.patch.object(remote, "run", return_value=mock.Mock(stdout=b"")) as run:
+            remote_tree.stop(remote, "t")
+        self.assertEqual(run.call_args.kwargs["timeout"], remote_tree.STOP_WAIT + remote_tree.STOP_MARGIN)
+
+    def test_a_machine_that_does_not_answer_in_time_is_said_so_and_what_it_ran_may_still_go_on(self):
+        remote = remote_tree.Remote("host", None)
+        remote.ssh = ["sh", "-c", 'exec sh -c "$1"', "ssh"]
+        with self.assertRaisesRegex(SystemExit, r"^host: stopping the commands of t: no answer in 0\.5 s; "
+                                                r"what it was doing there may still be going on$"):
+            remote.run("exec sleep 30", doing="stopping the commands of t", timeout=0.5)
+
 
 class InstanceTests(unittest.TestCase):
     def test_first_is_the_first_free_instance(self):
@@ -391,6 +412,11 @@ class InstanceTests(unittest.TestCase):
                 self.assertIn(family, remote_tree.PREP_EMULATORS)
 
 
+# The tests that run a command as a group of its own (START) need setsid and /proc.
+NEEDS_GROUPS = unittest.skipUnless(shutil.which("setsid") and os.path.isdir("/proc"),
+                                   "runs a command as a group of its own: needs setsid and /proc")
+
+
 @unittest.skipUnless(shutil.which("rsync") and shutil.which("sh"), "needs sh and rsync")
 class BackupTests(unittest.TestCase):
     """The scripts run as the other machine would, in a home of the test's own."""
@@ -442,7 +468,7 @@ class BackupTests(unittest.TestCase):
         there = self.there
 
         class Local(remote_tree.Remote):
-            def text(self, script, *args, doing=""):
+            def text(self, script, *args, doing="", timeout=None):
                 if script == "hostname":
                     return "another-machine"
                 return there(script, *args).stdout
@@ -559,15 +585,41 @@ class BackupTests(unittest.TestCase):
         self.assertNotEqual(done.returncode, 0)
         self.assertIn("stuck/file", done.stderr)
 
-    def test_a_tree_still_running_is_not_removed(self):
+    def started(self, command):
+        """A command started as `run` does: its log, and its process group's id."""
+        done = self.there(remote_tree.START, remote_tree.tree("t"), command)
+        log = Path(done.stdout.strip())
+        pid = int(Path(f"{log}.pid").read_text(encoding="utf-8"))
+        self.addCleanup(lambda: os.killpg(pid, signal.SIGKILL) if self.group_alive(pid) else None)
+        return log, pid
+
+    def test_a_machine_with_no_setsid_refuses_to_start_a_command_and_says_why(self):
         self.copied()
-        runs = self.home / "autoflash-trees/t.runs"
-        runs.mkdir()
-        (runs / "1.log.pid").write_text(str(os.getpid()), encoding="utf-8")
+        bin_dir = Path(tempfile.mkdtemp(prefix="nosetsid-"))
+        self.addCleanup(shutil.rmtree, bin_dir)
+        for tool in ("sh", "mkdir", "date", "printf", "seq", "sleep", "cat", "sed", "cut", "nohup"):
+            (bin_dir / tool).symlink_to(shutil.which(tool))
+        done = subprocess.run(["sh", "-c", remote_tree.START, "-", remote_tree.tree("t"), "true"], cwd=self.home,
+                              capture_output=True, text=True, check=False,
+                              env={"HOME": str(self.home), "PATH": str(bin_dir)})
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("setsid is not installed", done.stderr)
+        self.assertEqual(done.stdout, "")
+        self.assertFalse((self.home / f"{remote_tree.tree('t')}.runs").exists(), "nothing was started or logged")
+
+    @NEEDS_GROUPS
+    def test_a_tree_still_running_is_not_removed_but_one_whose_command_ended_is(self):
+        self.copied()
+        log, pid = self.started("sleep 300")
         done = self.there(remote_tree.REMOVE, remote_tree.tree("t"))
         self.assertNotEqual(done.returncode, 0)
         self.assertTrue((self.home / "autoflash-trees/t/captures/devices/12-34-56-ab-cd-ef/device.json").exists())
+        os.killpg(pid, signal.SIGKILL)
+        self.until(lambda: not self.group_alive(pid))
+        done = self.there(remote_tree.REMOVE, remote_tree.tree("t"))
+        self.assertEqual(done.returncode, 0, done.stderr)
 
+    @NEEDS_GROUPS
     def test_two_runs_started_together_keep_their_own_log_and_exit(self):
         self.copied()
         started = [subprocess.Popen(["sh", "-c", remote_tree.START, "-", remote_tree.tree("t"), command],
@@ -584,6 +636,213 @@ class BackupTests(unittest.TestCase):
                 time.sleep(0.1)
             self.assertEqual(log.read_text(encoding="utf-8").strip(), said)
             self.assertEqual(exit_file.read_text(encoding="utf-8").strip(), code)
+
+    @NEEDS_GROUPS
+    def test_a_run_is_a_group_of_its_own_and_stop_ends_the_whole_of_it(self):
+        # Seen: the pid kept was the shell's that started the command, so a TERM
+        # to it left the batch (its child) running.
+        self.copied()
+        child = self.home / "child.pid"
+        log, pid = self.started(f"sleep 300 & echo $! > {child}; wait")
+        self.until(lambda: child.exists() and child.read_text(encoding="utf-8").strip())
+        sleeper = int(child.read_text(encoding="utf-8"))
+        self.assertEqual(os.getpgid(pid), pid, "the recorded pid is its group's")
+        self.assertEqual(os.getpgid(sleeper), pid)
+        done = self.there(remote_tree.STOP, remote_tree.tree("t"), "10")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("stopping", done.stdout)
+        self.until(lambda: not self.group_alive(pid))
+        self.assertFalse(self.group_alive(pid), "the command's child is left running")
+        # The exit it never wrote is written: a run waiting for it returns, and its pid is no live one.
+        self.assertEqual(Path(f"{log}.exit").read_text(encoding="utf-8").strip(), "143")
+
+    @NEEDS_GROUPS
+    def test_stop_kills_a_command_that_ignores_term_and_touches_nothing_else(self):
+        self.copied()
+        bystander = subprocess.Popen(["sleep", "300"])
+        self.addCleanup(bystander.kill)
+        ready = self.home / "ready"
+        log, pid = self.started(f"trap '' TERM; touch {ready}; while :; do sleep 1; done")
+        self.until(ready.exists)   # its trap is set
+        done = self.there(remote_tree.STOP, remote_tree.tree("t"), "1")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertFalse(self.group_alive(pid))
+        self.assertEqual(Path(f"{log}.exit").read_text(encoding="utf-8").strip(), "137")
+        self.assertIsNone(bystander.poll())
+
+    @NEEDS_GROUPS
+    def test_stop_with_nothing_running_says_nothing_and_ends_well(self):
+        self.copied()
+        self.assertEqual(self.there(remote_tree.STOP, remote_tree.tree("t"), "1").returncode, 0)  # no runs folder
+        log, pid = self.started("true")
+        self.until(lambda: Path(f"{log}.exit").exists() and Path(f"{log}.exit").stat().st_size)
+        done = self.there(remote_tree.STOP, remote_tree.tree("t"), "1")
+        self.assertEqual((done.returncode, done.stdout), (0, ""))
+
+    @NEEDS_GROUPS
+    def test_a_pid_left_by_a_command_that_is_gone_is_never_signalled_though_a_group_has_it_now(self):
+        # After a reboot, or as pids come round, the pid may be a live group's again:
+        # recognised by the leader's start time, kept when the command started.
+        self.copied()
+        bystander = subprocess.Popen(["sleep", "300"], start_new_session=True)
+        self.addCleanup(bystander.kill)
+        runs = self.home / "autoflash-trees/t.runs"
+        runs.mkdir(parents=True)
+        (runs / "x.log.pid").write_text(f"{bystander.pid}\n", encoding="utf-8")
+        (runs / "x.log.start").write_text("1\n", encoding="utf-8")   # not when that one started
+        done = self.there(remote_tree.STOP, remote_tree.tree("t"), "1")
+        self.assertEqual((done.returncode, done.stdout), (0, ""))
+        self.assertIsNone(bystander.poll())
+
+    def test_a_command_started_that_recorded_no_pid_is_not_removed_under(self):
+        # START timed out waiting for its pid: what it left is not known, and the tree is not deleted under it.
+        self.copied()
+        runs = self.home / "autoflash-trees/t.runs"
+        runs.mkdir(parents=True)
+        (runs / "x.log.command").write_text("sleep 300\n", encoding="utf-8")
+        done = self.there(remote_tree.REMOVE, remote_tree.tree("t"))
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("recorded no pid", done.stderr)
+        self.assertIn("delete autoflash-trees/t.runs/x.log.command", done.stderr)
+        self.assertTrue((self.home / "autoflash-trees/t/captures/devices/12-34-56-ab-cd-ef/device.json").exists())
+
+    @NEEDS_GROUPS
+    def test_a_live_leader_with_no_start_time_kept_counts_as_running_so_remove_never_goes_under_it(self):
+        self.copied()
+        log, pid = self.started("sleep 300")
+        Path(f"{log}.start").unlink()
+        done = self.there(remote_tree.REMOVE, remote_tree.tree("t"))
+        self.assertNotEqual(done.returncode, 0)
+        self.assertTrue((self.home / "autoflash-trees/t/captures/devices/12-34-56-ab-cd-ef/device.json").exists())
+
+    @NEEDS_GROUPS
+    def test_run_waits_for_the_group_and_returns_the_exit_stop_wrote_where_the_shell_is_gone(self):
+        # Seen: `run` waited on the shell that started the batch and read no exit, answering 255
+        # as the batch was still stopping.
+        self.copied()
+        log, pid = self.started("sleep 300")
+        waiter = self.waiting_on(log)
+        self.assertIsNone(waiter.poll(), "still waiting while the group runs")
+        stopped = self.there(remote_tree.STOP, remote_tree.tree("t"), "5")
+        self.assertEqual(stopped.returncode, 0, stopped.stderr)
+        self.assertEqual(waiter.wait(30), 0)
+        self.assertEqual(Path(f"{log}.exit").read_text(encoding="utf-8").strip(), "143")
+
+    @NEEDS_GROUPS
+    def test_run_shows_the_whole_of_what_a_command_wrote_just_before_it_ended(self):
+        # The end of a large output was cut off where the follower was killed a second after the exit.
+        self.copied()
+        log, pid = self.started("echo first; sleep 1; head -c 3000000 /dev/zero | tr '\\0' x; echo last")
+        done = self.there(remote_tree.WAIT, str(log))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.until(lambda: Path(f"{log}.exit").exists())
+        self.assertEqual(done.stdout, log.read_text(encoding="utf-8"))
+        self.assertTrue(done.stdout.startswith("first\nxxx"))
+        self.assertTrue(done.stdout.endswith("xxxlast\n"))
+        self.assertGreater(len(done.stdout), 3000000)
+
+    @NEEDS_GROUPS
+    def test_what_a_command_leaves_running_after_it_ended_is_stopped_with_it(self):
+        # Its exit is written, and a member of its group lives on: the group is the command's still.
+        self.copied()
+        child = self.home / "child.pid"
+        log, pid = self.started(f"(sleep 300 & echo $! > {child}); true")
+        self.until(lambda: Path(f"{log}.exit").exists() and Path(f"{log}.exit").stat().st_size)
+        self.until(lambda: child.exists() and child.read_text(encoding="utf-8").strip())
+        self.assertTrue(self.group_alive(pid))
+        self.assertEqual(self.there(remote_tree.STOP, remote_tree.tree("t"), "5").returncode, 0)
+        self.until(lambda: not self.group_alive(pid))
+        self.assertFalse(self.group_alive(pid))
+        self.assertEqual(Path(f"{log}.exit").read_text(encoding="utf-8").strip(), "0", "its own exit stands")
+
+    @NEEDS_GROUPS
+    def test_stop_ends_all_the_groups_in_one_wait_not_one_after_another(self):
+        # Each ignores TERM and notes when it came: one wait for all means the three
+        # TERMs come together, where one group after another would space them a wait apart.
+        self.copied()
+        marks = [self.home / f"termed{i}" for i in range(3)]
+        ready = [self.home / f"ready{i}" for i in range(3)]
+        groups = [self.started(f"trap 'date +%s%N > {mark}' TERM; touch {up}; while :; do sleep 1; done")[1]
+                  for mark, up in zip(marks, ready)]
+        for up in ready:
+            self.until(up.exists)
+        wait = 4
+        done = self.there(remote_tree.STOP, remote_tree.tree("t"), str(wait))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertFalse(any(self.group_alive(pid) for pid in groups))
+        stamps = [int(mark.read_text(encoding="utf-8")) / 1e9 for mark in marks]
+        self.assertLess(max(stamps) - min(stamps), wait / 2)
+
+    @NEEDS_GROUPS
+    def test_stop_fails_and_says_which_group_it_could_not_end(self):
+        self.copied()
+        log, pid = self.started("sleep 300")
+        # Signals that end nothing (a process stuck in the kernel, as it cannot be made here).
+        done = self.there("kill() { return 0; }\n" + remote_tree.STOP, remote_tree.tree("t"), "1")
+        self.assertEqual(done.returncode, 1)
+        self.assertIn(f"group {pid} is still running", done.stderr)
+        # Its exit is written all the same, and a run waiting for it is let go (a group that
+        # survives KILL would else keep it waiting for ever).
+        self.assertEqual(Path(f"{log}.exit").read_text(encoding="utf-8").strip(), "137")
+        self.assertTrue(Path(f"{log}.survivor").exists())
+
+    @NEEDS_GROUPS
+    def test_run_stops_waiting_for_a_group_that_survived_stops_kill(self):
+        self.copied()
+        log, pid = self.started("sleep 300")
+        waiter = self.waiting_on(log)
+        self.assertIsNone(waiter.poll())
+        self.there("kill() { return 0; }\n" + remote_tree.STOP, remote_tree.tree("t"), "1")
+        try:
+            returncode = waiter.wait(30)
+        except subprocess.TimeoutExpired:
+            self.fail("the group is still there, and the wait is not")
+        self.assertEqual(returncode, 0)
+        self.assertIn("survived", waiter.stderr.read())
+
+    @staticmethod
+    def until(condition, seconds=10):
+        """Whether `condition` came true within `seconds`, tried every 0.1."""
+        for _ in range(int(seconds * 10)):
+            if condition():
+                return True
+            time.sleep(0.1)
+        return bool(condition())
+
+    def waiting_on(self, log):
+        """The WAIT script on `log` started, and seen at its loop's pause (it
+        found the group running); its Popen, which the test ends."""
+        proc = subprocess.Popen(["sh", "-c", remote_tree.WAIT, "-", str(log)], cwd=self.home, text=True,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                env={**os.environ, "HOME": str(self.home)})
+        self.addCleanup(proc.stderr.close)
+        self.addCleanup(proc.stdout.close)
+        self.addCleanup(lambda: proc.poll() is None and proc.kill())
+        self.assertTrue(self.until(lambda: self.is_waiting(proc), 60), "the wait never got to its first turn")
+        return proc
+
+    @staticmethod
+    def is_waiting(proc):
+        """Whether a `sleep` is a child of `proc`, the WAIT script's shell: it
+        is at its loop's pause. Read from /proc, with no argv of anyone's to parse."""
+        for stat in Path("/proc").glob("[0-9]*/stat"):
+            try:
+                text = stat.read_text(encoding="utf-8", errors="replace")
+            except OSError:   # the process ended meanwhile
+                continue
+            # "pid (comm) state ppid ...": comm may hold spaces and brackets, so from its last ")".
+            comm = text[text.index("(") + 1:text.rindex(")")]
+            if comm == "sleep" and int(text[text.rindex(")") + 2:].split()[1]) == proc.pid:
+                return True
+        return False
+
+    @staticmethod
+    def group_alive(pid):
+        try:
+            os.killpg(pid, 0)
+        except ProcessLookupError:
+            return False
+        return True
 
 
 @unittest.skipUnless(shutil.which("rsync"), "needs rsync")
@@ -690,7 +949,7 @@ class RemoveTests(unittest.TestCase):
         steps_real = self.real = [""]   # what BACKUPS answers: no real device's backup
 
         class There(remote_tree.Remote):
-            def text(self, script, *args, doing=""):
+            def text(self, script, *args, doing="", timeout=None):
                 if script == "hostname":
                     return "another-machine"
                 if script == remote_tree.BACKUPS:
@@ -765,7 +1024,7 @@ class ThisMachineTests(unittest.TestCase):
         calls = []
 
         class Alias(remote_tree.Remote):
-            def text(self, script, *args, doing=""):
+            def text(self, script, *args, doing="", timeout=None):
                 calls.append(script)
                 return socket.gethostname() + "\n"
 
@@ -779,7 +1038,7 @@ class UsageTests(unittest.TestCase):
     def test_each_option_the_usage_names_is_one_its_command_takes(self):
         import re
         lines = re.findall(r"(?m)^\s+tools/repo/remote_tree\.py HOST (\w+) (.*)$", remote_tree.__doc__)
-        self.assertEqual(len(lines), 6)
+        self.assertEqual(len(lines), 7)
         for command, rest in lines:
             out = io.StringIO()
             with self.subTest(command=command), contextlib.redirect_stdout(out), self.assertRaises(SystemExit):

@@ -386,6 +386,22 @@ class LocalApiTests(unittest.TestCase):
             time.sleep(0.1)
         self.assertEqual(self.asked(), ["inspect emu-3", "wait emu-3", "rm -f emu-3-api"])
 
+    @unittest.skipIf(shutil.which("setsid") is None or shutil.which("ps") is None, "no setsid or ps")
+    def test_its_watcher_is_in_a_process_group_of_its_own_so_a_run_waiting_for_the_scripts_is_not_kept(self):
+        # remote_tree.py's `run` waits for the whole group of the command; the emulator, and
+        # so the watcher, outlives it.
+        theirs, mine = self.tmp / "theirs", self.tmp / "mine"
+        (self.tmp / "bin" / "docker").write_text(
+            '#!/bin/sh\necho "$*" >> %s\ncase "$1" in wait) ps -o pgid= -p $$ | tr -d " " > %s ;; esac\n'
+            % (self.calls, theirs), encoding="utf-8")
+        done = bash(f'local_api_goes_with emu-3 emu-3-api; ps -o pgid= -p $$ | tr -d " " > "{mine}"', self.env)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        for _ in range(100):
+            if theirs.exists() and theirs.read_text(encoding="utf-8").strip():
+                break
+            time.sleep(0.1)
+        self.assertNotEqual(theirs.read_text(encoding="utf-8").strip(), mine.read_text(encoding="utf-8").strip())
+
 
 @unittest.skipIf(shutil.which("bash") is None or shutil.which("git") is None, "no bash or git")
 class FetchPublishedTests(unittest.TestCase):

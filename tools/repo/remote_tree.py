@@ -9,6 +9,7 @@ nor the only good copy of a device's backup lost.
     tools/repo/remote_tree.py HOST devices NAME --from DIR MAC...
     tools/repo/remote_tree.py HOST prep NAME espressif|beken [--device MAC|KEY] [--first-instance N] [--again]
     tools/repo/remote_tree.py HOST run NAME [--emulators N --family F] [--detach] -- COMMAND...
+    tools/repo/remote_tree.py HOST stop NAME
     tools/repo/remote_tree.py HOST fetch NAME
     tools/repo/remote_tree.py HOST remove NAME [--no-fetch]
 
@@ -30,6 +31,12 @@ for each device (again after --again), on the first free emulator instance or N,
 others are kept clear of. `run` starts COMMAND in the tree, `{first}` in it
 the first of N free emulator instances (emulator_instances), and waits for
 it unless --detach; its output is in ~/autoflash-trees/NAME.runs/ there.
+`stop` ends what `run` started there: TERM to its whole process group (the
+command and all it runs), then KILL to what is left after a minute. Docker's
+containers are not in the group: stop ends no emulator itself. A command that
+starts some ends them when it is told TERM, or they are left, to stop by their
+exact names. Never `docker stop` a batch's emulators under it.
+
 `fetch` copies back to captures/emulation/kept/HOST-NAME/ (scenario_times.KEPT),
 in the main checkout's captures/ when run from a linked worktree, what the
 runs left worth keeping, laid out as the tree's captures/emulation/ (FETCHED:
@@ -243,11 +250,33 @@ git -C "$tree" fetch -q origin "+refs/tags/*:refs/tags/*"
 git -C "$tree" checkout -q -f --detach "$commit"
 """
 
+# Shell, for the scripts below: starttime PID, the start time of process PID
+# (field 22 of /proc/PID/stat, counted from where the command's name ends: it
+# may hold spaces); and running LOG, whether the command whose log is LOG is
+# still running - its process group (START) alive, and, where its leader is
+# still there, the leader the one that started (its start time kept in
+# LOG.start; a live leader with none kept counts as the command's): a pid left
+# by a command that is gone may be another process's now, after a reboot or as
+# pids come round. Members of the group that outlive the leader are the
+# command's still, as a pid in use as a group is never given to another
+# process. A zombie leader (its parent not yet reaped it) keeps its group
+# running until it is. Needs /proc, as the machines the suites run on have.
+RUNNING = r"""starttime() { sed 's/.*) //' "/proc/$1/stat" 2>/dev/null | cut -d' ' -f20; }
+running() {
+    leader=$(cat "$1.pid" 2>/dev/null) && [ -n "$leader" ] || return 1
+    if [ -d "/proc/$leader" ] && [ -s "$1.start" ]; then
+        [ "$(starttime "$leader")" = "$(cat "$1.start")" ] || return 1
+    fi
+    if [ ! -s "$1.start" ] && kill -s 0 "$leader" 2>/dev/null; then return 0; fi   # no start time kept: the pid alone
+    kill -s 0 -- "-$leader" 2>/dev/null
+}
+"""
+
+
 # Run there: tree $1 deleted, and its ref in the repository the trees share.
 # The ref gone, its commits are left to git gc, run when enough has gathered
 # (--auto), as git itself would. Fails where anything is left.
-REMOVE = r"""set -u
-tree=$1 repo=${1%/*}/.repo.git
+REMOVE = "set -u\n" + RUNNING + r"""tree=$1 repo=${1%/*}/.repo.git
 rm -rf "${tree%/*}/.${tree##*/}.new"  # a clone a send was cut off making (CHECKOUT)
 unref() {
     [ -d "$repo" ] || return 0
@@ -256,8 +285,16 @@ unref() {
 }
 [ -d "$tree" ] || { echo "no $tree"; unref; exit 0; }
 for pid in "$tree".runs/*.pid; do
-    if [ -f "$pid" ] && kill -0 "$(cat "$pid")" 2>/dev/null; then
+    if [ -f "$pid" ] && running "${pid%.pid}"; then
         echo "$tree is still running $(cat "$pid") (${pid%.pid}): stop it first" >&2; exit 1
+    fi
+done
+# A command START began and could not record (it wrote no pid in time): left running, unknown.
+for command in "$tree".runs/*.command; do
+    if [ -f "$command" ] && [ ! -s "${command%.command}.pid" ]; then
+        echo "$tree: ${command%.command} was started and recorded no pid: find what it left, and delete $command" \
+            "(it may still have started) to clear this, then remove again" >&2
+        exit 1
     fi
 done
 find "$tree" -xdev \( -type f -o -type l \) -delete 2>/dev/null
@@ -353,19 +390,103 @@ echo "$dst from $src (backup linked)"
 
 
 # Run there: command $2 started in tree $1, apart from the ssh connection;
-# prints its log's path, with the command, its pid and its exit status
-# beside it. The log is named for when it started and by this shell's pid,
-# as two runs started in the same second (a prep of each family, say) must
-# not write one log, nor read each other's exit.
+# prints its log's path, with the command, its pid, its start time and its
+# exit status beside it. It runs as a process group of its own: setsid makes
+# the shell that runs it a session leader whatever it was started from, so the
+# $$ it writes to the pid file is its group's id, which STOP signals, where a
+# signal to the shell that started it would leave the command running. The log
+# is named for when it started and by this shell's pid, as two runs started in
+# the same second (a prep of each family, say) must not write one log, nor
+# read each other's exit.
 START = r"""set -eu
+# Without setsid the command would share this shell's group, which stop
+# could not end without ending the shell: refused here, before anything is started.
+command -v setsid >/dev/null 2>&1 || {
+    echo "setsid is not installed here: a command cannot be started as a process group of its own," \
+        "which stop ends. Install it (util-linux), or run the command on a machine that has it" >&2
+    exit 1
+}
 cd "$1"; runs=$HOME/$1.runs; mkdir -p "$runs"
 log=$runs/$(date +%Y%m%dT%H%M%S)-$$.log
 printf '%s\n' "$2" > "$log.command"
 export PYTHONUNBUFFERED=1  # the log followed as it is written
-nohup sh -c "$2; echo \$? > '$log.exit'" > "$log" 2>&1 < /dev/null &
-echo $! > "$log.pid"; echo "$log"
+# The start time first, then the pid, which says the command is under way.
+setsid nohup sh -c "sed 's/.*) //' /proc/\$\$/stat | cut -d' ' -f20 > '$log.start'; \
+echo \$\$ > '$log.pid'; $2; echo \$? > '$log.exit'" > "$log" 2>&1 < /dev/null &
+for _ in $(seq 100); do [ -s "$log.pid" ] && break; sleep 0.1; done
+[ -s "$log.pid" ] || {
+    echo "the command wrote no pid in 10 seconds: it may still start, and stop cannot end it, which" \
+        "knows a command by its pid: find it with ps and end it yourself, then delete $log.command" >&2
+    exit 1
+}
+echo "$log"
 """
 
+
+# Run there: every command started in tree $1 and still running ended - TERM
+# to the whole process group of each (the command and what it runs), then, all waiting
+# together for up to $2 seconds, KILL to what is left - and nothing else
+# touched. A command ended has its exit written (143 after TERM, 137 after
+# KILL) where it wrote none, so that `run` waiting for it returns; so has one
+# whose group a member survived KILL (LOG.survivor marks it, which WAIT gives up
+# at). Fails, saying which, where a group is left.
+STOP = "set -u\n" + RUNNING + r"""runs=$HOME/$1.runs; left=0; live=""
+for pidfile in "$runs"/*.pid; do
+    [ -f "$pidfile" ] || continue
+    log=${pidfile%.pid}; running "$log" || continue
+    echo "stopping $log (group $(cat "$pidfile"))"
+    kill -s TERM -- "-$(cat "$pidfile")" 2>/dev/null || :
+    live="$live $log"
+done
+for _ in $(seq "$2"); do
+    still=""
+    for log in $live; do ! running "$log" || still="$still $log"; done
+    [ -n "$still" ] || break
+    sleep 1
+done
+for log in $live; do
+    code=143
+    if running "$log"; then
+        pid=$(cat "$log.pid"); code=137
+        kill -s KILL -- "-$pid" 2>/dev/null || :; sleep 1
+        # A member that survives KILL (stuck in the kernel) must not keep a `run` waiting for
+        # ever: its exit is written all the same, with a mark WAIT gives up at.
+        ! running "$log" || { echo "group $pid is still running: its exit is written, and run stops waiting for it" >&2
+                              : > "$log.survivor"; left=1; }
+    fi
+    [ -s "$log.exit" ] || echo "$code" > "$log.exit"
+done
+exit "$left"
+"""
+
+# Run there: `run` waiting for the command whose log is $1: its output shown
+# as it is written (once a second), until its process group is gone (not only the shell that
+# started it: STOP ends the group, and a batch it was running may outlive its
+# shell), then, for at most 10 seconds, until its exit is written (by the
+# command's shell, or by STOP where it ended it). It has no bound of its own,
+# by design: `run` is waited for as long as the command runs - and as long as
+# any process of its group does, a stray background one (`cmd &`) included -
+# unless STOP reported a member surviving KILL, which it gives up at.
+WAIT = "set -u\n" + RUNNING + r"""log=$1; shown=0
+# What the log holds beyond what was shown, shown, up to the size seen now: the
+# whole of it, whatever was written just before the command ended.
+show() {
+    size=$(wc -c < "$log")
+    [ "$size" -gt "$shown" ] || return 0
+    tail -c +$((shown + 1)) "$log" | head -c $((size - shown))
+    shown=$size
+}
+while running "$log" && [ ! -e "$log.survivor" ]; do show; sleep 1; done
+[ ! -e "$log.survivor" ] || echo "a process of the command's group survived stop's KILL: no longer waited for" >&2
+for _ in $(seq 100); do [ -s "$log.exit" ] && break; sleep 0.1; done
+show
+exit 0
+"""
+
+# How many seconds a command ended with TERM has to stop before it is killed.
+STOP_WAIT = 60
+# How many seconds more stop's ssh call is given, for the KILL and the machine's own answer.
+STOP_MARGIN = 30
 
 # How many of the last lines a command that failed there printed are shown.
 SHOWN = 20
@@ -393,13 +514,19 @@ class Remote:
         self.rsh = shlex.join(self.ssh[:-1])
 
     def run(self, script: str, *args: str, stdin: bytes | None = None, check: bool = True,
-            capture: bool = True, doing: str = "") -> subprocess.CompletedProcess:
+            capture: bool = True, doing: str = "", timeout: float | None = None) -> subprocess.CompletedProcess:
         """`script` run by sh in the home folder there, with `args` as $1...
         (`stdin` given, it reads that instead of the script's text). Where it
         fails (`check`), the end of what it printed is shown, and what it was
-        `doing`."""
+        `doing`. With a `timeout`, a machine that does not answer in time is
+        an error saying so: what ran there is then not known to have ended."""
         command = f"sh -c {shlex.quote(script)} - {shlex.join(args)}" if args else f"sh -c {shlex.quote(script)}"
-        done = subprocess.run([*self.ssh, command], input=stdin, capture_output=capture, check=False)
+        try:
+            done = subprocess.run([*self.ssh, command], input=stdin, capture_output=capture, check=False,
+                                  timeout=timeout)
+        except subprocess.TimeoutExpired:
+            raise SystemExit(f"{self.host}: {doing + ': ' if doing else ''}no answer in {timeout:g} s; what it "
+                             "was doing there may still be going on") from None
         if check and done.returncode:
             for said in (done.stdout, done.stderr):
                 lines = (said or b"").decode(errors="replace").splitlines()
@@ -407,8 +534,8 @@ class Remote:
             raise SystemExit(f"{self.host}: {doing + ': ' if doing else ''}failed ({done.returncode})")
         return done
 
-    def text(self, script: str, *args: str, doing: str = "") -> str:
-        return self.run(script, *args, doing=doing).stdout.decode()
+    def text(self, script: str, *args: str, doing: str = "", timeout: float | None = None) -> str:
+        return self.run(script, *args, doing=doing, timeout=timeout).stdout.decode()
 
 
 def git(*args: str) -> str:
@@ -466,9 +593,16 @@ def run(remote: Remote, name: str, line: str, detach: bool) -> int:
     print(f"{remote.host}: {line}\n  output: {started}", flush=True)
     if detach:
         return 0
-    remote.run('tail -n +1 --pid="$(cat "$1.pid")" -f "$1"', started, capture=False, check=False)
+    remote.run(WAIT, started, capture=False, check=False)
     code = remote.text('cat "$1.exit" 2>/dev/null || echo 255', started).strip()
     return int(code) if code.isdigit() else 255
+
+
+def stop(remote: Remote, name: str) -> None:
+    """Every command run started in the tree ended, whole (STOP)."""
+    print(remote.text(STOP, tree(name), str(STOP_WAIT), doing=f"stopping the commands of {name}",
+                      timeout=STOP_WAIT + STOP_MARGIN).strip()
+          or f"{remote.host}: nothing of {name} running")
 
 
 def captures() -> Path:
@@ -569,6 +703,10 @@ def main(argv: list[str] | None = None) -> int:
                      help="what {first} is, not the first free instance from "
                           f"{emulator_instances.FIRST_SHARED} on")
     one.add_argument("--detach", action="store_true", help="started, not waited for")
+    one = commands.add_parser("stop", help="the tree's running commands ended: TERM to each one's process "
+                                           "group, then KILL (Docker's containers are not in the group: a command "
+                                           "that starts some ends them when told TERM)")
+    one.add_argument("name")
     one = commands.add_parser("fetch", help="the results brought back")
     one.add_argument("name")
     one = commands.add_parser("remove", help="the tree fetched, then deleted, unless it holds a real "
@@ -611,6 +749,8 @@ def main(argv: list[str] | None = None) -> int:
             first = args.first_instance
         command = first_instance(cmd, first)
         return run(remote, args.name, shlex.join(command), args.detach)
+    elif args.command == "stop":
+        stop(remote, args.name)
     elif args.command == "fetch":
         fetch(remote, args.name)
     elif args.command == "remove":

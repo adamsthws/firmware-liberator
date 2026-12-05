@@ -241,9 +241,14 @@ local_api_stop() {
 # local_api_goes_with CONTAINER NAME - the API NAME gone once CONTAINER stops,
 # by a watcher of its own: the container outlives the script that started it
 # (exec'd, or in the background). One never started is waited for two minutes.
+# The watcher is in a process group of its own (setsid, where there is one), so
+# that what waits for the script's group - remote_tree.py's `run` - is not kept
+# waiting for the emulator to stop.
 local_api_goes_with() {
+    local own_group=()
+    ! command -v setsid >/dev/null 2>&1 || own_group=(setsid)  # portable-shell: ok - where there is one
     # shellcheck disable=SC2016  # expanded by the watcher's own shell, from its arguments
-    nohup sh -c 'n=0; until docker inspect "$1" >/dev/null 2>&1 || [ $((n += 1)) -gt 120 ]; do sleep 1; done
+    nohup ${own_group[@]+"${own_group[@]}"} sh -c 'n=0; until docker inspect "$1" >/dev/null 2>&1 || [ $((n += 1)) -gt 120 ]; do sleep 1; done
                  docker wait "$1" >/dev/null 2>&1; docker rm -f "$2" >/dev/null 2>&1' _ "$1" "$2" >/dev/null 2>&1 &
 }
 
@@ -261,8 +266,10 @@ emulator_stats_manual() {
 # FILE, removed then), by a watcher of its own, as local_api_goes_with: the
 # container outlives the script that started it (exec'd, or in the background).
 emulator_stats_after() {
+    local own_group=()   # as local_api_goes_with's watcher: a group of its own
+    ! command -v setsid >/dev/null 2>&1 || own_group=(setsid)  # portable-shell: ok - where there is one
     # shellcheck disable=SC2016  # expanded by the watcher's own shell, from its arguments
-    nohup sh -c 'script=$1 state=$2 n=0; shift 2
+    nohup ${own_group[@]+"${own_group[@]}"} sh -c 'script=$1 state=$2 n=0; shift 2
                  if [ "$1" = --cidfile ]; then
                      until [ -s "$2" ] || [ $((n += 1)) -gt 120 ]; do sleep 1; done
                      cid=$(cat "$2" 2>/dev/null); rm -f "$2"; set -- "$cid"
