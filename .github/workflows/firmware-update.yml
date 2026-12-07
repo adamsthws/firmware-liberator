@@ -228,7 +228,8 @@ jobs:
         id: unit
         continue-on-error: true
         run: |
-          PYTHONUNBUFFERED=1 .venv/bin/python -m unittest discover -b -s tests > unit.txt 2>&1
+          python3 tools/repo/install_beadwork.py > unit.txt 2>&1   # the pinned bw, whose sync they try
+          PYTHONUNBUFFERED=1 .venv/bin/python -m unittest discover -b -s tests >> unit.txt 2>&1
       - name: OpenBeken's scenarios on the S61 in the Beken emulator
         if: steps.branch.outputs.made != 'yes' && steps.update.outputs.changed == 'yes' && env.OPENBEKEN != ''
         id: openbeken

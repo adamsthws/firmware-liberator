@@ -91,7 +91,54 @@ class RequiredCheckTests(unittest.TestCase):
                                                             text) if ref != "main")
             with self.subTest(workflow=path.name):
                 self.assertLessEqual(required, started)
-        self.assertEqual(makers, {"dependabot-merge.yml", "firmware-update.yml", "sponsor-badge.yml"})
+        self.assertEqual(makers, {"beadwork-update.yml", "dependabot-merge.yml", "firmware-update.yml", "sponsor-badge.yml"})
+
+
+class BwUpdateTests(unittest.TestCase):
+    """The weekly move of the pinned bw is a pull request a maintainer merges."""
+
+    def setUp(self):
+        self.text = workflow("beadwork-update.yml")
+
+    def test_it_is_never_merged_by_a_workflow(self):
+        self.assertNotIn("gh pr merge", self.text)
+        self.assertNotIn("beadwork-update", workflow("dependabot-merge.yml"))
+
+    def test_only_a_changed_pin_makes_one(self):
+        self.assertIn("install_beadwork.py --update", self.text)
+        self.assertIn("if git diff --quiet -- tools/repo/beadwork-pin.json; then\n              exit 0", self.text)
+        self.assertIn("if: steps.pin.outputs.version != ''", self.text)
+
+    def test_a_release_turned_down_is_not_offered_again_each_week(self):
+        # Its pull request closed unmerged: by that, not by its branch being
+        # there, which a run that failed between push and pull request leaves too.
+        turned_down = self.text.index('gh pr list -R "$GITHUB_REPOSITORY" --state closed --head "$branch"')
+        self.assertIn("select(.mergedAt == null)", self.text[turned_down:turned_down + 250])
+        self.assertIn("exit 0", self.text[turned_down:self.text.index("git ls-remote")])
+
+    def test_only_this_repositorys_pull_requests_count(self):
+        # --head matches a fork's branch of the same name too.
+        for state in ("open", "closed"):
+            listed = self.text.index(f'gh pr list -R "$GITHUB_REPOSITORY" --state {state} --head "$branch"')
+            self.assertIn("select(.isCrossRepository | not)", self.text[listed:listed + 250], state)
+
+    def test_a_branch_pushed_without_its_pull_request_gets_one(self):
+        # Pushed only where the branch is not there (pushing to it again would
+        # be refused); the pull request made either way.
+        there = self.text.index('if ! git ls-remote --exit-code --heads origin "refs/heads/$branch"')
+        pushed = self.text.index('git push -q origin "$branch"')
+        self.assertLess(there, pushed)
+        self.assertLess(pushed, self.text.index("\n          fi\n", there))
+        self.assertLess(self.text.index("\n          fi\n", there), self.text.index("gh pr create"))
+
+    def test_gh_is_told_which_repository(self):
+        for line in re.findall(r"gh (?:pr|workflow) [^\n]*", self.text):
+            self.assertIn('-R "$GITHUB_REPOSITORY"', line)
+
+    def test_the_unit_tests_that_check_it_run_the_bw_it_pins(self):
+        for name in ("emulator-check.yml", "firmware-update.yml"):
+            text = workflow(name)
+            self.assertEqual(text.count("python3 tools/repo/install_beadwork.py"), text.count("unittest discover"), name)
 
 class MonthlyDryRunTests(unittest.TestCase):
     MONTHLY = "github.event.schedule == '0 6 1 * *'"

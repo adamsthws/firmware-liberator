@@ -1,0 +1,19 @@
+{
+  "version": "0.13.3",
+  "sha256": {
+    "beadwork_0.13.3_darwin_amd64.tar.gz": "aba19468e7a653365e310bfdf5c3d240c4b27d38d2983b6400dff4e7201e56c6",
+    "beadwork_0.13.3_darwin_arm64.tar.gz": "a2bd92ff18e441810225b463f0879d737d0f0625342c2a5897a504e567f99892",
+    "beadwork_0.13.3_linux_amd64.tar.gz": "76d890f5cbdf4a442e5cf89d5d54bfa944d96281e4614f1545d5e61edeff6c08",
+    "beadwork_0.13.3_linux_arm64.tar.gz": "6136804dc50bf5777374297cf3dac5870d2ffdcb39ed35b70e5e7bcdb264d644",
+    "beadwork_0.13.3_windows_amd64.zip": "f70339af40c54432f8f3a8e0696fa9b7e11c9b3594e2c2733a9aa6d33b47ccfc",
+    "beadwork_0.13.3_windows_arm64.zip": "4eee455c68290ae3704a0cba8726080e34f07802279d179573446ed745d5ce9e"
+  },
+  "binary_sha256": {
+    "beadwork_0.13.3_darwin_amd64.tar.gz": "030bc87be10b8850a73efb795a37a20c2c0f9b30702dafa307f5f9eb71ebd5c6",
+    "beadwork_0.13.3_darwin_arm64.tar.gz": "79cb7da540e3c5c420525a0c0dc16d9ccb891ca8aacc1145e5415eb1328338d4",
+    "beadwork_0.13.3_linux_amd64.tar.gz": "9c9233f5bf644afc5addfc196dc851d5e858e553371b069759d0d7a10e1cf0d3",
+    "beadwork_0.13.3_linux_arm64.tar.gz": "29a67fe2f4d3565e77444760f6ebb57179b085b2dde332def246460c8ece247f",
+    "beadwork_0.13.3_windows_amd64.zip": "571dd85950a3be814f097b22e5f1b5bb5bdeeac57f56dae72ee963aec9753802",
+    "beadwork_0.13.3_windows_arm64.zip": "01d374d98444096d0cc7783bce4d0b9f0e3ecce03cdd6b5b23c9ce1a5b01decc"
+  }
+}

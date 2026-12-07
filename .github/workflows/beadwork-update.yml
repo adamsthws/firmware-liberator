@@ -1,0 +1,99 @@
+# Moves the bw (beadwork) this repository pins, tools/repo/beadwork-pin.json, to its
+# newest release once that has been out install_beadwork.py's SETTLE_DAYS: a pull
+# request with the new version and the SHA-256 of each of its files
+# (tools/repo/install_beadwork.py --update), whose checks run the sync's tests on it
+# (docs/technical-details.md#the-issue-tracker-bw). A maintainer reviews and
+# merges it: never this workflow, nor dependabot-merge.yml, which merges
+# Dependabot's alone. Weekly, or by hand.
+name: bw update
+
+on:
+  schedule:
+    - cron: "0 6 * * 1"   # Mondays, 06:00 UTC
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: beadwork-update
+
+jobs:
+  update:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write        # push the branch
+      pull-requests: write   # open the pull request
+      actions: write         # start the checks on it
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GITHUB_TOKEN: ${{ github.token }}   # GitHub's API, read for bw's releases
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The newest settled release
+        id: pin
+        run: |
+          python3 tools/repo/install_beadwork.py --update
+          if git diff --quiet -- tools/repo/beadwork-pin.json; then
+              exit 0
+          fi
+          version=$(python3 -c 'import json; print(json.load(open("tools/repo/beadwork-pin.json"))["version"])')
+          old=$(git show HEAD:tools/repo/beadwork-pin.json | python3 -c 'import json, sys; print(json.load(sys.stdin)["version"])')
+          # Release numbers only: they name a branch and go into commands below.
+          for each in "$version" "$old"; do
+              if ! [[ "$each" =~ ^[0-9]+(\.[0-9]+){1,3}$ ]]; then
+                  echo "::error::$each is not a release number"; exit 1
+              fi
+          done
+          { echo "version=$version"; echo "old=$old"; } >> "$GITHUB_OUTPUT"
+      - name: The pull request
+        if: steps.pin.outputs.version != ''
+        env:
+          VERSION: ${{ steps.pin.outputs.version }}
+          OLD: ${{ steps.pin.outputs.old }}
+        run: |
+          branch="beadwork-update/$VERSION"
+          # This repository's own pull requests from the branch: --head matches
+          # a fork's branch of the same name too.
+          if [ -n "$(gh pr list -R "$GITHUB_REPOSITORY" --state open --head "$branch" --json number,isCrossRepository \
+                  --jq '.[] | select(.isCrossRepository | not) | .number')" ]; then
+              echo "A pull request for $branch is open already."
+              exit 0
+          fi
+          # Its pull request closed unmerged: this release was turned down,
+          # and is not offered again unless that pull request is reopened.
+          if [ -n "$(gh pr list -R "$GITHUB_REPOSITORY" --state closed --head "$branch" \
+                  --json number,mergedAt,isCrossRepository \
+                  --jq '.[] | select(.isCrossRepository | not) | select(.mergedAt == null) | .number')" ]; then
+              echo "::notice::The pull request for $branch was closed unmerged: bw $VERSION is not offered again."
+              exit 0
+          fi
+          title="bw $VERSION, in place of $OLD"
+          # The branch, pushed where it is not there yet. Where it is, with no
+          # pull request, the run that pushed it failed before making one,
+          # which is made from it now.
+          if ! git ls-remote --exit-code --heads origin "refs/heads/$branch" >/dev/null; then
+              git config user.name "github-actions[bot]"
+              git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+              git switch -c "$branch"
+              git add tools/repo/beadwork-pin.json
+              git commit -q -m "$title" -m "Made by the beadwork-update workflow: tools/repo/install_beadwork.py --update."
+              python3 tools/repo/leak_scan.py range origin/main..HEAD
+              gh auth setup-git   # the checkout keeps no credentials
+              git push -q origin "$branch"
+          fi
+          {
+            echo "Made by the [beadwork-update workflow]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID): bw $VERSION, in place of $OLD. Never merged by a workflow."
+            echo
+            echo "- [ ] Read [what changed](https://github.com/jallum/beadwork/blob/v$VERSION/CHANGELOG.md) ([the code](https://github.com/jallum/beadwork/compare/v$OLD...v$VERSION)), above all in \`bw sync\`: how it fetches, merges and pushes. \`tools/repo/beadwork_sync.sh\` relies on bw pushing with the git program; the unit tests' tripwire (\`tests/repo/test_beadwork_sync.py\`) fails where it no longer does."
+            echo "- [ ] Where the issues' layout changed (an upgrade step in the changelog), run \`bw upgrade repo\` once this is merged, then \`bw sync\`."
+            echo "- [ ] Close the issue bw may have opened to upgrade itself (label \`beadwork-upgrade\`): this is that upgrade."
+          } > "$RUNNER_TEMP/body.md"
+          gh pr create -R "$GITHUB_REPOSITORY" --base main --head "$branch" --title "$title" --body-file "$RUNNER_TEMP/body.md"
+          # A pull request opened with this workflow's token starts no workflow
+          # (GitHub's rule), so the checks main requires are started on its branch.
+          for workflow in lint.yml leak-scan.yml emulator-check.yml website.yml; do
+              gh workflow run -R "$GITHUB_REPOSITORY" "$workflow" --ref "$branch"
+          done
