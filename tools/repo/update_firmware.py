@@ -383,6 +383,10 @@ def command_check(_args: argparse.Namespace) -> int:
 
 # -- What a newer pin makes due -------------------------------------------------
 
+# Something new a pinned release brings, which the repository takes up. A
+# workaround that a fix upstream lets you drop has a check in
+# tools/repo/upstream_integration/ instead.
+
 # The first ESPHome with friendly_name_separator (esphome/esphome#22163); an
 # older one refuses the option.
 FRIENDLY_NAME_SEPARATOR_FROM = "2026.12.0"

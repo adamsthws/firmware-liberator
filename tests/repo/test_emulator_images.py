@@ -15,11 +15,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from tools.repo.emulator_images import EMULATORS, upstream_pin
+
 ROOT = Path(__file__).resolve().parents[2]
-# Each image's own folder: its image.sh, its Dockerfile named after it, its
-# pin (UPSTREAM) and its patches. bekensim's is the ESP8266 emulator's and the
-# Beken emulator's, so it is kept apart from both families.
-EMULATORS = {"espressif": ROOT / "tools/espressif/emulator", "bekensim": ROOT / "tools/bekensim"}
 # The Beken emulator's own folder, which builds no image of its own.
 BEKEN = ROOT / "tools/beken/emulator"
 # The ESP8266 emulator's script, which runs bekensim's image.
@@ -39,22 +37,14 @@ def image_sh(folder: Path, *args: str) -> str:
                           text=True).stdout.strip()
 
 
-def upstream(folder: Path) -> dict[str, str]:
-    path = folder / "UPSTREAM"
-    if not path.is_file():
-        return {}
-    return dict(line.split(" ", 1) for line in path.read_text(encoding="utf-8").splitlines()
-                if line and not line.startswith("#"))
-
-
 @unittest.skipUnless(shutil.which("bash") and shutil.which("sha256sum"), "needs bash and sha256sum")
 class NextImageTests(unittest.TestCase):
     def test_each_upstream_pin_is_in_the_one_form(self):
         """repo, commit, archive and sha256 in UPSTREAM, and nowhere else."""
         for family, folder in EMULATORS.items():
             with self.subTest(family=family):
-                self.assertEqual(tuple(upstream(folder)), PIN_FIELDS, "UPSTREAM: image.sh pin writes it")
-                self.assertRegex(upstream(folder)["commit"], r"^[0-9a-f]{40}$")
+                self.assertEqual(tuple(upstream_pin(folder)), PIN_FIELDS, "UPSTREAM: image.sh pin writes it")
+                self.assertRegex(upstream_pin(folder)["commit"], r"^[0-9a-f]{40}$")
         dockerfile = (EMULATORS["espressif"] / "emu.Dockerfile").read_text(encoding="utf-8")
         self.assertNotRegex(dockerfile, r"(?m)^ARG QEMU_SOURCE_SHA256=", "pinned twice: UPSTREAM is the pin")
 
@@ -63,7 +53,7 @@ class NextImageTests(unittest.TestCase):
         for family, folder in EMULATORS.items():
             with self.subTest(family=family):
                 release = image_sh(folder, "release")
-                pin = upstream(EMULATORS[family])
+                pin = upstream_pin(EMULATORS[family])
                 archive = pin.get("archive", "qemu-")
                 self.assertRegex(release, rf"^emulator-source-{re.escape(archive.split('-')[0])}-[0-9a-f]{{7}}$")
 
@@ -271,13 +261,13 @@ class PinHelperTests(unittest.TestCase):
 
     def test_the_espressif_pin_moves_into_upstream(self):
         """From emu.Dockerfile the first time, and from UPSTREAM after."""
-        pinned = ("UPSTREAM",) if upstream(EMULATORS["espressif"]) else ()
+        pinned = ("UPSTREAM",) if upstream_pin(EMULATORS["espressif"]) else ()
         folder = self.copy("espressif", ("image.sh", "emu.Dockerfile", "patches", "container", *pinned))
         before = image_sh(folder, "tag")
         archive = folder.parent / "qemu-lcgamboa-1234567.tar.xz"
         archive.write_bytes(b"a made-up archive")
         image_sh(folder, "pin", str(archive), "1234567" + "0" * 33)
-        pin = upstream(folder)
+        pin = upstream_pin(folder)
         self.assertEqual(tuple(pin), PIN_FIELDS)
         self.assertEqual((pin["archive"], pin["commit"][:7]), (archive.name, "1234567"))
         self.assertNotRegex((folder / "emu.Dockerfile").read_text(encoding="utf-8"), r"(?m)^ARG QEMU_SOURCE_SHA256=")
