@@ -11,7 +11,8 @@ This folder holds what runs bw here:
 
 - `install.py` installs the release `pin.json` pins;
 - `sync.sh` is `bw sync`, and `no-push/git` the `git` it gives bw;
-- `claude_hooks.py` is Claude Code's hooks for bw.
+- `claude_hooks.py` is Claude Code's hooks for bw;
+- `rules.py` checks an issue's type and labels against `rules.json`.
 
 ## Installing and running it
 
@@ -24,11 +25,12 @@ python3 tools/repo/beadwork/install.py
 
 Run it as `tools/repo/bin/bw`, the one program in that folder, so it can go on
 your PATH alone; Claude Code's sessions get it there from the `SessionStart`
-hook in `.claude/settings.json`. It is bw, but for two commands. `bw sync` runs
-`sync.sh` (below), and `bw upgrade` is refused: each week
+hook in `.claude/settings.json`. It is bw, but for `bw sync`, `bw upgrade` and
+the checks in [Writing an issue](#writing-an-issue). `bw sync` runs `sync.sh`
+(below), and `bw upgrade` is refused: each week
 the beadwork-update workflow opens a pull request moving the pin to the newest
-release out `SETTLE_DAYS` (`install.py`), whose checks run the
-sync's tests on it, and once it is merged `install.py` installs it. The pull
+release out `SETTLE_DAYS` (`install.py`), whose checks run the sync's and
+the rules' tests on it, and once it is merged `install.py` installs it. The pull
 request also lists each check in `tools/repo/upstream_integration/` whose
 fix the release holds ([how](../upstream_integration/README.md)). A
 release whose pull request is closed unmerged is not offered again; reopen the
@@ -36,6 +38,53 @@ pull request to take it after all. `bw upgrade repo`, which moves the issues to
 a new layout, is passed on to bw. bw itself opens an issue, labelled
 `beadwork-upgrade`, when it sees a newer release: close it once the pull
 request is merged.
+
+## Writing an issue
+
+bw itself takes any type and any label. Here `tools/repo/bin/bw` holds each
+issue to the lists in `rules.json`, read by `rules.py`:
+
+- `bw create` needs a type, `-t`, from `types`, and at least one label for
+  the part of the project the issue is about, from `areas`. Give each label
+  with `--label NAME`, as often as needed. bw's own `-l`/`--labels A,B` is
+  taken too, as often as given: all the labels go to bw together, each once,
+  where bw alone would keep only the last `--labels`.
+- A label is one of `areas`, or one of `cross_cutting`, which say what an
+  issue is besides. `bw label <id> +NAME` adds one later.
+- `bw update -t` changes the type to another from `types`.
+
+Anything else is refused with one line naming what is allowed, and bw is
+not run. So is a flag `rules.py` does not list for `bw create` or
+`bw update`, and a flag and its value given as one word (`--type=bug`), which
+bw does not take either: a flag `rules.py` did not know could take the word
+after it and hide a type or label from it. A flag here is a word starting
+with `--`, or a dash and one letter (`-x`), which bw would take as a title
+where it lists no such short flag. Any other word, `-5 dB gain` say, is a
+title, as bw takes it. `tests/repo/test_beadwork_rules.py` tries each flag
+`rules.py` lists on the pinned bw, and fails where bw reads one differently. Taking a
+label off is never refused. bw makes its own
+`beadwork-upgrade` issue without the wrapper, so the lists never touch it.
+
+The priority, `-p`, is not checked; it means:
+
+- **P0**: broken for people now, or it blocks a release;
+- **P1**: next;
+- **P2**: the default;
+- **P3**: some day;
+- **P4**: an idea.
+
+And so that whoever picks an issue up knows what to do:
+
+- The title says the outcome. The description ends with "Done when: ...".
+- Link the GitHub issue or pull request it comes from, or the check in
+  `tools/repo/upstream_integration/` it waits on.
+- Work that waits on an upstream release is deferred (`bw defer`), or
+  depends on the issue that tracks the release (`bw dep add`).
+- A bug someone finds in the tool stays a GitHub issue
+  ([Reporting](../../../CONTRIBUTING.md#reporting)).
+- Issues are public:
+  [made-up identifiers](../../../CONTRIBUTING.md#keeping-private-things-out)
+  only.
 
 ## How the sync works
 

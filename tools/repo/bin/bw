@@ -7,6 +7,9 @@
 #   bw upgrade   refused: tools/repo/beadwork/pin.json says which release, and the
 #                beadwork-update workflow moves it ('bw upgrade repo', which
 #                upgrades the issues' own layout, is passed on)
+#   bw create, update and label
+#                checked first by tools/repo/beadwork/rules.py: an issue's
+#                type and labels are from tools/repo/beadwork/rules.json
 # and every other command passed on to bw as it is.
 # Until jallum/beadwork#153 is in the pinned beadwork: tools/repo/upstream_integration/beadwork_153_push_verify.py
 unset CDPATH   # so cd prints nothing when the path matches a CDPATH entry
@@ -56,4 +59,11 @@ if [ ! -x "$BEADWORK_BW" ]; then
     echo "bw: not installed - python3 tools/repo/beadwork/install.py installs it" >&2
     exit 1
 fi
+case $command in
+create|update|label)
+    python=$(find_python "$here" "$main") || exit 1
+    # Refused, saying why, or the arguments to give bw, quoted for eval.
+    words=$("$python" -I "$here/tools/repo/beadwork/rules.py" "$@") || exit
+    eval "set -- $words" ;;
+esac
 exec "$BEADWORK_BW" "$@"

@@ -667,23 +667,34 @@ class TripwireTests(unittest.TestCase):
 
 
 class FakeCheckout:
-    """A checkout's tools/repo/bin/bw beside stand-ins for the sync script
-    and the installed bw, each saying how it was run."""
+    """A checkout's tools/repo/bin/bw and the rules it checks issues with,
+    beside stand-ins for the sync script and the installed bw, each saying
+    how it was run. bw runs with git's own settings alone, and a PATH of
+    only what it runs: `bin`'s sh, dirname, git and a python3 that is this
+    Python."""
 
     def __init__(self, test: unittest.TestCase, git_dir_elsewhere=False):
         tmp = tempfile.TemporaryDirectory()
         test.addCleanup(tmp.cleanup)
         self.top = Path(tmp.name).resolve() / "checkout"
+        self.bin = self.top.parent / "bin"
+        self.bin.mkdir()
+        for name in ("sh", "dirname", "git"):
+            (self.bin / name).symlink_to(shutil.which(name))
+        script(self.bin / "python3", f'exec "{sys.executable}" "$@"\n')
+        self.env = {key: value for key, value in os.environ.items() if not key.startswith(("GIT_", "BEADWORK_"))}
+        self.env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, PATH=str(self.bin))
         elsewhere = ["--separate-git-dir", str(self.top.parent / "store.git")] if git_dir_elsewhere else []
-        subprocess.run(["git", "init", "-q", *elsewhere, str(self.top)], check=True, capture_output=True)
+        subprocess.run(["git", "init", "-q", *elsewhere, str(self.top)], env=self.env, check=True, capture_output=True)
         copy_into(self.top, WRAPPER, FIND_PYTHON)
         script(self.top / "tools" / "repo" / "beadwork" / "sync.sh", 'echo "sync script: $*"\n')
+        copy_into(self.top, *(ROOT / "tools" / "repo" / "beadwork" / name for name in ("rules.py", "rules.json")))
         self.installed = bw_install.binary_path("Linux", self.top)
         script(self.installed, 'echo "bw: $*"\n')
 
     def run(self, *args):
-        return subprocess.run(["sh", str(self.top / "tools" / "repo" / "bin" / "bw"), *args], cwd=self.top,
-                              capture_output=True, text=True, timeout=30)
+        return subprocess.run([str(self.bin / "sh"), str(self.top / "tools" / "repo" / "bin" / "bw"), *args],
+                              cwd=self.top, env=self.env, capture_output=True, text=True, timeout=30)
 
 
 @unittest.skipUnless(shutil.which("git") and shutil.which("sh"), "needs git and sh")

@@ -1,0 +1,5 @@
+{
+  "types": ["bug", "feature", "task", "research", "epic"],
+  "areas": ["espressif", "beken", "tasmota", "openbeken", "esphome", "emulator", "ewelink", "website", "repo", "docs"],
+  "cross_cutting": ["security", "upstream"]
+}

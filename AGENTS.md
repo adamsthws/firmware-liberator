@@ -78,6 +78,10 @@ context loss. Bug reports from people using the tool stay in GitHub Issues.
   its `bw sync` pushes only what the leak scan passes, as bw's own does not;
   never run `.venv/beadwork/bw` itself, nor `bw upgrade`
   ([how it works](tools/repo/beadwork/README.md)).
+- **Each new issue has a type and an area label**, from the lists the
+  wrapper checks it against; it refuses any other, saying which it takes.
+  What a priority means and what an issue says:
+  [Writing an issue](tools/repo/beadwork/README.md#writing-an-issue).
 - **Issues and comments are public** (the `beadwork` branch is pushed to
   GitHub): [made-up identifiers](CONTRIBUTING.md#keeping-private-things-out)
   only. When the leak scan finds something in them, the Stop hook says so

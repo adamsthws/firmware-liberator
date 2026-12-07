@@ -90,6 +90,7 @@ jobs:
             echo "Made by the [beadwork-update workflow]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID): bw $VERSION, in place of $OLD. Never merged by a workflow."
             echo
             echo "- [ ] Read [what changed](https://github.com/jallum/beadwork/blob/v$VERSION/CHANGELOG.md) ([the code](https://github.com/jallum/beadwork/compare/v$OLD...v$VERSION)), above all in \`bw sync\`: how it fetches, merges and pushes. \`tools/repo/beadwork/sync.sh\` relies on bw pushing with the git program; the unit tests' tripwire (\`tests/repo/test_beadwork_sync.py\`) fails where it no longer does."
+            echo "- [ ] Read how \`bw create\` and \`bw update\` read their flags (\`cmd/bw/helpers.go\`, \`create.go\`, \`update.go\`): \`tools/repo/beadwork/rules.py\` keeps a copy, and refuses a flag it does not list. The unit tests' tripwire (\`tests/repo/test_beadwork_rules.py\`) fails where bw reads a listed one differently; list a new flag there to let it through."
             echo "- [ ] Where the issues' layout changed (an upgrade step in the changelog), run \`bw upgrade repo\` once this is merged, then \`bw sync\`."
             # Until jallum/beadwork#154 is in the pinned beadwork: tools/repo/upstream_integration/beadwork_154_version_check.py
             echo "- [ ] Close the issue bw may have opened to upgrade itself (label \`beadwork-upgrade\`): this is that upgrade."

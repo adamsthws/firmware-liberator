@@ -49,7 +49,8 @@ jobs:
         id: python
         with:
           python-version: "3.12.10"
-      # The pinned bw, whose sync the unit tests try (tests/repo/test_beadwork_sync.py):
+      # The pinned bw, whose sync and flags the unit tests try (tests/repo/test_beadwork_sync.py,
+      # test_beadwork_rules.py):
       # a pull request moving the pin tests the new one.
       - name: bw
         run: python3 tools/repo/beadwork/install.py
@@ -109,7 +110,8 @@ jobs:
         env:
           PYTHON: ${{ steps.python.outputs.python-path }}
         run: '"$PYTHON" tools/repo/lint.py compile'
-      # The pinned bw, whose sync the unit tests try (tests/repo/test_beadwork_sync.py):
+      # The pinned bw, whose sync and flags the unit tests try (tests/repo/test_beadwork_sync.py,
+      # test_beadwork_rules.py):
       # a pull request moving the pin tests the new one.
       - name: bw
         run: python3 tools/repo/beadwork/install.py
