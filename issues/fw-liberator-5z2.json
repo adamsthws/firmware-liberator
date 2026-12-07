@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-07T23:59:14Z",
+  "description": "Espressif and Beken readouts have emulator scenarios; readout_esp8266.py has none. Build the check for the chip (the S20 is only the one ESP8266 device the emulator runs today), so a second device gets it by being added. Judge:\n- the device ends on its Sonoff firmware, back in eWeLink, asking DHCP for ESP_ plus the MAC's last 3 bytes (names.sonoff_name);\n- it starts Sonoff's firmware after a power cycle, not the installer: the installer goes in the spare app slot and normally chooses Sonoff's slot next (layout_startup in firmware/helper/esp8266/main/layout_esp8266.c), but not when Sonoff's slot is not a whole image or after a cut between the updater's choice and the installer's start, so readout_esp8266.sonoff_next reads the boot choice and puts it back before the final restart, or the readout stops with NOT_SONOFF_NEXT / ADVICE;\n- names and networks along the way through the shared judge (the installer's interim autoflash-recovery-XXXX needs no rule of its own: fault_verdicts.reached_installer, routes.esp8266.INSTALLER_SENDERS);\n- the kept readout is complete and scrubbed (fault_verdicts.readout_problems);\n- faults during the readout end on Sonoff's firmware, or with the readout's advice shown and true.\nReuse the Beken suite's readout_scenarios, readout_scenario, readout_problems and sonoff_works through the shared Instance, moving family-neutral parts into shared code rather than an ESP8266 copy. Minimum: one clean readout (names, kept readout, Sonoff after a power cycle, relay_problem); at least one boot-choice scenario (the installer would start next and sonoff_next puts Sonoff back, or the readout stops with true advice), shown to fail when sonoff_next is made to do nothing; faults at the installer's send (B2) and during the read.\nDone when: those pass in the ESP8266 check and it is landed. From the maintainers' handoff of 2026-12-04 (ESP8266 suite and test hosts).",
+  "id": "fw-liberator-5z2",
+  "labels": [
+    "emulator",
+    "espressif"
+  ],
+  "priority": 2,
+  "status": "open",
+  "title": "The ESP8266 readout has an emulator check",
+  "type": "task",
+  "updated_at": "2026-12-07T23:59:14Z"
+}
