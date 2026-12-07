@@ -11,8 +11,10 @@ tools/repo/upstream_integration/ (its README says how a check works).
         the new version); empty for a workflow that moves nothing a check is for
     python3 tools/repo/upstream_integration/judge.py --issue
         the weekly issue kept on GitHub (with gh, in GITHUB_REPOSITORY): opened
-        when a check needs acting on, a comment when that list changes, and
-        closed when none does (the upstream-integration workflow)
+        when a check needs acting on, or a pin held by hand has fallen behind
+        (a Claude Code plugin's marketplace in .claude/settings.json), a
+        comment when that list changes, and closed when none does (the
+        upstream-integration workflow)
 
 A check it cannot judge (GitHub out of reach, or bw not installed) is said on
 stderr, the others still are, and it exits 1; a pull request's section says
@@ -64,6 +66,12 @@ ISSUE_AUTHOR = f"app/{ISSUE_BOT}"
 # each program pinned to a release (a tools/repo/pinned/<tool>.json, moved by
 # pin-update.yml), which has an empty section where no check is for it (jq's).
 PIN_UPDATE_WORKFLOWS = {f"{pin.stem}-update.yml" for pin in (ROOT / "tools" / "repo" / "pinned").glob("*.json")}
+# Where a plugin's marketplace is pinned, to a commit that only a person moves.
+SETTINGS_PATH = ".claude/settings.json"
+SETTINGS = ROOT / SETTINGS_PATH
+MOVED_HEADING = "Pinned by hand, and moved on upstream"
+MOVED_ASK = (f"Read what changed, then move the pin (`ref` in `{SETTINGS_PATH}`) on: no workflow "
+             "does.")
 
 
 class State(enum.Enum):
@@ -248,6 +256,27 @@ def judge(selected: list[Check]) -> tuple[list[tuple[Check, State]], list[tuple[
     return judged, failed
 
 
+def settings_pins() -> list[tuple[str, str]]:
+    """Each GitHub repository a Claude Code marketplace in SETTINGS is pinned
+    in, with the commit it is pinned to; a marketplace pinned to no ref is left out."""
+    marketplaces = json.loads(SETTINGS.read_text(encoding="utf-8")).get("extraKnownMarketplaces", {})
+    return [(source["repo"], source["ref"]) for source in (found["source"] for found in marketplaces.values())
+            if source.get("source") == "github" and source.get("ref")]
+
+
+def moved_pins() -> list[str]:
+    """A line for each pin of `settings_pins` whose repository's default branch
+    has commits past it; none for one that has not."""
+    lines = []
+    for repo, ref in settings_pins():
+        branch = github(f"repos/{repo}")["default_branch"]
+        if github(f"repos/{repo}/compare/{ref}...{branch}?per_page=1")["ahead_by"]:
+            # No count: the issue's list changes when a line does, not with each new commit.
+            lines.append(f"- [ ] [{repo}](https://github.com/{repo}/compare/{ref}...{branch}): "
+                         f"`{branch}` is past the pinned `{ref[:7]}` (`{SETTINGS_PATH}`)")
+    return lines
+
+
 def markdown(check: Check) -> str:
     return f"- [ ] [{check.repo}#{check.pull}]({check.url}): {check.title} {check.then} (`{check.path}`)"
 
@@ -271,13 +300,16 @@ def actionable(check: Check, found: State) -> bool:
     return found in (State.READY, State.CLOSED) or (found is State.MERGED and check.moved_by_hand)
 
 
-def issue_text(judged: list[tuple[Check, State]]) -> str:
-    """The weekly issue's text; empty where nothing needs acting on."""
+def issue_text(judged: list[tuple[Check, State]], moved: list[str] = ()) -> str:
+    """The weekly issue's text, with the pins by hand that moved on (moved_pins);
+    empty where nothing needs acting on."""
     sections = []
     for each in (State.READY, State.MERGED, State.CLOSED):
         lines = [markdown(check) for check, found in judged if found is each and actionable(check, found)]
         if lines:
             sections.append("\n".join((f"### {each.value}", "", ASKS[each], "", *lines)))
+    if moved:
+        sections.append("\n".join((f"### {MOVED_HEADING}", "", MOVED_ASK, "", *moved)))
     if not sections:
         return ""
     return "\n\n".join((*sections, f"Kept by the `{ISSUE_WORKFLOW}` workflow: a comment when this list changes, "
@@ -366,6 +398,13 @@ def main(argv: list[str] | None = None) -> int:
         if args.pull_request:
             selected = [check for check in selected if PROJECTS[check.project].workflow == args.pull_request]
         judged, failed = judge(selected)
+        moved, moved_unjudged = [], False
+        if args.issue:
+            try:
+                moved = moved_pins()
+            except UNJUDGED as error:
+                print(f"{SETTINGS_PATH}: pins not judged: {error}", file=sys.stderr)
+                moved_unjudged = True
     except Exception:  # Anything: a check file refused, an answer of a form not foreseen, a bug.
         if not args.pull_request:
             raise
@@ -376,16 +415,16 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     say_failed(failed)
     if args.issue:
-        if failed:
+        if failed or moved_unjudged:
             print("The issue is left as it was.", file=sys.stderr)
         else:
-            print(keep_issue(issue_text(judged)))
+            print(keep_issue(issue_text(judged, moved)))
     elif args.pull_request:
         print(pull_request_text(judged, unjudged=bool(failed)), end="")
     else:
         for check, found in judged:
             print(f"{found.name:<6}  {check.repo}#{check.pull}: {check.title} ({check.path})")
-    return 1 if failed else 0
+    return 1 if failed or moved_unjudged else 0
 
 
 if __name__ == "__main__":

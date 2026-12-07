@@ -42,6 +42,46 @@ a new layout, is passed on to bw. bw itself opens an issue, labelled
 `beadwork-upgrade`, when it sees a newer release: close it once the pull
 request is merged.
 
+## bw-peek
+
+[bw-peek](https://github.com/iautom8things/bw-peek) is a Claude Code plugin
+that draws bw's tickets, with their children, in the panel and the terminal.
+`.claude/settings.json` turns it on (`enabledPlugins`; your
+`.claude/settings.local.json` can turn it off, and wins): its marketplace is
+pinned to one full commit (`extraKnownMarketplaces`, `ref`), and the plugin is
+in that repository, so the commit holds the plugin's code too. `enabledPlugins`
+cannot name a version, so the commit is the pin. Claude Code's settings schema
+(as of 2.1.337) says a full commit id in `ref` holds the marketplace at that
+commit, and refreshes and auto-updates do not move it; bw-peek's plugin source
+is the marketplace itself. An older Claude Code may not take a commit there. The setting `CLAUDE_CODE_ENABLE_FUNCTION_HOOKS` in the
+file's `env`, which lets a plugin run hooks, is what makes it draw: tried on
+Claude Code 2.1.337, it draws in the VS Code panel and in the terminal with the
+flag set there, and not without. It turns on function hooks for every plugin
+you have, in this repository.
+
+bw-peek runs `bw`, and `jq` ([pinned like bw](../pinned/README.md)), from the
+PATH Claude Code started with: `tools/repo/bin/bw` and `tools/repo/bin/jq`
+where that holds `tools/repo/bin` (or the same folder of another checkout of
+this repository, a linked worktree's or the main checkout's), as a shell you
+put it on does. It reads a ticket's children and every board's ticket ids with
+jq. Without jq it still draws, reading the children as whole JSON rows, which
+can pass its output cap, and the ids from the plain listing. Where bw-peek is
+on for you (by `.claude/settings.json` and `.claude/settings.local.json`; the
+check reads no other settings, such as managed ones) and the flag is set, and a
+session starts with no `bw` or no `jq` on its
+PATH, or one that is not this repository's, or the pinned one not installed,
+Claude Code shows a message saying which, and the fix for each: `tools/repo/bin`
+first on the PATH Claude Code starts with for the first two,
+`tools/repo/setup-dev` for the last; the session goes on. On Windows, where an
+extensionless sh script cannot be run by name, bw-peek cannot run them by name
+(not tried there): the message says so, and to run Claude Code under WSL
+instead.
+
+Move the marketplace's pin by hand: read what changed in bw-peek's repository
+since the commit, then put the newer commit in `ref`. The weekly issue of
+upstream fixes ([how](../upstream_integration/README.md)) says when bw-peek's
+default branch is past it.
+
 ## Writing an issue
 
 bw itself takes any type and any label. Here `tools/repo/bin/bw` holds each

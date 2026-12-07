@@ -81,6 +81,16 @@ class Fixture(unittest.TestCase):
         folder = mock.patch.object(judge, "FOLDER", self.folder)
         folder.start()
         self.addCleanup(folder.stop)
+        self.set_marketplaces({})
+
+    def set_marketplaces(self, marketplaces: dict) -> None:
+        """The settings file's marketplaces: made up, so no pin of the real one is asked about."""
+        path = self.folder.parent / f"{self.folder.name}-settings.json"
+        path.write_text(json.dumps({"extraKnownMarketplaces": marketplaces}), encoding="utf-8")
+        self.addCleanup(path.unlink, missing_ok=True)
+        patcher = mock.patch.object(judge, "SETTINGS", path)
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def pinned(self, project: str, *refs: str):
         def read() -> frozenset[str]:
@@ -590,6 +600,85 @@ class IssueTests(Fixture):
         self.github(pull("example/tasmota", 1, merged=False, state="open"), pull("example/tasmota", 2, merged=True),
                     compare("example/tasmota", 2, "v2.0.0", "behind"))
         self.assertEqual(judge.issue_text(judge.judge(judge.checks())[0]), "")
+
+
+class MovedPinTests(Fixture):
+    """A marketplace pinned in the settings file to a commit moves only by hand:
+    the issue says when its repository has gone past it."""
+
+    PIN = "a1" * 20
+
+    def setUp(self):
+        super().setUp()
+        self.set_marketplaces({"market": {"source": {"source": "github", "repo": "example/plugin", "ref": self.PIN}},
+                               "other": {"source": {"source": "github", "repo": "example/loose"}},
+                               "elsewhere": {"source": {"source": "url", "url": "https://example.com/x.git",
+                                                        "ref": "b" * 40}}})
+
+    def asked(self, status: int | Exception = 3) -> dict:
+        return {"repos/example/plugin": {"default_branch": "trunk"},
+                f"repos/example/plugin/compare/{self.PIN}...trunk?per_page=1":
+                    status if isinstance(status, Exception) else {"ahead_by": status}}
+
+    def test_only_a_github_marketplace_pinned_to_a_commit_is_asked_about(self):
+        self.assertEqual(judge.settings_pins(), [("example/plugin", self.PIN)])
+
+    def test_the_real_settings_pin_each_marketplace_to_a_full_commit(self):
+        with mock.patch.object(judge, "SETTINGS", ROOT / judge.SETTINGS_PATH):
+            pins = judge.settings_pins()
+        self.assertTrue(pins)
+        for repo, ref in pins:
+            self.assertRegex(ref, r"^[0-9a-f]{40}$", repo)
+
+    def test_a_repository_past_the_pin_is_a_line_that_names_the_pin_and_the_file(self):
+        self.github(self.asked(3))
+        [line] = judge.moved_pins()
+        self.assertTrue(line.startswith(f"- [ ] [example/plugin](https://github.com/example/plugin/compare/{self.PIN}...trunk)"))
+        self.assertIn(f"`{self.PIN[:7]}`", line)
+        self.assertIn(judge.SETTINGS_PATH, line)
+        self.assertEqual(judge.listed(line), [line])   # one line, as the issue's list compares them
+
+    def test_the_line_does_not_change_with_each_new_commit(self):
+        self.github(self.asked(3))
+        before = judge.moved_pins()
+        self.github(self.asked(30))
+        self.assertEqual(judge.moved_pins(), before)
+
+    def test_a_repository_not_past_the_pin_has_no_line(self):
+        self.github(self.asked(0))
+        self.assertEqual(judge.moved_pins(), [])
+
+    def test_the_issue_lists_it_with_what_it_asks_of_you_and_is_empty_without_it(self):
+        self.github(self.asked(1))
+        moved = judge.moved_pins()
+        text = judge.issue_text([], moved)
+        self.assertIn(f"### {judge.MOVED_HEADING}", text)
+        self.assertIn(judge.MOVED_ASK, text)
+        self.assertIn(moved[0], text)
+        self.assertEqual(judge.issue_text([], []), "")
+
+    def test_the_weekly_issue_is_kept_to_it(self):
+        self.github(self.asked(2))
+        with mock.patch.object(judge, "keep_issue", return_value="kept") as kept, \
+                mock.patch.dict("os.environ", {"GITHUB_REPOSITORY": REPOSITORY}):
+            self.assertEqual(self.main("--issue"), (0, "kept\n", ""))
+        [text] = kept.call_args.args
+        self.assertEqual(text, judge.issue_text([], judge.moved_pins()))
+        self.assertIn(judge.MOVED_HEADING, text)
+
+    def test_where_github_cannot_be_asked_the_issue_is_left_as_it_was_and_it_exits_1(self):
+        gh = fake_gh(self, {7: issue("- [ ] one")})
+        self.github(self.asked(OSError("down")))
+        code, _, err = self.main("--issue")
+        self.assertEqual((code, gh.commands), (1, []))
+        self.assertIn(f"{judge.SETTINGS_PATH}: pins not judged", err)
+        self.assertIn("left as it was", err)
+
+    def test_it_is_asked_only_for_the_issue(self):
+        # A pull request's section and the listing never ask about it (the fake fails a path not given).
+        self.github()
+        self.assertEqual(self.main("--pull-request", "beadwork-update.yml"), (0, "", ""))
+        self.assertEqual(self.main(), (0, "", ""))
 
 
 class ReaderTests(unittest.TestCase):

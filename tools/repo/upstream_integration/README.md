@@ -54,7 +54,10 @@ upstream-integration workflow
 comment when the list changes, and closes the issue when nothing needs
 acting on. Any other merged fix is left to its update workflow's pull
 request. A fix taken into a release in some other way than its merge shows
-only as merged, so check those by hand.
+only as merged, so check those by hand. The same issue lists a pin held by hand
+that has fallen behind: a Claude Code plugin's marketplace pinned to a commit in
+`.claude/settings.json` (bw-peek's), whose repository's default branch has
+gone past it.
 
 ## When it is done
 

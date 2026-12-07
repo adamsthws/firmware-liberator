@@ -4,7 +4,12 @@ tools/repo/beadwork/README.md):
 
     claude_hooks.py session-start   tools/repo/bin, and with it bw as this repository
                                     runs it, first on the PATH of each command the
-                                    session runs (CLAUDE_ENV_FILE)
+                                    session runs (CLAUDE_ENV_FILE); and where bw-peek
+                                    runs (turned on in the settings, and FUNCTION_HOOKS),
+                                    a message if it would not find this repository's
+                                    bw and jq, pinned and installed (bw-peek runs them
+                                    from the PATH Claude Code started with), or, on
+                                    Windows, that it cannot run them at all
     claude_hooks.py stop            a sync started where there may be one to do
                                     (sync.sh --background); then the newest of the
                                     beadwork branch's commits no remote is known to
@@ -37,15 +42,31 @@ if __name__ == "__main__" and sys.path and os.path.realpath(sys.path[0] or os.cu
     del sys.path[0]
 
 import json  # noqa: E402 - after sys.path is put right
+import platform  # noqa: E402
 import shlex  # noqa: E402
+import shutil  # noqa: E402
 import subprocess  # noqa: E402
 from pathlib import Path  # noqa: E402
 
 CHECKOUT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(CHECKOUT))
 
+from tools.repo.main_checkout import main_checkout  # noqa: E402
+
 KEEP_WORKING, BROKEN = 2, 1
+# The setting that lets a plugin (bw-peek) run hooks of its own, which
+# .claude/settings.json sets in its env.
+FUNCTION_HOOKS = "CLAUDE_CODE_ENABLE_FUNCTION_HOOKS"
 BIN = CHECKOUT / "tools" / "repo" / "bin"
+# The plugin, as .claude/settings.json's enabledPlugins names it; the person's
+# own settings.local.json may turn it off, and wins.
+BW_PEEK = "bw-peek@bw-peek"
+SETTINGS = ("settings.json", "settings.local.json")
+# Said, where bw-peek is on, on Windows, instead of what missing_tools finds:
+# tools/repo/bin's bw and jq are sh scripts with no extension, which Windows
+# does not run by name.
+WINDOWS = ("bw and jq, which bw-peek cannot run by name on Windows (tools/repo/bin's are sh scripts, with no "
+           ".exe): run Claude Code under WSL")
 BRANCH = "beadwork"
 # Each remote's copy of the branch, as last seen: what none holds may be
 # pushed by the next sync (sync.sh's SEEN_ON_A_REMOTE).
@@ -57,17 +78,71 @@ SCAN_AT_MOST = 50
 OUTCOME = "beadwork-sync.outcome"
 
 
+def bw_peek_enabled() -> bool:
+    """Whether the settings turn bw-peek on: the last of .claude/settings.json
+    and settings.local.json to say so of it, which says it is on."""
+    enabled = None
+    for name in SETTINGS:
+        try:
+            plugins = json.loads((CHECKOUT / ".claude" / name).read_text(encoding="utf-8")).get("enabledPlugins")
+        except (OSError, ValueError, AttributeError):   # none, not JSON, or not an object
+            continue
+        if isinstance(plugins, dict) and BW_PEEK in plugins:
+            enabled = plugins[BW_PEEK]
+    return enabled is True
+
+
+def this_repository(bin_dir: Path) -> bool:
+    """Whether BIN_DIR is this repository's tools/repo/bin: this checkout's, or
+    another checkout's of the same repository, a linked worktree's or the main
+    checkout's, whose wrappers run the same programs."""
+    if bin_dir.resolve() == BIN.resolve():
+        return True
+    if bin_dir.resolve().parts[-3:] != ("tools", "repo", "bin"):
+        return False
+    main = main_checkout(bin_dir.resolve().parents[2])
+    return main is not None and main == main_checkout(CHECKOUT)
+
+
+def missing_tools() -> list[str]:
+    """What bw-peek would lack, of bw and jq, each with how to get it: the PATH
+    this hook runs with (Claude Code's own, which bw-peek uses, before
+    CLAUDE_ENV_FILE changes anything) does not find it, or finds another than
+    this repository's own first, or its pinned release is not installed."""
+    from tools.repo.pinned import beadwork, jq, release   # here: only where bw-peek runs
+    found = []
+    for name, program in (("bw", beadwork), ("jq", jq)):
+        try:
+            pinned = program.installed(program.load_pin(), platform.system(), platform.machine())
+        except release.InstallError:
+            pinned = False
+        on_path = shutil.which(name)
+        if on_path is None:
+            found.append(f"{name} is not on the PATH: put tools/repo/bin on the PATH Claude Code starts with")
+        elif not this_repository(Path(on_path).parent):
+            found.append(f"{name} on the PATH is {on_path}, not this repository's tools/repo/bin/{name}: "
+                         "tools/repo/bin must come first on the PATH Claude Code starts with")
+        elif not pinned:
+            found.append(f"the pinned {name} is not installed: run tools/repo/setup-dev")
+    return found
+
+
 def session_start() -> int:
     env_file = os.environ.get("CLAUDE_ENV_FILE")
-    if not env_file:
-        return 0
-    line = f'export PATH={shlex.quote(str(BIN))}:"$PATH"\n'
-    path = Path(env_file)
-    # Run again on a resumed session, into the same file: once is enough.
-    if path.exists() and line in path.read_text(encoding="utf-8").splitlines(keepends=True):
-        return 0
-    with path.open("a", encoding="utf-8") as file:
-        file.write(line)
+    if env_file:
+        line = f'export PATH={shlex.quote(str(BIN))}:"$PATH"\n'
+        path = Path(env_file)
+        # Run again on a resumed session, into the same file: once is enough.
+        if not path.exists() or line not in path.read_text(encoding="utf-8").splitlines(keepends=True):
+            with path.open("a", encoding="utf-8") as file:
+                file.write(line)
+    if os.environ.get(FUNCTION_HOOKS) == "1" and bw_peek_enabled():
+        lacking = missing_tools() if platform.system() != "Windows" else [WINDOWS]
+        if lacking:
+            # Shown to the person, never a reason to stop the session.
+            print(json.dumps({"systemMessage": "bw-peek (the plugin that draws bw's tickets) runs bw, and jq for a "
+                              "ticket's children and each board's ticket ids, from the PATH Claude Code starts "
+                              f"with, and would lack: {'; '.join(lacking)} (tools/repo/beadwork/README.md#bw-peek)."}))
     return 0
 
 
