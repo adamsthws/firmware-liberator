@@ -1,0 +1,18 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-07T23:48:42Z",
+  "description": "The 20 s limit and the 12/16 s thresholds are S61 constants. The ESP8266 on bekensim has device-timed handshakes but nothing judges them. Make the limit per firmware and call fault_verdicts.handshakes() from both suites (notes only where the limit is unknown). Done when: both suites judge handshakes against a per-firmware limit, with tests. Moved from the maintainers' harness review notes (2026-12-02, open as of 2026-12-07).",
+  "id": "fw-liberator-4q8",
+  "labels": [
+    "beken",
+    "emulator",
+    "espressif"
+  ],
+  "priority": 2,
+  "status": "open",
+  "title": "Each firmware has its own handshake limit, and both suites judge handshakes",
+  "type": "task",
+  "updated_at": "2026-12-07T23:48:42Z"
+}
