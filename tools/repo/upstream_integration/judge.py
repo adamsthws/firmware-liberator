@@ -42,7 +42,7 @@ from typing import Callable
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
 
-from tools.repo import install_beadwork  # noqa: E402
+from tools.repo.beadwork import install as bw_install  # noqa: E402
 from tools.repo.emulator_images import EMULATORS, upstream_pin  # noqa: E402
 from tools.repo.github_releases import github  # noqa: E402
 
@@ -88,15 +88,15 @@ class Project:
 
 
 def bw_pinned() -> frozenset[str]:
-    return frozenset({f"v{install_beadwork.load_pin()['version']}"})
+    return frozenset({f"v{bw_install.load_pin()['version']}"})
 
 
 def bw_program() -> bytes:
     """The pinned bw's program: never another, which would say nothing of the pin."""
-    pin, system = install_beadwork.load_pin(), platform.system()
-    if not install_beadwork.installed(pin, system, platform.machine()):
-        raise install_beadwork.InstallError(f"bw {pin['version']} is not installed: run python3 tools/repo/install_beadwork.py")
-    return install_beadwork.binary_path(system).read_bytes()
+    pin, system = bw_install.load_pin(), platform.system()
+    if not bw_install.installed(pin, system, platform.machine()):
+        raise bw_install.InstallError(f"bw {pin['version']} is not installed: run python3 tools/repo/beadwork/install.py")
+    return bw_install.binary_path(system).read_bytes()
 
 
 def recorded(firmware: str, field: str) -> Callable[[], frozenset[str]]:
@@ -123,7 +123,7 @@ def emulator_pinned(folder: Path) -> Callable[[], frozenset[str]]:
 # repo is also the one its pin's source names, which a test holds: its update's
 # code, an emulator's UPSTREAM, or for the SDK, NOTICES.md beside its commit.
 PROJECTS = {
-    "beadwork": Project(install_beadwork.REPO, bw_pinned, "beadwork-update.yml", bw_program),
+    "beadwork": Project(bw_install.REPO, bw_pinned, "beadwork-update.yml", bw_program),
     "tasmota": Project("arendst/Tasmota", recorded("tasmota", "commit"), "firmware-update.yml"),
     "openbeken": Project("openshwprojects/OpenBK7231T_App", recorded("openbeken", "app_commit"),
                          "firmware-update.yml"),
@@ -214,7 +214,7 @@ def state(check: Check, refs: frozenset[str], program: bytes | None = None) -> S
 # What leaves a check unjudged: GitHub out of reach or refusing (URLError,
 # HTTPError, an answer cut short), an answer without its fields, a pin not
 # read, or the pinned bw not installed.
-UNJUDGED = (OSError, http.client.HTTPException, ValueError, KeyError, install_beadwork.InstallError)
+UNJUDGED = (OSError, http.client.HTTPException, ValueError, KeyError, bw_install.InstallError)
 
 
 def judge(selected: list[Check]) -> tuple[list[tuple[Check, State]], list[tuple[Check, Exception]]]:

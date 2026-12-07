@@ -1,18 +1,17 @@
 #!/usr/bin/env python3
 """Claude Code's hooks for bw, the issue tracker (.claude/settings.json,
-docs/technical-details.md#the-issue-tracker-bw):
+tools/repo/beadwork/README.md):
 
-    claude_beadwork_hooks.py session-start   tools/repo/bin, and with it bw as this
-                                             repository runs it, first on the PATH of
-                                             each command the session runs (CLAUDE_ENV_FILE)
-    claude_beadwork_hooks.py stop            a sync started where there may be one to do
-                                             (beadwork_sync.sh --background); then the
-                                             newest of the beadwork branch's commits no
-                                             remote is known to hold, leak-scanned here and
-                                             now with nothing fetched, and the last sync's
-                                             record read: Claude told of a finding, or of a
-                                             refusal whose commit is still on the branch,
-                                             to take it out
+    claude_hooks.py session-start   tools/repo/bin, and with it bw as this repository
+                                    runs it, first on the PATH of each command the
+                                    session runs (CLAUDE_ENV_FILE)
+    claude_hooks.py stop            a sync started where there may be one to do
+                                    (sync.sh --background); then the newest of the
+                                    beadwork branch's commits no remote is known to
+                                    hold, leak-scanned here and now with nothing
+                                    fetched, and the last sync's record read: Claude
+                                    told of a finding, or of a refusal whose commit is
+                                    still on the branch, to take it out
 
 The hook's input is a JSON object on stdin. Exit status 2 from the Stop hook
 keeps Claude working, told why from stderr; never when stop_hook_active says
@@ -42,19 +41,19 @@ import shlex  # noqa: E402
 import subprocess  # noqa: E402
 from pathlib import Path  # noqa: E402
 
-CHECKOUT = Path(__file__).resolve().parents[2]
+CHECKOUT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(CHECKOUT))
 
 KEEP_WORKING, BROKEN = 2, 1
 BIN = CHECKOUT / "tools" / "repo" / "bin"
 BRANCH = "beadwork"
 # Each remote's copy of the branch, as last seen: what none holds may be
-# pushed by the next sync (beadwork_sync.sh's SEEN_ON_A_REMOTE).
+# pushed by the next sync (sync.sh's SEEN_ON_A_REMOTE).
 SEEN_ON_A_REMOTE = f"refs/remotes/*/{BRANCH}"
 # The newest commits the Stop hook scans of those: the scan's setting up, about
 # a second, and some 20 ms a commit.
 SCAN_AT_MOST = 50
-# What the last sync came to, in the git common dir (beadwork_sync.sh's outcome).
+# What the last sync came to, in the git common dir (sync.sh's outcome).
 OUTCOME = "beadwork-sync.outcome"
 
 
@@ -112,7 +111,7 @@ def start_sync() -> None:
         subprocess.run([str(BIN / "bw"), "sync", "--background"], cwd=CHECKOUT, stdin=subprocess.DEVNULL,
                        capture_output=True, timeout=10)
     except (OSError, subprocess.SubprocessError) as error:
-        print(f"claude_beadwork_hooks: no sync started ({error})", file=sys.stderr)
+        print(f"claude_hooks: no sync started ({error})", file=sys.stderr)
 
 
 def stop(hook_input: dict) -> int:
@@ -126,13 +125,13 @@ def stop(hook_input: dict) -> int:
         print("The leak scan found, in the beadwork branch's commits (bw's issues, public once synced):\n"
               + "\n".join(found)
               + "\nNo sync pushes them. Run bw sync: it says how to take them out "
-              "(docs/technical-details.md#when-the-leak-scan-refuses-a-sync).", file=sys.stderr)
+              "(tools/repo/beadwork/README.md#when-the-leak-scan-refuses-a-sync).", file=sys.stderr)
         return KEEP_WORKING
     said = refusal()
     if said:
         print("The leak scan refused the last sync of the beadwork branch (bw's issues), and the commit it "
               "refused is still on the branch. The sync said:\n" + said.rstrip("\n")
-              + "\n(docs/technical-details.md#when-the-leak-scan-refuses-a-sync)", file=sys.stderr)
+              + "\n(tools/repo/beadwork/README.md#when-the-leak-scan-refuses-a-sync)", file=sys.stderr)
         return KEEP_WORKING
     return 0
 
@@ -144,12 +143,12 @@ def main(argv: list[str]) -> int:
         try:
             hook_input = json.load(sys.stdin)
         except ValueError as error:
-            print(f"claude_beadwork_hooks: the hook's input is not JSON ({error})", file=sys.stderr)
+            print(f"claude_hooks: the hook's input is not JSON ({error})", file=sys.stderr)
             return BROKEN
         try:
             return stop(hook_input if isinstance(hook_input, dict) else {})
         except (OSError, subprocess.SubprocessError) as error:
-            print(f"claude_beadwork_hooks: {error}", file=sys.stderr)
+            print(f"claude_hooks: {error}", file=sys.stderr)
             return BROKEN
     print(__doc__, file=sys.stderr)
     return BROKEN

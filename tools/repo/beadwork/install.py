@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Install bw (beadwork), the issue tracker this repository's own work is
-tracked in, at the release tools/repo/beadwork-pin.json pins
-(docs/technical-details.md#the-issue-tracker-bw).
+tracked in, at the release tools/repo/beadwork/pin.json pins
+(tools/repo/beadwork/README.md).
 
-    python3 tools/repo/install_beadwork.py            install it, unless it is there already
-    python3 tools/repo/install_beadwork.py --update   pin the newest release SETTLE_DAYS old, if newer, the
+    python3 tools/repo/beadwork/install.py            install it, unless it is there already
+    python3 tools/repo/beadwork/install.py --update   pin the newest release SETTLE_DAYS old, if newer, the
                                                       SHA-256 of each of its files and of the bw in each
                                                       (the beadwork-update workflow)
 
@@ -29,14 +29,14 @@ import tarfile
 import zipfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
 
 from tools.repo import github_releases  # noqa: E402
 from tools.repo.main_checkout import main_checkout  # noqa: E402
 
 REPO = "jallum/beadwork"
-PIN = Path(__file__).with_name("beadwork-pin.json")
+PIN = Path(__file__).with_name("pin.json")
 # A release is pinned once it has been out this long, as Dependabot waits for
 # the rest (.github/dependabot.yml): time for a bad one to be pulled or fixed.
 SETTLE_DAYS = 7
@@ -186,7 +186,7 @@ def main(argv: list[str] | None = None) -> int:
             return update(dt.datetime.now(dt.timezone.utc))
         install(load_pin(), platform.system(), platform.machine())
     except InstallError as error:
-        print(f"install_beadwork: {error}", file=sys.stderr)
+        print(f"beadwork/install.py: {error}", file=sys.stderr)
         return 1
     return 0
 

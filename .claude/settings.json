@@ -17,7 +17,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "hooks=\"$CLAUDE_PROJECT_DIR/tools/repo/claude_beadwork_hooks.py\"; [ ! -r \"$hooks\" ] || exec python3 \"$hooks\" session-start",
+            "command": "hooks=\"$CLAUDE_PROJECT_DIR/tools/repo/beadwork/claude_hooks.py\"; [ ! -r \"$hooks\" ] || exec python3 \"$hooks\" session-start",
             "timeout": 10
           }
         ]
@@ -28,7 +28,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "hooks=\"$CLAUDE_PROJECT_DIR/tools/repo/claude_beadwork_hooks.py\"; [ ! -r \"$hooks\" ] || exec python3 \"$hooks\" stop",
+            "command": "hooks=\"$CLAUDE_PROJECT_DIR/tools/repo/beadwork/claude_hooks.py\"; [ ! -r \"$hooks\" ] || exec python3 \"$hooks\" stop",
             "timeout": 20
           }
         ]

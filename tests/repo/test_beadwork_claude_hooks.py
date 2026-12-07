@@ -1,4 +1,4 @@
-"""Claude Code's hooks for bw (tools/repo/claude_beadwork_hooks.py, set in
+"""Claude Code's hooks for bw (tools/repo/beadwork/claude_hooks.py, set in
 .claude/settings.json): SessionStart puts tools/repo/bin, and only it, on the
 session's PATH; Stop starts a sync, then leak-scans the newest of the
 beadwork branch's commits no remote is known to hold and reads the last
@@ -19,7 +19,7 @@ from pathlib import Path
 from unittest import mock
 
 from tests.repo.private_files import Guarded
-from tools.repo import claude_beadwork_hooks as hooks
+from tools.repo.beadwork import claude_hooks as hooks
 from tools.repo import leak_scan, main_checkout
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -46,8 +46,11 @@ class HookTests(Guarded):
         self.bin = self.project / "tools" / "repo" / "bin"
         self.bin.mkdir(parents=True)
         self.git("init", "-q", str(self.project))
-        for module in (hooks, leak_scan, main_checkout):
+        for module in (leak_scan, main_checkout):
             shutil.copy(Path(module.__file__), self.bin.parent / Path(module.__file__).name)
+        self.script = self.bin.parent / "beadwork" / Path(hooks.__file__).name
+        self.script.parent.mkdir()
+        shutil.copy(Path(hooks.__file__), self.script)
         self.ran = Path(tmp.name) / "ran"
         (self.bin / "bw").write_text(f'#!/bin/sh\necho "$*" >> "{self.ran}"\n', encoding="utf-8")
         (self.bin / "bw").chmod(0o755)
@@ -163,7 +166,7 @@ class HookTests(Guarded):
         self.assertEqual(self.syncs_started(), ["sync --background"])
 
     def test_a_checkout_without_the_script_never_stops_a_session(self):
-        (self.bin.parent / Path(hooks.__file__).name).unlink()
+        self.script.unlink()
         for event in ("SessionStart", "Stop"):
             self.assertEqual(self.run_hook(event, "{}").returncode, 0, event)
 

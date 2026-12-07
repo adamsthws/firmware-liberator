@@ -8,7 +8,7 @@ tools/espressif/emulator/container/** text eol=lf
 .githooks/* text eol=lf
 tools/beken/emulator/computer/bin/* text eol=lf
 tools/beken/emulator/computer/udhcpc.script text eol=lf
-tools/repo/beadwork-no-push/git text eol=lf
+tools/repo/beadwork/no-push/git text eol=lf
 tools/repo/bin/bw text eol=lf
 tools/repo/setup-dev text eol=lf
 # Run by cmd.exe, which expects CRLF.

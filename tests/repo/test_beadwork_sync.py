@@ -1,12 +1,12 @@
 """bw's issues synced with their remote through the leak scan
-(tools/repo/beadwork_sync.sh, tools/repo/bin/bw,
-docs/technical-details.md#the-issue-tracker-bw), with the pinned bw in
+(tools/repo/beadwork/sync.sh, tools/repo/bin/bw,
+tools/repo/beadwork/README.md), with the pinned bw in
 throwaway repositories and local bare ones as their remotes. bw
 writes nothing in your home folder (HOME is the test's own) and asks GitHub
 for no newer release (its once-a-day check is marked done). A `sleep` that
 waits for nothing, first on PATH, notes the sync's waits.
 
-Where the pinned bw is not installed (tools/repo/install_beadwork.py) these are
+Where the pinned bw is not installed (tools/repo/beadwork/install.py) these are
 skipped, saying so; in CI, which installs it, they fail."""
 
 import datetime as dt
@@ -23,13 +23,13 @@ import time
 import unittest
 from pathlib import Path
 
-from tools.repo import install_beadwork
+from tools.repo.beadwork import install as bw_install
 
 ROOT = Path(__file__).resolve().parents[2]
 WRAPPER = ROOT / "tools" / "repo" / "bin" / "bw"
-SYNC = ROOT / "tools" / "repo" / "beadwork_sync.sh"
+SYNC = ROOT / "tools" / "repo" / "beadwork" / "sync.sh"
 LEAK_SCAN = ROOT / "tools" / "repo" / "leak_scan.py"
-BW = install_beadwork.binary_path(platform.system())
+BW = bw_install.binary_path(platform.system())
 BRANCH = "beadwork"
 OUTCOME = "beadwork-sync.outcome"
 # A GitHub token's shape, which the leak scan refuses; split so the tree scan
@@ -47,11 +47,11 @@ LOCK = constant("LOCK")
 
 def bw_or_skip():
     """The pinned bw, installed: in CI a failure where it is not."""
-    if install_beadwork.installed(install_beadwork.load_pin(), platform.system(), platform.machine()):
+    if bw_install.installed(bw_install.load_pin(), platform.system(), platform.machine()):
         return
     if os.environ.get("CI"):
-        raise AssertionError(f"the pinned bw is not installed at {BW}: python3 tools/repo/install_beadwork.py")
-    raise unittest.SkipTest(f"the pinned bw is not installed ({BW}): python3 tools/repo/install_beadwork.py")
+        raise AssertionError(f"the pinned bw is not installed at {BW}: python3 tools/repo/beadwork/install.py")
+    raise unittest.SkipTest(f"the pinned bw is not installed ({BW}): python3 tools/repo/beadwork/install.py")
 
 
 def script(path, text):
@@ -452,7 +452,7 @@ class SyncTests(unittest.TestCase):
         self.assertEqual(outcome.read_text(encoding="utf-8").splitlines()[1], "what it said")
 
     def test_in_the_background_a_refusal_is_recorded(self):
-        # For the Stop hook to tell (tools/repo/claude_beadwork_hooks.py): no one sees what it says.
+        # For the Stop hook to tell (tools/repo/beadwork/claude_hooks.py): no one sees what it says.
         self.box.create(self.a, f"token {LEAK}")
         self.box.sync(self.a, "--background")
         self.wait_for_background(self.a)
@@ -636,7 +636,7 @@ class NetworkTests(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("git") and shutil.which("sh"), "needs git and sh")
 class TripwireTests(unittest.TestCase):
-    """What beadwork_sync.sh relies on bw doing: pushing with the git program,
+    """What sync.sh relies on bw doing: pushing with the git program,
     so that the git it is given in a sync can refuse the push, and with
     --no-verify, which is why the sync pushes itself."""
 
@@ -652,9 +652,9 @@ class TripwireTests(unittest.TestCase):
             box.run(a, BW, "sync", env=env)
             pushes = [line for line in log.read_text(encoding="utf-8").splitlines() if line.split()[:1] == ["push"]]
             if not pushes:
-                self.fail("bw no longer pushes with the git program; beadwork_sync.sh can no longer stop its push")
+                self.fail("bw no longer pushes with the git program; sync.sh can no longer stop its push")
             if not all("--no-verify" in push.split() for push in pushes):
-                self.fail("bw now runs pre-push hooks; beadwork_sync.sh may be unnecessary")
+                self.fail("bw now runs pre-push hooks; sync.sh may be unnecessary")
             self.assertEqual(box.remote_tip(), box.tip(a), title)
 
 
@@ -670,8 +670,8 @@ class FakeCheckout:
         subprocess.run(["git", "init", "-q", *elsewhere, str(self.top)], check=True, capture_output=True)
         (self.top / "tools" / "repo" / "bin").mkdir(parents=True)
         shutil.copy(WRAPPER, self.top / "tools" / "repo" / "bin" / "bw")
-        script(self.top / "tools" / "repo" / "beadwork_sync.sh", 'echo "sync script: $*"\n')
-        self.installed = install_beadwork.binary_path("Linux", self.top)
+        script(self.top / "tools" / "repo" / "beadwork" / "sync.sh", 'echo "sync script: $*"\n')
+        self.installed = bw_install.binary_path("Linux", self.top)
         script(self.installed, 'echo "bw: $*"\n')
 
     def run(self, *args):
@@ -698,13 +698,13 @@ class WrapperTests(unittest.TestCase):
         for args in (["upgrade"], ["upgrade", "--yes"], ["--no-color", "upgrade"]):
             done = self.checkout.run(*args)
             self.assertEqual((done.returncode, done.stdout), (2, ""), args)
-            self.assertIn("install_beadwork.py", done.stderr)
+            self.assertIn("tools/repo/beadwork/install.py", done.stderr)
         self.assertEqual(self.checkout.run("upgrade", "repo").stdout.strip(), "bw: upgrade repo")
 
     def test_any_other_command_is_bws(self):
         self.assertEqual(self.checkout.run("list", "--all").stdout.strip(), "bw: list --all")
 
-    def test_it_runs_the_bw_install_beadwork_installs_where_the_git_dir_is_kept_elsewhere(self):
+    def test_it_runs_the_bw_install_py_installs_where_the_git_dir_is_kept_elsewhere(self):
         checkout = FakeCheckout(self, git_dir_elsewhere=True)
         self.assertEqual(checkout.run("list").stdout.strip(), "bw: list")
 
@@ -713,7 +713,7 @@ class WrapperTests(unittest.TestCase):
         self.checkout.installed.unlink()
         done = self.checkout.run("list")
         self.assertEqual(done.returncode, 1)
-        self.assertIn("python3 tools/repo/install_beadwork.py", done.stderr)
+        self.assertIn("python3 tools/repo/beadwork/install.py", done.stderr)
         self.assertNotIn(str(self.checkout.installed.parent), done.stderr)
 
 
@@ -738,7 +738,7 @@ class SyncPythonTests(unittest.TestCase):
         git(main, "worktree", "add", "-q", "--detach", str(worktree))
         (worktree / SYNC.relative_to(ROOT)).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(SYNC, worktree / SYNC.relative_to(ROOT))
-        installed = install_beadwork.binary_path("Linux", worktree)   # anywhere: sync.sh only checks that it runs
+        installed = bw_install.binary_path("Linux", worktree)   # anywhere: sync.sh only checks that it runs
         script(installed, "exit 0\n")
         python = main / ".venv" / "bin" / "python"
         script(python, f'echo "$0" >> "{ran}"\n')

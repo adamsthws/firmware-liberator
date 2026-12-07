@@ -1,17 +1,17 @@
 #!/bin/sh
 # bw (beadwork), as this repository runs it
-# (docs/technical-details.md#the-issue-tracker-bw): the release
-# tools/repo/install_beadwork.py installs in the main checkout's .venv/beadwork/, with
-#   bw sync      tools/repo/beadwork_sync.sh, which pushes nothing the leak
+# (tools/repo/beadwork/README.md): the release
+# tools/repo/beadwork/install.py installs in the main checkout's .venv/beadwork/, with
+#   bw sync      tools/repo/beadwork/sync.sh, which pushes nothing the leak
 #                scan has not passed (bw's own sync pushes past it)
-#   bw upgrade   refused: tools/repo/beadwork-pin.json says which release, and the
+#   bw upgrade   refused: tools/repo/beadwork/pin.json says which release, and the
 #                beadwork-update workflow moves it ('bw upgrade repo', which
 #                upgrades the issues' own layout, is passed on)
 # and every other command passed on to bw as it is.
 # Until jallum/beadwork#153 is in the pinned beadwork: tools/repo/upstream_integration/beadwork_153_push_verify.py
 unset CDPATH   # so cd prints nothing when the path matches a CDPATH entry
 here=$(cd -- "$(dirname -- "$0")/../../.." && pwd) || exit 1
-# In the main checkout's .venv, as install_beadwork.py finds it (tools/repo/main_checkout.py):
+# In the main checkout's .venv, as tools/repo/beadwork/install.py finds it (tools/repo/main_checkout.py):
 # the folder holding the shared git dir where that is .git, else this checkout.
 common=$(git -C "$here" rev-parse --path-format=absolute --git-common-dir) || exit 1
 case $common in
@@ -42,21 +42,21 @@ done
 case $command in
 sync)
     if [ "$1" != sync ]; then
-        echo "bw: give 'bw sync' alone (or with --background): it runs tools/repo/beadwork_sync.sh" >&2
+        echo "bw: give 'bw sync' alone (or with --background): it runs tools/repo/beadwork/sync.sh" >&2
         exit 2
     fi
     shift
-    exec sh "$here/tools/repo/beadwork_sync.sh" "$@" ;;
+    exec sh "$here/tools/repo/beadwork/sync.sh" "$@" ;;
 upgrade)
     if [ "$after" != repo ]; then
-        echo "bw: 'bw upgrade' is refused here: tools/repo/beadwork-pin.json pins bw's release, the beadwork-update" >&2
-        echo "workflow moves it, and python3 tools/repo/install_beadwork.py installs it" >&2
+        echo "bw: 'bw upgrade' is refused here: tools/repo/beadwork/pin.json pins bw's release, the beadwork-update" >&2
+        echo "workflow moves it, and python3 tools/repo/beadwork/install.py installs it" >&2
         exit 2
     fi ;;
 esac
 
 if [ ! -x "$BEADWORK_BW" ]; then
-    echo "bw: not installed - python3 tools/repo/install_beadwork.py installs it" >&2
+    echo "bw: not installed - python3 tools/repo/beadwork/install.py installs it" >&2
     exit 1
 fi
 exec "$BEADWORK_BW" "$@"

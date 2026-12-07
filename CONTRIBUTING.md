@@ -31,7 +31,7 @@ checkout, never into the system's Python:
 ```sh
 tools/repo/setup-dev                       # creates .venv, installs the files below
 python3 tools/repo/leak_scan.py install
-python3 tools/repo/install_beadwork.py     # bw, the issue tracker (Where things go)
+python3 tools/repo/beadwork/install.py     # bw, the issue tracker (Where things go)
 ```
 
 `tools/repo/setup-dev` is the one-command form of:
@@ -225,7 +225,7 @@ copy of what is shared.
   for its reasoning and linted like the rest.
 - Work on the project itself - plans, tasks, what is found along the way -
   is tracked with bw, on the `beadwork` branch, run as `tools/repo/bin/bw`
-  ([how](docs/technical-details.md#the-issue-tracker-bw)); a bug in the tool
+  ([how](tools/repo/beadwork/README.md)); a bug in the tool
   is a GitHub issue ([Reporting](#reporting)).
 
 ## Recording what you find

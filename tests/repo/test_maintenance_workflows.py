@@ -122,8 +122,8 @@ class BwUpdateTests(unittest.TestCase):
         self.assertNotIn("beadwork-update", workflow("dependabot-merge.yml"))
 
     def test_only_a_changed_pin_makes_one(self):
-        self.assertIn("install_beadwork.py --update", self.text)
-        self.assertIn("if git diff --quiet -- tools/repo/beadwork-pin.json; then\n              exit 0", self.text)
+        self.assertIn("tools/repo/beadwork/install.py --update", self.text)
+        self.assertIn("if git diff --quiet -- tools/repo/beadwork/pin.json; then\n              exit 0", self.text)
         self.assertIn("if: steps.pin.outputs.version != ''", self.text)
 
     def test_a_release_turned_down_is_not_offered_again_each_week(self):
@@ -156,13 +156,13 @@ class BwUpdateTests(unittest.TestCase):
         from tools.repo.upstream_integration import judge
         # The new bw installed first: a check looks in its program.
         said = self.text.index(f"python3 {judge.SCRIPT} --pull-request beadwork-update.yml || true\n")
-        self.assertLess(self.text.index("python3 tools/repo/install_beadwork.py >&2 || true\n"), said)
+        self.assertLess(self.text.index("python3 tools/repo/beadwork/install.py >&2 || true\n"), said)
         self.assertLess(said, self.text.index('} > "$RUNNER_TEMP/body.md"'))
 
     def test_the_unit_tests_that_check_it_run_the_bw_it_pins(self):
         for name in ("emulator-check.yml", "firmware-update.yml"):
             text = workflow(name)
-            self.assertEqual(text.count("python3 tools/repo/install_beadwork.py"), text.count("unittest discover"), name)
+            self.assertEqual(text.count("python3 tools/repo/beadwork/install.py"), text.count("unittest discover"), name)
 
 
 class UpstreamIntegrationsTests(unittest.TestCase):
@@ -187,7 +187,7 @@ class UpstreamIntegrationsTests(unittest.TestCase):
 
     def test_the_issue_is_kept_with_the_pinned_bw_installed_and_nothing_else_touches_it(self):
         kept = self.report.index(f"run: python3 {self.judge.SCRIPT} --issue\n")
-        self.assertLess(self.report.index("run: python3 tools/repo/install_beadwork.py\n"), kept)
+        self.assertLess(self.report.index("run: python3 tools/repo/beadwork/install.py\n"), kept)
         self.assertNotIn("gh ", self.text)
 
 

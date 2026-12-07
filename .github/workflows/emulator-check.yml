@@ -52,7 +52,7 @@ jobs:
       # The pinned bw, whose sync the unit tests try (tests/repo/test_beadwork_sync.py):
       # a pull request moving the pin tests the new one.
       - name: bw
-        run: python3 tools/repo/install_beadwork.py
+        run: python3 tools/repo/beadwork/install.py
       - name: Unit tests
         env:
           PYTHON: ${{ steps.python.outputs.python-path }}
@@ -112,7 +112,7 @@ jobs:
       # The pinned bw, whose sync the unit tests try (tests/repo/test_beadwork_sync.py):
       # a pull request moving the pin tests the new one.
       - name: bw
-        run: python3 tools/repo/install_beadwork.py
+        run: python3 tools/repo/beadwork/install.py
       - name: Unit tests
         env:
           PYTHON: ${{ steps.python.outputs.python-path }}

@@ -77,11 +77,11 @@ context loss. Bug reports from people using the tool stay in GitHub Issues.
 - **`bw` is `tools/repo/bin/bw`**, which the session's hooks put on PATH:
   its `bw sync` pushes only what the leak scan passes, as bw's own does not;
   never run `.venv/beadwork/bw` itself, nor `bw upgrade`
-  ([how it works](docs/technical-details.md#the-issue-tracker-bw)).
+  ([how it works](tools/repo/beadwork/README.md)).
 - **Issues and comments are public** (the `beadwork` branch is pushed to
   GitHub): [made-up identifiers](CONTRIBUTING.md#keeping-private-things-out)
   only. When the leak scan finds something in them, the Stop hook says so
-  each turn: [take it out](docs/technical-details.md#when-the-leak-scan-refuses-a-sync).
+  each turn: [take it out](tools/repo/beadwork/README.md#when-the-leak-scan-refuses-a-sync).
 
 ## Releases
 

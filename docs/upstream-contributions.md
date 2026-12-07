@@ -335,7 +335,7 @@ that the owner of a converted device could meet:
 
 This project tracks its work with bw (beadwork), whose `beadwork` branch goes to
 GitHub; this repository's `bw sync` scans it for leaks first
-([how](technical-details.md#the-issue-tracker-bw)):
+([how](../tools/repo/beadwork/README.md)):
 
 | Project | Pull request | Status | What it fixes |
 |---|---|---|---|

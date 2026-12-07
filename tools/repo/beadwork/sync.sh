@@ -4,7 +4,7 @@
 # commits a push would send, then pushes that very commit, while the remote is
 # where it was. bw's own sync pushes with --no-verify, past the pre-push hook,
 # and a clone may have no hooks at all
-# (docs/technical-details.md#the-issue-tracker-bw).
+# (tools/repo/beadwork/README.md).
 # Until jallum/beadwork#153 is in the pinned beadwork: tools/repo/upstream_integration/beadwork_153_push_verify.py
 #
 #   tools/repo/bin/bw sync                 now, saying what it did
@@ -28,7 +28,7 @@ unset CDPATH   # so cd prints nothing when the path matches a CDPATH entry
 BRANCH=beadwork
 # Each remote's copy of the branch, as last seen: commits none of them holds
 # are what a sync may have to push. The Claude Code Stop hook scans the newest
-# of those (tools/repo/claude_beadwork_hooks.py).
+# of those (tools/repo/beadwork/claude_hooks.py).
 SEEN_ON_A_REMOTE="refs/remotes/*/$BRANCH"
 # Seconds before the one retry of a sync that failed: a fetch's own repack
 # can pull objects from under a bw reading them (bw's issue #149), and a
@@ -215,7 +215,7 @@ refused() {
         echo "Start your branch again, as $remote has none yet, which drops them,"
         echo "  git update-ref -d refs/heads/$BRANCH $sha && bw init"
     fi
-    echo "and make them again without it (docs/technical-details.md#when-the-leak-scan-refuses-a-sync)."
+    echo "and make them again without it (tools/repo/beadwork/README.md#when-the-leak-scan-refuses-a-sync)."
 }
 
 # Scans what pushing sha to a remote whose branch is at BASE (empty: it has
@@ -228,7 +228,7 @@ refused() {
 send() {
     range=$sha
     [ -z "$1" ] || range=$1..$sha
-    if ! said=$(GIT_DIR=$gitdir GIT_WORK_TREE=$top "$python" -I "$here/leak_scan.py" range "$range" 2>&1) || {
+    if ! said=$(GIT_DIR=$gitdir GIT_WORK_TREE=$top "$python" -I "$here/../leak_scan.py" range "$range" 2>&1) || {
             scanned=yes
             ! said=$(git push -q --force-with-lease="refs/heads/$BRANCH:$1" "$remote" \
                 "$sha:refs/heads/$BRANCH" 2>&1)
@@ -273,7 +273,7 @@ attempt() {
         # commits on the remote's, then its own push is refused by the git
         # it is given, which runs no maintenance either (#149).
         real_git=$(command -v git)
-        said=$(PATH="$here/beadwork-no-push:$PATH" BEADWORK_GIT=$real_git \
+        said=$(PATH="$here/no-push:$PATH" BEADWORK_GIT=$real_git \
             GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=maintenance.auto GIT_CONFIG_VALUE_0=false \
             "$BEADWORK_BW" sync 2>&1)
         sha=$(tip)

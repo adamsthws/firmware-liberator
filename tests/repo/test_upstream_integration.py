@@ -18,7 +18,7 @@ from pathlib import Path
 from unittest import mock
 
 from tests.repo.test_layout import repository_files
-from tools.repo import install_beadwork
+from tools.repo.beadwork import install as bw_install
 from tools.repo.emulator_images import EMULATORS, upstream_pin
 from tools.repo.upstream_integration import judge
 from tools.repo.upstream_integration.judge import Project, State
@@ -179,9 +179,9 @@ class StateTests(Fixture):
 
 class BwProgramTests(unittest.TestCase):
     def test_a_bw_that_is_not_the_pinned_one_is_never_read(self):
-        with mock.patch.object(install_beadwork, "installed", return_value=False), \
-                mock.patch.object(install_beadwork, "binary_path") as binary:
-            with self.assertRaisesRegex(install_beadwork.InstallError, "install_beadwork.py"):
+        with mock.patch.object(bw_install, "installed", return_value=False), \
+                mock.patch.object(bw_install, "binary_path") as binary:
+            with self.assertRaisesRegex(bw_install.InstallError, "tools/repo/beadwork/install.py"):
                 judge.bw_program()
         binary.assert_not_called()
 
@@ -592,7 +592,7 @@ class ReaderTests(unittest.TestCase):
         cls.pins = update_firmware.load_pins()
 
     def test_bw_is_its_pins_release_tag(self):
-        self.assertEqual(judge.PROJECTS["beadwork"].pinned(), {f"v{install_beadwork.load_pin()['version']}"})
+        self.assertEqual(judge.PROJECTS["beadwork"].pinned(), {f"v{bw_install.load_pin()['version']}"})
 
     def test_tasmota_is_every_chips_commit(self):
         # An ESP8266 fix is judged against the ESP8266's Tasmota too, not only the ESP32-C3's.
@@ -640,7 +640,7 @@ class ReaderTests(unittest.TestCase):
     def test_each_firmware_repo_is_the_one_its_update_takes(self):
         self.assertEqual(judge.PROJECTS["tasmota"].repo, self.update_firmware.TASMOTA_REPO)
         self.assertEqual(judge.PROJECTS["openbeken"].repo, self.update_firmware.OPENBEKEN_REPO)
-        self.assertEqual(judge.PROJECTS["beadwork"].repo, install_beadwork.REPO)
+        self.assertEqual(judge.PROJECTS["beadwork"].repo, bw_install.REPO)
 
 
 class RepositoryTests(unittest.TestCase):

@@ -45,8 +45,8 @@ jobs:
       - name: The repository as it stands
         run: python3 tools/repo/leak_scan.py tree
 
-  # bw's issues, the beadwork branch (docs/technical-details.md#the-issue-tracker-bw),
-  # all of it: what tools/repo/beadwork_sync.sh pushes is scanned before it
+  # bw's issues, the beadwork branch (tools/repo/beadwork/README.md),
+  # all of it: what tools/repo/beadwork/sync.sh pushes is scanned before it
   # goes, but a push there starts no workflow (the branch holds none), so
   # this finds what got there another way. Daily, or started on main by
   # hand: not on a branch another workflow starts this one on, nor where

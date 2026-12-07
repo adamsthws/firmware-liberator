@@ -1,4 +1,4 @@
-"""The pinned bw installed, and the pin moved on (tools/repo/install_beadwork.py),
+"""The pinned bw installed, and the pin moved on (tools/repo/beadwork/install.py),
 from files made here: nothing is downloaded."""
 
 import datetime as dt
@@ -13,7 +13,7 @@ import zipfile
 from pathlib import Path
 from unittest import mock
 
-from tools.repo import install_beadwork
+from tools.repo.beadwork import install as bw_install
 
 PROGRAM = b"#!/bin/sh\necho 'bw 9.8.7'\n"
 
@@ -30,31 +30,31 @@ def tar_gz(members: dict[str, bytes]) -> bytes:
 
 class AssetTests(unittest.TestCase):
     def test_each_computer_gets_its_own_release_file(self):
-        self.assertEqual(install_beadwork.asset_name("1.2.3", "Linux", "x86_64"), "beadwork_1.2.3_linux_amd64.tar.gz")
-        self.assertEqual(install_beadwork.asset_name("1.2.3", "Linux", "aarch64"), "beadwork_1.2.3_linux_arm64.tar.gz")
-        self.assertEqual(install_beadwork.asset_name("1.2.3", "Darwin", "arm64"), "beadwork_1.2.3_darwin_arm64.tar.gz")
-        self.assertEqual(install_beadwork.asset_name("1.2.3", "Windows", "AMD64"), "beadwork_1.2.3_windows_amd64.zip")
-        self.assertEqual(install_beadwork.asset_name("1.2.3", "Windows", "ARM64"), "beadwork_1.2.3_windows_arm64.zip")
-        with self.assertRaises(install_beadwork.InstallError):
-            install_beadwork.asset_name("1.2.3", "Linux", "riscv64")
+        self.assertEqual(bw_install.asset_name("1.2.3", "Linux", "x86_64"), "beadwork_1.2.3_linux_amd64.tar.gz")
+        self.assertEqual(bw_install.asset_name("1.2.3", "Linux", "aarch64"), "beadwork_1.2.3_linux_arm64.tar.gz")
+        self.assertEqual(bw_install.asset_name("1.2.3", "Darwin", "arm64"), "beadwork_1.2.3_darwin_arm64.tar.gz")
+        self.assertEqual(bw_install.asset_name("1.2.3", "Windows", "AMD64"), "beadwork_1.2.3_windows_amd64.zip")
+        self.assertEqual(bw_install.asset_name("1.2.3", "Windows", "ARM64"), "beadwork_1.2.3_windows_arm64.zip")
+        with self.assertRaises(bw_install.InstallError):
+            bw_install.asset_name("1.2.3", "Linux", "riscv64")
 
     def test_the_pin_has_a_sha256_for_every_computer_it_knows(self):
-        pin = install_beadwork.load_pin()
-        wanted = {install_beadwork.asset_name(pin["version"], system, machine)
-                  for system in install_beadwork.SYSTEMS for machine in install_beadwork.MACHINES}
+        pin = bw_install.load_pin()
+        wanted = {bw_install.asset_name(pin["version"], system, machine)
+                  for system in bw_install.SYSTEMS for machine in bw_install.MACHINES}
         for key in ("sha256", "binary_sha256"):
             self.assertEqual(set(pin[key]), wanted, key)
             self.assertTrue(all(len(value) == 64 for value in pin[key].values()), key)
 
     def test_the_program_is_taken_out_of_either_archive(self):
-        self.assertEqual(install_beadwork.binary_from(tar_gz({"README.md": b"x", "bw": PROGRAM}), "a.tar.gz", "bw"), PROGRAM)
+        self.assertEqual(bw_install.binary_from(tar_gz({"README.md": b"x", "bw": PROGRAM}), "a.tar.gz", "bw"), PROGRAM)
         zipped = io.BytesIO()
         with zipfile.ZipFile(zipped, "w") as archive:
             archive.writestr("README.md", "x")
             archive.writestr("bw.exe", PROGRAM)
-        self.assertEqual(install_beadwork.binary_from(zipped.getvalue(), "a.zip", "bw.exe"), PROGRAM)
-        with self.assertRaises(install_beadwork.InstallError):
-            install_beadwork.binary_from(tar_gz({"README.md": b"x"}), "a.tar.gz", "bw")
+        self.assertEqual(bw_install.binary_from(zipped.getvalue(), "a.zip", "bw.exe"), PROGRAM)
+        with self.assertRaises(bw_install.InstallError):
+            bw_install.binary_from(tar_gz({"README.md": b"x"}), "a.tar.gz", "bw")
 
 
 class InstallTests(unittest.TestCase):
@@ -64,7 +64,7 @@ class InstallTests(unittest.TestCase):
         self.root = Path(tmp.name).resolve()
         subprocess.run(["git", "init", "-q", str(self.root)], check=True, capture_output=True)
         self.archive = tar_gz({"bw": PROGRAM})
-        self.name = install_beadwork.asset_name("9.8.7", "Linux", "x86_64")
+        self.name = bw_install.asset_name("9.8.7", "Linux", "x86_64")
         self.binary = self.root / ".venv" / "beadwork" / "bw"
 
     def pin(self, sha256=None, binary_sha256=None):
@@ -72,36 +72,36 @@ class InstallTests(unittest.TestCase):
                 "binary_sha256": {self.name: binary_sha256 or hashlib.sha256(PROGRAM).hexdigest()}}
 
     def install(self, pin):
-        with mock.patch.object(install_beadwork.github_releases, "download", return_value=self.archive) as download, \
+        with mock.patch.object(bw_install.github_releases, "download", return_value=self.archive) as download, \
                 mock.patch("builtins.print"):
-            install_beadwork.install(pin, "Linux", "x86_64", self.root)
+            bw_install.install(pin, "Linux", "x86_64", self.root)
         return download
 
     def assert_nothing_installed(self):
         self.assertFalse(self.binary.parent.exists() and any(self.binary.parent.iterdir()))
 
     def test_a_download_that_is_not_what_is_pinned_is_refused_and_nothing_installed(self):
-        with self.assertRaises(install_beadwork.InstallError):
+        with self.assertRaises(bw_install.InstallError):
             self.install(self.pin(sha256="0" * 64))
         self.assert_nothing_installed()
 
     def test_a_bw_in_it_that_is_not_what_is_pinned_is_refused_and_nothing_installed(self):
-        with self.assertRaises(install_beadwork.InstallError):
+        with self.assertRaises(bw_install.InstallError):
             self.install(self.pin(binary_sha256="0" * 64))
         self.assert_nothing_installed()
 
     def test_one_that_is_is_installed_once(self):
         download = self.install(self.pin())
-        download.assert_called_once_with(f"https://github.com/{install_beadwork.REPO}/releases/download/v9.8.7/{self.name}")
+        download.assert_called_once_with(f"https://github.com/{bw_install.REPO}/releases/download/v9.8.7/{self.name}")
         self.assertEqual(self.binary.read_bytes(), PROGRAM)
-        self.assertTrue(install_beadwork.installed(self.pin(), "Linux", "x86_64", self.root))
+        self.assertTrue(bw_install.installed(self.pin(), "Linux", "x86_64", self.root))
         self.install(self.pin()).assert_not_called()
 
     def test_a_bw_there_that_only_says_it_is_the_pinned_one_is_replaced(self):
         self.binary.parent.mkdir(parents=True)
         self.binary.write_bytes(PROGRAM + b"# changed\n")   # still says "bw 9.8.7"
         self.binary.chmod(0o755)
-        self.assertFalse(install_beadwork.installed(self.pin(), "Linux", "x86_64", self.root))
+        self.assertFalse(bw_install.installed(self.pin(), "Linux", "x86_64", self.root))
         self.install(self.pin()).assert_called_once()
         self.assertEqual(self.binary.read_bytes(), PROGRAM)
 
@@ -113,32 +113,32 @@ class UpdateTests(unittest.TestCase):
         return {"tag": tag, "published": self.TODAY - dt.timedelta(days=days_old)}
 
     def test_the_newest_release_settled_long_enough_is_taken(self):
-        settled = install_beadwork.SETTLE_DAYS
+        settled = bw_install.SETTLE_DAYS
         releases = [self.release("v0.9.0", 90), self.release("v0.10.0", settled), self.release("v0.11.0", settled - 1)]
-        self.assertEqual(install_beadwork.newest_settled(releases, self.TODAY), "0.10.0")
-        self.assertIsNone(install_beadwork.newest_settled(releases[2:], self.TODAY))
+        self.assertEqual(bw_install.newest_settled(releases, self.TODAY), "0.10.0")
+        self.assertIsNone(bw_install.newest_settled(releases[2:], self.TODAY))
 
     def test_a_release_not_numbered_is_passed_over(self):
         releases = [self.release("v0.9.0", 90), self.release("v1.0.0-rc1", 30), self.release("nightly", 30)]
-        self.assertEqual(install_beadwork.newest_settled(releases, self.TODAY), "0.9.0")
+        self.assertEqual(bw_install.newest_settled(releases, self.TODAY), "0.9.0")
 
     def update(self, pinned, releases, files=None):
         """update() with the pin at PINNED: what it wrote, or None, downloading from FILES."""
         with tempfile.TemporaryDirectory() as tmp:
-            pin = Path(tmp) / "beadwork-pin.json"
+            pin = Path(tmp) / "pin.json"
             before = json.dumps({"version": pinned, "sha256": {}, "binary_sha256": {}})
             pin.write_text(before, encoding="utf-8")
-            with mock.patch.object(install_beadwork, "PIN", pin), mock.patch("builtins.print"), \
-                    mock.patch.object(install_beadwork.github_releases, "stable_releases", return_value=releases), \
-                    mock.patch.object(install_beadwork.github_releases, "download",
+            with mock.patch.object(bw_install, "PIN", pin), mock.patch("builtins.print"), \
+                    mock.patch.object(bw_install.github_releases, "stable_releases", return_value=releases), \
+                    mock.patch.object(bw_install.github_releases, "download",
                                       side_effect=lambda url: (files or {})[url.rsplit("/", 1)[1]]):
-                self.assertEqual(install_beadwork.update(self.TODAY), 0)
+                self.assertEqual(bw_install.update(self.TODAY), 0)
             after = pin.read_text(encoding="utf-8")
         return None if after == before else json.loads(after)
 
     def test_its_version_each_files_sha256_and_each_ones_bw_are_pinned(self):
-        wanted = sorted({install_beadwork.asset_name("0.10.0", system, machine)
-                         for system in install_beadwork.SYSTEMS for machine in install_beadwork.MACHINES})
+        wanted = sorted({bw_install.asset_name("0.10.0", system, machine)
+                         for system in bw_install.SYSTEMS for machine in bw_install.MACHINES})
         files = {}
         for name in wanted:
             program = f"bw for {name}".encode()

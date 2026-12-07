@@ -1,5 +1,5 @@
 """GitHub's API and release files, read for the repository's own tooling: the
-firmware it installs (update_firmware.py) and the bw it pins (install_beadwork.py)."""
+firmware it installs (update_firmware.py) and the bw it pins (beadwork/install.py)."""
 
 from __future__ import annotations
 
