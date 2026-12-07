@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-07T23:59:14Z",
+  "description": "lint.py all fails on every test machine only because pwsh is missing, so PSScriptAnalyzer cannot run, and every agent lints everything but PowerShell. Install pwsh and PSScriptAnalyzer on each test machine the way the repo's lint expects (versions from tools/repo/lint.py and its docs), and document how a test host is set up where the repo does, without naming machines. Done when: lint.py all exits 0 on each test machine. From the maintainers' handoff of 2026-12-04 (ESP8266 suite and test hosts).",
+  "id": "fw-liberator-yb1",
+  "labels": [
+    "repo"
+  ],
+  "priority": 2,
+  "status": "open",
+  "title": "lint.py all passes on every test machine, PowerShell included",
+  "type": "task",
+  "updated_at": "2026-12-07T23:59:14Z"
+}
