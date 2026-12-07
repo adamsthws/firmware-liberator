@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-07T23:48:42Z",
+  "description": "readout.py is about 1450 lines; move the send/queue code out. Done when: moved, behaviour unchanged, tests pass. Moved from the maintainers' harness review notes (2026-12-02, open as of 2026-12-07).",
+  "id": "fw-liberator-d2b",
+  "labels": [
+    "beken",
+    "espressif"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "readout.py's send and queue code lives in its own module",
+  "type": "task",
+  "updated_at": "2026-12-07T23:48:42Z"
+}
