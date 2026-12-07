@@ -34,6 +34,8 @@ fixes.
 - [The POWCT's status LED](#the-powcts-status-led) - Tasmota, ESPHome
 - [Other people's reports, reproduced on the emulator](#other-peoples-reports-reproduced-on-the-emulator) -
   Tasmota
+- [The issue tracker's push and its upgrade check](#the-issue-trackers-push-and-its-upgrade-check) -
+  beadwork
 
 <br>
 
@@ -324,6 +326,19 @@ that the owner of a converted device could meet:
 | Tasmota | [#25183](https://github.com/arendst/Tasmota/pull/25183) | ![state](https://img.shields.io/github/pulls/detail/state/arendst/Tasmota/25183?label=) | On ESP32, `WifiConfig 2` gave a setup network with no captive portal, which took no Wi-Fi details |
 | Tasmota | [#25184](https://github.com/arendst/Tasmota/pull/25184) | ![state](https://img.shields.io/github/pulls/detail/state/arendst/Tasmota/25184?label=) | A password with a `;` saved from a settings page was cut there and the rest run as a command |
 | Tasmota | [#25185](https://github.com/arendst/Tasmota/pull/25185) | ![state](https://img.shields.io/github/pulls/detail/state/arendst/Tasmota/25185?label=) | Matter could not encode a string longer than 255 bytes |
+
+<br>
+
+## The issue tracker's push and its upgrade check
+
+This project tracks its work with bw (beadwork), whose `beadwork` branch goes to
+GitHub; this repository's `bw sync` scans it for leaks first
+([how](technical-details.md#the-issue-tracker-bw)):
+
+| Project | Pull request | Status | What it fixes |
+|---|---|---|---|
+| beadwork | [#153](https://github.com/jallum/beadwork/pull/153) | ![state](https://img.shields.io/github/pulls/detail/state/jallum/beadwork/153?label=) | bw always pushed its branch with `--no-verify`, so a pre-push hook such as a secret scanner never saw it; `git config beadwork.verify true` now runs the hook |
+| beadwork | [#154](https://github.com/jallum/beadwork/pull/154) | ![state](https://img.shields.io/github/pulls/detail/state/jallum/beadwork/154?label=) | bw checked for a new release every day and opened an "Upgrade bw" issue, with no way to turn it off (its issue #136); `upgrade.check: false` in `~/.bw` or `BW_NO_VERSION_CHECK` now does |
 
 <br>
 
