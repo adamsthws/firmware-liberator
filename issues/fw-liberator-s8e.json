@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-07T23:48:42Z",
+  "description": "Check, and add a test that holds it. Done when: confirmed (or fixed) and tested. Moved from the maintainers' harness review notes (2026-12-02, open as of 2026-12-07).",
+  "id": "fw-liberator-s8e",
+  "labels": [
+    "espressif"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "Confirm sonoff.selecting_plan writes only the boot parameter",
+  "type": "research",
+  "updated_at": "2026-12-07T23:48:42Z"
+}
