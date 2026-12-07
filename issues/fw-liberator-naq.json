@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-07T23:48:42Z",
+  "description": "They test only where a match starts, so one straddling the start of an app image is treated as inside it. Done when: a straddling match is handled, with a test. Moved from the maintainers' harness review notes (2026-12-02, open as of 2026-12-07).",
+  "id": "fw-liberator-naq",
+  "labels": [
+    "beken",
+    "espressif"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "replace_all and leftovers see a match that straddles an app image",
+  "type": "bug",
+  "updated_at": "2026-12-07T23:48:42Z"
+}
