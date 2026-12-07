@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-07T23:23:29Z",
+  "description": "OpenBeken 1.18.323 holds OpenBK7231T_App #2290 and beken_freertos_sdk #13, so the weekly firmware update fails at git apply once it takes that release (and takes any Tasmota or ESPHome update due the same week down with it). Move the OpenBeken pin (tools/repo/update_firmware.py openbeken), delete openbk7231t_app-bk7238-4m-flash.patch and beken_freertos_sdk-4m-pack-profile.patch with their OPENBEKEN_PATCHES entries, and delete their checks tools/repo/upstream_integration/openbeken_2290_4m_flash.py and beken_freertos_sdk_13_4m_pack.py. Done when: the firmware update builds 1.18.323 and the repo tests pass.",
+  "id": "fw-liberator-wcv",
+  "labels": [
+    "openbeken",
+    "upstream"
+  ],
+  "priority": 1,
+  "status": "open",
+  "title": "OpenBeken moves to 1.18.323 and its two 4 MB patches go",
+  "type": "task",
+  "updated_at": "2026-12-07T23:23:29Z"
+}
