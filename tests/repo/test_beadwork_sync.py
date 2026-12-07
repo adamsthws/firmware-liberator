@@ -717,5 +717,38 @@ class WrapperTests(unittest.TestCase):
         self.assertNotIn(str(self.checkout.installed.parent), done.stderr)
 
 
+@unittest.skipUnless(shutil.which("git") and shutil.which("sh"), "needs git and sh")
+class SyncPythonTests(unittest.TestCase):
+    def test_in_a_linked_worktree_it_runs_the_main_checkouts_venv(self):
+        # Seen by review: it looked for that Python in a folder named after an
+        # older place of bw's, which never exists, so it ran python3.
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        top = Path(tmp.name).resolve()
+        main, worktree, ran = top / "main", top / "worktree", top / "ran"
+        env = {key: value for key, value in os.environ.items() if not key.startswith(("GIT_", "BEADWORK_"))}
+        env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+
+        def git(cwd, *args, stdin=None):
+            return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args], cwd=cwd,
+                                  env=env, input=stdin, capture_output=True, text=True, check=True).stdout.strip()
+
+        git(top, "init", "-q", str(main))
+        git(main, "commit", "-q", "--allow-empty", "-m", "start")
+        git(main, "worktree", "add", "-q", "--detach", str(worktree))
+        (worktree / SYNC.relative_to(ROOT)).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(SYNC, worktree / SYNC.relative_to(ROOT))
+        installed = install_beadwork.binary_path("Linux", worktree)   # anywhere: sync.sh only checks that it runs
+        script(installed, "exit 0\n")
+        python = main / ".venv" / "bin" / "python"
+        script(python, f'echo "$0" >> "{ran}"\n')
+        # A commit on the branch that no remote holds: a sync to start.
+        empty = git(worktree, "hash-object", "-t", "tree", "-w", "--stdin", stdin="")
+        git(worktree, "update-ref", f"refs/heads/{BRANCH}", git(worktree, "commit-tree", "-m", "issues", empty))
+        subprocess.run(["sh", str(worktree / SYNC.relative_to(ROOT)), "--background"], cwd=worktree,
+                       env=dict(env, BEADWORK_BW=str(installed)), check=True, timeout=30)
+        self.assertEqual(ran.read_text(encoding="utf-8").split() if ran.exists() else [], [str(python)])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -68,7 +68,7 @@ tip() {
 # The Python the leak scan runs with: this checkout's .venv's, then that of
 # the venv bw is installed in, then python3.
 python=python3
-for candidate in "$top/.venv/bin/python" "${BEADWORK_BW%/bw/bw}/bin/python"; do
+for candidate in "$top/.venv/bin/python" "${BEADWORK_BW%/beadwork/bw}/bin/python"; do
     [ -x "$candidate" ] && { python=$candidate; break; }
 done
 
