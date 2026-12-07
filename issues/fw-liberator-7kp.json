@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-07T23:24:35Z",
+  "description": "Workers (multiprocessing spawn) outlived a killed parent and deadlocked on a futex for hours (twice on a test machine, 16 h and 12 h). Make them die with their parent (or the runner reap them), and find what they deadlock on. Done when: killing the parent leaves no worker, with a test. Moved from the queued-work notes (state as of 2026-12-06): check it is still open before starting.",
+  "id": "fw-liberator-7kp",
+  "labels": [
+    "repo"
+  ],
+  "priority": 2,
+  "status": "open",
+  "title": "tests/run.py's workers die with their parent",
+  "type": "bug",
+  "updated_at": "2026-12-07T23:24:35Z"
+}
