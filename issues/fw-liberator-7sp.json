@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-07T23:24:35Z",
+  "description": "Beken K1-K3 do this (sent_by + StartedAgain); Espressif I2/R2 do not. Rare on Espressif (the helper hash-checks blocks). Needs a way to provoke it in the emulator, and a look at the ESP-IDF bootloader's fallback. Done when: provoked in the emulator and handled, or shown not to be reachable. Moved from the queued-work notes (state as of 2026-12-06): check it is still open before starting.",
+  "id": "fw-liberator-7sp",
+  "labels": [
+    "espressif"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "Espressif I2/R2 go back and send again when the helper starts again in the new firmware's place",
+  "type": "feature",
+  "updated_at": "2026-12-07T23:24:35Z"
+}
