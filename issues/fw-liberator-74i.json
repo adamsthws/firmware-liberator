@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-07T23:24:34Z",
+  "description": "Sonoff's S61 on bekensim has only ~18.7 s against its 20 s websocket connect timer. The stub logs each handshake's ClientHello to ClientKeyExchange seconds: note in fault_verdicts any over ~19 s, make 'closed right after ClientKeyExchange at ~20 s' its own class (e.g. FAIL-HANDSHAKE-SLOW), and put the seconds into emulator_stats. Measure once with the relay on at boot too. Done when: the verdict and the stat exist with tests. Moved from the queued-work notes (state as of 2026-12-06): check it is still open before starting.",
+  "id": "fw-liberator-74i",
+  "labels": [
+    "beken",
+    "emulator"
+  ],
+  "priority": 2,
+  "status": "open",
+  "title": "A slow TLS handshake on bekensim is its own fault verdict",
+  "type": "task",
+  "updated_at": "2026-12-07T23:24:34Z"
+}
