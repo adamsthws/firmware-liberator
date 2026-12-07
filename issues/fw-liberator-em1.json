@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-07T23:48:42Z",
+  "description": "Fold them into device_bekensim.Device. Done when: no hook is left unimplemented, tests pass. Moved from the maintainers' harness review notes (2026-12-02, open as of 2026-12-07).",
+  "id": "fw-liberator-em1",
+  "labels": [
+    "beken",
+    "emulator"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "device_state.Device keeps no NotImplementedError hooks left from the Python engine",
+  "type": "task",
+  "updated_at": "2026-12-07T23:48:42Z"
+}
