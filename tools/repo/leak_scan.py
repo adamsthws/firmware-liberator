@@ -18,6 +18,8 @@ Two kinds of finding:
   (its eWeLink keys, the Wi-Fi it was set up on); the addresses real runs - not
   the emulator's - found devices and this computer at; and each line of
   tools/repo/leak-scan.local, which Git ignores: more of your own (a router, a name).
+  Each of these files is read both in the checkout scanned and in the main checkout:
+  Git ignores them, so a linked worktree has none of its own unless made there.
 - **Anyone's**, by their shape: a MAC address that could be a real device's -
   not locally administered, and not one of the made-up ones tools/repo/leak-scan-allow
   lists; a UUID that could be a device's apikey or id (same allow-list); a
@@ -49,14 +51,22 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-# Beside this script: the made-up examples the repository allows, and your own
-# values to keep out (leak-scan.local, which Git ignores).
+from tools.repo.main_checkout import checkouts  # noqa: E402
+
+# Beside this script: the made-up examples the repository allows.
 ALLOW_FILE = Path(__file__).resolve().parent / "leak-scan-allow"
-LOCAL_FILE = Path(__file__).resolve().parent / "leak-scan.local"
-CAPTURES = ROOT / "captures"
+# This computer's own values are read from files Git ignores, in each of
+# CHECKOUTS: this script's, where it is of the repository scanned, the
+# checkout scanned and the main checkout. A linked worktree (git worktree
+# add) has none of its own unless made there, and a scan of them alone would
+# find only shapes.
+CHECKOUTS = checkouts(ROOT) or [ROOT]
+ENV_FILE = Path(".env")
+LOCAL_FILE = Path("tools", "repo", "leak-scan.local")   # more of your own values to keep out
+CAPTURES = Path("captures")
 # The maintainer's tokens, keys and private addresses for the project's
 # services (.env.infra.example).
-INFRA_FILE = ROOT / "tools" / "repo" / ".env.infra"
+INFRA_FILE = Path("tools", "repo", ".env.infra")
 # The emulator's own network and the computer itself: not anyone's real address.
 EMULATOR_NETWORKS = [ipaddress.ip_network(n) for n in ("192.168.60.0/24", "127.0.0.0/8", "0.0.0.0/32")]
 SHORTEST = 4  # values shorter than this match too much to mean anything
@@ -128,19 +138,15 @@ def own_values() -> dict[str, str]:
         if len(text) >= SHORTEST:
             found.setdefault(text, what)
 
-    try:
-        from tools.autoflash import credentials
-        env = credentials.parse(credentials.ENV_FILE.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        env = {}
-    for key, value in env.items():
-        add(value, f"a value in .env ({key})")
-    try:
-        infra = credentials.parse(INFRA_FILE.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        infra = {}
-    for key, value in infra.items():
-        add(value, f"a value in .env.infra ({key})")
+    from tools.autoflash import credentials
+    for checkout in CHECKOUTS:
+        for file in (ENV_FILE, INFRA_FILE):
+            try:
+                values = credentials.parse((checkout / file).read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                values = {}
+            for key, value in values.items():
+                add(value, f"a value in {file.name} ({key})")
     # The emulator suites' service token, kept in this computer's home.
     from tools.repo import emulator_stats
     try:
@@ -149,14 +155,20 @@ def own_values() -> dict[str, str]:
         emulator = {}
     for key, value in emulator.items():
         add(value, f"a value in the emulator suites' credentials ({key})")
-    try:
-        add(json.loads((CAPTURES / "settings.json").read_text())["ewelink_email"], "the eWeLink account")
-    except (OSError, ValueError, KeyError):
-        pass
+    captures = [checkout / CAPTURES for checkout in CHECKOUTS]
+    for folder in captures:
+        try:
+            add(json.loads((folder / "settings.json").read_text())["ewelink_email"], "the eWeLink account")
+        except (OSError, ValueError, KeyError):
+            pass
     dumps: dict[str, bytes] = {}
     # Under the names releases before 3.0.0 gave them too (plugs/, plug.json),
-    # where the tool has not run since to rename them.
-    for device in sorted([*(CAPTURES / "devices").glob("*"), *(CAPTURES / "plugs").glob("*")]):
+    # where the tool has not run since to rename them. Each once, where a
+    # worktree's captures/devices links to the main checkout's (as the
+    # emulator suites' setup has it).
+    devices = {device.resolve(): device for folder in captures for kind in ("devices", "plugs")
+               for device in (folder / kind).glob("*")}
+    for device in sorted(devices.values()):
         record = {}
         for name in ("device.json", "plug.json"):
             try:
@@ -213,8 +225,12 @@ def own_values() -> dict[str, str]:
                     add(value.decode("ascii"), f"a value of a Sonoff backup's settings ({where.split(' ')[0]})")
     except ImportError:
         pass
-    if LOCAL_FILE.exists():
-        for line in LOCAL_FILE.read_text(encoding="utf-8").splitlines():
+    for checkout in CHECKOUTS:
+        try:
+            lines = (checkout / LOCAL_FILE).read_text(encoding="utf-8").splitlines()
+        except FileNotFoundError:
+            continue
+        for line in lines:
             if line.strip() and not line.lstrip().startswith("#"):
                 add(line.strip(), "a value in tools/repo/leak-scan.local")
     allow = allowed()

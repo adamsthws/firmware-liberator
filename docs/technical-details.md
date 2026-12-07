@@ -673,7 +673,9 @@ It finds two kinds of thing, which the script's own notes list in full:
   `tools/repo/leak-scan.local`, which Git ignores. A secret with no safe
   shape, such as a device's `device_secret`, `app-apikey` or
   `secureCertSha256`, which look like the repository's own hashes, goes there
-  too.
+  too. Git leaves these files out of a linked worktree (`git worktree add`), so
+  the scan reads them in the checkout it runs from, the checkout it scans and
+  the main checkout.
 - **Anyone's, by shape**: a MAC address or UUID that could be a real device's,
   a private key or a service's token, disassembly or decompiler output (commit
   the tool, not its dump), and a packet capture, whose frames carry a

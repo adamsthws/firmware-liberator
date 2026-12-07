@@ -8,12 +8,13 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-# The checkout's captures/ named from its root, not records.CAPTURES.
-NAMED = re.compile(r"""(?:\bROOT|\bREPO|\brepo|parents\[\d\])\s*/\s*["']captures["']""")
+# The checkout's captures/ named from its root, or on its own, not records.CAPTURES.
+NAMED = re.compile(r"""(?:(?:\bROOT|\bREPO|\brepo|parents\[\d\])\s*/\s*|\bPath\(\s*)["']captures["']""")
 # Those that name it so, and why.
 OWN = {
     "tools/autoflash/records.py": "where it is named, once",
-    "tools/repo/leak_scan.py": "reads this checkout's own private records, to keep them out of its commits",
+    "tools/repo/leak_scan.py": "reads the private records of its own checkout, the checkout scanned and the main checkout, "
+                               "to keep them out of its commits",
     "tools/ewelink/stub_cloud/make_ca.py": "run isolated (python -I) with no other module of the repository; "
                                            "emu.sh gives it --out-dir",
 }

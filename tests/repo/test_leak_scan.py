@@ -1,12 +1,19 @@
 """Secrets and real identifiers are kept out of Git (tools/repo/leak_scan.py)."""
 
 import json
+import os
+import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
+from tests.repo.private_files import Guarded, own_files_in
 from tools.repo import leak_scan as ls
+
+ROOT = Path(__file__).resolve().parents[2]
 
 
 def scanner(own=None, allow=()):
@@ -70,7 +77,7 @@ class ShapeTests(unittest.TestCase):
             self.assertEqual(self.found(text), [], text)
 
 
-class OwnValueTests(unittest.TestCase):
+class OwnValueTests(Guarded):
     def test_a_value_is_found_whole_not_inside_a_longer_one(self):
         s = scanner(own={"998877": "a device's MAC", "Fake-Home-Wifi": "a Wi-Fi name"})
         s.text("a:1", "the device tasmota-998877")                       # whole: found
@@ -88,14 +95,12 @@ class OwnValueTests(unittest.TestCase):
                 {"inputs": {"device_ip": "10.9.8.7", "listen_ip": "192.168.60.10"}}))
             (root / "captures/settings.json").write_text(json.dumps({"ewelink_email": "someone@example.org"}))
             (root / ".env").write_text("EWELINK_PASSWORD=Fake-Passw0rd\n")
-            (root / ".env.infra").write_text("# the project's\nCLOUDFLARE_SETTINGS_APPLY_TOKEN=fake-apply-token\n"
-                                             "ACCESS_ADMIN_EMAIL=owner@example.org\n", encoding="utf-8")
-            (root / "leak-scan.local").write_text("# mine\nmy-router-name\n")
-            with mock.patch.object(ls, "CAPTURES", root / "captures"), \
-                 mock.patch.object(ls, "INFRA_FILE", root / ".env.infra"), \
-                 mock.patch.object(ls, "LOCAL_FILE", root / "leak-scan.local"), \
-                 mock.patch.object(ls, "ALLOW_FILE", root / "none"), \
-                 mock.patch("tools.autoflash.credentials.ENV_FILE", root / ".env"):
+            (root / "tools/repo").mkdir(parents=True)
+            (root / "tools/repo/.env.infra").write_text("# the project's\nCLOUDFLARE_SETTINGS_APPLY_TOKEN=fake-apply-token\n"
+                                                        "ACCESS_ADMIN_EMAIL=owner@example.org\n", encoding="utf-8")
+            (root / "tools/repo/leak-scan.local").write_text("# mine\nmy-router-name\n")
+            (root / "emulator.env").write_text("EMULATOR_STATS_CLIENT_SECRET=fake-emulator-secret\n")
+            with own_files_in(root), mock.patch.object(ls, "ALLOW_FILE", root / "none"):
                 values = ls.own_values()
         self.assertEqual(values["58:cf:79:99:88:77"], "a device's MAC")
         self.assertEqual(values["998877"], "a device's MAC")
@@ -105,6 +110,8 @@ class OwnValueTests(unittest.TestCase):
         self.assertEqual(values["fake-apply-token"], "a value in .env.infra (CLOUDFLARE_SETTINGS_APPLY_TOKEN)")
         self.assertIn("owner@example.org", values)
         self.assertIn("my-router-name", values)
+        self.assertEqual(values["fake-emulator-secret"],
+                         "a value in the emulator suites' credentials (EMULATOR_STATS_CLIENT_SECRET)")
         self.assertIn("10.9.8.7", values)
         self.assertNotIn("192.168.60.10", values)   # the emulator's own network
 
@@ -116,9 +123,7 @@ class OwnValueTests(unittest.TestCase):
             (device / "runs/1").mkdir(parents=True)
             (device / "plug.json").write_text(json.dumps({"mac": "58:cf:79:99:88:77", "ewelink_id": "1000fake99"}))
             (device / "runs/1/autoflash-state.json").write_text(json.dumps({"inputs": {"plug_ip": "10.9.8.7"}}))
-            with mock.patch.object(ls, "CAPTURES", root / "captures"), \
-                 mock.patch.object(ls, "LOCAL_FILE", root / "none"), mock.patch.object(ls, "ALLOW_FILE", root / "none"), \
-                 mock.patch("tools.autoflash.credentials.ENV_FILE", root / ".env"):
+            with own_files_in(root), mock.patch.object(ls, "ALLOW_FILE", root / "none"):
                 values = ls.own_values()
         self.assertEqual(values["58:cf:79:99:88:77"], "a device's MAC")
         self.assertIn("1000fake99", values)
@@ -133,14 +138,49 @@ class OwnValueTests(unittest.TestCase):
                                  ("58-cf-79-12-34-56", {"mac": "58:cf:79:12:34:56", "test_copy_of": "58:cf:79:99:88:77"})):
                 (root / "captures/devices" / name).mkdir(parents=True)
                 (root / "captures/devices" / name / "device.json").write_text(json.dumps(record))
-            with mock.patch.object(ls, "CAPTURES", root / "captures"), \
-                 mock.patch.object(ls, "LOCAL_FILE", root / "none"), \
-                 mock.patch.object(ls, "ALLOW_FILE", root / "none"), \
-                 mock.patch("tools.autoflash.credentials.ENV_FILE", root / ".env"):
+            with own_files_in(root), mock.patch.object(ls, "ALLOW_FILE", root / "none"):
                 values = ls.own_values()
         self.assertNotIn("12:34:56:ab:cd:ef", values)
         self.assertEqual(values["58:cf:79:99:88:77"], "a device's MAC")   # the device it was copied from
         self.assertEqual(values["58:cf:79:12:34:56"], "a device's MAC")   # a copy's MAC a device could have
+
+    def test_values_are_learnt_from_each_checkout(self):
+        # The checkout scanned and the main checkout: either may keep them.
+        with tempfile.TemporaryDirectory() as tmp:
+            this, main = Path(tmp) / "this", Path(tmp) / "main"
+            (this / "tools/repo").mkdir(parents=True)
+            (this / "tools/repo/leak-scan.local").write_text("fake-worktree-router\n")
+            (main / "captures/devices/58-cf-79-99-88-77").mkdir(parents=True)
+            (main / ".env").write_text("EWELINK_PASSWORD=Fake-Passw0rd\n")
+            (main / "tools/repo").mkdir(parents=True)
+            (main / "tools/repo/leak-scan.local").write_text("fake-main-router\n")
+            with own_files_in(this), mock.patch.object(ls, "CHECKOUTS", [this, main]), \
+                    mock.patch.object(ls, "ALLOW_FILE", this / "none"):
+                values = ls.own_values()
+        self.assertEqual(values["fake-worktree-router"], "a value in tools/repo/leak-scan.local")
+        self.assertEqual(values["fake-main-router"], "a value in tools/repo/leak-scan.local")
+        self.assertEqual(values["Fake-Passw0rd"], "a value in .env (EWELINK_PASSWORD)")
+        self.assertEqual(values["58:cf:79:99:88:77"], "a device's MAC")
+
+    def test_a_device_in_captures_linked_from_a_worktree_is_read_once(self):
+        # As the emulator suites' setup links a worktree's captures/devices to
+        # the main checkout's: each backup is read, and hashed, once.
+        with tempfile.TemporaryDirectory() as tmp:
+            this, main = Path(tmp) / "this", Path(tmp) / "main"
+            (main / "captures/devices/58-cf-79-99-88-77").mkdir(parents=True)
+            (this / "captures").mkdir(parents=True)
+            (this / "captures/devices").symlink_to(main / "captures/devices")
+            read, read_bytes = [], Path.read_bytes
+
+            def noting(path):
+                read.append(path.name)
+                return read_bytes(path)
+
+            with own_files_in(this), mock.patch.object(ls, "CHECKOUTS", [this, main]), \
+                    mock.patch.object(ls, "ALLOW_FILE", this / "none"), mock.patch.object(Path, "read_bytes", noting):
+                values = ls.own_values()
+        self.assertEqual(values["58:cf:79:99:88:77"], "a device's MAC")
+        self.assertEqual(read.count("efuse.bin"), 1)
 
     def test_a_mac_in_a_file_as_six_bytes_either_way_round(self):
         s = scanner(own={"58cf79998877": "a device's MAC"})
@@ -148,6 +188,81 @@ class OwnValueTests(unittest.TestCase):
         s.raw("b.bin", b"x" + bytes.fromhex("778899" "79cf58") + b"y")
         s.raw("c.bin", b"nothing here")
         self.assertEqual(sorted(f.where for f in s.findings), ["a.bin", "b.bin"])
+
+
+@unittest.skipUnless(shutil.which("git"), "needs git")
+class WorktreeTests(unittest.TestCase):
+    """A scan finds the values kept in the files Git ignores both in the
+    checkout it scans and in the main checkout: from a linked worktree too,
+    and where the main checkout's git dir is kept elsewhere."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.top = Path(tmp.name).resolve()
+        self.env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+        self.env.update(HOME=str(self.top / "home"), GIT_CONFIG_NOSYSTEM="1", GIT_AUTHOR_NAME="a",
+                        GIT_AUTHOR_EMAIL="a@example.com", GIT_COMMITTER_NAME="a", GIT_COMMITTER_EMAIL="a@example.com")
+
+    def run_in(self, cwd, *command):
+        return subprocess.run(command, cwd=cwd, env=self.env, capture_output=True, text=True, timeout=60)
+
+    def with_the_scan(self, checkout):
+        """CHECKOUT's own copy of the scan; what it imports, the repository's
+        (each resolves its own folder from the real file)."""
+        (checkout / "tools" / "repo").mkdir(parents=True)
+        for folder in (ROOT / "tools").iterdir():
+            if folder.is_dir() and folder.name != "repo":
+                (checkout / "tools" / folder.name).symlink_to(folder)
+        for module in (ROOT / "tools" / "repo").glob("*.py"):
+            (checkout / "tools" / "repo" / module.name).symlink_to(module)
+        (checkout / "tools" / "repo" / "leak_scan.py").unlink()
+        shutil.copy(ROOT / "tools" / "repo" / "leak_scan.py", checkout / "tools" / "repo")
+
+    def scan_a_commit_holding(self, checkout, text):
+        (checkout / "issue.txt").write_text(text + "\n", encoding="utf-8")
+        self.run_in(checkout, "git", "add", "issue.txt")
+        self.run_in(checkout, "git", "commit", "-q", "-m", "an issue")
+        return self.run_in(checkout, sys.executable, "-I", "tools/repo/leak_scan.py", "range", "HEAD~1..HEAD")
+
+    def test_from_a_worktree_the_values_of_both_it_and_the_main_checkout_are_found(self):
+        main, worktree = self.top / "main", self.top / "worktree"
+        self.run_in(self.top, "git", "init", "-q", str(main))
+        self.run_in(main, "git", "commit", "-q", "--allow-empty", "-m", "start")
+        self.run_in(main, "git", "worktree", "add", "-q", "--detach", str(worktree))
+        self.with_the_scan(worktree)
+        (main / ".env").write_text("EWELINK_PASSWORD=Fake-Main-Passw0rd\n", encoding="utf-8")
+        (main / "tools" / "repo").mkdir(parents=True)
+        (main / "tools" / "repo" / "leak-scan.local").write_text("fake-main-router\n", encoding="utf-8")
+        (worktree / "tools" / "repo" / "leak-scan.local").write_text("fake-worktree-router\n", encoding="utf-8")
+        done = self.scan_a_commit_holding(worktree, "Fake-Main-Passw0rd\nfake-main-router\nfake-worktree-router")
+        self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+        self.assertIn("issue.txt:1: a value in .env (EWELINK_PASSWORD)", done.stderr)
+        self.assertIn("issue.txt:2: a value in tools/repo/leak-scan.local", done.stderr)
+        self.assertIn("issue.txt:3: a value in tools/repo/leak-scan.local", done.stderr)
+
+    def test_a_worktree_moved_without_git_has_its_values_found(self):
+        # Its git dir still names where it was.
+        main, worktree = self.top / "main", self.top / "worktree"
+        self.run_in(self.top, "git", "init", "-q", str(main))
+        self.run_in(main, "git", "commit", "-q", "--allow-empty", "-m", "start")
+        self.run_in(main, "git", "worktree", "add", "-q", "--detach", str(worktree))
+        moved = worktree.rename(self.top / "moved")
+        self.with_the_scan(moved)
+        (moved / "tools" / "repo" / "leak-scan.local").write_text("fake-moved-router\n", encoding="utf-8")
+        done = self.scan_a_commit_holding(moved, "fake-moved-router")
+        self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+        self.assertIn("issue.txt:1: a value in tools/repo/leak-scan.local", done.stderr)
+
+    def test_a_main_checkouts_values_are_found_where_its_git_dir_is_kept_elsewhere(self):
+        main = self.top / "main"
+        self.run_in(self.top, "git", "init", "-q", "--separate-git-dir", str(self.top / "store.git"), str(main))
+        self.run_in(main, "git", "commit", "-q", "--allow-empty", "-m", "start")
+        self.with_the_scan(main)
+        (main / "tools" / "repo" / "leak-scan.local").write_text("fake-main-router\n", encoding="utf-8")
+        done = self.scan_a_commit_holding(main, "fake-main-router")
+        self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+        self.assertIn("issue.txt:1: a value in tools/repo/leak-scan.local", done.stderr)
 
 
 class FileNameTests(unittest.TestCase):
