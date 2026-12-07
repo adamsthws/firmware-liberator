@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-07T23:24:35Z",
+  "description": "The BRIDGE_SENDS loop in installer.py does its own retries instead of resend.until_taken. Done when: it uses the shared helper, tests unchanged or improved. Moved from the queued-work notes (state as of 2026-12-06): check it is still open before starting.",
+  "id": "fw-liberator-n5o",
+  "labels": [
+    "espressif"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "installer.py's BRIDGE_SENDS loop sends again through resend.until_taken",
+  "type": "task",
+  "updated_at": "2026-12-07T23:24:35Z"
+}
