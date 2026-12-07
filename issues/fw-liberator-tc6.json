@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-07T23:48:42Z",
+  "description": "readout_device.WROTE and readout_beken.REVERT_URL_NAME are unused; Batch is an empty dataclass used as a flag. Remove or replace them. Done when: gone, tests pass. Moved from the maintainers' harness review notes (2026-12-02, open as of 2026-12-07).",
+  "id": "fw-liberator-tc6",
+  "labels": [
+    "beken",
+    "espressif"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "The readout code has no dead names",
+  "type": "task",
+  "updated_at": "2026-12-07T23:48:42Z"
+}
