@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-07T23:24:35Z",
+  "description": "An ESP8266 fault suite or quick list that declares itself to the gate. Was blocked on an unpublished AUTOFLASH_ESP8266_EMU_APP. Done when: landed on main and the gate covers the ESP8266. Moved from the queued-work notes (state as of 2026-12-06): check it is still open before starting.",
+  "id": "fw-liberator-grh",
+  "labels": [
+    "emulator",
+    "espressif"
+  ],
+  "priority": 2,
+  "status": "open",
+  "title": "The ESP8266 has a fault suite the gate counts",
+  "type": "task",
+  "updated_at": "2026-12-07T23:24:35Z"
+}
