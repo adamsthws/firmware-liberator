@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-07T23:24:35Z",
+  "description": "Follow-up of the 'THE RULE' work for older paths: Espressif injector/when_marked threads' raw ex()/sh() (unify with emulator_harness); Beken Instance.start()/inject() beken-emu.sh failure handling; DeviceMonitor's retry-forever catch-all; one Docker wrapper instead of four (attended_common, prune_captures, home_assistant_check, folders). Done when: landed on main. Moved from the queued-work notes (state as of 2026-12-06): check it is still open before starting.",
+  "id": "fw-liberator-34s",
+  "labels": [
+    "emulator",
+    "repo"
+  ],
+  "priority": 2,
+  "status": "open",
+  "title": "The older emulator paths fail the same way the fault suites now do",
+  "type": "task",
+  "updated_at": "2026-12-07T23:24:35Z"
+}
