@@ -3,7 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-07T23:24:35Z",
-  "description": "The BASICR4 test copy on the VMs fails the Espressif prep (its table at 0xc000 refused): a stale copy or a real layout case. Done when: known which, and fixed. Moved from the queued-work notes (state as of 2026-12-06): check it is still open before starting.",
+  "description": "The test machines keep copies of device folders that drift from the originals: the BASICR4 copy fails its Espressif prep ('memory is not laid out as this tool expects', a table at 0xc000), and copies lacked product_model after main 922a285e4 required it. Make tools/repo/remote_tree.py (devices, and before a run) compare each device folder's checksums with the original and copy it again when they differ. Find whether the BASICR4 failure is a stale copy or a real layout problem and fix whichever it is (a tool bug gets its own commit). Never edit the originals. Done when: copies refresh automatically, with a test, and the BASICR4 prep passes or its real cause is fixed. From the maintainers' handoff of 2026-12-04 (ESP8266 suite and test hosts).",
   "id": "fw-liberator-5r5",
   "labels": [
     "emulator",
@@ -11,7 +11,7 @@
   ],
   "priority": 2,
   "status": "open",
-  "title": "The BASICR4 test copy on the test machines passes the Espressif prep",
+  "title": "Test machines' device copies stay in step with the originals, and the BASICR4 prep failure is explained",
   "type": "bug",
-  "updated_at": "2026-12-07T23:24:35Z"
+  "updated_at": "2026-12-07T23:59:14Z"
 }
