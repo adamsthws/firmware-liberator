@@ -282,6 +282,12 @@ class PatchTests(unittest.TestCase):
                          "-Fake-Passw0rd was here\n+fine\n+still Fake-Passw0rd\n", "")
         self.assertEqual([(f.where, f.what) for f in s.findings], [("x.txt:11", "a value in .env")])
 
+    def test_a_line_after_a_file_without_a_last_newline_is_numbered_as_it_is(self):
+        s = scanner(own={"Fake-Passw0rd": "a value in .env"})
+        ls.scan_patch(s, "diff --git a/x.txt b/x.txt\n--- a/x.txt\n+++ b/x.txt\n@@ -1 +1 @@\n-{}\n"
+                         "\\ No newline at end of file\n+Fake-Passw0rd\n\\ No newline at end of file\n", "")
+        self.assertEqual([f.where for f in s.findings], ["x.txt:1"])
+
     def test_a_finding_stops_it_and_says_where_never_what(self):
         s = scanner(own={"Fake-Passw0rd": "a value in .env"})
         s.text("x.txt:1", "Fake-Passw0rd")

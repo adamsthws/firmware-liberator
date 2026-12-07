@@ -338,7 +338,7 @@ def scan_patch(scanner: Scanner, patch: str, label: str) -> None:
         elif row.startswith("+"):
             scanner.text(f"{label}{path}:{line}", row[1:])
             line += 1
-        elif not row.startswith("-"):
+        elif not row.startswith(("-", "\\")):   # "\ No newline at end of file" is no line
             line += 1
 
 
