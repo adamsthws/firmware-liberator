@@ -1626,8 +1626,9 @@ what it answers, is refused.
 your own ([Setting up](../CONTRIBUTING.md#setting-up)), for the Espressif
 emulator and the linters; it is made again only when `setup-dev` or
 `requirements/` changed, and pip's cache there keeps the packages between
-trees. The other machine's `python3` needs its venv module (`python3-venv`
-on Debian and Ubuntu); `send` says so where it is missing.
+trees. The Python `setup-dev` makes it with there needs its venv module
+(`python3-venv` on Debian and Ubuntu); where it is missing, `send` stops
+with venv's own message saying what to install.
 
 Each `send` makes the tree that commit's exactly, a change to a file it
 tracks made in the tree undone, and finishes what a send cut off part way

@@ -211,9 +211,8 @@ class SentTreeTests(unittest.TestCase):
         self.send()
         self.assertTrue(self.archived("v2"))
 
-    def with_setup_dev(self, can_make_a_venv):
-        """The repository given a setup-dev that notes each time it runs; the
-        environment to send it with, its python3 able to make a venv or not."""
+    def with_setup_dev(self):
+        """The repository given a setup-dev that notes each time it runs."""
         (self.repo / "tools/repo").mkdir(parents=True)
         (self.repo / "requirements").mkdir()
         setup_dev = self.repo / "tools/repo/setup-dev"
@@ -227,11 +226,6 @@ class SentTreeTests(unittest.TestCase):
         (self.repo / "requirements/ci.txt").write_text("one==1\n", encoding="utf-8")
         self.git("add", "tools/repo/setup-dev", "requirements/ci.txt")
         self.commit("with setup-dev")
-        bin_dir = self.home.parent / "bin"
-        bin_dir.mkdir()
-        (bin_dir / "python3").write_text(f"#!/bin/sh\nexit {0 if can_make_a_venv else 1}\n", encoding="utf-8")
-        (bin_dir / "python3").chmod(0o755)
-        return {"PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"}
 
     def setup_dev_runs(self):
         log = self.home / "setup-dev.log"
@@ -240,34 +234,28 @@ class SentTreeTests(unittest.TestCase):
     def test_a_tree_gets_its_venv_made_again_only_when_its_requirements_change(self):
         # Without it, the Espressif emulator check stopped in a tree for
         # want of the checkout's .venv, made by hand on each machine.
-        env = self.with_setup_dev(can_make_a_venv=True)
-        self.send(env=env)
+        self.with_setup_dev()
+        self.send()
         self.assertEqual(self.setup_dev_runs(), 1)
         self.assertTrue((self.home / remote_tree.tree("t") / ".venv/bin").is_dir())
         self.commit("three")
-        self.send(env=env)
+        self.send()
         self.assertEqual(self.setup_dev_runs(), 1, "made again with nothing it is made from changed")
         (self.repo / "requirements/ci.txt").write_text("one==2\n", encoding="utf-8")
         self.git("add", "requirements/ci.txt")
         self.commit("four")
-        self.send(env=env)
+        self.send()
         self.assertEqual(self.setup_dev_runs(), 2)
 
     def test_a_venv_cut_off_being_made_is_made_again(self):
-        env = self.with_setup_dev(can_make_a_venv=True)
-        self.send(env=env)
+        self.with_setup_dev()
+        self.send()
         venv = self.home / remote_tree.tree("t") / ".venv"
         (venv / "pip").unlink()
         (venv / ".made-from").unlink()
-        self.send(env=env)
+        self.send()
         self.assertEqual(self.setup_dev_runs(), 2)
         self.assertTrue((venv / ".made-from").exists())
-
-    def test_a_machine_whose_python_cannot_make_a_venv_is_told_what_to_install(self):
-        env = self.with_setup_dev(can_make_a_venv=False)
-        with self.assertRaisesRegex(AssertionError, "python3-venv"):
-            self.send(env=env)
-        self.assertEqual(self.setup_dev_runs(), 0)
 
     def refs(self):
         return subprocess.run(["git", "-C", str(self.home / remote_tree.REPO), "for-each-ref", "--format=%(refname)",

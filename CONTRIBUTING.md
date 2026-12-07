@@ -35,13 +35,19 @@ python3 tools/repo/leak_scan.py install
 python3 tools/repo/beadwork/install.py     # bw, the issue tracker (Where things go)
 ```
 
-`tools/repo/setup-dev` is the one-command form of:
+`tools/repo/setup-dev` makes the `.venv` with the Python `PYTHON` names,
+else the first of `python3`, `python` and `py -3` that runs Python 3.10 or
+newer, then installs with the venv's own Python, much as:
 
 ```sh
 python3 -m venv .venv
 .venv/bin/python -m pip install --require-hashes --no-deps -r requirements/ci.txt -r requirements/lint.txt \
     -r requirements/dev.txt
 ```
+
+On Windows, in Git Bash, the venv's Python is `.venv/Scripts/python.exe`
+instead, and `python3` may be the Microsoft Store's stand-in, which only says
+how to install Python: type `py -3` where this page says `python3`.
 
 [uv](https://docs.astral.sh/uv/) works too, faster, from the same files:
 `uv venv` and `uv pip install --require-hashes -r ...`.

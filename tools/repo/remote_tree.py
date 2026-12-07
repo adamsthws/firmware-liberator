@@ -195,16 +195,14 @@ FREE = ("import sys; from tools.repo import emulator_instances as e; "
 # (tools/repo/setup-dev, CONTRIBUTING.md "Setting up"), which the Espressif
 # emulator and the linters run from. Made again only when what it is made
 # from changed since; pip's own cache there keeps the wheels between trees.
-# Prints what it did; setup-dev's output goes to stderr, shown if it fails.
+# Prints what it did; setup-dev's output goes to stderr, shown if it fails:
+# where its Python has no venv module (python3-venv on Debian and Ubuntu),
+# venv's own message says what to install.
 VENV = r"""set -eu
 cd "$1"
 [ -x tools/repo/setup-dev ] || { echo "no .venv (no tools/repo/setup-dev at this commit)"; exit 0; }
 made=$(cat tools/repo/setup-dev requirements/*.txt | cksum)
 [ "$(cat .venv/.made-from 2>/dev/null)" = "$made" ] && { echo ".venv as it was"; exit 0; }
-python3 -c 'import venv, ensurepip' 2>/dev/null || {
-    echo "python3 here cannot make a .venv: install its venv module (python3-venv on Debian and Ubuntu), then send again" >&2
-    exit 1
-}
 # One never finished (.made-from is written last) may lack its pip, which
 # setup-dev, finding its python, would not make again.
 [ -f .venv/.made-from ] || rm -rf .venv
