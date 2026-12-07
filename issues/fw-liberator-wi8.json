@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-07T23:24:34Z",
+  "description": "The Espressif prep harness races when two devices' preps run in one tree: they share saved names. Done when: each prep's saved names are its own, with a test. Moved from the queued-work notes (state as of 2026-12-06): check it is still open before starting.",
+  "id": "fw-liberator-wi8",
+  "labels": [
+    "emulator",
+    "espressif"
+  ],
+  "priority": 2,
+  "status": "open",
+  "title": "Two Espressif preps in one tree no longer share saved names",
+  "type": "bug",
+  "updated_at": "2026-12-07T23:24:34Z"
+}
