@@ -1,0 +1,18 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-07T23:48:42Z",
+  "description": "Timing constants are spread out (ANSWER_WAIT 240 s against the relay's 60 s for the same wait). Gather them, one per wait. Done when: each wait has one named constant. Moved from the maintainers' harness review notes (2026-12-02, open as of 2026-12-07).",
+  "id": "fw-liberator-grb",
+  "labels": [
+    "beken",
+    "espressif",
+    "ewelink"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "Waits for the same thing use one constant",
+  "type": "task",
+  "updated_at": "2026-12-07T23:48:42Z"
+}
