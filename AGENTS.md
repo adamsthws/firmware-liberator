@@ -74,7 +74,7 @@ context loss. Bug reports from people using the tool stay in GitHub Issues.
   and repo hygiene warnings.
 - **Committing, closing issues and syncing are part of completing a task**,
   not separate actions needing more permission.
-- **`bw` is `tools/repo/bin/bw`**, which the session's hooks put on PATH:
+- **`bw` is `tools/repo/bin/bw`** (`jq`, for its plugin, is `tools/repo/bin/jq`), which the session's hooks put on PATH:
   its `bw sync` pushes only what the leak scan passes, as bw's own does not;
   never run `.venv/beadwork/bw` itself, nor `bw upgrade`
   ([how it works](tools/repo/beadwork/README.md)).

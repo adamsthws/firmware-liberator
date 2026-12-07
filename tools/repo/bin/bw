@@ -1,10 +1,10 @@
 #!/bin/sh
 # bw (beadwork), as this repository runs it
 # (tools/repo/beadwork/README.md): the release
-# tools/repo/beadwork/install.py installs in the main checkout's .venv/beadwork/, with
+# tools/repo/pinned/beadwork.py installs in the main checkout's .venv/beadwork/, with
 #   bw sync      tools/repo/beadwork/sync.sh, which pushes nothing the leak
 #                scan has not passed (bw's own sync pushes past it)
-#   bw upgrade   refused: tools/repo/beadwork/pin.json says which release, and the
+#   bw upgrade   refused: tools/repo/pinned/beadwork.json says which release, and the
 #                beadwork-update workflow moves it ('bw upgrade repo', which
 #                upgrades the issues' own layout, is passed on)
 #   bw create, update and label
@@ -16,9 +16,11 @@ unset CDPATH   # so cd prints nothing when the path matches a CDPATH entry
 here=$(cd -- "$(dirname -- "$0")/../../.." && pwd) || exit 1
 # shellcheck source=/dev/null
 . "$here/tools/repo/find_python.sh"
-# In the main checkout's .venv, as tools/repo/beadwork/install.py finds it.
+# shellcheck source=/dev/null
+. "$here/tools/repo/pinned/program.sh"
+# In the main checkout's .venv, as tools/repo/pinned/beadwork.py installs it.
 main=$(main_checkout "$here") || exit 1
-BEADWORK_BW=$main/.venv/beadwork/bw
+BEADWORK_BW=$(installed_program "$main" beadwork bw)
 export BEADWORK_BW
 
 # bw's command: its first word that is neither an option nor an option's value.
@@ -49,16 +51,13 @@ sync)
     exec sh "$here/tools/repo/beadwork/sync.sh" "$@" ;;
 upgrade)
     if [ "$after" != repo ]; then
-        echo "bw: 'bw upgrade' is refused here: tools/repo/beadwork/pin.json pins bw's release, the beadwork-update" >&2
-        echo "workflow moves it, and python3 tools/repo/beadwork/install.py installs it" >&2
+        echo "bw: 'bw upgrade' is refused here: tools/repo/pinned/beadwork.json pins bw's release, the beadwork-update" >&2
+        echo "workflow moves it, and python3 tools/repo/pinned/beadwork.py installs it" >&2
         exit 2
     fi ;;
 esac
 
-if [ ! -x "$BEADWORK_BW" ]; then
-    echo "bw: not installed - python3 tools/repo/beadwork/install.py installs it" >&2
-    exit 1
-fi
+require_installed bw beadwork "$BEADWORK_BW" || exit 1
 case $command in
 create|update|label)
     python=$(find_python "$here" "$main") || exit 1

@@ -91,7 +91,7 @@ class RequiredCheckTests(unittest.TestCase):
                                                             text) if ref != "main")
             with self.subTest(workflow=path.name):
                 self.assertLessEqual(required, started)
-        self.assertEqual(makers, {"beadwork-update.yml", "dependabot-merge.yml", "firmware-update.yml", "sponsor-badge.yml"})
+        self.assertEqual(makers, {"dependabot-merge.yml", "firmware-update.yml", "pin-update.yml", "sponsor-badge.yml"})
 
 
 class BeadworkScanTests(unittest.TestCase):
@@ -111,19 +111,29 @@ class BeadworkScanTests(unittest.TestCase):
         self.assertIn("if: github.event_name != 'schedule'", self.jobs["scan"])
 
 
-class BwUpdateTests(unittest.TestCase):
-    """The weekly move of the pinned bw is a pull request a maintainer merges."""
+def pinned_tools():
+    """Each program pinned to a release: the name of its pin, tools/repo/pinned/<tool>.json."""
+    return sorted(path.stem for path in (ROOT / "tools" / "repo" / "pinned").glob("*.json"))
+
+
+class PinUpdateTests(unittest.TestCase):
+    """The weekly move of each pinned program (bw, jq) is a pull request a
+    maintainer merges, made by one reusable workflow its own workflow calls."""
 
     def setUp(self):
-        self.text = workflow("beadwork-update.yml")
+        self.text = workflow("pin-update.yml")
 
     def test_it_is_never_merged_by_a_workflow(self):
         self.assertNotIn("gh pr merge", self.text)
-        self.assertNotIn("beadwork-update", workflow("dependabot-merge.yml"))
+        for tool in pinned_tools():
+            self.assertNotIn(f"{tool}-update", workflow("dependabot-merge.yml"))
+
+    def test_the_program_is_a_name_only_before_it_is_used_in_a_path_or_a_branch(self):
+        checked = self.text.index('if ! [[ "$TOOL" =~ ^[a-z]+$ ]]')
+        self.assertLess(checked, self.text.index('pinned/$TOOL.py" --update'))
 
     def test_only_a_changed_pin_makes_one(self):
-        self.assertIn("tools/repo/beadwork/install.py --update", self.text)
-        self.assertIn("if git diff --quiet -- tools/repo/beadwork/pin.json; then\n              exit 0", self.text)
+        self.assertIn('--update\n          if git diff --quiet -- "$pin"; then\n              exit 0', self.text)
         self.assertIn("if: steps.pin.outputs.version != ''", self.text)
 
     def test_a_release_turned_down_is_not_offered_again_each_week(self):
@@ -152,17 +162,52 @@ class BwUpdateTests(unittest.TestCase):
         for line in re.findall(r"gh (?:pr|workflow) [^\n]*", self.text):
             self.assertIn('-R "$GITHUB_REPOSITORY"', line)
 
-    def test_it_lists_the_upstream_fixes_the_release_holds_and_never_fails_for_them(self):
+    def test_the_pull_request_and_its_commit_are_titled_with_the_program_the_version_and_the_old_one(self):
+        # "beadwork 0.13.4, in place of 0.13.3": the program's name as its workflow gives it.
+        self.assertIn('title="$TOOL $VERSION, in place of $OLD"\n', self.text)
+        self.assertIn('git commit -q -m "$title"', self.text)
+        self.assertIn('--title "$title"', self.text)
+
+    def test_its_checklist_is_the_programs_own(self):
+        self.assertIn('python3 "tools/repo/pinned/$TOOL.py" --checklist "$OLD" "$VERSION"', self.text)
+
+    def test_it_lists_the_upstream_fixes_the_release_holds_and_fails_only_for_a_refusal(self):
         from tools.repo.upstream_integration import judge
-        # The new bw installed first: a check looks in its program.
-        said = self.text.index(f"python3 {judge.SCRIPT} --pull-request beadwork-update.yml || true\n")
-        self.assertLess(self.text.index("python3 tools/repo/beadwork/install.py >&2 || true\n"), said)
-        self.assertLess(said, self.text.index('} > "$RUNNER_TEMP/body.md"'))
+        # The new program installed first: a check looks in it.
+        said = self.text.index(f'python3 {judge.SCRIPT} --pull-request "$TOOL-update.yml" || status=$?\n')
+        self.assertLess(self.text.index('python3 "tools/repo/pinned/$TOOL.py" >&2 || true\n'), said)
+        # Exit 1 is a check not judged, which its section says; the judge's refusal of the
+        # workflow's name (exit 2) is not passed over.
+        self.assertLess(self.text.index('status=0\n'), said)
+        refused = self.text.index('[ "$status" -le 1 ] || exit "$status"\n')
+        self.assertLess(said, refused)
+        self.assertLess(refused, self.text.index('} > "$RUNNER_TEMP/body.md"'))
+
+    def test_each_pinned_program_has_a_workflow_of_its_own_that_calls_it_weekly_with_the_permissions_it_needs(self):
+        def permissions(text):
+            block = re.search(r"    permissions:\n((?:      .*\n)+)", job(text, "update")).group(1)
+            return re.findall(r"^      ([\w-]+: \w+)", block, re.MULTILINE)
+
+        for tool in pinned_tools():
+            with self.subTest(tool=tool):
+                caller = workflow(f"{tool}-update.yml")
+                self.assertTrue((ROOT / "tools" / "repo" / "pinned" / f"{tool}.py").is_file())
+                self.assertRegex(caller, r'(?m)^  schedule:\n    - cron: "[0-9]+ [0-9]+ \* \* 1"')
+                self.assertRegex(caller, r"(?m)^  workflow_dispatch:")
+                self.assertRegex(caller, rf"(?m)^    uses: \./\.github/workflows/pin-update\.yml\n    with:\n      tool: {tool}\n")
+                self.assertIn(f"group: {tool}-update\n", caller)
+                # A called workflow gets no more than its caller gives.
+                self.assertEqual(permissions(caller), permissions(self.text))
+
+    def test_no_workflow_calls_it_for_a_program_that_is_not_pinned(self):
+        callers = sorted(path.name for path in (ROOT / ".github" / "workflows").glob("*.yml")
+                         if "pin-update.yml" in path.read_text(encoding="utf-8") and path.name != "pin-update.yml")
+        self.assertEqual(callers, [f"{tool}-update.yml" for tool in pinned_tools()])
 
     def test_the_unit_tests_that_check_it_run_the_bw_it_pins(self):
         for name in ("emulator-check.yml", "firmware-update.yml"):
             text = workflow(name)
-            self.assertEqual(text.count("python3 tools/repo/beadwork/install.py"), text.count("unittest discover"), name)
+            self.assertEqual(text.count("python3 tools/repo/pinned/beadwork.py"), text.count("unittest discover"), name)
 
 
 class UpstreamIntegrationsTests(unittest.TestCase):
@@ -187,7 +232,7 @@ class UpstreamIntegrationsTests(unittest.TestCase):
 
     def test_the_issue_is_kept_with_the_pinned_bw_installed_and_nothing_else_touches_it(self):
         kept = self.report.index(f"run: python3 {self.judge.SCRIPT} --issue\n")
-        self.assertLess(self.report.index("run: python3 tools/repo/beadwork/install.py\n"), kept)
+        self.assertLess(self.report.index("run: python3 tools/repo/pinned/beadwork.py\n"), kept)
         self.assertNotIn("gh ", self.text)
 
 

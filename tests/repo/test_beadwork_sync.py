@@ -6,7 +6,7 @@ writes nothing in your home folder (HOME is the test's own) and asks GitHub
 for no newer release (its once-a-day check is marked done). A `sleep` that
 waits for nothing, first on PATH, notes the sync's waits.
 
-Where the pinned bw is not installed (tools/repo/beadwork/install.py) these are
+Where the pinned bw is not installed (tools/repo/pinned/beadwork.py) these are
 skipped, saying so; in CI, which installs it, they fail."""
 
 import datetime as dt
@@ -23,12 +23,15 @@ import time
 import unittest
 from pathlib import Path
 
-from tools.repo.beadwork import install as bw_install
+from tools.repo.pinned import beadwork as bw_install
+from tools.repo.pinned import jq as jq_install
 
 ROOT = Path(__file__).resolve().parents[2]
 WRAPPER = ROOT / "tools" / "repo" / "bin" / "bw"
+JQ_WRAPPER = ROOT / "tools" / "repo" / "bin" / "jq"
 SYNC = ROOT / "tools" / "repo" / "beadwork" / "sync.sh"
 FIND_PYTHON = ROOT / "tools" / "repo" / "find_python.sh"
+PINNED_PROGRAM = ROOT / "tools" / "repo" / "pinned" / "program.sh"
 LEAK_SCAN = ROOT / "tools" / "repo" / "leak_scan.py"
 BW = bw_install.binary_path(platform.system())
 BRANCH = "beadwork"
@@ -51,8 +54,8 @@ def bw_or_skip():
     if bw_install.installed(bw_install.load_pin(), platform.system(), platform.machine()):
         return
     if os.environ.get("CI"):
-        raise AssertionError(f"the pinned bw is not installed at {BW}: python3 tools/repo/beadwork/install.py")
-    raise unittest.SkipTest(f"the pinned bw is not installed ({BW}): python3 tools/repo/beadwork/install.py")
+        raise AssertionError(f"the pinned bw is not installed at {BW}: python3 tools/repo/pinned/beadwork.py")
+    raise unittest.SkipTest(f"the pinned bw is not installed ({BW}): python3 tools/repo/pinned/beadwork.py")
 
 
 def copy_into(top, *paths):
@@ -667,9 +670,9 @@ class TripwireTests(unittest.TestCase):
 
 
 class FakeCheckout:
-    """A checkout's tools/repo/bin/bw and the rules it checks issues with,
-    beside stand-ins for the sync script and the installed bw, each saying
-    how it was run. bw runs with git's own settings alone, and a PATH of
+    """A checkout's tools/repo/bin/bw and jq and the rules bw's checks issues
+    with, beside stand-ins for the sync script and the installed bw and jq,
+    each saying how it was run. bw runs with git's own settings alone, and a PATH of
     only what it runs: `bin`'s sh, dirname, git and a python3 that is this
     Python."""
 
@@ -686,14 +689,16 @@ class FakeCheckout:
         self.env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, PATH=str(self.bin))
         elsewhere = ["--separate-git-dir", str(self.top.parent / "store.git")] if git_dir_elsewhere else []
         subprocess.run(["git", "init", "-q", *elsewhere, str(self.top)], env=self.env, check=True, capture_output=True)
-        copy_into(self.top, WRAPPER, FIND_PYTHON)
+        copy_into(self.top, WRAPPER, JQ_WRAPPER, FIND_PYTHON, PINNED_PROGRAM)
         script(self.top / "tools" / "repo" / "beadwork" / "sync.sh", 'echo "sync script: $*"\n')
         copy_into(self.top, *(ROOT / "tools" / "repo" / "beadwork" / name for name in ("rules.py", "rules.json")))
         self.installed = bw_install.binary_path("Linux", self.top)
         script(self.installed, 'echo "bw: $*"\n')
+        self.installed_jq = jq_install.binary_path("Linux", self.top)
+        script(self.installed_jq, 'echo "jq: $*"\n')
 
-    def run(self, *args):
-        return subprocess.run([str(self.bin / "sh"), str(self.top / "tools" / "repo" / "bin" / "bw"), *args],
+    def run(self, *args, program="bw"):
+        return subprocess.run([str(self.bin / "sh"), str(self.top / "tools" / "repo" / "bin" / program), *args],
                               cwd=self.top, env=self.env, capture_output=True, text=True, timeout=30)
 
 
@@ -716,22 +721,28 @@ class WrapperTests(unittest.TestCase):
         for args in (["upgrade"], ["upgrade", "--yes"], ["--no-color", "upgrade"]):
             done = self.checkout.run(*args)
             self.assertEqual((done.returncode, done.stdout), (2, ""), args)
-            self.assertIn("tools/repo/beadwork/install.py", done.stderr)
+            self.assertIn("tools/repo/pinned/beadwork.py", done.stderr)
         self.assertEqual(self.checkout.run("upgrade", "repo").stdout.strip(), "bw: upgrade repo")
 
     def test_any_other_command_is_bws(self):
         self.assertEqual(self.checkout.run("list", "--all").stdout.strip(), "bw: list --all")
 
-    def test_it_runs_the_bw_install_py_installs_where_the_git_dir_is_kept_elsewhere(self):
+    def test_it_runs_the_bw_pinned_beadwork_py_installs_where_the_git_dir_is_kept_elsewhere(self):
         checkout = FakeCheckout(self, git_dir_elsewhere=True)
         self.assertEqual(checkout.run("list").stdout.strip(), "bw: list")
+
+    def test_it_runs_the_bw_installed_with_exe_where_that_is_how_it_is_installed(self):
+        # Git Bash on Windows: pinned/beadwork.py installs bw.exe.
+        windows = bw_install.binary_path("Windows", self.checkout.top)
+        self.checkout.installed.rename(windows)
+        self.assertEqual(self.checkout.run("list").stdout.strip(), "bw: list")
 
     def test_without_bw_installed_it_says_how_not_where(self):
         # Where it goes is not said: run as it is, its sync pushes unscanned.
         self.checkout.installed.unlink()
         done = self.checkout.run("list")
         self.assertEqual(done.returncode, 1)
-        self.assertIn("python3 tools/repo/beadwork/install.py", done.stderr)
+        self.assertIn("python3 tools/repo/pinned/beadwork.py", done.stderr)
         self.assertNotIn(str(self.checkout.installed.parent), done.stderr)
 
 
@@ -795,6 +806,43 @@ class SyncPythonTests(unittest.TestCase):
                     self.git(self.worktree, "update-ref", f"refs/remotes/origin/{BRANCH}", tip)
                 done = self.sync_in_background(PATH=str(bin_dir))
                 self.assertEqual((done.returncode, done.stderr), (0, ""))
+
+
+@unittest.skipUnless(shutil.which("git") and shutil.which("sh"), "needs git and sh")
+class JqWrapperTests(unittest.TestCase):
+    def setUp(self):
+        self.checkout = FakeCheckout(self)
+
+    def test_every_command_is_jqs_as_it_is(self):
+        done = self.checkout.run(".a | .b", "--arg", "x", "y", program="jq")
+        self.assertEqual((done.returncode, done.stdout.strip()), (0, "jq: .a | .b --arg x y"))
+
+    def test_it_runs_the_jq_pinned_jq_py_installs_where_the_git_dir_is_kept_elsewhere(self):
+        checkout = FakeCheckout(self, git_dir_elsewhere=True)
+        self.assertEqual(checkout.run(".", program="jq").stdout.strip(), "jq: .")
+
+    def test_it_runs_the_main_checkouts_jq_from_a_linked_worktree(self):
+        top = self.checkout.top
+        worktree = top.parent / "worktree"
+        git = ["git", "-c", "user.name=a", "-c", "user.email=a@example.com"]
+        for args in (["commit", "-q", "--allow-empty", "-m", "first"], ["worktree", "add", "-q", str(worktree)]):
+            subprocess.run([*git, *args], cwd=top, env=self.checkout.env, check=True, capture_output=True)
+        copy_into(worktree, JQ_WRAPPER, FIND_PYTHON, PINNED_PROGRAM)
+        done = subprocess.run([str(self.checkout.bin / "sh"), str(worktree / JQ_WRAPPER.relative_to(ROOT)), "."],
+                              cwd=worktree, env=self.checkout.env, capture_output=True, text=True, timeout=30)
+        self.assertEqual(done.stdout.strip(), "jq: .")   # the main checkout's: the worktree has no .venv
+
+    def test_it_runs_the_jq_installed_with_exe_where_that_is_how_it_is_installed(self):
+        # Git Bash on Windows: pinned/jq.py installs jq.exe.
+        self.checkout.installed_jq.rename(jq_install.binary_path("Windows", self.checkout.top))
+        done = self.checkout.run(".", program="jq")
+        self.assertEqual((done.returncode, done.stdout.strip()), (0, "jq: ."))
+
+    def test_without_jq_installed_it_says_how_and_exits_1(self):
+        self.checkout.installed_jq.unlink()
+        done = self.checkout.run(".", program="jq")
+        self.assertEqual((done.returncode, done.stdout), (1, ""))
+        self.assertIn("python3 tools/repo/pinned/jq.py", done.stderr)
 
 
 if __name__ == "__main__":

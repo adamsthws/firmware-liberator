@@ -1,0 +1,16 @@
+#!/bin/sh
+# jq, as this repository runs it (tools/repo/pinned/README.md): the release
+# tools/repo/pinned/jq.py installs in the main checkout's .venv/jq/, with
+# every command passed on to it as it is. bw-peek, the Claude Code plugin
+# that draws bw's tickets, runs jq from the PATH.
+unset CDPATH   # so cd prints nothing when the path matches a CDPATH entry
+here=$(cd -- "$(dirname -- "$0")/../../.." && pwd) || exit 1
+# shellcheck source=/dev/null
+. "$here/tools/repo/find_python.sh"
+# shellcheck source=/dev/null
+. "$here/tools/repo/pinned/program.sh"
+# In the main checkout's .venv, as tools/repo/pinned/jq.py installs it.
+main=$(main_checkout "$here") || exit 1
+JQ=$(installed_program "$main" jq jq)
+require_installed jq jq "$JQ" || exit 1
+exec "$JQ" "$@"

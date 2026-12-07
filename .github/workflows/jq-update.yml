@@ -1,0 +1,25 @@
+# Moves the jq this repository pins, tools/repo/pinned/jq.json, to its newest
+# settled release: pin-update.yml does it, by a pull request a maintainer merges
+# (tools/repo/pinned/README.md). Weekly, a quarter of an hour
+# after bw's, or by hand.
+name: jq update
+
+on:
+  schedule:
+    - cron: "15 6 * * 1"   # Mondays, 06:15 UTC
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: jq-update
+
+jobs:
+  update:
+    permissions:
+      contents: write        # pin-update.yml's job: push the branch
+      pull-requests: write   # open the pull request
+      actions: write         # start the checks on it
+    uses: ./.github/workflows/pin-update.yml
+    with:
+      tool: jq

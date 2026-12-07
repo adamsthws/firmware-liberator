@@ -56,9 +56,15 @@ class ShellScriptTests(unittest.TestCase):
 class LineEndTests(unittest.TestCase):
     def test_every_shell_script_checks_out_with_lf(self):
         scripts = [path for path in tracked() if shell_script(path)]
-        self.assertIn("tools/repo/bin/bw", scripts)
+        for name in ("bw", "jq"):
+            self.assertIn(f"tools/repo/bin/{name}", scripts)
         wrong = sorted(path for path, eol in line_ends(scripts).items() if eol != "lf")
         self.assertEqual(wrong, [], "give each `text eol=lf` in .gitattributes")
+
+    def test_the_files_the_wrappers_source_check_out_with_lf_too(self):
+        # No #! line: they are sourced.
+        sourced = ["tools/repo/find_python.sh", "tools/repo/pinned/program.sh"]
+        self.assertEqual(line_ends(sourced), dict.fromkeys(sourced, "lf"))
 
 
 if __name__ == "__main__":

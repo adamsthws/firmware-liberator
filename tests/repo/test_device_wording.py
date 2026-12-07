@@ -20,7 +20,7 @@ THEIRS = [
     r"BK7231T_Tuya_BN-LINK_Plug_WB2S_1\.0\.3", r"BK7231N_Tuya_Plug_TSL-PS-F4U-01-W_1\.1\.17",
     r"RTL8720CF_Tuya_Eightree_ET31_UKPlug_",             # public Tuya dumps, named by whoever dumped them
     r"[Ss]mart[- ]plugs?",                                # what the S60 and S61 are sold as
-    r"mdastPlugins",                                      # Astro's option
+    r"[Pp]lugins?",                                       # Claude Code's, bw-peek one of them, and Astro's option mdastPlugins
     r"emulator-public-plugs", r"public-plugs-(?:[0-9a-f]{12}|<hash>)\.tar\.xz",   # a release already published
     r"kitchen-plug",                                      # a name someone gave theirs
     r"usb_plug_wake", r"SCTRL_USB_PLUG_WAKEUP",            # bekensim's, after a chip's register

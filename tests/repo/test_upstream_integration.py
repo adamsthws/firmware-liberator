@@ -18,8 +18,8 @@ from pathlib import Path
 from unittest import mock
 
 from tests.repo.test_layout import repository_files
-from tools.repo.beadwork import install as bw_install
 from tools.repo.emulator_images import EMULATORS, upstream_pin
+from tools.repo.pinned import beadwork as bw_install
 from tools.repo.upstream_integration import judge
 from tools.repo.upstream_integration.judge import Project, State
 
@@ -181,7 +181,7 @@ class BwProgramTests(unittest.TestCase):
     def test_a_bw_that_is_not_the_pinned_one_is_never_read(self):
         with mock.patch.object(bw_install, "installed", return_value=False), \
                 mock.patch.object(bw_install, "binary_path") as binary:
-            with self.assertRaisesRegex(bw_install.InstallError, "tools/repo/beadwork/install.py"):
+            with self.assertRaisesRegex(bw_install.InstallError, "tools/repo/pinned/beadwork.py"):
                 judge.bw_program()
         binary.assert_not_called()
 
@@ -326,10 +326,20 @@ class MainTests(Fixture):
         self.github(pull("example/tasmota", 1, merged=False, state="open"))
         self.assertEqual(self.main("--pull-request", "firmware-update.yml"), (0, "", ""))
 
-    def test_a_workflow_that_moves_no_pin_is_refused(self):
-        with self.assertRaises(SystemExit) as stopped, redirect_stderr(io.StringIO()):
-            judge.main(["--pull-request", "nothing.yml"])
-        self.assertEqual(stopped.exception.code, 2)
+    def test_a_workflow_that_moves_no_pin_a_check_is_for_has_an_empty_section_and_judges_nothing(self):
+        # jq-update.yml: its pull request runs judge.py as every update's does.
+        self.write("beadwork_1_ready", pull=1)
+        self.write("tasmota_2_ready", pull=2)
+        gh = fake_gh(self)
+        self.github()
+        self.assertEqual(self.main("--pull-request", "jq-update.yml"), (0, "", ""))
+        self.assertEqual(gh.commands, [])
+
+    def test_a_name_that_is_no_update_workflow_is_refused_not_judged_as_empty(self):
+        for name in ("nothing.yml", "jq-updat.yml"):
+            with self.subTest(name), self.assertRaises(SystemExit) as stopped, redirect_stderr(io.StringIO()):
+                judge.main(["--pull-request", name])
+            self.assertEqual(stopped.exception.code, 2)
 
     def test_each_pin_is_read_once_and_only_for_the_projects_asked_for(self):
         for number in (1, 2, 3):
@@ -708,16 +718,20 @@ class RepositoryTests(unittest.TestCase):
             self.assertNotIn(check.name, readme)
 
     def test_each_workflow_that_moves_a_pin_says_what_it_makes_ready(self):
+        # Each update workflow says it: its own, or pin-update.yml for the one of each pinned program.
         workflows = ROOT / ".github" / "workflows"
         moved = {project.workflow for project in judge.PROJECTS.values() if project.workflow}
         said = set()
         for path in sorted(workflows.glob("*.yml")):
-            for name in re.findall(rf"{re.escape(judge.SCRIPT)} --pull-request ([\w.-]+\.yml)",
-                                   path.read_text(encoding="utf-8")):
+            text = path.read_text(encoding="utf-8")
+            for name in re.findall(rf"{re.escape(judge.SCRIPT)} --pull-request ([\w.-]+\.yml)", text):
                 with self.subTest(path.name):
                     self.assertEqual(name, path.name)
                 said.add(name)
-        self.assertEqual(said, moved)
+            if f'{judge.SCRIPT} --pull-request "$TOOL-update.yml"' in text:
+                said.update(f"{pin.stem}-update.yml" for pin in (ROOT / "tools" / "repo" / "pinned").glob("*.json"))
+        self.assertTrue(all((workflows / name).is_file() for name in said), said)
+        self.assertEqual(said, moved | judge.PIN_UPDATE_WORKFLOWS)
 
 
 if __name__ == "__main__":

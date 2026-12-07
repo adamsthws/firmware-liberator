@@ -1,6 +1,6 @@
 # shellcheck shell=sh
 # The main checkout, and the Python to run this repository's Python scripts
-# with, for its sh scripts: the Git hooks, tools/repo/bin/bw,
+# with, for its sh scripts: the Git hooks, tools/repo/bin/bw and bin/jq,
 # tools/repo/beadwork/sync.sh and tools/repo/setup-dev. Sourced, never run:
 #
 #   . "<this checkout>/tools/repo/find_python.sh"

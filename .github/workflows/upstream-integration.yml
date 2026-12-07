@@ -31,6 +31,6 @@ jobs:
         with:
           persist-credentials: false
       - name: The pinned bw, whose program the bw checks look in
-        run: python3 tools/repo/beadwork/install.py
+        run: python3 tools/repo/pinned/beadwork.py
       - name: The issue
         run: python3 tools/repo/upstream_integration/judge.py --issue

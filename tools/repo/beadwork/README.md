@@ -7,30 +7,33 @@ this repository like any other. A bug in the tool is reported in GitHub
 Issues as before. The branch is public, so an issue or a comment is held to
 the same rule as a commit: made-up identifiers only.
 
-This folder holds what runs bw here:
+This folder holds what runs bw here, beside [`../pinned/`](../pinned/README.md),
+which installs it (`beadwork.py`) and pins its release (`beadwork.json`):
 
-- `install.py` installs the release `pin.json` pins;
 - `sync.sh` is `bw sync`, and `no-push/git` the `git` it gives bw;
 - `claude_hooks.py` is Claude Code's hooks for bw;
 - `rules.py` checks an issue's type and labels against `rules.json`.
 
 ## Installing and running it
 
-Install the release `pin.json` pins, checked against its SHA-256, into the
-main checkout's `.venv/beadwork/`:
+Install the release `../pinned/beadwork.json` pins, checked against its SHA-256,
+into the main checkout's `.venv/beadwork/`:
 
 ```sh
-python3 tools/repo/beadwork/install.py
+python3 tools/repo/pinned/beadwork.py
 ```
 
-Run it as `tools/repo/bin/bw`, the one program in that folder, so it can go on
-your PATH alone; Claude Code's sessions get it there from the `SessionStart`
-hook in `.claude/settings.json`. It is bw, but for `bw sync`, `bw upgrade` and
-the checks in [Writing an issue](#writing-an-issue). `bw sync` runs `sync.sh`
-(below), and `bw upgrade` is refused: each week
-the beadwork-update workflow opens a pull request moving the pin to the newest
-release out `SETTLE_DAYS` (`install.py`), whose checks run the sync's and
-the rules' tests on it, and once it is merged `install.py` installs it. The pull
+`tools/repo/setup-dev` runs it, and jq's.
+
+Run it as `tools/repo/bin/bw`, which sits in a folder of only the pinned
+programs' wrappers (`bw` and `jq`), so it can go on your PATH alone; Claude
+Code's sessions get it there from the `SessionStart` hook in
+`.claude/settings.json`. It is bw, but for `bw sync`, `bw upgrade` and the
+checks in [Writing an issue](#writing-an-issue). `bw sync` runs `sync.sh`
+(below), and `bw upgrade` is refused: each week the beadwork-update workflow
+opens a pull request moving the pin to the newest release out `SETTLE_DAYS`
+(`../pinned/release.py`), whose checks run the sync's and the rules' tests on
+it, and once it is merged `pinned/beadwork.py` installs it. The pull
 request also lists each check in `tools/repo/upstream_integration/` whose
 fix the release holds ([how](../upstream_integration/README.md)). A
 release whose pull request is closed unmerged is not offered again; reopen the

@@ -8,7 +8,7 @@ tools/repo/upstream_integration/ (its README says how a check works).
     python3 tools/repo/upstream_integration/judge.py --pull-request WORKFLOW
         the checks whose fix is in the version used of each project WORKFLOW
         moves, as a section of a pull request's text (the update workflows, on
-        the new version)
+        the new version); empty for a workflow that moves nothing a check is for
     python3 tools/repo/upstream_integration/judge.py --issue
         the weekly issue kept on GitHub (with gh, in GITHUB_REPOSITORY): opened
         when a check needs acting on, a comment when that list changes, and
@@ -42,9 +42,9 @@ from typing import Callable
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
 
-from tools.repo.beadwork import install as bw_install  # noqa: E402
 from tools.repo.emulator_images import EMULATORS, upstream_pin  # noqa: E402
 from tools.repo.github_releases import github  # noqa: E402
+from tools.repo.pinned import beadwork as bw_install  # noqa: E402
 
 FOLDER = Path(__file__).parent
 # How a check is named in a comment or a doc: its path from the repository's root.
@@ -60,6 +60,10 @@ ISSUE_TITLE = "Upstream fixes ready to simplify"
 # names it, a comment's author by its login and an issue's as the app.
 ISSUE_BOT = "github-actions"
 ISSUE_AUTHOR = f"app/{ISSUE_BOT}"
+# The update workflows --pull-request is for: each project's own, and one for
+# each program pinned to a release (a tools/repo/pinned/<tool>.json, moved by
+# pin-update.yml), which has an empty section where no check is for it (jq's).
+PIN_UPDATE_WORKFLOWS = {f"{pin.stem}-update.yml" for pin in (ROOT / "tools" / "repo" / "pinned").glob("*.json")}
 
 
 class State(enum.Enum):
@@ -95,7 +99,7 @@ def bw_program() -> bytes:
     """The pinned bw's program: never another, which would say nothing of the pin."""
     pin, system = bw_install.load_pin(), platform.system()
     if not bw_install.installed(pin, system, platform.machine()):
-        raise bw_install.InstallError(f"bw {pin['version']} is not installed: run python3 tools/repo/beadwork/install.py")
+        raise bw_install.InstallError(f"bw {pin['version']} is not installed: run python3 tools/repo/pinned/beadwork.py")
     return bw_install.binary_path(system).read_bytes()
 
 
@@ -350,7 +354,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     outputs = parser.add_mutually_exclusive_group()
     outputs.add_argument("--pull-request", metavar="WORKFLOW",
-                         choices=sorted({project.workflow for project in PROJECTS.values() if project.workflow}))
+                         choices=sorted(PIN_UPDATE_WORKFLOWS | {project.workflow for project in PROJECTS.values()
+                                                                if project.workflow}))
     outputs.add_argument("--issue", action="store_true")
     args = parser.parse_args(argv)
     if args.issue and not os.environ.get("GITHUB_REPOSITORY"):

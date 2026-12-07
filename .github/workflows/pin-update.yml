@@ -1,0 +1,117 @@
+# Moves a program this repository pins to a GitHub release (bw, jq: a
+# tools/repo/pinned/<tool>.py and a tools/repo/pinned/<tool>.json each) to its
+# newest release once that has been out pinned/release.py's SETTLE_DAYS: a pull
+# request with the new version and the SHA-256 of each of its files
+# (pinned/<tool>.py --update), whose checks run the tests on it
+# (tools/repo/pinned/README.md). A maintainer reviews and
+# merges it: never this workflow, nor dependabot-merge.yml, which merges
+# Dependabot's alone. The pull request's checklist is the installer's
+# (--checklist), and it also lists the upstream fixes the release holds
+# (tools/repo/upstream_integration/judge.py --pull-request <tool>-update.yml).
+# Called by <tool>-update.yml, which holds the schedule.
+name: Update a pinned program
+
+on:
+  workflow_call:
+    inputs:
+      tool:
+        description: "The program: the name in tools/repo/pinned/<tool>.py, tools/repo/pinned/<tool>.json and <tool>-update.yml"
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  update:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write        # push the branch
+      pull-requests: write   # open the pull request
+      actions: write         # start the checks on it
+    env:
+      TOOL: ${{ inputs.tool }}
+      GH_TOKEN: ${{ github.token }}
+      GITHUB_TOKEN: ${{ github.token }}   # GitHub's API, read for the program's releases
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The newest settled release
+        id: pin
+        run: |
+          # A name only: it goes into paths and a branch name below.
+          if ! [[ "$TOOL" =~ ^[a-z]+$ ]]; then
+              echo "::error::$TOOL is not a program's name"; exit 1
+          fi
+          pin="tools/repo/pinned/$TOOL.json"
+          python3 "tools/repo/pinned/$TOOL.py" --update
+          if git diff --quiet -- "$pin"; then
+              exit 0
+          fi
+          version=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["version"])' "$pin")
+          old=$(git show "HEAD:$pin" | python3 -c 'import json, sys; print(json.load(sys.stdin)["version"])')
+          # Release numbers only: they name a branch and go into commands below.
+          for each in "$version" "$old"; do
+              if ! [[ "$each" =~ ^[0-9]+(\.[0-9]+){1,3}$ ]]; then
+                  echo "::error::$each is not a release number"; exit 1
+              fi
+          done
+          { echo "version=$version"; echo "old=$old"; } >> "$GITHUB_OUTPUT"
+      - name: The pull request
+        if: steps.pin.outputs.version != ''
+        env:
+          VERSION: ${{ steps.pin.outputs.version }}
+          OLD: ${{ steps.pin.outputs.old }}
+        run: |
+          branch="$TOOL-update/$VERSION"
+          # This repository's own pull requests from the branch: --head matches
+          # a fork's branch of the same name too.
+          if [ -n "$(gh pr list -R "$GITHUB_REPOSITORY" --state open --head "$branch" --json number,isCrossRepository \
+                  --jq '.[] | select(.isCrossRepository | not) | .number')" ]; then
+              echo "A pull request for $branch is open already."
+              exit 0
+          fi
+          # Its pull request closed unmerged: this release was turned down,
+          # and is not offered again unless that pull request is reopened.
+          if [ -n "$(gh pr list -R "$GITHUB_REPOSITORY" --state closed --head "$branch" \
+                  --json number,mergedAt,isCrossRepository \
+                  --jq '.[] | select(.isCrossRepository | not) | select(.mergedAt == null) | .number')" ]; then
+              echo "::notice::The pull request for $branch was closed unmerged: $TOOL $VERSION is not offered again."
+              exit 0
+          fi
+          title="$TOOL $VERSION, in place of $OLD"
+          # The branch, pushed where it is not there yet. Where it is, with no
+          # pull request, the run that pushed it failed before making one,
+          # which is made from it now.
+          if ! git ls-remote --exit-code --heads origin "refs/heads/$branch" >/dev/null; then
+              git config user.name "github-actions[bot]"
+              git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+              git switch -c "$branch"
+              git add "tools/repo/pinned/$TOOL.json"
+              git commit -q -m "$title" -m "Made by the $TOOL-update workflow: tools/repo/pinned/$TOOL.py --update."
+              python3 tools/repo/leak_scan.py range origin/main..HEAD
+              gh auth setup-git   # the checkout keeps no credentials
+              git push -q origin "$branch"
+          fi
+          {
+            echo "Made by the [$TOOL-update workflow]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID): $TOOL $VERSION, in place of $OLD. Never merged by a workflow."
+            echo
+            python3 "tools/repo/pinned/$TOOL.py" --checklist "$OLD" "$VERSION"
+            # The upstream fixes this release holds: the new program installed
+            # first, as a check looks in it. A check not judged is said in the
+            # text and the run's log, and does not hold the pull request back.
+            echo
+            python3 "tools/repo/pinned/$TOOL.py" >&2 || true
+            # Exit 1: a check not judged, said in the text it printed. Any other
+            # (2: it refused the workflow's name) is a fault, not hidden.
+            status=0
+            python3 tools/repo/upstream_integration/judge.py --pull-request "$TOOL-update.yml" || status=$?
+            [ "$status" -le 1 ] || exit "$status"
+          } > "$RUNNER_TEMP/body.md"
+          gh pr create -R "$GITHUB_REPOSITORY" --base main --head "$branch" --title "$title" --body-file "$RUNNER_TEMP/body.md"
+          # A pull request opened with this workflow's token starts no workflow
+          # (GitHub's rule), so the checks main requires are started on its branch.
+          for workflow in lint.yml leak-scan.yml emulator-check.yml website.yml; do
+              gh workflow run -R "$GITHUB_REPOSITORY" "$workflow" --ref "$branch"
+          done

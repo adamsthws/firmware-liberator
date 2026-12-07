@@ -3,11 +3,13 @@
 # test helpers (requirements/ci.txt), the linters (requirements/lint.txt:
 # ruff, shellcheck, actionlint, zizmor) the pre-commit hook and tools/repo/lint.py
 # use, and a C compiler for the helper core's host tests (requirements/dev.txt:
-# ziglang) - pinned with their hashes. Safe to re-run. Run it in the main checkout: a
-# linked worktree has no .venv of its own and reuses this one. PSScriptAnalyzer
-# (pwsh) and the esphome config check (Docker) are set up separately - see
-# docs/testing.md. Linux, macOS and Windows' Git Bash alike: the .venv is made
-# with $PYTHON where set, else the Python tools/repo/find_python.sh finds.
+# ziglang) - pinned with their hashes - and the programs pinned to a release,
+# bw (the issue tracker) and jq (tools/repo/pinned/). Safe to re-run. Run it in
+# the main checkout: a linked worktree has no .venv of its own and reuses this
+# one. PSScriptAnalyzer (pwsh) and the esphome config check (Docker) are set up
+# separately - see docs/testing.md. Linux, macOS and Windows' Git Bash alike:
+# the .venv is made with $PYTHON where set, else the Python
+# tools/repo/find_python.sh finds.
 set -eu
 unset CDPATH   # so cd prints nothing when the path matches a CDPATH entry
 
@@ -34,4 +36,14 @@ echo "setup-dev: installing test helpers, linters and a C compiler (requirements
 "$python" -m pip install --require-hashes --no-deps \
     -r "$root/requirements/ci.txt" -r "$root/requirements/lint.txt" -r "$root/requirements/dev.txt"
 
-echo "setup-dev: done - the tests, ruff/shellcheck/actionlint/zizmor and zig cc are in $venv"
+# Each program's pin is tools/repo/pinned/<name>.json, its installer <name>.py:
+# the first to fail ends it, the rest not tried.
+programs=""
+for pin in "$root"/tools/repo/pinned/*.json; do
+    name=${pin##*/}
+    name=${name%.json}
+    "$python" "${pin%.json}.py" || { status=$?; echo "setup-dev: installing $name failed" >&2; exit "$status"; }
+    programs="$programs, $name"
+done
+
+echo "setup-dev: done - the tests, ruff/shellcheck/actionlint/zizmor, zig cc$programs are in $venv"

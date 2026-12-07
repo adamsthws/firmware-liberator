@@ -30,9 +30,8 @@ the test helpers, the linters and a C compiler for the helper's host tests
 in the checkout, never into the system's Python:
 
 ```sh
-tools/repo/setup-dev                       # creates .venv, installs the files below
+tools/repo/setup-dev                       # creates .venv, installs the files below, bw and jq
 python3 tools/repo/leak_scan.py install
-python3 tools/repo/beadwork/install.py     # bw, the issue tracker (Where things go)
 ```
 
 `tools/repo/setup-dev` makes the `.venv` with the Python `PYTHON` names,
@@ -44,6 +43,10 @@ python3 -m venv .venv
 .venv/bin/python -m pip install --require-hashes --no-deps -r requirements/ci.txt -r requirements/lint.txt \
     -r requirements/dev.txt
 ```
+
+and then installs bw, the issue tracker (Where things go), and jq, which its
+Claude Code plugin runs, each the release this repository pins
+(`tools/repo/pinned/beadwork.py` and `tools/repo/pinned/jq.py` do one alone).
 
 On Windows, in Git Bash, the venv's Python is `.venv/Scripts/python.exe`
 instead, and `python3` may be the Microsoft Store's stand-in, which only says

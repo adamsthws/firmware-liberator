@@ -1,5 +1,6 @@
 """GitHub's API and release files, read for the repository's own tooling: the
-firmware it installs (update_firmware.py) and the bw it pins (beadwork/install.py)."""
+firmware it installs (update_firmware.py) and the programs it pins to a
+release, bw and jq (pinned/release.py)."""
 
 from __future__ import annotations
 
