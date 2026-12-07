@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-07T23:48:42Z",
+  "description": "The 'switched off; its flash is kept' restart-then-off line exists only on Beken. Check whether Espressif's cut logic has the same NOT-FIRED risk, and fix it if so. Done when: checked, and fixed or recorded as not reachable. Moved from the maintainers' harness review notes (2026-12-02, open as of 2026-12-07).",
+  "id": "fw-liberator-bjw",
+  "labels": [
+    "emulator",
+    "espressif"
+  ],
+  "priority": 2,
+  "status": "open",
+  "title": "Espressif's cut logic has no NOT-FIRED risk on a restart-then-off",
+  "type": "bug",
+  "updated_at": "2026-12-07T23:48:42Z"
+}
