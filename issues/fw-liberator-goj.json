@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-07T23:24:36Z",
+  "description": "Beken's fault_suite batch exits 1 unless every scenario was done (all_passed, older than recent work); Espressif's batch always exits 0. Make them the same. Done when: both agree, with a test. Moved from the queued-work notes (state as of 2026-12-06): check it is still open before starting.",
+  "id": "fw-liberator-goj",
+  "labels": [
+    "beken",
+    "emulator"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "Both engines' fault-suite batches use the same exit status",
+  "type": "bug",
+  "updated_at": "2026-12-07T23:24:36Z"
+}
