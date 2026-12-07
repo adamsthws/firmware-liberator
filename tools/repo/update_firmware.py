@@ -98,7 +98,6 @@ import shutil
 import subprocess
 import sys
 import textwrap
-import urllib.request
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
@@ -111,6 +110,7 @@ from tools.autoflash.routes.esp8266 import images as esp8266_images  # noqa: E40
 from tools.autoflash.routes.espressif import helper, images  # noqa: E402
 from tools.espressif import app_desc, build_vendor_ota, chips, layouts  # noqa: E402
 from tools.beken import layouts as beken_layouts, rbl, stock_app, uf2  # noqa: E402
+from tools.repo.github_releases import download, github, stable_releases  # noqa: E402
 from tools.espressif.tasmota_release import (  # noqa: E402
     APP0_OFFSET,
     APP0_SIZE,
@@ -237,24 +237,6 @@ def save_pins(pins: dict[str, Any]) -> None:
         print(f"Wi-Fi: {line}")
 
 
-def github(path: str) -> Any:
-    """GitHub's API, read without signing in (or with GITHUB_TOKEN, if set)."""
-    request = urllib.request.Request(f"https://api.github.com/{path}",
-                                     headers={"Accept": "application/vnd.github+json",
-                                              "User-Agent": "Autoflash-firmware-update"})
-    token = os.environ.get("GITHUB_TOKEN")
-    if token:
-        request.add_header("Authorization", f"Bearer {token}")
-    with urllib.request.urlopen(request, timeout=60) as response:
-        return json.load(response)
-
-
-def download(url: str) -> bytes:
-    request = urllib.request.Request(url, headers={"User-Agent": "Autoflash-firmware-update"})
-    with urllib.request.urlopen(request, timeout=300) as response:
-        return response.read()
-
-
 def stable_release(repo: str, tag: str | None) -> dict[str, Any]:
     """A release that is neither a draft nor a pre-release: that tag's, or the latest."""
     release = github(f"repos/{repo}/releases/" + (f"tags/{tag}" if tag else "latest"))
@@ -292,20 +274,6 @@ def series(project: str, tag: str) -> tuple[int, ...]:
     # OpenBeken has no point releases: each is a series of its own, settled once
     # a newer one has begun or SETTLE_DAYS have passed.
     return version_key(project, tag) if project == "openbeken" else version_key(project, tag)[:2]
-
-
-def stable_releases(repo: str) -> list[dict[str, Any]]:
-    """Every stable release: its tag and when it was published."""
-    found = []
-    for page in range(1, 4):
-        batch = github(f"repos/{repo}/releases?per_page=100&page={page}")
-        found += [{"tag": release["tag_name"],
-                   "published": dt.datetime.fromisoformat(release["published_at"].replace("Z", "+00:00"))}
-                  for release in batch if not release["draft"] and not release["prerelease"]
-                  and release.get("published_at")]
-        if len(batch) < 100:
-            break
-    return found
 
 
 def settled(project: str, releases: list[dict[str, Any]], today: dt.datetime) -> list[str]:
