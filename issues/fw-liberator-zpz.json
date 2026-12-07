@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-07T23:24:35Z",
+  "description": "AdmitTests.test_threads_at_once_never_take_more_than_the_limit failed about 1 in 7 runs (2026-12-05). Done when: the cause is fixed and many runs pass. Moved from the queued-work notes (state as of 2026-12-06): check it is still open before starting.",
+  "id": "fw-liberator-zpz",
+  "labels": [
+    "repo"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "repo.test_emulator_cap's thread-limit test passes every time",
+  "type": "bug",
+  "updated_at": "2026-12-07T23:24:35Z"
+}
