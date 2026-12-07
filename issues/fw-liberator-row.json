@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-07T23:24:34Z",
+  "description": "Keep eboot's copy command in a flash journal instead of RTC memory, so an Arduino-based ESP8266 update (Tasmota, ESPHome) survives a power cut mid-copy (window estimated ~14 s down to ~1.5 s, from datasheets, unmeasured). The upstreamable form is eboot plus the journal, all its features kept (3,488 B, 608 B spare). Prove it first: the emulator with a power cut at every write, then dev boards including PUYA flash. Then an issue (before a PR) at esp8266/Arduino, and separately Tasmota's core fork (2.7.4 base); ESPHome uses core 3.1.2. Done when: the proof is recorded and the upstream issue is opened (with the user's OK). Moved from the queued-work notes (state as of 2026-12-06): check it is still open before starting.",
+  "id": "fw-liberator-row",
+  "labels": [
+    "espressif",
+    "upstream"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "ESP8266 updates survive a power cut: eboot keeps its copy command in flash",
+  "type": "research",
+  "updated_at": "2026-12-07T23:24:34Z"
+}
