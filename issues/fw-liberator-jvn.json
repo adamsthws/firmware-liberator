@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-07T23:24:35Z",
+  "description": "The user chose: the current suite drives the prep, and only the earlier release's tool runs, as Espressif's prep_update does (--code=legacy tree). Done when: landed on main with the Beken fault suites passing. Moved from the queued-work notes (state as of 2026-12-06): check it is still open before starting.",
+  "id": "fw-liberator-jvn",
+  "labels": [
+    "beken",
+    "emulator"
+  ],
+  "priority": 2,
+  "status": "open",
+  "title": "The Beken prep update runs only the earlier release's tool, as Espressif's does",
+  "type": "task",
+  "updated_at": "2026-12-07T23:24:35Z"
+}
