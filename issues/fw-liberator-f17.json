@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-07T23:48:42Z",
+  "description": "It now also gates Timer 5: rename it. An image change, so do it with another image change. Done when: renamed in a new image. Moved from the maintainers' harness review notes (2026-12-02, open as of 2026-12-07).",
+  "id": "fw-liberator-f17",
+  "labels": [
+    "beken",
+    "emulator"
+  ],
+  "priority": 4,
+  "status": "open",
+  "title": "bekensim's Chip field timer0_2_periods is named for what it gates",
+  "type": "task",
+  "updated_at": "2026-12-07T23:48:42Z"
+}
