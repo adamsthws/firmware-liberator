@@ -74,7 +74,7 @@ sys.path.insert(0, str(ROOT))
 
 from tools.autoflash import kinds, records  # noqa: E402
 from tools.beken.emulator import folders  # noqa: E402
-from tools.repo import emulator_instances, process_group, scenario_times  # noqa: E402
+from tools.repo import emulator_instances, main_checkout, process_group, scenario_times  # noqa: E402
 
 # Where the trees are kept on the other machine, apart from anything else
 # there: one folder each, a repository they all fetch into, and each tree's
@@ -625,11 +625,8 @@ def captures() -> Path:
     where that is set, as records has it."""
     if os.environ.get("AUTOFLASH_CAPTURES"):
         return records.CAPTURES
-    try:
-        common = git("rev-parse", "--git-common-dir").strip()
-    except (OSError, subprocess.CalledProcessError):
-        return records.CAPTURES
-    return (ROOT / common).resolve().parent / "captures"
+    base = main_checkout.main_checkout(ROOT)
+    return records.CAPTURES if base is None else base / "captures"
 
 
 def kept(host: str, name: str) -> Path:

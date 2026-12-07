@@ -65,7 +65,7 @@ from typing import Callable, Iterable
 
 if __package__ in (None, ""):   # run as a script: tools.repo from the checkout's top
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from tools.repo import portable_shell  # noqa: E402
+from tools.repo import main_checkout, portable_shell  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 # Where the hook's Python is, and the repository's .venv: the linters it installs.
@@ -76,13 +76,8 @@ def shared_venv_dirs() -> list[Path]:
     """The .venv beside the shared git dir, so a linked worktree (which has no
     .venv of its own) reuses the main checkout's linters. Same as ROOT/.venv in
     the main checkout, harmlessly."""
-    try:
-        common = subprocess.run(["git", "rev-parse", "--git-common-dir"], cwd=ROOT,
-                                 capture_output=True, text=True, check=True).stdout.strip()
-    except (OSError, subprocess.CalledProcessError):
-        return []
-    base = (ROOT / common).resolve().parent
-    return [base / ".venv" / "bin", base / ".venv" / "Scripts"]
+    base = main_checkout.main_checkout(ROOT)
+    return [] if base is None else [base / ".venv" / "bin", base / ".venv" / "Scripts"]
 
 
 @dataclass(frozen=True)
