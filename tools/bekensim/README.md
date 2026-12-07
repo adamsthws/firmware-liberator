@@ -352,4 +352,6 @@ change with its test as one commit, and `git format-patch --zero-commit
 `./unittests` build and test it. `esp8266-emu.sh --rebuild` builds the image
 from the new set, under its new tag; the workflow publishes it once pushed.
 
-Each patch could be offered upstream; none has been.
+Some have been offered upstream, as BekenEmulator #3, #4 and #5
+([which](../../docs/upstream-contributions.md#the-beken-emulator)); the
+rest could be.
