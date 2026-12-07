@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-07T23:24:36Z",
+  "description": "Rebuild the public test devices last, once the helper work has settled. Done when: rebuilt and checked. Moved from the queued-work notes (state as of 2026-12-06): check it is still open before starting.",
+  "id": "fw-liberator-xbu",
+  "labels": [
+    "beken",
+    "espressif"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "The public test devices are rebuilt with the current helper",
+  "type": "task",
+  "updated_at": "2026-12-07T23:24:36Z"
+}
