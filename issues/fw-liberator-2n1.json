@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-07T23:48:42Z",
+  "description": "sent_in_batch is keyed by eWeLink id, but became_of matches by display name. Key both by deviceid. Done when: done, with a test of two devices sharing a name. Moved from the maintainers' harness review notes (2026-12-02, open as of 2026-12-07).",
+  "id": "fw-liberator-2n1",
+  "labels": [
+    "ewelink"
+  ],
+  "priority": 2,
+  "status": "open",
+  "title": "Readouts match devices by deviceid everywhere",
+  "type": "bug",
+  "updated_at": "2026-12-07T23:48:42Z"
+}
