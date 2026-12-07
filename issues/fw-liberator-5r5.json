@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-07T23:24:35Z",
+  "description": "The BASICR4 test copy on the VMs fails the Espressif prep (its table at 0xc000 refused): a stale copy or a real layout case. Done when: known which, and fixed. Moved from the queued-work notes (state as of 2026-12-06): check it is still open before starting.",
+  "id": "fw-liberator-5r5",
+  "labels": [
+    "emulator",
+    "espressif"
+  ],
+  "priority": 2,
+  "status": "open",
+  "title": "The BASICR4 test copy on the test machines passes the Espressif prep",
+  "type": "bug",
+  "updated_at": "2026-12-07T23:24:35Z"
+}
