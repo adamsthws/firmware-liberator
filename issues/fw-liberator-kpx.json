@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-07T23:24:35Z",
+  "description": "Both engines: a run whose emulator is stopped from outside waits out its own timeouts (Beken's tool join wait is 15 min) before the between-run look ends the scenario. Done when: it ends at once with a lost-emulator verdict, with a test. Moved from the queued-work notes (state as of 2026-12-06): check it is still open before starting.",
+  "id": "fw-liberator-kpx",
+  "labels": [
+    "emulator"
+  ],
+  "priority": 2,
+  "status": "open",
+  "title": "A fault-suite run ends as soon as its emulator is seen lost",
+  "type": "feature",
+  "updated_at": "2026-12-07T23:24:35Z"
+}
