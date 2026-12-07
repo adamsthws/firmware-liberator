@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-07T23:59:14Z",
+  "description": "Some scenarios write the tool's retry counts in by hand: the S61's '--simulate-bad-image N2:6' is two rounds of (runner.GO_BACK_LIMIT + 1), and breaks quietly when the setting changes, as N2:3 did. Following tests/repo/test_attended_suite.py RefusedImageTests (S61 against 2 * (runner.GO_BACK_LIMIT + 1), Espressif against TRIES * ATTEMPTS): find every scenario value in both families' attended and fault suites that stands for a tool constant (send counts, retries, timeouts, stage numbers), and derive it from the constant where the format allows, or pin it with such a test. Done when: none is left hand-written and unpinned. From the maintainers' handoff of 2026-12-04 (ESP8266 suite and test hosts).",
+  "id": "fw-liberator-mo1",
+  "labels": [
+    "emulator",
+    "repo"
+  ],
+  "priority": 2,
+  "status": "open",
+  "title": "Scenario values that stand for tool constants are derived from them or pinned by a test",
+  "type": "task",
+  "updated_at": "2026-12-07T23:59:14Z"
+}
