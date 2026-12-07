@@ -1,0 +1,18 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-07T23:24:34Z",
+  "description": "Part of the one-harness plan's network phase. QEMU's (ESP32/C3) access points are open-only today. Goals: a WPA2 join on ESP32; WPA3-only and mixed advertised (to test plat_wifi_security); maybe a real SAE handshake, since ESP32 joins WPA3. How each engine hands over frames decides the design (see the engine speed research). Done when: both engines join every kind through the one access point. Moved from the queued-work notes (state as of 2026-12-06): check it is still open before starting.",
+  "id": "fw-liberator-fm7",
+  "labels": [
+    "beken",
+    "emulator",
+    "espressif"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "One emulated access point serves both engines, with open, WPA2, mixed and WPA3",
+  "type": "feature",
+  "updated_at": "2026-12-07T23:24:34Z"
+}
