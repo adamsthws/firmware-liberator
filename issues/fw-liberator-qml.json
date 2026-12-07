@@ -1,0 +1,18 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-07T23:48:42Z",
+  "description": "Espressif's suite judges the meter by the suite's global DEVICE (meter_demand(DEVICE, ...), known_miss(DEVICE, ...)); Beken's by the run record's kind (run_meter_demand). Use the run record's kind in both. Done when: both do, with tests. Moved from the maintainers' harness review notes (2026-12-02, open as of 2026-12-07).",
+  "id": "fw-liberator-qml",
+  "labels": [
+    "beken",
+    "emulator",
+    "espressif"
+  ],
+  "priority": 2,
+  "status": "open",
+  "title": "Both fault suites judge the meter by the run record's kind",
+  "type": "task",
+  "updated_at": "2026-12-07T23:48:42Z"
+}
