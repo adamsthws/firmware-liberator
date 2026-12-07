@@ -1,7 +1,7 @@
 """The main checkout: where .venv and captures/ are kept. A linked worktree
 (git worktree add) has neither of its own, so what it runs finds them there;
-in the main checkout it is the checkout itself. .githooks/pre-push finds it,
-in sh, as the folder beside the shared git dir.
+in the main checkout it is the checkout itself. tools/repo/find_python.sh
+finds it in sh, where the shared git dir is named .git.
 
 Git records where each linked worktree is, but not where the main checkout
 is: it is the folder that holds the shared git dir, where that is named

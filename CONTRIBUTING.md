@@ -23,10 +23,11 @@ code: what worked, what did not, and on which device and computer.
 
 ## Setting up
 
-The tool needs only Python 3.10 or newer. Working on it also needs the test
-helpers, the linters and a C compiler for the helper's host tests (zig's,
-used where the system has none), which go in a virtual environment in the
-checkout, never into the system's Python:
+The tool needs only Python 3.10 or newer. Working on it also needs git 2.31
+or newer, which the Git hooks and `bw` need to find the main checkout, and
+the test helpers, the linters and a C compiler for the helper's host tests
+(zig's, used where the system has none), which go in a virtual environment
+in the checkout, never into the system's Python:
 
 ```sh
 tools/repo/setup-dev                       # creates .venv, installs the files below

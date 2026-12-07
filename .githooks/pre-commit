@@ -6,17 +6,11 @@
 # tools/repo/lint.py (docs/testing.md#linters). Installed by
 # python3 tools/repo/leak_scan.py install; --no-verify skips it, for what is meant to be there.
 root=$(git rev-parse --show-toplevel) || exit 1
-# Prefer this checkout's .venv, then the main checkout's (beside the shared git
-# dir): a linked worktree has no .venv of its own, so without this it would skip
-# the linters silently. tools/repo/setup-dev creates it; Scripts/ is Windows' layout.
-unset CDPATH   # so cd prints nothing when the path matches a CDPATH entry
-main=$(cd "$(git rev-parse --git-common-dir)/.." && pwd) || exit 1
-python=python3
-for venv in "$root/.venv" "$main/.venv"; do
-    for candidate in "$venv/bin/python" "$venv/Scripts/python.exe"; do
-        [ -x "$candidate" ] && { python=$candidate; break 2; }
-    done
-done
+# This checkout's .venv, else the main checkout's: a linked worktree has none
+# of its own, so without it the linters would be skipped silently.
+# shellcheck source=/dev/null
+. "$(dirname -- "$0")/../tools/repo/find_python.sh"
+python=$(find_python "$root") || exit 1
 "$python" -I "$root/tools/repo/leak_scan.py" staged || exit 1
 # The tests below run on what is staged, checked out of the index into a folder
 # of their own, never on the working tree, which may hold what is not being

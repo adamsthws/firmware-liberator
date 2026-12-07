@@ -5,16 +5,9 @@
 # (docs/technical-details.md#keeping-secrets-out-of-git). Installed by
 # python3 tools/repo/leak_scan.py install; --no-verify skips it, for what is meant to be there.
 root=$(git rev-parse --show-toplevel) || exit 1
-# The same Python as pre-commit's: this checkout's .venv, then the main
-# checkout's (a linked worktree has none of its own), then python3.
-unset CDPATH   # so cd prints nothing when the path matches a CDPATH entry
-main=$(cd "$(git rev-parse --git-common-dir)/.." && pwd) || exit 1
-python=python3
-for venv in "$root/.venv" "$main/.venv"; do
-    for candidate in "$venv/bin/python" "$venv/Scripts/python.exe"; do
-        [ -x "$candidate" ] && { python=$candidate; break 2; }
-    done
-done
+# shellcheck source=/dev/null
+. "$(dirname -- "$0")/../tools/repo/find_python.sh"
+python=$(find_python "$root") || exit 1
 # Both read the refs pushed from stdin.
 refs=$(cat)
 printf '%s\n' "$refs" | "$python" -I "$root/tools/repo/changelog_check.py" push

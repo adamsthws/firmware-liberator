@@ -3,6 +3,7 @@
 # (docs/technical-details.md#keeping-secrets-out-of-git). Installed by
 # python3 tools/repo/leak_scan.py install; --no-verify skips it, for what is meant to be there.
 root=$(git rev-parse --show-toplevel) || exit 1
-python=$root/.venv/bin/python
-[ -x "$python" ] || python=python3
+# shellcheck source=/dev/null
+. "$(dirname -- "$0")/../tools/repo/find_python.sh"
+python=$(find_python "$root") || exit 1
 exec "$python" -I "$root/tools/repo/leak_scan.py" message "$1"

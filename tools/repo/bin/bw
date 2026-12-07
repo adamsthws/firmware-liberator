@@ -11,13 +11,10 @@
 # Until jallum/beadwork#153 is in the pinned beadwork: tools/repo/upstream_integration/beadwork_153_push_verify.py
 unset CDPATH   # so cd prints nothing when the path matches a CDPATH entry
 here=$(cd -- "$(dirname -- "$0")/../../.." && pwd) || exit 1
-# In the main checkout's .venv, as tools/repo/beadwork/install.py finds it (tools/repo/main_checkout.py):
-# the folder holding the shared git dir where that is .git, else this checkout.
-common=$(git -C "$here" rev-parse --path-format=absolute --git-common-dir) || exit 1
-case $common in
-*/.git) main=${common%/.git} ;;
-*) main=$here ;;
-esac
+# shellcheck source=/dev/null
+. "$here/tools/repo/find_python.sh"
+# In the main checkout's .venv, as tools/repo/beadwork/install.py finds it.
+main=$(main_checkout "$here") || exit 1
 BEADWORK_BW=$main/.venv/beadwork/bw
 export BEADWORK_BW
 

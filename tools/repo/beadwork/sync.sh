@@ -65,18 +65,21 @@ tip() {
     git rev-parse "refs/heads/$BRANCH"
 }
 
-# The Python the leak scan runs with: this checkout's .venv's, then that of
-# the venv bw is installed in, then python3.
-python=python3
-for candidate in "$top/.venv/bin/python" "${BEADWORK_BW%/beadwork/bw}/bin/python"; do
-    [ -x "$candidate" ] && { python=$candidate; break; }
-done
-
 if [ "$mode" = background ]; then
     # In milliseconds, with nothing fetched: only commits no remote is known
     # to hold need a sync, and not where the leak scan refused them already.
     [ -n "$(git rev-list -n 1 "refs/heads/$BRANCH" --not --glob="$SEEN_ON_A_REMOTE")" ] || exit 0
     [ "$(sed -n 1p "$outcome" 2>/dev/null)" != "blocked $(tip)" ] || exit 0
+fi
+
+# The Python the leak scan runs with: this checkout's .venv's, else the main
+# checkout's, where bw is installed. Found only once there may be a sync to
+# do: the hooks start one after every commit.
+# shellcheck source=/dev/null
+. "$here/../find_python.sh"
+python=$(find_python "$top") || exit 1
+
+if [ "$mode" = background ]; then
     # In a session of its own, out of reach of whatever ends the hook's
     # process group: by Python's setsid, which Linux and macOS both have (the
     # setsid program macOS has not).
