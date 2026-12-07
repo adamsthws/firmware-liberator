@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-07T23:48:42Z",
+  "description": "Inject the probe, or move bridge_answers where both can reach it. Done when: no lazy import, tests pass. Moved from the maintainers' harness review notes (2026-12-02, open as of 2026-12-07).",
+  "id": "fw-liberator-15y",
+  "labels": [
+    "espressif"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "arrival.py no longer imports espressif.installer lazily",
+  "type": "task",
+  "updated_at": "2026-12-07T23:48:42Z"
+}
