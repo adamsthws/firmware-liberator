@@ -262,6 +262,7 @@ def version(found: dict[str, Any]) -> str:
     return build.rsplit("version ", 1)[1].strip() if "version " in build else build
 
 
+# Until openshwprojects/OpenBK7231T_App#2310 is in the pinned openbeken: tools/repo/upstream_integration/openbeken_2310_late_body.py
 # What OpenBeken answers a command that came empty (CMD_GetResultString's
 # CMD_RES_EMPTY_STRING): its web server takes the first read of a request for
 # all of it, so a body that arrives a moment after the headers is never read

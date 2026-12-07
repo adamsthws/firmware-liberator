@@ -259,6 +259,10 @@ jobs:
             [ -z "$ESPHOME" ] || echo "- **ESPHome built with $ESPHOME**: [release notes](https://github.com/esphome/esphome/releases/tag/$ESPHOME)"
             [ -z "$OPENBEKEN" ] || echo "- **OpenBeken $OPENBEKEN**: [release notes](https://github.com/openshwprojects/OpenBK7231T_App/releases/tag/$OPENBEKEN)"
             echo
+            # The upstream fixes the releases now pinned hold. A check not judged
+            # is said in the text and the run's log, and does not hold the pull
+            # request back.
+            python3 tools/repo/upstream_integration/judge.py --pull-request firmware-update.yml || true
             if [ "$passed" = yes ]; then
               echo "**Tests passed.** This merges itself on or after **$merge_on** (${MERGE_AFTER_DAYS} days), which releases it, unless it is labelled \`hold\`."
             else

@@ -274,6 +274,7 @@ def running(ctx: Context, builds: tuple[str, ...], what: str) -> Callable[[str |
     return runs
 
 
+# Until arendst/Tasmota#25369 is in the pinned tasmota: tools/repo/upstream_integration/tasmota_25369_power_cycle_erase.py
 # How long until_update_safe waits at most: Tasmota, answering, says an
 # uptime past the erase within UPDATE_EARLIEST_UPTIMESEC of the first ask;
 # one that says none, or starts again and again, would be waited for forever.
@@ -311,6 +312,7 @@ def until_update_safe(ctx: Context) -> float:
     return waited
 
 
+# Until arendst/Tasmota#25367 is in the pinned tasmota: tools/repo/upstream_integration/tasmota_25367_upload_abort.py
 def taker(ctx: Context, name: str, what: str, left: str) -> resend.Taker:
     """Tasmota, `name` ("Tasmota", "Tasmota lite"), as resend.until_taken
     sends `what` to it as its own update (L2's installer, W2's full build),

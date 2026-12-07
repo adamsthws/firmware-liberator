@@ -181,7 +181,9 @@ OPENBEKEN_REPO = "openshwprojects/OpenBK7231T_App"
 OPENBEKEN_DIR = ROOT / "tools" / "beken" / "openbeken"
 # Each patch, and where in the clone it applies: OpenBeken's own tree, or the SDK it clones.
 OPENBEKEN_PATCHES = {
+    # Until openshwprojects/OpenBK7231T_App#2290 is in the pinned openbeken: tools/repo/upstream_integration/openbeken_2290_4m_flash.py
     "openbk7231t_app-bk7238-4m-flash.patch": ".",
+    # Until NonPIayerCharacter/beken_freertos_sdk#13 is in the pinned beken_freertos_sdk: tools/repo/upstream_integration/beken_freertos_sdk_13_4m_pack.py
     "beken_freertos_sdk-4m-pack-profile.patch": "sdk/beken_freertos_sdk",
 }
 # The driver's source and its header, the first the one with its start-up and commands.

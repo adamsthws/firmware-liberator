@@ -63,6 +63,7 @@ def serve_to_device(ctx: Context, image: bytes, what: str, fetch: Callable[[str]
         url = f"http://{listen_ip}:{port}/{IMAGE_NAME}"
         output.event("phase", phase="serving")
         output.say(f"Serving {what} to {device_ip} at {url}")
+        # Until openshwprojects/OpenBK7231T_App#2311 is in the pinned openbeken: tools/repo/upstream_integration/openbeken_2311_ota_http_busy.py
         if unstick and getattr(ctx, "running_step", None) in getattr(ctx, "redoing_interrupted", ()):
             # Explained under the stage's line while it lasts (output.working), as
             # the wait for a busy Tasmota is (join.wait_while_device_busy).

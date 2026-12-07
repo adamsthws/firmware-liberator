@@ -440,6 +440,18 @@ class RepositoryTests(unittest.TestCase):
         for check in self.checks:
             self.assertNotIn(check.name, readme)
 
+    def test_each_workflow_that_moves_a_pin_says_what_it_makes_ready(self):
+        workflows = ROOT / ".github" / "workflows"
+        moved = {project.workflow for project in judge.PROJECTS.values() if project.workflow}
+        said = set()
+        for path in sorted(workflows.glob("*.yml")):
+            for name in re.findall(rf"{re.escape(judge.SCRIPT)} --pull-request ([\w.-]+\.yml)",
+                                   path.read_text(encoding="utf-8")):
+                with self.subTest(path.name):
+                    self.assertEqual(name, path.name)
+                said.add(name)
+        self.assertEqual(said, moved)
+
 
 if __name__ == "__main__":
     unittest.main()

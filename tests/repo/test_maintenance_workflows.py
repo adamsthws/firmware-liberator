@@ -235,6 +235,12 @@ class FirmwareUpdateTests(unittest.TestCase):
         self.assertEqual(re.sub(r"\$\{(\w+):-same\}", lambda m: m.group(1).lower(), made),
                          re.sub(r"\$\{\{ needs\.due\.outputs\.(\w+) \|\| 'same' \}\}", r"\1", published))
 
+    def test_its_pull_request_lists_the_upstream_fixes_the_update_holds_and_never_fails_for_them(self):
+        from tools.repo.upstream_integration import judge
+        made = job(self.text, "update")
+        said = made.index(f"python3 {judge.SCRIPT} --pull-request firmware-update.yml || true\n")
+        self.assertLess(said, made.index("} > body.md"))
+
     def test_only_a_pull_request_it_opened_is_merged(self):
         merge = job(self.text, "merge")
         listed = merge[merge.index("gh pr list"):merge.index("; do")]

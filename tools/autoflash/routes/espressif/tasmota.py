@@ -88,6 +88,7 @@ def asked_to_restart(ctx: Context) -> bool:
 SAFEBOOT_BACK_WITHIN = 300.0
 
 
+# Until arendst/Tasmota#25367 is in the pinned tasmota: tools/repo/upstream_integration/tasmota_25367_upload_abort.py
 def safeboot_taker(ctx: Context, what: str, left: str) -> resend.Taker:
     """Tasmota's safeboot as resend.until_taken sends `what` to it (F2's
     official Tasmota, L2's installer), saying `left` as the run stops:

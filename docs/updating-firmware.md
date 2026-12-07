@@ -126,7 +126,10 @@ taken.
 The workflow makes what is due into one pull request: the update for every
 device, a newly added one included ([steps 1 to 4](#1-tasmota) below, with the
 tool's version raised a minor version), then the unit tests and, for a new
-OpenBeken, its scenarios ([step 5](#5-test)).
+OpenBeken, its scenarios ([step 5](#5-test)). The pull request also lists the
+checks in `tools/repo/upstream_integration/` whose fix is in the Tasmota,
+OpenBeken and OpenBeken's SDK it pins
+([how](../tools/repo/upstream_integration/README.md)).
 
 The update is built by the releases' own tools (ESPHome's image, PlatformIO's
 downloads, OpenBeken's makefiles), so the job that builds it holds a token

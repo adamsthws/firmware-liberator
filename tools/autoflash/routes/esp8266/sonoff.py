@@ -429,6 +429,7 @@ def step_helper_from_tasmota(ctx: Context) -> dict[str, Any]:
     output.event("phase", phase="installer-upload")
 
     def send() -> None:
+        # Until arendst/Tasmota#25369 is in the pinned tasmota: tools/repo/upstream_integration/tasmota_25369_power_cycle_erase.py
         tasmota.until_update_safe(ctx)
         output.say("    Uploading the installer to Tasmota, as its own update...")
         ctx.device.upload_image(HELPER_FILE, image, timeout=resend.ANSWER_WITHIN)

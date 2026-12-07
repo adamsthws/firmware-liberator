@@ -1325,6 +1325,7 @@ def name_problems(mac: str | None, kind: kinds.Kind, names: list[str], networks:
     interim_name = device_names.interim_name(mac)
     allowed = {interim_name, *filter(None, own.values()), *device_names.legacy_names(mac, kind)}
     tasmota = "tasmota" in family
+    # Until arendst/Tasmota#25169 is in the pinned tasmota: tools/repo/upstream_integration/tasmota_25169_default_network_name.py
     # The radio's default network name, which official Tasmota's setup
     # network goes out under for a moment as it starts (Tasmota #25169, not
     # in the release the tool installs): a network, never a hostname, and

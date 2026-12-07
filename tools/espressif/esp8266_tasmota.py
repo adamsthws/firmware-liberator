@@ -42,6 +42,7 @@ TASMOTA_POWER_CYCLE_TIME = 8
 # its cause; the wait stays as the safety net for a lite that did not start
 # on that record - one whose settings the person changed, or that took
 # another's from the flash - and costs a run some 20 s at most.
+# Until arendst/Tasmota#25369 is in the pinned tasmota: tools/repo/upstream_integration/tasmota_25369_power_cycle_erase.py
 UPDATE_EARLIEST_UPTIMESEC = 30
 
 
