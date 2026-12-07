@@ -3,6 +3,14 @@
 *.patch text eol=lf
 *.Dockerfile text eol=lf
 tools/espressif/emulator/container/** text eol=lf
+# Shell scripts named without .sh, run by sh or Git Bash: a \r at the end of
+# the #! line stops them (tests/repo/test_line_endings.py finds any left out).
+.githooks/* text eol=lf
+tools/beken/emulator/computer/bin/* text eol=lf
+tools/beken/emulator/computer/udhcpc.script text eol=lf
+tools/repo/beadwork-no-push/git text eol=lf
+tools/repo/bin/bw text eol=lf
+tools/repo/setup-dev text eol=lf
 # Run by cmd.exe, which expects CRLF.
 *.cmd text eol=crlf
 # Left out of the release's autoflash.tar.gz and .zip (and GitHub's own source
