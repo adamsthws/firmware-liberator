@@ -1,0 +1,18 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-07T23:24:34Z",
+  "description": "Seen 2026-12-01: in the emulator, a POWCT run back to Sonoff dropped from eWeLink after the off reading in 1 of 3 runs. Not exempted. Find why. Done when: the cause is known and fixed or explained, and the runs pass. Moved from the queued-work notes (state as of 2026-12-06): check it is still open before starting.",
+  "id": "fw-liberator-jid",
+  "labels": [
+    "emulator",
+    "espressif",
+    "ewelink"
+  ],
+  "priority": 2,
+  "status": "open",
+  "title": "POWCT back to Sonoff keeps its eWeLink connection after the off reading",
+  "type": "bug",
+  "updated_at": "2026-12-07T23:24:34Z"
+}
