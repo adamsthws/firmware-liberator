@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-07T23:24:36Z",
+  "description": "They share the device container's stem (autoflash-beken-emu-N); a distinct stem (e.g. autoflash-beken-net-N) reads clearer. Low value. Done when: renamed. Moved from the queued-work notes (state as of 2026-12-06): check it is still open before starting.",
+  "id": "fw-liberator-4e3",
+  "labels": [
+    "beken",
+    "emulator"
+  ],
+  "priority": 4,
+  "status": "open",
+  "title": "Beken's per-instance Docker networks have a name of their own",
+  "type": "task",
+  "updated_at": "2026-12-07T23:24:36Z"
+}
