@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-07T23:48:43Z",
+  "description": "The no-backup way back is proven in the emulator only. Ask before any real-device test. The same run can prove the radio calibration finding (docs/espressif-research.md, 'Radio calibration on an ESP8266'): read 0xFB000 and 0xFC000 before and after each route, and the first start's serial log. Also note: Tasmota's rotating settings were seen writing at 0xF8C00, inside Sonoff's chip-seal sector (going back rewrites the seal). Done when: run with the user's OK and recorded. Moved from the maintainers' harness review notes (2026-12-02, open as of 2026-12-07).",
+  "id": "fw-liberator-qak",
+  "labels": [
+    "espressif"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "A real S20 proves the no-backup way back and the radio calibration finding",
+  "type": "research",
+  "updated_at": "2026-12-07T23:48:43Z"
+}
