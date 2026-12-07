@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fw-liberator-xlv"
+  ],
   "blocks": [],
   "created": "2026-12-07T23:24:34Z",
   "description": "WPA3/SAE in bekensim (~1 week, after the PMF-required kind), plus an own-tap control to leave the own network (for the ESP8266 3-minute retry test). Waits on the engine speed answer. Done when: a device joins each kind in the emulator and the fault suites can use them. Moved from the queued-work notes (state as of 2026-12-06): check it is still open before starting.",
@@ -13,5 +15,5 @@
   "status": "open",
   "title": "bekensim offers WPA3/SAE, a PMF-required network and a 'leave the own network' control",
   "type": "feature",
-  "updated_at": "2026-12-07T23:24:34Z"
+  "updated_at": "2026-12-07T23:24:38Z"
 }

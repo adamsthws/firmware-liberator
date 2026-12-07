@@ -1,7 +1,9 @@
 {
   "assignee": "",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fw-liberator-krz"
+  ],
   "created": "2026-12-07T23:24:34Z",
   "description": "Started 2026-11-30. (a) Can bekensim be made fast (e.g. QEMU-style TCG/JIT)? (b) Can QEMU gain Beken (ARM9/BK7238) and ESP8266 (LX106) machines reusing bekensim's work? Found so far: the Beken path runs ~45 M instructions/s; the real limit is the emulated device clock, not host speed. Next ideas: a PC-watch filter, ESP8266 device batching, a clock-scale option. The answer decides keeping bekensim vs a faster engine, and gates new bekensim features. Done when: the answer and its numbers are in the docs and the user has decided. Moved from the queued-work notes (state as of 2026-12-06): check it is still open before starting.",
   "id": "fw-liberator-xlv",
@@ -13,5 +15,5 @@
   "status": "open",
   "title": "Answer whether bekensim can run as fast as QEMU, or QEMU can take bekensim's machines",
   "type": "research",
-  "updated_at": "2026-12-07T23:24:34Z"
+  "updated_at": "2026-12-07T23:24:38Z"
 }
