@@ -712,10 +712,8 @@ hook in `.claude/settings.json`. It is bw, but for two commands. `bw sync` runs
 the beadwork-update workflow opens a pull request moving the pin to the newest
 release out `SETTLE_DAYS` (`tools/repo/install_beadwork.py`), whose checks run the
 sync's tests on it, and once it is merged `install_beadwork.py` installs it. The pull
-request also lists what that release lets this repository drop, from
-`tools/repo/beadwork_simplifications.py`: a setting bw's program now has that the
-repository does not use yet (as `beadwork.verify`, which can let the pre-push
-hook check bw's own push). A
+request also lists each check in `tools/repo/upstream_integration/` whose
+fix the release holds ([how](../tools/repo/upstream_integration/README.md)). A
 release whose pull request is closed unmerged is not offered again; reopen the
 pull request to take it after all. `bw upgrade repo`, which moves the issues to
 a new layout, is passed on to bw. bw itself opens an issue, labelled

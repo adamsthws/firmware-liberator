@@ -4,8 +4,9 @@
 # (tools/repo/install_beadwork.py --update), whose checks run the sync's tests on it
 # (docs/technical-details.md#the-issue-tracker-bw). A maintainer reviews and
 # merges it: never this workflow, nor dependabot-merge.yml, which merges
-# Dependabot's alone. The pull request also says what the release lets the
-# repository drop (tools/repo/beadwork_simplifications.py). Weekly, or by hand.
+# Dependabot's alone. The pull request also lists the upstream fixes the
+# release holds (tools/repo/upstream_integration/judge.py --pull-request
+# beadwork-update.yml). Weekly, or by hand.
 name: bw update
 
 on:
@@ -90,20 +91,14 @@ jobs:
             echo
             echo "- [ ] Read [what changed](https://github.com/jallum/beadwork/blob/v$VERSION/CHANGELOG.md) ([the code](https://github.com/jallum/beadwork/compare/v$OLD...v$VERSION)), above all in \`bw sync\`: how it fetches, merges and pushes. \`tools/repo/beadwork_sync.sh\` relies on bw pushing with the git program; the unit tests' tripwire (\`tests/repo/test_beadwork_sync.py\`) fails where it no longer does."
             echo "- [ ] Where the issues' layout changed (an upgrade step in the changelog), run \`bw upgrade repo\` once this is merged, then \`bw sync\`."
+            # Until jallum/beadwork#154 is in the pinned beadwork: tools/repo/upstream_integration/beadwork_154_version_check.py
             echo "- [ ] Close the issue bw may have opened to upgrade itself (label \`beadwork-upgrade\`): this is that upgrade."
-            # What this release lets the repository drop. Its failure is said,
-            # and does not hold the pull request back.
-            if python3 tools/repo/install_beadwork.py >&2 \
-                    && simpler=$(python3 tools/repo/beadwork_simplifications.py .venv/beadwork/bw); then
-                if [ -n "$simpler" ]; then
-                    echo
-                    echo "This release lets the repository drop something:"
-                    echo
-                    echo "$simpler"
-                fi
-            else
-                echo "- [ ] \`tools/repo/beadwork_simplifications.py\` could not say what this release lets the repository drop: see the run's log."
-            fi
+            # The upstream fixes this release holds: the new bw installed first,
+            # as a check looks in its program. A check not judged is said in the
+            # text and the run's log, and does not hold the pull request back.
+            echo
+            python3 tools/repo/install_beadwork.py >&2 || true
+            python3 tools/repo/upstream_integration/judge.py --pull-request beadwork-update.yml || true
           } > "$RUNNER_TEMP/body.md"
           gh pr create -R "$GITHUB_REPOSITORY" --base main --head "$branch" --title "$title" --body-file "$RUNNER_TEMP/body.md"
           # A pull request opened with this workflow's token starts no workflow

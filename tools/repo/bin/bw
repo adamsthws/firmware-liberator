@@ -8,6 +8,7 @@
 #                beadwork-update workflow moves it ('bw upgrade repo', which
 #                upgrades the issues' own layout, is passed on)
 # and every other command passed on to bw as it is.
+# Until jallum/beadwork#153 is in the pinned beadwork: tools/repo/upstream_integration/beadwork_153_push_verify.py
 unset CDPATH   # so cd prints nothing when the path matches a CDPATH entry
 here=$(cd -- "$(dirname -- "$0")/../../.." && pwd) || exit 1
 # In the main checkout's .venv, as install_beadwork.py finds it (tools/repo/main_checkout.py):

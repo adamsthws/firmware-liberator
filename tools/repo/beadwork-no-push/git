@@ -4,6 +4,7 @@
 # with --no-verify, past the pre-push hook's leak scan, so the sync script
 # pushes what bw made itself, once the leak scan has passed it
 # (docs/technical-details.md#the-issue-tracker-bw).
+# Until jallum/beadwork#153 is in the pinned beadwork: tools/repo/upstream_integration/beadwork_153_push_verify.py
 case ${BEADWORK_GIT-} in
 ""|"$0") echo "beadwork_sync: BEADWORK_GIT names no other git" >&2; exit 1 ;;
 esac

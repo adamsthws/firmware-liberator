@@ -152,10 +152,18 @@ class BwUpdateTests(unittest.TestCase):
         for line in re.findall(r"gh (?:pr|workflow) [^\n]*", self.text):
             self.assertIn('-R "$GITHUB_REPOSITORY"', line)
 
+    def test_it_lists_the_upstream_fixes_the_release_holds_and_never_fails_for_them(self):
+        from tools.repo.upstream_integration import judge
+        # The new bw installed first: a check looks in its program.
+        said = self.text.index(f"python3 {judge.SCRIPT} --pull-request beadwork-update.yml || true\n")
+        self.assertLess(self.text.index("python3 tools/repo/install_beadwork.py >&2 || true\n"), said)
+        self.assertLess(said, self.text.index('} > "$RUNNER_TEMP/body.md"'))
+
     def test_the_unit_tests_that_check_it_run_the_bw_it_pins(self):
         for name in ("emulator-check.yml", "firmware-update.yml"):
             text = workflow(name)
             self.assertEqual(text.count("python3 tools/repo/install_beadwork.py"), text.count("unittest discover"), name)
+
 
 class MonthlyDryRunTests(unittest.TestCase):
     MONTHLY = "github.event.schedule == '0 6 1 * *'"

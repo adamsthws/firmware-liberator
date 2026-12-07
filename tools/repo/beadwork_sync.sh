@@ -5,6 +5,7 @@
 # where it was. bw's own sync pushes with --no-verify, past the pre-push hook,
 # and a clone may have no hooks at all
 # (docs/technical-details.md#the-issue-tracker-bw).
+# Until jallum/beadwork#153 is in the pinned beadwork: tools/repo/upstream_integration/beadwork_153_push_verify.py
 #
 #   tools/repo/bin/bw sync                 now, saying what it did
 #   tools/repo/bin/bw sync --background    for the hooks: back at once, the sync

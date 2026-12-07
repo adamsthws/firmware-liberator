@@ -4,6 +4,7 @@ made up here, on checks written for each test."""
 
 import http.client
 import io
+import re
 import shutil
 import tempfile
 import textwrap
@@ -13,6 +14,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
+from tests.repo.test_layout import repository_files
 from tools.repo import install_beadwork
 from tools.repo.emulator_images import EMULATORS, upstream_pin
 from tools.repo.upstream_integration import judge
@@ -384,6 +386,59 @@ class ReaderTests(unittest.TestCase):
         self.assertEqual(judge.PROJECTS["tasmota"].repo, self.update_firmware.TASMOTA_REPO)
         self.assertEqual(judge.PROJECTS["openbeken"].repo, self.update_firmware.OPENBEKEN_REPO)
         self.assertEqual(judge.PROJECTS["beadwork"].repo, install_beadwork.REPO)
+
+
+class RepositoryTests(unittest.TestCase):
+    """The repository's own checks, held to their workarounds, the
+    contributions they come from, and the workflows that say them."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.checks = judge.checks()
+
+    def test_each_is_named_for_its_project_and_pull_request(self):
+        self.assertTrue(self.checks)
+        projects = "|".join(re.escape(key) for key in judge.PROJECTS)
+        for check in self.checks:
+            with self.subTest(check.name):
+                self.assertRegex(check.name, rf"^({projects})_{check.pull}_[a-z0-9_]+$")
+
+    def test_each_names_its_workaround_and_its_workaround_names_it(self):
+        # A .patch is a build's input, which a comment would make new: only the check names it.
+        for check in self.checks:
+            self.assertTrue(check.where, check.name)
+            for path in check.where:
+                with self.subTest(check.name, path=path):
+                    self.assertTrue((ROOT / path).is_file())
+                    if not path.endswith(".patch"):
+                        self.assertIn(check.path, (ROOT / path).read_text(encoding="utf-8"))
+
+    def test_every_check_named_is_there(self):
+        named = re.compile(rf"{re.escape(judge.FOLDER_PATH)}/(\w+)\.py".encode())
+        here = {check.name for check in self.checks} | {Path(name).stem for name in judge.NOT_CHECKS}
+        for file in repository_files():
+            for name in named.findall(file.read_bytes()):
+                with self.subTest(file=file.relative_to(ROOT).as_posix(), check=name.decode()):
+                    self.assertIn(name.decode(), here)
+
+    def test_each_pull_request_is_a_recorded_contribution(self):
+        recorded = (ROOT / "docs" / "upstream-contributions.md").read_text(encoding="utf-8")
+        for check in self.checks:
+            with self.subTest(check.name):
+                self.assertIn(f"]({check.url})", recorded)
+
+    def test_a_probe_only_where_the_project_has_a_program(self):
+        for check in self.checks:
+            if check.probe:
+                with self.subTest(check.name):
+                    self.assertIsNotNone(judge.PROJECTS[check.project].program)
+
+    def test_the_folder_holds_checks_alone_and_its_readme_names_none(self):
+        self.assertEqual({path.name for path in judge.FOLDER.iterdir() if path.name != "__pycache__"},
+                         {"README.md", *judge.NOT_CHECKS, *(f"{check.name}.py" for check in self.checks)})
+        readme = (judge.FOLDER / "README.md").read_text(encoding="utf-8")
+        for check in self.checks:
+            self.assertNotIn(check.name, readme)
 
 
 if __name__ == "__main__":
