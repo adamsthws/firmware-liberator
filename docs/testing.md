@@ -136,6 +136,12 @@ When you write a test, keep it safe to run this way:
   loopback fails the test that made it, naming the address, even where the
   code catches the error (`tests/no_network.py`, switched on in each test
   package's `__init__.py`).
+- **Write in no repository but the test's own**: git's own variables, which
+  it hands a hook or `git rebase --exec`, name a repository whatever the
+  directory, so a test's `git init`, `git config` and `git commit` once wrote
+  in the real one. None the tests start with is kept, and neither your git
+  config nor the system's is read (`tests/no_inherited_git.py`, switched on
+  beside `tests/no_network.py`).
 - **A test of a public dump fetched** reads it where the emulator fetched it
   into your `captures/` and skips without it; under `tests/run.py`, whose
   tests have a captures/ of their own, it always skips. Run it alone once
