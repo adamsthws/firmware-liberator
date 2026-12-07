@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-07T23:48:43Z",
+  "description": "The ESP32 keeps sonoff_identity's record in its own sector and the ESP8266 in its firmware settings. Decide whether a Beken device has one, and where. Done when: decided, and built if yes. Moved from the maintainers' harness review notes (2026-12-02, open as of 2026-12-07).",
+  "id": "fw-liberator-8zb",
+  "labels": [
+    "beken"
+  ],
+  "priority": 2,
+  "status": "open",
+  "title": "Decide where a Beken device keeps its identity record",
+  "type": "research",
+  "updated_at": "2026-12-07T23:48:43Z"
+}
