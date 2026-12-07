@@ -4,7 +4,9 @@ Building this converter pushed ESP32 and Beken firmware, HTTP clients and OTA
 code harder than most projects: firmware downloaded in pieces, over Wi-Fi that
 may drop at any moment, by a device that has to survive it. Where a bug lay in
 another project, it was chased upstream and fixed there. This page lists those
-fixes.
+fixes. Where the tool works around a bug meanwhile, a check in
+`tools/repo/upstream_integration/` says when the workaround can go
+([how](../tools/repo/upstream_integration/README.md)).
 
 <br>
 

@@ -351,6 +351,8 @@ because of work on this project gets an entry in
 change, in that document's style: a row in its topic's table (or a new topic
 with a short introduction) giving the project, a link, one line on what it
 fixes, and how the fix was proven. Open the pull request first, so the link
-is real.
+is real. Where this project works around the bug until the fix reaches the
+version it uses, add a check to `tools/repo/upstream_integration/`
+([how](tools/repo/upstream_integration/README.md)).
 
 AI assistants working here: [AGENTS.md](AGENTS.md).
