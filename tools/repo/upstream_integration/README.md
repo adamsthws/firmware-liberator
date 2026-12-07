@@ -46,6 +46,16 @@ four states:
   way;
 - **still open upstream**: nothing yet.
 
+You need not run it to hear of one. The pull request each update workflow
+opens lists the checks whose fix is in the version it pins. Each week the
+upstream-integration workflow
+(`.github/workflows/upstream-integration.yml`) keeps one issue, labelled
+`upstream-integration`, listing each check that needs acting on: it adds a
+comment when the list changes, and closes the issue when nothing needs
+acting on. Any other merged fix is left to its update workflow's pull
+request. A fix taken into a release in some other way than its merge shows
+only as merged, so check those by hand.
+
 ## When it is done
 
 Delete the check, and the comments naming it, in the change that drops the

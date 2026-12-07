@@ -165,6 +165,32 @@ class BwUpdateTests(unittest.TestCase):
             self.assertEqual(text.count("python3 tools/repo/install_beadwork.py"), text.count("unittest discover"), name)
 
 
+class UpstreamIntegrationsTests(unittest.TestCase):
+    """The weekly issue of upstream fixes that let the repository drop a
+    workaround, kept by judge.py --issue (its tests: test_upstream_integration)."""
+
+    def setUp(self):
+        from tools.repo.upstream_integration import judge
+        self.judge = judge
+        self.text = workflow(judge.ISSUE_WORKFLOW)
+        self.report = job(self.text, "report")
+
+    def test_it_runs_weekly_and_by_hand(self):
+        self.assertRegex(self.text, r'(?m)^  schedule:\n    - cron: "[0-9]+ [0-9]+ \* \* [0-6]"')
+        self.assertRegex(self.text, r"(?m)^  workflow_dispatch:")
+
+    def test_it_may_only_read_the_code_and_write_issues(self):
+        self.assertIn("\npermissions: {}\n", self.text)
+        permissions = re.search(r"    permissions:\n((?:      .*\n)+)", self.report).group(1)
+        self.assertEqual(re.findall(r"^      ([\w-]+: \w+)", permissions, re.MULTILINE),
+                         ["contents: read", "issues: write"])
+
+    def test_the_issue_is_kept_with_the_pinned_bw_installed_and_nothing_else_touches_it(self):
+        kept = self.report.index(f"run: python3 {self.judge.SCRIPT} --issue\n")
+        self.assertLess(self.report.index("run: python3 tools/repo/install_beadwork.py\n"), kept)
+        self.assertNotIn("gh ", self.text)
+
+
 class MonthlyDryRunTests(unittest.TestCase):
     MONTHLY = "github.event.schedule == '0 6 1 * *'"
 

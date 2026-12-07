@@ -4,10 +4,13 @@ made up here, on checks written for each test."""
 
 import http.client
 import io
+import json
 import re
 import shutil
+import subprocess
 import tempfile
 import textwrap
+import types
 import unittest
 import urllib.error
 from contextlib import redirect_stderr, redirect_stdout
@@ -213,6 +216,13 @@ class LoadTests(Fixture):
             (self.folder / name).write_text("", encoding="utf-8")
         self.assertEqual([check.name for check in judge.checks()], ["tasmota_1_a", "tasmota_2_b"])
 
+    def test_its_pin_moves_by_hand_where_no_workflow_moves_it_or_its_workaround_is_a_patch(self):
+        self.assertTrue(self.check("lcgamboa_qemu_1_x").moved_by_hand)
+        self.assertFalse(self.check("tasmota_2_x").moved_by_hand)
+        # A patch the update applies fails once the pin holds the fix: no update comes.
+        self.assertTrue(self.check("tasmota_3_x", where=("tools/example.patch", "tools/example.py")).moved_by_hand)
+
+
 class JudgeTests(Fixture):
     def test_a_pin_not_read_leaves_each_of_its_checks_unjudged_and_is_read_once(self):
         projects = dict(judge.PROJECTS)
@@ -304,9 +314,12 @@ class MainTests(Fixture):
                 self.assertIn("Traceback", err)
 
     def test_only_a_pull_request_holds_back_a_failure(self):
+        gh = fake_gh(self)
         self.write("tasmota_1_x", '"""The bug."""\nPULL = 1\nWHERE = ()\n')
-        with self.assertRaisesRegex(ValueError, "no THEN"):
-            self.main()
+        for args in ((), ("--issue",)):
+            with self.subTest(args), self.assertRaisesRegex(ValueError, "no THEN"):
+                self.main(*args)
+        self.assertEqual(gh.commands, [])
 
     def test_a_pull_request_says_nothing_where_nothing_is_ready(self):
         self.write("tasmota_1_open", pull=1)
@@ -325,6 +338,248 @@ class MainTests(Fixture):
         self.github(*(pull("example/tasmota", number, merged=False) for number in (1, 2, 3)))
         self.main("--pull-request", "firmware-update.yml")
         self.assertEqual(self.pins_read, ["tasmota"])
+
+
+# The workflow's repository, made up.
+REPOSITORY = "example/repository"
+
+
+class FakeGh:
+    """gh, as subprocess.run starts it, on REPOSITORY: `issues` made up, by
+    number, each its author, body, comments ({"author": {"login"}, "body"})
+    and whether it is open, and `labels` by name, which GitHub's API also
+    answers (label()). It gives only the --json fields asked for, as gh does,
+    so a field not asked for is missing. Every command it is given is kept;
+    one it does not know, or on another repository, fails the test."""
+
+    def __init__(self, test: unittest.TestCase, issues: dict | None = None, labels: tuple[str, ...] = ()):
+        self.test, self.issues, self.labels, self.commands = test, issues or {}, set(labels), []
+
+    def __call__(self, argv: list[str], **_) -> subprocess.CompletedProcess:
+        self.test.assertEqual((argv[0], argv[-2:]), ("gh", ["-R", REPOSITORY]))
+        args = tuple(argv[1:-2])
+        self.commands.append(args)
+        return subprocess.CompletedProcess(argv, 0, stdout=self.answer(args))
+
+    @staticmethod
+    def option(args: tuple[str, ...], name: str) -> str:
+        return args[args.index(name) + 1]
+
+    def fields(self, args: tuple[str, ...], record: dict) -> dict:
+        asked = self.option(args, "--json").split(",")
+        self.test.assertLessEqual(set(asked), set(record), "a field the fake does not give")
+        return {field: record[field] for field in asked}
+
+    def answer(self, args: tuple[str, ...]) -> str:
+        match args[:2]:
+            case ("issue", "list"):
+                self.test.assertEqual(self.option(args, "--label"), judge.ISSUE_LABEL)
+                return json.dumps([self.fields(args, {"number": number, "author": {"login": issue["author"]}})
+                                   for number, issue in self.issues.items() if issue["open"]])
+            case ("issue", "view"):
+                issue = self.issues[int(args[2])]
+                return json.dumps(self.fields(args, {"author": {"login": issue["author"]}, "body": issue["body"],
+                                                     "comments": issue["comments"]}))
+            case ("issue", "create"):
+                # GitHub refuses a label the repository does not have.
+                self.test.assertIn(self.option(args, "--label"), self.labels)
+                self.issues[max(self.issues, default=0) + 1] = {"author": judge.ISSUE_AUTHOR, "comments": [],
+                                                                "body": self.option(args, "--body"), "open": True}
+            case ("issue", "comment"):
+                self.issues[int(args[2])]["comments"].append({"author": {"login": judge.ISSUE_BOT},
+                                                              "body": self.option(args, "--body")})
+            case ("issue", "close"):
+                self.issues[int(args[2])]["open"] = False
+            case ("label", "create"):
+                if args[2] in self.labels and "--force" not in args:
+                    self.test.fail(f"gh label create {args[2]}: it is already there")
+                self.labels.add(args[2])
+            case _:
+                self.test.fail(f"gh {' '.join(args)}")
+        return ""
+
+    def label(self, path: str) -> dict:
+        """GitHub's API on a label of REPOSITORY, by its exact name: 404 where
+        there is none."""
+        prefix = f"repos/{REPOSITORY}/labels/"
+        self.test.assertTrue(path.startswith(prefix), f"asked GitHub for {path}")
+        if path[len(prefix):] not in self.labels:
+            raise urllib.error.HTTPError(f"https://api.github.com/{path}", 404, "Not Found", {}, None)
+        return {"name": path[len(prefix):]}
+
+    def did(self) -> list[tuple[str, str]]:
+        """What changed GitHub: each command but a read."""
+        return [args[:2] for args in self.commands if args[1] not in ("list", "view")]
+
+
+def fake_gh(test: unittest.TestCase, issues: dict | None = None, labels: tuple[str, ...] = ()) -> FakeGh:
+    """gh, made up, for run_gh on the workflow's repository, and GitHub's
+    API on its labels (has_label)."""
+    gh = FakeGh(test, issues, labels)
+    for patcher in (mock.patch.object(judge, "subprocess", types.SimpleNamespace(run=gh, PIPE=subprocess.PIPE)),
+                    mock.patch.object(judge, "github", gh.label),
+                    mock.patch.dict("os.environ", {"GITHUB_REPOSITORY": REPOSITORY})):
+        patcher.start()
+        test.addCleanup(patcher.stop)
+    return gh
+
+
+def issue(body: str, *comments: tuple[str, str], open_: bool = True, author: str = judge.ISSUE_AUTHOR) -> dict:
+    return {"author": author, "body": body, "open": open_,
+            "comments": [{"author": {"login": login}, "body": text} for login, text in comments]}
+
+
+class KeepIssueTests(unittest.TestCase):
+    def test_a_first_list_opens_the_issue_labelled(self):
+        gh = fake_gh(self)
+        judge.keep_issue("- [ ] one")
+        self.assertEqual(gh.did(), [("label", "create"), ("issue", "create")])
+        self.assertEqual(gh.issues[1]["body"], "- [ ] one")
+        created = gh.commands[-1]
+        self.assertEqual(created[created.index("--label") + 1], judge.ISSUE_LABEL)
+
+    def test_a_label_already_there_is_left_as_it_is(self):
+        # Its colour and description, as a maintainer may have set them.
+        gh = fake_gh(self, labels=(judge.ISSUE_LABEL,))
+        judge.keep_issue("- [ ] one")
+        self.assertEqual(gh.did(), [("issue", "create")])
+
+    def test_only_the_label_by_its_exact_name_is_there(self):
+        # gh's label search would find these too, sharing a word with it.
+        gh = fake_gh(self, labels=(f"{judge.ISSUE_LABEL}-old", *judge.ISSUE_LABEL.split("-")))
+        judge.keep_issue("- [ ] one")
+        self.assertEqual(gh.did(), [("label", "create"), ("issue", "create")])
+        self.assertEqual(gh.commands[-2][2], judge.ISSUE_LABEL)
+
+    def test_github_refusing_the_label_lookup_fails_and_changes_nothing(self):
+        gh = fake_gh(self)
+        with mock.patch.object(judge, "github", side_effect=refused()), \
+                self.assertRaises(urllib.error.HTTPError):
+            judge.keep_issue("- [ ] one")
+        self.assertEqual(gh.did(), [])
+
+    def test_nothing_to_say_and_no_issue_does_nothing(self):
+        gh = fake_gh(self)
+        judge.keep_issue("")
+        self.assertEqual(gh.did(), [])
+
+    def test_the_same_list_again_says_nothing(self):
+        for issues in ({7: issue("- [ ] one\n")},
+                       {7: issue("- [ ] old", (judge.ISSUE_BOT, "- [ ] one"))}):
+            with self.subTest(issues):
+                gh = fake_gh(self, issues)
+                judge.keep_issue("- [ ] one")
+                self.assertEqual(gh.did(), [])
+
+    def test_the_same_list_in_other_words_or_ticked_says_nothing(self):
+        said = "### Ready\n\nDo this.\n\n- [ ] one\n- [ ] two\n\nKept weekly."
+        for now in ("### Ready\n\nDo that.\n\n- [ ] one\n- [ ] two\n\nKept each week.",
+                    "### Ready\n\nDo this.\n\n- [x] one\n- [ ] two\n\nKept weekly."):
+            with self.subTest(now):
+                gh = fake_gh(self, {7: issue(said)})
+                judge.keep_issue(now)
+                self.assertEqual(gh.did(), [])
+
+    def test_a_check_under_another_heading_is_a_changed_list(self):
+        gh = fake_gh(self, {7: issue("### Merged\n\n- [ ] one")})
+        judge.keep_issue("### Ready\n\n- [ ] one")
+        self.assertEqual(gh.did(), [("issue", "comment")])
+
+    def test_a_changed_list_is_a_comment_and_the_issue_text_stays(self):
+        gh = fake_gh(self, {7: issue("- [ ] one")})
+        judge.keep_issue("- [ ] two")
+        self.assertEqual(gh.did(), [("issue", "comment")])
+        self.assertEqual(gh.issues[7]["body"], "- [ ] one")
+        self.assertEqual(gh.issues[7]["comments"][-1]["body"], "- [ ] two")
+
+    def test_the_list_last_said_is_the_workflows_last_comment(self):
+        # Once the list has changed, the issue's text is no longer what was last said.
+        gh = fake_gh(self, {7: issue("- [ ] one", (judge.ISSUE_BOT, "- [ ] two"))})
+        judge.keep_issue("- [ ] two")
+        self.assertEqual(gh.did(), [])
+
+    def test_a_comment_by_someone_else_is_not_what_was_said(self):
+        gh = fake_gh(self, {7: issue("- [ ] one", ("someone", "- [ ] two"))})
+        judge.keep_issue("- [ ] one")
+        self.assertEqual(gh.did(), [])
+        judge.keep_issue("- [ ] two")
+        self.assertEqual(gh.did(), [("issue", "comment")])
+
+    def test_an_issue_a_person_opened_with_the_label_is_never_kept(self):
+        theirs = issue("- [ ] one", author="someone")
+        gh = fake_gh(self, {7: theirs}, labels=(judge.ISSUE_LABEL,))
+        judge.keep_issue("")
+        judge.keep_issue("- [ ] two")
+        self.assertEqual(gh.did(), [("issue", "create")])
+        self.assertEqual((theirs["open"], theirs["comments"]), (True, []))
+        self.assertEqual(gh.issues[8]["body"], "- [ ] two")
+
+    def test_an_emptied_list_closes_the_issue(self):
+        gh = fake_gh(self, {7: issue("- [ ] one")})
+        judge.keep_issue("")
+        self.assertEqual(gh.did(), [("issue", "close")])
+        self.assertFalse(gh.issues[7]["open"])
+
+
+class IssueTests(Fixture):
+    def test_a_check_not_judged_leaves_the_issue_untouched(self):
+        # An empty list closes the issue: never for an outage.
+        gh = fake_gh(self, {7: issue("- [ ] one")})
+        self.write("tasmota_1_closed", pull=1)
+        self.write("tasmota_2_refused", pull=2)
+        self.github(pull("example/tasmota", 1, merged=False), {"repos/example/tasmota/pulls/2": OSError("down")})
+        code, _, err = self.main("--issue")
+        self.assertEqual(code, 1)
+        self.assertEqual(gh.commands, [])
+        self.assertIn("left as it was", err)
+
+    def test_it_is_refused_away_from_the_workflow(self):
+        with mock.patch.dict("os.environ", {"GITHUB_REPOSITORY": ""}), \
+                self.assertRaises(SystemExit) as stopped, redirect_stderr(io.StringIO()):
+            judge.main(["--issue"])
+        self.assertEqual(stopped.exception.code, 2)
+
+    def test_the_issue_is_kept_to_what_needs_acting_on(self):
+        gh = fake_gh(self, {7: issue("- [ ] one")})
+        self.write("tasmota_1_open", pull=1)
+        self.github(pull("example/tasmota", 1, merged=False, state="open"))
+        code, out, _ = self.main("--issue")
+        self.assertEqual(code, 0)
+        self.assertEqual(gh.did(), [("issue", "close")])
+        self.assertIn("#7", out)
+
+    def test_the_issue_lists_what_needs_acting_on(self):
+        self.write("tasmota_1_ready", pull=1)
+        self.write("tasmota_2_closed", pull=2)
+        self.write("tasmota_3_merged", pull=3)
+        self.write("lcgamboa_qemu_4_merged", pull=4)
+        self.write("tasmota_5_merged_patch", pull=5, where=("tools/example.patch",))
+        self.github(pull("example/tasmota", 1, merged=True), compare("example/tasmota", 1, "v2.0.0", "ahead"),
+                    pull("example/tasmota", 2, merged=False), pull("example/tasmota", 3, merged=True),
+                    compare("example/tasmota", 3, "v2.0.0", "behind"),
+                    pull("example/qemu", 4, merged=True), compare("example/qemu", 4, "c" * 40, "behind"),
+                    pull("example/tasmota", 5, merged=True), compare("example/tasmota", 5, "v2.0.0", "behind"))
+        judged, failed = judge.judge(judge.checks())
+        self.assertEqual(failed, [])
+        text = judge.issue_text(judged)
+        for state, name, number in ((State.READY, "tasmota_1_ready", "example/tasmota/pull/1"),
+                                    (State.CLOSED, "tasmota_2_closed", "example/tasmota/pull/2"),
+                                    (State.MERGED, "lcgamboa_qemu_4_merged", "example/qemu/pull/4"),
+                                    (State.MERGED, "tasmota_5_merged_patch", "example/tasmota/pull/5")):
+            with self.subTest(name):
+                self.assertIn(f"### {state.value}", text)
+                self.assertIn(f"https://github.com/{number})", text)
+                self.assertIn(f"{judge.FOLDER_PATH}/{name}.py", text)
+        # Merged where a workflow moves the pin: that workflow's pull request says it, in time.
+        self.assertNotIn("tasmota_3_merged", text)
+        self.assertIn(judge.ISSUE_WORKFLOW, text)
+
+    def test_the_issue_says_nothing_where_nothing_needs_acting_on(self):
+        self.write("tasmota_1_open", pull=1)
+        self.write("tasmota_2_merged", pull=2)
+        self.github(pull("example/tasmota", 1, merged=False, state="open"), pull("example/tasmota", 2, merged=True),
+                    compare("example/tasmota", 2, "v2.0.0", "behind"))
+        self.assertEqual(judge.issue_text(judge.judge(judge.checks())[0]), "")
 
 
 class ReaderTests(unittest.TestCase):
@@ -430,6 +685,14 @@ class RepositoryTests(unittest.TestCase):
     def test_every_project_has_a_check(self):
         # A project's readers go with its last check.
         self.assertEqual(sorted(judge.PROJECTS), sorted({check.project for check in self.checks}))
+
+    def test_each_is_one_line_in_the_issue(self):
+        # The issue's list is compared line by line (listed()): a title or THEN
+        # broken over lines would leave out the rest, so a change there says nothing.
+        for check in self.checks:
+            with self.subTest(check.name):
+                line = judge.markdown(check)
+                self.assertEqual(judge.listed(line), [line])
 
     def test_a_probe_only_where_the_project_has_a_program(self):
         for check in self.checks:

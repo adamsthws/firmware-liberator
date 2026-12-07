@@ -1,0 +1,36 @@
+# Keeps one issue, labelled upstream-integration, saying which fixes made
+# upstream let the repository drop a workaround
+# (tools/repo/upstream_integration/README.md): opened when one needs acting
+# on, a comment when the list changes, and closed when none does. Never its
+# text rewritten: what was said stays. A check it cannot judge fails the run
+# and leaves the issue as it was. Weekly, or by hand.
+name: Upstream integration
+
+on:
+  schedule:
+    - cron: "0 7 * * 1"   # Mondays, 07:00 UTC
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: upstream-integration
+
+jobs:
+  report:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read   # the checks
+      issues: write    # the issue
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GITHUB_TOKEN: ${{ github.token }}   # GitHub's API, read for each pull request and the label
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The pinned bw, whose program the bw checks look in
+        run: python3 tools/repo/install_beadwork.py
+      - name: The issue
+        run: python3 tools/repo/upstream_integration/judge.py --issue

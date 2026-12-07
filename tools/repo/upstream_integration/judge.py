@@ -9,12 +9,16 @@ tools/repo/upstream_integration/ (its README says how a check works).
         the checks whose fix is in the version used of each project WORKFLOW
         moves, as a section of a pull request's text (the update workflows, on
         the new version)
+    python3 tools/repo/upstream_integration/judge.py --issue
+        the weekly issue kept on GitHub (with gh, in GITHUB_REPOSITORY): opened
+        when a check needs acting on, a comment when that list changes, and
+        closed when none does (the upstream-integration workflow)
 
 A check it cannot judge (GitHub out of reach, or bw not installed) is said on
 stderr, the others still are, and it exits 1; a pull request's section says
-so too. With --pull-request, any other error in loading or judging the
-checks is said in the section too: its workflow opens the pull request
-regardless.
+so too, and with --issue the issue is left as it was. With --pull-request,
+any other error in loading or judging the checks is said in the section too:
+its workflow opens the pull request regardless.
 """
 
 from __future__ import annotations
@@ -23,8 +27,11 @@ import argparse
 import enum
 import http.client
 import importlib.util
+import json
 import os
 import platform
+import re
+import subprocess
 import sys
 import traceback
 import urllib.error
@@ -45,6 +52,14 @@ FOLDER_PATH = FOLDER.relative_to(ROOT).as_posix()
 SCRIPT = f"{FOLDER_PATH}/{Path(__file__).name}"
 # What the folder holds besides its checks and its README.
 NOT_CHECKS = {"__init__.py", Path(__file__).name}
+# The workflow that keeps the issue (--issue), and the issue it keeps.
+ISSUE_WORKFLOW = "upstream-integration.yml"
+ISSUE_LABEL = "upstream-integration"
+ISSUE_TITLE = "Upstream fixes ready to simplify"
+# Who the workflow's issue and comments are by: GitHub Actions' token, as gh
+# names it, a comment's author by its login and an issue's as the app.
+ISSUE_BOT = "github-actions"
+ISSUE_AUTHOR = f"app/{ISSUE_BOT}"
 
 
 class State(enum.Enum):
@@ -52,6 +67,16 @@ class State(enum.Enum):
     MERGED = "Merged upstream, not yet in the version this repository uses"
     CLOSED = "Closed upstream without being merged"
     OPEN = "Still open upstream"
+
+
+# What each state asks of you, in the weekly issue.
+ASKS = {
+    State.READY: "Drop or weigh each workaround as it says, and delete its check in the same change.",
+    State.MERGED: "Move each pin past the merge by hand, and drop the workaround in the same change: no workflow "
+                  "moves the pin, or its update fails on the patch the fix replaces.",
+    State.CLOSED: "See whether each was fixed another way. Keep the workaround, or delete its check and "
+                  "its comments once you decide against it.",
+}
 
 
 @dataclass(frozen=True)
@@ -130,6 +155,14 @@ class Check:
     @property
     def path(self) -> str:
         return f"{FOLDER_PATH}/{self.name}.py"
+
+    @property
+    def moved_by_hand(self) -> bool:
+        """Whether its project's pin moves past the merge only by hand: no
+        workflow moves it, or the workaround is a patch an update applies,
+        which fails once the pin holds the fix, so that update never comes."""
+        return PROJECTS[self.project].workflow is None or any(path.endswith(".patch") for path in self.where)
+
 
 def project_of(name: str) -> str:
     """The PROJECTS key a check's name starts with, followed by _: the longest, so
@@ -227,6 +260,84 @@ def pull_request_text(judged: list[tuple[Check, State]], unjudged: bool) -> str:
     return "\n".join(("### Upstream fixes in the versions now pinned", "", *lines, "", ""))
 
 
+def actionable(check: Check, found: State) -> bool:
+    """What the weekly issue lists: a fix in the version used, one closed
+    unmerged, and one merged whose pin moves only by hand. Any other merged
+    fix comes in its update workflow's pull request."""
+    return found in (State.READY, State.CLOSED) or (found is State.MERGED and check.moved_by_hand)
+
+
+def issue_text(judged: list[tuple[Check, State]]) -> str:
+    """The weekly issue's text; empty where nothing needs acting on."""
+    sections = []
+    for each in (State.READY, State.MERGED, State.CLOSED):
+        lines = [markdown(check) for check, found in judged if found is each and actionable(check, found)]
+        if lines:
+            sections.append("\n".join((f"### {each.value}", "", ASKS[each], "", *lines)))
+    if not sections:
+        return ""
+    return "\n\n".join((*sections, f"Kept by the `{ISSUE_WORKFLOW}` workflow: a comment when this list changes, "
+                        f"and closed when nothing needs acting on. `python3 {SCRIPT}` lists every check, those "
+                        "merged but not yet in the version used too: a fix taken into a release some other way "
+                        "than by its merge shows only there."))
+
+
+def run_gh(*args: str) -> str:
+    """gh's output, on the workflow's repository; a failure raises."""
+    return subprocess.run(["gh", *args, "-R", os.environ["GITHUB_REPOSITORY"]], check=True, stdout=subprocess.PIPE,
+                          text=True).stdout
+
+
+def listed(text: str) -> list[str]:
+    """What an issue's text or comment lists: its headings and checks, each
+    box ticked or not, without the words around them, which can change alone."""
+    return [re.sub(r"^- \[[ xX]\] ", "- [ ] ", line) for line in text.replace("\r\n", "\n").split("\n")
+            if line.startswith(("### ", "- ["))]
+
+
+def has_label(name: str) -> bool:
+    """Whether the workflow's repository has the label `name`, by its exact
+    name: gh's label search matches words and gives 30 at most."""
+    try:
+        github(f"repos/{os.environ['GITHUB_REPOSITORY']}/labels/{name}")
+    except urllib.error.HTTPError as error:
+        if error.code == 404:
+            return False
+        raise
+    return True
+
+
+def keep_issue(text: str) -> str:
+    """The issue kept to `text`: opened, a comment where the list changed, or
+    closed where it is empty. Its own text is never rewritten, so what was
+    said stays. Says what it did."""
+    # The workflow's own issue: one a person opened with the label is theirs.
+    found = [issue["number"] for issue in json.loads(run_gh("issue", "list", "--label", ISSUE_LABEL, "--state",
+                                                             "open", "--json", "number,author"))
+             if issue["author"]["login"] == ISSUE_AUTHOR]
+    if not found:
+        if not text:
+            return "Nothing needs acting on, and no issue is open."
+        # Made where missing: one there is left as a maintainer set it.
+        if not has_label(ISSUE_LABEL):
+            run_gh("label", "create", ISSUE_LABEL, "--color", "FBCA04", "--description",
+                   f"Kept by the {ISSUE_WORKFLOW} workflow")
+        run_gh("issue", "create", "--title", ISSUE_TITLE, "--label", ISSUE_LABEL, "--body", text)
+        return "Opened the issue."
+    number = str(found[0])
+    if not text:
+        run_gh("issue", "close", number, "--comment", "Nothing needs acting on now.")
+        return f"Closed #{number}: nothing needs acting on."
+    issue = json.loads(run_gh("issue", "view", number, "--json", "body,comments"))
+    # The list as last said: the issue's text, or the workflow's last comment on it.
+    said = [issue["body"], *(comment["body"] for comment in issue["comments"]
+                             if comment["author"]["login"] == ISSUE_BOT)]
+    if listed(said[-1]) == listed(text):
+        return f"#{number} already says this."
+    run_gh("issue", "comment", number, "--body", text)
+    return f"Commented on #{number}: the list changed."
+
+
 def say_failed(failed: list[tuple[Check, Exception]]) -> None:
     for check, error in failed:
         print(f"{check.path}: not judged: {error}", file=sys.stderr)
@@ -237,9 +348,14 @@ def say_failed(failed: list[tuple[Check, Exception]]) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--pull-request", metavar="WORKFLOW",
-                        choices=sorted({project.workflow for project in PROJECTS.values() if project.workflow}))
+    outputs = parser.add_mutually_exclusive_group()
+    outputs.add_argument("--pull-request", metavar="WORKFLOW",
+                         choices=sorted({project.workflow for project in PROJECTS.values() if project.workflow}))
+    outputs.add_argument("--issue", action="store_true")
     args = parser.parse_args(argv)
+    if args.issue and not os.environ.get("GITHUB_REPOSITORY"):
+        parser.error(f"--issue keeps the issue on GitHub, in GITHUB_REPOSITORY, which the {ISSUE_WORKFLOW} "
+                     "workflow sets")
     try:
         selected = checks()
         if args.pull_request:
@@ -254,7 +370,12 @@ def main(argv: list[str] | None = None) -> int:
         print(pull_request_text([], unjudged=True), end="")
         return 1
     say_failed(failed)
-    if args.pull_request:
+    if args.issue:
+        if failed:
+            print("The issue is left as it was.", file=sys.stderr)
+        else:
+            print(keep_issue(issue_text(judged)))
+    elif args.pull_request:
         print(pull_request_text(judged, unjudged=bool(failed)), end="")
     else:
         for check, found in judged:
