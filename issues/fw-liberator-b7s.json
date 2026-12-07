@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-07T23:58:43Z",
+  "description": "tests/no_inherited_git.py (each test package's __init__ installs it) now drops every inherited GIT_ variable and isolates git's config for all tests. test_lint, test_changelog_check, test_leak_scan, test_main_checkout, test_beadwork_sync and test_find_python still build their own GIT_-stripped environments, now redundant duplicates. Remove them, keeping only what a test sets on purpose (e.g. a deliberate GIT_DIR in a test that checks git's own behaviour). Done when: no test strips inherited GIT_ variables itself, and the suite passes in a throwaway worktree.",
+  "id": "fw-liberator-b7s",
+  "labels": [
+    "repo"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "Tests rely on the shared git guard and keep no git-stripping of their own",
+  "type": "task",
+  "updated_at": "2026-12-07T23:58:43Z"
+}
