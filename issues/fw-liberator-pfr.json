@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-07T23:48:42Z",
+  "description": "At choice time the Espressif route counts on an identity only the helper reads (ESPHome, part way); the ESP8266's counts on nothing unread, as its firmware comes only from eWeLink's offer by the device's id. Align them, or make the policy one function per chip. Done when: one policy shape for every chip, tested. Moved from the maintainers' harness review notes (2026-12-02, open as of 2026-12-07).",
+  "id": "fw-liberator-pfr",
+  "labels": [
+    "beken",
+    "espressif"
+  ],
+  "priority": 2,
+  "status": "open",
+  "title": "The policy for going back without a backup is one function per chip",
+  "type": "task",
+  "updated_at": "2026-12-07T23:48:42Z"
+}
