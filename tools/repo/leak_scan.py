@@ -306,10 +306,15 @@ class Scanner:
             if raw in data:
                 self.findings.append(Finding(where, f"{what}, as bytes"))
 
+    def found(self) -> list[str]:
+        """Each finding once, where it is and what kind: never the value."""
+        return [f"  {finding.where}: {finding.what}"
+                for finding in sorted(set(self.findings), key=lambda f: (f.where, f.what))]
+
     def report(self) -> int:
-        unique = sorted(set(self.findings), key=lambda f: (f.where, f.what))
-        for finding in unique:
-            print(f"  {finding.where}: {finding.what}", file=sys.stderr)
+        unique = self.found()
+        for line in unique:
+            print(line, file=sys.stderr)
         if unique:
             print(f"\nleak_scan: {len(unique)} finding(s) - nothing was committed or pushed. Take it out, "
                   "or, if it is meant to be there, --no-verify lets it through.", file=sys.stderr)

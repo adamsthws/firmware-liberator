@@ -31,6 +31,7 @@ checkout, never into the system's Python:
 ```sh
 tools/repo/setup-dev                       # creates .venv, installs the files below
 python3 tools/repo/leak_scan.py install
+python3 tools/repo/install_beadwork.py     # bw, the issue tracker (Where things go)
 ```
 
 `tools/repo/setup-dev` is the one-command form of:
@@ -48,7 +49,8 @@ The leak-scan line points Git at the hooks in `.githooks/`. Before each
 commit they scan what is staged for secrets and real identifiers, run the
 helper core's host C tests where its source is staged, run the website's
 tests where it or the tool's code they run is staged, and lint it; before
-each push they scan every commit it sends. A linked worktree
+each push they scan every commit it sends; after each commit they start a
+sync of bw's issues where there may be one to do. A linked worktree
 reuses the main checkout's `.venv`, so run `tools/repo/setup-dev` there once -
 and in the worktree too when its branch changes `requirements/`, or it lints
 with the main checkout's versions.
@@ -221,6 +223,10 @@ copy of what is shared.
 - `website/` is the site built from the rest.
 - `archive/` is work that got the project here and is no longer used, kept
   for its reasoning and linted like the rest.
+- Work on the project itself - plans, tasks, what is found along the way -
+  is tracked with bw, on the `beadwork` branch, run as `tools/repo/bin/bw`
+  ([how](docs/technical-details.md#the-issue-tracker-bw)); a bug in the tool
+  is a GitHub issue ([Reporting](#reporting)).
 
 ## Recording what you find
 

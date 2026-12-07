@@ -1,0 +1,61 @@
+#!/bin/sh
+# bw (beadwork), as this repository runs it
+# (docs/technical-details.md#the-issue-tracker-bw): the release
+# tools/repo/install_beadwork.py installs in the main checkout's .venv/beadwork/, with
+#   bw sync      tools/repo/beadwork_sync.sh, which pushes nothing the leak
+#                scan has not passed (bw's own sync pushes past it)
+#   bw upgrade   refused: tools/repo/beadwork-pin.json says which release, and the
+#                beadwork-update workflow moves it ('bw upgrade repo', which
+#                upgrades the issues' own layout, is passed on)
+# and every other command passed on to bw as it is.
+unset CDPATH   # so cd prints nothing when the path matches a CDPATH entry
+here=$(cd -- "$(dirname -- "$0")/../../.." && pwd) || exit 1
+# In the main checkout's .venv, as install_beadwork.py finds it (tools/repo/main_checkout.py):
+# the folder holding the shared git dir where that is .git, else this checkout.
+common=$(git -C "$here" rev-parse --path-format=absolute --git-common-dir) || exit 1
+case $common in
+*/.git) main=${common%/.git} ;;
+*) main=$here ;;
+esac
+BEADWORK_BW=$main/.venv/beadwork/bw
+export BEADWORK_BW
+
+# bw's command: its first word that is neither an option nor an option's value.
+command="" after=""
+skip=no
+for word in "$@"; do
+    if [ "$skip" = yes ]; then
+        skip=no
+    elif [ -n "$command" ]; then
+        after=$word
+        break
+    else
+        case $word in
+        -C|--x-render-as) skip=yes ;;
+        -*) ;;
+        *) command=$word ;;
+        esac
+    fi
+done
+
+case $command in
+sync)
+    if [ "$1" != sync ]; then
+        echo "bw: give 'bw sync' alone (or with --background): it runs tools/repo/beadwork_sync.sh" >&2
+        exit 2
+    fi
+    shift
+    exec sh "$here/tools/repo/beadwork_sync.sh" "$@" ;;
+upgrade)
+    if [ "$after" != repo ]; then
+        echo "bw: 'bw upgrade' is refused here: tools/repo/beadwork-pin.json pins bw's release, the beadwork-update" >&2
+        echo "workflow moves it, and python3 tools/repo/install_beadwork.py installs it" >&2
+        exit 2
+    fi ;;
+esac
+
+if [ ! -x "$BEADWORK_BW" ]; then
+    echo "bw: not installed - python3 tools/repo/install_beadwork.py installs it" >&2
+    exit 1
+fi
+exec "$BEADWORK_BW" "$@"

@@ -1,0 +1,10 @@
+#!/bin/sh
+# Starts a sync of bw's issues, the beadwork branch, where it has changed since
+# it was last seen on the remote: tools/repo/beadwork_sync.sh
+# (docs/technical-details.md#the-issue-tracker-bw), detached, so the commit
+# waits for nothing. Nothing where bw is not installed.
+# Installed by python3 tools/repo/leak_scan.py install.
+root=$(git rev-parse --show-toplevel) || exit 0
+bw=$root/tools/repo/bin/bw
+[ ! -x "$bw" ] || "$bw" sync --background
+exit 0

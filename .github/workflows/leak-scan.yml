@@ -2,7 +2,7 @@
 # the hooks stop on a maintainer's computer, by its shape alone here - a MAC
 # address that could be a real device's, a private key, a token - since the
 # values only a maintainer's computer knows are not here. For a pull request
-# from a fork, or a push past --no-verify.
+# from a fork, or a push past --no-verify. And each day, the beadwork branch.
 name: Leak scan
 
 on:
@@ -14,12 +14,15 @@ on:
   # workflow themselves), and before a release.
   workflow_dispatch:
   workflow_call:
+  schedule:
+    - cron: "0 5 * * *"   # daily, 05:00 UTC: the beadwork branch
 
 permissions:
   contents: read
 
 jobs:
   scan:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -41,3 +44,28 @@ jobs:
           fi
       - name: The repository as it stands
         run: python3 tools/repo/leak_scan.py tree
+
+  # bw's issues, the beadwork branch (docs/technical-details.md#the-issue-tracker-bw),
+  # all of it: what tools/repo/beadwork_sync.sh pushes is scanned before it
+  # goes, but a push there starts no workflow (the branch holds none), so
+  # this finds what got there another way. Daily, or started on main by
+  # hand: not on a branch another workflow starts this one on, nor where
+  # one calls it (github.workflow is then the caller's name).
+  beadwork:
+    if: >-
+      github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch'
+      && github.ref == 'refs/heads/main' && github.workflow == 'Leak scan')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0   # every branch, the beadwork one too
+          persist-credentials: false
+      - name: The beadwork branch
+        run: |
+          if ! git rev-parse -q --verify refs/remotes/origin/beadwork >/dev/null; then
+              echo "No beadwork branch: nothing to scan."
+              exit 0
+          fi
+          python3 tools/repo/leak_scan.py range refs/remotes/origin/beadwork

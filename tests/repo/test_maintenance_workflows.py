@@ -94,6 +94,23 @@ class RequiredCheckTests(unittest.TestCase):
         self.assertEqual(makers, {"beadwork-update.yml", "dependabot-merge.yml", "firmware-update.yml", "sponsor-badge.yml"})
 
 
+class BeadworkScanTests(unittest.TestCase):
+    """bw's issues on GitHub, the beadwork branch, scanned whole each day: a
+    push to it starts no workflow, as it holds none."""
+
+    def setUp(self):
+        self.jobs = jobs_named(workflow("leak-scan.yml"))
+
+    def test_it_is_scanned_whole_each_day(self):
+        self.assertRegex(workflow("leak-scan.yml"), r'(?m)^  schedule:\n    - cron: "[0-9]+ [0-9]+ \* \* \*"')
+        self.assertIn("github.event_name == 'schedule'", self.jobs["beadwork"])
+        self.assertIn("leak_scan.py range refs/remotes/origin/beadwork\n", self.jobs["beadwork"])
+        self.assertIn("fetch-depth: 0", self.jobs["beadwork"])
+
+    def test_the_required_scan_is_not_run_for_it(self):
+        self.assertIn("if: github.event_name != 'schedule'", self.jobs["scan"])
+
+
 class BwUpdateTests(unittest.TestCase):
     """The weekly move of the pinned bw is a pull request a maintainer merges."""
 

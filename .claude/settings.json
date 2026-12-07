@@ -11,6 +11,28 @@
           }
         ]
       }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "hooks=\"$CLAUDE_PROJECT_DIR/tools/repo/claude_beadwork_hooks.py\"; [ ! -r \"$hooks\" ] || exec python3 \"$hooks\" session-start",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "hooks=\"$CLAUDE_PROJECT_DIR/tools/repo/claude_beadwork_hooks.py\"; [ ! -r \"$hooks\" ] || exec python3 \"$hooks\" stop",
+            "timeout": 20
+          }
+        ]
+      }
     ]
   }
 }

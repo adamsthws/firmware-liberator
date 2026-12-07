@@ -47,7 +47,8 @@ only what an assistant needs besides.
 - **No attribution** (`Co-Authored-By`, `Generated with`, ...) in a commit,
   pull request or comment.
 - **Never push or force-push unasked.** Pushing `main` with a new version in
-  `tools/autoflash/__init__.py` is a release.
+  `tools/autoflash/__init__.py` is a release. The one push made unasked is
+  bw's (`bw sync` and the hooks' syncs), of the `beadwork` branch alone.
 
 ## GitHub
 
@@ -62,6 +63,25 @@ only what an assistant needs besides.
 - **Editing anything already posted** keeps what it replaces: `~~old~~`
   then the new, new parts marked **Added:**, and an **Edit:** note saying
   what changed and why.
+
+## Work tracking: bw
+
+This project tracks its own work with `bw` (beadwork), which persists to git:
+plans, progress and decisions survive compaction, session boundaries and
+context loss. Bug reports from people using the tool stay in GitHub Issues.
+
+- **Run `bw prime` before starting work**: the workflow, what is in progress,
+  and repo hygiene warnings.
+- **Committing, closing issues and syncing are part of completing a task**,
+  not separate actions needing more permission.
+- **`bw` is `tools/repo/bin/bw`**, which the session's hooks put on PATH:
+  its `bw sync` pushes only what the leak scan passes, as bw's own does not;
+  never run `.venv/beadwork/bw` itself, nor `bw upgrade`
+  ([how it works](docs/technical-details.md#the-issue-tracker-bw)).
+- **Issues and comments are public** (the `beadwork` branch is pushed to
+  GitHub): [made-up identifiers](CONTRIBUTING.md#keeping-private-things-out)
+  only. When the leak scan finds something in them, the Stop hook says so
+  each turn: [take it out](docs/technical-details.md#when-the-leak-scan-refuses-a-sync).
 
 ## Releases
 
