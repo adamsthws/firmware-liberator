@@ -1,0 +1,18 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-07T23:24:34Z",
+  "description": "Upstream 29a723f already does much of patches 0002 (PHY table, i2c), most of 0003, 0004's SHA-1/HMAC/PBKDF2, 0013's EAPOL-length half and all of 0014 (ESP8266 CCMP). Move the pin there, shrink or drop those patches, drop whatever upstream merged from BekenEmulator #3-#5 (and their upstream_integration checks), and fix the stale 'once it moves' wording in tools/bekensim/UPSTREAM and image.sh. A new image everywhere. Done when: the new image passes the Beken fault suites. Moved from the queued-work notes (state as of 2026-12-06): check it is still open before starting.",
+  "id": "fw-liberator-jn7",
+  "labels": [
+    "beken",
+    "emulator",
+    "upstream"
+  ],
+  "priority": 2,
+  "status": "open",
+  "title": "bekensim's pin moves to upstream's newer commit and our patches shrink",
+  "type": "task",
+  "updated_at": "2026-12-07T23:24:34Z"
+}
