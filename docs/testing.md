@@ -25,6 +25,10 @@ a test), `python3 tests/run.py espressif` one directory's tests, and
 `--shuffle` all of them in a random order, to find a test that passes only
 after another.
 
+The unit suite and the linters have been run in the dev container; its
+emulators claim their instance numbers and cores in the lock folder it shares
+with your computer ([more](technical-details.md#the-dev-container)).
+
 They cover the tool's decisions (which route, what to ask, when to try
 again, what counts as done), with the device and the network stood in for,
 and the parts that must be exact: the plans the device carries out, the

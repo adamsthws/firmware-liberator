@@ -4,7 +4,9 @@
 # time for a broken or compromised one to be found and pulled first. One
 # labelled `hold` is left alone. One whose checks failed on a main that has
 # since moved on is brought up to date with it and checked again, as
-# Dependabot rebases only on a conflict.
+# Dependabot rebases only on a conflict. One that changes the dev container
+# waits for the build of it (devcontainer.yml), a check main does not require
+# as it runs only on pull requests that change the paths that workflow names.
 #
 # A merge by this workflow's token starts no workflow, so it starts main's
 # checks and the website's deploy itself.
@@ -38,6 +40,22 @@ jobs:
         run: |
           cutoff=$(date -u -d "-${MERGE_AFTER_DAYS} days" +%Y-%m-%dT%H:%M:%SZ)
           merged=0
+          # The paths devcontainer.yml runs for (a test holds the two together).
+          dev_container_paths='^(\.devcontainer/|tools/repo/|tests/run\.py$|requirements/|\.github/workflows/devcontainer\.yml$)'
+          changes_dev_container() {
+              local files
+              # A pull request whose files cannot be listed counts as changing it.
+              files=$(gh pr diff -R "$GITHUB_REPOSITORY" "$1" --name-only) || return 0
+              grep -qE "$dev_container_paths" <<< "$files"
+          }
+          # The job in devcontainer.yml.
+          dev_container_built() {
+              local buckets
+              # Exits 8 while a check is pending.
+              buckets=$(gh pr checks -R "$GITHUB_REPOSITORY" "$1" --json name,bucket \
+                  --jq '.[] | select(.name == "dev container") | .bucket' || true)
+              grep -qx pass <<< "$buckets"
+          }
           # Behind main: main merged into it, and the checks main requires run on it
           # again (a branch this token updates starts no workflow by itself).
           brought_up_to_date() {
@@ -50,6 +68,9 @@ jobs:
               for workflow in emulator-check.yml lint.yml leak-scan.yml website.yml; do
                   gh workflow run -R "$GITHUB_REPOSITORY" "$workflow" --ref "$branch"
               done
+              if changes_dev_container "$number"; then
+                  gh workflow run -R "$GITHUB_REPOSITORY" devcontainer.yml --ref "$branch"
+              fi
               echo "#$number: $behind commits behind main; brought up to date, and checked again."
           }
           for number in $(gh pr list -R "$GITHUB_REPOSITORY" --state open --author app/dependabot \
@@ -58,6 +79,10 @@ jobs:
               state=$(gh pr view -R "$GITHUB_REPOSITORY" "$number" --json mergeStateStatus --jq .mergeStateStatus)
               case $state in
               CLEAN)
+                  if changes_dev_container "$number" && ! dev_container_built "$number"; then
+                      echo "#$number: the dev container's build has not passed; looked at again tomorrow."
+                      continue
+                  fi
                   gh pr merge -R "$GITHUB_REPOSITORY" "$number" --squash --delete-branch
                   merged=1 ;;
               DIRTY)

@@ -689,6 +689,107 @@ GitHub's own secret scanning and push protection, on for the repository,
 refuse pushes with known kinds of token. In examples, use
 `12:34:56:ab:cd:ef`, and addresses that are nobody's.
 
+### The dev container
+
+`.devcontainer/` sets a checkout up for work in VS Code's Dev Containers (or
+the `devcontainer` command line), with what `tools/repo/setup-dev` installs
+and the tools the tests and linters call: Python of the same major and minor
+version as CI's main run (not its patch version), Node, PowerShell with
+PSScriptAnalyzer, the GitHub CLI and Docker's command line. The container runs
+as you, with your user name, home folder and user ID, so the paths in
+`~/.gitconfig` (the signing key), `~/.ssh/config` and Claude Code's
+per-project folder are found in it as on your computer; the names come
+from your computer when the image is built, and none is in the repository.
+
+VS Code installs the Claude Code, Python (with Pylance and debugpy),
+ShellCheck, PowerShell and GitHub-style Markdown preview extensions in it, not
+pinned, as they update themselves; Python and ShellCheck use the pinned ones in
+`.venv/bin`. UI-only extensions, such as themes, follow from your host's VS Code.
+
+Open the main checkout, not a linked worktree: `tools/repo/devcontainer_init.sh`,
+run on your computer first, refuses a worktree. It also makes the folders the
+container mounts that your computer may not have yet. Make worktrees as
+siblings of the main checkout from the container's window, as on any computer.
+The first start runs `.devcontainer/post-create.sh`, which is `setup-dev` (it installs the
+pinned bw and jq into the `.venv` volume), the leak scan's hooks and
+PSScriptAnalyzer. Run `gh auth login` in the container's
+terminal once: the GitHub CLI keeps its sign-in in `~/.config/gh`, which is
+the folder of your computer's.
+
+What it mounts, and why (`.devcontainer/devcontainer.json` has the values):
+
+- **The folder holding your checkout, at the same path.** The emulators' images
+  run on your computer's Docker, which the container uses through its socket
+  rather than a Docker of its own, so a `docker run -v PATH:...` the tool
+  makes names a folder both see.
+- **Your computer's network and processes.** The tool finds a device on the
+  network by its MAC address, serves it firmware it fetches back, and the
+  emulators publish ports on your computer. Seeing its processes lets
+  `tools/repo/beadwork/sync.sh` tell a live sync from a dead one when it takes over a
+  lock that names this computer.
+- **`/run/lock`**, where the emulators' claims on instance numbers and cores
+  are kept (`tools/repo/emulator_instances.py`), so the container and your
+  computer share one count.
+- **`/tmp`**, which tools make a folder in and give to Docker, as
+  `tools/repo/oldest_python.py` does with the tree it tests: the folder has to
+  exist on your computer, where Docker runs, as well as in the container.
+- **`~/.claude`, `~/.ssh` (read only) and `~/.config/gh`**, so Claude Code's
+  sign-in, settings and memory, your SSH keys and the GitHub CLI's sign-in are
+  the ones you already have. `devcontainer.json` sets `CLAUDE_CONFIG_DIR` to
+  `~/.claude` for what VS Code starts in the container (its extensions, so
+  Claude Code's, and its terminals, not a shell from `docker exec`), which
+  makes Claude Code keep its global settings file at
+  `~/.claude/.claude.json` instead of `~/.claude.json` (shown by running
+  `claude mcp add --scope user` with it set); a single-file mount of
+  `~/.claude.json` could not be replaced by a rename, which is one way a file
+  gets saved. `devcontainer_init.sh` copies your `~/.claude.json` there when
+  the container has none, and never writes to yours; after that the two
+  files are separate: what a session in the container changes in its settings
+  file (the folders it has trusted, say) is not seen on your computer, and
+  the other way round. What Claude Code keeps in `~/.claude` itself is shared.
+- **`.venv`, a volume** of the container's own: the checkout's `.venv` on your
+  computer points at your computer's Python, which the container cannot run.
+  The tools in a worktree find the main checkout's `.venv`, which is the
+  volume in the container.
+
+**What this gives the container.** It is not a sandbox. Docker's socket lets
+whatever runs in it start containers on your computer with any mount, and
+`--pid=host` shows it your computer's processes, so it can reach root on your
+computer, as a member of your computer's `docker` group can. The folder
+holding your checkout is mounted read-write, so every other repository beside
+it is writable; and `~/.ssh` being read only does not keep code in the
+container from reading your private keys. Open only checkouts and
+dependencies you would run on your computer.
+
+`tools/repo/bin` and then `.venv/bin` come first on the container's `PATH`, so
+the pinned `bw` and `jq` are the ones that run, and `python3` is the one with the test
+helpers. Claude Code's VS Code extension is installed in the
+container, with its own copy of Claude Code.
+
+What does not work from inside it: the tool opens your computer's firewall for
+a device that connects back (`active_firewall()` in `tools/autoflash/hostsys.py`
+finds none from inside) and scans for Wi-Fi with `nmcli`, which the container
+cannot reach. Run a conversion on a real device from your computer, not from
+the container. The unit suite and the linters have been run in the container
+on a Linux computer; the emulator suites have not.
+
+The image's digest is in `.devcontainer/Dockerfile` and each feature's in
+`.devcontainer/devcontainer-lock.json`; Dependabot moves both
+(`.github/dependabot.yml`), and the `Dev container` workflow builds the
+container for a pull request that changes `.devcontainer/`, `tools/repo/`,
+`tests/run.py` or `requirements/` (the workflow lists the paths).
+`dependabot-merge.yml` merges such a pull request only once that build has
+passed, and waits for it too when it cannot tell which files the pull request
+changes. `tests/repo/test_devcontainer.py` holds the configuration to this,
+runs the merge workflow's shell with a stand-in `gh`, and holds the Python,
+Node and PSScriptAnalyzer versions to CI's.
+
+The dev container has been run on Linux. Whether it runs on Windows with Docker
+Desktop and WSL 2, or on macOS, is not known: Docker Desktop's network
+is its virtual machine's, which gives the tool no view of your LAN, so a
+conversion on a real device would be run on Windows itself, as the tool
+supports.
+
 ### The repository's settings
 
 What GitHub is set to do for the repository is written down, with why, in

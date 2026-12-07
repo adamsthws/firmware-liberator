@@ -55,6 +55,10 @@ how to install Python: type `py -3` where this page says `python3`.
 [uv](https://docs.astral.sh/uv/) works too, faster, from the same files:
 `uv venv` and `uv pip install --require-hashes -r ...`.
 
+Instead of all this, open the main checkout in the dev container
+(`.devcontainer/`), which sets it up, and make worktrees from that window
+([more](docs/technical-details.md#the-dev-container)).
+
 The leak-scan line points Git at the hooks in `.githooks/`. Before each
 commit they scan what is staged for secrets and real identifiers, run the
 helper core's host C tests where its source is staged, run the website's
@@ -230,6 +234,8 @@ copy of what is shared.
 - `docs/` is prose only, for the people who use the tool and those who work
   on its code; `.github/` holds the maintainer's own pages, which the website
   leaves out ([what goes where](#what-goes-in-docs-and-what-in-github)).
+- `.devcontainer/` sets a checkout up in a dev container
+  ([how](docs/technical-details.md#the-dev-container)).
 - `website/` is the site built from the rest.
 - `archive/` is work that got the project here and is no longer used, kept
   for its reasoning and linted like the rest.

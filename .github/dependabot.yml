@@ -49,3 +49,31 @@ updates:
         patterns: ["*"]
     commit-message:
       prefix: Website
+
+  # The dev container's features (.devcontainer/devcontainer.json, pinned by its lock file).
+  - package-ecosystem: devcontainers
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    groups:
+      dev-container:
+        patterns: ["*"]
+    commit-message:
+      prefix: Dev container
+
+  # The dev container's image, pinned by its digest.
+  - package-ecosystem: docker
+    directory: /.devcontainer
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    groups:
+      dev-container-image:
+        patterns: ["*"]
+    commit-message:
+      prefix: Dev container
