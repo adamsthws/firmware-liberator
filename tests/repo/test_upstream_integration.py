@@ -427,6 +427,10 @@ class RepositoryTests(unittest.TestCase):
             with self.subTest(check.name):
                 self.assertIn(f"]({check.url})", recorded)
 
+    def test_every_project_has_a_check(self):
+        # A project's readers go with its last check.
+        self.assertEqual(sorted(judge.PROJECTS), sorted({check.project for check in self.checks}))
+
     def test_a_probe_only_where_the_project_has_a_program(self):
         for check in self.checks:
             if check.probe:
