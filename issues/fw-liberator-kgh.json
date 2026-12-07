@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-07T23:24:35Z",
+  "description": "attended_suite is not wired into batch_workers' TERM handling, so remote_tree stop on an attended run leaves its emulators running. Done when: stop ends them, with a test. Moved from the queued-work notes (state as of 2026-12-06): check it is still open before starting.",
+  "id": "fw-liberator-kgh",
+  "labels": [
+    "emulator",
+    "repo"
+  ],
+  "priority": 2,
+  "status": "open",
+  "title": "Stopping an attended run on a test machine stops its emulators",
+  "type": "bug",
+  "updated_at": "2026-12-07T23:24:35Z"
+}
