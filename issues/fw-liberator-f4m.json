@@ -1,0 +1,18 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-07T23:48:43Z",
+  "description": "They are built twice (Espressif tap0 per filter with pref; Beken eth0 clsact). A corrupt_commands(dev, every) over fault_verdicts.LENGTHS would make them one. FEW_PACKETS is Espressif-only: decide Beken's. Done when: one builder, both engines' suites pass. Moved from the maintainers' harness review notes (2026-12-02, open as of 2026-12-07).",
+  "id": "fw-liberator-f4m",
+  "labels": [
+    "beken",
+    "emulator",
+    "espressif"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "The corrupt fault's tc commands are built in one place for both engines",
+  "type": "task",
+  "updated_at": "2026-12-07T23:48:43Z"
+}
