@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-07T23:24:35Z",
+  "description": "The end screen's Retries counts step attempts, not sends again. The user decides which it should be. Done when: decided, and the screen matches. Moved from the queued-work notes (state as of 2026-12-06): check it is still open before starting.",
+  "id": "fw-liberator-la5",
+  "labels": [
+    "beken",
+    "espressif"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "Decide what the end screen's Retries counts",
+  "type": "research",
+  "updated_at": "2026-12-07T23:24:35Z"
+}
