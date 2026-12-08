@@ -4,7 +4,8 @@
   "blocks": [
     "fw-liberator-xq7.2",
     "fw-liberator-xq7.3",
-    "fw-liberator-xq7.4"
+    "fw-liberator-xq7.4",
+    "fw-liberator-xq7.5"
   ],
   "created": "2026-12-08T20:26:03Z",
   "description": "S26R2 (devices/sonoff-s26r2/), firmware model PSF-B01-GL; first-stage readouts showed version 3.8.2. Its donor flash already runs in the ESP8266 emulator: do it first, as the pattern for the PSF-B01-GL group. Steps: a test copy for the ESP8266 emulator (its Sonoff app on a donor flash, as the S26R2's runs; the update file eWeLink offered it is held from first-stage readouts), a kind in kinds.py with status readout-wanted and product_model_decides where its firmware model is shared, a readout run in the emulator that leaves it on its Sonoff firmware, its page and README row moved off devices/listed.json. Done when: its status is readout-wanted, its readout proven in the emulator, with tests.",
