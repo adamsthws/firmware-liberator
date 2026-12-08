@@ -18,6 +18,15 @@ file runs on the S60's flash laid out on a real BASICR4's partition table, as
 no whole dump of one is published. The emulator has none of its hardware but
 its button, so its wiring below is what its sources say, not what was seen.
 
+**From a real one's flash:** a real BASICR4's readout, on 1.1.0, with its own
+table at 0xC000 and bootloader and the installer left beside its firmware as
+a readout leaves it, was made a test copy: its own settings kept, its pair and
+factory records made up and naming the emulator's network. On it, Sonoff's
+firmware went to Tasmota, then to ESPHome, then back to Sonoff's firmware,
+every run passing the end-of-run checks. A readout is someone's device, so
+that copy is not published, and the copy the checks run on stays the one
+above.
+
 **Worth checking:** whether the button and LED work, and that the
 conversion found its table where its firmware reads it (`Partition table at 0xc000`
 in the run's log).

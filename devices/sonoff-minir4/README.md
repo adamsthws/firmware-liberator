@@ -24,6 +24,15 @@ wall switch can be pressed there: on Tasmota and on ESPHome each switched the
 relay. Its firmware 1.0.1, which keeps a shorter pair record, converts there
 too.
 
+**From real ones' flash:** two real MINIR4s' readouts, one on 1.0.1 and one
+on 1.2.0 whose Sonoff firmware runs from `ota_1`, each with the installer left
+beside it as a readout leaves it, were each made a test copy: its own settings
+kept, its pair and factory records made up and naming the emulator's network.
+On each, Sonoff's firmware went to Tasmota, then to ESPHome, then back to
+Sonoff's firmware, every run passing the end-of-run checks. A readout is
+someone's device, so those copies are not published, and the copies the checks
+run on stay the ones above.
+
 **Worth checking:** whether the LED works on yours, and, on a MINIR4 still on
 1.0.1, that the installer joins your network by itself (`joined the home
 network` in the run's log).
