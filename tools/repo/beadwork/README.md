@@ -54,9 +54,11 @@ that path, and managed settings outrank every other, so in the container
 `.claude/settings.local.json` cannot turn it off. A session on your computer
 does not load it: `.claude/settings.json` does not name it, and your computer has
 no such file. What the container's own install of it writes on your computer
-(the container mounts `~/.claude` and the checkout): bw-peek's files, the
-marketplace's copy, the plugin cache and the install record
-(`plugins/installed_plugins.json`), in your `~/.claude/plugins`; and the
+(the container mounts `~/.claude`, if your computer has one, and the checkout):
+bw-peek's files, the marketplace's copy, the plugin cache and the install record
+(`plugins/installed_plugins.json`), in your `~/.claude/plugins`, or, if your computer
+has no `~/.claude`, in a private folder in `.git/devcontainer-host/` of the checkout,
+and nothing in your home folder; and the
 `enabledPlugins` entry the install puts in the checkout's
 `.claude/settings.local.json`, which the SessionStart hook removes again, so a
 session on your computer does not turn bw-peek on. Nothing else on your computer

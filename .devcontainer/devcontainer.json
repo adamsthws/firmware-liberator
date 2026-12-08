@@ -23,9 +23,9 @@
   "remoteUser": "${localEnv:USER}",
   "updateRemoteUserUID": true,
   "mounts": [
-    "source=${localEnv:HOME}/.claude,target=${localEnv:HOME}/.claude,type=bind",
-    "source=${localEnv:HOME}/.ssh,target=${localEnv:HOME}/.ssh,type=bind,readonly",
-    "source=${localEnv:HOME}/.config/gh,target=${localEnv:HOME}/.config/gh,type=bind",
+    "source=${localWorkspaceFolder}/.git/devcontainer-host/claude,target=${localEnv:HOME}/.claude,type=bind",
+    "source=${localWorkspaceFolder}/.git/devcontainer-host/ssh,target=${localEnv:HOME}/.ssh,type=bind,readonly",
+    "source=${localWorkspaceFolder}/.git/devcontainer-host/gh,target=${localEnv:HOME}/.config/gh,type=bind",
     "source=/run/lock,target=/run/lock,type=bind",
     "source=/tmp,target=/tmp,type=bind",
     "source=firmware-liberator-venv-${devcontainerId},target=${localWorkspaceFolder}/.venv,type=volume"
@@ -55,7 +55,11 @@
           "**/.claude/worktrees/**": true,
           "**/captures/**": true,
           "**/.venv/**": true,
-          "**/node_modules/**": true
+          "**/node_modules/**": true,
+          "**/.git/devcontainer-host/**": true
+        },
+        "search.exclude": {
+          "**/.git/devcontainer-host/**": true
         }
       }
     }

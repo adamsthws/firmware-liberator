@@ -1,11 +1,18 @@
 #!/bin/sh
 # Run on your computer before the dev container starts (.devcontainer/devcontainer.json's
 # initializeCommand). Docker refuses a bind mount whose source is missing, so
-# this makes the ones a computer may not have yet, and it refuses to go on in a
-# linked worktree: the container's .venv volume belongs to the main checkout's
+# the container's mounts of ~/.claude, ~/.ssh and ~/.config/gh take their
+# source from .git/devcontainer-host/ in the checkout (the clone's git folder,
+# which git, the editor's search and watchers, and copies of the working tree
+# leave alone): a link to the folder where your computer has one, a private
+# empty folder where it has not, so the only thing made in your home folder is
+# the one-time copy of ~/.claude.json into ~/.claude for a Claude Code user.
+# Starts may overlap: they take turns, by a lock folder (.lock) in
+# .git/devcontainer-host, so a link is made once and left alone after that. It
+# also refuses to go on in a linked worktree: the container's .venv volume belongs to the main checkout's
 # folder, which is the one to open
 # (docs/technical-details.md#the-dev-container). It seeds the container's own
-# Claude Code settings file from yours.
+# Claude Code settings file from yours, for a Claude Code user.
 set -eu
 unset CDPATH   # so cd prints nothing when the path matches a CDPATH entry
 
@@ -25,11 +32,61 @@ if [ -z "${USER:-}" ] || [ "$USER" = root ]; then
     exit 1
 fi
 
-mkdir -p "$HOME/.claude" "$HOME/.config/gh"
-[ -d "$HOME/.ssh" ] || mkdir -m 700 "$HOME/.ssh"
+host_root="$git_dir/devcontainer-host"
+mkdir -p "$host_root"
+
+# Starts take turns: mkdir is atomic. A start takes well under a second, so a
+# lock still held after about 10 seconds belongs to a start that died; it is
+# taken over, once.
+lock="$host_root/.lock"
+tries=0
+until mkdir "$lock" 2>/dev/null; do
+    tries=$((tries + 1))
+    if [ "$tries" -gt 100 ]; then
+        mv "$lock" "$lock.dead.$$" 2>/dev/null && rm -rf "$lock.dead.$$"
+        mkdir "$lock" 2>/dev/null || {
+            echo "devcontainer_init: cannot take the lock $lock." >&2
+            exit 1
+        }
+        break
+    fi
+    sleep 0.1
+done
+trap 'rmdir "$lock" 2>/dev/null || true' EXIT
+trap 'exit 1' HUP INT TERM
+
+# prepare NAME FOLDER: make $host_root/NAME what the container mounts for FOLDER.
+prepare() {
+    dest="$host_root/$1"
+    if [ -d "$2" ]; then
+        [ -L "$dest" ] && [ "$(readlink "$dest")" = "$2" ] && return 0
+        if [ -L "$dest" ]; then
+            rm -f "$dest"
+        elif [ -d "$dest" ] && ! rmdir "$dest" 2>/dev/null; then
+            # A private folder with content, from a start before you had $2.
+            mv "$dest" "$dest.unlinked.$$"
+            echo "devcontainer_init: the container's own $1 folder, in .git/devcontainer-host, is kept as $1.unlinked.$$; $2 is used now." >&2
+        fi
+        # -n: never into the folder an existing link points at.
+        ln -sn "$2" "$dest" 2>/dev/null || {
+            echo "devcontainer_init: cannot link $dest to $2 ($dest is in the way)." >&2
+            exit 1
+        }
+    else
+        [ -L "$dest" ] && rm -f "$dest"
+        [ -d "$dest" ] || mkdir -m 700 "$dest" 2>/dev/null || {
+            echo "devcontainer_init: cannot make the private folder $dest ($dest is in the way)." >&2
+            exit 1
+        }
+    fi
+}
+
+prepare claude "$HOME/.claude"
+prepare gh "$HOME/.config/gh"
+prepare ssh "$HOME/.ssh"
 # With CLAUDE_CONFIG_DIR (devcontainer.json) Claude Code keeps its settings file
 # in that folder, not beside it; yours is copied there once, so the container
 # starts with your settings, and yours is never written to.
-if [ ! -e "$HOME/.claude/.claude.json" ] && [ -f "$HOME/.claude.json" ]; then
+if [ -d "$HOME/.claude" ] && [ ! -e "$HOME/.claude/.claude.json" ] && [ -f "$HOME/.claude.json" ]; then
     cp -- "$HOME/.claude.json" "$HOME/.claude/.claude.json"
 fi

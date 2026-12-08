@@ -25,9 +25,14 @@ CLAUDE_FOLDER = "${localEnv:HOME}/.claude"
 # computer, finds the same files.
 WORKSPACE_MOUNT = "source=${localWorkspaceFolder}/..,target=${localWorkspaceFolder}/..,type=bind"
 WORKSPACE_FOLDER = "${localWorkspaceFolder}"
-# What a mount's source may begin with: your home folder, the checkout, the
-# lock folder, a named volume.
-SOURCES = ("${localEnv:HOME}/", "${localWorkspaceFolder}", "/run/lock", "/tmp", "firmware-liberator-")
+# What a mount's source may begin with: the checkout, the lock folder, a named
+# volume. Never your home folder: what of it the container mounts, it mounts
+# through .git/devcontainer-host (HOST_FOLDER), so that no start makes anything there.
+SOURCES = ("${localWorkspaceFolder}", "/run/lock", "/tmp", "firmware-liberator-")
+HOST_FOLDER = "${localWorkspaceFolder}/.git/devcontainer-host"
+# What the container mounts from your home folder: the name in the host folder, and the path
+# below your home folder, which is also where the container mounts it.
+HOME_MOUNTS = {"claude": ".claude", "gh": ".config/gh", "ssh": ".ssh"}
 # Sharing the computer's network and processes is what lets the tool find a
 # device by its MAC address, a device reach the tool back, and bw's sync lock
 # (tools/repo/beadwork/sync.sh) see a sync of the host's through ps.
@@ -92,17 +97,27 @@ class ConfigTests(unittest.TestCase):
             with self.subTest(mount=mount):
                 self.assertTrue(mount["source"].startswith(SOURCES), mount)
                 if mount["type"] == "bind":
-                    self.assertEqual(mount["source"], mount["target"])
+                    if mount["source"].startswith(HOST_FOLDER):
+                        self.assertTrue(mount["target"].startswith("${localEnv:HOME}/"), mount)
+                    else:
+                        self.assertEqual(mount["source"], mount["target"])
 
     def test_the_virtual_environment_is_the_containers_own(self):
         volumes = [mount for mount in mounts() if mount["type"] == "volume"]
         self.assertEqual([mount["target"] for mount in volumes], ["${localWorkspaceFolder}/.venv"])
 
+    def test_what_the_container_takes_from_your_home_folder_comes_through_the_host_folder(self):
+        by_target = {mount["target"]: mount["source"] for mount in mounts()}
+        for name, path in HOME_MOUNTS.items():
+            with self.subTest(name=name):
+                self.assertEqual(by_target[f"${{localEnv:HOME}}/{path}"], f"{HOST_FOLDER}/{name}")
+        self.assertFalse([mount for mount in mounts() if mount["source"].startswith("${localEnv:HOME}")])
+
     def test_ssh_keys_are_read_only(self):
-        self.assertTrue([mount for mount in mounts() if mount["source"].endswith("/.ssh") and "readonly" in mount])
+        self.assertTrue([mount for mount in mounts() if mount["source"].endswith("/devcontainer-host/ssh") and "readonly" in mount])
 
     def test_nothing_of_one_persons_computer_is_in_the_folder(self):
-        for path in sorted(FOLDER.iterdir()):
+        for path in sorted(path for path in FOLDER.iterdir() if path.is_file()):
             with self.subTest(path=path.name):
                 self.assertIsNone(PERSONAL.search(path.read_text(encoding="utf-8")))
         self.assertEqual(config()["remoteUser"], "${localEnv:USER}")
@@ -116,7 +131,7 @@ class ConfigTests(unittest.TestCase):
         # A single-file mount of ~/.claude.json cannot be replaced by a rename,
         # which is how a settings file may be saved.
         self.assertEqual(config()["remoteEnv"]["CLAUDE_CONFIG_DIR"], CLAUDE_FOLDER)
-        self.assertIn(CLAUDE_FOLDER, [mount["source"] for mount in mounts()])
+        self.assertIn(CLAUDE_FOLDER, [mount["target"] for mount in mounts()])
         self.assertEqual([mount for mount in mounts() if mount["source"].endswith(".claude.json")], [])
 
     def test_the_editor_extensions_are_installed(self):
@@ -135,7 +150,12 @@ class ConfigTests(unittest.TestCase):
     def test_the_editor_does_not_watch_the_folders_that_are_many_or_large(self):
         watched = config()["customizations"]["vscode"]["settings"]["files.watcherExclude"]
         self.assertEqual(watched, {f"**/{folder}/**": True for folder in
-                                   (".claude/worktrees", "captures", ".venv", "node_modules")})
+                                   (".claude/worktrees", "captures", ".venv", "node_modules",
+                                    ".git/devcontainer-host")})
+
+    def test_the_editor_does_not_search_the_links_to_your_folders(self):
+        settings = config()["customizations"]["vscode"]["settings"]
+        self.assertEqual(settings["search.exclude"], {"**/.git/devcontainer-host/**": True})
 
     def test_the_initialize_command_runs_the_script_in_tools_repo(self):
         self.assertEqual(config()["initializeCommand"], f"sh {INIT.relative_to(ROOT).as_posix()}")
@@ -366,30 +386,200 @@ class InitScriptTests(unittest.TestCase):
         return subprocess.run(["sh", str(checkout / "tools" / "repo" / "devcontainer_init.sh")], env=env,
                               capture_output=True, text=True)
 
-    def test_it_makes_what_a_bind_mount_needs(self):
-        done = self.run_script(self.checkout)
+    def host(self, name):
+        return self.checkout / ".git" / "devcontainer-host" / name
+
+    def home_tree(self):
+        return sorted((str(path.relative_to(self.home)), path.is_symlink()) for path in self.home.rglob("*"))
+
+    def start(self, checkout=None):
+        done = self.run_script(checkout or self.checkout)
         self.assertEqual(done.returncode, 0, done.stderr)
-        for folder in (".claude", ".config/gh", ".ssh"):
-            self.assertTrue((self.home / folder).is_dir(), folder)
+        return done
+
+    def test_where_you_have_none_it_makes_private_folders_and_nothing_in_your_home_folder(self):
+        before = self.home_tree()
+        self.start()
+        self.assertEqual(self.home_tree(), before)
+        for name in HOME_MOUNTS:
+            with self.subTest(name=name):
+                self.assertTrue(self.host(name).is_dir())
+                self.assertFalse(self.host(name).is_symlink())
+                self.assertEqual(os.listdir(self.host(name)), [])
+
+    def test_where_you_have_them_the_folders_are_links_to_yours(self):
+        for path in HOME_MOUNTS.values():
+            (self.home / path).mkdir(parents=True)
+        self.start()
+        for name, path in HOME_MOUNTS.items():
+            with self.subTest(name=name):
+                self.assertTrue(self.host(name).is_symlink())
+                self.assertEqual(self.host(name).resolve(), (self.home / path).resolve())
+        (self.host("gh") / "hosts.yml").write_text("x", encoding="utf-8")
+        self.assertTrue((self.home / ".config" / "gh" / "hosts.yml").is_file())
 
     def test_it_copies_your_claude_settings_into_the_container_once(self):
+        (self.home / ".claude").mkdir()
         (self.home / ".claude.json").write_text('{"a": 1}', encoding="utf-8")
-        self.assertEqual(self.run_script(self.checkout).returncode, 0)
+        self.start()
         inside = self.home / ".claude" / ".claude.json"
         self.assertEqual(inside.read_text(encoding="utf-8"), '{"a": 1}')
         inside.write_text('{"b": 2}', encoding="utf-8")
-        self.assertEqual(self.run_script(self.checkout).returncode, 0)
+        self.start()
         self.assertEqual(inside.read_text(encoding="utf-8"), '{"b": 2}')
         self.assertEqual((self.home / ".claude.json").read_text(encoding="utf-8"), '{"a": 1}')
 
+    def test_without_a_claude_folder_your_settings_file_is_not_copied_anywhere(self):
+        (self.home / ".claude.json").write_text('{"a": 1}', encoding="utf-8")
+        before = self.home_tree()
+        self.start()
+        self.assertEqual(self.home_tree(), before)
+        self.assertEqual(os.listdir(self.host("claude")), [])
+
     def test_it_makes_no_settings_file_where_you_have_none(self):
-        self.assertEqual(self.run_script(self.checkout).returncode, 0)
+        (self.home / ".claude").mkdir()
+        self.start()
         self.assertFalse((self.home / ".claude.json").exists())
         self.assertFalse((self.home / ".claude" / ".claude.json").exists())
 
+    def test_starting_Claude_Code_later_links_your_folder_at_the_next_start(self):
+        self.start()
+        self.assertFalse(self.host("claude").is_symlink())
+        (self.home / ".claude").mkdir()
+        (self.home / ".claude.json").write_text('{"a": 1}', encoding="utf-8")
+        self.start()
+        self.assertEqual(self.host("claude").resolve(), (self.home / ".claude").resolve())
+        self.assertEqual((self.home / ".claude" / ".claude.json").read_text(encoding="utf-8"), '{"a": 1}')
+
+    def test_what_the_container_kept_before_you_had_a_folder_is_kept_aside_and_said(self):
+        self.start()
+        (self.host("gh") / "hosts.yml").write_text("kept", encoding="utf-8")
+        (self.home / ".config" / "gh").mkdir(parents=True)
+        done = self.start()
+        self.assertTrue(self.host("gh").is_symlink())
+        self.assertIn("kept as gh.unlinked.", done.stderr)
+        (kept,) = self.host("gh").parent.glob("gh.unlinked.*")
+        self.assertEqual((kept / "hosts.yml").read_text(encoding="utf-8"), "kept")
+
+    def test_an_empty_private_folder_is_replaced_without_a_word(self):
+        self.start()
+        (self.home / ".config" / "gh").mkdir(parents=True)
+        self.assertEqual(self.start().stderr, "")
+        self.assertEqual(list(self.host("gh").parent.glob("gh.unlinked.*")), [])
+
+    def test_when_your_folder_goes_the_link_gives_way_to_a_private_folder_and_yours_is_untouched(self):
+        (self.home / ".claude").mkdir()
+        (self.home / ".claude" / "memory").write_text("m", encoding="utf-8")
+        self.start()
+        shutil.move(self.home / ".claude", self.temp / "elsewhere")
+        self.start()
+        self.assertFalse(self.host("claude").is_symlink())
+        self.assertTrue(self.host("claude").is_dir())
+        self.assertEqual((self.temp / "elsewhere" / "memory").read_text(encoding="utf-8"), "m")
+
+    def test_a_second_start_changes_nothing(self):
+        for path in (".claude", ".ssh"):
+            (self.home / path).mkdir()
+        self.start()
+        (self.host("gh") / "kept").write_text("k", encoding="utf-8")
+        shape = lambda: sorted((str(p.relative_to(self.checkout)), p.is_symlink(), os.readlink(p) if p.is_symlink() else "")
+                               for p in (self.checkout / ".git" / "devcontainer-host").rglob("*"))
+        before, home = shape(), self.home_tree()
+        done = self.start()
+        self.assertEqual((shape(), self.home_tree(), done.stderr), (before, home, ""))
+
+    def test_the_host_folder_is_not_in_the_working_tree(self):
+        (self.home / ".ssh").mkdir()
+        self.start()
+        self.assertFalse((self.checkout / ".devcontainer").exists())
+        done = subprocess.run(["git", "status", "--short", "--ignored"], cwd=self.checkout, env=GIT_ENV,
+                              capture_output=True, text=True)
+        self.assertNotIn("devcontainer-host", done.stdout)
+
+    def start_at_once(self, count=20):
+        env = {**GIT_ENV, "HOME": str(self.home), "USER": "someone"}
+        script = str(self.checkout / "tools" / "repo" / "devcontainer_init.sh")
+        running = [subprocess.Popen(["sh", script], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                    text=True) for _ in range(count)]
+        results = [(run.wait(), run.stderr.read()) for run in running]
+        for run in running:
+            run.stderr.close()
+            run.stdout.close()
+        self.assertEqual([code for code, _ in results if code != 0], [], results)
+        for name, path in HOME_MOUNTS.items():
+            self.assertEqual(self.host(name).resolve(), (self.home / path).resolve())
+        self.assertEqual([p for p in self.home.rglob("*") if p.is_symlink()], [])
+        self.assertEqual([p.name for p in self.host("gh").parent.iterdir() if p.name not in HOME_MOUNTS], [])
+
+    def test_starts_at_once_all_succeed_and_make_no_link_inside_your_folders(self):
+        for path in HOME_MOUNTS.values():
+            (self.home / path).mkdir(parents=True)
+        for round_ in range(3):
+            with self.subTest(round=round_):
+                for name in HOME_MOUNTS:   # a round starts from none and from a link alike
+                    if round_ == 0 and self.host(name).is_symlink():
+                        self.host(name).unlink()
+                self.start_at_once()
+
+    def test_starts_at_once_where_a_link_points_elsewhere_all_succeed(self):
+        for path in HOME_MOUNTS.values():
+            (self.home / path).mkdir(parents=True)
+        for round_ in range(5):
+            with self.subTest(round=round_):
+                host = self.checkout / ".git" / "devcontainer-host"
+                shutil.rmtree(host, ignore_errors=True)
+                host.mkdir()
+                for name in HOME_MOUNTS:
+                    (host / name).symlink_to(self.temp / "elsewhere")
+                self.start_at_once()
+
+    def test_starts_at_once_where_a_private_folder_becomes_a_link_all_succeed(self):
+        for round_ in range(5):
+            with self.subTest(round=round_):
+                shutil.rmtree(self.checkout / ".git" / "devcontainer-host", ignore_errors=True)
+                shutil.rmtree(self.home, ignore_errors=True)
+                self.home.mkdir()
+                self.start()
+                for path in HOME_MOUNTS.values():
+                    (self.home / path).mkdir(parents=True)
+                self.start_at_once()
+
+    def test_the_lock_is_gone_after_a_start_that_went_well_and_one_that_failed(self):
+        lock = self.checkout / ".git" / "devcontainer-host" / ".lock"
+        self.start()
+        self.assertFalse(lock.exists())
+        self.host("gh").rmdir()
+        self.host("gh").write_text("x", encoding="utf-8")
+        self.assertEqual(self.run_script(self.checkout).returncode, 1)
+        self.assertFalse(lock.exists())
+
+    def test_a_lock_left_by_a_start_that_died_is_taken_over(self):
+        self.start()
+        lock = self.checkout / ".git" / "devcontainer-host" / ".lock"
+        lock.mkdir()
+        (self.home / ".ssh").mkdir()
+        done = self.run_script(self.checkout)   # waits the script's own 10 seconds
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertTrue(self.host("ssh").is_symlink())
+        self.assertFalse(lock.exists())
+
+    def test_the_private_folders_are_for_you_alone(self):
+        self.start()
+        for name in HOME_MOUNTS:
+            with self.subTest(name=name):
+                self.assertEqual(self.host(name).stat().st_mode & 0o777, 0o700)
+
+    def test_a_file_in_the_way_is_said_and_refused(self):
+        self.start()
+        self.host("gh").rmdir()
+        self.host("gh").write_text("x", encoding="utf-8")
+        done = self.run_script(self.checkout)
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("in the way", done.stderr)
+
     def test_it_leaves_what_there_is_as_it_is(self):
         (self.home / ".ssh").mkdir(mode=0o750)
-        self.assertEqual(self.run_script(self.checkout).returncode, 0)
+        self.start()
         if os.name == "posix":
             self.assertEqual((self.home / ".ssh").stat().st_mode & 0o777, 0o750)
 
@@ -399,7 +589,8 @@ class InitScriptTests(unittest.TestCase):
                 done = self.run_script(self.checkout, user)
                 self.assertEqual(done.returncode, 1)
                 self.assertIn("other than root", done.stderr)
-                self.assertFalse((self.home / ".claude").exists())
+                self.assertEqual(self.home_tree(), [])
+                self.assertFalse((self.checkout / ".git" / "devcontainer-host").exists())
 
     def test_it_refuses_a_linked_worktree(self):
         linked = self.temp / "linked"
@@ -409,7 +600,9 @@ class InitScriptTests(unittest.TestCase):
         done = self.run_script(linked)
         self.assertEqual(done.returncode, 1)
         self.assertIn("main checkout", done.stderr)
-        self.assertFalse((self.home / ".claude").exists())
+        self.assertEqual(self.home_tree(), [])
+        self.assertFalse((linked / ".devcontainer").exists())
+        self.assertFalse((self.checkout / ".git" / "devcontainer-host").exists())
 
 
 if __name__ == "__main__":

@@ -716,14 +716,14 @@ host's kernel, which the container shares, and this repository does not ask you
 to raise it.
 
 Open the main checkout, not a linked worktree: `tools/repo/devcontainer_init.sh`,
-run on your computer first, refuses a worktree. It also makes the folders the
-container mounts that your computer may not have yet. Make worktrees as
+run on your computer first, refuses a worktree. It also prepares the three
+folders of your home folder the container mounts (below). Make worktrees as
 siblings of the main checkout from the container's window, as on any computer.
 The first start runs `.devcontainer/post-create.sh`, which is `setup-dev` (it installs the
 pinned bw and jq into the `.venv` volume), the leak scan's hooks and
 PSScriptAnalyzer. Run `gh auth login` in the container's
 terminal once: the GitHub CLI keeps its sign-in in `~/.config/gh`, which is
-the folder of your computer's.
+the folder of your computer's if you have one, and the container's own if not.
 
 What it mounts, and why (`.devcontainer/devcontainer.json` has the values):
 
@@ -744,22 +744,60 @@ What it mounts, and why (`.devcontainer/devcontainer.json` has the values):
   exist on your computer, where Docker runs, as well as in the container.
 - **`~/.claude`, `~/.ssh` (read only) and `~/.config/gh`**, so Claude Code's
   sign-in, settings and memory, your SSH keys and the GitHub CLI's sign-in are
-  the ones you already have. `devcontainer.json` sets `CLAUDE_CONFIG_DIR` to
+  the ones you already have. Docker refuses a mount whose source is missing, and
+  the container must not make folders in your home folder, so the mounts take
+  their source from `claude`, `ssh` and `gh` in `.git/devcontainer-host/` of the
+  checkout (inside git's own folder, so git, VS Code's search (`files.exclude`
+  covers `.git` by default) and copies of the working tree made from git (clones,
+  bundles, `git ls-files`) do not reach what the links lead to; a raw copy of
+  the folder with its `.git` would, and the editor's file watcher is told to
+  skip the links but is not verified not to follow them),
+  and mount it at the same path in the container as on your computer. At every
+  container start `devcontainer_init.sh` makes each a link to your folder where
+  your computer has it, and a private empty folder, kept between starts, where
+  it has not. Starts that overlap take turns, by a lock folder (`.lock` in
+  `.git/devcontainer-host`, removed when the start ends; one left by a start
+  that died is taken over after about 10 seconds), and a link already pointing
+  at your folder is left alone.
+  You count as a Claude Code user if your computer has `~/.claude`. If you do
+  not, the container's Claude Code starts signed out and keeps its files in the private folder (the Claude Code
+  extension is installed in the container all the same, unused), and
+  nothing is made in your home folder; the same holds for `gh` and `~/.ssh` (a
+  private `ssh` folder is empty, so the container has no keys). If you start Claude
+  Code later, or sign in to `gh` or make keys, rebuild the container ("Dev Containers:
+  Rebuild Container"): a running container keeps the folder it was started with, and
+  the start of the new one links yours; a private folder that has
+  files in it is then kept beside the link, as `claude.unlinked.<number>`, and
+  the start says so; one with none is dropped. `devcontainer.json` sets `CLAUDE_CONFIG_DIR` to
   `~/.claude` for what VS Code starts in the container (its extensions, so
   Claude Code's, and its terminals, not a shell from `docker exec`), which
   makes Claude Code keep its global settings file at
   `~/.claude/.claude.json` instead of `~/.claude.json` (shown by running
   `claude mcp add --scope user` with it set); a single-file mount of
   `~/.claude.json` could not be replaced by a rename, which is one way a file
-  gets saved. `devcontainer_init.sh` copies your `~/.claude.json` there when
-  the container has none, and never writes to yours; after that the two
+  gets saved. If you have `~/.claude`, `devcontainer_init.sh` copies your
+  `~/.claude.json` there when the container has none (the one file the script
+  writes in your home folder's tree, inside the `~/.claude` you already have),
+  and never writes to yours; after that the two
   files are separate: what a session in the container changes in its settings
   file (the folders it has trusted, say) is not seen on your computer, and
   the other way round. What Claude Code keeps in `~/.claude` itself is shared.
+  Tried on Linux: a write inside a container through a symlink used as a Docker
+  bind mount's source landed in the link's target. The script's behaviour is
+  tested in a scratch home (`tests/repo/test_devcontainer.py`); a full dev container
+  start with it has not been run.
 - **`.venv`, a volume** of the container's own: the checkout's `.venv` on your
   computer points at your computer's Python, which the container cannot run.
   The tools in a worktree find the main checkout's `.venv`, which is the
   volume in the container.
+
+**What the dev container touches on your computer**, all of it:
+`.git/devcontainer-host/` in the checkout (links or private folders, above);
+`~/.claude/.claude.json`, copied once if you have `~/.claude` and `~/.claude.json`;
+what the container writes in `~/.claude`, `~/.config/gh` (if you have them)
+and, through the mounted folder holding your checkout, every repository beside
+it; `/run/lock` and `/tmp`; and Docker, through its socket. The script makes no
+other file or folder in your home folder, and `~/.ssh` is read only.
 
 **What this gives the container.** It is not a sandbox. Docker's socket lets
 whatever runs in it start containers on your computer with any mount, and
@@ -780,7 +818,9 @@ container `.claude/settings.local.json` cannot turn it off; a session on your
 computer, which has no such file, does not load it. The container's session
 installs it (`plugin install --scope local`), and that writes in two places
 your computer shares: bw-peek's files (the marketplace's copy, the plugin cache,
-the install record) land in `~/.claude/plugins`, which the container mounts, and
+the install record) land in `~/.claude/plugins`, which the container mounts if you
+have `~/.claude` (if not, in the container's private folder, and nothing of it is on
+your computer outside the checkout), and
 the install's `enabledPlugins` entry lands in the checkout's
 `.claude/settings.local.json`, which a session on your computer would read. The
 SessionStart hook removes that entry again (the rest of the file stays, and the
