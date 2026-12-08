@@ -23,11 +23,15 @@
     {
       "text": "Where the earlier ESP8266 work lives (maintainers' private files, in the main checkout's captures/ folder):\n- The hand-written driver scripts: captures/esp8266-driver-scripts-2026-12/ (f2r-8266.sh with f2r-start.sh is the latest; x3fix-8266.sh and x3-8266.sh are earlier X3 cut runs; e8266.sh is WPA2/WPA3 own-network runs; qpc-run.sh is Tasmota's quick-power-cycle erase during an upload; upl.sh is a cut upload from inside the container). Read them for the techniques; do not commit them as they are.\n- Their results: captures/emulation/kept/, the folders whose names contain -f2r- and -x3fix- from 2026-12-02 (five runs).\n- The S20's Sonoff app for AUTOFLASH_ESP8266_EMU_APP (unpublished): captures/ewelink-offers/S20-PSA-B01-GL-3.8.2/user1.bin. Copy it to the test machine for the run, and delete the copy when done.",
       "timestamp": "2026-12-08T11:59:31Z"
+    },
+    {
+      "text": "The hand-written ESP8266 driver scripts are now attached to this issue (attachments/fw-liberator-grh/ on the beadwork branch; read one with: git show beadwork:attachments/fw-liberator-grh/f2r-8266.sh). They replace the captures/esp8266-driver-scripts-2026-12/ folder named in the earlier comment, which is gone. f2r-8266.sh with f2r-start.sh is the latest; x3fix-8266.sh and x3-8266.sh are earlier X3 cut runs; e8266.sh is WPA2/WPA3 own-network runs; qpc-run.sh is Tasmota's quick-power-cycle erase during an upload; upl.sh is a cut upload from inside the container. They hold only made-up values. Build their techniques into the harness; do not commit them as they are.",
+      "timestamp": "2026-12-08T12:35:46Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-08T11:59:31Z"
+  "updated_at": "2026-12-08T12:35:46Z"
 }
