@@ -134,8 +134,11 @@ class TypedAddressTests(unittest.TestCase):
     """An address typed in is used only once the hardware address answering
     there is one the account gives its devices."""
 
-    def check(self, address, mac):
-        with mock.patch.object(hostsys, "mac_of", return_value=mac), mock.patch.object(output, "tell"):
+    def check(self, address, mac, table=None, lan=None):
+        with mock.patch.object(hostsys, "mac_of", return_value=mac), mock.patch.object(output, "tell"), \
+             mock.patch.object(hostsys, "neighbour_table", return_value={"192.0.2.254": "aa:bb:cc:00:00:fe"}
+                               if table is None else table), \
+             mock.patch.object(hostsys, "lan_networks", return_value={"192.0.2.10": 24} if lan is None else lan):
             return account.device_at({"aa:bb:cc:12:34:56"})(address)
 
     def test_the_accounts_device_will_do(self):
@@ -151,6 +154,21 @@ class TypedAddressTests(unittest.TestCase):
         problem = self.check("192.0.2.1", None)[0]
         self.assertIn("192.0.2.1 answered, but its hardware address could not be read", problem)
         self.assertNotIn("Nothing answered", problem)
+
+    def test_one_on_another_network_is_said_to_be(self):
+        # Issue #35: a device behind another router answers a ping, but
+        # this computer never sees its hardware address.
+        problem = self.check("198.51.100.7", None)[0]
+        self.assertIn("198.51.100.7 answered from another network", problem)
+        self.assertIn("join this computer to the device's Wi-Fi network", problem)
+
+    def test_an_unreadable_neighbour_table_is_said_to_be(self):
+        problem = self.check("192.0.2.50", None, table={})[0]
+        self.assertIn("list of hardware addresses (arp) could not be read", problem)
+
+    def test_where_this_computers_networks_cannot_be_told_it_is_not_said_to_be_another(self):
+        problem = self.check("198.51.100.7", None, lan={})[0]
+        self.assertIn("its hardware address could not be read", problem)
 
 
 class AccountRecordTests(unittest.TestCase):

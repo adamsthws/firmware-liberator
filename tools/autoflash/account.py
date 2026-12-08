@@ -333,7 +333,18 @@ def device_at(macs: set[str]) -> Callable[[str], list[str]]:
         if mac:
             return [f"{address} is another device: its hardware address is not one eWeLink has for "
                     "this account's supported devices."]
-        # It answered a ping (prompts.ask_ipv4), so something is there.
+        # It answered a ping (prompts.ask_ipv4), so something is there, and
+        # this computer would have learnt its hardware address had it been
+        # on one of its own networks: the router's at least would be listed.
+        table = hostsys.neighbour_table()
+        if not table:
+            output.detail("    This computer's neighbour table (arp) gave no addresses at all.")
+            return [f"{address} answered, but this computer's list of hardware addresses (arp) could not be "
+                    "read to tell it is your device."]
+        if hostsys.on_lan(address) is False:
+            return [f"{address} answered from another network, through a router or a VPN, where its hardware "
+                    "address cannot be read: join this computer to the device's Wi-Fi network."]
+        output.detail(f"    {address} is not in this computer's neighbour table ({len(table)} addresses are).")
         return [f"{address} answered, but its hardware address could not be read to tell it is your "
                 "device: check the address."]
     return check

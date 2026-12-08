@@ -756,6 +756,17 @@ def mac_of(address: str) -> str | None:
     return neighbour_table().get(address)
 
 
+def on_lan(address: str) -> bool | None:
+    """Whether `address` is on one of this computer's own networks
+    (lan_networks), the only ones whose devices' hardware addresses it sees;
+    None where they cannot be told."""
+    lan = lan_networks()
+    if not lan:
+        return None
+    ip = ipaddress.ip_address(address)
+    return any(ip in ipaddress.ip_network(f"{own}/{prefix}", strict=False) for own, prefix in lan.items())
+
+
 # Linux and Windows ask for an address's MAC (ARP) at about 0, 1 and 2 s, then
 # give up, whether or not what set them asking is still there: a sweep read
 # sooner misses a device that did not hear the first ask - a device's Wi-Fi

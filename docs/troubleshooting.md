@@ -198,6 +198,22 @@ it found:
   or guest Wi-Fi, a different router, or a VPN. The message names the network
   the device is on.
 
+**The device's address, typed in, is not taken**
+
+The tool checks the hardware address answering at the address you type
+against those your eWeLink account gives its devices:
+
+- **"answered from another network"** - your computer reaches the device
+  through a router or a VPN, so it cannot see the device's hardware address,
+  and the conversion cannot reach the device either. Join your computer to the
+  device's Wi-Fi network: the same router, not one behind another.
+- **"its hardware address could not be read"** - something answered there but
+  is not in your computer's list of hardware addresses: check the address in
+  the eWeLink app's device info. If it is right, please open an issue with the
+  run's log.
+- **"is another device"** - the address belongs to something else, such as
+  the router.
+
 **"could not tell which device the one at ... is"**
 
 The tool acts on a device only once it knows which kind it is, as each kind

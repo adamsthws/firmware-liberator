@@ -16,6 +16,13 @@ check.
 
 ## 4.0.0
 
+- A device address you type in that answers from another network, behind
+  a router or a VPN, is now said to be one, with what to do: join your
+  computer to the device's Wi-Fi network. Before, the tool said only that its
+  hardware address could not be read, and to check the address
+  ([#35](https://github.com/adamsthws/firmware-liberator/issues/35)). Where
+  your computer's list of hardware addresses cannot be read at all, it now
+  says that instead.
 - A weak Wi-Fi signal no longer stops a run: the tool now goes on at signals
   well below the -75 dBm at which it used to stop and ask, as conversions
   have finished at much weaker ones. Only at a very weak signal does it
