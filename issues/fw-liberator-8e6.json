@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-08T19:33:49Z",
+  "description": "tests/repo/test_site.py's LlmsTxtTests already hold every device line to kinds.EVERY, listed.json and devices/status.json (name, order, page, status, firmware), so the device list cannot go stale. Two parts are still free to drift: (1) the paragraph defining each status (Supported, Testers wanted, Readout wanted, Not supported yet) is written by hand and checked against nothing: a status added to kinds.Status, or a meaning changed in devices/README.md's table, leaves it wrong; (2) the Start here / After converting / Optional links are not checked to name pages the site builds (website/checks/built.mjs checks only that llms.txt is served and its Figures). Done when: a test fails if the paragraph does not name every kinds.Status label once, in order, and a build check fails on a link in llms.txt to a firmwareliberator.com page dist/ does not have.",
+  "id": "fw-liberator-8e6",
+  "labels": [
+    "repo",
+    "website"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "llms.txt's status definitions and its page links are held by a test, as its device lines are",
+  "type": "task",
+  "updated_at": "2026-12-08T19:33:49Z"
+}
