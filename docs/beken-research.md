@@ -58,8 +58,9 @@ Four devices stay out for want of one:
 - **T6**: one unit's pins only, and its touch panel speaks a UART protocol that
   OpenBeken has no driver for
   ([saltech1's ESPHome work](https://github.com/saltech1/esphome-sonoff-t6-uart)).
-- **Orb Socket**: no published pin map. Its strings name a BL0937 meter
-  (`bl0937b`) beside the relay.
+- **Orb Socket**: no published pin map, but its pins were read from its own
+  firmware and each confirmed in the emulator: they are the S61's
+  ([how](../devices/sonoff-ws01tpf-e/research.md#its-pins-read-from-sonoffs-firmware)).
 
 The Basic Gen5, S41 and T6 firmware lacks the `uiActive` string that the S61's,
 the BASIC-1GSP's and the Orb Socket's have. A check of such a device back on Sonoff's firmware re-sends
@@ -1920,6 +1921,34 @@ findings, most of them on that emulator:
 
 The BK7238's UART transmit register is `0x0080210c`: a test image can write to it
 to show that it has booted.
+
+### Reading a device's pins from its firmware
+
+Where no one has published a device's pins, its official file's firmware
+gives the pins its board was built for, as on the
+[Orb Socket](../devices/sonoff-ws01tpf-e/research.md#how-they-were-read):
+
+- **The app as an image.** `fota_wrap.unwrap` and `rbl.unpack` take the app
+  out of the file; placed at `0x10000` of an empty image, a CPU address is an
+  offset in it, as on a dump's logical image.
+- **The GPIO layer first.** `bk_gpio_output` is found by its log string; the
+  app's own layer above it (`hal_gpio_init`, `hal_gpio_read`,
+  `hal_gpio_output`) is what every driver calls. Its callers with a constant
+  pin, and the drivers' configs they are given, give the pins.
+- **Configs in `.data`.** A driver given an address in RAM, as the button's
+  is, has its config in `.data`, which the startup copies from the app: the
+  three words the reset code's first copy loop loads (at `0x10b50` in the
+  Orb Socket's 1.0.4) give where it is in the app and where it goes in RAM.
+- **The same code in another firmware.** A run of a function's bytes found in
+  the S61's app gives its counterpart there, whose pins are proven.
+
+Each pin is then confirmed by running the firmware in the emulator on a
+rebuilt flash, on a board with the pins read
+([board.py](../tools/beken/emulator/README.md#the-devices-board-boardpy)),
+and reading which pins it drives on bekensim's control port (`outputs`) as the
+relay is switched through the stub, the button pin is held low (`gpio PIN 0`,
+then `gpio PIN -`), and the home Wi-Fi is switched off. The meter's pins are
+right when it reads the board's load.
 
 ### Rebuilding a whole dump without a serial cable
 

@@ -11,7 +11,11 @@ for you, what a run tells you, and what to do when it does not boot.
   repository: the tooling fetches what it needs at run time, by the name and
   hash it pins.
 - **Pins are never guessed.** Take them from a source that has checked them on
-  a device, and say on the device's page where they came from.
+  a device, and say on the device's page where they came from. Where there is
+  none, pins read from the device's own firmware and each confirmed by
+  running that firmware in the emulator, seen driving or reading it, are a
+  source too: its page says so, and that no device has checked them
+  ([the Orb Socket's](../devices/sonoff-ws01tpf-e/research.md#its-pins-read-from-sonoffs-firmware)).
 - **Run the tests, and add the ones the device needs.**
   `tests/autoflash/test_kinds.py` covers telling it apart from its neighbours.
   Updates need no wiring in: the weekly update builds every device's ESPHome
@@ -295,8 +299,9 @@ Read `captures/emulation/state/logs/uart.log` (`state-N` with `--instance=N`).
   offers none that passes the same checks. A whole-flash dump of the device, where there is one, has its factory data
   too; without one, the file's app runs on the S61's bootloader and settings.
 - **A pin map you can trust**, such as an OpenBeken template its author checked
-  on hardware. A device stays out without one
-  ([the candidates](#the-candidates-and-why-only-one-was-added)).
+  on hardware, or pins read from its official file's firmware and confirmed in
+  the emulator ([for every device](#for-every-device)). A device stays out
+  without one ([the candidates](#the-candidates-and-why-only-one-was-added)).
 - **A BK7238 on the 4 MB table**, the S61's (`beken-4m` in
   [layouts.py](../tools/beken/layouts.py)). The 2 MB devices, the door sensor
   among them, are another firmware family, on hold
