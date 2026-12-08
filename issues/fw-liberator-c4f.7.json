@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fw-liberator-c4f.2"
+  ],
   "blocks": [],
   "created": "2026-12-08T17:02:20Z",
   "description": "Three fixes we carry for reproducible builds would be better upstream, so our patches can go. Research each (is it already fixed, or an issue/PR open?), then draft a PR for the maintainer to read. Do NOT open anything without the maintainer's go-ahead; once opened, record it in docs/upstream-contributions.md in the same change, and add a check in tools/repo/upstream_integration/ that says when a release holds it. PR style: concise ASD-STE100-like technical English, prose where ideas connect, bullets for separate items.\n\n1. ESPHome: honour SOURCE_DATE_EPOCH for the build time (esphome/writer.py, `build_time = int(time.time())`; the patch in the ESPHome time-patch child). The reproducible-builds.org spec says a tool should take SOURCE_DATE_EPOCH when set. ESPHome already sets CONFIG_APP_REPRODUCIBLE_BUILD, so this is the one gap. Mention what reads the time (API compilation_time, version text, crash handler's foreign-build test), since a fixed time must still differ between differing builds.\n2. OpenBeken (openshwprojects/OpenBK7231T_App): __DATE__/__TIME__ make its builds differ each time; honour SOURCE_DATE_EPOCH for them in platforms/BK723x/OpenBeken.mk (and the other platforms, if the same). Compare with what the OpenBeken child does.\n3. LibreTiny (libretiny-eu/libretiny, ltchiptool): the RBL header's timestamp is the wall-clock time and its version is today's date, ignoring SOURCE_DATE_EPOCH, while its banner honours it.\n\nDepends on the children that carry each fix, so the PR matches what we use. Our earlier PRs to these projects (LibreTiny #446, #449; OpenBeken #2290, #2309-#2311; ESPHome #22163, #22797) are in docs/upstream-contributions.md.\n\nDone when: each is found already fixed (and our patch dropped), or a PR is drafted and the maintainer has said open it or not; any opened is recorded.",
@@ -15,5 +17,5 @@
   "status": "open",
   "title": "ESPHome, OpenBeken and LibreTiny are offered their reproducible-build fixes",
   "type": "research",
-  "updated_at": "2026-12-08T17:02:20Z"
+  "updated_at": "2026-12-08T17:02:21Z"
 }
