@@ -13,11 +13,15 @@
     {
       "text": "Sweep 2026-12-07: the premise is stale. Patch 0039 (the CPU at twice the clock) brought the S61 handshake to about 9 s, not 18.7 s (BekenEmulator #4, docs/upstream-contributions.md). The verdict is still worth having, at lower priority.",
       "timestamp": "2026-12-08T00:06:13Z"
+    },
+    {
+      "text": "From the design notes (decisions-overnight-2026-11-27.md): most of this was built with the Timer 5 / clock x2 work (c828a9b29, \"each TLS handshake timed in the device's seconds, its margin judged\").\n- fault_verdicts already has HANDSHAKE_WARN 12 s, HANDSHAKE_FAIL 16 s and FAIL-HANDSHAKE-SLOW, judged on the device's clock. Handshakes timed by the wall clock are noted but never judged, and ended handshakes are handled (the review's should-fixes).\n- What looks left: the handshake seconds in emulator_stats (nothing there mentions handshakes yet), and the one measurement with the relay on at boot. Narrow or close the issue after checking.",
+      "timestamp": "2026-12-08T00:48:58Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "A slow TLS handshake on bekensim is its own fault verdict",
   "type": "task",
-  "updated_at": "2026-12-08T00:06:13Z"
+  "updated_at": "2026-12-08T00:48:58Z"
 }
