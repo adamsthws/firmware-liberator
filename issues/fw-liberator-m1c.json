@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-08T00:48:57Z",
+  "description": "The ESP8266 helper is built with WRITE_LIMIT 4 KiB and small task stacks (SERVER_STACK 4096, WATCH_STACK 2560, RESTART_STACK 1536). Its heap under load has never been measured. The Beken helper check judges least free heap with 64 KiB writes in flight (HEAP_AT_LEAST, 32 KiB), but tools/espressif/emulator/esp8266/helper_check.py does not, although /info reports free heap and least free heap. The design estimate (not measured): 34.8 KB static DRAM, about 63.5 KB of heap before Wi-Fi, Wi-Fi and lwIP taking 20 to 25 KB, at least 30 KB free when idle and at least 20 KB least free during a write. Each 4 KiB step of WRITE_LIMIT costs about 8 KB (the block plus the whole=1 copy) and halves the requests. 64 KiB is impossible: only about 10.7 KB would be left. Two 4 KiB buffers in the layer (the parameter sector and the settings record) could share core_buffer, saving 8 KB, if the margin is thin. Add the heap check with Wi-Fi up, a whole 1 MB GET /flash and a plan's writes in flight, and raise WRITE_LIMIT to 8 KiB only if the least free stays above about 20 KB. A router that buffers could still run a real device short, so the run's evidence should carry the least free heap. Done when: the ESP8266 helper check fails below a stated least-free bar, the measured figure and the WRITE_LIMIT chosen are in firmware/helper/esp8266/README.md, and it is landed.",
+  "id": "fw-liberator-m1c",
+  "labels": [
+    "emulator",
+    "espressif"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "The ESP8266 helper check judges the least free heap during transfers, and WRITE_LIMIT follows it",
+  "type": "task",
+  "updated_at": "2026-12-08T00:48:57Z"
+}
