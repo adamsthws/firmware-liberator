@@ -5767,6 +5767,20 @@ class StartsTests(unittest.TestCase):
             self.assertIs(fs.device_kind(mac), kinds.SONOFF_POW_ELITE)
             self.assertEqual(fs.device_copy(public_dump.recipe("sonoff-s60", "ota0").mac), "ota0")
 
+    def test_list_for_a_kind_reads_no_record_and_makes_no_copy(self):
+        with mock.patch.object(fs.sys, "argv", ["fault_suite.py", "--kind", "sonoff-pow-elite", "list", "gate", "small"]), \
+                mock.patch("tools.espressif.emulator.public_dump.make_missing") as copy, \
+                mock.patch.object(fs.records, "read_device", side_effect=AssertionError("read a record")), \
+                mock.patch("builtins.print") as printed:
+            fs.main()
+        copy.assert_not_called()
+        self.assertTrue(printed.called)
+        for argv in (["--kind", "sonoff-s61", "list"], ["--kind", "nonsense", "list"], ["--kind", "sonoff-s60", "report"],
+                     ["--device", MAC, "--kind", "sonoff-s60", "list"]):
+            with self.subTest(argv), mock.patch.object(fs.sys, "argv", ["fault_suite.py", *argv]), \
+                    mock.patch("sys.stderr"), self.assertRaises(SystemExit):
+                fs.main()
+
     def test_the_starts_a_start_is_made_from_are_needed_too_whichever_routes_name_them(self):
         # Seen as "No device kept as ..." and a FileNotFoundError: the one past D5 is made from the stock one,
         # the one with no backup and the update's from the converted Tasmota one.

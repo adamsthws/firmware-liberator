@@ -346,7 +346,7 @@ on Unicorn (the release
 [`emulator-source-beken-d9a3772`](https://github.com/adamsthws/firmware-liberator/releases/tag/emulator-source-beken-d9a3772)),
 with ten patches of this project's, in its own image (`autoflash-beken-emu`).
 Upstream replaced it with bekensim, about four times as fast, and a
-[parity gate](../../../docs/emulator.md#the-parity-gate-beken) gave the same
+[parity gate](../../../docs/emulator.md#the-parity-gate) gave the same
 verdicts on both. Each of its patches has a counterpart in
 [bekensim's](../../bekensim/README.md#the-patches-patchespatch), which names
 the one it replaces ("Python's 0008"); the engine, its patches and why each

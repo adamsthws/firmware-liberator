@@ -26,6 +26,9 @@ does for the Espressif devices.
     fault_suite.py list quick           those of a routine run (QUICK_OUTAGES)
     fault_suite.py list openbeken       those a new OpenBeken build is checked with
                                         (docs/updating-firmware.md)
+    fault_suite.py list gate [small]    those the parity gate runs (tools/repo/fault_gate.py):
+                                        a routine run's and a cover of the rest; small, a
+                                        cover of every scenario
     fault_suite.py batch [FILE] [--first-instance N] [--no-prep]
                                         the scenarios in FILE (one id a line; every
                                         scenario without), skipping those done,
@@ -167,7 +170,7 @@ from tools.autoflash.routes.beken import images as beken_images  # noqa: E402
 from tools.beken import backup, layouts  # noqa: E402
 from tools.beken.emulator import folders  # noqa: E402
 from tools.ewelink.stub_cloud import accounts  # noqa: E402
-from tools.repo import access_point, batch_workers, cpu_load, disk_space, emulator_cap, emulator_harness, emulator_instances, emulator_stats, fault_points, fault_status, fault_verdicts, fault_yield, own_build, process_group, prune_captures, saved_starts, scenario_times  # noqa: E402
+from tools.repo import access_point, batch_workers, cpu_load, disk_space, emulator_cap, emulator_harness, emulator_instances, emulator_stats, fault_gate, fault_points, fault_status, fault_verdicts, fault_yield, own_build, process_group, prune_captures, saved_starts, scenario_times  # noqa: E402
 from tools.repo.earlier_attempts import keep_earlier  # noqa: E402
 from tools.repo.memory_pressure import MemoryWatch  # noqa: E402
 
@@ -2789,6 +2792,17 @@ def report() -> None:
         print(f"{entry.get('verdict', '-'):9} {sc['id']}{label}")
 
 
+def gate_run(kind: kinds.Kind) -> fault_gate.Run:
+    """How this suite is asked for the gate device `kind`: the S61 by default,
+    any other Beken device by its kind's key (suite_device)."""
+    return (), ({} if kind is DEVICE else {"AUTOFLASH_BEKEN_EMU_FLASH_DEVICE": kind.key})
+
+
+# The devices the parity gate runs (tools/repo/fault_gate.py): the S61, whose
+# list is the wide one. The Basic Gen5 has the same chip, so needs no sample.
+GATE = fault_gate.Declared(family=DEVICE.family, wide=DEVICE, run=gate_run)
+
+
 def main(argv: list[str]) -> int:
     command = argv[0] if argv else ""
     emulator_stats.mark("check" if command == "check" else "fault")   # its runs not taken for ones by hand
@@ -2822,11 +2836,15 @@ def main(argv: list[str]) -> int:
         return check(emulator_cap.chosen("beken", None if numbers is None else [int(n) for n in numbers],
                                                len(CHECK_WAYS), chip=DEVICE.chip))
     elif command == "list":
-        if argv[1:] not in ([], ["openbeken"], ["quick"]):
-            print("list takes openbeken or quick", file=sys.stderr)
+        if argv[1:] not in ([], ["openbeken"], ["quick"]) and argv[1:2] != ["gate"]:
+            print("list takes openbeken, quick or gate", file=sys.stderr)
             return 2
-        for i in (OPENBEKEN_CHECK if argv[1:] == ["openbeken"] else
-                  [sc["id"] for sc in scenarios(quick=argv[1:] == ["quick"])]):
+        if argv[1:2] == ["gate"]:
+            ids = [sc["id"] for sc in fault_gate.listed(GATE, STATS_DEVICE, scenarios, argv[1:])]
+        else:
+            ids = (OPENBEKEN_CHECK if argv[1:] == ["openbeken"]
+                   else [sc["id"] for sc in scenarios(quick=argv[1:] == ["quick"])])
+        for i in ids:
             print(i)
     elif command == "report":
         report()

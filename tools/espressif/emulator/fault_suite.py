@@ -13,6 +13,11 @@ device, every fault - on emulators side by side, on one machine or several
                                           what is not ready
     fault_suite.py list                   every scenario, and whether it needs the cloud
     fault_suite.py list quick             those of a routine run (QUICK_OUTAGES)
+    fault_suite.py [--kind KEY] list gate [small]
+                                          those the parity gate runs (tools/repo/fault_gate.py):
+                                          the S60's a routine run's and a cover of the rest, a
+                                          classic ESP32's a cover of its every scenario; small,
+                                          a cover of every scenario of any
     fault_suite.py spread [quick] --devices MAC MAC ... [--times-from DIR ...]
                                           each device's list, written here as
                                           <its results folder>.txt, every scenario
@@ -122,7 +127,7 @@ sys.path.insert(0, str(REPO))
 from tools.autoflash import esphome_ota, kinds, motor, output, records  # noqa: E402
 from tools.autoflash.output import CTRL_C_LOGGED  # noqa: E402
 from tools.autoflash.report import SONOFF_IDENTITY  # noqa: E402
-from tools.repo import batch_workers, cpu_load, disk_space, emulator_cap, emulator_harness, emulator_instances, emulator_stats, fault_points, fault_status, fault_verdicts, fault_yield, own_build, process_group, prune_captures, saved_starts, scenario_times  # noqa: E402
+from tools.repo import batch_workers, cpu_load, disk_space, emulator_cap, emulator_harness, emulator_instances, emulator_stats, fault_gate, fault_points, fault_status, fault_verdicts, fault_yield, own_build, process_group, prune_captures, saved_starts, scenario_times  # noqa: E402
 from tools.repo.earlier_attempts import keep_earlier  # noqa: E402
 from tools.ewelink.stub_cloud.accounts import ACCOUNTS  # noqa: E402
 from tools.repo.memory_pressure import LOW_MEMORY_KB, MemoryWatch, memory_now  # noqa: E402
@@ -359,6 +364,14 @@ def copy_to_make(mac):
     from tools.espressif.emulator import public_dump
     found = public_dump.of_mac(mac) if mac else None
     return found if found and not (records.device_dir(mac) / records.DEVICE_FILE).exists() else None
+
+
+def list_kind(key, parser):
+    """The kind `list --kind KEY` is for: an Espressif kind that is ready."""
+    kind = kinds.find(key)
+    if kind is None or kind.family != "espressif" or kind not in kinds.READY:
+        parser.error(f"--kind {key}: no ready Espressif kind of that key")
+    return kind
 
 
 def routes_for(kind):
@@ -4953,9 +4966,28 @@ def prep_update(slot=emulator_cap.holding, crew=None, only=None):
                            crew, slot=slot, recipe=recipes[start])
 
 
-def listing(quick=False):
-    for sc in scenarios(quick):
+def listing(words=()):
+    """`list`'s output: each scenario of the list `words` name ([], ["quick"], or
+    the parity gate's, ["gate"] and ["gate", "small"]) with how it is run (kind_of)."""
+    chosen = (fault_gate.listed(GATE, DEVICE, scenarios, list(words)) if words[:1] == ("gate",)
+              else scenarios(quick=words == ("quick",)))
+    for sc in chosen:
         print(sc["id"], kind_of(sc))
+
+
+def gate_run(kind):
+    """How this suite is asked for the gate device `kind`: the S60, which `list`
+    takes with no device, by default; any other by its key (--kind), so that no
+    device's record is read nor test copy made."""
+    return (() if kind is kinds.SONOFF_S60 else ("--kind", kind.key)), {}
+
+
+# The devices the parity gate runs (tools/repo/fault_gate.py): the S60, whose list
+# is the wide one, and the POW Elite, a classic ESP32 of the S60's layout, so what
+# differs between it and the S60 is the chip and the board. Every other ready
+# kind's path through the tool is one of these two chips'.
+GATE = fault_gate.Declared(family="espressif", wide=kinds.SONOFF_S60, run=gate_run,
+                           samples=(kinds.SONOFF_POW_ELITE,))
 
 
 # -- one list across devices that share it (spread) -------------------------
@@ -5162,10 +5194,13 @@ def main():
                                             "found", "share"])
     parser.add_argument("file", nargs="?", help="batch, starts: the scenario ids to run, or to make the starts "
                         "for (else all); share: those to share out; list, spread: quick, for a routine run's")
+    parser.add_argument("--kind", metavar="KEY", help="list: the kind of device to list for (kinds.py's key), in place "
+                        "of --device: no device's record is read, no test copy made")
     parser.add_argument("--devices", nargs="+", metavar="MAC",
                         help="spread: the devices whose lists to make, each scenario they share run by one")
-    parser.add_argument("workers", nargs="*", type=int,
-                        help="share: how many emulators each machine runs, one number a machine")
+    parser.add_argument("workers", nargs="*",
+                        help="share: how many emulators each machine runs, one number a machine; "
+                             "list gate: small")
     emulator_instances.add_first_instance(parser, commands="prep, prep-update, starts, batch")
     saved_starts.add_options(parser, "batch", "starts")
     parser.add_argument("--times-from", action="append", default=[], type=Path, metavar="DIR",
@@ -5175,8 +5210,9 @@ def main():
     saved_starts.check_options(parser, args)
     FIRST = args.first_instance
     if args.command == "share":
-        if not args.file or not args.workers:
+        if not args.file or not args.workers or not all(each.isdigit() for each in args.workers):
             parser.error("share needs the ids file and each machine's emulators: share all.txt 4 4 6")
+        args.workers = [int(each) for each in args.workers]
         try:
             for line in scenario_times.write_shares(args.file, args.workers, scenarios(),
                                                     suite_times(args.times_from)):
@@ -5193,16 +5229,21 @@ def main():
     if args.command in ("prep", "prep-update", "starts", "batch") and not args.device:
         parser.error("--device is needed: the backed-up device the emulators run copies of")
     MAC = args.device
-    # Without a device (list, report, found), the S60's scenarios and folders.
-    DEVICE = device_kind(MAC) if MAC else DEVICE
+    if args.kind and (MAC or args.command != "list"):
+        parser.error("--kind is for list, in place of --device")
+    # Without a device (list, report, found), the S60's scenarios and folders, or --kind's kind.
+    DEVICE = device_kind(MAC) if MAC else (list_kind(args.kind, parser) if args.kind else DEVICE)
     # Made again for the device's chip: one made on import counted the S60's (cloud_workers).
     TUNER = Tuner()
     ROUTES = routes_for(DEVICE)
     if "AUTOFLASH_EMU_SUITE_DIR" not in os.environ:
         OUT = device_out(OUT, MAC, DEVICE)
         RESULTS, LOGS = OUT / "results.jsonl", OUT / "logs"
-    if args.command in ("list", "spread") and args.file not in (None, "quick"):
-        parser.error(f"{args.command} takes only quick")
+    listed = [args.file, *args.workers] if args.file else []
+    if args.command == "spread" and args.file not in (None, "quick"):
+        parser.error("spread takes only quick")
+    if args.command == "list" and listed not in ([], ["quick"], ["gate"], ["gate", "small"]):
+        parser.error("list takes quick, gate or gate small")
     if args.command == "spread":
         if not args.devices or args.device:
             parser.error("spread takes the devices as --devices MAC MAC ..., not --device")
@@ -5212,7 +5253,7 @@ def main():
         except ValueError as exc:
             parser.error(str(exc))
         return
-    {"prep": prep, "prep-update": prep_update, "list": lambda: listing(args.file == "quick"), "report": report, "found": found,
+    {"prep": prep, "prep-update": prep_update, "list": lambda: listing(tuple(listed)), "report": report, "found": found,
      "starts": lambda: saved_starts.starts(needs(), list(scenarios()), args.file, args.again, args.check),
      "batch": lambda: batch(args.file, args.prep)}[args.command]()
 

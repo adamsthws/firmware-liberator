@@ -985,7 +985,64 @@ only to its relay switching, not to a meter seeing it.
 - **A Linux computer only.** `beken-emu.sh computer` is a Linux container; the
   Espressif emulator's [Windows](#on-windows) set-up has no Beken counterpart yet.
 
-### The parity gate (Beken)
+### The parity gate
+
+A change that should move no verdict - an emulator moving to another engine,
+a change to the suites' shared code, the run scripts or the image scripts -
+is held to it by running the same scenarios before and after, on one checkout
+each with the same number of emulators, and comparing them
+(`tools/repo/fault_compare.py`, below).
+
+**Which scenarios.** The gate's lists come from the suites' own, chosen by what
+each scenario tries, never by hand (`tools/repo/fault_gate.py`):
+
+```sh
+tools/repo/fault_gate.py lists DIR [--small]   # DIR/<family>-<kind>.txt for each gate device
+tools/repo/fault_gate.py devices [--small]     # each: its family, kind, which list, how its suite is asked
+tools/espressif/emulator/fault_suite.py list gate [small]    # one suite's own (Beken's likewise; --kind KEY for a classic ESP32)
+```
+
+- **Small** (`small`, every phase): for each gate device a cover of its every
+  scenario - the fewest that between them try each route, step, fault with
+  its length or other argument, and point (`at`): `list gate small | wc -l`
+  says how many, a small part of each list.
+- **Wide** (the bigger phases, and before a release): for each family's wide
+  device (the S60, the S61), a routine run's list (`list quick`), every
+  scenario of the end-of-run check, and a cover of what only the full list
+  has: each fault length at each step, each route and each point, so it has
+  every value the small one does. The other devices' lists are their small
+  ones. A routine run's list is most of it: `list gate | wc -l` against
+  `list quick | wc -l` says how much the rest adds.
+- **The devices**: the S60 (ESP32-C3) and the S61 (BK7238) are the wide
+  ones. The POW Elite stands for the classic ESP32: it shares the S60's
+  layout on the other chip, so what differs between them is the chip and the
+  board. Each family's suite declares its devices (`GATE`), so a new suite
+  joins the gate by declaring itself, and `tests/repo/test_fault_gate.py`
+  fails for a family of `kinds.py` that has neither a suite whose gate covers
+  each ready chip nor a reason in `fault_gate.NOT_GATED` (the ESP8266's, until its
+  fault suite exists).
+
+The first sample of a gate took "two scenarios of each fault", and so left out
+`deviceoff-600` and the end-of-run check's outages (`deviceoff-600` is in
+`list quick`, at F2 and L2). The cover takes each fault together with its
+length, so a length not tried is a value missing, and one added later is a
+value the cover must take. It is deterministic - ties go by the suite's list
+order - and the lists are made once, from the branch under test, and run on
+both sides: an id the other checkout lacks is dropped by its batch and shows as
+only on one side.
+
+**Running it.** `fault_gate.py lists`, `fault_suite.py share` to deal each
+file over the machines, then `remote_tree.py` for each machine and side (`send`,
+`devices`, `run` the batch, `fetch`: [testing.md](testing.md#the-fault-suites)).
+A batch makes the starting devices its scenarios begin from itself, before
+any scenario runs ([why](testing.md#running-it-espressif)); a classic ESP32's
+test copy is made then too, where it is missing and a run needs it, never to
+list (`list --kind KEY` reads no record, yet lists exactly what a batch of
+the kind's test copy runs, made or not: `tests/repo/test_fault_gate.py` holds
+each gate device to it). `fault_compare.py` then compares
+the two sides, and `--rerun` runs again what differs.
+
+#### The Beken gate, which ended its Python engine
 
 The Beken emulator ran on upstream's earlier, Python emulator until bekensim
 replaced it
