@@ -1,0 +1,18 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-08T00:05:53Z",
+  "description": "redact.py masks NVS Wi-Fi blobs and the stock JSON, but not the ais SDK factory and pair records (which hold Wi-Fi and a password) on a BASICR4 or MINIR4. Done when: every secret in those records is masked, with a test. Moved from the maintainers' notes (sweep of 2026-12-07).",
+  "id": "fw-liberator-sdc",
+  "labels": [
+    "emulator",
+    "espressif",
+    "security"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "Emulator logs mask an ais SDK device's own records too",
+  "type": "task",
+  "updated_at": "2026-12-08T00:05:53Z"
+}
