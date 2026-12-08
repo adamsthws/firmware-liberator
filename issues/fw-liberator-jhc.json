@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-08T19:28:16Z",
+  "description": "The reports database shows eight real S61STPB (stock 1.0.8) converted from Sonoff's firmware to OpenBeken with 3.2.0 and 3.3.0; six reported checks=failed. Every run to ESPHome, and every run from ESPHome to OpenBeken, passed. A report says only passed/failed, not which check (Relay or Release, report.check_passed), and no run log was sent in. The S61 went Supported in 4.0.0 regardless (devices/sonoff-s61/README.md#testing says six failed, not which). Next: work out from the OpenBeken check path (relay switch, release-as-installed) what a real stock-1.0.8 S61 could fail that the emulator passes; consider reporting which check failed. Done when the cause is known and fixed or explained on the S61 page.",
+  "id": "fw-liberator-jhc",
+  "labels": [
+    "beken",
+    "openbeken"
+  ],
+  "priority": 2,
+  "status": "open",
+  "title": "[RESEARCH] Why six real S61 runs from Sonoff's firmware to OpenBeken reported a failed end-of-run check",
+  "type": "task",
+  "updated_at": "2026-12-08T19:28:16Z"
+}
