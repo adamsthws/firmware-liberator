@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fw-liberator-c4f.1"
+  ],
   "blocks": [],
   "created": "2026-12-08T17:02:19Z",
   "description": "Part of the reproducible-builds epic (read it first). OpenBeken builds (S61, BASIC-1GS, readout: OPENBEKEN_BUILDS in tools/repo/update_firmware.py ~line 170-210) are not reproducible. Three causes, all found 2026-12-03 on 1.18.320-3:\n\n1. __DATE__ and __TIME__ in the firmware (plus 2-byte code spots that follow from them). Fix proven: fixed values for both in CCFLAGS in platforms/BK723x/OpenBeken.mk, derived from the build's epoch (e.g. `-D__DATE__='\"...\"' -D__TIME__='\"...\"'` computed with `date -u -d @$SOURCE_DATE_EPOCH` in the format the compiler writes, \"Mmm dd yyyy\" and \"hh:mm:ss\"), gave plaintext firmware identical to the published image. Add it as a patch in tools/beken/openbeken/ beside the existing two (OPENBEKEN_PATCHES), or pass it from the build command if OpenBeken.mk takes extra CCFLAGS from the environment; prefer whichever needs no patch. GCC warns on redefining builtin macros (-Wbuiltin-macro-redefined): silence that one warning only.\n2. The base image: tools/beken/openbeken/build.Dockerfile's FROM is a tag; pin it by digest (the published build recorded ubuntu@sha256:562111..., today's ubuntu:24.04 is 168a88...).\n3. The packages: its apt-get install has no versions. Pin them, e.g. with snapshot.ubuntu.com at a fixed date, or exact versions; choose the one the weekly update can move forward simply.\n4. The packing header's timestamp: rewrite it from the epoch with the shared RBL-header helper the S61 child makes.\n\nThe Dockerfile, the patch and the pins are build inputs: make sure inputs_sha256 covers them. Then rebuild the published OpenBeken builds and compare with artifacts/.\n\nOverlap: fw-liberator-wcv (P0) moves OpenBeken to 1.18.323 and deletes the two 4 MB patches. Do this after wcv lands, so the date-macro patch is made against the new pin and the rebuild check runs once.\n\nDone when: two OpenBeken builds of each device from fresh folders give the same sha256, the base image and packages are pinned, and the repo tests pass.",
@@ -14,5 +16,5 @@
   "status": "open",
   "title": "OpenBeken builds pin their date macros, base image and packages",
   "type": "task",
-  "updated_at": "2026-12-08T17:02:19Z"
+  "updated_at": "2026-12-08T17:02:20Z"
 }
