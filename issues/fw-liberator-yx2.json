@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-08T00:05:54Z",
+  "description": "A real BASIC-1GS on stock 1.0.0 took the interim firmware but never answered on Wi-Fi, twice; 1.0.4 works in the emulator. Done when: the cause is known, or the route refuses 1.0.0 with a reason. Moved from the maintainers' notes (sweep of 2026-12-07).",
+  "id": "fw-liberator-yx2",
+  "labels": [
+    "beken"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "Find why a BASIC-1GS on stock 1.0.0 never answered on the interim firmware",
+  "type": "research",
+  "updated_at": "2026-12-08T00:05:54Z"
+}
