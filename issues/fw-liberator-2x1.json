@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-08T00:05:54Z",
+  "description": "Devices have been found by the eWeLink record's MAC since 913f45d17, proven in the emulator only (`--no-lan-control`). Ask before touching a real device. Done when: a real device runs with LAN Control off (or real reports show it did), recorded in docs/testing.md. Moved from the maintainers' notes (sweep of 2026-12-07).",
+  "id": "fw-liberator-2x1",
+  "labels": [
+    "espressif",
+    "ewelink"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "A real S60 with LAN Control off is found by its account MAC and converted",
+  "type": "task",
+  "updated_at": "2026-12-08T00:05:54Z"
+}
