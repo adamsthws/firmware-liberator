@@ -15,11 +15,15 @@
     {
       "text": "From the design notes (esp8266-helper-study-2026-11-26.md), for a bad-image scenario at B2: Sonoff's 3.8.2 updater, read from its binary, reads the written slot back sector by sector, hashes it and compares the lower-case hex SHA-256 with the command's digest (strcmp). On a mismatch it sets its state to verify, sends error code 0x199, and does not switch slots. Whether anything else follows is unproven, so a spoilt-digest or spoilt-image scenario at B2 settles it; the expected verdict is Sonoff's firmware, still running. Each chunk it fetches must be at most 0x1000 bytes and answered 206 with a Content-Range total of at most 0x73000.",
       "timestamp": "2026-12-08T00:48:33Z"
+    },
+    {
+      "text": "From the design notes (esp8266-emulator-design-2026-11-26.md): two parts of the original ESP8266 suite design not in the issue or the repo yet.\n- The brick window as its own verdict: cuts in the one irreducible window (sector 0 erased or half written, per the cut table in docs/espressif-research.md) were meant to end with a known verdict naming that window (proposed BRICKED-EXPECTED), not a FAIL or BRICK, so the window's size is measured by the suite, not guessed. Every other write cut must end on Sonoff's firmware or on the installer and finish (the shared verdict). fault_verdicts has no such verdict today.\n- Cut kinds per write: bekensim's cut-at can stop power before an operation (sector untouched), after the erase and before the program (sector all FF), or mid-program (a page half written); the flash file is then exactly what a real cut leaves. One scenario per write in the plan (each boot-parameter sector write and the flag flip, the clear of 0x1000, app blocks, the first sector at 0x1000, sector 0's erase and each of its pages, and the same on the way back to Sonoff) is the full form; derive the addresses from routes/esp8266/images.py as the issue says. Timed percentage cuts still apply through the control port's power command, so the shared outage and router-off scenarios carry over unchanged.",
+      "timestamp": "2026-12-08T00:48:58Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-08T00:48:33Z"
+  "updated_at": "2026-12-08T00:48:58Z"
 }
