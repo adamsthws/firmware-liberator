@@ -10,9 +10,10 @@
     "emulator",
     "espressif"
   ],
+  "parent": "fw-liberator-n4q",
   "priority": 2,
   "status": "open",
   "title": "Both fault suites judge the meter by the run record's kind",
   "type": "task",
-  "updated_at": "2026-12-07T23:48:42Z"
+  "updated_at": "2026-12-08T00:06:12Z"
 }
