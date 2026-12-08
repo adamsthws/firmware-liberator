@@ -10,9 +10,15 @@
     "emulator",
     "espressif"
   ],
+  "comments": [
+    {
+      "text": "From the design notes (beken-emulator-move-design-2026-11-26.md): why the polled apply cut drifts, and the address to use:\n- ApplyCut polls the bootloader's OTA Write: N% line every 0.2 s. With bekensim's faster CPU a short apply can pass 10% before it looks, so the cut lands late (the suite records the share it actually fired at, so compare those shares before and after).\n- The planned replacement was cut-at program:ADDRESS at the app partition's start (0x11000) plus the wanted share. Note (inference, not checked): the bootloader writes the app partition CRC-striped (32 data bytes then a CRC-16), so the share should be of the physical extent the image takes, not of the RBL's logical size.\n- The note meant the change to apply to both engines at once, as this issue does.",
+      "timestamp": "2026-12-08T00:48:32Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "Apply-cut faults land at an exact flash address on both engines",
   "type": "feature",
-  "updated_at": "2026-12-08T00:05:51Z"
+  "updated_at": "2026-12-08T00:48:32Z"
 }
