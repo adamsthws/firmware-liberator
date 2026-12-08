@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-08T20:26:07Z",
+  "description": "First-stage readout: SN-BK7238-WS01-01 1.0.4, BK7238. Not yet listed (see the listing task). As the Basic Gen5 was added: its official update file on a flash rebuilt from the S61's dump, booted in bekensim. Done when: it boots there and a kind follows with readout-wanted, or the reason it cannot is on its page.",
+  "id": "fw-liberator-xq7.24",
+  "labels": [
+    "beken"
+  ],
+  "parent": "fw-liberator-xq7",
+  "priority": 3,
+  "status": "open",
+  "title": "[RESEARCH] WS01TPF-E: does its BK7238 update run on the S61's flash, as the Basic Gen5's did",
+  "type": "research",
+  "updated_at": "2026-12-08T20:26:07Z"
+}
