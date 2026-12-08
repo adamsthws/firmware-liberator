@@ -6,7 +6,7 @@
 
 ## Where it stops
 
-Not worked on yet ([what that means for a listed device](../README.md#devices-listed-without-a-kind)). It is reported locked (secure boot and flash encryption), so this tool's route is not expected to work ([locked devices](../../docs/espressif-research.md#locked-devices)).
+Not worked on yet ([what that means for a listed device](../README.md#devices-listed-without-a-kind)). It is locked: reported so (secure boot and flash encryption), and its own update file, 1.2.0, is signed for secure boot, so it takes only Sonoff's signed images and this tool's route cannot work ([how that shows](../../docs/espressif-research.md#locked-devices)).
 
 ## The device
 

@@ -36,7 +36,12 @@ kind in the tool can let the eWeLink product model decide which it is.
 Reported locked, with secure boot and flash encryption, are the
 [MINIR4M](https://www.elektroda.com/news/news4160452.html), the M5's Matter
 versions ([M5-3C-80W](https://www.elektroda.com/rtvforum/topic4125389.html),
-whose public dump is encrypted and so unusable) and the MINI-D.
+whose public dump is encrypted and so unusable) and the MINI-D. The MINIR4M's
+update file (1.2.0) and the MINI-2GS's (1.1.2) are each signed for secure
+boot: the app image ends in a 4 KB signature block (`E7 02`, ESP-IDF's secure
+boot v2), so the device takes only images Sonoff signed. No update of a device
+this tool converts has one (the BASICR4's, MINIR4's, POW Elite's, Dual
+R3's and M5's were looked at).
 
 Matter is not itself the lock (the S61 carries a full Matter stack, and its
 updater checks integrity only): Espressif's secure boot on an ESP32 Matter
@@ -45,6 +50,7 @@ build is, and any of these shows it before anything is written:
 - the partition labels `esp_secure_cert`, `nvs_matter` or `fctry`, though not
   alone: a BASICR4 has all three, unused, and is not locked (the bridge ran on
   it and read its flash out in the clear);
+- a signature block after the app image in its update file, as above;
 - `secure boot v2` or `flash encryption is enabled` in a serial boot log;
 - `Download mode is disabled` with GPIO0 held low;
 - a dump with no readable partition table.
