@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-08T17:31:40Z",
+  "description": "Why: on 2026-12-04 to 2026-12-08, builder and gate agents hit Sonnet/Opus 5-hour and weekly usage limits mid-run several times (the Phase A parity gate, the gate blind-spots build). Each stop cost hours: the agent waited on its runs in the foreground, so the runs' collection, comparison and cleanup stopped with it, and on resuming it had to work out which runs on which test machine had finished. A limit should pause only the reading of results, never the emulator runs themselves.\n\nWhat exists today (reuse it, do not rebuild):\n- tools/repo/remote_tree.py HOST run NAME [--emulators N --family F] --detach -- COMMAND: started apart from the ssh connection (losing it stops nothing); output in ~/autoflash-trees/NAME.runs/WHEN-PID.log, its exit status in that log's .exit file when it ends.\n- tools/repo/wait_until.py --timeout S exists ~/autoflash-trees/NAME.runs/WHEN-PID.log.exit (over ssh) to wait for one; remote_tree.py stop / fetch / remove to end, collect and clean up; fault_compare.py (with --rerun) to compare a gate's before/after.\n- Gap: nothing lists a tree's runs and their state, so whoever picks a run up must already know the WHEN-PID file name, and nothing records which runs an agent left on which machine.\n\nTo build:\n1. remote_tree.py HOST runs NAME (or status): each run started in the tree, with its command line, start time, log path, and state: running (with its process group alive), ended with exit N, or gone without an exit file (killed / machine restarted). Machine-readable with --json, so a script or agent can wait on all of them. Optionally remote_tree.py HOST wait NAME [--timeout S]: until every run of the tree has ended, through wait_until's exists, returning their exit codes.\n2. The practice, written where agents read it (docs/testing.md 'Waiting for a run on another machine', and the agent-brief guidance in AGENTS.md or CONTRIBUTING.md): any run longer than a few minutes (gate halves, proof runs, full lists, the unit suite on a test machine if long) is started with --detach; the agent then waits with wait_until (a bounded --timeout, looped), never by holding the run in the foreground. The session that started the agent records on the bw issue, as the run starts, the host, tree name and run log, so a fresh or resumed agent goes straight to runs/fetch/fault_compare.\n3. Same behaviour for both families' suites and the attended runs (they all go through remote_tree run), and on every test machine.\n\nDone when: the runs sub-command (and wait, if built) has unit tests including the 'gone without an exit file' and 'still running' states (each shown failing when broken); the docs say how to start, find and collect a detached run; a demonstration: a batch started detached, the starting shell ended, the batch found and its results fetched and compared by a fresh process; landed on main.",
+  "id": "fw-liberator-d82",
+  "labels": [
+    "emulator",
+    "repo"
+  ],
+  "priority": 2,
+  "status": "open",
+  "title": "Long emulator runs carry on when the agent that started them stops, and a fresh agent picks up their results",
+  "type": "feature",
+  "updated_at": "2026-12-08T17:31:40Z"
+}
