@@ -12,9 +12,15 @@
     "repo"
   ],
   "parent": "fw-liberator-xq7",
+  "comments": [
+    {
+      "text": "Landed 2026-12-08: 22f3e3420 (the four listings: 4CH Pro R2, MINI ONE PM (MINI-1GSP, MINI-1GSP-TEST), SNZB-01P, Orb Socket (WS01TPF-E); the MINI ONE PM's update-file finding in docs/espressif-research.md, the Orb Socket's in docs/beken-research.md) and 48b541fd1 (one SIGHTINGS query in listed_devices.py, written into report-schema.json; the nightly alert names a model the first night it counts, and readouts.py unlisted gives the standing list, exit 3 when any; a model counts from two readout senders, two confirmed addresses, or one readout that passed review; reports and /wanted asks are listed as places but never make a model count, as their device hash is the client's). Two review rounds, none serious left; unit suite 7581 OK, website 471 pass, lint clean. Follow-up idea not filed: vouched_models as a fourth sound route.",
+      "timestamp": "2026-12-08T22:25:06Z"
+    }
+  ],
   "priority": 2,
   "status": "in_progress",
   "title": "Products that readouts show are listed: WS01TPF-E, MINI-1GSP, SNZB-01P and 4CHPROR2",
   "type": "task",
-  "updated_at": "2026-12-08T21:13:17Z"
+  "updated_at": "2026-12-08T22:25:06Z"
 }
