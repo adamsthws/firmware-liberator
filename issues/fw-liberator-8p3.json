@@ -1,0 +1,18 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-08T00:05:50Z",
+  "description": "OFFERED_SEND has been \"links\" since 3.2.0, but no run has shown the deployed API fetching and keeping a real S60's or S61's offered link. No Beken device's link shape has ever been seen, so Beken always sends files. Done when: a real S60 and a real S61 offer are fetched and kept by the live API, and the Beken link shape is recorded (with `offered_firmware.LINK_PATH` adjusted if it differs). Moved from the maintainers' notes (sweep of 2026-12-07).",
+  "id": "fw-liberator-8p3",
+  "labels": [
+    "beken",
+    "ewelink",
+    "website"
+  ],
+  "priority": 2,
+  "status": "open",
+  "title": "A real device's eWeLink offer is seen fetched by the live API, and a Beken link's shape is known",
+  "type": "task",
+  "updated_at": "2026-12-08T00:05:50Z"
+}
