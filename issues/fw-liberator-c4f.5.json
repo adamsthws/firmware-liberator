@@ -1,0 +1,19 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-08T17:02:19Z",
+  "description": "Part of the reproducible-builds epic (read it first). Once the ESPHome, S61 and OpenBeken children land, add `python3 tools/repo/update_firmware.py reproduce`: it rebuilds every pinned build (every ESPHome image, both Dual R3 configs, the S61's, every OpenBeken build, and the four bridges) from the release tag it was published at, with its recorded epoch and base-image digest, in fresh folders, and compares each sha256 with artifacts/firmware.json and artifacts/SHA256SUMS. It prints one line per build (match, or which bytes differ: offset ranges, as `cmp -l` grouped), and exits non-zero on any mismatch.\n\n- Builds already reproducible (the bridges) are rebuilt the same way: there is already a manual \"To check a bridge yourself\" recipe in docs/updating-firmware.md; reproduce replaces the need for it, keep the recipe as the by-hand version.\n- It runs once per release in the release workflow (.github/workflows/release.yml), next to the inputs gate, not on every push: about 3 minutes a build, so 30-40 minutes. The cheap `inputs` check stays on every commit and pre-push. Check the runner's disk (ESP-IDF downloads, a gigabyte or so) and whether builds can run in parallel there.\n- A build published before this work (no recorded epoch) is reported as \"not reproducible: built before epochs were recorded\", not as a failure, until rebuilt. fw-liberator-nb8 rebuilds the stale ones before 4.0.0.\n- Share the build calls with the publishing path; reproduce must build exactly as publishing does, not a copy of it.\n\nDocs: docs/updating-firmware.md says what reproduce checks and when it runs. Tests: unit tests with the docker calls stubbed (match, mismatch, no epoch).\n\nDone when: reproduce passes for every pinned build locally, the release workflow runs it, and the repo tests pass.",
+  "id": "fw-liberator-c4f.5",
+  "labels": [
+    "esphome",
+    "openbeken",
+    "repo"
+  ],
+  "parent": "fw-liberator-c4f",
+  "priority": 2,
+  "status": "open",
+  "title": "update_firmware.py reproduce rebuilds every pinned build from its tag and the release workflow runs it",
+  "type": "feature",
+  "updated_at": "2026-12-08T17:02:19Z"
+}
