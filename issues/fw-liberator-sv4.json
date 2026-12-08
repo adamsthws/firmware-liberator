@@ -15,6 +15,10 @@
     {
       "text": "From the design notes (decisions-overnight-2026-11-27.md): decisions already made, not to be reopened without new evidence.\n- The maintainer decided on 2026-11-30: mixed WPA2/WPA3 networks stay allowed for the S61 finals (the SAE dependency is documented as unproven), and the BK7238 finals count as joining PMF-required networks (from the binaries and the emulator). If the real test shows SAE failing, the table entry for mixed is what changes.\n- Pass is a DHCP lease and a reachable device on each final.",
       "timestamp": "2026-12-08T00:48:59Z"
+    },
+    {
+      "text": "From the design notes (decisions-for-user-2026-11-26.md): a rejected option.\n- Refusing networks that offer only GCMP or CCMP-256 pairwise ciphers was considered and not built: LibreTiny cannot report ciphers, there is no evidence of the problem on ESP32, and GCMP-only networks are rare on 2.4 GHz. Note the router's cipher in the real test in case it matters.",
+      "timestamp": "2026-12-08T00:48:59Z"
     }
   ],
   "priority": 3,
