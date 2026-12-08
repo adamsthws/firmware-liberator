@@ -18,11 +18,15 @@
     {
       "text": "From the design notes (decisions-overnight-2026-11-27.md):\n- 0008 (esp8266_boot), 0009 (esp8266_tasmota) and 0010 (esp8266_esphome) are unreleased too, and 0008 and 0010 were edited in place on the grounds that they had never been deployed. All of 0007-0010 go before a 4.0.0 tool sends the WPA3 refusal count and the ESP8266 report fields.\n- The bekensim image (autoflash-bekensim-emu) is first published by the image workflow on the push. Check that it ran and that its tag matches image.sh tag.",
       "timestamp": "2026-12-08T00:48:59Z"
+    },
+    {
+      "text": "Related: fw-liberator-c4f (reproducible builds). If c4f.1-c4f.3 land before the stale ESPHome builds are rebuilt, the rebuilt images are reproducible and record their epoch, so reproduce (c4f.5) can check them; rebuilt earlier, they need rebuilding again for that. Not a blocker: the maintainer decides the order. The stale list as of 2026-12-03 (update_firmware.py inputs): S60, POW Elite, POWCT, Dual R3 (both configs), S61, Basic Gen5, TH Elite and S20 (both without a fingerprint yet); no bridges. The #29 meter-rate commits to fold together are 7a2a25333, d5cc0674c, 3d7d99553, 5a3e68934, 93decd8d4, 34297af2b and 966018a0f (squash into the first).",
+      "timestamp": "2026-12-08T17:02:33Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "Main is ready to push as 4.0.0: stale builds rebuilt, fixups folded, the API deployed first",
   "type": "task",
-  "updated_at": "2026-12-08T00:48:59Z"
+  "updated_at": "2026-12-08T17:02:33Z"
 }
