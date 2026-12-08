@@ -1,0 +1,19 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-08T00:05:51Z",
+  "description": "The S20's routes are proven only in the emulator. Its status is \"Readout wanted\", and conversion is refused. Still to do: real-device tests (fw-liberator-qak) checking layout, stores, seal, boot.bin, enhanced mode, cache and real beacons; a conversion each way; one real eWeLink-cloud run; then the status, device page and CHANGELOG. Done when: the S20 is listed Supported. Moved from the maintainers' notes (sweep of 2026-12-07).",
+  "id": "fw-liberator-i1t",
+  "labels": [
+    "esphome",
+    "espressif",
+    "ewelink",
+    "tasmota"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "The Sonoff S20 is Supported",
+  "type": "epic",
+  "updated_at": "2026-12-08T00:05:51Z"
+}
