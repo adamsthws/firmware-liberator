@@ -9,9 +9,10 @@
     "emulator",
     "repo"
   ],
+  "parent": "fw-liberator-n4q",
   "priority": 2,
   "status": "open",
   "title": "The older emulator paths fail the same way the fault suites now do",
   "type": "task",
-  "updated_at": "2026-12-07T23:24:35Z"
+  "updated_at": "2026-12-08T00:06:12Z"
 }
