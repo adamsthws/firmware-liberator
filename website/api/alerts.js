@@ -28,7 +28,10 @@
 // fall back to user1), first reported so yesterday: one to try in the
 // emulator next. And each way ESP8266 runs took official Tasmota
 // through lite, first reported yesterday: a full build outgrowing the
-// installer's high link before every run goes that way.
+// installer's high link before every run goes that way. And each product
+// model the project has no page for (report-schema.json's knownProducts),
+// first counted as seen yesterday in readouts, reports, addresses' devices or
+// devices asked of: it wants listing.
 import { read } from "./counters.js";
 import { DOWNLOADS_STALE_NIGHTS, TOKEN_FIX } from "./downloads.js";
 import { SUPPRESSED, failedOn, sendMail } from "./mail.js";
@@ -44,6 +47,8 @@ const megabytes = (bytes) => `${Math.round(bytes / 1024 / 1024)} MB`;
 const daysBetween = (from, to) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY);
 // Offers named in that line at most.
 const OFFERS_NAMED = 5;
+// Product models named in that line at most.
+export const PRODUCTS_NAMED = 10;
 
 // What to say, as lines: [] when all is well. `limits` as index.js gives
 // them (its scheduled()): DAILY_COUNT, DAILY_BYTES, TOTAL_BYTES, NOTIFY_DAILY,
@@ -137,7 +142,51 @@ export async function alertLines(db, today, limits) {
   lines.push(...await wifiSecurityRefusalLines(db, yesterday));
   lines.push(...await bootLeftLines(db, yesterday));
   lines.push(...await viaLiteLines(db, yesterday));
+  lines.push(...await unlistedProductLines(db, yesterday));
   return lines;
+}
+
+// Whether a product model is one the project knows: a kind's pattern matches
+// it whole, or it is a name listed (tools/repo/listed_devices.py unlisted,
+// which this agrees with), taken as the kinds' patterns are written: trimmed,
+// upper case.
+const KNOWN_PATTERNS = schema.knownProducts.patterns.map((pattern) => new RegExp(`^(?:${pattern})$`));
+const KNOWN_NAMES = new Set(schema.knownProducts.names);
+export const isKnownProduct = (model) => {
+  const product = model.trim().toUpperCase();
+  return KNOWN_NAMES.has(product) || KNOWN_PATTERNS.some((pattern) => pattern.test(product));
+};
+
+// The product models that first counted as seen `yesterday` - two readouts'
+// senders or two addresses showed it, or a readout of it passed review
+// (tools/repo/listed_devices.py SIGHTINGS, which report-schema.json carries;
+// reports and devices asked of are only places it was seen) - that the
+// project has no page for. Both runs read the rows as they are tonight, so a
+// change made after its day is dated to the row's day, and some models are
+// never told: a lone readout approved after the day it came in counts from
+// that day in both runs. A model that stops counting and counts again later
+// is told again: its rows went (a readout pending review after PENDING_DAYS,
+// an address's devices on /forget) or the readouts it counted by were
+// rejected. readouts.py unlisted lists every one still without a page,
+// whenever it counted. Each name is held to MODEL or STOCK_MODEL (index.js)
+// where it comes in, so none carries other text into the email.
+async function unlistedProductLines(db, yesterday) {
+  const sightings = schema.knownProducts.sightings;
+  const before = new Set((await db.prepare(sightings).bind(dayBefore(yesterday)).all()).results
+    .map((row) => row.model));
+  const { results } = await db.prepare(sightings).bind(yesterday).all();
+  const unlisted = results.filter((row) => !before.has(row.model) && !isKnownProduct(row.model));
+  if (!unlisted.length) {
+    return [];
+  }
+  const named = unlisted.slice(0, PRODUCTS_NAMED).map((row) => {
+    const stock = (row.stock_models ?? "").split(",").filter((model) => model && model !== "-").sort();
+    return `${row.model}${stock.length ? ` (${stock.join(", ")})` : ""}`;
+  });
+  return [`${unlisted.length === 1 ? "A product model" : `${unlisted.length} product models`} the project has no `
+    + `page for ${unlisted.length === 1 ? "was" : "were"} first counted as seen on ${yesterday}: ${named.join(", ")}`
+    + `${unlisted.length > PRODUCTS_NAMED ? ", and more" : ""}. Run python3 tools/repo/readouts.py unlisted for `
+    + "every one still without, and list each (devices/README.md, Devices listed without a kind)."];
 }
 
 // Each reason an ESP8266 run took official Tasmota through lite

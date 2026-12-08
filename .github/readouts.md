@@ -424,6 +424,21 @@ with that readout's object.
   (`update_firmware.py esp32 tables --table-from KEY=flash.bin`), never one
   built again from `facts`' Partition lines, and its `Seen` in
   `tools/espressif/layouts.py` records that hash: check the two are equal.
+- **A product model with no page.** Each product model seen that no kind
+  and no entry of `devices/listed.json` knows wants a page
+  (`listed_devices.unlisted`). It counts as seen once two readouts' senders
+  or two addresses show it, or a readout of it passed review; reports and
+  devices asked of never make it count, as their device is a hash the sender
+  chooses (`SIGHTINGS` in `tools/repo/listed_devices.py`). The nightly email
+  names each the night after it first counts, though not every one
+  ([how](../website/README.md#a-product-model-with-no-page)), and
+  `readouts.py unlisted` lists every one still without, with its firmware
+  models, where it was seen and the first day, exiting 3 (`UNLISTED_FOUND`)
+  while there is any. List each
+  ([devices/README.md](../devices/README.md#devices-listed-without-a-kind)), or
+  add a name that is no product's to `NOT_PRODUCTS`, or one a kind's page
+  names, found by its firmware model, to `ON_KIND_PAGES`; the command then
+  lists none.
 - **Once a device is supported**, add its product model to `ENOUGH` in the
   API's `wrangler.jsonc`, so no more of it are taken. Its readouts stay.
 - **Making room**, should the store fill (the nightly alert and the usage

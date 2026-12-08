@@ -388,6 +388,33 @@ python3 tools/repo/database.py "SELECT esp8266_esphome_route, esp8266_esphome_ro
   WHERE esp8266_esphome_room IS NOT NULL AND tag = 'user' GROUP BY 1, 2 ORDER BY runs DESC"
 ```
 
+### A product model with no page
+
+Every product model seen should have a page: a kind's, or one listed in
+`devices/listed.json`. Anyone can send any name, so a product model counts
+as seen only once two readouts' senders or two addresses show it, or a
+readout of it passed review (`SIGHTINGS` in `tools/repo/listed_devices.py`
+says where it is looked for and how). Reports and devices asked of are
+listed among the places it was seen, but never make it count: their device
+is a hash the sender chooses. The nightly email names each product model
+that first counted as seen the day before and that neither a kind nor a
+listed device knows (`knownProducts` in `api/report-schema.json`, which
+`tools/repo/report_schema.py` writes from `tools/repo/listed_devices.py`,
+the query included), with its firmware models (`api/alerts.js`). It reads
+the rows as they are that night, so a change made after a row's day counts
+from that day: a lone readout approved after the day it came in is never
+named. A model that stops counting and counts again later is named again:
+its rows were deleted (a readout pending review, after `PENDING_DAYS`; an
+address's devices, on `/forget`), or the readouts it counted by were
+rejected. `python3 tools/repo/readouts.py unlisted` lists every one still
+without a page, whenever it counted
+([.github/readouts.md](../.github/readouts.md)). Each night the email runs the
+query twice, as of yesterday and the day before, and each run reads every
+row of the tables it looks in, as the email's other checks read theirs:
+reports are kept for good, so its cost grows with them.
+Listing a device changes what `report_schema.py` writes: run it again, or
+its test fails.
+
 ### Adding a Worker
 
 The deploy token can only be given a Worker that already exists, so a new

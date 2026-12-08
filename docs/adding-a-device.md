@@ -47,6 +47,9 @@ for you, what a run tells you, and what to do when it does not boot.
   `not-supported`. Adding its kind (the step that adds the kind, in the steps for an
   [Espressif](#the-steps-espressif) or a [Beken](#the-steps-beken) device) is
   what takes it out of that file; `tests/repo/test_listed_devices.py` fails on a device in both.
+  Listing one, or taking its entry out, changes the product models the
+  maintainer's nightly email knows: run `tools/repo/report_schema.py` again,
+  or `tests/repo/test_report_schema.py` fails.
 
 ### Its status
 

@@ -347,3 +347,119 @@ class ReviewTests(unittest.TestCase):
         code, _, err, _ = self.run_with(["reject", "2026-11-09-000000000000"], lambda body: [])
         self.assertEqual(code, 1)
         self.assertIn("no readout 2026-11-09-000000000000", err)
+
+
+class UnlistedTests(unittest.TestCase):
+    """The product models seen that have no page, read from a database made
+    from the API's own migrations."""
+
+    def setUp(self):
+        import sqlite3
+        self.db = sqlite3.connect(":memory:")
+        self.db.row_factory = sqlite3.Row
+        self.rows = 0
+        self.addCleanup(self.db.close)
+        for name in cs.migration_files():
+            self.db.executescript((cs.MIGRATIONS / name).read_text(encoding="utf-8"))
+
+    def seen(self, place, model, day="2026-11-09", by=None, tag="user", quarantined=0, review="pending"):
+        """A row of `model` in one place the API keeps a product model, from
+        the sender `by` (a new one unless given)."""
+        self.rows += 1
+        n = self.rows
+        by = by or f"by{n}"
+        if place == "readouts":
+            self.db.execute("INSERT INTO readouts (id, key, stage, sender, fingerprint, bytes, object, received, review) "
+                            "VALUES (?, ?, 'first', ?, 'f', 1, 'x', ?, ?)",
+                            (f"r{n}", f"{model}|SN-{model}-01|1.0.0", by, f"{day}T10:00:00Z", review))
+        elif place in ("reports", "readout_reports"):
+            columns = [row[1] for row in self.db.execute(f"PRAGMA table_info({place})") if row[3] and row[4] is None]
+            values = {column: "x" for column in columns} | {"id": f"p{n}", "day": day, "tag": tag}
+            self.db.execute(f"INSERT INTO {place} ({', '.join([*values, 'model', 'quarantined', 'device_hash'])}) "
+                            f"VALUES ({', '.join('?' * (len(values) + 3))})", [*values.values(), model, quarantined, by])
+            if place == "readout_reports":
+                self.db.execute("UPDATE readout_reports SET stock_model = ? WHERE id = ?", (f"SN-{model}-02", f"p{n}"))
+        elif place == "subscriber_devices":
+            self.db.execute("INSERT INTO subscriber_devices (who, model, stock_model, first_seen, last_seen) "
+                            "VALUES (?, ?, ?, ?, ?)", (by, model, f"SN-{model}-03", f"{day}T08:00:00Z", day))
+        else:
+            self.db.execute("INSERT INTO wanted_devices (device_hash, model, first_day, last_day, asks) "
+                            "VALUES (?, ?, ?, ?, 1)", (by, model, day, day))
+
+    def seen_by_two(self, place, model, **more):
+        self.seen(place, model, **more)
+        self.seen(place, model, **more)
+
+    def run_it(self):
+        def query(sql, params=None):
+            return [dict(row) for row in self.db.execute(sql, params or [])]
+        out = io.StringIO()
+        with mock.patch.object(readouts, "query", query), redirect_stdout(out):
+            code = readouts.main(["unlisted"])
+        return code, out.getvalue().splitlines()
+
+    PLACES = ("readouts", "reports", "readout_reports", "subscriber_devices", "wanted_devices")
+    # Where a sender names its own device by a hash it chooses: never enough.
+    CHOSEN = ("reports", "readout_reports", "wanted_devices")
+    NONE = "0 product models with no page (devices/README.md, Devices listed without a kind)"
+
+    def test_each_place_a_product_model_is_kept_is_read_and_only_the_unknown_named(self):
+        from tools.repo import listed_devices
+        for n, place in enumerate(("readouts", "subscriber_devices")):
+            self.seen_by_two(place, f"XYZ-{n}", day=f"2026-11-0{n + 1}")
+            # A kind's (in lower case), a listed device's and one that is no product's name: all known.
+            for known in ("s60tpf", next(iter(listed_devices.load().values())).products[0],
+                          listed_devices.NOT_PRODUCTS[0], "-"):
+                self.seen_by_two(place, known)
+        for place in self.CHOSEN:
+            self.seen(place, "XYZ-0", day="2026-11-08")
+        self.seen("readouts", "XYZ-1", day="2026-11-08")
+        code, lines = self.run_it()
+        self.assertEqual(code, readouts.UNLISTED_FOUND)
+        rows = [(model, stock, set(places.split(",")), first)
+                for model, stock, places, first in (line.split("  ") for line in lines[:-1])]
+        self.assertEqual(rows, [("XYZ-0", "SN-XYZ-0-01, SN-XYZ-0-02", {"readouts", *self.CHOSEN}, "2026-11-01"),
+                                ("XYZ-1", "SN-XYZ-1-01, SN-XYZ-1-03", {"readouts", "subscriber_devices"}, "2026-11-02")])
+        self.assertEqual(lines[-1], "2 product models with no page (devices/README.md, Devices listed without a kind)")
+
+    def test_one_sender_of_each_kind_is_not_enough_and_a_device_never_counts(self):
+        # One readout's sender and one address, with any number of devices
+        # reporting and asked of: a device is a hash its sender chooses.
+        for place in self.PLACES:
+            self.seen(place, "XYZ-1", by="one")
+        for place in self.CHOSEN:
+            for _ in range(5):
+                self.seen(place, "XYZ-1")
+        self.assertEqual(self.run_it(), (0, [self.NONE]))
+        self.seen("subscriber_devices", "XYZ-1", by="two")
+        self.assertEqual(self.run_it()[0], readouts.UNLISTED_FOUND)
+
+    def test_a_readout_that_passed_review_is_enough_alone_and_a_rejected_one_counts_for_nothing(self):
+        self.seen_by_two("readouts", "XYZ-1", review="rejected")
+        self.seen("readouts", "XYZ-1")
+        self.seen("readouts", "XYZ-2", review="approved")
+        self.assertEqual(self.run_it(), (readouts.UNLISTED_FOUND, ["XYZ-2  SN-XYZ-2-01  readouts  2026-11-09", "1 "
+                                                                   + self.NONE[2:]]))
+
+    def test_what_is_seen_after_today_is_not_counted(self):
+        self.seen_by_two("readouts", "XYZ-1", day="2999-01-01")
+        self.assertEqual(self.run_it(), (0, [self.NONE]))
+
+    def test_the_maintainers_reports_and_those_held_for_review_are_left_out(self):
+        self.seen_by_two("readouts", "XYZ-1")
+        self.seen("reports", "XYZ-1", day="2026-11-01", tag="dev")
+        self.seen("readout_reports", "XYZ-1", day="2026-11-01", quarantined=1)
+        self.assertEqual(self.run_it()[1][0], "XYZ-1  SN-XYZ-1-01  readouts  2026-11-09")
+
+    def test_a_settings_error_exits_apart_from_unlisted_models(self):
+        self.assertNotIn(readouts.UNLISTED_FOUND, (0, 1, 2))
+        err = io.StringIO()
+        with mock.patch.object(readouts, "query", side_effect=cs.SettingsError("no token")), \
+                mock.patch("sys.stderr", err):
+            self.assertEqual(readouts.main(["unlisted"]), 1)
+        self.assertIn("no token", err.getvalue())
+
+    def test_what_a_sender_wrote_reaches_the_terminal_escaped(self):
+        self.seen_by_two("subscriber_devices", "XYZ\x1b[2J")
+        _, lines = self.run_it()
+        self.assertTrue(lines[0].startswith("XYZ\\x1b[2J  "), lines[0])

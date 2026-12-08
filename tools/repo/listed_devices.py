@@ -7,6 +7,12 @@ Those are written by hand, not made from its entry here: tests/repo/test_listed_
 checks each against the entry, in the order the README lists them. Its status
 is "not-supported" in devices/status.json, like any device's. To work on one,
 give it a kind and take its entry out (docs/adding-a-device.md).
+
+unlisted() names the product models that have neither a kind nor an entry:
+`python3 tools/repo/readouts.py unlisted` lists those people's devices show
+(SIGHTINGS), and the API's nightly email tells of each the night after it
+first counts as seen (website/api/alerts.js), from the names and the query
+report_schema.py writes for it.
 """
 
 from __future__ import annotations
@@ -14,6 +20,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Iterable
 
 from tools.autoflash import kinds
 from tools.espressif import chips
@@ -49,6 +56,44 @@ MODULE_FAMILIES = {"PSF-": "esp8266", "PSA-": "esp8266", "PSC-": "esp8266"}
 # installs firmware on (CHIP_FAMILIES). A chip that is not known counts for a
 # route only where its firmware model's module prefix does (MODULE_FAMILIES).
 NONE = "none"
+# Product models seen that are not a product's name, so no page lists them
+# (devices/README.md, "Not matched to a product").
+NOT_PRODUCTS = ("SONOFF", "0185")
+# Product models a kind's page names, by that kind, that no kind's product
+# pattern matches: the tool finds them by their firmware model.
+ON_KIND_PAGES = {"S60TPG-M": "sonoff-s61"}
+# Each product model the API's database holds that counts as seen by the end
+# of the day its one parameter gives, with its firmware models, where it was
+# seen and the first day: readouts.py unlisted and the nightly email
+# (website/api/alerts.js, by way of report-schema.json) both run this. Kept
+# in: a readout's key ("PRODUCT|firmware model|version"), not one rejected;
+# people's reports and readout reports, not the maintainer's nor one held for
+# review; an address's devices; a device asked of. Anyone can send any name,
+# so a model counts only once two readouts' senders show it (a keyed hash of
+# the address it came from, told apart only within one firmware version), or
+# two addresses (each confirmed by email), or once a readout of it passed
+# review: by quorum, which PER_KEY (index.js) senders of its key already make,
+# or approved by the maintainer. Reports and devices asked of are listed among
+# the places but never make a model count: their device is a hash the sender
+# chooses, so one sender can be any number of devices.
+SIGHTINGS = """SELECT model, group_concat(DISTINCT stock_model) AS stock_models,
+  group_concat(DISTINCT place) AS places, min(day) AS first
+  FROM (SELECT upper(trim(model)) AS model, stock_model, place, day, who, sender, passed
+    FROM (SELECT substr(key, 1, instr(key, '|') - 1) AS model,
+        substr(key, instr(key, '|') + 1, instr(substr(key, instr(key, '|') + 1), '|') - 1) AS stock_model,
+        'readouts' AS place, substr(received, 1, 10) AS day, NULL AS who, sender,
+        review IN ('quorum', 'approved') AS passed FROM readouts WHERE review <> 'rejected'
+      UNION ALL SELECT model, NULL, 'reports', day, NULL, NULL, 0 FROM reports
+        WHERE model IS NOT NULL AND tag = 'user' AND quarantined = 0
+      UNION ALL SELECT model, stock_model, 'readout_reports', day, NULL, NULL, 0 FROM readout_reports
+        WHERE model IS NOT NULL AND tag = 'user' AND quarantined = 0
+      UNION ALL SELECT model, stock_model, 'subscriber_devices', substr(first_seen, 1, 10), who, NULL, 0
+        FROM subscriber_devices
+      UNION ALL SELECT model, NULL, 'wanted_devices', first_day, NULL, NULL, 0 FROM wanted_devices))
+  WHERE model NOT IN ('', '-') AND day <= ?
+  GROUP BY model
+  HAVING max(passed) = 1 OR max(count(DISTINCT who), count(DISTINCT sender)) >= 2
+  ORDER BY model"""
 
 
 def family_of(chip: str, firmware_model: str) -> str:
@@ -84,3 +129,19 @@ def load() -> dict[str, Listed]:
                         firmware_models=tuple(entry["firmware_models"]), chip=entry["chip"],
                         family=entry["family"], what=entry["what"])
             for key, entry in entries.items()}
+
+
+def known_names() -> tuple[str, ...]:
+    """Every product model known by name, not by a kind's pattern: each
+    listed device's, those a kind's page names, and those no product has."""
+    return (*(product for device in load().values() for product in device.products), *ON_KIND_PAGES, *NOT_PRODUCTS)
+
+
+def unlisted(products: Iterable[str]) -> list[str]:
+    """Each product model of `products`, as the kinds' patterns are written
+    (kinds.normalised), that no kind matches and no name of known_names()
+    is: one that wants a page. None ("" or "-") is no product's."""
+    names = set(known_names())
+    found = dict.fromkeys(kinds.normalised(product) for product in products)
+    return [product for product in found if product not in ("", "-") and product not in names
+            and not any(kind.product_of(product) for kind in kinds.EVERY)]

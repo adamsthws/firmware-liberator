@@ -7,6 +7,7 @@ import contextlib
 import copy
 import io
 import json
+import re
 import unittest
 
 from tools.repo import report_schema
@@ -39,6 +40,24 @@ class ReportSchemaTests(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()) as said:
             code = report_schema.main(["check"])
         self.assertEqual(code, 0, said.getvalue())
+
+    def test_it_names_the_products_the_project_knows(self):
+        from tools.autoflash import kinds
+        from tools.repo import listed_devices
+        known = report_schema.schema()["knownProducts"]
+        self.assertEqual(known["patterns"], [kind.product.pattern for kind in kinds.EVERY])
+        self.assertEqual(known["names"], list(listed_devices.known_names()))
+        self.assertLessEqual(set(listed_devices.NOT_PRODUCTS) | set(listed_devices.ON_KIND_PAGES), set(known["names"]))
+
+    def test_each_product_pattern_reads_alike_in_python_and_javascript(self):
+        # Literals, a class of capitals, a group, ?, +, | and \d: what both
+        # languages' regular expressions read the same way (website/api/alerts.js).
+        alike = re.compile(r"(?:[A-Z0-9-]|\[A-Z\]|\\d|[()?+|])+")
+        for pattern in report_schema.schema()["knownProducts"]["patterns"]:
+            with self.subTest(pattern=pattern):
+                self.assertTrue(alike.fullmatch(pattern), pattern)
+        for unlike in ("(?i)S20", "(?P<x>S20)", "S20$", "S[0-9]{2}", "S.0"):
+            self.assertIsNone(alike.fullmatch(unlike), unlike)
 
     def test_a_list_of_words_only_grows(self):
         old = {"properties": {"result": {"type": "string", "enum": ["converted", "retired"]}}}

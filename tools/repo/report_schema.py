@@ -39,6 +39,7 @@ from tools.autoflash.routes import arrival  # noqa: E402
 from tools.autoflash.routes.esp8266 import esphome as esp8266_esphome  # noqa: E402
 from tools.autoflash.routes.esp8266 import helper as esp8266_helper, tasmota as esp8266_tasmota  # noqa: E402
 from tools.espressif import identity_check  # noqa: E402
+from tools.repo import listed_devices  # noqa: E402
 
 PATH = ROOT / "website" / "api" / "report-schema.json"
 MAX_BYTES = 8192
@@ -121,6 +122,13 @@ def schema() -> dict[str, Any]:
         # The kinds the tool converts (devices/status.json): a partition table
         # refused on one is told to the maintainer (website/api/alerts.js).
         "convertedKinds": [kind.key for kind in kinds.EVERY if kind.status.converts],
+        # The product models the project knows (tools/repo/listed_devices.py
+        # unlisted), and the query of those seen (its SIGHTINGS): one seen
+        # that neither a kind's pattern, matched whole, nor a name is, is told
+        # to the maintainer (website/api/alerts.js).
+        "knownProducts": {"patterns": [kind.product.pattern for kind in kinds.EVERY],
+                          "names": list(listed_devices.known_names()),
+                          "sightings": listed_devices.SIGHTINGS},
         # One device's readout's report (report_data.readout_payload): held
         # to this instead where its "kind" is "readout".
         "readout": record({

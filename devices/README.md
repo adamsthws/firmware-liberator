@@ -49,6 +49,9 @@ read from a name, or "not known", and a status of **Not supported yet**.
   ([`tools/repo/listed_devices.py`](../tools/repo/listed_devices.py) says how
   each is chosen); a test holds its page, its row in the table below and in
   [the main README](../README.md), and its line on the website to that file.
+  Listing one, or taking its entry out, changes the product models the
+  maintainer's nightly email knows: run `tools/repo/report_schema.py` again,
+  or `tests/repo/test_report_schema.py` fails.
 - **Working on one.** It gets a kind in [`kinds.py`](../tools/autoflash/kinds.py)
   and leaves `listed.json` ([how](../docs/adding-a-device.md)).
 - **Not matched to a product.** Two product models seen are not product
@@ -57,7 +60,9 @@ read from a name, or "not known", and a status of **Not supported yet**.
   `0185`, shown with `PSF-B01-GL`. `FWSW-0185` is the firmware build of both
   the Basic R2 and the S26R2 ([the Espressif research](../docs/espressif-research.md#learning-the-firmware-name)),
   so which device shows that name is not known. A readout or an account that shows
-  either name is not matched to a product.
+  either name is not matched to a product. Such names are kept in `NOT_PRODUCTS`
+  in [`listed_devices.py`](../tools/repo/listed_devices.py), so a product model
+  seen that is in neither it nor a page is told to the maintainer.
 - **The chip and the closest route.** A page's chip is the one a source
   names, or "not known". The route is the one for that chip, as
   [`listed_devices.py`](../tools/repo/listed_devices.py) derives it, and an

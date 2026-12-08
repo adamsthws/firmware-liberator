@@ -7,6 +7,7 @@ import json
 import re
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from tests.repo import test_device_pages
 from tests.repo.test_device_pages import headings, section, table
@@ -142,13 +143,59 @@ class ListedPageTests(unittest.TestCase):
     def test_the_devices_page_holds_what_each_page_leaves_to_it_and_lists_each_in_order(self):
         page = (ROOT / "devices" / "README.md").read_text(encoding="utf-8")
         self.assertIn("## Devices listed without a kind", page)
-        # The two product models that are no product's name are said there, once.
-        for unmatched in ("`SONOFF`", "`0185`", "is not matched to a product"):
+        # The product models that are no product's name are said there, once.
+        for unmatched in (*(f"`{name}`" for name in listed_devices.NOT_PRODUCTS), "is not matched to a product"):
             self.assertEqual(page.count(unmatched), 1, unmatched)
         header = "| Device | Models | Chip |"
         rows = page.split(header + "\n|---|---|---|\n", 1)[1].split("\n\n", 1)[0].splitlines()
         self.assertEqual(rows, [f"| [{device.name}]({device.key}/README.md) | {device.models} | {device.chip} |"
                                 for device in LISTED.values()])
+
+
+class UnlistedTests(unittest.TestCase):
+    """unlisted(): the product models that want a page, which the nightly
+    email and readouts.py unlisted name."""
+
+    def test_only_a_name_no_kind_or_listed_device_knows_is_unlisted(self):
+        listed = [product for device in LISTED.values() for product in device.products]
+        seen = ["S60TPF", "s60tpf", " S61STPB ", *listed, *listed_devices.NOT_PRODUCTS, *listed_devices.ON_KIND_PAGES,
+                "-", "", "XYZ-1", "xyz-1"]
+        self.assertEqual(listed_devices.unlisted(seen), ["XYZ-1"])
+
+    def test_a_listed_device_taken_out_is_unlisted_again(self):
+        device = next(iter(LISTED.values()))
+        rest = {key: entry for key, entry in LISTED.items() if key != device.key}
+        with mock.patch.object(listed_devices, "load", return_value=rest):
+            self.assertEqual(listed_devices.unlisted(device.products), list(device.products))
+
+    def test_every_kinds_product_is_known(self):
+        for kind in kinds.EVERY:
+            with self.subTest(kind=kind.key):
+                self.assertEqual(listed_devices.unlisted([kind.only_product or kind.example_product_model]), [])
+
+    def test_a_kinds_not_products_want_a_page_of_their_own(self):
+        # Only where a kind's page names one (ON_KIND_PAGES) is it known.
+        for kind in kinds.EVERY:
+            for pattern in kind.not_products:
+                with self.subTest(product=pattern.pattern):
+                    self.assertEqual(listed_devices.unlisted([pattern.pattern]),
+                                     [] if pattern.pattern in listed_devices.ON_KIND_PAGES else [pattern.pattern])
+
+    def test_no_name_that_is_no_products_is_a_listed_product_or_a_kinds(self):
+        listed = [product for device in LISTED.values() for product in device.products]
+        for name in listed_devices.NOT_PRODUCTS:
+            with self.subTest(name=name):
+                self.assertNotIn(name, listed)
+                self.assertNotIn(name, listed_devices.ON_KIND_PAGES)
+                self.assertFalse(any(kind.product_of(name) for kind in kinds.EVERY))
+
+    def test_each_name_on_a_kinds_page_is_there_and_no_pattern_matches_it(self):
+        for product, key in listed_devices.ON_KIND_PAGES.items():
+            with self.subTest(product=product):
+                kind = next(kind for kind in kinds.EVERY if kind.key == key)
+                self.assertIn(product, (ROOT / kind.folder / "README.md").read_text(encoding="utf-8"))
+                self.assertFalse(any(each.product_of(product) for each in kinds.EVERY))
+                self.assertNotIn(product, [name for device in LISTED.values() for name in device.products])
 
 
 if __name__ == "__main__":

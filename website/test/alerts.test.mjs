@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { alert, alertLines, BOOT_LEFT, STORE_WARN, VIA_LITE } from "../api/alerts.js";
+import { alert, alertLines, BOOT_LEFT, isKnownProduct, PRODUCTS_NAMED, STORE_WARN, VIA_LITE } from "../api/alerts.js";
 import { DOWNLOADS_STALE_NIGHTS, TOKEN_FIX } from "../api/downloads.js";
 import { LIST_JUMP, LIST_STALE_DAYS } from "../api/networks.js";
 import { OFFER_FETCH_ALERT_DAYS } from "../api/offered.js";
@@ -394,4 +394,120 @@ test("ESP8266 runs taking Tasmota through lite are told the night after each way
   // Every reason the report may give for going through lite, worded.
   const reasons = schema.properties.esp8266_tasmota.properties.reason.enum;
   assert.deepEqual(Object.keys(VIA_LITE).sort(), reasons.filter((reason) => reason !== "fits").sort());
+});
+
+// A product model seen on `day` in each place the API keeps one: a readout's
+// key, a run's report, a readout's report, an address's devices, a device
+// asked of; from the sender `by` (a readout's, a device's or an address's).
+const READOUT_SAMPLE = JSON.parse(readFileSync(new URL("./fixtures/reports.json", import.meta.url), "utf8"))
+  .readoutValid[0];
+let sightings = 0;
+const SEEN_IN = {
+  readout: (bindings, day, model, by, { review = "pending" }) => bindings.DB.db.prepare(`INSERT INTO readouts (id,
+    key, stage, sender, fingerprint, bytes, object, received, review) VALUES (?1, ?2, 'first', ?3, 'f', 1, 'x', ?4,
+    ?5)`).run(`s-${sightings}`, `${model}|SN-${model}-01|1.0.0`, by, `${day}T12:00:00Z`, review),
+  report: (bindings, day, model, by) => bindings.DB.batch(writes(bindings.DB,
+    { ...REFUSED, table_refused: null, model, tag: "user", id: `e${sightings.toString(16).padStart(15, "0")}` }, by,
+    day)),
+  readoutReport: (bindings, day, model, by) => bindings.DB.batch(writes(bindings.DB, { ...READOUT_SAMPLE, model,
+    stock_model: `SN-${model}-02`, id: `d${sightings.toString(16).padStart(15, "0")}` }, by, day)),
+  subscriber: (bindings, day, model, by) => bindings.DB.db.prepare(`INSERT INTO subscriber_devices (who, model,
+    stock_model, first_seen, last_seen) VALUES (?1, ?2, ?3, ?4, ?4)`)
+    .run(by, model, `SN-${model}-03`, `${day}T08:00:00.000Z`),
+  wanted: (bindings, day, model, by) => bindings.DB.db.prepare(`INSERT INTO wanted_devices (device_hash, model,
+    first_day, last_day, asks) VALUES (?1, ?2, ?3, ?3, 1)`).run(by, model, day),
+};
+async function seen(bindings, where, day, model, { by = null, ...more } = {}) {
+  sightings += 1;
+  await SEEN_IN[where](bindings, day, model, by ?? `by-${sightings}`, more);
+}
+const seenByTwo = async (...args) => {
+  await seen(...args);
+  await seen(...args);
+};
+
+// Where a sender names its own device by a hash it chooses: these never make a model count.
+const CHOSEN = ["report", "readoutReport", "wanted"];
+
+test("a product model no page names is told the night after a second readout's sender or address shows it, never "
+  + "again", async () => {
+    for (const where of ["readout", "subscriber"]) {
+      const bindings = env();
+      // A kind's (in lower case too), a listed device's, and one that is no product's name are known.
+      for (const model of ["S60TPF", "s61stpf", schema.knownProducts.names[0], "SONOFF"]) {
+        await seenByTwo(bindings, where, "2026-11-09", model);
+      }
+      await seen(bindings, where, "2026-11-08", "XYZ-1");
+      assert.deepEqual(await alertLines(bindings.DB, "2026-11-09", LIMITS), [], `${where}: one sender`);
+      await seen(bindings, where, "2026-11-09", "XYZ-1");
+      const lines = await alertLines(bindings.DB, TODAY, LIMITS);
+      assert.equal(lines.length, 1, where);
+      assert.match(lines[0], new RegExp("^A product model the project has no page for was first counted as seen on "
+        + "2026-11-09: XYZ-1( \\(SN-XYZ-1-0\\d\\))?\\. Run python3 tools/repo/readouts\\.py unlisted for every one "
+        + "still without"), where);
+      await seen(bindings, where, TODAY, "XYZ-1");
+      assert.deepEqual(await alertLines(bindings.DB, "2026-11-11", LIMITS), [], `${where}: told once`);
+    }
+  });
+
+test("one sender of each kind is not enough, and devices reporting or asked of never count, however many",
+  async () => {
+    const bindings = env();
+    // One readout's sender and one address; a device is a hash its sender chooses.
+    for (const where of Object.keys(SEEN_IN)) {
+      await seen(bindings, where, "2026-11-09", "XYZ-1", { by: "one" });
+    }
+    for (const where of CHOSEN) {
+      await seenByTwo(bindings, where, "2026-11-09", "XYZ-1");
+    }
+    assert.deepEqual(await alertLines(bindings.DB, TODAY, LIMITS), []);
+    await seen(bindings, "readout", "2026-11-09", "XYZ-1", { by: "two" });
+    assert.equal((await alertLines(bindings.DB, TODAY, LIMITS)).length, 1);
+  });
+
+test("a readout that passed review is enough alone, and a rejected one counts for nothing", async () => {
+  const bindings = env();
+  await seenByTwo(bindings, "readout", "2026-11-09", "XYZ-1", { review: "rejected" });
+  await seen(bindings, "readout", "2026-11-09", "XYZ-1");
+  await seen(bindings, "readout", "2026-11-09", "XYZ-2", { review: "approved" });
+  const [line, ...more] = await alertLines(bindings.DB, TODAY, LIMITS);
+  assert.match(line, /^A product model .* on 2026-11-09: XYZ-2 \(SN-XYZ-2-01\)\. /);
+  assert.deepEqual(more, []);
+});
+
+test("a product model counted as seen before yesterday is not told, wherever it was seen", async () => {
+  const bindings = env();
+  await seenByTwo(bindings, "subscriber", "2026-11-08", "XYZ-1");
+  await seenByTwo(bindings, "readout", "2026-11-09", "XYZ-1");
+  await seenByTwo(bindings, "subscriber", "2026-11-09", "xyz-1");
+  assert.deepEqual(await alertLines(bindings.DB, TODAY, LIMITS), []);
+});
+
+test("product models first counted the same day are one line, with their firmware models, named up to "
+  + "PRODUCTS_NAMED", async () => {
+  const bindings = env();
+  await seenByTwo(bindings, "readout", "2026-11-09", "ABC-1");
+  await seen(bindings, "subscriber", "2026-11-09", "ABC-1");
+  await seenByTwo(bindings, "subscriber", "2026-11-09", "ABC-2");
+  const [line] = await alertLines(bindings.DB, TODAY, LIMITS);
+  assert.match(line, /^2 product models the project has no page for were first counted as seen on 2026-11-09: ABC-1 \(SN-ABC-1-01, SN-ABC-1-03\), ABC-2 \(SN-ABC-2-03\)\. /);
+  for (let n = 0; n < PRODUCTS_NAMED; n += 1) {
+    await seenByTwo(bindings, "readout", "2026-11-09", `MANY-${n}`);
+  }
+  const [many] = await alertLines(bindings.DB, TODAY, LIMITS);
+  assert.match(many, new RegExp(`^${PRODUCTS_NAMED + 2} product models .*, and more\\. `));
+  assert.equal(many.match(/(?<=: |, )(ABC|MANY)-\d+/g).length, PRODUCTS_NAMED);
+});
+
+test("the Worker knows a product model as tools/repo/listed_devices.py does, each pattern matched whole", () => {
+  for (const name of schema.knownProducts.names) {
+    assert.ok(isKnownProduct(name), name);
+    assert.ok(isKnownProduct(` ${name.toLowerCase()} `), name);
+  }
+  for (const known of ["S60TPG", "S61STPB", "DUALR3LITE", "NSPANEL-EU", "M5-2C-86", "BASIC-1GS", "S20"]) {
+    assert.ok(isKnownProduct(known), known);
+  }
+  for (const unknown of ["S60TPFX", "XS20", "S60TP", "DUALR3LITEX", "M5-2C-", "BASIC-1GSP", "XYZ-1"]) {
+    assert.ok(!isKnownProduct(unknown), unknown);
+  }
 });

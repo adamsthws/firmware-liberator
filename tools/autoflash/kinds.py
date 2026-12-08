@@ -102,7 +102,7 @@ STATUS_FILE = Path(__file__).resolve().parents[2] / "devices" / "status.json"
 STATUSES = {key: Status(value) for key, value in json.loads(STATUS_FILE.read_text(encoding="utf-8")).items()}
 
 
-def _normalised(product_model: str | None) -> str:
+def normalised(product_model: str | None) -> str:
     """eWeLink's product model as the kinds' patterns are written: trimmed, upper case."""
     return (product_model or "").strip().upper()
 
@@ -218,12 +218,12 @@ class Kind:
 
     def product_of(self, product_model: str | None) -> str:
         """`product_model` as eWeLink gives it, if it is one of this kind's; else ""."""
-        product = _normalised(product_model)
+        product = normalised(product_model)
         return product if self.product.fullmatch(product) else ""
 
     def excludes(self, product_model: str | None) -> bool:
         """Whether `product_model` is one of the devices known not to be this kind's (not_products)."""
-        product = _normalised(product_model)
+        product = normalised(product_model)
         return any(pattern.fullmatch(product) for pattern in self.not_products)
 
     @property
@@ -717,7 +717,7 @@ def lacks_product_model(product_model: str | None, stock_model: str | None) -> b
     a kind the tool converts (ALL, looked up now) knows only with one
     (product_model_decides): that kind may be this device. A name only a kind
     not ready shares gives no hope a product model would make it convertible."""
-    return bool(stock_model and not _normalised(product_model) and any(
+    return bool(stock_model and not normalised(product_model) and any(
         kind.product_model_decides and kind.stock_model == stock_model for kind in ALL))
 
 

@@ -22,6 +22,8 @@
     python3 tools/repo/readouts.py changes [REF]     the devices whose status changed
                                                     since REF (the latest release's
                                                     tag), and whom to tell of each
+    python3 tools/repo/readouts.py unlisted          the product models seen that
+                                                    have no page yet
 
 Each line is an object's key, what it is, its size, when it came in and what
 the Worker noted of it: the tool, the model, and whether it holds a whole
@@ -57,7 +59,13 @@ first, and how many said. `forget` takes off one address, as its own link
 would: one an email sent by hand bounced from. Everyone listed is emailed
 when a new device is supported (.github/readouts.md). `changes` lists each device whose
 status in devices/status.json differs from REF's, with its owners: run it
-when a release changes one. Never from CI, whose logs are public.
+when a release changes one. `unlisted` lists each product model the API
+holds - in a readout's key, people's reports, an address's devices or a
+device asked of - that counts as seen (tools/repo/listed_devices.py
+SIGHTINGS says when) and that neither a kind nor devices/listed.json knows,
+with its firmware models, where it was seen and the first day; it exits 3
+(UNLISTED_FOUND) while there is any. The nightly email tells of each the night
+after it first counts as seen: list each (devices/README.md). Never from CI, whose logs are public.
 Fetch one with `npx wrangler r2 object get <bucket>/<key> --remote --file
 readout.tar` (an offer's or a fetched file's the same way), from website/, with CLOUDFLARE_API_TOKEN, as wrangler names it,
 set to the same token. It is CLOUDFLARE_READOUTS_REVIEW_TOKEN, in the
@@ -73,6 +81,7 @@ import re
 import subprocess
 import sys
 import urllib.parse
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
 
@@ -333,6 +342,24 @@ def changes(ref: str | None) -> int:
     return 0
 
 
+# What `unlisted` exits with while a product model is unlisted: apart from
+# 1, a token or settings error, and 2, a wrong command line.
+UNLISTED_FOUND = 3
+
+
+def unlisted() -> int:
+    """The product models seen that no kind or listed device knows: UNLISTED_FOUND while any is."""
+    from tools.repo import listed_devices
+    rows = query(listed_devices.SIGHTINGS, [datetime.now(timezone.utc).date().isoformat()])
+    wanted = set(listed_devices.unlisted(row["model"] for row in rows))
+    found = [row for row in rows if row["model"] in wanted]
+    for row in found:
+        stock = sorted({model for model in (row["stock_models"] or "").split(",") if model not in ("", "-")})
+        print("  ".join(shown(part) for part in [row["model"], ", ".join(stock) or "-", row["places"], row["first"]]))
+    print(f"{len(found)} product models with no page (devices/README.md, Devices listed without a kind)")
+    return UNLISTED_FOUND if found else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
     cs.TOKEN_VARIABLE = cs.TOKENS["readouts-review"]["variable"]
@@ -347,6 +374,12 @@ def main(argv: list[str] | None = None) -> int:
             if args[0] == "offers":
                 return offers(args[1] if len(args) == 2 else None)
             return review(args[1] if len(args) == 2 else None) if args[0] == "review" else settle(*args)
+        except cs.SettingsError as error:
+            print(f"readouts: {error}", file=sys.stderr)
+            return 1
+    if args == ["unlisted"]:
+        try:
+            return unlisted()
         except cs.SettingsError as error:
             print(f"readouts: {error}", file=sys.stderr)
             return 1
