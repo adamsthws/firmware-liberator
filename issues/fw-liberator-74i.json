@@ -9,9 +9,9 @@
     "beken",
     "emulator"
   ],
-  "priority": 2,
+  "priority": 3,
   "status": "open",
   "title": "A slow TLS handshake on bekensim is its own fault verdict",
   "type": "task",
-  "updated_at": "2026-12-07T23:24:34Z"
+  "updated_at": "2026-12-08T00:06:13Z"
 }
