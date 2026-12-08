@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-08T00:06:12Z",
+  "description": "GitHub #31 (https://github.com/adamsthws/firmware-liberator/issues/31): Stage 4 fails with 'RBL's LZMA stream is damaged' for Sonoff's S61 1.1.0 RBL, whose LZMA stream has both a known size and an end marker, which the portable Python's older liblzma rejects. tools/beken/rbl.py still calls lzma.decompress(..., FORMAT_ALONE); the reporter posted a working patch on the issue. Broken for S61 owners now. Done when: rbl.py reads such a stream on every Python the tool ships with, a test holds it with a stream of that shape, and #31 is answered and closed with the release that carries it.",
+  "id": "fw-liberator-fmn",
+  "labels": [
+    "beken"
+  ],
+  "priority": 0,
+  "status": "open",
+  "title": "S61 conversions read Sonoff's 1.1.0 RBL whatever liblzma the Python has",
+  "type": "bug",
+  "updated_at": "2026-12-08T00:06:12Z"
+}
