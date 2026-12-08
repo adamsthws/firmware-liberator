@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-08T21:07:36Z",
+  "description": "Needs a real ZBBridge-P (the emulator has no CC2652P). Build a two-record file: record 0 Sonoff's own NCP-2652P image, as its official file carries it, unchanged; record 1 the installer. Find first, from the app (handlers stored at 0x400d979c/0x400d9804/0x400d99ac in 3.6.0), whether a radio record of the version it already runs is skipped or written again, and what a failed radio write leaves. Ask the user before anything is done to a real device. Done when: it is known whether this is safe, and the ZBBridge-P gets a readout task or the reason is on its page.",
+  "id": "fw-liberator-xq7.27",
+  "labels": [
+    "espressif"
+  ],
+  "parent": "fw-liberator-xq7",
+  "priority": 4,
+  "status": "open",
+  "title": "[RESEARCH] ZBBridge-P: on a real gateway, a two-record file with the radio's own firmware first lets the installer in",
+  "type": "research",
+  "updated_at": "2026-12-08T21:07:36Z"
+}
