@@ -12,9 +12,15 @@
     "beken",
     "emulator"
   ],
+  "comments": [
+    {
+      "text": "From the design notes (decisions-overnight-2026-11-27.md):\n- The PMF-required (wpa2-pmf) access point kind was estimated at about 300-400 lines in the fork: RSN caps 0x00C0 plus BIP, refusing a station without MFPC (status 31), the IGTK in message 3, answering SA Query, a protected deauthentication that keeps the 8-byte CCMP header and room for the MIC, and a control-port deauthentication. docs/beken-research.md (\"PMF, seen in the emulator\") has what the finals did against a throwaway Python prototype. That prototype was not kept.\n- SAE was estimated at about a week (P-256, hunting and pecking, AKM 8, with the standard's test vectors). Without it, a mixed network cannot be joined by the BK7238 finals in bekensim, because both choose SAE and never fall back to PSK.\n- The order the maintainer set (2026-11-30): speed work (fw-liberator-gzf) first, then PMF and SAE, each through design, build and review. New fork patches take the next free number (0040 is now taken).\n- The 'leave the own network' control is the own-tap gap: a control command that takes the station off the helper's network.",
+      "timestamp": "2026-12-08T00:48:58Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "bekensim offers WPA3/SAE, a PMF-required network and a 'leave the own network' control",
   "type": "feature",
-  "updated_at": "2026-12-08T00:06:13Z"
+  "updated_at": "2026-12-08T00:48:58Z"
 }
