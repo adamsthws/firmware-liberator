@@ -11,9 +11,15 @@
     "beken",
     "emulator"
   ],
+  "comments": [
+    {
+      "text": "Sweep 2026-12-07: answered and decided, keep bekensim. Left: write the numbers into the docs. The speed build itself is fw-liberator-gzf.",
+      "timestamp": "2026-12-08T00:06:13Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "Answer whether bekensim can run as fast as QEMU, or QEMU can take bekensim's machines",
   "type": "research",
-  "updated_at": "2026-12-07T23:24:38Z"
+  "updated_at": "2026-12-08T00:06:13Z"
 }
