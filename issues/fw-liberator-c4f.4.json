@@ -1,7 +1,8 @@
 {
   "assignee": "",
   "blocked_by": [
-    "fw-liberator-c4f.1"
+    "fw-liberator-c4f.1",
+    "fw-liberator-wcv"
   ],
   "blocks": [],
   "created": "2026-12-08T17:02:19Z",
