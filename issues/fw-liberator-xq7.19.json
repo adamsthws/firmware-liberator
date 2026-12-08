@@ -2,6 +2,8 @@
   "assignee": "Adam Matthews",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-08T23:13:16Z",
+  "close_reason": "landed with proof",
   "created": "2026-12-08T20:26:06Z",
   "description": "THR316D (TH Elite 16A) (devices/sonoff-th-elite-16a/), firmware model SN-ESP32D0-THR3-01, the same as the TH Elite 20A (THR320D), a kind already read out and converted in the emulator; first-stage readouts showed version 1.2.0 and 1.3.0. Its relay is wired differently: how the firmware tells the two apart has not been read. Steps: a test copy in public_dump.py on the shared firmware's flash (the POW Elite's or TH Elite's public dump, with eWeLink's update for it) with the emulated board as this model's (board.py), a kind with status readout-wanted and product_model_decides, a readout run in the emulator that leaves it on its Sonoff firmware, its page off devices/listed.json. Done when: its status is readout-wanted, proven in the emulator, with tests.",
   "id": "fw-liberator-xq7.19",
@@ -21,7 +23,7 @@
     }
   ],
   "priority": 2,
-  "status": "in_progress",
+  "status": "closed",
   "title": "THR316D: Readout wanted, on its sibling's firmware",
   "type": "task",
   "updated_at": "2026-12-08T23:13:16Z"
