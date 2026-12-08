@@ -2,6 +2,8 @@
   "assignee": "",
   "blocked_by": [],
   "blocks": [],
+  "closed_at": "2026-12-08T21:07:36Z",
+  "close_reason": "locked: signed for secure boot v2; recorded on its page",
   "created": "2026-12-08T20:26:07Z",
   "description": "Listed from accounts, firmware model SN-ESP32C3X-MINI2GS-01; no readout yet. Find its update file and whether it is locked. Done when: its route is known and a child task for its readout is filed, or why it cannot is on its page.",
   "id": "fw-liberator-xq7.22",
@@ -16,8 +18,8 @@
     }
   ],
   "priority": 3,
-  "status": "open",
+  "status": "closed",
   "title": "[RESEARCH] MINI-2GS: what its ESP32-C3X firmware needs to run in the emulator",
   "type": "research",
-  "updated_at": "2026-12-08T21:07:35Z"
+  "updated_at": "2026-12-08T21:07:36Z"
 }
