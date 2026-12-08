@@ -3,14 +3,14 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-08T00:05:55Z",
-  "description": "This is phase 2 of the seen-devices work: give each device in devices/listed.json a Kind. Start with the PSF-B01-GL group (an S26R2 donor flash already runs in the ESP8266 emulator), then PSA-B01-GL. Done when: those groups are Readout wanted, with tests. Moved from the maintainers' notes (sweep of 2026-12-07).",
+  "description": "Phase 2 of the seen-devices work: give each device in devices/listed.json, and each kind still Not supported yet, a readout proven in the emulator, so its status is Readout wanted. One child per device, each with its own test copy, kind, emulator readout and pages. Order: the S26R2 first (its donor flash already runs in the ESP8266 emulator), the S26 and SV (the S20's own firmware), and the POW Elite 20A, TH Elite 16A and POWR316 (a converted kind's firmware); then the rest of the ESP8266 groups; research children for the MINIR4M, MINI-2GS, ZBBridge-P, WS01TPF-E, NSPanel and M5 (fw-liberator-1y7). Out of scope: devices with no route the tool can take (Zigbee end devices, BL602, OPL1000, Ingenic T23, ESP32-S3/C6 until a route exists). Done when: every child is closed.",
   "id": "fw-liberator-xq7",
   "labels": [
     "espressif"
   ],
   "priority": 3,
   "status": "open",
-  "title": "Listed not-supported devices move to Readout wanted, starting with the PSF-B01-GL group",
-  "type": "feature",
-  "updated_at": "2026-12-08T00:05:55Z"
+  "title": "[EPIC] Every reachable listed device is Readout wanted, one device at a time",
+  "type": "epic",
+  "updated_at": "2026-12-08T20:26:03Z"
 }
