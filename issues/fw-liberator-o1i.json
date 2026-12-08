@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-08T23:18:06Z",
+  "description": "Sonoff's POW Elite firmware drives the POWR316D's relay (GPIO13) when GPIO23 reads low and the POWR320D's latching pair (GPIO2 on, GPIO4 off) when it reads high (devices/sonoff-pow-elite/README.md). The tool tells the two apart only by eWeLink's product model. A second check: before anything is written, the installer reports GPIO23's level (its 'gpio levels' line already reads pins; a real 316D's readout showed 23=0), and a POWR316D conversion refuses when it reads high, saying the board looks like a 20A. Note the emulator has no input registers (gpio levels empty there), so the test is a unit test on the installer's report, plus the board's level in the emulator if it can be read. Done when: a POWR316D whose installer reports GPIO23 high is refused before any write, with tests, and the page says so.",
+  "id": "fw-liberator-o1i",
+  "labels": [
+    "espressif"
+  ],
+  "priority": 2,
+  "status": "open",
+  "title": "POW Elite 16A: a conversion refuses a board whose GPIO23 reads high (a 20A's latching relay)",
+  "type": "feature",
+  "updated_at": "2026-12-08T23:18:06Z"
+}
