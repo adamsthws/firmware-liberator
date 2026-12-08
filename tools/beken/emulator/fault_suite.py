@@ -310,9 +310,17 @@ def point(step: str, at, fault: str | None = None) -> tuple[list, list]:
         return ([{"event": "phase", "phase": begins}, {"moved": at}], [{"event": "phase", "phase": ends}])
     began, done = {"event": "began", "step": step}, {"event": "done", "step": step}
     return ([began] if step in STILL_STEPS else [began, {"moved": at}]), [done]
-# The release of each firmware a converted device must end on: this checkout's
-# (FAIL-NOT-LATEST) - after an update from an earlier release's, too.
-LATEST = {firmware: beken.published_version(DEVICE, firmware) for firmware in ("openbeken", "esphome")}
+# The firmwares built here, whose release a converted device must end on: this
+# checkout's (latest; FAIL-NOT-LATEST) - after an update from an earlier
+# release's, too.
+BUILT_HERE = ("openbeken", "esphome")
+
+
+def latest(firmware: str) -> str | None:
+    """This checkout's release of `firmware` for the device the suite runs (STATS_DEVICE)."""
+    return beken.published_version(STATS_DEVICE, firmware)
+
+
 # The release whose firmware an update's device is on: any before this checkout's.
 EARLIER_RELEASE = "v2.3.0"
 # Where its tree keeps the dumps and the devices its prep saves.
@@ -794,7 +802,7 @@ class Instance:
         self.env["AUTOFLASH_EMU_STUB_OTHERS"] = str(listed)
         if name == "enough":
             self.env["AUTOFLASH_API_ENOUGH"] = ",".join(
-                [kinds.SONOFF_S61.example_product_model, accounts.ACCOUNTS["enough"][0]["productModel"]])
+                [STATS_DEVICE.example_product_model, accounts.ACCOUNTS["enough"][0]["productModel"]])
         if name == "many":
             self.env["AUTOFLASH_LOCAL_READOUT_LIMIT"] = "1"
 
@@ -1404,7 +1412,7 @@ def recipe_of(start: str) -> object:
     if start == beken_images.INSTALLER:
         pinned = beken_images.PINS[DEVICE.chip]["bridge"]
         return {"bridge": {key: pinned[key] for key in ("version", "sha256")}}
-    return {start: LATEST[start]}
+    return {start: latest(start)}
 
 
 def start_problem(start: str) -> str | None:
@@ -1625,7 +1633,7 @@ def judged(instance: Instance, sc: dict, outcome: dict, target: str, log: Path, 
         # As the Espressif suite: a run stopped by an error the tool did not see
         # coming is a bug, whatever the fault, though the next run converts.
         outcome = dict(outcome, verdict="FAIL-UNEXPECTED")
-    release = release_of(instance, target) if outcome["verdict"] == "PASS" and target in LATEST else None
+    release = release_of(instance, target) if outcome["verdict"] == "PASS" and target in BUILT_HERE else None
     # As the Espressif suite, at the end of every scenario, kept in its notes;
     # BAD-NAME where nothing else failed - a device converted, or read out: a
     # name it should never have, or not its converted one at the end
@@ -1640,7 +1648,7 @@ def judged(instance: Instance, sc: dict, outcome: dict, target: str, log: Path, 
         if checks and outcome["verdict"] == "PASS":
             outcome = dict(outcome, verdict="FAIL-CHECKS")
             notes["checks"] = checks
-        if target in LATEST and release != LATEST[target] and outcome["verdict"] == "PASS":
+        if target in BUILT_HERE and release != latest(target) and outcome["verdict"] == "PASS":
             # Converted, but not on this checkout's release: an update from an
             # earlier one, or a conversion that release began, left behind.
             outcome = dict(outcome, verdict="FAIL-NOT-LATEST")
@@ -1688,7 +1696,7 @@ def release_of(instance: Instance, firmware: str) -> str | None:
         elif address:
             info = esphome.api_device_info(address)
             if info:
-                if info["project_name"] != kinds.SONOFF_S61.esphome_project:
+                if info["project_name"] != STATS_DEVICE.esphome_project:
                     return None   # not this project's ESPHome
                 return str(info["project_version"])
         time.sleep(5)
@@ -1818,9 +1826,9 @@ def own_build_scenario(instance: Instance, log: Path, notes: dict) -> dict:
     tool to ESPHome must say it is the device's own and leave it be, then with
     --replace-own-build put the published build back, its calibration kept
     (own_build.problem). Judged after as an update (OWN_BUILD_JUDGED_AS)."""
-    pin = beken_images.pin(DEVICE, "esphome")
+    pin = beken_images.pin(STATS_DEVICE, "esphome")
     built, notes["calibration"] = esphome_now(instance)
-    image, own = own_build.beken((REPO / pin["file"]).read_bytes(), pin["built"], f"esphome-{DEVICE.key}")
+    image, own = own_build.beken((REPO / pin["file"]).read_bytes(), pin["built"], f"esphome-{STATS_DEVICE.key}")
     try:
         esphome_ota.upload(instance.lease(), image, port=esphome_ota.port_for("beken"), timeout=30)
     except (OSError, esphome_ota.OTAError) as exc:
@@ -1904,8 +1912,8 @@ def stale_record(sc: dict, info: dict[str, str], mac: str) -> run_record.Record:
     chip, size, table = facts(info)
     target = sc["route"].split(">")[1]
     over = sc["arg"] == run_record.COMPLETE
-    return run_record.Record(kind=DEVICE.key, firmware=target if over else OTHER[target], chip=chip,
-                             flash_size=size or layouts.of(DEVICE.layout).flash_size,
+    return run_record.Record(kind=STATS_DEVICE.key, firmware=target if over else OTHER[target], chip=chip,
+                             flash_size=size or layouts.of(STATS_DEVICE.layout).flash_size,
                              mac_sha256=run_record.mac_sha256(mac), run=STALE_RUN, begun=STALE_BEGUN,
                              table_sha256=table, backup_taken=True, sonoff_whole=over, status=sc["arg"])
 
@@ -2128,7 +2136,7 @@ def api_problems(instance: Instance, log: Path) -> list[str] | None:
         api.mkdir()
     kept = sorted(path.name for path in runs[-1].parent.glob("readout*.tar"))
     run = fault_verdicts.last_run(runs[-1].read_text(encoding="utf-8", errors="replace"))
-    problems, _ = fault_verdicts.readout_api_problems(run, True, api, 1, kinds.SONOFF_S61.example_product_model,
+    problems, _ = fault_verdicts.readout_api_problems(run, True, api, 1, STATS_DEVICE.example_product_model,
                                                       "beken", kept)
     return [f"{verdict}: {why}" for verdict, why in problems]
 
@@ -2269,7 +2277,7 @@ def api_run(instance: Instance, log: Path, number: int, since: int, code: int, s
     run = fault_verdicts.last_run(runs[-1].read_text(encoding="utf-8", errors="replace")) if runs else ""
     kept = sorted(path.name for path in runs[-1].parent.glob("readout*.tar")) if runs else []
     problems, summary = fault_verdicts.readout_api_problems(
-        run, code == 0, api, len(accounts.ACCOUNTS[sc["account"]]) + 1, kinds.SONOFF_S61.example_product_model,
+        run, code == 0, api, len(accounts.ACCOUNTS[sc["account"]]) + 1, STATS_DEVICE.example_product_model,
         "beken", kept)
     return {"code": code, "problems": problems, **summary}
 

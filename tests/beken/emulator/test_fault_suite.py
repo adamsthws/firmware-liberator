@@ -236,7 +236,7 @@ class EndChecksTests(unittest.TestCase):
                                    power=mock.Mock(side_effect=AssertionError("switched")),
                                    ready=mock.Mock(side_effect=AssertionError("waited for")))
             device.name_problems = partial(fault_suite.Instance.name_problems, device)
-            latest = fault_suite.LATEST.get(route.split(">")[1])
+            latest = fault_suite.latest(route.split(">")[1])
             # A person that met `person_error` at once, kept for the scenario's end as its own run keeps one.
             person_run = fault_suite.Person.run if person_error is None else \
                 (lambda person: person.silence.watching(mock.Mock(side_effect=person_error)))
@@ -860,7 +860,9 @@ class SavedStartsTests(unittest.TestCase):
             saved_starts.ensure(fault_suite.needs(81), rows)
             self.assertEqual(self.made, [])
             # The pin moved since: the converted start holds the earlier one.
-            with mock.patch.dict(fault_suite.LATEST, {"esphome": "0.0.0-made-up"}):
+            pinned = fault_suite.latest
+            with mock.patch.object(fault_suite, "latest",
+                                   lambda firmware: "0.0.0-made-up" if firmware == "esphome" else pinned(firmware)):
                 self.assertRegex(fault_suite.start_problem("esphome"), "other firmware")
                 saved_starts.ensure(fault_suite.needs(81), rows)
             self.assertEqual([step[0] for step in self.made], ["prep"])
@@ -1833,7 +1835,7 @@ class OwnBuildScenarioTests(unittest.TestCase):
 
     def outcome(self, builds, said="It is a build of its own, adopted into an ESPHome builder", converted=True):
         """`builds`: what the device says it was built at, each time it is asked."""
-        published = fault_suite.beken_images.pin(fault_suite.DEVICE, "esphome")["built"]
+        published = fault_suite.beken_images.pin(fault_suite.STATS_DEVICE, "esphome")["built"]
         own = "2000-01-01 01:00:00 +0000"
         builds = iter([published, *(own if build == "own" else published for build in builds)])
         runs = []
@@ -1874,6 +1876,53 @@ class OwnBuildScenarioTests(unittest.TestCase):
     def test_a_build_of_its_own_that_never_started_is_not_fired(self):
         outcome, runs, _, _ = self.outcome(["published"] * 200)
         self.assertEqual((outcome["verdict"], runs), ("NOT-FIRED", []))
+
+
+class AnotherDeviceTests(unittest.TestCase):
+    """A Beken device's flash other than the S61's (AUTOFLASH_BEKEN_EMU_FLASH_DEVICE)
+    is judged as that device: the release it must end on, the ESPHome that is
+    this project's, the build of its own and the stale record planted. The
+    update scenarios still start from the S61's conversions by an earlier
+    release (EARLIER_SAVED), which had no other Beken kind."""
+
+    KIND = fault_suite.kinds.SONOFF_BASIC_1GS
+
+    def setUp(self):
+        patched = mock.patch.object(fault_suite, "STATS_DEVICE", self.KIND)
+        patched.start()
+        self.addCleanup(patched.stop)
+
+    def test_it_must_end_on_its_own_release(self):
+        for firmware in fault_suite.BUILT_HERE:
+            with self.subTest(firmware=firmware):
+                own = beken.published_version(self.KIND, firmware)
+                self.assertEqual(fault_suite.latest(firmware), own)
+                self.assertNotEqual(own, beken.published_version(fault_suite.kinds.SONOFF_S61, firmware))
+
+    def test_its_own_esphome_is_this_projects(self):
+        device = SimpleNamespace(lease=lambda: "192.0.2.50")
+        ours = {"project_name": self.KIND.esphome_project, "project_version": "2026.10.0-3"}
+        with mock.patch.object(fault_suite.esphome, "api_device_info", return_value=ours):
+            self.assertEqual(fault_suite.release_of(device, "esphome"), "2026.10.0-3")
+        s61 = dict(ours, project_name=fault_suite.kinds.SONOFF_S61.esphome_project)
+        with mock.patch.object(fault_suite.esphome, "api_device_info", return_value=s61), \
+                mock.patch.object(fault_suite.time, "sleep"):
+            self.assertIsNone(fault_suite.release_of(device, "esphome"))
+
+    def test_its_build_of_its_own_is_made_from_its_published_esphome(self):
+        pin = fault_suite.beken_images.pin(self.KIND, "esphome")
+        with mock.patch.object(fault_suite, "esphome_now", return_value=(pin["built"], "stock store")), \
+                mock.patch.object(fault_suite.own_build, "beken", return_value=(b"uf2", "own")) as made, \
+                mock.patch.object(fault_suite.esphome_ota, "upload", side_effect=OSError("off")):
+            outcome = fault_suite.own_build_scenario(SimpleNamespace(lease=lambda: "192.0.2.60"), Path("tool.log"), {})
+        self.assertEqual(outcome["verdict"], "NOT-FIRED")
+        image, built, name = made.call_args.args
+        self.assertEqual((image, built, name),
+                         ((fault_suite.REPO / pin["file"]).read_bytes(), pin["built"], f"esphome-{self.KIND.key}"))
+
+    def test_the_stale_record_planted_is_its_own(self):
+        sc = next(sc for sc in fault_suite.scenarios() if sc["fault"] == fault_suite.STALE)
+        self.assertEqual(fault_suite.stale_record(sc, {}, MAC).kind, self.KIND.key)
 
 
 class DoubleCutTests(unittest.TestCase):
@@ -3163,6 +3212,22 @@ class ReadoutAllTests(unittest.TestCase):
                 outcome = fault_suite.run_scenario(device, sc)
         self.assertEqual(outcome["verdict"], "PASS")
 
+    def test_the_api_is_asked_of_the_product_of_the_device_the_suite_runs(self):
+        # Another device's rebuilt flash is offered by the stub as that device
+        # (cloud_stub.device), so its readout reaches the API as it.
+        instance = fault_suite.Instance(3)
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(fault_suite, "STATS_DEVICE", fault_suite.kinds.SONOFF_BASIC_1GS), \
+                mock.patch.object(fault_suite.fault_verdicts, "readout_api_problems",
+                                  return_value=([], {})) as judged, \
+                mock.patch.object(fault_suite.fault_verdicts, "last_run", return_value=""):
+            instance.account({"account": "enough"}, Path(tmp))
+            self.assertEqual(instance.env["AUTOFLASH_API_ENOUGH"].split(",")[0], "BASIC-1GS")
+            (Path(tmp) / "run.log").write_text("", encoding="utf-8")
+            device = mock.Mock(state=Path(tmp), runs=lambda: [Path(tmp) / "run.log"])
+            self.assertEqual(fault_suite.api_problems(device, Path(tmp) / "scenario.log"), [])
+        self.assertEqual(judged.call_args.args[4], "BASIC-1GS")
+
     def test_each_account_reaches_the_stub_and_the_api_and_none_lingers(self):
         from tools.ewelink.stub_cloud import accounts
         instance = fault_suite.Instance(3)
@@ -3174,6 +3239,7 @@ class ReadoutAllTests(unittest.TestCase):
             instance.account({"account": "enough"}, Path(tmp))
             self.assertNotIn("AUTOFLASH_LOCAL_READOUT_LIMIT", instance.env)
             self.assertIn(accounts.ACCOUNTS["enough"][0]["productModel"], instance.env["AUTOFLASH_API_ENOUGH"])
+            self.assertIn(fault_suite.STATS_DEVICE.example_product_model, instance.env["AUTOFLASH_API_ENOUGH"])
             instance.account({}, Path(tmp))
             self.assertFalse({"AUTOFLASH_EMU_STUB_OTHERS", "AUTOFLASH_API_ENOUGH"} & set(instance.env))
 
