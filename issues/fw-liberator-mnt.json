@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-08T00:05:51Z",
+  "description": "boot_v1.7 loads an image over its own IRAM before checking it, so the four-tries-then-fallback path is proven only for a bad magic. Try a helper link with a spoilt body under the real boot.bin in the ESP8266 emulator. Done when: the result is in docs/espressif-research.md, with the route's plans changed if the fallback does not hold. Moved from the maintainers' notes (sweep of 2026-12-07).",
+  "id": "fw-liberator-mnt",
+  "labels": [
+    "emulator",
+    "espressif"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "boot.bin's fallback is proven for a helper link with a spoilt body, not only a spoilt magic",
+  "type": "research",
+  "updated_at": "2026-12-08T00:05:51Z"
+}
