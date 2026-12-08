@@ -48,11 +48,15 @@
     {
       "text": "2026-12-08: review round 3 fixed, all findings plus the simplicity note (none rejected). Rebased onto main 365a8def9; 5 signed commits 5f19b029f 2bfca673b 222b53641 91812b2cd e469e6f73 (backup/gate-blind-spots-before-review3-fixes-2026-12-08 = 8b308849c). Unit suite 7694 OK exit 0; lint exit 0; each new test shown failing when its fix is broken. Notable: recover() scoped to one device; a second batch waits for the first's making then looks again; a start made from another records its source flash's SHA-256 (made-from.sha256) and is remade when that changes (covers update\u003etasmota, nobackup, past-D5); Beken installer start records the bridge pin; Beken prep-update runs under the batch's crew within EARLIER_PREP_LIMIT, one legacy tree per device; the real cloud with no .env is refused at once (presence check only); FULL_ONLY includes 'at'; saved_starts is one layer: ensure(needs, todo, build, again, wait), Needs in the suites' names. Also fixed: tests that left lock files in the real captures/. Expect: starts copied from others before this change are remade once. Next: review round 4 (fresh Opus) of the round 3 changes (git diff 8b308849c..HEAD over the branch's files; main did not touch them).",
       "timestamp": "2026-12-08T19:20:03Z"
+    },
+    {
+      "text": "2026-12-08: review round 4 (fresh Opus, round 3's changes) at e469e6f73: 0 bugs, 1 should-fix, 5 nits; all round 3 findings confirmed fixed with no new bugs; verdict ready to prove. SF1: a batch converting its shared lock to exclusive can lose it to a standalone prep, then refuse Busy though nothing holds the lock any more (try exclusive once more). Nits: MAKER_WAIT (1 h) shorter than Beken EARLIER_PREP_LIMIT (100 min) and a stale comment; the no-.env exemption and docs/testing.md disagree (update\u003etasmota copy vs nobackup copy); recipe_problems used only by its test while Espressif start_problems repeats it, and a Beken expression written three times; a docstring names the removed ensure_starts; Beken starts makes a crew per maker. Decision: fix these in a short fresh-agent round before the single proof run, since the proof must run on the final tree; the orchestrator reviews that small diff.",
+      "timestamp": "2026-12-08T19:26:24Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The parity gate covers its blind spots",
   "type": "task",
-  "updated_at": "2026-12-08T19:20:03Z"
+  "updated_at": "2026-12-08T19:26:24Z"
 }
