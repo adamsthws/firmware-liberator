@@ -1,0 +1,18 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-08T00:05:50Z",
+  "description": "Before the push: Moved from the maintainers' notes (sweep of 2026-12-07).",
+  "id": "fw-liberator-nb8",
+  "labels": [
+    "esphome",
+    "repo",
+    "website"
+  ],
+  "priority": 2,
+  "status": "open",
+  "title": "Main is ready to push as 4.0.0: stale builds rebuilt, fixups folded, the API deployed first",
+  "type": "task",
+  "updated_at": "2026-12-08T00:05:50Z"
+}
