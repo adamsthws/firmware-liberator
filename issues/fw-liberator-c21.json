@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-08T20:35:45Z",
+  "description": "On 2026-12-08 the BASICR4 and MINIR4 pages gained emulator runs from real readouts' flash (0b3e8954e), made with a one-off script: keep the readout's own NVS, replace the ais SDK's factory and pair records with public_dump.ais_rows() for a made-up number (identity, MAC and the emulator's network agreeing with esp32_efuse/esp32c3_efuse), file it under captures/devices/\u003cmade-up mac\u003e/ as public_dump.make() does, with device.json test_copy_of naming the readout. An esf-SDK readout (S60, POW Elite) would go through public_dump.anonymised() instead. Make it tools/espressif/emulator/readout_copy.py READOUT_DIR KIND: input and output only under captures/, never committed; a test on a synthetic readout. Done when: the command builds a copy from either SDK's readout that boots in the emulator, and docs/emulator.md says how.",
+  "id": "fw-liberator-c21",
+  "labels": [
+    "emulator",
+    "espressif"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "A test copy made from a readout is one command, kept out of the repository",
+  "type": "feature",
+  "updated_at": "2026-12-08T20:35:45Z"
+}
