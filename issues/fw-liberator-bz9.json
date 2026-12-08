@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-08T00:05:55Z",
+  "description": "The emulated S60 idles every input high, so ESPHome reads factor 1.00 while a real S60 takes 1.02. Hold the board pin a real S60 holds. Done when: both firmwares take 1.02 in the emulator, with the meter checks adjusted. Moved from the maintainers' notes (sweep of 2026-12-07).",
+  "id": "fw-liberator-bz9",
+  "labels": [
+    "emulator",
+    "espressif"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "The emulated S60 board gives the 1.02 board factor a real S60 has",
+  "type": "bug",
+  "updated_at": "2026-12-08T00:05:55Z"
+}
