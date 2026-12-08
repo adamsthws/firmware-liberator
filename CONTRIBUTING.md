@@ -89,7 +89,9 @@ its tests (`npm test` in `website/`), which the hook runs where the website
 or what they run is staged ([more](docs/testing.md#the-websites-tests));
 before a push, run the unit tests on the oldest Python too.
 
-Every fix comes with a test that fails without it, and a failing test or
+Every fix comes with a test that fails without it, its failure paths
+included, and a test takes its values from the code's own constants rather
+than writing them out again. A failing test or
 hook is fixed at its cause, never skipped, loosened or deleted. A test of
 one module mirrors its path; a test across modules is named for what it
 holds ([where a test goes](docs/testing.md#where-a-test-goes)). The tests
@@ -158,6 +160,11 @@ eWeLink accounts and devices' identities.
   files with `encoding=`.
 - **Take the idiomatic design**: the usual way of the language and the code
   around it, over a clever one.
+- **One job each**: a module, class or function has one well-defined role,
+  in the layer it belongs to, with a clear interface and name. Leave no dead
+  code, and no hook for the tests in what the tool does.
+- **The tool recovers by itself**: it retries and starts again wherever that
+  is safe; asking the person is the last resort.
 - **`artifacts/`** - its firmware, `firmware.json` and `SHA256SUMS` - changes
   only through `tools/repo/update_firmware.py`, most often run by the weekly
   firmware-update workflow ([docs/updating-firmware.md](docs/updating-firmware.md)).
@@ -186,7 +193,7 @@ A fault the fault suites try is held the same way, with
 
 What is the same for both families, or for a conversion and a readout, is
 written once, so the two cannot drift apart: one helper both call, not one
-each. Examples are `esphome_safe_mode` in `routes/source.py`, the wait for
+each. Look for an existing helper before writing one. Examples are `esphome_safe_mode` in `routes/source.py`, the wait for
 ESPHome's safe mode on either family; `fault_verdicts.keep_dhcp_log` for both
 fault suites; `unattended_run.screen_problems`, the one judge of a screen;
 and `suite_coverage`, the one check of every suite's cells. Text is the same:
@@ -257,6 +264,8 @@ the page on the part of the tool it concerns.
 
 - **Correct what it makes stale, then and there.** When research or a test
   shows a page or a guess was wrong, fix that page in the same change.
+- **Claim no more than the code does.** A page or message that says more
+  than the code does is wrong, however soon the code will catch up.
 - **Say how sure it is.** Mark what was seen, and where and how, apart from
   what is inferred, so the next person knows what to check.
 - **Close open questions.** An answer found moves out of "Questions still

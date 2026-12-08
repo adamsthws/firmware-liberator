@@ -26,7 +26,11 @@ only what an assistant needs besides.
   shell, so it never ends. The hook in `.claude/settings.json` refuses such a
   command ([more](docs/testing.md#waiting-for-a-run-on-another-machine)).
 - **Stop each emulator** (`docker stop`) when a test batch ends, and run no
-  more at once than there are cores, or they fail falsely ([more](docs/emulator.md)).
+  more at once than there are cores, counting other sessions', or they fail
+  falsely ([more](docs/emulator.md)). Stop only your own, by its exact name
+  or PID, never by a pattern: other sessions' runs share the machines.
+- **Check each test run's exit status on its own**: never pipe a run into
+  another command, which hides it.
 - **Each emulator image's tag hashes** (`image.sh tag`)
   `tools/espressif/emulator/`'s `container/`, `patches/`, `emu.Dockerfile` and
   `UPSTREAM`, and `tools/bekensim/`'s `UPSTREAM`, `patches/` and
@@ -38,9 +42,16 @@ only what an assistant needs besides.
 
 - **Commits are signed**, rewritten ones too.
 - **Stage only what you changed**, file by file - never `git add -A` or
-  `git commit -a`: someone may be editing the same checkout.
+  `git commit -a`: someone may be editing the same checkout. Never
+  `git stash` either: every worktree shares one stash.
 - **Work in a worktree of your own** (`git worktree add`) and land on `main`
   with `git merge --ff-only`: other sessions commit in the main checkout.
+- **Test each commit in a throwaway `git worktree add --detach`**, from a
+  clean shell, never under `git rebase --exec` or with `GIT_DIR`,
+  `GIT_WORK_TREE` or `GIT_INDEX_FILE` set: git hands those to the tests, which
+  can then write into the real repository
+  ([more](docs/testing.md#side-by-side-in-any-order)). If one has, stop and
+  say so rather than repairing it.
 - **Before rewriting history**, make a backup branch
   (`backup/<branch>-before-<what>-<date>`); afterwards `git diff <old tip>
   <new tip>` is empty unless a change was meant.
