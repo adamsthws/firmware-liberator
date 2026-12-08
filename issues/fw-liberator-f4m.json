@@ -10,9 +10,10 @@
     "emulator",
     "espressif"
   ],
+  "parent": "fw-liberator-n4q",
   "priority": 3,
   "status": "open",
   "title": "The corrupt fault's tc commands are built in one place for both engines",
   "type": "task",
-  "updated_at": "2026-12-07T23:48:43Z"
+  "updated_at": "2026-12-08T00:06:12Z"
 }
