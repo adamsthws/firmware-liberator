@@ -9,9 +9,15 @@
     "espressif"
   ],
   "parent": "fw-liberator-xq7",
+  "comments": [
+    {
+      "text": "Settled 2026-12-08 (52aac93ef): its update file 1.2.0 (FOTA container, ESP32-C3 app) ends the app image in a 4 KB secure boot v2 signature block (E7 02), so the device takes only images Sonoff signed: locked. No update of a device the tool converts has one (BASICR4, MINIR4, POW Elite, Dual R3, M5 checked). Page and docs/espressif-research.md#locked-devices say so; it stays Not supported yet.",
+      "timestamp": "2026-12-08T21:07:35Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "[RESEARCH] MINIR4M: is the Matter MINI Extreme locked, and if not, does its readout run in the emulator",
   "type": "research",
-  "updated_at": "2026-12-08T20:26:07Z"
+  "updated_at": "2026-12-08T21:07:35Z"
 }
