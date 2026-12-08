@@ -1,0 +1,18 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-08T00:05:58Z",
+  "description": "Five small items: Moved from the maintainers' notes (sweep of 2026-12-07).",
+  "id": "fw-liberator-36c",
+  "labels": [
+    "beken",
+    "emulator",
+    "repo"
+  ],
+  "priority": 4,
+  "status": "open",
+  "title": "Small harness duplicates and test gaps are tidied",
+  "type": "task",
+  "updated_at": "2026-12-08T00:05:58Z"
+}
