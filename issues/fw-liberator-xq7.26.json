@@ -1,5 +1,5 @@
 {
-  "assignee": "",
+  "assignee": "Adam Matthews",
   "blocked_by": [],
   "blocks": [
     "fw-liberator-xq7.28"
@@ -13,8 +13,8 @@
   ],
   "parent": "fw-liberator-xq7",
   "priority": 2,
-  "status": "open",
+  "status": "in_progress",
   "title": "Products that readouts show are listed: WS01TPF-E, MINI-1GSP, SNZB-01P and 4CHPROR2",
   "type": "task",
-  "updated_at": "2026-12-08T21:07:37Z"
+  "updated_at": "2026-12-08T21:13:17Z"
 }
