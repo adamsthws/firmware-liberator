@@ -9,9 +9,10 @@
     "beken",
     "emulator"
   ],
+  "parent": "fw-liberator-n4q",
   "priority": 3,
   "status": "open",
   "title": "Both engines' fault-suite batches use the same exit status",
   "type": "bug",
-  "updated_at": "2026-12-07T23:24:36Z"
+  "updated_at": "2026-12-08T00:06:13Z"
 }
