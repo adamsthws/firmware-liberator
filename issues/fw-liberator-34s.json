@@ -10,9 +10,15 @@
     "repo"
   ],
   "parent": "fw-liberator-n4q",
+  "comments": [
+    {
+      "text": "Added to the scope (2026-12-08): the shared Docker wrapper must never decide anything by matching Docker's English error text.\n\nWhy: two of the three bugs the emulator-restart-verdict proof found were stderr-text matching.\n- Docker 29 says \"no such object\" in lower case, where the code looked for \"No such\". That was fixed by `emulator_harness.not_there()`, which still matches text.\n- `docker inspect NAME` found a NETWORK of the same name and answered with a template error. That was fixed by `INSPECT_CONTAINER` (`--type container`).\nEither breaks again when Docker rewords a message, or when another object type shares a name.\n\nHow: ask questions whose answer is structured, and read exit codes and empty results rather than messages.\n- Use `docker container inspect --format '{{json .State}}'` with its exit code.\n- Or use `docker ps -a --filter name=^\u003cexact\u003e$ --format '{{.ID}} {{.State}}'`, where an empty output means \"not there\".\n- Treat a timeout or a missing `docker` as \"no answer\" (DockerSilent).\n\nToday's text matches to replace:\n- `emulator_harness.NOT_THERE` / `not_there()`, used by `remove()`, `container_file()` and `container_identity()`;\n- Espressif `not_up()`;\n- the \"already in progress\" check in `remove()`.\n\nKeep the behaviour, and the tests' Docker-29 and same-named-network cases.\n\nAdded to Done when: no wrapper or caller decides on Docker's stderr text; tests feed both old and new Docker wordings and a same-named network, and get the same answers.",
+      "timestamp": "2026-12-08T18:12:12Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "The older emulator paths fail the same way the fault suites now do",
   "type": "task",
-  "updated_at": "2026-12-08T17:36:51Z"
+  "updated_at": "2026-12-08T18:12:12Z"
 }
