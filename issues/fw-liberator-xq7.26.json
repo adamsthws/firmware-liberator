@@ -1,0 +1,18 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-08T20:26:08Z",
+  "description": "First-stage readouts since devices/listed.json was made (2026-12-03) show four products with no page: WS01TPF-E (SN-BK7238-WS01-01, BK7238), MINI-1GSP (SN-ESP32C6-MINI1GSP-01, ESP32-C6; reported as MINI-1GSP-TEST), SNZB-01P (SN-MG22-ZB01P-01, Zigbee) and 4CHPROR2 (PSF-B04-GL). Each gets its listed.json entry, page, README row and llms.txt line (tools/repo/listed_devices.py). Also: a test or a tools/repo/readouts.py check that names any product a readout shows that is neither a kind nor listed, so this does not recur. Done when: all four are listed and the check exists.",
+  "id": "fw-liberator-xq7.26",
+  "labels": [
+    "docs",
+    "repo"
+  ],
+  "parent": "fw-liberator-xq7",
+  "priority": 2,
+  "status": "open",
+  "title": "Products that readouts show are listed: WS01TPF-E, MINI-1GSP, SNZB-01P and 4CHPROR2",
+  "type": "task",
+  "updated_at": "2026-12-08T20:26:08Z"
+}
