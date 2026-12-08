@@ -11,9 +11,15 @@
     "ewelink",
     "tasmota"
   ],
+  "comments": [
+    {
+      "text": "From the design notes (decisions-overnight-2026-11-27.md): what remains before the S20 switches on, besides the real-device tests.\n- Migrations 0008-0010 and the API must be deployed before the release that supports it (see fw-liberator-nb8).\n- The esp8266 GitHub topic was taken out of tools/repo/github_settings.py so the repository does not advertise ESP8266 support early. tests/repo/test_github_settings.py fails until it is added back once the S20 converts. Then run github_settings.py apply.\n- When it ships, check the S20's ESPHome config names the release's own tag, as the other configs do.",
+      "timestamp": "2026-12-08T00:48:59Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "The Sonoff S20 is Supported",
   "type": "epic",
-  "updated_at": "2026-12-08T00:05:51Z"
+  "updated_at": "2026-12-08T00:48:59Z"
 }
