@@ -10,9 +10,15 @@
     "emulator",
     "upstream"
   ],
+  "comments": [
+    {
+      "text": "From the design notes (beken-emulator-move-design-2026-11-26.md): two traps for re-basing the patches:\n- Upstream's tests/testcase_data.cpp is CRLF and its expectation arrays quote real devices' MACs. Editing it in a patch failed twice: the leak scan refuses the MACs, and .gitattributes' *.patch text eol=lf strips the CRLF so the patch no longer applies. That is why self-test re-records live in tests/testcase_moved.cpp; keep them there and re-check each moved case against the new upstream's expectations (0023's flash id moved 31 cases, 0024/0025's timers and slow tick moved others).\n- Self-test baseline before the move: 297 of 300, the failures being the two known races (ZJ21412, Dreo) and the ATorch case, which fails on upstream's baseline too.",
+      "timestamp": "2026-12-08T00:48:33Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "bekensim's pin moves to upstream's newer commit and our patches shrink",
   "type": "task",
-  "updated_at": "2026-12-07T23:24:34Z"
+  "updated_at": "2026-12-08T00:48:33Z"
 }
