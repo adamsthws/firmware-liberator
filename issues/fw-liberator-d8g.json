@@ -9,9 +9,15 @@
     "espressif",
     "tasmota"
   ],
+  "comments": [
+    {
+      "text": "From the design notes (esp8266-own-bootloader-2026-11-27.md), for the check that each Tasmota's eboot inflates:\n- Tasmota 16.0.0's eboot is tasmota/Arduino branch gcc153's (bfcf3bf, 2.7.4 base) byte for byte. Like 3.1.2's, it inflates when the staged source starts 1f 8b: it takes the length from the gzip trailer's ISIZE, inflates with uzlib (27e4f4c) and a 32 KiB dictionary, and fills each sector's tail with 0xff. Older Tasmota versions' eboots are the ones still to check.\n- The fork's eboot erases each destination sector before it reads or inflates the source. That is harmless for a gzip installer staged above the app, because the source and destination do not overlap. Check it if a staging place ever overlaps.",
+      "timestamp": "2026-12-08T00:48:33Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "Decide whether L2 sends the ESP8266 installer gzipped, and build it if so",
   "type": "feature",
-  "updated_at": "2026-12-08T00:05:56Z"
+  "updated_at": "2026-12-08T00:48:33Z"
 }
