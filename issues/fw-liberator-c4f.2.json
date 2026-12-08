@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fw-liberator-c4f.1"
+  ],
   "blocks": [],
   "created": "2026-12-08T17:02:19Z",
   "description": "Part of the reproducible-builds epic (read it first). ESPHome 2026.10.0 writes its build time from `int(time.time())` in esphome/writer.py and has no option to fix it. That time is the only thing that differs between two clean builds of the same ESPHome config (proven: with the patch below, the published S60 image rebuilt from commit f1e363a91 with epoch 1795301443 was byte-identical to the published file).\n\nThe patch, proven in a scratch build against 2026.10.0's writer.py (around line 457, in the function returning (config_hash, build_time, build_time_str, comment)):\n\n```diff\n-    build_time = int(time.time())\n+    build_time = int(os.environ[\"SOURCE_DATE_EPOCH\"]) if \"SOURCE_DATE_EPOCH\" in os.environ else int(time.time())\n```\n\n(check `os` is imported there; build_time_str uses time.localtime, so the build also gets TZ=UTC.)\n\nBuild it in our own image derived from ESPHome's: FROM ghcr.io/esphome/esphome:\u003crelease\u003e@sha256:\u003cdigest\u003e plus the patched writer.py, the patch kept as a file beside the Dockerfile the way OpenBeken's patches live in tools/beken/openbeken/ (follow how that and tools/espressif/firmware-build.Dockerfile are built and tagged; one way of building our build images, not a third). esphome_builder() in tools/repo/update_firmware.py (~line 587) currently pulls ESPHome's image and pins its digest; it returns our derived image instead, still pinned by the base digest, and firmware.json still records which. The patch, the Dockerfile and the base digest are build inputs, so they go into inputs_sha256 for every ESPHome build (HelperBuild/reads in update_firmware.py).\n\n- The weekly firmware-update workflow (update_firmware.py esphome, .github/workflows/firmware-update.yml) must build the derived image for each new ESPHome release, and fail clearly if the patch no longer applies (say which line). If upstream ESPHome ever honours SOURCE_DATE_EPOCH (see the upstream research issue), the patch goes: add a check in tools/repo/upstream_integration/ that says so, as other upstream patches have.\n- The tool's build passes SOURCE_DATE_EPOCH from the previous child (fresh folder + epoch).\n- check_esphome_internals() reads files out of the builder image; keep it working against the derived image.\n\nThe device's web page and Home Assistant show the build time: it becomes the inputs' commit time. Cosmetic, and the update offer is unaffected (it identifies by `built`, orders by project.version).\n\nDone when: two builds of the S60 config, in two fresh folders, give the same sha256; the S61 (LibreTiny) firmware likewise (its RBL header is the next child); the update workflow builds the derived image; the repo tests pass.",
@@ -14,5 +16,5 @@
   "status": "open",
   "title": "ESPHome builds in our own image, pinned by digest, that honours SOURCE_DATE_EPOCH",
   "type": "task",
-  "updated_at": "2026-12-08T17:02:19Z"
+  "updated_at": "2026-12-08T17:02:20Z"
 }
