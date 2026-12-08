@@ -9,9 +9,15 @@
     "espressif",
     "upstream"
   ],
+  "comments": [
+    {
+      "text": "Sweep 2026-12-07: esp8266/Arduino #9353 and #9354 are opened and recorded in docs/upstream-contributions.md. What may remain is the Tasmota core-fork part; check, then close or narrow this issue.",
+      "timestamp": "2026-12-08T00:06:13Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "ESP8266 updates survive a power cut: eboot keeps its copy command in flash",
   "type": "research",
-  "updated_at": "2026-12-07T23:24:34Z"
+  "updated_at": "2026-12-08T00:06:13Z"
 }
