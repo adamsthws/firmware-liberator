@@ -27,11 +27,15 @@
     {
       "text": "The hand-written ESP8266 driver scripts are now attached to this issue (attachments/fw-liberator-grh/ on the beadwork branch; read one with: git show beadwork:attachments/fw-liberator-grh/f2r-8266.sh). They replace the captures/esp8266-driver-scripts-2026-12/ folder named in the earlier comment, which is gone. f2r-8266.sh with f2r-start.sh is the latest; x3fix-8266.sh and x3-8266.sh are earlier X3 cut runs; e8266.sh is WPA2/WPA3 own-network runs; qpc-run.sh is Tasmota's quick-power-cycle erase during an upload; upl.sh is a cut upload from inside the container. They hold only made-up values. Build their techniques into the harness; do not commit them as they are.",
       "timestamp": "2026-12-08T12:35:46Z"
+    },
+    {
+      "text": "Gate hook-up (from fw-liberator-c0n, 2026-12-08): the gate finds suites by globbing tools/**/emulator/**/fault_suite.py and reading a module constant GATE = fault_gate.Declared(...) without importing them. When this suite lands it declares itself (wide device the S20, kinds.SONOFF_S20) and the 'esp8266' entry comes off fault_gate.NOT_GATED in the same change: a test fails while both the suite and the exemption exist. It also needs the same 'starts' sub-command and a batch that calls saved_starts.ensure with a {start: maker} table and needed_starts(todo), as the Beken suite has (take Beken's wiring as it is, since it sits on the same Instance machinery). Where a start needs the unpublished Sonoff app (AUTOFLASH_ESP8266_EMU_APP unset), the batch refuses with a message naming that setting, the one refusal case the gate's plan keeps. Also share meter_demand: the ESP8266 check already calls fault_verdicts.run_meter_demand. Order: after fw-liberator-c0n and fw-liberator-uab have each landed on main (maintainer's one-at-a-time rule).",
+      "timestamp": "2026-12-08T17:22:48Z"
     }
   ],
   "priority": 2,
   "status": "open",
   "title": "The ESP8266 has a fault suite on the shared machinery, and the gate counts it",
   "type": "task",
-  "updated_at": "2026-12-08T12:35:46Z"
+  "updated_at": "2026-12-08T17:22:48Z"
 }
