@@ -69,6 +69,14 @@ a model, as GPIO23 does in the POW Elite's firmware
 ([its page](../sonoff-pow-elite/README.md#which-relay-sonoffs-firmware-drives)).
 1.2.0 is not published, and was not read.
 
+A real unit agrees: an owner found GPIO22 pulses its relay on and GPIO19 off
+([devices.esphome.io #1462](https://github.com/esphome/devices.esphome.io/pull/1462),
+for a unit they call a THR320). ESPHome's device page for the THR320D had the
+two the other way round since March 2024, when the relays' `inverted` setting
+was taken out without swapping the pins; this project's ESPHome config had
+followed it until 2026.10.0-5. The page's fix was sent upstream
+([Fixes sent upstream](../../docs/upstream-contributions.md#the-th-elite-20as-main-relay)).
+
 ## Files
 
 - **Tasmota**: the official release, unchanged, given the template in

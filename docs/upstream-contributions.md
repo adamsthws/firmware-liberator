@@ -34,6 +34,7 @@ fixes. Where the tool works around a bug meanwhile, a check in
 - [Smaller fixes found along the way](#smaller-fixes-found-along-the-way) -
   Tasmota, ESPHome, OpenBeken
 - [The POWCT's status LED](#the-powcts-status-led) - Tasmota, ESPHome
+- [The TH Elite 20A's main relay](#the-th-elite-20as-main-relay) - ESPHome
 - [Other people's reports, reproduced on the emulator](#other-peoples-reports-reproduced-on-the-emulator) -
   Tasmota
 - [The issue tracker's push and its upgrade check](#the-issue-trackers-push-and-its-upgrade-check) -
@@ -315,6 +316,20 @@ one of Tasmota's two templates and ESPHome's page had it inverted
 |---|---|---|---|
 | Tasmota | [#25243](https://github.com/arendst/Tasmota/pull/25243) | ![state](https://img.shields.io/github/pulls/detail/state/arendst/Tasmota/25243?label=) | The POWCT template in the TM1621 driver's comment had the LED inverted; the CSE7761 driver's copy was fixed in 2024 |
 | ESPHome | [devices.esphome.io #1976](https://github.com/esphome/devices.esphome.io/pull/1976) | ![state](https://img.shields.io/github/pulls/detail/state/esphome/devices.esphome.io/1976?label=) | ESPHome's page for the POWCT had the LED inverted |
+
+<br>
+
+## The TH Elite 20A's main relay
+
+Sonoff's THR320D firmware pulses GPIO22 to switch its latching relay on and
+GPIO19 to switch it off, as Tasmota does with Blakadder's template; ESPHome's
+page had the two swapped, and this project's ESPHome config with it until
+2026.10.0-5
+([devices/sonoff-th-elite](../devices/sonoff-th-elite/README.md#which-relay-sonoffs-firmware-drives)):
+
+| Project | Pull request | Status | What it fixes |
+|---|---|---|---|
+| ESPHome | [devices.esphome.io #2102](https://github.com/esphome/devices.esphome.io/pull/2102) | ![state](https://img.shields.io/github/pulls/detail/state/esphome/devices.esphome.io/2102?label=) | ESPHome's page for the THR320D switched the main relay off when its switch went on, since its relays' `inverted` setting was taken out in March 2024 without swapping the pins |
 
 <br>
 
