@@ -10,9 +10,15 @@
     "esphome",
     "upstream"
   ],
+  "comments": [
+    {
+      "text": "From the design notes (beken-helper-study-2026-11-26.md): constraints for moving the LibreTiny pin past 1.13.0 (which the mDNS fix will likely mean):\n- Move the helper's pin (firmware/helper/libretiny/platformio.ini) and the S61 ESPHome's together: the helper was pinned to whatever the published S61 ESPHome uses so only one LibreTiny needs vetting.\n- LibreTiny 1.14.0 (#408) gives BLE's bonding store a partition, by default at 0x1E1000. On the S61's layout that is inside the app partition (0x11000-0x286000). Any 1.14.0+ build for the S61, ESPHome's or the helper's, should set board_flash.ble_bonding to an unused place, even though both builds have BLE off (CFG_SUPPORT_BLE=0); whether a BLE-off build ever touches it is unchecked.\n- 1.14.0 also brings #412 (1.13.0's hostname pointer dangles; until then pass a static buffer) and #414 (MCU power save off), both relevant to the S61's Wi-Fi.\n- After the move, re-run the helper's check that nothing outside the download slot changes (helper_check.py's whole-flash comparison), since the SDK writing flash behind the firmware (the sector-0 erase) is the known brick risk.",
+      "timestamp": "2026-12-08T00:48:32Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "ESPHome offers a Beken device for adoption once LibreTiny's mDNS fix is in",
   "type": "task",
-  "updated_at": "2026-12-08T00:05:56Z"
+  "updated_at": "2026-12-08T00:48:32Z"
 }
