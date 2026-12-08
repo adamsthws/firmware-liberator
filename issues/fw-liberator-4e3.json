@@ -3,7 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-07T23:24:36Z",
-  "description": "They share the device container's stem (autoflash-beken-emu-N); a distinct stem (e.g. autoflash-beken-net-N) reads clearer. Low value. Done when: renamed. Moved from the queued-work notes (state as of 2026-12-06): check it is still open before starting.",
+  "description": "Each Beken emulator instance has its own Docker network, and that network has the same name as the device container: `autoflash-beken-emu-N`. `tools/beken/emulator/beken-emu.sh` (around line 139) sets `DEVICE=$DEVICE-$instance NETWORK=$NETWORK-$instance`, and `fault_suite.Instance` does `self.device = self.network = f\"{CONTAINER_STEM}-{n}\"`.\n\n## Why a network per instance\nThis is not drift from the Espressif engine. Espressif instances share one network, `autoflash-emu` (`tools/espressif/emulator/emu.sh`, around line 356). A Beken instance needs its own, because it runs its own router (dnsmasq, whose log the verdicts read) and its own \"computer\" container beside the device.\n\n## Why rename\nThe shared name caused a real bug. `docker inspect NAME` without `--type` found the NETWORK once the container was gone, so an outside stop was read as \"Docker did not answer\". That is fixed: everything now uses `emulator_harness.INSPECT_CONTAINER` (`inspect --type container`), and the shell scripts use `--type container`. A distinct stem, for example `autoflash-beken-net-N`, would make the names say what they are, and remove the trap for future code.\n\n## Touches\n- `beken-emu.sh` (not an emulator image input);\n- `fault_suite.py` (`Instance`, `EARLIER_NETWORK = \"autoflash-beken-{n}\"`, prep clean-up);\n- `folders.py`;\n- `tools/repo/emulator-room.sh`;\n- the attended engine;\n- the ESP8266 check's `Instance` (`CONTAINER_STEM = \"autoflash-esp8266-emu\"`, `tools/espressif/emulator/esp8266/check.py`);\n- the tests.\n\nLow value: do it only alongside other work there.\n\nDone when: the networks have their own stem everywhere, the old name is cleaned up like the earlier names are (`refuse_named_before` / `EARLIER_NETWORK`), and the tests pass.",
   "id": "fw-liberator-4e3",
   "labels": [
     "beken",
@@ -13,5 +13,5 @@
   "status": "open",
   "title": "Beken's per-instance Docker networks have a name of their own",
   "type": "task",
-  "updated_at": "2026-12-07T23:24:36Z"
+  "updated_at": "2026-12-08T17:36:27Z"
 }
