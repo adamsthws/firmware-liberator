@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-08T00:05:52Z",
+  "description": "Two failures that passed on a rerun are unexplained: Moved from the maintainers' notes (sweep of 2026-12-07).",
+  "id": "fw-liberator-8er",
+  "labels": [
+    "emulator",
+    "espressif"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "The Espressif fault suite's ignored update command and stalled installer downloads are explained",
+  "type": "research",
+  "updated_at": "2026-12-08T00:05:52Z"
+}
