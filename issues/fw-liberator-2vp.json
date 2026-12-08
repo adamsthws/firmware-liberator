@@ -8,9 +8,15 @@
   "labels": [
     "beken"
   ],
+  "comments": [
+    {
+      "text": "From the design notes (beken-emulator-move-design-2026-11-26.md): an observation that bears on the credential paths. In both the Python image and bekensim, the store seeded by ef40.provision (plain wifi-ssid / wifi-pass nodes in the app store) did not make Sonoff's firmware join, even with the integrity gate forced; it joined only when the ef_get_env_blob call (0x12f438) was answered for those keys. The note says the firmware reads its Wi-Fi through EasyFlash at 0x3F6000 (the system store), which differs from docs/beken-research.md's account that the firmware finds the seeded nodes once past the gate. Settle which store and which keys (wifi-ssid/wifi-pass or the obfuscated ssid/pass) the join actually reads as part of this trace.",
+      "timestamp": "2026-12-08T00:48:32Z"
+    }
+  ],
   "priority": 4,
   "status": "open",
   "title": "The S61 stock firmware's pairing and credential paths are traced",
   "type": "research",
-  "updated_at": "2026-12-08T00:05:58Z"
+  "updated_at": "2026-12-08T00:48:32Z"
 }
