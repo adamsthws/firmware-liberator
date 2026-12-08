@@ -14,11 +14,15 @@
     {
       "text": "Plan attached to fw-liberator-xq7.18 (one plan for both).",
       "timestamp": "2026-12-08T21:24:54Z"
+    },
+    {
+      "text": "Landed with fw-liberator-xq7.18: 8e352fa1f and ae71f0c05; proof results there.",
+      "timestamp": "2026-12-08T23:13:16Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "THR316D: Readout wanted, on its sibling's firmware",
   "type": "task",
-  "updated_at": "2026-12-08T21:24:54Z"
+  "updated_at": "2026-12-08T23:13:16Z"
 }
