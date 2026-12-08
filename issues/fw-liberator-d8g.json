@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-08T00:05:56Z",
+  "description": "A gzipped installer (about 212 KB) fits above Tasmota builds of up to about 811,000 bytes, and adds no power-cut window. It was proposed and left awaiting the user; build it only if a pin bump or reports show the need. Done when: decided, and built with an emulator proof if yes. Moved from the maintainers' notes (sweep of 2026-12-07).",
+  "id": "fw-liberator-d8g",
+  "labels": [
+    "espressif",
+    "tasmota"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "Decide whether L2 sends the ESP8266 installer gzipped, and build it if so",
+  "type": "feature",
+  "updated_at": "2026-12-08T00:05:56Z"
+}
