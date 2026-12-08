@@ -1,0 +1,19 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-08T00:05:49Z",
+  "description": "This is the agreed \"one harness, two engines\" plan: QEMU stays for the ESP32 and C3, and bekensim for Beken and the ESP8266. Phases B and C put an Engine protocol with QEMU and bekensim adapters under one `fault_core.py` (generator, inject, Person, batch, the shared scenario bodies), so each family's suite keeps only what really differs. Phases D-G follow. Existing pieces that belong under it: fw-liberator-fm7 (phase D), -34s, -f4m, -qml, -goj, -c0n. Done when: every phase has landed, or the remaining phases are split into their own issues. Moved from the maintainers' notes (sweep of 2026-12-07).",
+  "id": "fw-liberator-n4q",
+  "labels": [
+    "beken",
+    "emulator",
+    "espressif",
+    "repo"
+  ],
+  "priority": 2,
+  "status": "open",
+  "title": "One test harness drives both emulator engines",
+  "type": "epic",
+  "updated_at": "2026-12-08T00:05:49Z"
+}
