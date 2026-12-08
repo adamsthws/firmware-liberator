@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-08T00:05:54Z",
+  "description": "Phone-number sign-in shipped but was tried only on the stub. It needs the maintainer's account, so ask first. Done when: a real phone-number sign-in works, or its fault is fixed. Moved from the maintainers' notes (sweep of 2026-12-07).",
+  "id": "fw-liberator-4q9",
+  "labels": [
+    "ewelink"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "A phone-number eWeLink account signs in on the real cloud",
+  "type": "task",
+  "updated_at": "2026-12-08T00:05:54Z"
+}
