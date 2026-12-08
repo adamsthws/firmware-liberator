@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-08T00:05:56Z",
+  "description": "This is the reorganisation's pending second pass: ef40_dump.py has its own KV parser, and wifi_migrate.py imports by bare name. Done when: there is one parser, no bare-name imports remain, and tests pass. Moved from the maintainers' notes (sweep of 2026-12-07).",
+  "id": "fw-liberator-7vv",
+  "labels": [
+    "beken",
+    "repo"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "ef40_dump.py reads stores through ef40's parser, and tools/beken imports by package",
+  "type": "task",
+  "updated_at": "2026-12-08T00:05:56Z"
+}
