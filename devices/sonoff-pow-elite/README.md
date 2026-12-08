@@ -17,6 +17,18 @@ firmware knows a 316D ([below](#which-relay-sonoffs-firmware-drives)).
 **Worth checking:** whether the relay, display, button and LEDs work, and what
 the meter reads against a load you know.
 
+**What real ones have reported so far** (to release 3.3.0, from the
+[reports runs send](../../docs/what-the-tool-sends.md)): two runs to Tasmota on
+POWR316D on stock 1.2.0, on the same day and the same kind of computer, none
+converted. A readout of one was sent in whole.
+
+- One stopped for a weak signal (-73 dBm) at committing the new layout (E3),
+  nothing written: with 4.0.0 a run goes on at that signal.
+- One, at -82 dBm, committed the new layout (E3) and uploaded official Tasmota
+  to its safeboot (F2), then never came back after its settings were reset
+  (F4), neither on your Wi-Fi nor on its own network: switch it off and on and
+  start the tool again, which carries the run on.
+
 ## The device
 
 Sonoff's DIN-rail power meter and switch with a small display, the **POWR316D**.
