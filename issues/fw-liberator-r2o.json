@@ -1,0 +1,18 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-08T00:05:57Z",
+  "description": "Once espressif/qemu holds #183, #211, #212, #216 and #217, check whether lcgamboa's Wi-Fi has reached it. Done when: decided, with the reason in docs/emulator.md. Moved from the maintainers' notes (sweep of 2026-12-07).",
+  "id": "fw-liberator-r2o",
+  "labels": [
+    "emulator",
+    "espressif",
+    "upstream"
+  ],
+  "priority": 4,
+  "status": "open",
+  "title": "Decide whether the Espressif emulator moves to Espressif's own QEMU",
+  "type": "research",
+  "updated_at": "2026-12-08T00:05:57Z"
+}
