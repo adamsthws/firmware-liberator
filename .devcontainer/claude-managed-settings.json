@@ -1,0 +1,17 @@
+{
+  "env": {
+    "CLAUDE_CODE_ENABLE_FUNCTION_HOOKS": "1"
+  },
+  "extraKnownMarketplaces": {
+    "bw-peek": {
+      "source": {
+        "source": "github",
+        "repo": "iautom8things/bw-peek",
+        "ref": "b1979f4ab1b86bea84ae7ecf6d62b3ee2b2a1a1e"
+      }
+    }
+  },
+  "enabledPlugins": {
+    "bw-peek@bw-peek": true
+  }
+}

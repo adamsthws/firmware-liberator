@@ -5,7 +5,8 @@ tools/repo/beadwork/README.md):
     claude_hooks.py session-start   tools/repo/bin, and with it bw as this repository
                                     runs it, first on the PATH of each command the
                                     session runs (CLAUDE_ENV_FILE); and where bw-peek
-                                    runs (turned on in the settings, and FUNCTION_HOOKS),
+                                    runs (turned on in the dev container's managed
+                                    settings, and FUNCTION_HOOKS: not on your computer),
                                     a message if it would not find this repository's
                                     bw and jq, pinned and installed (bw-peek runs them
                                     from the PATH Claude Code started with), or, on
@@ -19,7 +20,7 @@ tools/repo/beadwork/README.md):
                                     has added its marketplace from the settings
                                     (waited for, up to two minutes); where it is
                                     installed (by it, local scope) at another commit than
-                                    .claude/settings.json pins, uninstalled and installed
+                                    the managed settings pin, uninstalled and installed
                                     again; an install of the person's own (user or project
                                     scope) is only told of; the outcome kept for the next
                                     session to tell, once. Never where CI is set.
@@ -68,14 +69,17 @@ sys.path.insert(0, str(CHECKOUT))
 from tools.repo.main_checkout import git_dirs, main_checkout  # noqa: E402
 
 KEEP_WORKING, BROKEN = 2, 1
-# The setting that lets a plugin (bw-peek) run hooks of its own, which
-# .claude/settings.json sets in its env.
+# The setting that lets a plugin (bw-peek) run hooks of its own, which the
+# managed settings set in their env.
 FUNCTION_HOOKS = "CLAUDE_CODE_ENABLE_FUNCTION_HOOKS"
 BIN = CHECKOUT / "tools" / "repo" / "bin"
-# The plugin, as .claude/settings.json's enabledPlugins names it; the person's
-# own settings.local.json may turn it off, and wins.
+# Where Claude Code on Linux reads its managed (policy) settings, which outrank
+# every other: the dev container's image has them from
+# .devcontainer/claude-managed-settings.json, and no computer outside it has
+# the file, so there bw-peek is not turned on. The plugin, as their
+# enabledPlugins names it; no settings file of the person's can turn it off.
+MANAGED_SETTINGS = Path("/etc/claude-code/managed-settings.json")
 BW_PEEK = "bw-peek@bw-peek"
-SETTINGS = ("settings.json", "settings.local.json")
 # Said, where bw-peek is on, on Windows, instead of what missing_tools finds:
 # tools/repo/bin's bw and jq are sh scripts with no extension, which Windows
 # does not run by name.
@@ -84,9 +88,9 @@ WINDOWS = ("bw and jq, which bw-peek cannot run by name on Windows (tools/repo/b
 # Claude Code's own program, which Claude Code gives its hooks in this variable
 # (the VS Code extension's bundled binary, where `claude` is on no PATH).
 PROGRAM = "CLAUDE_CODE_EXECPATH"
-# Turning a plugin on in .claude/settings.json does not install it (Claude Code
-# 2.1.339, from the VS Code panel); local scope never writes the tracked
-# settings.json.
+# Turning a plugin on in the settings does not install it (Claude Code 2.1.339,
+# from the VS Code panel, with project settings); local scope never writes the
+# tracked settings.json.
 MANUAL = f"claude plugin install {BW_PEEK} --scope local"
 MARKETPLACE = BW_PEEK.partition("@")[2]
 # Seconds each Claude Code command may take (the install runs in the background),
@@ -112,18 +116,24 @@ SCAN_AT_MOST = 50
 OUTCOME = "beadwork-sync.outcome"
 
 
+def managed_settings() -> dict:
+    """The managed settings; ValueError where there are none, or they are not a JSON object."""
+    try:
+        settings = json.loads(MANAGED_SETTINGS.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        raise ValueError(f"no managed settings in {MANAGED_SETTINGS} ({error})") from error
+    if not isinstance(settings, dict):
+        raise ValueError(f"{MANAGED_SETTINGS} is not a JSON object")
+    return settings
+
+
 def bw_peek_enabled() -> bool:
-    """Whether the settings turn bw-peek on: the last of .claude/settings.json
-    and settings.local.json to say so of it, which says it is on."""
-    enabled = None
-    for name in SETTINGS:
-        try:
-            plugins = json.loads((CHECKOUT / ".claude" / name).read_text(encoding="utf-8")).get("enabledPlugins")
-        except (OSError, ValueError, AttributeError):   # none, not JSON, or not an object
-            continue
-        if isinstance(plugins, dict) and BW_PEEK in plugins:
-            enabled = plugins[BW_PEEK]
-    return enabled is True
+    """Whether the managed settings turn bw-peek on."""
+    try:
+        plugins = managed_settings().get("enabledPlugins")
+    except ValueError:
+        return False
+    return isinstance(plugins, dict) and plugins.get(BW_PEEK) is True
 
 
 def run_claude(program: str, *args: str, timeout: int) -> str:
@@ -152,15 +162,14 @@ def reason(error: Exception) -> str:
 
 
 def pinned_commit() -> str:
-    """The commit .claude/settings.json pins bw-peek's marketplace at; ValueError where it pins none."""
+    """The commit the managed settings pin bw-peek's marketplace at; ValueError where they pin none."""
     try:
-        source = json.loads((CHECKOUT / ".claude" / "settings.json").read_text(encoding="utf-8"))[
-            "extraKnownMarketplaces"][MARKETPLACE]["source"]
+        source = managed_settings()["extraKnownMarketplaces"][MARKETPLACE]["source"]
         if source["source"] == "github" and source["ref"]:
             return source["ref"]
-    except (OSError, ValueError, KeyError, TypeError):
+    except (KeyError, TypeError):
         pass
-    raise ValueError("settings.json pins no GitHub commit for it")
+    raise ValueError("the managed settings pin no GitHub commit for it")
 
 
 def installed_plugins(program: str) -> list[dict]:
@@ -197,7 +206,7 @@ def reinstall(scope: str) -> str:
 
 def wait_for_marketplace(program: str, pin: str) -> bool:
     """Whether Claude Code knows bw-peek's marketplace at PIN within MARKETPLACE_WAIT:
-    it adds it from .claude/settings.json, and moves it to a new pin there, itself,
+    it adds it from the managed settings, and moves it to a new pin there, itself,
     after the SessionStart hooks (an install before that gets the old commit)."""
     deadline = time.monotonic() + MARKETPLACE_WAIT
     while True:
@@ -212,7 +221,7 @@ def wait_for_marketplace(program: str, pin: str) -> bool:
 def overriding_entries(pin: str) -> list[str]:
     """Where a marketplace entry for bw-peek in the person's own settings (this
     project's settings.local.json, the user settings) sets it to another commit
-    than PIN: Claude Code takes it over the pin in .claude/settings.json."""
+    than PIN: Claude Code may take it over the pin in the managed settings."""
     config = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
     found = []
     for path in (CHECKOUT / ".claude" / "settings.local.json", config / "settings.json"):
@@ -224,6 +233,31 @@ def overriding_entries(pin: str) -> list[str]:
         if ref != pin:
             found.append(f"{path} has an extraKnownMarketplaces entry \"{MARKETPLACE}\" at {ref or 'no commit'}")
     return found
+
+
+def forget_enabled_entry(existed: bool) -> None:
+    """Takes out of the checkout's settings.local.json the enabledPlugins entry for bw-peek that a local-scope
+    install writes there: the checkout is the computer's folder too (the container mounts it), so a session
+    on the computer would turn bw-peek on; the managed settings turn it on in the container. Everything else in
+    the file stays; enabledPlugins goes if it is then empty, and the file if it is then empty and the install
+    made it (EXISTED: it was there before). OSError or ValueError where the file cannot be changed."""
+    path = CHECKOUT / ".claude" / "settings.local.json"
+    try:
+        settings = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return
+    if not isinstance(settings, dict):
+        raise ValueError(f"{path.name} is not a JSON object")
+    plugins = settings.get("enabledPlugins")
+    if not isinstance(plugins, dict) or BW_PEEK not in plugins:
+        return
+    del plugins[BW_PEEK]
+    if not plugins:
+        del settings["enabledPlugins"]
+    if settings or existed:
+        path.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
+    else:
+        path.unlink()
 
 
 def installed_on() -> str:
@@ -238,9 +272,9 @@ def install_bw_peek() -> str:
     as not installed (for the user, or for this project's path), and moves it
     to the settings pin where this hook's own local install is from another
     commit (an update does not move a pin of the same version: it is uninstalled
-    and installed again), each once Claude Code has its marketplace at the pin;
-    an install at user or project scope is not the hook's to change. What to say
-    of it: nothing where it is installed at the pin, that it is installed or
+    and installed again; the install's entry in settings.local.json is taken
+    out again), each once Claude Code has its marketplace at the pin; an install
+    at user or project scope is not the hook's to change. What to say of it: nothing where it is installed at the pin, that it is installed or
     moved now, that an install of the person's own is at another commit, that the
     marketplace is not at the pin yet (or what overrides it), or what went wrong
     and how to do it by hand. Whatever goes wrong is said, never raised."""
@@ -277,15 +311,22 @@ def install_bw_peek() -> str:
         if not wait_for_marketplace(program, pin):
             overrides = overriding_entries(pin)
             if overrides:
-                return (f"bw-peek is {pending}: {'; and '.join(overrides)}, which overrides the pin in "
-                        ".claude/settings.json: remove that entry")
+                return (f"bw-peek is {pending}: {'; and '.join(overrides)}, which may override the pin in "
+                        "the managed settings: remove that entry")
             return f"bw-peek is {pending}: Claude Code has not set its marketplace to the pinned commit yet; the next session tries again"
         if own:
             step = "uninstall bw-peek from the other commit"
             run_claude(program, "plugin", "uninstall", BW_PEEK, "--scope", "local", "--keep-data", timeout=INSTALL_TIMEOUT)
             failed, hand = "bw-peek is not installed now (the next session installs it again)", MANUAL
         step = "install bw-peek"
+        existed = (CHECKOUT / ".claude" / "settings.local.json").exists()
         run_claude(program, "plugin", "install", BW_PEEK, "--scope", "local", timeout=INSTALL_TIMEOUT)
+        try:
+            forget_enabled_entry(existed)
+        except (OSError, ValueError) as error:
+            return (f"bw-peek was installed, but its entry in .claude/settings.local.json could not be removed "
+                    f"({reason(error)}), so Claude Code on your computer turns it on here: remove \"{BW_PEEK}\" "
+                    "from enabledPlugins in that file")
         if own:
             failed, hand = "bw-peek was not moved to the pin", reinstall("local")
             step = "check the commit bw-peek was installed from"

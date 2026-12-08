@@ -770,6 +770,26 @@ it is writable; and `~/.ssh` being read only does not keep code in the
 container from reading your private keys. Open only checkouts and
 dependencies you would run on your computer.
 
+**bw-peek, the plugin that draws bw's tickets, is on in the container only.**
+The image holds Claude Code's managed settings
+(`.devcontainer/claude-managed-settings.json`, copied by the `Dockerfile` to
+`/etc/claude-code/managed-settings.json`, root's, mode 0644): the setting that
+lets a plugin run hooks, bw-peek's marketplace pinned to one commit and the
+plugin turned on. Managed settings outrank every settings file, so in the
+container `.claude/settings.local.json` cannot turn it off; a session on your
+computer, which has no such file, does not load it. The container's session
+installs it (`plugin install --scope local`), and that writes in two places
+your computer shares: bw-peek's files (the marketplace's copy, the plugin cache,
+the install record) land in `~/.claude/plugins`, which the container mounts, and
+the install's `enabledPlugins` entry lands in the checkout's
+`.claude/settings.local.json`, which a session on your computer would read. The
+SessionStart hook removes that entry again (the rest of the file stays, and the
+file goes if the install made it and it is then empty), so a session on your
+computer does not turn bw-peek on; nothing else on your computer changes. This
+is set up and tried with a real Claude Code in a scratch container, and not yet
+seen working in a signed-in session
+([how](../tools/repo/beadwork/README.md#bw-peek)).
+
 `tools/repo/bin` and then `.venv/bin` come first on the container's `PATH`, so
 the pinned `bw` and `jq` are the ones that run, and `python3` is the one with the test
 helpers. Claude Code's VS Code extension is installed in the

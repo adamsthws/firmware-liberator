@@ -12,7 +12,7 @@ tools/repo/upstream_integration/ (its README says how a check works).
     python3 tools/repo/upstream_integration/judge.py --issue
         the weekly issue kept on GitHub (with gh, in GITHUB_REPOSITORY): opened
         when a check needs acting on, or a pin held by hand has fallen behind
-        (a Claude Code plugin's marketplace in .claude/settings.json), a
+        (a Claude Code plugin's marketplace in the dev container's managed settings), a
         comment when that list changes, and closed when none does (the
         upstream-integration workflow)
 
@@ -67,7 +67,7 @@ ISSUE_AUTHOR = f"app/{ISSUE_BOT}"
 # pin-update.yml), which has an empty section where no check is for it (jq's).
 PIN_UPDATE_WORKFLOWS = {f"{pin.stem}-update.yml" for pin in (ROOT / "tools" / "repo" / "pinned").glob("*.json")}
 # Where a plugin's marketplace is pinned, to a commit that only a person moves.
-SETTINGS_PATH = ".claude/settings.json"
+SETTINGS_PATH = ".devcontainer/claude-managed-settings.json"
 SETTINGS = ROOT / SETTINGS_PATH
 MOVED_HEADING = "Pinned by hand, and moved on upstream"
 MOVED_ASK = (f"Read what changed, then move the pin (`ref` in `{SETTINGS_PATH}`) on: no workflow "

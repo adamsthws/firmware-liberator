@@ -46,8 +46,24 @@ request is merged.
 
 [bw-peek](https://github.com/iautom8things/bw-peek) is a Claude Code plugin
 that draws bw's tickets, with their children, in the panel and the terminal.
-`.claude/settings.json` turns it on (`enabledPlugins`; your
-`.claude/settings.local.json` can turn it off, and wins): its marketplace is
+It works in the dev container ([how it is set up](../../../docs/technical-details.md#the-dev-container)):
+the image holds Claude Code's managed settings,
+`.devcontainer/claude-managed-settings.json`, as `/etc/claude-code/managed-settings.json`
+(root's, mode 0644), and they turn it on (`enabledPlugins`). Claude Code on Linux reads
+that path, and managed settings outrank every other, so in the container
+`.claude/settings.local.json` cannot turn it off. A session on your computer
+does not load it: `.claude/settings.json` does not name it, and your computer has
+no such file. What the container's own install of it writes on your computer
+(the container mounts `~/.claude` and the checkout): bw-peek's files, the
+marketplace's copy, the plugin cache and the install record
+(`plugins/installed_plugins.json`), in your `~/.claude/plugins`; and the
+`enabledPlugins` entry the install puts in the checkout's
+`.claude/settings.local.json`, which the SessionStart hook removes again, so a
+session on your computer does not turn bw-peek on. Nothing else on your computer
+changes. The install and the removal were tried with a real Claude Code 2.1.339
+in a scratch container (the plugin stayed installed, enabled by the managed
+settings and not without them); not yet seen working in a signed-in session.
+Its marketplace is
 pinned to one full commit (`extraKnownMarketplaces`, `ref`), and the plugin is
 in that repository, so the commit holds the plugin's code too. `enabledPlugins`
 cannot name a version, so the commit is the pin. Claude Code's settings schema
@@ -55,9 +71,9 @@ cannot name a version, so the commit is the pin. Claude Code's settings schema
 commit, and refreshes and auto-updates do not move it; bw-peek's plugin source
 is the marketplace itself. An older Claude Code may not take a commit there. The setting `CLAUDE_CODE_ENABLE_FUNCTION_HOOKS` in the
 file's `env`, which lets a plugin run hooks, is what makes it draw: tried on
-Claude Code 2.1.337, it draws in the VS Code panel and in the terminal with the
+Claude Code 2.1.337 (set in the project's settings then), it draws in the VS Code panel and in the terminal with the
 flag set there, and not without. It turns on function hooks for every plugin
-you have, in this repository.
+you have, in the container.
 
 bw-peek runs `bw`, and `jq` ([pinned like bw](../pinned/README.md)), from the
 PATH Claude Code started with: `tools/repo/bin/bw` and `tools/repo/bin/jq`
@@ -66,8 +82,8 @@ this repository, a linked worktree's or the main checkout's), as a shell you
 put it on does. It reads a ticket's children and every board's ticket ids with
 jq. Without jq it still draws, reading the children as whole JSON rows, which
 can pass its output cap, and the ids from the plain listing. Where bw-peek is
-on for you (by `.claude/settings.json` and `.claude/settings.local.json`; the
-check reads no other settings, such as managed ones) and the flag is set, and a
+on (the managed settings at `/etc/claude-code/managed-settings.json`; the check
+reads no other settings) and the flag is set, and a
 session starts with no `bw` or no `jq` on its
 PATH, or one that is not this repository's, or the pinned one not installed,
 Claude Code shows a message saying which, and the fix for each: `tools/repo/bin`
@@ -77,11 +93,11 @@ extensionless sh script cannot be run by name, bw-peek cannot run them by name
 (not tried there): the message says so, and to run Claude Code under WSL
 instead.
 
-Turning a plugin on in `.claude/settings.json` did not install it: tried on
-Claude Code 2.1.339, from the VS Code panel, bw-peek was not installed until
+Turning a plugin on in the project's `.claude/settings.json` did not install it: tried on
+Claude Code 2.1.339 (with the settings there then), from the VS Code panel, bw-peek was not installed until
 `claude plugin install bw-peek@bw-peek --scope local` was run; an interactive
 terminal start added the marketplace and installed nothing either. So, where
-bw-peek is on for you, the flag is set, `CI` is not, and the session's project is the main checkout (as in the dev container; a
+bw-peek is on, the flag is set, `CI` is not, and the session's project is the main checkout (as in the dev container; a
 linked worktree is another project path to Claude Code, so the hook starts no
 install there, though it still says what bw and jq lack), the SessionStart hook
 (`claude_hooks.py`) starts an install in the background and goes on at once. The
@@ -95,7 +111,8 @@ plugins are installed (`plugin list --json`):
   runs `plugin install bw-peek@bw-peek --scope local`. The hook adds no marketplace
   with any scope: one added with `plugin marketplace add` is kept at the commit it
   was added at, in `.claude/settings.local.json` or your user settings, and
-  overrides a later move of the pin in `.claude/settings.json` (tried on 2.1.339).
+  overrides a later move of the pin in the project's `.claude/settings.json` (tried on 2.1.339; whether it
+  overrides the managed settings' has not been tried).
   Where the marketplace does not appear at the pin in time, the next session says
   so, and tries again; if a marketplace entry for bw-peek in this project's
   `.claude/settings.local.json` or in your user settings (`settings.json` in
@@ -104,7 +121,7 @@ plugins are installed (`plugin list --json`):
 - Installed for this project with local scope (the hook's own install): it reads
   the commit the install came from (`gitCommitSha` in `installed_plugins.json`,
   beside the plugin cache; `plugin list --json` gives none) and, if it is not the
-  commit `.claude/settings.json` pins in `ref`, waits for the marketplace as
+  commit the managed settings pin in `ref`, waits for the marketplace as
   above, then runs `plugin uninstall bw-peek@bw-peek --scope local --keep-data`
   and `plugin install bw-peek@bw-peek --scope local`, and checks the commit
   again (`--keep-data` keeps bw-peek's own data folder in Claude Code's plugin
@@ -143,11 +160,16 @@ What a local-scope install writes, as tried on 2.1.339 with scratch `HOME` and
 `CLAUDE_CONFIG_DIR` folders: Claude Code's own records in its config folder (the
 plugin, with this project's path, in `plugins/installed_plugins.json`, and its
 cache); in the project, `.claude/settings.local.json` (git-ignored), holding
-`enabledPlugins`. The tracked `.claude/settings.json` is not written. A linked
+`enabledPlugins`, which the hook takes out again (it keeps the rest of the file,
+and removes the file if the install made it and it is then empty; the install
+record still lists the local install, which is what the hook checks, and the
+managed settings turn the plugin on). If the entry cannot be taken out, the next
+session says so. The tracked files are not written. A linked
 worktree gets its own record only if bw-peek is installed from it.
 
 Move the marketplace's pin by hand: read what changed in bw-peek's repository
-since the commit, then put the newer commit in `ref`. The next session in the
+since the commit, then put the newer commit in `ref` in `.devcontainer/claude-managed-settings.json`, which
+changes the image: rebuild the container to have it. The next session in the
 main checkout moves the hook's own install to it. The weekly issue of
 upstream fixes ([how](../upstream_integration/README.md)) says when bw-peek's
 default branch is past it.

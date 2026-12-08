@@ -29,8 +29,10 @@ from tools.repo.pinned import release as pinned_release
 
 ROOT = Path(__file__).resolve().parents[2]
 SETTINGS = ROOT / ".claude" / "settings.json"
+# What the dev container's image has as /etc/claude-code/managed-settings.json.
+MANAGED = ROOT / ".devcontainer" / "claude-managed-settings.json"
 BW_PEEK = hooks.BW_PEEK
-PIN = json.loads(SETTINGS.read_text(encoding="utf-8"))["extraKnownMarketplaces"]["bw-peek"]["source"]["ref"]
+PIN = json.loads(MANAGED.read_text(encoding="utf-8"))["extraKnownMarketplaces"]["bw-peek"]["source"]["ref"]
 # A GitHub token's shape, which the leak scan finds; split so the tree scan
 # passes over this file.
 LEAK = "ghp_" + "a" * 36
@@ -65,11 +67,21 @@ class HookTests(Guarded):
             shutil.copy(Path(module.__file__), self.bin.parent / Path(module.__file__).name)
         self.script = self.bin.parent / "beadwork" / Path(hooks.__file__).name
         self.script.parent.mkdir()
-        shutil.copy(Path(hooks.__file__), self.script)
         self.ran = Path(tmp.name) / "ran"
         (self.bin / "bw").write_text(f'#!/bin/sh\necho "$*" >> "{self.ran}"\n', encoding="utf-8")
         (self.bin / "bw").chmod(0o755)
         self.env_file = Path(tmp.name) / "env"
+        # Never the real /etc/claude-code: a path in the temp folder, where self.settings writes them.
+        self.managed = Path(tmp.name) / "managed-settings.json"
+        managed = mock.patch.object(hooks, "MANAGED_SETTINGS", self.managed)
+        managed.start()
+        self.addCleanup(managed.stop)
+        # The copy of the script, which runs in processes of its own, reads them there too.
+        real = 'MANAGED_SETTINGS = Path("/etc/claude-code/managed-settings.json")'
+        source = Path(hooks.__file__).read_text(encoding="utf-8")
+        self.assertEqual(source.count(real), 1)
+        self.script.write_text(source.replace(real, f"MANAGED_SETTINGS = Path({str(self.managed)!r})"),
+                              encoding="utf-8")
 
     def git(self, *args, stdin=None):
         env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
@@ -117,16 +129,11 @@ class HookTests(Guarded):
                               text=True, env={"PATH": "/usr/bin:/bin"}).stdout
         self.assertEqual(path, f"{self.bin}:/usr/bin:/bin")
 
-    def settings(self, shared=None, local=None):
-        """The project's .claude/settings.json and settings.local.json: the real
-        settings.json (or SHARED's enabledPlugins in its place), and a local
-        one with LOCAL's, where given."""
-        folder = self.project / ".claude"
-        folder.mkdir(exist_ok=True)
-        text = SETTINGS.read_text(encoding="utf-8") if shared is None else json.dumps({"enabledPlugins": shared})
-        (folder / "settings.json").write_text(text, encoding="utf-8")
-        if local is not None:
-            (folder / "settings.local.json").write_text(json.dumps({"enabledPlugins": local}), encoding="utf-8")
+    def settings(self, enabled=None):
+        """The managed settings: the real ones (the dev container's), or only
+        ENABLED, the dict their enabledPlugins hold, in their place."""
+        self.managed.write_text(MANAGED.read_text(encoding="utf-8") if enabled is None
+                                else json.dumps({"enabledPlugins": enabled}), encoding="utf-8")
 
     def fake_claude(self, listed="[]", marketplaces=None, list_status=0, install_status=0, uninstall_status=0, hang="",
                     hang_for=30, empty_lists=0):
@@ -156,7 +163,10 @@ JSON
 JSON
         fi;;
   "uninstall "*) echo "uninstall said no" >&2; exit {uninstall_status};;
-  "install "*) [ ! -f "{self.ran.parent}/after.json" ] || cp "{self.ran.parent}/after.json" "{self.ran.parent}/config/plugins/installed_plugins.json"
+  "install "*) [ ! -f "{self.ran.parent}/written.json" ] || {{ mkdir -p .claude
+        cp "{self.ran.parent}/written.json" .claude/settings.local.json; }}
+        [ ! -f "{self.ran.parent}/after.json" ] || cp "{self.ran.parent}/after.json" \
+            "{self.ran.parent}/config/plugins/installed_plugins.json"
         echo "Installing" ; echo "install said no" >&2; exit {install_status};;
 esac
 """, encoding="utf-8")
@@ -179,17 +189,19 @@ esac
         return json.dumps([{"id": "other@x", "scope": "user"}, {"id": BW_PEEK, "scope": scope, "installPath": where,
                                                                 "projectPath": str(self.project if path is None else path)}])
 
-    def session_start(self, flag="1", which=None, pinned=True, system="Linux", claude="installed", on_path=None, checkout=None):
+    def session_start(self, flag="1", which=None, pinned=True, system="Linux", claude="installed", on_path=None,
+                      checkout=None, managed=True):
         """The SessionStart hook in this process, as Claude Code runs it on SYSTEM
         where bw and jq are found at WHICH (a name's path, or none) and
         installed as pinned or not: its status and what it said on stdout. CLAUDE
         is Claude Code's program (CLAUDE_CODE_EXECPATH): its path, "installed" (a
         fake that lists bw-peek as installed, the default) or None (unset), with
         ON_PATH, a path, where `claude` is found on the PATH; CHECKOUT, the
-        project's folder (self.project). The background
+        project's folder (self.project); MANAGED, whether the managed settings are there (on
+        your computer they are not). The background
         install is not started: self.installs counts the starts. The project's
-        settings are the real ones unless self.settings was called."""
-        if not (self.project / ".claude" / "settings.json").exists():
+        managed settings are the real ones unless self.settings was called."""
+        if managed and not self.managed.exists():
             self.settings()
         found = {"bw": str(hooks.BIN / "bw"), "jq": str(hooks.BIN / "jq")} if which is None else which
         env = {key: value for key, value in os.environ.items() if key != hooks.FUNCTION_HOOKS}
@@ -218,7 +230,7 @@ esac
     def background(self, **fake):
         """The background install in this process, on a fake Claude Code (see fake_claude):
         what it left for the next session to tell, none as ""."""
-        if not (self.project / ".claude" / "settings.json").exists():
+        if not self.managed.exists():
             self.settings()
         program = self.fake_claude(**fake)
         with mock.patch.dict(os.environ, {hooks.PROGRAM: program}), mock.patch.object(hooks, "CHECKOUT", self.project):
@@ -232,26 +244,40 @@ esac
             self.assertEqual(self.session_start(flag, which={}), (0, ""), flag)
 
     def test_where_bw_peek_is_not_turned_on_nothing_is_said_whatever_the_flag(self):
-        for shared, local, case in (({}, None, "not named"), ({BW_PEEK: False}, None, "off"),
-                                    ({BW_PEEK: True}, {BW_PEEK: False}, "off for you")):
-            self.settings(shared, local)
+        for plugins, case in (({}, "not named"), ({BW_PEEK: False}, "off")):
+            self.settings(plugins)
             with self.subTest(case=case):
                 self.assertEqual(self.session_start(which={}), (0, ""))
 
-    def test_where_it_is_turned_on_the_message_comes_whichever_file_says_so(self):
-        for shared, local, case in (({BW_PEEK: True}, None, "shared"), ({BW_PEEK: False}, {BW_PEEK: True}, "yours"),
-                                    ({BW_PEEK: True}, {}, "yours naming nothing")):
-            self.settings(shared, local)
-            with self.subTest(case=case):
-                self.assertIn("bw is not on the PATH", self.session_start(which={})[1])
+    def test_on_your_computer_there_are_no_managed_settings_and_the_hook_does_nothing_about_bw_peek(self):
+        # No file: bw and jq missing are not said, nothing is started, even with the flag set.
+        self.assertEqual(self.session_start(which={}, managed=False), (0, ""))
+        self.assertFalse(self.managed.exists())
+        self.assertEqual(getattr(self, "installs", 0), 0)
+        self.assertFalse(hooks.bw_peek_enabled())
+        with self.assertRaises(ValueError):
+            hooks.pinned_commit()
+
+    def test_where_the_managed_settings_turn_it_on_the_message_comes(self):
+        self.settings()
+        self.assertIn("bw is not on the PATH", self.session_start(which={})[1])
+        self.settings({BW_PEEK: True})
+        self.assertIn("bw is not on the PATH", self.session_start(which={})[1])
 
     def test_settings_that_are_not_json_or_not_objects_turn_it_off(self):
-        folder = self.project / ".claude"
-        folder.mkdir()
         for text in ("{", "[]", '{"enabledPlugins": []}', '{"enabledPlugins": {"bw-peek@bw-peek": "true"}}'):
-            (folder / "settings.json").write_text(text, encoding="utf-8")
+            self.managed.write_text(text, encoding="utf-8")
             with self.subTest(text=text):
                 self.assertEqual(self.session_start(which={}), (0, ""))
+                self.assertFalse(hooks.bw_peek_enabled())
+
+    def test_no_settings_file_of_the_projects_or_the_persons_turns_it_off_inside_the_container(self):
+        # Managed settings outrank them, so the hook reads only the managed ones.
+        self.settings()
+        (self.project / ".claude").mkdir()
+        (self.project / ".claude" / "settings.local.json").write_text(
+            json.dumps({"enabledPlugins": {BW_PEEK: False}}), encoding="utf-8")
+        self.assertIn("bw is not on the PATH", self.session_start(which={})[1])
 
     def test_on_windows_it_says_bw_peek_cannot_run_them_not_that_the_path_is_wrong(self):
         # Found or not: Windows does not run an extensionless script by name.
@@ -403,6 +429,48 @@ esac
         self.assertIn("installed in the background, for this project only", said)
         self.assertIn("on in the sessions started from now on", said)
 
+    def install_writes(self, text):
+        """What a fake local-scope install leaves in the project's settings.local.json (as Claude Code does)."""
+        (self.ran.parent / "written.json").write_text(text, encoding="utf-8")
+
+    def local_settings(self):
+        return self.project / ".claude" / "settings.local.json"
+
+    def test_the_install_s_entry_in_settings_local_json_is_removed_and_the_rest_kept(self):
+        # Claude Code writes it there, the checkout is the computer's folder too, and a session on the computer
+        # would turn bw-peek on; the managed settings turn it on in the container.
+        self.local_settings().parent.mkdir()
+        self.install_writes(json.dumps({"permissions": {"allow": ["Bash(ls)"]},
+                                        "enabledPlugins": {"other@x": True, BW_PEEK: True}}))
+        self.assertIn("installed in the background", self.background(listed="[]"))
+        self.assertEqual(json.loads(self.local_settings().read_text(encoding="utf-8")),
+                         {"permissions": {"allow": ["Bash(ls)"]}, "enabledPlugins": {"other@x": True}})
+
+    def test_a_settings_local_json_that_was_there_stays_when_the_removal_empties_it(self):
+        self.local_settings().parent.mkdir()
+        self.local_settings().write_text("{}", encoding="utf-8")
+        self.install_writes(json.dumps({"enabledPlugins": {BW_PEEK: True}}))
+        self.background(listed="[]")
+        self.assertEqual(json.loads(self.local_settings().read_text(encoding="utf-8")), {})
+
+    def test_a_settings_local_json_the_install_made_is_removed_when_the_removal_empties_it(self):
+        self.install_writes(json.dumps({"enabledPlugins": {BW_PEEK: True}}))
+        self.background(listed="[]")
+        self.assertFalse(self.local_settings().exists())
+
+    def test_the_entry_is_removed_after_the_install_of_a_move_too(self):
+        self.install_writes(json.dumps({"enabledPlugins": {BW_PEEK: True}}))
+        self.background(listed=self.installed("local", commit="0" * 40))
+        self.assertFalse(self.local_settings().exists())
+
+    def test_an_entry_that_cannot_be_removed_is_told_and_not_ignored(self):
+        self.local_settings().parent.mkdir()
+        self.install_writes('{"enabledPlugins": {"bw-peek@bw-peek": true}')   # not JSON: cannot be edited
+        said = self.background(listed="[]")
+        self.assertIn("bw-peek was installed, but its entry in .claude/settings.local.json could not be removed", said)
+        self.assertIn(f'remove "{BW_PEEK}" from enabledPlugins', said)
+        self.assertNotIn("on in the sessions started from now on", said)
+
     def test_what_the_background_found_is_told_once_by_the_next_session_and_then_cleared(self):
         self.background(listed="[]")
         status, said = self.session_start()
@@ -535,6 +603,7 @@ esac
         config = self.ran.parent / "claude-config"
         config.mkdir()
         local = self.project / ".claude" / "settings.local.json"
+        local.parent.mkdir(exist_ok=True)
         entry = lambda ref: {"extraKnownMarketplaces": {"bw-peek": {"source": {"source": "github", "ref": ref}}}}
         self.settings()
         with mock.patch.object(hooks, "MARKETPLACE_POLL", 0.1), mock.patch.object(hooks, "MARKETPLACE_WAIT", 0.3), \
@@ -543,8 +612,9 @@ esac
                 where.write_text(json.dumps(entry("1" * 40)), encoding="utf-8")
                 said = self.background(listed=self.installed(commit="0" * 40), marketplaces=old)
                 self.assertIn("bw-peek is not moved to the pin yet: ", said)
-                self.assertIn(f'{where} has an extraKnownMarketplaces entry "bw-peek" at {"1" * 40}, which overrides '
-                              "the pin in .claude/settings.json: remove that entry", said)
+                self.assertIn(f'{where} has an extraKnownMarketplaces entry "bw-peek" at {"1" * 40}, which may '
+                              f'override '
+                              "the pin in the managed settings: remove that entry", said)
                 self.assertNotIn(str(other), said)
                 self.assertNotIn("Claude Code has not set", said)
                 (self.project / ".git" / hooks.INSTALL_OUTCOME).unlink()
@@ -580,9 +650,9 @@ esac
         self.assertEqual(self.installs, 1)
 
     def test_it_installs_nothing_where_bw_peek_is_not_turned_on_or_the_flag_is_not_set(self):
-        self.settings(shared={BW_PEEK: True}, local={BW_PEEK: False})
+        self.settings({BW_PEEK: False})
         self.assertEqual(self.session_start(), (0, ""))
-        self.settings(shared={})
+        self.settings({})
         self.assertEqual(self.session_start(), (0, ""))
         self.settings()
         self.assertEqual(self.session_start(flag=None), (0, ""))
@@ -593,7 +663,6 @@ esac
         worktree = self.project.parent / "linked"
         self.git("worktree", "add", "-q", str(worktree))
         self.settings()
-        shutil.copytree(self.project / ".claude", worktree / ".claude")   # bw-peek is on there too
         (self.project / ".git" / hooks.INSTALL_OUTCOME).write_text("left for the main checkout\n", encoding="utf-8")
         self.assertEqual(self.session_start(checkout=worktree.resolve()), (0, ""))
         self.assertEqual(getattr(self, "installs", 0), 0)
@@ -654,7 +723,7 @@ esac
         self.assertRegex(PIN, "^[0-9a-f]{40}$")
         for source in ({"source": "github", "repo": "a/b"}, {"source": "github", "repo": "a/b", "ref": ""},
                        {"source": "git", "url": "u", "ref": "c"}, "x"):
-            (self.project / ".claude" / "settings.json").write_text(
+            self.managed.write_text(
                 json.dumps({"extraKnownMarketplaces": {"bw-peek": {"source": source}}}), encoding="utf-8")
             with mock.patch.object(hooks, "CHECKOUT", self.project), self.assertRaises(ValueError, msg=source):
                 hooks.pinned_commit()
@@ -687,8 +756,8 @@ esac
         [entry] = json.loads(SETTINGS.read_text(encoding="utf-8"))["hooks"]["SessionStart"]
         self.assertLessEqual(entry["hooks"][0]["timeout"], 10)
 
-    def test_the_flag_and_the_plugin_it_keys_on_are_the_ones_settings_json_sets(self):
-        settings = json.loads(SETTINGS.read_text(encoding="utf-8"))
+    def test_the_flag_and_the_plugin_it_keys_on_are_the_ones_the_managed_settings_set(self):
+        settings = json.loads(MANAGED.read_text(encoding="utf-8"))
         self.assertEqual(settings["env"], {hooks.FUNCTION_HOOKS: "1"})
         self.assertIs(settings["enabledPlugins"][BW_PEEK], True)
 

@@ -9,6 +9,14 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends iproute2 iputils-ping net-tools openssh-client procps rsync \
     && rm -rf /var/lib/apt/lists/*
 
+# Claude Code's managed settings, which outrank every settings file of yours
+# and of the checkout: they turn on bw-peek, the plugin that draws bw's tickets,
+# in the container only (tools/repo/beadwork/README.md#bw-peek). Root's, so
+# nothing run as you changes them.
+COPY claude-managed-settings.json /etc/claude-code/managed-settings.json
+RUN chown root:root /etc/claude-code/managed-settings.json \
+    && chmod 0644 /etc/claude-code/managed-settings.json
+
 # The image's user (vscode, uid 1000) becomes you, with your home folder at the
 # same path as on your computer, so that what points into it - the signing key
 # named in ~/.gitconfig, ~/.ssh/config, the folder Claude Code names after the

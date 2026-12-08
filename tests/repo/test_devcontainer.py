@@ -175,7 +175,7 @@ class SetupTests(unittest.TestCase):
 
 
 class ImageTests(unittest.TestCase):
-    """The Dockerfile makes the image's user you."""
+    """The Dockerfile makes the image's user you, and holds Claude Code's managed settings."""
 
     def dockerfile(self) -> str:
         return (FOLDER / "Dockerfile").read_text(encoding="utf-8")
@@ -195,6 +195,13 @@ class ImageTests(unittest.TestCase):
             r'&& sed -i "s/\^vscode /\$USERNAME /" /etc/sudoers\.d/vscode; \\',
         ):
             self.assertRegex(text, rf"(?m)^\s+{command}$")
+
+    def test_the_managed_settings_are_copied_to_where_claude_code_reads_them_as_root_with_mode_0644(self):
+        from tools.repo.beadwork import claude_hooks
+        text, path = self.dockerfile(), re.escape(str(claude_hooks.MANAGED_SETTINGS))
+        self.assertTrue((FOLDER / "claude-managed-settings.json").is_file())
+        self.assertRegex(text, rf"(?m)^COPY claude-managed-settings\.json {path}$")
+        self.assertRegex(text, rf"(?m)^RUN chown root:root {path} \\\n    && chmod 0644 {path}$")
 
     def test_the_sudoers_file_keeps_a_name_without_a_dot(self):
         self.assertNotIn("mv /etc/sudoers.d", self.dockerfile())
