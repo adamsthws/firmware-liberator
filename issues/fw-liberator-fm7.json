@@ -11,9 +11,15 @@
     "espressif"
   ],
   "parent": "fw-liberator-n4q",
+  "comments": [
+    {
+      "text": "From the design notes (decisions-overnight-2026-11-27.md):\n- The maintainer's plan for the QEMU side: add a WPA3-capable access point to the Wi-Fi model in lcgamboa's QEMU fork (design, build, review). Then offer it upstream as a PR to lcgamboa (and to espressif/qemu if it applies), opened only with the maintainer's approval.\n- A real SAE handshake is needed only if ESP32 WPA3 joins are to be tested. On the tool side nothing waits on this: ESP32 finals join WPA3, so ESP32 runs are never refused, and the capability table, refusal, report field and alert already cover every chip.\n- Rejected: an ESP-IDF sniffer to read PMF on ESP32. Every ESP32 final joins PMF, so it would change no decision.\n- bekensim's access point already advertises open, wpa2, mixed and wpa3 (patch 0022). Sonoff's ESP8266 3.8.2 joins mixed, and on wpa3 it sees the network and is refused. Its PMF-required kind and SAE are fw-liberator-krz. One fix was needed on the way: message 3 of the handshake must carry the advertised security element.",
+      "timestamp": "2026-12-08T00:48:58Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "One emulated access point serves both engines, with open, WPA2, mixed and WPA3",
   "type": "feature",
-  "updated_at": "2026-12-08T00:06:12Z"
+  "updated_at": "2026-12-08T00:48:58Z"
 }
