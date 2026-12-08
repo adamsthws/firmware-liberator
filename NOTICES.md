@@ -27,6 +27,7 @@ Its corresponding source is the
 and that config.
 
 `artifacts/esphome-sonoff-pow-elite-imprintable-2026.10.0-4.bin`,
+`artifacts/esphome-sonoff-pow-elite-20a-imprintable-2026.10.0-1.bin`,
 `artifacts/esphome-sonoff-powct-imprintable-2026.10.0-5.bin`,
 `artifacts/esphome-sonoff-th-elite-imprintable-2026.10.0-5.bin`,
 `artifacts/esphome-sonoff-dualr3-imprintable-2026.10.0-4.bin`,

@@ -1,0 +1,234 @@
+# ESPHome for the Sonoff POW Elite 20A (POWR320D). Not the 16 A POWR316D, whose
+# relay is a plain one on GPIO13.
+#
+# The conversion tool installs this pre-built (artifacts/README.md says how it
+# is built), with no Wi-Fi and no passwords in it: it writes the device's own
+# Wi-Fi into the two placeholders in devices/shared-esphome/wifi-esp32.yaml
+# (tools/autoflash/imprint.py). What every device has is in
+# devices/shared-esphome/, which Home Assistant fetches with this config when it
+# adopts the device (dashboard_import) and builds it there.
+#
+# Its pins are ESPHome's and Blakadder's published ones, which agree, as Sonoff's
+# firmware does on the relay's (devices/sonoff-pow-elite-20a/README.md). The
+# tool does not convert this device yet: it has not been run on one.
+
+esphome:
+  # Named as every firmware the conversion installs is, whatever the device.
+  name: esphome
+  friendly_name: esphome
+  comment: Sonoff-POWR320D
+  name_add_mac_suffix: true
+  project:
+    name: liberator.sonoff-pow-elite-20a
+    version: "2026.10.0-1"
+  on_boot:
+    # Tasmota holds its output pins through a software restart, and the install
+    # ends with one: release them before anything drives them.
+    - priority: 1000
+      then:
+        - lambda: |-
+            gpio_hold_dis(GPIO_NUM_2);
+            gpio_hold_dis(GPIO_NUM_4);
+            gpio_hold_dis(GPIO_NUM_5);
+            gpio_hold_dis(GPIO_NUM_18);
+
+# Adopting the device in Home Assistant's ESPHome builder takes this config as
+# a package. update_firmware.py writes the release.
+dashboard_import:
+  package_import_url: github://adamsthws/firmware-liberator/devices/sonoff-pow-elite-20a/esphome.yaml@v4.0.0
+  import_full_config: false
+
+esp32:
+  variant: esp32
+  framework:
+    type: esp-idf
+  flash_size: 4MB
+
+# The serial port's pins are not the meter's, but its log is of no use on a
+# device whose case is not opened.
+logger:
+  baud_rate: 0
+
+uart:
+  rx_pin: GPIO16
+  baud_rate: 4800
+  parity: EVEN
+
+status_led:
+  pin:
+    number: GPIO5
+    inverted: true
+
+# What every device has (devices/shared-esphome/README.md), then this one's own.
+packages:
+  base: !include ../shared-esphome/base.yaml
+  wifi: !include ../shared-esphome/wifi-esp32.yaml
+  relay: !include {file: ../shared-esphome/relay.yaml, vars: {relay: relay, name: "Relay", default: "false", countdown: "Countdown"}}
+  meter_report: !include ../shared-esphome/meter-report.yaml
+  energy: !include {file: ../shared-esphome/energy-totals.yaml, vars: {energy: energy, id_end: "", name_end: ""}}
+  power_reading: !include {file: ../shared-esphome/power-reading.yaml, vars: {id_end: ""}}
+  # Its relay is rated 20 A: 4600 W at 230 V.
+  overload: !include {file: ../shared-esphome/overload.yaml, vars: {relay: relay, id_end: "", name_end: "", max: "4600", default: "4600"}}
+  derived: !include {file: ../shared-esphome/derived-power.yaml, vars: {voltage: voltage, current: current, id_end: "", name_end: ""}}
+
+# The relay latches: a pulse on GPIO2 turns it on, a pulse on GPIO4 off, as
+# Sonoff's firmware pulses them. Never both at once: each is interlocked with
+# the other, off at start, and on for half a second at most.
+switch:
+  - platform: gpio
+    id: relay_on_pin
+    internal: true
+    pin: GPIO2
+    restore_mode: ALWAYS_OFF
+    interlock: [relay_off_pin]
+    interlock_wait_time: 100ms
+    on_turn_on:
+      - delay: 500ms
+      - switch.turn_off: relay_on_pin
+  - platform: gpio
+    id: relay_off_pin
+    internal: true
+    pin: GPIO4
+    restore_mode: ALWAYS_OFF
+    interlock: [relay_on_pin]
+    interlock_wait_time: 100ms
+    on_turn_on:
+      - delay: 500ms
+      - switch.turn_off: relay_off_pin
+  # It cannot be read back, so this says what it was last told.
+  - platform: template
+    id: relay
+    name: "Relay"
+    assumed_state: true
+    optimistic: true
+    turn_on_action:
+      - switch.turn_on: relay_on_pin
+      - output.turn_on: relay_led
+    turn_off_action:
+      - switch.turn_on: relay_off_pin
+      - output.turn_off: relay_led
+    # Every reading is sent for a few seconds after a switch
+    # (devices/shared-esphome/meter-report.yaml).
+    on_state:
+      - lambda: id(meter_switched_at) = millis();
+
+output:
+  - platform: gpio
+    id: relay_led
+    pin:
+      number: GPIO18
+      inverted: true
+
+display:
+  platform: tm1621
+  id: tm1621_display
+  cs_pin: GPIO25
+  data_pin: GPIO14
+  read_pin: GPIO26
+  write_pin: GPIO27
+  lambda: |-
+    if (id(page).state) {
+      it.display_voltage(true);
+      it.display_kwh(false);
+      it.printf(0, "%.1f", id(voltage).state);
+      it.printf(1, "%.1f", id(current).state);
+    } else {
+      it.display_voltage(false);
+      it.display_kwh(true);
+      it.printf(0, "%.1f", id(energy).state / 1000.0);
+      it.printf(1, "%.1f", id(power).state);
+    }
+
+binary_sensor:
+  - platform: gpio
+    id: button_1
+    internal: true
+    pin:
+      number: GPIO0
+      mode: INPUT_PULLUP
+      inverted: true
+    filters:
+      - delayed_on: 10ms
+      - delayed_off: 10ms
+    on_click:
+      # A short press switches the relay; a longer one, what the display shows.
+      - max_length: 350ms
+        then:
+          - switch.toggle: relay
+      - min_length: 360ms
+        max_length: 3s
+        then:
+          - binary_sensor.template.publish:
+              id: page
+              state: !lambda "return !id(page).state;"
+  - platform: template
+    id: page
+    internal: true
+    publish_initial_state: true
+sensor:
+  - platform: cse7766
+    current:
+      name: "Current"
+      id: current
+      filters:
+        # Each reading handed to the derived readings, as it comes
+        # (devices/shared-esphome/derived-power.yaml): the meter gives current
+        # last, after the voltage and power below.
+        - lambda: |-
+            id(derived_reading).execute(x);
+            return x;
+        - throttle_average: 2s
+        - or:
+            - throttle: ${meter_report_interval}
+            - delta: ${current_report_delta}
+            - lambda: |-
+                if (millis() - id(meter_switched_at) < ${meter_switch_window_ms}) return x;
+                return {};
+    voltage:
+      name: "Voltage"
+      id: voltage
+      filters:
+        - lambda: |-
+            id(derived_frame)[0] = x;
+            return x;
+        - throttle_average: 2s
+        - or:
+            - throttle: ${meter_report_interval}
+            - delta: ${voltage_report_delta}
+            - lambda: |-
+                if (millis() - id(meter_switched_at) < ${meter_switch_window_ms}) return x;
+                return {};
+    power:
+      name: "Power"
+      id: power
+      filters:
+        - lambda: |-
+            id(derived_frame)[1] = x;
+            return x;
+        - throttle_average: 2s
+        # Each 2 s reading handed over as it comes, sent or not
+        # (devices/shared-esphome/power-reading.yaml).
+        - lambda: |-
+            id(power_reading).publish_state(x);
+            return x;
+        # Under the floor, 0 (devices/shared-esphome/meter-report.yaml).
+        - lambda: |-
+            return std::fabs(x) < ${power_report_floor} ? 0.0f : x;
+        - or:
+            - throttle: ${meter_report_interval}
+            - delta: ${power_report_delta}
+            - lambda: |-
+                if (millis() - id(meter_switched_at) < ${meter_switch_window_ms}) return x;
+                return {};
+    # Energy since boot (Wh), the meter's own; the energy totals add each
+    # rise (devices/shared-esphome/energy-totals.yaml), which sends it as Energy.
+    energy:
+      id: energy
+      unit_of_measurement: Wh
+      device_class: energy
+      state_class: total_increasing
+      filters:
+        # Taken every 2 s, as the voltage, current and power are: the meter
+        # gives its count with each of its twenty readings a second.
+        - throttle: 2s
+

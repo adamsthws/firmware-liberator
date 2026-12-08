@@ -16,14 +16,18 @@ from tools.ewelink import firmware_name
 
 AT = f"https://raw.githubusercontent.com/openshwprojects/FlashDumps/{firmware_name.PUBLIC_COMMIT}/IoT/zOTAz/eWeLink/"
 # Each kind's update file at that commit, by its name and SHA-256: the newest
-# that names the kind's firmware (Kind.wrapper_model). The M5s share one.
+# that names the kind's firmware (Kind.wrapper_model). The M5s share one, as
+# the POW Elite 16A and 20A do.
 COPIES: dict[str, tuple[str, str]] = {
     "sonoff-s60": ("SONOFF_S60TPG-UK_(FWSW-E32S60-S60-ESP32C3FN4)_ESP32-C3_v1.2.0_user1.bin",
                    "43620d7645b9cfd188181b0ac0d3e86934193ebd3dcd0f6bb1bc3d6b5046f68c"),
     "sonoff-s61": ("SONOFF_S61s_(FWSW-01-S61-BK7238)_BK7238_v1.1.0_user1.bin",
                    "fd5d81c79fea1501d347f38c0ea1856d12688b4b750d86e7ad6c0a2ecf16740e"),
-    "sonoff-pow-elite": ("SONOFF_POWR316D_(FWSW-E32POWP-POWPRO-ESP32D0WDV3)_ESP32_v1.2.0_user1.bin",
-                         "90a4d06b8bc59e1127bdeaefaf089323aecc426fc8f8406d9cb307abf1240946"),
+    # The POW Elite's 16 A and 20 A share one firmware, which reads GPIO23 to
+    # tell which it runs on (devices/sonoff-pow-elite/README.md).
+    **dict.fromkeys(("sonoff-pow-elite", "sonoff-pow-elite-20a"), (
+        "SONOFF_POWR316D_(FWSW-E32POWP-POWPRO-ESP32D0WDV3)_ESP32_v1.2.0_user1.bin",
+        "90a4d06b8bc59e1127bdeaefaf089323aecc426fc8f8406d9cb307abf1240946")),
     "sonoff-powct": ("SONOFF_POWCT_(FWSW-E32POWCT-POWCT-ESP32D0WDV3)_ESP32_v1.3.1_user1.bin",
                      "d6e82566f1fae5312b1a589ba6879f2186a3e357d292ad58707c13c1a4629498"),
     "sonoff-th-elite": ("SONOFF_THR320D_(FWSW-E32THR3-THR3-ESP32D0WDV3)_ESP32_v1.3.0_user1.bin",

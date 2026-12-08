@@ -55,6 +55,12 @@ class WiringTests(unittest.TestCase):
         self.assertEqual(wiring.channels[0].load(0), board.LOAD)
         self.assertEqual(wiring.channels[1].load(0xFFFFFFFF).watts, 0)
 
+    def test_the_pow_elite_20as_load_is_on_whatever_its_latching_relay_was_told(self):
+        # Its template has no Relay1, and nothing follows a latching pair.
+        wiring = board.Wiring.of(kinds.SONOFF_POW_ELITE_20A)
+        self.assertEqual(wiring, board.Wiring("cse7766", 16, None, (board.Channel(None),)))
+        self.assertEqual(wiring.channels[0].load(0), board.LOAD)
+
     def test_no_meter_where_the_kind_has_none(self):
         for kind in kinds.EVERY:
             with self.subTest(kind=kind.key):
@@ -383,7 +389,8 @@ class BoardTests(unittest.TestCase):
         self.assertIn("driver=esp32.gpio,property=gpio_in1,value=0xff", args)
 
     def test_other_boards_leave_the_inputs_as_device_supervisor_sets_them(self):
-        for chip, kind in (("esp32c3", "sonoff-s60"), ("esp32", "sonoff-th-elite")):
+        # The POW Elite 20A's among them: its GPIO23 high, as a POWR320D's.
+        for chip, kind in (("esp32c3", "sonoff-s60"), ("esp32", "sonoff-th-elite"), ("esp32", "sonoff-pow-elite-20a")):
             with tempfile.TemporaryDirectory() as tmp:
                 args = board.Board(chip, board.find_kind(kind), Path(tmp), None).qemu_args()
             self.assertFalse([arg for arg in args if "gpio_in" in arg], kind)

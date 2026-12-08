@@ -353,6 +353,21 @@
         "sha256": "c3ff9bbb1fed8492ccc02061a83c78617503fa89d201e739f2e029eb5b4b76c1",
         "inputs_sha256": "f86c7bce527f84a39402a5a4ae10e11a1c1fd48d9b4d3ee4d57d130205b9e7eb"
       }
+    },
+    "sonoff-pow-elite-20a": {
+      "esphome": {
+        "file": "artifacts/esphome-sonoff-pow-elite-20a-imprintable-2026.10.0-1.bin",
+        "config": "devices/sonoff-pow-elite-20a/esphome.yaml",
+        "version": "2026.10.0-1",
+        "esphome": "2026.10.0",
+        "esp_idf": "5.5.6",
+        "builder": "ghcr.io/esphome/esphome:2026.10.0@sha256:1dff19a59070cdb523b76576cdc74d200f862d43c1407809088855920cf57145",
+        "inputs_sha256": "c6873b3993f2e3db46baeda6f00dc03ebfcd76eef1f09c3a286f61c84d3f66d9",
+        "built": "2026-12-08 21:42:15 +0000",
+        "earlier_builds": [],
+        "size": 907904,
+        "sha256": "4dc2b4a6190066275fbedc0d25746c284331fafa6d491053da8ebb171fe3fe91"
+      }
     }
   },
   "beken": {

@@ -471,7 +471,10 @@ tools/espressif/emulator/unattended-test.sh --stub-cloud --fresh --device=12:34:
 (`public_dump.COPIES`): `--copy ota0 sonoff-s60` an S60 whose Sonoff
 firmware runs from `ota_0`, where the first copy's runs from `ota_1`
 ([testing.md](testing.md#what-it-covers-espressif)); the
-Dual R3's motor copies are among them too ([below](#a-motor)).
+Dual R3's motor copies are among them too ([below](#a-motor)). A kind
+whose firmware is its sibling's, such as the POW Elite 20A, has a test copy of
+its own made from the sibling's flash and update file: the same firmware, run
+on its own board and found as its own kind by the copy's product model.
 
 [adding-a-device.md](adding-a-device.md) takes a new device through this,
 including one that does not boot;

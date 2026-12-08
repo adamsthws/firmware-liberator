@@ -924,6 +924,16 @@ class RunTests(unittest.TestCase):
             sent, _ = self.read("MINIR4", minir4.stock_model, minir4.wrapper_model, "ESP32D0WD")
         self.assertIsNotNone(sent)
 
+    def test_a_kind_sharing_its_siblings_firmware_is_read_in_full_as_its_own(self):
+        # Readout wanted as it is: its sibling's firmware name, found by its own product model.
+        from tools.autoflash import kinds
+        for kind in (kinds.SONOFF_POW_ELITE_20A,):
+            with self.subTest(kind=kind.key):
+                sent, _ = self.read(kind.only_product, kind.stock_model, kind.wrapper_model, "ESP32D0WD")
+                self.assertIsNotNone(sent)
+                sent, _ = self.read(kind.only_product, kind.stock_model, "FWSW-E32-OTHER-ESP32D0WDV3", "ESP32D0WD")
+                self.assertIsNone(sent)
+
     def test_a_listed_product_under_another_firmware_name_is_sent_nothing(self):
         # A variant sharing the product model - a Matter version, say - is not the kind.
         from tools.autoflash import kinds

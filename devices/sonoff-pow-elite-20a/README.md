@@ -6,22 +6,70 @@
 
 ## Where it stops
 
-Not worked on yet ([what that means for a listed device](../README.md#devices-listed-without-a-kind)).
+The tool turns a conversion of it down, and offers to read it out in full
+([`docs/readouts.md`](../../docs/readouts.md)).
+
+**In the emulator:** its test copy's readout has not been run yet, so
+nothing here shows yet that a readout leaves it on its Sonoff firmware.
+
+It runs the same Sonoff firmware as the [POW Elite 16A](../sonoff-pow-elite/README.md),
+which the tool converts. So its test copy in the emulator is the 16A's: the
+public dump of a POWR316D with eWeLink's 1.2.0 update for both, under a
+made-up identity, found as a POWR320D by its eWeLink product model and run on
+a POWR320D's board, GPIO23 left high, so that Sonoff's firmware drives the
+latching relay ([why](#which-relay-sonoffs-firmware-drives)). Such a copy
+shows the firmware and the tool's path, not the device: no real one's partition table,
+bootloader or factory data has been read. A readout of a real one would show
+them, and whether its GPIO23 reads high.
 
 ## The device
 
-A power meter and switch with a display, rated 20 A.
+Sonoff's DIN-rail power meter and switch with a small display, the
+**POWR320D**, rated 20 A. Its stock model, below, is also the 16 A POWR316D's,
+whose relay is a plain one on GPIO13: the tool takes a device for this one
+only where eWeLink calls it a POWR320D.
 
 | | |
 |---|---|
 | Chip | ESP32 |
+| Firmware name | `FWSW-E32POWP-POWPRO-ESP32D0WDV3` |
+| Flash | not known: no real one has been read |
 | Stock model | `SN-ESP32D0-POWR3-01` |
-| Product models | `POWR320D` |
+| Relay | latching: a pulse on GPIO2 turns it on, on GPIO4 off |
+| Status LED | GPIO18, inverted |
+| Wi-Fi LED | GPIO5, inverted |
+| Power meter | CSE7766 on UART, RX GPIO16, 4800 baud, even parity |
+| Display | TM1621: CS GPIO25, data GPIO14, read GPIO26, write GPIO27 |
+| Button | GPIO0, active low |
 
-It reports the same firmware model as the [POW Elite 16A](../sonoff-pow-elite/README.md) (POWR316D), which the tool tells apart by product model; the two are wired differently ([`kinds.py`](../../tools/autoflash/kinds.py)).
+Pins from [ESPHome's page](https://devices.esphome.io/devices/sonoff-pow-elite-20a/)
+and [Blakadder's template](https://templates.blakadder.com/sonoff_POWR320D.html),
+which agree: the template has the relay's pair as Tasmota's `Relay_b1` on
+GPIO4 and `Relay_b2` on GPIO2, and Tasmota pulses the higher for on.
 
-## For a readout
+### Which relay Sonoff's firmware drives
 
-- **Closest route**: The Espressif route, as the [Sonoff MINI Extreme](../sonoff-minir4/README.md) uses it on an ESP32.
-- **Same firmware model as**: [Sonoff POWR316](../sonoff-powr316/README.md), [Sonoff POW Elite 16A](../sonoff-pow-elite/README.md).
-- **Sources**: [ESPHome's page for the POW Elite 20A](https://devices.esphome.io/devices/sonoff-pow-elite-20a/)
+Its firmware reads GPIO23 at start-up to tell which of the two it runs on,
+and on a POWR320D, GPIO23 high, pulses GPIO2 for on and GPIO4 for off
+([the POW Elite 16A's page](../sonoff-pow-elite/README.md#which-relay-sonoffs-firmware-drives),
+read in 1.0.0), as its published pins say. In 1.2.0, the version its test
+copy runs, the pulse lasts 75 FreeRTOS ticks (`vTaskDelay(75)`), then both
+pins go low.
+
+## Files
+
+- **Tasmota**: the official release, unchanged, given the template in
+  [`tools/autoflash/kinds.py`](../../tools/autoflash/kinds.py).
+- **ESPHome**: [`esphome.yaml`](esphome.yaml); [`esphome.md`](esphome.md) says
+  what it reports.
+- **Flash layout**: expected to be the POW Elite 16A's, the S60's table; a
+  device laid out otherwise stops the run before anything is written.
+- **Calibration**: not carried over, as on the POW Elite 16A.
+- **Back to Sonoff**: the tool writes back the device's own backup, taken before
+  anything of Sonoff's is written over; without it, Sonoff's official firmware for
+  it, with the identity the device keeps or your eWeLink account holds
+  ([how](../../docs/what-happens.md#changing-firmware-later)).
+- **How it is converted**: not yet ([where it stops](#where-it-stops)). The route
+  is the S60's ([`docs/what-happens.md`](../../docs/what-happens.md)), with the
+  firmware for its chip. [`docs/adding-a-device.md`](../../docs/adding-a-device.md)
+  says how a device is added.

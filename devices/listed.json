@@ -253,18 +253,6 @@
     "family": "espressif",
     "what": "The Matter version of the MINI Extreme."
   },
-  "sonoff-pow-elite-20a": {
-    "name": "Sonoff POW Elite 20A",
-    "products": [
-      "POWR320D"
-    ],
-    "firmware_models": [
-      "SN-ESP32D0-POWR3-01"
-    ],
-    "chip": "ESP32",
-    "family": "espressif",
-    "what": "A power meter and switch with a display, rated 20 A."
-  },
   "sonoff-powr316": {
     "name": "Sonoff POWR316",
     "products": [

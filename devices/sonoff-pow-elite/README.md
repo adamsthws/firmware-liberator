@@ -41,8 +41,9 @@ converted. A readout of one was sent in whole ([above](#testing)).
 ## The device
 
 Sonoff's DIN-rail power meter and switch with a small display, the **POWR316D**.
-Its stock model, below, is also the 20 A POWR320D's, whose relay is a latching one
-on other pins: the tool converts a device eWeLink calls a POWR316D, and no other.
+Its stock model, below, is also the [20 A POWR320D's](../sonoff-pow-elite-20a/README.md),
+whose relay is a latching one on other pins: the tool converts a device eWeLink
+calls a POWR316D, and no other.
 
 | | |
 |---|---|

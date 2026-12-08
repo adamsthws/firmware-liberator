@@ -99,7 +99,10 @@ CLAMPS = {"sonoff-powct"}
 # Input pins a kind's board holds low, where device-supervisor's every input idling
 # high would read otherwise. Sonoff's POW Elite firmware reads GPIO23, its pull-up
 # on, to tell a POWR316D (low) from a POWR320D (high), whose latching relay it
-# would drive instead (devices/sonoff-pow-elite/README.md).
+# would drive instead (devices/sonoff-pow-elite/README.md). The POW Elite 20A's
+# board is not listed, so its GPIO23 reads high, as a POWR320D's does. Its meter
+# then sees a load whether or not the relay is on: its template has no Relay1,
+# and nothing here follows a latching pair.
 HELD_LOW = {"sonoff-pow-elite": (23,)}
 
 

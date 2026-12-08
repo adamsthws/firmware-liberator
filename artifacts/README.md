@@ -26,6 +26,7 @@ is rebuilt and named. Earlier files are in `git log --all -- artifacts/`.
 | `esphome-esp32-bootloader-1.2.0.bin` | ESPHome's bootloader for a classic ESP32 | `b52ccf9f4602c83db673d44e84d391c44fed6d24329d4fefb9fc0d72a95a0d4f` |
 | `esphome-sonoff-s60-imprintable-2026.10.0-4.bin` | [ESPHome for the S60](#esphome-for-espressif-devices), installed instead of the final Tasmota when ESPHome is chosen, with placeholders for the device's Wi-Fi | `5472c9da167bb962778b1e1e1dda7459f98ff96b7fe0349b06d8c566ca003259` |
 | `esphome-sonoff-pow-elite-imprintable-2026.10.0-4.bin` | ESPHome for the POW Elite, the same way | `c5f0069823b8f5fa686856afcd9b89c0fa5ceb6f28d31512d0c6e2f4403b9471` |
+| `esphome-sonoff-pow-elite-20a-imprintable-2026.10.0-1.bin` | ESPHome for the POW Elite 20A, the same way | `4dc2b4a6190066275fbedc0d25746c284331fafa6d491053da8ebb171fe3fe91` |
 | `esphome-sonoff-powct-imprintable-2026.10.0-5.bin` | ESPHome for the POW Ring (POWCT), the same way | `561bb066b6c9bd6eb3415b67076753722a0f3f7a1d64974be2c613e13fec6cad` |
 | `esphome-sonoff-th-elite-imprintable-2026.10.0-5.bin` | ESPHome for the TH Elite, the same way | `965ad7ea68aa55b3642ba9524516c9cdb91e1e30fca68fe73b1dcfacae874376` |
 | `esphome-sonoff-dualr3-imprintable-2026.10.0-4.bin` | ESPHome for the Dual R3, the same way | `bbb99356be084f6a7e93f55aa2e92cd71c942f1f8ac8fbb4cd8b7ffa101dc5bb` |

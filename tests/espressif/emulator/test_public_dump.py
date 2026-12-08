@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 import struct
@@ -11,6 +12,7 @@ from pathlib import Path
 from unittest import mock
 
 from tools.autoflash import kinds, plans
+from tools.autoflash.routes import public_copies
 from tools.espressif import ais_records, dump_stock_flash, flashmap, layouts
 from tools.espressif.emulator import appimage, public_dump
 
@@ -361,6 +363,31 @@ class Make(unittest.TestCase):
         record = lambda target: json.loads((target / "device.json").read_text(encoding="utf-8"))  # noqa: E731
         self.assertEqual(record(self.make("sonoff-s60", "ota0"))["test_copy"], "ota0")
         self.assertNotIn("test_copy", record(self.make("sonoff-s60")))
+
+
+class SiblingCopies(unittest.TestCase):
+    """A kind whose firmware is its sibling's has a copy of its own made from
+    the sibling's, under a MAC of its own."""
+    SIBLINGS = {"sonoff-pow-elite-20a": public_dump.POW_ELITE_1_2_0}
+
+    def test_each_is_its_siblings_recipe_but_for_its_number(self):
+        for key, theirs in self.SIBLINGS.items():
+            with self.subTest(key):
+                ours = public_dump.recipe(key)
+                self.assertNotEqual(ours.number, theirs.number)
+                self.assertEqual(ours, dataclasses.replace(theirs, number=ours.number))
+                self.assertEqual((ours.file, ours.sha256), public_copies.COPIES[key])
+
+    def test_the_pow_elites_1_2_0_copy_is_the_one_its_20a_shares(self):
+        self.assertIs(public_dump.recipe("sonoff-pow-elite", "1.2.0"), public_dump.POW_ELITE_1_2_0)
+        self.assertEqual((public_dump.POW_ELITE_1_2_0.file, public_dump.POW_ELITE_1_2_0.sha256),
+                         public_copies.COPIES["sonoff-pow-elite"])
+
+    def test_every_copy_has_a_mac_of_its_own(self):
+        made = [*public_dump.DUMPS.values(), *public_dump.UPDATES.values(),
+                *(copy for copies in public_dump.COPIES.values() for copy in copies.values())]
+        macs = [copy.mac for copy in made]
+        self.assertEqual(len(macs), len(set(macs)), macs)
 
 
 class Main(unittest.TestCase):

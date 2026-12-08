@@ -356,6 +356,59 @@ class M5Tests(unittest.TestCase):
         self.assertIsNone(kinds.for_account("M5-2C-86W", "", among=kinds.EVERY))
 
 
+class SiblingTests(unittest.TestCase):
+    """Two devices on one Sonoff firmware, wired differently: eWeLink's product
+    model alone tells them apart, and each is wired as its own."""
+    # Each pair: the kind the tool converts, then the one it reads out only.
+    PAIRS = ((kinds.SONOFF_POW_ELITE, kinds.SONOFF_POW_ELITE_20A),)
+
+    def test_each_is_found_by_its_own_product_model_never_its_siblings(self):
+        for converted, sibling in self.PAIRS:
+            with self.subTest(sibling=sibling.key):
+                self.assertEqual((converted.stock_model, converted.wrapper_model),
+                                 (sibling.stock_model, sibling.wrapper_model))
+                self.assertTrue(converted.product_model_decides and sibling.product_model_decides)
+                self.assertIs(kinds.for_account(converted.only_product, converted.stock_model), converted)
+                self.assertIsNone(kinds.for_account(sibling.only_product, sibling.stock_model))
+                self.assertIs(kinds.for_account(sibling.only_product, sibling.stock_model, among=kinds.EVERY),
+                              sibling)
+                self.assertIsNone(kinds.for_account("", sibling.stock_model, among=kinds.EVERY))
+                with mock.patch.object(kinds, "ALL", kinds.EVERY):   # the emulator's AUTOFLASH_NOT_READY_YET
+                    self.assertIs(kinds.for_account(sibling.only_product, sibling.stock_model), sibling)
+                    self.assertIs(kinds.for_account(converted.only_product, converted.stock_model), converted)
+                    self.assertIsNone(kinds.for_account("", sibling.stock_model))
+
+    def test_the_one_read_out_only_is_turned_down_for_a_conversion_and_read_in_full(self):
+        for _, sibling in self.PAIRS:
+            with self.subTest(sibling=sibling.key):
+                self.assertIs(sibling.status, kinds.Status.READOUT_WANTED)
+                self.assertFalse(sibling.status.converts)
+                self.assertTrue(sibling.status.reads_out)
+                self.assertIn(sibling, kinds.NOT_READY_YET)
+                self.assertEqual(kinds.refusal("the device", sibling.only_product, sibling.stock_model),
+                                 f"the device is a {sibling.stock_model}, which this tool does not convert yet. "
+                                 "Nothing was written")
+
+    def test_the_pow_elite_20a_has_its_latching_pair_and_no_plain_relay(self):
+        from tools.espressif.emulator.board import TEMPLATE_GPIOS
+        relay1, latching_off, latching_on = 224, 9312, 9313   # Tasmota pulses Relay_b2 for on
+        pins = dict(zip(TEMPLATE_GPIOS["esp32"], kinds.SONOFF_POW_ELITE_20A.tasmota_gpio))
+        self.assertEqual((pins[2], pins[4], pins[13]), (latching_on, latching_off, 0))
+        self.assertNotIn(relay1, pins.values())
+        sixteen = dict(zip(TEMPLATE_GPIOS["esp32"], kinds.SONOFF_POW_ELITE.tasmota_gpio))
+        self.assertEqual((sixteen[2], sixteen[4], sixteen[13]), (0, 0, relay1))
+        # The rest of the wiring is the 16A's.
+        self.assertEqual({pin: use for pin, use in pins.items() if pin not in (2, 4, 13)},
+                         {pin: use for pin, use in sixteen.items() if pin not in (2, 4, 13)})
+
+    def test_the_pow_elite_20as_esphome_pulses_the_pair_as_its_template_has_it(self):
+        config = (ROOT / kinds.SONOFF_POW_ELITE_20A.folder / "esphome.yaml").read_text(encoding="utf-8")
+        self.assertRegex(config, r"(?m)^    id: relay_on_pin\n    internal: true\n    pin: GPIO2\n")
+        self.assertRegex(config, r"(?m)^    id: relay_off_pin\n    internal: true\n    pin: GPIO4\n")
+        code = "\n".join(line.split("#", 1)[0] for line in config.splitlines())
+        self.assertNotRegex(code, r"GPIO_?(NUM_)?13\b")
+
+
 class NotReadyYetTests(unittest.TestCase):
     def test_the_tool_turns_them_down_as_any_device_it_does_not_know(self):
         for kind in kinds.NOT_READY_YET:
@@ -413,13 +466,15 @@ class MeterTests(unittest.TestCase):
 
     def test_a_meters_wiring_is_the_template_tasmota_publishes_for_it(self):
         # Tasmota 16.0.0's drivers give these (xnrg_19_cse7761, xdrv_87_esp32_sonoff_tm1621),
-        # as Blakadder's templates do the POW Elite's and the Dual R3's. Which CSE7761 RX
+        # as Blakadder's templates do the POW Elite's (16A and 20A) and the Dual R3's. Which CSE7761 RX
         # a template uses, Rx 1 (7328) or Rx 2 (7329), tells Tasmota which device's meter it is.
         # The POWCT's is xnrg_19's, with its status LED as Led1 (288) on GPIO13; xdrv_87's
         # copy still has Led_i (320) there, which Sonoff's own firmware shows is wrong.
         published = {
             kinds.SONOFF_POW_ELITE: [32, 0, 0, 0, 0, 576, 0, 0, 0, 224, 9280, 0, 3104, 0, 320, 0, 0, 0, 0, 0, 0,
                                      9184, 9248, 9216, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            kinds.SONOFF_POW_ELITE_20A: [32, 0, 9313, 0, 9312, 576, 0, 0, 0, 0, 9280, 0, 3104, 0, 320, 0, 0, 0, 0, 0,
+                                         0, 9184, 9248, 9216, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
             kinds.SONOFF_POWCT: [32, 0, 0, 0, 0, 9280, 0, 0, 0, 288, 0, 576, 0, 9184, 9216, 0, 0, 224, 0, 9248, 0,
                                  7329, 7296, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
             kinds.SONOFF_DUALR3: [32, 0, 0, 0, 0, 0, 0, 0, 0, 576, 225, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 7296, 7328, 224,

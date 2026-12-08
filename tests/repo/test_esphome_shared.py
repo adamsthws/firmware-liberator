@@ -208,7 +208,8 @@ class RelayTests(unittest.TestCase):
 class MeterTests(unittest.TestCase):
     def meters(self):
         found = {device: config for device, config in configs().items() if METER.search(config)}
-        self.assertEqual(set(found), {"sonoff-s60", "sonoff-s61", "sonoff-pow-elite", "sonoff-powct", "sonoff-dualr3"})
+        self.assertEqual(set(found), {"sonoff-s60", "sonoff-s61", "sonoff-pow-elite", "sonoff-pow-elite-20a",
+                                      "sonoff-powct", "sonoff-dualr3"})
         return found
 
     def builds(self):
@@ -293,8 +294,8 @@ class MeterTests(unittest.TestCase):
 
     def test_every_reading_is_sent_as_meter_report_says_last(self):
         # Last, after any calibration and the CSE7766's average over 2 s.
-        expected = {"sonoff-s60": 3, "sonoff-s61": 3, "sonoff-pow-elite": 3, "sonoff-powct": 3, "sonoff-dualr3": 5,
-                    "sonoff-dualr3 motor": 5}
+        expected = {"sonoff-s60": 3, "sonoff-s61": 3, "sonoff-pow-elite": 3, "sonoff-pow-elite-20a": 3, "sonoff-powct": 3,
+                    "sonoff-dualr3": 5, "sonoff-dualr3 motor": 5}
         for device, config in self.builds().items():
             found = readings(config)
             with self.subTest(device=device):

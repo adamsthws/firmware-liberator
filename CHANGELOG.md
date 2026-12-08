@@ -162,6 +162,12 @@ check.
   its hardware addresses taken out, and is searched for each of them in
   every form before it goes: one with anything left is not sent
   ([readouts](docs/readouts.md#what-is-taken-out)).
+- The Sonoff POW Elite 20A (POWR320D) is now **Readout wanted**: the tool
+  turns a conversion of it down and reads it out in full, as it does the POW
+  Elite 16A, whose firmware it shares. Before, it was listed and read only as
+  far as Sonoff's firmware and eWeLink tell. Its Tasmota template and ESPHome,
+  its latching relay pulsed on GPIO2 for on and GPIO4 for off, are kept for
+  when it converts ([its page](devices/sonoff-pow-elite-20a/README.md)).
 - The Sonoff Dual R3 is now **Supported**: two real ones, with the CSE7761
   meter, were converted to ESPHome and reported, one in motor mode, which the
   tool carried across, and another to Tasmota. The go-ahead before a run's

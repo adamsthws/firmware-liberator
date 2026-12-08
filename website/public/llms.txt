@@ -9,6 +9,7 @@ You start it by pasting one line into a terminal; the front page has the line fo
 - [Sonoff S60](https://firmwareliberator.com/devices/sonoff-s60): Supported. Converts to Tasmota or ESPHome. A smart plug with a power meter: models S60TPG (UK) and S60TPF (EU).
 - [Sonoff S61](https://firmwareliberator.com/devices/sonoff-s61): Supported. Converts to OpenBeken or ESPHome. A smart plug with a power meter (iPlug Gen2): models S61STPF (EU), S61STPB and S60TPG-M.
 - [Sonoff POW Elite 16A](https://firmwareliberator.com/devices/sonoff-pow-elite): Testers wanted. Converts to Tasmota or ESPHome. A DIN-rail power meter and switch with a display: model POWR316D, not the 20 A POWR320D.
+- [Sonoff POW Elite 20A](https://firmwareliberator.com/devices/sonoff-pow-elite-20a): Readout wanted. A DIN-rail power meter and switch with a display: model POWR320D, which shares the POW Elite 16A's firmware.
 - [Sonoff POW Ring](https://firmwareliberator.com/devices/sonoff-powct): Testers wanted. Converts to Tasmota or ESPHome. A clamp-on energy meter and switch with a display: model POWCT.
 - [Sonoff TH Elite 20A](https://firmwareliberator.com/devices/sonoff-th-elite): Testers wanted. Converts to Tasmota or ESPHome. A thermostat switch with a sensor socket and a display: model THR320D, not the THR316D.
 - [Sonoff Dual R3](https://firmwareliberator.com/devices/sonoff-dualr3): Supported. Converts to Tasmota or ESPHome. A two-channel inline switch with a power meter: models DUALR3 and DUALR3 Lite.
@@ -41,7 +42,6 @@ You start it by pasting one line into a terminal; the front page has the line fo
 - [Sonoff MINI ONE PM](https://firmwareliberator.com/devices/sonoff-mini-1gsp): Not supported yet. A one-channel Wi-Fi switch with Matter and a power meter, sold as the MINI ONE PM.
 - [Sonoff MINI-2GS](https://firmwareliberator.com/devices/sonoff-mini-2gs): Not supported yet. A 2-channel Wi-Fi switch with Matter, sold as the MINI DUO.
 - [Sonoff MINI Extreme Matter](https://firmwareliberator.com/devices/sonoff-minir4m): Not supported yet. The Matter version of the MINI Extreme.
-- [Sonoff POW Elite 20A](https://firmwareliberator.com/devices/sonoff-pow-elite-20a): Not supported yet. A power meter and switch with a display, rated 20 A.
 - [Sonoff POWR316](https://firmwareliberator.com/devices/sonoff-powr316): Not supported yet. A 16 A switch with a power meter.
 - [Sonoff TH Elite 16A](https://firmwareliberator.com/devices/sonoff-th-elite-16a): Not supported yet. A temperature and humidity control switch with a sensor socket and a display, rated 16 A.
 - [Sonoff ZBBridge-P](https://firmwareliberator.com/devices/sonoff-zbbridge-p): Not supported yet. A Zigbee gateway, the Zigbee Bridge Pro.
