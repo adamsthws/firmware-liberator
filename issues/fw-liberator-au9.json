@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-08T00:05:56Z",
+  "description": "The plan was to lock the \"drop your report here\" discussion once reports and /stats were live. Posting needs the maintainer's OK. Done when: decided; if yes, a closing comment posted, the discussion locked, and CONTRIBUTING.md updated. Moved from the maintainers' notes (sweep of 2026-12-07).",
+  "id": "fw-liberator-au9",
+  "labels": [
+    "docs",
+    "repo"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "Discussion #1 is locked, pointing to /stats and issues",
+  "type": "task",
+  "updated_at": "2026-12-08T00:05:56Z"
+}
