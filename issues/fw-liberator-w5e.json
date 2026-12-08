@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-08T00:05:55Z",
+  "description": "Each of these failed once in a full run and then passed: test_readout's `test_why_it_was_not_sent_is_said_plainly`, test_report_data's setup-network stage test, and test_unattended_run's AnswerTests (about 1 in 25). Check first whether later isolation work fixed them. This is distinct from fw-liberator-zpz. Done when: each is reproduced and fixed, or passes over many runs. Moved from the maintainers' notes (sweep of 2026-12-07).",
+  "id": "fw-liberator-w5e",
+  "labels": [
+    "repo"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "Unit tests seen failing once are explained or fixed",
+  "type": "bug",
+  "updated_at": "2026-12-08T00:05:55Z"
+}
