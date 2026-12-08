@@ -10,9 +10,15 @@
     "espressif",
     "upstream"
   ],
+  "comments": [
+    {
+      "text": "From the design notes (esp32-emulation-unification-2026-11-27.md): a measured point for the decision. On one bare-metal classic-ESP32 benchmark (CRC-32 over 4 KB plus recursive fib(16), run from flash-mapped IROM, one container with one CPU, start-up cancelled by taking the difference of two iteration counts), Espressif's own QEMU (esp_develop_9.0.0_20240606, machine esp32, one run) did about 675 M instructions/s against about 530 M/s for the pinned lcgamboa fork with our patches (median of 3, machine esp32-picsimlab, -nic none): about a quarter faster on this tight loop, which favours TCG. Espressif's QEMU is versioned and shipped with ESP-IDF; lcgamboa's fork tracks it. The blocker stays Wi-Fi: lcgamboa's fork is the only QEMU with ESP32/C3 Wi-Fi.",
+      "timestamp": "2026-12-08T00:48:58Z"
+    }
+  ],
   "priority": 4,
   "status": "open",
   "title": "Decide whether the Espressif emulator moves to Espressif's own QEMU",
   "type": "research",
-  "updated_at": "2026-12-08T00:05:57Z"
+  "updated_at": "2026-12-08T00:48:58Z"
 }
