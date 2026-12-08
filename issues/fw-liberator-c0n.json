@@ -32,11 +32,15 @@
     {
       "text": "2026-12-08: the round 2 fixer was stopped part-way (the build pipeline now uses a fresh agent per round). It left the branch rebased onto main 04d551148 (5 commits, baf968d7f..3251ea292; backup/gate-blind-spots-before-review2-fixes-2026-12-08 is the tip before) and ~500 lines of uncommitted partial fixes in 6 files (public_dump, saved_starts, both fault suites, fault_gate, test_public_dump). A fresh fixer takes over with the attached findings file (gate-review2-findings.md).",
       "timestamp": "2026-12-08T18:13:58Z"
+    },
+    {
+      "text": "2026-12-08: correction to the previous comment: the maintainer asked for the round 2 fixer to finish its round, so it was resumed with its uncommitted work, not replaced. Fresh agents start from the next round.",
+      "timestamp": "2026-12-08T18:14:12Z"
     }
   ],
   "priority": 2,
   "status": "in_progress",
   "title": "The parity gate covers its blind spots",
   "type": "task",
-  "updated_at": "2026-12-08T18:13:58Z"
+  "updated_at": "2026-12-08T18:14:12Z"
 }
