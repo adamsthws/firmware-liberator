@@ -9,6 +9,12 @@
     "openbeken",
     "upstream"
   ],
+  "comments": [
+    {
+      "text": "Sweep 2026-12-07: the weekly firmware-update workflow has failed on every run since 2026-11-30, which also holds back the ESPHome 2026.11 move. Raised to P0.",
+      "timestamp": "2026-12-08T00:06:13Z"
+    }
+  ],
   "priority": 0,
   "status": "open",
   "title": "OpenBeken moves to 1.18.323 and its two 4 MB patches go",
