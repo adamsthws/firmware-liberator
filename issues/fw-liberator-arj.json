@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-08T23:18:06Z",
+  "description": "R1/A5 on the ESP8266 (tools/autoflash/routes/esp8266/sonoff.py official_app, helper.py NO_WAY_BACK) take Sonoff's firmware only from eWeLink's offer. The Espressif and Beken routes fall back to a public copy pinned by name and SHA-256 (tools/autoflash/routes/public_copies.py: COPIES, fetch, pinned, Unavailable; used by beken/images.py). The ESP8266's app is public too (FlashDumps: PSA-B01-GL 3.8.2 = the S26R1/SV file, byte for byte the S20's; PSF-B01-GL 3.8.2 = the Basic R2/S26 FWSW-0185 file, which a real TX1C was offered byte for byte), and the emulator already pins them (tools/espressif/emulator/esp8266/flash.py). The user's direction: share the existing public-copies helper rather than writing an ESP8266 copy of it, so the three families behave alike and cannot drift (one place pins each family's file, the emulator's pins read from it too). Done when: an ESP8266 device going back with nothing from eWeLink takes the pinned public copy through public_copies, the emulator's pins and the tool's are one list, with tests, and the stale 'not yet from the copy FlashDumps publishes' wording goes.",
+  "id": "fw-liberator-arj",
+  "labels": [
+    "espressif"
+  ],
+  "priority": 2,
+  "status": "open",
+  "title": "ESP8266: the way back to Sonoff's firmware falls back to the public copy through the shared public-copies code",
+  "type": "feature",
+  "updated_at": "2026-12-08T23:18:06Z"
+}
