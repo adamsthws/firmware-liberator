@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-08T17:36:23Z",
+  "description": "A full unit run (`timeout 3600 .venv/bin/python tests/run.py -j 2`) leaves things behind on the machine it ran on.\n\n## Seen on a test machine (2026-12-05 to 12-06)\n- `tmp*` folders in `/tmp` holding `serial.log` and `tool.log`. Some test makes a temporary folder (mkdtemp, or a TemporaryDirectory not cleaned up) and does not remove it. These pile up over runs.\n- `/tmp/autoflash-tests-*` folders (`-captures-*`, `-groups-*`, and plain ones) left from earlier runs.\n- `emulator_stats_after` watcher shells, which `tools/repo/emulator-room.sh` starts for a `--cidfile`, left running up to 120 s after the suite. They come from the shell tests (for example test_emulator_room, test_beken_emu_sh, test_esp8266_emu_sh) and end by themselves.\n\n## To do\n- Find the tests that leak. A quick way: list `/tmp` and running processes before and after each module.\n- Have each test clean up after itself: `addCleanup`, TemporaryDirectory, and stub or end the watcher.\n- Consider a check in `tests/run.py`, or a test, that fails when a run leaves new `/tmp` entries or child processes. This is a sibling of fw-liberator-kt3, which covers writes into the repository.\n\nDone when: a full run leaves no new `/tmp` entries and no processes behind, with a check that fails if one comes back.",
+  "id": "fw-liberator-5ng",
+  "labels": [
+    "repo"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "[BUG] A unit run leaves nothing behind in /tmp or running",
+  "type": "bug",
+  "updated_at": "2026-12-08T17:36:23Z"
+}
