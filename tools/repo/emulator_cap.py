@@ -393,6 +393,16 @@ def hold(family: str, numbers: Iterable[int], chip: str, stopping: threading.Eve
     return True
 
 
+@contextlib.contextmanager
+def holding(family: str, numbers: int | Iterable[int], chip: str) -> Iterator[None]:
+    """hold, as admitted is a block: the slots held for as long as the process
+    runs, not released as the block ends - for a prep run as a command of its
+    own. A maker run inside a batch is given admitted instead, as the
+    batch's workers take the same instances' slots after it."""
+    hold(family, [numbers] if isinstance(numbers, int) else numbers, chip)
+    yield
+
+
 def take(family: str, first: int, count: int = 1, option: str = "--first-instance") -> range:
     """emulator_instances.take - the instances claimed for this process - and
     the setting of the limit looked at, so a bad AUTOFLASH_EMULATOR_CORES stops

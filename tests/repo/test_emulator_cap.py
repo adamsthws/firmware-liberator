@@ -558,6 +558,21 @@ class HoldTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             emulator_cap.admit("espressif", 83, "esp32c3")
 
+    def test_holding_keeps_the_slot_past_its_block_and_admitted_gives_it_back(self):
+        """A prep on its own holds for its life; one inside a batch is let go of, or
+        the batch's workers would count the same instance twice."""
+        with emulator_cap.holding("espressif", [81], "esp32c3"):
+            pass
+        self.assertEqual(set(emulator_cap.slots_held()), {("espressif", 81)})
+        with self.assertRaises(RuntimeError):   # the process holds: a worker's slot for it would wait on it
+            emulator_cap.admit("espressif", 81, "esp32c3")
+        emulator_cap.HELD_SLOTS.pop(("espressif", 81)).release()
+        with emulator_cap.admitted("espressif", 82, "esp32c3"):
+            self.assertEqual(set(emulator_cap.slots_held()), {("espressif", 82)})
+        self.assertEqual(emulator_cap.slots_held(), {})
+        with emulator_cap.admitted("espressif", 82, "esp32c3"):   # a worker's, after the maker's
+            pass
+
     def test_a_hold_can_be_halted_while_it_waits(self):
         self.cores = 1
         other = emulator_cap.admit("espressif", 80, "esp32c3")   # takes the one core, from another run

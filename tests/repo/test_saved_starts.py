@@ -1,8 +1,14 @@
 """The saved starting devices' names, one way for both fault suites."""
 
+import argparse
+import dataclasses
+import fcntl
 import os
+import shutil
 import struct
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -115,6 +121,621 @@ class DeviceKindTests(unittest.TestCase):
                 self.assertRaisesRegex(SystemExit, "sonoff-made-up"):
             beken_suite.suite_device()
         self.assertIs(beken_engine.device(None), beken_suite.STATS_DEVICE)
+
+
+class EnsureTests(unittest.TestCase):
+    """saved_starts.ensure: the starts a batch needs, made before it runs."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.saved = Path(tmp.name) / "saved"
+        self.made = []
+        self.given = []
+        self.said = []
+        self.addCleanup(self.let_go)
+        patches = (mock.patch.object(saved_starts, "POLL", 0.01), mock.patch.object(saved_starts, "MAKE_WAIT", 0.3),
+                   mock.patch.object(saved_starts, "MAKER_WAIT", 0.3),
+                   mock.patch.object(saved_starts, "say", self.said.append))
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def let_go(self):
+        for handle in saved_starts.HELD.values():
+            handle.close()
+        saved_starts.HELD.clear()
+
+    def start(self, name, recipe=None):
+        folder = self.saved / name
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "flash.bin").write_bytes(b"\0")
+        if recipe is not None:
+            saved_starts.write_recipe(folder, recipe)
+
+    def maker(self, name, *starts):
+        def make(mine=None):
+            self.made.append(name)
+            self.given.append(mine)
+            for start in starts:
+                self.start(start, "now")
+        return make
+
+    def needs(self, needed, makers, problems=lambda starts: {}, **more):
+        """The Needs of `needed` ({start: its maker}), each start kept in a folder of its name."""
+        return saved_starts.Needs(self.saved, lambda: "dev-1234", lambda todo: needed, str, makers, "make {}".format,
+                                  problems, **more)
+
+    def ensure(self, needed, makers, problems=lambda starts: {}, cannot=lambda start, maker: None, **options):
+        saved_starts.ensure(self.needs(needed, makers, problems, cannot=cannot), [{}], **options)
+
+    def other(self, mode):
+        """Another run's open file on the device's lock, locked as `mode`."""
+        self.saved.mkdir(exist_ok=True)
+        handle = open(self.saved / saved_starts.LOCK_FILE.format(whose="dev-1234"), "a+", encoding="utf-8")
+        self.addCleanup(handle.close)
+        fcntl.flock(handle, mode)
+        return handle
+
+    def test_nothing_unmade_calls_no_maker(self):
+        self.start("a"), self.start("b")
+        self.ensure({"a": "prep", "b": "prep-update"}, {"prep": self.maker("prep"), "prep-update": self.maker("prep-update")})
+        self.assertEqual(self.made, [])
+        self.assertEqual(self.said, [])
+
+    def test_only_the_maker_of_a_missing_start_runs(self):
+        self.start("a")
+        self.ensure({"a": "prep", "b": "prep-update"},
+                    {"prep": self.maker("prep", "a"), "prep-update": self.maker("prep-update", "b")})
+        self.assertEqual(self.made, ["prep-update"])
+        self.assertTrue((self.saved / "b" / "flash.bin").exists())
+        self.assertRegex(self.said[0], r"making prep-update's saved starts: b \(%s\)" % saved_starts.UNMADE)
+
+    def test_the_makers_run_in_their_order_whatever_the_order_of_the_starts(self):
+        self.ensure({"b": "prep-update", "a": "prep"},
+                    {"prep": self.maker("prep", "a"), "prep-update": self.maker("prep-update", "b")})
+        self.assertEqual(self.made, ["prep", "prep-update"])
+
+    def test_a_start_with_a_problem_is_made_again_and_a_folder_with_no_flash_is_not_a_start(self):
+        self.start("old")
+        (self.saved / "half").mkdir()
+        self.ensure({"old": "prep", "half": "prep"}, {"prep": self.maker("prep", "old", "half")},
+                    problems=lambda starts: {} if (self.saved / "old" / "firmware.json").exists()
+                    else {"old": "made long ago"})
+        self.assertEqual(self.made, ["prep"])
+        self.assertRegex(self.said[0], r"old \(made long ago\), half \(%s\)" % saved_starts.UNMADE)
+
+    def test_again_makes_every_start_anew_though_none_is_unready(self):
+        self.start("a"), self.start("b")
+        self.ensure({"a": "prep", "b": "prep-update"},
+                    {"prep": self.maker("prep", "a"), "prep-update": self.maker("prep-update", "b")}, again=True)
+        self.assertEqual(self.made, ["prep", "prep-update"])
+
+    def test_a_maker_that_does_not_make_the_start_is_an_error(self):
+        with self.assertRaisesRegex(SystemExit, r"prep ran, but a \(%s\)" % saved_starts.UNMADE):
+            self.ensure({"a": "prep"}, {"prep": self.maker("prep")})
+
+    def test_no_prep_refuses_naming_each_start_why_and_the_command(self):
+        self.start("a")
+        with self.assertRaises(SystemExit) as refused:
+            self.ensure({"a": "prep", "b": "prep-update", "c": "prep-update"},
+                        {"prep": self.maker("prep"), "prep-update": self.maker("prep-update")}, build=False,
+                        problems=lambda starts: {"a": "stale"})
+        text = str(refused.exception)
+        for part in ("a (stale)", f"b ({saved_starts.UNMADE})", f"c ({saved_starts.UNMADE})", "make prep", "make prep-update"):
+            self.assertIn(part, text)
+        self.assertEqual(self.made, [])
+
+    def test_a_start_made_with_other_firmware_or_none_is_a_problem(self):
+        self.start("a", {"image": 1})
+        self.start("b")
+        folder = self.saved / "a"
+        self.assertIsNone(saved_starts.recipe_problem(folder, {"image": 1}))
+        self.assertRegex(saved_starts.recipe_problem(folder, {"image": 2}), "other firmware")
+        self.assertRegex(saved_starts.recipe_problem(self.saved / "b", {"image": 1}), "no record")
+
+    def test_the_lock_is_held_shared_so_a_second_maker_waits_for_the_first_and_finds_it_made(self):
+        holder = self.other(fcntl.LOCK_EX)   # another process making the starts
+        threading.Timer(0.1, lambda: (self.start("a", "x"), fcntl.flock(holder, fcntl.LOCK_UN))).start()
+        self.ensure({"a": "prep"}, {"prep": self.maker("prep", "a")})
+        self.assertEqual(self.made, [])
+        self.assertIn("waiting", self.said[0])
+
+    def test_a_maker_refuses_where_batches_hold_the_starts_past_the_wait(self):
+        self.start("a")
+        self.other(fcntl.LOCK_SH)   # a batch reading them
+        with self.assertRaisesRegex(SystemExit, r"b \(%s\).*this tree's are in use" % saved_starts.UNMADE):
+            self.ensure({"a": "prep", "b": "prep"}, {"prep": self.maker("prep", "b")})
+        self.assertEqual(self.made, [])
+
+    def test_a_second_batch_that_finds_the_first_making_what_it_needs_waits_for_it_and_runs(self):
+        # Both batches looked under the shared lock and found it missing; the first took the lock to make it.
+        first = self.other(fcntl.LOCK_SH)
+        making = threading.Event()
+
+        def first_makes():
+            fcntl.flock(first, fcntl.LOCK_EX)   # once the second let go of its shared lock to make it too
+            time.sleep(saved_starts.MAKE_WAIT * 2)   # longer than the second waits to make it itself
+            self.start("a", "now")
+            fcntl.flock(first, fcntl.LOCK_SH)
+        thread = threading.Thread(target=first_makes)
+
+        def said(line):
+            self.said.append(line)
+            if "runs using the saved starts" in line and not making.is_set():
+                making.set()
+                thread.start()
+        with mock.patch.object(saved_starts, "say", said), mock.patch.object(saved_starts, "MAKER_WAIT", 30):
+            self.ensure({"a": "prep"}, {"prep": self.maker("prep", "a")})
+        thread.join()
+        self.assertEqual(self.made, [])   # the first's start used, not made again
+        # One it still lacks once the other let go is refused, as before (the first now reads them).
+        with self.assertRaisesRegex(SystemExit, "this tree's are in use"):
+            self.ensure({"a": "prep", "b": "prep"}, {"prep": self.maker("prep", "b")})
+
+    def test_a_batch_that_loses_the_lock_to_another_maker_makes_what_that_did_not_once_it_lets_go(self):
+        # A batch reading the starts ends just as this one lets go of its shared lock to make one, and a maker
+        # that waited (a prep-update on its own) takes it first, makes other starts past MAKE_WAIT, and exits.
+        reader = self.other(fcntl.LOCK_SH)
+        maker = open(self.saved / saved_starts.LOCK_FILE.format(whose="dev-1234"), "a+", encoding="utf-8")
+        self.addCleanup(maker.close)
+        making = threading.Event()
+
+        def said(line):
+            self.said.append(line)
+            if "runs using the saved starts" in line and not making.is_set():
+                making.set()
+                reader.close()
+                fcntl.flock(maker, fcntl.LOCK_EX)
+                threading.Timer(saved_starts.MAKE_WAIT * 2, maker.close).start()
+        with mock.patch.object(saved_starts, "say", said), mock.patch.object(saved_starts, "MAKER_WAIT", 30):
+            self.ensure({"a": "prep"}, {"prep": self.maker("prep", "a")})
+        self.assertEqual(self.made, ["prep"])
+
+    def test_a_refusal_is_said_at_once_though_a_maker_holds_the_lock(self):
+        self.other(fcntl.LOCK_EX)
+        began = time.monotonic()
+        with mock.patch.object(saved_starts, "MAKER_WAIT", 30):
+            with self.assertRaisesRegex(SystemExit, "not ready: a"):
+                self.ensure({"a": "prep"}, {"prep": self.maker("prep")}, build=False)
+            with self.assertRaisesRegex(SystemExit, "a cannot be made on this computer: offline"):
+                self.ensure({"a": "prep"}, {"prep": self.maker("prep")}, cannot=lambda start, maker: "offline")
+        self.assertLess(time.monotonic() - began, 5)
+
+    def test_a_batch_holds_the_starts_shared_to_its_end_so_a_maker_elsewhere_waits(self):
+        self.start("a")
+        self.ensure({"a": "prep"}, {"prep": self.maker("prep")})
+        other = open(self.saved / saved_starts.LOCK_FILE.format(whose="dev-1234"), "a+", encoding="utf-8")
+        with self.assertRaises(BlockingIOError):
+            fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        fcntl.flock(other, fcntl.LOCK_SH | fcntl.LOCK_NB)   # another batch may read
+        other.close()
+
+    def test_a_maker_is_given_the_starts_it_is_to_make_only(self):
+        self.start("a")
+        self.ensure({"a": "prep", "b": "prep", "c": "prep-update"},
+                    {"prep": self.maker("prep", "b"), "prep-update": self.maker("prep-update", "c")})
+        self.assertEqual(self.given, [{"b"}, {"c"}])
+
+    def test_a_start_whose_maker_the_suite_has_not_is_an_error_not_skipped(self):
+        with self.assertRaisesRegex(SystemExit, r"a is to be made by prep-made-up.*prep, prep-update"):
+            self.ensure({"a": "prep-made-up"}, {"prep": self.maker("prep"), "prep-update": self.maker("prep-update")})
+
+    def test_a_start_that_cannot_be_made_here_refuses_at_once_with_why_and_the_command(self):
+        self.start("a")
+        with self.assertRaisesRegex(SystemExit, r"b cannot be made on this computer: no cloud here.*make prep"):
+            self.ensure({"a": "prep", "b": "prep"}, {"prep": self.maker("prep", "b")},
+                        cannot=lambda start, maker: "no cloud here" if start == "b" else None)
+        self.assertEqual(self.made, [])
+        # One that is ready is no matter: nothing is made, so nothing is asked of here.
+        self.start("b")
+        self.ensure({"a": "prep", "b": "prep"}, {"prep": self.maker("prep")}, cannot=lambda start, maker: "never")
+
+    def test_a_batch_waiting_for_a_maker_gives_up_after_its_wait_and_a_check_does_not_wait_at_all(self):
+        self.start("a")
+        self.other(fcntl.LOCK_EX)
+        began = time.monotonic()
+        with self.assertRaisesRegex(SystemExit, "is held by it\\), which has not finished"):
+            self.ensure({"a": "prep"}, {"prep": self.maker("prep")})
+        self.assertGreaterEqual(time.monotonic() - began, 0.3)
+        began = time.monotonic()
+        with mock.patch.object(saved_starts, "MAKER_WAIT", 30), \
+                self.assertRaisesRegex(SystemExit, "which has not finished"):
+            self.ensure({"a": "prep"}, {"prep": self.maker("prep")}, build=False, wait=0)
+        self.assertLess(time.monotonic() - began, 5)
+
+    def test_the_refusal_does_not_promise_what_check_would_not_do(self):
+        with self.assertRaises(SystemExit) as refused:
+            self.ensure({"a": "prep"}, {"prep": self.maker("prep")}, build=False)
+        self.assertNotIn("--no-prep", str(refused.exception))
+
+    def test_a_ready_batch_looks_at_the_problems_once(self):
+        self.start("a")
+        looked = []
+        self.ensure({"a": "prep"}, {"prep": self.maker("prep")}, problems=lambda starts: looked.append(1) or {})
+        self.assertEqual(len(looked), 1)
+
+
+class ReplaceTests(unittest.TestCase):
+    """saved_starts.replace: a start made under another name, then put in place."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.final = Path(tmp.name) / "start@dev"
+        self.final.mkdir()
+        (self.final / "flash.bin").write_bytes(b"old")
+
+    @staticmethod
+    def fill(path):
+        path.mkdir()
+        (path / "flash.bin").write_bytes(b"new")
+
+    def test_the_new_start_takes_the_place_of_the_old_with_its_recipe(self):
+        saved_starts.replace(self.final, self.fill, {"v": 2})
+        self.assertEqual((self.final / "flash.bin").read_bytes(), b"new")
+        self.assertIsNone(saved_starts.recipe_problem(self.final, {"v": 2}))
+        self.assertEqual(sorted(path.name for path in self.final.parent.iterdir()), [self.final.name])
+
+    def test_a_making_that_fails_or_is_stopped_leaves_the_ready_start_as_it_was(self):
+        def fails(path, error):
+            path.mkdir()
+            (path / "flash.bin").write_bytes(b"half")
+            raise error("disk full")
+        for error in (OSError, KeyboardInterrupt):
+            with self.subTest(error=error), self.assertRaises(error):
+                saved_starts.replace(self.final, lambda path: fails(path, error))
+            self.assertEqual((self.final / "flash.bin").read_bytes(), b"old")
+            self.assertEqual(sorted(path.name for path in self.final.parent.iterdir()), [self.final.name])
+
+    def test_a_start_left_part_way_by_a_killed_making_is_cleared_first(self):
+        saved_starts.making(self.final).mkdir()
+        (saved_starts.making(self.final) / "stray").write_bytes(b"")
+        saved_starts.replace(self.final, self.fill)
+        self.assertFalse((self.final / "stray").exists())
+
+    def test_where_there_is_none_yet_it_is_made_in_place(self):
+        shutil.rmtree(self.final)
+        saved_starts.replace(self.final, self.fill)
+        self.assertEqual((self.final / "flash.bin").read_bytes(), b"new")
+
+
+class NeedsTests(unittest.TestCase):
+    """What every suite's batch and starts do alike with their Needs."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.saved = Path(tmp.name)
+        self.made = []
+        self.addCleanup(lambda: [saved_starts.HELD.pop(path).close() for path in list(saved_starts.HELD)])
+        for patch in (mock.patch.object(saved_starts, "POLL", 0.01), mock.patch("builtins.print")):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def needs(self, **more):
+        def make(mine):
+            self.made.append(sorted(mine))
+            for start in mine:
+                (self.saved / f"{start}@dev").mkdir()
+                (self.saved / f"{start}@dev" / "flash.bin").write_bytes(b"")
+        return saved_starts.Needs(
+            self.saved, lambda: "dev", lambda todo: {sc["start"]: "prep" for sc in todo if sc["start"]},
+            lambda start: f"{start}@dev", {"prep": make}, "make {}".format, lambda starts: {}, **more)
+
+    ROWS = [{"id": "a", "start": "x"}, {"id": "b", "start": "y"}, {"id": "c", "start": None}]
+
+    def test_the_starts_the_scenarios_need_are_made_by_the_suites_names_and_kept_in_their_folders(self):
+        saved_starts.ensure(self.needs(), self.ROWS)
+        self.assertEqual(self.made, [["x", "y"]])
+        self.assertTrue((self.saved / "x@dev" / "flash.bin").exists())
+
+    def test_starts_takes_those_of_a_file_and_every_scenario_without_one(self):
+        ids = self.saved / "ids.txt"
+        ids.write_text("b\nno-such\n", encoding="utf-8")
+        saved_starts.starts(self.needs(), self.ROWS, str(ids), again=False, check=False)
+        self.assertEqual(self.made, [["y"]])
+        saved_starts.starts(self.needs(), self.ROWS, None, again=False, check=False)
+        self.assertEqual(self.made, [["y"], ["x"]])
+
+    def test_check_says_what_is_not_ready_and_makes_nothing_and_says_ready_when_it_is(self):
+        with self.assertRaisesRegex(SystemExit, "x@dev"):
+            saved_starts.starts(self.needs(), self.ROWS, None, again=False, check=True)
+        self.assertEqual(self.made, [])
+        saved_starts.starts(self.needs(), self.ROWS, None, again=False, check=False)
+        with mock.patch("builtins.print") as printed:
+            saved_starts.starts(self.needs(), self.ROWS, None, again=False, check=True)
+        printed.assert_called_with("saved starts ready")
+
+    def test_a_start_the_suite_cannot_make_here_is_named_by_its_own_name_not_its_folders(self):
+        with self.assertRaisesRegex(SystemExit, "x@dev cannot be made.*cloud"):
+            saved_starts.ensure(self.needs(cannot=lambda start, maker: f"{start} needs the cloud"), self.ROWS[:1])
+
+
+class OptionTests(unittest.TestCase):
+    def parser(self):
+        parser = argparse.ArgumentParser()
+        parser.add_argument("command", choices=["prep", "batch", "starts"])
+        saved_starts.add_options(parser, "batch", "starts")
+        return parser
+
+    def test_each_option_is_taken_by_the_command_it_is_for_only(self):
+        parser = self.parser()
+        for given, ok in ((["batch", "--no-prep"], True), (["starts", "--again", "--check"], True),
+                          (["prep", "--again"], False), (["prep", "--check"], False), (["starts", "--no-prep"], False),
+                          (["batch", "--check"], False), (["prep"], True)):
+            with self.subTest(given):
+                args = parser.parse_args(given)
+                if ok:
+                    saved_starts.check_options(parser, args)
+                else:
+                    with mock.patch("sys.stderr"), self.assertRaises(SystemExit):
+                        saved_starts.check_options(parser, args)
+
+
+class CrashTests(unittest.TestCase):
+    """A making killed between its two renames, or a rename failing, loses no ready start."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.saved = Path(tmp.name)
+        self.final = self.saved / "start@dev"
+
+    def start(self, folder, text, sealed=False):
+        folder.mkdir()
+        (folder / "flash.bin").write_text(text, encoding="utf-8")
+        if sealed:
+            (folder / saved_starts.SEALED).write_text("", encoding="utf-8")
+
+    def test_a_kill_after_the_old_one_was_moved_aside_finishes_the_swap_from_the_sealed_new_one(self):
+        self.start(saved_starts.old_of(self.final), "old")
+        self.start(saved_starts.making(self.final), "new", sealed=True)
+        saved_starts.recover(self.saved, "dev")
+        self.assertEqual((self.final / "flash.bin").read_text(encoding="utf-8"), "new")
+        self.assertEqual(sorted(path.name for path in self.saved.iterdir()), [self.final.name])
+
+    def test_a_kill_with_the_new_one_not_whole_puts_the_old_one_back(self):
+        self.start(saved_starts.old_of(self.final), "old")
+        self.start(saved_starts.making(self.final), "half")
+        saved_starts.recover(self.saved, "dev")
+        self.assertEqual((self.final / "flash.bin").read_text(encoding="utf-8"), "old")
+        self.assertEqual(sorted(path.name for path in self.saved.iterdir()), [self.final.name])
+
+    def test_what_a_making_left_beside_a_start_that_is_there_is_removed_and_a_sealed_one_taken(self):
+        self.start(self.final, "ready")
+        self.start(saved_starts.old_of(self.final), "stale")
+        self.start(saved_starts.making(self.final), "half")
+        saved_starts.recover(self.saved, "dev")
+        self.assertEqual((self.final / "flash.bin").read_text(encoding="utf-8"), "ready")
+        self.assertEqual(sorted(path.name for path in self.saved.iterdir()), [self.final.name])
+        self.start(saved_starts.making(self.final), "whole", sealed=True)
+        saved_starts.recover(self.saved, "dev")
+        self.assertEqual((self.final / "flash.bin").read_text(encoding="utf-8"), "whole")
+        self.assertFalse((self.final / saved_starts.SEALED).exists())
+
+    def test_another_devices_making_is_left_alone_under_its_own_lock(self):
+        # Every device's starts are in one folder: one device's making once removed another's half made,
+        # and swapped another's sealed one under its maker.
+        theirs = self.saved / "start@other-1234"
+        self.start(saved_starts.making(theirs), "half")
+        self.start(theirs, "ready")
+        self.start(saved_starts.old_of(self.saved / "sealed@other-1234"), "old")
+        self.start(saved_starts.making(self.saved / "sealed@other-1234"), "whole", sealed=True)
+        before = sorted(path.name for path in self.saved.iterdir())
+        saved_starts.recover(self.saved, "dev")
+        with saved_starts.exclusive(self.saved, "dev"):
+            pass
+        self.assertEqual(sorted(path.name for path in self.saved.iterdir() if not path.name.endswith(".lock")), before)
+        saved_starts.LOCKED.clear()
+
+    def test_a_second_rename_that_fails_puts_the_old_one_back_and_says_so(self):
+        self.start(self.final, "old")
+        self.start(saved_starts.making(self.final), "new")
+        real, failed = os.replace, []
+
+        def replace(source, destination):
+            if Path(destination) == self.final and Path(source).name.endswith(saved_starts.MAKING) and not failed:
+                failed.append(1)
+                raise OSError("disk gone")
+            return real(source, destination)
+        with mock.patch.object(saved_starts.os, "replace", side_effect=replace), self.assertRaisesRegex(OSError, "gone"):
+            saved_starts.put_in_place(self.final)
+        self.assertEqual((self.final / "flash.bin").read_text(encoding="utf-8"), "old")
+
+    def test_a_start_is_sealed_before_the_old_one_moves_so_a_kill_in_between_finds_it_whole(self):
+        self.start(self.final, "old")
+        self.start(saved_starts.making(self.final), "new")
+        seen = []
+        real = os.replace
+
+        def replace(source, destination):
+            seen.append((Path(source).name, (saved_starts.making(self.final) / saved_starts.SEALED).exists()))
+            return real(source, destination)
+        with mock.patch.object(saved_starts.os, "replace", side_effect=replace):
+            saved_starts.put_in_place(self.final)
+        self.assertTrue(seen[0][1], "sealed before the first rename")
+
+
+class ExclusiveTests(unittest.TestCase):
+    """The lock on a device's starts, taken by every making."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.saved = Path(tmp.name) / "saved"
+        self.said = []
+        for patch in (mock.patch.object(saved_starts, "POLL", 0.01), mock.patch.object(saved_starts, "MAKE_WAIT", 0.3),
+                      mock.patch.object(saved_starts, "MAKER_WAIT", 0.3),
+                      mock.patch.object(saved_starts, "say", self.said.append)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.addCleanup(lambda: [saved_starts.HELD.pop(path).close() for path in list(saved_starts.HELD)])
+        self.addCleanup(saved_starts.LOCKED.clear)
+
+    def other(self, mode):
+        """Another run's open file on the lock, locked as `mode`."""
+        self.saved.mkdir(exist_ok=True)
+        handle = open(self.saved / saved_starts.LOCK_FILE.format(whose="dev"), "a+", encoding="utf-8")
+        self.addCleanup(handle.close)
+        fcntl.flock(handle, mode)
+        return handle
+
+    def test_a_making_on_its_own_waits_for_a_batch_reading_the_starts_then_refuses(self):
+        self.other(fcntl.LOCK_SH)   # a batch
+        with self.assertRaisesRegex(SystemExit, r"this tree's are in use.*another run"), \
+                saved_starts.exclusive(self.saved, "dev", "start@dev (not made)"):
+            self.fail("made under a batch")
+        self.assertTrue(self.said)
+
+    def test_a_making_on_its_own_takes_the_lock_and_lets_it_go_after(self):
+        with saved_starts.exclusive(self.saved, "dev"):
+            probe = open(self.saved / saved_starts.LOCK_FILE.format(whose="dev"), "a+", encoding="utf-8")
+            self.addCleanup(probe.close)
+            with self.assertRaises(BlockingIOError):
+                fcntl.flock(probe, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)   # let go
+
+    def test_two_makings_of_one_device_take_turns_and_one_inside_another_takes_no_second(self):
+        with saved_starts.exclusive(self.saved, "dev"):
+            with saved_starts.exclusive(self.saved, "dev"):   # a maker inside ensure's, or prep inside prep
+                pass
+            self.assertEqual(len(saved_starts.LOCKED), 1)
+        self.assertEqual(saved_starts.LOCKED, set())
+        self.other(fcntl.LOCK_EX)   # another making
+        with self.assertRaisesRegex(SystemExit, "in use"), saved_starts.exclusive(self.saved, "dev"):
+            pass
+
+    def test_a_making_puts_right_what_a_killed_one_left_under_the_lock(self):
+        final = self.saved / "start@dev"
+        saved_starts.making(final).mkdir(parents=True)
+        (saved_starts.making(final) / "stray").write_text("", encoding="utf-8")
+        with saved_starts.exclusive(self.saved, "dev"):
+            self.assertFalse(saved_starts.making(final).exists())
+
+    def held_shared(self):
+        """A batch's lock on the starts, held shared (ensure)."""
+        self.saved.mkdir(exist_ok=True)
+        path = self.saved / saved_starts.LOCK_FILE.format(whose="dev")
+        saved_starts.HELD[path] = open(path, "a+", encoding="utf-8")
+        fcntl.flock(saved_starts.HELD[path], fcntl.LOCK_SH)
+        return path
+
+    def test_the_shared_lock_a_batch_holds_is_given_back_after_a_making_inside_it(self):
+        needs = saved_starts.Needs(self.saved, lambda: "dev", lambda todo: {"a": "prep"}, str,
+                                   {"prep": lambda names: self.made(names)}, "make {}".format, lambda starts: {})
+        saved_starts.ensure(needs, [{}])
+        handle = saved_starts.HELD[self.saved / saved_starts.LOCK_FILE.format(whose="dev")]
+        probe = open(handle.name, "a+", encoding="utf-8")
+        self.addCleanup(probe.close)
+        fcntl.flock(probe, fcntl.LOCK_SH | fcntl.LOCK_NB)   # shared still: a batch may read
+        with self.assertRaises(BlockingIOError):
+            fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+    def test_a_making_that_fails_says_why_at_once_though_the_lock_cannot_be_given_back(self):
+        # It once waited up to MAKER_WAIT for the shared lock, then said only that the starts were busy.
+        path = self.held_shared()
+        real = saved_starts.acquire
+
+        def acquire(handle, mode, wait, what):
+            return False if mode == fcntl.LOCK_SH else real(handle, mode, wait, what)   # another maker got in
+        with mock.patch.object(saved_starts, "acquire", side_effect=acquire), \
+                mock.patch.object(saved_starts, "MAKER_WAIT", 30), self.assertRaisesRegex(ValueError, "disk full"):
+            with saved_starts.exclusive(self.saved, "dev"):
+                raise ValueError("disk full")
+        self.assertNotIn(path, saved_starts.HELD)
+
+    def made(self, names):
+        for name in names:
+            (self.saved / name).mkdir()
+            (self.saved / name / "flash.bin").write_bytes(b"")
+
+    def test_the_wait_for_room_for_the_emulator_under_the_lock_is_bounded(self):
+        with mock.patch.object(saved_starts.emulator_cap, "admitted") as admitted:
+            admitted.return_value.__enter__.return_value = None   # the halt came first
+            with mock.patch.object(saved_starts, "ADMIT_WAIT", 0.01), \
+                    self.assertRaisesRegex(SystemExit, r"no room for the emulator.*lock on them is let go"), \
+                    saved_starts.admitted("espressif", [1], "esp32c3"):
+                self.fail("ran with no slot")
+        stopping = admitted.call_args.args[3]
+        self.assertIsInstance(stopping, threading.Event)
+
+    def test_a_slot_given_is_held_for_the_block_and_the_timer_cancelled(self):
+        with mock.patch.object(saved_starts.emulator_cap, "admitted") as admitted:
+            admitted.return_value.__enter__.return_value = object()
+            with saved_starts.admitted("espressif", [1], "esp32c3"):
+                self.assertFalse(admitted.call_args.args[3].is_set())
+            admitted.return_value.__exit__.assert_called_once()
+
+
+class SourcesTests(unittest.TestCase):
+    """A start made from another is made again where that is; nothing is looked at to refuse."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.saved = Path(tmp.name)
+        self.made = []
+        self.stale = True
+        self.addCleanup(lambda: [saved_starts.HELD.pop(path).close() for path in list(saved_starts.HELD)])
+        for patch in (mock.patch.object(saved_starts, "POLL", 0.01), mock.patch("builtins.print")):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def needs(self, **more):
+        def make(starts):
+            self.stale = False
+            self.made.append(sorted(starts))
+            for start in sorted(starts):   # the base first, as a maker does
+                self.keep(start, b"made")
+        return saved_starts.Needs(
+            self.saved, lambda: "dev", lambda todo: {"copy": "prep", "base": "prep"}, lambda start: f"{start}@dev",
+            {"prep": make}, "make {}".format, lambda starts: {"base": "stale"} if self.stale else {},
+            sources={"copy": "base"}, **more)
+
+    def keep(self, start, flash):
+        """`start` saved with `flash`: the copy as made from the base as it is now."""
+        folder = self.saved / f"{start}@dev"
+        saved_starts.replace(folder, lambda path: (path.mkdir(), (path / "flash.bin").write_bytes(flash)),
+                             source=self.saved / "base@dev" if start == "copy" else None)
+
+    def test_a_copy_of_a_start_made_again_is_made_again_too(self):
+        self.keep("base", b"base"), self.keep("copy", b"copy")
+        saved_starts.ensure(self.needs(), [{}])
+        self.assertEqual(self.made, [["base", "copy"]])
+
+    def test_a_copy_of_a_start_made_again_since_is_made_again_when_next_looked_at(self):
+        # A batch that did not need the copy remade the base (a pin moved): the copy held what the base held before.
+        self.stale = False
+        self.keep("base", b"base"), self.keep("copy", b"copy")
+        saved_starts.ensure(self.needs(), [{}])
+        self.assertEqual(self.made, [])
+        self.keep("base", b"base, made again")
+        left = saved_starts.unready(self.needs(), {"copy": "prep", "base": "prep"})
+        self.assertEqual(left, {"copy": saved_starts.SOURCE_MOVED.format(source="base@dev")})
+        saved_starts.ensure(self.needs(), [{}])
+        self.assertEqual(self.made, [["copy"]])
+        # One with no record of what it was made from (made before it was kept) is made again too.
+        (self.saved / "copy@dev" / saved_starts.SOURCE_FILE).unlink()
+        self.assertIn("copy", saved_starts.unready(self.needs(), {"copy": "prep", "base": "prep"}))
+
+    def test_no_start_can_be_ready_yet_refuses_with_the_command_and_looks_at_no_name(self):
+        looked = []
+        needs = self.needs(absent=lambda: "no dump here")
+        needs = dataclasses.replace(needs, name=lambda start: looked.append(start) or f"{start}@dev")
+        with self.assertRaisesRegex(SystemExit, r"copy \(no dump here\), base \(no dump here\).*make prep"):
+            saved_starts.ensure(needs, [{}], build=False)
+        self.assertEqual(looked, [])
+
+    def test_where_it_cannot_be_fetched_it_refuses_before_any_fetch_and_otherwise_goes_on_to_make(self):
+        looked = []
+        needs = dataclasses.replace(self.needs(absent=lambda: "no dump here"),
+                                    cannot=lambda start, maker: "offline", name=lambda start: looked.append(start))
+        with self.assertRaisesRegex(SystemExit, "cannot be made on this computer: offline"):
+            saved_starts.ensure(needs, [{}])
+        self.assertEqual(looked, [])
+        saved_starts.ensure(self.needs(absent=lambda: "no dump here"), [{}])
+        self.assertEqual(self.made, [["base", "copy"]])
 
 
 class NamedBeforeTests(unittest.TestCase):
