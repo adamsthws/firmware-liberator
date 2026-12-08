@@ -1,0 +1,18 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-08T00:05:51Z",
+  "description": "Beken's ApplyCut polls `OTA Write: N%` every 0.2 s, and Espressif uses 10/90% timing. Use bekensim's `--cut-at program:ADDR` in the Beken suite, and give QEMU's SPI flash a journal and cut-at in the same format (a QEMU patch, offered upstream with the user's OK). Done when: apply cuts fire at the named address on both engines, with the same verdicts or each difference explained. Moved from the maintainers' notes (sweep of 2026-12-07).",
+  "id": "fw-liberator-jyc",
+  "labels": [
+    "beken",
+    "emulator",
+    "espressif"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "Apply-cut faults land at an exact flash address on both engines",
+  "type": "feature",
+  "updated_at": "2026-12-08T00:05:51Z"
+}
