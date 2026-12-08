@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-08T00:05:53Z",
+  "description": "When copying a 0xC000 table to 0x8000 fails, part of 0x8000 may already be erased, yet the answer says \"Nothing was erased.\" Done when: the message is true in every case, with a host test. Moved from the maintainers' notes (sweep of 2026-12-07).",
+  "id": "fw-liberator-q4q",
+  "labels": [
+    "espressif"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "The helper's refusal after a failed table copy no longer says nothing was erased",
+  "type": "bug",
+  "updated_at": "2026-12-08T00:05:53Z"
+}
