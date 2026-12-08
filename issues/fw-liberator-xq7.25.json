@@ -9,9 +9,15 @@
     "espressif"
   ],
   "parent": "fw-liberator-xq7",
+  "comments": [
+    {
+      "text": "2026-12-08: no change to the blocker, one note. The public 1.6.0 file (FlashDumps, SONOFF_NSPanel_(...ESP32D0WDV3+...HMIX120+...HMIX86)) carries Sonoff's own HMIX120 and HMIX86 images, so the 'genuine screen images' devices/sonoff-nspanel/research.md asks for exist; what remains is a real panel to prove the display path survives being sent its own images. The ZBBridge-P's updater (fw-liberator-xq7.23) has the same record-count check, with 2.",
+      "timestamp": "2026-12-08T21:07:37Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "[RESEARCH] NSPanel: a readout that leaves it on its Sonoff firmware, without the installer it turns down",
   "type": "research",
-  "updated_at": "2026-12-08T20:26:07Z"
+  "updated_at": "2026-12-08T21:07:37Z"
 }
