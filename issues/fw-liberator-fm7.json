@@ -10,9 +10,10 @@
     "emulator",
     "espressif"
   ],
+  "parent": "fw-liberator-n4q",
   "priority": 3,
   "status": "open",
   "title": "One emulated access point serves both engines, with open, WPA2, mixed and WPA3",
   "type": "feature",
-  "updated_at": "2026-12-07T23:24:34Z"
+  "updated_at": "2026-12-08T00:06:12Z"
 }
