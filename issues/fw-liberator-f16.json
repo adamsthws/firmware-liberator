@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-08T17:02:20Z",
+  "description": "On an S60 (and POW Elite: the same CSE7766 meter chip and driver) with a load of about 3 to 10 W, the power reads a few watts but the current reads exactly 0. ESPHome's cse7766 driver reports the current as 0 below about 0.04 A (about 10 W at 230 V). The apparent power, worked out as voltage x current (devices/shared-esphome/derived-power.yaml where the meter does not hand it over), is then 0, and the power factor (power / apparent power) has no value: Home Assistant shows \"unknown\".\n\nSeen on a real S60 (2026-12-03 recordings): with a phone charger drawing up to 10 W, the current was 0 in 100% of readings while the power read 0-10 W; at about 0.7 W, 99.96%. With no load both are 0. Power under 3 W is sent as 0 since main 966018a0f (power_report_floor in devices/shared-esphome/meter-report.yaml; the raw reading is the internal power_reading sensor in power-reading.yaml), so the window is about 3-10 W. This was there before #29's work.\n\nFix: when the current is under the chip's threshold and the power is not 0, work the apparent power and power factor out another way, or leave them out rather than show 0 and unknown. Options to weigh: report apparent power as equal to the power and the power factor as unknown-but-not-0 (hides nothing false); or derive the current from power / voltage for display only; or leave PF unknown but make apparent power not 0. Check what the CSE7766 itself measures at those loads (the driver's raw registers: does it give a current reading under the threshold at all?) before choosing. Keep it in the shared files so every CSE7766 device behaves alike, and check the S61 (BL0937), POWCT and Dual R3 (CSE7761) for the same gap: their drivers have their own thresholds.\n\nTests: tests/repo/test_esphome_shared.py covers the shared meter files; the emulator's meter check (meter_check, READING_MOST) covers sent readings.\n\nDone when: an S60 with a 3-10 W load shows an apparent power and a power factor that are not false, the same rule holds on every meter chip, and the repo tests pass.",
+  "id": "fw-liberator-f16",
+  "labels": [
+    "esphome"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "An S60 with a 3-10 W load shows a true apparent power and power factor, not 0 and unknown",
+  "type": "bug",
+  "updated_at": "2026-12-08T17:02:20Z"
+}
