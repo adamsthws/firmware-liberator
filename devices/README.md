@@ -26,6 +26,7 @@ None has been converted for real.
 | [NSPanel](sonoff-nspanel/README.md) | Not supported yet | It boots from a whole dump, then turns the installer down after the file's first 24 bytes, as it wants three records, the app and two screen images ([why](sonoff-nspanel/research.md#the-nspanel-wants-three-records)) | Genuine screen images and a real panel to prove the display path on, or another way in |
 | [M5 1-gang](sonoff-m5-1c/README.md), [2-gang](sonoff-m5-2c/README.md), [3-gang](sonoff-m5-3c/README.md) | Not supported yet | It goes quiet, and never starts its Wi-Fi | A whole dump of one that is not the locked Matter version |
 | [POW Elite 20A](sonoff-pow-elite-20a/README.md) | Readout wanted | Its test copy is the POW Elite 16A's, whose firmware it shares, run on a POWR320D's board. The tool turns a conversion of it down and offers a readout; that readout has not been run in the emulator yet ([where it stops](sonoff-pow-elite-20a/README.md#where-it-stops)) | A real one read out, then converted |
+| [TH Elite 16A](sonoff-th-elite-16a/README.md) | Readout wanted | Its test copy is the TH Elite 20A's, whose firmware it shares and which drives both models' relays alike. The tool turns a conversion of it down and offers a readout; that readout has not been run in the emulator yet ([where it stops](sonoff-th-elite-16a/README.md#where-it-stops)) | A real one read out, then converted |
 | [S20](sonoff-s20/README.md) | Readout wanted | Sonoff's 3.8.2 installs the installer, sent through eWeLink; it backs the flash up and writes Tasmota or ESPHome, and puts Sonoff's firmware back from that backup; a readout puts the installer beside Sonoff's firmware and restarts into it ([where it stops](sonoff-s20/README.md#where-it-stops)) | A real S20 read out, then converted |
 
 ## Devices listed without a kind
@@ -105,7 +106,6 @@ read from a name, or "not known", and a status of **Not supported yet**.
 | [Sonoff MINI-2GS](sonoff-mini-2gs/README.md) | MINI-2GS | ESP32-C3 |
 | [Sonoff MINI Extreme Matter](sonoff-minir4m/README.md) | MINIR4M | ESP32-C3 |
 | [Sonoff POWR316](sonoff-powr316/README.md) | POWR316 | ESP32 |
-| [Sonoff TH Elite 16A](sonoff-th-elite-16a/README.md) | THR316D | ESP32 |
 | [Sonoff ZBBridge-P](sonoff-zbbridge-p/README.md) | ZBBRIDGE-P | ESP32 |
 | [Sonoff ZBBridge-P R2](sonoff-zbbridge-pr2/README.md) | ZBBRIDGE-PR2 | ESP32-S3 |
 | [Sonoff B02-BL](sonoff-b02-bl/README.md) | B02-BL | BL602 |

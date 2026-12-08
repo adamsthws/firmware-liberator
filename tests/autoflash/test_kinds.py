@@ -360,7 +360,7 @@ class SiblingTests(unittest.TestCase):
     """Two devices on one Sonoff firmware, wired differently: eWeLink's product
     model alone tells them apart, and each is wired as its own."""
     # Each pair: the kind the tool converts, then the one it reads out only.
-    PAIRS = ((kinds.SONOFF_POW_ELITE, kinds.SONOFF_POW_ELITE_20A),)
+    PAIRS = ((kinds.SONOFF_POW_ELITE, kinds.SONOFF_POW_ELITE_20A), (kinds.SONOFF_TH_ELITE, kinds.SONOFF_TH_ELITE_16A))
 
     def test_each_is_found_by_its_own_product_model_never_its_siblings(self):
         for converted, sibling in self.PAIRS:
@@ -407,6 +407,30 @@ class SiblingTests(unittest.TestCase):
         self.assertRegex(config, r"(?m)^    id: relay_off_pin\n    internal: true\n    pin: GPIO4\n")
         code = "\n".join(line.split("#", 1)[0] for line in config.splitlines())
         self.assertNotRegex(code, r"GPIO_?(NUM_)?13\b")
+
+
+    def test_the_th_elite_16a_has_a_plain_relay_where_the_20a_has_its_latching_pair(self):
+        from tools.espressif.emulator.board import TEMPLATE_GPIOS
+        relay1, dry_contact_16a, dry_contact_20a, latching_off, latching_on = 224, 225, 226, 9312, 9313
+        pins = dict(zip(TEMPLATE_GPIOS["esp32"], kinds.SONOFF_TH_ELITE_16A.tasmota_gpio))
+        twenty = dict(zip(TEMPLATE_GPIOS["esp32"], kinds.SONOFF_TH_ELITE.tasmota_gpio))
+        self.assertEqual((pins[21], pins[19], pins[22], pins[4]), (relay1, 0, 0, dry_contact_16a))
+        self.assertEqual((twenty[21], twenty[19], twenty[22], twenty[4]), (0, latching_off, latching_on,
+                                                                           dry_contact_20a))
+        # The rest of the wiring is the 20A's.
+        self.assertEqual({pin: use for pin, use in pins.items() if pin not in (4, 19, 21, 22)},
+                         {pin: use for pin, use in twenty.items() if pin not in (4, 19, 21, 22)})
+
+    def test_the_th_elites_esphome_drives_each_ones_relay_as_sonoffs_firmware_does(self):
+        # Sonoff's firmware pulses GPIO22 for on and GPIO19 for off, and sets
+        # GPIO21 to the relay's state (devices/sonoff-th-elite/README.md).
+        twenty = (ROOT / kinds.SONOFF_TH_ELITE.folder / "esphome.yaml").read_text(encoding="utf-8")
+        self.assertRegex(twenty, r"(?m)^    id: relay_on_pin\n    internal: true\n    pin: GPIO22\n")
+        self.assertRegex(twenty, r"(?m)^    id: relay_off_pin\n    internal: true\n    pin: GPIO19\n")
+        sixteen = (ROOT / kinds.SONOFF_TH_ELITE_16A.folder / "esphome.yaml").read_text(encoding="utf-8")
+        self.assertRegex(sixteen, r"(?m)^  - id: relay\n    platform: gpio\n    name: \"Relay\"\n    pin: GPIO21\n")
+        code = "\n".join(line.split("#", 1)[0] for line in sixteen.splitlines())
+        self.assertNotRegex(code, r"GPIO_?(NUM_)?(19|22)\b")
 
 
 class NotReadyYetTests(unittest.TestCase):

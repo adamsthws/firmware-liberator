@@ -6,24 +6,66 @@
 
 ## Where it stops
 
-Not worked on yet ([what that means for a listed device](../README.md#devices-listed-without-a-kind)).
+The tool turns a conversion of it down, and offers to read it out in full
+([`docs/readouts.md`](../../docs/readouts.md)).
+
+**In the emulator:** its test copy's readout has not been run yet, so
+nothing here shows yet that a readout leaves it on its Sonoff firmware.
+
+It runs the same Sonoff firmware as the [TH Elite 20A](../sonoff-th-elite/README.md),
+which the tool converts, and that firmware drives both models' relays alike
+([how](../sonoff-th-elite/README.md#which-relay-sonoffs-firmware-drives)). So
+its test copy in the emulator is the 20A's: eWeLink's 1.3.0 update for both
+on the public dump of a THR320D, under a made-up identity, found as a THR316D
+by its eWeLink product model. It starts there and comes online at the cloud
+stub, registering as 1.3.0, once the stub names the time zone it is told
+([why](../../docs/cloud-stub.md#the-time-zones-name)). Such a copy shows the
+firmware and the tool's path, not the device: no real one's partition table, bootloader or factory data
+has been read. A readout of a real one would show them.
 
 ## The device
 
-A temperature and humidity control switch with a sensor socket and a display, rated 16 A.
+Sonoff's thermostat switch with a socket for a sensor and a display, the
+**THR316D**, rated 16 A. Its stock model, below, is also the THR320D's,
+whose main relay is a latching one on other pins: the tool takes a device for
+this one only where eWeLink calls it a THR316D.
+[Sonoff's post on the TH Elite](https://sonoff.tech/blogs/news/th-elite-smart-temperature-and-humidity-control-switch)
+says both are based on ESP32, and their firmware's name agrees.
 
 | | |
 |---|---|
 | Chip | ESP32 |
+| Firmware name | `FWSW-E32THR3-THR3-ESP32D0WDV3` |
+| Flash | not known: no real one has been read |
 | Stock model | `SN-ESP32D0-THR3-01` |
-| Product models | `THR316D` |
+| Main relay | GPIO21 |
+| Dry contact | GPIO4 |
+| LEDs | GPIO16, GPIO15, GPIO13, inverted |
+| Display | TM1621: CS GPIO17, data GPIO5, read GPIO23, write GPIO18 |
+| Sensor socket | data GPIO25, power GPIO27 |
+| Button | GPIO0, active low |
 
-Sonoff's help page shows the 16 A rating, the display and the sensor interface; it does not name the chip. [Sonoff's post on the TH Elite](https://sonoff.tech/blogs/news/th-elite-smart-temperature-and-humidity-control-switch) says the TH Elite (THR316D and THR320D) is based on ESP32, and its firmware model, SN-ESP32D0, agrees.
+Pins from [Blakadder's template](https://templates.blakadder.com/sonoff_THR316D.html),
+the THR320D's but for the main relay, which Sonoff's firmware drives on GPIO21
+too. No ESPHome page for it is published.
+[Sonoff's help page](https://help.sonoff.tech/docs/thr316-20d) gives both
+models the dry contact output.
 
-It reports the same firmware model as the [TH Elite 20A](../sonoff-th-elite/README.md) (THR320D), which the tool tells apart by product model; its relay is wired differently ([`kinds.py`](../../tools/autoflash/kinds.py)).
+## Files
 
-## For a readout
-
-- **Closest route**: The Espressif route, as the [Sonoff MINI Extreme](../sonoff-minir4/README.md) uses it on an ESP32.
-- **Same firmware model as**: [Sonoff TH Elite 20A](../sonoff-th-elite/README.md).
-- **Sources**: [Sonoff's help page for the THR316D and THR320D](https://help.sonoff.tech/docs/thr316-20d); [Sonoff's post on the TH Elite](https://sonoff.tech/blogs/news/th-elite-smart-temperature-and-humidity-control-switch); [a retailer's page for the THR316D and THR320D](https://openelab.io/products/thr316d-thr320d) (read in a headless browser; it shows the 16 A variant and does not name the chip)
+- **Tasmota**: the official release, unchanged, given the template in
+  [`tools/autoflash/kinds.py`](../../tools/autoflash/kinds.py).
+- **ESPHome**: [`esphome.yaml`](esphome.yaml); [`esphome.md`](esphome.md) says
+  what it reports.
+- **Flash layout**: expected to be the TH Elite 20A's
+  ([`artifacts/sonoff-th-elite-partition-table.bin`](../../artifacts/README.md));
+  a device laid out otherwise stops the run before anything is written.
+- **Calibration**: none, as it has no meter.
+- **Back to Sonoff**: the tool writes back the device's own backup, taken before
+  anything of Sonoff's is written over; without it, Sonoff's official firmware for
+  it, with the identity the device keeps or your eWeLink account holds
+  ([how](../../docs/what-happens.md#changing-firmware-later)).
+- **How it is converted**: not yet ([where it stops](#where-it-stops)). The route
+  is the S60's ([`docs/what-happens.md`](../../docs/what-happens.md)), with the
+  firmware for its chip. [`docs/adding-a-device.md`](../../docs/adding-a-device.md)
+  says how a device is added.

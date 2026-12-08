@@ -218,6 +218,15 @@ UPDATES = {
                                     "sonoff-pow-elite", "ESP32D0-MSW-T5", 159 + gang)
        for gang in (1, 2, 3)},
     "sonoff-pow-elite-20a": dataclasses.replace(POW_ELITE_1_2_0, number=15),
+    # The TH Elite 16A's: eWeLink's 1.3.0 for both TH Elites on the THR320D's
+    # public dump (1.0.2), its settings kept. Its firmware drives both models'
+    # relays alike, with no pin read to tell them apart, so its board is the
+    # THR320D's (devices/sonoff-th-elite/README.md). What it does not show is
+    # a real THR316D's partition table, bootloader or factory data: none has
+    # been read.
+    "sonoff-th-elite-16a": Update("SONOFF_THR320D_(FWSW-E32THR3-THR3-ESP32D0WDV3)_ESP32_v1.3.0_user1.bin",
+                                  "ec8251c25abe772518acbe8fe7d72b9a73398a0e409c621b7336dfd5afde2d2f", 16,
+                                  "sonoff-th-elite", "SN-ESP32D0-THR3-01"),
 }
 
 

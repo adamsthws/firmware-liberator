@@ -16,8 +16,9 @@ and whether a run leaving Tasmota came through its temporary layout table.
 ## The device
 
 Sonoff's thermostat switch with a socket for a sensor and a display, the
-**THR320D**. Its stock model, below, is also the THR316D's, which is wired
-otherwise: the tool converts a device eWeLink calls a THR320D, and no other.
+**THR320D**. Its stock model, below, is also the [THR316D's](../sonoff-th-elite-16a/README.md),
+which is wired otherwise: the tool converts a device eWeLink calls a THR320D,
+and no other.
 
 | | |
 |---|---|

@@ -390,7 +390,8 @@ class BoardTests(unittest.TestCase):
 
     def test_other_boards_leave_the_inputs_as_device_supervisor_sets_them(self):
         # The POW Elite 20A's among them: its GPIO23 high, as a POWR320D's.
-        for chip, kind in (("esp32c3", "sonoff-s60"), ("esp32", "sonoff-th-elite"), ("esp32", "sonoff-pow-elite-20a")):
+        for chip, kind in (("esp32c3", "sonoff-s60"), ("esp32", "sonoff-th-elite"), ("esp32", "sonoff-th-elite-16a"),
+                           ("esp32", "sonoff-pow-elite-20a")):
             with tempfile.TemporaryDirectory() as tmp:
                 args = board.Board(chip, board.find_kind(kind), Path(tmp), None).qemu_args()
             self.assertFalse([arg for arg in args if "gpio_in" in arg], kind)

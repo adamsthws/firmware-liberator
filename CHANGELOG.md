@@ -168,6 +168,13 @@ check.
   far as Sonoff's firmware and eWeLink tell. Its Tasmota template and ESPHome,
   its latching relay pulsed on GPIO2 for on and GPIO4 for off, are kept for
   when it converts ([its page](devices/sonoff-pow-elite-20a/README.md)).
+- The Sonoff TH Elite 16A (THR316D) is now **Readout wanted**: the tool
+  turns a conversion of it down and reads it out in full, as it does the TH
+  Elite 20A, whose firmware it shares: that firmware drives both models'
+  relays alike. Before, it was listed and read only as far as Sonoff's
+  firmware and eWeLink tell. Its Tasmota template and ESPHome, its relay on
+  GPIO21, are kept for when it converts
+  ([its page](devices/sonoff-th-elite-16a/README.md)).
 - The Sonoff Dual R3 is now **Supported**: two real ones, with the CSE7761
   meter, were converted to ESPHome and reported, one in motor mode, which the
   tool carried across, and another to Tasmota. The go-ahead before a run's

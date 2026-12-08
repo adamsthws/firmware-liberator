@@ -265,18 +265,6 @@
     "family": "espressif",
     "what": "A 16 A switch with a power meter."
   },
-  "sonoff-th-elite-16a": {
-    "name": "Sonoff TH Elite 16A",
-    "products": [
-      "THR316D"
-    ],
-    "firmware_models": [
-      "SN-ESP32D0-THR3-01"
-    ],
-    "chip": "ESP32",
-    "family": "espressif",
-    "what": "A temperature and humidity control switch with a sensor socket and a display, rated 16 A."
-  },
   "sonoff-zbbridge-p": {
     "name": "Sonoff ZBBridge-P",
     "products": [

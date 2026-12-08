@@ -1,0 +1,130 @@
+# ESPHome for the Sonoff TH Elite 16A (THR316D). Not the THR320D, whose main
+# relay is a latching one on other pins.
+#
+# The conversion tool installs this pre-built (artifacts/README.md says how it
+# is built), with no Wi-Fi and no passwords in it: it writes the device's own
+# Wi-Fi into the two placeholders in devices/shared-esphome/wifi-esp32.yaml
+# (tools/autoflash/imprint.py). What every device has is in
+# devices/shared-esphome/, which Home Assistant fetches with this config when it
+# adopts the device (dashboard_import) and builds it there.
+#
+# Its pins are as published (devices/sonoff-th-elite-16a/README.md says where).
+# The tool does not convert this device yet: it has not been run on one.
+
+esphome:
+  # Named as every firmware the conversion installs is, whatever the device.
+  name: esphome
+  friendly_name: esphome
+  comment: Sonoff-THR316D
+  name_add_mac_suffix: true
+  project:
+    name: liberator.sonoff-th-elite-16a
+    version: "2026.10.0-1"
+  on_boot:
+    # Tasmota holds its output pins through a software restart, and the install
+    # ends with one: release them before anything drives them.
+    - priority: 1000
+      then:
+        - lambda: |-
+            gpio_hold_dis(GPIO_NUM_21);
+            gpio_hold_dis(GPIO_NUM_4);
+            gpio_hold_dis(GPIO_NUM_13);
+            gpio_hold_dis(GPIO_NUM_15);
+            gpio_hold_dis(GPIO_NUM_16);
+
+# Adopting the device in Home Assistant's ESPHome builder takes this config as
+# a package. update_firmware.py writes the release.
+dashboard_import:
+  package_import_url: github://adamsthws/firmware-liberator/devices/sonoff-th-elite-16a/esphome.yaml@v4.0.0
+  import_full_config: false
+
+esp32:
+  variant: esp32
+  framework:
+    type: esp-idf
+  flash_size: 4MB
+
+# The serial port's pins are not the meter's, but its log is of no use on a
+# device whose case is not opened.
+logger:
+  baud_rate: 0
+
+status_led:
+  pin:
+    number: GPIO15
+    inverted: true
+
+# What every device has (devices/shared-esphome/README.md), then this one's own.
+packages:
+  base: !include ../shared-esphome/base.yaml
+  wifi: !include ../shared-esphome/wifi-esp32.yaml
+  relay: !include {file: ../shared-esphome/relay.yaml, vars: {relay: relay, name: "Relay", default: "false", countdown: "Countdown"}}
+
+switch:
+  - id: relay
+    platform: gpio
+    name: "Relay"
+    pin: GPIO21
+    on_turn_on:
+      - output.turn_on: relay_led
+    on_turn_off:
+      - output.turn_off: relay_led
+  - platform: gpio
+    id: dry_contact
+    name: "Dry contact"
+    pin: GPIO4
+    restore_mode: ALWAYS_OFF
+  # Powers the sensor on the RJ9 socket.
+  - platform: gpio
+    id: sensor_power
+    internal: true
+    pin: GPIO27
+    restore_mode: ALWAYS_ON
+
+output:
+  - platform: gpio
+    id: relay_led
+    pin:
+      number: GPIO16
+      inverted: true
+
+display:
+  platform: tm1621
+  id: tm1621_display
+  cs_pin: GPIO17
+  data_pin: GPIO5
+  read_pin: GPIO23
+  write_pin: GPIO18
+  lambda: |-
+    it.printf(0, "%.1f", id(temperature).state);
+    it.display_celsius(true);
+    it.printf(1, "%.1f", id(humidity).state);
+    it.display_humidity(true);
+
+binary_sensor:
+  - platform: gpio
+    id: button_1
+    internal: true
+    pin:
+      number: GPIO0
+      mode: INPUT_PULLUP
+      inverted: true
+    filters:
+      - delayed_on: 10ms
+      - delayed_off: 10ms
+    on_press:
+      - switch.toggle: relay
+
+sensor:
+  # The Sonoff THS01 on the RJ9 socket.
+  - platform: dht
+    pin: GPIO25
+    model: SI7021
+    update_interval: 60s
+    temperature:
+      name: "Temperature"
+      id: temperature
+    humidity:
+      name: "Humidity"
+      id: humidity
+

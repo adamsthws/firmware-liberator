@@ -499,8 +499,8 @@ SONOFF_TH_ELITE = Kind(
     name="Sonoff TH Elite 20A",
     maker="Sonoff",
     short="THR320D",
-    # The 20 A alone: the THR316D's stock firmware has the same name, and its
-    # relay is wired otherwise.
+    # The 20 A alone: the THR316D (SONOFF_TH_ELITE_16A) has the same stock
+    # firmware, and its relay is wired otherwise.
     product=re.compile(r"THR320D"),
     stock_model="SN-ESP32D0-THR3-01",
     wrapper_model="FWSW-E32THR3-THR3-ESP32D0WDV3",
@@ -518,6 +518,37 @@ SONOFF_TH_ELITE = Kind(
     sensors=("temperature", "humidity"),
     product_model_decides=True,
     example_product_model="THR320D",
+)
+
+SONOFF_TH_ELITE_16A = Kind(
+    key="sonoff-th-elite-16a",
+    family="espressif",
+    chip="esp32",
+    ecosystem="ewelink",
+    name="Sonoff TH Elite 16A",
+    maker="Sonoff",
+    short="THR316D",
+    # The 16 A alone: the THR320D (SONOFF_TH_ELITE) has the same stock
+    # firmware, and a latching relay on other pins.
+    product=re.compile(r"THR316D"),
+    stock_model="SN-ESP32D0-THR3-01",
+    wrapper_model="FWSW-E32THR3-THR3-ESP32D0WDV3",
+    # Blakadder's template: the THR320D's but for the relay, GPIO21, where the
+    # THR320D has its latching pair; button GPIO0, dry contact GPIO4, TM1621
+    # GPIO5/17/18/23, LEDs GPIO13/15/16, the sensor's data GPIO25 and power
+    # GPIO27. Sonoff's firmware drives GPIO21 as the relay too
+    # (devices/sonoff-th-elite/README.md).
+    tasmota_gpio=(32, 0, 0, 0, 225, 9280, 0, 0, 0, 321, 0, 576, 320, 9184, 9216, 0, 0, 224, 0, 9248, 0, 1, 0,
+                  3840, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
+    esphome_legacy_setup_prefix="",
+    esphome_legacy_prefix="",
+    layout="sonoff-th-elite",
+    has_meter=False,
+    has_relay=True,
+    # A THS01 on its sensor socket, if one is plugged in.
+    sensors=("temperature", "humidity"),
+    product_model_decides=True,
+    example_product_model="THR316D",
 )
 
 # Known from eWeLink's public firmware for them, not from a dump of one: eWeLink's
@@ -691,8 +722,8 @@ SONOFF_M5_3C = _sonoff_m5(3, (33, 0, 0, 0, 32, 576, 0, 0, 0, 0, 0, 34, 0, 0, 0, 
 
 # Every kind, the S60 first.
 EVERY = (SONOFF_S60, SONOFF_S61, SONOFF_POW_ELITE, SONOFF_POW_ELITE_20A, SONOFF_POWCT, SONOFF_TH_ELITE,
-         SONOFF_DUALR3, SONOFF_BASIC_1GS, SONOFF_NSPANEL, SONOFF_BASICR4, SONOFF_MINIR4, SONOFF_M5_1C, SONOFF_M5_2C,
-         SONOFF_M5_3C, SONOFF_S20)
+         SONOFF_TH_ELITE_16A, SONOFF_DUALR3, SONOFF_BASIC_1GS, SONOFF_NSPANEL, SONOFF_BASICR4, SONOFF_MINIR4,
+         SONOFF_M5_1C, SONOFF_M5_2C, SONOFF_M5_3C, SONOFF_S20)
 # Every kind the tool converts.
 READY = tuple(kind for kind in EVERY if kind.ready)
 # Being worked on: not converted yet. For the emulator, this variable has the

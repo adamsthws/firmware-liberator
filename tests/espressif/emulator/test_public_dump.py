@@ -383,6 +383,13 @@ class SiblingCopies(unittest.TestCase):
         self.assertEqual((public_dump.POW_ELITE_1_2_0.file, public_dump.POW_ELITE_1_2_0.sha256),
                          public_copies.COPIES["sonoff-pow-elite"])
 
+    def test_the_th_elite_16as_is_the_20as_update_on_the_20as_dump(self):
+        ours = public_dump.recipe("sonoff-th-elite-16a")
+        self.assertEqual((ours.file, ours.sha256), public_copies.COPIES["sonoff-th-elite"])
+        self.assertEqual((ours.file, ours.sha256), public_copies.COPIES["sonoff-th-elite-16a"])
+        self.assertEqual((ours.donor, ours.stock_model), ("sonoff-th-elite", kinds.SONOFF_TH_ELITE_16A.stock_model))
+        self.assertIn("sonoff-th-elite", public_dump.DUMPS)
+
     def test_every_copy_has_a_mac_of_its_own(self):
         made = [*public_dump.DUMPS.values(), *public_dump.UPDATES.values(),
                 *(copy for copies in public_dump.COPIES.values() for copy in copies.values())]

@@ -17,7 +17,7 @@ from tools.ewelink import firmware_name
 AT = f"https://raw.githubusercontent.com/openshwprojects/FlashDumps/{firmware_name.PUBLIC_COMMIT}/IoT/zOTAz/eWeLink/"
 # Each kind's update file at that commit, by its name and SHA-256: the newest
 # that names the kind's firmware (Kind.wrapper_model). The M5s share one, as
-# the POW Elite 16A and 20A do.
+# each POW Elite and TH Elite pair does.
 COPIES: dict[str, tuple[str, str]] = {
     "sonoff-s60": ("SONOFF_S60TPG-UK_(FWSW-E32S60-S60-ESP32C3FN4)_ESP32-C3_v1.2.0_user1.bin",
                    "43620d7645b9cfd188181b0ac0d3e86934193ebd3dcd0f6bb1bc3d6b5046f68c"),
@@ -30,8 +30,11 @@ COPIES: dict[str, tuple[str, str]] = {
         "90a4d06b8bc59e1127bdeaefaf089323aecc426fc8f8406d9cb307abf1240946")),
     "sonoff-powct": ("SONOFF_POWCT_(FWSW-E32POWCT-POWCT-ESP32D0WDV3)_ESP32_v1.3.1_user1.bin",
                      "d6e82566f1fae5312b1a589ba6879f2186a3e357d292ad58707c13c1a4629498"),
-    "sonoff-th-elite": ("SONOFF_THR320D_(FWSW-E32THR3-THR3-ESP32D0WDV3)_ESP32_v1.3.0_user1.bin",
-                        "ec8251c25abe772518acbe8fe7d72b9a73398a0e409c621b7336dfd5afde2d2f"),
+    # The TH Elite's 20 A and 16 A share one firmware, which drives both
+    # models' relays (devices/sonoff-th-elite/README.md).
+    **dict.fromkeys(("sonoff-th-elite", "sonoff-th-elite-16a"), (
+        "SONOFF_THR320D_(FWSW-E32THR3-THR3-ESP32D0WDV3)_ESP32_v1.3.0_user1.bin",
+        "ec8251c25abe772518acbe8fe7d72b9a73398a0e409c621b7336dfd5afde2d2f")),
     "sonoff-dualr3": ("SONOFF_DUALR3-Family_(FWSWES-E32DR3-DUALR3-ESP32D0WDV3)_ESP32_v1.6.1_user1.bin",
                       "4f14b1298061ee6669fd5fcbfa89baf6c2ef3daafa8c575736f38088179240b2"),
     "sonoff-basic-1gs": ("SONOFF_BASIC-1GS_(FWSW-01-BASICR5-BK7238)_BK7238_v1.0.4_user1.bin",
