@@ -70,8 +70,19 @@ This project tracks its own work with `bw` (beadwork), which persists to git:
 plans, progress and decisions survive compaction, session boundaries and
 context loss. Bug reports from people using the tool stay in GitHub Issues.
 
-- **Run `bw prime` before starting work**: the workflow, what is in progress,
-  and repo hygiene warnings.
+- **Only the session the user talks to uses bw.** It runs `bw prime` before
+  starting work (the workflow, what is in progress, and repo hygiene
+  warnings), and it alone writes to bw. An agent it starts for one job - a
+  plan, a build, a review, a proof - runs no `bw prime` and writes nothing to
+  bw: it may read its issue (`bw show <id>`), and it reports back to the
+  session that started it, which records what matters.
+- **Planned work lives only in bw**: queued work, follow-ups, review findings
+  left open, and the plan for an issue (attached to it with `bw attach`), never
+  notes or scratch files.
+- **Where `bw prime` says otherwise, this page wins**: no one is asked how
+  work lands (each change is made in a worktree and landed with
+  `git merge --ff-only`, as [Git](#git) says), and an agent started for a job
+  neither starts nor closes its issue: the session that started it does.
 - **Committing, closing issues and syncing are part of completing a task**,
   not separate actions needing more permission.
 - **`bw` is `tools/repo/bin/bw`** (`jq`, for its plugin, is `tools/repo/bin/jq`), which the session's hooks put on PATH:
