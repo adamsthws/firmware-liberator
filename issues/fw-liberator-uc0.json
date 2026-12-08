@@ -1,0 +1,17 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-08T00:05:53Z",
+  "description": "`beken-emu.sh computer` is a Linux container, and the Windows set-up \"has no Beken counterpart yet\". Done when: it runs on the Windows set-up, or the docs say why not. Moved from the maintainers' notes (sweep of 2026-12-07).",
+  "id": "fw-liberator-uc0",
+  "labels": [
+    "beken",
+    "emulator"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "The Beken and ESP8266 emulator runs on Windows as the Espressif one does",
+  "type": "feature",
+  "updated_at": "2026-12-08T00:05:53Z"
+}
