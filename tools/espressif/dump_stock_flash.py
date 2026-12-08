@@ -37,7 +37,7 @@ if __package__ in (None, ""):
 from tools.espressif.analyze_vendor_ota import parse_esp_image  # noqa: E402
 from tools.autoflash import helper_protocol, records  # noqa: E402
 from tools.autoflash.errors import NETWORK_ERRORS  # noqa: E402
-from tools.espressif import app_desc, flashmap  # noqa: E402
+from tools.espressif import app_desc, chips, flashmap  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 PARTITION_TABLE = 0x8000
@@ -93,12 +93,23 @@ def selected_ota_slot(otadata: bytes, slot_count: int) -> int | None:
     return None if best is None or slot_count == 0 else (best - 1) % slot_count
 
 
+def bootloader_at(flash: bytes) -> int:
+    """Where the dump's bootloader is: where the chip its image names keeps it
+    (0x1000 on the ESP32, 0x0 on the ESP32-C3), or 0x0 where none is found."""
+    for chip in chips.ALL:
+        at = chip.bootloader_at
+        header = flash[at:at + 24]
+        if len(header) == 24 and header[0] == 0xE9 and struct.unpack_from("<H", header, 12)[0] == chip.chip_id:
+            return at
+    return 0
+
+
 def check(flash: bytes) -> dict[str, Any]:
     """Everything a dump has to show before it is worth keeping."""
     report: dict[str, Any] = {"size": len(flash), "sha256": hashlib.sha256(flash).hexdigest(),
                               "partition_table_at": f"0x{table_offset(flash):x}"}
     try:
-        boot = parse_esp_image(flash[:table_offset(flash)])
+        boot = parse_esp_image(flash[bootloader_at(flash):table_offset(flash)])
         report["bootloader"] = {"checksum_valid": boot["checksum_valid"], "sha256_valid": boot["sha256_valid"]}
     except ValueError as exc:
         report["bootloader"] = {"error": str(exc)}

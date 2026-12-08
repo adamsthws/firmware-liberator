@@ -19,8 +19,9 @@ LAYOUT = [
 ]
 
 
-def esp_image(version: str = "", project: str = "") -> bytes:
-    """A minimal valid ESP32-C3 image, with an app description if named."""
+def esp_image(version: str = "", project: str = "", chip_id: int = 5) -> bytes:
+    """A minimal valid image, the ESP32-C3's unless another chip is named, with
+    an app description if named."""
     data = bytearray(256)
     if version:
         struct.pack_into("<I", data, 0, app_desc.MAGIC)
@@ -29,7 +30,7 @@ def esp_image(version: str = "", project: str = "") -> bytes:
         data[96:107] = b"Jan  1 2025"
     header = bytearray(24)
     header[0], header[1] = 0xE9, 1
-    struct.pack_into("<H", header, 12, 5)  # ESP32-C3
+    struct.pack_into("<H", header, 12, chip_id)
     header[23] = 1  # SHA-256 appended
     body = bytes(header) + struct.pack("<II", 0x3C000020, len(data)) + bytes(data)
     checksum = 0xEF
@@ -75,6 +76,14 @@ class DumpStockFlashTests(unittest.TestCase):
         self.assertTrue(slots["ota_0"]["image_valid"])
         # Sequence 6 is the newer record: (6 - 1) % 2 selects ota_1.
         self.assertEqual(report["otadata_selects"], "ota_1")
+
+    def test_an_esp32s_bootloader_is_checked_at_0x1000_where_its_rom_reads_it(self):
+        image = flash()
+        boot = esp_image(chip_id=0)   # the ESP32's
+        image[:0x8000] = b"\xff" * 0x8000
+        image[0x1000 : 0x1000 + len(boot)] = boot
+        report = dump_stock_flash.check(bytes(image))
+        self.assertEqual(report["bootloader"], {"checksum_valid": True, "sha256_valid": True})
 
     def test_a_table_built_to_be_at_0xc000_is_checked_there(self):
         # The BASICR4's firmware and bootloader read it there; 0x8000 is blank.
