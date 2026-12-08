@@ -3,7 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-08T00:05:49Z",
-  "description": "No real Beken device has converted: four real runs on three S61s stopped early. With the user's OK on a real device, a real S61 should do the following: Moved from the maintainers' notes (sweep of 2026-12-07).",
+  "description": "No real Beken device has converted: four real runs on three S61s stopped early. With the user's OK on a real device, a real S61 should do the following:\n  - convert Sonoff to OpenBeken and to ESPHome through the helper, and go back;\n  - read its meter true against a known load;\n  - show `/api/flash` returning raw flash, and stock accepting a rebuilt image;\n  - show whether ESPHome/LibreTiny releases its DHCP lease as it rejoins after a router outage;\n  - show whether the pairing soft-AP serves DHCP, and whether Home Assistant's builder adopts it.\n\n  Done when: each answer is in docs/beken-research.md and devices/sonoff-s61/, and out of \"Questions still open\" and testing.md's \"Still open (Beken)\".\nMoved from the maintainers' notes (sweep of 2026-12-07).",
   "id": "fw-liberator-1ek",
   "labels": [
     "beken",
@@ -14,5 +14,5 @@
   "status": "open",
   "title": "A real S61 converts both ways and settles the Beken questions the emulator cannot",
   "type": "research",
-  "updated_at": "2026-12-08T00:05:49Z"
+  "updated_at": "2026-12-08T00:18:22Z"
 }
