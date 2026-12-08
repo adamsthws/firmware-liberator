@@ -9,9 +9,15 @@
     "beken",
     "emulator"
   ],
+  "comments": [
+    {
+      "text": "From the design notes (beken-emulator-move-design-2026-11-26.md): state after the move to bekensim:\n- spi_flash.py belonged to the retired Python image. In bekensim the flash's unique id (command 0x4B) is upstream's fixed 16-byte flash_uid_ value (seen in patch 0023's context), so giving a real id means a bekensim option or control for it.\n- With upstream's fixed id, Sonoff's S61 firmware reaches the gate's compare at 0x29c3c but not its pass; forcing r0 = 0 there passes it (to 0x29c82).\n- Even past the gate, the seeded app store alone did not make stock join, on either image: the join also needed the ef_get_env_blob rule (0x12f438) answering wifi-ssid and wifi-pass. So removing the forced gate will not by itself remove the Wi-Fi rule; check whether a real id plus the seeded store joins.",
+      "timestamp": "2026-12-08T00:48:32Z"
+    }
+  ],
   "priority": 3,
   "status": "open",
   "title": "The Beken emulator passes the integrity gate with a real flash id instead of forcing it",
   "type": "feature",
-  "updated_at": "2026-12-08T00:05:52Z"
+  "updated_at": "2026-12-08T00:48:32Z"
 }
