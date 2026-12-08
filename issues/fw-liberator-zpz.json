@@ -3,7 +3,7 @@
   "blocked_by": [],
   "blocks": [],
   "created": "2026-12-07T23:24:35Z",
-  "description": "AdmitTests.test_threads_at_once_never_take_more_than_the_limit failed about 1 in 7 runs (2026-12-05). Done when: the cause is fixed and many runs pass. Moved from the queued-work notes (state as of 2026-12-06): check it is still open before starting.",
+  "description": "`AdmitTests.test_threads_at_once_never_take_more_than_the_limit` in `tests/repo/test_emulator_cap.py` failed about 1 run in 7 on main (2026-12-05, on a test machine). It passed on the other runs.\n\n## The module under test\n`tools/repo/emulator_cap.py` (landed 2026-12-05, main 4e4b03548) keeps the emulators on a computer to its cores:\n- the default limit is the usable cores (`os.process_cpu_count` / `sched_getaffinity` / `cpu_count`), and `AUTOFLASH_EMULATOR_CORES` can only lower it;\n- a classic ESP32 counts as 2;\n- slots are lock files with FIFO tickets, and a group is admitted all or nothing (`admit` / `admitted` / `hold` / `take`);\n- the locks live in `/run/lock/autoflash-emu` (else `/tmp/autoflash-emu`; `AUTOFLASH_EMU_LOCK_DIR` overrides), in a mode-1777 folder with 0666 files opened O_NOFOLLOW;\n- `ADMISSION_ON` is the test seam.\n\n## To do\nReproduce it by running the test in a loop, for example 200 times on a loaded machine. Then decide which it is:\n- **the test's own counting:** for example a race between a release and the test's count of slots held. Fix the test.\n- **a real over-admission:** more emulators than the limit at once. That breaks the one-emulator-per-core rule, which makes emulators fail falsely. Fix the module, and raise this issue to P1.\n\nDone when: the cause is known and fixed, and a few hundred runs in a row pass.",
   "id": "fw-liberator-zpz",
   "labels": [
     "repo"
@@ -12,5 +12,5 @@
   "status": "open",
   "title": "repo.test_emulator_cap's thread-limit test passes every time",
   "type": "bug",
-  "updated_at": "2026-12-07T23:24:35Z"
+  "updated_at": "2026-12-08T17:36:27Z"
 }
