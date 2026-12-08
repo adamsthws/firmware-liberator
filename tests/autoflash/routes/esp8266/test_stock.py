@@ -80,10 +80,11 @@ class FromStockTests(Esp8266TestCase):
                 self.assertRaisesRegex(errors.Abort, "the device has no product model from eWeLink"):
             stock.step_identify(ctx)
 
-    def test_b1_turns_down_an_s26_whose_firmware_calls_itself_an_s20s(self):
+    def test_b1_turns_down_a_device_no_kind_names_whose_firmware_calls_itself_an_s20s(self):
         # Readouts sent in show the original S26, S26R1 and SV with the S20's
-        # PSA-B01-GL: only product model S20 says a device is an S20.
-        for product in ("S26", "S26R1", "SV"):
+        # PSA-B01-GL: only a kind's product model (S20, S26) says which device
+        # it is; another product on that firmware is none of them.
+        for product in ("S26R2", "OTHER"):
             with self.subTest(product):
                 ctx = self.context(device_kind=None)
                 ctx.account_devices = lambda product=product: [{**self.DEVICE, "productModel": product}]
@@ -92,6 +93,18 @@ class FromStockTests(Esp8266TestCase):
                         self.assertRaisesRegex(errors.Abort, "PSA-B01-GL, which this tool does not convert yet"):
                     stock.step_identify(ctx)
                 self.assertIsNone(ctx.state.input("device_kind"))
+
+    def test_b1_turns_down_an_s26r1_while_its_kind_is_not_ready(self):
+        # The kinds a real run takes (READY), not EVERY as the emulator's: an
+        # S26R1 is the S26's kind, which is not ready, so no kind of them.
+        self.assertFalse(kinds.SONOFF_S26.ready)
+        ctx = self.context(device_kind=None)
+        ctx.account_devices = lambda: [{**self.DEVICE, "productModel": "S26R1"}]
+        records.remember_device(MAC, ewelink_id="1001234abc")
+        with mock.patch.object(kinds, "ALL", kinds.READY), mock.patch.object(stock.prompts, "section"), \
+                self.assertRaisesRegex(errors.Abort, "PSA-B01-GL, which this tool does not convert yet"):
+            stock.step_identify(ctx)
+        self.assertIsNone(ctx.state.input("device_kind"))
 
     def test_b2_offers_each_app_slot_its_own_link_through_ewelink(self):
         ctx = self.context(stock_version="3.8.2")

@@ -92,11 +92,11 @@ class ReadoutTests(unittest.TestCase):
                 mock.patch.object(readout_device, "back_on_sonoff", side_effect=note("back", True)),
                 mock.patch.object(readout, "offer", return_value="done")]
 
-    def run_it(self, patches):
+    def run_it(self, patches, device=DEVICE):
         for patch in patches:
             patch.start()
             self.addCleanup(patch.stop)
-        return readout.run(self.ctx, DEVICE)
+        return readout.run(self.ctx, device)
 
     def test_it_is_read_in_full_and_sent_anonymised(self):
         self.assertEqual(self.run_it(self.reading()), "done")
@@ -214,6 +214,26 @@ class ReadoutTests(unittest.TestCase):
         self.assertEqual((manifest["read"], files), (False, None))
         said = " ".join(str(call.args) for call in readout_esp8266.output.say.call_args_list)
         self.assertIn(readout_esp8266.cannot(None), said)
+
+    def test_a_device_sharing_the_s20s_firmware_is_read_in_full_as_its_own_kind(self):
+        # The S26 and S26R1 run the S20's PSA-B01-GL: eWeLink's product model says which it is.
+        for product, kind in (("S26", kinds.SONOFF_S26), ("S26R1", kinds.SONOFF_S26)):
+            with self.subTest(product):
+                self.events = []
+                start_run(self)
+                asked = account.Asked("3.8.2", kind.stock_model, product, [], {}, "1000abcdef")
+                with mock.patch.object(account, "ask_account", return_value=asked):
+                    self.assertEqual(self.run_it(self.reading(), record(product, kind.stock_model)), "done")
+                self.assertEqual(self.events, ["sent", "found", "read", "kept", "back"])
+                self.assertEqual(self.ctx.state.input("device_kind"), kind.key)
+
+    def test_one_no_kind_names_is_not_read(self):
+        # An S26R2 on the S20's firmware name would be another device: refused, nothing sent.
+        asked = account.Asked("3.8.2", S20.stock_model, "S26R2", [], {}, "1000abcdef")
+        with mock.patch.object(account, "ask_account", return_value=asked):
+            self.run_it(self.reading(), record("S26R2", S20.stock_model))
+        self.assertEqual(self.events, [])
+        self.assertFalse(readout.offer.call_args.args[1]["read"])
 
     def test_a_readout_wanted_kind_only(self):
         with mock.patch.dict(kinds.STATUSES, {S20.key: kinds.Status.NOT_SUPPORTED}):

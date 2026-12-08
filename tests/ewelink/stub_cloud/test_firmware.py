@@ -79,7 +79,8 @@ class KindTests(unittest.TestCase):
         from tools.autoflash import kinds
         from tools.ewelink.stub_cloud import firmware
         self.assertIs(firmware.kind_of("PSA-B01-GL", "S20"), kinds.SONOFF_S20)
-        for product in ("S26", "S26R1", "SV", ""):
+        self.assertIs(firmware.kind_of("PSA-B01-GL", "S26"), kinds.SONOFF_S26)
+        for product in ("S26R2", "OTHER", ""):
             with self.subTest(product):
                 self.assertIsNone(firmware.kind_of("PSA-B01-GL", product))
 

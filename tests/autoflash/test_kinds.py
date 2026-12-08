@@ -47,14 +47,28 @@ class KnownByTests(unittest.TestCase):
         self.assertIsNone(kinds.for_account("THR316D", "SN-ESP32D0-THR3-01"))
         self.assertIsNone(kinds.for_account("M5-3C-86W", ""))
 
-    def test_the_s20_is_told_from_the_others_with_its_stock_firmware_by_its_product_model(self):
+    def test_the_devices_on_the_s20s_firmware_are_told_apart_by_their_product_model(self):
         # The S26, S26R1 and SV's firmware calls itself an S20's too.
-        s20 = kinds.SONOFF_S20
-        self.assertIs(kinds.for_account("S20", "PSA-B01-GL", among=kinds.EVERY), s20)
-        self.assertIs(kinds.for_account("s20", "", among=kinds.EVERY), s20)
-        for other in ("S26", "S26R1", "SV", ""):
+        own = {"S20": kinds.SONOFF_S20, "s20": kinds.SONOFF_S20, "S26": kinds.SONOFF_S26,
+               "S26R1": kinds.SONOFF_S26, "s26r1": kinds.SONOFF_S26}
+        for product, kind in own.items():
+            with self.subTest(product):
+                self.assertIs(kinds.for_account(product, "PSA-B01-GL", among=kinds.EVERY), kind)
+                self.assertIs(kinds.for_account(product, "", among=kinds.EVERY), kind)
+        # The S26R2 is another device on another firmware; none, or another, is none of them.
+        for other in ("S26R2", "S26R", "SV", "", "OTHER"):
             with self.subTest(other):
                 self.assertIsNone(kinds.for_account(other, "PSA-B01-GL", among=kinds.EVERY))
+
+    def test_the_devices_on_the_s20s_firmware_share_all_but_their_names_with_it(self):
+        # Made from the S20's (dataclasses.replace): its firmware, layout and pins written once.
+        named = {"key", "name", "short", "product", "example_product_model"}
+        for kind in (kinds.SONOFF_S26,):
+            with self.subTest(kind.key):
+                differ = [field.name for field in dataclasses.fields(kind)
+                          if getattr(kind, field.name) != getattr(kinds.SONOFF_S20, field.name)]
+                self.assertLessEqual(set(differ), named, differ)
+                self.assertTrue(kind.product_model_decides, "a device with no product model is none of them")
 
     def test_the_product_model_decides_across_kinds(self):
         # Another kind's firmware name does not beat the product model's kind.

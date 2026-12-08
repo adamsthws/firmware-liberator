@@ -35,6 +35,9 @@ What was found out about one device is kept with its files, in its
 - [Sonoff Basic Gen5](../devices/sonoff-basic-1gs/research.md): its flash size.
 - [Sonoff S20](../devices/sonoff-s20/research.md): its route, its own 3.8.2
   and the helper's reads in the ESP8266 emulator.
+- [Sonoff S26](../devices/sonoff-s26/research.md): its Sonoff firmware, the
+  S20's as published for the S26R1 and SV, and its readout in the ESP8266
+  emulator.
 
 The emulators most of it was found with are described in
 [emulator.md](emulator.md) and

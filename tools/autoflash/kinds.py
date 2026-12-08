@@ -36,7 +36,7 @@ import enum
 import json
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from tools.autoflash.errors import Abort
@@ -665,7 +665,8 @@ SONOFF_S20 = Kind(
     # Its 3.8.2 build names this model (and ITA-GZ1-GL), and refuses a device
     # whose factory record names another (docs/espressif-research.md). Other
     # Sonoffs (the original S26, S26R1 and SV, seen in readouts sent in) carry
-    # the same name: only eWeLink's product model, S20 in real S20s' readouts,
+    # the same name, and are kinds of their own made from this one
+    # (SONOFF_S26): only eWeLink's product model, S20 in real S20s' readouts,
     # says it is an S20.
     stock_model="PSA-B01-GL",
     # An ESP8266 update file has no wrapper: it starts with the chip's own
@@ -684,6 +685,13 @@ SONOFF_S20 = Kind(
     product_model_decides=True,
     example_product_model="S20",
 )
+
+# The original S26 and the S26R1, one page (devices/sonoff-s26/): the S20's
+# firmware, model and version, and Tasmota's same Sonoff S2X module, on a page
+# and a status of its own. Not the S26R2, whose firmware is another
+# (PSF-B01-GL): a product model is matched whole.
+SONOFF_S26 = replace(SONOFF_S20, key="sonoff-s26", name="Sonoff S26", short="S26", product=re.compile(r"S26(R1)?"),
+                     example_product_model="S26")
 
 
 def _sonoff_m5(gang: int, gpio: tuple[int, ...]) -> Kind:
@@ -723,7 +731,7 @@ SONOFF_M5_3C = _sonoff_m5(3, (33, 0, 0, 0, 32, 576, 0, 0, 0, 0, 0, 34, 0, 0, 0, 
 # Every kind, the S60 first.
 EVERY = (SONOFF_S60, SONOFF_S61, SONOFF_POW_ELITE, SONOFF_POW_ELITE_20A, SONOFF_POWCT, SONOFF_TH_ELITE,
          SONOFF_TH_ELITE_16A, SONOFF_DUALR3, SONOFF_BASIC_1GS, SONOFF_NSPANEL, SONOFF_BASICR4, SONOFF_MINIR4,
-         SONOFF_M5_1C, SONOFF_M5_2C, SONOFF_M5_3C, SONOFF_S20)
+         SONOFF_M5_1C, SONOFF_M5_2C, SONOFF_M5_3C, SONOFF_S20, SONOFF_S26)
 # Every kind the tool converts.
 READY = tuple(kind for kind in EVERY if kind.ready)
 # Being worked on: not converted yet. For the emulator, this variable has the

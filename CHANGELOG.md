@@ -175,6 +175,10 @@ check.
   firmware and eWeLink tell. Its Tasmota template and ESPHome, its relay on
   GPIO21, are kept for when it converts
   ([its page](devices/sonoff-th-elite-16a/README.md)).
+- The Sonoff S26 and S26R1 are now **Readout wanted**, read out as the
+  S20 is: they run its Sonoff firmware. Shown in the emulator on that
+  firmware as published for them, not on a flash of their own
+  ([its page](devices/sonoff-s26/README.md#where-it-stops)).
 - The Sonoff Dual R3 is now **Supported**: two real ones, with the CSE7761
   meter, were converted to ESPHome and reported, one in motor mode, which the
   tool carried across, and another to Tasmota. The go-ahead before a run's

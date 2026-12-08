@@ -448,8 +448,8 @@ MANUAL_VERDICTS = {"converted": "PASS", "updated": "PASS", "put-back": "PASS", "
 MANUAL_SETTINGS = "emulator-stats.json"
 # The device a family's run by hand is sent as where neither the run's record
 # nor its emulator names one: what each family's emulator emulates unless told
-# (emu.sh's S60, beken-emu.sh's S61), and on the ESP8266's the S20, the one
-# ESP8266 kind the tool has.
+# (emu.sh's S60, beken-emu.sh's S61), and on the ESP8266's the S20, which its
+# check runs where AUTOFLASH_ESP8266_EMU_FLASH_DEVICE names no other.
 MANUAL_DEVICES = {"espressif": kinds.SONOFF_S60, "beken": kinds.SONOFF_S61, "esp8266": kinds.SONOFF_S20}
 # Beside an emulator's state folder, shared by every instance and the devices
 # kept to start from: the outcome lines taken (their ids), and the runs kept

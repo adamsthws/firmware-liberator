@@ -198,14 +198,14 @@ class CloudHelperTests(unittest.TestCase):
         identity.assert_not_called()
         self.assertNotIn("Lamp", str(raised.exception))
 
-    def test_an_s26_with_the_s20s_firmware_name_is_not_found_as_a_converted_kind(self):
+    def test_a_device_no_kind_names_with_the_s20s_firmware_name_is_not_found_as_a_converted_kind(self):
         s60 = {"deviceid": "1", "extra": {"model": "SN-ESP32C3-S60-01"}, "params": {"fwVersion": "1.2.0"}}
-        s26 = {"deviceid": "2", "productModel": "S26", "extra": {"model": "PSA-B01-GL"},
-               "params": {"fwVersion": "3.8.2"}}
-        s20 = dict(s26, deviceid="3", productModel="S20")
+        other = {"deviceid": "2", "productModel": "OTHER", "extra": {"model": "PSA-B01-GL"},
+                 "params": {"fwVersion": "3.8.2"}}
+        s20 = dict(other, deviceid="3", productModel="S20")
         with mock.patch.object(kinds, "ALL", kinds.EVERY):
-            self.assertIs(find_device([s26, s60], None), s60)
-            self.assertIs(find_device([s26, s20], None), s20)
+            self.assertIs(find_device([other, s60], None), s60)
+            self.assertIs(find_device([other, s20], None), s20)
 
 
 class SummaryTests(unittest.TestCase):

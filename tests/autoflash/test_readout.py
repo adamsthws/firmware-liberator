@@ -1606,25 +1606,34 @@ class ChooseTests(unittest.TestCase):
         self.assertTrue(readout.reads_out(record("NEWTHING", kinds.SONOFF_S60.stock_model)))
         self.assertFalse(readout.reads_out(DEVICE))
 
-    def test_an_s26_with_the_s20s_firmware_name_gets_no_whole_readout_and_no_reader(self):
-        # Readouts sent in show the S26, S26R1 and SV with PSA-B01-GL too: the
-        # S20's installer was never tried on them, so only product model S20
-        # says a device is an S20.
+    def test_a_device_on_the_s20s_firmware_is_read_out_whole_only_as_a_kind_its_product_names(self):
+        # Readouts sent in show the S26, S26R1 and SV with PSA-B01-GL too: each
+        # is read out whole as its own kind, by its product model; another
+        # product on that firmware gets no whole readout and no reader.
         from tools.autoflash import kinds
-        for product in ("S26", "S26R1", "SV"):
+        name = SimpleNamespace(name=kinds.SONOFF_S20.wrapper_model)
+        for product, kind in (("S20", kinds.SONOFF_S20), ("S26", kinds.SONOFF_S26), ("S26R1", kinds.SONOFF_S26)):
+            with self.subTest(product):
+                device = record(product, kinds.SONOFF_S20.stock_model)
+                self.assertIs(readout.kind_of(device), kind)
+                self.assertTrue(readout.reads_out(device))
+                self.assertTrue(readout.whole_readout(kind, name))
+                # Not once its status no longer wants a readout.
+                with mock.patch.dict(kinds.STATUSES, {kind.key: kinds.Status.NOT_SUPPORTED}):
+                    self.assertFalse(readout.reads_out(device))
+        for product in ("SV", "S26R2", "OTHER"):
             with self.subTest(product):
                 device = record(product, kinds.SONOFF_S20.stock_model)
                 listed = readout.kind_of(device)
                 self.assertIsNone(listed)
                 self.assertFalse(readout.reads_out(device))
-                self.assertFalse(readout.whole_readout(listed, SimpleNamespace(name=kinds.SONOFF_S20.wrapper_model)))
+                self.assertFalse(readout.whole_readout(listed, name))
                 readers = {family: mock.Mock() for family in readout.READERS}
                 with mock.patch.dict(readout.READERS, readers), \
                         mock.patch.object(account, "already_converting"):
                     self.assertIsNone(readout.runs_now(device, "192.0.2.78"))
                 for reader in readers.values():
                     reader.answers.assert_not_called()
-        self.assertIs(readout.kind_of(record("S20", kinds.SONOFF_S20.stock_model)), kinds.SONOFF_S20)
 
     def test_every_one_is_every_device_in_the_account(self):
         from tools.autoflash import kinds
