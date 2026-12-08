@@ -1,7 +1,9 @@
 {
   "assignee": "",
   "blocked_by": [],
-  "blocks": [],
+  "blocks": [
+    "fw-liberator-n4q.1"
+  ],
   "created": "2026-12-07T23:24:36Z",
   "description": "The two engines' fault-suite batches end with different exit statuses, and take their options in a different order.\n\n## Exit status\n- **Beken:** `tools/beken/emulator/fault_suite.py` main ends a batch with `return 0 if all_passed(args.file) else 1` (around line 2596; this is older than emulator-restart-verdict). `all_passed` is true only if every wanted scenario is `fault_verdicts.done()` by its latest row.\n  - EMULATOR-RESTARTED is NOT done: a later batch runs the scenario again. So a Beken batch whose emulator was stopped from outside exits 1, though nothing is wrong with the run. This was seen in the 2026-12-06 smoke test.\n  - EMULATOR-LOST-AGAIN counts as done.\n- **Espressif:** `batch()` returns nothing, so the batch always exits 0.\n- **Both:** on a signal, the batch exits 143 (TERM) or 130 (Ctrl-C) through `batch_workers.Workers.stop_on_signals`. remote_tree writes the exit status to the run's `.exit` file, and `stop` and `wait` read it.\n\n## Option order\nBeken's main reads `argv[1]` as the command, so its options (for example `--first-instance`) must come after `batch FILE`. Espressif's argparse takes options first. Agents running the suites have tripped on this (usage error, exit 2).\n\n## To decide and do\nChoose one meaning for the batch's exit status, write it in docs/testing.md, and give both engines the same one. For example: 0 = the batch ran and its rows hold the verdicts, with non-zero only for a harness failure; or non-zero while any scenario is not done. Give both the same CLI shape, ideally through a shared parser helper.\n\nDone when: both engines agree on exit status and option order, with tests and the docs updated.",
   "id": "fw-liberator-goj",
@@ -14,5 +16,5 @@
   "status": "open",
   "title": "Both engines' fault-suite batches use the same exit status",
   "type": "bug",
-  "updated_at": "2026-12-08T17:36:27Z"
+  "updated_at": "2026-12-08T18:12:16Z"
 }

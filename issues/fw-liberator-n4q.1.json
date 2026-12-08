@@ -1,6 +1,8 @@
 {
   "assignee": "",
-  "blocked_by": [],
+  "blocked_by": [
+    "fw-liberator-goj"
+  ],
   "blocks": [],
   "created": "2026-12-08T18:12:12Z",
   "description": "Both engines' fault suites take the same command line and give the same exit meanings, and a test holds them to it, so the next difference is caught by a test rather than found later by hand.\n\n## Why\nemulator-restart-verdict (main fbeca3f8a) turned up Beken/Espressif differences one at a time:\n- Batch exit status: Beken exits 1 unless every scenario is done, Espressif always exits 0 (fw-liberator-goj).\n- Option order: Beken's main reads `argv[1]` as the command, so options must come after `batch FILE`; Espressif's argparse takes them first. Agents running the suites have tripped on it.\n- Docker naming: Beken's per-instance network shares the container's name, which caused a real bug (fw-liberator-4e3).\n- stdin: Espressif runs inherited the terminal while Beken's used DEVNULL. Fixed on that branch by having `process_group.Group` always pass DEVNULL.\n\n## To build\n- One shared parser helper for the suites' commands (`list`, `batch FILE`, `prep`, `prep-update`, `check`, with `--first-instance` and the rest), in tools/repo, used by both `fault_suite.py` mains. An engine adds only the options that are truly its own.\n- One stated exit-status meaning for each command, in docs/testing.md, taken from shared constants. On a signal, 143 for TERM and 130 for Ctrl-C come from `batch_workers.stop_on_signals`.\n- A parity test that runs both suites' parsers and exit paths, and fails where they differ: the same commands and options in any order, and the same exit status for the same outcome.\n\nfw-liberator-goj (the exit status) can be done as part of this, or before it.\n\nDone when: both engines share the parser, the exit meanings are documented and shared, and the parity test fails if either engine drifts.",
@@ -14,5 +16,5 @@
   "status": "open",
   "title": "Both fault suites share one command line and exit meanings, held by a parity test",
   "type": "task",
-  "updated_at": "2026-12-08T18:12:12Z"
+  "updated_at": "2026-12-08T18:12:16Z"
 }
