@@ -1,0 +1,16 @@
+{
+  "assignee": "",
+  "blocked_by": [],
+  "blocks": [],
+  "created": "2026-12-08T00:05:55Z",
+  "description": "This is phase 2 of the seen-devices work: give each device in devices/listed.json a Kind. Start with the PSF-B01-GL group (an S26R2 donor flash already runs in the ESP8266 emulator), then PSA-B01-GL. Done when: those groups are Readout wanted, with tests. Moved from the maintainers' notes (sweep of 2026-12-07).",
+  "id": "fw-liberator-xq7",
+  "labels": [
+    "espressif"
+  ],
+  "priority": 3,
+  "status": "open",
+  "title": "Listed not-supported devices move to Readout wanted, starting with the PSF-B01-GL group",
+  "type": "feature",
+  "updated_at": "2026-12-08T00:05:55Z"
+}
