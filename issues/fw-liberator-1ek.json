@@ -10,9 +10,15 @@
     "esphome",
     "openbeken"
   ],
+  "comments": [
+    {
+      "text": "Premise out of date (2026-12-08): the reports database shows nine real S61s converted with 3.2.0/3.3.0, eight to OpenBeken and one to ESPHome, two then switching between them; the S61 is Supported in 4.0.0 (590e16a8f). What stays open is what reports cannot show: going back to Sonoff, the meter against a known load, /api/flash and stock accepting a rebuilt image, the DHCP and soft-AP questions. Failed checks on Sonoff-\u003eOpenBeken runs: fw-liberator-jhc.",
+      "timestamp": "2026-12-08T19:28:19Z"
+    }
+  ],
   "priority": 2,
   "status": "open",
   "title": "A real S61 converts both ways and settles the Beken questions the emulator cannot",
   "type": "research",
-  "updated_at": "2026-12-08T00:18:22Z"
+  "updated_at": "2026-12-08T19:28:19Z"
 }
