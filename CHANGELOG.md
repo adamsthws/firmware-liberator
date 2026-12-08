@@ -23,6 +23,11 @@ check.
   ([#35](https://github.com/adamsthws/firmware-liberator/issues/35)). Where
   your computer's list of hardware addresses cannot be read at all, it now
   says that instead.
+- The Sonoff S61 is now **Supported**: nine real ones were converted and
+  reported, eight to OpenBeken and one to ESPHome, and two of them went on
+  from one to the other. The go-ahead before a run's first write no longer
+  says it is not yet proven
+  ([its page](devices/sonoff-s61/README.md#testing)).
 - An S61 on Sonoff's 1.1.0 converts on Windows again, and on a computer
   whose Python has an LZMA library older than 5.4 (Ubuntu 22.04, Debian
   11): the run no longer stops at stage 4 saying Sonoff's update file is

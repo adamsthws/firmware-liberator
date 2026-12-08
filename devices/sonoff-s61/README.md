@@ -13,12 +13,23 @@ its button, but no relay or LEDs: on OpenBeken and on ESPHome each press of
 the button toggled the relay
 ([how](../../tools/beken/emulator/README.md#the-devices-board-boardpy)).
 
-**Worth checking:** whether it came back on your Wi-Fi, and whether the relay,
-button, LEDs and meter work.
+**For real:** nine S61s were converted with releases 3.2.0 and 3.3.0, as
+their runs' [reports](../../docs/what-the-tool-sends.md) showed: eight
+S61STPB on stock 1.0.8 from Sonoff's firmware to OpenBeken, and one S61STPF on
+stock 1.0.3 from Sonoff's firmware to ESPHome. Two of the S61STPB later went
+from ESPHome to OpenBeken, and one of them from OpenBeken to ESPHome too, each
+passing the end-of-run checks. An S61STPF on stock 1.1.0 went to OpenBeken with
+release 3.3.0 and the fix for its update file, as its owner reported
+([#31](https://github.com/adamsthws/firmware-liberator/issues/31)). Of the
+eight runs from Sonoff's firmware to OpenBeken, six reported that a check
+failed; a report does not say which. Every other reported run passed them. Going
+back to Sonoff's firmware has not been reported yet.
 
-**What real ones have reported so far** (to release 3.1.0, from the
-[reports runs send](../../docs/what-the-tool-sends.md)): four runs on three
-S61STPF on stock 1.1.0, none converted yet.
+**Worth checking:** whether the relay, button, LEDs and meter work on
+OpenBeken, and whether an S60TPG-M converts.
+
+**Earlier runs** (to release 3.1.0): four on three S61STPF on stock 1.1.0, none
+converted.
 
 - Two, one device's run and the run carrying it on, sent the interim firmware
   releases before 4.0.0 sent whole (B2), but it never answered on the Wi-Fi (J1). Both stopped at the

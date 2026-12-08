@@ -10,8 +10,10 @@ Most of it was worked out on the S61's firmware 1.0.2 in the Beken emulator
 every 4 MB eWeLink build ([one code path](#one-code-path-for-every-4-mb-ewelink-build)).
 Addresses are the S61 1.0.2's; the tools find each one they need in the
 firmware itself ([from what](../tools/beken/README.md#static-analysis)). A
-claim was tested in the emulator unless the text says otherwise. No real Beken
-device has been converted yet ([Questions still open](#questions-still-open)).
+claim was tested in the emulator unless the text says otherwise. Real S61s
+have been converted to OpenBeken and to ESPHome, as their runs' reports
+showed ([its page](../devices/sonoff-s61/README.md#testing)); what a report
+cannot show is in [Questions still open](#questions-still-open).
 
 Per-device identifiers stay out of this repository: examples use the made-up
 MAC `12:34:56:ab:cd:ef`, and a device's own UUID, MAC and keys are read from
@@ -1937,8 +1939,8 @@ with `00 00 10 00 80 80 02 29`, then zeros.
   ([above](#protected-management-frames-and-wpa3)) settles it, PMF required
   among them, which so far rests on the blobs and the emulator.
 - **Whether a real device answers as the emulator does:** `/api/flash` returning
-  raw flash on a Beken device, and stock's checks of a rebuilt image. No real
-  Beken device has been converted.
+  raw flash on a Beken device, and stock's checks of a rebuilt image. Real
+  S61s have been converted, but no run's report says either.
 - **Where the button's long press becomes pairing**: the app code that sets the
   pairing method and posts `PAIR_EVT_START` to the appfw (names at `0x49c18`).
   With it, pairing would start from the firmware itself, not a forced call of

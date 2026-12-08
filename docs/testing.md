@@ -2286,9 +2286,10 @@ all 582, each that did not pass at first passing when run again.
 
 #### Still open (Beken)
 
-- **A real device.** No real Beken device has been converted, so whether one
-  answers as the emulator does (OpenBeken's `/api/flash` returning its raw
-  flash, and Sonoff's checks of a rebuilt image) is not known
+- **A real device.** Real S61s have been converted, as their runs' reports
+  showed, but whether one answers as the emulator does (OpenBeken's
+  `/api/flash` returning its raw flash, and Sonoff's checks of a rebuilt
+  image) is not known
   ([Beken research](beken-research.md#questions-still-open)).
 
 #### What it has found (Beken)
@@ -2632,10 +2633,10 @@ it starts the tool in an emulator passes the mark on.
 
 ## Real devices
 
-The S60 is the only device tested for real, and the only one
-[Supported](../devices/README.md); every other is tested in the emulator alone,
-and no real Beken device has been converted
-([still open](#still-open-beken)). A real device under test is powered through a
+The S60 is the only device tested for real here; the other
+[Supported](../devices/README.md) devices are so from real ones their owners
+converted and reported, and every other is tested in the emulator alone
+([what is still open on Beken](#still-open-beken)). A real device under test is powered through a
 second smart plug, so its power can be cut on purpose. Tasmota to ESPHome and
 back has run on a real S60TPG: every write read back, the final check of the
 device on Tasmota matching all four regions, and the relay and power meter
