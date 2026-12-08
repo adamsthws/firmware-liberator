@@ -201,6 +201,11 @@ BEKEN_BUILDS = {
                       "artifacts/openbeken-sonoff-basic-1gs-{version}.rbl"),
         "esphome": ("devices/sonoff-basic-1gs/esphome.yaml", "artifacts/esphome-sonoff-basic-1gs-{version}.rbl"),
     },
+    "sonoff-ws01tpf-e": {
+        "openbeken": ("devices/sonoff-ws01tpf-e/drv_autoflash_sonoff_ws01tpf_e.c",
+                      "artifacts/openbeken-sonoff-ws01tpf-e-{version}.rbl"),
+        "esphome": ("devices/sonoff-ws01tpf-e/esphome.yaml", "artifacts/esphome-sonoff-ws01tpf-e-{version}.rbl"),
+    },
     # Not a device: the OpenBeken a readout of a Beken device the tool does not
     # convert yet installs for a few minutes (tools/autoflash/readout_beken.py). Its
     # table sets no pins, so nothing is driven on hardware nobody has mapped.
@@ -1275,13 +1280,29 @@ def with_module(makefile: str, main: str, sources: list[str], init: str) -> tupl
             main.replace(call, call + f"\n\textern void {init}(void);\n\t{init}();\n"))
 
 
-def openbeken_ref(release: str | None, current: dict[str, Any]) -> str:
+def openbeken_shared_commit(pins: dict[str, Any]) -> str | None:
+    """The OpenBeken commit every Beken build is pinned at, which a new
+    device's first build takes too, so that all run the same OpenBeken; None
+    where none is pinned. Refused where they differ (a move to a release half
+    done): the release to build on is then given."""
+    commits = {section["openbeken"]["app_commit"] for section in pins.get("beken", {}).values() if "openbeken" in section}
+    if len(commits) > 1:
+        raise UpdateError(f"the Beken builds are pinned at {len(commits)} OpenBeken commits: "
+                          "give the release to build this one on")
+    return next(iter(commits), None)
+
+
+def openbeken_ref(release: str | None, current: dict[str, Any], pins: dict[str, Any]) -> str:
     """What to build: a stable release, as OpenBeken moves only to one (a tag it
     has not published as stable is refused); else the commit pinned, for a change
-    of this project's alone; else, with none pinned, its latest release."""
-    if release or not current:
+    of this project's alone; else, for a device's first build, the commit the
+    other Beken builds are pinned at (openbeken_shared_commit); else, with none
+    pinned anywhere, its latest release."""
+    if release:
         return stable_release(OPENBEKEN_REPO, release)["tag_name"]
-    return current["app_commit"]
+    if current:
+        return current["app_commit"]
+    return openbeken_shared_commit(pins) or stable_release(OPENBEKEN_REPO, None)["tag_name"]
 
 
 def openbeken_source(ref: str) -> Path:
@@ -1360,7 +1381,7 @@ def command_openbeken(args: argparse.Namespace) -> int:
     pins = load_pins()
     section = beken_section(pins, args.device)
     current = section.get("openbeken", {})
-    wanted = openbeken_ref(args.version, current)
+    wanted = openbeken_ref(args.version, current, pins)
     driver = (ROOT / sources[0]).read_text(encoding="utf-8")
     init, commands = module_init(driver), module_commands(driver)
     builder = openbeken_builder()

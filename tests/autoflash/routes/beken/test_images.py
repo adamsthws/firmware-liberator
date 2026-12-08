@@ -62,7 +62,7 @@ class StockSizeTests(unittest.TestCase):
         # Every kind's Sonoff firmware is weighed before it is fetched (stock_size).
         beken = {kind.key for kind in kinds.EVERY if kind.family == "beken"}
         self.assertEqual(set(images.STOCK_SIZES), beken)
-        self.assertLessEqual(beken, set(public_copies.COPIES))
+        self.assertLessEqual(beken - public_copies.UNPUBLISHED, set(public_copies.COPIES))
         slot = dict((name, length) for name, _, length in layouts.BEKEN_4M.partitions)["ota"]
         for key, size in images.STOCK_SIZES.items():
             self.assertLess(0, size, key)

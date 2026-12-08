@@ -9,7 +9,7 @@ badges).
 | Status | In `status.json` | What it means | What the tool does |
 |---|---|---|---|
 | **Supported** | `supported` | A real one has been converted and reported | Converts it |
-| **Testers wanted** | `testers-wanted` | It converts in the emulator, or was added from its official update file and a published pin map; no real one has been reported yet | Converts it, after a go-ahead that says so |
+| **Testers wanted** | `testers-wanted` | It converts in the emulator, or was added from its official update file and a published pin map, or pins read from that file's firmware and confirmed in the emulator; no real one has been reported yet | Converts it, after a go-ahead that says so |
 | **Readout wanted** | `readout-wanted` | It does not convert yet, but a readout of it through the bridge or the installer is proven in the emulator to leave it on its Sonoff firmware | Turns a conversion down; reads it out in full |
 | **Not supported yet** | `not-supported` | Neither | Turns it down, as it does a device it does not know; its readout is only what Sonoff's own firmware and eWeLink say ([docs/readouts.md](../docs/readouts.md)) |
 
@@ -121,7 +121,7 @@ read from a name, or "not known", and a status of **Not supported yet**.
 | [Sonoff SNZB-02D](sonoff-snzb-02d/README.md) | SNZB-02D | EFR32MG22 |
 | [Sonoff SNZB-06P](sonoff-snzb-06p/README.md) | SNZB-06P | EFR32MG22 |
 | [Sonoff TRVZB](sonoff-trvzb/README.md) | TRVZB | EFR32MG22 |
-| [Sonoff Orb Socket](sonoff-ws01tpf-e/README.md) | WS01TPF-E | BK7238 |
+| [Sonoff Orb Socket Type E](sonoff-ws01tpe-e/README.md) | WS01TPE-E | BK7238 |
 
 To work on one in the emulator, set `AUTOFLASH_NOT_READY_YET=1`, and build its
 ESPHome with `tools/repo/update_firmware.py esphome --device KEY`. A device

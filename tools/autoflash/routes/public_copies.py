@@ -50,6 +50,11 @@ COPIES: dict[str, tuple[str, str]] = {
         "SONOFF_M5-1C-3C_(FWSWES-E32T5-T5-ESP32D0WDV3)_ESP32_v1.3.0_user1.bin",
         "f149baf000eb226c27babd1ea2a4bef6bcc3ca2973d9c57063106730112f4e6b")),
 }
+# Kinds whose update file no one publishes: a device going back to Sonoff's
+# firmware with no backup takes the file eWeLink offers it alone, as an
+# ESP8266 kind does. Named here by decision, as a kind missing from COPIES
+# otherwise fails a test.
+UNPUBLISHED = frozenset({"sonoff-ws01tpf-e"})
 # Where a copy fetched is kept, under its own name: fetched once.
 KEPT = records.CAPTURES / "public-copies"
 # What the run says it took Sonoff's firmware from, when from here.

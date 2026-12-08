@@ -1,5 +1,6 @@
 """What a device's networks are called (tools/autoflash/names.py): its own setup
 network, and the names a person finds it by."""
+import dataclasses
 import re
 import tempfile
 import unittest
@@ -114,20 +115,34 @@ class OneNamingSourceTests(unittest.TestCase):
         self.assertEqual(names.legacy_names(self.MAC, kinds.SONOFF_S61), frozenset())
 
     def test_each_firmwares_name_at_a_runs_end(self):
-        self.assertEqual(names.firmware_name(self.MAC, "openbeken", "beken"), "openbeken-abcdef")
-        self.assertEqual(names.firmware_name(self.MAC, "tasmota", "espressif"), "tasmota-abcdef")
+        self.assertEqual(names.firmware_name(self.MAC, "openbeken", kinds.SONOFF_S61), "openbeken-abcdef")
+        self.assertEqual(names.firmware_name(self.MAC, "tasmota", kinds.SONOFF_S60), "tasmota-abcdef")
         # Sonoff's own, not made from the MAC: as the emulators' DHCP logs show it.
-        self.assertEqual(names.firmware_name(self.MAC, "sonoff", "espressif"), "espressif")
-        self.assertEqual(names.firmware_name(self.MAC, "sonoff", "beken"), "wlan0")
+        self.assertEqual(names.firmware_name(self.MAC, "sonoff", kinds.SONOFF_S60), "espressif")
+        self.assertEqual(names.firmware_name(self.MAC, "sonoff", kinds.SONOFF_S61), "wlan0")
+        self.assertEqual(names.firmware_name(self.MAC, "sonoff", kinds.SONOFF_BASIC_1GS), "wlan0")
         # An ESP8266's, its SDK's default, from the MAC (seen on an S20's 3.8.2).
-        self.assertEqual(names.firmware_name(self.MAC, "sonoff", "esp8266"), "ESP_ABCDEF")
-        self.assertEqual(names.firmware_name(self.MAC, "tasmota", "esp8266"), "tasmota-abcdef")
+        self.assertEqual(names.firmware_name(self.MAC, "sonoff", kinds.SONOFF_S20), "ESP_ABCDEF")
+        self.assertEqual(names.firmware_name(self.MAC, "tasmota", kinds.SONOFF_S20), "tasmota-abcdef")
         # None where none is known, and for what names no device: a readout,
         # or a family or firmware the tool has not.
-        self.assertIsNone(names.firmware_name(self.MAC, "sonoff", "tuya"))
+        self.assertIsNone(names.firmware_name(self.MAC, "sonoff", dataclasses.replace(kinds.SONOFF_S61,
+                                                                                      family="tuya")))
         for firmware in ("readout", "made-up"):
             with self.subTest(firmware=firmware):
-                self.assertIsNone(names.firmware_name(self.MAC, firmware, "beken"))
+                self.assertIsNone(names.firmware_name(self.MAC, firmware, kinds.SONOFF_S61))
+
+    def test_a_kinds_own_sonoff_name_before_its_familys(self):
+        # The Orb Socket's 1.0.4 asks DHCP as sonoffws01- and its whole Wi-Fi
+        # MAC, lower case, whatever way the MAC is written (seen in the Beken
+        # emulator); its converted names are every Beken device's.
+        for mac in (self.MAC, "12-34-56-AB-CD-EF", "123456ABCDEF"):
+            with self.subTest(mac=mac):
+                self.assertEqual(names.firmware_name(mac, "sonoff", kinds.SONOFF_WS01), "sonoffws01-123456abcdef")
+        self.assertEqual(names.firmware_name(self.MAC, "openbeken", kinds.SONOFF_WS01), "openbeken-abcdef")
+        self.assertEqual(names.firmware_name(self.MAC, "esphome", kinds.SONOFF_WS01), "esphome-abcdef")
+        # Every other kind goes by its family's.
+        self.assertEqual({kind.key for kind in kinds.EVERY if kind.sonoff_name_prefix}, {kinds.SONOFF_WS01.key})
 
     def test_tasmotas_own_names(self):
         # Any device's, as join.name_with_the_wifi looks for one.

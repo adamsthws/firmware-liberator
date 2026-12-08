@@ -16,13 +16,23 @@ class PublicCopiesTests(unittest.TestCase):
         # Not an ESP8266 kind: its update file has no wrapper, so no file is
         # named for it, and none of the S20's is published: its way back
         # without a backup takes the file eWeLink offers it alone.
-        for kind in (kind for kind in kinds.EVERY if kind.wrapper_model):
+        # Nor one named as unpublished: none is to be had.
+        for kind in (kind for kind in kinds.EVERY if kind.wrapper_model and kind.key not in public_copies.UNPUBLISHED):
             with self.subTest(kind=kind.key):
                 name, digest = public_copies.COPIES[kind.key]
                 found = firmware_name.PUBLIC_FILE.fullmatch(name)
                 self.assertIsNotNone(found)
                 self.assertIn(kind.wrapper_model, found.group("names").split("+"))
                 self.assertRegex(digest, r"^[0-9a-f]{64}$")
+
+    def test_a_kind_named_as_unpublished_has_none(self):
+        self.assertTrue(public_copies.UNPUBLISHED)
+        self.assertFalse(public_copies.UNPUBLISHED & set(public_copies.COPIES))
+        self.assertLessEqual(public_copies.UNPUBLISHED, {kind.key for kind in kinds.EVERY})
+
+    def test_an_unpublished_kinds_is_unavailable_saying_so(self):
+        with self.assertRaisesRegex(public_copies.Unavailable, "no public copy of the Sonoff Orb Socket"):
+            public_copies.fetch(kinds.find("sonoff-ws01tpf-e"))
 
     def test_fetched_once_kept_and_checked_by_its_hash(self):
         data = b"Sonoff's update file"

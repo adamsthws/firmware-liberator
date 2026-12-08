@@ -523,6 +523,40 @@
         "size": 375936,
         "sha256": "b79d469b875e86ca34210baf62accccbcfb77d89b5128bfb2c6cd775b9f0a859"
       }
+    },
+    "sonoff-ws01tpf-e": {
+      "openbeken": {
+        "file": "artifacts/openbeken-sonoff-ws01tpf-e-1.18.320-1.rbl",
+        "version": "1.18.320-1",
+        "release": "1.18.320",
+        "app_commit": "ce1abad8dc931720167a7628840adae30b92afaf",
+        "sdk_commit": "f5a64d4cda03bac6d885f4f30c27bbd3435c5e3a",
+        "sources": {
+          "tools/beken/openbeken/drv_autoflash.c": "51a51c8a3fdc58e178c7896243880a490a12650102b54519fe99982ef9168827",
+          "tools/beken/openbeken/drv_autoflash.h": "cb932d65e5958c922884abf14a6c206d239415e8329ac4f9717928da00b4767f",
+          "devices/sonoff-ws01tpf-e/drv_autoflash_sonoff_ws01tpf_e.c": "b659722c5a5c37d212c0b5901e539741736b4c3fffaac7b9d59b059be24349bc"
+        },
+        "patches": {
+          "openbk7231t_app-bk7238-4m-flash.patch": "257b02a72a217d1644d35051dc3ba97f8522154fa25b4f67e6c0b44e63aada58",
+          "beken_freertos_sdk-4m-pack-profile.patch": "9d9e35179e947107b8664da51f1e75c3dbc5a575682f7fe5e59792222e2e7fe8"
+        },
+        "builder": "ubuntu@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391 with tools/beken/openbeken/build.Dockerfile 4b04244bb63658a1",
+        "size": 509120,
+        "sha256": "707cf5e19c02403248fc44ba394271bdd7adf7754a29e3c8622c3a6963e316d2"
+      },
+      "esphome": {
+        "file": "artifacts/esphome-sonoff-ws01tpf-e-2026.10.0-1.rbl",
+        "config": "devices/sonoff-ws01tpf-e/esphome.yaml",
+        "version": "2026.10.0-1",
+        "esphome": "2026.10.0",
+        "libretiny": "1.13.0",
+        "builder": "ghcr.io/esphome/esphome:2026.10.0@sha256:1dff19a59070cdb523b76576cdc74d200f862d43c1407809088855920cf57145",
+        "inputs_sha256": "0bf5a7022dc882ff2ae539ae83c81120cd4923a4a3ed0356d86b21c0365ecaf2",
+        "built": "2026-12-08 23:44:53 +0000",
+        "earlier_builds": [],
+        "size": 509456,
+        "sha256": "b8f9996cf316d0517e94ef5bc366407dc34e4c77de9c66975d888284951b4584"
+      }
     }
   }
 }

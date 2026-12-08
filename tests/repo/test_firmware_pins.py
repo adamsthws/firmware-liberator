@@ -546,6 +546,53 @@ class BekenPinTests(unittest.TestCase):
                     self.assertIn(f"ESPHome {pin['esphome']} built the current", esphome_readme)
 
 
+class KeptInStepTests(unittest.TestCase):
+    """A Beken device whose firmware is another's with its names changed (the
+    Orb Socket's, the S61's: the same pins and meter): its OpenBeken table and
+    ESPHome config are held to that one's, its names and comments aside, so a
+    fix made to one is made to the other. Each is its own file, as every
+    device's build takes one table and one config of its own, and sharing them
+    would change the other's builds' inputs."""
+
+    # Each such device, the one it is held to, and its names in that one's.
+    COPIES = {"sonoff-ws01tpf-e": ("sonoff-s61", {
+        "ws01_": "s61_", "WS01_": "S61_", "sonoff-ws01tpf-e": "sonoff-s61", "SN-BK7238-WS01-01": "SN-BK7238-S61-01",
+        '"WS01"': '"S61"', '"ws01"': '"s61"', "Sonoff-WS01": "Sonoff-S61"})}
+
+    @staticmethod
+    def code(text: str, comment: str, names: dict[str, str] | None = None) -> list[str]:
+        """Its lines without comments, blank lines or the ESPHome project's
+        version, with `names` put back as the other's."""
+        lines = []
+        for line in text.splitlines():
+            line = (line.split("//", 1)[0] if comment == "//" else ("" if line.lstrip().startswith("#") else line)).rstrip()
+            if line.strip() and not re.fullmatch(r'    version: "[^"]+"', line):
+                for own, theirs in (names or {}).items():
+                    line = line.replace(own, theirs)
+                lines.append(line)
+        return lines
+
+    def test_each_is_the_others_but_for_its_names(self):
+        for device, (other, names) in self.COPIES.items():
+            for firmware, comment in (("openbeken", "//"), ("esphome", "#")):
+                with self.subTest(device=device, firmware=firmware):
+                    own, theirs = (ROOT / uf.BEKEN_BUILDS[device][firmware][0], ROOT / uf.BEKEN_BUILDS[other][firmware][0])
+                    # Put back, the other's names would compare equal: none may be left in.
+                    left = [line for line in self.code(own.read_text(encoding="utf-8"), comment)
+                            if any(name in line for name in names.values())]
+                    self.assertEqual(left, [], f"{own.relative_to(ROOT)} still names {other}")
+                    self.assertEqual(self.code(own.read_text(encoding="utf-8"), comment, names),
+                                     self.code(theirs.read_text(encoding="utf-8"), comment),
+                                     f"{own.relative_to(ROOT)} is held to {theirs.relative_to(ROOT)}: change both")
+
+    def test_a_change_to_one_alone_is_found(self):
+        other = self.COPIES["sonoff-ws01tpf-e"][0]
+        table = (ROOT / uf.BEKEN_BUILDS[other]["openbeken"][0]).read_text(encoding="utf-8")
+        changed = table.replace("{26, IOR_Relay, 1}", "{25, IOR_Relay, 1}")
+        self.assertNotEqual(changed, table)
+        self.assertNotEqual(self.code(changed, "//"), self.code(table, "//"))
+
+
 class OpenBekenModuleTests(unittest.TestCase):
     MAKEFILE = "OBKM_SRC  += $(OBK_SRCS)driver/drv_main.c\nOBKM_SRC  += $(OBK_SRCS)driver/drv_sdcard.c\n"
     MAIN = "\tbSafeMode = 1;\n\tCFG_InitAndLoad();\n\n#if ENABLE_LITTLEFS\n"
@@ -880,31 +927,52 @@ class EveryDeviceUpdatedTests(unittest.TestCase):
 
 
 class OpenBekenRefTests(unittest.TestCase):
-    """OpenBeken moves only to a stable release."""
+    """OpenBeken moves only to a stable release; a new device's first build
+    takes the commit every other Beken build is pinned at, so all run the same
+    OpenBeken and its pin is what the tool made."""
+
+    PINNED = "ce1abad8" + "0" * 32
 
     def stable(self, tag="1.18.321"):
         from unittest import mock
         return mock.patch.object(uf, "stable_release", return_value={"tag_name": tag})
 
+    @staticmethod
+    def pins(*commits):
+        return {"beken": {**{f"device-{n}": {"openbeken": {"app_commit": commit}, "esphome": {}}
+                             for n, commit in enumerate(commits)}, "bk7238": {"bridge": {}}}}
+
     def test_a_release_asked_for_is_checked_with_its_project(self):
         with self.stable() as stable:
-            self.assertEqual(uf.openbeken_ref("1.18.321", {"app_commit": "c" * 40}), "1.18.321")
+            self.assertEqual(uf.openbeken_ref("1.18.321", {"app_commit": "c" * 40}, self.pins(self.PINNED)), "1.18.321")
         stable.assert_called_once_with(uf.OPENBEKEN_REPO, "1.18.321")
 
     def test_a_tag_not_published_as_stable_is_refused(self):
         from unittest import mock
         with mock.patch.object(uf, "stable_release", side_effect=uf.UpdateError("not a stable release")):
             with self.assertRaises(uf.UpdateError):
-                uf.openbeken_ref("1.18.999-beta", {"app_commit": "c" * 40})
+                uf.openbeken_ref("1.18.999-beta", {"app_commit": "c" * 40}, self.pins())
 
     def test_with_none_asked_for_it_stays_on_the_commit_pinned(self):
         with self.stable() as stable:
-            self.assertEqual(uf.openbeken_ref(None, {"app_commit": "c" * 40}), "c" * 40)
+            self.assertEqual(uf.openbeken_ref(None, {"app_commit": "c" * 40}, self.pins(self.PINNED)), "c" * 40)
         stable.assert_not_called()
 
-    def test_with_nothing_pinned_it_starts_on_the_latest_release(self):
+    def test_a_first_build_takes_the_commit_the_others_are_pinned_at(self):
+        with self.stable() as stable:
+            self.assertEqual(uf.openbeken_ref(None, {}, self.pins(self.PINNED, self.PINNED)), self.PINNED)
+        stable.assert_not_called()
+
+    def test_with_nothing_pinned_anywhere_it_starts_on_the_latest_release(self):
         with self.stable():
-            self.assertEqual(uf.openbeken_ref(None, {}), "1.18.321")
+            self.assertEqual(uf.openbeken_ref(None, {}, self.pins()), "1.18.321")
+
+    def test_builds_pinned_at_different_commits_want_a_release(self):
+        with self.stable(), self.assertRaisesRegex(uf.UpdateError, "give the release"):
+            uf.openbeken_ref(None, {}, self.pins(self.PINNED, "1" * 40))
+
+    def test_the_beken_builds_pinned_now_share_one_commit(self):
+        self.assertIsNotNone(uf.openbeken_shared_commit(PINS))
 
     def test_a_commit_cannot_be_asked_for(self):
         import contextlib

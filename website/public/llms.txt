@@ -15,6 +15,7 @@ You start it by pasting one line into a terminal; the front page has the line fo
 - [Sonoff TH Elite 16A](https://firmwareliberator.com/devices/sonoff-th-elite-16a): Readout wanted. A thermostat switch with a sensor socket and a display: model THR316D, which shares the TH Elite 20A's firmware.
 - [Sonoff Dual R3](https://firmwareliberator.com/devices/sonoff-dualr3): Supported. Converts to Tasmota or ESPHome. A two-channel inline switch with a power meter: models DUALR3 and DUALR3 Lite.
 - [Sonoff Basic Gen5](https://firmwareliberator.com/devices/sonoff-basic-1gs): Testers wanted. Converts to OpenBeken or ESPHome. An inline switch: model BASIC-1GS, not the DIN-rail BASIC-1GSP.
+- [Sonoff Orb Socket](https://firmwareliberator.com/devices/sonoff-ws01tpf-e): Testers wanted. Converts to OpenBeken or ESPHome. An in-wall Type F socket with a power meter: model WS01TPF-E, not the Type E WS01TPE-E.
 - [Sonoff NSPanel](https://firmwareliberator.com/devices/sonoff-nspanel): Not supported yet. A wall panel with a touch screen and two relays.
 - [Sonoff BASICR4](https://firmwareliberator.com/devices/sonoff-basicr4): Supported. Converts to Tasmota or ESPHome. An inline switch: model BASICR4.
 - [Sonoff MINI Extreme](https://firmwareliberator.com/devices/sonoff-minir4): Supported. Converts to Tasmota or ESPHome. An inline switch: model MINIR4, not the Matter MINIR4M, which cannot be converted.
@@ -59,7 +60,7 @@ You start it by pasting one line into a terminal; the front page has the line fo
 - [Sonoff SNZB-02D](https://firmwareliberator.com/devices/sonoff-snzb-02d): Not supported yet. A battery-powered Zigbee temperature and humidity sensor.
 - [Sonoff SNZB-06P](https://firmwareliberator.com/devices/sonoff-snzb-06p): Not supported yet. A Zigbee presence sensor.
 - [Sonoff TRVZB](https://firmwareliberator.com/devices/sonoff-trvzb): Not supported yet. A battery-powered Zigbee radiator valve.
-- [Sonoff Orb Socket](https://firmwareliberator.com/devices/sonoff-ws01tpf-e): Not supported yet. An in-wall Type F socket with Wi-Fi, Matter and an energy meter, sold as the Orb Socket.
+- [Sonoff Orb Socket Type E](https://firmwareliberator.com/devices/sonoff-ws01tpe-e): Not supported yet. An in-wall Type E socket with Wi-Fi, Matter and an energy meter, the Orb Socket's Type E version.
 
 ## Start here
 

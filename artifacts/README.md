@@ -45,6 +45,8 @@ is rebuilt and named. Earlier files are in `git log --all -- artifacts/`.
 | `esphome-sonoff-s61-2026.10.0-4.rbl` | ESPHome for the S61, on LibreTiny. Nothing is written into it: its first boot reads the device's Wi-Fi and meter calibration from the stock store | `583ce81572f81be40882765bcdf07be0f03dbaa1f0c81dfa9f130861d05ed091` |
 | `openbeken-sonoff-basic-1gs-1.18.320-2.rbl` | OpenBeken for the Basic Gen5, built as the S61's with that device's table for the driver | `ad02f39c72cd96f372fb19314f06243527cf271b2bf0c5f159dd95ebbc0feffa` |
 | `esphome-sonoff-basic-1gs-2026.10.0-3.rbl` | ESPHome for the Basic Gen5, built as the S61's less its meter. No real one has been converted | `7de065a559b8814d9d064764040c4ff97d8e415e881b828f7fa5cee1f35abcc9` |
+| `openbeken-sonoff-ws01tpf-e-1.18.320-1.rbl` | OpenBeken for the Orb Socket, built as the S61's with that device's table for the driver | `707cf5e19c02403248fc44ba394271bdd7adf7754a29e3c8622c3a6963e316d2` |
+| `esphome-sonoff-ws01tpf-e-2026.10.0-1.rbl` | ESPHome for the Orb Socket, built as the S61's with the same pins. No real one has been converted | `b8f9996cf316d0517e94ef5bc366407dc34e4c77de9c66975d888284951b4584` |
 | `openbeken-readout-1.18.320-2.rbl` | OpenBeken for a [readout](../docs/readouts.md) of a Beken device the tool does not convert yet (`tools/autoflash/readout.py`): the S61's, with a table that sets no pins, so nothing is driven on hardware nobody has mapped. It joins the device's Wi-Fi, serves the whole flash to be read, and takes Sonoff's firmware back | `fd3ed2d56cc988498d9f4406522429b65c69ff42298630fbd56e8a4e98bc81db` |
 
 ## The bridge
@@ -173,8 +175,9 @@ S61 is [`../devices/sonoff-s61/esphome.yaml`](../devices/sonoff-s61/esphome.yaml
 built with ESPHome 2026.10.0 on LibreTiny 1.13.0, `image_bk7238_app.ota.rbl`
 of its build. `firmware.json` pins both under `beken`, with the commits,
 hashes and build images. `tools/repo/update_firmware.py openbeken` and
-`esphome --device sonoff-s61` build and publish them, and `--device
-sonoff-basic-1gs` the Basic Gen5's.
+`esphome --device sonoff-s61` build and publish them, `--device
+sonoff-basic-1gs` the Basic Gen5's and `--device sonoff-ws01tpf-e` the Orb
+Socket's.
 
 OpenBeken names the device `openbeken-abcdef` (its hostnames too), ESPHome
 `esphome-abcdef` with the comment `Sonoff-S61`. ESPHome has no backup reader,

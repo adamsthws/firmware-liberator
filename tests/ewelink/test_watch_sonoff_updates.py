@@ -178,7 +178,7 @@ class CloudHelperTests(unittest.TestCase):
         self.assertNotIn("Lamp", said)
         self.assertNotIn("Pump", said)
         self.assertNotIn("-id-", said)
-        self.assertLess(len(said), 400)
+        self.assertLess(len(said) - len(kinds.names()), 250, "the account's part, whatever kinds there are")
 
     def test_the_error_is_as_long_for_a_large_account(self):
         pow_elite = {"deviceid": "p", "extra": {"model": "SN-ESP32D0-POWR3-01"}, "params": {"fwVersion": "1.0"}}
@@ -187,7 +187,7 @@ class CloudHelperTests(unittest.TestCase):
             find_device(many, None)
         said = str(raised.exception)
         self.assertIn(f"300 device(s) have {kinds.NO_PRODUCT_MODEL} they are", said)
-        self.assertLess(len(said), 400)
+        self.assertLess(len(said) - len(kinds.names()), 250, "the account's part, whatever kinds there are")
 
     def test_a_device_id_is_looked_up_without_asking_for_any_identity(self):
         other = {"deviceid": "2", "name": "Lamp"}

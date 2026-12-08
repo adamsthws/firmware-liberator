@@ -273,7 +273,7 @@ class BuildInputsTests(unittest.TestCase):
     def test_each_pinned_esphome_build_is_found_and_a_fingerprint_is_a_sha256(self):
         builds = uf.esphome_builds(uf.load_pins())
         labels = [build.label for build in builds]
-        for owner in ("sonoff-s60", "sonoff-s61", "sonoff-dualr3", "sonoff-basic-1gs"):
+        for owner in ("sonoff-s60", "sonoff-s61", "sonoff-dualr3", "sonoff-basic-1gs", "sonoff-ws01tpf-e"):
             self.assertIn(f"devices/{owner}/esphome.yaml", labels)
         self.assertIn("devices/sonoff-dualr3/esphome-motor.yaml", labels)
         for build in builds:

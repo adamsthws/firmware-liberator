@@ -86,6 +86,7 @@ Until now, the established way to flash a device was to open it, perform some so
 | [![Status](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fadamsthws%2Ffirmware-liberator%2Fmain%2Fdevices%2Fstatus%2Fsonoff-th-elite-16a.json)](devices/sonoff-th-elite-16a/README.md) | [Sonoff TH Elite 16A](devices/sonoff-th-elite-16a/README.md) | THR316D |
 | [![Status](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fadamsthws%2Ffirmware-liberator%2Fmain%2Fdevices%2Fstatus%2Fsonoff-dualr3.json)](devices/sonoff-dualr3/README.md) | [Sonoff Dual R3](devices/sonoff-dualr3/README.md) | DUALR3, DUALR3 Lite |
 | [![Status](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fadamsthws%2Ffirmware-liberator%2Fmain%2Fdevices%2Fstatus%2Fsonoff-basic-1gs.json)](devices/sonoff-basic-1gs/README.md) | [Sonoff Basic Gen5](devices/sonoff-basic-1gs/README.md) | BASIC-1GS |
+| [![Status](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fadamsthws%2Ffirmware-liberator%2Fmain%2Fdevices%2Fstatus%2Fsonoff-ws01tpf-e.json)](devices/sonoff-ws01tpf-e/README.md) | [Sonoff Orb Socket](devices/sonoff-ws01tpf-e/README.md) | WS01TPF-E (Type F) |
 | [![Status](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fadamsthws%2Ffirmware-liberator%2Fmain%2Fdevices%2Fstatus%2Fsonoff-nspanel.json)](devices/sonoff-nspanel/README.md) | [Sonoff NSPanel](devices/sonoff-nspanel/README.md) | NSPanel |
 | [![Status](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fadamsthws%2Ffirmware-liberator%2Fmain%2Fdevices%2Fstatus%2Fsonoff-basicr4.json)](devices/sonoff-basicr4/README.md) | [Sonoff BASICR4](devices/sonoff-basicr4/README.md) | BASICR4 |
 | [![Status](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fadamsthws%2Ffirmware-liberator%2Fmain%2Fdevices%2Fstatus%2Fsonoff-minir4.json)](devices/sonoff-minir4/README.md) | [Sonoff MINI Extreme](devices/sonoff-minir4/README.md) | MINIR4 |
@@ -130,11 +131,11 @@ Until now, the established way to flash a device was to open it, perform some so
 | [![Status](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fadamsthws%2Ffirmware-liberator%2Fmain%2Fdevices%2Fstatus%2Fsonoff-snzb-02d.json)](devices/sonoff-snzb-02d/README.md) | [Sonoff SNZB-02D](devices/sonoff-snzb-02d/README.md) | SNZB-02D |
 | [![Status](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fadamsthws%2Ffirmware-liberator%2Fmain%2Fdevices%2Fstatus%2Fsonoff-snzb-06p.json)](devices/sonoff-snzb-06p/README.md) | [Sonoff SNZB-06P](devices/sonoff-snzb-06p/README.md) | SNZB-06P |
 | [![Status](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fadamsthws%2Ffirmware-liberator%2Fmain%2Fdevices%2Fstatus%2Fsonoff-trvzb.json)](devices/sonoff-trvzb/README.md) | [Sonoff TRVZB](devices/sonoff-trvzb/README.md) | TRVZB |
-| [![Status](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fadamsthws%2Ffirmware-liberator%2Fmain%2Fdevices%2Fstatus%2Fsonoff-ws01tpf-e.json)](devices/sonoff-ws01tpf-e/README.md) | [Sonoff Orb Socket](devices/sonoff-ws01tpf-e/README.md) | WS01TPF-E |
+| [![Status](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fadamsthws%2Ffirmware-liberator%2Fmain%2Fdevices%2Fstatus%2Fsonoff-ws01tpe-e.json)](devices/sonoff-ws01tpe-e/README.md) | [Sonoff Orb Socket Type E](devices/sonoff-ws01tpe-e/README.md) | WS01TPE-E |
 
 > **Supported** = A real one has been converted and reported.
 
-> **Testers wanted** = Converts in the emulator, or is added from its official file and a published pin map; no real one reported yet.
+> **Testers wanted** = Converts in the emulator, or is added from its official file and a published pin map or pins read from its firmware; no real one reported yet.
 
 > **Readout wanted** = Not converted yet, but [a readout](docs/readouts.md) of one would help add it, and is proven in the emulator to leave it as it was.
 

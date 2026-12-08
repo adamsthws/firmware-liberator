@@ -98,6 +98,14 @@ class StubModelTests(unittest.TestCase):
             with mock.patch.object(self.stub.stock_points, "app_of_flash", return_value=b"OpenBeken"):
                 self.assertEqual(self.stub.device(flash, state)["model"], "SN-BK7238-BASICR5-01")
 
+    def test_a_kind_its_product_model_decides_is_found_by_its_firmware_s_model(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state, flash = Path(tmp), Path(tmp, "flash.bin")
+            flash.write_bytes(b"\xff" * 16)
+            with mock.patch.object(self.stub.stock_points, "app_of_flash", return_value=b"SN-BK7238-WS01-01\0"):
+                record = self.stub.device(flash, state)
+        self.assertEqual((record["model"], record["productModel"]), ("SN-BK7238-WS01-01", "WS01TPF-E"))
+
     def test_with_none_to_read_it_is_an_s61(self):
         with tempfile.TemporaryDirectory() as tmp:
             flash = Path(tmp, "flash.bin")
@@ -149,6 +157,16 @@ class StubOfferTests(unittest.TestCase):
         self.assertEqual(again.data, first.data)
         ((name, version, image),) = fota_wrap.unwrap(first.data)
         self.assertEqual((name, version, image), ("FWSW-01-S61-BK7238", "1.0.2", b"RBL\0stock app"))
+
+    def test_a_kind_its_product_model_decides_is_offered_its_own(self):
+        import fota_wrap
+        with tempfile.TemporaryDirectory() as tmp:
+            flash = Path(tmp, "flash.bin")
+            flash.write_bytes(b"\xff" * 16)
+            with mock.patch.object(self.stub.stock_app, "stock_rbl", return_value=(b"RBL\0stock app", "1.0.4")):
+                offer = self.stub.offered(flash, Path(tmp), "SN-BK7238-WS01-01")
+        ((name, version, _),) = fota_wrap.unwrap(offer.data)
+        self.assertEqual((name, version), (self.stub.kinds.SONOFF_WS01.wrapper_model, "1.0.4"))
 
     def test_with_no_stock_app_it_offers_nothing(self):
         with tempfile.TemporaryDirectory() as tmp:

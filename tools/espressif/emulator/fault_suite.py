@@ -5065,6 +5065,8 @@ OFF_THE_PATH = {
     "psram_mb": "the emulator's alone (emu.sh), for Sonoff's firmware to start",
     "adc_readings": "the emulator's alone (emu.sh), for Sonoff's firmware to start",
     "sonoff_started": "the suite's alone: where it sees Sonoff's firmware start (boots, a readout's back)",
+    "sonoff_name_prefix": "the suites' judging of its names alone (fault_verdicts.name_problems): the tool "
+                          "finds no device by its Sonoff firmware's name",
 }
 
 

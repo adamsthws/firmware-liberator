@@ -18,7 +18,9 @@ for every device the tool converts, so a new one has it by being added.
         cloud stub (public_dump.DUMPS, or UPDATES on another's), an S61 from
         upstream's public dump, and a Beken device with no public dump from a
         flash rebuilt from the S61's and its official update file
-        (rebuilt_flash). An ESP8266 device runs the Sonoff app published for
+        (rebuilt_flash): one whose file is not published, by hand, from your
+        copy named in AUTOFLASH_BEKEN_EMU_OFFICIAL (OFFICIAL_FILES), as list
+        leaves it out. An ESP8266 device runs the Sonoff app published for
         its model on an S26R2's public dump, read out first, then each final
         firmware installed and taken back to Sonoff's; the S20's check takes
         its app from AUTOFLASH_ESP8266_EMU_APP
@@ -94,6 +96,12 @@ LOGS = ROOT / "captures/emulation/device-check"
 # tests/repo/test_emulator_check.py fails on one that has neither something to
 # run from nor a place here.
 NOTHING_TO_RUN: set[str] = set()
+# Beken devices whose official update file is not published
+# (public_copies.UNPUBLISHED), by the file's SHA-256: checked by hand from a
+# copy of it named in OFFICIAL_SETTING, which must be that file, and given no
+# job by list, as CI has none.
+OFFICIAL_FILES = {"sonoff-ws01tpf-e": "e24405ad2d1b154fc35063909020c91c458182c37085944fc9c9bf40daf596b9"}
+OFFICIAL_SETTING = "AUTOFLASH_BEKEN_EMU_OFFICIAL"
 # The Beken device whose public dump gives a rebuilt flash its bootloader,
 # radio data and settings (rebuilt_flash).
 REBUILT_FROM = "sonoff-s61"
@@ -128,7 +136,8 @@ def jobs(changed: list[str] | None) -> list[dict[str, str]]:
     from tools.espressif.emulator import public_dump
     found = []
     for kind in kinds.READY:
-        if kind.key in NOTHING_TO_RUN or (changed is not None and not affected(kind, changed)):
+        if kind.key in NOTHING_TO_RUN or kind.key in OFFICIAL_FILES or (changed is not None
+                                                                        and not affected(kind, changed)):
             continue
         family = kinds.chip_maker(kind)
         job = {"device": kind.key, "name": kind.key, "family": family, **EMULATORS[kind.family]}
@@ -1022,13 +1031,13 @@ def rebuilt(kind: kinds.Kind) -> bool:
     return kind.family == "beken" and kind.key != REBUILT_FROM
 
 
-def rebuilt_flash(kind: kinds.Kind) -> Path:
+def rebuilt_flash(kind: kinds.Kind, official: bytes | None = None) -> Path:
     """The whole stock flash of a device with no public dump, as rebuild_dump.py
     makes it from the public S61 dump (beken-emu.sh dump fetched it) and the
-    device's official update file (fetched here), each checked against its
-    pinned hash. Both are Sonoff's, and so is the flash made from them: it is
-    kept in captures/ only. Made again at each check, in a second or two, so
-    it is never older than what it is made from."""
+    device's official update file (`official`, else fetched here), each
+    checked against its pinned hash. Both are Sonoff's, and so is the flash
+    made from them: it is kept in captures/ only. Made again at each check, in
+    a second or two, so it is never older than what it is made from."""
     import hashlib
 
     from tools.autoflash.routes import public_copies
@@ -1040,7 +1049,7 @@ def rebuilt_flash(kind: kinds.Kind) -> Path:
     if hashlib.sha256(dump).hexdigest() != digest:
         raise SystemExit(f"{folders.FIRMWARES / name} is not the public dump this tool pins")
     try:
-        flash = rebuild_dump.rebuild(dump, public_copies.fetch(kind))
+        flash = rebuild_dump.rebuild(dump, official if official is not None else public_copies.fetch(kind))
     except public_copies.Unavailable as exc:
         raise SystemExit(f"{exc}.") from exc
     out = folders.REBUILT / f"{kind.key}.bin"
@@ -1053,16 +1062,34 @@ def rebuilt_flash(kind: kinds.Kind) -> Path:
     return out
 
 
+def official_file(kind: kinds.Kind) -> bytes:
+    """The update file of a device whose file is not published, from the copy
+    OFFICIAL_SETTING names, which must be the one OFFICIAL_FILES pins."""
+    import hashlib
+
+    given = os.environ.get(OFFICIAL_SETTING, "")
+    if not given:
+        raise SystemExit(f"The {kind.name}'s update file is not published: name your copy of it in {OFFICIAL_SETTING}.")
+    try:
+        data = Path(given).read_bytes()
+    except OSError as exc:
+        raise SystemExit(f"{given} cannot be read: {exc.strerror}.") from exc
+    if hashlib.sha256(data).hexdigest() != OFFICIAL_FILES[kind.key]:
+        raise SystemExit(f"{given} is not the {kind.name}'s update file this tool pins.")
+    return data
+
+
 def check_beken(kind: kinds.Kind, numbers: list[str]) -> int:
     """A Beken device: the S61 from upstream's public dump, any other from its
     rebuilt flash, on the emulators `numbers` gives (--instances N,M), else on
     free ones the suite claims. Its logs are kept as an Espressif device's are
     (LOGS)."""
+    official = official_file(kind) if kind.key in OFFICIAL_FILES else None   # before anything starts
     subprocess.run([str(ROOT / "tools/beken/emulator/beken-emu.sh"), "dump"], check=True)
     env = {name: value for name, value in os.environ.items() if name != "AUTOFLASH_BEKEN_EMU_FLASH"}
     env["AUTOFLASH_BEKEN_EMU_SUITE_DIR"] = str(LOGS / kind.key)
     if rebuilt(kind):
-        env["AUTOFLASH_BEKEN_EMU_FLASH"] = str(rebuilt_flash(kind))
+        env["AUTOFLASH_BEKEN_EMU_FLASH"] = str(rebuilt_flash(kind, official))
         env["AUTOFLASH_BEKEN_EMU_FLASH_DEVICE"] = kind.key   # whose runs its emulator stats are
     return subprocess.call([str(ROOT / "tools/beken/emulator/fault_suite.py"), "check", *numbers], env=env)
 

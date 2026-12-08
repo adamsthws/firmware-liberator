@@ -30,6 +30,8 @@ run time, waits for a device that needs it. The tables:
   ([how it reads](../../../devices/sonoff-s61/research.md#energy-meter-calibration-the-stock-formula-and-the-openbeken-mapping)).
 - [`devices/sonoff-basic-1gs/drv_autoflash_sonoff_basic_1gs.c`](../../../devices/sonoff-basic-1gs/drv_autoflash_sonoff_basic_1gs.c):
   the Basic Gen5's, with no meter.
+- [`devices/sonoff-ws01tpf-e/drv_autoflash_sonoff_ws01tpf_e.c`](../../../devices/sonoff-ws01tpf-e/drv_autoflash_sonoff_ws01tpf_e.c):
+  the Orb Socket's, the S61's pins and calibration.
 - [`drv_autoflash_readout.c`](drv_autoflash_readout.c): the readout build's,
   for a device the tool does not convert yet. It has no pins at all, so
   nothing is driven on hardware nobody has mapped

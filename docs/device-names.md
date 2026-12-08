@@ -24,6 +24,8 @@ is made from it.
 |---|---|---|---|
 | Before conversion | Sonoff's own | `espressif` (no own network the tool uses) | Sonoff; not changed |
 | An ESP8266 device, before conversion | Sonoff's own | `ESP_ABCDEF` | its SDK's default, from the MAC; not changed |
+| A Beken device, before conversion | Sonoff's own | `wlan0` | Sonoff; not changed |
+| An Orb Socket, before conversion | Sonoff's own | `sonoffws01-123456abcdef` | Sonoff's firmware, from the whole MAC; not changed |
 | C2-S1, or C2-I1 on the way to ESPHome (from X3 or L2 on a move) | the installer (bridge 5.0.0, the helper) | `autoflash-recovery-CDEF` | compiled in, from the MAC at boot |
 | S1-F2 | official Safeboot | `autoflash-recovery-CDEF` | in the settings the run builds and the installer writes at S1 |
 | F2-F4 | official Tasmota | `autoflash-recovery-CDEF` | the same settings |
@@ -76,6 +78,19 @@ names come from the same core, functions and settings; its emulator logs
 no network. Sonoff's own firmware on it, an S20's 3.8.2, asked DHCP as
 `ESP_ABCDEF`, its SDK's default from the Wi-Fi MAC (`ESP_%02X%02X%02X` in
 the app), seen in the ESP8266 emulator on 2 December 2026 (`sonoff_name()`).
+
+A kind's Sonoff firmware can name itself otherwise than its family's. The
+Orb Socket's 1.0.4 (`FWSW-01-WS01-BK7238`) asked DHCP as
+`sonoffws01-123456abcdef`: `sonoffws01`, a hyphen and the device's whole
+Wi-Fi MAC in lower case, where the S61's and the Basic Gen5's firmware ask as
+`wlan0`. Seen in the Beken emulator on 9 December 2026, converting it from
+Sonoff's firmware to OpenBeken and to ESPHome, and in the app, where the
+string `sonoffws01` is followed by the format `%s-%02x%02x%02x%02x%02x%02x`
+and the log line `hostname %s` (at `0x15a492` and `0x15a49d`:
+[its research](../devices/sonoff-ws01tpf-e/research.md#its-name-on-sonoffs-firmware)).
+The kind says so (`Kind.sonoff_name_prefix`, in
+[`tools/autoflash/kinds.py`](../tools/autoflash/kinds.py)), and
+`sonoff_name()` makes its name from that before its family's.
 
 The tool still recognises the names an earlier release used
 ([Old names](#old-names)) and those Tasmota gives itself where its settings
@@ -218,8 +233,8 @@ All in [`tools/autoflash/names.py`](../tools/autoflash/names.py) unless said:
   `name_problems()` and `dhcp_names()`, how every fault suite judges the
   names a device had, all from `tools/autoflash/names.py`
   (`firmware_name()` gives each firmware's at a run's end, Sonoff's own
-  `sonoff_name()` among them): each hostname it asked DHCP for and each
-  network it put out (the Espressif suite's from its QEMU's serial log, the
+  `sonoff_name()` among them, by the device's kind): each hostname it
+  asked DHCP for and each network it put out (the Espressif suite's from its QEMU's serial log, the
   Beken suite's as its station heard them,
   [`tools/repo/access_point.py`](../tools/repo/access_point.py)'s
   `NetworksPutOut`), at the end of every scenario (`names_judged()`).

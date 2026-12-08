@@ -55,7 +55,8 @@ class Status(enum.Enum):
     # A real one has been converted and reported: converted with no warning.
     SUPPORTED = "supported"
     # Converts in the emulator, or is added from its official file and a
-    # published pin map; no real one reported yet: converted after a
+    # published pin map, or pins read from that file's firmware and confirmed
+    # in the emulator; no real one reported yet: converted after a
     # typed warning, asking for the run's log (tools/autoflash/testers.py).
     TESTERS_WANTED = "testers-wanted"
     # Not converted yet, but its readout through the bridge is proven safe in
@@ -187,6 +188,11 @@ class Kind:
     # classic ESP32s' say too: its build time, its cloud connection, its
     # address.
     sonoff_started: str = r"\[BUILD TIME\]|colinkTcp|tmp ip = "
+    # The name its Sonoff firmware asks DHCP for, where that is not its
+    # family's (names.sonoff_name): this, then its whole Wi-Fi MAC in lower
+    # case (sonoffws01-123456abcdef); "" for a kind whose firmware goes by
+    # its family's.
+    sonoff_name_prefix: str = ""
     # What its board's analog inputs read at rest, as the emulator's ADC takes them
     # (QEMU property, raw 12-bit sample), where stock firmware acts on one: only
     # the emulator asks.
@@ -373,6 +379,39 @@ SONOFF_BASIC_1GS = Kind(
     openbeken_revert="AutoflashRevertToStock",
     example_product_model="BASIC-1GS",
     # docs/adding-a-device.md#a-beken-device
+)
+
+# Known from eWeLink's official update file, not from a dump of one, and its
+# pins read from that file's firmware and confirmed in the emulator, as no one
+# has published them: devices/sonoff-ws01tpf-e/research.md.
+SONOFF_WS01 = Kind(
+    key="sonoff-ws01tpf-e",
+    family="beken",
+    chip="bk7238",
+    ecosystem="ewelink",
+    name="Sonoff Orb Socket",
+    maker="Sonoff",
+    short="WS01",
+    # The Type F alone, the one whose firmware was read. Sonoff sells a Type E,
+    # the WS01TPE-E, beside it, taken to run the same firmware, but none of its
+    # has been seen: it is a listed device (devices/sonoff-ws01tpe-e/), and its
+    # product model decides (product_model_decides), so that one calling
+    # itself SN-BK7238-WS01-01 is not converted on the Type F's pins.
+    product=re.compile(r"WS01TPF-E"),
+    stock_model="SN-BK7238-WS01-01",
+    wrapper_model="FWSW-01-WS01-BK7238",
+    tasmota_gpio=(),  # Tasmota does not run on the BK7238: OpenBeken does
+    esphome_legacy_setup_prefix="",
+    esphome_legacy_prefix="",
+    layout="beken-4m",
+    has_meter=True,
+    has_relay=True,
+    sensors=(),
+    openbeken_revert="AutoflashRevertToStock",
+    product_model_decides=True,
+    example_product_model="WS01TPF-E",
+    # Its 1.0.4's own, not the S61's wlan0: docs/device-names.md.
+    sonoff_name_prefix="sonoffws01-",
 )
 
 SONOFF_POW_ELITE = Kind(
@@ -736,8 +775,8 @@ SONOFF_M5_3C = _sonoff_m5(3, (33, 0, 0, 0, 32, 576, 0, 0, 0, 0, 0, 34, 0, 0, 0, 
 
 # Every kind, the S60 first.
 EVERY = (SONOFF_S60, SONOFF_S61, SONOFF_POW_ELITE, SONOFF_POW_ELITE_20A, SONOFF_POWCT, SONOFF_TH_ELITE,
-         SONOFF_TH_ELITE_16A, SONOFF_DUALR3, SONOFF_BASIC_1GS, SONOFF_NSPANEL, SONOFF_BASICR4, SONOFF_MINIR4,
-         SONOFF_M5_1C, SONOFF_M5_2C, SONOFF_M5_3C, SONOFF_S20, SONOFF_S26, SONOFF_SV)
+         SONOFF_TH_ELITE_16A, SONOFF_DUALR3, SONOFF_BASIC_1GS, SONOFF_WS01, SONOFF_NSPANEL, SONOFF_BASICR4,
+         SONOFF_MINIR4, SONOFF_M5_1C, SONOFF_M5_2C, SONOFF_M5_3C, SONOFF_S20, SONOFF_S26, SONOFF_SV)
 # Every kind the tool converts.
 READY = tuple(kind for kind in EVERY if kind.ready)
 # Being worked on: not converted yet. For the emulator, this variable has the

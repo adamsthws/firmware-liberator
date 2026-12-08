@@ -50,7 +50,11 @@ A firmware that comes up is not enough: OpenBeken and ESPHome need the
 device's pins, which are never guessed. The Basic Gen5 was added from a published map,
 [one post](https://www.elektroda.com/rtvforum/topic4167932.html) and OpenBeken's
 list; [its page](../devices/sonoff-basic-1gs/README.md) says what has been run.
-Four devices stay out for want of one:
+The [Orb Socket](../devices/sonoff-ws01tpf-e/README.md) was added with no
+published map, from pins read from its own firmware and each confirmed in the
+emulator: they are the S61's
+([how](../devices/sonoff-ws01tpf-e/research.md#its-pins-read-from-sonoffs-firmware)).
+Three devices stay out for want of one:
 
 - **BASIC-1GSP**: no published pin map. It has a meter, and forum titles mention
   a pulse-driven latching relay, which a wrong map could harm.
@@ -58,9 +62,6 @@ Four devices stay out for want of one:
 - **T6**: one unit's pins only, and its touch panel speaks a UART protocol that
   OpenBeken has no driver for
   ([saltech1's ESPHome work](https://github.com/saltech1/esphome-sonoff-t6-uart)).
-- **Orb Socket**: no published pin map, but its pins were read from its own
-  firmware and each confirmed in the emulator: they are the S61's
-  ([how](../devices/sonoff-ws01tpf-e/research.md#its-pins-read-from-sonoffs-firmware)).
 
 The Basic Gen5, S41 and T6 firmware lacks the `uiActive` string that the S61's,
 the BASIC-1GSP's and the Orb Socket's have. A check of such a device back on Sonoff's firmware re-sends

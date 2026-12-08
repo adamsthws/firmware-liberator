@@ -77,6 +77,13 @@ as the S61's is. Its corresponding source is the
 [LibreTiny 1.13.0](https://github.com/libretiny-eu/libretiny/tree/v1.13.0)
 (MIT), the Beken SDK LibreTiny builds on, and that config.
 
+`artifacts/esphome-sonoff-ws01tpf-e-2026.10.0-1.rbl` is built with ESPHome 2026.10.0 and
+LibreTiny 1.13.0 from [`devices/sonoff-ws01tpf-e/esphome.yaml`](devices/sonoff-ws01tpf-e/esphome.yaml),
+as the S61's is. Its corresponding source is the
+[ESPHome 2026.10.0 release](https://github.com/esphome/esphome/tree/2026.10.0),
+[LibreTiny 1.13.0](https://github.com/libretiny-eu/libretiny/tree/v1.13.0)
+(MIT), the Beken SDK LibreTiny builds on, and that config.
+
 ## OpenBeken firmware
 
 `artifacts/openbeken-sonoff-s61-1.18.320-3.rbl` is OpenBeken
@@ -97,6 +104,8 @@ with the S61's table for it,
 `artifacts/openbeken-sonoff-basic-1gs-1.18.320-2.rbl` is the same with the
 Basic Gen5's table,
 [`devices/sonoff-basic-1gs/drv_autoflash_sonoff_basic_1gs.c`](devices/sonoff-basic-1gs/drv_autoflash_sonoff_basic_1gs.c),
+`artifacts/openbeken-sonoff-ws01tpf-e-1.18.320-1.rbl` with the Orb Socket's,
+[`devices/sonoff-ws01tpf-e/drv_autoflash_sonoff_ws01tpf_e.c`](devices/sonoff-ws01tpf-e/drv_autoflash_sonoff_ws01tpf_e.c),
 and `artifacts/openbeken-readout-1.18.320-2.rbl` with a table that sets no
 pins, [`tools/beken/openbeken/drv_autoflash_readout.c`](tools/beken/openbeken/drv_autoflash_readout.c).
 

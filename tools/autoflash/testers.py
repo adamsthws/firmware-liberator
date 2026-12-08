@@ -1,8 +1,8 @@
 """A kind whose status is "Testers wanted" (devices/status.json): converted in
-the emulator, or added from its official file and a published pin map, but no
-real one reported yet.  The go-ahead before a run's first
-write says so, the same words for every such kind.  A proven kind's go-ahead
-says nothing of it.
+the emulator, or added from its official file and a published pin map or pins
+read from its firmware, but no real one reported yet.  The go-ahead before a
+run's first write says so, the same words for every such kind.  A proven
+kind's go-ahead says nothing of it.
 """
 
 from __future__ import annotations

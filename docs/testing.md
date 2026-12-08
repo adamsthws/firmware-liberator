@@ -2185,7 +2185,8 @@ the Espressif suite (`fault_verdicts.names_judged`), the names the device
 asked its router's DHCP for and the networks it put out are kept with the
 result and judged: each must be one made from its MAC, read from its
 flash's factory record (`fault_verdicts.name_problems`, from
-`tools/autoflash/names.py`): `wlan0`, Sonoff's own, before;
+`tools/autoflash/names.py`): `wlan0`, Sonoff's own, before (or its
+kind's own, an Orb Socket's `sonoffws01-123456abcdef`);
 `autoflash-recovery-CDEF` on the installer, which must be among the
 hostnames where a run went through it - as the run recorded its route, the
 way the runner settles it (`routes.run_through_installer`: its firmware
@@ -2197,8 +2198,8 @@ done, or a step on it began, by its "began" event; a run stopped while sending i
 or failed after writing, is not shown to have, so no interim name is asked of it:
 a deliberate under-approximation, its blind spot a send that did boot the installer
 and was stopped with no step on it in a later run), asked of the Espressif suite's runs alike; and a converted device's
-firmware's own at the end, `openbeken-abcdef`, `esphome-abcdef` or `wlan0`
-back on Sonoff's firmware. Where nothing else failed and the device was
+firmware's own at the end, `openbeken-abcdef`, `esphome-abcdef` or Sonoff's
+own back on Sonoff's firmware. Where nothing else failed and the device was
 converted, or read out, a wrong one is BAD-NAME, with what was wrong kept
 with the result; so is a device whose MAC could not be read, as nothing
 could be judged. The networks are each one the station heard since the
@@ -2308,7 +2309,8 @@ relay ([why not on OpenBeken](../tools/beken/emulator/README.md#the-devices-boar
 on the two emulators `--instances` names, else on the first two free on your
 computer, which it claims while it runs. It is what `tools/repo/emulator_check.py DEVICE` runs for each Beken
 device: the S61 from its public dump, the Basic Gen5 from a flash rebuilt
-from that dump and the Basic Gen5's official file, each with its logs in
+from that dump and the Basic Gen5's official file, the Orb Socket the same
+from your copy of its file (`AUTOFLASH_BEKEN_EMU_OFFICIAL`), each with its logs in
 `captures/emulation/device-check/DEVICE/`. Checks started at once on one
 computer each take their own emulators. The ESP8266 emulator's device is
 checked by the same `check`, given its own (`check_way`'s `suite`):

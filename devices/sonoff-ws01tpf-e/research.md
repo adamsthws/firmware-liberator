@@ -109,5 +109,17 @@ the computer's time):
 
 So each pin is read from the firmware and seen driven or read by it. What
 this does not show: the board of a real Orb Socket. A firmware sets the pins
-its board was built for, but nobody has checked these on a device, and the
-Type E's firmware has not been seen.
+its board was built for, but nobody has checked these on a device. The Type
+E's firmware has not been seen: it is listed on [a page of its
+own](../sonoff-ws01tpe-e/README.md), and not converted.
+
+## Its name on Sonoff's firmware
+
+Sonoff's 1.0.4 asks DHCP as `sonoffws01-` and the device's whole Wi-Fi MAC in
+lower case (`sonoffws01-123456abcdef` for a made-up `12:34:56:ab:cd:ef`), not
+as `wlan0`, the S61's: seen in the Beken emulator on 9 December 2026, as it was
+converted to OpenBeken and to ESPHome. In the app, read as
+[above](#how-they-were-read), the string `sonoffws01` (`0x15a492`) is followed
+by the format `%s-%02x%02x%02x%02x%02x%02x` (`0x15a49d`) and the log line
+`hostname %s`. The tool knows the name from the kind
+([device names](../../docs/device-names.md)).

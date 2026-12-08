@@ -8,6 +8,7 @@
   "sonoff-th-elite-16a": "readout-wanted",
   "sonoff-dualr3": "supported",
   "sonoff-basic-1gs": "testers-wanted",
+  "sonoff-ws01tpf-e": "testers-wanted",
   "sonoff-nspanel": "not-supported",
   "sonoff-basicr4": "supported",
   "sonoff-minir4": "supported",
@@ -52,5 +53,5 @@
   "sonoff-snzb-02d": "not-supported",
   "sonoff-snzb-06p": "not-supported",
   "sonoff-trvzb": "not-supported",
-  "sonoff-ws01tpf-e": "not-supported"
+  "sonoff-ws01tpe-e": "not-supported"
 }

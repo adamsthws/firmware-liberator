@@ -1329,7 +1329,7 @@ def name_problems(mac: str | None, kind: kinds.Kind, names: list[str], networks:
     if not mac:
         return ["its MAC unknown, so none of its names judged"]
     family = routes.FAMILIES[kind.family].FIRMWARES
-    own = {firmware: device_names.firmware_name(mac, firmware, kind.family) for firmware in family}
+    own = {firmware: device_names.firmware_name(mac, firmware, kind) for firmware in family}
     interim_name = device_names.interim_name(mac)
     allowed = {interim_name, *filter(None, own.values()), *device_names.legacy_names(mac, kind)}
     tasmota = "tasmota" in family

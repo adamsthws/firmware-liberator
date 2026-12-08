@@ -28,6 +28,25 @@ class KnownByTests(unittest.TestCase):
         self.assertIsNone(kinds.for_account("MINIR4M", "SN-ESP32-MINIR4M"))
         self.assertIsNone(kinds.for_account("S60ZBTPF", ""))  # the Zigbee S60
 
+    def test_the_orb_socket_is_known_by_the_type_fs_model_alone_never_as_an_s61(self):
+        ws01 = kinds.SONOFF_WS01
+        for product in ("WS01TPF-E", " ws01tpf-e "):
+            with self.subTest(product):
+                self.assertIs(kinds.for_account(product, "SN-BK7238-WS01-01"), ws01)
+                self.assertIs(kinds.for_account(product, ""), ws01)
+        # The Type E, whose firmware nobody has seen, and one eWeLink gives no
+        # product model for, which may be a Type E: not converted on its pins.
+        self.assertIsNone(kinds.for_account("WS01TPE-E", "SN-BK7238-WS01-01"))
+        self.assertIsNone(kinds.for_account("", "SN-BK7238-WS01-01"))
+        self.assertTrue(kinds.lacks_product_model("", "SN-BK7238-WS01-01"))
+        self.assertIsNone(kinds.for_account("WS01TPG-E", ""))
+        self.assertIs(kinds.for_account("S61STPF", "SN-BK7238-S61-01"), kinds.SONOFF_S61)
+        self.assertIs(kinds.for_account("BASIC-1GS", "SN-BK7238-BASICR5-01"), kinds.SONOFF_BASIC_1GS)
+        self.assertEqual(ws01.only_product, "WS01TPF-E")
+        self.assertEqual(ws01.display_name, "Sonoff-WS01")
+        self.assertTrue(ws01.ready)
+        self.assertEqual((ws01.has_relay, ws01.has_meter, ws01.layout), (True, True, "beken-4m"))
+
     def test_a_kind_with_one_product_model_gives_it_and_one_with_several_does_not(self):
         self.assertEqual(kinds.SONOFF_POW_ELITE.only_product, "POWR316D")
         self.assertEqual(kinds.SONOFF_BASIC_1GS.only_product, "BASIC-1GS")
@@ -230,7 +249,7 @@ class NamesTests(unittest.TestCase):
         self.assertIsNone(kinds.for_esphome("Sonoff S60 kitchen", ""))
 
     def test_an_openbeken_is_asked_on_our_chips_alone(self):
-        self.assertEqual(kinds.on_chip("BK7238"), (kinds.SONOFF_S61, kinds.SONOFF_BASIC_1GS))
+        self.assertEqual(kinds.on_chip("BK7238"), (kinds.SONOFF_S61, kinds.SONOFF_BASIC_1GS, kinds.SONOFF_WS01))
         self.assertEqual(kinds.on_chip("BK7231N"), ())
         self.assertEqual(kinds.on_chip(None), ())
 

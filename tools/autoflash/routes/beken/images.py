@@ -325,7 +325,9 @@ def backup_copy(mac: str | None) -> tuple[bytes, str, layouts.Layout] | None:
 # out of the update file's wrapper (checked), not the file itself. A reading
 # of the device's signal weighs sending it (stock_size) before any of it is
 # fetched. The file eWeLink offers, another version, differs by little.
-STOCK_SIZES = {"sonoff-s61": 847_344, "sonoff-basic-1gs": 808_864}
+# The Orb Socket's has no public copy (public_copies.UNPUBLISHED): its size is
+# that of eWeLink's 1.0.4 file's image.
+STOCK_SIZES = {"sonoff-s61": 847_344, "sonoff-basic-1gs": 808_864, "sonoff-ws01tpf-e": 834_432}
 
 
 def own_backup(kind: kinds.Kind, ctx: Context | None) -> tuple[bytes, str] | None:

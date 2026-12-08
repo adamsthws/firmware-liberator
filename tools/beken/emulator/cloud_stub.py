@@ -87,13 +87,20 @@ def device(flash: Path, state: Path) -> dict:
         except ValueError:
             model = ""
         kept.write_text(model + "\n", encoding="utf-8")
-    kind = kinds.for_account("", model, among=kinds.EVERY) or kinds.SONOFF_S61
+    kind = kind_of(model) or kinds.SONOFF_S61
     record = {"model": kind.stock_model, "productModel": kind.example_product_model, "name": kind.name}
     try:
         record["staMac"] = backup.flash_mac(data)
     except ValueError:
         pass
     return record
+
+
+def kind_of(model: str) -> kinds.Kind | None:
+    """The Beken kind whose Sonoff firmware says it is `model`. By that alone,
+    as the stub knows no product model: kinds.for_account turns down a kind its
+    product model decides (the Orb Socket's), which here must be found."""
+    return next((kind for kind in kinds.EVERY if kind.family == "beken" and kind.stock_model == model), None)
 
 
 def offered(flash: Path, state: Path, model: str) -> Update | None:
@@ -106,7 +113,7 @@ def offered(flash: Path, state: Path, model: str) -> Update | None:
     None where the flash holds no stock app this can read."""
     kept, kept_version = state / "offered.fota", state / "offered.version"
     if not (kept.exists() and kept_version.exists()):
-        kind = kinds.for_account("", model, among=kinds.EVERY)
+        kind = kind_of(model)
         try:
             image, version = stock_app.stock_rbl(flash.read_bytes())
         except (OSError, ValueError):

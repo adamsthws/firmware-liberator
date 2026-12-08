@@ -29,7 +29,8 @@ for you, what a run tells you, and what to do when it does not boot.
   has a run for each of its motor copies beside it
   ([a motor](emulator.md#a-motor)). A Beken device with
   no public dump has its run from a flash rebuilt from the S61's dump and its
-  official file, once that file is pinned ([its steps](#the-steps-beken)). One with
+  official file, once that file is pinned ([its steps](#the-steps-beken)); one
+  whose file is not published, from your copy of it, by hand. One with
   nothing to run from is named in that file's `NOTHING_TO_RUN`, or a test
   fails.
 - **Be plain about what was tested.** The emulator has no relays, LEDs or
@@ -301,7 +302,7 @@ Read `captures/emulation/state/logs/uart.log` (`state-N` with `--instance=N`).
 - **A pin map you can trust**, such as an OpenBeken template its author checked
   on hardware, or pins read from its official file's firmware and confirmed in
   the emulator ([for every device](#for-every-device)). A device stays out
-  without one ([the candidates](#the-candidates-and-why-only-one-was-added)).
+  without one ([the candidates](#the-candidates-and-which-were-added)).
 - **A BK7238 on the 4 MB table**, the S61's (`beken-4m` in
   [layouts.py](../tools/beken/layouts.py)). The 2 MB devices, the door sensor
   among them, are another firmware family, on hold
@@ -371,7 +372,11 @@ Read `captures/emulation/state/logs/uart.log` (`state-N` with `--instance=N`).
    ```
 
 The [Sonoff Basic Gen5](../devices/sonoff-basic-1gs/README.md) was the first
-device added this way.
+device added this way. The [Orb Socket](../devices/sonoff-ws01tpf-e/README.md),
+whose update file is not published, is checked by hand from your copy of it,
+named in `AUTOFLASH_BEKEN_EMU_OFFICIAL` (`OFFICIAL_FILES` in
+[emulator_check.py](../tools/repo/emulator_check.py) pins it), and has no run
+in CI.
 
 #### What the tool checks
 
@@ -402,7 +407,7 @@ reasons, and with these questions left open:
   asks for the run's result, as on every device wanting testers; `PROCEED` goes
   on as on any other.
 
-#### The candidates, and why only one was added
+#### The candidates, and which were added
 
 All are BK7238 on the 4 MB table, and each file's stock firmware comes online on
 the stub.
@@ -411,6 +416,7 @@ the stub.
 |---|---|---|---|
 | Basic Gen5 `BASIC-1GS` | `FWSW-01-BASICR5-BK7238`, `SN-BK7238-BASICR5-01` | [one person's template](https://www.elektroda.com/rtvforum/topic4167932.html), in OpenBeken's device list | yes |
 | DIN rail `BASIC-1GSP` | `FWSW-01-BASIC1GSP-BK7238`, `SN-BK7238-BASIC1GSP-01` | none published. It has a meter, and forum questions describe a latching relay driven by pulses, which a wrong map could harm | no |
+| Orb Socket `WS01TPF-E` | `FWSW-01-WS01-BK7238`, `SN-BK7238-WS01-01` | none published: [read from its own firmware](../devices/sonoff-ws01tpf-e/research.md#its-pins-read-from-sonoffs-firmware) and confirmed in the emulator, the S61's | yes |
 | `S41STPB` (S41s, US) | `FWSW-01-S41-BK7238`, `SN-BK7238-S41-01` | none published. Built from the S61's source tree (`BK7238_S61_S41`), which does not make its pins the S61's | no |
 | T6 `T6-1C/2C/3C-120M` (TX Gen2) | `FWSW-06-SWITCHES-BK7238`, `SN-BK7238-T6C3-01` | [one two-pad unit's](https://github.com/saltech1/esphome-sonoff-t6-uart): relays P6 and P26, LED P9. No third relay is known, and its touch pads talk over a UART protocol (P1), which OpenBeken has no driver for | no |
 

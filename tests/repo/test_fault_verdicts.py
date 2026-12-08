@@ -1037,6 +1037,18 @@ class NameTests(unittest.TestCase):
         # Nor an ESP8266 the ESP32's Sonoff name.
         self.assertEqual(self.judged(["espressif", "ESP_ABCDEF"], target="sonoff", kind=kinds.SONOFF_S20),
                          self.never("espressif"))
+        # A kind whose Sonoff firmware names itself, its own and not its
+        # family's: the Orb Socket's 1.0.4, as the emulator's DHCP log showed it.
+        ws01 = "sonoffws01-123456abcdef"
+        for source, target, names in (("sonoff", "openbeken", [ws01, "autoflash-recovery-CDEF", "openbeken-abcdef"]),
+                                      ("sonoff", "esphome", [ws01, "autoflash-recovery-CDEF", "esphome-abcdef"]),
+                                      ("openbeken", "sonoff", ["openbeken-abcdef", ws01])):
+            with self.subTest(route=f"{source}>{target}"):
+                self.assertEqual(self.judged(names, target=target, kind=kinds.SONOFF_WS01, source=source), [])
+        self.assertEqual(self.judged(["openbeken-abcdef", "wlan0"], target="sonoff", kind=kinds.SONOFF_WS01),
+                         self.never("wlan0") + [f"its last name was wlan0, not sonoff's ({ws01})"])
+        self.assertEqual(self.judged([ws01, "openbeken-abcdef"], target="openbeken", kind=kinds.SONOFF_S61),
+                         self.never(ws01))
 
     def test_a_conversion_under_the_names_it_should_have(self):
         self.assertEqual(self.judged(["espressif", "autoflash-recovery-CDEF", "tasmota-ABCDEF-1234",
@@ -1133,7 +1145,7 @@ class NameTests(unittest.TestCase):
                                        ("tasmota", "tasmota", {"put_back": {"came_from": "tasmota"}}),
                                        ("tasmota", "tasmota", {"put_back": {"by": "hand-back"}})):
             with self.subTest(route=f"{source}>{target}", **inputs):
-                after = device_names.firmware_name(self.MAC, target, "espressif")
+                after = device_names.firmware_name(self.MAC, target, kinds.SONOFF_S60)
                 self.assertEqual(self.judged([after], target=target, source=source, **inputs), missing)
                 self.assertEqual(self.judged(["autoflash-recovery-CDEF", after], target=target, source=source,
                                              **inputs), [])
@@ -1177,7 +1189,7 @@ class NameTests(unittest.TestCase):
         # Its one name is Tasmota's: no interim name to ask of it. Not shown
         # to have run it is all the record tells (the blind spot: a send that
         # did boot it, then was stopped), so the judge does not ask.
-        tasmota = device_names.firmware_name(self.MAC, "tasmota", "espressif")
+        tasmota = device_names.firmware_name(self.MAC, "tasmota", kinds.SONOFF_S60)
         interim = ["never asked DHCP as autoflash-recovery-CDEF, the interim firmware's name"]
         cases = (   # kind, source, firmware, sender, a step on the installer
             (kinds.SONOFF_S60, "tasmota", "esphome", "L2", "D5"),

@@ -181,6 +181,19 @@ check.
   ([its page](devices/sonoff-s26/README.md#where-it-stops)).
 - The Sonoff SV is now **Readout wanted** too, on the same firmware and
   shown the same way ([its page](devices/sonoff-sv/README.md#where-it-stops)).
+- The Sonoff Orb Socket (WS01TPF-E) is now **Testers wanted**: the tool
+  offers to convert it to OpenBeken or ESPHome, by the S61's route, after a
+  go-ahead that says no real one has been converted. No one has published its
+  pins, so they were read from Sonoff's own firmware for it, 1.0.4, and each
+  confirmed by running that firmware in the emulator: they are the S61's.
+  Nobody has checked them on a real one
+  ([its page](devices/sonoff-ws01tpf-e/README.md)).
+  In the emulator it was converted to OpenBeken and to ESPHome from Sonoff's
+  1.0.4 and back to Sonoff's, and the tool stopped, writing nothing, at a
+  partition table it does not know.
+  The Type E, the WS01TPE-E, whose firmware has not been seen, is listed on a
+  page of its own and turned down. Before, the Orb Socket was listed and read
+  only as far as Sonoff's firmware and eWeLink tell.
 - The Sonoff Dual R3 is now **Supported**: two real ones, with the CSE7761
   meter, were converted to ESPHome and reported, one in motor mode, which the
   tool carried across, and another to Tasmota. The go-ahead before a run's

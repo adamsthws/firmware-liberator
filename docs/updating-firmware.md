@@ -396,8 +396,9 @@ download partition where the stock bootloader looks. Its first boot reads the
 device's Wi-Fi and calibration from the stock store, so the image holds no
 placeholders and nothing is written into it. The config's version is raised
 and the image published as the S60's is, with its docs, pinned under `beken`
-in `firmware.json`. The Basic Gen5's is built the same way, from
-`devices/sonoff-basic-1gs/` (`--device sonoff-basic-1gs`).
+in `firmware.json`. The Basic Gen5's and the Orb Socket's are built the same
+way, from `devices/sonoff-basic-1gs/` (`--device sonoff-basic-1gs`) and
+`devices/sonoff-ws01tpf-e/` (`--device sonoff-ws01tpf-e`).
 
 ### 3. OpenBeken
 
@@ -419,8 +420,10 @@ python3 tools/repo/update_firmware.py openbeken 1.18.321              # moved to
 `openbeken` builds the S61's unless `--device` names another; `--every-device`
 builds every Beken device's and the readout's on one release. It clones
 [OpenBK7231T_App](https://github.com/openshwprojects/OpenBK7231T_App) at the
-commit pinned (or the release given; with none pinned, its latest release) and
-its SDK, applies this project's patches
+commit pinned (or the release given; for a device's first build, the commit
+the other Beken devices' builds are pinned at, so all run the same OpenBeken;
+with none pinned anywhere, its latest release) and its SDK, applies this
+project's patches
 ([`tools/beken/openbeken/`](../tools/beken/openbeken/): the 4 MB table,
 offered upstream, and the hook before an OTA's restart that the driver uses),
 and adds the driver (`drv_autoflash.c` and `drv_autoflash.h` there) and the

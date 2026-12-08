@@ -61,6 +61,22 @@ class WiringTests(unittest.TestCase):
                              "button")
         self.assertIsNotNone(re.search(rf"id: relay\n(?:.*\n){{0,3}}\s+pin: P{gs.relay}\n", config), "relay")
 
+    def test_the_orb_sockets_are_its_openbeken_table_and_esphome_config(self):
+        ws01 = board.WIRING["sonoff-ws01tpf-e"]
+        self.assertEqual(ws01, S61, "read from its firmware: the S61's pins")
+        table = (ROOT / "devices/sonoff-ws01tpf-e/drv_autoflash_sonoff_ws01tpf_e.c").read_text(encoding="utf-8")
+        pins = {role: int(pin) for pin, role in re.findall(r"\{(\d+), IOR_(\w+), \d+\}", table)}
+        self.assertEqual((pins["Relay"], pins["Button_ToggleAll"], pins["BL0937_CF"], pins["BL0937_CF1"],
+                          pins["BL0937_SEL"]), (ws01.relay, ws01.buttons[0], ws01.cf, ws01.cf1, ws01.sel))
+        config = (ROOT / "devices/sonoff-ws01tpf-e/esphome.yaml").read_text(encoding="utf-8")
+        self.assertEqual(board.inputs("sonoff-ws01tpf-e"), {"buttons": (9,), "switches": ()})
+        self.assertIsNotNone(re.search(rf"id: button_1\n(?:.*\n){{0,3}}\s+number: P{ws01.buttons[0]}\n", config),
+                             "button")
+        self.assertIn(f"cf_pin: P{ws01.cf}\n", config)
+        self.assertIn(f"cf1_pin: P{ws01.cf1}\n", config)
+        self.assertIsNotNone(re.search(rf"sel_pin:\s+number: P{ws01.sel}\n", config), "SEL")
+        self.assertIsNotNone(re.search(rf"id: relay\n(?:.*\n){{0,3}}\s+pin: P{ws01.relay}\n", config), "relay")
+
     def test_a_kind_with_no_board_here_has_no_inputs(self):
         self.assertEqual(board.inputs("sonoff-s60"), {"buttons": (), "switches": ()})
 

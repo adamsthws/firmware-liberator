@@ -77,6 +77,11 @@ WIRING = {
     # it for a button held down from the start.
     "sonoff-basic-1gs": Wiring(relay=26, buttons=(6,), low=(1,)),
 }
+# The Orb Socket's, as devices/sonoff-ws01tpf-e/drv_autoflash_sonoff_ws01tpf_e.c
+# and esphome.yaml have it: the S61's pins, read from its own firmware
+# (devices/sonoff-ws01tpf-e/research.md), and the S61's trim, as its flash is
+# rebuilt from the S61's dump.
+WIRING["sonoff-ws01tpf-e"] = WIRING["sonoff-s61"]
 
 
 def inputs(kind: str) -> dict[str, tuple[int, ...]]:

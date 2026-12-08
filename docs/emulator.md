@@ -965,7 +965,11 @@ The emulator check does so for the Sonoff Basic Gen5
 are counted for ([testing](testing.md#emulator-stats)) and whose board the
 device runs on (`board.py`'s `WIRING`; none for a kind without one there):
 the Basic 1GS's button, and no meter. The check holds a device with no meter
-only to its relay switching, not to a meter seeing it.
+only to its relay switching, not to a meter seeing it. The Orb Socket's
+update file is not published, so its check takes your copy, named in
+`AUTOFLASH_BEKEN_EMU_OFFICIAL`, and refuses any other
+([adding a Beken device](adding-a-device.md#the-steps-beken)); its board is
+the S61's.
 
 ### Known gaps (Beken)
 

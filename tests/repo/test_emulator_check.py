@@ -32,7 +32,7 @@ def keys(changed):
 
 
 class WhichDevicesTests(unittest.TestCase):
-    ALL = {kind.key for kind in kinds.READY} - check.NOTHING_TO_RUN
+    ALL = {kind.key for kind in kinds.READY} - check.NOTHING_TO_RUN - set(check.OFFICIAL_FILES)
     ESPRESSIF = {key for key in ALL if kinds.chip_maker(kinds.find(key)) == "espressif"}
 
     def test_a_check_missing_a_package_says_what_to_install_before_it_starts(self):
@@ -65,6 +65,17 @@ class WhichDevicesTests(unittest.TestCase):
     def test_the_basic_gen5_with_no_public_dump_has_a_check_of_its_own(self):
         self.assertIn("sonoff-basic-1gs", keys(None))
         self.assertEqual(keys(["devices/sonoff-basic-1gs/esphome.yaml"]), {"sonoff-basic-1gs"})
+
+    def test_a_device_whose_official_file_is_not_published_has_no_job(self):
+        # CI has no copy of its file: its check is run by hand (official_file).
+        self.assertNotIn("sonoff-ws01tpf-e", keys(None))
+        self.assertEqual(keys(["devices/sonoff-ws01tpf-e/esphome.yaml"]), set())
+
+    def test_each_device_whose_file_is_not_published_has_its_file_pinned(self):
+        unpublished = {key for key in public_copies.UNPUBLISHED if kinds.find(key).family == "beken"}
+        self.assertEqual(set(check.OFFICIAL_FILES), unpublished)
+        for digest in check.OFFICIAL_FILES.values():
+            self.assertRegex(digest, r"^[0-9a-f]{64}$")
 
     def test_the_beken_tools_check_every_beken_device(self):
         # rebuild_dump.py among them, which makes the Basic Gen5's flash.
@@ -287,6 +298,32 @@ class BekenCheckTests(unittest.TestCase):
         self.assertEqual(env["AUTOFLASH_BEKEN_EMU_SUITE_DIR"], str(check.LOGS / "sonoff-basic-1gs"))
         rebuilt.assert_called_once()
 
+    def test_the_orb_socket_runs_from_the_official_file_it_is_given(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            given = Path(tmp) / "ws01.bin"
+            given.write_bytes(b"official")
+            with mock.patch.dict(check.OFFICIAL_FILES, {"sonoff-ws01tpf-e": hashlib.sha256(b"official").hexdigest()}):
+                command, env, rebuilt = self.run_check("sonoff-ws01tpf-e", {check.OFFICIAL_SETTING: str(given)})
+        self.assertEqual(command[1:], ["check", "--instances", "3,4"])
+        self.assertEqual(env["AUTOFLASH_BEKEN_EMU_FLASH_DEVICE"], "sonoff-ws01tpf-e")
+        rebuilt.assert_called_once_with(kinds.find("sonoff-ws01tpf-e"), b"official")
+
+    def test_the_orb_socket_stops_before_anything_starts_with_no_file_or_another(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            other = Path(tmp) / "other.bin"
+            other.write_bytes(b"another file")
+            for environ, said in (({}, "not published: name your copy of it in AUTOFLASH_BEKEN_EMU_OFFICIAL"),
+                                  ({check.OFFICIAL_SETTING: str(other)}, "is not the Sonoff Orb Socket's update file"),
+                                  ({check.OFFICIAL_SETTING: str(Path(tmp) / "none.bin")}, "cannot be read")):
+                unset = {name: value for name, value in os.environ.items() if name != check.OFFICIAL_SETTING}
+                with self.subTest(environ=environ), mock.patch.dict(os.environ, {**unset, **environ}, clear=True), \
+                        mock.patch.object(check.subprocess, "run") as run, \
+                        mock.patch.object(check.subprocess, "call") as call, \
+                        self.assertRaisesRegex(SystemExit, said):
+                    check.check_device(kinds.find("sonoff-ws01tpf-e"), [3, 4])
+                run.assert_not_called()
+                call.assert_not_called()
+
     def test_the_s61_runs_from_its_public_dump_whatever_flash_was_named(self):
         command, env, rebuilt = self.run_check("sonoff-s61", {"AUTOFLASH_BEKEN_EMU_FLASH": "captures/other.bin"})
         self.assertEqual(command[1:], ["check", "--instances", "3,4"])
@@ -360,6 +397,16 @@ class RebuiltFlashTests(unittest.TestCase):
         self.assertEqual(out, self.rebuilt / "sonoff-basic-1gs.bin")
         self.assertEqual(out.read_bytes(), b"flash")
         self.assertEqual([path.name for path in self.rebuilt.iterdir()], ["sonoff-basic-1gs.bin"])
+
+    def test_made_from_the_official_file_given_without_fetching_one(self):
+        from tools.beken import rebuild_dump
+        with mock.patch.object(public_copies, "fetch") as fetch, \
+                mock.patch.object(rebuild_dump, "rebuild", return_value=b"flash") as rebuild, \
+                redirect_stdout(io.StringIO()):
+            out = check.rebuilt_flash(kinds.find("sonoff-ws01tpf-e"), b"official")
+        fetch.assert_not_called()
+        rebuild.assert_called_once_with(self.dump, b"official")
+        self.assertEqual(out, self.rebuilt / "sonoff-ws01tpf-e.bin")
 
     def test_not_from_a_dump_other_than_the_one_pinned(self):
         (self.dumps / check.S61_DUMP[0]).write_bytes(b"another dump")

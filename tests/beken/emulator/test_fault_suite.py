@@ -203,7 +203,7 @@ class EndChecksTests(unittest.TestCase):
                f"[10:00:02]     Checks passed: {checks}\n[10:00:02]     Result: Converted\n"
                f"[10:00:03] === run ended ===\n")
         # The device's names, its last the route's firmware's (names.firmware_name).
-        ended_as = names.firmware_name(MAC, route.split(">")[1], "beken")
+        ended_as = names.firmware_name(MAC, route.split(">")[1], fault_suite.STATS_DEVICE)
 
         def step_scenario(instance, sc, target, tool_log, notes):
             if screen is not None:

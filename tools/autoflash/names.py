@@ -54,7 +54,8 @@ DEFAULT_NETWORK_PREFIX = "ESP_"
 FIRMWARE_PREFIXES = {"tasmota": TASMOTA_PREFIX, "esphome": ESPHOME_PREFIX, "openbeken": OPENBEKEN_PREFIX}
 # Sonoff's own firmware's name, by chip family (kinds.Kind.family): never
 # changed by the tool, and not made from the MAC, seen in the emulators' DHCP
-# logs. An ESP8266's is made from its MAC, its SDK's default (sonoff_name).
+# logs. An ESP8266's is made from its MAC, its SDK's default, and so is that
+# of a kind whose firmware names itself (Kind.sonoff_name_prefix): sonoff_name.
 SONOFF_NAMES = {"espressif": "espressif", "beken": "wlan0"}
 # The chip families whose devices an earlier release converted through the
 # installer and the movers of before 4.4.4 and 1.1.0 (legacy_names): Beken
@@ -86,24 +87,29 @@ def converted_name(mac: str, prefix: str) -> str:
     return f"{prefix}{_mac_tail(mac).lower()}"
 
 
-def sonoff_name(mac: str, family: str) -> str | None:
-    """The name a device of chip `family` goes by on Sonoff's own firmware:
+def sonoff_name(mac: str, kind: kinds.Kind) -> str | None:
+    """The name a device of `kind` goes by on Sonoff's own firmware: where
+    its firmware names itself, the kind's prefix and its whole Wi-Fi MAC,
+    lower case (Kind.sonoff_name_prefix: sonoffws01-123456abcdef, seen in
+    the Beken emulator on an Orb Socket's 1.0.4); else its family's,
     SONOFF_NAMES'; an ESP8266's, its SDK's default, ESP_ and the last three
     bytes of its Wi-Fi MAC (ESP_ABCDEF: default_network, the same as its
     access point's name), seen in the ESP8266 emulator on an S20's 3.8.2.
     None for a family of none known."""
-    if family == "esp8266":
+    if kind.sonoff_name_prefix:
+        return f"{kind.sonoff_name_prefix}{hostsys.normalise_mac(mac).replace(':', '').lower()}"
+    if kind.family == "esp8266":
         return default_network(mac, "esp8266")
-    return SONOFF_NAMES.get(family)
+    return SONOFF_NAMES.get(kind.family)
 
 
-def firmware_name(mac: str, firmware: str, family: str) -> str | None:
-    """The name a device of chip `family` goes by on `firmware` (as a run
-    names it: tasmota, esphome, openbeken, sonoff) at a run's end: its
-    converted name, or Sonoff's own (sonoff_name). None where none is known,
-    and for anything else - a readout, say - which names no device."""
+def firmware_name(mac: str, firmware: str, kind: kinds.Kind) -> str | None:
+    """The name a device of `kind` goes by on `firmware` (as a run names
+    it: tasmota, esphome, openbeken, sonoff) at a run's end: its converted
+    name, or Sonoff's own (sonoff_name). None where none is known, and for
+    anything else - a readout, say - which names no device."""
     if firmware == "sonoff":
-        return sonoff_name(mac, family)
+        return sonoff_name(mac, kind)
     prefix = FIRMWARE_PREFIXES.get(firmware)
     return converted_name(mac, prefix) if prefix else None
 
