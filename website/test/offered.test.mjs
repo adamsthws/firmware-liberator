@@ -457,7 +457,12 @@ test("past the store's limits offers are answered full, and their places given b
 
 test("through the Worker, the files are fetched after the answer, waited on", async () => {
   const bindings = env();
-  await agree(bindings, OFFER, cloud({}), SENDERS.slice(0, 2));
+  // The Worker answers on today's clock: the failed fetch the agreeing left
+  // is from yesterday, so tried again today, and within OFFER_RETRY_DAYS of
+  // it, never given up - as NOW, fixed, was not from 2026-12-08 on. In whole
+  // seconds, as a proof's time is.
+  const yesterday = new Date(Math.floor(Date.now() / 1000) * 1000 - 86_400_000);
+  await agree(bindings, OFFER, cloud({}), SENDERS.slice(0, 2), yesterday);
   const waited = [];
   const fetcher = cloud();
   const real = globalThis.fetch;
