@@ -11,9 +11,10 @@
     "emulator",
     "repo"
   ],
+  "parent": "fw-liberator-n4q",
   "priority": 2,
   "status": "open",
   "title": "The parity gate covers its blind spots",
   "type": "task",
-  "updated_at": "2026-12-07T23:24:38Z"
+  "updated_at": "2026-12-08T00:06:13Z"
 }
