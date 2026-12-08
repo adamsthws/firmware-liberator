@@ -219,6 +219,19 @@ Some changes can never be caught, as they change nothing: in `Plan.check`,
 sectors. Say so in the commit that adds the tests, so the next run's reader
 need not work it out again.
 
+**A fake clock that starts at 0 hides a mistake.** With `start` at 0,
+`time.monotonic() - start` and `time.monotonic() + start` give the same
+answer, so a test whose fake clock starts there never sees the sign go
+wrong. Start one at a value other than 0. A mutation run over
+`tools/autoflash/` on 10 November 2026 (every module with a mirrored test,
+each against that test, then against every test covering the line) found
+this in several tests; they were fixed where found, and others may share it.
+Of its 6,759 changes, 1,679 survived; the tests then added caught 770 of
+those, and no bug was found. The rest were judged to change nothing, or only
+on-screen wording or a timing constant, so a later run can leave those kinds
+out. Modules without a mirrored test, and everything outside
+`tools/autoflash/`, were not mutated.
+
 `plans.py` shows what the two measures tell apart: with 92% of its lines
 covered, 144 of 634 changes survived, 31 in `Plan.check`, whose refusals were
 tested only as some `PlanError`, and its limits only past them. With each

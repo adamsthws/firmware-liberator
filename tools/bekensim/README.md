@@ -343,6 +343,94 @@ the counterpart of one of that emulator's patches where it had one.
   naming a pin the chip has not got is refused. The ESP backend refuses
   `--board` until its pins are written.
 
+## How fast it runs
+
+bekensim interprets each instruction; it translates nothing ahead, as QEMU
+does. On the Beken path that is fast enough: the device's own clock, not the
+host, limits how quickly a device's firmware gets through its work.
+
+**Measured on 30 November 2026**, before `0039` doubled the BK7238's CPU, on
+one core of a 6-core computer. The engine was built as the image builds it,
+with a counter added for each executed instruction (upstream's `insn_count`
+counts device units, not instructions). Sonoff's S61 firmware booted from its
+bootloader, with its hooks, the BL0937 board at 100 W, and a WPA2 access
+point; it joined the Wi-Fi and dialled eWeLink's dispatch server, which
+bekensim's own user-mode network answered (no TLS handshake in it):
+
+| Run | Device time | Instructions executed (ARM + Thumb) | Host time | Rate |
+| --- | --- | --- | --- | --- |
+| boot, until the Wi-Fi joined | 20 s | 22.7 M + 184.3 M | 4.40 s | 47 M a second |
+| boot, join and dispatch requests | 60 s | 82.9 M + 229.4 M | 7.05 s | 44 M a second |
+| the same, without `--hooks` | 20 s | 21.9 M + 35.0 M | 0.88 s | 64 M a second |
+
+Without its hooks the firmware fails its integrity gate and takes another
+path, so the last row does not do the same work; it only bounds what the
+hooks cost. `0039` changes how many instructions a device second holds, not
+what one instruction costs the engine, so the rates should hold under it
+(inferred). The device ran 60 device seconds in 7 s when its clock was
+free: its firmware idles about half the time, which bekensim skips.
+
+Where those 7 seconds went, by a sampling profiler (a `SIGPROF` every 1 ms
+of CPU time, loaded with `LD_PRELOAD`, its samples resolved with
+`addr2line`):
+
+| Share | What |
+| --- | --- |
+| 47% | decoding and executing each instruction (`exec_thumb16`, `step_thumb`, `exec_arm_dp` and the shifter) |
+| 21% | fetching it, and the pipeline's bookkeeping (the IT-block state, `r15`) |
+| 18% | the hooks' PC watch: with any hook or `--trace-pc` set, every instruction scans the watched addresses (9 for the S61) one by one, in the slower run loop |
+| 7% | the run loop itself |
+| 5% | reads and writes of memory, already through a page table of host pointers |
+| under 1% | the peripherals, the slow tick, the timers, the meter, the Wi-Fi and the network, which run between chunks of instructions |
+
+Nothing is cached: a loop's body is decoded again on each pass.
+
+**What the device's clock asks of it.** The device's clock is counted in
+instructions (`0024`, `0025`, `0039`), so a TLS handshake costs the firmware
+the same device seconds however fast the host runs it. Held to the wall
+(`--hold-clock`), the host must keep up only while the firmware is busy: at
+`0039`'s clock that is about 24 M Thumb instructions a device second, about
+half what the engine runs. A clock nearer a real BK7238's (very roughly
+60-120 M instructions a second, from its 120-160 MHz) would need a faster
+engine.
+
+**Ways to make it faster**, estimated from the code and the profile:
+
+- a filter of the watched addresses, tested before the scan: about 20-25%,
+  the PC watch's share, with the same hooks firing;
+- the slower run loop's extra tests taken out: about 5%;
+- a cache of decoded instructions for each 4 KB page of code, emptied when
+  the page is written: 1.5-2 times, weeks of work, as the decoding is spread
+  over about 3,200 lines;
+- dispatch threaded over that cache: perhaps 90-130 M a second in all;
+- a translator of its own, as QEMU's TCG (hundreds of M a second): months,
+  for each kind of host the project runs on, and against bekensim's design
+  (plain C++, no libraries).
+
+**The ESP8266's cost is elsewhere, read from the code.** Its last
+measurement was about 11 M instructions a second. For every instruction the
+ESP backend services its devices (timers, UARTs, interrupts, clocked
+devices), fetches the instruction a byte at a time through the bus, and looks
+registers up in a `std::map`. The Beken backend runs the CPU for a chunk and
+services the devices between chunks. Doing the same on the ESP backend, and
+fetching through host pointers, is the larger lever there, ahead of any
+decode cache.
+
+**Why not QEMU.** QEMU's `arm926` covers the BK7238's ARM968E-S instruction
+set, and mainline QEMU has the ESP8266's LX106 core. But no Beken machine was
+found, in QEMU, its forks or Renode, and the ESP8266 machines found run no
+firmware as far as its Wi-Fi and need the chip's mask ROM, which cannot be
+shipped. Every model this project patched in (the chip's timers and
+peripherals, the Wi-Fi MAC and air, the flash with its journal, the control
+port, the hooks, the board, the emulated mask ROM) would be written again as
+QEMU devices: estimated at months for each chip. QEMU's instruction-counted
+clock (`-icount`) slows TCG several times, giving back much of the speed it
+would bring. bekensim's `ArmCpu` was written to behave as Unicorn 2.1.4 does,
+so Unicorn could stand behind the same interface, the hooks then costing only
+at their own addresses. But Unicorn counts a run's instructions with a hook
+on every one, so the clock would have to be counted by block instead; and
+Unicorn has no Xtensa, so the ESP8266 would gain nothing.
+
 ## Changing the fork
 
 Extract the archive (`captures/emulation/cache/bekenemulator-<commit>.tar.xz`)

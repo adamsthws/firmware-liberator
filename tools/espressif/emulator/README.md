@@ -335,6 +335,14 @@ at a lower priority than QEMU's main loop (niceness 10), which left Tasmota
 asking again for about one CSE7761 read in seven, the main loop having taken
 the answer in time already.
 
+Keeping the device's state, `flash.bin` with it, in memory (a tmpfs such as
+`/dev/shm`) makes the emulator no faster. In 8 pairs of TH Elite conversions
+from Sonoff to ESPHome on the stub, one on tmpfs and one on an ext4 disk side
+by side, the D4 upload took the same time within 0.7 s in every pair (about
+24 s with two emulators running, 35-40 s with four). QEMU writes the flash
+file back without flushing it, so the host's page cache holds it either way;
+the time goes on the CPU emulating each flash operation.
+
 What else the emulator needed from the fork is
 [upstream now](../../../docs/upstream-contributions.md#the-emulators-wi-fi):
 real addresses on the wire, frames written only where the hardware would put
