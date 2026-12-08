@@ -15,11 +15,15 @@
     {
       "text": "From the design notes (beken-emulator-move-design-2026-11-26.md): the design proposed for step 1 (the filtered PC watch) before the hook engine was built:\n- Today the CPU keeps watch_pcs as a linear vector, and its fast loop drops into the slower loop for as long as any watch exists.\n- Proposed: one bit per halfword over the flash's code range, tested in the fast loop, plus a sorted table of the rules for a hit. A run without rules then costs nothing, one with rules a bit test per instruction, and it stays in the fast loop. Measure the bitmap and table with the self-tests.\n- Hook semantics the change must keep, each worth a unit test: a hook fires before the instruction at its address (as Unicorn's code hook did); a PC written inside an IT block; Thumb interworking on return; a call action made from interrupt context.",
       "timestamp": "2026-12-08T00:48:32Z"
+    },
+    {
+      "text": "From the design notes (esp32-emulation-unification-2026-11-27.md): for step 2 (profiling the ESP8266 path), a lead read from the code, not profiled (perf and gdb were unavailable then). bekensim's ESP backend run loop steps one instruction at a time with per-step bookkeeping: a trace_ set lookup on every instruction, status publishing, and a UART flush every 1024 instructions. Its classic ESP32 path measured about 1.9 M instructions/s on a bare-metal benchmark, about 6 times below the about 11 M/s measured on the ESP8266, partly from the dual-core machine. Even a 5-fold tuning of that loop would leave it about 50 times behind QEMU's TCG; the lever named in tools/bekensim/README.md (servicing devices between chunks, fetching through host pointers) is the larger one.",
+      "timestamp": "2026-12-08T00:48:58Z"
     }
   ],
   "priority": 3,
   "status": "open",
   "title": "bekensim runs faster: a filtered PC watch, then ESP8266 profiling and device batching",
   "type": "feature",
-  "updated_at": "2026-12-08T00:48:32Z"
+  "updated_at": "2026-12-08T00:48:58Z"
 }
